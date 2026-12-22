@@ -18,6 +18,25 @@ def _next_free_ch(used, start: int) -> int:
     return ch
 
 
+def route_has_repeat(route) -> bool:
+    """ True if the same call with SSID is twice in a digi path (e.g. A, B, A). Such a path once used is
+        heard back and saved by the MH (ax25MHList all_routes), so it would be chosen again and again. """
+    calls = [str(c).strip().upper() for c in (route or [])]
+    return len(set(calls)) != len(calls)
+
+
+def mh_auto_route(mh_entry) -> list:
+    """ Digi path heard last for the MH autoroute (as heard, not yet reversed). A path with a repeated
+        call is skipped; then the newest other path heard from this call is used ([] = direct).
+        R41, live capture (AX25>KOORDINATION-127 3b); DEV-AX25 refuses such paths in build_new_connection. """
+    candidates = [getattr(mh_entry, 'route', None) or []]
+    candidates += list(reversed(getattr(mh_entry, 'all_routes', None) or []))
+    for route in candidates:
+        if not route_has_repeat(route):
+            return list(route)
+    return []
+
+
 class ConnectionManager:
     # Channel assignment (insert_new_connection_PH, port threads) and get_all_connections (GUI, core)
     # run under this lock, so two connects at the same time never get the same channel (AP-4).
@@ -253,7 +272,7 @@ class ConnectionManager:
             if mh_entry:
                 if mh_entry.all_routes:
                     if not via_calls:
-                        mh_vias = list(mh_entry.route)
+                        mh_vias = mh_auto_route(mh_entry)
                         mh_vias.reverse()
                         via_calls = mh_vias
         if not axip_add[0]:

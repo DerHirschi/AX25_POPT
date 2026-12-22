@@ -103,6 +103,14 @@ STR_TABLE_USERDB = {
         "задано (порожнє поле = залишити)",
         "establecida (campo vacío = conservar)",
     ),
+    'userdb_comp_peer': (
+        "Gegenstation darf COMP einschalten", "Remote station may switch COMP on",
+        "Tegenstation mag COMP inschakelen", "La station distante peut activer COMP",
+        "Protistanice smí zapnout COMP", "Stacja zdalna może włączyć COMP",
+        "A estação remota pode ligar o COMP", "La stazione remota può attivare COMP",
+        "Удалённая станция может включить COMP", "Віддалена станція може увімкнути COMP",
+        "La estación remota puede activar COMP",
+    ),
     'userdb_pw_state_unset': (
         "nicht gesetzt", "not set", "niet ingesteld", "non défini", "nenastaveno", "nieustawione",
         "não definida", "non impostata", "не задан", "не задано", "no establecida",

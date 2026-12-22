@@ -14,6 +14,7 @@ import time
 import tkinter as tk
 from tkinter import ttk
 
+from cfg.constant import SERVICE_CH_START
 from prp.prp_const import PRP_OPT_STATE_UPDATE
 from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
@@ -64,6 +65,33 @@ def controls_remote(prp) -> bool:
     if rem_typ:
         return rem_typ != 'SYSOP' or own_typ == 'SYSOP'
     return own_typ == 'SYSOP'
+
+
+def user_channel(conn) -> bool:
+    """ Only user channels 1 .. SERVICE_CH_START - 1; service channels (forward, node internal ...) never
+        (user wish R41). Unknown channel -> no. """
+    try:
+        ch = int(getattr(conn, 'ch_index', 0))
+    except (TypeError, ValueError):
+        return False
+    return 0 < ch < SERVICE_CH_START
+
+
+def prp_capable(prp) -> bool:
+    """ The station speaks PRP: handshake done or running, or its identity (handshake, else the one it sent at
+        connect via the CLI) is PoPT. Errors -> no. """
+    try:
+        if prp.is_handshake or prp.prp_handshake.is_pending:
+            return True
+    except AttributeError:
+        pass        # PRP stub without handshake state: decide by the identity below
+    try:
+        remote = prp.prp_state_manager.get_remote('stat_identy')
+    except AttributeError:
+        remote = None
+    if remote is None:
+        remote = getattr(getattr(prp, 'cli', None), 'stat_identifier', None)
+    return str(getattr(remote, 'software', '') or '').startswith('PoPT')
 
 
 def _signs(prp) -> bool:
@@ -139,6 +167,9 @@ class PRPAdminWindow(tk.Toplevel):
         self._st_tree.grid(row=1, column=0, sticky='ns')
         self._st_tree.bind('<<TreeviewSelect>>', self._on_station_select)
         self._st_tree.tag_configure('none', foreground=self.pal['quiet'])
+        # empty list: short text instead of an empty area (shown over the tree, same cell)
+        self._st_empty = ttk.Label(side, style='PRPQuiet.TLabel', wraplength=190, justify='left',
+                                   text=tr('prpa_stations_empty').format(SERVICE_CH_START - 1))
         self._auth_btn = ttk.Button(side, command=self._auth_action)
         self._auth_btn.grid(row=3, column=0, sticky='ew', pady=(10, 0))
         self._auth_hint = ttk.Label(side, style='PRPQuiet.TLabel', wraplength=190, justify='left')
@@ -217,6 +248,8 @@ class PRPAdminWindow(tk.Toplevel):
                 continue
             if not controls_remote(prp):
                 continue
+            if not user_channel(conn) or not prp_capable(prp):
+                continue
             # Schlüssel ist die PRP-UID: beim Loopback haben beide Verbindungen dieselbe
             # Verbindungs-UID (eine hätte die andere verdrängt), die PRP-UID ist eindeutig
             # und ist auch die, mit der PRP Monitor-Daten und Antworten meldet.
@@ -249,6 +282,11 @@ class PRPAdminWindow(tk.Toplevel):
             else:
                 tree.insert('', 'end', iid=uid, text=text, values=(ch,), tags=(state,))
         self._stations = {uid: prp for uid, (_c, prp) in found.items()}
+        if found:
+            self._st_empty.grid_remove()
+        else:
+            self._st_empty.grid(row=1, column=0, sticky='nw', pady=(4, 0))
+            self._st_empty.lift()
         if self._uid in found and found[self._uid][1] is not self._prp:
             # Schnell neu verbunden, gleiche UID: neue PRP-Instanz übernehmen (die alte ist tot)
             self._select(self._uid)

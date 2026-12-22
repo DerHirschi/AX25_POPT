@@ -523,6 +523,17 @@ class SecurityImportTest(unittest.TestCase):
             self.assertEqual((new.get('web_bl_dist'), new['local_dist'], kept),
                              (local, ['LOKAL'], ['bbs_main.web_bl_dist']), local)
 
+    def test_fwd_paused_stays_local(self):
+        # BBS>CONFIG-9: the quick switch 'FWD active' is the state of this BBS; default off
+        from cfg.default_config import getNew_BBS_cfg
+        self.assertIs(getNew_BBS_cfg()['fwd_paused'], False)
+        for local, file_value in ((False, True), (True, False)):
+            old = {'user': 'MD1BBS', 'fwd_paused': local}
+            new = {'user': 'MD2BBS', 'fwd_paused': file_value}
+            kept = []
+            T._keep_local_paths('bbs_main', old, new, T.IMPORT_LOCAL_PATHS['bbs_main'], kept)
+            self.assertEqual((new['fwd_paused'], new['user'], kept), (local, 'MD2BBS', ['bbs_main.fwd_paused']))
+
     def weaker(self, old, new):
         weaker = []
         rules_path, order, normalizer = T.IMPORT_WEAKER_MODES['security']
@@ -1215,6 +1226,30 @@ class AutomationRulesImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual([r['id'] for r in result['automation_taken']], ['bake'])
         self.assertEqual(result['kept_local'], [])
 
+    def test_port_from_the_same_import(self):
+        # R41: a rule for a port that comes with the same file is taken; without the ports section refused
+        src = Main_CFG()
+        src.set_port_CFG_fm_id(0, port(0))
+        src.set_port_CFG_fm_id(7, port(7, parm=('203.0.113.8', 10094)))
+        src.set_automation_rules_cfg({'version': 1, 'rules': [
+            self.rule('sieben', actions=[{'type': 'beacon', 'beacon_id': '7:MD1ABC>ID'}])]})
+        doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['ports', 'automation'])))
+        preview = T.preview_import(self.cfg, doc)
+        self.assertEqual(preview['automation']['refused'], [])
+        # the preview follows the choice of sections (PLAN-AUTOMATION>CONFIG-9 KANN 1)
+        with self.assertLogs(level='WARNING'):
+            preview = T.preview_import(self.cfg, doc, sections=['automation'])
+        self.assertEqual(len(preview['automation']['refused']), 1)
+        self.assertEqual(list(preview), ['ports', 'automation'])           # every section still shown
+        self.assertEqual(T.preview_import(self.cfg, doc, sections=['ports', 'automation'])['automation']
+                         ['refused'], [])
+        result = T.apply_import(self.cfg, doc, sections=['automation'], backup=False)   # log throttled: as above
+        self.assertEqual([r.split(':')[0] for r in result['refused']], ['automation_rules_cfg.rules.sieben'])
+        result = T.apply_import(self.cfg, doc, backup=False)
+        self.assertEqual(result['refused'], [])
+        self.assertEqual([r['id'] for r in result['automation_taken']], ['sieben'])
+        self.assertIn('sieben', [r['id'] for r in self.cfg.get_automation_rules_cfg()['rules']])
+
     def test_replace_only_file(self):
         T.apply_import(self.cfg, self.doc(self.rule('neu')), modes={'automation': T.MODE_REPLACE}, backup=False)
         self.assertEqual([r['id'] for r in self.cfg.get_automation_rules_cfg()['rules']], ['neu'])
@@ -1224,6 +1259,14 @@ class AutomationRulesImportTest(TmpDataDirMixin, unittest.TestCase):
         with self.assertLogs(level='WARNING'):
             preview = T.preview_import(self.cfg, self.doc(gpio))
         self.assertEqual(len(preview['automation']['refused']), 1)
+
+    def test_refused_lines_are_short(self):
+        long_id = 'x' * 70
+        rule = self.rule(long_id, actions=[{'type': 'gpio_set', 'pin': 5, 'f' * 300: 1}])
+        with self.assertLogs(level='WARNING'):
+            preview = T.preview_import(self.cfg, self.doc(rule))
+        for line in preview['automation']['refused']:
+            self.assertLessEqual(len(line), len('automation_rules_cfg.rules.') + 40 + 2 + 120)
 
     def test_local_only(self):
         from cfg.schema import remote_write_refused

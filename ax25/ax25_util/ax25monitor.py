@@ -9,7 +9,7 @@ from ax25aprs.aprs_dec import format_aprs_f_monitor
 from cfg.constant import ENCODINGS, PARAM_MAX_MON_WIDTH
 from UserDB.UserDBmain import USER_DB
 from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import try_decode
+from fnc.mon_decode import payload_text, CTRL_RATIO
 
 
 def eax_mon_view(ax25_frame_conf: dict):
@@ -232,8 +232,9 @@ def monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
             from core.routing.ip.ip_codec import describe, describe_arp
             payload = describe(bytes(payload)) if pid_hex == '0xcc' else describe_arp(bytes(payload))
             decoding = ''
-        elif decoding == 'Auto' and isinstance(payload, (bytes, bytearray)):
-            payload, decoding = try_decode(payload)
+        elif isinstance(payload, (bytes, bytearray)):
+            # fall back chain instead of <BIN> on a decode error (user report 22.12.), fnc/mon_decode.py
+            payload, decoding = payload_text(payload, decoding, mon_cfg.get('bin_ctrl_ratio', CTRL_RATIO))
         else:
             if decoding in ENCODINGS:
                 try:
@@ -391,8 +392,9 @@ def cli_monitor_frame_inp(ax25_frame_conf: dict, mon_cfg: dict):
             from core.routing.ip.ip_codec import describe, describe_arp
             payload = describe(bytes(payload)) if pid_hex == '0xcc' else describe_arp(bytes(payload))
             decoding = ''
-        elif decoding == 'Auto' and isinstance(payload, (bytes, bytearray)):
-            payload, decoding = try_decode(payload)
+        elif isinstance(payload, (bytes, bytearray)):
+            # fall back chain instead of <BIN> on a decode error (user report 22.12.), fnc/mon_decode.py
+            payload, decoding = payload_text(payload, decoding, mon_cfg.get('bin_ctrl_ratio', CTRL_RATIO))
         else:
             if decoding in ENCODINGS:
                 try:

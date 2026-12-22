@@ -296,11 +296,14 @@ class APRSMessageWindow(tk.Toplevel):
         for val, key in (('last', 'aprs_mw_route_last'), ('sel', 'aprs_mw_route_sel')):
             ttk.Radiobutton(top, text=_tr(key), value=val, variable=self._route_mode,
                             command=self._show_route).pack(side='left', padx=2)
-        # map folded away by default: it takes no room and loads no tiles (GUI>APRS-16 item 4)
-        info_icon(top, _tr('aprs_mw_map_note')).pack(side='right')
+        # map folded away by default: it takes no room and loads no tiles (GUI>APRS-16 item 4); its switch is a
+        # bar below the schema (in the route header it did not fit with RU texts and +10 % fonts)
+        bar = ttk.Frame(side)
+        bar.pack(side='bottom', fill='x')
         self._map_var = tk.BooleanVar(self, value=False)
-        ttk.Checkbutton(top, text=_tr('aprs_mw_map'), variable=self._map_var,
-                        command=self._toggle_map).pack(side='right', padx=(6, 2))
+        ttk.Checkbutton(bar, text=_tr('aprs_mw_map'), variable=self._map_var,
+                        command=self._toggle_map).pack(side='left', padx=(0, 2))
+        info_icon(bar, _tr('aprs_mw_map_note')).pack(side='left')
         self._side_pw = ttk.PanedWindow(side, orient='vertical')
         self._side_pw.pack(fill='both', expand=True)
         sch_f = ttk.Frame(self._side_pw)

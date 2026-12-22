@@ -123,6 +123,8 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
     if result.get('backup'):
         out(f"Backup of the old configuration: {result['backup']}")
     out(f"Imported: {', '.join(result.get('sections', []))}")
+    for line in result.get('refused') or ():
+        out(f"Not taken: {line}")       # automation rules (GPIO, unknown port, schema), R41
     logger.info(f"Console-Cfg: imported {', '.join(result.get('sections', []))} from {filename}"
                 f" (backup {result.get('backup') or '-'})")
     return EXIT_OK

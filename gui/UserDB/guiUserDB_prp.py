@@ -22,6 +22,8 @@ class GUI_PRP_Options(ttk.Frame):
         }
         self._prp_handshake_var = tk.StringVar(self, self._prp_global_lbl)
         self._prp_cli_esc_var = tk.StringVar(self, self._prp_global_lbl)
+        self._comp_peer_var = tk.StringVar(self, self._prp_global_lbl)      # COMP (DEV-FileTransfer)
+        self._comp_map = {self._prp_global_lbl: '', self._prp_on_lbl: 'on', self._prp_off_lbl: 'off'}
         self._prp_auto_login_var = tk.BooleanVar(self)
         self._create_widgets()
         self._load_current()
@@ -46,14 +48,22 @@ class GUI_PRP_Options(ttk.Frame):
             row=1, column=1, sticky="w", padx=10, pady=6
         )
 
+        ttk.Label(main_frame, text=self._getTabStr('userdb_comp_peer')).grid(
+            row=2, column=0, sticky="w", padx=10, pady=6
+        )
+        ttk.Combobox(main_frame, textvariable=self._comp_peer_var,
+                     values=self._prp_option_values, state="readonly", width=12).grid(
+            row=2, column=1, sticky="w", padx=10, pady=6
+        )
+
         ttk.Checkbutton(main_frame, text=self._getTabStr('prp_auto_login'),
                         variable=self._prp_auto_login_var).grid(
-            row=2, column=0, columnspan=2, sticky="w", padx=10, pady=6
+            row=3, column=0, columnspan=2, sticky="w", padx=10, pady=6
         )
 
         ttk.Label(main_frame, text=self._getTabStr('prp_handshake_hint'),
                   wraplength=600).grid(
-            row=3, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 6)
+            row=4, column=0, columnspan=2, sticky="w", padx=10, pady=(0, 6)
         )
 
     def _set_prp_option_var(self, var, value):
@@ -69,6 +79,7 @@ class GUI_PRP_Options(ttk.Frame):
         if not self._current_entry:
             self._prp_handshake_var.set(self._prp_global_lbl)
             self._prp_cli_esc_var.set(self._prp_global_lbl)
+            self._comp_peer_var.set(self._prp_global_lbl)
             self._prp_auto_login_var.set(False)
             return
 
@@ -77,6 +88,8 @@ class GUI_PRP_Options(ttk.Frame):
         self._set_prp_option_var(self._prp_cli_esc_var,
                                  getattr(self._current_entry, 'prp_cli_esc_always', None))
         self._prp_auto_login_var.set(bool(getattr(self._current_entry, 'prp_auto_login', False)))
+        comp = getattr(self._current_entry, 'comp_peer', '')
+        self._comp_peer_var.set({'on': self._prp_on_lbl, 'off': self._prp_off_lbl}.get(comp, self._prp_global_lbl))
 
     def save(self):
         if not self._current_entry:
@@ -88,6 +101,7 @@ class GUI_PRP_Options(ttk.Frame):
         setattr(self._current_entry, 'prp_cli_esc_always',
                 self._prp_option_map.get(self._prp_cli_esc_var.get(), None))
         setattr(self._current_entry, 'prp_auto_login', bool(self._prp_auto_login_var.get()))
+        setattr(self._current_entry, 'comp_peer', self._comp_map.get(self._comp_peer_var.get(), ''))
 
     def on_entry_selected(self):
         self._load_current()

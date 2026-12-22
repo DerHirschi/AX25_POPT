@@ -76,6 +76,21 @@ class DbCfgTest(unittest.TestCase):
                 self.assertIs(norm({'net_inventory_purge_on': value})['net_inventory_purge_on'], result)
         self.assertIs(norm({})['net_inventory_purge_on'], True)              # older config without the key
 
+    def test_bbs_hold_log_keep_days(self):
+        # R41: same rule as sql_db.db_bbs_hold.hold_log_keep_days, 0 = never delete
+        norm = db_cfg.normalize_db_maint_cfg
+        self.assertEqual(db_cfg.getNew_db_maint_cfg()['bbs_hold_log_keep_days'], 90)
+        for value, result in ((0, 0), (3650, 3650), (3651, 3650), (-1, 90), ('30', 30), ('x', 90), (None, 90)):
+            with self.subTest(value=value):
+                self.assertEqual(norm({'bbs_hold_log_keep_days': value})['bbs_hold_log_keep_days'], result)
+        self.assertEqual(norm({})['bbs_hold_log_keep_days'], 90)
+        try:
+            from sql_db import db_bbs_hold
+        except ImportError:
+            return
+        self.assertEqual(db_bbs_hold.HOLD_LOG_KEEP_DAYS, 90)
+        self.assertEqual(db_bbs_hold.HOLD_LOG_KEEP_DAYS_MAX, db_cfg.MAINT_LIMITS['bbs_hold_log_keep_days'][1])
+
     def test_normalize(self):
         cfg = db_cfg.normalize_db_cfg({'backend': ' MySQL ', 'port': '99999', 'name': ' md_db ',
                                        'user': 5, 'password': ' p ', 'future': 1})

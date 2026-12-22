@@ -141,11 +141,12 @@ class Kiss:
 
         # SET TNC-Parameter (KISS_TXD() & co. already start with FEND - one FEND per frame, no empty frame before)
         # G3: values are clamped to one byte (M5, WARNING instead of ValueError) and FEND/FESC are escaped (S1)
-        self._txd_frame    = self._param_frame(KISS_TXD,  port_cfg, 'parm_kiss_TXD', 35)
-        self._pers_frame   = self._param_frame(KISS_PERS, port_cfg, 'parm_kiss_Pers', 160)
-        self._slot_frame   = self._param_frame(KISS_SLOT, port_cfg, 'parm_kiss_Slot', 30)
-        self._tail_frame   = self._param_frame(KISS_TAIL, port_cfg, 'parm_kiss_Tail', 15)
-        self._duplex_frame = self._param_frame(KISS_DUPL, port_cfg, 'parm_kiss_F_Duplex', 0)
+        from ax25.ax25_ports.port_limits import KISS_DEFAULTS as KD
+        self._txd_frame    = self._param_frame(KISS_TXD,  port_cfg, 'parm_kiss_TXD', KD['parm_kiss_TXD'])
+        self._pers_frame   = self._param_frame(KISS_PERS, port_cfg, 'parm_kiss_Pers', KD['parm_kiss_Pers'])
+        self._slot_frame   = self._param_frame(KISS_SLOT, port_cfg, 'parm_kiss_Slot', KD['parm_kiss_Slot'])
+        self._tail_frame   = self._param_frame(KISS_TAIL, port_cfg, 'parm_kiss_Tail', KD['parm_kiss_Tail'])
+        self._duplex_frame = self._param_frame(KISS_DUPL, port_cfg, 'parm_kiss_F_Duplex', KD['parm_kiss_F_Duplex'])
 
         # one INFO line (TXD/Pers/... are in the port init line), TNC commands at DEBUG
         fcs_note = ' (Direwolf default)' if port_cfg.get('parm_kiss_fcs_mode', 'auto') == 'off' else ''

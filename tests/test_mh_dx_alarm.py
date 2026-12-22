@@ -259,6 +259,11 @@ class TestFloodBrake(_HistCase):
             self.assertEqual(self.notified, 3)
 
 
+# station alarm keys (R41 S2) with their defaults, part of get_alarm_cfg()
+SA_DEFAULTS = {'parm_rare_alarm': True, 'parm_rare_days': 2, 'parm_rare_window': 30, 'parm_unknown_alarm': False,
+               'alarm_white': [], 'alarm_black': [], 'parm_alarm_per_call_h': 6, 'parm_alarm_flood_h': 20}
+
+
 class TestAlarmCfg(_AlarmCase):
 
     def setUp(self):
@@ -272,7 +277,7 @@ class TestAlarmCfg(_AlarmCase):
         self.assertEqual(self.mh.get_alarm_cfg(), {'parm_new_call_alarm': False, 'parm_distance_alarm': 0,
                                                    'parm_lastseen_alarm': 0, 'parm_alarm_ports': [0],
                                                    'parm_alarm_auto_reset_min': 10,
-                                                   'parm_distance_direct_only': True})
+                                                   'parm_distance_direct_only': True, **SA_DEFAULTS})
 
     def test_set_valid_applies_and_saves(self):
         old_ports = self.mh.parm_alarm_ports
@@ -281,7 +286,7 @@ class TestAlarmCfg(_AlarmCase):
         self.assertEqual(self.mh.get_alarm_cfg(), {'parm_new_call_alarm': True, 'parm_distance_alarm': 80,
                                                    'parm_lastseen_alarm': 0, 'parm_alarm_ports': [1, 3],
                                                    'parm_alarm_auto_reset_min': 10,
-                                                   'parm_distance_direct_only': True})
+                                                   'parm_distance_direct_only': True, **SA_DEFAULTS})
         self.assertIsNot(self.mh.parm_alarm_ports, old_ports)
         saved = self.popt_cfg.set_CFG_MH.call_args[0][0]
         self.assertEqual((saved['parm_distance_alarm'], saved['parm_alarm_ports'], saved['dx_alarm_hist']),

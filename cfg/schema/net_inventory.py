@@ -49,7 +49,17 @@ ENTRIES = [
     _src('src_nr', ('NET/ROM', 'NET/ROM')),
     _src('src_mh', ('Monitor (MH)', 'Monitor (MH)')),
     _src('src_aprs_rf', ('APRS über Funk', 'APRS over radio')),
-    _src('src_aprs_is', ('APRS-IS', 'APRS-IS')),
+    P(_K + 'src_aprs_is', 'net_inventory.src', ('APRS-IS', 'APRS-IS'),
+      ('Stationen aus APRS-IS als Fundort fürs Call-Audit („wo wurde der Call gesehen“). Ab Werk aus. Empfohlen, '
+       'wenn der APRS-IS-Filter eng ist (Umkreis bis 1000 km oder b/, p/ …); mit weltweitem Filter kommt nichts '
+       'hinein. APRS-IS löst nie einen Alarm aus.',
+       'Stations from APRS-IS as a place seen for the call audit ("where was the call seen"). Off by default. '
+       'Recommended with a narrow APRS-IS filter (range up to 1000 km or b/, p/ ...); with a worldwide filter '
+       'nothing comes in. APRS-IS never raises an alarm.'),
+      'bool', owner=_OWNER),
+    _num('ais_day_max', 'net_inventory.src', ('APRS-IS: neue Calls je Tag', 'APRS-IS: new calls per day'),
+         ('Höchstens so viele neue Rufzeichen aus APRS-IS je Tag (UTC); weitere werden nur gezählt.',
+          'At most this many new calls from APRS-IS per day (UTC); more are only counted.')),
     _src('src_bbs', ('BBS', 'BBS')),
     _src('src_conn', ('Verbindungen', 'Connections')),
     _num('pull_s', 'net_inventory', ('Abfrage-Abstand', 'Poll interval'),
@@ -98,6 +108,12 @@ ENTRIES = [
            'Keep the day rows of links (count, quality) this long.')),
     _keep('keep_pos_hist_d', ('Positionswechsel', 'Position changes'),
           ('Gespeicherte Positionswechsel so lange behalten.', 'Keep stored position changes this long.')),
+    _keep('keep_seen_ais_d', ('Sichtungen über APRS-IS', 'Sightings over APRS-IS'),
+          ('Tageszeilen aus APRS-IS (fremde Calls aus aller Welt) so lange behalten.',
+           'Keep the day rows from APRS-IS (foreign calls from all over the world) this long.')),
+    _keep('keep_pos_mobile_d', ('Positionen beweglicher Stationen', 'Positions of mobile stations'),
+          ('Positionswechsel beweglicher Stationen so lange behalten; feste Stationen: Zeile darüber.',
+           'Keep position changes of mobile stations this long; fixed stations: line above.')),
     _keep('keep_event_d', ('Ereignisse', 'Events'),
           ('Ereignisse (neue Station, Typ- und Softwarewechsel …) so lange behalten.',
            'Keep events (new station, type and software change …) this long.')),

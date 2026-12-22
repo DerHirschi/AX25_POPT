@@ -2,6 +2,7 @@
     PoPT - AX25 L3 Connection
     AX.25 PROT Packet Handling
 """
+import logging
 import time
 from collections import deque
 from collections.abc import Mapping
@@ -16,14 +17,14 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
-from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
+from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
                                      xid_answer_due)
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
-from cfg.log_helpers import fmt_logbook
+from cfg.log_helpers import fmt_logbook, log_throttled
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
@@ -37,6 +38,21 @@ AXIP_IRTT_MIN    = 500
 AXIP_T2_AUTO_MAX = 0.2
 T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
 AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
+# R41 (live capture 22.12.): lower limit of T1 on every port type, port parameter parm_T1_min (ms). Before only AXIP had
+# one (3 x AXIP_IRTT_MIN = 1.5 s); a fast KISS port (high baud, TXD 0) went down to 3 x 50 ms and repeated I frames and
+# DISC every 0.2 s while the peer still waited out its T2 (1.5-3 s). Factory value 3 s = the initial T1 of AX.25 2.2.
+T1_MIN_MS_DEFAULT = 3000
+
+
+def t1_min_s(port_cfg) -> float:
+    """ parm_T1_min of a port config in seconds, within PORT_LIMITS (a broken value: the factory value) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_min']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_min', T1_MIN_MS_DEFAULT)))
+    except (TypeError, ValueError):
+        value = T1_MIN_MS_DEFAULT
+    return min(max(value, low), high) / 1000
 
 
 def _norm_call(call) -> str:
@@ -51,6 +67,7 @@ K_MAX_MOD8   = 7
 NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
+DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
@@ -115,10 +132,12 @@ class AX25Conn:
         #self._parm_Kiss_TXD     = 0
         #self._parm_Kiss_Tail    = 0
         #if self.own_port.tnc_protocol.is_enabled:
-        self._parm_Kiss_TXD     = self._port_cfg.get('parm_kiss_TXD', 35)
-        self._parm_Kiss_Tail    = self._port_cfg.get('parm_kiss_Tail', 15)
+        from ax25.ax25_ports.port_limits import KISS_DEFAULTS
+        self._parm_Kiss_TXD     = self._port_cfg.get('parm_kiss_TXD', KISS_DEFAULTS['parm_kiss_TXD'])
+        self._parm_Kiss_Tail    = self._port_cfg.get('parm_kiss_Tail', KISS_DEFAULTS['parm_kiss_Tail'])
         self._parm_T2           = int(self._port_cfg.get('parm_T2', 2888))  # T2 (Response Delay Timer) Default: 2888 / (parm_baud / 100)
         self._parm_T3           = self._port_cfg.get('parm_T3', 180)  # T3 (Inactive Link Timer)
+        self._parm_T1_min       = t1_min_s(self._port_cfg)     # s, lower limit of T1 (R41)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20
         self._parm_baud         = self._port_cfg.get('parm_baud', 1200)  # Baud for calculating Timer
         """ Config new Connection Address """
@@ -174,6 +193,8 @@ class AX25Conn:
         self.t3  = 0   # Connection Hold
         self.n2  = 0   # Fail Counter / No Response Counter
         self._await_disco = False
+        self._disco_deadline = 0.0   # conn_disco: DISC at this time, even with data left (DISCO_FLUSH_S w/o progress)
+        self._disco_low = None       # conn_disco: fewest bytes still to send so far (progress = a new minimum)
         self.diag = None            # D3b station debug, set by DEV-Logs' switch (class comment)
         self.cleanup_force = False   # hard disconnect (shutdown, PRIO 34): leave without waiting for the GUI
         """ S-Packet / CTL Vars"""
@@ -791,9 +812,9 @@ class AX25Conn:
     def _xid_info(self, modulo=None) -> bytes:
         modulo = modulo or self.modulo
         try:
-            t1_ms = int(float(self._get_rtt()) * 3)
+            t1_ms = int(max(float(self._get_rtt()) * 3, self._t1_min_s() * 1000))
         except Exception:       # noqa: values for the air, never break the RX path
-            t1_ms = 3000
+            t1_ms = T1_MIN_MS_DEFAULT
         return encode_xid_info(half_duplex=not self._port_cfg.get('parm_full_duplex', False), rej=True,
                                srej=False, modulo=modulo, n1_rx=max(int(self.parm_PacLen), self.XID_N1_RX),
                                k_rx=K_MAX_MOD128 if modulo == 128 else K_MAX_MOD8,
@@ -803,6 +824,7 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.cmd = bool(cmd)
         new_axFrame.ctl_byte.pf = bool(pf)
+        new_axFrame.ctl_byte.mon_str = 'UA' + bl2str(bool(pf))
         new_axFrame.ctl_byte.XIDcByte()
         new_axFrame.payload = self._xid_info(modulo)
         if cmd:
@@ -1949,8 +1971,13 @@ class AX25Conn:
                 self.send_DISC_ctlBuf()
                 self._l3_state_exec.S1_end_connection()
             else:
+                # PRP: subscriptions served on this link end now, stream data is dropped (it would hold the
+                # DISC back as long as the monitor runs); user text still goes out
+                self._prp_end_streams()
                 if not self.is_tx_buff_empty:
                     self._await_disco = True
+                    self._disco_low = self._tx_pending_bytes()
+                    self._disco_deadline = time.time() + DISCO_FLUSH_S
                     # logger.debug("DISCO and buff not NULL !!")
                     """
                     print(f"DISCO and buff not NULL !! tx_buf_rawData: {self.tx_buf_rawData}")
@@ -1964,6 +1991,49 @@ class AX25Conn:
         if self.is_tx_buff_empty:
             self._await_disco = False
             self.change_l3_state(4)
+            return
+        deadline = getattr(self, '_disco_deadline', 0.0)
+        if not deadline:
+            return
+        # progress (fewer bytes left than ever before since the wish) starts the time again: a long text on a
+        # slow link that runs is not cut; a source that keeps refilling makes no new minimum and is cut
+        left, low = self._tx_pending_bytes(), getattr(self, '_disco_low', None)
+        if left is not None and (low is None or left < low):
+            self._disco_low = left
+            self._disco_deadline = time.time() + DISCO_FLUSH_S
+            return
+        if time.time() >= deadline:
+            logger.warning(f"{self.uid}: disconnect requested, no progress for {DISCO_FLUSH_S:.0f} s, "
+                           f"{left if left is not None else '?'} bytes unsent - DISC")
+            self._await_disco = False
+            self.change_l3_state(4)
+
+    def _tx_pending_bytes(self):
+        """ Bytes still to send: raw CLI buffer, PRP buffers, L3 frames, unacknowledged I frames.
+        None if it cannot be read (then the time from the disconnect wish applies, no progress counted). """
+        try:
+            left = self.tx_buf_rawData.length
+            left += sum(len(data) for _pid, data in self._tx_buf_l3)
+            left += sum(len(frame.payload) for frame in self.tx_buf_unACK.values())
+            prp = getattr(self._prp_remote, 'tx_pending_bytes', None)
+            if callable(prp):
+                left += int(prp())
+            return left
+        except (AttributeError, TypeError, ValueError) as ex:
+            log_throttled(logger, logging.WARNING, f'disco_pending:{self.uid}',
+                          f"{self.uid}: bytes left to send unreadable: {ex!r}")
+            return None
+
+    def _prp_end_streams(self):
+        """ conn_disco: end PRP streams (remote monitor, log stream); a failure must not stop the disconnect """
+        end = getattr(getattr(self, '_prp_remote', None), 'end_streams', None)
+        if not callable(end):
+            return
+        try:
+            end()
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, f'prp_end_streams:{self.uid}',
+                          f"{self.uid}: ending PRP streams failed: {ex!r}")
 
     def conn_cleanup(self):
         # logger.debug(f"conn_cleanup: {self.uid}\n"
@@ -2078,12 +2148,12 @@ class AX25Conn:
         # self.calc_irtt()
         n2   = int(self.n2)
         srtt = float(self._get_rtt())
-        # if not self._port_cfg.get('parm_T2_auto', True):
-
+        # T1 = 3 x SRTT, never below the port's lower limit (R41); from the 4th try on it grows with N2 as before
+        base = max((srtt * 3) / 1000, self._t1_min_s())
         if n2 > 3:
-            self.t1 = float(((srtt * (n2 + 4))  / 1000) + time.time())
+            self.t1 = float(base * (n2 + 4) / 3 + time.time())
         else:
-            self.t1 = float(((srtt * 3)         / 1000) + time.time())
+            self.t1 = float(base + time.time())
         if self.tx_buf_unACK and self._eax_on_air():
             self.t1 = max(self.t1, time.time() + self._t1_block_s())
         if self.diag is not None:
@@ -2094,6 +2164,13 @@ class AX25Conn:
         if self.t1 > 0:
             print('t1 > {}'.format(self.t1 - time.time()))
         """
+
+    def _t1_min_s(self) -> float:
+        """ lower limit of T1 in s (parm_T1_min of the port; links made without __init__, e.g. tests: from _port_cfg) """
+        value = self.__dict__.get('_parm_T1_min')
+        if value is None:
+            value = t1_min_s(getattr(self, '_port_cfg', None))
+        return float(value)
 
     # T2
     def set_T2auto(self, t2_auto=True):
@@ -2303,9 +2380,11 @@ class AX25Conn:
         self.tx_byte_count += int(data_len)   # Byte Counter
         self.tx_pack_count += 1               # Packet Counter
 
-    def send_UA(self):
+    def send_UA(self, pf=True):
+        """ UA with F = P of the SABM/SABME/DISC it answers (AX.25 2.2; before always F = 1, R41) """
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.UAcByte()
+        new_axFrame.ctl_byte.pf = bool(pf)
         self.tx_buf_ctl.append(new_axFrame)
         self.set_T3()
 
@@ -2386,7 +2465,7 @@ class AX25Conn:
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
 
-    def link_reset_by_peer(self, modulo: int = None):
+    def link_reset_by_peer(self, modulo: int = None, pf=True):
         """ SABM/SABME on an established link: the peer (re)starts it. AX.25 2.2 SDL (connected and timer
             recovery): UA, exception conditions cleared (peer busy, REJ sent, acknowledge pending), V(S) = V(R) =
             V(A) = 0, T1 stopped, T3 started. Linux ax25_std_in.c (state 3 and 4): the same, the unacknowledged
@@ -2423,7 +2502,7 @@ class AX25Conn:
             logger.info(f"Conn {self.uid}: link reset by the peer (SABM), {len(unacked)} unacknowledged "
                         f"frames go out again")
         self.tx_buf_ctl = []
-        self.send_UA()
+        self.send_UA(pf)
         if self.is_RNR:
             ua = self.tx_buf_ctl[-1]
             self.send_RNR()                     # replaces the buffer: the UA goes first

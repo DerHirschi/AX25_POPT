@@ -8,18 +8,7 @@ from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
-try:
-    from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
-except ImportError:         # before R41: the same rule here (same call and SSID, SSID 0 = none, case and '*' ignored)
-    def duplicate_digi(via_calls) -> str:
-        seen = set()
-        for via in via_calls or ():
-            call = str(getattr(via, 'call_str', via) or '').strip().upper().rstrip('*')
-            call = call[:-2] if call.endswith('-0') else call
-            if call and call in seen:
-                return call
-            seen.add(call)
-        return ''
+from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 

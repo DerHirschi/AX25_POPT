@@ -72,7 +72,10 @@ class CoreAPI:
 
             if self._gui():
                 self._gui().dx_alarm()
-            notify.publish('dx_alarm')
+            # R41 D7: notify gets the station alarm event with its reason (core/notify hub.on_station_alarm);
+            # 'dx_alarm' only while the hub is not subscribed to it (older MH, no hub)
+            if not notify.station_alarm_subscribed():
+                notify.publish('dx_alarm')
         else:
             if self._mh():
                 self._mh().dx_alarm_trigger = False
