@@ -94,6 +94,7 @@ Converse TCP, station identification and `//` commands, MCast, games.
 | – | Telnet login and virtual L2 station | `ax25/ax25_ports/telnet/` | `telnet_login.md` | – | DEV-Telnet |
 | – | Mesh envelope (AX.25 over Meshtastic/MeshCore) | `ax25/ax25_ports/mesh/codec.py` | `mesh_envelope.md` | – | DEV-Meshtastic |
 | – | BBS SID `[PoPTBOX-…]` and PoPT forward additions | `bbs/` | `bbs_forward.md` | see FBB forward above | DEV-BBS |
+| – | BBS forward negotiation FWDNEG (PRIO 58e) | – (**planned**, not built yet) | `bbs_fwdneg.md` | draft (BBS>DOKU-10), spec before code; open: draft place in the GUI, `PATH` in the offer; tests by DEV-Testwache missing | DEV-BBS |
 
 ## 3. Procedure
 
