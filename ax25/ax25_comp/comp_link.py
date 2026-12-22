@@ -212,6 +212,13 @@ class CompLink:
             self.error = f'no answer to the switch {was}'
 
     # -- frames
+    def fill(self, data: bytes, paclen: int):
+        """ (info field, n): user text while TX is on, the first n bytes of data in one whole unit / frame that
+            fills PACLEN (COMP-FILL); the rest stays with the caller """
+        frame, n = huff_comp.fill_frame(self.family, data, paclen)
+        self.count(n, len(frame), tx=True)
+        return frame, n
+
     def pack(self, data: bytes, paclen: int) -> list:
         """ the info fields for data that goes out packed (tx on, or an Out with packed=True) """
         data = bytes(data)

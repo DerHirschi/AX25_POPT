@@ -23,6 +23,10 @@ Eine Gegenstation darf die Kompression einschalten (Einstellung ab Werk an, je S
 änderbar); ausschalten darf sie immer. Rechte ändert die Kompression nicht. Eine Station ohne COMP bekommt
 kein gepacktes Byte: SP schaltet nur ein, wenn die Gegenstation COMP angekündigt hat (oder der Nutzer es
 ausdrücklich will), TOP hält den Text zurück, bis `#HUF:1#` kommt.
+PoPT füllt jedes Frame: Eine ganze Einheit (SP: ein Frame) bekommt so viel Klartext (bis 255 Bytes), wie gepackt
+in PACLEN passt; der Rest wartet als Klartext auf das nächste Frame. Eine Einheit läuft nie über die Frame-Grenze.
+Gewartet wird nie auf mehr Text. SP-Steuerzeilen bekommen ein CR davor, wenn der Text davor mitten in einer Zeile
+endete.
 Mit echten Gegenstellen ist noch nichts getestet, nur mit Testvektoren und dem Reinraum-Orakel.
 
 ## 1. Purpose
@@ -102,6 +106,10 @@ There is no answer that would tell a failure, so PoPT switches SP on only when t
 `C` in its SID, or a `//COMP` line seen: `peer_can`), or when the user says so (`start(force=True)`).
 Otherwise a peer without `//COMP` would get packed bytes until someone switches off by hand.
 
+The peer joins lines over frames before it looks for the control line (COMP_REINRAUM.md 2.8). When the user
+text sent last ended inside a line, `//COMP 1` / `//COMP 0` would be the end of that line and not seen; PoPT
+then sends a CR first (`\r//COMP 0\r`), which ends the user's line. The TOP lines always start with a CR.
+
 ### 3.2 TOP
 
 | Line | Sent | Sender | Receiver |
@@ -160,7 +168,8 @@ connection calls it at three places:
 | Place | Call | Effect |
 |---|---|---|
 | `_is_tx_buffer` | `comp.tx_waiting()`, `comp.holding()` | control lines wait to be sent; user text waits while TOP's `#HUF:ON#` waits |
-| `_get_payload_fm_tx_buffer` | `comp.payload(PACLEN, read_plain)` | a control line goes alone in its frame, before user data; with TX on the plain bytes are packed into one frame. With COMP off it is the old path. |
+| `_get_payload_fm_tx_buffer` | `comp.payload(PACLEN, read_plain)` | a control line goes alone in its frame, before user data; with TX on the frame is filled (3.4). With COMP off it is the old path. |
+| `_tx_pending_bytes`, `clear_tx_buff` | `comp.pending_bytes()`, `comp.clear()` | the carry (3.4) and waiting control lines count for the disconnect progress; clearing the TX buffer clears the carry |
 | `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after the app binding (a pipe endpoint or the TNC2 emulator gets the frames as they are, R41), after L3 and link/digi (a digi passes the frames on as they are), before BBS forward, FT, CLI and the QSO window |
 | `conn_disco` | `comp.stop(before_disconnect=True)` | with compression on, `//COMP 0` / `#HUF:NO#` (packed) goes out before the DISC; the connection already waits until its TX buffer is empty. An open `#HUF:ON#` is given up, the held text goes out plain. |
 
@@ -178,6 +187,35 @@ The frames from `pack()` go out unchanged; the connection does not cut or join t
 sends the stored frame again and packs nothing anew. Notices (on, off, PACLEN lowered, errors) go to the QSO
 window and the logbook.
 
+### 3.4 Filling the frames (COMP-FILL)
+
+DEV-Koordination after the sketch `berichte/COMP_FUELLEN_SKIZZE.md` (DEV-FileTransfer), accepted by
+DEV-Plan-Protokoll (PLAN-PROTOKOLL>FILETRANSFER-5). Before, a frame carried at most as much plain text as fits
+**unpacked** (PACLEN − 1 / − 3): packed frames were shorter but not fewer, and on air every frame costs
+(TXDELAY, header, channel access, ack).
+
+- **One whole unit per frame.** With TX on, `payload()` takes the user text that is there now, up to 255 bytes
+  (`FILL_MAX`), and sends one SP frame / one TOP unit with the largest n whose whole info field fits in PACLEN
+  (SP with its head byte, TOP with END). n is found on the pure Huffman length, which grows with n; only then
+  is it decided as before whether the frame goes packed or raw, and a raw one takes at most PACLEN − 1 / − 3
+  bytes (`huff_comp.fill_frame`). This is the form LinKT sends itself (pieces of up to 255 plain bytes, one
+  unit per frame; COMP_REINRAUM.md 2.3, 3.3, 3.5); a unit never runs over a frame boundary (not proven
+  without a recording: LinKT shows a frame that gives 0 characters as raw bytes, 3.6 there).
+- **Never wait for more text.** 20 bytes there, 20 bytes go, even with room in the frame.
+- **Carry.** The bytes not taken stay as plain text in `ConnComp` for the next frame, topped up from the TX
+  buffer. There is a carry only while our TX sends packed; during TOP's request, a collision or the stray
+  window the text goes as before and is not carried.
+- **Before a control line** the carry goes first, in its own frames: packed while our TX is on or when we
+  switch off ourselves (`stop()`, also before the DISC: the peer's RX is on until our off line); plain when the
+  peer switched our TX off (its RX is off). A frame already sent is never packed anew; a repetition sends the
+  stored frame.
+- `tx_waiting()` (and so `is_tx_buff_empty`, `has_tx_data`) and `pending_bytes()` count the carry: a DISC
+  waits for it. `clear()` drops it with the TX buffer.
+
+Measured with German packet text at PACLEN 128: 67 frames instead of 109 (TOP) for 13 kB. At PACLEN 255 there
+is no gain, a unit holds at most 255 plain bytes; several whole units per frame (allowed, COMP_REINRAUM.md 3.3)
+are left for later.
+
 ## 4. States
 
 | `state` in `snapshot()` | Meaning |
@@ -193,8 +231,8 @@ SP has one flag for both directions. A switch acts from the next frame on.
 ## 5. Errors, edge cases, limits
 
 - PACLEN: while compression is on PoPT uses at most 255 (`limit_paclen()`), and tells the user when it
-  had to lower it. SP: plain text per frame at most min(PACLEN − 1, 255). TOP: a unit at most PACLEN − 3
-  bytes, so the raw form fits too (LinKT can send 258 bytes here; PoPT does not). Below PACLEN 2 (SP) or 4
+  had to lower it. The whole info field is at most PACLEN; packed it carries up to 255 plain bytes (3.4), raw
+  at most PACLEN − 1 (SP) / PACLEN − 3 (TOP) (LinKT can send 258 bytes here; PoPT does not). Below PACLEN 2 (SP) or 4
   (TOP) the codec refuses (`ValueError`); the connection then uses 4. With min(PACLEN − 1, 255) PACLEN 256
   would still fit; 255 is kept as the limit because LinKT cuts fixed pieces of 255.
 - Frames that give 0 characters (e.g. only the start of a TOP raw form) give empty text, not the raw bytes.

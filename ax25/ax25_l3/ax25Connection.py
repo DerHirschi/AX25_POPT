@@ -1220,6 +1220,9 @@ class AX25Conn:
     # I/O Buffer Helper
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()
+        comp = getattr(self, 'comp', None)
+        if comp is not None:
+            comp.clear()                # COMP-FILL: carried user text goes with the buffer
         #self._tx_buf_prio_Rest = bytearray()
         #self._tx_buf_prio_Q: list[bytes] = []
 
@@ -2049,6 +2052,9 @@ class AX25Conn:
             prp = getattr(self._prp_remote, 'tx_pending_bytes', None)
             if callable(prp):
                 left += int(prp())
+            comp = getattr(self, 'comp', None)
+            if comp is not None:
+                left += comp.pending_bytes()    # COMP-FILL: carried user text and control lines
             return left
         except (AttributeError, TypeError, ValueError) as ex:
             log_throttled(logger, logging.WARNING, f'disco_pending:{self.uid}',

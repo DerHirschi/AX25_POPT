@@ -16,8 +16,10 @@ TOP, a unit of n plain bytes (0..255):
   Receiving is a decoder with state across frames (bits / length byte / raw bytes); every bit sequence decodes.
 
 Data from the peer: nothing here raises on any input, work is linear in the input, the bit buffer stays below
-24 bits. Own choices where the description leaves it open (DEV-Koordination 2026-12-22): a TOP unit has at most
-PACLEN-3 plain bytes, a length byte 0 means 'no raw bytes', a frame that gives 0 characters gives b''.
+24 bits. Own choices where the description leaves it open (DEV-Koordination 2026-12-22): a raw TOP unit has at
+most PACLEN-3 plain bytes, a length byte 0 means 'no raw bytes', a frame that gives 0 characters gives b''.
+fill_frame (COMP-FILL): one whole unit per frame with as many plain bytes (up to 255) as fit packed in PACLEN, the
+form LinKT sends itself (COMP_REINRAUM.md 2.3, 3.3, 3.5); a unit never runs over a frame boundary.
 """
 
 END = 256
@@ -169,6 +171,40 @@ def sp_frames(data: bytes, paclen: int) -> list:
     step = min(int(paclen) - 1, SP_MAX)
     data = bytes(data)
     return [sp_pack(data[i:i + step]) for i in range(0, len(data), step)]
+
+
+def _fit(data: bytes, room_bits: int, limit: int) -> int:
+    """ the largest n <= limit whose code words take at most room_bits bits (the Huffman length only: it grows
+        with n, so the first n that does not fit ends the scan; PLAN-PROTOKOLL>FILETRANSFER-5 SOLL 3) """
+    used = n = 0
+    for v in bytes(data[:limit]):
+        used += _BITS[v][1]
+        if used > room_bits:
+            break
+        n += 1
+    return n
+
+
+def fill_frame(family: str, data: bytes, paclen: int):
+    """ (info field, n): one whole unit (TOP) / frame (SP) from the first n bytes of data, as many as fit packed in
+        PACLEN, whole info field counted (SP with its head byte, TOP with END, RAW and its length byte). The packed or
+        raw decision is made after the length is chosen, as in sp_pack / top_pack; a raw unit takes at most PACLEN-1
+        (SP) or PACLEN-3 (TOP) bytes. data must not be empty; PACLEN at least SP_PACLEN_MIN / TOP_PACLEN_MIN. """
+    data = bytes(data)
+    paclen = int(paclen)
+    if family == 'sp':
+        n = _fit(data, (paclen - 1) * 8, SP_MAX)
+        frame = sp_pack(data[:n]) if n else b''
+        if frame and len(frame) <= n:   # packed (raw is n+1 long): fits by the choice of n
+            return frame, n
+        n = min(len(data), paclen - 1, SP_MAX)  # raw (8 bit data, or not even one code word fits): as today
+        return sp_pack(data[:n]), n
+    n = _fit(data, paclen * 8 - _BITS[END][1], TOP_MAX)
+    frame = top_pack(data[:n]) if n else b''
+    if frame and len(frame) <= n:   # packed (raw is n+3 long): fits by the choice of n
+        return frame, n
+    n = min(len(data), paclen - 3, TOP_MAX)
+    return top_pack(data[:n]), n
 
 
 # -- TOP #HUF#

@@ -1,10 +1,11 @@
 """
 Online compression in one AX.25 connection (COMP step 3): the glue between CompLink and ax25Connection.
 
-ax25Connection keeps one ConnComp per connection and calls it at three places only:
-    tx_waiting()                  part of '_is_tx_buffer': control lines wait to be sent
+ax25Connection keeps one ConnComp per connection and calls it at these places:
+    tx_waiting()                  part of '_is_tx_buffer': control lines or carried user text wait to be sent
     payload(paclen, read_plain)   instead of reading the TX buffer directly; packs when TX is on
     rx(data)                      first in '_process_recv_data' for PID F0 text: unpacks when RX is on
+    pending_bytes(), clear()      for '_tx_pending_bytes' and 'clear_tx_buff'
 Everything else (switching, families, PACLEN, notices) is here. No Tk.
 
 Families: SP //COMP and TOP #HUF#, at most one active per connection. Control lines of either family are looked
@@ -14,6 +15,12 @@ Peer requests (allow_peer): global ft_cfg 'comp_allow_peer' (default on), per st
 'comp_peer' ('on' / 'off' / '' = global). Switching off by the peer always acts. While a pipe, a BBS forward or a
 file transfer runs on the connection (busy), received text is not even looked at for requests (DEV-Koordination
 after PLAN-PROTOKOLL>KOORDINATION-65): a quoted //COMP or #HUF# line there never switches.
+
+Filling (COMP-FILL, PLAN-PROTOKOLL>FILETRANSFER-5): while TX is on, payload() takes what user text is there now (up
+to 255 bytes, it never waits for more) and sends one whole unit with as many bytes as fit packed in PACLEN; the rest
+is carried as plain text to the next frame. There is a carry only while TX sends packed. It goes out before any
+control line, in its own frames: packed while our TX is on or when we switch off ourselves (the off line comes
+after it), plain when the peer switched our TX off.
 """
 import logging
 from collections import deque
@@ -21,12 +28,12 @@ from collections import deque
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 
-from ax25.ax25_comp.comp_link import CompLink, FAMILY_SP, FAMILY_TOP, FAMILIES, limit_paclen
-from ax25.ax25_comp.huff_comp import TOP_PACLEN_MIN
+from ax25.ax25_comp.comp_link import CompLink, FAMILY_SP, FAMILIES, limit_paclen
+from ax25.ax25_comp.huff_comp import SP_MAX, TOP_PACLEN_MIN
 
 PEER_ON, PEER_OFF, PEER_GLOBAL = 'on', 'off', ''
 COMP_LOG_THROTTLE = Throttle()      # errors reading the settings, per place and kind
-_PLAIN_OVERHEAD = {FAMILY_SP: 1, FAMILY_TOP: 3}     # raw form: SP 0xFF, TOP 9F E4 + length byte
+FILL_MAX = SP_MAX                   # plain bytes per unit / frame when filling (SP and TOP: 255)
 
 
 def allow_peer(cfg: dict, user_db_ent=None) -> bool:
@@ -78,6 +85,10 @@ class ConnComp:
         kw = {} if clock is None else {'clock': clock}
         self.links = {f: CompLink(f, **kw) for f in FAMILIES}
         self._out = deque()             # (family, Out) control lines to send, before any user data
+        self._carry = bytearray()       # user text read while TX was on, not yet sent (COMP-FILL)
+        self._carry_family = ''
+        self._carry_packed = False      # we switched off ourselves: the carry still goes packed, then the off line
+        self._mid_line = False          # the user text sent last did not end with CR/LF
         self._paclen_told = False
         self._was = ''
 
@@ -117,6 +128,8 @@ class ConnComp:
         act = self.active()
         if act is None:
             return ''
+        if self._carry and act.tx:
+            self._carry_packed = True   # the peer's RX is on until our off line, which comes after the carry
         outs = act.stop(before_disconnect)
         if not outs and act.error:
             return act.error
@@ -130,7 +143,16 @@ class ConnComp:
 
     # -- the three hooks
     def tx_waiting(self) -> bool:
-        return bool(self._out)
+        return bool(self._out or self._carry)
+
+    def pending_bytes(self) -> int:
+        """ bytes still to send here (carry and control lines), for the disconnect progress """
+        return len(self._carry) + sum(len(out.text) for _family, out in self._out)
+
+    def clear(self):
+        """ the TX buffer of the connection is cleared: the carried user text goes with it """
+        self._carry = bytearray()
+        self._carry_packed = False
 
     def holding(self) -> bool:
         """ TOP: our #HUF:ON# waits for its answer, the user text waits too (a peer without TOP sees no packed
@@ -143,26 +165,61 @@ class ConnComp:
     def payload(self, paclen: int, read_plain) -> bytearray:
         """ the info field of the next I frame. read_plain(n) gives up to n bytes of the normal TX data. """
         paclen = int(paclen)
+        if self._carry:
+            return self._send_carry(paclen, read_plain)
         if self._out:
             family, out = self._out.popleft()       # a control line goes alone in its frame
+            text = out.text
+            if family == FAMILY_SP and self._mid_line:
+                # the peer joins lines over frames (COMP_REINRAUM.md 2.8): after a frame that ended inside a line,
+                # //COMP 0/1 would be the end of that line and not seen; a CR first ends it (TOP lines have one)
+                text = b'\r' + text
+            self._mid_line = False
             if out.packed:
                 limit = max(limit_paclen(paclen)[0], TOP_PACLEN_MIN)
-                return bytearray(self.links[family].pack(out.text, limit)[0])
-            return bytearray(out.text)
+                return bytearray(self.links[family].pack(text, limit)[0])
+            return bytearray(text)
         if self.holding():
             return bytearray()                      # not reached: _is_tx_buffer is False while holding
         act = self.active()
         if act is None or not act.tx:
-            return read_plain(paclen)
+            return self._sent(read_plain(paclen))
         limit, lowered = limit_paclen(paclen)
         limit = max(limit, TOP_PACLEN_MIN)          # a PACLEN below 4 is no real setting; one frame of 4 then
         if lowered and not self._paclen_told:
             self._paclen_told = True
             self._notice(f'COMP: PACLEN {paclen} -> {limit} while compression is on')
-        plain = read_plain(limit - _PLAIN_OVERHEAD[act.family])
+        plain = read_plain(FILL_MAX)        # what is there now: never wait for more (SOLL 2)
         if not plain:
             return plain
-        return bytearray(act.pack(bytes(plain), limit)[0])
+        frame, n = act.fill(bytes(plain), limit)
+        self._carry = bytearray(plain[n:])
+        self._carry_family = act.family
+        self._sent(plain[:n])
+        return bytearray(frame)
+
+    def _sent(self, text):
+        """ user text that goes out now: remember whether it ended inside a line """
+        if text:
+            self._mid_line = text[-1:] not in (b'\r', b'\n')
+        return text
+
+    def _send_carry(self, paclen: int, read_plain) -> bytearray:
+        """ the next frame of the carry, before any control line (PLAN-PROTOKOLL>FILETRANSFER-5 (b), SOLL 1) """
+        link = self.links[self._carry_family]
+        if link.tx or self._carry_packed:
+            if link.tx and not self._carry_packed and not self._out:
+                self._carry += read_plain(FILL_MAX - len(self._carry))     # top up: TX on, nothing waits before
+            limit = max(limit_paclen(paclen)[0], TOP_PACLEN_MIN)
+            frame, n = link.fill(bytes(self._carry), limit)
+        else:
+            n = min(len(self._carry), paclen)           # the peer switched our TX off: plain
+            frame = bytes(self._carry[:n])
+        self._sent(bytes(self._carry[:n]))
+        del self._carry[:n]
+        if not self._carry:
+            self._carry_packed = False
+        return bytearray(frame)
 
     def rx(self, data) -> bytes:
         """ the text of a received info field (PID F0); answers go to the control line queue """

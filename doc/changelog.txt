@@ -1,6 +1,13 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Online-Kompression im QSO: PoPT spricht SP (`//COMP`, wie WinGT, LinKT, MCuT) und TOP (`#HUF#`), je
+  Verbindung eines davon. Einschalten im Terminal mit COMP ON [SP|TOP], ausschalten mit COMP OFF, COMP allein
+  zeigt den Stand. Eine Gegenstation darf die Kompression einschalten (ab Werk erlaubt, in den FT-Einstellungen
+  und je Station in der UserDB änderbar), ausschalten darf sie immer. Eine Station ohne Kompression bekommt kein
+  gepacktes Byte. Während Pipe, BBS-Forward oder Dateiübertragung schaltet eine Zeile im Text nichts. Jedes
+  Frame wird so weit gefüllt, wie es gepackt passt (bei PACLEN 128 etwa 40 % weniger Frames als ohne Füllen).
+  Mit echten Gegenstellen ist noch nichts getestet, nur mit Testvektoren und Funk-Simulation.
 - Netz-Inventur: APRS liefert jetzt mit. Stationen, die über Funk gehört wurden, kommen mit Port, Position,
   Wetter- oder I-Gate-Kennung und den benutzten Digis (Wege) in die Inventur. APRS-IS kommt nur hinein, wenn der
   APRS-IS-Filter das Gebiet begrenzt (Umkreis höchstens 1000 km, oder b/, p/, o/, s/, e/); ab Werk
