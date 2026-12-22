@@ -2,6 +2,7 @@
 import tkinter as tk
 from tkinter import ttk
 from tkinter import filedialog as fd
+from tkinter import messagebox
 # Automatische Port-Erkennung
 import serial.tools.list_ports
 
@@ -11,12 +12,26 @@ from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from cfg.logger_config import logger
-from fnc.ax25_fnc import build_ax25uid
+from core.pipe_manager import cfg_key, kind_of
 from fnc.str_fnc import get_strTab
 
 
+def pipe_problem_text(problems, tr) -> str:
+    """ one line per (field, str_key, args) of PipeManager.validate/warnings/save; the PipeManager keys
+        'pipe_err_*' / 'pipe_warn_*' are shown with the GUI texts 'ptab_pipe_err_*' / 'ptab_pipe_warn_*' """
+    lines = []
+    for _field, key, args in problems:
+        text = tr(f'ptab_{key}')
+        try:
+            text = text.format(*args)
+        except (IndexError, KeyError, ValueError):
+            pass                        # a translation without the placeholder: the text alone
+        lines.append(f'• {text}')
+    return '\n'.join(lines)
+
+
 class PipeTab:
-    def __init__(self, root_win, pipe=None, connection=None):
+    def __init__(self, root_win, pipe_cfg=None, connection=None):
         self._root_win = root_win
         self.tab_clt = root_win.tabControl
         self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
@@ -25,17 +40,19 @@ class PipeTab:
         self._port_handler = root_win.get_port_handler()
         self._get_colorMap = lambda: COLOR_MAP.get(self._root_win.style_name, ('black', '#d9d9d9'))
 
-        # Konfiguration laden
-        if pipe is None:
+        # configuration: a stored one (PipeManager.list_cfgs) or a new one (SECURITY>GUI-15 MUSS-3)
+        if pipe_cfg is None:
             self.pipe_cfg = getNew_pipe_cfg()
             if connection is None:
                 self.pipe_cfg['pipe_parm_Proto'] = False
                 self.pipe_cfg['pipe_parm_permanent'] = True
+            self.old_key = ''
+            self.stored_proto = False
         else:
-            self.pipe_cfg = pipe.get_cfg_fm_pipe()
-            if pipe.get_pipe_connection():
-                self._connection = pipe.get_pipe_connection()
-        # del pipe
+            self.pipe_cfg = dict(pipe_cfg)
+            self.old_key = cfg_key(self.pipe_cfg)       # the stored key: a changed call/port renames it
+            # a stored 'proto' pipe (a connection to this call gets it) stays one; OK must not start it as UI pipe
+            self.stored_proto = kind_of(self.pipe_cfg) == 'proto'
 
         # Haupt-Frame mit Scrollbar (für viele Optionen sinnvoll)
         self.own_tab = ttk.Frame(self.tab_clt)
@@ -455,29 +472,27 @@ class PipeToolSettings(tk.Toplevel):
         self.tabControl = ttk.Notebook(main_f, height=self.win_height - 140, width=self.win_width - 40)
         self.tabControl.place(x=20, y=self.win_height - 550)
         self.tab_list = []
-        all_pipes = self._port_handler.pipe_manager.get_all_pipes()
-        for pipe in all_pipes:
-            pipe_cfg = pipe.get_cfg_fm_pipe()
-            if ((pipe_cfg.get('pipe_parm_permanent', False) and not pipe_cfg.get('pipe_parm_Proto', True)) or
-                not (pipe_cfg.get('pipe_parm_permanent', False) and pipe_cfg.get('pipe_parm_Proto', True))):
-                label_txt = f"{len(self.tab_list)}"
-                # label_txt = f"{len(self.tab_list)}-{pipe.}"
-                tab = PipeTab(self, pipe=pipe)
-                self.tabControl.add(tab.own_tab, text=label_txt)
-                self.tabControl.select(len(self.tab_list))
-                self.tab_list.append(tab)
+        # every stored pipe of the PipeManager (SECURITY>GUI-15 MUSS-3: no old AX25Pipe objects any more)
+        for pipe_cfg in self._pipe_manager().list_cfgs().values():
+            tab = PipeTab(self, pipe_cfg=pipe_cfg)
+            self.tabControl.add(tab.own_tab, text=f"{len(self.tab_list)}")
+            self.tabControl.select(len(self.tab_list))
+            self.tab_list.append(tab)
+
+    def _pipe_manager(self):
+        return self._port_handler.pipe_manager
 
     def _set_vars(self):
+        """ (tab, problems) of the first tab that could not be applied, (None, []) when all are done """
         for tab in self.tab_list:
             conn        = tab.get_connection()
             pipe_cfg    = tab.pipe_cfg
-            old_portID  = int(pipe_cfg['pipe_parm_port'])
-            old_call    = str(pipe_cfg['pipe_parm_own_call'])
             pipe_cfg['pipe_parm_own_call']      = str(tab.call_var.get().upper())        # TODO Call/Input Vali
             pipe_cfg['pipe_parm_address_str']   = str(tab.to_add_var.get().upper())   # TODO Call/Input Vali
             pipe_cfg['pipe_parm_port']          = int(tab.port_var.get())
-            pipe_cfg['pipe_parm_Proto']         = bool(conn)
-            pipe_cfg['pipe_parm_permanent']     = not bool(conn)
+            proto = conn is not None or tab.stored_proto
+            pipe_cfg['pipe_parm_Proto']         = proto
+            pipe_cfg['pipe_parm_permanent']     = not proto
             pipe_cfg['pipe_parm_PacLen']        = int(tab.pac_len_var.get())
             pipe_cfg['pipe_parm_MaxFrame']      = int(tab.max_pac_var.get())
             pipe_cfg['pipe_parm_pid']           = int(tab.pid_var.get().split('>')[0], 16)
@@ -517,23 +532,32 @@ class PipeToolSettings(tk.Toplevel):
             pipe_cfg['pipe_parm_c_text'] = tab.ctext_var.get()
             #pipe_cfg['pipe_parm_txt_encoder'] = tab.encoding_var.get()
 
-            if conn:
-                conn.set_pipe(pipe_cfg=pipe_cfg)
-            else:
-                # self._port_handler.add_pipe_PH(pipe)
-                port = self._port_handler.port_manager.get_port_by_id(pipe_cfg['pipe_parm_port'])
-                if port:
-                    port.add_pipe(pipe_cfg=pipe_cfg)
+            problems = self._apply(tab, conn, pipe_cfg)
+            if problems:
+                return tab, problems
+        return None, []
 
-                if pipe_cfg['pipe_parm_permanent']:
-
-                    POPT_CFG.del_pipe_CFG(f'{old_portID}-{old_call}')
-                    POPT_CFG.set_pipe_CFG(pipe_cfg)
-            """
-            if pipe.port_id in self._port_handler.get_all_ports().keys():
-                self._port_handler.get_all_ports()[pipe.port_id].pipes[pipe.uid] = pipe
-                # if pipe.uid in port.pipes:
-            """
+    def _apply(self, tab, conn, pipe_cfg) -> list:
+        """ one tab through the PipeManager (SECURITY>GUI-15 MUSS-3): checked, stored and started there with the
+            S9 limits; a pipe on a connection is bound by conn.set_pipe -> PipeManager.attach_to_conn.
+            [] = done, else the problems (field, str_key, args) """
+        manager = self._pipe_manager()
+        if conn is not None:
+            problems = manager.validate(pipe_cfg)
+            if problems:
+                return problems
+            if not conn.set_pipe(pipe_cfg=pipe_cfg):
+                return [('pipe_parm_backend', 'pipe_err_start', ('',))]
+            return []
+        key, problems = manager.save(pipe_cfg, old_key=tab.old_key)
+        if problems:
+            return problems
+        tab.old_key = key
+        warnings = manager.warnings(pipe_cfg)
+        if warnings:
+            messagebox.showwarning(self._getTabStr('pipetool_settings'),
+                                   pipe_problem_text(warnings, self._getTabStr), parent=self)
+        return []
 
     """
     def save_btn_cmd(self):
@@ -543,7 +567,16 @@ class PipeToolSettings(tk.Toplevel):
     """
 
     def _ok_btn_cmd(self):
-        self._set_vars()
+        try:
+            tab, problems = self._set_vars()
+        except (ValueError, tk.TclError) as ex:     # a number field with text in it
+            tab, problems = None, [('', 'pipe_err_value', (str(ex),))]
+        if problems:
+            if tab is not None:
+                self.tabControl.select(tab.own_tab)
+            messagebox.showerror(self._getTabStr('ptab_pipe_not_saved'),
+                                 pipe_problem_text(problems, self._getTabStr), parent=self)
+            return                                  # the window stays open, nothing else is lost
         self._gui_main.ch_status_update()
         self._gui_main.sysMsg_to_monitor('Info: Pipe-Tool Settings wurden gespeichert..')
         self._gui_main.sysMsg_to_monitor('Lob: Du hast dir heute noch kein Lob verdient.')
@@ -581,53 +614,12 @@ class PipeToolSettings(tk.Toplevel):
         except tk.TclError:
             pass
         else:
-            pipe_cfg = self.tab_list[ind].pipe_cfg
-            # FIXME check empty cfg
-            #  if empty:
-            #     if ind in self.tab_list:
-            #         del self.tab_list[ind]
-            #     self.tabControl.forget(ind)
-            add_str   = pipe_cfg.get('pipe_parm_address_str', '')
-            own_call  = pipe_cfg.get('pipe_parm_own_call', '')
-            dest_call = add_str.split(' ')[0]
-            via_calls = add_str.split(' ')[1:]
-            uid = build_ax25uid(
-                from_call_str=own_call,
-                to_call_str=dest_call,
-                via_calls=via_calls,
-                dec=False
-            )
-            """
-            try:
-                dummy_pipe = AX25Pipe(pipe_cfg=pipe_cfg)
-            except AttributeError:
-                if ind in self.tab_list:
-                    del self.tab_list[ind]
-                self.tabControl.forget(ind)
-                return
-            """
-            conn = self.tab_list[ind].get_connection()
+            tab = self.tab_list[ind]
+            conn = tab.get_connection()
             if conn is not None:
-                conn.del_pipe_fm_conn()
-            else:
-                conn = self._gui_main.get_conn()
-                if conn:
-                    conn.del_pipe_fm_conn()
-            port_id = pipe_cfg['pipe_parm_port']
-            #uid = dummy_pipe.get_pipe_uid()
-            if port_id == -1:
-                for port_id in self._port_handler.get_all_ports().keys():
-                    if uid in self._port_handler.get_all_ports()[port_id].pipes.keys():
-                        del self._port_handler.get_all_ports()[port_id].pipes[uid]
-            else:
-                if port_id in self._port_handler.get_all_ports().keys():
-                    if uid in self._port_handler.get_all_ports()[port_id].pipes.keys():
-                        del self._port_handler.get_all_ports()[port_id].pipes[uid]
-            if self.tab_list[ind].pipe_cfg.get('pipe_parm_permanent', False):
-                if not POPT_CFG.del_pipe_CFG_fm_CallPort(pipe_cfg.get('pipe_parm_own_call', ''),
-                                                     pipe_cfg.get('pipe_parm_port', -1)):
-
-                    logger.debug('PipeGUI: Error DEL PIPE')
+                self._pipe_manager().detach_from_conn(conn)     # the link stays and gets its CLI back
+            elif tab.old_key:
+                self._pipe_manager().remove(tab.old_key)        # config away and the running pipe closed
             del self.tab_list[ind]
             self.tabControl.forget(ind)
             self._gui_main.ch_status_update()

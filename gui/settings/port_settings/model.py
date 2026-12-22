@@ -154,8 +154,11 @@ def connection_values(kind: str, cfg: dict, platform: str = 'linux'):
     port_str = str(port) if port else ''
     if kind == 'tcp':
         return host, str(port)
-    if kind in ('axip', 'tnc_emu'):
+    if kind == 'axip':
         return host or '0.0.0.0', port_str
+    if kind == 'tnc_emu':
+        # SECURITY>GUI-15 MUSS-1: a TNC emulator is local unless the user names an address (KISS goes on air)
+        return host or '127.0.0.1', port_str
     if kind == 'serial':
         return host or serial_default(platform), port_str
     if kind == 'kernel':
