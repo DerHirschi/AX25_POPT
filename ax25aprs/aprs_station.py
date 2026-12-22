@@ -455,9 +455,7 @@ class APRSmain(object):
         ack, an answer, a digi/IGate decision or any other transmission. """
         pack['port_id'] = 'SRV'
         pack['rx_time'] = datetime.now()
-        ais_mon_gui = self._get_ais_mon_gui()
-        if hasattr(ais_mon_gui, 'pack_to_mon'):
-            ais_mon_gui.pack_to_mon(dict(pack))
+        self._ui_publish('aprs_monitor', pack=dict(pack))
         if store:
             self.aprs_sms.srv_msg_rx(pack)
 
@@ -620,10 +618,8 @@ class APRSmain(object):
         self.ais_rx_buff.append(aprs_pack)
         self._inv_feed.offer(aprs_pack)
 
-        # GUI APRS Monitor
-        ais_mon_gui = self._get_ais_mon_gui()
-        if hasattr(ais_mon_gui, 'pack_to_mon'):
-            ais_mon_gui.pack_to_mon(aprs_pack)
+        # GUI APRS Monitor (S1 U7: UI event, the monitor window collects it in the Tk thread)
+        self._ui_publish('aprs_monitor', pack=aprs_pack)
 
         # Node Tab
         self._aprs_node_tab.node_tab_process_rx(aprs_pack)
@@ -1016,22 +1012,16 @@ class APRSmain(object):
     ############################################
     # GUI
     def gui_add_igate_mon_pack(self, aprs_pack: dict):
-        gui = self._get_ais_mon_gui()
-        if not gui:
-            return
-        gui.igate_tree_update(aprs_pack)
+        self._ui_publish('aprs_tree', tree='igate', pack=aprs_pack)
 
     def gui_add_digi_mon_pack(self, aprs_pack: dict):
-        gui = self._get_ais_mon_gui()
-        if not gui:
-            return
-        gui.digi_tree_update(aprs_pack)
+        self._ui_publish('aprs_tree', tree='digi', pack=aprs_pack)
 
-    def _get_ais_mon_gui(self):
-        gui = self._port_handler.get_gui()
-        if hasattr(gui, 'get_ais_mon_gui'):
-            return gui.get_ais_mon_gui()
-        return None
+    def _ui_publish(self, kind: str, **fields):
+        """ S1 U7: the APRS core never calls a window; it publishes (core/ui_port), any thread, never raises """
+        ev = getattr(self._port_handler, 'ui_events', None)
+        if ev is not None:
+            ev.publish(kind, **fields)
     ############################################
     # Helper
     def _get_userDB(self):

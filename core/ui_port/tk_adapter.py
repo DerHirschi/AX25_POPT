@@ -19,6 +19,12 @@ ALARM_METHODS = {
     'bell':      ('set_noty_bell', 'reset_noty_bell_alarm'),
 }
 
+# aprs_tree 'tree' -> method of the APRS monitor window (S1 U7)
+APRS_TREE_METHODS = {
+    'igate': 'igate_tree_update',
+    'digi':  'digi_tree_update',
+}
+
 # channel_changed 'what' -> method
 CHANNEL_METHODS = {
     'status':  'ch_status_update',
@@ -81,6 +87,37 @@ class TkAdapter:
 
     def _ev_port_block_hit(self, f: dict):
         self._call('set_port_block_warning')
+
+    # ---- APRS (S1 U7): the APRS monitor window of today; no window open -> nothing to do (as before)
+    def _aprs_mon(self, method: str, *args):
+        mon = self._call('get_ais_mon_gui')
+        fnc = getattr(mon, method, None)
+        if callable(fnc):
+            fnc(*args)
+
+    def _ev_aprs_monitor(self, f: dict):
+        self._aprs_mon('pack_to_mon', f.get('pack') or {})
+
+    def _ev_aprs_tree(self, f: dict):
+        method = APRS_TREE_METHODS.get(f.get('tree'))
+        if method is None:
+            raise ValueError(f"unknown APRS tree {f.get('tree')!r}")
+        self._aprs_mon(method, f.get('pack') or {})
+
+    def _ev_aprs_tab(self, f: dict):
+        if f.get('tab') == 'node':
+            self._aprs_mon('update_node_tab', f.get('node'), f.get('obj'))
+        elif f.get('tab') == 'igate':
+            self._aprs_mon('update_igate_tab', f.get('call', ''))
+        else:
+            raise ValueError(f"unknown APRS tab {f.get('tab')!r}")
+
+    def _ev_aprs_ais_changed(self, f: dict):
+        """ the APRS-IS object was built anew (popt_core): the monitor takes it again """
+        self._aprs_mon('set_ais_obj')
+
+    def _ev_aprs_msg(self, f: dict):
+        self._call('update_aprs_msg_win', f.get('pack') or {})
 
     def _ev_job_done(self, f: dict):
         """ the Tk window has no job display: the caller of submit() learns the result from its own code """

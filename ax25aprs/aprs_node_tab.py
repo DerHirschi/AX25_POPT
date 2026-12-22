@@ -152,9 +152,9 @@ class APRSnodeTab:
             node_ent, aprs_object = self._update_node(node_id, aprs_pack, is_object, locator, distance, pos,
                                                       symbol, m_capable, rx_time, port, path, via, software)
             self._store.mark_changed()
-        ais_mon_gui = self._get_ais_mon_gui()
-        if hasattr(ais_mon_gui, 'update_node_tab'):
-            ais_mon_gui.update_node_tab(node_ent, aprs_object)
+        # S1 U7: copies, the event leaves the store lock (before: the live entries went to the window queue)
+        self._ui_publish('aprs_tab', tab='node', node=dict(node_ent) if node_ent else node_ent,
+                         obj=dict(aprs_object) if aprs_object else aprs_object)
 
     def _update_node(self, node_id, aprs_pack, is_object, locator, distance, pos, symbol, m_capable, rx_time,
                      port, path, via, software):
@@ -292,9 +292,7 @@ class APRSnodeTab:
             self._trim(self._igates_tab, APRS_MAX_IGATE_TAB)
             self._store.mark_changed()
 
-        ais_mon_gui = self._get_ais_mon_gui()
-        if hasattr(ais_mon_gui, 'update_igate_tab'):
-            ais_mon_gui.update_igate_tab(a_from)
+        self._ui_publish('aprs_tab', tab='igate', call=a_from)
 
     # =======================
     def get_node_tab(self):
@@ -354,8 +352,8 @@ class APRSnodeTab:
         with self._store.locked():
             return OrderedDict(self._igates_tab)
 
-    def _get_ais_mon_gui(self):
-        gui = self._port_handler.get_gui()
-        if hasattr(gui, 'get_ais_mon_gui'):
-            return gui.get_ais_mon_gui()
-        return None
+    def _ui_publish(self, kind: str, **fields):
+        """ S1 U7: UI event instead of a window call (core/ui_port) """
+        ev = getattr(self._port_handler, 'ui_events', None)
+        if ev is not None:
+            ev.publish(kind, **fields)
