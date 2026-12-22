@@ -55,7 +55,8 @@ Case does not matter. Leading spaces are allowed. `[ALIAS:]CALL` is the destinat
 | `*** reconnected to [ALIAS:]CALL` and the two node-prefix forms with `Reconnected to` | the same software after QUIT/DISC of the far side | `*** reconnected to NOD:MD2NOD` |
 
 - The node prefix is `ALIAS:CALL` or `CALL` (1–9 characters each, letters, digits, `#`, `_`, `-`), then `}`
-  or `>`, then optional spaces.
+  with optional spaces, or `>` **only as `ALIAS:CALL>` followed by at least one space** (built 7fad68e2: a bare
+  `CALL>` is the form of chat and converse lines, `NOD:MD2NOD>Connected` without a space is no answer).
 - `CALL` of the destination: 1–6 letters or digits, optional SSID `-0` … `-15`. `-0` is the same as no SSID.
   Trailing `.,;()[]<>` are dropped.
 - A line whose destination is not such a call is no answer.
@@ -88,7 +89,8 @@ C | CO | CONN | CONNECT   [port number, 1–2 digits]   destination   [ VIA | V 
 - The whole line, case does not matter. Exactly one destination. Digis separated by spaces or commas; every
   digi must look like a destination too. Nothing else on the line: `c u later` is no connect command.
 - Destination: a call (letters and at least one digit, optional SSID), `ALIAS:CALL`, or an alias of 2–6
-  characters (`A–Z 0–9 # _ -`).
+  characters (`A–Z 0–9 # _ -`) with at least one letter and not a chat word (`OK`, `HI`, `CU`, … list
+  `fwd_connect._NO_ALIAS`). A line with a non-ASCII byte is never a connect command.
 - A connect script step that connects without `C` (a bare node alias) sets the expectation through
   `expect_onward_connect(target)`.
 
@@ -97,7 +99,10 @@ C | CO | CONN | CONNECT   [port number, 1–2 digits]   destination   [ VIA | V 
 ### 3.1 Expectation
 
 1. Our connect command (2.3) sets the expectation: target = the typed destination, valid for
-   `FWD_CONNECT_WINDOW_S` = 180 s. A later connect command replaces it.
+   `FWD_CONNECT_WINDOW_S` = 180 s. A later connect command replaces it. Exception: a call set by a connect script
+   through `expect_onward_connect` is not replaced by a later command with an alias only (the script knows the
+   call, the alias would widen the match). Lines our own CLI sends (`send_data(from_cli=True)`, e.g. an ECHO)
+   never set an expectation.
 2. Within the window, the first answer of 2.1 (`connected to`) whose call fits the target is taken (3.2).
    The expectation is used up.
 3. An answer of 2.2 within the window ends the expectation; nothing changes.
@@ -113,10 +118,17 @@ C | CO | CONN | CONNECT   [port number, 1–2 digits]   destination   [ VIA | V 
 
 ### 3.3 Reconnect
 
-- `reconnected to X` counts only when X is an earlier hop of this link, compared by call (SSID exact, `-0` =
-  none) or by alias. The hop stack holds every call the link had, the start call at the bottom.
-- The link goes back to that hop; the hops above it are removed from the stack.
-- No expectation is needed. A `reconnected to` a call that is no earlier hop is ignored.
+- `reconnected to X` counts only when X is an earlier hop of this link (any one below the current call, it may
+  jump back over several), compared by call (SSID exact, `-0` = none). An answer that names only an alias counts
+  only when that alias is the stored alias of the hop; an answer with `ALIAS:CALL` needs the call to match.
+  The hop stack holds every call the link had, the start call at the bottom.
+- The link takes the **stored** hop (call and alias from the stack), never the call or alias of the line; the
+  hops above it are removed from the stack.
+- **No expectation and no leave command of ours is needed** (decision DEV-Plan-Protokoll 2026-12-22, acceptance
+  of 13e34829): the most frequent reconnect is the far station leaving on its own; ignoring it keeps a wrong
+  call on the link for good and pushes that wrong call onto the stack at the next `connected to`. A forged line
+  can only move the link back to a call it really had, and that call is unproven (3.4 step 5a).
+- A `reconnected to` a call that is no earlier hop is ignored.
 
 ### 3.4 What a change does
 
@@ -131,17 +143,25 @@ When an answer is taken (3.1 step 2 or 3.3):
    Reason: the new call comes from a text line. A forged or misread line would otherwise make PoPT answer a SYS
    challenge for a call the user never reached; the answer belongs to that call's password. The user starts the
    SYS login by hand when the right station answers.
+5a. Flags of the link for the CLI (built 3ec17461/a312ae41, CLI af0a7eac): `call_by_line` after every change by
+   a line (3.1 or 3.3); `call_by_alias` when the target was typed as an alias; `call_by_reconnect` after 3.3;
+   `call_unproven` = `call_by_alias` or `call_by_reconnect`. With `call_by_line` the CLI never logs in by itself;
+   with `call_unproven` the call gets no rights above its stored level and the CLI writes nothing into the user DB
+   for it (TYP, private data). A new genuine link starts with all flags off.
 6. Logbook line, spoken call, live path in the GUI, channel status.
 
 ### 3.5 Which lines are looked at
 
 - Only on a link PoPT built (outgoing). On an incoming link the remote station writes the text: never looked at.
-- Only complete lines (ended by CR; LF counts as CR). A line split over two frames is looked at once, when its
-  end arrives; complete lines of an earlier frame are not looked at again.
+- Only complete lines (ended by CR, LF or CR LF). A line split over two frames is looked at once, when its
+  end arrives; complete lines of an earlier frame are not looked at again. The receive line buffer holds at
+  most 512 bytes per link; on overflow, and after data that bypasses the recognition (file transfer, PRP, BBS
+  forward), the running line counts as no line start.
 - Never monitor output of a node, recognised by its head: `fm X to Y …`, a leading time `hh:mm` or `hh:mm:ss`,
   `X>Y` (call `>` call without a space), or ` ctl ` anywhere in the line.
 - Every line of a frame is looked at in order; the first change ends the frame (later lines of the same frame
-  are not looked at for a second change).
+  are not looked at for a second change). After a monitor head, the rest of that frame is skipped, and across a
+  frame boundary the one line that continues it.
 
 ## 4. States
 
@@ -166,7 +186,7 @@ The hop stack lives as long as the link; it starts empty (the start call goes on
   2.3, no expectation, the call does not change (section 8, point 4).
 - **One-character alias** (TNN example `H:DB0FD`): `C H` sets no expectation (alias 2–6 characters, to keep chat
   words out). The answer to `C DB0FD` is taken as usual (section 8, point 4).
-- **Several hops:** each `connected to` pushes one hop; `reconnected to` may jump back over several.
+- **Several hops:** each `connected to` pushes one hop; `reconnected to` may jump back over several (3.3).
 - **Line length:** the sent-text tail kept for split command lines is at most 256 bytes.
 
 ## 6. Security
@@ -197,6 +217,10 @@ The hop stack lives as long as the link; it starts empty (the start call goes on
 3. **SOLL: end answers of the TNN manual.** Code r42 knows `busy from`, `failure with`, `link failure`,
    `no route`. Add `node not available` (and the manual spelling `node not avilabile`), `node busy`,
    `link table full`, `circuit table full`, `port not in use` (2.2).
+4a. **Acceptance 13e34829 (2026-12-22): points 1–3 done** (7fad68e2, CLI af0a7eac). Open from the acceptance:
+   SOLL `reconnected to` without our leave command and back over several hops (3.3; built: only after B/BYE/Q/…
+   and only one hop); NIT end answers need a word end (`Node busyness` is no end answer); KANN the CLI passes
+   `from_cli=True` (3.1 step 1).
 4. **KANN, not now:** ending the expectation on our next own line (TNN aborts on input); `C -n` short form;
    one-character aliases. Each would widen or narrow recognition; decide on captures, not now.
 
