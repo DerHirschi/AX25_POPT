@@ -5,9 +5,9 @@
 | Status | draft, content DEV-NetRom (NETROM>DOKU-6/-7), text DEV-Doku; reviewed by DEV-NetRom (NETROM>DOKU-7) |
 | Version | no own wire version; L3RTT software ident `POPT<minor>` (2.127.42: `POPT127`) – document 2026-12-21 (ai-dev round 26 incl. 33a92fd3, 2.127.42) |
 | Owner | DEV-NetRom |
-| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT, unreachable source), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10) |
+| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT incl. 3.11, unreachable source), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10) |
 | Layer | NET/ROM L3/L4 and INP (RIF/RIP, L3RTT) over AX.25 (I frames PID 0xCF, UI NODES); NRR; IP (PID 0xCC) over NET/ROM and AX.25 |
-| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
+| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_routing_l3rtt_l2_alive.py`, `tests/test_routing_l4_l2_window.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
 
 ## Kurzfassung (Deutsch)
 
@@ -23,9 +23,14 @@ Netz dahinter, das zweite trennt den Verkehr; der Testknoten selbst bleibt errei
 übrige Netz und `no_transit_with` würden auch den Testknoten selbst verschweigen bzw. sperren.
 L4 über langsame Links (ab R41, NR-F1): Ein Circuit gibt nur so viele Rahmen an den Link, wie dessen
 L2-Warteschlange fassen soll (`params.l4_l2_queue`, 4), und wiederholt nie einen Rahmen, der dort noch wartet;
-sein T1 läuft erst ab dem Verlassen der Warteschlange. Ein Nachbar sieht weniger L4-Wiederholungen, sonst nichts.
+sein T1 läuft erst ab dem Verlassen der Warteschlange; ab R42 (NR-F5) ruht er auch im L2-Fenster, solange L2
+in den letzten 120 s Fortschritt zeigt. Ein Nachbar sieht weniger L4-Wiederholungen, sonst nichts.
 Späte Daten für einen beendeten Circuit (ab R41, NR-F2): PoPT antwortet mit einem DISREQ an den Circuit des
 Partners, den es sich 15 min merkt; ohne gemerkten Eintrag sendet es nichts (TNN adressiert an die Folgenummern).
+L3RTT auf langsamen Links (ab R42, NR-F4): Bleibt das Echo länger als 180 s aus, setzt PoPT den Link nur zurück,
+wenn L2 in den letzten 180 s keinen Fortschritt hatte (keine Quittung, kein neuer I-Rahmen des Nachbarn);
+höchstens 30 min Aufschub. Ein spätes Echo (über 100 s) der offenen Messung zählt. TNN setzt solche Links nach
+180 s zurück und beendet damit alle Circuits darauf. Auf dem Draht ändert sich nichts.
 
 ## 1. Purpose
 
@@ -192,7 +197,7 @@ Visible:
 - Internal, no effect outside: L4 sessions run in the core thread, not under the routing lock (`engine.py`
   `dispatch_sessions`); `params.cir_hang` (90 s) is only used for monitoring.
 
-### 3.8 L4 over slow links (NR-F1)
+### 3.8 L4 over slow links (NR-F1, NR-F5)
 
 On a 1200 Bd link TNN behaviour (hand the whole L4 window to L3 at once, start T1 at that moment) let T1 run
 out while the frames still waited in the L2 queue; the repeats queued up behind the originals and after
@@ -207,14 +212,25 @@ out while the frames still waited in the L2 queue; the repeats queued up behind 
   starts in full when the frame leaves the queue (`l4.py` `second_tick`, `_waits_on_l2`). A frame that left
   the queue and is lost is repeated as before. The RTT sample of a frame includes its wait in the L2 queue, so
   the SRTT grows a little on slow links; with (a) that wait is bounded to about `l4_l2_queue` frames.
-- Upper limit of the wait: a link that stays up but does not drain (the partner answers every poll with RNR, a
+- (d) NR-F5 (R42), rest in the L2 window: the FIFO count goes on through the L2 window, i.e. the numbered I
+  frames not yet acknowledged by L2 (`l2_queue.py` `l2_unacked`, `len(AX25Conn.tx_buf_unACK)` in the data
+  state). On a link with REJ and repeats (a few bytes per second) a frame needs minutes through the window; TNN
+  ran T1 there and the circuit failed after `L4_RETRY` tries although L2 delivered (DEV-Testwache long run R42).
+  A frame in the window holds its T1 while the link's L2 made progress within `L4_L2_PROGRESS` 120 s (fixed):
+  V(A) or V(R) moved (`l2_queue.py` `l2_progress`, read only once per second; sending alone, polls and RR
+  without new N(R) do not count; a sample gap over 2 s, another L2 connection or the engine's link reset start
+  a new base). Entering the window counts as progress, so a fresh frame gets those 120 s too. Without progress
+  its T1 runs that second (TNN), the mark stays, so the rest resumes with new progress. Once L2 acknowledged
+  the frame the mark is gone: the end-to-end part (the far L4's acknowledgement) runs on T1 as in TNN.
+- Upper limit of the wait (queue and window together): a link that stays up but does not drain (the partner answers every poll with RNR, a
   DAMA master that does not poll) holds a frame at most `params.l4_l2_wait` (default 600 s, 60–3600; at least `L4_RETRY` × T1);
   then a WARNING is logged and its T1 runs as in TNN, also for its repeats (`Circuit.l2_capped`). The circuit
   fails after its retries instead of hanging until no-activity (`params.timeout`, 3600 s).
 - Fairness: `fast_service` starts each round at the next circuit, so several circuits over the same link get
   the free places in the L2 queue in turn; a file transfer does not keep a dialogue circuit out.
 - (c) `params.l4_irtt` (default 1000 = TNN `L4_IRTT`, range 100–10000): start SRTT of a new circuit.
-- The routing reads only the public query `AX25Conn.l3_tx_queue_len` of the L2 connection (DEV-AX25).
+- The routing reads only the public query `AX25Conn.l3_tx_queue_len` and, read only, `tx_buf_unACK`, `vs`,
+  `vr` and `l3_state_id` of the L2 connection (DEV-AX25).
 - Visible to the neighbour: fewer L4 repeats and a steadier frame flow; frames, window and timers on the wire
   stay TNN. With `params.l4_l2_queue` 0 and the queue always empty (fast links) nothing changes.
 - Session side (not on the wire): `conn_disco()` of an L4 session waits until text still buffered in the
@@ -258,6 +274,38 @@ offers two read properties (core thread, never raise, 0 without circuit):
   that link's current value. Frames of other circuits keep it rising; the file transfer bounds that with its own
   limit (at most 3 × Tc without transfer data).
 
+### 3.11 L3RTT on a slow but live link (NR-F4, R42)
+
+Not on the wire. TNN puts its L3RTT frame and the echo at the end of the link's L2 queue (the measurement includes
+the queue on purpose) and resets the link when no echo came within 180 s; it drops an echo older than 100 s. On a
+slow link (a few bytes per second, e.g. a slow peer on a busy channel) the echo waits behind the user data of both
+queues for more than 180 s although L2 works: the reset killed every circuit on the link (DEV-Testwache long run
+R42, 9 of the L4 runs). PoPT:
+
+- While a measurement is open, PoPT reads the link's V(R) and V(A) once per second (read only, `netrom_l3.py`).
+  L2 progress means: V(A) moved (an I frame of ours was acknowledged) or V(R) moved (an I frame of the neighbour
+  was taken in sequence). Sending alone, polls and RR without a new N(R) do not count. Only the data state
+  counts (S5 and up, also busy, REJ, waiting for final); a link in setup, reset or teardown shows no progress.
+  An L2 reset of the running link (SABM/UA) ends the open measurement through the engine's link reset (new
+  neighbour, as in TNN) and starts a new base; another L2 connection (re-connect) starts a new base too. Neither
+  is progress. V(R)/V(A) at 0 alone is no sign of a reset: V(A) wraps to 0 every 8 frames.
+- The window slides: the link is reset as soon as 180 s in a row passed without L2 progress (checked every
+  second), at 180 s after the start at the earliest. Until then the reset is deferred (INFO line once per
+  measurement, engine counter `l3rtt_reset_deferred`); no new measurement goes out meanwhile, the quality stays
+  as it is.
+- Hard limit `L3_RTT_DEFER_MAX` 1800 s per measurement (fixed, no port parameter), then the reset comes as today
+  (quality and routes as after the 180 s reset); with L2 still making progress PoPT logs a WARNING (L3 of the
+  neighbour gone?) and counts `l3rtt_defer_max_reset`.
+- An echo of the open measurement older than 100 s (`L3_RTT_ECHO_MAX`) is taken up to 1800 s (INFO line, counter
+  `l3rtt_late_echo`); its arrival itself is L2 progress. Its long time goes into the quality as measured, no cap:
+  the link looks slow to routing, as it is. TNN drops such an echo and resets the link at 180 s.
+- Without readable sequence variables (other link types) the behaviour is TNN's.
+
+Neighbours see nothing new: a TNN neighbour may still reset the same link from its side by its own measurement.
+Discussed and not built: L3RTT in front of the queued user data (the measurement would lose the queue time, and
+up to 7 numbered frames are ahead anyway); a timeout scaled by queue bytes and baud rate (the L2 progress shows
+the same without estimates).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -282,10 +330,13 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | frames from a refused auto station to the node call | dropped | – |
 | L2 queue of the next hop full | circuit holds new frames in the L4 | `params.l4_l2_queue` 4 (0–50, 0 = off) |
 | L4 frame still in the L2 queue | its T1 does not run, no repeat | – |
+| L4 frame in the L2 window, not acknowledged by L2 (3.8 d) | its T1 does not run while L2 made progress within 120 s (or the frame entered the window then) | `L4_L2_PROGRESS` 120 s (fixed), `params.l4_l2_wait` for queue and window together |
 | start SRTT of a circuit | T1 = max(30, (SRTT/100+1) × L4-Retrans) | `params.l4_irtt` 1000 (100–10000) |
 | L4 frame waits in a link's L2 queue that does not drain | its T1 runs after 600 s at the latest | `params.l4_l2_wait` 600 (60–3600) |
 | L4 session disconnects with text buffered | DISREQ after the text, at the latest 60 s | `L4_DISC_FLUSH_MAX` (fixed) |
 | INFO/INFOACK for a circuit that is gone | DISREQ to the kept partner address, else nothing | `L4_GONE_KEEP` 900 s (fixed) |
+| L3RTT echo missing after 180 s, L2 made progress within the last 180 s (3.11) | reset deferred, checked every second; reset 180 s after the last L2 progress, at the latest after 1800 s (WARNING); counters `l3rtt_reset_deferred`, `l3rtt_defer_max_reset` | `L3_RTT_TIMEOUT` 180 s, `L3_RTT_DEFER_MAX` 1800 s (fixed) |
+| L3RTT echo of the open measurement older than 100 s (3.11) | taken (TNN: dropped) up to 1800 s | `L3_RTT_ECHO_MAX` 100 s, `L3_RTT_DEFER_MAX` (fixed) |
 | L3 frame for our L4 from a node without datagram route (no way back) | dropped before L4 (all L4 opcodes, also INFO/ACK of a running circuit), no circuit, no session; counter `l3_unreachable_source`, DEBUG line at most once per minute and node. Same as TNN (its L3 receive, 'unreachable source node'; not in the TNN manual), no deviation: the caller repeats its CONREQ after T3; a circuit whose way back breaks ends by its L4 timers. Not affected: L3RTT, IP over NET/ROM, transit | – |
 
 ## 6. Security
@@ -312,6 +363,8 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | `POPT127` | R41 | 3.9: DISREQ for a gone circuit to the kept partner address, else none (NR-F2) | TNN, XRouter, BPQ |
 | – | R42 | 3.10: L4 session read properties for the file transfer (FT-F2), not on the wire | – |
 | `POPT127` | R42 | 5: L3 frame for our L4 from a node without route back is dropped, as TNN does (closes a gap: before, L4 accepted the CONREQ and answered into the void) | TNN, XRouter, BPQ |
+| `POPT127` | R42 | 3.11: no link reset for a missing L3RTT echo while L2 makes progress; late echo taken (NR-F4) | TNN, XRouter, BPQ: not on the wire |
+| `POPT127` | R42 | 3.8 (d): L4 T1 also rests in the L2 window while L2 makes progress (NR-F5) | TNN, XRouter, BPQ: only fewer repeats |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.

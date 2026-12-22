@@ -13,11 +13,11 @@ from collections import deque
 
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
-from ax25.ax25_netrom.l2_queue import l2_queue
+from ax25.ax25_netrom.l2_queue import l2_progress, l2_queue, l2_unacked
 from cfg.logger_config import logger
 from core.routing.constants import (
     DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
-    L4_MAX_TXQUEUE, L4_GONE_KEEP, L4_L2_WAIT_MAX,
+    L4_MAX_TXQUEUE, L4_GONE_KEEP, L4_L2_WAIT_MAX, L4_L2_PROGRESS,
 )
 
 # circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
@@ -80,7 +80,7 @@ class Circuit:
         self.sent_via = {}          # PoPT (PRIO 64 A2): seq -> neighbour of the frame's first send
         self.grace_at = None        # monotonic time of the last retry grace
         self.l2_mark = {}           # PoPT (NR-F1 b): seq -> [neighbour, its L3 enqueue count after the frame,
-                                    #                        seconds waited]
+                                    #   seconds waited, (NR-F5) tic10 it was first seen in the L2 window]
         self.l2_capped = set()      # PoPT (NR-F1): seqs that hit params l4_l2_wait: their repeats run T1 at once
 
     @property
@@ -144,15 +144,35 @@ class NetRomL4:
     def _waits_on_l2(self, cir: Circuit, seq: int) -> bool:
         """PoPT (NR-F1 b), once per second for an open frame: the frame may still wait in the L2 queue of the
         neighbour it went to. The queue is FIFO: the frame has left it once at least as many L3 frames went into
-        it after this one as it holds now (peer.l3_enq counts them, netrom_l3/flexnet_l3). Once left, the mark is
-        gone for good. Upper limit (review DEV-Plan-Protokoll): a link that keeps up but does not drain (RNR,
-        a DAMA master that does not poll) holds a frame at most params l4_l2_wait (at least L4_RETRY x T1), then its
-        T1 runs as in TNN."""
+        it after this one as it holds now (peer.l3_enq counts them, netrom_l3/flexnet_l3).
+        NR-F5 (R42): the count goes on through the L2 window (numbered I frames not yet acknowledged by L2): a frame
+        there holds its T1 too, but only while the link's L2 made progress (or the frame entered the window) within
+        L4_L2_PROGRESS s (on a slow link
+        with REJ and repeats a frame needs minutes through the window; TNN ran T1 there and ended the circuit after
+        L4_RETRY tries although L2 delivered). Without progress T1 runs this second, the mark stays. Once the frame
+        left the window (acknowledged by L2), the mark is gone for good.
+        Upper limit for queue and window together (review DEV-Plan-Protokoll): a link that keeps up but does not
+        drain (RNR, a DAMA master that does not poll) holds a frame at most params l4_l2_wait (at least L4_RETRY x
+        T1), then its T1 runs as in TNN."""
         mark = cir.l2_mark.get(seq)
         if mark is None:
             return False
         peer, count = mark[0], mark[1]
-        if getattr(peer, 'l3_enq', 0) - count < self.l2_queue(peer):
+        behind = getattr(peer, 'l3_enq', 0) - count     # L3 frames queued after this one
+        queued = self.l2_queue(peer)
+        if behind < queued:
+            waits = True                                # still in the L3 queue (NR-F1)
+        elif behind < queued + l2_unacked(peer):        # in the L2 window, not acknowledged by L2 (NR-F5)
+            tic = self.e.tic10()
+            if len(mark) < 4:
+                mark.append(tic)                        # entered the window now: counts as progress
+            last = max(l2_progress(peer, tic), mark[3])
+            if tic - last >= L4_L2_PROGRESS * 100:
+                return False                            # L2 stands still: T1 runs, the mark stays
+            waits = True
+        else:
+            waits = False
+        if waits:
             mark[2] += 1
             if mark[2] <= max(self.p.get('l4_l2_wait', L4_L2_WAIT_MAX), L4_RETRY * self._t1(cir, 0)):
                 return True

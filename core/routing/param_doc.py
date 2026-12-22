@@ -294,8 +294,9 @@ DOC = {
         gui=_P),
     'params.l4_l2_wait': Doc(
         'l4', ('L4: höchste Wartezeit in der L2-Warteschlange', 'L4: longest wait in the L2 queue'),
-        ('So lange darf ein L4-Rahmen in der L2-Warteschlange eines Links warten, bevor sein T1 doch läuft.',
-         'How long an L4 frame may wait in the L2 queue of a link before its T1 runs anyway.'),
+        ('So lange darf ein L4-Rahmen in der L2-Warteschlange und im L2-Fenster eines Links warten, bevor sein T1 '
+         'doch läuft.',
+         'How long an L4 frame may wait in the L2 queue and the L2 window of a link before its T1 runs anyway.'),
         ('Gegen Links, die oben bleiben, aber nicht abfließen (Gegenstelle meldet dauernd busy, DAMA-Master '
          'fragt nicht ab): danach wiederholt der Circuit wie TheNetNode und scheitert nach seinen Versuchen, statt '
          'bis zum Inaktivitäts-Timeout zu hängen. Mindestens L4-Versuche × T1.',
@@ -1222,11 +1223,26 @@ FIXED = {
                         'measured every 180 s again after that.'),
     'L3_RTT_FAST_WINDOW': ('3600', 's', 'PoPT', 'Zeitfenster für L3_RTT_FAST_MAX.',
                            'Time window of L3_RTT_FAST_MAX.'),
-    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt.',
-                       'Without a measuring answer this long: the link is reset.'),
+    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt. PoPT: nur '
+                       'wenn L2 in dieser Zeit keinen Fortschritt hatte (keine Quittung, kein neuer I-Frame).',
+                       'Without a measuring answer this long: the link is reset. PoPT: only if L2 made no '
+                       'progress within this time (no acknowledgement, no new I frame).'),
+    'L3_RTT_DEFER_MAX': ('1800', 's', 'PoPT', 'Längster Aufschub des Link-Resets bei ausbleibender Messantwort, '
+                         'solange L2 Fortschritt hat. Danach wird der Link zurückgesetzt.',
+                         'Longest deferral of the link reset for a missing measuring answer while L2 makes '
+                         'progress. Then the link is reset.'),
+    'L3_RTT_ECHO_MAX': ('10000', '×10 ms', 'TheNetNode', 'Älter darf eine Messantwort bei TheNetNode nicht sein. '
+                        'PoPT nimmt eine ältere Antwort der offenen Messung bis L3_RTT_DEFER_MAX.',
+                        'TheNetNode takes no older measuring answer. PoPT takes an older answer of the open '
+                        'measurement up to L3_RTT_DEFER_MAX.'),
     'MESSTIME': ('180', 's', 'TheNetNode l3local.h', 'Abstand der Test-Connects zu L+-Stationen.',
                  'Interval of the test connects to L+ stations.'),
     'L4_RETRY': ('3', '', 'TheNetNode', 'Versuche je L4-Frame.', 'Tries per L4 frame.'),
+    'L4_L2_PROGRESS': ('120', 's', 'PoPT', 'Ein L4-Frame im L2-Fenster (gesendet, von L2 noch nicht bestätigt) '
+                       'hält seinen T1 an, solange L2 in dieser Zeit Fortschritt hatte. Begrenzt durch '
+                       '„L4: höchste Wartezeit in der L2-Warteschlange“.',
+                       'An L4 frame in the L2 window (sent, not yet acknowledged by L2) holds its T1 while L2 '
+                       'made progress within this time. Limited by "L4: longest wait in the L2 queue".'),
     'L4_ACKDEL': ('2', 's', 'TheNetNode', 'Verzögerung der L4-Quittung.', 'Delay of the L4 acknowledgement.'),
     'L4_BSYDEL': ('180', 's', 'TheNetNode', 'Wartezeit nach einem „busy“ der Gegenseite.',
                   'Wait after a "busy" of the other side.'),

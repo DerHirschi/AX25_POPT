@@ -28,6 +28,15 @@ OBC_BRO = 60              # THENETMOD obcbro: lifetime of a N- neighbour after i
 ROUTE_TIMEOUT = OBC_INI if THENETMOD else 21   # minutes, timeout of unsecured routes
 L3_RTT_TIME = 180         # seconds between L3RTT measurements
 L3_RTT_TIMEOUT = 180      # seconds without RTT answer -> link reset
+# PoPT (NR-F4, not TNN): past L3_RTT_TIMEOUT the link is only reset if L2 made no progress (V(A) or V(R)
+# moved) within the last L3_RTT_TIMEOUT s. On a slow link the echo waits behind the user data in both L2
+# queues; TNN reset such a live link and killed its circuits. Hard limit for one measurement: L3_RTT_DEFER_MAX.
+L3_RTT_DEFER_MAX = 1800
+# AX25Conn.l3_state_id from this on is the data state (S5 ready ... S16, also busy, REJ, waiting for final)
+L2_DATA_STATE = 5
+# TNN takes an echo only if it is younger than this (10 ms ticks); PoPT also takes an older one while L2
+# makes progress (NR-F4), up to L3_RTT_DEFER_MAX
+L3_RTT_ECHO_MAX = 10000
 # PoPT (not TNN): the first measurements of a new or reset link come every L3_RTT_FAST_TIME s. The
 # smoothing starts at 3x the first value and only loses 1/8 per measurement; every 180 s a new
 # neighbour needed ~30 min until its time was below half the MaxTime of an INP neighbour, the
@@ -109,6 +118,9 @@ L4_RETRY = 3
 L4_MAX_CIRCUITS = 200     # all.h NUMCIR
 L4_MAX_TXQUEUE = 150      # itocir() overload protection
 L4_L2_WAIT_MAX = 600       # s, PoPT (NR-F1): default params l4_l2_wait
+# PoPT (NR-F5): an L4 frame in the L2 window of the link (numbered, not yet acknowledged by L2) holds its T1 while
+# the link's L2 made progress (V(A) or V(R) moved) within this time
+L4_L2_PROGRESS = 120
 L4_GONE_KEEP = 900.0      # s, PoPT (NR-F2): partner address of an ended circuit kept for a late DISREQ
 L4_GRACE_GAP = 60.0       # s, PoPT (PRIO 64 A2): at most one retry grace per circuit in this time
 DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up
