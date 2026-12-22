@@ -75,6 +75,7 @@ RUNTIME_SECTIONS = frozenset((
     'cfg_schema',       # file layout version of popt_cfg.popt (cfg/cfg_migrate.py), not a setting
     'cfg_steps_done',   # migration steps that ran on popt_cfg.popt (cfg/cfg_migrate.py, U-5), state
     'cli_rights',       # applied version of the CLI rights migration (cfg/popt_config.py), state
+    'popt_ver',         # PoPT version that wrote popt_cfg.popt last (cfg/popt_config.py VERSION_KEY), state
 ))
 # Runtime sub keys inside config keys: always the local values (export leaves them out, import and remote
 # writes keep the local ones).

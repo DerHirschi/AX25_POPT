@@ -1,7 +1,10 @@
 import copy
 import functools
+import glob
 import os
 import pickle
+import re
+import shutil
 import threading
 import time
 
@@ -14,7 +17,7 @@ from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
-from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
+from cfg.constant import VER, CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
     CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
     load_all_port_cfg_fm_file, save_all_port_cfg_to_file
@@ -119,6 +122,11 @@ def _cfg_sizes(cfg: dict) -> str:
     return ', '.join(parts)
 
 
+VERSION_KEY = 'popt_ver'           # PoPT version that wrote popt_cfg.popt last (R43)
+VERSION_COPY_TAG = '.bak-'          # popt_cfg.popt.bak-<version>: copy before another version saves
+VERSION_COPIES = 3
+
+
 def _locked(method):
     """ Run a Main_CFG method under self._cfg_lock (RLock: locked methods may call each other).
     For every public method that writes into self._config (tests/test_popt_config_lock.py). """
@@ -168,6 +176,7 @@ class Main_CFG:
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
             STEPS_KEY: all_steps,               # migration steps that ran on the file (U-5)
+            VERSION_KEY: '',                    # PoPT version that wrote the file last (set at every start, R43)
             'first_setup': False,
             ##########################
             # Logging
@@ -273,6 +282,7 @@ class Main_CFG:
         """ Main CFGs """
         secure_cfg_files(extra=[spec[0] for spec in RUNTIME_FILES.values()])     # B-0481: older files 664 -> 600
         self._load_CFG_fm_file()        # Other Configs
+        self._copy_on_version_change()  # popt_cfg.popt.bak-<old version> before anything is saved (R43)
         migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
         runtime_moved = self._init_runtime_files()  # runtime data in own files (Autosave V2)
         self._set_all_default_CFGs()
@@ -659,6 +669,27 @@ class Main_CFG:
         # self._config.read(self._config_filename)
         logger.debug('-----------------------------')
         """
+
+    def _copy_on_version_change(self):
+        """ Another PoPT version wrote the main config (VERSION_KEY; missing = before R43, or an older PoPT that
+        dropped it): copy the file to popt_cfg.popt.bak-<that version> before the first save of this version,
+        keep the newest VERSION_COPIES copies. Only a copy: going back to an older PoPT means putting it back by
+        hand (an older PoPT drops the settings it does not know when it saves). """
+        old = self._config.get(VERSION_KEY) if self._config else None
+        path = CFG_data_path + CFG_MAIN_data_file
+        if self._config and old != VER and os.path.isfile(path):
+            name = re.sub(r'[^A-Za-z0-9._-]', '_', str(old))[:40] if old else 'old'
+            copy_path = f'{path}{VERSION_COPY_TAG}{name}'
+            try:
+                shutil.copy2(path, copy_path)       # keeps mode 600 (secrets in the file)
+                logger.info(f'Main CFG: written by PoPT {old or "(older)"}, now {VER}: copy {copy_path}')
+                copies = sorted((p for p in glob.glob(glob.escape(path + VERSION_COPY_TAG) + '*') if os.path.isfile(p)),
+                                key=os.path.getmtime, reverse=True)
+                for extra in copies[VERSION_COPIES:]:
+                    os.remove(extra)
+            except OSError as ex:
+                logger.warning(f'Main CFG: copy of {path} before the version change not made: {ex!r}')
+        self._config[VERSION_KEY] = VER
 
     def dump_main_bytes(self) -> bytes:
         """ Main config as the bytes of its file (pickle protocol 2), taken under the lock, so it
