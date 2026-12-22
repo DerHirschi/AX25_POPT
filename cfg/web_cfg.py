@@ -30,6 +30,9 @@ Per area:
     max_body        bytes of a request body
     idle_minutes    session idle timeout
     abs_hours       absolute session lifetime
+    sys_actions     (sys only) System-Web stage B: actions over the page (web/sys_actions.py). Off by default,
+                    switched on only locally in the GUI: never by an import (cfg_transfer: a file may switch it
+                    off, never on), PRP SET_CONFIG or the remote admin ('web' is LOCAL_ONLY, SECURITY>WEB-30 1)
 Only 'bbs' (B-0230, DEV-Web W2):
     reg_radio       accounts by radio confirmation (WEBCODE <code> in the BOX); off = only the sysop sets up accounts
     reg_approve     new accounts stay 'limited' (read only) until the sysop approves them (Q5)
@@ -57,7 +60,7 @@ _AREA_DEFAULTS = {
     'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60, reg_radio=True, reg_approve=True,
                 converse=False, aprs_map=False, map_max_age_min=120,
                 map_tiles='off', send=False, send_bulletins=False),
-    'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15),
+    'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15, sys_actions=False),
 }
 
 _COMMON_DEFAULTS = dict(

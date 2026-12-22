@@ -758,7 +758,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',), ('ui_obj_enabled',), ('ui_obj_passive',)),
     # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
     # web listeners (SECURITY>CONFIG-19 SOLL W6): a file may switch a web area off, never on
-    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('bbs', 'enabled'), ('sys', 'enabled')),
+    # System-Web actions (stage B, SECURITY>WEB-30 1): switched on only locally in the GUI
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins'), ('bbs', 'enabled'), ('sys', 'enabled'),
+            ('sys', 'sys_actions')),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

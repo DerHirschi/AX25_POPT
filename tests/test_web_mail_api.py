@@ -418,7 +418,8 @@ class TestDefaultsOff(Base):
         self.assertIn(('bbs', 'send'), IMPORT_NEVER_SWITCHED_ON['web'])
         self.assertIn(('bbs', 'send_bulletins'), IMPORT_NEVER_SWITCHED_ON['web'])
         for path in IMPORT_NEVER_SWITCHED_ON['web']:       # also enabled of both areas (SECURITY>CONFIG-19 W6)
-            new = {'bbs': {'send': True, 'send_bulletins': True, 'enabled': True}, 'sys': {'enabled': True}}
+            new = {'bbs': {'send': True, 'send_bulletins': True, 'enabled': True},
+                   'sys': {'enabled': True, 'sys_actions': True}}
             _never_switched_on({'bbs': {'send': False}}, new, path)
             self.assertIs(new[path[0]][path[1]], False, path)
 

@@ -15,7 +15,11 @@ web/sys_auth.SysAccounts: a BBS account is never sysop. Every logged-in request 
 most every SESSION_RECHECK s (server.py): blocked, role taken away or password changed -> session ends.
 Every role of GUI_ROLES may read in stage A, except sections with a least role (rights: admin) and BBS parts
 with a higher role in the ROLES table of DEV-BBS (403 'role'); nothing here writes.
+Stage B (web/sys_actions.py): POST /api/act/<name> only for registered actions and with the GUI switch
+web.sys.sys_actions; B1 registers none, so there is no action route yet.
 """
+import time
+
 from core.security.remote_lock import is_remote_locked, lock_generation, refused as remote_lock_refused
 from web.api_bbs import _field, _pw_fingerprint
 from web.app import error_response, json_response
@@ -49,6 +53,9 @@ class SysApi:
             app.route('GET', '/api/' + name, self._reader(name), role=ROLE_SYSOP)
         for part in BBS_PARTS:
             app.route('GET', '/api/bbs/' + part, self._bbs_reader(part), role=ROLE_SYSOP)
+        # stage B (sketch §4, §10): the frame for actions - routes only for registered actions, all off by default
+        from web.sys_actions import install_actions
+        self.actions = install_actions(self)
 
     def login(self, req):
         if is_remote_locked():          # remote lock (KOORDINATION>SECURITY-43 5): no sysop login, nothing checked
@@ -65,6 +72,7 @@ class SysApi:
         sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
         sess.data['gui_role'] = account.role
         sess.data['rlock_gen'] = lock_generation()
+        sess.data['auth_at'] = time.monotonic()        # the sudo window of stage B starts with the login (§10 4)
         return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf},
                              headers=[self.listener.cookie_header(token)])
 
