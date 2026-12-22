@@ -103,6 +103,12 @@ class TestBrake(SysBrakeBase):
             self.misses(1)
         self.assertEqual(mod._FAIL_SERIES[key][2] - self.clock.t, mod.SYS_BRAKE_MAX_S)
 
+    def test_very_long_series_does_not_overflow(self):
+        """ SECURITY>CLI-11 NIT: 30 * 2 ** 1030 does not fit a float """
+        mod._FAIL_SERIES['MD2XYZ'] = [5000, 5000, 0.0]
+        self.misses(1)
+        self.assertEqual(mod._FAIL_SERIES['MD2XYZ'][2] - self.clock.t, mod.SYS_BRAKE_MAX_S)
+
     def test_answers_in_the_brake_do_not_raise_it(self):
         """ only compared misses raise the wait: a flood in the brake cannot lock the sysop out for long """
         self.misses(5)

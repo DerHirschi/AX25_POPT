@@ -49,7 +49,9 @@ def _series_fail(call: str, checked: bool) -> int:
         if checked:
             ent[1] += 1
             if ent[1] >= SYS_BRAKE_FREE:
-                ent[2] = _clock() + min(SYS_BRAKE_MAX_S, SYS_BRAKE_BASE_S * 2 ** (ent[1] - SYS_BRAKE_FREE))
+                # exponent capped: 2 ** ~1030 does not fit a float (OverflowError, SECURITY>CLI-11 NIT)
+                step = min(ent[1] - SYS_BRAKE_FREE, 16)
+                ent[2] = _clock() + min(SYS_BRAKE_MAX_S, SYS_BRAKE_BASE_S * 2 ** step)
         _FAIL_SERIES[key] = ent
         while len(_FAIL_SERIES) > _FAIL_SERIES_MAX_CALLS:
             _FAIL_SERIES.popitem(last=False)
