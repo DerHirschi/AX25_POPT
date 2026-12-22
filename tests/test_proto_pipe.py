@@ -271,7 +271,6 @@ class TestConnInSim(unittest.TestCase):
         self.assertEqual(len(self.ends), 1, self.ends)
         self.assertTrue(self.ends[0].startswith('detached'))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12.: close() after detach() still sends DISC (owner DEV-AX25)
     def test_close_after_detach_keeps_the_link(self):
         """ The pipe was removed (detach: 'the link stays'), then a close() comes late - e.g. PipeManager.task()
             sees the backend in 'error' before it handled the 'detached' on_end, or close_port()/close_all() in the
