@@ -143,8 +143,8 @@ class BBSGeneralSettings(SettingsTab):
         self._show_mid()
 
     def _tip(self, widget, key):
-        text = self._get(f'bbs_tip_{key}')
-        if text and text != f'bbs_tip_{key}':
+        text = self._get_optional(f'bbs_tip_{key}')
+        if text:
             self._tips.append(attach_texts(widget, text))
 
     # ------------------------------------------------------------------ MID (acts at once)

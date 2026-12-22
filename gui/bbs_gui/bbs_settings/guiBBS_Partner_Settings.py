@@ -126,8 +126,8 @@ class BBSPartnerSettings(SettingsTab):
         self._pms_cfg.update(new)
 
     def _tip(self, widget, key):
-        text = self._get(f'bbs_tip_{key}')
-        if text and text != f'bbs_tip_{key}':
+        text = self._get_optional(f'bbs_tip_{key}')
+        if text:
             self._tips.append(attach_texts(widget, text))
 
     # ------------------------------------------------------------------ build

@@ -85,8 +85,8 @@ class BBSRoutingSettings(SettingsTab):
         return list(self._pms_cfg.get(rm.bl_group.GROUPS_OK_KEY) or [])
 
     def _tip(self, widget, key):
-        text = self._get(key)
-        if text and text != key:
+        text = self._get_optional(key)
+        if text:
             self._tips.append(attach_texts(widget, text))
 
     def _label(self, key: str) -> str:
