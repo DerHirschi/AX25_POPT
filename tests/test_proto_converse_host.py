@@ -3,6 +3,7 @@
 Engine only (converse.engine.ConverseEngine), fake clock, no network. Host names and calls are
 invented (md<n>tw<x>). Findings stay as expectedFailure until the owner fixes them.
 """
+import glob
 import json
 import logging
 import os
@@ -160,10 +161,12 @@ class TestConverseHostDestNames(unittest.TestCase):
         self.assertEqual(self._dests_after(b'DEST \t 5 x', b'DEST :x 5 r', b'DEST 28 5 r'), set())
 
 
-_CORPUS = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'converse_replay', 'host_link_anon_3h.json')
+# the replay fixture of DEV-Converse (name follows the corpus length: host_link_anon_3h.json, _5h.json, ...)
+_CORPUS = (sorted(glob.glob(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'converse_replay',
+                                         'host_link_anon_*.json'))) or [''])[-1]
 
 
-@unittest.skipUnless(os.path.exists(_CORPUS), 'no converse replay corpus (DEV-Converse b47001c7)')
+@unittest.skipUnless(bool(_CORPUS), 'no converse replay corpus (DEV-Converse)')
 class TestConverseHostCorpusFuzz(unittest.TestCase):
     """ the received lines of the real corpus (DEV-Converse replay), mutated: no error, limits hold """
 
