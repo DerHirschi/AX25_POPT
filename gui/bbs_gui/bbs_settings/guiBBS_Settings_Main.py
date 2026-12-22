@@ -17,6 +17,7 @@ from cfg.logger_config import logger
 from bbs.bbs_fwd_pw import has_bbs_pw
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, lob_gen
+from gui.settings.settings_nav import NavNotebook
 from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.bbs_gui.bbs_settings.guiBBS_AutoMail_Settings import BBSAutoMailSettings
@@ -86,17 +87,16 @@ class BBSSettingsMain(tk.Toplevel):
         main_f.pack(fill=tk.BOTH, expand=True)
         ###########################################
         # Nix Tree
-        style = ttk.Style(self)
-        style.configure('lefttab.TNotebook', tabposition='wn')
-        self._tabControl = ttk.Notebook(main_f, style='lefttab.TNotebook')
+        # KOORDINATION>GUI-120 (user 22.12.): the left column of the settings window instead of side tabs
+        self._tabControl = NavNotebook(main_f)
         self._tabControl.pack(expand=True, fill=tk.BOTH, padx=10, pady=(10, 4))
         ###########################################
         # Tab Vars
         self._tab_list = {}
         for strTab_name, frame in self._win_tab.items():
-            tab = frame(self._tabControl, self)
+            tab = frame(self._tabControl.area, self)
             self._tab_list[strTab_name] = tab
-            port_lable_text = f"{self._tab_title(strTab_name).ljust(12)}"
+            port_lable_text = self._tab_title(strTab_name)
             self._tabControl.add(tab, text=port_lable_text)
 
         self._tabControl.bind('<<NotebookTabChanged>>', self._tab_changed)

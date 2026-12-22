@@ -1,0 +1,187 @@
+""" KOORDINATION>GUI-120 (user 22.12.): the PMS/BBS and APRS settings windows get the left navigation column of the
+settings window (settings_nav) instead of a ttk.Notebook with tabposition='wn' (side tabs of different widths).
+Pages, OK/Save/Cancel and behaviour unchanged; the fit walker (guiCL_fit.each_tab) walks the column like a notebook.
+"""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import os
+import tkinter as tk
+import tkinter.font as tkfont
+import unittest
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest import mock
+
+from cfg.constant import LANG_IND
+from cfg.popt_config import POPT_CFG
+from gui.settings.settings_nav import NavNotebook
+
+THEMES = ('default', 'clam', 'alt', 'classic')     # built in (awthemes need data/)
+
+
+def _tk_root():
+    if not os.environ.get('DISPLAY'):
+        raise unittest.SkipTest('needs a display (xvfb-run)')
+    try:
+        root = tk.Tk()
+    except tk.TclError:
+        raise unittest.SkipTest('Tk not available')
+    root.withdraw()
+    return root
+
+
+class TestNavNotebook(unittest.TestCase):
+    def setUp(self):
+        self.root = _tk_root()
+        self.addCleanup(self.root.destroy)
+        self.nb = NavNotebook(self.root)
+        self.nb.pack(fill='both', expand=True)
+        self.pages = []
+        for text in ('General  ', 'A much longer page title', 'C'):
+            page = ttk.Frame(self.nb.area)
+            ttk.Label(page, text=text).pack()
+            self.nb.add(page, text=text)
+            self.pages.append(page)
+        self.changed = []
+        self.nb.bind('<<NotebookTabChanged>>', lambda _e: self.changed.append(self.nb.select()))
+        self.root.update()
+
+    def test_first_page_shown_api_like_a_notebook(self):
+        nb, pages = self.nb, self.pages
+        self.assertIs(nb.nametowidget(nb.select()), pages[0])
+        self.assertEqual(nb.tabs(), tuple(str(p) for p in pages))
+        self.assertEqual(nb.index('end'), 3)
+        self.assertEqual(nb.index(pages[2]), 2)
+        self.assertEqual(nb.tab(pages[0], 'text'), 'General')          # stripped
+        self.assertEqual(nb.tab(pages[1], 'state'), 'normal')
+        with self.assertRaises(tk.TclError):
+            nb.select('.nothing')
+
+    def test_select_shows_one_page_and_says_it(self):
+        nb, pages = self.nb, self.pages
+        nb.select(pages[1])
+        self.root.update()
+        self.assertEqual(nb.area.grid_slaves(), [pages[1]])
+        self.assertEqual(nb._nav.selection(), (str(pages[1]),))
+        nb.select(2)
+        self.root.update()
+        self.assertIs(nb.nametowidget(nb.select()), pages[2])
+        self.assertEqual(self.changed, [str(pages[1]), str(pages[2])])
+
+    def test_click_in_the_column_shows_the_page(self):
+        self.nb._nav.selection_set(str(self.pages[1]))
+        self.root.update()
+        self.assertEqual(self.nb.select(), str(self.pages[1]))
+
+    def test_one_width_for_all_rows_widest_text_fits(self):
+        nav = self.nb._nav
+        width = int(nav.column('#0', 'width'))
+        font = tkfont.nametofont(ttk.Style(nav).lookup('Treeview', 'font') or 'TkDefaultFont')
+        self.assertGreaterEqual(width, font.measure('    A much longer page title'))
+        self.assertEqual(int(nav.cget('height')), 3)
+
+    def test_fit_walker_walks_it(self):
+        from gui.gui_classes import guiCL_fit
+        top = tk.Toplevel(self.root)
+        self.addCleanup(top.destroy)
+        nb = NavNotebook(top)
+        nb.pack(fill='both', expand=True)
+        for text in ('one', 'two'):
+            nb.add(ttk.Frame(nb.area), text=text)
+        top.update()
+        self.assertEqual(list(guiCL_fit.each_tab(top)), [('one',), ('two',)])
+
+
+class WindowMixin:
+    """ fit: 1280x720 / 1536x810, 11 languages, built-in themes, +10 % fonts """
+    def _misfits(self, scale=1.0):
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        bad = []
+        try:
+            guiCL_fit.scale_fonts(self.root, scale)
+            for theme in [t for t in THEMES if t in style.theme_names()]:
+                style.theme_use(theme)
+                for lang in sorted(LANG_IND.values()):
+                    with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                        win = self.window()
+                        bad += [dict(r, theme=theme, lang=lang) for r in guiCL_fit.fit_report(win)]
+                        win.destroy_win()
+        finally:
+            style.theme_use(theme0)
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+        return bad
+
+    def test_left_column_not_side_tabs(self):
+        win = self.window()
+        nb = win._tabControl
+        self.assertIsInstance(nb, NavNotebook)
+        self.assertEqual(len(nb.tabs()), len(win._win_tab))
+        self.assertEqual([nb.nametowidget(t) for t in nb.tabs()], list(win._tab_list.values()))
+        for name, page in win._tab_list.items():
+            self.assertIs(page.master, nb.area, name)
+        self.assertTrue(win.show_tab(list(win._tab_list)[-1]))
+        self.assertIs(win.nametowidget(nb.select()), list(win._tab_list.values())[-1])
+        win.destroy_win()
+
+    def test_fits(self):
+        bad = self._misfits()
+        self.assertEqual(bad, [], bad[:5])
+
+    def test_fits_with_ten_percent_wider_fonts(self):
+        bad = self._misfits(1.1)
+        self.assertEqual(bad, [], bad[:5])
+
+
+class TestBBSWindow(WindowMixin, unittest.TestCase):
+    def setUp(self):
+        from cfg.default_config import getNew_BBS_cfg
+        self.root = _tk_root()
+        self.addCleanup(self.root.destroy)
+        old = POPT_CFG.get_BBS_cfg()
+        self.addCleanup(POPT_CFG.set_BBS_cfg, old)
+        POPT_CFG.set_BBS_cfg(dict(getNew_BBS_cfg(), user='MD1BBS'))
+        ports = mock.patch.object(POPT_CFG, 'get_port_CFGs', return_value={})
+        ports.start()
+        self.addCleanup(ports.stop)
+        bbs = mock.Mock()
+        bbs.apply_cfg.return_value = (True, [], False)
+        bbs.get_partner_states.return_value = {}
+        bbs.get_bid.return_value = 1
+        handler = SimpleNamespace(get_bbs=lambda: bbs, get_all_ports=lambda: {0: None})
+        self.root_win = SimpleNamespace(main_win=self.root, style=ttk.Style(self.root), style_name='default',
+                                        get_PH_mainGUI=lambda: handler,
+                                        toplevel_manager=SimpleNamespace(settings_win=None),
+                                        sysMsg_to_monitor=lambda _m: None)
+
+    def window(self):
+        from gui.bbs_gui.bbs_settings.guiBBS_Settings_Main import BBSSettingsMain
+        win = BBSSettingsMain(self.root_win)
+        win.update_idletasks()
+        return win
+
+    def test_save_still_walks_all_pages(self):
+        win = self.window()
+        self.assertTrue(win._save_cfg())
+        win.destroy_win()
+
+
+class TestAPRSWindow(WindowMixin, unittest.TestCase):
+    def setUp(self):
+        self.root = _tk_root()
+        self.addCleanup(self.root.destroy)
+        self.root_win = mock.MagicMock(main_win=self.root, style=ttk.Style(self.root), style_name='default')
+        self.root_win.main_win = self.root
+        self.root_win.toplevel_manager = SimpleNamespace(settings_win=None)
+
+    def window(self):
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
+        win = APRSSettingsMain(self.root_win)
+        win.update_idletasks()
+        return win
+
+
+if __name__ == '__main__':
+    unittest.main()
