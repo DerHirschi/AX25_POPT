@@ -48,7 +48,11 @@ class _Loop:
         self.channels = []
 
     def add(self, backend, limit=64 * 1024, name='', line_mode='raw'):
-        return self.add_channel(Channel(backend, limit, name=name, line_mode=line_mode))
+        try:
+            ch = Channel(backend, limit, name=name, line_mode=line_mode)
+        except TypeError:                               # Channel before S8 (R39): no limit/line mode
+            ch = Channel(backend, name=name)
+        return self.add_channel(ch)
 
     def add_channel(self, ch):
         self.channels.append(ch)
