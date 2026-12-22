@@ -83,6 +83,23 @@ class FileTest(_Tmp):
             f.write(json.dumps(rec(1)) + '\n{broken\n\n' + json.dumps({'ts': 2}) + '\n' + json.dumps(rec(3)) + '\n')
         self.assertEqual([r['ts'] for r in H.HistoryFile(self.path).load(10)], [1.0, 3.0])
 
+    def test_h11_torn_last_line_after_a_crash(self):
+        """ hunt R42 'restart in the middle': PoPT killed while writing leaves half a line without a newline; the
+        first record after the restart must not stick to it (before: it was lost with the torn line) """
+        os.makedirs(os.path.dirname(self.path))
+        with open(self.path, 'w', encoding='utf-8') as f:
+            f.write(json.dumps(rec(1)) + '\n' + json.dumps(rec(2))[:25])          # torn while writing
+        hf = H.HistoryFile(self.path)
+        hf.configure(True, 64)
+        hf.add(rec(3))
+        hf.add(rec(4))
+        self.assertEqual(hf.flush(), 2)
+        self.assertEqual([r['ts'] for r in H.HistoryFile(self.path).load(10)], [1.0, 3.0, 4.0])
+        hf.add(rec(5))                                                               # counter-check: a whole file
+        hf.flush()                                                                   # gets no empty lines
+        with open(self.path, encoding='utf-8') as f:
+            self.assertEqual(f.read().count('\n\n'), 0)
+
     def test_h06_write_error_logged(self):
         os.makedirs(self.path)                      # a directory where the file should be
         hf = H.HistoryFile(self.path)

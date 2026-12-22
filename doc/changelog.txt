@@ -2348,6 +2348,8 @@ Fixes:
 - Planer, ACHTUNG: Eine Uhrzeit, die es am Tag der Umstellung auf Sommerzeit nicht gibt (02:30), läuft jetzt einmal
   gleich nach der Lücke um 03:00, wie bei cron und den Automationsregeln. Bisher kam eine Bake erst um 03:30, und
   eine Planer-Regel fiel an dem Tag ganz aus. In der doppelten Stunde im Herbst läuft so ein Termin weiter nur einmal.
+- Planer: Wurde PoPT beim Schreiben der Verlaufsdatei beendet (Absturz, Stromausfall), ging nach dem Neustart der
+  erste neue Eintrag verloren, weil er an der halben letzten Zeile hing. Jetzt beginnt er in einer neuen Zeile.
 - Planer: Sprang die Uhr zurück (Zeitabgleich per NTP, Raspberry Pi ohne Uhr, von Hand gestellt), schwieg eine
   Bake so lange, wie der Sprung war; bei einem Tag zurück also einen ganzen Tag. Bei einem Sprung von mehr als
   2 Minuten zurück wird der nächste Lauf jetzt neu berechnet, wie nach einem Neustart; im Log steht ein Hinweis.

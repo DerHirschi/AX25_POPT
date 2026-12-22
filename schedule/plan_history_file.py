@@ -46,6 +46,12 @@ def clean_record(rec) -> Optional[dict]:
     return out
 
 
+def _ends_with_newline(path: str) -> bool:
+    with open(path, 'rb') as f:
+        f.seek(-1, os.SEEK_END)
+        return f.read(1) == b'\n'
+
+
 class HistoryFile:
     def __init__(self, path: Optional[str] = None):
         self._path = path or os.path.join(HISTORY_DIR, HISTORY_NAME)
@@ -96,6 +102,8 @@ class HistoryFile:
             size = os.path.getsize(self._path) if os.path.exists(self._path) else 0
             if size and size + len(data) > max_bytes:
                 os.replace(self._path, self._path + '.1')
+            elif size and not _ends_with_newline(self._path):
+                data = b'\n' + data            # torn last line (PoPT killed while writing): start a new line
             with open(self._path, 'ab') as f:
                 f.write(data)
         except OSError as ex:
