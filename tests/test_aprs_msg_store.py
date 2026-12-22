@@ -254,7 +254,9 @@ class TestReceive(unittest.TestCase):
         calls = []
         ais = SimpleNamespace(aprs_sms=SimpleNamespace(del_pn_msgs_of=calls.append))
         cli = SimpleNamespace(_popt_handler=SimpleNamespace(get_aprs_ais=lambda: ais), _to_call_str='MD1AAA-5',
-                              _getTabStr_CLI=lambda key: key)
+                              _getTabStr_CLI=lambda key: key, NO_APRS_CALL=CliCmdAprsChat.NO_APRS_CALL,
+                              _cliMain=SimpleNamespace(call_unproven=lambda: False))   # proven call (U3)
+        cli._own_aprs_call = lambda: CliCmdAprsChat._own_aprs_call(cli)
         self.assertIn('aprs_clear_done', CliCmdAprsChat.cmd_aprs_clear(cli))
         self.assertEqual(calls, ['MD1AAA'])
 

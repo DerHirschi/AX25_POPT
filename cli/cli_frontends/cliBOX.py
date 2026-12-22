@@ -17,6 +17,7 @@ from core.security import conn_ip, get_security
 from cli.StringVARS import replace_StringVARS
 from cli.cli_help.registry import CliCmd
 from cli.cli_main import login_pw as lp
+from cli.cli_commands.cli_cmd_userDB import GUEST_NO_USERDB_TEXT
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import zeilenumbruch, find_eol
@@ -157,8 +158,12 @@ class BoxCLI(DefaultCLI):
         ret += self._c_text
 
         # New User
-
-        if self._user_db_ent.bbs_newUser:
+        # U3 / MUSS-1 (DEV-Security): a Telnet guest without login only claims its call; the
+        # registration would write name, QTH, locator and home BBS (mail routing!) into its entry.
+        # No registration for it, and bbs_newUser stays for the real user.
+        if self._user_db_ent.bbs_newUser and self._pn_call() == self.NO_PN_CALL:
+            ret += GUEST_NO_USERDB_TEXT
+        elif self._user_db_ent.bbs_newUser:
             ret += self._getTabStr_CLI('bbs_new_user_reg0')
             for lang, k in LANG_IND.items():
                 if self.cli_lang == k:
@@ -700,6 +705,10 @@ class BoxCLI(DefaultCLI):
 
     def _s9(self):
         """ New User """
+        if self._pn_call() == self.NO_PN_CALL:
+            # U3 / MUSS-1: never reached by a guest (see the C text); if it were, nothing is written
+            self.change_cli_state(1)
+            return ''
         if self._input_has_bbs_sid():
             # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
             # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
@@ -912,7 +921,7 @@ class BoxCLI(DefaultCLI):
                 ret = ret.replace(b'\n', b'\r')
             if all((
                     self.can_sidestop,
-                    self._user_db_ent.cli_sidestop,
+                    self.cli_sidestop,
             )):
                 self._send_out_sidestop(ret)
                 return
