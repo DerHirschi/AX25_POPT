@@ -157,9 +157,11 @@ class GlobalTab:
         """ speech on/off as one switch; the voice (local / Google online) in its small menu """
         row = ttk.Frame(parent)
         row.pack(anchor='w', fill='x')
-        box = ttk.Checkbutton(row, text=self._tr('sprech'), variable=self._root.setting_sprech,
+        # short label (pi1, RU: 'Голосовой вывод' made the tab 4 px too wide); the full name in the tooltip
+        box = ttk.Checkbutton(row, text=self._tr('gtab_glb_speech'), variable=self._root.setting_sprech,
                               command=self._side._chk_sprech_on, style=CHECK_STYLE)
         box.pack(side='left', padx=(2, 0))
+        Tooltip(box, self._tr('sprech'))
         btn = ttk.Menubutton(row, width=0, style=MENU_STYLE)      # the theme draws the arrow
         menu = tk.Menu(btn, tearoff=False)
         menu.add_radiobutton(label=self._tr('gtab_glb_voice_local'), value=False,
