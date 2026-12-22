@@ -1,0 +1,12 @@
+# PoPT CLI-Hilfe (audit, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Ereignisliste und Log-Ring (Sysop)
+@syntax AUDIT [<n>] [ALL|LOG|EV] [<text>]
+@see DUMP, DEBUG
+Die letzten n Einträge (ab Werk 20, höchstens 200) der letzten 24 Stunden,
+älteste zuerst: Ereignisse der Statistik (Alarme und Warnungen) und der
+gesäuberte Log-Ring (Fehler und Warnungen). ALL nimmt die Info-Ereignisse
+dazu, LOG zeigt nur den Log-Ring, EV nur die Ereignisse. Ein Text dahinter
+filtert. Keine Adressen, Passwörter oder E-Mail-Adressen (gesäubert wie im
+Audit-Fenster). Die Liste kommt einen Moment später. Nur nach dem SYS-Login.
+Beispiel:
+  AUDIT 50 LOG timeout

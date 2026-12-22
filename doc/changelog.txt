@@ -6,6 +6,13 @@ Neu:
   deren Verbindungen etwas tut (T1, N2, REJ, Wiederholungen, Fenster ...), nach data/logs/station_debug.log;
   DEBUG <call> OFF schaltet ab, DEBUG allein zeigt, was läuft. DUMP [call] zeigt eine Momentaufnahme aller
   Ports und Verbindungen bzw. der Verbindungen eines Rufzeichens. Beides nur Zahlen und Zustände, nie Text.
+- Sysop-Befehl AUDIT [n] [ALL|LOG|EV] [Text] (nur nach dem SYS-Login): die letzten Einträge der Ereignisliste
+  und des gesäuberten Log-Rings ohne GUI, z. B. für Knoten ohne Bildschirm. Ab Werk Alarme und Warnungen der
+  letzten 24 Stunden; ALL mit Info, LOG nur der Log-Ring, EV nur Ereignisse, ein Text filtert.
+- SYS-Login (Baycom) gegen Raten gebremst: Nach 5 falschen Antworten eines Rufzeichens (alle Verbindungen und
+  SSIDs zusammen) prüft PoPT Antworten erst nach einer Wartezeit wieder, 30 s, mit jeder weiteren falschen
+  Antwort doppelt so lang, höchstens 1 Stunde. Die Gegenstation merkt davon nichts; Fehlversuche bleiben still
+  wie bisher. Telnet-Gäste ohne Login bekommen kein SYS mehr.
 - TNC2-Emulator: neuer Start-Modus „TAPR (cmd:)“ für Programme, die einen TAPR-TNC-2 erwarten. Befehlsmodus mit
   „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
   MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
