@@ -114,6 +114,7 @@ Complete list, `prp/prp_const.py` (OPT 40: `prp/prp_ui/frame.py` `PRP_OPT_UI_DGR
 | 29 | reserved (`userdb_sync`, DEV-UserDB) | not specified, not built; no constant in the code | | |
 | 30–34, 39 | L3 (appendix) | | | |
 | 40 | UI datagram (appendix B) | request (F1 = 0) | answer (F1 = 1) | stop-and-wait by the sender, no ACK frame |
+| 41, 42 | UI objects (appendix C, **draft**) | `PIECE` / control `ANN` `QRY` `GAPS` `DONE` `CANCEL` | – | gap list (`GAPS`), no ACK per frame |
 | 62 | CLI-ESC | compressed CLI text | – | no |
 | 63 | batch | several complete PRP frames, compressed together | – | no |
 
@@ -925,7 +926,7 @@ SEND_FRAME, WAIT_FOR_ACK, RETRY_SELECT, ABORTED) is an unfinished draft.
 | Status | built (PRIO 76 steps U0–U4), off by default; reviewed by DEV-Security (SECURITY>PRP-23, -24) and DEV-AX25 (U0); matches the code on `feature/prp` up to 26c58e29 (DEV-PRP, 2026-12-21; no change on the UI wire after 8d93899b) |
 | Code | `prp/prp_ui/frame.py` (format), `prp/prp_ui/ui_sig.py` (keys, tag, counters), `prp/prp_ui/hub.py` (request/answer, repeats), `prp/prp_ui/burst.py` (send planner), `prp/prp_ui/service.py` (one hub per core), `ax25/ax25_ports/ax25Port.py` (`quiet_for`, `_rx_UI_handler`), `gui/settings/prp_ui_section.py` (keys, switch), `prp/prp_mon_decoder.py` (monitor) |
 | Tests | `tests/test_prp_ui_burst.py`, `tests/test_prp_ui_sig.py`, `tests/test_prp_ui_hub.py`, `tests/test_prp_ui_service.py`, `tests/test_prp_ui_settings.py`, `tests/test_ax25_port_quiet.py`, `tests/test_prp_mon_decoder.py` |
-| Not built | streams over several frames with gap beacon and broadcast to `PRPDAT` (plan steps U5/U6, deferred until a service needs them); files go over PACSAT, not over PRP |
+| Not built | streams over several frames with gap beacon and broadcast to `PRPDAT`: now drafted as appendix C (PRIO 76, 22.12.); whether files go this way or over PACSAT is decision D1 there |
 
 ### B.1 Purpose
 
@@ -1021,3 +1022,259 @@ shows the reason (`not a valid datagram (crc)`).
     hub.request(own, peer, port_id, service_id, data, on_done, vias=())   # on_done(ok, data)
 
 The handler runs in the hub thread and checks its own rights per call (for GPIO e.g. `gpio_read`/`gpio_sysop`).
+
+## Appendix C: PRP over UI – objects in bursts, selective acknowledgement, passive collection (OPT 41, 42)
+
+| | |
+|---|---|
+| Status | **draft for review** (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`). Nothing of it is built. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No code before release. No OTA update (user 21.12.). |
+| Builds on | appendix B (keys, tag, counters, channel rules, burst planner, hub), section 2 (PRP frame) |
+| Planned code | `prp/prp_ui/obj_frame.py` (format), `prp/prp_ui/obj_send.py`, `prp/prp_ui/obj_recv.py`, `prp/prp_ui/obj_store.py` (piece store), hub hooks; monitor `prp/prp_mon_decoder.py` |
+| Open decisions | D1–D5 in C.13 (D1: do files go this way or over PACSAT?) |
+
+Kurzfassung (Deutsch): Ein **Objekt** (Datei oder lange Antwort, bis 1 MiB) wird in Stücke zu höchstens 200 B geteilt
+und per UI-Frame in **Bursts** gesendet, nur bei freiem Kanal (Regeln aus B.6). Bestätigt wird **selten und
+gesammelt**: Der Empfänger meldet eine **Lückenliste** (Bereiche fehlender Stücke), auf Abfrage des Senders oder als
+Bake, nie je Frame. Der Sender schickt nur die Vereinigung der Lücken nach. Jede Station kann gehörte Stücke
+**passiv mitsammeln**; wer ein Objekt schon teilweise hat, meldet das vor dem Senden, dann fehlt nur der Rest.
+Gerichtete Übertragungen sind mit dem Paarschlüssel aus Anhang B signiert, Rundsendungen gehen an `PRPDAT`.
+Nichts wird verschlüsselt.
+
+### C.1 Purpose and scope
+
+- Transfer of one **object** (a byte string with a name and a type) from one PoPT station to one station
+  (**directed**) or to all that want it (**broadcast**, destination `PRPDAT`), without an AX.25 connection.
+- Considerate like a download manager: only when the channel is quiet, in short bursts, connected traffic first.
+- **Selective acknowledgement**: the receiver reports what is missing (gap list), seldom and collected.
+- **Passive collection**: every station that has it switched on keeps pieces it hears, also of transfers
+  addressed to others. A later transfer of the same object (same content hash) sends only what is missing.
+- Not in scope: OTA update (dropped), encryption (never), transfers over connections (sections 2–3 and the
+  file transfer protocols of DEV-FileTransfer), datagrams (appendix B, unchanged).
+
+### C.2 Terms
+
+| Term | Meaning |
+|---|---|
+| Object | the bytes to transfer, after optional compression (C.6); at most `obj_max` (default 1 MiB) before compression |
+| OID | object id, 8 byte: SHA-256 over the transferred bytes, first 8 byte. Same content = same OID, for every sender |
+| Piece | part of the object, `PSIZE` byte (the last one shorter); index 0 … `N`−1, `N` ≤ 65 535 |
+| Sender | the station that offers the object; Receiver: a station addressed or interested |
+| Listener | a station that collects passively without being addressed and without asking |
+| Round | the sender sends all wanted pieces once, then asks for gaps (C.7) |
+
+### C.3 Frames
+
+All C frames are UI frames, PID `0xF0`, info field = one PRP frame (section 2), F2 = 0 (never compressed by the
+PRP frame; compression is per object, C.6). Two new OPT-IDs (free so far, see 2.2):
+
+| OPT | F1 | Name | Sent by | Destination |
+|---|---|---|---|---|
+| 41 | 0 | `PIECE` | sender | receiver (directed) or `PRPDAT` (broadcast) |
+| 42 | 0/1 | `OCTL` control: `ANN`, `QRY`, `GAPS`, `DONE`, `CANCEL` | both | the other side or `PRPDAT` |
+
+BODY of OPT 41 `PIECE` (after unescaping), **8 byte header, no tag**:
+
+    OID4 (4: first 4 byte of the OID) | INDEX (2, BE) | ROUND (1) | FLAGS (1) | DATA (1–PSIZE)
+
+- FLAGS bit 0: last piece of this round's burst list (the sender will ask next); others 0, a set unknown bit = drop.
+- DATA is checked only at the end, by the OID (C.8). OID4 is enough to find the object; a collision of OID4 with
+  another open object of the same sender is resolved by the sender (it never runs two objects with the same OID4).
+
+BODY of OPT 42 `OCTL` (after unescaping):
+
+    VER (1) = 1 | TYPE (1) | OID (8) | COUNTER (4, BE) | FIELDS (by TYPE) | TAG (6, directed only)
+
+| TYPE | Name | FIELDS | Direction |
+|---|---|---|---|
+| 1 | `ANN` announce | `SIZE` (4, BE, transferred bytes) · `PSIZE` (1, 32–200) · `ORIG` (4, BE, size after decompression) · `COMP` (1: 0 none, 1 LZHUF) · `HASH` (32, full SHA-256 of the transferred bytes) · `KIND` (1: 1 file, 2 service answer) · `NAME` (0–64, UTF-8, file name without path) | sender → |
+| 2 | `QRY` ask for gaps | `ROUND` (1) | sender → |
+| 3 | `GAPS` gap list | `ROUND` (1) · `HAVE` (1: 0 nothing, 1 some, 2 complete) · `K` (1) · `K` × (`START` 2, `LEN` 2, BE) | receiver → |
+| 4 | `DONE` end | `RESULT` (1: 0 ok, 1 given up, 2 refused) | sender → / receiver → |
+| 5 | `CANCEL` | `REASON` (1) | both |
+
+- `GAPS` lists missing pieces as ranges, at most 40 ranges per frame (160 byte). More gaps: the 40 lowest ranges;
+  the rest follows in the next round. `HAVE` = 2 and `K` = 0 means complete.
+- Directed: COUNTER and TAG as in B.3 with the same pair key and the same counter per direction (one counter
+  space for OPT 40 and 42); the tag covers `FROM > TO | OPT | TYPE | OID | COUNTER | FIELDS`. `PIECE` frames are
+  not signed; the full `HASH` in the signed `ANN` makes them unforgeable (C.8).
+- Broadcast: COUNTER = 0, no TAG (6 byte less). Trust: C.9.
+- Over digipeaters as in B.4 point 2: only the copy after the last digi.
+
+### C.4 Sizes and air time at 1200 Bd (worked example)
+
+| Part | Byte |
+|---|---|
+| AX.25 UI, 2 addresses, control, PID, flags, FCS | ≈ 20 |
+| PRP frame (flag 2, OPT 1, LEN 2, CRC 2) | 7 |
+| `PIECE` header | 8 |
+| piece data (`PSIZE` 200) | 200 (+ ≈ 1 % escaping) |
+| **frame** | **≈ 237** ≈ 1.58 s |
+
+- Burst of 4 pieces (mode `normal`) with TXD 0.3 s: ≈ 6.6 s on air for 800 byte data, ≈ 81 % of the air time is
+  data. 10 KiB object: 52 pieces, 13 bursts, ≈ 86 s on air; with the quiet rule of B.6 on a shared channel
+  realistically 5–20 min.
+- `ANN` ≈ 20 + 7 + 14 + 43 + name + 6 ≈ 90–155 byte once per round at most; `QRY` ≈ 48 byte; `GAPS` with 3 ranges
+  ≈ 62 byte. Overhead of control per round with one receiver: ≈ 200 byte, independent of the object size.
+- `PSIZE` default 200; smaller (e.g. 64) for bad channels by configuration (C.11). A lost frame costs `PSIZE`.
+
+### C.5 Procedure (sender)
+
+1. **Prepare**: compress (C.6), compute OID and HASH, split into `N` pieces.
+2. **Announce**: `ANN` (directed: signed). Wait for an early `GAPS` up to `ann_wait` (default 2 × retry time of
+   B.5). A receiver that already has pieces (passive store) answers with them missing only; a receiver that has
+   the object complete answers `HAVE` = 2, the transfer ends at once with `DONE ok` (nothing sent).
+   No answer: send everything (directed: also after 3 `ANN` without answer → given up, the caller is told).
+3. **Round r** (r = 1, 2, …, at most `rounds_max`, default 6): put the wanted pieces in index order into the burst
+   planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first). The last piece
+   of the round carries FLAGS bit 0.
+4. **Ask**: when the planner has sent the last piece, `QRY` with ROUND r. Wait for `GAPS` up to `gap_wait`
+   (default 2 × retry time of B.5, at least 20 s; for broadcast `bc_gap_wait`, default 60 s).
+5. **Evaluate**:
+   - directed: the `GAPS` of the receiver are the wanted pieces of round r+1; `HAVE` = 2 → `DONE ok`;
+   - broadcast: the union of all `GAPS` heard for this OID and round (also those that answer others) is the
+     wanted set of round r+1; no `GAPS` → end (`DONE ok` to `PRPDAT`, nobody is missing anything that said so).
+   - no answer at all (directed): repeat `QRY` up to 3 times (times of B.5); then `DONE given up`.
+6. **Rounds** end with `DONE ok` or after `rounds_max` with `DONE given up` (the receiver keeps what it has:
+   a later transfer of the same OID continues there).
+7. **Repeat `ANN`** at the start of each round after the first, so late listeners can join (broadcast) and a
+   lost `ANN` is no dead end.
+
+Limits for the sender: one object at a time per port and destination; at most 2 broadcast objects per port at the
+same time; a round never sends a piece twice.
+
+### C.6 Compression
+
+- `COMP` = 1: the whole object compressed with LZHUF (`fnc/lzhuf.py`) before splitting, only if it saves at least
+  10 %. `ORIG` = size before, `SIZE` = size after.
+- Receiver: decompresses only after the HASH check, with output limit `ORIG` (and never above `obj_max`) and the time
+  limit of the PRP limits (`MAX_S_PRP`); a larger output or a timeout = the object is dropped and counted as forged
+  (security notice `prp_ui_obj_bomb`, like B-0318: no "allowed" on error).
+- Decompression runs in the hub thread, never in the port thread.
+
+### C.7 Procedure (receiver)
+
+1. **Accept** an `ANN` only if (all must hold, else silent drop with a throttled log line):
+   - `prp_cfg.ui_obj_enabled` is exactly `true` (default off, like B.4);
+   - directed: key for the pair and valid tag and counter (B.3/B.4); broadcast: C.9;
+   - `SIZE` ≤ `obj_max`, `ORIG` ≤ `obj_max`, `N` = ceil(`SIZE` / `PSIZE`) ≤ 65 535, `PSIZE` 32–200;
+   - free space in the piece store (C.10) and at most `obj_open_max` (default 4) open objects per sender.
+2. Answer the `ANN` with `GAPS` (directed always; broadcast only if the user wants the object, C.9), from the
+   piece store: a known OID with pieces → only the missing ranges.
+3. Take `PIECE` frames whose OID4 matches an open object of this sender and whose INDEX < `N`; store the data
+   (duplicates: ignored; a piece of wrong length: dropped and counted).
+4. On `QRY` (and after a round when FLAGS bit 0 was seen but no `QRY` came within `gap_wait`): send `GAPS`.
+   Broadcast with **NAK suppression** (as PACSAT): wait a random 0–`bc_nak_spread` s (default 20 s); if meanwhile a
+   `GAPS` of another station for the same OID and round covers all own gaps, send nothing.
+5. **Gap beacon**: an incomplete object for which nothing was heard for `gap_beacon_s` (default 300 s, only while
+   the object is open, at most 6 times) gets one `GAPS` without being asked. That is the "collected
+   acknowledgement by beacon": it costs one frame per object every 5 min at most.
+6. **Complete**: all pieces → check SHA-256 over the bytes = HASH and OID = HASH[0:8]. Match → decompress (C.6),
+   hand over (C.10), `GAPS HAVE=2` (directed: signed); no match → drop all pieces of the object, notice `prp_ui_obj_hash`, the
+   sender is told nothing else (it sees no complete).
+7. **Timeouts**: no frame of an open object for `obj_idle_s` (default 24 h) → the object is closed; its pieces stay
+   in the store (passive part) until the store needs room.
+
+### C.8 Integrity
+
+- The tag of the directed `ANN` binds HASH to the pair key; the HASH binds every piece. A forged piece makes the
+  hash check fail; the receiver then drops the whole object (it cannot know which piece was wrong) and may fetch
+  it again.
+- Against repeated forged pieces of a known transfer (OID4 and INDEX can be read on air): after 2 failed hash
+  checks of the same OID from the same sender the receiver refuses the OID for `obj_idle_s` and sends
+  `CANCEL` (directed). Option for later (not in v1): a hash per 32 pieces in `ANN` to name the wrong block.
+
+### C.9 Broadcast and trust
+
+- Destination `PRPDAT` (SSID 0; frames to other SSIDs of `PRPDAT` are ignored).
+- Broadcast frames carry no tag (no shared key). A receiver accepts a broadcast object only from a sender in its
+  allow list `ui_obj_bc_from` (calls without SSID; default empty = no broadcast reception; passive listeners use
+  the same list). Open: D2 (group key).
+- A received broadcast object is marked **unverified** in every display, with the sender call as heard.
+- Broadcast `GAPS` are unsigned too. A forged `GAPS` can make the sender repeat pieces, but never more than
+  `rounds_max` rounds of at most `N` pieces per object, within the rate limits of B.6; the sender takes broadcast
+  `GAPS` only for the OID and round it asked for.
+- A broadcast receiver sends `GAPS` only for objects the user marked as wanted (or by rule: all from the allow
+  list, setting `ui_obj_bc_auto`, default off). Listeners never send.
+
+### C.10 Piece store (passive collection) and hand-over
+
+- One store per station, `data/prp_ui_obj/`: per OID a sparse file and a list of received ranges; budget
+  `obj_store_max` (default 50 MiB), oldest incomplete objects go first; complete objects of the user are moved out
+  of the store when handed over.
+- **Passive collection** (`ui_obj_passive`, default off): the station keeps `ANN` and `PIECE` frames of objects
+  of senders in `ui_obj_bc_from` and of directed transfers between other stations (their `ANN` tag cannot be
+  checked: such objects are marked unverified and are only used to answer an `ANN` with fewer gaps or to show
+  them in the store list). Nothing is sent for passively collected objects.
+- Hand-over of a complete object: `KIND` 1 file → `data/prp_ui_in/<sender>/<NAME>` (name cleaned like the PRP admin
+  file module; an existing name gets a suffix), event to the GUI; `KIND` 2 → the service of appendix B that asked
+  for it (long answers, B.8 `on_done` with the bytes).
+- Disk full or write error: the object is dropped (no partial hand-over), notice in the log.
+
+### C.11 Parameters (configuration `prp_cfg`, local only like all `ui_*` settings)
+
+| Key | Default | Limits | Meaning |
+|---|---|---|---|
+| `ui_obj_enabled` | `false` | bool | send and receive objects |
+| `ui_obj_passive` | `false` | bool | collect pieces passively (C.10) |
+| `ui_obj_bc_from` | `[]` | ≤ 50 calls | broadcast senders accepted |
+| `ui_obj_bc_auto` | `false` | bool | want every broadcast object of the allow list |
+| `obj_max` | 1 MiB | 1 KiB – 8 MiB | object size |
+| `obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
+| `obj_psize` | 200 | 32 – 200 | piece size sent |
+| `rounds_max` | 6 | 1 – 10 | rounds of the sender |
+| `gap_beacon_s` | 300 | 120 – 3600 | gap beacon |
+| `obj_idle_s` | 86 400 | 600 – 7 × 86 400 | open object without frames |
+
+Channel, bursts and rates: unchanged from B.6 (mode, quiet time, burst, frames per minute, hard limits). Objects get
+at most half of the frames per minute of a port while datagrams wait.
+
+### C.12 Tests (for DEV-Testwache, with the radio channel simulator `tests/funk_sim.py`)
+
+All on the virtual clock, real AX.25 UI frames through `Medium`, two to four stations, foreign traffic from the
+profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must hold.
+
+| # | Setup | Pass |
+|---|---|---|
+| T1 | directed, 10 KiB, no loss, channel `alle`, no foreign traffic | complete, hash ok, exactly 1 round, no piece twice, frames per burst ≤ mode |
+| T2 | directed, 10 KiB, 10 % loss per frame | complete within ≤ 3 rounds; pieces sent ≤ 1.3 × N |
+| T3 | directed, 30 % loss | complete within `rounds_max` or `DONE given up` with the gaps kept; no endless traffic |
+| T4 | directed, foreign traffic `zeitplan` | no own frame starts while `quiet_for` < quiet time; collisions counted, still complete |
+| T5 | broadcast to 3 receivers with different losses, `versteckt` | union of gaps in round 2; all complete; NAK suppression: fewer `GAPS` than receivers × rounds |
+| T6 | passive listener hears T1 partly (50 % loss), then receives the same object directed | `ANN` answered with gaps; only the missing pieces are sent |
+| T7 | receiver already complete | `GAPS HAVE=2` on `ANN`, `DONE`, zero `PIECE` frames |
+| T8 | forged `PIECE` (right OID4/INDEX, wrong data) injected | hash check fails, object dropped, notice; after 2× OID refused |
+| T9 | directed `ANN` with wrong tag / old counter | dropped, no `GAPS`; B.4 lock-out rules |
+| T10 | `ANN` with `SIZE` > `obj_max`, `PSIZE` 0/201, `N` > 65 535, `K` > 40, unknown FLAGS bit | dropped, throttled log, no exception |
+| T11 | LZHUF object whose output exceeds `ORIG` | dropped as bomb, notice, never more than `ORIG` byte written |
+| T12 | store full | oldest incomplete object evicted; a new `ANN` that does not fit is refused |
+| T13 | gap beacon: sender silent after round 1 | receiver sends `GAPS` after `gap_beacon_s`, at most 6 times |
+| T14 | connected traffic (AX.25 link with CLI text) on the same port during a transfer | the link's frames are never held by object frames (B.6 priority) |
+| T15 | digi variant (`digi`) | only the copy after the last digi counts; complete |
+| T16 | monitor decoder | lines for `ANN`, `PIECE`, `QRY`, `GAPS`, `DONE` as in C.14 |
+
+### C.13 Open decisions (for the user, with recommendation)
+
+| # | Question | Recommendation |
+|---|---|---|
+| D1 | Files over this transport, or over PACSAT (PID 0xBB, DEV-FileTransfer; N6 of PLAN_DATEI says "files PACSAT")? Both at once means two file broadcast protocols. | **This transport for PoPT ↔ PoPT** (signed directed transfers, passive store); PACSAT only if TNN interop is wanted later (N17). The decision of 21.12. ("files over PACSAT") would be changed: user to confirm. |
+| D2 | Trust for broadcasts: allow list only, or also a group key (one key shared by a group, tag in `ANN`)? | Allow list in v1; group key later if asked for. |
+| D3 | Default mode for objects: same as datagrams (`normal`) or one step more careful (`passive`)? | `passive` for objects by default; the user can raise it. |
+| D4 | Piece size default 200 or 128? | 200 (fewer headers); 128 when loss > 15 %. |
+| D5 | Keep passively collected directed transfers of others (unverified)? | Yes, but only used to shorten own transfers; not shown as files. |
+
+### C.14 Monitor
+
+- `[PRP-UI] ANN obj 1a2b3c4d…, 10 240 B → 52 × 200 B, LZHUF 61 %, "karte.png", signed`
+- `[PRP-UI] PIECE 1a2b3c4d #17 r1` (one line per piece, data not shown; short view groups a burst:
+  `PIECE 1a2b3c4d #16–#19 r1`)
+- `[PRP-UI] QRY 1a2b3c4d r1` · `[PRP-UI] GAPS 1a2b3c4d r1: 3 ranges, 7 pieces missing` · `… complete`
+- `[PRP-UI] DONE 1a2b3c4d ok`; a frame that does not decode shows the reason as in B.7.
+
+### C.15 Compatibility
+
+- PoPT without appendix C sees OPT 41/42 as unknown OPT in a UI frame: not handled, shown as UI text (B: only
+  OPT 40 is taken by the hub). No version gate needed.
+- Appendix B is unchanged on the wire; OPT 40 and 42 share the counter space per pair and direction, so a pair key
+  never signs two frames with the same counter.
+- Foreign software sees UI frames with PID F0 to the station or to `PRPDAT`: binary text in their monitor, as
+  with OPT 40 today.
