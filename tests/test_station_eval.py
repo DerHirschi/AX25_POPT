@@ -1,0 +1,206 @@
+"""
+    PRIO 65 D5: tools/station_eval.py reads popt_dump.jsonl and station_debug.log offline.
+    The input lines are made with the real writers (station_dump.snapshot_conn/DumpFile,
+    station_debug.format_line), so a format change on the writer side turns these tests red.
+"""
+import contextlib
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import time
+import unittest
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools'))
+import station_eval  # noqa: E402
+
+from core.diag import station_dump  # noqa: E402
+from core.diag.station_debug import format_line  # noqa: E402
+
+T0 = time.mktime(time.strptime('2026-12-22 10:00:00', '%Y-%m-%d %H:%M:%S'))
+
+
+def fake_conn(**kw):
+    base = dict(ch_index=1, port_id=0, my_call_str='MD1ABC', to_call_str='MD1XYZ-2', digi_call='',
+                l3_state_id=5, is_incoming_conn=False, is_link=False, is_digi=False, cli_type='',
+                vs=3, vr=2, tx_buf_unACK={1: b'x'}, parm_MaxFrame=4, tx_buf_2send=[b'a', b'b'], tx_buf_ctl=[],
+                tx_buf_rawData=b'12345', t1=0, t2=0, t3=0, n2=1, parm_N2=20, IRTT=1500.0,
+                tx_byte_count=100, rx_byte_count=50, tx_pack_count=3, rx_pack_count=2,
+                time_start=datetime.now() - timedelta(seconds=30), l2_end_reason='')
+    base.update(kw)
+    return SimpleNamespace(**base)
+
+
+def snap(ts, conns, port_running=True):
+    return {'ts': ts, 'ver': 'x', 'conns_total': len(conns), 'l4_sessions': 0,
+            'ports': [{'port': 0, 'name': 'KISS1', 'typ': 'KISSTCP', 'running': port_running, 'state': 'ok',
+                       'retries': 0 if port_running else 2, 'conns': len(conns), 'unproto_q': 0, 'digi_q': 1,
+                       'group_hold': 0, 'conn_tasks': 0, 'buffers': {'tx_q': 3}}],
+            'conns': [station_dump.snapshot_conn(c, now=ts) for c in conns],
+            'queues': {'core_tasker': 2}}
+
+
+class StationEvalTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_eval_')
+        self.dump = os.path.join(self.dir, station_eval.DUMP_FILE)
+        self.debug = os.path.join(self.dir, station_eval.DEBUG_FILE)
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def write_dump(self, snaps):
+        f = station_dump.DumpFile(self.dump)
+        try:
+            for s in snaps:
+                f.write(s)
+        finally:
+            f.close()
+
+    def write_debug(self, events, path=None):
+        with open(path or self.debug, 'a', encoding='utf-8') as f:
+            for ev in events:
+                f.write(format_line(ev) + '\n')
+
+    def run_main(self, *args):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            rc = station_eval.main(['--logs', self.dir] + list(args))
+        return rc, out.getvalue()
+
+    # ---------------------------------------------------------------- dump
+    def test_dump_maxima_and_deltas(self):
+        self.write_dump([snap(T0, [fake_conn()]),
+                         snap(T0 + 60, [fake_conn(tx_byte_count=400, rx_byte_count=80, n2=4, l3_state_id=7,
+                                                  tx_buf_2send=[b'a'] * 6)], port_running=False)])
+        res = station_eval.evaluate(station_eval.file_set(self.dump), [])
+        self.assertEqual(res['dump']['samples'], 2)
+        link = res['dump']['links']['P0 MD1ABC>MD1XYZ-2']
+        self.assertEqual(link['samples'], 2)
+        self.assertEqual(link['tx_bytes_delta'], 300)
+        self.assertEqual(link['rx_bytes_delta'], 30)
+        self.assertEqual(link['n2_max'], 4)
+        self.assertEqual(link['tx_2send_max'], 6)
+        self.assertEqual(link['states'], {'READY': 1, 'WAIT_F': 1})
+        self.assertEqual(link['last_state'], 'WAIT_F')
+        port = res['dump']['ports'][0]
+        self.assertEqual((port['samples'], port['not_running'], port['retries_max']), (2, 1, 2))
+        self.assertEqual(port['buffers_max'], {'tx_q': 3})
+        self.assertEqual(res['dump']['queues'], {'core_tasker': 2})
+
+    def test_failed_dump_fields_are_ignored(self):
+        """ a field that failed to read is '?' in the dump: no maximum, no crash """
+        s = snap(T0, [fake_conn()])
+        s['conns'][0].update({'unack': '?', 'irtt': '?', 'tx_bytes': '?'})
+        self.write_dump([s])
+        link = station_eval.evaluate([self.dump], [])['dump']['links']['P0 MD1ABC>MD1XYZ-2']
+        self.assertIsNone(link['unack_max'])
+        self.assertIsNone(link['irtt_max'])
+        self.assertIsNone(link['tx_bytes_delta'])
+
+    def test_bad_lines_are_skipped(self):
+        self.write_dump([snap(T0, [fake_conn()])])
+        with open(self.dump, 'a', encoding='utf-8') as f:
+            f.write('{not json\n["list"]\n{"ts": "x"}\n\n')
+        with open(self.debug, 'w', encoding='utf-8') as f:
+            f.write('garbage line\n')
+        res = station_eval.evaluate([self.dump], [self.debug])
+        self.assertEqual(res['dump']['samples'], 1)
+        self.assertEqual(res['dump']['skipped'], 3)
+        self.assertEqual(res['debug']['skipped'], 1)
+
+    def test_rotated_files_oldest_first(self):
+        self.write_dump([snap(T0 + 120, [fake_conn(tx_byte_count=900)])])
+        with open(self.dump + '.1', 'w', encoding='utf-8') as f:
+            f.write(json.dumps(snap(T0, [fake_conn(tx_byte_count=100)])) + '\n')
+        paths = station_eval.file_set(self.dump)
+        self.assertEqual(paths, [self.dump + '.1', self.dump])
+        link = station_eval.evaluate(paths, [])['dump']['links']['P0 MD1ABC>MD1XYZ-2']
+        self.assertEqual(link['tx_bytes_delta'], 800)
+
+    # ---------------------------------------------------------------- station debug
+    def debug_events(self):
+        tag = 'P0 MD1ABC>MD1XYZ-2'
+        return [(T0 + 0.1, tag, 'state', {'old': 'SETUP', 'new': 'READY'}),
+                (T0 + 1.0, tag, 'i_tx', {'ns': 0, 'data_len': 120}),
+                (T0 + 1.5, tag, 'i_tx', {'ns': 1, 'data_len': 80}),
+                (T0 + 5.0, tag, 't1_exp', {'n2': 1, 'unack': 2, 'state': 'READY'}),
+                (T0 + 5.1, tag, 'state', {'old': 'READY', 'new': 'WAIT_F'}),
+                (T0 + 6.0, tag, 'resend', {'count': 2}),
+                (T0 + 7.0, tag, 'rej_rx', {'nr': 1}),
+                (T0 + 30.0, tag, 'n2_fail', {'n2': 20}),
+                (T0 + 2.0, 'P1 MD1ABC>MD1QQQ', 'i_rx', {'ns': 0, 'data_len': 10})]
+
+    def test_debug_counts_and_severity(self):
+        self.write_debug(self.debug_events())
+        res = station_eval.evaluate([], [self.debug])
+        self.assertEqual(res['debug']['lines'], 9)
+        lk = res['debug']['links']['P0 MD1ABC>MD1XYZ-2']
+        self.assertEqual(lk['events'], {'state': 2, 'i_tx': 2, 't1_exp': 1, 'resend': 1, 'rej_rx': 1, 'n2_fail': 1})
+        self.assertEqual(lk['severity'], {'alarm': 1, 'warn': 3, 'info': 4})
+        self.assertEqual(lk['states'], ['READY', 'WAIT_F'])
+        self.assertEqual(lk['i_tx_bytes'], 200)
+        self.assertEqual(lk['n2_max'], 20)
+        self.assertEqual(lk['resend_ratio'], 0.5)
+        self.assertEqual(set(res['debug']['links']), {'P0 MD1ABC>MD1XYZ-2', 'P1 MD1ABC>MD1QQQ'})
+
+    def test_call_filter_with_and_without_ssid(self):
+        self.write_debug(self.debug_events())
+        self.write_dump([snap(T0, [fake_conn(), fake_conn(to_call_str='MD1QQQ', ch_index=2)])])
+        res = station_eval.evaluate([self.dump], [self.debug], call='md1xyz')
+        self.assertEqual(set(res['debug']['links']), {'P0 MD1ABC>MD1XYZ-2'})
+        self.assertEqual(set(res['dump']['links']), {'P0 MD1ABC>MD1XYZ-2'})
+        res = station_eval.evaluate([self.dump], [self.debug], call='MD1XYZ-3')
+        self.assertEqual(res['debug']['links'], {})
+        self.assertEqual(res['dump']['links'], {})
+
+    def test_time_range(self):
+        self.write_debug(self.debug_events())
+        res = station_eval.evaluate([], [self.debug], since=T0 + 4, until=T0 + 10)
+        self.assertEqual(res['debug']['lines'], 4)
+
+    def test_unsafe_values_are_dropped(self):
+        """ a hand-edited or foreign line: a value that is no number/plain name never reaches the output """
+        with open(self.debug, 'w', encoding='utf-8') as f:
+            f.write('2026-12-22 10:00:01.000 P0 MD1ABC>MD1XYZ t1_exp n2=2 via=192.0.2.7 path=/dev/x\n')
+            f.write('2026-12-22 10:00:02.000 P0 MD1ABC>MD1XYZ state new=192.0.2.7\n')
+            f.write('2026-12-22 10:00:03.000 P0 MD1ABC>MD1XYZ state new=/dev/x\n')
+        res = station_eval.evaluate([], [self.debug])
+        self.assertEqual(res['debug']['links']['P0 MD1ABC>MD1XYZ']['n2_max'], 2)
+        self.assertEqual(res['debug']['links']['P0 MD1ABC>MD1XYZ']['states'], [])
+        out = station_eval.format_text(res) + station_eval.to_json(res)
+        self.assertNotIn('192.0.2.7', out)
+        self.assertNotIn('/dev/x', out)
+
+    # ---------------------------------------------------------------- CLI
+    def test_main_text_and_json(self):
+        self.write_dump([snap(T0, [fake_conn()])])
+        self.write_debug(self.debug_events())
+        rc, text = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn('Dump: 1 samples', text)
+        self.assertIn('P0 MD1ABC>MD1XYZ-2', text)
+        self.assertIn('alarm=1 warn=3 info=4', text)
+        self.assertIn('states: READY > WAIT_F', text)
+        rc, out = self.run_main('--json', '--call', 'MD1QQQ')
+        self.assertEqual(rc, 0)
+        data = json.loads(out)
+        self.assertEqual(data['call'], 'MD1QQQ')
+        self.assertEqual(list(data['debug']['links']), ['P1 MD1ABC>MD1QQQ'])
+
+    def test_main_no_files_and_bad_time(self):
+        rc, text = self.run_main()
+        self.assertEqual(rc, 0)
+        self.assertIn('Nothing found', text)
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            rc, _ = self.run_main('--since', 'yesterday')
+        self.assertEqual(rc, 2)
+
+
+if __name__ == '__main__':
+    unittest.main()
