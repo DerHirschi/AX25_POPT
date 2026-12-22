@@ -340,6 +340,50 @@ class TestB6FrmrOnRejAsNode(unittest.TestCase):
             self.assertNotEqual(conn.l3_state_id, 0)
 
 
+class TestFinalOnPendingRej(unittest.TestCase):
+    """ REJ with F (finding 4): a poll while our REJ still waits for T2 goes out on the REJ, exactly one frame """
+
+    def _link(self):
+        conn = SimConn(NODE, 'MD6REJ', incoming=True)
+        conn.change_l3_state(5)
+        conn.vr = 3
+        conn.send_REJ()
+        self.assertTrue(conn.REJ_is_set)
+        return conn
+
+    def _out(self, conn):
+        return [(f.ctl_byte.flag, bool(f.ctl_byte.cmd), bool(f.ctl_byte.pf), f.ctl_byte.nr) for f in _sent(conn)]
+
+    def test_peer_poll_answered_by_the_rej(self):
+        with Sim(with_b=False):
+            conn = self._link()
+            conn.vr = 4                                         # a frame taken meanwhile: N(R) is the new V(R)
+            conn.send_RR(pf_bit=True, cmd_bit=False)
+            self.assertEqual(self._out(conn), [('REJ', False, True, 4)])
+
+    def test_own_poll_makes_a_rej_command(self):
+        """ PLAN-PROTOKOLL>AX25-16 KANN 3, wanted: our own RR P (T1) on a pending REJ sends REJ command with P
+            (AX.25 2.2: valid, the peer repeats from N(R) and answers with F) - one frame, not REJ and RR P """
+        with Sim(with_b=False):
+            conn = self._link()
+            conn.send_RR(pf_bit=True, cmd_bit=True)
+            self.assertEqual(self._out(conn), [('REJ', True, True, 3)])
+
+    def test_no_poll_keeps_the_rej(self):
+        with Sim(with_b=False):
+            conn = self._link()
+            conn.send_RR()
+            self.assertEqual(self._out(conn), [('REJ', False, False, 3)])
+
+    def test_rej_already_sent_rr_f_follows(self):
+        with Sim(with_b=False):
+            conn = self._link()
+            _sent(conn)
+            conn.REJ_is_set = True                              # flag still set, but the REJ has left the buffer
+            conn.send_RR(pf_bit=True, cmd_bit=False)
+            self.assertEqual(self._out(conn), [('RR', False, True, 3)])
+
+
 class _Finding4Replay:
     """ the corpus link MD6REJ > MD1TNN (started by MD6REJ, ended by its DM), one side fed to PoPT in the place of
         the other. The N(R) of the fed frames counts the I frames of the recorded station, which PoPT does not
