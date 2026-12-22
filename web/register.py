@@ -29,10 +29,12 @@ import math
 import secrets
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
 from cfg.logger_config import logger
 
+from web.session import ip_group
 from web.auth import (LoginBackoff, STATE_FULL, STATE_LIMITED, STATE_OFF, base_call, check_web_password,
                       hash_web_password, verify_web_password)
 
@@ -45,6 +47,8 @@ MAX_OPEN = 1000
 START_FREE = 3              # registrations per IP without wait, then 60 s, 120 s, ... (LoginBackoff)
 START_BASE = 60.0
 START_MAX = 60 * 60.0
+START_GLOBAL = 30           # registration starts of all clients per START_GLOBAL_S (each one a PBKDF2 hash):
+START_GLOBAL_S = 10 * 60.0  # many /64 or addresses must not keep the hash slots of the login busy (W-23 W2)
 
 # start() results
 REG_OK = 'ok'
@@ -121,6 +125,7 @@ class Registrations:
         # wrong old passwords of a password change, per call: who holds a stolen session cannot guess the
         # password at PBKDF2 speed (hunt R42 W-H12); own counter, so it never locks the login of the owner
         self.pw_backoff = LoginBackoff(clock=clock)
+        self._starts = deque()          # times of the last registration starts of all clients (W2)
 
     # ------------------------------------------------------------------ browser side
     def start(self, call_raw, password, owner_ok, ip: str):
@@ -135,12 +140,13 @@ class Registrations:
         err = check_web_password(call, password if isinstance(password, str) else '')
         if err:
             return err, err, '', 0
-        if self.ip_limit.wait(ip) > 0:
+        group = ip_group(ip)            # IPv6 per /64 (SECURITY>WEB-23 W2)
+        if self.ip_limit.wait(group) > 0 or not self._global_start():
             self.security.login_fail(ip, call, 'register_wait')
             return REG_WAIT, '', '', 0
         if self._foreign_open(call, ip):
             # someone else's code runs: no replacing from another IP until it expires (R21c, code DoS)
-            self.ip_limit.fail(ip)
+            self.ip_limit.fail(group)
             self.security.audit('web_register_pending', call, ip)
             return REG_PENDING, '', '', 0
         if not self._slots.acquire(timeout=self._wait_slot):
@@ -149,7 +155,7 @@ class Registrations:
             pw_hash = hash_web_password(password)
         finally:
             self._slots.release()
-        self.ip_limit.fail(ip)          # every start counts; the wait only begins after START_FREE
+        self.ip_limit.fail(group)       # every start counts; the wait only begins after START_FREE
         code = new_code()
         now = self._clock()
         with self._lock:
@@ -163,6 +169,18 @@ class Registrations:
             self._open[call] = _Open(call, pw_hash, code, now + CODE_TTL, ip)
         self.security.audit('web_register', call, ip)
         return REG_OK, '', code, int(CODE_TTL)
+
+    def _global_start(self) -> bool:
+        """ One more start of all clients allowed? Counts it if so (sliding window START_GLOBAL_S) """
+        now = self._clock()
+        with self._lock:
+            starts = self._starts
+            while starts and now - starts[0] > START_GLOBAL_S:
+                starts.popleft()
+            if len(starts) >= START_GLOBAL:
+                return False
+            starts.append(now)
+            return True
 
     def _foreign_open(self, call: str, ip: str) -> bool:
         now = self._clock()

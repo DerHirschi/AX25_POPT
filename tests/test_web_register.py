@@ -207,6 +207,20 @@ class TestRegistrations(unittest.TestCase):
         self.clock.t += 61
         self.start('MD1ABD', ip='192.0.2.20')
 
+    def test_starts_per_ipv6_64_and_overall(self):
+        """ SECURITY>WEB-23 W2: starts count per /64; and all clients together at most START_GLOBAL per
+        START_GLOBAL_S, so many addresses cannot keep the PBKDF2 slots of the login busy """
+        for i in range(START_FREE):
+            self.start('MD1AB%d' % i, ip='2001:db8:5:6::%x' % (i + 1))
+        self.assertEqual(self.reg.start('MD1ABC', PW, True, '2001:db8:5:6::99')[0], REG_WAIT)
+        self.clock.t += register.START_MAX + 1
+        for i in range(register.START_GLOBAL):                     # the first starts left the window
+            self.start('MD2X%02d' % i, ip='198.51.100.%d' % (i + 1))
+        self.assertEqual(self.reg.start('MD1ABC', PW, True, '203.0.113.7')[0], REG_WAIT)
+        self.assertEqual(self.sec.fails[-1], ('203.0.113.7', 'MD1ABC', 'register_wait'))
+        self.clock.t += register.START_GLOBAL_S + 1
+        self.start('MD1ABC', ip='203.0.113.7')
+
     def test_open_code_not_replaced_from_other_ip(self):
         code = self.start(ip='192.0.2.10')
         self.assertEqual(self.reg.start('MD1ABC', PW2, True, '192.0.2.99')[0], REG_PENDING)
