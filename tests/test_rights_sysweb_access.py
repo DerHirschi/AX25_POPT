@@ -1,0 +1,297 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""DEV-Rechte: System-Web sysop role and password in the user DB window (KOORDINATION>RECHTE-18, L20).
+
+Before, UserDB.rights_manager.set_gui_access was called nowhere - nobody could set the System-Web password.
+Now: section 'System-Web (sysop access)' in the rights tab (gui/UserDB/guiUserDB_sysweb.py).
+Calls invented (MD<n>xxx); the user DB is a fake, nothing is written to data/.
+"""
+import os
+import re
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from ax25.ax25_ports.telnet.telnet_auth import verify_password
+from UserDB import rights_manager
+from UserDB.rights_manager import set_gui_access, get_gui_access, clear_gui_password
+
+GOOD_PW = 'sysweb-test-2026'
+
+
+class _FakeDB:
+    def __init__(self, entries=None):
+        self.db = dict(entries or {})
+        self.saved = 0
+
+    def get_entry(self, call_str, add_new=True, with_ssid=False):
+        call_str = str(call_str).upper()
+        entry = self.db.get(call_str) or self.db.get(call_str.split('-')[0])
+        if entry is None and add_new:
+            entry = self.db[call_str] = _client(call_str)
+        return entry
+
+    def save_data(self):
+        self.saved += 1
+
+
+def _client(call):
+    from UserDB.UserDBmain import Client
+    entry = Client()
+    entry.call_str = call
+    return entry
+
+
+class _AuditSpy:
+    def __init__(self):
+        self.calls = []
+
+    def audit(self, service, action, call='', ip='', **detail):
+        self.calls.append((service, action, call, detail))
+
+
+class ModelTest(unittest.TestCase):
+    def setUp(self):
+        self.db = _FakeDB({'MD1ABC': _client('MD1ABC')})
+        self.audit = _AuditSpy()
+        p = mock.patch('core.security.get_security', return_value=self.audit)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_set_role_and_password_on_the_base_call(self):
+        self.assertEqual(set_gui_access('MD1ABC-7', 'admin', GOOD_PW, user_db=self.db), '')
+        entry = self.db.db['MD1ABC']
+        self.assertEqual(entry.gui_role, 'admin')
+        self.assertTrue(verify_password(GOOD_PW, entry.gui_pw_hash))
+        self.assertNotIn(GOOD_PW, entry.gui_pw_hash)
+        state = get_gui_access('MD1ABC-7', self.db)
+        self.assertEqual((state['call'], state['role'], state['pw_set']), ('MD1ABC', 'admin', True))
+        self.assertNotIn('hash', ' '.join(state))           # the hash never leaves the model
+
+    def test_system_web_accepts_it(self):
+        from web.sys_auth import SysAccounts
+        accounts = SysAccounts(user_db=self.db, global_rights={'default_level': 'basic'})
+        self.assertFalse(getattr(accounts.lookup('MD1ABC'), 'pw_hash', ''))      # no sysop yet
+        set_gui_access('MD1ABC', 'operator', GOOD_PW, user_db=self.db)
+        account = accounts.lookup('MD1ABC')
+        self.assertEqual(account.role, 'operator')
+        self.assertTrue(verify_password(GOOD_PW, account.pw_hash))
+
+    def test_role_without_password_keeps_the_old_one(self):
+        set_gui_access('MD1ABC', 'admin', GOOD_PW, user_db=self.db)
+        old = self.db.db['MD1ABC'].gui_pw_hash
+        self.assertEqual(set_gui_access('MD1ABC', 'viewer', None, user_db=self.db), '')
+        self.assertEqual(self.db.db['MD1ABC'].gui_pw_hash, old)
+        self.assertEqual(self.db.db['MD1ABC'].gui_role, 'viewer')
+
+    def test_password_rules(self):
+        for bad, key in (('short7x', 'gui_pw_short'), ('abc', 'gui_pw_short'), ('', 'tn_pw_empty'),
+                         (' ' + GOOD_PW, 'tn_pw_space'), ('md1abc\x01web2026', 'tn_pw_ctrl'), ('x' * 129, 'tn_pw_long')):
+            self.assertEqual(set_gui_access('MD1ABC', 'admin', bad, user_db=self.db), key, repr(bad))
+            self.assertFalse(self.db.db['MD1ABC'].gui_pw_hash)
+        self.assertEqual(set_gui_access('MD1ABC', 'root', GOOD_PW, user_db=self.db), 'gui_err_role')
+        self.assertEqual(set_gui_access('MD1ABC-7', 'admin', 'web-md1abc-2026', user_db=self.db), 'gui_pw_call')
+
+    def test_clear_password_keeps_the_role(self):
+        set_gui_access('MD1ABC', 'admin', GOOD_PW, user_db=self.db)
+        self.assertEqual(clear_gui_password('MD1ABC', user_db=self.db), '')
+        state = get_gui_access('MD1ABC', self.db)
+        self.assertEqual((state['role'], state['pw_set'], state['pw_date']), ('admin', False, ''))
+        self.assertEqual(clear_gui_password('MD9NEW', user_db=self.db), 'gui_err_call')
+
+    def test_remove_role_removes_password(self):
+        set_gui_access('MD1ABC', 'admin', GOOD_PW, user_db=self.db)
+        self.assertEqual(set_gui_access('MD1ABC', '', None, user_db=self.db), '')
+        entry = self.db.db['MD1ABC']
+        self.assertEqual((entry.gui_role, entry.gui_pw_hash), ('', None))
+
+    def test_audit_without_the_password(self):
+        set_gui_access('MD1ABC', 'admin', GOOD_PW, user_db=self.db)
+        clear_gui_password('MD1ABC', user_db=self.db)
+        set_gui_access('MD1ABC', '', None, user_db=self.db)
+        self.assertEqual([c[1] for c in self.audit.calls],
+                         ['gui_role_set', 'gui_pw_set', 'gui_pw_removed', 'gui_role_set'])
+        self.assertEqual({c[0] for c in self.audit.calls}, {'web_sys'})
+        self.assertEqual(self.audit.calls[-1][3]['role'], '-')
+        self.assertNotIn(GOOD_PW, repr(self.audit.calls))
+        self.assertTrue(all(c[2] == 'MD1ABC' for c in self.audit.calls))
+
+    def test_audit_error_does_not_stop_it(self):
+        with mock.patch('core.security.get_security', side_effect=RuntimeError('x')):
+            self.assertEqual(set_gui_access('MD1ABC', 'admin', GOOD_PW, user_db=self.db), '')
+
+
+class OnlyLocalTest(unittest.TestCase):
+    def test_no_remote_path_sets_it(self):
+        """ only the user DB window (gui/UserDB) writes role and password - never CLI, web, PRP or ports """
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        pattern = re.compile(r'\b(set_gui_access|clear_gui_password)\(')
+        found = []
+        for top in ('cli', 'web', 'prp', 'ax25', 'core', 'UserDB', 'gui', 'fnc', 'cfg'):
+            for folder, _dirs, files in os.walk(os.path.join(root, top)):
+                for name in files:
+                    if not name.endswith('.py'):
+                        continue
+                    path = os.path.join(folder, name)
+                    with open(path, encoding='utf-8') as file:
+                        for line in file:
+                            if pattern.search(line) and not line.lstrip().startswith('def '):
+                                found.append(os.path.relpath(path, root))
+        self.assertTrue(found)
+        self.assertEqual(sorted(set(found)), ['gui/UserDB/guiUserDB_sysweb.py'])
+
+
+class FrameTest(unittest.TestCase):
+    def setUp(self):
+        from test_gui_ap9b_windows import _tk_root
+        from gui.UserDB import guiUserDB_sysweb as mod
+        self.mod = mod
+        self.root = _tk_root()
+        self.addCleanup(self.root.destroy)
+        self.db = _FakeDB({'MD1ABC': _client('MD1ABC'), 'MD1ABC-7': _client('MD1ABC-7')})
+        for p in (mock.patch('core.security.get_security', return_value=_AuditSpy()),
+                  mock.patch.object(mod, 'remote_locked', return_value=False)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.monitor = []
+        root_win = SimpleNamespace(sysMsg_to_monitor=self.monitor.append)
+        self.frame = mod.SysWebAccessFrame(self.root, SimpleNamespace(get_userDB=lambda: self.db, _root_win=root_win))
+        self.label = dict((role, text) for role, text in mod.role_labels(self.frame._get))
+
+    def entry(self, call='MD1ABC'):
+        return self.db.db[call]
+
+    def test_nothing_selected_is_disabled(self):
+        self.frame.load(None)
+        self.assertEqual(str(self.frame._role_box.cget('state')), 'disabled')
+        self.assertEqual(str(self.frame._set_btn.cget('state')), 'disabled')
+
+    def test_without_user_db_disabled(self):
+        frame = self.mod.SysWebAccessFrame(self.root, SimpleNamespace(get_userDB=lambda: None))
+        frame.load(self.entry())
+        self.assertEqual(str(frame._role_box.cget('state')), 'disabled')
+
+    def test_role_on_save_then_password_dialog(self):
+        self.frame.load(self.entry('MD1ABC-7'))
+        self.assertIn('MD1ABC', self.frame.cget('text'))                # applies to the base call
+        self.assertEqual(str(self.frame._set_btn.cget('state')), 'disabled')    # role 'none'
+        self.frame._role_var.set(self.label['admin'])
+        self.frame._show_state()
+        self.assertEqual(str(self.frame._set_btn.cget('state')), 'normal')
+        self.frame.save()
+        self.assertEqual(self.entry().gui_role, 'admin')
+        self.assertFalse(self.entry().gui_pw_hash)
+        self.frame._open_dialog()
+        dialog = self.frame._dialog
+        dialog._pw1.set(GOOD_PW)
+        dialog._pw2.set(GOOD_PW + 'x')
+        dialog._save()                                                   # mismatch: stays open
+        self.assertIs(self.frame._dialog, dialog)
+        self.assertFalse(self.entry().gui_pw_hash)
+        dialog._pw1.set('short')
+        dialog._pw2.set('short')
+        dialog._save()
+        self.assertIn('10', dialog._error.cget('text'))
+        dialog._pw1.set(GOOD_PW)
+        dialog._pw2.set(GOOD_PW)
+        dialog._save()
+        self.assertIsNone(self.frame._dialog)
+        self.assertTrue(verify_password(GOOD_PW, self.entry().gui_pw_hash))
+        self.assertEqual(len(self.monitor), 1)
+        self.assertNotIn(GOOD_PW, self.monitor[0] + self.frame._state_label.cget('text'))
+        self.assertEqual(str(self.frame._clear_btn.cget('state')), 'normal')
+
+    def test_password_dialog_sets_the_chosen_role(self):
+        self.frame.load(self.entry())
+        self.frame._role_var.set(self.label['viewer'])
+        self.frame._show_state()
+        self.assertEqual(self.frame._password_entered(GOOD_PW), '')
+        self.assertEqual(self.entry().gui_role, 'viewer')
+
+    def test_clear_and_remove_ask_first(self):
+        set_gui_access('MD1ABC', 'admin', GOOD_PW, user_db=self.db)
+        self.frame.load(self.entry())
+        with mock.patch.object(self.mod.messagebox, 'askyesno', return_value=False):
+            self.frame._clear_password()
+        self.assertTrue(self.entry().gui_pw_hash)
+        with mock.patch.object(self.mod.messagebox, 'askyesno', return_value=True):
+            self.frame._clear_password()
+        self.assertFalse(self.entry().gui_pw_hash)
+        self.assertEqual(self.entry().gui_role, 'admin')
+        self.frame._role_var.set(self.label[''])
+        with mock.patch.object(self.mod.messagebox, 'askyesno', return_value=False):
+            self.frame.save()
+        self.assertEqual(self.entry().gui_role, 'admin')                  # 'no': nothing removed
+        self.assertEqual(self.frame._role_var.get(), self.label['admin'])
+        self.frame._role_var.set(self.label[''])
+        with mock.patch.object(self.mod.messagebox, 'askyesno', return_value=True):
+            self.frame.save()
+        self.assertEqual(self.entry().gui_role, '')
+
+    def test_state_lines(self):
+        get = self.frame._get
+        state = {'call': 'MD1ABC', 'role': 'admin', 'pw_set': True, 'pw_date': '22.12.26'}
+        self.assertEqual(self.mod.state_sentence(get, state, 'admin', False)[0], 'up')
+        self.assertEqual(self.mod.state_sentence(get, state, 'admin', True)[0], 'down')     # remote lock
+        self.assertEqual(self.mod.state_sentence(get, dict(state, pw_set=False), 'admin', False)[0], 'wait')
+        self.assertEqual(self.mod.state_sentence(get, state, '', False)[0], 'wait')
+        self.assertEqual(self.mod.state_sentence(get, dict(state, role=''), '', False)[0], 'off')
+
+
+
+class RemoteLockHintTest(unittest.TestCase):
+    def test_hint_from_lock_state(self):
+        from gui.UserDB.guiUserDB_sysweb import remote_locked
+        with mock.patch('core.security.remote_lock.lock_state', return_value={'locked': True}):
+            self.assertTrue(remote_locked())
+        with mock.patch('core.security.remote_lock.lock_state', return_value={'locked': False}):
+            self.assertFalse(remote_locked())
+        with mock.patch('core.security.remote_lock.lock_state', side_effect=RuntimeError('x')):
+            self.assertFalse(remote_locked())           # only the hint; the lock itself: web/api_sys
+
+
+class RightsTabTest(unittest.TestCase):
+    """ the rights tab builds the section in the row of the PRP password (no extra height) and saves it """
+
+    def test_built_and_saved(self):
+        from test_gui_ap9b_windows import _tk_root
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        root = _tk_root()
+        self.addCleanup(root.destroy)
+        gui = SimpleNamespace(style_name='default', current_ent=None, get_userDB=lambda: None)
+        tab = tab_mod.GUI_PRP_Rights(root, gui)
+        self.assertIsInstance(tab._sysweb_frame, tab_mod.SysWebAccessFrame)
+        self.assertEqual(tab._sysweb_frame.pack_info()['side'], 'left')     # beside the PRP password
+        tab._sysweb_frame = mock.Mock()
+        tab._telnet_frame = mock.Mock()
+        gui.current_ent = _client('MD1ABC')
+        with mock.patch.object(type(rights_manager.POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                               return_value={'default_level': 'basic'}), \
+                mock.patch.object(tab_mod, 'USER_DB', _FakeDB({'MD1ABC': gui.current_ent})):
+            tab._load_current()
+            tab._sysweb_frame.load.assert_called_with(gui.current_ent)
+            tab.save()
+        tab._sysweb_frame.save.assert_called_once_with()
+
+    def test_fits_the_user_db_window_in_every_language(self):
+        """ fit rule: the 1060x615 user DB window gives the rights tab 871 x 456 px (measured in xvfb);
+        the System-Web section sits beside the PRP password and must not make the tab wider or much higher """
+        from test_gui_ap9b_windows import _tk_root
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        root = _tk_root()
+        self.addCleanup(root.destroy)
+        too_big = {}
+        for lang in range(11):
+            with mock.patch.object(tab_mod.POPT_CFG, 'get_guiCFG_language', return_value=lang), \
+                    mock.patch('gui.UserDB.guiUserDB_sysweb.POPT_CFG.get_guiCFG_language', return_value=lang):
+                tab = tab_mod.GUI_PRP_Rights(root, SimpleNamespace(style_name='default', current_ent=None,
+                                                                   get_userDB=lambda: None))
+                root.update_idletasks()
+                size = (tab.winfo_reqwidth(), tab.winfo_reqheight())
+                tab.destroy()
+            if size[0] > 860 or size[1] > 460:
+                too_big[lang] = size
+        self.assertEqual(too_big, {})
+
+
+if __name__ == '__main__':
+    unittest.main()

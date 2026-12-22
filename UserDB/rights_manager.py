@@ -177,8 +177,10 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None)
     else:
         if password is not None:
             error = check_password_rules(password)
-            if not error and len(password) < GUI_PW_MIN_LEN:
-                error = 'gui_pw_short'
+            if error == 'tn_pw_short' or (not error and len(password) < GUI_PW_MIN_LEN):
+                error = 'gui_pw_short'          # the telnet text names the telnet minimum
+            if not error and _base_call_of(call_str) and _base_call_of(call_str) in password.upper():
+                error = 'gui_pw_call'           # like web.auth.check_web_password (SECURITY>RECHTE-9)
             if error:
                 return error
             entry.gui_pw_hash = hash_password(password, GUI_PW_ITERATIONS)
@@ -187,7 +189,53 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None)
     user_db.save_data()
     logger.info(f"PoPT Rights: GUI role of {_base_call_of(call_str)}: {role or '-'}"
                 f"{' (new password)' if role and password is not None else ''}")
+    # SECURITY>RECHTE-9 (SOLL W7): service 'web_sys', never the password
+    _audit_gui_access('gui_role_set', call_str, role=role or '-')
+    if role and password is not None:
+        _audit_gui_access('gui_pw_set', call_str, role=role)
     return ''
+
+
+def get_gui_access(call_str: str, user_db=None) -> dict:
+    """ L20 / KOORDINATION>RECHTE-18: {'call', 'role', 'pw_set', 'pw_date'} of the base call for the user DB
+    window; None without a call or entry. 'pw_set': an own GUI password (hash) is stored - without it nobody can
+    log in to System-Web with that role. Never returns the hash. """
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    base = _base_call_of(call_str) if call_str else ''
+    entry = user_db.get_entry(base, add_new=False) if base else None
+    if not entry:
+        return None
+    role = str(getattr(entry, 'gui_role', '') or '')
+    return {'call': base, 'role': role if role in GUI_ROLES else '',
+            'pw_set': bool(getattr(entry, 'gui_pw_hash', None)), 'pw_date': str(getattr(entry, 'gui_pw_set', '') or '')}
+
+
+def clear_gui_password(call_str: str, user_db=None) -> str:
+    """ Removes the own GUI password of the base call; the role stays (no System-Web login until a new
+    password is set). '' = ok, else an error key. Local only (user DB window). """
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    entry = user_db.get_entry(_base_call_of(call_str), add_new=False) if call_str else None
+    if not entry:
+        return 'gui_err_call'
+    entry.gui_pw_hash, entry.gui_pw_set = None, ''
+    user_db.save_data()
+    logger.info(f"PoPT Rights: GUI password of {_base_call_of(call_str)} removed")
+    _audit_gui_access('gui_pw_removed', call_str, role=str(getattr(entry, 'gui_role', '') or '-'))
+    return ''
+
+
+def _audit_gui_access(action: str, call_str: str, **detail):
+    """ one audit line (never the password); an audit error never stops the change """
+    try:
+        from core.security import get_security
+        get_security().audit('web_sys', action, call=_base_call_of(call_str), by='local', **detail)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('gui_access_audit', type(ex).__name__),
+                      f"PoPT Rights: audit of the GUI access failed ({type(ex).__name__})")
 
 
 def _base_call_of(call_str: str) -> str:
