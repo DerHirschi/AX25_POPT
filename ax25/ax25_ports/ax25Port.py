@@ -12,7 +12,7 @@ from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
-from ax25.ax25_l2.ax25_path import duplicate_digi
+from ax25.ax25_l2.ax25_path import duplicate_digi, repeated_by_us
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
@@ -1245,6 +1245,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     tmp_cfg['tx_port_rule'] = 'rx'
             # if ax25_frame.digi_check_and_encode(call=call.call_str, h_bit_enc=True):
             if is_digipeated_pre_digi(ax25_conf=dict(ax25_conf), call=str(call.call_str)):
+                if repeated_by_us(ax25_conf.get('via_calls_str_c_bit', []), call.call_str):
+                    # 'MD2DIG*,MD2DIG': our own transmission heard back (we set H on both at once), not again
+                    logger.debug(self._logTag + f"DIGI {call.call_str}: {uid} repeated by us already, dropped")
+                    return True
                 # helpers called on the class: tests run this method on stand-in ports
                 if AX25Port._digi_too_many_vias(self, ax25_frame, tmp_cfg):
                     return True
