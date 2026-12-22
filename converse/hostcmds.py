@@ -850,13 +850,13 @@ class ConverseHost:
         # the RTT as the name. Here: an empty name drops the line, and a name must be a host name
         # (host_ok, as for LINK) - else phantom destinations (TESTWACHE>CONVERSE-2)
         if a.blank_first():
-            self.stats['dropped'] += 1
+            self._dest_dropped(link, 'empty name')
             return
         name = hp.cut_name(a.cs().lower())
         if not name:
             return
         if not hp.host_ok(name):
-            self.stats['dropped'] += 1
+            self._dest_dropped(link, 'no host name')
             return
         rtt = a.num()
         rev = hp.clean(a.lc(), 8)
@@ -865,6 +865,13 @@ class ConverseHost:
             return
         if rtt >= 0:
             self._dest_update(link, name, rtt, rev)
+
+    def _dest_dropped(self, link, why: str):
+        """ DEST without a valid name: no entry (phantom destinations), counted, INFO throttled per link
+        (normal traffic of pp-3.x/TNN, which sends 'DEST  28 rev'); the name itself is not logged """
+        self.stats['dropped'] += 1
+        log_throttled(logger, logging.INFO, ('converse-dest-name', link.link_id),
+                      f"Converse: DEST via host link {link.name or link.link_id} dropped ({why})")
 
     def _h_ping(self, link, a):
         self._lsend(link, hp.fmt('pong', link.txtime))
