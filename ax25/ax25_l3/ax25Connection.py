@@ -117,8 +117,9 @@ class AX25Conn:
         #self._parm_Kiss_TXD     = 0
         #self._parm_Kiss_Tail    = 0
         #if self.own_port.tnc_protocol.is_enabled:
-        self._parm_Kiss_TXD     = self._port_cfg.get('parm_kiss_TXD', 35)
-        self._parm_Kiss_Tail    = self._port_cfg.get('parm_kiss_Tail', 15)
+        from ax25.ax25_ports.port_limits import KISS_DEFAULTS
+        self._parm_Kiss_TXD     = self._port_cfg.get('parm_kiss_TXD', KISS_DEFAULTS['parm_kiss_TXD'])
+        self._parm_Kiss_Tail    = self._port_cfg.get('parm_kiss_Tail', KISS_DEFAULTS['parm_kiss_Tail'])
         self._parm_T2           = int(self._port_cfg.get('parm_T2', 2888))  # T2 (Response Delay Timer) Default: 2888 / (parm_baud / 100)
         self._parm_T3           = self._port_cfg.get('parm_T3', 180)  # T3 (Inactive Link Timer)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20

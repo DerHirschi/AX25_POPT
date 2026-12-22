@@ -15,7 +15,7 @@ from core.ext_process.direwolf_conf import new_gen
 DW = dict(name='dw1', profile='direwolf', exe='/opt/dw/direwolf', conf='/home/md1abc/.popt/dw1.conf',
           extra_args=['-q', 'd'], kiss_port=10093, autostart=True, restart=True, ready_timeout=10.0,
           restart_backoff=[5.0, 10.0, 30.0, 60.0], restart_max=5, restart_window=600.0, stop_timeout=5.0,
-          conf_mode='own', gen=new_gen())
+          conf_mode='own', gen=new_gen(), tx_confirm=False)
 
 
 class ExtProcessCfgTest(TmpDataDirMixin, unittest.TestCase):
@@ -79,6 +79,14 @@ class ExtProcessCfgTest(TmpDataDirMixin, unittest.TestCase):
                                  dict(DW, name='dw2', autostart=1, restart=False)])
         got = cfg.get_ext_process_cfg()
         self.assertEqual([(i['autostart'], i['restart']) for i in got], [(False, True), (False, False)])  # default: no autostart, restart on
+
+    def test_tx_confirm_switch(self):
+        """ R41: factory off, only a real bool switches it on """
+        cfg = Main_CFG()
+        cfg.set_ext_process_cfg([dict(DW), dict(DW, name='dw2', tx_confirm='True'),
+                                 dict(DW, name='dw3', tx_confirm=True)])
+        got = {i['name']: i['tx_confirm'] for i in cfg.get_ext_process_cfg()}
+        self.assertEqual(got, {'dw1': False, 'dw2': False, 'dw3': True})
 
     def test_import_switches_autostart_off(self):
         # CONFIG>DIREWOLF-2 S2: imported paths are checked before anything starts

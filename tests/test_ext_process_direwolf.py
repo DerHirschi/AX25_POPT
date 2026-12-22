@@ -166,6 +166,12 @@ class TestSpec(_Files):
         argv = dw.build_argv(self.cfg(extra_args=['-q', 'd', '; rm -rf /']))
         self.assertEqual(argv, [self.exe, '-c', self.conf, '-t', '0', '-q', 'd', '; rm -rf /'])
 
+    def test_argv_tx_confirm(self):
+        """ R41: PTT lines only with the instance switch (factory off), and only a real bool switches it on """
+        self.assertFalse(dw.new_instance_cfg()['tx_confirm'])
+        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=True))[5:7], ['-d', 'o'])
+        self.assertNotIn('-d', dw.build_argv(self.cfg(tx_confirm='True')))
+
     def test_spec_port_from_conf(self):
         info = dw.read_conf(self.conf)[0]
         spec = dw.build_spec(self.cfg(autostart=True), info)

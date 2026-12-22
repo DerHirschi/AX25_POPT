@@ -132,7 +132,7 @@ class TestPortProfile(unittest.TestCase):
     def test_one_line_profile_without_device_parameter(self):
         port = self._port({'parm_PortParm': ('192.0.2.7', 10093), 'parm_kiss_TXD': 40})
         text = port._port_profile()
-        self.assertEqual(text, 'type=KISSSER, kiss txd=40 pers=160 slot=30 tail=15 duplex=0')
+        self.assertEqual(text, 'type=KISSSER, kiss txd=40 pers=80 slot=40 tail=15 duplex=0')
         self.assertNotIn('192.0.2.7', text)
 
     def test_kiss_off_and_multi_channel(self):
