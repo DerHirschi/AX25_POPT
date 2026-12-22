@@ -93,6 +93,49 @@ class _Files(unittest.TestCase):
 
 
 class TestCheckCfg(_Files):
+    @unittest.skipIf(os.name == 'nt', 'POSIX mode bits')
+    def test_world_writable_program_refused(self):
+        """ SECURITY>DIREWOLF-3: with autostart PoPT would start whatever a local user put there """
+        self.assertEqual(dw.check_instance_cfg(self.cfg())[0], [])
+        os.chmod(self.exe, 0o777)
+        errors = dw.check_instance_cfg(self.cfg())[0]
+        self.assertTrue(any('world writable' in e for e in errors), errors)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX mode bits')
+    def test_world_writable_folder_warned(self):
+        folder = os.path.dirname(self.exe)
+        try:
+            os.chmod(folder, 0o777)
+            errors, warnings, _info = dw.check_instance_cfg(self.cfg())
+            self.assertEqual(errors, [])
+            self.assertTrue(any('folder of the program' in w for w in warnings), warnings)
+            os.chmod(folder, 0o1777)            # sticky like /tmp: others cannot swap the file
+            warnings = dw.check_instance_cfg(self.cfg())[1]
+            self.assertFalse(any('folder of the program' in w for w in warnings), warnings)
+        finally:
+            os.chmod(folder, 0o700)
+
+    @unittest.skipIf(os.name == 'nt', 'POSIX mode bits')
+    def test_world_writable_link_target_folder_warned(self):
+        target_dir = os.path.join(os.path.dirname(self.exe), 'open')
+        os.mkdir(target_dir)
+        os.chmod(target_dir, 0o777)
+        target = os.path.join(target_dir, 'direwolf')
+        with open(target, 'w') as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        os.chmod(target, 0o755)
+        link = os.path.join(os.path.dirname(self.exe), 'dw-link')
+        os.symlink(target, link)
+        warnings = dw.check_instance_cfg(self.cfg(exe=link))[1]
+        self.assertTrue(any(target_dir in w for w in warnings), warnings)
+
+    def test_system_program_no_write_risk(self):
+        """ Gegenprobe: a program from the system folders is neither refused nor warned """
+        for exe in ('/usr/bin/env', '/bin/sh'):
+            if os.path.isfile(exe):
+                self.assertEqual(dw.exe_write_risk(exe), ([], []), exe)
+        self.assertEqual(dw.exe_write_risk('/no/such/dir/x', name='nt'), ([], []))     # Windows: no check
+
     def test_name_with_trailing_newline(self):
         errors = dw.check_instance_cfg(self.cfg(name='dw1\n'))[0]
         self.assertTrue(any(e.startswith('name:') for e in errors), errors)

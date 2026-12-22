@@ -35,6 +35,7 @@ No Tk dependency, stdlib only (Python >= 3.8).
 """
 import os
 import re
+import stat
 from typing import List, Optional, Tuple
 
 from core.ext_process import direwolf_conf as dwc
@@ -203,6 +204,32 @@ def read_conf(path: str, max_bytes: int = 1024 * 1024) -> Tuple[Optional[Direwol
     return parse_conf(data.decode('utf-8', errors='replace')), ''
 
 
+def exe_write_risk(exe: str, name: str = os.name) -> Tuple[List[str], List[str]]:
+    """ (errors, warnings) POSIX: a program anyone may change is never started (with autostart PoPT would run
+        whatever a local user put there, DEV-Security SECURITY>DIREWOLF-3); a folder anyone may write to without
+        the sticky bit (the program could be swapped) is a warning. The link and its target are both checked.
+        Windows: mode bits say nothing about this, no check. """
+    errors, warnings = [], []
+    if name == 'nt':
+        return errors, warnings
+    try:
+        if os.stat(exe).st_mode & stat.S_IWOTH:
+            errors.append(f"exe: anyone may change the program (world writable): {exe}")
+        folders = []
+        for path in (exe, os.path.realpath(exe)):
+            folder = os.path.dirname(os.path.abspath(path))
+            if folder not in folders:
+                folders.append(folder)
+        for folder in folders:
+            mode = os.stat(folder).st_mode
+            if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+                warnings.append(f"exe: anyone may write to the folder of the program (it could be swapped): "
+                                f"{folder}")
+    except OSError as ex:
+        errors.append(f"exe: {ex}")
+    return errors, warnings
+
+
 def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], List[str], Optional[DirewolfConfInfo]]:
     """ (errors, warnings, conf info). Errors block the start. """
     errors, warnings = [], []
@@ -225,6 +252,10 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
             errors.append(f"exe: file not found: {exe}")
         elif not os.access(exe, os.X_OK):
             errors.append(f"exe: not executable: {exe}")
+        else:
+            err, warn = exe_write_risk(exe)
+            errors.extend(err)
+            warnings.extend(warn)
     mode = cfg.get('conf_mode', dwc.CONF_MODE_OWN)
     generated = mode == dwc.CONF_MODE_POPT
     if mode not in dwc.CONF_MODES:
