@@ -384,5 +384,46 @@ class TestTcpClientBackend(unittest.TestCase):
         self.assertEqual(be.connects, 0)
 
 
+@need_pipe
+class TestSpecLimits(unittest.TestCase):
+    """ doc/protokolle/pipe.md 3.4/3.5: numbers of the spec """
+
+    def test_backoff_steps(self):
+        from core.pipe.backends.base import Backoff
+        b = Backoff()
+        self.assertEqual([b.fail(0) for _ in range(8)], [2, 4, 8, 16, 30, 60, 60, 60])
+        b.reset()
+        self.assertEqual(b.fail(0), 2)
+
+    def test_queue_hysteresis_full_and_below_half(self):
+        q = ByteQueue(4096)
+        q.put(b'x' * 4095)
+        self.assertFalse(q.high())
+        q.put(b'x')
+        self.assertTrue(q.high())
+        q.get(2047)
+        self.assertFalse(q.low())                   # 2049 left: not below half
+        q.get(2)
+        self.assertTrue(q.low())
+
+    def test_buffer_defaults(self):
+        from ax25.ax25_util import pipe_endpoint as pe
+        self.assertEqual((pe.RX_PENDING_MAX, pe.UI_RX_MAX), (64 * 1024, 64))
+
+    def test_connect_timeout_20s_then_backoff(self):
+        clock = _Clock()
+        be = TcpClientBackend('127.0.0.1', 9, reconnect=True, clock=clock)
+        self.addCleanup(be.close)
+        be._sock, be._connecting, be._connect_started = socket.socket(), True, clock.t
+        be._set_state('starting')
+        clock.t += 19.9
+        be.tick(clock.t)
+        self.assertEqual(be.state, 'starting')
+        clock.t += 0.2
+        be.tick(clock.t)
+        self.assertEqual(be.state, 'waiting')
+        self.assertIsNone(be._sock)
+
+
 if __name__ == '__main__':
     unittest.main()
