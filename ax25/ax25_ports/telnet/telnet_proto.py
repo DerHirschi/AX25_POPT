@@ -35,6 +35,7 @@ OPT_ECHO = 1
 OPT_SGA = 3
 
 MAX_SB_LEN = 512          # sub negotiation longer than this is dropped up to its IAC SE (garbage / attack)
+KILL_LINE = 0x15           # Ctrl-U / IAC EL: the line editor drops the line typed so far
 MAX_LINE_LEN = 1024       # longer input lines are cut to this length, the rest up to the line end is dropped
 
 _ST_DATA = 0
@@ -122,7 +123,13 @@ class TelnetDecoder:
                     self._sb_len = 0
                     self._state = _ST_SB
                 else:
-                    # NOP, GA, AYT, IP, BRK, EC, EL, DM ...: ignored
+                    # RFC 854 (telnet bug hunt R42): EC = erase the last character (a BS for the line editor),
+                    # EL = erase the line (Ctrl-U); in binary mode the data stays untouched.
+                    # NOP, GA, AYT (no answer, R40 hardening), IP, BRK, DM ...: ignored
+                    if byte == EC and not binary:
+                        out.append(0x08)
+                    elif byte == EL and not binary:
+                        out.append(KILL_LINE)
                     self._state = _ST_DATA
             elif state == _ST_OPT:
                 answer += self._negotiate(self._cmd, byte)
@@ -212,6 +219,9 @@ class LineEditor:
                 lines.append(bytes(self._buf))
                 self._buf = bytearray()
                 self._after_cr = byte == 0x0D
+                self._overflow = False
+            elif byte == KILL_LINE:
+                self._buf = bytearray()
                 self._overflow = False
             elif self._overflow:
                 continue
