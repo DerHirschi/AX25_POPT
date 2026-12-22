@@ -175,6 +175,29 @@ class TestSysopLevel(unittest.TestCase):
         self.assertEqual([(c.shown_old(), c.shown_new()) for c in run.plan() if c.text_key == 'wz_ch_ac_lv'],
                          [('basic', 'admin')])
 
+    def test_goes_through_set_rights_level(self):
+        """DEV-Rechte: the level is set by rights_manager.set_rights_level (audit, held entries refused)"""
+        from UserDB import rights_manager as rm
+        got = []
+        db = _FakeUserDB()
+        run = _walk(user_db=db)
+        run.ctx = {'user_db': db}
+        with mock.patch.object(rm, 'set_rights_level', create=True,
+                               new=lambda call, level, user_db=None, by='local': got.append((call, level, by)) or ''):
+            self.assertTrue(run.finish())
+        self.assertEqual(got, [('MD1ABC', 'admin', 'wizard')])
+        self.assertEqual(run.results[0].text_key, 'wz_res_ac_lv')
+
+    def test_refused_level_is_reported(self):
+        from UserDB import rights_manager as rm
+        db = _FakeUserDB()
+        run = _walk(user_db=db)
+        run.ctx = {'user_db': db}
+        with mock.patch.object(rm, 'set_rights_level', create=True, new=lambda *a, **k: 'rights_err_call'):
+            self.assertFalse(run.finish())
+        self.assertEqual(run.results[-1].text_key, 'wz_res_ac_lv_fail')
+        self.assertFalse(getattr(db.db.get('MD1ABC'), 'rights', None))
+
     def test_no_password_note(self):
         db = _FakeUserDB()
         self.assertIn('wz_note_ac_lv_nopw', [n.text_key for n in _walk(user_db=db).notes()])

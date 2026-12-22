@@ -76,10 +76,17 @@ def access_info(user_db, call: str) -> dict:
 
 
 def set_sysop_level(user_db, call: str) -> str:
-    """ A2: the level 'admin' on the base call (own rights the sysop set are replaced). '' = ok. """
+    """ A2: the level 'admin' on the base call (own rights the sysop set are replaced). '' = ok, else an
+    error key or text. Goes through rights_manager.set_rights_level (DEV-Rechte RECHTE>PLAN-WIZARD-1: security
+    audit 'rights'/'level_set' with old and new value, held/volatile entries refused, one log line).
+    Bridge until DEV-UserDB 2fcb6e75 is in the integration branch: without it the level is set here. """
+    from UserDB import rights_manager as rm
+    setter = getattr(rm, 'set_rights_level', None)
+    if setter is not None:
+        return setter(base_call(call), ADMIN, user_db, by='wizard')
     entry = user_db.get_entry(base_call(call), add_new=True)
     if entry is None:
-        return f"no user DB entry for '{call}'"
+        return 'rights_err_call'
     entry.rights = ADMIN
     user_db.save_data()
     return ''
@@ -246,7 +253,9 @@ def apply(state: dict, ctx=None) -> list:
     if sets_level(state, access_info(user_db, call)):
         error = set_sysop_level(user_db, call)
         if error:
-            return results + [ApplyResult(False, 'wz_res_ac_lv_fail', (error,))]
+            from fnc.str_fnc import get_strTab
+            text = get_strTab(error, ctx.get('lang', 0), warning=False)
+            return results + [ApplyResult(False, 'wz_res_ac_lv_fail', (text,))]
         results.append(ApplyResult(True, 'wz_res_ac_lv', (call,)))
     tn = state.get('tn')
     if tn and tn != TN_KEEP:
