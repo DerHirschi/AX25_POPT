@@ -33,21 +33,23 @@ class TelnetAccessFrame(ttk.LabelFrame):
         self._mode_var = tk.StringVar(self)
         self._dialog = None
 
-        ttk.Label(self, text=self._get('tn_access_mode')).grid(row=0, column=0, sticky='w', padx=(10, 6), pady=6)
+        # tight rows (GUI-121): the access page of the rights tab stacks PRP, System-Web and Telnet and must stay
+        # within the 460 px of the user DB window (test_rights_sysweb_access) with the buttons in a row of their own
+        ttk.Label(self, text=self._get('tn_access_mode')).grid(row=0, column=0, sticky='w', padx=(10, 6), pady=(4, 2))
         self._mode_box = ttk.Combobox(self, textvariable=self._mode_var, state='readonly', width=30,
                                       values=[text for _mode, text in mode_labels(self._get)])
-        self._mode_box.grid(row=0, column=1, sticky='w', pady=6)
+        self._mode_box.grid(row=0, column=1, sticky='w', pady=(4, 2))
         self._mode_box.bind('<<ComboboxSelected>>', lambda _e: self._show_state())
         # the password buttons in a row of their own under the mode (GUI-121, user DB pages in the left column):
         # beside the mode the access page was 910 px wide in FR with +10 % fonts (vps), wider than the rights tab
         buttons = ttk.Frame(self)
-        buttons.grid(row=1, column=0, columnspan=5, sticky='w', padx=(10, 4), pady=(0, 6))
+        buttons.grid(row=1, column=0, columnspan=5, sticky='w', padx=(10, 4), pady=(0, 2))
         self._set_btn = ttk.Button(buttons, text=self._get('tn_pw_set_btn'), command=self._open_dialog)
         self._set_btn.pack(side='left', padx=(0, 4))
         self._clear_btn = ttk.Button(buttons, text=self._get('tn_pw_clear_btn'), command=self._clear_password)
         self._clear_btn.pack(side='left', padx=4)
         self._state_label = ttk.Label(self, anchor='w', justify='left', wraplength=560)
-        self._state_label.grid(row=2, column=0, columnspan=5, sticky='we', padx=10, pady=(0, 6))
+        self._state_label.grid(row=2, column=0, columnspan=5, sticky='we', padx=10, pady=(0, 4))
         self.columnconfigure(4, weight=1)
 
     # ------------------------------------------------------------------ data

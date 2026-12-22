@@ -118,22 +118,22 @@ class GUI_PRP_Rights(ttk.Frame):
         access_f = ttk.Frame(cmd_tab)
         cmd_tab.add(access_f, text=self._getTabStr('rights_page_access'))
         pw_frame = ttk.LabelFrame(access_f, text=self._getTabStr('password_for_prp_login'))
-        pw_frame.pack(fill="x", pady=(5, 0), padx=5)
+        pw_frame.pack(fill="x", pady=(3, 0), padx=5)
 
-        ttk.Label(pw_frame, text="Passwort:").grid(row=0, column=0, sticky="w", padx=10, pady=4)
+        ttk.Label(pw_frame, text="Passwort:").grid(row=0, column=0, sticky="w", padx=10, pady=2)
         self.pw_entry = ttk.Entry(pw_frame, textvariable=self._pw_var, show="*", width=18)
-        self.pw_entry.grid(row=0, column=1, padx=10, pady=4)
+        self.pw_entry.grid(row=0, column=1, padx=10, pady=2)
 
         ttk.Checkbutton(pw_frame, text=self._getTabStr('show'), variable=self._show_pw_var,
                         command=self._toggle_pw).grid(row=0, column=2, padx=10)
 
         # === System-Web sysop role and password (KOORDINATION>RECHTE-18, DEV-Rechte) ===
         self._sysweb_frame = SysWebAccessFrame(access_f, self._user_db_gui)
-        self._sysweb_frame.pack(fill="x", pady=(5, 0), padx=5)
+        self._sysweb_frame.pack(fill="x", pady=(3, 0), padx=5)
 
         # === Telnet-Zugang (T4.2) ===
         self._telnet_frame = TelnetAccessFrame(access_f, self._user_db_gui)
-        self._telnet_frame.pack(fill="x", pady=(5, 0), padx=5)
+        self._telnet_frame.pack(fill="x", pady=(3, 0), padx=5)
 
     # --- KOORDINATION>RECHTE-20: rights grid on pages (no scroll bar) ---
     PAGE_ROWS = 6           # check buttons per column (the height of the former scroll row)
