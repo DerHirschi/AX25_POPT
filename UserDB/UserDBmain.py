@@ -27,6 +27,39 @@ HOLD_NEW_TTL = 24 * 3600         # a hold without release falls away after this 
 
 # Copy of UserDB.json as loaded at the last good start (report U1)
 CFG_user_db_json_bak = CFG_user_db_json + '.bak'
+# B-0481: the user DB holds the PRP password (plain text until O15) - its file and every copy only for the owner,
+# whatever the umask; files written before get it at load. Windows keeps its ACLs (chmod only sets read-only).
+SECRET_FILE_MODE = 0o600
+
+
+def secure_file_mode(path: str) -> bool:
+    """ chmod path to SECRET_FILE_MODE if group/others have any right; True if changed. Never raises. """
+    if os.name == 'nt':
+        return False
+    try:
+        if os.stat(path).st_mode & 0o077:
+            os.chmod(path, SECRET_FILE_MODE)
+            return True
+    except OSError:
+        pass                    # gone or not ours: nothing to tighten, the caller goes on
+    return False
+
+
+def secure_userdb_files() -> int:
+    """ B-0481, at load: UserDB.json, UserDB.popt and all copies next to them (.bak, .v1.bak, .pre_n54,
+        .corrupt-*) to 0600. Returns how many were changed. """
+    names = {CFG_user_db_json, CFG_user_db}
+    for path in (CFG_user_db_json, CFG_user_db):
+        directory, base = os.path.split(path)
+        try:
+            names.update(os.path.join(directory, n) for n in os.listdir(directory or '.')
+                         if n.startswith(base + '.'))
+        except OSError:
+            pass                # no data directory yet: only the two names themselves
+    changed = sum(1 for path in sorted(names) if os.path.isfile(path) and secure_file_mode(path))
+    if changed:
+        logger.warning(f"User-DB: {changed} file(s) of the user DB were readable by others, now owner only (0600)")
+    return changed
 # Client fields with a mutable default (module level: every class attribute is saved)
 _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 
@@ -310,6 +343,7 @@ class UserDB:
         if os.path.isfile(CFG_user_db_json) and not os.path.exists(backup):
             try:
                 shutil.copy2(CFG_user_db_json, backup)
+                secure_file_mode(backup)
             except OSError as ex:
                 logger.error(f"User-DB: N54 rights: no copy of the user DB, not changed: {ex}")
                 return
@@ -352,6 +386,7 @@ class UserDB:
     # autosave writes over the only copy of the data.
     def _load_db_file(self) -> dict:
         logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json}")
+        secure_userdb_files()
         try:
             with open(CFG_user_db_json, 'rb') as inp:
                 raw = inp.read()
@@ -406,7 +441,8 @@ class UserDB:
     def _write_backup(raw: bytes):
         """ Copy of the file as loaded at this start (= last known good state). """
         try:
-            write_file_atomic(CFG_user_db_json_bak, lambda file: file.write(raw), binary=True)
+            write_file_atomic(CFG_user_db_json_bak, lambda file: file.write(raw), binary=True,
+                              mode=SECRET_FILE_MODE)
         except Exception as ex:
             logger.warning(f"User-DB: Can't write backup {CFG_user_db_json_bak}: {ex}")
 
@@ -428,6 +464,7 @@ class UserDB:
             n += 1
         try:
             shutil.copy2(CFG_user_db_json, target)
+            secure_file_mode(target)
         except OSError as ex:
             logger.error(f"User-DB: Can't copy the broken {CFG_user_db_json} to {target}: {ex}")
             return ''
@@ -1040,6 +1077,7 @@ class UserDB:
             if not os.path.exists(backup):
                 try:
                     shutil.copy2(CFG_user_db_json, backup)
+                    secure_file_mode(backup)
                     logger.info(f"User-DB: model v2, copy of the old file kept as {backup}")
                 except OSError as ex:
                     logger.warning(f"User-DB: model v2: no copy of the old file ({ex})")
@@ -1260,7 +1298,8 @@ class UserDB:
                             db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
                     data = json.dumps(cleanup_obj_dict(self.db))
                 # atomic: a failing dump no longer truncates the user DB file
-                write_file_atomic(CFG_user_db_json, lambda savefile: savefile.write(data), binary=False)
+                write_file_atomic(CFG_user_db_json, lambda savefile: savefile.write(data), binary=False,
+                                  mode=SECRET_FILE_MODE)
         except FileNotFoundError as e:
             # print("ERROR SAVE ClientDB: " + str(e))
             logger.error("User-DB: Save User-DB > " + str(e))
