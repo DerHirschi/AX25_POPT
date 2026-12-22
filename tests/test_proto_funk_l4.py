@@ -63,9 +63,9 @@ class _Result:
 class _Run:
     """ FunkSim + FunkL4, circuit up; figures at the end """
 
-    def __init__(self, seed, **kw):
+    def __init__(self, seed, prp=False, **kw):
         self.s = FunkSim(seed=seed, **kw)
-        self.l4 = FunkL4(self.s)
+        self.l4 = FunkL4(self.s, prp=prp)
 
     def __enter__(self):
         return self
@@ -237,13 +237,91 @@ def run_fwd(kw, seed, mails_a=3, mails_b=2):
     return res
 
 
+def run_prp(kw, seed, n=1200):
+    """ PRP (remote maintenance) over the circuit with the real PRPremote on both sessions: handshake, auto login,
+        a signed admin request with its answer, then plain text both ways next to PRP (never inside a frame) """
+    key = ('prp', _desc(kw), seed, n)
+    if key in _RUNS:
+        return _RUNS[key]
+    res = _Result(key)
+    text_a, text_b = _text(n, seed + 3), _text(n // 2, seed + 4)
+    with _Run(seed, prp=True, **kw) as r:
+        a, b = r.open(res)
+        if a is not None:
+            t0 = r.s.clock.now
+            res.check('handshake_start', a.prp.manual_handshake())
+
+            def cond_hs():
+                r.watch(a)
+                return (a.prp.is_handshake and b.prp.is_handshake) or not r.circuit_ok(a)
+            r.l4.run_until(cond_hs, 1800)
+            res.check('handshake', a.prp.is_handshake and b.prp.is_handshake)
+            r.l4.run_until(lambda: bool(a.prp.get_rem_state_by_key('login_ok')) or not r.circuit_ok(a), 1800)
+            res.check('login', bool(a.prp.get_rem_state_by_key('login_ok')))
+            got = []
+            if a.prp.prp_auth.admin_sig.can_sign:
+                a.prp.prp_admin.send_admin_request_seq(15, b'{"ts":1}', callback=lambda op, data: got.append(data))
+                r.l4.run_until(lambda: bool(got) or not r.circuit_ok(a), 1800)
+            res.check('admin_antwort', bool(got), 'no answer to the signed admin request')
+            # text after the PRP split: rx_buf_rawData (the QSO text; the CLI runs on the called side only)
+            mark_a, mark_b = len(a.rx_buf_rawData), len(b.rx_buf_rawData)
+            a.send_data(text_a, gui_echo=False)
+            b.send_data(text_b, gui_echo=False)
+
+            def got():
+                return bytes(b.rx_buf_rawData[mark_b:]), bytes(a.rx_buf_rawData[mark_a:])
+
+            def cond_text():
+                r.watch(a)
+                return got() == (text_a, text_b) or not r.circuit_ok(a)
+            r.l4.run_until(cond_text, WORK_MAX_S)
+            to_b, to_a = got()
+            res.check('text', (to_b, to_a) == (text_a, text_b),
+                      f'A->B {len(to_b)}/{len(text_a)}, B->A {len(to_a)}/{len(text_b)}')
+            res.check('kein_prp_im_text', b'\x8d\x81' not in bytes(a.rx_buf_rawData) + bytes(b.rx_buf_rawData))
+            res.check('circuit_bleibt', r.circuit_ok(a))
+            r.figures(res, a, len(text_a) + len(text_b), t0)
+    _RUNS[key] = res
+    return res
+
+
 class _Base(unittest.TestCase):
     def assertRun(self, res):
         self.assertEqual(res.bad(), {}, f'{res.key} {res.figures}')
 
 
+def run_orphan(seed):
+    """ A's circuit is gone (here: ended by A's L4 as after its retries ran out, 'failure'), B's is still up.
+        B sends; A's L4 answers frames for an unknown circuit with DISREQ (l4.rx_frame). B's circuit must end
+        by it, long before its no-activity timeout (3600 s). """
+    key = ('orphan', seed)
+    if key in _RUNS:
+        return _RUNS[key]
+    res = _Result(key)
+    with _Run(seed, **CLEAN) as r:
+        a, b = r.open(res)
+        if a is not None:
+            r.l4.engines[CALL_A].l4._end(a.circuit, 'failure')
+            t0 = r.s.clock.now
+            b.send_data(b'noch jemand da?\r')
+            r.l4.run_until(lambda: b.uid in r.l4.ends, 600)
+            end = r.l4.ends.get(b.uid)
+            res.check('b_endet', end is not None,
+                      f'B circuit still {getattr(b.circuit, "state", None)} after {r.s.clock.now - t0:.0f} s')
+            # by A's DISREQ ('disc'), not by B's own retries running out ('failure', 3 x L4 T1)
+            res.check('durch_disreq', end is not None and end[1] == 'disc', f'end {end}, t0 {t0:.0f}')
+    _RUNS[key] = res
+    return res
+
+
 class TestL4CleanChannel(_Base):
     """ 1200 Bd half duplex without foreign traffic and loss """
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F2): the DISREQ for the unknown circuit carries the INFO
+    def test_peer_circuit_ends_when_ours_is_gone(self):     # sequence numbers (b2/b3) as circuit index/id
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_orphan(seed))
 
     def test_short_text_arrives(self):
         for seed in SEEDS:
@@ -283,6 +361,20 @@ class TestL4CleanChannel(_Base):
             for seed in SEEDS:
                 with self.subTest(proto=proto, seed=seed):
                     self.assertRun(run_ft(proto, CLEAN, seed))
+
+
+class TestL4Prp(_Base):
+    def test_prp_clean_channel(self):
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_prp(CLEAN, seed))
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): the circuit fails while the text runs next to PRP
+    def test_prp_on_air(self):
+        for kw in ON_AIR:
+            for seed in SEEDS:
+                with self.subTest(_desc(kw), seed=seed):
+                    self.assertRun(run_prp(kw, seed))
 
 
 class TestL4OnAir(_Base):
