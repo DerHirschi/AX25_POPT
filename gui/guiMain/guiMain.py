@@ -7,6 +7,7 @@ from cfg.logger_config import logger, tk_report_callback_exception
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import format_number, conv_timestamp_delta, get_kb_str_fm_bytes, get_strTab
 
+from gui import mpl_tk  # noqa: F401 - matplotlib TkAgg backend before the first window (S0)
 from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
 from gui.guiToplevelBase import apply_theme_background
 from gui.guiMain.frames.guiMain_BwPlotFrame import BwPlotFrame
