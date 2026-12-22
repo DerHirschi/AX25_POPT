@@ -25,6 +25,7 @@ from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
+from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
 from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import attach_texts
@@ -89,6 +90,8 @@ class BBSPartnerSettings(SettingsTab):
         self._after_id = None
         self._suggest_win = None        # 58c list (one at a time)
         self._accepted = {}             # 58c: call -> kind, 'accepted' once the window saved it (MULTICAST>BBS-11)
+        self._fwdneg_win = None         # 58e window (one at a time)
+        self._fwdneg_taken = set()      # 58e: drafts taken into the editor, dropped once the window saved them
         self._vars = {}
         self._widgets = {}
         self._tips = []
@@ -170,6 +173,10 @@ class BBSPartnerSettings(SettingsTab):
         # 58c (DEV-BBS kernel): list of suggested partners; pre-fills the editor only, never saves or connects
         self._btn_suggest = ttk.Button(btns, text=self._get('bbs_btn_suggest'), command=self._suggest)
         self._btn_suggest.grid(row=2, column=0, columnspan=2, sticky='we', padx=(0, 4))
+        # 58e FWDNEG (gap audit R42 B1, BBS>GUI-43): negotiate a partner, one-time code, drafts - in a window
+        self._btn_fwdneg = ttk.Button(btns, text=self._get('bbs_fwdneg_btn'), command=self._fwdneg)
+        self._btn_fwdneg.grid(row=3, column=0, columnspan=2, sticky='we', padx=(0, 4), pady=(4, 0))
+        self._tips.append(attach_texts(self._btn_fwdneg, self._get('bbs_fwdneg_tip')))
         btns.columnconfigure((0, 1), weight=1)
         self._row_menu = RowMenu(tree, (
             ('action', 'bbs_p_new', lambda _v: self._new(), '#iid'),
@@ -550,6 +557,44 @@ class BBSPartnerSettings(SettingsTab):
         self._accepted[call] = kind
         return True
 
+    # ------------------------------------------------------------------ 58e FWDNEG
+    def _fwdneg(self):
+        if self._fwdneg_win is not None:
+            self._fwdneg_win.lift()
+            return
+        port_text = self._vars['port_id'].get() if 'port_id' in self._vars else ''
+        self._fwdneg_win = BBSFwdnegDialog(self, self._bbs_obj, self._get, self._port_choice, port_text)
+
+    def fwdneg_closed(self):
+        self._fwdneg_win = None
+
+    def take_fwdneg(self, draft: dict) -> bool:
+        """ a negotiated draft into the editor (partner_model.partner_from_draft): new partner or the agreed fields
+            of an existing one. Nothing is saved; the draft is dropped only after the window was saved. """
+        call = str((draft or {}).get('call') or '').strip().upper()
+        if not call or not self._commit():
+            return False
+        if not self._run(lambda: pm.partner_from_draft(self._pms_cfg, draft), call):
+            return False
+        self._fwdneg_taken.add(call)
+        return True
+
+    def _drop_taken_drafts(self):
+        """ after a save: drafts taken as partners are done (BBS in a thread, never the Tk thread) """
+        done = {c for c in self._fwdneg_taken if c in self._base}
+        self._fwdneg_taken = set()
+        bbs = self._bbs_obj
+        if not done or bbs is None:
+            return
+
+        def run():
+            for call in done:
+                try:
+                    bbs.drop_fwdneg_draft(call)
+                except Exception as ex:     # the partner is saved; only the draft stays in the list
+                    logger.error(f"BBS FWDNEG: draft of {call} not dropped: {ex!r}")
+        threading.Thread(target=run, name='BBS-fwdneg-drop', daemon=True).start()
+
     def _mark_accepted(self):
         """ after a save: suggestions taken as partners -> 'accepted' (DB in a thread, never the Tk thread) """
         done = {c: k for c, k in self._accepted.items() if c in self._base}
@@ -615,6 +660,7 @@ class BBSPartnerSettings(SettingsTab):
         self._base = self._partners_now()
         self._form0 = self.form_now()
         self._mark_accepted()
+        self._drop_taken_drafts()
         self.refresh_states()
 
     def error_lines(self) -> list:
@@ -630,6 +676,8 @@ class BBSPartnerSettings(SettingsTab):
             self._after_id = None
         if self._suggest_win is not None:
             self._suggest_win.close()
+        if self._fwdneg_win is not None:
+            self._fwdneg_win.close()
         if self.schedule_win is not None:
             try:
                 self.schedule_win.destroy_win()
