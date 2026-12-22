@@ -150,6 +150,16 @@ class TestView(_Base):
         self.tk.destroy()
         super().tearDown()
 
+    def test_switch_keep_the_list(self):
+        """ KOORDINATION>GUI-107: the switch gui_parm_boxmail_on on the page, saved at once """
+        saved = []
+        with mock.patch.object(hook.POPT_CFG, 'load_guiPARM_main', return_value={'x': 1}), \
+                mock.patch.object(hook.POPT_CFG, 'save_guiPARM_main', side_effect=saved.append):
+            self.view._on.set(False)
+            self.view._on_switch()
+        self.assertEqual(saved, [{'x': 1, 'gui_parm_boxmail_on': False}])
+        self.assertEqual(self.view._on_box.cget('text'), TR('bxm_switch'))
+
     def _tick(self):
         self.view.tasker()
         self.tk.update_idletasks()

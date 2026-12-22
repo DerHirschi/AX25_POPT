@@ -13,6 +13,13 @@ def is_enabled() -> bool:
     return POPT_CFG.get_guiPARM_main_param_by_key(CFG_KEY) is not False
 
 
+def set_enabled(on: bool):
+    """ the switch on the Box mail page (KOORDINATION>GUI-107); takes effect at once, saved with the GUI config """
+    parm = POPT_CFG.load_guiPARM_main()
+    parm[CFG_KEY] = bool(on)
+    POPT_CFG.save_guiPARM_main(parm)
+
+
 class BoxMailHub:
     def __init__(self, enabled=is_enabled):
         self._stores = {}

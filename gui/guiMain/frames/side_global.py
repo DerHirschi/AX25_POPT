@@ -1,5 +1,6 @@
-"""Side frame, tab Global: quick switches in four groups (sketch accepted by the user 22.12.; group Services and the
-moves of RX echo / status bars: user choice 22.12. ~19:20, KOORDINATION>GUI-103, way C).
+"""Side frame, tab Global: quick switches in three groups (sketch accepted by the user 22.12.; the service switches,
+RX echo to the Kanal tab and the status bars to the tab menu: KOORDINATION>GUI-103/106 - way C's fourth group did not
+fit, the coordinator chose three groups).
 
 Operation: FWD on (DEV-BBS set_fwd_enabled, saved), DX mode (core/dx_mode.py), block incoming connects (all ports),
            lock remote control for all connections (DEV-Security)

@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from gui.boxmail import model
+from gui.boxmail import hook
 from gui.boxmail.hook import get_hub
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -78,6 +79,15 @@ class BoxMailView(ttk.Frame):
 
         self._state = ttk.Label(self, wraplength=WRAP, justify='left')
         self._state.grid(row=4, column=0, columnspan=2, sticky='we', pady=(4, 0))
+
+        # KOORDINATION>GUI-107 / DOKU>GUI-6: the switch gui_parm_boxmail_on (schema 'Keep the box mail list')
+        self._on = tk.BooleanVar(self, value=hook.is_enabled())
+        self._on_box = ttk.Checkbutton(self, text=self._tr('bxm_switch'), variable=self._on, command=self._on_switch)
+        self._on_box.grid(row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        Tooltip(self._on_box, lambda: self._tr('bxm_switch_tip'))
+
+    def _on_switch(self):
+        hook.set_enabled(self._on.get())
 
     # ------------------------------------------------------------------ data
     def _store(self):
