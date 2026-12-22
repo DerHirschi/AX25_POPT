@@ -561,7 +561,7 @@ class PIDByte:
             #in_byte = int(in_byte, 16)
 
             bi = bin(in_byte)[2:].zfill(8)
-            if bi[2:5] in ['01', '10']:
+            if bi[2:4] in ('01', '10'):     # AX.25 2.2: yy01yyyy / yy10yyyy = AX.25 layer 3
                 self.ax25_l3(in_byte)
             else:
                 self.hex  = in_byte

@@ -72,9 +72,20 @@ def _decode(module, raw):
     return _outcome(run)
 
 
+def _pid_l3_intended(res_legacy, res_live):
+    """ Intended change (Cleanup r42 hunt): legacy never recognised AX.25 layer-3 PIDs (yy01yyyy, yy10yyyy,
+        3-char slice compared with 2-char strings) and called them 'Unknown PID'; live names them 'AX.25 (L3)'. """
+    a, b = res_legacy[0], res_live[0]
+    if isinstance(a, dict) and isinstance(b, dict) and a.get('pid_flag') == 'Unknown PID' \
+            and b.get('pid_flag') == 'AX.25 (L3)' and a.get('pid_hex') == b.get('pid_hex'):
+        return (dict(a, pid_flag=b['pid_flag']),) + tuple(res_legacy[1:])
+    return res_legacy
+
+
 def _xid_intended(res_legacy, res_live):
     """ Intended change (PLAN_PROTOKOLL P4a): the legacy decoder dropped the information field of XID
         frames (ctl_info False, payload empty); the live one keeps it. Everything else stays equal. """
+    res_legacy = _pid_l3_intended(res_legacy, res_live)
     a, b = res_legacy[0], res_live[0]
     if isinstance(a, dict) and isinstance(b, dict) and b.get('ctl_flag') == 'XID' and a.get('ctl_flag') == 'XID':
         assert a['payload'] == b'' and not a['ctl_info'], a
@@ -185,6 +196,12 @@ class TestPID(unittest.TestCase):
             pa, pb = legacy.PIDByte(), live.PIDByte()
             pa.decode(value)
             pb.decode(value)
+            if value not in pa.pac_types and (value >> 4) & 0x3 in (1, 2):
+                # Legacy compared a 3-char slice with 2-char strings, so yy01yyyy/yy10yyyy were never
+                # recognised (fixed in live, see test_ax25_pid_l3.py).
+                self.assertEqual((pa.flag, pb.flag), ('Unknown PID', 'AX.25 (L3)'), hex(value))
+                self.assertEqual((pa.hex, pa.escape), (pb.hex, pb.escape), hex(value))
+                continue
             self.assertEqual((pa.hex, pa.flag, pa.escape), (pb.hex, pb.flag, pb.escape), hex(value))
 
 
