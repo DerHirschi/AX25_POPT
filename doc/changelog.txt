@@ -24,6 +24,10 @@ Neu:
   - Ruft PoPT einen Routing-Link an, geht das erste L3-Frame gleich nach dem UA hinaus. Vorher wartete es auf
     T1 (bei 1200 Bd etwa 8,6 s), also länger als die Frist des angerufenen Knotens. Menschliche Anrufer senden
     wie bisher.
+- Pipe-Tool neu gebaut (PRIO 60): Alle Pipes laufen in einem eigenen Thread mit Rückstau statt Datenverlust. Ein
+  TCP-Server lauscht weiter, wenn das Programm geht. Ein TCP-Client und ein serielles Gerät verbinden sich nach
+  einer Störung selbst neu. PacLen/MaxFrame der Pipe gelten jetzt auch für die verbundene Pipe, und dort bremst
+  MaxPacDelay nicht mehr. Der Status zeigt Bytes, Wartendes und den letzten Fehler.
 - BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
   das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
 - BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
