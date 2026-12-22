@@ -10,7 +10,7 @@ from tests.log_assert import assert_no_logs
 
 
 def _entry(call, **kw):
-    ent = {'call_str': call, 'Call': call, 'SSID': 0}
+    ent = {'call_str': call, 'Call': call, 'SSID': 0, 'Connects': 1}     # last_conn needs a connect (U2 repair)
     ent.update(kw)
     return ent
 

@@ -346,9 +346,26 @@ class UserDB:
             #if type(db_entry.last_conn) == str:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
         self._rev = 0
-        self._migrate_meta(any(isinstance(v, dict) and 'meta' not in v for v in db_load.values()))
+        from_v1 = any(isinstance(v, dict) and 'meta' not in v for v in db_load.values())
+        if from_v1:
+            self._repair_never_connected()
+        self._migrate_meta(from_v1)
         self._apply_rights_task()
         logger.info("User-DB: Init complete")
+
+    def _repair_never_connected(self):
+        """ Upgrade from a v1 file (2.127.11 and older): their save wrote 'now' into last_conn of every entry
+            that never connected (U2), so a heard-only station showed the last save as its last connect. Both are
+            set together on a connect (ax25Connection), so Connects 0 with a last_conn means never connected. """
+        fixed = 0
+        for key, ent in self.db.items():
+            connects = getattr(ent, 'Connects', 0)
+            if key != 'ALL' and isinstance(ent.last_conn, str) and isinstance(connects, int) \
+                    and not isinstance(connects, bool) and connects == 0:
+                ent.last_conn = None
+                fixed += 1
+        if fixed:
+            logger.info(f"User-DB: last connect of {fixed} never connected entries cleared (old save, U2)")
 
     def _apply_rights_task(self):
         """ N54 (DEV-Rechte R2a): once after the config migration step 4 - known stations keep their rights.
