@@ -196,5 +196,38 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(M.preview_lines([], self.NOW, tab_de), ['Kein Termin möglich – so läuft die Aufgabe nie.'])
 
 
+class FilterTest(unittest.TestCase):
+    """ S4d: kind filter, system jobs, source dialog, 'clear view' """
+    E = [dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON'), dict(eid='job:autosave', kind='JOB'),
+         dict(eid='mailbeacon:2', kind='MAIL-BEACON')]
+
+    def test_g17_filters(self):
+        self.assertEqual([e['eid'] for e in M.filter_entries(self.E, 'all', False)],
+                         ['beacon:1:MD1XXX>BEACON', 'mailbeacon:2'])            # mail beacon is not a system job
+        self.assertEqual([e['eid'] for e in M.filter_entries(self.E, 'JOB', True)], ['job:autosave'])
+        self.assertEqual(M.filter_entries(self.E, 'JOB', False), [])
+        self.assertEqual(M.kind_filter_text('all', tab_en), 'all')
+        self.assertIn('MAIL-BEACON', M.KIND_FILTERS)
+
+    def test_g18_source_settings(self):
+        self.assertEqual(M.source_settings(self.E[0]), ('all_sett', 'beacon_settings'))
+        self.assertEqual(M.source_settings(self.E[2]), ('pms_all_sett', 'mail_beacon_settings'))
+        self.assertIsNone(M.source_settings(self.E[1]))
+        self.assertIsNone(M.source_settings(None))
+        self.assertTrue(set(M.SETTINGS_CLASS) >= {w for w, _t in M.SOURCE_SETTINGS.values()})
+
+    def test_g19_history_kind_system_since(self):
+        recs = [dict(ts=NOW - 1, eid='job:autosave', kind='JOB', result=P.OK),
+                dict(ts=NOW - 2, eid='beacon:1:MD1XXX>BEACON', kind='BEACON', result=P.OK),
+                dict(ts=NOW - 3, eid='beacon:1:MD1XXX>BEACON', kind='BEACON', result=P.ERROR)]
+        self.assertEqual(len(M.history_rows(recs, NOW, tab_en, show_system=False)), 2)
+        self.assertEqual(len(M.history_rows(recs, NOW, tab_en, kind='JOB')), 1)
+        self.assertEqual(len(M.history_rows(recs, NOW, tab_en, since=NOW - 2.5)), 2)
+
+    def test_g20_texts(self):
+        for key in ('pl_f_kind', 'pl_show_system', 'pl_btn_settings', 'pl_btn_clear_hist', 'pl_not_running'):
+            self.assertEqual(len(STR_TABLE_PLANNER[key]), 11, key)
+
+
 if __name__ == '__main__':
     unittest.main()

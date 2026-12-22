@@ -227,6 +227,10 @@ class Planner:
             log_throttled(logger, logging.ERROR, 'planner_is_ticking', LOG_TAG + f"is_ticking: {ex!r}")
             return False
 
+    def is_ticking(self) -> bool:
+        """ True while the core round runs the planner (GUI: hint 'planner not running', S4d) """
+        return self._ticking()
+
     def _command(self, fnc, *args, structural=False):
         """ -> (accepted, reason): run at once in the owner thread, else queue it for the next tick.
         structural (register/refresh/unregister): before the first tick it runs at once (start, no core

@@ -234,6 +234,27 @@ _ROWS = (
      'Nenhuma data possível – a tarefa nunca é executada.', "Nessuna data possibile – l'attività non viene mai eseguita.",
      'Нет возможной даты – задание никогда не выполнится.', 'Немає можливої дати – завдання ніколи не виконається.',
      'Ninguna fecha posible: la tarea nunca se ejecuta.'),
+    # S4d: filters, source dialog, clear history, planner not running
+    ('pl_f_kind', 'Art:', 'Kind:', 'Soort:', 'Type :', 'Druh:', 'Rodzaj:', 'Tipo:', 'Tipo:', 'Вид:', 'Вид:', 'Tipo:'),
+    ('pl_show_system', 'Systemaufgaben zeigen', 'Show system jobs', 'Systeemtaken tonen',
+     'Afficher les tâches système', 'Zobrazit systémové úlohy', 'Pokaż zadania systemowe',
+     'Mostrar tarefas do sistema', 'Mostra attività di sistema', 'Показывать системные задачи',
+     'Показувати системні завдання', 'Mostrar tareas del sistema'),
+    ('pl_btn_settings', 'Einstellungen…', 'Settings…', 'Instellingen…', 'Paramètres…', 'Nastavení…', 'Ustawienia…',
+     'Definições…', 'Impostazioni…', 'Настройки…', 'Налаштування…', 'Ajustes…'),
+    ('pl_btn_clear_hist', 'Anzeige leeren', 'Clear view', 'Weergave wissen', "Vider l'affichage", 'Vymazat zobrazení',
+     'Wyczyść widok', 'Limpar vista', 'Svuota vista', 'Очистить вид', 'Очистити вигляд', 'Vaciar vista'),
+    ('pl_not_running', 'Der Planer läuft nicht (Kern-Takt steht) – nichts wird ausgelöst.',
+     'The planner is not running (core round stopped) – nothing is triggered.',
+     'De planner draait niet (kernronde gestopt) – er wordt niets gestart.',
+     "Le planificateur ne tourne pas (cycle du noyau arrêté) – rien n'est déclenché.",
+     'Plánovač neběží (cyklus jádra stojí) – nic se nespouští.',
+     'Planer nie działa (cykl rdzenia zatrzymany) – nic nie jest uruchamiane.',
+     'O planeador não está a correr (ciclo do núcleo parado) – nada é acionado.',
+     'Il pianificatore non è in esecuzione (ciclo del nucleo fermo) – non viene avviato nulla.',
+     'Планировщик не работает (цикл ядра остановлен) – ничего не запускается.',
+     'Планувальник не працює (цикл ядра зупинено) – нічого не запускається.',
+     'El planificador no está en marcha (ciclo del núcleo parado): no se activa nada.'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

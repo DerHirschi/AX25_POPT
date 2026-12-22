@@ -21,6 +21,21 @@ SUSPEND_CHOICES = ('1h', 'tomorrow', 'inf')
 UP_COLUMNS = ('time', 'in', 'kind', 'title', 'target', 'rule', 'state')
 HIST_COLUMNS = ('time', 'kind', 'title', 'result', 'reason')
 HISTORY_FILTERS = ('all', OK, SKIPPED, ERROR)
+KIND_FILTERS = ('all',) + KINDS
+# S4d: system jobs (DB night job, autosave, APRS retention) are hidden unless 'show system' is ticked (§9.5)
+SYSTEM_PREFIX = 'job:'
+# S4d: kind -> (settings window of the ToplevelManager, tab key) that edits the source; rules, jobs and
+# commands have no dialog (rules: automation config, jobs: built in)
+SOURCE_SETTINGS = {
+    'BEACON': ('all_sett', 'beacon_settings'),
+    'APRS-BEACON': ('aprs_sett', 'beacon_settings'),
+    'FWD': ('pms_all_sett', 'fwd_settings'),
+    'MAIL': ('pms_all_sett', 'AutoMail_settings'),
+    'MAIL-BEACON': ('pms_all_sett', 'mail_beacon_settings'),
+}
+# class of each settings window: the configuration editors are exclusive (one open at a time), so after
+# open_settings_window() another one may be in front; the tab is only chosen in the right window
+SETTINGS_CLASS = {'all_sett': 'SettingsMain', 'aprs_sett': 'APRSSettingsMain', 'pms_all_sett': 'BBSSettingsMain'}
 DASH = '—'
 
 
@@ -126,11 +141,17 @@ def upcoming_rows(entries: List[dict], now: float, tab) -> List[dict]:
     return rows
 
 
-def history_rows(records: List[dict], now: float, tab, result_filter: str = 'all') -> List[dict]:
-    """ planner.history() (newest first) -> rows; iid = position (records have no id) """
+def history_rows(records: List[dict], now: float, tab, result_filter: str = 'all', kind: str = 'all',
+                 show_system: bool = True, since: Optional[float] = None) -> List[dict]:
+    """ planner.history() (newest first) -> rows; iid = position (records have no id).
+    since: 'clear history' time, older records are not shown (the planner keeps them, §9.4) """
     rows = []
     for i, r in enumerate(records):
         if result_filter != 'all' and r.get('result') != result_filter:
+            continue
+        if not wanted(r, kind, show_system):
+            continue
+        if since is not None and (r.get('ts') or 0) <= since:
             continue
         reason = reason_text(r.get('reason', ''), tab)
         how = trigger_text(r.get('trigger', ''), tab)
@@ -211,3 +232,28 @@ def preview_lines(runs: List[float], now: float, tab) -> List[str]:
     if not runs:
         return [tab('pl_sd_never')]
     return [f"{datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S')}  ({fmt_in(ts - now, tab)})" for ts in runs]
+
+
+# ------------------------------------------------------------ S4d: filters, source dialog
+def is_system(item: Optional[dict]) -> bool:
+    return bool(item) and str(item.get('eid') or '').startswith(SYSTEM_PREFIX)
+
+
+def wanted(item: dict, kind: str = 'all', show_system: bool = True) -> bool:
+    """ entry or history record passes the kind filter and the system switch """
+    if not show_system and is_system(item):
+        return False
+    return kind == 'all' or item.get('kind') == kind
+
+
+def filter_entries(entries: List[dict], kind: str = 'all', show_system: bool = True) -> List[dict]:
+    return [e for e in entries if wanted(e, kind, show_system)]
+
+
+def kind_filter_text(kind: str, tab) -> str:
+    return tab('pl_f_all') if kind == 'all' else kind_text(kind, tab)
+
+
+def source_settings(entry: Optional[dict]):
+    """ (window key, tab key) of the dialog that edits the entry's source, or None """
+    return SOURCE_SETTINGS.get(entry.get('kind')) if entry else None
