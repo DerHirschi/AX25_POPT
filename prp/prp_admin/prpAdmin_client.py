@@ -165,7 +165,10 @@ class PRPAdminClient:
             if job is None or job.is_final:
                 return False
         if job.seq is not None:
-            remote = bool(self.remote_v2) and job.state in (JOB_SENT, JOB_RECEIVING)
+            # Also for 'queued': the request may have left the TX buffer before the progress tick saw it
+            # (R42 hunt). Still in the buffer, CANCEL follows it in the same queue and the server sends nothing
+            # of that answer; a CANCEL for an answer already done costs the server only a log line.
+            remote = bool(self.remote_v2) and job.state in (JOB_QUEUED, JOB_SENT, JOB_RECEIVING)
             self._admin.cancel_request(job.seq, remote=remote)
         self._finish(job, JOB_CANCELLED)
         return True
