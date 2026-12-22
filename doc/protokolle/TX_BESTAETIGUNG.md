@@ -5,7 +5,7 @@
 | Status | **Stufe 1 abgenommen mit Auflagen (R41, DEV-Plan-Protokoll)**; Auflagen SOLL 1–3 eingearbeitet. Stufe 1 (Quelle `ptt`): Zuordner gebaut, Einbau in Port und Zustandsmaschine offen (DEV-TNC, DEV-AX25). Stufe 2 (Quelle `queue_calc`): nur beschrieben |
 | Version | 2026-12-22, Code `feature/direwolf` (Basis R40 `2ec75c45`) |
 | Owner | DEV-Direwolf (Quelle, Zuordnung), DEV-AX25 (Zustandsmaschine), DEV-TNC (Port-Treiber) |
-| Code | `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf.py` (Instanz-Schalter `tx_confirm` → Startargument `-d o`) |
+| Code | Port: `ax25/ax25_ports/tx_confirm_port.py` (DEV-TNC); `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf.py` (Instanz-Schalter `tx_confirm` → Startargument `-d o`) |
 | Tests | `tests/test_tx_confirm.py` (Zuordnung, Zeitlimit, Abschalten; Zeilen wie Dire Wolf 1.6/1.7 sie schreibt), `tests/test_tx_confirm_direwolf.py` (echter Dire Wolf auf simuliertem Funkkanal, ws/ws2/pi1) |
 | Messung | `DEV-Direwolf/berichte/R41_TX_BESTAETIGUNG_SKIZZE.md` |
 
@@ -63,6 +63,31 @@ greift der Fallback (Abschnitt 5).
   einmal um.
 - Die Zeilen kommen über den Log-Hörer des Prozessmanagers (`attach(manager, instanz, tracker)`, Lesethread).
   Die Zustandsmaschine wird nur aus der Port-Schleife angefasst.
+
+## 4a. Port (DEV-TNC)
+- Datei `ax25/ax25_ports/tx_confirm_port.py` (`TxConfirmPortMixin`), eingebunden in KissTCP und KISSSerial.
+- Ein Zuordner entsteht nur, wenn alles zutrifft:
+  - `parm_tx_confirm` ist `'ptt'` (Werk `'off'`).
+  - Der Port hat eine verwaltete Instanz (`parm_ext_instance`), und diese schreibt die PTT-Zeilen
+    (`has_tx_lines`).
+  - Halbduplex (`parm_kiss_F_Duplex` aus).
+  - Der Port ist kein Mehrkanal-Slave.
+  Sonst gibt es keinen Zuordner, und es bleibt beim heutigen Verhalten.
+- Bestätigt werden nur Frames auf dem eigenen KISS-Kanal des Ports. Frames, die ein Slave über den Master
+  schreibt, bekommen keine ID.
+- Eine ID je Schreibvorgang. Eine Wiederholung desselben Frame-Objekts bekommt eine neue ID.
+  - Der Port setzt `frame.tx_frame_id` vor dem Schreiben.
+  - Ist die ID gesetzt, kommt dafür genau ein Aufruf `on_frame_transmitted`, mit `ptt` oder `none`.
+  - Bleibt sie `None` (anderer Kanal, Zuordner lehnt ab, Zuordnung voll), kommt keiner, und es gilt Regel 1.
+- Die Zuordnung frame_id → Verbindung kommt aus `frame.tx_conn`. ax25Port setzt es in `_tx_connection_buf` und
+  `_tx_bypass_rx_wait`. Höchstens 512 Einträge; Frames ohne Verbindung (UI, Digi, RX-Echo) zählt der Zuordner mit
+  (Reihenfolge), gemeldet werden sie niemandem. Das Modulo kommt aus `conn.modulo`.
+- Weitergabe einmal je `_rx`-Runde der Port-Schleife, also höchstens `RX_POLL_S` später. `t_end` bleibt absolut.
+  Die Zeitbasis wird einmal je Weitergabe umgerechnet: `t_end + (time.time() − time.monotonic())`.
+- Neustart des Geräts und Schließen des Ports: Jeder noch wartende Frame einer Verbindung bekommt `none`.
+  Beim Schließen meldet sich der Port vom Log-Hörer ab.
+- Hat die Verbindung `on_frame_transmitted` nicht, wird nichts aufgerufen, ohne Fehler. Ein Fehler im Aufruf
+  wird geloggt und hält den Port nicht an.
 
 ## 5. Regeln für die Zustandsmaschine (DEV-AX25)
 1. **Ohne Bestätigung** (`none`, Zuordner aus, Schalter aus): alles wie heute, T1 ab dem Einreihen.
