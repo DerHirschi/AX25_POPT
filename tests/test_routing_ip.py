@@ -246,15 +246,15 @@ class TestArpService(RoutingSimBase):
         self.a.ip.ax25._send_ui = lambda port, dest, digis, data, pid: self.sent.append((port, dest, pid, data)) or True
 
     def test_request_answered_and_sender_learned(self):
-        packet = c.build_arp(c.ARP_REQUEST, 'DL1XYZ', IP('10.91.1.7'), '', IP('10.91.1.1'))
+        packet = c.build_arp(c.ARP_REQUEST, 'MD7XYB', IP('10.91.1.7'), '', IP('10.91.1.1'))
         with self.a.db.lock:
-            self.a.ip.rx_ax25(2, c.PID_ARP, packet, 'DL1XYZ')
+            self.a.ip.rx_ax25(2, c.PID_ARP, packet, 'MD7XYB')
         self.assertEqual(len(self.sent), 1)
         port, dest, pid, data = self.sent[0]
         reply = c.parse_arp(data)
-        self.assertEqual((port, dest, pid, reply.opcode, reply.sender_call), (2, 'DL1XYZ', c.PID_ARP, c.ARP_REPLY, 'AAA'))
+        self.assertEqual((port, dest, pid, reply.opcode, reply.sender_call), (2, 'MD7XYB', c.PID_ARP, c.ARP_REPLY, 'AAA'))
         entry = self.a.ip.arp.resolve(IP('10.91.1.7'), netrom=False)
-        self.assertEqual((entry.call, entry.iface, entry.timer), ('DL1XYZ', 2, 60))
+        self.assertEqual((entry.call, entry.iface, entry.timer), ('MD7XYB', 2, 60))
         self.assertEqual(self.a.ip.routes.lookup(IP('10.91.1.7')).iface, 2)
 
     def test_request_rate_limited(self):
