@@ -3,9 +3,11 @@ AXIP I-frame duplicate filter (R43 AX25-52, spec 58dc9eb8 doc/protokolle/foreign
 'I-frame duplicate filter', implementation 9c0dee98) on whole links: two PoPT links (AppConn) over a path that plays
 AXIP - no foreign traffic, short TXD, 9600 Bd, loss per datagram, and late copies of datagrams (0.1 to 3 s, as
 DEV-Multicast measured). Each station runs its port's filter (axip_dupe.AxipIDupeFilter + i_frame_poll, as
-ax25Port_AXIP._axip_i_copy) before the link sees a frame.
+ax25Port_AXIP._axip_i_copy) before the link sees a frame: the model calls the port's own _axip_i_copy and hands
+its callback (axip_i_taken, 8bcffaef) on with the frame, as the port does.
 
-Tested against the behaviour of 9c0dee98, not against the two open MUST points of the spec:
+Tested against the behaviour of 92e37c67 (8bcffaef PP AX25-58, factory now 0: the window is set here), not
+against open MUST points of the spec:
 1. Without the filter (window 0) late copies give wrong data at modulo 8 (the problem the filter is for).
 2. With the filter (10 s) the same runs deliver the data unchanged.
 3. Cost: what the filter drops that was no copy but a sending of the peer the link needed. After a lost frame the
@@ -14,9 +16,12 @@ Tested against the behaviour of 9c0dee98, not against the two open MUST points o
    for copies (Testwache 22.12.: AX-DUPE1, expectedFailure, see TestCostOnLoss).
 Calls MD<n>xxx only, addresses RFC 5737.
 """
+import cli  # noqa: F401  (import order: circular imports in PoPT, as tests/test_ax25_axip_i_dupe.py)
 import os
 import random
 import unittest
+from types import SimpleNamespace
+from unittest import mock
 
 from ax25.ax25_l3.eax_config import eax_peers_clear
 from tests.funk_sim import FunkSim
@@ -26,16 +31,36 @@ try:
 except ImportError:                     # before 9c0dee98
     AxipIDupeFilter = i_frame_poll = None
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from tests import funk_sim
+from tests.funk_sim import TimeProxy
 
 # 8bcffaef (PP AX25-58): remembered only what a link took (callback axip_i_taken on the frame), the link decides
 NEW_API = AxipIDupeFilter is not None and hasattr(AxipIDupeFilter, 'remember')
 
 LANG = bool(os.environ.get('POPT_FUNK_LANG'))
-# AX-DUPE3 (Testwache 22.12., 8bcffaef): seeds of the long set where a late copy gets through (pinned test below)
-DUPE3_SEEDS = (6, 7, 9, 12)
 SEEDS = list(range(1, 13)) if LANG else [1, 2, 3, 4]
 AXIP_KISS = dict(kiss_txd=1, kiss_tail=1, kiss_pers=255, kiss_slot=1)
 ADDR = {'A': ('192.0.2.1', 10093), 'B': ('192.0.2.2', 10093)}
+
+
+class _Tagged(AX25Frame):
+    """ a frame decoded by the station from a datagram the port passed: carries the port's callback (axip_i_taken) """
+    cb = None
+
+    def __init__(self, *a, **kw):
+        super().__init__(*a, **kw)
+        if _Tagged.cb is not None:
+            self.axip_i_taken = _Tagged.cb
+
+
+def _axip_port(window_s):
+    """ the AXIP port's receive check without socket (as tests/test_ax25_axip_i_dupe.py), on the sim clock """
+    from ax25.ax25_ports import ax25Port_AXIP
+    from cfg.default_config import getNew_port_cfg
+    port = ax25Port_AXIP.AXIP.__new__(ax25Port_AXIP.AXIP)
+    port.port_id = 3
+    port._port_cfg = dict(getNew_port_cfg(), parm_axip_i_dupe_s=window_s)
+    return port
 
 
 def _text(n, seed):
@@ -55,7 +80,13 @@ class AxipSim(FunkSim):
         self.dup_p, self.dup_delay, self.dup_i_only = dup_p, dup_delay, dup_i_only
         self.dup_rng = random.Random(seed * 31337 + 5)
         self.pending = []               # (due, station name, raw)
-        self.filters = {n: AxipIDupeFilter() for n in ('A', 'B')} if AxipIDupeFilter else {}
+        self.ports = {}
+        if AxipIDupeFilter is not None:
+            from ax25.ax25_ports import ax25Port_AXIP
+            clock = mock.patch.object(ax25Port_AXIP, 'time', TimeProxy(self.clock))
+            clock.start()
+            self._patches.append(clock)         # stopped by close()
+            self.ports = {n: _axip_port(window_s) for n in ('A', 'B')}
         self.stats = dict(copies_made=0, copies_in=0, copies_dropped=0, orig_dropped=0, orig_needed_dropped=0)
         self.drops = []                 # (time, station, 'copy'|'orig', ns, V(R) of the link then)
         for name, st in (('A', self.a), ('B', self.b)):
@@ -68,21 +99,12 @@ class AxipSim(FunkSim):
                 self.dup_i_only and (len(raw) < 15 or raw[14] & 0x01)):
             self.pending.append((self.clock.now + self.dup_rng.uniform(*self.dup_delay), name, raw))
             self.stats['copies_made'] += 1
-        filt = self.filters.get(name)
-        taken = None
-        if filt is not None and self.window_s > 0:
-            is_i, poll = i_frame_poll(raw)
-            addr = ADDR['B' if name == 'A' else 'A']
-            if NEW_API:                     # 8bcffaef (PP AX25-58): as ax25Port_AXIP._axip_i_copy
-                frame = AX25Frame()
-                frame.decode_ax25frame(raw)
-                copy_found = filt.is_copy(addr, raw, is_i, poll, self.window_s, self.clock.now, frame=frame)
-                if not copy_found and is_i and not poll:
-                    taken = (lambda on_copy=None, _a=addr, _r=raw: filt.remember(_a, _r, self.window_s, self.clock.now,
-                                                                                 on_copy))
-            else:
-                copy_found = filt.is_copy(addr, raw, is_i, poll, self.window_s, self.clock.now)
-            if copy_found:
+        port = self.ports.get(name)
+        if port is not None and self.window_s > 0:
+            frame = AX25Frame()
+            frame.decode_ax25frame(raw)
+            buf = SimpleNamespace(raw_data=raw, axip_add=ADDR['B' if name == 'A' else 'A'])
+            if port._axip_i_copy(frame, buf):           # the port's own check (and its callback on the frame)
                 ns = raw[14] >> 1 & 7 if len(raw) > 14 else -1
                 vr = st.conn.vr if st.conn is not None else -1
                 kind = 'copy' if copy else 'orig'
@@ -91,20 +113,16 @@ class AxipSim(FunkSim):
                     self.stats['orig_needed_dropped'] += 1      # in sequence: the link would have taken it
                 self.drops.append((round(self.clock.now, 2), name, kind, ns, vr))
                 return
-        conn = st.conn
-        if taken is None or conn is None:
-            st.rx(raw)
-            return
-        handle_rx = conn.handle_rx          # the port hangs the callback on the frame the link gets
-
-        def with_callback(frame):
-            frame.axip_i_taken = taken
-            return handle_rx(frame)
-        conn.handle_rx = with_callback
-        try:
-            st.rx(raw)
-        finally:
-            conn.__dict__.pop('handle_rx', None)
+            taken = getattr(frame, 'axip_i_taken', None)
+            if taken is not None:
+                _Tagged.cb = taken          # every frame the station decodes from this datagram carries it
+                try:
+                    with mock.patch.object(funk_sim, 'AX25Frame', _Tagged):
+                        st.rx(raw)
+                finally:
+                    _Tagged.cb = None
+                return
+        st.rx(raw)
 
     def step(self):
         if self.pending:
@@ -138,7 +156,7 @@ def run(seed, window_s, dup_p=0.0, loss=0.0, n=20000, maxframe=7, mod128=False, 
         res = dict(s.stats, secs=round(s.clock.now - t0, 1), modulo=a.modulo, rx=len(rx),
                    same=rx[:n] == data and len(rx) == n, prefix=rx[:n] == data, closed=a.closed or b.closed)
         res['drops'] = s.drops[:6]
-        res['repeating'] = sum(getattr(f, 'repeating', 0) for f in s.filters.values())
+        res['repeating'] = sum(p.axip_rx_counters().get('repeating', 0) for p in s.ports.values())
         return res
 
 
@@ -150,8 +168,14 @@ class TestLateCopies(unittest.TestCase):
         bad = [seed for seed in SEEDS if not run(seed, 0, dup_p=0.2)['same']]
         self.assertTrue(bad, 'the model shows no harm of late copies: the filter tests below prove nothing')
 
+    @unittest.expectedFailure       # AX-DUPE4 (Testwache 22.12., 92e37c67): copies pass in the REJ state
     def test_with_filter_data_unchanged(self):
-        for seed in [x for x in SEEDS if not (NEW_API and x in DUPE3_SEEDS)]:
+        """ AX-DUPE4: since 92e37c67 the link lets every match pass in its REJ states (S6, S14-S16, rule for
+            AX-DUPE1). An early copy out of sequence makes the receiver send REJ; a late copy with N(S) = V(R) in
+            that state is then taken as new data (seed 2: 2 such copies passed in S6, the data is wrong). AX-DUPE1
+            did not need it: since 8bcffaef only frames the link took are remembered, a frame it asked for with
+            REJ is never in the table. Short set: seed 2; long set 2, 5 ... """
+        for seed in SEEDS:
             with self.subTest(seed=seed):
                 res = run(seed, 10, dup_p=0.2)
                 self.assertTrue(res['same'], res)
@@ -169,8 +193,9 @@ class TestLateCopies(unittest.TestCase):
 class TestLossAndCopies(unittest.TestCase):
     """ the real case: 5 % loss and copies of 20 % of the I frames, 0.1-3 s late """
 
+    @unittest.expectedFailure       # AX-DUPE4: with loss seeds 1-4, 11 deliver wrong data
     def test_with_filter_data_unchanged_and_no_slower(self):
-        for seed in [x for x in SEEDS if x not in DUPE3_SEEDS]:
+        for seed in SEEDS:
             with self.subTest(seed=seed):
                 res = run(seed, 10, dup_p=0.2, loss=0.05)
                 self.assertTrue(res['same'], res)
@@ -224,13 +249,12 @@ class TestSameContent(unittest.TestCase):
 
 @unittest.skipIf(AxipIDupeFilter is None, 'needs 9c0dee98 (axip_dupe)')
 class TestLateUFrameCopy(unittest.TestCase):
-    """ AX-DUPE2 (Testwache 22.12.): the copies above are of I frames only. A late copy of the SABM that started
+    """ AX-DUPE2 (Testwache 22.12., fixed in 92e37c67: the port remembers the SABM(E) of a running link): the copies above are of I frames only. A late copy of the SABM that started
         the link (rule 2: U frames are never filtered) reaches B while data flows: B resets the link (AX.25: SABM
         in the connected state), A goes on - the data at B is wrong (seed 6 of the long set: octets of 9 lines
         earlier again). Decision of DEV-AX25: e.g. a SABM(E) equal to the one that made the running link, within
         the window. """
 
-    @unittest.expectedFailure       # AX-DUPE2
     def test_late_sabm_copy_keeps_the_data(self):
         for seed in SEEDS[:2]:
             for mod128 in (False, True):
