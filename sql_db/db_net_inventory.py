@@ -25,6 +25,7 @@ raises ValueError before anything is written. Every public write is one transact
 several tables into ONE transaction (all or nothing). Returns: rows written, None when the DB is off.
 New tables only (migration rule 1), created at the first use; marker popt_schema 'net_inventory' = '1'.
 """
+import re
 import time
 from datetime import datetime, timezone
 
@@ -105,6 +106,10 @@ _PURGE_COL = {'net_event': 'ts', 'net_pos_hist': 'ts', 'net_seen_day': 'day', 'n
               'net_link': 'last_seen', 'net_node_profile': 'last_seen', 'net_station': 'last_seen'}
 _PURGE_ORDER = ('net_event', 'net_pos_hist', 'net_seen_day', 'net_link_day', 'net_link', 'net_node_profile',
                 'net_station')
+# tables whose cutoff may be a dict (R41 S5, USERDB>DB-18): net_seen_day per source {src: cutoff, '*': cutoff},
+# net_pos_hist {'mobile': cutoff, '*': cutoff} ('*' = fixed positions); a plain epoch still means all rows
+_PURGE_SPLIT = {'net_seen_day': 'src', 'net_pos_hist': 'mobile'}
+NET_SEEN_CALL_DAYS = 400
 _PURGE_KEEP = {'net_station': " AND COALESCE(pinned, 0) = 0",
                'net_node_profile': " AND callsign NOT IN (SELECT callsign FROM net_station WHERE COALESCE(pinned, 0) <> 0)"}
 
@@ -152,8 +157,51 @@ def net_group_indexes() -> tuple:
                  for t, (_c, _k, idx) in NET_TABLES.items() for name, cols in idx)
 
 
+_DAY_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+
+
 def _day(epoch) -> str:
     return datetime.fromtimestamp(int(epoch), timezone.utc).strftime('%Y-%m-%d')
+
+
+def _purge_parts(table: str, cutoff) -> list:
+    """ [(condition, args)] for one table; a dict cutoff (only _PURGE_SPLIT tables) gives one part per key.
+        ValueError for anything else, before the purge deletes anything. """
+    col = _PURGE_COL[table]
+
+    def limit(value):
+        if isinstance(value, bool) or not isinstance(value, (int, float)):
+            raise ValueError(f"net_inventory_purge: cutoff of {table} must be an epoch, not {value!r}")
+        return _day(value) if col == 'day' else int(value)
+
+    keep = _PURGE_KEEP.get(table, '')
+    if not isinstance(cutoff, dict):
+        return [(f"{_q(col)} < %s" + keep, (limit(cutoff),))]
+    split = _PURGE_SPLIT.get(table)
+    if split is None:
+        raise ValueError(f"net_inventory_purge: {table} takes no cutoff per {sorted(cutoff)}")
+    parts = []
+    if split == 'mobile':
+        bad = set(cutoff) - {'mobile', '*'}
+        if bad:
+            raise ValueError(f"net_inventory_purge: net_pos_hist keys are 'mobile' and '*', not {sorted(bad)}")
+        for key, test in (('mobile', '<> 0'), ('*', '= 0')):
+            if key in cutoff:
+                parts.append((f"{_q(col)} < %s AND COALESCE(`mobile`, 0) {test}" + keep, (limit(cutoff[key]),)))
+        return parts
+    named = []
+    for key in sorted(k for k in cutoff if k != '*'):
+        if not isinstance(key, str) or not 0 < len(key) <= 3:
+            raise ValueError(f"net_inventory_purge: source {key!r} of {table} is no short name (1..3)")
+        named.append(key)
+        parts.append((f"{_q(col)} < %s AND `src` = %s" + keep, (limit(cutoff[key]), key)))
+    if '*' in cutoff:
+        if named:
+            marks = ', '.join(['%s'] * len(named))
+            parts.append((f"{_q(col)} < %s AND `src` NOT IN ({marks})" + keep, (limit(cutoff['*']),) + tuple(named)))
+        else:
+            parts.append((f"{_q(col)} < %s" + keep, (limit(cutoff['*']),)))
+    return parts
 
 
 class NetInventoryDBMixin:
@@ -443,10 +491,14 @@ class NetInventoryDBMixin:
             net_station keeps pinned rows. Dependent tables first. Returns {table: rows deleted}, None if off;
             {} without creating anything if the inventory was never used on this DB (CORE>DB-5: the night job runs
             also with the inventory switched off).
+            R41 S5: net_seen_day may take {src: cutoff, '*': cutoff} (a source without its own key and without '*'
+            is kept), net_pos_hist {'mobile': cutoff, '*': cutoff} ('*' = fixed). ValueError for a bad cutoff, before
+            anything is deleted.
             Compaction to months comes with the night job (round 3). """
         unknown = set(cutoffs or {}) - set(_PURGE_COL)
         if unknown:
             raise ValueError(f"net_inventory_purge: unknown tables {sorted(unknown)}")
+        parts = [(t, part) for t in _PURGE_ORDER if t in (cutoffs or {}) for part in _purge_parts(t, cutoffs[t])]
         if self.db is None:
             return None
         if not self._net_in_use():
@@ -454,25 +506,20 @@ class NetInventoryDBMixin:
         if not self._net_tables():
             return None
         out = {}
-        for t in _PURGE_ORDER:
-            if t not in (cutoffs or {}):
-                continue
-            col = _PURGE_COL[t]
-            limit = _day(cutoffs[t]) if col == 'day' else int(cutoffs[t])
-            cond = f"{_q(col)} < %s" + _PURGE_KEEP.get(t, '')
+        for t, (cond, args) in parts:
             if self.MYSQL:
                 query = f"DELETE FROM {t} WHERE {cond} LIMIT %s;"
             else:
                 query = f"DELETE FROM {t} WHERE rowid IN (SELECT rowid FROM {t} WHERE {cond} LIMIT %s);"
-            ret = self._run(f"SELECT COUNT(*) FROM {t} WHERE {cond};", (limit,))
+            ret = self._run(f"SELECT COUNT(*) FROM {t} WHERE {cond};", args)
             if ret is None:
                 return None
             left = int(ret[0][0] or 0) if ret else 0     # the cutoff is fixed: no new rows match meanwhile
-            out[t] = 0
+            out.setdefault(t, 0)
             while left > 0:
                 if should_stop is not None and should_stop():
                     return out
-                self._run(query, (limit, int(chunk)), commit=True)
+                self._run(query, args + (int(chunk),), commit=True)
                 if self.db is None:
                     return None
                 done = min(left, int(chunk))
@@ -481,3 +528,31 @@ class NetInventoryDBMixin:
                 if left > 0 and pause:
                     time.sleep(pause)
         return out
+
+    def net_seen_call(self, call, since=None, base=False, now=None) -> list:
+        """ Sightings of one call per (day, src, port_id): dicts with day, callsign, src, port_id, n, first_ts,
+            last_ts, frames, bytes; ordered by day, src, port_id, callsign. base=True: the base call with every SSID
+            (MD1ABC, MD1ABC-1 ...; a range on idx_netseen_call). since: UTC day 'YYYY-MM-DD' or epoch; without it the
+            last NET_SEEN_CALL_DAYS days. Summing per day and source is up to the core (S5, DB>USERDB-8).
+            [] if the DB is off or the inventory was never used (nothing is created). ValueError for a bad since. """
+        call = str(call or '').strip().upper()
+        if base:
+            call = call.split('-')[0]
+        if since is None:
+            since = _day((time.time() if now is None else now) - (NET_SEEN_CALL_DAYS - 1) * 86400)
+        elif isinstance(since, str):
+            if not _DAY_RE.match(since):
+                raise ValueError(f"net_seen_call: since {since!r} is no day YYYY-MM-DD")
+        elif isinstance(since, bool) or not isinstance(since, (int, float)):
+            raise ValueError(f"net_seen_call: since {since!r} is no day or epoch")
+        else:
+            since = _day(since)
+        if not call or self.db is None or not self._net_in_use() or not self._net_tables():
+            return []
+        if base:
+            where, args = "(callsign = %s OR (callsign >= %s AND callsign < %s))", (call, call + '-', call + '.')
+        else:
+            where, args = "callsign = %s", (call,)
+        return self._net_rows('net_seen_day', self._net_select('net_seen_day') +
+                              f" WHERE {where} AND day >= %s ORDER BY day, src, port_id, callsign;",
+                              args + (since,))
