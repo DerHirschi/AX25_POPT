@@ -30,6 +30,7 @@ from automation.rules import Facts, RuleEngine
 from automation.sensors import STORE, TEXT
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
+from schedule.plan_ids import beacon_key      # one key for rules and planner (CLEANUP R39 S1)
 
 LOG_TAG = 'Automation: '
 VAR_SOURCE = 'rules'
@@ -39,11 +40,6 @@ PULSE_MAX_S = 3600.0
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 # alarms set from outside through set_alarm (core_api); dx, conn and fwd are read from the core
 SET_ALARMS = ('pms', 'aprs', 'sysop')
-
-
-def beacon_key(conf: dict) -> str:
-    """ id of a beacon of the beacon settings (they have no own id): 'port:OWN>DEST' """
-    return f"{conf.get('port_id', 0)}:{conf.get('own_call', '')}>{conf.get('dest_call', '')}".upper()
 
 
 def _popt_cfg():
