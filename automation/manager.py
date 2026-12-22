@@ -454,9 +454,24 @@ class AutomationManager:
         dx.stop(by=by, reason='rule')
 
     # ------------------------------------------------------------ radio (after the send brake)
-    def _skip(self, rule, text):
+    def _skip(self, rule, text) -> bool:
+        """ a radio action sends nothing: logged; False tells the engine (the brake does not count it) """
         log_throttled(logger, logging.WARNING, ('radio_skip', rule['id'], text),
                       LOG_TAG + f"rule {rule['id']!r}: {text}", throttle=self._throttle)
+        return False
+
+    def _ports_down(self, port_ids) -> set:
+        """ ports whose device is not running (being restarted, cable out): a UI frame there is dropped
+        (core_api send_UI_status 'device_down'). A port handler without the port list: nothing is down. """
+        try:
+            ports = self._get_ph().port_manager.get_all_ports() or {}
+        except AttributeError:
+            return set()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_ports', LOG_TAG + f"port list: {ex!r}",
+                          throttle=self._throttle)
+            return set()
+        return {p for p in port_ids if p in ports and getattr(ports[p], 'device_is_running', True) is False}
 
     def _dx_quiet(self, port_ids) -> set:
         """ ports on which the DX mode holds beacons back (dx.beacons_quiet, like the scheduler). A broken
@@ -485,6 +500,8 @@ class AutomationManager:
             return self._skip(rule, f"beacon {want} is disabled or incomplete")
         if self._dx_quiet([conf.get('port_id', 0)]):
             return self._skip(rule, f"beacon {want}: DX mode on port {conf.get('port_id', 0)}")
+        if self._ports_down([conf.get('port_id', 0)]):
+            return self._skip(rule, f"beacon {want}: port {conf.get('port_id', 0)} is down")
         from schedule.tasks.BeaconTask import BeaconTask
         BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
         logger.info(LOG_TAG + f"rule {rule['id']!r}: beacon {want} sent")
@@ -508,6 +525,11 @@ class AutomationManager:
             conf['be_ports'] = [p for p in conf['be_ports'] if p not in quiet]
             if not conf['be_ports']:
                 return self._skip(rule, f"APRS beacon {call}: DX mode on port(s) {', '.join(map(str, sorted(quiet)))}")
+        down = self._ports_down(conf['be_ports'])
+        if down:
+            conf['be_ports'] = [p for p in conf['be_ports'] if p not in down]
+            if not conf['be_ports']:
+                return self._skip(rule, f"APRS beacon {call}: port(s) {', '.join(map(str, sorted(down)))} down")
         from schedule.tasks.APRSbeaconTask import APRSbeaconTask
         APRSbeaconTask(self._get_ph(), conf).send_it()
         logger.info(LOG_TAG + f"rule {rule['id']!r}: APRS beacon {call} sent")

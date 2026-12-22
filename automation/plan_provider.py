@@ -11,6 +11,7 @@ Rules with a time trigger ('time', 'window') are shown in the planner list as ob
 Results come from RuleEngine.on_result when a rule becomes active ('on'):
     ok                       the actions ran
     skipped, 'send_brake'    a radio action was held back by the SendBrake
+    skipped, 'not_sent'      a radio action sent nothing (port down, beacon off, DX mode quiet, ...)
     error, '<action>: <exception type>'
 
 Rules with other triggers (GPIO, alarm, sensor, cli, mqtt) have no date and are not shown.

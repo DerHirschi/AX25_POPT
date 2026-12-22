@@ -346,6 +346,7 @@ class SendBrake:
         self._hist = {}             # rule id: deque of send times (last hour)
         self._global = deque()
         self.denied = 0
+        self._undo = None           # (key, previous last time, time) of the last allow(), for refund()
         # fnc(state dict) after each allowed send, e.g. to keep it in a file, so a restart does not open the
         # brake again (decision Koordination 22.12. b, all triggers); None = memory only
         self.on_send = None
@@ -374,6 +375,7 @@ class SendBrake:
         if reason:
             self.denied += 1
             return False, reason
+        self._undo = ((rid, action_idx), self._last.get((rid, action_idx)), now)
         self._last[(rid, action_idx)] = now
         hist.append(now)
         self._global.append(now)
@@ -383,6 +385,28 @@ class SendBrake:
             except Exception as ex:         # the send itself is allowed; only the copy on disk is missing
                 logger.error(LOG_TAG + f"send brake listener: {ex!r}")
         return True, ''
+
+    def refund(self, rule: dict, action_idx: int = 0) -> bool:
+        """ the last allow() of this action sent nothing (port down, beacon switched off, ...): it does not
+        count, so the action can send as soon as it can again (bug hunt R42). Only the very last allow(). """
+        undo = self._undo
+        if undo is None or undo[0] != (rule.get('id'), action_idx):
+            return False
+        self._undo = None
+        key, prev, when = undo
+        if prev is None:
+            self._last.pop(key, None)
+        else:
+            self._last[key] = prev
+        for dq in (self._hist.get(key[0]), self._global):
+            if dq and dq[-1] == when:
+                dq.pop()
+        if self.on_send is not None:
+            try:
+                self.on_send(self.state())
+            except Exception as ex:
+                logger.error(LOG_TAG + f"send brake listener: {ex!r}")
+        return True
 
     def state(self) -> dict:
         """ the sends of the brake as JSON-ready data: {'last': [[rule id, action, time]], 'hist': {rule id:
@@ -707,7 +731,7 @@ class RuleEngine:
 
     # ---------------------------------------------------------------- actions
     def _run(self, rule, event):
-        braked, failed = False, ''
+        braked, not_sent, failed = False, False, ''
         for idx, act in enumerate(rule.get('actions') or []):
             kind = act.get('type')
             if event == 'tick' and kind not in TICK_ACTIONS:
@@ -728,14 +752,20 @@ class RuleEngine:
                               LOG_TAG + f"no executor for action {kind!r}", throttle=self._throttle)
                 continue
             try:
-                fnc(act, event, rule)
+                done = fnc(act, event, rule)
+                if done is False and kind in RADIO_ACTIONS:
+                    # nothing went out: the send does not count for the brake, the result says skipped
+                    self.brake.refund(rule, idx)
+                    not_sent = True
             except Exception as ex:
+                if kind in RADIO_ACTIONS and event == 'on':
+                    self.brake.refund(rule, idx)
                 failed = failed or f"{kind}: {type(ex).__name__}"
                 log_throttled(logger, logging.ERROR, ('rule_exec', rule['id'], kind),
                               LOG_TAG + f"rule {rule['id']!r} action {kind}: {ex}", throttle=self._throttle)
         if event == 'on' and self.on_result is not None:
-            self._tell_result(rule, 'error' if failed else 'skipped' if braked else 'ok',
-                              failed or ('send_brake' if braked else ''))
+            skipped = 'send_brake' if braked else 'not_sent' if not_sent else ''
+            self._tell_result(rule, 'error' if failed else 'skipped' if skipped else 'ok', failed or skipped)
 
     def _tell_result(self, rule, result, reason):
         try:
