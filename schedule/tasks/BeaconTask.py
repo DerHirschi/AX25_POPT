@@ -60,6 +60,18 @@ def resolve_beacon_file(name):
     return None, f'outside {BEACON_DIR}'
 
 
+def beacon_file_name(path):
+    """ L6: a file the beacon may send -> (name to store, None): relative to BEACON_DIR when inside it;
+    else (None, problem text). Used when the file is chosen and in checks (beacon_api, planner gate). """
+    resolved, problem = resolve_beacon_file(path)
+    if resolved is None:
+        return None, problem or f'outside {BEACON_DIR}'
+    base = os.path.realpath(BEACON_DIR)
+    if _inside(resolved, base):
+        return os.path.relpath(resolved, base), None
+    return str(path), problem                       # older path inside data/: still read, with a warning
+
+
 def variant_filename(name: str, variant: str) -> str:
     """ P52-5: 'bake.txt' -> 'bake.<variant>.txt', 'bake' -> 'bake.<variant>' (same folder) """
     folder, base = os.path.split(str(name or ''))

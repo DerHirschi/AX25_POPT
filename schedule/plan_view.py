@@ -15,8 +15,9 @@ from schedule.planner import ERROR, MODE_RUN, OK, SKIPPED
 KINDS = ('BEACON', 'APRS-BEACON', 'FWD', 'MAIL', 'RULE', 'JOB', 'MAIL-BEACON', 'CMD')
 RESULTS = (OK, SKIPPED, ERROR)
 # reason codes with a text (pl_rs_<code>); others are shown as they are
-REASONS = ('window', 'suspended', 'paused', 'disabled', 'beacon_switch_off', 'nocall', 'no_dest', 'no_ports',
-           'max_conn', 'fwd_running', 'conn_not_started', 'no_bbs', 'empty_mail', 'store', 'dx_mode', 'send_brake', 'not_sent', 'gate',
+REASONS = ('window', 'suspended', 'paused', 'bad_file', 'disabled', 'beacon_switch_off', 'nocall', 'no_dest',
+           'no_ports', 'max_conn', 'fwd_running', 'conn_not_started', 'no_bbs', 'empty_mail', 'store', 'dx_mode',
+           'send_brake', 'not_sent', 'gate',
            'exception', 'observe_only', 'unknown_entry', 'not_running', 'cmd_disabled', 'remote_forbidden',
            'queued', 'no_executor')
 SUSPEND_CHOICES = ('1h', 'tomorrow', 'inf')

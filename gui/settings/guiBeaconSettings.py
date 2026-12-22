@@ -1,5 +1,7 @@
 import copy
+import os
 import tkinter as tk
+from tkinter import messagebox
 from tkinter import filedialog as fd
 from tkinter import ttk as ttk
 from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
@@ -12,6 +14,7 @@ from fnc.file_fnc import get_bin_fm_file
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
+from schedule.tasks.BeaconTask import BEACON_DIR, beacon_file_name, resolve_beacon_file
 
 
 class BeaconTab:
@@ -297,16 +300,24 @@ class BeaconTab:
             ('All files', '*.*')
         )
 
+        os.makedirs(BEACON_DIR, exist_ok=True)
         filenames = fd.askopenfilenames(
             title='Open files',
-            initialdir='data/',
+            initialdir=BEACON_DIR,
             filetypes=filetypes,
             parent=self._root_win)
         # self._root.lift()
         if filenames:
-            self.be_txt_filename_var.set(filenames[0])
-            self.beacon['text_filename'] = filenames[0]
-            bin_text = get_bin_fm_file(filenames[0])
+            name, problem = beacon_file_name(filenames[0])
+            if name is None:
+                # L6: a file outside data/beacon is never sent; before, the chooser took it with a preview
+                logger.info(f"Beacon settings: file refused ({problem})")
+                messagebox.showwarning(self._getTabStr('text_fm_file'), self._getTabStr('pl_be_file_outside'),
+                                       parent=self._root_win)
+                return
+            self.be_txt_filename_var.set(name)
+            self.beacon['text_filename'] = name
+            bin_text = get_bin_fm_file(resolve_beacon_file(name)[0] or filenames[0])
             if bin_text:
                 self.beacon['text'] = str(bin_text.decode('utf-8', 'ignore'))[:256]
                 self.b_text_ent.configure(state='normal', background=GUI_DISABLED_CLR)

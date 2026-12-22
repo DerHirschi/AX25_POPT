@@ -76,6 +76,21 @@ _ROWS = (
      'fuori dalla finestra oraria', 'вне временного окна', 'поза часовим вікном', 'fuera de la ventana horaria'),
     ('pl_rs_suspended', 'ausgesetzt', 'suspended', 'gepauzeerd', 'suspendu', 'pozastaveno', 'wstrzymano',
      'suspenso', 'sospeso', 'приостановлено', 'призупинено', 'suspendido'),
+    ('pl_rs_bad_file', 'Bakendatei nicht in data/beacon', 'beacon file not in data/beacon',
+     'bakenbestand niet in data/beacon', 'fichier de balise hors de data/beacon', 'soubor majáku není v data/beacon',
+     'plik radiolatarni poza data/beacon', 'arquivo do farol fora de data/beacon', 'file del beacon non in data/beacon',
+     'файл маяка не в data/beacon', 'файл маяка не в data/beacon', 'archivo de baliza fuera de data/beacon'),
+    ('pl_be_file_outside', 'Die Bake sendet nur Dateien aus dem Ordner data/beacon. Bitte die Datei dorthin '
+     'kopieren und dort auswählen.', 'The beacon only sends files from the folder data/beacon. Please copy the file '
+     'there and choose it there.', 'Het baken verstuurt alleen bestanden uit de map data/beacon. Kopieer het bestand '
+     'daarheen en kies het daar.', 'La balise n’envoie que des fichiers du dossier data/beacon. Copiez le fichier '
+     'là-bas et choisissez-le là.', 'Maják odesílá jen soubory ze složky data/beacon. Zkopírujte soubor tam a vyberte '
+     'ho tam.', 'Radiolatarnia wysyła tylko pliki z folderu data/beacon. Skopiuj plik tam i wybierz go stamtąd.',
+     'O farol só envia arquivos da pasta data/beacon. Copie o arquivo para lá e escolha-o lá.',
+     'Il beacon invia solo file della cartella data/beacon. Copia il file lì e sceglilo da lì.',
+     'Маяк отправляет только файлы из папки data/beacon. Скопируйте файл туда и выберите его там.',
+     'Маяк надсилає лише файли з теки data/beacon. Скопіюйте файл туди й виберіть його там.',
+     'La baliza solo envía archivos de la carpeta data/beacon. Copie el archivo allí y elíjalo allí.'),
     ('pl_rs_paused', 'Planer pausiert', 'planner paused', 'planner gepauzeerd', 'planificateur en pause',
      'plánovač pozastaven', 'planista wstrzymany', 'planejador em pausa', 'pianificatore in pausa',
      'планировщик на паузе', 'планувальник на паузі', 'planificador en pausa'),

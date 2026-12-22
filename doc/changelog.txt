@@ -2291,6 +2291,10 @@ Fixes:
 - Planer: Eine Bake oder APRS-Bake, deren Port gelöscht oder nicht gestartet ist, stand im Verlauf als „OK“, obwohl
   nichts gesendet wurde. Jetzt steht dort „übersprungen: kein Port“. Eine APRS-Bake sendet weiter auf ihren
   übrigen Ports.
+- Baken: Eine Bakendatei außerhalb des Ordners data/beacon wird nie gesendet. Der Dateiwähler nahm sie trotzdem an
+  und zeigte sie in der Vorschau, die Bake blieb dann still. Jetzt öffnet der Wähler data/beacon und lehnt eine
+  Datei von woanders mit einem Hinweis ab; Dateien aus data/beacon werden mit kurzem Namen gespeichert. Steht in einer
+  alten Einstellung noch ein solcher Pfad, zeigt der Planer „übersprungen: Bakendatei nicht in data/beacon“.
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.

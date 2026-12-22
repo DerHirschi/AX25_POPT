@@ -15,13 +15,14 @@ from schedule.plan_rules import CalendarRule
 from schedule.planner import (Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED, ERROR,
                               REASON_WINDOW)
 from schedule.popt_sched import PoPTSchedule
-from schedule.tasks.BeaconTask import BeaconTask
+from schedule.tasks.BeaconTask import BeaconTask, resolve_beacon_file
 
 # PRIO 69 S2: the tasker is a facade over the planner (schedule/planner.py). Its queue, its public methods and
 # its start functions stay; the planner runs every task of the queue in the scheduler round (1.5 s, as before),
 # each one alone, and keeps the history, the reasons of skipped runs (S-08) and the next dates for GUI/CLI.
 PLANNER_SOURCE = 'scheduler'
 REASON_DX_MODE = 'dx_mode'
+REASON_BAD_FILE = 'bad_file'      # L6: a File beacon whose file can never be sent (outside data/beacon)
 REASON_NO_PORTS = 'no_ports'      # hunt R42: the beacon's port is gone (deleted, not started)
 _KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD, TASK_TYP_MAIL: KIND_MAIL}
 
@@ -250,7 +251,7 @@ class PoPTSchedule_Tasker:
         return OK, ''
 
     def _manual_result(self, typ, res, gate_reason):
-        if res in (REASON_DX_MODE, REASON_NO_PORTS):
+        if res in (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE):
             return SKIPPED, res
         if gate_reason != 'gate':
             return SKIPPED, gate_reason
@@ -270,7 +271,7 @@ class PoPTSchedule_Tasker:
             return None
         before = getattr(sched, '_next_run', None)
         res = task_fnc(conf, sched)
-        if res in (REASON_DX_MODE, REASON_NO_PORTS):
+        if res in (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE):
             return SKIPPED, res
         after = getattr(sched, '_next_run', None)
         if not isinstance(before, (int, float)):
@@ -426,6 +427,8 @@ class PoPTSchedule_Tasker:
         known = self._known_port_ids()
         if known is not None and conf.get('port_id') not in known:
             return REASON_NO_PORTS      # before: send_UI dropped it without a word and the history said OK
+        if conf.get('typ') == 'File' and resolve_beacon_file(conf.get('text_filename', ''))[0] is None:
+            return REASON_BAD_FILE      # L6: before, an empty send and OK in the history; the log said it once
         beacon = BeaconTask(self._port_handler, conf)
         beacon.send_it()
 
