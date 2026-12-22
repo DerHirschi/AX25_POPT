@@ -440,6 +440,7 @@ class MulticastSettings(ttk.Frame):
         self._lang = POPT_CFG.get_guiCFG_language()
         self._root_win = root_win
         self.value_win = None
+        self.errors = []            # input errors of the last save (settings_base contract)
         # win_width = 800
         # win_height = 580
         # self.style = root_win.style
@@ -617,7 +618,11 @@ class MulticastSettings(ttk.Frame):
 
     ################################################
     def _set_cfg_to_mcast(self):
-        POPT_CFG.set_MCast_CFG(self._build_cfg())
+        cfg = self._build_cfg()
+        if getattr(self, 'errors', None):
+            # a tab with an invalid channel id would lose that channel: write nothing, OK shows the error
+            return
+        POPT_CFG.set_MCast_CFG(cfg)
 
     def _build_cfg(self):
         """ MCast config as edited in this tab (not yet written).
@@ -629,12 +634,17 @@ class MulticastSettings(ttk.Frame):
         cur_addresses = current.get('mcast_axip_list', {})
         ch_configs = {}
         member_add_list = {}
+        # invalid or duplicate channel id: before, the channel was skipped without a word and vanished on saving,
+        # with its members and their addresses (bug hunt r42, DEV-Cleanup). Now an input error: nothing is written
+        errors = []
+        id_error = ('ch_id', 'cfg_err_number', ('Channel-ID', 0, MAX_MCAST_CH - 1))
         for tab_id, tab in sorted(self._tab_list.items()):
             ch_cfg: dict = tab.get_cfg_fm_vars()
-            if not ch_cfg:
-                continue
-            ch_id = ch_cfg.get('ch_id', -1)
-            if any((ch_id < 0, ch_id in ch_configs)):
+            ch_id = ch_cfg.get('ch_id', -1) if ch_cfg else -1
+            if not ch_cfg or not 0 <= ch_id < MAX_MCAST_CH or ch_id in ch_configs:
+                logger.info(f'guiMcast-Sett: tab of CH {tab_id}: channel id invalid or used twice, not saved')
+                if id_error not in errors:
+                    errors.append(id_error)
                 continue
             tab_add_list = ch_cfg.pop('member_add_list', {})
             if ch_id in cur_channels:
@@ -663,6 +673,7 @@ class MulticastSettings(ttk.Frame):
         old_cd = clamp_cooldown(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
         conf['mcast_welcome_cooldown'] = clamp_cooldown(notice_cd.get() if notice_cd else old_cd, default=old_cd)
         conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
+        self.errors = errors
         return conf
 
     def _save_cfg(self):
@@ -712,6 +723,9 @@ class MulticastSettings(ttk.Frame):
         """ OK/Apply: write and reload the server only if something changed (B5: compared server with server
             before, so changes were never applied and got overwritten on shutdown) """
         new_cfg = self._build_cfg()
+        if self.errors:
+            # settings_base contract: with input errors write nothing, keep self.errors, return False
+            return False
         if not mcast_cfg_changed(self._get_config(), new_cfg):
             return False
         POPT_CFG.set_MCast_CFG(new_cfg)

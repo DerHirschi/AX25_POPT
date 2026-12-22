@@ -182,6 +182,39 @@ class TestMcastSettingsTab(McastEnv):
         self.assertEqual(self.store.cfg['mcast_fixed_add'], ['MD1AAA'])
         self.assertTrue(self.srv.is_fixed('MD1AAA'))
 
+    def test_invalid_channel_id_is_an_input_error(self):
+        """ Bug hunt r42 (DEV-Cleanup, MUSS): a tab with an invalid channel id dropped the channel on OK - with its
+            members and their addresses, without a word. Now: nothing written, errors set, window stays open """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD4DDD': (IP_D, 10096)},
+                                   channels={0: ['MD1AAA'], 1: ['MD4DDD']}))
+        win = self.tab_window()
+        win._tab_list[1].get_cfg_fm_vars = lambda: {}          # 'x' typed into the channel id
+        win._tab_list[0].cfg['ch_name'] = 'Renamed'
+        calls = self.store.set_calls
+        self.assertFalse(self.gm.MulticastSettings.save_config(win))
+        self.assertTrue(win.errors)
+        self.assertEqual(self.store.set_calls, calls)
+        self.assertEqual(self.srv.get_member_channel('MD4DDD'), 1)
+        self.assertEqual(self.srv.get_member_ip('MD4DDD'), (IP_D, 10096))
+
+    def test_duplicate_channel_id_is_an_input_error(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD4DDD': (IP_D, 10096)},
+                                   channels={0: ['MD1AAA'], 1: ['MD4DDD']}))
+        win = self.tab_window()
+        win._tab_list[1].cfg['ch_id'] = 0                     # CH 1 renumbered to the id of CH 0
+        calls = self.store.set_calls
+        self.assertFalse(self.gm.MulticastSettings.save_config(win))
+        self.assertTrue(win.errors)
+        self.assertEqual(self.store.set_calls, calls)
+        self.assertEqual(self.srv.get_member_channel('MD4DDD'), 1)
+
+    def test_valid_tabs_have_no_errors(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        win._member_to_var = SimpleNamespace(get=lambda: '15')
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(win.errors, [])
+
     def test_cfg_changed_by_rx_feed_option(self):
         """ Frage 6: the channel option counts as a change; missing in old configs = off """
         old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
