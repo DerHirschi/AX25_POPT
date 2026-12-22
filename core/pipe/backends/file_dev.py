@@ -52,6 +52,7 @@ class FileBackend(Backend):
         self._data_path = data_path
         self._base = ''             # data/pipe/<id>/ when the rule applies
         self._ruled = set()         # resolved paths that lie in the pipe folder (checked again at each use)
+        self._old = set()           # old paths outside data/ (checked again: never into data/)
         self._refused = False
         try:
             self.rx_max_bytes = max(1, int(rx_max_bytes))
@@ -82,7 +83,7 @@ class FileBackend(Backend):
 
     def _apply_rule(self) -> bool:
         """ S9: resolve TX/RX by the path rule; False (state 'error', no file used) when it refuses one """
-        self._refused, self._ruled = False, set()
+        self._refused, self._ruled, self._old = False, set(), set()
         try:
             self._base = pipe_dir(self.pipe_id, self._data_path)
             paths = {}
@@ -102,6 +103,7 @@ class FileBackend(Backend):
             if not path:
                 continue
             if old:
+                self._old.add(path)
                 if (self.pipe_id, which) not in _OLD_WARNED:
                     _OLD_WARNED.add((self.pipe_id, which))
                     logger.warning(f"Pipe {self.pipe_id}: {which} file outside data/pipe/{self.pipe_id}/ (old "
@@ -118,6 +120,9 @@ class FileBackend(Backend):
         """ a ruled path again at use: a folder swapped for a symlink meanwhile leads out """
         if path in self._ruled and not inside(self._base, path):
             self._set_state('error', 'file left the pipe folder (symlink?) - refused')
+            return False
+        if path in self._old and inside(self._data_path, path):
+            self._set_state('error', 'old path now leads into data/ (symlink?) - refused')
             return False
         return True
 

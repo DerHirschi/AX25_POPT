@@ -211,6 +211,23 @@ class TestBackend(_Tmp):
         self.assertEqual(be.state, 'error')
         self.assertEqual(be.write(b'x'), 0)
 
+    def test_no_own_call_clear_reason(self):
+        with self.assertLogs(file_dev.logger, 'ERROR') as cm:
+            be = self.backend(rx='rx.txt', pipe_id='')
+        self.assertIn('own call missing', be.last_error)
+        self.assertIn('own call missing', cm.output[0])
+
+    @unittest.skipUnless(POSIX, 'symlinks')
+    def test_old_folder_swapped_into_data_refused(self):
+        old_dir = os.path.join(self.outside, 'old')
+        os.makedirs(old_dir)
+        with mock.patch.object(file_dev.logger, 'warning'):
+            be = self.backend(rx=os.path.join(old_dir, 'rx.txt'))
+        os.rmdir(old_dir)
+        os.symlink(self.data, old_dir)                      # now leads into data/
+        self.assertEqual(be.write(b'x'), 0)
+        self.assertFalse(os.path.exists(os.path.join(self.data, 'rx.txt')))
+
     def test_without_pipe_id_as_given(self):
         rx = os.path.join(self.outside, 'rx.txt')
         with assert_no_logs(self, file_dev.logger, 'WARNING'):

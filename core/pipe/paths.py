@@ -31,6 +31,8 @@ def pipe_id_ok(pipe_id) -> bool:
 
 
 def pipe_dir(pipe_id, data_path: str = CFG_data_path) -> str:
+    if not pipe_id:
+        raise PipePathError('own call missing (no pipe folder)')
     if not pipe_id_ok(pipe_id):
         raise PipePathError('pipe id not usable as a folder name')
     return os.path.join(str(data_path), PIPE_SUBDIR, str(pipe_id))
