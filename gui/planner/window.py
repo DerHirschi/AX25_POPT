@@ -229,7 +229,8 @@ class PlannerWin(PoPTToplevel):
     def _update_buttons(self):
         entry = self.selected()
         run = self._ticking
-        for btn, ok in ((self.btn_trigger, run and m.can_trigger(entry)), (self.btn_suspend, run and m.can_suspend(entry)),
+        for btn, ok in ((self.btn_trigger, run and m.can_trigger(entry)),
+                        (self.btn_suspend, run and m.can_suspend(entry)),
                         (self.btn_resume, run and m.can_resume(entry)),
                         (self.btn_settings, m.source_settings(entry) is not None and self._manager() is not None)):
             btn.state(['!disabled'] if ok else ['disabled'])
