@@ -358,6 +358,9 @@ Neu:
 - BBS: Alte Nachrichten, die vor der Umstellung des Kopf-Parsers ohne Leerzeile nach den R:-Zeilen
   gespeichert wurden, zeigt „R“ nicht mehr leer an: Der Text erscheint wieder (nur die Anzeige, die
   Datenbank bleibt unverändert).
+- BBS: Fehler behoben: Längere Nachrichten kamen im Binär-Forward bei OpenBCM zerhackt an (FBB speicherte sie
+  richtig). Die Textzeilen endeten nur mit CR, OpenBCM trennt beim Speichern aber erst an LF. Jetzt endet im
+  Binär-Forward jede Zeile mit CR LF, wie FBB selbst sendet. Der Text-Forward bleibt unverändert.
 - BBS: Die BID eines Forward-Vorschlags wird beim Eingang geprüft (höchstens 12 Zeichen, keine Steuerzeichen).
   Lesen und Antworten zeigen Absender, Empfänger und BID ohne Steuerzeichen an.
 - BBS: PN-Verteilung (ab Werk aus). Je Forward-Partner gibt es den Schalter „An der PN-Verteilung teilnehmen“.

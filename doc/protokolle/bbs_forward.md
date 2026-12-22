@@ -110,6 +110,8 @@ flags    = [ "B" ] [ "F" ] "M" "H"    ; the "$" follows as the last character be
   (`bbs/bbs_main.py`, `_build_new_fwd_Q_task`).
 - Binary mail (FA): compressed; a header and blocks of 256 bytes with checksum
   (`bbs/bbs_fnc.py`, `encode_fa_header`, `decode_fa_header`, `decode_bin_mail`).
+  - The compressed content ends every line with CR LF (`crlf_lines`), as FBB sends it. OpenBCM stores the
+    unpacked mail line by line up to LF; text lines with a bare CR were cut there (TESTBBS #8, 2026-12-22).
 - End:
   - `FF`: I have nothing more, it is your turn; if both sides have nothing, the session ends.
   - `FQ`: end the session and disconnect.
