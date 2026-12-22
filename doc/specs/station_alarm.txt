@@ -87,7 +87,7 @@ target, reason ('?' bei alten Einträgen), port, source, days, km und pattern.
 -----------------------------------------------
 Für die Benachrichtigung (notify, DEV-Core) und die Automation (DEV-Plan-Automation). Beide melden sich an,
 statt den Verlauf abzufragen:
-    mh = popt_core.get_MH
+    mh = popt_core.get_MH                  # @property: liefert die MHList, NICHT aufrufen (get_MH())
     mh.add_station_alarm_listener(fn)      # fn(event: dict); mehrfach anmelden zählt einmal
     mh.remove_station_alarm_listener(fn)
 Aufgerufen wird fn für jeden ausgelösten Alarm (nach dem Verlaufseintrag) und einmal je Stunde mit der
