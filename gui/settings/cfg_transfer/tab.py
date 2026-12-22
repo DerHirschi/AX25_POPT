@@ -313,6 +313,9 @@ class ConfigTransferTab(ttk.Frame):
         kept_line = [self._get('cfg_import_kept_local').format(model.kept_local_text(kept))] if kept else []
         if weaker:
             kept_line.append(self._get('cfg_import_weaker').format(model.kept_local_text(weaker)))
+        if row.get('refused'):
+            # automation rules not taken (GPIO, unknown port, schema): R41
+            kept_line.append(self._get('cfg_import_refused').format(model.kept_local_text(row['refused'])))
         if not row['changes']:
             self._set_details([self._get(row['label_key']) + ': ' + self._get('cfg_no_changes')] + kept_line)
             return
@@ -356,6 +359,9 @@ class ConfigTransferTab(ttk.Frame):
         if result.get('weaker'):
             # security rule modes weaker than locally: taken, the user checks them (R27)
             text += '\n' + self._get('cfg_import_weaker').format(model.kept_local_text(result['weaker']))
+        if result.get('refused'):
+            # automation rules not taken (R41)
+            text += '\n' + self._get('cfg_import_refused').format(model.kept_local_text(result['refused']))
         self._sys_msg(text)
         messagebox.showinfo(self._get('cfg_import_title'), text, parent=self)
         # the other tabs still hold the old values: rebuild them (this tab included)

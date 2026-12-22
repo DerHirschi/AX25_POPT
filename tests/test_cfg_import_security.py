@@ -63,6 +63,7 @@ class ImportSecurityTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual((entry['sections'], entry['restart'], entry['weaker']), ('general', False, 0))
         self.assertIs(entry['backup'], True)
         self.assertEqual(entry['kept_local'], len(result['kept_local']))
+        self.assertEqual(entry['refused'], 0)
         for value in entry.values():                                # numbers and names only, no paths
             self.assertNotIn(os.sep, str(value))
         self.assertEqual(sec.notices, {})                            # nothing weakened
@@ -103,6 +104,38 @@ class ImportSecurityTest(TmpDataDirMixin, unittest.TestCase):
         doc = self._doc(['general'])
         self._import(doc, [], sec)
         self.assertEqual(sec.audits, [])
+
+    # R41 follow-up of PLAN-AUTOMATION 7958e80b: every taken rule gets a 'rule_import' entry (id and action
+    # types only), the refused rules are counted in the cfg_import entry
+
+    @staticmethod
+    def _rules(cfg):
+        rule = {'name': 'Geheimer Text', 'enabled': True, 'trigger': {'type': 'time', 'at': '22:00'}}
+        cfg.set_automation_rules_cfg({'version': 1, 'rules': [
+            dict(rule, id='neu', actions=[{'type': 'var', 'name': 'v'}]),
+            dict(rule, id='pin', actions=[{'type': 'gpio_pulse', 'pin': 24}])]})
+
+    def test_rule_audit(self):
+        sec = _Sec()
+        with self.assertLogs(level='WARNING'):
+            result, _dst = self._import(self._doc(['automation'], self._rules), ['automation'], sec,
+                                        who='CONSOLE masto')
+        self.assertEqual([r['id'] for r in result['automation_taken']], ['neu'])
+        self.assertEqual(len(result['refused']), 1)
+        by_action = {}
+        for entry in sec.audits:
+            by_action.setdefault(entry['action'], []).append(entry)
+        self.assertEqual(by_action['cfg_import'][0]['refused'], 1)
+        rule_entries = by_action['rule_import']
+        self.assertEqual([(e['service'], e['call'], e['rule'], e['actions']) for e in rule_entries],
+                         [('automation', 'masto', 'neu', 'var')])
+        self.assertNotIn('Geheim', repr(sec.audits))                 # never rule texts
+
+    def test_gui_origin_without_user(self):
+        sec = _Sec()
+        with self.assertLogs(level='WARNING'):
+            self._import(self._doc(['automation'], self._rules), ['automation'], sec, who='GUI')
+        self.assertEqual([e['call'] for e in sec.audits if e['action'] == 'rule_import'], ['gui'])
 
 
 if __name__ == '__main__':

@@ -1215,6 +1215,24 @@ class AutomationRulesImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual([r['id'] for r in result['automation_taken']], ['bake'])
         self.assertEqual(result['kept_local'], [])
 
+    def test_port_from_the_same_import(self):
+        # R41: a rule for a port that comes with the same file is taken; without the ports section refused
+        src = Main_CFG()
+        src.set_port_CFG_fm_id(0, port(0))
+        src.set_port_CFG_fm_id(7, port(7, parm=('203.0.113.8', 10094)))
+        src.set_automation_rules_cfg({'version': 1, 'rules': [
+            self.rule('sieben', actions=[{'type': 'beacon', 'beacon_id': '7:MD1ABC>ID'}])]})
+        doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['ports', 'automation'])))
+        preview = T.preview_import(self.cfg, doc)
+        self.assertEqual(preview['automation']['refused'], [])
+        with self.assertLogs(level='WARNING'):
+            result = T.apply_import(self.cfg, doc, sections=['automation'], backup=False)
+        self.assertEqual([r.split(':')[0] for r in result['refused']], ['automation_rules_cfg.rules.sieben'])
+        result = T.apply_import(self.cfg, doc, backup=False)
+        self.assertEqual(result['refused'], [])
+        self.assertEqual([r['id'] for r in result['automation_taken']], ['sieben'])
+        self.assertIn('sieben', [r['id'] for r in self.cfg.get_automation_rules_cfg()['rules']])
+
     def test_replace_only_file(self):
         T.apply_import(self.cfg, self.doc(self.rule('neu')), modes={'automation': T.MODE_REPLACE}, backup=False)
         self.assertEqual([r['id'] for r in self.cfg.get_automation_rules_cfg()['rules']], ['neu'])

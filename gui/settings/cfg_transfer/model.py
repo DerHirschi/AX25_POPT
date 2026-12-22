@@ -139,6 +139,7 @@ def import_rows(cfg, doc: dict, form: dict, popt_handler=None) -> list:
             more=max(0, len(changes) - MAX_DETAIL_LINES),
             kept_local=list(info.get('kept_local', ())),
             weaker=list(info.get('weaker', ())),
+            refused=list(info.get('refused', ())),
         ))
     return rows
 

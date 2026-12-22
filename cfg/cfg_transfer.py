@@ -1002,11 +1002,27 @@ def _keep_local_fields(key, old, new, fields, defaults, kept, path):
             new[name] = copy.deepcopy(value)
 
 
-def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None, refused=None, taken=None):
+def _planned_port_ids(cfg, doc, names) -> set:
+    """ port numbers after the import: the local ports plus those of a 'ports' section imported at the same
+    time (ports are added or replaced, never removed), so that an automation rule for a port that comes with
+    the same file is not refused (R41, CONFIG>PLAN-AUTOMATION) """
+    ports = set(cfg.get_port_CFGs())
+    if 'ports' in names:
+        for port_id in (doc['sections'].get('ports') or {}).get('port_cfgs') or {}:
+            try:
+                ports.add(int(port_id))
+            except (TypeError, ValueError):
+                pass        # not a port number: the import refuses that port entry anyway
+    return ports
+
+
+def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None, refused=None, taken=None,
+                 port_ids=None):
     """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS / IMPORT_LOCAL_PATHS paths not
     taken from the file, weaker (list) the rule modes the file weakens (IMPORT_WEAKER_MODES), refused (list)
     the automation rules not taken ('automation_rules_cfg.rules.<id>: reason'), taken (list) the automation
-    rules that are new or changed (for the audit) """
+    rules that are new or changed (for the audit); port_ids: the ports an automation rule may use (default:
+    the local ports, see _planned_port_ids) """
     old = _read_section(cfg, name)
     new = {}
     for key in SECTIONS[name]:
@@ -1053,7 +1069,7 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=Non
         elif key == 'automation_rules_cfg':
             # own automation rules: schema, GPIO never, unknown ports refused, foreign rules come in off
             from automation.rules_store import for_import
-            ports = cfg.get_port_CFGs()
+            ports = set(cfg.get_port_CFGs()) if port_ids is None else port_ids
             new[key], rejected = for_import(imported, old[key], port_ok=lambda p: p in ports,
                                             merge=(mode == MODE_MERGE))
             if refused is not None:
@@ -1140,11 +1156,12 @@ def preview_import(cfg, doc, modes=None) -> OrderedDict:
     check locally; weaker: rule modes the file weakens (taken, to check locally). """
     modes = _check_modes(modes)
     result = OrderedDict()
+    port_ids = _planned_port_ids(cfg, doc, list(doc['sections']))
     for name, payload in doc['sections'].items():
         mode = modes.get(name, MODE_MERGE)
         kept, weaker, refused = [], [], []
         old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept, weaker,
-                                refused)
+                                refused, port_ids=port_ids)
         changes = _diff(old, new)
         result[name] = dict(
             mode=mode,
@@ -1221,10 +1238,13 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, value)
 
 
-def _report_import(who: str, done: list, restart: bool, kept: list, weaker: list, backup_dir: str):
+def _report_import(who: str, done: list, restart: bool, kept: list, weaker: list, backup_dir: str,
+                   refused=(), taken=()):
     """ Security center (C5, DEV-Security berichte/C5_CONFIG.md): every written import into the audit (numbers
     only, no paths or contents), a notice for the sysop when the file weakened security rules. A failure here
-    never stops the import and is never silent (one WARNING per kind of error). """
+    never stops the import and is never silent (one WARNING per kind of error).
+    Automation rules (R41, follow-up of PLAN-AUTOMATION 7958e80b): refused = number of rules not taken; every
+    taken rule gets its own 'rule_import' entry (rule id and action types, never texts: rules_store.audit). """
     try:
         from core.security import get_security
         from core.security.admin import who_parts
@@ -1236,10 +1256,19 @@ def _report_import(who: str, done: list, restart: bool, kept: list, weaker: list
         return
     try:
         sec.audit(origin, 'cfg_import', call=user, sections=','.join(done)[:120], restart=bool(restart),
-                  kept_local=len(kept), weaker=len(weaker), backup=bool(backup_dir))
+                  kept_local=len(kept), weaker=len(weaker), refused=len(refused or ()), backup=bool(backup_dir))
     except Exception as ex:
         log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'audit', type(ex).__name__),
                       f"Config import: audit entry failed: {ex!r}")
+    if taken:
+        try:
+            from automation.rules_store import audit as rule_audit
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'rule_audit', type(ex).__name__),
+                          f"Config import: automation audit not reachable: {ex!r}")
+        else:
+            for rule in taken:
+                rule_audit(sec, 'rule_import', call=user or origin, rule=rule)    # logs its own errors
     if not weaker:
         return
     digest = hashlib.sha1('\n'.join(sorted(weaker)).encode('utf-8')).hexdigest()[:12]
@@ -1275,10 +1304,12 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
         raise TransferError('Bereiche nicht in der Datei: {}'.format(', '.join(missing)))
     planned = []
     kept, weaker, refused, taken = [], [], [], []
+    port_ids = _planned_port_ids(cfg, doc, names)
     for name in names:
         mode = modes.get(name, MODE_MERGE)
         old, new = _new_section(cfg, name, doc['sections'][name], mode,
-                                doc.get('stripped', {}).get(name, []), kept, weaker, refused, taken)
+                                doc.get('stripped', {}).get(name, []), kept, weaker, refused, taken,
+                                port_ids=port_ids)
         planned.append((name, old, new))
     backup_dir = make_backup() if backup and planned else ''
     restart = False
@@ -1292,7 +1323,7 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
             cfg.save_PORT_CFG_to_file()
     done = [n for n, _, _ in planned]
     if done:
-        _report_import(who, done, restart, kept, weaker, backup_dir)
+        _report_import(who, done, restart, kept, weaker, backup_dir, refused=refused, taken=taken)
     if on_written is not None:
         for name in done:
             on_written(name)
