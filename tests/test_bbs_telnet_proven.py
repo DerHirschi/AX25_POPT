@@ -89,5 +89,16 @@ class RealTelnetLogin(unittest.TestCase):
         c = self.box_on(self.conn())
         self.assertTrue(c._telnet_call_proven_now())
 
+    def test_volatile_entry_proves_nothing(self):
+        """ SOLL-1 hardening (DEV-BBS review): the call is reserved on the Telnet port and has no stored entry, so the
+            UserDB hands out a volatile object only. Even with 'password' written on that object and a password
+            login mode on the connection, nothing is proven: the stored entry is what counts. """
+        self.login(mode='password')
+        entry = self.password_entry()                      # after the login: lands on the volatile object
+        self.assertTrue(getattr(entry, 'volatile', False))
+        c = self.box_on(self.conn())
+        self.assertFalse(c._telnet_call_proven_now())
+
+
 if __name__ == '__main__':
     unittest.main()
