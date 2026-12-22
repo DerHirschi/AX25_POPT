@@ -2395,7 +2395,9 @@ class BBS:
                 continue
             bytes_to_send = msg_to_fwd.get('bytes_to_send', 0)
             flag          = msg_to_fwd.get('flag', 'F')
-            if flag != 'F':
+            # R42 BBS hunt: 'S=' (partner said '=' / sent when PoPT stopped, released at start) goes again like
+            # with pn_prio; with pn_prio off only 'F' went and such a mail stayed in the queue for good
+            if flag not in ('F', 'S='):
                 continue
             if msg_to_fwd.get('typ', '') in closed:
                 continue                            # Block A: outside the window of its type

@@ -2087,6 +2087,8 @@ Fixes:
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.
+- BBS-Forward: Ist „PN vor Bulletins“ aus, blieben Mails liegen, die beim Beenden von PoPT gerade gesendet
+  wurden oder die der Partner mit „=“ (später) beantwortet hatte. Sie gehen jetzt beim nächsten Forward raus.
 - BBS-Umlaute: Titel aus Windows-Programmen (cp1252, z. B. mit €) wurden als DOS-Zeichen gezeigt („Ç … ⁿ“). Ein
   auf 80 Bytes gekürzter UTF-8-Titel (B1-Forward) zeigte alle Umlaute falsch („Ã¼“); jetzt wird an der
   Zeichengrenze gekürzt, und gekürzte Titel fremder Boxen werden richtig angezeigt.
