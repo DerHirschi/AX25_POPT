@@ -42,7 +42,7 @@ class TestDocs(unittest.TestCase):
     def test_umstieg(self):
         text = _read('doc', 'umstieg_tnn_bbs_popt.md')
         self.assertNotIn('`TEXT AUTO`', text)                       # H6
-        self.assertIn('PoPT.py --nogui --setup', text)             # H7
+        self.assertIn('PoPT.py --setup --call', text)               # H7 (since K12: --setup without --nogui)
         self.assertNotIn('TNN-Befehle wie CQ und', text)           # H9
         self.assertNotIn('Einstellungen › Stationen', text)        # H10
         self.assertNotIn('`FWDINFO STATUS ALL`) den ausgehenden Forward sperren', text)  # H11
