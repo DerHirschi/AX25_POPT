@@ -73,6 +73,11 @@ def build_mon_options(nb, side, port_ids):
     prp = ttk.Frame(display, width=160, height=46)
     prp.grid(row=2, column=1, rowspan=2, sticky='nw', padx=(12, 0))
     build_prp_mon_option(prp, root.mon_prp_dec_var, x=0, y=0)
+    # placed widgets do not size their frame: at least what they ask for (classic with DejaVu: the choice needs
+    # 165 px of the 160 and was cut, Testwache stress run 23.12.)
+    fit_place_frame(prp)
+    prp.after_idle(lambda: fit_place_frame(prp))
+    prp.bind('<<ThemeChanged>>', lambda _e: prp.after_idle(lambda: fit_place_frame(prp)), add='+')
     #########################
     # Filter (G4: calls / frame type / PID - rules in gui/guiMain/mon_filter_model.py)
     side._mon_filter_on_var = tk.BooleanVar(filt, value=False)
@@ -89,3 +94,19 @@ def build_mon_options(nb, side, port_ids):
         compact_check(filt, f"Port {port_id}", root.mon_port_on_vars[port_id]).grid(
             row=i % PORTS_A_COLUMN, column=1 + i // PORTS_A_COLUMN, sticky='w', padx=(12, 0))
     return display, filt
+
+
+def fit_place_frame(frame, min_w=160, min_h=46):
+    """ a frame whose children are laid out with place(): as large as they reach (never below min_w x min_h) """
+    try:
+        frame.update_idletasks()
+        need_w, need_h = min_w, min_h
+        for child in frame.winfo_children():
+            info = child.place_info()
+            if not info:
+                continue
+            need_w = max(need_w, int(float(info.get('x') or 0)) + child.winfo_reqwidth())
+            need_h = max(need_h, int(float(info.get('y') or 0)) + child.winfo_reqheight())
+        frame.configure(width=need_w, height=need_h)
+    except tk.TclError:
+        pass                    # frame gone (window closing)
