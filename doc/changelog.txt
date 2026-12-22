@@ -189,6 +189,13 @@ Neu:
   Digi-Schleifen, unlesbare Pakete, nur als Anzahl). Diese Bereiche zählen je Stunde, die Liste zeigt eine
   Zeile je Stunde. Neu: Filter nach Art, Export der gefilterten Liste als CSV, und ein Doppelklick (oder
   Rechtsklick › Bereich öffnen) springt ins passende Fenster, z. B. bei einer Sperre ins Security Center.
+- Routing-Fenster, Netz › Schema aufgeräumt: Die Ziele stehen als Außenring, je Link eine Gruppe mit Lücke
+  davor, und jeder Link steht vor seiner Gruppe. Statt einer Linie je Ziel quer über die Mitte führt je Link
+  eine blasse Speiche zur Gruppe, von dort kurze blasse Linien; gemessene Wege laufen ebenso. Node, Links und
+  Sperr-Marken liegen vorn. Ein Ziel ohne Weg bleibt in der Gruppe seines letzten Links, so fällt der Ausfall
+  einer Node als Farbwechsel in ihrer Gruppe auf. Alternativwege zeigt das Schema nur für ein gewähltes Ziel;
+  ein gewählter Link zeigt statt eines Fächers „+n Alternativen“. Beim Zoomen stehen Namen nur, wo sie frei
+  sind. Farben, Marken, Filter und Bedienung bleiben.
 - Routing: Wechselt der Weg zu einem Ziel, während Daten einer Verbindung über das Netz (Circuit) noch
   unquittiert sind, bekommen diese einmal neue Versuche über den neuen Weg. Vorher brach die Verbindung ab,
   wenn der Wechsel erst nach dem letzten Versuch kam. Höchstens einmal je Minute und Verbindung.
