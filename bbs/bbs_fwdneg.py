@@ -229,6 +229,8 @@ class RateGuard:
 
     def auth_failed(self, call: str, now: float):
         self._quiet[call] = now + AUTH_QUIET_S
+        if len(self._quiet) > 1000:         # memory bound (N4): forget ended silences
+            self._quiet = {c: until for c, until in self._quiet.items() if until > now}
 
 
 class OneTimeCodes:
@@ -482,6 +484,7 @@ class NegA(_Neg):
         self._counter = None
         self._agreed = None
         self._summary_in = []
+        self._noise = 0                     # lines without 'NEG ' while waiting for NEG HELLO (N3)
 
     def greeting(self, text: str, now: float = None) -> list:
         """ the greeting of B (may come in pieces): FWDNEG only after the PoPT SID, otherwise nothing """
@@ -499,9 +502,27 @@ class NegA(_Neg):
         """ greeting over without the PoPT SID: disconnect, nothing sent (spec 3.1) """
         return self._abort(R_FOREIGN, send=False) if self.state == S_CONNECT else []
 
+    def tick(self, now: float) -> list:
+        if self.state == S_HELLO and self._noise and now - self._step > STEP_S:
+            return self._abort(R_FOREIGN, send=False)      # answered without NEG: no FWDNEG box, without a word
+        return super().tick(now)
+
+    def feed(self, line: str, now: float) -> list:
+        step = self._step
+        out = super().feed(line, now)
+        if self.state == S_HELLO:
+            self._step = step               # C-text or an unknown command answer does not restart the step
+        return out
+
+    def _hello_noise(self) -> list:
+        """ N3: the rest of the greeting (C-text, prompt) may come after FWDNEG left; lines without 'NEG ' are
+            skipped until the first NEG line, BLOCK_MAX at most """
+        self._noise += 1
+        return self._abort(R_FOREIGN, send=False) if self._noise > BLOCK_MAX else []
+
     def _broken(self, line) -> list:
         if self.state == S_HELLO:
-            return self._abort(R_FOREIGN, send=False)
+            return self._hello_noise()
         return super()._broken(line)
 
     def _feed(self, line: str, now: float) -> list:
@@ -509,8 +530,8 @@ class NegA(_Neg):
             return []
         neg = split_neg(line)
         if neg is None:
-            if self.state == S_HELLO:           # unknown command answer of a box without FWDNEG
-                return self._abort(R_FOREIGN, send=False)
+            if self.state == S_HELLO:           # rest of the greeting, or the unknown command answer of a box
+                return self._hello_noise()      # without FWDNEG (ends after one step, tick)
             raise NegError(R_PROTO)
         key, value = neg
         if self._peer_no(key, value):

@@ -297,8 +297,31 @@ class TestForeign(unittest.TestCase):
         a = fn.NegA(B, offer_a(), ('AUTH', PW), now=T0)
         self.assertEqual(a.greeting('[PoPTBOX-2.120.1-BFMH$]', T0), ['FWDNEG 1'])
         self.assertEqual(a.feed('*** Unknown command', T0), [])
+        self.assertFalse(a.disconnect)                          # N3: skipped until the first NEG line
+        self.assertEqual(a.tick(T0 + fn.STEP_S - 1), [])
+        self.assertEqual(a.feed('MD2BBS>', T0 + fn.STEP_S - 1), [])    # skipped lines do not restart the step
+        self.assertEqual(a.tick(T0 + fn.STEP_S + 1), [])        # one step without NEG HELLO: without a word
         self.assertTrue(a.disconnect)
+        self.assertEqual(a.reason, fn.R_FOREIGN)
         self.assertIsNone(a.draft)
+
+    def test_hello_noise_bounded(self):
+        a = fn.NegA(B, offer_a(), ('AUTH', PW), now=T0)
+        a.greeting('[PoPTBOX-2.120.1-BFMH$]', T0)
+        for n in range(fn.BLOCK_MAX):
+            self.assertEqual(a.feed(f'text {n}' if n % 2 else 'Gr\xfc\xdfe', T0), [])
+        self.assertFalse(a.disconnect)
+        self.assertEqual(a.feed('one more', T0), [])
+        self.assertEqual((a.disconnect, a.reason), (True, fn.R_FOREIGN))
+
+    def test_rate_quiet_bounded(self):
+        """ N4: ended silences are forgotten once there are many """
+        rg = fn.RateGuard()
+        for n in range(1001):
+            rg.auth_failed(f'MD{n % 10}X{n:03d}', T0)
+        rg.auth_failed('MD1NEW', T0 + fn.AUTH_QUIET_S + 1)
+        self.assertEqual(list(rg._quiet), ['MD1NEW'])
+        self.assertFalse(rg.allow('MD1NEW', T0 + fn.AUTH_QUIET_S + 2))
 
 
 if __name__ == '__main__':

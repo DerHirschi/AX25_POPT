@@ -548,6 +548,9 @@ class TestForeignBox(unittest.TestCase):
         a.greeting(GREETING, T0)
         out = a.feed('Unbekannter Befehl: FWDNEG', T0)
         self.assertNotIn('NEG AUTH', ' '.join(out))
+        # spec 3.1.3 (N3, DEV-BBS): lines without 'NEG ' are skipped; one step without NEG HELLO ends it silently
+        out += a.tick(T0 + F.STEP_S + 1)
+        self.assertFalse([x for x in out if x.startswith(('FWDNEG', 'NEG'))], out)
         self.assertEqual(a.state, F.S_ABORT)
         self.assertTrue(a.disconnect)
         self.assertIsNone(a.draft)

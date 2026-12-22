@@ -125,6 +125,9 @@ Every offer line is `NEG <key> <value>`.
    (`bbs_fnc.generate_sid`, `BBS_SW_ID`). Check: the SID starts with `[PoPTBOX-` and ends with `$]`. Otherwise A
    disconnects without any further command.
 3. If B runs no PoPT BBS, or FWDNEG is off, B answers as to any unknown command. A then disconnects.
+   Until the first line that starts with `NEG `, A skips other lines (the rest of the greeting may arrive after
+   `FWDNEG` left, in further frames). If B sent such lines but no `NEG HELLO` within one step (120 s), or more
+   than 40 of them, A disconnects without a word (no `NEG NO`). A B that stays silent gets `NEG NO timeout` (4).
 
 ### 3.2 Sequence
 

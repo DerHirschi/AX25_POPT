@@ -95,8 +95,22 @@ class TestLink(unittest.TestCase):
         link.connection_rx(b'[PoPTBOX-2.120.1-BFMH$]\r')
         self.assertEqual(self.conn.take(), ['FWDNEG 1'])
         link.connection_rx(b'*** Unknown command\r')
-        self.assertEqual(self.conn.take(), [])
+        self.assertEqual((self.conn.take(), self.conn.disco), ([], 0))     # N3: skipped, wait for NEG HELLO
+        with mock.patch('bbs.bbs_fwdneg_link.time.time', return_value=time.time() + fn.STEP_S + 5):
+            link.connection_cron()
+        self.assertEqual(self.conn.take(), [])                              # without a word
         self.assertEqual(self.conn.disco, 1)
+
+    def test_greeting_rest_after_fwdneg(self):
+        """ N3: C-text and prompt in further frames after the SID do not end the negotiation """
+        link = self.link()
+        link.connection_rx(b'[PoPTBOX-2.127.58-BFMH$]\r')
+        self.assertEqual(self.conn.take(), ['FWDNEG 1'])
+        link.connection_rx(b'Willkommen in der Box\r')
+        link.connection_rx(b'Gr\xfc\xdfe aus MD2\rMD2BBS> \r')                # not ASCII: skipped as well
+        self.assertEqual((self.conn.take(), self.conn.disco), ([], 0))
+        link.connection_rx(b'NEG HELLO 1 1234567890\r')
+        self.assertTrue(self.conn.take()[0].startswith(('NEG AUTH ', 'NEG CODE ')))
 
     def test_refused(self):
         link = self.link()
