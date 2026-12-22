@@ -8,6 +8,9 @@ from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 
+DUP_NAMES_SHOWN = 8     # task names in the 'still queued' summary line
+
+
 def task_name(fnc) -> str:
     """ 'BBS.tasker', '_routing_task', ... for log lines """
     return str(getattr(fnc, '__qualname__', None) or getattr(fnc, '__name__', None) or repr(fnc))
@@ -17,6 +20,9 @@ TICK_MAX_AGE = 2.0      # s: is_ticking() - GUI loop 0.1 s, own thread 0.25 s, p
 
 
 class PoPTCoreTasker:
+    _dup_round = None       # see __init__ (class defaults: tests build the tasker with __new__)
+    _overloaded = False
+
     def __init__(self, popt_handler, gui_app=True):
         logger.info("Core-Tasker: Init")
         self._popt_handler     = popt_handler
@@ -33,10 +39,10 @@ class PoPTCoreTasker:
         """"""
         self._tasker_th: threading.Thread or None = None  # Non GUI Main Thread
         """"""
-        self._task_timer_05sec  = time.time() + 0.5
-        self._task_timer_1sec   = time.time() + 1
-        self._task_timer_2sec   = time.time() + 2
-        self._task_timer_30sec  = time.time() + 30
+        self._task_timer_05sec  = time.monotonic() + 0.5
+        self._task_timer_1sec   = time.monotonic() + 1
+        self._task_timer_2sec   = time.monotonic() + 2
+        self._task_timer_30sec  = time.monotonic() + 30
         """Autosave"""
         guiCfg = POPT_CFG.load_guiPARM_main()
         self._parm_save_data_task_timer = guiCfg.get('param_autosave', 60)  # min
@@ -48,6 +54,8 @@ class PoPTCoreTasker:
         self._last_tick     = None        # monotonic time of the last popt_core_task() run (is_ticking)
         self._routing_wake  = False       # wake_routing(): run the routing task in the next round
         self._station_dump  = None        # PRIO 65 D2c: core/diag/station_dump.PeriodicDump, made on first use
+        self._dup_round     = None        # names of tasks found still queued while a round adds its tasks (L2)
+        self._overloaded    = False       # the last round hit GUI_TASKER_TIME_D_UNTIL_BURN
         """"""
         if not gui_app:
             self._init_PH_tasker()
@@ -106,21 +114,27 @@ class PoPTCoreTasker:
         if self._tasker_q.length > 15:
             log_throttled(logger, logging.WARNING, 'core_tasker_q',
                           f"Core-Tasker: task queue backlog, {self._tasker_q.length} tasks waiting")
-        start_timer = time.time()
+        start_timer = time.monotonic()
         # every step on its own: one failing step must not cost the others their round (CLEANUP>CORE-7 M1)
-        self._run_task(self._prio_task)
-        self._run_task(self._05sec_task)
-        self._run_task(self._1sec_task)
-        self._run_task(self._2sec_task)
-        self._run_task(self._30sec_task)
-        if self._routing_wake:
-            # after the timed tasks: the 0.5 s tick may have queued the routing task in this round
-            # already - then nothing to add and no "still queued" warning (R32, DEV-NetRom). A task
-            # left over from an overloaded round is still reported by the tick.
-            self._routing_wake = False
-            if self._routing_task not in self._tasker_q.buffer_get:
-                self._tasker_q.buffer_write(self._routing_task)
-        t_delta = time.time() - start_timer
+        self._dup_round = []
+        try:
+            self._run_task(self._prio_task)
+            self._run_task(self._05sec_task)
+            self._run_task(self._1sec_task)
+            self._run_task(self._2sec_task)
+            self._run_task(self._30sec_task)
+            if self._routing_wake:
+                # after the timed tasks: the 0.5 s tick may have queued the routing task in this round
+                # already - then nothing to add and no "still queued" warning (R32, DEV-NetRom). A task
+                # left over from an overloaded round is still reported by the tick.
+                self._routing_wake = False
+                if self._routing_task not in self._tasker_q.buffer_get:
+                    self._tasker_q.buffer_write(self._routing_task)
+        finally:
+            dups, self._dup_round = self._dup_round, None
+        if dups:
+            self._report_dups(dups)
+        t_delta = time.monotonic() - start_timer
         n   = 0
         fnc = None
         while not self._tasker_q.is_empty and t_delta < GUI_TASKER_TIME_D_UNTIL_BURN:
@@ -128,9 +142,10 @@ class PoPTCoreTasker:
             if callable(fnc):
                 self._run_task(fnc)
             n += 1
-            t_delta = time.time() - start_timer
+            t_delta = time.monotonic() - start_timer
 
-        if t_delta >= GUI_TASKER_TIME_D_UNTIL_BURN:
+        self._overloaded = t_delta >= GUI_TASKER_TIME_D_UNTIL_BURN
+        if self._overloaded:
             log_throttled(logger, logging.WARNING, 'core_tasker_overload',
                           f"Core-Tasker: overload, loop took {round(t_delta, 2)} s, "
                           f"last task={getattr(fnc, '__name__', fnc)}, done={n}, still queued={self._tasker_q.length}")
@@ -154,7 +169,7 @@ class PoPTCoreTasker:
 
     def _05sec_task(self):
         """ 0.5 Sec """
-        if time.time() > self._task_timer_05sec:
+        if time.monotonic() > self._task_timer_05sec:
             """"""
             self._add_task_to_q(self._Sched_task)
             self._add_task_to_q(self._aprs_task)
@@ -163,13 +178,13 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._routing_task)
             self._add_task_to_q(self._popt_handler.qso_drain_task)
             """"""
-            self._task_timer_05sec = time.time() + 0.5
+            self._task_timer_05sec = time.monotonic() + 0.5
             return True
         return False
 
     def _1sec_task(self):
         """ 1 Sec """
-        if time.time() > self._task_timer_1sec:
+        if time.monotonic() > self._task_timer_1sec:
             """"""
             self._add_task_to_q(self._port_watchdog_task)
             self._add_task_to_q(self._mh_task)
@@ -180,25 +195,25 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._dx_mode_task)
             self._add_task_to_q(self._station_debug_task)
             """"""
-            self._task_timer_1sec = time.time() + 1
+            self._task_timer_1sec = time.monotonic() + 1
             return True
         return False
 
     def _2sec_task(self):
         """ 2 Sec """
-        if time.time() > self._task_timer_2sec:
+        if time.monotonic() > self._task_timer_2sec:
             """BBS"""
             self._add_task_to_q(self._bbs().main_cron)
             """AutoSave"""
             self._add_task_to_q(self._save_all_data_task)
             """"""
-            self._task_timer_2sec = time.time() + 2
+            self._task_timer_2sec = time.monotonic() + 2
             return True
         return False
 
     def _30sec_task(self):
         """ 30 Sec """
-        if time.time() > self._task_timer_30sec:
+        if time.monotonic() > self._task_timer_30sec:
             # self._update_remote_monitor_batch_task()
             """"""
             self._add_task_to_q(self._thread_manager().thread_GC_cleanup_task)
@@ -206,7 +221,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._popt_handler.db_nightjob_task)
             self._add_task_to_q(self._station_dump_task)
             """"""
-            self._task_timer_30sec = time.time() + 30
+            self._task_timer_30sec = time.monotonic() + 30
             return True
         return False
 
@@ -253,10 +268,23 @@ class PoPTCoreTasker:
     def _add_task_to_q(self, fnc):
         if fnc in self._tasker_q.buffer_get:
             name = getattr(fnc, '__name__', str(fnc))
+            if self._dup_round is not None:
+                self._dup_round.append(name)        # one summary line for the round (_report_dups)
+                return
             log_throttled(logger, logging.WARNING, ('core_tasker_dup', name),
                           f"Core-Tasker: task '{name}' still queued, not added again")
             return
         self._tasker_q.buffer_write(fnc)
+
+    def _report_dups(self, names: list):
+        """ L2 (LOGS>CORE-6): after an overloaded round the next round finds many of its tasks still
+        queued - one line for all of them instead of one per task """
+        shown = ', '.join(names[:DUP_NAMES_SHOWN]) + (f' (+{len(names) - DUP_NAMES_SHOWN})'
+                                                      if len(names) > DUP_NAMES_SHOWN else '')
+        why = ' after an overloaded round' if self._overloaded else ''
+        log_throttled(logger, logging.WARNING, 'core_tasker_dup',
+                      f"Core-Tasker: {len(names)} task(s) still queued{why}, not added again: {shown}")
+
     # ===================================
     def _save_all_data_task(self):
         if not self._save_data_task_timer:
