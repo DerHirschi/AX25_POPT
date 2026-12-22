@@ -87,16 +87,15 @@ class MSG_Center(tk.Toplevel):
         MenuVerb.add_separator()
         MenuVerb.add_command(label=self._getTabStr('send_all_now'), command=lambda: self._do_pms_autoFWD())
         menubar.add_cascade(label=self._getTabStr('msg'), menu=MenuVerb, underline=0)
-        # ### Bearbeiten
-        #MenuEdit = tk.Menu(menubar, tearoff=False)
-        #MenuEdit.add_command(label=self._getTabStr('mark_all_read'),
-        #                      command=self._set_all_to_oldMSG,
-        #                      underline=0)
-        #MenuVerb.add_separator()
+        # ### Bearbeiten (U9, Lücken-Audit R42: 'Mark all as read' was commented out)
+        MenuEdit = tk.Menu(menubar, tearoff=False)
+        MenuEdit.add_command(label=self._getTabStr('mark_all_read'),
+                             command=self._set_all_to_oldMSG,
+                             underline=0)
         #MenuEdit.add_command(label=self._getTabStr('save_to_file'),
         #                      command=self._save_msg_to_file,
         #                      underline=0)
-        #menubar.add_cascade(label=self._getTabStr('edit'), menu=MenuEdit, underline=0)
+        menubar.add_cascade(label=self._getTabStr('edit'), menu=MenuEdit, underline=0)
 
     def _init_Vars_fm_Cfg(self):
         pass
@@ -110,8 +109,17 @@ class MSG_Center(tk.Toplevel):
     #####################################
     # GUI
     def _set_all_to_oldMSG(self):
-        # TODO
-        pass
+        """ U9: the shown type tab (PMS/BBS) marks the messages of its shown tab (PN/Bulletin) as read """
+        try:
+            ind = self._tabControl_type.index(self._tabControl_type.select())
+        except tk.TclError:
+            return
+        sel_tab = {
+            0: self._PMS_tab_frame,
+            1: self._BBS_tab_frame,
+        }.get(ind, None)
+        if hasattr(sel_tab, 'set_all_read'):
+            sel_tab.set_all_read()
 
     def _increase_textsize(self):
         self.text_size += 1

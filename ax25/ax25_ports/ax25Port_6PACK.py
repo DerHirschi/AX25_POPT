@@ -11,7 +11,7 @@ import logging
 import threading
 from collections import deque
 
-from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial    # pyserial optional (F5)
+from ax25.ax25_ports.serial_opt import serial, SerialException, require_serial, tnc_write_timeout  # F5
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error
 from ax25.ax25_l2.ax25_6pack import SixPackLink, led_cmd
@@ -47,6 +47,7 @@ class SixPackSerial(AX25Port):
     # ------------------------------------------------------------------ device
     def _open_serial(self):
         return serial.Serial(self._port_param[0], self._port_param[1], timeout=SIXPACK_READ_TIMEOUT,
+                             write_timeout=tnc_write_timeout(self._port_param[1]),
                              bytesize=serial.EIGHTBITS, parity=serial.PARITY_NONE, stopbits=serial.STOPBITS_ONE)
 
     def init(self):

@@ -72,6 +72,39 @@ class TestSQLiteOpen(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(db.init_error, '')
 
 
+class TestMySQLDriverMissing(TmpDataDirMixin, unittest.TestCase):
+    """ L13: MySQL is set but mysql.connector is missing -> SQLite runs; now visible in db_state() """
+
+    def open(self, backend):
+        settings = {'backend': backend, 'host': '192.0.2.10', 'port': 10093, 'name': 'popt_test', 'user': 'md1abc',
+                    'password': 'pw-4711'}
+        with mock.patch.dict(sys.modules, {'sql_db.my_sql': None}), self.assertLogs('PoPT', 'INFO') as logs:
+            db = SQL_Database(port_handler=None, db_cfg=settings)
+        with self.assertLogs('PoPT', 'INFO'):
+            db.check_tables_exists('bbs')
+        self.addCleanup(lambda: db.db and db.close_db())
+        return db, '\n'.join(logs.output)
+
+    def test_fallback_is_in_the_state(self):
+        db, log = self.open('mysql')
+        self.assertFalse(db.MYSQL)
+        self.assertIsNotNone(db.db)
+        self.assertEqual(db.db_state()['fallback'], 'mysql_connector_missing')
+        self.assertEqual(db.db_state()['backend'], 'sqlite')
+        self.assertIn('mysql_connector not installed', log)
+        self.assertNotIn('pw-4711', log)
+
+    def test_sqlite_set_is_no_fallback(self):
+        db, _log = self.open('sqlite')
+        self.assertEqual(db.db_state()['fallback'], '')
+
+    def test_text_in_all_languages(self):
+        from cfg.string_tab_db import STR_TABLE_DB
+        row = STR_TABLE_DB['db_fallback_msg']
+        self.assertEqual(len(row), 11)
+        self.assertTrue(all('mysql-connector-python' in text for text in row))
+
+
 class _ConnectorError(Exception):
     pass
 

@@ -427,15 +427,23 @@ class MSG_Center_base(ttk.Frame):
     def on_bbsTab_select(self, event=None):
         pass
 
+    def _mark_read_fncs(self) -> dict:
+        """ tab index -> 'all read' function of this frame (PN, Bulletin); the PMS frame narrows the PNs """
+        return {
+            0: self._bbs_obj.set_all_pn_msg_notNew,
+            1: self._bbs_obj.set_all_bl_msg_notNew,
+        }
+
+    def set_all_read(self):
+        """ U9 (Lücken-Audit R42): menu 'Mark all as read' of the message center, for the shown tab """
+        self._set_all_to_oldMSG()
+
     def _set_all_to_oldMSG(self):
         try:
             ind = self._tabControl.index(self._tabControl.select())
         except tk.TclError:
             return
-        fnc = {
-            0: self._bbs_obj.set_all_pn_msg_notNew,
-            1: self._bbs_obj.set_all_bl_msg_notNew,
-        }.get(ind, None)
+        fnc = self._mark_read_fncs().get(ind, None)
         if fnc:
             fnc()
             self.on_bbsTab_select()

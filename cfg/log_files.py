@@ -4,7 +4,9 @@ Log files only for the owner (B-0481): logs hold calls, hosts and session data.
     secure_log_dir(path)          start: the folder 0700, every regular file in it (and one sub folder level) 0600
     open_private(path, mode)      open a log/report file owner-only (0600 whatever the umask, no symlink)
     PrivateFileHandler            logging.FileHandler that opens owner-only
-    PrivateRotatingFileHandler    logging.handlers.RotatingFileHandler that opens owner-only, also after a rollover
+    PrivateRotatingFileHandler    logging.handlers.RotatingFileHandler that opens owner-only, also after a rollover;
+                                  a rollover that fails (Windows: a file another program holds open cannot be
+                                  renamed) keeps writing into the current file and tries again ROTATE_RETRY_S later
 
 Symlinks are never followed: a link in the log folder is left as it is, a log file that is a link is not opened
 (O_NOFOLLOW) - nobody can make PoPT write a log or change modes somewhere else through a link. Only POSIX knows
@@ -16,12 +18,16 @@ import logging.handlers
 import os
 import stat
 import sys
+import time
 
 LOG_DIR_MODE = 0o700
 LOG_FILE_MODE = 0o600
 _POSIX = os.name == 'posix'
 _NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 _NONBLOCK = getattr(os, 'O_NONBLOCK', 0)
+ROTATE_RETRY_S = 60.0               # a failed rollover is tried again after this time
+WRITE_ERROR_NOTE_S = 60.0          # a log file that cannot be written (disk full): one stderr line at most this often
+ROTATE_NOTE_S = 15 * 60.0           # while it keeps failing: one note line in the file at most this often
 
 
 def _tighten_fd(fd: int) -> bool:
@@ -123,10 +129,35 @@ def open_private(path: str, mode: str = 'a', encoding=None, errors=None):
 
 
 class _PrivateOpen:
-    """ mixin for logging file handlers: the stream is opened by open_private (also after doRollover) """
+    """ mixin for logging file handlers: the stream is opened by open_private (also after doRollover).
+    A write that fails with OSError (disk full, drive gone) gives one short stderr line at most every
+    WRITE_ERROR_NOTE_S with the reason and the lines lost since, not the stdlib traceback for every record (with a
+    full disk that was 14 stderr lines per log line). Other errors (a bad format argument) keep the traceback. """
+    _write_error_at = None      # monotonic time of the last stderr line
+    _write_error_lost = 0       # records lost since that line
+
     def _open(self):
         return open_private(self.baseFilename, self.mode, encoding=self.encoding,
                             errors=getattr(self, 'errors', None))
+
+    def handleError(self, record):
+        ex = sys.exc_info()[1]
+        if not isinstance(ex, OSError):
+            return logging.Handler.handleError(self, record)
+        self._write_error_lost += 1
+        now = time.monotonic()
+        if not logging.raiseExceptions or sys.stderr is None or (
+                self._write_error_at is not None and now - self._write_error_at < WRITE_ERROR_NOTE_S):
+            return None
+        self._write_error_at = now
+        lost, self._write_error_lost = self._write_error_lost, 0
+        reason = ex.strerror or repr(ex)
+        try:
+            sys.stderr.write(f'PoPT: Logdatei {self.baseFilename} nicht schreibbar ({reason}), {lost} Zeile(n) '
+                             f'verloren / log file not writable, {lost} line(s) lost\n')
+        except Exception:       # stderr gone as well (pythonw, closed console): nothing more to do
+            pass
+        return None
 
 
 class PrivateFileHandler(_PrivateOpen, logging.FileHandler):
@@ -134,4 +165,56 @@ class PrivateFileHandler(_PrivateOpen, logging.FileHandler):
 
 
 class PrivateRotatingFileHandler(_PrivateOpen, logging.handlers.RotatingFileHandler):
-    pass
+    """ On Windows an open file cannot be renamed: an editor, a virus scanner, a backup or a second PoPT holding a
+    log makes every rollover fail. The stdlib handler then loses each later record (it closed the stream and tries
+    the rollover again for every record) and prints a traceback for each. Here the file stays open, the records go
+    on into it, the rollover is tried again after ROTATE_RETRY_S, and a note line in the file says why it grows. """
+    _retry_at = 0.0             # monotonic time before which no rollover is tried (after a failed one)
+    _failed = 0                 # failed rollovers in a row
+    _noted_at = None            # monotonic time of the last note line
+
+    def shouldRollover(self, record):
+        if self._failed and time.monotonic() < self._retry_at:
+            return False
+        return logging.handlers.RotatingFileHandler.shouldRollover(self, record)
+
+    def doRollover(self):
+        if self.backupCount <= 0:
+            self._start_anew()
+            return
+        try:
+            logging.handlers.RotatingFileHandler.doRollover(self)
+        except OSError as ex:   # Windows: file held open by another program; no rights; disk full on the rename
+            self._failed += 1
+            now = time.monotonic()
+            self._retry_at = now + ROTATE_RETRY_S
+            if self.stream is None:
+                self.stream = self._open()      # may raise: then emit() reports it (handleError)
+            if self._noted_at is None or now - self._noted_at >= ROTATE_NOTE_S:
+                self._noted_at = now
+                self._note(logging.WARNING, f'Log rotation failed ({self._failed}x): {ex.strerror or ex!r} - '
+                                            f'writing on into this file, next try in {int(ROTATE_RETRY_S)} s')
+            return
+        if self._failed:
+            failed, self._failed, self._noted_at = self._failed, 0, None
+            self._note(logging.INFO, f'Log rotation works again (after {failed} failed tries)')
+
+    def _start_anew(self):
+        """ one file only (settings 'Number of files' = 1, backupCount 0): the stdlib reopened it for appending at
+        every record and it grew without limit; here it starts empty again, with a note line """
+        if self.stream:
+            self.stream.close()
+            self.stream = None
+        self.stream = open_private(self.baseFilename, 'w', encoding=self.encoding,
+                                   errors=getattr(self, 'errors', None))
+        self._note(logging.INFO, f'Log file reached {self.maxBytes // 1024} kB and starts anew '
+                                 f'(one file only, no older copy kept)')
+
+    def _note(self, level: int, text: str):
+        """ one line straight into the file (not a log record: no recursion into this handler, no PRP stream) """
+        record = logging.LogRecord('PoPT.logfile', level, __file__, 0, text, None, None)
+        try:
+            self.stream.write(self.format(record) + self.terminator)
+            self.flush()
+        except (OSError, ValueError):   # the note is a help only; the next record reports a real write error
+            pass

@@ -7,6 +7,7 @@
 @syntax SCHED T <NR> [J|N]
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
+@syntax SCHED PAUSE|RESUME
 @see AUDIT
 Ukazuje úlohy plánovače: majáky, majáky APRS, forward, AutoMail, pravidla
 a úlohy. Stejný seznam jako v okně Plánovač v GUI.
@@ -22,5 +23,9 @@ SCHED S <č> pozastaví: bez doby až do odvolání, jinak 1H až 168H, 1D až
 Pozastavení platí do restartu PoPT.
 Čtení potřebuje právo sched_view, T, S a R právo sched_admin.
 Po přihlášení SYS funguje obojí.
+SCHED PAUSE zastaví vysílání celého plánovače (právo sched_admin).
+SCHED RESUME ho znovu spustí; pauzu ukončí i restart.
+Letní čas: čas, který při změně neexistuje (02:30), proběhne jednou v 03:00.
+Ve zdvojené hodině na podzim proběhne jen jednou.
 Příklad:
   SCHED H 20 BAKE ERR

@@ -71,6 +71,7 @@ _CLIENT_MUTABLE_DEFAULTS = ('NODE', 'BBS', 'Other', 'routes', 'sys_pw_parm')
 # Meant for the later sync/export too (report §6.1) - not yet used there.
 LOCAL_ONLY_FIELDS = frozenset((
     'rights', 'blocked', 'auth_password', 'sys_pw', 'sys_pw_parm', 'sys_pw_autologin', 'sys_pw_type',
+    'sys_pw_legacy_popt',
     'bbs_pw', 'bbs_pw_type',
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
@@ -185,6 +186,9 @@ class Client(object):
     software_str                        = ''
     sys_pw                              = ''                # PW für Remote Station
     sys_pw_autologin                    = False
+    # U-2 (CLI>USERDB-15, SECURITY>CLI-26): auto login may answer the old PoPT 2.127.11 prompt without a call
+    # (only together with sys_pw_autologin; the CLI checks the rest). Local only, never copied or exported.
+    sys_pw_legacy_popt                  = False
     sys_pw_parm                         = [5, 80, 'SYS']
     sys_pw_type                         = 'BAYCOM'          # login at the remote station: BAYCOM/MD5
     # BBS login of this user at our BOX (cli/cli_main/login_pw.py). Plain text: the BayCom position
@@ -284,6 +288,7 @@ class UserDB:
             'sys_pw',
             'sys_pw_parm',
             'sys_pw_autologin',
+            'sys_pw_legacy_popt',
             'sys_pw_type',
             'bbs_pw',
             'bbs_pw_type',
@@ -1124,6 +1129,21 @@ class UserDB:
                 self._missing_profiles.add(chosen)
                 logger.warning(f"User-DB: system profile '{chosen}' of {call_str} not found, detecting")
         return detect(profiles, inp)
+
+    def login_profile_id(self, call_str: str, inp=None, default: str = 'bpq') -> str:
+        """ B6 (Lücken-Audit R42): id of the profile whose login forms (cli/cli_main/login_profile.login_values)
+            apply to a connection to call_str. The sysop's choice decides; else detection over inp (a
+            sysprofile_detect.DetectInput of this connection); nothing found (generic) -> default, the behaviour
+            before the profiles (bpq). Never raises. """
+        try:
+            from core.sysprofile import load_profiles
+            from UserDB.sysprofile_detect import GENERIC_ID, DetectInput
+            res = self.resolve_profile(call_str, load_profiles(), inp if inp is not None else DetectInput())
+            pid = getattr(res, 'profile_id', '')
+            return pid if valid_profile_id(pid) and pid != GENERIC_ID else default
+        except Exception as ex:     # a profile problem never stops a login: the old behaviour
+            logger.error(f"User-DB: system profile for {call_str} not resolved: {ex!r}")
+            return default
 
     ##########################################
     # A3 S0: model v2 - source and time per public field (UserDB/userdb_meta.py)

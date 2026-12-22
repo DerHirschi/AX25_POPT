@@ -21,7 +21,7 @@ BUILDERS = ('SQL_Database', 'StatisticsHub', 'DbNightJob', 'MH', 'ThreadManager'
             'ConnectionManager', 'PipeManager', 'PoPTSchedule_Tasker', 'ax25Multicast', 'LocalConverse',
             'CliMonitorManager', 'RoutingEngine', 'create_security', 'install_security', 'create_notify',
             'install_notify', 'create_ext_process', 'start_port_relink', 'poptGPIO_main', 'SensorManager',
-            'default_sources', 'AutomationManager', 'PoPTCoreTasker', 'prune_old_logs', '_load_sound',
+            'default_sources', 'AutomationManager', 'PoPTCoreTasker', 'prune_logs_at_start', '_load_sound',
             # starts a thread on the (mock) MH: unmocked it polled the MagicMock every second until the end of
             # the run and let the cyclic GC free Tk objects of GUI tests in its thread (TK-GC1)
             'start_conn_hist_worker')

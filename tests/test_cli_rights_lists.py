@@ -104,7 +104,10 @@ class TestRightLists(unittest.TestCase):
         known = set()
         for typ in ('NODE', 'SYSOP', 'BOX', 'MCAST'):
             known |= set(make_cli(typ)[0]._command_set)
-        for _version, key, cmds in table:
+        for entry in table:
+            key, cmds = entry[1], entry[2]
+            if len(entry) > 3:                      # optional levels (Audit T1: guest)
+                self.assertTrue(entry[3] and not isinstance(entry[3], str), entry)
             self.assertIn(key, ('no_login', 'with_login'))
             self.assertLessEqual(set(cmds), known)
             if key == 'no_login':

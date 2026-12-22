@@ -65,7 +65,9 @@ class PRPremote:
         self._prp_auth       = PRPAuthHandler(self)
         # == TX Buffer
         self._tx_buffer      = PrpTxBuffer()
-        self._tx_buffer.gate = self.stream_ok       # KOORDINATION>PRP-36: every PRP frame passes the BINARY gate
+        self._tx_buffer.gate = lambda: self.stream_ok(warn=False)
+        # KOORDINATION>PRP-36: every PRP frame passes the BINARY gate. The gate asks quietly: it runs on every
+        # I-frame of a plain text session too (69af72cd); the buffer warns only when it holds back PRP data
         # == RX Processor
         self._rx_processor   = PRP_RX_Processor(self)
         # == Transport Layer (L3, EXPERIMENTELL): auf AX.25-L2 aus (L2 sichert bereits, W8).

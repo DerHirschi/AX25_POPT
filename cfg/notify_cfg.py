@@ -39,6 +39,9 @@ CATEGORIES = {
     'security':   True,     # security alert (core/security)
     'station':    True,     # PoPT started / stopped
     'dx_mode':    False,    # DX mode switched on / off (core/dx_mode.py)
+    # L18 (gap audit R42 part 2, STATISTIK>CONFIG-18): no database, MySQL driver missing, history cut, database
+    # lost while running (core/statistics/db_provider, DEV-Core L2); on by default: data is lost
+    'database':   True,
     # O2 (DEV-Security): own call heard from a foreign way; off by default (the Security Center always lists it)
     'own_call_suspect': False,  # suspect: our exact call comes in over a foreign way
     'own_call_check':   False,  # check: our base call with a foreign SSID

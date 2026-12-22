@@ -2,7 +2,7 @@ import socket
 import time
 from collections import deque
 
-from ax25.ax25_ports.serial_opt import serial, require_serial    # pyserial optional (F5)
+from ax25.ax25_ports.serial_opt import serial, require_serial, tnc_write_timeout    # pyserial optional (F5)
 
 from ax25.ax25Error import AX25DeviceFAIL, AX25DeviceERROR, log_device_fail, log_close_error, fmt_addr
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer
@@ -135,8 +135,7 @@ class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissSt
                 self.device = serial.Serial(self._port_param[0],
                                             self._port_param[1],
                                             timeout=KISS_SER_INIT_TIMEOUT,
-                                            #write_timeout=0.3
-                                            )
+                                            write_timeout=tnc_write_timeout(self._port_param[1]))
                 self._apply_serial_lines()
                 self.device_is_running = True
             except Exception as e:

@@ -115,6 +115,21 @@ class TestWindows(unittest.TestCase):
         self.tab.refresh_window_state()
         self.assertIn('23:00', self.tab._win_state.cget('text'))
 
+    def test_state_window_old(self):
+        """ U10 (Lücken-Audit R42): a wait over 24 h shows 'bbs_window_old' here, not only in the BBS log;
+            the sentence wraps in every language """
+        self.tab._call = 'MD2BBS'
+        self.states['MD2BBS'] = {'state': 'idle', 'window_wait': time.time() - 25 * 3600,
+                                 'window': {'conn_window': None, 'pn_window': None, 'bl_window': None}}
+        self.tab.refresh_window_state()
+        want = get_strTab('bbs_window_old', self.tab._lang, warning=False).format('MD2BBS')
+        self.assertIn(want, self.tab._win_state.cget('text'))
+        from gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings import STATE_WRAP
+        for lang in range(11):
+            self.tab._win_state.configure(text=get_strTab('bbs_window_old', lang, warning=False).format('MD2BBS'))
+            self.root.update_idletasks()
+            self.assertLessEqual(self.tab._win_state.winfo_reqwidth(), STATE_WRAP + 10, lang)
+
     def test_labels_and_tab(self):
         from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
         for field in ('conn_window', 'pn_window', 'bl_window'):

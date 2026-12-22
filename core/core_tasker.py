@@ -215,6 +215,7 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._prp_guard_task)
             self._add_task_to_q(self._dx_mode_task)
             self._add_task_to_q(self._station_debug_task)
+            self._add_task_to_q(self._db_state_task)
             """"""
             self._task_timer_1sec = time.monotonic() + 1
             return True
@@ -245,6 +246,12 @@ class PoPTCoreTasker:
             self._task_timer_30sec = time.monotonic() + 30
             return True
         return False
+
+    def _db_state_task(self):
+        """ L2: a database lost in operation -> monitor line and notification (popt_core.db_state_task) """
+        fnc = getattr(self._popt_handler, 'db_state_task', None)
+        if callable(fnc):
+            fnc()
 
     def _station_dump_task(self):
         """ PRIO 65 D2c (DEV-Logs): periodic station dump popt_dump.jsonl, off by default. Only checks the time

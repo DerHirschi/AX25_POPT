@@ -87,5 +87,27 @@ class TestInsertFText(unittest.TestCase):
             self.assertEqual(self._run(module, fnc, 'c', 67), [], module)
 
 
+class TestNumpadEnter(unittest.TestCase):
+    """ Numpad Enter sends the input line by its keysym KP_Enter (P10 side finding, KOORDINATION>GUI-2): keycode
+    104 is KP_Enter only on X11; on Windows it is Numpad 8, which sent the line instead of typing an 8 """
+
+    def _sends(self, keysym, keycode):
+        from gui.guiMain.guiMain_Utilities import GuiUtilities
+        me = mock.MagicMock()
+        GuiUtilities._any_key(me, _event(keysym, keycode))
+        return me._root_cl.snd_text.called
+
+    def test_numpad_enter_on_every_platform(self):
+        self.assertTrue(self._sends('KP_Enter', 104))           # X11
+        self.assertTrue(self._sends('KP_Enter', 0x4c00004c))    # macOS (keycode as Tk/aqua reports it)
+
+    def test_numpad_8_on_windows_sends_nothing(self):
+        """ Gegenprobe: the old check (keycode == 104) sent the line on Windows' Numpad 8 """
+        self.assertTrue(_event('KP_8', 104).keycode == 104)    # what the old code looked at
+        self.assertFalse(self._sends('KP_8', 104))
+        self.assertFalse(self._sends('8', 104))
+        self.assertFalse(self._sends('a', 65))
+
+
 if __name__ == '__main__':
     unittest.main()

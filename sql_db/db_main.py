@@ -114,6 +114,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                 from sql_db.my_sql import SQL_DB
             except ImportError:
                 self.MYSQL = False
+                # L13: shown to the user (db_state()['fallback'], string db_fallback_msg): the data is split now
+                self._fallback = 'mysql_connector_missing'
                 logger.warning("Database: Python mysql_connector not installed !!\n"
                                "pip install mysql-connector-python~=8.1.0")
                 logger.info("Database: fallback to SQLite")

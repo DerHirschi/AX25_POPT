@@ -89,6 +89,54 @@ _ROWS = {
         '{} : chemin absolu ou vide', '{}: absolutní cesta nebo prázdné', '{}: ścieżka bezwzględna lub puste',
         '{}: caminho absoluto ou vazio', '{}: percorso assoluto o vuoto', '{}: абсолютный путь или пусто',
         '{}: абсолютний шлях або порожньо', '{}: ruta absoluta o vacío'),
+    # L2: the database was lost in operation; {} = reason (from the driver, may be English)
+    'db_lost_msg': (
+        'Datenbank ausgefallen ({}): BBS-Mails, APRS-Daten und Statistik werden nicht mehr gespeichert. '
+        'Bitte die Datenbank prüfen und PoPT neu starten.',
+        'Database lost ({}): BBS mails, APRS data and statistics are no longer stored. '
+        'Please check the database and restart PoPT.',
+        'Database uitgevallen ({}): BBS-berichten, APRS-gegevens en statistiek worden niet meer opgeslagen. '
+        'Controleer de database en herstart PoPT.',
+        'Base de données perdue ({}) : les messages BBS, les données APRS et les statistiques ne sont plus '
+        'enregistrés. Vérifiez la base et redémarrez PoPT.',
+        'Databáze vypadla ({}): zprávy BBS, data APRS a statistika se už neukládají. '
+        'Zkontrolujte databázi a restartujte PoPT.',
+        'Baza danych niedostępna ({}): wiadomości BBS, dane APRS i statystyka nie są już zapisywane. '
+        'Sprawdź bazę i uruchom PoPT ponownie.',
+        'Base de dados perdida ({}): mensagens BBS, dados APRS e estatística já não são guardados. '
+        'Verifique a base de dados e reinicie o PoPT.',
+        'Database non disponibile ({}): messaggi BBS, dati APRS e statistiche non vengono più salvati. '
+        'Controllare il database e riavviare PoPT.',
+        'База данных недоступна ({}): письма BBS, данные APRS и статистика больше не сохраняются. '
+        'Проверьте базу и перезапустите PoPT.',
+        'База даних недоступна ({}): листи BBS, дані APRS і статистика більше не зберігаються. '
+        'Перевірте базу та перезапустіть PoPT.',
+        'Base de datos perdida ({}): los mensajes BBS, los datos APRS y la estadística ya no se guardan. '
+        'Compruebe la base de datos y reinicie PoPT.'),
+    # L13: MySQL is set, the driver is missing, PoPT runs on the SQLite file
+    'db_fallback_msg': (
+        'MySQL/MariaDB ist eingestellt, aber der Python-Treiber mysql-connector-python fehlt. PoPT nutzt deshalb '
+        'die lokale SQLite-Datei; diese Daten liegen getrennt von der MySQL-Datenbank.',
+        'MySQL/MariaDB is set, but the Python driver mysql-connector-python is missing. PoPT therefore uses the '
+        'local SQLite file; this data is kept apart from the MySQL database.',
+        'MySQL/MariaDB is ingesteld, maar de Python-driver mysql-connector-python ontbreekt. PoPT gebruikt daarom '
+        'het lokale SQLite-bestand; deze gegevens staan los van de MySQL-database.',
+        'MySQL/MariaDB est configuré, mais le pilote Python mysql-connector-python manque. PoPT utilise donc le '
+        'fichier SQLite local ; ces données sont séparées de la base MySQL.',
+        'Je nastaveno MySQL/MariaDB, ale chybí ovladač Pythonu mysql-connector-python. PoPT proto používá místní '
+        'soubor SQLite; tato data jsou oddělená od databáze MySQL.',
+        'Ustawiono MySQL/MariaDB, ale brakuje sterownika Pythona mysql-connector-python. PoPT używa więc lokalnego '
+        'pliku SQLite; te dane są oddzielone od bazy MySQL.',
+        'O MySQL/MariaDB está definido, mas falta o controlador Python mysql-connector-python. Por isso o PoPT usa '
+        'o ficheiro SQLite local; estes dados ficam separados da base de dados MySQL.',
+        'È impostato MySQL/MariaDB, ma manca il driver Python mysql-connector-python. PoPT usa quindi il file '
+        'SQLite locale; questi dati restano separati dal database MySQL.',
+        'Выбран MySQL/MariaDB, но драйвер Python mysql-connector-python не установлен. Поэтому PoPT использует '
+        'локальный файл SQLite; эти данные хранятся отдельно от базы MySQL.',
+        'Вибрано MySQL/MariaDB, але драйвер Python mysql-connector-python не встановлено. Тому PoPT використовує '
+        'локальний файл SQLite; ці дані зберігаються окремо від бази MySQL.',
+        'MySQL/MariaDB está configurado, pero falta el controlador de Python mysql-connector-python. Por eso PoPT '
+        'usa el archivo SQLite local; estos datos quedan separados de la base de datos MySQL.'),
 }
 
 

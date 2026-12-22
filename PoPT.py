@@ -44,10 +44,21 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--dry-run', action='store_true', help="import: only show what would change")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
-    tools.add_argument('--for', dest='pw_for', choices=('prp', 'sys', 'telnet'), default='prp',
-                       help="--set-password: PRP-Admin login (default), SYS login of the CLI or Telnet port login")
+    tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default='prp',
+                       help="--set-password: PRP-Admin login (default), Telnet port login or System-Web login "
+                            "(with --role)")
+    tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
+                       help="--set-password --for web: System-Web role of CALL (default: the role it has)")
+    tools.add_argument('--clear', dest='pw_clear', action='store_true',
+                       help="--set-password CALL --for web --clear: remove role and System-Web password (asks)")
+    tools.add_argument('--yes', dest='pw_yes', action='store_true', help="--clear without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
+    tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
+                       help="add or change a BBS forward partner (AXIP: host and UDP port)")
+    tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
+                       help="switch the System-Web or the BBS-Web on or off (with the next start; local only)")
+    tools.add_argument('--web-port', type=int, metavar='N', default=None, help="--web: listener port (1-65535)")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
@@ -79,6 +90,7 @@ def setup_opts_lost(args, gui: bool, tool: bool) -> list:
 
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
+                or args.bbs_partner or args.web or args.web_port is not None
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -91,11 +103,31 @@ def run_console_tools(args):
                               dry_run=args.dry_run)
         return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
     if args.set_password:
-        from core.console_access import run_set_password
-        return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin)
+        from core.console_access import run_clear_web, run_set_password
+        if args.pw_clear:
+            if args.pw_for != 'web' or args.pw_role is not None:
+                print("--clear only goes with --for web (and without --role)")
+                return 2
+            return run_clear_web(args.set_password, yes=args.pw_yes)
+        return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin,
+                                role=args.pw_role)
     if args.add_port is not None:
         from core.console_port import run_add_port
         return run_add_port(POPT_CFG, args.add_port)
+    if args.bbs_partner:
+        # H4 (DEV-BBS af05449a): local only, the module audits each change
+        try:
+            from bbs.bbs_console_partner import run_bbs_partner
+        except ImportError:
+            print("--bbs-partner is not available in this build")
+            return 2
+        return run_bbs_partner(POPT_CFG, args.bbs_partner)
+    if args.web:
+        from core.console_web import run_web
+        return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port)
+    if args.web_port is not None:
+        print("--web-port only goes with --web sys|bbs on|off")
+        return 2
     if args.status_report:
         from core import console_notify
         return console_notify.run_status_report(POPT_CFG, args.month)

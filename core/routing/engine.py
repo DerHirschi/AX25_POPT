@@ -953,6 +953,7 @@ class RoutingEngine:
         self._guarded('link_fault', self.link_fault.update, self.db.peers, self.get_port, self.db.log_change,
                       bool(self.params.get('link_fault', 0)))
         self.l4.second_tick()
+        self.l4.node_gone_service()
         self.nrr.second_tick()
         self.check.tick()
         self._guarded('status_beacon', self.status_beacon.tick)
@@ -1228,6 +1229,7 @@ class RoutingEngine:
             if not getattr(conn, 'is_incoming_conn', False):
                 self.l3.rtt_now(peer)           # U-6a: our first L3 frame right after the UA
         self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
+        self.history.link_up(peer.call, not getattr(conn, 'is_incoming_conn', False))
 
     def _link_reset(self, conn):
         """SABM on the established interlink (l2tol3 L2MLRESF: reset, then new neighbour)."""
@@ -1284,6 +1286,7 @@ class RoutingEngine:
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
         self.db.log_change('link', f'{peer.call} port {peer.port_id} down{" (" + reason + ")" if reason else ""}')
+        self.history.link_down(peer.call)
 
     # ================================================================ NODES UI
     def send_nodes_ui(self, peer, payload: bytes, to_peer: bool = False):

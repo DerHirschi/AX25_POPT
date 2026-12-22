@@ -16,13 +16,15 @@ log module filters on them. Logger names stay 'PoPT', 'BBS', 'PRP-Admin', 'Logbo
 """
 
 import os
+import re
+import tarfile
 import time
 import logging
 import logging.handlers
 from datetime import datetime
 
 from cfg.constant import DEBUG_LOG, CFG_logging_path, CFG_data_path, CONSOLE_LOG, BBS_DEBUG_LOG
-from cfg.log_files import PrivateFileHandler, PrivateRotatingFileHandler, secure_log_dir
+from cfg.log_files import PrivateFileHandler, PrivateRotatingFileHandler, open_private, secure_log_dir
 
 lg_msg = []
 # Data
@@ -227,20 +229,16 @@ def _is_popt_log_base(base: str) -> bool:
     return any(base.startswith(p) and base[len(p):len(p) + 1].isdigit() for p in LOG_PRUNE_PREFIXES)
 
 
-def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> list:
-    """ Deletes PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) whose last change
-    is older than retention_days. Open log files are kept. Returns the deleted names. """
-    path = path or CFG_logging_path
-    days = normalize_logging_cfg({'retention_days': retention_days})['retention_days'] \
-        if retention_days is not None else LOG_LIMITS['retention_days'][0]
+def _old_log_files(path: str, days: int, now: float = None):
+    """ (names, error): PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) in path whose last change is
+    older than days; files a handler has open are left out """
     limit = (time.time() if now is None else now) - days * 86400
     keep = _open_log_files()
-    deleted = []
     try:
         names = sorted(os.listdir(path))
     except OSError as ex:
-        logger.warning(f'Logs: cannot list {path}: {ex}')
-        return deleted
+        return [], ex
+    old = []
     for name in names:
         base, _sep, suffix = name.partition('.log')
         if not _sep or not _is_popt_log_base(base) or (suffix and not suffix[1:].isdigit()):
@@ -250,13 +248,110 @@ def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> li
         full = os.path.join(path, name)
         try:
             if os.path.isfile(full) and os.path.getmtime(full) < limit:
-                os.remove(full)
-                deleted.append(name)
+                old.append(name)
+        except OSError:     # gone meanwhile: nothing to prune
+            continue
+    return old, None
+
+
+def _retention(retention_days) -> int:
+    return normalize_logging_cfg({'retention_days': retention_days})['retention_days'] \
+        if retention_days is not None else LOG_LIMITS['retention_days'][0]
+
+
+def prune_old_logs(retention_days=None, path: str = '', now: float = None) -> list:
+    """ Deletes PoPT log files (LOG_PRUNE_PREFIXES, *.log and rotated *.log.N) whose last change
+    is older than retention_days. Open log files are kept. Returns the deleted names. """
+    path = path or CFG_logging_path
+    days = _retention(retention_days)
+    names, error = _old_log_files(path, days, now)
+    if error is not None:
+        logger.warning(f'Logs: cannot list {path}: {error}')
+        return []
+    deleted = []
+    for name in names:
+        try:
+            os.remove(os.path.join(path, name))
+            deleted.append(name)
         except OSError as ex:
             logger.warning(f'Logs: cannot delete {name}: {ex}')
     if deleted:
         logger.info(f'Logs: {len(deleted)} log files older than {days} days removed')
     return deleted
+
+
+# ------------------------------------------------------------------ first start after a version change (audit U-4)
+VERSION_MARK = '.popt_version'      # in the log folder: the PoPT version that pruned last
+# set by prune_logs_at_start when it packed files: (count, archive file name) for the monitor note (guiMain)
+UPGRADE_ARCHIVE = None
+
+
+def upgrade_archive_note(lang: int = 0) -> str:
+    """ monitor line after start ('' if this start packed nothing) """
+    if not UPGRADE_ARCHIVE:
+        return ''
+    from fnc.str_fnc import get_strTab
+    return get_strTab('log_upgrade_archived', lang).format(*UPGRADE_ARCHIVE)
+
+
+def _archive_name(path: str, version: str) -> str:
+    safe = re.sub(r'[^0-9A-Za-z._-]', '_', str(version)) or 'unknown'
+    name = f'archiv_{safe}.tar.gz'
+    if os.path.exists(os.path.join(path, name)):
+        name = f'archiv_{safe}_{datetime.now().strftime("%y%m%d-%H%M%S")}.tar.gz'
+    return name
+
+
+def _pack(path: str, names: list, archive: str):
+    """ tar.gz of the named files, owner-only (open_private); a half written archive is removed again """
+    full = os.path.join(path, archive)
+    try:
+        with open_private(full, 'wb') as out:
+            with tarfile.open(fileobj=out, mode='w:gz') as tar:
+                for name in names:
+                    tar.add(os.path.join(path, name), arcname=name, recursive=False)
+    except BaseException:
+        try:
+            os.remove(full)
+        except OSError:     # nothing written or already gone
+            pass
+        raise
+
+
+def prune_logs_at_start(retention_days=None, version: str = '', path: str = '', now: float = None) -> list:
+    """ Once per start (core). On the first start after a version change (VERSION_MARK missing or different) the
+    files the retention would delete are packed into archiv_<version>.tar.gz first - an upgrade from an old PoPT
+    never deletes the log book, BBS or admin log without a copy (audit R42 U-4, decision KOORDINATION>LOGS-27).
+    If packing fails nothing is deleted and the next start tries again. Returns the deleted names. """
+    global UPGRADE_ARCHIVE
+    path = path or CFG_logging_path
+    if not version:
+        from cfg.constant import VER
+        version = VER
+    mark = os.path.join(path, VERSION_MARK)
+    try:
+        with open(mark, encoding='utf-8') as file:
+            last = file.read().strip()
+    except OSError:         # no mark yet: a fresh data folder or a PoPT from before the mark (2.127.11 and older)
+        last = ''
+    if last != version:
+        names, error = _old_log_files(path, _retention(retention_days), now)
+        if error is None and names:
+            archive = _archive_name(path, version)
+            try:
+                _pack(path, names, archive)
+            except Exception as ex:     # disk full, no rights: keep the files, try again at the next start
+                logger.warning(f'Logs: old log files not packed before pruning ({ex!r}), none deleted')
+                return []
+            UPGRADE_ARCHIVE = (len(names), archive)
+            logger.info(f'Logs: first start of {version} (before: {last or "unknown"}): {len(names)} old log files '
+                        f'packed into {archive} before pruning')
+        try:
+            with open_private(mark, 'w', encoding='utf-8') as file:
+                file.write(version + '\n')
+        except OSError as ex:
+            logger.warning(f'Logs: version mark not written: {ex}')
+    return prune_old_logs(retention_days, path, now)
 
 
 def tk_report_callback_exception(exc_type, exc, tb):

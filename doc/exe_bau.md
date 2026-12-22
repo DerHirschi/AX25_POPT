@@ -1,0 +1,79 @@
+# PoPT als ausführbare Datei bauen (PyInstaller / auto-py-to-exe)
+
+Diese Anleitung beschreibt, wie man aus dem PoPT-Ordner ein Programm baut, das ohne installiertes Python
+startet (z. B. `PoPT.exe` unter Windows). Für den normalen Betrieb ist das nicht nötig: `python PoPT.py`
+reicht. Der Bau lohnt sich nur zum Weitergeben an Stationen ohne Python.
+
+## Was das Problem ist
+
+PyInstaller sieht nur Module, die mit `import` geladen werden. PoPT lädt aber manche Teile erst zur Laufzeit
+über ihren Namen aus einer Tabelle: die Node-, Sysop-, MCast- und Box-Oberfläche der CLI, die Bereiche der
+Einstellungsprüfung (`cfg/schema`), die Statistik-Quellen, die Spiele und einige Nachtjobs. Fehlen diese in der
+exe, startet PoPT zwar. Später geht dann aber z. B. die Node-CLI nicht, die Port-Einstellungen melden einen
+Fehler, oder es fehlen Statistiken.
+
+Dazu kommen Dateien, die PoPT zur Laufzeit liest: Hilfe, Bilder und Töne (`data/help`, `data/image`,
+`data/sound`), die Webseiten der Weboberfläche (`web/static`), die mitgelieferten Systemprofile
+(`cfg/sysprofile`) sowie Logo und Icon.
+
+## Die Liste kommt aus dem Code
+
+`tools/exe_hiddenimports.py` sucht im Programmcode alle Textkonstanten, die einen PoPT-Modulnamen nennen, und
+gibt sie als Liste der „hidden imports“ aus. Endet ein Text auf einen Punkt (`'cfg.schema.' + Bereich`),
+kommt das ganze Paket dazu. Das Skript braucht kein PyInstaller, nur Python ab 3.8.
+
+| Aufruf | Ergebnis |
+|---|---|
+| `python tools/exe_hiddenimports.py` | Liste der hidden imports, eine Zeile je Modul |
+| `python tools/exe_hiddenimports.py --datas` | mitzunehmende Dateien und Ordner |
+| `python tools/exe_hiddenimports.py --pyinstaller` | fertige Argumente für den Befehl `pyinstaller` |
+| `python tools/exe_hiddenimports.py --write-local` | `tools/exe/popt_auto_py_to_exe.local.json` mit vollen Pfaden dieses Ordners, zum Import in auto-py-to-exe |
+| `python tools/exe_hiddenimports.py --write` | die mitgelieferte Vorlage `tools/exe/popt_auto_py_to_exe.json` neu schreiben (Entwickler) |
+| `python tools/exe_hiddenimports.py --check` | prüft, ob die Vorlage zum Code passt |
+
+Ein Modul zu viel schadet nicht, eines zu wenig schon. Der Test `tests/test_exe_hiddenimports.py` wacht
+darüber: Er schlägt fehl, wenn eine neue Stelle mit `importlib.import_module` o. ä. dazukommt, die noch nicht
+geprüft ist, oder wenn die Vorlage nicht mehr zum Code passt.
+
+## Bauen mit auto-py-to-exe (Windows)
+
+1. Python 3.8 oder neuer installieren und im PoPT-Ordner die Pakete aus `requirements.txt` einrichten, so wie
+   für den normalen Betrieb. PoPT muss mit `python PoPT.py` laufen, bevor man die exe baut.
+2. `pyinstaller` und `auto-py-to-exe` mit pip installieren.
+3. Im PoPT-Ordner `python tools/exe_hiddenimports.py --write-local` ausführen.
+4. auto-py-to-exe starten, unter „Settings“ die Funktion „Import Config From JSON File“ wählen und
+   `tools/exe/popt_auto_py_to_exe.local.json` laden.
+5. Unter „Settings“ einen Ausgabeordner außerhalb des PoPT-Ordners wählen und „Convert .py to .exe“ drücken.
+
+Die Vorlage stellt Folgendes ein:
+
+- **Ein Ordner statt einer Datei.** PoPT legt seine Daten in `data/` neben dem Programm an. Bei „One File“
+  würde alles in einen Temp-Ordner entpackt und beim Beenden wieder gelöscht.
+- **Mit Konsolenfenster.** Dort stehen die Logzeilen. Schließt man es oder drückt Strg+C, beendet sich PoPT
+  sauber und speichert vorher.
+- **Dateien neben der exe** (`contents_directory` `.`). Diese Einstellung gibt es ab PyInstaller 6. Mit einer
+  älteren Version das Feld in auto-py-to-exe leeren; dort liegen die Dateien ohnehin neben der exe.
+- Icon `favicon.ico`, Name `PoPT`.
+
+## Bauen mit PyInstaller direkt (Windows, Linux, macOS)
+
+Im PoPT-Ordner die Ausgabe von `python tools/exe_hiddenimports.py --pyinstaller` hinter `pyinstaller`
+ausführen. Das Ergebnis liegt in `dist/PoPT/`. Die Ordner `build/` und `dist/` sowie `PoPT.spec` stehen in
+`.gitignore`.
+
+## Nach dem Bau
+
+- Den ganzen Ordner `dist/PoPT/` weitergeben, nicht nur die exe.
+- Die exe arbeitet immer in ihrem eigenen Ordner, auch wenn sie über eine Verknüpfung oder aus einem anderen
+  Ordner gestartet wird. Dort legt sie `data/` an.
+- Der Ordner muss beschreibbar sein. Ist er es nicht (z. B. unter `C:\Program Files`), zeigt PoPT beim Start
+  eine Meldung und beendet sich. Dann den Ordner in einen eigenen Benutzerordner kopieren.
+- Kurztest: starten, Einrichtung durchlaufen, mit einem Port verbinden, in der Node-CLI `H` eingeben, die
+  Statistik öffnen, ein Spiel starten, die Weboberfläche einschalten und ihre Startseite aufrufen. Läuft das,
+  sind die dynamisch geladenen Teile und die Dateien drin.
+- Optionale Pakete (z. B. für Meshtastic, Sprachausgabe oder MySQL) kommen nur in die exe, wenn sie beim Bau
+  installiert waren.
+
+## Grenzen
+
+- Gebaut wird je Betriebssystem auf diesem selbst. Eine Windows-exe entsteht nur unter Windows.

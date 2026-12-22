@@ -227,6 +227,20 @@ def start_hint(form_area: dict):
 
 
 # ---------------------------------------------------------------------- running state (KOORDINATION>WEB-7)
+# System-Web stage A runs on this computer only (web/service.py SYS_LOOPBACK_ONLY): these fields have no effect
+# there and are greyed out with a note (gap audit R42 A29)
+SYS_STAGE_A_FIXED = ('tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')
+
+
+def sys_stage_a() -> bool:
+    """ True while the System-Web is stage A: loopback only, read only, every role sees the same (A27/A29) """
+    try:
+        from web.service import SYS_LOOPBACK_ONLY
+    except ImportError:
+        return False
+    return bool(SYS_LOOPBACK_ONLY)
+
+
 def sys_available() -> bool:
     """ False while the System-Web (W4) is not built: its switch is greyed out with a note. """
     try:

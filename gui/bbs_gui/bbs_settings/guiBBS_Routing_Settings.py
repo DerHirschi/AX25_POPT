@@ -38,6 +38,7 @@ from gui.settings.settings_base import SettingsTab
 from fnc.str_fnc import get_strTab
 
 REFRESH_MS = 2000                   # window state, like the partner tab
+STATE_WRAP = 280                    # px, state line of the window box (U10 sentence wraps)
 WINDOW_FIELDS = tuple(getattr(rm, 'WINDOW_FIELDS', ()))
 
 TEXT_HEIGHT = 2                     # the lists scroll inside; 3 lines made the tab up to 45 px too high (r42, 58d + windows)
@@ -126,7 +127,8 @@ class BBSRoutingSettings(SettingsTab):
             # in the head line right of the call: a row of its own made the tab 21 px too high (UA, 1280x720)
             conn = ttk.Frame(ed)
             conn.grid(row=0, column=0, columnspan=2, sticky='e', pady=(0, 4))
-            self._win_state = ttk.Label(conn)
+            # wraps: the U10 sentence (wait > 24 h) must not widen the tab (fit 1280x720)
+            self._win_state = ttk.Label(conn, wraplength=STATE_WRAP, justify=tk.RIGHT)
             self._win_state.grid(row=0, column=0, sticky='e', padx=(0, 10))
             self._build_window_row(conn, 0, 'conn_window', col=1)
         self._warn_label.grid(row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
@@ -335,12 +337,13 @@ class BBSRoutingSettings(SettingsTab):
         states = self._states()
         st = states.get(self._call) if isinstance(states, dict) else None
         st = st if isinstance(st, dict) else {}
-        wins = st.get('window') if isinstance(st.get('window'), dict) else {}
-        if isinstance(st.get('window_wait'), (int, float)) and st.get('window_wait'):
-            nxt = [t for t in wins.values() if isinstance(t, (int, float)) and t]
-            show_state(label, 'wait', self._get('bbs_window_wait').format(self._when(min(nxt)) if nxt else '?'))
-        else:
+        kind, key, nxt = rm.window_wait_state(st, time.time())
+        if not kind:
             label.configure(text='')
+        elif key == 'bbs_window_old':           # U10: waits longer than 24 h, was only in the BBS log
+            show_state(label, kind, self._get(key).format(self._call))
+        else:
+            show_state(label, kind, self._get(key).format(self._when(nxt) if nxt else '?'))
 
     def _refresh_tick(self):
         self._after_id = None
@@ -586,7 +589,7 @@ class BBSRoutingSettings(SettingsTab):
         if self._after_id is not None:
             try:
                 self.after_cancel(self._after_id)
-            except tk.TclError:
+            except tk.TclError:     # window already gone: nothing left to cancel
                 pass
             self._after_id = None
         self.destroy()

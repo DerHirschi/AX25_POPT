@@ -28,6 +28,22 @@ from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import zeilenumbruch, find_eol
 
 
+def body_text(body: bytes, encoding: str, errors: str = 'ignore') -> str:
+    """ R42 BBS hunt: the text of a mail for the CLI user. It was decoded with the user's encoding (default UTF-8,
+        'ignore'): the umlauts of a CP437/latin-1/cp1252 mail from another box were dropped ('Gre' for 'Grüße').
+        A text that is valid in the user's encoding stays as it was; else the charset is guessed like the
+        subject (bbs_charset.display_text). """
+    body = bytes(body or b'')
+    try:
+        return body.decode(encoding)
+    except (UnicodeDecodeError, LookupError):     # not valid in the user's charset (or unknown name): guess below
+        pass
+    try:
+        return display_text(body)
+    except (UnicodeDecodeError, LookupError):     # display_text ends in latin-1 (never fails); keep the old way
+        return body.decode(encoding, errors)
+
+
 class BoxCLI(DefaultCLI):
     cli_name            = CLI_TYP_BOX  # DON'T CHANGE!
     service_cli         = True
@@ -1650,7 +1666,7 @@ class BoxCLI(DefaultCLI):
         ret += f"{str(self._getTabStr_CLI('message') + ' #').ljust(13)}: {MSGID}\r"
         ret += zeilenumbruch(f"{str(self._getTabStr_CLI('titel')).ljust(13)}: {display_text(subject)}\r\r")
         # U5 (a): a mail stored before F1 has its text in the header column (display only)
-        ret += display_body(header, msg, subject).decode(self._encoding[0], self._encoding[1])
+        ret += body_text(display_body(header, msg, subject), self._encoding[0], self._encoding[1])
         ret += self._getTabStr_CLI('box_msg_foter').format(
             MSGID, display_addr(to_call), display_addr(from_call), display_addr(BID)
         )

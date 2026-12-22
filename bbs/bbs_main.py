@@ -3905,6 +3905,11 @@ class BBS:
     def set_all_pn_msg_notNew(self):
         self._db.bbs_set_all_pn_msg_notNew()
 
+    def set_all_pms_pn_msg_notNew(self):
+        """ U9: 'all read' in the PMS tab: only the PNs that tab shows (to the local sysop calls), not every PN """
+        for call in POPT_CFG.get_stat_CFGs_by_typ(CLI_TYP_SYSOP):
+            self._db.bbs_set_all_pn_msg_notNew_for_call(str(call))
+
     def set_all_pn_msg_notNew_by_call(self, call: str):
         self._db.bbs_set_all_pn_msg_notNew_for_call(call)
 

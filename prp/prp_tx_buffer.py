@@ -73,6 +73,15 @@ class PrpTxBuffer:
                           f"PRP TX: gate check failed ({type(ex).__name__}), PRP frames held back")
             return False
 
+    def _held_back(self, n: int):
+        """ PRP data held back by the closed gate: a real PRP attempt on a stream that is not transparent
+        (Telnet without BINARY). Logged throttled; a plain text session never gets here. """
+        if n <= 0:
+            return
+        self.gate_dropped += n
+        log_throttled(logger, logging.WARNING, ('prp_tx_gate_drop', id(self)),
+                      f"PRP TX: stream not transparent (Telnet without BINARY), {n} bytes of PRP not sent")
+
     def _drop_all_prp(self):
         """ gate closed: every queued PRP frame and a started rest are dropped (the peer drops a cut frame by
         its CRC/timeout); nothing is sent into a stream that is not transparent """
@@ -85,7 +94,7 @@ class PrpTxBuffer:
             dropped += self._tx_buf_prp_Rest.length
             self._tx_buf_prp_Rest.buffer_clear()
         self._clear_rest_meta()
-        self.gate_dropped += dropped
+        self._held_back(dropped)
         return dropped
 
     def write_to_buffer(self, data: tuple, prio=False, is_abort_frame=False):
@@ -93,7 +102,7 @@ class PrpTxBuffer:
         if not self._check_data(data):
             return False
         if not self._gate_open():
-            self.gate_dropped += len(data[1]) if isinstance(data[1], (bytes, bytearray)) else 0
+            self._held_back(len(data[1]) if isinstance(data[1], (bytes, bytearray)) else 0)
             return False
         if prio or is_abort_frame:  # Abort Frames immer PRIO
             # Abort Frames immer an Anfang der Q
@@ -111,7 +120,7 @@ class PrpTxBuffer:
         if not self._check_data(data):
             return False
         if not self._gate_open():
-            self.gate_dropped += len(data[1]) if isinstance(data[1], (bytes, bytearray)) else 0
+            self._held_back(len(data[1]) if isinstance(data[1], (bytes, bytearray)) else 0)
             return False
         if prio or is_abort_frame:
             self._tx_buf_prp_prio_Q.buffer_insert(data)

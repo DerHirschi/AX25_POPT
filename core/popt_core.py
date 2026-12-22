@@ -1,6 +1,7 @@
 from datetime import datetime
 import logging
 import os
+import queue
 import threading
 import time
 
@@ -10,7 +11,7 @@ from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
 from cfg import cfg_notices
 from cfg.popt_config import POPT_CFG
-from cfg.logger_config import logger, prune_old_logs
+from cfg.logger_config import logger, prune_logs_at_start
 from cfg.log_helpers import log_throttled
 from core.connection_manager import ConnectionManager
 from core.ext_process.core_setup import create_ext_process, shutdown_ext_process, start_port_relink
@@ -83,6 +84,18 @@ CORE_PART_SLOTS = (
 )
 
 
+def db_lost_text(state, lang_index=1) -> str:
+    """ L2: text for a database lost in operation (DEV-DB string key db_lost_msg, 11 languages); English
+        fallback with a DB layer/string table without it """
+    reason = str((state or {}).get('reason', '') or '?')
+    from fnc.str_fnc import get_strTab
+    text = get_strTab('db_lost_msg', lang_index, warning=False)
+    if not text or text == 'db_lost_msg' or '{}' not in text:
+        text = 'Database lost ({}): BBS mails, APRS data and statistics are no longer stored. ' \
+               'Please check the database and restart PoPT.'
+    return text.format(reason)
+
+
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
@@ -98,8 +111,9 @@ class PoPTCore(object):
         for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
             setattr(self, name, None)
         self._gui_app       = bool(gui_app)
-        # log files older than the retention time (config key log_cfg) – once per start
-        prune_old_logs(POPT_CFG.get_logging_cfg().get('retention_days'))
+        # log files older than the retention time (config key log_cfg) – once per start; after a version change
+        # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
+        prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
         ###########################
         # Init SQL-DB
         logger.info("PH: Database Init")
@@ -109,6 +123,12 @@ class PoPTCore(object):
         except SQLConnectionError:
             logger.error("PH: Database Init Error !! Can't start PoPT !")
             raise                       # PoPT.py shows it (L1)
+        # L2 (DB>CORE-17): DEV-DB tells once when the database is lost in operation; the listener runs under the
+        # DB lock in the thread that met the loss -> only queue it, the core tasker shows it (db_state_task)
+        self._db_lost_q = queue.SimpleQueue()
+        add_listener = getattr(self._db, 'add_state_listener', None)
+        if callable(add_listener):
+            add_listener(self._db_lost_q.put)
         # Statistics hub (core/statistics): providers load lazily, thread starts on first use
         self._statistics = StatisticsHub(self)
         ###########################
@@ -523,6 +543,26 @@ class PoPTCore(object):
             logger.error(f"PH: net inventory start failed: {ex!r}", exc_info=True)
             return None
 
+    def reload_net_inventory(self):
+        """ B7: the settings page saved 'net_inventory' - start, stop or restart it in the background (stopping
+        writes the last sightings; never in the Tk thread) """
+        def run():
+            try:
+                from core.net_inventory.runtime import restart_net_inventory
+                self._net_inventory = restart_net_inventory(self, self._net_inventory, self._shutdown)
+            except Exception as ex:
+                logger.error(f"PH: net inventory reload failed: {ex!r}", exc_info=True)
+        thread = threading.Thread(target=run, name='NetInventoryReload', daemon=True)
+        thread.start()
+        return thread
+
+    def net_inventory_running(self) -> bool:
+        inv = self._net_inventory
+        try:
+            return bool(inv is not None and inv.summary().get('running'))
+        except Exception:       # diagnosis only: an inventory that cannot say counts as not running
+            return False
+
     def init_aprs_ais(self, aprs_obj=None):
         """ TODO self.sysmsg_to_gui( bla + StringTab ) """
         logger.info("PH: APRS-AIS Init")
@@ -698,6 +738,39 @@ class PoPTCore(object):
     def db_nightjob_task(self):
         """ 30 Sec Task: starts the nightly DB backup/check when due (worker thread) """
         self._db_nightjob.task()
+
+    def db_state_task(self):
+        """ Core tasker (1 s), L2: a database lost in operation -> system line in the monitor, notification
+            'database'/'db_lost' (category of DEV-Plan-Headless; a hub without it drops it) and one ERROR line """
+        q = getattr(self, '_db_lost_q', None)
+        while q is not None:
+            try:
+                state = q.get_nowait()
+            except queue.Empty:
+                return
+            text = db_lost_text(state, POPT_CFG.get_guiCFG_language())
+            logger.error(f"PH: {text}")
+            try:
+                self.api.sysmsg_to_gui(text)
+            except Exception as ex:     # the monitor may be gone (GUI closing); the log line stays
+                logger.debug(f"PH: db lost sysmsg: {ex!r}")
+            from core import notify
+            # one category 'database' for all DB cases (L2 here, L18 db_none/db_fallback/conn_hist_cut by
+            # DEV-Statistik): one switch for the user; the key tells the case
+            notify.publish('database', text, detail=f"{(state or {}).get('backend', '') or '?'}: "
+                                                    f"{(state or {}).get('reason', '') or ''}", key='db_lost')
+
+    def get_db_state(self):
+        """ L2: {'ok', 'backend', 'lost_since', 'reason', 'dropped'} of DEV-DB (any thread, no DB access), or
+            None with a DB layer without it. For status block / plan view / web """
+        fnc = getattr(getattr(self, '_db', None), 'db_state', None)
+        if not callable(fnc):
+            return None
+        try:
+            return dict(fnc())
+        except Exception as ex:
+            logger.debug(f"PH: db_state: {ex!r}")
+            return None
 
     def get_db_nightjob(self):
         """ get_status(), add_listener(cb) - see core/db_nightjob.py """

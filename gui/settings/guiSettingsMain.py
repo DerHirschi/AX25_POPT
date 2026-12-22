@@ -18,6 +18,7 @@ from gui.settings.guiDBSettings import DBSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
+from gui.settings import gpio_model
 from gui.settings.guiGeneralSettings import GeneralSettings
 from gui.settings.guiMCastSettings import MulticastSettings
 from gui.settings.guiPortSettings import PortSettingsWin
@@ -29,6 +30,7 @@ from gui.settings.guiWebSettings import WebSettings
 from gui.settings.guiNotifySettings import NotifySettings
 from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
+from gui.settings.guiNetInventorySettings import NetInventorySettings
 from cfg.settings_page import settings_page, page_to_store
 from gui.settings import settings_nav
 
@@ -86,6 +88,7 @@ class SettingsMain(tk.Toplevel):
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
             'db_settings'       : DBSettings,           # DEV-DB R42 U2 (database, nightly job), local only
+            'net_inventory_settings': NetInventorySettings,   # DEV-UserDB, PRIO 63 (Lücken-Audit B7)
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire
@@ -93,8 +96,8 @@ class SettingsMain(tk.Toplevel):
             self._win_tab.update({
                 '1-Wire'        : OneWireSettings
             })
-        # GPIO
-        if self.get_GPIOfmPH():
+        # GPIO (L22: also without a device when pins are set up: the tab then says why GPIO is off)
+        if gpio_model.show_tab(self.get_GPIOfmPH(), POPT_CFG.get_gpio_cfg()):
             self._win_tab.update({
                 'GPIO'          : GPIOSettings
             })

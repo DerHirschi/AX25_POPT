@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- CLI wie TNN für unbekannte Stationen (Stufe guest): TIME, STAT, TALK, CQ und BEACON gehen jetzt auch für Gäste,
+  bestehende Konfigurationen bekommen sie einmalig dazu (vom Sysop entfernte Befehle bleiben entfernt). "S" ist
+  STAT und öffnet nie mehr den SYS-Login; SYS geht ab SY.
 - Sicherheit (für Entwickler): audit_offline schreibt einen Audit-Eintrag auch ohne laufendes PoPT, gedacht für
   Konsolen-Werkzeuge wie das Setzen eines Passworts ohne GUI. Format und Datei sind dieselben wie beim laufenden
   System, nur für den Besitzer lesbar.
@@ -20,6 +23,10 @@ Neu:
   und Acks auf Funk (leer = direkt) und ein eigener Pfad je Port, Reply-Acks an/aus, der Bulletin-Alarm (an/aus,
   Wiederholung, auch für APRS-IS) und die gemeldeten Bulletin-Gruppen. Bisher ging das nur per Import. Die Werte
   ab Werk bleiben; ungültige Eingaben melden sich und ändern nichts.
+- exe-Bau: Neue Bauvorlage für PyInstaller und auto-py-to-exe (tools/exe/popt_auto_py_to_exe.json) mit allen zur
+  Laufzeit per Name geladenen Modulen (CLI-Oberflächen, Einstellungsbereiche, Statistik-Quellen, Spiele) und den
+  nötigen Dateien (Hilfe, Bilder, Töne, web/static, cfg/sysprofile). Die Liste erzeugt tools/exe_hiddenimports.py aus
+  dem Code; Anleitung in doc/exe_bau.md.
 - System-Web: Eine Sitzung, die vor dem Einschalten der Fernsteuerungssperre offen war, endet sofort und gilt
   auch nach dem Entsperren nicht mehr; neu anmelden. Bisher bekam sie während der Sperre nur 403 und war danach
   wieder gültig.
@@ -119,6 +126,8 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI SCHED zeigt in der ersten Zeile, wenn der ganze Planer angehalten ist. SCHED PAUSE (Recht sched_admin)
+  hält das Senden des Planers an, SCHED RESUME lässt ihn weiterlaufen; beides steht im Sicherheits-Audit.
 - CLI wie TNN: CON ist CONNECT (CONV ab 4 Buchstaben). BYE gilt erst ab BY, ein einzelnes B trennt nicht mehr
   (häufiger Tippfehler bei BE...). Der Node antwortet auf einen unbekannten Befehl mit „Ungültiger Befehl.
   Versuche HELP.“ wie TNN; eine eigene Datei <Call>.utx geht weiter vor.
@@ -2052,7 +2061,52 @@ Neu:
   mit Rufzeichen (aktiv ●, still ○, fest eingetragen ■). Ein Klick zeigt die Werte und wann die Station zuletzt
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
+- Routen-Audit, Unterreiter „Nachbarn: Verdacht“ (NET/ROM): bekommt jetzt Daten. Je Nachbar zählt das Routing
+  Verbindungsversuche (davon ohne Erfolg), Link-Aufbauten und -Abbrüche, Flaps (Wiederaufbau binnen 10 min nach
+  einem Abbruch, auch das Stundenmaximum), Echo (Ziele, die ein NODES-Nachbar zurückmeldet, obwohl sein bester
+  Weg dorthin über uns läuft; INP-Nachbarn melden das nicht) und Ping-Pong (Ziele, deren bester Weg binnen einer
+  Stunde mindestens dreimal zwischen denselben zwei Nachbarn wechselt). Gezählt wird ab diesem Stand; ältere
+  Stunden der Routing-Historie haben diese Zähler nicht. P11 bleibt leer, bis die Echo-Sperre gebaut ist.
+- NET/ROM-Verbindungen zu einem verlorenen Knoten: Fällt der Zielknoten einer Verbindung aus der Knotenliste
+  (Linkabbruch, Abmeldung durch den Nachbarn, Veralterung, vom Sysop gelöscht) und kommt nicht innerhalb der
+  neuen Frist zurück, endet die Verbindung mit „*** Failure with <call> (NET/ROM): node unreachable“. Bisher lief
+  sie nach einem Linkabbruch weiter und scheiterte erst nach rund 2 min an den L4-Wiederholungen, obwohl die
+  Gegenstelle (TheNetNode) sie längst verworfen hatte. Frist unter Routing › Konfiguration › Parameter
+  „L4: Frist Knoten weg“, Vorgabe 60 s, 0 = aus. Eine Verbindung im Abbau endet sofort.
+
 Fixes:
+- Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
+  Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
+  gingen still verloren.
+- BBS-Umlaute: Titel aus Windows-Programmen (cp1252, z. B. mit €) wurden als DOS-Zeichen gezeigt („Ç … ⁿ“). Ein
+  auf 80 Bytes gekürzter UTF-8-Titel (B1-Forward) zeigte alle Umlaute falsch („Ã¼“); jetzt wird an der
+  Zeichengrenze gekürzt, und gekürzte Titel fremder Boxen werden richtig angezeigt.
+- BBS-Konsole (Lesen mit R): Mails anderer Boxen in CP437, latin-1 oder cp1252 verloren beim Lesen mit
+  UTF-8-Terminal ihre Umlaute („Gre“ statt „Grüße“). Jetzt wird der Zeichensatz erkannt wie beim Titel.
+- „--bbs-partner“: Der Eintrag im Sicherheitsprotokoll ging an der Konsole verloren; er wird jetzt direkt ins
+  Protokollarchiv geschrieben.
+- Nachrichtencenter: „Alle als gelesen markieren“ (Menü Bearbeiten) war abgeschaltet und tat nichts. Jetzt gilt
+  es für den gezeigten Reiter. Im PMS-Reiter betrifft es nur die PNs an die eigenen Sysop-Rufzeichen.
+- BBS-Routing: Wartet Post länger als 24 h auf ihr Forward-Zeitfenster, steht das jetzt rot im Routing-Reiter
+  des Partners (vorher nur englisch im BBS-Log).
+- Ohne GUI: PoPT.py --set-password CALL --for web --role admin|operator|viewer setzt jetzt Rolle und eigenes
+  Passwort für System-Web. Das geht denselben Weg wie das Rechte-Fenster der User-DB (Hash, Audit-Zeile auch
+  ohne laufendes PoPT). --clear entfernt Rolle und Passwort, nur mit --yes oder nach Rückfrage am Terminal.
+  --for sys wurde aus Optionen und Hilfe genommen: Es schlug immer fehl, solange PRP- und SYS-Passwort ein
+  Feld sind (N50); bis dahin gilt --for prp.
+- Update von einer älteren Version: Der erste Start löschte Logbuch, BBS- und Admin-Log älter als 30 Tage ohne
+  Sicherung. Jetzt packt PoPT beim ersten Start nach einem Versionswechsel diese Dateien vorher in
+  data/logs/archiv_<Version>.tar.gz (nur für den Besitzer lesbar) und sagt das im Monitor und im Log. Danach
+  wird wie bisher aufgeräumt. Lässt sich das Archiv nicht schreiben, wird nichts gelöscht.
+- Logs bei voller Platte: Für jede nicht geschriebene Logzeile kam ein Traceback von 14 Zeilen auf die Konsole.
+  Jetzt steht dort höchstens einmal pro Minute und Logdatei eine kurze Zeile mit Grund und Zahl der verlorenen
+  Zeilen. Ist wieder Platz, schreibt PoPT normal weiter.
+- Logs, Einstellung „Anzahl Dateien“ = 1: Das Hauptlog wuchs über die eingestellte Größe hinaus ohne Grenze und
+  wurde für jede Zeile neu geöffnet. Jetzt beginnt die Datei an der Größengrenze neu, mit einer Hinweiszeile.
+- Logs unter Windows: Hielt ein anderes Programm (Editor, Virenscanner, Sicherung, zweites PoPT) eine Logdatei
+  offen, scheiterte das Umbenennen beim Rotieren. Danach gingen alle weiteren Logzeilen verloren, und jede brachte
+  einen Traceback auf der Konsole. Jetzt schreibt PoPT in die bisherige Datei weiter, vermerkt das dort einmal
+  (höchstens alle 15 min) und versucht das Rotieren nach einer Minute erneut.
 - macOS: is_windows() hielt macOS für Windows ('darwin' enthält 'win'). Dadurch fehlte headless SIGHUP, und
   PoPT versuchte, den Windows-Konsolen-Handler zu setzen. Das Start-Log nennt jetzt das richtige System.
 - exe: Die fertige exe arbeitet jetzt immer in ihrem eigenen Ordner, egal von wo sie gestartet wird (vorher

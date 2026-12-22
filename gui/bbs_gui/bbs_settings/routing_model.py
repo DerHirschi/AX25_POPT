@@ -140,6 +140,21 @@ def field_states(form: dict) -> dict:
     return states
 
 
+def window_wait_state(state: dict, now: float) -> tuple:
+    """ -> (kind, string key, next opening epoch or None) for the state line of the window box, ('', '', None) if no
+        mail waits. state: one entry of BBS.get_partner_states(). U10 (Lücken-Audit R42): a wait of more than
+        OLD_WARN_H was only an English line in the BBS log; now it shows here as 'bbs_window_old' (kind 'down'). """
+    state = state if isinstance(state, dict) else {}
+    since = state.get('window_wait')
+    if not isinstance(since, (int, float)) or isinstance(since, bool) or not since:
+        return '', '', None
+    wins = state.get('window') if isinstance(state.get('window'), dict) else {}
+    nxt = [t for t in wins.values() if isinstance(t, (int, float)) and not isinstance(t, bool) and t]
+    if now - since >= fwd_window.OLD_WARN_H * 3600:
+        return 'down', 'bbs_window_old', min(nxt) if nxt else None
+    return 'wait', 'bbs_window_wait', min(nxt) if nxt else None
+
+
 def windows_from_cfg(pms_cfg: dict, call: str) -> dict:
     """ Block A: {conn_window/pn_window/bl_window: normalized window} of one partner, missing = always """
     return fwd_window.partner_windows(_partners(pms_cfg).get(_key(call)) or {})

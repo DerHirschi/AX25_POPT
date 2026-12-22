@@ -1,6 +1,7 @@
 """ PRIO 42 scaffold: web users in the converse (web/conv_hub.py) with the real LocalConverse, no network. """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
+import json
 import logging
 import threading
 import time
@@ -135,6 +136,44 @@ class TestHub(unittest.TestCase):
         self.assertEqual(self.hub.join('s2', 'MD2XYZ', '192.0.2.2'), JOIN_DENIED)       # security says no
         off = ConvHub(lambda: None, self.accounts, self.sec)
         self.assertEqual(off.join('s3', 'MD2XYZ', '192.0.2.2'), JOIN_OFF)
+
+    def test_waiting_polls_leave_connections_free(self):
+        """ Hunt R42 W-H11: a waiting poll holds a connection - at most half of max_conn wait, and per IP two
+        less than max_conn_ip; the others answer at once (the page asks again after 2 s). """
+        hub = ConvHub(lambda: self.conv, self.accounts, self.sec, poll_wait=1.5)
+        self.addCleanup(hub.close_all)
+        hub.set_wait_limits(max_conn=4, max_conn_ip=3)
+        self.assertEqual((hub.max_wait, hub.max_wait_ip), (2, 1))
+        self.assertEqual(hub.join('s1', 'MD1ABC', '192.0.2.1'), JOIN_OK)
+        self.assertEqual(hub.join('s2', 'MD2XYZ', '192.0.2.2'), JOIN_OK)
+
+        def seen(handle):                               # the welcome lines: nothing new after them
+            lines, _ = hub.poll(handle, 0, '192.0.2.9')
+            return lines[-1][0] if lines else 0
+        a1, a2 = seen('s1'), seen('s2')
+        started = threading.Event()
+
+        def long_poll():
+            started.set()
+            hub.poll('s1', a1, '192.0.2.1')
+        t = threading.Thread(target=long_poll, daemon=True)
+        t.start()
+        started.wait(1)
+        time.sleep(0.2)
+        t0 = time.monotonic()
+        hub.poll('s1', a1, '192.0.2.1')                 # same IP: its one waiting slot is taken -> at once
+        self.assertLess(time.monotonic() - t0, 0.5)
+        t1 = time.monotonic()
+        hub.poll('s2', a2, '192.0.2.2')                 # other IP, second of 2 slots: waits
+        self.assertGreater(time.monotonic() - t1, 1.0)
+        t.join(3)
+        hub.set_wait_limits(max_conn=16, max_conn_ip=1)
+        self.assertEqual((hub.max_wait, hub.max_wait_ip), (8, 0))
+        t2 = time.monotonic()
+        hub.poll('s2', a2, '192.0.2.2')                 # one connection per IP: polls never wait
+        self.assertLess(time.monotonic() - t2, 0.5)
+        self.assertEqual(hub._waiting, 0)
+        self.assertEqual(hub._waiting_ip, {})
 
     def test_full(self):
         hub = ConvHub(lambda: self.conv, self.accounts, self.sec, max_users=1)
@@ -296,7 +335,9 @@ class TestConvHttp(unittest.TestCase):
     def test_join_say_poll_leave(self):
         cookie, csrf = self.login()
         self.assertEqual(self.req('POST', '/api/conv/join', {'channel': 0}, cookie, csrf)[0], 200)
-        self.assertEqual(self.req('POST', '/api/conv/join', {}, cookie, csrf)[1]['key'], JOIN_TWICE)
+        # hunt R42 W-H3: the same session again (page reloaded, second tab): resumed, still one member
+        self.assertEqual(self.req('POST', '/api/conv/join', {}, cookie, csrf)[1], {'ok': True, 'resumed': True})
+        self.assertEqual(len(self.conv.user_rows()), 1)
         status, data, _ = self.req('POST', '/api/conv/say', {'line': '/who'}, cookie, csrf)
         self.assertEqual(status, 200)
         status, data, _ = self.req('GET', '/api/conv/poll?after=0', cookie=cookie)
@@ -306,6 +347,19 @@ class TestConvHttp(unittest.TestCase):
         self.assertEqual(self.req('POST', '/api/conv/leave', {}, cookie, csrf)[0], 200)
         self.assertEqual(self.conv.user_rows(), [])
         self.assertEqual(self.req('POST', '/api/conv/say', {'line': 'x'}, cookie, csrf)[0], 409)
+
+    def test_odd_channel_values_no_500(self):
+        """ Hunt R42 W-H6: 1e400 is valid JSON and int() of it raises OverflowError - channel 0, never a 500. """
+        cookie, csrf = self.login()
+        for raw in (b'{"channel": 1e400}', b'{"channel": -1e400}', b'{"channel": "x"}', b'[1, 2]', b'{"channel": null}'):
+            headers = {'Host': self.host, 'Content-Type': 'application/json', 'Cookie': cookie, 'X-CSRF': csrf}
+            self.c.request('POST', '/api/conv/join', body=raw, headers=headers)
+            r = self.c.getresponse()
+            body = json.loads(r.read())
+            self.assertEqual(r.status, 200, raw)
+            self.assertTrue(body['ok'], raw)
+            self.req('POST', '/api/conv/leave', {}, cookie, csrf)
+        self.assertEqual(self.conv.user_rows(), [])
 
     def test_web_session_end_leaves_converse(self):
         """ Logout, expiry, password change, drop_user: out of the converse within a tick, not after 10 min. """
@@ -399,6 +453,19 @@ class TestConvHttp(unittest.TestCase):
         status, data = self.req('POST', '/api/conv/say', {'line': 'a\n\nb\nc'}, cookie, csrf)[:2]
         self.assertEqual((status, data['sent']), (200, 3))
         self.assertEqual(sent, [b'a', b'b', b'c'])
+
+    def test_say_long_line_refused_not_cut(self):
+        """ KOORDINATION>WEB-10 S14 (spec web_json_api 2.5): a line over LINE_MAX characters -> 400 conv_lines,
+        nothing is sent (was: cut to 250 and sent with 200). Exactly LINE_MAX is fine. """
+        from web.conv_hub import LINE_MAX
+        cookie, csrf, sent = self.joined_counting()
+        for line in ('x' * (LINE_MAX + 1), 'x' * 600, 'kurz\n' + 'y' * (LINE_MAX + 1), 'z' * 756):
+            status, data = self.req('POST', '/api/conv/say', {'line': line}, cookie, csrf)[:2]
+            self.assertEqual(status, 400, len(line))
+            self.assertEqual(sent, [], len(line))
+        status, data = self.req('POST', '/api/conv/say', {'line': 'w' * LINE_MAX}, cookie, csrf)[:2]
+        self.assertEqual((status, data['sent']), (200, 1))
+        self.assertEqual(sent, [b'w' * LINE_MAX])
 
     def test_say_rate_counts_lines(self):
         cookie, csrf, sent = self.joined_counting()

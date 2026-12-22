@@ -11,7 +11,7 @@ from .tf_text import (
     INVALID_CALLSIGN, NO_SOURCE_CALL, CHANNEL_NOT_CONNECTED, CHANNEL_ALREADY, STATION_ALREADY,
     NOT_WHILE_CONNECTED, LINE_IGNORED, MESSAGE_TOO_LONG, NO_MESSAGE, path_text, stamp_text, ctrl_text,
 )
-from .tfparse import Cursor, TRUE, FALSE, ERROR, call_base
+from .tfparse import Cursor, TRUE, ERROR, call_base, ascii_upper
 
 UTEXT_MAX = 72
 MON_FILTER_MAX = 8
@@ -135,7 +135,7 @@ class TFCommands:
         if not cur.skip_spaces():
             return ok()
         byte = cur.take()
-        letter = chr(byte).upper()
+        letter = ascii_upper(byte)
         cur.skip_spaces()
         if not ('@' <= letter <= 'Z'):
             return err(INVALID_COMMAND + ctrl_text(byte))
@@ -371,7 +371,7 @@ class TFCommands:
         mode_n = False
         bad = False
         while cur.left() and not bad:
-            char = chr(cur.take()).upper()
+            char = ascii_upper(cur.take())
             if char in ' ,':
                 continue
             if char == 'N':
@@ -487,7 +487,7 @@ class TFCommands:
         if not cur.left():
             return ok()
         byte = cur.take()
-        letter = chr(byte).upper()
+        letter = ascii_upper(byte)
         cur.skip_spaces()
         if letter == 'B':
             used = sum(c.queue.byte_count() for c in self.table.channels)

@@ -197,8 +197,25 @@ class TestSend(Base):
     def test_needs_csrf_and_login(self):
         cookie, _csrf = self.who
         self.assertEqual(self.req('POST', '/api/mail/send', self.mail_body(), cookie)[0], 403)
-        self.assertEqual(self.req('POST', '/api/mail/send', self.mail_body())[0], 403)
+        # not logged in: 401 before the CSRF check (hunt R42 W-H1) - nothing sent either way
+        self.assertEqual(self.req('POST', '/api/mail/send', self.mail_body())[0], 401)
         self.assertEqual(self.bbs.sent, [])
+
+
+class TestWideControls(Base):
+    """ SECURITY>WEB-23 N1: C1 controls and bidi overrides/isolates are control characters as well """
+    def setUp(self):
+        super().setUp()
+        self.who = self.login()
+
+    def test_c1_and_bidi_refused(self):
+        for bad in ('\x85', '\x9b', '\u202e', '\u202a', '\u2066', '\u2069'):
+            status, data = self.post('/api/mail/send', self.mail_body(subject='Treffen' + bad))[:2]
+            self.assertEqual((status, data['key']), (400, 'bbs_err_subject_ctrl'), repr(bad))
+            status, data = self.post('/api/mail/send', self.mail_body(text='Hallo' + bad + '\nZeile 2'))[:2]
+            self.assertEqual((status, data['key']), (400, 'bbs_err_text_ctrl'), repr(bad))
+        self.assertEqual(self.bbs.sent, [])
+        self.assertEqual(self.post('/api/mail/send', self.mail_body(subject='Grüße ä', text='a\tb\r\nc'))[0], 200)
 
 
 class TestSoll(Base):

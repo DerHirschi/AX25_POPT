@@ -231,6 +231,8 @@ class CliCmdSched(CliModulBase):
             return self._cmd_h(planner, rest)
         if sub == 'I' and len(rest) == 1:
             return self._detail(planner, rest[0])
+        if sub in ('PAUSE', 'RESUME') and not rest:
+            return self._pause_all(planner, sub == 'PAUSE')
         if sub in ('T', 'S', 'R'):
             if not self._admin():
                 log_throttled(logger, logging.WARNING, ('sched_denied', self._call(), sub),
@@ -283,11 +285,56 @@ class CliCmdSched(CliModulBase):
                          f'{_cut(result, 11):<11} {reason}')
         return self._out(lines)
 
+    def _paused_line(self, planner) -> list:
+        """ B5: [' # Planner paused (by gui).'] while the whole planner is paused, [] otherwise / old core """
+        try:
+            if getattr(planner, 'is_paused_all', lambda: False)() is True:
+                by = getattr(planner, 'paused_by', lambda: '')() or '?'
+                return [' # ' + _cut(self._t('cli_sched_paused', _cut(by, 20)), 76)]
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('sched_paused', type(ex).__name__),
+                          f'{self._logTag}SCHED pause state: {type(ex).__name__}')
+        return []
+
+    def _pause_all(self, planner, pause: bool) -> str:
+        """ SCHED PAUSE / SCHED RESUME (B5): sched_admin (sysop_right, remote lock, fail closed); the core
+            decides and may answer remote_forbidden (older cores: only at the station) """
+        if not self._admin():
+            log_throttled(logger, logging.WARNING, ('sched_denied', self._call(), 'PAUSE'),
+                          f'{self._logTag}SCHED PAUSE/RESUME refused for {self._call() or "?"}: no {RIGHT_ADMIN}')
+            return self._msg('cli_sched_right', RIGHT_ADMIN)
+        fnc = getattr(planner, 'pause_all' if pause else 'resume_all', None)
+        if not callable(fnc):
+            return self._msg('cli_sched_pause_none')
+        try:
+            ok, reason = fnc(by=self._by())
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('sched_pause', type(ex).__name__),
+                          f'{self._logTag}SCHED PAUSE/RESUME failed: {type(ex).__name__}')
+            return self._msg('cli_sched_pause_none')
+        if not ok:
+            if reason == 'remote_forbidden':
+                return self._msg('cli_sched_pause_local')
+            return self._msg('cli_sched_pause_err', _cut(reason, 30))
+        logger.info(f'{self._logTag}SCHED {"PAUSE" if pause else "RESUME"} by {self._call()}')
+        self._audit('pause' if pause else 'resume')
+        return self._msg('cli_sched_all_paused' if pause else 'cli_sched_all_resumed')
+
+    def _audit(self, action: str):
+        """ SECURITY>SCHEDULER-3 (via SCHEDULER>CLI-11): pause/resume of the whole planner into the audit;
+            never raises """
+        try:
+            from core.security import get_security
+            get_security().audit('scheduler', action, call=self._call())
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('sched_audit', type(ex).__name__),
+                          f'{self._logTag}SCHED audit {action}: {type(ex).__name__}')
+
     def _upcoming(self, planner, n: int, kinds) -> str:
         now = self._now(planner)
         entries = planner.upcoming(n, kinds=kinds, now=now, include_disabled=True)
         self._last = [e['eid'] for e in entries]
-        lines = [' # ' + self._t('pl_upcoming')]
+        lines = self._paused_line(planner) + [' # ' + self._t('pl_upcoming')]
         if not entries:
             return self._out(lines + [' ' + self._t('cli_sched_empty')])
         lines.append(f"{'Nr':>3} {_cut(self._t('pl_col_time'), 12):<12} {_cut(self._t('pl_col_in'), 11):<11} "

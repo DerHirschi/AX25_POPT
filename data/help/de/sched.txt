@@ -7,6 +7,7 @@
 @syntax SCHED T <Nr> [J|N]
 @syntax SCHED S <Nr> [<n>H|<n>D|MORGEN]
 @syntax SCHED R <Nr>
+@syntax SCHED PAUSE|RESUME
 @see AUDIT
 Zeigt die geplanten Aufgaben des Planers: Baken, APRS-Baken, Forward,
 AutoMail, Regeln und Jobs. Dieselbe Liste wie im GUI-Fenster Planer.
@@ -23,7 +24,12 @@ SCHED T löst sie aus der CLI nie aus.
 SCHED S <Nr> setzt aus: ohne Dauer bis auf Weiteres, sonst 1H bis 168H,
 1D bis 30D oder MORGEN (bis Mitternacht). SCHED R <Nr> setzt fort.
 Aussetzen gilt nur bis zum Neustart von PoPT.
+SCHED PAUSE hält das Senden des ganzen Planers an, SCHED RESUME lässt ihn
+weiterlaufen (Recht sched_admin; ein Neustart beendet die Pause auch). Ist
+er angehalten, zeigt SCHED es in der ersten Zeile.
 Lesen braucht das Recht sched_view, T, S und R das Recht sched_admin.
 Nach dem SYS-Login geht beides.
+Sommerzeit: Eine Uhrzeit, die es beim Umstellen nicht gibt (02:30), läuft
+einmal um 03:00. In der doppelten Stunde im Herbst läuft sie nur einmal.
 Beispiel:
   SCHED H 20 BAKE ERR

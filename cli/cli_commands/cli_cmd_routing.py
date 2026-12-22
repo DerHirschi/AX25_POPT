@@ -67,6 +67,9 @@ class CliCmdRouting(CliModulBase):
         CliCmd('LINKS',    1, 'cmd_links',    short='Links (Sysop: L +/- TYP PORT ALIAS:CALL [Digis])',
                area='routing'),
         CliCmd('PARMS',    2, 'cmd_parms',    short='Routing Parameters (Sysop: PA <nr> <value>)', area='routing'),
+        # TNN B H2 (agreed with DEV-NetRom): TNN's name PARAMETER from PARA on; hidden, PA/PAR stay PARMS
+        CliCmd('PARAMETER', 4, 'cmd_parms',  short='Routing Parameters', area='routing', hidden=True,
+               help_key='parms'),
         CliCmd('L4PARMS',  2, 'cmd_l4parms',  short='L4 / N- Parameters (Sysop: L4 <nr> <value>)', area='routing'),
         CliCmd('L3MHEARD', 2, 'cmd_l3heard',  short='L3 MHeard (heard NET/ROM nodes)', area='routing'),
         CliCmd('ROUTING',  5, 'cmd_routing',  short='Routing status / circuits / log (PoPT)', area='routing',

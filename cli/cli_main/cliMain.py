@@ -146,6 +146,10 @@ def _cmd_words(line: bytes) -> list:
         'C  MD3XYZ' and 'C<TAB>MD3XYZ' are 'C MD3XYZ'. Free text is read from raw_input, never from here. """
     return [w for w in line.replace(b'\t', b' ').split(b' ') if w]
 
+# commands never reached by a shorter input than this (Audit T1: 'S' never opens the SYS login)
+MIN_PREFIX = {'SYS': 2}
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -437,9 +441,15 @@ class DefaultCLI(object):
         return len(hits) == 1 and hits[0] in self.CONV_CMDS
 
     def resolve(self, inp: str, cmds) -> list:
-        """ Commands matching the input (registry.resolve_cmd, hidden commands only in full). """
-        return resolve_cmd(inp, cmds, lambda c: self._command_set[c][0],
+        """ Commands matching the input (registry.resolve_cmd, hidden commands only in full).
+            The login (SYS) is never reached by one letter: 'S' is STAT in TNN, and where STAT is not
+            allowed (guest, removed by the sysop) 'S' must not open a login prompt (Audit T1). """
+        hits = resolve_cmd(inp, cmds, lambda c: self._command_set[c][0],
                            lambda c: bool(getattr(self._cmd_meta.get(c), 'hidden', False)))
+        kept = [c for c in hits if len(inp) >= MIN_PREFIX.get(c, 1)]
+        if len(kept) == 1 and len(hits) > 1:
+            return []           # 'S' was SYS or SEC: dropping SYS must not make SEC unique
+        return kept
 
     @property
     def cmd_meta(self):

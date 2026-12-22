@@ -130,8 +130,9 @@ class SessionStore:
             self._sessions[sess.sid_hash] = sess
         return token, sess
 
-    def get(self, token):
-        """ Session of a cookie value (touches it), None if unknown or expired. """
+    def get(self, token, touch: bool = True):
+        """ Session of a cookie value, None if unknown or expired. touch: counts as activity (idle timeout);
+        False for the background polls of the pages (hunt R42 W-H4). """
         if not isinstance(token, str) or not token or len(token) > 128:
             return None
         key = _digest(token)
@@ -143,7 +144,8 @@ class SessionStore:
             if self._expired(sess, now):
                 del self._sessions[key]
                 return None
-            sess.last_seen = now
+            if touch:
+                sess.last_seen = now
             return sess
 
     def rotate(self, token, user: str, role: str, ip: str = ''):

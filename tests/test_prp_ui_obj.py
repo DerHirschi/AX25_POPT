@@ -627,7 +627,10 @@ class ObjFlowTest(unittest.TestCase):
             rx._open[(A, h)] = o
         self.assertEqual(len(rx._objs(A, h1[:8])), 2)
 
-    def test_t20_qry_old_round_ignored(self):
+    def test_t20_forged_far_qry_moves_only_first_step(self):
+        """ C.9 (spec bc918fbb, PRP-C4 b): a receiver without a GAPS of ROUND > 0 yet takes the ROUND of the next
+        QRY it hears, also a far one (late receiver). A forged far QRY moves only this first step: repeats and
+        further jumps are not taken, the receiver answers at most once for it """
         net = self.net(names={'a': A, 'b': B}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True)
         data = _data(10 * 1024, seed=16)
         net.drop = lambda src, dst, info: of.frame_opt(info) == of.OPT_PIECE and of.decode_piece(info).index >= 40
@@ -641,8 +644,15 @@ class ObjFlowTest(unittest.TestCase):
             net.inject.append(('x', A, of.BC_CALL, q))
         net.run(120)
         gaps = [of.decode_octl(i, False).value.round for i in net.sent('b', of.OPT_OCTL, of.T_GAPS)]
-        self.assertNotIn(7, gaps)
-        self.assertLessEqual(len(gaps), 1)
+        self.assertLessEqual(gaps.count(7), 1, gaps)
+        self.assertLessEqual(len(gaps), 2, gaps)
+        for rnd in (30, 60):                                    # after the first step: only current or next
+            q = of.encode_octl(of.Octl(of.T_QRY, o.ann.hash[:8], 0, bytes((rnd,))), False)
+            net.inject.append(('x', A, of.BC_CALL, q))
+        net.run(120)
+        gaps = [of.decode_octl(i, False).value.round for i in net.sent('b', of.OPT_OCTL, of.T_GAPS)]
+        self.assertNotIn(30, gaps)
+        self.assertNotIn(60, gaps)
 
     def test_t19_forged_broadcast_gaps_capped(self):
         net = self.net(names={'a': A}, ui_obj_bc_resend=1.0)
@@ -867,6 +877,115 @@ class ObjFlowTest(unittest.TestCase):
         self.assertEqual(sorted(h[0] for h in net.handed), ['b', 'c'])
         self.assertEqual({p.index for p in self._pieces(net) if p.round == 3}, {5})
         self.assertEqual(self.done, [(True, of.DONE_OK)])
+
+    # ---- PRP-C4 step 1 (spec C.5 point 5, e9d67c5e; PLAN-PROTOKOLL>PRP-21): old gaps of a silent broadcast
+    # receiver go out again at most twice after its GAPS, then one QRY without pieces before DONE ok
+    def _c4_net(self, drop, **cfg):
+        net = self.net(names={'a': A, 'b': B, 'c': C}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True, **cfg)
+        net.drop = drop
+        return net
+
+    @staticmethod
+    def _c4_qry_rounds(net):
+        return [of.decode_octl(i, False).value for i in net.sent('a', of.OPT_OCTL, of.T_QRY)]
+
+    def test_silent_complete_receiver_done_ok(self):
+        """ C asks for piece 5 in round 1, gets it in round 2 and stays silent from then on (its GAPS are
+        suppressed or lost): piece 5 goes out again at most twice after its GAPS, then one check QRY, DONE ok """
+        def drop(src, dst, info):
+            opt = of.frame_opt(info)
+            if src == 'a' and dst == 'c' and opt == of.OPT_PIECE:
+                p = of.decode_piece(info)
+                return p.index == 5 and p.round == 1
+            if src == 'c' and opt == of.OPT_OCTL:
+                o = of.decode_octl(info, False)
+                return o.typ == of.T_GAPS and o.value.round >= 2
+            return False
+        net = self._c4_net(drop)
+        data = _data(5000, seed=41)
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(3600)
+        self.assertEqual(sorted(h[0] for h in net.handed), ['b', 'c'])
+        resent = sorted(p.round for p in self._pieces(net) if p.index == 5 and p.round > 1)
+        self.assertLessEqual(len(resent), 2, resent)
+        last_piece_round = max(p.round for p in self._pieces(net))
+        self.assertGreater(max(self._c4_qry_rounds(net)), last_piece_round)   # the check QRY: a round without pieces
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
+
+    def test_receiver_answers_check_qry(self):
+        """ C keeps missing piece 5 and its GAPS of rounds 2 and 3 are lost: after two resends the check QRY
+        comes; C answers it with its gap, a further round brings piece 5, DONE ok """
+        def drop(src, dst, info):
+            opt = of.frame_opt(info)
+            if src == 'a' and dst == 'c' and opt == of.OPT_PIECE:
+                p = of.decode_piece(info)
+                return p.index == 5 and p.round <= 3
+            if src == 'c' and opt == of.OPT_OCTL:
+                o = of.decode_octl(info, False)
+                return o.typ == of.T_GAPS and o.value.round in (2, 3)
+            return False
+        net = self._c4_net(drop)
+        data = _data(5000, seed=42)
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(3600)
+        self.assertEqual(sorted(h[0] for h in net.handed), ['b', 'c'])
+        rounds_5 = sorted(p.round for p in self._pieces(net) if p.index == 5)
+        self.assertGreater(rounds_5[-1], 3, rounds_5)                 # sent again after C's answer
+        gaps_c = [of.decode_octl(i, False).value for i in net.sent('c', of.OPT_OCTL, of.T_GAPS)]
+        self.assertTrue(any(g.round > 3 and 5 in set(g.indexes()) for g in gaps_c), gaps_c)
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
+
+
+    # ---- PRP-C4 b (spec bc918fbb): late receiver and forged GAPS of round 0
+    def test_c4b_late_receiver_gets_its_pieces(self):
+        """ C hears nothing before the ANN of round 3 (B needs rounds 2 and 3): its GAPS r0 then is taken as
+        'heard only in round 0', it takes the ROUND of the next QRY (C.9) and gets every piece; DONE ok """
+        seen = {'ann_c': 0}
+
+        def drop(src, dst, info):
+            opt = of.frame_opt(info)
+            if src == 'a' and dst == 'c':
+                if opt == of.OPT_OCTL and of.decode_octl(info, False).typ == of.T_ANN:
+                    seen['ann_c'] += 1
+                    return seen['ann_c'] <= 2                   # first ANN and the one of round 2 lost
+                if opt == of.OPT_PIECE:
+                    return of.decode_piece(info).round < 3
+                return seen['ann_c'] <= 2                      # QRY before it joined: lost too
+            if src == 'a' and dst == 'b' and opt == of.OPT_PIECE:
+                p = of.decode_piece(info)
+                return p.index == 7 and p.round < 3            # B needs rounds 2 and 3
+            return False
+        net = self._c4_net(drop, ui_obj_bc_resend=3.0)      # C needs every piece: not the budget under test
+        data = _data(5000, seed=43)
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(3600)
+        self.assertEqual(sorted(h[0] for h in net.handed), ['b', 'c'])
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
+
+    def test_c4b_forged_round0_gaps_given_up_no_hang(self):
+        """ known limit (spec bc918fbb): a forged GAPS r0 under a foreign call in round 3 keeps the broadcast open
+        for that 'late receiver': at most 3 QRY without answer, then DONE given up - it never hangs """
+        def drop(src, dst, info):
+            return src == 'a' and dst == 'b' and of.frame_opt(info) == of.OPT_PIECE and \
+                of.decode_piece(info).index == 7 and of.decode_piece(info).round < 3
+        net = self._c4_net(drop)
+        data = _data(5000, seed=44)
+        self._send(net, data, dst=of.BC_CALL)
+        injected = None
+        for _ in range(400):
+            net.run(5)
+            t = net.hubs['a']._obj_tx._tx
+            if not t:
+                break
+            if injected is None and t[0].round >= 3 and t[0].state == 'qry':
+                g = of.gaps_fields(of.Gaps(0, 0, [(3, 1)]))
+                net.hubs['a'].rx(0, net._conf('MD9EVL', of.BC_CALL, of.encode_octl(
+                    of.Octl(of.T_GAPS, t[0].oid, 0, g, b'', True), False)))
+                injected = t[0].round
+        self.assertIsNotNone(injected)
+        self.assertEqual(self.done, [(False, of.DONE_GIVEN_UP)])
+        qry_after = [r for r in self._c4_qry_rounds(net) if r > injected]
+        self.assertLessEqual(len([r for r in qry_after if r > max(p.round for p in self._pieces(net))]), 3, qry_after)
 
     def test_snapshot_plain(self):
         net = self.net()

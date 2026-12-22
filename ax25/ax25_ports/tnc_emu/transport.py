@@ -301,7 +301,10 @@ class TcpTransport(BaseTransport):
             if data == b'':
                 self._drop_client()
             data = data or b''
-        if self.server in readable:
+        # Fehlerjagd R42 B3: a client that sent its last bytes and closed is still there in this round (its EOF
+        # comes with the next recv). A new client waiting now would be refused as a second one: take it next
+        # round, when the old one is gone (or refused then, if the old one stays).
+        if self.server in readable and not data:
             self._accept()
         if data:
             self.rx_bytes += len(data)

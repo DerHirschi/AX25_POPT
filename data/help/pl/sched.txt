@@ -7,6 +7,7 @@
 @syntax SCHED T <NR> [J|N]
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
+@syntax SCHED PAUSE|RESUME
 @see AUDIT
 Pokazuje zadania planera: latarnie, latarnie APRS, forward, AutoMail,
 reguły i zadania. Ta sama lista co w oknie Planer w GUI.
@@ -23,5 +24,9 @@ SCHED S <nr> wstrzymuje: bez czasu do odwołania, inaczej 1H do 168H, 1D do
 Wstrzymanie trwa do restartu PoPT.
 Odczyt wymaga prawa sched_view, T, S i R prawa sched_admin.
 Po logowaniu SYS działa jedno i drugie.
+SCHED PAUSE wstrzymuje nadawanie całego planera (prawo sched_admin).
+SCHED RESUME go wznawia; restart też kończy pauzę.
+Czas letni: godzina, której przy zmianie nie ma (02:30), wykona się raz o
+03:00. W podwójnej godzinie jesienią wykona się tylko raz.
 Przykład:
   SCHED H 20 BAKE ERR

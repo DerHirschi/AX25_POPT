@@ -27,6 +27,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from web.session import ip_group
 from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password, parse_hash, verify_password
 
 WEB_ITERATIONS = 200000
@@ -370,9 +371,10 @@ class WebAuth:
         if not call:
             # no call at all: answered without a hash (it tells nothing about accounts) - W-N4
             self.security.login_fail(ip, '', 'bad_call', attempt=0)
-            self.ip_backoff.fail(ip)
+            self.ip_backoff.fail(ip_group(ip))
             return RESULT_FAIL, None
-        if self.ip_backoff.wait(ip) > 0:
+        # IPv6: one host holds a whole /64 - the limit counts per /64, like the sessions (SECURITY>WEB-23 W2)
+        if self.ip_backoff.wait(ip_group(ip)) > 0:
             self.security.login_fail(ip, call, 'ip_wait', attempt=0)
             return RESULT_FAIL, None
         if not self._slots.acquire(timeout=self._wait_slot):
@@ -399,7 +401,7 @@ class WebAuth:
             self.security.login_fail(ip, call, reason, attempt=attempt)
             if reason != 'call_wait':
                 self.backoff.fail(call)
-            self.ip_backoff.fail(ip)
+            self.ip_backoff.fail(ip_group(ip))
             return RESULT_FAIL, None
         self._reset(call)
         self.backoff.ok(call)

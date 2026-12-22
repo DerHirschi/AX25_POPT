@@ -7,6 +7,7 @@
 @syntax SCHED T <nr> [Y|N]
 @syntax SCHED S <nr> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <nr>
+@syntax SCHED PAUSE|RESUME
 @see AUDIT
 Shows the tasks of the planner: beacons, APRS beacons, forward, AutoMail,
 rules and jobs. The same list as in the GUI window Planner.
@@ -23,7 +24,12 @@ them from the CLI.
 SCHED S <nr> suspends: without a duration until resumed, else 1H to 168H,
 1D to 30D or TOMORROW (until midnight). SCHED R <nr> resumes.
 Suspending lasts until PoPT restarts.
+SCHED PAUSE holds the sending of the whole planner, SCHED RESUME lets it
+run again (right sched_admin; a restart ends the pause too). While it is
+held, SCHED shows it in its first line.
 Reading needs the right sched_view, T, S and R the right sched_admin.
 After the SYS login both work.
+Summer time: a time that the change skips (02:30) runs once at 03:00. In the
+doubled hour in autumn it runs only once.
 Example:
   SCHED H 20 BAKE ERR

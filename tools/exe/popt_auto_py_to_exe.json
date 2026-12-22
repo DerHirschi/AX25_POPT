@@ -1,0 +1,793 @@
+{
+  "version": "auto-py-to-exe-configuration_v1",
+  "pyinstallerOptions": [
+    {
+      "optionDest": "filenames",
+      "value": "PoPT.py"
+    },
+    {
+      "optionDest": "onefile",
+      "value": false
+    },
+    {
+      "optionDest": "console",
+      "value": true
+    },
+    {
+      "optionDest": "icon_file",
+      "value": "favicon.ico"
+    },
+    {
+      "optionDest": "name",
+      "value": "PoPT"
+    },
+    {
+      "optionDest": "contents_directory",
+      "value": "."
+    },
+    {
+      "optionDest": "clean_build",
+      "value": true
+    },
+    {
+      "optionDest": "noconfirm",
+      "value": true
+    },
+    {
+      "optionDest": "datas",
+      "value": "data/help;data/help"
+    },
+    {
+      "optionDest": "datas",
+      "value": "data/image;data/image"
+    },
+    {
+      "optionDest": "datas",
+      "value": "data/sound;data/sound"
+    },
+    {
+      "optionDest": "datas",
+      "value": "web/static;web/static"
+    },
+    {
+      "optionDest": "datas",
+      "value": "cfg/sysprofile;cfg/sysprofile"
+    },
+    {
+      "optionDest": "datas",
+      "value": "gui/popt_logo_128.png;gui"
+    },
+    {
+      "optionDest": "datas",
+      "value": "popt.png;."
+    },
+    {
+      "optionDest": "datas",
+      "value": "favicon.ico;."
+    },
+    {
+      "optionDest": "datas",
+      "value": "LICENSE.txt;."
+    },
+    {
+      "optionDest": "datas",
+      "value": "doc/meshtastic_install.txt;doc"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "automation.dx_mode_view"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "automation.stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25.ax25_ports.mcast.stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25aprs.aprs_route_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25aprs.aprs_stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "ax25aprs.aprs_wx"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.aprs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.aprs_srv"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.automation"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.ax25"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.converse"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.db"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.digi"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.dx_mode"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.ft"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.general"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.gui"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.mcast"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.mh"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.net_inventory"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.notify"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.pipe"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.planner"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.port_stat"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.printer"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.route_audit"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.routing"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.stat_audit"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cfg.schema.web"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.LocalConverse"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.StringVARS"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cliMonitorManager"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cliStationIdent"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_alias"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_call_ok"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_cmd_log"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_alias"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_aprsChat"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_beacon"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_cliCfg"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_comp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_conv"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_dama"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_diag"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_dxmode"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_extproc"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_ft"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_game"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_guestbook"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_help"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_infos"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_ip"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_mesh"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_monitor"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_myHeard"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_path"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_routing"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_sched"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_security"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_share"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_statistics"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_status"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_telnet"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_text"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_tnn"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_userDB"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_webuser"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_const"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends.cliBOX"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends.cliConv"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends.cliConvLink"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends.cliMCAST"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends.cliNODE"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends.cliNONE"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_frontends.cliSYSOP"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_help"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_help.help_render"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_help.help_store"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_help.registry"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main.BaycomLogin"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main.BaycomLoginServer"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main.cliMain"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main.cliMain_StateManager"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main.cliMain_StrCmds"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main.login_profile"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_main.login_pw"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_modulBase"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_prompt"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_send"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_status_fmt"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_units"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_user_collect"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_user_list"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.cli_winstop"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.converse_help"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.converse_l4"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.converse_tcp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "cli.station_texts"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "converse"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.net_inventory.calls_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.net_inventory.retention"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.printer"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.routing.route_stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.routing.stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.security.config"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.security.stat_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.shutdown_disconnect"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.aprs_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.automation_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.ax25_routes_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.bbs_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.extproc_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.ft_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.log_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.mesh_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.port_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.portgroup_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "core.statistics.tnc_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_battleship"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_checkers"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_chess"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_connect4"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_mastermind"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_mill"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_poker"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "games.game_tictactoe"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "gui"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "gui.automation.guiDxMode"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "gui.guiMain.dw_monitor_view"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "gui.settings.guiBeaconSettings"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "gui.settings.guiDigiSettings"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "gui.settings.guiGeneralSettings"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "prp"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.beacon_api"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.plan_brake"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.plan_history_file"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.plan_ids"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.plan_observe"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.plan_rules"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.plan_view"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.planner"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.popt_sched"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.popt_sched_tasker"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.tasks"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.tasks.APRSbeaconTask"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.tasks.AutoConnTask"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.tasks.BeaconTask"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "schedule.tnb_beacons"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "sql_db.db_conn_hist"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "sql_db.db_export"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "sql_db.db_maint"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.api_bbs"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.api_conv"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.api_mail"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.api_map"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.api_sys"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.app"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.auth"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.conv_hub"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.mail_body"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.register"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.security_hook"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.server"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.service"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.session"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.static_files"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_auth"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sys_facade"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.text"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.web_cfg"
+    }
+  ],
+  "nonPyinstallerOptions": {
+    "increaseRecursionLimit": true,
+    "manualArguments": ""
+  }
+}

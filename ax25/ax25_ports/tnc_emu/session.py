@@ -128,6 +128,10 @@ class TncSession:
     def client_connected(self, connected: bool):
         self.client = bool(connected)
         self._reset_input()
+        # Fehlerjagd R42 B2: a half KISS frame of the old client must not be ended by the new client's FEND
+        reset_kiss = getattr(self.kiss_handler, 'reset', None)
+        if reset_kiss is not None:
+            reset_kiss()
         if connected and self.mode == MODE_TERMINAL:
             self._put_signon()
         elif connected and self.mode == MODE_TAPR:

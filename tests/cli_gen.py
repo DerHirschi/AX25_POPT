@@ -90,7 +90,7 @@ def append_migration(src: str, names) -> str:
     """ Adds (next version, 'no_login'|'with_login', [names]) at the end of CLI_RIGHTS_MIGRATION. """
     from cli import cli_const
     table = tuple(getattr(cli_const, 'CLI_RIGHTS_MIGRATION', ()))
-    known = {n for _v, _k, cmds in table for n in cmds}
+    known = {n for e in table for n in e[2]}     # e[3] (optional): the levels
     meta = _all_meta()
     by_key = {}
     for name in names:
@@ -98,7 +98,7 @@ def append_migration(src: str, names) -> str:
         if name in known or level == 'sysop':
             continue
         by_key.setdefault('with_login' if level == 'login' else 'no_login', []).append(name)
-    version = max([v for v, _k, _c in table] or [0])
+    version = max([e[0] for e in table] or [0])
     for key, cmds in sorted(by_key.items()):
         version += 1
         m = re.search(r'^CLI_RIGHTS_MIGRATION\s*=\s*\(\n(.*?)^\)', src, re.M | re.S)
