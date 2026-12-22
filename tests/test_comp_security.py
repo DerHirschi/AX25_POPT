@@ -177,6 +177,20 @@ class TestSidLine(unittest.TestCase):
         comp = self.offered(b'\r[TOP-1.70b-H]\r', b'\r#HUF:ON#\r')
         self.assertTrue(comp.links[FAMILY_TOP].tx)
 
+    def test_we_called_and_sent_first(self):
+        """ PLAN-PROTOKOLL>FILETRANSFER-8: when we called, only the greeting before our first text """
+        for outgoing, expect in ((lambda: True, False), (lambda: False, True), (lambda: 1 / 0, False)):
+            comp = ConnComp(peer_allowed=lambda: PEER_OFFER, outgoing=outgoing)
+            comp.payload(256, lambda n: b'R 1234\r')
+            comp.rx(b'[LinKT-4.1-C]\r')
+            comp.rx(b'//COMP 1\r')
+            self.assertEqual(comp.active() is not None, expect)
+        comp = ConnComp(peer_allowed=lambda: PEER_OFFER, outgoing=lambda: True)
+        comp.rx(b'[LinKT-4.1-C]\r')                                       # greeting before our text
+        comp.payload(256, lambda n: b'R 1234\r')
+        comp.rx(b'//COMP 1\r')
+        self.assertIsNotNone(comp.active())
+
     def test_busy_first_reads_no_sid(self):
         comp = ConnComp(peer_allowed=lambda: PEER_OFFER, busy=lambda: True)
         comp.rx(b'[LinKT-4.1-C]\r')

@@ -330,7 +330,8 @@ SP has one flag for both directions. A switch acts from the next frame on.
   `H` counts only with the SID name TOP (in FBB SIDs `H` means hierarchical addresses).
 - Where the SID is read (R42, PLAN-PROTOKOLL>FILETRANSFER-8): only the first complete line the peer sends on the
   connection (leading empty lines skipped), and only when that line is a SID on its own (`[` … `]`, at most 80
-  bytes): its first input when it called us, the first line of its greeting when we called. Never again later
+  bytes): its first input when it called us, the first line of its greeting when we called (only before our first
+  text: `ConnComp(outgoing=...)`, an unknown direction counts as "we called"). Never again later
   (no SID in a bulletin, a forwarded text or a later line); not when a pipe, a forward or a file transfer runs
   first. The offer holds for this connection (`ConnComp`), a new connection starts without it.
 

@@ -103,11 +103,13 @@ class ConnComp:
     """ compression of one connection """
 
     def __init__(self, peer_allowed=lambda: True, notice=lambda text: None, family_default: str = FAMILY_SP,
-                 clock=None, busy=lambda: False):
+                 clock=None, busy=lambda: False, outgoing=lambda: False):
         """ peer_allowed: called when a peer request comes (settings may change during the connection);
-            notice: one line for the user (QSO window / log); busy: pipe, BBS forward or FT on the connection """
+            notice: one line for the user (QSO window / log); busy: pipe, BBS forward or FT on the connection;
+            outgoing: we called (the SID is then read only before our first text) """
         self._peer_allowed = peer_allowed
         self._busy = busy
+        self._outgoing = outgoing
         self._notice = notice
         self.family_default = family_default if family_default in FAMILIES else FAMILY_SP
         kw = {} if clock is None else {'clock': clock}
@@ -260,7 +262,17 @@ class ConnComp:
         """ user text that goes out now: remember whether it ended inside a line """
         if text:
             self._mid_line = text[-1:] not in (b'\r', b'\n')
+            if self._head is not None and self._we_called():
+                self._head = None           # we called and sent first: the peer's next line may answer our text
         return text
+
+    def _we_called(self) -> bool:
+        try:
+            return bool(self._outgoing())
+        except Exception as e:      # fail-closed: unknown direction counts as 'we called'
+            log_throttled(logger, logging.WARNING, ('comp', 'outgoing', type(e).__name__),
+                          f"COMP: connection direction unknown ({e})", throttle=COMP_LOG_THROTTLE)
+            return True
 
     def _send_carry(self, paclen: int, read_plain) -> bytearray:
         """ the next frame of the carry, before any control line (PLAN-PROTOKOLL>FILETRANSFER-5 (b), SOLL 1) """
