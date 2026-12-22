@@ -548,8 +548,9 @@ class PoPTCore(object):
         writes the last sightings; never in the Tk thread) """
         def run():
             try:
-                from core.net_inventory.runtime import restart_net_inventory
-                self._net_inventory = restart_net_inventory(self, self._net_inventory, self._shutdown)
+                from core.net_inventory.runtime import reload_locked
+                reload_locked(self, lambda: self._net_inventory,
+                              lambda inv: setattr(self, '_net_inventory', inv), self._shutdown)
             except Exception as ex:
                 logger.error(f"PH: net inventory reload failed: {ex!r}", exc_info=True)
         thread = threading.Thread(target=run, name='NetInventoryReload', daemon=True)

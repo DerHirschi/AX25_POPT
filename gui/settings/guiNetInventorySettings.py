@@ -77,9 +77,15 @@ class NetInventorySettings(SettingsTab):
         POPT_CFG.set_net_inventory_cfg(self._form())
         reload = getattr(self._ph, 'reload_net_inventory', None)
         if callable(reload):
-            reload()
-            try:
-                self.after(2000, self._update_state)    # 'running' after the core started it
-            except tk.TclError:                         # page closed with the window (OK)
-                pass
+            self._watch(reload())
         return True
+
+    def _watch(self, thread):
+        """ state shown again when the reload thread has ended (USERDB-38: not after a fixed time) """
+        try:
+            if thread is not None and thread.is_alive():
+                self.after(300, self._watch, thread)
+            else:
+                self._update_state()
+        except tk.TclError:             # page closed with the window (OK)
+            pass

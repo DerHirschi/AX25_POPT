@@ -130,3 +130,13 @@ def restart_net_inventory(handler, current, shutdown=None):
                 logger.warning(f"NetInventory: shutdown step not removed: {ex!r}")
         logger.info("NetInventory: stopped (settings changed)")
     return start_net_inventory(handler, shutdown)
+
+
+_RELOAD_LOCK = threading.Lock()
+
+
+def reload_locked(handler, get_current, set_current, shutdown=None):
+    """ USERDB-38: one reload at a time. Two quick saves give two threads; the second waits and then reads
+    the inventory the first left, so there is never a second running inventory. """
+    with _RELOAD_LOCK:
+        set_current(restart_net_inventory(handler, get_current(), shutdown))

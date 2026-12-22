@@ -62,6 +62,27 @@ class RestartTest(unittest.TestCase):
         self.assertEqual(1, inv.stopped)
         shutdown.unregister.assert_called_once_with('net_inventory')
 
+    def test_two_quick_reloads_never_run_two_inventories(self):
+        """ USERDB-38: the second reload waits for the first and sees the inventory it started """
+        from core.popt_core import PoPTCore
+        core = SimpleNamespace(_net_inventory=None, _shutdown=None)
+        started, seen, gate = [], [], threading.Event()
+
+        def fake(handler, current, shutdown):
+            seen.append(current)
+            if not started:
+                gate.wait(2)            # the first one is slow (stop with the last tick)
+            started.append('INV%d' % len(started))
+            return started[-1]
+        with mock.patch.object(runtime, 'restart_net_inventory', fake):
+            t1 = PoPTCore.reload_net_inventory(core)
+            t2 = PoPTCore.reload_net_inventory(core)
+            gate.set()
+            t1.join(5)
+            t2.join(5)
+        self.assertEqual([None, 'INV0'], seen)
+        self.assertEqual('INV1', core._net_inventory)
+
     def test_core_reload_runs_in_a_thread(self):
         from core.popt_core import PoPTCore
         seen = {}
@@ -100,7 +121,7 @@ class PageTest(unittest.TestCase):
     def test_factory_off_switch_on_saves_and_reloads(self):
         from gui.settings import guiNetInventorySettings as page_mod
         store = _Store()
-        ph = SimpleNamespace(reload_net_inventory=mock.Mock(), net_inventory_running=lambda: False)
+        ph = SimpleNamespace(reload_net_inventory=mock.Mock(return_value=None), net_inventory_running=lambda: False)
         with mock.patch.object(page_mod, 'POPT_CFG', store):
             page = page_mod.NetInventorySettings(self.root, SimpleNamespace(get_PH=lambda: ph))
             self.assertFalse(page._vars['enabled'].get())                   # factory value stays off
@@ -111,6 +132,7 @@ class PageTest(unittest.TestCase):
             page._vars['src_aprs_is'].set(True)
             self.assertTrue(page.has_changes())
             self.assertTrue(page.save_config())
+            page._watch(SimpleNamespace(is_alive=lambda: False))       # state follows the end of the thread
         self.assertTrue(store.cfg['enabled'] and store.cfg['src_aprs_is'])
         self.assertEqual(getNew_net_inventory_cfg()['pull_s'], store.cfg['pull_s'])  # other values kept
         ph.reload_net_inventory.assert_called_once_with()
