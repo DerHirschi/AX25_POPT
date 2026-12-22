@@ -8,10 +8,12 @@ use the same helpers.
   KISSPORT from the port, KISS timing from the port's KISS parameters, TX confirmation as for every new instance
   (R42, DW_TX_CONFIRM_NEW). autostart off unless the caller asks for it (B-0141: nothing starts on its own).
 - store_port_instance(): put it into the 'ext_process' list of the config (replace one with the same name).
+- release_port_instance(): the port is gone or no Direwolf-Port any more - its instance goes too (U8).
 Starting it is the caller's business (manager / port init); nothing here starts a program or sends.
 """
 import os
 import shutil
+import threading
 from typing import List, Tuple
 
 from core.ext_process import direwolf as dw
@@ -88,3 +90,30 @@ def store_port_instance(popt_cfg, inst: dict) -> bool:
         return False
     popt_cfg.set_ext_process_cfg(new_list)
     return True
+
+
+def instance_in_use(popt_cfg, name: str) -> bool:
+    """ True if a port still names the instance (parm_ext_instance) """
+    return any(isinstance(p, dict) and p.get('parm_ext_instance') == name
+               for p in (popt_cfg.get_port_CFGs() or {}).values())
+
+
+def release_port_instance(popt_cfg, name: str, manager=None, background: bool = False) -> bool:
+    """ The port of instance <name> was deleted or is no Direwolf-Port any more (Lücken-Audit U8): when no other
+        port names it, the instance goes - from popt_cfg's 'ext_process' list (at once) and from the process
+        manager, which stops an own program first (a foreign one is never touched). The stop blocks up to the
+        stop time of the program: background=True runs it in a thread (Tk thread). True if the list changed. """
+    if not name or instance_in_use(popt_cfg, name):
+        return False
+    old_list = popt_cfg.get_ext_process_cfg() or []
+    new_list = [dict(i) for i in old_list if i.get('name') != name]
+    changed = len(new_list) != len(old_list)
+    if changed:
+        popt_cfg.set_ext_process_cfg(new_list)
+    if manager is not None and manager.get_instance(name) is not None:
+        if background:
+            threading.Thread(target=manager.remove_instance, args=(name,), name=f'ExtProc-release-{name}',
+                             daemon=True).start()
+        else:
+            manager.remove_instance(name)
+    return changed

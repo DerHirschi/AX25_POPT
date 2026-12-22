@@ -90,3 +90,86 @@ class TestStore(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class _PortsCfg(_Cfg):
+    def __init__(self, ext=None, ports=None):
+        super().__init__(ext)
+        self.ports = dict(ports or {})
+
+    def get_port_CFGs(self):
+        return self.ports
+
+
+class _Mgr:
+    def __init__(self, names):
+        self.names = set(names)
+        self.removed = []
+
+    def get_instance(self, name):
+        return object() if name in self.names else None
+
+    def remove_instance(self, name, timeout=None):
+        self.removed.append(name)
+        self.names.discard(name)
+        return True
+
+
+class TestReleasePortInstance(unittest.TestCase):
+    """ Lücken-Audit U8: an instance could not be removed; switching or deleting the port left it behind
+        (with a running program holding the sound card) """
+    def test_port_gone_instance_goes(self):
+        cfg = _PortsCfg(ext=[dict(name='dw-port2'), dict(name='dw-port3')],
+                        ports={3: port_cfg(3, parm_ext_instance='dw-port3')})
+        mgr = _Mgr(['dw-port2', 'dw-port3'])
+        self.assertTrue(ds.release_port_instance(cfg, 'dw-port2', mgr))
+        self.assertEqual([i['name'] for i in cfg.ext], ['dw-port3'])
+        self.assertEqual(mgr.removed, ['dw-port2'])
+
+    def test_still_named_by_a_port_stays(self):
+        cfg = _PortsCfg(ext=[dict(name='dw-port2')], ports={5: port_cfg(5, parm_ext_instance='dw-port2')})
+        mgr = _Mgr(['dw-port2'])
+        self.assertFalse(ds.release_port_instance(cfg, 'dw-port2', mgr))
+        self.assertEqual(len(cfg.ext), 1)
+        self.assertEqual(mgr.removed, [])
+
+    def test_nothing_to_do(self):
+        cfg = _PortsCfg(ext=[dict(name='dw-port3')])
+        self.assertFalse(ds.release_port_instance(cfg, '', _Mgr([])))
+        self.assertFalse(ds.release_port_instance(cfg, 'dw-port9', _Mgr([])))
+        self.assertEqual(cfg.sets, 0)
+        self.assertTrue(ds.release_port_instance(cfg, 'dw-port3', None))
+        self.assertEqual(cfg.ext, [])                   # without a manager only the config
+
+    def test_gui_calls_it(self):
+        """ the port settings call it when a port leaves Direwolf (save) and when a port is deleted """
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for rel, before in (('gui/settings/port_settings/tab.py', "old_cfg.get('parm_ext_instance')"),
+                            ('gui/settings/guiPortSettings.py', 'del_port_CFG_fm_id(ind)')):
+            with open(os.path.join(root, rel), encoding='utf-8') as f:
+                text = f.read()
+            self.assertIn(before, text, rel)
+            self.assertIn('release_port_instance(POPT_CFG', text.split(before, 1)[1][:600], rel)
+
+    def test_background_stop_with_real_manager(self):
+        """ the stop runs in a thread; the config is changed at once """
+        import sys
+        import time
+        from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
+        fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ext_process_fake.py')
+        mgr = ExtProcessManager()
+        try:
+            inst = mgr.add_instance(ExtProcessSpec(name='dw-port4', argv=[sys.executable, fake], stop_timeout=3))
+            inst.start()
+            pid = inst.get_pid()
+            cfg = _PortsCfg(ext=[dict(name='dw-port4')])
+            self.assertTrue(ds.release_port_instance(cfg, 'dw-port4', mgr, background=True))
+            self.assertEqual(cfg.ext, [])
+            t0 = time.monotonic()
+            while mgr.get_instance('dw-port4') is not None and time.monotonic() - t0 < 10:
+                time.sleep(0.05)
+            self.assertIsNone(mgr.get_instance('dw-port4'))
+            with self.assertRaises(OSError):
+                os.kill(pid, 0)
+        finally:
+            mgr.shutdown(timeout=3)

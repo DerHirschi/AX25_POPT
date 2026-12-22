@@ -30,6 +30,7 @@ from gui.gui_classes.guiCL_flow import FlowColumns
 from gui.gui_classes.guiCL_info import info_icon, elide
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
+from core.ext_process.direwolf_setup import release_port_instance
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
 from gui.settings.cfg_source import LocalCfgSource
 
@@ -1158,6 +1159,11 @@ class PortSetTab:
         if self._kind() == direwolf_model.KIND and direwolf_model.save_instance(self._form, port_cfg=self.port_setting):
             self._need_reinit = True        # program settings changed: port reinit restarts it
         self._save_cfg_to_poptCFG()
+        old_dw = old_cfg.get('parm_ext_instance') or ''
+        if old_dw and old_dw != (self.port_setting.get('parm_ext_instance') or ''):
+            # U8: no Direwolf-Port any more (or another instance): the old instance goes, its program stops
+            get = getattr(self._popt_handler, 'get_ext_process', None)
+            release_port_instance(POPT_CFG, old_dw, get() if callable(get) else None, background=True)
         if tnc2emu:
             tnc2emu_model.apply_mycalls(POPT_CFG, new_cfg['parm_tnc2emu'], getNew_station_cfg)
         if intern_ids is not None:

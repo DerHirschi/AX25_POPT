@@ -13,6 +13,7 @@ from fnc.str_fnc import get_strTab
 from gui.guiMsgBoxes import AskMsg
 from cfg.cfg_fnc import del_port_data
 from gui.settings.port_settings.tab import PortSetTab
+from core.ext_process.direwolf_setup import release_port_instance
 
 __all__ = ['PortSetTab', 'PortSettingsWin']
 
@@ -108,11 +109,15 @@ class PortSettingsWin(ttk.Frame):
                     del self._tab_list[ind]
                     self._tabControl.forget(tab_ind)
                     return
+                dw_name = (POPT_CFG.get_port_CFG_fm_id(ind) or {}).get('parm_ext_instance') or ''
                 del_port_data(ind)
 
                 self._popt_handler.connection_manager.disco_conn_fm_port(ind)
                 self._popt_handler.port_manager.close_port(ind)
                 if POPT_CFG.del_port_CFG_fm_id(ind):
+                    if dw_name:     # U8: the Dire Wolf of the port goes with it (its program stops)
+                        get = getattr(self._popt_handler, 'get_ext_process', None)
+                        release_port_instance(POPT_CFG, dw_name, get() if callable(get) else None, background=True)
                     del self._tab_list[ind]
                     self._tabControl.forget(tab_ind)
                     messagebox.showinfo(get_strTab('Port_gelöscht', self._lang), get_strTab('Port_gelöscht_msg', self._lang), parent=self)
