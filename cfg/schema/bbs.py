@@ -123,9 +123,9 @@ _ALL = [
       'bool', owner=_OWNER),
     P('bbs_main.fwd_balance_fail_h', 'bbs.balance', ('Ausfallzeit bis zum Wechsel', 'Outage before switching'),
       ('So lange ohne erfolgreiche Forward-Sitzung gilt ein teilnehmender Partner als ausgefallen; danach nimmt die '
-       'PN-Verteilung einen anderen.',
+       'PN-Verteilung einen anderen. Ab Werk 6 h.',
        'After this long without a clean forward session a taking part partner counts as down; the mail '
-       'balancing then takes another one.'),
+       'balancing then takes another one. Default 6 h.'),
       'int', range=(1, 168), unit='h', owner=_OWNER),
 ]
 

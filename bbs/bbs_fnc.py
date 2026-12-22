@@ -254,18 +254,16 @@ BID_MAX = 12        # FBB / pms_fwd_q.BID VARCHAR(12)
 
 
 def fallback_bid(mid, bbs_call: str) -> str:
-    """ BID when the BID table gives none (DB>BBS-14): the old form <MID 6 digits><call> while it fits into 12;
-        a larger MID in base 36 (upper case) in the room the call leaves, so the BID never gets longer than 12 """
-    call = str(bbs_call or '').upper()[:BID_MAX - 1]
-    room = BID_MAX - len(call)
+    """ BID when the BID table gives none: the old form <MID 6 digits><call> while it fits into 12. Beyond that
+        '' (DB>BBS-14/15): any other form could equal an old decimal BID or one of the BID table somewhere in the
+        net, and a BID must be unique. Without a BID the mail is not forwarded (bbs_insert_msg_to_fwd refuses). """
+    call = str(bbs_call or '').upper()
     num = str(mid).rjust(6, '0')
-    if len(num) <= room:
+    if len(num) + len(call) <= BID_MAX:
         return num + call
-    value, digits = int(mid), ''
-    while value:
-        value, rest = divmod(value, 36)
-        digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[rest] + digits
-    return digits[-room:].rjust(room, '0') + call
+    BBS_LOG.error(f"No BID for MID {mid}: BID table gave none and the old form is longer than {BID_MAX}; "
+                  f"the mail is not forwarded")
+    return ''
 
 
 def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):

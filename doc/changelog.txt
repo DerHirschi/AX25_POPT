@@ -272,7 +272,8 @@ Neu:
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
 - BBS: Fehler behoben: Gab die BID-Tabelle keine BID her, entstand ab Nachricht 1 000 000 eine 13-stellige BID
-  (FBB und MySQL erlauben 12). Jetzt bleibt sie bei höchstens 12 Zeichen.
+  (FBB und MySQL erlauben 12). Jetzt gibt es in diesem Fall keine Ersatz-BID mehr: Das Absenden meldet einen
+  Fehler, damit nie eine BID doppelt im Netz entsteht. Bis 999 999 bleibt alles wie bisher.
 - BBS: PN-Verteilung (ab Werk aus). Je Forward-Partner gibt es den Schalter „An der PN-Verteilung teilnehmen“.
   Passen mehrere teilnehmende Partner für eine persönliche Nachricht, geht sie an den schnellsten, der nicht
   ausgefallen ist. Ausgefallen heißt: so viele Stunden ohne erfolgreiche Sitzung, wie unter „Partner gilt als
