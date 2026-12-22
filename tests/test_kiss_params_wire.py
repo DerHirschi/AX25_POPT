@@ -71,7 +71,7 @@ class FakeTnc:
         self.srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
         self.srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.srv.bind((HOST, 0))
-        self.srv.listen(4)
+        self.srv.listen(64)     # several ports opened and closed in a row: room in the accept queue
         self.port = self.srv.getsockname()[1]
         self.conns = []
         self._lock = threading.Lock()
