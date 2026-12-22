@@ -43,6 +43,7 @@ from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
+from bbs import bbs_bl_group as bl_group
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
@@ -598,6 +599,19 @@ class BBS:
         stats = {c: q.get('bbs_fwd_statistic', {}) for c, q in self._fwd_BBS_q.items()}
         return net_data.suggest(rows, list(self._fwd_cfg or {}), str(self._pms_cfg.get('user', '') or ''),
                                 reachable=self._net_reachable, nodes=nodes, statistics=stats, hints=hints, now=now)
+
+    def get_bl_group_warnings(self, now: float = None) -> list:
+        """ PRIO 58d: [(group, member), ...] - members of a confirmed bulletin group that in the last 30 days
+            never got a bulletin from another member (58c network data). Runs DB queries: off the Tk thread. """
+        active = bl_group.groups(self._fwd_cfg, self._pms_cfg)
+        db = self._net_db()
+        if not active or db is None:
+            return []
+        now = time.time() if now is None else now
+        with self._net_lock:
+            self._net.flush(db, now)
+        rows = db.bbs_net_edges_since(net_data.utc_day(now - bl_group.WINDOW_DAYS * 86400)) or []
+        return bl_group.check_groups(active, rows)
 
     def set_suggestion_state(self, kind: str, subject: str, state: str, text: str = '') -> bool:
         """ 'declined' -> quiet for 3 months; 'accepted' -> never again (the editor is only pre-filled) """
@@ -2664,6 +2678,16 @@ class BBS:
         except (TypeError, ValueError):
             return 6.0
 
+    def _bl_group_apply(self, targets: list, path_list, log_tag: str = '') -> list:
+        """ PRIO 58d: bulletin partner groups (bbs/bbs_bl_group.py), nothing changes without a confirmed group """
+        active = bl_group.groups(self._fwd_cfg, self._pms_cfg)
+        if not active:
+            return targets
+        ret, notes = bl_group.reduce_targets(targets, path_list, active, self._pick_balanced)
+        for note in notes:
+            BBS_LOG.info(log_tag + 'BL ' + note)
+        return ret
+
     def _pick_balanced(self, cands: list) -> str:
         """ The fastest partner that is not down for fwd_balance_fail_h; unmeasured ones after measured ones,
             among equals the first (rule order) """
@@ -2929,10 +2953,11 @@ class BBS:
                     BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - Topic-Check: {topic} forward to {fwd_bbs}.")
                     ret.append(fwd_bbs)
 
+        if ret:
+            no_route_msg = False
+        ret = self._bl_group_apply(ret, path_list, log_tag + f"Msg: {mid} - ")
         if not ret:
             BBS_LOG.info(log_tag + f"Msg: {mid} - No BBS to FWD found: {topic}@{distributor}")
-        else:
-            no_route_msg = False
         if no_route_msg:
             self.send_sysop_msg('NO ROUTE', "*** No BBS to FWD ***\r"
                                             f"Msg    : {mid}\r"
