@@ -469,6 +469,8 @@ class RuleEngine:
             return False                            # never its own switching
         if bool(ev.get('on')) != trig.get('on', True):
             return False
+        if not ev.get('ports'):
+            return False                            # start on ports already on: nothing switched
         if 'by' in trig and by.split(':', 1)[0] != trig['by']:
             return False
         return 'port' not in trig or trig['port'] in (ev.get('ports') or ())

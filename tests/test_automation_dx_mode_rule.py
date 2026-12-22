@@ -258,6 +258,15 @@ class TestTrigger(Base):
         man.tick()
         self.assertEqual(self.store.value('dxv'), 'nein')
 
+    def test_no_switch_no_event(self):
+        # Fehlerjagd R42: DxMode.start() on ports that are already on reports ports [] (nothing switched);
+        # such an event must not count as "DX mode switched on"
+        dx = FakeDx()
+        man = self.man_with(dx, {})
+        self.assertFalse(self.fired(man, dx, on=True, by='rule:other', ports=[]))
+        self.assertTrue(self.fired(man, dx, on=True, by='rule:other', ports=[3]))
+        self.assertFalse(R.RuleEngine._dx_match({}, 'r', {'on': True, 'by': 'hand'}))
+
     def test_no_dx_action_in_a_dx_triggered_rule(self):
         bad = rule(trigger={'type': 'dx_mode'}, actions=[{'type': 'dx_mode', 'on': False}])
         self.assertIn('no loops', ' '.join(R.validate_rule(bad)[0]))
