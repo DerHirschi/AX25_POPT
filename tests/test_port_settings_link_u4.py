@@ -46,7 +46,7 @@ class TestLinkModel(unittest.TestCase):
 
     def test_factory_form(self):
         self.assertEqual(model.form_from_cfg(port_cfg())['link'],
-                         dict(full_duplex=False, axip_watch=True, kernel_outgoing='monitor', axip_i_dupe='10'))
+                         dict(full_duplex=False, axip_watch=True, kernel_outgoing='monitor', axip_i_dupe='0'))
         self.assertEqual(link_model.DEFAULTS, {k: getNew_port_cfg()[k] for k in KEYS})
 
     def test_unchanged_port_byte_identical(self):
@@ -76,15 +76,15 @@ class TestLinkModel(unittest.TestCase):
 
     def test_axip_i_dupe_field(self):
         """ R43 AX25-52: window of the I-frame duplicate filter """
-        new, errors = save(port_cfg(), axip_i_dupe=' 0 ')
-        self.assertEqual((errors, new['parm_axip_i_dupe_s']), ([], 0))
+        new, errors = save(port_cfg(), axip_i_dupe=' 10 ')
+        self.assertEqual((errors, new['parm_axip_i_dupe_s']), ([], 10))
         low, high = PORT_LIMITS['parm_axip_i_dupe_s']
         for text, err in (('61', ('axip_i_dupe', 'tn_err_range', (low, high))),
                           ('x', ('axip_i_dupe', 'tn_err_number', ()))):
             with self.subTest(text=text):
                 new, errors = save(port_cfg(), axip_i_dupe=text)
                 self.assertEqual(errors, [err])
-                self.assertEqual(new['parm_axip_i_dupe_s'], 10)
+                self.assertEqual(new['parm_axip_i_dupe_s'], 0)
 
     def test_kernel_mode_saved(self):
         for mode in KERNEL_OUTGOING_MODES:

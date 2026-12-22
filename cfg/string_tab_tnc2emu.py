@@ -1434,24 +1434,24 @@ _ACKW = {
                         "Duplikaty I", "Duplicados I", "Duplicati I", "Дубли I", "Дублі I", "Duplicados I"),
     't2e_axip_i_dupe_tip': (
         "Kopie eines I-Frames von derselben Adresse binnen dieser Zeit verwerfen (verspätete IP-Duplikate). "
-        "0 = aus, ab Werk 10 s.",
-        "Drop a copy of an I frame from the same address within this time (late IP copies). 0 = off, default 10 s.",
-        "Kopie van een I-frame van hetzelfde adres binnen deze tijd weggooien (late IP-duplicaten). 0 = uit, "
-        "standaard 10 s.",
-        "Rejeter une copie d'une trame I de la même adresse pendant ce délai (doublons IP tardifs). 0 = désactivé, "
-        "10 s par défaut.",
-        "Zahodit kopii rámce I ze stejné adresy během této doby (opožděné duplikáty IP). 0 = vypnuto, výchozí 10 s.",
-        "Odrzuć kopię ramki I z tego samego adresu w tym czasie (spóźnione duplikaty IP). 0 = wyłączone, "
-        "domyślnie 10 s.",
-        "Descartar uma cópia de uma trama I do mesmo endereço neste tempo (duplicados IP atrasados). 0 = desligado, "
-        "predefinição 10 s.",
+        "0 = aus (ab Werk), sinnvoll 10 s.",
+        "Drop a copy of an I frame from the same address within this time (late IP copies). 0 = off (default), useful 10 s.",
+        "Kopie van een I-frame van hetzelfde adres binnen deze tijd weggooien (late IP-duplicaten). 0 = uit "
+        "(standaard), zinvol 10 s.",
+        "Rejeter une copie d'une trame I de la même adresse pendant ce délai (doublons IP tardifs). 0 = désactivé "
+        "(par défaut), utile 10 s.",
+        "Zahodit kopii rámce I ze stejné adresy během této doby (opožděné duplikáty IP). 0 = vypnuto (výchozí), vhodné 10 s.",
+        "Odrzuć kopię ramki I z tego samego adresu w tym czasie (spóźnione duplikaty IP). 0 = wyłączone "
+        "(domyślnie), sensownie 10 s.",
+        "Descartar uma cópia de uma trama I do mesmo endereço neste tempo (duplicados IP atrasados). 0 = desligado "
+        "(predefinição), útil 10 s.",
         "Scartare una copia di un frame I dallo stesso indirizzo entro questo tempo (duplicati IP in ritardo). "
-        "0 = spento, default 10 s.",
-        "Отбрасывать копию I-кадра с того же адреса в течение этого времени (запоздалые IP-дубли). 0 = выкл, "
-        "по умолчанию 10 с.",
-        "Відкидати копію I-кадру з тієї ж адреси протягом цього часу (запізнілі IP-дублі). 0 = вимк, типово 10 с.",
+        "0 = spento (default), utile 10 s.",
+        "Отбрасывать копию I-кадра с того же адреса в течение этого времени (запоздалые IP-дубли). 0 = выкл "
+        "(по умолчанию), разумно 10 с.",
+        "Відкидати копію I-кадру з тієї ж адреси протягом цього часу (запізнілі IP-дублі). 0 = вимк (типово), доцільно 10 с.",
         "Descartar una copia de una trama I de la misma dirección en este tiempo (duplicados IP tardíos). "
-        "0 = apagado, por defecto 10 s."),
+        "0 = apagado (por defecto), útil 10 s."),
     't2e_frmr_resets_max': ("Resets nach FRMR", "Resets after FRMR", "Resets na FRMR", "Réinitialisations après FRMR",
                             "Resety po FRMR", "Resety po FRMR", "Reinícios após FRMR", "Reset dopo FRMR",
                             "Сбросы после FRMR", "Скидання після FRMR", "Reinicios tras FRMR"),
