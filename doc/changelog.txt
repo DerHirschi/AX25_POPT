@@ -478,6 +478,10 @@ Neu:
   TheNetNode nach seiner Wartezeit, obwohl die Funkverbindung ihn noch zustellte, und gab nach drei Versuchen
   auf. Jetzt wartet der Rahmen, solange auf der Funkverbindung in den letzten 2 Minuten etwas bestätigt oder
   empfangen wurde, höchstens so lange wie „L4: höchste Wartezeit in der L2-Warteschlange“ (ab Werk 600 s).
+- Routing: Auf sehr langsamen Links stauen sich die Quittungen einer Verbindung über das Netz nicht mehr. Bisher
+  reihte PoPT wie TheNetNode für jede Wiederholung der Gegenseite eine eigene Quittung ein; die stauten sich
+  minutenlang vor den neueren, und die Gegenseite brach die Verbindung ab, obwohl alles angekommen war. Jetzt
+  bleibt eine gleiche Quittung weg, solange die vorige noch in der Warteschlange wartet.
 - Routing: Trennt eine Verbindung über das Netz (Circuit) direkt nach dem letzten Text, geht dieser Text
   jetzt noch hinaus. Vorher ging er verloren, z. B. das „FQ“ einer BBS am Ende eines Forwards oder der
   Abschiedstext eines Nutzers; die Gegenstelle sah nur das Trennen. Kann der Circuit den Text 60 s lang
