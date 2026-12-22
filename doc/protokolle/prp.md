@@ -360,7 +360,9 @@ Code: `prp/prp_tx_buffer.py`.
 - **Disconnect wish** (`conn_disco` on AX.25, R41): `PRPremote.end_streams()` ends the subscriptions served on
   the link (remote monitor, log stream) at once and drops the stream queue (section 3.4 item 4, also large admin
   answers in parts); a started stream frame is ended by ABORT. Priority queue and normal CLI output (user text)
-  are still sent, at most `DISCO_FLUSH_S` = 300 s (`ax25Connection.py`), then DISC anyway. Before, a running
+  are still sent; DISC anyway after `DISCO_FLUSH_S` = 300 s without progress (`ax25Connection.py`; progress =
+  fewer bytes left than ever since the wish, so a long text on a slow link is not cut, a source that keeps
+  refilling is). Before, a running
   remote monitor could keep the stream queue filled and hold the DISC back for as long as it ran. A failure
   while ending the streams is logged and never stops the disconnect. NET/ROM L4 (`l4_session.py`): open, see
   the fix of DEV-NetRom.

@@ -266,6 +266,13 @@ class PrpTxBuffer:
                     self._tx_buf_prp_Rest.length)
 
     @property
+    def pending_bytes(self):
+        """ Bytes waiting in all PRP queues and the started frame (disconnect wish: progress) """
+        return (sum(len(frame) for _id, frame in self._tx_buf_prp_prio_Q.buffer_get) +
+                sum(len(frame) for _id, frame in self._tx_buf_prp_Q.buffer_get) +
+                self._tx_buf_prp_Rest.length)
+
+    @property
     def has_user_data(self):
         """ Disconnect wish: data that must still go out - priority queue (control, CLI-ESC = user text) or a
         started priority frame. Stream data (monitor, log stream) does not count: end_streams() drops it. """

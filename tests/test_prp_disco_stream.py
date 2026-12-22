@@ -56,6 +56,10 @@ class PrpSimConn(SimConn):
     def _get_payload_fm_tx_buffer(self):
         return self.ptx.get_payload_fm_tx_buffer(int(self.parm_PacLen), raw_buf=self.raw)
 
+    def _tx_pending_bytes(self):
+        return (self.raw.length + self.ptx.pending_bytes +
+                sum(len(f.payload) for f in self.tx_buf_unACK.values()))
+
     def _app_cron(self):
         self._prp_remote.tick()
         return True
@@ -102,6 +106,32 @@ class TestDiscoWithStream(unittest.TestCase):
             self.assertLess((sim.tick - start) * TICK, 60)
             self.assertIn(text, bytes(sim.b.rx_data))                   # user text complete
             self.assertEqual(sim.chan.mon('A')[-1], 'DISC+')
+
+    def test_long_text_on_slow_link_is_not_cut(self):
+        """ AX25>PRP-3: the time counts from the last progress. Text that needs longer than DISCO_FLUSH_S on
+        1200 Bd arrives complete, then DISC """
+        text = _data(70000, 11)
+        with _sim() as sim:
+            self.assertTrue(_up(sim))
+            sim.a.raw.buffer_write(text)
+            sim.a.conn_disco()
+            start = sim.tick
+            self.assertTrue(sim.run_until(lambda: sim.a.closed and sim.b.closed, max_ticks=start + 40000))
+            self.assertGreater((sim.tick - start) * TICK, ax25Connection.DISCO_FLUSH_S)   # took longer
+            self.assertIn(text, bytes(sim.b.rx_data))
+            self.assertEqual(sim.chan.mon('A')[-1], 'DISC+')
+
+    def test_no_progress_cut_after_limit(self):
+        """ The other station takes nothing (all I frames lost): DISC after DISCO_FLUSH_S without progress
+        (or earlier by N2), never later """
+        with _sim() as sim:
+            self.assertTrue(_up(sim))
+            sim.chan.drop = lambda src, conf, n: src == 'A' and conf.get('ctl_flag') == 'I'
+            sim.a.raw.buffer_write(_data(2000, 2))
+            sim.a.conn_disco()
+            start = sim.tick
+            limit = int(ax25Connection.DISCO_FLUSH_S / TICK)
+            self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=start + limit + 2000))
 
     def test_end_streams_failure_does_not_stop_disconnect(self):
         """ B-0318: a throwing end_streams is logged and the disconnect goes on """
@@ -151,6 +181,15 @@ class TestDropStream(unittest.TestCase):
         self.assertTrue(tx.has_open_frame and tx.has_user_data)  # started prio frame still counts
         tx.get_payload_fm_tx_buffer(256)
         self.assertFalse(tx.has_user_data)
+
+    def test_pending_bytes(self):
+        tx = PrpTxBuffer()
+        self.assertEqual(tx.pending_bytes, 0)
+        tx.write_to_buffer((0, STREAM_FRAME))
+        tx.write_to_buffer((5, b'\x8d\x81\x05' + bytes(100)), prio=True)
+        self.assertEqual(tx.pending_bytes, len(STREAM_FRAME) + 103)
+        tx.get_payload_fm_tx_buffer(40)
+        self.assertEqual(tx.pending_bytes, len(STREAM_FRAME) + 63)
 
     def test_drop_stream_leaves_open_prio_frame(self):
         tx = PrpTxBuffer()
@@ -212,11 +251,31 @@ class TestPrpRemoteEndStreams(unittest.TestCase):
                                _prp_remote=SimpleNamespace(end_streams=lambda: called.append(1)),
                                is_tx_buff_empty=False, _del_pipe=lambda: None, _bbsFwd_disc=lambda: None,
                                set_T1=lambda stop=False: None, change_l3_state=lambda s: called.append(('st', s)))
+        conn._tx_pending_bytes = lambda: 10
         conn._prp_end_streams = lambda: ax25Connection.AX25Conn._prp_end_streams(conn)
         ax25Connection.AX25Conn.conn_disco(conn)
         self.assertEqual(called, [1])
         self.assertTrue(conn._await_disco)
         self.assertGreater(conn._disco_deadline, 0)
+
+
+    def test_pending_bytes_unreadable_means_time_from_wish(self):
+        """ B-0318: an unreadable byte count is logged and counts as no progress (no endless wait) """
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()
+        conn = SimpleNamespace(uid='MD1AAA:MD2BBB', tx_buf_rawData=None, _tx_buf_l3=(), tx_buf_unACK={},
+                               _prp_remote=None)
+        with self.assertLogs(ax25Connection.logger, level='WARNING') as cm:
+            self.assertIsNone(ax25Connection.AX25Conn._tx_pending_bytes(conn))
+        self.assertTrue(any('unreadable' in line for line in cm.output))
+        changed = []
+        conn = SimpleNamespace(uid='x', is_tx_buff_empty=False, _disco_deadline=1.0, _disco_low=5,
+                               _await_disco=True, _tx_pending_bytes=lambda: None,
+                               change_l3_state=changed.append)
+        with mock.patch.object(ax25Connection, 'time', SimpleNamespace(time=lambda: 2.0)):
+            with self.assertLogs(ax25Connection.logger, level='WARNING'):
+                ax25Connection.AX25Conn._wait_for_disco(conn)
+        self.assertEqual(changed, [4])
 
 
 if __name__ == '__main__':

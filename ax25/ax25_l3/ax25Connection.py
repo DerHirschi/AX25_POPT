@@ -52,7 +52,7 @@ K_MAX_MOD8   = 7
 NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
-DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: send it for at most this long, then DISC anyway
+DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
@@ -176,7 +176,8 @@ class AX25Conn:
         self.t3  = 0   # Connection Hold
         self.n2  = 0   # Fail Counter / No Response Counter
         self._await_disco = False
-        self._disco_deadline = 0.0   # conn_disco: DISC at the latest at this time, even with data left (DISCO_FLUSH_S)
+        self._disco_deadline = 0.0   # conn_disco: DISC at this time, even with data left (DISCO_FLUSH_S w/o progress)
+        self._disco_low = None       # conn_disco: fewest bytes still to send so far (progress = a new minimum)
         self.diag = None            # D3b station debug, set by DEV-Logs' switch (class comment)
         self.cleanup_force = False   # hard disconnect (shutdown, PRIO 34): leave without waiting for the GUI
         """ S-Packet / CTL Vars"""
@@ -1957,6 +1958,7 @@ class AX25Conn:
                 self._prp_end_streams()
                 if not self.is_tx_buff_empty:
                     self._await_disco = True
+                    self._disco_low = self._tx_pending_bytes()
                     self._disco_deadline = time.time() + DISCO_FLUSH_S
                     # logger.debug("DISCO and buff not NULL !!")
                     """
@@ -1973,10 +1975,36 @@ class AX25Conn:
             self.change_l3_state(4)
             return
         deadline = getattr(self, '_disco_deadline', 0.0)
-        if deadline and time.time() >= deadline:
-            logger.warning(f"{self.uid}: disconnect requested {DISCO_FLUSH_S:.0f} s ago, data still unsent - DISC")
+        if not deadline:
+            return
+        # progress (fewer bytes left than ever before since the wish) starts the time again: a long text on a
+        # slow link that runs is not cut; a source that keeps refilling makes no new minimum and is cut
+        left, low = self._tx_pending_bytes(), getattr(self, '_disco_low', None)
+        if left is not None and (low is None or left < low):
+            self._disco_low = left
+            self._disco_deadline = time.time() + DISCO_FLUSH_S
+            return
+        if time.time() >= deadline:
+            logger.warning(f"{self.uid}: disconnect requested, no progress for {DISCO_FLUSH_S:.0f} s, "
+                           f"{left if left is not None else '?'} bytes unsent - DISC")
             self._await_disco = False
             self.change_l3_state(4)
+
+    def _tx_pending_bytes(self):
+        """ Bytes still to send: raw CLI buffer, PRP buffers, L3 frames, unacknowledged I frames.
+        None if it cannot be read (then the time from the disconnect wish applies, no progress counted). """
+        try:
+            left = self.tx_buf_rawData.length
+            left += sum(len(data) for _pid, data in self._tx_buf_l3)
+            left += sum(len(frame.payload) for frame in self.tx_buf_unACK.values())
+            prp = getattr(self._prp_remote, 'tx_pending_bytes', None)
+            if callable(prp):
+                left += int(prp())
+            return left
+        except (AttributeError, TypeError, ValueError) as ex:
+            log_throttled(logger, logging.WARNING, f'disco_pending:{self.uid}',
+                          f"{self.uid}: bytes left to send unreadable: {ex!r}")
+            return None
 
     def _prp_end_streams(self):
         """ conn_disco: end PRP streams (remote monitor, log stream); a failure must not stop the disconnect """

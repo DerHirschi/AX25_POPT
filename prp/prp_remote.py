@@ -86,6 +86,7 @@ class PRPremote:
         # Helper TX-Buffer
         self.is_tx_buffer             = lambda: self._tx_buffer.is_tx_buffer
         self.has_user_tx              = lambda: self._tx_buffer.has_user_data   # disconnect: still to send
+        self.tx_pending_bytes         = lambda: self._tx_buffer.pending_bytes
         self.is_prp_opt_id_in_tx_buff = lambda opt_id: self._tx_buffer.is_prp_opt_id_in_tx_buff(opt_id)
 
         # ===================================================================
