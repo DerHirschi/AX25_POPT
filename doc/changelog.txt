@@ -99,6 +99,19 @@ Neu:
   fragt das Werkzeug vorher nach (ohne Terminal nur mit `--yes`; `--yes` überspringt nur die Frage, keine Prüfung).
   Jede Änderung steht mit dem vollen Pfad des Programms im Audit. Wirkt beim
   nächsten Start.
+- Ohne GUI: `--extproc` kennt vier weitere Optionen. `--dw-modem 300|1200|2400|4800|9600` (ab Werk 1200),
+  `--dw-ptt-invert` (invertierte PTT-Leitung, nur mit seriell oder GPIO), `--dw-dcd PIN|off` (DCD-LED an einem
+  GPIO-Pin, nur Linux) und `--dw-restart on|off` (Neustart nach Absturz, ab Werk an; geht auch mit `--dw-conf`).
+  Die Rückfrage zeigt Modem, PTT, DCD und Neustart; das Audit nennt jetzt auch den Neustart. Modem, Invertierung
+  und DCD gehen nur ohne `--dw-conf`.
+- Port-Assistent: Für ein von PoPT gestartetes Dire Wolf fragt er jetzt auch das Modem (300 bis 9600 Bd, ab Werk
+  1200). Bisher war es immer 1200 Bd und ließ sich erst danach in den Port-Einstellungen ändern.
+- Dire Wolf unter Windows und macOS: Als Soundkarte gehen jetzt auch zwei Geräte (Empfang und Senden, z. B. „1 3“).
+  GPIO für PTT und DCD bieten Port-Einstellungen und Assistent nur noch unter Linux an; ein gespeicherter GPIO-Wert
+  wird gemeldet. Unter macOS sucht PoPT direwolf nach dem PATH auch in den Ordnern von Homebrew und MacPorts.
+- Dire Wolf mit eigener direwolf.conf: Hat die Datei mehr als einen Funkkanal (z. B. „ACHANNELS 2“), nennen die
+  Port-Einstellungen die Kanäle: Für jeden Kanal braucht es einen eigenen Port mit diesem KISS-Port und seinem
+  KISS-Kanal. Die Einrichtung eines zweiten Funkgeräts steht im Handbuch.
 - Einstellungen: Neue Seite „Netz-Inventar“. Dort lässt sich das Netz-Inventar (Stationen, Wege und Positionen,
   die PoPT aus NET/ROM, MH-Liste, APRS, BBS und eigenen Verbindungen lernt) einschalten und je Quelle wählen.
   Vorher ließ es sich nie einschalten. Speichern startet oder stoppt das Sammeln sofort, ohne Neustart; die Seite
@@ -2259,6 +2272,11 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Dire Wolf: Wurde ein Port wieder auf Direwolf gestellt, während PoPT die alte Instanz gerade stoppte, konnte ein
+  Dire Wolf außerhalb der Verwaltung weiterlaufen (und beim Beenden von PoPT nicht gestoppt werden). Jetzt startet
+  eine entfernte Instanz nie wieder, und die neue bleibt erhalten.
+- Dire Wolf ohne Autostart: Der Hinweis beim Port-Start („läuft nicht und hat keinen Autostart“) steht jetzt als
+  WARNING im Log statt als ERROR; es ist eine gewählte Einstellung, kein Fehler.
 - Windows: Liegt PoPT in einem von OneDrive (oder einem anderen Sync-Programm) synchronisierten Ordner wie
   Desktop oder Dokumente, scheiterte das Speichern des DX-Modus und der privaten Export-Dateien der
   Konsolen-Werkzeuge manchmal, weil das Sync-Programm oder ein Virenscanner die Datei kurz geöffnet hielt.
