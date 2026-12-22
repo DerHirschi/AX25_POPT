@@ -64,17 +64,16 @@ ausführen. Das Ergebnis liegt in `dist/PoPT/`. Die Ordner `build/` und `dist/` 
 ## Nach dem Bau
 
 - Den ganzen Ordner `dist/PoPT/` weitergeben, nicht nur die exe.
-- PoPT immer aus diesem Ordner heraus starten. Bei einer Verknüpfung muss „Ausführen in“ der Programmordner
-  sein. Bisher sucht PoPT `data/` im aktuellen Arbeitsordner; startet man es aus einem anderen Ordner, beginnt
-  es mit dem Einrichtungsassistenten und legt dort ein neues `data/` an.
-- Der Ordner muss beschreibbar sein. Ein Ordner unter `C:\Program Files` geht deshalb nicht.
+- Die exe arbeitet immer in ihrem eigenen Ordner, auch wenn sie über eine Verknüpfung oder aus einem anderen
+  Ordner gestartet wird. Dort legt sie `data/` an.
+- Der Ordner muss beschreibbar sein. Ist er es nicht (z. B. unter `C:\Program Files`), zeigt PoPT beim Start
+  eine Meldung und beendet sich. Dann den Ordner in einen eigenen Benutzerordner kopieren.
 - Kurztest: starten, Einrichtung durchlaufen, mit einem Port verbinden, in der Node-CLI `H` eingeben, die
-  Statistik öffnen und ein Spiel starten. Läuft das, sind die dynamisch geladenen Teile drin.
+  Statistik öffnen, ein Spiel starten, die Weboberfläche einschalten und ihre Startseite aufrufen. Läuft das,
+  sind die dynamisch geladenen Teile und die Dateien drin.
 - Optionale Pakete (z. B. für Meshtastic, Sprachausgabe oder MySQL) kommen nur in die exe, wenn sie beim Bau
   installiert waren.
 
-## Bekannte Grenzen
+## Grenzen
 
-- Unter macOS läuft der Betrieb ohne Oberfläche (`--nogui`) derzeit nicht; das ist ein eigener Fehler und
-  hat mit dem Bau nichts zu tun.
 - Gebaut wird je Betriebssystem auf diesem selbst. Eine Windows-exe entsteht nur unter Windows.
