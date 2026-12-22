@@ -20,6 +20,7 @@ from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
 from gui.guiMsgBoxes import AskMsg, call_vali_warning
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
 
@@ -112,15 +113,16 @@ class StatSetTab:
         # Upper Frame
         u_frame = ttk.Frame(upper_frame)
         l_frame = ttk.Frame(upper_frame)
-        u_frame.pack(padx=5, pady=10,fill='x')
-        l_frame.pack(padx=5, pady=10,fill='x')
+        # pady 4 (was 10): the text variants tab needs the height with 10 % wider fonts (user 22.12.)
+        u_frame.pack(padx=5, pady=(6, 2), fill='x')
+        l_frame.pack(padx=5, pady=(2, 4), fill='x')
         # u_frame
         call_f = ttk.Frame(u_frame)
         cli_f  = ttk.Frame(u_frame)
         name_f = ttk.Frame(u_frame)
         call_f.pack(side='left', padx=10)
-        cli_f.pack( side='left', padx=50)
-        name_f.pack(side='left', padx=50)
+        cli_f.pack( side='left', padx=20)     # was 50: room for the converse hint with wider fonts (user 22.12.)
+        name_f.pack(side='left', padx=20)
         # l_frame
         maxPac_f = ttk.Frame(l_frame)
         lenPac_f = ttk.Frame(l_frame)
@@ -179,7 +181,8 @@ class StatSetTab:
         self._prompt = ttk.Combobox(prompt_f, textvariable=self._prompt_var,
                                     values=cli_prompt.PRESETS, width=34)
         self._prompt.pack(side='left')
-        ttk.Label(prompt_f, text=cli_prompt.VARIABLES).pack(side='left', padx=5)
+        # the variables behind ⓘ: as a label the row was 37 px too wide at 1280x720 with DejaVu Sans (user 22.12.)
+        info_icon(prompt_f, cli_prompt.VARIABLES).pack(side='left', padx=5)
 
         # ========================================================================================
         # ========================================================================================
