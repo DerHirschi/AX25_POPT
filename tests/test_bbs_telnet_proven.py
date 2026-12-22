@@ -96,6 +96,7 @@ class RealTelnetLogin(unittest.TestCase):
         self.login(mode='password')
         entry = self.password_entry()                      # after the login: lands on the volatile object
         self.assertTrue(getattr(entry, 'volatile', False))
+        self.assertIsNone(self.port.popt_handler.userDB.get_entry(self._ttp.USER, add_new=False))   # nothing stored
         c = self.box_on(self.conn())
         self.assertFalse(c._telnet_call_proven_now())
 
