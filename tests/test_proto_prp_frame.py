@@ -237,46 +237,34 @@ class TestPrpFrameFuzz(unittest.TestCase):
         self._run_stream('long', FUZZ_CASES)
 
 
-_BOMB = r"""
-import sys, time
-sys.path.insert(0, %(root)r)
-import logging; logging.disable(logging.CRITICAL)
-from tests.test_proto_prp_frame import _prp
-from fnc.crc_fnc import crc16_ccitt
-p, seen = _prp()
-# OPT 29, F2 set, payload: LZHUF size header claims %(size)d bytes, followed by 4 bytes of data
-frame = bytearray(p.prp_protocol.encode_frame(29, True, (%(size)d).to_bytes(4, 'little') + b'\xaa' * 4,
-                                              compress=False))
-frame[2] |= 0x80
-frame[-2:] = crc16_ccitt(bytes(frame[2:-2]))
-t = time.time()
-p.prp_rx_processor.process(bytes(frame))
-print('%%.2f' %% (time.time() - t))
-"""
-
-
 class TestPrpLzhufBomb(unittest.TestCase):
     """ F/S: a compressed frame whose LZHUF size header lies (decompression bomb). Spec 2: F2 = LZHUF payload.
         Any station that speaks PRP to us can send it before the login; the RX runs in the port thread.
         Expectation: inconsistent data is refused at once (size limit / input exhausted), no CPU or memory burn. """
 
-    def _time(self, size, limit):
-        import os
-        import subprocess
-        import sys
-        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        try:
-            r = subprocess.run([sys.executable, '-c', _BOMB % {'root': root, 'size': size}], cwd=root,
-                               capture_output=True, text=True, timeout=limit)
-        except subprocess.TimeoutExpired:
-            return None
-        return float(r.stdout.strip().splitlines()[-1]) if r.returncode == 0 and r.stdout.strip() else -1.0
-
-    @unittest.expectedFailure   # TESTWACHE: LZHUF decode trusts the size header (8 byte payload -> 256 KiB loop ~6 s, 1 MiB ~25 s, 2 GiB alloc possible)
+    @unittest.expectedFailure   # TESTWACHE: LZHUF decode trusts the size header (4 data bytes -> 64 KiB output; owner DEV-FileTransfer)
     def test_lying_size_header_is_refused_fast(self):
-        took = self._time(1 << 18, limit=3)
-        self.assertIsNotNone(took, '8-byte payload claiming 256 KiB: still decoding after 3 s (port thread)')
-        self.assertLess(took, 1.0)
+        """ Deterministic (no timing): 4 bytes of LZHUF data cannot hold 64 KiB. The decoder must refuse
+            (exception or empty result) or stop when the input is used up - never produce what the header claims.
+            Bound: 4 input bytes = 32 bits; a match of at most 60 bytes needs at least 2 bits, so 4096 is generous. """
+        from fnc.lzhuf import LZHUF_Comp
+        claimed = 1 << 16
+        try:
+            out = LZHUF_Comp().decode((claimed).to_bytes(4, 'little') + b'\xaa' * 4)
+        except Exception:
+            return                                  # refused
+        self.assertLessEqual(len(out or b''), 4096,
+                             'decoder produced %d bytes from 4 input bytes (header claims %d)' % (len(out), claimed))
+
+    def test_prp_path_survives_lying_header(self):
+        """ The same frame through the PRP RX path (OPT 29, F2): no exception leaves the processor. Small claimed
+            size, so a not yet fixed decoder stays fast here. """
+        p, _seen = _prp()
+        frame = bytearray(p.prp_protocol.encode_frame(29, True, (4096).to_bytes(4, 'little') + b'\xaa' * 4,
+                                                      compress=False))
+        frame[2] |= 0x80
+        frame[-2:] = crc16_ccitt(bytes(frame[2:-2]))
+        p.prp_rx_processor.process(bytes(frame))
 
 
 class TestPrpMonitorGarbage(unittest.TestCase):
