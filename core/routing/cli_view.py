@@ -107,8 +107,17 @@ def _putnod(node, options: int) -> str:
     return out
 
 
+def _call_key(call: str) -> tuple:
+    """Order of AX.25 addresses: base call padded to 6 with spaces, then the SSID as a number
+    ('DB0AZ' < 'DB0AZ-1' < 'DB0AZA', 'X-2' < 'X-10')."""
+    base, ssid = split_call(call)
+    return f'{base:<6}', ssid
+
+
 def _sorted_nodes(db):
-    return sorted(db.nodes.values(), key=lambda n: (n.alias or n.call).upper())
+    """NODES, DEST and 'R <call>' list the nodes by call, like TNN (TEST02/03 captures 22.12.,
+    handbook example of NODES); the alias does not count."""
+    return sorted(db.nodes.values(), key=lambda n: _call_key(n.call))
 
 
 def _mask_match(text: str, mask: str) -> bool:

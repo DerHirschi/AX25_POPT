@@ -1936,6 +1936,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Routing, NODES und DEST: Die Liste ist jetzt nach Rufzeichen sortiert wie bei TheNetNode, nicht mehr nach dem
+  Alias. Ein Knoten mit kleingeschriebenem Alias (z. B. „md2222“) steht damit an derselben Stelle wie auf einem
+  TNN-Knoten. Gilt auch für „R <Nachbar>“.
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.
