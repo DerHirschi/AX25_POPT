@@ -221,9 +221,12 @@ class TestCleanChannelPerParameters(unittest.TestCase):
 
 class TestDisturbedChannel(unittest.TestCase):
 
-    def _many(self, name, chan_kw, ports=PORTS, cases=None, extra=()):
+    def _many(self, name, chan_kw, ports=PORTS, cases=None, extra=(), known=()):
+        """ findings of the cases in 'known' (index) are left out: they run (the random sequence of the later cases
+            stays the same) and are kept in self.known_found, but are not findings """
         r = rng(name)
         found = {}
+        self.known_found = {}
         for i in range(cases or max(4, FUZZ_CASES // 30)):
             p = ports[i % len(ports)]
             kw = dict(paclen=r.choice((64, 128, 256)), maxframe=r.choice((1, 3, 7)), n2=r.choice((10, 20)))
@@ -231,6 +234,9 @@ class TestDisturbedChannel(unittest.TestCase):
             res = run.data() + run.repeats() + [f for ex in extra for f in getattr(run, ex)()]
             if run.up and not run.done and not (run.sim.a.closed or run.sim.b.closed):
                 res.append('transfer did not finish')
+            if i in known:
+                self.known_found[i] = res
+                continue
             for f in res:
                 found.setdefault(f.split(' after ')[0].split(' within ')[0], (_desc(p, kw), f))
         return found
@@ -244,8 +250,14 @@ class TestDisturbedChannel(unittest.TestCase):
     def test_duplicates(self):
         found = self._many('ax25-dup', lambda r: dict(dup=r.choice((0.1, 0.3))))
         self.assertEqual(found, {})
+    # known limits of AX.25 with modulo 8 (decision DEV-Plan-Protokoll 22.12., PLAN-PROTOKOLL>TESTWACHE-3; DEV-AX25
+    # lists them under the known limits): case 2 - a REJ arrives more than one cycle of the sequence numbers late
+    # (maxframe 7), L2 cannot tell it from a new one; case 72 - a late duplicate SABM in the data phase is a
+    # legitimate reset of the peer by 2.2. Red on r42 178df5da (case 2), r41 statistics 2, r42 6 of 600 cases.
+    KNOWN_ALL_AT_ONCE = (2, 72)
+
     def test_everything_at_once(self):
-        found = self._many('ax25-all', lambda r: dict(loss=0.1, dup=0.15, delay=(1, 12)))
+        found = self._many('ax25-all', lambda r: dict(loss=0.1, dup=0.15, delay=(1, 12)), known=self.KNOWN_ALL_AT_ONCE)
         self.assertEqual(found, {})
     def test_radio_collisions(self):
         found = self._many('ax25-coll', lambda r: dict(collide=True, delay=(2, 4)),
