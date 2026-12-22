@@ -248,7 +248,8 @@ class ax25Multicast:
         call = str(POPT_CFG.get_MCast_server_call() or '')
         self._mcast_conf['mcast_server_call'] = call
         if not call:
-            logger.warning('MCast: no station with CLI type MCAST configured, multicast server inactive')
+            # normal without a multicast port: INFO (DEV-Logs LOGS>MULTICAST-1); set_mcast_port warns
+            logger.info('MCast: no station with CLI type MCAST configured, multicast server inactive')
         return call
 
     def is_active(self) -> bool:
@@ -266,6 +267,10 @@ class ax25Multicast:
             logger.error(f"MCast: set_port ! Attribut Error !")
             raise MCastInitError
         logger.info(f"MCast: Set Multicast to Port {port.port_id}")
+        if not self._mcast_server_call:
+            # a port has multicast on, but the server cannot work: worth a WARNING
+            logger.warning(f'MCast: port {port.port_id} has multicast on, but no station has CLI type MCAST: '
+                           f'multicast server inactive')
         self._mcast_port = port
         self._dup.set_window(self._get_anti_spam(port.port_id))
 

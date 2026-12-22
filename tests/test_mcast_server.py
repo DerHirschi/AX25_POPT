@@ -80,6 +80,18 @@ class TestForwarding(McastEnv):
         self.assertEqual(self.srv.get_member_ip(SERVER_CALL), ())
         self.assertEqual(self.reports, [])
 
+    def test_no_server_call_warns_only_with_a_multicast_port(self):
+        """ DEV-Logs LOGS>MULTICAST-1: without a MCAST station the server is inactive - normal (INFO) as long as no
+            port has multicast on; a WARNING only when a port sets itself as multicast port """
+        with LogCapture() as cap:
+            srv = self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, server_call=''), port=False)
+        self.assertEqual(cap.messages(logging.WARNING), [])
+        self.assertTrue(any('CLI type MCAST' in m for m in cap.messages(logging.INFO)))
+        with LogCapture() as cap:
+            srv.set_mcast_port(self.port)
+        self.assertTrue(any('CLI type MCAST' in m for m in cap.messages(logging.WARNING)))
+        self.assertFalse(srv.is_active())
+
     def test_no_port_no_forwarding(self):
         self.srv.del_mcast_port()
         self.rx(make_frame('MD1AAA', IP_A, 10093))
