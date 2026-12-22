@@ -538,7 +538,7 @@ IMPORT_LOCAL_PATHS = {
                  ('own_call_guard', 'shared_ports')),
     # programs a remote sysop may run: a list for this machine; a foreign file must neither widen nor
     # replace it (up to '*') - CONFIG>PRP-19, SECURITY>PRP-27
-    'prp_cfg': (('admin_run_cmd_whitelist',),),
+    'prp_cfg': (('admin_run_cmd_whitelist',), ('ui_obj_bc_from',), ('ui_obj_mode',)),   # CONFIG>PRP-23
     # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
     # file (CONFIG>BBS-3)
     'bbs_main': (('web_bl_dist',),

@@ -619,6 +619,14 @@ class MonitorAndWiringTest(unittest.TestCase):
         self.assertFalse(new['ui_obj_enabled'])
         self.assertFalse(new['ui_obj_passive'])
 
+    def test_cfg_file_keeps_local_allow_list_and_mode(self):
+        """ CONFIG>PRP-23: a config file neither widens ui_obj_bc_from nor changes ui_obj_mode """
+        from cfg import cfg_transfer as T
+        old = {'ui_obj_bc_from': ['MD1ABC'], 'ui_obj_mode': 'passive'}
+        new = {'ui_obj_bc_from': ['MD1ABC', 'MD9EVL'], 'ui_obj_mode': 'aggressive'}
+        T._keep_local_paths('prp_cfg', old, new, T.IMPORT_LOCAL_PATHS['prp_cfg'], [])
+        self.assertEqual(new, old)
+
     def test_remote_admin_refuses_obj_keys(self):
         from prp.prp_admin.prp_admin_modules import prpAdminMod_config as M
         self.assertTrue(all(k.startswith(M._PROTECTED_PRP_PREFIX) for k in obj_cfg({})
