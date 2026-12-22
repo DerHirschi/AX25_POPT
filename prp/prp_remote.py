@@ -217,6 +217,12 @@ class PRPremote:
     def close(self):
         """ Connection cleanup (conn_cleanup): release what outlives the link. Never raises. """
         try:
+            # R42 hunt (KOORDINATION 22.12.): RESTART_POPT etc. wait for their answer to get through; the link
+            # ended first -> not done, logged (before: kept silently, nothing said why no restart came)
+            self._prp_admin.drop_deferred('link closed')
+        except Exception as ex:
+            logger.warning(f"PRP [{self._uid}]: dropping the planned admin actions failed: {ex!r}", exc_info=True)
+        try:
             self._log_stream.close()
         except Exception as ex:
             logger.warning(f"PRP [{self._uid}]: closing the log stream failed: {ex!r}", exc_info=True)

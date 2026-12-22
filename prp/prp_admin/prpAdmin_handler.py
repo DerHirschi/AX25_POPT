@@ -515,6 +515,17 @@ class PRPAdminHandler:
                                            'deadline': datetime.now().timestamp() + timeout})
         logger.info(f"PRP Admin [{self.uid}]: {name} geplant (nach TX, max. {timeout}s)")
 
+    def drop_deferred(self, reason: str) -> int:
+        """ Server, link end (PRPRemote.close): the actions still waiting for their answer to get through are
+        not done - the admin did not get the 'ok' confirmed, so a later restart/shutdown would come as a surprise (and
+        a handler tasked on after the link end would fire it at the deadline). Each one is logged, never silent.
+        Never raises. -> number dropped """
+        with self._deferred_lock:
+            dropped, self._deferred_actions = self._deferred_actions, []
+        for a in dropped:
+            logger.warning(f"PRP Admin [{self.uid}]: {a['name']} not done: {reason} before the answer got through")
+        return len(dropped)
+
     def _is_tx_done(self):
         if self._prp_root.is_tx_buffer():
             return False
