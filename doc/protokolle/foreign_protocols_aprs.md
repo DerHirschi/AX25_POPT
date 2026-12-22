@@ -3,16 +3,16 @@
 | | |
 |---|---|
 | Status | draft, content DEV-APRS (APRS>DOKU-5), text DEV-Doku |
-| Version | APRS as implemented by PoPT, decoding based on the external library `aprslib` (`requirements.txt`: `aprslib~=0.7.2`); TOCALL `APZPOP` – document 2026-12-22 with code base `feature/aprs-gui` at 5cc4eb3e (VER 2.127.55). Section 6 and the parts marked "(not yet merged, `feature/aprs-gui`)" are not on `ai-dev` yet |
+| Version | APRS as implemented by PoPT, decoding based on the external library `aprslib` (`requirements.txt`: `aprslib~=0.7.2`); TOCALL `APZPOP` – document 2026-12-22 with code base `feature/aprs-gui` at 5cc4eb3e (VER 2.127.55), merged in R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-APRS |
-| Code | `ax25aprs/aprs_dec.py`, `ax25aprs/aprs_is_override.py` (decoding), `ax25aprs/aprs_station.py` (`APRSmain`: APRS-IS client, receive path, sending), `ax25aprs/aprs_sms.py`, `ax25aprs/aprs_msg_store.py` (messages, acks), `ax25aprs/aprs_digi.py` (`APRSDigiPeater`), `ax25aprs/aprs_igate.py` (`APRSiGate`), `ax25aprs/aprs_passcode.py`, `ax25aprs/aprs_telemetry.py`, `ax25aprs/aprs_wx.py`, `ax25aprs/aprs_node_tab.py`, `ax25aprs/aprs_constant.py`, `schedule/tasks/APRSbeaconTask.py`, `cfg/default_config.py`; built-in server (not yet merged, `feature/aprs-gui`): `ax25aprs/aprs_server.py`, `ax25aprs/aprs_srv_filter.py`, `ax25aprs/aprs_srv_sec.py`, `cfg/aprs_srv_cfg.py` |
+| Code | `ax25aprs/aprs_dec.py`, `ax25aprs/aprs_is_override.py` (decoding), `ax25aprs/aprs_station.py` (`APRSmain`: APRS-IS client, receive path, sending), `ax25aprs/aprs_sms.py`, `ax25aprs/aprs_msg_store.py` (messages, acks), `ax25aprs/aprs_digi.py` (`APRSDigiPeater`), `ax25aprs/aprs_igate.py` (`APRSiGate`), `ax25aprs/aprs_passcode.py`, `ax25aprs/aprs_telemetry.py`, `ax25aprs/aprs_wx.py`, `ax25aprs/aprs_node_tab.py`, `ax25aprs/aprs_constant.py`, `schedule/tasks/APRSbeaconTask.py`, `cfg/default_config.py`; built-in server: `ax25aprs/aprs_server.py`, `ax25aprs/aprs_srv_filter.py`, `ax25aprs/aprs_srv_sec.py`, `cfg/aprs_srv_cfg.py` |
 | Layer | AX.25 UI frames on radio/AXIP ports; TCP text lines to an APRS-IS server (client); TCP text lines to local APRS programs (built-in server) |
-| Tests | `tests/test_aprs_send_lock.py`, `tests/test_aprs_fallback_parser.py`, `tests/test_aprs_igate_dupes.py`, `tests/test_aprs_digi_path.py`, `tests/test_aprs_msg_store.py`, `tests/test_aprs_msg_dupes.py`, `tests/test_aprs_telemetry.py`, `tests/test_aprs_wx_fix.py`, `tests/test_aprs_wx_retention.py`, `tests/test_aprs_passcode.py`, `tests/test_aprs_reinit.py`, `tests/test_aprs_factory_defaults.py`, `tests/test_aprs_state.py`, `tests/test_aprs_is_login_thread.py`, `tests/test_aprs_is_close.py`; server: `tests/test_aprs_server.py` (not yet merged, `feature/aprs-gui`). Fakes and loopback only, see section 8 |
+| Tests | `tests/test_aprs_send_lock.py`, `tests/test_aprs_fallback_parser.py`, `tests/test_aprs_igate_dupes.py`, `tests/test_aprs_digi_path.py`, `tests/test_aprs_msg_store.py`, `tests/test_aprs_msg_dupes.py`, `tests/test_aprs_telemetry.py`, `tests/test_aprs_wx_fix.py`, `tests/test_aprs_wx_retention.py`, `tests/test_aprs_passcode.py`, `tests/test_aprs_reinit.py`, `tests/test_aprs_factory_defaults.py`, `tests/test_aprs_state.py`, `tests/test_aprs_is_login_thread.py`, `tests/test_aprs_is_close.py`; server: `tests/test_aprs_server.py`. Fakes and loopback only, see section 8 |
 
 ## Kurzfassung (Deutsch)
 
-PoPT spricht APRS auf drei Wegen: über Funk (UI-Frames), als Client zu einem APRS-IS-Server und – neu, noch
-nicht gemergt – als eigener kleiner APRS-Server für lokale APRS-Programme. Zum Dekodieren nutzt PoPT die
+PoPT spricht APRS auf drei Wegen: über Funk (UI-Frames), als Client zu einem APRS-IS-Server und – neu –
+als eigener kleiner APRS-Server für lokale APRS-Programme. Zum Dekodieren nutzt PoPT die
 Bibliothek aprslib und einen eigenen Ersatz-Parser für IGate-Status und Telemetrie. PoPT sendet Positionsbaken,
 Nachrichten mit Wiederholung und Acks sowie den Tracer; alle eigenen Frames tragen die Zieladresse `APZPOP`.
 Digipeater und IGate (Funk → APRS-IS) sind eingebaut, ab Werk aber auf keinem Port aktiv, weil die Portlisten
@@ -28,7 +28,7 @@ ein Client schickt, geht auf Funk oder ins APRS-IS. Getestet ist alles nur mit F
 - Send own position beacons, APRS messages with retries, acks, and the PoPT tracer.
 - Work as an APRS digipeater (WIDEn-N, TRACEn-N, fill-in) on chosen ports.
 - Work as an RF → APRS-IS IGate on chosen ports. IS → RF is locked.
-- Built-in APRS server (not yet merged, `feature/aprs-gui`, PRIO 74 stage 1): local APRS programs connect to
+- Built-in APRS server (`feature/aprs-gui`, PRIO 74 stage 1): local APRS programs connect to
   PoPT like to an APRS-IS server and receive what PoPT hears. Read only, no way out.
 
 This document describes only PoPT's implementation, its deviations and its tested peers. The APRS formats
@@ -135,7 +135,7 @@ Message details:
   weekdays, months, days). The beacon module enforces no minimum interval; whether the GUI sets a lower bound:
   (known deviation, not changed).
 - The automation (action APRS beacon) can also trigger a beacon (`automation/manager.py`).
-- Each sent beacon counts `bcn:tx` per port in the statistics (not yet merged, `feature/aprs-gui`).
+- Each sent beacon counts `bcn:tx` per port in the statistics.
 
 **Messages and retries** (`aprs_sms._spooler_task`, `aprs_msg_store.retry_interval`, `retry_params`):
 1. Only one message per peer and port is on the way; others wait.
@@ -277,13 +277,13 @@ Code `aprs_station.APRSmain`; connection class `aprs_is_override.APRS_IS` (deriv
 - Close: send an empty line (a single space), wake the socket with `shutdown`, close; no new login afterwards
   (`ais_close`, `_close_connection`).
 - Connection events `ais_up`, `ais_lost`, `ais_login_fail`, `ais_connect_fail`, `ais_watchdog` are kept with
-  time, at most `AIS_EVENTS_MAX` = 200, without server address (not yet merged, `feature/aprs-gui`). Logs
+  time, at most `AIS_EVENTS_MAX` = 200, without server address. Logs
   mask the host (`mask_host`).
 - Received packets get `port_id = 'I-NET'` and go to monitor, node table, messages, weather, telemetry and
   tracer (`callback`, `_aprs_process_rx`).
 - `ais_tx` sends a line over the open connection; on error the connection counts as lost.
 
-### 3.5 Built-in APRS server (not yet merged, `feature/aprs-gui`)
+### 3.5 Built-in APRS server
 
 Code `aprs_server.APRSServer`, `aprs_srv_filter.py`, `aprs_srv_sec.py`; integration
 `aprs_station.srv_apply`, `_srv_feed`, `_srv_client_packet`. Stage 1 (PRIO 74) has no way out.
@@ -350,8 +350,8 @@ IGate.
 | APRS-IS client | off → login (thread) → up → lost / watchdog close → login after 10 s; closed (no new login) | `ais_active`, `ais_rx_task`, `_watchdog_task` |
 | IGate IS → RF | locked (constant) | `APRS_IGATE_IS_TO_RF_ALLOWED` |
 | Digi / IGate per port | active only for ports in the list | `digi_ports`, `igate_ports` |
-| Server client (not yet merged) | connected (no byte yet) → greeted → logged in (verified / unverified, public = read only) → closed | `aprs_server._accept`, `_login` |
-| Server login brake (not yet merged) | normal → locked 600 s after 5 failures in 600 s | `FAIL_COUNT`, `FAIL_WINDOW`, `FAIL_LOCK` |
+| Server client | connected (no byte yet) → greeted → logged in (verified / unverified, public = read only) → closed | `aprs_server._accept`, `_login` |
+| Server login brake | normal → locked 600 s after 5 failures in 600 s | `FAIL_COUNT`, `FAIL_WINDOW`, `FAIL_LOCK` |
 
 Runtime store: tracer, messages and telemetry definitions every `APRS_RUNTIME_SYNC_INTERVAL` = 300 s; retention
 run for node and IGate tables every `APRS_RUNTIME_PURGE_INTERVAL` = 3600 s.
@@ -372,7 +372,7 @@ run for node and IGate tables every `APRS_RUNTIME_PURGE_INTERVAL` = 3600 s.
 | IGate history | 100 | status lines per IGate |
 | `_parm_watchdog` | 60 s | APRS-IS watchdog; restart 10 s after close |
 | `APRS_IS.CONNECT_TIMEOUT` | 5 s | APRS-IS TCP connect |
-| `AIS_EVENTS_MAX` | 200 | connection events (not yet merged) |
+| `AIS_EVENTS_MAX` | 200 | connection events |
 | `digi_dup_time` / `igate_dup_time` | 30 s | duplicate blocks |
 | digi / IGate monitor buffer | 10 000 | entries |
 | `DECISION_MAX_PACKETS` / `DECISION_PER_PACKET` | 3000 / 4 | decision log |
@@ -385,19 +385,19 @@ run for node and IGate tables every `APRS_RUNTIME_PURGE_INTERVAL` = 3600 s.
 | `MSG_KEEP_DAYS_DEFAULT` / `MSG_MAX_DEFAULT` / `BLN_KEEP_DAYS_DEFAULT` | 90 d / 5000 / 7 d | message and bulletin store, 0 = no limit; cleanup every 600 s |
 | `MAX_REPORTS_DEFAULT` / `MAX_STATIONS_DEFAULT` | 500 / 300 | telemetry, memory only (ranges 10–5000 / 10–2000); definitions 2 × stations |
 | `WX_KEEP_DAYS_DEFAULT` | 365 d | weather data, 0 = never |
-| Server `MAX_CLIENTS` / `max_clients` | 16 / 4 | not yet merged |
-| `MAX_PER_IP` | 2 | connections per address (not yet merged) |
-| `LOGIN_TIMEOUT_LOCAL` / `LOGIN_TIMEOUT_PUBLIC` | 15 s / 10 s | time to login (not yet merged) |
-| `IDLE_TIMEOUT` / `STALL_TIMEOUT` | 1800 s / 60 s | no traffic / client does not read (not yet merged) |
-| `KEEPALIVE` | 20 s | comment line to clients (not yet merged) |
-| `RX_LINES_PER_SEC` | 10 | lines per client and second, rest dropped (not yet merged) |
-| `LINE_MAX` / `INBUF_MAX` | 510 / 4096 bytes | line / input buffer; overflow closes (not yet merged) |
-| `OUT_LINES_MAX` / `OUT_BYTES_MAX` | 256 / 64 KiB | output buffer per client, oldest lines dropped (not yet merged) |
-| `FEED_QUEUE_MAX` | 5000 | queue to the server thread (not yet merged) |
-| `SECRET_MIN_LEN` / `DEFAULT_PORT` | 12 / 14580 | server password / server port (not yet merged) |
-| filter `MAX_LEN` / `MAX_PARTS` / `MAX_ARGS` | 512 / 32 / 9 | filter limits; distance up to 20 100 km (not yet merged) |
-| `FAIL_COUNT` / `FAIL_WINDOW` / `FAIL_LOCK` | 5 / 600 s / 600 s | login brake (not yet merged) |
-| `LOCAL_BRAKE_SEC` | 600 s | own brake when the security system fails (not yet merged) |
+| Server `MAX_CLIENTS` / `max_clients` | 16 / 4 | – |
+| `MAX_PER_IP` | 2 | connections per address |
+| `LOGIN_TIMEOUT_LOCAL` / `LOGIN_TIMEOUT_PUBLIC` | 15 s / 10 s | time to login |
+| `IDLE_TIMEOUT` / `STALL_TIMEOUT` | 1800 s / 60 s | no traffic / client does not read |
+| `KEEPALIVE` | 20 s | comment line to clients |
+| `RX_LINES_PER_SEC` | 10 | lines per client and second, rest dropped |
+| `LINE_MAX` / `INBUF_MAX` | 510 / 4096 bytes | line / input buffer; overflow closes |
+| `OUT_LINES_MAX` / `OUT_BYTES_MAX` | 256 / 64 KiB | output buffer per client, oldest lines dropped |
+| `FEED_QUEUE_MAX` | 5000 | queue to the server thread |
+| `SECRET_MIN_LEN` / `DEFAULT_PORT` | 12 / 14580 | server password / server port |
+| filter `MAX_LEN` / `MAX_PARTS` / `MAX_ARGS` | 512 / 32 / 9 | filter limits; distance up to 20 100 km |
+| `FAIL_COUNT` / `FAIL_WINDOW` / `FAIL_LOCK` | 5 / 600 s / 600 s | login brake |
+| `LOCAL_BRAKE_SEC` | 600 s | own brake when the security system fails |
 
 Edge cases:
 - Invalid UTF-8 on radio: frame dropped, parser error counted.
@@ -417,7 +417,7 @@ Edge cases:
 - **Read-only APRS-IS login (`-1`).** The IGate does not check this and still sends RF → IS lines, which the
   server drops (known deviation, not changed).
 - **Logs** mask the APRS-IS host; connection events store no server address.
-- **Built-in server (not yet merged):**
+- **Built-in server:**
   - off by default, bind 127.0.0.1;
   - outside loopback only with a server password (stored as PBKDF2 hash) and, for public networks, an explicit
     local confirmation `public`, reset on any bind/allow change;
@@ -439,7 +439,7 @@ Edge cases:
 | TOCALL | `APZPOP` | experimental range; constant has a TODO; an official identifier is a pending user decision |
 | Decoder library | `aprslib~=0.7.2` | PoPT fallback parser derived from it |
 | Reply-acks | supported | the APRS 1.1 addition; factory on (`aprs_msg_reply_ack`) |
-| Built-in server | stage 1 (PRIO 74) | read only; not yet merged, `feature/aprs-gui` |
+| Built-in server | stage 1 (PRIO 74) | read only, `feature/aprs-gui` |
 | PoPT version | VER 2.127.55 | code base of this document |
 
 No version is sent on the wire, except the aprslib name in the APRS-IS login line and the PoPT version in the
@@ -455,7 +455,7 @@ Based only on the tests in the repo; the tests were not run for this document.
 |---|---|---|
 | fakes (`tests/aprs_fakes.py`: `FakePort`, `FakeHandler`, `FakeIS`, `FakeDB`, `CfgStore`) | unit tests | digi and IGate output byte-exact, fallback parser, duplicates, paths, messages, bulletins, telemetry, weather, passcode, reinit, factory defaults, status |
 | fake APRS-IS server on 127.0.0.1, ports 10093+ | `test_aprs_is_login_thread.py` (`FakeISServer`), `test_aprs_is_close.py` (`SilentServer`) | login in thread, errors, watchdog restart, close during login, short connect time, close wakes the receive thread |
-| built-in server against local sockets, 127.0.0.1, ports 10093+; socket pairs with faked address; security stub | `test_aprs_server.py` (`TestServerSockets`, `TestLoginRules`, `SecStub`) – not yet merged | filters, address classes, config, login rules, read-only public clients, qAC exchange in the LAN, probe and per-address limit, fail closed, public notice |
+| built-in server against local sockets, 127.0.0.1, ports 10093+; socket pairs with faked address; security stub | `test_aprs_server.py` (`TestServerSockets`, `TestLoginRules`, `SecStub`) | filters, address classes, config, login rules, read-only public clients, qAC exchange in the LAN, probe and per-address limit, fail closed, public notice |
 | radio with a real TNC or real digis | – | **not tested** |
 | real APRS-IS server | – | **not tested** |
 | Xastir, YAAC, APRSIS32 at the built-in server | – | **not tested** (named only as target group in the module header and changelog) |
@@ -487,9 +487,9 @@ Part of these is fixed on purpose by `tests/test_aprs_send_lock.py` (R1–R5) an
 | D18 | decoding | every UI frame parsed as APRS, no PID check | (known deviation, not changed) |
 | D19 | beacon | comment cut to 40 characters; `!`/`=` chosen by CLI type, not by real message capability | (known deviation, not changed) |
 | D20 | APRS-IS | watchdog reset only by packets, not by server keepalives | (known deviation, not changed) |
-| D21 | server | own sent packets with `qAC`, heard ones with `qAR` + server name | fit to q rules of a local server: (known deviation, not changed); not yet merged |
-| D22 | server | only a subset of APRS-IS filters (3.5) | (known deviation, not changed); not yet merged |
-| D23 | server | own form of greeting and keepalive (`# PoPT aprs-srv …`) | whether clients expect a certain form: (known deviation, not changed); not yet merged |
+| D21 | server | own sent packets with `qAC`, heard ones with `qAR` + server name | fit to q rules of a local server: (known deviation, not changed) |
+| D22 | server | only a subset of APRS-IS filters (3.5) | (known deviation, not changed) |
+| D23 | server | own form of greeting and keepalive (`# PoPT aprs-srv …`) | whether clients expect a certain form: (known deviation, not changed) |
 
 ## 9. Examples
 
@@ -537,7 +537,7 @@ APRS-IS client login (factory filter; server 192.0.2.10:14580 as example):
 -> #filter r/0/0/99999
 ```
 
-Built-in server, local client on 127.0.0.1, port 14580 (not yet merged):
+Built-in server, local client on 127.0.0.1, port 14580:
 
 ```
 <- # PoPT aprs-srv <version>

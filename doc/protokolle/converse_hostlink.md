@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | stable over AX.25 (tested live against ping-pong conversd 3.14t); TNN end to end not yet tested; TCP transport (appendix A) **not yet merged** – draft, reviewed by DEV-Converse (CONVERSE>DOKU-3/-4), appendix A and additions DEV-Converse (CONVERSE>DOKU-5), text DEV-Doku |
-| Version | REV `PoPT-cv2`, FEATURES `Admpun` – document 2026-12-21 (feature/converse up to 4e27dfec; appendix A: S1 935ff1e3, S2 cd2fa030 + 09cfcfe5 + 2eb9da39) |
+| Status | stable over AX.25 (tested live against ping-pong conversd 3.14t); TNN end to end not yet tested; TCP transport (appendix A) merged in R39 (integration/2026-12-21-r39, f9087a03) – draft, reviewed by DEV-Converse (CONVERSE>DOKU-3/-4), appendix A and additions DEV-Converse (CONVERSE>DOKU-5), text DEV-Doku |
+| Version | REV `PoPT-cv2`, FEATURES `Admpun` – document 2026-12-22 (feature/converse up to 4e27dfec; appendix A: S1 935ff1e3, S2 cd2fa030 + 09cfcfe5 + 2eb9da39) |
 | Owner | DEV-Converse |
 | Code | `converse/hostproto.py` (frame, arguments, REV/FEATURES), `converse/hostcmds.py` (handshake, host commands, PING, loops, `HOST_LIMITS`), `converse/hostlink.py` (link and remote user state), `converse/permlinks.py` (partners, dial plan, route check), `cli/LocalConverse.py` (AX.25/NET/ROM transport, settings, states), `cli/cli_frontends/cliConvLink.py` (lines over AX.25), `cli/converse_l4.py` (link over NET/ROM L4), `cli/converse_tcp.py` (TCP transport, appendix A), `converse/tnb_conv.py` (TNB import) |
 | Layer | AX.25 L7 (I frames, PID 0xF0) via the node command `convers`, or a NET/ROM L4 connection to the partner node, or TCP (appendix A); text, line by line |
@@ -15,7 +15,7 @@ Der Converse (Chat) eines PoPT verbindet sich mit den Converse-Hosts anderer Sta
 andere PoPT) zu einem Netz. Nutzer, Kanäle, Themen und private Nachrichten laufen über alle verbundenen Hosts.
 Das Protokoll ist das Ping-Pong-Host-Protokoll, wie TNN es spricht; PoPT-eigen sind nur die Kennung, die
 Schutzgrenzen, die Wegprüfung beim Annehmen und die Übernahme des Converse-Namens. Transport über AX.25 (Port,
-Digis), NET/ROM oder – nach dem Merge – TCP (Anhang A). Zeilen eines TCP-Links gehen ab Werk nicht auf Funk. Ab Werk aus: Hauptschalter „Host-Links einschalten“ und Partner im Tab Einstellungen ›
+Digis), NET/ROM oder TCP (Anhang A). Zeilen eines TCP-Links gehen ab Werk nicht auf Funk. Ab Werk aus: Hauptschalter „Host-Links einschalten“ und Partner im Tab Einstellungen ›
 Converse oder mit CONV C am Node-Prompt. Partner nur nach Absprache eintragen, denn andere Hosts gelten wie bei
 TNN als vertrauenswürdig.
 
@@ -152,7 +152,7 @@ Repeated error lines in the log at most every 10 min.
 | ping-pong conversd 3.14t | tested live over AX.25 | a host name with capitals is taken over in lower case |
 | FBB | not affected | no converse host protocol known |
 | BPQ | not tested | – |
-| PoPT over TCP | tested with unit tests on 127.0.0.1 (2026-12-21), ok | appendix A, not yet merged |
+| PoPT over TCP | tested with unit tests on 127.0.0.1 (2026-12-21), ok | appendix A |
 | Linux conversd over TCP (port 3600) | not tested (only a scripted fake conversd that answers HOST) | appendix A |
 | TNN 1.79 with IP links over TCP | not tested | open: does TNN expect `convers` before HOST over TCP? |
 
@@ -171,10 +171,10 @@ See section 3. Name takeover: partner `md9nod` without a fixed name sends
 `/\xff\x80HOST Musterstadt PP-3.14t Admpun` → the partner becomes `musterstadt` (lower case, stored); user
 `md9abc@musterstadt` is visible.
 
-## Appendix A: TCP transport (not yet merged)
+## Appendix A: TCP transport
 
-Stage S1 (dialling) is planned for the next merge (935ff1e3). Stage S2 (server) is reviewed by DEV-Security
-(cd2fa030, 09cfcfe5, 2eb9da39) but not merged yet. The host protocol (sections 2–5) is unchanged; only the transport is new.
+Stage S1 (dialling, 935ff1e3) and stage S2 (server, reviewed by DEV-Security:
+cd2fa030, 09cfcfe5, 2eb9da39) are merged in R39 (f9087a03). The host protocol (sections 2–5) is unchanged; only the transport is new.
 
 **Code:** `cli/converse_tcp.py` (`TcpNet` network thread with selectors, `TcpHostLink` one link, `TcpServer`
 accept, address cache, setup check); `cli/LocalConverse.py` (`_dial_tcp`, `_tcp_incoming`, `_tcp_server_cfg`,
