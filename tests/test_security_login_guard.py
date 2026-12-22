@@ -100,12 +100,27 @@ class TestEngine(unittest.TestCase):
         self.assertEqual(self.api.login_wait('prp', CALL), 0)
         self.assertEqual(self.eng._audit[-1]['action'], 'login_unlock')
 
-    def test_off_and_null(self):
+    def test_off_keeps_the_brake_and_null(self):
+        """ HAERTE R40 (B-0318): switching the system off ends rules and bans, never the login brake """
         for _ in range(7):
             self.api.report('prp', '', 'login_fail', call=CALL)
+        wait_on = self.api.login_wait('prp', CALL)
+        self.assertGreater(wait_on, 0)
         self.eng.apply_cfg(dict(self.eng.cfg, enabled=False))
-        self.assertEqual(self.api.login_wait('prp', CALL), 0)
+        self.assertFalse(self.api.is_active())
+        self.assertGreater(self.api.login_wait('prp', CALL), 0)
         self.assertEqual(NullSecurity().login_wait('prp', CALL), 0.0)
+
+    def test_off_still_counts(self):
+        """ failures reported while the system is off raise the wait too; no event goes to the rules """
+        self.eng.apply_cfg(dict(self.eng.cfg, enabled=False))
+        queued = self.eng._q.qsize()
+        for _ in range(7):
+            self.api.report('prp', '', 'login_fail', call=CALL)
+        self.assertGreater(self.api.login_wait('prp', CALL), 0)
+        self.assertEqual(self.eng._q.qsize(), queued)
+        self.api.report('prp', '', 'login_ok', call=CALL)
+        self.assertEqual(self.api.login_wait('prp', CALL), 0)
 
 
     def test_internal_error_raises_instead_of_no_wait(self):
@@ -187,7 +202,7 @@ class TestEngineIP(unittest.TestCase):
         self.assertEqual(self.api.login_wait_ip('telnet', ''), 0)
         self._fail(12)
         self.eng.apply_cfg(dict(self.eng.cfg, enabled=False))
-        self.assertEqual(self.api.login_wait_ip('telnet', IP), 0)
+        self.assertGreater(self.api.login_wait_ip('telnet', IP), 0)        # off keeps the brake (HAERTE R40)
         self.assertEqual(NullSecurity().login_wait_ip('telnet', IP), 0.0)
 
     def test_internal_error_raises_instead_of_no_wait(self):
