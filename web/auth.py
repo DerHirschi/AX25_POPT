@@ -192,6 +192,14 @@ class LoginBackoff:
 
     unlock = ok
 
+    def ok_all(self, match) -> int:
+        """ Start again at 0 for every key with match(key) True (e.g. all ways of one call). -> keys dropped """
+        with self._lock:
+            keys = [k for k in self._fails if match(k)]
+            for k in keys:
+                del self._fails[k]
+        return len(keys)
+
     def waiting(self) -> dict:
         """ For the sysop: key -> seconds still to wait (only keys that wait now). """
         now = self._clock()

@@ -22,8 +22,10 @@ Hardening (PLAN_WEB §3.4):
  * A call on the block list or an account the sysop switched off ('off') is never confirmed.
  * Has the station a BBS password (DEV-BBS block I), WEBCODE <code> counts only after the BBS login
    (login_required/logged_in from the BOX).
- * Wrong codes: MAX_CODE_TRIES per call free, then the call waits (60 s doubling, CODE_WAIT_MAX) - the open
-   registrations stay (W3: wrong codes never throw the owner's registration away). A code typed by another
+ * Wrong codes: MAX_CODE_TRIES per (call, way) free, then the call waits on that way (60 s doubling,
+   CODE_WAIT_MAX 5 min) - the open registrations stay (W3: wrong codes never throw the owner's registration
+   away). O-9 (2) / hunt O-2 (Sec-24: yes): wrong codes over one way (port 2, l4, telnet) never lock the
+   owner out on his own radio port, and nowhere longer than 5 min. A code typed by another
    call drops that one registration (the code leaked) and is audited.
  * Registration starts per IP are limited (LoginBackoff), the PBKDF2 shares the slots of the login.
  * Audit (DEV-Security A5): web_register, web_confirm, web_confirm_fail, web_pw_change, sysop actions.
@@ -52,7 +54,7 @@ START_FREE = 3              # registrations per IP without wait, then 60 s, 120 
 START_BASE = 60.0
 START_MAX = 60 * 60.0
 CODE_WAIT_BASE = 60.0       # wrong WEBCODEs past MAX_CODE_TRIES: the call waits 60 s, doubled ...
-CODE_WAIT_MAX = CODE_TTL    # ... up to the lifetime of a code
+CODE_WAIT_MAX = 5 * 60.0    # ... up to 5 min (O-9 2; was the lifetime of a code, 30 min)
 START_GLOBAL = 30           # registration starts of all clients per START_GLOBAL_S (each one a PBKDF2 hash):
 START_GLOBAL_S = 10 * 60.0  # many /64 or addresses must not keep the hash slots of the login busy (W-23 W2)
 START_NET = START_GLOBAL // 3   # share of one network (IPv4 /24, IPv6 /48) in it: one /48 holds many /64
@@ -223,9 +225,13 @@ class Registrations:
         """ The sysop drops the open registrations of a call; this also ends its wait for wrong codes (W-24 NIT:
         else the sysop had no way to unlock it) """
         call = base_call(call_raw)
-        self.code_wait.ok(call)
+        self._code_wait_end(call)
         with self._lock:
             return self._open.pop(call, None) is not None
+
+    def _code_wait_end(self, call: str):
+        """ The wait for wrong codes of call ends on every way """
+        self.code_wait.ok_all(lambda key: key[0] == call)
 
     def is_open(self, call_raw) -> bool:
         now = self._clock()
@@ -268,7 +274,8 @@ class Registrations:
         if login_required and logged_in is not True:
             self.security.audit('web_confirm_fail', call, '', why='need_login', via=channel)
             return CONF_LOGIN
-        if self.code_wait.wait(call) > 0:
+        wait_key = (call, str(channel or '')[:16])
+        if self.code_wait.wait(wait_key) > 0:
             self.security.audit('web_confirm_fail', call, '', why='wait', via=channel)
             return CONF_NO
         now = self._clock()
@@ -294,7 +301,7 @@ class Registrations:
                     else:
                         del self._open[other.call]
         if reg is None:
-            self.code_wait.fail(call)       # guessing without an own open registration counts too (W-24 NIT)
+            self.code_wait.fail(wait_key)   # guessing without an own open registration counts too (W-24 NIT)
             if other is not None:
                 self.security.audit('web_confirm_fail', call, '', why='code_of_other_call', other=other.call,
                                     via=channel)
@@ -302,10 +309,10 @@ class Registrations:
             self.security.audit('web_confirm_fail', call, '', why='expired' if expired else 'no_open', via=channel)
             return CONF_EXPIRED if expired else CONF_NO
         if reg_failed:
-            self.code_wait.fail(call)       # the registrations stay (W3)
+            self.code_wait.fail(wait_key)   # the registrations stay (W3)
             self.security.audit('web_confirm_fail', call, '', why='wrong_code', via=channel)
             return CONF_NO
-        self.code_wait.ok(call)
+        self._code_wait_end(call)           # the owner answered: no way waits any more
         state = self.accounts.state(call)
         old_state, blocked = state if state is not None else ('', False)
         if blocked or old_state == STATE_OFF:
