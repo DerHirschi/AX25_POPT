@@ -564,8 +564,7 @@ class BBS:
             for node in snap.get('nodes') or ():
                 if str(node.get('call', '')).upper().split('-')[0] == call and (node.get('best_quality') or 0) > 0:
                     return 'netrom'
-        get_mh = getattr(self._port_handler, 'get_MH', None)
-        mh = get_mh() if callable(get_mh) else None
+        mh = self._get_mh()
         if mh is not None:
             for c in (call, *(f'{call}-{i}' for i in range(1, 16))):
                 if mh.mh_get_data_fm_call(c):
@@ -573,6 +572,16 @@ class BBS:
         if self._mb_rx_sender_known(call):
             return 'beacon'
         return ''
+
+    def _get_mh(self):
+        """ The MH list of the core (CORE>BBS-6): PoPTCore.get_mh() (method); older cores only have get_MH, a
+            property there (the list itself) and a method in guiMain. None if there is none. """
+        handler = self._port_handler
+        get_mh = getattr(handler, 'get_mh', None)
+        if callable(get_mh):
+            return get_mh()
+        mh = getattr(handler, 'get_MH', None)
+        return mh() if callable(mh) else mh
 
     def get_partner_suggestions(self, now: float = None) -> list:
         """ PRIO 58c: suggestions on request (button in the forward settings). Only a list: nothing is saved and
