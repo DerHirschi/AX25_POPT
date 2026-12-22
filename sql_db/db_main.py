@@ -27,6 +27,12 @@ from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, S
 
 DEFAULT_MYSQL_PORT = 3306
 SQLITE_DB_FILE = sqlite_db_file()          # keeps its name; 'name' of the database settings is the MySQL one
+FWD_ID_MAX = 20                            # pms_fwd_q.FWDID VARCHAR(20)
+FWD_CALL_MAX = 10                          # pms_fwd_q.fwd_bbs_call VARCHAR(10)
+
+
+class _FwdMoveAbort(Exception):
+    """ bbs_fwd_q_move: the check after the UPDATE failed - roll the transaction back """
 
 
 def db_settings() -> dict:
@@ -710,6 +716,45 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "WHERE flag='F' or flag='S=';")
         res = self._commit_query(query)
         return res
+
+    def bbs_fwd_q_move(self, fwd_id: str, new_fwd_call: str):
+        """
+        58d stage 2 (BBS>DB-16): hands a waiting forward entry (flag 'F') over to another partner. ONE transaction
+        under the DB lock: FWDID becomes BID + '-' + new_fwd_call, fwd_bbs_call the new call, try 0, tx_time NULL;
+        all other columns stay. Either the old row is gone and the new one there, or nothing changed.
+        Returns the new FWDID; '' if not moved (no waiting 'F' row - e.g. reserved '$' by a running session or
+        already sent -, same partner, or the new FWDID exists: the partner has the mail already); None if the DB
+        is off. A new FWDID longer than the column (20): ValueError (never cut: two targets could share one).
+        """
+        new_call = str(new_fwd_call or '').strip().upper()
+        if not fwd_id or not new_call or len(new_call) > FWD_CALL_MAX:
+            raise ValueError(f"bbs_fwd_q_move: bad target {new_fwd_call!r}")
+        try:
+            with self.transaction():
+                row = self._send_query_bin("SELECT BID, fwd_bbs_call FROM pms_fwd_q WHERE FWDID = %s AND flag = 'F';",
+                                           (str(fwd_id),))
+                if not row:
+                    return None if self.db is None else ''
+                bid, old_call = row[0]
+                if str(old_call or '').upper() == new_call:
+                    return ''
+                new_id = f"{bid}-{new_call}"
+                if len(new_id) > FWD_ID_MAX:
+                    raise ValueError(f"bbs_fwd_q_move: FWDID longer than {FWD_ID_MAX}: {new_id!r}")
+                if self._send_query_bin("SELECT 1 FROM pms_fwd_q WHERE FWDID = %s;", (new_id,)):
+                    return ''
+                self._commit_query_bin("UPDATE pms_fwd_q SET FWDID = %s, fwd_bbs_call = %s, try = 0, tx_time = NULL "
+                                       "WHERE FWDID = %s AND flag = 'F';", (new_id, new_call, str(fwd_id)))
+                check = self._send_query_bin("SELECT FWDID FROM pms_fwd_q WHERE FWDID IN (%s, %s);",
+                                             (str(fwd_id), new_id))
+                if self.db is None:
+                    return None
+                if [r[0] for r in check or ()] != [new_id]:
+                    raise _FwdMoveAbort()       # rolls the block back
+                return new_id
+        except _FwdMoveAbort:
+            logger.warning(self._logTag + f"BBS fwd queue: move of {fwd_id} to {new_call} rolled back")
+            return ''
 
     def bbs_set_fwd_q_fwdActive(self, fwd_id_list: list):
         temp, temp_data = self._in_list(fwd_id_list)

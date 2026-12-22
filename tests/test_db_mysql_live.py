@@ -27,6 +27,7 @@ from test_db_net_inventory import NetCases
 from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import T0, entry
+from test_db_bbs_fwd_move import FwdMoveCases
 from test_db_statistic import minute
 
 HOST = os.environ.get('POPT_TEST_MYSQL_HOST', '127.0.0.1')
@@ -156,6 +157,11 @@ class TestSchema(LiveCase):
         self.assertEqual({r.levelname for r in created}, {'INFO'})
         self.assertFalse([r for r in logs.records if r.levelno >= 30], logs.output)
         self.assertIn('ConnHistory', self.tables())
+
+
+class TestFwdMoveLive(FwdMoveCases, LiveCase):
+    """ 58d stage 2 bbs_fwd_q_move on a real server. """
+    groups = ('bbs',)
 
 
 class TestConnHistLive(LiveCase):
