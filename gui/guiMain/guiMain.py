@@ -933,6 +933,12 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         """ B-0195: quick settings 'Google voice (online)'. Switching on asks once (privacy: every spoken text
         goes to Google); the checkbox shows the engine the sound really uses. """
         want = bool(self.setting_sprech_gtts.get())
+        if want and not SOUND.is_gTTS():
+            # gap audit R42 (K): without gTTS the box went back silently - now it says why
+            self.setting_sprech_gtts.set(False)
+            messagebox.showinfo(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_missing'),
+                                parent=self.main_win)
+            return
         if want and not messagebox.askyesno(self._getTabStr('sprech_gtts'), self._getTabStr('sprech_gtts_hint'),
                                             default='no', parent=self.main_win):
             self.setting_sprech_gtts.set(False)

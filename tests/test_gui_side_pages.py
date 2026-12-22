@@ -342,6 +342,15 @@ class TestGlobalTab(unittest.TestCase):
         self.assertEqual(sg.set_service(self.main, 'route', False), '')
         self.assertFalse(engine.on)
 
+    def test_autoroute_api_is_in_the_engine(self):
+        """ gap audit R42 U1: 289d8b36 is in r42 - the switch must find the real engine API (else it stays grey) """
+        import inspect
+        from core.routing import engine as eng_mod
+        cls = [c for _n, c in inspect.getmembers(eng_mod, inspect.isclass) if hasattr(c, 'set_autoroute')]
+        self.assertTrue(cls)
+        self.assertTrue(callable(getattr(cls[0], 'autoroute_on', None)))
+        self.assertIn('by', inspect.signature(cls[0].set_autoroute).parameters)
+
     def test_remote_lock_uses_the_security_api(self):
         rl = mock.Mock(is_remote_locked=mock.Mock(return_value=False), set_remote_locked=mock.Mock(return_value=True),
                        lock_state=mock.Mock(return_value={'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': ''}))
