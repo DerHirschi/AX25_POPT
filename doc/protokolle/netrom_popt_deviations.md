@@ -434,7 +434,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | `POPT127` | R42 | 3.8 (d): L4 T1 also rests in the L2 window while L2 makes progress (NR-F5) | TNN, XRouter, BPQ: only fewer repeats |
 | `POPT127` | R42 | 3.8 (e): no second equal INFOACK while the last one waits in the L2 queue (NR-F6) | TNN, XRouter, BPQ: only fewer duplicate acks |
 | – | R42 | 3.12: circuits to a node gone from the node list end after `params.l4_node_gone` (60 s), DiscReq at once | TNN, XRouter, BPQ: not on the wire |
-| – | R42 | 3.6: IP datagrams in one UI frame longer than `ip.limits.rx_max_info` (256) are dropped, like TNN | TNN: same; others: longer IP UI frames are not taken |
+| – | R42 | 3.6: IP datagrams in one UI frame longer than `ip.limits.rx_max_info` (256) are dropped, like TNN | TNN: same; others: PoPT drops their longer IP UI frames as TNN does |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.
