@@ -251,6 +251,8 @@ class GuiTasker:
         if time.time() > self._non_non_prio_task_timer:
             #####################
             self.add_tasker_q(self._gui_root.ConnStatusBar.update_stat_info_conn_timer)
+            if hasattr(self._gui_root.ConnStatusBar, 'update_next'):
+                self.add_tasker_q(self._gui_root.ConnStatusBar.update_next)      # PRIO 69 S4e
             self.add_tasker_q(self._gui_root.update_ft_info)
             self.add_tasker_q(self._check_port_blocking_task)
             self.add_tasker_q(self._gui_root.chBtn_frame.tasker)

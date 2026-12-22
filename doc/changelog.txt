@@ -54,6 +54,9 @@ Neu:
   in eine leere Datenbank zurück und prüft sie danach; ein Fehler macht den Import ganz rückgängig. Derselbe Weg
   zieht von SQLite nach MySQL um und zurück (`--mode existing`). `check-mysql` prüft die Tabellen. Der Nachtjob
   sichert MySQL noch nicht selbst.
+- Planer (PRIO 69): Auf Wunsch zeigt die untere Statusleiste die nächste geplante Aktion, z. B. „Nächstes: Bake
+  MD1XXX in 4 min“. Der volle Text steht im Tooltip; ein Klick öffnet den Planer an diesem Eintrag. Ab Werk aus,
+  einschalten in den Planer-Einstellungen.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
