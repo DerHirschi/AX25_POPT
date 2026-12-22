@@ -152,6 +152,99 @@ class TestMessageWindow(unittest.TestCase):
         self.assertTrue(win.all_dead())
         win._destroy_win()                                      # a second close does nothing
 
+    def test_real_map_tiles_arrive(self):
+        """ Nutzerbefund 22.12.: the map of the window must show tiles. Real MapView, tiles from a fake disk
+            cache (no network): the first tiles are on the canvas, and after a zoom the new tiles arrive only
+            through the window's tasker (the toplevel manager calls it), not by themselves. """
+        import io
+        import time
+        from PIL import Image
+        buf = io.BytesIO()
+        Image.new('RGB', (256, 256), (200, 30, 30)).save(buf, 'PNG')
+        png, asked = buf.getvalue(), []
+
+        class Cache:
+            @staticmethod
+            def get(server, zoom, x, y, agent):
+                asked.append((zoom, x, y))
+                return png
+        threads = []
+        self.win_root.add_thread_gc = threads.append
+        self.win_root.add_win_gc = lambda w: None
+        with mock.patch('gui.MapView.tkMapView_override.shared_cache', return_value=Cache()), \
+                mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_CFG_aprs_ais',
+                           return_value={'ais_lat': 50.0, 'ais_lon': 8.0}):
+            win = self._win()
+            win._map_var.set(True)
+            win._toggle_map()
+            self.root.update()
+            m = win._map
+            try:
+                def shown():
+                    canvas = m.canvas
+                    return [i for i in canvas.find_all() if canvas.type(i) == 'image'
+                            and canvas.itemcget(i, 'image') not in ('', str(m.empty_tile_image))]
+                end = time.time() + 8.0
+                while time.time() < end and not shown():
+                    win.tasker()
+                    self.root.update()
+                    time.sleep(0.02)
+                self.assertTrue(asked, 'no tile was requested')
+                self.assertGreaterEqual(len(shown()), 1, 'no tile on the canvas')
+                self.assertEqual(m.get_position(), (50.0, 8.0))
+                before = len(asked)
+                m.set_zoom(10)
+                end = time.time() + 1.0
+                while time.time() < end:            # without the tasker: tiles may load, none reaches the canvas
+                    self.root.update()
+                    time.sleep(0.02)
+                self.assertTrue(m.image_load_queue_tasks or m.image_load_queue_results)
+                end = time.time() + 8.0
+                while time.time() < end and (m.image_load_queue_tasks or m.image_load_queue_results):
+                    win.tasker()
+                    self.root.update()
+                    time.sleep(0.02)
+                self.assertGreater(len(asked), before)
+                self.assertEqual((m.image_load_queue_tasks, m.image_load_queue_results), ([], []))
+                zoomed = [t for row in m.canvas_tile_array for t in row]
+                self.assertTrue(zoomed and all(t.image is not m.empty_tile_image for t in zoomed))
+            finally:
+                win._destroy_win()
+                end = time.time() + 5.0
+                while time.time() < end and not win.all_dead():
+                    time.sleep(0.05)
+                self.assertTrue(win.all_dead())
+                win.tasker()
+                self.assertTrue(win.is_destroyed)
+                self.assertTrue(threads)
+
+    def test_toplevel_manager_runs_the_window_tasker(self):
+        """ the GUI main loop reaches the window's tasker (tasker_prio of the toplevel manager) """
+        from gui.guiMain.guiMain_ToplevelManager import ToplevelManager
+
+        class Stub:
+            def __getattr__(self, name):
+                return None
+        ticks = []
+        stub = Stub()
+        stub.aprs_pn_msg_win = SimpleNamespace(tasker=lambda: ticks.append(1) or True)
+        self.assertTrue(ToplevelManager.tasker_prio(stub))
+        self.assertEqual(ticks, [1])
+
+    def test_map_home_falls_back_to_locator(self):
+        from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
+        target = 'gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG'
+        with mock.patch(f'{target}.get_CFG_aprs_ais', return_value={'ais_lat': 50.5, 'ais_lon': 8.5}):
+            self.assertEqual(APRSMessageWindow.map_home(), (50.5, 8.5))
+        with mock.patch(f'{target}.get_CFG_aprs_ais', return_value={'ais_lat': 0.0, 'ais_lon': 0.0}), \
+                mock.patch(f'{target}.get_guiCFG_locator', return_value='JO40HB'):
+            lat, lon = APRSMessageWindow.map_home()
+            self.assertAlmostEqual(lat, 50.06, places=1)
+            self.assertAlmostEqual(lon, 8.62, places=1)
+        with mock.patch(f'{target}.get_CFG_aprs_ais', return_value={}), \
+                mock.patch(f'{target}.get_guiCFG_locator', return_value=''):
+            self.assertEqual(APRSMessageWindow.map_home(), (0.0, 0.0))
+
     def _win(self):
         from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
         win = APRSMessageWindow(self.win_root)

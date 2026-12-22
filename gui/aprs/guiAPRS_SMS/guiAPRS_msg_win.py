@@ -493,8 +493,7 @@ class APRSMessageWindow(tk.Toplevel):
             from gui.routing.map_layer import NetworkMapLayer
             self._map = SafeTkinterMapView(root_win=self, master=self._map_f, corner_radius=0)
             self._map.pack(fill='both', expand=True)
-            ais = POPT_CFG.get_CFG_aprs_ais()
-            self._map.set_position(ais.get('ais_lat', 0.0), ais.get('ais_lon', 0.0))
+            self._map.set_position(*self.map_home())
             self._map.set_zoom(8)
             self._layer = NetworkMapLayer(self._map, map_palette())
         except Exception as ex:
@@ -502,6 +501,22 @@ class APRSMessageWindow(tk.Toplevel):
             self._map = self._layer = None
             return
         self._show_route()
+
+    @staticmethod
+    def map_home() -> tuple:
+        """ start position of the map: the own APRS position, else the own locator; (0, 0) only if neither is
+            set (the map then shows open sea, which looks like a map without tiles) """
+        ais = POPT_CFG.get_CFG_aprs_ais()
+        try:
+            lat, lon = float(ais.get('ais_lat') or 0.0), float(ais.get('ais_lon') or 0.0)
+        except (TypeError, ValueError):
+            lat = lon = 0.0
+        if (lat, lon) != (0.0, 0.0):
+            return lat, lon
+        from fnc.loc_fnc import locator_to_coordinates
+        loc = (ais.get('ais_loc') or POPT_CFG.get_guiCFG_locator() or '').strip()
+        lat, lon = locator_to_coordinates(loc) if loc else (0, 0)
+        return float(lat), float(lon)
 
     def _conv_port(self):
         """ port of the conversation: the last message received from the partner, else the last one sent """
