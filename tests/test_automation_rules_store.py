@@ -165,8 +165,9 @@ class TestImport(unittest.TestCase):
         self.assertEqual(rejected, [])
         got = [(r['id'], r['name'], r['enabled']) for r in out['rules']]
         self.assertEqual(got, [('a', 'Nacht', True), ('b', 'neu', False), ('g', 'Nacht', True), ('n', 'Nacht', False)])
-        out, _ = rs.for_import(cfg(rule('n')), here)                     # replace: only the file
+        out, rejected = rs.for_import(cfg(rule('n')), here)              # replace: only the file
         self.assertEqual([r['id'] for r in out['rules']], ['n'])
+        self.assertEqual(rejected, [('*', '1 local rule(s) with GPIO actions removed (replace)')])
 
     def test_limit_after_merge(self):
         here = cfg(*[rule(f'l{i}') for i in range(40)])

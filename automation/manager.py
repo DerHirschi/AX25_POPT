@@ -122,7 +122,7 @@ class AutomationManager:
         rules, rejected = load_rules_cfg(getter(), port_ok=self._port_ok(conf))
         self.rejected_rules = list(rejected)
         for rid, reason in rejected:
-            logger.warning(LOG_TAG + f"stored rule {rid!r} not loaded: {reason}")
+            logger.warning(LOG_TAG + f"stored rule {repr(rid)[:80]} not loaded: {str(reason)[:80]}")
         self.set_user_rules(rules)
 
     def _reload(self, gpio):

@@ -258,9 +258,13 @@ def for_import(raw, local, port_ok=None, merge=False) -> tuple:
         out = [by_id.pop(r['id'], r) for r in here] + [r for r in new if r['id'] in by_id]
     else:
         out = new
+        new_ids = {r['id'] for r in new}
+        gone = sum(1 for r in here if has_gpio_action(r) and r['id'] not in new_ids)
+        if gone:
+            rejected.append(('*', f'{gone} local rule(s) with GPIO actions removed (replace)'))
     for rid, why in rejected:
         log_throttled(logger, logging.WARNING, ('automation_import', rid),
-                      f"Automation: imported rule {rid!r} not taken: {why}")
+                      f"Automation: imported rule {repr(rid)[:80]} not taken: {str(why)[:80]}")
     if len(out) > RULES_MAX:
         rejected.append(('*', f"{len(out)} rules after the import, at most {RULES_MAX}: nothing imported"))
         return {'version': VERSION, 'rules': here}, rejected
