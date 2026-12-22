@@ -237,40 +237,30 @@ except ImportError:
 
 
 class Station:
-    """ one side: CompLink + a link that packs/unpacks with the oracle (SP per frame, TOP stream) """
+    """ one side: CompLink with its own packing (pack/receive), like the connection uses it """
 
-    def __init__(self, family, name):
+    def __init__(self, family, name, allow_peer=True, clock=None):
         self.name = name
-        self.c = CompLink(family, codec_ready=True, clock=lambda: 0.0)
+        self.now = [0.0]
+        self.c = CompLink(family, codec_ready=True, allow_peer=allow_peer, clock=clock or (lambda: self.now[0]))
         self.family = family
-        self.dec = ref.TopDecoder()
         self.got = b''                  # user text that arrived
 
     def frames(self, outs):
-        """ Out list -> frames on air """
+        """ Out list -> info fields on air """
         res = []
         for out in outs:
-            if out.packed:
-                res.append(ref.sp_pack(out.text) if self.family == FAMILY_SP else ref.top_pack(out.text))
-            else:
-                res.append(out.text)
+            res += self.c.pack(out.text, 255) if out.packed else [out.text]
         return res
 
     def user(self, text):
-        return self.frames([type('O', (), {'text': text, 'packed': self.c.tx})()])
+        return self.c.pack(text, 255) if self.c.tx else [text]
 
     def rx(self, frame):
         """ a frame from the peer -> answer frames """
-        if self.c.rx:
-            if self.family == FAMILY_SP:
-                text = ref.sp_unpack(frame)
-                text = frame if text is None else text
-            else:
-                text = self.dec.feed(frame)
-        else:
-            text = frame
+        text, answers = self.c.receive(frame)
         self.got += text
-        return self.frames(self.c.feed(text))
+        return self.frames(answers)
 
 
 def _run(a, b, a_frames=(), b_frames=()):
@@ -334,19 +324,90 @@ class TestHandshakeSp(unittest.TestCase):
         self.assertEqual((a.c.state(), b.c.state()), ('on', 'on'))
         self.assertEqual((b.got, a.got), (b'Hallo MD2ABC\r', b'73 MD1ABC\r'))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-H2): 2.1 - the sender switches on at once, LinKT never answers
     def test_on_against_a_peer_that_does_not_answer(self):
         """ the peer (LinKT) switches on when it gets '//COMP 1' and sends no answer; our text must be packed """
         a = Station(FAMILY_SP, 'A')
         a.c.start()
         self.assertEqual(a.c.state(), 'on')
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-H3): 2.1 - case, blanks and ON/OFF words of the peer
     def test_command_forms_of_the_peer(self):
         for line in (b'//comp 1\r', b'//Comp   1\r', b'//COMP ON\r'):
             b = Station(FAMILY_SP, 'B')
             b.rx(line)
             self.assertEqual(b.c.state(), 'on', line)
+
+
+@unittest.skipIf(CompLink is None, 'no comp_link (feature/comp)')
+class TestHandshakeEdges(unittest.TestCase):
+    """ DEV-FileTransfer FILETRANSFER>TESTWACHE-9: allow_peer off, lost answer, control lines over frames """
+
+    def test_allow_peer_off(self):
+        for fam, line in ((FAMILY_SP, b'//COMP 1\r'), (FAMILY_TOP, b'\r#HUF:ON#\r')):
+            b = Station(fam, 'B', allow_peer=False)
+            self.assertEqual(b.rx(line), [], fam)
+            self.assertEqual(b.c.state() in ('off', 'err'), True, (fam, b.c.state()))
+            self.assertFalse(b.c.tx or b.c.rx)
+
+    def test_peer_switching_off_always_acts(self):
+        for fam in (FAMILY_SP, FAMILY_TOP):
+            a, b = Station(fam, 'A'), Station(fam, 'B', allow_peer=False)
+            b.c.set(True, True)
+            a.c.set(True, True)
+            _run(a, b, a.frames(a.c.stop()))
+            self.assertFalse(b.c.tx or b.c.rx, fam)
+
+    def test_top_lost_answer_gives_up(self):
+        a = Station(FAMILY_TOP, 'A')
+        a.c.start()                     # #HUF:1# never comes
+        self.assertTrue(a.c.tx)
+        a.now[0] = 61.0
+        a.c.check()
+        self.assertFalse(a.c.tx or a.c.rx)
+        self.assertNotEqual(a.c.state(), 'on')
+
+    def test_control_line_split_over_frames(self):
+        """ the switch-on line of A reaches B in three frames; afterwards text goes through packed """
+        for fam in (FAMILY_SP, FAMILY_TOP):
+            a, b = Station(fam, 'A'), Station(fam, 'B')
+            line = b''.join(a.frames(a.c.start()))
+            k = len(line) // 3
+            ans = []
+            for part in (line[:k], line[k:2 * k], line[2 * k:]):
+                ans += b.rx(part)
+            self.assertTrue(b.c.tx and b.c.rx, fam)
+            _run(a, b, (), ans)
+            self.assertEqual((a.c.state(), b.c.state()), ('on', 'on'), fam)
+            a.got = b.got = b''
+            _run(a, b, a.user(b'Hallo MD2ABC\r'), b.user(b'73 MD1ABC\r'))
+            self.assertEqual((b.got, a.got), (b'Hallo MD2ABC\r', b'73 MD1ABC\r'), fam)
+
+    def test_long_text_through_both(self):
+        r = rng('comp-link-long')
+        for fam in (FAMILY_SP, FAMILY_TOP):
+            a, b = Station(fam, 'A'), Station(fam, 'B')
+            _run(a, b, a.frames(a.c.start()))
+            a.got = b.got = b''
+            text = bytes(r.choice(bytes(range(256)) if r.random() < .3 else b'MD1ABC de MD2ABC 73\r')
+                         for _ in range(3000))
+            frames = a.user(text)
+            self.assertTrue(all(len(f) <= 255 for f in frames), fam)
+            _run(a, b, frames)
+            self.assertEqual(b.got, text, fam)
+
+
+@unittest.skipIf(CODEC is None, 'no COMP codec yet (feature/comp, DEV-FileTransfer)')
+class TestCodecFrameLengths(unittest.TestCase):
+
+    def test_sp_lengths(self):
+        sp_pack, sp_unpack = CODEC[0], CODEC[1]
+        for n in (0, 1, 2, 255, 256, 257, 300):
+            for fill in (b'\0', b'e', b'\xff'):
+                frame = fill * n
+                self.assertEqual(sp_unpack(frame), ref.sp_unpack(frame), (n, fill))
+        self.assertEqual(sp_unpack(b'\xff' + b'x' * 255), b'x' * 255)
+        self.assertIsNone(sp_unpack(b'\xff' + b'x' * 256))
+        for n in (1, 2, 255):
+            self.assertLessEqual(len(sp_pack(b'\x80' * n)), 256)
 
 
 class TestMonitorPerFrame(unittest.TestCase):
