@@ -86,10 +86,25 @@ class Base(unittest.TestCase):
 class TestValidate(unittest.TestCase):
     def test_valid(self):
         act = {'type': 'dx_mode', 'on': True, 'ports': [1, 2], 'max_min': 60, 'follow': True}
-        self.assertEqual(R.validate_rule(rule(actions=[act]))[0], [])
-        self.assertEqual(rs.check_rule(rule(actions=[act])), [])
+        state = {'type': 'alarm', 'alarm': 'sysop'}
+        self.assertEqual(R.validate_rule(rule(trigger=state, actions=[act]))[0], [])
+        self.assertEqual(rs.check_rule(rule(trigger=state, actions=[act])), [])
         cond = {'type': 'dx_mode', 'active': False, 'port': 1}
         self.assertEqual(rs.check_rule(rule(condition=cond, actions=[{'type': 'var', 'name': 'v'}])), [])
+
+    def test_follow_needs_a_state_trigger(self):
+        # Fehlerjagd R42: with an event trigger the rule is active for one tick, so 'follow' ended the
+        # DX mode 0.5 s after the start
+        act = {'type': 'dx_mode', 'follow': True}
+        for trig in ({'type': 'cli', 'command': 'DX'}, {'type': 'time', 'at': '08:00'},
+                     {'type': 'gpio_edge', 'pin': 5}, {'type': 'mqtt', 'topic': 'popt/dx'}):
+            with self.subTest(trig=trig['type']):
+                errors = R.validate_rule(rule(trigger=trig, actions=[act]))[0]
+                self.assertTrue(any('state trigger' in e for e in errors), errors)
+        for ok in ({'type': 'dx_mode'}, {'type': 'dx_mode', 'follow': False},
+                   {'type': 'dx_mode', 'on': False, 'follow': True}):
+            with self.subTest(ok=ok):
+                self.assertEqual(R.validate_rule(rule(actions=[ok]))[0], [])
 
     def test_invalid(self):
         for bad in ({'on': 'yes'}, {'ports': [True]}, {'ports': 1}, {'max_min': 2}, {'max_min': 999},

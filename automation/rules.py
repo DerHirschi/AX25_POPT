@@ -232,6 +232,10 @@ def validate_rule(rule: dict) -> tuple:
     trig = (rule.get('trigger') or {}).get('type')
     if trig == 'dx_mode' and any(a.get('type') == 'dx_mode' for a in actions):
         errors.append('a rule triggered by the DX mode may not switch the DX mode (no loops)')
+    if trig in EVENT_TRIGGERS and any(a.get('type') == 'dx_mode' and a.get('on', True) is True
+                                      and a.get('follow') is True for a in actions):
+        # an event trigger is active for one tick: 'follow' would end the DX mode right after the start
+        errors.append('DX mode follow needs a state trigger (gpio_level, alarm, window, sensor)')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
     brake = dict(brake_defaults(), **(rule.get('brake') or {}))
