@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 from tests.funk_sim import FunkSim, CALL_A, CALL_B
-from tests.funk_l4 import FunkL4
+from tests.funk_l4 import FunkL4, L4_TIMEOUT_S
 
 LANG = os.environ.get('POPT_FUNK_LANG', '') not in ('', '0')
 SEEDS = list(range(1, 9)) if LANG else [1, 2]
@@ -103,7 +103,9 @@ class _Run:
             NETROM>TESTWACHE-11). A circuit may live on over the new link (L4 repetitions): then the run's own checks
             stand. Else the circuits on it end, that is right: the run's checks of the work are kept as figures
             ('vor_reset'), the criterion is that the net recovers - the routes come back both ways, a new circuit
-            goes through and ends, and the old circuits end when A's operator disconnects (none left hanging) """
+            goes through and ends, and the old circuits end when A's operator disconnects; a half-open circuit on
+            the other side (NR-F7, TNN-like) ends by the L4 no-activity timeout (param 'timeout', short in the
+            model) - none left hanging """
         l4 = self.l4
         work = {k: v for k, v in res.ok.items() if k not in ('link', 'circuit')}
         if all(ok for ok, _d in work.values()):
@@ -125,7 +127,7 @@ class _Run:
             if getattr(x, 'circuit', None) is not None and x.my_call_str == USER_A:
                 x.conn_disco()
         res.check('keine_haengende_session', l4.run_until(
-            lambda: all(getattr(x, 'circuit', None) is None for x in old), END_MAX_S),
+            lambda: all(getattr(x, 'circuit', None) is None for x in old), L4_TIMEOUT_S + END_MAX_S),
             [(x.uid, x.circuit.state) for x in old if getattr(x, 'circuit', None) is not None])
 
     _stats = {}

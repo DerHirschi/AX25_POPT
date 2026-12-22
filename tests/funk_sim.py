@@ -436,6 +436,8 @@ class DiagCount:
 
     def event(self, name, **_kw):
         self.counts[name] = self.counts.get(name, 0) + 1
+        if name == 't1_hold':       # section 7a: the longest hold of one T1 start
+            self.hold_max = max(getattr(self, 'hold_max', 0.0), float(_kw.get('held_s', 0.0)))
         if name == 't1_exp':
             t1 = getattr(self.conn, 't1', None)
             key = (t1, _kw.get('n2'))

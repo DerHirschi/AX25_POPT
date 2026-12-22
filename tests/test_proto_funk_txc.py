@@ -83,6 +83,74 @@ def table():
     return res
 
 
+# -- silent peer on a busy channel (DEV-Koordination 22.12., condition for 'ptt' from the factory): the T1 hold of
+#    section 7a must not put off giving up for ever (TX_HOLD_MAX_S 150 s per T1 start)
+SILENT_AFTER_S = 60.0
+SILENT_CASES = (            # name, foreign traffic, A hears a carrier for good, the tracker never says 'none'
+    ('belegt', 'belegt', False, False),
+    ('dauertraeger', 'zeitplan', True, False),
+    ('dauertraeger_tracker_haengt', 'zeitplan', True, True),
+)
+HOLD_CAP_S = 150.0 + 1.0    # TX_HOLD_MAX_S plus one hold step
+_SILENT = {}
+
+
+def run_silent(case, seed, confirm, pending):
+    """ A sends 10 KB, after 60 s B falls silent (hears and sends nothing). Optionally A hears a carrier for good
+        from then on (its frames stay at the TNC) and the tracker hangs (no 'none'). Returns when A gave up:
+        dict(aufgabe_s from the silence, hold_max_s, t1_halt) """
+    key = (case, seed, confirm, pending)
+    if key in _SILENT:
+        return _SILENT[key]
+    _name, fremd, carrier, stuck = next(c for c in SILENT_CASES if c[0] == case)
+    with FunkSim(seed=seed, hoeren='alle', fremd=fremd, peer='popt', tx_confirm=confirm,
+                 tx_confirm_pending=pending) as s:
+        out = dict(aufgabe_s=None, hold_max_s=0.0, t1_halt=0)
+        if s.connect():
+            a = s.a.conn
+            a.send_data(_text(N_BYTES, seed))
+            s.run_for(SILENT_AFTER_S)
+            t0 = s.clock.now
+            s.medium.sinks['B'] = lambda raw: None      # B hears nothing ...
+            s.b.tick = lambda: None                     # ... and sends nothing
+            if carrier:
+                orig = s.medium.carrier
+                s.medium.carrier = lambda name, now: name == 'A' or orig(name, now)
+            if stuck:
+                orig_tick = s.a._txc_tick
+
+                def tick(now):
+                    for entry in s.a.txc_pending.values():
+                        entry[0] = float('inf')
+                    orig_tick(now)
+                s.a._txc_tick = tick
+            gone = s.run_until(lambda: a.closed or a.l3_state_id < 5, WORK_MAX_S)
+            out = dict(aufgabe_s=round(s.clock.now - t0, 1) if gone else None,
+                       hold_max_s=round(getattr(s.a.diag, 'hold_max', 0.0), 1),
+                       t1_halt=s.a.diag.counts.get('t1_hold', 0), n2=a.n2)
+    _SILENT[key] = out
+    return out
+
+
+class TestSilentPeerOnBusyChannel(unittest.TestCase):
+    """ the peer falls silent; A gives up after N2 in every mode, the T1 hold stays below its cap per T1 start """
+
+    def test_gives_up_and_the_hold_is_capped(self):
+        for case, *_x in SILENT_CASES:
+            for seed in SEEDS[:3]:
+                for label, confirm, pending in MODES:
+                    with self.subTest(case=case, seed=seed, mode=label):
+                        res = run_silent(case, seed, confirm, pending)
+                        if os.environ.get('POPT_FUNK_ZEIGEN'):
+                            import sys
+                            print('STUMM', case, seed, label, json.dumps(res, sort_keys=True), file=sys.stderr)
+                        self.assertIsNotNone(res['aufgabe_s'], res)
+                        self.assertLessEqual(res['hold_max_s'], HOLD_CAP_S, res)
+                        # at most one capped hold per T1 start (N2 + 1 starts) later than without
+                        ohne = run_silent(case, seed, False, False)['aufgabe_s']
+                        self.assertLessEqual(res['aufgabe_s'], ohne + (res['n2'] + 2) * HOLD_CAP_S, (res, ohne))
+
+
 class TestTxConfirmOnAir(unittest.TestCase):
     def test_everything_arrives_with_and_without(self):
         for hoeren, fremd in VARIANTS:
