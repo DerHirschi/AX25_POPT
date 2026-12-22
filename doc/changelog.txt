@@ -10,7 +10,8 @@ Neu:
   - Ab Werk an nur für neu angelegte Ports und Instanzen: Eine neue Dire-Wolf-Instanz startet mit `-d o` (mehr
     Zeilen im Dire-Wolf-Log), ein neuer Port hat die Sendebestätigung „ptt“. Gespeicherte Ports und Instanzen
     bleiben, wie sie sind, auch ein gespeichertes „aus“.
-  - Einen Schalter in der GUI gibt es dafür noch nicht.
+  - Einstellen: Einstellungen › Port › Reiter Dire Wolf, Zeile „TX-Bestätigung“ (Aus / PTT-Ende von Dire Wolf)
+    und Häkchen „Dire Wolf meldet PTT (-d o)“.
   - Spec: doc/protokolle/TX_BESTAETIGUNG.md.
 - Online-Kompression im QSO: PoPT spricht SP (`//COMP`, wie WinGT, LinKT, MCuT) und TOP (`#HUF#`), je
   Verbindung eines davon. Einschalten im Terminal mit COMP ON [SP|TOP], ausschalten mit COMP OFF, COMP allein
