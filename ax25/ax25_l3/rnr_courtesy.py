@@ -145,11 +145,12 @@ def counts_for(frame, conn, own_calls, cfg: dict) -> bool:
     peer = str(getattr(conn, 'to_call_str_add', '') or getattr(conn, 'to_call_str', '')).upper()
     me = str(getattr(conn, 'my_call_str_add', '') or getattr(conn, 'my_call_str', '')).upper()
     if peer and peer in (src, dst):
-        return False                                    # rule 3: the peer of this link, also through a digi
-    if me and me in (src, dst):
-        return False                                    # this link (never counts)
+        return False                                    # rule 3: the peer of this link (this link), also via a digi
     if frame.ctl_byte.flag == 'UI' and not cfg['rnr_courtesy_ui']:
         return False                                    # rule 6
-    if src in own_calls or dst in own_calls:
-        return bool(cfg['rnr_courtesy_own']) and src not in own_calls   # rules 1, 2: own links only with the option
+    own = set(own_calls or ()) | ({me} if me else set())
+    if src in own or dst in own:
+        # rules 1, 2: our other links only with the option; they mostly use the same own call as this link (SOLL
+        # Plan-Protokoll AX25-46). Our own transmissions never count.
+        return bool(cfg['rnr_courtesy_own']) and src not in own
     return True

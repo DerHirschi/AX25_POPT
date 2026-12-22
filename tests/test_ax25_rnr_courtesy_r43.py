@@ -268,6 +268,50 @@ class TestLinkReset(_Base):
         self.assertEqual(link.c.busy_reasons(), ('ft',))
 
 
+class TestOwnT3(_Base):
+    """ spec 10.13 (3.4a): no own T3 poll within a courtesy period; after it T3 runs with the own value from the
+        end; a running T3 is never shortened """
+
+    def start(self, **port_cfg):
+        link = self.link(**port_cfg)
+        link.c._parm_T3 = 30.0                  # own T3 below max_s + rr_min_s (the sim link keeps 180 s)
+        link.run(1.0, [self.peer_i(link, 0, t=0.5)])
+        self.assertTrue(link.c.t3, 'idle link: T3 runs')
+        return link
+
+    def t3(self, link):
+        return link.c.t3 - link.t0
+
+    def test_without_peer_estimate(self):
+        link = self.start()
+        self.heard_at(link, (1.5,), 1.6)
+        self.assertAlmostEqual(self.t3(link), 1.5 + 130, delta=0.2)     # max(30, max_s 120 + rr_min_s 10)
+        self.heard_at(link, (5.0,), 14.9)
+        self.assertGreater(self.t3(link), 100)                          # a restart within the courtesy keeps it
+        link.run(15.2)                                                  # courtesy ends at 15.0 (hold 10 s)
+        self.assertEqual(link.c.busy_reasons(), ())
+        self.assertAlmostEqual(self.t3(link), 15.0 + 30, delta=0.2)
+        self.assertFalse([o for o in link.out if o[4] and o[5]], 'no poll of ours in the courtesy period')
+
+    def test_with_peer_estimate(self):
+        link = self.start()
+        link.c.courtesy_peer_t3 = 300.0
+        self.heard_at(link, (1.5,), 1.6)
+        self.assertAlmostEqual(self.t3(link), 1.5 + 300, delta=0.2)
+
+    def test_running_t3_not_shortened(self):
+        link = self.start()
+        link.c.t3 = link.t0 + 500
+        self.heard_at(link, (1.5,), 1.6)
+        self.assertAlmostEqual(self.t3(link), 500, delta=0.01)
+
+    def test_other_reasons_keep_t3(self):
+        link = self.start()
+        link.c.set_busy('ft', True)
+        link.run(1.6)
+        self.assertLess(self.t3(link), 40)
+
+
 class TestSettings(unittest.TestCase):
     """ spec 10.11 (5.7) """
 
@@ -345,6 +389,15 @@ class TestWhatCounts(unittest.TestCase):
         self.assertTrue(self.counts(other, rnr_courtesy_own=True))
         this = _foreign('MD1BBB', 'MD1AAA')                  # this link: never
         self.assertFalse(self.counts(this, rnr_courtesy_own=True))
+
+    def test_other_link_with_the_same_own_call(self):
+        """ SOLL Plan-Protokoll AX25-46: our links mostly use one own call; MD3OTH>MD1AAA is another link of ours """
+        other = _foreign('MD3OTH', 'MD1AAA')
+        self.assertFalse(self.counts(other))
+        self.assertTrue(self.counts(other, rnr_courtesy_own=True))
+        self.assertFalse(self.counts(_foreign('MD1AAA', 'MD3OTH'), rnr_courtesy_own=True))   # our transmission
+        self.assertFalse(counts_for(other, _CONN, frozenset({'MD1NOD'}), courtesy_cfg({})),
+                         'the own call of the link counts as own also when the port does not list it')
 
 
 class TestPortNotice(unittest.TestCase):

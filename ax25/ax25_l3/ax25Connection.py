@@ -252,6 +252,8 @@ class AX25Conn:
         self.call_by_reconnect = False
         # ... any call change by a node's line (fwd_connect): never the SYS auto login (KOORDINATION>AX25-44)
         self.call_by_line = False
+        # RNR courtesy 3.4a: T3 of the peer (s) from the passive estimate with confidence usable, None = unknown
+        self.courtesy_peer_t3 = None
         """ IO Buffer AX25 Packet Handling """
         self.tx_buf_ctl   = []     # Buffer for CTL (S) Frame to send on next Cycle
         self.tx_buf_2send = []     # Buffer for Sending. Will be processed in ax25PortHandler
@@ -2643,6 +2645,8 @@ class AX25Conn:
             reasons.add(reason)
             if not self.is_RNR:
                 self._rnr_enter()
+            if reason == 'courtesy':
+                self._courtesy_t3(True)
             logger.debug(f"Conn {getattr(self, 'uid', '')}: busy ({', '.join(self.busy_reasons())})")
             return
         if reason not in reasons:
@@ -2650,8 +2654,30 @@ class AX25Conn:
         reasons.discard(reason)
         if not reasons and self.is_RNR:
             self._rnr_leave()
+        if reason == 'courtesy':
+            self._courtesy_t3(False)
         logger.debug(f"Conn {getattr(self, 'uid', '')}: busy reason {reason} gone"
                      f"{' (' + ', '.join(self.busy_reasons()) + ' left)' if reasons else ', ready'}")
+
+    def _courtesy_t3(self, on: bool):
+        """ spec 3.4a: the reason 'courtesy' came (stretch a running T3) or went (a running T3 from now with the own
+            value). T3 not running (T1 runs instead) stays so. """
+        if not self.t3:
+            return
+        if on:
+            self._courtesy_t3_stretch()
+        else:
+            self.t3 = float(self._parm_T3 + time.time())
+
+    def _courtesy_t3_stretch(self):
+        """ T3_eff = max(own T3, peer T3 (estimate, confidence usable: courtesy_peer_t3, None = unknown), max_s +
+            rr_min_s); a running T3 is never shortened """
+        cfg = self.courtesy_cfg()
+        eff = max(float(self._parm_T3), float(cfg['rnr_courtesy_max_s'] + cfg['rnr_courtesy_rr_min_s']))
+        peer_t3 = self.__dict__.get('courtesy_peer_t3')
+        if isinstance(peer_t3, (int, float)) and not isinstance(peer_t3, bool) and peer_t3 > 0:
+            eff = max(eff, float(peer_t3))
+        self.t3 = max(float(self.t3 or 0), time.time() + eff)
 
     def set_RNR(self):
         """ old callers (GUI button, file transfer until it moves to 'ft'): the reason 'user' """
@@ -2798,6 +2824,7 @@ class AX25Conn:
         if 'courtesy' in reasons:
             reasons.discard('courtesy')
             self.is_RNR = bool(reasons)
+            self._courtesy_t3(False)
 
     # ====== Mr.T
     def set_T1(self, stop=False):
@@ -3063,6 +3090,8 @@ class AX25Conn:
     def set_T3(self, stop=False):
         if stop:
             self.t3 = 0
+        elif 'courtesy' in self.__dict__.get('_busy_reasons', ()):
+            self._courtesy_t3_stretch()             # spec 3.4a: no own T3 poll within a courtesy period
         else:
             self.t3 = float(self._parm_T3 + time.time())
 
