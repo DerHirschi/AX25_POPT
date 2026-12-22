@@ -37,7 +37,8 @@ from core.security.own_calls import OwnCallGuard
 from core.security.port_allow import PortAllow
 from core.security import setup_check
 from core.security.rules import build_rules, rules_for
-from core.security.store import SecurityStore, write_json_atomic, read_json, make_private_dir, secure_dir
+from core.security.store import (SecurityStore, write_json_atomic, read_json, make_private_dir, secure_dir,
+                                 load_problems)
 from core.security.traffic import TrafficMonitor
 
 LIVE_EVENTS = 2000          # events kept in memory for GUI/CLI
@@ -53,6 +54,9 @@ SNAPSHOT_AUDIT = 100
 SNAPSHOT_NOTICES = 200
 NOTICE_PRUNE_SEC = 3600
 OWN_CALL_FILE = 'own_call.json'   # O1b: counters of the own call measuring week
+# L29 (gap audit r42 part 2): a stored file that failed at the start -> its notice (Security Center 'to do')
+LOAD_FILES = (('bans.json', 'sec_ntc_load_bans'), ('call_bans.json', 'sec_ntc_load_calls'),
+              ('notices.json', 'sec_ntc_load_notices'))
 NULL_STATE = {'enabled': False, 'level': 'none', 'notices_open': 0, 'notices_alarm': 0, 'bans': 0, 'generation': 0}
 SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
 SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
@@ -109,6 +113,7 @@ class SecurityEngine:
         self._q = queue.SimpleQueue()
         self._events = deque(maxlen=LIVE_EVENTS)
         self._alerts = deque(maxlen=LIVE_ALERTS)
+        self.load_problems = []         # [(file, 'broken' | 'unreadable')] of the start (L29)
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
@@ -959,6 +964,21 @@ class SecurityEngine:
         self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})
         if self.own_calls.on:
             self._load_own_calls()
+        self._report_load_problems()
+
+    def _report_load_problems(self):
+        """ L29: bans, call bans or notices that could not be read started empty (blocked hosts are let in
+            again). Never only the log: a notice (alarm) in the Security Center; the core puts a line in the
+            monitor (load_problems). """
+        try:
+            failed = dict(load_problems(self.store.path))
+        except Exception as ex:                     # the start goes on; say it in the log
+            logger.error(f'Security: load problems not known ({type(ex).__name__})')
+            return
+        self.load_problems = [(name, failed[name]) for name, _key in LOAD_FILES if name in failed]
+        for name, kind in self.load_problems:
+            self.notices.add('security', 'load_failed', text_key=dict(LOAD_FILES)[name],
+                             args={'file': name, 'kind': kind}, severity='alarm', key=f'load_failed|{name}')
 
     def _load_own_calls(self):
         """ O1b: earlier counts of the measuring week. A bad file is moved to .bad by read_json; counting goes on. """
@@ -1037,6 +1057,7 @@ class SecurityEngine:
                 'f2b_log': self.f2b.enabled,
                 'per_service': self._per_service(now, bans),
                 'notices_open': self.notices.count('open'),
+                'load_problems': [name for name, _kind in self.load_problems],
                 **self._allow_status(),
             },
             'bans': bans[:SNAPSHOT_BANS],

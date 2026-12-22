@@ -804,3 +804,17 @@ class PoPTCore(object):
         logger.info('PH: GUI set')
         if gui is not None:
             self._gui = gui
+            self._security_load_to_monitor()
+
+    def _security_load_to_monitor(self):
+        """ L29 (gap audit r42 part 2): stored bans / call bans / notices that could not be read at the start
+            started empty (blocked hosts come in again) - one system line in the monitor, the notice is in the
+            Security Center. Never stops the GUI start. """
+        try:
+            names = [name for name, _kind in (getattr(self._security, 'load_problems', None) or [])]
+            if names:
+                from fnc.str_fnc import get_strTab
+                self.api.sysmsg_to_gui(get_strTab('sec_sysmsg_load_failed', POPT_CFG.get_guiCFG_language())
+                                       .format(', '.join(names)))
+        except Exception as ex:
+            logger.error(f'PH: security load problems not shown in the monitor ({type(ex).__name__})')

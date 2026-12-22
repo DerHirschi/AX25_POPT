@@ -115,6 +115,14 @@ def state_sentence(snap: dict, now=None, s=tr):
         return s('sec_state_down'), 'down'
     if not st.get('enabled', True):
         return s('sec_state_off'), 'off'
+    text, state = _state_parts(snap, st, now, s)
+    failed = [str(n) for n in st.get('load_problems') or []]
+    if failed:      # L29: stored bans missing since the start - never 'calm' (B-0318: an error is no all-fine)
+        return s('sec_state_load_failed').format(', '.join(failed)) + ' ' + text, 'down'
+    return text, state
+
+
+def _state_parts(snap: dict, st: dict, now: float, s) -> tuple:
     alerts_1h = sum(1 for a in snap.get('alerts', []) if a.get('t', 0) >= now - 3600)
     busy = alerts_1h > 0 or st.get('events_1h', 0) > BUSY_EVENTS_HOUR
     parts = [s('sec_state_busy' if busy else 'sec_state_calm').format(st.get('events_1h', 0))]

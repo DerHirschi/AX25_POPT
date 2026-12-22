@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheit: Sind gespeicherte IP-Sperren, Call-Sperren oder Meldungen beim Start nicht lesbar (kaputte Datei oder
+  Dateirechte), startet die Sicherheit ohne sie, und vorher gesperrte Adressen kommen wieder herein. Das stand bisher
+  nur im Log. Jetzt zeigt es eine Alarm-Meldung unter Sicherheit > Lage > „Zu tun“, der Lagesatz beginnt mit
+  „Achtung“, und im Monitor erscheint eine Systemzeile.
 - System-Web: Eine Sitzung, die vor dem Einschalten der Fernsteuerungssperre offen war, endet sofort und gilt
   auch nach dem Entsperren nicht mehr; neu anmelden. Bisher bekam sie während der Sperre nur 403 und war danach
   wieder gültig.

@@ -94,6 +94,16 @@ def secure_dir(path: str) -> int:
 # AP-10 S2: files that exist but could not be read at the start (rights, I/O). They are never overwritten
 # until the next start, else the next save would replace the intact bans with an empty list.
 _UNREADABLE = set()
+# L29 (gap audit r42 part 2): files that failed at the start, so the user is told (Security Center, monitor):
+# abspath -> 'broken' (moved to .bad, started empty) | 'unreadable' (left as it is, started empty)
+_LOAD_PROBLEMS = {}
+
+
+def load_problems(folder: str) -> list:
+    """ [(file name, 'broken' | 'unreadable')] of the files in this folder that failed to load, sorted """
+    folder = os.path.abspath(folder)
+    return sorted((os.path.basename(path), kind) for path, kind in list(_LOAD_PROBLEMS.items())
+                  if os.path.dirname(path) == folder)
 
 
 def write_json_atomic(path: str, obj):
@@ -118,6 +128,7 @@ def read_json(path: str, default=None):
         return default
     except ValueError as ex:                        # broken JSON (also bad UTF-8): keep it aside, start empty
         logger.error(f'Security: {path} not readable: {ex}')
+        _LOAD_PROBLEMS[os.path.abspath(path)] = 'broken'
         try:
             os.replace(path, path + '.bad')
             logger.error(f'Security: {path} moved to {path}.bad')
@@ -126,6 +137,7 @@ def read_json(path: str, default=None):
         return default
     except OSError as ex:                           # file may be intact (rights, I/O): leave it, never overwrite
         _UNREADABLE.add(os.path.abspath(path))
+        _LOAD_PROBLEMS[os.path.abspath(path)] = 'unreadable'
         logger.error(f'Security: {path} not readable ({ex}) - left as it is and not overwritten until the '
                      f'next start; fix the file rights')
         return default
