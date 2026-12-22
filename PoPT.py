@@ -73,6 +73,11 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
                        help="switch the System-Web or the BBS-Web on or off (with the next start; local only)")
     tools.add_argument('--web-port', type=int, metavar='N', default=None, help="--web: listener port (1-65535)")
+    tools.add_argument('--web-host', metavar='HOST', default=None,
+                       help="--web: bind address, e.g. 0.0.0.0 (System-Web: loopback only); "
+                            "stored only if the listener could start")
+    tools.add_argument('--web-tls', metavar='CERT,KEY|off', default=None,
+                       help="--web: TLS certificate and key (PEM files), or off (not for the System-Web)")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
@@ -125,7 +130,8 @@ EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', 
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
-              ('web_port', '--web-port', ('web',)), ('local', '--local', ('import_cfg',)))
+              ('web_port', '--web-port', ('web',)), ('web_host', '--web-host', ('web',)),
+              ('web_tls', '--web-tls', ('web',)), ('local', '--local', ('import_cfg',)))
 
 
 def _level_names() -> str:
@@ -138,7 +144,7 @@ def _level_names() -> str:
 
 def _given(args, dest) -> bool:
     value = getattr(args, dest, None)
-    if dest in ('add_port', 'extproc', 'web_port'):
+    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls'):
         return value is not None
     return bool(value)
 
@@ -181,6 +187,7 @@ def _dw_options(args) -> list:
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
                 or args.bbs_partner or args.add_station or args.web or args.web_port is not None
+                or args.web_host is not None or args.web_tls is not None
                 or args.extproc is not None or _dw_options(args)
                 or args.set_level
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
@@ -224,9 +231,10 @@ def run_console_tools(args):
         return run_bbs_partner(POPT_CFG, args.bbs_partner)
     if args.web:
         from core.console_web import run_web
-        return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port)
-    if args.web_port is not None:
-        print("--web-port only goes with --web sys|bbs on|off")
+        return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port, host=args.web_host,
+                       tls=args.web_tls)
+    if args.web_port is not None or args.web_host is not None or args.web_tls is not None:
+        print("--web-port/--web-host/--web-tls only go with --web sys|bbs on|off")
         return 2
     if args.extproc is not None:
         from core.console_extproc import run_extproc

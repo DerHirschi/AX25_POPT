@@ -5,6 +5,14 @@ headless).
     python3 PoPT.py --web sys on                  # System-Web (stage A: this computer only, read only)
     python3 PoPT.py --web bbs on --web-port 10094  # BBS-Web, other port
     python3 PoPT.py --web bbs off
+    python3 PoPT.py --web bbs on --web-host 0.0.0.0 --web-tls /etc/popt/cert.pem,/etc/popt/key.pem
+    python3 PoPT.py --web bbs on --web-tls off     # TLS files removed from the settings (not from the disk)
+
+--web-host / --web-tls (V3, PLAN-HEADLESS, agreed with DEV-Web WEB>PLAN-HEADLESS-2): bind address and TLS files
+of the area. Stored through POPT_CFG.set_web_cfg only after web_cfg.start_problem() says the listener could start
+(otherwise rc 2, nothing changed); allow_plain, behind_proxy and allowed_hosts stay as they are (GUI only).
+System-Web stage A (web.service.SYS_STAGE_A) runs on this computer only: --web-host only a loopback address,
+--web-tls not at all.
 
 Interface of the console options (CORE>WEB-7): runs instead of PoPT under the instance lock, local only (this
 module is imported by PoPT.py alone), stored only through POPT_CFG.set_web_listener (DEV-Config 3b9b4a4b), which
@@ -15,6 +23,8 @@ Switching on only stores the switch: the listener starts with the next PoPT star
 TLS and the security system (web/service.py). A port in use or a System-Web without a login only gives a note.
 No Tk dependency, stdlib only (Python >= 3.8).
 """
+import ipaddress
+import os
 import socket
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file
@@ -46,13 +56,23 @@ def _audit_fnc():
     return getattr(audit_file, 'audit_offline', None)
 
 
-def _audit(area: str, enabled: bool, port: int, out) -> bool:
-    """ Never raises, never stops the change; False -> one note on the console """
+def host_now(area_cfg) -> str:
+    return str(area_cfg.get('host', ''))
+
+
+def _audit(area: str, enabled: bool, port: int, out, host=None, tls=None) -> bool:
+    """ Never raises, never stops the change; False -> one note on the console.
+        host/tls only when changed (V3): the bind address and TLS on/off, no file paths. """
     fnc = _audit_fnc()
     ok = False
+    extra = {}
+    if host:
+        extra['host'] = host
+    if tls is not None:
+        extra['tls'] = tls
     try:
         if fnc is not None:
-            ok = bool(fnc(SERVICE[area], 'enabled' if enabled else 'disabled', by='console', port=port))
+            ok = bool(fnc(SERVICE[area], 'enabled' if enabled else 'disabled', by='console', port=port, **extra))
     except Exception as ex:     # noqa: the audit never stops the change
         logger.warning(f"Console-Web: audit line not written ({type(ex).__name__})")
     if not ok:
@@ -94,9 +114,87 @@ def _is_loopback(host: str) -> bool:
     return is_loopback(host)
 
 
+def _sys_stage_a() -> bool:
+    try:
+        from web.service import SYS_STAGE_A
+    except ImportError:         # no web server in this build: treat as stage A (the stricter rule)
+        return True
+    return bool(SYS_STAGE_A)
+
+
+def canonical_host(host) -> str:
+    """ the form a socket binds to: '[::1]' -> '::1', 'LOCALHOST' -> 'localhost' (review DEV-Web MUSS: the web
+        server binds cfg['host'] as it is, and '[::1]' is no name the resolver knows) """
+    host = str(host or '').strip()
+    if host.lower() == 'localhost':
+        return 'localhost'
+    return str(ipaddress.ip_address(host.strip('[]')))
+
+
+def check_host(host) -> str:
+    """ '' or why HOST is no bind address: an IPv4/IPv6 address or 'localhost' (no names: they resolve later) """
+    host = str(host or '').strip()
+    if host.lower() == 'localhost':
+        return ''
+    try:
+        ipaddress.ip_address(host.strip('[]'))
+    except ValueError:
+        return f"--web-host: '{host}' is no IP address (e.g. 127.0.0.1, 0.0.0.0, ::)"
+    return ''
+
+
+def parse_tls(text):
+    """ 'CERT,KEY' -> (cert, key) as absolute paths of readable files; 'off' -> ('', '').
+        Raises ValueError with the reason. """
+    text = str(text or '').strip()
+    if text.lower() == 'off':
+        return '', ''
+    parts = [part.strip() for part in text.split(',')]
+    if len(parts) != 2 or not all(parts):
+        raise ValueError("--web-tls: give CERT,KEY (two PEM files) or off")
+    paths = []
+    for name, part in zip(('certificate', 'key'), parts):
+        path = os.path.abspath(os.path.expanduser(part))
+        if not os.path.isfile(path):
+            raise ValueError(f"--web-tls: {name} file not found: {path}")
+        if not os.access(path, os.R_OK):
+            raise ValueError(f"--web-tls: {name} file not readable: {path}")
+        paths.append(path)
+    return paths[0], paths[1]
+
+
+def _key_note(key: str) -> str:
+    try:
+        if key and os.stat(key).st_mode & 0o077:
+            return f"note: the key file {key} can be read by other users (chmod 600)"
+    except OSError:
+        pass                    # checked readable just before; a vanished file is found by the web start
+    return ''
+
+
+def _new_area(cfg, which, enabled, port, host, tls):
+    """ the web section with the change of the area applied (nothing stored) """
+    web = cfg.get_web_cfg()
+    area = dict(web[which])
+    area['enabled'] = enabled
+    if port is not None:
+        area['port'] = port
+    if host is not None:
+        area['host'] = canonical_host(host)
+    if tls is not None:
+        area['tls_cert'], area['tls_key'] = tls
+    web[which] = area
+    try:
+        from cfg.web_cfg import normalize_web_cfg
+    except ImportError:         # older cfg module: the setter normalizes anyway
+        return web
+    return normalize_web_cfg(web)
+
+
 def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys_login_exists,
-            in_use=port_in_use) -> int:
-    """ --web sys|bbs on|off [--web-port N]: 0 ok, 2 error (nothing changed) """
+            in_use=port_in_use, host=None, tls=None) -> int:
+    """ --web sys|bbs on|off [--web-port N] [--web-host HOST] [--web-tls CERT,KEY|off]:
+        0 ok, 2 error (nothing changed) """
     if which not in AREAS:
         out(f"--web: unknown area '{which}' ({'/'.join(AREAS)})")
         return EXIT_ERROR
@@ -107,13 +205,48 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
     if port is not None and (isinstance(port, bool) or not isinstance(port, int) or not PORT_MIN <= port <= PORT_MAX):
         out(f'--web-port: must be {PORT_MIN}-{PORT_MAX}, nothing changed')
         return EXIT_ERROR
+    if host is not None:
+        error = check_host(host)
+        if error:
+            out(error + ', nothing changed')
+            return EXIT_ERROR
+    if which == 'sys' and _sys_stage_a():
+        if host is not None and not _is_loopback(host):
+            out("--web-host: System-Web stage A runs on this computer only: give a loopback address "
+                "(127.0.0.1, ::1), nothing changed")
+            return EXIT_ERROR
+        if tls is not None:
+            out("--web-tls: System-Web stage A runs on this computer only, without TLS; nothing changed")
+            return EXIT_ERROR
+    host_given = host is not None
+    tls_paths = None
+    if tls is not None:
+        try:
+            tls_paths = parse_tls(tls)
+        except ValueError as ex:
+            out(f'{ex}, nothing changed')
+            return EXIT_ERROR
+    new_web = None
+    if host is not None or tls_paths is not None:
+        new_web = _new_area(cfg, which, enabled, port, host, tls_paths)
+        if enabled:
+            from web.web_cfg import start_problem
+            problem = start_problem(which, new_web[which], proxy_support=True)
+            if problem:
+                out(f"--web {which}: the listener would not start ({problem}), nothing changed")
+                return EXIT_ERROR
+            if new_web[which].get('behind_proxy'):
+                out("note: behind_proxy is on: the start also needs an entry in security trusted_proxies "
+                    "(not checked here)")
     error = check_writable()
     if error:
         out(f'--web: {error}')
         return EXIT_ERROR
     main_file = CFG_data_path + CFG_MAIN_data_file
     watch = FileWatch([main_file])
-    if not cfg.set_web_listener(which, enabled=enabled, port=port):
+    if new_web is not None:
+        cfg.set_web_cfg(new_web)
+    elif not cfg.set_web_listener(which, enabled=enabled, port=port):
         out(f'--web {which}: not stored (web settings refused, see log), nothing changed')
         return EXIT_ERROR
     cfg.save_MAIN_CFG_to_file()
@@ -124,8 +257,13 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
     area_cfg = cfg.get_web_cfg()[which]
     host, port_now = area_cfg.get('host', ''), area_cfg.get('port')
     logger.info(f"Console-Web: {NAMES[which]} {'on' if enabled else 'off'} (port {port_now})")
-    _audit(which, enabled, port_now, out)
+    _audit(which, enabled, port_now, out, host=host_now(area_cfg) if host_given else None,
+           tls=None if tls_paths is None else bool(tls_paths[0]))
     out(f"{NAMES[which]} {'on' if enabled else 'off'}: {host}:{port_now} - takes effect with the next PoPT start")
+    if tls_paths and tls_paths[1]:
+        note = _key_note(tls_paths[1])
+        if note:
+            out(note)
     if enabled:
         if in_use(host, port_now):
             out(f'note: port {port_now} is in use by another program')

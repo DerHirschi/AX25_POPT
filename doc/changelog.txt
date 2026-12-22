@@ -16,6 +16,10 @@ Neu:
   alter Proxy- oder Hostnamen-Wert das System-Web ganz an. Ein Hinweis nennt, wo der Login eingerichtet wird
   (User-DB › Remote Rechte › System-Web).
 - Security > Lage: the lists 'latest changes' and 'recent events' keep three rows at 1280x720 with 10 % wider fonts also in the themes clam, alt and classic (watch strip 88 px, to-do list 4 rows; GUI-2>SECURITY-16)
+- Ohne GUI: `--web sys|bbs on|off` nimmt jetzt auch `--web-host ADRESSE` und `--web-tls ZERTIFIKAT,SCHLÜSSEL`
+  (oder `--web-tls off`). Gespeichert wird nur, wenn die Weboberfläche damit starten könnte (z. B. außerhalb von
+  127.0.0.1 nur mit TLS); sonst bleibt alles, wie es war. Das System-Web läuft vorerst nur auf diesem Rechner:
+  dort geht nur eine Loopback-Adresse und kein TLS. Ist die Schlüsseldatei für andere lesbar, kommt ein Hinweis.
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
