@@ -74,7 +74,7 @@ SECTIONS = OrderedDict([
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
                   'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg')),
+                  'printer_cfg', 'stat_audit_export')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -674,6 +674,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'net_inventory': (('enabled',),),
     # DX mode (PRIO 53): starting by itself with a DX alarm is a decision of the local sysop (X1)
     'dx_mode_cfg': (('auto_on_dx_alarm',),),
+    # audit export (DEV-Statistik U8): writing a file of events and logs is a decision of this sysop
+    'stat_audit_export': (('enabled',),),
     # station dump (PRIO 65 D2c): writes to the disk at an interval, a decision of the local sysop (CONFIG>LOGS-5)
     'log_cfg': (('dump_on',),),
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
