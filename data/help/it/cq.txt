@@ -1,0 +1,15 @@
+# Aiuto CLI PoPT (cq, it) - righe <= 79 caratteri, vedi data/help/README.txt
+# AI-generated translation of en/cq.txt (README.md, Supported languages)
+@short Chiamata CQ: una trasmissione sulla tua porta
+@syntax CQ [testo]
+@see TALK, CONV, MH
+Invia una volta "CQ de <tuo nominativo>: <testo>" a CQ, sulla porta con cui
+sei connesso a questo nodo. Il mittente è il nodo. Chi vuole rispondere si
+connette al nodo e ti raggiunge con TALK o in CONV.
+Al massimo 79 caratteri, solo caratteri semplici. Un CQ per nominativo ogni
+5 minuti, 6 all'ora per tutto il nodo. Solo via radio, non via Telnet senza
+login.
+I 79 caratteri valgono per l'intera riga "CQ de <nominativo>: <testo>"; gli
+altri caratteri diventano '?'.
+Esempi:
+  CQ Chi è in CONV stasera?

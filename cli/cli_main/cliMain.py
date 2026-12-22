@@ -51,6 +51,7 @@ from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eo
 from fnc.ax25_fnc import validate_ax25Call
 from cfg.logger_config import logger
 from cfg.log_helpers import Throttle, log_throttled
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from prp.prp_const import PRP_OPT_ESC_CLI
 
 
@@ -95,6 +96,19 @@ def _norm_call(call) -> str:
 
 BLOCKED_TEXT = '\r # No access\r'
 SYSOP_RIGHT_LOG_THROTTLE = Throttle()      # R6: failed sysop right checks, per right and error type
+VIA_WORDS = ('V', 'VI', 'VIA')     # C <call> [via] <digi> ...: the word is optional and abbreviable (TNN)
+MAX_PATH_DIGIS = 8                 # AX.25: at most 8 digis, our own station in front of a link included
+
+
+def call_ok(call: str) -> bool:
+    """ validate_ax25Call for user input: never raises ('MD3-XY-1' raised ValueError) and ASCII only
+        ('MDÄXYZ' passed isupper and broke the frame encoding later) """
+    try:
+        return bool(call) and call.isascii() and call.count('-') <= 1 and validate_ax25Call(call) is True
+    except Exception:   # noqa: BLE001 - any doubt: not a call
+        return False
+
+
 GUEST_NO_RADIO_TEXT = '\r # Guest: only local stations\r'   # CLI-55 (A): telnet guest, no C over a port     # L12: blocked station, before the disconnect
 
 # offer_notice(): a line from another user (TALK, CH, game lobby) for this CLI (PRIO 79 C1)
@@ -556,7 +570,11 @@ class DefaultCLI(object):
             - telnet guest (call only claimed, is_unproven_guest): never through a right, also not
               through a right ticked in the level 'telnet_guest' (security fix R6, B-0318)
             - else rights_manager.is_cli_right(call, right, sys_login[, level]) is True
+            - remote lock on (core/security/remote_lock, KOORDINATION>SECURITY-43 point 5): never, also SYS
             Errors: False (fail closed), logged once per connection. """
+        if is_remote_locked():
+            remote_lock_refused(f'CLI sysop right {right or "SYS"}', getattr(self._connection, 'to_call_str', ''))
+            return False
         try:
             sys_login = getattr(self._BaycomAuth_srv, 'is_auth', False) is True
         except Exception as ex:
@@ -1152,7 +1170,7 @@ class DefaultCLI(object):
             return f"\r {self._getTabStr_CLI('cmd_c_noCall')}\r"
 
         dest_call = str(self._parameter[0]).upper()
-        if not validate_ax25Call(dest_call):
+        if not call_ok(dest_call):
             return f"\r {self._getTabStr_CLI('cmd_c_badCall')}\r"
 
         port_id = -1
@@ -1167,9 +1185,22 @@ class DefaultCLI(object):
                         return f"\r {self._getTabStr_CLI('cmd_c_noPort')}\r"
                 except ValueError:
                     return f"\r {self._getTabStr_CLI('cmd_c_badPort')}\r"
+            else:
+                by_name = self._port_by_name(str(self._parameter[-1]))     # C <call> <port name> (TNN)
+                if by_name is not None:
+                    port_tr, port_id = True, by_name
 
             via_params = self._parameter[1:-1] if port_tr else self._parameter[1:]
-            vias = [call.upper() for call in via_params if validate_ax25Call(call.upper())]
+            words = [part for word in via_params for part in str(word).upper().split(',') if part]
+            if words and words[0] in VIA_WORDS:
+                words = words[1:]
+            # a word that is no call is never dropped: that would connect straight instead of over the digi
+            bad = next((word for word in words if not call_ok(word)), None)
+            if bad is not None:
+                return f"\r *** {self._getTabStr_CLI('cli_c_bad_digi').format(bad[:12])}\r"
+            vias = words
+        if self._path_len(vias) > MAX_PATH_DIGIS:
+            return f"\r *** {self._getTabStr_CLI('cli_c_many_digis').format(MAX_PATH_DIGIS)}\r"
 
         # R41 3a: a path with a digi twice is refused by the port (DEV-AX25); say so instead of 'Busy'
         dup = self._duplicate_digi(vias)
@@ -1197,6 +1228,25 @@ class DefaultCLI(object):
                 return f"\r *** {self._getTabStr_CLI('cli_dup_digi').format(call.upper())}\r"
             return f"\r *** {self._getTabStr_CLI('cli_dup_digi_any')}\r"
         return f'\r*** Link Busy: {conn[1]}\r'
+
+    def _port_by_name(self, word: str):
+        """ port id whose name is word (any case), None if none; errors: None (then it is a digi word) """
+        try:
+            for port_id, port in self._port_handler.get_all_ports().items():
+                name = str(getattr(port, 'portname', '') or '')
+                if name and name.upper() == word.upper():
+                    return port_id
+        except Exception as ex:     # noqa: BLE001
+            logger.debug(self._logTag + f"C: port names not readable ({type(ex).__name__})")
+        return None
+
+    def _path_len(self, vias) -> int:
+        """ digis the port would send (our own station in front of a link, AX25Port.outgoing_path) """
+        try:
+            from ax25.ax25_ports.ax25Port import AX25Port
+            return len(AX25Port.outgoing_path(self._connection, list(vias)))
+        except Exception:   # noqa: BLE001 - count our own station anyway
+            return len(vias) + 1
 
     def _duplicate_digi(self, vias) -> str:
         """ R41 3a: the first digi twice in the path the port would send (our own station in front for a

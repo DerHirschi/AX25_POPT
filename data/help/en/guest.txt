@@ -4,6 +4,7 @@
 @syntax GUEST DEL <nr>
 @see SHOUT
 Shows the newest n entries of the guestbook (default 10, max. 50), newest
-first, with number, date, call and text.
+first, with number, date, call and text. The guestbook is off by default;
+the sysop switches it on.
 @sysop
 GUEST DEL <nr> deletes an entry (only after the sysop login SYS).

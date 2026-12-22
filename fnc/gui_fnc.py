@@ -6,7 +6,7 @@ from tkinter import ttk, scrolledtext
 from cfg.constant import CFG_aprs_icon_path, PARAM_MAX_MON_WIDTH
 from cfg.logger_config import logger
 from fnc.str_fnc import find_eol_in_str, zeilenumbruch_lines
-from fnc.aprs_icon_draw import draw_overlay, draw_placeholder, icon_file_name, normalize_key, OVERLAY_CHARS
+from fnc.aprs_icon_draw import draw_overlay, draw_own, icon_file_name, normalize_key, OVERLAY_CHARS
 
 
 def get_all_tags(text_wig):
@@ -114,7 +114,7 @@ class APRSIconTab(dict):
     """
     {(table, code): PhotoImage} as loaded from the icon files. get() also answers what has no file:
     overlays (table 0-9 / A-Z) are drawn from the alternate base icon + the character, missing symbols get
-    a placeholder; both drawn once on first use (GUI thread) and cached. items() stays the file table
+    the own icon drawn in code (fnc/aprs_icon_draw.draw_own); both drawn once on first use (GUI thread) and cached. items() stays the file table
     (symbol chooser). 'TC' strings are accepted as keys like (T, C).
     """
     def __init__(self, size, loaded):
@@ -148,8 +148,10 @@ class APRSIconTab(dict):
                     base = Image.open(f"{CFG_aprs_icon_path}/{icon_file_name(chr(92), code)}")
                 except OSError:
                     pass
-                return ImageTk.PhotoImage(draw_overlay(base, table, self._size))
-            return ImageTk.PhotoImage(draw_placeholder(self._size))
+                if base is not None:
+                    return ImageTk.PhotoImage(draw_overlay(base, table, self._size))
+            # no icon file: the own icon drawn in code (KOORDINATION>APRS-32: fallback only)
+            return ImageTk.PhotoImage(draw_own((table, code), self._size))
         except Exception as ex:      # noqa: BLE001 - an icon must never break a list or the map
             logger.error(f"APRS icon {table}{code}: {ex}")
             return None

@@ -3,7 +3,8 @@
 @syntax FWDINFO [STATUS [ALL|<Rufzeichen>]]
 @see SP, SB
 Listet die Mailboxen, zu denen diese Mailbox weiterleitet: Rufzeichen,
-Adresse, Locator, Entfernung und QTH aus der User-DB.
+Adresse, Locator, Entfernung und QTH aus der User-DB, darunter Mails und
+Daten RX/TX je Partner.
 FWDINFO STATUS zeigt den Forward-Zustand je Partner: Zustand, Queue PN/BL,
 letzter und nächster Forward, Fehler. Der Sysop sieht zusätzlich Hold,
 Fehlergrund und die letzten Ereignisse.

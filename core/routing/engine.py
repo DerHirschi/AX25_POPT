@@ -743,6 +743,20 @@ class RoutingEngine:
         self._q.put(('auto_link', conn, typ, km))
         return self
 
+    # ---- global AutoRoute switch (GUI-103) -------------------------------------------
+    def autoroute_on(self) -> bool:
+        """Global AutoRoute switch, as the running engine has it. A plain attribute read: any thread
+        (Tk polls it every second), never waits for a lock."""
+        return self.auto.on
+
+    def set_autoroute(self, on: bool, by: str = 'GUI'):
+        """Global AutoRoute switch on/off (routing['auto']['enabled'], saved like the rest of the
+        routing config, survives a restart). Off: no new auto links on any port, existing auto links
+        are removed (like port mode 0), the port modes stay stored. On: refused incoming links that
+        are still connected are decided again. Returns at once (no wait for the worker); the switch
+        reads the new state at once."""
+        self.admin.auto_enable(bool(on), by)
+
     def _auto_recheck(self):
         """Worker, after a config load: refused incoming links that are still connected are
         decided again with the new settings. TNN sends one L3RTT after the connect and waits up
@@ -1136,12 +1150,12 @@ class RoutingEngine:
 
     def _auto_from_nodes(self, port_id: int, conf: dict):
         """Worker: NODES broadcast of an unknown station - autorouting (TNN L4AUTO) may add it."""
-        if not self.auto.mode(port_id):
+        if not self.auto.on or not self.auto.mode(port_id):
             return None
         call = norm_call(conf.get('from_call_str', ''))
         typ, reason, km = self.auto.decide(call, port_id, codec.NETROM_PID)
         if typ is None:
-            if reason not in ('mode', 'own'):
+            if reason not in ('mode', 'off', 'own'):
                 self.auto.refuse(call, port_id, reason, km, 'nodes')
             return None
         return self.auto.add(call, port_id, typ, km, 'nodes')

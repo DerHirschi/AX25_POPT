@@ -8,5 +8,6 @@ Positionen in dieser Reihenfolge enthält. Andere Zeichen davor und danach
 sind erlaubt, so lässt sich die echte Antwort verstecken. PoPT meldet nicht,
 ob die Antwort stimmte; nach erfolgreichem Login stehen die Sysop-Befehle
 und die Sysop-Hilfe zur Verfügung.
-Die Station braucht ein Sysop-Passwort für dein Rufzeichen, sonst:
-'Login not allowed'.
+'Login not allowed' kommt, wenn die Station kein Sysop-Passwort für dein
+Rufzeichen hat, nach 5 Fehlversuchen auf dieser Verbindung oder für einen
+Telnet-Gast ohne Login.

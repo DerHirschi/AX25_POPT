@@ -1,0 +1,23 @@
+# Ajuda CLI PoPT (beacon, pt) - linhas <= 79, ver data/help/README.txt
+# AI-generated translation of en/beacon.txt (README.md, Supported languages)
+@short Balizas como no TNN: mostrar; sysop: criar, alterar, apagar
+@syntax BEACON
+@syntax BEACON <nr>
+@syntax BEACON <porta> <min> <destino> [via ...]
+@syntax BEACON <nr> TEXT <texto>
+@syntax BEACON <nr> ON|OFF
+@syntax BEACON <nr> DEL [Y]
+@see SCHED, MH
+BEACON mostra todas as balizas com porta, destino, digis, intervalo em
+minutos, ligada/desligada e texto. Balizas de ficheiro e MH aparecem como
+(File) e (MH). BEACON <nr> mostra uma baliza com todo o texto. Forma curta
+BE como no TNN (a campainha é BEL).
+Alterações precisam de SYS ou do direito beacon_sysop. Nova baliza: BEACON
+<porta> <min> <destino> [via ...], depois o PoPT pede o texto (uma linha, no
+máximo 79 caracteres simples; vazio cancela). O remetente é o indicativo da
+estação da porta. DEL pergunta primeiro, DEL Y apaga.
+Limites na CLI: intervalo de 10 a 1440 minutos, no máximo 3 balizas por
+porta; beacon_sysop só vale para um indicativo comprovado.
+Exemplos:
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF

@@ -100,7 +100,12 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
             if value is None:
                 items.append(Item(record.call, f.key, f.value, ts, src, origin, hops, old_value, old_src, INVALID))
                 continue
-            action = _decide(cur, old_value, value, src, ts, origin)
+            if value == '' and origin == '':
+                # 'cleared at your own station' from outside: we cleared nothing (else it is empty here). Rule 5
+                # would let any partner clear our own values, even a self entry (U), by naming our call as origin.
+                action = LOSE if old_value else SAME
+            else:
+                action = _decide(cur, old_value, value, src, ts, origin)
             new_entry = False
             if action in APPLY_ACTIONS and not exists:
                 base = record.call.split('-', 1)[0] if f.key in udb_meta.PERSONAL_KEYS else record.call

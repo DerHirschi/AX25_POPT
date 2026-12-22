@@ -398,6 +398,31 @@ class RoutingAdmin:
             return dict(routing['auto'])
         return self._change(fnc)
 
+    def auto_enable(self, on: bool, by: str = '') -> bool:
+        """Global AutoRoute switch (routing['auto']['enabled'], GUI-103 / CLI ROUTING AUTO ON|OFF).
+        Saved; the running engine reads the new state at once, the worker applies it with the next
+        config load (auto links removed / refused links decided again). Does not wait for the worker
+        (the GUI calls it from the Tk thread). Returns True when the setting changed."""
+        from core.routing.config import normalize_auto_cfg
+        on = bool(on)
+        with self._lock:
+            popt_cfg = self._cfg()
+            routing = popt_cfg.get_routing_cfg()
+            auto = normalize_auto_cfg(routing.get('auto', {}))
+            changed = auto['enabled'] != on
+            if changed:
+                auto['enabled'] = on
+                routing['auto'] = auto
+                popt_cfg.set_routing_cfg(routing)
+                self._save(popt_cfg)
+        auto_route = getattr(self.e, 'auto', None)
+        if isinstance(getattr(auto_route, 'cfg', None), dict):
+            auto_route.cfg = dict(auto_route.cfg, enabled=on)     # one reference swap: any thread reads it
+        if changed:
+            logger.info(f"Routing: autoroute globally {'on' if on else 'off'}{' by ' + by if by else ''}")
+            self.e.reload_config()
+        return changed
+
     # ---- debug log (core/routing/debug_log.py) -----------------------------------
     def debug_set(self, **values) -> dict:
         """routing['debug']: categories (list), frames, frame_calls, anonymize, log_mb, log_files.

@@ -9,5 +9,5 @@ Rubrik <ziel> wie mit SB. Danach geht es wie bei SP bzw. SB weiter.
 Du brauchst dafuer das Recht fuer SP bzw. SB.
 Beispiele:
   S MD1ABC          persoenlich an MD1ABC
-  S MD1ABC@MD1NOD   persoenlich an MD1ABC in der Mailbox MD1NOD
+  S MD1ABC@MD1NOD.#EX.DEU.EU  persoenlich an MD1ABC an der Box MD1NOD
   S ALLE@WW         Bulletin in die Rubrik ALLE

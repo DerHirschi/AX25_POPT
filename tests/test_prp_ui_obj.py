@@ -36,8 +36,24 @@ class Clock:
 
 
 def _data(size, seed=1):
-    return random.Random(seed).randbytes(size) if hasattr(random.Random, 'randbytes') else \
-        bytes(random.Random(seed).getrandbits(8) for _ in range(size))
+    """ random (incompressible) test data, different per seed, the same on every Python: randbytes is 3.9+;
+    the 3.8 way made one Random per byte before (one byte repeated -> compressed, seeds collided: 15 tests
+    red on vps) """
+    rnd = random.Random(seed)
+    return bytes(rnd.getrandbits(8) for _ in range(size))
+
+
+class TestDataTest(unittest.TestCase):
+    def test_data_random_and_distinct_without_randbytes(self):
+        """ the helper must not depend on random.Random.randbytes (Python 3.8 on vps) """
+        with mock.patch.object(random.Random, 'randbytes', create=True, side_effect=AssertionError('3.9+ only')):
+            a, b = _data(3000, seed=1), _data(3000, seed=2)
+        self.assertEqual(len(a), 3000)
+        self.assertNotEqual(a, b)
+        self.assertGreater(len(set(a)), 200)                       # not one byte repeated
+        self.assertGreater(len(LZHUF_Comp().encode(a)), len(a) * 0.9)   # incompressible, as the tests assume
+        hashes = {of.sha256(_data(300, seed=100 + i)) for i in range(300)}
+        self.assertEqual(len(hashes), 300)                         # no two seeds give the same object
 
 
 class FrameTest(unittest.TestCase):
@@ -98,6 +114,25 @@ class FrameTest(unittest.TestCase):
         fitted = fit_obj_max(8 * 1024 * 1024, 32)
         n = of.n_pieces(fitted, 32)
         self.assertLessEqual(of.n_list_pieces(of.n_blocks(n), 32) + n, of.INDEX_SPACE)
+
+    def test_fit_obj_max_l_fits_one_byte(self):
+        """ S1 (KOORDINATION>PRP-34): ANN field L is 1 byte; at PSIZE ~32-90 a large obj_max needed L > 255 """
+        for psize in (32, 40, 64, 90, 91, 128, 200):
+            fitted = fit_obj_max(8 * 1024 * 1024, psize)
+            n = of.n_pieces(fitted, psize)
+            l_pieces = of.n_list_pieces(of.n_blocks(n), psize)
+            self.assertLessEqual(l_pieces, of.L_MAX, psize)
+            self.assertLessEqual(l_pieces + n, of.INDEX_SPACE, psize)
+            if fitted < 8 * 1024 * 1024:                    # not cut more than one step too far
+                bigger = fitted + psize * 64
+                nb = of.n_pieces(bigger, psize)
+                lb = of.n_list_pieces(of.n_blocks(nb), psize)
+                self.assertTrue(lb > of.L_MAX or lb + nb > of.INDEX_SPACE, psize)
+            ann = of.Ann(fitted, psize, fitted, of.COMP_NONE, b'\1' * 32, b'\2' * 32, l_pieces,
+                         None, 0, of.KIND_FILE, 'x')
+            of.ann_fields(ann)                              # encodable (raised ValueError before)
+        self.assertEqual(obj_cfg({'ui_obj_psize': 32})['ui_obj_max'], fit_obj_max(1024 * 1024, 32))
+        self.assertLess(obj_cfg({'ui_obj_psize': 32})['ui_obj_max'], 1024 * 1024)
 
     def test_ranges(self):
         self.assertEqual(of.ranges_of({1, 2, 3, 7, 9, 10}), [(1, 3), (7, 1), (9, 2)])
@@ -242,6 +277,27 @@ class ObjFlowTest(unittest.TestCase):
 
     def _pieces(self, net, src='a'):
         return [of.decode_piece(i) for i in net.sent(src, of.OPT_PIECE)]
+
+    def test_s1_unencodable_ann_refused_sender_stays_free(self):
+        """ S1: an object whose ANN cannot be encoded is refused at once; it does not stay in the sender
+        (busy for good) and tick() goes on; the next object to that peer goes through """
+        net = self.net()
+        net.key('a', 'b')
+        real = obj_send.prepare
+
+        def too_many_list_pieces(*a, **kw):
+            ann, body, blist = real(*a, **kw)
+            ann.l = 256                                     # what a too large object at PSIZE 32 needed
+            return ann, body, blist
+        with mock.patch.object(obj_send, 'prepare', too_many_list_pieces), self.assertLogs(level='WARNING') as logs:
+            self.assertFalse(self._send(net, _data(3000, seed=31)))
+        self.assertTrue(any('ANN not possible' in r for r in logs.output), logs.output)
+        self.assertFalse(net.hubs['a']._obj_tx.busy(0, net.calls['b']))
+        net.run(30)                                         # tick() must not raise
+        data = _data(3000, seed=32)
+        self.assertTrue(self._send(net, data))
+        net.run(600)
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
 
     def test_t1_directed_no_loss(self):
         net = self.net()

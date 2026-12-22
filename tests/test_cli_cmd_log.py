@@ -46,8 +46,8 @@ class TestCmdLog(unittest.TestCase):
         run(c, 'XYZXYZXYZXYZXYZXYZXYZXYZ', 'arg')
         ev = self.events[-1]
         self.assertEqual((ev['res'], len(ev['cmd']), ev['args']), ('unknown', 20, ''))
-        run(c, 'CO')
-        self.assertEqual((self.events[-1]['res'], self.events[-1]['cmd']), ('ambiguous', 'CO'))
+        run(self.cli(allowed=('LINKS', 'LINFO')), 'LIN')       # CO is CONNECT since the TNN check
+        self.assertEqual((self.events[-1]['res'], self.events[-1]['cmd']), ('ambiguous', 'LIN'))
         run(c, 'QUIT')
         self.assertEqual((self.events[-1]['res'], self.events[-1]['cmd']), ('denied', 'QUIT'))
 

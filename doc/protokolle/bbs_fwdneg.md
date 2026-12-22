@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | **draft – not built yet; reviewed by DEV-BBS 2026-12-22.** Spec first, by the protocol rule: code follows only after this spec and the tests of DEV-Testwache. Section 10.2 was decided by the coordination on 2026-12-22 (easy to change). Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
+| Status | **built in R42 (2026-12-22); security review DEV-Security passed (SECURITY>BBS-26).** Section 10.2 was decided by the coordination on 2026-12-22 (easy to change). Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
 | Version | protocol version 1 (`FWDNEG 1`) – document 2026-12-22, code base R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-BBS |
-| Code | none yet. Planned: `bbs/bbs_fwdneg.py` (line parser and state machine, no Tk, no network); side B in `cli/cli_frontends/cliBOX.py`, side A in `bbs/bbs_main.py` |
+| Code | `bbs/bbs_fwdneg.py` (line parser and state machine, no Tk, no network), `bbs/bbs_fwdneg_link.py` (side A on the link); side B in `cli/cli_frontends/cliBOX.py`, side A start in `bbs/bbs_main.py` (`fwdneg_start`, `_fwdneg_target`) |
 | Layer | AX.25 L7, text lines in I frames (PID 0xF0) on a normal user connection from BBS A to BBS B; also via NET/ROM nodes (L4). Not via AX.25 digipeaters. No own PID, no own port |
-| Tests | none yet, see section 9 (order to DEV-Testwache) |
+| Tests | `tests/test_proto_bbs_fwdneg.py` (DEV-Testwache, section 9.2), `tests/test_bbs_fwdneg*.py`, `tests/test_cfg_bbs_fwdneg.py` |
 
 ## Kurzfassung (Deutsch)
 
@@ -275,7 +275,7 @@ Only one of the two ways:
 - An older PoPT without FWDNEG acts like a foreign box.
 - The FBB forward is unchanged (SID, FA/FB, FS).
 - Nodes (NET/ROM, TNN) on the way are allowed; digipeaters are not (2.1).
-- Tested peers: none (not built).
+- Tested peers: none yet over the air (unit and protocol tests only).
 
 ## 9. Examples and test order
 

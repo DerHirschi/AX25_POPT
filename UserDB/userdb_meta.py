@@ -30,7 +30,7 @@ SOURCE_NAMES = {'M': 'sysop', 'U': 'self', 'W': 'wp', 'C': 'directory', 'F': 'fr
                 'A': 'aprs', 'K': 'ctext', 'I': 'import'}
 # public fields with meta: key -> (Client attribute, max length); same keys as PUBLIC_*_FIELDS of UserDBmain
 FIELDS = {
-    'name': ('Name', 20), 'qth': ('QTH', 40), 'loc': ('LOC', 8), 'zip': ('ZIP', 10), 'land': ('Land', 30),
+    'name': ('Name', 20), 'qth': ('QTH', 40), 'loc': ('LOC', 10), 'zip': ('ZIP', 10), 'land': ('Land', 30),
     'home_bbs': ('PRmail', 64), 'http': ('HTTP', 80),
     'typ': ('TYP', 15), 'software': ('Software', 30),
 }

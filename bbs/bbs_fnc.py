@@ -843,6 +843,6 @@ def encode_fa_header(mail_content, title, offset="0"):
     BBS_LOG.info(logTag + f"  Dekomprimierte: {decompressed_size} Bytes")
     BBS_LOG.info(logTag + f"  Rate:           {compression_ratio:.2f}:1")
     BBS_LOG.info(logTag + f"  Checksum:       HEX {hex(checksum)} / INT {checksum}")
-    BBS_LOG.info(logTag + f"  Blöcke:         {len(blocks)}")
+    BBS_LOG.info(logTag + f"  Blöcke:         {-(-len(compressed_data) // 256)}")     # was the byte count
     BBS_LOG.info(logTag + f"  Gesamtlänge:    {len(bin_mail)} Bytes")
     return bin_mail

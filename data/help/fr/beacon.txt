@@ -1,0 +1,23 @@
+# Aide CLI PoPT (beacon, fr) - lignes <= 79, voir data/help/README.txt
+# AI-generated translation of en/beacon.txt (README.md, Supported languages)
+@short Balises comme TNN : afficher ; sysop : créer, modifier, supprimer
+@syntax BEACON
+@syntax BEACON <nr>
+@syntax BEACON <port> <min> <dest> [via ...]
+@syntax BEACON <nr> TEXT <texte>
+@syntax BEACON <nr> ON|OFF
+@syntax BEACON <nr> DEL [Y]
+@see SCHED, MH
+BEACON affiche toutes les balises avec port, destination, digis, intervalle
+en minutes, marche/arrêt et texte. Les balises fichier et MH apparaissent
+comme (File) et (MH). BEACON <nr> affiche une balise avec tout son texte.
+Forme courte BE comme TNN (la sonnette est BEL).
+Les modifications demandent SYS ou le droit beacon_sysop. Nouvelle balise :
+BEACON <port> <min> <dest> [via ...], puis PoPT demande le texte (une ligne,
+au plus 79 caractères simples ; vide annule). L'expéditeur est l'indicatif
+de station du port. DEL demande d'abord, DEL Y supprime.
+Limites dans la CLI : intervalle de 10 à 1440 minutes, au plus 3 balises par
+port ; beacon_sysop ne vaut que pour un indicatif prouvé.
+Exemples :
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF

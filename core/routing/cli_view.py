@@ -583,7 +583,7 @@ def show_auto(snap: dict) -> str:
     modes = ', '.join(f'P{p}={AUTO_MODE_TEXT.get(m, m)}' for p, m in sorted(ports.items())) or 'off'
     km = f"max {fmt_distance(cfg.get('max_km'), decimals=0)}" if cfg.get('max_km') else 'no distance limit'
     lines = [
-        f"Autorouting: {modes}",
+        f"Autorouting: {modes}" if cfg.get('enabled', True) else f"Autorouting: OFF (global switch; ports {modes})",
         f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
         f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link",
         f"C-Text:      held on auto ports, " + (', '.join(f'P{p}={v}s' for p, v in sorted(

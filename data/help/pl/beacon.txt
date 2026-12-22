@@ -1,0 +1,23 @@
+# Pomoc PoPT CLI (beacon, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/beacon.txt (README.md, Supported languages)
+@short Beacony jak w TNN: pokaż; sysop: utwórz, zmień, usuń
+@syntax BEACON
+@syntax BEACON <nr>
+@syntax BEACON <port> <min> <cel> [via ...]
+@syntax BEACON <nr> TEXT <tekst>
+@syntax BEACON <nr> ON|OFF
+@syntax BEACON <nr> DEL [Y]
+@see SCHED, MH
+BEACON pokazuje wszystkie beacony z portem, celem, digi, interwałem w
+minutach, wł./wył. i tekstem. Beacony z pliku i MH widać jako (File) i (MH).
+BEACON <nr> pokazuje jeden beacon z całym tekstem. Krótka forma BE jak w TNN
+(dzwonek to BEL).
+Zmiany wymagają SYS albo prawa beacon_sysop. Nowy beacon: BEACON <port>
+<min> <cel> [via ...], potem PoPT pyta o tekst (jeden wiersz, najwyżej 79
+prostych znaków; pusty anuluje). Nadawcą jest znak stacji portu. DEL
+najpierw pyta, DEL Y usuwa.
+Ograniczenia w CLI: interwał od 10 do 1440 minut, najwyżej 3 beacony na
+port; beacon_sysop działa tylko dla potwierdzonego znaku.
+Przykłady:
+  BEACON 1 30 BEACON MD1DIG
+  BEACON 2 OFF

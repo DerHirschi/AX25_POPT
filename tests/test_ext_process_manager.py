@@ -142,6 +142,14 @@ class TestStateMachine(unittest.TestCase):
         self.assertEqual(self.popen.last.argv, ['/usr/bin/direwolf', '-c', '/tmp/x.conf'])
         self.assertNotIn('sudo', self.popen.last.argv)
 
+    def test_windows_no_console_window(self):
+        with mock.patch.object(m.os, 'name', 'nt'):
+            kw = self.mgr.add_instance(_spec())._popen_kwargs()
+        self.assertEqual(kw['creationflags'] & 0x08000000, 0x08000000)     # CREATE_NO_WINDOW
+        self.assertEqual(kw['creationflags'] & 0x00000200, 0x00000200)     # CREATE_NEW_PROCESS_GROUP
+        self.assertNotIn('start_new_session', kw)
+        self.assertIs(kw['shell'], False)
+
     def test_without_port_running_at_once(self):
         self.mgr.add_instance(_spec())
         self.assertEqual(self.mgr.start('dw1'), m.STATE_RUNNING)
@@ -282,6 +290,50 @@ class TestStateMachine(unittest.TestCase):
         self.assertEqual(inst.start(), m.STATE_FAILED)
         self.assertIn('No such file', inst.snapshot()['last_error'])
         self.assertIn('start failed', inst.get_log()[-1])
+
+    def test_needed_file_missing_no_start(self):
+        """ Dire Wolf 1.6 without its conf runs with defaults (default sound card, AGW 8000 and KISS 8001
+            on all interfaces): a missing or unreadable needed file means no start at all """
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, 'dw.conf')
+            inst = self.mgr.add_instance(_spec(need_files=(conf,)))
+            self.assertEqual(inst.start(), m.STATE_FAILED)
+            self.assertEqual(self.popen.procs, [])
+            self.assertIn(conf, inst.snapshot()['last_error'])
+            self.assertIn('start failed', inst.get_log()[-1])
+            os.mkdir(conf)                      # a directory is no file either
+            self.assertEqual(inst.start(), m.STATE_FAILED)
+            self.assertEqual(self.popen.procs, [])
+            os.rmdir(conf)
+            with open(conf, 'w') as f:
+                f.write('KISSPORT 10093\n')
+            self.assertEqual(inst.start(), m.STATE_RUNNING)
+            self.assertEqual(len(self.popen.procs), 1)
+
+    def test_needed_file_gone_before_auto_restart(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as d:
+            conf = os.path.join(d, 'dw.conf')
+            with open(conf, 'w') as f:
+                f.write('KISSPORT 10093\n')
+            inst = self.mgr.add_instance(_spec(need_files=(conf,), restart_backoff=[5]))
+            inst.start()
+            os.remove(conf)
+            self.popen.last.returncode = 1
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_CRASHED)
+            self.clock.t += 5
+            inst.tick()
+            self.assertEqual(inst.state, m.STATE_FAILED)    # no endless restarts either
+            self.assertEqual(len(self.popen.procs), 1)
+            self.clock.t += 60
+            inst.tick()
+            self.assertEqual(len(self.popen.procs), 1)
+
+    def test_needed_files_in_key(self):
+        self.assertNotEqual(_spec().key(), _spec(need_files=('/tmp/x.conf',)).key())
+        self.assertEqual(_spec(need_files=['/tmp/x.conf']).need_files, ('/tmp/x.conf',))
 
     def test_stop_terminate(self):
         inst = self.mgr.add_instance(_spec())
@@ -612,6 +664,47 @@ class TestRealFakeProgram(unittest.TestCase):
         inst.stop(timeout=3)
         # the grandchild (the real 'direwolf' behind a start script) must be gone too
         self.assertTrue(_wait(lambda: not tcp_alive(port), timeout=5))
+
+    def test_start_fail_line_ends_a_useless_start(self):
+        """ Dire Wolf with its KISS port taken runs on without it (measured): the line ends the start,
+            it counts as a crash (restart with backoff); the text inside another line does nothing """
+        port = _free_port()
+        busy = f'Some other application is probably already using port {port}.'
+        inst = self._add('busy', '--say', busy, '--say-delay', '0.3', ready_port=port, ready_timeout=10,
+                         restart_backoff=[60], start_fail_lines=(busy,))
+        inst.start()
+        self.mgr.start_supervisor(interval=0.05)
+        try:
+            self.assertTrue(_wait(lambda: inst.state == m.STATE_CRASHED, timeout=10), inst.state)
+        finally:
+            self.mgr.stop_supervisor()
+        self.assertEqual(inst.snapshot()['last_error'], busy)
+        self.assertTrue(any('start failed' in line for line in inst.get_log()))
+        inst.stop(timeout=3)
+
+        quoted = self._add('quoted', '--say', '[0.3] MD1XX>APDW16:' + busy, '--say-delay', '0.3',
+                           ready_port=port, ready_timeout=10, start_fail_lines=(busy,))
+        quoted.start()
+        self.assertTrue(_wait(lambda: any(busy in line for line in quoted.get_log())))
+        time.sleep(0.3)
+        quoted.tick()
+        self.assertEqual(quoted.state, m.STATE_STARTING)
+        quoted.stop(timeout=3)
+
+    def test_start_fail_line_when_running_does_nothing(self):
+        for attempt in range(3):
+            port = _free_port()
+            busy = f'Some other application is probably already using port {port}.'
+            inst = self._add(f'run{attempt}', '--port', str(port), '--say', busy, '--say-delay', '0.5',
+                             ready_port=port, ready_timeout=10, start_fail_lines=(busy,))
+            inst.start()
+            if self.mgr.wait_ready(f'run{attempt}', 10) and inst.state == m.STATE_RUNNING:
+                break
+            inst.stop(timeout=3)
+        self.assertTrue(_wait(lambda: any(line == busy for line in inst.get_log())))
+        time.sleep(0.3)
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_RUNNING)
 
     def test_missing_program(self):
         inst = self.mgr.add_instance(ExtProcessSpec(

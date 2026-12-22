@@ -526,7 +526,7 @@ class CliCmdRouting(CliModulBase):
     CHECK_SWITCH = {'CYCLIC': 'cyclic', 'DEMAND': 'on_demand', 'EFFECT': 'effect', 'PASSIVE': 'passive',
                     'HISTORY': 'history', 'VERIFY': 'verify', 'BACKOFF': 'backoff'}
 
-    AUTO_SYNTAX = ('Syntax: ROUTING AUTO [PORT <n> <0..4> | KM <0..20000> | UNKNOWN ON|OFF | '
+    AUTO_SYNTAX = ('Syntax: ROUTING AUTO [ON|OFF | PORT <n> <0..4> | KM <0..20000> | UNKNOWN ON|OFF | '
                    'MAX <1..100> | IDLE <min> | EXPORTLOCK ON|OFF | TRANSITLOCK ON|OFF]\r')
 
     def _auto(self, engine, words: list) -> str:
@@ -538,7 +538,10 @@ class CliCmdRouting(CliModulBase):
         if words:
             admin = engine.admin
             key = words[0]
-            if key == 'PORT' and len(words) == 3 and words[1].isdigit() and words[2] in '01234':
+            if key in ('ON', 'OFF') and len(words) == 1:
+                # global switch (GUI-103): the port modes stay stored
+                admin.auto_enable(key == 'ON', self._to_call_str)
+            elif key == 'PORT' and len(words) == 3 and words[1].isdigit() and words[2] in '01234':
                 admin.auto_set(ports={int(words[1]): int(words[2])})
             elif key == 'KM' and len(words) == 2 and words[1].isdigit():
                 admin.auto_set(max_km=int(words[1]))

@@ -5,5 +5,5 @@
 Auf Schicht 3 gehörte Knoten, die neuesten zuerst (Standard 10). * = alle
 Einträge, ein Rufzeichen oder eine Maske mit * oder ? = nur passende.
 @sysop
-L3 = <n> setzt die Größe der Liste, L3 - [<call>] löscht einen Eintrag oder
-die ganze Liste.
+L3 = <n> setzt die Größe der Liste. L3 - <call> löscht einen Eintrag;
+L3 - allein entfernt Einträge ohne Verkehr und setzt die übrigen Zähler zurück.

@@ -34,12 +34,13 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 from datetime import datetime
 from typing import Optional
 
 from sql_db.db_maint import (DIR_MODE, FILE_MODE, SPACE_MARGIN, MaintResult, _fsync_dir, _make_private_dir,
-                             _mb, rotation_victims)
+                             _mb, rotate_details, rotation_victims)
 
 EXPORT_FORMAT = 'popt-neutral-1'
 EXPORT_PREFIX = 'popt_db_export_'
@@ -285,12 +286,20 @@ def list_exports(target_dir: str) -> list:
     return sorted(out, reverse=True)
 
 
-def rotate_exports(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2) -> list:
+def rotate_exports(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, failed: Optional[list] = None) -> list:
+    """ Like db_maint.rotate_backups for the export folders; failed gets (path, reason) of a folder that stays. """
     removed = []
     for path in rotation_victims(list_exports(target_dir), keep_daily, keep_weekly):
-        shutil.rmtree(path, ignore_errors=True)
+        errors = []
+        if sys.version_info >= (3, 12):         # onerror is deprecated from 3.12 on
+            shutil.rmtree(path, onexc=lambda _f, _p, exc: errors.append(exc))
+        else:
+            shutil.rmtree(path, onerror=lambda _f, _p, exc: errors.append(exc[1]))
         if not os.path.exists(path):
             removed.append(path)
+        elif failed is not None:
+            e = errors[0] if errors else None
+            failed.append((path, (getattr(e, 'strerror', None) or str(e)) if e else 'still there'))
     return removed
 
 
@@ -355,9 +364,11 @@ def export_neutral(conn, mysql: bool, target_dir: str, now: Optional[datetime] =
         os.replace(part, final)
         _fsync_dir(target_dir)
         size = sum(os.path.getsize(os.path.join(final, f)) for f in os.listdir(final))
+        failed = []
         details = {'size_mb': _mb(size), 'tables': len(manifest['tables']),
                    'rows': sum(t['rows'] for t in manifest['tables'].values()),
-                   'removed': rotate_exports(target_dir, keep_daily, keep_weekly)}
+                   'removed': rotate_exports(target_dir, keep_daily, keep_weekly, failed=failed)}
+        rotate_details(details, failed)
         return MaintResult(True, 'export', '', time.monotonic() - start, final, details)
     except _Stop as e:
         shutil.rmtree(part, ignore_errors=True)
@@ -608,8 +619,13 @@ class _ddl_guard:
 
     def __exit__(self, *_exc):
         if self.conn is not None:
-            self.conn.set_authorizer(None)
+            # Python < 3.11 takes None as the authorizer itself: every later statement would be "not authorized"
+            self.conn.set_authorizer(None if sys.version_info >= (3, 11) else _allow_all)
         return False
+
+
+def _allow_all(*_a):
+    return sqlite3.SQLITE_OK
 
 
 def _undo(d: _Dialect, created, touched) -> bool:

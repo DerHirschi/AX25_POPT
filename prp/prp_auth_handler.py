@@ -11,6 +11,7 @@ from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from core.security import get_security, report_conn
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
     PRP_OPT_LOGIN_RESP,
@@ -274,6 +275,10 @@ class PRPAuthHandler:
             logger.warning(f"PRP Auth: call equals auth call ({self._prp_root.uid})")
             logger.warning(f"PRP Auth: Auth-Call: {self._call} <> Request-Call: {call_str}")
             return False
+        if self._state_manager.get_own('login_ok') and is_remote_locked():
+            # remote lock (KOORDINATION>SECURITY-43 point 5): a PRP login of the remote station no longer counts
+            remote_lock_refused('PRP login', self._call)
+            return False
         return self._state_manager.get_own('login_ok')
 
     # ===================================================================
@@ -349,6 +354,8 @@ class PRPAuthHandler:
         """ L25: server checks before a challenge -> None or reason """
         if not getattr(self._prp_root, 'is_handshake', True):
             return 'no handshake'
+        if is_remote_locked():
+            return 'remote control locked'
         wait = self._wait_refusal()
         if wait:
             return wait
@@ -368,7 +375,9 @@ class PRPAuthHandler:
         reason = self._login_refusal()
         if reason:
             # SECURITY>PRP-6: no login_fail - nothing was checked (would only lengthen the wait)
-            logger.warning(f"PRP Auth: login request refused: {reason} ({self._prp_root.uid})")
+            # LOGS>PRP-7: triggered from outside (a foreign station can repeat it): throttled per uid
+            log_throttled(logger, logging.WARNING, ('prp_auth_refused', str(self._prp_root.uid)),
+                          f"PRP Auth: login request refused: {reason} ({self._prp_root.uid})")
             self._nonces.done(self._srv_nonce)
             self._srv_nonce = None
             self._send_login_ack(False)
@@ -378,7 +387,8 @@ class PRPAuthHandler:
         nonce = os.urandom(16)
         refused = self._nonces.issue(nonce, self._call, issuer=self, calls=self._link_calls())
         if refused:
-            logger.warning(f"PRP Auth: login request refused: {refused} ({self._prp_root.uid})")
+            log_throttled(logger, logging.WARNING, ('prp_auth_refused', str(self._prp_root.uid)),
+                          f"PRP Auth: login request refused: {refused} ({self._prp_root.uid})")
             self._send_login_ack(False)
             return
         self._srv_nonce = nonce

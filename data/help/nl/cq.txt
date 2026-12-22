@@ -1,0 +1,14 @@
+# PoPT CLI-hulp (cq, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/cq.txt (README.md, Supported languages)
+@short CQ roepen: één uitzending op je poort
+@syntax CQ [tekst]
+@see TALK, CONV, MH
+Zendt eenmaal "CQ de <jouw call>: <tekst>" naar CQ, op de poort waarmee je
+met deze node verbonden bent. Afzender is de node. Wie wil antwoorden,
+connect de node en bereikt je met TALK of in CONV.
+Hoogstens 79 tekens, alleen eenvoudige tekens. Eén CQ per call in 5 minuten,
+6 per uur voor de hele node. Alleen via radio, niet via Telnet zonder login.
+De 79 tekens gelden voor de hele regel "CQ de <call>: <tekst>"; andere
+tekens worden '?'.
+Voorbeelden:
+  CQ Wie is er vanavond in CONV?

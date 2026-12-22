@@ -12,6 +12,7 @@ from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_NODE, CLI_TYP_BOX, CLI_TYP_CONVE
 from core.rights import Right, RightsRegistry, Policy, default_registry, make_identity, with_login, CAPS
 from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
 from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 #from prp.prp_const import PRP_NACK, PRP_OPT_STATE_UPDATE  # Für NACK-Responses
 PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
@@ -254,6 +255,18 @@ def granted(rights: dict, is_logged_in: bool, levels: dict) -> list:
     return result
 
 
+# Global switch 'lock remote control' (core/security/remote_lock, DEV-Security; spec DEV-Rechte
+# berichte/SPEC_FERNSTEUERUNG_SPERREN.md): PRP functions refused while locked - admin, log download and the
+# remote monitors (they show other stations' traffic). cli_esc (compression of the CLI stream) stays.
+REMOTE_LOCK_PRP_FUNCTIONS = frozenset({'prp_admin', 'prp_log_dl', 'gui_rem_mon', 'cli_rem_mon', 'remote_monitor'})
+
+
+def remote_control_locked() -> bool:
+    """ True while remote control is locked; only asks core/security/remote_lock (which never raises and counts
+    an error as locked). """
+    return is_remote_locked() is not False
+
+
 class PRPRightsManager:
     """
     by Grok AI
@@ -308,7 +321,12 @@ class PRPRightsManager:
         return bool(blocked_reason(call_str, self._user_db, self._global_rights))
 
     def is_function_allowed(self, call_str: str, function: str):
-        """ PRP function (e.g. 'gui_rem_mon', 'prp_admin', a PRP state key) for the station on the PRP link. """
+        """ PRP function (e.g. 'gui_rem_mon', 'prp_admin', a PRP state key) for the station on the PRP link.
+        Remote lock: admin, log download and the remote monitors are refused (REMOTE_LOCK_PRP_FUNCTIONS). """
+        if function in REMOTE_LOCK_PRP_FUNCTIONS and remote_control_locked():
+            remote_lock_refused(f'PRP function {function}', call_str)
+            self._send_denied_response(f"Function <{function}> refused: remote control is locked")
+            return False
         if not CORE_RIGHTS:
             return self._legacy_is_function_allowed(call_str, function)
         if self._prp_root is None:
@@ -329,7 +347,11 @@ class PRPRightsManager:
     def get_allowed_cli_commands(self, call_str: str, cli_type: str, is_auth: bool, level: str = ''):
         """ CLI commands of this CLI type the station may use.
         is_auth: SYS login of this connection. level: fixed rights level of the connection instead of the
-        call's (L3: telnet guest); then a PRP login of that call elsewhere does not count. """
+        call's (L3: telnet guest); then a PRP login of that call elsewhere does not count.
+        Remote lock: no login counts (only the lists without login), whatever is_auth says. """
+        locked = remote_control_locked()
+        if locked:
+            is_auth = False
         if not CORE_RIGHTS:
             return self._legacy_get_allowed_cli_commands(call_str, cli_type, is_auth, level)
         self._predefined_levels = POPT_CFG.right_level_tab
@@ -337,6 +359,8 @@ class PRPRightsManager:
             return []
         if is_auth:
             login = 'sys'
+        elif locked:
+            login = None
         elif not level and self._prp_root is not None and self._prp_root.prp_auth.is_authenticated(call_str):
             login = 'prp'
         else:
@@ -345,7 +369,10 @@ class PRPRightsManager:
 
     def is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
         """ Function right for CLI commands (e.g. CLI_RIGHT_ROUTING_SYSOP), without PRP. is_auth: SYS login.
-        level: see get_allowed_cli_commands. """
+        level: see get_allowed_cli_commands. A right unknown to core/rights (a typo, a right never
+        registered) is refused, also through 'all' after the login (fail closed, Fehlerjagd R42). """
+        if not self._known_cli_right(right):
+            return False
         if not CORE_RIGHTS:
             return self._legacy_is_cli_right(call_str, right, is_auth, level)
         if not self.is_remote_access_allowed(call_str):
@@ -353,6 +380,20 @@ class PRPRightsManager:
         self._predefined_levels = POPT_CFG.right_level_tab
         return self._core_allowed(call_str, [right], 'ax25', 'sys' if is_auth else None, level,
                                   merge_base=False) == [right]
+
+    def _known_cli_right(self, right) -> bool:
+        """ is_cli_right: a CLI command or a function right registered in core/rights (FUNCTION_RIGHTS);
+            else False and one throttled warning per name. Errors: False. """
+        try:
+            if isinstance(right, str) and right and self._core_registry().known(right_of(right)):
+                return True
+        except Exception as ex:      # fail closed, like every other error of the rights check
+            log_throttled(logger, logging.ERROR, ('cli_right_known', type(ex).__name__),
+                          f"PoPT Rights: right lookup failed ({type(ex).__name__}), refused")
+            return False
+        log_throttled(logger, logging.WARNING, ('cli_right_unknown', str(right)[:40]),
+                      f"PoPT Rights: unknown right {str(right)[:40]!r} asked, refused (fail closed)")
+        return False
 
     # == R4: the decision through core/rights ======================================================
     def _core_registry(self) -> RightsRegistry:

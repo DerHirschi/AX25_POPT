@@ -1,0 +1,15 @@
+# Aide CLI PoPT (cq, fr) - lignes <= 79, voir data/help/README.txt
+# AI-generated translation of en/cq.txt (README.md, Supported languages)
+@short Appel CQ : une émission sur ton port
+@syntax CQ [texte]
+@see TALK, CONV, MH
+Envoie une fois « CQ de <ton indicatif> : <texte> » à CQ, sur le port par
+lequel tu es connecté à ce nœud. L'expéditeur est le nœud. Qui veut répondre
+se connecte au nœud et te joint avec TALK ou dans CONV.
+Au plus 79 caractères, caractères simples uniquement. Un CQ par indicatif en
+5 minutes, 6 par heure pour tout le nœud. Par radio uniquement, pas par
+Telnet sans login.
+Les 79 caractères valent pour toute la ligne « CQ de <indicatif> : <texte>
+», les autres caractères deviennent '?'.
+Exemples :
+  CQ Qui est dans CONV ce soir ?

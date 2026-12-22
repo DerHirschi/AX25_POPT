@@ -13,6 +13,7 @@ web/sys_auth.SysAccounts: a BBS account is never sysop. Every logged-in request 
 most every SESSION_RECHECK s (server.py): blocked, role taken away or password changed -> session ends.
 Every role of GUI_ROLES may read in stage A; nothing here writes.
 """
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from web.api_bbs import _field, _pw_fingerprint
 from web.app import error_response, json_response
 from web.auth import RESULT_BUSY, RESULT_OK, WebAuth
@@ -38,6 +39,9 @@ class SysApi:
             app.route('GET', '/api/' + name, self._reader(name), role=ROLE_SYSOP)
 
     def login(self, req):
+        if is_remote_locked():          # remote lock (KOORDINATION>SECURITY-43 5): no sysop login, nothing checked
+            remote_lock_refused('SYS-Web login', req.ip)
+            return error_response(403)
         data = req.json() or {}
         result, account = self.auth.login(_field(data, 'call'), _field(data, 'password'), req.ip)
         if result == RESULT_BUSY:
@@ -59,11 +63,16 @@ class SysApi:
         return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
 
     def me(self, req):
+        if is_remote_locked():
+            return error_response(403)
         sess = req.session
         return json_response({'user': sess.user, 'role': sess.data.get('gui_role', ''), 'sections': list(SECTIONS)})
 
     def _reader(self, name: str):
         def read(req):
+            if is_remote_locked():      # at once, not only at the next session recheck
+                remote_lock_refused('SYS-Web read', req.ip)
+                return error_response(403)
             data = self.facade.section(name)
             if not isinstance(data, dict):
                 return json_response({'available': False})
@@ -71,7 +80,11 @@ class SysApi:
         return read
 
     def _account_ok(self, call: str, data=None) -> bool:
-        """ Session recheck: still a sysop with the same role and the password of the login (else 401). """
+        """ Session recheck: still a sysop with the same role and the password of the login (else 401).
+            Remote lock on: every sysop session ends. """
+        if is_remote_locked():
+            remote_lock_refused('SYS-Web session', call)
+            return False
         account = self.accounts.lookup(call)
         if account is None or not account.can_login:
             return False
