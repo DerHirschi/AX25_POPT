@@ -6,6 +6,7 @@ from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 from core.security import remote_lock
 from fnc.str_fnc import get_strTab
+from gui.guiMain.init_indicator import InitIndicator
 from gui.guiMain.service_states import SERVICES, SERVICE_TIPS, router_health, router_tip, service_states, \
     security_level, web_problems
 from gui.routing.common import Tooltip
@@ -228,7 +229,7 @@ STATUS_FRM_CFG = {
                 'web': {
                     'icon_size': 13,
                     'state_cfg': {
-                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '⌂',
+                        STAT_FRAME_DEF_STAT_KEY: {'symbol': '☁',      # user 22.12. (GUI-117): U+2601, BMP
                                                   'color': '#18e002',
                                                   'blink_rate': STAT_FRAME_DEF_VAL_NO_ALARM,
                                                   'alarm_reset_behavior': 'restore',
@@ -292,6 +293,10 @@ class AlarmIconFrame(tk.Frame):
         self._Tracer_state          = False
         self._fwd_alarm_state       = False
         self._aprsMail_alarm_state  = False
+        # init symbol ('diesel'): counted, off with a delay (user 22.12., GUI-117); the start is the first init
+        self.init_indicator         = InitIndicator()
+        self.init_indicator.begin()
+        self._init_shown            = True
 
         ##############################
         # Alarm Reset Tasker
@@ -358,6 +363,7 @@ class AlarmIconFrame(tk.Frame):
 
     def statusbar_tasker(self):
         self._status_frame.tasker()
+        self._init_icon_tasker()
         self._alarm_reset_task()
         if self._flip05:
             self._TracerIcon_tasker()
@@ -526,7 +532,18 @@ class AlarmIconFrame(tk.Frame):
         self._status_frame.set_icon_alarm_state('new_mail', alarm_set)
 
     def set_diesel(self, alarm_set=True):
-        self._status_frame.set_icon_state('diesel', alarm_set)
+        """ an init begins (True) or ends (False); the symbol follows the count, off with a delay (GUI-117) """
+        if alarm_set:
+            self.init_indicator.begin()
+        else:
+            self.init_indicator.end()
+        self._init_icon_tasker()
+
+    def _init_icon_tasker(self):
+        busy = self.init_indicator.busy()
+        if busy != self._init_shown:
+            self._init_shown = busy
+            self._status_frame.set_icon_state('diesel', busy)
 
     def set_pms_fwd_alarm(self, alarm_set=True):
         if self._fwd_alarm_state == alarm_set:
