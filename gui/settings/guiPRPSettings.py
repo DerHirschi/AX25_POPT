@@ -97,6 +97,8 @@ class PRPSettings(ttk.Frame):
         ttk.Label(
             main_frame,
             text=self._getTabStr('prp_admin_run_cmd_whitelist'),
+            wraplength=360,         # FR/ES with wider fonts pushed the entry out of the frame (DEV-PRP PRP>GUI-2-1)
+            justify=tk.LEFT,
         ).grid(row=8, column=0, sticky="w", padx=15, pady=8)
 
         ttk.Entry(
