@@ -91,6 +91,12 @@ def parse_args(argv=None, nogui_default=None):
     dw.add_argument('--dw-adevice', metavar='DEV', default='', help="--extproc: sound card, e.g. plughw:1,0")
     dw.add_argument('--dw-ptt', metavar='SPEC', default='',
                     help="--extproc: none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]")
+    dw.add_argument('--dw-modem', metavar='BAUD', default='',
+                    help="--extproc: 300 | 1200 | 2400 | 4800 | 9600 (factory 1200)")
+    dw.add_argument('--dw-ptt-invert', action='store_true', help="--extproc: PTT line inverted (serial or gpio PTT)")
+    dw.add_argument('--dw-dcd', metavar='PIN|off', default='', help="--extproc: DCD LED on this GPIO pin (Linux only)")
+    dw.add_argument('--dw-restart', metavar='on|off', default='',
+                    help="--extproc: start it again after a crash (factory on)")
     dw.add_argument('--dw-autostart', action='store_true', help="--extproc: start it with PoPT (without it nothing starts Dire Wolf on its own)")
     notify = parser.add_argument_group('notifications (run instead of PoPT and exit; stop PoPT first)')
     notify.add_argument('--notify-telegram', metavar='CHAT_ID[,ID]',
@@ -185,7 +191,8 @@ def setup_opts_lost(args, gui: bool, tool: bool) -> list:
 
 def _dw_options(args) -> list:
     """ --dw-* options given (they only go with --extproc) """
-    return [opt for opt in ('dw_exe', 'dw_conf', 'dw_adevice', 'dw_ptt', 'dw_autostart') if getattr(args, opt, None)]
+    return [opt for opt in ('dw_exe', 'dw_conf', 'dw_adevice', 'dw_ptt', 'dw_autostart', 'dw_modem', 'dw_ptt_invert',
+                            'dw_dcd', 'dw_restart') if getattr(args, opt, None)]
 
 
 def has_console_tool(args):
@@ -243,7 +250,8 @@ def run_console_tools(args):
     if args.extproc is not None:
         from core.console_extproc import run_extproc
         return run_extproc(POPT_CFG, args.extproc, exe=args.dw_exe, conf=args.dw_conf, adevice=args.dw_adevice,
-                           ptt=args.dw_ptt, autostart=args.dw_autostart, yes=args.pw_yes)
+                           ptt=args.dw_ptt, autostart=args.dw_autostart, yes=args.pw_yes, modem=args.dw_modem,
+                           restart=args.dw_restart, ptt_invert=args.dw_ptt_invert, dcd=args.dw_dcd)
     if _dw_options(args):
         print(f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT")
         return 2

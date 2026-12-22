@@ -32,6 +32,7 @@ EXIT_ERROR = 2
 PORT_TYPE = 'KISSTCP'
 LOCAL_HOST = '127.0.0.1'
 PTT_HELP = "none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]"
+RESTART_WORDS = {'on': True, 'off': False}
 
 
 class ExtprocSpecError(ValueError):
@@ -60,6 +61,45 @@ def parse_ptt(spec) -> dict:
     raise ExtprocSpecError(f"PTT '{spec}': expected {PTT_HELP}")
 
 
+def parse_dcd(spec) -> int:
+    """ '--dw-dcd' value: PIN or off -> gen.dcd_gpio (-1 = off). Raises ExtprocSpecError """
+    text = str(spec).strip().lower()
+    if text == 'off':
+        return -1
+    try:
+        pin = int(text)
+    except ValueError:
+        raise ExtprocSpecError(f"DCD '{spec}': expected a GPIO pin number or off")
+    if pin < 0:
+        raise ExtprocSpecError(f"DCD '{spec}': expected a GPIO pin number or off")
+    return pin
+
+
+def parse_restart(spec):
+    """ '--dw-restart' value on|off -> bool, '' -> None (factory: on). Raises ExtprocSpecError """
+    text = str(spec or '').strip().lower()
+    if not text:
+        return None
+    if text not in RESTART_WORDS:
+        raise ExtprocSpecError(f"restart '{spec}': expected on or off")
+    return RESTART_WORDS[text]
+
+
+def _gen_options(modem='', ptt_invert=False, dcd='') -> dict:
+    """ Lückenprüfung L3: the --dw-* values for the generated conf (only without --dw-conf) """
+    gen = {}
+    if modem:
+        try:
+            gen['modem'] = int(str(modem).strip())
+        except ValueError:
+            raise ExtprocSpecError(f"modem '{modem}' is not a number")
+    if ptt_invert:
+        gen['ptt_invert'] = True
+    if dcd != '' and dcd is not None:
+        gen['dcd_gpio'] = parse_dcd(dcd)
+    return gen
+
+
 def _is_local(host) -> bool:
     host = str(host or '').strip().strip('[]')
     if host.lower() == 'localhost':
@@ -70,7 +110,8 @@ def _is_local(host) -> bool:
         return False
 
 
-def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, which=None):
+def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, which=None, modem='',
+          restart='', ptt_invert=False, dcd=''):
     """ -> (instance cfg, new port cfg, notes [str]). Raises ExtprocSpecError with the reason.
         Nothing is stored. which: lookup of the program (tests). """
     from core.ext_process import direwolf as dw
@@ -99,13 +140,15 @@ def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, wh
         exe = ds.find_direwolf_exe(which) if which is not None else ds.find_direwolf_exe()
         if not exe:
             raise ExtprocSpecError("direwolf not found in PATH: give it with --dw-exe PATH (PoPT installs nothing)")
+    restart = parse_restart(restart)
     if conf:
-        if adevice or ptt:
-            raise ExtprocSpecError("--dw-adevice/--dw-ptt only go without --dw-conf (an own direwolf.conf has them)")
+        if adevice or ptt or modem or ptt_invert or (dcd != '' and dcd is not None):
+            raise ExtprocSpecError("--dw-adevice/--dw-ptt/--dw-ptt-invert/--dw-modem/--dw-dcd only go without "
+                                   "--dw-conf (an own direwolf.conf has them)")
         inst = dw.new_instance_cfg(name=ds.default_name(port_id), exe=exe,
                                    conf=os.path.abspath(os.path.expanduser(str(conf).strip())),
                                    conf_mode=dwc.CONF_MODE_OWN, kiss_port=ds.port_tcp(port_cfg),
-                                   autostart=autostart is True)
+                                   autostart=autostart is True, restart=restart is not False)
         errors, warnings, info = dw.check_instance_cfg(inst)
         if not errors and info is not None and info.kiss_port != inst['kiss_port']:
             # PoPT waits for the port's TCP port; Dire Wolf would open another one (or none): never runs
@@ -115,9 +158,14 @@ def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, wh
     else:
         gen = parse_ptt(ptt) if ptt else dict(ptt_type='none')
         gen['adevice'] = str(adevice).strip() if adevice else dwc.GEN_DEFAULTS['adevice']
+        extra = _gen_options(modem, ptt_invert, dcd)
+        if extra.get('ptt_invert') and gen['ptt_type'] not in ('serial', 'gpio'):
+            raise ExtprocSpecError("--dw-ptt-invert only goes with --dw-ptt serial,... or gpio,...")
+        gen.update(extra)
         if not ds.port_mycall(port_cfg):
             raise ExtprocSpecError(f"port {port_id} has no station call (MYCALL of the direwolf.conf)")
-        inst, errors = ds.new_port_instance(port_cfg, exe, autostart=autostart is True, **gen)
+        inst, errors = ds.new_port_instance(port_cfg, exe, autostart=autostart is True,
+                                            restart=restart is not False, **gen)
         warnings = dw.check_instance_cfg(inst)[1] if not errors else []
     if errors:
         raise ExtprocSpecError('; '.join(errors))
@@ -142,14 +190,20 @@ def describe(inst: dict, port_id: int) -> list:
             ptt += f" {gen.get('ptt_device', '')} {gen.get('ptt_line', '')}"
         elif ptt == 'gpio':
             ptt += f" {gen.get('ptt_gpio', '')}"
+        if ptt.split()[0] in ('serial', 'gpio') and gen.get('ptt_invert'):
+            ptt += ' inverted'
         elif ptt == 'cm108':
             ptt += f" {gen.get('ptt_device', '') or '(auto)'}"
         lines += [f"  conf       written by PoPT (MYCALL {gen.get('mycall', '')}, KISSPORT {inst.get('kiss_port')})",
                   f"  sound card {gen.get('adevice', '')}",
-                  f"  PTT        {ptt}"]
+                  f"  modem      {gen.get('modem', '')} Bd",
+                  f"  PTT        {ptt}",
+                  f"  DCD        {'GPIO ' + str(gen.get('dcd_gpio')) if gen.get('dcd_gpio', -1) >= 0 else 'off'}"]
     else:
         lines.append(f"  conf       {inst.get('conf', '')} (own file)")
     lines.append(f"  autostart  {'yes (starts with PoPT)' if inst.get('autostart') else 'no (nothing starts it on its own)'}")
+    restart = 'yes (after a crash)' if inst.get('restart', True) else 'no (stays off after a crash)'
+    lines.append(f"  restart    {restart}")
     return lines
 
 
@@ -219,11 +273,12 @@ def store(cfg, inst: dict, port_id: int, port_cfg: dict, out=print) -> int:
 
 
 def run_extproc(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, yes=False, out=print,
-                stdin=None, ask=input, which=None) -> int:
+                stdin=None, ask=input, which=None, modem='', restart='', ptt_invert=False, dcd='') -> int:
     """ entry for PoPT.py --extproc PORT """
     try:
         inst, port_cfg, notes = build(cfg, port_id, exe=exe, conf=conf, adevice=adevice, ptt=ptt,
-                                      autostart=autostart, which=which)
+                                      autostart=autostart, which=which, modem=modem, restart=restart,
+                                      ptt_invert=ptt_invert, dcd=dcd)
     except ExtprocSpecError as ex:
         out(f"Dire Wolf not set: {ex}")
         return EXIT_ERROR
