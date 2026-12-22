@@ -17,7 +17,9 @@ from prp.prp_ui import obj_recv
 from prp.prp_ui.burst import BurstPlanner
 from prp.prp_ui.hub import PRPDatagramHub
 from prp.prp_ui.obj_cfg import obj_cfg, fit_obj_max
+from prp.prp_ui import obj_store
 from prp.prp_ui.obj_store import ObjStore
+from cfg.logger_config import logger
 from prp.prp_ui.ui_sig import UISigStore, TAG_LEN
 
 KEY = bytes(range(16))
@@ -143,6 +145,8 @@ class Net:
         self.clock = Clock()
         self.air = []
         self.log = []                   # every frame sent: (src, to, info)
+        self.own = []                   # source call of every frame sent: (src, own call, info)
+        self.quiet = 100.0              # channel quiet for (s), the same for every hub
         self.loss = 0.0
         self.rng = random.Random(7)
         self.drop = None                # drop(src, dst, info) -> True: lost for dst
@@ -166,11 +170,11 @@ class Net:
             self.handed.append((_n, sender, fname, data, verified, mtime))
             return True
 
-        return PRPDatagramHub(store, lambda *f, _n=name: self.air.append((_n,) + f), lambda port: 100.0,
+        return PRPDatagramHub(store, lambda *f, _n=name: self.air.append((_n,) + f), lambda port: self.quiet,
                               enabled=lambda: True, cfg=lambda: {'mode': 'aggressive'}, clock=self.clock,
                               rng=self.rng.random, own_calls=lambda _c=call: {_c},
                               obj_cfg=lambda: self.cfg, obj_store=objs, handover=handover,
-                              notice=lambda *a: self.notices.append(a))
+                              notice=lambda *a: self.notices.append(a), port_call=lambda port, _c=call: _c)
 
     def key(self, x, y, key=KEY):
         self.hubs[x]._store.set_key(self.calls[x], self.calls[y], key)
@@ -192,6 +196,7 @@ class Net:
             self.inject = []
             for src, _port, own, peer, vias, info in frames:
                 self.log.append((src, peer, info))
+                self.own.append((src, own, info))
                 for dst, hub in self.hubs.items():
                     if dst == src:
                         continue
@@ -636,6 +641,159 @@ class ObjFlowTest(unittest.TestCase):
         self.assertIsNotNone(e)
         self.assertTrue(e.done)
 
+    # -------------------------------------------------------------- TESTWACHE>PRP-4..6 (PRP-C1..C3)
+    def test_c1_ann_wait_counts_from_release(self):
+        """ PRP-C1: a busy channel holds the ANN in the planner; the answer time starts when it is sent """
+        net = self.net()
+        net.key('a', 'b')
+        net.quiet = 0.0
+        data = _data(3000, seed=31)
+        self._send(net, data)
+        net.run(400)
+        self.assertEqual(net.sent('a'), [], 'busy channel: nothing on air')
+        self.assertEqual(self.done, [], 'not given up while the ANN waits in the planner')
+        net.quiet = 100.0
+        net.run(600)
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
+        self.assertEqual([h[3] for h in net.handed], [data])
+
+    def test_c1_directed_have_all_ends_ok_in_any_state(self):
+        """ PRP-C1: a signed HAVE=2 of the peer ends the transfer ok, whatever round it names """
+        net = self.net()
+        net.key('a', 'b')
+        data = _data(10 * 1024, seed=32)
+        self._send(net, data)
+        net.run(4)
+        t = net.hubs['a']._obj_tx._tx[0]
+        net.hubs['a']._obj_tx.on_gaps(B, t.oid, of.Gaps(9, of.HAVE_ALL, []), directed=True)
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
+
+    def test_c1_unsigned_have_all_does_not_end_directed(self):
+        net = self.net()
+        net.key('a', 'b')
+        self._send(net, _data(10 * 1024, seed=33))
+        net.run(4)
+        t = net.hubs['a']._obj_tx._tx[0]
+        net.hubs['a']._obj_tx.on_gaps(B, t.oid, of.Gaps(9, of.HAVE_ALL, []), directed=False)
+        net.hubs['a']._obj_tx.on_gaps('MD9EVL', t.oid, of.Gaps(9, of.HAVE_ALL, []), directed=True)
+        self.assertEqual(self.done, [])
+
+    def test_c2_handed_object_answered_complete(self):
+        """ PRP-C2 (T7): an object received and handed over before is answered HAVE=2, no piece again """
+        net = self.net()
+        net.key('a', 'b')
+        data = _data(3000, seed=34)
+        self._send(net, data)
+        net.run(600)
+        self.assertEqual(len(net.handed), 1)
+        self.assertTrue(net.hubs['b']._obj_store.was_handed(of.sha256(data)))
+        net.log.clear()
+        self.done.clear()
+        self._send(net, data)
+        net.run(600)
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
+        self.assertEqual(self._pieces(net), [])
+        self.assertEqual(len(net.handed), 1, 'not handed over twice')
+
+    def test_c3_broadcast_gaps_with_own_call(self):
+        """ PRP-C3 b: broadcast GAPS carry the receiver's own call, never PRPDAT """
+        net = self.net(names={'a': A, 'b': B}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True)
+        net.drop = lambda src, dst, info: src == 'a' and of.frame_opt(info) == of.OPT_PIECE and \
+            of.decode_piece(info).index == 2 and of.decode_piece(info).round == 1
+        data = _data(3000, seed=35)
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(1200)
+        self.assertEqual([h[3] for h in net.handed], [data])
+        own = {o for s, o, _i in net.own if s == 'b'}
+        self.assertEqual(own, {B})
+
+    def test_c3_broadcast_gaps_without_own_call_not_sent(self):
+        net = self.net(names={'a': A, 'b': B}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True)
+        net.hubs['b']._port_call = lambda port: ''
+        net.hubs['b']._own_calls = lambda: set()
+        with self.assertLogs(logger, level='WARNING'):
+            self._send(net, _data(3000, seed=36), dst=of.BC_CALL)
+            net.run(300)
+        self.assertEqual(net.sent('b'), [])
+
+    def test_c3_port_call_falls_back_to_own_calls(self):
+        net = self.net(names={'a': A, 'b': B})
+        net.hubs['b']._port_call = None
+        self.assertEqual(net.hubs['b']._port_call_of(0), B)
+
+    def test_c3_broadcast_qry_lost_gaps_follow(self):
+        """ PRP-C3 a: B hears no QRY and not the flagged last piece; its GAPS follow the round's pieces, with the
+        round of the pieces """
+        net = self.net(names={'a': A, 'b': B}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True)
+
+        def drop(src, dst, info):
+            if src != 'a' or dst != 'b':
+                return False
+            if of.frame_opt(info) == of.OPT_PIECE:
+                p = of.decode_piece(info)
+                return p.round == 1 and (p.index == 4 or p.last)
+            return of.decode_octl(info, False).typ == of.T_QRY
+        net.drop = drop
+        data = _data(3000, seed=37)
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(1500)
+        self.assertEqual([h[3] for h in net.handed], [data])
+        rounds = [of.decode_octl(i, False).value.round for i in net.sent('b', of.OPT_OCTL, of.T_GAPS)]
+        self.assertIn(1, rounds)
+        last = max(p.index for p in self._pieces(net) if p.round == 1)
+        self.assertEqual({p.index for p in self._pieces(net) if p.round == 2}, {4, last})
+
+    def test_c3_pieces_before_lost_ann_kept(self):
+        """ B misses the first ANN: its round-1 pieces count once the ANN comes again (round 2) """
+        net = self.net(names={'a': A, 'b': B, 'c': C}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True)
+        seen = []
+
+        def drop(src, dst, info):
+            if src != 'a':
+                return False
+            if of.frame_opt(info) == of.OPT_PIECE:
+                p = of.decode_piece(info)
+                return dst == 'c' and p.round == 1 and p.index == 3
+            if dst == 'b' and of.decode_octl(info, False).typ == of.T_ANN and not seen:
+                seen.append(1)
+                return True
+            return False
+        net.drop = drop
+        data = _data(5000, seed=38)
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(1500)
+        self.assertEqual(sorted(h[0] for h in net.handed), ['b', 'c'])
+        self.assertTrue(all(h[3] == data for h in net.handed))
+        self.assertEqual({p.index for p in self._pieces(net) if p.round >= 2}, {3}, 'B needed no resend')
+
+    def test_c3_early_pieces_only_from_allow_list(self):
+        net = self.net(names={'a': A, 'b': B}, ui_obj_bc_auto=True)
+        net.drop = lambda src, dst, info: of.frame_opt(info) == of.OPT_OCTL
+        self._send(net, _data(3000, seed=39), dst=of.BC_CALL)
+        net.run(300)
+        self.assertEqual(net.hubs['b']._obj_rx._early, {})
+
+    def test_c3_silent_receiver_keeps_its_wants(self):
+        """ C's GAPS of round 2 is lost: its pieces of round 2's GAPS go out again in round 3 """
+        net = self.net(names={'a': A, 'b': B, 'c': C}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True)
+
+        def drop(src, dst, info):
+            opt = of.frame_opt(info)
+            if src == 'a' and dst == 'c' and opt == of.OPT_PIECE:
+                p = of.decode_piece(info)
+                return p.index == 5 and p.round in (1, 2)
+            if src == 'c' and dst == 'a' and opt == of.OPT_OCTL:
+                o = of.decode_octl(info, False)
+                return o.typ == of.T_GAPS and o.value.round == 2
+            return False
+        net.drop = drop
+        data = _data(5000, seed=40)
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(2400)
+        self.assertEqual(sorted(h[0] for h in net.handed), ['b', 'c'])
+        self.assertEqual({p.index for p in self._pieces(net) if p.round == 3}, {5})
+        self.assertEqual(self.done, [(True, of.DONE_OK)])
+
     def test_snapshot_plain(self):
         net = self.net()
         net.key('a', 'b')
@@ -721,6 +879,25 @@ class StoreTest(unittest.TestCase):
         e2 = st2.get(ann.hash)
         self.assertEqual(e2.checked, {0})
         self.assertTrue(e2.blist_trusted)
+
+    def test_handed_list_persisted_and_capped(self):
+        st = ObjStore(self.dir)
+        hashes = []
+        for i in range(obj_store.HANDED_MAX + 3):
+            ann, _body, _bl = obj_send.prepare(_data(300, seed=100 + i), 200)
+            hashes.append(ann.hash)
+            st.handed(st.open(ann, A, 'signed'))
+        st2 = ObjStore(self.dir)
+        self.assertTrue(st2.was_handed(hashes[-1]))
+        self.assertFalse(st2.was_handed(hashes[0]), 'oldest forgotten')
+        self.assertIsNone(st2.get(hashes[-1]), 'blocks gone')
+
+    def test_handed_list_broken_starts_empty(self):
+        os.makedirs(self.dir, exist_ok=True)
+        with open(os.path.join(self.dir, obj_store.HANDED_FILE), 'w') as f:
+            f.write('{nope')
+        with self.assertLogs(logger, level='WARNING'):
+            self.assertFalse(ObjStore(self.dir).was_handed(b'\0' * 32))
 
     def test_untrusted_reload_is_kept_not_checked(self):
         data = _data(3000)

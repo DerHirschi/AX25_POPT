@@ -19,7 +19,12 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from fnc.lzhuf import LZHUF_Comp, LzhufError, LzhufTimeout, MAX_S_PRP
 from prp.prp_ui import obj_frame as of
+from prp.prp_ui.ui_sig import base_call
 from prp.prp_ui.obj_cfg import OPEN_PER_SENDER, BC_NAK_SPREAD_S, BEACONS_MAX
+
+ALL_REPEATS = 2                 # broadcast: a complete receiver answers a QRY with HAVE=2 at most this often
+EARLY_KEYS = 4                  # broadcast pieces held before their ANN: objects (sender, OID4) ...
+EARLY_PIECES = 256              # ... and pieces per object (memory only, checked once the ANN came)
 
 CANDIDATES_MAX = 2
 COMBOS_MAX     = 8
@@ -29,7 +34,7 @@ HASH_FAIL_S    = 600.0
 
 class RxObj:
     __slots__ = ('sender', 'own', 'port_id', 'vias', 'ann', 'entry', 'kind', 'cand', 'list_cand', 'gaps_sent',
-                 'heard', 'beacons', 'nak', 'last_flag_round', 'last_flag_at', 'round')
+                 'heard', 'beacons', 'nak', 'last_flag_round', 'last_flag_at', 'round', 'gaps_at', 'all_sent')
 
     def __init__(self, sender, own, port_id, vias, ann, entry, kind, now):
         self.sender, self.own, self.port_id, self.vias = sender, own, port_id, tuple(vias)
@@ -43,6 +48,8 @@ class RxObj:
         self.last_flag_round = None
         self.last_flag_at = None
         self.round = 0
+        self.gaps_at = None             # when the last GAPS was queued (broadcast rate limit)
+        self.all_sent = 0               # broadcast: GAPS HAVE=2 sent (at most ALL_REPEATS)
 
     @property
     def trusted(self) -> bool:
@@ -55,6 +62,7 @@ class ObjReceiver:
         self._ctx = ctx
         self._open = {}                 # (sender, hash) -> RxObj
         self._fails = {}                # sender base -> [times of failed blocks]
+        self._early = {}                # (sender, oid4) -> (first heard, {index: piece}): ANN not heard yet
 
     # ------------------------------------------------------------------ helpers
     def _log(self, key, msg, level=logging.INFO):
@@ -69,6 +77,21 @@ class ObjReceiver:
             if s == sender and h[:4] == oid4 and (best is None or o.heard > best.heard):
                 best = o
         return best
+
+    def _hold_early(self, sender, piece):
+        """ a broadcast piece from the allow list whose ANN was not heard (lost): hold it in memory until the
+        ANN comes (the ANN goes out again before every round, C.5 point 7). Nothing is checked or stored before. """
+        if base_call(sender) not in self._ctx.cfg()['ui_obj_bc_from']:
+            return
+        key = (sender, piece.oid4)
+        held = self._early.get(key)
+        if held is None:
+            if len(self._early) >= EARLY_KEYS:
+                oldest = min(self._early, key=lambda k: self._early[k][0])
+                self._early.pop(oldest, None)
+            held = self._early[key] = (self._ctx.clock(), {})
+        if piece.index in held[1] or len(held[1]) < EARLY_PIECES:
+            held[1][piece.index] = piece
 
     def _missing(self, o) -> set:
         """ indexes to ask for: list pieces while the BLIST is not trusted, data pieces of blocks not checked.
@@ -106,6 +129,11 @@ class ObjReceiver:
             return
         key = (sender, ann.hash)
         o = self._open.get(key)
+        if o is None and kind == 'directed' and ctx.store.was_handed(ann.hash):
+            # T7: this object was received and handed over before: complete, nothing to send (TESTWACHE>PRP-5)
+            ctx.put_octl(port_id, to, sender, tuple(reversed(tuple(vias))), of.T_GAPS, ann.hash[:8],
+                         of.gaps_fields(of.Gaps(0, of.HAVE_ALL, [])), signed=True, from_rx=True)
+            return
         if o is None:
             if sum(1 for s, _h in self._open if s == sender) >= OPEN_PER_SENDER:
                 self._log('open_max', f"ANN from {sender}: too many open objects, dropped")
@@ -124,6 +152,13 @@ class ObjReceiver:
             if kind == 'broadcast' and cfg['ui_obj_bc_auto']:
                 o.kind = 'broadcast_wanted'
             self._open[key] = o
+            early = self._early.pop((sender, ann.hash[:4]), None)
+            if early is not None and kind != 'listener':
+                # the ANN was lost, its pieces were not: they count now, checked against this ANN (TESTWACHE>PRP-6)
+                for piece in sorted(early[1].values(), key=lambda pc: (pc.round, pc.index)):
+                    self.on_piece(sender, piece)
+                if o.entry.done:
+                    return
         else:
             upgrade = kind == 'directed' and o.kind != 'directed' or kind == 'broadcast' and o.kind == 'listener'
             if upgrade:
@@ -153,6 +188,7 @@ class ObjReceiver:
     def on_piece(self, sender, piece):
         o = self._find_piece_obj(sender, piece.oid4)
         if o is None:
+            self._hold_early(sender, piece)
             return
         ann, e = o.ann, o.entry
         now = self._ctx.clock()
@@ -160,8 +196,14 @@ class ObjReceiver:
         if piece.index >= ann.l + ann.n:
             self._log('index', f"piece from {sender}: index {piece.index} outside the object, dropped")
             return
-        if piece.last:
+        if piece.last or o.kind != 'directed' and piece.round >= o.round:
+            # broadcast: any piece of the current round counts, the flagged last one may be lost; with the QRY
+            # lost too the GAPS follow on their own (TESTWACHE>PRP-6, hidden stations with noise)
             o.last_flag_round, o.last_flag_at = piece.round, now
+        if o.kind != 'directed' and o.round < piece.round <= o.round + 1:
+            # broadcast: GAPS name the round we are in (TESTWACHE>PRP-6 a). Directed objects take the round from
+            # the signed QRY only (pieces are not signed)
+            o.round = piece.round
         if piece.index < ann.l:
             if e.blist_trusted or (e.blist is not None and not o.trusted):
                 return
@@ -306,7 +348,11 @@ class ObjReceiver:
         verified = o.kind == 'directed' or e.trust == 'signed'
         if o.kind != 'listener' or e.blist_trusted:
             if ctx.handover(o.sender, ann, data, verified):
-                ctx.store.drop(e)
+                try:
+                    ctx.store.handed(e)
+                except OSError as ex:       # handed over: the file exists; only the HAVE=2 memory is lost
+                    self._log('handed', f"hand-over list not written ({type(ex).__name__})", logging.WARNING)
+                    ctx.store.drop(e)
         if o.kind == 'directed':
             self._send_gaps(o, o.round, force=True)
 
@@ -324,13 +370,21 @@ class ObjReceiver:
             # (PLAN-PROTOKOLL>PRP-10 SOLL 1)
             if directed != (o.kind == 'directed') or o.kind == 'listener':
                 continue
-            o.heard = self._ctx.clock()
-            if rnd not in (o.round, o.round + 1):
-                continue                # C.9: only the current round or the next one
-            o.round = rnd
+            now = self._ctx.clock()
+            o.heard = now
             if o.kind == 'directed':
+                if rnd not in (o.round, o.round + 1):
+                    continue            # C.9: only the current round or the next one (signed QRY)
+                o.round = rnd
                 self._send_gaps(o, rnd)
             elif o.kind == 'broadcast_wanted':
+                # C.9: the current round or the next one; at most one GAPS per round and one per half gap time
+                if o.entry.complete and o.all_sent >= ALL_REPEATS:
+                    continue            # said twice: the sender knows (keeps the channel free for the others)
+                if rnd not in (o.round, o.round + 1) or o.gaps_at is not None and \
+                        now - o.gaps_at < self._ctx.gap_wait(True) / 2:
+                    continue
+                o.round = rnd
                 self._plan_nak(o, rnd)
 
     def on_gaps_heard(self, sender, oid, gaps):
@@ -352,27 +406,39 @@ class ObjReceiver:
         return [o for (s, h), o in list(self._open.items()) if s == sender and h[:8] == oid]
 
     def _plan_nak(self, o, rnd):
-        if rnd in o.gaps_sent:
-            return
-        o.nak = (self._ctx.clock() + self._ctx.rng() * BC_NAK_SPREAD_S, rnd)
+        if rnd in o.gaps_sent or o.nak is not None and o.nak[1] == rnd:
+            return                      # sent, or already waiting: the random delay is drawn once
+        # the spread starts after the quiet time: every receiver waits for it anyway, and receivers that do not
+        # hear each other would all leave at its end (TESTWACHE>PRP-6, hidden stations)
+        o.nak = (self._ctx.clock() + self._ctx.quiet_s() + self._ctx.rng() * BC_NAK_SPREAD_S, rnd)
 
     def _send_gaps(self, o, rnd, force=False):
         if rnd in o.gaps_sent and not force:
             return
         o.gaps_sent.add(rnd)
+        o.gaps_at = self._ctx.clock()
         missing = self._missing(o)
         gaps = of.Gaps(rnd, self._have(o), of.ranges_of(missing) if missing else [])
         if gaps.have == of.HAVE_ALL:
             gaps.ranges = []
-        self._ctx.put_octl(o.port_id, o.own, o.sender if o.kind == 'directed' else of.BC_CALL,
-                           tuple(reversed(o.vias)), of.T_GAPS, o.ann.hash[:8], of.gaps_fields(gaps),
-                           signed=o.kind == 'directed', from_rx=True)
+            o.all_sent += 1
+        directed = o.kind == 'directed'
+        # broadcast: our own call as source (PRPDAT is a destination only, TESTWACHE>PRP-6 b)
+        own = o.own if directed else self._ctx.port_call(o.port_id)
+        if not own:
+            self._log('no_call', f"port {o.port_id}: no own call for a broadcast GAPS, not sent", logging.WARNING)
+            return
+        self._ctx.put_octl(o.port_id, own, o.sender if directed else of.BC_CALL, tuple(reversed(o.vias)),
+                           of.T_GAPS, o.ann.hash[:8], of.gaps_fields(gaps), signed=directed, from_rx=True)
 
     # ------------------------------------------------------------------ timers
     def tick(self):
         ctx = self._ctx
         now = ctx.clock()
         cfg = ctx.cfg()
+        for key, (first, _pieces) in list(self._early.items()):
+            if now - first >= cfg['ui_obj_idle_s']:
+                self._early.pop(key, None)      # no ANN came: forgotten
         for key, o in list(self._open.items()):
             if now - o.heard >= cfg['ui_obj_idle_s']:
                 self._open.pop(key, None)       # closed; checked blocks stay in the store
@@ -384,7 +450,9 @@ class ObjReceiver:
             if o.kind not in ('directed', 'broadcast_wanted') or o.entry.complete:
                 continue
             if o.last_flag_at is not None and o.last_flag_round not in o.gaps_sent and \
-                    now - o.last_flag_at >= ctx.gap_wait(o.kind != 'directed'):
+                    now - o.last_flag_at >= ctx.gap_wait(o.kind != 'directed') / 2:
+                # QRY lost: answer within the sender's window (half of it; with the NAK spread and the quiet
+                # time the GAPS still reach the sender before it moves on, TESTWACHE>PRP-6)
                 if o.kind == 'directed':
                     self._send_gaps(o, o.last_flag_round)
                 else:

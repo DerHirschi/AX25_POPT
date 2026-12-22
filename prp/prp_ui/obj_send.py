@@ -17,6 +17,7 @@ from prp.prp_ui.obj_cfg import BC_PER_PORT
 ANN_TRIES = 3
 FEED      = 14                  # pieces of one port waiting in the planner at most (topped up each tick)
 QRY_TRIES = 3
+RECEIVERS_MAX = 64              # broadcast: receivers whose last GAPS the sender remembers
 COMP_GAIN = 0.9                 # compress only when it saves at least 10 %
 
 S_ANN, S_ROUND, S_QRY, S_END = 'ann', 'round', 'qry', 'end'
@@ -24,7 +25,7 @@ S_ANN, S_ROUND, S_QRY, S_END = 'ann', 'round', 'qry', 'end'
 
 class TxObj:
     __slots__ = ('own', 'peer', 'port_id', 'vias', 'ann', 'data', 'blist', 'state', 'round', 'tries', 'due',
-                 'wanted', 'gaps', 'resent', 'on_done', 'outs', 'result', 'heard_gaps', 'pending')
+                 'wanted', 'gaps', 'resent', 'on_done', 'outs', 'result', 'heard_gaps', 'pending', 'ctl', 'wait', 'receivers', 'heard_rx', 'prounds')
 
     @property
     def broadcast(self) -> bool:
@@ -92,6 +93,11 @@ class ObjSender:
         t.round, t.tries, t.resent, t.on_done, t.result = 0, 0, 0, on_done, None
         t.wanted = set(range(ann.l + ann.n))
         t.pending = []
+        t.ctl, t.wait = None, 0.0
+        t.receivers = {}                # broadcast: call -> wanted indexes of its last GAPS (empty: complete,
+                                        # None: only heard in round 0, its wants went out in round 1)
+        t.heard_rx = set()              # broadcast: receivers heard in this round
+        t.prounds = 0                   # rounds with pieces (rounds_max); QRY-only rounds do not count
         t.gaps = {}
         t.heard_gaps = False
         t.outs = []
@@ -101,14 +107,17 @@ class ObjSender:
 
     # ------------------------------------------------------------------ frames
     def _octl(self, t, typ, fields):
-        self._ctx.put_octl(t.port_id, t.own, t.peer, t.vias, typ, t.oid, fields, signed=not t.broadcast)
+        return self._ctx.put_octl(t.port_id, t.own, t.peer, t.vias, typ, t.oid, fields, signed=not t.broadcast)
+
+    def _wait_after(self, t, token, wait):
+        """ the answer time counts from when the frame left the planner, not from queueing (TESTWACHE>PRP-4:
+        in mode passive a frame may wait 30 s for a quiet channel) """
+        t.ctl, t.wait, t.due = token, wait, None
 
     def _send_ann(self, t):
         t.state = S_ANN
         t.tries += 1
-        t.due = None
-        self._octl(t, of.T_ANN, of.ann_fields(t.ann))
-        t.due = self._ctx.clock() + self._ctx.ann_wait(t)
+        self._wait_after(t, self._octl(t, of.T_ANN, of.ann_fields(t.ann)), self._ctx.ann_wait(t))
 
     def _piece(self, t, index, last):
         ann = t.ann
@@ -121,9 +130,10 @@ class ObjSender:
 
     def _start_round(self, t):
         ctx = self._ctx
-        if t.round >= ctx.cfg()['ui_obj_rounds_max']:
+        if t.prounds >= ctx.cfg()['ui_obj_rounds_max'] or t.round >= 255:
             self._end(t, of.DONE_GIVEN_UP, 'rounds used up')
             return
+        t.prounds += 1
         t.round += 1
         if t.round > 1:
             self._octl(t, of.T_ANN, of.ann_fields(t.ann))      # C.5 point 7: late listeners can join
@@ -142,6 +152,7 @@ class ObjSender:
         t.wanted = set()
         t.gaps = {}
         t.heard_gaps = False
+        t.heard_rx = set()
         self._feed(t)
 
     def _feed(self, t):
@@ -159,8 +170,7 @@ class ObjSender:
     def _send_qry(self, t):
         t.state = S_QRY
         t.tries += 1
-        self._octl(t, of.T_QRY, bytes((t.round & 0xFF,)))
-        t.due = self._ctx.clock() + self._ctx.gap_wait(t.broadcast)
+        self._wait_after(t, self._octl(t, of.T_QRY, bytes((t.round & 0xFF,))), self._ctx.gap_wait(t.broadcast))
 
     def _end(self, t, result, why=''):
         t.state = S_END
@@ -187,15 +197,22 @@ class ObjSender:
         """ sender: the call that sent GAPS; directed: signed by the pair (checked by the hub). Only GAPS for
         the round asked for count (round 0 = answer to the ANN; C.9). """
         for t in list(self._tx):
-            if t.oid != oid or t.state in (S_ROUND, S_END):
+            if t.oid != oid or t.state == S_END:
                 continue
-            if gaps.round != (0 if t.state == S_ANN else t.round):
+            if not t.broadcast and directed and sender == t.peer and gaps.have == of.HAVE_ALL:
+                self._end(t, of.DONE_OK)    # signed and fresh: complete is complete, whatever round it names
+                continue
+            if t.state == S_ROUND or gaps.round != (0 if t.state == S_ANN else t.round):
                 continue
             limit = t.ann.l + t.ann.n
             idx = {i for i in gaps.indexes() if i < limit}
             if t.broadcast:
                 if not directed:
                     t.heard_gaps = True
+                    if len(t.receivers) < RECEIVERS_MAX or sender in t.receivers:
+                        t.receivers[sender] = frozenset() if gaps.have == of.HAVE_ALL else \
+                            (None if gaps.round == 0 else frozenset(idx))
+                        t.heard_rx.add(sender)
                     if gaps.have != of.HAVE_ALL:
                         t.wanted |= idx
                 continue
@@ -231,7 +248,11 @@ class ObjSender:
                     t.tries = 0
                     self._send_qry(t)
                 continue
-            if t.due is None or now < t.due:
+            if t.due is None:
+                if t.ctl is None or self._ctx.left(t.ctl):
+                    t.due = now + t.wait
+                continue
+            if now < t.due:
                 continue
             if t.state == S_ANN:
                 if t.broadcast:
@@ -247,10 +268,22 @@ class ObjSender:
                     self._send_ann(t)
             elif t.state == S_QRY:
                 if t.broadcast:
-                    if not t.wanted:
-                        self._end(t, of.DONE_OK)
-                    else:
+                    # a receiver not heard in this round keeps the pieces of its last GAPS: its answer may have
+                    # collided (hidden stations) or been lost (TESTWACHE>PRP-6, C.5 point 6)
+                    for call, want in t.receivers.items():
+                        if call not in t.heard_rx and want:
+                            t.wanted |= want
+                    if t.wanted:
                         self._start_round(t)
+                    elif all(want is not None for want in t.receivers.values()):
+                        self._end(t, of.DONE_OK)
+                    elif t.tries < QRY_TRIES and t.round < 255:
+                        # a receiver heard only in round 0 has not answered a QRY: ask again as the next round
+                        # (a receiver answers once per round, C.9), without pieces
+                        t.round += 1
+                        self._send_qry(t)
+                    else:
+                        self._end(t, of.DONE_GIVEN_UP, 'receivers silent')
                 elif t.tries >= QRY_TRIES:
                     self._end(t, of.DONE_GIVEN_UP, 'no answer to QRY')
                 else:

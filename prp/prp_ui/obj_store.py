@@ -21,6 +21,8 @@ from cfg.logger_config import logger
 from prp.prp_ui.obj_frame import BLOCK_PIECES, BL_ENTRY, block_hash, n_pieces, n_blocks, sha256
 
 DIR_NAME = 'prp_ui_obj'
+HANDED_FILE = 'handed.json'
+HANDED_MAX = 256                # hashes of handed-over objects remembered (a repeat gets HAVE=2, T7)
 
 
 class StoreEntry:
@@ -94,6 +96,7 @@ class ObjStore:
         self._clock = clock
         self._lock = threading.RLock()
         self._entries = None            # hash -> StoreEntry, loaded on first use
+        self._handed = None             # hex hashes of objects handed over, oldest first
 
     # ------------------------------------------------------------------ files
     def _path(self, e, ext):
@@ -135,6 +138,43 @@ class ObjStore:
             except OSError as ex:
                 log_throttled(logger, logging.WARNING, ('prp_ui_obj_rm', type(ex).__name__),
                               f"PRP-UI objects: {e.hex[:16]}{ext} not removed ({type(ex).__name__})")
+
+    # ------------------------------------------------------------------ handed over
+    def _load_handed(self):
+        if self._handed is not None:
+            return
+        self._handed = []
+        path = os.path.join(self._dir, HANDED_FILE)
+        if not os.path.exists(path):
+            return
+        try:
+            with open(path, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+            self._handed = [str(h) for h in data if isinstance(h, str)][-HANDED_MAX:]
+        except (OSError, ValueError, TypeError) as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_obj_handed', type(ex).__name__),
+                          f"PRP-UI objects: {HANDED_FILE} not readable ({type(ex).__name__}), started empty")
+
+    def was_handed(self, hash_) -> bool:
+        with self._lock:
+            self._load_handed()
+            return bytes(hash_).hex() in self._handed
+
+    def handed(self, e):
+        """ the object was handed over: forget its blocks, remember its HASH (a repeat is answered HAVE=2) """
+        with self._lock:
+            self._load_handed()
+            if e.hex not in self._handed:
+                self._handed = (self._handed + [e.hex])[-HANDED_MAX:]
+            os.makedirs(self._dir, mode=0o700, exist_ok=True)
+            path = os.path.join(self._dir, HANDED_FILE)
+            tmp = path + '.tmp'
+            with open(tmp, 'w', encoding='utf-8') as f:
+                json.dump(self._handed, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(tmp, path)
+            self._drop(e)
 
     # ------------------------------------------------------------------ entries
     def get(self, hash_):

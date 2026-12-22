@@ -34,8 +34,8 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from prp.prp_ui import frame as dgram
 from prp.prp_ui import obj_frame as of
-from prp.prp_ui.burst import BurstPlanner
-from prp.prp_ui.obj_cfg import obj_cfg as _obj_cfg_of, BC_GAP_WAIT_S, GAP_WAIT_MIN_S
+from prp.prp_ui.burst import BurstPlanner, MODES
+from prp.prp_ui.obj_cfg import obj_cfg as _obj_cfg_of, BC_GAP_WAIT_S, GAP_WAIT_MIN_S, BC_NAK_SPREAD_S
 from prp.prp_ui.obj_recv import ObjReceiver
 from prp.prp_ui.obj_send import ObjSender
 from prp.prp_ui.ui_sig import norm_call, base_call
@@ -105,7 +105,10 @@ class _ObjCtx:
         return self._hub._has_key(own, peer)
 
     def put_octl(self, port_id, own, to, vias, typ, oid, fields, signed, from_rx=False):
-        self._hub._put_octl(port_id, own, to, vias, typ, oid, fields, signed, from_rx)
+        return self._hub._put_octl(port_id, own, to, vias, typ, oid, fields, signed, from_rx)
+
+    def port_call(self, port_id) -> str:
+        return self._hub._port_call_of(port_id)
 
     def put_piece(self, port_id, own, to, vias, info):
         planner = self._hub._planner(port_id)
@@ -119,10 +122,18 @@ class _ObjCtx:
     def left(token) -> bool:
         return token[0].left(token[1])
 
+    def quiet_s(self) -> float:
+        """ the longer quiet time of the two modes (B.3 and the object mode) """
+        return max(MODES.get(self._hub._safe_cfg().get('mode', 'normal'), MODES['normal'])['quiet_s'],
+                   MODES[self.cfg()['ui_obj_mode']]['quiet_s'])
+
     def gap_wait(self, broadcast, digis=0) -> float:
+        """ C.5 point 4; at least twice the quiet time of the modes: the answer waits for a quiet channel too """
+        quiet = self.quiet_s()
         if broadcast:
-            return BC_GAP_WAIT_S
-        return max(GAP_WAIT_MIN_S, 2 * (RETRY_BASE_S + RETRY_DIGI_S * digis + 2 * airtime_s(256, digis)))
+            return max(BC_GAP_WAIT_S, 2 * quiet + BC_NAK_SPREAD_S)
+        return max(GAP_WAIT_MIN_S, 2 * quiet,
+                   2 * (RETRY_BASE_S + RETRY_DIGI_S * digis + 2 * airtime_s(256, digis)))
 
     def ann_wait(self, t) -> float:
         return self.gap_wait(t.broadcast, len(t.vias))
@@ -137,12 +148,14 @@ class _ObjCtx:
 class PRPDatagramHub:
     def __init__(self, store, send_ui, quiet_for, enabled=lambda: False, cfg=lambda: {}, clock=time.monotonic,
                  rng=random.random, baud=lambda port_id: BAUD_DEFAULT, own_calls=lambda: (),
-                 obj_cfg=lambda: {}, obj_store=None, handover=None, notice=None):
+                 obj_cfg=lambda: {}, obj_store=None, handover=None, notice=None, port_call=None):
         """ store: ui_sig.UISigStore; send_ui(port_id, own, peer, vias, info) puts one UI frame out (PID F0);
         quiet_for(port_id) -> s; enabled() -> prp_cfg 'ui_enabled'; cfg() -> burst settings;
         own_calls() -> calls of this station (frames from them are echoes, dropped).
         Objects: obj_cfg() -> prp_cfg (the ui_obj_* keys); obj_store: obj_store.ObjStore (None: objects off);
-        handover(sender_base, name, data, verified, mtime) -> bool (DEV-FileTransfer); notice(code, call, text) """
+        handover(sender_base, name, data, verified, mtime) -> bool (DEV-FileTransfer); notice(code, call, text);
+        port_call(port_id) -> own call for broadcast GAPS (PRPDAT is a destination only, never a source);
+        None: the first of own_calls() """
         self._store = store
         self._send_ui = send_ui
         self._quiet_for = quiet_for
@@ -166,6 +179,7 @@ class PRPDatagramHub:
         self._obj_store = obj_store
         self._handover = handover
         self._notice = notice
+        self._port_call = port_call
         ctx = _ObjCtx(self)
         self._obj_rx = ObjReceiver(ctx)
         self._obj_tx = ObjSender(ctx)
@@ -516,9 +530,25 @@ class PRPDatagramHub:
                 return of.encode_octl(of.Octl(typ, oid, counter, fields, tag, from_rx), True)
             return of.encode_octl(of.Octl(typ, oid, 0, fields, b'', from_rx), False)
         out = _Out(own, to, tuple(vias), build=build, est_len=7 + 14 + len(fields) + (6 if signed else 0))
-        if not self._planner(port_id).put(out):
+        planner = self._planner(port_id)
+        if not planner.put(out):
             log_throttled(logger, logging.WARNING, ('prp_ui_queue_full', port_id),
                           f"PRP-UI: port {port_id}: send queue full, {of.TYPE_NAMES.get(typ)} dropped")
+            return None
+        return planner, out
+
+    def _port_call_of(self, port_id) -> str:
+        try:
+            if self._port_call is not None:
+                call = self._port_call(port_id)
+                if call:
+                    return norm_call(call)
+            calls = sorted(norm_call(c) for c in self._own_calls() if c)
+            return calls[0] if calls else ''
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_port_call', type(ex).__name__),
+                          f"PRP-UI objects: own call of port {port_id} not readable ({type(ex).__name__})")
+            return ''
 
     def _obj_notice(self, code, sender, text):
         try:

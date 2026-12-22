@@ -97,6 +97,11 @@ def _make_hub(core) -> PRPDatagramHub:
         except (TypeError, ValueError, AttributeError):
             return BAUD_DEFAULT
 
+    def port_call(port_id):
+        from cfg.popt_config import POPT_CFG
+        calls = POPT_CFG.get_stationCalls_fm_port(port_id)
+        return calls[0] if calls else ''
+
     def own_calls():
         from ax25.ax25_ports.telnet.own_calls import own_station_calls
         return own_station_calls()
@@ -105,7 +110,7 @@ def _make_hub(core) -> PRPDatagramHub:
     return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
                           own_calls=own_calls, obj_cfg=_prp_cfg,
                           obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
-                          handover=_file_handover())
+                          handover=_file_handover(), port_call=port_call)
 
 
 def get_hub(core, create=True):
