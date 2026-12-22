@@ -167,7 +167,8 @@ class BbsApi:
     def password(self, req):
         data = req.json() or {}
         sess = req.session
-        err = self.registrations.change_password(sess.user, _field(data, 'old'), _field(data, 'new'), req.ip)
+        err = self.registrations.change_password(sess.user, _field(data, 'old'), _field(data, 'new'), req.ip,
+                                                 session=sess.sid_hash)
         if err in ('busy', 'error'):
             # 'error': user DB not writable - temporary for the user, the log has the details (R21c NIT)
             return error_response(503)

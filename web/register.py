@@ -128,8 +128,10 @@ class Registrations:
         self._lock = threading.Lock()
         self._open = {}         # call -> [_Open] (oldest first, at most PER_CALL)
         self.ip_limit = LoginBackoff(free=START_FREE, base=START_BASE, maximum=START_MAX, clock=clock)
-        # wrong old passwords of a password change, per call: who holds a stolen session cannot guess the
-        # password at PBKDF2 speed (hunt R42 W-H12); own counter, so it never locks the login of the owner
+        # wrong old passwords of a password change, per session: who holds a stolen session cannot guess the
+        # password at PBKDF2 speed (hunt R42 W-H12). Per session, not per call (SECURITY>WEB-24 W1): the change
+        # is the owner's way to throw the thief out, the thief must not make him wait. Without the password the
+        # thief gets no new sessions, so the guessing stays capped. Own counter, never the login of the owner.
         self.pw_backoff = LoginBackoff(clock=clock)
         self._starts = deque()          # times of the last registration starts of all clients (W2)
         self.code_wait = LoginBackoff(free=MAX_CODE_TRIES, base=CODE_WAIT_BASE, maximum=CODE_WAIT_MAX, clock=clock)
@@ -293,14 +295,16 @@ class Registrations:
         return None
 
     # ------------------------------------------------------------------ logged-in user
-    def change_password(self, call_raw, old_password, new_password, ip: str) -> str:
-        """ -> '' ok | error key ('web_pw_old', password rule keys, 'busy', 'error') """
+    def change_password(self, call_raw, old_password, new_password, ip: str, session: str = '') -> str:
+        """ -> '' ok | error key ('web_pw_old', password rule keys, 'busy', 'error').
+        session: the sid_hash of the asking session - the wait for wrong old passwords counts per session """
         call = base_call(call_raw)
+        key = f'{call}|{session}'
         account = self.accounts.lookup(call) if call else None
         err = check_web_password(call, new_password if isinstance(new_password, str) else '')
         if err:
             return err
-        if call and self.pw_backoff.wait(call) > 0:
+        if call and self.pw_backoff.wait(key) > 0:
             self.security.login_fail(ip, call, 'pw_change_wait')
             return 'web_pw_wait'
         if not self._slots.acquire(timeout=self._wait_slot):
@@ -312,10 +316,10 @@ class Registrations:
             self._slots.release()
         if not ok or account is None or not account.can_login:
             if call:
-                self.pw_backoff.fail(call)
+                self.pw_backoff.fail(key)
             self.security.login_fail(ip, call, 'pw_change_old')
             return 'web_pw_old'
-        self.pw_backoff.ok(call)
+        self.pw_backoff.ok(key)
         if not self.accounts.write(call, web_pw_hash=new_hash, web_pw_set=_today(self._clock())):
             logger.error(f'Web: password change of {call} not stored (user DB not writable)')
             return 'error'

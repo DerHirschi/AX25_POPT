@@ -282,7 +282,19 @@ class TestRegistrations(unittest.TestCase):
         self.assertTrue(verify_web_password(PW, self.acc.entries['MD1ABC']['web_pw_hash']))     # unchanged
         self.clock.t += BACKOFF_BASE + 1
         self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5'), '')
-        self.assertEqual(self.reg.pw_backoff.wait('MD1ABC'), 0.0)                       # success resets
+        self.assertEqual(self.reg.pw_backoff.wait('MD1ABC|'), 0.0)                      # success resets
+
+    def test_thief_never_slows_the_owners_change(self):
+        """ SECURITY>WEB-24 W1: the wait counts per session. A thief with a stolen session guessing the old
+        password waits; the owner in his own session changes the password at once (and so ends the thief's). """
+        from web.auth import BACKOFF_FREE
+        self.reg.confirm('MD1ABC', self.start())
+        for _ in range(BACKOFF_FREE + 3):
+            self.reg.change_password('MD1ABC', 'falsch-falsch', PW2, '198.51.100.66', session='thief')
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '198.51.100.66', session='thief'),
+                         'web_pw_wait')                                                # counter-check
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5', session='owner'), '')
+        self.assertTrue(verify_web_password(PW2, self.acc.entries['MD1ABC']['web_pw_hash']))
 
     def test_change_password_needs_login_state(self):
         self.reg.confirm('MD1ABC', self.start())
@@ -487,6 +499,23 @@ class TestRegisterHttp(unittest.TestCase):
         self.assertEqual(self.req('GET', '/api/me', cookie=third)[0], 200)
         self.assertEqual(self.login(PW)[0], 401)
         self.assertEqual(self.login(PW2)[0], 200)
+
+    def test_password_change_thief_cannot_block_owner(self):
+        """ SECURITY>WEB-24 W1 over the API: wrong old passwords in a stolen session make only that session wait;
+        the owner's change in his own session goes through and ends the thief's session """
+        from web.auth import BACKOFF_FREE
+        reg = self.api.registrations
+        box_web('MD1ABC', reg.start('MD1ABC', PW, True, '192.0.2.1')[2])
+        _, thief, csrf_t = self.login()
+        _, owner, csrf_o = self.login()
+        for _ in range(BACKOFF_FREE):
+            self.assertEqual(self.req('POST', '/api/password', {'old': 'falsch-falsch', 'new': PW2}, thief,
+                                      csrf_t)[1]['key'], 'web_pw_old')
+        self.assertEqual(self.req('POST', '/api/password', {'old': PW, 'new': PW2}, thief, csrf_t)[1]['key'],
+                         'web_pw_wait')                                         # counter-check: the thief waits
+        status, _, _ = self.req('POST', '/api/password', {'old': PW, 'new': PW2}, owner, csrf_o)
+        self.assertEqual(status, 200)
+        self.assertEqual(self.req('GET', '/api/me', cookie=thief)[0], 401)
 
     def test_password_change_db_not_writable_503(self):
         """ R21c NIT: a user DB write error is temporary for the user (503, old password stays), logged. """
