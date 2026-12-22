@@ -16,6 +16,7 @@ from tkinter import ttk
 from ax25.ax25_util.ax25monitor import monitor_frame_inp
 from cfg.constant import PARAM_MAX_MON_LEN, PARAM_MAX_MON_TREE_ITEMS, ENCODINGS
 from cfg.logger_config import logger
+from fnc.mon_decode import payload_text
 from fnc.str_fnc import tk_filter_bad_chars
 from prp.prp_const import PRP_OPT_STATE_UPDATE
 
@@ -47,11 +48,13 @@ def calls_from_text(text):
     return [part.upper() for part in str(text or '').replace(',', ' ').split() if part]
 
 
-def tree_row(pack: dict):
-    """ Werte einer Zeile der Paketliste """
+def tree_row(pack: dict, encoding: str = 'Auto'):
+    """ Werte einer Zeile der Paketliste. Text über dieselbe Rückfallkette wie der Hauptmonitor
+        (fnc/mon_decode: gewählte Kodierung, UTF-8, CP437/Latin-1; Binärdaten als '<BIN> n Bytes'). """
     via = '>'.join(f"{call}{'*' if c_bit else ''}" for call, c_bit in pack.get('via_calls_str_c_bit', []))
     payload = pack.get('payload', b'') or b''
-    text = payload.decode('UTF-8', 'ignore').replace('\r', ' ').replace('\n', ' ')
+    text, _label = payload_text(payload, encoding)
+    text = text.replace('\r', ' ').replace('\n', ' ')
     rx_time = pack.get('rx_time')
     stamp = rx_time.strftime('%H:%M:%S') if isinstance(rx_time, datetime.datetime) else ''
     row = ('TX' if pack.get('tx', False) else 'RX', stamp, pack.get('port', ''), pack.get('from_call_str', ''), pack.get('to_call_str', ''), via,
@@ -355,7 +358,7 @@ class MonitorTab(TabBase):
             txt.configure(state='disabled')
 
         try:
-            self._tree.insert('', tk.END, values=tree_row(pack), tags=tag)
+            self._tree.insert('', tk.END, values=tree_row(pack, str(self._enc_var.get())), tags=tag)
         except tk.TclError as ex:
             logger.warning(f'PRP-Admin Monitor: {ex}')
         items = self._tree.get_children('')
