@@ -236,6 +236,9 @@ except ImportError:
     CompLink = None
 
 
+_SID = {'sp': b'[PoPT-1.0-C$]', 'top': b'[TOP-2.1-H$]'} if CompLink else {}
+
+
 class Station:
     """ one side: CompLink with its own packing (pack/receive), like the connection uses it """
 
@@ -243,6 +246,7 @@ class Station:
         self.name = name
         self.now = [0.0]
         self.c = CompLink(family, codec_ready=True, allow_peer=allow_peer, clock=clock or (lambda: self.now[0]))
+        self.c.peer_offers(_SID[family])  # the peer runs COMP too (MUSS 2: start() may depend on it)
         self.family = family
         self.got = b''                  # user text that arrived
 
@@ -407,6 +411,36 @@ class TestCodecFrameLengths(unittest.TestCase):
         self.assertIsNone(sp_unpack(b'\xff' + b'x' * 256))
         for n in (1, 2, 255):
             self.assertLessEqual(len(sp_pack(b'\x80' * n)), 256)
+
+
+@unittest.skipIf(CompLink is None, 'no comp_link (feature/comp)')
+class TestPeerWithoutComp(unittest.TestCase):
+    """ MUSS 2 (DEV-Plan-Protokoll, DEV-Koordination 22.12.): the peer has no COMP - its SID names none, it never
+        answers and sees every byte as it comes. After start() not one packed byte may reach it. """
+
+    TEXT = b'Hallo MD2ABC, wie geht es? 73 de MD1ABC\r' * 4
+
+    def _check(self, fam):
+        a = Station(fam, 'A')
+        a.c.peer_can = False                     # no C / TOP-H in the SID, no control line seen
+        got = b''.join(a.frames(a.c.start()))   # what the plain peer sees
+        for t in (0.0, 10.0, 30.0, 59.0, 61.0, 120.0):
+            a.now[0] = t
+            a.c.check()
+            got += b''.join(a.user(self.TEXT))
+            a.c.receive(b'73 de MD2ABC, ich habe kein COMP\r')   # the peer chats on, plain
+        for line in (b'//COMP 1\r', b'\r#HUF:ON#\r'):
+            got = got.replace(line, b'')
+        self.assertTrue(set(got) <= set(self.TEXT), (fam, got[:60]))
+        self.assertIn(self.TEXT, got, fam)       # the text still arrives, as it is
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-M2): SP start() switches on without peer_can
+    def test_sp(self):
+        self._check(FAMILY_SP)
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-M2): TOP sends packed text while #HUF:1# is pending
+    def test_top(self):
+        self._check(FAMILY_TOP)
 
 
 class TestMonitorPerFrame(unittest.TestCase):
