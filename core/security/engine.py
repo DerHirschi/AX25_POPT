@@ -105,7 +105,7 @@ class SecurityEngine:
         self.store = SecurityStore(data_path, self._cfg['retention_days'])
         self.f2b = F2BLog()
         self.calls = CallBlockList(call_cfg_get or (lambda: {}), call_cfg_set or (lambda _cfg: None),
-                                   port_ids=port_ids, clock=clock)
+                                   port_ids=port_ids, clock=clock, own_calls=lambda: self.own_calls.own_calls_now())
         self._q = queue.SimpleQueue()
         self._events = deque(maxlen=LIVE_EVENTS)
         self._alerts = deque(maxlen=LIVE_ALERTS)
@@ -639,7 +639,7 @@ class SecurityEngine:
             event['detail'] = {k: v for k, v in detail.items() if v not in (None, '')}
         self._record_event(event)
         if kind == 'call_blocked':
-            self.calls.hit(port_id, detail.get('call', ''), ip)
+            self.calls.hit(port_id, detail.get('call', ''), ip, entry=str(detail.get('pattern', '') or ''))
         if kind == 'login_ok' and ip:
             # only the service of the login: a valid telnet login must not reset a PRP brute force
             for key in [key for key in self._windows

@@ -6,6 +6,7 @@ Neu:
   weg. Gespeichert wird nur bei Änderungen, höchstens alle 10 Minuten und beim Beenden. Gehört die Datei zu einem
   anderen Gerät oder einer anderen Verbindung, lernt der Port neu. Keine Positionen, Namen oder Nachrichten; die
   Datei geht in keinen Export. Die Einträge dienen nur der Anzeige und geben keine Rechte.
+- Security: call block list per port takes wildcards (* and ?, e.g. MD2*, *-15). An exact entry wins over a pattern, a pattern never hits an own call; at most 200 patterns per port; a broad pattern (fewer than 3 fixed characters) is asked first in GUI and CLI (SEC CALL D*! ...).
 - Nächtliche Datenbankpflege: Das Netz-Inventar wird jetzt aufgeräumt. Einmal pro Nacht, nach der
   Verbindungshistorie und vor dem Backup, werden alte Zeilen in kleinen Portionen gelöscht; die Fristen je Tabelle
   legt das Netz-Inventar fest. Das läuft auch bei ausgeschalteter Inventur (Altbestand) und auch unter MySQL.
