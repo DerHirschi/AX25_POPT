@@ -37,6 +37,9 @@ Neu:
   Fenster lud alle 30 s neu und verwarf dabei die halb geladene Ansicht. Jetzt wartet die Aktualisierung, bis die
   Ansicht geladen ist.
 - Security › Regeln › System: SSID-Umsetzung der Nodes und Nachlauf eigener Sitzungen des Eigen-Call-Wächters sind jetzt einstellbar (bisher nur per Import).
+- Port-Einstellungen: Im Port-Fenster einstellbar sind jetzt auch "Resets nach FRMR" und "T1-Halt gesamt"
+  (Experten, Bestätigung), "AXIP I-Frame-Duplikate", Vollduplex und Überwachung geschlossener AXIP-Ports (AXIP),
+  das Verhalten bei fremden Sendungen auf dem Kernel-Port und der Digi-Wartefaktor.
 - AXIP: neuer Duplikatfilter je AXIP-Port ("AXIP I-Frame-Duplikate", 0–60 s), ab Werk aus. Eingeschaltet (z. B.
   10 s) verwirft er eine verspätete Kopie aus dem IP-Netz von einem I-Frame oder SABM, den eine Verbindung schon
   genommen hat; ohne Filter nimmt AX.25 eine solche Kopie nach dem Umlauf der Folgenummern als neue Daten, ein

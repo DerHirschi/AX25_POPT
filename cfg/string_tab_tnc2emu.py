@@ -1474,6 +1474,32 @@ _ACKW = {
         "Стільки скидань з’єднання після FRMR без поступу між ними, потім PoPT завершує з’єднання DISC. Типово 3.",
         "Tantos reinicios del enlace tras FRMR sin progreso entre ellos, luego PoPT abandona el enlace con DISC. "
         "Por defecto 3."),
+    't2e_t1_hold_total': ("T1-Halt gesamt", "T1 hold in total", "T1-pauze totaal", "Maintien T1 total",
+                          "Celkové držení T1", "Łączne wstrzymanie T1", "Retenção total de T1", "Blocco T1 totale",
+                          "Удержание T1 всего", "Утримання T1 загалом", "Retención total de T1"),
+    't2e_t1_hold_total_tip': (
+        "Hält der TNC einen Rahmen wegen belegtem Kanal fest, wartet T1 je Verbindung höchstens so viele Sekunden "
+        "seit die Gegenstation zuletzt zu hören war. 0 = ohne Grenze, ab Werk 300.",
+        "While the TNC holds a frame for a busy channel, T1 waits at most this many seconds per link since the peer "
+        "was last heard. 0 = no limit, default 300.",
+        "Houdt de TNC een frame vast wegens een bezet kanaal, dan wacht T1 per verbinding hoogstens zoveel seconden "
+        "sinds het tegenstation laatst gehoord werd. 0 = geen grens, standaard 300.",
+        "Si le TNC retient une trame (canal occupé), T1 attend au plus ce nombre de secondes par liaison depuis la "
+        "dernière écoute du correspondant. 0 = sans limite, 300 par défaut.",
+        "Drží-li TNC rámec kvůli obsazenému kanálu, čeká T1 na spojení nejvýše tolik sekund od posledního slyšení "
+        "protistanice. 0 = bez omezení, výchozí 300.",
+        "Gdy TNC wstrzymuje ramkę z powodu zajętego kanału, T1 czeka na połączenie najwyżej tyle sekund od ostatniego "
+        "usłyszenia stacji. 0 = bez limitu, domyślnie 300.",
+        "Enquanto o TNC retém uma trama por canal ocupado, T1 espera no máximo estes segundos por ligação desde que a "
+        "outra estação foi ouvida. 0 = sem limite, predefinição 300.",
+        "Se il TNC trattiene un frame per canale occupato, T1 attende al massimo questi secondi per collegamento "
+        "dall'ultimo ascolto della stazione. 0 = nessun limite, default 300.",
+        "Пока TNC держит кадр из-за занятого канала, T1 ждёт на соединение не более стольких секунд с последнего "
+        "приёма станции. 0 = без предела, по умолчанию 300.",
+        "Поки TNC тримає кадр через зайнятий канал, T1 чекає на з’єднання не більше стількох секунд від останнього "
+        "прийому станції. 0 = без межі, типово 300.",
+        "Mientras el TNC retiene una trama por canal ocupado, T1 espera como mucho estos segundos por enlace desde "
+        "que se oyó la otra estación. 0 = sin límite, por defecto 300."),
     't2e_kernel_out_monitor': ("nur Monitor", "monitor only", "alleen monitor", "moniteur seulement",
                                "jen monitor", "tylko monitor", "só monitor", "solo monitor", "только монитор",
                                "лише монітор", "solo monitor"),

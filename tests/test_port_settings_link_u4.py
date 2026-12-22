@@ -117,6 +117,21 @@ class TestFrmrResetsField(unittest.TestCase):
         self.assertEqual(([e[0] for e in errors], new), (['frmr_resets_max'], {}))
 
 
+class TestT1HoldTotalField(unittest.TestCase):
+    def test_expert_field(self):
+        """ Cleanup N1: parm_T1_hold_total in the expert part (Acknowledge), 0 allowed (no limit) """
+        self.assertIn(('t1_hold_total', 'parm_T1_hold_total'), protocol_model.EXPERT_ACK)
+        cfg = port_cfg('KISSTCP')
+        for text, want, bad in (('0', dict(parm_T1_hold_total=0), []), ('900', dict(parm_T1_hold_total=900), []),
+                                ('3601', {}, ['t1_hold_total'])):
+            with self.subTest(text=text):
+                form = protocol_model.form_of(cfg)
+                form['t1_hold_total'] = text
+                new, errors = {}, []
+                protocol_model.apply_to_cfg(new, cfg, form, errors)
+                self.assertEqual((new, [e[0] for e in errors]), (want, bad))
+
+
 class TestDigiWait(unittest.TestCase):
     def test_field_in_the_expert_part(self):
         self.assertIn(('digi_txd_factor', 'parm_digi_TXD_factor'), protocol_model.EXPERT)
@@ -142,7 +157,7 @@ class TestTexts(unittest.TestCase):
     def test_eleven_languages(self):
         from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
         keys = ['t2e_grp_digi', 't2e_digi_txd_factor', 't2e_digi_txd_factor_tip', 't2e_frmr_resets_max',
-                't2e_frmr_resets_max_tip']
+                't2e_frmr_resets_max_tip', 't2e_t1_hold_total', 't2e_t1_hold_total_tip']
         for field, label in link_model.FIELD_LABELS.items():
             keys += [label, label + '_tip']
         keys += list(link_model.MODE_LABELS.values())
@@ -203,11 +218,13 @@ class TestTab(unittest.TestCase):
         tab._vars['axip_watch'].set(False)
         tab._vars['p_digi_txd_factor'].set('2')
         tab._vars['p_frmr_resets_max'].set('6')
+        tab._vars['p_t1_hold_total'].set('600')
         tab._vars['axip_i_dupe'].set('20')
         self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())
         self.assertEqual((self.setting['parm_full_duplex'], self.setting['parm_axip_watch'],
                           self.setting['parm_digi_TXD_factor'], self.setting['parm_frmr_resets_max'],
-                          self.setting['parm_axip_i_dupe_s']), (True, False, 2, 6, 20))
+                          self.setting['parm_axip_i_dupe_s'], self.setting['parm_T1_hold_total']),
+                         (True, False, 2, 6, 20, 600))
         tab._vars['axip_i_dupe'].set('99')
         self.assertFalse(tab.set_vars_to_cfg())
         self.assertTrue(any('60' in line for line in tab.error_lines()), tab.error_lines())

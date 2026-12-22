@@ -36,7 +36,8 @@ EXPERT_MASTER = (('dama_tout_s', 'parm_dama_tout_s'), ('dama_max_prio', 'parm_da
                  ('dama_mc_rotation', 'parm_dama_mc_rotation'))
 # PRIO 50 (DEV-AX25): T2 learning, answers before the wait after RX (ax25Conn._t2_learn_check, AX25Port._tx_bypass_rx_wait)
 EXPERT_ACK = (('t2_learn', 'parm_T2_learn'), ('rx_wait_bypass', 'parm_rx_wait_bypass'),
-              ('frmr_resets_max', 'parm_frmr_resets_max'))     # AX-FRMR1: resets after FRMR without progress
+              ('frmr_resets_max', 'parm_frmr_resets_max'),     # AX-FRMR1: resets after FRMR without progress
+              ('t1_hold_total', 'parm_T1_hold_total'))          # R42 TX confirmation: total T1 hold (Cleanup N1)
 # PRIO 9 L3 (2) (DEV-AX25): UI gateway ALIAS-n (AX25Port._rx_ui_gateway)
 EXPERT_GW = (('ui_gateway', 'parm_ui_gateway'),)
 # U4 (Lücken-Audit R42, DEV-AX25): wait of the digipeater after each reception (ax25Port.digi_wait_s)
