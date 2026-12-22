@@ -5,7 +5,7 @@ size and take the colours of the active theme (fg = text colour, accent = highli
 draw_icon(canvas, name, x, y, size, fg, accent) draws picture `name` into the square with the
 top left corner (x, y). Unknown names draw a neutral dot, so a new wizard never breaks the window.
 Names: station, tnc, modem, internet, later, language, network, preview, done, fail, info, warn,
-telnet, kernel, port, beacon, text, clock.
+telnet, kernel, port, beacon, text, clock, aprs, house, car, digi, igate, converse, mail, forward.
 """
 import math
 
@@ -302,10 +302,33 @@ def _converse(c, x, y, s, fg, ac):
         c.create_oval(cx - s * 0.03, y + s * 0.57, cx + s * 0.03, y + s * 0.63, fill=ac, outline=ac)
 
 
+def _mail(c, x, y, s, fg, ac):
+    w = _w(s)
+    # envelope (mailbox / PMS)
+    c.create_rectangle(x + s * 0.10, y + s * 0.26, x + s * 0.90, y + s * 0.80, outline=fg, width=w)
+    c.create_line(x + s * 0.10, y + s * 0.26, x + s * 0.50, y + s * 0.56, x + s * 0.90, y + s * 0.26,
+                  fill=fg, width=w)
+    c.create_oval(x + s * 0.64, y + s * 0.10, x + s * 0.94, y + s * 0.40, fill=ac, outline=ac)
+
+
+def _forward(c, x, y, s, fg, ac):
+    w = _w(s)
+    # two envelopes and an arrow between them (mail forward to other BBS)
+    for x0 in (0.04, 0.58):
+        c.create_rectangle(x + s * x0, y + s * 0.34, x + s * (x0 + 0.38), y + s * 0.62, outline=fg, width=w)
+        c.create_line(x + s * x0, y + s * 0.34, x + s * (x0 + 0.19), y + s * 0.48, x + s * (x0 + 0.38),
+                      y + s * 0.34, fill=fg, width=max(1, w - 1))
+    c.create_line(x + s * 0.30, y + s * 0.20, x + s * 0.70, y + s * 0.20, fill=ac, width=w + 1, arrow='last',
+                  arrowshape=(s * 0.10, s * 0.12, s * 0.05))
+    c.create_line(x + s * 0.70, y + s * 0.78, x + s * 0.30, y + s * 0.78, fill=ac, width=w + 1, arrow='last',
+                  arrowshape=(s * 0.10, s * 0.12, s * 0.05))
+
+
 _DRAW = dict(station=_station, tnc=_tnc, modem=_modem, internet=_internet, later=_later, language=_language,
              network=_network, preview=_preview, done=_done, fail=_fail, info=_info, warn=_warn,
              telnet=_telnet, kernel=_kernel, port=_port, beacon=_beacon, text=_text, clock=_clock,
-             aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate, converse=_converse)
+             aprs=_aprs, house=_house, car=_car, digi=_digi, igate=_igate, converse=_converse,
+             mail=_mail, forward=_forward)
 NAMES = tuple(_DRAW)
 
 
