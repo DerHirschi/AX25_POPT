@@ -117,6 +117,17 @@ class TestThrottle(CqBase):
         self.assertIn('CQ sent', self.cq(self.cli(call='MD2ZZZ'), 'x'))
         self.assertEqual(len(self.port.sent), 7)
 
+    def test_reserve_is_atomic(self):
+        """ SECURITY>CLI-15 N1: the check counts at once, a second reserve before the send is refused """
+        th = self.throttle
+        self.assertEqual(th.reserve('MD2AAA'), (None, 0))
+        self.assertEqual(th.reserve('MD2AAA')[0], 'call')
+        for i in range(5):
+            self.assertEqual(th.reserve(f'MD2B{chr(65 + i)}'), (None, 0))
+        self.assertEqual(th.reserve('MD2ZZZ')[0], 'node')
+        th.release('MD2AAA')                            # not sent: frees call and node slot
+        self.assertEqual(th.reserve('MD2ZZZ'), (None, 0))
+
     def test_loop_sends_once(self):
         c = self.cli()
         for _ in range(20):
