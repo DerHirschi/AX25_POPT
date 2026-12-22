@@ -468,6 +468,32 @@ _DE_EN = {
                       '\r # Held mails cannot be read right now (see log).\r'),
     'bbs_hold_login_hint': ('*** {count} Mails gehalten ({pn} PN, {bl} Bulletins), älteste {oldest} - LH zum Ansehen\r',
                            '*** {count} mails held ({pn} PN, {bl} bulletins), oldest {oldest} - LH to view\r'),
+    # R41 held mails, GUI tab Hold (DEV-GUI-2, GUI-2>BBS-4)
+    'bbs_hold_gui_release': ('Freigeben', 'Release'),
+    'bbs_hold_gui_discard': ('Verwerfen …', 'Discard …'),
+    'bbs_hold_gui_view': ('Ansehen', 'View'),
+    'bbs_hold_gui_log': ('Hold-Protokoll', 'Hold log'),
+    'bbs_hold_gui_restore': ('Zurückholen', 'Restore'),
+    'bbs_hold_gui_selected': ('{} ausgewählt', '{} selected'),
+    'bbs_hold_gui_count': ('{} gehalten', '{} held'),
+    'bbs_hold_gui_count_tip': ('Gehaltene Mails – Klick öffnet den Reiter Hold',
+                               'Held mails - click opens the Hold tab'),
+    'bbs_hold_gui_col_reason': ('Grund', 'Reason'),
+    'bbs_hold_gui_col_time': ('Zeit', 'Time'),
+    'bbs_hold_gui_log_cols': ('Zeit|BID|Aktion|Grund|Wer|Weg', 'Time|BID|Action|Reason|By|Via'),
+    'bbs_hold_gui_act_release': ('freigegeben', 'released'),
+    'bbs_hold_gui_act_discard': ('verworfen', 'discarded'),
+    'bbs_hold_gui_act_restore': ('zurückgeholt', 'restored'),
+    'bbs_hold_gui_done': ('{action}: {count}', '{action}: {count}'),
+    'bbs_hold_gui_unchanged': ('{count} nicht geändert (nicht mehr in diesem Zustand)',
+                               '{count} not changed (no longer in this state)'),
+    'bbs_hold_gui_ask_release': ('{count} Mails freigeben? Sie gehen mit dem nächsten Forward-Lauf weiter.',
+                                 'Release {count} mails? They go on with the next forward run.'),
+    'bbs_hold_gui_ask_discard': ('{count} Mail(s) verwerfen? Sie kommen in den Papierkorb und können dort '
+                                 'zurückgeholt werden.',
+                                 'Discard {count} mail(s)? They go to the trash and can be restored there.'),
+    'bbs_hold_gui_restore_out': ('Gesendete Mails lassen sich nicht zurückholen.', 'Sent mails cannot be restored.'),
+    'bbs_hold_gui_busy': ('Lade …', 'Loading …'),
 }
 
 _TR_BBS = {
