@@ -269,6 +269,7 @@ class NetRomL3:
             self.db.update_peer_quality(peer, srtt * 4, DONT_CHANGE_QUAL)
             if self.db.add_route(peer, peer.call, 1) is not None:
                 self.db.update_lt(peer, peer.call, 1)
+            self._metric(peer, srtt * 4)
             peer.rtt_time = L3_RTT_TIME
         elif not (L4NOBAKE and peer.soll_typ == NETROM):
             # L4NOBAKE: a 'N' neighbour is only measured once its type is fixed
@@ -289,6 +290,12 @@ class NetRomL3:
         )
         if self._send_i(peer, frame):
             peer.stats['tx_rtt'] += 1
+
+    def _metric(self, peer, rtt10: int):
+        """METRIC beacon of this measurement (status_beacon; ports in beacon.metric_ports, default none)."""
+        beacon = getattr(self.e, 'status_beacon', None)
+        if beacon is not None:
+            beacon.metric(peer, rtt10)
 
     def _echo_in_time(self, peer, age: int) -> bool:
         """TNN takes our echo only if it is younger than 100 s, else the link is reset at 180 s. PoPT (NR-F4)
@@ -326,6 +333,7 @@ class NetRomL3:
                 self.db.update_peer_quality(peer, measured // 2, DONT_CHANGE_QUAL)
                 if self.db.add_route(peer, peer.call, 1) is not None:
                     self.db.update_lt(peer, peer.call, 1)
+                self._metric(peer, measured)
                 peer.rttstart = 0
                 if getattr(peer, 'rtt_fast', 0) > 0:     # new link: measure in quickly (PoPT)
                     peer.rtt_fast -= 1

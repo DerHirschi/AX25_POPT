@@ -196,6 +196,11 @@ Visible:
   (`engine.py`). Visible.
 - On shutdown: one DISREQ per circuit, without waiting for DISACK (`l4.py`); no new circuits
   (`engine.py`).
+- STATUS and METRIC beacons (R42, PRIO 9; `core/routing/status_beacon.py`): text and layout as TNN, sent as
+  command UI with the poll bit set (as TNN), the STATUS beacon right after switching it on, then every
+  `beacon.status_interval`. METRIC after every L3RTT measurement on the ports of `beacon.metric_ports` (default
+  none). PoPT differences: "Buffers" in STATUS counts the L4 circuits (no buffer pool); "SUM" in METRIC is the
+  byte count of the L3 frames over the link (TNN: info bytes of the L2 link).
 - Internal, no effect outside: L4 sessions run in the core thread, not under the routing lock (`engine.py`
   `dispatch_sessions`); `params.cir_hang` (90 s) is only used for monitoring.
 

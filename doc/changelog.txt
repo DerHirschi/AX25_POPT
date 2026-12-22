@@ -10,6 +10,13 @@ Neu:
   - Ein NET/ROM-Weg ist laut Routenprüfung seit einem Tag tot und nicht gesperrt.
   Jeder Vorschlag nennt Begründung mit Zahlen, Nutzen und Risiko. Ausblenden gilt 30 Tage oder bis sich die
   Begründung ändert. Die Übersicht zeigt die Zahl der offenen Vorschläge. Spec: doc/specs/route_audit_spec.txt §6.
+- Routing, STATUS-Bake, ACHTUNG, Funkverhalten geändert: Die STATUS-Bake geht jetzt wie bei TheNetNode als
+  Kommando mit gesetztem Poll-Bit hinaus (vorher als Antwort ohne Poll-Bit), und die erste Bake kommt gleich nach
+  dem Einschalten bzw. dem Start, nicht erst nach einem Intervall. Inhalt und Takt bleiben.
+- Routing: METRIC-Bake wie TheNetNode (BEACON … metric 2): Nach jeder Laufzeitmessung eines Nachbarn geht ein
+  UI-Frame an „METRIC“ mit L3RTT, L3SRTT, L2SRTT und Byte-Summe, für Auswerteskripte anderer Stationen. Je Port
+  in der Routing-Konfiguration neben der STATUS-Bake einzuschalten, ab Werk aus. Der TNB-Import übernimmt
+  „BEACON <port> <min> 2 …“.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
