@@ -580,7 +580,9 @@ class TestSysNoProxy(unittest.TestCase):
         self.cleared = []
         from cfg import cfg_notices
         self.notes = []
-        cfg_notices.set_sink(lambda key, args: self.notes.append((key, args)))
+        # only the notes of the web: in the full suite notes of other modules (routing, rights) wait in the queue
+        # and arrive at set_sink (failed in the suite on ws, 22.12.)
+        cfg_notices.set_sink(lambda key, args: self.notes.append((key, args)) if key.startswith('web_') else None)
         self.addCleanup(cfg_notices.set_sink, None)
         svc = WebService(get_cfg=lambda: {'sys': cfg}, listener_factory=factory,
                          sys_accounts=SysAccounts(user_db(), {'block_list': []}),
