@@ -36,7 +36,7 @@ from cfg.logger_config import logger
 from fnc.socket_fnc import set_listen_reuse
 from web.app import App, Request, Response, error_response, json_response, REASONS
 from web.security_hook import WebSecurity
-from web.session import SessionStore
+from web.session import SessionStore, ip_group
 from web.static_files import load_area
 from web.web_cfg import clean_area_cfg, is_loopback, start_problem, uses_tls
 
@@ -56,6 +56,9 @@ def _silent_limit(cfg: dict) -> int:
 SEND_MIN_RATE = 2048.0            # bytes per second a reader must take at least (Slow-Read, SECURITY>WEB-19 SOLL-1)
 SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
 RECHECK_NOW_TIME = 24 * 3600.0    # after a failed session end: recheck on every request this long (B10)
+STALE_COOKIE_MAX = 10             # unknown session cookies on CSRF routes per IP group and window: then http_bad (O-8)
+STALE_COOKIE_WINDOW = 600.0       # seconds
+STALE_GROUPS_MAX = 2048           # IP groups counted at most (bounded memory)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
 # sure sign of a proxy in front; some proxies only set the host/proto ones or Via (SECURITY>WEB-16 NIT)
 PROXY_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Via')
@@ -584,6 +587,8 @@ class WebListener:
         self.stop_hooks = []                # callables, first thing in stop() (end long-polls, leave the converse)
         self._ticked = 0.0
         self._recheck_lock = threading.Lock()
+        self._stale = {}                    # ip group -> [count, window start] of unknown session cookies (O-8)
+        self._stale_lock = threading.Lock()
         self._security_checked = 0.0
         self.security_headers = [
             f'Content-Security-Policy: {CSP}',
@@ -778,8 +783,13 @@ class WebListener:
             return error_response(401)
         if route.csrf and req.session is None and req.cookie:
             # the cookie of a session that ended (idle, logout in another tab): the page fetches a new token
-            # and asks once more; not reported as http_bad (normal use, hunt R42 W-H1)
-            return json_response({'error': 403, 'key': 'session'}, 403)
+            # and asks once more; not reported as http_bad (normal use, hunt R42 W-H1). The server cannot tell
+            # an ended cookie from a made-up one: from STALE_COOKIE_MAX of them in STALE_COOKIE_WINDOW from one
+            # address group it is no normal use any more -> http_bad 'session_unknown' (hunt O-8, Sec-24 NIT)
+            resp = json_response({'error': 403, 'key': 'session'}, 403)
+            if self._stale_cookie(req.ip):
+                resp.reason = 'session_unknown'
+            return resp
         if route.csrf and (req.session is None or not req.session.check_csrf(req.headers.get('X-CSRF'))):
             resp = json_response({'error': 403, 'key': 'csrf'}, 403)
             resp.reason = 'csrf'
@@ -790,6 +800,22 @@ class WebListener:
         if route.role and req.session.role != route.role:
             return error_response(403)
         return route.fn(req)
+
+    def _stale_cookie(self, ip: str, now: float = None) -> bool:
+        """ Count one unknown session cookie of ip's group; True at the STALE_COOKIE_MAX-th in the window and at
+        every STALE_COOKIE_MAX-th after it (one report per batch, not one per request). Bounded. """
+        now = time.monotonic() if now is None else now
+        group = ip_group(ip)
+        with self._stale_lock:
+            entry = self._stale.get(group)
+            if entry is None or now - entry[1] > STALE_COOKIE_WINDOW:
+                if entry is None and len(self._stale) >= STALE_GROUPS_MAX:
+                    old = [g for g, e in self._stale.items() if now - e[1] > STALE_COOKIE_WINDOW]
+                    for g in old or sorted(self._stale, key=lambda g: self._stale[g][1])[:len(self._stale) // 4]:
+                        del self._stale[g]
+                entry = self._stale[group] = [0, now]
+            entry[0] += 1
+            return entry[0] % STALE_COOKIE_MAX == 0
 
     def _session_still_valid(self, req: Request) -> bool:
         """ A logged-in session ends when the account is blocked or switched off (R20b W-N5): the API of

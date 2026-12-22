@@ -325,6 +325,36 @@ class TestCsrfAndSession(WebEnv):
         r = c.getresponse()
         return r.status, json.loads(r.read() or b'{}')
 
+    def test_made_up_cookies_reported_in_batches(self):
+        """ Hunt O-8 (Sec-24 NIT): the server cannot tell an ended cookie from a made-up one. One or a few stay
+        unreported (normal use, W-H1); the STALE_COOKIE_MAX-th from one IP group in the window is http_bad
+        'session_unknown', then once per batch. Other groups, a new window: from zero. Bounded. """
+        from web import server as srv
+        c = self.conn()
+        for n in range(1, srv.STALE_COOKIE_MAX):
+            self.assertEqual(self.post(c, '/api/echo', {'Cookie': 'popt_bbs=made-up-%d' % n, 'X-CSRF': 'x'})[0], 403)
+        self.assertEqual(self.sec.reports('http_bad'), [])                    # nine: still normal use
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': 'popt_bbs=made-up-x', 'X-CSRF': 'x'}),
+                         (403, {'error': 403, 'key': 'session'}))            # the page sees the same answer
+        bad = self.sec.reports('http_bad')
+        self.assertEqual([b[2]['reason'] for b in bad], ['session_unknown'])
+        for n in range(srv.STALE_COOKIE_MAX - 1):
+            self.post(c, '/api/echo', {'Cookie': 'popt_bbs=more-%d' % n, 'X-CSRF': 'x'})
+        self.assertEqual(len(self.sec.reports('http_bad')), 1)                 # one report per batch
+        self.post(c, '/api/echo', {'Cookie': 'popt_bbs=more-x', 'X-CSRF': 'x'})
+        self.assertEqual(len(self.sec.reports('http_bad')), 2)
+        lst = self.listener
+        t = 1000.0
+        for n in range(srv.STALE_COOKIE_MAX - 1):                               # another group: its own count
+            self.assertFalse(lst._stale_cookie('2001:db8:1:2::%d' % (n + 1), now=t))
+        self.assertFalse(lst._stale_cookie('2001:db8:9::1', now=t))
+        self.assertTrue(lst._stale_cookie('2001:db8:1:2::99', now=t))            # same /64
+        self.assertFalse(lst._stale_cookie('2001:db8:1:2::1', now=t + srv.STALE_COOKIE_WINDOW + 1))   # new window
+        with mock.patch.object(srv, 'STALE_GROUPS_MAX', 50):
+            for n in range(500):
+                lst._stale_cookie('198.51.%d.%d' % (n // 200, n % 200), now=t + n)
+            self.assertLessEqual(len(lst._stale), 50)
+
     def test_ended_session_401_or_session_not_reported(self):
         """ Hunt R42 W-H1: a POST with the cookie of a session that ended is no attack: an auth route says 401
         (the page shows the login), any other 403 'session' (the page fetches a new token) - no http_bad. """
