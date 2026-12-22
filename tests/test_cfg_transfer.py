@@ -707,7 +707,6 @@ class ValidateTest(unittest.TestCase):
         self.assertRefused(self.doc(sections=[]))
 
     def test_section_content_checked(self):
-        self.assertRefused(self.doc(sections={'ports': {'mh_cfg': {}}}))
         self.assertRefused(self.doc(sections={'stations': {'stat_cfgs': {'../etc': {}}}}))
         self.assertRefused(self.doc(sections={'stations': {'stat_cfgs': {'NOCALL': {}}}}))
         self.assertRefused(self.doc(sections={'stations': {'texts': {'MD1ABC': {'stat_parm_Name': 'x'}}}}))
@@ -721,6 +720,13 @@ class ValidateTest(unittest.TestCase):
         doc = T.loads_export(self.doc(sections={'future': {'x': 1}}))
         self.assertEqual(doc['ignored'], ['future'])
         self.assertEqual(doc['sections'], {})
+
+    def test_unknown_key_of_a_section_ignored(self):
+        # a newer PoPT adds a config key to a section: that key is skipped, the file is still imported
+        # (before: the whole file refused); a key of another section is never taken either
+        doc = T.loads_export(self.doc(sections={'ports': {'mh_cfg': {}}, 'general': {'zz_newer_cfg': {'a': 1}}}))
+        self.assertEqual(doc['ignored'], ['ports.mh_cfg', 'general.zz_newer_cfg'])
+        self.assertEqual(doc['sections'], {'ports': {}, 'general': {}})
 
     def test_too_big(self):
         self.assertRefused(b' ' * (T.MAX_IMPORT_SIZE + 1))
@@ -766,6 +772,62 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         for name in T.SECTIONS:
             self.assertEqual(T._read_section(reloaded, name), self.src_sections[name], name)
         self.assertEqual(read_text('MD1ABC', '.ctx'), 'Hallo $destName\n')
+
+    def test_newer_file_with_unknown_keys_imported(self):
+        raw = json.loads(self.text)
+        raw['sections']['bbs']['zz_newer_bbs_cfg'] = {'x': 1}
+        raw['sections']['bbs']['bbs_main']['zz_newer_field'] = 5
+        doc = T.loads_export(json.dumps(raw))
+        self.assertEqual(doc['ignored'], ['bbs.zz_newer_bbs_cfg'])
+        result = T.apply_import(self.dst, doc, modes={'bbs': T.MODE_REPLACE}, sections=['bbs'], backup=False)
+        self.assertEqual(result['sections'], ['bbs'])
+        self.assertNotIn('zz_newer_bbs_cfg', self.dst._config)
+
+    def test_broken_value_refused_not_crashed(self):
+        # fuzz find: a value a normalizer cannot read (security.trusted_proxies = true) gave an AttributeError
+        # in preview (--local) and could stop apply_import after some sections were already written
+        raw = json.loads(self.text)
+        raw['sections']['security']['security']['trusted_proxies'] = True
+        raw['sections']['security']['security']['whitelist'] = [1, 2]
+        doc = T.loads_export(json.dumps(raw))
+        with self.assertRaises(T.TransferError) as ctx:
+            T.preview_import(self.dst, doc, local=True)
+        self.assertIn('security', str(ctx.exception))
+        # a normal import keeps these local fields (nothing to read); --local takes them
+        T.preview_import(self.dst, doc)
+        before = copy.deepcopy(self.dst._config)
+        with self.assertRaises(T.TransferError):
+            T.apply_import(self.dst, doc, modes=self.all_replace(doc), backup=True, local=True)
+        # nothing written, no backup made, the other sections of the file untouched too
+        self.assertEqual(self.dst._config, before)
+        self.assertFalse(os.path.isdir(os.path.join('data', 'backup')) and
+                         os.listdir(os.path.join('data', 'backup')))
+
+    def test_setter_failure_refuses_before_writing(self):
+        # fuzz find: log_cfg as text passed the planning and stopped apply_import in set_logging_cfg, with the
+        # sections before it already written; now every setter runs once on a copy before anything is written
+        raw = json.loads(self.text)
+        section = next(name for name, keys in T.SECTIONS.items() if 'log_cfg' in keys)
+        raw['sections'][section]['log_cfg'] = 'kaputt'
+        doc = T.loads_export(json.dumps(raw))
+        before = copy.deepcopy(self.dst._config)
+        with self.assertRaises(T.TransferError) as ctx:
+            T.apply_import(self.dst, doc, modes=self.all_replace(doc), backup=True)
+        self.assertIn(section, str(ctx.exception))
+        self.assertEqual(self.dst._config, before)
+        self.assertFalse(os.path.isdir(os.path.join('data', 'backup')) and
+                         os.listdir(os.path.join('data', 'backup')))
+
+    def test_probe_does_not_touch_the_live_log_handler_or_the_config(self):
+        from cfg import logger_config
+        section = next(name for name, keys in T.SECTIONS.items() if 'log_cfg' in keys)
+        new = {key: copy.deepcopy(self.dst.get_CFG_by_key(key)) for key in T.SECTIONS[section]}
+        new['log_cfg'] = dict(new['log_cfg'] or {}, max_mb=(new['log_cfg'] or {}).get('max_mb', 1) % 50 + 1)
+        before_cfg = copy.deepcopy(self.dst._config)
+        before_log = logger_config.main_log_handler.maxBytes
+        T._probe_writes(self.dst, [(section, {}, new)])
+        self.assertEqual(logger_config.main_log_handler.maxBytes, before_log)
+        self.assertEqual(self.dst._config, before_cfg)
 
     def test_run_cmd_whitelist_stays_local(self):
         # CONFIG>PRP-19 / SECURITY>PRP-27: the list of programs is never taken from the file, in no mode

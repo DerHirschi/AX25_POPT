@@ -34,7 +34,7 @@ from collections import OrderedDict, deque
 from cfg.cfg_backup import make_backup
 from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
 from cfg.log_helpers import log_throttled
-from cfg.logger_config import logger
+from cfg.logger_config import logger, normalize_logging_cfg
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
@@ -392,6 +392,10 @@ def loads_export(text) -> dict:
             continue
         payload = decode_value(payload)
         _check_section(name, payload)
+        # config keys a newer PoPT added to a known section: skipped like unknown sections, the rest is imported
+        for key in [k for k in payload if k not in SECTIONS[name] and not (name == 'stations' and k == 'texts')]:
+            doc['ignored'].append(f'{name}.{key}')
+            del payload[key]
         doc['sections'][name] = payload
     stripped = raw.get('stripped', {})
     if not isinstance(stripped, dict):
@@ -419,9 +423,6 @@ def load_export(filename: str) -> dict:
 def _check_section(name: str, payload):
     if not isinstance(payload, dict):
         raise TransferError('Bereich {}: ungültiger Inhalt'.format(name))
-    for key in payload:
-        if key not in SECTIONS[name] and not (name == 'stations' and key == 'texts'):
-            raise TransferError('Bereich {}: unbekannter Schlüssel {!r}'.format(name, key))
     if name == 'stations':
         stations = payload.get('stat_cfgs', {})
         if not isinstance(stations, dict) or not isinstance(payload.get('texts', {}), dict):
@@ -1301,8 +1302,41 @@ def _planned_port_ids(cfg, doc, names) -> set:
     return ports
 
 
-def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None, refused=None, taken=None,
-                 port_ids=None, local=False, remote_cmds=False, pipes_refused=()):
+def _new_section(cfg, name, payload, *args, **kwargs):
+    """ _build_section; a broken value of the file (a list where a table belongs ...) that a normalizer cannot
+    read refuses the import of the file instead of an exception in the GUI or the console """
+    try:
+        return _build_section(cfg, name, payload, *args, **kwargs)
+    except TransferError:
+        raise
+    except (AttributeError, TypeError, ValueError, KeyError, IndexError) as ex:
+        logger.warning(f'Config import: section {name} not readable: {type(ex).__name__}: {str(ex)[:200]}')
+        raise TransferError('Bereich {}: ungültiger Inhalt ({})'.format(name, type(ex).__name__))
+
+
+def _probe_writes(cfg, planned):
+    """ Every planned section once through the setters of a copy of cfg, before anything is written: a value
+    the normalizer of a setter cannot read refuses the import instead of stopping it half written """
+    config = getattr(cfg, '_config', None)
+    if not isinstance(config, dict):
+        return
+    probe = copy.copy(cfg)
+    probe._config = dict(config)
+    probe._config['port_cfgs'] = dict(config.get('port_cfgs', {}) or {})
+    # set_logging_cfg also sets the live log handler: only its normalizer here
+    probe.set_logging_cfg = lambda value: normalize_logging_cfg(copy.deepcopy(value))
+    for name, _old, new in planned:
+        if name == 'stations':
+            continue        # checked by loads_export; its write saves files
+        try:
+            _write_section(probe, name, copy.deepcopy(new))
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError) as ex:
+            logger.warning(f'Config import: section {name} not writable: {type(ex).__name__}: {str(ex)[:200]}')
+            raise TransferError('Bereich {}: ungültiger Inhalt ({})'.format(name, type(ex).__name__))
+
+
+def _build_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None, refused=None, taken=None,
+                   port_ids=None, local=False, remote_cmds=False, pipes_refused=()):
     """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS / IMPORT_LOCAL_PATHS paths not
     taken from the file, weaker (list) the rule modes the file weakens (IMPORT_WEAKER_MODES), refused (list)
     the automation rules not taken ('automation_rules_cfg.rules.<id>: reason'), taken (list) the automation
@@ -1650,6 +1684,7 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
                                 port_ids=port_ids, local=local, remote_cmds=remote_cmds,
                                 pipes_refused=pipes_refused)
         planned.append((name, old, new))
+    _probe_writes(cfg, planned)
     backup_dir = make_backup() if backup and planned else ''
     restart = False
     for name, old, new in planned:
