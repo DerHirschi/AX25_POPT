@@ -75,7 +75,7 @@ SECTIONS = OrderedDict([
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
                   'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg')),
+                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg', 'stat_compaction')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.

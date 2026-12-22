@@ -26,6 +26,7 @@ from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
+from cfg.stat_compaction_cfg import getNew_stat_compaction_cfg
 from cfg.route_audit_cfg import getNew_route_audit_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
@@ -183,6 +184,8 @@ class Main_CFG:
             'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
             # audit export into a file, default off (cfg/stat_audit_export_cfg.py, DEV-Statistik U8)
             'stat_audit_export': getNew_stat_audit_export_cfg,
+            # statistics retention, local (cfg/stat_compaction_cfg.py, DEV-Statistik S2b)
+            'stat_compaction': getNew_stat_compaction_cfg,
             # route audit thresholds + hidden suggestions (cfg/route_audit_cfg.py, DEV-Statistik PRIO 73 R6)
             'route_audit_cfg': getNew_route_audit_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
