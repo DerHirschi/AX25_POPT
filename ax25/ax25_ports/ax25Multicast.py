@@ -906,6 +906,17 @@ class ax25Multicast:
         return True
 
     @_locked
+    def release_fixed(self, member_call: str) -> bool:
+        """ Sysop (gap L-M2): the address stays, but follows the member again (question 3); False if not fixed """
+        member_call = self._get_member_call(str(member_call))
+        if not member_call or member_call not in self._fixed_add:
+            return False
+        self._fixed_add.discard(member_call)
+        self._spoof_last = None
+        logger.info(f'MCast: address of {member_call} no longer fixed')
+        return True
+
+    @_locked
     def get_member_channel(self, member_call: str ):
         try:
             return self._get_channels_fm_member(member_call)[0]

@@ -20,8 +20,16 @@ def fake_server():
                     mcast_welcome_max_per_min=7, mcast_member_max_pps=50,
                     mcast_welcome_text='Hi $destCall, please connect $serverCall first ' * 4)
     now = time.time()
-    return SimpleNamespace(get_mcast_cfgs=lambda: cfg, reinit_mcast_cfgs=lambda: None,
-                           get_mcast_timeout_list=lambda: {call: now - 90 for call in cfg['mcast_axip_list']})
+    fixed = {'MD2BBB'}
+
+    def release(call):
+        if call not in fixed:
+            return False
+        fixed.discard(call)
+        return True
+    return SimpleNamespace(get_mcast_cfgs=lambda: cfg, reinit_mcast_cfgs=lambda: None, fixed=fixed,
+                           get_mcast_timeout_list=lambda: {call: now - 90 for call in cfg['mcast_axip_list']},
+                           is_fixed=lambda call: call in fixed, release_fixed=release)
 
 
 def owner():
@@ -71,6 +79,20 @@ class TestMcastSettingsFit(PageFitTest):
         self.assertEqual(str(page._tab_list[1]._private_chb.cget('state')), 'disabled')
         self.assertFalse(page._tab_list[1]._ch_private.get())
         self.assertEqual(str(page._tab_list[0]._private_chb.cget('state')), 'normal')
+
+    def test_fixed_column_and_release(self):
+        """ gap L-M2: the list shows who has a fixed address; 'Release fixed' ends it without deleting the member """
+        win = owner()
+        _top, page = self.build(page_cls(), *ROOMS[0], owner=win)
+        tab = page._tab_list[0]
+        rows = {tab._tree.item(i)['values'][0]: tab._tree.item(i)['values'][3] for i in tab._tree.get_children()}
+        self.assertEqual(rows, {'MD1AAA': '', 'MD2BBB': '✓'})
+        tab._selected_entry = 'MD2BBB'
+        tab._release_fixed_btn()
+        rows = {tab._tree.item(i)['values'][0]: tab._tree.item(i)['values'][3] for i in tab._tree.get_children()}
+        self.assertEqual(rows, {'MD1AAA': '', 'MD2BBB': ''})
+        self.assertEqual(page._mcast.fixed, set())
+        self.assertIn('MD2BBB', [tab._tree.item(i)['values'][0] for i in tab._tree.get_children()])
 
     @staticmethod
     def widgets(w):

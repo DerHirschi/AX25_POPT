@@ -347,6 +347,26 @@ class TestMcastSettingsTab(McastEnv):
             self.assertEqual(self.store.set_calls, calls)
             self.assertEqual(self.srv.get_default_channel(), 0)
 
+    def test_release_fixed_address(self):
+        """ gap L-M2: the sysop ends a fixed address without deleting the member; OK keeps it """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094)}))
+        self.wake_all()
+        self.srv.set_member_ip('MD1AAA', (IP_A, 10093))
+        self.assertTrue(self.srv.is_fixed('MD1AAA'))
+        self.assertTrue(self.srv.release_fixed('MD1AAA-7'))               # SSID: the member
+        self.assertFalse(self.srv.is_fixed('MD1AAA'))
+        self.assertFalse(self.srv.release_fixed('MD1AAA'))                # not fixed any more
+        self.assertFalse(self.srv.release_fixed('MD9ZZZ'))                # no member
+        self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_A, 10093))   # address kept
+        # frames from another IP are no longer dropped: the address follows the member again
+        self.rx(make_frame('MD1AAA', IP_D, 10099))
+        self.assertIn((IP_B, 10094), self.port.tx_targets())
+        self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_D, 10099))
+        win = self.tab_window()
+        win._tab_list[0].cfg['ch_name'] = 'Renamed'
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(self.store.cfg['mcast_fixed_add'], [])
+
     def test_cfg_changed_by_rx_feed_option(self):
         """ Frage 6: the channel option counts as a change; missing in old configs = off """
         old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})

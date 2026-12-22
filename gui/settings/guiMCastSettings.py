@@ -311,6 +311,7 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
             'member',
             'member_axip',
             'member_last_seen',
+            'member_fixed',
         )
         # 7 rows (default 10): the page fits without a scroll bar with the limit fields (gap audit 22.12.)
         self._tree = ttk.Treeview(tree_frame, columns=columns, show='headings', height=7)
@@ -322,10 +323,13 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         self._tree.heading('member', text='Member', ) # command=lambda: self._sort_entry('last')
         self._tree.heading('member_axip', text='AXIP Address', ) # command=lambda: self._sort_entry('first')
         self._tree.heading('member_last_seen', text='Last seen', ) # command=lambda: self._sort_entry('first')
+        # gap L-M2: a fixed address (sysop, SETAXIP) drops frames of the call from other IPs (question 3)
+        self._tree.heading('member_fixed', text='Fixed')
         ###
         self._tree.column("member", anchor=tk.W, stretch=tk.NO, width=120)
-        self._tree.column("member_axip", anchor=tk.W, stretch=tk.YES, width=500)
+        self._tree.column("member_axip", anchor=tk.W, stretch=tk.YES, width=440)
         self._tree.column("member_last_seen", anchor=tk.W, stretch=tk.NO, width=140)
+        self._tree.column("member_fixed", anchor=tk.CENTER, stretch=tk.NO, width=60)
         ###
         self._tree.bind('<<TreeviewSelect>>', self._entry_selected)
         ##################################################################
@@ -345,6 +349,7 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
             command=self._move_member_btn,
         )
         move_member_btn.pack(side=tk.LEFT, padx=5)
+        ttk.Button(opt_frame_3, text='Release fixed', command=self._release_fixed_btn).pack(side=tk.LEFT, padx=5)
 
         del_member_btn = ttk.Button(
             opt_frame_3,
@@ -382,7 +387,8 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
                 (
                     f"{member}",
                     f"{member_ip[0]} - {member_ip[1]}",
-                    f"{member_t_o}"
+                    f"{member_t_o}",
+                    '✓' if self._root_win.is_fixed(member) else '',
                 )
             )
             self._member_list[member] = member_ip
@@ -414,6 +420,10 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         if not self._selected_entry:
             return
         self._root_win.open_value_win(str(self._selected_entry))
+
+    def _release_fixed_btn(self):
+        if self._selected_entry:
+            self._root_win.release_fixed(str(self._selected_entry))
 
     def _del_member_btn(self):
         if not self._selected_entry:
@@ -827,6 +837,18 @@ class MulticastSettings(ttk.Frame):
 
     def get_mcast(self):
         return self._mcast
+
+    def is_fixed(self, member_call: str) -> bool:
+        return bool(self._mcast.is_fixed(member_call)) if hasattr(self._mcast, 'is_fixed') else False
+
+    def release_fixed(self, member_call: str):
+        """ on the server at once, like Del Member; OK keeps it (mcast_fixed_add comes from the server state) """
+        if not member_call or not hasattr(self._mcast, 'release_fixed'):
+            return
+        if self._mcast.release_fixed(member_call):
+            for tab in self._tab_list.values():
+                if hasattr(tab, 'update_member_tree'):
+                    tab.update_member_tree()
 
     def del_member(self, member_call: str ):
         if not member_call:
