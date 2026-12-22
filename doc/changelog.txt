@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routen-Audit: Die Connects je Weg zählt jetzt die Datenbank (deutlich schneller, ein Jahr in unter einer
+  Sekunde). Ein Connect gilt ab mehr als 30 s Dauer mit Daten als gelungen.
 - Statistik: Anbieter können jetzt Zustände melden, die gerade nicht in Ordnung sind, und Meldungen beim
   Eigentümer quittieren lassen. Das ist die Grundlage dafür, dass „gesehen“ im Audit-Fenster auch die
   Meldung im Security Center quittiert.

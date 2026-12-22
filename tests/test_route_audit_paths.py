@@ -168,6 +168,94 @@ class TestProviderWithE1(unittest.TestCase):
             self.assertEqual(Ax25RoutesProvider(get_mh=Broken).events(self.start, self.end), [])
 
 
+def _conn(when, call='MD1AAA', via=('MD9DIG',), disco=False, dur=0, data=0, port_id=1, inter=False):
+    return dict(time=when, from_call=call, via=list(via), disco=disco, duration=timedelta(seconds=dur),
+                rx_bytes_n=data, tx_bytes_n=0, port_id=port_id, ch_id=1, inter_connect=inter, conn_incoming=False)
+
+
+class FakeDB:
+    def __init__(self, rows=(), fail=False):
+        self.rows, self.fail, self.calls = list(rows), fail, []
+
+    def conn_hist_route_stats(self, since, until, limit=10000):
+        self.calls.append((since, until, limit))
+        if self.fail:
+            raise RuntimeError('db gone')
+        return self.rows[:limit]
+
+
+class TestMHRouteStats(_MHTestCase):
+    def test_none_without_db_or_without_e5(self):
+        self.assertIsNone(self.mh.get_conn_hist_route_stats(T0, T0 + timedelta(days=1)))
+        self.mh._conn_hist_db = object()
+        self.assertIsNone(self.mh.get_conn_hist_route_stats(T0, T0 + timedelta(days=1)))
+
+    def test_grouped_rows_plus_entries_not_stored(self):
+        self.mh._conn_hist_db = FakeDB([dict(from_call='MD1AAA', own_call='MD9OWN', port_id=1, via='MD9DIG',
+                                             connects=4, discos=4, ok=3, last='2026-12-20 11:00:00.000000')])
+        self.mh._conn_hist_pending = [_conn(T0 + timedelta(hours=2)),
+                                      _conn(T0 + timedelta(hours=2, minutes=5), disco=True, dur=300, data=10),
+                                      _conn(T0 + timedelta(hours=3), inter=True),
+                                      _conn(T0 - timedelta(days=9))]
+        rows = self.mh.get_conn_hist_route_stats(T0, T0 + timedelta(days=1))
+        self.assertEqual(rows, [dict(port_id=1, from_call='MD1AAA', via='MD9DIG', connects=5, ok=4,
+                                     last=T0 + timedelta(hours=2, minutes=5))])
+
+    def test_failing_query_and_cut(self):
+        self.mh._conn_hist_db = FakeDB(fail=True)
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertIsNone(self.mh.get_conn_hist_route_stats(T0, T0 + timedelta(days=1)))
+        self.mh._conn_hist_db = FakeDB([dict(from_call=f'MD{n}AAA', port_id=1, via='', connects=1, ok=0,
+                                             last=T0) for n in range(3)])
+        with self.assertLogs('PoPT', 'INFO'):
+            self.assertEqual(len(self.mh.get_conn_hist_route_stats(T0, T0 + timedelta(days=1), limit=2)), 2)
+
+
+class TestProviderWithE5(unittest.TestCase):
+    def setUp(self):
+        self.start, self.end = _ts(T0 - timedelta(days=1)), _ts(T0 + timedelta(days=1))
+
+    def make(self, grouped, conns=()):
+        mh = FakeMH(stats={}, conns=conns)
+        mh.get_conn_hist_route_stats = lambda since, until: grouped() if callable(grouped) else grouped
+        mh.get_conn_hist_by_call = lambda call: [c for c in conns if c['from_call'].split('-')[0] == call.split('-')[0]]
+        return Ax25RoutesProvider(get_mh=lambda: mh)
+
+    def test_routes_from_grouped_rows(self):
+        prov = self.make([dict(port_id=1, from_call='MD1AAA', via='MD9DIG,MD8DIG', connects=5, ok=7,
+                               last=T0 + timedelta(hours=1))])
+        row = prov.routes(self.start, self.end).rows[0]
+        self.assertEqual((row[0], row[6], row[7], row[8]), (route_id(1, 'MD1AAA', ['MD9DIG', 'MD8DIG']), 5, 5, 100.0))
+        self.assertEqual(row[4], _ts(T0 + timedelta(hours=1)))
+
+    def test_fallback_without_e5_or_on_error(self):
+        conns = [_conn(T0 + timedelta(hours=1)), _conn(T0 + timedelta(hours=1, minutes=1), disco=True, dur=31,
+                                                        data=5)]
+        for grouped in (None, self._boom):
+            with self.subTest(grouped=grouped):
+                prov = self.make(grouped, conns)
+                if grouped is None:
+                    rows = prov.routes(self.start, self.end).rows
+                else:
+                    with self.assertLogs('PoPT', 'WARNING'):
+                        rows = prov.routes(self.start, self.end).rows
+                self.assertEqual((rows[0][6], rows[0][7]), (1, 1))
+
+    @staticmethod
+    def _boom():
+        raise RuntimeError('db gone')
+
+    def test_detail_reads_one_call_only(self):
+        conns = [_conn(T0 + timedelta(hours=1)), _conn(T0 + timedelta(hours=1, minutes=1), disco=True, dur=30,
+                                                        data=5),
+                 _conn(T0 + timedelta(hours=2), call='MD1AAA-2')]
+        prov = self.make([], conns)
+        detail = prov.route_detail(route_id(1, 'MD1AAA', ['MD9DIG']), self.start, self.end)
+        self.assertEqual(detail['facts']['connects'], 1)
+        self.assertEqual(detail['facts']['ok'], 0)                  # exactly 30 s is not more than 30 s
+        self.assertEqual([r[1] for r in detail['rows']], ['ra_d_connect_out'])
+
+
 class TestConnHistYear(unittest.TestCase):
     """ plan R2: one year of connect history with 100 000 rows (SQLite) read and grouped; result checked, the
     time printed (ws about 1.7-2.3 s, most of it turning rows into dicts - target < 2 s with E5) """
@@ -202,6 +290,13 @@ class TestConnHistYear(unittest.TestCase):
         took = time.perf_counter() - begin
         self.assertEqual(sum(r[6] or 0 for r in rows), self.ROWS // 2)
         print(f'\n[R2] connect history 1 year, {self.ROWS} rows: {took:.2f} s, {len(rows)} routes')
+        if callable(getattr(db, 'conn_hist_route_stats', None)):       # E5 (DEV-DB) there: the grouped way too
+            SqlMH.get_conn_hist_route_stats = staticmethod(
+                lambda since, until: [dict(r, last=None) for r in db.conn_hist_route_stats(since, until)])
+            begin = time.perf_counter()
+            grouped = prov.routes(start.timestamp(), (start + timedelta(days=366)).timestamp()).rows
+            print(f'[R2] same with E5 (GROUP BY): {time.perf_counter() - begin:.2f} s, {len(grouped)} routes')
+            self.assertEqual(sum(r[6] or 0 for r in grouped), self.ROWS // 2)
         routes = {(n % 3, n % 400, None if n % 4 == 0 else n % 7) for n in range(self.ROWS)}
         self.assertEqual(len(rows), len(routes))
 

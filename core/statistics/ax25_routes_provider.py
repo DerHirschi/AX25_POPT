@@ -18,7 +18,7 @@ from datetime import datetime
 from core.statistics.provider import RouteProvider, log_source_error
 from core.statistics.types import ColumnDef, Event, Kpi, Table, TableDef
 
-OK_MIN_S = 30.0             # a connect counts as successful with at least this duration and some data
+OK_MIN_S = 30.0             # a connect counts as successful with more than this duration and some data (E5 alike)
 DETAIL_MAX = 50             # connects listed in route_detail
 WEAK_MIN = 3                # routes with at least this many connects and quality below WEAK_PCT are 'weak'
 WEAK_PCT = 30.0
@@ -62,7 +62,7 @@ def _duration_s(ent) -> float:
 
 def connect_ok(disco_entry) -> bool:
     data = int(disco_entry.get('rx_bytes_n', 0) or 0) + int(disco_entry.get('tx_bytes_n', 0) or 0)
-    return _duration_s(disco_entry) >= OK_MIN_S and data > 0
+    return _duration_s(disco_entry) > OK_MIN_S and data > 0
 
 
 class Ax25RoutesProvider(RouteProvider):
@@ -152,14 +152,26 @@ class Ax25RoutesProvider(RouteProvider):
                 out[key] = last
         return out
 
-    def _connects(self, mh, start, end) -> dict:
-        """ {(port_id, target, path tuple): [connects, ok, last time, [(time, incoming, ok or None)]]} """
+    def _connects(self, mh, start, end, target=None) -> dict:
+        """ {(port_id, target, path tuple): [connects, ok, last time, [(time, incoming, ok or None)]]}.
+        Without target: grouped in the database (E5, MH.get_conn_hist_route_stats) if there is one - no list of
+        single connects then; else (and for one target, route_detail) from the single entries. """
+        if target is None:
+            grouped = self._grouped(mh, start, end)
+            if grouped is not None:
+                return grouped
         out = {}
-        getter = getattr(mh, 'get_conn_hist_range', None)
+        by_call = getattr(mh, 'get_conn_hist_by_call', None) if target else None
+        getter = by_call if callable(by_call) else getattr(mh, 'get_conn_hist_range', None)
         if not callable(getter):
             return out
         try:
-            entries = getter(datetime.fromtimestamp(start), datetime.fromtimestamp(end)) or []
+            if getter is by_call:           # one station: index on the call instead of the whole range
+                since, until = datetime.fromtimestamp(start), datetime.fromtimestamp(end)
+                entries = [e for e in getter(target) or [] if clean_call(e.get('from_call', '')) == target
+                           and isinstance(e.get('time'), datetime) and since <= e['time'] < until]
+            else:
+                entries = getter(datetime.fromtimestamp(start), datetime.fromtimestamp(end)) or []
         except Exception:
             log_source_error(self.id, 'connect history')
             return out
@@ -183,6 +195,32 @@ class Ax25RoutesProvider(RouteProvider):
                 row[2] = when
         for row in out.values():
             row[1] = min(row[1], row[0])
+        return out
+
+    def _grouped(self, mh, start, end):
+        """ E5: connects per way from the database, None without it (MH.get_conn_hist_route_stats) """
+        getter = getattr(mh, 'get_conn_hist_route_stats', None)
+        if not callable(getter):
+            return None
+        try:
+            rows = getter(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
+        except Exception:
+            log_source_error(self.id, 'connect history (grouped)')
+            return None
+        if rows is None:
+            return None
+        out = {}
+        for row in rows:
+            path = tuple(clean_call(v) for v in str(row.get('via') or '').split(',') if clean_call(v))
+            key = (row.get('port_id'), clean_call(row.get('from_call', '')), path)
+            item = out.setdefault(key, [0, 0, None, []])
+            item[0] += int(row.get('connects') or 0)
+            item[1] += int(row.get('ok') or 0)
+            when = _ts(row.get('last'))
+            if when is not None and (item[2] is None or when > item[2]):
+                item[2] = when
+        for item in out.values():
+            item[1] = min(item[1], item[0])
         return out
 
     def _rows(self, start, end, filters=None) -> list:
@@ -227,7 +265,7 @@ class Ax25RoutesProvider(RouteProvider):
         if mh is None:
             return None
         key = (port_id, target, tuple(path))
-        conns = self._connects(mh, start, end).get(key)
+        conns = self._connects(mh, start, end, target=target).get(key)
         stats = self._path_stats(mh)
         heard = self._heard(mh, stats)
         first, _last, frames = stats.get(key, (None, None, None))

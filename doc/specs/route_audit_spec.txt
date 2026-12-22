@@ -80,14 +80,23 @@ Station außer ihrem ältesten ist ab seinem ersten Hören ein Ereignis:
 Schwere info, entity = Station. Ein Hin- und Herwechseln zwischen schon
 bekannten Wegen erzeugt kein neues Ereignis; das zeigt die Hörzeit je Weg.
 
-Messung (R2): 1 Jahr Verbindungshistorie mit 100 000 Zeilen in SQLite, über
-conn_hist_page gelesen und gruppiert, dauert auf ws 1,7–2,3 s, auf der
-langsamen VM etwa 11 s. Den Großteil kosten das Umwandeln der Zeilen in Dicts
-(conn_hist_from_row) und das Gruppieren in Python. Das Planziel < 2 s braucht
-die GROUP-BY-Abfrage E5 conn_hist_route_stats von DEV-DB (angeboten in
-DB>STATISTIK-5). Bis dahin läuft die Abfrage im Hub-Thread mit Cache, nicht
-im Tk-Thread. Der Test test_route_audit_paths.TestConnHistYear prüft das
-Ergebnis und schreibt die Zeit mit, ohne Zeitgrenze.
+Connects je Weg (E5, DEV-DB conn_hist_route_stats, feature/db 7cd69c5c/967d3c32):
+MH.get_conn_hist_route_stats(since, until) gruppiert in der Datenbank
+(GROUP BY from_call, own_call, port_id, via) und zählt die noch nicht
+gespeicherten Einträge (pending/unstorable) dazu; ein gerade laufender
+Flush kann kurz fehlen. Ohne Datenbank oder ohne E5 (None) gruppiert der
+Anbieter wie bisher get_conn_hist_range in Python. Das Detail eines Wegs
+liest nur die Connects der Station (get_conn_hist_by_call, Index auf dem
+Rufzeichen). Gelungen = Dauer > 30 s und Daten (wie E5). Bei mehr als
+10000 Wegen schneidet E5 ab (eine INFO-Zeile). Inter-Connects zählen in
+beiden Wegen nicht (E5 ab feature/db 967d3c32: inter=False ist Standard).
+
+Messung (R2): 1 Jahr Verbindungshistorie mit 100 000 Zeilen in SQLite, ws:
+mit E5 0,36 s, ohne E5 (conn_hist_page, Zeilen in Dicts, Gruppieren in
+Python) 1,9–2,3 s, auf der langsamen VM etwa 11 s. Die Abfrage läuft im
+Hub-Thread mit Cache, nicht im Tk-Thread. Der Test
+test_route_audit_paths.TestConnHistYear prüft das Ergebnis beider Wege
+(E5, sobald vorhanden) und schreibt die Zeiten mit, ohne Zeitgrenze.
 
 3. Fenster (gui/route_audit/, R1)
 ──────────────────────────────────────────────────────────────────────────
