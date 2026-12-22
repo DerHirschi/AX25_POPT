@@ -60,12 +60,15 @@ class BestTracker:
     '-' = not reachable, +n = changes in between that were not logged (at most one event per
     destination and BEST_MIN_GAP). The first sight of a destination logs nothing."""
 
-    RECENT_MAX = 64             # change times kept per destination (memory, for the route audit rules)
+    RECENT_MAX = 64             # changes kept per destination (memory, for the route audit rules); with
+                                # params max_nodes destinations at most this many in all
 
     def __init__(self, clock=time.time):
         self._clock = clock
         self._best = {}             # dest -> [neighbour logged, time logged, changes not logged, current]
-        self.recent = {}            # dest -> deque(times of every change), worker writes
+        self.recent = {}            # dest -> deque((time, old neighbour, new neighbour) of every change; '' = not
+                                    #   reachable), worker writes; read only diagnosis (R42 R6 N4/N5), routing
+                                    #   does not use it
 
     def update(self, db, best_of, log):
         """Caller holds db.lock. best_of(dest) -> neighbour call or ''; log(kind, text)."""
@@ -79,12 +82,13 @@ class BestTracker:
                 self._best[dest] = [peer, 0.0, 0, peer]
                 continue
             if peer != entry[3]:
+                old = entry[3]
                 entry[3] = peer
                 entry[2] += 1               # changes since the last event
                 ring = self.recent.get(dest)
                 if ring is None:
                     ring = self.recent[dest] = deque(maxlen=self.RECENT_MAX)
-                ring.append(now)
+                ring.append((now, old or '', peer or ''))
             if entry[3] == entry[0] or now - entry[1] < BEST_MIN_GAP:
                 continue                    # no change against the event, or too soon: later
             more = f' +{entry[2] - 1}' if entry[2] > 1 else ''
@@ -96,10 +100,15 @@ class BestTracker:
 
     def counts(self, since: float) -> dict:
         """Any thread, no lock: {dest: changes of the best neighbour since `since`} (memory, since start)."""
+        return {dest: len(items) for dest, items in self.changes(since).items()}
+
+    def changes(self, since: float) -> dict:
+        """Any thread, no lock: {dest: [(time, old neighbour, new neighbour), ...]} of the changes since `since`
+        (oldest first; '' = not reachable)."""
         for _ in range(3):
             try:
-                out = {dest: sum(1 for t in list(ring) if t >= since) for dest, ring in list(self.recent.items())}
-                return {dest: n for dest, n in out.items() if n}
+                out = {dest: [c for c in list(ring) if c[0] >= since] for dest, ring in list(self.recent.items())}
+                return {dest: items for dest, items in out.items() if items}
             except RuntimeError:            # changed by the worker meanwhile: try again
                 continue
         return {}
