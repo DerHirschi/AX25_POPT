@@ -18,6 +18,8 @@
   let logPaused = false;
   const cache = {};
 
+  // longer than the converse poll waits on the server (web/conv_hub.py POLL_WAIT 20 s)
+  const REQ_TIMEOUT_MS = 30000;
   function status(text) { $('status').textContent = text || ''; }
   // browser hunt: a request the network lost - say so instead of an unhandled rejection ('Anmeldung …' stayed)
   function offline() { status('Server nicht erreichbar.'); }
@@ -31,9 +33,19 @@
       opt.headers['Content-Type'] = 'application/json';
       opt.body = JSON.stringify(body || {});
     }
+    // hunt O-3: a half open connection (Wi-Fi gone, NAT dropped) never answers - after REQ_TIMEOUT_MS the request
+    // ends as a network error, the .catch of the caller frees the page (busy) and says so
+    let ctl = null;
+    let stop = null;
+    if (typeof AbortController === 'function') {
+      ctl = new AbortController();
+      opt.signal = ctl.signal;
+      stop = setTimeout(function () { ctl.abort(); }, REQ_TIMEOUT_MS);
+    }
+    const done = function () { if (stop) { clearTimeout(stop); } };
     return fetch(path, opt).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (data) { return { status: r.status, data: data }; });
-    });
+      return r.json().catch(function () { return {}; }).then(function (data) { done(); return { status: r.status, data: data }; });
+    }, function (err) { done(); throw err; });
   }
 
   function el(tag, text, cls) {
