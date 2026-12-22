@@ -92,6 +92,16 @@ class TestForwarding(McastEnv):
         self.assertTrue(any('CLI type MCAST' in m for m in cap.messages(logging.WARNING)))
         self.assertFalse(srv.is_active())
 
+    def test_member_alternating_between_two_ips_is_reported_once_per_ip(self):
+        """ Bug hunt 22.12.: a call heard alternately from two IPs (two instances, forger) gave an 'ip_change'
+            security report on every frame. Now once per call and IP in 10 minutes; forwarding unchanged. """
+        for n in range(50):
+            ip = IP_D if n % 2 == 0 else IP_A
+            self.rx(make_frame('MD1AAA', ip, 10093, payload=f'n{n}'))
+        changes = [kw for a, kw in self.reports if a[2] == 'ip_change']
+        self.assertEqual(len(changes), 2)
+        self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_A, 10093))      # last heard wins, as before
+
     def test_no_port_no_forwarding(self):
         self.srv.del_mcast_port()
         self.rx(make_frame('MD1AAA', IP_A, 10093))

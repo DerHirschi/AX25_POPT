@@ -141,6 +141,9 @@ class ax25Multicast:
         # addresses set by the sysop or by SETAXIP: frames from another address are dropped (question 3)
         self._fixed_add: set                = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
         self._spoof_limit = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
+        # 'ip_change' of a member: once per call/IP in 10 min (a call heard alternately from two IPs reported on
+        # every frame and pushed other evidence out of the security event buffer, bug hunt 22.12.)
+        self._ip_change_limit = WelcomeLimiter(interval=REPORT_INTERVAL, max_per_min=20)
         self._spoof_last = None
         self.spoof_dropped = 0
         # counters since start for mcast_snapshot() / statistics provider 'mcast' (M4)
@@ -571,7 +574,7 @@ class ax25Multicast:
         old_add = self._mcast_member_add_list.get(member_call, ())
         if not old_add or not axip_add or not check_ip_add_format(old_add[0]):
             return
-        if old_add[0] != axip_add[0]:
+        if old_add[0] != axip_add[0] and self._ip_change_limit.allow(member_call, axip_add[0]):
             get_security().report('mcast', axip_add[0], 'ip_change', call=member_call, old_ip=old_add[0])
 
     def _update_member_ip_list(self, member_call: str, axip_add: tuple):
