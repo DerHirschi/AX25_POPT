@@ -591,6 +591,8 @@ _DE_EN = {
     # ---- C5 config area: an import weakened security rules
     'sec_ntc_cfg_import_weaker': ('Ein Import der Einstellungen hat {n} Regel(n) des Sicherheitssystems abgeschwächt: {paths}. Bitte unter „Regeln“ prüfen.',
         'An import of the settings weakened {n} rule(s) of the security system: {paths}. Please check under "Rules".'),
+    # ---- notice with a finished text (statistics/audit window, C6)
+    'sec_ntc_plain': ('{text}', '{text}'),
     # ---- tab 'Own calls' (Security Center C7)
     'sec_tab_owncalls': ('Eigene Calls',
         'Own calls'),
@@ -5413,6 +5415,7 @@ _OTHER = {
         '{} більше не відомий пристрій.',
         '{} ya no es un dispositivo conocido.',
     ),
+    'sec_ntc_plain': ('{text}',) * 9,
     'sec_ntc_cfg_import_weaker': (
         'Een import van de instellingen heeft {n} regel(s) van het beveiligingssysteem verzwakt: {paths}. Controleer onder Regels.',
         'Une importation des réglages a affaibli {n} règle(s) du système de sécurité : {paths}. Vérifiez sous Règles.',

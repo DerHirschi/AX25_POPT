@@ -1,6 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheitssystem: Offene Meldungen erscheinen im Statistik- und Audit-Fenster als Zustand; „Gesehen“ dort quittiert sie im Sicherheitssystem selbst (ein Quittierstand, im Audit).
 - Sicherheit: Neuer Reiter 'Eigene Calls' im Security Center (hinter 'Rufzeichen'). Links stehen unsere Calls je
   Bereich (Station, Node, BBS, Pipe); ein Bereich, der nicht lesbar ist, steht dort als 'nicht lesbar' und oben im
   Satz. Rechts die fremden Wege der letzten 7 Tage (Call, Weg, Port, Quelle, Stärke, Anzahl, zuletzt). Unten die
