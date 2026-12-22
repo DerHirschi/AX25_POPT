@@ -10,6 +10,7 @@ from .ax25Port import AX25Port, RX_POLL_S, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from .tnc_probe import TncProbe, serial_io, SILENT
+from .tx_confirm_port import TxConfirmPortMixin
 from cfg.logger_config import logger
 from fnc.os_fnc import is_linux, is_macos
 
@@ -109,7 +110,7 @@ class _KissStreamRx:
         return None
 
 
-class KISSSerial(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
+class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
     tnc_info = None                 # PRIO 45a: tnc_probe.ProbeResult of the last open (parm_tnc_probe), memory only
 
     def __init__(self, port_id: int, popt_handler):
@@ -169,6 +170,7 @@ class KISSSerial(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
                     self.device.timeout = RX_POLL_S     # pyserial reconfigures the open port: can fail too
                 except Exception as e:
                     self._init_step_failed('setting the read timeout', e)
+                self._txc_start()                       # R41 TX confirmation (off unless configured)
 
     def _tnc_probe(self, banner: str):
         """ PRIO 45a (off by default): which TNC, which mode (tnc_probe.py: never makes the TNC send a frame).
@@ -299,6 +301,7 @@ class KISSSerial(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
         if device is None:
             raise AX25DeviceERROR('no serial device', self)
         self._send_due_params()
+        self._txc_deliver()
         try:
             # K6: read what is waiting (at least one byte, blocking up to RX_POLL_S)
             try:
@@ -317,6 +320,7 @@ class KISSSerial(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
     def _tx_device(self, frame, tnc_channel=0):
         if self.device is None:
             raise AX25DeviceERROR('no serial device', self)
+        self._txc_note(frame, tnc_channel)
         try:
             self.device.write(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except Exception as e:
@@ -324,7 +328,7 @@ class KISSSerial(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
             raise AX25DeviceERROR(e, self)
 
 
-class KissTCP(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
+class KissTCP(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -374,6 +378,7 @@ class KissTCP(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
                         except AX25DeviceFAIL:
                             self._close_handle(final=False)
                             raise
+                self._txc_start()                       # R41 TX confirmation (off unless configured)
 
     def _reset_rx(self):
         self._reset_kiss_rx()
@@ -430,6 +435,7 @@ class KissTCP(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
         if device is None:
             raise AX25DeviceERROR('no KISS TCP connection', self)
         self._send_due_params()
+        self._txc_deliver()
         try:
             if not wait_readable(device):
                 return None             # nothing within RX_POLL_S: no device error, the loop sends now
@@ -448,6 +454,7 @@ class KissTCP(DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
         device = self.device
         if device is None:
             raise AX25DeviceERROR('no KISS TCP connection', self)
+        self._txc_note(frame, tnc_channel)
         try:
             device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except Exception as e:
