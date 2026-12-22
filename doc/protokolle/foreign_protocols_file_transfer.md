@@ -68,6 +68,9 @@ Frames (own words):
   reads `#ABORT#` as a command (`*** Error : [#ABORT#] is not a valid command.`). After its own abort PoPT discards
   at most the announced rest (ft_cfg `bin_abort_drain_s`, default 15 s without data or `BIN-TX OK` ends it), with
   no header detection meanwhile, and shows one note with the number of bytes in the QSO.
+- FBB `BGET` cannot resume: it starts sending right after `#BIN#<len>` without waiting for an answer, so there is
+  no `#OK#…#$<n>` exchange; after an abort the next `BGET` starts at 0 (live r42: abort at 41 %, then the full
+  100 000 bytes with 10 % loss, identical). The `.popt-part` of the aborted run stays in the download folder.
 - FBB as receiver (`BPUT`, live r42) ignores the sender's `#ABORT#` as well: it waits for the rest of the announced
   length and takes everything typed afterwards as file data; only a disconnect ends it (the partial file is
   dropped). After its own abort PoPT shows one QSO note with the bytes not sent and this advice.
