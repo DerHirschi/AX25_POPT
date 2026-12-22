@@ -242,12 +242,10 @@ def scale_fonts(root, factor: float = None) -> float:
         return factor
     for name in NAMED_FONTS:
         try:
-            font = tkfont.nametofont(name, root=root)
-        except (tk.TclError, TypeError):
-            try:
-                font = tkfont.nametofont(name)
-            except tk.TclError:
-                continue
+            # Font(name=, exists=True) instead of nametofont(root=) (Python 3.10+; PoPT runs from 3.8)
+            font = tkfont.Font(root=root, name=name, exists=True)
+        except tk.TclError:
+            continue
         size = int(font.cget('size'))
         if size:
             new = int(round(abs(size) * factor)) or 1
