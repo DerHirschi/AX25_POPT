@@ -3126,6 +3126,94 @@ for _key, _texts in _ROUTE_AUDIT_TH.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# gap audit R43 (STATISTIK-52): MH limits dialog - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_MH_LIMITS = {
+    'mh_lim_button': (
+        'Grenzen …',
+        'Limits …',
+        'Limieten …',
+        'Limites …',
+        'Limity …',
+        'Limity …',
+        'Limites …',
+        'Limiti …',
+        'Лимиты …',
+        'Ліміти …',
+        'Límites …',
+    ),
+    'mh_lim_title': (
+        'MH-Grenzen',
+        'MH limits',
+        'MH-limieten',
+        'Limites MH',
+        'Limity MH',
+        'Limity MH',
+        'Limites MH',
+        'Limiti MH',
+        'Лимиты MH',
+        'Ліміти MH',
+        'Límites MH',
+    ),
+    'mh_lim_hint': (
+        'Das MH wächst nicht unbegrenzt: Darüber fallen die am längsten nicht gehörten Stationen, Wege und '
+        'Ziele heraus.',
+        'The MH does not grow without limit: above these, the stations, routes and destinations not heard for'
+        ' the longest time drop out.',
+        'De MH groeit niet onbeperkt: daarboven vallen de langst niet gehoorde stations, routes en bestemmingen weg.',
+        'Le MH ne grandit pas sans limite : au-delà, les stations, routes et destinations non entendues '
+        'depuis le plus longtemps sont retirées.',
+        'MH neroste bez omezení: nad limitem vypadnou stanice, cesty a cíle neslyšené nejdéle.',
+        'MH nie rośnie bez ograniczeń: powyżej wypadają stacje, trasy i cele najdłużej niesłyszane.',
+        'O MH não cresce sem limite: acima disso saem as estações, rotas e destinos não ouvidos há mais tempo.',
+        'L’MH non cresce senza limite: oltre, escono le stazioni, rotte e destinazioni non sentite da più tempo.',
+        'MH не растёт без предела: сверх него удаляются станции, маршруты и цели, не слышанные дольше всех.',
+        'MH не росте без меж: понад нею видаляються станції, маршрути й цілі, яких найдовше не чули.',
+        'El MH no crece sin límite: por encima salen las estaciones, rutas y destinos no oídos desde hace más tiempo.',
+    ),
+    'mh_lim_entries': (
+        'Höchstens Einträge (alle Ports)',
+        'At most entries (all ports)',
+        'Hoogstens items (alle poorten)',
+        'Entrées max. (tous les ports)',
+        'Nejvýše záznamů (všechny porty)',
+        'Najwyżej wpisów (wszystkie porty)',
+        'Máximo de entradas (todas as portas)',
+        'Voci massime (tutte le porte)',
+        'Максимум записей (все порты)',
+        'Максимум записів (усі порти)',
+        'Máximo de entradas (todos los puertos)',
+    ),
+    'mh_lim_routes': (
+        'Wege je Station',
+        'Routes per station',
+        'Routes per station',
+        'Routes par station',
+        'Cest na stanici',
+        'Tras na stację',
+        'Rotas por estação',
+        'Rotte per stazione',
+        'Маршрутов на станцию',
+        'Маршрутів на станцію',
+        'Rutas por estación',
+    ),
+    'mh_lim_to_calls': (
+        'Ziele je Station',
+        'Destinations per station',
+        'Bestemmingen per station',
+        'Destinations par station',
+        'Cílů na stanici',
+        'Celów na stację',
+        'Destinos por estação',
+        'Destinazioni per stazione',
+        'Целей на станцию',
+        'Цілей на станцію',
+        'Destinos por estación',
+    ),
+}
+for _key, _texts in _MH_LIMITS.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():

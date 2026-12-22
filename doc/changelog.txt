@@ -22,6 +22,8 @@ Neu:
 - Planer, Reiter „Regeln“: Eine Regel mit MQTT-Auslöser kann jetzt im Editor „MQTT darf funken“ bekommen. Das ging
   bisher nur per Import. Beim Einschalten warnt der Editor, dass dann jeder mit Schreibrecht auf den Broker senden
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.
+- MH: Die Grenzen der MH-Liste (höchstens Einträge, Wege und Ziele je Station) lassen sich jetzt im MH-Fenster
+  einstellen, Reiter MH, Knopf „Grenzen …“. Bisher ging das nur aus der Ferne per PRP-Admin.
 - Statistik: Die Ansichten „Ports“, „Last“ und „Qualität“ lesen die Minutenwerte je Port nur noch einmal statt für
   jede Grafik und Tabelle neu (7 Tage, 20 Ports auf einem Pi: „Ports“ 6 s statt 27 s).
 - Routen-Audit: Die Schwellen der Vorschlagsregeln (z. B. ab wie vielen Versuchen ein Weg als schlecht gilt) lassen
