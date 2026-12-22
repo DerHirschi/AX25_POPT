@@ -94,7 +94,7 @@ A frame received on the **same port** as the link counts when all of these hold:
    unrepeated digi entry is one of our calls is ours to repeat: it does not count; once we repeated it, the copy
    heard back is ours too).
 5. It is a valid frame (FCS correct, as delivered by the TNC or KISS).
-6. UI frames (beacons, APRS, UI of PRP) count only with the setting `rnr_courtesy_ui` (default: yes).
+6. UI frames (beacons, APRS, UI of PRP) count only with the setting `rnr_courtesy_ui` (default: no, RNR-K1).
 
 Every counting frame starts or restarts the hold time of every courteous link on that port.
 
@@ -241,6 +241,21 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
   otherwise have sent several I frames into the busy channel; hence the condition "peer active" (3.3 step 5).
 - The radio model of DEV-Testwache measures this (section 10); if the S frames cost more air time than they
   save, the defaults change.
+- **Result RNR-K1 (DEV-Testwache 2026-12-22, ad229d43, 6 variants × 36 seeds, report
+  `DEV-Testwache/berichte/RNR_HOEFLICHKEIT_FUNK_2212.md`):** the S frames of the holding station cost 1004 s of air
+  time, the I frames kept out of busy times save 168 s. Where all stations hear each other CSMA already avoids
+  those I frames (saving about 0); only with hidden stations is there a saving, still below the cost. Third
+  stations gain (overlapped frames about halved with hidden stations, shorter wait), but the link drops to 40–90 %
+  of its throughput, and on a channel with APRS the courtesy is active 61–71 % of the time.
+- **Decision (DEV-Plan-Protokoll 2026-12-22):**
+  1. The courtesy stays an option for the user, off by default. No mode switches it on by itself (section 9: DX
+     mode and PRP admin fetches do not use it) until a measurement shows that it saves more than it costs.
+  2. Default `rnr_courtesy_ui` = no: beacons and APRS no longer start it (the APRS variants were the most
+     expensive: 8.8 s more S frames, 0.2 s saved).
+  3. R43, to be measured before any default changes: a start only after `rnr_courtesy_start_n` counting frames
+     (proposal 3) within `rnr_courtesy_hold_s`, and a start only on a hint of hidden stations (a foreign frame that
+     overlaps a frame of the peer, or an out-of-sequence I frame of the peer). DEV-Testwache measures both with the
+     same 36 seeds; the defaults follow the result.
 
 ### 5.7 Limits of the settings
 
@@ -251,7 +266,7 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 | `rnr_courtesy_max_s` | 120 | 0–600 | courtesy off (no upper limit is not offered) |
 | `rnr_courtesy_rr_min_s` | 10 | 5–120 | – |
 | `rnr_courtesy_active_s` | 30 | 5–300 | – |
-| `rnr_courtesy_ui` | yes | yes / no | – |
+| `rnr_courtesy_ui` | no (RNR-K1; before: yes) | yes / no | – |
 | `rnr_courtesy_own` | no | yes / no | – |
 
 - Port configuration keys carry the prefix `parm_` (`parm_rnr_courtesy_hold_s` …) like every port key; the link
@@ -290,8 +305,8 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 | User | How | Owner |
 |---|---|---|
 | per link | setting `rnr_courtesy` of the link (GUI switch per channel, node CLI) | DEV-AX25 (core), DEV-GUI |
-| DX mode | DX mode on → `rnr_courtesy` on for the links on its port; DX mode off → back to the link's own setting | DEV-Plan-Automation, DEV-GUI |
-| PRP admin, large fetches (logs, files, data) | option of the fetch: the serving station switches the courtesy on for the link of that fetch while it lasts | DEV-PRP |
+| DX mode | **not now (RNR-K1, 5.6):** the courtesy costs more air time than it saves; DX mode does not switch it on until a measurement shows a gain. Planned: DX mode on → `rnr_courtesy` on for the links on its port; off → back to the link's own setting | DEV-Plan-Automation, DEV-GUI |
+| PRP admin, large fetches (logs, files, data) | **not now (RNR-K1, 5.6)**, as DX mode. Planned: option of the fetch, the serving station switches the courtesy on for the link of that fetch while it lasts | DEV-PRP |
 | file transfer | moves its own RNR (receive buffer full) to the reason `ft` of section 3.1; the courtesy is a second, independent reason. FT does not need the courtesy timer | DEV-FileTransfer |
 | pipe, app binder | `request_rnr('app', on)` | DEV-Core / DEV-AX25 |
 | managed digi | `request_rnr('digi', on)` | DEV-AX25 |
