@@ -113,6 +113,21 @@ def _busy(fallback):
     return deco
 
 
+NO_PORT = -1        # NetRomL4Session without a port (outgoing circuits, unclear incoming neighbour)
+
+
+def _port_of(peer):
+    """port_id of a link, None when there is no link or no valid port id."""
+    port = getattr(peer, 'port_id', None) if peer is not None else None
+    return port if isinstance(port, int) and not isinstance(port, bool) and port >= 0 else None
+
+
+def _circuit_port(cir):
+    """Port of an incoming circuit: the link its CONREQ came over (cir.rx_peer), not the route back to the
+    origin node - that node is only as claimed as the user call. None when unclear (security bug hunt R42)."""
+    return _port_of(getattr(cir, 'rx_peer', None))
+
+
 def _incoming_alive(cir, key) -> bool:
     """Caller holds db.lock: the incoming circuit is still the one the event was about.
     key None: called directly, without the worker (tests)."""
@@ -1450,9 +1465,12 @@ class RoutingEngine:
                     what = 'disconnect' if kind == 'end' else kind
                     logger.error(f'Routing: L4 session {what} failed: {ex}', exc_info=True)
 
-    def _peer_port(self, call: str) -> int:
+    def _peer_port(self, call: str):
+        """Port of the link the best route to `call` leaves on; None when the engine knows no such link.
+        Never port 0 as a stand-in (security bug hunt R42: port 0 is often a radio port, and rights by port -
+        converse admin, BBS partner, C text - took a NET/ROM user from an unknown neighbour as one on that port)."""
         _node, peer, _q = self.db.iscall(call)
-        return peer.port_id if peer is not None else 0
+        return _port_of(peer)
 
     def start_downlink(self, cir, peer_call: str, digis: list, port_id: int, axip: tuple):
         """Core thread: L4 circuit -> AX.25 connection '<user> via <node>-<port>' to a local station."""
@@ -1480,11 +1498,13 @@ class RoutingEngine:
         with self.db.lock:
             if not _incoming_alive(cir, key):
                 return                      # gone before the core thread came (DISREQ, abort)
-            port_id = self._peer_port(cir.l3node)
+            port_id = _circuit_port(cir)
             user_call, local_call, origin = cir.user_call, cir.local_call, cir.origin_node
         try:
+            # unclear port: NO_PORT, the session's own 'no port' (as for outgoing circuits); it matches no port
+            # config, so every check by port (radio, BBS partner, C text, login) fails closed
             session = NetRomL4Session(self.popt, dest_call=user_call, own_call=local_call,
-                                      port_id=port_id, circuit=cir, incoming=True)
+                                      port_id=NO_PORT if port_id is None else port_id, circuit=cir, incoming=True)
             session.via_calls = [origin] if origin != user_call else []
         except Exception as ex:
             logger.error(f'Routing: cannot create L4 session: {ex}', exc_info=True)

@@ -98,6 +98,9 @@ Neu:
 - Routing: Ein Link auf ein eigenes Rufzeichen (Knoten-Call, jede eigene Station oder jeder Port-Call mit
   genauer SSID) oder auf den eigenen Alias wird abgelehnt, in GUI, CLI und Konsole. Ein solcher Link ergäbe
   eine Schleife.
+- Routing/Sicherheit: Eine eingehende NET/ROM-Verbindung bekommt den Port des Nachbarn, über den sie wirklich
+  hereinkam. Ist er unklar, bekommt sie keinen Port mehr statt Port 0. Vorher galt ein Nutzer über einen
+  unbekannten Nachbarn als einer auf Port 0 (oft Funk), bei Rechten nach Port (Converse-Admin, BBS-Partner, C-Text).
 - Routing: Der Dialog „Neuer Link“ passt wieder auf 1280×720. Die Hinweise stehen hinter ⓘ, und Export-Filter
   und Transit-Sperre stehen nebeneinander. Vorher lagen die Knöpfe bis zu 240 px unterhalb der Bildschirmkante.
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
