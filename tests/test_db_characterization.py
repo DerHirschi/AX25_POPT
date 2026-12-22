@@ -56,7 +56,7 @@ PUBLIC_METHODS = [
     'gb_add', 'gb_count', 'gb_delete', 'gb_list', 'gb_total',
     'bbs_in_paths_page', 'bbs_net_edges_since', 'bbs_net_edges_upsert', 'bbs_net_hint_get', 'bbs_net_hint_set',
     'bbs_net_hints', 'bbs_net_node_upsert', 'bbs_net_nodes', 'bbs_net_origins_since', 'bbs_net_origins_upsert',
-    'bbs_net_prune',
+    'bbs_net_prune', 'bbs_fwd_q_move',
     'net_event_add', 'net_inventory_purge', 'net_inventory_write', 'net_link_day_add', 'net_link_upsert',
     'net_links', 'net_node_profile_get', 'net_node_profile_upsert', 'net_port_sync', 'net_pos_hist_add',
     'net_seen_day_add', 'net_station_get', 'net_station_info',
