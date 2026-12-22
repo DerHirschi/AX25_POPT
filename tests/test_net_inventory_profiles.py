@@ -165,5 +165,29 @@ class SQLiteEndToEndTest(unittest.TestCase):
         self.assertEqual([r[0] for r in db._run("SELECT kind FROM net_event;")], ['software_change'])
 
 
+
+class SeenNeverDecidesTest(unittest.TestCase):
+    """ Rule of DEV-Security: a detected profile ('seen', inventory) never decides login, password type or rights.
+        Guard: the login and rights code does not read it. """
+    FILES = ('cli/cli_main/login_pw.py', 'cli/cli_main/cliMain.py', 'UserDB/rights_manager.py',
+             'UserDB/rights_freeze.py')
+    NAMES = ('sys_profile_seen', 'net_node_profile', 'net_seen_line', 'seen_summary')
+
+    def test_login_and_rights_code_does_not_read_seen(self):
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        checked = 0
+        for rel in self.FILES:
+            path = os.path.join(root, rel)
+            if not os.path.isfile(path):
+                continue
+            checked += 1
+            with open(path, encoding='utf-8') as f:
+                text = f.read()
+            for name in self.NAMES:
+                self.assertNotIn(name, text, f"{rel} reads {name}")
+        self.assertEqual(checked, len(self.FILES))          # a moved file must be noticed
+
+
 if __name__ == '__main__':
     unittest.main()

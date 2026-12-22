@@ -141,7 +141,8 @@ class Client(object):
     bbs_pw_type                         = 'OFF'             # OFF/BAYCOM/MD5
     # PRIO 62 SP1: system profile of the remote software (UserDB/sysprofile_detect.py), local only.
     sys_profile                         = ''                # '' = detect, else profile id chosen by the sysop
-    sys_profile_seen                    = ''                # last detection '<id> <version>' (display only)
+    sys_profile_seen                    = ''                # last detection '<id> <version>' (display only; never
+    #                                                         decides login, password type or rights, SECURITY)
     # PRIO 79 game lobby: invitations wanted? Only the user turns it on (GAME OPTIN), the sysop may only turn it off
     game_invite                         = 'off'             # off | online | pn (on the entry of the base call)
     # A3 S0 model v2 (UserDB/userdb_meta.py): source and time per public field, local change number
@@ -922,7 +923,9 @@ class UserDB:
         """ Stores a detection (sysprofile_detect.DetectResult) for display. Never changes sys_profile,
             never creates an entry. True if the stored value changed.
             own_conn=True only from the caller that built the connection itself (not for incoming ones): then the
-            detection also goes to the network inventory (T1, if it runs; SECURITY>USERDB-5 SOLL-1). """
+            detection also goes to the network inventory (T1, if it runs; SECURITY>USERDB-5 SOLL-1).
+            Rule (DEV-Security): what was seen never decides login, password type or rights; only the sysop's
+            choice sys_profile does (test_net_inventory_profiles.SeenNeverDecidesTest). """
         if own_conn is True and valid_profile_id(getattr(result, 'profile_id', '')):
             # T1 (R40): every detection of an own connection also goes to the network inventory (only when it
             # runs: the feed is off otherwise); catalogue values only, see core/net_inventory/profiles.py

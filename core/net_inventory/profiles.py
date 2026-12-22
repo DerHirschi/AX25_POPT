@@ -6,6 +6,7 @@ Released by the coordination (R40) under these conditions, all kept here:
   * only from own connections: the one feeder is UserDB.note_profile_seen(..., own_conn=True), set only by the
     caller that built the connection (sketch SYSTEMPROFILE 11.8; incoming ones never feed, SECURITY>USERDB-5);
     nothing asks a station only for the inventory;
+  * what was seen never decides login, password type or rights (DEV-Security, CLI>USERDB-14);
   * the inventory switch: the feed takes nothing until a running NetInventory switches it on (runtime);
   * purge like net_station (DEV-DB, last_seen);
   * software_change only after confirm_n 2: a differing observation becomes a candidate, two equal ones replace;
