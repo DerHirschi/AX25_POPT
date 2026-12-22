@@ -34,7 +34,7 @@ from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
 from cfg.db_cfg import getNew_db_cfg, getNew_db_maint_cfg, normalize_db_cfg, normalize_db_maint_cfg
-from cfg.web_cfg import getNew_web_cfg, normalize_web_cfg
+from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg, normalize_web_cfg
 from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
@@ -566,6 +566,26 @@ class Main_CFG:
     def set_web_cfg(self, web_cfg: dict):
         """ Normalized and stored. Local settings only: the remote admin never calls this. """
         self._config['web'] = normalize_web_cfg(web_cfg)
+
+    @_locked
+    def set_web_listener(self, area: str, enabled=None, port=None) -> bool:
+        """ H1 (console --web sys|bbs on|off [--web-port N], CORE>CONFIG-22): switch a web area and/or set its
+        port; None leaves a value. False (nothing changed) for an unknown area, enabled not bool or a port outside
+        web_cfg.RANGES. Local only, like set_web_cfg; host, TLS and allow_plain are not touched. """
+        if area not in WEB_AREAS:
+            return False
+        if enabled is not None and not isinstance(enabled, bool):
+            return False
+        low, high = WEB_RANGES['port']
+        if port is not None and (isinstance(port, bool) or not isinstance(port, int) or not low <= port <= high):
+            return False
+        web = self.get_web_cfg()
+        if enabled is not None:
+            web[area]['enabled'] = enabled
+        if port is not None:
+            web[area]['port'] = port
+        self.set_web_cfg(web)
+        return True
 
     # Notifications (cfg/notify_cfg.py, Headless S2, H11)
     def get_notify_cfg(self) -> dict:
@@ -1314,6 +1334,24 @@ class Main_CFG:
         if not port_cfg.get('parm_PortTyp', ''):
             return False
         self._config['port_cfgs'][port_id] = dict(port_cfg)
+        return True
+
+    @_locked
+    def add_station_call_to_port(self, port_id: int, call: str) -> bool:
+        """ H5 (console --add-station ... --port, CORE>CONFIG-22): call joins parm_StationCalls of an existing
+        port. False (nothing changed) if the port or the station (stat_cfgs) is missing; True if it is there now
+        (also when it was already). Written with save_PORT_CFG_to_file. """
+        if not _valid_port_id(port_id) or not isinstance(call, str):
+            return False
+        port_cfg = self._config.get('port_cfgs', {}).get(port_id)
+        if not isinstance(port_cfg, dict) or call not in self._config.get('stat_cfgs', {}):
+            return False
+        calls = list(port_cfg.get('parm_StationCalls', []) or [])
+        if call not in calls:
+            calls.append(call)
+            port_cfg = dict(port_cfg)
+            port_cfg['parm_StationCalls'] = calls
+            self._config['port_cfgs'][port_id] = port_cfg
         return True
 
     @_locked
