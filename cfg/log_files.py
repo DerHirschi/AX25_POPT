@@ -105,9 +105,12 @@ def open_private(path: str, mode: str = 'a', encoding=None, errors=None):
         fd = os.open(path, flags, LOG_FILE_MODE)
     except OSError:
         if os.path.islink(path):
-            # the logger may not exist yet (start): a plain line on stderr says why PoPT stops (SECURITY>LOGS-3)
-            print(f'PoPT: log file {path} is a symlink - remove it (PoPT does not write logs through links)',
-                  file=sys.stderr)
+            # the logger and the language setting may not exist yet (start): plain lines on stderr say why
+            # PoPT stops and what to do, German and English (SECURITY>LOGS-3, KOORDINATION)
+            print(f'PoPT: Die Logdatei {path} ist ein Symlink. PoPT schreibt Logs nicht über Links. '
+                  f'Bitte den Link löschen und PoPT neu starten.\n'
+                  f'PoPT: log file {path} is a symlink - remove it and start PoPT again '
+                  f'(PoPT does not write logs through links).', file=sys.stderr)
         raise
     try:
         _tighten_fd(fd)

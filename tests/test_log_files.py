@@ -60,6 +60,8 @@ class LogFilesTest(unittest.TestCase):
         with self.assertRaises(OSError), contextlib.redirect_stderr(err):
             LF.open_private(link, 'a', encoding='utf-8')
         self.assertIn(f'log file {link} is a symlink - remove it', err.getvalue())
+        self.assertIn(f'Die Logdatei {link} ist ein Symlink', err.getvalue())
+        self.assertIn('Link löschen', err.getvalue())
         self.assertEqual(mode(target), 0o644)
         with open(target, encoding='utf-8') as f:
             self.assertEqual(f.read(), 'keep')
