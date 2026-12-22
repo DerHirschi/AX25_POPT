@@ -35,6 +35,11 @@ Neu:
   läuft es nur, wenn PoPT nicht läuft; dann fehlen die Werte von Ports, Verbindungen, BBS und NET/ROM („keine
   Daten“), und der maschinenlesbare Block bleibt weg. Den vollen Bericht zeigt die Vorschau unter Einstellungen >
   Benachrichtigungen > Monatsbericht.
+- BBS-Einstellungen, Reiter Partner: Knopf „Partner vorschlagen…“. Er zeigt, welche Boxen sich nach der Post
+  der letzten 30 Tage als Forward-Partner anbieten, welche Region nur über einen Partner kommt und welcher
+  Partner oft Doppel liefert oder nicht erreichbar ist. „Als Partner anlegen…“ füllt nur den Partner-Editor
+  vor; gespeichert wird erst mit OK/Speichern, eine Verbindung wird nicht aufgebaut. „Ablehnen“ blendet einen
+  Vorschlag für 3 Monate aus, „Liegen lassen“ ändert nichts.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie

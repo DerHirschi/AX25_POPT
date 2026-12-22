@@ -11,8 +11,11 @@ partner and the 'NOCALL' placeholder (BS0 F3/F4).
 - New / copy / rename / delete change the partner list. The routing tab (until BS4) first writes its inputs into
   the config, then it is rebuilt (B4: inputs were lost before).
 - No password ever passes here: has_bbs_pw(call) only answers whether the user DB has one.
+- 'Suggest partners...' (PRIO 58c, kernel DEV-BBS): list in guiBBS_Suggest.py; accepting pre-fills a new partner
+  here, nothing is saved or connected; 'accepted' is stored only after the window saved it.
 User rule: no main-frame scrolling at 1280x720; only the list scrolls.
 """
+import threading
 import tkinter as tk
 from tkinter import messagebox, simpledialog, ttk
 
@@ -22,6 +25,7 @@ from cfg.popt_config import POPT_CFG
 from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import error_line
 from gui.bbs_gui.bbs_settings.guiBBS_ConnScript_add import BBSaddConnScript
+from gui.bbs_gui.bbs_settings.guiBBS_Suggest import BBSSuggestDialog
 from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
@@ -81,6 +85,8 @@ class BBSPartnerSettings(SettingsTab):
         self._base = self._partners_now()
         self._shown_state = {}          # call -> shown state text (3.15: set only on change)
         self._after_id = None
+        self._suggest_win = None        # 58c list (one at a time)
+        self._accepted = {}             # 58c: call -> kind, 'accepted' once the window saved it (MULTICAST>BBS-11)
         self._vars = {}
         self._widgets = {}
         self._tips = []
@@ -159,6 +165,9 @@ class BBSPartnerSettings(SettingsTab):
         self._btn_delete = ttk.Button(btns, text=self._get('bbs_p_delete'), command=self._delete)
         for i, btn in enumerate((self._btn_new, self._btn_copy, self._btn_rename, self._btn_delete)):
             btn.grid(row=i // 2, column=i % 2, sticky='we', padx=(0, 4), pady=(0, 4))
+        # 58c (DEV-BBS kernel): list of suggested partners; pre-fills the editor only, never saves or connects
+        self._btn_suggest = ttk.Button(btns, text=self._get('bbs_btn_suggest'), command=self._suggest)
+        self._btn_suggest.grid(row=2, column=0, columnspan=2, sticky='we', padx=(0, 4))
         btns.columnconfigure((0, 1), weight=1)
         self._row_menu = RowMenu(tree, (
             ('action', 'bbs_p_new', lambda _v: self._new(), '#iid'),
@@ -515,6 +524,43 @@ class BBSPartnerSettings(SettingsTab):
         self._form0 = self.form_now()                  # its inputs go with it
         self._run(lambda: pm.delete_partner(self._pms_cfg, call), '')
 
+    # ------------------------------------------------------------------ 58c partner suggestions
+    def _suggest(self):
+        if self._suggest_win is not None:
+            self._suggest_win.lift()
+            return
+        self._suggest_win = BBSSuggestDialog(self, self._bbs_obj, self._get)
+
+    def suggest_closed(self):
+        self._suggest_win = None
+
+    def accept_suggestion(self, kind: str, call: str) -> bool:
+        """ 'direct' only: a new partner in the editor, pre-filled by the model. Saving stays the sysop's click;
+            'accepted' is stored only after that (saved), a cancel leaves the suggestion open. """
+        if kind != 'direct' or not call or not self._commit():
+            return False
+        if not self._run(lambda: pm.new_partner(self._pms_cfg, call), call):
+            return False
+        self._accepted[call] = kind
+        return True
+
+    def _mark_accepted(self):
+        """ after a save: suggestions taken as partners -> 'accepted' (DB in a thread, never the Tk thread) """
+        done = {c: k for c, k in self._accepted.items() if c in self._base}
+        self._accepted = {}             # saved or gone (deleted/renamed before the save): nothing left to mark
+        bbs = self._bbs_obj
+        if not done or bbs is None:
+            return
+
+        def run():
+            for call, kind in done.items():
+                try:
+                    if not bbs.set_suggestion_state(kind, call, 'accepted'):
+                        logger.warning(f"BBS suggestions: {call} not marked as accepted")
+                except Exception as ex:     # the partner is saved; only the suggestion may come again
+                    logger.error(f"BBS suggestions: {call} not marked as accepted: {ex!r}")
+        threading.Thread(target=run, name='BBS-suggest-acc', daemon=True).start()
+
     # ------------------------------------------------------------------ dialogs (stay dialogs, matrix: F5)
     def _open_schedule(self):
         if not self._call or self.schedule_win or not self._commit():
@@ -562,6 +608,7 @@ class BBSPartnerSettings(SettingsTab):
         """ 3.14: the selection stays on the same partner """
         self._base = self._partners_now()
         self._form0 = self.form_now()
+        self._mark_accepted()
         self.refresh_states()
 
     def error_lines(self) -> list:
@@ -575,6 +622,8 @@ class BBSPartnerSettings(SettingsTab):
             except tk.TclError:
                 pass                    # already gone with the window
             self._after_id = None
+        if self._suggest_win is not None:
+            self._suggest_win.close()
         if self.schedule_win is not None:
             try:
                 self.schedule_win.destroy_win()
