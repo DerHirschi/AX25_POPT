@@ -573,8 +573,11 @@ class NetRomL4:
         now = time.monotonic()
         if len(self._gone) >= L4_MAX_CIRCUITS:
             self._gone = {k: v for k, v in self._gone.items() if v[2] > now}
-        if len(self._gone) < 4 * L4_MAX_CIRCUITS:
-            self._gone[(cir.l3node, cir.index, cir.my_id)] = (cir.part_idx, cir.part_id, now + L4_GONE_KEEP)
+        while len(self._gone) >= 4 * L4_MAX_CIRCUITS:   # full: drop the oldest, late frames come for the newest
+            del self._gone[next(iter(self._gone))]
+        key = (cir.l3node, cir.index, cir.my_id)
+        self._gone.pop(key, None)                       # re-insert at the end (insertion order = age)
+        self._gone[key] = (cir.part_idx, cir.part_id, now + L4_GONE_KEEP)
 
     def _gone_partner(self, node: str, idx: int, cid: int):
         """(partner index, partner id) of a recently ended circuit, else None."""

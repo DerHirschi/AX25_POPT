@@ -64,6 +64,16 @@ class TestGone(RoutingSimBase):
             self.assertIsNone(self.a.l4._gone_partner(*key))
             self.assertNotIn(key, self.a.l4._gone)
 
+    def test_full_memory_drops_the_oldest(self):
+        """Review DEV-Plan-Protokoll: with no expired entry left the oldest goes, not the newest."""
+        cir, remote = self._circuit()
+        full = 4 * len(self.a.l4.circuits)
+        self.a.l4._gone = {('XXX', i, 0): (0, 0, 1e18) for i in range(full)}
+        self._end_locally(cir)
+        self.assertEqual(len(self.a.l4._gone), full)
+        self.assertNotIn(('XXX', 0, 0), self.a.l4._gone)
+        self.assertEqual(self.a.l4._gone_partner('CCC', cir.index, cir.my_id), (remote.index, remote.my_id))
+
     def test_circuit_in_setup_is_not_kept(self):
         self.advance(15)
         cir = self.a.l4.connect(mock.Mock(), 'CCC', 'AAA-1')
