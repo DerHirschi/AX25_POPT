@@ -19,6 +19,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
+from ax25aprs.aprs_msg_side import READ_MARKS
 from ax25aprs.aprs_msg_store import bulletin_parts, can_resend, msg_default_path, msg_status, retry_params
 from ax25aprs.aprs_msg_view import bubble_routes, conversations, thread
 from cfg.constant import COLOR_MAP
@@ -81,7 +82,7 @@ class APRSMessageWindow(tk.Toplevel):
         self.new_msg_win = None
         self._own_calls = list(POPT_CFG.get_stat_CFG_keys())
         self._conv_key = None           # (own, peer) shown in the thread
-        self._read_until = {}
+        self._read_until = READ_MARKS     # shared with the side tab 'APRS'
         self._bubbles = []
         self._sel_bubble = None
         self._refresh_job = None
@@ -428,7 +429,7 @@ class APRSMessageWindow(tk.Toplevel):
         if not self._conv_key:
             return
         own, peer = self._conv_key
-        self._read_until[self._conv_key] = time.time()
+        self._read_until.mark(self._conv_key)
         max_tries = retry_params()[2]
         self._bubbles = thread(messages, own, peer, self._own_calls, self._spooled(), max_tries)
         self._head_var.set(f'{own} ↔ {peer}')
@@ -618,6 +619,11 @@ class APRSMessageWindow(tk.Toplevel):
         if self.new_msg_win is None:
             NewMessageWindow(self)
 
+    def new_message(self) -> bool:
+        """ side tab 'APRS', button 'New message': the new message window, empty (nothing is sent) """
+        self._btn_new_msg()
+        return self.new_msg_win is not None
+
     def new_message_to(self, call: str) -> bool:
         """ PRIO 67 stage 2: new message window with the recipient filled in (nothing is sent) """
         self._btn_new_msg()
@@ -640,6 +646,21 @@ class APRSMessageWindow(tk.Toplevel):
             self._conv_key = (own, peer)
             self._sender_var.set(own)
             self._refresh()
+
+    def show_conversation(self, own: str, peer: str) -> bool:
+        """ side tab 'APRS': show the conversation (own, peer); nothing is sent """
+        own, peer = str(own or ''), str(peer or '')
+        if not own or not peer:
+            return False
+        self._conv_key = (own, peer)
+        self._sel_bubble = None
+        if own in self._own_calls:
+            self._sender_var.set(own)
+        self._refresh()
+        if self._conv_tree.exists(f'{own}|{peer}'):
+            self._conv_tree.see(f'{own}|{peer}')
+        self.lift()
+        return True
 
     # ---- MapView life cycle (GUI>APRS-22, PRIO 28 audit B2): like guiAPRSmon / routing.tab_network
     def tasker(self) -> bool:

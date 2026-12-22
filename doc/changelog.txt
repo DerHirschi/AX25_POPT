@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
+  An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
+  Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine
+  Nachricht, wenn ihre Unterhaltung im Nachrichtenfenster gezeigt wurde; Nachrichten von vor dem Start gelten als
+  gelesen.
 - Pipe (Datei): Die Sende- und Empfangsdatei einer Pipe liegen jetzt in data/pipe/<Port>-<Call>/; dort reicht der
   Dateiname (z. B. „rx.txt“). Übergang: Alte Pfade außerhalb von data/ funktionieren weiter, beim Start steht je Pipe
   eine Warnung im Log. Bitte die Dateien in den Pipe-Ordner verschieben und nur noch den Namen eintragen. Ziele
