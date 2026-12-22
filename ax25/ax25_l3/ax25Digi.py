@@ -184,6 +184,7 @@ class AX25DigiConnection:
             self._fail_setup(str(tx_conn[1]))
             return
         self._tx_conn = tx_conn[0]
+        self._limit_setup_n2(self._tx_conn)
         # P3f: each side of the digi is its own link with its own modulus; a caller with SABME (EAX.25) makes
         # the onward link try SABME too (fallback to SABM), unless the onward port has eax_mode 'off'
         self._tx_conn.eax_request = ax25_frame.ctl_byte.flag == 'SABME'
@@ -405,6 +406,24 @@ class AX25DigiConnection:
         if self._conf_tx_rule == 'mh' and not (ui and self._conf_ui_mh_rx):
             return -1
         return int(self._rx_port.port_id)
+
+    @staticmethod
+    def _limit_setup_n2(conn):
+        """ R42 (decision DEV-Plan-Protokoll AX25-29, option A; like B1 link_max_sabm for routing links): the onward
+            link is set up with at most max(3, N2 // 2) SABM; the port's N2 comes back once it is up
+            (_n2_after_setup, AX25Conn.change_l3_state). The digi has to give up before a caller with the same N2,
+            or its DM (S10) never reaches the caller: with the T1 limit (parm_T1_max) the caller's SABM gaps stay
+            under last_rx_fail_sec and both ran the full N2, the caller (it started first) ended first. """
+        try:
+            port_n2 = int(getattr(conn, 'parm_N2', 0) or 0)
+        except (TypeError, ValueError):
+            return
+        most = max(3, port_n2 // 2)
+        if not 0 < most < port_n2:
+            return
+        if conn.__dict__.get('_n2_after_setup') is None:
+            conn._n2_after_setup = port_n2
+        conn.parm_N2 = most
 
     def _onward_failed(self) -> bool:
         """ The onward link has failed for good: DM from the target ('busy'), N2 without an answer ('failed')

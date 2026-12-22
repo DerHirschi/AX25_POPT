@@ -201,6 +201,12 @@ Neu:
     1200-Bd-Digi über eine Minute zwischen zwei Nachfragen). Mit N2 20 gibt PoPT eine stumme Gegenstation über
     einen 1200-Bd-Digi nach etwa 9 statt 19 bis 38 Minuten auf.
   - Bestätigt eine verspätete Quittung I-Frames, die PoPT noch gar nicht gesendet hat, wird sie verworfen.
+    Bekannte Grenze: Kommt eine Quittung später als ein ganzer Umlauf der Folgenummern (8 Frames), ist sie mit
+    Modulo 8 nicht als alt zu erkennen. Im Störungstest (15 % doppelte, bis 12 Takte verzögerte Frames) liefern
+    so 6 von 600 Fällen falsche Daten (R41: 2). Modulo 128 (SABME) beseitigt das praktisch.
+  - Managed-Digi: Die Weiterverbindung versucht höchstens halb so viele SABM wie N2 (mindestens 3). So gibt der
+    Digi vor dem Anrufer auf, und dessen DM erreicht den Anrufer wieder. Mit dem neuen „T1 höchstens“ hätte
+    sonst der Anrufer zuerst aufgegeben.
   - Bestätigt ein RR nur einen Teil der offenen I-Frames, wartet PoPT für den Rest auf T1 und fragt dann nach.
     Bisher sandte PoPT den Rest sofort noch einmal (im TestBBS-Mitschnitt 67 ms nach dem RR).
   - REJ: PoPT sendet alle offenen I-Frames ab der gemeldeten Nummer neu (AX.25 2.0/2.2), nicht mehr nur eines.

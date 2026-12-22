@@ -168,6 +168,22 @@ choice of the time value, nothing changes on the wire but the moment. TNN random
 ends; tests can set `_t1_rng`); the global generator is not used. Decision DEV-Plan-Protokoll (PLAN-PROTOKOLL>AX25-26).
 Code: `ax25Connection.py` `t1_jitter`, `AX25Conn._t1_jitter_draw`, `set_T1`. Tests: `tests/test_ax25_ht1.py`.
 
+**Managed digi: the onward setup gives up first (round 42, decision DEV-Plan-Protokoll AX25-29).** The managed
+digi sets up its onward link with at most max(3, N2 // 2) SABM; the port's N2 comes back once the link is up
+(like B1 `link_max_sabm` for routing links). PoPT's choice: the digi has to give up before a caller with the same
+N2, or its DM to the caller (S10, `digi_dm_on_fail`) never arrives. Up to round 41 it came only because the
+caller's SABM gaps grew past `last_rx_fail_sec` (60 s); with `parm_T1_max` they stay under it, both sides ran
+the full N2 and the caller ended first. Code: `ax25Digi.py` `_limit_setup_n2`. Test:
+`tests/test_ax25_digi_sim.py` `test_digi_gives_up_before_the_caller`.
+
+**Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
+later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
+tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`
+`test_everything_at_once`: AXIP, 15 % duplicates, delay 1-12 ticks, 10 % loss) gets wrong data in a few cases:
+in 600 cases 2 on round 41, 1 with round 42 without the I-frame poll, 6 with it (more frames with P in flight);
+also a late duplicate SABM in the data phase is a legitimate reset of the peer under 2.2 (case 72). The case is
+marked as a known limit (DEV-Testwache). Modulo 128 (SABME, section 3) practically removes this class.
+
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);
 every frame would pass that digi twice. An incoming link with such a path is accepted (the peer chose it) with one
