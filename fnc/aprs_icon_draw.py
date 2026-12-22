@@ -101,3 +101,30 @@ def draw_placeholder(size=(16, 16), char='?'):
     img = _disc()
     _draw_char(img, str(char)[:1] or '?', 0.6, fill=(255, 255, 255, 255), edge=(40, 40, 40, 255))
     return _finish(img, size)
+
+
+def draw_own(key, size=(16, 16)):
+    """ own icon of an APRS symbol, drawn in code only (KOORDINATION>APRS-32: no foreign symbol set):
+    primary table a disc, alternate table a rounded square, filled in the colour of the symbol group
+    (ax25aprs/aprs_symbol.category), the symbol code (or the overlay character) in white on it.
+    key: (table, code) or 'TC'; an invalid key gives the placeholder. """
+    from ax25aprs.aprs_symbol import PRIMARY, color, overlay_of
+    key = normalize_key(key)
+    if key is None:
+        return draw_placeholder(size)
+    table, code = key
+    fill = tuple(color(key)) + (255,)
+    edge = tuple(max(0, c - 70) for c in fill[:3]) + (255,)
+    img = Image.new('RGBA', (DRAW_PX, DRAW_PX), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(img)
+    pad, width = DRAW_PX // 12, max(2, DRAW_PX // 20)
+    box = (pad, pad, DRAW_PX - pad, DRAW_PX - pad)
+    if table == PRIMARY:
+        draw.ellipse(box, fill=fill, outline=edge, width=width)
+    else:
+        try:
+            draw.rounded_rectangle(box, radius=DRAW_PX // 5, fill=fill, outline=edge, width=width)
+        except AttributeError:                          # Pillow < 8.2
+            draw.rectangle(box, fill=fill, outline=edge, width=width)
+    _draw_char(img, overlay_of(key) or code, 0.62, fill=(255, 255, 255, 255), edge=edge)
+    return _finish(img, size)
