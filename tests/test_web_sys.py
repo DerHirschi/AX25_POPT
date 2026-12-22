@@ -329,6 +329,29 @@ class TestSysFacade(unittest.TestCase):
         self.assertEqual(len(items), LOG_LINES)
         self.assertTrue(items[-1]['text'].endswith(f'line {LOG_LINES + 49}'))
 
+    def test_log_hides_host_names_and_this_computer(self):
+        """ SECURITY N4 (before stage B): the log view masks DNS names (mask_host, as IPs) and replaces host name,
+        platform/kernel, Python and paths of this computer; file names and calls stay readable. """
+        import os
+        import platform
+        import sys
+        from cfg.log_helpers import mask_host
+        with open(self.log, 'a', encoding='utf-8') as f:
+            f.write('2026-12-22 01:00:03.000 INFO     [MainThread] PoPT logger_config:179: PoPT 2.1, Python %s, %s, '
+                    'pid 3, cwd %s\n' % (sys.version.split()[0], platform.platform(), os.getcwd()))
+            f.write('2026-12-22 01:00:04.000 WARNING  [MainThread] PoPT tls:9: peer node.example.org:443 refused, '
+                    'mail to op@mail.example.net, host %s, see web/server.py and popt.log, MD3ABC-7 ok, e.g. 1.5 s\n'
+                    % platform.node())
+        sysinfo, warn = [i['text'] for i in self.f.section('log')['items'][-2:]]
+        for secret in (platform.platform(), os.getcwd(), sys.version.split()[0]):
+            self.assertNotIn(secret, sysinfo)
+        self.assertIn('cwd …', sysinfo)
+        for secret in ('node.example.org', 'mail.example.net', platform.node()):
+            self.assertNotIn(secret, warn)
+        self.assertIn(mask_host('node.example.org') + ':443', warn)            # same mask as in the logs
+        for kept in ('web/server.py', 'popt.log', 'MD3ABC-7', 'e.g. 1.5 s'):
+            self.assertIn(kept, warn)
+
     def test_bbs_partner_states(self):
         self.core.get_bbs = lambda: SimpleNamespace(get_partner_states=lambda: {
             'MD7NOD': {'state': 'connected', 'queued_pn': 2, 'queued_bl': 1, 'last_ok': self.now - 60,

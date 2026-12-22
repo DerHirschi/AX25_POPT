@@ -13,6 +13,9 @@ Nothing here writes. Actions (stage B) come only after DEV-Security, with their 
 """
 import logging
 import os
+import platform
+import re
+import sys
 import time
 from datetime import datetime
 
@@ -60,6 +63,42 @@ def _call(value, max_len: int = 12) -> str:
 def _mask_ips(text: str) -> str:
     from core.notify.targets import mask_ips
     return mask_ips(text)
+
+
+# SECURITY N4 (before stage B): the log view masks DNS names as well. A dotted name whose last label is letters;
+# file names (server.py, popt.log) stay. Over-masking (a dotted Python name) is accepted: fail closed.
+_HOST_RE = re.compile(r'(?<![\w/\\.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+([a-z][a-z-]{0,61}[a-z]))(?![\w-])',
+                      re.IGNORECASE)
+_FILE_EXT = frozenset(('py', 'pyc', 'txt', 'log', 'json', 'cfg', 'ini', 'conf', 'html', 'htm', 'js', 'css', 'md',
+                       'pkl', 'db', 'sqlite', 'gz', 'zip', 'tar', 'xml', 'yml', 'yaml', 'pem', 'crt', 'key', 'so',
+                       'sh', 'wav', 'mp3', 'ogg', 'png', 'jpg', 'gif', 'ico', 'svg', 'bak', 'tmp', 'csv', 'exe', 'dll'))
+_SYSTEM_TEXTS = None
+
+
+def _system_texts() -> tuple:
+    """ Texts that tell about this computer: host name, kernel/platform, Python, paths (N4). Longest first. """
+    global _SYSTEM_TEXTS
+    if _SYSTEM_TEXTS is None:
+        found = set()
+        for get in (platform.platform, platform.release, platform.version, platform.node, os.getcwd,
+                    lambda: os.path.expanduser('~'), lambda: sys.version.split()[0], lambda: sys.executable,
+                    lambda: sys.prefix):
+            try:
+                text = str(get() or '').strip()
+            except Exception:
+                continue
+            if len(text) >= 3 and text not in ('/', '/usr', '/root'):
+                found.add(text)
+        _SYSTEM_TEXTS = tuple(sorted(found, key=len, reverse=True))
+    return _SYSTEM_TEXTS
+
+
+def mask_log_line(text: str) -> str:
+    """ One line of the log view: IPs and DNS names masked (mask_host), texts about this computer replaced (N4) """
+    for known in _system_texts():
+        text = text.replace(known, '…')
+    text = _HOST_RE.sub(lambda m: m.group(0) if m.group(2).lower() in _FILE_EXT else mask_host(m.group(1)), text)
+    return _mask_ips(text)
 
 
 class SysFacade:
@@ -288,7 +327,7 @@ class SysFacade:
                 if f' {name} ' in line[:60]:
                     level = name
                     break
-            rows.append({'level': level, 'text': _mask_ips(safe_text(line, LOG_LINE_MAX))})
+            rows.append({'level': level, 'text': mask_log_line(safe_text(line, LOG_LINE_MAX))})
         return {'items': rows}
 
     def _overview(self):
