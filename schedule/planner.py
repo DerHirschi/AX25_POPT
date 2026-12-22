@@ -83,10 +83,8 @@ def getNew_planner_cfg() -> dict:
         history_file_max_kb=256,    # rotation limit of the history file (16..4096)
         log_skips=True,             # skipped runs into the history (False: counters only)
         gate_advances=False,        # F10: a closed gate moves the plan on (False = as before)
-        interval_grid=False,        # F5: intervals on a fixed grid (S7)
         catchup='none',             # F4: 'none' | 'once' (S7)
         catchup_max_min=10,         # 1..1440
-        max_search_years=28,        # 8..28, calendar search limit
         burst_spread_s=0,           # F6: spread radio entries due at once (0..300, S7)
         gui_refresh_s=1,            # 1..10
         status_next=False,          # S4e: 'Next: ...' in the lower status bar (DEV-GUI), off by default
@@ -95,8 +93,9 @@ def getNew_planner_cfg() -> dict:
 
 
 _LIMITS = dict(history_max=(50, 5000), history_file_max_kb=(16, 4096), catchup_max_min=(1, 1440),
-               max_search_years=(8, 28), burst_spread_s=(0, 300), gui_refresh_s=(1, 10))
-_BOOLS = ('history_file', 'log_skips', 'gate_advances', 'interval_grid', 'cmd_enabled', 'status_next')
+               burst_spread_s=(0, 300), gui_refresh_s=(1, 10))
+_BOOLS = ('history_file', 'log_skips', 'gate_advances', 'cmd_enabled', 'status_next')     # R43: interval_grid,
+                                                                    # max_search_years gone (no reader)
 
 
 def normalize_planner_cfg(cfg) -> dict:

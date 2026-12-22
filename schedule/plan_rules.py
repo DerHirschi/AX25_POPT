@@ -15,7 +15,7 @@ CalendarRule is the scheduler plan of today (getNew_schedule_config) and uses Po
 with the planner's clock: the dates are the very same (S0 golden tests). DailyRule and WindowRule
 only show the next date of automation rules and system jobs (observe); they build on
 automation.rules.parse_hhmm / in_window, so there is one window logic (DEV-Plan-Automation §2.3).
-IntervalRule on a fixed grid is the option interval_grid (F5, off by default, used from S7 on).
+IntervalRule: a pure interval on a fixed grid (used by tests and providers; no planner option, R43).
 """
 import math
 from datetime import datetime, timedelta
@@ -103,7 +103,7 @@ class CalendarRule:
 
 
 class IntervalRule:
-    """ pure interval on a fixed grid: anchor + k * interval + offset, no drift (F5 option interval_grid) """
+    """ pure interval on a fixed grid: anchor + k * interval + offset, no drift """
 
     def __init__(self, seconds: float, clock, offset_s: float = 0.0, anchor: Optional[float] = None):
         self.seconds = max(1.0, float(seconds))
