@@ -11,6 +11,7 @@ Alle Rufzeichen, Adressen und Ports sind Beispielwerte:
 | MD1BBS | die bisherige PoPT-Mailbox |
 | MD2ABC, MD3DEF | Nachbarknoten über AXIP |
 | MD4GHI | Nachbar über Funk |
+| MD2BBS | Forward-Partner (Mailbox) über AXIP |
 | 192.0.2.10 | die neue Linux-VM |
 | 198.51.100.20, 203.0.113.30 | Nachbarn im Internet |
 | 10093 | KISS-TCP-Port von Dire Wolf |
@@ -76,11 +77,13 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
    Ohne GUI kommen die weiteren Stationen und Ports so dazu (PoPT gestoppt; jeder Aufruf erledigt ein
    Werkzeug, die Änderungen gelten mit dem nächsten Start):
    ```
-   python3 PoPT.py --add-port AXIP,0.0.0.0,10093
-   python3 PoPT.py --add-station MD1BBS --cli BOX --port 1 --dry-run   # erst ansehen
-   python3 PoPT.py --add-station MD1BBS --cli BOX --port 1
-   python3 PoPT.py --bbs-partner MD2BBS,1,192.0.2.10,10093             # Forward-Partner über AXIP
+   python3 PoPT.py --add-port AXIP,0.0.0.0,10094                        # wird Port 0
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0 --dry-run   # erst ansehen
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 0
+   python3 PoPT.py --bbs-partner MD2BBS,0,203.0.113.30,10094           # Forward-Partner über AXIP
    ```
+   Die Ports zählen ab 0: Der erste mit `--add-port` angelegte Port ist Port 0, der nächste Port 1.
+   `--add-port` meldet die Nummer („Port 0 added …“).
    Die Converse-Station (CLI-Typ CONV) legt `--add-station` nicht an (nur NODE, BOX, SYSOP): am PC
    einrichten und per Export/Import übertragen, siehe Punkt 4.
 4. Zwei Wege, die Mailbox-Einstellungen mitzunehmen:
@@ -105,7 +108,7 @@ Datei enthält bereits `KISSPORT 0` vor dem KISS-Port von PoPT, sodass nur diese
 
 Ohne GUI geht Weg A mit einem KISS-TCP-Port und `--extproc` (PoPT gestoppt, direwolf muss installiert sein):
 ```
-python3 PoPT.py --add-port KISSTCP,127.0.0.1,10093
+python3 PoPT.py --add-port KISSTCP,127.0.0.1,10093                    # nach dem AXIP-Port: Port 1
 python3 PoPT.py --extproc 1 --dw-adevice plughw:1,0 --dw-ptt serial,/dev/ttyUSB0,RTS --dw-autostart
 ```
 Ohne `--dw-conf` schreibt PoPT die `direwolf.conf` selbst; ohne `--dw-autostart` startet nichts Dire Wolf
@@ -146,8 +149,9 @@ die Übernahme geschieht von Hand in den genannten Fenstern.
 
 Aufruf im PoPT-Verzeichnis, mit Zuordnung TNN-Port = PoPT-Port:
 ```
-python3 -m core.routing.tnb_import /pfad/zur/kopie/tnn179.tnb 0=1 5=2
+python3 -m core.routing.tnb_import /pfad/zur/kopie/tnn179.tnb 0=1 5=0
 ```
+(hier: TNN-Port 0 = PoPT-Port 1, TNN-Port 5 = PoPT-Port 0; die PoPT-Ports zählen ab 0).
 Ohne Zuordnung behält ein TNN-Port seine Nummer und wird in der Ausgabe markiert.
 
 Die Ausgabe zeigt jede Zeile der TNB mit einer Markierung:
@@ -236,7 +240,8 @@ Benutzerdaten, MH und Statistik. Deshalb erst ganz am Ende, unmittelbar vor dem 
 
 Ablauf:
 1. Forward-Partner kurz vorher informieren. Auf der alten Box im Seitenreiter „BBS“ per Rechtsklick
-   den ausgehenden Forward sperren und laufende Forwards abwarten (`FWDINFO STATUS ALL` zeigt nur an).
+   den ausgehenden Forward sperren und laufende Forwards abwarten (`FWDINFO STATUS ALL` zeigt nur an;
+   ein Befehl der Mailbox: an MD1BBS connecten, dann SYS).
 2. **Zählstand alt** festhalten:
    ```
    python3 -I tools/popt_dbtool.py info
