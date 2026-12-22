@@ -45,6 +45,10 @@ class _FreshThrottle(unittest.TestCase):
     """ log_throttled keys are per connection uid: start every test with a clean throttle """
     def setUp(self):
         log_helpers._THROTTLE.reset()
+        budget.GLOBAL_PRE_LOGIN.reset()             # shared by all connections (and all tests)
+
+    def tearDown(self):
+        budget.GLOBAL_PRE_LOGIN.reset()
 
 
 class _Spy:
@@ -204,6 +208,43 @@ class TestConnectionBudget(_FreshThrottle):
         self.assertLessEqual(len(w._spent), 513)
         self.assertEqual(w.left()[0], 10 ** 9 - 5000)
 
+
+class TestGlobalPreLogin(_FreshThrottle):
+    """ SECURITY>PRP-38 SOLL-1: many connections cannot add up their budgets """
+
+    def test_connections_share_the_global_window(self):
+        spent = 0
+        frames_ok = 0
+        conns = [_prp() for _ in range(8)]
+        spies = [_Spy(p.prp_protocol) for p in conns]
+        frame = _big(conns[0])
+        with mock.patch('core.security.report_conn') as rep, self.assertLogs(level='WARNING'):
+            for p in conns:
+                for _ in range(4):                            # 4 x 60 KiB fit the per-connection window
+                    p.prp_protocol.decode_and_dispatch(frame)
+        frames_ok = sum(s.ok for s in spies)
+        spent = frames_ok * 60 * 1024
+        self.assertLessEqual(spent, budget.GLOBAL_PRE_LOGIN_OUT)
+        self.assertEqual(frames_ok, budget.GLOBAL_PRE_LOGIN_OUT // (60 * 1024))
+        rep.assert_not_called()
+
+    def test_logged_in_does_not_use_the_global_window(self):
+        budget.GLOBAL_PRE_LOGIN.spend(budget.GLOBAL_PRE_LOGIN_OUT, 0.0)
+        p = _prp()
+        p.prp_state_manager.set_own('login_ok', True)
+        spy = _Spy(p.prp_protocol)
+        p.prp_protocol.decode_and_dispatch(_big(p))
+        self.assertEqual(spy.ok, 1)
+
+    def test_shared_window_unit(self):
+        now = [0.0]
+        shared = budget.SharedWindow(1000, 1.0, clock=lambda: now[0])
+        a = budget.RxBudget(clock=lambda: now[0], shared=shared)
+        b = budget.RxBudget(clock=lambda: now[0], shared=shared)
+        a.spend(False, 800, 0.1)
+        self.assertEqual(b.allowance(False).max_out, 200)
+        now[0] += budget.WINDOW_S + 1
+        self.assertEqual(b.allowance(False).max_out, 1000)
 
 class TestBatchBudget(_FreshThrottle):
 

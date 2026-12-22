@@ -507,7 +507,13 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
   and connection.
 - Before the login (the peer has not proved the admin password to us) one connection may unpack at most 256 KiB
   in at most 10 s of decoding per 60 s. Over the budget the frame is dropped. Our own login at the peer does not
-  count. After the login only the frame and batch limits apply.
+  count. After the login only the frame and batch limits apply. All connections together may unpack at most 1 MiB
+  in at most 20 s per 60 s before the login, so many connections cannot add up their budgets.
+- Remote monitor frames (OPT 0–19) are taken only while our own subscription runs (the peer has ACKed our
+  `gui_rem_mon` request); other monitor frames are dropped. The PRP monitor decoder unpacks at most 256 KiB in
+  at most 10 s per 60 s and decoder; above that it shows the frame as not unpacked.
+- A handshake answer (OPT 20, F1 = 0) without our own handshake request is ignored; it never starts the
+  automatic login.
 - The drop is logged at most once per minute and connection. Before the login a frame the sender provably forged
   (announced length above 64 KiB, no length head, input ending before the announced length; no PoPT sends one) is
   reported to the security system as `protocol_probe` (probe `prp_lzhuf`); with an IP (direct AXIP) the rule
