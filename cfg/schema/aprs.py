@@ -6,10 +6,9 @@ follow with DEV-APRS. Not remote: 'aprs_ais' is not in REMOTE_ALLOWLIST_AREAS (C
 """
 from cfg.schema import P
 
-try:
-    from ax25aprs.aprs_msg_store import BLN_GROUP_MAX
-except ImportError:                     # pragma: no cover - branch without the bulletin groups
-    BLN_GROUP_MAX = 5
+# written out, the cfg package imports nothing from ax25aprs (CONFIG>APRS-12); a test compares it with
+# ax25aprs.aprs_msg_store.BLN_GROUP_MAX
+BLN_GROUP_MAX = 5
 
 REALARM_MAX_MIN = 1440
 GROUPS_MAX = 20                 # list entries (the schema limits the count; names over BLN_GROUP_MAX are ignored)
