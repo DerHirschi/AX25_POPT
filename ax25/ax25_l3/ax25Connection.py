@@ -111,6 +111,7 @@ RX_RAW_MAX = 32768
 
 TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
 TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
+TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer was heard last (PLAN-PROTOKOLL>AX25-37 b)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -145,6 +146,10 @@ class AX25Conn:
     _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
     _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
     _t1_hold_since = None   # rule 6: time of the first hold of this T1 start (None: not held)
+    _t1_hold_last = None    # rule 6: time of the last hold of this T1 start
+    _hold_total_s = 0.0     # rule 6: time held since the peer was heard last (TX_HOLD_TOTAL_S)
+    _hold_rx_mark = -1      # rx_frame_count when _hold_total_s started; another value = progress, a new budget
+    _hold_total_told = False    # the INFO line about TX_HOLD_TOTAL_S was written (once until progress)
     # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
     # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
     # 'if self.diag is not None' and reads values only: with it off the frames stay bit for bit as before.
@@ -2319,6 +2324,7 @@ class AX25Conn:
     # ====== Mr.T
     def set_T1(self, stop=False):
         self._t1_hold_since = None
+        self._t1_hold_last = None
         if stop:
             self.n2 = 0
             self.t1 = 0
@@ -2364,6 +2370,10 @@ class AX25Conn:
             is_frame_pending or answers False/None (on the air, confirmed, 'none', tracker off - the port has a
             tracker only with parm_tx_confirm 'ptt': new KISS ports have it since R42, older configs 'off'), and
             after TX_HOLD_MAX_S per T1 start.
+            Total cap (PLAN-PROTOKOLL>AX25-37 b, R42): the time held is summed per link since the last progress - any
+            frame of the peer for this link (rx_frame_count; an acknowledgement moving V(A) comes in such a frame).
+            From TX_HOLD_TOTAL_S on nothing is held until the next progress: T1 runs, N2 counts. Without it a
+            permanent carrier with a silent peer held N2 x TX_HOLD_MAX_S (about 1 h) before the link gave up.
             The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
         anchor = self._t1_anchor
         if anchor is None or not self.t1 or self.l3_state_id < 5:
@@ -2379,11 +2389,26 @@ class AX25Conn:
         if waiting is not True:
             return False
         now = time.time()
+        rx_count = int(getattr(self, 'rx_frame_count', 0) or 0)
+        if rx_count != self._hold_rx_mark:
+            # progress since the budget began (the peer was heard): a new budget
+            self._hold_rx_mark = rx_count
+            self._hold_total_s = 0.0
+            self._hold_total_told = False
         since = self._t1_hold_since
+        if since is not None:
+            if now - since >= TX_HOLD_MAX_S:
+                return False
+            self._hold_total_s += max(0.0, now - (self._t1_hold_last or since))
+        if self._hold_total_s >= TX_HOLD_TOTAL_S:
+            if not self._hold_total_told:
+                self._hold_total_told = True
+                logger.info(f"Conn {self.uid}: TX confirmation: T1 held {round(self._hold_total_s)} s without a "
+                            f"frame of {self.to_call_str}, T1 runs again (TX_HOLD_TOTAL_S)")
+            return False
         if since is None:
             self._t1_hold_since = since = now
-        elif now - since >= TX_HOLD_MAX_S:
-            return False
+        self._t1_hold_last = now
         self.t1 = now + TX_HOLD_STEP_S
         if self.diag is not None:
             self.diag.event('t1_hold', held_s=round(now - since, 3), frame_id=frame_id)
