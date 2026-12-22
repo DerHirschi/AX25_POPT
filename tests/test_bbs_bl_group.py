@@ -125,5 +125,51 @@ class TestBox(unittest.TestCase):
         self.assertEqual(self.box().get_bl_group_warnings(now=NOW), [])
 
 
+class TestRoutingModel(unittest.TestCase):
+    """ PRIO 58d: field and confirm dialog in the routing tab model (gui/bbs_gui/bbs_settings/routing_model.py) """
+
+    def cfg(self):
+        return {'fwd_bbs_cfg': {'MD2BBS': {'fwd_bl_group': 'nord', 'bl_fwd': True},
+                                'MD3BBS': {'fwd_bl_group': 'NORD'}, 'MD4BBS': {'fwd_bl_group': 'SUED'},
+                                'MD5BBS': {}},
+                'fwd_bl_groups_ok': ['SUED']}
+
+    def test_form_and_collect(self):
+        from gui.bbs_gui.bbs_settings import routing_model as rm
+        cfg = self.cfg()
+        self.assertEqual((rm.bl_group_from_cfg(cfg, 'MD5BBS'), rm.bl_group_from_cfg(cfg, 'md2bbs')), ('', 'nord'))
+        self.assertNotIn('fwd_bl_group', rm.form_from_cfg(cfg, 'MD2BBS'))          # windows without the field
+        new, errors = rm.collect(cfg, 'MD5BBS', {'fwd_bl_group': ' nord '})
+        self.assertEqual((new['fwd_bbs_cfg']['MD5BBS']['fwd_bl_group'], errors), ('NORD', []))
+        new, errors = rm.collect(cfg, 'MD2BBS', {'fwd_bl_group': 'NORD WEST'})
+        self.assertEqual(errors, [('MD2BBS.fwd_bl_group', 'bbs_err_bl_group', 'NORD WEST')])
+        self.assertEqual(new['fwd_bbs_cfg']['MD2BBS']['fwd_bl_group'], 'nord')        # old value kept
+        new, errors = rm.collect(cfg, 'MD2BBS', {'fwd_bl_group': ''})
+        self.assertEqual((new['fwd_bbs_cfg']['MD2BBS']['fwd_bl_group'], errors), ('', []))
+        self.assertEqual(cfg, self.cfg())                                           # input not changed
+        self.assertFalse(rm.field_states({'bl_fwd': False})['fwd_bl_group'])
+
+    def test_overview_and_confirm(self):
+        from gui.bbs_gui.bbs_settings import routing_model as rm
+        cfg = self.cfg()
+        self.assertEqual(rm.bl_groups(cfg), [
+            dict(name='NORD', members=['MD2BBS', 'MD3BBS'], confirmed=False, active=False),
+            dict(name='SUED', members=['MD4BBS'], confirmed=True, active=False)])
+        new = rm.confirm_bl_groups(cfg, ['nord', 'SUED', 'x y', 'NORD'])
+        self.assertEqual(new['fwd_bl_groups_ok'], ['NORD', 'SUED'])
+        self.assertTrue(rm.bl_groups(new)[0]['active'])
+        self.assertEqual(cfg['fwd_bl_groups_ok'], ['SUED'])
+
+    def test_texts_all_languages(self):
+        from cfg.string_tab_bbs import STR_TABLE_BBS
+        for key in ('bbs_lbl_fwd_bl_group', 'bbs_tip_fwd_bl_group', 'bbs_err_bl_group', 'bbs_bl_group_confirm_title',
+                    'bbs_bl_group_confirm_text', 'bbs_bl_group_single', 'bbs_bl_group_warn_edge'):
+            with self.subTest(key=key):
+                row = STR_TABLE_BBS[key]
+                self.assertEqual(len(row), 11)
+                self.assertEqual(len(set(row[2:])), 9)                              # all translated
+                self.assertEqual({t.count('{}') for t in row}, {row[0].count('{}')})
+
+
 if __name__ == '__main__':
     unittest.main()
