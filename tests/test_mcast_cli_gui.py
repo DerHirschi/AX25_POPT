@@ -57,13 +57,28 @@ class TestMcastCli(McastEnv):
         self.assertEqual(self.srv.get_member_ip('MD1AAA'), (IP_A, 10093))
 
     def test_setaxip_without_known_address_shows_error(self):
+        """ no address known: refused like any foreign way - the answer does not tell whether one is stored """
         out = self.call_cmd(self.cli('MD7XYZ'), '_cmd_mcast_set_member_axip')
-        self.assertIn('No Address found', out)
+        self.assertIn('Only over the MCast AXIP port', out)
 
     def test_setaxip_with_args_without_known_address(self):
         """ B11 (M1): IndexError, e.g. connected via a radio port (no AXIP address known) """
         out = self.call_cmd(self.cli('MD7XYZ'), '_cmd_mcast_set_member_axip', 'localhost 10093')
-        self.assertIn('No Address found', out)
+        self.assertIn('Only over the MCast AXIP port', out)
+
+    def test_foreign_way_answer_same_with_and_without_stored_address(self):
+        """ DEV-Security NIT: over a foreign way the answer does not tell whether the call has an address """
+        known = self.call_cmd(self.cli('MD1AAA', port_id=0, axip_add=('', 0)), '_cmd_mcast_set_member_axip')
+        unknown = self.call_cmd(self.cli('MD7XYZ', port_id=0, axip_add=('', 0)), '_cmd_mcast_set_member_axip')
+        self.assertEqual(known, unknown)
+
+    def test_own_connection_check_error_refuses(self):
+        """ DEV-Security NIT: fail closed - an error in the check refuses and does not raise into the CLI """
+        c = self.cli()
+        with mock.patch.object(self.srv, 'is_own_connection', side_effect=OSError('resolver')):
+            out = self.call_cmd(c, '_cmd_mcast_set_member_axip')
+        self.assertIn('Only over the MCast AXIP port', out)
+        self.assertNotIn(IP_A, out)
 
     def foreign_ways(self):
         """ MD1AAA's call over radio, telnet (no AXIP address), and over the MCast port from another IP

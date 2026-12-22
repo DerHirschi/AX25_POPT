@@ -1,4 +1,7 @@
+import logging
+
 from cfg.constant import CLI_TYP_MCAST
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.cli_help.registry import CliCmd
 from cli.cli_main.cliMain import DefaultCLI
@@ -101,8 +104,13 @@ class MCastCLI(DefaultCLI):
             call proves nothing (bug hunt 22.12.: SETAXIP showed any member's IP) """
         check = getattr(mcast_server, 'is_own_connection', None)
         conn = self._connection
-        if check is not None and check(self._to_call_str, getattr(conn, 'port_id', None),
-                                       getattr(conn, 'axip_add', None)):
+        try:
+            own = check is not None and check(self._to_call_str, getattr(conn, 'port_id', None),
+                                              getattr(conn, 'axip_add', None))
+        except Exception as ex:     # fail closed: a resolver or state error refuses, never raises into the CLI
+            log_throttled(logger, logging.WARNING, ('mcast_own_conn',), f"CLI: MCast own-connection check: {ex!r}")
+            own = False
+        if own:
             return ''
         logger.info(f"CLI: MCast command of {self._to_call_str} not over the MCast port from its address, refused")
         return "\r # MCast: Only over the MCast AXIP port from your own address.\r"
@@ -149,9 +157,7 @@ class MCastCLI(DefaultCLI):
                         )):
             logger.error("CLI: Attribute Error Mcast-Server. _cmd_mcast_set_member_axip()")
             return '\r # MCast: Attribute Error Mcast-Server\r'
-        if not mcast_server.get_member_ip(self._to_call_str):
-            # e.g. connected via a radio port: no AXIP address known (B11)
-            return f"\r # MCast: No Address found for {self._to_call_str} !\r"
+        # first: over a foreign way the answer must not even tell whether an address is stored (DEV-Security NIT)
         refused = self._foreign_way(mcast_server)
         if refused:
             return refused
