@@ -113,6 +113,37 @@ class TestCheck(unittest.TestCase):
         errs = dwc.check_gen(gen, kiss)
         self.assertTrue(any(part in e for e in errs), (part, errs))
 
+    def test_two_devices_receive_transmit(self):
+        """ Lücken-Audit P16: 'ADEVICE 1 3' (numbers on Windows) and 'stdin plughw:1,0' (Dire Wolf sample conf) """
+        for dev in ('1 3', 'stdin plughw:1,0', 'plughw:1,0'):
+            self.assertEqual(dwc.check_gen(_gen(adevice=dev), 10093), [], dev)
+            self.assertIn(f'ADEVICE {dev}\n', dwc.build_conf(_gen(adevice=dev), 10093))
+        for dev in ('1 3 5', '1  3', ' 1', '1 ', 'USB Audio CODEC'):
+            self.assertErr(_gen(adevice=dev), 'gen.adevice')
+
+    def test_gpio_ptt_linux_only(self):
+        """ Lücken-Audit P16: GPIO PTT is not offered (and is an error) on Windows and macOS """
+        self.assertIn('gpio', dwc.ptt_types('linux'))
+        for platform in ('win32', 'darwin'):
+            self.assertNotIn('gpio', dwc.ptt_types(platform), platform)
+            self.assertIn('serial', dwc.ptt_types(platform))
+            errs = dwc.check_gen(_gen(ptt_type='gpio', ptt_gpio=17), 10093, platform=platform)
+            self.assertTrue(any('GPIO only on Linux' in e for e in errs), (platform, errs))
+        self.assertEqual(dwc.check_gen(_gen(ptt_type='gpio', ptt_gpio=17), 10093, platform='linux'), [])
+
+    def test_windows_simulated(self):
+        """ sys.platform patched (and no fcntl) at call time, as in the Windows exe """
+        from unittest import mock
+        with mock.patch.object(dwc.sys, 'platform', 'win32'), mock.patch.dict('sys.modules', {'fcntl': None}):
+            self.assertNotIn('gpio', dwc.ptt_types())
+            self.assertTrue(any('GPIO only' in e for e in dwc.check_gen(_gen(ptt_type='gpio'), 10093)))
+            self.assertEqual(dwc.check_gen(_gen(adevice='1 3', ptt_type='serial', ptt_device='COM3'), 10093), [])
+            from core.wizard import port_wizard as pw
+            self.assertEqual([c.value for c in pw.ptt_choices()], ['none', 'serial', 'cm108'])
+        from core.wizard import port_wizard as pw
+        with mock.patch.object(dwc.sys, 'platform', 'linux'):
+            self.assertIn('gpio', [c.value for c in pw.ptt_choices()])
+
     def test_trailing_newline_is_no_valid_value(self):
         """ '$' of a Python regex also matches before a last '\\n': 'PTT /dev/ttyUSB0\\n DTR' would put DTR on a
             line of its own and Dire Wolf keys RTS """
@@ -139,7 +170,7 @@ class TestCheck(unittest.TestCase):
 
     def test_errors(self):
         self.assertErr(_gen(adevice='plughw:1,0\nDIGIPEAT 0 0 x'), 'gen.adevice')
-        self.assertErr(_gen(adevice='a b'), 'gen.adevice')
+        self.assertErr(_gen(adevice='a b c'), 'gen.adevice')
         self.assertErr(_gen(arate=12345), 'gen.arate')
         self.assertErr(dwc.new_gen(), 'gen.mycall')
         self.assertErr(_gen(mycall='MD1ABC-16'), 'gen.mycall')

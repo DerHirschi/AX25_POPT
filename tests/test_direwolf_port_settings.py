@@ -260,7 +260,7 @@ class TestStage2Model(_Files):
         self.assertIn('FULLDUP ON\n', text)
 
     def test_check_maps_gen_fields(self):
-        inst, _ = dm.instance_from_form(self.popt_form(g_adevice='a b'), self.port(calls=()))
+        inst, _ = dm.instance_from_form(self.popt_form(g_adevice='a b c'), self.port(calls=()))
         errors, _w = dm.check_instance(inst)
         fields = {f for f, _k, _a in errors}
         self.assertIn('dw_g_adevice', fields)

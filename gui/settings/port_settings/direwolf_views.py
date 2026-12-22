@@ -198,7 +198,10 @@ class DirewolfView:
         ptt.grid(row=3, column=0, columnspan=3, sticky='w', pady=2)
         ttk.Label(ptt, text=self._get('dw_g_ptt_type') + ':').grid(row=0, column=0, sticky='w')
         ptt_var = self._gvar(frame, 'ptt_type')
-        for col, value in enumerate(dwc.PTT_TYPES):
+        types = dwc.ptt_types()
+        if ptt_var.get() not in types and ptt_var.get() in dwc.PTT_TYPES:
+            types = types + (ptt_var.get(),)        # a stored GPIO stays visible (check_gen reports it)
+        for col, value in enumerate(types):
             ttk.Radiobutton(ptt, text=self._get(f'dw_ptt_{value}'), value=value, variable=ptt_var,
                             command=self._show_hints).grid(row=0, column=col + 1, sticky='w', padx=(6, 6))
         ptt2 = ttk.Frame(frame)

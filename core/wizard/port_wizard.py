@@ -65,6 +65,15 @@ LINK_KEYS = ('parm_tx_confirm', 'parm_T1_max', 'parm_T1_jitter')
 START_TIMEOUT = 15.0
 
 
+
+def ptt_choices(_state=None) -> list:
+    """ PTT kinds of this system: GPIO only on Linux (Lücken-Audit P16, direwolf_conf.ptt_types) """
+    from core.ext_process import direwolf_conf as dwc
+    keys = {PTT_NONE: 'wz_pw_dw_ptt_none', PTT_SERIAL: 'wz_pw_dw_ptt_serial', PTT_CM108: 'wz_pw_dw_ptt_cm108',
+            PTT_GPIO: 'wz_pw_dw_ptt_gpio'}
+    offered = dwc.ptt_types()
+    return [Choice(k, keys[k]) for k in (PTT_NONE, PTT_SERIAL, PTT_CM108, PTT_GPIO) if k in offered]
+
 def _kind(state):
     return state.get('kind', KIND_MODEM)
 
@@ -352,9 +361,7 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                  Field('dw_adevice', KIND_TEXT, 'wz_pw_dw_adevice', help_key='wz_pw_dw_adevice_hint', width=20,
                        choices=audio_choices, default=lambda s: next(iter(c.value for c in audio_choices(s)),
                                                                      DW_ADEVICE)),
-                 Field('dw_ptt', KIND_CHOICE, 'wz_pw_dw_ptt', default=PTT_NONE, choices=[
-                     Choice(PTT_NONE, 'wz_pw_dw_ptt_none'), Choice(PTT_SERIAL, 'wz_pw_dw_ptt_serial'),
-                     Choice(PTT_CM108, 'wz_pw_dw_ptt_cm108'), Choice(PTT_GPIO, 'wz_pw_dw_ptt_gpio')]),
+                 Field('dw_ptt', KIND_CHOICE, 'wz_pw_dw_ptt', default=PTT_NONE, choices=ptt_choices),
                  Field('dw_ptt_device', KIND_TEXT, 'wz_pw_dw_ptt_device', help_key='wz_pw_dw_ptt_device_hint',
                        width=20, choices=device_choices, visible=ptt_is(PTT_SERIAL, PTT_CM108)),
                  Field('dw_ptt_line', KIND_CHOICE, 'wz_pw_dw_ptt_line', default='RTS', visible=ptt_is(PTT_SERIAL),

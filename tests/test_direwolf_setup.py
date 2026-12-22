@@ -115,6 +115,23 @@ class _Mgr:
         return True
 
 
+class TestFindExeMacOS(unittest.TestCase):
+    """ Lücken-Audit P16: a program started from the Finder has no Homebrew PATH """
+    def test_homebrew_after_path(self):
+        seen = []
+
+        def which_in(name, path=None):
+            seen.append(path)
+            return '/opt/homebrew/bin/direwolf' if path == '/opt/homebrew/bin' else None
+        self.assertEqual(ds.find_direwolf_exe(lambda n: None, platform='darwin', which_in=which_in),
+                         '/opt/homebrew/bin/direwolf')
+        self.assertEqual(seen[0], '/opt/homebrew/bin')
+        self.assertEqual(ds.find_direwolf_exe(lambda n: '/usr/bin/direwolf', platform='darwin', which_in=which_in),
+                         '/usr/bin/direwolf')      # PATH first
+        self.assertEqual(ds.find_direwolf_exe(lambda n: None, platform='linux', which_in=which_in), '')
+        self.assertEqual(ds.find_direwolf_exe(lambda n: None, platform='win32', which_in=which_in), '')
+
+
 class TestReleasePortInstance(unittest.TestCase):
     """ Lücken-Audit U8: an instance could not be removed; switching or deleting the port left it behind
         (with a running program holding the sound card) """

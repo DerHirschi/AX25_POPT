@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from typing import List, Optional, Tuple
 
 from cfg.constant import CFG_data_path
@@ -38,6 +39,7 @@ GEN_FILE = 'direwolf.conf'
 MODEMS = (300, 1200, 2400, 4800, 9600)
 ARATES = (8000, 11025, 16000, 22050, 24000, 32000, 44100, 48000, 96000)
 PTT_TYPES = ('none', 'serial', 'gpio', 'cm108')     # none = VOX / no PTT line
+LINUX_ONLY_PTT = ('gpio',)                           # GPIO pins (/sys/class/gpio): Linux only (Lücken-Audit P16)
 SERIAL_LINES = ('RTS', 'DTR')
 FX25_VALUES = (0, 16, 32, 64)                        # 0 = off
 IL2P_VALUES = (-1, 0, 1)                             # -1 = off
@@ -73,7 +75,9 @@ GEN_DEFAULTS = dict(
     il2ptx=-1,
 )
 
-ADEVICE_RE = re.compile(r'^[A-Za-z0-9_:,.=@-]{1,64}$')
+# one device for receive and transmit, or two: 'ADEVICE stdin plughw:1,0' (example of the Dire Wolf sample conf),
+# 'ADEVICE 1 3' (device numbers). A name with spaces is not possible (Lücken-Audit P16).
+ADEVICE_RE = re.compile(r'^[A-Za-z0-9_:,.=@-]{1,64}( [A-Za-z0-9_:,.=@-]{1,64})?$')
 CALL_RE    = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
 # /dev/cu.* is the usual serial device for outgoing use on macOS, next to /dev/tty.*
 SERIAL_RE  = re.compile(r'^/dev/(tty|cu)[A-Za-z0-9._-]{1,32}$|^COM[0-9]{1,3}$')
@@ -107,15 +111,23 @@ def normalize_gen(raw) -> dict:
     return out
 
 
-def check_gen(gen: dict, kiss_port) -> List[str]:
+def ptt_types(platform: str = None) -> tuple:
+    """ PTT types offered on this system: GPIO only on Linux (platform: sys.platform, read at call time) """
+    if (platform or sys.platform).startswith('linux'):
+        return PTT_TYPES
+    return tuple(t for t in PTT_TYPES if t not in LINUX_ONLY_PTT)
+
+
+def check_gen(gen: dict, kiss_port, platform: str = None) -> List[str]:
     """ Errors of the values for a generated conf ([] = ok) """
     errors = []
     if not isinstance(gen, dict):
         return ['gen: settings missing']
     g = normalize_gen(gen)
     if not ADEVICE_RE.fullmatch(g['adevice']):
-        errors.append("gen.adevice: audio device, e.g. plughw:1,0 (letters, digits, : , . _ - =; no spaces: "
-                      "on Windows and macOS the number of the device)")
+        errors.append("gen.adevice: audio device, e.g. plughw:1,0, or two (receive transmit) like '1 3' "
+                      "(letters, digits, : , . _ - =; no names with spaces: on Windows and macOS the number "
+                      "of the device)")
     if g['arate'] not in ARATES:
         errors.append(f"gen.arate: one of {', '.join(map(str, ARATES))}")
     if not CALL_RE.fullmatch(g['mycall'].upper()):
@@ -130,6 +142,8 @@ def check_gen(gen: dict, kiss_port) -> List[str]:
         if g['ptt_line'] not in SERIAL_LINES:
             errors.append("gen.ptt_line: RTS or DTR")
     elif g['ptt_type'] == 'gpio':
+        if g['ptt_type'] not in ptt_types(platform):
+            errors.append("gen.ptt_type: GPIO only on Linux")
         if not 0 <= g['ptt_gpio'] <= 999:
             errors.append("gen.ptt_gpio: GPIO number 0-999")
     elif g['ptt_type'] == 'cm108':
