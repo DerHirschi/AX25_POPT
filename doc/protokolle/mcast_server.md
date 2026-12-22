@@ -130,10 +130,13 @@ MD1ABC -> MD0MCS   SABM (over AXIP, UDP from 192.0.2.10:10094)   ; address learn
 MD1ABC <- MD0MCS   UA
 MD1ABC <- MD0MCS   I: {PoPTMCast-2.127.42-4} C text, channel list
                       " # MCast: New Member MD1ABC registered!"
+all in channel 0 <- MD0MCS   UI to CH2ALL: "-= MD1ABC has entered the channel =-"   ; MD1ABC is already in it
 MD1ABC <- MD0MCS   UI to MD1ABC: "-= You have been successfully registered on the MCast server =-" CR
                                   "-= You are on channel 0 (Lobby) =-"
-all in channel 0 <- MD0MCS   UI to CH2ALL: "-= MD1ABC has entered the channel =-"
 ```
+
+Order in the code: `register_new_member` first moves the member into the channel (`_add_member_to_channel` sends
+"entered" to the channel, the new member included), then sends the registration UI.
 
 The UI texts are shown in English from `cfg/string_tab.py`; their language is the GUI language of the server. On
 leaving a channel the old channel gets `-= MD1ABC has left the channel =-`.
