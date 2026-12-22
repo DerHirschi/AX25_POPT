@@ -1177,10 +1177,92 @@ _DE_EN_SCHEMA = {
 }
 
 
+# L3/L4 (Lücken-Audit R42 Teil 2, KOORDINATION>CONFIG-42): config notices in the monitor (cfg/cfg_notices.py)
+_DE_EN_NOTE = {
+    'cfg_note_unreadable': (
+        'Konfiguration: {} ist nicht lesbar. PoPT läuft ohne sie bzw. mit Werkseinstellungen weiter; das nächste '
+        'Speichern überschreibt die alten Werte. Kopie: {}',
+        'Config: {} cannot be read. PoPT goes on without it or with the factory settings; the next save overwrites '
+        'the old values. Copy: {}'),
+    'cfg_note_empty': (
+        'Konfiguration: {} ist leer, PoPT läuft ohne sie weiter.',
+        'Config: {} is empty, PoPT goes on without it.'),
+    'cfg_note_left_out': (
+        'Konfiguration: {} ist beschädigt und fehlt (Einzelheiten im Log).',
+        'Config: {} is damaged and missing (details in the log).'),
+    'cfg_note_not_written': (
+        'Einstellungen NICHT gespeichert: {} ({}). Platte voll oder keine Schreibrechte? Ohne Abhilfe sind die '
+        'Änderungen nach einem Neustart weg.',
+        'Settings NOT saved: {} ({}). Disk full or no write permission? Unless fixed, the changes are gone after '
+        'a restart.'),
+}
+# NL, FR, CZ, PL, PT, IT, RU, UA, ESP - translated by an AI agent, placeholders kept
+_TR_NOTE = {
+    'cfg_note_unreadable': (
+        'Configuratie: {} is niet leesbaar. PoPT gaat verder zonder of met de fabrieksinstellingen; de volgende '
+        'keer opslaan overschrijft de oude waarden. Kopie: {}',
+        'Configuration : {} est illisible. PoPT continue sans elle ou avec les réglages d\'usine ; la prochaine '
+        'sauvegarde écrase les anciennes valeurs. Copie : {}',
+        'Konfigurace: {} nelze přečíst. PoPT pokračuje bez ní nebo s továrním nastavením; příští uložení přepíše '
+        'staré hodnoty. Kopie: {}',
+        'Konfiguracja: {} jest nieczytelna. PoPT działa dalej bez niej lub z ustawieniami fabrycznymi; następny '
+        'zapis nadpisze stare wartości. Kopia: {}',
+        'Configuração: {} não pode ser lida. O PoPT continua sem ela ou com as definições de fábrica; a próxima '
+        'gravação substitui os valores antigos. Cópia: {}',
+        'Configurazione: {} non è leggibile. PoPT continua senza o con le impostazioni di fabbrica; il prossimo '
+        'salvataggio sovrascrive i vecchi valori. Copia: {}',
+        'Конфигурация: {} не читается. PoPT работает без неё или с заводскими настройками; следующее сохранение '
+        'перезапишет старые значения. Копия: {}',
+        'Конфігурація: {} не читається. PoPT працює без неї або із заводськими налаштуваннями; наступне '
+        'збереження перезапише старі значення. Копія: {}',
+        'Configuración: {} no se puede leer. PoPT sigue sin ella o con los ajustes de fábrica; el próximo '
+        'guardado sobrescribe los valores antiguos. Copia: {}'),
+    'cfg_note_empty': (
+        'Configuratie: {} is leeg, PoPT gaat zonder verder.',
+        'Configuration : {} est vide, PoPT continue sans elle.',
+        'Konfigurace: {} je prázdná, PoPT pokračuje bez ní.',
+        'Konfiguracja: {} jest pusta, PoPT działa dalej bez niej.',
+        'Configuração: {} está vazia, o PoPT continua sem ela.',
+        'Configurazione: {} è vuota, PoPT continua senza.',
+        'Конфигурация: {} пуста, PoPT работает без неё.',
+        'Конфігурація: {} порожня, PoPT працює без неї.',
+        'Configuración: {} está vacía, PoPT sigue sin ella.'),
+    'cfg_note_left_out': (
+        'Configuratie: {} is beschadigd en ontbreekt (details in het log).',
+        'Configuration : {} est endommagé et manque (détails dans le journal).',
+        'Konfigurace: {} je poškozen a chybí (podrobnosti v logu).',
+        'Konfiguracja: {} jest uszkodzony i brakuje go (szczegóły w logu).',
+        'Configuração: {} está danificado e falta (detalhes no registo).',
+        'Configurazione: {} è danneggiato e manca (dettagli nel log).',
+        'Конфигурация: {} повреждён и отсутствует (подробности в логе).',
+        'Конфігурація: {} пошкоджений і відсутній (подробиці в журналі).',
+        'Configuración: {} está dañado y falta (detalles en el registro).'),
+    'cfg_note_not_written': (
+        'Instellingen NIET opgeslagen: {} ({}). Schijf vol of geen schrijfrechten? Zonder oplossing zijn de '
+        'wijzigingen na een herstart weg.',
+        'Réglages NON enregistrés : {} ({}). Disque plein ou pas de droit d\'écriture ? Sans correction, les '
+        'modifications sont perdues après un redémarrage.',
+        'Nastavení NEULOŽENO: {} ({}). Plný disk nebo chybí práva k zápisu? Bez nápravy budou změny po '
+        'restartu ztraceny.',
+        'Ustawienia NIE zapisane: {} ({}). Pełny dysk lub brak praw zapisu? Bez naprawy zmiany znikną po '
+        'restarcie.',
+        'Definições NÃO gravadas: {} ({}). Disco cheio ou sem permissão de escrita? Sem correção, as '
+        'alterações perdem-se após reiniciar.',
+        'Impostazioni NON salvate: {} ({}). Disco pieno o nessun permesso di scrittura? Senza rimedio le '
+        'modifiche vanno perse dopo un riavvio.',
+        'Настройки НЕ сохранены: {} ({}). Диск полон или нет прав на запись? Без исправления изменения '
+        'пропадут после перезапуска.',
+        'Налаштування НЕ збережено: {} ({}). Диск повний або немає прав на запис? Без виправлення зміни '
+        'зникнуть після перезапуску.',
+        'Ajustes NO guardados: {} ({}). ¿Disco lleno o sin permiso de escritura? Sin solución, los cambios se '
+        'pierden tras reiniciar.'),
+}
+
+
 def _build() -> dict:
     table = {}
-    translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6)
-    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6, _DE_EN_SCHEMA):
+    translations = dict(_TR_CONFIG, **_TR_GENERAL, **_TR_K7B, **_TR_K7C, **_TR_G6, **_TR_NOTE)
+    for part in (_DE_EN, _DE_EN_GENERAL, _DE_EN_K7B, _DE_EN_K7C, _DE_EN_G6, _DE_EN_SCHEMA, _DE_EN_NOTE):
         for key, (de, en) in part.items():
             table[key] = (de, en) + tuple(translations.get(key, (en,) * 9))
     return table

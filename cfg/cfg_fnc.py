@@ -7,6 +7,7 @@ import stat
 import tempfile
 import time
 
+from cfg import cfg_notices
 from cfg.constant import CFG_data_path, CFG_usertxt_path, CFG_ft_downloads, MAX_PORTS, CFG_logging_path, \
     CFG_bbs_data_path, CFG_bbs_import_path, STYLES_AWTHEMES_PATH
 from cfg.default_config import getNew_station_cfg
@@ -159,6 +160,8 @@ def save_to_pickle_file(filename: str, data):
         write_file_atomic(CFG_data_path + filename, lambda file: pickle.dump(data, file, 2), mode=CFG_SECRET_MODE)
     except (EOFError, TypeError) as e:
         logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
+        cfg_notices.add('cfg_note_not_written', CFG_data_path + filename, type(e).__name__,
+                        throttle=('write', filename))       # L4: the user sees it
         return False
     return True
 
@@ -195,11 +198,13 @@ def unreadable_cfg_file(path: str, err, what: str):
     try:
         if isinstance(err, EOFError) and os.path.getsize(path) == 0:
             logger.warning('{}: {} is empty, PoPT goes on without it'.format(what, path))
+            cfg_notices.add('cfg_note_empty', path)        # L3: the user sees it
             return
     except OSError:
         pass                            # size unknown: report it like a damaged file
-    logger.error('{}: {} cannot be read ({!r}), PoPT goes on without it; copy: {}'.format(
-        what, path, err, keep_bad_copy(path)))
+    copy = keep_bad_copy(path)
+    logger.error('{}: {} cannot be read ({!r}), PoPT goes on without it; copy: {}'.format(what, path, err, copy))
+    cfg_notices.add('cfg_note_unreadable', path, copy)      # L3: which file, where the copy is
 
 
 def load_fm_pickle_file(filename: str):

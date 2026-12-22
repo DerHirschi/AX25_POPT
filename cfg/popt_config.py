@@ -5,6 +5,7 @@ import pickle
 import threading
 import time
 
+from cfg import cfg_notices
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
@@ -350,6 +351,7 @@ class Main_CFG:
         for call, entry in list(partners.items()):
             if not isinstance(entry, dict):
                 logger.warning('BBS CFG: forward partner {} is no record ({!r}), left out'.format(call, entry))
+                cfg_notices.add('cfg_note_left_out', 'BBS {}'.format(call))                         # L3
                 del partners[call]
                 continue
             merged = dict(entry)
@@ -604,9 +606,10 @@ class Main_CFG:
         config: dict = load_fm_pickle_file(CFG_MAIN_data_file)
         if config and not isinstance(config, dict):
             # a pickle of another kind (foreign tool, wrong file): keep a copy, go on with the factory values
+            bad_copy = keep_bad_copy(CFG_data_path + CFG_MAIN_data_file)
             logger.error('Main CFG: {} holds no config ({}), PoPT goes on with the factory values; copy: {}'.format(
-                CFG_data_path + CFG_MAIN_data_file, type(config).__name__,
-                keep_bad_copy(CFG_data_path + CFG_MAIN_data_file)))
+                CFG_data_path + CFG_MAIN_data_file, type(config).__name__, bad_copy))
+            cfg_notices.add('cfg_note_unreadable', CFG_data_path + CFG_MAIN_data_file, bad_copy)     # L3
             config = None
         if config:
             self._config = dict(config)
@@ -828,6 +831,7 @@ class Main_CFG:
             if not isinstance(conf, dict):
                 logger.error('Station CFG {}: the file holds no station config ({}), station left out'.format(
                     call, type(conf).__name__))
+                cfg_notices.add('cfg_note_left_out', 'Station {}'.format(call))                     # L3
                 continue
             new_conf = _typed_record(getNew_station_cfg(), conf, 'Station CFG {}'.format(call))
             if not isinstance(conf.get('stat_parm_Call'), str) or not conf.get('stat_parm_Call'):
@@ -870,6 +874,7 @@ class Main_CFG:
             if not isinstance(conf, dict):
                 logger.error('Port CFG {}: the file holds no port config ({}), port left out'.format(
                     port_id, type(conf).__name__))
+                cfg_notices.add('cfg_note_left_out', 'Port {}'.format(port_id))                     # L3
                 continue
             new_port_cfgs[port_id] = _typed_record(getNew_port_cfg(), conf, 'Port CFG {}'.format(port_id))
         self._config['port_cfgs'] = new_port_cfgs

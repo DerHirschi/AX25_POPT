@@ -62,7 +62,8 @@ class StringTableTest(unittest.TestCase):
                     'gui/settings/digi_model.py', 'gui/settings/gui1WireSettings.py',
                     'gui/settings/onewire_model.py', 'gui/settings/guiGPIO_Settings.py',
                     'gui/settings/gpio_model.py', 'gui/settings/guiMonColorSettings.py',
-                    'cfg/cfg_schema.py'):     # validation errors of the central schema (SC1)
+                    'cfg/cfg_schema.py',      # validation errors of the central schema (SC1)
+                    'cfg/cfg_fnc.py', 'cfg/cfg_writer.py', 'cfg/popt_config.py'):   # notices L3/L4
             with open(os.path.join(ROOT, rel), encoding='utf-8') as f:
                 used |= set(re.findall(r"'(cfg_[a-z0-9_]+)'", f.read()))
         used -= {'cfg_sec_', 'cfg_gen_log_', 'cfg_gen_log_retention_days', 'cfg_gen_log_max_mb', 'cfg_gen_log_files'}

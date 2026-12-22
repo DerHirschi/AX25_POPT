@@ -8,6 +8,7 @@ from cli.LocalConverse import LocalConverse
 from cli.cliMonitorManager import CliMonitorManager
 from ax25.ax25_ports.ax25Multicast import ax25Multicast
 from core.routing.engine import RoutingEngine
+from cfg import cfg_notices
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, prune_old_logs
 from cfg.log_helpers import log_throttled
@@ -852,6 +853,9 @@ class PoPTCore(object):
         if gui is not None:
             self._gui = gui
             self._security_load_to_monitor()
+            # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
+            # go to the monitor as system messages
+            cfg_notices.set_sink(self._show_cfg_notice)
 
     def _security_load_to_monitor(self):
         """ L29 (gap audit r42 part 2): stored bans / call bans / notices that could not be read at the start
@@ -865,3 +869,7 @@ class PoPTCore(object):
                                        .format(', '.join(names)))
         except Exception as ex:
             logger.error(f'PH: security load problems not shown in the monitor ({type(ex).__name__})')
+
+    def _show_cfg_notice(self, key: str, args: tuple):
+        from fnc.str_fnc import get_strTab
+        self.api.sysmsg_to_gui(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))

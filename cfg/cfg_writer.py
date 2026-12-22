@@ -26,6 +26,7 @@ Core module: no tkinter, Python >= 3.8.
 import os
 import threading
 
+from cfg import cfg_notices
 from cfg.cfg_fnc import write_file_atomic
 from cfg.logger_config import logger
 
@@ -171,6 +172,8 @@ class BackgroundFileWriter:
             self._fail_count[path] = count
         if count == 1:
             logger.error(f'{self._name}: {name} {what}: {ex!r} - old file kept', exc_info=True)
+            # L4: the user sees it (monitor), once per file and THROTTLE_S while the disk stays full
+            cfg_notices.add('cfg_note_not_written', path, type(ex).__name__, throttle=('write', path))
         elif count % WARN_EVERY == 0:
             logger.warning(f'{self._name}: {name} still not written ({count} failures in a row): {ex!r}')
 
