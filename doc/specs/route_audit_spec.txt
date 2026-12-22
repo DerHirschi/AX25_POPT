@@ -59,9 +59,35 @@ Quellen, nur lesend:
     via-Weg ist ein Versuch; der Disconnect-Eintrag zählt als gelungen,
     wenn er mindestens OK_MIN_S (30 s) dauerte und Daten flossen.
     Inter-Connects zählen nicht.
-'*' an Rufzeichen wird entfernt. Zähler je Weg und Wegwechsel kommen mit E1
-in R2. KPIs: routes, used (mit Connects), via_digi, weak (≥ 3 Connects und
-< 30 % gelungen).
+  * Wegezähler E1 (R2, MHList.path_stats()): je Station und Port bis zu
+    MH_PATHS_PER_CALL = 8 Wege mit erstem und letztem Hören und Anzahl
+    Frames; bei mehr Wegen fällt der Weg, der am längsten nicht gehört
+    wurde. Schlüssel ist der gehörte Weg 'D1,D2' ('' = direkt); ein Digi
+    selbst zählt als direkt gehört. MyHeard.path_stats wird mit dem
+    MH-Pickle gespeichert. Ein altes Pickle ohne das Attribut lädt mit
+    leerem Zähler, jeder Eintrag hat seinen eigenen Container. Gezählt wird
+    im Tasker unter dem MH-Lock; path_stats() gibt Kopien unter dem Lock
+    zurück. Mit E1 hat jeder gezählte Weg seine eigene Hörzeit (Spalte
+    heard). Das Detail zeigt „zuerst gehört“ und „zuletzt gehört (n Frames)“,
+    facts enthält first_heard und frames.
+'*' an Rufzeichen wird entfernt. KPIs: routes, used (mit Connects),
+via_digi, weak (≥ 3 Connects und < 30 % gelungen).
+
+Ereignisse (Audit-Zeitleiste) aus E1, ohne eigenen Speicher: Jeder Weg einer
+Station außer ihrem ältesten ist ab seinem ersten Hören ein Ereignis:
+  path_new     (ra_e_path_new, „{target}: neuer Weg über {path}“)
+  path_direct  (ra_e_path_direct, „{target}: jetzt direkt gehört“)
+Schwere info, entity = Station. Ein Hin- und Herwechseln zwischen schon
+bekannten Wegen erzeugt kein neues Ereignis; das zeigt die Hörzeit je Weg.
+
+Messung (R2): 1 Jahr Verbindungshistorie mit 100 000 Zeilen in SQLite, über
+conn_hist_page gelesen und gruppiert, dauert auf ws 1,7–2,3 s, auf der
+langsamen VM etwa 11 s. Den Großteil kosten das Umwandeln der Zeilen in Dicts
+(conn_hist_from_row) und das Gruppieren in Python. Das Planziel < 2 s braucht
+die GROUP-BY-Abfrage E5 conn_hist_route_stats von DEV-DB (angeboten in
+DB>STATISTIK-5). Bis dahin läuft die Abfrage im Hub-Thread mit Cache, nicht
+im Tk-Thread. Der Test test_route_audit_paths.TestConnHistYear prüft das
+Ergebnis und schreibt die Zeit mit, ohne Zeitgrenze.
 
 3. Fenster (gui/route_audit/, R1)
 ──────────────────────────────────────────────────────────────────────────
