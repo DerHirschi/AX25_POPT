@@ -315,7 +315,7 @@ Config `POPT_CFG['mcast_cfg']` unless a port parameter is named.
 | duplicate / loop (two servers know the same member) | same frame bytes (BLAKE2b hash, 16 bytes) within the window | not forwarded, address not moved; DEBUG log throttled | 2 s, 0–60, 0 = off, port parameter `parm_Multicast_anti_spam` of the MCast port (field on the MCast tab); at most 4096 entries (`DUP_MAX`) |
 | registration notice to non-members | `WelcomeLimiter` per (call, IP) | at most 1 notice per cooldown | 10 min, 0–1440 (0 = on every frame), `mcast_welcome_cooldown` |
 | flood of non-members / forged sources | global limit per minute | further notices suppressed; security event `mcast_notice_limit` at most 1 per minute, WARNING | 20/min, 0–1000 (0 = off), `mcast_welcome_max_per_min` |
-| one member sends too fast (flood) | token bucket per base call (all SSIDs share it), burst one second | frames above the limit are dropped, not forwarded; security event `mcast_member_rate` (call, dropped, limit, no rule) and a WARNING without IP, plus a monitor line: at most once per call in 10 min. Duplicates are filtered before and do not count | 20/s, 0–1000 (0 = off), `mcast_member_max_pps` |
+| one member sends too fast (flood) | token bucket per base call (all SSIDs share it), refilled with the rate, holds max(rate, 64) frames: a full modulo 128 window (up to 63) passes in one block; monotonic clock | frames above the limit are dropped, not forwarded; security event `mcast_member_rate` (call, dropped, limit, no rule) and a WARNING without IP, plus a monitor line: at most once per call in 10 min. Duplicates are filtered before and do not count | 20/s, 0–1000 (0 = off), `mcast_member_max_pps` |
 | many learned non-members | count / age | oldest forgotten | 256 entries, 24 h (`LEARNED_MAX`, `LEARNED_MAX_AGE`, fixed) |
 | cooldown memory | count | trimmed | 1024 (call, IP) (fixed) |
 | host name of a member | resolved through a cache, never under the server lock | hit kept 300 s, failure 60 s; at most 512 names | fixed (`mcast/hosts.py`) |
@@ -368,6 +368,10 @@ The duplicate filter compares the frame bytes within the window (default 2 s). T
   to AXIP in general; the server catches only duplicates on the way to it within the window. Copies that are late by
   up to about 0.5 s are harmless. Remedy for long connections over MCast: modulo 128 (extended AX.25, SABME/EAX) if
   both sides support it. The user help says so (`HELP MCAST`). DEV-AX25 is informed.
+  From R43 PoPT also has an I frame duplicate filter per AXIP port (`parm_axip_i_dupe_s`, off by default, 10 s
+  recommended; `foreign_protocols_axip_agwpe.md`). It works at the **receiving station**: a participant whose AXIP
+  port has it on drops such late copies on its connections. On the server it does nothing for forwarded frames,
+  because the server only relays them and is not an end of those connections.
 
 ## 6. Security
 
@@ -410,7 +414,7 @@ The duplicate filter compares the frame bytes within the window (default 2 s). T
 | 1 | up to 2.110 | MCast server: channels, registration by connect, `CH`/`CHLIST`/`CHINFO`/`SETAXIP`, time limit | AXIP in general |
 | 1 (behaviour) | 2.127.26 (M1–M3) | duplicate/loop filter, fixed addresses against redirection, notice only to candidates with cooldown and upper limit, learned addresses in memory only, host name cache, channel option `ch_rx_feed`, server call from the station of CLI type MCAST, registration only over the MCast port | wire format unchanged |
 | 1 (behaviour) | 2.127.3x (M4) | state for system schema / statistics (`mcast_snapshot`) | no wire change |
-| 1 (behaviour) | R42 (22.12.) | rate limit per member (`mcast_member_max_pps`, default 20/s): frames above it are dropped; CH/CHINFO/SETAXIP only over the MCast port from the own address; every limit has a field in the MCast settings | wire format unchanged |
+| 1 (behaviour) | R43 | rate limit per member (`mcast_member_max_pps`, default 20/s): frames above it are dropped; CH/CHINFO/SETAXIP only over the MCast port from the own address; every limit has a field in the MCast settings | wire format unchanged |
 | 1 (behaviour) | 2.127.4x–5x | allowlist per port also for registration (R39); passive BBS forward listens on the server's AXIP port (R37); remote SET of `mcast_cfg` under the server state lock; AXIP transport: peer watch, ICMP never reopens, cached host names, device restart after socket error, bind check by IP only; MCast C text rule like NODE/BOX (U2); stale mark in the system schema | wire format unchanged |
 
 The wire format is plain AXIP; there is no version negotiation. Older PoPT participants and foreign AXIP software

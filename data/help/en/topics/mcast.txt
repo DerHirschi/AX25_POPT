@@ -7,8 +7,9 @@ Limits of the server (the sysop sets the values):
   - The same frame within a few seconds (duplicate window, default
     2 s) is sent on only once. A fast identical repeat is lost that
     way; the next T1 sends it again.
-  - At most 20 frames per second per member (default). Above that the
-    server drops frames and reports it to the sysop.
+  - At most 20 frames per second per member in the long run (default);
+    a block of up to 64 frames passes at once. Above that the server
+    drops frames and reports it to the sysop.
 Tip for connections over MCast:
   A duplicate that arrives 1-3 s late may be taken for a new frame by
   AX.25 with modulo 8 (sequence numbers 0-7), and the data gets wrong.

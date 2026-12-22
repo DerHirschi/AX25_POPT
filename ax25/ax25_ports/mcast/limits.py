@@ -2,7 +2,7 @@
 
 * WelcomeLimiter   at most once per (call, IP) and cooldown (0 = every frame), plus a global cap (0 = off)
 * learned_to_drop  which learned non-member addresses to forget (age, count)
-* MemberRateLimiter  frames per second and member (token bucket, burst one second), excess dropped (0 = off)
+* MemberRateLimiter  frames per second and member (token bucket, burst max(rate, 64)), excess dropped (0 = off)
 * PartnerCache     known AXIP partners (routing links, UserDB AXIP entries) - not MCast candidates
 
 No locks inside: the server calls them under its own lock.
@@ -31,6 +31,9 @@ PARTNER_REFRESH = 60        # s
 MEMBER_MAX_PPS = 20         # frames per second and member (decision A, KOORDINATION>MULTICAST-13), 0 = off
 MEMBER_MAX_PPS_MAX = 1000
 MEMBER_RATE_MEMORY = 1024   # members tracked by the rate limiter (bounded, idle ones dropped first)
+# a full modulo 128 window (parm_eax_maxframe up to 63) plus one must pass in one block: the spec recommends
+# modulo 128 over MCast (section 5.2), a smaller bucket dropped part of every window (DEV-Plan-Protokoll MUSS 1)
+MEMBER_BURST_MIN = 64
 
 
 def clamp_member_pps(value, default=MEMBER_MAX_PPS) -> int:
@@ -86,9 +89,10 @@ class WelcomeLimiter:
 
 
 class MemberRateLimiter:
-    """ Token bucket per call: rate frames/s, burst = rate (one second worth). rate 0 = off.
-        dropped: excess frames per call since the last take_dropped() (for the throttled report). """
-    def __init__(self, rate=MEMBER_MAX_PPS, clock=time.time):
+    """ Token bucket per call: refilled with rate frames/s, holds max(rate, MEMBER_BURST_MIN). rate 0 = off.
+        dropped: excess frames per call since the last take_dropped() (for the throttled report).
+        Monotonic clock: a wall clock stepping back (NTP) must not drain the buckets. """
+    def __init__(self, rate=MEMBER_MAX_PPS, clock=time.monotonic):
         self._rate = clamp_member_pps(rate)
         self._clock = clock
         self._buckets = {}      # call -> [tokens, last time]
@@ -98,6 +102,10 @@ class MemberRateLimiter:
     @property
     def rate(self) -> int:
         return self._rate
+
+    @property
+    def burst(self) -> int:
+        return max(self._rate, MEMBER_BURST_MIN)
 
     def set_rate(self, rate):
         self._rate = clamp_member_pps(rate)
@@ -111,9 +119,9 @@ class MemberRateLimiter:
         if bucket is None:
             if len(self._buckets) >= MEMBER_RATE_MEMORY:
                 self._prune(now)
-            bucket = self._buckets[call] = [float(self._rate), now]
+            bucket = self._buckets[call] = [float(self.burst), now]
         else:
-            bucket[0] = min(float(self._rate), bucket[0] + (now - bucket[1]) * self._rate)
+            bucket[0] = min(float(self.burst), bucket[0] + max(0.0, now - bucket[1]) * self._rate)
             bucket[1] = now
         if bucket[0] >= 1.0:
             bucket[0] -= 1.0
@@ -128,7 +136,7 @@ class MemberRateLimiter:
     def _prune(self, now):
         # a full bucket is the same as no entry: drop those first, then the oldest half
         self._buckets = {c: b for c, b in self._buckets.items()
-                         if b[0] + (now - b[1]) * self._rate < self._rate}
+                         if b[0] + max(0.0, now - b[1]) * self._rate < self.burst}
         if len(self._buckets) >= MEMBER_RATE_MEMORY:
             newest = sorted(self._buckets.items(), key=lambda kv: kv[1][1])[len(self._buckets) // 2:]
             self._buckets = dict(newest)

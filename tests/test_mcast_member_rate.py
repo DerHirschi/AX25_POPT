@@ -1,5 +1,6 @@
 """Rate limit per MCast member (decision A, KOORDINATION>MULTICAST-13, 22.12.): mcast_member_max_pps frames per
-second and member (token bucket, burst one second), excess dropped, reported once per call in 10 min
+second and member (token bucket refilled with the rate, holds max(rate, 64): a full modulo 128 window passes,
+DEV-Plan-Protokoll MUSS 1; monotonic clock, SOLL 1), excess dropped, reported once per call in 10 min
 (security evidence 'mcast_member_rate' + monitor line), 0 = off. Before, a flooding member was multiplied to
 all members of its channel.
 
@@ -48,16 +49,42 @@ class TestMemberRate(McastEnv):
         self.assertEqual(self.srv._member_rate.rate, 20)
 
     def test_flooding_member_is_not_multiplied(self):
-        """ 100 frames in one second: only 20 are forwarded (to 2 members each), not 100 x 2 """
+        """ 100 frames at once: the burst of 64 is forwarded (to 2 members each), not 100 x 2 """
         self.flood(100)
-        self.assertEqual(len(self.port.tx), 40)
+        self.assertEqual(len(self.port.tx), 128)
 
     def test_rate_refills_over_time(self):
-        self.flood(30)
-        self.assertEqual(len(self.port.tx), 40)
+        self.flood(100)
+        self.assertEqual(len(self.port.tx), 128)
         self.clock.now += 0.5                       # 10 tokens back
         self.flood(30)
-        self.assertEqual(len(self.port.tx), 60)
+        self.assertEqual(len(self.port.tx), 148)
+
+    def test_full_modulo_128_window_passes(self):
+        """ MUSS 1: k = 63 frames in one block (parm_eax_maxframe max.) lose nothing """
+        self.flood(63)
+        self.assertEqual(len(self.port.tx), 126)
+        self.assertEqual(self.rate_reports(), [])
+
+    def test_sustained_load_is_cut_to_the_rate(self):
+        """ after the burst: 40 frames/s for 10 s -> about 20/s forwarded """
+        self.flood(64)
+        sent_before = len(self.port.tx)
+        for _ in range(10):
+            self.clock.now += 1.0
+            self.flood(40)
+        forwarded = (len(self.port.tx) - sent_before) // 2
+        self.assertEqual(forwarded, 200)
+
+    def test_clock_stepping_back_does_not_drain(self):
+        """ SOLL 1: monotonic clock by default; a step back of the clock must not cost tokens """
+        from ax25.ax25_ports.mcast.limits import MemberRateLimiter
+        import time
+        self.assertIs(MemberRateLimiter()._clock, time.monotonic)
+        self.flood(10)
+        self.clock.now -= 3600
+        self.flood(54)
+        self.assertEqual(len(self.port.tx), 128)
 
     def test_normal_traffic_untouched(self):
         for _ in range(50):
@@ -72,8 +99,8 @@ class TestMemberRate(McastEnv):
 
     def test_ssids_share_the_limit_of_the_member(self):
         for ssid in range(1, 6):
-            self.flood(10, ssid=ssid)
-        self.assertEqual(len(self.port.tx), 40)
+            self.flood(20, ssid=ssid)
+        self.assertEqual(len(self.port.tx), 128)
 
     def test_reported_once_per_call_in_ten_minutes(self):
         with LogCapture() as cap:
@@ -108,8 +135,10 @@ class TestMemberRate(McastEnv):
         self.store.cfg['mcast_member_max_pps'] = 5
         self.srv.reinit_mcast_cfgs()
         self.srv._member_rate._clock = self.clock
-        self.flood(100)
-        self.assertEqual(len(self.port.tx), 10)
+        self.flood(100)                             # burst stays 64
+        self.clock.now += 1.0
+        self.flood(100)                             # then 5/s
+        self.assertEqual(len(self.port.tx), 138)
 
     def test_invalid_value_falls_back_to_default(self):
         self.store.cfg['mcast_member_max_pps'] = 'viel'
@@ -123,8 +152,9 @@ class TestMemberRate(McastEnv):
 
     def test_monitor_error_does_not_break_the_server(self):
         self.srv._mcast_port_handler.api = SimpleNamespace(sysmsg_to_gui=mock.Mock(side_effect=RuntimeError))
-        self.flood(30)
-        self.assertEqual(len(self.port.tx), 40)
+        self.flood(100)
+        self.assertEqual(len(self.port.tx), 128)
+        self.assertEqual(len(self.rate_reports()), 1)
 
 
 class TestMemberRateUnit(unittest.TestCase):

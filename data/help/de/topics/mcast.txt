@@ -7,8 +7,9 @@ Grenzen des Servers (Werte stellt der Sysop ein):
   - Gleiche Frames innerhalb weniger Sekunden (Duplikatfenster, ab
     Werk 2 s) verteilt der Server nur einmal. Eine schnelle identische
     Wiederholung geht so verloren; der nächste T1 holt sie nach.
-  - Je Mitglied höchstens 20 Frames pro Sekunde (ab Werk). Darüber
-    verwirft der Server und meldet es dem Sysop.
+  - Je Mitglied auf Dauer höchstens 20 Frames pro Sekunde (ab Werk);
+    ein Block bis 64 Frames geht auf einmal durch. Darüber verwirft
+    der Server und meldet es dem Sysop.
 Tipp für Verbindungen über MCast:
   Kommt ein Duplikat erst 1-3 s später an, kann AX.25 mit
   Modulo 8 (Folgenummern 0-7) es für einen neuen Frame halten, und
