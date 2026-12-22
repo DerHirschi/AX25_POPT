@@ -209,7 +209,7 @@ class TestWideControls(Base):
         self.who = self.login()
 
     def test_c1_and_bidi_refused(self):
-        for bad in ('\x85', '\x9b', '\u202e', '\u202a', '\u2066', '\u2069'):
+        for bad in ('\x85', '\x9b', '\u202e', '\u202a', '\u2066', '\u2069', '\u200e', '\u200f', '\u061c'):
             status, data = self.post('/api/mail/send', self.mail_body(subject='Treffen' + bad))[:2]
             self.assertEqual((status, data['key']), (400, 'bbs_err_subject_ctrl'), repr(bad))
             status, data = self.post('/api/mail/send', self.mail_body(text='Hallo' + bad + '\nZeile 2'))[:2]

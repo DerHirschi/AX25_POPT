@@ -214,8 +214,12 @@ class Registrations:
                 self._starts.pop()
 
     def cancel(self, call_raw) -> bool:
+        """ The sysop drops the open registrations of a call; this also ends its wait for wrong codes (W-24 NIT:
+        else the sysop had no way to unlock it) """
+        call = base_call(call_raw)
+        self.code_wait.ok(call)
         with self._lock:
-            return self._open.pop(base_call(call_raw), None) is not None
+            return self._open.pop(call, None) is not None
 
     def is_open(self, call_raw) -> bool:
         now = self._clock()
@@ -284,6 +288,7 @@ class Registrations:
                     else:
                         del self._open[other.call]
         if reg is None:
+            self.code_wait.fail(call)       # guessing without an own open registration counts too (W-24 NIT)
             if other is not None:
                 self.security.audit('web_confirm_fail', call, '', why='code_of_other_call', other=other.call,
                                     via=channel)

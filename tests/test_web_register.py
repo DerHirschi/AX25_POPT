@@ -174,6 +174,19 @@ class TestRegistrations(unittest.TestCase):
         self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)
         self.assertEqual(self.reg.code_wait.wait('MD1ABC'), 0.0)
 
+    def test_guessing_without_open_registration_counts(self):
+        """ W-24 NIT: codes guessed by a call without an own open registration also make it wait; the sysop's
+        cancel ends the wait (else no way to unlock it) """
+        for _ in range(MAX_CODE_TRIES):
+            self.assertEqual(self.reg.confirm('MD1ABC', 'A' * CODE_LEN), CONF_NO)
+        self.assertGreater(self.reg.code_wait.wait('MD1ABC'), 0)
+        code = self.start()
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)                    # waits
+        self.reg.cancel('MD1ABC')
+        self.assertEqual(self.reg.code_wait.wait('MD1ABC'), 0.0)
+        self.assertEqual(self.reg.confirm('MD1ABC', self.start()), CONF_OK)
+        self.assertEqual(self.reg.code_wait.wait('MD2XYZ'), 0.0)                       # counter-check
+
     def test_blocked_and_off_never_confirmed(self):
         for call in ('MD3BAD', 'MD4OFF'):
             self.assertEqual(self.reg.confirm(call, self.start(call)), CONF_LOCKED, call)

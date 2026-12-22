@@ -76,7 +76,9 @@ def _clean(value, limit: int) -> str:
 
 # C1 controls and the bidi embeddings/overrides/isolates: they reach radio readers as raw bytes or turn the
 # shown text around (SECURITY>WEB-23 N1)
-_BAD_WIDE = frozenset(list(range(0x80, 0xA0)) + list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A)))
+# C1, bidi overrides/isolates (SECURITY>WEB-23 N1) and the marks LRM, RLM, ALM (W-24 NIT)
+_BAD_WIDE = frozenset(list(range(0x80, 0xA0)) + list(range(0x202A, 0x202F)) + list(range(0x2066, 0x206A))
+                      + [0x200E, 0x200F, 0x061C])
 
 
 def _has_ctrl(text: str, allowed: str = '') -> bool:
