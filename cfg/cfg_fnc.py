@@ -3,6 +3,7 @@ import json
 import pickle
 import os
 import re
+import shutil
 import stat
 import tempfile
 import time
@@ -160,16 +161,56 @@ def save_to_pickle_file(filename: str, data):
         logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
 
 
-def load_fm_pickle_file(filename: str):
+# what pickle.load raises for a damaged file (ImportError: a class of another version, raised on as before)
+UNREADABLE_ERRORS = (pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError, IndexError, KeyError)
+
+
+def keep_bad_copy(path: str) -> str:
+    """ Copy of an unreadable config file before a save replaces it: <file>.bad-<time>, owner only.
+    Returns the name of the copy or a short reason why there is none. A file that stays unreadable (port and
+    station files are not rewritten) is copied once: an existing copy with the same bytes is named instead. """
+    target = '{}.bad-{}'.format(path, time.strftime('%Y%m%d-%H%M%S'))
     try:
-        with open(CFG_data_path + filename, 'rb') as inp:
+        with open(path, 'rb') as file:
+            raw = file.read()
+        for old in sorted(glob.glob(glob.escape(path) + '.bad-*')):
+            with open(old, 'rb') as file:
+                if file.read() == raw:
+                    return old
+        shutil.copy2(path, target)
+        if os.name == 'posix':
+            os.chmod(target, CFG_SECRET_MODE)
+    except OSError as ex:
+        return f'not possible ({ex!r})'
+    return target
+
+
+def unreadable_cfg_file(path: str, err, what: str):
+    """ A config file that exists but cannot be read: never a crash, never silently gone (old configs hunt,
+    KOORDINATION>CONFIG-37). An empty file (nothing to rescue) stays silent as before. """
+    try:
+        if isinstance(err, EOFError) and os.path.getsize(path) == 0:
+            return
+    except OSError:
+        pass                            # size unknown: report it like a damaged file
+    logger.error('{}: {} cannot be read ({!r}), PoPT goes on without it; copy: {}'.format(
+        what, path, err, keep_bad_copy(path)))
+
+
+def load_fm_pickle_file(filename: str):
+    path = CFG_data_path + filename
+    try:
+        with open(path, 'rb') as inp:
             return pickle.load(inp)
-    except (FileNotFoundError, EOFError):
+    except FileNotFoundError:
         return ''
     except ImportError:
         logger.error(
             f"CFG: Falsche Version der CFG Datei. Bitte {CFG_data_path + filename} löschen und PoPT neu starten!")
         raise
+    except UNREADABLE_ERRORS as ex:
+        unreadable_cfg_file(path, ex, 'CFG')
+        return ''
 
 def save_to_json_file(filename: str, data):
     # atomic, see save_to_pickle_file: the old file stays valid if dumping fails
@@ -207,12 +248,14 @@ def get_all_stat_CFGs():
             try:
                 with open(folder + '/stat' + call + '.popt', 'rb') as inp:
                     ret[call] = pickle.load(inp)
-            except (FileNotFoundError, EOFError):
-                pass
+            except FileNotFoundError:
+                pass                    # a folder without station file (user data only)
             except ImportError:
                 logger.error(
                     f"Station CFG: Falsche Version der CFG Datei. Bitte {folder + '/stat' + call + '.popt'} löschen und PoPT neu starten!")
                 raise
+            except UNREADABLE_ERRORS as ex:
+                unreadable_cfg_file(folder + '/stat' + call + '.popt', ex, 'Station CFG')
             """
             with open(f'{call}_stat.json', 'w') as save_file:
                 json.dump(ret[call], save_file)
@@ -316,12 +359,14 @@ def load_all_port_cfg_fm_file():
         try:
             with open(file, 'rb') as inp:
                 ret[port_id] = pickle.load(inp)
-        except (FileNotFoundError, EOFError):
-            pass
+        except FileNotFoundError:
+            pass                        # port not configured
         except ImportError:
             logger.error(
                 f"Port CFG: Falsche Version der CFG Datei. Bitte {file} löschen und PoPT neu starten!")
             raise
+        except UNREADABLE_ERRORS as ex:
+            unreadable_cfg_file(file, ex, 'Port CFG')
         """
         with open(f'{port_id}_port.json', 'w') as save_file:
             json.dump(ret[port_id], save_file)

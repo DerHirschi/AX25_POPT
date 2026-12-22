@@ -14,7 +14,7 @@ from core.security.config import getNew_security_cfg, normalize_security_cfg, SE
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
-    CFG_SECRET_MODE, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
+    CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
     load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
@@ -529,6 +529,12 @@ class Main_CFG:
         logger.info(f'Main CFG: Load from {CFG_MAIN_data_file}')
         # print(f'Main CFG: Load from {self._config_filename}')
         config: dict = load_fm_pickle_file(CFG_MAIN_data_file)
+        if config and not isinstance(config, dict):
+            # a pickle of another kind (foreign tool, wrong file): keep a copy, go on with the factory values
+            logger.error('Main CFG: {} holds no config ({}), PoPT goes on with the factory values; copy: {}'.format(
+                CFG_data_path + CFG_MAIN_data_file, type(config).__name__,
+                keep_bad_copy(CFG_data_path + CFG_MAIN_data_file)))
+            config = None
         if config:
             self._config = dict(config)
         else:
