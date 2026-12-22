@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Datenbank (SQLite): Das Zurückschreiben des Schreibprotokolls (WAL-Checkpoint) läuft jetzt in einem eigenen
+  Hintergrund-Thread und nicht mehr in dem Speichervorgang, der das Protokoll gerade voll gemacht hat. Dieser
+  Speichervorgang hielt die Datenbank bisher für alle anderen fest, auf einer SD-Karte bis zu Sekunden (Stocken bei
+  MH, BBS, GUI). Das Protokoll bleibt dabei klein (höchstens etwa 20 MB auch bei Dauerschreiben).
 - Security: Warnung bei fremder Nutzung eigener Calls meldet eigene ausgehende Verbindungen (mit 300 s Nachlauf) und die SSID-Umsetzung der Nodes nicht mehr; neue Einrichtungs-Hinweise 'keine eigenen Calls bekannt' und 'bekanntes Gerät seit 90 Tagen nicht gesehen' (PRIO 61).
 - DAMA-Diagnose (Netz › DAMA-Diagnose): Knopf „Port-Einstellungen …“ öffnet die Einstellungen direkt auf dem
   gewählten Port, Reiter „EAX.25 / DAMA“. Ohne DAMA-Port sagt das Fenster, wo man DAMA einschaltet. In der MH-Liste
