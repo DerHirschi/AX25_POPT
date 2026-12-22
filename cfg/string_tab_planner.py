@@ -516,6 +516,12 @@ _ROWS = (
      'Planejador: recuperado: {title} (data {when})', 'Pianificatore: recuperato: {title} (data {when})',
      'Планировщик: наверстано: {title} (срок {when})', 'Планувальник: надолужено: {title} (термін {when})',
      'Planificador: recuperado: {title} (fecha {when})'),
+    # R43 gap audit: planner_cfg history_max
+    ('pl_opt_history_max', 'Verlauf im Speicher:', 'History in memory:', 'Geschiedenis in geheugen:',
+     'Historique en mémoire :', 'Historie v paměti:', 'Historia w pamięci:', 'Histórico na memória:',
+     'Cronologia in memoria:', 'История в памяти:', 'Історія в пам’яті:', 'Historial en memoria:'),
+    ('pl_opt_history_max_unit', 'Einträge', 'records', 'items', 'entrées', 'záznamů', 'wpisów', 'registos', 'voci',
+     'записей', 'записів', 'entradas'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

@@ -129,6 +129,7 @@ def state_text(entry: dict, now: float, tab) -> str:
 OPTION_SWITCHES = ('status_next', 'log_skips', 'history_file', 'cmd_enabled')     # B11 / A25 / U11
 OPTION_KB = (16, 4096)
 OPTION_CATCHUP_MIN = (1, 1440)
+OPTION_HISTORY_MAX = (50, 5000)
 
 
 def options_from_cfg(cfg: dict) -> dict:
@@ -139,6 +140,7 @@ def options_from_cfg(cfg: dict) -> dict:
     out['history_file_max_kb'] = int(cfg['history_file_max_kb'])
     out['catchup'] = cfg['catchup'] == 'once'                       # L5
     out['catchup_max_min'] = int(cfg['catchup_max_min'])
+    out['history_max'] = int(cfg['history_max'])                   # R43 gap audit
     return out
 
 
@@ -158,6 +160,10 @@ def cfg_with_options(cfg: dict, options: dict) -> dict:
     try:
         out['catchup_max_min'] = max(OPTION_CATCHUP_MIN[0], min(OPTION_CATCHUP_MIN[1],
                                                                 int(options.get('catchup_max_min'))))
+    except (TypeError, ValueError):
+        pass                                                        # a bad number keeps the old one
+    try:
+        out['history_max'] = max(OPTION_HISTORY_MAX[0], min(OPTION_HISTORY_MAX[1], int(options.get('history_max'))))
     except (TypeError, ValueError):
         pass                                                        # a bad number keeps the old one
     return normalize_planner_cfg(out)

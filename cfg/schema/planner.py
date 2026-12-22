@@ -23,7 +23,9 @@ _K = 'planner_cfg.'
 # switches the planner does not use yet (SCHEDULER>CONFIG-2/-3): S7, S1b, CMD (F9); max_search_years is not
 # passed on yet. Remove a key here when its stage is merged.
 NOT_YET = frozenset(('gate_advances', 'interval_grid', 'burst_spread_s',      # catchup(_max_min): L5, R43
-                     'cmd_enabled', 'max_search_years'))     # history_file(_max_kb): S1b in R39 (SCHEDULER>CONFIG-5)
+                     'cmd_enabled', 'max_search_years',      # history_file(_max_kb): S1b in R39 (SCHEDULER>CONFIG-5)
+                     'gui_refresh_s'))     # R43 gap audit: no reader; gate_advances acts only on planner-polled entries,
+                                           # all tasks today are polled by the tasker (self_polled)
 _NOT_YET_TEXT = (' Noch ohne Wirkung (kommt später).', ' No effect yet (comes later).')
 
 

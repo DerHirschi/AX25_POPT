@@ -263,10 +263,11 @@ class TestPlannerWindow(unittest.TestCase):
             dlg._vars['status_next'].set(True)
             dlg._vars['cmd_enabled'].set(True)
             dlg._kb.set('512')
+            dlg._hmax.set('1200')                                                    # R43 gap audit
             self.win.save_options(dlg.values())
             dlg.destroy()
         self.assertEqual((saved[0]['status_next'], saved[0]['cmd_enabled'], saved[0]['history_file_max_kb'],
-                          saved[0]['history_max'], saved[0]['history_file']), (True, True, 512, 800, False))
+                          saved[0]['history_max'], saved[0]['history_file']), (True, True, 512, 1200, False))
         self.assertEqual(applied, [1])
         self.assertIsNotNone(self.win.btn_options.winfo_exists())
 

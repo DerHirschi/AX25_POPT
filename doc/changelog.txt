@@ -11,6 +11,8 @@ Neu:
 - Planer: Nach einem Rücksprung der Uhr steht im Verlauf kein falsches „ok“ mehr für eine Bake, die gar nicht
   gesendet hat. Ein reiner Intervallplan auf festem Raster holt nach einem Vorsprung nichts nach und schweigt nach
   einem Rücksprung nicht mehr so lange, wie die Uhr zurückging.
+- Planer, Optionen: Neu „Verlauf im Speicher: … Einträge“ (50–5000, ab Werk 500). Bisher ließ sich das nur in der
+  Konfigurationsdatei einstellen. Die Änderung gilt sofort.
 - Planer, Reiter „Regeln“: Eine Regel mit MQTT-Auslöser kann jetzt im Editor „MQTT darf funken“ bekommen. Das ging
   bisher nur per Import. Beim Einschalten warnt der Editor, dass dann jeder mit Schreibrecht auf den Broker senden
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.

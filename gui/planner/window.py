@@ -107,8 +107,19 @@ class _OptionsDialog(tk.Toplevel):
         self._kb = tk.StringVar(self, value=str(options.get('history_file_max_kb', 256)))
         body = ttk.Frame(self, padding=12)
         body.pack(fill=tk.BOTH, expand=True)
-        for key in ('status_next', 'log_skips', 'history_file'):
+        for key in ('status_next', 'log_skips'):
             ttk.Checkbutton(body, text=tr(f'pl_opt_{key}'), variable=self._vars[key]).pack(anchor=tk.W, pady=(0, 4))
+        # R43 gap audit: history in memory (history_max)
+        self._hmax = tk.StringVar(self, value=str(options.get('history_max', 500)))
+        hrow = ttk.Frame(body)
+        hrow.pack(anchor=tk.W, pady=(0, 4))
+        ttk.Label(hrow, text=tr('pl_opt_history_max')).pack(side=tk.LEFT)
+        self.hmax_box = ttk.Spinbox(hrow, from_=m.OPTION_HISTORY_MAX[0], to=m.OPTION_HISTORY_MAX[1], increment=50,
+                                    width=6, textvariable=self._hmax)
+        self.hmax_box.pack(side=tk.LEFT, padx=(6, 4))
+        ttk.Label(hrow, text=tr('pl_opt_history_max_unit')).pack(side=tk.LEFT)
+        ttk.Checkbutton(body, text=tr('pl_opt_history_file'), variable=self._vars['history_file']).pack(
+            anchor=tk.W, pady=(0, 4))
         row = ttk.Frame(body)
         row.pack(anchor=tk.W, padx=(24, 0), pady=(0, 8))
         ttk.Label(row, text=tr('pl_opt_history_kb')).pack(side=tk.LEFT)
@@ -150,6 +161,7 @@ class _OptionsDialog(tk.Toplevel):
         out['history_file_max_kb'] = self._kb.get()
         out['catchup'] = bool(self._catchup.get())
         out['catchup_max_min'] = self._catchup_min.get()
+        out['history_max'] = self._hmax.get()
         return out
 
     def _ok(self):
