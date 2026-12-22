@@ -128,7 +128,7 @@ class StartTest(unittest.TestCase):
         start.assert_called_once()
         # T1: profiles only with a DB that has net_node_profile (DEV-DB); then the feed is on
         has_prof = callable(getattr(db, 'net_node_profile_get', None))
-        self.assertEqual(inv.summary()['sources'], ['NR'] + (['BAN'] if has_prof else []))
+        self.assertEqual(inv.summary()['sources'], ['AIS', 'ARF', 'NR'] + (['BAN'] if has_prof else []))
         self.assertEqual(feed.active, has_prof)
         step = shutdown.register.call_args[0][0]
         self.assertEqual(step.name, 'net_inventory')

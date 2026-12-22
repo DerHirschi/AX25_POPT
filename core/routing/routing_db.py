@@ -98,6 +98,7 @@ class Peer:
         self.obscnt = 0              # THENETMOD: remaining life after the last UI broadcast (min)
         self.l3_activity = 0.0       # last L3 I-frame on the link (THENETMOD noatou / L4Timeout)
         self.demand_queue = []       # N- on demand: L3 frames until the link is up (TNN i3tolnk)
+        self.l3_enq = 0              # PoPT (NR-F1): L3 frames put into the link's L2 queue (l2_queue.py)
         self.connect_tries = 0
         self.next_connect = 0.0
         self.contime = 0.0

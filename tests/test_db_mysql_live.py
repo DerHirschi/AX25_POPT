@@ -28,6 +28,7 @@ from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
+from test_db_bbs_hold import HoldCases
 from test_db_size import SizeCases, add_mails
 from test_db_statistic import minute
 
@@ -174,6 +175,11 @@ class TestSizeLive(SizeCases, LiveCase):
 
 class TestFwdMoveLive(FwdMoveCases, LiveCase):
     """ 58d stage 2 bbs_fwd_q_move on a real server. """
+    groups = ('bbs',)
+
+
+class TestHoldLive(HoldCases, LiveCase):
+    """ R41 held mails on a real server. """
     groups = ('bbs',)
 
 

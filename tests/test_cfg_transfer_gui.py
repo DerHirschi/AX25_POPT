@@ -172,6 +172,17 @@ class ModelTest(TmpDataDirMixin, unittest.TestCase):
         for row in STR_TABLE['cfg_import_kept_local']:
             self.assertIn('{}', row)
 
+    def test_rows_follow_the_chosen_sections(self):
+        # PLAN-AUTOMATION>CONFIG-9 KANN 1: the preview passes the chosen sections (automation rules on ports of
+        # the same file); toggling 'ports' computes the rows again (TabTest.test_toggling_ports_refreshes_rows)
+        doc = T.loads_export(T.dumps_export(T.build_export(Main_CFG(), sections=['ports', 'automation'])))
+        form = model.import_form(doc)
+        form['selected'] = {'ports': False, 'automation': True}
+        with patch.object(T, 'preview_import', wraps=T.preview_import) as preview:
+            model.import_rows(Main_CFG(), doc, form)
+        self.assertEqual(preview.call_args[1]['sections'], ['automation'])
+        self.assertEqual(model.PREVIEW_DEPENDS_ON, ('ports',))
+
     def test_import_reloads_the_running_mcast_server(self):
         # MULTICAST>CONFIG-6: the server keeps its own copy and wrote it back at shutdown
         self.cfg.set_MCast_CFG(dict(self.cfg.get_MCast_CFG(), mcast_member_timeout=77))
@@ -303,6 +314,24 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
         self.tab._export()
         self.assertEqual(self.tab.errors, [('sections', 'cfg_err_no_section', ())])
         self.assertTrue(self.tab._export_state.cget('text'))
+
+    def test_toggling_ports_refreshes_rows(self):
+        path = os.path.abspath('exp.json')
+        model.run_export(self.cfg, model.export_form(), path)
+        self.tab.load_file(path)
+        self.root.update()
+        with patch.object(model, 'import_rows', wraps=model.import_rows) as rows:
+            self.tab.select_row('gui')
+            self.tab._sel_var.set(False)
+            self.tab._on_sel_change()
+            self.assertEqual(rows.call_count, 0)                # no other section depends on 'gui'
+            self.tab.select_row('ports')
+            self.tab._sel_var.set(False)
+            self.tab._on_sel_change()
+            self.assertEqual(rows.call_count, 1)
+        self.assertEqual(self.tab._tree.selection(), ('ports',))
+        self.assertEqual(self.tab._tree.set('ports', 'sel'), '☐')
+        self.assertFalse(self.tab._import_form['selected']['ports'])
 
     def test_load_select_mode_and_import(self):
         path = os.path.abspath('exp.json')

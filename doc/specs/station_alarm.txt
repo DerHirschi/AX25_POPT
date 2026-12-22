@@ -1,0 +1,116 @@
+Stations-Alarm (Nachfolger des DX-Alarms)                                  R41 S2, Eigner DEV-Statistik
+=========================================================================================================
+Planung: DEV-UserDB/berichte/SKIZZE_MH_USERDB_GUI.md, Fassung 4, Abschnitte 3 und 3a (Nutzerentscheide
+F1, F2, F6, Frage 9). Kern: core/station_alarm.py (ohne Tk, ohne DB, ohne Dateizugriff).
+Anbindung: ax25/ax25_util/ax25MHList.py.
+
+1. Entscheidung
+---------------
+Eine Entscheidung je gehörtem Frame, je Basis-Call (alle SSIDs sind eine Station), über alle Ports und
+Quellen. Die Entscheidung kommt immer ohne Datenbankabfrage aus (Tasker-Thread, Empfangspfad).
+Quellenfreier Aufruf:
+
+    StationAlarm.decide(call, source, port_id, ts, km, direct, known, dist_known_before, unknown,
+                        port_on, last_seen) -> Decision | None
+
+Die MH ruft ihn aus process_frame auf (source 'ax25'). Für Empfänger außerhalb von process_frame
+(APRS über Funk, DEV-APRS) gibt es MHList.station_alarm_heard(call, source, port_id, ts, km, direct).
+
+Reihenfolge:
+  1. source 'aprs_is': nie. Kein Alarm, keine Option; der Tag wird auch nicht gezählt (F2).
+  2. Eigene Calls (alle SSIDs der Stationen in der Konfiguration): nie.
+  3. Blacklist-Treffer: nie.
+  4. Port mit ausgeschaltetem Alarm: nur Whitelist-Treffer.
+  5. Gründe, der erste zutreffende zählt:
+     new      keine SSID des Basis-Calls in der MH (alle Ports) und kein Tag in der Tagesmaske
+     back     ("wieder da") Lücke seit dem letzten Hören >= N Tage. Die Zeit, in der PoPT vor diesem
+              Start aus war, zählt nicht mit (wie beim DX-Alarm).
+     rare     ("selten") in den letzten W Lauftagen an höchstens K Tagen gehört; dieser Frame zählt
+              nicht mit. Greift erst, wenn W Lauftage erfasst sind (Einlaufzeit). Nur der erste Frame
+              eines Tages kann "selten" auslösen.
+     dx       Entfernung zum ersten Mal bekannt und >= X km, auf Wunsch nur direkt gehört
+     unknown  Aufrufer meldet "Eintrag ohne jede Angabe und nie verbunden"; ab Werk aus
+  6. Whitelist-Treffer ohne Grund: Grund 'list', auch auf Ports mit ausgeschaltetem Alarm.
+     Bei einem anderen Grund bleibt dieser und Decision.pattern nennt das Whitelist-Muster.
+  7. Grenzen, auch für die Whitelist:
+     - höchstens ein Alarm je Basis-Call in per_call_h Stunden;
+     - Flutbremse: höchstens flood_h Alarme je Stunde.
+     Was die Flutbremse zurückhält, wird gezählt. Nach Ablauf der Stunde schreibt die MH einmal
+     "+n weitere" ins Logbuch (Tasker, dx_alarm_timeout_task).
+
+Listen: White- und Blacklist über core/call_pattern.py (DEV-UserDB, S1). Es gewinnt das genauere Muster,
+bei Gleichstand die Blacklist. Das Urteil wird je Call zwischengespeichert; configure() leert den
+Speicher. Ungültige Einträge stehen in StationAlarm.invalid und werden beim Laden geloggt.
+Ohne core/call_pattern.py (älterer Baum) gibt es keine Listen.
+
+2. Tagesmasken
+--------------
+Gezählt wird in UTC-Tagen, wie net_seen_day.
+  days {basis: [tag0, maske, letzter_ts]}  Bit i = gehört an tag0 - i; WINDOW = 64 Tage.
+  run  [tag0, maske]                       Tage, an denen PoPT lief (jede Entscheidung und der MH-Tick).
+Gespeichert in <MH-Datei>.alarm (Pickle {'v': 1, 'run', 'days'}). Die Datei wird atomar geschrieben,
+zusammen mit der MH. Beim ersten Start ohne Datei wird je Station der Tag des letzten Hörens aus der MH
+übernommen. Stationen, die 4 * WINDOW Tage nicht gehört wurden, werden beim Speichern entfernt.
+
+3. Einstellungen (mh_cfg; Schema und Standard über DEV-Config, S3)
+------------------------------------------------------------------
+  parm_new_call_alarm        new          bool   ab Werk aus (wie bisher)
+  parm_lastseen_alarm        back_days    0..3650 Tage, 0 = aus
+  parm_distance_alarm        dx_km        0..20000 km, 0 = aus
+  parm_distance_direct_only  dx_direct_only  bool
+  parm_rare_alarm            rare         bool   an
+  parm_rare_days             rare_days    0..30, 2
+  parm_rare_window           rare_window  7..62 Lauftage, 30
+  parm_unknown_alarm         unknown      bool   aus
+  alarm_white / alarm_black  white/black  Liste von Mustern (Strings)
+  parm_alarm_per_call_h      per_call_h   0..168 h, 6
+  parm_alarm_flood_h         flood_h      1..1000 je Stunde, 20
+  parm_alarm_ports                        bleibt (Ports mit Alarm)
+get_alarm_cfg() und set_alarm_cfg() decken alle Schlüssel ab. set_alarm_cfg prüft sie, wendet sie sofort
+an und leert dabei den Listen-Speicher.
+
+Übernahme (einmalig, mh_cfg['alarm_v2']): parm_lastseen_alarm unter 30 (alter Standard 1) wird 30. Das
+meldet eine einmalige Notiz in Log und Logbuch; der Text steht für die GUI in MHList.alarm_notes (Frage 9).
+0 (aus) bleibt aus.
+
+4. Verlauf und Audit
+--------------------
+Der Verlauf dx_alarm_perma_hist (höchstens 500) behält seine Form.
+Gespeicherte Gründe: 'new', 'lastseen' (= back), 'dist' (= dx), 'rare', 'list', 'unknown'. Alte Einträge
+haben keinen Grund.
+unseen_days gilt für lastseen (Lücke) und rare (gehörte Tage). 'pattern' ist das Whitelist-Muster.
+typ ist 'MHEARD' oder die Quelle (z. B. 'APRS_RF').
+Audit: Der Anbieter ax25_routes liefert je Verlaufseintrag ein Ereignis der Art 'station_alarm' (warn) mit
+target, reason ('?' bei alten Einträgen), port, source, days, km und pattern.
+
+5. Ereignis station_alarm (feste Schnittstelle)
+-----------------------------------------------
+Für die Benachrichtigung (notify, DEV-Core) und die Automation (DEV-Plan-Automation). Beide melden sich an,
+statt den Verlauf abzufragen:
+    mh = popt_core.get_MH
+    mh.add_station_alarm_listener(fn)      # fn(event: dict); mehrfach anmelden zählt einmal
+    mh.remove_station_alarm_listener(fn)
+Aufgerufen wird fn für jeden ausgelösten Alarm (nach dem Verlaufseintrag) und einmal je Stunde mit der
+Zusammenfassung der Flutbremse. Er läuft im auslösenden Thread (Tasker; die MH-Sperre kann gehalten sein).
+fn muss deshalb kurz sein und Arbeit in eine Warteschlange geben. Eine Ausnahme in fn wird geloggt; der
+Alarm und die anderen Abonnenten laufen weiter. Jeder Abonnent bekommt eine eigene Kopie.
+
+Das Ereignis hat immer alle Schlüssel (core.station_alarm.EVENT_FIELDS), nur einfache Typen:
+  event    'station_alarm'
+  ts       float, Epoch-Sekunden des Alarms
+  call     str, Call mit SSID, groß ('' bei 'more')
+  base     str, Basis-Call
+  reason   'new' | 'back' | 'rare' | 'dx' | 'unknown' | 'list' | 'more'
+  port     int oder None (Port-ID; None ohne Port)
+  source   'ax25' | 'aprs_rf' | ... (nie 'aprs_is')
+  km       float > 0 oder None
+  bearing  float 0..360 oder None (die MH kennt heute keine Richtung: None)
+  locator  str ('' unbekannt)
+  path     list of str (Digis, leer = direkt)
+  days     int: back = Tage ungehört, rare = gehörte Tage im Fenster, sonst 0
+  pattern  str: Whitelist-Muster, das gegriffen hat ('' sonst)
+  more     int: nur bei reason 'more', so viele Alarme hat die Flutbremse in der Stunde zurückgehalten
+Erzeugt wird es nur über core.station_alarm.station_alarm_event(); neue Schlüssel kommen nur hinzu,
+vorhandene ändern ihre Bedeutung nicht. Die Gründe tragen die Kernnamen. Der Verlauf speichert
+back/dx weiter als lastseen/dist (Abschnitt 4).
+Das bisherige notify.publish('dx_alarm') über api.set_dxAlarm bleibt, bis DEV-Core umgestellt hat.

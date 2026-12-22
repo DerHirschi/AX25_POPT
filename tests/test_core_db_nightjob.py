@@ -706,3 +706,83 @@ class TestNetInventoryRetentionRealDb(unittest.TestCase):
             job.task()
         self.assertIn('NetInventory retention: 30 rows deleted (net_event 30)', '\n'.join(cm.output))
         self.assertEqual(int(db._run("SELECT COUNT(*) FROM net_event;")[0][0]), 1)
+
+
+class _HoldDb:
+    """ stands in for DEV-DB's bbs_hold_log_prune (R41) """
+    def __init__(self, result=7):
+        self.calls, self.result = [], result
+
+    def bbs_hold_log_prune(self, days, should_stop=None):
+        self.calls.append((days, should_stop()))
+        return self.result
+
+
+class TestBbsHoldLogRetention(unittest.TestCase):
+    """ DB>CORE-8 (R41): log of held BBS mails, once per night after the connection history, 0 = never """
+    def _job(self, cfg, db, jobs=None, conn=False, mysql=False):
+        clock = _Clock()
+        job = nj.DbNightJob(get_cfg=lambda: cfg, jobs=jobs, is_mysql=mysql, now_fn=_Now(SUNDAY_0331), clock=clock,
+                            run_async=False, get_db=lambda: db, wx_purge=False, conn_purge=conn,
+                            inv_cutoffs=False)
+        clock.t = nj.STARTUP_GRACE_S + 1
+        return job
+
+    def test_order_days_and_once_per_night(self):
+        order = []
+
+        class _OrderJobs(_Jobs):
+            def backup(self, cfg, now, should_stop):
+                order.append('backup')
+                return _Jobs.backup(self, cfg, now, should_stop)
+
+        class _Db(_HoldDb):
+            def bbs_hold_log_prune(self, days, should_stop=None):
+                order.append('hold')
+                return _HoldDb.bbs_hold_log_prune(self, days, should_stop)
+        db = _Db()
+        job = self._job({'backup_on': True, 'check_on': False}, db, jobs=_OrderJobs(),
+                        conn=lambda d, s: order.append('conn') or 0)
+        with self.assertLogs(nj.logger, 'INFO') as cm:
+            job.task()
+        job.task()
+        self.assertEqual(order, ['conn', 'hold', 'backup'])
+        self.assertEqual(db.calls, [(90, False)])
+        self.assertIn('BBS hold log retention: 7 rows deleted', '\n'.join(cm.output))
+
+    def test_days_from_cfg_zero_is_never_and_clamped(self):
+        db = _HoldDb()
+        job = self._job({'bbs_hold_log_keep_days': 30, 'check_on': False, 'conn_hist_keep_days': 0}, db)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(db.calls, [(30, False)])
+        db = _HoldDb()
+        self._job({'bbs_hold_log_keep_days': 0, 'check_on': False, 'conn_hist_keep_days': 0}, db).task()
+        self.assertEqual(db.calls, [])
+        self.assertEqual(nj.merged_cfg({'bbs_hold_log_keep_days': -1})['bbs_hold_log_keep_days'], 90)
+        self.assertEqual(nj.merged_cfg({'bbs_hold_log_keep_days': 'x'})['bbs_hold_log_keep_days'], 90)
+        self.assertEqual(nj.merged_cfg({'bbs_hold_log_keep_days': 10 ** 6})['bbs_hold_log_keep_days'],
+                         nj.HOLD_LOG_DAYS_MAX)
+
+    def test_db_off_or_old_db_is_silent(self):
+        for db in (_HoldDb(result=None), object()):
+            job = self._job({'check_on': False, 'conn_hist_keep_days': 0}, db)
+            job.task()
+            self.assertNotIn('bbs_hold_log_prune', job.get_status()['last'])
+
+    def test_error_is_alarm_and_backup_still_runs(self):
+        class _Bad:
+            def bbs_hold_log_prune(self, days, should_stop=None):
+                raise RuntimeError('db gone')
+        jobs = _Jobs()
+        job = self._job({'backup_on': True, 'check_on': False, 'conn_hist_keep_days': 0}, _Bad(), jobs=jobs)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(job.get_status()['last']['bbs_hold_log_prune']['level'], nj.LEVEL_ALARM)
+        self.assertEqual(len(jobs.backups), 1)
+
+    def test_runs_on_mysql(self):
+        db = _HoldDb()
+        with self.assertLogs(nj.logger, 'INFO'):
+            self._job({'check_on': False, 'conn_hist_keep_days': 0}, db, mysql=True).task()
+        self.assertEqual(len(db.calls), 1)

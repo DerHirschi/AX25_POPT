@@ -335,7 +335,9 @@ class DamaSlavePortMixin:
         if setter is None:
             return
         cfg = getattr(self, '_port_cfg', None) or {}
-        pers, slot = (255, 0) if active else (cfg.get('parm_kiss_Pers', 160), cfg.get('parm_kiss_Slot', 30))
+        from ax25.ax25_ports.port_limits import KISS_DEFAULTS as KD
+        pers, slot = (255, 0) if active else (cfg.get('parm_kiss_Pers', KD['parm_kiss_Pers']),
+                                              cfg.get('parm_kiss_Slot', KD['parm_kiss_Slot']))
         try:
             sent = setter(pers, slot)
         except Exception as ex:

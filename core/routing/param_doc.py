@@ -271,6 +271,27 @@ DOC = {
          'needless duplicates on slow ways.'),
         advice=('Vorgabe 3 beibehalten.', 'Keep the default 3.'),
         unit='× SRTT', origin='TheNetNode PARMS 24 L4-Retrans (l4_beta1)', cli='PARMS L4-Retrans', gui=_P),
+    'params.l4_l2_queue': Doc(
+        'l4', ('L4: höchstens so viele Rahmen in der L2-Warteschlange', 'L4: at most this many frames in the L2 queue'),
+        ('Kein neuer L4-Rahmen an einen Link, dessen L2-Warteschlange schon so viele Rahmen hält. 0 = aus.',
+         'No new L4 frame to a link whose L2 queue already holds this many frames. 0 = off.'),
+        ('0 = aus wie TheNetNode: das ganze L4-Fenster geht auf einmal an den Link. Auf langsamen Links (1200 Bd) '
+         'stand es dann ganz in der Warteschlange. Unabhängig davon läuft der T1 eines Rahmens erst, wenn er die '
+         'Warteschlange verlassen hat; vorher wiederholt PoPT ihn nie.',
+         '0 = off as TheNetNode: the whole L4 window goes to the link at once. On slow links (1200 Bd) it then sat '
+         'in the queue. Independent of this, the T1 of a frame runs only once it has left the queue; before that '
+         'PoPT never repeats it.'),
+        advice=('Vorgabe 4.', 'Default 4.'), unit='Rahmen / frames', origin='PoPT (NR-F1)', gui=_P),
+    'params.l4_irtt': Doc(
+        'l4', ('L4: Start-SRTT', 'L4: start SRTT'),
+        ('Laufzeit, mit der ein neuer Circuit rechnet, bis er die erste echte Messung hat (Einheit 10 ms).',
+         'Round trip time a new circuit assumes until its first real measurement (unit 10 ms).'),
+        ('T1 = (SRTT/100 + 1) × L4-Retrans, mindestens 30 s. Mit 1000 sind das 33 s.',
+         'T1 = (SRTT/100 + 1) × L4-Retrans, at least 30 s. With 1000 that is 33 s.'),
+        advice=('Vorgabe 1000 wie TheNetNode. Größer nur, wenn Circuits über langsame Wege gleich am Anfang '
+                'wiederholen.', 'Default 1000 as TheNetNode. Larger only if circuits over slow ways repeat right '
+                'at the start.'), unit='× 10 ms', origin='PoPT (NR-F1), TheNetNode L4_IRTT fest / fixed',
+        gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
         ('T2 = SRTT × Faktor: so lange wartet PoPT, bevor es empfangene Frames quittiert.',

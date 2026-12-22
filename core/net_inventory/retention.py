@@ -12,6 +12,10 @@ portions (day tables by UTC day). Rules:
   * only tables of TABLE_KEYS that the DB method knows at run time (_PURGE_COL of DEV-DB): a table it does not
     know yet (net_node_profile before feature/db d2e1894a) is left out instead of failing the whole purge;
   * net_port is never purged (small, unlimited);
+  * split tables (SPLIT): net_seen_day per source ({'AIS': .., '*': ..}) and net_pos_hist mobile/fixed
+    ({'mobile': .., '*': ..}). The dict goes out only if the DB method can take it (_PURGE_SPLIT of DEV-DB,
+    feature/db 8aa19f28); else one epoch, the earlier of both (nothing is deleted too early), and the table is
+    left out when one part is 0 (never). Inside a dict 0 is cutoff 0: that part keeps everything;
   * net_station keeps pinned rows (user DB entries), that is the DB's part.
 """
 from cfg.net_inventory_cfg import normalize_net_inventory_cfg
@@ -30,6 +34,39 @@ TABLE_KEYS = {
     'net_event':    'keep_event_d',
 }
 
+# split table -> (column of the split, {key in the dict: config key}, config key of '*')
+SPLIT = {
+    'net_seen_day': ('src', {'AIS': 'keep_seen_ais_d'}, 'keep_seen_day_d'),
+    'net_pos_hist': ('mobile', {'mobile': 'keep_pos_mobile_d'}, 'keep_pos_hist_d'),
+}
+
+
+def _db_split():
+    """ {table: column} of the split purge of DEV-DB, None if the DB method only takes one epoch per table """
+    try:
+        from sql_db.db_net_inventory import _PURGE_SPLIT
+    except ImportError:
+        return None
+    return dict(_PURGE_SPLIT) if isinstance(_PURGE_SPLIT, dict) else None
+
+
+def _cutoff(now: int, days: int) -> int:
+    return now - max(days, MIN_KEEP_D) * DAY_S
+
+
+def _split_cutoff(norm: dict, now: int, table: str, split):
+    """ Cutoff of a split table: dict (DB can split), epoch (it can not), or None (keep everything) """
+    column, parts, rest_key = SPLIT[table]
+    keys = dict(parts, **{'*': rest_key})
+    days = {k: norm[ck] for k, ck in keys.items()}
+    if all(d <= 0 for d in days.values()):
+        return None
+    if split is not None and split.get(table) == column:
+        return {k: (_cutoff(now, d) if d > 0 else 0) for k, d in days.items()}
+    if any(d <= 0 for d in days.values()):
+        return None                     # one epoch can not keep one part forever: keep all
+    return _cutoff(now, max(days.values()))
+
 
 def _db_tables():
     """ Tables net_inventory_purge accepts, None if that is unknown (then the DB method checks itself) """
@@ -46,10 +83,18 @@ def purge_cutoffs(cfg, now) -> dict:
         return {}
     norm = normalize_net_inventory_cfg(cfg)
     known = _db_tables()
+    split = _db_split()
+    now = int(now)
     out = {}
     for table, key in TABLE_KEYS.items():
-        days = norm[key]
-        if days <= 0 or (known is not None and table not in known):
+        if known is not None and table not in known:
             continue
-        out[table] = int(now) - max(days, MIN_KEEP_D) * DAY_S
+        if table in SPLIT:
+            cut = _split_cutoff(norm, now, table, split)
+            if cut is not None:
+                out[table] = cut
+            continue
+        days = norm[key]
+        if days > 0:
+            out[table] = _cutoff(now, days)
     return out

@@ -123,7 +123,7 @@ class DefaultStat(object):
         """ SABM (modulo 8) / SABME (128) in a connected state (S5-S16): the peer resets the link (AX.25 2.2,
             Linux). One UA, counters 0, unacknowledged data again, peer busy and REJ cleared: S5, or S8 while we
             are busy ourselves (RNR after the UA). See AX25Conn.link_reset_by_peer. """
-        self._ax25conn.link_reset_by_peer(modulo)
+        self._ax25conn.link_reset_by_peer(modulo, self._pf)
         new_state = 8 if self._ax25conn.is_RNR else 5
         if new_state != self.stat_index:
             self._change_state(new_state)
@@ -136,10 +136,8 @@ class DefaultStat(object):
 
     def _rx_DISC(self):
         """UA, wenn der DISC-Block ohne Poll empfangen wurde."""
-        if self._cmd:
-            self._ax25conn.send_UA()
-        elif not self._pf:
-            self._ax25conn.send_UA()
+        if self._cmd or not self._pf:
+            self._ax25conn.send_UA(self._pf)
         self.S1_end_connection()
 
     def _rx_UA(self):
@@ -211,7 +209,9 @@ class DefaultStat(object):
                     self._t1_fail()
                 else:
                     self._diag_t1(diag, t1)
-            if time.time() > self._ax25conn.t3:
+            if time.time() > self._ax25conn.t3 and not getattr(self, '_left', False):
+                # R41: not when T1 just changed the state (its poll already went out; before, a T1 poll and a
+                # T3 poll went out in the same tick). The new state sees T3 at its next cron
                 self._t3_fail()
         self._state_cron()  # State Cronex
         """
@@ -263,6 +263,26 @@ class DefaultStat(object):
     def _delUNACK(self):
         return self._ax25conn.delUNACK()
 
+    def _t1_recovery(self, final_state: int) -> bool:
+        """ AX.25 2.2, T1 expiry in the information transfer state with frames outstanding: transmit enquiry
+            (RR, or RNR while we are busy ourselves, command with P = 1), RC + 1, T1 again, timer recovery
+            (S7 / S11). The response with F = 1 tells by its N(R) what arrived; only the rest goes out again
+            (S7/S11 -> S5/S8 with T1 stopped: the next cron repeats from N(R)). Before (up to R40): at the first
+            T1 expiry all unacknowledged I frames went out again, then four times one, a poll only after that
+            (live capture 22.12.: peers that acknowledge late or only on a poll answered each copy with REJ).
+            T1 stopped (0, after an acknowledgement or a final) is no expiry: False, the caller repeats as before. """
+        conn = self._ax25conn
+        if not conn.t1 or not conn.tx_buf_unACK:
+            return False
+        if conn.is_RNR:
+            conn.send_RNR(pf_bit=True, cmd_bit=True)
+        else:
+            conn.send_RR(pf_bit=True, cmd_bit=True)
+        conn.n2 += 1
+        conn.set_T1()
+        self._change_state(final_state)
+        return True
+
 class S1Frei(DefaultStat):  # INIT RX
     """
     I mit |I ohne |RR mit |RR ohne|REJ mit|REJ ohne|RNR mit | RNR ohne| SABM    | DISC
@@ -305,7 +325,7 @@ class S1Frei(DefaultStat):  # INIT RX
             # the caller's link of a digi: channel and announcement when the digi joins it (accept_digi_rx)
             self._ax25conn.insert_new_connection()
             self._ax25conn.accept_connection()
-        self._ax25conn.send_UA()
+        self._ax25conn.send_UA(self._pf)
         self._change_state(5)
         if hasattr(self._ax25conn, 'xid_setup_apply'):
             self._ax25conn.xid_setup_apply()    # values of an XID before the link (B5), modulo 128 only
@@ -406,7 +426,7 @@ class S2Aufbau(DefaultStat):  # INIT TX
     def _rx_DISC(self):
         if self._own_reset():
             self._ax25conn._own_link_reset = False
-            self._ax25conn.send_UA()
+            self._ax25conn.send_UA(self._pf)
             self.S1_end_connection()
             return
         self._reject()
@@ -640,6 +660,8 @@ class S5Ready(DefaultStat):
     def _t1_fail(self):
         # TODO Move up
         if time.time() < self._ax25conn.t2:
+            return
+        if self._t1_recovery(7):      # R41: T1 ran out with frames outstanding: poll, S7 (AX.25 2.2)
             return
         if self._ax25conn.n2:
             # Nach 5 Versuchen
@@ -886,6 +908,8 @@ class S8SelfNotReady(DefaultStat):
 
     def _t1_fail(self):
         if time.time() > self._ax25conn.t2:
+            if self._t1_recovery(11):     # R41: poll with RNR (we are busy), S11 (AX.25 2.2 timer recovery)
+                return
             # Nach 5 Versuchen
             if self._ax25conn.n2:
                 if self._ax25conn.n2 > 4:

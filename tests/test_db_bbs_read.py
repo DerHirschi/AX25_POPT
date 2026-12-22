@@ -195,8 +195,9 @@ class TestWebMySQL(unittest.TestCase):
 
     def test_index_ddl(self):
         from sql_db import sql_str
-        self.assertEqual(len(sql_str.GROUP_INDEXES['bbs']), 2)
-        for table, name, sqlite_ddl, mysql_ddl in sql_str.GROUP_INDEXES['bbs']:
+        pmsin = [i for i in sql_str.GROUP_INDEXES['bbs'] if i[0] == 'pms_in_msg']
+        self.assertEqual(len(pmsin), 3)                                 # web pages (2) + held mails (R41)
+        for table, name, sqlite_ddl, mysql_ddl in pmsin:
             self.assertEqual(mysql_ddl, sqlite_ddl)
             self.assertNotIn('IF NOT EXISTS', mysql_ddl)
 

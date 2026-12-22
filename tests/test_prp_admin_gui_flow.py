@@ -40,7 +40,7 @@ def setup():
     a.prp._rights.get_prp_auto_login = lambda call: False      # Login per Knopf, wie im Fehlerbericht
     a.cli.get_own_stat_identy = lambda: get_station_id_obj(SYSOP)
     b.cli.get_own_stat_identy = lambda: get_station_id_obj(NODE)
-    a.cli.stat_identifier = None
+    a.cli.stat_identifier = get_station_id_obj(NODE)    # Connect-Text der Node: PRP-fähig vor dem Handshake
     b.cli.stat_identifier = None
     a.ch_index, b.ch_index = 1, 13
     mon_buf = {}

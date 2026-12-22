@@ -55,7 +55,12 @@ R2 = b'R:261201/0959Z @:MD3BBS.#CD.DEU.EU #:99 [FBB]'
 
 
 class TestDisplayBody(unittest.TestCase):
-    """ Same cases as DEV-BBS tests/test_bbs_display_body.py (d4fdf0cd) - the copy must not drift """
+    """ Same cases as DEV-BBS tests/test_bbs_display_body.py (d4fdf0cd) """
+    def test_is_the_bbs_function(self):
+        """ no copy any more: the web uses the function of the BBS itself """
+        from bbs import bbs_fnc
+        self.assertIs(display_body, bbs_fnc.display_body)
+
     def test_cases(self):
         self.assertEqual(display_body(b'Title\r\n' + R1, b'Hello\r\n'), b'Hello\r\n')
         self.assertEqual(display_body(b'whatever', 'Hi'), b'Hi')

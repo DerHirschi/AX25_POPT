@@ -3,6 +3,8 @@ Stationsliste im PRP-Admin. Gesteuert wird immer von einer Sysop-Station aus:
 - Sysop -> Node (MD2SAW CH 1 -> MD1TES CH 13 im selben PoPT): nur CH 1 (MD1TES) erscheint
 - Sysop <-> Sysop (Loopback MD2SAW > MD2SAW-1): beide Enden erscheinen
 - vor dem Handshake: Kennung aus dem Connect-Text; keine PoPT-Kennung -> nur bei eigener Sysop-Seite
+- R41 (Nutzerwunsch): nur PRP-fähige Verbindungen (Handshake oder PoPT-Kennung) auf den Benutzerkanälen
+  1 .. SERVICE_CH_START-1; Service-Kanäle nie
 Mit echten PRPremote-Instanzen (NET/ROM-L4-Sessions aus dem Phase-7-Test).
 """
 from types import SimpleNamespace
@@ -30,22 +32,32 @@ def _setup(own_a, own_b):
     b.cli.get_own_stat_identy = (lambda: get_station_id_obj(own_b)) if own_b else (lambda: None)
     a.cli.stat_identifier = None                 # Kennung der Gegenstation aus dem Connect-Text
     b.cli.stat_identifier = None
+    a.ch_index, b.ch_index = 1, 2                # beide auf Benutzerkanälen
     return a, b
+
+
+def _connect_idents(a, b, own_a, own_b):
+    """ Jede Seite kennt die Kennung der anderen aus dem Connect-Text (PRP-fähig vor dem Handshake) """
+    a.cli.stat_identifier = get_station_id_obj(own_b) if own_b else None
+    b.cli.stat_identifier = get_station_id_obj(own_a) if own_a else None
 
 
 def test_sysop_controls_node_only_controlled_station_listed():
     a, b = _setup(SYSOP, NODE)
+    _connect_idents(a, b, SYSOP, NODE)
     assert _listed([a, b]) == {str(a.uid)}
 
 
 def test_sysop_loopback_both_ends_listed():
     a, b = _setup(SYSOP, SYSOP)
+    _connect_idents(a, b, SYSOP, SYSOP)
     assert _listed([a, b]) == {str(a.uid), str(b.uid)}
 
 
 def test_incoming_sysop_side_listed_when_we_are_sysop():
     # Node ruft uns (Sysop) an: wir steuern trotzdem die Node
     a, b = _setup(NODE, SYSOP)
+    _connect_idents(a, b, NODE, SYSOP)
     assert _listed([a, b]) == {str(b.uid)}
 
 
@@ -66,8 +78,9 @@ def test_before_handshake_connect_identity_decides():
 def test_same_connection_uid_both_ends_listed():
     # Loopback: beide Verbindungen haben dieselbe Verbindungs-UID, die PRP-UIDs unterscheiden sich
     a, b = _setup(SYSOP, SYSOP)
+    _connect_idents(a, b, SYSOP, SYSOP)
     ca = SimpleNamespace(uid='MD1TES:MD2SAW-1', prp=a.prp, ch_index=1)
-    cb = SimpleNamespace(uid='MD1TES:MD2SAW-1', prp=b.prp, ch_index=13)
+    cb = SimpleNamespace(uid='MD1TES:MD2SAW-1', prp=b.prp, ch_index=3)
     assert str(a.prp.uid) != str(b.prp.uid)
     assert _listed([ca, cb]) == {str(a.prp.uid), str(b.prp.uid)}
 
@@ -128,6 +141,48 @@ def test_remote_monitor_packets_reach_admin_tab_for_incoming_side():
     aw.PRPAdminWindow.rem_mon_update(win, {'n': 4}, 'MD2SAW-1:MD1TES')   # keine Station gewählt
     assert got == [{'n': 1}]
 
+
+
+# == R41 Nutzerwunsch: nur PRP-fähige Stationen, nur Benutzerkanäle
+
+def test_service_channels_never_listed():
+    from cfg.constant import SERVICE_CH_START
+    a, b = _setup(SYSOP, SYSOP)
+    _connect_idents(a, b, SYSOP, SYSOP)
+    b.ch_index = SERVICE_CH_START                       # erster Service-Kanal
+    assert _listed([a, b]) == {str(a.uid)}
+    a.ch_index = SERVICE_CH_START - 1                   # letzter Benutzerkanal
+    assert _listed([a, b]) == {str(a.uid)}
+    a.ch_index = 0                                      # kein Kanal
+    assert _listed([a, b]) == set()
+
+
+def test_station_without_prp_not_listed():
+    """ wie im Bildschirmfoto: CH 7 / CH 12 sprechen kein PRP (keine PoPT-Kennung, kein Handshake) """
+    a, b = _setup(SYSOP, SYSOP)
+    a.cli.stat_identifier = get_station_id_obj('[FBB-7.0.11-AB1FHMRX$]')   # BBS, kein PoPT
+    assert _listed([a, b]) == set()
+
+
+def test_station_appears_when_prp_capable_and_goes_after_disconnect():
+    a, b = _setup(SYSOP, SYSOP)
+    assert _listed([a, b]) == set()                     # noch nichts erkannt
+    a.cli.stat_identifier = get_station_id_obj(SYSOP)   # Connect-Text kommt an
+    assert _listed([a, b]) == {str(a.uid)}
+    assert _listed([b]) == set()                        # Verbindung a getrennt
+
+
+def test_station_listed_after_handshake_without_connect_text():
+    a, b = _setup(SYSOP, SYSOP)
+    _handshake(a, b)
+    assert _listed([a, b]) == {str(a.uid), str(b.uid)}
+
+
+def test_helpers_fail_closed():
+    assert aw.user_channel(SimpleNamespace(ch_index='x')) is False
+    assert aw.user_channel(SimpleNamespace()) is False
+    bad = SimpleNamespace(cli=None)                     # kein PRP-Zustand, keine Kennung
+    assert aw.prp_capable(bad) is False
 
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402

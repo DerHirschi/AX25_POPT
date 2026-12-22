@@ -10,6 +10,7 @@ from .ax25Port import AX25Port, RX_POLL_S, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from .tnc_probe import TncProbe, serial_io, SILENT
+from .tx_confirm_port import TxConfirmPortMixin
 from cfg.logger_config import logger
 from fnc.os_fnc import is_linux, is_macos
 
@@ -20,6 +21,62 @@ _log_close_error = log_close_error      # kept name (tests, local use)
 
 KISS_SER_INIT_TIMEOUT = 0.4    # R29 review DEV-TNC: read timeout while the TNC answers (banner, KISS start);
                                # each readall() waits it once at the end. Afterwards reads use RX_POLL_S
+
+
+# R41-1 (DIREWOLF>TNC-11): these settings go to the running TNC without a port restart; the display keys are
+# taken over by the port manager (core.port_manager.PORT_DISPLAY_KEYS, same names)
+KISS_LIVE_KEYS = frozenset(('parm_kiss_TXD', 'parm_kiss_Pers', 'parm_kiss_Slot', 'parm_kiss_Tail',
+                            'parm_kiss_F_Duplex'))
+_DISPLAY_KEYS = frozenset(('parm_PortName', 'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg'))
+# the frame attributes of Kiss that hold these values (built by Kiss.__init__ from the port config)
+_KISS_PARAM_FRAMES = ('_txd_frame', '_pers_frame', '_slot_frame', '_tail_frame', '_duplex_frame')
+
+
+class _KissLiveParams:
+    """ R41-1: changed TXD / persistence / slot time / TX tail / full duplex reach the running TNC at once.
+        reconfigure() runs in the Tk thread (PortManager.apply_port_cfg contract): it only builds the new
+        parameter frames and swaps them in; the port thread sends them with its next _rx() round over the
+        open link. Running AX.25 links stay. A device restart sends the new frames anyway (set_kiss_parm). """
+    _kiss_params_due = False
+
+    def reconfigure(self, new_cfg: dict) -> str:
+        new_cfg = dict(new_cfg or {})
+        old_cfg = self._port_cfg or {}
+        if new_cfg.get('parm_PortTyp') != old_cfg.get('parm_PortTyp'):
+            return 'new_object'
+        changed = {key for key in set(old_cfg) | set(new_cfg) if old_cfg.get(key) != new_cfg.get(key)}
+        if not changed or not changed.issubset(KISS_LIVE_KEYS | _DISPLAY_KEYS):
+            return 'reopen'
+        if self.is_multi_ch_slave():
+            return 'reopen'             # the device belongs to the master: restart as before
+        protocol = self.tnc_protocol
+        if getattr(protocol, 'protocol_name', '') != 'KISS':
+            return 'reopen'
+        fresh = Kiss(new_cfg)           # clamps and escapes like at the start (G3), no I/O
+        for name in _KISS_PARAM_FRAMES:
+            setattr(protocol, name, getattr(fresh, name))
+        self._port_cfg = new_cfg
+        self._kiss_params_due = bool(changed & KISS_LIVE_KEYS)
+        logger.info(f"Port {self.port_id}: KISS parameters taken over live ({sorted(changed & KISS_LIVE_KEYS)})")
+        return 'live'
+
+    def _send_due_params(self):
+        """ port thread: the parameter frames after a live change (nothing while the device is away; the
+            restart sends them with set_kiss_parm) """
+        if not self._kiss_params_due or self.device is None or not self.device_is_running:
+            return
+        self._kiss_params_due = False
+        protocol = self.tnc_protocol
+        if not protocol.is_enabled:
+            return
+        data = protocol.set_all_parameter()     # b'' when parm_set_kiss_param is off
+        if not data:
+            return
+        try:
+            self._write_params(data)
+        except Exception as e:
+            raise AX25DeviceERROR(e, self)      # a device loss: the restart sends the values again
+        logger.debug(f"Port {self.port_id}: KISS parameters sent to the running TNC")
 
 
 class _KissStreamRx:
@@ -53,7 +110,7 @@ class _KissStreamRx:
         return None
 
 
-class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
+class KISSSerial(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
     tnc_info = None                 # PRIO 45a: tnc_probe.ProbeResult of the last open (parm_tnc_probe), memory only
 
     def __init__(self, port_id: int, popt_handler):
@@ -113,6 +170,7 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
                     self.device.timeout = RX_POLL_S     # pyserial reconfigures the open port: can fail too
                 except Exception as e:
                     self._init_step_failed('setting the read timeout', e)
+                self._txc_start()                       # R41 TX confirmation (off unless configured)
 
     def _tnc_probe(self, banner: str):
         """ PRIO 45a (off by default): which TNC, which mode (tnc_probe.py: never makes the TNC send a frame).
@@ -220,9 +278,13 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
             return False
         return True
 
+    def _write_params(self, data: bytes):
+        self.device.write(data)
+
     def set_kiss_parm(self):
         if self.tnc_protocol.protocol_name != 'KISS':
             return
+        self._kiss_params_due = False       # the (new) values go out here
         if self.tnc_protocol.is_enabled and self.device is not None:
             try:
                 self.device.write(self.tnc_protocol.set_all_parameter())
@@ -238,6 +300,8 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
         device = self.device
         if device is None:
             raise AX25DeviceERROR('no serial device', self)
+        self._send_due_params()
+        self._txc_deliver()
         try:
             # K6: read what is waiting (at least one byte, blocking up to RX_POLL_S)
             try:
@@ -256,6 +320,7 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
     def _tx_device(self, frame, tnc_channel=0):
         if self.device is None:
             raise AX25DeviceERROR('no serial device', self)
+        self._txc_note(frame, tnc_channel)
         try:
             self.device.write(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except Exception as e:
@@ -263,7 +328,7 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
             raise AX25DeviceERROR(e, self)
 
 
-class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
+class KissTCP(TxConfirmPortMixin, DeviceReopenMixin, _KissLiveParams, _KissStreamRx, AX25Port):
     def __init__(self, port_id: int, port_handler):
         super().__init__(port_id, port_handler)
         self.tnc_protocol = Kiss(self._port_cfg)
@@ -313,6 +378,7 @@ class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
                         except AX25DeviceFAIL:
                             self._close_handle(final=False)
                             raise
+                self._txc_start()                       # R41 TX confirmation (off unless configured)
 
     def _reset_rx(self):
         self._reset_kiss_rx()
@@ -347,9 +413,13 @@ class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
             return False
         return True
 
+    def _write_params(self, data: bytes):
+        self.device.sendall(data)
+
     def set_kiss_parm(self):
         if self.tnc_protocol.protocol_name != 'KISS':
             return
+        self._kiss_params_due = False       # the (new) values go out here
         if self.tnc_protocol.is_enabled and self.device is not None and self.device_is_running:
 
             try:
@@ -364,6 +434,8 @@ class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
         device = self.device
         if device is None:
             raise AX25DeviceERROR('no KISS TCP connection', self)
+        self._send_due_params()
+        self._txc_deliver()
         try:
             if not wait_readable(device):
                 return None             # nothing within RX_POLL_S: no device error, the loop sends now
@@ -382,6 +454,7 @@ class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
         device = self.device
         if device is None:
             raise AX25DeviceERROR('no KISS TCP connection', self)
+        self._txc_note(frame, tnc_channel)
         try:
             device.sendall(self.tnc_protocol.encode_tnc(frame.data_bytes, tnc_channel))
         except Exception as e:

@@ -848,7 +848,9 @@ class TestTelnetServer(unittest.TestCase):
         sec = MagicMock(active=True)
         sec.accept.return_value = sec.check_data.return_value = True
         sec.allow.return_value = sec.allow_tx.return_value = True
-        sec.call_state.side_effect = lambda port_id, call: 2 if call == 'MD1CAL' else 0
+        sec.is_active.return_value = True
+        # R41 S6: sec.call_match(port_id, call with SSID) -> (state, entry)
+        sec.call_match.side_effect = lambda port_id, call: (2, 'MD1CAL') if call.split('-')[0] == 'MD1CAL' else (0, '')
         sec.login_wait.return_value = sec.login_wait_ip.return_value = 0.0   # no brute force wait (T-a)
         self.port = FakePort()
         self.server = TelnetServer(self.port, user_db=FakeUserDB(), access_log=self.log,
@@ -862,7 +864,7 @@ class TestTelnetServer(unittest.TestCase):
         c.send(b'x\r\n')
         self.assertIsNotNone(c.read_until(b'Login incorrect.'))
         self.assertIn('login_fail:call_blocked', self.kinds())
-        sec.call_state.assert_any_call(9, 'MD1CAL')
+        sec.call_match.assert_any_call(9, 'MD1CAL-2')
         self.assertTrue(self.wait(lambda: any(call.args[2] == 'call_blocked' for call in sec.report.call_args_list)))
         self.assertEqual(self.port.sessions, [])
 

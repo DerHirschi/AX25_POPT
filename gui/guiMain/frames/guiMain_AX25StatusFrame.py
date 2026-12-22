@@ -6,6 +6,8 @@ from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
 from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
+from gui.guiMain.frames.ax25_details import DetailsPane, DETAILS_ENABLED_KEY
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from fnc.str_fnc import get_strTab
 
 
@@ -38,7 +40,13 @@ class AX25StatusFrame(ttk.Frame):
         self.ts_box_var         = tk.IntVar(self)
         self.ansi_var           = tk.IntVar(self)       # G8
         # ================================
+        # user 22.12.: protocol details fold out under the bar (closed by default, remembered)
+        gui_parm = POPT_CFG.load_guiPARM_main()
+        self.details_open = bool(gui_parm.get('gui_parm_ax25_details_open', False))
+        # user 22.12.: the extended bar is optional - off = the bar as before (no arrow, no details)
+        self.details_enabled = bool(gui_parm.get(DETAILS_ENABLED_KEY, True))
         self._init_ax25status_frame()
+        self._init_details()
         compact(self)                   # GUI-79 (a): no vertical padding
         self.apply_size()
         self.bind('<Configure>', self._on_size_room, add='+')
@@ -63,9 +71,56 @@ class AX25StatusFrame(ttk.Frame):
         self._size_job = self.after(300, refit)
 
     # ===========================================
+    def _tr(self, key):
+        return get_strTab(key, POPT_CFG.get_guiCFG_language())
+
+    def _label_fg(self):
+        fg, _bg = self._get_colorMap()
+        return 'grey65' if fg.lower() in ('#ffffff', 'white') else 'grey35'
+
+    def _init_details(self):
+        fg, bg = self._get_colorMap()
+        self._details = DetailsPane(self, self._tr, fg, bg, self._label_fg())
+        self._details_arrow.bind('<Button-1>', lambda _e: self.toggle_details())
+        Tooltip(self._details_arrow, self._tr('gtab_ax25d_tip'))
+        self._place_details()
+
+    def _place_details(self):
+        self._details_arrow.configure(text='\u25be' if self.details_open else '\u25b8')     # down / right
+        if not self.details_enabled:
+            self._details_arrow.pack_forget()
+            self._details.pack_forget()
+            return
+        if not self._details_arrow.winfo_manager():
+            first = self._details_arrow.master.pack_slaves()
+            if first:
+                self._details_arrow.pack(side='left', before=first[0])
+            else:
+                self._details_arrow.pack(side='left')
+        if self.details_open:
+            self._details.pack(side='top', fill='x', expand=False)
+            self._details.show(self._gui_root.get_conn(self._gui_root.channel_index))
+        else:
+            self._details.pack_forget()
+
+    def set_details_enabled(self, on: bool):
+        """ settings / Global tab: offer the extended bar (arrow + details) or show the bar as before """
+        self.details_enabled = bool(on)
+        self._place_details()
+
+    def toggle_details(self):
+        """ the arrow: open or close the protocol details (saved with the window, guiMain._save_GUIvars) """
+        self.details_open = not self.details_open
+        self._place_details()
+
+    # ===========================================
     def _init_ax25status_frame(self):
         statusBa_frame = ttk.Frame(self, height=18)
         statusBa_frame.pack(expand=False, fill='x')
+        fg0, bg0 = self._get_colorMap()
+        self._details_arrow = tk.Label(statusBa_frame, text='\u25b8', font=(FONT_STAT_BAR, STAT_BAR_SIZE),
+                                       bg=bg0, fg=fg0, padx=3, cursor='hand2')
+        self._details_arrow.pack(side='left')
 
         name_f      = ttk.Frame(statusBa_frame, width=60)
         stat_f      = ttk.Frame(statusBa_frame, width=40)
@@ -196,27 +251,30 @@ class AX25StatusFrame(ttk.Frame):
                                        highlightthickness=0,
                                        )
         self.ansi_box.pack(side='left', anchor='w')
-        # TODO Checkbox Time Stamp
-        """
-        self._ts_box_box = ttk.Checkbutton(ts_f,
-                                       text="T-S",
-                                       #font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                       #bg=bg,
-                                       #borderwidth=0,
-                                       #activebackground=bg,
-                                       onvalue=1, offvalue=0,
-                                       #foreground=fg,
-                                       variable=self._ts_box_var,
-                                       command=self._chk_timestamp,
-                                       state='disabled'
-                                       )
-        # self._ts_box_box.pack(side='left', anchor='w') # TODO
-        """
+        # Checkbox time stamps in the QSO window (per channel; the dead 'T-S' box of before, sketch 22.12.)
+        self.ts_box = tk.Checkbutton(rx_beep_f,
+                                     text=get_strTab('gtab_ts', POPT_CFG.get_guiCFG_language()),
+                                     bg=bg,
+                                     font=(FONT_STAT_BAR, STAT_BAR_SIZE),
+                                     activebackground=bg,
+                                     background=bg,
+                                     borderwidth=0,
+                                     onvalue=1, offvalue=0,
+                                     foreground=fg,
+                                     variable=self.ts_box_var,
+                                     command=self._chk_timestamp,
+                                     border=False,
+                                     relief="flat",
+                                     highlightthickness=0,
+                                     )
+        self.ts_box.pack(side='left', anchor='w')
 
     # ===========================================
     def update_status_bar(self):
         ret = False
         station = self._gui_root.get_conn(self._gui_root.channel_index)
+        if self.details_enabled and self.details_open:
+            self._details.show(station)
         fg, bg = self._get_colorMap()
         if station is not None:
             from_call = str(station.my_call_str)
@@ -320,6 +378,18 @@ class AX25StatusFrame(ttk.Frame):
         qso_frame = getattr(self._gui_root, 'qso_frame', None)
         if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
             qso_frame.reset_ansi(self._gui_root.channel_index)       # no half sequence from before
+
+    # ===========================================
+    def _chk_timestamp(self):
+        """ time stamps before the QSO lines of this channel (not on the monitor channel 0) """
+        ch_vars = self._gui_root.get_ch_var()
+        if not self._gui_root.channel_index:
+            self.ts_box_var.set(0)
+            return
+        ch_vars.timestamp_opt = bool(self.ts_box_var.get())
+        qso_frame = getattr(self._gui_root, 'qso_frame', None)
+        if ch_vars.timestamp_opt and qso_frame is not None and hasattr(qso_frame, 'stamper'):
+            qso_frame.stamper.reset(self._gui_root.channel_index)
 
     # ===========================================
     def _chk_rx_beep(self):

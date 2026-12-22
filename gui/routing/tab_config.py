@@ -32,6 +32,7 @@ from gui.routing import param_tips as pt
 
 # (key, string key); TNN PARMS number in the text
 WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
+WRAP_LIMIT = 160           # px: IP > kernel and limits; 49 px too wide in RU/UK/ES with 10 % wider fonts (R40)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
     ('l3_max_lt', 'rt_par_l3_max_lt'),
@@ -48,12 +49,18 @@ PARAMS = [
     ('test_ssid', 'rt_par_test_ssid'),
     ('autoipr', 'rt_par_autoipr'),
     ('max_nodes', 'rt_par_max_nodes'),
+]
+# PoPT-own parameters: a box of their own under the status beacon (NR-F1 R41: 22 rows were 53 px too high)
+PARAMS_POPT = [
     ('cir_hang', 'rt_par_cir_hang'),
     ('link_fault', 'rt_par_link_fault'),
     ('link_sabm', 'rt_par_link_sabm'),
     ('link_tries_fast', 'rt_par_link_tries_fast'),
     ('link_pause_max', 'rt_par_link_pause_max'),
+    ('l4_l2_queue', 'rt_par_l4_l2_queue'),
+    ('l4_irtt', 'rt_par_l4_irtt'),
 ]
+PARAMS = PARAMS + PARAMS_POPT
 LINK_COLUMNS = [
     ('call', 'rt_col_alias_call', 130), ('typ', 'rt_col_type', 40, tk.CENTER), ('port', 'rt_col_port', 45, tk.CENTER),
     ('digis', 'Digis', 100), ('axip', 'AXIP', 160), ('hidden', 'rt_col_hidden', 55, tk.CENTER),
@@ -201,23 +208,29 @@ class ConfigTab(ttk.Frame):
 
     def _build_params(self, frame):
         s = self._getTabStr
-        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
-        box.grid(row=0, column=0, sticky='nw', padx=4, pady=4)
         self._params = {}
-        half = len(PARAMS)      # one column group, the status beacon beside it (B-0400, fit check 22.12.)
-        for index, (key, text_key) in enumerate(PARAMS):
+        # one column group each, the status beacon beside the TNN ones (B-0400, fit check 22.12.)
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
+        box.grid(row=0, column=0, rowspan=2, sticky='nw', padx=4, pady=4)
+        self._param_rows(box, [p for p in PARAMS if p not in PARAMS_POPT])
+        box = ttk.LabelFrame(frame, text=s('rt_cfg_params_popt'), padding=6)
+        box.grid(row=1, column=1, sticky='nw', padx=4, pady=4)
+        self._param_rows(box, PARAMS_POPT)
+        self._build_beacon(frame)
+
+    def _param_rows(self, box, params):
+        s = self._getTabStr
+        for row, (key, text_key) in enumerate(params):
             low, high = PARAM_LIMITS[key]
-            row, col = index % half, 3 * (index // half)
             label = ttk.Label(box, text=s(text_key), wraplength=WRAP_PARAM, justify=tk.LEFT)
-            label.grid(row=row, column=col, sticky='w', padx=(2 if not col else 12, 2), pady=1)
+            label.grid(row=row, column=0, sticky='w', padx=(2, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
-            spin.grid(row=row, column=col + 1, padx=4)
-            ttk.Label(box, text=f'{low}…{high}').grid(row=row, column=col + 2, sticky='w')
+            spin.grid(row=row, column=1, padx=4)
+            ttk.Label(box, text=f'{low}…{high}').grid(row=row, column=2, sticky='w')
             param_tip(pt.param_key(key), label, spin)
             self._params[key] = var
-        self._build_beacon(frame)
 
     def _build_beacon(self, frame):
         """Status beacon (like TNN Statusbake): interval and the radio ports it goes out on."""
@@ -315,12 +328,18 @@ class ConfigTab(ttk.Frame):
         kernel = ttk.LabelFrame(right, text=s('rt_ip_kernel'), padding=4)
         kernel.pack(fill=tk.X)
         self._k_enabled = tk.BooleanVar(self)
-        k_on = ttk.Checkbutton(kernel, text=s('rt_chk_kernel_on'), variable=self._k_enabled, command=self._mark)
-        k_on.grid(row=0, column=0, columnspan=2, sticky='w')
-        param_tip(pt.ip_kernel_key('enabled'), k_on)
+        # the text wraps beside the box (a ttk.Checkbutton cannot wrap): it was 32 px too wide in UK/ES, R40
+        k_row = ttk.Frame(kernel)
+        k_row.grid(row=0, column=0, columnspan=2, sticky='w')
+        k_on = ttk.Checkbutton(k_row, variable=self._k_enabled, command=self._mark)
+        k_on.pack(side=tk.LEFT)
+        k_text = ttk.Label(k_row, text=s('rt_chk_kernel_on'), wraplength=WRAP_LIMIT, justify=tk.LEFT)
+        k_text.pack(side=tk.LEFT)
+        k_text.bind('<Button-1>', lambda _e: k_on.invoke())
+        param_tip(pt.ip_kernel_key('enabled'), k_on, k_text)
         self._k_dev, self._k_ip = tk.StringVar(self), tk.StringVar(self)
         for row, (key, text_key, var, width) in enumerate((('dev', 'rt_lbl_kernel_dev', self._k_dev, 10),
-                                                           ('ip', 'rt_lbl_kernel_ip', self._k_ip, 18)), start=1):
+                                                           ('ip', 'rt_lbl_kernel_ip', self._k_ip, 16)), start=1):
             label = ttk.Label(kernel, text=s(text_key))
             label.grid(row=row, column=0, sticky='w')
             entry = ttk.Entry(kernel, textvariable=var, width=width)
@@ -337,7 +356,7 @@ class ConfigTab(ttk.Frame):
         self._limits = {}
         for row, key in enumerate(LIMITS_RANGE):
             low, high = LIMITS_RANGE[key]
-            label = ttk.Label(limits, text=s(f'rt_lim_{key}'))
+            label = ttk.Label(limits, text=s(f'rt_lim_{key}'), wraplength=WRAP_LIMIT, justify=tk.LEFT)
             label.grid(row=row, column=0, sticky='w')
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())

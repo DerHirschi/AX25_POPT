@@ -293,30 +293,54 @@ class TelnetSecurity:
 
     def call_block_state(self, call: str) -> int:
         """ Call block list of this port: 0 free, 1 ignore, 2 reject. With the security system its
-        call_state() (timed blocks included), else the port's block list in POPT_CFG. Any thread. """
-        call = str(call or '').upper().split('-')[0]
+        call_match() (R41 S6: exact base call or a pattern like 'MD2*' / '*-15', timed blocks included; call with
+        SSID), else the port's block list in POPT_CFG (exact base calls only, SECURITY>TELNET-17). Any thread. """
+        return self._call_match(call)[0]
+
+    def _call_match(self, call: str) -> tuple:
+        """ (state, entry); entry = the exact base call or the pattern that blocks, '' if none. """
+        full = str(call or '').strip().upper()
+        call = full.split('-')[0]
         sec = self._sec()
+        if sec is not None and hasattr(sec, 'call_match'):
+            # never raises by contract; if it does anyway: None -> 0 "not blocked", same decision as call_state
+            # below (SECURITY>TELNET-2 b). Own calls are never hit by a pattern (done by call_match).
+            res = self._call('call_match', self.port_id, full)
+            try:
+                state, entry = res
+                return int(state or 0), str(entry or '')
+            except (TypeError, ValueError) as ex:
+                if res is not None:
+                    log_throttled(logger, logging.WARNING, ('telnet_sec_call_match', type(ex).__name__),
+                                  f'Telnet security: call_match: bad value: {ex}')
+                return 0, ''
         if sec is not None and hasattr(sec, 'call_state'):
             # call_state raising -> None -> 0 "not blocked" on purpose (DEV-Security decision, SECURITY>TELNET-2 b,
             # same as S1 in the security core): 2 for all would refuse every call on a program error, and the
             # call block is no login gate (login has password/FailLock). Logged (throttled) in _call.
-            state = self._call('call_state', self.port_id, call)
-            return int(state or 0)
+            state = int(self._call('call_state', self.port_id, call) or 0)
+            return state, (call if state else '')
         try:
             from cfg.popt_config import POPT_CFG
-            return int(POPT_CFG.get_block_list_by_id(self.port_id).get(call, 0) or 0)
+            state = int(POPT_CFG.get_block_list_by_id(self.port_id).get(call, 0) or 0)
+            return state, (call if state else '')
         except Exception as ex:
             # open on purpose like call_state (SECURITY>TELNET-2 b): 2 for all would refuse every call on a
             # program error; the call block is no login gate (password/FailLock are)
             log_throttled(logger, logging.WARNING, ('telnet_sec_blocklist', type(ex).__name__),
                           f'Telnet security: block list: {ex}')
-            return 0
+            return 0, ''
 
     # ------------------------------------------------------------------ events
     def call_blocked(self, ip: str, call: str):
-        """ Login of a call on the block list (statistics, like ax25Port 'call_blocked'). """
+        """ Login of a call on the block list (statistics, like ax25Port 'call_blocked'). A hit of a pattern counts at
+        the pattern entry (detail pattern=, R41 S6). """
+        detail = {}
+        entry = self._call_match(call)[1]
+        if '*' in entry or '?' in entry:
+            detail['pattern'] = entry
         self._call('report', SERVICE, ip, 'call_blocked', port_id=self.port_id, call=str(call or ''),
-                   action='reject')
+                   action='reject', **detail)
 
     def login_fail(self, ip: str, call: str, reason: str, attempt: int = 0) -> bool:
         """ True if the own FailLock locked the IP now (only without security system). """

@@ -37,7 +37,7 @@ authors of other software know what to expect. The base protocol is foreign and 
 | L4 | Own I and S frames on a modulo-128 link | AX.25 2.2 does not use bit 0x40 of the source SSID byte for this | Clears bit 0x40 in the source SSID byte | TNN evaluates this bit per frame (extended-sequence-number note commonly used by TNN); with it cleared, TNN reads PoPT's frames as modulo 128 | `ax25dec_enc.py` (`RBIT_EAX`, reserved bits) |
 | L5 | XID parameter PI 2 (classes of procedures) | The example in the specification shows `00 20` | Sends `21 00`, as Dire Wolf does. PI 3 follows the specification example `86 A8 02` | The `00 20` example is a known misprint (ABM bit missing, bytes swapped) | `ax25_xid.py` |
 | L6 | XID rejected by the peer (FRMR or DM) | Nothing specified beyond falling back to 2.0 values | Keeps the link with 2.0 values and remembers the rejection per callsign; that station gets no further XID | TNN EAX stations answer XID with FRMR. TNN cannot recognise PoPT in advance, so the first XID goes out once | `ax25Connection.py` (XID negotiation), `eax_config.py` (peer memory) |
-| L7 | UA in answer to SABM/SABME | F equals the P bit of the SABM | UA always carries F = 1. **Known, open.** | Practically a SABM almost always has P = 1 | `ax25Connection.py` `AX25Conn.send_UA`, called from `ax25_L3_StateTab.py` |
+| L7 | UA in answer to SABM/SABME/DISC | F equals the P bit of the command | Fixed in round 41: F = P. Up to round 40 UA always carried F = 1 | – | `ax25Connection.py` `AX25Conn.send_UA` |
 | L8 | DAMA master port | – | EAX.25 is always `off` on a DAMA master port | With modulo 128 both reserved bits of the SSID byte would be cleared and the DAMA mark would be lost (see section 4) | `eax_config.py` (`dama_master_wanted`) |
 
 Not a deviation: on connection setup (link free) PoPT answers an SABME with DM when `eax_mode` is `off`, as the
@@ -46,6 +46,46 @@ specification says.
 Not a deviation (since round 40): a DM on an established link (all connected states, also waiting for a final or
 busy) ends the link without a DISC of PoPT's own, as the AX.25 2.2 SDL says. Before, PoPT sent a DISC first, which
 the peer answered with another DM. A TNN capture showed a peer that ends its links with DM every few minutes.
+
+**T1 and its expiry (round 41).** A live capture of an FBB forward (22.12.) showed PoPT repeating I frames and DISC
+every 0.2–0.4 s while the peer acknowledged after its T2 (1.5–3 s), and a peer that acknowledges only on a poll
+answering every repeated I frame with REJ.
+- *Lower limit of T1.* PoPT computes T1 as 3 × the estimated round trip (air time of a block plus answer, larger
+  per digi; on AXIP the measured round trip). T1 is never shorter than the port key `parm_T1_min` (ms, default
+  3000 = the initial T1 of AX.25 2.2, range 500–30000), on every port type (before: AXIP only, 1.5 s). From the
+  4th try on T1 grows with the retry count as before. The same T1 paces SABM and DISC repeats. XID announces it.
+- *Expiry with frames outstanding* follows the AX.25 2.2 SDL "timer recovery": PoPT sends RR (RNR while busy)
+  as command with P = 1, counts the try and waits for the response with F = 1 (S7 / S11). With F = 1 PoPT takes
+  N(R) as acknowledgement and sends again only the frames from N(R) on. Further expiries poll again; after N2
+  tries the link is reset (SABM) as before. PoPT polls at most N2 + 1 times (2.2: N2), as every retry count of
+  PoPT ends at n2 > N2. Up to round 40 PoPT sent all outstanding I frames again at the first
+  expiry, then one at a time four times, and polled only after that. REJ and SREJ are handled as before.
+- *Not changed in round 41:* an RR in S5 stops T1 also when it acknowledges only part of the frames; the next
+  cron sends the rest again at once (Testwache AX-D2). Together with it REJ repeats only one frame (AX-S4); the
+  rest follows through that early repeat. Both are to change together (open, AX.25 2.2: T1 restarted, REJ
+  repeats all from N(R)).
+- *T1 and T3 in the same tick.* When T1 has just polled and changed the state, the T3 check of that tick is left
+  out: one poll, not two (up to round 40 also in S6 and S14–S16).
+- Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
+  (S5, S8), `DefaultStat.cron`. Tests: `tests/test_ax25_fbb_live_2212.py` (replay of the
+  capture).
+
+**TX confirmation (round 41, stage 1).** Interface for the port (DEV-TNC) and the source (DEV-Direwolf, spec
+`doc/protokolle/TX_BESTAETIGUNG.md`): `AX25Conn.on_frame_transmitted(frame_id, t_end, source)`, once per written frame
+(`frame.tx_frame_id`, set by the port; the port marks each frame of a link with `frame.tx_conn`). `source` 'ptt':
+`t_end` is the real end of transmission (time.time() base). Then T1 counts from there: t_end + 3 x the smoothed
+answer time measured from the end of transmission (Karn: no sample from a frame sent more than once; no sample
+from an acknowledgement after our poll, as AX.25 2.2 takes SRT only with RC = 0; one sample per acknowledgement,
+from the newest frame it covers; before the first sample the duration set_T1 computed), with the retry growth of set_T1, never below `parm_T1_min` or the EAX
+block. Only the frame that started T1 last (the newest queued I frame or command with P) moves it, only while T1
+runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Off by default (`parm_tx_confirm`
+'off', port side); radio behaviour changes only when a port switches it on. Tests: `tests/test_ax25_tx_confirm_r41.py`.
+
+**Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
+station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);
+every frame would pass that digi twice. An incoming link with such a path is accepted (the peer chose it) with one
+warning in the log. As digipeater PoPT repeats such a frame once per entry, as the path asks. Tests:
+`tests/test_ax25_path_dup_digi_r41.py`.
 
 **Link reset (round 27), in detail:** on SABM or SABME on an existing link PoPT resets the link in every connected
 state. It sends UA, sets V(S) and V(R) to 0 and sets the modulus by the frame type (SABM: 8, SABME: 128). Then L2
