@@ -319,6 +319,18 @@ def transport_hint(form: dict):
     return 'up', 't2e_hint_serial'
 
 
+def live_device(port) -> tuple:
+    """ L15 (gap audit r42 part 2): (device the client opens, what is wrong) of the running port; ('', '') none.
+        Tk-free. The pty name /dev/pts/N changes with every start and stood only in the log. """
+    transport = getattr(port, 'transport', None)
+    if transport is None:
+        return '', ''
+    try:
+        return str(transport.device_name() or ''), str(getattr(transport, 'problem', '') or '')
+    except Exception:      # a half torn down transport: show nothing, the settings window must open
+        return '', ''
+
+
 def kiss_hint(form: dict):
     return ('wait', 't2e_hint_bridge') if form.get('kiss_mode') == 'bridge' else ('up', 't2e_hint_virtual')
 

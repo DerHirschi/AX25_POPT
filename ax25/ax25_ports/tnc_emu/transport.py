@@ -138,6 +138,8 @@ class BaseTransport:
         self.connected = False
         self.peer = ''
         self.on_client = None
+        self.on_notice = None       # L14/L15: callable(text key, *args): an event the sysop must see (the port)
+        self.problem = ''           # L15: what is wrong right now, for the port settings ('' nothing)
         self.rx_bytes = 0
         self.tx_bytes = 0
         self.last_rx = 0.0          # time.monotonic() of the last received bytes
@@ -157,6 +159,17 @@ class BaseTransport:
                     f'{"connected" if connected else "disconnected"} {shown}')
         if self.on_client:
             self.on_client(connected, peer)
+
+    def _notice(self, key: str, *args):
+        if self.on_notice is not None:
+            try:
+                self.on_notice(key, *args)
+            except Exception as ex:
+                logger.error(f'Port {self.port_id}: TNC2-EMU {self.kind}: notice {key} failed: {ex!r}')
+
+    def device_name(self) -> str:
+        """ L15: the device the client program opens ('' none / not open), for the port settings """
+        return ''
 
     def open(self):
         raise NotImplementedError
@@ -445,9 +458,17 @@ class PtyTransport(BaseTransport):
         except OSError as ex:
             raise TransportError(f'PTY: {ex}')
         self.master = master
+        self.problem = ''
         logger.info(f'Port {self.port_id}: TNC2-EMU pty: {self.slave_name}')
         if self.link:
             self._make_link()
+        # L15 (gap audit r42 part 2): the name changes with every open, before it stood only in the log
+        self._notice('t2e_sysmsg_pty_ready', self.slave_name, self.link if self._link_made else '-')
+
+    def device_name(self) -> str:
+        if self.master is None or not self.slave_name:
+            return ''
+        return f'{self.slave_name} ({self.link})' if self._link_made else self.slave_name
 
     def _make_link(self):
         link = self.link
@@ -456,6 +477,7 @@ class PtyTransport(BaseTransport):
                 os.unlink(link)
             elif os.path.exists(link):
                 logger.error(f'Port {self.port_id}: TNC2-EMU pty: {link} exists and is no link, not replaced')
+                self._link_failed(link, 'exists and is no link')
                 return
             folder = os.path.dirname(link)
             if folder:
@@ -464,6 +486,12 @@ class PtyTransport(BaseTransport):
             self._link_made = True
         except OSError as ex:
             logger.error(f'Port {self.port_id}: TNC2-EMU pty: link {link} not made: {ex}')
+            self._link_failed(link, ex.strerror or str(ex))
+
+    def _link_failed(self, link: str, why: str):
+        """ L15: the client program configured for the link finds nothing """
+        self.problem = f'{link}: {why}'
+        self._notice('t2e_sysmsg_pty_link_failed', link, why, self.slave_name)
 
     def close(self):
         if self._link_made:
@@ -615,11 +643,15 @@ class SerialTransport(BaseTransport):
                     log_throttled(logger, logging.WARNING, ('t2e_serial_open', self.port_id, self.device),
                                   f'Port {self.port_id}: TNC2-EMU serial {self.device}: open failed '
                                   f'(attempt {self._open_fails}), next try in {SER_REOPEN:g} s: {ex}')
+                    # L15 (gap audit r42 part 2): the port looks running, the client gets nothing
+                    self.problem = f'{self.device}: {ex}'
+                    self._notice('t2e_sysmsg_ser_open_failed', self.device, SER_REOPEN)
                 else:
                     if getattr(self, '_open_fails', 0):
                         logger.info(f'Port {self.port_id}: TNC2-EMU serial {self.device}: open again after '
                                     f'{self._open_fails} failed attempt(s)')
                     self._open_fails = 0
+                    self.problem = ''
                     self._set_client(True, self.device)
             time.sleep(timeout)
             return b''

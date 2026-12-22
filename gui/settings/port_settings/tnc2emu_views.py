@@ -28,12 +28,13 @@ FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port
 
 class Tnc2EmuView:
     def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None,
-                 tnc_parent=None):
+                 tnc_parent=None, live=('', '')):
         """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it.
         tnc_parent: frame of its own inner tab for the TNC group (user 22.12., settings without scroll bars) """
         self._form = form
         self._get = get_text
         self._on_change = on_change
+        self._live = tuple(live or ('', ''))     # L15: (device of the running port, problem)
         self._vars = {}
         self._choice_maps = {}
         self.frame = ttk.Frame(parent)
@@ -109,6 +110,15 @@ class Tnc2EmuView:
         self._tr_frames = {'tcp': tcp, 'pty': pty, 'serial': ser}
         self._transport_hint = ttk.Label(frame, wraplength=460, justify='left')
         self._transport_hint.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 2))
+        device, problem = self._live
+        if device or problem:
+            # L15: what the running port really uses (the pty name changes with every start) and what fails
+            live = ttk.Label(frame, wraplength=460, justify='left')
+            live.grid(row=3, column=0, columnspan=4, sticky='w', pady=(0, 2))
+            if problem:
+                show_state(live, 'down', self._get('t2e_live_problem').format(problem))
+            else:
+                show_state(live, 'up', self._get('t2e_live_device').format(device))
         return frame
 
     def _build_tnc(self, parent, radio_choices):

@@ -1588,6 +1588,85 @@ _GAPS = {
         'Порт {}: авто-KISS отправлен, но TNC не перешёл в KISS. Пакеты не придут.',
         'Порт {}: авто-KISS надіслано, але TNC не перейшов у KISS. Пакети не надходитимуть.',
         'Puerto {}: auto KISS enviado, pero el TNC no pasó a KISS. No llegarán paquetes.'),
+    't2e_sysmsg_pty_ready': (
+        'Port {}: TNC2-EMU-Gerät für das Client-Programm: {} (Link: {}).',
+        'Port {}: TNC2-EMU device for the client program: {} (link: {}).',
+        'Poort {}: TNC2-EMU-apparaat voor het clientprogramma: {} (link: {}).',
+        'Port {} : périphérique TNC2-EMU pour le programme client : {} (lien : {}).',
+        'Port {}: zařízení TNC2-EMU pro klientský program: {} (odkaz: {}).',
+        'Port {}: urządzenie TNC2-EMU dla programu klienta: {} (dowiązanie: {}).',
+        'Porta {}: dispositivo TNC2-EMU para o programa cliente: {} (ligação: {}).',
+        'Porta {}: dispositivo TNC2-EMU per il programma client: {} (link: {}).',
+        'Порт {}: устройство TNC2-EMU для клиентской программы: {} (ссылка: {}).',
+        'Порт {}: пристрій TNC2-EMU для клієнтської програми: {} (посилання: {}).',
+        'Puerto {}: dispositivo TNC2-EMU para el programa cliente: {} (enlace: {}).'),
+    't2e_sysmsg_pty_link_failed': (
+        'Port {}: TNC2-EMU-Link {} nicht angelegt ({}). Das Client-Programm muss {} öffnen oder der Link '
+        'in den Port-Einstellungen geändert werden.',
+        'Port {}: TNC2-EMU link {} not made ({}). The client program must open {}, or change the link in the '
+        'port settings.',
+        'Poort {}: TNC2-EMU-link {} niet aangemaakt ({}). Het clientprogramma moet {} openen, of wijzig de link '
+        'in de poortinstellingen.',
+        'Port {} : lien TNC2-EMU {} non créé ({}). Le programme client doit ouvrir {}, ou modifiez le lien dans '
+        'les réglages du port.',
+        'Port {}: odkaz TNC2-EMU {} nevytvořen ({}). Klientský program musí otevřít {}, nebo změňte odkaz v '
+        'nastavení portu.',
+        'Port {}: dowiązanie TNC2-EMU {} nie utworzone ({}). Program klienta musi otworzyć {} albo zmień '
+        'dowiązanie w ustawieniach portu.',
+        'Porta {}: ligação TNC2-EMU {} não criada ({}). O programa cliente tem de abrir {}, ou altere a ligação '
+        'nas definições da porta.',
+        'Porta {}: link TNC2-EMU {} non creato ({}). Il programma client deve aprire {}, oppure cambiare il link '
+        'nelle impostazioni della porta.',
+        'Порт {}: ссылка TNC2-EMU {} не создана ({}). Клиентская программа должна открыть {}, или измените '
+        'ссылку в настройках порта.',
+        'Порт {}: посилання TNC2-EMU {} не створено ({}). Клієнтська програма має відкрити {}, або змініть '
+        'посилання в налаштуваннях порту.',
+        'Puerto {}: enlace TNC2-EMU {} no creado ({}). El programa cliente debe abrir {}, o cambie el enlace en '
+        'los ajustes del puerto.'),
+    't2e_sysmsg_ser_open_failed': (
+        'Port {}: TNC2-EMU kann {} nicht öffnen, das Client-Programm bekommt keine Verbindung. Neuer Versuch '
+        'alle {:g} s.',
+        'Port {}: TNC2-EMU cannot open {}, the client program gets no connection. Next try every {:g} s.',
+        'Poort {}: TNC2-EMU kan {} niet openen, het clientprogramma krijgt geen verbinding. Nieuwe poging elke '
+        '{:g} s.',
+        'Port {} : TNC2-EMU ne peut pas ouvrir {}, le programme client n\'obtient pas de connexion. Nouvel essai '
+        'toutes les {:g} s.',
+        'Port {}: TNC2-EMU nemůže otevřít {}, klientský program nedostane spojení. Nový pokus každých {:g} s.',
+        'Port {}: TNC2-EMU nie może otworzyć {}, program klienta nie dostaje połączenia. Kolejna próba co {:g} s.',
+        'Porta {}: o TNC2-EMU não consegue abrir {}, o programa cliente não obtém ligação. Nova tentativa a '
+        'cada {:g} s.',
+        'Porta {}: TNC2-EMU non riesce ad aprire {}, il programma client non ottiene connessione. Nuovo '
+        'tentativo ogni {:g} s.',
+        'Порт {}: TNC2-EMU не может открыть {}, клиентская программа не получает соединения. Новая попытка '
+        'каждые {:g} с.',
+        'Порт {}: TNC2-EMU не може відкрити {}, клієнтська програма не отримує з\'єднання. Нова спроба '
+        'кожні {:g} с.',
+        'Puerto {}: TNC2-EMU no puede abrir {}, el programa cliente no obtiene conexión. Nuevo intento cada '
+        '{:g} s.'),
+    't2e_live_device': (
+        'Läuft: das Client-Programm öffnet {}',
+        'Running: the client program opens {}',
+        'Actief: het clientprogramma opent {}',
+        'En marche : le programme client ouvre {}',
+        'Běží: klientský program otevírá {}',
+        'Działa: program klienta otwiera {}',
+        'Em execução: o programa cliente abre {}',
+        'In funzione: il programma client apre {}',
+        'Работает: клиентская программа открывает {}',
+        'Працює: клієнтська програма відкриває {}',
+        'En marcha: el programa cliente abre {}'),
+    't2e_live_problem': (
+        'Problem: {}',
+        'Problem: {}',
+        'Probleem: {}',
+        'Problème : {}',
+        'Problém: {}',
+        'Problem: {}',
+        'Problema: {}',
+        'Problema: {}',
+        'Проблема: {}',
+        'Проблема: {}',
+        'Problema: {}'),
 }
 for _key, _texts in _GAPS.items():
     _DE_EN[_key] = _texts[:2]

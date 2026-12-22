@@ -255,7 +255,8 @@ class PortSetTab:
                 on_terminal = self._open_tnc_terminal if not self._is_new else None
                 self._tnc2emu_view = Tnc2EmuView(conn_page, self._form['tnc2emu'], self._get, choices,
                                                  self.set_need_reinit, on_terminal=on_terminal,
-                                                 tnc_parent=page('t2e_grp_tnc'))
+                                                 tnc_parent=page('t2e_grp_tnc'),
+                                                 live=tnc2emu_model.live_device(getattr(self, '_port_obj', None)))
                 self._tnc2emu_view.frame.grid(row=row, column=0, sticky='nwe')
                 row += 1
             if 'conn' in groups:

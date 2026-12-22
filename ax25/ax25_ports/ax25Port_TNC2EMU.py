@@ -21,6 +21,7 @@ from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
+from ax25.ax25_ports.port_notice import port_sysmsg
 from ax25.ax25_ports.tnc_emu.config import normalize_tnc2emu_cfg, PORT_TYPE, NOT_RADIO_TYPES
 from ax25.ax25_ports.tnc_emu.core_adapter import PoptCoreAdapter
 from ax25.ax25_ports.tnc_emu.kissmode import KissHandler, RawFeed
@@ -102,6 +103,7 @@ class TNC2EMUPort(AX25Port):
         try:
             self.transport = self._transport_factory(cfg, self.port_id)
             self.transport.on_client = self._on_ext_client
+            self.transport.on_notice = self._on_transport_notice
             if isinstance(self.transport, TcpTransport):
                 self.transport.probe = self._probe
             self.transport.open()
@@ -121,6 +123,10 @@ class TNC2EMUPort(AX25Port):
         self.device_is_running = True
         LOG_BOOK.info(f'TNC2-EMU port {self.port_id}: started ({cfg["transport"]}, radio port {radio}, '
                       f'{cfg["channels"]} channels)')
+
+    def _on_transport_notice(self, key: str, *args):
+        """ L15: a transport event as one monitor line (throttled per port and event) """
+        port_sysmsg(self, key, self.port_id, *args, event=(key,) + tuple(str(a) for a in args))
 
     def _probe(self, head: bytes):
         session = self.session
