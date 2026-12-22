@@ -110,11 +110,12 @@ class TestCheckbox(_Base):
         self.assertFalse(self.side.show_channel_checks())          # nothing changed
 
     def test_in_the_channel_tab(self):
-        from gui.guiMain.frames import guiMain_TabbedSideFrame as m
-        src = inspect.getsource(m)
-        self.assertIn("self._ts_box = ttk.Checkbutton(tab1_kanal", src)
-        self.assertIn("self._ansi_box = ttk.Checkbutton(tab1_kanal", src)
-        self.assertIn("self._rx_beep_box = ttk.Checkbutton(tab1_kanal", src)
+        # since 8f1f8494 the Kanal page is built in side_kanal.py (inner tab 'Switches')
+        from gui.guiMain.frames import guiMain_TabbedSideFrame as m, side_kanal
+        self.assertIn('build_kanal(tab1_kanal, self)', inspect.getsource(m))
+        src = inspect.getsource(side_kanal.build_kanal)
+        for box in ('_ts_box', '_ansi_box', '_rx_beep_box'):
+            self.assertIn(f"side.{box} = compact_check(switches", src)
 
 
 class TestQsoUsesIt(unittest.TestCase):
