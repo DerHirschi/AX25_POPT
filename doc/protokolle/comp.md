@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Status | codec and switching built, not yet hooked into the connection – **not yet merged** (`feature/comp` 5054b283) |
-| Version | behaviour of SP 9.75 and TOP 1.70b – document 2026-12-22, code `feature/comp` 5054b283 (spec first in 6afc6045) |
+| Status | codec, switching and the hooks in the connection built – **not yet merged** (`feature/comp`); CLI command, settings page and monitor display still to come |
+| Version | behaviour of SP 9.75 and TOP 1.70b – document 2026-12-22, code `feature/comp` aa560b84 (spec first in 6afc6045) |
 | Kind | foreign-compatible (SP, WinGT, LinKT, MCuT; TOP) |
 | Owner | DEV-FileTransfer |
-| Code | `ax25/ax25_comp/huff_comp.py` (codec), `ax25/ax25_comp/comp_link.py` (switching, state, monitor helpers) |
+| Code | `ax25/ax25_comp/huff_comp.py` (codec), `ax25/ax25_comp/comp_link.py` (switching, state, monitor helpers), `ax25/ax25_comp/conn_comp.py` (one connection), hooks in `ax25/ax25_l3/ax25Connection.py` |
 | Layer | contents of AX.25 I frames (PID F0) of a connected link; for NET/ROM the L4 data |
-| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py`; DEV-Testwache: `tests/test_proto_comp.py` + `tests/comp_ref.py` (`feature/proto-tests` da6f3d38) |
+| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py`, `tests/test_conn_comp.py`, `tests/test_comp_conn_hooks.py` (real AX.25 layer 2 simulation); DEV-Testwache: `tests/test_proto_comp.py` + `tests/comp_ref.py` (`feature/proto-tests` 99c08886) |
 | Source | clean-room description `DEV-FileTransfer/berichte/COMP_REINRAUM.md` (2026-12-22) and the SP 9.75 / TOP 1.70b manuals (`AGENTS/spezifikationen/handbuecher_sp_stop_top/`); no foreign source text |
 
 ## Kurzfassung (Deutsch)
@@ -19,6 +19,10 @@ Huffman-Tabelle. SP (auch WinGT, LinKT, MCuT) packt jedes Info-Frame einzeln und
 `#HUF:1#`, `#HUF:OFF#`, `#HUF:0#` und `#HUF:NO#`, Senden und Empfangen getrennt. Beide Formate sind
 untereinander nicht kompatibel. PoPT spricht beide, je Verbindung höchstens eines. Ein Frame, das die
 strenge SP-Prüfung nicht besteht, gilt als Klartext. Bei eingeschalteter Kompression ist PACLEN höchstens 255.
+Eine Gegenstation darf die Kompression einschalten (Einstellung ab Werk an, je Station in der UserDB
+änderbar); ausschalten darf sie immer. Rechte ändert die Kompression nicht. Eine Station ohne COMP bekommt
+kein gepacktes Byte: SP schaltet nur ein, wenn die Gegenstation COMP angekündigt hat (oder der Nutzer es
+ausdrücklich will), TOP hält den Text zurück, bis `#HUF:1#` kommt.
 Mit echten Gegenstellen ist noch nichts getestet, nur mit Testvektoren und dem Reinraum-Orakel.
 
 ## 1. Purpose
@@ -91,12 +95,16 @@ and argument. `//COMP ON` / `//COMP OFF` from the peer are remote commands: PoPT
 itself. `//COMP 1` while on, or `//COMP 0` while off, does nothing; an answer is not expected and does no
 harm (other SP family programs may send one).
 
+There is no answer that would tell a failure, so PoPT switches SP on only when the peer has offered it (flag
+`C` in its SID, or a `//COMP` line seen: `peer_can`), or when the user says so (`start(force=True)`).
+Otherwise a peer without `//COMP` would get packed bytes until someone switches off by hand.
+
 ### 3.2 TOP
 
 | Line | Sent | Sender | Receiver |
 |---|---|---|---|
-| `#HUF:ON#` | plain | TX on at once, waits for `#HUF:1#` | TX and RX on, answers `#HUF:1#` (plain) |
-| `#HUF:1#` | plain | – | RX on |
+| `#HUF:ON#` | plain | waits for `#HUF:1#` (state `ask`); the user text waits too | TX and RX on, answers `#HUF:1#` (plain) |
+| `#HUF:1#` | plain | – | TX and RX on (it is the answer to its own `#HUF:ON#`) |
 | `#HUF:OFF#` | packed | TX off at once | answers `#HUF:0#` (still packed), then TX and RX off |
 | `#HUF:0#` | packed | – | RX off |
 | `#HUF:NO#` | packed (TX on) | both off | both off, no answer; before a disconnect |
@@ -104,20 +112,67 @@ harm (other SP family programs may send one).
 PoPT sends the lines with a CR before and after (as in the TOP manual); the leading CR only makes an empty
 line. The lines may come split over frames.
 
-Both sides at the same moment: if both send `#HUF:ON#`, each side takes the ON of the other as the answer
-(RX on, no `#HUF:1#`). The same for `#HUF:OFF#` (both off, no `#HUF:0#`). The answer to our own request
-acts even when the station is not allowed to switch by request (section 6). Whether TOP itself handles this
-case the same way is **(open)** (section 11).
+Our TX goes on with the answer, not with `#HUF:ON#`: until `#HUF:1#` comes the connection holds the user text
+back, so a peer without TOP never sees a packed byte. Without an answer for 60 s the switch is given up
+(`err`) and the held text goes out as it is.
+
+**Both sides at the same moment** (rule of DEV-Koordination 2026-12-22, conditions B1–B4 of DEV-Plan-Protokoll;
+the clean-room description does not cover the case, so this is PoPT's own rule):
+
+- A collision counts as mutual confirmation. Whoever has its own `#HUF:ON#` open and receives `#HUF:ON#`
+  switches TX and RX on and sends no `#HUF:1#`. The same for `#HUF:OFF#`: both off, no `#HUF:0#`.
+- A peer that answers anyway (LinKT has no waiting state and answers every ON with a plain `#HUF:1#`): that
+  line arrives after the collision, at our RX that is already on. From the collision on, a frame that is
+  exactly `#HUF:1#` in plain bytes, CR/LF at its edges allowed (`#HUF:1#` CR from LinKT, CR `#HUF:1#` CR from
+  the TOP manual), is taken as a control line and dropped **before the decoder** (B1); frames of CR/LF only
+  too. For OFF: a frame that decodes to exactly `#HUF:0#` while our RX is already off.
+- The window is a state, not a short time (B2): it opens with the collision and closes when one such frame was
+  dropped, at the latest after 60 s (`STRAY_WINDOW`). Over digis and DAMA at 1200 Bd the answer may take more
+  than ten seconds, and the peer may send packed text before it; neither closes the window.
+- The collision and the answer to our own request act even when the station is not allowed to switch by
+  request (B3, section 6). Outside the window such bytes are decoded as usual (B4).
+
+```
+            start()                         #HUF:1#  (answer)
+   off ──────────────▶ ask (ON sent) ─────────────────────────▶ on
+                         │  │                                     ▲
+                         │  └── #HUF:ON# (collision) ──▶ on ──────┘
+                         │                              + window: drop one plain #HUF:1#
+                         └── 60 s without answer ──▶ err (TX/RX off, held text plain)
+
+            stop()                          #HUF:0#  (answer)
+   on  ──────────────▶ ask (OFF sent, TX off) ─────────────────▶ off
+                         └── #HUF:OFF# (collision) ──▶ off + window: drop one packed #HUF:0#
+```
+
+Tests for both orders (A's line first at B, or B's first at A), the late answer (30 s), the forms with and
+without leading CR, allow_peer off, and a LinKT-like peer: `tests/test_comp_link.py` (`TestTop`).
+Whether original TOP behaves like LinKT here is **(open)** (section 11).
+
+### 3.3 In the connection
+
+`AX25Conn.comp` is a `ConnComp` (`conn_comp.py`) with one `CompLink` per family; at most one is on. The
+connection calls it at three places:
+
+| Place | Call | Effect |
+|---|---|---|
+| `_is_tx_buffer` | `comp.tx_waiting()`, `comp.holding()` | control lines wait to be sent; user text waits while TOP's `#HUF:ON#` waits |
+| `_get_payload_fm_tx_buffer` | `comp.payload(PACLEN, read_plain)` | a control line goes alone in its frame, before user data; with TX on the plain bytes are packed into one frame. With COMP off it is the old path. |
+| `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after L3 and link/digi (a digi passes the frames on as they are), before pipe, FT, CLI and the QSO window |
+
+The frames from `pack()` go out unchanged; the connection does not cut or join them. A repetition (T1, REJ)
+sends the stored frame again and packs nothing anew. Notices (on, off, PACLEN lowered, errors) go to the QSO
+window and the logbook.
 
 ## 4. States
 
 | `state` in `snapshot()` | Meaning |
 |---|---|
 | `off` | nothing packed |
-| `ask` | TOP: our `#HUF:ON#` / `#HUF:OFF#` waits for the answer (60 s, then `err`) |
+| `ask` | TOP: our `#HUF:ON#` / `#HUF:OFF#` waits for the answer (60 s, then `err`); after ON the user text waits |
 | `on` | both directions packed |
 | `tx` / `rx` | TOP: one direction only (in TOP the key F3 switches only the send side, F4 only the receive side) |
-| `err` | the last switch failed; `error` says why (no answer, not allowed for this station, no codec) |
+| `err` | the last switch failed; `error` says why (no answer, not allowed for this station, peer has not offered `//COMP`, no codec) |
 
 SP has one flag for both directions. A switch acts from the next frame on.
 
@@ -125,7 +180,9 @@ SP has one flag for both directions. A switch acts from the next frame on.
 
 - PACLEN: while compression is on PoPT uses at most 255 (`limit_paclen()`), and tells the user when it
   had to lower it. SP: plain text per frame at most min(PACLEN − 1, 255). TOP: a unit at most PACLEN − 3
-  bytes, so the raw form fits too (LinKT can send 258 bytes here; PoPT does not).
+  bytes, so the raw form fits too (LinKT can send 258 bytes here; PoPT does not). Below PACLEN 2 (SP) or 4
+  (TOP) the codec refuses (`ValueError`); the connection then uses 4. With min(PACLEN − 1, 255) PACLEN 256
+  would still fit; 255 is kept as the limit because LinKT cuts fixed pieces of 255.
 - Frames that give 0 characters (e.g. only the start of a TOP raw form) give empty text, not the raw bytes.
 - Decoders never raise, work is linear in the input, the bit buffer stays below 24 bits, the control line
   buffer at 33 bytes.
@@ -133,10 +190,16 @@ SP has one flag for both directions. A switch acts from the next frame on.
 
 ## 6. Security
 
-- Requests of the peer (`//COMP 1`, `//COMP ON/OFF`, `#HUF:ON/1/OFF/NO#`) act only when the station is
-  allowed to switch (like remote commands); otherwise the request is noted (`peer_can`, `err`) and nothing
-  happens. Switching off by the peer and `#HUF:0#` always act. The answer to our own request
-  (`#HUF:1#`, or the ON/OFF of the other side at the same moment, 3.2) acts without that permission.
+- May the peer switch on? Decision of DEV-Koordination 2026-12-22: a global setting "peer may switch COMP
+  on" (`ft_cfg` `comp_allow_peer`), **on** by default like WinSTOP, overridable per station in the UserDB
+  (`comp_peer`: `on` / `off` / empty = global). Without permission a request (`//COMP 1`, `//COMP ON`,
+  `#HUF:ON#`, `#HUF:1#`) is only noted (`peer_can`, `err`) and nothing happens. A setting that cannot be read
+  counts as "not allowed".
+- Switching off by the peer always acts (`//COMP 0`, `//COMP OFF` while on, `#HUF:OFF#`, `#HUF:0#`,
+  `#HUF:NO#`). The answer to our own request (`#HUF:1#`, or the ON/OFF of the other side at the same moment,
+  3.2) acts without the permission.
+- Compression changes no rights: unpacked text goes the same way as plain text (CLI levels, remote commands,
+  FT). The protection is in the hardened decoder (bounded work, strict check, DEV-Security acceptance).
 - The decoders get data from outside: no exception on any input, bounded work and memory.
 - Compression is no encryption and hides nothing.
 
@@ -158,10 +221,14 @@ SP has one flag for both directions. A switch acts from the next frame on.
 
 Display only; the raw frame stays in the monitor.
 
-- SP: per frame, no state (`monitor_sp()`): a frame that passes the strict check of 2.2 is shown unpacked.
-  Plain frames rarely pass; frames starting with 0xFF are unsure.
+- SP: per direction of a connection (`SpMonitor`), from a plain `//COMP 1` of that sender up to the packed
+  `//COMP 0`; a frame that passes the strict check of 2.2 is shown unpacked. Without the switch nothing is
+  taken for packed (binary YAPP or AutoBIN frames often pass the check). `monitor_sp()` is the same check
+  per frame without state.
 - TOP: per direction of a connection (`TopMonitor`), from a plain `#HUF:ON#` / `#HUF:1#` of that sender up to
-  `#HUF:OFF#` / `#HUF:0#` / `#HUF:NO#`; repeated I frames (same N(S)) are skipped.
+  `#HUF:OFF#` / `#HUF:0#` / `#HUF:NO#`.
+- Both follow N(S) like V(R) (modulo 8 or 128): a repetition (T1, Go-back-N block) is skipped. After a gap (a
+  frame not heard) the TOP stream is out of step and is shown raw until the next switch-on.
 
 ## 10. Examples and test vectors
 
@@ -174,7 +241,8 @@ SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
 
 ### 11.1 References
 
-- Code: `ax25/ax25_comp/huff_comp.py`, `ax25/ax25_comp/comp_link.py` (`feature/comp` 5054b283).
+- Code: `ax25/ax25_comp/huff_comp.py`, `ax25/ax25_comp/comp_link.py`, `ax25/ax25_comp/conn_comp.py`
+  (`feature/comp` aa560b84).
 - Clean-room description: `DEV-FileTransfer/berichte/COMP_REINRAUM.md` (2026-12-22, not in the repository).
 - SP 9.75 and TOP 1.70b manuals: `AGENTS/spezifikationen/handbuecher_sp_stop_top/` (not in the repository; not
   reproduced here).
@@ -188,4 +256,7 @@ SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
 3. **(open)** How original TOP cuts lines into units (CR inside, lines over 255 bytes). The decoder takes both.
 4. **(open)** TOP behaviour with length byte 0 and frames that give 0 characters.
 5. **(open)** Whether TOP itself handles switching at the same moment (both `#HUF:ON#` or both `#HUF:OFF#`) as
-   PoPT does (3.2).
+   PoPT does (3.2). Two cases would still give garbled text: a peer that gives its own TX up after a time
+   without telling, and a peer that ignores an ON while its own ON waits.
+6. **(open)** Abbreviations of the command word (`//COM 1`): allowed when unique, but which ones are unique
+   depends on LinKT's other `//` commands. PoPT knows only `//COMP`.

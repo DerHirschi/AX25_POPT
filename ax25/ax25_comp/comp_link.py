@@ -46,7 +46,7 @@ ASK_TIMEOUT = 60.0          # s without #HUF:1#: TOP switch failed
 STRAY_WINDOW = ASK_TIMEOUT  # s after a TOP collision in which a stray answer of the peer is dropped (B2: over
                             # digis and DAMA at 1200 Bd the answer may take more than 10 s)
 LINE_MAX = 32               # longest control line we look for; longer lines are plain text
-PACLEN_MAX = 255            # with compression on (SP: PACLEN 256 does not go with //COMP)
+PACLEN_MAX = 255            # with compression on (LinKT cuts fixed pieces of 255)
 
 _SP_RE = re.compile(rb'//COMP[ \t]+(1|0|ON|OFF)', re.IGNORECASE)
 _TOP_RE = re.compile(rb'#HUF:(ON|OFF|NO|1|0)#')
