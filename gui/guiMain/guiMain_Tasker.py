@@ -10,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
 from gui.guiMain import tasker_profile
+from gui.guiMain.tk_gc import MainThreadGC
 from gui import guiNotifyPopup
 from sound.popt_sound import SOUND
 
@@ -31,6 +32,9 @@ class GuiTasker:
         # GC
         self._thread_gc = ListBuffer()  # Thread Garbage colletor
         self._win_gc    = ListBuffer()  # ttk.Frame GC
+        # PRIO 28: cyclic GC only here in the Tk thread (Tk objects must not be freed in a port thread);
+        # switched on by the main window (start_tk_gc), not here: tests build taskers too
+        self._tk_gc     = MainThreadGC()
         # ================================
         # GUI PARAM
         # self._parm_rx_beep_cooldown             = 2  # s
@@ -97,6 +101,7 @@ class GuiTasker:
         """ one round; returns the delay until the next one, None when quitting is done """
         timer_overall    = time.time()
         self._guarded('win_gc', self._win_gc_tasker)
+        self._guarded('tk_gc', self._tk_gc_tick)
         if self.quit:
             if self._tasker_quit():
                 return None                         # tasker() stops the profiler
@@ -151,6 +156,9 @@ class GuiTasker:
             logger.info(self._logTag + 'Closing GUI: Done')
         except Exception as ex:
             logger.warning(self._logTag + f"closing GUI: destroy failed: {ex!r}")
+        tk_gc = getattr(self, '_tk_gc', None)
+        if tk_gc is not None:
+            tk_gc.release()         # the Tk objects of the GUI are freed here, in the Tk thread
         return True
 
 
@@ -288,6 +296,14 @@ class GuiTasker:
             self._tasker_q.buffer_write(
                 (fnc, arg)
             )
+
+    def start_tk_gc(self) -> bool:
+        """ PRIO 28 (main window, in the Tk thread): cyclic GC from now on only in this loop (gui/guiMain/tk_gc.py) """
+        return self._tk_gc.install()
+
+    def _tk_gc_tick(self):
+        tk_gc = getattr(self, '_tk_gc', None)
+        return tk_gc.tick() if tk_gc is not None else False
 
     def add_thread_gc(self, thread: threading.Thread):
         self._thread_gc.buffer_write(thread)

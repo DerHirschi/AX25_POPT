@@ -338,6 +338,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # ===============================
         # GUI Tasker
         self._GuiTasker = GuiTasker(self, )
+        self._GuiTasker.start_tk_gc()      # PRIO 28: Tk objects are freed only in the Tk thread
         self._GuiTasker.quit = self._quit
         ####################################################################
         # set Ch Btn Color
