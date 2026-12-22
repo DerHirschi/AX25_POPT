@@ -44,6 +44,7 @@ from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
 from bbs import bbs_fwdneg as fwdneg
+from bbs.bbs_fwdneg_link import FwdNegLink
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
@@ -829,6 +830,44 @@ class BBS:
         except Exception as ex:
             BBS_LOG.error(self._logTag + f'FWDNEG: sysop PN failed: {ex!r}')
         return True
+
+    def fwdneg_start(self, call: str, secret_kind: str = 'AUTH', code: str = '', port_id: int = -1) -> tuple:
+        """ Side A, button 'Partner aushandeln' (sysop only, GUI): connect to `call` with the BBS call, without
+            digipeaters (B refuses them), and negotiate after B's PoPT SID. secret_kind 'AUTH': our S&F password
+            for `call` from the UserDB (BBS entry); 'CODE': the one-time code sysop B gave us. -> (ok, message) """
+        call = str(call or '').upper().split('-')[0]
+        own = str(self._pms_cfg.get('user', '') or '').upper()
+        if not call or not own or call == own.split('-')[0]:
+            return False, 'no call'
+        kind = 'CODE' if str(secret_kind).upper() == 'CODE' else 'AUTH'
+        secret = str(code or '').strip().upper() if kind == 'CODE' else self.fwdneg_sf_password(call)
+        if not secret:
+            return False, 'no code' if kind == 'CODE' else 'no S&F password for this BBS'
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            running = shared.setdefault('a_running', set())
+            if call in running:
+                return False, 'busy'
+            running.add(call)
+        try:
+            conn, msg = self._port_handler.connection_manager.new_outgoing_connection(
+                dest_call=call, own_call=own, via_calls=[], port_id=port_id, exclusive=True)
+        except Exception as ex:
+            conn, msg = False, f'{type(ex).__name__}'
+        if not conn:
+            self._fwdneg_a_release(call)
+            BBS_LOG.warning(self._logTag + f'FWDNEG: no connection to {call}: {msg}')
+            return False, str(msg or 'no connection')
+        offer = self.fwdneg_caps()
+        neg = fwdneg.NegA(call, offer, (kind, secret), send_path=bool(self._pms_cfg.get('fwdneg_send_path', True)))
+        conn.bbs_connection = FwdNegLink(self, conn, neg, log=lambda text: BBS_LOG.info(self._logTag + text))
+        BBS_LOG.info(self._logTag + f'FWDNEG: connecting {call} (access by {kind.lower()})')
+        return True, 'connecting'
+
+    def _fwdneg_a_release(self, call: str):
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            shared.setdefault('a_running', set()).discard(str(call or '').upper())
 
     def get_fwdneg_drafts(self) -> list:
         shared = self._fwdneg_shared()
