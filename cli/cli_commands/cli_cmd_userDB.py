@@ -9,6 +9,7 @@ from cli import cli_user_list
 from cli import cli_user_collect
 from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
+from UserDB.UserDBmain import clean_user_field, plausible_locator
 
 GUEST_NO_USERDB_TEXT = '\r # Guest: login first, the user database stays unchanged\r'
 
@@ -146,11 +147,10 @@ class CliCmdUserDB(CliModulBase):
                 return f" #\r Name: {self._user_db_ent.Name}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
-            self._user_db_ent.Name = self._parameter[0] \
-                .decode(self._get_encoding()[0], self._get_encoding()[1]). \
-                replace(' ', ''). \
-                replace('\n', ''). \
-                replace('\r', '')
+            text = self._field_text('Name')
+            if not text:
+                return self._field_unchanged('Name')
+            self._user_db_ent.Name = text
             self._user_db_ent.last_edit = conv_time_DE_str()
             self._note_self_edit()
             return "\r" \
@@ -159,6 +159,26 @@ class CliCmdUserDB(CliModulBase):
 
         logger.error("User-DB Error. cmd_set_name NO ENTRY FOUND !")
         return "\r # USER-DB Error !\r"
+
+    # ============================================
+    # USERDB>CLI-16: text a station sends for its own field - printable, one line, view length
+    def _field_text(self, attr: str, upper: bool = False) -> str:
+        """ cleaned first parameter for a field of the station itself, '' = nothing to store """
+        enc = self._get_encoding()
+        text = self._parameter[0].decode(enc[0], enc[1])
+        text = clean_user_field(attr, text.replace(' ', ''))
+        if upper:
+            text = text.upper()
+        if attr == 'LOC':
+            text = plausible_locator(text)
+        return text
+
+    def _field_unchanged(self, attr: str) -> str:
+        """ no usable text: nothing changes, the answer is the one without a parameter """
+        value = getattr(self._user_db_ent, attr, '') if self._user_db_ent else ''
+        label = {'Name': 'Name', 'QTH': 'QTH', 'LOC': 'Locator', 'ZIP': 'ZIP', 'PRmail': 'PR-Mail',
+                 'Email': 'E-Mail', 'HTTP': 'WEB'}.get(attr, attr)
+        return f"\r # {label}: {value}\r"
 
     # ============================================
     # User-DB sync (DEV-UserDB A3 S0): a field the station set itself has the source 'U'
@@ -191,11 +211,10 @@ class CliCmdUserDB(CliModulBase):
                 return f"\r # QTH: {self._user_db_ent.QTH}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
-            self._user_db_ent.QTH = self._parameter[0] \
-                .decode(self._get_encoding()[0], self._get_encoding()[1]). \
-                replace(' ', ''). \
-                replace('\n', ''). \
-                replace('\r', '')
+            text = self._field_text('QTH')
+            if not text:
+                return self._field_unchanged('QTH')
+            self._user_db_ent.QTH = text
             self._user_db_ent.last_edit = conv_time_DE_str()
             self._note_self_edit()
             return "\r" \
@@ -218,11 +237,10 @@ class CliCmdUserDB(CliModulBase):
                 return f"\r # Locator: {self._user_db_ent.LOC}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
-            self._user_db_ent.LOC = self._parameter[0] \
-                .decode(self._get_encoding()[0], self._get_encoding()[1]). \
-                replace(' ', ''). \
-                replace('\n', ''). \
-                replace('\r', '')
+            text = self._field_text('LOC')
+            if not text:
+                return self._field_unchanged('LOC')
+            self._user_db_ent.LOC = text
             self._user_db_ent.last_edit = conv_time_DE_str()
             self._note_self_edit()
             # self._connection.set_distance()
@@ -249,11 +267,10 @@ class CliCmdUserDB(CliModulBase):
                 return f"\r # ZIP: {self._user_db_ent.ZIP}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
-            self._user_db_ent.ZIP = self._parameter[0] \
-                .decode(self._get_encoding()[0], self._get_encoding()[1]). \
-                replace(' ', ''). \
-                replace('\n', ''). \
-                replace('\r', '')
+            text = self._field_text('ZIP')
+            if not text:
+                return self._field_unchanged('ZIP')
+            self._user_db_ent.ZIP = text
             self._user_db_ent.last_edit = conv_time_DE_str()
             self._note_self_edit()
             return "\r" \
@@ -274,11 +291,10 @@ class CliCmdUserDB(CliModulBase):
                 return f"\r # PR-Mail: {self._user_db_ent.PRmail}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
-            self._user_db_ent.PRmail = (self._parameter[0]
-                .decode(self._get_encoding()[0], self._get_encoding()[1])
-                                        .replace(' ', '')
-                                        .replace('\n', '')
-                                        .replace('\r', '')).upper()
+            text = self._field_text('PRmail', upper=True)
+            if not text:
+                return self._field_unchanged('PRmail')
+            self._user_db_ent.PRmail = text
             self._user_db_ent.last_edit = conv_time_DE_str()
             self._note_self_edit()
             return "\r" \
@@ -299,11 +315,10 @@ class CliCmdUserDB(CliModulBase):
                 return f"\r # E-Mail: {self._user_db_ent.Email}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
-            self._user_db_ent.Email = self._parameter[0] \
-                .decode(self._get_encoding()[0], self._get_encoding()[1]). \
-                replace(' ', ''). \
-                replace('\n', ''). \
-                replace('\r', '')
+            text = self._field_text('Email')
+            if not text:
+                return self._field_unchanged('Email')
+            self._user_db_ent.Email = text
             self._user_db_ent.last_edit = conv_time_DE_str()
             return "\r" \
                    f"{self._getTabStr_CLI('cli_email_set')}: {self._user_db_ent.Email}" \
@@ -323,11 +338,10 @@ class CliCmdUserDB(CliModulBase):
                 return f"\r # WEB: {self._user_db_ent.HTTP}\r"
             return "\r # USER-DB Error !\r"
         if self._user_db_ent:
-            self._user_db_ent.HTTP = self._parameter[0] \
-                .decode(self._get_encoding()[0], self._get_encoding()[1]). \
-                replace(' ', ''). \
-                replace('\n', ''). \
-                replace('\r', '')
+            text = self._field_text('HTTP')
+            if not text:
+                return self._field_unchanged('HTTP')
+            self._user_db_ent.HTTP = text
             self._user_db_ent.last_edit = conv_time_DE_str()
             self._note_self_edit()
             return "\r" \
