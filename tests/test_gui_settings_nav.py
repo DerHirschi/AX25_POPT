@@ -28,6 +28,29 @@ class TestGroups(unittest.TestCase):
             self.assertEqual(keys, sorted(keys, key=OLD_TABS.index), group)
         self.assertEqual(sn.grouped(OLD_TABS)[0][1], list(OLD_TABS[:3]))
 
+    def test_every_page_of_the_window_is_named_in_a_group(self):
+        """ GUI-116 a: the network inventory page (and the database page) fell into the OTHER safety net """
+        import ast
+        import inspect
+        from gui.settings import guiSettingsMain
+        src = inspect.getsource(guiSettingsMain)
+        keys = set()
+        for node in ast.walk(ast.parse(src)):
+            if isinstance(node, ast.Dict):
+                names = [k.value for k in node.keys if isinstance(k, ast.Constant) and isinstance(k.value, str)]
+                if 'general_settings' in names:
+                    keys.update(names)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == 'update' \
+                    and isinstance(node.func.value, ast.Attribute) and node.func.value.attr == '_win_tab':
+                for arg in node.args:                                       # 1-Wire / GPIO when there
+                    if isinstance(arg, ast.Dict):
+                        keys.update(k.value for k in arg.keys if isinstance(k, ast.Constant))
+        self.assertTrue({'1-Wire', 'GPIO'} <= keys)
+        self.assertIn('net_inventory_settings', keys)
+        named = {key for _group, members in sn.GROUPS for key in members}
+        self.assertEqual(sorted(keys - named), [])
+        self.assertIn('net_inventory_settings', dict(sn.GROUPS)['services'])
+
     def test_unknown_page_goes_to_system_empty_groups_left_out(self):
         rows = sn.grouped(('port', 'new_page'))
         self.assertEqual(rows, [('radio', ['port']), ('system', ['new_page'])])

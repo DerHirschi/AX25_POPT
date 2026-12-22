@@ -19,10 +19,12 @@ GROUPS = (
     ('station', ('general_settings', 'prp_settings', 'stat_settings')),
     ('radio', ('port', 'beacon_settings', 'Digipeater', 'MCast', 'RX-Echo')),
     ('services', ('F-Text', 'converse_settings', 'web_settings', 'notify_settings', 'ft_settings',
-                  'printer_settings')),
+                  'printer_settings', 'net_inventory_settings')),
     ('display', ('cfg_monc_tab',)),
-    ('system', ('cfg_transfer_tab', '1-Wire', 'GPIO')),
+    ('system', ('cfg_transfer_tab', 'db_settings', '1-Wire', 'GPIO')),
 )
+# GUI-116 a: every page of SettingsMain._win_tab is named here (tests/test_gui_settings_nav guards it); OTHER is only
+# the safety net for a page added without a group
 OTHER = 'system'                     # a page no group names goes to the end of this group
 
 # group titles: string keys settings_grp_<id> (cfg/string_tab_mon.py, DEV-GUI, 11 languages)
