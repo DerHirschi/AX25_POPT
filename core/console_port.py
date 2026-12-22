@@ -5,11 +5,20 @@ First port without GUI (Headless S0c).
     python3 PoPT.py --add-port AXIP,0.0.0.0,10093       # AXIP: bind address, UDP port
     python3 PoPT.py --add-port KISSTCP,127.0.0.1,8001   # KISS over TCP (e.g. Direwolf): host, port
     python3 PoPT.py --add-port KISSSER,/dev/ttyUSB0,9600  # KISS TNC on a serial device: device, baud
+    python3 PoPT.py --add-port TELNET                   # Telnet access: 127.0.0.1, TCP port 4719
+    python3 PoPT.py --add-port TELNET,0.0.0.0,10093,Telnet,MD1NOD   # bind, TCP port, name, NODE station
 
 Optional 4th value: port name. The port gets the next free port number and all
-stations set up so far. Everything else (Telnet, Multicast, Multiport TNC, timers)
+stations set up so far. Everything else (Multicast, Multiport TNC, timers)
 stays with the GUI or a configuration import (--import-cfg). Runs instead of the start
 and exits; stop PoPT first.
+
+TELNET (gap K3 of the Pi node audit, agreed with DEV-Telnet TELNET>PLAN-HEADLESS-1): built like the port
+wizard does (core/wizard/port_wizard.build_port_cfg). The users log in to a station with CLI NODE: the only one,
+or the 5th value when there are several; without one no port is added (it would only refuse logins).
+Default bind 127.0.0.1 (Telnet is plain text, fail closed); another address only when given, with a note.
+Factory values for the rest (no guest login, all link ports). The TCP port must not be used by another
+Telnet port (any address), the web listeners or the APRS server of the configuration.
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
@@ -26,7 +35,12 @@ PORT_TYPES = {
     'AXIP':    ('Bind address', '0.0.0.0', 'UDP port', ''),
     'KISSTCP': ('KISS TCP host', '127.0.0.1', 'KISS TCP port', '8001'),
     'KISSSER': ('Serial device', '/dev/ttyUSB0', 'Serial baud', '9600'),
+    'TELNET':  ('Bind address', '127.0.0.1', 'TCP port', '4719'),
 }
+TELNET = 'TELNET'
+TELNET_BIND = '127.0.0.1'       # console default (DEV-Telnet: fail closed); the GUI form default is 0.0.0.0
+TELNET_NAME = 'Telnet'
+TELNET_BAUD = 115200            # like the port wizard
 AXIP_BAUD = 115200      # like the GUI: AXIP timers are calculated with 115200
 
 
@@ -44,6 +58,8 @@ def free_port_id(port_cfgs: dict):
 def parse_spec(spec: str):
     """ 'AXIP,0.0.0.0,10093[,name]' -> (typ, param1, param2:int, name). Raises PortSpecError """
     parts = [p.strip() for p in str(spec or '').split(',')]
+    if parts[0].upper() == TELNET:
+        return parse_telnet(parts)[:4]
     if len(parts) < 3:
         raise PortSpecError('expected TYPE,PARAM1,PARAM2[,NAME]')
     typ = parts[0].upper()
@@ -62,6 +78,91 @@ def parse_spec(spec: str):
         raise PortSpecError('serial baud must be > 0')
     name = parts[3] if len(parts) > 3 and parts[3] else typ
     return typ, param1, param2, name
+
+
+def parse_telnet(parts) -> tuple:
+    """ ['TELNET', HOST, PORT, NAME, STATION] (all but the first optional) -> (typ, host, port, name, station) """
+    from ax25.ax25_ports.telnet.config import DEFAULT_TCP_PORT
+    from core.wizard.checks import is_valid_host
+    parts = list(parts) + [''] * 5
+    if any(parts[5:]):
+        raise PortSpecError('expected TELNET[,HOST[,PORT[,NAME[,STATION]]]]')
+    host = parts[1] or TELNET_BIND
+    if not is_valid_host(host):
+        raise PortSpecError(f"bind address '{host}' is no IP address or host name")
+    try:
+        port = int(parts[2]) if parts[2] else DEFAULT_TCP_PORT
+    except ValueError:
+        raise PortSpecError(f"TCP port '{parts[2]}' is not a number")
+    if not 1 <= port <= 65535:
+        raise PortSpecError('TCP port must be 1..65535')
+    return TELNET, host, port, parts[3] or TELNET_NAME, parts[4].upper()
+
+
+def _is_loopback(host: str) -> bool:
+    import ipaddress
+    host = str(host or '').strip().strip('[]')
+    if host.lower() == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def telnet_station(cfg, wanted: str = ''):
+    """ -> (NODE station for the Telnet users, '') or ('', reason) """
+    from cfg.constant import CLI_TYP_NODE
+    nodes = sorted(str(call).upper() for call, stat in dict(cfg.get_stat_CFGs()).items()
+                   if str((stat or {}).get('stat_parm_cli', '')).upper() == CLI_TYP_NODE)
+    if wanted:
+        if wanted in nodes:
+            return wanted, ''
+        return '', (f"{wanted} is no station with CLI NODE "
+                    f"({', '.join(nodes) if nodes else 'there is none'})")
+    if len(nodes) == 1:
+        return nodes[0], ''
+    if not nodes:
+        return '', ("Telnet users log in to a station with CLI NODE and there is none: add one first "
+                    "(--add-station CALL --cli NODE)")
+    return '', f"several NODE stations: give one as 5th value TELNET,HOST,PORT,NAME,STATION ({', '.join(nodes)})"
+
+
+def tcp_listener_clash(cfg, port: int) -> str:
+    """ '' or what already listens on this TCP port in the configuration (any address: 0.0.0.0 covers all) """
+    for port_id, other in sorted(cfg.get_port_CFGs().items()):
+        parm = tuple(other.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
+        if other.get('parm_PortTyp') == TELNET and parm[1] == port:
+            return f'port {port_id} (Telnet) already uses TCP port {port}'
+    try:
+        web = cfg.get_web_cfg() or {}
+    except AttributeError:
+        web = {}
+    for area, name in (('sys', 'System-Web'), ('bbs', 'BBS-Web')):
+        if isinstance(web.get(area), dict) and web[area].get('port') == port:
+            return f'the {name} is set to TCP port {port}'
+    try:
+        aprs = cfg.get_CFG_aprs_srv() or {}
+    except AttributeError:
+        aprs = {}
+    if aprs.get('port') == port:
+        return f'the APRS server is set to TCP port {port}'
+    return ''
+
+
+def build_telnet_cfg(port_id: int, host: str, port: int, name: str, station: str) -> dict:
+    """ like core/wizard/port_wizard.build_port_cfg for a Telnet port """
+    from ax25.ax25_ports.telnet.config import FIXED_PORT_PARAMS, getNew_telnet_cfg, normalize_telnet_cfg
+    cfg = build_port_cfg(port_id, TELNET, host, port, name, [])
+    cfg['parm_baud'] = TELNET_BAUD
+    cfg['parm_kiss_multi_master'] = -1
+    cfg['parm_axip_Multicast'] = False
+    telnet = getNew_telnet_cfg()
+    telnet['station'] = station
+    cfg['parm_telnet'] = normalize_telnet_cfg(telnet)
+    cfg.update(FIXED_PORT_PARAMS)
+    cfg['parm_StationCalls'] = [station]
+    return cfg
 
 
 def build_port_cfg(port_id: int, typ: str, param1: str, param2: int, name: str, station_calls) -> dict:
@@ -101,6 +202,7 @@ def ask_spec(input_fnc=input, out=print) -> str:
 def add_port(cfg, spec: str, out=print) -> int:
     try:
         typ, param1, param2, name = parse_spec(spec)
+        wanted = parse_telnet(str(spec).split(','))[4] if typ == TELNET else ''
     except PortSpecError as ex:
         out(f"Port not added: {ex}")
         return EXIT_ERROR
@@ -108,6 +210,16 @@ def add_port(cfg, spec: str, out=print) -> int:
     if not stations:
         out("Port not added: no station set up yet (run --setup first)")
         return EXIT_ERROR
+    if typ == TELNET:
+        node, why = telnet_station(cfg, wanted)
+        if not node:
+            out(f"Port not added: {why}")
+            return EXIT_ERROR
+        clash = tcp_listener_clash(cfg, param2)
+        if clash:
+            out(f"Port not added: {clash}")
+            return EXIT_ERROR
+        stations = [node]
     port_cfgs = cfg.get_port_CFGs()
     port_id = free_port_id(port_cfgs)
     if port_id is None:
@@ -121,7 +233,10 @@ def add_port(cfg, spec: str, out=print) -> int:
     if error:
         out(f"Port not added: {error}")
         return EXIT_ERROR
-    new_cfg = build_port_cfg(port_id, typ, param1, param2, name, stations)
+    if typ == TELNET:
+        new_cfg = build_telnet_cfg(port_id, param1, param2, name, stations[0])
+    else:
+        new_cfg = build_port_cfg(port_id, typ, param1, param2, name, stations)
     port_file = f'{CFG_data_path}port{port_id}.popt'
     watch = FileWatch([port_file])
     if not cfg.set_port_CFG_fm_id(port_id, new_cfg):
@@ -136,6 +251,12 @@ def add_port(cfg, spec: str, out=print) -> int:
     out(f"Port {port_id} added: {typ} {param1} {param2} '{new_cfg['parm_PortName']}', "
         f"stations {', '.join(stations)}")
     logger.info(f"Console-Port: port {port_id} added ({typ})")
+    if typ == TELNET:
+        if not _is_loopback(param1):
+            out("note: Telnet is not encrypted (passwords in plain text) and this port is reachable from the "
+                "network")
+        out("Access: python3 PoPT.py --set-password CALL --for telnet (guests are off; without a password "
+            "nobody gets in)")
     return EXIT_OK
 
 
