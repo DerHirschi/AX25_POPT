@@ -1934,7 +1934,8 @@ Neu:
   mit seinen Zählern, darunter je Kanal ein Kasten (privat mit Schloss, aktiv/Mitglieder), darunter die Mitglieder
   mit Rufzeichen (aktiv ●, still ○, fest eingetragen ■). Ein Klick zeigt die Werte und wann die Station zuletzt
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
-  bleibt das letzte Bild stehen.- Routen-Audit, Unterreiter „Nachbarn: Verdacht“ (NET/ROM): bekommt jetzt Daten. Je Nachbar zählt das Routing
+  bleibt das letzte Bild stehen.
+- Routen-Audit, Unterreiter „Nachbarn: Verdacht“ (NET/ROM): bekommt jetzt Daten. Je Nachbar zählt das Routing
   Verbindungsversuche (davon ohne Erfolg), Link-Aufbauten und -Abbrüche, Flaps (Wiederaufbau binnen 10 min nach
   einem Abbruch, auch das Stundenmaximum), Echo (Ziele, die ein NODES-Nachbar zurückmeldet, obwohl sein bester
   Weg dorthin über uns läuft; INP-Nachbarn melden das nicht) und Ping-Pong (Ziele, deren bester Weg binnen einer
