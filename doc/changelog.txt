@@ -16,6 +16,10 @@ Neu:
   „Achtung“, und im Monitor erscheint eine Systemzeile.
 - Windows: PoPT startet wieder (seit dem AX.25-Kernel-Port der Vorversion brach der Start mit „No module named
   fcntl“ ab).
+- APRS-Einstellungen: neuer Reiter „Nachrichten“. Dort lassen sich jetzt einstellen: der Pfad eigener Nachrichten
+  und Acks auf Funk (leer = direkt) und ein eigener Pfad je Port, Reply-Acks an/aus, der Bulletin-Alarm (an/aus,
+  Wiederholung, auch für APRS-IS) und die gemeldeten Bulletin-Gruppen. Bisher ging das nur per Import. Die Werte
+  ab Werk bleiben; ungültige Eingaben melden sich und ändern nichts.
 - System-Web: Eine Sitzung, die vor dem Einschalten der Fernsteuerungssperre offen war, endet sofort und gilt
   auch nach dem Entsperren nicht mehr; neu anmelden. Bisher bekam sie während der Sperre nur 403 und war danach
   wieder gültig.

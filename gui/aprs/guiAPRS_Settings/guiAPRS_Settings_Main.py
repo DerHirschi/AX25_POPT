@@ -9,6 +9,7 @@ from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Beacon import APRSbeaconSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Digi import APRSdigiSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_IGate import APRSigateSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Monitor import APRSmonitorSettings
+from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Msg import APRSmsgSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Server import APRSserverSettings
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Tracer import APRStracerSettings
 
@@ -51,6 +52,7 @@ class APRSSettingsMain(tk.Toplevel):
             'igate_settings'      : APRSigateSettings,
             'aprs_digi_settings'  : APRSdigiSettings,
             'aprs_tracer_settings': APRStracerSettings,
+            'aprs_msg_settings'   : APRSmsgSettings,          # gap audit R42 U6: message path, bulletins
             'aprs_monitor_settings': APRSmonitorSettings,      # PRIO 37 T4: telemetry limits
             'aprs_srv_settings'   : APRSserverSettings,       # PRIO 74: built-in APRS server
         }

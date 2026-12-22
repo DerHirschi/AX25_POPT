@@ -142,6 +142,35 @@ def parse_path(text) -> list:
     return [p.upper() for p in clean_tx_path(text.split(','))][:MSG_PATH_MAX_HOPS]
 
 
+def msg_path_check(text) -> tuple:
+    """ U6 (settings field): (hops, bad) for a path typed by the user. hops: the path as it would be used
+    (parse_path), bad: the entries that are no AX.25 call or lie beyond MSG_PATH_MAX_HOPS. '' = direct. """
+    from fnc.ax25_fnc import validate_ax25Call
+    raw = str(text or '')
+    for sep in ('>', ' '):
+        raw = raw.replace(sep, ',')
+    tokens = [t.strip() for t in raw.split(',') if t.strip()]
+    bad = [t for t in tokens if not validate_ax25Call(t.replace('*', '').upper())]
+    good = [t for t in tokens if t not in bad]
+    hops = parse_path(','.join(good))
+    bad += good[MSG_PATH_MAX_HOPS:]
+    return hops, bad
+
+
+def bln_groups_from_text(text, limit: int = 20) -> tuple:
+    """ U6 (settings field): 'wx, club' -> (['WX', 'CLUB'], bad); bad: names that never count (more than
+    BLN_GROUP_MAX characters, not letters/digits) or beyond limit. Order kept, duplicates dropped. """
+    names, bad = [], []
+    for name in str(text or '').replace(',', ' ').split():
+        name = name.strip().upper()
+        if not (len(name) <= BLN_GROUP_MAX and name.isalnum() and name.isascii()):
+            bad.append(name)
+        elif name not in names:
+            names.append(name)
+    bad += names[limit:]
+    return names[:limit], bad
+
+
 def msg_default_path(port_id, aprs_cfg=None) -> list:
     """ Q3: path for our messages and acks on a port: 'aprs_msg_port_paths' {port: path} first, then
     'aprs_msg_path'; '' = direct (no digi). APRS-IS: no path. """
