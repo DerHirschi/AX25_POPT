@@ -234,15 +234,10 @@ class PipeManager:
             logger.info(f"Pipe-Manager: pipe {key} on connection {getattr(conn, 'uid', '?')}")
         return bool(ok)
 
-    def detach_from_conn(self, conn) -> bool:
-        """ end the pipe of a connection: DISC after the queued data (new path) or the old pipe object """
-        with self._lock:
-            found = [cp for cp in self._conns.values() if cp.conn_uid == str(getattr(conn, 'uid', '') or '')]
-        for cp in found:
-            cp.closing = True
-            cp.endpoint.close('detached')
-        if found:
-            return True
+    @staticmethod
+    def detach_from_conn(conn) -> bool:
+        """ pipe away, the link stays and gets its CLI back (as the old pipe). conn.del_pipe_fm_conn runs in the
+            port thread: endpoint -> ConnPipeEndpoint.detach -> on_end('detached: ...') -> task() cleans up """
         if getattr(conn, 'pipe', None) is None:
             return False
         try:
@@ -254,6 +249,9 @@ class PipeManager:
 
     def _on_conn_end(self, token, reason: str):
         """ on_end of a ConnPipeEndpoint: any thread (port thread), never blocks; task() cleans up """
+        cp = self._conns.get(token)     # no lock: a single dict lookup, the port thread must not wait here
+        if cp is not None:
+            cp.closing = True           # ended (e.g. detached): no close()/DISC from task/close_port/close_all
         self._ended.append((token, str(reason)))
 
     def _get_loop(self):
@@ -392,6 +390,8 @@ class PipeManager:
                     ui.loop.remove(ui.channel, wait_s=STOP_WAIT_S)
             conns = [cp for cp in self._conns.values() if cp.port_id == port_id]
         for cp in conns:
+            if cp.closing:              # already ended or closing (a detached pipe keeps its link)
+                continue
             cp.closing = True
             cp.endpoint.close('port closed')
         port = self._popt_handler.get_port_by_index(port_id)
@@ -420,6 +420,9 @@ class PipeManager:
                 except Exception as ex:     # one broken port must not keep the others open at PoPT exit
                     logger.error(f"Pipe-Manager: removing UI pipe {ui.key} failed: {ex!r}")
         for cp in conns:
+            if cp.closing:
+                continue
+            cp.closing = True
             try:
                 cp.endpoint.close('PoPT end')
             except Exception as ex:
