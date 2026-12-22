@@ -1,10 +1,6 @@
 import os.path
 
 
-def check_file(filename):
-    return os.path.isfile(filename)
-
-
 def get_bin_fm_file(filename: str):
     if not filename:
         return False

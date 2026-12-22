@@ -30,6 +30,8 @@ LABEL_KEY = {
     'pn_fwd': 'bbs_lbl_pn_fwd', 'bl_fwd': 'bbs_lbl_bl_fwd', 'pn_prio': 'bbs_lbl_pn_prio',
     'pn_fwd_auto_path': 'bbs_lbl_pn_fwd_auto_path', 'fwd_balance_pn': 'bbs_lbl_fwd_balance_pn',
     'fwd_bl_group': 'bbs_lbl_fwd_bl_group',         # PRIO 58d
+    'conn_window': 'bbs_lbl_conn_window', 'pn_window': 'bbs_lbl_pn_window',     # Block A S2
+    'bl_window': 'bbs_lbl_bl_window',
 }
 # BS4 routing tab: per group (title, main switch, rows (row label, forward list, block list), more switches).
 # The tab builds its grid from it; a list field is named 'group · row · column' in error lines.
@@ -45,7 +47,8 @@ ROUTE_LAYOUT = (
 ROUTE_COLS = ('bbs_route_col_allow', 'bbs_route_col_block')
 ROUTE_LABEL = {field: (group, row, ROUTE_COLS[n])
                for group, _sw, rows, _more in ROUTE_LAYOUT for row, *fields in rows for n, field in enumerate(fields)}
-ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn', 'fwd_bl_group')
+ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn', 'fwd_bl_group',
+                  'conn_window', 'pn_window', 'bl_window')
 PARTNER_TAB_FIELDS = ('pn_fwd_alter_path',)        # a routing switch shown in the partner editor (BS3)
 MAX_LINES = 8                       # more errors: the first ones and '+n'
 

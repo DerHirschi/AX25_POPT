@@ -17,7 +17,7 @@ added by a later step, keep it idempotent (a downgrade + upgrade runs it twice).
 from cfg.cfg_backup import make_backup
 from cfg.logger_config import logger
 
-CFG_SCHEMA = 4
+CFG_SCHEMA = 5
 SCHEMA_KEY = 'cfg_schema'
 # Top keys that older PoPT versions used and that are dropped on load.
 # Every other key that this version does not know is kept (downgrade safety, B8).
@@ -143,12 +143,26 @@ def _step_4_rights_n54(config: dict):
         old_default, glb.get('default_level'), glb.get(N54_USERDB_TASK)))
 
 
+def _step_5_bbs_auto_conn_on(config: dict):
+    """ R42 block A (DEV-Koordination / DEV-BBS): the BBS switch 'auto_conn' (Allow Outgoing Connects) becomes
+    the master switch for outgoing forward calls. Until now it had no effect and its factory value was False,
+    so an existing installation would stop forwarding without notice. Once: the stored value -> True; from
+    then on the sysop's setting counts. A file without bbs_main gets the new factory value True anyway. """
+    bbs = config.get('bbs_main')
+    if isinstance(bbs, dict):
+        if bbs.get('auto_conn') is not True:
+            logger.info('Main CFG: BBS outgoing connects (auto_conn) switched on once, it is the master switch '
+                        'for the forward now')
+        bbs['auto_conn'] = True
+
+
 # schema reached after the step -> step
 _STEPS = (
     (1, _step_1_legacy_bbs),
     (2, _step_2_port_groups),
     (3, _step_3_keep_igate_is_to_rf),
     (4, _step_4_rights_n54),
+    (5, _step_5_bbs_auto_conn_on),
 )
 
 

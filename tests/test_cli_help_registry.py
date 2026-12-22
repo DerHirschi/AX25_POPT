@@ -60,7 +60,7 @@ class TestResolve(unittest.TestCase):
 
     def test_find_cmd_uses_same_rules(self):
         node, _ = make_cli('NODE', sysop=True)
-        for text, cmd in (('C', 'CONNECT'), ('N', 'NODES'), ('T', 'TNLOG'), ('PAT', 'PATH')):
+        for text, cmd in (('C', 'CONNECT'), ('N', 'NODES'), ('T', 'TALK'), ('TN', 'TNLOG'), ('PAT', 'PATH')):
             self.assertEqual(resolve(node, text), cmd)
         self.assertIn('CONNECT CONV', resolve(node, 'CO'))
 

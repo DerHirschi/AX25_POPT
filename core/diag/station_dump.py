@@ -22,12 +22,12 @@
 """
 import json
 import logging
-import logging.handlers
 import os
 import threading
 import time
 
 from cfg.constant import VER, CFG_logging_path
+from cfg.log_files import PrivateRotatingFileHandler
 from cfg.log_helpers import log_throttled
 
 logger = logging.getLogger('PoPT')
@@ -281,7 +281,7 @@ class DumpFile:
 
     def _open(self):
         if self._handler is None:
-            self._handler = logging.handlers.RotatingFileHandler(
+            self._handler = PrivateRotatingFileHandler(
                 self.path, mode='a', maxBytes=self._max_bytes, backupCount=self._files - 1,
                 encoding='utf-8', delay=False)
             self._handler.setFormatter(logging.Formatter('%(message)s'))

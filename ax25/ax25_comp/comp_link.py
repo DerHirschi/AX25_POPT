@@ -66,6 +66,10 @@ _STRAY = {'on': re.compile(rb'[\r\n]*#HUF:1#[\r\n]*'), 'off': re.compile(rb'[\r\
 _CRLF_ONLY = re.compile(rb'[\r\n]{1,2}')
 _SID_RE = re.compile(rb'\[([A-Za-z0-9_.]+)-([^\]\s$-]*-)?([A-Za-z0-9]*)(\$?)\]')
 SP_NAMES = frozenset((b'SP', b'WINGT', b'LINKT', b'MCUT', b'POPT'))   # 'C' of a forward SID ('$') counts only with these
+# the station ID of PoPT itself, '{' name '-' version '-' flags '}' (cli_station_ident_login.md 2.1): its 'C' counts
+# only with these names, exactly (PLAN-PROTOKOLL>FILETRANSFER-10); 'C' in the {..} ID of other software never
+POPT_ID_NAMES = frozenset((b'PoPT', b'PoPTNode', b'PoPT-Conv'))
+_ID_RE = re.compile(rb'\{([^{}\r\n]+)\}')
 
 
 class Out(NamedTuple):
@@ -79,6 +83,13 @@ def sid_family(sid) -> str:
         only with the name TOP (in FBB SIDs H means hierarchical addresses). """
     if isinstance(sid, str):
         sid = sid.encode('latin-1', 'replace')
+    m = _ID_RE.fullmatch(bytes(sid or b'')[:80].strip(b' \r\n'))
+    if m:
+        # '{PoPT-Conv-2.127-4C}': the flags are the last field, the version the one before, the name the rest
+        parts = m.group(1).rsplit(b'-', 2)
+        if len(parts) == 3 and parts[0] in POPT_ID_NAMES and b'C' in parts[2]:
+            return FAMILY_SP
+        return ''
     m = _SID_RE.search(bytes(sid or b'')[:80])
     if not m:
         return ''

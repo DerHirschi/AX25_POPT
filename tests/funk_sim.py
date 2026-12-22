@@ -436,6 +436,8 @@ class DiagCount:
 
     def event(self, name, **_kw):
         self.counts[name] = self.counts.get(name, 0) + 1
+        if name == 't1_hold':       # section 7a: the longest hold of one T1 start
+            self.hold_max = max(getattr(self, 'hold_max', 0.0), float(_kw.get('held_s', 0.0)))
         if name == 't1_exp':
             t1 = getattr(self.conn, 't1', None)
             key = (t1, _kw.get('n2'))
@@ -800,7 +802,8 @@ class FunkSim:
         return dict(dauer_s=round(dur, 1), nutzbyte=payload_bytes,
                     durchsatz_Bps=round(payload_bytes / dur, 1) if dur else 0.0,
                     sendezeit_je_nutzbyte_ms=round(air / payload_bytes * 1000, 2) if payload_bytes else 0.0,
-                    i_rahmen=len(ia) + len(ib), wiederholungen=rep, winbox_rej=self.winbox_rejs,
+                    i_rahmen=len(ia) + len(ib), wiederholungen=rep,
+                    rahmen_ab=len(self.a.slog) + len(self.b.slog), sendezeit_s=round(air, 2), winbox_rej=self.winbox_rejs,
                     vor_t1=sum('T1 lower bound' in e for e in early), ohne_poll=sum('without poll' in e for e in early),
                     fremd=self.foreign.sent if self.foreign else 0, link_reset_l2=self.link_resets(),
                     rej=sum(c['ctl_flag'] == 'REJ' for st in (self.a, self.b) for _t, c in st.slog),

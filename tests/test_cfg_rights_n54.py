@@ -6,7 +6,7 @@ import copy
 import unittest
 
 from cfg import cfg_migrate
-from cfg.cfg_migrate import SCHEMA_KEY, migrate_main_cfg, N54_USERDB_TASK
+from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, migrate_main_cfg, N54_USERDB_TASK
 from cfg.default_config import getNew_RightLevelTab, getNew_globalRights
 from cli.cli_const import CLI_GUEST_CMDS, CLI_DEF_CMD_ALL, CLI_TELNET_GUEST_CMDS
 
@@ -35,7 +35,7 @@ class Step4Test(unittest.TestCase):
 
     def test_old_config_with_factory_default(self):
         cfg = migrate(old_config())
-        self.assertEqual(cfg[SCHEMA_KEY], 4)
+        self.assertEqual(cfg[SCHEMA_KEY], CFG_SCHEMA)       # step 4 and every later step ran
         glb, levels = cfg['glb_rights'], cfg['right_level_tab']
         self.assertEqual(glb['default_level'], 'guest')
         self.assertEqual(glb['block_list'], ['MD9BAD'])

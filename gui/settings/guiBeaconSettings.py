@@ -2,16 +2,14 @@ import copy
 import tkinter as tk
 from tkinter import filedialog as fd
 from tkinter import ttk as ttk
-from tkinter import scrolledtext
+from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
 from cfg.constant import GUI_DISABLED_CLR
 from cfg.default_config import getNew_BEACON_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_port_ids
 from fnc.file_fnc import get_bin_fm_file
-from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
 from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
 
@@ -222,44 +220,19 @@ class BeaconTab:
 
     # =============================================
     def _init_r_click_menu(self):
-        txt_men = ContextMenu(self.b_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self.b_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), self._copy_select)
-        txt_men.add_item(self._getTabStr('past'), self._clipboard_past)
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), self._cut_select)
-        # Clipboard Stuff
+        """ PRIO 67 stage 2: Cut / Copy / Paste / Select all come from the class menu of every text field
+        (guiCL_text_menu); the byte counter follows a paste or cut from the menu or the keys. """
+        for seq in ('<<Paste>>', '<<Cut>>'):
+            self.b_text_ent.bind(seq, self._after_edit, add='+')
 
-    def _copy_select(self):
-        if not self.b_text_ent.tag_ranges("sel"):
-            return
-        self._root_win.clear_clipboard()
-        self._root_win.append_clipboard(self.b_text_ent.selection_get())
-        self.b_text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-
-    def _clipboard_past(self):
-        clp_brd = self._root_win.get_clipboard()
-        if clp_brd:
-            #clp_brd = zeilenumbruch(clp_brd)
-            self.b_text_ent.insert(tk.INSERT, clp_brd)
-            self._update_byte_c_var_bind()
-            self.b_text_ent.see(tk.INSERT)
-            # self._update_bytes_counter(byte_c_var, text_ent.get(0.0, tk.END)[:-1])
-
-    def _cut_select(self):
-        if self.b_text_ent.tag_ranges("sel"):
-            self._root_win.clear_clipboard()
-            self._root_win.append_clipboard(self.b_text_ent.selection_get())
-            self.b_text_ent.delete('sel.first', 'sel.last')
-            self.b_text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-            self.b_text_ent.see(tk.INSERT)
-            #self._update_byte_c_var_bind()
-            t_len = len(self.b_text_ent.get(0.0, tk.END))
-            new_text = f"{t_len}/256 Bytes"
-            self._byte_count_var.set(new_text)
-            #self._need_reinit = True
-
-        # =============================================
+    def _after_edit(self, _event=None):
+        """ after Tk's own <<Paste>> / <<Cut>> (class binding, runs after this widget binding) """
+        def update():
+            try:
+                self._update_byte_c_var_bind()
+            except tk.TclError:
+                pass                    # window closed meanwhile
+        self.b_text_ent.after_idle(update)
 
     def _update_byte_c_var_fm_text(self):
         new_text = f"{len(self.beacon.get('text', ''))}/256 Bytes"

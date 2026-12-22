@@ -2,7 +2,7 @@ import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 from tkinter import filedialog as fd
-from tkinter import scrolledtext
+from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
 from tkinter.colorchooser import askcolor
 # Automatische Port-Erkennung
 import serial.tools.list_ports
@@ -17,10 +17,10 @@ from cli import cli_prompt
 from cli import cli_winstop
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
-from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import zeilenumbruch_lines, get_strTab, format_number
 from gui.guiMsgBoxes import AskMsg, call_vali_warning
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes import guiCL_text_menu as text_menu
+from gui.gui_classes.guiCL_row_menu import mouse_buttons
 from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings.guiStationTextTab import StationTextTab
@@ -488,78 +488,48 @@ class StatSetTab:
 
     #=============================================
     def _init_r_click_menu(self):
+        """ PRIO 67 stage 2: Cut / Copy / Paste / Select all come from the class menu of every text field
+        (guiCL_text_menu); the byte counters follow a paste or cut from the menu or the keys. The C text field
+        adds 'default text' to that menu. """
+        for text_ent, count_var in ((self._c_text_ent, self._c_text_count_var),
+                                    (self._bye_text_ent, self._b_text_count_var),
+                                    (self._info_text_ent, self._i_text_count_var),
+                                    (self._long_info_text_ent, self._li_text_count_var),
+                                    (self._akt_info_text_ent, self._a_text_count_var)):
+            for seq in ('<<Paste>>', '<<Cut>>'):
+                text_ent.bind(seq, lambda e, w=text_ent, v=count_var: self._after_edit(w, v), add='+')
+        for seq in mouse_buttons(self._c_text_ent):
+            self._c_text_ent.bind(seq, self._c_text_menu, add='+')
 
-        txt_men = ContextMenu(self._c_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda : text_widget_select_all(self._c_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda : self._copy_select(self._c_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda :self._clipboard_past(self._c_text_ent,
-                                                                               self._c_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda :self._cut_select(self._c_text_ent,
-                                                                          self._c_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('default_text'), self._set_default_c_text)
-        # B Text
-        txt_men = ContextMenu(self._bye_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._bye_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._bye_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._bye_text_ent,
-                                                                               self._b_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._bye_text_ent,
-                                                                          self._b_text_count_var))
-        # I Text
-        txt_men = ContextMenu(self._info_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._info_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._info_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._info_text_ent,
-                                                                               self._i_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._info_text_ent,
-                                                                          self._i_text_count_var))
-        # LI Text
-        txt_men = ContextMenu(self._long_info_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._long_info_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._long_info_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._long_info_text_ent,
-                                                                               self._li_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._long_info_text_ent,
-                                                                          self._li_text_count_var))
-        # A Text
-        txt_men = ContextMenu(self._akt_info_text_ent)
-        txt_men.add_item(self._getTabStr('select_all'), lambda: text_widget_select_all(self._akt_info_text_ent))
-        txt_men.add_item(self._getTabStr('copy'), lambda: self._copy_select(self._akt_info_text_ent))
-        txt_men.add_item(self._getTabStr('past'), lambda: self._clipboard_past(self._akt_info_text_ent,
-                                                                               self._a_text_count_var))
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('cut'), lambda: self._cut_select(self._akt_info_text_ent,
-                                                                          self._a_text_count_var))
+    def _after_edit(self, text_ent, count_var):
+        """ after Tk's own <<Paste>> / <<Cut>> (class binding, runs after this widget binding) """
+        def update():
+            try:
+                self._chk_umbruch(text_ent, count_var)
+            except tk.TclError:
+                pass                    # window closed meanwhile
+        text_ent.after_idle(update)
 
-    # Clipboard Stuff
-    def _copy_select(self, text_ent: tk.Text or tk.scrolledtext):
-        if not text_ent.tag_ranges("sel"):
-            return
-        self._root_win.clear_clipboard()
-        self._root_win.append_clipboard(text_ent.selection_get())
-        text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-
-    def _clipboard_past(self, text_ent: tk.Text or tk.scrolledtext, byte_c_var: tk.StringVar):
-        clp_brd = self._root_win.get_clipboard()
-        if clp_brd:
-            text_ent.insert(tk.INSERT, clp_brd)
-            self._chk_umbruch(text_ent, byte_c_var)
-            #text_ent.see(tk.INSERT)
-            #self._update_bytes_counter(byte_c_var, text_ent.get(0.0, tk.END)[:-1])
-
-    def _cut_select(self, text_ent: tk.Text or tk.scrolledtext, byte_c_var: tk.StringVar):
-        if text_ent.tag_ranges("sel"):
-            self._root_win.clear_clipboard()
-            self._root_win.append_clipboard(text_ent.selection_get())
-            text_ent.delete('sel.first', 'sel.last')
-            text_ent.tag_remove(tk.SEL, "1.0", tk.END)
-            text_ent.see(tk.INSERT)
-            self._update_bytes_counter(byte_c_var, text_ent.get(0.0, tk.END)[:-1])
+    def _c_text_menu(self, event):
+        """ the class text menu plus 'default text' (a copy-paste-show menu: nothing is sent) """
+        widget = self._c_text_ent
+        menu = None
+        try:
+            widget.focus_set()
+            menu = text_menu.build(widget)
+            menu.add_separator()
+            menu.add_command(label=self._getTabStr('default_text'), command=self._set_default_c_text,
+                             state='normal' if text_menu.editable(widget) else 'disabled')
+            menu.tk_popup(event.x_root, event.y_root)
+        except tk.TclError:
+            pass                        # window closed while opening the menu
+        finally:
+            if menu is not None:
+                try:
+                    menu.grab_release()
+                except tk.TclError:
+                    pass                # menu already gone
+        return 'break'
 
     #=============================================
     def _set_default_c_text(self):

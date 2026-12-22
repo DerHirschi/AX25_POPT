@@ -8,3 +8,4 @@ gefiltert nach Rufzeichen oder dem Anfang einer IP-Adresse. F = nur
 fehlgeschlagene Logins und abgewiesene Verbindungen, S = jetzt verbundene
 Telnet-Benutzer.
 Nur die Einträge des laufenden PoPT; der ganze Verlauf steht in der GUI.
+Kurzform TN (T ist seit R42 TALK wie bei TNN).
