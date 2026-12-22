@@ -87,6 +87,9 @@ Neu:
   Aufgabe sofort aus (erst nach einer Rückfrage, weil das sendet), SCHED S setzt sie aus, SCHED R setzt sie
   fort. Lesen braucht das Recht sched_view, Auslösen und Aussetzen das Recht sched_admin und einen
   bewiesenen Call. Beide Rechte hat ab Werk niemand; nach dem SYS-Login geht alles. Hilfe in allen Sprachen.
+  Sicherheit (Review DEV-Security): SCHED T löst nur aus, wenn der Planer eine Sendebremse hat; sonst lehnt es
+  ab. Bremst sie, zeigt SCHED, wann es wieder geht. Befehls-Einträge (CMD) setzt nur der Sysop nach SYS aus
+  oder fort. Ohne SYS zeigen H und I bei einem Programmfehler nur dessen Art, keine Adressen oder Pfade.
 - BBS: Bulletin-Gruppen für Forward-Partner (PRIO 58d), ab Werk aus. Je Partner lässt sich ein Gruppenname
   eintragen. Eine Gruppe wirkt erst, wenn der Sysop sie bestätigt hat und sie mindestens zwei Partner hat. Ein
   Bulletin geht dann nur an das schnellste Mitglied der Gruppe statt an alle. Steht schon ein Mitglied im Pfad,
