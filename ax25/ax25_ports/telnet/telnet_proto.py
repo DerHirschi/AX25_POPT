@@ -13,6 +13,8 @@ Pure functions and small state machines, no sockets, no PoPT imports.
 * encode_output  – PoPT/AX.25 text (CR line ends) -> telnet (CR LF, IAC doubled); binary: IAC doubled only.
 """
 
+import time
+
 IAC = 255
 DONT = 254
 DO = 253
@@ -36,6 +38,8 @@ OPT_SGA = 3
 
 MAX_SB_LEN = 512          # sub negotiation longer than this is dropped up to its IAC SE (garbage / attack)
 KILL_LINE = 0x15           # Ctrl-U / IAC EL: the line editor drops the line typed so far
+AYT_ANSWER = b'\r\n[Yes]\r\n'  # RFC 854 'Are You There' (KOORDINATION decision B, R42)
+AYT_MIN_GAP = 1.0         # at most one answer per second: a flood of AYT must not become a flood of output
 MAX_LINE_LEN = 1024       # longer input lines are cut to this length, the rest up to the line end is dropped
 
 _ST_DATA = 0
@@ -63,8 +67,10 @@ def wont_echo() -> bytes:
 class TelnetDecoder:
     """ Strips telnet commands from the client stream; collects the answers to send back. """
 
-    def __init__(self):
+    def __init__(self, clock=time.monotonic):
         self._state = _ST_DATA
+        self._clock = clock
+        self._ayt_next = 0.0
         self._cmd = 0
         self._sb_len = 0
         # options the server itself offered (WILL sent) and the client may accept with DO
@@ -125,11 +131,17 @@ class TelnetDecoder:
                 else:
                     # RFC 854 (telnet bug hunt R42): EC = erase the last character (a BS for the line editor),
                     # EL = erase the line (Ctrl-U); in binary mode the data stays untouched.
-                    # NOP, GA, AYT (no answer, R40 hardening), IP, BRK, DM ...: ignored
+                    # AYT: a visible answer, at most one per AYT_MIN_GAP (decision B, R42)
+                    # NOP, GA, IP, BRK, DM ...: ignored
                     if byte == EC and not binary:
                         out.append(0x08)
                     elif byte == EL and not binary:
                         out.append(KILL_LINE)
+                    elif byte == AYT:
+                        now = self._clock()
+                        if now >= self._ayt_next:
+                            self._ayt_next = now + AYT_MIN_GAP
+                            answer += AYT_ANSWER
                     self._state = _ST_DATA
             elif state == _ST_OPT:
                 answer += self._negotiate(self._cmd, byte)

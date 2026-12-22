@@ -2,7 +2,7 @@
 Telnet bug hunt R42 (KOORDINATION, real clients): RFC 854 commands of a telnet client.
 Before: IAC EC (erase character) and IAC EL (erase line) were ignored - 'ECHO abX<EC>c' echoed 'abXc', a line
 erased with EL still ran. Now EC is a backspace, EL (and Ctrl-U) drops the
-line typed so far. AYT stays without answer (R40 hardening, test_telnet_edge_cases). In binary mode (RFC 856) the data stays untouched.
+line typed so far. In binary mode (RFC 856) the data stays untouched.
 Example values only.
 """
 import unittest
@@ -36,9 +36,10 @@ class TestEcElAyt(unittest.TestCase):
         ed = LineEditor(max_len=4)
         self.assertEqual(ed.feed(b'abcdefg\x15ok\r'), [b'ok'])
 
-    def test_are_you_there_still_ignored(self):
+    def test_are_you_there_does_not_touch_the_line(self):
         lines, answer = lines_of(b'P' + bytes([IAC, AYT]) + b'\r\n')
-        self.assertEqual((lines, answer), ([b'P'], b''))
+        self.assertEqual(lines, [b'P'])
+        self.assertIn(b'[Yes]', answer)          # answered since decision B (test_telnet_ayt_r42)
 
     def test_binary_mode_untouched(self):
         dec = TelnetDecoder()
