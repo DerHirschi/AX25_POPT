@@ -95,6 +95,14 @@ class TestWindowLayout(unittest.TestCase):
                 self.assertGreaterEqual(self.win._tiles.cols, cols_min)
                 self.assertLessEqual(body.winfo_reqheight(), body.winfo_height())
 
+    def test_earlier_later_buttons_have_tooltips(self):
+        # gap audit R42 K: the symbol buttons had neither text nor tooltip
+        tr = self.win._getTabStr
+        self.assertEqual(self.win._earlier_btn.cget('text'), '◀')
+        self.assertEqual(self.win._earlier_tip.text, tr('stat_win_earlier'))
+        self.assertEqual(self.win._later_tip.text, tr('stat_win_later'))
+        self.assertNotEqual(tr('stat_win_earlier'), tr('stat_win_later'))
+
     def test_long_kpi_title_does_not_widen_the_window(self):
         # R39 smoke (DEV-APRS): one KPI title wider than a tile pushed every column (uniform) out on the right
         from core.statistics.types import Kpi

@@ -111,6 +111,10 @@ for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', '
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP - filled by DEV-GUI
 _TR_STAT = {}
 _TR_STAT['stat_menu_data'] = ('Gegevens', 'Données', 'Data', 'Dane', 'Dados', 'Dati', 'Данные', 'Дані', 'Datos')
+_TR_STAT['stat_win_earlier'] = ('Eerder', 'Plus tôt', 'Dříve', 'Wcześniej', 'Antes', 'Prima', 'Раньше', 'Раніше',
+                                 'Antes')
+_TR_STAT['stat_win_later'] = ('Later', 'Plus tard', 'Později', 'Później', 'Depois', 'Dopo', 'Позже', 'Пізніше',
+                               'Después')
 _TR_STAT['stat_win_kpi_name'] = ('Kengetal', 'Indicateur', 'Ukazatel', 'Wskaźnik', 'Indicador', 'Indicatore',
                                   'Показатель', 'Показник', 'Indicador')
 _TR_STAT['stat_win_kpi_value'] = ('Waarde', 'Valeur', 'Hodnota', 'Wartość', 'Valor', 'Valore', 'Значение', 'Значення',

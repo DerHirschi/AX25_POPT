@@ -20,6 +20,7 @@ from core.statistics import audit, csv_export
 from gui.gui_classes.guiCL_bind import bind_class_owned
 from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.guiCL_row_menu import call_from_shown, open_station_monitor
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiMain.mon_filter_model import only_call_config
 from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED_AREAS, OVERVIEW, PERIOD_NAMES,
                                        RESOLUTIONS, StatViewModel)
@@ -161,11 +162,14 @@ class StatWindow(PoPTToplevel):
                              command=lambda n=name: self._call(self.model.set_period, n))
             btn.pack(side=tk.LEFT)
             self._period_btn[name] = btn
-        ttk.Button(bar, text='◀', width=3, command=lambda: self._call(self.model.shift, -1)).pack(
-            side=tk.LEFT, padx=(8, 0))
+        self._earlier_btn = ttk.Button(bar, text='◀', width=3, command=lambda: self._call(self.model.shift, -1))
+        self._earlier_btn.pack(side=tk.LEFT, padx=(8, 0))
+        self._earlier_tip = Tooltip(self._earlier_btn, s('stat_win_earlier'))     # symbol only (gap audit K)
         self._range_lbl = ttk.Label(bar, text='', width=36, anchor=tk.CENTER)
         self._range_lbl.pack(side=tk.LEFT)
-        ttk.Button(bar, text='▶', width=3, command=lambda: self._call(self.model.shift, 1)).pack(side=tk.LEFT)
+        self._later_btn = ttk.Button(bar, text='▶', width=3, command=lambda: self._call(self.model.shift, 1))
+        self._later_btn.pack(side=tk.LEFT)
+        self._later_tip = Tooltip(self._later_btn, s('stat_win_later'))
         self._back_btn = ttk.Button(bar, text=s('stat_win_back'), command=lambda: self._call(self.model.back))
         self._back_btn.pack(side=tk.LEFT, padx=(8, 0))
         ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT, padx=(4, 0))
