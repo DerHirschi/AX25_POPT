@@ -113,6 +113,7 @@ class TestSp(unittest.TestCase):
         now = [0.0]
         b = Station(allowed=False)
         b.comp = ConnComp(peer_allowed=lambda: False, notice=b.notes.append, clock=lambda: now[0])
+        b.comp.peer_offers(b'[PoPT-1.0-C$]')                         # offered: the decline is answered (Security B1)
         b.comp.rx(b'//COMP 1\r')
         self.assertTrue(b.comp.tx_waiting())                         # the packed //COMP 0
         packed = huff_comp.sp_pack(b'Hallo Welt\r')

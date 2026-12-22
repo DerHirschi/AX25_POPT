@@ -2,13 +2,13 @@
 
 | | |
 |---|---|
-| Status | codec, switching and the hooks in the connection built – **not yet merged** (`feature/comp`); CLI command, settings page and monitor display still to come |
-| Version | behaviour of SP 9.75 and TOP 1.70b – document 2026-12-22, code `feature/comp` aa560b84 (spec first in 6afc6045) |
+| Status | in use since R41: codec, switching, hooks in the connection, CLI command `COMP`, settings (peer may switch on, method; per station in the UserDB), state in the GUI connection details; monitor display still to come. R42: SP decline (3.1), stricter control lines and bounded answers (Security review, 6) |
+| Version | behaviour of SP 9.75 and TOP 1.70b – document 2026-12-22, code R42 `feature/comp-security` (spec first in 6afc6045, first code aa560b84) |
 | Kind | foreign-compatible (SP, WinGT, LinKT, MCuT; TOP) |
 | Owner | DEV-FileTransfer |
 | Code | `ax25/ax25_comp/huff_comp.py` (codec), `ax25/ax25_comp/comp_link.py` (switching, state, monitor helpers), `ax25/ax25_comp/conn_comp.py` (one connection), hooks in `ax25/ax25_l3/ax25Connection.py` |
 | Layer | contents of AX.25 I frames (PID F0) of a connected link; for NET/ROM the L4 data |
-| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py`, `tests/test_conn_comp.py`, `tests/test_comp_conn_hooks.py` (real AX.25 layer 2 simulation); DEV-Testwache: `tests/test_proto_comp.py` + `tests/comp_ref.py` (`feature/proto-tests` 99c08886) |
+| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py`, `tests/test_conn_comp.py`, `tests/test_comp_conn_hooks.py` (real AX.25 layer 2 simulation), `tests/test_comp_fill.py`, `tests/test_comp_ask_wait.py`, `tests/test_comp_security.py` (Security review R42); DEV-Testwache: `tests/test_proto_comp.py` + `tests/comp_ref.py` (`feature/proto-tests` 99c08886) |
 | Source | clean-room description `DEV-FileTransfer/berichte/COMP_REINRAUM.md` (2026-12-22) and the SP 9.75 / TOP 1.70b manuals (`AGENTS/spezifikationen/handbuecher_sp_stop_top/`); no foreign source text |
 
 ## Kurzfassung (Deutsch)
@@ -19,9 +19,16 @@ Huffman-Tabelle. SP (auch WinGT, LinKT, MCuT) packt jedes Info-Frame einzeln und
 `#HUF:1#`, `#HUF:OFF#`, `#HUF:0#` und `#HUF:NO#`, Senden und Empfangen getrennt. Beide Formate sind
 untereinander nicht kompatibel. PoPT spricht beide, je Verbindung höchstens eines. Ein Frame, das die
 strenge SP-Prüfung nicht besteht, gilt als Klartext. Bei eingeschalteter Kompression ist PACLEN höchstens 255.
-Eine Gegenstation darf die Kompression einschalten (Einstellung ab Werk an, je Station in der UserDB
-änderbar); ausschalten darf sie immer. Lehnt PoPT ein `//COMP 1` ab, hat die Gegenstation schon eingeschaltet
-(SP kennt keine Antwort); PoPT schickt dann `//COMP 0` gepackt zurück und entpackt bis dahin, höchstens
+Eine Gegenstation darf die Kompression nur einschalten, wenn sie COMP in ihrer SID auf dieser Verbindung
+angeboten hat (Einstellung ab Werk an) oder in der UserDB ausdrücklich auf „an“ steht; „aus“ sperrt immer
+(ab R42, Security B1: eine `//COMP`-Zeile kann aus fremdem Text stammen, etwa einem Bulletin auf einer BBS).
+Gelesen wird nur die erste Zeile der Gegenstation. Ohne SID darf eine Station einschalten, die in der UserDB
+ausdrücklich den Personen-Typ SYSOP hat (ihr Text ist ihr eigener). LinKT, WinGT und MCuT senden im QSO keine SID:
+Sie dürfen COMP nur einschalten, wenn der Sysop die Station in der UserDB als Person (SYSOP) führt oder auf „an“
+stellt. Das weicht von WinSTOP ab (dort ab Werk erlaubt), weil eine //COMP-Zeile auf einer BBS aus fremdem Text
+stammen kann.
+Ausschalten darf sie immer. Lehnt PoPT ein `//COMP 1` einer Gegenstation mit Angebot ab, hat sie schon
+eingeschaltet (SP kennt keine Antwort); PoPT schickt dann `//COMP 0` gepackt zurück und entpackt bis dahin, höchstens
 300 s, die Frames, die die strenge Prüfung bestehen. So sieht keine Seite gepackte Bytes (ab R42). Rechte ändert die Kompression nicht. Eine Station ohne COMP bekommt
 kein gepacktes Byte: SP schaltet nur ein, wenn die Gegenstation COMP angekündigt hat (oder der Nutzer es
 ausdrücklich will), TOP hält den Text zurück, bis `#HUF:1#` kommt. Auf diese Antwort wartet TOP beliebig
@@ -101,16 +108,21 @@ Example `eee` → `49 55 62`.
 | decline | `//COMP 0` CR | packed | answer to a `//COMP 1` this station does not allow (6); peer: both off |
 
 The line is recognised after unpacking, case does not matter, blanks between word and argument. Only a frame
-that is the control line itself counts (COMP-T1): the line starts at the start of a frame (CR/LF before it
-allowed, e.g. ending a prompt of the frame before) and nothing but CR/LF follows it in that frame; it may run
-over several frames. A line quoted in a mail, a forward header or after other text in the same frame never
+that is the control line itself counts (COMP-T1): the line starts at the start of a frame (at most 2 CR/LF
+before it, e.g. ending a prompt of the frame before) and at most 2 CR/LF follow its end in that frame (the CR/LF
+that ends it included); it may run over several frames, then its first frame starts with it (R42, Security B1:
+a padding of CRs in someone else's text longer than PACLEN made a quoted line start a frame of its own). A line quoted in a mail, a forward header or after other text in the same frame never
 switches. The same holds for the TOP lines (3.2) and for the monitor (9). `//COMP ON` / `//COMP OFF` from the peer are remote commands: PoPT then does the steps above
 itself. `//COMP 1` while on, or `//COMP 0` while off, does nothing; an answer is not expected and does no
 harm (other SP family programs may send one).
 
 Declining (R42): the peer that sent `//COMP 1` has switched both directions on already, so a request that is
 only noted would leave it sending packed frames that we show as they are. PoPT therefore answers a `//COMP 1`
-it does not allow with `//COMP 0`, packed, as the peer's RX is on: the peer unpacks it and switches off, as
+it does not allow with `//COMP 0`, packed, but only when the peer offered COMP in its SID on this connection
+(Security B1 condition 2: without an offer the line may come from someone else's text, and a BBS without COMP
+would get a binary line as a command; then nothing is sent, the refusal is noted once; the unpack window below
+applies in both cases, PLAN-PROTOKOLL>FILETRANSFER-9; without an offer the notice says the peer sends packed and
+must switch COMP off itself, or the station be set to `on` in the UserDB), as the peer's RX is on: the peer unpacks it and switches off, as
 after any `//COMP 0`. Until then, for at most `DECLINE_WINDOW` (300 s), received frames that pass the strict
 check are unpacked, all others are taken as they are; our own TX and RX stay off. A peer that reads `//COMP 0`
 only in plain text would show one frame of packed bytes and stay on: not seen with PoPT, LinKT not checked yet
@@ -264,14 +276,39 @@ SP has one flag for both directions. A switch acts from the next frame on.
 - Decoders never raise, work is linear in the input, the bit buffer stays below 24 bits, the control line
   buffer at 33 bytes.
 - TOP gets out of step when bytes are lost; switching RX off and on resets the decoder.
+- Control lines to send (R42, Security B2, PLAN-PROTOKOLL>FILETRANSFER-7): the same line is not queued again while
+  it waits (one answer tells the peer the same); at most 8 wait, then the oldest of the same family gives way, else
+  the new one is dropped (DEBUG log, counter `out_dropped`). Clearing the user's TX buffer keeps them: the state
+  has switched already.
+- State notices (R42, Security B3): at most one per connection every 5 s; a peer that switches on and off quickly
+  gets one line `COMP: n switches within 5 s`, then the state it ended in.
+- TOP `#HUF:ON#` while TX and RX are on: no answer (a plain `#HUF:1#` would be garbage to the peer, Security N1).
+  `#HUF:ON#` always needs the permission of 6, also when RX alone is on (Security B7).
 
 ## 6. Security
 
 - May the peer switch on? Decision of DEV-Koordination 2026-12-22: a global setting "peer may switch COMP
   on" (`ft_cfg` `comp_allow_peer`), **on** by default like WinSTOP, overridable per station in the UserDB
-  (`comp_peer`: `on` / `off` / empty = global). Without permission a request (`//COMP 1`, `//COMP ON`,
-  `#HUF:ON#`, `#HUF:1#`) is only noted (`peer_can`, `err`); a `//COMP 1` is also declined with a packed
-  `//COMP 0` (3.1, R42). A setting that cannot be read counts as "not allowed".
+  (`comp_peer`: `on` / `off` / empty = global). R42 (Security review B1, DEV-Koordination, SECURITY>FILETRANSFER-12):
+  with the global setting the peer may switch on **only after an offer in its SID on this connection** (flag `C`,
+  TOP: `H` with the name TOP; `conn_comp.peer_policy` = `offer`); a `//COMP` or `#HUF#` line of the peer is no
+  offer, it may come from someone else's text (a bulletin with a padding of CRs read on a BBS switched COMP on
+  every time). A station set to `on` may switch on without an offer (for LinKT, WinGT, ... that send no SID in a
+  QSO: set the station once in the UserDB); `off` always wins. The offer holds for one connection only.
+  Exception (DEV-Koordination, SECURITY>FILETRANSFER-13): a station with an explicit person type in the UserDB
+  (`TYP` SYSOP; `conn_comp.peer_policy` = `person`) may switch on with the global setting and without an offer:
+  its text is its own. Empty, unknown or other types (OTHER, BBS, NODE, DIGI, ...) and stations not in the UserDB
+  count as "not a person": they pass someone else's text. Over a node to a BBS the L2 peer is the node.
+  **Consequence:** LinKT, WinGT and MCuT send no SID in a QSO: they may switch COMP on only when the sysop
+  enters the station as a person (SYSOP) or sets its COMP `on` in the UserDB; otherwise COMP works with them
+  only with our own `COMP ON`. This deviates from WinSTOP (peer may switch on by default). Reason: WinSTOP
+  acts on any `//COMP 1` line; on a BBS, a node or a digi that line may come from someone else's text (a
+  bulletin), and COMP switched on that way made the session unusable (Security review R42 B1).
+  DEV-Koordination decided this with DEV-Security. A refused request gives the operator one notice per connection that names the way: an offer in
+  the SID, the station entered as a person (SYSOP) or COMP `on` for it in the UserDB.
+  Without permission a request (`//COMP 1`, `//COMP ON`, `#HUF:ON#`, `#HUF:1#`) is only noted (`err`); a
+  `//COMP 1` after an offer is also declined with a packed `//COMP 0` (3.1). A setting that cannot be read
+  counts as "not allowed".
 - While a pipe, a BBS forward or a file transfer runs on the connection, its received text is not looked at
   for requests at all (decision of DEV-Koordination after PLAN-PROTOKOLL>KOORDINATION-65): a `//COMP 1` or
   `#HUF:ON#` line in a mail, a forwarded message or a file never switches, also when it stands alone in a
@@ -288,8 +325,15 @@ SP has one flag for both directions. A switch acts from the next frame on.
 ## 7. Versions
 
 - TOP 1.70b changed its own protocol; older TOP versions are not compatible.
-- Offered in the SID: flag `C` (SP family). Flag `H` counts only with the SID name TOP (in FBB SIDs `H`
-  means hierarchical addresses).
+- Offered in the SID: flag `C` (SP family); in a SID with `$` (the form of a box) only with a name of the SP
+  family (SP, WINGT, LINKT, MCUT, POPT), as `C` of other boxes means something else (bbs_forward.md 2.2). Flag
+  `H` counts only with the SID name TOP (in FBB SIDs `H` means hierarchical addresses).
+- Where the SID is read (R42, PLAN-PROTOKOLL>FILETRANSFER-8): only the first complete line the peer sends on the
+  connection (leading empty lines skipped), and only when that line is a SID on its own (`[` … `]`, at most 80
+  bytes): its first input when it called us, the first line of its greeting when we called (only before our first
+  text: `ConnComp(outgoing=...)`, an unknown direction counts as "we called"). Never again later
+  (no SID in a bulletin, a forwarded text or a later line); not when a pipe, a forward or a file transfer runs
+  first. The offer holds for this connection (`ConnComp`), a new connection starts without it.
 
 ## 8. Compatibility and tested peers
 
@@ -347,6 +391,6 @@ SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
    before it is not understood (3.1 frame rule): compression then stays off. No garbled text arises, only the
    gain is lost; the user can switch on with COMP. LinKT and TOP send the line alone.
 8. **(open)** Link reset: whether SP, TOP and LinKT send their unacknowledged frames again after a reset (3.3).
-9. **(step 4)** The SID of the peer is not yet read for COMP (`peer_offers()` has no caller yet): until then SP
-   is switched on from PoPT only with `force` (CLI `COMP ON`, GUI with a question), or after the peer's own
-   `//COMP` line set `peer_can`. The GUI switch with its question comes with step 4 too.
+9. **(settled R42)** The SID of the peer is read from its first line (7). PoPT itself does not announce COMP in a
+   SID yet: between two PoPT stations the peer switches on only with UserDB `on`. Open: announce `C` in a
+   PoPT SID line at the start of a QSO (with DEV-CLI). The GUI switch with its question comes with step 4.
