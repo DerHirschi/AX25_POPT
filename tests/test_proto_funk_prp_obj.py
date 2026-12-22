@@ -209,25 +209,29 @@ class TestBroadcastOnAir(_Base):
                     per = Counter((n, o.value.round) for n in 'BCD' for _f, o, _i in octls_of(net, n, of.T_GAPS))
                     self.assertLessEqual(max(per.values()), 1, per)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (PRP-C4): receivers that hear each other: D is complete only after
-    # the last round's pieces, its GAPS for that round is suppressed by C's GAPS HAVE 2 without gaps (NAK suppression,
-    # right), but A still sends D's old gaps again, runs to rounds_max and reports DONE given up although B, C, D
-    # are complete (seeds 1, 2, 4; seed 3: D incomplete). Spec C.5 point 5: the union of the GAPS of this round is
-    # the wanted set; no gaps -> DONE ok
-    def test_t5_three_receivers_hearing_each_other(self):
-        for seed in (1, 2):
-            with self.subTest(seed=seed):
+    @unittest.expectedFailure   # TESTWACHE 22.12. (PRP-C4): A keeps gaps a receiver has since reported closed
+    # (GAPS HAVE 2 []), sends the same piece every round, runs to rounds_max and reports DONE given up although B, C, D
+    # are complete (hearing each other seeds 1, 2; hidden seed 6: piece 32 from C's GAPS r2 again in r3..r6). A late
+    # receiver (hidden seed 18: D hears the third ANN only, GAPS r0 and r2 while A asks r3) is left out and A ends
+    # with DONE ok while D is incomplete. Over 20 seeds only 9 end cleanly in both hearing variants.
+    # Spec C.5 point 5: the union of the GAPS of this round is the wanted set; no gaps -> DONE ok
+    def test_t5_three_receivers_more_seeds(self):
+        for hoeren, seed in (('alle', 1), ('alle', 2), ('versteckt', 6), ('versteckt', 18)):
+            with self.subTest(hoeren=hoeren, seed=seed):
                 self.done = []
                 loss = {('A', 'B'): 0.05, ('A', 'C'): 0.15, ('A', 'D'): 0.25}
                 rx_cfg = dict(ui_obj_bc_from=['MD1AAA'], ui_obj_bc_auto=True)
-                with FunkPrp(['A', 'B', 'C', 'D'], hoeren='alle', loss=loss, seed=seed,
+                with FunkPrp(['A', 'B', 'C', 'D'], hoeren=hoeren, loss=loss, seed=seed,
                              obj_cfg={n: rx_cfg for n in 'BCD'}) as net:
                     data = data_of(8000, seed)
                     self.send(net, data, dst=of.BC_CALL)
                     self.assertTrue(net.run_until(lambda: self.done, 6 * 3600))
+                    net.run_for(600)
                     for n in 'BCD':
                         self.assertEqual([h[3] for h in self.handed_to(net, n)], [data], n)
                     self.assertTrue(self.done[0][0], self.done)
+                    if hoeren != 'alle':
+                        continue
                     rounds = max(p.round for p in pieces_of(net, 'A'))
                     n_gaps = sum(1 for n in 'BCD' for _f, o, _i in octls_of(net, n, of.T_GAPS) if o.value.round)
                     self.assertLess(n_gaps, 3 * rounds, 'NAK suppression: fewer GAPS than receivers x rounds')
