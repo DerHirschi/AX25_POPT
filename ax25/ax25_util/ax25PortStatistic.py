@@ -325,6 +325,7 @@ class PortStatistic:
         return written
 
     def pending_rows(self) -> int:
+        """ test helper (writer tests): minute rows still waiting for the PortStat-Writer """
         return len(self._pending)
 
     def get_data_by_port(self, port_id: int):

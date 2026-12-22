@@ -389,6 +389,7 @@ class StatisticsHub:
         return export is not None
 
     def audit_export_running(self) -> bool:
+        """ test helper (audit export tests): the file export of audit lines is on """
         return self._export is not None
 
     def stop(self, timeout: float = 2.0) -> bool:
