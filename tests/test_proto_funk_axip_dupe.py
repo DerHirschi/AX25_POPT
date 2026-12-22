@@ -6,14 +6,14 @@ DEV-Multicast measured). Each station runs its port's filter (axip_dupe.AxipIDup
 ax25Port_AXIP._axip_i_copy) before the link sees a frame: the model calls the port's own _axip_i_copy and hands
 its callback (axip_i_taken, 8bcffaef) on with the frame, as the port does.
 
-Tested against the behaviour of 92e37c67 (8bcffaef PP AX25-58, factory now 0: the window is set here), not
+Tested against the behaviour of 86e26ab1 (8bcffaef PP AX25-58, 92e37c67 factory 0: the window is set here), not
 against open MUST points of the spec:
 1. Without the filter (window 0) late copies give wrong data at modulo 8 (the problem the filter is for).
 2. With the filter (10 s) the same runs deliver the data unchanged.
 3. Cost: what the filter drops that was no copy but a sending of the peer the link needed. After a lost frame the
    receiver drops the frames behind it (out of sequence) and asks again (REJ, or the sender's poll); the sender
    sends them again without P - with the same bytes as long as its N(R) did not move, so the filter takes them
-   for copies (Testwache 22.12.: AX-DUPE1, expectedFailure, see TestCostOnLoss).
+   for copies (Testwache 22.12.: AX-DUPE1, fixed in 8bcffaef, see TestCostOnLoss).
 Calls MD<n>xxx only, addresses RFC 5737.
 """
 import cli  # noqa: F401  (import order: circular imports in PoPT, as tests/test_ax25_axip_i_dupe.py)
@@ -168,9 +168,8 @@ class TestLateCopies(unittest.TestCase):
         bad = [seed for seed in SEEDS if not run(seed, 0, dup_p=0.2)['same']]
         self.assertTrue(bad, 'the model shows no harm of late copies: the filter tests below prove nothing')
 
-    @unittest.expectedFailure       # AX-DUPE4 (Testwache 22.12., 92e37c67): copies pass in the REJ state
     def test_with_filter_data_unchanged(self):
-        """ AX-DUPE4: since 92e37c67 the link lets every match pass in its REJ states (S6, S14-S16, rule for
+        """ AX-DUPE4 (fixed in 86e26ab1: no exception after our own REJ): in 92e37c67 the link lets every match pass in its REJ states (S6, S14-S16, rule for
             AX-DUPE1). An early copy out of sequence makes the receiver send REJ; a late copy with N(S) = V(R) in
             that state is then taken as new data (seed 2: 2 such copies passed in S6, the data is wrong). AX-DUPE1
             did not need it: since 8bcffaef only frames the link took are remembered, a frame it asked for with
@@ -193,7 +192,6 @@ class TestLateCopies(unittest.TestCase):
 class TestLossAndCopies(unittest.TestCase):
     """ the real case: 5 % loss and copies of 20 % of the I frames, 0.1-3 s late """
 
-    @unittest.expectedFailure       # AX-DUPE4: with loss seeds 1-4, 11 deliver wrong data
     def test_with_filter_data_unchanged_and_no_slower(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
@@ -205,9 +203,8 @@ class TestLossAndCopies(unittest.TestCase):
     def test_without_filter_wrong_data(self):
         self.assertTrue([seed for seed in SEEDS if not run(seed, 0, dup_p=0.2, loss=0.05)['same']])
 
-    @unittest.expectedFailure       # AX-DUPE3 (Testwache 22.12.)
     def test_a_passed_repeat_does_not_use_up_the_entry(self):
-        """ AX-DUPE3: is_copy takes the entry out on every match, also when the link lets the frame pass (N(S) not
+        """ AX-DUPE3 (fixed in 49ba8fb4: a passed match keeps the entry): is_copy took the entry out on every match, also when the link lets the frame pass (N(S) not
             V(R): a repeat after REJ of a frame it took already, or an early copy). The late IP copy of the same
             frame then finds no entry after the wrap of N(S) and is taken as new data. Long set: seeds 6, 7, 9
             (copies only) and 6, 12 (with loss) deliver wrong data. Counter-check: a filter that keeps the entry
