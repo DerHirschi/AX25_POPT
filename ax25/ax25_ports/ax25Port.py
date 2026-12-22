@@ -2337,7 +2337,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                              exc_info=True)
 
     def _disco_now(self, conn, hard):
-        if getattr(conn, 'uid', None) not in self.connections:
+        # by object, not by conn.uid: an incoming link is kept under the reversed uid (CORE>AX25-37: the soft
+        # disconnect of the shutdown never found it, every link waited for disconnect_timeout, then forced)
+        if not any(link is conn for link in list(self.connections.values())):
             return
         if not hard:
             if not getattr(conn, '_await_disco', False) and conn.l3_state_id != 4:

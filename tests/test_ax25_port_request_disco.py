@@ -60,6 +60,23 @@ class TestRequestDisco(unittest.TestCase):
         port._disco_drain()
         self.assertEqual((conn.calls, conn.l3_state_id), (['disco'], 4))   # no hard DISC by accident
 
+    def test_incoming_link_under_reversed_uid(self):
+        """ CORE>AX25-37: the port keeps an incoming link under the reversed uid; soft and hard must find it """
+        for hard, calls in ((False, ['disco']), (True, ['disco', 'disco'])):
+            with self.subTest(hard=hard):
+                port, conn = make_port(), FakeConn(uid='MD1AAA:MD2BBB')
+                port.connections['MD2BBB:MD1AAA'] = conn
+                port.request_disco(conn, hard=hard)
+                port._disco_drain()
+                self.assertEqual(conn.calls, calls)
+
+    def test_other_object_same_uid_untouched(self):
+        port, conn, gone = make_port(), FakeConn(), FakeConn()
+        port.connections[conn.uid] = conn
+        port.request_disco(gone)                        # an old link object with the same uid: not ours any more
+        port._disco_drain()
+        self.assertEqual((conn.calls, gone.calls), ([], []))
+
     def test_hard_from_connected(self):
         port, conn = make_port(), FakeConn()
         port.connections[conn.uid] = conn

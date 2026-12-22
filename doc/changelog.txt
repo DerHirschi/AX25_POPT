@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Beenden und Neustart, ACHTUNG, Funkverhalten geändert: Beim Beenden trennt PoPT eingehende AX.25-Verbindungen
+  wieder sauber mit DISC und wartet auf das UA der Gegenstation. Bisher fand der Port solche Verbindungen beim
+  Beenden nicht, jedes Beenden mit offener eingehender Verbindung dauerte 10 s länger, und die Gegenstation bekam
+  erst danach einen DISC, ohne dass PoPT auf die Antwort wartete.
 - Planer, ACHTUNG, Sendeverhalten bei Zeitsprüngen geändert: Springt die Uhr um mehr als 10 min vor (NTP beim
   Pi-Start ohne RTC, Uhr von Hand gestellt), sendet der Planer die übersprungenen Termine nicht mehr nach. Der Plan
   läuft ab jetzt weiter wie nach einem Start (WARNING im Log). Vorher gingen alle Baken auf einmal raus, ein Plan
