@@ -105,9 +105,9 @@ class APRSmsgSettings(ttk.Frame):
         ttk.Checkbutton(bln, text=self._s('aprs_ms_bln_alarm_is'), variable=self.bln_is_var).grid(
             row=2, column=0, columnspan=3, sticky='w', padx=5, pady=4)
         label = ttk.Label(bln, text=self._s('aprs_ms_bln_groups'))
-        label.grid(row=3, column=0, sticky='w', padx=5, pady=4)
+        label.grid(row=3, column=0, columnspan=3, sticky='w', padx=5, pady=(4, 0))
         entry = ttk.Entry(bln, textvariable=self.groups_var, width=32)
-        entry.grid(row=3, column=1, columnspan=2, sticky='w', padx=5, pady=4)
+        entry.grid(row=4, column=0, columnspan=3, sticky='w', padx=(20, 5), pady=(2, 6))
         tip = self._s('aprs_ms_bln_groups_tip').format(BLN_GROUP_MAX)
         for widget in (label, entry):
             Tooltip(widget, text=tip)
