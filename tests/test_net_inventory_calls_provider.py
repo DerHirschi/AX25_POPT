@@ -57,7 +57,7 @@ class DescribeTest(unittest.TestCase):
         self.assertTrue(all(not m.public for m in prov.metrics()))
         self.assertTrue(all(not t.public for t in prov.tables()))
         d = prov.describe()
-        self.assertEqual((d['id'], d['area']), ('calls', 'stats'))
+        self.assertEqual((d['id'], d['area']), ('calls', 'calls'))        # not in the statistics window
 
     def test_texts(self):
         keys = {cp.CallsStatProvider.title_key, 'stat_calls_no_db'} | {cp.src_key(s) for s in cp.SOURCES}

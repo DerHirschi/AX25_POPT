@@ -1,7 +1,9 @@
 """
-Statistics provider 'calls': the call audit (R41 S5 / D2, owner DEV-UserDB; DEV-UserDB/berichte/SKIZZE_MH_USERDB_GUI.md
-section 2). Where and when was a call seen - per day, source and port, from the network inventory (net_seen_day
-through DEV-DB's net_seen_call). The GUI (D3) and later the CLI read it through the hub like every provider.
+Statistics provider 'calls' (area 'calls'): the call audit (R41 S5 / D2, owner DEV-UserDB;
+DEV-UserDB/berichte/SKIZZE_MH_USERDB_GUI.md section 2). Where and when was a call seen - per day, source and port,
+from the network inventory (net_seen_day through DEV-DB's net_seen_call). The GUI (D3) and later the CLI read it
+through the hub like every provider. Its own area: the statistics window shows only area 'stats' and has no call
+input, so a 'stats' area would always be empty there (STATISTIK>USERDB-5).
 
     query.entity_ids = ['MD1ABC']      the base call with every SSID
     query.entity_ids = ['MD1ABC-7']    exactly this call
@@ -59,7 +61,7 @@ class CallsStatProvider(StatProvider):
     title_key = 'stat_area_calls'
     order = 60
     public = False
-    area = 'stats'
+    area = 'calls'              # not in the statistics window (it cannot enter a call); hub + entity_ids only
 
     def __init__(self, get_db, clock=time.time):
         self._get_db = get_db
