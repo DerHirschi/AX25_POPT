@@ -753,6 +753,7 @@ def getNew_mcast_cfg():
         mcast_fixed_add=[],             # calls with a fixed address (sysop/SETAXIP)
         mcast_welcome_cooldown=10,      # minutes between welcome notices, 0 = every frame
         mcast_welcome_max_per_min=20,   # protection, 0 = off
+        mcast_member_max_pps=20,        # frames per second and member, excess dropped, 0 = off (decision A, 22.12.)
         mcast_welcome_text='',          # '' = standard text DE/EN
     )
 

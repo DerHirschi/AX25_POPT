@@ -2,6 +2,7 @@
 
 * WelcomeLimiter   at most once per (call, IP) and cooldown (0 = every frame), plus a global cap (0 = off)
 * learned_to_drop  which learned non-member addresses to forget (age, count)
+* MemberRateLimiter  frames per second and member (token bucket, burst one second), excess dropped (0 = off)
 * PartnerCache     known AXIP partners (routing links, UserDB AXIP entries) - not MCast candidates
 
 No locks inside: the server calls them under its own lock.
@@ -27,6 +28,17 @@ REPORT_INTERVAL = 600       # s: security report / log line per call and IP
 LEARNED_MAX = 256           # learned non-member addresses kept in memory (question 1)
 LEARNED_MAX_AGE = 24 * 3600  # s (question 1)
 PARTNER_REFRESH = 60        # s
+MEMBER_MAX_PPS = 20         # frames per second and member (decision A, KOORDINATION>MULTICAST-13), 0 = off
+MEMBER_MAX_PPS_MAX = 1000
+MEMBER_RATE_MEMORY = 1024   # members tracked by the rate limiter (bounded, idle ones dropped first)
+
+
+def clamp_member_pps(value, default=MEMBER_MAX_PPS) -> int:
+    """ mcast_member_max_pps as stored: int 0..MEMBER_MAX_PPS_MAX, invalid -> default """
+    try:
+        return min(MEMBER_MAX_PPS_MAX, max(0, int(value)))
+    except (TypeError, ValueError):
+        return int(default)
 
 
 class WelcomeLimiter:
@@ -71,6 +83,57 @@ class WelcomeLimiter:
         self._sent[(call, ip)] = now
         self._minute.append(now)
         return True
+
+
+class MemberRateLimiter:
+    """ Token bucket per call: rate frames/s, burst = rate (one second worth). rate 0 = off.
+        dropped: excess frames per call since the last take_dropped() (for the throttled report). """
+    def __init__(self, rate=MEMBER_MAX_PPS, clock=time.time):
+        self._rate = clamp_member_pps(rate)
+        self._clock = clock
+        self._buckets = {}      # call -> [tokens, last time]
+        self._dropped = {}      # call -> frames dropped since the last report
+        self.dropped_total = 0
+
+    @property
+    def rate(self) -> int:
+        return self._rate
+
+    def set_rate(self, rate):
+        self._rate = clamp_member_pps(rate)
+        self._buckets.clear()
+
+    def allow(self, call: str) -> bool:
+        if not self._rate:
+            return True
+        now = self._clock()
+        bucket = self._buckets.get(call)
+        if bucket is None:
+            if len(self._buckets) >= MEMBER_RATE_MEMORY:
+                self._prune(now)
+            bucket = self._buckets[call] = [float(self._rate), now]
+        else:
+            bucket[0] = min(float(self._rate), bucket[0] + (now - bucket[1]) * self._rate)
+            bucket[1] = now
+        if bucket[0] >= 1.0:
+            bucket[0] -= 1.0
+            return True
+        self._dropped[call] = self._dropped.get(call, 0) + 1
+        self.dropped_total += 1
+        return False
+
+    def take_dropped(self, call: str) -> int:
+        return self._dropped.pop(call, 0)
+
+    def _prune(self, now):
+        # a full bucket is the same as no entry: drop those first, then the oldest half
+        self._buckets = {c: b for c, b in self._buckets.items()
+                         if b[0] + (now - b[1]) * self._rate < self._rate}
+        if len(self._buckets) >= MEMBER_RATE_MEMORY:
+            newest = sorted(self._buckets.items(), key=lambda kv: kv[1][1])[len(self._buckets) // 2:]
+            self._buckets = dict(newest)
+        if len(self._dropped) >= MEMBER_RATE_MEMORY:
+            self._dropped.clear()
 
 
 def learned_to_drop(learned: dict, now: float, max_count=LEARNED_MAX, max_age=LEARNED_MAX_AGE) -> list:

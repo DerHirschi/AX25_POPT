@@ -18,7 +18,9 @@ class TestMcastUdpStress(McastEnv):
 
     def setUp(self):
         self.m = {c: Member(c) for c in CALLS}
-        cfg = mcast_cfg(members={c: m.addr for c, m in self.m.items()})
+        # ~250 frames/s per member on purpose: the rate limit per member (mcast_member_max_pps, test_mcast_member_rate)
+        # would drop most of them and the final frame of the check; this test is about threads and duplicates
+        cfg = mcast_cfg(members={c: m.addr for c, m in self.m.items()}, mcast_member_max_pps=0)
         self.server = UdpServer(self, cfg)
         self.wake_all()
         self.errors = []
