@@ -509,6 +509,12 @@ _DE_EN = {
                              'Pfad korrigieren.',
                              'The digi {} is twice in the path. Every frame would go over it twice - please '
                              'correct the path.'),
+    # settings window, left column groups (DEV-GUI-2, settings_nav)
+    'settings_grp_station': ('Station', 'Station'),
+    'settings_grp_radio': ('Funk / Ports', 'Radio / ports'),
+    'settings_grp_services': ('Dienste', 'Services'),
+    'settings_grp_display': ('Darstellung', 'Display'),
+    'settings_grp_system': ('System', 'System'),
     # Box mail list (DEV-GUI 22.12.): side tab 'Box-Mails', reading window (gui/boxmail)
     'bxm_side_tab': ('Box-Mails', 'Box mails'),
     'bxm_box_tip': ('Box und eigenes Rufzeichen. Die Liste entsteht, wenn eine Box im QSO-Fenster L, LM, LB … '
@@ -804,6 +810,17 @@ _TR_MON = {
                        'Mostrar ou ocultar detalhes do protocolo', 'Mostra o nascondi i dettagli del protocollo',
                        'Показать или скрыть детали протокола', 'Показати або сховати деталі протоколу',
                        'Mostrar u ocultar los detalles del protocolo'),
+    # settings window, left column groups (DEV-GUI-2; AI translated): NL FR CZ PL PT IT RU UA ES
+    'settings_grp_station': ('Station', 'Station', 'Stanice', 'Stacja', 'Estação', 'Stazione', 'Станция', 'Станція',
+                             'Estación'),
+    'settings_grp_radio': ('Radio / poorten', 'Radio / ports', 'Rádio / porty', 'Radio / porty', 'Rádio / portas',
+                           'Radio / porte', 'Радио / порты', 'Радіо / порти', 'Radio / puertos'),
+    'settings_grp_services': ('Diensten', 'Services', 'Služby', 'Usługi', 'Serviços', 'Servizi', 'Сервисы', 'Сервіси',
+                              'Servicios'),
+    'settings_grp_display': ('Weergave', 'Affichage', 'Zobrazení', 'Wygląd', 'Aparência', 'Aspetto', 'Вид', 'Вигляд',
+                             'Apariencia'),
+    'settings_grp_system': ('Systeem', 'Système', 'Systém', 'System', 'Sistema', 'Sistema', 'Система', 'Система',
+                            'Sistema'),
     # pipe tool settings (SECURITY>GUI-15 MUSS-3, AI translated): NL FR CZ PL PT IT RU UA ES
     'ptab_pipe_not_saved': ('Pipe niet opgeslagen', 'Pipe non enregistré', 'Pipe neuložen', 'Pipe nie zapisany',
                             'Pipe não guardado', 'Pipe non salvato', 'Pipe не сохранён', 'Pipe не збережено',
