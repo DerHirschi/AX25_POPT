@@ -537,7 +537,13 @@ class BBSConnection:
         self._state = 21
         self._cleanup_and_disco()
 
-    def _get_lines_fm_rx_buff(self, data, cut_rx_buff=False):
+    def _get_lines_fm_rx_buff(self, data, cut_rx_buff=False, whole_line=False):
+        """ Lines of the RX buffer up to the one with `data`. whole_line (FBB keywords F> FF FQ FS **): only a
+            complete line (ended by CR) that starts with `data` counts, a leading LF (CR LF peer) is dropped.
+            Before, 'FF' anywhere matched: a fragmented proposal block with '#FFM' in an address, a call or a BID
+            ended the session (finding R42 BBS hunt). """
+        if whole_line:
+            return self._get_keyword_lines(data, cut_rx_buff)
         if type(data) is str:
             try:
                 data = data.encode('ASCII')
@@ -559,6 +565,21 @@ class BBSConnection:
             if cut_rx_buff:
                 self._rx_buff = bytes(self._rx_buff[cut_index:])
             return ret
+        return []
+
+    def _get_keyword_lines(self, data, cut_rx_buff: bool) -> list:
+        if isinstance(data, str):
+            data = data.encode('ASCII', 'ignore')
+        if not data or data not in self._rx_buff:
+            return []
+        lines = self._rx_buff.split(CR)
+        cut_index = 0
+        for i, line in enumerate(lines[:-1]):           # the last piece has no CR yet: not complete
+            cut_index += len(line) + len(CR)
+            if line.lstrip(b'\n').lstrip().startswith(data):
+                if cut_rx_buff:
+                    self._rx_buff = bytes(self._rx_buff[cut_index:])
+                return [el.lstrip(b'\n') for el in lines[:i + 1]]
         return []
 
     def _get_next_mail_fm_rx_buff(self, bin_mode=False):
@@ -827,7 +848,7 @@ class BBSConnection:
 
     def _wait_f_new_msg_header(self):
         # 3
-        rx_lines = self._get_lines_fm_rx_buff('F>', cut_rx_buff=True)
+        rx_lines = self._get_lines_fm_rx_buff('F>', cut_rx_buff=True, whole_line=True)
         if rx_lines:
             self._ack_out_msg()
             ret = self._parse_header(rx_lines)
@@ -837,7 +858,7 @@ class BBSConnection:
                 self._state = 4
             else:
                 self._state = 2
-        elif self._get_lines_fm_rx_buff('FF', cut_rx_buff=True):
+        elif self._get_lines_fm_rx_buff('FF', cut_rx_buff=True, whole_line=True):
             self._ack_out_msg()
             if self._is_fwd_q():
                 tx = self._tx_msg_header + b'F>\r'
@@ -849,10 +870,10 @@ class BBSConnection:
                 # (state 11): one answer more, and a lost frame left the session hanging until the timeout.
                 BBS_LOG.info(self._logTag + 'FF received, nothing to send: FQ and disconnect')
                 self._close(send_fq=True)
-        elif self._get_lines_fm_rx_buff('FQ', cut_rx_buff=False):
+        elif self._get_lines_fm_rx_buff('FQ', cut_rx_buff=False, whole_line=True):
             self._state = 21
             self.end_conn()
-        elif self._get_lines_fm_rx_buff('**', cut_rx_buff=False):
+        elif self._get_lines_fm_rx_buff('**', cut_rx_buff=False, whole_line=True):
             self.e = True
             BBS_LOG.error(f"{self._dest_bbs_call} is sending Error: {self._rx_buff}")
             self._state = 21
@@ -910,7 +931,7 @@ class BBSConnection:
         E : There is an error in the line
         !offset or Aoffset : Yes, message accepted from (Offset)
         """
-        rx_bytes = self._get_lines_fm_rx_buff('FS', cut_rx_buff=True)
+        rx_bytes = self._get_lines_fm_rx_buff('FS', cut_rx_buff=True, whole_line=True)
         if not rx_bytes:
             return False
         fs_line = ''
@@ -980,18 +1001,18 @@ class BBSConnection:
 
     def _wait_fq(self):
         # 11
-        if self._get_lines_fm_rx_buff('FF', cut_rx_buff=True):
+        if self._get_lines_fm_rx_buff('FF', cut_rx_buff=True, whole_line=True):
             # self._connection_tx(b'FQ\r')
             self.end_conn()
             return
-        if self._get_lines_fm_rx_buff('FQ', cut_rx_buff=True):
+        if self._get_lines_fm_rx_buff('FQ', cut_rx_buff=True, whole_line=True):
             self._state = 21
             self.end_conn()
             return
-        if self._get_lines_fm_rx_buff('F>', cut_rx_buff=False):
+        if self._get_lines_fm_rx_buff('F>', cut_rx_buff=False, whole_line=True):
             self._state = 3
             return
-        if self._get_lines_fm_rx_buff('**', cut_rx_buff=False):
+        if self._get_lines_fm_rx_buff('**', cut_rx_buff=False, whole_line=True):
             self.e = True
             BBS_LOG.error(f"{self._dest_bbs_call} is sending Error: {self._rx_buff}")
             self._state = 21
