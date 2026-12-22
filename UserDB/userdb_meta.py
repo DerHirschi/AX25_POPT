@@ -93,7 +93,8 @@ def check_value(key: str, value):
     if key == 'loc':
         return plausible_locator(text) or None
     if key == 'home_bbs':
-        return text.upper()
+        # '@...' alone names no station (and is the UDS1 shorthand for the record's call): refuse
+        return None if text.startswith('@') else text.upper()
     if key == 'typ':
         return text if text in STATION_TYPS else None
     if key == 'http':

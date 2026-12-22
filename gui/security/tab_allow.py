@@ -11,10 +11,9 @@ from tkinter import ttk
 from gui.routing.common import SortableTree, Tooltip
 from gui.security.model import tr
 from gui.security.widgets import apply_tags
-from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry
+from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry, NO_ALLOW_TYPES
 
 ON_TAG = 'calls'                    # colour of a port that takes only its list (the text says it too)
-NO_ALLOW_TYPES = ('TELNET',)        # own login there; BPQ offers VALIDCALLS on radio ports only, too
 
 
 def _ports_from_cfg() -> list:

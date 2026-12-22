@@ -183,7 +183,7 @@ class TestModel(unittest.TestCase):
         named = export_rows(rows, True, 'direct', mask_host=lambda h: 'host-x')
         self.assertEqual(named[0][:2], ['MD1AAA', 'MD8DIG > MD9DIG'])
         self.assertNotIn('192.0.2.7', repr(named))
-        self.assertEqual(named[0][3:], [1.0, None, 2, 1, 50.0])
+        self.assertEqual(named[0][3:], [1.0, None, 2, 1, 50.0, ''])
 
 
 class TestTexts(unittest.TestCase):

@@ -188,6 +188,8 @@ class Peer:
             l3_idle=int(time.time() - self.l3_activity) if self.l3_activity and self.link_state == 'up' else 0,
             num_routes=self.num_routes, contime=self.contime, last_change=self.last_change,
             stats=dict(self.stats), last_error=self.last_error,
+            connect_tries=self.connect_tries,
+            pause_left=max(0, int(self.next_connect - time.time())) if self.link_state != 'up' else 0,
             conn_uid=str(getattr(self.conn, 'uid', '') or ''),
             no_export_via=sorted(self.no_export_via), no_transit_with=sorted(self.no_transit_with),
             export_self_only=self.export_self_only, transit_self_only=self.transit_self_only,

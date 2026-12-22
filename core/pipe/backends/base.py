@@ -15,6 +15,10 @@ import time
 STATES = ('off', 'starting', 'up', 'waiting', 'error')
 
 
+def _no_wake():
+    return None
+
+
 class Backend:
     kind = ''
 
@@ -23,6 +27,11 @@ class Backend:
         self.state = 'off'
         self.last_error = ''
         self.since = 0.0
+        self._wake = _no_wake
+
+    def set_wake(self, fnc):
+        """ PipeLoop.add: a thread of the backend (serial reader) calls it when data came """
+        self._wake = fnc if callable(fnc) else _no_wake
 
     def _set_state(self, state, error=''):
         if state != self.state:

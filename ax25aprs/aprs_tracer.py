@@ -11,6 +11,17 @@ from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import decimal_degrees_to_aprs
 
 
+
+# CORE>APRS-4 check of all APRS tables: traces (keys, 100 packets each) and the alarm history get a limit
+TRACER_MAX_TRACES = 500
+TRACER_MAX_ALARM_HIST = 2000
+
+
+def _drop_oldest(tab: dict, limit: int):
+    """ dicts keep the insertion order: the first keys are the oldest """
+    while len(tab) > limit:
+        tab.pop(next(iter(tab)))
+
 class APRSTracer:
     def __init__(self, aprs_main, port_handler):
         logger.info("APRS-Tracer: Init")
@@ -186,6 +197,7 @@ class APRSTracer:
                     self._be_tracer_traced_packets[k].append(pack)
                 else:
                     self._be_tracer_traced_packets[k] = deque([pack], maxlen=100)
+                    _drop_oldest(self._be_tracer_traced_packets, TRACER_MAX_TRACES)
             # print(f'Tracer RX dict: {self.be_tracer_traced_packets}')
             # self._tracer_check_alarm(pack)
             # self._tracer_update_gui()
@@ -227,7 +239,10 @@ class APRSTracer:
             typ='TRACE',
         )
         with self._lock:
-            self.be_tracer_alarm_hist[str(hist_struc['key'])] = dict(hist_struc)
+            key = str(hist_struc['key'])
+            self.be_tracer_alarm_hist.pop(key, None)        # newest last, so the oldest go first
+            self.be_tracer_alarm_hist[key] = dict(hist_struc)
+            _drop_oldest(self.be_tracer_alarm_hist, TRACER_MAX_ALARM_HIST)
 
     def tracer_traces_get(self):
         """ Copy of the traced packets (GUI iterates it while RX threads add) """

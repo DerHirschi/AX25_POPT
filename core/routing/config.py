@@ -12,7 +12,7 @@ Schema:
         links     = [ {call, alias, typ, port_id, digis, hidden, enabled, axip_ip, axip_port, info,
                        constatus, no_export_via, no_transit_with, export_self_only, transit_self_only} ],
         local     = [ {call, alias, typ, hidden, enabled} ],   # own PoPT stations as local links
-        auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min, ctext_hold}  # TNN L4AUTO
+        auto      = {ports: {port_id: mode 0..4}, max_km, unknown, max_links, idle_min, ctext_hold: {port_id: s}}  # TNN L4AUTO
         debug     = {categories, frames, frame_calls, log_mb, log_files, anonymize}  # debug_log.py
 
 External stations without NET/ROM (TNN: LINKS + L/L+ Port ALIAS:CALL Digis)
@@ -83,8 +83,13 @@ def normalize_beacon_cfg(beacon) -> dict:
 # handling of stations whose distance is unknown.
 AUTO_MODES = (0, 1, 2, 3, 4)
 # (default, low, high)
-AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1, 1440),
-                   ctext_hold=(3, 0, 30))     # s: C-Text held back on auto routing ports (U-6), 0 = off
+AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1, 1440))
+# U-6/U-6a: C-Text held back after a connect to the node call on auto routing ports, seconds per port
+# (routing['auto']['ctext_hold'] = {port_id: s}, 0 = off; a single value counts for every auto routing
+# port of the block). Without an entry the port decides:
+# IP ports 3 s, radio up to 1200 Bd 15 s, faster radio 6 s (unknown baud rate: like slow radio).
+CTEXT_HOLD_IP, CTEXT_HOLD_SLOW, CTEXT_HOLD_FAST, CTEXT_HOLD_MAX = 3, 15, 6, 60
+IP_PORT_TYPES = ('AXIP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
 # lock_export / lock_transit: new auto links are locked against all other links
 AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
 
@@ -110,7 +115,19 @@ def getNew_auto_cfg() -> dict:
     cfg = {key: value[0] for key, value in AUTO_LIMITS.items()}
     cfg.update(AUTO_SWITCHES)
     cfg['ports'] = {}           # port_id (int) -> mode (1..4); missing = 0 (off)
+    cfg['ctext_hold'] = {}      # port_id (int) -> s (0..CTEXT_HOLD_MAX); missing = by the port
     return cfg
+
+
+def ctext_hold_default(port_cfg) -> int:
+    """C-Text hold of a port without an own value (U-6a): IP ports CTEXT_HOLD_IP, radio up to 1200 Bd
+    CTEXT_HOLD_SLOW, faster radio CTEXT_HOLD_FAST. A KISS TNC over TCP is radio (its baud rate counts);
+    an unknown baud rate counts as slow radio."""
+    port_cfg = port_cfg if isinstance(port_cfg, dict) else {}
+    if str(port_cfg.get('parm_PortTyp', '')).upper() in IP_PORT_TYPES:
+        return CTEXT_HOLD_IP
+    baud = _int(port_cfg.get('parm_baud', 0), 0)
+    return CTEXT_HOLD_FAST if baud > 1200 else CTEXT_HOLD_SLOW
 
 
 def normalize_auto_cfg(auto) -> dict:
@@ -125,6 +142,15 @@ def normalize_auto_cfg(auto) -> dict:
         port_id, mode = _int(port_id, -1), _int(mode, 0)
         if port_id >= 0 and mode in AUTO_MODES and mode:
             result['ports'][port_id] = mode
+    holds = auto.get('ctext_hold', {})
+    if not isinstance(holds, dict):
+        # a single value (U-6, scripts, tests): the same time for every auto routing port; 0 = off
+        single = _int(holds, -1)
+        holds = {port_id: single for port_id in result['ports']} if single >= 0 else {}
+    for port_id, secs in holds.items():
+        port_id, secs = _int(port_id, -1), _int(secs, -1)
+        if port_id >= 0 and secs >= 0:
+            result['ctext_hold'][port_id] = min(CTEXT_HOLD_MAX, secs)
     return result
 
 

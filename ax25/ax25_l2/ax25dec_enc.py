@@ -522,7 +522,7 @@ class CByte:
         self.hex = hex(0x97)
         self.type = 'U'
         self.flag = 'FRMR'
-        # self.pf = True
+        self.pf = True      # 0x97 = F set (KOORDINATION B3: the corpus FRMR came out as 0x87 at the digi)
         self.cmd = False
         self.pid = False
         self.info = True
@@ -1028,8 +1028,13 @@ class AX25Frame:
 
         # Data
         if self.ctl_byte.info:
-            self.data_len = len(self.payload)
-            self.data_bytes += self.payload
+            payload = self.payload
+            if self.ctl_byte.flag == 'FRMR' and getattr(self, 'frmr_raw', b''):
+                # a received FRMR (digipeated): its information field as it came; payload is the monitor text
+                # (decode_FRMR). Before, the digi sent the text in place of the 3/5 octets (KOORDINATION B3)
+                payload = self.frmr_raw
+            self.data_len = len(payload)
+            self.data_bytes += payload
         if not self._validate():
             logger.error(f'AX.25 encoding: frame invalid: {self._validate_err} '
                          f'({self.from_call.call_str}>{self.to_call.call_str})')

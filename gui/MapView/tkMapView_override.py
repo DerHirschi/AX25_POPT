@@ -17,11 +17,10 @@ from io import BytesIO
 
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
-from gui.MapView.tile_disk_cache import shared_cache
+from core.map.tile_disk_cache import USER_AGENT, shared_cache  # noqa: F401  (USER_AGENT: tests, PRIO 66)
 
 TILE_WORKERS = 15                   # parallel tile downloads (Erhöht auf 15 für bessere Zoom-Performance)
 PRE_CACHE_PAUSE = 0.2               # s between pre-cache rounds
-USER_AGENT = "PoPT/2.x (AX25 Packet Terminal; https://github.com/DerHirschi/AX25_POPT; contact: cb0saw@e-mail.de)"
 
 
 class SafeTkinterMapView(TkinterMapView):

@@ -248,6 +248,205 @@ class TestMapHttp(unittest.TestCase):
             self.assertEqual(self.req('/api/map/icon?f=' + bad, cookie)[0], 404, bad)
 
 
+PNG = b'\x89PNG\r\n\x1a\n' + b'tile'
+JPG = b'\xff\xd8\xff\xe0' + b'tile'
+
+
+def tile_cache(root, tiles=(), limit=1024 * 1024):
+    """ Real TileDiskCache in root, filled with tiles ((z, x, y, bytes), ...); the server must never be asked. """
+    from core.map.tile_disk_cache import TileDiskCache
+
+    def no_network(url, headers, timeout):
+        raise AssertionError('the web map must never ask the tile server')
+    cache = TileDiskCache(root, limit, http_get=no_network, clock=lambda: 1000.0)
+    for z, x, y, data in tiles:
+        cache._write(cache._path(api_map.TILE_TEMPLATE, z, x, y), data, {'expires': 0}, 1000.0)
+    return cache
+
+
+class TestPeek(unittest.TestCase):
+    """ K2: peek reads the disk only - expired tiles too, never the network. """
+    def test_disk_only(self):
+        with tempfile.TemporaryDirectory() as root:
+            cache = tile_cache(root, [(5, 3, 4, PNG)])
+            self.assertEqual(cache.peek(api_map.TILE_TEMPLATE, 5, 3, 4), PNG)        # expired, still served
+            self.assertIsNone(cache.peek(api_map.TILE_TEMPLATE, 5, 3, 5))             # missing: no fetch
+            self.assertEqual(cache.stats['fetched'] + cache.stats['failed'], 0)
+
+    def test_cache_off(self):
+        with tempfile.TemporaryDirectory() as root:
+            cache = tile_cache(root, [(5, 3, 4, PNG)])
+            cache.limit = 0
+            self.assertIsNone(cache.peek(api_map.TILE_TEMPLATE, 5, 3, 4))
+
+    def test_same_folder_as_gui_map(self):
+        """ The GUI map uses the tkintermapview default template; same template, same folder. """
+        self.assertEqual(api_map.TILE_TEMPLATE, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png')
+
+
+class TestTileHttp(TestMapHttp):
+    """ /api/map/tile with web.bbs.map_tiles 'cache'. """
+    def setUp(self):
+        super().setUp()
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, self.root, True)
+        self.cache = tile_cache(self.root, [(5, 16, 10, PNG), (6, 1, 2, JPG), (7, 0, 0, b'GIF89a-not-allowed')])
+        self.listener.stop()
+        from tests.test_web_server import make_hook
+        from web.api_bbs import install_bbs_api
+        from web.server import WebListener
+        import http.client
+        self.listener = WebListener('bbs', {'enabled': True, 'host': '127.0.0.1'}, security=make_hook('bbs', self.sec))
+        self.listener.cfg['port'] = 0
+        self.api = install_bbs_api(self.listener, self.tr.MemAccounts())
+        self.cache_error = None
+        self.map = api_map.MapApi(self.listener, self.snapshot, 90, icons=ICONS, tiles='cache', get_cache=self.get_cache)
+        self.map._clock = lambda: self.clock[0]
+        self.assertEqual(self.listener.start(), '')
+        self.addCleanup(self.listener.stop)
+        self.host = f'127.0.0.1:{self.listener.address[1]}'
+        self.c = http.client.HTTPConnection('127.0.0.1', self.listener.address[1], timeout=5)
+        self.addCleanup(self.c.close)
+        reg = self.api.registrations
+        self.tr.box_web('MD1ABC', reg.start('MD1ABC', self.tr.PW, True, '192.0.2.1')[2])
+
+    def get_cache(self):
+        if self.cache_error:
+            raise self.cache_error
+        return self.cache
+
+    def test_tile_from_disk(self):
+        cookie = self.login()
+        status, body, headers = self.req('/api/map/tile?z=5&x=16&y=10', cookie)
+        self.assertEqual((status, body, headers['Content-Type']), (200, PNG, 'image/png'))
+        self.assertIn('max-age=604800', headers['Cache-Control'])
+        status, body, headers = self.req('/api/map/tile?z=6&x=1&y=2', cookie)
+        self.assertEqual((status, headers['Content-Type']), (200, 'image/jpeg'))
+
+    def test_missing_or_unknown_type_404(self):
+        cookie = self.login()
+        self.assertEqual(self.req('/api/map/tile?z=5&x=16&y=11', cookie)[0], 404)
+        self.assertEqual(self.req('/api/map/tile?z=7&x=0&y=0', cookie)[0], 404)            # not PNG/JPEG
+
+    def test_bad_coordinates_400(self):
+        cookie = self.login()
+        for q in ('z=19&x=0&y=0', 'z=5&x=32&y=0', 'z=5&x=0&y=32', 'z=-1&x=0&y=0', 'z=5&x=%2B1&y=0', 'z=5&x=1e1&y=0',
+                  'z=5&x=+1&y=0', 'z=5&x=1', 'z=5&x=../../etc&y=0', 'z=5&x=0000001&y=0', ''):
+            self.assertEqual(self.req('/api/map/tile?' + q, cookie)[0], 400, q)
+
+    def test_anonymous_refused(self):
+        self.assertEqual(self.req('/api/map/tile?z=5&x=16&y=10')[0], 401)
+
+    def test_cache_error_404_logged(self):
+        cookie = self.login()
+        self.cache_error = OSError('disk gone')
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertEqual(self.req('/api/map/tile?z=5&x=16&y=10', cookie)[0], 404)
+        self.assertIn('tile cache not readable (OSError)', '\n'.join(logs.output))
+
+    def test_rate_per_session_not_reported(self):
+        cookie = self.login()
+        codes = [self.req('/api/map/tile?z=5&x=16&y=10', cookie)[0] for _ in range(api_map.TILE_BURST + 3)]
+        self.assertEqual(codes[:api_map.TILE_BURST], [200] * api_map.TILE_BURST)
+        self.assertEqual(codes[-1], 429)
+        self.assertEqual(self.sec.reports('http_bad'), [])                  # panning is no attack
+        self.clock[0] += 1.0                                                # refill: TILE_RATE per second
+        self.assertEqual(self.req('/api/map/tile?z=5&x=16&y=10', cookie)[0], 200)
+
+    def test_items_tell_the_page(self):
+        cookie = self.login()
+        data = json.loads(self.req('/api/map/items', cookie)[1])
+        self.assertEqual((data['tiles'], data['attribution']), ('cache', api_map.TILE_ATTRIBUTION))
+
+
+class FakeCache:
+    """ peek/get like TileDiskCache; get records the call and the user agent. """
+    def __init__(self, stored=None):
+        self.stored = dict(stored or {})
+        self.gets = []
+        self.block = None
+
+    def peek(self, template, z, x, y):
+        return self.stored.get((z, x, y))
+
+    def get(self, template, z, x, y, user_agent):
+        self.gets.append((template, z, x, y, user_agent))
+        if self.block:
+            self.block.wait(5)
+        self.stored[(z, x, y)] = PNG
+        return PNG
+
+
+class TestFetch(unittest.TestCase):
+    """ K3 'fetch': PoPT (never the browser) fetches missing tiles, server-wide rate, 2 at once, z <= 16. """
+    def make(self, tiles='fetch', cache=None):
+        self.clock = [100.0]
+        self.cache = cache or FakeCache({(5, 1, 1): JPG})
+        api = api_map.MapApi(SimpleNamespace(app=SimpleNamespace(route=lambda *a, **k: None)), lambda *a: None,
+                             icons=ICONS, clock=lambda: self.clock[0], tiles=tiles, get_cache=lambda: self.cache)
+        return api
+
+    def req(self, api, z, x, y, sess=None):
+        sess = sess or SimpleNamespace(data={})
+        return api.tile(SimpleNamespace(query=f'z={z}&x={x}&y={y}', session=sess))
+
+    def test_missing_tile_fetched_with_user_agent(self):
+        from core.map.tile_disk_cache import USER_AGENT
+        api = self.make()
+        resp = self.req(api, 6, 3, 4)
+        self.assertEqual((resp.status, resp.body), (200, PNG))
+        self.assertEqual(self.cache.gets, [(api_map.TILE_TEMPLATE, 6, 3, 4, USER_AGENT)])
+        self.assertEqual(self.req(api, 5, 1, 1).status, 200)                    # stored: no request
+        self.assertEqual(len(self.cache.gets), 1)
+
+    def test_gui_map_uses_the_same_user_agent(self):
+        from core.map.tile_disk_cache import USER_AGENT
+        from gui.MapView import tkMapView_override
+        self.assertIs(tkMapView_override.USER_AGENT, USER_AGENT)
+
+    def test_cache_mode_never_fetches(self):
+        api = self.make('cache')
+        self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+        self.assertEqual(self.cache.gets, [])
+
+    def test_no_fetch_above_zoom_16(self):
+        api = self.make()
+        self.assertEqual(self.req(api, 17, 3, 4).status, 404)
+        self.assertEqual(self.cache.gets, [])
+
+    def test_server_wide_rate(self):
+        api = self.make()
+        codes = [self.req(api, 8, x, 9).status for x in range(api_map.FETCH_BURST + 3)]     # other sessions each
+        self.assertEqual(codes, [200] * api_map.FETCH_BURST + [404] * 3)
+        self.assertEqual(len(self.cache.gets), api_map.FETCH_BURST)
+        self.clock[0] += 1.0                                                     # FETCH_RATE (2) per second
+        codes = [self.req(api, 8, 50 + x, 9).status for x in range(3)]
+        self.assertEqual(codes, [200, 200, 404])
+
+    def test_two_at_once_then_empty(self):
+        import threading
+        api = self.make()
+        self.cache.block = threading.Event()
+        threads = [threading.Thread(target=self.req, args=(api, 8, x, 1)) for x in range(2)]
+        for t in threads:
+            t.start()
+        for _ in range(100):
+            if len(self.cache.gets) == 2:
+                break
+            threading.Event().wait(0.02)
+        self.assertEqual(self.req(api, 8, 9, 1).status, 404)                    # both slots busy: no wait
+        self.cache.block.set()
+        for t in threads:
+            t.join(5)
+        self.assertEqual(len(self.cache.gets), 2)
+
+    def test_fetch_failure_404(self):
+        cache = FakeCache()
+        cache.get = lambda *a: None                                              # tile server said no
+        api = self.make(cache=cache)
+        self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+
+
 class TestMapSwitch(unittest.TestCase):
     """ web.bbs.aprs_map (default off) installs the routes; /api/me tells the page. """
     def setUp(self):
@@ -290,6 +489,22 @@ class TestMapSwitch(unittest.TestCase):
         svc = self.service(SimpleNamespace(get_aprs_ais=lambda: SimpleNamespace()), aprs_map=True)
         mapi = [h for h in svc.listeners['bbs'].app.routes.values() if getattr(h.fn, '__name__', '') == 'items'][0]
         self.assertIs(mapi.fn.__self__._snapshot()['enabled'], False)
+
+    def test_tiles_default_off_no_route(self):
+        from cfg.web_cfg import getNew_web_cfg, normalize_web_area_cfg
+        self.assertEqual(getNew_web_cfg()['bbs']['map_tiles'], 'off')
+        for bad, want in (('FETCH', 'off'), ('CACHE', 'off'), (1, 'off'), ('cache', 'cache'), ('fetch', 'fetch')):
+            self.assertEqual(normalize_web_area_cfg('bbs', {'map_tiles': bad})['map_tiles'], want, bad)
+        svc = self.service(SimpleNamespace(), aprs_map=True)
+        self.assertNotIn(('GET', '/api/map/tile'), svc.listeners['bbs'].app.routes)
+        svc2 = self.service(SimpleNamespace(), aprs_map=True, map_tiles='cache')
+        self.assertIn(('GET', '/api/map/tile'), svc2.listeners['bbs'].app.routes)
+
+    def test_schema_entry(self):
+        from cfg.schema.web import ENTRIES
+        entry = [e for e in ENTRIES if e['path'] == 'web.bbs.map_tiles'][0]
+        self.assertEqual([c[0] for c in entry['choices']], ['off', 'cache', 'fetch'])
+        self.assertFalse(entry['remote'])
 
     def test_range_clamped(self):
         from cfg.web_cfg import normalize_web_area_cfg

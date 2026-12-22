@@ -3,10 +3,14 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 Statistics provider 'aprs' (PRIO 23 G1): APRS weather stations from the APRSwx table.
 FakeDB only, no SQL server; times local like the statistics hub.
 """
+import threading
 import unittest
+from collections import deque
 from datetime import datetime, timedelta
+from unittest import mock
 
 from ax25aprs.aprs_stat_provider import APRSStatProvider, WX_METRICS, aggregate, make
+from ax25aprs.aprs_station import AIS_EVENT_KINDS, AIS_EVENTS_MAX, APRSmain
 from cfg.string_tab import STR_TABLE
 from core.statistics.hub import DEFAULT_PROVIDERS, StatisticsHub
 from core.statistics.types import Query
@@ -166,6 +170,49 @@ class TestProvider(unittest.TestCase):
         res = hub.series('aprs', Query(['wx_temp'], START, END, 'auto', ['MD3WXA']))
         self.assertEqual(res.resolution, 'hour')             # auto: hours for 3 h (no minute data)
         self.assertEqual(res.series[0].values, [4.0, 6.0, None])
+
+
+
+class TestAisEvents(unittest.TestCase):
+    """ PRIO 71 A4: APRS-IS connection history in the statistics timeline """
+    def test_events_filter_and_severity(self):
+        from ax25aprs.aprs_stat_provider import AIS_EVENT_SEVERITY
+        history = [(100.0, 'ais_up'), (200.0, 'ais_lost'), (300.0, 'ais_watchdog'), (400.0, 'unknown'),
+                   (500.0, 'ais_login_fail')]
+        prov = APRSStatProvider(get_db=lambda: None, get_ais_events=lambda: history)
+        evs = prov.events(150, 600)
+        self.assertEqual([(e.ts, e.kind, e.severity) for e in evs],
+                         [(200.0, 'ais_lost', 'warn'), (300.0, 'ais_watchdog', 'warn'),
+                          (500.0, 'ais_login_fail', 'warn')])
+        self.assertEqual([e.kind for e in prov.events(0, 600, kinds=['ais_up'])], ['ais_up'])
+        self.assertTrue(all(e.args == {} and e.entity_id is None for e in evs))   # no host, no call
+        self.assertEqual(set(AIS_EVENT_SEVERITY), set(AIS_EVENT_KINDS))
+
+    def test_no_source(self):
+        self.assertEqual(APRSStatProvider(get_db=lambda: None).events(0, 1e12), [])
+        self.assertEqual(APRSStatProvider(get_db=lambda: None, get_ais_events=lambda: None).events(0, 1e12), [])
+
+    def test_texts_exist(self):
+        for kind in AIS_EVENT_KINDS:
+            self.assertIn(f'stat_e_aprs_{kind}', STR_TABLE)
+
+    def test_history_bounded_copy(self):
+        main = APRSmain.__new__(APRSmain)
+        main._ais_events = deque(maxlen=AIS_EVENTS_MAX)
+        main._ais_events_lock = threading.Lock()
+        for _ in range(AIS_EVENTS_MAX + 5):
+            main._ais_event('ais_up')
+        hist = main.ais_events()
+        self.assertEqual(len(hist), AIS_EVENTS_MAX)
+        hist.clear()
+        self.assertEqual(len(main.ais_events()), AIS_EVENTS_MAX)
+
+    def test_make_wires_history(self):
+        ais = mock.Mock(spec=['mon_stats', 'ais_events'])
+        ais.ais_events.return_value = [(10.0, 'ais_up')]
+        core = mock.Mock(spec=['get_database', 'get_aprs_ais'])
+        core.get_aprs_ais.return_value = ais
+        self.assertEqual([e.kind for e in make(core).events(0, 100)], ['ais_up'])
 
 
 if __name__ == '__main__':

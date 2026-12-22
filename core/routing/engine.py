@@ -32,7 +32,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.bridge import RoutingBridge
 from core.routing.status_beacon import StatusBeacon
-from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids
+from core.routing.config import resolve_node_call, get_node_stations, virtual_port_ids, ctext_hold_default
 from core.routing.constants import (
     DEFAULT_PARAMS, LOCAL, LOCAL_M, INP, TNN, THENET, FLEXNET, NETROM, THENETMOD, DG, VC_FAR, DONT_CHANGE_QUAL,
     L3_RTT_FAST_COUNT, L3_RTT_FAST_MAX, L3_RTT_FAST_WINDOW, is_netrom_class,
@@ -666,7 +666,9 @@ class RoutingEngine:
         node call gets no text, like TNN: the first I-frame decides (PID 0xCF/0xCE -> claim_auto_link,
         anything else -> a person, send now); without such a frame the text goes out after this time.
         0 = send at once: routing off, outgoing or claimed connection, not the node call, port without
-        auto routing (or virtual), own call, configured link, or ctext_hold 0. Only reads, never raises."""
+        auto routing (or virtual), own call, configured link, or a hold of 0 s for the port. The time is the
+        port's own value (auto.ctext_hold) or by the port type and baud rate (U-6a: IP 3 s, radio up to
+        1200 Bd 15 s, faster 6 s). Only reads, never raises."""
         try:
             if not self.enabled or not getattr(conn, 'is_incoming_conn', False):
                 return 0.0
@@ -680,11 +682,31 @@ class RoutingEngine:
             call = norm_call(conn.to_call_str)
             if not call or self.is_own_call(call) or (call, port_id) in self._claim_map:
                 return 0.0
-            return float(max(0, int(self.auto.cfg.get('ctext_hold', 0) or 0)))
+            return float(self.ctext_hold_port(port_id))
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('ctext_hold', type(ex).__name__),
                           f'Routing: C-Text hold check failed: {ex!r}')
             return 0.0
+
+    def ctext_hold_port(self, port_id: int) -> int:
+        """C-Text hold of a port in s: its own value, else by its type and baud rate (port config)."""
+        own = (self.auto.cfg.get('ctext_hold') or {}).get(int(port_id))
+        if own is not None:
+            return max(0, int(own))
+        from cfg.popt_config import POPT_CFG
+        return ctext_hold_default(POPT_CFG.get_port_CFG_fm_id(int(port_id)) or {})
+
+    def link_max_sabm(self, conn) -> int:
+        """B1, for the AX.25 connection: most SABM of one connect try. Only for a routing link we
+        call (l3_link set, outgoing); 0 = the port's N2. Only reads, never raises."""
+        try:
+            if getattr(conn, 'is_incoming_conn', True) or getattr(conn, 'l3_link', None) is not self:
+                return 0
+            return max(0, int(self.params.get('link_sabm', 0) or 0))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('link_max_sabm', type(ex).__name__),
+                          f'Routing: SABM limit check failed: {ex!r}')
+            return 0
 
     def claim_auto_link(self, conn, pid: int, data: bytes = b''):
         """Port thread (AX25Conn RX): first I-frame with PID 0xCF/0xCE on an incoming connection
@@ -1032,6 +1054,8 @@ class RoutingEngine:
             peer = self.db.find_peer(conf.get('from_call_str', ''), port_id)
             if peer is None and not conf.get('via_calls_str'):
                 peer = self._auto_from_nodes(port_id, conf)
+            if peer is not None and peer.enabled and not peer.internal:
+                self.links.heard(peer, 'UI')
             if peer is None or not peer.enabled or peer.internal:
                 # TNN ignores NODES from stations that are no configured link; we only
                 # remember them (GUI 'heard NODES', helps to add links) and never route.
@@ -1130,6 +1154,10 @@ class RoutingEngine:
         if action == 'measure' and peer.is_up and is_netrom_class(peer.typ):
             peer.rttstart = 0
             self.l3.send_l3srtt_frame(peer)
+        elif action in ('measure', 'reconnect') and not peer.is_up and peer.conn is None:
+            # sysop: connect now, whatever the pause after failed tries (B1)
+            self.links.reset_tries(peer)
+            self.db.log_change('link', f'{peer.call}: connect now by sysop')
         elif action == 'disconnect':
             peer.next_connect = time.time() + 60
             self.links.disconnect(peer)
@@ -1168,6 +1196,8 @@ class RoutingEngine:
             peer.l3_activity = time.time()      # l3misc.c: noatou = SetL4Timeout()
             if peer.demand_queue:
                 self.l3.flush_demand_queue(peer)
+            if not getattr(conn, 'is_incoming_conn', False):
+                self.l3.rtt_now(peer)           # U-6a: our first L3 frame right after the UA
         self.db.log_change('link', f'{peer.call} port {peer.port_id} up ({"in" if conn.is_incoming_conn else "out"})')
 
     def _link_reset(self, conn):

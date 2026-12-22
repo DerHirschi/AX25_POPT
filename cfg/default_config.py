@@ -5,6 +5,7 @@ from cfg.constant import DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_RX_COL, DEF_PORT_MON_
     DEF_PORT_MON_BG_COL, TNC_KISS_CMD, TNC_KISS_CMD_END, DEF_STAT_QSO_BG_COL, DEF_TEXTSIZE, TASK_TYP_BEACON, \
     TASK_TYP_MAIL, CLI_TYP_NO_CLI
 from schedule.popt_sched import getNew_schedule_config
+from cfg.aprs_srv_cfg import getNew_APRS_srv_cfg  # noqa: F401  (PRIO 74: config key 'aprs_srv')
 
 
 #######################################
@@ -372,7 +373,7 @@ def getNew_APRS_IGate_cfg():
         igate_is_to_rf      = False,    # WZ4b: new configs never send to RF; old files keep theirs (cfg_migrate step 3)
         igate_max_distance  = 80,       # km für IS→RF
         igate_local_time    = 60,       # Minuten, wie lange eine Station "lokal" gilt
-        igate_ports         = [],       # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
+        igate_ports         = [],       # port ids the IGate works on (empty = none: off by default, B2)
         igate_dup_time      = 30,       # Doppelte Pakete für X Sek. blocken
     )
 
@@ -383,7 +384,7 @@ def getNew_APRS_DIGI_cfg():
         digi_trace_active   = True,
         digi_trace_all      = True,
         digi_dup_time       = 30,
-        digi_ports          = [],
+        digi_ports          = [],       # port ids the digi works on (empty = none: off by default, B2)
     )
 
 
@@ -413,6 +414,12 @@ def getNew_APRS_ais_cfg():
         # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
         # stations not heard for n days are dropped; 0 = never
         'aprs_node_keep_days': 30,
+        # most stations in the node table, the longest unheard go first (1000-200000, CORE>APRS-4)
+        'aprs_node_max': 20000,
+        # tracks for the web map (APRS>WEB-3, in memory): points per station (0 = off), age, stations
+        'aprs_track_points': 20,
+        'aprs_track_age_min': 120,
+        'aprs_track_max': 5000,
         # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
         # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
         'aprs_wx_keep_days': 365,

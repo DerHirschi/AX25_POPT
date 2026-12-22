@@ -21,6 +21,7 @@ from ax25.ax25_l2.ax25dec_enc import AX25Frame, decode_FRMR, describe_frmr, enco
 from ax25.ax25_l3 import ax25Connection
 from ax25.ax25_l3.eax_config import eax_peers_clear, xid_refused
 from tests.test_ax25_l2_two_station_sim import Sim, _data
+from tests.log_assert import assert_no_logs
 
 
 class _TnnFrameReject:
@@ -173,7 +174,7 @@ class TestFrmrDecoder(unittest.TestCase):
     def test_modulo_128_read_by_the_port(self):
         """ the port decodes modulo 8: the 5-octet FRMR is read all the same (before: 'Invalid I-Field length') """
         info = encode_frmr_info(b'\xaf', vs=0, vr=2, cr=False, w=True, x=True, modulo=128)
-        with self.assertNoLogs('PoPT', level=logging.WARNING) if hasattr(self, 'assertNoLogs') else _nothing():
+        with assert_no_logs(self, 'PoPT', level=logging.WARNING):
             frame = self._frame(info)
         self.assertEqual(frame.frmr_info['vr'], 2)
         text = bytes(frame.payload).decode()

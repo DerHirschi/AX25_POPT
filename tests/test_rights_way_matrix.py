@@ -193,7 +193,6 @@ class TestKnownBugs(_Matrix):
                 with self.subTest(cli=cli_typ, way=way):
                     self.assertTrue(self._aprs_notice(way, cli_typ))
 
-    @unittest.expectedFailure
     def test_rm1_guest_sees_no_aprs_count_of_the_claimed_call(self):
         """ R-M1 (like U4): a telnet guest is told how many APRS messages wait for the call it claims.
         Owner DEV-CLI (cli_cmd_aprsChat.aprs_cText_noty), check by DEV-Security. """

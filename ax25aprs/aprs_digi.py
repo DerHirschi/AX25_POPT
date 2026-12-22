@@ -41,7 +41,7 @@ class APRSDigiPeater:
         self._trace_enabled = digi_cfg.get('digi_trace_active', True)
         self._trace_all     = digi_cfg.get('digi_trace_all',    True)
         self._dupe_time     = digi_cfg.get('digi_dup_time',     30)
-        self._digi_ports    = digi_cfg.get('digi_ports',        [])
+        self._digi_ports    = digi_cfg.get('digi_ports',        [])     # empty = none (B2)
 
         # === Config Check
         if not self._mycall:

@@ -461,8 +461,9 @@ class Planner:
                     nxt = entry.rule.next_due()
                     if nxt is not None and nxt < now and hasattr(entry.rule, 'advance'):
                         entry.rule.advance(now)           # passed without a report: show the next date
-                        with self._lock:
-                            self._changed()
+                        if entry.rule.next_due() != nxt:  # an open window keeps its start: no change
+                            with self._lock:
+                                self._changed()
             except Exception as ex:
                 log_throttled(logger, logging.ERROR, ('planner_tick', entry.eid),
                               LOG_TAG + f"tick {entry.title}: {ex!r}", exc_info=True)
@@ -623,6 +624,18 @@ class Planner:
         with self._lock:
             if cb in self._listeners:
                 self._listeners.remove(cb)
+
+    def load_history(self, records):
+        """ S1b: records of the history file (oldest first) go before the ones of this run """
+        with self._lock:
+            keep = list(self._history)
+            self._history.clear()
+            for rec in list(records or ())[-(self._history.maxlen or 0):]:
+                if isinstance(rec, dict):
+                    self._history.append(dict(rec))
+            for rec in keep:
+                self._history.append(rec)
+            self._changed()
 
     def clear_history(self):
         with self._lock:

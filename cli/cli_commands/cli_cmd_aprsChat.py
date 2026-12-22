@@ -34,6 +34,17 @@ class CliCmdAprsChat(CliModulBase):
         # ====================
         self._own_state_id          = 10  # State ID for CLI State Manager
 
+    # a call no APRS message is ever addressed to
+    NO_APRS_CALL = '-'
+
+    def _own_aprs_call(self) -> str:
+        """ The call whose APRS messages this connection may see or clear. A Telnet guest without
+            login only claims its call (R-M1, like U4 in the BOX): no count, list or clear of its
+            messages; messages to everyone (CQ addresses) stay visible. """
+        if self._cliMain.call_unproven():
+            return self.NO_APRS_CALL
+        return self._to_call_str.split('-')[0]
+
     # ===========================================
     @property
     def own_state_id(self):
@@ -90,7 +101,7 @@ class CliCmdAprsChat(CliModulBase):
             return "\r" + self._getTabStr_CLI('aprs_chat_no_service') + "\r\r"
 
         sms: APRSsms = aprs_ais.aprs_sms
-        my_call = self._to_call_str.split('-')[0]
+        my_call = self._own_aprs_call()
 
         all_msgs = sms.aprs_msg_pool.get('message', [])[-50:]
 
@@ -129,7 +140,9 @@ class CliCmdAprsChat(CliModulBase):
     def cmd_aprs_clear(self):
         """ //ACLEAR """
         aprs_ais = self._popt_handler.get_aprs_ais()
-        my_call  = self._to_call_str.split('-')[0]
+        my_call  = self._own_aprs_call()
+        if my_call == self.NO_APRS_CALL:
+            return "\r" + self._getTabStr_CLI('cli_error') + "\r\r"
         if aprs_ais and hasattr(aprs_ais, 'aprs_sms'):
             # review M1 S2: under the pool lock of the core (a message arriving meanwhile is not lost)
             aprs_ais.aprs_sms.del_pn_msgs_of(my_call)
@@ -145,7 +158,9 @@ class CliCmdAprsChat(CliModulBase):
             return "\r" + self._getTabStr_CLI('aprs_chat_no_service') + "\r\r"
 
         sms: APRSsms = aprs_ais.aprs_sms
-        call = self._to_call_str.split('-')[0]
+        call = self._own_aprs_call()
+        if call == self.NO_APRS_CALL:
+            return ''
 
         msgs = sms.get_pn_msg_for_call(call)
 
@@ -275,7 +290,7 @@ class CliCmdAprsChat(CliModulBase):
         if self._cliMain.state_index != self._own_state_id:
             return
 
-        my_call = self._to_call_str.split('-')[0]
+        my_call = self._own_aprs_call()
         target = msg.get('addresse', '').upper()
         path = msg.get('path', [])
         sender = msg.get('from', '')
@@ -326,6 +341,8 @@ class CliCmdAprsChat(CliModulBase):
         aprs_ais = self._popt_handler.get_aprs_ais()
         if not hasattr(aprs_ais, 'get_pn_msg_for_call'):
             return ''
+        if self._own_aprs_call() == self.NO_APRS_CALL:
+            return ''                       # R-M1: not even asked for a guest without login
         my_aprs_msg = aprs_ais.get_pn_msg_for_call(self._to_call)
         if not my_aprs_msg:
             return ''

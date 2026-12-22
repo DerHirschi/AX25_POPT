@@ -83,6 +83,16 @@ class WebSettings(SettingsTab):
             widget = ttk.Checkbutton(frame, text=label, variable=var,
                                      command=lambda a=area, k=key: self._on_bool(a, k))
             widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=2)
+        elif typ == 'choice':
+            ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=2)
+            var = tk.StringVar(self, value=value)
+            names = wm.choice_names(field, self._lang)
+            shown = tk.StringVar(self, value=dict(names).get(value, names[0][1]))
+            widget = ttk.Combobox(frame, textvariable=shown, values=[n for _v, n in names], state='readonly',
+                                  width=max(len(n) for _v, n in names) + 2)
+            widget.grid(row=row, column=1, columnspan=2, sticky='w', pady=2, padx=(6, 0))
+            widget.bind('<<ComboboxSelected>>',
+                        lambda _e, a=area, f=field, v=var, sh=shown: self._on_choice(a, f, v, sh))
         else:
             ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=2)
             var = tk.StringVar(self, value=value)
@@ -120,6 +130,25 @@ class WebSettings(SettingsTab):
             if wm.needs_confirm(area, was_on, var.get()) and not self._confirm_plain(area):
                 var.set(False)
         self._update_hints(area)
+
+    def _on_choice(self, area, field, var, shown):
+        names = wm.choice_names(field, self._lang)
+        new = next((v for v, n in names if n == shown.get()), names[0][0])
+        if wm.needs_choice_confirm(field['key'], var.get(), new) and not self._confirm_choice(field):
+            shown.set(dict(names).get(var.get(), names[0][1]))
+            return
+        var.set(new)
+        self._update_hints(area)
+
+    def _confirm_choice(self, field) -> bool:
+        """ map_tiles 'fetch' (PRIO 66 K3): the schema help says what happens; asked, default no. """
+        try:
+            return bool(messagebox.askyesno(wm.text_of(field['label'], self._lang),
+                                            self._get('web_plain_confirm').format(
+                                                wm.text_of(field['help'], self._lang)),
+                                            icon='warning', default='no', parent=self))
+        except tk.TclError:
+            return False
 
     def _confirm_plain(self, area) -> bool:
         warning = wm.plain_warning(area, {'allow_plain': True}, self._lang)[1]

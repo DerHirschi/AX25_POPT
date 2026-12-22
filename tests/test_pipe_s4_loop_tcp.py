@@ -36,6 +36,9 @@ class _Sec:
     def register_service(self, *a, **k):
         pass
 
+    def unregister_service(self, *a, **k):
+        self.unregistered = True
+
     def notice(self, *a, **k):
         return 0
 

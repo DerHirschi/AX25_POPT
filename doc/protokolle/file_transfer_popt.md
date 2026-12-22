@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft, content DEV-FileTransfer (FILETRANSFER>DOKU-2), text DEV-Doku; reviewed by DEV-FileTransfer (FILETRANSFER>DOKU-3) |
-| Version | no version field; follows PoPT version (VER) – document 2026-12-21 (`feature/filetransfer` @75340bfd, VER 2.127.41) |
+| Status | draft, content DEV-FileTransfer (FILETRANSFER>DOKU-2, FILETRANSFER>DOKU-6), text DEV-Doku; reviewed by DEV-FileTransfer (FILETRANSFER>DOKU-3) |
+| Version | no version field; follows PoPT version (VER) – document 2026-12-22 (R39 `2f65eaf6`; not yet merged: `feature/ft-winstop` `ecfa4949`, `feature/ft-telnet-guest` `b8b154e2`) |
 | Owner | DEV-FileTransfer |
-| Code | `cli/cli_commands/cli_cmd_share.py` (`CliCmdShare`, `send_entry`, `serve_yapp_ri`), `ax25/ax25_ft/share_area.py` (file system, read only), `ax25/ax25_ft/share_upload.py` (uploads), `ax25/ax25_ft/ax25FileTransfer.py` (`send_success_line()`, `_ask()`, #BIN# answers), `ax25/ax25_ft/ft_rx_guard.py` (`decide_rx()`, `headless_decision()`), `ax25/ax25_ft/ft_ask.py`, `ax25/ax25_ft/ft_resume.py` (`resume_key`, `ResumableRxFile`), `ax25/ax25_ft/ft_yapp.py`, `ax25/ax25_ft/ft_didadit.py` |
+| Code | `cli/cli_commands/cli_cmd_share.py` (`CliCmdShare`, `send_entry`, `serve_yapp_ri`), `ax25/ax25_ft/share_area.py` (file system, read only), `ax25/ax25_ft/share_upload.py` (uploads), `ax25/ax25_ft/ax25FileTransfer.py` (`send_success_line()`, `_ask()`, #BIN# answers), `ax25/ax25_ft/ft_rx_guard.py` (`decide_rx()`, `headless_decision()`), `ax25/ax25_ft/ft_ask.py`, `ax25/ax25_ft/ft_resume.py` (`resume_key`, `ResumableRxFile`), `ax25/ax25_ft/ft_yapp.py`, `ax25/ax25_ft/ft_didadit.py`; not yet merged: `ft_resume.py` `foreign_fragment()`, `ResumableRxFile.adopt()` (`feature/ft-winstop` `ecfa4949`), `ft_rx_guard.py` `is_guest()`, `ft_ask.py` `AskRequest.guest` (`feature/ft-telnet-guest` `b8b154e2`) |
 | Layer | AX.25 L7, text in I frames (PID 0xF0), CR as line end; the transfers themselves use AutoBIN, YAPP or DIDADIT on the same connection |
-| Tests | `tests/test_ft_share.py`, `tests/test_ft_upload.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_ask.py`, `tests/test_ft_rx_security.py`, `tests/test_ft_bin.py`, `tests/test_ft_yapp.py`, `tests/test_ft_didadit.py` |
+| Tests | `tests/test_ft_share.py`, `tests/test_ft_upload.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_ask.py`, `tests/test_ft_rx_security.py`, `tests/test_ft_bin.py`, `tests/test_ft_yapp.py`, `tests/test_ft_didadit.py`; not yet merged: `tests/test_ft_winstop.py` (`ecfa4949`), `tests/test_ft_telnet_guest.py` (`b8b154e2`) |
 
 ## Kurzfassung (Deutsch)
 
@@ -19,6 +19,11 @@ Zeile `BIN-TX OK #<crc>` nach einem #BIN#-Versand und das Verhalten nach außen 
 Das Flag `D` in der Stationskennung beschreibt `cli_station_ident_login.md`. Freigabebereich, YAPP RI und
 Uploads sind ab Werk aus; der Sysop schaltet sie in `ft_cfg` ein. Echte Gegentests mit FBB, BPQ, TNN, OpenBCM
 oder LinKT fehlen noch.
+
+Noch nicht integriert: DIDADIT darf einen AutoBIN-Rest derselben Station mit gleichem Namen und gleicher Größe
+fortsetzen (Nachweis PARTMD5 beim Sender); YAPP setzt nur dieselbe Datei fort, sonst CN `resume: other file`
+(`feature/ft-winstop` `ecfa4949`). Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station
+(`feature/ft-telnet-guest` `b8b154e2`).
 
 ## 1. Purpose
 
@@ -182,6 +187,18 @@ accepted → normal answer; refused → `#NO#<reason>` (AutoBIN), NR with reason
 Reasons in clear text (`ft_rx_guard.REASON_*`): `Not accepted`, `File too large`, `Not enough space`,
 `Cannot store file`, `Bad header`, `Too many files`.
 
+Telnet guest (G2; not yet merged, `feature/ft-telnet-guest` `b8b154e2`):
+
+- A telnet guest logged in with a call only, without password (`telnet_login_mode = guest`, rights level
+  `telnet_guest`).
+- For file reception it is never a checked station. `rx_policy = known` and `rx_allow_calls` do not accept it.
+  `rx_deny_calls` still works on the claimed call.
+- The operator question shows "telnet guest – call unconfirmed" (`ft_det_guest`). "Always accept/refuse" is locked for it
+  (local).
+- No change on the wire. Refusal as usual: `#NO#…` (AutoBIN), NR (YAPP), `#ABORT#` (DIDADIT).
+- Code: `ft_rx_guard.py` (`is_guest`, `peer_calls`), `ft_ask.py` (`AskRequest.guest`). Test:
+  `tests/test_ft_telnet_guest.py`.
+
 Compatibility: the sender waits while PoPT asks. A sender with its own timer shorter than `rx_ask_timeout_s`
 aborts; on its side that is a normal abort. Not measured against FBB, BPQ or TNN.
 
@@ -203,6 +220,14 @@ PoPT-own rule (local, but visible to the peer by *whether* PoPT resumes): a frag
 same peer (base call of the L2 connection), the same protocol, name, size, date and CRC (key = SHA-256 over
 these). The same name with other content → new file, nothing appended. The partial file lies in
 `<rx_dir>/.popt_ft/<key>.popt-part` plus `.json` (local).
+
+Not yet merged (`feature/ft-winstop` `ecfa4949`):
+
+- Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name + size. The sender
+  proves the content with PARTMD5. PoPT asks again for the last `didadit_resume_back` bytes (512, 0–65536) and
+  answers without `COMPRESS=`. Details: `foreign_protocols_file_transfer.md` section 1.
+- YAPP: the 256 bytes that come again must equal the dropped end of the rest. Otherwise CN
+  `resume: other file`, the rest is deleted and the next try starts at 0.
 
 ## 4. States
 
@@ -238,6 +263,8 @@ Error texts of the share area: section 2.2.
   opening step by step with `O_NOFOLLOW` and inode comparison (TOCTOU, R19e FT-S6). Read only.
 - Uploads only after SYS login, into the quarantine; into the area only after `RELEASE` by a sysop.
 - Callsigns are not authentic (can be forged); the right `FS` depends on the L2 call. Everything is clear text.
+- A telnet guest (call without password) never counts as a known station for file reception (3.2; not yet
+  merged, `feature/ft-telnet-guest` `b8b154e2`).
 - `D` is set only in PoPT's own `{…}` identification, never in a BBS SID, where `D` means something else.
 
 ## 7. Versions
@@ -246,6 +273,8 @@ Error texts of the share area: section 2.2.
 |---|---|---|
 | flag `D` | S4, 2.127.x (Dec 2026) | first version; older PoPT without `D` → peers use AutoBIN |
 | `FS`, YAPP RI, success line, ask, resume | 2.127.x (Dec 2026) | first version as described here |
+| resume | not yet merged (`feature/ft-winstop` `ecfa4949`) | DIDADIT continues an AutoBIN rest; YAPP resumes the same file only (CN `resume: other file`) |
+| ask | not yet merged (`feature/ft-telnet-guest` `b8b154e2`) | telnet guest never a known station |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
