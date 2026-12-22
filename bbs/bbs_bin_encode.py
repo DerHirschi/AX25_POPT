@@ -48,7 +48,9 @@ class BinEncoder:
                 fail = True
             else:
                 fail = False
-                self._todo.setdefault(key, (title, bytes(content)))
+                if key not in self._todo:   # one INFO per job, not per partner and queue build (DEV-Core a)
+                    BBS_LOG.info(f'B1 encoding of {bid} ({len(content)} bytes) in background')
+                    self._todo[key] = (title, bytes(content))
                 self._start()
         if fail:
             return bytes(self._encode(content, title))
