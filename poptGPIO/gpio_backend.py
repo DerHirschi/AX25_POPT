@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 
 from cfg.constant import GPIO_PATH
@@ -331,11 +332,20 @@ class FakeBackend(GpioBackend):
 BACKENDS = (PinctrlBackend, SysfsBackend)       # the old ways (shell tools / sysfs)
 
 
-def default_backends():
+def default_backends(platform=None):
     """ A2 + S2: own ioctl backend (uAPI v2) first, then gpiod (only if installed; the fallback
-    for kernels < 5.10), then pinctrl, then sysfs with chip base """
-    from poptGPIO.gpio_ioctl import IoctlBackend
-    from poptGPIO.gpio_gpiod import GpiodBackend
+    for kernels < 5.10), then pinctrl, then sysfs with chip base.
+    P2 (gap audit R42 part 3): the ioctl backend needs fcntl, which Windows has not. Only on Linux, and an
+    import error leaves it out, so PoPT starts everywhere and GPIO is plainly 'not available'. """
+    platform = sys.platform if platform is None else platform
+    if not platform.startswith('linux'):
+        return BACKENDS             # no /dev/gpiochip; pinctrl/sysfs find nothing and say so
+    try:
+        from poptGPIO.gpio_ioctl import IoctlBackend
+        from poptGPIO.gpio_gpiod import GpiodBackend
+    except ImportError as ex:
+        logger.info(LOG_TAG + f"ioctl/gpiod backend not available: {ex!r}")
+        return BACKENDS
     return (IoctlBackend, GpiodBackend) + BACKENDS
 
 
