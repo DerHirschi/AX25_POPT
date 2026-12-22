@@ -242,6 +242,21 @@ class TestPortsTab(_TabBase):
         self.assertEqual(tab.errors[0][0], '0.conn_limit')
         self.assertTrue(tab.error_lines()[0].startswith('Port 0 · '))
 
+    def test_factory_values_follow_the_port_kind_switch(self):
+        # R43 (BBS>GUI-50): a KISSTCP port switched to 'ip' (parm_port_kind) gets the IP factory values
+        from cfg.port_kind import PORT_KIND_KEY
+        cfg = _cfg()
+        cfg.pop('fwd_port_cfg', None)
+        popt = FakePoptCfg(ports={0: {'parm_PortTyp': 'KISSTCP', PORT_KIND_KEY: 'ip'},
+                                  2: {'parm_PortTyp': 'KISSTCP'}})
+        tab = self._tab(cfg, popt=popt)
+        form = tab.form_now()
+        self.assertEqual((form[0]['send_limit'], form[0]['conn_limit']), ('0', '2'))
+        self.assertEqual((form[2]['send_limit'], form[2]['conn_limit']), ('1', '1'))
+        self.assertFalse(tab.has_changes())
+        self.assertTrue(tab.save_config())
+        self.assertEqual(self.cfg['fwd_port_cfg'][0]['send_limit'], 0)
+
     def test_no_radio_port(self):
         tab = self._tab(_cfg(), popt=FakePoptCfg(ports={1: {'parm_PortTyp': 'TELNET'}}))
         self.assertEqual(tab.form_now(), {})
