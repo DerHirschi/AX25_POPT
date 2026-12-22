@@ -83,5 +83,40 @@ class TestPeerAbort(_Base):
         self.assertGreater(e['bytes'], 0)
 
 
+
+class TestAbortNote(_Base):
+    """ FBB (BPUT, live r42) ignores '#ABORT#' and keeps waiting for the rest; the operator gets one QSO line """
+    def setUp(self):
+        super().setUp()
+        from cfg.popt_config import POPT_CFG
+        patch = mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda *a: 1)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_own_abort_tells_the_bytes_not_sent(self):
+        with ft_env(self.dl):
+            lb, ft = self.slow_link()
+            notes = []
+            lb.tx.send_sys_Msg_to_gui = notes.append
+            unsent = self.unsent_now(lb, ft)
+            ft.ft_abort()
+            lb.run(200)
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith(f'*** FT: sending aborted, {unsent} bytes not sent.'), notes)
+
+    def test_no_note_when_the_receiver_aborts_or_all_was_sent(self):
+        with ft_env(self.dl):
+            lb, _ft = self.slow_link()
+            notes = []
+            lb.tx.send_sys_Msg_to_gui = notes.append
+            lb.rx.ft_obj.request_abort()
+            lb.run(200)
+            lb2 = FtLoopback()
+            lb2.tx.send_sys_Msg_to_gui = notes.append
+            lb2.start_tx(self.src, 'AutoBin')
+            self.assertTrue(lb2.run())
+        self.assertEqual(notes, [])
+
+
 if __name__ == '__main__':
     unittest.main()

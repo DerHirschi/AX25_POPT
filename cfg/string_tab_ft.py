@@ -170,6 +170,10 @@ _DE_EN = {
     'ft_f_bin_tx_ok_line': ('AutoBIN: Zeile „BIN-TX OK“ am Ende', 'AutoBIN: "BIN-TX OK" line at the end'),
     'ft_f_bin_abort_drain_s': ('AutoBIN: Rest nach eigenem Abbruch verwerfen (0 = aus)',
                                'AutoBIN: discard the rest after own abort (0 = off)'),
+    'ft_abort_tx_note': ('*** FT: Senden abgebrochen, {} Byte nicht gesendet. Antwortet die Gegenstation danach nicht '
+                         'mehr (z. B. FBB), wartet sie noch auf diese Byte – dann die Verbindung trennen.',
+                         '*** FT: sending aborted, {} bytes not sent. If the peer no longer answers (e.g. FBB), it '
+                         'still waits for them – disconnect then.'),
     'ft_drain_note': ('*** FT: Rest der abgebrochenen Datei verworfen ({} Byte)',
                       '*** FT: rest of the aborted file discarded ({} bytes)'),
     'ft_okl_auto': ('automatisch', 'automatic'),

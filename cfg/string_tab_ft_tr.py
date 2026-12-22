@@ -1453,6 +1453,26 @@ _TR_FT = {
         'AutoBIN: відкинути залишок після власного переривання (0 = вимк.)',
         'AutoBIN: descartar el resto tras la cancelación propia (0 = desactivado)',
     ),
+    'ft_abort_tx_note': (
+        '*** FT: verzenden afgebroken, {} bytes niet verzonden. Antwoordt het tegenstation daarna niet meer (bijv. '
+        'FBB), dan wacht het nog op deze bytes – verbreek dan de verbinding.',
+        "*** FT : envoi annulé, {} octets non envoyés. Si la station distante ne répond plus (p. ex. FBB), elle "
+        "attend encore ces octets – coupez alors la liaison.",
+        '*** FT: odesílání přerušeno, {} bajtů neodesláno. Pokud protistanice pak neodpovídá (např. FBB), stále na '
+        'ně čeká – v tom případě odpojte spojení.',
+        '*** FT: wysyłanie przerwane, {} bajtów nie wysłano. Jeśli stacja po drugiej stronie przestaje odpowiadać '
+        '(np. FBB), nadal czeka na te bajty – wtedy rozłącz połączenie.',
+        '*** FT: envio cancelado, {} bytes não enviados. Se a estação remota deixar de responder (p. ex. FBB), '
+        'ainda espera por eles – nesse caso desligue a ligação.',
+        '*** FT: invio interrotto, {} byte non inviati. Se la stazione remota non risponde più (es. FBB), li sta '
+        'ancora aspettando – in tal caso chiudi il collegamento.',
+        '*** FT: отправка прервана, {} байт не отправлено. Если корреспондент больше не отвечает (напр. FBB), он '
+        'всё ещё ждёт их – тогда разорвите соединение.',
+        '*** FT: надсилання перервано, {} байт не надіслано. Якщо кореспондент більше не відповідає (напр. FBB), '
+        'він усе ще чекає на них – тоді розірвіть з’єднання.',
+        '*** FT: envío cancelado, {} bytes no enviados. Si la estación remota deja de responder (p. ej. FBB), '
+        'todavía los espera – entonces desconecte.',
+    ),
     'ft_drain_note': (
         '*** FT: rest van het afgebroken bestand genegeerd ({} bytes)',
         '*** FT : reste du fichier annulé ignoré ({} octets)',

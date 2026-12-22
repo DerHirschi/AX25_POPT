@@ -68,6 +68,9 @@ Frames (own words):
   reads `#ABORT#` as a command (`*** Error : [#ABORT#] is not a valid command.`). After its own abort PoPT discards
   at most the announced rest (ft_cfg `bin_abort_drain_s`, default 15 s without data or `BIN-TX OK` ends it), with
   no header detection meanwhile, and shows one note with the number of bytes in the QSO.
+- FBB as receiver (`BPUT`, live r42) ignores the sender's `#ABORT#` as well: it waits for the rest of the announced
+  length and takes everything typed afterwards as file data; only a disconnect ends it (the partial file is
+  dropped). After its own abort PoPT shows one QSO note with the bytes not sent and this advice.
 - Answer from the receiver: `#OK#`, `#OK#<name>`, `#OK#<name>#$<n>#<crc>` (resume), `#NO#<reason>`.
 - Abort, both sides: `<CR>#ABORT#<CR>` as a frame of its own.
 - Chat while sending: frames that start with `SP\-` and end with CR are text (at most 80 characters). PoPT sends

@@ -698,6 +698,7 @@ class FileTransport(object):
             if drain:
                 self._start_rx_drain()
             self.class_protocol.exec_abort()
+            self._tx_abort_note()
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         else:
             self.ft_end()
@@ -739,12 +740,29 @@ class FileTransport(object):
         if not self.rx_drained:
             return
         logger.info(f"{self.log_prefix()} rest of the aborted file discarded: {self.rx_drained} bytes")
-        conn = self.connection
-        note = getattr(conn, 'send_sys_Msg_to_gui', None)
+        self._qso_note('ft_drain_note', self.rx_drained)
+
+    def _tx_abort_note(self):
+        """
+        TX #BIN# aborted by us: a receiver that ignores '#ABORT#' (FBB BPUT, live r42) keeps waiting for the rest of
+        the announced length and takes everything typed afterwards as file data; only a disconnect helps there.
+        One QSO line with the bytes not sent tells the operator why the peer no longer answers.
+        """
+        if self.dir != 'TX' or self.param_protocol not in (FT_MODES[1], FT_MODES[2]):
+            return
+        unsent = int(self.raw_data_len or 0) - self.tx_done_bytes()
+        if unsent <= 0:
+            return
+        logger.info(f"{self.log_prefix()} aborted, {unsent} bytes not sent")
+        self._qso_note('ft_abort_tx_note', unsent)
+
+    def _qso_note(self, key: str, *args):
+        """ one line in the QSO window of the link (and the logbook), in the GUI language """
+        note = getattr(self.connection, 'send_sys_Msg_to_gui', None)
         if note is None:
             return                  # no QSO window for this link (e.g. an L4 session without GUI channel)
         from cfg.popt_config import POPT_CFG
-        note(get_strTab('ft_drain_note', POPT_CFG.get_guiCFG_language()).format(self.rx_drained))
+        note(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
 
     def ft_pause(self):
         """ toggle of the operator (GUI button, CLI FT P): True = paused now """
