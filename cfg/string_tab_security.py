@@ -281,6 +281,18 @@ _DE_EN = {
     ),
     'sec_err_block_call': ('{} nicht gesperrt: kein passender Port.', '{} not blocked: no matching port.'),
     'sec_done_block_call': ('{} gesperrt auf Port {}.', '{} blocked on port {}.'),
+    'sec_confirm_broad_pattern': (
+        'Das Muster {} hat weniger als 3 feste Zeichen und trifft sehr viele Rufzeichen. '
+        'Eigene Rufzeichen trifft es nie. Trotzdem sperren?',
+        'The pattern {} has fewer than 3 fixed characters and hits very many calls. '
+        'It never hits own calls. Block anyway?',
+    ),
+    'sec_err_block_pattern': (
+        '{} nicht gesperrt: Muster ungültig (* und ?, A-Z, 0-9, höchstens ein -, bis 10 Zeichen, '
+        'mindestens ein festes Zeichen) oder schon 200 Muster auf dem Port.',
+        '{} not blocked: invalid pattern (* and ?, A-Z, 0-9, at most one -, up to 10 characters, '
+        'at least one fixed character) or 200 patterns on the port already.',
+    ),
     'sec_done_unblock_call': ('{} auf Port {} freigegeben.', '{} released on port {}.'),
     'sec_done_unblock_all': ('{} auf allen Ports freigegeben.', '{} released on all ports.'),
     # ---- events
@@ -3050,6 +3062,28 @@ _OTHER = {
         '{} не заблокирован: нет подходящего порта.',
         '{} не заблоковано: немає відповідного порту.',
         '{} no bloqueado: ningún puerto coincidente.',
+    ),
+    'sec_confirm_broad_pattern': (
+        'Het patroon {} heeft minder dan 3 vaste tekens en treft heel veel roepnamen. Eigen roepnamen treft het nooit. Toch blokkeren?',
+        'Le motif {} a moins de 3 caractères fixes et touche de très nombreux indicatifs. Il ne touche jamais les indicatifs propres. Bloquer quand même ?',
+        'Vzor {} má méně než 3 pevné znaky a zasáhne velmi mnoho značek. Vlastní značky nezasáhne nikdy. Přesto zablokovat?',
+        'Wzorzec {} ma mniej niż 3 stałe znaki i trafia bardzo wiele znaków. Własnych znaków nie trafia nigdy. Mimo to zablokować?',
+        'O padrão {} tem menos de 3 caracteres fixos e atinge muitíssimos indicativos. Nunca atinge indicativos próprios. Bloquear mesmo assim?',
+        'Il modello {} ha meno di 3 caratteri fissi e colpisce moltissimi nominativi. Non colpisce mai i nominativi propri. Bloccare comunque?',
+        'Шаблон {} содержит менее 3 постоянных символов и затрагивает очень много позывных. Собственные позывные он не затрагивает. Всё равно заблокировать?',
+        'Шаблон {} має менше 3 сталих символів і зачіпає дуже багато позивних. Власні позивні він не зачіпає ніколи. Все одно заблокувати?',
+        'El patrón {} tiene menos de 3 caracteres fijos y afecta a muchísimos indicativos. Nunca afecta a los indicativos propios. ¿Bloquear de todos modos?',
+    ),
+    'sec_err_block_pattern': (
+        '{} niet geblokkeerd: ongeldig patroon (* en ?, A-Z, 0-9, hoogstens één -, tot 10 tekens, minstens één vast teken) of al 200 patronen op de poort.',
+        '{} non bloqué : motif invalide (* et ?, A-Z, 0-9, au plus un -, jusqu\'à 10 caractères, au moins un caractère fixe) ou déjà 200 motifs sur le port.',
+        '{} nezablokováno: neplatný vzor (* a ?, A-Z, 0-9, nejvýše jedna -, do 10 znaků, aspoň jeden pevný znak) nebo už 200 vzorů na portu.',
+        '{} nie zablokowany: nieprawidłowy wzorzec (* i ?, A-Z, 0-9, najwyżej jeden -, do 10 znaków, co najmniej jeden stały znak) lub już 200 wzorców na porcie.',
+        '{} não bloqueado: padrão inválido (* e ?, A-Z, 0-9, no máximo um -, até 10 caracteres, pelo menos um caractere fixo) ou já 200 padrões na porta.',
+        '{} non bloccato: modello non valido (* e ?, A-Z, 0-9, al massimo un -, fino a 10 caratteri, almeno un carattere fisso) o già 200 modelli sulla porta.',
+        '{} не заблокирован: недопустимый шаблон (* и ?, A-Z, 0-9, не более одного -, до 10 символов, минимум один постоянный символ) или на порту уже 200 шаблонов.',
+        '{} не заблоковано: недійсний шаблон (* і ?, A-Z, 0-9, щонайбільше один -, до 10 символів, щонайменше один сталий символ) або на порту вже 200 шаблонів.',
+        '{} no bloqueado: patrón no válido (* y ?, A-Z, 0-9, como máximo un -, hasta 10 caracteres, al menos un carácter fijo) o ya hay 200 patrones en el puerto.',
     ),
     'sec_done_block_call': (
         '{} geblokkeerd op poort {}.',

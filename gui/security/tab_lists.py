@@ -13,6 +13,8 @@ from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import DetailText, danger_frame, apply_tags
 from gui.security.tab_allow import PortAllowPage
+from core.call_pattern import is_broad, normalize_pattern
+from core.security.calls import is_pattern, norm_call
 
 DURATIONS = ('', '30m', '2h', '1d', '7d', '30d', 'P')
 CALL_DURATIONS = ('', '1h', '1d', '7d', '30d')
@@ -346,6 +348,16 @@ class CallsTab(ttk.Frame):
         if not call:
             self._win.set_status(tr('sec_err_call'), 'login')
             return
+        if is_pattern(call):            # R41 S6: wildcards; a broad one is asked first
+            pattern = normalize_pattern(call)
+            if pattern is None:
+                self._win.set_status(tr('sec_err_block_pattern').format(call), 'login')
+                return
+            if is_broad(pattern) and not messagebox.askyesno(tr('sec_confirm_title'),
+                                                             tr('sec_confirm_broad_pattern').format(pattern),
+                                                             parent=self._win.window):
+                return
+            call = pattern
         try:
             ports = self._ports_arg()
             duration = model.parse_duration(self._duration.get()) if self._duration.get().strip() else None
@@ -357,9 +369,10 @@ class CallsTab(ttk.Frame):
             if error is None:
                 if result:
                     self._win.set_status(tr('sec_done_block_call').format(call, ', '.join(map(str, result))), 'ok')
-                    self.pending_select = f'{result[0]}|{call.split("-")[0]}'
+                    self.pending_select = f'{result[0]}|{norm_call(call)}'
                 else:
-                    self._win.set_status(tr('sec_err_block_call').format(call), 'login')
+                    self._win.set_status(tr('sec_err_block_pattern' if is_pattern(call) else 'sec_err_block_call')
+                                         .format(call), 'login')
 
         self._win.submit(self._win.sec.block_call, call, self._state.get(), ports, duration or None,
                          self._reason.get().strip(), who='GUI', on_done=done)
