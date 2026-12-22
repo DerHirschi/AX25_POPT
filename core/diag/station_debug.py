@@ -45,6 +45,7 @@ DEBUG_FILE = 'station_debug.log'
 DEBUG_MAX_MB = 5
 DEBUG_FILES = 3
 LOGGER_NAME = 'PoPT.StationDebug'
+EDGE_EVENTS = ('win_full',)    # kept once until another event of the link comes (D3b: called per send try)
 _NAME = re.compile(r'^[A-Za-z0-9_\-]{1,%d}$' % VALUE_MAX)     # no '.', ':', '/', '@': no hosts, no paths
 # keys never kept, whatever the value (a wrong hook must not bring a password or payload into the file)
 _BAD_KEY = re.compile(r'(?i)pass|pw|secret|token|key|auth|data|text|payload|msg|host|addr|ip')
@@ -94,9 +95,16 @@ class ConnDiag:
         self._clock = clock
         self._tag = (f"P{getattr(conn, 'port_id', '?')} "
                      f"{clean_call(getattr(conn, 'my_call_str', ''))}>{clean_call(getattr(conn, 'to_call_str', ''))}")
+        self._win_full = False      # edge of EDGE_EVENTS: the L2 code calls win_full on every blocked send try
 
     def event(self, name: str, **values):
         try:
+            if name in EDGE_EVENTS:
+                if self._win_full:
+                    return          # still full: only the first one is kept, until any other event of the link
+                self._win_full = True
+            else:
+                self._win_full = False
             now = self._clock()
             st = self._st
             sec = int(now)

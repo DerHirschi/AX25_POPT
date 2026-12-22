@@ -39,6 +39,7 @@ from cfg.string_tab_automation import STR_TABLE_AUTOMATION
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cfg.string_tab_notify import STR_TABLE_NOTIFY
 from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT
+from cfg.string_tab_planner import STR_TABLE_PLANNER
 
 STR_TABLE = {
     #  GER
@@ -6931,6 +6932,8 @@ STR_TABLE.update(STR_TABLE_RIGHTS)
 STR_TABLE.update(STR_TABLE_STATIONTEXT)
 # DEV-TNC (R40 printer: settings page, print results), see cfg/string_tab_printer.py
 STR_TABLE.update(STR_TABLE_PRINTER)
+# DEV-Scheduler (PRIO 69 S4, planner window gui/planner), see cfg/string_tab_planner.py
+STR_TABLE.update(STR_TABLE_PLANNER)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

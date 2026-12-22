@@ -15,6 +15,7 @@ from tkinter import ttk, messagebox
 
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import converse_model as model
 from gui.settings.port_settings.common import show_state, state_color
@@ -24,6 +25,8 @@ from gui.settings.settings_base import SettingsTab
 _MODES = ('l2', 'l4', 'accept', 'tcp')
 _FALLBACKS = ('', 'l2', 'l4')
 _REFRESH_MS = 2000
+WARN_WRAP = 900          # px: the warning line below the inner tabs
+PORT_WIDTH = 26         # chars: the port box never widens the partner row past the room (user 22.12.)
 
 
 class ConverseSettings(SettingsTab):
@@ -43,14 +46,26 @@ class ConverseSettings(SettingsTab):
         if not self._l4_available():
             self._mode_texts['l4'] = self._get('cv_mode_l4_na')     # never silent (CONVERSE-16)
         self.columnconfigure(0, weight=1)
-        self.rowconfigure(3, weight=1)
+        self.rowconfigure(0, weight=1)
+        # user 22.12. (settings without scroll bars): two inner tabs - this node with the host links, and the
+        # partners with editor and list; the state and warning line stays visible below both
+        self._inner = ttk.Notebook(self)
+        self._inner.grid(row=0, column=0, sticky='nsew')
+        node_tab = ttk.Frame(self._inner, padding=(4, 6))
+        node_tab.columnconfigure(0, weight=1)
+        partner_tab = ttk.Frame(self._inner, padding=(4, 6))
+        partner_tab.columnconfigure(0, weight=1)
+        partner_tab.rowconfigure(1, weight=1)
+        self._inner.add(node_tab, text=f" {self._get('cv_local')} ")
+        self._inner.add(partner_tab, text=f" {self._get('cv_partner')} ")
 
-        self._build_local(form)
-        self._build_hosts(form)
-        self._build_editor()
-        self._build_list()
+        self._build_local(node_tab, form)
+        self._build_hosts(node_tab, form)
+        self._build_editor(partner_tab)
+        self._build_list(partner_tab)
+        self._build_status()
         error_label = ttk.Label(self, anchor='w', justify='left')
-        error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
+        error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
         self._fill_list()
         self._refresh()
@@ -70,15 +85,13 @@ class ConverseSettings(SettingsTab):
         name = str((cfg or {}).get('parm_PortName', '') or '')
         return 'Port {}: {}'.format(port_id, name) if name else 'Port {}'.format(port_id)
 
-    def _hint(self, parent, key, **grid):
-        label = ttk.Label(parent, text=self._get(key), foreground=state_color(self, 'off'),
-                          wraplength=900, justify='left')
-        label.grid(**grid)
-        return label
+    def _info(self, parent, key) -> ttk.Label:
+        """ ⓘ with the hint text of key as tooltip (was a grey paragraph in the form; same key) """
+        return info_icon(parent, self._get(key))
 
     # ------------------------------------------------------------------ widgets
-    def _build_local(self, form):
-        frame = ttk.LabelFrame(self, text=self._get('cv_local'), padding=(10, 2))
+    def _build_local(self, parent, form):
+        frame = ttk.LabelFrame(parent, text=self._get('cv_local'), padding=(10, 2))
         frame.grid(row=0, column=0, sticky='we')
         ttk.Label(frame, text=self._get('cv_rate')).grid(row=0, column=0, sticky='w', padx=(0, 6))
         self._rate_lines = tk.StringVar(self, str(form['rate_lines']))
@@ -88,54 +101,59 @@ class ConverseSettings(SettingsTab):
         ttk.Spinbox(frame, from_=1, to=120, width=5, textvariable=self._rate_window).grid(row=0, column=3)
         ttk.Label(frame, text=self._get('cv_rate_window')).grid(row=0, column=4, padx=6, sticky='w')
 
-    def _build_hosts(self, form):
-        frame = ttk.LabelFrame(self, text=self._get('cv_hosts'), padding=(10, 2))
-        frame.grid(row=1, column=0, sticky='we', pady=(4, 0))
+    def _build_hosts(self, parent, form):
+        """ one field per row with its hint behind ⓘ: the rows with the hints side by side were 44-368 px too
+        wide at 1280x720 with wider fonts (user 22.12.) """
+        frame = ttk.LabelFrame(parent, text=self._get('cv_hosts'), padding=(10, 2))
+        frame.grid(row=1, column=0, sticky='we', pady=(6, 0))
+        frame.columnconfigure(3, weight=1)
+        pad = dict(sticky='w', pady=(4, 0))
+        # master switch
+        switch = ttk.Frame(frame)
+        switch.grid(row=0, column=0, columnspan=4, **pad)
         self._host_enabled = tk.BooleanVar(self, form['host_enabled'])
-        ttk.Checkbutton(frame, text=self._get('cv_host_enabled'), variable=self._host_enabled,
-                        command=self._fill_list).grid(row=0, column=0, columnspan=2, sticky='w')
-        enabled_hint = self._hint(frame, 'cv_host_enabled_hint', row=0, column=2, columnspan=2, sticky='w',
-                                  padx=(10, 0))
-        enabled_hint.configure(wraplength=520)
-        # TCP server (PRIO 56 S2, off by default): in the row of the master switch, no extra height
+        ttk.Checkbutton(switch, text=self._get('cv_host_enabled'), variable=self._host_enabled,
+                        command=self._fill_list).pack(side='left')
+        self._info(switch, 'cv_host_enabled_hint').pack(side='left', padx=(6, 0))
+        # TCP server (PRIO 56 S2, off by default)
         server = ttk.Frame(frame)
-        server.grid(row=0, column=4, columnspan=2, sticky='e', padx=(10, 0))
+        server.grid(row=1, column=0, columnspan=4, **pad)
         self._tcp_listen = tk.BooleanVar(self, form['tcp_listen'])
         listen = ttk.Checkbutton(server, text=self._get('cv_tcp_server'), variable=self._tcp_listen)
         listen.pack(side='left')
         Tooltip(listen, self._get('cv_tcp_server_hint'))
         self._tcp_bind = tk.StringVar(self, form['tcp_bind'])
         bind = ttk.Entry(server, textvariable=self._tcp_bind, width=13)
-        bind.pack(side='left', padx=(4, 0))
+        bind.pack(side='left', padx=(6, 0))
         Tooltip(bind, self._get('cv_tcp_server_hint'))
         ttk.Label(server, text=':').pack(side='left')
         self._tcp_port = tk.StringVar(self, str(form['tcp_listen_port']))
         ttk.Entry(server, textvariable=self._tcp_port, width=6).pack(side='left')
-        ttk.Label(frame, text=self._get('cv_hostname')).grid(row=1, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+        self._info(server, 'cv_tcp_server_hint').pack(side='left', padx=(6, 0))
+        # host name and NODES alias of the converse station (U2)
+        ttk.Label(frame, text=self._get('cv_hostname')).grid(row=2, column=0, padx=(0, 8), **pad)
         self._hostname = tk.StringVar(self, form['hostname'])
-        ttk.Entry(frame, textvariable=self._hostname, width=12).grid(row=1, column=1, sticky='w', pady=(4, 0))
-        self._hint(frame, 'cv_hostname_hint', row=1, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
-        # NODES alias of the converse station (U2): same row, the partner list needs the height
+        name_cell = ttk.Frame(frame)
+        name_cell.grid(row=2, column=1, **pad)
+        ttk.Entry(name_cell, textvariable=self._hostname, width=12).pack(side='left')
+        self._info(name_cell, 'cv_hostname_hint').pack(side='left', padx=(6, 0))
         alias_frame = ttk.Frame(frame)
-        alias_frame.grid(row=1, column=3, columnspan=2, sticky='w', padx=(10, 0), pady=(4, 0))
+        alias_frame.grid(row=2, column=2, columnspan=2, padx=(24, 0), **pad)
         ttk.Label(alias_frame, text=self._get('cv_nodes_alias')).pack(side='left', padx=(0, 6))
         self._nodes_alias = tk.StringVar(self, form.get('nodes_alias', ''))
         alias = ttk.Entry(alias_frame, textvariable=self._nodes_alias, width=8)
         alias.pack(side='left')
         Tooltip(alias, self._get('cv_nodes_alias_hint'))
-        ttk.Label(frame, text=self._get('cv_ssid')).grid(row=2, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+        self._info(alias_frame, 'cv_nodes_alias_hint').pack(side='left', padx=(6, 0))
+        # SSID, trace
+        ttk.Label(frame, text=self._get('cv_ssid')).grid(row=3, column=0, padx=(0, 8), **pad)
         self._ssid = tk.StringVar(self, str(form['host_ssid']))
-        ttk.Spinbox(frame, from_=0, to=15, width=4, textvariable=self._ssid).grid(
-            row=2, column=1, sticky='w', pady=(4, 0))
+        ttk.Spinbox(frame, from_=0, to=15, width=4, textvariable=self._ssid).grid(row=3, column=1, **pad)
         self._trace = tk.BooleanVar(self, form['trace'])
         ttk.Checkbutton(frame, text=self._get('cv_trace'), variable=self._trace).grid(
-            row=2, column=2, sticky='w', padx=(10, 0), pady=(4, 0))
-        # PRIO 42: web converse users in the host network (default off: they stay on this host)
-        self._web_hostnet = tk.BooleanVar(self, form['web_hostnet'])
-        ttk.Checkbutton(frame, text=self._get('cv_web_hostnet'), variable=self._web_hostnet).grid(
-            row=2, column=3, columnspan=2, sticky='w', padx=(10, 0), pady=(4, 0))
-        # PRIO 55: own converse station (station type CONV); first entry = node call with the SSID
-        ttk.Label(frame, text=self._get('cv_station')).grid(row=3, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
+            row=3, column=2, columnspan=2, padx=(24, 0), **pad)
+        # own converse station (PRIO 55, station type CONV); first entry = node call with the SSID
+        ttk.Label(frame, text=self._get('cv_station')).grid(row=4, column=0, padx=(0, 8), **pad)
         self._station_none = self._get('cv_station_none')
         try:
             from cfg.constant import CLI_TYP_CONVERSE
@@ -145,24 +163,34 @@ class ConverseSettings(SettingsTab):
             conv_calls = []
         values = [self._station_none] + model.station_choices(conv_calls, form['station_call'])
         self._station = tk.StringVar(self, form['station_call'] or self._station_none)
-        station = ttk.Combobox(frame, textvariable=self._station, values=values, state='readonly', width=17)
-        station.grid(row=3, column=1, sticky='w', pady=(4, 0))
-        Tooltip(station, self._get('cv_station_hint'))      # no row of its own: the partner list needs the height
-        # the AXIP hint shares the row with the station (CONVERSE-26)
-        hint = self._hint(frame, 'cv_axip_hint', row=3, column=2, columnspan=3, sticky='w', padx=(10, 0), pady=(4, 0))
-        hint.configure(wraplength=640)
-        # state and master switch warning share one row: the partner list needs the height (CONVERSE-26)
-        status = ttk.Frame(frame)
-        status.grid(row=4, column=0, columnspan=5, sticky='w', pady=(2, 0))
-        ttk.Label(status, text=self._get('cv_status')).grid(row=0, column=0, sticky='w', padx=(0, 6))
-        self._status = ttk.Label(status, anchor='w')
-        self._status.grid(row=0, column=1, sticky='w')
-        self._master_warn = ttk.Label(status, anchor='w', justify='left', wraplength=860)
-        self._master_warn.grid(row=0, column=2, sticky='w', padx=(16, 0))
+        station_cell = ttk.Frame(frame)
+        station_cell.grid(row=4, column=1, columnspan=3, **pad)
+        station = ttk.Combobox(station_cell, textvariable=self._station, values=values, state='readonly', width=17)
+        station.pack(side='left')
+        Tooltip(station, self._get('cv_station_hint'))
+        # station and AXIP partners (CONVERSE-26) behind one ⓘ (CONVERSE>GUI-2-2)
+        info_icon(station_cell, '\n\n'.join((self._get('cv_station_hint'), self._get('cv_axip_hint')))).pack(
+            side='left', padx=(6, 0))
+        # PRIO 42: web converse users in the host network (default off: they stay on this host)
+        self._web_hostnet = tk.BooleanVar(self, form['web_hostnet'])
+        ttk.Checkbutton(frame, text=self._get('cv_web_hostnet'), variable=self._web_hostnet).grid(
+            row=5, column=0, columnspan=4, pady=(4, 4), sticky='w')
 
-    def _build_editor(self):
-        frame = ttk.LabelFrame(self, text=self._get('cv_partner'), padding=(10, 2))
-        frame.grid(row=2, column=0, sticky='we', pady=(4, 0))
+    def _build_status(self):
+        """ state and warning line below both inner tabs: they change at run time and stay visible
+        (master switch, links off the air, TCP server error; CONVERSE-26/27) """
+        status = ttk.Frame(self)
+        status.grid(row=1, column=0, sticky='we', pady=(4, 0))
+        status.columnconfigure(2, weight=1)
+        ttk.Label(status, text=self._get('cv_status')).grid(row=0, column=0, sticky='nw', padx=(0, 6))
+        self._status = ttk.Label(status, anchor='w')
+        self._status.grid(row=0, column=1, sticky='nw')
+        self._master_warn = ttk.Label(status, anchor='w', justify='left', wraplength=WARN_WRAP)
+        self._master_warn.grid(row=1, column=0, columnspan=3, sticky='w')
+
+    def _build_editor(self, parent):
+        frame = ttk.LabelFrame(parent, text=self._get('cv_partner'), padding=(10, 2))
+        frame.grid(row=0, column=0, sticky='we')
         self._e_name = tk.StringVar(self, '')
         self._e_call = tk.StringVar(self, '')
         self._e_mode = tk.StringVar(self, self._mode_texts['l2'])
@@ -176,42 +204,49 @@ class ConverseSettings(SettingsTab):
         self._e_fallback = tk.StringVar(self, self._fb_texts[''])
         self._e_to_radio = tk.BooleanVar(self, False)   # radio boundary: off by default
         cells = (
-            ('cv_call', ttk.Entry(frame, textvariable=self._e_call, width=11)),
-            ('cv_name', ttk.Entry(frame, textvariable=self._e_name, width=12)),
-            ('cv_mode', ttk.Combobox(frame, textvariable=self._e_mode, state='readonly', width=24,
-                                     values=[self._mode_texts[m] for m in _MODES])),
-            ('cv_port', ttk.Combobox(frame, textvariable=self._e_port, state='readonly',
-                                     width=max(len(v) for v in port_values) + 1, values=port_values)),
-            (None, ttk.Checkbutton(frame, text=self._get('cv_active'), variable=self._e_active)),
-            ('cv_host_col', ttk.Entry(frame, textvariable=self._e_host, width=14)),
+            ('cv_call', None, ttk.Entry(frame, textvariable=self._e_call, width=11)),
+            ('cv_name', 'cv_name_hint', ttk.Entry(frame, textvariable=self._e_name, width=12)),
+            ('cv_mode', None, ttk.Combobox(frame, textvariable=self._e_mode, state='readonly', width=24,
+                                           values=[self._mode_texts[m] for m in _MODES])),
+            ('cv_port', None, ttk.Combobox(frame, textvariable=self._e_port, state='readonly',
+                                           width=min(PORT_WIDTH, max(len(v) for v in port_values) + 1),
+                                           values=port_values)),
+            (None, None, ttk.Checkbutton(frame, text=self._get('cv_active'), variable=self._e_active)),
         )
-        # one row for all short fields: the partner list below needs the height (CONVERSE-26)
-        for col, (key, widget) in enumerate(cells):
+        # the short fields in one row, their hints behind ⓘ in the label row
+        for col, (key, hint, widget) in enumerate(cells):
             if key:
-                ttk.Label(frame, text=self._get(key)).grid(row=0, column=col, sticky='w', padx=(0, 10))
+                head = ttk.Frame(frame)
+                head.grid(row=0, column=col, sticky='w', padx=(0, 10))
+                ttk.Label(head, text=self._get(key)).pack(side='left')
+                if hint:
+                    self._info(head, hint).pack(side='left', padx=(4, 0))
             widget.grid(row=1, column=col, sticky='w', padx=(0, 10))
-        self._hint(frame, 'cv_name_hint', row=2, column=1, columnspan=2, sticky='nw')
-        host_hint = self._hint(frame, 'cv_host_hint', row=2, column=3, columnspan=3, sticky='nw')
-        host_hint.configure(wraplength=560)
-        ttk.Label(frame, text=self._get('cv_via')).grid(row=3, column=0, sticky='w', pady=(2, 0))
-        ttk.Entry(frame, textvariable=self._e_via, width=50).grid(
-            row=3, column=1, columnspan=3, sticky='we', pady=(2, 0))
-        # mode 'tcp' (PRIO 56 S1): address, fallback way, radio boundary - in the via row, no extra height
+        # via and host (CONVERSE-21)
+        via = ttk.Frame(frame)
+        via.grid(row=2, column=0, columnspan=5, sticky='we', pady=(4, 0))
+        ttk.Label(via, text=self._get('cv_via')).pack(side='left', padx=(0, 4))
+        ttk.Entry(via, textvariable=self._e_via, width=36).pack(side='left')
+        self._info(via, 'cv_via_hint').pack(side='left', padx=(4, 0))
+        ttk.Label(via, text=self._get('cv_host_col')).pack(side='left', padx=(16, 4))
+        ttk.Entry(via, textvariable=self._e_host, width=14).pack(side='left')
+        self._info(via, 'cv_host_hint').pack(side='left', padx=(4, 0))
+        # mode 'tcp' (PRIO 56 S1): address, fallback way, radio boundary
         tcp = ttk.Frame(frame)
-        tcp.grid(row=3, column=4, columnspan=2, sticky='w', pady=(2, 0))
+        tcp.grid(row=3, column=0, columnspan=5, sticky='w', pady=(4, 0))
         ttk.Label(tcp, text=self._get('cv_tcp')).pack(side='left', padx=(0, 4))
         tcp_entry = ttk.Entry(tcp, textvariable=self._e_tcp, width=22)
         tcp_entry.pack(side='left')
         Tooltip(tcp_entry, self._get('cv_tcp_hint'))
-        ttk.Label(tcp, text=self._get('cv_fallback')).pack(side='left', padx=(10, 4))
+        self._info(tcp, 'cv_tcp_hint').pack(side='left', padx=(4, 0))
+        ttk.Label(tcp, text=self._get('cv_fallback')).pack(side='left', padx=(16, 4))
         ttk.Combobox(tcp, textvariable=self._e_fallback, state='readonly', width=10,
                      values=[self._fb_texts[f] for f in _FALLBACKS]).pack(side='left')
         radio = ttk.Checkbutton(tcp, text=self._get('cv_to_radio'), variable=self._e_to_radio)
-        radio.pack(side='left', padx=(10, 0))
+        radio.pack(side='left', padx=(16, 0))
         Tooltip(radio, self._get('cv_to_radio_hint'))
-        self._hint(frame, 'cv_via_hint', row=4, column=1, columnspan=5, sticky='w')
         buttons = ttk.Frame(frame)
-        buttons.grid(row=5, column=0, columnspan=6, sticky='w', pady=(2, 0))
+        buttons.grid(row=4, column=0, columnspan=5, sticky='w', pady=(6, 2))
         for col, (key, cmd) in enumerate((('cv_set', self.set_from_editor), ('cv_new', self.clear_editor),
                                           ('cv_remove', self.remove_selected),
                                           ('cv_take_host', self.take_announced_host))):
@@ -219,9 +254,9 @@ class ConverseSettings(SettingsTab):
         self._unsaved = ttk.Label(buttons, anchor='w')
         self._unsaved.grid(row=0, column=4, padx=(10, 0), sticky='w')
 
-    def _build_list(self):
-        frame = ttk.Frame(self)
-        frame.grid(row=3, column=0, sticky='nsew', pady=(4, 0))
+    def _build_list(self, parent):
+        frame = ttk.Frame(parent)
+        frame.grid(row=1, column=0, sticky='nsew', pady=(6, 0))
         frame.rowconfigure(0, weight=1)
         frame.columnconfigure(0, weight=1)
         columns = (('name', 'cv_name', 100), ('call', 'cv_call', 90), ('host', 'cv_host_col', 115),
@@ -232,7 +267,8 @@ class ConverseSettings(SettingsTab):
                                   selectmode='browse')
         for col, key, width in columns:
             self._tree.heading(col, text=self._get(key))
-            self._tree.column(col, width=width, stretch=col == 'via', anchor='w')
+            # the list scrolls, it does not widen the page: only 'via' stretches, all may shrink (user 22.12.)
+            self._tree.column(col, width=width, minwidth=40, stretch=col == 'via', anchor='w')
         self._tree.grid(row=0, column=0, sticky='nsew')
         scroll = ttk.Scrollbar(frame, orient='vertical', command=self._tree.yview)
         scroll.grid(row=0, column=1, sticky='ns')
@@ -302,7 +338,8 @@ class ConverseSettings(SettingsTab):
         conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
         get = getattr(conv, 'tcp_server_state', None)
         try:
-            return get() if callable(get) else {}
+            state = get() if callable(get) else {}
+            return state if isinstance(state, dict) else {}     # CONVERSE>GUI-2-2: only a dict is a state
         except Exception as ex:
             logger.debug(f"Converse settings: TCP server state not readable: {ex}")
             return {}

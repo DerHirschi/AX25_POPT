@@ -16,7 +16,7 @@ from typing import List, Optional, Tuple
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
-from core.statistics.types import Event, Kpi, MetricDef, Query, SeriesSet, Snapshot, Table, TableDef, ViewDef
+from core.statistics.types import Condition, Event, Kpi, MetricDef, Query, SeriesSet, Snapshot, Table, TableDef, ViewDef
 
 
 class StatProvider:
@@ -57,6 +57,18 @@ class StatProvider:
     def coverage(self) -> dict:
         """ {resolution: oldest epoch second with data} - the hub picks 'auto' resolutions from it """
         return {}
+
+    # states NOW and their acknowledgement (audit area, doc/specs/statistics_provider.txt section 10)
+    acks = False                # True: ack() sets the owner's own acknowledgement (one state, e.g. security)
+
+    def conditions(self) -> List[Condition]:
+        """ optional: what is wrong NOW, from memory only (cheap, called every 30 s while a window shows it) """
+        return []
+
+    def ack(self, keys, who: str = 'GUI') -> int:
+        """ optional (acks True): acknowledge the conditions keys at the owner ('seen'); returns how many were
+        acknowledged. Providers without acks: the window only dims the rows itself. """
+        return 0
 
     def snapshot(self) -> Optional[Snapshot]:
         """ optional: state NOW from memory only (no file/DB access) """

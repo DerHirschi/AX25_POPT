@@ -74,6 +74,34 @@ class TestFit(unittest.TestCase):
         self.assertEqual([(r['where'][:7], r['dx'], r['dy']) for r in rows], [('window(', 0, 300)])
         self.assertIn('+300y', fit.fit_line('Test', rows[0]))
 
+    def test_page_cut_by_its_own_frame_is_reported(self):
+        """ DEV-Plan-Headless 22.12.: a page too small for its content, a footer below it - the cut widgets are still
+        inside the window, only under the footer """
+        self.top.geometry('400x300')
+        page = ttk.Frame(self.top, height=200, width=300)
+        page.pack(side='top', fill='x')
+        page.pack_propagate(False)
+        page.grid_propagate(False)
+        for row in range(12):
+            ttk.Label(page, text=f'row {row}').grid(row=row, column=0, sticky='w')
+        ttk.Label(self.top, text='footer').pack(side='top')
+        self.top.update()
+        rows = fit.overflow(self.top)
+        self.assertTrue(rows, 'cut page not reported')
+        self.assertGreater(rows[0][2], fit.TOLERANCE)
+
+    def test_unmapped_window_is_reported_not_empty(self):
+        """ DEV-Multicast 22.12.: a transient of the withdrawn root stays unmapped - [] would read as 'fits' """
+        dialog = tk.Toplevel(self.root)
+        dialog.transient(self.root)
+        ttk.Frame(dialog, height=900, width=200).pack()
+        try:
+            rows = fit.fit_report(dialog, sizes=((800, 600),))
+            self.assertEqual(len(rows), 1)
+            self.assertIn('NOT MAPPED', rows[0]['where'])
+        finally:
+            dialog.destroy()
+
     def test_big_text_fields_shrink_and_do_not_count(self):
         """ the main window: monitor text asks for 30 lines, panes and text shrink - no cut """
         pane = ttk.PanedWindow(self.top, orient='vertical')

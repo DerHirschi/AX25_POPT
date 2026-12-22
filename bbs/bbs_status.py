@@ -20,6 +20,10 @@ from cli import cli_status_fmt as fmt
 PENDING_FLAGS = ('F', 'S=', '$', 'SW')   # queue entries still to send (bbs_main.FWD_Q_PENDING is this tuple)
 EVENTS_MAX = 50
 PARTNERS_MAX = 50
+# PRIO 58d stage 1 (measure, SKIZZE_PRIO58_AUTO_MODUS §6): per partner the last sessions, memory only
+SPEED_SESSIONS = 20         # median and abort rate over this many sessions
+SPEED_MIN_BYTES = 2048      # a session with less (SID, FF, FQ only) says nothing about the speed
+SPEED_MIN_S = 1.0
 
 # overview states (agreement DEV-CLI / sketch §3) -> CLI symbol key (cli_status_fmt.SYM)
 ST_IDLE, ST_WAIT, ST_OFF, ST_CONN, ST_NEGO, ST_SEND, ST_RECV, ST_DONE, ST_ERROR, ST_BLOCKED = (
@@ -56,6 +60,9 @@ class BBSStatus:
         self._last_error = {}       # partner -> (ts, reason)
         self._blocked = set()
         self._counts = {'new': None, 'hold': None}
+        self._runs = {}             # partner -> deque of ok (bool), last SPEED_SESSIONS sessions
+        self._rates = {}            # partner -> deque of bytes/s of the clean sessions with enough data
+        self._fail_since = {}       # partner -> first error after its last clean session (58d: down time)
 
     # ---- fed by the BBS -------------------------------------------------------------------------------------
     def event(self, kind: str, partner: str = '', text: str = '', severity: str = 'info', now=None):
@@ -68,17 +75,48 @@ class BBSStatus:
         now = time.time() if now is None else now
         with self._lock:
             self._last_error[str(partner)] = (now, short_reason(text))
+            self._fail_since.setdefault(str(partner), now)
         self.event('error', partner, text, 'warn', now)
 
-    def session_end(self, partner: str, started: float, now=None):
-        """ A forward session ended: failed if an error of this partner was noted since it started """
+    def session_end(self, partner: str, started: float, now=None, rx: int = 0, tx: int = 0):
+        """ A forward session ended: failed if an error of this partner was noted since it started.
+            rx/tx: bytes of the session (58d: speed from clean sessions with enough data, abort rate) """
         now = time.time() if now is None else now
         partner = str(partner or '')
         with self._lock:
             err = self._last_error.get(partner)
             ok = not (err and err[0] >= started)
             self._last[partner] = (now, ok, '' if ok else err[1])
+            self._runs.setdefault(partner, deque(maxlen=SPEED_SESSIONS)).append(ok)
+            if ok:
+                self._fail_since.pop(partner, None)
+            size, dur = int(rx or 0) + int(tx or 0), now - float(started or 0)
+            if ok and size >= SPEED_MIN_BYTES and SPEED_MIN_S <= dur:
+                self._rates.setdefault(partner, deque(maxlen=SPEED_SESSIONS)).append(size / dur)
         self.event('fwd_end', partner, 'ok' if ok else 'fail', 'info' if ok else 'warn', now)
+
+    def speed(self, partner: str) -> dict:
+        """ dict(bps: median bytes/s or None, measured: sessions in it, runs, aborts) of the last sessions """
+        with self._lock:
+            runs = list(self._runs.get(str(partner), ()))
+            rates = sorted(self._rates.get(str(partner), ()))
+        bps = None
+        if rates:
+            mid = len(rates) // 2
+            bps = int(round(rates[mid] if len(rates) % 2 else (rates[mid - 1] + rates[mid]) / 2))
+        return {'bps': bps, 'measured': len(rates), 'runs': len(runs), 'aborts': runs.count(False)}
+
+    def is_down(self, partner: str, hours: float, now=None) -> bool:
+        """ 58d: errors only, no clean session, for at least 'hours' (memory: starts again after a restart) """
+        now = time.time() if now is None else now
+        with self._lock:
+            since = self._fail_since.get(str(partner))
+        return since is not None and now - since >= float(hours) * 3600
+
+    def speeds(self) -> dict:
+        with self._lock:
+            calls = set(self._runs)
+        return {call: self.speed(call) for call in sorted(calls)}
 
     def block(self, partner: str) -> bool:
         with self._lock:
@@ -172,6 +210,7 @@ class BBSStatus:
                 'next_ts': timeout if (conn is None and timeout > now and call not in blocked) else None,
                 'errors': errors,
                 'reason': err[1] if (err and errors) else '',      # sysop only
+                'speed': self.speed(call),                          # 58d
             })
         order = {ST_ERROR: 1, ST_BLOCKED: 2}
         partners.sort(key=lambda p: (0 if p['state'] in ACTIVE_STATES else order.get(p['state'], 3),
@@ -189,6 +228,14 @@ class BBSStatus:
             'more': max(0, len(partners) - PARTNERS_MAX),
             'events': events[-EVENTS_MAX:],         # sysop only
         }
+
+
+def speed_text(speed) -> str:
+    """ '  Speed 312 B/s (median of 14), aborts 2/20' (58d; one partner only, the table keeps its width) """
+    speed = speed or {}
+    bps = f"{speed['bps']} B/s (median of {speed.get('measured', 0)})" if speed.get('bps') is not None \
+        else fmt.NONE_TXT
+    return f"  Speed {bps}, aborts {speed.get('aborts', 0)}/{speed.get('runs', 0)}"
 
 
 def format_cli(snap: dict, sysop: bool = False, partner: str = '') -> str:
@@ -226,6 +273,8 @@ def format_cli(snap: dict, sysop: bool = False, partner: str = '') -> str:
             err += f" {p['reason']}"
         lines.append(fmt.clip(f"{p['call']:<8} {port:<4} {state:<14} {p['q_pn']}/{p['q_bl']:<6} "
                               f"{last:<13} {nxt:<9} {err}"))
+        if partner:
+            lines.append(fmt.clip(speed_text(p.get('speed'))))
     if snap.get('more'):
         lines.append(f"+{snap['more']} more")
     if sysop:

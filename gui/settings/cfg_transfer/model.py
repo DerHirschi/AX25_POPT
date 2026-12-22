@@ -211,7 +211,7 @@ def run_import(cfg, doc, form: dict, popt_handler=None):
     modes = {name: form.get('modes', {}).get(name, T.MODE_MERGE) for name in names}
     fetch_running(popt_handler, names)
     try:
-        return T.apply_import(cfg, doc, modes=modes, sections=names,
+        return T.apply_import(cfg, doc, modes=modes, sections=names, who='GUI',
                               on_written=lambda name: reload_running(popt_handler, name)), []
     except T.TransferError as e:
         return None, [('file', 'cfg_err_invalid', (str(e),))]

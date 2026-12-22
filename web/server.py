@@ -55,6 +55,7 @@ def _silent_limit(cfg: dict) -> int:
 SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
 RECHECK_NOW_TIME = 24 * 3600.0    # after a failed session end: recheck on every request this long (B10)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
+PROXY_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP')   # sure sign of a proxy in front
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -447,6 +448,9 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if not listener.host_allowed(self.headers.get('Host', '')):
             self._refuse(400, 'host', rx=rx)
             return
+        if listener.refuse_proxy_headers and any(self.headers.get(name) is not None for name in PROXY_HEADERS):
+            self._refuse(400, 'proxy_header', rx=rx)      # System-Web stage A: this computer only (SECURITY>WEB-15)
+            return
 
         body = b''
         if self.headers.get('Transfer-Encoding') is not None:      # also an empty one (R20b W-N2)
@@ -552,6 +556,7 @@ class WebListener:
         self._allowed_hosts = set()
         self.security_on = False            # real security system with enabled = True (R18 S4)
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
+        self.refuse_proxy_headers = False   # True (System-Web stage A): a request with a proxy header -> 400
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
         self.tick_hooks = []                # callables, about once a second from the reaper (PRIO 42 converse)
         self.stop_hooks = []                # callables, first thing in stop() (end long-polls, leave the converse)

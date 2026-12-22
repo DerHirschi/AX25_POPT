@@ -25,10 +25,10 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from core.statistics import audit, csv_export
+from core.statistics import audit, audit_export, csv_export
 from core.statistics.periods import auto_resolution, period
 from core.statistics.provider import StatProvider
-from core.statistics.types import Query
+from core.statistics.types import Condition, Query
 
 # providers known to the core (factory paths); areas add theirs here or via register()
 DEFAULT_PROVIDERS = (
@@ -67,6 +67,8 @@ class StatisticsHub:
         self._queued = {}                   # key of a queued job -> callbacks waiting for it
         self._thread = None
         self._running = False
+        # audit export without GUI (U8, core/statistics/audit_export.py): only with a core and if configured
+        self._export = audit_export.maybe_start(self, popt_core) if popt_core is not None else None
 
     # ================================================================ providers
     def register(self, provider_or_factory):
@@ -212,6 +214,43 @@ class StatisticsHub:
             self._snap[provider_id] = (now, snap)
         return snap
 
+    # ================================================================ states NOW (conditions / ack)
+    SEV_ORDER = {'alarm': 0, 'warn': 1, 'info': 2, 'ok': 3}
+
+    def conditions(self, provider_id: str = None, public_only: bool = False) -> list:
+        """ [(provider id, Condition)] of one or all available providers: worst first, then the oldest.
+        A provider failing or returning something else gives nothing (logged throttled). """
+        out = []
+        for info in self.providers():
+            if provider_id and info['id'] != provider_id:
+                continue
+            if not info['available'] or (public_only and not info['public']):
+                continue
+            for cond in self._call(self.get_provider(info['id']), 'conditions') or []:
+                if isinstance(cond, Condition):
+                    out.append((info['id'], cond))
+        return sorted(out, key=lambda c: (self.SEV_ORDER.get(c[1].severity, 2), c[1].since or 0.0, c[0],
+                                          c[1].key))
+
+    def can_ack(self, provider_id: str) -> bool:
+        """ True: the provider keeps its own acknowledgement ('seen' in the window calls ack()) """
+        return bool(getattr(self.get_provider(provider_id), 'acks', False))
+
+    def ack(self, provider_id: str, keys, who: str = 'GUI') -> int:
+        """ acknowledge conditions at their owner; 0 for providers without own acknowledgement or on error.
+        The only change the statistics/audit windows make (doc/specs/statistics_provider.txt section 10). """
+        prov = self.get_provider(provider_id)
+        if prov is None or not getattr(prov, 'acks', False):
+            return 0
+        keys = [str(k) for k in (keys or []) if str(k)]
+        if not keys:
+            return 0
+        done = self._call(prov, 'ack', keys, str(who or 'GUI'))
+        try:
+            return max(0, int(done or 0))
+        except (TypeError, ValueError):
+            return 0
+
     @staticmethod
     def notice_counts():
         """ (open, open alarm) security notices from the engine's cheap state(); None without a running
@@ -235,8 +274,9 @@ class StatisticsHub:
               'kpis' (start, end, public_only) | 'events' (start, end, kinds, public_only) |
               'entities' (entity_type, start, end) | 'snapshot' |
               'audit' (start, end: events of all providers + open security notices, core/statistics/audit.py) |
-              'routes' (start, end, filters) | 'route_detail' (route_id, start, end): route audit providers
-        kpis/events: provider_id '' = all providers """
+              'routes' (start, end, filters) | 'route_detail' (route_id, start, end): route audit providers |
+              'conditions' (public_only): states NOW
+        kpis/events/conditions: provider_id '' = all providers """
         return self.lookup(kind, provider_id, callback, max_age, **args)[0]
 
     def lookup(self, kind: str, provider_id: str, callback=None, max_age: float = CACHE_MAX_AGE, **args):
@@ -290,6 +330,8 @@ class StatisticsHub:
             return self.routes(provider_id, args['start'], args['end'], args.get('filters'))
         if kind == 'route_detail':
             return self.route_detail(provider_id, args['route_id'], args['start'], args['end'])
+        if kind == 'conditions':
+            return self.conditions(provider_id or None, args.get('public_only', False))
         if kind == 'audit':
             return audit.collect(self, args['start'], args['end'], self.notice_counts)
         raise ValueError(f'unknown kind {kind!r}')
@@ -316,6 +358,8 @@ class StatisticsHub:
         with self._lock:
             self._running = False
             thread = self._thread
+        if self._export is not None:
+            self._export.stop(timeout=timeout)
         self._jobs.put(None)
         if thread is not None:
             thread.join(timeout=timeout)

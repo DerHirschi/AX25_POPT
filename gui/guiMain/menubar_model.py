@@ -66,6 +66,7 @@ MENUBAR = (
         ('sy_menu', 'system_schema'),
         ('cv_win_menu', 'converse_win'),
         ('statistic', 'statistic'),
+        ('planner_menu', 'planner'),                        # PRIO 69 S4: planner window (DEV-Scheduler)
         ('ra_win_title', 'route_audit'),                    # PRIO 73: route audit window (DEV-Statistik)
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),
@@ -112,6 +113,8 @@ MENUBAR = (
         ('wz_rn_menu', 'wizard_node'),
         ('wz_nl_menu', 'wizard_netrom'),
         ('wz_cw_menu', 'wizard_converse'),
+        ('wz_bb_menu', 'wizard_bbs'),
+        ('wz_aw_menu', 'wizard_access'),
         ('wz_tn_menu', 'wizard_tnn'),
         SEP,
         ('pg_menu', 'port_group'),
@@ -158,7 +161,7 @@ OLD_ACTIONS = (
     'locator_calc', 'ft_manager', 'send_file', 'linkholder', 'pipe_tool', 'priv', 'prp_admin', 'port_group_monitor',
     'mesh_chat', 'tnc_terminal', 'right_level_editor', 'security', 'block_list', 'routing', 'coffee', 'settings',
     'setup_center', 'wizard_port', 'wizard_beacon', 'wizard_aprs', 'wizard_node', 'wizard_netrom', 'wizard_converse',
-    'wizard_tnn',
+    'wizard_tnn', 'wizard_bbs', 'wizard_access',
     'dual_port_settings', 'port_group', 'aprs_monitor', 'wx_stations', 'aprs_private_msg', 'aprs_settings',
     'bbs_new_msg', 'bbs_msg_center', 'bbs_fwd_queue', 'bbs_fwd_routes', 'bbs_auto_fwd', 'bbs_settings', 'keybinds',
     'about',

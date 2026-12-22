@@ -24,6 +24,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'notify',           # notification targets and bot tokens: no remote redirect of alerts (B-0224)
     'gpio_cfg',         # pin direction and start values switch hardware (PTT, relays) (SECURITY-58 L3)
     'aprs_srv',         # built-in APRS server: listener, bind, allowed networks, password hash (PRIO 74)
+    'stat_audit_export',    # audit export: writes a file on this computer (DEV-Statistik U8)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
     'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
 ))
@@ -36,7 +37,10 @@ LOCAL_ONLY_SECTIONS = frozenset((
 # Key: top level config key; the names match a dict key at any depth below it ('*' at the end: every
 # key starting with the rest). Whole local only sections: LOCAL_ONLY_SECTIONS above.
 LOCAL_FIELDS = {
+    # own_call: a UI pipe must not send under a foreign call set remotely or by an import (PIPE S9 SOLL-2);
+    # rx_max_kib: the disk limit of the receive file stays with the local sysop (S9)
     'pipe_cfgs':    frozenset(('pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_address',
+                               'pipe_parm_own_call', 'pipe_parm_rx_max_kib',
                                'pipe_be_send_at_init')),
     # program, its config file and arguments, the generated config (devices, PTT) and whether PoPT writes
     # it, start on launch, local KISS port (DEV-Security, SECURITY>CONFIG-2)

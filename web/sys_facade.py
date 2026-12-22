@@ -1,0 +1,269 @@
+"""
+Read facade of System-Web (SYS-Web stage A: read only).
+
+The web layer never touches core objects itself: every section here reads the running core, copies fixed
+fields into plain dicts/lists and returns them. An error in a section gives None ("not available") for that
+section only - never partial data, never an exception into the request (B-0318: fail closed, one throttled
+ERROR line per section and error class, no calls, addresses or text from the network in it).
+
+Addresses are never shown in plain text: ban targets, event sources and the log tail go through
+cfg.log_helpers.mask_host / core.notify.targets.mask_ips (same masks as in the logs of this station).
+
+Nothing here writes. Actions (stage B) come only after DEV-Security, with their own route and audit.
+"""
+import logging
+import os
+import time
+from datetime import datetime
+
+from cfg.log_helpers import log_throttled, mask_host, safe_text
+from cfg.logger_config import logger
+
+LIST_MAX = 500              # rows of one list
+EVENTS_MAX = 50             # security events / bans shown
+LOG_LINES = 500             # lines of the log tail
+LOG_TAIL_BYTES = 256 * 1024
+LOG_LINE_MAX = 400
+MH_HOUR = 3600
+BBS_STATES = ('connected', 'waiting', 'error', 'blocked', 'off', 'pms')
+SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'log')
+
+
+def _ts(value):
+    """ datetime / epoch -> epoch seconds (int) or None """
+    if isinstance(value, datetime):
+        try:
+            return int(value.timestamp())
+        except (OverflowError, OSError, ValueError):
+            return None
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return int(value)
+    return None
+
+
+def _num(value) -> int:
+    return int(value) if isinstance(value, (int, float)) and not isinstance(value, bool) else 0
+
+
+def _txt(value, max_len: int = 40) -> str:
+    return safe_text(value if value is not None else '', max_len)
+
+
+def _mask_ips(text: str) -> str:
+    from core.notify.targets import mask_ips
+    return mask_ips(text)
+
+
+class SysFacade:
+    """ popt_core: the running core (getters get_all_ports, get_all_connections, get_MH, get_security,
+    get_stat_timer); accounts: web.auth.UserDBAccounts (list_accounts); log_path: callable -> path of the main
+    log file. Everything injectable for tests. """
+
+    def __init__(self, popt_core=None, accounts=None, log_path=None, port_cfg=None, clock=time.time):
+        self.core = popt_core
+        self._acc_src = accounts
+        self._log_path = log_path or _main_log_path
+        self._port_cfg = port_cfg or _port_cfg
+        self._clock = clock
+
+    # ------------------------------------------------------------------ helpers
+    def _get(self, name):
+        fn = getattr(self.core, name, None) if self.core is not None else None
+        if not callable(fn):
+            raise LookupError(name)
+        return fn()
+
+    def section(self, name: str):
+        """ One section as dict, or None if it is not available (logged, throttled). """
+        if name not in SECTIONS:
+            return None
+        try:
+            return getattr(self, '_' + name)()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('web_sys', name, ex.__class__.__name__),
+                          f'Web sys: section {name} not available ({ex.__class__.__name__})')
+            return None
+
+    # ------------------------------------------------------------------ sections
+    def _ports(self):
+        ports = self._get('get_all_ports') or {}
+        mh = self._get('get_MH')
+        counters = mh.get_port_byte_counters() if mh is not None else {}
+        rows = []
+        for port_id in sorted(ports, key=lambda p: _num(p)):
+            port = ports[port_id]
+            cfg = self._port_cfg(port_id) or {}
+            baud = _num(cfg.get('parm_baud', 1200)) or 1200
+            rx, tx, rx_f, tx_f = (tuple(counters.get(port_id, ())) + (0, 0, 0, 0))[:4]
+            conns = getattr(port, 'connections', None) or {}
+            try:
+                load = [round(float(v), 1) for v in mh.get_bandwidth(port_id, baud)][:60] if mh is not None else []
+            except Exception:
+                load = []           # no curve, the row stays
+            rows.append({
+                'id': _num(port_id),
+                'name': _txt(getattr(port, 'portname', '') or cfg.get('parm_PortName', ''), 20),
+                'type': _txt(getattr(port, 'port_typ', '') or cfg.get('parm_PortTyp', ''), 20),
+                'running': bool(getattr(port, 'device_is_running', False)),
+                'conns': len([c for c in list(conns.values()) if c is not None]),
+                'rx': _num(rx), 'tx': _num(tx), 'rx_frames': _num(rx_f), 'tx_frames': _num(tx_f),
+                'baud': baud,
+                'load': list(reversed(load)),       # oldest first, 10 s buckets
+            })
+        return {'items': rows[:LIST_MAX]}
+
+    def _conns(self):
+        conns = self._get('get_all_connections') or {}
+        now = self._clock()
+        rows = []
+        for ch in sorted(conns, key=lambda c: _num(c)):
+            conn = conns[ch]
+            if conn is None:
+                continue
+            start = _ts(getattr(conn, 'time_start', None))
+            rows.append({
+                'ch': _num(ch),
+                'port': _num(getattr(conn, 'port_id', -1)),
+                'own': _txt(getattr(conn, 'my_call_str', ''), 12),
+                'peer': _txt(getattr(conn, 'to_call_str', ''), 12),
+                'kind': 'link' if getattr(conn, 'is_link', False) else 'user',
+                'since': start,
+                'age': int(now - start) if start else None,
+                'rx': _num(getattr(conn, 'rx_byte_count', 0)),
+                'tx': _num(getattr(conn, 'tx_byte_count', 0)),
+            })
+        return {'items': rows[:LIST_MAX]}
+
+    def _mh(self):
+        mh = self._get('get_MH')
+        ports = self._get('get_all_ports') or {}
+        rows = []
+        for port_id in ports:
+            for call, ent in list((mh.get_mh_db_by_port(port_id) or {}).items()):
+                route = getattr(ent, 'route', None) or []
+                rows.append({
+                    'call': _txt(getattr(ent, 'own_call', '') or call, 12),
+                    'port': _num(port_id),
+                    'last': _ts(getattr(ent, 'last_seen', None)),
+                    'packets': _num(getattr(ent, 'pac_n', 0)),
+                    'via': _txt(' '.join(str(r) for r in list(route)[:8]), 80),
+                    'loc': _txt(getattr(ent, 'locator', ''), 8),
+                })
+        rows.sort(key=lambda r: r['last'] or 0, reverse=True)
+        return {'items': rows[:LIST_MAX], 'total': len(rows)}
+
+    def _bbs(self):
+        """ Forward partners from bbs.get_partner_states() (DEV-BBS BBS>WEB-9: memory only, never blocks).
+        No BBS (get_bbs() None) or no such function -> not available. """
+        bbs = self._get('get_bbs')
+        fn = getattr(bbs, 'get_partner_states', None) if bbs is not None else None
+        if not callable(fn):
+            raise LookupError('partner states')
+        raw = fn() or {}
+        rows = []
+        for call in sorted(raw)[:LIST_MAX]:
+            item = raw[call] if isinstance(raw[call], dict) else {}
+            state = str(item.get('state', '') or '')
+            rows.append({'bbs': _txt(call, 12), 'state': state if state in BBS_STATES else '',
+                         'waiting': _num(item.get('queued_pn')) + _num(item.get('queued_bl')),
+                         'last': _ts(item.get('last_ok')), 'next': _ts(item.get('next_try')),
+                         'error': _mask_ips(_txt(item.get('last_err'), 80))})
+        return {'items': rows}
+
+    def _accounts_list(self) -> list:
+        accounts = self._acc_src
+        if accounts is None:
+            from web.auth import UserDBAccounts
+            accounts = UserDBAccounts()
+        return accounts.list_accounts()
+
+    def _accounts(self):
+        rows = []
+        for acc in self._accounts_list()[:LIST_MAX]:
+            rows.append({'call': _txt(acc.get('call'), 12), 'state': _txt(acc.get('state'), 10),
+                         'pw_set': _txt(acc.get('pw_set'), 20), 'blocked': bool(acc.get('blocked'))})
+        return {'items': rows}
+
+    def _security(self):
+        sec = self._get('get_security')
+        snap = sec.snapshot() if sec is not None else None
+        if not isinstance(snap, dict) or not snap:
+            raise LookupError('security snapshot')
+        st = snap.get('status') or {}
+        now = self._clock()
+        bans = []
+        for ban in list(snap.get('bans') or [])[:EVENTS_MAX]:
+            until = ban.get('until')
+            bans.append({'target': mask_host(ban.get('key', '')), 'net': bool(ban.get('is_net')),
+                         'since': _ts(ban.get('start')), 'until': _ts(until) if until else None,
+                         'count': _num(ban.get('count')), 'reason': _txt(ban.get('reason'), 60)})
+        events = []
+        for ev in list(snap.get('events') or [])[-EVENTS_MAX:]:
+            events.append({'t': _ts(ev.get('t')), 'service': _txt(ev.get('service'), 20),
+                           'kind': _txt(ev.get('kind'), 30), 'source': mask_host(ev.get('ip', ''))})
+        events.reverse()
+        day = [h for h in list(snap.get('hours') or []) if _num(h.get('t')) > now - 86400]
+        login_fail_24h = sum(_num(n) for h in day for k, n in (h.get('events') or {}).items()
+                             if 'login_fail' in str(k))
+        return {
+            'running': bool(st.get('running')), 'enabled': bool(st.get('enabled')),
+            'bans': _num(st.get('bans', len(bans))), 'login_fail_24h': login_fail_24h,
+            'login_waits': len(snap.get('login_waits') or []),
+            'notices_open': _num(st.get('notices_open')),
+            'items': bans, 'events': events,
+        }
+
+    def _log(self):
+        path = self._log_path()
+        if not path:
+            raise LookupError('log file')
+        with open(path, 'rb') as f:
+            f.seek(0, os.SEEK_END)
+            size = f.tell()
+            f.seek(max(0, size - LOG_TAIL_BYTES))
+            raw = f.read(LOG_TAIL_BYTES)
+        lines = raw.decode('utf-8', 'replace').splitlines()
+        if size > LOG_TAIL_BYTES and lines:
+            lines = lines[1:]           # first line is cut
+        rows = []
+        for line in lines[-LOG_LINES:]:
+            level = ''
+            for name in ('CRITICAL', 'ERROR', 'WARNING', 'INFO', 'DEBUG'):
+                if f' {name} ' in line[:60]:
+                    level = name
+                    break
+            rows.append({'level': level, 'text': _mask_ips(safe_text(line, LOG_LINE_MAX))})
+        return {'items': rows}
+
+    def _overview(self):
+        from core.headless_status import collect_status
+        st = collect_status(self.core)
+        start = _ts(self._get('get_stat_timer'))
+        now = self._clock()
+        mh = self.section('mh')
+        accounts = self.section('accounts')
+        sec = self.section('security')
+        bbs = self.section('bbs')
+        return {
+            'uptime': int(now - start) if start else None,
+            'ports_running': _num(st.get('ports_running')), 'ports': _num(st.get('ports')),
+            'conns': _num(st.get('connections')), 'threads': _num(st.get('threads')),
+            'rss_mb': st.get('rss_mb') if isinstance(st.get('rss_mb'), int) else None,
+            'mh_1h': None if mh is None else len([r for r in mh['items'] if (r['last'] or 0) > now - MH_HOUR]),
+            'accounts_waiting': None if accounts is None else
+            len([a for a in accounts['items'] if a['state'] in ('pending', 'limited')]),
+            'bans': None if sec is None else sec['bans'],
+            'forward_waiting': None if bbs is None else sum(r['waiting'] for r in bbs['items']),
+            'forward_errors': None if bbs is None else len([r for r in bbs['items'] if r['state'] == 'error']),
+            'events': [] if sec is None else sec['events'][:10],
+        }
+
+
+def _main_log_path() -> str:
+    from cfg.logger_config import main_log_handler
+    return getattr(main_log_handler, 'baseFilename', '') or ''
+
+
+def _port_cfg(port_id) -> dict:
+    from cfg.popt_config import POPT_CFG
+    return POPT_CFG.get_port_CFG_fm_id(port_id)

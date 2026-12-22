@@ -1,0 +1,178 @@
+"""
+Wizard W5 'access and passwords' (DEV-Wizard): own call, PRP admin password (keep/new, rules of
+prp_password, plain text note until DEV-PRP O15), Telnet access (keep/off/password/call only, PBKDF2 hash),
+stored through the real UserDB rights manager on a fake UserDB. Passwords never in the preview.
+The O15 swap point: store_prp_password / prp_stored_hashed. Example values: calls MD<n>xxx.
+"""
+import types
+import unittest
+from unittest import mock
+
+from core.wizard import access_wizard
+from core.wizard.model import WizardRun
+
+STATIONS = {'MD1ABC': {'stat_parm_Call': 'MD1ABC', 'stat_parm_cli': 'USER'},
+            'MD1ABC-8': {'stat_parm_Call': 'MD1ABC-8', 'stat_parm_cli': 'BOX'}}
+PRP_PW = 'lang-genug-1'
+TN_PW = 'telnet-pw-2'
+
+
+class _FakeUserDB:
+
+    def __init__(self):
+        self.db = {}
+        self.saves = 0
+        self._save_blocked = False
+
+    def get_entry(self, call, add_new=True, with_ssid=False):
+        call = str(call).upper()
+        if call not in self.db and add_new:
+            self.db[call] = types.SimpleNamespace(call_str=call)
+        return self.db.get(call)
+
+    def save_data(self):
+        self.saves += 1
+
+
+def _walk(state=None, user_db=None):
+    run = WizardRun(access_wizard.build(STATIONS, user_db or _FakeUserDB()), state=dict(state or {}))
+    for _ in range(8):
+        if run.is_preview():
+            return run
+        if not run.next():
+            raise AssertionError(f'stuck on {run.current_step().id}: {run.errors}')
+    raise AssertionError('no preview')
+
+
+class TestSteps(unittest.TestCase):
+
+    def test_walk_defaults_change_nothing(self):
+        run = _walk()
+        self.assertEqual([s.id for s in run.visible_steps()], ['call', 'prp', 'telnet', '_preview', '_done'])
+        self.assertEqual((run.get('call'), run.get('prp'), run.get('tn')), ('MD1ABC', 'keep', 'keep'))
+        self.assertEqual(run.sends_fields(), [])
+        self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_aw_call'])
+        self.assertEqual([n.text_key for n in run.notes()], ['wz_note_aw_nothing'])
+
+    def test_prp_rules_and_repeat(self):
+        for pw, pw2, key in (('kurz', 'kurz', 'wz_err_aw_prp'), (PRP_PW, 'anders-123', 'tn_pw_mismatch')):
+            with self.subTest(pw=pw):
+                run = WizardRun(access_wizard.build(STATIONS, _FakeUserDB()),
+                                state={'prp': 'new', 'prp_pw': pw, 'prp_pw2': pw2})
+                run.next()
+                self.assertFalse(run.next())
+                self.assertEqual(list(run.errors.values())[0][0], key)
+
+    def test_plain_text_note_until_o15(self):
+        run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW})
+        self.assertIn('wz_note_aw_prp_plain', [n.text_key for n in run.notes()])
+        with mock.patch.object(access_wizard, 'prp_stored_hashed', return_value=True):
+            self.assertNotIn('wz_note_aw_prp_plain', [n.text_key for n in run.notes()])
+
+    def test_password_never_in_preview(self):
+        run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW,
+                     'tn': 'password', 'tn_pw': TN_PW, 'tn_pw2': TN_PW})
+        shown = ' '.join(f'{c.shown_old()} {c.shown_new()}' for c in run.plan())
+        self.assertNotIn(PRP_PW, shown)
+        self.assertNotIn(TN_PW, shown)
+        self.assertIn('••••', shown)
+        self.assertTrue(all(f.secret for f in run.wizard.steps[1].fields if f.key.startswith('prp_pw')))
+
+    def test_telnet_checks(self):
+        run = WizardRun(access_wizard.build(STATIONS, _FakeUserDB()), state={'tn': 'password'})
+        run.next()
+        run.next()
+        self.assertFalse(run.next())                        # no password stored yet: one is needed
+        self.assertEqual(run.errors['tn_pw'][0], 'tn_pw_empty')
+        run.set('tn_pw', 'abc')
+        run.set('tn_pw2', 'abc')
+        self.assertFalse(run.next())
+        self.assertEqual(run.errors['tn_pw'][0], 'tn_pw_short')
+        # call only: a warning in the preview
+        run = _walk({'tn': 'call'})
+        self.assertIn('wz_note_aw_tn_call', [n.text_key for n in run.notes()])
+
+    def test_telnet_keeps_stored_hash(self):
+        from ax25.ax25_ports.telnet.telnet_auth import apply_password
+        db = _FakeUserDB()
+        apply_password(db.get_entry('MD1ABC'), TN_PW, '', iterations=1000)
+        run = _walk({'tn': 'password'}, user_db=db)        # no new password: the stored one stays
+        self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_aw_call', 'wz_ch_aw_tn_password'])
+
+
+class TestApply(unittest.TestCase):
+
+    def test_store_both(self):
+        from ax25.ax25_ports.telnet.telnet_auth import access_state, verify_password
+        db = _FakeUserDB()
+        run = _walk({'call': 'md1abc-8', 'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW,
+                     'tn': 'password', 'tn_pw': TN_PW, 'tn_pw2': TN_PW}, user_db=db)
+        run.ctx = {'user_db': db}
+        self.assertTrue(run.finish(), [(r.text_key, r.args) for r in run.results])
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_aw_prp', 'wz_res_aw_tn_password'])
+        entry = db.db['MD1ABC']                             # base call, never the SSID entry
+        self.assertEqual(entry.auth_password, PRP_PW)       # plain text until O15 (decision Q10)
+        self.assertEqual(access_state(entry)['mode'], 'password')
+        self.assertTrue(verify_password(TN_PW, entry.telnet_pw_hash))
+        self.assertNotIn(TN_PW, str(vars(entry)))
+        self.assertGreaterEqual(db.saves, 2)
+
+    def test_store_goes_through_the_swap_point(self):
+        db = _FakeUserDB()
+        got = []
+        run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW}, user_db=db)
+        run.ctx = {'user_db': db}
+        with mock.patch.object(access_wizard, 'store_prp_password', lambda r, c, p: got.append((c, p)) or ''), \
+                mock.patch.object(access_wizard, 'prp_stored_hashed', return_value=True):
+            self.assertTrue(run.finish())
+        self.assertEqual(got, [('MD1ABC', PRP_PW)])
+        self.assertEqual(run.results[0].text_key, 'wz_res_aw_prp_hashed')
+        self.assertFalse(hasattr(db.get_entry('MD1ABC'), 'auth_password'))
+
+    def test_telnet_off_and_nothing(self):
+        db = _FakeUserDB()
+        run = _walk({'tn': 'off'}, user_db=db)
+        run.ctx = {'user_db': db}
+        self.assertTrue(run.finish())
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_aw_tn_off'])
+        run = _walk(user_db=db)
+        run.ctx = {'user_db': db}
+        self.assertTrue(run.finish())
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_aw_nothing'])
+
+    def test_blocked_user_db_refused(self):
+        db = _FakeUserDB()
+        db._save_blocked = True
+        run = _walk({'tn': 'off'}, user_db=db)
+        run.ctx = {'user_db': db}
+        self.assertFalse(run.finish())
+        self.assertEqual(run.results[0].text_key, 'wz_res_aw_db_blocked')
+        self.assertEqual(db.saves, 0)
+
+    def test_texts_exist(self):
+        import re
+        from cfg.string_tab import STR_TABLE
+        from cfg.string_tab_wizard import STR_TABLE_WIZARD
+        with open(access_wizard.__file__, encoding='utf-8') as fh:
+            src = fh.read()
+        for key in sorted(set(re.findall(r"'(wz_[a-zA-Z0-9_]+|tn_pw_(?:mismatch|rules|plain_hint)|tn_mode_[a-z]+)'", src))):
+            self.assertIn(key, STR_TABLE, key)
+        for mode in ('off', 'password', 'call'):
+            self.assertIn(f'wz_res_aw_tn_{mode}', STR_TABLE_WIZARD)
+            self.assertIn(f'tn_mode_{mode}', STR_TABLE)
+            self.assertIn(f'wz_ch_aw_tn_{mode}', STR_TABLE_WIZARD)
+        for key in ('wz_aw_menu', 'wz_sc_access_help', 'wz_area_access'):
+            self.assertIn(key, STR_TABLE_WIZARD)
+        for key, texts in STR_TABLE_WIZARD.items():
+            if key.startswith(('wz_aw_', 'wz_ch_aw_', 'wz_note_aw_', 'wz_res_aw_', 'wz_err_aw_')):
+                self.assertEqual(len({t.count('{}') for t in texts}), 1, key)
+
+    def test_menu_and_tile(self):
+        from gui.guiMain import menubar_model
+        self.assertIn('wizard_access', [a for _h, _l, a, _k in menubar_model.entries()])
+        from gui.wizard.center_app import ASSISTANTS
+        self.assertIn('access', [a[0] for a in ASSISTANTS])
+
+
+if __name__ == '__main__':
+    unittest.main()

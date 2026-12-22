@@ -4,8 +4,8 @@ Findings B1-B4, layer 2. Fixture extracts (anonymized a second time, info scrubb
 b3_frmr_link.txt and b2_xid_flood.txt; the decode of every case file is in test_ax25_axip_replay.
 - B1 SABM to a dead neighbour: TNN called one 93 times in 64 min (3 SABM within 1.3 s, every 2 min). PoPT's L2:
   one attempt ends after N2 SABMs with T1 growing; the repeat of the attempt is the link manager's (DEV-NetRom).
-- B2 XID without end from a peer (TNN does not answer): PoPT ignores XID before the link and on a modulo-8 link,
-  answers each XID command on a modulo-128 link once (no more), and builds nothing up.
+- B2 XID without end from a peer (TNN does not answer): PoPT answers each XID command before the link (since B5,
+  test_ax25_corpus_3h) and on a modulo-128 link once (no more), ignores it on a modulo-8 link, builds nothing up.
 - B3 the FRMR link: the peer counted a repeated I frame twice and acknowledged a frame TNN never sent (N(R)=3,
   V(S)=2), TNN sent FRMR 79 14 08, the peer reset. PoPT on both sides of that link.
 - B4 REJ recovery with the loss pattern of five real links (which first transmissions the peers asked for again).
@@ -23,6 +23,7 @@ from axip_replay import decode_and_classify, load_cases
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection, ax25_L3_StateTab, ax25RTT
 from ax25.ax25_l3.ax25Connection import NR_ERROR_HOLD_S, NR_ERROR_IN_ROW, NR_ERROR_RESETS_MAX
+from ax25.ax25_l3.eax_config import eax_peers_clear
 from test_ax25_l2_two_station_sim import Clock, Sim, SimConn, TICK, _data
 
 CASE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'axip_replay')
@@ -45,6 +46,7 @@ class _Replay:
         self.t0 = self.clock.now
         self.conn = None
         self.out = []
+        self.port_cfg = {}          # port keys for each connection the replay makes
         self._patches = [mock.patch.object(m, 'time', SimpleNamespace(time=self.clock.time))
                          for m in (ax25Connection, ax25_L3_StateTab, ax25RTT)]
 
@@ -86,6 +88,7 @@ class _Replay:
         self.advance(t)
         if self.conn is None:
             self.conn = SimConn(me, peer, incoming=True)      # like AX25Conn(rx=True) of the port
+            self.conn._port_cfg.update(self.port_cfg)
             self.conn.set_T1()
             self.conn.set_T3()
         self.conn.handle_rx(frame)
@@ -159,17 +162,28 @@ class TestB2XidFlood(unittest.TestCase):
     def setUp(self):
         self.frames = _replay_frames('b2_xid_flood.txt')
         self.assertEqual({f.ctl_byte.flag for _t, f in self.frames}, {'XID'})
+        eax_peers_clear()                                       # XID answer times are per process
+        self.addCleanup(eax_peers_clear)
 
-    def test_before_the_link_ignored(self):
-        """ no link: the port's new link object (S1) ignores every XID, sends nothing and ends on its own """
+    def test_before_the_link_answered(self):
+        """ no link: the port's new link object (S1) answers an XID (B5, AX.25 2.2; before R40 it sent nothing),
+            at most once per parm_eax_xid_answer_s (60 s, SOLL 1), builds no link and ends on its own """
+        at = []
         with _Replay() as rp:
             for t, frame in self.frames:
-                if rp.conn is not None and rp.conn.l3_state_id == 0:
+                rp.advance(t)
+                if rp.conn is not None and (rp.conn.closed or rp.conn.l3_state_id == 0):
                     rp.conn = None                              # the port drops it, the next XID makes a new one
-                rp.feed(t, frame, 'MD1TNN', 'MD3XID')
+                at.append(rp.feed(t, frame, 'MD1TNN', 'MD3XID'))
             rp.advance(self.frames[-1][0] + 60)
-            self.assertEqual(rp.out, [])
-            self.assertEqual(rp.conn.l3_state_id, 0)
+            expected, last = [], None
+            for t in at:
+                if last is None or t - last >= 60:
+                    expected.append(t)
+                    last = t
+            self.assertEqual([(o[1], o[3], o[4]) for o in rp.out], [('XID', True, False)] * len(expected))
+            self.assertEqual([o[0] for o in rp.out], expected)
+            self.assertTrue(rp.conn.closed or rp.conn.l3_state_id == 0)
             self.assertEqual(rp.conn.rx_pack_count, 0)
 
     def _linked(self, modulo):

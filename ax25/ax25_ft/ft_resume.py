@@ -6,6 +6,10 @@ announced file: a partial file is only continued for the same station and the sa
 same name with other content must never be appended). The bytes on disk count, the .json only describes
 them; the sender checks the CRC of those bytes before it continues (#BIN#) - a damaged fragment can not
 slip through. Tk-free; used by DefaultMODE.open_file (AutoBIN now, YAPP in S3).
+
+DIDADIT after AutoBIN (WinSTOP, planung/WINSTOP_ANALYSE.md point 5): an AutoBIN fragment has another key (CRC and
+date of the #BIN# header). foreign_fragment() finds one of the same station, name and size, adopt() takes it over
+without its last bytes (reconnect text may stand there); the DIDADIT sender checks PARTMD5 of the rest.
 """
 import hashlib
 import json
@@ -21,6 +25,9 @@ from fnc.crc_fnc import get_crc
 
 _READ_STEP = 64 * 1024
 _META_MAX = 4096
+ADOPT_PROTOS = ('AutoBin', 'Bin')   # FT_MODES whose fragments a DIDADIT reception may continue
+REASON_OTHER_FILE = 'resume: other file'   # YAPP: the repeated bytes differ from the fragment
+_SCAN_MAX = 200                     # .json files looked at per search (the store is cleaned by cleanup_parts)
 
 
 def store_path(root: str) -> str:
@@ -47,6 +54,60 @@ def resume_key(peer: str, proto: str, name, size, date=None, crc=None) -> str:
     return hashlib.sha256(raw.encode('utf-8', 'surrogateescape')).hexdigest()[:32]
 
 
+def _read_meta(path: str):
+    try:
+        if os.path.getsize(path) > _META_MAX:
+            return None
+        with open(path, 'r', encoding='utf-8') as fh:
+            meta = json.load(fh)
+    except (OSError, ValueError):
+        return None
+    return meta if isinstance(meta, dict) else None
+
+
+def _find_foreign(store: str, peer: str, name: str, size, protos=ADOPT_PROTOS, skip: str = ''):
+    """ (part path, meta path, bytes) of the largest fragment of another protocol for this station/name/size """
+    if not store or size is None:
+        return None
+    try:
+        metas = sorted(f for f in os.listdir(store) if f.endswith(META_EXT))[:_SCAN_MAX]
+    except OSError:
+        return None
+    best = None
+    peer = base_call(peer or '')
+    for fn in metas:
+        meta_path = os.path.join(store, fn)
+        part = meta_path[:-len(META_EXT)] + PART_EXT
+        if part == skip:
+            continue
+        meta = _read_meta(meta_path)
+        if meta is None or meta.get('proto') not in protos or meta.get('peer') != peer \
+                or meta.get('name') != name or meta.get('size') != size:
+            continue
+        with guard._active_lock:
+            if part in guard._active_parts:
+                continue                    # another transfer writes it right now
+        try:
+            st = os.lstat(part)
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode) and 0 < st.st_size < size and (best is None or st.st_size > best[2]):
+            best = (part, meta_path, st.st_size)
+    return best
+
+
+def foreign_fragment(cfg: dict, peer: str, name, size) -> int:
+    """ bytes of an AutoBIN fragment a DIDADIT reception of this file could continue, 0 = none (no folder made) """
+    root = guard.rx_root(cfg)
+    if not root:
+        return 0
+    store = os.path.join(root, STORE_DIR)
+    if os.path.islink(store) or not os.path.isdir(store):
+        return 0
+    found = _find_foreign(store, peer, guard.sanitize_filename(name) or '', size)
+    return found[2] if found else 0
+
+
 class ResumableRxFile(guard.RxFile):
     """ an RxFile whose partial file lives in the resume store and can be continued """
 
@@ -59,6 +120,7 @@ class ResumableRxFile(guard.RxFile):
                          date=date, crc=crc)
         self.meta_path = ''
         self.resume_offset = 0      # bytes already there (from an earlier transfer)
+        self._verify = b''          # resume_back: the dropped end of the fragment, compared with what comes again
         self.resume_crc = 0         # CRC (fnc.crc_fnc.get_crc) of those bytes
 
     def _existing(self, part: str, meta: str) -> int:
@@ -124,7 +186,7 @@ class ResumableRxFile(guard.RxFile):
 
     def _open_part(self, resume: bool) -> str:
         part = self.part_path
-        offset = self._existing(part, self.meta_path) if resume else 0
+        full = offset = self._existing(part, self.meta_path) if resume else 0
         if offset and self.resume_back:
             offset = max(0, offset - self.resume_back)
         free = guard._free_bytes(self.root)
@@ -148,6 +210,8 @@ class ResumableRxFile(guard.RxFile):
                     crc = get_crc(chunk, crc)
                     left -= len(chunk)
                 offset -= left
+                # WinSTOP point 7: the bytes received again must be the same, else it is another file
+                self._verify = fh.read(max(0, full - offset)) if self.resume_back else b''
                 fh.truncate(offset)
                 fh.seek(offset)
                 self.resume_offset = offset
@@ -174,6 +238,76 @@ class ResumableRxFile(guard.RxFile):
         if self.peer_name not in (self.name, self.name.encode()):
             logger.info(f"FT-RX: file name {self.peer_name!r} stored as {self.name!r}")
         return ''
+
+    def adopt(self, back: int, protos=ADOPT_PROTOS) -> int:
+        """
+        DIDADIT after AutoBIN: this (new, empty) partial file takes over the largest fragment of protos for the same
+        station, name and size, without its last <back> bytes (WinSTOP: repeat bytes - reconnect text). The fragment
+        is renamed, not copied. Returns the bytes now there (resume_offset), 0 = nothing taken over.
+        """
+        if self._fh is None or self.received or not self.meta_path:
+            return 0
+        found = _find_foreign(os.path.dirname(self.part_path), self.meta['peer'], self.name, self.size, protos,
+                              skip=self.part_path)
+        if not found:
+            return 0
+        part, meta_path, size = found
+        keep = size - max(0, int(back or 0))
+        if keep <= 0:
+            return 0
+        nofollow = getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        try:
+            self._fh.close()
+            self._fh = None
+            os.replace(part, self.part_path)
+            fd = os.open(self.part_path, os.O_RDWR | nofollow)
+            fh = os.fdopen(fd, 'r+b')
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                fh.close()
+                raise OSError('not a regular file')
+            fh.truncate(keep)
+            fh.seek(keep)
+        except OSError as e:
+            logger.warning(f"FT-RX: cannot take over the fragment {part!r}: {e}, received from the start")
+            self._reopen_empty()
+            return 0
+        self._unlink(meta_path)
+        self._fh = fh
+        self.resume_offset = self.received = keep
+        self.resume_crc = 0             # DIDADIT checks PARTMD5 (host), not the AutoBIN CRC
+        self._next_free_check = self.received + guard.FREE_CHECK_STEP
+        self._write_meta()
+        logger.info(f"FT-RX: {self.name!r}: fragment of {size} bytes of another protocol taken over, "
+                    f"continued at byte {keep} (the last {size - keep} bytes are received again)")
+        return keep
+
+    def _reopen_empty(self):
+        """ after a failed adopt: a new empty partial file again (the reception goes on from 0) """
+        self._unlink(self.part_path)
+        nofollow = getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
+        try:
+            fd = os.open(self.part_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o644)
+            self._fh = os.fdopen(fd, 'wb')
+        except OSError as e:
+            logger.warning(f"FT-RX: cannot open {self.part_path!r} again: {e}")
+            self._fh = None
+            self.error = REASON_STORE
+
+    def write(self, data: bytes) -> bool:
+        if self._verify:
+            n = min(len(data), len(self._verify))
+            if bytes(data[:n]) != self._verify[:n]:
+                logger.warning(f"FT-RX: {self.name!r}: the bytes sent again differ from the partial file - "
+                               f"another file with the same name, size and date; not appended, the next "
+                               f"transfer starts from the beginning")
+                self._verify = b''
+                self.error = REASON_OTHER_FILE
+                self.forget()
+                self._unlink(self.part_path)
+                self.meta_path = ''
+                return False
+            self._verify = self._verify[n:]
+        return super().write(data)
 
     def close(self):
         """ stop; the partial file and its .json stay for a later resume """

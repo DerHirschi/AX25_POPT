@@ -1,0 +1,4 @@
+# PoPT converse help (unban, en) - /help in the converse, lines <= 79 chars
+@short sysop: lift a ban of the host network
+@syntax /unban host|call|channel <name>
+Lifts a ban of /ban, stored.

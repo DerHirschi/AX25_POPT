@@ -353,6 +353,7 @@ class BBSConnection:
         self._conn_to_timer  = time.time()
         self._created        = time.time()
         self._rx_total       = 0     # bytes received in this session (timeout log line, R31)
+        self._tx_total       = 0     # bytes sent in this session (58d speed)
         ################################
         self._rx_buff        = b''
         self._rx_msg_header  = {}
@@ -555,6 +556,7 @@ class BBSConnection:
         logger.debug(f"fwd-conn-TX({self._dest_bbs_call}): State:    {self._state}")
         logger.debug(f"fwd-conn-TX({self._dest_bbs_call}): raw_data: {raw_data}")
         self._ax25_conn.send_data(data=raw_data)
+        self._tx_total = getattr(self, "_tx_total", 0) + len(raw_data)
         self._bbs.set_bbs_statistic(self._dest_bbs_call, 'bytes_tx', len(raw_data))
         self._reset_conn_timeout()
 

@@ -1,0 +1,4 @@
+# PoPT converse help (bans, en) - /help in the converse, lines <= 79 chars
+@short sysop: show the bans of the host network
+@syntax /bans
+Shows kind, name, time left and reason of each ban.

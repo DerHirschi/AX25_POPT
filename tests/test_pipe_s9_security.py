@@ -63,6 +63,18 @@ class TestBackendOnlyAfterAccept(_Base):
         self.mgr.task()
         self.assertEqual(len(self.backends()), 1)               # once
 
+    def test_imported_pipe_without_call_never_starts(self):
+        # SOLL-2: pipe_parm_own_call is a LOCAL_FIELD; a new pipe from an import arrives with own_call ''
+        cfg = _ui()
+        cfg['pipe_parm_own_call'] = ''
+        self.cfg.d['1-MD1ABC'] = cfg                            # stored under its key, as the import does
+        self.mgr.init_port(1)
+        self.assertEqual((self.pipes(1), self.backends()), ([], []))
+        self.assertIn('pipe_parm_own_call', self.mgr._last_error['1-MD1ABC'])
+        proto = dict(cfg, pipe_parm_Proto=True)
+        self.assertFalse(self.mgr.attach_to_conn(self.conn(5), proto))
+        self.assertEqual(self.backends(), [])
+
     def test_running_link_opens_at_once(self):
         conn = self.conn(5)
         self.mgr.attach_to_conn(conn, self.proto())

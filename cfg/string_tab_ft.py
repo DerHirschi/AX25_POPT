@@ -3,10 +3,12 @@ File transfer GUI texts (DEV-FileTransfer S6: FT manager, send dialog, accept ba
 cfg/string_tab.STR_TABLE.
 
 Prefix: ft_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
-DE/EN written by hand; the other nine languages fall back to the English text until translated.
+DE/EN written by hand in _DE_EN; the other nine languages are in cfg/string_tab_ft_tr.py (F5.2, translated by
+AI agents, placeholders and technical terms kept). A key missing there falls back to English.
 State words carry their symbol (colour is never the only signal, DEV-GUI); '‖' for pause (DEV-GUI:
 U+23F8 is missing in several standard fonts).
 """
+from cfg.string_tab_ft_tr import _TR_FT
 
 _DE_EN = {
     # ---------------------------------------------------------------- manager
@@ -139,13 +141,17 @@ _DE_EN = {
     'ft_f_rx_part_keep_days': ('Reste löschen nach (0 = nie)', 'Delete leftovers after (0 = never)'),
     'ft_f_rx_part_max': ('Höchstens Reste (0 = beliebig)', 'Leftovers at most (0 = any)'),
     'ft_f_rx_resume': ('Abgebrochene Übertragungen fortsetzen', 'Continue aborted transfers'),
+    'ft_f_didadit_resume_back': ('AutoBIN per DIDADIT fortsetzen: letzte Bytes neu', 'AutoBIN continued by DIDADIT: last bytes again'),
     'ft_f_history_max': ('Verlauf: Einträge', 'History: entries'),
     'ft_f_history_days': ('Verlauf: Tage', 'History: days'),
     'ft_f_activity_timeout_s': ('Abbruch ohne Fortschritt nach (0 = nie)', 'Abort without progress after (0 = never)'),
     'ft_f_yapp_timeout_s': ('YAPP: Zeitlimit (0 = aus)', 'YAPP: timeout (0 = off)'),
     'ft_f_yappc': ('YAPP: YappC anbieten (Prüfsumme je Paket)', 'YAPP: offer YappC (checksum per packet)'),
-    'ft_f_didadit_timeout_s': ('DIDADIT: Zeitlimit (0 = aus)', 'DIDADIT: timeout (0 = off)'),
-    'ft_f_didadit_compress': ('DIDADIT: gzip anbieten', 'DIDADIT: offer gzip'),
+    'ft_f_didadit_timeout_s': ('DIDADIT: Zeitlimit Funk (0 = aus)', 'DIDADIT: timeout radio (0 = off)'),
+    'ft_f_didadit_timeout_ip_s': ('DIDADIT: Zeitlimit IP (0 = aus)', 'DIDADIT: timeout IP (0 = off)'),
+    'ft_f_didadit_blocksize': ('DIDADIT: Blockgröße Funk', 'DIDADIT: block size radio'),
+    'ft_f_didadit_blocksize_ip': ('DIDADIT: Blockgröße IP', 'DIDADIT: block size IP'),
+    'ft_f_didadit_compress': ('DIDADIT: komprimieren', 'DIDADIT: compress'),
     'ft_f_bin_tx_ok_line': ('AutoBIN: Zeile „BIN-TX OK“ am Ende', 'AutoBIN: "BIN-TX OK" line at the end'),
     'ft_okl_auto': ('automatisch', 'automatic'),
     'ft_okl_on': ('immer', 'always'),
@@ -220,7 +226,7 @@ _DE_EN = {
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
-        table[key] = (de, en) + (en,) * 9
+        table[key] = (de, en) + tuple(_TR_FT.get(key, (en,) * 9))
     return table
 
 

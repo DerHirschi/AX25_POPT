@@ -22,6 +22,7 @@ from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
 from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
+from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
@@ -122,6 +123,8 @@ class Main_CFG:
             'dx_mode_cfg': getNew_dx_mode_cfg,   # DX mode, by hand only (cfg/dx_mode_cfg.py, DEV-Core PRIO 53)
             'planner_cfg': getNew_planner_cfg,   # planner settings (cfg/planner_cfg.py, DEV-Scheduler PRIO 69)
             'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
+            # audit export into a file, default off (cfg/stat_audit_export_cfg.py, DEV-Statistik U8)
+            'stat_audit_export': getNew_stat_audit_export_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed

@@ -1,13 +1,15 @@
+import logging
 import re
 from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
-from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN
+from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok, prop_bid_ok, BID_MAX
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, LzhufError, MAX_OUT_MAIL, MAX_S_MAIL
 from fnc.sql_fnc import convert_sql_list
 from fnc.str_fnc import find_eol
 
@@ -166,6 +168,10 @@ def prefer_head_value(head_value: str, proposal_value: str) -> str:
     return proposal_value
 
 
+def _bad_header(text: str, header):
+    log_throttled(logger, logging.ERROR, ('bbs_fnc', 'fwd_header'), f"{text}: {str(header)[:80]!r}")
+
+
 def parse_forward_header(header):
     # FB P MD2BBS MD2SAW MD2SAW 18243-MD2BBS 502
     # FB P MD2BBS MD2SAW MD2SAW 18245-MD2BBS 502
@@ -177,16 +183,25 @@ def parse_forward_header(header):
     bin_mode = False
     if len(hdr) < 7:
         # B0.12/F9: a short line must give None, not an IndexError for the whole block
-        logger.error(f"Header len < 7: {header}")
+        _bad_header("Header len < 7", header)
         return None
     if len(hdr) > 8:
-        logger.error(f"Header len > 8: {header}")
+        _bad_header("Header len > 8", header)
         return None
     if hdr[0] not in ['FB', 'FA']:
-        logger.error(f"Header Start not FA or FB: {header}")
+        _bad_header("Header Start not FA or FB", header)
         return None
     if hdr[1] not in ['P', 'B']:
-        logger.error(f"Header Msg-Typ not P or B: {header}")
+        _bad_header("Header Msg-Typ not P or B", header)
+        return None
+    if not all(prop_addr_ok(field) for field in hdr[2:5]):
+        _bad_header("Header address field refused", header)
+        return None
+    if not prop_bid_ok(hdr[5]):
+        _bad_header("Header BID refused", header)           # SECURITY>BBS-17: no control byte, at most 12
+        return None
+    if not hdr[6].isdigit() or len(hdr[6]) > 9:
+        _bad_header("Header size not a number", header)
         return None
     if hdr[0] == 'FA':
         bin_mode = True
@@ -235,10 +250,50 @@ def guard_text_eom(content: bytes) -> bytes:
     return _EX_LINE_RE.sub(lambda m: m.group(1) + b' ' + m.group(2), content.replace(b'\x1a', b''))
 
 
+def display_body(header, msg, subject=None) -> bytes:
+    """ U5 (a), display only, the DB stays as it is: mails stored before F1 (3b290bd8) without a blank line
+        after the R: lines have their whole text in 'header' and an empty 'msg'. Then the text is the header
+        without title, R: lines, From:/To: block and leading blank lines (split like F1), lines ended by CR.
+        A mail with text is returned unchanged. Line 0 counts as the title only if it is not an R: line and,
+        when the subject is given, equals it. """
+    msg = _as_bytes(msg)
+    if msg.strip():
+        return msg
+    header = _as_bytes(header).replace(CR + LF, CR).replace(LF, CR)
+    if not header.strip():
+        return msg
+    lines = header.split(CR)
+    title = _as_bytes(subject).strip() if subject is not None else None
+    if lines[0].startswith(STAMP) or (title is not None and lines[0].strip() != title):
+        header = CR + header                # no title line: an empty one keeps the text
+    return split_fwd_message(header, CR)['body'].rstrip(CR)
+
+
+def _as_bytes(value) -> bytes:
+    if value is None:
+        return b''
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    return str(value).encode('latin-1', 'replace')
+
+
 def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
     """ Header lines + exactly one blank line + text, like FBB (F-A, FBB test 2026-12-20).
         The stored header may or may not end with CR LF. """
     return header.rstrip(CR + LF) + CR + LF + CR + LF + text
+
+
+def fallback_bid(mid, bbs_call: str) -> str:
+    """ BID when the BID table gives none: the old form <MID 6 digits><call> while it fits into 12. Beyond that
+        '' (DB>BBS-14/15): any other form could equal an old decimal BID or one of the BID table somewhere in the
+        net, and a BID must be unique. Without a BID the mail is not forwarded (bbs_insert_msg_to_fwd refuses). """
+    call = str(bbs_call or '').upper()
+    num = str(mid).rjust(6, '0')
+    if len(num) + len(call) <= BID_MAX:
+        return num + call
+    BBS_LOG.error(f"No BID for MID {mid}: BID table gave none and the old form is longer than {BID_MAX}; "
+                  f"the mail is not forwarded")
+    return ''
 
 
 def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
@@ -265,7 +320,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
         old_path             = convert_sql_list(old_path)
     if not bid:
         bid = new_bid(msg_struc['mid']) if new_bid is not None else ''
-        msg_struc['bid_mid'] = bid or f"{str(msg_struc['mid']).rjust(6, '0')}{bbs_call}"
+        msg_struc['bid_mid'] = bid or fallback_bid(msg_struc['mid'], bbs_call)
         BBS_LOG.debug(f"No BID.. New BID: {msg_struc['bid_mid']}")
 
     utc = datetime.now(timezone.utc)
@@ -666,7 +721,15 @@ def decode_bin_mail(data: b''):
         return {}
     lzhuf = LZHUF_Comp()
     compressed             = result.get('compressed_data', b'')
-    decompressed           = lzhuf.decode(compressed)
+    try:
+        decompressed       = lzhuf.decode(compressed, max_out=MAX_OUT_MAIL, max_s=MAX_S_MAIL)
+    except LzhufError as e:
+        # the length head of the partner is only a claim (TESTWACHE LZHUF bomb): refuse the mail
+        BBS_LOG.error(logTag + f"LZHUF refused: {e}")
+        return {}
+    except (IndexError, ValueError) as e:
+        BBS_LOG.error(logTag + f"LZHUF data damaged: {e!r}")
+        return {}
     result['decompressed'] = decompressed
 
     compressed_size        = len(compressed)
