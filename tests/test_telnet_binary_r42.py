@@ -197,6 +197,17 @@ class TestPrpGate(unittest.TestCase):
         prp._handshake.initiate.assert_not_called()
         prp._handshake.init_from_cli.assert_not_called()
 
+    def test_plain_text_session_logs_nothing(self):
+        """ Login soak: every Telnet text session logged the WARNING at its first input (prp_rx sees every byte).
+        Text is the normal case: the warning only for a PRP frame start or a PRP send. """
+        from tests.log_assert import assert_no_logs
+        prp = self._remote(lambda call: False)
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
+            self.assertEqual(prp.prp_rx(b'HELP\r'), b'HELP\r')
+            self.assertEqual(prp.prp_rx(b'ECHO x\r'), b'ECHO x\r')
+        with self.assertLogs('PoPT', level='WARNING'):
+            prp.prp_rx(b'\x8d\x81\x14\x05\x00')
+
     def test_with_binary_prp_as_before(self):
         prp = self._remote(lambda call: True)
         self.assertEqual(prp.prp_rx(b'x'), b'rest')
@@ -214,6 +225,32 @@ class TestPrpGate(unittest.TestCase):
         prp = self._remote(broken)
         with self.assertLogs('PoPT', level='WARNING'):
             self.assertFalse(prp.stream_ok())
+
+
+
+class TestPlainSessionRealStackQuiet(unittest.TestCase):
+    """ Real TelnetPort: a text-mode login with a few commands logs no PRP warning. """
+    def test_text_session_without_prp_warning(self):
+        import tests.test_telnet_dauerbetrieb as dauer
+        from tests.log_assert import assert_no_logs
+
+        class Stack(dauer._Stack):
+            def runTest(self):
+                pass
+
+        stack = Stack()
+        stack.setUp()
+        try:
+            with assert_no_logs(self, 'PoPT', 'WARNING'):
+                c = stack.login(dauer.USERS[0])
+                c.send(b'ECHO plain\r\n')
+                self.assertIsNotNone(c.read_until(b'plain', timeout=10))
+                c.send(b'BYE\r\n')
+                self.assertTrue(c.closed(10))
+                c.close()
+                stack.assert_all_gone()
+        finally:
+            stack.tearDown()
 
 
 if __name__ == '__main__':

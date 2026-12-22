@@ -7,7 +7,7 @@ from .prp_admin.prpAdmin_handler import PRPAdminHandler
 from .prp_auth_handler import PRPAuthHandler
 from .prp_cli_stream_handler import PRPCLIStreamHandler
 from .prp_const import PRP_OPT_21, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, \
-    PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN, PRP_TX_META_OPT_IDS
+    PRP_OPT_ESC_CLI, PRP_RM_RESP_LOGOUT, PRP_RM_RESP_LOGIN, PRP_TX_META_OPT_IDS, PRP_FLAG
 from .prp_control_handler import PRPControlHandler
 from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
@@ -99,7 +99,7 @@ class PRPremote:
             self._tx_scheduler = PRPTxScheduler(self)
 
 
-    def stream_ok(self) -> bool:
+    def stream_ok(self, warn: bool = True) -> bool:
         """ PRP needs an 8-bit transparent stream. A Telnet session gives one only with TRANSMIT-BINARY in both
         directions (RFC 856, KOORDINATION>TELNET-23, telnet_login.md 2.2): without it no PRP is sent and an
         incoming PRP frame is not answered (its bytes go to the CLI as text). Every other port: True. """
@@ -112,7 +112,7 @@ class PRPremote:
         except Exception as ex:
             logger.warning(f"PRP [{getattr(self, '_uid', '?')}]: Telnet BINARY check failed: {ex}")
             ok = False          # fail closed: no PRP on a stream that may not be transparent
-        if not ok and not getattr(self, '_stream_warned', False):
+        if not ok and warn and not getattr(self, '_stream_warned', False):
             self._stream_warned = True
             logger.warning(f"PRP [{getattr(self, '_uid', '?')}]: Telnet session without BINARY: PRP not possible")
         return ok
@@ -362,7 +362,9 @@ class PRPremote:
         Leitet einfach an den RX-Processor weiter.
         Telnet ohne BINARY: kein PRP, die Bytes gehen unverändert an die CLI.
         """
-        if not self.stream_ok():
+        # every received byte passes here: the warning only for a PRP frame start, a plain text session is the
+        # normal case on Telnet and must not log once per login
+        if not self.stream_ok(warn=PRP_FLAG in bytes(data or b'')):
             return data
         try:
             return self._rx_processor.process(data)
