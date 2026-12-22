@@ -208,5 +208,27 @@ class TestNotMoved(Base):
         self.assertIn('_pn_balance_move', box._tasker_q_prio)
 
 
+class TestWithTheRealDbFunction(Base):
+    """ the same move against bbs_fwd_q_move on SQLite (DEV-DB fb2cb85b/36ed52fd): row '$' -> new partner 'F' """
+
+    def test_end_to_end(self):
+        from db_fixtures import make_memory_db
+        from test_db_bbs_fwd_move import add_row, rows
+        db = make_memory_db()
+        old_id = add_row(db, partner=A, flag='$', bid='BID1')
+        self.box._db = db
+        db.bbs_get_in_marks = lambda bid: []
+        e = entry('BID1')
+        self.box._fwd_BBS_q[A]['bbs_fwd_q']['BID1'] = e
+        self.down(A)
+        self.assertEqual(self.box._pn_balance_move_task(), 1)
+        got = {k: v for k, v in rows(db).items() if v['BID'] == 'BID1'}     # the fixture has rows of its own
+        self.assertEqual(list(got), [f'BID1-{B}'])
+        self.assertEqual((got[f'BID1-{B}']['fwd_bbs_call'], got[f'BID1-{B}']['flag']), (B, 'F'))
+        self.assertNotIn(old_id, got)
+        self.assertFalse(self.in_mem(A, 'BID1'))
+        self.assertEqual(self.box._pn_balance_move_task(), 0)
+
+
 if __name__ == '__main__':
     unittest.main()
