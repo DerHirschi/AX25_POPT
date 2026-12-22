@@ -1855,6 +1855,10 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- APRS-Tracks für die Web-Karte: PoPT merkt sich je Station und Objekt die letzten Positionen, nur im
+  Speicher. Ab Werk sind es 20 Punkte über 2 Stunden für höchstens 5.000 Stationen. Ein neuer Punkt
+  entsteht nur, wenn sich die Position ändert. Einstellbar im APRS-Einstellungsreiter „Monitor“; 0 Punkte
+  schaltet die Tracks aus. Die Web-Karte holt die Tracks über eine reine Leseabfrage. Gesendet wird nichts.
 - APRS-Stationsliste: Neu ist eine Höchstzahl, ab Werk 20.000 Stationen. Wird sie überschritten, fallen die
   am längsten nicht gehörten Stationen weg; eigene Rufzeichen bleiben. Bisher wuchs die Liste mit dem
   weltweiten APRS-IS-Filter bis zu 30 Tage lang ohne Grenze. Einstellbar sind Höchstzahl (1.000–200.000)
