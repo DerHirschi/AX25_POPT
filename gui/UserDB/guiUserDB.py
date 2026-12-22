@@ -876,13 +876,18 @@ class UserDB(tk.Toplevel):
         self._stations_bbs_var.set(bbs_str)
         self._stations_other_var.set(other_str)
 
-    def _save_btn_cmd(self):
-        db_entry = self.current_ent
+    def _save_all(self):
+        """ the one save path of 'Save' and 'OK': rights tab (blocked, auth password, level), PRP tab, the
+            fields of the entry, then the file. OK saved only the fields before (finding CLEANUP>USERDB-5,
+            SECURITY>USERDB-18: a block set in the rights tab was dropped without a word). """
         self._rights_tab.save()
         self._prp_tab.save()
         self._save_vars()
         self._user_db.save_data()
 
+    def _save_btn_cmd(self):
+        db_entry = self.current_ent
+        self._save_all()
 
         self._root_win.ConnStatusBar.update_station_info()
         self._user_db.set_distance_for_all()
@@ -1023,11 +1028,7 @@ class UserDB(tk.Toplevel):
                 self._on_select_sysop()
         axip_add  = self._axip_add_var.get()
         axip_add  = axip_add.replace(' ', '')
-        axip_port = self._axip_port_var.get()
-        try:
-            axip_port = int(axip_port)
-        except ValueError:
-            axip_port = 0
+        axip_port = self._axip_port_from_var()
         self.current_ent.AXIP = (
             axip_add,
             axip_port
@@ -1039,6 +1040,25 @@ class UserDB(tk.Toplevel):
         if callable(note):
             note(self.current_ent.call_str, 'M')
         # self._root_win.gui_set_distance()
+
+    def _axip_port_from_var(self) -> int:
+        """ AXIP port of the field; empty = 0. A typo ('8093x', out of 0-65535) keeps the stored port
+            instead of overwriting it with 0 without a word (finding CLEANUP>USERDB-5 SOLL). """
+        text = str(self._axip_port_var.get()).strip()
+        if not text:
+            return 0
+        try:
+            port = int(text)
+        except ValueError:
+            port = -1
+        if 0 <= port <= 65535:
+            return port
+        old = self.current_ent.AXIP[1] if isinstance(self.current_ent.AXIP, (tuple, list)) \
+            and len(self.current_ent.AXIP) == 2 else 0
+        logger.warning(f"User-DB: AXIP port {text!r} of {self.current_ent.call_str} is no port, "
+                       f"the stored port {old} stays")
+        self._axip_port_var.set(str(old))
+        return old
 
     def _clean_ent(self):
         self.current_ent = None
@@ -1083,7 +1103,8 @@ class UserDB(tk.Toplevel):
         self._bbs_pw_state_var.set('')
 
     def _ok_btn_cmd(self):
-        self._save_vars()
+        self._save_all()
+        self._root_win.ConnStatusBar.update_station_info()
         self._root_win.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
         self.destroy_win()
 
