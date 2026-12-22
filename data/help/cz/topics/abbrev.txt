@@ -12,6 +12,7 @@ Pevné krátké tvary v uzlu (jako TNN):
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Delší názvy z TNN fungují také: SYSOP = SYS, MHEARD = MH, AXIPR = AXIP.
 Ve schránce: L seznam, R číst, S poslat, K smazat, A ALTER, B BYE jako
 u FBB a OpenBCM (CONNECT tam není).
 Nápověda ukazuje krátký tvar: ? <příkaz> nebo HELP <příkaz>.

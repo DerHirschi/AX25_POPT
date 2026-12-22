@@ -171,6 +171,10 @@ def _cmd_words(line: bytes) -> list:
 
 # commands never reached by a shorter input than this (Audit T1: 'S' never opens the SYS login)
 MIN_PREFIX = {'SYS': 2}
+# TNN names that are longer than the PoPT command (handbook 1.79mh05: (SY)SOP, (MH)EARD, (AX)IPR).
+# Input longer than the PoPT name but still a prefix of the TNN name is that command (Audit T8):
+# SYSOP, MHEARD, AXIPR from login macros of terminal programs. The rights are those of the command.
+TNN_LONG_NAMES = {'SYSOP': 'SYS', 'MHEARD': 'MH', 'AXIPR': 'AXIP'}
 
 
 class DefaultCLI(object):
@@ -478,7 +482,17 @@ class DefaultCLI(object):
         kept = [c for c in hits if len(inp) >= MIN_PREFIX.get(c, 1)]
         if len(kept) == 1 and len(hits) > 1:
             return []           # 'S' was SYS or SEC: dropping SYS must not make SEC unique
+        if not hits:
+            return self._tnn_long_name(inp, cmds)
         return kept
+
+    @staticmethod
+    def _tnn_long_name(inp: str, cmds) -> list:
+        """ TNN_LONG_NAMES: 'SYSO', 'SYSOP' -> SYS, 'MHE' ... 'MHEARD' -> MH (only if allowed) """
+        for long_name, cmd in TNN_LONG_NAMES.items():
+            if len(cmd) < len(inp) <= len(long_name) and long_name.startswith(inp) and cmd in cmds:
+                return [cmd]
+        return []
 
     @property
     def cmd_meta(self):

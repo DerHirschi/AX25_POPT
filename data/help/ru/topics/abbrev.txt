@@ -12,6 +12,7 @@ DE = DEST, RO = ROUTES, CON = CONNECT; CONV от 4 букв).
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+Длинные имена TNN тоже работают: SYSOP = SYS, MHEARD = MH, AXIPR = AXIP.
 В почтовом ящике: L список, R читать, S отправить, K удалить, A ALTER,
 B BYE как в FBB и OpenBCM (CONNECT там нет).
 Справка показывает краткую форму: ? <команда> или HELP <команда>.
