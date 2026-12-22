@@ -38,7 +38,7 @@ LAYOUT_KEY = 'aprs_msgwin_layout'
 SASH_RANGE = (0.08, 0.92)
 # (light, dark): selected bubble, meta line (GUI>APRS-16 item 2)
 COLORS = {'sel': ('#cfe3f0', '#2d4a5e'), 'meta': ('grey45', 'grey65'), 'over': ('#c00000', '#ff7070')}
-STATUS_TIP = {'queued': 'aprs_mw_tip_queued', 'sent': 'aprs_mw_tip_sent', 'ack': 'aprs_mw_tip_ack',
+STATUS_TIP = {'unsent': 'aprs_mw_tip_unsent', 'queued': 'aprs_mw_tip_queued', 'sent': 'aprs_mw_tip_sent', 'ack': 'aprs_mw_tip_ack',
               'rej': 'aprs_mw_tip_rej', 'timeout': 'aprs_mw_tip_timeout', 'resent': 'aprs_mw_tip_resent',
               'noack': 'aprs_mw_tip_noack', 'old': 'aprs_mw_tip_old'}
 

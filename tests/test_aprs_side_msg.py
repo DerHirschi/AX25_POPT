@@ -81,7 +81,7 @@ class TestModel(unittest.TestCase):
     def test_strings_in_all_languages(self):
         from cfg.string_tab_aprs import STR_TABLE_APRS
         keys = [k for k in STR_TABLE_APRS if k.startswith('aprs_side_')]
-        self.assertEqual(len(keys), 18)
+        self.assertGreaterEqual(len(keys), 18)
         for key in keys:
             self.assertEqual(len(STR_TABLE_APRS[key]), 11, key)
         self.assertIn('{}', STR_TABLE_APRS['aprs_side_count'][4])

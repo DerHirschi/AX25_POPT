@@ -9,6 +9,13 @@ Neu:
   PoPT, es gibt keinen Schwall.
 - AX.25-Kernel-Port: Die Warnung, dass die Schnittstelle das Rufzeichen einer PoPT-Station trägt, kommt jetzt
   auch bei anderer SSID (z. B. Schnittstelle MD1ABC-2 neben Station MD1ABC).
+- APRS-Nachrichten: Geht eine Nachricht nicht raus (keine APRS-IS-Verbindung, Port nicht bereit), steht sie jetzt
+  als „nicht gesendet“ (⚠) im Nachrichtenfenster und im Seitenreiter statt als gesendet bzw. „ohne Ack“. Sie lässt
+  sich dort neu senden. Wann und wie oft PoPT sendet, bleibt unverändert. Das Fenster „Neue Nachricht“ bleibt bei
+  ungültigem Empfänger/Pfad oder wenn nichts gesendet wurde offen und sagt warum, statt den Text zu verwerfen.
+- APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
+  Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
+  Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.
 - Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
   MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
   ersten ganzen Tag nach dem Update.

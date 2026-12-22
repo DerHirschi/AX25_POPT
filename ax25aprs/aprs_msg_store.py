@@ -80,10 +80,11 @@ def retry_interval(tries: int, first: int = RETRY_FIRST_DEFAULT, cap: int = RETR
 #   sent     sent, waiting for ack / rej       ack     acknowledged       rej  rejected by the station
 #   timeout  given up after the last try       resent  sent again by the user as a new message
 #   old      stored before M2 (no status kept)
-MSG_FINAL_STATES = ('ack', 'rej', 'timeout', 'resent')
-MSG_RESEND_STATES = ('rej', 'timeout')
+#   unsent   no try went out (no APRS-IS connection, the port refused the frame) - Fehlerjagd r42
+MSG_FINAL_STATES = ('ack', 'rej', 'timeout', 'resent', 'unsent')
+MSG_RESEND_STATES = ('rej', 'timeout', 'unsent')
 MSG_STATE_SYMBOL = {'noack': '', 'queued': '⏳', 'sent': '⏳', 'ack': '✔', 'rej': '⛔', 'timeout': '❌',
-                    'resent': '↻', 'old': '✔'}
+                    'resent': '↻', 'old': '✔', 'unsent': '⚠'}
 
 
 def msg_status(msg: dict, in_spooler: bool = False) -> str:

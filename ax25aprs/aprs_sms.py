@@ -428,10 +428,12 @@ class APRSsms:
         msg = zeilenumbruch_lines(msg, max_zeichen=67)
         msg_list = msg.split('\n')
 
+        all_sent = True
         for el in msg_list:
             if not el or el == '\n':
                 continue
             pack['digi'] = digi
+            pack.pop('ack_state', None)
             if with_ack:
                 pack['message_text'] = f"{el}"
                 pack['raw_message_text'] = f":{pack['addresse'].ljust(9)}:{el}" + "{" + f"{int(self._ack_counter)}"
@@ -440,12 +442,17 @@ class APRSsms:
             else:
                 pack['message_text'] = f"{el}"
                 pack['raw_message_text'] = f":{pack['addresse'].ljust(9)}:{el}"
-                self._aprs_main.send_it(dict(pack))
+                if not self._aprs_main.send_it(dict(pack)):
+                    # Fehlerjagd r42: a message without ack that did not go out is marked, not lost silently
+                    pack['ack_state'] = 'unsent'
+                    all_sent = False
+                    logger.warning(f"APRS-SMS: message to {pack.get('addresse', '')} not sent "
+                                   f"(port {pack.get('port_id', '')} not ready)")
             self._update_gui_aprs_msg_win(pack)
             if not pack.get('is_ack', False):
                 self._pool_add('message', dict(pack))
                 self._aprs_msg_sys_new_msg(dict(pack))
-        return True
+        return all_sent
 
     def _add_to_spooler(self, pack):
         with self._spool_lock:
@@ -514,28 +521,41 @@ class APRSsms:
                 pack['send_timer'] = now + retry_interval(pack['N'], first, cap)
                 to_send.append(dict(pack, raw_message_text=self._tx_raw(pack, reply_ack)))
         for pack in given_up:
+            # Fehlerjagd r42: no try went out at all -> 'unsent', not 'timeout' (no ack is no proof here)
+            state = 'timeout' if pack.get('tx_ok', 0) else 'unsent'
             logger.info(f"APRS-SMS: message {pack.get('msgNo')} to {pack.get('addresse', '')} given up "
-                        f"after {pack.get('N')} tries")
+                        f"after {pack.get('N')} tries ({pack.get('tx_ok', 0)} sent)")
             msg = self._set_ack_state({'addresse': pack.get('from', ''), 'from': pack.get('addresse', ''),
-                                       'msgNo': pack.get('msgNo', '')}, 'timeout')
+                                       'msgNo': pack.get('msgNo', '')}, state)
             self._update_gui_aprs_msg_win(msg if msg is not None else pack)
         for pack in to_send:
-            self._aprs_main.send_it(pack)
-            if pack.get('N') == 1:
-                self._count('msg:tx')       # a message, not every try
-            msg = self._note_try(pack, now)
+            # the tries and their times stay as they were (send behaviour unchanged); only the result counts
+            sent = bool(self._aprs_main.send_it(pack))
+            if sent:
+                with self._spool_lock:
+                    entry = self._spooler_buffer.get(str(pack.get('msgNo', '')))
+                    if entry is not None:
+                        entry['tx_ok'] = entry.get('tx_ok', 0) + 1
+                if not pack.get('tx_ok', 0):
+                    self._count('msg:tx')       # a message, not every try: its first try that went out
+            else:
+                logger.debug(f"APRS-SMS: try {pack.get('N')} of message {pack.get('msgNo')} not sent")
+            msg = self._note_try(pack, now, sent)
             self._update_gui_aprs_msg_win(msg if msg is not None else pack)
 
-    def _note_try(self, pack: dict, now: float):
+    def _note_try(self, pack: dict, now: float, sent: bool = True):
         """ M2: the pool message of a spooler entry gets 'sent' and the number of tries (a final state
-        that came in meanwhile stays) -> copy of the message or None """
+        that came in meanwhile stays) -> copy of the message or None. A try that did not go out
+        (sent False) leaves the state ('queued' until one went out) and is counted in 'tx_fail'. """
         own, dest, msg_no = pack.get('from', ''), pack.get('addresse', ''), str(pack.get('msgNo', ''))
         with self._pool_lock:
             for msg in reversed(self.aprs_msg_pool['message']):
                 if msg.get('from', '') == own and msg.get('addresse', '') == dest \
                         and str(msg.get('msgNo', '')) == msg_no:
-                    if msg.get('ack_state', '') not in MSG_FINAL_STATES:
+                    if sent and msg.get('ack_state', '') not in MSG_FINAL_STATES:
                         msg['ack_state'] = 'sent'
+                    if not sent:
+                        msg['tx_fail'] = int(msg.get('tx_fail', 0) or 0) + 1
                     msg['tries'] = int(pack.get('N', 0))
                     msg['last_tx'] = now
                     return dict(msg)

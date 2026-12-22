@@ -667,6 +667,7 @@ class WXWin(tk.Toplevel):
         if not path or query is None or self._hub is None:
             return
         hub = self._hub
+        done = queue.SimpleQueue()
 
         def job():                          # own thread: DB and file, never the Tk thread
             try:
@@ -675,7 +676,23 @@ class WXWin(tk.Toplevel):
                     hub.export_csv(file, data)
             except Exception as ex:   # noqa: BLE001 - report, the window stays usable
                 logger.error(f'APRS-WX: CSV export failed: {ex}')
+                done.put(str(ex) or ex.__class__.__name__)
+                return
+            done.put('')
+
+        def wait():                         # Fehlerjagd r42: the user sees a failed export (Tk thread)
+            self._wait_ids.discard(getattr(wait, 'after_id', None))
+            try:
+                error = done.get_nowait()
+            except queue.Empty:
+                wait.after_id = self.after(POLL_MS, wait)
+                self._wait_ids.add(wait.after_id)
+                return
+            if error:
+                messagebox.showerror(_tr('aprs_wx_title'), _tr('aprs_wx_csv_failed').format(error), parent=self)
         threading.Thread(target=job, name='APRS-WX-CSV', daemon=True).start()
+        wait.after_id = self.after(POLL_MS, wait)
+        self._wait_ids.add(wait.after_id)
 
     def _db(self):
         return self._core.get_database() if hasattr(self._core, 'get_database') else None
