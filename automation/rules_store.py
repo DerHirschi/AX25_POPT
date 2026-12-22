@@ -292,15 +292,16 @@ def switch_on(rule: dict) -> dict:
 AUDIT_ACTIONS = ('rule_import', 'rule_on', 'rule_set', 'rule_del')
 
 
-def audit(security, action: str, call: str = '', rule=None) -> bool:
+def audit(security, action: str, call: str = '', rule=None, **detail) -> bool:
     """ security audit of a rule change (SECURITY>PLAN-AUTOMATION-1 point 4): rule id and action types,
-    never texts. A failing audit never stops the change; it is logged (throttled). """
+    never texts; detail: further short fields (e.g. mqtt_radio_ok='on'). A failing audit never stops the change;
+    it is logged (throttled). """
     if action not in AUDIT_ACTIONS:
         raise ValueError(f'unknown audit action {action!r}')
     rule = rule if isinstance(rule, dict) else {}
     types = ','.join(str(a.get('type', '?')) for a in rule.get('actions') or [] if isinstance(a, dict))
     try:
-        security.audit('automation', action, call=str(call or ''), rule=_rid(rule), actions=types)
+        security.audit('automation', action, call=str(call or ''), rule=_rid(rule), actions=types, **detail)
     except Exception as ex:
         log_throttled(logger, logging.ERROR, ('automation_audit', action),
                       f"Automation: audit {action}: {ex!r}")

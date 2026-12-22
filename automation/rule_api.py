@@ -36,6 +36,7 @@ from automation.rules import (ALARMS, CONDITIONS, DX_BY, RADIO_ACTIONS, SYSMSG_H
                               validate_rule)
 
 LOG_TAG = 'Automation API: '
+WHO_LOCAL = 'GUI'                   # who of the rule editor at the PoPT computer (schedule/rule_view.WHO)
 _CLI_CMD = re.compile(r'^[A-Za-z][A-Za-z0-9]{0,11}$')      # same as the 'cli' trigger (rules._check_part)
 
 # a minimal valid trigger per type for new_template (the editor fills in the rest)
@@ -299,8 +300,8 @@ class RuleApi:
         return lambda port_id: port_id in known
 
     # ================================================================== writing
-    def _write(self, rules: list, action: str, who: str, rule) -> dict:
-        """ store, save, audit, tell the manager; -> {ok, reason, rule_id} """
+    def _write(self, rules: list, action: str, who: str, rule, **detail) -> dict:
+        """ store, save, audit (with detail), tell the manager; -> {ok, reason, rule_id} """
         conf = self._get_cfg()
         rid = rs._rid(rule)
         before = conf.get_automation_rules_cfg()
@@ -318,7 +319,7 @@ class RuleApi:
             except Exception as ex2:
                 logger.error(LOG_TAG + f"old rules not restored: {ex2!r}")
             return _result(False, 'not stored, see the log', rid)
-        rs.audit(self._get_security(), action, call=str(who or ''), rule=rule)
+        rs.audit(self._get_security(), action, call=str(who or ''), rule=rule, **detail)
         logger.info(LOG_TAG + f"{action} {rid!r} by {str(who or '?')[:40]}")
         man = self._manager()
         reload = getattr(man, 'reload_rules', None)
@@ -334,6 +335,18 @@ class RuleApi:
             return _result(False, 'builtin', rule_id)
         return None
 
+    @staticmethod
+    def _mqtt_radio(old, new, who):
+        """ R43 'MQTT may transmit' (decision Koordination 22.12., with DEV-Scheduler): only the editor at the PoPT
+        computer (who 'GUI') may switch it on; web, CLI and others keep the stored value. -> (refusal or None,
+        audit detail) """
+        was, wants = bool((old or {}).get('mqtt_radio_ok')), new.get('mqtt_radio_ok') is True
+        if wants and not was and who != WHO_LOCAL:
+            return 'mqtt_radio_ok local only', {}
+        if wants != was:
+            return None, {'mqtt_radio_ok': 'on' if wants else 'off'}
+        return None, {}
+
     def add(self, rule, who: str = '') -> dict:
         if not isinstance(rule, dict):
             return _result(False, 'rule is not an object')
@@ -344,6 +357,9 @@ class RuleApi:
         refused = self._refuse_builtin(rid)
         if refused:
             return refused
+        refused, detail = self._mqtt_radio(None, rule, who)
+        if refused:
+            return _result(False, refused, rid)
         checked = self.check(rule)
         if not checked['ok']:
             return _result(False, '; '.join(checked['errors']), rid)
@@ -353,7 +369,7 @@ class RuleApi:
                 return _result(False, 'id exists', rid)
             if len(rules) >= rs.RULES_MAX:
                 return _result(False, f'too many rules (at most {rs.RULES_MAX})', rid)
-            return self._write(rules + [rule], 'rule_set', who, rule)
+            return self._write(rules + [rule], 'rule_set', who, rule, **detail)
 
     def update(self, rule_id, rule, who: str = '') -> dict:
         refused = self._refuse_builtin(rule_id)
@@ -375,11 +391,14 @@ class RuleApi:
                 rule['imported'], rule['enabled'] = True, False
             else:
                 rule.pop('imported', None)
+            refused, detail = self._mqtt_radio(old, rule, who)
+            if refused:
+                return _result(False, refused, rule_id)
             checked = self.check(rule)
             if not checked['ok']:
                 return _result(False, '; '.join(checked['errors']), rule_id)
             rules[idx] = rule
-            return self._write(rules, 'rule_set', who, rule)
+            return self._write(rules, 'rule_set', who, rule, **detail)
 
     def delete(self, rule_id, who: str = '') -> dict:
         refused = self._refuse_builtin(rule_id)
