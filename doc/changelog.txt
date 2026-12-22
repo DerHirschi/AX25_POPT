@@ -65,6 +65,13 @@ Neu:
 - Behoben: Ein Nutzer, dessen Rufzeichen zugleich Routing-Nachbar ist, bekam keinen C-Text mehr, auf keinem Weg
   (L2, Digi, AXIP, NET/ROM, Funk). Der Interlink selbst hat ohnehin keine CLI; der C-Text entfällt jetzt nur noch
   bei Port '-' und auf Converse-Host-Links je nach Art (L2 auf ihrem Port, L4, accept; nie bei TCP oder aus).
+- Behoben: Ein Telnet-Gast ohne Login konnte Name, QTH, Locator usw. des behaupteten Rufzeichens in der
+  User-DB ändern (NAME, QTH, LOC, ZIP, PRMAIL, EMAIL, WEB und #NAM#/#QTH#/#LOC#). Jetzt darf er sie nur lesen.
+  Sprache, Seitenumbruch (OP), Zeichensatz (UM, ENC) und die Stationskennung eines solchen Gastes gelten nur
+  für seine Sitzung und landen nicht mehr im Eintrag des behaupteten Rufzeichens. Er sieht auch keine
+  APRS-Nachrichten dieses Rufzeichens mehr (Hinweis im C-Text, AMSGS, ACHAT); ACLEAR löscht sie nicht.
+  An der Box durchläuft er die Neuanmeldung nicht mehr, sie hätte Name, QTH, Locator und Heimat-BBS
+  (Postweg) des behaupteten Rufzeichens gesetzt; sie bleibt für den echten Nutzer offen.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
