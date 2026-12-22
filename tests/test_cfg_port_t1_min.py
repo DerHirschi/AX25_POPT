@@ -11,11 +11,11 @@ from cfg.default_config import getNew_port_cfg
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 
-KEYS = ('parm_T1_min', 'parm_T1_jitter', 'parm_T1_max')
+KEYS = ('parm_T1_min', 'parm_T1_jitter', 'parm_T1_max', 'parm_T1_hold_total')
 PRESENT = tuple(k for k in KEYS if k in getNew_port_cfg())
 HAS_KEY = bool(PRESENT)
 # a value the sysop may have set, different from the factory value
-SYSOP_VALUE = {'parm_T1_min': 1500, 'parm_T1_jitter': 0, 'parm_T1_max': 60000}
+SYSOP_VALUE = {'parm_T1_min': 1500, 'parm_T1_jitter': 0, 'parm_T1_max': 60000, 'parm_T1_hold_total': 900}
 
 
 def _old_port(nr, **kw):
