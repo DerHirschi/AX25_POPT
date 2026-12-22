@@ -62,6 +62,10 @@ _DE_EN = {
     'stat_area_overview': ('Übersicht', 'Overview'),
     # menu 'Data' of the statistics window (the shared key 'data' lacks CZ/PL/IT/RU/UA, Fehlerjagd 22.12.)
     'stat_menu_data': ('Daten', 'Data'),
+    'stat_c_tx_pct': ('TX %', 'TX %'),
+    'stat_c_tx_frames': ('TX-Frames', 'TX frames'),
+    'stat_c_tx_bytes': ('TX-Bytes', 'TX bytes'),
+    'stat_t_port_tx': ('Eigenes Senden je Funkport', 'Own TX per radio port'),
     'stat_export_done': ('CSV gespeichert: {}', 'CSV saved: {}'),
     'stat_export_failed': ('CSV-Export fehlgeschlagen: {}', 'CSV export failed: {}'),
     'stat_area_ports': ('Ports', 'Ports'),

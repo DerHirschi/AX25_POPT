@@ -111,6 +111,14 @@ class PortStatProvider(StatProvider):
                 ColumnDef('n_REJ', 'stat_c_n_rej', 'count', cli_label='REJ'),
                 ColumnDef('busy_pct', 'stat_c_busy', 'percent', cli_label='Load%'),
             ], default_sort='port', entity_type='port'),
+            # own TX per radio port (S2c, month report H2); a table of its own: CLI and the month report read the
+            # 'ports' rows by position. tx_pct None without full TX data for the range
+            TableDef('port_tx', 'stat_t_port_tx', [
+                ColumnDef('port', 'stat_c_port', 'text', cli_label='Port'),
+                ColumnDef('tx_frames', 'stat_c_tx_frames', 'count', cli_label='TX frames'),
+                ColumnDef('tx_bytes', 'stat_c_tx_bytes', 'bytes', cli_label='TX bytes'),
+                ColumnDef('tx_pct', 'stat_c_tx_pct', 'percent', cli_label='TX%'),
+            ], default_sort='port', entity_type='port'),
             # sums split into radio and IP ports, total in the total row (monthly report §3, B-0322)
             TableDef('port_kinds', 'stat_t_port_kinds', [
                 ColumnDef('kind', 'stat_c_port_kind', 'key', cli_label='Kind'),
@@ -139,6 +147,7 @@ class PortStatProvider(StatProvider):
             ViewDef('load', 'stat_v_port_load', [
                 PanelDef('timeseries', ['busy_pct'], {'by_entity': True}),
                 PanelDef('timeseries', ['bytes', 'payload']),
+                # 'port_tx' (own TX) not shown yet: empty without radio ports and before PortStatTx (R43)
             ]),
             ViewDef('quality', 'stat_v_port_quality', [
                 PanelDef('timeseries', ['rej_ratio'], {'by_entity': True}),
@@ -322,7 +331,54 @@ class PortStatProvider(StatProvider):
             return Table('ports', rows[:limit], total=total)
         if table_id == 'port_kinds':
             return self._port_kinds(start, end)
+        if table_id == 'port_tx':
+            return self._port_tx(start, end, entity_ids, limit)
         return None
+
+    def _port_tx(self, start, end, entity_ids, limit) -> Table:
+        """ one row per configured radio port: TX frames, bytes and % of the channel; all None without TX support
+        in the database, tx_pct None when TX of the port was not recorded before the range """
+        tx = self._tx_sums(start, end)
+        names = {e.id: e.label for e in self.entities('port')}
+        seconds = max(1.0, end - start)
+        rows = []
+        for port_id in self._port_ids(entity_ids):
+            if self.port_kind(port_id) != KIND_RADIO:
+                continue
+            frames = byt = None
+            if tx is not None:
+                byt, frames = tx[0].get(port_id, (0, 0))
+            rows.append([names.get(str(port_id), str(port_id)), frames, byt, self._tx_pct(tx, port_id, seconds)])
+        return Table('port_tx', rows[:limit])
+
+    def _tx_sums(self, start, end):
+        """ ({port_id: (tx_bytes, tx_frames)} in the range, {port_id: True if TX was recorded before start})
+        from the database (PortStatTx and the hour/day tables, DEV-DB S2c); None without that support """
+        mh = self._get_mh()
+        db = getattr(getattr(mh, 'port_statistic', None), '_db', None)
+        sums = getattr(db, 'stat_tx_sums', None)
+        if not callable(sums):
+            return None
+        try:
+            inside = sums(datetime.fromtimestamp(start), datetime.fromtimestamp(end)) or {}
+            before = sums(datetime(2000, 1, 1), datetime.fromtimestamp(start)) or {}
+        except Exception:
+            log_source_error(self.id, 'TX sums')
+            return None
+        return ({int(p): (int((v or {}).get('tx_bytes', 0) or 0), int((v or {}).get('tx_frames', 0) or 0))
+                 for p, v in inside.items()},
+                {int(p): True for p in before})
+
+    def _tx_pct(self, tx, port_id, seconds):
+        """ TX % of the channel for a radio port; None for IP ports, without TX support, or when no TX of the
+        port was recorded before the range (recording started later: 'no data', not 0) """
+        if tx is None or self.port_kind(port_id) != KIND_RADIO:
+            return None
+        inside, before = tx
+        if not before.get(int(port_id)):
+            return None
+        pct = inside.get(int(port_id), (0, 0))[0] / (self._baud(port_id) / 8.0 * seconds) * 100.0
+        return min(100.0, round(pct, 3))
 
     def port_kind(self, port_id) -> str:
         """ 'radio' or 'ip': the port switch parm_port_kind, 'auto' by the port type (cfg/port_kind.py, PRIO 43);
