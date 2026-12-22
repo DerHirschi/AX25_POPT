@@ -1188,7 +1188,7 @@ BODY of OPT 42 `OCTL` (after unescaping):
    everything (directed: after 3 `ANN` without answer → given up, the caller is told).
 3. **Round r** (r = 1, 2, …, at most `rounds_max`, default 6): put the wanted pieces in index order into the burst
    planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first), a few at a
-   time (at most 14 waiting per port), so datagrams always find room in the queue.
+   time (at most `FEED` = 14 waiting per port, `prp/prp_ui/obj_send.py`), so datagrams always find room in the queue.
    The last piece of the round carries FLAGS bit 0.
 4. **Ask**: when the planner has sent the last piece, `QRY` with ROUND r. Wait for `GAPS` up to `gap_wait`
    (default 2 × retry time of B.5, at least 20 s; broadcast `bc_gap_wait`, default 60 s).
@@ -1226,7 +1226,7 @@ same time; a round never sends a piece twice.
 2. Answer the `ANN` with `GAPS` (directed always; broadcast only if the object is wanted, C.9), `ROUND` 0. Only
    blocks that are **checked against this ANN's BLHASH** count as present (C.10, `HAVE`). A piece that is held as a
    candidate of the running transfer (C.8) is not asked for again while its block is not whole yet; it still
-   never counts as present. Everything else is a gap.
+   never counts as present; after a failed block check (C.8) its pieces are gaps again. Everything else is a gap.
 3. Take `PIECE` frames whose OID4 matches an open object of this sender and whose INDEX < `L` + `N`. A piece of
    wrong length is dropped and counted. **Duplicates with other data**: keep up to 2 candidates per index (C.8).
 4. When a block (or the BLIST) is complete: check it (C.8). Checked blocks are final; a failed block is dropped
