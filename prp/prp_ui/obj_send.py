@@ -85,6 +85,14 @@ class ObjSender:
             log_throttled(logger, logging.WARNING, ('prp_ui_obj_prep', type(ex).__name__),
                           f"PRP-UI objects: object not prepared ({type(ex).__name__})")
             return False
+        try:
+            # S1 (KOORDINATION>PRP-34): an ANN that cannot be encoded (L > 255, ...) must fail here, before the
+            # object is entered - a TxObj without ANN kept busy() true for good and broke tick()
+            of.ann_fields(ann)
+        except ValueError as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_obj_ann', str(ex)),
+                          f"PRP-UI objects: object of {len(data)} bytes not sent, ANN not possible ({ex})")
+            return False
         if any(t.ann.hash[:4] == ann.hash[:4] for t in self._tx):
             return False
         t = TxObj()

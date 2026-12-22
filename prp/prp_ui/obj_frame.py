@@ -31,6 +31,7 @@ BLOCK_PIECES = 32
 BL_ENTRY     = 8                # bytes per block in BLIST
 INLINE_NB    = 8                # BLIST inline in ANN up to this many blocks (C.3.2)
 INDEX_SPACE  = 65536            # L + N must fit (INDEX is 2 byte)
+L_MAX        = 255              # ANN field L is 1 byte (C.3): BLIST pieces of one object
 GAPS_MAX     = 40               # ranges per GAPS frame
 NAME_MAX     = 64
 FLAG_LAST    = 0x01             # PIECE: last piece of this round's burst list
