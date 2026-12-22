@@ -63,12 +63,18 @@ class PipeLoop:
         self._wake_r.setblocking(False)
         self._wake_w.setblocking(False)
         self._stopped = False
+        self._failed_kinds = set()      # exception types of failed rounds already logged with traceback
         self.rounds = 0
 
     # ------------------------------------------------------------------ any thread
     def add(self, backend, limit=DEFAULT_LIMIT, name='', line_mode='raw') -> Channel:
         """ RuntimeError after stop(): the wake socket is closed, a new loop is needed """
-        ch = Channel(backend, limit, name, line_mode)
+        return self.add_channel(Channel(backend, limit, name, line_mode))
+
+    def add_channel(self, ch: Channel) -> Channel:
+        """ a channel built before (its queues may hold data already); from now on the loop opens its backend.
+            A connected pipe is built at once but added only when its link is accepted (SECURITY>CORE-3 MUSS-1). """
+        backend = ch.backend
         if hasattr(backend, 'set_wake'):
             backend.set_wake(self.wake)         # reader threads (serial) wake the loop when data came
         with self._lock:
@@ -162,7 +168,12 @@ class PipeLoop:
             try:
                 self.run_once(SELECT_TIMEOUT_S)
             except Exception as ex:     # the loop must never die: log and go on
-                logger.error(f"PipeLoop: round failed: {ex!r}", exc_info=True)
+                # a lasting error repeats every round: one line per minute and type, the traceback once (SECURITY>CORE-3)
+                kind = type(ex).__name__
+                first = kind not in self._failed_kinds
+                self._failed_kinds.add(kind)
+                log_throttled(logger, logging.ERROR, ('pipe_loop_round', kind), f"PipeLoop: round failed: {ex!r}",
+                              exc_info=first)
                 time.sleep(SELECT_TIMEOUT_S)
         self._close_pending()
         if self._stopped:

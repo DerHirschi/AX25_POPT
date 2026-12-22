@@ -5,6 +5,11 @@ Neu:
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
   bisher). Alle Zahlenwerte einer Pipe werden auf die Grenzen des Einstellungsschemas begrenzt.
+- Pipe-Tool, Sicherheit: Eine verbundene Pipe öffnet ihre Gegenstelle (TCP-Verbindung, Gerät) erst, wenn die
+  Verbindung angenommen ist, also nach der Allowlist des Ports. Ein XID oder ein anderes Erstpaket eines fremden
+  Rufzeichens öffnet nichts mehr. Die Empfangsdatei einer Datei-Pipe wächst höchstens auf 10 MiB; ist sie voll, steht
+  die Pipe auf Fehler, bis das andere Programm die Datei geleert hat. Ein TCP-Client auf 127.0.0.1 gibt eine laute
+  Warnung: Der Dienst dort sieht jeden Anrufer als lokalen Nutzer.
 - Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
   wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
   Log. Mit Datenbank ändert sich nichts.

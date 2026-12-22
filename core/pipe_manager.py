@@ -25,8 +25,9 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.pipe_cfg import BACKENDS        # one source with the schema (S8)
 from cfg.popt_config import POPT_CFG
-from core.pipe.loop import PipeLoop
-from core.pipe.runtime import ConnPipe, UiPipe, clamped, file_c_text, line_mode, make_backend, queue_limit
+from core.pipe.loop import Channel, PipeLoop
+from core.pipe.runtime import ConnPipe, UiPipe, clamped, file_c_text, line_mode, loopback_client, make_backend, \
+    queue_limit
 
 MAX_PORT_ID = 9         # cfg.constant.MAX_PORTS - 1 (read at run time where possible)
 STOP_WAIT_S = 0.5       # stop/replace of a UI pipe waits at most this long for the loop to close its backend
@@ -143,6 +144,15 @@ class PipeManager:
                 errs.append(('pipe_be_address', 'pipe_err_addr', ()))
         return errs
 
+    @staticmethod
+    def warnings(cfg: dict) -> list:
+        """ [(field, str_key, args)]: allowed, but the GUI shows it loudly (SECURITY>CORE-3 SOLL-4) """
+        cfg = cfg if isinstance(cfg, dict) else {}
+        out = []
+        if loopback_client(cfg):
+            out.append(('pipe_be_address', 'pipe_warn_loopback', ()))
+        return out
+
     def save(self, cfg: dict, old_key: str = '') -> tuple:
         """ (key, errors). All or nothing: check, then config and run time together.
             'ui' pipes are (re)started; a failed start keeps the old config and starts the old pipe again.
@@ -217,8 +227,8 @@ class PipeManager:
             port_id = int(getattr(getattr(conn, 'own_port', None), 'port_id', -1))
             backend = make_backend(cfg, port_id=port_id, reconnect=reconnect)
             loop = self._get_loop()
-            channel = loop.add(backend, limit=queue_limit(cfg), name=f'{key} {getattr(conn, "uid", "")}',
-                               line_mode=line_mode(cfg))
+            # built now, opened later: the loop gets it in _start_conn_pipes() once the link is accepted
+            channel = Channel(backend, queue_limit(cfg), f'{key} {getattr(conn, "uid", "")}', line_mode(cfg))
         except Exception as ex:
             logger.error(f"Pipe-Manager: pipe on connection {getattr(conn, 'uid', '?')} not built: {ex!r}")
             self._last_error[key] = f'not built: {ex!r}'[:200]
@@ -233,7 +243,29 @@ class PipeManager:
         ok = endpoint.attach(conn)
         if ok:
             logger.info(f"Pipe-Manager: pipe {key} on connection {getattr(conn, 'uid', '?')}")
+            self._start_conn_pipes()        # set on a running link: its backend starts at once
         return bool(ok)
+
+    def _start_conn_pipes(self):
+        """ SECURITY>CORE-3 MUSS-1: a backend of a connected pipe opens only when its link is accepted. The
+            connection object (and its pipe binding) comes with any first frame (XID, RR, I); the allowlist asks
+            at the SABM. Until then nothing reaches the TCP service or the device. """
+        with self._lock:
+            waiting = [cp for cp in self._conns.values() if not cp.started and not cp.closing]
+        for cp in waiting:
+            if not cp.link_up():
+                continue
+            with self._lock:
+                if cp.started or cp.closing:
+                    continue
+                cp.started = True
+            try:
+                self._get_loop().add_channel(cp.channel)
+            except Exception as ex:
+                logger.error(f"Pipe-Manager: backend of pipe {cp.key} not started: {ex!r}")
+                self._last_error[cp.key] = f'not started: {ex!r}'[:200]
+                cp.closing = True
+                cp.endpoint.close('backend not started')
 
     @staticmethod
     def detach_from_conn(conn) -> bool:
@@ -517,6 +549,7 @@ class PipeManager:
                 self._last_error[cp.key] = reason[:200]
             if loop is not None:
                 loop.remove(cp.channel, wait_s=0)       # the loop closes the backend; nothing waits here
+        self._start_conn_pipes()
         with self._lock:
             conns = list(self._conns.values())
         for cp in conns:
