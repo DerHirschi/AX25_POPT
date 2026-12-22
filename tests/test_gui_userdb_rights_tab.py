@@ -80,9 +80,13 @@ class RightsTabTest(unittest.TestCase):
         """ USERDB>RECHTE-2 (3): custom rights with mesh_console (and a name without a check box) -> load ->
         save -> still there; the function rights have a check box with their text """
         from cli.cli_const import CLI_FUNCTION_RIGHTS
-        for right, text in CLI_FUNCTION_RIGHTS.items():
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        for right in CLI_FUNCTION_RIGHTS:
             self.assertIn(right, self.tab._vars_wo)
-            self.assertEqual(self.tab._get_function_name(right), text)
+            # RECHTE-20: the text in the GUI language, like the level editor ('func_right_<key>')
+            self.assertEqual(self.tab._get_function_name(right),
+                             get_strTab('func_right_' + right, POPT_CFG.get_guiCFG_language()))
         self.base.rights = {'no_login': ['QUIT', 'mesh_console'], 'with_login': ['routing_sysop', 'XYZOTHER']}
         self.load(self.base)
         self.assertTrue(self.tab._vars_wo['mesh_console'][0].get())

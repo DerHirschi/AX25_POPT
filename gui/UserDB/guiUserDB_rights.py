@@ -5,6 +5,7 @@ from tkinter import ttk
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
 from core.rights.legacy import no_login_warn_rights
 from fnc.str_fnc import get_strTab
@@ -17,6 +18,21 @@ from UserDB.UserDBmain import USER_DB
 
 # PRP admin and what hangs on it: only for the level 'admin' or own rights (N54, _prp_admin_allowed)
 PRP_ADMIN_ONLY = ('prp_admin', 'prp_log_dl')
+
+def plan_pages(items: list, widths: dict, rows: int, page_width: int, gap: int = 14) -> list:
+    """ KOORDINATION>RECHTE-20: [[column, ...] per page], a column = up to `rows` items in order; a page holds
+    the columns while their widest item (+ gap) sum up to page_width - at least one column per page. """
+    columns = [items[i:i + rows] for i in range(0, len(items), rows)]
+    pages, width = [], 0
+    for column in columns:
+        col_width = max(widths.get(item, 0) for item in column) + gap
+        if not pages or width + col_width > page_width:
+            pages.append([])
+            width = 0
+        pages[-1].append(column)
+        width += col_width
+    return pages
+
 
 class GUI_PRP_Rights(ttk.Frame):
     """
@@ -79,10 +95,9 @@ class GUI_PRP_Rights(ttk.Frame):
         self._notes_state = ('', '', '')      # (inherited, base call, rights shown)
 
         # === Individuelle Rechte === (mit horizontaler Scrollbar)
-        rights_frame = ttk.LabelFrame(main_frame, text=self._getTabStr('individual_rights'))
-        rights_frame.pack(fill="both", expand=True, pady=5, padx=5)
-
-        cmd_tab = ttk.Notebook(rights_frame)
+        # KOORDINATION>RECHTE-20 (fit rule): one notebook - individual rights without / with login as a grid on
+        # pages, and the access (PRP password, System-Web, telnet) on a tab of its own; no scroll bar
+        cmd_tab = ttk.Notebook(main_frame)
         cmd_tab.pack(fill="both", expand=True, pady=5, padx=5)
 
         wo_login_f = ttk.Frame(cmd_tab)
@@ -93,153 +108,15 @@ class GUI_PRP_Rights(ttk.Frame):
         #wo_login_f.pack(fill='both', expand=True)
         #w_login_f.pack(fill='both', expand=True)
 
-        # Canvas + Scrollbar
-        fg, bg = self._get_colorMap()
-
-        # == wo_login
-        canvas_wo = tk.Canvas(wo_login_f, height=10,
-                           bg=bg,
-                           background=bg,
-                           relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                           highlightthickness=0,
-                           )
-        scrollbar = ttk.Scrollbar(wo_login_f, orient="horizontal", command=canvas_wo.xview)
-        canvas_wo.configure(xscrollcommand=scrollbar.set)
-
-        scrollbar.pack(side="bottom", fill="x")
-        canvas_wo.pack(side="top", fill="both", expand=True)
-
-        # Innerer Frame im Canvas (hier kommen die Checkboxes rein)
-        scrollable_frame = ttk.Frame(canvas_wo)
-        canvas_wo.create_window((0, 0), window=scrollable_frame, anchor="nw")
-
-        # Grid für Checkboxes im scrollable_frame
-        row = 0
-        col = 0
-        for func in self._functions:
-            var = tk.BooleanVar()
-            cb = ttk.Checkbutton(scrollable_frame,
-                                 text=self._get_function_name(func),
-                                 variable=var,
-                                 command=lambda :self._on_cmd_select_wo())
-            cb.grid(row=row, column=col, sticky="w", padx=15, pady=4)
-
-            self._vars_wo[func] = var, cb
-
-
-            row += 1
-            if row > 4:  # Mehr Zeilen erlauben → mehr Spalten möglich
-                row = 0
-                col += 1
-
-        # Wichtig: Scrollregion aktualisieren, wenn der Inhalt geladen wird
-        scrollable_frame.update_idletasks()  # Sicherstellen, dass Größe berechnet wird
-        canvas_wo.config(scrollregion=canvas_wo.bbox("all"))
-
-        # Event binden: Wenn sich die Größe des inneren Frames ändert → Scrollregion neu setzen
-        scrollable_frame.bind("<Configure>", lambda e: canvas_wo.configure(scrollregion=canvas_wo.bbox("all")))
-
-        # Optional: Mausrad für horizontales Scrollen (unter Windows/Linux)
-        # --- Mausrad horizontales Scrollen NUR wenn Maus über dem Canvas-Bereich ---
-        def _on_horizontal_scroll(event):
-            # Nur reagieren, wenn Maus über dem Canvas oder scrollable_frame ist
-            if event.widget.winfo_containing(event.x_root, event.y_root) in [canvas_wo, scrollable_frame]:
-                canvas_wo.xview_scroll(-1 * int(event.delta / 120), "units")
-
-        def _on_linux_scroll_up(event):
-            if event.widget.winfo_containing(event.x_root, event.y_root) in [canvas_wo, scrollable_frame]:
-                canvas_wo.xview_scroll(-1, "units")
-
-        def _on_linux_scroll_down(event):
-            if event.widget.winfo_containing(event.x_root, event.y_root) in [canvas_wo, scrollable_frame]:
-                canvas_wo.xview_scroll(1, "units")
-
-        # Plattform-spezifische Bindings – nur lokal auf den Canvas!
-        canvas_wo.bind("<MouseWheel>", _on_horizontal_scroll)  # Windows + macOS (vertikal → horizontal umleiten)
-        canvas_wo.bind("<Button-4>", _on_linux_scroll_up)  # Linux Scroll up
-        canvas_wo.bind("<Button-5>", _on_linux_scroll_down)  # Linux Scroll down
-
-        # Zusätzlich: Falls macOS horizontales Scrollen mit Shift + Rad unterstützt
-        canvas_wo.bind("<Shift-MouseWheel>", _on_horizontal_scroll)
-
-        # Optional: Auch über dem scrollable_frame innen reagieren (falls Maus dort ist)
-        scrollable_frame.bind("<MouseWheel>", _on_horizontal_scroll)
-        scrollable_frame.bind("<Button-4>", _on_linux_scroll_up)
-        scrollable_frame.bind("<Button-5>", _on_linux_scroll_down)
-
-
-        # =========================================================================
-        # == w_login
-        canvas = tk.Canvas(w_login_f, height=10,
-                              bg=bg,
-                              background=bg,
-                              relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                              highlightthickness=0,
-                              )
-        scrollbar_w = ttk.Scrollbar(w_login_f, orient="horizontal", command=canvas.xview)
-        canvas.configure(xscrollcommand=scrollbar_w.set)
-
-        scrollbar_w.pack(side="bottom", fill="x")
-        canvas.pack(side="top", fill="both", expand=True)
-
-        # Innerer Frame im Canvas (hier kommen die Checkboxes rein)
-        scrollable_frame_w = ttk.Frame(canvas)
-        canvas.create_window((0, 0), window=scrollable_frame_w, anchor="nw")
-
-        # Grid für Checkboxes im scrollable_frame_w
-        row = 0
-        col = 0
-        for func in self._functions:
-            var = tk.BooleanVar()
-            cb = ttk.Checkbutton(scrollable_frame_w,
-                                 text=self._get_function_name(func),
-                                 variable=var,
-                                 command=lambda :self._on_cmd_select_w())
-            cb.grid(row=row, column=col, sticky="w", padx=15, pady=4)
-            self._vars_w[func] = var, cb
-
-            row += 1
-            if row > 4:  # Mehr Zeilen erlauben → mehr Spalten möglich
-                row = 0
-                col += 1
-
-        # Wichtig: Scrollregion aktualisieren, wenn der Inhalt geladen wird
-        scrollable_frame_w.update_idletasks()  # Sicherstellen, dass Größe berechnet wird
-        canvas.config(scrollregion=canvas.bbox("all"))
-
-        # Event binden: Wenn sich die Größe des inneren Frames ändert → Scrollregion neu setzen
-        scrollable_frame_w.bind("<Configure>", lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
-
-        # Optional: Mausrad für horizontales Scrollen (unter Windows/Linux)
-        # --- Mausrad horizontales Scrollen NUR wenn Maus über dem Canvas-Bereich ---
-        def _on_horizontal_scroll(event):
-            # Nur reagieren, wenn Maus über dem Canvas oder scrollable_frame_w ist
-            if event.widget.winfo_containing(event.x_root, event.y_root) in [canvas, scrollable_frame_w]:
-                canvas.xview_scroll(-1 * int(event.delta / 120), "units")
-
-        def _on_linux_scroll_up(event):
-            if event.widget.winfo_containing(event.x_root, event.y_root) in [canvas, scrollable_frame_w]:
-                canvas.xview_scroll(-1, "units")
-
-        def _on_linux_scroll_down(event):
-            if event.widget.winfo_containing(event.x_root, event.y_root) in [canvas, scrollable_frame_w]:
-                canvas.xview_scroll(1, "units")
-
-        # Plattform-spezifische Bindings – nur lokal auf den Canvas!
-        canvas.bind("<MouseWheel>", _on_horizontal_scroll)  # Windows + macOS (vertikal → horizontal umleiten)
-        canvas.bind("<Button-4>", _on_linux_scroll_up)  # Linux Scroll up
-        canvas.bind("<Button-5>", _on_linux_scroll_down)  # Linux Scroll down
-
-        # Zusätzlich: Falls macOS horizontales Scrollen mit Shift + Rad unterstützt
-        canvas.bind("<Shift-MouseWheel>", _on_horizontal_scroll)
-
-        # Optional: Auch über dem scrollable_frame_w innen reagieren (falls Maus dort ist)
-        scrollable_frame_w.bind("<MouseWheel>", _on_horizontal_scroll)
-        scrollable_frame_w.bind("<Button-4>", _on_linux_scroll_up)
-        scrollable_frame_w.bind("<Button-5>", _on_linux_scroll_down)
+        # KOORDINATION>RECHTE-20 (fit rule, no scroll bar in a form): the rights as a grid on pages
+        # (CLI commands A-.., functions) instead of one horizontally scrolling row of about 3 000 px
+        self._build_pages(wo_login_f, self._vars_wo, self._on_cmd_select_wo)
+        self._build_pages(w_login_f, self._vars_w, self._on_cmd_select_w)
 
         # === Zugangspasswort === (one row with the System-Web access: the window keeps its height)
-        pw_row = ttk.Frame(main_frame)
+        access_f = ttk.Frame(cmd_tab)
+        cmd_tab.add(access_f, text=self._getTabStr('rights_page_access'))
+        pw_row = ttk.Frame(access_f)
         pw_row.pack(fill="x", pady=5, padx=5)
         pw_frame = ttk.LabelFrame(pw_row, text=self._getTabStr('password_for_prp_login'))
         pw_frame.pack(side="left", fill="y")
@@ -256,11 +133,56 @@ class GUI_PRP_Rights(ttk.Frame):
         self._sysweb_frame.pack(side="left", fill="both", expand=True, padx=(10, 0))
 
         # === Telnet-Zugang (T4.2) ===
-        self._telnet_frame = TelnetAccessFrame(main_frame, self._user_db_gui)
+        self._telnet_frame = TelnetAccessFrame(access_f, self._user_db_gui)
         self._telnet_frame.pack(fill="x", pady=5, padx=5)
 
-    def _get_function_name(self, func_key):
+    # --- KOORDINATION>RECHTE-20: rights grid on pages (no scroll bar) ---
+    PAGE_ROWS = 6           # check buttons per column (the height of the former scroll row)
+    PAGE_WIDTH = 780        # px a page may take (rights tab 871 px in the 1060 px user DB window)
 
+    def _build_pages(self, parent, vars_dict: dict, command):
+        """ Fills vars_dict[func] = (BooleanVar, Checkbutton). The CLI commands (sorted) and then the functions
+        (PRP, function rights) flow in columns of PAGE_ROWS; a new page (sub tab) starts when the next column
+        would make the page wider than PAGE_WIDTH - measured in the GUI language and font of this window. """
+        pages = ttk.Notebook(parent)
+        pages.pack(fill="both", expand=True, padx=2, pady=2)
+        probe = ttk.Checkbutton(pages)
+        widths = {}
+        for func in self._functions:
+            probe.configure(text=self._get_function_name(func))
+            widths[func] = probe.winfo_reqwidth()
+        probe.destroy()
+        # PRP functions and function rights by their own tables (_get_function_name adds every CLI command to
+        # _functions_tab, so that table cannot tell them apart)
+        named = set(PRP_FNC_TAB) | set(CLI_FUNCTION_RIGHTS)
+        cli_cmds = [func for func in self._functions if func not in named]
+        functions = [func for func in self._functions if func in named]
+        for group, items in (('cli', cli_cmds), ('fnc', functions)):
+            layout = plan_pages(items, widths, self.PAGE_ROWS, self.PAGE_WIDTH)
+            for n, columns in enumerate(layout):
+                frame = ttk.Frame(pages)
+                for col, column in enumerate(columns):
+                    for row, func in enumerate(column):
+                        var = tk.BooleanVar()
+                        cb = ttk.Checkbutton(frame, text=self._get_function_name(func), variable=var,
+                                             command=lambda fnc=command: fnc())
+                        cb.grid(row=row, column=col, sticky="w", padx=(4, 10), pady=2)
+                        vars_dict[func] = var, cb
+                funcs = [func for column in columns for func in column]
+                pages.add(frame, text=self._page_title(group, funcs, n, len(layout)))
+
+    def _page_title(self, group: str, funcs: list, n: int, count: int) -> str:
+        if group == 'cli':
+            first, last = funcs[0][:1].upper(), funcs[-1][:1].upper()
+            return f"{self._getTabStr('rights_page_cmds')} {first}–{last}" if first != last else \
+                f"{self._getTabStr('rights_page_cmds')} {first}"
+        title = self._getTabStr('rights_page_functions')
+        return f"{title} {n + 1}/{count}" if count > 1 else title
+
+    def _get_function_name(self, func_key):
+        # function rights with a translated text (string_tab_rights 'func_right_<key>'), like the level editor
+        if func_key in CLI_FUNCTION_RIGHTS and 'func_right_' + func_key in STR_TABLE_RIGHTS:
+            return self._getTabStr('func_right_' + func_key)
         for cmd in CLI_DEF_CMD_ALL:
             if cmd not in self._functions_tab:
                 self._functions_tab[cmd] = f"{cmd}"

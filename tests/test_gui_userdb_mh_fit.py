@@ -155,10 +155,8 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
             win = UserDB(self.rw)
             win._select_entry_fm_key('MD1ABX')
             return win
-        # KNOWN (reported to DEV-Koordination / DEV-Rechte 2026-12-22, file locked by B-0503): the rights tab puts
-        # every command in one row of check buttons in a horizontal scroll canvas, about 3 000 px wide in every
-        # language. Remove 'known' when the tab is rebuilt without the scroll row.
-        self._fit('userdb', make, known='.!gui_prp_rights.')
+        # the rights tab is a grid on pages since KOORDINATION>RECHTE-20 (no scroll row any more)
+        self._fit('userdb', make)
 
     def test_userdb_window_save_blocked(self):
         """ L5: the hint 'not saved' at the top of the window fits as well """

@@ -293,5 +293,66 @@ class RightsTabTest(unittest.TestCase):
         self.assertEqual(too_big, {})
 
 
+class RightsGridTest(unittest.TestCase):
+    """ KOORDINATION>RECHTE-20: the rights without / with login as a grid on pages - no scroll bar, no canvas """
+
+    def test_plan_pages(self):
+        from gui.UserDB.guiUserDB_rights import plan_pages
+        items = ['C%02d' % n for n in range(20)]
+        widths = dict.fromkeys(items, 86)
+        pages = plan_pages(items, widths, rows=6, page_width=300)
+        self.assertEqual([len(page) for page in pages], [3, 1])                  # 3 columns of 100 px a page
+        self.assertEqual([item for page in pages for col in page for item in col], items)     # order kept
+        self.assertTrue(all(len(col) <= 6 for page in pages for col in page))
+        wide = plan_pages(['W1', 'W2'], {'W1': 900, 'W2': 10}, rows=1, page_width=300)
+        self.assertEqual(wide, [[['W1']], [['W2']]])                              # too wide: alone on a page
+        self.assertEqual(plan_pages([], {}, 6, 300), [])
+
+    def test_every_right_once_on_a_page_without_scroll(self):
+        from tkinter import ttk
+        from test_gui_ap9b_windows import _tk_root
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        root = _tk_root()
+        self.addCleanup(root.destroy)
+        tab = tab_mod.GUI_PRP_Rights(root, SimpleNamespace(style_name='default', current_ent=None,
+                                                           get_userDB=lambda: None))
+        root.update_idletasks()
+        for name in ('_vars_wo', '_vars_w'):
+            boxes = getattr(tab, name)
+            self.assertEqual(sorted(boxes), sorted(tab._functions), name)
+            self.assertEqual(len({str(cb) for _var, cb in boxes.values()}), len(tab._functions))
+        found, todo = [], [tab]
+        while todo:
+            widget = todo.pop()
+            found.append(widget.winfo_class())
+            todo.extend(widget.winfo_children())
+        self.assertNotIn('Canvas', found)
+        self.assertNotIn('TScrollbar', found)
+        pages = tab._vars_wo['QUIT'][1].master.master                  # sub tabs of 'without login'
+        titles = [pages.tab(t, 'text') for t in pages.tabs()]
+        functions = [t for t in titles if not t.startswith(tab._getTabStr('rights_page_cmds'))]
+        self.assertTrue(functions and len(functions) < len(titles), titles)
+        page_of = {str(page): pages.tab(page, 'text') for page in pages.tabs()}
+        self.assertIn(page_of[str(tab._vars_wo['routing_sysop'][1].master)], functions)
+        self.assertNotIn(page_of[str(tab._vars_wo['QUIT'][1].master)], functions)
+        notebook = tab._sysweb_frame.master.master.master             # access tab of the rights notebook
+        self.assertIsInstance(notebook, ttk.Notebook)
+        self.assertEqual(len(notebook.tabs()), 3)                     # without login, with login, access
+        self.assertIs(tab._telnet_frame.master, tab._sysweb_frame.master.master)
+
+    def test_function_rights_in_the_gui_language(self):
+        """ like the level editor: the translated 'func_right_' text, not the German one of cli_const """
+        from test_gui_ap9b_windows import _tk_root
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        from cfg.string_tab_rights import STR_TABLE_RIGHTS
+        root = _tk_root()
+        self.addCleanup(root.destroy)
+        with mock.patch.object(tab_mod.POPT_CFG, 'get_guiCFG_language', return_value=1):
+            tab = tab_mod.GUI_PRP_Rights(root, SimpleNamespace(style_name='default', current_ent=None,
+                                                               get_userDB=lambda: None))
+        self.assertEqual(tab._vars_wo['routing_sysop'][1].cget('text'), STR_TABLE_RIGHTS['func_right_routing_sysop'][1])
+        self.assertEqual(tab._vars_w['QUIT'][1].cget('text'), 'QUIT')
+
+
 if __name__ == '__main__':
     unittest.main()

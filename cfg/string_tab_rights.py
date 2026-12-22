@@ -208,6 +208,19 @@ _DE_EN = {
         'Kein gültiges Rufzeichen gewählt.',
         'No valid call selected.',
     ),
+    # ------------------------------------------------------------ rights tab pages (KOORDINATION>RECHTE-20)
+    'rights_page_cmds': (
+        'Befehle',
+        'Commands',
+    ),
+    'rights_page_functions': (
+        'Funktionen',
+        'Functions',
+    ),
+    'rights_page_access': (
+        'Zugang & Passwörter',
+        'Access & passwords',
+    ),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -795,6 +808,40 @@ _TR_RIGHTS = {
         'Не выбран действительный позывной.',
         'Не вибрано дійсний позивний.',
         'Ningún indicativo válido elegido.',
+    ),
+    # ------------------------------------------------------------ rights tab pages (KOORDINATION>RECHTE-20)
+    'rights_page_cmds': (
+        "Commando's",
+        'Commandes',
+        'Příkazy',
+        'Polecenia',
+        'Comandos',
+        'Comandi',
+        'Команды',
+        'Команди',
+        'Comandos',
+    ),
+    'rights_page_functions': (
+        'Functies',
+        'Fonctions',
+        'Funkce',
+        'Funkcje',
+        'Funções',
+        'Funzioni',
+        'Функции',
+        'Функції',
+        'Funciones',
+    ),
+    'rights_page_access': (
+        'Toegang & wachtwoorden',
+        'Accès & mots de passe',
+        'Přístup a hesla',
+        'Dostęp i hasła',
+        'Acesso e senhas',
+        'Accesso e password',
+        'Доступ и пароли',
+        'Доступ і паролі',
+        'Acceso y contraseñas',
     ),
 }
 
