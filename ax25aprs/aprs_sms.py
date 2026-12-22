@@ -118,6 +118,49 @@ class APRSsms:
                 self.aprs_msg_pool['bulletin'] = new
         return status
 
+    # ====================
+    # M5 (route view): extra ways of a message, receive side only - nothing is sent because of them
+    MSG_COPIES_MAX = 7          # + the stored packet itself = 8 routes (aprs_msg_route.ROUTES_MAX)
+    MSG_HEARD_MAX = 8
+
+    @staticmethod
+    def _same_msg(msg: dict, pack: dict) -> bool:
+        return (msg.get('from', '') == pack.get('from', '') and msg.get('addresse', '') == pack.get('addresse', '')
+                and msg.get('message_text', '') == pack.get('message_text', '')
+                and str(msg.get('msgNo', '') or '') == str(pack.get('msgNo', '') or ''))
+
+    def _note_copy(self, pack: dict) -> bool:
+        """ a duplicate of a stored message: keep its way (path, via, port, time) for the route view """
+        copy = {'path': list(pack.get('path', []) or []), 'via': pack.get('via', '') or '',
+                'port_id': str(pack.get('port_id', '') or ''), 'rx_time': pack.get('rx_time')}
+        with self._pool_lock:
+            for msg in reversed(self.aprs_msg_pool['message']):
+                if not self._same_msg(msg, pack):
+                    continue
+                ways = [(list(msg.get('path', []) or []), str(msg.get('port_id', '')))]
+                ways += [(c.get('path', []), c.get('port_id', '')) for c in msg.get('copies', [])]
+                if (copy['path'], copy['port_id']) in ways or len(msg.get('copies', [])) >= self.MSG_COPIES_MAX:
+                    return False
+                msg['copies'] = list(msg.get('copies', [])) + [copy]
+                return True
+        return False
+
+    def _note_own_echo(self, pack: dict) -> bool:
+        """ our own message heard back: remember the digis it went over (route view: planned hop -> used);
+        -> False if it is not one of our stored messages (then it is handled like before) """
+        used = [p.rstrip('*').upper() for p in (pack.get('path', []) or []) if str(p).endswith('*')]
+        with self._pool_lock:
+            for msg in reversed(self.aprs_msg_pool['message']):
+                if not self._same_msg(msg, pack):
+                    continue
+                heard = list(msg.get('heard', []))
+                for call in used:
+                    if call not in heard and len(heard) < self.MSG_HEARD_MAX:
+                        heard.append(call)
+                msg['heard'] = heard
+                return True
+        return False
+
     def _set_ack_state(self, pack: dict, state: str):
         """ E2: our sent message (from = pack addresse, to = pack from, msgNo) gets 'ack' or 'rej';
         -> copy of the message or None """
@@ -212,12 +255,17 @@ class APRSsms:
             reply_ack = reply_ack or fb_reply
         if 'message_text' in aprs_pack:
             if fmt == 'message':
-                to_us = aprs_pack.get('addresse', '') in POPT_CFG.get_stat_CFG_keys()
+                own_calls = POPT_CFG.get_stat_CFG_keys()
+                to_us = aprs_pack.get('addresse', '') in own_calls
+                if aprs_pack.get('from', '') in own_calls and not to_us and self._note_own_echo(aprs_pack):
+                    return              # M5: our own message heard back via a digi - only the route is noted
                 if not self._is_rx_duplicate(aprs_pack):
                     self._pool_add('message', aprs_pack)
                     self._aprs_msg_sys_new_msg(dict(aprs_pack))
                     if to_us:
                         self._count('msg:rx')
+                else:
+                    self._note_copy(aprs_pack)      # M5: another way of the same message (RF/IS, other digi)
                 if to_us and aprs_pack.get('msgNo', None) is not None and reply_ack_field(aprs_pack.get('raw', '')):
                     self._note_reply_ack_peer(aprs_pack)
                 if to_us and aprs_pack.get('msgNo', None) is not None:
