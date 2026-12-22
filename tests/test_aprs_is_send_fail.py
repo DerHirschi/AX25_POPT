@@ -86,5 +86,45 @@ class TestLateConsumerEnd(_Base):
         new.close()
 
 
+class TestOutageLog(unittest.TestCase):
+    """ 3. During a long network failure the watchdog tries every minute: ours and aprslib's warning/error
+    lines at most every 10 min (before: 1440 ERROR lines a day). Retries and their times are unchanged. """
+    def setUp(self):
+        self.store = CfgStore()
+        self.store.ais.update(ais_call='MD9OWN', ais_pass='12345', ais_host=('192.0.2.1', 10093), ais_active=True)
+        self._p = aprs_cfg_patch(self.store)
+        self._p.__enter__()
+        self.addCleanup(self._p.__exit__, None, None, None)
+        self.main, _ = make_aprs_main(FakeHandler(stat_calls={0: ['MD9OWN']}))
+        self.main._ais_active = True
+
+    def test_failed_logins_logged_once(self):
+        import aprslib
+        with mock.patch('ax25aprs.aprs_is_override.APRS_IS.connect',
+                        side_effect=aprslib.ConnectionError('refused')) as connect:
+            with self.assertLogs('PoPT', level='ERROR') as logs:
+                for _ in range(10):
+                    self.assertFalse(self.main._login())
+        self.assertEqual(connect.call_count, 10)            # every try still made
+        lines = [r for r in logs.output if 'Connecting to APRS-Server failed' in r]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual([k for _t, k in self.main.ais_events()].count('ais_connect_fail'), 10)
+
+    def test_watchdog_warning_once(self):
+        self.main._port_handler.init_aprs_ais = mock.Mock(return_value=True)
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            for _ in range(5):
+                self.main._watchdog_task(run_now=True)
+        self.assertEqual(self.main._port_handler.init_aprs_ais.call_count, 5)    # every reconnect still made
+        self.assertEqual(len([r for r in logs.output if 'No APRS-Server activity' in r]), 1)
+
+    def test_aprslib_lines_throttled(self):
+        import logging
+        rec = logging.LogRecord('aprslib.inet.IS', logging.ERROR, __file__, 1, 'Socket error: refused', None, None)
+        self.assertEqual([self.main._ais_log_filter(rec) for _ in range(5)], [True, False, False, False, False])
+        info = logging.LogRecord('aprslib.inet.IS', logging.INFO, __file__, 1, 'Attempting connection', None, None)
+        self.assertTrue(all(self.main._ais_log_filter(info) for _ in range(3)))
+
+
 if __name__ == '__main__':
     unittest.main()

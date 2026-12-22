@@ -6,7 +6,9 @@ from types import MappingProxyType
 
 import aprslib
 from cfg.logger_config import logger
-from cfg.log_helpers import mask_host
+import logging
+
+from cfg.log_helpers import Throttle, log_throttled, mask_host
 from datetime import datetime
 
 from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
@@ -31,6 +33,7 @@ from .aprs_wx import APRSwx
 
 
 AIS_EVENTS_MAX = 200
+AIS_LOG_THROTTLE_SEC = 600.0     # same APRS-IS warning/error line at most every 10 min
 AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog')
 
 
@@ -82,6 +85,9 @@ class APRSmain(object):
         """ Loop Control """
         self.loop_is_running            = False
         self._consumer_ais              = None      # connection the running consumer reads (Fehlerjagd r42)
+        # Fehlerjagd r42: during a long network failure the watchdog tries every minute - the same warning
+        # and error lines (ours and aprslib's) at most every 10 min, with the count of the suppressed ones
+        self._ais_log_throttle          = Throttle(AIS_LOG_THROTTLE_SEC)
         self._ais_closing               = False     # own close(): socket errors that follow are expected
         self._ais_stopped               = False     # final close (PoPT end): no new login
         self._login_running             = False     # the thread ais_rx_task is logging in
@@ -231,7 +237,8 @@ class APRSmain(object):
                 logger.debug(f"APRS-IS: login ended by close: {ex!r}")
             else:
                 kind = 'Login Error' if isinstance(ex, aprslib.LoginError) else 'Connection Error'
-                logger.error(f"APRS-IS: Connecting to APRS-Server failed! {kind} !")
+                log_throttled(logger, logging.ERROR, ('ais_login', kind),
+                              f"APRS-IS: Connecting to APRS-Server failed! {kind} !", throttle=self._ais_log_throttle)
                 self._ais_event('ais_login_fail' if isinstance(ex, aprslib.LoginError) else 'ais_connect_fail')
             self._ais = None
             return False
@@ -261,7 +268,8 @@ class APRSmain(object):
         if self._login_running:                 # a login is on its way (thread ais_rx_task)
             self._watchdog_reset()
             return
-        logger.warning("APRS-IS: Watchdog: No APRS-Server activity detected! ")
+        log_throttled(logger, logging.WARNING, 'ais_watchdog', "APRS-IS: Watchdog: No APRS-Server activity detected!",
+                      throttle=self._ais_log_throttle)
         self._ais_event('ais_watchdog')
         if self.loop_is_running:
             logger.warning("APRS-IS: Watchdog: Try to close old connection!")
@@ -457,8 +465,13 @@ class APRSmain(object):
         return True
 
     def _ais_log_filter(self, record):
-        """ Filter on the aprslib logger: drops its socket errors while we close the connection. """
-        return not self._ais_closing
+        """ Filter on the aprslib logger: drops its socket errors while we close the connection; its warnings
+        and errors otherwise at most every AIS_LOG_THROTTLE_SEC per text (watchdog retries every minute) """
+        if self._ais_closing:
+            return False
+        if record.levelno < logging.WARNING:
+            return True
+        return self._ais_log_throttle.allow(('aprslib', record.getMessage()[:120]))[0]
 
     def ais_close(self):
         """ Final close (PoPT end): no new login afterwards; a login still running ends at once
