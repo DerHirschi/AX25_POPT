@@ -319,6 +319,16 @@ class TestUaFinalIsPoll(unittest.TestCase):
         self.assertEqual(self._answer('DISC', True, state=5), [('UA', True)])
         self.assertEqual(self._answer('SABM', False, state=5), [('UA', False)])     # link reset by the peer
 
+    def test_monitor_text_shows_the_f_bit(self):
+        """ monitor and log show the F bit that goes out (Plan-Protokoll R41 SOLL: 'UA+' with F = 0 before) """
+        link = _Link()
+        self.addCleanup(link.stop)
+        link.c.send_UA(False)
+        link.c.send_UA(True)
+        self.assertEqual([f.ctl_byte.mon_str for f in link.c.tx_buf_ctl], ['UA-', 'UA+'])
+        link.c.send_XID(cmd=True, pf=False)
+        self.assertNotIn('UA', link.c.tx_buf_2send[-1].ctl_byte.mon_str)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -824,7 +824,6 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.cmd = bool(cmd)
         new_axFrame.ctl_byte.pf = bool(pf)
-        new_axFrame.ctl_byte.mon_str = 'UA' + bl2str(bool(pf))
         new_axFrame.ctl_byte.XIDcByte()
         new_axFrame.payload = self._xid_info(modulo)
         if cmd:
@@ -2385,6 +2384,7 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.UAcByte()
         new_axFrame.ctl_byte.pf = bool(pf)
+        new_axFrame.ctl_byte.mon_str = 'UA' + bl2str(bool(pf))    # monitor/log: UAcByte() set 'UA+'
         self.tx_buf_ctl.append(new_axFrame)
         self.set_T3()
 
