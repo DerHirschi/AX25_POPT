@@ -78,11 +78,6 @@ def check_prp(state) -> list:
     return [('prp_pw', 'wz_err_ac_prp', (error,))] if error else []
 
 
-def tn_needs_password(state, info) -> bool:
-    """ A new password is needed for mode 'password' when none is stored yet or one is typed. """
-    return state.get('tn') == 'password' and (not info.get('tn_pw_set') or bool(state.get('tn_pw')))
-
-
 def check_telnet(state, info) -> list:
     from ax25.ax25_ports.telnet.telnet_auth import check_password_rules
     if state.get('tn') != 'password':
