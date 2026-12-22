@@ -1293,7 +1293,10 @@ class BBS:
         msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
         if not msg_fm_db:
             raise ValueError(f'MID {mid} not in the out table')
-        self._db.bbs_insert_msg_fm_fwd(msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid))
+        built = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
+        if not built.get('bid_mid'):
+            raise ValueError(f'MID {mid}: no BID (BID table)')
+        self._db.bbs_insert_msg_fm_fwd(msg_struc=built)
         BBS_LOG.info(self._logTag + f'Local system PN to {call}: {topic[:79]} (MID {mid})')
         return mid
 
@@ -1446,6 +1449,9 @@ class BBS:
 
         bid         = new_msg.get('bid_mid', '')
         msg_typ     = new_msg.get('message_type', '')
+        if not bid:
+            BBS_LOG.error(log_tag + f'Msg: {mid} - no BID (BID table), not stored for forward')
+            return None
 
         BBS_LOG.info( log_tag + f"Msg: {mid} - BID: {bid} - Typ: {msg_typ} - Flag: {new_msg.get('flag', '')}")
         BBS_LOG.debug(log_tag + f"Msg: {mid} - Header: {new_msg.get('header', '')}")
