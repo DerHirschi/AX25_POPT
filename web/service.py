@@ -59,6 +59,10 @@ def _is_loopback(host) -> bool:
         return False
 
 
+# C5: (config key of an area, audit action prefix) - action e.g. 'area_on', 'plain_off' with detail area
+AUDIT_SWITCHES = (('enabled', 'area'), ('allow_plain', 'plain'))
+
+
 def _area_cfg(cfg: dict, area: str) -> dict:
     raw = cfg.get(area) if isinstance(cfg, dict) else None
     return raw if isinstance(raw, dict) else {}
@@ -69,8 +73,9 @@ class WebService:
     accounts/facade/notify/get_bbs/sys_accounts: injected in tests (None = the real ones). """
 
     def __init__(self, popt_core=None, get_cfg=None, accounts=None, facade=None, notify=None,
-                 listener_factory=None, get_bbs=None, sys_accounts=None):
+                 listener_factory=None, get_bbs=None, sys_accounts=None, get_security=None):
         self.popt_core = popt_core
+        self._get_security = get_security       # tests; else core.security.get_security (C5 audit)
         self._sys_accounts = sys_accounts
         self._get_cfg = get_cfg or _config_web_cfg
         self._accounts = accounts
@@ -255,6 +260,7 @@ class WebService:
         running (their sessions stay). -> like start() """
         with self._lock:
             new = self._get_cfg() or {}
+            self._audit_switches(self._cfg, new)
             for area in AREAS:
                 if _area_cfg(new, area) != _area_cfg(self._cfg, area):
                     self._stop_area(area)
@@ -264,6 +270,24 @@ class WebService:
                 if area not in self.listeners:
                     self._start_area(area)
             return dict(self.problems)
+
+    def _audit_switches(self, old: dict, new: dict):
+        """ C5 (SECURITY>WEB-16): switching an area on/off and allow_plain (web_plain) goes into the security
+        audit, as DEV-Converse does. The switch holds anyway; a failing audit is one throttled ERROR line. """
+        for area in AREAS:
+            before, after = _area_cfg(old, area), _area_cfg(new, area)
+            for key, name in AUDIT_SWITCHES:
+                was, now = before.get(key) is True, after.get(key) is True
+                if was == now:
+                    continue
+                try:
+                    get_security = self._get_security
+                    if get_security is None:
+                        from core.security import get_security
+                    get_security().audit('web', f'{name}_{"on" if now else "off"}', area=area)
+                except Exception as ex:     # noqa: BLE001 - the switch holds; the audit is best effort
+                    log_throttled(logger, logging.ERROR, ('web_audit', 'switch', ex.__class__.__name__),
+                                  f'Web: switch {name} of area {area} not audited ({ex.__class__.__name__})')
 
     def status(self) -> dict:
         """ For the GUI and the sysop: per area running, address, sessions, problem; for the system schema

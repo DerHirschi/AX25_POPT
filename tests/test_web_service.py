@@ -84,6 +84,39 @@ class TestWebService(unittest.TestCase):
         self.assertEqual(svc.apply()['bbs'], 'off')
         self.assertEqual(svc.listeners, {})
 
+    def test_switches_into_the_security_audit(self):
+        """ C5 (SECURITY>WEB-16): area on/off and allow_plain into the audit, once per change, no secrets """
+        audits = []
+        sec = SimpleNamespace(audit=lambda *a, **k: audits.append((a, k)))
+        cfg = Cfg()
+        svc = self.make(cfg, get_security=lambda: sec)
+        svc.start()
+        cfg.value = {'sys': {'enabled': True, 'host': LOCAL}}
+        svc.apply()
+        svc.apply()                                                  # unchanged: nothing new
+        cfg.value = {'sys': {'enabled': True, 'host': LOCAL, 'allow_plain': True}, 'bbs': {'enabled': False}}
+        svc.apply()
+        cfg.value = {}
+        svc.apply()
+        self.assertEqual(audits, [(('web', 'area_on'), {'area': 'sys'}), (('web', 'plain_on'), {'area': 'sys'}),
+                                  (('web', 'area_off'), {'area': 'sys'}), (('web', 'plain_off'), {'area': 'sys'})])
+
+    def test_audit_throws_switch_holds(self):
+        """ B-0318: a throwing audit -> one ERROR line, the area is switched anyway """
+        class AuditBoom(Exception):
+            pass
+
+        def boom(*a, **k):
+            raise AuditBoom()
+        cfg = Cfg()
+        svc = self.make(cfg, get_security=lambda: SimpleNamespace(audit=boom))
+        svc.start()
+        cfg.value = {'bbs': {'enabled': True, 'host': LOCAL}}
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            svc.apply()
+        self.assertIn('not audited (AuditBoom)', '\n'.join(logs.output))
+        self.assertIn('bbs', svc.listeners)
+
     def test_registration_switches_from_config(self):
         svc = self.make(Cfg(bbs={'enabled': True, 'host': LOCAL, 'reg_radio': False, 'reg_approve': False}))
         svc.start()
