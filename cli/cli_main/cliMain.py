@@ -269,7 +269,6 @@ class DefaultCLI(object):
         self._c_text                = self.load_station_text('ctx')
         self._port_handler          = connection.own_port.popt_handler
         # self.channel_index = self._connection.ch_index
-        # self._gui                   = self._port_handler.get_gui()
 
         self._my_call_str           = self._connection.my_call_str
         self._to_call_str           = self._connection.to_call_str
@@ -554,12 +553,7 @@ class DefaultCLI(object):
         if not self._StateManager.set_state_index(state):
             logger.warning(self._logTag + f"Can't change CLI State to {state}")
 
-
     ########################################################
-    @property
-    def _gui(self):
-        return self._port_handler.get_gui()
-
     @property
     def _prp(self):
         if hasattr(self._connection, 'prp'):
@@ -1291,8 +1285,10 @@ class DefaultCLI(object):
 
     # GUI
     def _gui_channel_status_change(self):
-        if hasattr(self._gui, 'on_channel_status_change'):
-            self._gui.on_channel_status_change()
+        """ S1 U5: the core never calls the GUI; the user interface hears 'channel_changed' (core/ui_port) """
+        events = getattr(self._port_handler, 'ui_events', None)
+        if events is not None:
+            events.publish('channel_changed', what='channel')
 
     #########################################################
     # CMD exec
