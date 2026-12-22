@@ -46,17 +46,30 @@ class NetRomL3:
         return self._send_i(peer, frame)
 
     def _send_i(self, peer, frame: bytes) -> bool:
+        """Queue one L3 frame on the link to peer. True when it is queued (on an N- link on demand:
+        waiting for the link), False when it is dropped (no link, wait queue full, refused by L2)."""
         conn = peer.conn
         if conn is None or not peer.is_up:
             if peer.on_demand and peer.enabled:
                 # THENETMOD toneig(): no link -> connbr(), the frame waits in the new link
-                if len(peer.demand_queue) < DEMAND_QUEUE_MAX:
+                queued = len(peer.demand_queue) < DEMAND_QUEUE_MAX
+                if queued:
                     peer.demand_queue.append(bytes(frame))
+                else:
+                    self.e.stat('l3_demand_dropped')
+                    log_throttled(logger, logging.WARNING, ('netrom_demand_full', peer.call),
+                                  f'NetRom L3: {peer.call} link on demand not up yet, wait queue full '
+                                  f'({DEMAND_QUEUE_MAX} frames), frame dropped')
                 self.e.links.connect_on_demand(peer)
-                return True
+                return queued
             return False
         peer.l3_activity = time.time()
-        count_l3_enqueue(peer, conn, lambda: conn.send_l3_frame(frame, 0xCF))
+        if not count_l3_enqueue(peer, conn, lambda: conn.send_l3_frame(frame, 0xCF)):
+            # empty frame or larger than the PID 0x08 segments can carry: never on the link
+            self.e.stat('l3_tx_refused')
+            log_throttled(logger, logging.ERROR, ('netrom_tx_refused', peer.call),
+                          f'NetRom L3: {peer.call} L3 frame of {len(frame)} bytes refused by the link, dropped')
+            return False
         peer.stats['tx_frames'] += 1
         peer.stats['tx_bytes'] += len(frame)
         self.e.trace('TX', peer, frame)
@@ -69,7 +82,10 @@ class NetRomL3:
             return True
         try:
             return (int(getattr(conn, 'l3_tx_queue_len', 0)) + len(getattr(conn, 'tx_buf_unACK', {}))) > limit
-        except Exception:
+        except Exception as ex:
+            # a connection object without these counters: count it as free (never blocks routing traffic)
+            log_throttled(logger, logging.DEBUG, ('netrom_congested', peer.call),
+                          f'NetRom L3: {peer.call} queue length unreadable ({ex!r}), taken as free')
             return False
 
     def propagate_node_update(self, call: str):

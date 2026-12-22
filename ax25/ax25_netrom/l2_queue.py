@@ -26,6 +26,8 @@ def count_l3_enqueue(peer, conn, send):
     bytes becomes several (PID 0x08 segments); without the query it counts as one."""
     before = l2_queue(peer) if getattr(peer, 'conn', None) is conn else 0
     result = send()
+    if not result:
+        return result           # nothing queued: nothing to count
     after = l2_queue(peer) if getattr(peer, 'conn', None) is conn else 0
     added = after - before if after > before else 1
     try:
