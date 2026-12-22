@@ -76,12 +76,17 @@ class PageFitTest(unittest.TestCase):
             top.update()
         return top, page
 
-    def misfits(self, page_cls, owner=None) -> list:
-        """ [(room width, tab path, (where, dx, dy))] of every cut or form scroll bar in both rooms """
+    def misfits(self, page_cls, owner=None, prepare=None) -> list:
+        """ [(room width, tab path, (where, dx, dy))] of every cut or form scroll bar in both rooms;
+        prepare(page) may fill the page first (warnings shown, long state texts) """
         from gui.gui_classes import guiCL_fit
         rows = []
         for width, height in ROOMS:
-            top, _page = self.build(page_cls, width, height, owner)
+            top, page = self.build(page_cls, width, height, owner)
+            if prepare is not None:
+                prepare(page)
+                for _ in range(2):
+                    top.update()
             for path in guiCL_fit.each_tab(top):
                 rows += [(width, path, row) for row in guiCL_fit.overflow(top)]
                 rows += [(width, path, ('scroll',) + r[1:]) for r in guiCL_fit.form_scrolls(top)
@@ -89,15 +94,15 @@ class PageFitTest(unittest.TestCase):
             top.destroy()
         return rows
 
-    def assertFits(self, page_cls, owner=None):
-        self.assertEqual(self.misfits(page_cls, owner), [])
+    def assertFits(self, page_cls, owner=None, prepare=None):
+        self.assertEqual(self.misfits(page_cls, owner, prepare), [])
 
-    def assertFitsWiderFonts(self, page_cls, owner=None, factor=1.1):
+    def assertFitsWiderFonts(self, page_cls, owner=None, factor=1.1, prepare=None):
         from gui.gui_classes import guiCL_fit
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         try:
             guiCL_fit.scale_fonts(self.root, factor)
-            self.assertEqual(self.misfits(page_cls, owner), [])
+            self.assertEqual(self.misfits(page_cls, owner, prepare), [])
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)

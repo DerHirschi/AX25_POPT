@@ -18,7 +18,10 @@ from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 
 ENTRY_WIDTH = {'host': 22, 'path': 28, 'list': 28, 'int': 8, 'float': 8, 'str': 22}
-WRAP = 560
+WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (user 22.12.)
+# BBS web: what the web page offers, on an inner tab of its own, so the connection fits at 1280x720 with 10 %
+# wider fonts and the plain text warning shown (user 22.12., settings without scroll bars)
+FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_bulletins', 'map_tiles')
 APPLY_POLL_MS = 100              # check of the apply worker (WEB-8)
 
 
@@ -34,6 +37,7 @@ class WebSettings(SettingsTab):
         self._apply_gen = 0             # newest save; an older apply result is not shown
         self._widgets = {area: {} for area in AREAS}
         self._tooltips = []
+        self._inner_tabs = {}           # area -> inner notebook (BBS web: connection, functions)
 
         areas = ttk.Notebook(self)
         areas.pack(fill='both', expand=True, padx=10, pady=(10, 4))
@@ -52,17 +56,34 @@ class WebSettings(SettingsTab):
 
     # ------------------------------------------------------------------ build
     def _build_area(self, parent, area):
-        """ One sub-tab: left connection and TLS (with the hints), right the limits. """
-        page = ttk.Frame(parent, padding=(6, 6))
+        """ One sub-tab: left connection and TLS (with the hints), right the limits. BBS web: the functions of the
+        web page on an inner tab of their own (user 22.12., settings without scroll bars). """
+        has_funcs = any(f['key'] in FUNC_KEYS for f in wm.fields(area))
+        outer = page = ttk.Frame(parent, padding=(6, 6))
+        funcs = None
+        if has_funcs:
+            inner = ttk.Notebook(outer)
+            inner.pack(fill='both', expand=True)
+            page = ttk.Frame(inner, padding=(6, 6))
+            funcs = ttk.Frame(inner, padding=(10, 8))
+            funcs.columnconfigure(1, weight=1)
+            inner.add(page, text=f' {self._get("web_grp_conn")} ')
+            inner.add(funcs, text=f' {self._get("web_grp_funcs")} ')
+            self._inner_tabs[area] = inner
         page.columnconfigure(0, weight=3, uniform='web')
         page.columnconfigure(1, weight=2, uniform='web')
         conn = ttk.LabelFrame(page, text=self._get('web_grp_conn'), padding=(10, 6))
         conn.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
         limits = ttk.LabelFrame(page, text=self._get('web_grp_limits'), padding=(10, 6))
         limits.grid(row=0, column=1, sticky='nsew')
-        rows = {id(conn): 0, id(limits): 0}
+        rows = {id(conn): 0, id(limits): 0, id(funcs): 0}
         for field in wm.fields(area):
-            frame = limits if field['type'] in ('int', 'float') and field['key'] != 'port' else conn
+            if field['key'] in FUNC_KEYS:
+                frame = funcs
+            elif field['type'] in ('int', 'float') and field['key'] != 'port':
+                frame = limits
+            else:
+                frame = conn
             rows[id(frame)] = self._build_field(frame, area, field, rows[id(frame)])
         start = ttk.Label(conn, wraplength=WRAP, justify='left')
         start.grid(row=rows[id(conn)], column=0, columnspan=3, sticky='w', pady=(8, 0))
@@ -70,7 +91,7 @@ class WebSettings(SettingsTab):
         run = ttk.Label(conn, wraplength=WRAP, justify='left')     # what the server really does (WEB-7)
         run.grid(row=rows[id(conn)] + 1, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self._run_labels[area] = run
-        return page
+        return outer
 
     def _build_field(self, frame, area, field, row) -> int:
         """ Label and widget of one schema field in row; returns the next free row. """
