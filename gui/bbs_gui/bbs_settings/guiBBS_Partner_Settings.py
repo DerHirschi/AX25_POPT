@@ -190,18 +190,20 @@ class BBSPartnerSettings(SettingsTab):
         conn = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_conn'), padding=(8, 4))
         conn.grid(row=1, column=0, sticky='nsew', padx=(0, 6), pady=(0, 6))
         conn.columnconfigure(1, weight=1)
-        row = self._entry(conn, 0, 'regio', 'bbs_lbl_regio', width=18)
+        # R42 (DEV-GUI-2, PT/IT/RU/UA/ES +10 % on pi1/vps 15-39 px too wide): start widths 13, every field grows
+        # with the column; the two columns are uniform, so this group set the width of the whole editor
+        row = self._entry(conn, 0, 'regio', 'bbs_lbl_regio', width=13, grow=True)
         ttk.Label(conn, text=self._label('bbs_lbl_port')).grid(row=row, column=0, sticky='w', pady=2)
         self._port_choice = {self._port_text(pid): str(pid) for pid in sorted(self._ports)}
         var = tk.StringVar(self)
-        combo = ttk.Combobox(conn, textvariable=var, values=list(self._port_choice), state='readonly', width=16)
-        combo.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=2)
+        combo = ttk.Combobox(conn, textvariable=var, values=list(self._port_choice), state='readonly', width=13)
+        combo.grid(row=row, column=1, sticky='we', padx=(6, 0), pady=2)
         combo.bind('<<ComboboxSelected>>', lambda _e: self._update_states())
         self._vars['port_id'], self._widgets['port_id'] = var, combo
         self._tip(combo, 'port_id')
         # +10 % fonts (DEV-GUI GUI>MULTICAST-11): smaller start width, the long fields grow with the column
-        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=18, grow=True)
-        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=18, tip='axip_add', grow=True)
+        row = self._entry(conn, row + 1, 'via_calls', 'bbs_lbl_via_calls', width=13, grow=True)
+        row = self._entry(conn, row, 'axip_host', 'bbs_lbl_axip_host', width=13, tip='axip_add', grow=True)
         self._entry(conn, row, 'axip_port', 'bbs_lbl_axip_port', width=7, tip='axip_add')
 
         times = ttk.LabelFrame(ed, text=self._get('bbs_p_grp_times'), padding=(8, 4))
@@ -233,10 +235,11 @@ class BBSPartnerSettings(SettingsTab):
             .grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 6))
         dialogs = ttk.Frame(fwd)
         dialogs.grid(row=row + 1, column=0, columnspan=2, sticky='w')
+        # R42 (DEV-GUI-2): one below the other - side by side they made the forward group 320-330 px in IT/RU
         self._btn_sched = ttk.Button(dialogs, text=self._get('bbs_p_schedule'), command=self._open_schedule)
-        self._btn_sched.pack(side=tk.LEFT, padx=(0, 6))
+        self._btn_sched.grid(row=0, column=0, sticky='w', pady=(0, 4))
         self._btn_script = ttk.Button(dialogs, text=self._get('bbs_p_conn_script'), command=self._open_script)
-        self._btn_script.pack(side=tk.LEFT)
+        self._btn_script.grid(row=1, column=0, sticky='w')
 
         self._err_label = ttk.Label(ed, justify='left', wraplength=700)
         self._err_label.grid(row=4, column=0, columnspan=2, sticky='w', pady=(6, 0))
