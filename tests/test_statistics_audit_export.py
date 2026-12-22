@@ -157,6 +157,36 @@ class TestFileExport(unittest.TestCase):
         self.assertLessEqual(os.path.getsize(self.path), 16 * 1024)
         self.assertIn('MD0399', self.read()[-1])
 
+    def test_locked_file_rotation_keeps_every_line(self):
+        """ LOGS>STATISTIK-6: Windows keeps a file open by an editor/scanner -> os.replace PermissionError(13).
+        Every block must still be in the file; the rotation is tried again only after ROTATE_RETRY_S. """
+        hub = FakeHub()
+        exp = self.export(hub, max_kb=16, backups=2)
+        calls = []
+
+        def locked(*_args):
+            calls.append(1)
+            raise PermissionError(13, 'locked')
+        with mock.patch('core.statistics.audit_export.os.replace', side_effect=locked):
+            for i in range(400):
+                hub.list.append(('bbs', ev(HOUR + 100 + i, entity=f'MD{i:04d}')))
+                self.now[0] = HOUR + 101 + i
+                exp.tick()
+        lines = self.read()
+        self.assertEqual(len(lines), 400)                               # nothing lost
+        self.assertIn('MD0000', lines[0])
+        self.assertIn('MD0399', lines[-1])
+        self.assertEqual(len(calls), 1)                                 # no new try within ROTATE_RETRY_S
+        self.assertEqual(exp.errors, 1)
+        exp._rotate_retry_at = 0.0                                      # retry due, file free again
+        hub.list.append(('bbs', ev(HOUR + 600, entity='MD9999')))
+        self.now[0] = HOUR + 601
+        exp.tick()
+        self.assertTrue(os.path.exists(self.path + '.1'))
+        new = self.read()
+        self.assertEqual(len(new), 1)
+        self.assertIn('MD9999', new[0])
+
     def test_write_error_counted_not_raised(self):
         exp = self.export(FakeHub([('bbs', ev(HOUR + 100))]))
         with mock.patch('core.statistics.audit_export.open_private', side_effect=PermissionError('no rights')):

@@ -546,6 +546,9 @@ Datei data/logs/audit_export.log (UTF-8), rotierend:
   gemerkt). Ereignisse, die je Stunde zählen (Zeit genau auf der vollen
   Stunde), werden erst nach Ablauf der Stunde geschrieben, damit die Zahl
   endgültig ist. Alte Stunden vor dem Start werden nicht nachgeschrieben.
+  Scheitert die Rotation (Windows: Datei von Editor/Virenscanner offen,
+  PermissionError), wird trotzdem angehängt und die Rotation erst nach
+  ROTATE_RETRY_S (60 s) wieder versucht; kein Block geht verloren.
   Schreibfehler (Platte voll, keine Rechte) werden gezählt (errors), nie
   geworfen und nicht geloggt; sonst käme die Zeile über den Ring zurück.
 
