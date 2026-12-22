@@ -39,7 +39,7 @@ from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlis
     join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
-from bbs.bbs_mail_import import get_mail_import
+from bbs.bbs_mail_import import take_mail_import
 from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
@@ -1700,7 +1700,12 @@ class BBS:
 
     def _mail_import_task(self):
         log_tag   = self._logTag + 'Mail Import Task> '
-        new_mails = get_mail_import()
+        new_mails, bad_file = take_mail_import()
+        if bad_file:
+            # L28: the file is kept, nothing of it imported; the sysop has to fix and put it back
+            self.send_sysop_msg('IMPORT ERROR', "*** Mail import: format error, nothing imported ***\r"
+                                                f"File kept: {bad_file}\r"
+                                                "Every mail needs SP/SB line, subject, text and /EX.\r")
         for mail in new_mails:
             mail['sender_bbs'] = self._pms_cfg.get('user', '') + f".{self._pms_cfg.get('regio', '')}"
 
