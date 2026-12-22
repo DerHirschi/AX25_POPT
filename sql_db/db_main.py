@@ -22,7 +22,7 @@ from sql_db.db_net_inventory import NetInventoryDBMixin, net_group_indexes, net_
 from sql_db.db_peer_params import PeerParamsDBMixin, peer_params_group_indexes, peer_params_tables
 from sql_db.db_bbs_hold import HOLD_REASON_MAX, BbsHoldMixin
 from sql_db.db_size import DbSizeMixin
-from sql_db.db_statistic import SCHEMA_TABLES, StatisticDBMixin, stat_tables
+from sql_db.db_statistic import SCHEMA_TABLES, STAT_TX_COLS, StatisticDBMixin, stat_tables
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
     SQLITE_BBS_TABLES, USERDB_TABLES, SQLITE_USERDB_TABLES, APRS_TABLES, SQLITE_APRS_TABLES, PORT_STATISTIK_TAB, \
@@ -229,6 +229,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                         # Expected after an update; a failing CREATE is logged as ERROR by the query layer
                         logger.info(self._logTag + f"Table {tab} missing, creating it")
                         self.create_db_tables(tables[tab])
+                if group == 'port_stat':
+                    self._stat_migrate()            # S2c: tx columns in hour/day tables of older states
                 indexes = {'net_inventory': net_group_indexes, 'bbs_net': bbs_net_group_indexes,
                            'peer_params': peer_params_group_indexes}.get(
                     group, lambda: GROUP_INDEXES.get(group, ()))()
@@ -237,6 +239,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                     if ddl:
                         self._want_index(table, name, ddl)
                 # self.create_db_var()
+
+    def _stat_migrate(self):
+        """ S2c: adds missing tx columns; a failure is logged, the TX sums then stay out of hours/days. """
+        try:
+            for col in self.stat_migrate_columns():
+                logger.info(self._logTag + f"column {col} added")
+        except SQLSyntaxError as e:
+            logger.error(self._logTag + f"tx columns not added: {e}")
 
     def _index_exists(self, table: str, name: str) -> bool:
         if self.MYSQL:
@@ -1987,7 +1997,13 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             data_struc.get('DATA_W_HEADER', 0),
             data_struc.get('DATA', 0),
         )
-        return self._commit_query_bin(_query, query_data)
+        if not any(data_struc.get(c) for c in STAT_TX_COLS):
+            return self._commit_query_bin(_query, query_data)
+        with self.transaction():            # S2c: TX of the minute in PortStatTx (PortStatistic keeps its columns)
+            ret = self._commit_query_bin(_query, query_data)
+            self.stat_tx_add(data_struc['time'], data_struc.get('port_id', 0), data_struc.get('tx_bytes', 0),
+                             data_struc.get('tx_frames', 0))
+        return ret
 
     def PortStat_get_data_f_port(self, port_id=None):
         if port_id is None:

@@ -60,6 +60,7 @@ PUBLIC_METHODS = [
     'bbs_hold_log_list', 'bbs_hold_log_prune', 'bbs_trash_apply', 'mysql_check', 'mysql_export',
     'start_checkpointer', 'stop_checkpointer', 'wal_checkpoint', 'wal_checkpoint_stats',
     'db_state', 'add_state_listener', 'remove_state_listener',     # L2: state of the connection for the user
+    'stat_migrate_columns', 'stat_tx_add', 'stat_tx_sums',
     'peer_params_count', 'peer_params_delete', 'peer_params_get', 'peer_params_purge', 'peer_params_put',
     'peer_params_update',
     'net_event_add', 'net_inventory_purge', 'net_inventory_write', 'net_seen_call', 'net_link_day_add', 'net_link_upsert',

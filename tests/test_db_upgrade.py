@@ -25,7 +25,8 @@ from tests.log_assert import assert_no_logs
 
 DB_NAME = 'popt_db'
 BID_COUNTER = 500
-NEW_TABLES = ['pms_in_mark', 'pms_in_hold', 'pms_hold_log', 'popt_schema', 'PortStatHour', 'PortStatDay', 'StatUptime', 'StatStationDay']
+NEW_TABLES = ['pms_in_mark', 'pms_in_hold', 'pms_hold_log', 'popt_schema', 'PortStatHour', 'PortStatDay', 'PortStatTx',
+              'StatUptime', 'StatStationDay']
 
 
 def build_old_db(path):

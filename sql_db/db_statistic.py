@@ -8,6 +8,11 @@ transaction, bound values only (B-0047), the same on SQLite and MySQL.
 Tables (created with the group 'port_stat'; older PoPT versions ignore them):
   PortStatHour / PortStatDay  one row per (port_id, hour/day): the sums of PortStatistic, `minutes` (minutes with
                               data), max_N_pack / max_DATA_W_HEADER (peak minute). PRIMARY KEY (port_id, time).
+  PortStatTx                  S2c (KOORDINATION>DB-20, decision B): TX of a minute, one row per (port_id, time),
+                              tx_bytes / tx_frames. PortStatistic is a table of 2.127.11 and keeps its columns
+                              (migration rule 1); its minute rows and these are summed separately.
+                              PortStatHour / PortStatDay carry tx_bytes / tx_frames as columns (added by
+                              stat_migrate_columns to tables of older states).
   StatUptime                  one row per PoPT run: start, last_seen (updated every minute).
   StatStationDay              frames/bytes per (day, port_id, call), first/last heard.
   popt_schema                 markers and progress (name -> value), e.g. 'stat_migration' (any group creates it).
@@ -32,8 +37,11 @@ STAT_SUM_COLS = (
 )
 # (column in hour/day, column in PortStatistic): the peak minute
 STAT_MAX_COLS = (('max_N_pack', 'N_pack'), ('max_DATA_W_HEADER', 'DATA_W_HEADER'))
+# S2c: TX sums, minutes in PortStatTx, hours and days as columns of the level tables (at the end)
+STAT_TX_COLS = ('tx_bytes', 'tx_frames')
+STAT_TX_TABLE = 'PortStatTx'
 # Columns of the hour and day tables, in table order (stat_rows returns dicts with these keys)
-STAT_LEVEL_COLS = ('time', 'port_id', 'minutes') + STAT_SUM_COLS + tuple(c for c, _ in STAT_MAX_COLS)
+STAT_LEVEL_COLS = ('time', 'port_id', 'minutes') + STAT_SUM_COLS + tuple(c for c, _ in STAT_MAX_COLS) + STAT_TX_COLS
 
 STAT_LEVEL_TABLES = {'minute': 'PortStatistic', 'hour': 'PortStatHour', 'day': 'PortStatDay'}
 # roll-up: level -> (source table, length of the time prefix kept, suffix)
@@ -60,8 +68,18 @@ def _level_ddl(table: str, mysql: bool) -> str:
     cols = ["`time` varchar(19) NOT NULL", "`port_id` int NOT NULL", "`minutes` int NOT NULL DEFAULT 0"]
     cols += [f"{_q(c)} {big}" for c in STAT_SUM_COLS]
     cols += [f"{_q(c)} {big}" for c, _ in STAT_MAX_COLS]
+    cols += [f"{_q(c)} {big}" for c in STAT_TX_COLS]
     cols.append("PRIMARY KEY (port_id, time)")
     return f"CREATE TABLE IF NOT EXISTS {table} (\n\t" + ",\n\t".join(cols) + "\n);"
+
+
+_TX_DDL = ("CREATE TABLE IF NOT EXISTS PortStatTx (\n"
+           "\t`time` varchar(19) NOT NULL,\n"
+           "\t`port_id` int NOT NULL,\n"
+           "\t`tx_bytes` BIGINT NOT NULL DEFAULT 0,\n"
+           "\t`tx_frames` BIGINT NOT NULL DEFAULT 0,\n"
+           "\tPRIMARY KEY (port_id, time)\n"
+           ");")
 
 
 def _uptime_ddl(mysql: bool) -> str:
@@ -97,6 +115,7 @@ def stat_tables(mysql: bool) -> dict:
     return {
         'PortStatHour': _level_ddl('PortStatHour', mysql),
         'PortStatDay': _level_ddl('PortStatDay', mysql),
+        STAT_TX_TABLE: _TX_DDL,
         'StatUptime': _uptime_ddl(mysql),
         'StatStationDay': _STATION_DDL,
     }
@@ -147,7 +166,9 @@ class StatisticDBMixin:
         'day': hours -> days), adding to rows already there, and deletes them - in ONE transaction.
         Give whole hours/days and keep a portion small (one day). Only ports 0..MAX_PORTS-1 (the key serves the
         range); rows of other port ids stay where they are (stat_delete_older removes them by age).
-        Returns (target rows written, source rows deleted); (0, 0) if the DB is off. SQL errors: sql_Error.
+        S2c: 'hour' also moves the TX minutes (PortStatTx) into the tx columns of the hours, 'day' sums them on.
+        Returns (target rows written, source rows deleted) of the PortStatistic/PortStatHour rows (TX rows are
+        not counted); (0, 0) if the DB is off. SQL errors: sql_Error.
         """
         src, length, suffix = _ROLL_UP[level]
         dst = STAT_LEVEL_TABLES[level]
@@ -158,9 +179,10 @@ class StatisticDBMixin:
         else:
             sel_minutes = "SUM(minutes)"
             sel_max = [f"MAX({_q(col)})" for col, _ in STAT_MAX_COLS]
-        cols = ('time', 'port_id', 'minutes') + STAT_SUM_COLS + tuple(c for c, _ in STAT_MAX_COLS)
-        select = ([key, 'port_id', sel_minutes] + [f"SUM({_q(c)})" for c in STAT_SUM_COLS] + sel_max)
-        add_cols = ('minutes',) + STAT_SUM_COLS
+        sums = STAT_SUM_COLS + (STAT_TX_COLS if level == 'day' else ())
+        cols = ('time', 'port_id', 'minutes') + sums + tuple(c for c, _ in STAT_MAX_COLS)
+        select = ([key, 'port_id', sel_minutes] + [f"SUM({_q(c)})" for c in sums] + sel_max)
+        add_cols = ('minutes',) + sums
         if self.MYSQL:
             upd = [f"{_q(c)} = {_q(c)} + VALUES({_q(c)})" for c in add_cols]
             upd += [f"{_q(c)} = GREATEST({_q(c)}, VALUES({_q(c)}))" for c, _ in STAT_MAX_COLS]
@@ -175,13 +197,88 @@ class StatisticDBMixin:
                  f"GROUP BY port_id, {key}{on_dup};")
         with self.transaction():
             n_src = self._run(f"SELECT COUNT(*) FROM {src} WHERE {cond};", rng)
-            if not n_src or not n_src[0][0]:
-                return 0, 0
-            groups = self._run(f"SELECT COUNT(*) FROM (SELECT 1 FROM {src} WHERE {cond} "
-                               f"GROUP BY port_id, {key}) g;", rng)
-            self._run(query, rng, commit=True)
-            self._run(f"DELETE FROM {src} WHERE {cond};", rng, commit=True)
-        return int(groups[0][0]) if groups else 0, int(n_src[0][0])
+            n_src = int(n_src[0][0] or 0) if n_src else 0
+            groups = 0
+            if n_src:
+                ret = self._run(f"SELECT COUNT(*) FROM (SELECT 1 FROM {src} WHERE {cond} "
+                                f"GROUP BY port_id, {key}) g;", rng)
+                groups = int(ret[0][0]) if ret else 0
+                self._run(query, rng, commit=True)
+                self._run(f"DELETE FROM {src} WHERE {cond};", rng, commit=True)
+            if level == 'hour':
+                self._stat_roll_up_tx(key, cond, rng)
+        return groups, n_src
+
+    def _stat_roll_up_tx(self, key: str, cond: str, rng: tuple):
+        """ Inside the roll-up transaction: TX minutes -> tx columns of the hours (adding), then deleted. """
+        if self.MYSQL:
+            on_dup = " ON DUPLICATE KEY UPDATE " + ", ".join(f"{_q(c)} = {_q(c)} + VALUES({_q(c)})"
+                                                             for c in STAT_TX_COLS)
+        else:
+            on_dup = " ON CONFLICT(port_id, time) DO UPDATE SET " + ", ".join(f"{_q(c)} = {_q(c)} + excluded.{_q(c)}"
+                                                                           for c in STAT_TX_COLS)
+        n = self._run(f"SELECT COUNT(*) FROM {STAT_TX_TABLE} WHERE {cond};", rng)
+        if not n or not n[0][0]:
+            return
+        self._run(f"INSERT INTO PortStatHour (time, port_id, {', '.join(_q(c) for c in STAT_TX_COLS)}) "
+                  f"SELECT {key}, port_id, {', '.join(f'SUM({_q(c)})' for c in STAT_TX_COLS)} FROM {STAT_TX_TABLE} "
+                  f"WHERE {cond} GROUP BY port_id, {key}{on_dup};", rng, commit=True)
+        self._run(f"DELETE FROM {STAT_TX_TABLE} WHERE {cond};", rng, commit=True)
+
+    ############################################
+    # S2c: TX (PortStatTx, tx columns of the hours and days)
+    def _stat_columns(self, table: str) -> set:
+        if self.MYSQL:
+            ret = self._run("SELECT column_name FROM information_schema.columns WHERE table_schema = DATABASE() "
+                            "AND table_name = %s;", (table,))
+            return {str(r[0]) for r in ret or ()}
+        return {str(r[1]) for r in self._run(f"PRAGMA table_info({table});") or ()}
+
+    def stat_migrate_columns(self) -> list:
+        """ Adds the tx columns to PortStatHour / PortStatDay of an older state (ALTER TABLE ADD COLUMN, DEFAULT 0,
+            at the end; PortStatistic is never altered). Returns the columns added as 'table.column'. Called by
+            check_tables_exists('port_stat'); a second call adds nothing. """
+        added = []
+        for table in ('PortStatHour', 'PortStatDay'):
+            have = self._stat_columns(table)
+            if not have:
+                continue                    # table missing (DB off): created with the columns later
+            for col in STAT_TX_COLS:
+                if col not in have:
+                    self._run(f"ALTER TABLE {table} ADD COLUMN {_q(col)} BIGINT NOT NULL DEFAULT 0;", commit=True)
+                    added.append(f'{table}.{col}')
+        return added
+
+    def stat_tx_add(self, time, port_id, tx_bytes=0, tx_frames=0) -> bool:
+        """ Adds TX of a minute to PortStatTx (a second write of the same minute adds up: partial rows of the
+            autosave). Nothing is written for 0/0. False if the DB is off. """
+        values = (int(tx_bytes or 0), int(tx_frames or 0))
+        if values == (0, 0):
+            return True
+        cols = ', '.join(_q(c) for c in STAT_TX_COLS)
+        if self.MYSQL:
+            upd = "ON DUPLICATE KEY UPDATE " + ", ".join(f"{_q(c)} = {_q(c)} + VALUES({_q(c)})" for c in STAT_TX_COLS)
+        else:
+            upd = "ON CONFLICT(port_id, time) DO UPDATE SET " + ", ".join(f"{_q(c)} = {_q(c)} + excluded.{_q(c)}"
+                                                                         for c in STAT_TX_COLS)
+        return self._run(f"INSERT INTO {STAT_TX_TABLE} (time, port_id, {cols}) VALUES (%s, %s, %s, %s) {upd};",
+                         (stat_time(time), int(port_id)) + values, commit=True) is not None
+
+    def stat_tx_sums(self, since, until) -> dict:
+        """ TX per port for since <= time < until over minutes, hours and days: {port_id: {'tx_bytes': n,
+            'tx_frames': n}} (ports without TX are missing). Give whole days for a month: hour and day rows count
+            with their start time. {} if the DB is off. """
+        cond, rng = _ports_and_range(since, until)
+        out = {}
+        for table in (STAT_TX_TABLE, 'PortStatHour', 'PortStatDay'):
+            ret = self._run(f"SELECT port_id, {', '.join(f'SUM({_q(c)})' for c in STAT_TX_COLS)} FROM {table} "
+                            f"WHERE {cond} GROUP BY port_id;", rng)
+            for port_id, nb, nf in ret or ():
+                if nb or nf:
+                    d = out.setdefault(int(port_id), dict.fromkeys(STAT_TX_COLS, 0))
+                    d['tx_bytes'] += int(nb or 0)
+                    d['tx_frames'] += int(nf or 0)
+        return out
 
     def stat_duplicate_minutes(self, since, until) -> list:
         """ IDs of PortStatistic rows that have a twin (same port_id and time) which is more complete
@@ -209,6 +306,8 @@ class StatisticDBMixin:
         """ Deletes the rows of `level` ('minute', 'hour', 'day') with time < before. Returns the number. """
         table = STAT_LEVEL_TABLES[level]
         with self.transaction():
+            if level == 'minute':           # S2c: the TX minutes go with them (not counted)
+                self._run(f"DELETE FROM {STAT_TX_TABLE} WHERE time < %s;", (stat_time(before),), commit=True)
             n = self._run(f"SELECT COUNT(*) FROM {table} WHERE time < %s;", (stat_time(before),))
             if not n or not n[0][0]:
                 return 0
@@ -217,12 +316,13 @@ class StatisticDBMixin:
 
     def stat_oldest(self, level: str):
         """ Oldest time text of `level` over all ports, None if empty (per port over the (port_id, time) key). """
-        table = STAT_LEVEL_TABLES[level]
+        tables = (STAT_LEVEL_TABLES[level],) + ((STAT_TX_TABLE,) if level == 'minute' else ())
         oldest = None
-        for port_id in range(MAX_PORTS):
-            ret = self._run(f"SELECT MIN(time) FROM {table} WHERE port_id = %s;", (port_id,))
-            if ret and ret[0][0] and (oldest is None or ret[0][0] < oldest):
-                oldest = ret[0][0]
+        for table in tables:                # S2c: a TX minute without its PortStatistic row is rolled up as well
+            for port_id in range(MAX_PORTS):
+                ret = self._run(f"SELECT MIN(time) FROM {table} WHERE port_id = %s;", (port_id,))
+                if ret and ret[0][0] and (oldest is None or ret[0][0] < oldest):
+                    oldest = ret[0][0]
         return oldest
 
     def stat_rows(self, level: str, port_id=None, since=None, until=None, limit=100000) -> list:

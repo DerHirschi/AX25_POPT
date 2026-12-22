@@ -506,5 +506,32 @@ class TestPeerParamsLive(LiveCase):
         self.assertEqual(self.db.peer_params_purge(now=T0), 1)
         self.assertEqual(self.db.peer_params_delete('MD2XYZ'), 1)
 
+
+class TestStatTxLive(LiveCase):
+    """ S2c on MariaDB/MySQL: tx columns added to hour/day tables of an older state, PortStatTx upsert, roll-up. """
+    groups = ()
+
+    def test_migrate_write_roll_up_sums(self):
+        from sql_db.db_statistic import STAT_LEVEL_COLS, stat_tables
+        old = stat_tables(True)['PortStatHour'].replace(",\n\t`tx_bytes` BIGINT NOT NULL DEFAULT 0", '') \
+            .replace(",\n\t`tx_frames` BIGINT NOT NULL DEFAULT 0", '')
+        self.db._commit_query(old)
+        self.db._commit_query("INSERT INTO PortStatHour (time, port_id, minutes, N_pack) "
+                              "VALUES ('2026-11-01 10:00:00', 1, 3, 7);")
+        self.db.check_tables_exists('port_stat')
+        cols = [r[0] for r in self.db._send_query("SHOW COLUMNS FROM PortStatHour;")]
+        self.assertEqual(tuple(cols), STAT_LEVEL_COLS)
+        self.assertEqual(self.db.stat_migrate_columns(), [])
+        for t in ('2026-12-01 10:00:00', '2026-12-01 10:30:00'):
+            self.db.PortStat_insert_data({'time': t, 'port_id': 1, 'N_pack': 2, 'tx_bytes': 1000, 'tx_frames': 10})
+        self.db.stat_tx_add('2026-12-01 10:30:00', 1, 5, 1)
+        want = {1: {'tx_bytes': 2005, 'tx_frames': 21}}
+        self.assertEqual(self.db.stat_tx_sums('2026-12-01', '2027-01-01'), want)
+        self.db.stat_roll_up('hour', '2026-12-01 00:00:00', '2026-12-02 00:00:00')
+        self.db.stat_roll_up('day', '2026-12-01 00:00:00', '2026-12-02 00:00:00')
+        self.assertEqual(self.count('PortStatTx'), 0)
+        self.assertEqual(self.db.stat_tx_sums('2026-12-01', '2027-01-01'), want)
+
+
 if __name__ == '__main__':
     unittest.main()
