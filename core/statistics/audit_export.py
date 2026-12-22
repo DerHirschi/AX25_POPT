@@ -17,6 +17,7 @@ import time
 import unicodedata
 from datetime import datetime
 
+from cfg.log_files import open_private
 from core.statistics import audit
 from core.statistics.log_ring import get_ring, scrub
 
@@ -194,7 +195,7 @@ class AuditFileExport:
                 os.makedirs(folder, exist_ok=True)
             if os.path.exists(self.path) and os.path.getsize(self.path) + len(data) > self.cfg['max_kb'] * 1024:
                 self._rotate()
-            with open(self.path, 'ab') as out:
+            with open_private(self.path, 'ab') as out:     # owner-only (B-0481)
                 out.write(data)
         except OSError:
             self.errors += 1        # disk full / no rights: never raise in the export thread, never log (ring)

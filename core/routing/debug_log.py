@@ -34,6 +34,7 @@ import queue
 import threading
 
 from cfg.constant import CFG_logging_path
+from cfg.log_files import PrivateRotatingFileHandler
 
 ROOT = 'Routing'
 LOG_FILE = 'routing.log'
@@ -231,7 +232,7 @@ class RoutingDebugLog:
 
     def _open_file(self):
         os.makedirs(os.path.dirname(self.path) or '.', exist_ok=True)
-        handler = logging.handlers.RotatingFileHandler(
+        handler = PrivateRotatingFileHandler(
             self.path, maxBytes=self.cfg['log_mb'] * 1024 * 1024, backupCount=self.cfg['log_files'],
             encoding='utf-8')
         handler.setFormatter(logging.Formatter(FORMAT, DATEFMT))

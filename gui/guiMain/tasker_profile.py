@@ -15,6 +15,8 @@ import os
 import pstats
 import time
 
+from cfg.log_files import open_private
+
 ENV = 'POPT_GUI_PROFILE'
 FILE_NAME = 'gui_tasker_profile.txt'
 MAX_REPORTS = 50
@@ -62,7 +64,7 @@ class LoopProfiler:
         stats.sort_stats('cumulative').print_stats(self._top)
         self.reports += 1
         try:
-            with open(self._path, 'a', encoding='utf-8') as fh:
+            with open_private(self._path, 'a', encoding='utf-8') as fh:     # owner-only (B-0481)
                 fh.write(f"===== {self._clock('%Y-%m-%d %H:%M:%S')} loop {t_delta:.3f} s "
                          f"(report {self.reports}/{self._max})\n")
                 fh.write(out.getvalue())
@@ -82,7 +84,7 @@ def make(log_dir: str, limit: float, environ=None):
     path = os.path.join(log_dir, FILE_NAME)
     try:
         if os.path.getsize(path) > MAX_FILE_BYTES:
-            open(path, 'w').close()
+            open_private(path, 'w').close()
     except OSError:
         pass                        # no file yet
     return LoopProfiler(path, limit)
