@@ -123,6 +123,10 @@ Neu:
   Rufzeichen und Port). Das geht nur lokal, nie über Funk, Telnet oder Web. Gilt nicht bei laufendem PoPT. Es
   gelten dieselben Prüfungen wie im Partner-Reiter; Platzhalter-, Broadcast- und Multicast-Adressen werden
   abgelehnt. Jede Änderung steht im Protokoll des Sicherheitszentrums.
+- Planer, Reiter „Regeln“: Automationsregeln lassen sich jetzt in der Oberfläche anlegen, bearbeiten, ein- und
+  ausschalten und löschen. Bisher kamen sie nur per Import und blieben dann aus. Eine importierte Regel zeigt vor dem
+  Einschalten, was sie tut (Auslöser, Quelle, Ziel), und fragt nach. Beim Laden abgelehnte Regeln stehen mit Grund in
+  der Liste. Der Editor braucht die Regel-Schnittstelle von DEV-Plan-Automation; fehlt sie, sagt der Reiter das.
 - Planer: Das Planer-Fenster hat einen Knopf „Optionen …“. Dort lassen sich einschalten: das Feld „Nächstes“ in der
   Statusleiste, übersprungene Läufe im Verlauf, der Verlauf über einen Neustart (Datei, mit Größe) und das Ausführen
   von Connect- und Befehlseinträgen. Das ging bisher nur per Import oder gar nicht. Ab Werk bleibt alles wie bisher;

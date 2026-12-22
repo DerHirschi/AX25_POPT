@@ -13,6 +13,7 @@ from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
 from gui.guiToplevelBase import PoPTToplevel
+from gui.planner.rules_tab import RulesTab
 from schedule import plan_view as m
 from gui.routing.common import palette
 
@@ -162,8 +163,12 @@ class PlannerWin(PoPTToplevel):
         self._cleared = None                                    # 'clear view' time (§9.4: display only)
         self._ticking = True
 
-        panes = ttk.Panedwindow(self, orient=tk.VERTICAL)
-        panes.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
+        self.tabs = ttk.Notebook(self)                          # B2: tabs 'Plan' and 'Rules'
+        self.tabs.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
+        panes = ttk.Panedwindow(self.tabs, orient=tk.VERTICAL)
+        self.tabs.add(panes, text=tr('pl_tab_plan'))
+        self.rules_tab = RulesTab(self.tabs, tr)
+        self.tabs.add(self.rules_tab, text=tr('pl_tab_rules'))
         top = ttk.Frame(panes)
         bottom = ttk.Frame(panes)
         panes.add(top, weight=3)
