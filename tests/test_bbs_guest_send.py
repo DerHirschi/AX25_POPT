@@ -100,8 +100,7 @@ class TestGuestException(unittest.TestCase):
                 self.assertNotIn('guest_unverified', msg)
 
     def test_only_sysop_only_local(self):
-        # ('MD7SYP@MD5BBS...' stays local: the UserDB home BBS of the sysop wins, as for every SP)
-        for to, sysop in (('MD4ABC', 'MD7SYP'),
+        for to, sysop in (('MD4ABC', 'MD7SYP'), ('MD7SYP@MD5BBS.#ABC.DEU.EU', 'MD7SYP'),   # typed @ wins: forward
                           ('MD7FAR', 'MD7FAR')):         # a sysop whose learned home BBS would forward it
             with self.subTest(to=to):
                 c, bbs, _ = _box(exception=True, sysop=sysop)
@@ -131,6 +130,54 @@ class TestUsersUnchanged(unittest.TestCase):
                     (msg,), _kw = bbs.submit_prepared.call_args
                     self.assertFalse(msg['subject'].startswith('[unverified]'))
                     self.assertNotIn('guest_unverified', msg)
+
+
+class TestTypedBBSWins(unittest.TestCase):
+    """ TESTBBS>BBS-28 at the prompt: SP CALL@BBS keeps the typed BBS, the text names the way """
+
+    def test_sp_prompt(self):
+        for to, bbs, text in (('MD7FAR@MD9BBS.#AB.DEU.EU', 'MD9BBS.#AB.DEU.EU', '# Routing: MD9BBS.#AB.DEU.EU'),
+                              ('MD7FAR', 'MD5BBS.#ABC.DEU.EU', '# Routing: MD5BBS.#ABC.DEU.EU'),
+                              ('MD7FAR@MD1BBS.#TST.DEU.EU', 'MD1BBS.#TST.DEU.EU', '# Local message.')):
+            with self.subTest(to=to):
+                c, bbs_obj, _ = _box(guest=False)
+                out = _cmd(c, '_cmd_box_sp', to)
+                self.assertIn(text, out)
+                self.assertEqual(c._out_msg['recipient_bbs'], bbs)
+                _write(c)
+                (msg,), _kw = bbs_obj.submit_prepared.call_args
+                self.assertEqual((msg['receiver'], msg['recipient_bbs']), ('MD7FAR', bbs))
+
+
+
+class TestOneFrame(unittest.TestCase):
+    """ TESTBBS>BBS-32: subject, text and /EX in one frame are stored and confirmed at once """
+
+    def test_subject_text_end_in_one_frame(self):
+        for chunks in ([b'Subj\rtext\r/EX\r'], [b'Subj\rtext\r', b'/EX\r'], [b'Subj\r', b'text\r/EX\r'],
+                       [b'Subj\rtext\r\x1a\r']):
+            with self.subTest(chunks=chunks):
+                c, bbs_obj, sent = _box(guest=False)
+                bbs_obj.submit_prepared.return_value = dict(ok=True, mid=5, bid='A0000KMD1BBS', fwd_bbs=['MD3BBS'],
+                                                            queued=True, text_key='', args=(), size=5)
+                _cmd(c, '_cmd_box_sp', 'MD7FAR@MD9BBS.#AB.DEU.EU')
+                n = len(sent)
+                for chunk in chunks:
+                    c._raw_input = chunk
+                    c._s8()
+                (msg,), _kw = bbs_obj.submit_prepared.call_args
+                self.assertEqual((msg['subject'], msg['msg']), ('Subj', b'text\r'))
+                out = b''.join(sent[n:])
+                self.assertIn(b'MD7FAR @ MD9BBS.#AB.DEU.EU', out)
+                self.assertIn(b'A0000KMD1BBS', out)
+
+    def test_subject_alone_waits_for_text(self):
+        c, bbs_obj, _sent = _box(guest=False)
+        _cmd(c, '_cmd_box_sp', 'MD7FAR@MD9BBS.#AB.DEU.EU')
+        c._raw_input = b'Subj\r'
+        c._s8()
+        bbs_obj.submit_prepared.assert_not_called()
+        self.assertEqual(c._send_msg_state, 1)
 
 
 if __name__ == '__main__':

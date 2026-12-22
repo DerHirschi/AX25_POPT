@@ -459,6 +459,7 @@ class APRSmain(object):
         ais = self._ais     # one read: other threads may set it to None meanwhile
         if ais is not None:
             self._ais_closing = True
+            consumer_running = self.loop_is_running
             self.loop_is_running = False
             try:
                 ais.sendall(" ")
@@ -473,7 +474,12 @@ class APRSmain(object):
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:     # socket already closed or never connected: nothing left to wake
                     pass
-            ais.close()
+            # GUI>APRS-14 (vps): never close() under a running consumer. If the consumer reaches select()
+            # only after a close() here, nothing wakes it any more (close() of an fd in another thread does
+            # not end a select() on Linux). After the shutdown its recv() returns b'' and the consumer
+            # closes the socket itself (aprslib consumer and ais_rx_task).
+            if not consumer_running:
+                ais.close()
 
     def callback(self, packet):
         """ RX fm APRS-Server"""
@@ -766,6 +772,22 @@ class APRSmain(object):
     def msg_open_count(self) -> int:
         """ own messages waiting for an answer (statistics KPI 'open messages') """
         return self.aprs_sms.msg_open_count()
+
+    def node_info(self, call: str):
+        """ APRS tracer T1: {'pos': (lat, lon)|None, 'symbol': (table, code)} of a station, None if unknown """
+        call = str(call or '').upper()
+        node = self._aprs_node_tab.get_node(call)
+        if not node:
+            return None
+        return {'pos': self._aprs_node_tab.get_position(call), 'symbol': tuple(node.get('symbol') or ('', ''))}
+
+    def tracer_model(self):
+        """ APRS tracer T1: the model of beacon runs and echoes (thread safe, getters return copies) """
+        return self._aprs_tracer.model
+
+    def node_position(self, call: str):
+        """ PRIO 32 M5: position of a station (node table) for the route view, None if unknown """
+        return self._aprs_node_tab.get_position(call)
 
     def map_rows(self):
         """ PRIO 66: (nodes, objects) copies for the web map, see ax25aprs/aprs_map.py """

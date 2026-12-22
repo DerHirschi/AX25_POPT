@@ -1,12 +1,14 @@
 """SECURITY-57: a NEW pipe TCP server listens on 127.0.0.1 by default (stored configs keep their address);
-a pipe server that does not listen on loopback only warns in the log and as a security notice."""
+a pipe server that does not listen on loopback only warns in the log and as a security notice.
+Since R40 (MUSS-3) for the pipe tool in core/pipe: make_backend and tcp_server.warn_pipe_server_not_loopback."""
 import inspect
 import unittest
 from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
-from ax25.ax25_util import ax25UI_Pipe as up
-from cfg.default_config import PIPE_TCP_DEFAULT_ADDR
+from cfg.default_config import PIPE_TCP_DEFAULT_ADDR, getNew_pipe_cfg
+from core.pipe import runtime
+from core.pipe.backends import tcp_server as up
 
 TEST_PORT = 10093
 
@@ -27,11 +29,13 @@ class _Sec:
 
 
 def _server_cfg(addr=None):
-    cfg = up.getNew_pipe_cfg()
+    cfg = getNew_pipe_cfg()
     cfg.update(pipe_parm_own_call='MD1ABC', pipe_parm_address_str='MD2XYZ', pipe_parm_port=1,
                pipe_parm_Proto=False, pipe_parm_permanent=True, pipe_parm_backend='tcp-server')
     if addr is not None:
         cfg['pipe_be_address'] = addr
+    else:
+        cfg.pop('pipe_be_address', None)
     return cfg
 
 
@@ -39,7 +43,7 @@ class TestDefault(unittest.TestCase):
 
     def test_default_is_loopback(self):
         self.assertEqual(PIPE_TCP_DEFAULT_ADDR[0], '127.0.0.1')
-        self.assertTrue(up.is_loopback(PIPE_TCP_DEFAULT_ADDR[0]))
+        self.assertTrue(up.loopback_ip(PIPE_TCP_DEFAULT_ADDR[0]))
 
     def test_gui_dialogs_use_the_default(self):
         from gui.settings import guiPipeToolSettings, guiStationSettings
@@ -48,38 +52,28 @@ class TestDefault(unittest.TestCase):
             self.assertNotIn("'0.0.0.0', 8023", src, mod.__name__)
             self.assertIn("get('pipe_be_address', PIPE_TCP_DEFAULT_ADDR)", src, mod.__name__)
 
-    def _bind(self, cfg):
-        sock = mock.Mock()
-        sec = _Sec()
-        with mock.patch.object(up.socket, 'socket', return_value=sock), \
-                mock.patch.object(up, 'get_security', return_value=sec), \
-                mock.patch.object(up, 'PIPE_TCP_DEFAULT_ADDR', ('127.0.0.1', TEST_PORT)):
-            up.AX25Pipe(pipe_cfg=cfg)
-        return sock, sec
-
     def test_new_pipe_without_address_binds_loopback(self):
-        sock, sec = self._bind(_server_cfg())
-        sock.bind.assert_called_once_with(('127.0.0.1', TEST_PORT))
-        self.assertEqual(sec.notices, [])
+        be = runtime.make_backend(_server_cfg(), port_id=1)
+        self.assertEqual((be.host, be.port), PIPE_TCP_DEFAULT_ADDR)
 
-    def test_stored_address_is_kept_and_warned(self):
-        sock, sec = self._bind(_server_cfg(('0.0.0.0', TEST_PORT + 1)))
-        sock.bind.assert_called_once_with(('0.0.0.0', TEST_PORT + 1))     # unchanged
-        self.assertEqual(len(sec.notices), 1)
+    def test_stored_address_is_kept(self):
+        be = runtime.make_backend(_server_cfg(('0.0.0.0', TEST_PORT + 1)), port_id=1)
+        self.assertEqual((be.host, be.port), ('0.0.0.0', TEST_PORT + 1))      # unchanged
+        self.assertFalse(be.local_only)                         # starts only with a whitelist (R40 SOLL-6)
 
 
 class TestWarning(unittest.TestCase):
 
     def _warn(self, host, sec=None):
         sec = sec or _Sec()
-        with mock.patch.object(up, 'get_security', return_value=sec):
+        with mock.patch.object(up, '_security', return_value=sec):
             with self.assertLogs(up.logger, level='WARNING') as logs:
                 up.logger.warning('marker')            # assertLogs needs at least one record
                 warned = up.warn_pipe_server_not_loopback(host, TEST_PORT, 3)
         return warned, sec, '\n'.join(logs.output)
 
     def test_loopback_no_warning(self):
-        for host in ('127.0.0.1', '127.0.0.5', '::1', 'localhost'):
+        for host in ('127.0.0.1', '127.0.0.5', '::1'):     # no 'localhost': a tcp-server needs an IP (validate)
             warned, sec, out = self._warn(host)
             self.assertFalse(warned, host)
             self.assertEqual(sec.notices, [])

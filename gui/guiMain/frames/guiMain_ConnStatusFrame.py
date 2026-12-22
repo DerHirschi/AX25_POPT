@@ -4,7 +4,7 @@ from tkinter import ttk
 from cfg.constant import COLOR_MAP, FONT_STAT_BAR, STATION_TYPS, STAT_BAR_TXT_CLR, STAT_BAR_CLR, \
     ENCODINGS, CLI_TYP_DIGI, CLI_TYP_PIPE
 from cfg.logger_config import logger
-from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact
+from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
 from fnc.str_fnc import get_time_delta
 
 
@@ -32,6 +32,27 @@ class ConnStatusBar(ttk.Frame):
         # ================================
         self._init_frame()
         compact(self)                   # GUI-79 (a): no vertical padding
+        self.apply_size()
+        self.bind('<Configure>', self._on_size_room, add='+')
+
+    def apply_size(self, size: int = None, pad: int = None):
+        """ font size and padding from the GUI settings (user, 22.12.); a value given wins. Only as large as the
+        room allows (KOORDINATION 22.12.): self.size_limit = the largest size that fits now. """
+        cfg_size, cfg_pad = bar_cfg('bottom')
+        self._size_want = (cfg_size if size is None else size, cfg_pad if pad is None else pad)
+        self.size_now, self.size_limit = fit_size(self, *self._size_want)
+        self._size_room = self.winfo_width()
+
+    def _on_size_room(self, _event=None):
+        """ the window got wider or narrower: fit the wanted size again (debounced) """
+        if getattr(self, '_size_job', None) is not None or self.winfo_width() == getattr(self, '_size_room', 0):
+            return
+
+        def refit():
+            self._size_job = None
+            if self.winfo_width() != self._size_room:
+                self.apply_size(*self._size_want)
+        self._size_job = self.after(300, refit)
 
     # ================================
     def _init_frame(self):
@@ -140,6 +161,7 @@ class ConnStatusBar(ttk.Frame):
                                      )
         self.status_label.pack()
         self.status_label.bind('<Button-1>', self._gui_root.do_priv)
+        self._status_click = self._gui_root.do_priv     # see _set_status_click
 
         ttk.Label(time_f,
                   textvariable=self._stat_info_timer_var,
@@ -199,20 +221,19 @@ class ConnStatusBar(ttk.Frame):
                 enc = db_ent.Encoding
             if conn.is_link:
                 status = CLI_TYP_DIGI
+                click = None
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
-                    self.status_label.bind('<Button-1>', )
             elif conn.pipe is not None:
                 status = CLI_TYP_PIPE
+                click = None
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
-                    self.status_label.bind('<Button-1>', )
             elif conn.ft_obj is not None:
                 status = f'{conn.ft_obj.dir} FILE'
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
-                    # self.status_label.bind('<Button-1>', lambda: self._open_settings_window('ft_manager'))
-                    self.status_label.bind('<Button-1>', self._toplevelMng.open_ft_manager)
+                click = self._toplevelMng.open_ft_manager
             else:
                 status = ''
                 try:
@@ -234,10 +255,12 @@ class ConnStatusBar(ttk.Frame):
                 status += '----'
                 if self._stat_info_status_var.get() != status:
                     self._stat_info_status_var.set(status)
-                    self.status_label.bind('<Button-1>', self._gui_root.do_priv)
-        elif self._stat_info_status_var.get() != status:
-            self._stat_info_status_var.set(status)
-            self.status_label.bind('<Button-1>', )
+                click = self._gui_root.do_priv
+        else:
+            click = None
+            if self._stat_info_status_var.get() != status:
+                self._stat_info_status_var.set(status)
+        self._set_status_click(click)
         """
         if _dist:
             loc += f" ({_dist} km)"
@@ -256,6 +279,17 @@ class ConnStatusBar(ttk.Frame):
             self._stat_info_sw_var.set(sw)
         if self._stat_info_encoding_var.get() != enc:
             self._stat_info_encoding_var.set(enc)
+
+    def _set_status_click(self, func):
+        """ review 22.12.: the click of the state field follows the connection, not its text (a plain connection
+        and no connection both show '-------'); None = no click (link, pipe, no connection) """
+        if getattr(self, '_status_click', None) == func:
+            return
+        self._status_click = func
+        if func is None:
+            self.status_label.unbind('<Button-1>')
+        else:
+            self.status_label.bind('<Button-1>', func)
 
     def update_stat_info_conn_timer(self):
         conn = self._gui_root.get_conn()

@@ -126,8 +126,12 @@ class TestTransfer(unittest.TestCase):
                     'stat_parm_ctext@Kurz', 'stat_parm_ctext@a/b'):
             self.assertIsNone(T._text_field_suffix(bad), bad)
         fields = T._station_text_fields({SC.STAT_KEY: {'variants': ['kurz']}})
-        self.assertEqual(fields[:5], list(T.STATION_TEXT_FILES))
+        self.assertEqual(fields[:6], list(T.STATION_TEXT_FILES))
         self.assertIn('stat_parm_ctext@kurz', fields)
+        # unknown command text (U1): exported/imported like the others, but never as a variant
+        self.assertEqual(T._text_field_suffix('stat_parm_utext'), '.utx')
+        self.assertIsNone(T._text_field_suffix('stat_parm_utext@kurz'))
+        self.assertNotIn('stat_parm_utext@kurz', fields)
         self.assertEqual(T._station_text_fields({}), list(T.STATION_TEXT_FILES))
 
     def test_export_takes_variant_files(self):

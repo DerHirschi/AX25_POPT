@@ -21,7 +21,7 @@ import time
 from ax25.ax25_ports.telnet import telnet_auth
 from ax25.ax25_ports.telnet import own_calls
 from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CALL_LEN
-from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
+from ax25.ax25_ports.telnet.security_hook import TelnetSecurity, ip_group
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
 from cfg.log_helpers import Throttle, log_throttled, mask_host
@@ -54,7 +54,7 @@ ONLINE = 'online'
 CLOSING = 'closing'
 
 # correct credentials, but no session possible: access log only, no FailLock / security report
-NOT_A_LOGIN_FAIL = ('busy', 'no_node', 'wait')     # 'wait': no report, a stranger must not extend the wait
+NOT_A_LOGIN_FAIL = ('busy', 'no_node', 'wait', 'full')     # 'wait': no report, a stranger must not extend the wait
 MSG_WAIT = 'Too many failed logins, try again in {secs} s.'
 MSG_WAIT_LATER = 'Too many failed logins, try again later.'
 WAIT_SHOW_MAX = 60             # longer waits are shown without the number
@@ -273,7 +273,11 @@ class TelnetServer:
             from cfg.constant import CFG_data_path
             access_log = get_access_log(CFG_data_path + 'telnet/', cfg.get('log_retention', 180))
         self.access_log = access_log
-        self._wait_log = Throttle()      # log book lines of waiting login attempts, per IP
+        # log book lines per address (/64 for IPv6), SECURITY>TELNET-10 MUSS-2: failed logins of all kinds, and
+        # logins/logouts without password (guest, call) - a bot in internet speed must not flood the log book; the
+        # access log keeps every event
+        self._fail_log = Throttle()
+        self._open_log = Throttle()
         self._takeover_log = Throttle()  # log book lines of session takeovers, per call (SECURITY>TELNET-9 NIT-1)
         self.security = security or TelnetSecurity(self.port_id, cfg)
         self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state,
@@ -335,10 +339,20 @@ class TelnetServer:
             by = 'takeover'
         self.access_log.log('logout', self.port_id, session.ip, session.call,
                             dur=int(time.time() - session.since), rx=int(rx), tx=int(tx), by=str(by))
-        LOG_BOOK.info(f'Telnet port {self.port_id}: {session.call} logged out ({by})')
+        self._log_open(session, f'Telnet port {self.port_id}: {session.call} logged out ({by})', 'logout')
 
     def sessions(self) -> list:
         return list(self._sessions.values())
+
+    def _log_open(self, session, line: str, kind: str):
+        """ Login/logout log book line; throttled per address unless the login was checked by password. """
+        if getattr(session, 'mode', '') != 'password':
+            ok, suppressed = self._open_log.allow((kind, ip_group(session.ip)))
+            if not ok:
+                return
+            if suppressed:
+                line += f' (+{suppressed} in {round(self._open_log.interval)} s)'
+        LOG_BOOK.info(line)
 
     # ------------------------------------------------------------------ auth worker
     def _auth_loop(self):
@@ -409,13 +423,17 @@ class TelnetServer:
         try:
             fnc(session, *args)
         except Exception as ex:
-            logger.error(f'Port {self.port_id}: Telnet session error ({mask_host(session.ip)}): {ex}', exc_info=True)
+            # throttled per error kind (SECURITY>TELNET-10 NIT): a client that triggers it on purpose must not flood
+            # the log with tracebacks; the first of each minute keeps its traceback
+            log_throttled(logger, logging.ERROR, ('telnet_session_err', self.port_id, type(ex).__name__),
+                          f'Port {self.port_id}: Telnet session error ({mask_host(session.ip)}): {ex!r}', exc_info=True)
             try:
                 if session.state == ONLINE:
                     self._port.submit_client_closed(session)
                 self._close(session, 'error', notify_port=False)
             except Exception as ex2:
-                logger.error(f'Port {self.port_id}: Telnet session close failed: {ex2}')
+                log_throttled(logger, logging.ERROR, ('telnet_session_close_err', self.port_id, type(ex2).__name__),
+                              f'Port {self.port_id}: Telnet session close failed: {ex2!r}')
                 self._sessions = {key: value for key, value in self._sessions.items() if value is not session}
 
     def _shutdown(self):
@@ -592,16 +610,15 @@ class TelnetServer:
     def _login_failed(self, session, call: str, reason: str):
         call = safe_text(call, MAX_CALL_LEN)          # raw login input: no escape sequences in any log (T11)
         self.access_log.log('login_fail', self.port_id, session.ip, call, reason=reason)
+        # names the address: a security event (logging rule 7 exception, test_telnet_security_matrix)
         line = f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})'
-        if reason == 'wait':
-            # a botnet reconnecting fast while it has to wait: one log book line per IP and minute (SECURITY NIT-1);
-            # the access log keeps every attempt
-            ok, suppressed = self._wait_log.allow(session.ip)
-            if not ok:
-                return
+        # one log book line per address and minute (SECURITY NIT-1, SECURITY>TELNET-10 MUSS-2: also bad_call and
+        # timeout come in internet speed); the access log keeps every attempt
+        ok, suppressed = self._fail_log.allow(ip_group(session.ip))
+        if ok:
             if suppressed:
-                line += f' (+{suppressed} in {round(self._wait_log.interval)} s)'
-        LOG_BOOK.warning(line)
+                line += f' (+{suppressed} in {round(self._fail_log.interval)} s)'
+            LOG_BOOK.warning(line)
         if reason in NOT_A_LOGIN_FAIL:
             return
         if reason == 'call_blocked':
@@ -610,6 +627,16 @@ class TelnetServer:
             self.access_log.log('rejected', self.port_id, session.ip, call, reason='locked')
             session.send(b'\r*** Too many failed logins. Bye.\r')
             self._begin_close(session, 'locked')
+        elif reason == 'bad_call' and session.login.state != CLOSED:
+            # invalid calls count against the address as well (MUSS-2): never a password check, so login_wait
+            # never asks - the address wait of the security system ends the connection here
+            wait = self.security.ip_wait(session.ip)
+            if wait > 0:
+                self.access_log.log('rejected', self.port_id, session.ip, call, reason='wait')
+                secs = int(math.ceil(wait))
+                text = MSG_WAIT.format(secs=secs) if secs <= WAIT_SHOW_MAX else MSG_WAIT_LATER
+                session.send(b'\r' + text.encode() + b'\r')
+                self._begin_close(session, 'wait')
 
     def _auth_results(self, now: float):
         while True:
@@ -631,6 +658,10 @@ class TelnetServer:
             self._after_login_step(session)
             return
         if ok and not self._port.reserve_call(call):
+            if not self._port.is_reserved(call):
+                # not busy: the user DB refused to hold the call (SOLL-1, fail closed)
+                self._finish_auth(session, False, 'full', now, MSG_BUSY)
+                return
             old = self._takeover_candidate(session, call, reason)
             if old is not None:
                 # KOORDINATION decision: same call, same IP, password checked -> the new login takes over;
@@ -702,7 +733,8 @@ class TelnetServer:
         session.queued_lines += session.editor.feed(b'')
         self.security.login_ok(session.ip, call)
         self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
-        LOG_BOOK.info(f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})')
+        self._log_open(session, f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})',
+                       'login')
         self._port.submit_session(session)
 
     def _pause_reading(self, session):

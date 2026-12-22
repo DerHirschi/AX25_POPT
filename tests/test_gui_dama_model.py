@@ -11,7 +11,7 @@ import cli  # noqa: F401  (import order: circular imports in PoPT)
 from ax25.ax25_ports.dama_master import DamaMaster
 from ax25.ax25_ports.dama_slave import DamaSlave
 from cfg.string_tab_dama import STR_TABLE_DAMA
-from gui.dama import model as m
+from ax25.ax25_ports import dama_diag as m   # the model (R40: moved out of gui/ for the CLI)
 
 OWN = ('MD1AAA',)
 

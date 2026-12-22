@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (bans, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Sysop: geltende Sperren des Host-Netzes zeigen
+@syntax /bans
+Zeigt Art, Name, Restzeit und Grund jeder Sperre.

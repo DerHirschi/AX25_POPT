@@ -27,6 +27,7 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'stat_audit_export',    # audit export: writes a file on this computer (DEV-Statistik U8)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
     'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
+    'automation_rules_cfg',     # own rules: radio and GPIO actions, PRP/web never write them (R40)
 ))
 
 
@@ -74,7 +75,8 @@ RUNTIME_SECTIONS = frozenset((
 # Runtime sub keys inside config keys: always the local values (export leaves them out, import and remote
 # writes keep the local ones).
 RUNTIME_SUBKEYS = {
-    'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c'),
+    'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c',
+                      'aprs_msgwin_layout'),     # window state of this machine (CONFIG>APRS-9)
     # ax25_details_open: window state, saved on close (GUI>CONFIG-20)
     'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_ax25_details_open'),
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive'),   # last_alive: downtime (A16)

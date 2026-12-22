@@ -171,13 +171,16 @@ class SecurityAdmin:
         if unknown:
             return [(f'port_allow.{key}', f'unknown settings {sorted(unknown)}')]
         if fields.get('on') is True:
-            # a Telnet port has its own login and never asks the list: switching it on there would only show a
-            # protection that is not there (TestBBS point 8; before: refused by the GUI only, not by SEC ALLOW)
+            # a Telnet port has its own login and never asks the list, a port id without a port has nothing to
+            # protect: switching it on there would only show a protection that is not there (TestBBS point 8)
             try:
                 typ = _port_allow.port_type(port_id)
             except Exception as ex:
                 logger.error(f'Security: allow list port {key}: port type not readable ({ex!r}), not switched on')
                 return [(f'port_allow.{key}', 'port type not readable')]
+            if not typ:
+                # like BPQ (VALIDCALLS belongs to a port block): no list that protects nothing (TestBBS r39b)
+                return [(f'port_allow.{key}', 'no such port')]
             if typ in NO_ALLOW_TYPES:
                 return [(f'port_allow.{key}', f'no allow list on a {typ} port (own login)')]
         ent.update(fields)

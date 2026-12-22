@@ -1,6 +1,8 @@
 # prp/prp_handshake_handler.py
+import logging
 import time
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cli.cliStationIdent import get_station_id_obj
 from prp.prp_const import PRP_OPT_20, PRP_NACK
@@ -96,6 +98,11 @@ class PRPHandshakeHandler:
 
     def handle_resp(self, payload: bytes):
         """Empfängt Handshake-RESP (tx=False). Gibt True bei Erfolg zurück."""
+        if not self._pending:
+            # an answer we never asked for (or after our timeout) must not start auto_login (SECURITY>PRP-38 SOLL-3)
+            log_throttled(logger, logging.WARNING, ('prp_hs_unasked', str(self._prp_root.uid)),
+                          f"PRP: handshake answer without own request ignored - UID: {self._prp_root.uid}")
+            return False
         if payload == PRP_NACK:
             self._pending = False
             self._pending_since = None

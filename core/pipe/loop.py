@@ -19,6 +19,7 @@ import time
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.pipe.buffers import ByteQueue, DEFAULT_LIMIT
+from core.pipe import lines
 
 SELECT_TIMEOUT_S = 0.2
 WRITE_CHUNK = 16 * 1024
@@ -27,11 +28,15 @@ READ_ERROR_PAUSE_S = 1.0        # a read that raised: the channel is not read ag
 
 
 class Channel:
-    def __init__(self, backend, limit=DEFAULT_LIMIT, name=''):
+    def __init__(self, backend, limit=DEFAULT_LIMIT, name='', line_mode='raw'):
         self.backend = backend
         self.name = str(name)
         self.to_backend = ByteQueue(limit)
         self.to_ax25 = ByteQueue(limit)
+        # line mode 'text' (S8): CR <-> LF at the AX.25 edge; None = bytes pass unchanged
+        text = line_mode == 'text'
+        self.conv_to_backend = lines.to_backend() if text else None
+        self.conv_to_ax25 = lines.to_ax25() if text else None
         self.opened = False
         self.closed = False
         self.read_pause_until = 0.0     # time.monotonic(); set after a read that raised
@@ -58,12 +63,18 @@ class PipeLoop:
         self._wake_r.setblocking(False)
         self._wake_w.setblocking(False)
         self._stopped = False
+        self._failed_kinds = set()      # exception types of failed rounds already logged with traceback
         self.rounds = 0
 
     # ------------------------------------------------------------------ any thread
-    def add(self, backend, limit=DEFAULT_LIMIT, name='') -> Channel:
+    def add(self, backend, limit=DEFAULT_LIMIT, name='', line_mode='raw') -> Channel:
         """ RuntimeError after stop(): the wake socket is closed, a new loop is needed """
-        ch = Channel(backend, limit, name)
+        return self.add_channel(Channel(backend, limit, name, line_mode))
+
+    def add_channel(self, ch: Channel) -> Channel:
+        """ a channel built before (its queues may hold data already); from now on the loop opens its backend.
+            A connected pipe is built at once but added only when its link is accepted (SECURITY>CORE-3 MUSS-1). """
+        backend = ch.backend
         if hasattr(backend, 'set_wake'):
             backend.set_wake(self.wake)         # reader threads (serial) wake the loop when data came
         with self._lock:
@@ -90,8 +101,18 @@ class PipeLoop:
         return ch.closed
 
     def put(self, ch: Channel, data: bytes, partial=True) -> int:
-        """ AX.25 side -> backend; never blocks """
-        n = ch.to_backend.put(data, partial=partial)
+        """ AX.25 side -> backend; never blocks; returns how many bytes of data were taken """
+        conv = ch.conv_to_backend
+        if conv is None:
+            n = ch.to_backend.put(data, partial=partial)
+        else:
+            # one producer per channel (the port thread), the loop only takes: room does not shrink meanwhile.
+            # Converted text is never longer than the raw bytes, so the taken part always fits.
+            room = ch.to_backend.room()
+            n = min(room, len(data)) if partial else (len(data) if len(data) <= room else 0)
+            if n:
+                ch.to_backend.put(conv.convert(bytes(data[:n])), partial=False)
+            ch.to_backend.count_dropped(len(data) - n)      # same count as a raw put
         if n:
             self.wake()
         return n
@@ -147,7 +168,12 @@ class PipeLoop:
             try:
                 self.run_once(SELECT_TIMEOUT_S)
             except Exception as ex:     # the loop must never die: log and go on
-                logger.error(f"PipeLoop: round failed: {ex!r}", exc_info=True)
+                # a lasting error repeats every round: one line per minute and type, the traceback once (SECURITY>CORE-3)
+                kind = type(ex).__name__
+                first = kind not in self._failed_kinds
+                self._failed_kinds.add(kind)
+                log_throttled(logger, logging.ERROR, ('pipe_loop_round', kind), f"PipeLoop: round failed: {ex!r}",
+                              exc_info=first)
                 time.sleep(SELECT_TIMEOUT_S)
         self._close_pending()
         if self._stopped:
@@ -205,6 +231,8 @@ class PipeLoop:
     def _read(self, ch):
         room = ch.to_ax25.room()
         data = self._call(ch, ch.backend.read, room, failed=ch) or b''
+        if data and ch.conv_to_ax25 is not None:
+            data = ch.conv_to_ax25.convert(data)
         if data:
             ch.to_ax25.put(data, partial=True)
 

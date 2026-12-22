@@ -242,7 +242,6 @@ class TestPrpLzhufBomb(unittest.TestCase):
         Any station that speaks PRP to us can send it before the login; the RX runs in the port thread.
         Expectation: inconsistent data is refused at once (size limit / input exhausted), no CPU or memory burn. """
 
-    @unittest.expectedFailure   # TESTWACHE: LZHUF decode trusts the size header (4 data bytes -> 64 KiB output; owner DEV-FileTransfer)
     def test_lying_size_header_is_refused_fast(self):
         """ Deterministic (no timing): 4 bytes of LZHUF data cannot hold 64 KiB. The decoder must refuse
             (exception or empty result) or stop when the input is used up - never produce what the header claims.
@@ -272,7 +271,6 @@ class TestPrpMonitorGarbage(unittest.TestCase):
         Expectation (spec 2.1, prp_remote prp_rx "a PRP error must never end the port"): the frame is dropped,
         following frames and CLI text of the same block still arrive. """
 
-    @unittest.expectedFailure   # TESTWACHE: AX25DecodingERROR leaves the RX processor, prp_rx drops the whole block
     def test_broken_ax25_in_monitor_frame_keeps_following_text(self):
         p, _seen = _prp()
         f = _frame(p, 2, b'\x12\x00\x00' + b'\x01\x02\x03')     # port 2, time 12:00:00, 3 bytes "AX.25"
@@ -282,7 +280,6 @@ class TestPrpMonitorGarbage(unittest.TestCase):
 class TestPrpFrameLogFlood(unittest.TestCase):
     """ S: damaged frames (bad CRC) must not flood the log """
 
-    @unittest.expectedFailure   # TESTWACHE>PLAN-PROTOKOLL / DEV-PRP: 5 unthrottled ERROR lines per CRC error
     def test_crc_errors_logged_throttled(self):
         p, _seen = _prp()
         good = _frame(p, OPT_UNKNOWN, b'payload')

@@ -39,7 +39,7 @@ from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
-from cfg.station_text_cfg import valid_variant as valid_text_variant
+from cfg.station_text_cfg import valid_variant as valid_text_variant, TEXT_KINDS as VARIANT_TEXT_KINDS
 from cfg.schema import LOCAL_FIELDS, RUNTIME_SECTIONS, RUNTIME_SUBKEYS, is_local_field
 from fnc.file_fnc import get_str_fm_file, save_str_to_file
 
@@ -70,6 +70,7 @@ SECTIONS = OrderedDict([
     ('notify',   ('notify',)),      # notifications (core/notify); a bot token only with secrets (SECRET_KEY)
     ('rights',   ('glb_rights', 'right_level_tab', 'prp_cfg')),
     ('gpio',     ('gpio_cfg', '1wire_cfg')),
+    ('automation', ('automation_rules_cfg',)),    # own rules: checked by automation/rules_store.for_import
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
@@ -83,8 +84,8 @@ RUNTIME_KEYS = RUNTIME_SECTIONS
 # export must not show where received files go). The import keeps the local value (LOCAL_FIELDS).
 NOT_EXPORTED_SUBKEYS = {
     'ft_cfg': ('rx_dir',),
-    'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
     'aprs_srv': ('bind', 'allow'),      # the LAN of this computer (CONFIG>APRS-7 KANN-2); import keeps them local
+    'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -95,6 +96,7 @@ STATION_TEXT_FILES = OrderedDict([
     ('stat_parm_itext',  '.itx'),
     ('stat_parm_litext', '.litx'),
     ('stat_parm_atext',  '.atx'),
+    ('stat_parm_utext',  '.utx'),     # unknown command text (DEV-CLI, U1)
 ])
 # Keys holding a secret; matched against every dict key of an exported section.
 SECRET_KEY = re.compile(r'(^|_)(pass|passwd|password|secret|token|api_?key)($|_)', re.I)
@@ -259,14 +261,17 @@ def _text_field_suffix(field: str):
         return None
     if not sep:
         return suffix
+    if suffix[1:] not in VARIANT_TEXT_KINDS:        # e.g. .utx: no variants
+        return None
     return '.{}{}'.format(variant, suffix) if valid_text_variant(variant) else None
 
 
 def _station_text_fields(conf) -> list:
-    """ The text fields of one station: the five base files, then those of its variants """
+    """ The text fields of one station: the base files, then those of its variants (not .utx) """
     fields = list(STATION_TEXT_FILES)
     variants = normalize_station_text_cfg((conf or {}).get(STATION_TEXT_KEY)).get('variants', [])
-    fields += ['{}@{}'.format(field, variant) for variant in variants for field in STATION_TEXT_FILES]
+    fields += ['{}@{}'.format(field, variant) for variant in variants for field, suffix in STATION_TEXT_FILES.items()
+               if suffix[1:] in VARIANT_TEXT_KINDS]
     return fields
 
 
@@ -537,6 +542,9 @@ IMPORT_LOCAL_PATHS = {
     # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
     # file (CONFIG>BBS-3)
     'bbs_main': (('web_bl_dist',),),
+    # converse protection (bans, filters, regex patterns): this host's own; a foreign file must neither bring
+    # nor lift them (SECURITY>CONVERSE-8 SOLL-2)
+    'converse': (('guard',),),
     # TNC2-EMU symlink of the pty: a path on this computer, an import must not plant or move it
     # (SECURITY>CONFIG-11 NIT). Only this field: the other port fields move with an import (CONFIG>PRP-10).
     'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),
@@ -994,9 +1002,11 @@ def _keep_local_fields(key, old, new, fields, defaults, kept, path):
             new[name] = copy.deepcopy(value)
 
 
-def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None):
+def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=None, refused=None, taken=None):
     """ -> (old, new) of section name; kept (list) gets the LOCAL_FIELDS / IMPORT_LOCAL_PATHS paths not
-    taken from the file, weaker (list) the rule modes the file weakens (IMPORT_WEAKER_MODES) """
+    taken from the file, weaker (list) the rule modes the file weakens (IMPORT_WEAKER_MODES), refused (list)
+    the automation rules not taken ('automation_rules_cfg.rules.<id>: reason'), taken (list) the automation
+    rules that are new or changed (for the audit) """
     old = _read_section(cfg, name)
     new = {}
     for key in SECTIONS[name]:
@@ -1040,6 +1050,17 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=Non
             if 'host_links' in imported:
                 value['host_links'] = _merge_by_name(old[key].get('host_links'), imported['host_links'])
             new[key] = _with_defaults(cfg.get_default_CFG_by_key(key), value)
+        elif key == 'automation_rules_cfg':
+            # own automation rules: schema, GPIO never, unknown ports refused, foreign rules come in off
+            from automation.rules_store import for_import
+            ports = cfg.get_port_CFGs()
+            new[key], rejected = for_import(imported, old[key], port_ok=lambda p: p in ports,
+                                            merge=(mode == MODE_MERGE))
+            if refused is not None:
+                refused.extend(f'automation_rules_cfg.rules.{rid}: {why}' for rid, why in rejected)
+            if taken is not None:
+                before = {r.get('id'): r for r in (old[key] or {}).get('rules', []) if isinstance(r, dict)}
+                taken.extend(r for r in new[key]['rules'] if before.get(r['id']) != r)
         elif isinstance(imported, list):
             new[key] = _merge_list(old[key], imported) if mode == MODE_MERGE else copy.deepcopy(imported)
         elif isinstance(imported, dict):
@@ -1121,8 +1142,9 @@ def preview_import(cfg, doc, modes=None) -> OrderedDict:
     result = OrderedDict()
     for name, payload in doc['sections'].items():
         mode = modes.get(name, MODE_MERGE)
-        kept, weaker = [], []
-        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept, weaker)
+        kept, weaker, refused = [], [], []
+        old, new = _new_section(cfg, name, payload, mode, doc.get('stripped', {}).get(name, []), kept, weaker,
+                                refused)
         changes = _diff(old, new)
         result[name] = dict(
             mode=mode,
@@ -1130,6 +1152,7 @@ def preview_import(cfg, doc, modes=None) -> OrderedDict:
             restart=bool(changes) and name in RESTART_SECTIONS,
             kept_local=kept,
             weaker=weaker,
+            refused=refused,
         )
     return result
 
@@ -1176,6 +1199,8 @@ def _write_section(cfg, name, new):
             cfg.set_net_inventory_cfg(value)    # normalized (cfg/net_inventory_cfg.py)
         elif key == 'dx_mode_cfg':
             cfg.set_dx_mode_cfg(value)          # normalized (cfg/dx_mode_cfg.py)
+        elif key == 'automation_rules_cfg':
+            cfg.set_automation_rules_cfg(value)     # checked again (automation/rules_store.py)
         elif key == 'planner_cfg':
             cfg.set_planner_cfg(value)          # normalized (cfg/planner_cfg.py)
         elif key == 'printer_cfg':
@@ -1236,6 +1261,8 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     checked; kept_local = paths of local fields (files, devices, programs, network endpoints; LOCAL_FIELDS)
     whose value in the file was not taken: the local value stays, to be checked locally (pipe M10);
     weaker = rule modes the file weakens ('path: local -> file'), taken, to be checked locally.
+    refused = automation rules not taken ('automation_rules_cfg.rules.<id>: reason'); automation_taken = the
+    automation rules that are new or changed (switched off and marked imported unless the same is on here).
     on_written(name) is called for each written section after the save: a part of the running
     program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
     else it would write its old copy back. The core here knows no running objects.
@@ -1247,11 +1274,11 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     if missing:
         raise TransferError('Bereiche nicht in der Datei: {}'.format(', '.join(missing)))
     planned = []
-    kept, weaker = [], []
+    kept, weaker, refused, taken = [], [], [], []
     for name in names:
         mode = modes.get(name, MODE_MERGE)
         old, new = _new_section(cfg, name, doc['sections'][name], mode,
-                                doc.get('stripped', {}).get(name, []), kept, weaker)
+                                doc.get('stripped', {}).get(name, []), kept, weaker, refused, taken)
         planned.append((name, old, new))
     backup_dir = make_backup() if backup and planned else ''
     restart = False
@@ -1270,4 +1297,4 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
         for name in done:
             on_written(name)
     return dict(backup=backup_dir, sections=done, restart=restart, review=_ext_process_review(doc, done),
-                kept_local=kept, weaker=weaker)
+                kept_local=kept, weaker=weaker, refused=refused, automation_taken=taken)

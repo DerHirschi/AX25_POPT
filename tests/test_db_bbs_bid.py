@@ -144,6 +144,27 @@ class BidCases:
         warn.assert_not_called()                                                        # no warning at every start
         self.assertEqual(self.db.bbs_bid_allocate(fmt), fmt(1))                         # new format: no clash
 
+    def test_backfill_past_mid_1000000(self):
+        # U5 / 58a: 2.127.x writes <MID 6 digits><call>; from MID 1 000 000 on that is 13 characters
+        old_own = ['999999MD3BBS']
+        if not self.db.MYSQL:                       # MySQL: pms_out_msg.BID is VARCHAR(12), the old row cannot exist
+            old_own.append('1000000MD3BBS')
+        for mid, bid in zip((999999, 1000000), old_own):
+            self.db._commit_query_bin("INSERT INTO pms_out_msg (MID, BID, from_call, to_call, type) "
+                                      "VALUES (%s, %s, %s, %s, %s);", (mid, bid, CALL, 'MD1ABC', 'P'))
+        self.db._commit_query_bin("INSERT INTO pms_in_msg (BID, from_call, to_call, typ) VALUES (%s, %s, %s, %s);",
+                                  ('1234567MD9XYZ', 'MD9XYZ', CALL, 'B'))       # foreign box past 1 000 000
+        self.assertEqual(self.db.bbs_bid_backfill(), (len(old_own), 1))
+        for mid, bid in zip((999999, 1000000), old_own):
+            row = self.db.bbs_bid_get(bid)
+            self.assertEqual((row[0], row[1], row[3]), (bid, 'O', mid))
+        self.assertEqual(self.db.bbs_bid_get('1234567MD9XYZ')[1], 'F')
+        new = [self.db.bbs_bid_allocate(fmt) for _ in range(20)]
+        self.assertEqual(len(set(new)), 20)
+        self.assertTrue(all(len(b) == 12 and b[0].isalpha() for b in new), new)
+        self.assertFalse(set(new) & set(old_own))
+        self.assertEqual(self.db.bbs_bid_backfill(), (0, 0))
+
     def test_values_are_bound(self):
         evil = "X');DROP--"
         self.assertTrue(self.db.bbs_bid_add_foreign(evil))

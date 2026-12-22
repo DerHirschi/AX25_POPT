@@ -134,53 +134,23 @@ class BBSSettingsMain(tk.Toplevel):
 
     ################################################
     def _reinit_fwdBBS_tabs(self):
+        """ the partner list changed: the routing tab follows (BS4: it keeps its forms per partner, no rebuild) """
         if getattr(self, '_saving', False):     # BS0 F4: not in the middle of a save, see _save_cfg
             self._reinit_pending = True
             return
-        # Tab, der neu geladen werden soll
-        refresh_tab = 'routing_settings'
-
-        if refresh_tab in self._tab_list:
-            # Aktuellen Tab-Index speichern
-            current_index = self._tabControl.index('current')
-
-            # Index des zu ersetzenden Tabs ermitteln
-            tab_index = self._tabControl.index(self._tab_list[refresh_tab])
-
-            # Alte Tab-Instanz zerstören, falls destroy_win existiert
-            if hasattr(self._tab_list[refresh_tab], 'destroy_win'):
-                self._tab_list[refresh_tab].destroy_win()
-
-            # Kinder des alten Frames zerstören
-            for widget in self._tab_list[refresh_tab].winfo_children():
-                widget.destroy()
-
-            # Alten Frame zerstören
-            self._tab_list[refresh_tab].destroy()
-
-            # Neue Tab-Instanz erstellen
-            new_tab = self._win_tab[refresh_tab](self._tabControl, self)
-            self._tab_list[refresh_tab] = new_tab
-
-            # Neuen Tab an der gleichen Stelle einfügen
-            self._tabControl.insert(tab_index, new_tab, text=f"{self._tab_title(refresh_tab).ljust(12)}")
-
-            # Ursprünglichen Tab-Index wiederherstellen
-            try:
-                self._tabControl.select(current_index)
-            except tk.TclError:
-                # Falls der Index ungültig ist, den ersten Tab auswählen
-                self._tabControl.select(0)
+        tab = self._tab_list.get('routing_settings')
+        if tab is not None and hasattr(tab, 'partners_changed'):
+            tab.partners_changed()
 
     def flush_routing(self):
         """ BS3 (matrix 3.12): the routing tab writes its inputs into the config before the partner list
-            changes; the rebuild after it (partners_changed) then shows them again """
+            changes (a form with errors stays in the tab) """
         tab = self._tab_list.get('routing_settings')
         if tab is not None and hasattr(tab, 'save_config'):
             tab.save_config()
 
     def partners_changed(self):
-        """ the partner tab added/removed/renamed a partner: the routing tab (until BS4) lists partners """
+        """ the partner tab added/removed/renamed a partner: the routing tab lists partners """
         self._reinit_fwdBBS_tabs()
 
     def _save_cfg(self) -> bool:
@@ -204,7 +174,8 @@ class BBSSettingsMain(tk.Toplevel):
         for strTab_name, tab in self._tab_list.items():
             if getattr(tab, 'errors', None):
                 lines = tab.error_lines() if hasattr(tab, 'error_lines') else bss.error_lines(tab.errors, self._lang)
-                self._first_field = ''
+                # BS4: the routing tab holds forms of several partners - bring the one of the first error
+                self._first_field = str(tab.errors[0][0]) if tab.errors[0] else ''
                 self._show_errors(lines, strTab_name)
                 return False
         # the 'NOCALL' placeholder and the runtime flags (l4_hint_sent) are handled by apply_cfg (merge_runtime)

@@ -7,6 +7,7 @@ Tk-free core module. Config key 'net_inventory'.
 enabled            master switch, default OFF (a new install collects nothing until the sysop switches it on)
 src_*              sources (NET/ROM, MH, APRS RF, APRS-IS, BBS, connects), default on
 pull_s ...         intervals and limits, int, see LIMITS
+keep_*_d           retention in days for the night job (0 = never delete), see core/net_inventory/retention.py
 
 The values come from core/net_inventory/catalog.DEFAULTS (one source); 'enabled' is always off here.
 Normalizing: unknown keys are dropped, a value of the wrong type gives the default, numbers are clamped.
@@ -26,6 +27,13 @@ LIMITS = {
     'batch_max_items': (100, 20000),
     'tx_max_items':    (100, 5000),
     'tx_pause_ms':     (0, 1000),
+    # retention (days, 0 = never delete; core/net_inventory/retention.MIN_KEEP_D is the shortest other value)
+    'keep_station_d':  (0, 3650),
+    'keep_link_d':     (0, 3650),
+    'keep_seen_day_d': (0, 3650),
+    'keep_link_day_d': (0, 3650),
+    'keep_pos_hist_d': (0, 3650),
+    'keep_event_d':    (0, 3650),
 }
 SWITCHES = ('enabled', 'src_nr', 'src_mh', 'src_aprs_rf', 'src_aprs_is', 'src_bbs', 'src_conn')
 

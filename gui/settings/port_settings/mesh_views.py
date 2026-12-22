@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from ax25.ax25_ports.mesh.config import MESH_LIMITS, CONN_TCP, CONN_SERIAL, DRIVER_BUILTIN, DRIVER_LIBRARY
 from ax25.ax25_ports.mesh.link import INSTALL_GUIDE, install_command, library_available
+from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings.common import show_state, text_colors
 
@@ -15,13 +16,29 @@ STATUS_MS = 2000
 
 
 class MeshSettingsView:
-    def __init__(self, tab, body, groups):
+    def __init__(self, tab, body, groups, page=None):
+        """ page(key) -> frame of a new inner tab (user 22.12., settings without scroll bars): the groups go on
+        inner tabs - connection and device, mesh, stations and bridge, monitor; without page the two columns """
         self._tab = tab
         self._get = tab._get
         self._form = tab._form['mesh']
         self._vars = {}
         self._hidden = mesh_model.MESHCORE_HIDDEN if tab._kind() == mesh_model.KIND_MESHCORE else ()
         self._after = None
+        if page is not None:
+            conn = page('pset_grp_conn')
+            tab._build_conn(conn, groups).grid(row=0, column=0, sticky='nwe', pady=(0, 6))
+            self._build_device(conn).grid(row=1, column=0, sticky='nwe')
+            mesh = page('mesh_grp_mesh')
+            self._build_mesh(mesh).grid(row=0, column=0, sticky='nwe', pady=(0, 6))
+            self._build_info(mesh).grid(row=1, column=0, sticky='nwe')
+            if 'stations' in groups:
+                tab._build_stations(page('pset_grp_stations')).grid(row=0, column=0, sticky='nw')
+            self._build_bridge(page('mesh_grp_bridge')).grid(row=0, column=0, sticky='nwe')
+            if 'colors' in groups:
+                tab._build_colors(page('mon_color')).grid(row=0, column=0, sticky='nw')
+            self._update_status()
+            return
         body.columnconfigure(0, weight=3, uniform='col')
         body.columnconfigure(1, weight=2, uniform='col')
         left = ttk.Frame(body)
@@ -124,7 +141,7 @@ class MeshSettingsView:
                             command=self._tab.set_need_reinit).grid(row=row, column=0, columnspan=2, sticky='w')
         row = self._limit_rows(frame, mesh_model.BRIDGE_KEYS, start_row=len(flags))
         ttk.Label(frame, text=self._get('mesh_bridge_nodes'), wraplength=380, justify='left'
-                  ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(6, 2))
+                  ).grid(row=row, column=0, sticky='w', pady=(6, 2))
         fg, bg, cursor = text_colors(frame)
         self._nodes_text = tk.Text(frame, height=4, width=30, wrap='none', relief='flat', highlightthickness=1,
                                    fg=fg, bg=bg, insertbackground=cursor)
@@ -134,19 +151,20 @@ class MeshSettingsView:
         hint = self._get('mesh_bridge_hint')
         if self._hidden:
             hint = f"{hint}\n{self._get('mesh_meshcore_hint')}"
-        ttk.Label(frame, text=hint, wraplength=380, justify='left'
-                  ).grid(row=row + 2, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        # behind ⓘ beside the table title: as text below the table it was cut by 22 px at +10 % fonts (22.12.)
+        info_icon(frame, hint).grid(row=row, column=1, sticky='w', padx=(6, 0), pady=(6, 2))
         return frame
 
     def _build_info(self, parent):
         frame = ttk.Frame(parent)
         frame.columnconfigure(0, weight=1)
-        ttk.Label(frame, text=self._get('mesh_hint_legal'), wraplength=520, justify='left'
-                  ).grid(row=0, column=0, sticky='w')
-        ttk.Label(frame, text=self._get('mesh_fixed_hint').format(mesh_model.fixed_hint(self._tab._kind())), wraplength=520,
-                  justify='left').grid(row=1, column=0, sticky='w', pady=(2, 0))
-        row = 2
-        self._library_hint = ttk.Label(frame, wraplength=520, justify='left')
+        # user 22.12. (settings without scroll bars): the two fixed notes as one ⓘ tooltip (same string keys);
+        # the library hint and the live status stay in the form, they change
+        note = self._get('mesh_hint_legal') + '\n\n' + \
+            self._get('mesh_fixed_hint').format(mesh_model.fixed_hint(self._tab._kind()))
+        info_icon(frame, note).grid(row=0, column=0, sticky='w')
+        row = 1
+        self._library_hint = ttk.Label(frame, wraplength=820, justify='left')     # wide: own inner tab
         self._library_hint.grid(row=row, column=0, sticky='w', pady=(4, 0))
         self._update_library_hint()
         row += 1

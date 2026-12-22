@@ -8,7 +8,7 @@ from cfg.default_config import getNew_AUTOMAIL_task
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab, format_number, zeilenumbruch
-from schedule.guiPoPT_Scheduler import PoPT_Set_Scheduler
+from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
 
 

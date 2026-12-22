@@ -67,6 +67,16 @@ class TestQsoStore(unittest.TestCase):
         self.assertLessEqual(store.get_size('u'), 100)
         self.assertEqual(len(store.get_qso('u')), 10)
 
+    def test_entry_limit(self):
+        # soak R39: many tiny entries; the byte limit alone let a ring hold 64 Ki of them
+        store = QsoStore(max_entries=5)
+        conn = _Conn('u')
+        for i in range(20):
+            conn.rx_tx_buf_guiData.buffer_write(('RX', bytes([65 + i])))
+        store.drain_conn(conn)
+        self.assertEqual([d for _ts, _t, d in store.get_qso('u')], [b'P', b'Q', b'R', b'S', b'T'])
+        self.assertEqual(store.get_size('u'), 5)
+
     def test_conn_limit(self):
         store = QsoStore(max_conn=2)
         for uid in ('a', 'b', 'c'):

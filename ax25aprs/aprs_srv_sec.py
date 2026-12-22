@@ -11,6 +11,10 @@
     A raising security system means refuse (B-0318): accept/check -> False, a raising wait check switches the
     own FailLock on (5 failed logins in 10 min -> 10 min) for LOCAL_BRAKE_SEC. Without a security system the
     own FailLock does the braking.
+    SECURITY>APRS-9 (R40): the system counts only if sec.is_active() (master switch on, not only 'active');
+    the own FailLock always counts and brakes (also with an active system and for addresses on its protection
+    list); IPv6 is braked per /64; the system's wait is asked per address only, never per call (a stranger
+    must not lock out the real user by his call).
 """
 import ipaddress
 import logging
@@ -36,6 +40,18 @@ def norm_ip(ip) -> str:
         return text
     if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped is not None:
         return str(addr.ipv4_mapped)
+    return str(addr)
+
+
+def brake_key(ip) -> str:
+    """ key of the own FailLock: IPv4 per address, IPv6 per /64 (one host owns a whole /64) """
+    text = norm_ip(ip)
+    try:
+        addr = ipaddress.ip_address(text.split('%', 1)[0])
+    except ValueError:
+        return text
+    if isinstance(addr, ipaddress.IPv6Address) and not addr.is_loopback:
+        return str(ipaddress.ip_network(f'{addr}/64', strict=False))
     return str(addr)
 
 
@@ -100,9 +116,18 @@ class APRSServerSecurity:
             log_throttled(logger, logging.ERROR, ('aprs_srv_sec_get', type(ex).__name__),
                           f'APRS server: security system failed, refusing: {ex}')
             return _FAILED
-        if sec is None:
+        if sec is None or not getattr(sec, 'active', True):
             return None
-        return sec if getattr(sec, 'active', True) else None
+        is_active = getattr(sec, 'is_active', None)
+        if callable(is_active):
+            try:
+                if is_active() is not True:
+                    return None             # system switched off: the own FailLock brakes (R40 SOLL-1)
+            except Exception as ex:     # noqa: BLE001 - fail closed, see _call
+                log_throttled(logger, logging.ERROR, ('aprs_srv_sec_active', type(ex).__name__),
+                              f'APRS server: security state not readable, refusing: {ex}')
+                return _FAILED
+        return sec
 
     def _call(self, name, *args, fail=None, **kwargs):
         sec = self._sec()
@@ -133,7 +158,7 @@ class APRSServerSecurity:
     def admit(self, ip) -> bool:
         """ right after accept(), before any byte: False = close at once """
         ip = norm_ip(ip)
-        if self.faillock.is_locked(ip):
+        if self.faillock.is_locked(brake_key(ip)):
             return False
         return self._call('accept', SERVICE, ip, fail=False) is not False
 
@@ -148,22 +173,21 @@ class APRSServerSecurity:
     def login_wait(self, ip, call: str) -> float:
         """ seconds this login attempt has to wait; > 0: close without checking the password """
         ip = norm_ip(ip)
-        if self._clock() < self._local_brake_until and self.faillock.is_locked(ip):
-            return FAIL_LOCK
+        if self.faillock.is_locked(brake_key(ip)):
+            return FAIL_LOCK                # own brake first, whatever the system says (R40 MUSS-1)
         sec = self._sec()
         if sec is None:
-            return FAIL_LOCK if self.faillock.is_locked(ip) else 0.0
+            return 0.0
         if sec is _FAILED:
             self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
-            return FAIL_LOCK if self.faillock.is_locked(ip) else 0.0
-        base = str(call or '').upper().split('-')[0]
-        waits = [self._call('login_wait', SERVICE, base, fail=_FAILED),
-                 self._call('login_wait_ip', SERVICE, ip, fail=_FAILED)]
-        if any(w is _FAILED for w in waits):
+            return 0.0
+        # R40 SOLL-2: per address only; a wait per call would let a stranger lock out the real user
+        wait = self._call('login_wait_ip', SERVICE, ip, fail=_FAILED)
+        if wait is _FAILED:
             self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
-            return FAIL_LOCK if self.faillock.is_locked(ip) else 0.0
+            return 0.0
         try:
-            return max(0.0, *(float(w or 0.0) for w in waits))
+            return max(0.0, float(wait or 0.0))
         except (TypeError, ValueError):
             self._local_brake_until = self._clock() + LOCAL_BRAKE_SEC
             return 0.0
@@ -174,15 +198,13 @@ class APRSServerSecurity:
 
     def login_ok(self, ip, call: str):
         ip = norm_ip(ip)
-        self.faillock.ok(ip)
+        self.faillock.ok(brake_key(ip))
         self._call('report', SERVICE, ip, 'login_ok', call=str(call or '')[:12])
 
     def login_fail(self, ip, call: str, reason: str):
         """ every login without a valid server password from outside loopback (SECURITY>APRS-3 SOLL-1) """
         ip = norm_ip(ip)
-        sec = self._sec()
-        local = sec is None or sec is _FAILED or self._clock() < self._local_brake_until
-        self.faillock.fail(ip, lock=local)
+        self.faillock.fail(brake_key(ip))   # R40 MUSS-1: always counted and braked, also with the system on
         self._call('report', SERVICE, ip, 'login_fail', call=str(call or '')[:12], reason=str(reason)[:16])
 
     # ------------------------------------------------------------------ notice

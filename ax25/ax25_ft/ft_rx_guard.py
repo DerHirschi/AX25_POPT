@@ -59,6 +59,7 @@ REASON_BATCH = 'Too many files'
 
 _active_parts = set()       # '.part' paths being written right now (never removed by cleanup_parts)
 _active_lock = threading.Lock()
+_open_rx = set()            # RxFile objects writing right now: the space they still need is reserved (R40 SOLL-3)
 _warned_roots = set()       # target directories outside the PoPT directory, warned once
 
 
@@ -235,6 +236,13 @@ def _min_free(cfg: dict) -> int:
     return max(int(cfg.get('rx_min_free_mb', 0) or 0), MIN_FREE_FLOOR_MB) * 1024 * 1024
 
 
+def _reserved(root: str, me=None) -> int:
+    """ bytes the other transfers into root still announce (size - received): parallel transfers must not
+        each count the same free space (DEV-Security R40 SOLL-3) """
+    with _active_lock:
+        return sum(max(0, (f.size or 0) - f.received) for f in _open_rx if f is not me and f.root == root)
+
+
 def _inside(root: str, path: str) -> bool:
     parent = os.path.realpath(os.path.dirname(path))
     return parent == root and os.path.basename(path) not in ('', '.', '..')
@@ -364,8 +372,7 @@ class RxFile:
         if not self.root:
             return REASON_STORE
         cleanup_parts(self.root, self._cfg)
-        free = _free_bytes(self.root)
-        if free is None or free - (self.size or 0) < _min_free(self._cfg):
+        if not self.space_ok(self.size or 0):
             logger.warning(f"FT-RX: not enough free space in {self.root} for {self.size} bytes")
             return REASON_SPACE
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
@@ -384,6 +391,7 @@ class RxFile:
             self._fh = os.fdopen(fd, 'wb')
             with _active_lock:
                 _active_parts.add(part)
+                _open_rx.add(self)
             self.name = name
             self.part_path = part
             self.final_path = os.path.join(self.root, name)
@@ -391,6 +399,17 @@ class RxFile:
                 logger.info(f"FT-RX: file name {self.peer_name!r} stored as {name!r}")
             return ''
         return REASON_STORE
+
+    def space_ok(self, need: int) -> bool:
+        """ need more bytes fit into self.root: the minimum free space stays, also after the other open
+            transfers into the same folder have got what they announced """
+        free = _free_bytes(self.root)
+        return free is not None and free - need - _reserved(self.root, self) >= _min_free(self._cfg)
+
+    def hold(self):
+        """ count this open file in the reservation (open() does it; subclasses that open differently too) """
+        with _active_lock:
+            _open_rx.add(self)
 
     @property
     def is_open(self) -> bool:
@@ -408,9 +427,8 @@ class RxFile:
             return False
         if new_len >= self._next_free_check:
             self._next_free_check = new_len + FREE_CHECK_STEP
-            free = _free_bytes(self.root)
-            if free is None or free - len(data) < _min_free(self._cfg):
-                logger.warning(f"FT-RX: {self.name!r}: disk almost full ({free} bytes free), stopped")
+            if not self.space_ok(len(data)):
+                logger.warning(f"FT-RX: {self.name!r}: disk almost full, stopped")
                 self.error = REASON_SPACE
                 return False
         try:
@@ -434,9 +452,8 @@ class RxFile:
                            f"{self.size} / limit {self.max_bytes} bytes")
             self.error = REASON_SIZE
             return False
-        free = _free_bytes(self.root)
-        if free is None or free - max(0, end - self.received) < _min_free(self._cfg):
-            logger.warning(f"FT-RX: {self.name!r}: disk almost full ({free} bytes free), stopped")
+        if not self.space_ok(max(0, end - self.received)):
+            logger.warning(f"FT-RX: {self.name!r}: disk almost full, stopped")
             self.error = REASON_SPACE
             return False
         try:
@@ -472,6 +489,7 @@ class RxFile:
             self._fh = None
             with _active_lock:
                 _active_parts.discard(self.part_path)
+                _open_rx.discard(self)
 
     def _rename(self, final: str) -> bool:
         """ '.part' -> final without replacing anything; False if final is taken """

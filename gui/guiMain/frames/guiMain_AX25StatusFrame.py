@@ -5,7 +5,7 @@ from tkinter import ttk
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
 from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
-from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact
+from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
 from fnc.str_fnc import get_strTab
 
 
@@ -40,6 +40,27 @@ class AX25StatusFrame(ttk.Frame):
         # ================================
         self._init_ax25status_frame()
         compact(self)                   # GUI-79 (a): no vertical padding
+        self.apply_size()
+        self.bind('<Configure>', self._on_size_room, add='+')
+
+    def apply_size(self, size: int = None, pad: int = None):
+        """ font size and padding from the GUI settings (user, 22.12.); a value given wins. Only as large as the
+        room allows (KOORDINATION 22.12.): self.size_limit = the largest size that fits now. """
+        cfg_size, cfg_pad = bar_cfg('top')
+        self._size_want = (cfg_size if size is None else size, cfg_pad if pad is None else pad)
+        self.size_now, self.size_limit = fit_size(self, *self._size_want)
+        self._size_room = self.winfo_width()
+
+    def _on_size_room(self, _event=None):
+        """ the window got wider or narrower: fit the wanted size again (debounced) """
+        if getattr(self, '_size_job', None) is not None or self.winfo_width() == getattr(self, '_size_room', 0):
+            return
+
+        def refit():
+            self._size_job = None
+            if self.winfo_width() != self._size_room:
+                self.apply_size(*self._size_want)
+        self._size_job = self.after(300, refit)
 
     # ===========================================
     def _init_ax25status_frame(self):
@@ -203,7 +224,7 @@ class AX25StatusFrame(ttk.Frame):
             # uid = station.ax25_out_frame.addr_uid
             n2 = station.n2
             unAck = f" nACK: {station.get_unACK_buff_len} "
-            vs_vr = f"VS/VR: {station.vr}/{station.vs}"
+            vs_vr = f"VS/VR: {station.vs}/{station.vr}"
             n2_text = f"N2: {n2}"
             t1_text = f"T1: {max(0, int(station.t1 - time.time()))}"
             rtt_text = 'RTT: {:.1f}/{:.1f}'.format(station.RTT_Timer.rtt_last, station.RTT_Timer.rtt_average)
@@ -240,14 +261,14 @@ class AX25StatusFrame(ttk.Frame):
                 ret = True
             if self._status_n2_var.get() != n2_text:
                 self._status_n2_var.set(n2_text)
-                if n2 > 4:
-                    if self._status_n2.cget('bg') != 'yellow':
-                        self._status_n2.configure(fg='black')
-                        self._status_n2.configure(bg='yellow')
-                elif n2 > 10:
+                if n2 > 10:
                     if self._status_n2.cget('bg') != 'orange':
                         self._status_n2.configure(fg='black')
                         self._status_n2.configure(bg='orange')
+                elif n2 > 4:
+                    if self._status_n2.cget('bg') != 'yellow':
+                        self._status_n2.configure(fg='black')
+                        self._status_n2.configure(bg='yellow')
                 else:
                     if self._status_n2.cget('bg') != bg:
                         self._status_n2.configure(bg=bg)

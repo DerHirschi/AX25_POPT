@@ -207,6 +207,19 @@ class UserDBBindingTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIsNone(self.db.get_entry('MD9ZZZ', add_new=False))
         self.assertEqual(self.db.get_sys_profile('MD9ZZZ'), '')
 
+    def test_resolve_ignores_seen(self):
+        """ Rule of DEV-Security (SECURITY>USERDB-7): what was seen never decides; resolve_profile gives the same
+            with and without sys_profile_seen. """
+        inputs = (sd.DetectInput(banner_lines=('ALPHANODE Version 1.5',)), sd.DetectInput(ident='GammaNode'),
+                  sd.DetectInput())
+        before = [self.db.resolve_profile('MD1ABC', PROFILES, i) for i in inputs]
+        ent = self.db.get_entry('MD1ABC', add_new=False)
+        for seen in ('beta', 'gamma 9.9', 'alpha-2 2.1'):
+            with self.subTest(seen=seen):
+                ent.sys_profile_seen = seen
+                self.assertEqual([self.db.resolve_profile('MD1ABC', PROFILES, i) for i in inputs], before)
+        self.assertEqual(ent.sys_profile, '')
+
     def test_seen_never_changes_choice_and_never_adds(self):
         res = sd.detect(PROFILES, sd.DetectInput(banner_lines=('ALPHANODE Version 2.1',)))
         self.assertTrue(self.db.note_profile_seen('MD1ABC', res))

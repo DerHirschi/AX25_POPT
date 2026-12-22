@@ -16,6 +16,7 @@ partner):
 
 No Tk here; the DB layer and the reachability lookup are passed in.
 """
+import re
 import time
 from datetime import datetime, timezone, timedelta
 
@@ -376,3 +377,66 @@ def decline_until(now: float = None) -> str:
     """ 'declined' -> quiet for 3 months """
     now = time.time() if now is None else now
     return (datetime.fromtimestamp(now, timezone.utc) + timedelta(days=DECLINE_DAYS)).strftime('%Y-%m-%d %H:%M:%S')
+
+
+# ---------------------------------------------------------------------------------------------- old mails
+_R_ITEM = re.compile(r"R:\d{6}/\d{4}[zZ][^'\"\r\n]*")
+
+
+def path_lines_from_column(value) -> list:
+    """ The column pms_in_msg.path holds str(list of R: lines) (db_main). Read without eval: every 'R:...' item,
+        newest first as stored. A cut (VARCHAR) last item is kept only if it is a whole stamp. """
+    return [m.group(0).strip() for m in _R_ITEM.finditer(_text(value))]
+
+
+def local_sql_ts(value):
+    """ rx_time of pms_in_msg ('%Y-%m-%d %H:%M:%S', local time of the box) -> epoch, None if unreadable """
+    try:
+        return time.mktime(time.strptime(_text(value).strip()[:19], '%Y-%m-%d %H:%M:%S'))
+    except (ValueError, OverflowError):
+        return None
+
+
+def import_page(store, rows, cutoff_day: str, first_day: str, db=None) -> tuple:
+    """ One page of bbs_in_paths_page rows [(MSGID, path, rx_time, typ)] into store (NetDayStore).
+        Only days in [first_day, cutoff_day): later days are counted live already. -> (last MSGID, mails used) """
+    last, used = 0, 0
+    for msgid, path, rx_time, typ in rows:
+        last = max(last, int(msgid or 0))
+        ts = local_sql_ts(rx_time)
+        if ts is None:
+            continue
+        day = utc_day(ts)
+        if not first_day <= day < cutoff_day:
+            continue
+        lines = path_lines_from_column(path)
+        if lines and store.add_mail(lines, ts, typ=_text(typ), db=db):
+            used += 1
+    return last, used
+
+
+# ---------------------------------------------------------------------------------------------- monthly PN
+_KIND_TEXT = {HINT_DIRECT: 'Direct partner', HINT_SECOND: 'Second way', HINT_PARTNER_BAD: 'Check partner'}
+
+
+def format_suggestions(sugs, max_items: int = 10) -> str:
+    """ Plain text for the monthly PN to the sysop (local, English like the other system mails) """
+    out = ['Partner suggestions from the received mail of the last 30 days.',
+           'Nothing was changed and no connection was made. Accept or decline them in the',
+           'forward settings (button "Suggest partners"); declined ones stay quiet for 3 months.', '']
+    for h in list(sugs or ())[:max_items]:
+        head = f"{_KIND_TEXT.get(h.get('kind'), h.get('kind'))}: {h.get('subject')}"
+        if h.get('kind') == HINT_DIRECT:
+            mins = '' if h.get('med_s') is None else f", median {int(h['med_s']) // 60} min"
+            out.append(f"{head} - {h.get('n')} mails on {h.get('days')} days ({round(100 * h.get('share', 0))} %), "
+                       f"{h.get('hops')} hops via {h.get('via')}{mins}, reachable: {h.get('how')}")
+        elif h.get('kind') == HINT_SECOND:
+            out.append(f"{head} - {h.get('n')} mails, all via {h.get('via')}")
+        else:
+            why = ', '.join({'dup': f"{h.get('dup')} of {h.get('offers')} offers were duplicates",
+                             'conn': f"{h.get('conn_err')} of {h.get('connects')} connects failed"}[r]
+                            for r in h.get('reasons', ()))
+            out.append(f"{head} - {why}")
+    if len(sugs or ()) > max_items:
+        out.append(f"... and {len(sugs) - max_items} more.")
+    return '\n'.join(out) + '\n'

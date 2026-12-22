@@ -40,6 +40,15 @@ def _igate(**kw):
     return cfg
 
 
+
+def _destroy(root):
+    """ addCleanup: the Tk root goes also when setUp or the test fails (a left root takes the images of
+    later tests, DEV-Testwache 'image pyimageN doesn't exist') """
+    try:
+        root.destroy()
+    except Exception:
+        pass
+
 class _FakeCfg:
 
     def __init__(self, ais=None, igate=None):
@@ -430,6 +439,7 @@ class TestWindow(unittest.TestCase):
             self.root = tk.Tk()
         except Exception:
             self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
         self.root.withdraw()
         self.run = WizardRun(_build(), state={'parts': ['beacon', 'is', 'igate']})
         self.applied = []
@@ -438,11 +448,6 @@ class TestWindow(unittest.TestCase):
         self.win = WizardWindow(self.run, master=self.root, lang=0, lang_key='')
         self.root.update_idletasks()
 
-    def tearDown(self):
-        try:
-            self.root.destroy()
-        except Exception:
-            pass
 
     def _all(self, widget, cls):
         out = []

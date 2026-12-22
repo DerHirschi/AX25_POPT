@@ -563,7 +563,9 @@ class TestRxProtocols(_LoopBase):
         self.assertEqual(self.written(), [])
 
     def test_refusal_log_says_how_to_allow(self):
-        # R17 SOLL-4 / N48: a clear log line with the way to allow
+        # R17 SOLL-4 / N48: a clear log line with the way to allow (once a minute per peer: R40 SOLL-2)
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()
         with ft_env(self.dl, rx_policy='ask', rx_policy_headless='known'), \
                 self.assertLogs('PoPT', level='WARNING') as log:
             autobin_raw_send(FtLoopback(), b'X.TXT', DATA)

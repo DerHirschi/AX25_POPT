@@ -96,10 +96,14 @@ def detect_pressed(event, entry):
         entry.delete(pos, 'end')
 
 
-def get_image(image_path: str, size=(16, 16)):
+def get_image(image_path: str, size=(16, 16), master=None):
+    """ master: the widget (or root) the image belongs to. Without it Tk takes its default root, which is
+        another interpreter when an older Tk root still lives: 'image pyimageN doesn't exist' (DEV-Testwache). """
     try:
         image = Image.open(image_path)
         image = image.resize(size, Image.LANCZOS)
+        if master is not None:
+            return ImageTk.PhotoImage(image, master=master)
         return ImageTk.PhotoImage(image)
     except Exception as ex:
         logger.error(f"Error while loading {image_path}. Size: {size}")

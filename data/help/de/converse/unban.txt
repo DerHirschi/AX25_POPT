@@ -1,0 +1,4 @@
+# PoPT-Converse-Hilfe (unban, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Sysop: Sperre im Host-Netz aufheben
+@syntax /unban host|call|channel <Name>
+Hebt eine Sperre von /ban auf, gespeichert.

@@ -45,12 +45,58 @@ SHRINKS = ('Text', 'Listbox', 'Treeview', 'Canvas', 'Panedwindow', 'TPanedwindow
            'TSeparator', 'TSizegrip', 'TNotebook')
 
 
+def _rigid(widget, memo) -> bool:
+    """ True: nothing under widget can shrink (no SHRINKS widget, no scroll frame, mapped or not) - then less
+    room than the widget asks for is a cut, even when its geometry manager squeezes or unmaps the children
+    silently (grid rows with weight, pack with no room left: DEV-Plan-Wizard PLAN-WIZARD>GUI-3) """
+    key = str(widget)
+    if key not in memo:
+        memo[key] = widget.winfo_class() not in SHRINKS and not _is_scroll_frame(widget) and \
+            all(_rigid(c, memo) for c in _children(widget))
+    return memo[key]
+
+
+def _in_canvas(widget, top) -> bool:
+    try:
+        parent = widget.nametowidget(widget.winfo_parent())
+        while parent is not None and parent is not top:
+            if parent.winfo_class() == 'Canvas':
+                return True
+            name = parent.winfo_parent()
+            parent = parent.nametowidget(name) if name else None
+    except (KeyError, tk.TclError):
+        pass                            # a destroyed widget: not inside a canvas any more
+    return False
+
+
 def _walk(widget, skip=()):
     for child in _children(widget):
         if not _mapped(child) or child in skip:
             continue
         yield child
         yield from _walk(child, skip)
+
+
+def _visible_edge(widget, top, right, bottom):
+    """ (x, y) root position of the right and bottom edge that clips widget: the window or a container in
+    between, whichever is tighter. Inside a Canvas (hand-made scroll areas, lists) the canvas clips on purpose -
+    there only the window counts, as before. """
+    win_right, win_bottom = right, bottom
+    try:
+        parent = widget.nametowidget(widget.winfo_parent())
+    except (KeyError, tk.TclError):
+        return right, bottom
+    while parent is not None and parent is not top:
+        try:
+            if parent.winfo_class() == 'Canvas':
+                return win_right, win_bottom
+            right = min(right, parent.winfo_rootx() + parent.winfo_width())
+            bottom = min(bottom, parent.winfo_rooty() + parent.winfo_height())
+            name = parent.winfo_parent()
+            parent = parent.nametowidget(name) if name else None
+        except (KeyError, tk.TclError):
+            break
+    return right, bottom
 
 
 def overflow(top) -> list:
@@ -70,13 +116,28 @@ def overflow(top) -> list:
     bottom = top.winfo_rooty() + top.winfo_height()
     cut_x = cut_y = 0
     where = ''
+    memo = {}
     for widget in _walk(top, skip={f.inner for f in frames}):
-        if widget.winfo_class() in SHRINKS or _children(widget) and any(_mapped(c) for c in _children(widget)):
-            continue                    # containers: their children tell
-        dx = max(widget.winfo_reqwidth() - widget.winfo_width(), widget.winfo_rootx() + widget.winfo_width() - right)
+        if widget.winfo_class() in SHRINKS:
+            continue
+        if _children(widget):
+            # a container: its children tell - unless it is squeezed as a whole (its children shrunk or
+            # unmapped without being cut, see _rigid); inside a Canvas the canvas decides on purpose
+            if not _rigid(widget, memo) or _in_canvas(widget, top):
+                continue
+            dx = widget.winfo_reqwidth() - widget.winfo_width()
+            dy = widget.winfo_reqheight() - widget.winfo_height()
+            if max(dx, dy) > max(cut_x, cut_y):
+                where = str(widget)
+            cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
+            continue
+        # the tightest edge of the widget's containers, not only of the window: a page cut by its own frame (a
+        # footer below it) leaves the widgets inside the window but out of sight (DEV-Plan-Headless 22.12.)
+        edge_x, edge_y = _visible_edge(widget, top, right, bottom)
+        dx = max(widget.winfo_reqwidth() - widget.winfo_width(), widget.winfo_rootx() + widget.winfo_width() - edge_x)
         dy = max(widget.winfo_reqheight() - widget.winfo_height(),
-                 widget.winfo_rooty() + widget.winfo_height() - bottom)
-        if max(dx, dy) > max(cut_x, cut_y):
+                 widget.winfo_rooty() + widget.winfo_height() - edge_y)
+        if max(dx, dy) >= max(cut_x, cut_y) and max(dx, dy) > 0:    # a tie: the widget names it, not its frame
             where = str(widget)
         cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
     if cut_x > TOLERANCE or cut_y > TOLERANCE:
@@ -141,6 +202,12 @@ def fit_report(top, sizes=SIZES) -> list:
         for width, height in sizes:
             top.geometry(f'{width}x{height}')
             top.update()
+            if not top.winfo_viewable():
+                # an unmapped window measures nothing - an empty list would read as 'fits' (DEV-Multicast 22.12.:
+                # a transient of a withdrawn test root stays unmapped); report it as a row instead
+                rows.append({'size': f'{width}x{height}', 'tab': '', 'where': f'{top} NOT MAPPED',
+                             'dx': 0, 'dy': 0})
+                continue
             for path in each_tab(top):
                 top.update_idletasks()
                 for where, dx, dy in overflow(top):
@@ -158,3 +225,96 @@ def fit_line(name: str, row: dict) -> str:
     """ one line for logs: FIT <window> <size> <tab> <where> +dx +dy """
     return (f"FIT {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
             f"+{row['dx']}x +{row['dy']}y")
+
+
+# ---------------------------------------------------------------------- form scroll bars (user 22.12.)
+# "No scroll bars in any window, only where it cannot be avoided (lists, tables, text)": a form scroll container is
+# any Canvas with an embedded window (ScrollFrame, statistics ScrollArea, the hand-made canvas scrollers) - lists,
+# tables and text fields are no Canvas. Charts (matplotlib) have no embedded window.
+
+def form_scrolls(top) -> list:
+    """ [(canvas path, content w, content h, view w, view h)] of every mapped form scroll container in the
+    current tab selection, whether it has to scroll now or not """
+    top.update_idletasks()
+    out = []
+    for widget in _walk(top):
+        if not isinstance(widget, tk.Canvas):
+            continue
+        try:
+            items = [i for i in widget.find_all() if widget.type(i) == 'window']
+            inner = [widget.nametowidget(widget.itemcget(i, 'window')) for i in items]
+        except (tk.TclError, KeyError):
+            continue
+        inner = [w for w in inner if w is not None]
+        if not inner:
+            continue
+        cw = max(w.winfo_reqwidth() for w in inner)
+        ch = max(w.winfo_reqheight() for w in inner)
+        out.append((str(widget), cw, ch, widget.winfo_width(), widget.winfo_height()))
+    return out
+
+
+def scroll_report(top, sizes=SIZES) -> list:
+    """ [{'size', 'tab', 'where', 'dx', 'dy', 'scrolls'}] for every form scroll container, every tab and size;
+    dx/dy = content minus view (negative: room left); scrolls = it shows a scroll bar now """
+    rows = []
+    old = top.geometry()
+    try:
+        for width, height in sizes:
+            top.geometry(f'{width}x{height}')
+            top.update()
+            for path in each_tab(top):
+                top.update_idletasks()
+                for where, cw, ch, vw, vh in form_scrolls(top):
+                    dx, dy = cw - vw, ch - vh
+                    rows.append({'size': f'{width}x{height}', 'tab': ' > '.join(path), 'where': where,
+                                 'dx': dx, 'dy': dy, 'scrolls': dx > TOLERANCE or dy > TOLERANCE})
+    finally:
+        try:
+            top.geometry(old)
+        except tk.TclError:
+            pass                        # window closed meanwhile
+    return rows
+
+
+def scroll_line(name: str, row: dict) -> str:
+    """ SCROLL <window> <size> <tab> <where> <dx>x <dy>y BAR|room """
+    return (f"SCROLL {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
+            f"{row['dx']:+d}x {row['dy']:+d}y {'BAR' if row['scrolls'] else 'room'}")
+
+
+# ---------------------------------------------------------------------- wider fonts (KOORDINATION 22.12.)
+# The limits depend on the font: a host with other fonts ('vps', 296 fonts) failed fit tests that pass here.
+# Tests and the smoke check with reserve: POPT_FIT_FONT_SCALE=1.1 makes the Tk named fonts 10 % larger.
+FONT_SCALE_ENV = 'POPT_FIT_FONT_SCALE'
+NAMED_FONTS = ('TkDefaultFont', 'TkTextFont', 'TkFixedFont', 'TkMenuFont', 'TkHeadingFont', 'TkCaptionFont',
+               'TkSmallCaptionFont', 'TkIconFont', 'TkTooltipFont')
+
+
+def font_scale(default: float = 1.0) -> float:
+    import os
+    try:
+        value = float(os.environ.get(FONT_SCALE_ENV, '') or default)
+    except ValueError:
+        return default
+    return value if 0.5 <= value <= 2.0 else default
+
+
+def scale_fonts(root, factor: float = None) -> float:
+    """ the Tk named fonts of root times factor (default: POPT_FIT_FONT_SCALE); returns the factor used.
+    Sizes keep their sign (negative = pixels). Test and smoke helper only. """
+    import tkinter.font as tkfont
+    factor = font_scale() if factor is None else factor
+    if factor == 1.0:
+        return factor
+    for name in NAMED_FONTS:
+        try:
+            # Font(name=, exists=True) instead of nametofont(root=) (Python 3.10+; PoPT runs from 3.8)
+            font = tkfont.Font(root=root, name=name, exists=True)
+        except tk.TclError:
+            continue
+        size = int(font.cget('size'))
+        if size:
+            new = int(round(abs(size) * factor)) or 1
+            font.configure(size=new if size > 0 else -new)
+    return factor

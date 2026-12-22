@@ -273,6 +273,14 @@ class APRSnodeTab:
         return self._node_tab.get(node_id, {}).get('position', (0, 0))
     """
 
+    def get_position(self, node_id: str):
+        """ PRIO 32 M5: (lat, lon) of a station from the node table, None without position """
+        with self._store.locked():
+            pos = self._node_tab.get(str(node_id or '').upper(), {}).get('position')
+        if not pos or tuple(pos) == (0.0, 0.0):
+            return None
+        return float(pos[0]), float(pos[1])
+
     def map_rows(self):
         """ PRIO 66: shallow copies of the node and object entries for aprs_map (copied under the store lock,
         the objects are written under the same lock in _update_node) """

@@ -42,8 +42,10 @@ class _Loop:
         self.channels = []
         self.stopped = False
 
-    def add(self, backend, limit=None, name=''):
-        ch = Channel(backend, name=name)
+    def add(self, backend, limit=64 * 1024, name='', line_mode='raw'):
+        return self.add_channel(Channel(backend, limit, name=name, line_mode=line_mode))
+
+    def add_channel(self, ch):
         self.channels.append(ch)
         return ch
 
@@ -260,8 +262,8 @@ class TestRunTime(_Base):
         self.mgr.close_port(1)                                  # last port: the backend closes
         self.assertEqual((self.pipes(1), backend.closed), ([], 1))
         self.mgr.save(_ui(call='MD5ABC', port=1))
-        self.mgr.pipeTool_task()
-        self.mgr.close_all_pipes()                              # old name
+        self.mgr.task()
+        self.mgr.close_all()
         self.assertTrue(self.loop.stopped)
         self.assertEqual(self.pipes(1), [])
 

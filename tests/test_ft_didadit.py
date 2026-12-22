@@ -287,7 +287,8 @@ class TestForeign(_Base):
             (typ, _m, start), = blocks(ans)
             self.assertEqual(typ, dd.START)
             tags = dd.parse_text(start)
-            self.assertEqual((tags['OFFSET'], tags['BLOCKSIZE']), ('0', '4096'))
+            # the sender offers 4096, the receiver takes at most its own (no port: radio, 2048; R39 WinSTOP (4))
+            self.assertEqual((tags['OFFSET'], tags['BLOCKSIZE']), ('0', '2048'))
             # 0..2000 and 3000..5000, the middle block lost
             lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(0, data[:2000]), md5))
             lb.inject_rx(dd.build_block(dd.DATA, dd.pack_data(3000, data[3000:]), md5))

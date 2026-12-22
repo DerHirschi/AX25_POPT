@@ -3,14 +3,35 @@
 Text file for line printers: 80 columns, form feed between pages, CP437 or ASCII. The formatting is in the
 Tk-free model gui/gui_classes/qso_export_model.py; here only the options and the file dialog. The existing
 "save QSO to file" stays unchanged.
+
+Print (R40, with DEV-TNC): only when core.printer exists. The button sends the same bytes as the file
+(core.printer.print_job) in a helper thread; the thread only sets an attribute, an after() tick in the Tk
+thread shows the result. Grey while no printer is set up (printer_configured).
 """
+import importlib
+import importlib.util
+import threading
 import time
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.qso_export_model import (CODECS, PAGE_LINES_DEFAULT, PAGE_LINES_MIN, PAGE_LINES_MAX,
                                               clean_page_lines, export_bytes)
+
+PRINT_POLL_MS = 200
+_NO_RESULT = object()
+
+
+def printer_module():
+    """ core.printer (DEV-TNC) or None when this PoPT has none """
+    try:
+        if importlib.util.find_spec('core.printer') is None:
+            return None
+        return importlib.import_module('core.printer')
+    except (ImportError, ValueError):
+        return None
 
 
 class QsoExportWin(PoPTToplevel):
@@ -23,6 +44,9 @@ class QsoExportWin(PoPTToplevel):
         self._lines_var = tk.StringVar(self, value=str(PAGE_LINES_DEFAULT))
         self._header_var = tk.BooleanVar(self, value=True)
         self._sel_var = tk.BooleanVar(self, value=has_sel)
+        self._printer = printer_module()
+        self._print_btn = None
+        self._print_result = _NO_RESULT      # set by the print thread only
         self._build(has_sel)
         self.update_idletasks()
         self.geometry(f"+{root_win.main_win.winfo_x() + 80}+{root_win.main_win.winfo_y() + 80}")
@@ -50,6 +74,60 @@ class QsoExportWin(PoPTToplevel):
         btns.pack(fill='x')
         ttk.Button(btns, text=self._getTabStr('qexp_cancel'), command=self.destroy_win).pack(side='right')
         ttk.Button(btns, text=self._getTabStr('qexp_ok'), command=self._save).pack(side='right', padx=(0, 6))
+        if self._printer is not None:
+            self._print_btn = ttk.Button(btns, text=self._getTabStr('qexp_print'), command=self._print)
+            self._print_btn.pack(side='right', padx=(0, 6))
+            Tooltip(self._print_btn, self._print_tip)
+            if not self._printer_ready():
+                self._print_btn.state(['disabled'])
+        self._print_state = ttk.Label(main, wraplength=320, justify='left')
+        self._print_state.pack(anchor='w', pady=(6, 0))
+
+    # ------------------------------------------------------------------ print
+    def _printer_ready(self) -> bool:
+        try:
+            return bool(self._printer.printer_configured())
+        except Exception:                    # noqa: BLE001 - a broken printer config only greys the button
+            return False
+
+    def _print_tip(self) -> str:
+        return self._getTabStr('qexp_print_tip' if self._printer_ready() else 'qexp_print_off')
+
+    def _print(self):
+        if self._printer is None or not self._printer_ready() or self._print_result is not _NO_RESULT:
+            return
+        data = self.build_bytes()
+        self._print_btn.state(['disabled'])
+        self._print_state.configure(text=self._getTabStr('qexp_printing'))
+        self._print_result = None            # running
+        threading.Thread(target=self._print_thread, args=(self._printer.print_job, data),
+                         name='qso-export-print', daemon=True).start()
+        self.after(PRINT_POLL_MS, self._print_poll)
+
+    def _print_thread(self, print_job, data: bytes):
+        """ helper thread: blocks up to ~30 s in print_job, sets one attribute, no Tk call """
+        try:
+            result = print_job(data)
+        except Exception as ex:              # noqa: BLE001 - shown in the window, not raised in a thread
+            result = (False, f'! {ex}')
+        self._print_result = result
+
+    def _print_poll(self):
+        result = self._print_result
+        if result is None:
+            self.after(PRINT_POLL_MS, self._print_poll)
+            return
+        self._print_result = _NO_RESULT
+        ok, err = (tuple(result) + ('',))[:2] if isinstance(result, (tuple, list)) else (False, 'prn_err_error')
+        if ok:
+            text = self._getTabStr('qexp_printed')
+        elif str(err).startswith('! '):
+            text = self._getTabStr('qexp_print_failed').format(str(err)[2:])
+        else:
+            text = self._getTabStr('qexp_print_failed').format(self._getTabStr(str(err)))
+        self._print_state.configure(text=text)
+        if self._printer_ready():
+            self._print_btn.state(['!disabled'])
 
     # ------------------------------------------------------------------ data
     def _text(self) -> str:

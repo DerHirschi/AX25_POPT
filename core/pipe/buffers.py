@@ -53,6 +53,12 @@ class ByteQueue:
             self.dropped += len(data) - take
             return take
 
+    def count_dropped(self, n: int):
+        """ bytes refused outside put() (line mode 'text' converts before it puts) """
+        if n > 0:
+            with self._lock:
+                self.dropped += n
+
     def get(self, size=None) -> bytes:
         """ up to size bytes (None = all), b'' when empty """
         with self._lock:

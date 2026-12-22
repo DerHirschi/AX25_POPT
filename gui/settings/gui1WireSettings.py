@@ -83,7 +83,7 @@ class OneWireSettings(SettingsTab):
         self._state.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
         ttk.Label(top, text=ONE_WIRE_MAP, font=(FONT, 9), justify='left').grid(row=0, column=1, sticky='n', padx=10)
 
-        ttk.Label(self, text=self._get('cfg_ow_hint'), wraplength=1000, justify='left',
+        ttk.Label(self, text=self._get('cfg_ow_hint'), wraplength=900, justify='left',
                   foreground=state_color(self, 'off')).grid(row=1, column=0, sticky='w', pady=(6, 4))
         body = ttk.Frame(self)
         body.grid(row=2, column=0, sticky='nsew')

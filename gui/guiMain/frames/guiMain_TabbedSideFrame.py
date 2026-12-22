@@ -20,6 +20,8 @@ from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
+from gui.boxmail.hook import tick as boxmail_tick
+from gui.boxmail.view import BoxMailView
 from sound.popt_sound import SOUND
 
 
@@ -121,6 +123,10 @@ class SideTabbedFrame:
         self._schema = SystemSchemaFrame(self._tabControl, self._root_class, compact=True, theme='theme')
         self._tabControl.add(self._schema, text=self._getTabStr('sy_side_tab'))
         self._schema_tab_index = self._tabControl.index(self._schema)
+        # Box mail list (DEV-GUI 22.12., WinSTOP idea): passive list of a foreign box, last tab as well
+        self._boxmail = BoxMailView(self._tabControl, self._root_class, self._getTabStr, height=8)
+        self._tabControl.add(self._boxmail, text=self._getTabStr('bxm_side_tab'))
+        self._boxmail_tab_index = self._tabControl.index(self._boxmail)
 
         self._tabControl.pack(expand=1, fill="both")
         ################################################
@@ -324,6 +330,10 @@ class SideTabbedFrame:
             'mh_route',
         )
 
+        # the buttons are packed first at the bottom: with a small window (1280x720, wider fonts such as DejaVu
+        # Sans, KOORDINATION 22.12.) the list gives way - before, the buttons were cut off by 22 px
+        btn_frame = ttk.Frame(tab2_mh)
+        btn_frame.pack(side='bottom', pady=5)
         self._tree = ttk.Treeview(tab2_mh, columns=columns, show='headings', height=7)
         self._tree.pack(fill='both', expand=True)
 
@@ -348,8 +358,6 @@ class SideTabbedFrame:
             ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call'),
             station_monitor_entry(self._root_class, 'mh_call')), self._getTabStr)
 
-        btn_frame = ttk.Frame(tab2_mh)
-        btn_frame.pack(pady=5)
         ttk.Button(btn_frame,
                   text="MH",
                   command=self._open_mh
@@ -898,6 +906,7 @@ class SideTabbedFrame:
                 pass
 
     def tasker(self):
+        boxmail_tick(self._root_class)          # box mail: a finished 'R n' is kept also with the tab hidden
         try:
             ind = self._tabControl.index(self._tabControl.select())
         except TclError:
@@ -911,6 +920,8 @@ class SideTabbedFrame:
                 return self._update_bbs_status()
             if ind == self._schema_tab_index:
                 return self._schema.tasker()
+            if ind == self._boxmail_tab_index:
+                return self._boxmail.tasker()
             if ind in self._tasker_dict.keys():
                 self._tasker_dict[ind]()
                 return True

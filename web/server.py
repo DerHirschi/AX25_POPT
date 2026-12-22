@@ -52,9 +52,12 @@ def _silent_limit(cfg: dict) -> int:
     if cfg.get('behind_proxy'):
         return max(SILENT_PER_IP, int(cfg.get('max_conn') or 0) // 2)
     return SILENT_PER_IP
+SEND_MIN_RATE = 2048.0            # bytes per second a reader must take at least (Slow-Read, SECURITY>WEB-19 SOLL-1)
 SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
 RECHECK_NOW_TIME = 24 * 3600.0    # after a failed session end: recheck on every request this long (B10)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
+# sure sign of a proxy in front; some proxies only set the host/proto ones or Via (SECURITY>WEB-16 NIT)
+PROXY_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Via')
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
@@ -287,7 +290,7 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
                     state.timed_out = True
                     expired.append(state)
         for state in expired:
-            if state.phase in ('head', 'first', ''):
+            if state.phase in ('head', 'first', '', 'send'):
                 self.listener.security.slow_client(state.peer_ip)
             try:
                 state.sock.shutdown(socket.SHUT_RDWR)
@@ -447,6 +450,9 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if not listener.host_allowed(self.headers.get('Host', '')):
             self._refuse(400, 'host', rx=rx)
             return
+        if listener.refuse_proxy_headers and any(self.headers.get(name) is not None for name in PROXY_HEADERS):
+            self._refuse(400, 'proxy_header', rx=rx)      # System-Web stage A: this computer only (SECURITY>WEB-15)
+            return
 
         body = b''
         if self.headers.get('Transfer-Encoding') is not None:      # also an empty one (R20b W-N2)
@@ -524,11 +530,21 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         data = ('\r\n'.join(lines) + '\r\n\r\n').encode('latin-1')
         if not head_only:
             data += resp.body
+        # Slow-Read (SECURITY>WEB-19 SOLL-1): sending has a deadline too - body_timeout plus the time a slow but
+        # honest reader needs; the reaper shuts the socket, the write fails, the slot is free again
+        st = getattr(self, 'st', None)
+        if st is not None:
+            st.phase = 'send'
+            st.deadline = time.monotonic() + listener.cfg['body_timeout'] + len(data) / SEND_MIN_RATE
         try:
             self.wfile.write(data)
         except OSError:
             self.close_connection = True
             return
+        finally:
+            if st is not None and not st.timed_out:
+                st.deadline = 0.0           # sent (or failed): no deadline until the next request
+                st.phase = 'work'
         listener.security.count(self.ip, tx=len(data), packets=0)
 
 
@@ -552,6 +568,7 @@ class WebListener:
         self._allowed_hosts = set()
         self.security_on = False            # real security system with enabled = True (R18 S4)
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
+        self.refuse_proxy_headers = False   # True (System-Web stage A): a request with a proxy header -> 400
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
         self.tick_hooks = []                # callables, about once a second from the reaper (PRIO 42 converse)
         self.stop_hooks = []                # callables, first thing in stop() (end long-polls, leave the converse)
@@ -805,7 +822,8 @@ class WebListener:
 
     # ------------------------------------------------------------------ access log
     def access_log(self, ip: str, method: str, path: str, status: int, size: int):
-        logger.debug(f'Web {self.security.service}: {mask_host(ip)} {method} {path[:80]} {status} {size}')
+        logger.debug(f'Web {self.security.service}: {mask_host(ip)} {safe_text(method, 8)} {safe_text(path, 80)} '
+                     f'{status} {size}')
 
     def open_connections(self) -> int:
         return self.server.open_connections() if self.server else 0

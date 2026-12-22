@@ -15,7 +15,8 @@ from gui.settings.port_settings import tnc2emu_model as m
 from gui.settings.port_settings.common import show_state
 
 TRANSPORT_KEYS = {'tcp': 't2e_tr_tcp', 'pty': 't2e_tr_pty', 'serial': 't2e_tr_serial'}
-START_KEYS = {'terminal': 't2e_mode_terminal', 'host': 't2e_mode_host', 'kiss': 't2e_mode_kiss'}
+START_KEYS = {'terminal': 't2e_mode_terminal', 'host': 't2e_mode_host', 'kiss': 't2e_mode_kiss',
+              'tapr': 't2e_mode_tapr'}
 RP_KEYS = {'virtual': 't2e_rp_virtual', 'port': 't2e_rp_port'}
 KISS_KEYS = {'bridge': 't2e_km_bridge', 'virtual': 't2e_km_virtual'}
 FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port='t2e_tcp_port',
@@ -25,8 +26,10 @@ FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port
 
 
 class Tnc2EmuView:
-    def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None):
-        """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it. """
+    def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None,
+                 tnc_parent=None):
+        """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it.
+        tnc_parent: frame of its own inner tab for the TNC group (user 22.12., settings without scroll bars) """
         self._form = form
         self._get = get_text
         self._on_change = on_change
@@ -35,7 +38,8 @@ class Tnc2EmuView:
         self.frame = ttk.Frame(parent)
         self.frame.columnconfigure(0, weight=1)
         self._build_client(self.frame).grid(row=0, column=0, sticky='we', pady=(0, 6))
-        self._build_tnc(self.frame, radio_choices).grid(row=1, column=0, sticky='we')
+        tnc_host = self.frame if tnc_parent is None else tnc_parent
+        self._build_tnc(tnc_host, radio_choices).grid(row=1 if tnc_parent is None else 0, column=0, sticky='nwe')
         if on_terminal is not None:
             ttk.Button(self.frame, text=self._get('t2e_term_open'), command=on_terminal
                        ).grid(row=2, column=0, sticky='w', pady=(6, 0))

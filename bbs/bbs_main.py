@@ -34,7 +34,7 @@ from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, GET_MSG_ST
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
-    join_fwd_header_text, guard_text_eom
+    join_fwd_header_text, guard_text_eom, split_fwd_message, crlf_lines
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_shutdown import BBSFwdShutdownStep, FWD_STOP_DEADLINE, FWD_STOP_GRACE
 from bbs.bbs_mail_import import get_mail_import
@@ -442,10 +442,12 @@ class BBS:
 
     def _net_task(self, now: float = None):
         now = time.time() if now is None else now
+        db = self._net_db()
+        if db is not None and getattr(self, '_net_import_state', None) != 'done':
+            self._net_import_step(db, now)
         if now < getattr(self, '_net_flush_next', 0):
             return
         self._net_flush_next = now + self.NET_FLUSH_EVERY
-        db = self._net_db()
         if db is None:
             return
         with self._net_lock:
@@ -454,6 +456,71 @@ class BBS:
         if self._net_prune_day != today:
             self._net_prune_day = today
             db.bbs_net_prune(net_data.utc_day(now - self.NET_KEEP_DAYS * 86400))
+            self._net_monthly_pn(db, now)
+
+    # 58c: old mails, once. Progress in bbs_net_hint ('import', 'paths'): state running|done,
+    # last_text 'cutoff_day|last MSGID'. Days from cutoff_day on are counted live already.
+    NET_IMPORT_KEY  = ('import', 'paths')
+    NET_IMPORT_PAGE = 200           # mails per main_cron turn (2 s)
+
+    def _net_import_step(self, db, now: float):
+        if getattr(db, 'db', True) is None:
+            return                          # DB not reachable now: an empty page must not mean 'done'
+        if not hasattr(db, 'bbs_in_paths_page') or not hasattr(db, 'bbs_net_hint_get'):
+            self._net_import_state = 'done'     # older DB layer: nothing to read old mails with
+            return
+        state = getattr(self, '_net_import_state', None)
+        if state is None:
+            row = db.bbs_net_hint_get(*self.NET_IMPORT_KEY) or {}
+            if row.get('state') == 'done':
+                self._net_import_state = 'done'
+                return
+            cutoff, _sep, after = str(row.get('last_text') or '').partition('|')
+            if not cutoff:
+                # first start: today and the days counted live before stay as they are
+                days = [r.get('day', '') for r in (db.bbs_net_origins_since(
+                    net_data.utc_day(now - self.NET_KEEP_DAYS * 86400)) or ())]
+                cutoff = min([d for d in days if d] + [net_data.utc_day(now)])
+                db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'running', text=f'{cutoff}|0')
+                BBS_LOG.info(self._logTag + f'Network data: reading old mails received before {cutoff}')
+            self._net_import_state = state = dict(cutoff=cutoff, after=int(after or 0), used=0,
+                                                  store=NetDayStore(self._net.own_call))
+        rows = db.bbs_in_paths_page(state['after'], self.NET_IMPORT_PAGE)
+        if not rows:
+            db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'done', text=f"{state['cutoff']}|{state['after']}")
+            BBS_LOG.info(self._logTag + f"Network data: old mails read ({state['used']} used)")
+            self._net_import_state = 'done'
+            return
+        store = state['store']
+        store.own_call = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+        first_day = net_data.utc_day(now - self.NET_KEEP_DAYS * 86400)
+        last, used = net_data.import_page(store, rows, state['cutoff'], first_day, db=db)
+        store.flush(db, now)
+        state['after'] = max(last, state['after'] + 1)
+        state['used'] += used
+        db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'running', text=f"{state['cutoff']}|{state['after']}")
+
+    # 58c: once a month a local PN to the sysop when there are suggestions (never forwarded, nothing changed)
+    NET_MONTHLY_KEY = ('monthly', 'pn')
+
+    def _net_monthly_pn(self, db, now: float):
+        if not hasattr(db, 'bbs_net_hint_get'):
+            return
+        month = time.strftime('%Y-%m', time.gmtime(now))
+        row = db.bbs_net_hint_get(*self.NET_MONTHLY_KEY) or {}
+        if row.get('last_text') == month:
+            return
+        if not row:
+            # the first month only starts the count: no PN before there is a month of data
+            db.bbs_net_hint_set(*self.NET_MONTHLY_KEY, 'new', text=month)
+            return
+        db.bbs_net_hint_set(*self.NET_MONTHLY_KEY, 'new', text=month)
+        sysop = str(self._pms_cfg.get('sysop', '') or '').strip()
+        if getattr(self, '_net_import_state', None) != 'done' or not sysop:
+            return
+        sugs = self.get_partner_suggestions(now)
+        if sugs:
+            self.queue_system_pn(sysop, 'Partner suggestions', net_data.format_suggestions(sugs))
 
     def _net_reachable(self, call: str) -> str:
         """ '' or how the box is reachable for us, from what is known anyway (no traffic) """
@@ -524,6 +591,7 @@ class BBS:
                 '_build_new_fwd_Q':         self._build_new_fwd_Q_task,
                 '_check_new_port_tasks':    self._check_new_port_task,
                 '_exec_fwdQ':               self._exec_fwdQ_task,
+                '_pn_balance_move':         self._pn_balance_move_task,
             }[task])            # the schedulers queue it again (60 s check, 5 s ports)
             return True
         elif self._tasker_q:
@@ -560,6 +628,12 @@ class BBS:
             self._step('mail_import', self._mail_import)
             self._step('check_msg2fwd', self._check_msg2fwd)
             self._step('status_counts', self._status_counts_task)
+            self._step('pn_balance', self._pn_balance_schedule)
+
+    def _pn_balance_schedule(self):
+        """ 58d stage 2: only with a partner that has the switch; runs in the worker like the queue build """
+        if any((cfg or {}).get('fwd_balance_pn', False) for cfg in self._fwd_cfg.values()):
+            self._add_tasker_q('_pn_balance_move')
 
     def _status_counts_task(self):
         """ PRIO 58b: mailbox counts for the overview, in the BBS worker (never in the Tk thread) """
@@ -1226,7 +1300,10 @@ class BBS:
         msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
         if not msg_fm_db:
             raise ValueError(f'MID {mid} not in the out table')
-        self._db.bbs_insert_msg_fm_fwd(msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid))
+        built = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
+        if not built.get('bid_mid'):
+            raise ValueError(f'MID {mid}: no BID (BID table)')
+        self._db.bbs_insert_msg_fm_fwd(msg_struc=built)
         BBS_LOG.info(self._logTag + f'Local system PN to {call}: {topic[:79]} (MID {mid})')
         return mid
 
@@ -1379,6 +1456,9 @@ class BBS:
 
         bid         = new_msg.get('bid_mid', '')
         msg_typ     = new_msg.get('message_type', '')
+        if not bid:
+            BBS_LOG.error(log_tag + f'Msg: {mid} - no BID (BID table), not stored for forward')
+            return None
 
         BBS_LOG.info( log_tag + f"Msg: {mid} - BID: {bid} - Typ: {msg_typ} - Flag: {new_msg.get('flag', '')}")
         BBS_LOG.debug(log_tag + f"Msg: {mid} - Header: {new_msg.get('header', '')}")
@@ -1622,7 +1702,8 @@ class BBS:
                 # Bin Mode
                 bin_mode = True
                 # comp_msg = bytes(encode_fa_header(mail_content=msg_raw, title=msg_sub))
-                comp_msg = bytes(encode_fa_header(mail_content=mail_content, title=msg_sub))
+                # TESTBBS #8: CR LF on every line, OpenBCM splits the unpacked mail at LF only
+                comp_msg = bytes(encode_fa_header(mail_content=crlf_lines(mail_content), title=msg_sub))
             else:
                 comp_msg = text_msg
             to_send_len = len(comp_msg)
@@ -2248,7 +2329,8 @@ class BBS:
             self._fwd_connections.remove(bbs_conn)
             self._update_fwd_alarm()
             try:
-                self._st().session_end(bbs_conn.get_dest_bbs_call(), getattr(bbs_conn, '_created', 0.0))
+                self._st().session_end(bbs_conn.get_dest_bbs_call(), getattr(bbs_conn, '_created', 0.0),
+                                       rx=getattr(bbs_conn, '_rx_total', 0), tx=getattr(bbs_conn, '_tx_total', 0))
             except Exception as ex:
                 logger.debug(logTag + f'status: {ex!r}')
             try:
@@ -2415,7 +2497,113 @@ class BBS:
         return path_list + [c for c in heard if c not in path_list]
 
     # PN #######################################################
-    def _get_fwd_bbs_pn(self, msg: dict):
+    BALANCE_MAX = 8         # 58d: partners compared at most
+
+    def _get_fwd_bbs_pn(self, msg: dict, skip=()):
+        """ Partner for a private mail. 58d stage 2 (off by default): is the first hit a partner with
+            'fwd_balance_pn', the other hits with it are collected and the fastest one that is not down wins.
+            A direct partner (the target BBS itself) always wins; partners without the switch keep first-hit. """
+        first = self._pn_lookup(msg, skip)
+        if not first or first == msg.get('recipient_bbs_call', '') \
+                or not (self._fwd_cfg.get(first) or {}).get('fwd_balance_pn', False):
+            return first
+        cands, seen = [first], set(skip) | {first}
+        while len(cands) < self.BALANCE_MAX:
+            nxt = self._pn_lookup(msg, seen)
+            if not nxt:
+                break
+            seen.add(nxt)
+            if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
+                cands.append(nxt)
+        return self._pick_balanced(cands)
+
+    BALANCE_MOVE_MAX = 20   # 58d: moves per run at most
+
+    def _pn_balance_move_task(self):
+        """ 58d stage 2: a PN waiting for a partner with 'fwd_balance_pn' that is down for fwd_balance_fail_h
+            hours goes to the best other partner with the switch (_get_fwd_bbs_pn without the old one). The PN
+            stays in exactly one queue: the entry leaves the memory queue first, then the old partner must have
+            no forward session, then one DB UPDATE (bbs_fwd_q_move) hands the row over; if that does not happen
+            the entry goes back unchanged. Never for a direct partner (the target BBS itself). """
+        status = self._st()
+        hours = self._balance_hours()
+        moved = 0
+        for old, q_vars in list(self._fwd_BBS_q.items()):
+            if not (self._fwd_cfg.get(old) or {}).get('fwd_balance_pn', False) or not status.is_down(old, hours):
+                continue
+            if self._get_fwd_conns(call=old):
+                continue
+            fwd_q = q_vars.get('bbs_fwd_q', {})
+            for bid, entry in list(fwd_q.items()):
+                if moved >= self.BALANCE_MOVE_MAX:
+                    return moved
+                if entry.get('typ') != 'P' or entry.get('flag') != 'F' or entry.get('to_bbs_call') == old:
+                    continue
+                new = self._get_fwd_bbs_pn(self._balance_msg(entry), skip=(old,))
+                if not new or new == old or not (self._fwd_cfg.get(new) or {}).get('fwd_balance_pn', False) \
+                        or status.is_down(new, hours):
+                    continue
+                if self._balance_move_one(old, new, bid, entry):
+                    moved += 1
+        return moved
+
+    def _balance_msg(self, entry: dict) -> dict:
+        """ routing input of a queued PN: address and the R: path from the queued text (loop check) """
+        text = (entry.get('text_msg') or b'').replace(CR + LF, CR).replace(LF, CR)
+        stamps = split_fwd_message(text, CR)['stamps'] if text else []
+        return dict(mid=entry.get('mid', 0), bid_mid=entry.get('bid', ''), message_type='P',
+                    receiver=entry.get('to_call', ''), recipient_bbs=entry.get('to_bbs', ''),
+                    recipient_bbs_call=entry.get('to_bbs_call', ''),
+                    path=[line.decode('ASCII', 'ignore') for line in stamps])
+
+    def _balance_move_one(self, old: str, new: str, bid: str, entry: dict) -> bool:
+        q_vars = self._fwd_BBS_q.get(old, {})
+        fwd_q = q_vars.get('bbs_fwd_q', {})
+        next_q = q_vars.get('bbs_fwd_next_q', [])
+        if fwd_q.pop(bid, None) is None:
+            return False
+        was_next = bid in next_q
+        if was_next:
+            next_q.remove(bid)
+        res, err = '', ''
+        if self._get_fwd_conns(call=old):
+            err = 'session started'             # it may have seen the entry: leave it there
+        else:
+            try:
+                res = self._db.bbs_fwd_q_move(entry.get('fwd_id', ''), new, reserved=True)
+            except (TypeError, ValueError) as ex:   # TypeError: a DB without 'reserved' (DB>BBS-17 follow up)
+                err = repr(ex)
+        if not res:
+            fwd_q[bid] = entry                  # unchanged in the DB: back into the old queue
+            if was_next:
+                next_q.append(bid)
+            log_throttled(BBS_LOG, logging.INFO, f'pn_balance_{bid}',
+                          self._logTag + f"PN balance: {bid} stays with {old} ({err or 'DB did not move it'})")
+            return False
+        BBS_LOG.info(self._logTag + f"PN balance: {bid} moved from {old} (down) to {new} ({res})")
+        self._build_new_fwd_Q()
+        return True
+
+    def _balance_hours(self) -> float:
+        try:
+            return min(168.0, max(1.0, float(self._pms_cfg.get('fwd_balance_fail_h', 6))))
+        except (TypeError, ValueError):
+            return 6.0
+
+    def _pick_balanced(self, cands: list) -> str:
+        """ The fastest partner that is not down for fwd_balance_fail_h; unmeasured ones after measured ones,
+            among equals the first (rule order) """
+        status = self._st()
+        hours = self._balance_hours()
+        up = [c for c in cands if not status.is_down(c, hours)]
+        pool = up or cands
+        best = max(pool, key=lambda c: (status.speed(c)['bps'] is not None, status.speed(c)['bps'] or 0,
+                                        -pool.index(c)))
+        if len(cands) > 1:
+            BBS_LOG.info(self._logTag + f"PN balance: {best} of {cands}")
+        return best
+
+    def _pn_lookup(self, msg: dict, skip=()):
         log_tag = self._logTag + 'Forward Lookup PN> '
         mid             = msg.get('mid',                0)
         recv_call       = msg.get('receiver',           '')
@@ -2438,6 +2626,8 @@ class BBS:
         # FWD Config Lookup
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
+            if fwd_bbs in skip:
+                continue
             h_route     = fwd_cfg.get('pn_fwd_h_out',           [])
             h_block     = fwd_cfg.get('pn_fwd_not_h_out',       [])
             call_block  = fwd_cfg.get('pn_fwd_not_call_out',    [])
@@ -2504,14 +2694,14 @@ class BBS:
             return ''
         if self._pms_cfg.get('pn_auto_path', 0) == 1:
             # most current
-            fwd_bbs = self._find_most_current_PN_route(recv_bbs_call, path_list)
+            fwd_bbs = self._find_most_current_PN_route(recv_bbs_call, list(path_list) + list(skip))
             if not fwd_bbs:
                 BBS_LOG.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath most current")
                 return fwd_bbs
             return fwd_bbs
         if self._pms_cfg.get('pn_auto_path', 0) == 2:
             # best (low hops)
-            fwd_bbs = self._find_lowHop_PN_route(recv_bbs_call, path_list)
+            fwd_bbs = self._find_lowHop_PN_route(recv_bbs_call, list(path_list) + list(skip))
             if not fwd_bbs:
                 BBS_LOG.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath best (low hops)")
                 return fwd_bbs
@@ -3324,6 +3514,11 @@ class BBS:
             return True, [], bool(self._fwd_connections)
 
     PARTNER_STATE = {ST_ERROR: 'error', ST_BLOCKED: 'blocked', ST_OFF: 'pms'}
+
+    def get_partner_speeds(self) -> dict:
+        """ PRIO 58d: {call: dict(bps, measured, runs, aborts)} of the last forward sessions; memory only, any
+            thread (statistics, status view) """
+        return self._st().speeds()
 
     def get_partner_states(self) -> dict:
         """ {call: dict(state, mode, next_try, last_ok, last_err, queued_pn, queued_bl)} for the partner tab, any

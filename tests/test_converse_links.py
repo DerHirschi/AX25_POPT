@@ -442,8 +442,15 @@ class TestTransport(unittest.TestCase):
                 self.tick()
         rows = self.A.lc.link_rows()
         self.assertEqual((rows[0]['state'], rows[0]['reason']), ('idle', 'timeout'))
+        # the first timeout alone: only a note, the partner may just be starting (TestBBS r39)
+        self.assertEqual([line for line in logs.output if 'no HOST answer' in line],
+                         ['INFO:PoPT:Converse: host link md2nod: no HOST answer yet, trying again'])
+        with self.assertLogs('', 'INFO') as logs:
+            for _ in range(200):
+                self.tick()
         hints = [line for line in logs.output if 'no HOST answer' in line]
         self.assertEqual(len(hints), 1)
+        self.assertTrue(hints[0].startswith('WARNING'), hints[0])
         self.assertIn('(md1nod)', hints[0])
         # trusted host entry for TNN (interop test TEST02 21.12.): TNN only accepts, never dials
         self.assertIn("'/l + md1nod MD1NOD 254'", hints[0])

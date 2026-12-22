@@ -9,7 +9,10 @@ but a part that went out before may go out again.
 For the other program: write the TX file and close it (or write a temp file and rename it into place).
 
 Receiving (AX.25 -> file): appended to the RX file. It is created when missing, but only in an existing folder; no
-folders are made here (the path rule data/pipe/<id>/ comes with P5).
+folders are made here (the path rule data/pipe/<id>/ comes with P5). The RX file grows at most to rx_max_bytes
+(SECURITY>CORE-3 SOLL-1: over AXIP/KISS-TCP a station could fill the disk of DB and logs): what does not fit is not
+taken, the state is 'error' (a connected pipe then ends its link, a UI pipe counts what it drops). The other program
+empties or moves the file, then writing goes on.
 
 Errors (OSError) set state 'error' with last_error and the backend tries again at the next poll / write; it never
 switches itself off and never raises to the caller. Tk-free, Python >= 3.8.
@@ -21,16 +24,21 @@ from core.pipe.backends.base import Backend
 
 WORK_SUFFIX = '.popt-tx'
 DEFAULT_POLL_S = 10.0
+DEFAULT_RX_MAX = 10 * 1024 * 1024
 READ_CHUNK_MAX = 64 * 1024
 
 
 class FileBackend(Backend):
     kind = 'file'
 
-    def __init__(self, tx_path='', rx_path='', poll_s=DEFAULT_POLL_S, clock=time.time):
+    def __init__(self, tx_path='', rx_path='', poll_s=DEFAULT_POLL_S, clock=time.time, rx_max_bytes=DEFAULT_RX_MAX):
         super().__init__(clock=clock)
         self.tx_path = str(tx_path or '')
         self.rx_path = str(rx_path or '')
+        try:
+            self.rx_max_bytes = max(1, int(rx_max_bytes))
+        except (TypeError, ValueError):
+            self.rx_max_bytes = DEFAULT_RX_MAX
         try:
             self.poll_s = max(0.5, float(poll_s))
         except (TypeError, ValueError):
@@ -106,13 +114,19 @@ class FileBackend(Backend):
             self._set_state('error', 'RX file: folder missing or the path is a folder')
             return 0
         try:
-            with open(self.rx_path, 'ab') as f:
-                f.write(data)
+            size = os.path.getsize(self.rx_path) if os.path.exists(self.rx_path) else 0
+            take = max(0, min(len(data), self.rx_max_bytes - size))
+            if take:
+                with open(self.rx_path, 'ab') as f:
+                    f.write(data[:take])
         except OSError as ex:
             self._set_state('error', f'RX file not written: {ex!r}')
             return 0
+        if take < len(data):
+            self._set_state('error', f'RX file full ({self.rx_max_bytes // 1024} KiB)')
+            return take
         self._set_state('up')
-        return len(data)
+        return take
 
     def close(self):
         """ the work file stays: what was not sent yet goes out at the next start """
