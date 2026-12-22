@@ -175,9 +175,14 @@ class GuiTasker:
     def _tasker_queue(self, start_time: time.time):
         if self._tasker_q_prio.is_empty and self._tasker_q.is_empty:
             return False
+        # The budget counts from the start of the round. When the timed tasks of the round already used it up
+        # (loaded host, Pi, big monitor), the queues did not move at all and could starve for many rounds
+        # (smoke 'v3 prio70 k1': a queued task not run after 600 ms). Each queue runs at least one task a round.
         # ===== PRIO
+        first = True
         while (not self._tasker_q_prio.is_empty and
-               self._get_tasker_q_can_run(start_time, GUI_TASKER_Q_RUNTIME)):
+               (first or self._get_tasker_q_can_run(start_time, GUI_TASKER_Q_RUNTIME))):
+            first = False
             task, arg = self._tasker_q_prio.buffer_read
             if callable(task):
                 self._run_queued(task, arg)
@@ -186,11 +191,13 @@ class GuiTasker:
             return True
 
         # ===== Non Prio
+        first = True
         while (not self._tasker_q.is_empty and
-               self._get_tasker_q_can_run(start_time, GUI_TASKER_Q_RUNTIME)):
-                task, arg = self._tasker_q.buffer_read
-                if callable(task):
-                    self._run_queued(task, arg)
+               (first or self._get_tasker_q_can_run(start_time, GUI_TASKER_Q_RUNTIME))):
+            first = False
+            task, arg = self._tasker_q.buffer_read
+            if callable(task):
+                self._run_queued(task, arg)
         return True
 
     def _run_queued(self, task, arg):
