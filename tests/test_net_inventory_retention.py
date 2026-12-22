@@ -4,10 +4,12 @@ net_inventory_purge of DEV-DB on SQLite: nothing inside the retention is deleted
 """
 import time
 import unittest
+from unittest import mock
 
 from cfg.net_inventory_cfg import LIMITS, normalize_net_inventory_cfg
 from core.net_inventory import retention as ret
 from core.net_inventory.catalog import DEFAULTS
+from sql_db import db_net_inventory
 
 NOW = 1798000000                 # 2026-12-23, fixed (UTC)
 DAY = ret.DAY_S
@@ -21,7 +23,7 @@ class CutoffTest(unittest.TestCase):
 
     def test_defaults_give_all_tables(self):
         cut = ret.purge_cutoffs({}, NOW)
-        self.assertEqual(set(cut), set(ret.TABLE_KEYS))
+        self.assertEqual(set(cut), set(ret.TABLE_KEYS) & set(db_net_inventory._PURGE_COL))
         self.assertEqual(cut['net_seen_day'], NOW - 90 * DAY)
         self.assertEqual(cut['net_event'], NOW - 365 * DAY)
         self.assertEqual(cut['net_station'], NOW - 400 * DAY)
@@ -55,9 +57,17 @@ class CutoffTest(unittest.TestCase):
             self.assertEqual(ret.purge_cutoffs({}, bad), {})
 
     def test_tables_known_to_the_db(self):
-        from sql_db import db_net_inventory
-        self.assertTrue(set(ret.TABLE_KEYS) <= set(db_net_inventory._PURGE_COL))
+        self.assertTrue(set(ret.TABLE_KEYS) - {'net_node_profile'} <= set(db_net_inventory._PURGE_COL))
         self.assertNotIn('net_port', ret.TABLE_KEYS)
+
+    def test_unknown_table_is_left_out(self):
+        """ net_node_profile only when the DB method knows it (feature/db d2e1894a), never a ValueError """
+        with mock.patch.object(db_net_inventory, '_PURGE_COL', {'net_event': 'ts'}):
+            self.assertEqual(set(ret.purge_cutoffs({}, NOW)), {'net_event'})
+        with mock.patch.object(db_net_inventory, '_PURGE_COL', dict(db_net_inventory._PURGE_COL,
+                                                                   net_node_profile='last_seen')):
+            cut = ret.purge_cutoffs({}, NOW)
+        self.assertEqual(cut['net_node_profile'], cut['net_station'])
 
 
 class PurgeKeepsInsideTest(unittest.TestCase):
@@ -102,13 +112,14 @@ class PurgeKeepsInsideTest(unittest.TestCase):
         cut = ret.purge_cutoffs({}, NOW)
         self._fill(cut)
         res = self.db.net_inventory_purge(cut, pause=0)
-        self.assertEqual(res, {t: 1 for t in ret.TABLE_KEYS})
+        filled = set(cut) - {'net_node_profile'}          # profiles: tested by DEV-DB
+        self.assertEqual({t: n for t, n in res.items() if t in filled}, {t: 1 for t in filled})
         self.assertEqual(self._calls('net_station'), ['MD1IN', 'MD1PIN'])
         for table in ('net_event', 'net_pos_hist', 'net_seen_day'):
             self.assertEqual(self._calls(table), ['MD1IN'], table)
         for table in ('net_link', 'net_link_day'):
             self.assertEqual(self._calls(table, 'a'), ['MD1IN'], table)
-        self.assertEqual(self.db.net_inventory_purge(cut, pause=0), {t: 0 for t in ret.TABLE_KEYS})
+        self.assertEqual(set(self.db.net_inventory_purge(cut, pause=0).values()), {0})
 
     def test_zero_keeps_everything(self):
         cut = ret.purge_cutoffs({}, NOW)
