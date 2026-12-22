@@ -98,7 +98,9 @@ def _step_4_rights_n54(config: dict):
     """ N54 (user decision): unknown stations are guests with the TNN-like read-only commands, admin rights
     only after the login, PRP admin only for 'admin'. Known stations keep their rights (R2a-3).
     Here only the config tables; the entries of the user DB are done by the UserDB on load (task key).
-    Idempotent: a second run finds 'guest' as default and the new tables and changes nothing. """
+    Idempotent: a second run finds 'guest' as default and the new tables and changes nothing.
+    Order (U-1): this step runs before Main_CFG._migrate_cli_rights (v15 adds TNN commands to 'guest', T1);
+    only then the old quit/help guest table is still recognised (tests/test_rights_u1_upgrade.py). """
     from cli.cli_const import CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS, CLI_MINIMAL_CMDS
     glb = config.get('glb_rights')
     if not isinstance(glb, dict):

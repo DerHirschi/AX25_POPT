@@ -62,6 +62,23 @@ class ClosedNodeUpgradeTest(TmpDataDirMixin, unittest.TestCase):
             for cmd in ('CONNECT', 'MONITOR', 'MH', 'CONV', 'PORT', 'R', 'SP', 'LB'):
                 self.assertNotIn(cmd, cmds, (cli_type, cmd))
         self.assertEqual(cfg.right_level_tab['guest']['no_login'], CLI_GUEST_CMDS)   # there to choose
+        # order (KOORDINATION>RECHTE): step 4 sees the closed node first, then the CLI migration v15 (T1)
+        # adds the TNN commands to 'guest' - they are there, the default stays 'minimal'
+        self.assertGreaterEqual(cfg._config['cli_rights'], 15)
+        for cmd in ('TIME', 'STAT', 'TALK', 'CQ', 'BEACON'):
+            self.assertIn(cmd, cfg.right_level_tab['guest']['no_login'])
+        self.assertEqual(cfg.right_level_tab['minimal']['no_login'], CLI_MINIMAL_CMDS)
+
+    def test_cli_migration_first_would_hide_the_closed_node(self):
+        """ counter check of the order: had v15 run first, the guest table would no longer be the old one and
+        step 4 would keep 'guest' - so the step-4 check must come before the CLI migration """
+        from cfg.cfg_migrate import _step_4_rights_n54
+        config = {'glb_rights': {'default_level': 'guest'},
+                  'right_level_tab': {'guest': {'no_login': ['QUIT', 'BYE', 'HELP', '?', 'Q', 'TIME'],
+                                                'with_login': []}}}
+        with self.assertLogs('PoPT', level='INFO'):
+            _step_4_rights_n54(config)
+        self.assertEqual(config['glb_rights']['default_level'], 'guest')
 
     def test_factory_default_opens_as_decided(self):
         """ counter check: the old factory default 'basic' becomes the new read-only 'guest' (N54) """
