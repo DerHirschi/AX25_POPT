@@ -11,6 +11,10 @@ from ax25.ax25_ft.ft_transport import ft_rx, ft_cron, ft_disconnected, l4_backlo
 from cfg.default_config import getNew_station_cfg
 from cfg.popt_config import POPT_CFG
 
+# conn_disco(): text still in the session buffers (BBS 'FQ', CLI quit text) goes out first,
+# DISREQ follows. If the circuit cannot take it in this time, disconnect anyway.
+L4_DISC_FLUSH_MAX = 60.0    # s
+
 
 
 class _NetRomL3State:
@@ -173,6 +177,7 @@ class NetRomL4Session:
             self._stat_cfg['stat_parm_Call'] = self.my_call_str
         self.circuit = circuit
         self._disconnected = False
+        self._disc_flush_until = None             # conn_disco() waits for the session buffers (monotonic)
         self._bbs_rx = ByteArrayBuffer()          # BBS forward: RX (worker thread) -> cron (core thread)
         # Like AX25Conn (NoneCLI there): PRP asks session.cli for the own station identity while it is
         # created. The real CLI follows in _init_cli(); PRP reads the identity again for the handshake.
@@ -489,12 +494,44 @@ class NetRomL4Session:
             return                          # circuit gone, the end is queued for the core thread
         engine = self._get_engine()
         if engine is not None and self.circuit is not None:
+            if self._session_tx_pending():
+                # the L4 refuses data once the disconnect is requested: let cron() hand the buffers
+                # to the circuit first, then disconnect (TNN: DISREQ after the TX queue is empty)
+                if getattr(self, '_disc_flush_until', None) is None:
+                    self._disc_flush_until = time.monotonic() + L4_DISC_FLUSH_MAX
+                return
+            self._disc_flush_until = None
             engine.l4_disconnect(self.circuit)
         elif engine is not None and hasattr(engine, 'end_session'):
             # no circuit (yet): any thread (D6) - the end reaches the session in the core thread
             engine.end_session(self, 'local')
         else:
             self.on_netrom_disconnect('local')
+
+    def _session_tx_pending(self) -> bool:
+        """Data written by the session (BBS, CLI, linked connection) that the circuit has not taken yet.
+        Only while the circuit is connected: before that nothing can go out anyway."""
+        cir = self.circuit
+        if cir is None or getattr(cir, 'state', 2) != 2:
+            return False
+        return not self.tx_buf_rawData.is_empty or not self._prp_raw_out.is_empty
+
+    def _disc_flush_cron(self):
+        """Core thread, end of cron(): the delayed conn_disco() once the buffers are in the circuit."""
+        until = getattr(self, '_disc_flush_until', None)
+        if until is None or self._disconnected:
+            return
+        pending = self._session_tx_pending()
+        if pending and time.monotonic() < until:
+            return
+        self._disc_flush_until = None
+        if pending:
+            left = self.tx_buf_rawData.length + self._prp_raw_out.length
+            logger.warning(f'{self._log_ctx()} disconnect: circuit took no data for '
+                           f'{L4_DISC_FLUSH_MAX:.0f} s, {left} bytes dropped')
+        engine = self._get_engine()
+        if engine is not None and self.circuit is not None:
+            engine.l4_disconnect(self.circuit)
 
     def request(self, kind: str):
         """Any thread (D6, e.g. the port thread of the linked AX25Conn): 'disco' = conn_disco() in
@@ -835,6 +872,7 @@ class NetRomL4Session:
             if data and engine is not None and self.circuit is not None:
                 if engine.l4_send(self.circuit, bytes(data)):
                     self.tx_byte_count += len(data)
+        self._disc_flush_cron()
 
 
 class DownlinkCLI(NoneCLI):
