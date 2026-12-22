@@ -416,6 +416,22 @@ class TestB3InvalidNR(unittest.TestCase):
             self.assertEqual([f.ctl_byte.flag for f in conn.tx_buf_ctl + conn.tx_buf_2send], ['SABM'])
             self.assertEqual(conn.l3_state_id, 2)
 
+    def test_count_starts_fresh_after_a_reset(self):
+        """ PLAN-PROTOKOLL>AX25-13 KANN 3: an old count does not shorten the window of the new link """
+        with Sim(with_b=False) as sim:
+            conn = self._established()
+            conn.handle_rx(self._rr(5))                     # one error before the reset
+            self.assertIsNotNone(conn._nr_bad)
+            conn.link_reset_own(why='test')
+            self.assertIsNone(conn._nr_bad)
+            conn.handle_rx(self._rr(5))
+            conn.link_reset_by_peer()
+            self.assertIsNone(conn._nr_bad)
+            conn._nr_bad = (sim.clock.now, 2)
+            conn.change_l3_state(2)
+            conn.change_l3_state(5)                         # up again
+            self.assertIsNone(conn._nr_bad)
+
     def test_peer_poll_in_timer_recovery_answered(self):
         """ S7 (we wait for our final): RR P command of the peer -> RR F response, still waiting; RR F response
             -> the wait ends """

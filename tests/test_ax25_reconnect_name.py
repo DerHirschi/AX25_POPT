@@ -20,6 +20,13 @@ class TestReconnectName(unittest.TestCase):
         eng = SimpleNamespace(alias='MDNODE', node_call='MD1NOD')
         self.assertEqual(AX25Conn._reconnect_name(_link('MD1NOD', eng)), 'MDNODE:MD1NOD')
 
+    def test_spelling_of_the_node_call(self):
+        """ PLAN-PROTOKOLL>AX25-13 SOLL 2: compared as engine.ctext_hold does (upper case, '-0' = no SSID) """
+        for call, node in (('MD1NOD-0', 'MD1NOD'), ('md1nod', 'MD1NOD'), ('MD1NOD', 'MD1NOD-0')):
+            with self.subTest(call=call, node=node):
+                eng = SimpleNamespace(alias='MDNODE', node_call=node)
+                self.assertEqual(AX25Conn._reconnect_name(_link(call, eng)), f'MDNODE:{node}')
+
     def test_station_call_as_before(self):
         cases = (('MD1NOD-3', SimpleNamespace(alias='MDNODE', node_call='MD1NOD')),   # another station call
                  ('MD1NOD', SimpleNamespace(alias='', node_call='MD1NOD')),           # no alias
