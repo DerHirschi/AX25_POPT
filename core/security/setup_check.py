@@ -114,6 +114,27 @@ def check_host_key(engine, now, path=None) -> list:
                  severity='alarm', path=path, mode=oct(mode & 0o777))]
 
 
+def check_own_call_no_calls(engine, now) -> list:
+    """ PRIO 61: the own call warning is on, but no own call is known - it can never warn """
+    oc = engine.own_calls
+    if not getattr(oc, 'warn', False) or oc.own_calls_now():
+        return []
+    return [hint('own_call_no_calls', '', 'The own call warning is on, but no own call is known: it cannot warn.',
+                 ref='owncall:*')]
+
+
+def check_own_call_known_old(engine, now) -> list:
+    """ PRIO 61: 'known devices' without an end that did not come for 90 days (one hint per entry) """
+    out = []
+    from core.security.own_calls import KNOWN_OLD_DAYS
+    for ent in engine.own_calls.known_old(now):
+        obj = f"{ent['call']}|{ent['path']}"
+        out.append(hint('own_call_known_old', obj, f"Known device {ent['call']} did not come for "
+                        f"{KNOWN_OLD_DAYS} days. Still needed?", severity='info', ref=f'owncall:{obj}',
+                        call=ent['call'], path=ent['path'] or '*', days=KNOWN_OLD_DAYS))
+    return out
+
+
 FIXABLE = ('off', 'host_key')        # hints with a one-click fix (after confirmation in the GUI)
 
 
@@ -133,4 +154,4 @@ def fix(engine, admin, kind: str, who: str = '') -> bool:
 
 
 CHECKS = (check_enabled, check_warn_rules_with_alerts, check_open_services, check_proxies, check_protect_empty,
-          check_old_permanent, check_f2b, check_host_key)
+          check_old_permanent, check_f2b, check_host_key, check_own_call_no_calls, check_own_call_known_old)

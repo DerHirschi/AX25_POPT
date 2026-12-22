@@ -267,7 +267,22 @@ Grundregeln
       connect 1. Danach höchstens einmal am Tag. Schwach (shared_ports) nie.
       Je Hinweis ein Ereignis 'own_call_foreign' (Dienst ax25, ohne IP; Detail
       call, path, level, n, exact; Gruppe 'calls'; nur zählen, keine Regel,
-      PRIO 61). Kein Popup, kein PN, keine Sperre. Die Haken stellen nur
+      PRIO 61). Kein Popup, kein PN, keine Sperre.
+      A4/A5 (PRIO 61): own_calls.register_sessions(fnc), fnc() -> eigene Calls
+      der ausgehenden Sitzungen (popt_sessions: AX.25-Verbindungen aller Ports,
+      im Worker höchstens alle 2 s gelesen; L4 folgt mit O2c). Ein solcher Call
+      und seine von Nodes umgesetzte SSID (ssid_map 'both' | '15-n' | 'n+1' |
+      'off', ab Werk both) zählen nur ('own_session'), solange die Sitzung läuft
+      und own_session_grace_s (300, 0..3600) danach. Ein Fehler des Lesers
+      behält die bisher gesehenen Sitzungen mit ihrer Nachlaufzeit.
+      Einrichtungs-Hinweise: own_call_no_calls (Warnung an, kein eigener Call
+      bekannt, warn) und own_call_known_old (bekanntes Gerät ohne Ende seit 90
+      Tagen ohne Treffer, info; Bezug ist der Start der Prüfung, Treffer werden
+      nicht über einen Neustart gemerkt).
+      Popup (O3): über das Benachrichtigungs-Center, Kategorie own_call_suspect
+      (ab Werk aus) mit dem Ziel 'popup' (Stufe mittel und stark; fremde SSID
+      geht nur als own_call_check). Schwache Beobachtungen (geteilter Port)
+      melden nie. Die Haken stellen nur
       in eine Warteschlange, der Engine-Tick schreibt die Hinweise.
       Ein-Klick „bekanntes Gerät“: admin.own_call_known(call, path='', hours=0,
       note, who) -> A8-Eintrag, offene Hinweise dazu erledigt, Audit
