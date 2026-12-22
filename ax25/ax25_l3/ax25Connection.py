@@ -129,6 +129,7 @@ TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer wa
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
+_REJ_STATES  = (6, 14, 15, 16)     # our REJ is out (S6, S14-S16): R43 AX-DUPE1
 
 
 
@@ -1110,6 +1111,8 @@ class AX25Conn:
         l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
                     and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
         self._l3_state_exec.state_rx_handle(ax25_frame=ax25_frame)
+        if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
+            self._axip_sabm_taken(ax25_frame)
         self.set_T3()
         if l3_reset and self.l3_state_id >= 5:
             self._l3_link_reset_event()
@@ -1234,8 +1237,11 @@ class AX25Conn:
         would take as new now (N(S) = V(R)) is dangerous; any other the link ignores itself (out of sequence), so it
         passes. A dropped one may have been real new data with the same bytes (modulo 8, zero blocks): in S5 the link
         answers with REJ, so the peer repeats at once instead of after T1 (PP AX25-58) """
-        if getattr(self._l3_state_exec, 'stat_index', 0) < 5 or getattr(self, 'closed', False):
+        state = getattr(self._l3_state_exec, 'stat_index', 0)
+        if state < 5 or getattr(self, 'closed', False):
             return False
+        if state in _REJ_STATES:
+            return False                # after our own REJ this is the repeat we asked for (AX-DUPE1, KOORD AX25-54)
         frame = self._frame_for_modulo(ax25_frame)
         if frame is None or frame.ctl_byte.flag != 'I' or int(frame.ctl_byte.ns) != int(self.vr):
             return False
@@ -1243,6 +1249,18 @@ class AX25Conn:
         if handler is not None and not getattr(self, 'REJ_is_set', False):
             handler()
         return True
+
+    def _axip_sabm_taken(self, ax25_frame):
+        """ R43 AX-DUPE2 (Testwache): a SABM(E) that set the link up (or reset it) is remembered by the AXIP port;
+        a late copy of it while the link runs would reset it again and bring old data twice """
+        taken = getattr(ax25_frame, 'axip_i_taken', None)
+        if taken is not None and getattr(self._l3_state_exec, 'stat_index', 0) >= 5:
+            taken(self._axip_sabm_copy)
+
+    def _axip_sabm_copy(self, _ax25_frame) -> bool:
+        """ True = drop the SABM copy: the link it set up still runs. A real reset by the peer within the window
+        loses its first SABM; the peer repeats it after T1 and that one passes (one copy per entry) """
+        return getattr(self._l3_state_exec, 'stat_index', 0) >= 5 and not getattr(self, 'closed', False)
 
     def _t2_learn_check(self):
         """ PRIO 50 F2 (port switch parm_T2_learn, off by default): the peer repeats an I frame we took while

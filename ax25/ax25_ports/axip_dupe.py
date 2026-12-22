@@ -8,8 +8,23 @@ from the same IP address and UDP port less than the window ago. The window runs 
 """
 from collections import OrderedDict
 
-AXIP_I_DUPE_DEFAULT_S = 10
+AXIP_I_DUPE_DEFAULT_S = 0         # off until AX-DUPE1/2 are settled (KOORDINATION>AX25-54); useful: 10
 AXIP_I_DUPE_MAX_KEYS = 1024
+REPEATING_OFF_WINDOWS = 6           # rule 3c: off for this many windows (a file of zero blocks takes long)
+
+
+_SABM_CTL = (0x2F, 0x6F)            # SABM, SABME without the P bit
+
+
+def sabm_frame(raw: bytes) -> bool:
+    """ True: SABM or SABME (AX-DUPE2: a late copy resets a running link) """
+    raw = bytes(raw or b'')
+    end = 0
+    while end < len(raw) and not raw[end] & 0x01:
+        end += 1
+    if end >= len(raw) or (end + 1) % 7 or end < 13 or end + 1 >= len(raw):
+        return False
+    return (raw[end + 1] & 0xEF) in _SABM_CTL
 
 
 def i_frame_poll(raw: bytes):
@@ -31,6 +46,21 @@ def i_frame_poll(raw: bytes):
     if (raw[13] & 0x60) != 0x60 and end + 2 < len(raw):
         poll = poll or bool(raw[end + 2] & 0x01)        # modulo 128 possible: second control octet
     return True, poll
+
+
+def without_p(raw: bytes) -> bytes:
+    """ the frame with its P bit cleared (both candidates when modulo 128 is possible, as i_frame_poll): a repeat
+    after T1 carries P, the copy we dropped did not """
+    raw = bytearray(raw or b'')
+    end = 0
+    while end < len(raw) and not raw[end] & 0x01:
+        end += 1
+    if end >= len(raw) or (end + 1) % 7 or end < 13 or end + 1 >= len(raw):
+        return bytes(raw)
+    raw[end + 1] &= 0xEF
+    if not raw[end + 1] & 0x01 and (raw[13] & 0x60) != 0x60 and end + 2 < len(raw):
+        raw[end + 2] &= 0xFE
+    return bytes(raw)
 
 
 class AxipIDupeFilter:
@@ -72,26 +102,27 @@ class AxipIDupeFilter:
             except Exception:              # noqa: the link may be gone - drop all the same (safe side)
                 pass
         self.dropped += 1
-        self._dropped_raw[tuple(address or ('', 0))] = (bytes(raw or b''), now)
+        self._dropped_raw[tuple(address or ('', 0))] = (without_p(raw), now)
         if len(self._dropped_raw) > self._max:
             self._dropped_raw.pop(next(iter(self._dropped_raw)))
         return True
 
-    def remember(self, address, raw: bytes, window_s: float, now: float, on_copy=None):
+    def remember(self, address, raw: bytes, window_s: float, now: float, on_copy=None, store=True):
         """ L2 took this I frame as new: a copy within window_s from now is dropped once.
-        on_copy(frame) -> bool: asked on a match whether to drop it (ax25Connection._axip_copy_dropped) """
+        on_copy(frame) -> bool: asked on a match whether to drop it (ax25Connection._axip_copy_dropped).
+        store=False (a frame with P, never filtered): only the check of rule 3c """
         if window_s <= 0:
             return
         key = self._key(address, raw)
         last_drop = self._dropped_raw.pop(key[0], None)
-        if last_drop is not None and last_drop[0] == key[1] and 0 <= now - last_drop[1] < window_s:
+        if last_drop is not None and last_drop[0] == without_p(key[1]) and 0 <= now - last_drop[1] < window_s:
             # the link took the very bytes we dropped (REJ repeat): it was new data, the peer repeats its content
-            # (zero blocks modulo 8). Filtering this address costs more than it saves: off for one window
-            self._repeating[key[0]] = now + window_s
+            # (zero blocks modulo 8). Filtering this address costs more than it saves: off for six windows
+            self._repeating[key[0]] = now + window_s * REPEATING_OFF_WINDOWS
             self.repeating += 1
             for stale in [a for a, t in self._repeating.items() if t <= now]:
                 del self._repeating[stale]
-        if now < self._repeating.get(key[0], 0):
+        if not store or now < self._repeating.get(key[0], 0):
             return
         self._seen.pop(key, None)
         self._seen[key] = (now, on_copy)

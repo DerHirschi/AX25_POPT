@@ -5,13 +5,14 @@ PP AX25-58: only frames a link took are remembered (MUSS 1), an entry drops at m
 transfer modulo 8 runs through without T1 standstill.
 """
 import cli  # noqa: F401  (import order: circular imports in PoPT)
+import random
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_ports import axip_dupe
-from ax25.ax25_ports.axip_dupe import AxipIDupeFilter, i_frame_poll
+from ax25.ax25_ports.axip_dupe import AxipIDupeFilter, i_frame_poll, sabm_frame
 from cfg.default_config import getNew_port_cfg
 import test_ax25_l2_two_station_sim as two
 
@@ -28,6 +29,10 @@ def raw_frame(kind='I', ns=1, nr=2, pf=False, payload=b'line 1\r', mod128=False)
         frame.payload = payload
     elif kind == 'RR':
         ctl.RRcByte()
+    elif kind == 'SABM':
+        ctl.SABMcByte()
+    elif kind == 'SABME':
+        ctl.SABMEcByte()
     else:
         ctl.UIcByte()
         frame.pid_byte.text()
@@ -46,6 +51,13 @@ class TestIFramePoll(unittest.TestCase):
         self.assertEqual(i_frame_poll(raw_frame('RR')), (False, True))
         self.assertEqual(i_frame_poll(raw_frame('UI')), (False, True))
         self.assertEqual(i_frame_poll(b'\x00\x01'), (False, True))      # garbage
+
+    def test_sabm(self):
+        for kind in ('SABM', 'SABME'):
+            self.assertTrue(sabm_frame(raw_frame(kind, pf=True)))
+        for kind in ('I', 'RR', 'UI'):
+            self.assertFalse(sabm_frame(raw_frame(kind)))
+        self.assertFalse(sabm_frame(b'\x00\x01'))
 
     def test_modulo_128(self):
         self.assertEqual(i_frame_poll(raw_frame(ns=1, mod128=True)), (True, False))
@@ -123,8 +135,10 @@ class TestFilter(unittest.TestCase):
         self.assertFalse(self.copy(102.5))          # off for this address ...
         self.take(102.0, address=('192.0.2.8', 10093))
         self.assertTrue(self.copy(102.5, address=('192.0.2.8', 10093)))      # ... not for others
-        self.take(112.0)
-        self.assertTrue(self.copy(112.5))           # on again after the window
+        self.take(155.0)
+        self.assertFalse(self.copy(155.5))          # still off: six windows (rule 3c)
+        self.take(162.0)
+        self.assertTrue(self.copy(162.5))           # on again
 
     def test_other_bytes_after_a_drop_keep_it_on(self):
         self.take(100.0)
@@ -168,9 +182,16 @@ class TestAxipPort(unittest.TestCase):
                 taken()
         return dropped
 
-    def test_factory_10_s_and_counter(self):
-        self.assertEqual(getNew_port_cfg()['parm_axip_i_dupe_s'], axip_dupe.AXIP_I_DUPE_DEFAULT_S)
+    def test_factory_off(self):
+        """ KOORDINATION>AX25-54: off by default until AX-DUPE1/2 are settled """
+        self.assertEqual(getNew_port_cfg()['parm_axip_i_dupe_s'], 0)
+        self.assertEqual(axip_dupe.AXIP_I_DUPE_DEFAULT_S, 0)
         port = self.port()
+        raw = raw_frame()
+        self.assertEqual([self.rx(port, raw, t) for t in (1.0, 1.1)], [False, False])
+
+    def test_counter(self):
+        port = self.port(parm_axip_i_dupe_s=10)
         raw = raw_frame()
         self.assertEqual([self.rx(port, raw, t, take=False) for t in (50.0, 50.1)], [False, False])   # MUSS 1
         self.assertEqual([self.rx(port, raw, t) for t in (51.0, 51.1, 53.0)], [False, True, False])
@@ -184,10 +205,16 @@ class TestAxipPort(unittest.TestCase):
         port = self.port(parm_axip_i_dupe_s=2)
         self.assertEqual([self.rx(port, raw, t) for t in (1.0, 3.5)], [False, False])
         port = self.port(parm_axip_i_dupe_s='kaputt')
-        self.assertEqual([self.rx(port, raw, t) for t in (1.0, 9.0)], [False, True])
+        self.assertEqual([self.rx(port, raw, t) for t in (1.0, 9.0)], [False, False])   # factory: off
+
+    def test_sabm_copy(self):
+        """ AX-DUPE2: a SABM is filtered like an I frame (its P bit does not count) """
+        port = self.port(parm_axip_i_dupe_s=10)
+        raw = raw_frame('SABM', pf=True)
+        self.assertEqual([self.rx(port, raw, t) for t in (1.0, 4.0, 5.0)], [False, True, False])
 
     def test_p_bit_and_ui_pass(self):
-        port = self.port()
+        port = self.port(parm_axip_i_dupe_s=10)
         for raw in (raw_frame(pf=True), raw_frame('UI'), raw_frame('RR')):
             with self.subTest(raw=raw):
                 self.assertEqual([self.rx(port, raw, t) for t in (1.0, 1.1)], [False, False])
@@ -211,10 +238,12 @@ class AxipSim(two.Sim):
                                         SimpleNamespace(monotonic=self.clock.time)))
         self.rx_hook = self._port_rx
         self.i_to_b = []            # raw I frames A sent to B, in order
+        self.to_b = []              # every raw frame A sent to B
 
     def _port_rx(self, dst, frame, raw):
         if dst != 'B':
             return True
+        self.to_b.append(raw)
         if i_frame_poll(raw)[0]:
             self.i_to_b.append(raw)
         return not self.port._axip_i_copy(frame, SimpleNamespace(raw_data=raw, axip_add=PEER))
@@ -257,6 +286,25 @@ class TestLinks(unittest.TestCase):
                 self.assertEqual(bytes(sim.b.rx_data) == first + more, right)
                 self.assertEqual(sim.port.axip_rx_counters()['i_dupes'], 1 if right else 0)
 
+    def test_late_sabm_copy(self):
+        """ AX-DUPE2: a SABM copy 3 s late while data flows: with the filter the link runs on and the data is
+        right, without it the link is reset and data comes twice """
+        for window, right in ((10, True), (0, False)):
+            with self.subTest(window=window), AxipSim(window=window, maxframe=7, paclen=64) as sim:
+                sim.connect(self)
+                sabm = sim.to_b[0]
+                self.assertTrue(sabm_frame(sabm))
+                data = _lines(40)
+                sim.a.tx_raw += data
+                for _n in range(28):            # 3 s after the connect
+                    sim.step()
+                self.assertTrue(0 < len(sim.b.rx_data) < len(data))
+                sim.inject(sabm)
+                sim.run_until(lambda: not sim.a.tx_raw and not sim.a.tx_buf_unACK, max_ticks=5000)
+                for _n in range(30):
+                    sim.step()
+                self.assertEqual(bytes(sim.b.rx_data) == data, right)
+
     def test_rej_repeat_after_loss_is_taken(self):
         """ MUSS 1: frame 1 lost, frame 2 comes out of sequence (not taken, not remembered); its REJ repeat with
         the same bytes is taken, no T1 poll """
@@ -291,6 +339,28 @@ class TestLinks(unittest.TestCase):
             self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(data) and not sim.a.tx_buf_unACK,
                                           max_ticks=5000))
             self.assertEqual(bytes(sim.b.rx_data), data)
+
+    def _loss_run(self, data, window, seed):
+        rnd = random.Random(seed)
+        with AxipSim(window=window, drop=lambda src, conf, n: rnd.random() < 0.05, maxframe=7, paclen=64) as sim:
+            sim.connect(self)
+            start = sim.tick
+            sim.a.tx_raw += data
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) >= len(data) and not sim.a.tx_buf_unACK,
+                                          max_ticks=60000))
+            self.assertEqual(bytes(sim.b.rx_data), data)
+            return sim.tick - start, sim.port.axip_rx_counters()['i_dupes']
+
+    def test_loss_without_copies(self):
+        """ AX-DUPE1 (Testwache): 5 % loss, no IP copies, modulo 8. Text: no drop, exactly as fast as without the
+        filter; zero blocks (repeats after REJ byte-equal to the round before): less than 30 % slower """
+        for seed in range(3):
+            with self.subTest(seed=seed):
+                self.assertEqual(self._loss_run(_lines(150), 10, seed), self._loss_run(_lines(150), 0, seed))
+        zero = bytes(64 * 150)
+        off = sum(self._loss_run(zero, 0, seed)[0] for seed in range(6))
+        on = sum(self._loss_run(zero, 10, seed)[0] for seed in range(6))
+        self.assertLess(on, off * 1.3)
 
     def test_zero_blocks_modulo_8_no_standstill(self):
         """ MUSS 2: a one-way transfer of zero blocks, modulo 8: every 8 frames the same bytes as new data. Data

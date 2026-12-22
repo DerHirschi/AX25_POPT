@@ -258,11 +258,12 @@ ENTRIES = [
                 '(ICMP), its source port keeps changing (NAT) or it is only reachable shortly after its own '
                 'transmission (firewall). Missing frames alone trigger nothing.')),
     _port_int('parm_axip_i_dupe_s', 'ax25.axip', ('AXIP I-Frame-Duplikate', 'AXIP I-frame duplicates'),
-              ('Eine Kopie eines I-Frames, die von derselben Adresse binnen dieser Zeit noch einmal kommt, wird '
-               'verworfen (verspätete IP-Duplikate würden nach dem Umlauf der Folgenummern als neue Daten genommen). '
-               'Ab Werk 10 s, 0 = aus.',
-               'A copy of an I frame that comes again from the same address within this time is dropped (late IP '
-               'copies would be taken as new data once the sequence numbers have wrapped). Default 10 s, 0 = off.'),
+              ('Eine Kopie eines I-Frames oder SABM, die von derselben Adresse binnen dieser Zeit noch einmal kommt, '
+               'wird verworfen (verspätete IP-Duplikate würden nach dem Umlauf der Folgenummern als neue Daten '
+               'genommen). 0 = aus (ab Werk), sinnvoll 10 s.',
+               'A copy of an I frame or SABM that comes again from the same address within this time is dropped (late '
+               'IP copies would be taken as new data once the sequence numbers have wrapped). 0 = off (default), '
+               'useful 10 s.'),
               's'),
     # == AGWPE (PRIO 39 G4/G6, driver DEV-TNC)
     _port_int('parm_agw_port', 'ax25.agwpe', ('AGW-Port', 'AGW port'),

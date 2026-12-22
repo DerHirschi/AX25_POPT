@@ -12,9 +12,9 @@
 ## Kurzfassung (Deutsch)
 
 AXIP verpackt AX.25-Rahmen in IP. PoPT kann davon nur die UDP-Form (AXUDP) über IPv4: ein Rahmen je Datagramm,
-mit angehängter CRC. Rohes IP (Protokoll 93) und IPv6 gibt es nicht. Ein AXIP-Port verwirft ab Werk eine Kopie eines I-Rahmens, den eine
-Verbindung schon genommen hat, wenn sie von derselben Adresse binnen 10 s noch einmal kommt (verspätete IP-Duplikate
-würden sonst nach dem Umlauf der Folgenummern als neue Daten genommen). AGWPE ist eine TCP-Schnittstelle, die auch
+mit angehängter CRC. Rohes IP (Protokoll 93) und IPv6 gibt es nicht. Ein AXIP-Port kann eine Kopie eines I-Rahmens oder SABM, den eine
+Verbindung schon genommen hat, verwerfen, wenn sie von derselben Adresse binnen des Fensters noch einmal kommt
+(verspätete IP-Duplikate würden sonst nach dem Umlauf der Folgenummern als neue Daten genommen); ab Werk aus. AGWPE ist eine TCP-Schnittstelle, die auch
 Soundmodem und Dire Wolf anbieten. PoPT nutzt dort nur Rohrahmen und macht die AX.25-Schicht 2 selbst. Ab Werk
 sendet PoPT auf AGW-Port 0 und nimmt alle AGW-Ports an; ein fester AGW-Port und eine Flusskontrolle ('y') sind
 einstellbar. Gegen fremde AXUDP-Software ist PoPT nur im Betrieb mit TNN-Knoten erprobt, gegen einen echten AGW-Server
@@ -43,7 +43,7 @@ gar nicht.
 | X4 | Bind address | Without an own address configured, PoPT binds to the IP its own host name resolves to, not to all addresses (0.0.0.0). With several network cards, enter the address explicitly. |
 | X5 | Name resolution | The destination host name is resolved for every frame sent (no own cache; the operating system may cache). |
 | X6 | TXD | `parm_TXD` only feeds the T1 calculation here. Keep it high for AXIP. |
-| X7 | Duplicate I frames | PoPT drops one copy of an I frame it took from the same peer address within `parm_axip_i_dupe_s` (default 10 s). Plain AX.25 takes such a copy as new data once the sequence numbers have wrapped (see I-frame duplicate filter below). |
+| X7 | Duplicate I frames | PoPT drops one copy of an I frame it took from the same peer address within `parm_axip_i_dupe_s` (off by default, useful 10 s). Plain AX.25 takes such a copy as new data once the sequence numbers have wrapped (see I-frame duplicate filter below). |
 
 ### Configuration keys (port)
 
@@ -54,7 +54,7 @@ gar nicht.
 | `parm_Multicast_anti_spam` | 2 s | duplicate filter (0 = off) |
 | `parm_axip_fail` | 30 | range 0–1000 |
 | `parm_full_duplex` | off | pseudo full duplex (also used for XID) |
-| `parm_axip_i_dupe_s` | 10 s | I-frame duplicate filter window, 0–60 s (0 = off) |
+| `parm_axip_i_dupe_s` | 0 (off) | I-frame duplicate filter window, 0–60 s (0 = off); useful 10 s. Off by default until AX-DUPE1/2 are settled (KOORDINATION>AX25-54) |
 | `parm_TXD` | 400 ms | only for T1 |
 
 ### I-frame duplicate filter (R43, KOORDINATION>AX25-52)
@@ -66,10 +66,11 @@ copy is taken as the next frame (wrong data, no error). Modulo 128 (EAX.25) make
 impossible.
 
 **Rule.**
-1. Port key `parm_axip_i_dupe_s`: window in seconds, 0–60, default 10, 0 = off. AXIP ports only. Not a protocol
+1. Port key `parm_axip_i_dupe_s`: window in seconds, 0–60, 0 = off (factory, KOORDINATION>AX25-54), useful 10. AXIP ports only. Not a protocol
    change: nothing goes on the wire.
 2. Checked are received datagrams with a valid CRC that hold an **I frame** (control field bit 0 = 0). UI, S and U
-   frames are never filtered (beacons repeat their content; RR/RNR polls are byte-identical by nature).
+   frames are never filtered (beacons repeat their content; RR/RNR polls are byte-identical by nature), except
+   SABM/SABME (rule 7).
 3. A copy is an I frame whose bytes (address, control, PID, info; the CRC is not part of the key) equal those of an
    I frame from the **same IP address and UDP port** that a connection of ours **took as new** (N(S) = V(R),
    V(R) moves on) less than `parm_axip_i_dupe_s` seconds earlier. A frame the link layer did not take (out of
@@ -82,9 +83,12 @@ impossible.
    acknowledgement) passes, and the link ignores it as usual. A link in S5 answers a dropped copy with **REJ**
    (N(R) = V(R), no P) and goes to S6, as for a frame out of sequence: if the dropped frame was new data with the
    same bytes, the peer repeats from V(R) at once instead of after T1.
-3c. Repeating content: if the next frame a link takes from that address within the window has exactly the bytes of
-   the copy just dropped (the REJ repeat), the dropped frame was new data. The filter is then off for that address
-   for one window (counter `repeating`). A different frame keeps it on.
+3c. Repeating content: if the next frame a link takes from that address within the window has the bytes of the copy
+   just dropped (the REJ repeat; the P bit does not count, a repeat after T1 carries it), the dropped frame was new
+   data. The filter is then off for that address for **six windows** (counter `repeating`). A different frame keeps
+   it on.
+3d. After our own REJ (states S6, S14–S16) nothing is dropped: the frame is the repeat we asked for (Testwache
+   AX-DUPE1: after a loss the peer repeats with unchanged N(R), byte-equal to a frame of the round before).
 4. An I frame with the **P bit** set is never filtered: the peer polls and waits for an answer. The port does not
    know the modulo of the link: P is bit 4 of the control octet (modulo 8); unless the source SSID shows both
    reserved bits set (plain modulo 8), bit 0 of the second control octet (modulo 128) counts as P too. When in
@@ -94,22 +98,33 @@ impossible.
 6. The table holds the keys of the last window per port (at most 1024 entries; the oldest go first) and is
    empty after a port restart. An overflow only means fewer copies are caught, never a wrong drop.
 
+7. **SABM/SABME** (Testwache AX-DUPE2): a late copy of the SABM(E) that set a link up or reset it would reset the
+   running link again, and the peer's data after the reset comes twice. A SABM(E) is remembered when the link is
+   connected after it (state ≥ 5); a byte-equal copy within the window is dropped once while that link still runs
+   (rules 3, 3a; the P bit of a SABM does not count here). A real reset by the peer within the window loses its first
+   SABM; the repeat after the peer's T1 passes.
+
 **Cost.**
 - A repeat after a lost acknowledgement is never dropped: its N(S) is behind V(R) (rule 3b).
 - Real new data with the same bytes within the window. Modulo 8 in a one-way flow makes this common, not rare:
   N(R) of the peer stays the same when we send no I frames, so a file with zero blocks (#BIN#/YAPP of images,
   sparse archives) gives the same bytes every 8 frames, often within a second. The real frame is dropped once;
   the link sends REJ (rule 3b), the REJ repeat passes (the entry is gone, rule 3a) and turns the filter off for
-  that address for one window (rule 3c). Cost: one REJ round per window, never a T1 standstill. Two-station
-  simulation, 120 zero blocks of 64 bytes, modulo 8, MAXFRAME 7: 301 instead of 271 steps (+11 %, 2 drops,
-  2 REJ). Measured with 80 blocks before: without rule 3c four times as long, without 3b six times (T1 polls).
-- While the filter is off for a peer (rule 3c), a late copy from that peer is not caught. A peer that sends the
+  that address for six windows (rule 3c). Cost: one REJ round per six windows, never a T1 standstill.
+- Two-station simulation (real links, the real port check), modulo 8, MAXFRAME 7, 64-byte frames:
+  - 120 zero blocks, no loss: 301 instead of 271 steps (+11 %, 2 drops). Without rule 3c four times as long,
+    without 3b six times (T1 polls).
+  - 150 frames, 5 % loss per frame, 20 seeds, no IP copies: text lines exactly as fast as without filter (1 drop in
+    20 runs); zero blocks +12 % (with one window off in rule 3c: +37 %; without rule 3d: up to 2.3 times).
+- A peer that really resets the link (SABM) within the window after setting it up waits one T1 longer (rule 7).
+- While the filter is off for a peer (rule 3c, one minute at 10 s), a late copy from that peer is not caught. A peer that sends the
   same bytes as new data is exactly the case where a copy and the new frame cannot be told apart.
 
 **Tests.** Copies 0.1 s and 3 s late of a taken frame are dropped (modulo 8 wrap at 9600 Bd); only one copy per
 entry; a copy after the window is passed on; a copy from another address or UDP port is passed on; a frame not taken
 (out of sequence) is not remembered, so its REJ repeat is taken; own RNR and RR, data complete; a copy the link
-would not take now passes; a link that is gone drops the copy; repeating content turns the filter off for that address
+would not take now passes; nothing is dropped after our own REJ; 5 % loss without IP copies costs nothing with text
+lines and stays below +30 % with zero blocks; a late SABM copy does not reset a running link; a link that is gone drops the copy; repeating content turns the filter off for that address
 for one window only; a modulo-8 zero-block transfer in one direction runs complete without T1 poll, at most one REJ
 per drop, less than 30 % slower; without the filter (0) the late copy after the wrap is taken as data (the danger); P = 1 and UI/S/U frames are never filtered; 0 = off;
 counter and table limit; an unchanged port config keeps the factory value.

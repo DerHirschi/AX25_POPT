@@ -15,7 +15,7 @@ from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from .mcast.hosts import HostCache
 from .axip_watch import AxipWatch
-from .axip_dupe import AxipIDupeFilter, AXIP_I_DUPE_DEFAULT_S, i_frame_poll
+from .axip_dupe import AxipIDupeFilter, AXIP_I_DUPE_DEFAULT_S, i_frame_poll, sabm_frame
 from .port_limits import PORT_LIMITS
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
@@ -209,11 +209,14 @@ class AXIP(DeviceReopenMixin, AX25Port):
         raw = bytes(buf.raw_data or b'')
         address = getattr(buf, 'axip_add', None)
         is_i, poll = i_frame_poll(raw)      # the decoder reads every frame modulo 8: P from the raw octets
+        if not is_i and sabm_frame(raw):
+            is_i, poll = True, False        # AX-DUPE2: a SABM(E) that set up a running link counts like an I frame
         if not dupes.is_copy(address, raw, is_i, poll, window, time.monotonic(), frame=ax25frame):
-            if is_i and not poll and window > 0:
-                # PP AX25-58 MUSS 1: remembered only when a connection takes it as new (ax25Connection, V(R) moves)
+            if is_i and window > 0:
+                # PP AX25-58 MUSS 1: remembered only when a connection takes it as new (ax25Connection, V(R) moves);
+                # a frame with P only for rule 3c (a repeat after T1 carries P)
                 ax25frame.axip_i_taken = lambda on_copy=None: dupes.remember(address, raw, window, time.monotonic(),
-                                                                             on_copy)
+                                                                             on_copy, store=not poll)
             return False
         log_throttled(logger, logging.DEBUG, ('axip_i_dupe', self.port_id),
                       f"Port {self.port_id}: AXIP copy of an I frame from {fmt_addr(getattr(buf, 'axip_add', None))} "
