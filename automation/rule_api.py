@@ -432,7 +432,8 @@ class RuleApi:
                 and str(r['trigger'].get('command', '')).upper() == command.upper()]
         if not hits:
             return {'ok': False, 'reason': 'no switched-on rule with this command', 'rules': []}
-        engine.fire('cli', command)
+        if engine.fire('cli', command) is False:
+            return {'ok': False, 'reason': 'too many events, try again', 'rules': []}
         logger.info(LOG_TAG + f"cli {command.upper()!r}: {', '.join(hits)}")
         return {'ok': True, 'reason': '', 'rules': hits}
 

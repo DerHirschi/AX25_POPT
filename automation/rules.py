@@ -37,6 +37,7 @@ configuration can switch the brake off.
 import logging
 import math
 import re
+import threading
 import time
 from collections import deque
 from datetime import datetime
@@ -68,6 +69,9 @@ BRAKE_REMOTE_MIN = 60.0         # from remote: hard lower limit
 BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (review R20c)
 BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
 BRAKE_MAX_INTERVAL = 7 * 86400.0    # upper limit of min_interval_s (brake_limits)
+
+EVENTS_MAX = 64                 # events per tick (0.5 s), per kind; more are dropped (a flood from CLI/MQTT)
+TEXT_EVENT_MAX = 128            # length of the key of an event
 
 DX_MAX_MIN = (5, 480)            # same range as dx_mode_cfg max_min
 DX_BY = ('hand', 'dx_alarm', 'rule', 'cli')       # who switched the DX mode (core/dx_mode.py start/stop by)
@@ -461,6 +465,10 @@ class RuleEngine:
         self.executors = dict(executors or {})
         self.brake = brake or SendBrake(clock=clock)
         self._throttle = Throttle()
+        # fire()/fire_dx() come from other threads (CLI, MQTT, DX mode listener, GUI), tick() from the core: the
+        # lock makes 'take the list' and 'append' atomic, so an event never lands in a list a tick already
+        # works on (bug hunt R42: it was seen by some rules only, then dropped). At most EVENTS_MAX per tick.
+        self._ev_lock = threading.Lock()
         self._events = []
         self._dx_events = []
         self._rules = []
@@ -556,13 +564,28 @@ class RuleEngine:
                               LOG_TAG + f"time state listener: {ex!r}", throttle=self._throttle)
         return minute < self._due_minute(now_dt.date(), at) + 2     # missed by more than 2 min (PoPT was off): skip
 
-    def fire(self, kind: str, key: str):
-        """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door') """
-        self._events.append((str(kind), str(key)))
+    def fire(self, kind: str, key: str) -> bool:
+        """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door'); any thread. False: too many
+        events since the last tick, this one is dropped (logged) """
+        return self._queue(False, (str(kind), str(key)[:TEXT_EVENT_MAX]))
 
-    def fire_dx(self, event: dict):
-        """ DX mode switched (core/dx_mode.py listener): {'on': bool, 'by': str, 'ports': [int]} """
-        self._dx_events.append(dict(event))
+    def fire_dx(self, event: dict) -> bool:
+        """ DX mode switched (core/dx_mode.py listener): {'on': bool, 'by': str, 'ports': [int]}; any thread """
+        return self._queue(True, dict(event))
+
+    def _queue(self, dx: bool, item) -> bool:
+        with self._ev_lock:
+            target = self._dx_events if dx else self._events
+            if len(target) >= EVENTS_MAX:
+                full = True
+            else:
+                target.append(item)
+                full = False
+        if full:
+            log_throttled(logger, logging.WARNING, 'rule_events_full',
+                          LOG_TAG + f"more than {EVENTS_MAX} events in one tick: event dropped",
+                          throttle=self._throttle)
+        return not full
 
     # ---------------------------------------------------------------- evaluation
     def _gpio(self, pin):
@@ -661,8 +684,9 @@ class RuleEngine:
     def tick(self):
         now = self._clock()
         now_dt = self.facts.now()
-        events, self._events = self._events, []
-        dx_events, self._dx_events = self._dx_events, []
+        with self._ev_lock:
+            events, self._events = tuple(self._events), []
+            dx_events, self._dx_events = tuple(self._dx_events), []
         for rule in self._rules:
             if not rule.get('enabled', True):
                 continue
