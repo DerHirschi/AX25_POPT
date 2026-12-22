@@ -115,6 +115,14 @@ class TestMeshModel(unittest.TestCase):
         self.assertEqual(bad, [4, 6])
         self.assertEqual(mesh_model.nodes_text(nodes), '!0000abcd MD2XYZ\n!0000beef MD3ABC')
 
+    def test_parse_nodes_needs_a_callsign(self):
+        """ Lückenprüfung Meshtastic L3: a line the bridge could never use is an error in the dialog """
+        text = ('!0000abcd MD1ABC-7\n!0000abce MDÄ1X\n!0000abcf MD1ABC-16\n!0000abd0 TEST\n'
+                '!0000abd1 1234\n!0000abd2 md2xyz-15')
+        nodes, bad = mesh_model.parse_nodes(text)
+        self.assertEqual(nodes, {'!0000abcd': 'MD1ABC-7', '!0000abd2': 'MD2XYZ-15'})
+        self.assertEqual(bad, [2, 3, 4, 5])
+
     def test_decimal_comma(self):
         cfg = port_cfg(3, 'MESHTASTIC', ('192.0.2.10', 4403))
         new, errors = roundtrip(cfg, mesh_change=dict(tx_gap='2,5'))
