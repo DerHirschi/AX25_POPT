@@ -274,8 +274,9 @@ R42, 9 of the L4 runs). PoPT:
   L2 progress means: V(A) moved (an I frame of ours was acknowledged) or V(R) moved (an I frame of the neighbour
   was taken in sequence). Sending alone, polls and RR without a new N(R) do not count. Only the data state
   counts (S5 and up, also busy, REJ, waiting for final); a link in setup, reset or teardown shows no progress.
-  An L2 reset (V(R) and V(A) back to 0) and another L2 connection (re-connect) start a new base and are no
-  progress; the reset of the running link also ends the measurement (new neighbour, as in TNN).
+  An L2 reset of the running link (SABM/UA) ends the open measurement through the engine's link reset (new
+  neighbour, as in TNN) and starts a new base; another L2 connection (re-connect) starts a new base too. Neither
+  is progress. V(R)/V(A) at 0 alone is no sign of a reset: V(A) wraps to 0 every 8 frames.
 - The window slides: the link is reset as soon as 180 s in a row passed without L2 progress (checked every
   second), at 180 s after the start at the earliest. Until then the reset is deferred (INFO line once per
   measurement, engine counter `l3rtt_reset_deferred`); no new measurement goes out meanwhile, the quality stays

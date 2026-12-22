@@ -255,8 +255,8 @@ class NetRomL3:
             return
         if mark[0] != old[0]:
             return      # another L2 connection: new base, no progress
-        if mark[1:] == (0, 0) and old[1:] != (0, 0):
-            return      # V(R) and V(A) back to 0: an L2 reset (SABM/UA), no progress
+        # an L2 reset of the running link (SABM/UA, both back to 0) ends the measurement through the engine's
+        # link reset (rttstart 0, new base); (0, 0) itself is no sign of it: V(A) wraps to 0 every 8 frames
         peer.rtt_l2_progress = tic
 
     @staticmethod

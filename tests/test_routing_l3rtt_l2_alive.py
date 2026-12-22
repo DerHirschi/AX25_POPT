@@ -107,20 +107,32 @@ class TestL3rttL2Alive(RoutingSimBase):
         self.assertEqual(self.peer.rttstart, rttstart)
         self.assertEqual(self.peer.quality, quality)
 
-    def test_l2_reset_is_no_progress(self):
-        """V(R)/V(A) back to 0 (SABM/UA on the running link) does not count; the reset event ends the
-        measurement anyway, here it is held back to see the watcher alone."""
+    def test_l2_reset_ends_the_measurement(self):
+        """An L2 reset of the running link (SABM/UA, V(R) and V(A) back to 0) ends the open measurement through
+        the engine's link reset, as in TNN (new neighbour), and starts a new base; its counters are no
+        progress for the old measurement."""
         self._measure()
         conn = self.conn
         conn.vs, conn.vr = 3, 5
-        self._tick(1)               # base (3 -> V(A) 3, V(R) 5): the change from the start counts once
-        self.peer.rtt_l2_progress = 0
+        self._tick(30)
+        old_start = self.peer.rttstart
+        conn.vs = conn.vr = 0
+        conn.l3_state_id = 5
+        self.a._link_reset(conn)
+        self.assertNotEqual(self.peer.rttstart, old_start)      # measurement ended (0) or a new one started
+        self.assertIsNone(self.peer.rtt_l2_mark)
+        self.assertEqual(self.peer.rtt_l2_progress, 0)
+
+    def test_wrap_to_zero_is_progress(self):
+        """V(A) wraps to 0 every 8 frames while the neighbour sends nothing (V(R) stays 0): progress."""
+        self._measure()
+        conn = self.conn
 
         def step(sec):
-            if sec == 60:
-                conn.vs = conn.vr = 0       # L2 reset
-        self._tick(L3_RTT_TIMEOUT + 5, step)
-        self.assertEqual(self.resets, [(self.start + L3_RTT_TIMEOUT, 'BBB')])
+            if sec % 20 == 0:
+                conn.vs = (conn.vs + 1) % 8         # ... 7 -> 0 with V(R) 0: (0, 0) again
+        self._tick(400, step)
+        self.assertEqual(self.resets, [])
 
     def test_link_not_in_data_state_is_no_progress(self):
         self._measure()
