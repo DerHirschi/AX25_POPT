@@ -33,7 +33,7 @@ ASSISTANTS = (
     ('netrom', 'wz_nl_title', 'wz_sc_netrom_help', 'network'),
     ('converse', 'wz_cw_title', 'wz_sc_converse_help', 'converse'),
     ('bbs', 'wz_bb_title', 'wz_sc_bbs_help', 'mail'),
-    ('access', 'wz_aw_title', 'wz_sc_access_help', 'kernel'),
+    ('access', 'wz_ac_title', 'wz_sc_access_help', 'kernel'),
     ('tnn', 'wz_tn_title', 'wz_sc_tnn_help', 'network'),
 )
 

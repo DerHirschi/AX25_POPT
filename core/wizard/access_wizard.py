@@ -75,7 +75,7 @@ def check_prp(state) -> list:
     if pw != (state.get('prp_pw2') or ''):
         return [('prp_pw2', 'tn_pw_mismatch', ())]
     error = check_prp_password(pw)
-    return [('prp_pw', 'wz_err_aw_prp', (error,))] if error else []
+    return [('prp_pw', 'wz_err_ac_prp', (error,))] if error else []
 
 
 def tn_needs_password(state, info) -> bool:
@@ -105,44 +105,44 @@ def build(stations: dict = None, user_db=None) -> Wizard:
 
     def prp_choices(state):
         have = info(state)['prp_set']
-        return [Choice(KEEP, 'wz_aw_prp_keep' if have else 'wz_aw_prp_none', 'wz_aw_prp_keep_help' if have
-                       else 'wz_aw_prp_none_help', icon='later'),
-                Choice(NEW, 'wz_aw_prp_new', 'wz_aw_prp_new_help', icon='kernel')]
+        return [Choice(KEEP, 'wz_ac_prp_keep' if have else 'wz_ac_prp_none', 'wz_ac_prp_keep_help' if have
+                       else 'wz_ac_prp_none_help', icon='later'),
+                Choice(NEW, 'wz_ac_prp_new', 'wz_ac_prp_new_help', icon='kernel')]
 
     def tn_choices(state):
         from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_CALL, TN_ACCESS_OFF, TN_ACCESS_PASSWORD
         cur = info(state)['tn_mode']
-        return [Choice(TN_KEEP, 'wz_aw_tn_keep', f'tn_mode_{cur}', icon='later'),
-                Choice(TN_ACCESS_OFF, 'tn_mode_off', 'wz_aw_tn_off_help', icon='fail'),
-                Choice(TN_ACCESS_PASSWORD, 'tn_mode_password', 'wz_aw_tn_pw_help', icon='telnet'),
-                Choice(TN_ACCESS_CALL, 'tn_mode_call', 'wz_aw_tn_call_help', icon='warn')]
+        return [Choice(TN_KEEP, 'wz_ac_tn_keep', f'tn_mode_{cur}', icon='later'),
+                Choice(TN_ACCESS_OFF, 'tn_mode_off', 'wz_ac_tn_off_help', icon='fail'),
+                Choice(TN_ACCESS_PASSWORD, 'tn_mode_password', 'wz_ac_tn_pw_help', icon='telnet'),
+                Choice(TN_ACCESS_CALL, 'tn_mode_call', 'wz_ac_tn_call_help', icon='warn')]
 
     def call_check(state):
         return [] if base_call(state.get('call')) else [('call', 'wz_err_required', ())]
 
     steps = [
-        Step('call', 'wz_aw_call_title', help_key='wz_aw_call_help', image='kernel', icon='station',
+        Step('call', 'wz_ac_call_title', help_key='wz_ac_call_help', image='kernel', icon='station',
              check=call_check, fields=[
-                 Field('call', KIND_TEXT, 'wz_aw_call', help_key='wz_aw_call_hint', required=True,
+                 Field('call', KIND_TEXT, 'wz_ac_call', help_key='wz_ac_call_hint', required=True,
                        check=checks.check_call, default=sysop_call(stations), width=12),
              ]),
-        Step('prp', 'wz_aw_prp_title', help_key='wz_aw_prp_help', icon='kernel', check=check_prp, fields=[
-            Field('prp', KIND_CHOICE, 'wz_aw_prp', choices=prp_choices, default=KEEP),
-            Field('prp_pw', KIND_PASSWORD, 'wz_aw_pw', help_key='wz_aw_prp_rules', required=True, width=24,
+        Step('prp', 'wz_ac_prp_title', help_key='wz_ac_prp_help', icon='kernel', check=check_prp, fields=[
+            Field('prp', KIND_CHOICE, 'wz_ac_prp', choices=prp_choices, default=KEEP),
+            Field('prp_pw', KIND_PASSWORD, 'wz_ac_pw', help_key='wz_ac_prp_rules', required=True, width=24,
                   visible=lambda s: s.get('prp') == NEW),
-            Field('prp_pw2', KIND_PASSWORD, 'wz_aw_pw2', required=True, width=24,
+            Field('prp_pw2', KIND_PASSWORD, 'wz_ac_pw2', required=True, width=24,
                   visible=lambda s: s.get('prp') == NEW),
-            Field('prp_plain', KIND_INFO, 'wz_aw_prp_plain',
+            Field('prp_plain', KIND_INFO, 'wz_ac_prp_plain',
                   visible=lambda s: s.get('prp') == NEW and not prp_stored_hashed()),
         ]),
-        Step('telnet', 'wz_aw_tn_title', help_key='wz_aw_tn_help', icon='telnet',
+        Step('telnet', 'wz_ac_tn_title', help_key='wz_ac_tn_help', icon='telnet',
              check=lambda s: check_telnet(s, info(s)), fields=[
-                 Field('tn', KIND_CHOICE, 'wz_aw_tn', choices=tn_choices, default=TN_KEEP),
-                 Field('tn_pw', KIND_PASSWORD, 'wz_aw_pw', help_key='wz_aw_tn_rules', width=24,
+                 Field('tn', KIND_CHOICE, 'wz_ac_tn', choices=tn_choices, default=TN_KEEP),
+                 Field('tn_pw', KIND_PASSWORD, 'wz_ac_pw', help_key='wz_ac_tn_rules', width=24,
                        visible=lambda s: s.get('tn') == 'password'),
-                 Field('tn_pw2', KIND_PASSWORD, 'wz_aw_pw2', width=24,
+                 Field('tn_pw2', KIND_PASSWORD, 'wz_ac_pw2', width=24,
                        visible=lambda s: s.get('tn') == 'password'),
-                 Field('tn_info', KIND_INFO, 'wz_aw_tn_info',
+                 Field('tn_info', KIND_INFO, 'wz_ac_tn_info',
                        visible=lambda s: s.get('tn') == 'password' and info(s)['tn_pw_set']),
              ]),
     ]
@@ -153,21 +153,21 @@ def build(stations: dict = None, user_db=None) -> Wizard:
     def _notes(state):
         return notes(state, info(state))
 
-    wizard = Wizard(WIZARD_ID, 'wz_aw_title', steps, _plan, apply, icon='kernel', notes=_notes)
+    wizard = Wizard(WIZARD_ID, 'wz_ac_title', steps, _plan, apply, icon='kernel', notes=_notes)
     wizard.user_db = user_db
     return wizard
 
 
 def plan(state: dict, info: dict) -> list:
     call = base_call(state.get('call'))
-    out = [Change('access', 'wz_ch_aw_call', new=call)]
+    out = [Change('access', 'wz_ch_ac_call', new=call)]
     if state.get('prp') == NEW:
-        out.append(Change('access', 'wz_ch_aw_prp', new='x', old='x' if info.get('prp_set') else '', secret=True))
+        out.append(Change('access', 'wz_ch_ac_prp', new='x', old='x' if info.get('prp_set') else '', secret=True))
     tn = state.get('tn')
     if tn and tn != TN_KEEP:
-        out.append(Change('access', f'wz_ch_aw_tn_{tn}', new='✔'))
+        out.append(Change('access', f'wz_ch_ac_tn_{tn}', new='✔'))
         if tn == 'password' and state.get('tn_pw'):
-            out.append(Change('access', 'wz_ch_aw_tn_pw', new='x', old='x' if info.get('tn_pw_set') else '',
+            out.append(Change('access', 'wz_ch_ac_tn_pw', new='x', old='x' if info.get('tn_pw_set') else '',
                               secret=True))
     return out
 
@@ -175,13 +175,13 @@ def plan(state: dict, info: dict) -> list:
 def notes(state: dict, info: dict) -> list:
     ret = []
     if state.get('prp') == NEW and not prp_stored_hashed():
-        ret.append(Note('wz_note_aw_prp_plain', icon='warn'))
+        ret.append(Note('wz_note_ac_prp_plain', icon='warn'))
     if state.get('tn') == 'call':
-        ret.append(Note('wz_note_aw_tn_call', icon='warn'))
+        ret.append(Note('wz_note_ac_tn_call', icon='warn'))
     if state.get('tn') == 'password':
         ret.append(Note('tn_pw_plain_hint', icon='info'))
     if state.get('prp') != NEW and state.get('tn') in (None, '', TN_KEEP):
-        ret.append(Note('wz_note_aw_nothing', icon='info'))
+        ret.append(Note('wz_note_ac_nothing', icon='info'))
     return ret
 
 
@@ -195,14 +195,14 @@ def apply(state: dict, ctx=None) -> list:
     if not checks.is_valid_call(call):
         return [ApplyResult(False, 'wz_err_call', (call,))]
     if getattr(user_db, '_save_blocked', False):
-        return [ApplyResult(False, 'wz_res_aw_db_blocked')]
+        return [ApplyResult(False, 'wz_res_ac_db_blocked')]
     rights = ctx.get('rights') or rights_manager(user_db)
     results = []
     if state.get('prp') == NEW:
         error = store_prp_password(rights, call, state.get('prp_pw') or '')
         if error:
-            return results + [ApplyResult(False, 'wz_res_aw_prp_fail', (error,))]
-        results.append(ApplyResult(True, 'wz_res_aw_prp_hashed' if prp_stored_hashed() else 'wz_res_aw_prp', (call,)))
+            return results + [ApplyResult(False, 'wz_res_ac_prp_fail', (error,))]
+        results.append(ApplyResult(True, 'wz_res_ac_prp_hashed' if prp_stored_hashed() else 'wz_res_ac_prp', (call,)))
     tn = state.get('tn')
     if tn and tn != TN_KEEP:
         password = (state.get('tn_pw') or None) if tn == 'password' else None
@@ -210,8 +210,8 @@ def apply(state: dict, ctx=None) -> list:
         if error:
             from fnc.str_fnc import get_strTab
             text = get_strTab(error, ctx.get('lang', 0), warning=False)
-            return results + [ApplyResult(False, 'wz_res_aw_tn_fail', (text,))]
-        results.append(ApplyResult(True, f'wz_res_aw_tn_{tn}', (call,)))
+            return results + [ApplyResult(False, 'wz_res_ac_tn_fail', (text,))]
+        results.append(ApplyResult(True, f'wz_res_ac_tn_{tn}', (call,)))
     if not results:
-        results.append(ApplyResult(True, 'wz_res_aw_nothing'))
+        results.append(ApplyResult(True, 'wz_res_ac_nothing'))
     return results

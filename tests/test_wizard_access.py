@@ -51,11 +51,11 @@ class TestSteps(unittest.TestCase):
         self.assertEqual([s.id for s in run.visible_steps()], ['call', 'prp', 'telnet', '_preview', '_done'])
         self.assertEqual((run.get('call'), run.get('prp'), run.get('tn')), ('MD1ABC', 'keep', 'keep'))
         self.assertEqual(run.sends_fields(), [])
-        self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_aw_call'])
-        self.assertEqual([n.text_key for n in run.notes()], ['wz_note_aw_nothing'])
+        self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_ac_call'])
+        self.assertEqual([n.text_key for n in run.notes()], ['wz_note_ac_nothing'])
 
     def test_prp_rules_and_repeat(self):
-        for pw, pw2, key in (('kurz', 'kurz', 'wz_err_aw_prp'), (PRP_PW, 'anders-123', 'tn_pw_mismatch')):
+        for pw, pw2, key in (('kurz', 'kurz', 'wz_err_ac_prp'), (PRP_PW, 'anders-123', 'tn_pw_mismatch')):
             with self.subTest(pw=pw):
                 run = WizardRun(access_wizard.build(STATIONS, _FakeUserDB()),
                                 state={'prp': 'new', 'prp_pw': pw, 'prp_pw2': pw2})
@@ -65,9 +65,9 @@ class TestSteps(unittest.TestCase):
 
     def test_plain_text_note_until_o15(self):
         run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW})
-        self.assertIn('wz_note_aw_prp_plain', [n.text_key for n in run.notes()])
+        self.assertIn('wz_note_ac_prp_plain', [n.text_key for n in run.notes()])
         with mock.patch.object(access_wizard, 'prp_stored_hashed', return_value=True):
-            self.assertNotIn('wz_note_aw_prp_plain', [n.text_key for n in run.notes()])
+            self.assertNotIn('wz_note_ac_prp_plain', [n.text_key for n in run.notes()])
 
     def test_password_never_in_preview(self):
         run = _walk({'prp': 'new', 'prp_pw': PRP_PW, 'prp_pw2': PRP_PW,
@@ -90,14 +90,14 @@ class TestSteps(unittest.TestCase):
         self.assertEqual(run.errors['tn_pw'][0], 'tn_pw_short')
         # call only: a warning in the preview
         run = _walk({'tn': 'call'})
-        self.assertIn('wz_note_aw_tn_call', [n.text_key for n in run.notes()])
+        self.assertIn('wz_note_ac_tn_call', [n.text_key for n in run.notes()])
 
     def test_telnet_keeps_stored_hash(self):
         from ax25.ax25_ports.telnet.telnet_auth import apply_password
         db = _FakeUserDB()
         apply_password(db.get_entry('MD1ABC'), TN_PW, '', iterations=1000)
         run = _walk({'tn': 'password'}, user_db=db)        # no new password: the stored one stays
-        self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_aw_call', 'wz_ch_aw_tn_password'])
+        self.assertEqual([c.text_key for c in run.plan()], ['wz_ch_ac_call', 'wz_ch_ac_tn_password'])
 
 
 class TestApply(unittest.TestCase):
@@ -109,7 +109,7 @@ class TestApply(unittest.TestCase):
                      'tn': 'password', 'tn_pw': TN_PW, 'tn_pw2': TN_PW}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish(), [(r.text_key, r.args) for r in run.results])
-        self.assertEqual([r.text_key for r in run.results], ['wz_res_aw_prp', 'wz_res_aw_tn_password'])
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_prp', 'wz_res_ac_tn_password'])
         entry = db.db['MD1ABC']                             # base call, never the SSID entry
         self.assertEqual(entry.auth_password, PRP_PW)       # plain text until O15 (decision Q10)
         self.assertEqual(access_state(entry)['mode'], 'password')
@@ -126,7 +126,7 @@ class TestApply(unittest.TestCase):
                 mock.patch.object(access_wizard, 'prp_stored_hashed', return_value=True):
             self.assertTrue(run.finish())
         self.assertEqual(got, [('MD1ABC', PRP_PW)])
-        self.assertEqual(run.results[0].text_key, 'wz_res_aw_prp_hashed')
+        self.assertEqual(run.results[0].text_key, 'wz_res_ac_prp_hashed')
         self.assertFalse(hasattr(db.get_entry('MD1ABC'), 'auth_password'))
 
     def test_telnet_off_and_nothing(self):
@@ -134,11 +134,11 @@ class TestApply(unittest.TestCase):
         run = _walk({'tn': 'off'}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish())
-        self.assertEqual([r.text_key for r in run.results], ['wz_res_aw_tn_off'])
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_tn_off'])
         run = _walk(user_db=db)
         run.ctx = {'user_db': db}
         self.assertTrue(run.finish())
-        self.assertEqual([r.text_key for r in run.results], ['wz_res_aw_nothing'])
+        self.assertEqual([r.text_key for r in run.results], ['wz_res_ac_nothing'])
 
     def test_blocked_user_db_refused(self):
         db = _FakeUserDB()
@@ -146,7 +146,7 @@ class TestApply(unittest.TestCase):
         run = _walk({'tn': 'off'}, user_db=db)
         run.ctx = {'user_db': db}
         self.assertFalse(run.finish())
-        self.assertEqual(run.results[0].text_key, 'wz_res_aw_db_blocked')
+        self.assertEqual(run.results[0].text_key, 'wz_res_ac_db_blocked')
         self.assertEqual(db.saves, 0)
 
     def test_texts_exist(self):
@@ -158,14 +158,24 @@ class TestApply(unittest.TestCase):
         for key in sorted(set(re.findall(r"'(wz_[a-zA-Z0-9_]+|tn_pw_(?:mismatch|rules|plain_hint)|tn_mode_[a-z]+)'", src))):
             self.assertIn(key, STR_TABLE, key)
         for mode in ('off', 'password', 'call'):
-            self.assertIn(f'wz_res_aw_tn_{mode}', STR_TABLE_WIZARD)
+            self.assertIn(f'wz_res_ac_tn_{mode}', STR_TABLE_WIZARD)
             self.assertIn(f'tn_mode_{mode}', STR_TABLE)
-            self.assertIn(f'wz_ch_aw_tn_{mode}', STR_TABLE_WIZARD)
-        for key in ('wz_aw_menu', 'wz_sc_access_help', 'wz_area_access'):
+            self.assertIn(f'wz_ch_ac_tn_{mode}', STR_TABLE_WIZARD)
+        for key in ('wz_ac_menu', 'wz_sc_access_help', 'wz_area_access'):
             self.assertIn(key, STR_TABLE_WIZARD)
         for key, texts in STR_TABLE_WIZARD.items():
-            if key.startswith(('wz_aw_', 'wz_ch_aw_', 'wz_note_aw_', 'wz_res_aw_', 'wz_err_aw_')):
+            if key.startswith(('wz_ac_', 'wz_ch_ac_', 'wz_note_ac_', 'wz_res_ac_', 'wz_err_ac_')):
                 self.assertEqual(len({t.count('{}') for t in texts}), 1, key)
+
+    def test_no_key_twice_in_the_table(self):
+        # a key written twice in the dict literal silently overwrites the first (W5 'wz_aw_title' once
+        # replaced the APRS title): every key of cfg/string_tab_wizard.py only once
+        import collections
+        import re
+        from cfg import string_tab_wizard
+        with open(string_tab_wizard.__file__, encoding='utf-8') as fh:
+            keys = re.findall(r"^    '([A-Za-z0-9_]+)':", fh.read(), re.M)
+        self.assertEqual([k for k, n in collections.Counter(keys).items() if n > 1], [])
 
     def test_menu_and_tile(self):
         from gui.guiMain import menubar_model

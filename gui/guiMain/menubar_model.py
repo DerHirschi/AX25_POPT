@@ -113,7 +113,7 @@ MENUBAR = (
         ('wz_nl_menu', 'wizard_netrom'),
         ('wz_cw_menu', 'wizard_converse'),
         ('wz_bb_menu', 'wizard_bbs'),
-        ('wz_aw_menu', 'wizard_access'),
+        ('wz_ac_menu', 'wizard_access'),
         ('wz_tn_menu', 'wizard_tnn'),
         SEP,
         ('pg_menu', 'port_group'),
