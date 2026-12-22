@@ -314,7 +314,8 @@ class PoPTCoreTasker:
             return
         logger.info("Core-Tasker: Autosave all Data")
         try:
-            self._popt_handler.save_popt_data()
+            # MH and User-DB in the thread 'Autosave': they held this loop 0.3-4 s (KOORDINATION>CORE-25)
+            self._popt_handler.save_popt_data(background=True)
         except Exception as ex:
             self._autosave_last = (time.time(), 'error', repr(ex)[:120])
             raise                   # the tasker logs it as before

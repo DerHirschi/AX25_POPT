@@ -2019,6 +2019,11 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Autosave: MH und User-DB schreibt jetzt ein eigener Thread ('Autosave'). Vorher hielt der stündliche
+  Autosave den Core-Tasker 0,3 s (Standardgrößen) bis über 4 s (20000 User-DB-Einträge) an, das war die Quelle
+  der stündlichen Overload-Meldungen. Läuft der letzte Autosave noch, wird dieser einmal übersprungen
+  (Warnung). Beim Beenden speichert PoPT wie bisher alles direkt und wartet vorher auf einen laufenden
+  Autosave.
 - Einstellungen › Allgemein › Logs: Der Stations-Dump (popt_dump.jsonl, für Dauerläufe und Fehlersuche) lässt sich
   jetzt ein- und ausschalten, mit Abstand in Minuten. Vorher stand er nur in der Konfiguration und war nie
   einschaltbar. Ab Werk aus; ein Import und das Fernformular schalten ihn nicht ein. Ein kürzerer Abstand gilt ab

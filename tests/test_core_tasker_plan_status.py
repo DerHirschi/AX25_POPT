@@ -14,7 +14,8 @@ class _Handler:
         self.saves = 0
         self.fail = False
 
-    def save_popt_data(self):
+    def save_popt_data(self, background=False):
+        self.background = background
         if self.fail:
             raise OSError('disk full')
         self.saves += 1

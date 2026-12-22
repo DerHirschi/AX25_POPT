@@ -85,6 +85,7 @@ CORE_PART_SLOTS = (
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
+    _autosave_thread = None     # thread 'Autosave' of the last background autosave (KOORDINATION>CORE-25)
 
     def __init__(self, gui_app=True, start_blocked=False):
         """
@@ -363,6 +364,40 @@ class PoPTCore(object):
         self._thread_manager.wait_for_GC_threads()
         self._ph_end = True
 
+    def _start_autosave(self, jobs):
+        th = getattr(self, '_autosave_thread', None)
+        if th is not None and th.is_alive():
+            # the last one still writes (a slow disk): its data is at most one interval old, nothing is lost
+            log_throttled(logger, logging.WARNING, 'autosave_busy',
+                          'PH: autosave of MH/User-DB skipped, the last one is still running')
+            return
+        th = threading.Thread(target=PoPTCore._run_autosave, args=(jobs,), name='Autosave', daemon=True)
+        self._autosave_thread = th
+        th.start()
+
+    @staticmethod
+    def _run_autosave(jobs):
+        for name, fnc in jobs:
+            t0 = time.monotonic()
+            try:
+                fnc()
+            except Exception:       # noqa: one failing part must not stop the others
+                logger.exception(f"PH: autosave of {name} failed")
+                continue
+            took = time.monotonic() - t0
+            if took > 1.0:
+                logger.info(f"PH: autosave of {name} took {took:.1f} s")
+
+    def _wait_autosave(self, timeout=60.0):
+        """ end of PoPT: a running autosave writes the same files - let it finish first """
+        th = getattr(self, '_autosave_thread', None)       # core stand-ins in tests have none
+        if th is None or th is threading.current_thread() or not th.is_alive():
+            return
+        logger.info("PH: waiting for the running autosave")
+        th.join(timeout)
+        if th.is_alive():
+            logger.error(f"PH: autosave still running after {timeout:.0f} s, saving anyway")
+
     def get_ph_end(self):
         """ True when close_popt() is done """
         return self._ph_end
@@ -375,12 +410,20 @@ class PoPTCore(object):
 
     #######################################################################
     # Saving Cfg/MH/Data
-    def save_popt_data(self):
+    def save_popt_data(self, background=False):
+        """ background=True: the autosave of the core tasker (KOORDINATION>CORE-25). MH and User-DB, the slow
+        parts (measured 0.3 s with default sizes, about 1.2 s with 5000 and over 4 s with 20000 User-DB
+        entries, hourly overloads of the tasker), are written by the thread 'Autosave'; both take their snapshot
+        under their own lock and write outside of it. The rest stays here (small, not checked for threads).
+        background=False (end of PoPT): everything here, after a running autosave thread. """
         logger.info("PH: Save PoPT-Data")
+        if not background:
+            PoPTCore._wait_autosave(self)
+        slow = []
         # MH
         if self._mh:
             logger.info("PH: Save MH-Data")
-            self._mh.save_mh_data()
+            slow.append(('MH', self._mh.save_mh_data))
             logger.info("PH: Save Port Statistic-Data")
             self._mh.save_PortStat()
             self._mh.save_conn_hist()
@@ -391,7 +434,11 @@ class PoPTCore(object):
         if hasattr(self._gui, 'add_save_all_data_task'):
             gui_saves_cfg = self._gui.add_save_all_data_task() is True
 
-        USER_DB.save_data()
+        slow.append(('User-DB', USER_DB.save_data))
+        if background:
+            PoPTCore._start_autosave(self, slow)
+        else:
+            PoPTCore._run_autosave(slow)
         self._mcast_server.mcast_save_cfgs()
         if not gui_saves_cfg:
             POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
