@@ -12,9 +12,11 @@ ConnPipeEndpoint: the pipe of a connection, an app binder (AX25Conn.set_app_bind
 UiPipeEndpoint:   the pipe of UI frames on a port (AX25Port.add_ui_endpoint).
 No Tk.
 """
+import logging
 import threading
 import time
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from fnc.ax25_fnc import build_ax25uid
 
@@ -68,13 +70,16 @@ class ConnPipeEndpoint:
             self._end(f'refused: {why}')
             return False
         self._conn = conn
-        return bool(conn._port_job(self._attach_now, (conn,), key='pipe_attach'))
+        queued = conn._port_job(self._attach_now, (conn,), key='pipe_attach')
+        # in the port thread the job ran at once (also from the constructor): its refusal counts here too
+        return bool(queued) and self._end.reason is None
 
     @staticmethod
     def _refusal(conn) -> str:
         if conn is None:
             return 'no connection'
-        if not getattr(conn, 'l3_state_id', 0):
+        # no state yet: the constructor (set_pipe) - being set up, not gone (CORE>AX25-18)
+        if getattr(conn, '_l3_state_exec', None) is not None and not getattr(conn, 'l3_state_id', 0):
             return 'link gone'
         if getattr(conn, 'app_bind', None) is not None:
             return 'already bound'
@@ -91,6 +96,16 @@ class ConnPipeEndpoint:
         if conn is not None:
             conn.request_conn_disco(f'pipe: {reason}' if reason else 'pipe')
         self._end(f'closed: {reason}' if reason else 'closed')
+
+    def detach(self, conn, reason=''):
+        """ port thread: the pipe is removed, the link stays (del_pipe_fm_conn). RNR off, on_end once. """
+        self._closed = True
+        if getattr(conn, 'app_bind', None) is self:
+            if self._rnr:
+                self._set_rnr(conn, False)
+            conn.set_app_bind(None)
+        self._rx_pending.clear()
+        self._end(f'detached: {reason}' if reason else 'detached')
 
     def status(self) -> dict:
         return dict(self.counters, rnr=self._rnr, rx_pending=len(self._rx_pending),
@@ -114,7 +129,10 @@ class ConnPipeEndpoint:
             conn.request_conn_disco('pipe: closed')
 
     def on_rx(self, conn, data: bytes):
-        if self._closed or not data:
+        if not data:
+            return
+        if self._closed:
+            self.counters['rx_dropped'] += len(data)    # DISC is on its way; shown in status()
             return
         self.counters['rx'] += len(data)
         if not self._rx_pending:
@@ -123,8 +141,9 @@ class ConnPipeEndpoint:
             room = self._rx_pending_max - len(self._rx_pending)
             if len(data) > room:
                 self.counters['rx_dropped'] += len(data) - max(room, 0)
-                logger.warning(f"Conn {getattr(conn, 'uid', '?')}: pipe RX buffer full, "
-                               f"{len(data) - max(room, 0)} bytes dropped")
+                log_throttled(logger, logging.WARNING, ('pipe_rx_full', getattr(conn, 'uid', '?')),
+                              f"Conn {getattr(conn, 'uid', '?')}: pipe RX buffer full, "
+                              f"{len(data) - max(room, 0)} bytes dropped")
                 data = data[:max(room, 0)]
             self._rx_pending += data
             self._set_rnr(conn, True)
@@ -167,7 +186,7 @@ class ConnPipeEndpoint:
                 return 0
             return max(0, min(len(data), int(self._put(data) or 0)))
         except Exception as ex:
-            logger.error(f"Pipe endpoint: put failed: {ex!r}")
+            log_throttled(logger, logging.ERROR, ('pipe_put', id(self)), f"Pipe endpoint: put failed: {ex!r}")
             return 0
 
     def _set_rnr(self, conn, on: bool):
@@ -234,8 +253,12 @@ class UiPipeEndpoint:
                 break
             if not port.send_UI_frame(own_call=self.own_call, add_str=add_str, text=bytes(data),
                                       cmd_poll=self.cmd_pf, pid=self.pid):
-                logger.warning(f"Port {getattr(port, 'port_id', '?')}: UI pipe {self.own_call}>{add_str}: "
-                               f"frame not sent ({len(data)} bytes)")
+                unget = getattr(self._channel.to_ax25, 'unget', None)
+                if unget is not None:
+                    unget(data)                         # not lost: next try in the next round
+                log_throttled(logger, logging.WARNING, ('ui_pipe_tx', getattr(port, 'port_id', '?'), self.uid),
+                              f"Port {getattr(port, 'port_id', '?')}: UI pipe {self.own_call}>{add_str}: "
+                              f"frame not sent ({len(data)} bytes)")
                 break
             sent += 1
             self.counters['tx'] += 1
@@ -255,5 +278,5 @@ class UiPipeEndpoint:
                 return False
             return int(self._put(payload) or 0) >= len(payload)
         except Exception as ex:
-            logger.error(f"UI pipe {self.own_call}: put failed: {ex!r}")
+            log_throttled(logger, logging.ERROR, ('ui_pipe_put', self.uid), f"UI pipe {self.own_call}: put failed: {ex!r}")
             return False

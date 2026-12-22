@@ -8,6 +8,7 @@ Calls are free inventions (MD<n>xxx).
 import threading
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 import cli  # noqa: import order (circular imports in PoPT)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, via_calls_fm_str
@@ -113,6 +114,14 @@ class TestConnPipe(unittest.TestCase):
         self.assertEqual(ends, ['closed: backend error'])           # once, also after the disconnected event
         self.assertEqual(ch.to_ax25.get(), b'left over')            # nothing read after close()
 
+    def test_rx_after_close_counted(self):
+        """ CORE>AX25-17 NIT-1: data after close() is dropped (DISC runs) but shows in status() """
+        ends = _Ends()
+        ep = ConnPipeEndpoint(_channel(), len, ends)
+        ep.close('stop')
+        ep.on_rx(SimpleNamespace(uid='u'), b'12345')
+        self.assertEqual((ep.status()['rx_dropped'], ep.status()['rx']), (5, 0))
+
     def test_peer_disconnects(self):
         sim, ch, ep, ends = self._sim()
         sim.b.conn_disco()
@@ -124,7 +133,8 @@ class TestConnPipe(unittest.TestCase):
 
 class TestAttachRefused(unittest.TestCase):
     def _conn(self, **kw):
-        conn = SimpleNamespace(l3_state_id=5, app_bind=None, pipe=None, ft_obj=None, l3_link=None, uid='u')
+        conn = SimpleNamespace(l3_state_id=5, app_bind=None, pipe=None, ft_obj=None, l3_link=None, uid='u',
+                               _l3_state_exec=object(), _dx_undo=lambda: None)
         conn.__dict__.update(kw)
         conn._port_job = lambda fn, args=(), key=None: fn(*args) or True
         conn.set_app_bind = lambda binder: AX25Conn.set_app_bind(conn, binder)
@@ -147,13 +157,88 @@ class TestAttachRefused(unittest.TestCase):
         self.assertEqual(ends, ['refused: no connection'])
 
     def test_refused_in_the_port_job(self):
-        """ the binding is taken between the check and the job: on_end('refused: ...') only """
+        """ the binding is taken between the check and the job: on_end('refused: ...'); attach() says False
+            too when the job ran at once (port thread, constructor) """
+        conn = self._conn()
+        jobs = []
+        conn._port_job = lambda fn, args=(), key=None: jobs.append((fn, args)) or True
+        ends = _Ends()
+        ep = ConnPipeEndpoint(_channel(), len, ends)
+        self.assertTrue(ep.attach(conn))                            # queued: no answer yet
+        conn.app_bind = object()
+        fn, args = jobs.pop()
+        fn(*args)
+        self.assertEqual(ends, ['refused: already bound'])
         conn = self._conn()
         conn._port_job = lambda fn, args=(), key=None: (setattr(conn, 'app_bind', object()), fn(*args))[0] or True
         ends = _Ends()
-        ep = ConnPipeEndpoint(_channel(), len, ends)
-        self.assertTrue(ep.attach(conn))
+        self.assertFalse(ConnPipeEndpoint(_channel(), len, ends).attach(conn))
         self.assertEqual(ends, ['refused: already bound'])
+
+
+class TestS6ConnHooks(unittest.TestCase):
+    """ CORE>AX25-18: set_pipe delegates to the pipe manager, conn.pipe shows the endpoint, attach from the
+        constructor (no state yet) is not refused, removing the pipe keeps the link """
+
+    def _conn(self):
+        conn = AX25Conn.__new__(AX25Conn)
+        conn.__dict__.update(uid='u', app_bind=None, ft_obj=None, ft_queue=[], l3_link=None, _pipe=None,
+                             parm_PacLen=128, parm_MaxFrame=3, cli=None, cli_type=0, rnr=[])
+        conn._port_job = lambda fn, args=(), key=None: fn(*args) or True
+        conn._dx_undo = lambda: None
+        conn.request_rnr = conn.rnr.append
+        return conn
+
+    def test_attach_in_the_constructor_and_pipe_property(self):
+        conn = self._conn()                             # no _l3_state_exec yet: being set up
+        self.assertIsNone(conn.pipe)
+        ends = _Ends()
+        ep = ConnPipeEndpoint(_channel(), len, ends, paclen=64, maxframe=2)
+        self.assertTrue(ep.attach(conn))
+        self.assertEqual(ends, [])
+        self.assertIs(conn.app_bind, ep)
+        self.assertIs(conn.pipe, ep)                    # readers (GUI, connection manager) see the pipe
+        self.assertEqual((conn.parm_PacLen, conn.parm_MaxFrame), (64, 2))
+        conn.pipe = 'old'                               # the setter writes the old pipe
+        self.assertEqual((conn.pipe, conn._pipe), ('old', 'old'))
+
+    def test_attach_refused_inline_returns_false(self):
+        conn = self._conn()
+        conn.set_app_bind = lambda binder: False
+        ends = _Ends()
+        self.assertFalse(ConnPipeEndpoint(_channel(), len, ends).attach(conn))
+        self.assertEqual(len(ends), 1)
+        self.assertTrue(ends[0].startswith('refused'))
+
+    def test_set_pipe_delegates(self):
+        conn = self._conn()
+        calls = []
+        conn._popt_handler = SimpleNamespace(pipe_manager=SimpleNamespace(
+            attach_to_conn=lambda c, cfg: calls.append((c, cfg)) or True))
+        none_cli = mock.patch('ax25.ax25_l3.ax25Connection.NoneCLI', lambda c: 'none-cli')
+        none_cli.start()
+        self.addCleanup(none_cli.stop)
+        self.assertTrue(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
+        self.assertEqual(conn.cli, 'none-cli')
+        self.assertEqual(calls, [(conn, {'pipe_parm_Proto': True})])
+        self.assertIsNone(conn._pipe)                   # no old AX25Pipe
+        conn._popt_handler.pipe_manager.attach_to_conn = lambda c, cfg: 1 / 0
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertFalse(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
+
+    def test_remove_pipe_keeps_the_link(self):
+        conn = self._conn()
+        reinit = []
+        conn._reinit_cli = lambda: reinit.append(1)
+        ends = _Ends()
+        ep = ConnPipeEndpoint(_channel(), lambda d: 0, ends)
+        ep.attach(conn)
+        ep.on_rx(conn, b'abc')                          # nothing taken: RNR on
+        self.assertEqual(conn.rnr, [True])
+        AX25Conn.del_pipe_fm_conn(conn)
+        self.assertIsNone(conn.app_bind)
+        self.assertIsNone(conn.pipe)
+        self.assertEqual((conn.rnr, ends, reinit), ([True, False], ['detached: pipe removed'], [1]))
 
 
 def _ui_frame(src, dst, vias, payload=b'hello'):
@@ -213,6 +298,19 @@ class TestUiPipe(unittest.TestCase):
         self.assertEqual(b''.join(kw['text'] for kw in sent), _data(45)[:40])
 
 
+    def test_refused_frame_is_kept_and_logged_throttled(self):
+        """ CORE>AX25-17 SOLL-1/-2: the port refuses: the bytes go back in front of to_ax25 (order kept), one
+            log line for many rounds """
+        ch, ep = self._ep(paclen=10, maxframe=2, max_pac_delay_s=0)
+        ch.to_ax25.put(_data(25))
+        port = SimpleNamespace(port_id=7, send_UI_frame=lambda **kw: False)
+        with self.assertLogs('PoPT', 'WARNING') as cm:
+            for i in range(20):
+                self.assertFalse(ep.tick(port, now=100.0 + i))
+        self.assertEqual(len(cm.output), 1)
+        self.assertEqual(ch.to_ax25.get(), _data(25))
+
+
 class TestPortUiEndpoints(unittest.TestCase):
     def _port(self):
         port = SimpleNamespace(port_id=1, _ui_endpoints=(), _ui_ep_lock=threading.Lock())
@@ -234,12 +332,13 @@ class TestPortUiEndpoints(unittest.TestCase):
 
     def test_a_failing_endpoint_does_not_break_the_port(self):
         port = self._port()
-        bad = SimpleNamespace(uid='x', matches=lambda f: 1 / 0, tick=lambda p: 1 / 0)
+        bad = SimpleNamespace(uid='bad-ep', matches=lambda f: 1 / 0, tick=lambda p: 1 / 0)
         port.add_ui_endpoint(bad)
-        with self.assertLogs('PoPT', 'ERROR'):
-            self.assertFalse(port._rx_ui_endpoints(_ui_frame('MD2BBB', 'MD1AAA', [])))
-        with self.assertLogs('PoPT', 'ERROR'):
-            self.assertFalse(port._tx_ui_endpoints())
+        with self.assertLogs('PoPT', 'ERROR') as cm:
+            for _i in range(10):
+                self.assertFalse(port._rx_ui_endpoints(_ui_frame('MD2BBB', 'MD1AAA', [])))
+                self.assertFalse(port._tx_ui_endpoints())
+        self.assertEqual(len(cm.output), 2)                         # one line each for RX and TX (throttled)
 
 
 if __name__ == '__main__':

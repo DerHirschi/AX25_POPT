@@ -156,6 +156,19 @@ class TestPortClosedICMP(_Base):
 
 
 class TestWarningCap(_Base):
+    def test_no_end_line_for_a_start_left_out_by_the_cap(self):
+        """ CLEANUP-5 remainder: a start the per-port cap left out gives no 'ended' line either """
+        peers = [(f'192.0.2.{n + 1}', 10093) for n in range(aw.WARN_MAX_PER_HOUR + 5)]
+        for peer in peers:
+            self.w.rx(CALL, peer)
+            self.w.tx(peer)
+            for _ in range(aw.UNREACH_COUNT):
+                self.w.unreachable_icmp(peer)
+        self.assertEqual(len(self.warnings()), aw.WARN_MAX_PER_HOUR)
+        for peer in peers:
+            self.w.rx(CALL, peer)
+        self.assertEqual(len([x for x in self.log.lines(logging.INFO) if 'ended' in x]), aw.WARN_MAX_PER_HOUR)
+
     def test_at_most_20_per_port_and_hour(self):
         for n in range(30):
             ip = f'192.0.2.{n + 1}'
