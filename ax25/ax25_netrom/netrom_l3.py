@@ -14,13 +14,13 @@ import time
 
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
-from ax25.ax25_netrom.l2_queue import count_l3_enqueue
+from ax25.ax25_netrom.l2_queue import count_l3_enqueue, l2_seq_mark
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
-    L3_RTT_TIMEOUT, L3_RTT_DEFER_MAX, L3_RTT_ECHO_MAX, L2_DATA_STATE, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
+    L3_RTT_TIMEOUT, L3_RTT_DEFER_MAX, L3_RTT_ECHO_MAX, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
     LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX,
 )
 
@@ -228,21 +228,8 @@ class NetRomL3:
 
     @staticmethod
     def _l2_mark(peer):
-        """(link id, V(R), V(A)) of the neighbour's L2 link in the data state, read only; None if it cannot be read
-        (no link, link in setup / reset / teardown, fakes without sequence variables). V(A) is the oldest
-        unacknowledged N(S), V(S) if all is acknowledged: sending alone does not move it."""
-        conn = getattr(peer, 'conn', None)
-        if conn is None:
-            return None
-        try:
-            state = getattr(conn, 'l3_state_id', None)
-            if state is not None and int(state) < L2_DATA_STATE:
-                return None     # S0-S4: not in the data state, nothing counts
-            vs = int(getattr(conn, 'vs'))
-            unack = getattr(conn, 'tx_buf_unACK', None) or {}
-            return id(conn), int(getattr(conn, 'vr')), int(next(iter(unack), vs))
-        except Exception:
-            return None     # no sequence variables (fake link): no progress is seen, TNN behaviour
+        """(link id, V(R), V(A)) of the link in the data state, None if not readable (l2_queue.l2_seq_mark)."""
+        return l2_seq_mark(peer)
 
     def _watch_l2(self, peer, tic: int):
         """NR-F4: once per second while a measurement runs: note when the link's L2 last made progress

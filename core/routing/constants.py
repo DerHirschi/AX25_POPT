@@ -118,6 +118,9 @@ L4_RETRY = 3
 L4_MAX_CIRCUITS = 200     # all.h NUMCIR
 L4_MAX_TXQUEUE = 150      # itocir() overload protection
 L4_L2_WAIT_MAX = 600       # s, PoPT (NR-F1): default params l4_l2_wait
+# PoPT (NR-F5): an L4 frame in the L2 window of the link (numbered, not yet acknowledged by L2) holds its T1 while
+# the link's L2 made progress (V(A) or V(R) moved) within this time
+L4_L2_PROGRESS = 120
 L4_GONE_KEEP = 900.0      # s, PoPT (NR-F2): partner address of an ended circuit kept for a late DISREQ
 L4_GRACE_GAP = 60.0       # s, PoPT (PRIO 64 A2): at most one retry grace per circuit in this time
 DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up

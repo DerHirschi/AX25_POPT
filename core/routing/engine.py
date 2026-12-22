@@ -1208,6 +1208,7 @@ class RoutingEngine:
         peer.stats['resets'] += 1
         peer.rtt_l2_mark = None             # NR-F4: the L2 counters start again, no L3RTT progress from them
         peer.rtt_l2_progress = 0
+        peer.l2_track = None                # NR-F5: same for the L4 frames in the L2 window
         self.db.log_change('link', f'{peer.call} port {peer.port_id} link reset')
         if peer.typ == FLEXNET:
             self.flex.link_up(peer)
