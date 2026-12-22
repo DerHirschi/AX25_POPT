@@ -261,6 +261,9 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Fehler behoben: Kamen Titel, Text und /EX in einem Paket (z. B. von einem Programm oder schnellem
+  Einfügen), blieb die Mail liegen, bis der Benutzer noch etwas eingab. Jetzt wird sie sofort gespeichert und
+  bestätigt.
 - BBS: Fehler behoben: Bei 'SP CALL@BBS' (Box und Webmail) hat eine für CALL gelernte Heimat-BBS das
   ausdrücklich angegebene @BBS überstimmt; die Mail ging an die falsche Box. Jetzt gilt das angegebene @BBS
   immer, die gelernte Heimat-BBS nur ohne @ (wie bei FBB und OpenBCM). 'Lokale Nachricht' erscheint nur

@@ -692,7 +692,10 @@ class BoxCLI(DefaultCLI):
             # Text eingeben ... (Ende mit /EX oder Ctrl-Z) :
             self.send_output(self._getTabStr_CLI('box_cmd_sp_enter_msg'), env_vars=False)
             self._send_msg_state = 1
-            return
+            if not self._input:
+                return
+            # subject, text and '/EX' in one frame (TESTBBS>BBS-32): the text goes on at once, not only
+            # with the next input
         if self._send_msg_state == 1:
             # Save Msg Text
             msg_lines = self._input.split(eol)
