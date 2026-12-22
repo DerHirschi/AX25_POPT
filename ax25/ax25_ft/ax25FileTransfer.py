@@ -1013,8 +1013,10 @@ class FileTransport(object):
 
 def _link_busy(conn) -> bool:
     """ engine host (YAPP, DIDADIT): our bytes still wait in the link buffer or are not acknowledged yet (the peer
-        can not answer, the protocol timer does not run) """
-    return bool(conn is not None and (conn.get_tx_buff_len or getattr(conn, 'get_unACK_buff_len', 0)))
+        can not answer, the protocol timer does not run): L2 I frames (get_unACK_buff_len) or, over a NET/ROM
+        circuit, L4 frames (l4_unacked of the L4 session, FT-F2 R42) """
+    return bool(conn is not None and (conn.get_tx_buff_len or getattr(conn, 'get_unACK_buff_len', 0)
+                                      or getattr(conn, 'l4_unacked', 0)))
 
 
 def _link_heard(holder, conn) -> bool:
