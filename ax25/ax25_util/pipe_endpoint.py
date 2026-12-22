@@ -70,13 +70,16 @@ class ConnPipeEndpoint:
             self._end(f'refused: {why}')
             return False
         self._conn = conn
-        return bool(conn._port_job(self._attach_now, (conn,), key='pipe_attach'))
+        queued = conn._port_job(self._attach_now, (conn,), key='pipe_attach')
+        # in the port thread the job ran at once (also from the constructor): its refusal counts here too
+        return bool(queued) and self._end.reason is None
 
     @staticmethod
     def _refusal(conn) -> str:
         if conn is None:
             return 'no connection'
-        if not getattr(conn, 'l3_state_id', 0):
+        # no state yet: the constructor (set_pipe) - being set up, not gone (CORE>AX25-18)
+        if getattr(conn, '_l3_state_exec', None) is not None and not getattr(conn, 'l3_state_id', 0):
             return 'link gone'
         if getattr(conn, 'app_bind', None) is not None:
             return 'already bound'
@@ -93,6 +96,16 @@ class ConnPipeEndpoint:
         if conn is not None:
             conn.request_conn_disco(f'pipe: {reason}' if reason else 'pipe')
         self._end(f'closed: {reason}' if reason else 'closed')
+
+    def detach(self, conn, reason=''):
+        """ port thread: the pipe is removed, the link stays (del_pipe_fm_conn). RNR off, on_end once. """
+        self._closed = True
+        if getattr(conn, 'app_bind', None) is self:
+            if self._rnr:
+                self._set_rnr(conn, False)
+            conn.set_app_bind(None)
+        self._rx_pending.clear()
+        self._end(f'detached: {reason}' if reason else 'detached')
 
     def status(self) -> dict:
         return dict(self.counters, rnr=self._rnr, rx_pending=len(self._rx_pending),
