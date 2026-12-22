@@ -2107,6 +2107,10 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Dire Wolf: Wird ein Dire-Wolf-Port gelöscht oder auf einen anderen Typ umgestellt, entfernt PoPT jetzt auch seine
+  Instanz, wenn kein anderer Port sie nutzt. Bisher blieb sie gespeichert, und ein von PoPT gestartetes Dire Wolf
+  lief weiter und hielt die Soundkarte belegt.
+- Dire-Wolf-Monitor: Nach dem Anhalten heißt der Menüeintrag „Anzeige fortsetzen“ (vorher weiter „anhalten“).
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.
