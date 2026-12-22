@@ -93,8 +93,8 @@ _CHECK = ('Prüfung', 'Check')
 _AUTO = ('Konfiguration › Autorouting', 'Configuration › autorouting')
 _IP = ('IP', 'IP')
 _DBG = ('Debug', 'Debug')
-_NODE = ('Konfiguration › Node', 'Configuration › node')
-_BEACON = ('Konfiguration › Status-Bake', 'Configuration › status beacon')
+_NODE = ('Konfiguration › Node und Links', 'Configuration › node and links')
+_BEACON = ('Konfiguration › Parameter › Status-Bake', 'Configuration › parameters › status beacon')
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -1245,7 +1245,7 @@ for _src in CLASSES:
              f'Report destinations learned over {_s[1]} to {_d[1]} neighbours.'),
             ('Aus = diese Ziele bleiben in dieser Netzart unsichtbar. Vorgabe überall an.',
              'Off = these destinations stay invisible in that network type. Default on everywhere.'),
-            gui=('Konfiguration › Export', 'Configuration › export'))
+            gui=('Konfiguration › Bridge', 'Configuration › bridge'))
 
 # Config keys with no entry: internal state, not set by the sysop.
 INTERNAL = ('version', 'cli_rights', 'migrated_from', 'params_rev')
