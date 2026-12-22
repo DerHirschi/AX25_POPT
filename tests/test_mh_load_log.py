@@ -34,7 +34,7 @@ class TestMHLoadLog(unittest.TestCase):
             open(path, 'wb').close()
             with self.assertLogs('PoPT', 'WARNING') as cm:
                 self._load(path)
-            self.assertTrue(any('empty or cut off' in m for m in cm.output))
+            self.assertTrue(any('is empty' in m for m in cm.output))
 
 
 if __name__ == '__main__':
