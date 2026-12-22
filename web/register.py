@@ -15,9 +15,10 @@ Flow:
     confirmation by a stranger with a forged call stands out.
 
 Hardening (PLAN_WEB §3.4):
- * Up to PER_CALL open registrations per call, one per client (IPv6 /64); a new start of the same client
-   replaces its own, a start from a further client the oldest one (SECURITY>WEB-23 W3: a stranger's start never
-   keeps the owner from his own code - the radio connection decides which one counts).
+ * Open registrations per call, one per client (IPv6 /64); a new start of the same client replaces its own,
+   a start from a further client never replaces another one (SECURITY>WEB-23/-24 W3: a stranger's start never
+   keeps the owner from his own code - the radio connection decides which one counts). The global start rate
+   bounds them (PER_CALL).
  * A call on the block list or an account the sysop switched off ('off') is never confirmed.
  * Has the station a BBS password (DEV-BBS block I), WEBCODE <code> counts only after the BBS login
    (login_required/logged_in from the BOX).
@@ -50,11 +51,14 @@ MAX_OPEN = 1000
 START_FREE = 3              # registrations per IP without wait, then 60 s, 120 s, ... (LoginBackoff)
 START_BASE = 60.0
 START_MAX = 60 * 60.0
-PER_CALL = 4                # open registrations of one call at the same time (one per client, W3)
 CODE_WAIT_BASE = 60.0       # wrong WEBCODEs past MAX_CODE_TRIES: the call waits 60 s, doubled ...
 CODE_WAIT_MAX = CODE_TTL    # ... up to the lifetime of a code
 START_GLOBAL = 30           # registration starts of all clients per START_GLOBAL_S (each one a PBKDF2 hash):
 START_GLOBAL_S = 10 * 60.0  # many /64 or addresses must not keep the hash slots of the login busy (W-23 W2)
+# open registrations of one call, one per client. A stranger's start never pushes another client's out
+# (SECURITY>WEB-24 W3: with 4 /64 an attacker pushed the owner's out unnoticed): the bound is what the global
+# start rate lets open within a code lifetime, so in practice no call reaches it; at the bound a start waits.
+PER_CALL = START_GLOBAL * (int(math.ceil(CODE_TTL / START_GLOBAL_S)) + 1)
 
 # start() results
 REG_OK = 'ok'
@@ -164,15 +168,19 @@ class Registrations:
         now = self._clock()
         with self._lock:
             self._expire(now)
-            regs = [r for r in self._open.pop(call, []) if ip_group(r.ip) != group]     # own one: replaced
-            pushed = regs[:max(0, len(regs) - (PER_CALL - 1))]
-            regs = regs[len(pushed):] + [_Open(call, pw_hash, code, now + CODE_TTL, ip)]
-            while self._open and sum(len(x) for x in self._open.values()) + len(regs) > MAX_OPEN:
-                self._open.pop(next(iter(self._open)))
-            self._open[call] = regs
+            regs = [r for r in self._open.get(call, []) if ip_group(r.ip) != group]     # own one: replaced
+            full = len(regs) >= PER_CALL    # never push a stranger's (or the owner's) registration out (W3)
+            if not full:
+                regs.append(_Open(call, pw_hash, code, now + CODE_TTL, ip))
+                self._open.pop(call, None)
+                # MAX_OPEN > PER_CALL: the global start rate keeps all open ones below it (test), last guard
+                while self._open and sum(len(x) for x in self._open.values()) + len(regs) > MAX_OPEN:
+                    self._open.pop(next(iter(self._open)))
+                self._open[call] = regs
+        if full:
+            self.security.login_fail(ip, call, 'register_full')
+            return REG_WAIT, '', '', 0
         self.security.audit('web_register', call, ip, open=len(regs))
-        for old in pushed:
-            self.security.audit('web_register_replaced', call, ip, old_ip=old.ip)
         return REG_OK, '', code, int(CODE_TTL)
 
     def _global_start(self) -> bool:

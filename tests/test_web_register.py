@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
 import http.client
 import json
+import math
 import threading
 import unittest
 from types import SimpleNamespace
@@ -237,20 +238,36 @@ class TestRegistrations(unittest.TestCase):
         self.assertFalse(self.reg.is_open('MD1ABC'))
         self.assertEqual(self.reg.confirm('MD1ABC', foreign), CONF_NO)
 
-    def test_per_call_one_per_client_oldest_pushed_out(self):
+    def test_per_call_one_per_client_never_pushed_out(self):
+        """ SECURITY>WEB-24 W3: starts from further clients (here 4 and more /64) never push the owner's open
+        registration out; the same client replaces its own """
         first = self.start(ip='192.0.2.10')
-        again = self.start(ip='192.0.2.10')                           # same client: replaces its own
+        own = self.start(ip='192.0.2.10')                             # same client: replaces its own
         self.assertEqual(len(self.reg.list_open()), 1)
-        for n in range(register.PER_CALL - 1):
-            self.start(pw=PW2, ip='2001:db8:%x::1' % (n + 1))
-        self.assertEqual(len(self.reg.list_open()), register.PER_CALL)
-        self.start(pw=PW2, ip='203.0.113.9')                          # one more client: the oldest goes
-        self.assertEqual(len(self.reg.list_open()), register.PER_CALL)
-        self.assertNotIn('192.0.2.10', [r['ip'] for r in self.reg.list_open()])
-        self.assertIn('web_register_replaced', self.sec.actions())
         self.assertEqual(self.reg.confirm('MD1ABC', first), CONF_NO)
-        self.assertEqual(self.reg.confirm('MD1ABC', again), CONF_NO)
-        self.assertEqual(self.reg.confirm('MD1ABC', self.start(ip='192.0.2.10')), CONF_OK)   # owner starts again
+        for n in range(8):                                            # own /64 each, below START_GLOBAL
+            self.start(pw=PW2, ip='2001:db8:%x::1' % (n + 1))
+        self.assertEqual(len(self.reg.list_open()), 9)
+        self.assertIn('192.0.2.10', [r['ip'] for r in self.reg.list_open()])
+        self.assertNotIn('web_register_replaced', self.sec.actions())
+        self.assertEqual(self.reg.confirm('MD1ABC', own), CONF_OK)  # the owner's code still counts
+
+    def test_per_call_bound_waits_never_replaces(self):
+        """ At PER_CALL a further client waits (REG_WAIT, login_fail) - the open ones stay. The bound is above
+        what the global start rate opens within a code lifetime, and below MAX_OPEN. """
+        from web.register import CODE_TTL, MAX_OPEN, PER_CALL, START_GLOBAL, START_GLOBAL_S
+        self.assertGreaterEqual(PER_CALL, START_GLOBAL * math.ceil(CODE_TTL / START_GLOBAL_S))
+        self.assertLess(PER_CALL, MAX_OPEN)
+        own = self.start(ip='192.0.2.10')
+        with mock.patch.object(register, 'PER_CALL', 3):
+            self.start(pw=PW2, ip='2001:db8:1::1')
+            self.start(pw=PW2, ip='2001:db8:2::1')
+            res = self.reg.start('MD1ABC', PW2, True, '2001:db8:3::1')
+            self.assertEqual(res[0], REG_WAIT)
+            self.assertEqual(self.sec.fails[-1], ('2001:db8:3::1', 'MD1ABC', 'register_full'))
+            self.assertEqual(len(self.reg.list_open()), 3)
+            self.start(pw=PW, ip='2001:db8:1::5')                     # a client already open replaces its own
+        self.assertEqual(self.reg.confirm('MD1ABC', own), CONF_OK)
 
     def test_other_ip_after_expiry(self):
         self.start(ip='192.0.2.10')
