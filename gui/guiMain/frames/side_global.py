@@ -16,15 +16,19 @@ running forward sessions only through their normal end (DEV-BBS).
 STATION ALARM: the DX alarm switch becomes the station alarm (sketch DEV-UserDB version 4, core DEV-Statistik);
 until then it is the DX alarm of before - see the marker STATION_ALARM below.
 """
+import time
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.logger_config import logger
+from core.security import remote_lock
 from gui.routing.common import Tooltip
 from sound.popt_sound import SOUND
 
 # compact rows: the themes pad check buttons differently (clam ~30 px a row) - the tab has ~130 px at 1280x720
 CHECK_STYLE = 'SideGlobal.TCheckbutton'
+ALERT_STYLE = 'GlbAlert.' + CHECK_STYLE
+ALERT_SERVICES = ('sched', 'rlock')
 MENU_STYLE = 'SideGlobal.TMenubutton'
 BLOCK_STATE = 2         # the quick switch rejects incoming connects (menu Net: ignore / reject / with text)
 
@@ -97,67 +101,83 @@ def _ph(root):
         return None
 
 
-def _scheduler(root):
-    getter = getattr(_ph(root), 'get_scheduler', None)
+def _planner(root):
+    """ DEV-Scheduler S4d: port_handler.get_scheduled_tasker().get_planner() """
     try:
-        return getter() if callable(getter) else None
+        return _ph(root).get_scheduled_tasker().get_planner()
     except Exception:
         return None
 
 
 def _routing(root):
-    getter = getattr(_ph(root), 'get_routing_engine', None)
     try:
-        return getter() if callable(getter) else None
+        return _ph(root).get_routing_engine()
     except Exception:
         return None
 
 
-def _remote_lock(_root):
-    try:
-        from core.security import remote_lock
-        return remote_lock
-    except ImportError:
+def _sched_state(root):
+    pl = _planner(root)
+    return None if pl is None else pl.is_paused_all()
+
+
+def _sched_set(root, on: bool):
+    pl = _planner(root)
+    ok, reason = (pl.pause_all if on else pl.resume_all)(by=BY)
+    return '' if ok else str(reason)
+
+
+def _route_state(root):
+    eng = _routing(root)
+    if getattr(eng, 'autoroute_on', None) is None:      # DEV-NetRom 289d8b36, not in every build yet
         return None
+    return eng.autoroute_on()
 
 
+def _route_set(root, on: bool):
+    _routing(root).set_autoroute(on, by=BY)
+    return ''
+
+
+def _rlock_state(_root):
+    return remote_lock.is_remote_locked()
+
+
+def _rlock_set(_root, on: bool):
+    if remote_lock.set_remote_locked(on, by=BY):
+        return ''
+    return remote_lock.lock_state().get('error') or 'not saved'
+
+
+BY = 'gui'
+SVC_KEYS = {'sched': 'gtab_glb_sched', 'route': 'gtab_glb_route', 'rlock': 'gtab_glb_rlock'}
+# name: (owner, state(root) -> bool | None (no API), set(root, on) -> '' or the error)
 SERVICES = {
-    'sched':  ('DEV-Scheduler', _scheduler, 'is_paused_all', 'pause_all', 'resume_all'),
-    'route':  ('DEV-NetRom', _routing, 'autoroute_on', ('set_autoroute', True), ('set_autoroute', False)),
-    'rlock':  ('DEV-Security', _remote_lock, 'is_remote_locked', ('set_remote_locked', True),
-               ('set_remote_locked', False)),
+    'sched':  ('DEV-Scheduler', _sched_state, _sched_set),
+    'route':  ('DEV-NetRom', _route_state, _route_set),
+    'rlock':  ('DEV-Security', _rlock_state, _rlock_set),
 }
-
-
-def _call(obj, spec, by: str):
-    name, args = (spec, ()) if isinstance(spec, str) else (spec[0], spec[1:])
-    getattr(obj, name)(*args, by=by)
 
 
 def service_state(root, name):
     """ True/False, None: the core API is not there (yet) """
-    _owner, getter, state, on, off = SERVICES[name]
-    obj = getter(root)
-    names = [state] + [x if isinstance(x, str) else x[0] for x in (on, off)]
-    if obj is None or not all(callable(getattr(obj, n, None)) for n in names):
-        return None
     try:
-        return bool(getattr(obj, state)())
+        state = SERVICES[name][1](root)
     except Exception as ex:
         logger.warning(f"Global tab: {name} state: {ex!r}")
         return None
+    return None if state is None else bool(state)
 
 
-def set_service(root, name, on: bool) -> bool:
-    _owner, getter, _state, on_spec, off_spec = SERVICES[name]
+def set_service(root, name, on: bool) -> str:
+    """ '' when switched, else the reason (shown to the user) """
     if service_state(root, name) is None:
-        return False
+        return 'n/a'
     try:
-        _call(getter(root), on_spec if on else off_spec, by='GUI Global')
+        return SERVICES[name][2](root, bool(on))
     except Exception as ex:
         logger.warning(f"Global tab: {name} switch: {ex!r}")
-        return False
-    return True
+        return type(ex).__name__
 
 
 def block_state(root) -> int:
@@ -183,6 +203,7 @@ class GlobalTab:
         style.configure(CHECK_STYLE, padding=(1, 0), focusthickness=0, highlightthickness=0, borderwidth=0,
                         indicatormargin=(0, 0, 2, 0))
         style.configure(MENU_STYLE, padding=(2, 0))
+        style.configure(ALERT_STYLE, foreground='#c00000')       # a brake / lock is on: red (DEV-Security)
         frame = ttk.Frame(parent)
         frame.pack(anchor='nw', padx=2, pady=0)
         self.frame = frame
@@ -274,11 +295,22 @@ class GlobalTab:
 
     def _svc(self, parent, name, key, tip):
         box = self._check(parent, self._tr(key), self.svc_vars[name], lambda n=name: self._on_service(n))
-        owner = SERVICES[name][0]
-        Tooltip(box, lambda: self._tr(tip) if service_state(self._root, name) is not None
-                else f"{self._tr(tip)}\n{self._tr('gtab_glb_svc_missing').format(owner)}")
+        Tooltip(box, lambda: self._svc_tip(name, tip))
         self.svc_boxes[name] = box
         return box
+
+    def _svc_tip(self, name, tip) -> str:
+        text = self._tr(tip)
+        if service_state(self._root, name) is None:
+            return f"{text}\n{self._tr('gtab_glb_svc_missing').format(SERVICES[name][0])}"
+        if name == 'rlock':
+            st = remote_lock.lock_state()
+            if st.get('locked') and st.get('since'):
+                text += '\n' + self._tr('gtab_glb_rlock_since').format(
+                    time.strftime('%d.%m. %H:%M', time.localtime(st['since'])), st.get('by', ''))
+            if st.get('error'):
+                text += '\n' + self._tr('gtab_glb_rlock_err').format(st['error'])
+        return text
 
     def _mon_tip(self) -> str:
         freeze = getattr(self._root, 'mon_freeze', None)
@@ -304,8 +336,16 @@ class GlobalTab:
             logger.warning(f"Global tab: DX window: {ex!r}")
 
     def _on_service(self, name):
-        set_service(self._root, name, self.svc_vars[name].get())
+        error = set_service(self._root, name, self.svc_vars[name].get())
+        if error:
+            self._report(self._tr('gtab_glb_svc_failed').format(self._tr(SVC_KEYS[name]), error))
         self.sync()
+
+    def _report(self, text):
+        try:
+            self._root.sysMsg_to_monitor(text)
+        except Exception as ex:
+            logger.warning(f"Global tab: {ex!r}")
 
     def _on_mon_pause(self):
         try:
@@ -338,4 +378,8 @@ class GlobalTab:
             box.configure(state='disabled' if state is None else 'normal')
             if state is not None and state != self.svc_vars[name].get():
                 self.svc_vars[name].set(state)
+            if name in ALERT_SERVICES:
+                box.configure(style=ALERT_STYLE if state else CHECK_STYLE)
+        mon = getattr(self._root, 'mon_freeze', None)
+        self.mon_box.configure(style=ALERT_STYLE if mon is not None and mon.frozen else CHECK_STYLE)
         return False

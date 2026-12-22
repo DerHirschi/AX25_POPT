@@ -299,30 +299,67 @@ class TestGlobalTab(unittest.TestCase):
             self.assertIn(key, texts)
         self.assertFalse(hasattr(self.tab, 'bars_menu'))
 
-    def test_service_switches_wait_for_their_api(self):
-        """ no core API yet: disabled, the tooltip names the owner; with the API: state and switching """
-        for name in sg.SERVICES:
-            self.assertIn('disabled', self.tab.svc_boxes[name].state(), name)
+    def test_planner_pause_uses_the_planner_api(self):
+        """ DEV-Scheduler S4d: get_scheduled_tasker().get_planner().pause_all/resume_all -> (ok, reason) """
         calls = []
-        sched = SimpleNamespace(is_paused_all=lambda: bool(calls and calls[-1][0] == 'pause'),
-                                pause_all=lambda by: calls.append(('pause', by)),
-                                resume_all=lambda by: calls.append(('resume', by)))
+        pl = SimpleNamespace(paused=False, is_paused_all=lambda: pl.paused)
+
+        def switch(on):
+            def fnc(by):
+                calls.append((on, by))
+                pl.paused = on
+                return True, ''
+            return fnc
+        pl.pause_all, pl.resume_all = switch(True), switch(False)
         ph = self.main.get_PH_mainGUI()
-        ph.get_scheduler = lambda: sched
+        ph.get_scheduled_tasker = lambda: SimpleNamespace(get_planner=lambda: pl)
         self.main.get_PH_mainGUI = lambda: ph
         with mock.patch.object(sg, 'dx_of', return_value=None):
             self.tab.sync()
             self.assertNotIn('disabled', self.tab.svc_boxes['sched'].state())
             self.tab.svc_vars['sched'].set(True)
             self.tab._on_service('sched')
-        self.assertEqual(calls, [('pause', 'GUI Global')])
-        self.assertTrue(self.tab.svc_vars['sched'].get())
-        engine = SimpleNamespace(on=False, autoroute_on=lambda: engine.on,
-                                 set_autoroute=lambda on, by: setattr(engine, 'on', on))
+        self.assertEqual(calls, [(True, 'gui')])
+        self.assertEqual(self.tab.svc_boxes['sched'].cget('style'), sg.ALERT_STYLE)        # brake on: red
+        pl.pause_all = lambda by: (False, 'remote_forbidden')
+        self.assertEqual(sg.set_service(self.main, 'sched', True), 'remote_forbidden')
+
+    def test_planner_missing_disables_the_switch(self):
+        self.assertIsNone(sg.service_state(self.main, 'sched'))     # the fake core has no scheduled tasker
+        self.assertIn('disabled', self.tab.svc_boxes['sched'].state())
+        self.assertEqual(sg.set_service(self.main, 'sched', True), 'n/a')
+
+    def test_autoroute_waits_for_the_netrom_api(self):
+        engine = SimpleNamespace()
+        ph = self.main.get_PH_mainGUI()
         ph.get_routing_engine = lambda: engine
-        self.assertTrue(sg.set_service(self.main, 'route', True))
-        self.assertTrue(engine.on)
-        self.assertIsNone(sg.service_state(self.main, 'rlock'))          # DEV-Security module not there yet
+        self.main.get_PH_mainGUI = lambda: ph
+        self.assertIsNone(sg.service_state(self.main, 'route'))     # DEV-NetRom 289d8b36 not merged
+        engine.on = True
+        engine.autoroute_on = lambda: engine.on
+        engine.set_autoroute = lambda on, by: setattr(engine, 'on', on)
+        self.assertTrue(sg.service_state(self.main, 'route'))
+        self.assertEqual(sg.set_service(self.main, 'route', False), '')
+        self.assertFalse(engine.on)
+
+    def test_remote_lock_uses_the_security_api(self):
+        rl = mock.Mock(is_remote_locked=mock.Mock(return_value=False), set_remote_locked=mock.Mock(return_value=True),
+                       lock_state=mock.Mock(return_value={'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': ''}))
+        with mock.patch.object(sg, 'remote_lock', rl):
+            self.assertFalse(sg.service_state(self.main, 'rlock'))
+            self.assertEqual(sg.set_service(self.main, 'rlock', True), '')
+            rl.set_remote_locked.assert_called_once_with(True, by='gui')
+            self.assertIn('gtab_glb_rlock_since', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
+            rl.set_remote_locked.return_value = False           # applies, but not stored: shown as an error
+            rl.lock_state.return_value = {'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': 'not saved (OSError)'}
+            self.assertEqual(sg.set_service(self.main, 'rlock', True), 'not saved (OSError)')
+            reported = []
+            self.main.sysMsg_to_monitor = reported.append
+            self.tab.svc_vars['rlock'].set(True)
+            with mock.patch.object(sg, 'dx_of', return_value=None):
+                self.tab._on_service('rlock')
+            self.assertEqual(reported, ['gtab_glb_svc_failed'])
+            self.assertIn('gtab_glb_rlock_err', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
 
     def test_monitor_pause_switch(self):
         self.main.setting_mon_freeze.set(True)
