@@ -376,6 +376,11 @@ Neu:
 - Behoben: Assistenten mit Funk-Haken (Bake, I-Gate, Port starten, Forward-Connect …): Wer den Haken in der
   Übersicht setzte, dann zurückging und etwas änderte, hatte den Haken danach noch gesetzt. Er galt aber für die
   alten Werte. Jetzt nimmt jede Änderung alle Funk-Haken zurück, und man setzt sie in der Übersicht neu.
+- Assistenten passen jetzt in jeder Sprache und jedem Theme ins Fenster, auch mit größerer Schrift:
+  - Die Hinweise stehen unter dem Feld statt daneben, damit die Eingabefelder nicht gestaucht werden.
+  - Lange Haken-Texte, die Übersicht und die Funk-Haken brechen um; die Übersicht hat einen eigenen Rollbalken.
+  - Leere Fehlerzeilen nehmen keinen Platz mehr ein.
+  - Die Auswahlkarten sind kompakter, die Überschriften wachsen mit der Schrift.
 - Behoben: Assistenten mit Prüfknopf (Port frei? Modem erreichbar?): Änderte man den Wert nach der Prüfung,
   blieb das alte Ergebnis stehen (z. B. „✔ Port frei“ für die vorige Portnummer). Lief die Prüfung noch, blieb
   „prüfe …“ stehen. Jetzt verschwindet die Anzeige bei jeder Änderung.

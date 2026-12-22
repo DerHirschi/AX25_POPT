@@ -11,6 +11,7 @@ master=None: own tk.Tk (first start, before the main window exists) with its own
 """
 import threading
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk, messagebox, filedialog
 
 from cfg.logger_config import logger
@@ -120,6 +121,21 @@ class WizardWindow:
         except Exception as ex:
             logger.debug(f'Wizard: no window icon ({ex})')
 
+    def _font(self, size: int, bold: bool = False) -> tuple:
+        """ A font of `size` points as drawn with a 10 point default font: it follows the size of the default
+        font (fit hunt 22.12.: fixed points did not grow with 10 % wider fonts, the measure missed them). """
+        weight = 'bold' if bold else 'normal'
+        try:
+            base = tkfont.Font(root=self.win, name='TkDefaultFont', exists=True)
+            cur = int(base.cget('size'))
+            if cur:
+                size = int(round(size * abs(cur) / 10.0)) or size
+                if cur < 0:
+                    size = -size            # the default font is given in pixels
+        except (tk.TclError, ValueError):
+            pass
+        return 'TkDefaultFont', size, weight
+
     def _canvas(self, parent, size):
         bg, _fg = self._colors()
         return tk.Canvas(parent, width=size, height=size, highlightthickness=0, borderwidth=0, background=bg)
@@ -164,14 +180,14 @@ class WizardWindow:
         right = ttk.Frame(outer)
         right.pack(side='left', fill='both', expand=True)
         self._head = ttk.Frame(right)
-        self._head.pack(fill='x', padx=18, pady=(16, 6))
+        self._head.pack(fill='x', padx=18, pady=(12, 4))
         ttk.Separator(right, orient='horizontal').pack(fill='x', padx=18)
         # buttons first (bottom): a long body is cut, the buttons always stay visible
         self._buttons = ttk.Frame(right)
         self._buttons.pack(side='bottom', fill='x', padx=12, pady=10)
         ttk.Separator(right, orient='horizontal').pack(side='bottom', fill='x')
         self._body = ttk.Frame(right)
-        self._body.pack(fill='both', expand=True, padx=18, pady=10)
+        self._body.pack(fill='both', expand=True, padx=18, pady=(8, 6))
 
     def _clear(self, frame):
         for child in frame.winfo_children():
@@ -193,8 +209,9 @@ class WizardWindow:
         top = ttk.Frame(self._side)
         top.pack(fill='x', pady=(16, 12), padx=12)
         self._icon(top, 'logo', 56).pack(side='left')
-        ttk.Label(top, text=self._t(self.run.wizard.title_key), font=('TkDefaultFont', 11, 'bold'),
-                  wraplength=SIDE_W - 90).pack(side='left', padx=8)
+        # room: side bar minus paddings 2 x 12, logo 56, label paddings 2 x 8 (fit hunt: 'Port hinzufügen' +7 px)
+        ttk.Label(top, text=self._t(self.run.wizard.title_key), font=self._font(11, True),
+                  wraplength=SIDE_W - 24 - 56 - 16 - 4).pack(side='left', padx=8)
         steps = self.run.visible_steps()
         current = self.run.current_step()
         cur_i = steps.index(current) if current in steps else 0
@@ -225,10 +242,12 @@ class WizardWindow:
         text.pack(side='left', fill='x', expand=True)
         num, total = self.run.position()
         ttk.Label(text, text=self._t('wz_step_x_of_y', num, total)).pack(anchor='w')
-        ttk.Label(text, text=self._t(step.title_key), font=('TkDefaultFont', 15, 'bold'),
-                  wraplength=WIN_W - SIDE_W - PIC - 80, justify='left').pack(anchor='w')
+        # the whole width right of the picture (fit hunt 22.12.: 28 px less made one line more)
+        wrap = self._room() - (PIC + 14 if pic else 0) - 4
+        ttk.Label(text, text=self._t(step.title_key), font=self._font(15, True),
+                  wraplength=wrap, justify='left').pack(anchor='w')
         if step.help_key:
-            ttk.Label(text, text=self._t(step.help_key), wraplength=WIN_W - SIDE_W - PIC - 80,
+            ttk.Label(text, text=self._t(step.help_key), wraplength=wrap,
                       justify='left').pack(anchor='w', pady=(4, 0))
         if '' in self.run.errors:
             key, args = self.run.errors['']
@@ -239,6 +258,11 @@ class WizardWindow:
         self._vars = {}
         self._err_labels = {}
         self._probe_labels = {}
+        self._col0 = []           # field names in column 0
+        self._col1_texts = []     # hints and errors in column 1: wrapped to the room the names leave
+        self._shrink = []         # entries, combo boxes, text fields that may get narrower to fit
+        self._lists = []          # [box, buttons, columns] of check box lists that may take fewer columns
+        self._list_texts = []     # texts beside check boxes of long lists (wrapped like the hints)
         if self.run.is_preview():
             self._render_preview()
             return
@@ -257,18 +281,72 @@ class WizardWindow:
             widget = self._field_widget(grid, field, row)
             if first_entry is None and isinstance(widget, (ttk.Entry, ttk.Combobox, tk.Text)):
                 first_entry = widget
-            row += 2
+            row += 3        # field, hint under it, error (rows without content take no room)
         for probe in step.probes:
             self._probe_row(grid, probe, row)
             row += 1
             if probe.id not in self.run.probe_results and not probe.asks_first:
                 self._start_probe(probe)     # local and silent: run it at once, the user sees the answer
+        self._wrap_col1()
+        self._fit_width(grid)
         if first_entry is not None:
             first_entry.focus_set()
+
+    def _room(self) -> int:
+        """ px of the body (window minus side bar, separator and paddings) """
+        width = self._body.winfo_width()
+        if width <= 1:
+            width = max(self.win.winfo_width(), WIN_W) - SIDE_W - 2 - 36
+        return width
+
+    def _fit_width(self, grid):
+        """ The fields of a step narrower when the step is wider than the room: check box lists take fewer
+        columns first, then the widest entry, combo box or text field gets fewer characters (fit hunt 22.12.:
+        long names, wide hints and 10 % wider fonts pushed fields out of the window) """
+        room = self._room()
+        for _ in range(8):
+            grid.update_idletasks()
+            over = grid.winfo_reqwidth() - room
+            if over <= 0:
+                return
+            wide = [entry for entry in self._lists if entry[2] > 1]
+            if wide:
+                entry = max(wide, key=lambda e: e[0].winfo_reqwidth())
+                entry[2] -= 1
+                for i, button in enumerate(entry[1]):
+                    button.grid(row=i // entry[2], column=i % entry[2])
+                continue
+            fields = [w for w in self._shrink if int(w.cget('width')) > 10]
+            if not fields:
+                return
+            widget = max(fields, key=lambda w: w.winfo_reqwidth())
+            chars = int(widget.cget('width'))
+            per_char = max(1.0, widget.winfo_reqwidth() / float(chars))
+            widget.configure(width=max(10, chars - int(over / per_char) - 1))
+
+    def _wrap_col1(self):
+        """ Hints and errors under a field wrap at the room right of the longest field name (fit hunt 22.12.: a
+        fixed wrap width ran out of the window next to long names) """
+        if not self._col1_texts and not self._list_texts:
+            return
+        self._body.update_idletasks()
+        col0 = max([w.winfo_reqwidth() for w in self._col0] or [0]) + 12
+        wrap = max(140, min(TEXT_W, self._room() - col0 - 8))
+        for lbl in self._col1_texts:
+            try:
+                lbl.configure(wraplength=wrap)
+            except tk.TclError:
+                pass
+        for lbl in self._list_texts:
+            try:
+                lbl.configure(wraplength=max(120, wrap - 30))       # the check box takes the first 30 px
+            except tk.TclError:
+                pass
 
     def _field_widget(self, grid, field, row):
         label = self._t(field.label_key, *field.text_args(self.run.state))
         err = ttk.Label(grid, text='', foreground=ERROR, wraplength=TEXT_W, justify='left')
+        self._col1_texts.append(err)
         if field.kind == KIND_INFO:
             box = ttk.Frame(grid)
             box.grid(row=row, column=0, columnspan=3, sticky='w', pady=(8, 2))
@@ -282,7 +360,9 @@ class WizardWindow:
             self._err_labels[field.key] = err
             self._show_error(field.key)
             return widget
-        ttk.Label(grid, text=label + ':').grid(row=row, column=0, sticky='w', padx=(0, 12), pady=(8, 0))
+        name = ttk.Label(grid, text=label + ':')
+        name.grid(row=row, column=0, sticky='w', padx=(0, 12), pady=(6, 0))
+        self._col0.append(name)
         value = self.run.get(field.key)
         if field.kind == KIND_LIST:
             return self._list_widget(grid, field, choices, row, err)
@@ -313,13 +393,17 @@ class WizardWindow:
                                    show='•' if field.kind == KIND_PASSWORD else '')
             var.trace_add('write', lambda *a, k=field.key, v=var: self._set(k, v.get()))
             widget.bind('<Return>', lambda e: self._next())
-        widget.grid(row=row, column=1, sticky='w', pady=(8, 0))
+        widget.grid(row=row, column=1, sticky='w', pady=(6, 0))
+        if isinstance(widget, (ttk.Entry, ttk.Combobox)):
+            self._shrink.append(widget)
         self._vars[field.key] = var
         hint = self._t(field.help_key) if field.help_key else ''
         if hint:
-            ttk.Label(grid, text=hint, foreground=self._muted(), wraplength=200,
-                      justify='left').grid(row=row, column=2, sticky='w', padx=10, pady=(8, 0))
-        err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
+            # under the field, not beside it: beside it took the width the field needs (fit hunt 22.12.)
+            below = ttk.Label(grid, text=hint, foreground=self._muted(), wraplength=TEXT_W, justify='left')
+            below.grid(row=row + 1, column=1, columnspan=2, sticky='w', pady=(2, 0))
+            self._col1_texts.append(below)
+        err.grid(row=row + 2, column=1, columnspan=2, sticky='w')
         self._err_labels[field.key] = err
         self._show_error(field.key)
         return widget
@@ -327,29 +411,60 @@ class WizardWindow:
     def _list_widget(self, grid, field, choices, row, err):
         """ Several choices: one check box each. """
         box = ttk.Frame(grid)
-        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
+        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(6, 0))
         cur = list(self.run.get(field.key) or [])
         labels = [self._t(choice.label_key) for choice in choices]
-        cols = 1 if any(len(text) > LIST_SHORT for text in labels) else 3    # long texts: one per line
+        cols = self._list_cols(labels, field)
+        buttons = []
         for i, choice in enumerate(choices):
             var = tk.BooleanVar(self.win, value=choice.value in cur)
-            ttk.Checkbutton(box, text=labels[i], variable=var,
-                            command=lambda k=field.key, v=choice.value, b=var: self._list_set(k, v, b.get())
-                            ).grid(row=i // cols, column=i % cols, sticky='w', padx=(0, 14), pady=1)
+            command = lambda k=field.key, v=choice.value, b=var: self._list_set(k, v, b.get())
+            if cols > 1:
+                button = ttk.Checkbutton(box, text=labels[i], variable=var, command=command)
+                button.grid(row=i // cols, column=i % cols, sticky='w', padx=(0, 14), pady=1)
+                buttons.append(button)
+                continue
+            # long texts, one per line: the box and the text as a wrapping label (a check box does not wrap)
+            button = ttk.Checkbutton(box, variable=var, command=command)
+            button.grid(row=i, column=0, sticky='nw', pady=1)
+            text = ttk.Label(box, text=labels[i], wraplength=TEXT_W - 30, justify='left')
+            text.grid(row=i, column=1, sticky='w', pady=1)
+            text.bind('<Button-1>', lambda e, b=button: b.invoke())
+            self._list_texts.append(text)
+        if cols > 1:
+            self._lists.append([box, buttons, cols])
         err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
         self._err_labels[field.key] = err
         self._show_error(field.key)
         return box
 
+    def _list_cols(self, labels, field) -> int:
+        """ 3, 2 or 1 check boxes per line: as many as fit right of the field name (fit hunt 22.12.: three
+        short texts per line ran out of the window with wider fonts) """
+        if not labels or any(len(text) > LIST_SHORT for text in labels):
+            return 1
+        try:
+            font = tkfont.Font(root=self.win, name='TkDefaultFont', exists=True)
+            widest = max(font.measure(text) for text in labels) + 40      # box, gap, padx 14
+            name = font.measure(self._t(field.label_key) + ':') + 12
+        except tk.TclError:
+            return 3
+        room = self._room() - name
+        for cols in (3, 2):
+            if cols * widest <= room:
+                return cols
+        return 1
+
     def _file_widget(self, grid, field, value, row, err):
         """ Path of a file: entry plus 'choose file ...' (Tk dialog); the wizard reads and checks the file. """
         box = ttk.Frame(grid)
-        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
+        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(6, 0))
         line = ttk.Frame(box)
         line.pack(anchor='w')
         var = tk.StringVar(self.win, value='' if value is None else str(value))
-        entry = ttk.Entry(line, textvariable=var, width=max(field.width, 36))
+        entry = ttk.Entry(line, textvariable=var, width=min(max(field.width, 20), 26))
         entry.pack(side='left')
+        self._shrink.append(entry)
         var.trace_add('write', lambda *a, k=field.key, v=var: self._set(k, v.get()))
         entry.bind('<Return>', lambda e: self._next())
 
@@ -360,8 +475,9 @@ class WizardWindow:
         ttk.Button(line, text=self._t('wz_btn_browse'), command=browse).pack(side='left', padx=(8, 0))
         hint = self._t(field.help_key) if field.help_key else ''
         if hint:
-            ttk.Label(box, text=hint, foreground=self._muted(), wraplength=TEXT_W,
-                      justify='left').pack(anchor='w', pady=(2, 0))
+            below = ttk.Label(box, text=hint, foreground=self._muted(), wraplength=TEXT_W, justify='left')
+            below.pack(anchor='w', pady=(2, 0))
+            self._col1_texts.append(below)
         err.grid(row=row + 1, column=1, columnspan=2, sticky='w')
         self._vars[field.key] = var
         self._err_labels[field.key] = err
@@ -404,21 +520,23 @@ class WizardWindow:
         """ Text over several lines (beacon text); with max_len a counter 'n/max' under it.
         The counter uses field.length (the wizard can count like its check). """
         box = ttk.Frame(grid)
-        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(8, 0))
+        box.grid(row=row, column=1, columnspan=2, sticky='w', pady=(6, 0))
         bg, fg = self._colors()
         text = tk.Text(box, width=max(field.width, 30), height=6, wrap='word', undo=True,
                        background=bg, foreground=fg, insertbackground=fg, relief='solid', borderwidth=1)
         text.insert('1.0', '' if value is None else str(value))
         text.edit_modified(False)
         text.grid(row=0, column=0, columnspan=2, sticky='w')
+        self._shrink.append(text)
         count = None
         if field.max_len:
             count = ttk.Label(box, text='', foreground=self._muted())
             count.grid(row=1, column=1, sticky='e')
         hint = self._t(field.help_key) if field.help_key else ''
         if hint:
-            ttk.Label(box, text=hint, foreground=self._muted(), wraplength=TEXT_W,
-                      justify='left').grid(row=1, column=0, sticky='w')
+            below = ttk.Label(box, text=hint, foreground=self._muted(), wraplength=TEXT_W, justify='left')
+            below.grid(row=2, column=0, columnspan=2, sticky='w')
+            self._col1_texts.append(below)
 
         def show_count():
             if count is not None:
@@ -465,29 +583,38 @@ class WizardWindow:
         # up to 4 choices: 2 columns, picture left; more: 3 columns, picture on top (fits the window)
         wide = len(choices) <= 4
         cols = 2 if wide else 3
-        wrap = 170 if wide else 150
+        # more than the tiles on this step (password fields, a file): smaller picture, the step must fit
+        others = [f for f in self.run.current_step().fields if f is not field and not f.sends
+                  and f.kind != KIND_INFO and f.is_visible(self.run.state)]
+        pic_size = TILE_PIC - 16 if (others and wide) else (TILE_PIC if wide else TILE_PIC - 12)
+        # the text column of a tile: its share of the room minus picture and paddings (fit hunt 22.12.: a
+        # fixed 170 px left the help three lines high in a tile 266 px wide)
+        # tile: padx 2 x 5 (4), border 2 x 2; wide: picture with padx 2 x 8 beside the texts, padx 8 right
+        share = self._room() // cols - (10 if wide else 8) - 4
+        wrap = max(120, share - pic_size - 24 if wide else share - 12)
         for i, choice in enumerate(choices):
             selected = choice.value == cur
             tile = tk.Frame(box, background=bg, highlightthickness=2, cursor='hand2',
                             highlightbackground=ACCENT if selected else self._muted(),
                             highlightcolor=ACCENT)
-            tile.grid(row=i // cols, column=i % cols, sticky='nsew', padx=5 if wide else 4, pady=5 if wide else 4)
+            tile.grid(row=i // cols, column=i % cols, sticky='nsew', padx=5 if wide else 4, pady=3)
             box.columnconfigure(i % cols, weight=1, uniform='tiles')
-            pic = self._canvas(tile, TILE_PIC if wide else TILE_PIC - 12)
-            draw_icon(pic, choice.icon, 0, 0, TILE_PIC if wide else TILE_PIC - 12, fg=fg,
-                      accent=ACCENT if selected else fg)
+            pic = self._canvas(tile, pic_size)
+            draw_icon(pic, choice.icon, 0, 0, pic_size, fg=fg, accent=ACCENT if selected else fg)
             title = ttk.Label(tile, text=('● ' if selected else '○ ') + self._t(choice.label_key),
-                              font=('TkDefaultFont', 11 if wide else 10, 'bold' if selected else 'normal'),
+                              font=self._font(11 if wide else 10, selected),
                               wraplength=wrap)
             helptext = ttk.Label(tile, text=self._t(choice.help_key), wraplength=wrap, justify='left')
             if wide:
-                pic.grid(row=0, column=0, rowspan=2, padx=10, pady=10)
-                title.grid(row=0, column=1, sticky='sw', padx=(0, 10), pady=(10, 0))
-                helptext.grid(row=1, column=1, sticky='nw', padx=(0, 10), pady=(0, 10))
+                pic.grid(row=0, column=0, rowspan=2, padx=8, pady=4)
+                title.grid(row=0, column=1, sticky='sw', padx=(0, 8), pady=(4, 0))
+                helptext.grid(row=1, column=1, sticky='nw', padx=(0, 8), pady=(0, 4))
             else:
-                pic.grid(row=0, column=0, padx=8, pady=(8, 2), sticky='w')
-                title.grid(row=1, column=0, sticky='w', padx=8)
-                helptext.grid(row=2, column=0, sticky='nw', padx=8, pady=(0, 8))
+                # picture beside the title, not above it (fit hunt 22.12.: five port kinds were too high)
+                pic.grid(row=0, column=0, padx=(6, 4), pady=(6, 2), sticky='w')
+                title.configure(wraplength=max(80, wrap - pic_size - 10))
+                title.grid(row=0, column=1, sticky='w', padx=(0, 6), pady=(6, 2))
+                helptext.grid(row=1, column=0, columnspan=2, sticky='nw', padx=6, pady=(0, 6))
             for widget in (tile, pic, title, helptext):
                 widget.bind('<Button-1>', lambda e, k=field.key, v=choice.value: self._choice_set(k, v, rerender=True))
                 widget.bind('<Double-Button-1>', lambda e: self._next())
@@ -575,22 +702,16 @@ class WizardWindow:
         self._render_head()
 
     def _render_preview(self):
-        """ Intro, the table of changes (scrolls when long), the radio block and the notes. Radio block and
-        notes are packed from the bottom first: a long table never pushes the radio tick out of sight. """
+        """ Intro, the notes and the table of changes (one area that scrolls when long) and the radio block. The
+        radio block is packed from the bottom first: a long table never pushes the radio tick out of sight. """
         changes = self.run.plan()
         head = ttk.Frame(self._body)
         head.pack(fill='x', anchor='w')
-        ttk.Label(head, text=self._t('wz_preview_intro'), font=('TkDefaultFont', 11, 'bold')).pack(side='left')
+        ttk.Label(head, text=self._t('wz_preview_intro'), font=self._font(11, True)).pack(side='left')
         report = self.run.report()
         if report:
             ttk.Button(head, text=self._t('wz_btn_report'),
                        command=lambda r=report: self._show_text(self._t('wz_btn_report'), r)).pack(side='right')
-        for note in reversed(self.run.notes()):
-            line = ttk.Frame(self._body)
-            line.pack(side='bottom', fill='x', anchor='w', pady=(4, 0))
-            self._icon(line, note.icon, 22).pack(side='left', anchor='n', padx=(0, 8))
-            ttk.Label(line, text=self._t(note.text_key, *note.args), wraplength=TEXT_W + 60,
-                      justify='left').pack(side='left', anchor='w')
         radio = ttk.Frame(self._body)
         radio.pack(side='bottom', fill='x', anchor='w', pady=(6, 2))
         sends = self.run.sends_fields()
@@ -603,26 +724,59 @@ class WizardWindow:
         else:
             ttk.Label(inner, text=self._t('wz_preview_radio')).pack(anchor='w')
             for field in sends:
+                # the box without text and the text as a wrapping label: a long text ran out of the window
+                line = ttk.Frame(inner)
+                line.pack(anchor='w', fill='x')
                 var = tk.BooleanVar(self.win, value=bool(self.run.get(field.key)))
-                ttk.Checkbutton(inner, text=self._t(field.label_key), variable=var,
-                                command=lambda k=field.key, v=var: self.run.set_sends(k, v.get())).pack(anchor='w')
-        table = self._scroll_area(self._body)
+                box = ttk.Checkbutton(line, variable=var,
+                                      command=lambda k=field.key, v=var: self.run.set_sends(k, v.get()))
+                box.pack(side='left', anchor='n')
+                text = ttk.Label(line, text=self._t(field.label_key), wraplength=TEXT_W + 40, justify='left')
+                text.pack(side='left', anchor='w')
+                text.bind('<Button-1>', lambda e, b=box: b.invoke())
+        self._preview_text(changes)
+
+    def _preview_text(self, changes):
+        """ Notes and the table of changes in one read only text field: it wraps long lines and scrolls by
+        itself when long (fit hunt 22.12.: a frame in a canvas let the TNN import run out of the window) """
+        bg, fg = self._colors()
+        box = ttk.Frame(self._body)
+        box.pack(fill='both', expand=True, anchor='w', pady=(6, 4))
+        bar = ttk.Scrollbar(box, orient='vertical')
+        text = tk.Text(box, wrap='word', height=4, width=40, background=bg, foreground=fg, relief='flat',
+                       borderwidth=0, highlightthickness=0, cursor='arrow', font='TkDefaultFont',
+                       spacing1=1, spacing3=1)
+
+        def scrolled(first, last):
+            bar.set(first, last)
+            if float(first) <= 0.0 and float(last) >= 1.0:
+                bar.pack_forget()
+            elif not bar.winfo_ismapped():
+                bar.pack(side='right', fill='y', before=text)
+        text.configure(yscrollcommand=scrolled)
+        bar.configure(command=text.yview)
+        text.pack(side='left', fill='both', expand=True)
+        value_x = 260
+        text.tag_configure('head', font=self._font(10, True), spacing1=6)
+        text.tag_configure('row', lmargin1=12, lmargin2=value_x, tabs=(value_x,))
+        text.tag_configure('value', font=self._font(10, True))
+        text.tag_configure('note', lmargin1=0, lmargin2=30, spacing3=4)
+        for note in self.run.notes():
+            text.window_create('end', window=self._icon(text, note.icon, 22), padx=4, align='top')
+            text.insert('end', ' ' + self._t(note.text_key, *note.args) + '\n', 'note')
         last_area = None
-        row = 0
         for change in changes:
             if change.area != last_area:
-                ttk.Label(table, text=self._t(f'wz_area_{change.area}'),
-                          font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=0, sticky='w', pady=(6, 0))
+                text.insert('end', self._t(f'wz_area_{change.area}') + '\n', 'head')
                 last_area = change.area
-                row += 1
-            ttk.Label(table, text='  ' + self._t(change.text_key, *change.args)).grid(row=row, column=0, sticky='w')
             new = change.shown_new()
             if change.old not in ('', None):
                 new = f'{change.shown_old()}  →  {new}'
-            ttk.Label(table, text=new, font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=1, sticky='w',
-                                                                                padx=14)
-            row += 1
-        self._bind_wheel(table)
+            text.insert('end', self._t(change.text_key, *change.args) + '\t', 'row')
+            text.insert('end', f'{new}\n', ('row', 'value'))
+        text.configure(state='disabled')
+        self._preview = text
+        return text
 
     def _scroll_area(self, parent):
         """ Frame in a canvas that fills the free space; a scroll bar and the mouse wheel appear only when
@@ -668,7 +822,7 @@ class WizardWindow:
     def _render_done(self):
         ok = all(r.ok for r in self.run.results)
         ttk.Label(self._body, text=self._t('wz_done_ok' if ok else 'wz_done_fail'),
-                  font=('TkDefaultFont', 12, 'bold')).pack(anchor='w', pady=(0, 8))
+                  font=self._font(12, True)).pack(anchor='w', pady=(0, 8))
         self._poll_labels = {}
         for i, res in enumerate(self.run.results):
             line = ttk.Frame(self._body)
@@ -698,14 +852,14 @@ class WizardWindow:
         """ What is left to do by hand: boxes to tick (not stored), 'save list ...' as a text file. """
         head = ttk.Frame(self._body)
         head.pack(fill='x', anchor='w', pady=(12, 0))
-        ttk.Label(head, text=self._t('wz_done_checklist'), font=('TkDefaultFont', 10, 'bold')).pack(side='left')
+        ttk.Label(head, text=self._t('wz_done_checklist'), font=self._font(10, True)).pack(side='left')
         ttk.Button(head, text=self._t('wz_btn_save_list'), command=self._save_checklist).pack(side='right')
         area = self._scroll_area(self._body)
         self._check_vars = []                   # keep the variables: a collected one clears its box
         row = 0
         for heading, items in todo:
             ttk.Label(area, text=heading, wraplength=TEXT_W + 40, justify='left',
-                      font=('TkDefaultFont', 10, 'bold')).grid(row=row, column=0, sticky='w', pady=(6, 0))
+                      font=self._font(10, True)).grid(row=row, column=0, sticky='w', pady=(6, 0))
             row += 1
             for item in items:
                 var = tk.BooleanVar(self.win, value=False)
@@ -764,6 +918,7 @@ class WizardWindow:
         lbl = self._err_labels.get(key)
         if lbl is not None:
             lbl.configure(text='')
+            lbl.grid_remove()
 
     def _choice_set(self, key, value, rerender=False):
         old_lang = self._cur_lang()
@@ -779,10 +934,17 @@ class WizardWindow:
             self.render()
 
     def _show_error(self, key):
+        """ The error line of a field; an empty one takes no room (grid_remove keeps its place) """
         lbl = self._err_labels.get(key)
-        if lbl is not None and key in self.run.errors:
+        if lbl is None:
+            return
+        if key in self.run.errors:
             err_key, args = self.run.errors[key]
             lbl.configure(text='✖ ' + self._t(err_key, *args))
+            lbl.grid()
+        else:
+            lbl.configure(text='')
+            lbl.grid_remove()
 
     def _next(self):
         if not self.run.can_next():
