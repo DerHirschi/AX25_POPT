@@ -124,6 +124,20 @@ class TestNewConnection(_Base):
         self.assertEqual(self.sec.asked, [])
         self.assertEqual(self.dm, [])
 
+    def test_only_connects_ask(self):
+        """ KOORDINATION B2 (live corpus: XID without end from one station): an XID, RR or I of no link is no
+        connect; the list is not asked, no DM from it, the frame goes to the new link object (S1) as before """
+        self.sec.answers['MD9USR'] = 'reject'
+        for flag in ('XID', 'RR', 'I', 'UI'):
+            with self.subTest(flag=flag):
+                handled, made = self._rx(self._port(), _frame(flag=flag))
+                made.assert_called_once()
+        self.assertEqual(self.sec.asked, [])
+        self.assertEqual(self.dm, [])
+        handled, made = self._rx(self._port(), _frame(flag='SABME'))
+        made.assert_not_called()
+        self.assertEqual(len(self.dm), 1)
+
     def test_alias_target_is_the_station(self):
         port = self._port()
         port._routing_alias_target = lambda frame: 'MD2STA-1'
