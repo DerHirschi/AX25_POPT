@@ -6,6 +6,7 @@ switch in the GUI group 'Dienste' by DEV-GUI).
     set_remote_locked(on: bool, by: str) -> bool     persistent at once; True when it was stored on disk
     is_remote_locked() -> bool                       any thread (also Tk every second): no file I/O, no waiting
     lock_state() -> dict                             {'locked', 'by', 'since', 'error'} for the GUI / Security Center
+    lock_generation() -> int                         changes at every switch to locked (ends older remote sessions)
 
 Meaning (spec doc/specs/security_api.txt, 'Remote lock'): while on, no incoming connection gets sysop power:
 - the SYS login of the CLI is refused, a SYS login of a running session ends at its next check (is_auth);
@@ -37,6 +38,9 @@ _lock = threading.Lock()                # set / load; readers never take it
 _path = os.path.join(CFG_data_path, 'security', FILE_NAME)
 # one tuple, replaced as a whole (readers see an old or a new state, never a mix)
 _state = None                           # (locked: bool, by: str, since: float, error: str) once loaded
+# counts every switch to LOCKED (and a locked load): a session opened before it never counts again, even when
+# it sent nothing while the lock was on (web review r42 SOLL: a waiting SYS-Web cookie was valid after unlock)
+_generation = 0
 
 
 def set_path(path: str):
@@ -70,7 +74,7 @@ def _read(path: str) -> tuple:
 
 def load() -> bool:
     """ read the stored state (start of PoPT, before the first connection). Returns the state. Never raises. """
-    global _state
+    global _state, _generation
     with _lock:
         try:
             _state = _read(_path)
@@ -78,6 +82,8 @@ def load() -> bool:
             logger.error(f'Security: remote lock not loaded ({type(ex).__name__}) - LOCKED')
             _state = (True, 'error', time.time(), f'not loaded ({type(ex).__name__})')
         state = _state
+        if state[0] is not False:
+            _generation += 1
     if state[0]:
         logger.warning(f'Security: remote control for all connections is LOCKED (since {_fmt(state[2])}, '
                        f'by {state[1] or "?"})')
@@ -109,6 +115,16 @@ def is_remote_locked() -> bool:
         return True
 
 
+def lock_generation() -> int:
+    """ Changes at every switch to locked. A remote session stores it when it starts and ends as soon as it
+        differs (it was opened before a lock). Lock-free, never raises. """
+    try:
+        _current()
+    except Exception:
+        pass
+    return _generation
+
+
 def lock_state() -> dict:
     """ {'locked': bool, 'by': str, 'since': float, 'error': str} for the GUI; never raises """
     try:
@@ -121,12 +137,14 @@ def lock_state() -> dict:
 def set_remote_locked(on: bool, by: str = 'gui') -> bool:
     """ Switch the lock (local only: the GUI / local console of this station, never from a connection).
         Applies at once, stores it (owner only). Returns True when it was stored. Logs and audits it. """
-    global _state
+    global _state, _generation
     from core.security.store import make_private_dir, write_json_atomic
     on = bool(on)
     by = ''.join(ch for ch in str(by or '') if ' ' <= ch <= '~')[:BY_MAX] or '?'
     now = time.time()
     with _lock:
+        if on:
+            _generation += 1
         _state = (on, by, now, '')
         path = _path
         try:

@@ -250,17 +250,26 @@ class TestPrp(unittest.TestCase):
             self.assertTrue(h.has_admin_access)
 
 
-class TestSysWeb(unittest.TestCase):
+class TestSysWeb(LockBase):
     def api(self):
         api = api_sys.SysApi.__new__(api_sys.SysApi)
         api.facade = SimpleNamespace(section=lambda name: {'x': 1})
         api.auth = MagicMock()
         api.accounts = SimpleNamespace(lookup=lambda call: SimpleNamespace(can_login=True, pw_hash='h', role='admin'))
+        api.listener = MagicMock()
+        api.listener.cookie_header = lambda token, expire=False: ('Set-Cookie', 'popt_sys=; Max-Age=0')
         return api
 
     @staticmethod
     def lock(value):
         return patch.multiple(api_sys, is_remote_locked=lambda: value, remote_lock_refused=lambda *a, **k: None)
+
+    @staticmethod
+    def session_data(gen):
+        return {'pwfp': api_sys._pw_fingerprint('h'), 'gui_role': 'admin', 'rlock_gen': gen}
+
+    def req(self, data):
+        return SimpleNamespace(ip='192.0.2.5', cookie='tok', session=SimpleNamespace(user='MD1SYS', data=data))
 
     def test_login_refused_without_checking_the_password(self):
         api = self.api()
@@ -270,15 +279,71 @@ class TestSysWeb(unittest.TestCase):
 
     def test_sessions_end_and_reads_refused(self):
         api = self.api()
-        data = {'pwfp': api_sys._pw_fingerprint('h'), 'gui_role': 'admin'}
-        req = SimpleNamespace(ip='192.0.2.5', session=SimpleNamespace(user='MD1SYS', data={}))
+        data = self.session_data(rl.lock_generation())
         with self.lock(True):
             self.assertFalse(api._account_ok('MD1SYS', data))
-            self.assertEqual(api._reader('overview')(req).status, 403)
-            self.assertEqual(api.me(req).status, 403)
+            self.assertEqual(api._reader('overview')(self.req(data)).status, 403)
+            self.assertEqual(api.me(self.req(data)).status, 403)
         with self.lock(False):
             self.assertTrue(api._account_ok('MD1SYS', data))
-            self.assertEqual(api._reader('overview')(req).status, 200)
+            self.assertEqual(api._reader('overview')(self.req(data)).status, 200)
+
+    def test_generation_changes_only_when_locked(self):
+        gen = rl.lock_generation()
+        rl.set_remote_locked(False, 'gui')
+        self.assertEqual(rl.lock_generation(), gen)
+        rl.set_remote_locked(True, 'gui')
+        self.assertEqual(rl.lock_generation(), gen + 1)
+        rl.set_remote_locked(False, 'gui')
+        self.assertEqual(rl.lock_generation(), gen + 1)
+
+    def test_locked_start_is_a_new_generation(self):
+        gen = rl.lock_generation()
+        self.write('{"locked": true, "by": "gui", "since": 1}')
+        self.assertTrue(rl.is_remote_locked())
+        self.assertEqual(rl.lock_generation(), gen + 1)
+
+    def test_idle_session_from_before_the_lock_ends_after_unlock(self):
+        # web review r42 SOLL: a session that sent nothing while locked was valid again after the unlock
+        api = self.api()
+        data = self.session_data(rl.lock_generation())
+        rl.set_remote_locked(True, 'gui')
+        rl.set_remote_locked(False, 'gui')
+        with patch.object(api_sys, 'remote_lock_refused', lambda *a, **k: None):
+            self.assertFalse(api._account_ok('MD1SYS', data))
+            resp = api._reader('overview')(self.req(data))
+            self.assertEqual(resp.status, 403)
+            self.assertIn(('Set-Cookie', 'popt_sys=; Max-Age=0'), resp.headers)
+            api.listener.sessions.drop.assert_called_with('tok')
+            self.assertEqual(api.me(self.req(data)).status, 403)
+
+    def test_refused_read_drops_the_session_at_once(self):
+        api = self.api()
+        data = self.session_data(rl.lock_generation())
+        rl.set_remote_locked(True, 'gui')
+        with patch.object(api_sys, 'remote_lock_refused', lambda *a, **k: None):
+            self.assertEqual(api._reader('overview')(self.req(data)).status, 403)
+        api.listener.sessions.drop.assert_called_once_with('tok')
+
+    def test_session_without_generation_is_refused(self):
+        api = self.api()
+        data = self.session_data(rl.lock_generation())
+        del data['rlock_gen']
+        with patch.object(api_sys, 'remote_lock_refused', lambda *a, **k: None):
+            self.assertFalse(api._account_ok('MD1SYS', data))
+
+    def test_login_after_unlock_stores_the_generation(self):
+        api = self.api()
+        rl.set_remote_locked(True, 'gui')
+        rl.set_remote_locked(False, 'gui')
+        sess = SimpleNamespace(data={}, csrf='c')
+        api.auth.login.return_value = (api_sys.RESULT_OK, SimpleNamespace(call='MD1SYS', pw_hash='h', role='admin'))
+        api.listener.sessions.rotate.return_value = ('tok2', sess)
+        req = SimpleNamespace(ip='192.0.2.5', cookie='', json=lambda: {'call': 'MD1SYS', 'password': PW})
+        self.assertEqual(api.login(req).status, 200)
+        self.assertEqual(sess.data['rlock_gen'], rl.lock_generation())
+        self.assertTrue(api._account_ok('MD1SYS', sess.data))
+        self.assertEqual(api._reader('overview')(self.req(sess.data)).status, 200)
 
 
 if __name__ == '__main__':

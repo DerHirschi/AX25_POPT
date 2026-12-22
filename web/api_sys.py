@@ -13,7 +13,7 @@ web/sys_auth.SysAccounts: a BBS account is never sysop. Every logged-in request 
 most every SESSION_RECHECK s (server.py): blocked, role taken away or password changed -> session ends.
 Every role of GUI_ROLES may read in stage A; nothing here writes.
 """
-from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
+from core.security.remote_lock import is_remote_locked, lock_generation, refused as remote_lock_refused
 from web.api_bbs import _field, _pw_fingerprint
 from web.app import error_response, json_response
 from web.auth import RESULT_BUSY, RESULT_OK, WebAuth
@@ -52,6 +52,7 @@ class SysApi:
         self.listener.security.audit('login', account.call, req.ip)
         sess.data['pwfp'] = _pw_fingerprint(account.pw_hash)
         sess.data['gui_role'] = account.role
+        sess.data['rlock_gen'] = lock_generation()
         return json_response({'user': account.call, 'role': account.role, 'csrf': sess.csrf},
                              headers=[self.listener.cookie_header(token)])
 
@@ -62,17 +63,30 @@ class SysApi:
         self.listener.sessions.drop(req.cookie)
         return json_response({'ok': True}, headers=[self.listener.cookie_header('', expire=True)])
 
+    def _locked_out(self, req, what: str):
+        """ None, or the answer when the remote lock is on or was switched on since this session began: the
+            session ends at once (dropped, cookie expired), not only at the next recheck (web review r42 SOLL) """
+        sess = req.session
+        if not is_remote_locked() and sess is not None and sess.data.get('rlock_gen') == lock_generation():
+            return None
+        remote_lock_refused(what, req.ip)
+        self.listener.sessions.drop(req.cookie)
+        resp = error_response(403)
+        resp.headers.append(self.listener.cookie_header('', expire=True))
+        return resp
+
     def me(self, req):
-        if is_remote_locked():
-            return error_response(403)
+        refused = self._locked_out(req, 'SYS-Web me')
+        if refused is not None:
+            return refused
         sess = req.session
         return json_response({'user': sess.user, 'role': sess.data.get('gui_role', ''), 'sections': list(SECTIONS)})
 
     def _reader(self, name: str):
         def read(req):
-            if is_remote_locked():      # at once, not only at the next session recheck
-                remote_lock_refused('SYS-Web read', req.ip)
-                return error_response(403)
+            refused = self._locked_out(req, 'SYS-Web read')     # at once, not only at the next recheck
+            if refused is not None:
+                return refused
             data = self.facade.section(name)
             if not isinstance(data, dict):
                 return json_response({'available': False})
@@ -82,7 +96,8 @@ class SysApi:
     def _account_ok(self, call: str, data=None) -> bool:
         """ Session recheck: still a sysop with the same role and the password of the login (else 401).
             Remote lock on: every sysop session ends. """
-        if is_remote_locked():
+        data = data or {}
+        if is_remote_locked() or data.get('rlock_gen') != lock_generation():
             remote_lock_refused('SYS-Web session', call)
             return False
         account = self.accounts.lookup(call)

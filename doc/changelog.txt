@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- System-Web: Eine Sitzung, die vor dem Einschalten der Fernsteuerungssperre offen war, endet sofort und gilt
+  auch nach dem Entsperren nicht mehr; neu anmelden. Bisher bekam sie während der Sperre nur 403 und war danach
+  wieder gültig.
 - AX.25, ACHTUNG, Funkverhalten geändert: Mit TX-Bestätigung „ptt“ (ab Werk bei neuen KISS-Ports) bekommt T1 ab
   Sendeende jetzt auch nach der ersten Messung den Zufallsanteil (parm_T1_jitter). Bisher lief T1 dann wieder
   genau 3 × gemessene Antwortzeit, und zwei Stationen, die sich nicht hören, wiederholten im Gleichtakt.

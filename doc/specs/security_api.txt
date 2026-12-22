@@ -503,13 +503,16 @@ Grundregeln
 
 8. Fernsteuerung sperren (Global-Schalter, KOORDINATION>SECURITY-43 Punkt 5)
 ══════════════════════════════════════════════════════════════════════════
-  from core.security.remote_lock import is_remote_locked, set_remote_locked, lock_state
+  from core.security.remote_lock import is_remote_locked, set_remote_locked, lock_state, lock_generation
 
   set_remote_locked(on, by) -> bool   nur lokal (GUI-Schalter in der Gruppe 'Dienste', DEV-GUI); wirkt
                                       sofort, wird gespeichert (data/security/remote_lock.json, 0600);
                                       True = gespeichert. Log (WARNING) und Audit 'remote_lock_on/off'.
   is_remote_locked() -> bool          jeder Thread, auch Tk jede Sekunde: kein Datei-Zugriff, kein Warten.
   lock_state() -> dict                {'locked', 'by', 'since', 'error'} für Schalter und Security Center.
+  lock_generation() -> int            zählt jedes Einschalten (und einen gesperrten Start). Ein Fernweg mit
+                                      Sitzung merkt sie sich beim Login; weicht sie ab, endet die Sitzung,
+                                      auch nach dem Entsperren (sie war vor einer Sperre offen).
 
   Bedeutung, solange die Sperre an ist (für jede eingehende Verbindung, auch Telnet und lokale Links):
   • CLI: kein SYS-Login (keine Challenge, Text 'Remote control is locked at this station!'); ein laufender
@@ -517,8 +520,10 @@ Grundregeln
   • CLI: jedes Sysop-Recht über cliMain.sysop_right (routing_sysop, beacon_sysop, sched_admin …) ist aus.
   • PRP: kein neuer Login (Ablehnung 'remote control locked'), ein laufender Login zählt nicht mehr
     (prp_auth.is_authenticated), PRP-Admin ist ganz gesperrt.
-  • SYS-Web: Login 403 ohne Passwortprüfung, /api/me und jede Sektion sofort 403, die Sitzung endet
-    (account_check). BBS-Web (Mail) bleibt.
+  • SYS-Web: Login 403 ohne Passwortprüfung, /api/me und jede Sektion sofort 403; die Sitzung wird dabei
+    sofort gelöscht (Cookie abgelaufen), spätestens beim account_check. Eine Sitzung von vor einer Sperre
+    gilt auch nach dem Entsperren nicht mehr (lock_generation, Web-Durchgang r42), neu anmelden.
+    BBS-Web (Mail) bleibt.
   • Rechteverwaltung (DEV-Rechte): rights_manager.remote_control_locked() fragt nur is_remote_locked();
     Login zählt nicht, Funktionsrechte (auch no_login und lesende) aus, prp_log_dl und Remote-Monitore aus.
   • Unberührt: die lokale Konsole (GUI dieser Station), normale Nutzung (Connect, Mail, Converse, CQ,
