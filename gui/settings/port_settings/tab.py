@@ -69,6 +69,7 @@ def _platform() -> str:
     return 'windows'
 
 
+EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
 # room the protocol box takes around its expert groups (padding and border of the LabelFrame)
 _PROTO_PAD = 30
 
@@ -599,17 +600,20 @@ class PortSetTab:
             form['expert_open'] = protocol_model.expert_changed(self.port_setting)
         return form
 
-    def _proto_widget(self, parent, field, row, col):
-        """ label + widget of one protocol field at (row, col); tooltip from the schema help """
+    def _proto_widget(self, parent, field, row, col, stacked=False, pady=2, wrap=0):
+        """ label + widget of one protocol field at (row, col); tooltip from the schema help.
+            stacked: a choice under its label (row + 1), so the group stays narrow; pady: space above and below;
+            wrap: the label wraps at this many px (0: never) """
         form = self._protocol_form()
         typ = protocol_model.type_of(field)
         tip = self._get(f't2e_{field}_tip')
         if typ == 'bool':
             widget = ttk.Checkbutton(parent, text=self._get(f't2e_{field}'), command=self._on_protocol,
                                      variable=self._var(f'p_{field}', tk.BooleanVar, form[field]))
-            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=2)
+            widget.grid(row=row, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=pady)
         else:
-            ttk.Label(parent, text=self._label(f't2e_{field}')).grid(row=row, column=col, sticky='w', pady=2)
+            ttk.Label(parent, text=self._label(f't2e_{field}'), wraplength=wrap, justify=tk.LEFT).grid(
+                row=row, column=col, sticky='w', pady=pady)
             if typ == 'choice':
                 names = [self._get(f't2e_{field}_{value}') for value in protocol_model.CHOICES[field]]
                 var = self._var(f'p_{field}', tk.StringVar, names[protocol_model.CHOICES[field].index(form[field])])
@@ -620,7 +624,10 @@ class PortSetTab:
                 widget = ttk.Entry(parent, width=width,
                                    textvariable=self._var(f'p_{field}', tk.StringVar, form[field]))
                 widget.bind('<KeyRelease>', self.set_need_reinit)
-            widget.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+            if stacked and typ == 'choice':
+                widget.grid(row=row + 1, column=col, columnspan=2, sticky='w', padx=(0, 16), pady=(0, pady))
+            else:
+                widget.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=pady)
         Tooltip(widget, tip)
         return widget
 
@@ -651,8 +658,15 @@ class PortSetTab:
                                                ('t2e_grp_ack', protocol_model.EXPERT_ACK),
                                                ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
             sub = self._proto_flow.add(ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2)))
-            for row, (field, _key) in enumerate(fields):
-                self._proto_widgets[field] = self._proto_widget(sub, field, row, 0)
+            # R42 fit: two columns were up to 60 px too high at 1280x720 (themes classic/clam, +10 %), three were
+            # too wide in PL/RU/UA (up to 1173 px): labels wrap at EXPERT_LABEL_WRAP, rows 1 px apart, and
+            # 'Acknowledge' with its choice under the label (beside it the group was 388-428 px wide)
+            stacked = title == 't2e_grp_ack'
+            row = 0
+            for field, _key in fields:
+                self._proto_widgets[field] = self._proto_widget(sub, field, row, 0, stacked=stacked, pady=1,
+                                                                wrap=EXPERT_LABEL_WRAP)
+                row += 2 if stacked and protocol_model.type_of(field) == 'choice' else 1
         self._proto_flow.reflow(10 ** 6)     # all side by side until the first _reflow() knows the width
         self._show_proto_expert()
         self._protocol_state()
