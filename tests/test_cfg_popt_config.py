@@ -303,7 +303,8 @@ class SchemaTest(TmpDataDirMixin, unittest.TestCase):
         config[SCHEMA_KEY] = 0
         migrate_main_cfg(config, backup=False)
         self.assertEqual(config, once)
-        self.assertEqual(config['bbs_main'], {'user': 'B', 'fwd_bbs_cfg': {'X': {}}})
+        # step 5 (R42 block A): auto_conn switched on once
+        self.assertEqual(config['bbs_main'], {'user': 'B', 'fwd_bbs_cfg': {'X': {}}, 'auto_conn': True})
 
 
 class GuiParmDefaultTest(TmpDataDirMixin, unittest.TestCase):
