@@ -24,13 +24,17 @@ Rules:
 import base64
 import copy
 import datetime
+import hashlib
 import json
+import logging
 import os
 import re
 from collections import OrderedDict, deque
 
 from cfg.cfg_backup import make_backup
 from cfg.cfg_fnc import write_file_atomic, is_safe_call_dirname
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from cfg.constant import CFG_data_path, CFG_usertxt_path, MAX_PORTS
 from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from cfg.rx_echo_cfg import links_from_cfg, cfg_from_links
@@ -70,7 +74,7 @@ SECTIONS = OrderedDict([
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
                   'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg')),
+                  'printer_cfg', 'stat_audit_export')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -655,8 +659,9 @@ def _keep_local_keys(old, new, names):
 IMPORT_NEVER_SWITCHED_ON = {
     # passive forward (PRIO 57): listening to other stations is a decision of the sysop
     # guest_sp_sysop: a guest without login may write to the sysop - a decision of the sysop (BBS>CONFIG-4)
+    # fwd_balance_pn: which partners take the private mail of this BBS is a decision of this sysop (58d, BBS>CONFIG-6)
     'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',),
-                 ('guest_sp_sysop',)),
+                 ('guest_sp_sysop',), ('fwd_bbs_cfg', '*', 'fwd_balance_pn')),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
@@ -669,6 +674,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     'net_inventory': (('enabled',),),
     # DX mode (PRIO 53): starting by itself with a DX alarm is a decision of the local sysop (X1)
     'dx_mode_cfg': (('auto_on_dx_alarm',),),
+    # audit export (DEV-Statistik U8): writing a file of events and logs is a decision of this sysop
+    'stat_audit_export': (('enabled',),),
     # station dump (PRIO 65 D2c): writes to the disk at an interval, a decision of the local sysop (CONFIG>LOGS-5)
     'log_cfg': (('dump_on',),),
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
@@ -1165,7 +1172,38 @@ def _write_section(cfg, name, new):
             cfg.set_CFG_by_key(key, value)
 
 
-def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None) -> dict:
+def _report_import(who: str, done: list, restart: bool, kept: list, weaker: list, backup_dir: str):
+    """ Security center (C5, DEV-Security berichte/C5_CONFIG.md): every written import into the audit (numbers
+    only, no paths or contents), a notice for the sysop when the file weakened security rules. A failure here
+    never stops the import and is never silent (one WARNING per kind of error). """
+    try:
+        from core.security import get_security
+        from core.security.admin import who_parts
+        sec = get_security()
+        origin, user = who_parts(who)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'load', type(ex).__name__),
+                      f"Config import: security center not reachable: {ex!r}")
+        return
+    try:
+        sec.audit(origin, 'cfg_import', call=user, sections=','.join(done)[:120], restart=bool(restart),
+                  kept_local=len(kept), weaker=len(weaker), backup=bool(backup_dir))
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'audit', type(ex).__name__),
+                      f"Config import: audit entry failed: {ex!r}")
+    if not weaker:
+        return
+    digest = hashlib.sha1('\n'.join(sorted(weaker)).encode('utf-8')).hexdigest()[:12]
+    try:
+        sec.notice('config', 'import_weaker', text_key='sec_ntc_cfg_import_weaker',
+                   args={'n': len(weaker), 'paths': ', '.join(weaker[:3])[:160]}, severity='warn',
+                   ref='rule:security', key='config|import_weaker|' + digest)
+    except Exception as ex:
+        log_throttled(logger, logging.WARNING, ('cfg_import_sec', 'notice', type(ex).__name__),
+                      f"Config import: security notice failed: {ex!r}")
+
+
+def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=None, who: str = '') -> dict:
     """
     Writes the chosen sections (all of the document when None) into cfg and saves.
     Stations and ports in the file are added or replaced; existing ones that are
@@ -1177,6 +1215,7 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
     on_written(name) is called for each written section after the save: a part of the running
     program that keeps its own copy of the config reloads it there (MCast server, MULTICAST>CONFIG-6),
     else it would write its old copy back. The core here knows no running objects.
+    who: who imports ('GUI', 'CONSOLE <user>'; first word = origin) for the audit of the security center (C5).
     """
     modes = _check_modes(modes)
     names = list(doc['sections'].keys()) if sections is None else list(sections)
@@ -1201,6 +1240,8 @@ def apply_import(cfg, doc, modes=None, sections=None, backup=True, on_written=No
         if any(name == 'ports' for name, _, _ in planned):
             cfg.save_PORT_CFG_to_file()
     done = [n for n, _, _ in planned]
+    if done:
+        _report_import(who, done, restart, kept, weaker, backup_dir)
     if on_written is not None:
         for name in done:
             on_written(name)

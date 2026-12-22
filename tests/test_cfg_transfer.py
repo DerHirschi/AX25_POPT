@@ -339,6 +339,20 @@ class ImportNeverSwitchedOnTest(unittest.TestCase):
                 T._never_switched_on(old, new, path)
             self.assertEqual((new['guest_sp_sysop'], new['user']), (expected, 'MD1BBS'), (local, file_value))
 
+    def test_fwd_balance_pn(self):
+        # BBS>CONFIG-6 (58d): the PN distribution is off by default and an import never switches a partner in
+        from cfg.default_config import getNew_BBS_cfg, getNew_BBS_FWD_cfg
+        self.assertIs(getNew_BBS_FWD_cfg()['fwd_balance_pn'], False)
+        self.assertEqual(getNew_BBS_cfg()['fwd_balance_fail_h'], 6)
+        old = {'fwd_bbs_cfg': {'MD2BBS': {'fwd_balance_pn': True}, 'MD3BBS': {'fwd_balance_pn': False}}}
+        new = {'fwd_bbs_cfg': {'MD2BBS': {'fwd_balance_pn': True}, 'MD3BBS': {'fwd_balance_pn': True},
+                               'MD4BBS': {'fwd_balance_pn': True}}, 'fwd_balance_fail_h': 12}
+        for path in T.IMPORT_NEVER_SWITCHED_ON['bbs_main']:
+            T._never_switched_on(old, new, path)
+        self.assertEqual({call: cfg['fwd_balance_pn'] for call, cfg in new['fwd_bbs_cfg'].items()},
+                         {'MD2BBS': True, 'MD3BBS': False, 'MD4BBS': False})
+        self.assertEqual(new['fwd_balance_fail_h'], 12)          # a time, no switch: taken from the file
+
     def test_dama_switches_only_locally(self):
         # KOORDINATION>PLAN-PROTOKOLL (DAMA): an import never makes PoPT a DAMA master or slave
         old = {0: {'parm_dama_master': True, 'parm_dama_slave_mode': 'off'},
