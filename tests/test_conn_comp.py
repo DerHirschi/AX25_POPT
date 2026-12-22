@@ -95,6 +95,21 @@ class TestSp(unittest.TestCase):
         b.comp.rx(b'//COMP 1\r')
         self.assertIsNone(b.comp.active())
 
+    def test_any_error_of_the_setting_is_fail_closed(self):
+        """ DEV-Security: also RuntimeError/OSError from load_ft_cfg or the UserDB; the frame still gets through """
+        from ax25.ax25_comp import conn_comp
+        for err in (RuntimeError, OSError, KeyError):
+            conn_comp.COMP_LOG_THROTTLE.reset()
+
+            def broken():
+                raise err('settings gone')
+            b = Station()
+            b.comp._peer_allowed = broken
+            with self.assertLogs('PoPT', 'ERROR'):
+                self.assertEqual(b.comp.rx(b'//COMP 1\r'), b'//COMP 1\r')
+            self.assertIsNone(b.comp.active())
+            self.assertEqual(b.comp.rx(b'Hallo\r'), b'Hallo\r')
+
 
 class TestPeerWithoutComp(unittest.TestCase):
     """ MUSS 2: a peer without COMP gets no packed byte """
@@ -155,6 +170,17 @@ class TestTop(unittest.TestCase):
 
 
 class TestSettings(unittest.TestCase):
+
+    def test_family_default_survives_any_error(self):
+        """ DEV-Security: building a connection never fails on the setting; then SP """
+        from unittest import mock
+        from ax25.ax25_comp import conn_comp
+        conn_comp.COMP_LOG_THROTTLE.reset()
+        with mock.patch.object(conn_comp, '_ft_cfg', side_effect=RuntimeError('cfg gone')), \
+                self.assertLogs('PoPT', 'ERROR'):
+            self.assertEqual(conn_comp.default_family(), 'sp')
+        with mock.patch.object(conn_comp, '_ft_cfg', return_value={'comp_family': 'top'}):
+            self.assertEqual(conn_comp.default_family(), 'top')
 
     def test_cfg_defaults(self):
         cfg = getNew_ft_cfg()

@@ -13,12 +13,17 @@ for while none is active; the one that switches on first wins. Local switching: 
 Peer requests (allow_peer): global ft_cfg 'comp_allow_peer' (default on), per station the UserDB field
 'comp_peer' ('on' / 'off' / '' = global). Switching off by the peer always acts.
 """
+import logging
 from collections import deque
+
+from cfg.log_helpers import Throttle, log_throttled
+from cfg.logger_config import logger
 
 from ax25.ax25_comp.comp_link import CompLink, FAMILY_SP, FAMILY_TOP, FAMILIES, limit_paclen
 from ax25.ax25_comp.huff_comp import TOP_PACLEN_MIN
 
 PEER_ON, PEER_OFF, PEER_GLOBAL = 'on', 'off', ''
+COMP_LOG_THROTTLE = Throttle()      # errors reading the settings, per place and kind
 _PLAIN_OVERHEAD = {FAMILY_SP: 1, FAMILY_TOP: 3}     # raw form: SP 0xFF, TOP 9F E4 + length byte
 
 
@@ -37,6 +42,11 @@ def _ft_cfg() -> dict:
     return load_ft_cfg()
 
 
+def _log_error(where: str, ex: Exception):
+    log_throttled(logger, logging.ERROR, ('comp', where, type(ex).__name__),
+                  f'COMP: settings not readable ({where}): {type(ex).__name__}: {ex}', throttle=COMP_LOG_THROTTLE)
+
+
 def station_allows(user_db_ent) -> bool:
     """ allow_peer() with the current settings, for one connection """
     return allow_peer(_ft_cfg(), user_db_ent)
@@ -46,7 +56,8 @@ def default_family() -> str:
     """ the family for COMP without a name (ft_cfg comp_family) """
     try:
         family = _ft_cfg().get('comp_family', FAMILY_SP)
-    except (AttributeError, KeyError, TypeError, ValueError):
+    except Exception as ex:     # the connection is built in any case (DEV-Security): SP
+        _log_error('family', ex)
         return FAMILY_SP
     return family if family in FAMILIES else FAMILY_SP
 
@@ -175,8 +186,9 @@ class ConnComp:
     def _allowed(self) -> bool:
         try:
             return bool(self._peer_allowed())
-        except (AttributeError, TypeError, ValueError):
-            return False                            # a broken setting: fail-closed
+        except Exception as ex:     # a broken setting or UserDB: fail-closed, the frame still goes on (B-0318)
+            _log_error('allow_peer', ex)
+            return False
 
     def _queue(self, family: str, outs):
         for out in outs:

@@ -30,7 +30,10 @@ protection is the hardened decoder. Switching off by the peer ('//COMP 0', '//CO
 '#HUF:0#', '#HUF:NO#') always acts. Without allow_peer the
 request is only noted (peer_can, error) for the GUI.
 
-Received control lines are evaluated after unpacking; a switch acts from the next frame on.
+Received control lines are evaluated after unpacking; a switch acts from the next frame on. Only a frame that
+is the control line itself counts (COMP-T1): the line starts at the start of a frame (CR/LF before it allowed)
+and nothing but CR/LF follows its end in that frame; it may run over several frames. A line quoted in a mail,
+a forward or after other text in the same frame never switches (LineScanner).
 """
 import re
 import time
@@ -88,6 +91,34 @@ def _line(family: str, word: str) -> bytes:
     return b'\r#HUF:' + word.encode() + b'#\r'
 
 
+class LineScanner:
+    """ the control line candidates of a received text stream: whole lines that are a frame of their own (CR/LF
+        around them allowed), also when they come split over frames. The buffer keeps at most LINE_MAX + 1 bytes. """
+
+    def __init__(self):
+        self._buf = b''         # start of the current line (for lines split over frames)
+        self._ok = False        # the current line started at the start of a frame
+
+    def feed(self, data: bytes) -> list:
+        lines = []
+        data = bytes(data)
+        pos = 0
+        before = False          # this frame had text of its own before the current line
+        for part in re.split(rb'(\r|\n)', data):
+            pos += len(part)
+            if part in (b'\r', b'\n'):
+                if self._buf:
+                    if self._ok and not data[pos:].strip(b'\r\n'):
+                        lines.append(self._buf)
+                    self._buf = b''
+            elif part:
+                if not self._buf:
+                    self._ok = not before
+                before = True
+                self._buf = (self._buf + part)[:LINE_MAX + 1]
+        return lines
+
+
 class CompLink:
     """ compression state of one connection """
 
@@ -107,7 +138,7 @@ class CompLink:
         self._since = 0.0
         self._stray = None          # TOP after a collision: ('on'|'off', until)
         self._clock = clock
-        self._buf = b''             # start of the current received line (for lines split over frames)
+        self._lines = LineScanner()
         self._decoder = huff_comp.TopDecoder()
 
     # -- local commands
@@ -221,12 +252,8 @@ class CompLink:
     def feed(self, data: bytes) -> list:
         """ looks for the control lines in the received (unpacked) text; returns the lines to send as an answer """
         out = []
-        for part in re.split(rb'(\r|\n)', bytes(data)):
-            if part in (b'\r', b'\n'):
-                out += self._control(self._buf)
-                self._buf = b''
-            elif part:
-                self._buf = (self._buf + part)[:LINE_MAX + 1]
+        for line in self._lines.feed(data):
+            out += self._control(line)
         return out
 
     def _control(self, line: bytes) -> list:
@@ -387,7 +414,7 @@ class SpMonitor:
 
     def __init__(self, modulo: int = 8):
         self.on = False
-        self._buf = b''
+        self._lines = LineScanner()
         self._seq = _Seq(modulo)
 
     def feed(self, frame: bytes, ns=None):
@@ -396,16 +423,12 @@ class SpMonitor:
             return None
         frame = bytes(frame)
         text = huff_comp.sp_unpack(frame) if self.on else None
-        for part in re.split(rb'(\r|\n)', frame if text is None else text):
-            if part in (b'\r', b'\n'):
-                m = _SP_RE.fullmatch(self._buf.strip(b' \t'))
-                self._buf = b''
-                if m and m.group(1).upper() in (b'1', b'ON') and text is None:
-                    self.on = True
-                elif m and m.group(1).upper() in (b'0', b'OFF'):
-                    self.on = False
-            elif part:
-                self._buf = (self._buf + part)[:LINE_MAX + 1]
+        for line in self._lines.feed(frame if text is None else text):
+            m = _SP_RE.fullmatch(line.strip(b' \t'))
+            if m and m.group(1).upper() in (b'1', b'ON') and text is None:
+                self.on = True
+            elif m and m.group(1).upper() in (b'0', b'OFF'):
+                self.on = False
         return text
 
 
@@ -417,7 +440,7 @@ class TopMonitor:
     def __init__(self, modulo: int = 8):
         self.on = False
         self._dec = huff_comp.TopDecoder()
-        self._buf = b''
+        self._lines = LineScanner()
         self._seq = _Seq(modulo)
 
     def feed(self, frame: bytes, ns=None):
@@ -429,15 +452,11 @@ class TopMonitor:
             self.on = False
         frame = bytes(frame)
         text = self._dec.feed(frame) if self.on else None
-        for part in re.split(rb'(\r|\n)', frame if text is None else text):
-            if part in (b'\r', b'\n'):
-                m = _TOP_RE.fullmatch(self._buf.strip(b' \t'))
-                self._buf = b''
-                if m and m.group(1) in (b'ON', b'1') and not self.on:
-                    self.on = True
-                    self._dec.reset()
-                elif m and m.group(1) in (b'OFF', b'0', b'NO'):
-                    self.on = False
-            elif part:
-                self._buf = (self._buf + part)[:LINE_MAX + 1]
+        for line in self._lines.feed(frame if text is None else text):
+            m = _TOP_RE.fullmatch(line.strip(b' \t'))
+            if m and m.group(1) in (b'ON', b'1') and not self.on:
+                self.on = True
+                self._dec.reset()
+            elif m and m.group(1) in (b'OFF', b'0', b'NO'):
+                self.on = False
         return text

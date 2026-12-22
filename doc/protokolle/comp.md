@@ -90,8 +90,11 @@ Example `eee` → `49 55 62`.
 | switch off | `//COMP 0` CR | packed | sender: both off after it; receiver: unpacks it, then both off |
 | before disconnect | `//COMP 0` CR | packed | as switch off |
 
-The line is recognised at the start of a line after unpacking, case does not matter, blanks between word
-and argument. `//COMP ON` / `//COMP OFF` from the peer are remote commands: PoPT then does the steps above
+The line is recognised after unpacking, case does not matter, blanks between word and argument. Only a frame
+that is the control line itself counts (COMP-T1): the line starts at the start of a frame (CR/LF before it
+allowed, e.g. ending a prompt of the frame before) and nothing but CR/LF follows it in that frame; it may run
+over several frames. A line quoted in a mail, a forward header or after other text in the same frame never
+switches. The same holds for the TOP lines (3.2) and for the monitor (9). `//COMP ON` / `//COMP OFF` from the peer are remote commands: PoPT then does the steps above
 itself. `//COMP 1` while on, or `//COMP 0` while off, does nothing; an answer is not expected and does no
 harm (other SP family programs may send one).
 

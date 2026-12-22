@@ -272,7 +272,8 @@ class TestTop(unittest.TestCase):
     def test_split_over_frames(self):
         _, b, _ = pair(FAMILY_TOP)
         out = []
-        for piece in (b'Hallo\r#H', b'UF:', b'ON', b'#', b'\r'):
+        out += b.feed(b'Hallo\r')
+        for piece in (b'\r#H', b'UF:', b'ON', b'#', b'\r'):        # the line from the start of a frame on
             out += b.feed(piece)
         self.assertEqual(out, [Out(b'\r#HUF:1#\r', False)])
         self.assertEqual(b.state(), 'on')
@@ -336,12 +337,46 @@ class TestWithoutCodec(unittest.TestCase):
             CompLink('lzw')
 
 
+class TestControlLineAlone(unittest.TestCase):
+    """ COMP-T1: only a frame that is the control line itself counts """
+
+    def test_inside_text_never(self):
+        for family, line in ((FAMILY_SP, b'//COMP 1'), (FAMILY_TOP, b'#HUF:ON#')):
+            for frame in (b'Hallo MD2ABC,\r' + line + b'\rmehr Text\r', b'R:261222/0512Z @:MD1BBS\r' + line + b'\r',
+                          line + b'\rText danach\r', b'Text davor\r' + line + b'\r'):
+                a = CompLink(family)
+                self.assertEqual(a.receive(frame), (frame, []), (family, frame))
+                self.assertFalse(a.tx or a.rx or a.peer_can, (family, frame))
+
+    def test_alone_counts(self):
+        for family, frames in ((FAMILY_SP, [b'//COMP 1\r']), (FAMILY_SP, [b'\r\n//COMP 1\r\n']),
+                               (FAMILY_TOP, [b'\r#HUF:ON#\r']), (FAMILY_TOP, [b'#HUF:ON#\r']),
+                               (FAMILY_TOP, [b'\r#HU', b'F:O', b'N#\r'])):
+            a = CompLink(family)
+            for frame in frames:
+                a.receive(frame)
+            self.assertTrue(a.rx, (family, frames))
+
+    def test_after_a_prompt_without_cr(self):
+        """ the CR before the line ends the previous line (a prompt): the line still counts """
+        a = CompLink(FAMILY_TOP)
+        a.receive(b'MD1ABC>')
+        a.receive(b'\r#HUF:ON#\r')
+        self.assertTrue(a.rx)
+
+    def test_continued_text_never(self):
+        a = CompLink(FAMILY_SP)
+        a.receive(b'Zeile ohne Ende ')
+        a.receive(b'//COMP 1\r')
+        self.assertFalse(a.rx)
+
+
 class TestFeedLimits(unittest.TestCase):
 
     def test_long_input_keeps_little(self):
         a = CompLink(FAMILY_SP, allow_peer=True)
         a.feed(b'x' * 100000)
-        self.assertLessEqual(len(a._buf), LINE_MAX + 1)
+        self.assertLessEqual(len(a._lines._buf), LINE_MAX + 1)
         a.feed(b'\r//COMP 1\r')
         self.assertEqual(a.state(), 'on')
 
