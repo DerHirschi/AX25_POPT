@@ -27,6 +27,7 @@ from core.conn_hist_worker import start_conn_hist_worker
 from ax25.ax25_l3.peer_params import (EXIT_FLUSH_S, start_writer as start_peer_params_writer,
                                      stop_writer as stop_peer_params_writer)
 from UserDB.peer_params import close_peer_params
+from core.ui_port import JobRunner, TkAdapter, UiEvents
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -125,6 +126,9 @@ class PoPTCore(object):
     _autosave_thread = None     # thread 'Autosave' of the last background autosave (KOORDINATION>CORE-25)
     _start_block = False        # R44: started with --start-blocked without GUI and not released yet
     _start_wall = float('inf')  # time.time() of this start (release requests written before it are refused)
+    ui_events = None        # S1: core -> user interface events (core/ui_port); class default for tests (__new__)
+    ui_jobs = None          # S1: commands that run off the user interface's thread
+    _ui_tk_sub = None
 
     def __init__(self, gui_app=True, start_blocked=False):
         """
@@ -157,6 +161,9 @@ class PoPTCore(object):
 
     def _init_parts(self, gui_app, start_blocked):
         self._gui_app       = bool(gui_app)
+        # S1: the core never calls a user interface, it publishes (first: every part may publish from its init on)
+        self.ui_events      = UiEvents()
+        self.ui_jobs        = JobRunner(self.ui_events)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
         prune_logs_at_start(POPT_CFG.get_logging_cfg().get('retention_days'))
@@ -492,6 +499,8 @@ class PoPTCore(object):
         # before save_popt_data: its save_conn_hist does the last forced write itself
         if self._conn_hist_worker is not None:
             step('connection history', self._conn_hist_worker.stop, timeout=2.0)
+        if self.ui_jobs is not None:
+            step('ui jobs', self.ui_jobs.stop, timeout=2.0)
         if self._routing_engine is not None:
             step('routing', self._routing_engine.stop)
         if self._statistics is not None:
@@ -1137,6 +1146,7 @@ class PoPTCore(object):
         logger.info('PH: GUI set')
         if gui is not None:
             self._gui = gui
+            self._subscribe_tk(gui)
             self._security_load_to_monitor()
             # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
             # go to the monitor as system messages
@@ -1158,3 +1168,24 @@ class PoPTCore(object):
     def _show_cfg_notice(self, key: str, args: tuple):
         from fnc.str_fnc import get_strTab
         self.api.sysmsg_to_gui(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
+
+    def _subscribe_tk(self, gui):
+        """ S1: the Tk window collects the UI events. set_gui runs in the Tk thread and the core tasker runs
+        there too (gui_app=True): events published in it are delivered at once, the others in the next round """
+        events = self.ui_events
+        if events is None:
+            return
+        if self._ui_tk_sub is not None:
+            events.unsubscribe(self._ui_tk_sub)
+        self._ui_tk_sub = events.subscribe(TkAdapter(gui), name='tk')
+
+    def get_ui_events(self):
+        return self.ui_events
+
+    def ui_task(self):
+        """ Core tasker, every round: UI events from other threads to the subscribers of this thread
+        (the Tk window), then the short UI jobs """
+        if self.ui_events is not None:
+            self.ui_events.drain_owned()
+        if self.ui_jobs is not None:
+            self.ui_jobs.run_fast()

@@ -1,0 +1,87 @@
+"""
+TkAdapter: serves the methods of today's Tk main window (gui/guiMain) from UI events (S1).
+
+The adapter knows method names only, it imports nothing from gui/ and no toolkit. A method the window does not
+have is skipped (like the hasattr checks of the direct calls it replaces). Each S1 job moves its call sites to
+events; their kinds are mapped here, so the window keeps working unchanged until DEV-GUI collects the events
+itself (U8).
+"""
+from cfg.logger_config import logger
+
+# alarm name -> (method when on, method when off)
+ALARM_METHODS = {
+    'dx':        ('dx_alarm', 'reset_dx_alarm'),
+    'aprs_mail': ('set_aprsMail_alarm', 'reset_aprsMail_alarm'),
+    'pms_mail':  ('pmsMail_alarm', 'reset_pmsMail_alarm'),
+    'pms_fwd':   ('pmsFwd_alarm', 'reset_pmsFwd_alarm'),
+    'tracer':    ('tracer_alarm', 'reset_tracer_alarm'),
+    'diesel':    ('set_diesel', 'reset_diesel'),
+    'bell':      ('set_noty_bell', 'reset_noty_bell_alarm'),
+}
+
+# channel_changed 'what' -> method
+CHANNEL_METHODS = {
+    'status':  'ch_status_update',
+    'buttons': 'conn_btn_update',
+    'channel': 'on_channel_status_change',
+}
+
+
+class TkAdapter:
+
+    def __init__(self, gui):
+        self._gui = gui
+        self._unknown = set()
+
+    def __call__(self, kind: str, fields: dict):
+        fnc = getattr(self, '_ev_' + kind, None)
+        if fnc is None:
+            if kind not in self._unknown:
+                self._unknown.add(kind)
+                logger.warning(f"UI events: Tk adapter has no mapping for '{kind}', skipped")
+            return
+        fnc(fields)
+
+    def _call(self, method: str, *args, **kwargs):
+        fnc = getattr(self._gui, method, None)
+        if callable(fnc):
+            return fnc(*args, **kwargs)
+        return None
+
+    # ------------------------------------------------------------ kinds
+    def _ev_alarm(self, f: dict):
+        on_off = ALARM_METHODS.get(f.get('name'))
+        if on_off is None:
+            raise ValueError(f"unknown alarm {f.get('name')!r}")
+        if not f.get('on'):
+            self._call(on_off[1])
+        elif f.get('name') == 'bell':
+            self._call(on_off[0], f.get('ch_id'), f.get('text', ''))
+        else:
+            self._call(on_off[0])
+
+    def _ev_sysmsg(self, f: dict):
+        if f.get('target', 'monitor') == 'qso':
+            self._call('sysMsg_to_qso', data=f.get('text', ''), ch_index=f.get('ch_id'))
+        else:
+            self._call('sysMsg_to_monitor', f.get('text', ''))
+
+    def _ev_channel_changed(self, f: dict):
+        method = CHANNEL_METHODS.get(f.get('what'))
+        if method is None:
+            raise ValueError(f"unknown channel change {f.get('what')!r}")
+        self._call(method)
+
+    def _ev_livepath(self, f: dict):
+        if f.get('reset'):
+            self._call('resetHome_LivePath_plot', ch_id=f.get('ch_id'))
+        else:
+            self._call('add_LivePath_plot', node=f.get('node'), ch_id=f.get('ch_id'),
+                       port_id=f.get('port_id'), path=list(f.get('path') or ()))
+
+    def _ev_port_block_hit(self, f: dict):
+        self._call('set_port_block_warning')
+
+    def _ev_job_done(self, f: dict):
+        """ the Tk window has no job display: the caller of submit() learns the result from its own code """
+        return None

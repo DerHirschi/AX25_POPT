@@ -73,6 +73,16 @@ class CoreAPI:
         return reason
 
     # ===============================================
+    def submit(self, name: str, fnc, slow: bool = False) -> bool:
+        """ S1 thread rule 3: a command of a user interface as a job. Short (slow=False): next core tasker round;
+        long (DB, I/O, port reinit): worker thread. Never runs in the caller's thread; the result comes as UI event
+        job_done(name, ok, error). False: refused (same name still waiting, queue full, shutdown) """
+        jobs = getattr(self._popt_handler, 'ui_jobs', None)
+        if jobs is None:
+            return False
+        return jobs.submit(name, fnc, slow=slow)
+
+    # ===============================================
     def sysmsg_to_gui(self, msg: str = ''):
         #if self._gui and self.is_running:
         if hasattr(self._gui(), 'sysMsg_to_monitor'):

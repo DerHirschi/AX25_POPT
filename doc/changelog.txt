@@ -855,6 +855,11 @@ Neu:
 - Baken, ACHTUNG, geändertes Verhalten: Der Schalter „Bake“ im Hauptfenster schaltet jetzt auch die APRS-Baken
   (ein Schalter für alle eigenen Baken). Ist er aus, sendet auch keine APRS-Bake mehr; im Planer steht dann
   „Bakenschalter aus“. Ab Werk ist der Schalter an.
+- Kern (S1, Schritt U0): neue toolkit-freie Schnittstelle core/ui_port zwischen Kern und Oberfläche. Der Kern meldet
+  Bildschirmzustand künftig als Ereignis (Alarme, Systemmeldungen, Kanalzustand, LivePath, Port-Sperre), statt das
+  Tk-Fenster direkt aufzurufen; das Fenster holt die Ereignisse in seinem eigenen Thread ab. Lange Befehle einer
+  Oberfläche laufen über core_api.submit in einem Arbeiter-Thread. Noch keine sichtbare Änderung: die bisherigen
+  Aufrufe ziehen in den nächsten Schritten nach (Grundlage auch für Web und eine spätere App).
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine

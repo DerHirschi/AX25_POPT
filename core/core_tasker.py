@@ -198,6 +198,9 @@ class PoPTCoreTasker:
     # ===================================
     def _prio_task(self):
         """ 0.1 Sec (Mainloop Speed) """
+        ui_task = getattr(self._popt_handler, 'ui_task', None)
+        if ui_task is not None:
+            self._run_task(ui_task)                       # S1: UI events and short UI jobs, every round
         self._add_task_to_q(self._bbs().tasker)           # bbs.tasker-q
         self._add_task_to_q(self._sound().sound_tasker)   # tasker-q (Threads)
 
