@@ -252,7 +252,7 @@ class RemoteLockHintTest(unittest.TestCase):
 
 
 class RightsTabTest(unittest.TestCase):
-    """ the rights tab builds the section in the row of the PRP password (no extra height) and saves it """
+    """ the rights tab builds the section below the PRP password on the access page and saves it """
 
     def test_built_and_saved(self):
         from test_gui_ap9b_windows import _tk_root
@@ -262,7 +262,7 @@ class RightsTabTest(unittest.TestCase):
         gui = SimpleNamespace(style_name='default', current_ent=None, get_userDB=lambda: None)
         tab = tab_mod.GUI_PRP_Rights(root, gui)
         self.assertIsInstance(tab._sysweb_frame, tab_mod.SysWebAccessFrame)
-        self.assertEqual(tab._sysweb_frame.pack_info()['side'], 'left')     # beside the PRP password
+        self.assertEqual(tab._sysweb_frame.pack_info()['side'], 'top')      # below the PRP password (USERDB-37)
         tab._sysweb_frame = mock.Mock()
         tab._telnet_frame = mock.Mock()
         gui.current_ent = _client('MD1ABC')
@@ -276,7 +276,7 @@ class RightsTabTest(unittest.TestCase):
 
     def test_fits_the_user_db_window_in_every_language(self):
         """ fit rule: the 1060x615 user DB window gives the rights tab 871 x 456 px (measured in xvfb);
-        the System-Web section sits beside the PRP password and must not make the tab wider or much higher """
+        the access page stacks PRP, System-Web and Telnet (USERDB-37: side by side too wide with the vps fonts) """
         from test_gui_ap9b_windows import _tk_root
         import gui.UserDB.guiUserDB_rights as tab_mod
         root = _tk_root()
@@ -337,10 +337,10 @@ class RightsGridTest(unittest.TestCase):
         page_of = {str(page): pages.tab(page, 'text') for page in pages.tabs()}
         self.assertIn(page_of[str(tab._vars_wo['routing_sysop'][1].master)], functions)
         self.assertNotIn(page_of[str(tab._vars_wo['QUIT'][1].master)], functions)
-        notebook = tab._sysweb_frame.master.master.master             # access tab of the rights notebook
+        notebook = tab._sysweb_frame.master.master                    # access tab of the rights notebook
         self.assertIsInstance(notebook, ttk.Notebook)
         self.assertEqual(len(notebook.tabs()), 3)                     # without login, with login, access
-        self.assertIs(tab._telnet_frame.master, tab._sysweb_frame.master.master)
+        self.assertIs(tab._telnet_frame.master, tab._sysweb_frame.master)   # PRP, System-Web, Telnet stacked
 
     def test_function_rights_in_the_gui_language(self):
         """ like the level editor: the translated 'func_right_' text, not the German one of cli_const """

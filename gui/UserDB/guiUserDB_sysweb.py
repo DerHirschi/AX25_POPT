@@ -64,7 +64,7 @@ class SysWebAccessFrame(ttk.LabelFrame):
         self._role_var = tk.StringVar(self)
         self._dialog = None
 
-        # fit rule: one row beside the PRP password in the 1060 px user DB window - the role box needs no label
+        # fit rule: below the PRP password on the access page of the 1060 px user DB window - the role box needs no label
         # (its values say it, the tooltip explains)
         self._role_box = ttk.Combobox(self, textvariable=self._role_var, state='readonly', width=10,
                                       values=[text for _role, text in role_labels(self._get)])

@@ -113,28 +113,27 @@ class GUI_PRP_Rights(ttk.Frame):
         self._build_pages(wo_login_f, self._vars_wo, self._on_cmd_select_wo)
         self._build_pages(w_login_f, self._vars_w, self._on_cmd_select_w)
 
-        # === Zugangspasswort === (one row with the System-Web access: the window keeps its height)
+        # === Zugangspasswort === PRP, System-Web and Telnet one below the other: side by side the page was
+        # wider than the user DB window with wider fonts (vps, USERDB-37: up to 889 px of 871)
         access_f = ttk.Frame(cmd_tab)
         cmd_tab.add(access_f, text=self._getTabStr('rights_page_access'))
-        pw_row = ttk.Frame(access_f)
-        pw_row.pack(fill="x", pady=5, padx=5)
-        pw_frame = ttk.LabelFrame(pw_row, text=self._getTabStr('password_for_prp_login'))
-        pw_frame.pack(side="left", fill="y")
+        pw_frame = ttk.LabelFrame(access_f, text=self._getTabStr('password_for_prp_login'))
+        pw_frame.pack(fill="x", pady=(5, 0), padx=5)
 
-        ttk.Label(pw_frame, text="Passwort:").grid(row=0, column=0, sticky="w", padx=10, pady=8)
+        ttk.Label(pw_frame, text="Passwort:").grid(row=0, column=0, sticky="w", padx=10, pady=4)
         self.pw_entry = ttk.Entry(pw_frame, textvariable=self._pw_var, show="*", width=18)
-        self.pw_entry.grid(row=0, column=1, padx=10, pady=8)
+        self.pw_entry.grid(row=0, column=1, padx=10, pady=4)
 
         ttk.Checkbutton(pw_frame, text=self._getTabStr('show'), variable=self._show_pw_var,
                         command=self._toggle_pw).grid(row=0, column=2, padx=10)
 
         # === System-Web sysop role and password (KOORDINATION>RECHTE-18, DEV-Rechte) ===
-        self._sysweb_frame = SysWebAccessFrame(pw_row, self._user_db_gui)
-        self._sysweb_frame.pack(side="left", fill="both", expand=True, padx=(10, 0))
+        self._sysweb_frame = SysWebAccessFrame(access_f, self._user_db_gui)
+        self._sysweb_frame.pack(fill="x", pady=(5, 0), padx=5)
 
         # === Telnet-Zugang (T4.2) ===
         self._telnet_frame = TelnetAccessFrame(access_f, self._user_db_gui)
-        self._telnet_frame.pack(fill="x", pady=5, padx=5)
+        self._telnet_frame.pack(fill="x", pady=(5, 0), padx=5)
 
     # --- KOORDINATION>RECHTE-20: rights grid on pages (no scroll bar) ---
     PAGE_ROWS = 6           # check buttons per column (the height of the former scroll row)
