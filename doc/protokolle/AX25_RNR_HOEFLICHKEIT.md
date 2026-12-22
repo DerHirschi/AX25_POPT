@@ -26,6 +26,8 @@ damit die Gegenstation nicht auflegt. Danach schickt PoPT RR, und die Gegenstati
     Als Option (ab Werk aus) dürfen sie mitzählen.
 - **Eigenes Senden bleibt unberührt:** Die Höflichkeit hält nur die Gegenstation an, nie uns selbst. T1, N2
   und die TX-Bestätigung laufen weiter wie bisher.
+- **T3:** Während der Höflichkeit fragt PoPT nicht selbst nach (T3 wird auf den T3 der Gegenstation bzw. die
+  Höflichkeitsdauer hochgesetzt); danach gilt wieder der eigene Wert.
 - **RNR hat heute mehrere Nutzer** (Dateitransfer, Pipe, Digi, GUI-Knopf). Künftig sammelt die Verbindung alle
   Gründe; RNR gilt, solange mindestens ein Grund besteht. Die Höflichkeit ist nur ein Grund unter mehreren.
 - **Aus** unter DAMA, auf AXIP/TCP-Ports, im Vollduplex und ab Werk auf NET/ROM-Interlinks.
@@ -137,6 +139,23 @@ t=15   MD2XYZ>MD1ABC I ...          normal transfer
   reason never stops or restarts T1 while I frames of ours are outstanding.
 - **Our own RNR is lost:** the peer goes on sending; each I frame gets RNR again (above).
 - **The peer's RNR:** independent. Both busy is state 10 / 13 / 16, as today.
+
+### 3.4a Own T3 while the courtesy lasts (user request 2026-12-22, KOORDINATION>PLAN-PROTOKOLL-12)
+
+- T3 (inactive link timer) makes us poll an idle link (RR/RNR P command). While we hold the peer with RNR the
+  link looks idle to us, and every T3 poll would add a poll and its final to the busy channel. The peer polls
+  us anyway (its T1 against our busy state), so the link is checked without our T3.
+- Rule: when the reason `courtesy` is set, our T3 uses `T3_eff = max(own T3, peer T3, rnr_courtesy_max_s +
+  rnr_courtesy_rr_min_s)`:
+  - peer T3 from the passive estimate (AX25_GEGENSTATION_PARAMETER.md), only with confidence "usable" or better;
+    otherwise left out;
+  - a running T3 is not shortened: its end becomes `max(current end, now + T3_eff)`.
+- So no T3 poll of ours falls into a courtesy period. When the reason `courtesy` is removed, T3 goes back to the
+  own value: it is restarted with the own T3 from that moment (never earlier than the courtesy end).
+- Only T3. T1, N2, T2 and the T1 hold of the TX confirmation stay as they are (3.4).
+- A frame of the peer restarts T3 as today; the peer's polls during the courtesy therefore keep T3 from running
+  out anyway. The rule matters when the peer does not poll (it has nothing to send any more).
+- Other busy reasons (`ft`, `app`, `digi`, `user`) keep today's T3 handling.
 
 ### 3.5 End of the link
 
@@ -296,6 +315,8 @@ Unit tests (DEV-AX25):
 11. Settings: defaults, range clipping, broken values, `max_s` 0 = off, old configuration.
 12. `rnr_courtesy_own`: off → frames of an own other link do not count; on → they count; frames of this link
     never count.
+13. T3 during the courtesy: no own T3 poll within a courtesy period (with and without a peer T3 estimate); after
+    the end T3 runs with the own value from the end; a running T3 is never shortened.
 
 Radio model (DEV-Testwache, §6.2 method of TX_BESTAETIGUNG: 36 seeds, paired):
 

@@ -1,0 +1,238 @@
+# AX.25 parameters of the peer, estimated passively
+
+| | |
+|---|---|
+| Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-12, user request 2026-12-22). Not built yet: DEV-AX25 (measuring in the core), DEV-UserDB/DEV-DB (storage), DEV-GUI (display, later) |
+| Version | nothing on the wire: PoPT only listens. Stored record version 1 (section 2). Document 2026-12-22, code base `integration/2026-12-22-r42` 7267b406 |
+| Owner | DEV-Plan-Protokoll (specification), DEV-AX25 (estimators), DEV-UserDB/DEV-DB (store) |
+| Code (planned) | `ax25/ax25_l3/` new module `peer_params.py` (estimators, no Tk, O(1) per frame), hooks in `ax25Connection.py` (RX and TX of the link), the store in the UserDB or its own table (DEV-UserDB/DEV-DB). Uses what exists: `ax25_l2/ax25dec_enc.py` (`dama_hint`, modulo-128 bit of the source SSID), `ax25_l2/ax25_xid.py` (`decode_xid_info`), `cli/cliStationIdent.py` (station ID, BBS SID) |
+| Layer | AX.25 L2, connected mode; observation only |
+| Tests (planned) | unit tests DEV-AX25 with recorded frame sequences and a virtual clock; radio model DEV-Testwache: estimates against the known parameters of model peers (section 10) |
+
+Example values: MD1ABC (own station), MD2XYZ (peer), MD5DIG (digipeater).
+
+## Kurzfassung (Deutsch)
+
+PoPT schätzt die AX.25-Parameter einer Gegenstation, indem es nur mithört. Es sendet dafür keinen einzigen
+zusätzlichen Rahmen. Geschätzt werden:
+
+- T1 (FRACK) aus dem Abstand der Wiederholungen bzw. Abfragen der Gegenstation;
+- die Antwortzeit (T2 samt TXDelay);
+- T3 aus dem Abstand ihrer Leerlauf-Abfragen;
+- N2, nur wenn ein Abbruch beobachtet wird;
+- MaxFrame und Paclen als beobachtete Untergrenzen (höchste Zahl offener I-Rahmen, größtes I-Feld);
+- Modulo 8/128, DAMA und die Software-Kennung.
+
+Jeder Wert wird je Rufzeichen und Port-Art gespeichert, mit Zahl der Beobachtungen, Streuung und Zeitstempel.
+Daraus folgt ein Vertrauensmaß: unbekannt, schwach, brauchbar oder sicher. Hat die Gegenstation per XID
+Parameter genannt, gelten diese.
+
+Genutzt wird das zuerst für die RNR-Höflichkeit (T3), später für die Anzeige in der Stationsinfo und als
+Vorschlag für eigene Parameter. Eigene Parameter ändern sich nie automatisch ohne eigenen Schalter.
+
+Die Messung ist ungenau: Der Kanal, CSMA, Digipeater und die TXDelay verfälschen jeden Abstand. Die Spec legt
+deshalb fest, welche Beobachtungen zählen und welche verworfen werden.
+
+## 1. Purpose
+
+- Know how a peer behaves without asking it: no test frames, no XID of our own, no extra air time.
+- First use: the RNR courtesy sets our T3 to the peer's T3 while it holds the peer (AX25_RNR_HOEFLICHKEIT.md
+  3.4a).
+- Later: station info in the GUI; a suggestion for our own parameters on that link (only shown, applied only
+  with a switch, section 6).
+- Not a goal: exact values. A good order of magnitude with an honest confidence is enough.
+
+## 2. Stored record
+
+One record per **peer call with SSID** and **port kind** (radio, AXIP/TCP), because one station often runs
+different settings on radio and on AXIP. Port kind as in the routing (`engine.port_typ`: AXIP and KISS over
+TCP = IP, everything else = radio).
+
+| Field | Unit | Meaning |
+|---|---|---|
+| `ver` | – | record version, 1 |
+| `call`, `port_kind` | – | key |
+| `first_seen`, `last_seen` | Unix s | first and last observation of any field |
+| `links` | count | links of ours with this peer that fed the record |
+| per parameter `t1`, `resp`, `t3`, `n2` | s (n2: count) | `med` (median of the kept samples), `lo`, `hi` (10 % and 90 % of them), `n` (samples), `last` (Unix s) |
+| `t1_adaptive` | bool | the T1 samples spread widely and follow the round trip time (section 3.1) |
+| `maxframe_min`, `paclen_min` | count, bytes | highest value seen (lower bound, never an upper one) |
+| `modulo` | 8 / 128 | from SABM/SABME (or the 0x40 bit of the source SSID) |
+| `dama` | bool / unknown | `dama_hint` of frames of the peer |
+| `xid` | dict or empty | the values the peer sent in an XID (they win over every estimate) |
+| `sw` | text ≤ 40 | software from its station ID `{…}`, BBS SID `[…]` or a known banner |
+
+- Kept samples per parameter: the last 32 (ring). Median and percentiles over these.
+- No field holds frame contents, texts of the QSO or position data.
+
+## 3. Estimators
+
+Time base: the receive time of a frame is the moment PoPT gets it from the TNC (end of the frame on the air
+plus the TNC's delay). The send time of our frame is the TX confirmation of `parm_tx_confirm` 'ptt' when it is
+on, else the moment the frame was given to the TNC (then queue time is in it: such samples are marked and
+count half, section 4).
+
+General rules for every time sample:
+
+- **Direct links only** for timers: no digipeater in the path. Via digipeaters every repeat adds the digi's
+  queue, its TXDelay and its CSMA wait; such samples are not kept (they still count for `maxframe_min`,
+  `paclen_min`, `modulo`, `sw`).
+- **Busy channel:** a sample is dropped when a third station was heard between the two frames that make it
+  (its CSMA wait is in the interval).
+- **Our own sending:** a sample is dropped when we sent anything between the two frames that make it, except
+  the frame the sample is about.
+- **Plausible range** per parameter (section 3.7). Outside: dropped and counted as `rejected`.
+
+### 3.1 T1 (FRACK)
+
+Observable when the peer repeats because it got no answer from us:
+
+- **a) Poll of a busy station.** While we are busy (RNR, any reason) the peer polls us every T1 (AX.25 2.0
+  2.4.4.2.2, 2.2 timer recovery). Sample = time between two consecutive polls of the peer (RR/RNR/I with P,
+  command), both answered by us with RNR F. This is the best source; the RNR courtesy produces it.
+- **b) Repeat after a lost answer.** The peer repeats an I frame (same N(S)) or polls (RR P) while we did not
+  answer the first one (we did not receive it: then we cannot measure; or our answer was lost: we sent it,
+  so rule "our own sending" drops it). Usable only when we deliberately did not answer: case a.
+- **c) Link setup.** Repeated SABM/SABME of the peer to us without our UA in between (we were not ready or the
+  UA was lost): time between two SABM.
+
+Many stations adapt T1 to the round trip time (TNN, PoPT, BPQ): the samples then follow the link's RTT.
+`t1_adaptive` is set when `hi / lo > 2` over at least 8 samples. Then the median describes the T1 on this
+path at its usual load, not a fixed setting.
+
+### 3.2 Response time (T2 with the TNC delay)
+
+- Sample = time from the end of our I frame **without P** (TX confirmation 'ptt' on: exact; else marked) to
+  the first frame of the peer that acknowledges it (RR, RNR, REJ or I with that N(R)).
+- This is the peer's T2 plus its TXDelay plus its DCD wait plus our receive delay. It is stored as `resp`, not
+  called T2.
+- Frames with P are not used: they get an immediate answer, not T2.
+
+### 3.3 T3 (inactive link)
+
+- Sample = time from the last frame on this link (of either side) to a poll of the peer (RR or RNR command with
+  P) while nothing of the peer was outstanding (its last I frame acknowledged by us) and nothing of ours was
+  outstanding.
+- Many stations restart T3 on every frame they send or receive; others only on received frames. The rule
+  "last frame of either side" is the lower bound of the two. Samples from a link where we sent the last frame
+  and the peer received it are kept; they are corrected by nothing.
+- PoPT's own courtesy (3.4a of the RNR spec) uses only `med` and only with confidence "usable" or better.
+
+### 3.4 N2
+
+- Only when the peer gives up: it sends DISC or DM or starts a link reset (SABM) after k polls without our
+  final. Sample = k (number of its polls since its last frame that got our final).
+- Rare by nature; most records will have none. Never inferred from a link that just went quiet.
+
+### 3.5 MaxFrame, Paclen
+
+- `maxframe_min` = highest number of I frames of the peer outstanding at one moment: N(S) of its newest I frame
+  minus our last N(R) sent, plus one (modulo 8 or 128).
+- `paclen_min` = largest info field of an I frame of the peer.
+- Both are lower bounds: a peer with little to send never shows its maxima. The display says "at least".
+
+### 3.6 Modulo, DAMA, software, XID
+
+- Modulo 128 when the peer sent SABME or its source SSID has the 0x40 bit cleared (PE1CHL); else 8 once a link
+  in modulo 8 was seen.
+- DAMA: `dama_hint` (0x20 bit of the source SSID cleared) in frames of the peer.
+- Software: the first station ID or SID line of the peer (`{…}` or `[…$]`, as `cliStationIdent` parses it),
+  otherwise a known banner text (TNN, BPQ, FBB, OpenBCM) of its first lines. At most 40 characters, no other
+  text of the QSO is kept.
+- XID: when the peer sends XID (command or response), its decoded parameters go into `xid` and win over every
+  estimate of the same parameter; the estimate is kept for comparison.
+
+### 3.7 Plausible ranges
+
+| Parameter | Kept if |
+|---|---|
+| `t1` | 0.5–300 s |
+| `resp` | 0–30 s |
+| `t3` | 10–3600 s |
+| `n2` | 1–50 |
+| `paclen_min` | 1–4096 bytes |
+| `maxframe_min` | 1–7 (modulo 8), 1–127 (modulo 128) |
+
+## 4. Confidence
+
+Per parameter:
+
+| Level | Condition |
+|---|---|
+| unknown | no kept sample |
+| weak | 1–2 samples, or all samples marked "queue time in it" |
+| usable | at least 3 samples from at least 2 links, `hi / lo` ≤ 3 |
+| sure | at least 8 samples from at least 3 links, `hi / lo` ≤ 1.5, or a value from XID |
+
+- Marked samples (no TX confirmation) count half for `n`.
+- Ageing: a parameter whose `last` is older than 180 days falls one level (sure → usable → weak). The peer
+  may have changed its settings.
+- A new sample far outside the kept ones (below `lo / 2` or above `hi × 2`) after the level "usable": the
+  record keeps it, and the level is recomputed. No special case; the median follows over 32 samples.
+
+## 5. States, timing, cost
+
+- Measuring runs in the port thread with the link: O(1) per frame (compare, store a time stamp, at most one
+  sample). No Tk, no disk access per frame.
+- The link keeps its samples in memory and writes them into the record once when the link ends, and at most
+  every 10 min on a long link.
+- The record store is written by the UserDB/DB owner's normal write path, never from the port thread directly.
+- Off switch: setting `peer_params` (default on: it costs nothing on the air). Off: no samples, records stay
+  and can be deleted in the station info.
+
+## 6. Use
+
+| User | What | Rule |
+|---|---|---|
+| RNR courtesy | peer `t3.med` | only with confidence usable or better (AX25_RNR_HOEFLICHKEIT.md 3.4a) |
+| Station info (GUI, node CLI) | all fields with confidence and "at least" for lower bounds | DEV-GUI, later |
+| Own parameters | a suggestion on the link: e.g. "peer T1 ≈ 4 s, adaptive; peer Paclen ≥ 236" | shown only. Applied only with the switch `peer_params_apply` (default off), only to this link, only within our own ranges (PORT_LIMITS), never N2 below 3, never T3 below our T1 × 2 |
+
+## 7. Errors, edge cases, limits
+
+- **Digipeated links:** no timer samples (3, general rules). The record still gets bounds and identifiers.
+- **Several links to the same peer** at once (other SSIDs of ours, other ports): each feeds the record of its
+  port kind; the record is merged at write time (samples appended, ring of 32).
+- **Peer behind a node** (we are connected to MD2XYZ via a NET/ROM node): we see the node's L2, not the
+  station's. The record is keyed by the L2 peer call, which is then the node; the end station gets nothing.
+- **Our own PoPT stations:** measured like any other.
+- **Clock jumps** (system time set): samples use the monotonic clock; `first_seen`/`last_seen` use wall time.
+- **Unknown or broken record version:** ignored and rebuilt.
+- **Store full:** records are evicted by `last_seen`, oldest first; limit set by DEV-DB (proposal 5000 records).
+
+## 8. Security and privacy
+
+- Only what the peer sent on the air to us: no new data source. Nothing is sent anywhere; the record is local.
+- The record is user data (`data/`): never in commits, test fixtures use example calls only.
+- A peer can mislead the estimate by behaving oddly. The worst effect is bounded: the courtesy T3 (bounded by
+  section 3.7 and only upwards, never below our own T3) and a suggestion that needs a switch to apply.
+- No remote access to the records in R43. A later PRP admin read would use the existing admin rights.
+
+## 9. Compatibility
+
+- Nothing on the wire changes. Works with every AX.25 peer.
+- XID (AX.25 2.2) is only read when the peer sends it; PoPT does not start an XID for this.
+
+## 10. Tests
+
+Unit tests (DEV-AX25), recorded frame sequences with a virtual clock:
+
+1. Busy polls (3.1 a): peer polls every 4 s against our RNR → `t1.med` 4 s, `n` grows; a third station heard
+   between two polls → that sample dropped.
+2. Adaptive T1: samples 2, 3, 6, 9 s over 8 links → `t1_adaptive` set.
+3. Response time with 'ptt' and without (marked, half weight).
+4. T3: idle link, peer polls after 180 s → `t3.med` 180; with our frame in between → dropped.
+5. N2: peer gives up after 10 polls → `n2` 10; link that just goes quiet → no sample.
+6. MaxFrame and Paclen bounds, modulo 8 and 128 wrap.
+7. Modulo, DAMA hint, software from `{PoPT-…}`, `[FBB-…$]`, TNN banner; QSO text is not stored.
+8. XID values win over estimates.
+9. Digipeated link: no timer samples, bounds kept.
+10. Confidence levels and ageing; plausible ranges.
+11. Cost: one frame handled in O(1), no disk write per frame; write at link end.
+
+Radio model (DEV-Testwache): model peers with known T1 (fixed and adaptive), T2, T3, N2, MaxFrame and Paclen,
+on a quiet and a busy channel, direct and via one digipeater. Pass when the median is within ±20 % (T1 fixed,
+T3), ±50 % (response time, adaptive T1), the bounds are never above the true value and nothing is estimated via
+the digipeater.
+
+No merge without this specification and the tests.
