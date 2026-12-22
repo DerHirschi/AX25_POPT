@@ -12,6 +12,9 @@ TOP, TX and RX apart; the lines <CR>#HUF:..#<CR> may come split over frames:
     #HUF:OFF# sent packed, our TX off at once; the peer answers #HUF:0# (packed), then TX and RX off
     #HUF:0#   the receiver's RX off (accepted always)
     #HUF:NO#  before a disconnect: both sides off at once, no answer
+    Both send #HUF:ON# (or #HUF:OFF#) at the same moment: each takes the other's line as the answer and sends
+    none (else a plain #HUF:1# would meet an RX that is already on). The answer to our own request is taken
+    without allow_peer.
 
 Requests of the peer ('//COMP 1', '//COMP ON/OFF', '#HUF:ON/1/OFF/NO#') act only when allow_peer is set (the
 station may switch our compression; like remote commands). Switching off by the peer and '#HUF:0#' always act:
@@ -230,6 +233,16 @@ class CompLink:
             if self.pending == 'off':
                 self.pending = ''
             return []
+        if self.pending == 'on' and word in (b'1', b'ON'):
+            # the answer to our #HUF:ON#, or the peer switched on at the same moment: then its plain #HUF:1#
+            # would meet our RX already on (Testwache COMP-H1), so no answer; our own request needs no allow_peer
+            self._set(self.tx, True)
+            self.pending = ''
+            return []
+        if self.pending == 'off' and word == b'OFF':
+            self._set(False, False)                         # both switched off at the same moment: no answer
+            self.pending = ''
+            return []
         if not self.rx and not self._peer_may():
             return []
         if word == b'ON':
@@ -239,8 +252,6 @@ class CompLink:
             return answer
         if word == b'1':
             self._set(self.tx, True)
-            if self.pending == 'on':
-                self.pending = ''
             return []
         if word == b'OFF':
             answer = [Out(_line(FAMILY_TOP, '0'), self.tx)]  # answered still compressed, then off

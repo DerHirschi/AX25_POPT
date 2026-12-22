@@ -142,6 +142,33 @@ class TestTop(unittest.TestCase):
         self.assertEqual(a.state(), 'off')
         self.assertEqual(talk(a, b'plain\r', b), b'plain\r')
 
+    def test_both_start_at_once(self):
+        # Testwache COMP-H1: no plain #HUF:1# may meet an RX that is already on
+        a, b, _ = pair(FAMILY_TOP)
+        ra, rb = a.start(), b.start()
+        self.assertEqual(deliver(a, ra, b)[1], [])
+        self.assertEqual(deliver(b, rb, a)[1], [])
+        self.assertEqual((a.state(), b.state()), ('on', 'on'))
+        text = b'Hallo MD2ABC\r' * 3
+        self.assertEqual(talk(a, text, b), text)
+        self.assertEqual(talk(b, text, a), text)
+
+    def test_both_stop_at_once(self):
+        a, b, _ = pair(FAMILY_TOP)
+        deliver(b, deliver(a, a.start(), b)[1], a)
+        ra, rb = a.stop(), b.stop()
+        self.assertEqual(deliver(a, ra, b)[1], [])
+        self.assertEqual(deliver(b, rb, a)[1], [])
+        self.assertEqual((a.state(), b.state()), ('off', 'off'))
+        self.assertEqual(talk(a, b'plain\r', b), b'plain\r')
+
+    def test_own_request_needs_no_permission(self):
+        a, b, _ = pair(FAMILY_TOP, allow=False)
+        b.allow_peer = True
+        deliver(b, deliver(a, a.start(), b)[1], a)
+        self.assertEqual((a.state(), b.state()), ('on', 'on'))
+        self.assertEqual(talk(b, b'Hallo\r', a), b'Hallo\r')
+
     def test_no_before_disconnect(self):
         a, b, _ = pair(FAMILY_TOP)
         deliver(b, deliver(a, a.start(), b)[1], a)
