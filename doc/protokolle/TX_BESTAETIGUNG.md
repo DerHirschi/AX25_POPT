@@ -148,6 +148,16 @@ fallback applies (section 5).
      - Disconnect or reset of the connection: no more questions after that.
    - Upper limit: the matcher's time limit (§5a, including at most 120 s foreign carrier) reliably delivers
      `none`. As a safeguard the connection additionally holds T1 at most `TX_HOLD_MAX_S` = 150 s per T1 start.
+   - Total cap per connection (R42, decision DEV-Plan-Protokoll PLAN-PROTOKOLL>AX25-37 b, built by DEV-AX25 in
+     409b2726): the held time is summed per connection since the other station was last heard (any frame of
+     the other station for this link; an acknowledgement that moves V(A) comes in such a frame). From
+     `TX_HOLD_TOTAL_S` = 300 s (2 × `TX_HOLD_MAX_S`) on, `t1_hold` holds no more until the other station is
+     heard again: T1 runs, N2 counts. The cap per T1 start stays. One INFO log line per connection when the
+     total cap applies. With a permanent carrier and a silent other station the connection gives up with N2 20
+     after about 590 s (before: about 3440 s). Whether the 300 s become a port parameter
+     (`parm_T1_hold_total`) is decided by the coordination (open).
+   - The matcher is unchanged by this: its time limit standing still during DCD is uncritical with the total
+     cap on the connection side.
    - n2, RTT and Karn stay unchanged while holding.
    - No own switch: it only applies with `parm_tx_confirm = 'ptt'`. Since R42 a NEW KISS port has `'ptt'`
      (§6), so for a new port with a new Dire Wolf instance it is on by factory default.
@@ -191,6 +201,12 @@ fallback applies (section 5).
     DEV-Plan-Protokoll). The conditions for this are met: DEV-AX25 has built in `on_frame_transmitted`, and the
     comparison run funk_cb_2212 shows no more double transmissions and T1 expiries with confirmation than
     without.
+  - Condition for comparison runs (§6.2, wording DEV-Plan-Protokoll and coordination, PLAN-PROTOKOLL>AX25-37 a):
+    over all variants together no more retransmissions and T1 expiries with confirmation than without, and in
+    no variant less throughput or incomplete runs (channel use plus throughput, not every single variant).
+    The measurement run r42 (d20aee7e, DEV-Testwache) meets it: in 5 of 6 variants clearly better; in
+    alle/zeitplan T1 expiries and polls go down, I retransmissions up about 25 %, within the scatter over 36
+    seeds (analysis AX-TXC1, closed in PLAN-PROTOKOLL>AX25-39; no T1 lower limit for `ptt` needed).
   - Implementation DEV-AX25 (294445e7): new KISS ports (KISSTCP, KISSSER) get `'ptt'` via
     `PORT_TYPE_DEFAULTS`. `getNew_port_cfg` has `'off'`. So an old configuration without the key gets `'off'`,
     and a stored value stays, also a stored `'off'`.
