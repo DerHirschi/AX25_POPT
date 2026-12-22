@@ -220,3 +220,22 @@ def aprs_map_tracks(aprs_main, ids, max_age_s=None, now=None) -> dict:
             tracks[ident] = [[int(ts), lat, lon] for ts, lat, lon in points]
     return {'enabled': True, 'tracks': tracks}
 
+
+TRACK_POINTS_MAX = 200
+
+
+def aprs_map_track(aprs_main, call, max_age_s=None, max_points=TRACK_POINTS_MAX, now=None) -> dict:
+    """ WEB>APRS-6: the track of one selected station/object for the web map; read only.
+        -> {'call': str, 'points': [(ts, lat, lon), ...] oldest first, 'truncated': bool}
+        Unknown call, no track or tracks off: empty list. max_points 1..200, the newest are kept. """
+    call = str(call or '').strip()[:16]
+    max_points = _clamp(max_points, (1, TRACK_POINTS_MAX), TRACK_POINTS_MAX)
+    store = getattr(aprs_main, 'tracks', None)
+    if not call or store is None or not getattr(store, 'enabled', False):
+        return {'call': call, 'points': [], 'truncated': False}
+    if max_age_s is not None:
+        max_age_s = _clamp(max_age_s, MAX_AGE_RANGE, MAX_AGE_RANGE[1])
+    points = store.track(call, max_age_s=max_age_s, now=now)
+    return {'call': call, 'points': [(int(ts), lat, lon) for ts, lat, lon in points[-max_points:]],
+            'truncated': len(points) > max_points}
+

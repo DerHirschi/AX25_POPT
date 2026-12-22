@@ -5,7 +5,7 @@
 import unittest
 from datetime import datetime
 
-from ax25aprs.aprs_map import TRACK_IDS_MAX, aprs_map_tracks
+from ax25aprs.aprs_map import TRACK_IDS_MAX, aprs_map_track, aprs_map_tracks
 from ax25aprs.aprs_track import TrackStore, track_limits, track_limits_from_text
 from tests.aprs_fakes import CfgStore, ais_cfg, aprs_cfg_patch, make_aprs_main
 
@@ -77,6 +77,24 @@ class TestMapTracks(unittest.TestCase):
         many = [f'MD{n}' for n in range(TRACK_IDS_MAX + 50)]
         self.assertEqual(aprs_map_tracks(main, many, now=clock.t)['tracks'], {})
 
+    def test_single_track(self):
+        clock = Clock()
+        main = type('M', (), {})()
+        main.tracks = TrackStore(points=300, age_s=86400, max_ids=10, clock=clock)
+        for i in range(250):
+            main.tracks.add('MD1ABC', clock.t - 1000 + i, 50.0 + i * 0.001, 8.0)
+        res = aprs_map_track(main, 'MD1ABC', now=clock.t)
+        self.assertEqual((res['call'], len(res['points']), res['truncated']), ('MD1ABC', 200, True))
+        self.assertEqual(res['points'][-1], (int(clock.t - 1000 + 249), 50.249, 8.0))      # newest kept
+        self.assertLess(res['points'][0][0], res['points'][-1][0])                         # oldest first
+        res = aprs_map_track(main, 'MD1ABC', max_points=999, now=clock.t)
+        self.assertEqual(len(res['points']), 200)                                          # capped at 200
+        res = aprs_map_track(main, 'MD1ABC', max_points=5, now=clock.t)
+        self.assertEqual((len(res['points']), res['truncated']), (5, True))
+        self.assertEqual(aprs_map_track(main, 'MD9NIX', now=clock.t),
+                         {'call': 'MD9NIX', 'points': [], 'truncated': False})
+        self.assertEqual(aprs_map_track(None, 'MD1ABC')['points'], [])
+
 
 class TestStationWiring(unittest.TestCase):
     def test_rx_builds_track(self):
@@ -94,6 +112,7 @@ class TestStationWiring(unittest.TestCase):
             self.assertIn('MD2OBJ', res['tracks'])                       # objects by their name
             self.assertNotIn('MD2BBB', res['tracks'])
             self.assertEqual([p.sent for p in handler.ports.values()], [[]])     # nothing sent
+            self.assertEqual(len(aprs.map_track('MD1ABC')['points']), 4)
             aprs.set_track_limits((0, 7200, 5000))
             self.assertEqual(aprs.map_tracks(['MD1ABC']), {'enabled': False, 'tracks': {}})
 

@@ -789,6 +789,11 @@ class APRSmain(object):
         from .aprs_map import aprs_map_tracks
         return aprs_map_tracks(self, ids, max_age_s=max_age_s)
 
+    def map_track(self, call, max_age_s=None, max_points=200) -> dict:
+        """ WEB>APRS-6: read-only track of one station for the web map (aprs_map.aprs_map_track) """
+        from .aprs_map import aprs_map_track
+        return aprs_map_track(self, call, max_age_s=max_age_s, max_points=max_points)
+
     def map_snapshot(self, bbox=None, max_age_s=7200, limit=2000) -> dict:
         """ PRIO 66: read-only snapshot for the web map (ax25aprs/aprs_map.aprs_map_snapshot) """
         from .aprs_map import aprs_map_snapshot
