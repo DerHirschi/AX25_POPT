@@ -89,13 +89,20 @@ class TestKeys(unittest.TestCase):
 
     def test_modulo_128_as_dire_wolf_shows_it(self):
         """ measured with Dire Wolf 1.6 (ws): it shows modulo 128 frames with their numbers (and the second
-            control byte once more as text). It tells 8 from 128 by the contents, so the tracker compares no
-            numbers at modulo 128: a line decoded as modulo 8 still matches, by order """
+            control byte once more as text). It tells 8 from 128 by the contents, so the modulo 8
+            reading of the same bytes counts too, a frame with other numbers never matches """
         i128 = addr('MD2DW', False, c_bit=True) + addr('MD1DW', True) + bytes([10 << 1, (5 << 1) | 1, 0xF0]) + b'EAX'
         rr128 = addr('MD2DW', False) + addr('MD1DW', True, c_bit=True) + bytes([0x01, (7 << 1) | 1])
         measured = ['[0L] MD1DW>MD2DW:(I cmd, n(s)=10, n(r)=5, p=1, pid=0xf0)<0xf0>EAX',
                     '[0L] MD1DW>MD2DW:(RR res, n(r)=7, f=1)<0x0f>']
         as_mod8 = ['[0L] MD1DW>MD2DW:(I cmd, n(s)=2, n(r)=0, p=1, pid=0x0b)', '[0L] MD1DW>MD2DW:(RR res, n(r)=0, f=0)']
+        wrong = ['[0L] MD1DW>MD2DW:(I cmd, n(s)=11, n(r)=5, p=1, pid=0xf0)<0xf0>EAX',      # another frame of
+                 '[0L] MD1DW>MD2DW:(I cmd, n(s)=3, n(r)=0, p=1, pid=0x0b)']                 # the link: no match
+        tc = TxConfirm()
+        tc.expect('i', i128, modulo=128)
+        for line in ['PTT 0 = 1'] + wrong + ['PTT 0 = 0']:
+            tc.feed(line, 1.0)
+        self.assertEqual((tc.pending(), tc.stats['foreign']), (1, 2))
         for lines in (measured, as_mod8):
             tc = TxConfirm()
             tc.expect('i', i128, modulo=128)
