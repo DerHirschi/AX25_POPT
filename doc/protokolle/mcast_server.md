@@ -503,11 +503,11 @@ Defaults: `cfg/default_config.py` (`getNew_mcast_cfg`, `getNew_mcast_channel_cfg
 | `mcast_server_call` | '' | derived | set at start from the station of CLI type MCAST, not configurable | – |
 | `mcast_ch_conf` | {0: Lobby} | – | channels | MCast tab, one sub-tab per channel |
 | `mcast_axip_list` | {} | – | call → (host/IP, port) | MCast tab |
-| `mcast_default_ch` | 0 | channel ID | channel for new members | shown, not settable locally (import/PRP; open gap 22.12.) |
+| `mcast_default_ch` | 0 | channel ID | channel for new members, never private | MCast tab "Default channel" |
 | `mcast_new_user_reg` | True | bool | registration by connect allowed | MCast tab |
 | `mcast_member_timeout` | 60 | 1–10080 min | see section 5 | MCast tab |
 | `mcast_member_init_timeout` | 5 | 0–1440 min | see section 5 | MCast tab |
-| `mcast_fixed_add` | [] | – | calls with fixed address | indirect (set address) |
+| `mcast_fixed_add` | [] | – | calls with fixed address | indirect (set address = fixed); member list column "Fixed", button "Release fixed" (address stays, follows the member again) |
 | `mcast_welcome_cooldown` | 10 | 0–1440 min | see section 5 | MCast tab "Notice Cooldown" |
 | `mcast_welcome_max_per_min` | 20 | 0–1000 | see section 5 | MCast tab "Notices max/min" |
 | `mcast_member_max_pps` | 20 | 0–1000 /s | rate limit per member, see section 5 | MCast tab "Member max frames/s" |
