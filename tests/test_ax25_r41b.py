@@ -55,22 +55,22 @@ class TestRcOnlyWithFinal(unittest.TestCase):
         self.assertLessEqual(len(_polls(link)), 3 + 1)
 
 
-class TestIFrameAsTheSecondPoll(unittest.TestCase):
-    """ R42 (Plan-Protokoll AX25-26 b): the first T1 expiry polls with RR P (2.2), every further one in S7 sends the
-        oldest open I frame with P = 1 (2.0); its final ends the wait, the repeats after it go without P """
+class TestEveryPollIsRR(unittest.TestCase):
+    """ R42: every enquiry in timer recovery is RR P (2.2). The I frame with P as the second enquiry (AX25-26 b,
+        3205ba62) is withdrawn: in the radio model it doubled the I repetitions; the final ends the wait, the
+        repeats after it go without P """
 
     def _polls(self, link, mark=0):
         return [o[1:6] for o in link.out[mark:] if o[4] and o[5]]
 
-    def test_first_rr_then_the_oldest_i(self):
+    def test_every_poll_is_rr(self):
         link = _three_out(self)
         link.run(3.5)                                       # T1 (3 s floor) ran out once
         self.assertEqual(self._polls(link), [('RR', None, 0, True, True)])
-        self.assertEqual((link.c.l3_state_id, link.c.n2), (7, 1))
         link.run(link.now() + link.c.t1 - link.clock.now + 0.5)     # second expiry
-        self.assertEqual(self._polls(link)[1:], [('I', 0, 0, True, True)])
+        self.assertEqual(self._polls(link)[1:], [('RR', None, 0, True, True)])
         self.assertEqual((link.c.l3_state_id, link.c.n2), (7, 2))
-        self.assertEqual([o for o in link.out if o[1] == 'I'][3:], [o for o in link.out if o[1] == 'I' and o[4]])
+        self.assertEqual(len([o for o in link.out if o[1] == 'I']), 3)     # no I frame in between
 
     def test_the_final_ends_it_and_the_repeat_has_no_p(self):
         link = _three_out(self)
@@ -83,12 +83,6 @@ class TestIFrameAsTheSecondPoll(unittest.TestCase):
         link.run(t + 0.5)
         self.assertEqual([o[1:6] for o in link.out[mark:] if o[1] == 'I'],
                          [('I', 1, 0, False, True), ('I', 2, 0, False, True)])
-
-    def test_the_i_poll_starts_t1(self):
-        link = _three_out(self)
-        link.run(3.5)
-        link.run(link.now() + link.c.t1 - link.clock.now + 0.5)
-        self.assertIs(link.c._t1_anchor, link.c.tx_buf_unACK[0])
 
     def test_no_i_while_the_peer_is_busy(self):
         for state in (12, 13):

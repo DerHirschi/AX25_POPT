@@ -218,12 +218,9 @@ class TestPollInsteadOfCopies(unittest.TestCase):
         link = self._three_out(parm_T1_min=1000)
         link.c.parm_N2 = 4
         link.run(60)
-        # n2 > N2 ends it, as every retry count of PoPT. R42 (Plan-Protokoll AX25-26 b): the first poll is RR P, the
-        # further ones the oldest open I frame with P
-        self.assertEqual(len(link.sent('RR')), 1)
-        self.assertEqual(len(link.sent('I')), 3 + 4)
-        self.assertEqual([o[2] for o in link.sent('I')[3:]], [0] * 4)
-        self.assertTrue(all(o[4] and o[5] for o in link.sent('RR') + link.sent('I')[3:]))
+        self.assertEqual(len(link.sent('I')), 3)
+        self.assertEqual(len(link.sent('RR')), 4 + 1)         # n2 > N2 ends it, as every retry count of PoPT
+        self.assertTrue(all(o[4] and o[5] for o in link.sent('RR')))
 
     def test_busy_polls_with_rnr(self):
         link = self._three_out()

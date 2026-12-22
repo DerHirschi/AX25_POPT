@@ -206,9 +206,6 @@ Neu:
     gemeldet wird. Bisher gingen beim ersten Ablauf alle offenen I-Frames neu hinaus, dann viermal eines, erst
     danach kam die Abfrage. Gegenstellen, die erst auf Abfrage bestätigen (z. B. eine WinBox im Mitschnitt),
     beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte.
-    Ab der zweiten Nachfrage schickt PoPT statt RR mit P das älteste offene I-Frame mit P: Es ist zugleich
-    Nachfrage und Wiederholung (wie AX.25 2.0). Über einen verlustreichen Digi spart das je Runde zwei Aussendungen;
-    YAPP über den Digi hatte zuvor Lücken bis 120 s.
   - Antwortet die Gegenstation während der Nachfragen überhaupt nicht mehr, gibt PoPT nach N2 Nachfragen auf
     (DISC und Meldung „Link to … lost“) statt den Link mit weiteren N2 SABM neu aufzubauen. Den Neuaufbau gibt
     es nur noch, wenn die Gegenstation lebt, aber nicht mit F antwortet. Ein Ausfall wird so doppelt so schnell
@@ -220,7 +217,7 @@ Neu:
   - Bestätigt eine verspätete Quittung I-Frames, die PoPT noch gar nicht gesendet hat, wird sie verworfen.
     Bekannte Grenze: Kommt eine Quittung später als ein ganzer Umlauf der Folgenummern (8 Frames), ist sie mit
     Modulo 8 nicht als alt zu erkennen. Im Störungstest (15 % doppelte, bis 12 Takte verzögerte Frames) liefern
-    so 6 von 600 Fällen falsche Daten (R41: 2). Modulo 128 (SABME) beseitigt das praktisch.
+    so 1 von 600 Fällen falsche Daten (R41: 2). Modulo 128 (SABME) beseitigt das praktisch.
   - Managed-Digi: Die Weiterverbindung versucht höchstens halb so viele SABM wie N2 (mindestens 3). So gibt der
     Digi vor dem Anrufer auf, und dessen DM erreicht den Anrufer wieder. Mit dem neuen „T1 höchstens“ hätte
     sonst der Anrufer zuerst aufgegeben.
