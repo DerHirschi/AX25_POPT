@@ -112,18 +112,18 @@ def check_gen(gen: dict, kiss_port) -> List[str]:
     if not isinstance(gen, dict):
         return ['gen: settings missing']
     g = normalize_gen(gen)
-    if not ADEVICE_RE.match(g['adevice']):
+    if not ADEVICE_RE.fullmatch(g['adevice']):
         errors.append("gen.adevice: audio device, e.g. plughw:1,0 (letters, digits, : , . _ - =)")
     if g['arate'] not in ARATES:
         errors.append(f"gen.arate: one of {', '.join(map(str, ARATES))}")
-    if not CALL_RE.match(g['mycall'].upper()):
+    if not CALL_RE.fullmatch(g['mycall'].upper()):
         errors.append("gen.mycall: callsign of the port missing or invalid")
     if g['modem'] not in MODEMS:
         errors.append(f"gen.modem: one of {', '.join(map(str, MODEMS))}")
     if g['ptt_type'] not in PTT_TYPES:
         errors.append(f"gen.ptt_type: one of {', '.join(PTT_TYPES)}")
     elif g['ptt_type'] == 'serial':
-        if not SERIAL_RE.match(g['ptt_device']):
+        if not SERIAL_RE.fullmatch(g['ptt_device']):
             errors.append("gen.ptt_device: serial port like /dev/ttyUSB0 required")
         if g['ptt_line'] not in SERIAL_LINES:
             errors.append("gen.ptt_line: RTS or DTR")
@@ -131,7 +131,7 @@ def check_gen(gen: dict, kiss_port) -> List[str]:
         if not 0 <= g['ptt_gpio'] <= 999:
             errors.append("gen.ptt_gpio: GPIO number 0-999")
     elif g['ptt_type'] == 'cm108':
-        if g['ptt_device'] and not HIDRAW_RE.match(g['ptt_device']):
+        if g['ptt_device'] and not HIDRAW_RE.fullmatch(g['ptt_device']):
             errors.append("gen.ptt_device: /dev/hidrawN or empty (automatic)")
     if not -1 <= g['dcd_gpio'] <= 999:
         errors.append("gen.dcd_gpio: -1 (off) or GPIO number 0-999")

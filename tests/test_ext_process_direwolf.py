@@ -93,6 +93,10 @@ class _Files(unittest.TestCase):
 
 
 class TestCheckCfg(_Files):
+    def test_name_with_trailing_newline(self):
+        errors = dw.check_instance_cfg(self.cfg(name='dw1\n'))[0]
+        self.assertTrue(any(e.startswith('name:') for e in errors), errors)
+
     def test_own_conf_kissport_dire_wolf_rejects(self):
         for port, bad in ((49151, False), (49152, True), (50000, True)):
             with open(self.conf, 'w') as f:

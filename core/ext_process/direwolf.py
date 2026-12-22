@@ -203,7 +203,7 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
     """ (errors, warnings, conf info). Errors block the start. """
     errors, warnings = [], []
     name = cfg.get('name', '')
-    if not isinstance(name, str) or not NAME_RE.match(name):
+    if not isinstance(name, str) or not NAME_RE.fullmatch(name):
         errors.append("name: only letters, digits, '_' and '-', 1-32 characters")
     if cfg.get('profile', PROFILE) != PROFILE:
         errors.append(f"profile: '{cfg.get('profile')}' is not '{PROFILE}'")
