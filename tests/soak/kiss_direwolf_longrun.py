@@ -26,6 +26,8 @@ Checks (lines 'SOAK ...', 'FINDING ...' on stdout; full logs in SOAK_OUT):
   - log listeners at the manager = number of ports (no leak), KISS TCP connections to Dire Wolf = 1
   - threads and open files of this process do not grow from event to event
   - WARNING/ERROR lines of PoPT are counted and listed
+  - the matcher's counters per port object and instance; stats['stray'] (PTT 0 without PTT 1, [kL] outside a
+    transmission) must stay 0 (DEV-Direwolf)
 Calls MD<n>xxx only, loopback only.
 """
 import collections
@@ -170,6 +172,7 @@ class Soak:
         self.events = []
         self.frames = []            # (gen, frame, t_put wall)
         self.conns = {}             # gen -> SoakConn
+        self.txc_stats = {}         # gen -> (instance, tracker.stats) of the port object (DIREWOLF>TNC-35: 'stray')
         self.port = None
         self.gen = 0
         self.cfg = None
@@ -215,6 +218,8 @@ class Soak:
         th = threading.Thread(target=port.port_tasker, name=f'soak-port-{self.gen}', daemon=True)
         th.start()
         port.soak_thread = th
+        port.soak_gen = self.gen
+        port.soak_inst = instance
         return port
 
     def close_port(self):
@@ -223,6 +228,7 @@ class Soak:
             port, self.port = self.port, None
         if port is None:
             return
+        self.note_txc(port)
         port.close()
         end = time.monotonic() + 10
         while not port.ende and time.monotonic() < end:
@@ -231,6 +237,19 @@ class Soak:
         if not port.ende:
             self.finding('close', 'port did not end within 10 s')
         port.soak_thread.join(5)
+
+    def note_txc(self, port=None):
+        """ the matcher's counters of a port object; the tracker lives as long as the port object """
+        port = port if port is not None else self.port
+        tracker = getattr(port, '_txc', None)
+        if tracker is not None:
+            self.txc_stats[getattr(port, 'soak_gen', self.gen)] = (port.soak_inst, dict(getattr(tracker, 'stats', {})))
+
+    def stray_by_instance(self) -> dict:
+        res = {}
+        for inst, stats in self.txc_stats.values():
+            res[inst] = res.get(inst, 0) + int(stats.get('stray', 0))
+        return res
 
     # -- sender
     def sender(self):
@@ -310,11 +329,13 @@ class Soak:
         fds = len(os.listdir('/proc/self/fd'))
         threads = threading.active_count()
         states = {s['name']: s['state'] for s in self.manager.snapshot()}
+        self.note_txc(port)
+        txc = self.txc_stats.get(getattr(port, 'soak_gen', None), ('', {}))[1]
         line = (f"SOAK {tag} gen={self.gen} inst={self.cfg.get('parm_ext_instance')} "
                 f"run={getattr(port, 'device_is_running', None)} state={getattr(port, '_device_state', None)!r} "
                 f"txc={'on' if getattr(port, '_txc', None) is not None else 'off'} listeners={listeners} "
                 f"kiss={self.kiss_conns()} dw={states} fds={fds} threads={threads} "
-                f"{dict(stat)} {lat}")
+                f"{dict(stat)} {lat} txc_stats={txc} stray={self.stray_by_instance()}")
         out(line)
         if listeners != 1:
             self.finding('listeners', f'{tag}: {listeners} log listeners for one port')
@@ -430,6 +451,8 @@ class Soak:
             last = self.health('end')
             if first and last['fds'] > first['fds'] + 5:
                 self.finding('fds', f"open files {first['fds']} -> {last['fds']}")
+            if any(self.stray_by_instance().values()):
+                self.finding('stray', f'matcher stats stray per instance {self.stray_by_instance()} (expected 0)')
             if first and last['threads'] > first['threads'] + 2:
                 self.finding('threads', f"threads {first['threads']} -> {last['threads']}")
             self.close_port()
@@ -441,6 +464,7 @@ class Soak:
             cfg_patch.stop()
             summary = dict(minutes=round((time.time() - t_start) / 60, 1), stat=dict(stat), latency=lat,
                            base=base, events=self.events, findings=self.findings,
+                           txc_stats=self.txc_stats, stray=self.stray_by_instance(),
                            log_warnings=collect.lines.most_common())
             with open(os.path.join(OUT, 'summary.json'), 'w') as f:
                 json.dump(summary, f, indent=1, default=str)
