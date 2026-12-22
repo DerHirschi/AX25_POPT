@@ -23,9 +23,10 @@ Eine Gegenstation darf die Kompression nur einschalten, wenn sie COMP in ihrer S
 angeboten hat (Einstellung ab Werk an) oder in der UserDB ausdrücklich auf „an“ steht; „aus“ sperrt immer
 (ab R42, Security B1: eine `//COMP`-Zeile kann aus fremdem Text stammen, etwa einem Bulletin auf einer BBS).
 Gelesen wird nur die erste Zeile der Gegenstation. Ohne SID darf eine Station einschalten, die in der UserDB
-ausdrücklich den Personen-Typ SYSOP hat (ihr Text ist ihr eigener). Für andere Terminals ohne SID im QSO (LinKT,
-WinGT ohne Eintrag) ist das Einschalten durch die Gegenstation damit ab Werk praktisch aus; dafür die Station in
-der UserDB auf „an“ stellen oder als SYSOP eintragen.
+ausdrücklich den Personen-Typ SYSOP hat (ihr Text ist ihr eigener). LinKT, WinGT und MCuT senden im QSO keine SID:
+Sie dürfen COMP nur einschalten, wenn der Sysop die Station in der UserDB als Person (SYSOP) führt oder auf „an“
+stellt. Das weicht von WinSTOP ab (dort ab Werk erlaubt), weil eine //COMP-Zeile auf einer BBS aus fremdem Text
+stammen kann.
 Ausschalten darf sie immer. Lehnt PoPT ein `//COMP 1` einer Gegenstation mit Angebot ab, hat sie schon
 eingeschaltet (SP kennt keine Antwort); PoPT schickt dann `//COMP 0` gepackt zurück und entpackt bis dahin, höchstens
 300 s, die Frames, die die strenge Prüfung bestehen. So sieht keine Seite gepackte Bytes (ab R42). Rechte ändert die Kompression nicht. Eine Station ohne COMP bekommt
@@ -298,10 +299,12 @@ SP has one flag for both directions. A switch acts from the next frame on.
   (`TYP` SYSOP; `conn_comp.peer_policy` = `person`) may switch on with the global setting and without an offer:
   its text is its own. Empty, unknown or other types (OTHER, BBS, NODE, DIGI, ...) and stations not in the UserDB
   count as "not a person": they pass someone else's text. Over a node to a BBS the L2 peer is the node.
-  **Consequence:** for all terminals that send no SID in a QSO and are not entered as SYSOP, "peer may switch on"
-  is in effect off by default
-  (a deviation from "on by default like WinSTOP"); with them COMP works with UserDB `on` or with our own
-  `COMP ON`. A refused request gives the operator one notice per connection that names the way: an offer in
+  **Consequence:** LinKT, WinGT and MCuT send no SID in a QSO: they may switch COMP on only when the sysop
+  enters the station as a person (SYSOP) or sets its COMP `on` in the UserDB; otherwise COMP works with them
+  only with our own `COMP ON`. This deviates from WinSTOP (peer may switch on by default). Reason: WinSTOP
+  acts on any `//COMP 1` line; on a BBS, a node or a digi that line may come from someone else's text (a
+  bulletin), and COMP switched on that way made the session unusable (Security review R42 B1).
+  DEV-Koordination decided this with DEV-Security. A refused request gives the operator one notice per connection that names the way: an offer in
   the SID, the station entered as a person (SYSOP) or COMP `on` for it in the UserDB.
   Without permission a request (`//COMP 1`, `//COMP ON`, `#HUF:ON#`, `#HUF:1#`) is only noted (`err`); a
   `//COMP 1` after an offer is also declined with a packed `//COMP 0` (3.1). A setting that cannot be read
