@@ -30,6 +30,10 @@ class LzhufError(ValueError):
     """ foreign LZHUF data refused: length above the limit, input too short, too slow """
 
 
+class LzhufTimeout(LzhufError):
+    """ decoding took longer than max_s: depends on our CPU, not proof of forged data (SECURITY>PRP-36) """
+
+
 class LZHUF_Comp:
     N = 4096
     F = 60
@@ -290,7 +294,7 @@ class LZHUF_Comp:
             while len(out) < size:
                 steps += 1
                 if deadline is not None and steps % _TIME_STEP == 0 and time.monotonic() > deadline:
-                    raise LzhufError(f'LZHUF: decoding took longer than {max_s} s, {len(out)} of {size} bytes')
+                    raise LzhufTimeout(f'LZHUF: decoding took longer than {max_s} s, {len(out)} of {size} bytes')
                 c = self._decode_char()
                 if c < 256:
                     out.append(c & 0xFF)
