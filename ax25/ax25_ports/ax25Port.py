@@ -1735,6 +1735,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 except Exception as ex:
                     logger.error(f"Port {self.port_id}: encoding frame failed: {ex!r}", exc_info=True)
                     continue
+                el.tx_conn = conn       # R41 TX confirmation: the driver maps its frame_id to this link
                 try:
                     self.tx(frame=el)
                 except AX25DeviceFAIL as e:
@@ -1791,6 +1792,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 except Exception as ex:
                     logger.error(f"Port {self.port_id}: encoding frame failed: {ex!r}", exc_info=True)
                     continue
+                frame.tx_conn = conn    # R41 TX confirmation (as in _tx_connection_buf)
                 self.tx(frame=frame)
             return True
         return False

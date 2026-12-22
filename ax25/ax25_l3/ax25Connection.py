@@ -92,6 +92,10 @@ class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
+    # TX confirmation (R41, doc/protokolle/TX_BESTAETIGUNG.md section 5): class defaults for subclasses without __init__
+    _t1_anchor = None       # the queued frame (I, or command with P) that started T1 last; its confirmation moves T1
+    _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
+    _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
     # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
     # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
     # 'if self.diag is not None' and reads values only: with it off the frames stay bit for bit as before.
@@ -776,7 +780,7 @@ class AX25Conn:
         for frame in reversed(unacked):
             self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
         for ns in list(self.tx_buf_unACK):
-            self.RTT_Timer.discard(ns)
+            self._karn_discard(ns)
         self.tx_buf_unACK = {}
         self.vs = self.vr = 0
         self._nr = -1
@@ -1215,6 +1219,7 @@ class AX25Conn:
             self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
             # RTT
             self.RTT_Timer.rtt_rx(i)
+            self._end_sample(i)
 
     def resend_SREJ(self, pf: bool):
         """ SREJ N(R): repeat only frame N(R). With P/F = 1 it also acknowledges up to N(R) - 1, with 0 nothing
@@ -1233,7 +1238,7 @@ class AX25Conn:
             self.tx_buf_2send.append(pac)
         if self.diag is not None:
             self.diag.event('resend', count=1, ns_from=int(self._nr), ns_to=int(self._nr), why='srej')
-        self.RTT_Timer.discard(self._nr)            # Karn: no RTT sample from a repeated frame
+        self._karn_discard(self._nr)            # Karn: no RTT sample from a repeated frame
         self.set_T1()
         self._is_resented = True
 
@@ -1249,7 +1254,7 @@ class AX25Conn:
             pac = self.tx_buf_unACK[index_list[i]]
             pac.ctl_byte.nr = self.vr
             self.tx_buf_2send.append(pac)
-            self.RTT_Timer.discard(index_list[i])   # Karn: no RTT sample from a repeated frame
+            self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
         if self.diag is not None:
             count = min(max_pac, len(index_list))
             self.diag.event('resend', count=count, ns_from=int(index_list[0]), ns_to=int(index_list[count - 1]),
@@ -2091,6 +2096,7 @@ class AX25Conn:
         if stop:
             self.n2 = 0
             self.t1 = 0
+            self._t1_anchor = None
             return
         # self.calc_irtt()
         n2   = int(self.n2)
@@ -2101,6 +2107,8 @@ class AX25Conn:
             self.t1 = float(base * (n2 + 4) / 3 + time.time())
         else:
             self.t1 = float(base + time.time())
+        self._t1_dur = self.t1 - time.time()
+        self._t1_anchor = self._last_t1_frame()
         if self.tx_buf_unACK and self._eax_on_air():
             self.t1 = max(self.t1, time.time() + self._t1_block_s())
         if self.diag is not None:
@@ -2111,6 +2119,87 @@ class AX25Conn:
         if self.t1 > 0:
             print('t1 > {}'.format(self.t1 - time.time()))
         """
+
+    # ====== TX confirmation (R41 stage 1, doc/protokolle/TX_BESTAETIGUNG.md sections 4/5)
+    def _last_t1_frame(self):
+        """ the frame that starts T1 now: the newest queued I frame or command with P (set_T1 follows its queueing).
+            None when nothing of that kind waits (T1 restarted without a frame of its own): no confirmation moves it """
+        for frame in reversed(list(self.tx_buf_ctl) + list(self.tx_buf_2send)):
+            ctl = frame.ctl_byte
+            if ctl.flag == 'I' or (ctl.cmd and ctl.pf):
+                return frame
+        return None
+
+    def on_frame_transmitted(self, frame_id, t_end, source):
+        """ The port: frame frame_id (frame.tx_frame_id, one per write) left the transmitter at t_end (time.time()
+            base) - source 'ptt' - or no confirmation comes ('none'). Rules of section 5:
+            1. 'none': nothing changes, T1 as set from the queueing stays the safety net.
+            2. 'ptt': T1 = t_end + answer time from the end of transmission (start value: the T1 duration of now).
+            3. only for the frame that started T1 last (I or command with P) and only while T1 runs; a confirmed
+               response (RR without P) or an older frame moves nothing. Once per start.
+            4. Karn: an I frame sent more than once gives no sample.
+            5. never below the port's floor (parm_T1_min, EAX block).
+            T1 only moves, it never stops: without a confirmation it runs out as before. """
+        if source != 'ptt' or t_end is None:
+            return
+        try:
+            t_end = float(t_end)
+        except (TypeError, ValueError):
+            return
+        for ns, pac in self.tx_buf_unACK.items():
+            if getattr(pac, 'tx_frame_id', None) == frame_id:
+                if ns not in self._karn_ns():
+                    self._tx_end_at()[ns] = t_end
+                break
+        anchor = self._t1_anchor
+        if anchor is None or not self.t1 or getattr(anchor, 'tx_frame_id', None) != frame_id:
+            return
+        self._t1_anchor = None
+        old = self.t1
+        self.t1 = float(t_end + self._t1_from_end_s())
+        if self.tx_buf_unACK and self._eax_on_air():
+            self.t1 = max(self.t1, time.time() + self._t1_block_s())
+        if self.diag is not None:
+            self.diag.event('t1_confirm', moved_s=round(self.t1 - old, 3), t1_s=round(self.t1 - time.time(), 3),
+                            srtt_end=None if self._srtt_end is None else round(self._srtt_end, 3))
+
+    def _t1_from_end_s(self) -> float:
+        """ T1 counted from the end of our transmission: 3 x the smoothed answer time, the retry growth of set_T1, never
+            below the floor; before the first sample the duration set_T1 computed (the estimate of today) """
+        floor = self._t1_min_s()
+        if self._srtt_end is None:
+            return max(float(self._t1_dur), floor)
+        base = max(3 * self._srtt_end, floor)
+        n2 = int(self.n2)
+        return base * (n2 + 4) / 3 if n2 > 3 else base
+
+    def _tx_end_at(self) -> dict:
+        return self.__dict__.setdefault('_tx_end', {})       # N(S) -> confirmed end of transmission (time.time())
+
+    def _karn_ns(self) -> set:
+        return self.__dict__.setdefault('_karn_end', set())  # N(S) sent more than once: no sample
+
+    def _karn_discard(self, ns):
+        """ Karn: frame ns goes out again (or the link resets): no RTT sample from it, also none from its end """
+        self.RTT_Timer.discard(ns)
+        self._tx_end_at().pop(ns, None)
+        self._karn_ns().add(ns)
+
+    def _end_sample(self, ns):
+        """ frame ns is acknowledged now: a sample of the answer time from its end of transmission """
+        karn = self.__dict__.get('_karn_end')
+        if karn:
+            karn.discard(ns)
+        ends = self.__dict__.get('_tx_end')
+        if not ends:
+            return
+        t_end = ends.pop(ns, None)
+        if t_end is None:
+            return
+        sample = time.time() - t_end
+        if sample < 0:
+            return
+        self._srtt_end = sample if self._srtt_end is None else (7 * self._srtt_end + sample) / 8
 
     def _t1_min_s(self) -> float:
         """ lower limit of T1 in s (parm_T1_min of the port; links made without __init__, e.g. tests: from _port_cfg) """
@@ -2430,7 +2519,7 @@ class AX25Conn:
         for frame in reversed(unacked):
             self._tx_buf_l3.appendleft((int(frame.pid_byte.hex), bytes(frame.payload)))
         for ns in list(self.tx_buf_unACK):
-            self.RTT_Timer.discard(ns)
+            self._karn_discard(ns)
         self.tx_buf_unACK = {}
         if modulo is not None:
             self.set_modulo(modulo)
