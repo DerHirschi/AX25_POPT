@@ -98,8 +98,13 @@ class TestWebService(unittest.TestCase):
         svc.apply()
         cfg.value = {}
         svc.apply()
-        self.assertEqual(audits, [(('web', 'area_on'), {'area': 'sys'}), (('web', 'plain_on'), {'area': 'sys'}),
-                                  (('web', 'area_off'), {'area': 'sys'}), (('web', 'plain_off'), {'area': 'sys'})])
+        self.assertEqual(audits, [(('web', 'area_on'), {'call': '', 'area': 'sys'}),
+                                  (('web', 'plain_on'), {'call': '', 'area': 'sys'}),
+                                  (('web', 'area_off'), {'call': '', 'area': 'sys'}),
+                                  (('web', 'plain_off'), {'call': '', 'area': 'sys'})])
+        cfg.value = {'bbs': {'enabled': True, 'host': LOCAL}}
+        svc.apply('GUI')
+        self.assertEqual(audits[-1], (('web', 'area_on'), {'call': 'GUI', 'area': 'bbs'}))
 
     def test_audit_throws_switch_holds(self):
         """ B-0318: a throwing audit -> one ERROR line, the area is switched anyway """
