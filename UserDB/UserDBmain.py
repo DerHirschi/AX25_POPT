@@ -8,6 +8,7 @@ import functools
 import json
 import re
 import shutil
+import stat
 import threading
 import time
 import logging
@@ -33,11 +34,13 @@ SECRET_FILE_MODE = 0o600
 
 
 def secure_file_mode(path: str) -> bool:
-    """ chmod path to SECRET_FILE_MODE if group/others have any right; True if changed. Never raises. """
+    """ chmod path to SECRET_FILE_MODE if group/others have any right; True if changed. Never raises.
+        A symlink is left alone: chmod would change its target, which may be any file (DEV-Security, B-0481). """
     if os.name == 'nt':
         return False
     try:
-        if os.stat(path).st_mode & 0o077:
+        st = os.lstat(path)
+        if stat.S_ISREG(st.st_mode) and st.st_mode & 0o077:
             os.chmod(path, SECRET_FILE_MODE)
             return True
     except OSError:

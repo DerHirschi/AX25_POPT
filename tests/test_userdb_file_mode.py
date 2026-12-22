@@ -46,6 +46,15 @@ class FileModeTest(unittest.TestCase):
         self.assertEqual(mode(path), 0o400)
         self.assertFalse(udbm.secure_file_mode(os.path.join(self.tmp, 'missing')))
 
+    def test_symlink_left_alone(self):
+        target = os.path.join(self.tmp, 'elsewhere')
+        self._touch(target)
+        link = os.path.join(self.tmp, 'UserDB.json.bak')
+        os.symlink(target, link)
+        self.assertFalse(udbm.secure_file_mode(link))
+        self.assertEqual(udbm.secure_userdb_files(), 0)
+        self.assertEqual(mode(target), 0o664)                   # the target is not ours to change
+
     def test_tighten_all_copies_at_load(self):
         names = ['UserDB.json', 'UserDB.json.bak', 'UserDB.json.v1.bak', 'UserDB.json.pre_n54',
                  'UserDB.json.corrupt-20261222-120000', 'UserDB.popt']
