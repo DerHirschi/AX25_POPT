@@ -8,6 +8,9 @@ Neu:
   aprs_bln_realarm_min (0 = nur einmal), aprs_bln_alarm_is und aprs_bln_groups (Gruppen, die angezeigt
   und gemeldet werden; leer = alle; gespeichert wird immer alles). Behoben: Das Bulletin-Brett zeigte ID und
   Gruppe falsch an („B“ / „LN3WX“ statt „3“ / „WX“).
+- APRS-Bulletins: Ersetzte und abgelaufene Zeilen des Bulletin-Bretts stehen in data/logs/aprs_bulletins*.log
+  (Zeit, Absender, ID, Gruppe, Port, Text), wie es die APRS-Spec empfiehlt. Die Datei entsteht erst mit der
+  ersten Zeile; die Texte von außen werden dabei von Steuerzeichen und Zeilenumbrüchen befreit.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.

@@ -251,6 +251,26 @@ def bln_alarm_params(aprs_cfg=None) -> tuple:
             on_is if isinstance(on_is, bool) else BLN_ALARM_IS_DEFAULT)
 
 
+def bulletin_log_line(why: str, pack: dict) -> str:
+    """ E9: one line of the bulletin log; everything from the net goes through safe_text (no control characters,
+        no line breaks, limited length; LOGS>APRS-1) """
+    from cfg.log_helpers import safe_text
+    bid, group = bulletin_parts(pack.get('bln_id') or bulletin_id(pack))
+    stamp = _last_time(pack)
+    heard = stamp.strftime('%Y-%m-%d %H:%M') if stamp else '-'
+    return (f"{why} · {safe_text(pack.get('from', ''), 12)} · BLN{safe_text(bid, 1)}{safe_text(group, 5)} · "
+            f"port {safe_text(pack.get('port_id', ''), 8)} · last {heard} · {safe_text(pack.get('message_text', ''), 67)}")
+
+
+def log_bulletin(why: str, pack: dict):
+    """ E9 (APRS 1.0.1 ch. 14 'Logging'): replaced or expired lines into data/logs/aprs_bulletins*.log """
+    import logging
+    try:
+        logging.getLogger('APRSBulletins').info(bulletin_log_line(why, pack))
+    except Exception:               # a log line must never break the receive path
+        pass
+
+
 def upsert_bulletin(bulletins: list, pack: dict, now: datetime = None):
     """ -> (new list, 'new' | 'changed' | 'same'). The list given is not changed (readers may iterate it);
     'same' sets 'last_rx' in the stored line itself - call it under the pool lock (APRSsms._bulletin_rx). """

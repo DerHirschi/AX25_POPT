@@ -8,7 +8,7 @@ from datetime import datetime
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
-    INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_wanted, \
+    INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_wanted, log_bulletin, \
     msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
 from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
@@ -110,14 +110,24 @@ class APRSsms:
         msg_days, msg_max, bln_days = store_limits()
         with self._pool_lock:
             self.aprs_msg_pool['message'] = prune(self.aprs_msg_pool['message'], msg_days, msg_max)
-            self.aprs_msg_pool['bulletin'] = prune(self.aprs_msg_pool['bulletin'], bln_days)
+            old = self.aprs_msg_pool['bulletin']
+            self.aprs_msg_pool['bulletin'] = prune(old, bln_days)
+            kept = {id(b) for b in self.aprs_msg_pool['bulletin']}
+            gone = [b for b in old if id(b) not in kept]
+        for line in gone:
+            log_bulletin('expired', line)
 
     def _bulletin_rx(self, pack: dict) -> str:
         """ E5: one line per sender + bulletin id; -> 'new' | 'changed' | 'same' """
         with self._pool_lock:
-            new, status = upsert_bulletin(self.aprs_msg_pool['bulletin'], pack)
+            old = self.aprs_msg_pool['bulletin']
+            new, status = upsert_bulletin(old, pack)
             if status != 'same':
                 self.aprs_msg_pool['bulletin'] = new
+            kept = {id(b) for b in new}
+            replaced = [b for b in old if id(b) not in kept]
+        for line in replaced:
+            log_bulletin('replaced', line)         # E9: the old line goes to the bulletin log
         return status
 
     # ====================

@@ -233,6 +233,33 @@ class TestReceive(unittest.TestCase):
         is_rx(':BLN2     :ueber IS', 'MD5AAA')
         self.assertEqual(len(self.mail_alarms()), 1)
 
+    # E9: replaced and expired lines go to the bulletin log
+    def test_replaced_and_expired_lines_logged(self):
+        with self.assertLogs('APRSBulletins', 'INFO') as logs:
+            self.rx(':BLN1     :alt')
+            self.rx(':BLN1     :alt')                       # same line: nothing logged
+            self.rx(':BLN1     :neu')
+            self.rx(':BLN3WX   :Sturm')
+            for b in self.pool('bulletin'):
+                if b['bln_id'] == 'BLN3WX':
+                    b['rx_time'] = datetime.now() - timedelta(days=30)
+            self.sms._prune_pool()
+        lines = [r.getMessage() for r in logs.records]
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith('replaced · MD1AAA · BLN1 · port 0 · last '), lines[0])
+        self.assertTrue(lines[0].endswith(' · alt'))
+        self.assertTrue(lines[1].startswith('expired · MD1AAA · BLN3WX · '), lines[1])
+        self.assertEqual([b['message_text'] for b in self.pool('bulletin')], ['neu'])
+
+    def test_bulletin_log_line_is_clean(self):
+        from ax25aprs.aprs_msg_store import bulletin_log_line
+        line = bulletin_log_line('replaced', {'from': 'MD1AAA\r\n', 'bln_id': 'BLN1', 'port_id': 0,
+                                              'message_text': 'x\r\n2026-12-22 14:00:00.000 ERROR    fake' + 'y' * 99})
+        self.assertNotIn('\n', line)
+        self.assertNotIn('\r', line)
+        self.assertLessEqual(len(line.split(' · ')[-1]), 67)
+        self.assertIn('MD1AAA??', line)
+
     # E2
     def test_rej_is_not_ack(self):
         msg_no = self.send_with_ack()
