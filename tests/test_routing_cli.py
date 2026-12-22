@@ -160,6 +160,13 @@ class TestNodesView(unittest.TestCase):
         text, _ = cli_view.show_nodes(self.eng, 'MDD2DD')          # a bare name stays one node
         self.assertTrue(text.startswith('Routes to'), text)
 
+    def test_no_entry_line_stays_in_79_columns(self):
+        text, _ = cli_view.show_nodes(self.eng, 'X' * 200)
+        self.assertTrue(text.startswith('TEST1:TEST01> No entry for: XXX'), text)
+        self.assertTrue(text.endswith('...\r'), text)
+        self.assertLessEqual(max(len(line) for line in text.split('\r')), 79)
+        self.assertEqual(cli_view.show_nodes(self.eng, 'MD9ZZZ')[0], 'TEST1:TEST01> No entry for: MD9ZZZ\r')
+
     def test_hidden_node_only_with_star(self):
         self.eng.db.nodes['MDD2DD'].alias = '#hid'
         self.assertNotIn('#hid', cli_view.show_nodes(self.eng, '')[0])
