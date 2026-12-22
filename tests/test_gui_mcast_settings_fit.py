@@ -60,6 +60,18 @@ class TestMcastSettingsFit(PageFitTest):
         entry.insert('end', 'ä')
         self.assertEqual(len(page._notice_text_var.get()), 256)
 
+    def test_default_channel_choice(self):
+        """ gap L-M1: choice of the existing channels; the chosen one cannot be set private """
+        _top, page = self.build(page_cls(), *ROOMS[0], owner=owner())
+        self.assertEqual(list(page._default_ch_box.cget('values')), ['0', '1'])
+        self.assertEqual(page._default_ch_var.get(), '0')
+        page._tab_list[1]._ch_private.set(True)
+        page._default_ch_var.set('1')
+        page._default_ch_selected()
+        self.assertEqual(str(page._tab_list[1]._private_chb.cget('state')), 'disabled')
+        self.assertFalse(page._tab_list[1]._ch_private.get())
+        self.assertEqual(str(page._tab_list[0]._private_chb.cget('state')), 'normal')
+
     @staticmethod
     def widgets(w):
         out = [w]

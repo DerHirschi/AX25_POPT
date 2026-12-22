@@ -286,11 +286,9 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         # own station / RX echo frames sent on the MCast port are copied to this channel (question 6)
         ttk.Checkbutton(opt_frame_0, text='Own station/RX-Echo', variable=self._ch_rx_feed
                         ).pack(side=tk.RIGHT, anchor=tk.E, padx=5)
+        self._private_chb = ch_private_chb
         mcast_cfg: dict = root_win.get_mcast().get_mcast_cfgs()
-        default_ch_id = str(mcast_cfg.get('mcast_default_ch', 0))
-        if self._ch_id.get() == default_ch_id:
-            self._ch_private.set(False)
-            ch_private_chb.configure(state='disabled')
+        self.set_default(str(self._ch_id.get()) == str(mcast_cfg.get('mcast_default_ch', 0)))
         ##################
         # Channel Name
         opt_frame_1 = ttk.Frame(self)
@@ -360,6 +358,12 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
         ###################################################################
         ###################################################################
         # self._init_entry_state()
+
+    def set_default(self, is_default: bool):
+        """ the default channel is never private (user decision, question 14) """
+        if is_default:
+            self._ch_private.set(False)
+        self._private_chb.configure(state='disabled' if is_default else 'normal')
 
     def update_member_tree(self):
         self._init_tree_data()
@@ -498,6 +502,8 @@ class MulticastSettings(ttk.Frame):
         # duplicate/loop window: a setting of the MCast port (parm_Multicast_anti_spam), edited here
         port_id, port_cfg = mcast_port_cfg(self._mcast)
         self._dup_window_var = tk.StringVar(self, str(port_cfg.get('parm_Multicast_anti_spam', DUP_WINDOW_DEFAULT)))
+        # gap L-M1 (22.12.): the default channel (new members) was shown, but not settable
+        self._default_ch_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_default_ch', 0)))
         #####################################################################
         upper_frame_1 = ttk.Frame(self)
         upper_frame_1.pack(fill=tk.X, pady=10)
@@ -584,6 +590,11 @@ class MulticastSettings(ttk.Frame):
             command=self._del_ch_btn,
         )
         del_ch_btn.pack(side=tk.LEFT, padx=20, pady=5)
+        ttk.Label(upper_frame_2, text='Default channel').pack(side=tk.LEFT, padx=(30, 5))
+        self._default_ch_box = ttk.Combobox(upper_frame_2, textvariable=self._default_ch_var, state='readonly', width=4,
+                                            values=self._channel_choices())
+        self._default_ch_box.pack(side=tk.LEFT, padx=5)
+        self._default_ch_box.bind('<<ComboboxSelected>>', self._default_ch_selected)
 
         #####################################################################
 
@@ -611,6 +622,15 @@ class MulticastSettings(ttk.Frame):
             if hasattr(tab, 'update_member_tree'):
                 tab.update_member_tree()
 
+    def _channel_choices(self) -> list:
+        return [str(ch_id) for ch_id in sorted(self._mcast_cfg.get('mcast_ch_conf', {}))]
+
+    def _default_ch_selected(self, event=None):
+        default = str(self._default_ch_var.get())
+        for ch_id, tab in self._tab_list.items():
+            if hasattr(tab, 'set_default'):
+                tab.set_default(str(ch_id) == default)
+
     ################################################
     def _new_ch_btn(self):
         last_ch_id = 0
@@ -625,6 +645,9 @@ class MulticastSettings(ttk.Frame):
         self._tab_list[last_ch_id] = tab
         self._tabControl.add(tab, text=ch_lable_text)
         self._mcast_cfg['mcast_ch_conf'][last_ch_id] = ch_conf
+        box = getattr(self, '_default_ch_box', None)     # stand-ins of the tests have none
+        if box is not None:
+            box.configure(values=[str(ch_id) for ch_id in sorted(self._mcast_cfg.get('mcast_ch_conf', {}))])
         self._set_cfg_to_mcast()
         self._mcast.reinit_mcast_cfgs()
         try:
@@ -658,6 +681,9 @@ class MulticastSettings(ttk.Frame):
         self._mcast_cfg['mcast_ch_conf'] = dict(ch_cfgs)
         del self._tab_list[ch_id]
         self._tabControl.forget(tab_ind)
+        box = getattr(self, '_default_ch_box', None)     # stand-ins of the tests have none
+        if box is not None:
+            box.configure(values=[str(ch_id) for ch_id in sorted(self._mcast_cfg.get('mcast_ch_conf', {}))])
         self._set_cfg_to_mcast()
         self._mcast.reinit_mcast_cfgs()
 
@@ -710,6 +736,7 @@ class MulticastSettings(ttk.Frame):
         # fixed addresses (sysop/SETAXIP, question 3) also from the current server state
         conf['mcast_fixed_add'] = sorted(call for call in current.get('mcast_fixed_add', []) if call in member_add_list)
         conf['mcast_ch_conf'] = dict(ch_configs)
+        MulticastSettings._build_default_ch(self, conf, errors)
         conf['mcast_new_user_reg'] = bool(self._reg_new_user.get())
         try:
             conf['mcast_member_timeout'] = int(self._member_to_var.get())
@@ -726,6 +753,22 @@ class MulticastSettings(ttk.Frame):
         conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
         self.errors = errors
         return conf
+
+    def _build_default_ch(self, conf: dict, errors: list):
+        """ mcast_default_ch from the choice: an existing channel, never private (question 14) """
+        var = getattr(self, '_default_ch_var', None)
+        if var is None:
+            return
+        try:
+            ch_id = int(str(var.get()).strip())
+        except ValueError:
+            ch_id = -1
+        if ch_id not in conf['mcast_ch_conf']:
+            if conf['mcast_ch_conf']:       # an id error of a tab is reported already
+                errors.append(('mcast_default_ch', 'cfg_err_number', ('Default channel', 0, MAX_MCAST_CH - 1)))
+            return
+        conf['mcast_default_ch'] = ch_id
+        conf['mcast_ch_conf'][ch_id] = dict(conf['mcast_ch_conf'][ch_id], ch_private=False)
 
     def _build_limits(self, conf: dict, errors: list):
         """ notices max/min, member frames/s (int 0..max, else an input error) and the notice text (one UI frame).

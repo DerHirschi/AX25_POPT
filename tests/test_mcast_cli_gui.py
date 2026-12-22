@@ -320,6 +320,33 @@ class TestMcastSettingsTab(McastEnv):
         for key, value in (('mcast_welcome_max_per_min', 5), ('mcast_member_max_pps', 5), ('mcast_welcome_text', 'x')):
             self.assertTrue(self.gm.mcast_cfg_changed(old, dict(new, **{key: value})), key)
 
+    def test_default_channel_settable(self):
+        """ gap L-M1 (22.12.): the default channel was shown, but could only be changed by import or PRP """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD4DDD': (IP_D, 10096)},
+                                   channels={0: ['MD1AAA'], 1: ['MD4DDD']}))
+        win = self.tab_window()
+        win._tab_list[1].cfg['ch_private'] = True
+        win._default_ch_var = SimpleNamespace(get=lambda: '1')
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(win.errors, [])
+        self.assertEqual(self.srv.get_default_channel(), 1)
+        self.assertEqual(self.store.cfg['mcast_default_ch'], 1)
+        self.assertFalse(self.store.cfg['mcast_ch_conf'][1]['ch_private'])     # default is never private
+        self.rx(make_frame('MD7XYZ', IP_D, 10097))
+        self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id)
+        self.assertEqual(self.srv.get_member_channel('MD7XYZ'), 1)
+
+    def test_default_channel_must_exist(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        for typed in ('5', 'x', ''):
+            win = self.tab_window()
+            win._default_ch_var = SimpleNamespace(get=lambda v=typed: v)
+            calls = self.store.set_calls
+            self.assertFalse(self.gm.MulticastSettings.save_config(win), typed)
+            self.assertEqual([e[0] for e in win.errors], ['mcast_default_ch'], typed)
+            self.assertEqual(self.store.set_calls, calls)
+            self.assertEqual(self.srv.get_default_channel(), 0)
+
     def test_cfg_changed_by_rx_feed_option(self):
         """ Frage 6: the channel option counts as a change; missing in old configs = off """
         old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
