@@ -369,7 +369,10 @@ class PRPRightsManager:
 
     def is_cli_right(self, call_str: str, right: str, is_auth: bool, level: str = '') -> bool:
         """ Function right for CLI commands (e.g. CLI_RIGHT_ROUTING_SYSOP), without PRP. is_auth: SYS login.
-        level: see get_allowed_cli_commands. """
+        level: see get_allowed_cli_commands. A right unknown to core/rights (a typo, a right never
+        registered) is refused, also through 'all' after the login (fail closed, Fehlerjagd R42). """
+        if not self._known_cli_right(right):
+            return False
         if not CORE_RIGHTS:
             return self._legacy_is_cli_right(call_str, right, is_auth, level)
         if not self.is_remote_access_allowed(call_str):
@@ -377,6 +380,20 @@ class PRPRightsManager:
         self._predefined_levels = POPT_CFG.right_level_tab
         return self._core_allowed(call_str, [right], 'ax25', 'sys' if is_auth else None, level,
                                   merge_base=False) == [right]
+
+    def _known_cli_right(self, right) -> bool:
+        """ is_cli_right: a CLI command or a function right registered in core/rights (FUNCTION_RIGHTS);
+            else False and one throttled warning per name. Errors: False. """
+        try:
+            if isinstance(right, str) and right and self._core_registry().known(right_of(right)):
+                return True
+        except Exception as ex:      # fail closed, like every other error of the rights check
+            log_throttled(logger, logging.ERROR, ('cli_right_known', type(ex).__name__),
+                          f"PoPT Rights: right lookup failed ({type(ex).__name__}), refused")
+            return False
+        log_throttled(logger, logging.WARNING, ('cli_right_unknown', str(right)[:40]),
+                      f"PoPT Rights: unknown right {str(right)[:40]!r} asked, refused (fail closed)")
+        return False
 
     # == R4: the decision through core/rights ======================================================
     def _core_registry(self) -> RightsRegistry:
