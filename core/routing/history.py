@@ -266,6 +266,7 @@ class HourStats:
 class RoutingHistory:
     def __init__(self, path: str, keep_days: int = 180, enabled: bool = True):
         self.path = path
+        self._parent_missing_logged = False
         self.keep_days = int(keep_days)
         self.enabled = bool(enabled)
         self._q = queue.Queue(maxsize=QUEUE_MAX)
@@ -438,6 +439,16 @@ class RoutingHistory:
                 return
 
     def _flush(self, buffer: dict):
+        parent = os.path.dirname(os.path.abspath(self.path))
+        if not os.path.isdir(parent):
+            # the data folder itself is gone (renamed or removed while running): do not build a half new
+            # data/ tree, drop these records (CORE>NETROM-12)
+            self.errors += 1
+            if not self._parent_missing_logged:
+                self._parent_missing_logged = True
+                logger.warning(f'Routing history: data folder {parent} is missing, records are dropped')
+            return
+        self._parent_missing_logged = False
         try:
             os.makedirs(self.path, exist_ok=True)
             for fname, lines in buffer.items():

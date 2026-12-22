@@ -250,14 +250,21 @@ class RoutingDebugLog:
             self._listener._thread.name = 'RoutingLogWriter'
 
     def stop(self):
+        """Never raises: on a full disk the last flush fails (OSError), the handlers go anyway (CORE>NETROM-12)."""
         with self._lock:
             logging.getLogger('PoPT').removeHandler(self._mirror)
             if self._listener is not None:
-                self._listener.stop()       # writes what is still queued
+                try:
+                    self._listener.stop()       # writes what is still queued
+                except OSError as ex:
+                    logging.getLogger('PoPT').warning(f'Routing debug log: last write failed on stop: {ex}')
                 self._listener = None
             if self._file is not None:
                 self._root.removeHandler(self._queue_handler)
-                self._file.close()
+                try:
+                    self._file.close()
+                except OSError as ex:
+                    logging.getLogger('PoPT').warning(f'Routing debug log: close failed on stop: {ex}')
                 self._file = None
 
     @property
