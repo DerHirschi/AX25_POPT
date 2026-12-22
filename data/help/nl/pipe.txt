@@ -1,0 +1,10 @@
+# PoPT CLI-hulp (pipe, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/pipe.txt (README.md, Supported languages)
+@short Pipes: hun toestand tonen (sysop)
+@syntax PIPE
+@see DXMODE
+Toont elke pipe met naam, poort, soort, backend, toestand (uit, start,
+actief, wacht, fout), bytes radio naar backend (RX) en terug (TX) en
+doelcall. Daaronder het doel zonder volledig adres en eventueel de laatste
+fout.
+Alleen lezen; pipes worden in de GUI ingesteld. Alleen na SYS.

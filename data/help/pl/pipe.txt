@@ -1,0 +1,10 @@
+# Pomoc PoPT CLI (pipe, pl) - wiersze <= 79 znaków, zob. data/help/README.txt
+# AI-generated translation of en/pipe.txt (README.md, Supported languages)
+@short Pipe: pokaż ich stan (sysop)
+@syntax PIPE
+@see DXMODE
+Pokazuje każdy pipe z nazwą, portem, rodzajem, backendem, stanem (wył.,
+start, działa, czeka, błąd), bajtami z radia do backendu (RX) i z powrotem
+(TX) oraz znakiem celu. Poniżej cel bez pełnego adresu i ewentualnie ostatni
+błąd.
+Tylko odczyt; pipe ustawia się w GUI. Tylko po SYS.
