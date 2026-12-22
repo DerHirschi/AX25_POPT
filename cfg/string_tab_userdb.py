@@ -630,4 +630,28 @@ STR_TABLE_USERDB = {
         "será apagada ao salvar", "verrà eliminata al salvataggio", "будет удалён при сохранении",
         "буде видалено під час збереження", "se borrará al guardar",
     ),
+    # gap audit R43 (KOORDINATION>DB-29, DEV-DB): number fields of the network inventory, inner tabs
+    'ni_tab_poll': (    # gui/settings/guiNetInventorySettings.py
+        'Abfrage', 'Polling', 'Opvragen', 'Interrogation', 'Dotazování', 'Odpytywanie', 'Consulta', 'Interrogazione',
+        'Опрос', 'Опитування', 'Consulta'),
+    'ni_tab_pos': (    # gui/settings/guiNetInventorySettings.py
+        'Positionen', 'Positions', 'Posities', 'Positions', 'Polohy', 'Pozycje', 'Posições', 'Posizioni', 'Позиции',
+        'Позиції', 'Posiciones'),
+    'ni_tab_load': (    # gui/settings/guiNetInventorySettings.py
+        'Last', 'Load', 'Belasting', 'Charge', 'Zátěž', 'Obciążenie', 'Carga', 'Carico', 'Нагрузка', 'Навантаження',
+        'Carga'),
+    'ni_tab_keep': (    # gui/settings/guiNetInventorySettings.py
+        'Aufbewahrung', 'Retention', 'Bewaren', 'Conservation', 'Uchovávání', 'Przechowywanie', 'Retenção',
+        'Conservazione', 'Хранение', 'Зберігання', 'Conservación'),
+    'ni_hint_keep': (    # gui/settings/guiNetInventorySettings.py
+        'Änderungen gelten ab dem nächsten Nachtlauf.', 'Changes apply from the next night job.',
+        'Wijzigingen gelden vanaf de volgende nachtelijke taak.', "Les modifications s'appliquent à partir de la "
+        "prochaine tâche de nuit.", 'Změny platí od příští noční úlohy.', 'Zmiany obowiązują od następnego zadania '
+        'nocnego.', 'As alterações valem a partir da próxima tarefa noturna.', 'Le modifiche valgono dal prossimo '
+        'lavoro notturno.', 'Изменения действуют со следующего ночного задания.', 'Зміни діють з наступного '
+        'нічного завдання.', 'Los cambios se aplican a partir de la próxima tarea nocturna.'),
+    'ni_err_range': (    # gui/settings/net_inventory_model.py
+        '{}: nur {} bis {}', '{}: only {} to {}', '{}: alleen {} tot {}', '{} : seulement de {} à {}',
+        '{}: jen {} až {}', '{}: tylko od {} do {}', '{}: apenas de {} a {}', '{}: solo da {} a {}',
+        '{}: только от {} до {}', '{}: лише від {} до {}', '{}: solo de {} a {}'),
 }

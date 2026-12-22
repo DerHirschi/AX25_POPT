@@ -2,19 +2,27 @@
 Settings page "Network inventory" (PRIO 63, owner DEV-UserDB; Lücken-Audit R42 B7): before, the network
 inventory could never be switched on (no field; cfg/net_inventory_cfg.py defaults to off).
 
-Master switch and the sources (cfg/net_inventory_cfg.SWITCHES). Saving writes the config and lets the core start,
-stop or restart the inventory at once (PoPTCore.reload_net_inventory, in the background). Intervals, limits and
-retention keep their values (no field here; the night job keeps the retention).
+Master switch and state line on top (shown whatever inner tab is open), below inner tabs so the page never
+scrolls (B-0400): the sources (cfg/net_inventory_cfg.SWITCHES) and, since the gap audit R43 (KOORDINATION>DB-29,
+built by DEV-DB), the numbers - polling, positions, load, retention (logic in gui/settings/net_inventory_model.py,
+Tk-free). A number outside its range is an error line and nothing is saved. Saving writes the config and lets the
+core start, stop or restart the inventory at once (PoPTCore.reload_net_inventory, in the background); the
+retention counts from the next night job.
 """
 import tkinter as tk
 from tkinter import ttk
 
 from cfg.net_inventory_cfg import SWITCHES
 from cfg.popt_config import POPT_CFG
-from gui.settings.port_settings.common import show_state, state_color
+from gui.settings import net_inventory_model as nm
+from gui.settings.port_settings.common import STATE_SYMBOL, show_state, state_color
 from gui.settings.settings_base import SettingsTab
 
 SOURCES = tuple(key for key in SWITCHES if key != 'enabled')
+WRAP = 520
+WRAP_2 = 360             # help text in a tab with two columns
+COLUMN_MAX = 4          # fields in one column; more: two columns (retention, 8 fields)
+ERROR_LINES = 3             # errors shown at once below the tabs (the page must not grow, B-0400)
 
 
 class NetInventorySettings(SettingsTab):
@@ -23,22 +31,66 @@ class NetInventorySettings(SettingsTab):
         self._ph = self._handler(root_win)
         cfg = POPT_CFG.get_net_inventory_cfg()
         self._vars = {key: tk.BooleanVar(self, value=bool(cfg[key])) for key in SWITCHES}
+        self._num_vars = {key: tk.StringVar(self, value=value) for key, value in nm.form_from_cfg(cfg).items()}
         self.columnconfigure(0, weight=1)
+        self.rowconfigure(3, weight=1)
 
         ttk.Checkbutton(self, text=self._get('ni_enabled'), variable=self._vars['enabled'],
                         command=self._update_state).grid(row=0, column=0, sticky='w')
         self._state = ttk.Label(self, anchor='w')
-        self._state.grid(row=1, column=0, sticky='w', pady=(2, 6))
+        self._state.grid(row=1, column=0, sticky='w', pady=(2, 4))
         ttk.Label(self, text=self._get('ni_hint'), wraplength=800, justify='left',
-                  foreground=state_color(self, 'off')).grid(row=2, column=0, sticky='w', pady=(0, 8))
-        src = ttk.LabelFrame(self, text=self._get('ni_sources'), padding=(10, 4))
-        src.grid(row=3, column=0, sticky='w')
+                  foreground=state_color(self, 'off')).grid(row=2, column=0, sticky='w', pady=(0, 6))
+        nb = ttk.Notebook(self)
+        nb.grid(row=3, column=0, sticky='nsew')
+        nb.add(self._build_sources(nb), text=f" {self._get('ni_sources')} ")
+        for tab_key, keys in nm.TABS.items():
+            nb.add(self._build_numbers(nb, tab_key, keys), text=f' {self._get(tab_key)} ')
+        error_label = ttk.Label(self, wraplength=WRAP, justify='left')
+        error_label.grid(row=4, column=0, sticky='we', pady=(4, 0))
+        self.set_error_label(error_label)
+        self._update_state()
+
+    # ------------------------------------------------------------------ build
+    def _build_sources(self, parent):
+        page = ttk.Frame(parent, padding=(10, 8))
         self._src_buttons = []
         for row, key in enumerate(SOURCES):
-            button = ttk.Checkbutton(src, text=self._get('ni_' + key), variable=self._vars[key])
+            button = ttk.Checkbutton(page, text=self._get('ni_' + key), variable=self._vars[key])
             button.grid(row=row, column=0, sticky='w', pady=1)
             self._src_buttons.append(button)
-        self._update_state()
+        return page
+
+    def _build_numbers(self, parent, tab_key, keys):
+        """ label, spin box with unit and range, help below; more than COLUMN_MAX fields: two columns """
+        page = ttk.Frame(parent, padding=(10, 8))
+        columns = 2 if len(keys) > COLUMN_MAX else 1
+        per_column = -(-len(keys) // columns)
+        wrap = WRAP if columns == 1 else WRAP_2
+        for col in range(columns):
+            frame = ttk.Frame(page)
+            frame.grid(row=0, column=col, sticky='nw', padx=(0, 16) if col < columns - 1 else 0)
+            for row, key in enumerate(keys[col * per_column:(col + 1) * per_column]):
+                self._build_number(frame, key, 2 * row, wrap)
+        if tab_key == 'ni_tab_keep':
+            text = nm.keep_hint(self._lang) + ' ' + self._get('ni_hint_keep')
+            ttk.Label(page, text=text, wraplength=WRAP, justify='left').grid(row=1, column=0, columnspan=columns,
+                                                                             sticky='w', pady=(8, 0))
+        return page
+
+    def _build_number(self, frame, key, row, wrap):
+        ttk.Label(frame, text=nm.label(key, self._lang) + ':').grid(row=row, column=0, sticky='w', pady=(2, 0))
+        cell = ttk.Frame(frame)
+        cell.grid(row=row, column=1, sticky='w', padx=(6, 0), pady=(2, 0))
+        low, high = nm.limits(key)
+        ttk.Spinbox(cell, textvariable=self._num_vars[key], from_=low, to=high, width=7).pack(side='left')
+        unit = nm.unit(key)
+        ttk.Label(cell, text=f"{unit} ({low}–{high})" if unit else f"({low}–{high})").pack(side='left', padx=(4, 0))
+        tip = nm.help_text(key, self._lang).strip()
+        if tip:
+            ttk.Label(frame, text=tip, wraplength=wrap, justify='left',
+                      foreground=state_color(self, 'off')).grid(row=row + 1, column=0, columnspan=2, sticky='w',
+                                                                padx=(12, 0))
 
     @staticmethod
     def _handler(settings_win):
@@ -62,19 +114,43 @@ class NetInventorySettings(SettingsTab):
         running = self._running()
         show_state(self._state, 'up' if running else 'off', self._get('ni_state_on' if running else 'ni_state_off'))
 
-    def _form(self) -> dict:
-        cfg = POPT_CFG.get_net_inventory_cfg()
+    def _numbers(self) -> dict:
+        return {key: var.get() for key, var in self._num_vars.items()}
+
+    def _form(self):
+        """ (new cfg, errors): switches of the page, numbers through the model (errors: the old cfg) """
+        old = POPT_CFG.get_net_inventory_cfg()
+        cfg, errors = nm.collect(self._numbers(), old, self._lang)
+        if errors:
+            return old, errors
         for key, var in self._vars.items():
             cfg[key] = bool(var.get())
-        return cfg
+        return cfg, errors
+
+    # ------------------------------------------------------------------ SettingsTab
+    def show_errors(self):
+        """ like SettingsTab.show_errors, but at most ERROR_LINES lines, then '… (+n)' """
+        lines = self.error_lines()
+        if not lines:
+            self._error_label.configure(text='')
+            return
+        shown = lines[:ERROR_LINES]
+        if len(lines) > ERROR_LINES:
+            shown[-1] += f'  … (+{len(lines) - ERROR_LINES})'
+        show_state(self._error_label, 'down', ('\n' + STATE_SYMBOL['down'] + ' ').join(shown))
 
     def has_changes(self) -> bool:
-        return self._form() != POPT_CFG.get_net_inventory_cfg()
+        old = POPT_CFG.get_net_inventory_cfg()
+        if nm.has_changes(self._numbers(), old):
+            return True
+        return any(bool(var.get()) != bool(old[key]) for key, var in self._vars.items())
 
     def save_config(self) -> bool:
-        if not self.has_changes():
+        cfg, self.errors = self._form()
+        self.show_errors()
+        if self.errors or cfg == POPT_CFG.get_net_inventory_cfg():
             return False
-        POPT_CFG.set_net_inventory_cfg(self._form())
+        POPT_CFG.set_net_inventory_cfg(cfg)
         reload = getattr(self._ph, 'reload_net_inventory', None)
         if callable(reload):
             self._watch(reload())
