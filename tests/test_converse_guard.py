@@ -374,6 +374,18 @@ class TestSecurityReview(unittest.TestCase):
             self.assertTrue(refused, path)
 
 
+class TestDestNames(unittest.TestCase):
+    """ TESTWACHE>CONVERSE-2: real TNN sends 'DEST  28 rev' (empty name); no phantom destinations """
+
+    def test_empty_and_bad_names_make_no_destination(self):
+        e, clk = engine()
+        out, closed = open_host(e, 'L0', 'md2gx')
+        for text in ('DEST  28 pp-3.13t', 'DEST \t 5 x', 'DEST :x 5 r', 'DEST 28 5 r', 'DEST md3gx 5 pp-3.13t'):
+            line(e, 'L0', text)
+        self.assertEqual(set(e._dests) - {'md2gx'}, {'md3gx'})
+        self.assertEqual([], closed)
+
+
 class TestUnknownRecipient(unittest.TestCase):
 
     def test_umsg_to_nobody_is_logged_not_silent(self):

@@ -374,6 +374,9 @@ class TcpNet:
                 if listener is not None:
                     todo = [('listen', listener[0], listener[1])] + todo
                 self._todo = todo + self._todo
+            if self._todo and not self._stop:
+                # work that came while this thread was ending (it was still alive, so _call started no
+                # new one): never left lying - a listen or add there was lost (R40, test_login_deadline)
                 self._start()
 
 
