@@ -15,6 +15,7 @@ from gui.guiMain.frames.guiMain_AlarmFrame import AlarmIconFrame
 from gui.guiMain.frames.guiMain_ConnStatusFrame import ConnStatusBar
 from gui.guiMain.frames.guiMain_MonFrame import MonitorFrame
 from gui.guiMain.remote_mon_buffer import RemoteMonBuffers
+from gui.guiMain.mon_freeze import MonitorFreeze
 from gui.guiMain.mon_filter_model import MonitorFilter, normalize_ports_off
 from gui.guiMain.mon_filter_host_model import KEYS as MON_FBAR_KEYS
 from gui.guiSplash import SplashController, StartSplash
@@ -201,6 +202,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.mon_port_on_vars[port_id] = tk.BooleanVar(self.main_win)
             self.mon_port_on_vars[port_id].set(True)
         self.mon_filter             = MonitorFilter()   # G4: replaced from cfg in _init_GUI_vars_fm_CFG
+        self.mon_freeze             = MonitorFreeze()   # GUI-103: monitor pause without loss (not saved)
+        self.setting_mon_freeze     = tk.BooleanVar(self.main_win, value=False)
         self.mon_colors             = MonitorColors()   # G6b: replaced from cfg in _init_GUI_vars_fm_CFG
         self.mon_port_var.set('0')
         ################################################
@@ -836,6 +839,26 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                 self.splash.add_line(text)
         except Exception as ex:
             logger.error(self._logTag + f"splash line failed: {ex!r}", exc_info=True)
+
+    def set_mon_frozen(self, on: bool, reason: str = ''):
+        """ monitor pause (Global switch, GUI-103): text and table monitor stop showing new frames, they are held;
+            on resume all of them are shown in order. reason 'full': a monitor limit was reached (hint) """
+        on = bool(on)
+        if on == self.mon_freeze.frozen:
+            self.setting_mon_freeze.set(on)
+            return
+        if on:
+            self.mon_freeze.freeze()
+            self.setting_mon_freeze.set(True)
+            self.sysMsg_to_monitor(self._getTabStr('glb_mon_pause_on'))
+            return
+        held = self.mon_freeze.thaw()
+        self.setting_mon_freeze.set(False)
+        if reason == 'full':
+            self.sysMsg_to_monitor(self._getTabStr('glb_mon_pause_full').format(len(held[0])))
+        if held[1]:
+            self.monitor_tree_update(held[1])
+        self._GuiTasker.add_tasker_q(self.monFrame.monitor_resume_task, (held[0], held[2]), False)
 
     def sysMsg_to_monitor(self, var: str):
         self.splash_line(var)                   # GUI-71: shown while the exit splash is open

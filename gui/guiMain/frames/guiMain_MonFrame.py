@@ -168,7 +168,17 @@ class MonitorFrame(ttk.Frame):
         """ the decoder switches of the monitor (also for the station monitor windows, PRIO 65 D4) """
         return _mon_conf_of(self)
 
-    def monitor_q_task(self, mon_batch: list):
+    def count_mon_lines(self, mon_batch: list) -> int:
+        """ lines these frames take in the text monitor (monitor pause, gui/guiMain/mon_freeze.py) """
+        return count_lines(format_batch(mon_batch, _mon_conf_of(self), None)[0]) if mon_batch else 0
+
+    def monitor_resume_task(self, held: tuple):
+        """ monitor pause ended: (frames, lines) held in order; every line stays, also past the line limit """
+        frames, lines = held
+        if frames:
+            self.monitor_q_task(frames, keep_lines=lines)
+
+    def monitor_q_task(self, mon_batch: list, keep_lines: int = 0):
         self.mon_txt.configure(state="normal")
         mon_txt_tags = set(self.mon_txt.tag_names(None))  # Cache Tags
 
@@ -189,7 +199,8 @@ class MonitorFrame(ttk.Frame):
                 self.mon_txt.tag_add(tag, start, end)
 
         # Periodisches Cleanup (statt pro Task)
-        cut_len = int(self.mon_txt.index('end-1c').split('.')[0]) - PARAM_MAX_MON_LEN + 1
+        # keep_lines: a resumed monitor pause keeps all its lines (user 22.12., GUI-103: never dropped)
+        cut_len = int(self.mon_txt.index('end-1c').split('.')[0]) - max(PARAM_MAX_MON_LEN, keep_lines + 1) + 1
         if cut_len > 1:
             self._scroller.cut_top(cut_len - 1)     # lines 1 .. cut_len-1, view kept for a reader
 

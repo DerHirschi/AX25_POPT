@@ -243,6 +243,10 @@ class SideTabbedFrame:
         self._rx_beep_box = ttk.Checkbutton(tab1_kanal, text='RX-BEEP', variable=self._rx_beep_var,
                                             command=self._chk_rx_beep)
         self._rx_beep_box.place(x=150, y=250)
+        # RX echo (all ports, from the Global tab; user 22.12., KOORDINATION>GUI-103)
+        self._rx_echo_box = ttk.Checkbutton(tab1_kanal, text='RX-Echo', variable=self._root_class.setting_rx_echo,
+                                            command=self._set_rx_echo)
+        self._rx_echo_box.place(x=150, y=105)
 
         # Remote /CLI Remote
         parm_y = 250
@@ -1452,12 +1456,29 @@ class SideTabbedFrame:
                 label = f"{GROUP_SHORT[group_of(page)]} › {label}"
             menu.add_checkbutton(label=label, variable=var, state='disabled' if page in FIXED else 'normal',
                                  command=lambda p=page, v=var: self.show_page(p, v.get()))
+        self._add_bars_menu(menu)
         self._tab_menu_vars = menu          # keeps the BooleanVars alive while the menu is open
         try:
             menu.tk_popup(event.x_root, event.y_root)
         finally:
             menu.grab_release()
         return 'break'
+
+    def _add_bars_menu(self, menu):
+        """ the status bars of the channels (from the Global tab, user 22.12. GUI-103): a submenu below the pages """
+        root = self._root_class
+        if not hasattr(root, 'setting_stat_bar_top'):
+            return None
+        bars = tk.Menu(menu, tearoff=False)
+        bars.add_checkbutton(label=self._getTabStr('sbar_top'), variable=root.setting_stat_bar_top,
+                             command=root.apply_status_bars)
+        bars.add_checkbutton(label=self._getTabStr('sbar_bottom'), variable=root.setting_stat_bar_bottom,
+                             command=root.apply_status_bars)
+        bars.add_checkbutton(label=self._getTabStr('gtab_ax25d_switch'), variable=root.setting_ax25_details,
+                             command=root.apply_ax25_details)
+        menu.add_separator()
+        menu.add_cascade(label=self._getTabStr('gtab_glb_bars'), menu=bars)
+        return bars
 
     def get_tab_index(self):
         """ the saved value of the page shown (side_pages.code_of), None when unknown """
