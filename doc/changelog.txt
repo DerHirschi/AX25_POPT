@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- DAMA-Diagnose (Netz › DAMA-Diagnose): Knopf „Port-Einstellungen …“ öffnet die Einstellungen direkt auf dem
+  gewählten Port, Reiter „EAX.25 / DAMA“. Ohne DAMA-Port sagt das Fenster, wo man DAMA einschaltet. In der MH-Liste
+  öffnet der Rechtsklick auf eine Zeile mit DAMA-Zeichen „DAMA-Diagnose …“ auf deren Port. Das Fenster ist jetzt in
+  allen 11 Sprachen übersetzt (bisher nur DE/EN).
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
   es sieben Fälle:
   - Eine Station wird über Digis connectet, ist aber direkt zu hören.

@@ -1,11 +1,14 @@
 """Window "DAMA diagnosis" (PRIO 46, sketch DEV-Plan-Protokoll/berichte/SKIZZE_PRIO46_DAMA_DIAGNOSE.md).
 
-Read only. Ports with DAMA on the left; tabs Slave, Master and Events. Reads at runtime only through
+Read only. Ports with DAMA on the left; tabs Slave, Master and Events. R42 (DEV-GUI-2): button 'Port settings …'
+(port page, the port's tab 'EAX.25 / DAMA'), empty state with a hint, MH row menu entry, columns as wide as their
+headings in every language. Reads at runtime only through
 port.dama_snapshot() / port.dama_master_snapshot() (cheap) and the MH list (DAMA masters heard), every 2 s and only
 while the window is visible. All texts and rows come from gui/dama/model.py.
 """
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import ttk
 
 from gui.guiToplevelBase import PoPTToplevel
@@ -73,14 +76,69 @@ def _table(parent, tr, cols, widths):
     frame = ttk.Frame(parent)
     frame.pack(fill=tk.BOTH, expand=True, padx=6, pady=(0, 6))
     tree = ttk.Treeview(frame, columns=cols, show='headings', height=10)
+    measure = _heading_font(tree).measure
     for col, width in zip(cols, widths):
         tree.heading(col, text=tr(col))
-        tree.column(col, width=width, stretch=col == cols[-1])
+        width = m.column_width(width, tr(col), measure)        # R42: heading readable in every language
+        tree.column(col, width=width, minwidth=min(width, 60), stretch=col == cols[-1])
     scroll = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
     tree.configure(yscrollcommand=scroll.set)
     tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     scroll.pack(side=tk.RIGHT, fill=tk.Y)
     return tree
+
+
+def _heading_font(widget):
+    name = ttk.Style(widget).lookup('Treeview.Heading', 'font') or 'TkHeadingFont'
+    try:
+        return tkfont.nametofont(name)
+    except tk.TclError:         # a font description, not a named font
+        return tkfont.Font(widget, font=name)
+
+
+def open_port_settings(root_win, port_id=None) -> bool:
+    """ settings window on the port page, on the tab of port_id and its inner tab 'EAX.25 / DAMA' when there
+    (R42, PRIO 46 rest). False: no settings window (another configuration editor holds the slot). """
+    manager = getattr(root_win, 'toplevel_manager', None)
+    if manager is None:
+        return False
+    manager.open_settings_window('all_sett')
+    shown = False
+    for win in list(manager.get_settings_windows() if hasattr(manager, 'get_settings_windows') else []):
+        if not hasattr(win, 'show_tab') or not win.show_tab('port'):
+            continue
+        shown = True
+        page = win.page('port') if hasattr(win, 'page') else getattr(win, '_tab_list', {}).get('port')
+        tab = getattr(page, '_tab_list', {}).get(port_id) if port_id is not None else None
+        if tab is None:
+            continue
+        try:
+            page._tabControl.select(tab.tab)
+            inner = getattr(tab, '_inner_pages', {}).get(m.PORT_SETTINGS_PAGE)
+            if inner is not None:
+                tab._inner_nb.select(inner)
+        except (AttributeError, tk.TclError):      # the port page was rebuilt meanwhile: the page stays shown
+            pass
+    return shown
+
+
+def open_dama_diag(root_win, port_id=None):
+    """ open (or lift) the DAMA window and show port_id (MH row menu, R42) """
+    manager = getattr(root_win, 'toplevel_manager', None)
+    if manager is None:
+        return None
+    manager.open_window('dama_diag')
+    win = getattr(manager, 'dama_diag_win', None)
+    if win is not None and port_id is not None:
+        win.show_port(port_id)
+    return win
+
+
+def mh_menu_entry(root_win) -> tuple:
+    """ row menu entry of the MH list (RowMenu, row_menu_model.resolve): 'DAMA diagnosis …', only on rows with a
+    DAMA mark; opens the window on the port of the row (PRIO 46 rest, R42) """
+    return ('action', 'dd_mh_menu', lambda values: open_dama_diag(root_win, m.mh_row_port(values)), '',
+            m.mh_row_has_dama)
 
 
 def _fill(tree, rows):
@@ -117,7 +175,8 @@ class DamaDiagWin(PoPTToplevel):
         self.port_list = tk.Listbox(left, width=40, exportselection=False, activestyle='none')
         self.port_list.pack(fill=tk.Y, expand=True, pady=4)
         self.port_list.bind('<<ListboxSelect>>', lambda _e: self._on_select())
-        self.none_label = ttk.Label(left, text=tr('dd_no_ports'), wraplength=280)
+        # R42: empty state says where DAMA is switched on (button 'Port settings' below)
+        self.none_label = ttk.Label(left, text=tr('dd_no_ports') + '\n\n' + tr('dd_no_ports_hint'), wraplength=280)
 
         self.tabs = ttk.Notebook(body)
         self.tabs.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(4, 8), pady=8)
@@ -133,6 +192,8 @@ class DamaDiagWin(PoPTToplevel):
         foot = ttk.Frame(self)
         foot.pack(fill=tk.X, padx=8, pady=(0, 8))
         ttk.Button(foot, text=tr('dd_close'), command=self.destroy_win).pack(side=tk.RIGHT)
+        self.settings_btn = ttk.Button(foot, text=tr('dd_port_settings'), command=self._open_port_settings)
+        self.settings_btn.pack(side=tk.LEFT)
 
         self._theme_tk()
         self.refresh()
@@ -192,6 +253,21 @@ class DamaDiagWin(PoPTToplevel):
         if sel and sel[0] < len(self.ports):
             self.port_id = self.ports[sel[0]]['port_id']
             self._show_tab()
+
+    def show_port(self, port_id):
+        """ select port_id in the list (from the MH list); a port without DAMA is not in the list """
+        self.refresh()
+        if any(port['port_id'] == port_id for port in self.ports):
+            self.port_id = port_id
+            self._fill_list()
+            self._show_tab()
+        try:
+            self.lift()
+        except tk.TclError:
+            pass
+
+    def _open_port_settings(self):
+        open_port_settings(self._root_win, self.port_id)
 
     def _show_tab(self):
         port = self._selected() or {}

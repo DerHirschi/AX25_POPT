@@ -22,6 +22,7 @@ from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 from gui.guiToplevelBase import PoPTToplevel
 from gui.dama.model import mh_dama_label, own_dama, port_snapshots
+from gui.dama.window import mh_menu_entry
 from gui.gui_classes.guiCL_tooltip import HeadingTip
 
 
@@ -535,11 +536,14 @@ class MHWin(PoPTToplevel):
         # RM1 right-click menus: copy / open only, selection unchanged
         userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
         stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
+        # PRIO 46 rest (R42): rows with a DAMA mark open the DAMA window on their port
+        dama_diag = mh_menu_entry(self._root_win)
         self._row_menus = [
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
-                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call'),
+                dama_diag), self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
