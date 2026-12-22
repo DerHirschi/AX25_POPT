@@ -1094,6 +1094,9 @@ PRP frame; compression is per object, C.6). Two new OPT-IDs (free so far, see 2.
 | 41 | 0 | `PIECE` | sender | receiver (directed) or `PRPDAT` (broadcast) |
 | 42 | 0/1 | `OCTL` control: `ANN`, `QRY`, `GAPS`, `DONE`, `CANCEL` | both | the other side or `PRPDAT` |
 
+F1 of OPT 42 = 1 when the receiving side of the object sends it (`GAPS`, its `DONE`/`CANCEL`), else 0. Only for the
+monitor: not in the tag, never used for a decision.
+
 **The destination decides how a frame is read** (KANN 7): destination `PRPDAT` (SSID 0) = broadcast, COUNTER 0, no
 TAG. Any other destination = directed, TAG required. A directed frame without a valid tag is dropped; it is never
 read as a broadcast. Frames to other SSIDs of `PRPDAT` are ignored.
@@ -1115,7 +1118,7 @@ BODY of OPT 42 `OCTL` (after unescaping):
 |---|---|---|---|
 | 1 | `ANN` announce | `SIZE` (4, BE, transferred bytes) · `PSIZE` (1, 32–200) · `ORIG` (4, BE, size after decompression) · `COMP` (1: 0 none, 1 LZHUF) · `HASH` (32) · `BLHASH` (32) · `L` (1: BLIST pieces, 0 = BLIST inline) · [`BLIST` inline, `NB` × 8, only if `L` = 0] · `MTIME` (4, BE, Unix time of the file, 0 = unknown) · `KIND` (1: 1 file, 2 service answer) · `NAME` (0–64, UTF-8, file name without path) | sender → |
 | 2 | `QRY` ask for gaps | `ROUND` (1) | sender → |
-| 3 | `GAPS` gap list | `ROUND` (1) · `HAVE` (1: 0 nothing, 1 some, 2 complete) · `K` (1) · `K` × (`START` 2, `LEN` 2, BE) | receiver → |
+| 3 | `GAPS` gap list | `ROUND` (1; 0 = answer to an `ANN`) · `HAVE` (1: 0 nothing, 1 some, 2 complete) · `K` (1) · `K` × (`START` 2, `LEN` 2, BE) | receiver → |
 | 4 | `DONE` end | `RESULT` (1: 0 ok, 1 given up, 2 refused) | sender → / receiver → |
 | 5 | `CANCEL` | `REASON` (1) | both |
 
@@ -1184,7 +1187,8 @@ BODY of OPT 42 `OCTL` (after unescaping):
    complete answers `HAVE` = 2, and the transfer ends at once with `DONE ok` (nothing sent). No answer: send
    everything (directed: after 3 `ANN` without answer → given up, the caller is told).
 3. **Round r** (r = 1, 2, …, at most `rounds_max`, default 6): put the wanted pieces in index order into the burst
-   planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first).
+   planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first), a few at a
+   time (at most 14 waiting per port), so datagrams always find room in the queue.
    The last piece of the round carries FLAGS bit 0.
 4. **Ask**: when the planner has sent the last piece, `QRY` with ROUND r. Wait for `GAPS` up to `gap_wait`
    (default 2 × retry time of B.5, at least 20 s; broadcast `bc_gap_wait`, default 60 s).
@@ -1219,8 +1223,10 @@ same time; a round never sends a piece twice.
    - `SIZE` ≤ `obj_max`, `ORIG` ≤ `obj_max`, `PSIZE` 32–200, `N` = ceil(`SIZE` / `PSIZE`), `NB` = ceil(`N`/32),
      `L` matches C.3.2, `L` + `N` ≤ 65 536 (INDEX is 2 byte), inline BLIST length = `NB` × 8 and SHA-256 = BLHASH;
    - free space in the piece store (C.10) and at most `obj_open_max` (default 4) open objects per sender.
-2. Answer the `ANN` with `GAPS` (directed always; broadcast only if the object is wanted, C.9). Only blocks that
-   are **checked against this ANN's BLHASH** count as present (C.10); everything else is a gap.
+2. Answer the `ANN` with `GAPS` (directed always; broadcast only if the object is wanted, C.9), `ROUND` 0. Only
+   blocks that are **checked against this ANN's BLHASH** count as present (C.10, `HAVE`). A piece that is held as a
+   candidate of the running transfer (C.8) is not asked for again while its block is not whole yet; it still
+   never counts as present. Everything else is a gap.
 3. Take `PIECE` frames whose OID4 matches an open object of this sender and whose INDEX < `L` + `N`. A piece of
    wrong length is dropped and counted. **Duplicates with other data**: keep up to 2 candidates per index (C.8).
 4. When a block (or the BLIST) is complete: check it (C.8). Checked blocks are final; a failed block is dropped
@@ -1301,6 +1307,10 @@ same time; a round never sends a piece twice.
 
 ### C.11 Parameters (configuration `prp_cfg`, local only like all `ui_*` settings)
 
+All keys start with `ui_`, so the remote admin can never set them (SET_CONFIG refuses `ui_*`). In the text of
+this appendix the short names are used (`obj_max` = `ui_obj_max`, `bc_resend_max` = `ui_obj_bc_resend` × (`L` + `N`), …).
+A configuration file never switches `ui_obj_enabled` or `ui_obj_passive` on (like `ui_enabled`).
+
 | Key | Default | Limits | Meaning |
 |---|---|---|---|
 | `ui_obj_enabled` | `false` | bool | send and receive objects |
@@ -1308,15 +1318,15 @@ same time; a round never sends a piece twice.
 | `ui_obj_passive` | `false` | bool | collect pieces passively (C.10) |
 | `ui_obj_bc_from` | `[]` | ≤ 50 calls | broadcast senders accepted |
 | `ui_obj_bc_auto` | `false` | bool | want every broadcast object of the allow list |
-| `obj_max` | 1 MiB | 1 KiB – 8 MiB | object size |
-| `obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
-| `obj_in_max` | 200 MiB | 1 MiB – 10 GiB | received files in `data/prp_ui_in/` (C.10) |
-| `obj_in_max_sender` | 20 MiB | 1 MiB – `obj_in_max` | received files per sender |
-| `obj_psize` | 200 | 32 – 200 | piece size sent (D4); with `obj_max` it must keep `L` + `N` ≤ 65 536: checked on saving, else `obj_max` is cut to fit (e.g. `PSIZE` 32 → ≈ 2 MiB) |
-| `rounds_max` | 6 | 1 – 10 | rounds of the sender |
-| `bc_resend_max` | 1 × (`L`+`N`) | 0 – 3 × (`L`+`N`) | pieces resent per broadcast object after round 1 |
-| `gap_beacon_s` | 300 | 120 – 3600 | gap beacon |
-| `obj_idle_s` | 86 400 | 600 – 7 × 86 400 | open object without frames |
+| `ui_obj_max` | 1 MiB | 1 KiB – 8 MiB | object size |
+| `ui_obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
+| `ui_obj_in_max` | 200 MiB | 1 MiB – 10 GiB | received files in `data/prp_ui_in/` (C.10) |
+| `ui_obj_in_max_sender` | 20 MiB | 1 MiB – `obj_in_max` | received files per sender |
+| `ui_obj_psize` | 200 | 32 – 200 | piece size sent (D4); with `obj_max` it must keep `L` + `N` ≤ 65 536: checked on saving, else `obj_max` is cut to fit (e.g. `PSIZE` 32 → ≈ 2 MiB) |
+| `ui_obj_rounds_max` | 6 | 1 – 10 | rounds of the sender |
+| `ui_obj_bc_resend` | 1.0 | 0 – 3.0 | pieces resent per broadcast object after round 1 |
+| `ui_obj_gap_beacon_s` | 300 | 120 – 3600 | gap beacon |
+| `ui_obj_idle_s` | 86 400 | 600 – 7 × 86 400 | open object without frames |
 
 Channel, bursts and rates: B.6 (quiet time, burst, frames per minute, hard limits). Objects get at most half of
 the frames per minute of a port while datagrams wait.
