@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Planer (PRIO 69): Auf Wunsch zeigt die untere Statusleiste die nächste geplante Aktion, z. B. „Nächstes: Bake
+  MD1XXX in 4 min“. Der volle Text steht im Tooltip; ein Klick öffnet den Planer an diesem Eintrag. Ab Werk aus,
+  einschalten in den Planer-Einstellungen.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
