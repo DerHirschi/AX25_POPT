@@ -16,7 +16,8 @@ station call of its port (beacon_api.own_call_of_port, like TNN); the text is at
 under its lock, B1/B3), then beacon_api.apply(core) and a log line with the call.
 Limits of the CLI (SECURITY>CLI-16 S1, decision DEV-Koordination KOORDINATION>CLI-65; the GUI stays free): the
 interval of a new beacon is whole minutes INTERVAL_MIN..INTERVAL_MAX, and at most CLI_PER_PORT beacons made in
-the CLI per port (marked with ORIGIN_KEY = 'cli:<CALL>'); constants, never lower from the CLI.
+the CLI per port, all callers together (origin 'cli:<CALL>'; beacon_api counts and creates in one step with
+origin_prefix/origin_max); constants, never lower from the CLI.
 """
 import logging
 
@@ -34,7 +35,7 @@ CMD_STATE = 1
 INTERVAL_MIN = 10           # minutes: a new beacon from the CLI at most every 10 min
 INTERVAL_MAX = 1440         # minutes: once a day
 CLI_PER_PORT = 3            # beacons made in the CLI per port
-ORIGIN_KEY = 'origin'       # beacon_tasks entry made in the CLI: 'cli:<CALL>'
+ORIGIN_PREFIX = 'cli:'      # beacon_api origin of a beacon made in the CLI: 'cli:<CALL>'; the limit counts the prefix
 
 
 def _clean(text) -> str:
@@ -121,8 +122,7 @@ class CliCmdBeacon(CliModulBase):
 
     @staticmethod
     def _cli_count(port: int) -> int:
-        return sum(1 for b in _api().list_beacons()
-                   if str(b.get(ORIGIN_KEY) or '').startswith('cli:') and b.get('port_id') == port)
+        return _api().count_origin(port_id=port, prefix=ORIGIN_PREFIX)
 
     def _errors(self, errs) -> str:
         texts = _api().ERRORS
@@ -262,12 +262,10 @@ class CliCmdBeacon(CliModulBase):
             return self._msg('cli_bc_text_bad', TEXT_MAX) + self._get_ts_prompt()
         if not self._write_ok():                        # the right may have gone meanwhile
             return self._msg('cli_sched_right', RIGHT_WRITE) + self._get_ts_prompt()
-        api = _api()
-        extra = {ORIGIN_KEY: 'cli:' + self._call()}
-        with api._LOCK:         # count and create in one step (RLock: create takes it again); two sessions can not pass
-            if self._cli_count(draft['port_id']) >= CLI_PER_PORT:
-                return self._msg('cli_bc_too_many', CLI_PER_PORT, draft['port_id']) + self._get_ts_prompt()
-            ok, res = api.create(text=text, port_ids=self._port_ids(), **draft, **extra)
+        ok, res = _api().create(text=text, port_ids=self._port_ids(), origin=ORIGIN_PREFIX + self._call(),
+                                origin_prefix=ORIGIN_PREFIX, origin_max=CLI_PER_PORT, **draft)
+        if not ok and 'origin_max' in res:          # counted and refused in one step under the beacon_api lock
+            return self._msg('cli_bc_too_many', CLI_PER_PORT, draft['port_id']) + self._get_ts_prompt()
         if not ok:
             return self._errors(res) + self._get_ts_prompt()
         self._log(f'{res} NEW port {draft["port_id"]} to {draft["dest_call"]}')
