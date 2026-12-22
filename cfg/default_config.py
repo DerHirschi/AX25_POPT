@@ -555,7 +555,17 @@ def getNew_maniGUI_parm():
         gui_parm_style_name         = "default",
         #################
         # Autosave
-        param_autosave              = 60 # Minutes
+        param_autosave              = 60, # Minutes
+        #################
+        # Box mail list: keep mail lists and mails a remote box prints in the QSO window (DEV-GUI, GUI>CONFIG-15)
+        gui_parm_boxmail_on         = True,
+        #################
+        # Status bars: font size (pt) and padding top/bottom (px), upper AX25StatusFrame and lower
+        # ConnStatusBar (DEV-GUI, GUI>CONFIG-17; default as before)
+        gui_parm_stat_bar_top_size      = 9,
+        gui_parm_stat_bar_top_pad       = 0,
+        gui_parm_stat_bar_bottom_size   = 9,
+        gui_parm_stat_bar_bottom_pad    = 0,
     )
 
 
@@ -647,7 +657,9 @@ def getNew_pipe_cfg():
         # (pipe_be_c_address was never read: removed)
         pipe_be_send_at_init          = '', # Send to Pipe (not to AX25) at init
         pipe_be_flush_rx_at_init      = False,
-        # pipe_be_reinit_conn           = False,
+        pipe_be_reinit_conn           = False,  # connected pipe: build the link again after a loss (S8)
+        pipe_be_queue_kib             = 64,     # queue limit per direction, 4..1024 KiB (S8, cfg/pipe_cfg.py)
+        pipe_parm_line_mode           = 'raw',  # 'raw' | 'text' (line ends at the AX.25 edge, S8)
     )
 
 #######################################

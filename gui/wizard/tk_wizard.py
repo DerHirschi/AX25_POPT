@@ -136,12 +136,15 @@ class WizardWindow:
         """ popt.png from the program folder (part of the repo), scaled; False if not there. """
         try:
             from fnc.gui_fnc import get_image
-            img = get_image('popt.png', (size, size))
+            img = get_image('popt.png', (size, size), master=canvas)    # the image belongs to this window's Tk
         except Exception:
             img = None
         if img is None:
             return False
-        canvas.create_image(0, 0, anchor='nw', image=img)
+        try:
+            canvas.create_image(0, 0, anchor='nw', image=img)
+        except tk.TclError:
+            return False                        # drawn icon instead
         canvas.image = img
         return True
 
