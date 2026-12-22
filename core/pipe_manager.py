@@ -30,6 +30,8 @@ from core.pipe.runtime import ConnPipe, UiPipe, clamped, file_c_text, line_mode,
     queue_limit
 
 MAX_PORT_ID = 9         # cfg.constant.MAX_PORTS - 1 (read at run time where possible)
+PROTO_CONN_MAX = 4      # connections at once on one 'proto' pipe (SECURITY>CORE-5 SOLL-5)
+PROTO_CONN_ONE = ('tcp-server', 'serial')  # one listener / one device: a second connection would wait forever
 STOP_WAIT_S = 0.5       # stop/replace of a UI pipe waits at most this long for the loop to close its backend
 
 
@@ -50,6 +52,10 @@ def kind_of(cfg: dict) -> str:
     if (cfg or {}).get('pipe_parm_Proto', False):
         return 'proto'
     return 'ui' if (cfg or {}).get('pipe_parm_permanent', False) else 'temp'
+
+
+def proto_conn_limit(cfg: dict) -> int:
+    return 1 if cfg.get('pipe_parm_backend', 'file') in PROTO_CONN_ONE else PROTO_CONN_MAX
 
 
 def _masked_target(cfg: dict) -> str:
@@ -238,8 +244,17 @@ class PipeManager:
                                     paclen=clamped(cfg, 'pipe_parm_PacLen', 0),
                                     maxframe=clamped(cfg, 'pipe_parm_MaxFrame', 0))
         file_c_text(cfg, channel)
+        limit = proto_conn_limit(cfg)
         with self._lock:
-            self._conns[token] = ConnPipe(key, cfg, channel, endpoint, conn)
+            busy = sum(1 for cp in self._conns.values() if cp.key == key and not cp.closing)
+            if busy < limit:
+                self._conns[token] = ConnPipe(key, cfg, channel, endpoint, conn)
+        if busy >= limit:
+            # SOLL-5: every caller would get its own backend (a tcp-server one waits for its address forever)
+            log_throttled(logger, logging.WARNING, ('pipe_busy', key),
+                          f"Pipe-Manager: pipe {key} busy ({busy} connection(s), max {limit}): connection refused")
+            self._last_error[key] = f'busy: max {limit} connection(s)'
+            return False
         ok = endpoint.attach(conn)
         if ok:
             logger.info(f"Pipe-Manager: pipe {key} on connection {getattr(conn, 'uid', '?')}")

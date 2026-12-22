@@ -1464,6 +1464,16 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Pipe-Werkzeug, TCP-Server: Die ersten Bytes einer Sitzung werden zurückgehalten, bis ein Zeilenende kommt, 256 Bytes
+  da sind oder 1 s vergangen ist. Erst dann prüft das Sicherheitssystem die ganze Anfragezeile, auch wenn auf AX.25-Seite
+  wenig Platz ist. Eine HTTP-Anfrage (z. B. von einer Webseite an 127.0.0.1) trennt den Client immer, auch bei
+  ausgeschaltetem Sicherheitssystem; nichts davon geht auf Sendung.
+- Pipe-Werkzeug, TCP-Server: Ein Server, der nicht nur auf Loopback lauscht, startet nur noch mit aktiver
+  Whitelist „pipe“ im Sicherheitssystem (sonst Zustand „error“). Die Whitelist wird bei jeder neuen Verbindung erneut
+  geprüft; vorher gab es nur eine Warnung.
+- Pipe-Werkzeug, Pipe für Verbindungen (proto): höchstens 4 Verbindungen gleichzeitig je Pipe, mit TCP-Server oder
+  seriellem Gerät nur eine. Weitere Anrufer werden abgewiesen; bisher bekam jeder ein eigenes Backend, ein zweiter
+  TCP-Server wartete ewig auf seine Adresse.
 - Betrieb ohne GUI: Der Zwischenspeicher für QSO-Texte hält je Verbindung höchstens 2048 Einträge. Bisher war er
   nur in Bytes begrenzt; viele kleine Einträge (ein Zeichen je Paket) brauchten so ein Vielfaches an Speicher.
 - Assistenten: Das PoPT-Logo im Assistentenfenster gehört jetzt zum Fenster selbst. Vorher konnte es nach einem

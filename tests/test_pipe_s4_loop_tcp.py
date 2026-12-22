@@ -131,6 +131,7 @@ class TestTcpServer(_Base):
         self.assertEqual(ch.to_ax25.get(), b'MD1ABC pipe\r')
         self.assertEqual(self.recv_all(c, 6), b'HELLO\n')
         c.sendall(b'from program')
+        self.clock.t += 2                   # no line end: the held start goes on after HEAD_WAIT (R40 SOLL-3)
         self.assertTrue(self.spin(lambda: len(ch.to_ax25) >= 12))
         self.assertEqual(ch.to_ax25.get(), b'from program')
         self.loop.put(ch, b'from air')
@@ -145,7 +146,9 @@ class TestTcpServer(_Base):
         self.assertTrue(self.spin(lambda: not be.client_connected))
         self.assertEqual(be.state, 'up')
         c2 = self.client(self.port)
+        self.assertTrue(self.spin(lambda: be.client_connected))
         c2.sendall(b'again')
+        self.clock.t += 2                   # no line end: the held start goes on after HEAD_WAIT (R40 SOLL-3)
         self.assertTrue(self.spin(lambda: len(ch.to_ax25) >= 5))
         self.assertEqual((ch.to_ax25.get(), be.clients), (b'again', 2))
 
