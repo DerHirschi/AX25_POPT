@@ -137,7 +137,7 @@ class RuleDialog(tk.Toplevel):
         self._id_var = tk.StringVar(self, value=str(self._rule.get('id') or ''))
         id_entry = ttk.Entry(top, textvariable=self._id_var, width=20)
         id_entry.grid(row=0, column=1, sticky=tk.W, padx=(8, 16))
-        if rule:
+        if self._rule.get('id'):
             id_entry.configure(state='disabled')       # the id is the key of the rule (audit, history)
         ttk.Label(top, text=tr('rl_name')).grid(row=0, column=2, sticky=tk.W)
         self._name_var = tk.StringVar(self, value=str(self._rule.get('name') or ''))
@@ -269,6 +269,7 @@ class RulesTab(ttk.Frame):
         super().__init__(master, padding=(0, 4))
         self._tr = tr
         self._api_getter = api_getter
+        self._api = None
         self._states = {}
         self.note = tk.StringVar(self)
         frame = ttk.Frame(self)
@@ -296,7 +297,10 @@ class RulesTab(ttk.Frame):
         self.refresh()
 
     def api(self):
-        return self._api_getter()
+        """ built once (rule_api reads the config itself on every call); None until it exists """
+        if self._api is None:
+            self._api = self._api_getter()
+        return self._api
 
     def refresh(self):
         api = self.api()
@@ -344,7 +348,7 @@ class RulesTab(ttk.Frame):
         api = self.api()
         if api is None:
             return
-        rule = RuleDialog(self, self._tr, api).ask()
+        rule = RuleDialog(self, self._tr, api, rv.template(api)).ask()
         if rule:
             self._done(api.add(rule, rv.WHO))
 

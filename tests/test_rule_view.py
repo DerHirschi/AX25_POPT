@@ -58,6 +58,8 @@ class RuleViewTest(unittest.TestCase):
         self.assertEqual(texts, {'at': '07:00', 'days': '0 4'})
         self.assertEqual(rv.part_from_form('time', fields, texts), (part, []))
         self.assertEqual(rv.part_from_form('time', fields, {'at': ''})[1], [('at', 'required')])
+        self.assertEqual(rv.form_from_part([dict(key='n', typ='int', default=3)], None), {'n': '3'})
+        self.assertEqual(rv.template(object()), {})
         self.assertEqual(rv.part_text({'type': 'beacon', 'beacon_id': '1'}), 'beacon: beacon_id=1')
         self.assertEqual(rv.part_text({'type': 'x'}, lambda p: 1 / 0), 'x')
 

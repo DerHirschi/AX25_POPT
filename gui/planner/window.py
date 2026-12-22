@@ -14,6 +14,7 @@ from tkinter import messagebox, ttk
 from cfg.popt_config import POPT_CFG
 from gui.guiToplevelBase import PoPTToplevel
 from gui.planner.rules_tab import RulesTab
+from schedule import rule_view as rv
 from schedule import plan_view as m
 from gui.routing.common import palette
 
@@ -167,7 +168,8 @@ class PlannerWin(PoPTToplevel):
         self.tabs.pack(fill=tk.BOTH, expand=True, padx=8, pady=(8, 0))
         panes = ttk.Panedwindow(self.tabs, orient=tk.VERTICAL)
         self.tabs.add(panes, text=tr('pl_tab_plan'))
-        self.rules_tab = RulesTab(self.tabs, tr)
+        get_auto = getattr(self._ph, 'get_automation', None)          # PLAN-AUTOMATION>SCHEDULER-17
+        self.rules_tab = RulesTab(self.tabs, tr, api_getter=lambda: rv.api(get_auto))
         self.tabs.add(self.rules_tab, text=tr('pl_tab_rules'))
         top = ttk.Frame(panes)
         bottom = ttk.Frame(panes)

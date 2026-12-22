@@ -41,11 +41,13 @@ class Api:
         return getattr(self.obj, name)
 
 
-def api():
-    """ Api over automation.rule_api, or None (not built yet / older build / RuleApi() failed) """
+def api(get_manager=None):
+    """ Api over automation.rule_api, or None (not built yet / older build / RuleApi() failed). get_manager: the
+    core's get_automation (PLAN-AUTOMATION>SCHEDULER-17) """
     try:
         from automation import rule_api
-        return Api(rule_api, rule_api.RuleApi())
+        obj = rule_api.RuleApi(get_manager=get_manager) if get_manager is not None else rule_api.RuleApi()
+        return Api(rule_api, obj)
     except Exception:                   # ImportError or a broken setup: the tab shows 'interface missing'
         return None
 
@@ -175,8 +177,19 @@ def part_from_form(kind: str, fields: List[dict], texts: dict) -> Tuple[dict, Li
 
 
 def form_from_part(fields: List[dict], part: Optional[dict]) -> dict:
-    part = part or {}
+    """ texts for the form; a new part (None) starts with the fields' defaults """
+    if part is None:
+        return {f.get('key'): text_of(f, f.get('default')) for f in fields or []}
     return {f.get('key'): text_of(f, part.get(f.get('key'))) for f in fields or []}
+
+
+def template(api_obj, trigger='time') -> dict:
+    """ a new rule: rule_api.new_template (brake, source, defaults) or a bare dict """
+    try:
+        rule = api_obj.new_template(trigger)
+    except Exception:                   # no new_template / unknown trigger: the dialog fills the rest
+        rule = None
+    return dict(rule) if isinstance(rule, dict) else {}
 
 
 def part_text(part: Optional[dict], describe_part=None) -> str:
