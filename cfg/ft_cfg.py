@@ -56,6 +56,9 @@ share_upload_total_kb whole quarantine, 1..MAX_SIZE_KB
 activity_timeout_s  a transfer (RX and TX) without any progress for this long is aborted, 0 = never.
                     Progress: data received, data handed to the link, the link's send buffer shrinking.
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
+bin_abort_drain_s   #BIN# receiver, after our own abort: a sender that ignores '#ABORT#' (FBB BGET) sends the rest
+                    anyway. Discard at most the announced rest bytes, until 'BIN-TX OK' or this long without data;
+                    0 = off (the rest is QSO text as before)
 bin_tx_ok_line      #BIN# sender: 'BIN-TX OK #<crc>' line at the end ('on' / 'off' / 'auto': not to
                     stations of type BBS/NODE/... in the user DB; Anhang A1.5)
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).
@@ -109,6 +112,7 @@ RANGES = {
     'didadit_resume_back': (0, 65536),
     'didadit_blocksize_ip': (64, 8192),
     'yapp_timeout_s': (0, 3600),
+    'bin_abort_drain_s': (0, 300),
     'activity_timeout_s': (0, 86400),
     'share_upload_max_file_kb': (1, MAX_SIZE_KB),
     'share_upload_call_kb': (1, MAX_SIZE_KB),
@@ -137,6 +141,7 @@ def getNew_ft_cfg() -> dict:
         bin_tx_ok_line='auto',
         rx_resume=True,
         yapp_timeout_s=120,
+        bin_abort_drain_s=15,
         yappc=True,
         didadit_timeout_s=120,
         didadit_timeout_ip_s=60,
@@ -256,6 +261,8 @@ def normalize_ft_cfg(raw) -> dict:
     ret['didadit_compress_types'] = [t for t in DIDADIT_COMPRESS_TYPES if t in types] \
         if isinstance(types, list) else list(default['didadit_compress_types'])
     ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], *RANGES['yapp_timeout_s'])
+    ret['bin_abort_drain_s'] = _int(raw.get('bin_abort_drain_s'), default['bin_abort_drain_s'],
+                                    *RANGES['bin_abort_drain_s'])
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], *RANGES['activity_timeout_s'])
     ret['comp_allow_peer'] = raw.get('comp_allow_peer') if isinstance(raw.get('comp_allow_peer'), bool) \
         else default['comp_allow_peer']

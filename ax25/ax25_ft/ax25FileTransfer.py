@@ -29,7 +29,7 @@ except ImportError:                     # branch without the statistics part
     FT_STATS = None
 from cfg.ft_cfg import base_call, didadit_link_cfg
 from fnc.crc_fnc import get_crc
-from fnc.str_fnc import calculate_time_remaining, calculate_percentage
+from fnc.str_fnc import calculate_time_remaining, calculate_percentage, get_strTab
 
 
 PAUSE_USER = 'user'             # pause of the operator (GUI button, CLI FT P)
@@ -230,6 +230,10 @@ class FileTransport(object):
         self.rx_file_mtime = None   # RX: file date from the header (timestamp), set on the finished file
         self.rx_peer_resume = False     # RX #BIN#: sender offers resume ('$...?')
         self.rx_peer_abort = False  # RX #BIN#: the peer sent '<CR>#ABORT#<CR>' as a frame of its own
+        self.rx_drain_left = 0      # RX #BIN# after our own abort: announced bytes still to discard (_start_rx_drain)
+        self.rx_drained = 0         # RX #BIN#: bytes discarded after our own abort
+        self._drain_at = 0.0        # last discarded frame (or the abort): the quiet time counts from here
+        self._drain_quiet = 0       # ft_cfg bin_abort_drain_s at the abort
         self.tx_chat = collections.deque()  # TX #BIN#: 'SP\\-' chat frames of the operator, not sent yet
         self._chat_sent = False     # TX: a chat frame is in the link buffer, no file data before it is packed
         self.ft_tx_buf = bytearray()    # TX: not yet sent; consumed with del (no O(n^2) copies)
@@ -559,6 +563,10 @@ class FileTransport(object):
     def ft_mode_wait_for_end(self):
         if self.connection is not None and (self.tx_chat or self._chat_sent):
             return                  # #BIN# chat of the operator still to go (_chat_tx)
+        if self.rx_drain_left:
+            if _now() - self._drain_at < self._drain_quiet:
+                return              # the rest of the aborted file may still come (_drain)
+            self._end_drain()
         if self.ft_can_stop():
             self.ft_end()
 
@@ -669,18 +677,64 @@ class FileTransport(object):
                 conn.send_data(enc_nr(reason), file_trans=True)
         self.ft_end()
 
-    def ft_abort(self):
-        """ To trigger from the outside (GUI) """
+    def ft_abort(self, drain=True):
+        """ To trigger from the outside (GUI); drain: RX #BIN# discards a rest the peer sends anyway """
         if self.pause:
             self.ft_pause()
         self.param_wait = 0
         self.abort = True
         self._release_rnr()
         if self.time_start:
+            if drain:
+                self._start_rx_drain()
             self.class_protocol.exec_abort()
             self.class_protocol.close_file()     # RX: an unfinished file stays '.part'
         else:
             self.ft_end()
+
+    def _start_rx_drain(self):
+        """
+        RX #BIN# aborted by us: a sender that ignores '#ABORT#' (FBB BGET, live r42) sends the rest of the
+        announced length anyway. Discard at most that rest (_drain) instead of showing binary data as QSO text
+        and looking for headers in it. Ends at 'BIN-TX OK', after the rest or bin_abort_drain_s without data.
+        Not after an abort of the peer (it stopped) and not with ft_cfg bin_abort_drain_s 0.
+        """
+        if self.dir != 'RX' or self.param_protocol not in (FT_MODES[1], FT_MODES[2]) or self.rx_peer_abort:
+            return
+        quiet = int(load_ft_cfg().get('bin_abort_drain_s', 0) or 0)
+        # still to come: announced size - written (with a resume offset) - received but not written yet
+        left = int(self.raw_data_len or 0) - int(self.rx_count or 0) - len(self.ft_rx_buf or b'')
+        if quiet <= 0 or left <= 0:
+            return
+        self.rx_drain_left = left
+        self._drain_quiet = quiet
+        self._drain_at = _now()
+
+    def _drain(self, frame: bytes) -> bytes:
+        """ discards up to rx_drain_left bytes of the aborted file; returns the rest of the frame (QSO text) """
+        if frame.lstrip(b'\r').startswith(b'BIN-TX OK'):
+            self._end_drain()       # the closing line of the sender: it is done, the line is QSO text
+            return frame
+        n = min(len(frame), self.rx_drain_left)
+        self.rx_drain_left -= n
+        self.rx_drained += n
+        self._drain_at = _now()
+        if not self.rx_drain_left:
+            self._end_drain()
+        return frame[n:]
+
+    def _end_drain(self):
+        """ end of the discarding: one line in the log and one in the QSO window, with the bytes discarded """
+        self.rx_drain_left = 0
+        if not self.rx_drained:
+            return
+        logger.info(f"{self.log_prefix()} rest of the aborted file discarded: {self.rx_drained} bytes")
+        conn = self.connection
+        note = getattr(conn, 'send_sys_Msg_to_gui', None)
+        if note is None:
+            return                  # no QSO window for this link (e.g. an L4 session without GUI channel)
+        from cfg.popt_config import POPT_CFG
+        note(get_strTab('ft_drain_note', POPT_CFG.get_guiCFG_language()).format(self.rx_drained))
 
     def ft_pause(self):
         """ toggle of the operator (GUI button, CLI FT P): True = paused now """
@@ -748,7 +802,7 @@ class FileTransport(object):
                                f"{self._load_error or 'empty file'}")
                 self.ft_end()
         if not self.done and self._timed_out():
-            self.ft_abort()
+            self.ft_abort(drain=False)      # the peer was silent for long: no rest to wait for
         if self.done:
             if self.class_protocol is not None:
                 del self.class_protocol
@@ -890,6 +944,10 @@ class FileTransport(object):
         if self.ri_spec is not None:
             self._serve_ri()
             return True
+        if self.rx_drain_left:
+            data = self._drain(bytes(data))
+            if not data:
+                return True
         if self.rx_frame is not None:
             # first frame (the one with the header): only the bytes after the header line
             # (AutoBIN) or from SI on (YAPP); text before the header is not file data

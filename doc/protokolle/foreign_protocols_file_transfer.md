@@ -27,7 +27,9 @@ den Erweiterungen von TPK/FBB und YappC) und DIDADIT v0.91 (Blöcke mit Wiederho
 strenges Lesen des #BIN#-Kopfs, Erfolgszeile nur außerhalb von BBS/Knoten, verzögerte Antwort bei Rückfrage)
 stehen in Abschnitt 3. Gegen LinFBB 7.0.15 im Testnetz gemessen (r42): YAPP hoch und runter (YU/YD) sowie
 AutoBIN hoch (BPUT im FBBDOS); vor den #BIN#-Kopf setzt PoPT dafür nur dann ein CR, wenn die eigene letzte Zeile
-noch offen ist. Gegentests mit OpenBCM, LinKT und BPQ fehlen, dort heißt „kompatibel“ nur „nach Spezifikation,
+noch offen ist. AutoBIN runter (BGET): Den Dateinamen nimmt PoPT aus der FBB-Zeile „Ready to send …“. Die FBB
+ignoriert ein `#ABORT#` und sendet den Rest trotzdem; nach eigenem Abbruch verwirft PoPT diesen Rest
+(`bin_abort_drain_s`). Gegentests mit OpenBCM, LinKT und BPQ fehlen, dort heißt „kompatibel“ nur „nach Spezifikation,
 nicht gemessen“. Einstellungen: Zeitgeber und Kompression in `ft_cfg` (Abschnitte 1–3).
 
 WinSTOP-Punkte (`feature/ft-winstop` 06062234): DIDADIT setzt einen AutoBIN-Rest
@@ -62,6 +64,10 @@ Frames (own words):
   `Ready to send <name> with AUTOBIN protocol.`. PoPT takes the name from that line, made safe like any peer
   name (`name_from_ready_line`, `sanitize_filename`: base name only, never replaces a file); without it
   `ft_<time>.dat`.
+- FBB as sender ignores the receiver's `#ABORT#` (live r42): it sends the rest of the file, then `BIN-TX OK`, and
+  reads `#ABORT#` as a command (`*** Error : [#ABORT#] is not a valid command.`). After its own abort PoPT discards
+  at most the announced rest (ft_cfg `bin_abort_drain_s`, default 15 s without data or `BIN-TX OK` ends it), with
+  no header detection meanwhile, and shows one note with the number of bytes in the QSO.
 - Answer from the receiver: `#OK#`, `#OK#<name>`, `#OK#<name>#$<n>#<crc>` (resume), `#NO#<reason>`.
 - Abort, both sides: `<CR>#ABORT#<CR>` as a frame of its own.
 - Chat while sending: frames that start with `SP\-` and end with CR are text (at most 80 characters). PoPT sends

@@ -57,6 +57,7 @@ GROUPS = {
         ('comp_allow_peer', 'bool', None),
         ('comp_family', 'choice', COMP_FAMILIES),
         ('bin_tx_ok_line', 'choice', BIN_TX_OK_LINE),
+        ('bin_abort_drain_s', 'int', 'ft_unit_s'),
         ('history_max', 'int', 'ft_unit_entries'),
         ('history_days', 'int', 'ft_unit_days'),
         (LOG_KEY, 'bool', None),

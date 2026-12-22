@@ -2150,6 +2150,10 @@ Fixes:
   der stündlichen Overload-Meldungen. Läuft der letzte Autosave noch, wird dieser einmal übersprungen
   (Warnung). Beim Beenden speichert PoPT wie bisher alles direkt und wartet vorher auf einen laufenden
   Autosave.
+- Dateitransfer, AutoBIN-Empfang selbst abgebrochen: Manche Gegenstellen (FBB beim BGET) senden den Rest der Datei
+  trotzdem. Dieser Rest erschien bisher als Zeichensalat im QSO-Fenster. Jetzt verwirft PoPT höchstens die
+  angekündigten Restbytes, bis „BIN-TX OK“ kommt oder 15 s lang nichts (Einstellung „AutoBIN: Rest nach eigenem
+  Abbruch verwerfen“, 0 = aus), und meldet im QSO, wie viele Byte verworfen wurden.
 - Dateitransfer, AutoBIN von einer FBB (BGET): Die Datei bekommt jetzt den Namen aus der FBB-Zeile „Ready to send
   <name> with AUTOBIN protocol.“ statt ft_<Zeit>.dat. Der Name wird bereinigt (nur der Dateiname, ohne Pfad,
   Laufwerk und Steuerzeichen, Länge begrenzt); eine vorhandene Datei wird nie überschrieben (_1, _2, …).
