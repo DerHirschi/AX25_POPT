@@ -98,6 +98,21 @@ class TestHelpers(unittest.TestCase):
         self.assertTrue(bulletin_wanted({'bln_id': 'BLN1'}, {'WX'}))
         self.assertFalse(bulletin_wanted({'bln_id': 'BLN4CLUB'}, {'WX'}))
 
+    def test_schema_entries(self):
+        """ CONFIG>APRS-11: the four bulletin keys are in the settings schema, not remote """
+        from cfg import cfg_schema
+        from cfg.default_config import getNew_APRS_ais_cfg
+        keys = ('aprs_bln_alarm', 'aprs_bln_realarm_min', 'aprs_bln_alarm_is', 'aprs_bln_groups')
+        cfg = getNew_APRS_ais_cfg()
+        for key in keys:
+            entry = cfg_schema.find(f'aprs_ais.{key}')
+            self.assertIsNotNone(entry, key)
+            self.assertFalse(entry['remote'])
+            self.assertTrue(cfg_schema.validate(f'aprs_ais.{key}', cfg[key])[0], key)
+        self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_realarm_min', -1)[0])
+        self.assertTrue(cfg_schema.validate('aprs_ais.aprs_bln_groups', ['WX', 'CLUB'])[0])
+        self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_groups', ['TOOLONG'])[0])
+
     def test_defaults_in_config(self):
         from ax25aprs.aprs_msg_store import bln_alarm_params, bln_groups
         from cfg.default_config import getNew_APRS_ais_cfg
