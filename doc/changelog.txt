@@ -2215,6 +2215,14 @@ Neu:
   steht in der Mitte, die Partner liegen im Kreis darum (verbunden, verbindet, getrennt, gesperrt, aus), dahinter
   die bekannten Hosts mit ihrer Laufzeit. Angenommene Links ohne eingetragenen Partner sind gestrichelt. Gezeigt
   werden nur Hostnamen und Zahlen. Ein Doppelklick öffnet das Converse-Fenster.
+- Converse-Fenster neu (Netz › Converse): links ein Baum mit Host-Links (je Partner ein Knoten mit Kennzahlen,
+  letztem PONG, Neuaufbauten in 24 h, „PING jetzt“, Mitschnitt, Verlauf und „Dahinter“), Kanälen (Mitglieder,
+  Topic und Modus setzen, Op geben, Rauswerfen, Zeile an den Kanal), Zielen, Nutzern, Rechten, Schutz,
+  Statistik und Mitschnitt. Neu sind Converse-Admins (Sysop-Rechte im Converse, nur dieser Host) und feste
+  Kanal-Operatoren; beide ändert nur der Sysop, sie gehen nie an andere Hosts. Unter „Schutz“ lassen sich
+  Ratenlimits, Textfilter und Sperren einstellen (bisher nur per Import bzw. /ban). Was an andere Hosts geht,
+  zeigt das Fenster einmal vor dem Senden. Im Mitschnitt sind Texte der Nutzer immer ausgeblendet, auch beim
+  Speichern.
 - Gesamtsystem: Detail-Schema für den Kasten MCAST (Rechtsklick › „Detail-Schema …“). Oben steht der MCast-Server
   mit seinen Zählern, darunter je Kanal ein Kasten (privat mit Schloss, aktiv/Mitglieder), darunter die Mitglieder
   mit Rufzeichen (aktiv ●, still ○, fest eingetragen ■). Ein Klick zeigt die Werte und wann die Station zuletzt

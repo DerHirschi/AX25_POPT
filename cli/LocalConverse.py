@@ -1123,6 +1123,10 @@ class LocalConverse:
             return False, 'link not up'
         return True, 'ping sent'
 
+    def console_call(self) -> str:
+        """ The sysop at the converse window: node call without SSID (as at /who), else 'SYSOP' """
+        return base_call(self._node_call()) or 'SYSOP'
+
     def console(self, who: str, line: str) -> tuple:
         """ A sysop command of the window (topic, mode, invite, wall, ban, unban, say) as `who` """
         return self._engine.console(who, line)

@@ -352,8 +352,33 @@ Abweichungen stehen in Abschnitt 9.
     stats['loops']       erkannte Schleifen seit Start.
     trace_subscribe(cb)  Protokoll-Mitschnitt (Zeit, RX/TX, Link, Zeile)
                          unabhängig vom Schalter trace, Auslieferung
-                         außerhalb der Engine-Sperre. Enthält Nutzertexte:
-                         nur im Speicher des Fensters, nie Log oder Datei.
+                         außerhalb der Engine-Sperre. Das Fenster blendet
+                         die Nutzertexte aus (CMSG, UMSG, AWAY, TOPI,
+                         USER, UADD, UDAT), auch beim Speichern (N118 F4).
+
+  Converse-Fenster Variante B (N118): Baum links (Host-Links mit je einem
+  Knoten pro Partner, Kanäle mit je einem Knoten pro Kanal, Ziele, Nutzer,
+  Rechte, Schutz, Statistik, Mitschnitt), Einzelheiten rechts. Knöpfe mit
+  Schloss brauchen Sysop-Rechte, rote trennen etwas ab. Was an andere
+  Hosts geht (Topic, Modus, Op, Rauswerfen, Zeile an Kanal), zeigt das
+  Fenster einmal je Fenster vor dem Senden. Schnittstellen:
+    admins, chanops      Converse-Einstellung: Admins (höchstens 20
+                         Rufzeichen) haben im Converse Sysop-Rechte, nur
+                         auf diesem Host; feste Kanal-Operatoren (höchstens
+                         50, Rufzeichen + Kanal) bekommen beim Betreten des
+                         Kanals +o (OPER an die Nachbarn). Nur der Sysop
+                         ändert die Listen (set_roles, Sicherheits-Audit);
+                         sie gehen nie an andere Hosts.
+    kick_user(call)      meldet einen Nutzer dieses Hosts ab (USER -1,
+                         Grund '/kick <Sysop>'); Nutzer anderer Hosts nicht.
+    ping_link(name)      PING sofort; link_rows: pong_time (letzter PONG)
+                         und ups_24h (Aufbauten in 24 h).
+    console(who, line)   topic, mode, invite, wall, ban, unban und say
+                         (Zeile an einen Kanal) mit demselben Code wie die
+                         /-Befehle, als verdeckter Operator ohne Login.
+    set_guard_rules()    Ratenlimits (rate_*) und Textfilter; ein
+                         ungültiger Wert weist die ganze Änderung ab,
+                         Sperren bleiben (Testwache A24).
 
   Wählen: nach Verlust eines Links, der stand, nach 9 s erneut; danach
   ab 150 s jeweils doppelt so lange, höchstens 3 Stunden.

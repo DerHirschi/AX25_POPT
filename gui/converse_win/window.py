@@ -1,14 +1,18 @@
-""" Converse window (CONVERSE>KOORDINATION-56): host links, destinations, users and channels,
-statistics, protocol trace. Menu 'Network' (DEV-GUI), ToplevelManager.open_converse_win().
+""" Converse window (CONVERSE>KOORDINATION-56, variant B of N118): a tree on the left (host links with
+one node per partner, channels with one node per channel, destinations, users, rights, protection,
+statistics, trace), the details on the right. Menu 'Network' (DEV-GUI), ToplevelManager.open_converse_win().
 
-Everything from the core is read by model.Poller in a thread of its own; actions (reconnect,
-disconnect, restart, trace on/off) run in short daemon threads too: the Tk thread takes no core lock.
-The trace holds user texts: only while the window is open and the sysop switched it on (off by
-default, independent of the 'trace' setting), memory only, emptied on close.
+Everything from the core is read by model.Poller in a thread of its own; actions run in short daemon
+threads too: the Tk thread takes no core lock. Buttons that need sysop rights carry a lock; red ones
+cut something off (disconnect, kick, ban, reconnect all). What goes to other hosts (topic, mode, op,
+kick, a line to a channel) is shown once per window before it is sent.
+The trace hides user texts (decision F4): in the window and in a saved file alike; memory only,
+emptied on close.
 """
 import threading
 import tkinter as tk
-from tkinter import ttk, messagebox
+import tkinter.font as tkfont
+from tkinter import ttk, messagebox, filedialog
 
 from gui.converse_win import model
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
@@ -16,19 +20,48 @@ from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 2000
 TRACE_MS   = 500
+DANGER     = 'CwDanger.TButton'
 
 LINK_COLS  = (('cv_name', 90), ('cv_call', 90), ('cv_mode', 120), ('cw_col_state', 150), ('cw_col_since', 60),
               ('cw_col_tries', 80), ('cw_col_ping', 95), ('cw_col_lines', 90), ('cw_col_bytes', 120),
               ('cw_col_dropped', 70), ('cw_col_users', 60), ('cw_col_reason', 200))
 HIST_COLS  = (('cw_col_time', 80), ('cw_col_event', 160), ('cw_col_reason', 220))
 COND_COLS  = (('cw_col_since', 80), ('cw_col_problem', 380))
+BEHIND_COLS = (('cv_name', 160), ('cw_col_rtt', 140), ('cw_col_rev', 120))
 DEST_COLS  = (('cw_col_dest', 120), ('cw_col_via', 120), ('cw_col_rtt', 120), ('cw_col_rev', 120))
 REM_COLS   = (('cv_name', 120), ('cw_col_host', 120), ('cw_col_channels', 160), ('cw_col_via', 120),
               ('cw_col_away', 70))
 USER_COLS  = (('cv_call', 100), ('cw_col_nick', 120), ('cw_col_channels', 160), ('cw_col_idle', 70),
               ('cw_col_away', 70), ('cw_col_lines', 90), ('cw_col_dropped', 70))
 CHAN_COLS  = (('cw_col_number', 70), ('cw_col_flags', 80), ('cw_col_members', 90), ('cw_col_topic', 200))
+MEMBER_COLS = (('cv_name', 120), ('cw_col_host', 120), ('cw_col_op', 50), ('cw_col_idle', 70), ('cw_col_away', 70))
 STAT_COLS  = (('cw_col_value_of', 260), ('cw_col_value', 200))
+ADMIN_COLS = (('cv_call', 140),)
+CHANOP_COLS = (('cv_call', 120), ('cw_bk_channel', 80))
+FILTER_COLS = (('cw_col_kind', 110), ('cw_col_pattern', 200), ('cw_col_dir', 100), ('cw_col_action', 100),
+               ('cw_col_switch', 70))
+BAN_COLS   = (('cw_col_kind', 100), ('cw_col_value', 140), ('cw_col_ends', 100), ('cw_col_reason', 220))
+FILTER_KINDS = (('word', 'cw_fk_word'), ('regex', 'cw_fk_regex'), ('len', 'cw_fk_len'), ('ctrl', 'cw_fk_ctrl'))
+FILTER_DIRS  = (('both', 'cw_fd_both'), ('from_net', 'cw_fd_from_net'), ('to_net', 'cw_fd_to_net'),
+                ('all', 'cw_fd_all'))
+FILTER_ACTS  = (('drop', 'cw_fa_drop'), ('count', 'cw_fa_count'))
+BAN_KINDS    = (('call', 'cw_bk_call'), ('host', 'cw_bk_host'), ('channel', 'cw_bk_channel'))
+PAGES = ('links', 'link', 'channels', 'chan', 'dests', 'users', 'rights', 'guard', 'stats', 'trace')
+TREE_KEYS = ('cw_tab_links', 'cw_channels', 'cw_tab_dests', 'cw_local_users', 'cw_node_rights', 'cw_node_guard',
+             'cw_tab_stats', 'cw_tab_trace')
+CHANNEL_SAMPLE = 32767
+
+
+def lock_image(master):
+    """ Small drawn lock (no emoji: some fonts show a box): 'needs sysop/admin' """
+    rows = ('...####...', '..#....#..', '.#......#.', '.#......#.', '##########', '##########',
+            '####..####', '####..####', '#####.####', '##########', '##########')
+    img = tk.PhotoImage(master=master, width=10, height=len(rows))
+    for y, row in enumerate(rows):
+        for x, c in enumerate(row):
+            if c == '#':
+                img.put('#806020', (x, y))
+    return img
 
 
 class ConverseWin(PoPTToplevel):
@@ -44,17 +77,26 @@ class ConverseWin(PoPTToplevel):
         self._root_win = root_win
         self._poller = model.Poller(source or (lambda: model.collect(self._conv())), start=start)
         self._data = None
-        self._selected = ''
-        self._result = None             # (name, ok, text) of the last action, from its thread
+        self._selected = ''             # partner of the link page
+        self._channel = None            # channel of the channel page
+        self._page = ''
+        self._send_ok = False           # the sysop confirmed sending to other hosts (once per window)
+        self._rates_shown = {}          # rate values last put into the fields
+        self._result = None             # (name, ok, text, plain) of the last action, from its thread
         self._trace = model.TraceBuffer()
         self._trace_shown = 0
+        self._ltrace_shown = 0
+        self._ltrace_name = ''
         self._trace_sub = None          # engine the trace is subscribed at
         self._trace_lock = threading.Lock()     # subscribe/unsubscribe threads one after the other
         self._after_id = None
         self._trace_after = None
         self._closed = False
+        self._lock_img = lock_image(self)
+        ttk.Style(self).configure(DANGER, foreground='#b00000')
         self._build()
         self._row_menus = self._call_menus()
+        self._show_page('links')
         self._after_id = self.after(50, self._refresh)
 
     ##########################################################
@@ -63,20 +105,38 @@ class ConverseWin(PoPTToplevel):
         return get() if callable(get) else None
 
     def _build(self):
-        tr = self._tr
-        self._nb = ttk.Notebook(self)
-        self._nb.pack(fill='both', expand=True, padx=4, pady=4)
-        self._nb.add(self._build_links(), text=tr('cw_tab_links'))
-        self._nb.add(self._build_dests(), text=tr('cw_tab_dests'))
-        self._nb.add(self._build_users(), text=tr('cw_tab_users'))
-        self._nb.add(self._build_stats(), text=tr('cw_tab_stats'))
-        self._nb.add(self._build_trace(), text=tr('cw_tab_trace'))
-        self._state = ttk.Label(self, anchor='w')
-        self._state.pack(fill='x', padx=6, pady=(0, 4))
+        outer = ttk.Frame(self)
+        outer.pack(fill='both', expand=True, padx=4, pady=4)
+        self._nav = ttk.Treeview(outer, show='tree', selectmode='browse')
+        self._nav.column('#0', width=self._nav_width(), stretch=False)
+        self._nav.pack(side='left', fill='y')
+        self._nav.bind('<<TreeviewSelect>>', self._on_nav)
+        self._body = ttk.Frame(outer)
+        self._body.pack(side='left', fill='both', expand=True, padx=(6, 0))
+        self._pages = {}
+        for name in PAGES:
+            self._pages[name] = getattr(self, f'_build_{name}')(self._body)
+        bottom = ttk.Frame(self)
+        bottom.pack(fill='x', padx=6, pady=(0, 4))
+        self._state = ttk.Label(bottom, anchor='w')
+        self._state.pack(side='left')
+        self._action = ttk.Label(bottom, anchor='w')
+        self._action.pack(side='left', fill='x', expand=True, padx=12)
+        self._sync_nav()
+
+    def _nav_width(self) -> int:
+        """ Fixed: the longest node name of all languages (and the widest channel node) """
+        from cfg.string_tab_converse import STR_TABLE_CONVERSE
+        font = tkfont.nametofont('TkDefaultFont')
+        texts = [t for k in TREE_KEYS for t in STR_TABLE_CONVERSE[k]]
+        widest = max(font.measure(t) for t in texts)
+        child = max(font.measure(t.format(CHANNEL_SAMPLE)) for t in STR_TABLE_CONVERSE['cw_node_channel'])
+        child = max(child, font.measure('w' * 10))      # partner names (a-z 0-9 . -), 15 chars mostly narrow
+        return max(widest + 24, child + 44)
 
     def _call_menus(self) -> list:
         """ PRIO 67 stage 2: host links and local users get 'open in user DB' and 'station monitor' on the
-        call; copy cell / row(s) come from the base menu. Nothing that sends or disconnects (N5). """
+        call; copy cell / row(s) come from the base menu. """
         root = self._root_win
         entries = [('action', 'rm_open_userdb', lambda call: open_userdb(root, call), 'cv_call'),
                    station_monitor_entry(root, 'cv_call')]
@@ -100,56 +160,230 @@ class ConverseWin(PoPTToplevel):
         frame.tree = tree
         return frame
 
-    def _build_links(self):
-        tr = self._tr
-        tab = ttk.Frame(self._nb)
-        pane = ttk.Panedwindow(tab, orient='vertical')
-        pane.pack(fill='both', expand=True)
-        top = ttk.Frame(pane)
-        self._links = self._table(top, LINK_COLS, height=7)
+    def _button(self, parent, key, command, lock=False, danger=False):
+        kw = dict(image=self._lock_img, compound='left') if lock else {}
+        return ttk.Button(parent, text=self._tr(key), command=command, style=DANGER if danger else 'TButton', **kw)
+
+    @staticmethod
+    def _figures(parent, columns=3):
+        """ Frame for (label, value) pairs in `columns` pairs per row """
+        frame = ttk.Frame(parent)
+        frame.cells = []
+        frame.columns = columns
+        for c in range(columns):
+            frame.columnconfigure(2 * c + 1, weight=1)
+        return frame
+
+    @staticmethod
+    def _set_figures(frame, pairs):
+        while len(frame.cells) < len(pairs):
+            i = len(frame.cells)
+            row, col = divmod(i, frame.columns)
+            name = ttk.Label(frame, anchor='w')
+            value = ttk.Label(frame, anchor='w')
+            name.grid(row=row, column=2 * col, sticky='w', padx=(0, 6))
+            value.grid(row=row, column=2 * col + 1, sticky='w', padx=(0, 16))
+            frame.cells.append((name, value))
+        for i, (name, value) in enumerate(frame.cells):
+            label, text = pairs[i] if i < len(pairs) else ('', '')
+            name.configure(text=f'{label}:' if label else '')
+            value.configure(text=text)
+
+    # B0: all links
+    def _build_links(self, parent):
+        tab = ttk.Frame(parent)
+        self._links = self._table(tab, LINK_COLS, height=9)
         self._links.pack(fill='both', expand=True)
         self._links.tree.bind('<<TreeviewSelect>>', self._on_select)
-        buttons = ttk.Frame(top)
-        buttons.pack(fill='x', pady=(4, 2))
-        ttk.Button(buttons, text=tr('cw_reconnect'), command=self._reconnect).pack(side='left')
-        ttk.Button(buttons, text=tr('cw_disconnect'), command=self._disconnect).pack(side='left', padx=4)
-        ttk.Button(buttons, text=tr('cw_restart'), command=self._restart).pack(side='left', padx=(12, 0))
-        self._action = ttk.Label(buttons, anchor='w')
-        self._action.pack(side='left', padx=12, fill='x', expand=True)
-        pane.add(top, weight=3)
-        bottom = ttk.Frame(pane)
-        self._history = self._table(bottom, HIST_COLS, height=6, title_key='cw_history')
-        self._history.pack(side='left', fill='both', expand=True, padx=(0, 4))
-        self._conds = self._table(bottom, COND_COLS, height=6, title_key='cw_problems')
-        self._conds.pack(side='left', fill='both', expand=True)
-        pane.add(bottom, weight=2)
+        self._links.tree.bind('<Double-1>', lambda _e: self._goto(f'link:{self._selected}'))
+        buttons = ttk.Frame(tab)
+        buttons.pack(fill='x', pady=(4, 4))
+        self._button(buttons, 'cw_reconnect', self._reconnect, lock=True).pack(side='left')
+        self._button(buttons, 'cw_disconnect', self._disconnect, lock=True, danger=True).pack(side='left', padx=4)
+        self._button(buttons, 'cw_restart', self._restart, lock=True, danger=True).pack(side='left', padx=(12, 0))
+        self._conds = self._table(tab, COND_COLS, height=5, title_key='cw_problems')
+        self._conds.pack(fill='both', expand=True)
         return tab
 
-    def _build_dests(self):
-        tab = ttk.Frame(self._nb)
+    # B1: one link
+    def _build_link(self, parent):
+        tab = ttk.Frame(parent)
+        self._link_title = ttk.Label(tab, anchor='w', font='TkHeadingFont')
+        self._link_title.pack(fill='x')
+        self._link_figs = self._figures(tab)
+        self._link_figs.pack(fill='x', pady=(2, 4))
+        buttons = ttk.Frame(tab)
+        buttons.pack(fill='x', pady=(0, 4))
+        self._button(buttons, 'cw_reconnect', self._reconnect, lock=True).pack(side='left')
+        self._button(buttons, 'cw_disconnect', self._disconnect, lock=True, danger=True).pack(side='left', padx=4)
+        self._button(buttons, 'cw_ping_now', self._ping, lock=True).pack(side='left', padx=(12, 0))
+        sub = ttk.Notebook(tab)
+        sub.pack(fill='both', expand=True)
+        box = ttk.Frame(sub)
+        self._ltrace_text = tk.Text(box, height=8, wrap='none', state='disabled')
+        bar = ttk.Scrollbar(box, orient='vertical', command=self._ltrace_text.yview)
+        self._ltrace_text.configure(yscrollcommand=bar.set)
+        bar.pack(side='right', fill='y')
+        self._ltrace_text.pack(side='left', fill='both', expand=True)
+        sub.add(box, text=self._tr('cw_tab_trace'))
+        self._history = self._table(sub, HIST_COLS, height=8)
+        sub.add(self._history, text=self._tr('cw_sub_history'))
+        self._behind = self._table(sub, BEHIND_COLS, height=8)
+        sub.add(self._behind, text=self._tr('cw_sub_behind'))
+        self._link_sub = sub
+        return tab
+
+    def _build_channels(self, parent):
+        tab = ttk.Frame(parent)
+        self._chans = self._table(tab, CHAN_COLS, height=12, title_key='cw_channels')
+        self._chans.pack(fill='both', expand=True)
+        self._chans.tree.bind('<Double-1>', self._chan_open)
+        return tab
+
+    # B2: one channel
+    def _build_chan(self, parent):
+        tr = self._tr
+        tab = ttk.Frame(parent)
+        self._chan_title = ttk.Label(tab, anchor='w', font='TkHeadingFont')
+        self._chan_title.pack(fill='x')
+        self._chan_figs = self._figures(tab)
+        self._chan_figs.pack(fill='x', pady=(2, 4))
+        self._members = self._table(tab, MEMBER_COLS, height=8)
+        self._members.pack(fill='both', expand=True)
+        row = ttk.Frame(tab)
+        row.pack(fill='x', pady=(4, 0))
+        self._button(row, 'cw_give_op', self._give_op, lock=True).pack(side='left')
+        self._button(row, 'cw_kick', self._kick_member, lock=True, danger=True).pack(side='left', padx=4)
+        ttk.Label(row, text=tr('cw_mode_label')).pack(side='left', padx=(16, 4))
+        self._mode_entry = ttk.Entry(row, width=8)
+        self._mode_entry.pack(side='left')
+        self._button(row, 'cw_mode_set', self._set_mode, lock=True).pack(side='left', padx=4)
+        row = ttk.Frame(tab)
+        row.pack(fill='x', pady=(4, 0))
+        ttk.Label(row, text=tr('cw_text')).pack(side='left', padx=(0, 4))
+        self._chan_text = ttk.Entry(row)
+        self._chan_text.pack(side='left', fill='x', expand=True)
+        self._button(row, 'cw_topic_set', self._set_topic, lock=True).pack(side='left', padx=4)
+        self._button(row, 'cw_say', self._say, lock=True).pack(side='left')
+        return tab
+
+    def _build_dests(self, parent):
+        tab = ttk.Frame(parent)
         self._dests = self._table(tab, DEST_COLS, height=8, title_key='cw_dests')
         self._dests.pack(fill='both', expand=True)
         self._remote = self._table(tab, REM_COLS, height=8, title_key='cw_remote')
         self._remote.pack(fill='both', expand=True, pady=(6, 0))
         return tab
 
-    def _build_users(self):
-        tab = ttk.Frame(self._nb)
-        self._users = self._table(tab, USER_COLS, height=8, title_key='cw_local_users')
+    def _build_users(self, parent):
+        tab = ttk.Frame(parent)
+        self._users = self._table(tab, USER_COLS, height=14, title_key='cw_local_users')
         self._users.pack(fill='both', expand=True)
-        self._chans = self._table(tab, CHAN_COLS, height=8, title_key='cw_channels')
-        self._chans.pack(fill='both', expand=True, pady=(6, 0))
+        row = ttk.Frame(tab)
+        row.pack(fill='x', pady=(4, 0))
+        self._button(row, 'cw_kick', self._kick_user, lock=True, danger=True).pack(side='left')
         return tab
 
-    def _build_stats(self):
-        tab = ttk.Frame(self._nb)
+    # B3: rights
+    def _build_rights(self, parent):
+        tr = self._tr
+        tab = ttk.Frame(parent)
+        ttk.Label(tab, text=tr('cw_rights_hint'), anchor='w', wraplength=700, justify='left').pack(fill='x')
+        cols = ttk.Frame(tab)
+        cols.pack(fill='both', expand=True, pady=(6, 0))
+        left = ttk.Frame(cols)
+        left.pack(side='left', fill='both', expand=True, padx=(0, 8))
+        self._admins = self._table(left, ADMIN_COLS, height=10, title_key='cw_admins')
+        self._admins.pack(fill='both', expand=True)
+        row = ttk.Frame(left)
+        row.pack(fill='x', pady=(4, 0))
+        self._admin_call = ttk.Entry(row, width=10)
+        self._admin_call.pack(side='left')
+        self._button(row, 'cw_add', self._admin_add, lock=True).pack(side='left', padx=4)
+        self._button(row, 'cw_remove', self._admin_del, lock=True).pack(side='left')
+        right = ttk.Frame(cols)
+        right.pack(side='left', fill='both', expand=True)
+        self._chanops = self._table(right, CHANOP_COLS, height=10, title_key='cw_chanops')
+        self._chanops.pack(fill='both', expand=True)
+        row = ttk.Frame(right)
+        row.pack(fill='x', pady=(4, 0))
+        self._chanop_call = ttk.Entry(row, width=10)
+        self._chanop_call.pack(side='left')
+        self._chanop_chan = ttk.Spinbox(row, from_=0, to=32766, width=6)
+        self._chanop_chan.set('0')
+        self._chanop_chan.pack(side='left', padx=4)
+        self._button(row, 'cw_add', self._chanop_add, lock=True).pack(side='left')
+        self._button(row, 'cw_remove', self._chanop_del, lock=True).pack(side='left', padx=4)
+        return tab
+
+    # Protection (A24): rates, filters, bans
+    def _build_guard(self, parent):
+        tr = self._tr
+        tab = ttk.Notebook(parent)
+        first = ttk.Frame(tab)
+        tab.add(first, text=tr('cw_filters'))
+        rates = ttk.LabelFrame(first, text=tr('cw_rates'))
+        rates.pack(fill='x')
+        self._rate_vars = {}
+        for i, key in enumerate(model.RATE_KEYS):
+            ttk.Label(rates, text=tr(f'cw_{key}')).grid(row=0, column=2 * i, sticky='w', padx=(6, 4), pady=4)
+            var = tk.StringVar()
+            ttk.Spinbox(rates, from_=0, to=2000, width=6, textvariable=var).grid(row=0, column=2 * i + 1, sticky='w')
+            self._rate_vars[key] = var
+        self._button(rates, 'cw_apply', self._rates_apply, lock=True).grid(row=0, column=8, padx=8)
+        self._filters = self._table(first, FILTER_COLS, height=7)
+        self._filters.pack(fill='both', expand=True, pady=(6, 0))
+        row = ttk.Frame(first)
+        row.pack(fill='x', pady=(4, 0))
+        self._f_kind = self._choice(row, FILTER_KINDS)
+        self._f_value = ttk.Entry(row, width=18)
+        self._f_value.pack(side='left', padx=4)
+        self._f_dir = self._choice(row, FILTER_DIRS)
+        self._f_act = self._choice(row, FILTER_ACTS)
+        self._button(row, 'cw_add', self._filter_add, lock=True).pack(side='left', padx=(8, 0))
+        self._button(row, 'cw_remove', self._filter_del, lock=True).pack(side='left', padx=4)
+        second = ttk.Frame(tab)
+        tab.add(second, text=tr('cw_bans'))
+        self._bans = self._table(second, BAN_COLS, height=9)
+        self._bans.pack(fill='both', expand=True)
+        row = ttk.Frame(second)
+        row.pack(fill='x', pady=(4, 0))
+        self._b_kind = self._choice(row, BAN_KINDS)
+        self._b_value = ttk.Entry(row, width=12)
+        self._b_value.pack(side='left', padx=4)
+        ttk.Label(row, text=tr('cw_minutes')).pack(side='left', padx=(8, 4))
+        self._b_minutes = ttk.Spinbox(row, from_=0, to=525600, width=7)
+        self._b_minutes.set('0')
+        self._b_minutes.pack(side='left')
+        row2 = ttk.Frame(second)
+        row2.pack(fill='x', pady=(4, 0))
+        ttk.Label(row2, text=tr('cw_reason')).pack(side='left', padx=(0, 4))
+        self._b_reason = ttk.Entry(row2)
+        self._b_reason.pack(side='left', fill='x', expand=True)
+        self._button(row2, 'cw_ban_add', self._ban_add, lock=True, danger=True).pack(side='left', padx=4)
+        self._button(row2, 'cw_lift', self._ban_lift, lock=True).pack(side='left')
+        self._guard_tabs = tab
+        return tab
+
+    def _choice(self, parent, items):
+        """ items: (value, text key); box.value() gives the chosen value """
+        texts = [self._tr(key) for _v, key in items]
+        box = ttk.Combobox(parent, state='readonly', values=texts, width=max(len(t) for t in texts) + 1)
+        box.current(0)
+        box.value = lambda: items[max(0, box.current())][0]
+        box.pack(side='left', padx=(0, 4))
+        return box
+
+    def _build_stats(self, parent):
+        tab = ttk.Frame(parent)
         self._stats = self._table(tab, STAT_COLS, height=14)
         self._stats.pack(fill='both', expand=True)
         return tab
 
-    def _build_trace(self):
+    # B4: trace
+    def _build_trace(self, parent):
         tr = self._tr
-        tab = ttk.Frame(self._nb)
+        tab = ttk.Frame(parent)
         row = ttk.Frame(tab)
         row.pack(fill='x')
         self._trace_on = tk.BooleanVar(value=False)
@@ -164,8 +398,10 @@ class ConverseWin(PoPTToplevel):
         ttk.Checkbutton(row, text=tr('cw_trace_pause'), variable=self._trace_pause,
                         command=self._trace_redraw).pack(side='left', padx=(16, 0))
         ttk.Button(row, text=tr('cw_trace_clear'), command=self._trace_clear).pack(side='left', padx=(16, 0))
-        ttk.Label(tab, text=tr('cw_trace_hint'), anchor='w', wraplength=1000,
-                  justify='left').pack(fill='x', pady=(4, 4))
+        ttk.Button(row, text=tr('cw_trace_save'), command=self._trace_save).pack(side='left', padx=(8, 0))
+        hint = ttk.Label(tab, text=tr('cw_trace_hint_b'), anchor='w', justify='left')
+        hint.pack(fill='x', pady=(4, 4))
+        hint.bind('<Configure>', lambda e: hint.configure(wraplength=max(200, e.width - 8)))
         box = ttk.Frame(tab)
         box.pack(fill='both', expand=True)
         self._trace_text = tk.Text(box, height=20, wrap='none', state='disabled')
@@ -176,17 +412,82 @@ class ConverseWin(PoPTToplevel):
         return tab
 
     ##########################################################
+    # Navigation
+    def _sync_nav(self):
+        """ Tree nodes as model.tree_nodes() gives them; selection and open state stay """
+        nav = self._nav
+        want = model.tree_nodes(self._data, self._tr)
+        keep = {iid for iid, _p, _t in want}
+        for parent in ('',) + tuple(i for i, p, _t in want if not p and nav.exists(i)):
+            for iid in nav.get_children(parent):
+                if iid not in keep:
+                    nav.delete(iid)
+        pos = {}
+        for iid, parent, text in want:
+            index = pos.get(parent, 0)
+            pos[parent] = index + 1
+            if nav.exists(iid):
+                if nav.item(iid, 'text') != text:
+                    nav.item(iid, text=text)
+                if nav.parent(iid) != parent or nav.index(iid) != index:
+                    nav.move(iid, parent, index)
+            else:
+                nav.insert(parent, index, iid=iid, text=text, open=True)
+        if not nav.selection() and nav.exists(self._page_iid()):
+            nav.selection_set(self._page_iid())
+
+    def _page_iid(self) -> str:
+        if self._page == 'link':
+            return f'link:{self._selected}'
+        if self._page == 'chan':
+            return f'chan:{self._channel}'
+        return self._page or 'links'
+
+    def _goto(self, iid: str):
+        if iid and self._nav.exists(iid):
+            self._nav.selection_set(iid)
+            self._nav.see(iid)
+
+    def _on_nav(self, _event=None):
+        sel = self._nav.selection()
+        if not sel:
+            return
+        iid = sel[0]
+        if iid.startswith('link:'):
+            self._selected = iid[5:]
+            self._show_page('link')
+        elif iid.startswith('chan:'):
+            self._channel = int(iid[5:])
+            self._show_page('chan')
+        elif iid in self._pages:
+            self._show_page(iid)
+
+    def _show_page(self, name: str):
+        if name == self._page:
+            self._show_current()
+            return
+        for page in self._pages.values():
+            page.pack_forget()
+        self._pages[name].pack(fill='both', expand=True)
+        self._page = name
+        self._show_current()
+
+    def _chan_open(self, _event=None):
+        sel = self._chans.tree.selection()
+        if sel:
+            self._goto(f"chan:{self._chans.tree.set(sel[0], 'cw_col_number')}")
+
+    ##########################################################
     # Refresh
     @staticmethod
     def _fill(tree, rows):
         """ Rows keyed by their first cell; the selection stays """
-        keep = tree.selection()
+        keep = {str(tree.item(i, 'values')[0]) for i in tree.selection() if tree.item(i, 'values')}
         tree.delete(*tree.get_children())
         for i, row in enumerate(rows):
             iid = f'{i}:{row[0]}'
             tree.insert('', 'end', iid=iid, values=row)
-        for iid in keep:
-            if tree.exists(iid):
+            if str(row[0]) in keep:
                 tree.selection_set(iid)
 
     def _refresh(self):
@@ -203,41 +504,79 @@ class ConverseWin(PoPTToplevel):
     def _show(self):
         tr, data = self._tr, self._data
         self._state.configure(text='' if data else tr('cw_no_converse'))
-        rows = model.link_rows(data, tr)
-        names = [r[0] for r in rows]
+        names = [r['name'] for r in (data or {}).get('rows', [])]
         if self._selected not in names:
             self._selected = names[0] if names else ''
+        self._sync_nav()
+        self._width_for(names)
         tree = self._links.tree
         tree.delete(*tree.get_children())
-        for row in rows:
+        for row in model.link_rows(data, tr):
             tree.insert('', 'end', iid=row[0], values=row)
-        if self._selected:
+        if self._selected and tree.exists(self._selected):
             tree.selection_set(self._selected)
-        self._show_history()
         self._fill(self._conds.tree, model.condition_rows(data, tr) or [('', tr('cw_no_problems'))])
+        self._show_link()
+        self._fill(self._chans.tree, model.channel_rows(data))
+        self._show_chan()
         self._fill(self._dests.tree, model.dest_rows(data, tr))
         self._fill(self._remote.tree, model.remote_rows(data))
         self._fill(self._users.tree, model.user_rows(data))
-        self._fill(self._chans.tree, model.channel_rows(data))
+        self._fill(self._admins.tree, model.admin_rows(data))
+        self._fill(self._chanops.tree, model.chanop_rows(data))
+        self._fill(self._filters.tree, model.filter_rows(data, tr))
+        self._fill(self._bans.tree, model.ban_rows(data, tr))
+        for key, value in model.guard_rates(data).items():
+            var = self._rate_vars[key]
+            # a field the sysop is typing into keeps its text until Apply
+            if value is not None and var.get() in ('', self._rates_shown.get(key)):
+                var.set(str(value))
+                self._rates_shown[key] = str(value)
         self._fill(self._stats.tree, model.stat_rows(data, tr))
         if self._result is not None:
-            name, ok, text = self._result
+            name, ok, text, plain = self._result
             self._result = None
-            self._action.configure(text=model.result_text(name, ok, text, tr))
+            self._action.configure(text=self._result_text(name, ok, text, plain))
 
-    def _show_history(self):
-        self._history.title_label.configure(text=self._tr('cw_history').format(self._selected or '-'))
-        self._fill(self._history.tree, model.history_rows(self._data, self._selected, self._tr))
+    def _width_for(self, names):
+        font = tkfont.nametofont('TkDefaultFont')
+        need = max([font.measure(n) + 44 for n in names] + [self._nav_width()])
+        if need != int(self._nav.column('#0', 'width')):
+            self._nav.column('#0', width=need)
+
+    def _show_current(self):
+        if self._page == 'link':
+            self._show_link()
+        elif self._page == 'chan':
+            self._show_chan()
+
+    def _show_link(self):
+        name, data, tr = self._selected, self._data, self._tr
+        self._link_title.configure(text=name or '-')
+        self._set_figures(self._link_figs, model.link_detail(data, name, tr))
+        self._fill(self._history.tree, model.history_rows(data, name, tr))
+        self._fill(self._behind.tree, model.behind_rows(data, name))
+        if name != self._ltrace_name:
+            self._ltrace_name = name
+            self._ltrace_redraw()
+
+    def _show_chan(self):
+        number, data, tr = self._channel, self._data, self._tr
+        if number is None:
+            return
+        self._chan_title.configure(text=tr('cw_node_channel').format(number))
+        self._set_figures(self._chan_figs, model.channel_detail(data, number, tr))
+        self._fill(self._members.tree, model.member_rows(data, number))
 
     def _on_select(self, _event=None):
         sel = self._links.tree.selection()
         if sel and sel[0] != self._selected:
             self._selected = sel[0]
-            self._show_history()
+            self._show_link()
 
     ##########################################################
     # Actions (short threads: they take core locks)
-    def _run(self, name, fnc, *args):
+    def _run(self, name, fnc, *args, plain=False):
         conv = self._conv()
         if conv is None:
             self._action.configure(text=self._tr('cw_no_converse'))
@@ -245,12 +584,27 @@ class ConverseWin(PoPTToplevel):
 
         def work():
             try:
-                ok, text = getattr(conv, fnc)(*args)
+                if fnc == 'console':
+                    ok, text = conv.console(conv.console_call(), *args)
+                elif fnc in ('set_roles', 'kick_user', 'set_guard_rules', 'ban_set'):
+                    ok, text = getattr(conv, fnc)(*args, who=conv.console_call())
+                else:
+                    ok, text = getattr(conv, fnc)(*args)
             except Exception as ex:
                 ok, text = False, str(ex)
-            self._result = (name, ok, text)
+            if ok and plain and fnc != 'console':
+                text = ''           # 'Done.'; only the engine's answer to a command is worth showing
+            self._result = (name, ok, text, plain)
         threading.Thread(target=work, name='PoPT-ConverseWin-Action', daemon=True).start()
         self._poll_result()
+
+    def _result_text(self, name, ok, text, plain) -> str:
+        if not plain:
+            return model.result_text(name, ok, text, self._tr)
+        lines = [ln.strip() for ln in str(text or '').replace('\r', '\n').split('\n') if ln.strip()]
+        if ok:
+            return lines[-1] if lines else self._tr('cw_done')
+        return self._tr('cw_failed').format(lines[-1] if lines else '-')
 
     def _poll_result(self, tries=20):
         """ Show the answer soon, not only at the next refresh """
@@ -265,9 +619,12 @@ class ConverseWin(PoPTToplevel):
         except tk.TclError:
             pass            # window closed in between
 
+    def _say_status(self, key):
+        self._action.configure(text=self._tr(key))
+
     def _partner(self) -> str:
         if not self._selected:
-            self._action.configure(text=self._tr('cw_select_partner'))
+            self._say_status('cw_select_partner')
         return self._selected
 
     def _reconnect(self):
@@ -283,6 +640,180 @@ class ConverseWin(PoPTToplevel):
 
     def _restart(self):
         self._run('', 'restart_links')
+
+    def _ping(self):
+        name = self._partner()
+        if name:
+            self._run(name, 'ping_link', name, plain=True)
+
+    def _confirm_send(self, line: str) -> bool:
+        """ Before the first line of this window to other hosts: show it, ask once """
+        if self._send_ok:
+            return True
+        self._send_ok = messagebox.askyesno(self._tr('cw_send_title'), self._tr('cw_send_ask').format(line),
+                                            parent=self)
+        return self._send_ok
+
+    def _console(self, line: str) -> bool:
+        if not self._confirm_send(line):
+            return False
+        self._run('', 'console', line, plain=True)
+        return True
+
+    def _member(self) -> tuple:
+        sel = self._members.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return None
+        return self._members.tree.item(sel[0], 'values')
+
+    def _give_op(self):
+        member = self._member()
+        if member and self._channel is not None:
+            self._console(f'mode {self._channel} +o {str(member[0]).lower()}')
+
+    def _kick_member(self):
+        member = self._member()
+        if not member:
+            return
+        host = (self._data or {}).get('status', {}).get('hostname') or ''
+        if member[1] != host:
+            self._say_status('cw_only_local')
+            return
+        self._kick(member[0])
+
+    def _kick_user(self):
+        sel = self._users.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return
+        self._kick(self._users.tree.item(sel[0], 'values')[0])
+
+    def _kick(self, call):
+        if messagebox.askyesno(self._tr('cw_kick'), self._tr('cw_kick_ask').format(call), parent=self) \
+                and self._confirm_send(f'USER {str(call).lower()} -1'):
+            self._run(call, 'kick_user', call, '', plain=True)
+
+    def _set_mode(self):
+        mode = self._mode_entry.get().strip()
+        if mode and self._channel is not None:
+            self._console(f'mode {self._channel} {mode}')
+
+    def _set_topic(self):
+        if self._channel is not None:
+            self._console(f'topic {self._channel} {self._chan_text.get().strip()}'.rstrip())
+
+    def _say(self):
+        text = self._chan_text.get().strip()
+        if text and self._channel is not None and self._console(f'say {self._channel} {text}'):
+            self._chan_text.delete(0, 'end')
+
+    # rights
+    def _roles(self) -> dict:
+        roles = (self._data or {}).get('roles') or {}
+        return {'admins': list(roles.get('admins', [])), 'chanops': [dict(c) for c in roles.get('chanops', [])]}
+
+    @staticmethod
+    def _call_ok(text: str) -> str:
+        from cfg.converse_cfg import normalize_admins
+        found = normalize_admins([text])
+        return found[0] if found else ''
+
+    def _admin_add(self):
+        call = self._call_ok(self._admin_call.get())
+        if not call:
+            self._say_status('cw_err_call')
+            return
+        roles = self._roles()
+        self._run('', 'set_roles', roles['admins'] + [call], None, plain=True)
+        self._admin_call.delete(0, 'end')
+
+    def _admin_del(self):
+        sel = self._admins.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return
+        call = self._admins.tree.item(sel[0], 'values')[0]
+        self._run('', 'set_roles', [c for c in self._roles()['admins'] if c != call], None, plain=True)
+
+    def _chanop_add(self):
+        call = self._call_ok(self._chanop_call.get())
+        if not call:
+            self._say_status('cw_err_call')
+            return
+        try:
+            channel = int(self._chanop_chan.get())
+        except ValueError:
+            channel = -1
+        if not 0 <= channel < CHANNEL_SAMPLE:
+            self._say_status('cw_err_channel')
+            return
+        ops = self._roles()['chanops'] + [{'call': call, 'channel': channel}]
+        self._run('', 'set_roles', None, ops, plain=True)
+        self._chanop_call.delete(0, 'end')
+
+    def _chanop_del(self):
+        sel = self._chanops.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return
+        call, channel = self._chanops.tree.item(sel[0], 'values')[:2]
+        ops = [c for c in self._roles()['chanops'] if (c['call'], str(c['channel'])) != (call, str(channel))]
+        self._run('', 'set_roles', None, ops, plain=True)
+
+    # protection
+    def _guard_cfg(self) -> dict:
+        return ((self._data or {}).get('guard') or {}).get('cfg') or {}
+
+    def _rates_apply(self):
+        rates = {}
+        for key, var in self._rate_vars.items():
+            try:
+                rates[key] = int(var.get())
+            except ValueError:
+                self._action.configure(text=self._tr('cw_failed').format(self._tr(f'cw_{key}')))
+                return
+        self._run('', 'set_guard_rules', rates, None, plain=True)
+
+    def _filter_add(self):
+        value = self._f_value.get()
+        kind = self._f_kind.value()
+        rule = {'kind': kind, 'value': int(value) if kind == 'len' and value.strip().isdigit() else value,
+                'dir': self._f_dir.value(), 'action': self._f_act.value()}
+        filters = list(self._guard_cfg().get('filters', [])) + [rule]
+        self._run('', 'set_guard_rules', None, filters, plain=True)
+        self._f_value.delete(0, 'end')
+
+    def _filter_del(self):
+        sel = self._filters.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return
+        index = self._filters.tree.index(sel[0])
+        filters = [f for i, f in enumerate(self._guard_cfg().get('filters', [])) if i != index]
+        self._run('', 'set_guard_rules', None, filters, plain=True)
+
+    def _ban_add(self):
+        kind = self._b_kind.value()
+        value = self._b_value.get().strip()
+        try:
+            minutes = max(0, int(self._b_minutes.get() or 0))
+        except ValueError:
+            minutes = 0
+        if value and messagebox.askyesno(self._tr('cw_ban_add'), f'{self._b_kind.get()} {value}?', parent=self):
+            self._run(value, 'ban_set', kind, value, self._b_reason.get().strip(), minutes, True, plain=True)
+            self._b_value.delete(0, 'end')
+
+    def _ban_lift(self):
+        sel = self._bans.tree.selection()
+        if not sel:
+            self._say_status('cw_select_member')
+            return
+        index = self._bans.tree.index(sel[0])
+        bans = ((self._data or {}).get('guard') or {}).get('bans', [])
+        if index < len(bans):
+            ban = bans[index]
+            self._run(ban['value'], 'ban_set', ban['kind'], ban['value'], '', 0, False, plain=True)
 
     ##########################################################
     # Trace
@@ -316,17 +847,23 @@ class ConverseWin(PoPTToplevel):
             if list(self._trace_link.cget('values')) != links:
                 self._trace_link.configure(values=links)
             if not self._trace_pause.get():
-                self._trace_append(self._trace.lines(self._trace_shown, self._trace_filter()))
+                self._trace_append(self._trace_text, self._trace.lines(self._trace_shown, self._trace_filter()),
+                                   'all')
+            if self._ltrace_name:
+                self._trace_append(self._ltrace_text, self._trace.lines(self._ltrace_shown, self._ltrace_name),
+                                   'link')
         except tk.TclError:
             return
         if self._trace_on.get():
             self._trace_after = self.after(TRACE_MS, self._trace_tick)
 
-    def _trace_append(self, entries):
+    def _trace_append(self, text, entries, which):
         if not entries:
             return
-        self._trace_shown = entries[-1][0]
-        text = self._trace_text
+        if which == 'all':
+            self._trace_shown = entries[-1][0]
+        else:
+            self._ltrace_shown = entries[-1][0]
         at_end = text.yview()[1] >= 0.999
         text.configure(state='normal')
         text.insert('end', ''.join(model.TraceBuffer.text(e) + '\n' for e in entries))
@@ -337,19 +874,44 @@ class ConverseWin(PoPTToplevel):
         if at_end:
             text.see('end')
 
-    def _trace_redraw(self):
-        """ Filter changed or pause off: draw the kept lines anew """
-        text = self._trace_text
+    @staticmethod
+    def _clear_text(text):
         text.configure(state='normal')
         text.delete('1.0', 'end')
         text.configure(state='disabled')
+
+    def _trace_redraw(self):
+        """ Filter changed or pause off: draw the kept lines anew """
+        self._clear_text(self._trace_text)
         self._trace_shown = 0
         if not self._trace_pause.get():
-            self._trace_append(self._trace.lines(0, self._trace_filter()))
+            self._trace_append(self._trace_text, self._trace.lines(0, self._trace_filter()), 'all')
+
+    def _ltrace_redraw(self):
+        self._clear_text(self._ltrace_text)
+        self._ltrace_shown = 0
+        if self._ltrace_name:
+            self._trace_append(self._ltrace_text, self._trace.lines(0, self._ltrace_name), 'link')
 
     def _trace_clear(self):
         self._trace.clear()
         self._trace_redraw()
+        self._ltrace_redraw()
+
+    def _trace_save(self):
+        """ Only on this click; user texts hidden like in the window (F4) """
+        path = filedialog.asksaveasfilename(parent=self, defaultextension='.txt',
+                                            filetypes=[('Text', '*.txt')], title=self._tr('cw_trace_save'))
+        if not path:
+            return
+        lines = self._trace.lines(0, self._trace_filter())
+        try:
+            with open(path, 'w', encoding='utf-8') as out:
+                out.write(''.join(model.TraceBuffer.text(e) + '\n' for e in lines))
+        except OSError as ex:
+            self._action.configure(text=self._tr('cw_failed').format(ex.strerror or ex))
+            return
+        self._action.configure(text=self._tr('cw_saved').format(path))
 
     ##########################################################
     def destroy_win(self):
@@ -368,7 +930,7 @@ class ConverseWin(PoPTToplevel):
                 with self._trace_lock:
                     sub.trace_unsubscribe(cb)
             threading.Thread(target=work, name='PoPT-ConverseWin-Trace', daemon=True).start()
-        self._trace.clear()             # user texts: never kept after the window
+        self._trace.clear()             # never kept after the window
         super().destroy_win()
 
 
