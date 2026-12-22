@@ -141,6 +141,13 @@ A checks, shows the preview, the sysop selects, A applies, A sets cursor = to
 
 - Repeating is harmless (idempotent): the same records change nothing twice under the rank rule.
 - The **receiver** keeps the cursor per partner. There is no ACK ping-pong.
+- **The range `r=<from>-<to>` is checked before the cursor moves (decision DEV-Plan-Protokoll 2026-12-22, R43):**
+  `from` must be the `since` of our REQ + 1; `to` must lie in `from − 1` … `from − 1 + REV_STEP_MAX`
+  (`REV_STEP_MAX` = 100 000) and below 2³¹. Otherwise the answer is aborted (`range`), nothing is applied and the
+  cursor stays. Reason: the cursor is set to `to` after applying; a peer (forged, broken or with a reset counter)
+  could otherwise move it far ahead, and every later change of that partner below the new cursor would never be
+  fetched. A partner whose counter really went back (new installation) is caught by `last_full`: the sysop starts a
+  full sync (`since=0`).
 
 ### 3.2 Case (a), offer
 
@@ -228,6 +235,7 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
 | too many records, `n=` does not match, body on REQ/SUM/NAK | drop (`records`, `count`, `body`) |
 | single line broken (call format, invalid value) | skip only this line or field, count it; the rest applies |
 | part missing, out of order, other sender or other `r=` | abort (`part`), cursor unchanged; the next REQ fetches everything from the old cursor |
+| `r=` does not start at `since + 1`, or `to` out of `from − 1` … `from − 1 + 100 000` (3.1) | abort (`range`), nothing applied, cursor unchanged |
 | file in case (b): header call ≠ call of the connection | refuse |
 
 ## 6. Security
