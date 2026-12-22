@@ -1410,6 +1410,7 @@ class DefaultCLI(object):
         if self.cli_name in self.ALIAS_ONLY_LINK_TYPES:
             # no C/C! here, even with a right level that allows it (user decision N18/7)
             return '\r # Only local stations\r'
+        self._digicall_ssid()
         if not exclusive:
             ret = self._connect_local()
             if ret is not None:
@@ -1532,6 +1533,20 @@ class DefaultCLI(object):
         except Exception as ex:
             logger.error(self._logTag + f"local stations: {ex!r}")
             return []
+
+    def _digicall_ssid(self):
+        """ TNN (handbook 1.79mh05, like Flexnet): 'C -12' is 'C <own call>-12' (Audit T10) """
+        if not self._parameter:
+            return
+        first = self._parameter[0]
+        word = (first.decode(self._encoding[0], 'ignore') if isinstance(first, bytes) else str(first)).strip()
+        if len(word) < 2 or word[0] != '-' or not word[1:].isdigit() or len(word) > 3 or int(word[1:]) > 15:
+            return
+        ssid = int(word[1:])
+        call = str(self._my_call_str).split('-')[0] + (f'-{ssid}' if ssid else '')
+        params = list(self._parameter)
+        params[0] = call.encode() if isinstance(first, bytes) else call
+        self._parameter = params
 
     def _connect_local(self):
         """ 'C <call|alias>' to an own PoPT station: link inside the host, nothing on the air.
