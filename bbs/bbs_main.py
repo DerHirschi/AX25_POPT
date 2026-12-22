@@ -30,7 +30,8 @@ from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
-from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs.bbs_hold import BBSHold
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
@@ -645,6 +646,31 @@ class BBS:
             BBS_LOG.debug(self._logTag + f'status counts: {ex!r}')
             return
         self._st().set_counts(new=new, hold=max(0, hold))
+        self._held_counts_task()
+
+    def _held_counts_task(self):
+        """ R41: counts of held mails for held_summary() (BBS worker, DB). Before DEV-DB's bbs_hold_counts the
+            summary stays empty (no hint). """
+        if not callable(getattr(self._db, 'bbs_hold_counts', None)):
+            return
+        try:
+            summary = BBSHold(self._db).counts()
+        except Exception as ex:
+            BBS_LOG.debug(self._logTag + f'held counts: {ex!r}')
+            return
+        self._held_summary = summary
+
+    def held_summary(self) -> dict:
+        """ R41 (agreement DEV-CLI CLI>BBS-31): dict(count, pn, bl, oldest_ts) of the held mails, from memory
+            (counted in the BBS worker every 60 s): no DB, no file, no lock; any thread, never blocks.
+            count 0 until the first count: then no hint. """
+        summary = getattr(self, '_held_summary', None) or {}
+        return dict(count=int(summary.get('count', 0) or 0), pn=int(summary.get('pn', 0) or 0),
+                    bl=int(summary.get('bl', 0) or 0), oldest_ts=summary.get('oldest_ts'))
+
+    def get_hold(self) -> BBSHold:
+        """ R41: the facade for held mails (DB calls: not from the port/RX thread) """
+        return BBSHold(self.get_db)
 
     def _30sec_task(self):
         """ Dynamic Timing """
@@ -2869,7 +2895,8 @@ class BBS:
 
     ########################################################################
     # Reject/Hold - Tab
-    def check_reject_tab(self, msg: dict):
+    def _match_reject_rule(self, msg: dict) -> tuple:
+        """ (index, rule) of the first reject rule matching msg, (None, None) if none """
         message_type =   msg.get('message_type', '')
         sender =         msg.get('sender', '')
         sender_bbs =     msg.get('sender_bbs', '')
@@ -2883,7 +2910,7 @@ class BBS:
         # FB P MD2BBS MD2SAW MD2SAW 18248-MD2BBS 502
         # FB B DBO527 SAW STATUS 4CWDBO527004 109836
         # FB B MD2SAW SAW TEST 11139-MD2BBS 5
-        for rule in self._pms_cfg.get('reject_tab', []):
+        for rule_no, rule in enumerate(self._pms_cfg.get('reject_tab', [])):
             rule: dict
             if message_type != rule.get('msg_typ', ''):
                 continue
@@ -2916,9 +2943,21 @@ class BBS:
                     '': ''
                 }.get(rule.get('r_h', ''))
                 """
-                return rule.get('r_h', '')
+                return rule_no, rule
 
-        return ''
+        return None, None
+
+    def check_reject_tab(self, msg: dict):
+        """ Action of the first matching reject rule: 'R' (reject), 'H' (hold) or '' """
+        _index, rule = self._match_reject_rule(msg)
+        return (rule or {}).get('r_h', '') if rule is not None else ''
+
+    def reject_rule_index(self, msg: dict):
+        """ R41 hold reason: index (0 = first) of the matching reject rule with action H, else None """
+        index, rule = self._match_reject_rule(msg)
+        if rule is not None and rule.get('r_h', '') == FWD_RESP_HLD:
+            return index
+        return None
 
     ########################################################################
     # CC - Tab

@@ -6,6 +6,7 @@ from bbs.bbs_cfg_check import dead_conn_minutes
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
     FWD_RESP_HLD, EOT, SOH, LF, STX
+from bbs.bbs_hold import rule_reason
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
 from bbs.bbs_fnc import parse_forward_header, parse_fwd_paths, parse_path_line, decode_bin_mail, generate_sid, \
@@ -1418,6 +1419,8 @@ class BBSConnection:
                 BBS_LOG.info(logTag + f"{k} : {val}")
             return FWD_RESP_LATER
         msg['hold'] = bool(hold)
+        if hold:
+            msg['hold_reason'] = rule_reason(self._bbs, msg)       # R41: shown to the sysop
         BBS_LOG.info(logTag + f"Add : BID-MID: {bid}")
         for k, val in msg.items():
             if _head_log_value(k, val):
