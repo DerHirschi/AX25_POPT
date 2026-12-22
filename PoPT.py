@@ -502,8 +502,23 @@ def exit_guard(rc, grace: float = EXIT_GRACE_S):
     os._exit(rc if isinstance(rc, int) else 2)
 
 
+def safe_console_streams(streams=None):
+    """ Windows: stdout redirected into a file or pipe uses the ANSI code page (cp1252, cp1250 ...) with
+    errors='strict'; a path or call the code page cannot hold (user name 'Łukasz' on a German Windows) ended a
+    console tool with UnicodeEncodeError. Unencodable characters are written as escapes instead. A missing
+    stream (windowed exe) or one without reconfigure (Python < 3.7, test stand-ins) is left alone. """
+    for stream in (sys.stdout, sys.stderr) if streams is None else streams:
+        if stream is None or getattr(stream, 'errors', None) != 'strict':
+            continue
+        try:
+            stream.reconfigure(errors='backslashreplace')
+        except (AttributeError, ValueError, OSError):
+            pass
+
+
 def main_guarded(argv=None):
     """ main() for the start as program: every end ends the process, also an uncaught error """
+    safe_console_streams()
     try:
         rc = main(argv)
     except SystemExit as ex:

@@ -2259,6 +2259,9 @@ Fixes:
   Desktop oder Dokumente, scheiterte das Speichern des DX-Modus und der privaten Export-Dateien der
   Konsolen-Werkzeuge manchmal, weil das Sync-Programm oder ein Virenscanner die Datei kurz geöffnet hielt.
   PoPT versucht es jetzt einige Male erneut.
+- Windows: Ein Konsolen-Werkzeug, dessen Ausgabe in eine Datei umgeleitet war, brach mit einem Fehler ab, wenn
+  ein Pfad Zeichen enthielt, die die Windows-Codepage nicht kennt (z. B. ein polnischer Benutzername auf
+  deutschem Windows). Solche Zeichen erscheinen jetzt als Escape-Folge.
 - Beenden bei Datenträgerproblemen: War die Platte voll, blieb PoPT nach SIGTERM (bzw. nach dem Schließen) hängen
   und musste hart beendet werden; ein Fehler in einem Schritt des Beendens übersprang den Rest. Jetzt läuft jeder
   Schritt, ein Fehler steht im Log. Scheitert der Start an einem Fehler im Kern (z. B. eine schreibgeschützte
