@@ -14,14 +14,18 @@ Record (a plain dict, JSON-safe):
     maxframe_min, paclen_min (highest seen, lower bounds), modulo (8/128/None), dama (True/False/None),
     xid (dict of decode_xid_info(), {} = none), sw (text <= SW_MAX)
 
-A link record (from the core) uses link numbers 0 .. links-1 of its own; merge_records() shifts them behind the
-links already stored. Derived values (med, lo, hi, n, last, adaptive, level) are never stored as truth: they
+A link record (from the core) has links=1 and link number 0 in every sample; merge_records() moves it behind the
+links already stored. A part record of a link already written (next_part(), every 10 min on a long link) has
+links=0: its samples go to the last link counted, so a link is never counted twice. Derived values (med, lo, hi, n, last, adaptive, level) are never stored as truth: they
 are computed from the ring, so a merge can never leave them stale.
 
-DB methods expected from DEV-DB (rows are dicts, see record_to_row / row_to_record):
+DB methods of DEV-DB (sql_db/db_peer_params.py; rows are dicts, see record_to_row / row_to_record):
     peer_params_get(call, port=None) -> list of rows (all ports when port is None), [] / None (DB off)
     peer_params_put(rows) -> rows written or None; one transaction; enforces the limit (evicts oldest last_seen)
+    peer_params_update(call, port, fn) -> fn(old row or None) -> new row, read and write in ONE transaction
+        (two links of the same peer ending at once lose nothing); put_link() uses it when the DB has it
     peer_params_delete(call, port=None) -> rows deleted or None
+Thread safety: PeerParamsStore keeps no state of its own; it relies on the DB methods, which lock themselves.
 No Tk, no I/O at import. Never raises on broken stored data: such a record is ignored (spec 7).
 """
 import json
@@ -140,8 +144,10 @@ def merge_records(old, new) -> dict:
     out['first_seen'] = min(old['first_seen'], new['first_seen'])
     out['last_seen'] = max(old['last_seen'], new['last_seen'])
     out['links'] = old['links'] + new['links']
+    # a part record (links 0) continues the last link counted; a link record comes after the stored ones
+    shift = old['links'] if new['links'] else max(0, old['links'] - 1)
     for p in PARAMS:
-        moved = [[v, w, ts, link + old['links']] for v, w, ts, link in new['samples'][p]]
+        moved = [[v, w, ts, min(link + shift, max(0, out['links'] - 1))] for v, w, ts, link in new['samples'][p]]
         out['samples'][p] = sorted(old['samples'][p] + moved, key=lambda s: s[2])[-RING_LEN:]
     for key in ('maxframe_min', 'paclen_min'):
         values = [v for v in (old[key], new[key]) if v is not None]
@@ -154,6 +160,19 @@ def merge_records(old, new) -> dict:
     if new['sw']:
         out['sw'] = new['sw']
     return out
+
+
+def next_part(rec) -> dict:
+    """ record to go on measuring after a part of a link was written (spec 5, every 10 min): same call and port,
+        links 0 and no samples (they are stored), bounds and identifiers kept. None for a broken record. """
+    rec = normalize(rec)
+    if rec is None:
+        return None
+    part = empty_record(rec['call'], rec['port'], now=rec['last_seen'])
+    for key in ('maxframe_min', 'paclen_min', 'modulo', 'dama', 'sw'):
+        part[key] = rec[key]
+    part['xid'] = dict(rec['xid'])
+    return part
 
 
 def _percentile(sorted_values, frac):
@@ -358,6 +377,18 @@ class PeerParamsStore:
         link_rec = normalize(link_rec)
         if link_rec is None:
             return None
+        if callable(getattr(self._db, 'peer_params_update', None)):
+            done = []
+
+            def _merge(old_row):
+                old = row_to_record(old_row) if old_row else None
+                if old is not None and old['port'] != link_rec['port']:
+                    old = None
+                done.append(merge_records(old, link_rec))
+                return record_to_row(done[-1])
+            if self._call('peer_params_update', link_rec['call'], link_rec['port'], _merge) is None or not done:
+                return None
+            return done[-1]
         merged = merge_records(self.get(link_rec['call'], link_rec['port']), link_rec)
         if self._call('peer_params_put', [record_to_row(merged)]) is None:
             return None

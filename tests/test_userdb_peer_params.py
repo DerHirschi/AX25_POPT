@@ -265,6 +265,77 @@ class TestStore(unittest.TestCase):
             self.assertIsNone(pp.PeerParamsStore(Broken()).get('MD2XYZ', 0))
 
 
+class FakeDBUpdate(FakeDB):
+    """ DEV-DB peer_params_update: read and write in one transaction (here: one lock) """
+
+    def __init__(self):
+        super().__init__()
+        import threading
+        self.lock = threading.Lock()
+        self.updates = 0
+
+    def peer_params_update(self, call, port, fn):
+        with self.lock:
+            old = self.rows.get((call, port))
+            row = fn(dict(old) if old else None)
+            self.rows[(row['callsign'], row['port_id'])] = dict(row)
+            self.updates += 1
+            return 1
+
+
+class TestPartsAndUpdate(unittest.TestCase):
+    def test_next_part_keeps_bounds_no_samples(self):
+        rec = link_rec(t3=[(180, 0)])
+        rec.update(paclen_min=236, maxframe_min=4, modulo=8, dama=True, sw='PoPT', xid={'n2': 10})
+        part = pp.next_part(rec)
+        self.assertEqual((0, 236, 4, 8, True, 'PoPT', {'n2': 10}),
+                         (part['links'], part['paclen_min'], part['maxframe_min'], part['modulo'], part['dama'],
+                          part['sw'], part['xid']))
+        self.assertEqual([], part['samples']['t3'])
+        self.assertIsNone(pp.next_part({'ver': 3}))
+
+    def test_part_does_not_count_a_link_twice(self):
+        store = pp.PeerParamsStore(FakeDB())
+        first = link_rec(links=1, now=NOW - 600, t3=[(180, 0)])
+        store.put_link(link_rec(links=1, now=NOW - 5000, t3=[(170, 0)]))     # an older link
+        store.put_link(first)
+        part = pp.next_part(first)
+        part['samples']['t3'].append([190.0, 1.0, NOW, 0])
+        rec = store.put_link(part)
+        self.assertEqual(2, rec['links'])
+        self.assertEqual([0, 1, 1], [s[3] for s in rec['samples']['t3']])
+
+    def test_put_link_uses_update(self):
+        db = FakeDBUpdate()
+        store = pp.PeerParamsStore(db)
+        store.put_link(link_rec(t3=[(180, 0)]))
+        rec = store.put_link(link_rec(now=NOW + 1, t3=[(181, 0)]))
+        self.assertEqual((2, 2, 0), (rec['links'], db.updates, db.puts))
+        self.assertEqual(rec, store.get('MD2XYZ', 0))
+
+    def test_parallel_links_lose_nothing(self):
+        import threading
+        db = FakeDBUpdate()
+        store = pp.PeerParamsStore(db)
+
+        def worker(k):
+            for i in range(50):
+                store.put_link(link_rec(now=NOW + i, t3=[(100 + k, 0)]))
+        threads = [threading.Thread(target=worker, args=(k,)) for k in range(4)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(10)
+        self.assertEqual(200, store.get('MD2XYZ', 0)['links'])
+
+    def test_update_db_error(self):
+        class Broken(FakeDBUpdate):
+            def peer_params_update(self, call, port, fn):
+                raise ValueError('too long')
+        with _quiet():
+            self.assertIsNone(pp.PeerParamsStore(Broken()).put_link(link_rec(t3=[(180, 0)])))
+
+
 class _quiet:
     def __enter__(self):
         from unittest import mock
