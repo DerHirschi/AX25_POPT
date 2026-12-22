@@ -91,11 +91,11 @@ greift der Fallback (Abschnitt 5).
 - Noch beim TNC (§5 Regel 6): `port.is_frame_pending(frame_id) -> Optional[bool]`.
   - Die Verbindung fragt das nur, wenn T1 abläuft, und nur für ihren T1-Anker mit dessen aktueller
     `tx_frame_id` (Pull).
-  - Ergebnis True: Der Zuordner ist an, und die id steht in `waiting_ids()`, also geschrieben, ohne `[kL]`-Zeile,
-    nicht bestätigt, nicht `none`.
-  - Ergebnis False: Die id wartet nicht (auf Sendung, bestätigt, `none`, nach Neustart oder alte id einer
-    Wiederholung).
-  - Ergebnis None: unbekannt (kein Zuordner, Zuordner aus, keine id, Zuordner ohne `waiting_ids()`, Fehler).
+  - Die Antwort kommt aus `TxConfirm.is_waiting(frame_id)`:
+    - True: geschrieben, noch ohne `[kL]`-Zeile, liegt also noch beim TNC.
+    - False: auf Sendung, das Ende ist noch nicht bestätigt.
+    - None: unbekannt. Das gilt für bestätigt, `none`, nie gemeldet, alte id einer Wiederholung, Zuordner aus,
+      kein Zuordner, keine id und Fehler.
   - Nur True hält T1 an; False und None heißen heutiges Verhalten.
   - Die Methode liest nur gespeicherten Zustand, im Port-Thread, und sendet nichts.
   - Ports ohne den Mixin (AXIP, AX.25-Kernel, AGW, …) haben sie nicht; die Verbindung holt sie mit `getattr`,
