@@ -31,6 +31,25 @@ def allow_peer(cfg: dict, user_db_ent=None) -> bool:
     return bool((cfg or {}).get('comp_allow_peer', True))
 
 
+def _ft_cfg() -> dict:
+    from ax25.ax25_ft.ft_rx_guard import load_ft_cfg       # late: the config is loaded when a connection uses it
+    return load_ft_cfg()
+
+
+def station_allows(user_db_ent) -> bool:
+    """ allow_peer() with the current settings, for one connection """
+    return allow_peer(_ft_cfg(), user_db_ent)
+
+
+def default_family() -> str:
+    """ the family for COMP without a name (ft_cfg comp_family) """
+    try:
+        family = _ft_cfg().get('comp_family', FAMILY_SP)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return FAMILY_SP
+    return family if family in FAMILIES else FAMILY_SP
+
+
 class ConnComp:
     """ compression of one connection """
 
