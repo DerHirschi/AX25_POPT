@@ -133,6 +133,7 @@ class AprsInventoryFeed:
         self._alarm_hook = None
         self.counts = Counter()
         self._ais_warned_day = None
+        self._ais_day_max = None            # None: cat.AIS_DAY_MAX
 
     # ---- control (inventory, AprsStation)
     def set_sources(self, sources):
@@ -153,6 +154,21 @@ class AprsInventoryFeed:
                 self._pending['AIS'] = {'sights': [], 'links': []}
         if not ok and 'AIS' in self._sources:
             logger.info("APRS inventory: APRS-IS not fed, the login filter does not limit the feed")
+
+    def set_ais_day_max(self, n):
+        """ new APRS-IS calls per UTC day (config net_inventory.ais_day_max), never above the hard limit
+            cat.AIS_DAY_MAX of DEV-DB; a wrong value keeps the hard limit """
+        try:
+            n = None if isinstance(n, bool) else int(n)
+        except (TypeError, ValueError):
+            n = None
+        if isinstance(n, int) and n < 1:
+            n = 1
+        self._ais_day_max = n
+
+    def ais_day_max(self) -> int:
+        n = self._ais_day_max
+        return cat.AIS_DAY_MAX if n is None else min(n, cat.AIS_DAY_MAX)
 
     def set_alarm_hook(self, fn):
         """ S2 station alarm: fn(call, src, port, ts, km, direct), called for APRS over radio only """
@@ -203,7 +219,7 @@ class AprsInventoryFeed:
                 pend['sights'].append(sight)
                 pend['links'].extend(links)
         if warn:
-            logger.warning(f"APRS inventory: more than {cat.AIS_DAY_MAX} APRS-IS calls today (UTC), the rest "
+            logger.warning(f"APRS inventory: more than {self.ais_day_max()} APRS-IS calls today (UTC), the rest "
                            f"is only counted")
 
     def _ais_admit(self, call, ts):
@@ -216,7 +232,7 @@ class AprsInventoryFeed:
             self._ais_day, self._ais_day_calls = day, set()
         if call in self._ais_day_calls:
             return False
-        if len(self._ais_day_calls) >= cat.AIS_DAY_MAX:
+        if len(self._ais_day_calls) >= self.ais_day_max():
             self.counts['ais_day_full'] += 1
             first = self._ais_warned_day != day
             self._ais_warned_day = day

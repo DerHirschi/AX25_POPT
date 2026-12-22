@@ -4,8 +4,18 @@ from tkinter import ttk
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import coordinates_to_locator, locator_to_coordinates
 from fnc.str_fnc import get_strTab
+from ax25aprs.aprs_inventory import is_filter_limited
+from gui.gui_classes.guiCL_info import info_icon
 
 class APRSaisSettings(ttk.Frame):
+    def _update_inv_hint(self):
+        try:
+            ok = is_filter_limited(self._ais_filter_var.get())
+        except Exception:      # catalogue without the APRS-IS limits (older inventory): say nothing
+            self._inv_hint.configure(text='')
+            return
+        self._inv_hint.configure(text=self._getTabStr('aprs_ais_inv_ok' if ok else 'aprs_ais_inv_wide'))
+
     def __init__(self, tabctl, root_win):
         ttk.Frame.__init__(self, tabctl)
         self.style      = root_win.style
@@ -70,6 +80,14 @@ class APRSaisSettings(ttk.Frame):
 
         ttk.Label(filter_f, text='Filter Server').pack(side='left')
         ttk.Entry(filter_f, textvariable=self._ais_filter_var).pack(side='left', padx=5)
+        # network inventory (R41 S4): does this filter let APRS-IS into the call audit? follows the typing
+        inv_f = ttk.Frame(fram_l)
+        inv_f.pack(anchor='w')
+        self._inv_hint = ttk.Label(inv_f)
+        self._inv_hint.pack(side='left')
+        info_icon(inv_f, self._getTabStr('aprs_ais_inv_tip')).pack(side='left', padx=(4, 0))
+        self._ais_filter_var.trace_add('write', lambda *_: self._update_inv_hint())
+        self._update_inv_hint()
         #######
         connect_f = ttk.Frame(fram_l)
         connect_f.pack(anchor='w', pady=5)

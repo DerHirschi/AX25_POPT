@@ -224,6 +224,55 @@ class TestAlarmHook(unittest.TestCase):
             self.assertEqual(len(self.feed.take('ARF')), 1)
 
 
+class TestDayMaxSetting(unittest.TestCase):
+    """ coordinator R41: the APRS-IS amount is a setting (net_inventory.ais_day_max), never above the hard limit """
+    def test_setting_and_hard_limit(self):
+        feed = AprsInventoryFeed(clock=Clock())
+        with _limits(day=5):
+            self.assertEqual(feed.ais_day_max(), 5)
+            for value, want in ((2, 2), (50, 5), (0, 1), (-3, 1), ('x', 5), (None, 5), (True, 5), ('3', 3)):
+                feed.set_ais_day_max(value)
+                self.assertEqual(feed.ais_day_max(), want, value)
+
+    def test_setting_limits_the_feed(self):
+        feed = AprsInventoryFeed(clock=Clock())
+        with _limits(day=100), self.assertLogs('PoPT', 'WARNING'):
+            feed.set_sources({'AIS'})
+            feed.set_ais_filter('b/MD*')
+            feed.set_ais_day_max(2)
+            for i in range(4):
+                feed.offer(_is(f'MD{i}AA'))
+            self.assertEqual(len(feed.take('AIS')[0]['sights']), 2)
+
+
+class TestSettingsHint(unittest.TestCase):
+    """ APRS-IS settings tab: the hint under the filter follows the typing """
+    def test_hint_follows_filter(self):
+        import tkinter as tk
+        from tkinter import ttk
+        from cfg.string_tab_aprs import STR_TABLE_APRS
+        from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_AIS import APRSaisSettings
+        try:
+            root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        root.withdraw()
+        try:
+            win = mock.Mock()
+            win.style = ttk.Style(root)
+            win.get_aprs_cfg.return_value = {'ais_filter': 'r/0/0/99999'}
+            with _limits():
+                tab = APRSaisSettings(ttk.Notebook(root), win)
+                texts = {k: set(STR_TABLE_APRS[k]) for k in ('aprs_ais_inv_ok', 'aprs_ais_inv_wide')}
+                self.assertIn(tab._inv_hint.cget('text'), texts['aprs_ais_inv_wide'])
+                tab._ais_filter_var.set('r/50/8/150')
+                self.assertIn(tab._inv_hint.cget('text'), texts['aprs_ais_inv_ok'])
+                tab._ais_filter_var.set('')
+                self.assertIn(tab._inv_hint.cget('text'), texts['aprs_ais_inv_wide'])
+        finally:
+            root.destroy()
+
+
 class TestStationAlarmWiring(unittest.TestCase):
     """ APRSmain._station_alarm -> MH.station_alarm_heard (STATISTIK>APRS-15) """
     def _station(self, mh):
