@@ -136,7 +136,7 @@ def _entry(ft) -> dict:
         result = 'ABORT' if getattr(engine, 'cancelled', '') else 'ERROR'
         reason = getattr(engine, 'cancelled', '') or getattr(engine, 'error', '') or getattr(engine, 'refused', '')
     if ft.dir == 'TX':
-        done = ft.raw_data_len if result == 'DONE' else max(0, ft.raw_data_len - len(ft.ft_tx_buf or b''))
+        done = ft.raw_data_len if result == 'DONE' else ft.tx_done_bytes()
         path = ''
     else:
         done = int(ft.rx_count or 0)

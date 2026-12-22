@@ -230,6 +230,7 @@ class FileTransport(object):
         self.rx_file_mtime = None   # RX: file date from the header (timestamp), set on the finished file
         self.rx_peer_resume = False     # RX #BIN#: sender offers resume ('$...?')
         self.rx_peer_abort = False  # RX #BIN#: the peer sent '<CR>#ABORT#<CR>' as a frame of its own
+        self.tx_unsent = None       # TX: bytes not on the link yet when an abort flushed the buffers (tx_done_bytes)
         self.rx_drain_left = 0      # RX #BIN# after our own abort: announced bytes still to discard (_start_rx_drain)
         self.rx_drained = 0         # RX #BIN#: bytes discarded after our own abort
         self._drain_at = 0.0        # last discarded frame (or the abort): the quiet time counts from here
@@ -551,10 +552,19 @@ class FileTransport(object):
         return False
 
     def ft_flush_buff(self):
+        if self.dir == 'TX' and self.tx_unsent is None:
+            # what never went out: the history and the protocol log count the rest as sent otherwise
+            conn = self.connection
+            self.tx_unsent = len(self.ft_tx_buf or b'') + (int(conn.get_tx_buff_len or 0) if conn is not None else 0)
         self.ft_rx_buf = b''
         self.ft_tx_buf = bytearray()
         if self.connection is not None:
             self.connection.clear_tx_buff()
+
+    def tx_done_bytes(self) -> int:
+        """ TX: position reached in the file (with a resume offset); after an abort without what was flushed """
+        unsent = self.tx_unsent if self.tx_unsent is not None else len(self.ft_tx_buf or b'')
+        return max(0, int(self.raw_data_len or 0) - int(unsent))
 
     def ft_recover_buff(self):
         self.ft_tx_buf = bytearray(self.connection.get_tx_buff) + self.ft_tx_buf

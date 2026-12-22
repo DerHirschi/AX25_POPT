@@ -2198,6 +2198,8 @@ Fixes:
   Instanz, wenn kein anderer Port sie nutzt. Bisher blieb sie gespeichert, und ein von PoPT gestartetes Dire Wolf
   lief weiter und hielt die Soundkarte belegt.
 - Dire-Wolf-Monitor: Nach dem Anhalten heißt der Menüeintrag „Anzeige fortsetzen“ (vorher weiter „anhalten“).
+- Dateitransfer, AutoBIN-Senden abgebrochen: Der Verlauf und das FT-Protokoll zeigten die ganze Datei als
+  gesendet. Jetzt steht dort, was tatsächlich hinausging.
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.

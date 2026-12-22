@@ -96,7 +96,12 @@ def trace_end(ft, result: str) -> None:
         return
     try:
         secs = time.time() - getattr(ft, '_trace_t0', time.time())
-        n = getattr(ft, 'rx_count', 0) if getattr(ft, 'dir', '') == 'RX' else getattr(ft, 'raw_data_len', 0)
+        if getattr(ft, 'dir', '') == 'RX':
+            n = getattr(ft, 'rx_count', 0)
+        elif result.startswith('DONE') or not hasattr(ft, 'tx_done_bytes'):
+            n = getattr(ft, 'raw_data_len', 0)
+        else:
+            n = ft.tx_done_bytes()          # abort/error: what went on the link, not the file size
         FT_LOG.info(f"{_tid(ft)} END {result} bytes={n} time={secs:.1f}s")
     except Exception:
         pass
