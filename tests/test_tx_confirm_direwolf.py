@@ -56,11 +56,12 @@ class TestTxConfirmDireWolf(unittest.TestCase):
             self.a.send(raw)
         got = self.wait_confirms(3)
         self.assertEqual([(c.frame_id, c.source) for c in got], [(0, SOURCE_PTT), (1, SOURCE_PTT), (2, SOURCE_PTT)],
-                         self.net.dw[0].snapshot()[-15:])
+                         (self.net.dw[0].snapshot()[-15:], self.net.stats))
         last_rx = self.b.wait(bytes([67]) * 120)
-        self.assertTrue(last_rx)
+        # air stats in the message: 'short' above one per transmission = a gap in the audio (host too slow)
+        self.assertTrue(last_rx, (self.net.dw[1].snapshot()[-10:], self.net.stats))
         # the burst that holds the last frame ends when B has it (decode a few ms after the last bit)
-        self.assertLess(abs(last_rx[0][0] - got[-1].t_end), 0.15, (last_rx[0][0], got))
+        self.assertLess(abs(last_rx[0][0] - got[-1].t_end), 0.15, (last_rx[0][0], got, self.net.stats))
 
     def test_connected_mode_frames(self):
         """ SABM, I, RR, DISC as PoPT sends them: each one matched, none mixed up """
