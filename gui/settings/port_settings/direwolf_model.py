@@ -344,6 +344,23 @@ def conf_hints(form: dict, port_cfg=None):
     return hints
 
 
+def txc_hints(form: dict, port_cfg=None):
+    """ R42 B-0141 (DEV-GUI-2): [(state tag, text key, args)] why the port's TX confirmation 'ptt'
+    (form['port_tx_confirm']) cannot work as set: Dire Wolf writes no PTT lines (switch off and no '-d o' in the
+    extra arguments; the argv as the instance would start), or the port runs KISS full duplex (spec §3.4, §6) """
+    dwf = form or {}
+    if str(dwf.get('port_tx_confirm', '') or '').strip().lower() != 'ptt':
+        return []
+    from core.ext_process.tx_confirm import has_tx_lines
+    hints = []
+    inst, _errors = instance_from_form(dwf, port_cfg)
+    if not has_tx_lines(dw.build_argv(inst)):
+        hints.append(('wait', 'dw_txc_hint_nolines', ()))
+    if (port_cfg or {}).get('parm_kiss_F_Duplex', 0):
+        hints.append(('wait', 'dw_txc_hint_duplex', ()))
+    return hints
+
+
 # ------------------------------------------------------------------ status
 def status_of(snapshot):
     """ (state tag, text key, args) for the header line of the view """

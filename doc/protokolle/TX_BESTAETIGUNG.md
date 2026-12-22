@@ -162,7 +162,13 @@ greift der Fallback (Abschnitt 5).
   - Speichern über die Port-Einstellungen ändert ihn nicht. Das Formular trägt den gespeicherten Wert mit, und
     fehlt er dort, nimmt `save_instance` den gespeicherten.
   - `-d o` schreibt nur Log-Zeilen; Dire Wolf sendet dadurch nichts anderes.
-  - Einen Schalter in der GUI gibt es noch nicht, weder für `tx_confirm` noch für `parm_tx_confirm`.
+- GUI (R42, DEV-GUI-2): Einstellungen › Port, Reiter des Dire-Wolf-Programms, eine Zeile „TX-Bestätigung“:
+  - Auswahl `parm_tx_confirm`: Aus / PTT-Ende von Dire Wolf. Ein gespeichertes `queue_calc` bleibt wählbar. Ein
+    fehlender Schlüssel wird als `'off'` gezeigt und beim Speichern nur geschrieben, wenn der Wert davon abweicht.
+  - Häkchen „Dire Wolf meldet PTT (-d o)“ = Instanz-Schalter `tx_confirm`.
+  - Hinweis (`direwolf_model.txc_hints`), wenn `'ptt'` gewählt ist, die Instanz aber keine PTT-Zeilen schreibt
+    (`has_tx_lines` über die argv der Instanz, auch `-d o` in den Zusatz-Argumenten) oder der Port KISS-Vollduplex
+    fährt.
 - Vollduplex: In Stufe 1 gibt es keine Bestätigung. Eine Rechnung „PTT an + TXD + Luftzeit“ wäre später eine
   eigene Quelle `calc`, nie `ptt`.
 

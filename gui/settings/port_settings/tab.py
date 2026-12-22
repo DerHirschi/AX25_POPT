@@ -552,34 +552,44 @@ class PortSetTab:
         if not baud_editable:
             baud.configure(state='disabled')
         info_icon(frame, self._get('port_cfg_psd_txd')).grid(row=1, column=4, sticky='w')
-        # R41 (DEV-AX25, B-0465): T1 at least, label and help from the config schema
-        t1_texts = model.t1_min_texts(self._src.language())
-        ttk.Label(frame, text=f"{t1_texts['label']}:").grid(row=2, column=0, sticky='w')
-        entry('t1_min', 2, 1, 7)
-        t1_unit = ttk.Frame(frame)
-        t1_unit.grid(row=2, column=2, columnspan=2, sticky='w')
-        ttk.Label(t1_unit, text='ms').pack(side=tk.LEFT)
-        info_icon(t1_unit, t1_texts['help']).pack(side=tk.LEFT, padx=(6, 0))
-        label('pset_t2', 3, 0)
-        self._t2_entry = entry('t2', 3, 1, 7)
+        # R41 B-0465 / R42 B-0475, AX-HT1 (DEV-AX25): T1 at least / at most / random addition; label, help and unit
+        # from the config schema; field, unit and ⓘ in one cell
+        lang = self._src.language()
+
+        def t1_field(field, row, col):
+            texts = model.t1_texts(field, lang)
+            ttk.Label(frame, text=f"{texts['label']}:").grid(row=row, column=col, sticky='w')
+            cell = ttk.Frame(frame)
+            cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 16), pady=2)
+            width = 4 if field == 't1_jitter' else 7
+            ttk.Entry(cell, textvariable=self._var(field, tk.StringVar, self._form[field]), width=width
+                      ).pack(side=tk.LEFT)
+            ttk.Label(cell, text=texts['unit']).pack(side=tk.LEFT, padx=(4, 0))
+            info_icon(cell, texts['help']).pack(side=tk.LEFT, padx=(4, 0))
+
+        t1_field('t1_min', 2, 0)
+        t1_field('t1_max', 2, 2)
+        t1_field('t1_jitter', 3, 0)
+        label('pset_t2', 4, 0)
+        self._t2_entry = entry('t2', 4, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
                         variable=self._var('t2_auto', tk.BooleanVar, self._form['t2_auto']),
-                        command=self._t2_auto_check).grid(row=3, column=2, columnspan=2, sticky='w')
+                        command=self._t2_auto_check).grid(row=4, column=2, columnspan=2, sticky='w')
         self._t2_auto_check()
-        label('pset_t3', 4, 0)
-        entry('t3', 4, 1, 7)
-        label('pset_n2', 4, 2)
-        entry('n2', 4, 3, 5)
-        label('pset_paclen', 5, 0)
-        entry('paclen', 5, 1, 7)
-        ttk.Label(frame, text=self._get('port_cfg_pac_len')).grid(row=5, column=2, columnspan=2, sticky='w')
-        label('pset_maxframe', 6, 0)
+        label('pset_t3', 5, 0)
+        entry('t3', 5, 1, 7)
+        label('pset_n2', 5, 2)
+        entry('n2', 5, 3, 5)
+        label('pset_paclen', 6, 0)
+        entry('paclen', 6, 1, 7)
+        ttk.Label(frame, text=self._get('port_cfg_pac_len')).grid(row=6, column=2, columnspan=2, sticky='w')
+        label('pset_maxframe', 7, 0)
         ttk.Combobox(frame, textvariable=self._var('maxframe', tk.StringVar, self._form['maxframe']),
                      values=[str(x) for x in range(1, 8)], state='readonly', width=4
-                     ).grid(row=6, column=1, sticky='w', padx=(6, 16), pady=2)
+                     ).grid(row=7, column=1, sticky='w', padx=(6, 16), pady=2)
         ttk.Checkbutton(frame, text=self._get('pset_maxframe_auto'),
                         variable=self._var('maxframe_auto', tk.BooleanVar, self._form['maxframe_auto'])
-                        ).grid(row=6, column=2, columnspan=2, sticky='w')
+                        ).grid(row=7, column=2, columnspan=2, sticky='w')
         return frame
 
     # ------------------------------------------------------------------ EAX.25 / DAMA (R35)
@@ -983,7 +993,8 @@ class PortSetTab:
         form = self._form
         form['name'] = self._name_var.get()
         form['choice'] = self._type_var.get()
-        for name in ('param1', 'param2', 'txd', 'baud', 't1_min', 't2', 't3', 'n2', 'paclen', 'maxframe'):
+        for name in ('param1', 'param2', 'txd', 'baud', 't1_min', 't1_max', 't1_jitter', 't2', 't3', 'n2', 'paclen',
+                     'maxframe'):
             if name in self._vars:
                 form[name] = self._vars[name].get()
         for name in ('t2_auto', 'maxframe_auto', 'dtr', 'rts', 'xonxoff', 'mcast'):
@@ -1151,8 +1162,8 @@ class PortSetTab:
         for field, error, args in self.errors:
             if field == 'param2':
                 label = model.PARAM_LABELS.get(self._kind(), ('', ''))[1]
-            elif field == 't1_min':
-                lines.append(f"{model.t1_min_texts(self._src.language())['label']}: {self._get(error).format(*args)}")
+            elif field in model.T1_KEYS:
+                lines.append(f"{model.t1_texts(field, self._src.language())['label']}: {self._get(error).format(*args)}")
                 continue
             else:
                 label = FIELD_LABELS.get(field, field)
