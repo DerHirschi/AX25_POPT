@@ -32,7 +32,6 @@ STR_TABLE_SP = {
     'consol_log':                   'Salida del Log en la consola',
     'call_vali_warning_1':          'Formato de Indicativo!',
     'call_vali_warning_2':          'Max 6 characteres solo letras mayusculas y  numeros.',
-    'del_station_hint':             'Nota: Estacion borrada satisfactotiamente.',
     'del_station_warning_1':        'Estacion borrada',
     'del_station_warning_2':        'Unidad C: ha sido formateada satisfactoriamente.',
     'del_station_hint_1':           'borrar estación',

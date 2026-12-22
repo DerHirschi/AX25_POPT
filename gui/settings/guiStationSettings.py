@@ -1005,10 +1005,8 @@ class StationSettingsWin(ttk.Frame):
                 self._tabControl.forget(ind)
 
                 messagebox.showwarning(self._getTabStr('del_station_warning_1'), self._getTabStr('del_station_warning_2'), parent=self)
-                #self._root_win.sysMsg_to_monitor(STR_TABLE['del_station_hint'][self._lang])
         else:
             messagebox.showinfo(self._getTabStr('aborted'), self._getTabStr('lob3'), parent=self)
-            #self._root_win.sysMsg_to_monitor(STR_TABLE['hin2'][self._lang])
 
     def clear_clipboard(self):
         self.clipboard_clear()

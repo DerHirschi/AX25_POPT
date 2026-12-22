@@ -9,6 +9,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
 from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from cli.StringVARS import replace_StringVARS
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO, decode_body, out_encoding
 from fnc.gui_fnc import get_typed, detect_pressed
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import format_number, zeilenumbruch, zeilenumbruch_lines, get_strTab
@@ -342,14 +343,14 @@ class BBS_newMSG(tk.Toplevel):
             if self._reply_msg['to_call'] == user_call:
                 self._from_call_var.set(self._reply_msg['to_call'])
 
-        rep_msg = self._reply_msg.get('msg', b'').decode(self._var_encoding.get(), 'ignore')
+        rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         # subject = 'RE: ' + self._reply_msg['subject']
         rep_msg = '> ' + rep_msg.replace('\r', '\n> ') + '\n'
         rep_msg = f"{self._reply_msg['time']} fm {self._reply_msg['from_call']}:\n\n" + rep_msg
         self._msg_typ_var.set(self._reply_msg['typ'])
         self._to_call_var.set(to_add)
         self._subject_var.set(self._reply_msg.get('subject', 'Re: '))
-        self._var_encoding.set(self._reply_msg.get('enc', 'UTF-8'))
+        self._var_encoding.set(out_encoding(self._reply_msg.get('enc', ENC_AUTO)))     # 'Auto' reads, never writes
         self._text.insert('1.0', rep_msg)
         self._text.focus_set()
 
@@ -361,12 +362,12 @@ class BBS_newMSG(tk.Toplevel):
         user_call = self._bbs_obj.get_pms_cfg().get('user', '')
         if self._reply_msg['from_call'] == user_call:
             self._from_call_var.set(self._reply_msg['from_call'])
-        rep_msg = self._reply_msg.get('msg', b'').decode(self._var_encoding.get(), 'ignore')
+        rep_msg = decode_body(self._reply_msg.get('msg', b''), self._reply_msg.get('enc', ENC_AUTO))
         rep_msg = rep_msg.replace('\r', '\n')
         self._msg_typ_var.set(self._reply_msg['typ'])
         self._to_call_var.set(to_add)
         self._subject_var.set(self._reply_msg['subject'])
-        self._var_encoding.set(self._reply_msg.get('enc', 'UTF-8'))
+        self._var_encoding.set(out_encoding(self._reply_msg.get('enc', ENC_AUTO)))     # 'Auto' reads, never writes
         self._text.insert('1.0', rep_msg)
         self._text.focus_set()
 

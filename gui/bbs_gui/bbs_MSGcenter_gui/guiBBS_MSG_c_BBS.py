@@ -7,6 +7,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from fnc.gui_fnc import delete_tree
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_c_base import MSG_Center_base
+from gui.bbs_gui.bbs_MSGcenter_gui.msg_charset import ENC_AUTO
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import (COUNT_MS, POLL_MS, WRAP, HoldLogWin, HoldReadWin, HoldRunner,
                                                      header_lines, result_text, row_values)
 from gui.gui_classes.guiCL_tooltip import Tooltip
@@ -57,11 +58,11 @@ class MSG_Center_BBS(MSG_Center_base):
         except (tk.TclError, AttributeError):
             return
         enc = {
-            0: self._selected_msg['P'].get('enc', 'UTF-8'),
-            1: self._selected_msg['B'].get('enc', 'UTF-8'),
-            2: self._selected_msg['O'].get('enc', 'UTF-8'),
-            3: self._selected_msg['F'].get('enc', 'UTF-8'),
-            4: self._selected_msg['H'].get('enc', 'UTF-8'),
+            0: self._selected_msg['P'].get('enc', ENC_AUTO),
+            1: self._selected_msg['B'].get('enc', ENC_AUTO),
+            2: self._selected_msg['O'].get('enc', ENC_AUTO),
+            3: self._selected_msg['F'].get('enc', ENC_AUTO),
+            4: self._selected_msg['H'].get('enc', ENC_AUTO),
         }.get(ind, 'UTF-8')
         self._var_encoding.set(enc)
         self.tree_update_task()

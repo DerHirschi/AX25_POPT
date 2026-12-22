@@ -273,6 +273,14 @@ _DE_EN = {
                          'Google. The local voice works offline.\n\nSwitch on the Google voice?'),
     'sprech_gtts_missing': ('Google-Stimme: gTTS ist nicht installiert (pip install gTTS)',
                             'Google voice: gTTS is not installed (pip install gTTS)'),
+    # gap audit R42 L21: switched on, but nothing can play - alarms stayed silent without a word
+    'sound_no_player': ('Kein Abspieler gefunden: Klänge und Alarme bleiben stumm. Bitte einen installieren '
+                        '(Linux: pipewire, pulseaudio-utils oder alsa-utils).',
+                        'No player found: sounds and alarms stay silent. Please install one '
+                        '(Linux: pipewire, pulseaudio-utils or alsa-utils).'),
+    'sprech_no_voice': ('Keine Stimme gefunden: Die Sprachausgabe bleibt stumm. Linux: espeak-ng installieren; '
+                        'oder die Google-Stimme wählen.',
+                        'No voice found: speech stays silent. Linux: install espeak-ng; or choose the Google voice.'),
     'sbar_top': ('Statusleiste oben', 'Status bar top'),
     'sbar_bottom': ('Statusleiste unten', 'Status bar bottom'),
     'web_settings': ('Web', 'Web'),
@@ -703,6 +711,8 @@ _DE_EN = {
     'bxm_empty': ('Noch keine Liste. Verbinde zu einer Box und gib dort L, LM oder LB ein.',
                   'No list yet. Connect to a box and enter L, LM or LB there.'),
     'bxm_count': ('{} Einträge', '{} entries'),
+    'bxm_unstored': ('Liste wird nicht gespeichert: {} Boxen mit gespeicherten Mails. Alte Mails löschen.',
+                     'List not stored: {} boxes with stored mails. Delete old mails.'),
     'bxm_none_yet': ('Von {} noch keine Liste. Gib im QSO-Fenster L, LM oder LB ein; die Liste erscheint hier.',
                      'No list from {} yet. Enter L, LM or LB in the QSO window; the list shows up here.'),
     'bxm_read_title': ('Mail {} – {}', 'Mail {} - {}'),
@@ -1492,6 +1502,16 @@ _TR_MON = {
                      'Aún no hay lista de {}. Escribe L, LM o LB en la ventana QSO; la lista aparece aquí.'),
     'bxm_count': ('{} items', '{} entrées', 'Položek: {}', 'Pozycji: {}', '{} entradas', '{} voci',
                   'Записей: {}', 'Записів: {}', '{} entradas'),
+    'bxm_unstored': (
+        'Lijst wordt niet opgeslagen: {} boxen met opgeslagen mails. Verwijder oude mails.',
+        'Liste non enregistrée : {} boîtes avec des mails enregistrés. Supprimez d’anciens mails.',
+        'Seznam se neukládá: {} schránek s uloženými maily. Smažte staré maily.',
+        'Lista nie jest zapisywana: {} skrzynek z zapisanymi mailami. Usuń stare maile.',
+        'Lista não guardada: {} caixas com mails guardados. Apague mails antigos.',
+        'Elenco non salvato: {} box con mail salvate. Elimina le mail vecchie.',
+        'Список не сохраняется: {} ящиков с сохранёнными письмами. Удалите старые письма.',
+        'Список не зберігається: {} скриньок зі збереженими листами. Видаліть старі листи.',
+        'Lista no guardada: {} buzones con correos guardados. Borre correos antiguos.'),
     'bxm_read_title': ('Mail {} - {}', 'Mail {} - {}', 'Mail {} - {}', 'Mail {} - {}', 'Mail {} - {}',
                        'Mail {} - {}', 'Письмо {} - {}', 'Лист {} - {}', 'Correo {} - {}'),
     'bxm_incomplete': ('(onvolledig)', '(incomplet)', '(neúplné)', '(niekompletny)', '(incompleto)',
@@ -1745,6 +1765,36 @@ _TR_MON = {
         'Локальний голос працює офлайн.\n\nУвімкнути голос Google?',
         'La voz de Google envía cada texto hablado (indicativos, nombres, texto del canal) por Internet a Google. '
         'La voz local funciona sin conexión.\n\n¿Activar la voz de Google?'),
+    'sound_no_player': (
+        'Geen speler gevonden: geluiden en alarmen blijven stil. Installeer er een '
+        '(Linux: pipewire, pulseaudio-utils of alsa-utils).',
+        'Aucun lecteur trouvé : les sons et alarmes restent muets. Veuillez en installer un '
+        '(Linux : pipewire, pulseaudio-utils ou alsa-utils).',
+        'Nenalezen žádný přehrávač: zvuky a alarmy zůstanou němé. Nainstalujte prosím nějaký '
+        '(Linux: pipewire, pulseaudio-utils nebo alsa-utils).',
+        'Nie znaleziono odtwarzacza: dźwięki i alarmy pozostaną nieme. Zainstaluj jakiś '
+        '(Linux: pipewire, pulseaudio-utils lub alsa-utils).',
+        'Nenhum reprodutor encontrado: sons e alarmes ficam mudos. Instale um '
+        '(Linux: pipewire, pulseaudio-utils ou alsa-utils).',
+        'Nessun lettore trovato: suoni e allarmi restano muti. Installane uno '
+        '(Linux: pipewire, pulseaudio-utils o alsa-utils).',
+        'Проигрыватель не найден: звуки и сигналы останутся беззвучными. Установите его '
+        '(Linux: pipewire, pulseaudio-utils или alsa-utils).',
+        'Програвач не знайдено: звуки та сигнали залишаться беззвучними. Встановіть його '
+        '(Linux: pipewire, pulseaudio-utils або alsa-utils).',
+        'No se encontró ningún reproductor: los sonidos y alarmas quedan mudos. Instale uno '
+        '(Linux: pipewire, pulseaudio-utils o alsa-utils).'),
+    'sprech_no_voice': (
+        'Geen stem gevonden: de spraakuitvoer blijft stil. Linux: installeer espeak-ng; of kies de Google-stem.',
+        'Aucune voix trouvée : la synthèse vocale reste muette. Linux : installez espeak-ng ; ou choisissez la '
+        'voix Google.',
+        'Nenalezen žádný hlas: hlasový výstup zůstane němý. Linux: nainstalujte espeak-ng; nebo zvolte hlas Google.',
+        'Nie znaleziono głosu: mowa pozostanie niema. Linux: zainstaluj espeak-ng; lub wybierz głos Google.',
+        'Nenhuma voz encontrada: a fala fica muda. Linux: instale espeak-ng; ou escolha a voz Google.',
+        'Nessuna voce trovata: la sintesi vocale resta muta. Linux: installa espeak-ng; oppure scegli la voce Google.',
+        'Голос не найден: речь останется беззвучной. Linux: установите espeak-ng; или выберите голос Google.',
+        'Голос не знайдено: мовлення залишиться беззвучним. Linux: встановіть espeak-ng; або оберіть голос Google.',
+        'No se encontró ninguna voz: la voz queda muda. Linux: instale espeak-ng; o elija la voz de Google.'),
     'sprech_gtts_missing': ('Google-stem: gTTS is niet geïnstalleerd (pip install gTTS)',
                             'Voix Google : gTTS n’est pas installé (pip install gTTS)',
                             'Hlas Google: gTTS není nainstalován (pip install gTTS)',

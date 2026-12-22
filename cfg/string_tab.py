@@ -594,18 +594,6 @@ STR_TABLE = {
         'Макс. 6 символов, только заглавные буквы и цифры.',
         'Макс. 6 символів, тільки великі літери та цифри.'),
 
-    'del_station_hint': (
-        'Hinweis: Station erfolgreich gelöscht.',
-        'Note: Station deleted successfully.',
-        'Opmerking: Zender is succesvol verwijderd.',
-        'Note: station éffacée avec succès',
-        'Poznámka: Stanice byla úspěšně smazána.',
-        'Uwaga: Stacja została pomyślnie usunięta.',
-        'Nota: Estação eliminada com sucesso.',
-        'Nota: Stazione eliminata con successo.',
-        'Примечание: Станция успешно удалена.',
-        'Примітка: Станцію успішно видалено.'),
-
     'del_station_warning_1': (
         'Station gelöscht',
         'Station deleted',
@@ -3340,17 +3328,17 @@ STR_TABLE = {
         '',
         ''),
 
-    'msg_box_mh_delete': (
+    'msg_box_mh_delete': (                  # gap audit R42 S1: PT stood in the IT place
         'MH-Liste Löschen',
         'Delete MH list',
         'Verwijder MH-lijst',
         'Effacer liste MH',
-        '',
-        '',
-        '',
+        'Smazat seznam MH',
+        'Usuń listę MH',
         'Apagar a lista de MH',
-        '',
-        ''),
+        'Elimina lista MH',
+        'Удалить список MH',
+        'Видалити список MH'),
 
     'msg_box_mh_delete_msg': (
         'Komplette MH-Liste löschen?',
