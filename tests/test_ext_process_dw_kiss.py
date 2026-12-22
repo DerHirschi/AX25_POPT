@@ -316,14 +316,16 @@ class TestKissTcpLongRun(unittest.TestCase):
         """ connection ended 3 times: the port comes back each time by itself (backoff, no
             reconnect_now: an unmanaged Dire Wolf), no socket or thread left behind, data flows """
         fds = _open_fds()
-        threads = threading.active_count()
+        threads = set(threading.enumerate())
         for i in range(3):
             self.srv.kick()
             self.assertTrue(self._wait(lambda: self.srv.connects == i + 2 and self._up(), 10),
                             (i, self.srv.connects, self.port.device_error))
-        self.assertEqual(threading.active_count(), threads)
+        # only threads and handles of this test count: others of earlier tests may end meanwhile (CORE>DIREWOLF-6)
+        new = [t.name for t in threading.enumerate() if t not in threads and t.is_alive()]
+        self.assertEqual(new, [])
         if fds is not None:
-            self.assertEqual(_open_fds(), fds)
+            self.assertLessEqual(_open_fds(), fds)
         self.srv.send(_kiss(_ui(b'after restart')))
         self.assertTrue(self._wait(lambda: self.got == [_ui(b'after restart')], 3), self.got)
 
