@@ -237,13 +237,15 @@ def run_fwd(hoeren, fremd, seed, mails_a=3, mails_b=2):
             fwd['b'] = BBSConnection(box_b.bbs, conn, tx=False)
             conn.bbs_connection = fwd['b']
 
+        # A's forward end is there before the link is up, as in PoPT: B's SID can come right with the UA
+        # (before: attached after connect(), green on R40 only because B sent its greeting twice, AX-D3)
+        s.a.conn.to_call_str = CALL_B
+        fwd['a'] = BBSConnection(box_a.bbs, s.a.conn, tx=True)
+        s.a.conn.bbs_connection = fwd['a']
         s.b.on_conn = b_made
+        t0 = s.clock.now
         res.check('verbunden', s.connect())
         a, b = s.a.conn, s.b.conn
-        a.to_call_str = CALL_B
-        t0 = s.clock.now
-        fwd['a'] = BBSConnection(box_a.bbs, a, tx=True)
-        a.bbs_connection = fwd['a']
         ended = s.run_until(lambda: a.closed and b.closed, WORK_MAX_S)
         res.check('ende', ended, f'A state {a.l3_state_id} fwd {fwd["a"]._state}, '
                                  f'B state {b.l3_state_id} fwd {fwd["b"]._state}')
