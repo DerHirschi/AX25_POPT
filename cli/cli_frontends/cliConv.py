@@ -89,6 +89,14 @@ class ConverseCLI(DefaultCLI):
         except Exception:
             return False
 
+    def _call_proven(self) -> bool:
+        """ May the converse admin list apply to this call (SECURITY>CONVERSE-12 MUSS 1)? Not for a telnet
+        guest (call only claimed) nor a call taken from an alias or a reconnect line. Fail closed. """
+        try:
+            return self.is_unproven_guest() is False and self.conn_call_unproven() is False
+        except Exception:
+            return False        # fail closed: a check that breaks gives no admin rights
+
     def _lang_index(self) -> int:
         """ Language of the user for the converse /help (User-DB), English if unknown """
         try:
@@ -102,7 +110,8 @@ class ConverseCLI(DefaultCLI):
                                             channel=self._login_ch,
                                             encoding=self.cli_encoding[0],
                                             sysop=self._sysop_login(),
-                                            lang=self._lang_index())
+                                            lang=self._lang_index(),
+                                            may_admin=self._call_proven())
         if ok is False:
             self._leave_converse(logout=False)
 

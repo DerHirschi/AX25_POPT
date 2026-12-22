@@ -241,6 +241,43 @@ class TestFrontend(_Base):
         with patch.object(DefaultCLI, 'is_sysop_auth', new_callable=PropertyMock, return_value=True):
             self.assertFalse(d._sysop_login())     # the routing right alone is no converse operator
 
+    def test_admin_only_for_a_proven_call(self):
+        """ SECURITY>CONVERSE-12 MUSS 1: the admin list applies to an AX.25/NET/ROM login with a proven call;
+        never to a bridge or web user, a telnet guest, a call taken from an alias or reconnect line, nor when
+        the check itself fails """
+        from cli.cli_main.cliMain import DefaultCLI
+        self.lc.engine.set_roles(admins=['md3ccc', 'md4ddd', 'md5eee', 'md6fff', 'md7ggg', 'md8hhh'])
+        make_conv_cli(self.lc, 7, 'MD3CCC')                     # AX.25, proven
+        guest, _ = make_conn(8, 'MD4DDD')
+        guest.fixed_rights_level = 'guest'                     # telnet guest: call only claimed
+        handler = guest.own_port.popt_handler
+        handler.get_loConverse.return_value = self.lc
+        handler.get_routing_engine.return_value = None
+        handler.userDB.get_entry.return_value = None
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
+            g = ConverseCLI(guest)
+        g._encoding = ('UTF-8', 'ignore')
+        self.assertFalse(g._call_proven())
+        self.lc.add_participant(guest, may_admin=g._call_proven())
+        alias, _ = make_conn(9, 'MD5EEE')
+        alias.call_unproven = True                             # call from an alias / reconnect line
+        alias.own_port.popt_handler.get_loConverse.return_value = self.lc
+        alias.own_port.popt_handler.get_routing_engine.return_value = None
+        with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
+            a = ConverseCLI(alias)
+        a._encoding = ('UTF-8', 'ignore')
+        self.assertFalse(a._call_proven())
+        with patch.object(DefaultCLI, 'is_unproven_guest', side_effect=RuntimeError('x')):
+            self.assertFalse(a._call_proven())                 # fail closed
+        self.assertTrue(self.lc.bridge_login('w1', 'MD6FFF', lambda _d: None, bridge='web'))
+        self.assertTrue(self.lc.bridge_login('m1', 'MD7GGG', lambda _d: None, bridge='mesh'))
+        sysops = {u['call'].lower().split('-')[0]: u['sysop'] for u in self.lc.engine.snapshot()['users']}
+        self.assertEqual({k: sysops.get(k) for k in ('md3ccc', 'md4ddd', 'md5eee', 'md6fff', 'md7ggg')},
+                         {'md3ccc': True, 'md4ddd': False, 'md5eee': False, 'md6fff': False, 'md7ggg': False})
+        self.lc.engine.set_roles(admins=['md4ddd', 'md6fff', 'md7ggg', 'md3ccc'])     # a list change lifts none
+        sysops = {u['call'].lower().split('-')[0]: u['sysop'] for u in self.lc.engine.snapshot()['users']}
+        self.assertEqual([k for k, v in sysops.items() if v], ['md3ccc'])
+
     def test_blocked_station_never_logged_in(self):
         """ CLI>CONVERSE-10 (2): _s0 removed a blocked station before the login, which came after it """
         conn, sent = make_conn(5, 'MD9BAD')

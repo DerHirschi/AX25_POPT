@@ -2,7 +2,8 @@
 kick, PING now and the commands the window sends. Mixin of ConverseEngine, runs under the engine lock.
 
 - Admins (only this host): converse operator rights like a node sysop, set by the sysop only.
-  Never sent to other hosts; foreign operators (OPER -1) still give no rights here.
+  Never sent to other hosts; foreign operators (OPER -1) still give no rights here. Only for a login
+  with a proven call (may_admin): never a bridge, web user or telnet guest (SECURITY>CONVERSE-12).
 - Fixed channel operators (call, channel): +o when the call joins that channel (OPER to the links,
   like /mode +o today).
 - console(): a window button runs the same command code as the sysop's /-command, as a hidden
@@ -54,7 +55,8 @@ class ConverseConsole:
             self.admins = set(sorted(new_admins)[:ADMINS_MAX])
             self.chanops = set(sorted(new_ops)[:CHANOPS_MAX])
             for user in self._users.values():
-                user.sysop = user.node_sysop or user.name in self.admins
+                user.sysop = user.node_sysop or (getattr(user, 'may_admin', False) is True
+                                                 and user.name in self.admins)
         self._flush()
 
     def _is_admin(self, name: str) -> bool:

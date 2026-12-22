@@ -361,6 +361,27 @@ class TestSecurityReview(unittest.TestCase):
         self.assertEqual((new['guard'], new['rate_lines'], kept),
                          (old['guard'], 30, ['converse.guard']))
 
+    def test_roles_stay_local_on_import(self):
+        """ SECURITY>CONVERSE-12 MUSS 2: a foreign export file must not bring converse admins or chanops """
+        from cfg import cfg_transfer as T
+        old = {'admins': ['MD1SYS'], 'chanops': []}
+        new = {'admins': ['MD9EVL'], 'chanops': [{'call': 'MD9EVL', 'channel': 0}]}
+        kept = []
+        T._keep_local_paths('converse', old, new, T.IMPORT_LOCAL_PATHS['converse'], kept)
+        self.assertEqual((new['admins'], new['chanops']), (['MD1SYS'], []))
+        self.assertEqual(sorted(kept), ['converse.admins', 'converse.chanops'])
+
+    def test_roles_not_remote_settable(self):
+        """ no remote=True in the schema for admins/chanops: PRP must never set them """
+        from cfg.cfg_schema import check_remote_set
+        cur = normalize_converse_cfg({})
+        new = normalize_converse_cfg({'admins': ['MD9EVL'], 'chanops': [{'call': 'MD9EVL', 'channel': 0}]})
+        for path, value, current in (('converse', new, cur), ('converse.admins', new['admins'], []),
+                                     ('converse.chanops', new['chanops'], [])):
+            allowed, refused, _errors = check_remote_set(path, value, current)
+            self.assertIsNone(allowed, path)
+            self.assertTrue(refused, path)
+
     def test_guard_not_remote_settable(self):
         from cfg.cfg_schema import check_remote_set
         cur = normalize_converse_cfg({})

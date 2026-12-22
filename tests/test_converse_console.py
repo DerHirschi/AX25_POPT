@@ -7,6 +7,15 @@ from cfg.converse_cfg import normalize_converse_cfg
 from test_converse_hosts import Clock, Net, User, engine
 
 
+class Proven(User):
+    """ a login with a proven call (AX.25, no telnet guest): the admin list may apply """
+
+    def __init__(self, engine, call, channel=0, sysop=False):
+        self.engine = engine
+        self.sent = []
+        self.ok = engine.login(self, call, self.sent.append, channel=channel, sysop=sysop, may_admin=True)
+
+
 class _Two(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
@@ -14,7 +23,7 @@ class _Two(unittest.TestCase):
         self.a = engine('md1nod', self.clock)
         self.b = engine('md2nod', self.clock)
         self.ida, self.idb = self.net.link(self.a, self.b)
-        self.ua = User(self.a, 'MD1AAA')
+        self.ua = Proven(self.a, 'MD1AAA')
         self.ub = User(self.b, 'MD2BBB')
         self.net.pump()
         self.ua.out(), self.ub.out()
@@ -35,9 +44,24 @@ class TestRoles(_Two):
         self.ua.say('/bans')
         self.assertIn('Unknown command', self.ua.out())
 
+    def test_admin_only_with_proven_call(self):
+        """ SECURITY>CONVERSE-12 MUSS 1: a bridge, web user or telnet guest with an admin's call never gets
+        the rights, neither at login nor when the list changes """
+        self.a.set_roles(admins=['md1ccc', 'md1ddd'])
+        claimed = User(self.a, 'MD1CCC')                    # login without may_admin (bridge, web, guest)
+        self.assertFalse(self.a.find_login('md1ccc').sysop)
+        claimed.say('/ban call md9xyz')
+        self.assertIn('Unknown command', claimed.out())
+        self.assertIsNone(self.a.guard.banned('call', 'md9xyz', self.clock()))
+        self.a.set_roles(admins=['md1ccc', 'md1ddd', 'md1eee'])     # a change of the list lifts nobody unproven
+        self.assertFalse(self.a.find_login('md1ccc').sysop)
+        proven = Proven(self.a, 'MD1DDD')
+        self.assertTrue(self.a.find_login('md1ddd').sysop)
+        claimed.out(), proven.out()
+
     def test_admin_at_login_and_node_sysop_stays(self):
         self.a.set_roles(admins=['MD1CCC'])
-        c = User(self.a, 'MD1CCC-2')
+        c = Proven(self.a, 'MD1CCC-2')
         s = User(self.a, 'MD1SYS', sysop=True)
         self.a.set_roles(admins=[])
         self.assertFalse(self.a.find_login('md1ccc').sysop)
@@ -73,6 +97,28 @@ class TestRoles(_Two):
     def test_invalid_roles_are_dropped(self):
         self.a.set_roles(admins=['', None, 'md1aaa'], chanops=[('md1bbb', 'x'), ('md1bbb', -1), 7, ('md1bbb', 3)])
         self.assertEqual((self.a.admins, self.a.chanops), ({'md1aaa'}, {('md1bbb', 3)}))
+
+
+class TestAudit(_Two):
+    """ SECURITY>CONVERSE-12 SOLL 1: /wall and /restart of an operator into the security audit, without text """
+
+    def test_wall_and_restart_audited(self):
+        calls = []
+        self.a.audit_hook = lambda action, who, **detail: calls.append((action, who, detail))
+        self.a.restart_hook = lambda: (True, 'restarted')
+        s = User(self.a, 'MD1SYS', sysop=True)
+        s.say('/wall Wartung um 20 Uhr')
+        s.say('/restart')
+        self.assertEqual([c[:2] for c in calls], [('conv_wall', 'md1sys'), ('conv_restart', 'md1sys')])
+        self.assertEqual(calls[0][2]['length'], len('Wartung um 20 Uhr'))
+        self.assertNotIn('Wartung', repr(calls))                  # never the user text
+        # a broken audit does not stop the command
+        self.a.audit_hook = lambda *a, **k: (_ for _ in ()).throw(RuntimeError('audit down'))
+        self.ua.out()
+        with self.assertLogs('PoPT', 'WARNING'):
+            s.say('/wall zweite')
+        self.assertIn('zweite', self.ua.out())
+        s.out()
 
 
 class TestKickAndPing(_Two):

@@ -122,9 +122,11 @@ class LocalConverse:
 
     ##########################################
     def add_participant(self, connection, channel: int = 0, encoding: str = 'UTF-8', sysop: bool = False,
-                        lang: int = 1) -> bool:
+                        lang: int = 1, may_admin: bool = False) -> bool:
         """ Login of a connection. False: refused (e.g. the call is already logged in).
-        lang: language index of the user (LANG_IND), for /help """
+        lang: language index of the user (LANG_IND), for /help; may_admin: the frontend proved the
+        call (no telnet guest, no call taken from text of the other side) - only then the converse
+        admin list applies (SECURITY>CONVERSE-12) """
         self._langs[connection] = lang
         def sink(data: bytes, _conn=connection):
             send_cli(_conn, data, use_prp=True)
@@ -136,7 +138,8 @@ class LocalConverse:
                                 channel=channel,
                                 sysop=sysop,
                                 host=str(getattr(connection, 'my_call_str', '') or ''),
-                                on_air=self._on_air(connection))
+                                on_air=self._on_air(connection),
+                                may_admin=may_admin is True)
         if not ok:
             # set before the login (its greeting may already use /help), dropped again (review R21c)
             self._langs.pop(connection, None)
@@ -1110,7 +1113,8 @@ class LocalConverse:
         handle = self._engine.kick(call, reason, by=who or 'sysop')
         if handle is None:
             return False, 'no such local user'
-        self._role_audit('kick', who, target=self._engine.name_of(call), reason=str(reason or '')[:80])
+        why = ''.join(c for c in str(reason or '') if c.isprintable())[:80]     # no control chars into logs
+        self._role_audit('kick', who, target=self._engine.name_of(call), reason=why)
         return True, 'kicked'
 
     def ping_link(self, name: str) -> tuple:

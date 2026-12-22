@@ -582,6 +582,7 @@ class ConverseCommands:
             logger.warning(f"Converse: /restart failed: {ex}")
             self._emit(user, "*** Restart failed.\r")
             return
+        self._audit_later('conv_restart', user.name)
         self._emit(user, "*** Host links restarted.\r")
 
     def _c_topic(self, user, arg):
@@ -710,6 +711,8 @@ class ConverseCommands:
         line = f"{self._ts()}Message from the sysop {user.display_name()}@{user.host}:\r    {arg}\r"
         for p in self._users.values():
             self._emit(p, line)
+        # the text is a user text: only its length goes into the audit
+        self._audit_later('conv_wall', user.name, length=len(arg), users=len(self._users))
 
     ##########################################################
     # Protection of the host network (PRIO 56 S3, sysop only)

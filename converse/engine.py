@@ -49,6 +49,7 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
         self._pers_store = {}   # name -> personal text (runtime only; UserDB field later, DEV-UserDB)
         self._out       = []    # (user or HostLink, str) collected under the lock
         self._closing   = []    # (closer, reason) of links the engine dropped, called after output
+        self._audits    = []    # (action, who, detail) for audit_hook, called after output (outside the lock)
         self._local_actor = False   # True while a local_only user acts: no host link output
         self._net_actor   = False   # True while lines of an internet link are handled: none on the air
         self._links     = {}    # link_id -> HostLink
@@ -87,11 +88,13 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
     # Frontend API
     def login(self, handle, call: str, sink, encoding: str = 'UTF-8', channel: int = 0,
               sysop: bool = False, host: str = '', tag: str = '', local_only: bool = False,
-              on_air: bool = False) -> bool:
+              on_air: bool = False, may_admin: bool = False) -> bool:
         """ Logs a user in (TNN name_command). False: refused (closed engine, double login).
         tag: shown in /who on this host ('web'); local_only: the user stays on this host, nothing
         of him goes to the host links (web users, PRIO 42); on_air: the user is on a radio port and
-        gets no lines of internet host links (radio boundary, PRIO 56) """
+        gets no lines of internet host links (radio boundary, PRIO 56); may_admin: the call is proven
+        (AX.25/NET/ROM, no telnet guest, no call taken from text of the other side), so the admin list
+        may apply to it (SECURITY>CONVERSE-12 MUSS 1); bridges and web users never """
         name = self.name_of(call)
         user = None
         with self._lock:
@@ -118,7 +121,8 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                                                 f'*** call {name} is logged in at the host {remote.host}!\r')
             else:
                 user = LocalUser(handle, name, str(call), self.hostname, sink, encoding, sysop, self._clock())
-                user.sysop = user.node_sysop or self._is_admin(name)
+                user.may_admin = may_admin is True
+                user.sysop = user.node_sysop or (user.may_admin and self._is_admin(name))
                 user.tag = str(tag or '')[:8]
                 user.local_only = bool(local_only)
                 user.on_air = bool(on_air)
@@ -449,6 +453,7 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                 for link in self._links.values():
                     link.burst = 0
                 closing, self._closing = self._closing, []
+                audits, self._audits = self._audits, []
                 traced, self._trace_out = self._trace_out, []
                 subs = list(self._trace_subs)
             for entry in traced:
@@ -457,6 +462,7 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                         cb(*entry)
                     except Exception as ex:
                         logger.warning(f"Converse: trace subscriber failed: {ex}")
+            self._run_audits(audits)
             if not out and not closing:
                 return
             # one delivery per user, bounded
@@ -511,6 +517,23 @@ class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
                         self.stats['dropped'] += 1
                         self._link_drop(link, 'queue overflow')
                 self._flush()
+
+    def _audit_later(self, action: str, who: str, **detail):
+        """ Into the security audit after this delivery, outside the engine lock (SECURITY>CONVERSE-12 SOLL 1).
+        Never user texts: only names, numbers, lengths. """
+        self._audits.append((action, who, detail))
+
+    def _run_audits(self, audits):
+        hook = self.audit_hook
+        if not audits or not callable(hook):
+            return
+        for action, who, detail in audits:
+            try:
+                hook(action, who, **detail)
+            except Exception as ex:
+                # the command was done anyway; the audit is a record of it
+                log_throttled(logger, logging.WARNING, ('converse-audit', action),
+                              f"Converse: audit of {action} failed: {ex!r}")
 
     ##########################################################
     # Login / logout (TNN name_command, bye_command2)
