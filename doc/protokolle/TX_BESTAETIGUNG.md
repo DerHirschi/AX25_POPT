@@ -100,8 +100,8 @@ fallback applies (section 5).
   - The port is not a multi-channel slave.
   Otherwise there is no matcher, and today's behaviour stays.
 - If the instance writes no PTT lines, the port logs this at DEBUG only (from R42 `'ptt'` is the default, so an
-  instance without `-d o` is normal). "instance not found" stays INFO. (not yet merged, `fix/tnc-r42-noptt-debug`
-  bfeb01b3)
+  instance without `-d o` is normal). "instance not found" stays INFO. (`fix/tnc-r42-noptt-debug`
+  bfeb01b3, merged in R42)
 - Only frames on the port's own KISS channel are confirmed. Frames that a slave writes via the master get no
   ID.
 - One ID per write. A retransmission of the same frame object gets a new ID.

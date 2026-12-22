@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | draft, content DEV-Telnet (TELNET>DOKU-3), text DEV-Doku; reviewed by DEV-Telnet (TELNET>DOKU-4); additions DEV-Telnet (TELNET>DOKU-6, TELNET>DOKU-9); BINARY text DEV-Plan-Protokoll (PLAN-PROTOKOLL>TELNET-2) |
-| Version | 1 (no version on the wire) – document 2026-12-22, code base ai-dev (R38/R39); session takeover from feature/telnet-r4, merged in R39 (integration/2026-12-21-r39, f9087a03) |
+| Version | 1 (no version on the wire) – document 2026-12-22, code base ai-dev (R38/R39); session takeover from feature/telnet-r4, merged in R39 (integration/2026-12-21-r39, f9087a03); BINARY, S9, relogin wait and frame rules merged in R42 (integration/2026-12-22-r42) |
 | Owner | DEV-Telnet |
 | Code | `ax25/ax25_ports/ax25Port_Telnet.py` (`TelnetPort`), `ax25/ax25_ports/telnet/telnet_server.py` (`TelnetServer`, `TelnetAuthenticator`), `ax25/ax25_ports/telnet/telnet_login.py` (`LoginMachine`), `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder`, `LineEditor`, `encode_output`), `ax25/ax25_ports/telnet/virtual_l2.py` (`VirtualStation`), `ax25/ax25_ports/telnet/telnet_auth.py` (hashes, access modes), `ax25/ax25_ports/telnet/security_hook.py` (`TelnetSecurity`, `FailLock`) |
 | Layer | TCP (Telnet, RFC 854/857/858, minimal); after login AX.25 L2 between a virtual station and the NODE station of the port |
@@ -62,7 +62,7 @@ Code: `ax25/ax25_ports/telnet/telnet_proto.py` (`TelnetDecoder.feed`, `_negotiat
 
 - **Options:** the server refuses everything: DO → WONT, WILL → DONT. Exceptions:
   - ECHO (`0x01`) and SGA (`0x03`) when the server offered them itself (only with `echo_off`, see 3.2);
-  - TRANSMIT-BINARY (`0x00`, RFC 856) **after the login** (branch test/r42-telnet-login-hunt, b4a6c3a0, not yet merged): DO BINARY → WILL BINARY (server to client
+  - TRANSMIT-BINARY (`0x00`, RFC 856) **after the login** (R42, test/r42-telnet-login-hunt 69af72cd): DO BINARY → WILL BINARY (server to client
     binary), WILL BINARY → DO BINARY (client to server binary). Each direction switches on its own; WONT/DONT
     switch it back from the next byte on. During the login BINARY is refused like every other option. The server
     does not offer BINARY itself.
@@ -81,7 +81,7 @@ Code: `LineEditor`.
 - After login, text mode (no BINARY from the client): the line rules above apply (line ends, BS/DEL, NUL
   dropped, 1024-byte pieces); the lines go into the AX.25 I frames. Binary protocols (PRP, YAPP, DIDADIT, COMP)
   are not possible in text mode.
-- After login, binary mode (client to server; branch test/r42-telnet-login-hunt, b4a6c3a0, not yet merged): no line editor. Only the IAC handling of 2.2 (`FF FF` →
+- After login, binary mode (client to server; R42, test/r42-telnet-login-hunt 69af72cd): no line editor. Only the IAC handling of 2.2 (`FF FF` →
   `FF`, commands and SB removed); every other byte, 0x00 included, goes unchanged into the link, cut by PacLen as
   on radio.
 - PRP on a Telnet session only with BINARY in both directions (prp.md, Layer). Without it PoPT sends no PRP
@@ -215,14 +215,14 @@ PoPT disconnects (Q, DISC) -> UA; text up to then still goes out; TCP is closed
 
 - Modulo 8, window 7, PacLen 256.
 - Output of the node CLI: at most 10 lines (`CLI_MAX_FRAME_LINES`) in one I frame; a frame ends at a line end
-  (branch test/r42-telnet-soak, cf7809c1, not yet merged).
+  (R42, test/r42-telnet-soak cf7809c1).
 - Acknowledge at once, no radio timer; answer every poll.
 - Go-back-N on REJ/SREJ or after 5 s without acknowledgement.
 - At most 64 KB of waiting input.
 - DM on setup → end reason `refused`; no answer to SABM → `timeout`; DM or DISC from the node later → `popt`
   (texts see 2.4).
 
-**New login while the old link of the call still ends** (branch test/r42-telnet-soak, cf7809c1, not yet merged): the port waits up to 10 s
+**New login while the old link of the call still ends** (R42, test/r42-telnet-soak cf7809c1): the port waits up to 10 s
 (`OPEN_WAIT_SEC`) until the old link to the node is gone, then sends the SABM. After the wait the open goes on as
 before (the node answers the SABM).
 
@@ -253,7 +253,7 @@ Decision of the coordination (R38), as with mailboxes. Code (from feature/telnet
   - The new login stays in `auth_wait` until the callsign is free, at most 10 s (`TAKEOVER_WAIT_SEC`). Otherwise
     it gets `Already connected.`.
 - **Relogin while the callsign is still being freed** (the old session is already gone, e.g. a broken line;
-  branch test/r42-telnet-login-hunt, b4a6c3a0, not yet merged): the login waits like a takeover up to `TAKEOVER_WAIT_SEC` (10 s) and keeps its mode. Only after that
+  R42, test/r42-telnet-login-hunt 69af72cd): the login waits like a takeover up to `TAKEOVER_WAIT_SEC` (10 s) and keeps its mode. Only after that
   comes `Already connected.`.
 - **Never** for callsign-only access, guests, another IP, a wrong password or with the switch off. Then the answer
   stays `Already connected.`. Nobody can end a foreign session without the password.
@@ -324,14 +324,14 @@ Decision of the coordination (R38), as with mailboxes. Code (from feature/telnet
 | `LOCAL_BRAKE_SEC` 600 s | the wait check failed: for this long the own FailLock locks (`fail_lock_*`), also with an active security system (section 6) |
 | `LOOP_ERROR_MAX` 20 | errors in a row in the server loop until the server gives up |
 | `TAKEOVER_WAIT_SEC` 10 s | a takeover login, or a relogin whose callsign is still being freed, waits this long for the callsign (3.6) |
-| `OPEN_WAIT_SEC` 10 s | a new login waits this long for the old link of its callsign to the node (3.4; branch test/r42-telnet-soak, cf7809c1, not yet merged) |
-| `CLI_MAX_FRAME_LINES` 10 | node CLI lines per I frame of the virtual station (3.4; branch test/r42-telnet-soak, cf7809c1, not yet merged) |
+| `OPEN_WAIT_SEC` 10 s | a new login waits this long for the old link of its callsign to the node (3.4; R42, test/r42-telnet-soak cf7809c1) |
+| `CLI_MAX_FRAME_LINES` 10 | node CLI lines per I frame of the virtual station (3.4; R42, test/r42-telnet-soak cf7809c1) |
 
 **Error handling:**
 
 - An exception in one session closes only that session, never the server.
 - `Already connected.`, a missing NODE station, `Too many connections, try again later.` and a brute-force wait
-  do not count as a failed login (`NOT_A_LOGIN_FAIL` = `busy`, `no_node`, `wait`, `full`; `full` from branch test/r42-telnet-login-hunt, b4a6c3a0, not yet merged).
+  do not count as a failed login (`NOT_A_LOGIN_FAIL` = `busy`, `no_node`, `wait`, `full`; `full` since R42).
   For `busy` (`Already connected.`), `no_node` (`Node not available.`) and `full` the dialogue goes on with
   `Call:` (S9; `NO_ATTEMPT_REASONS` in `telnet_login.py`).
 - Passwords are never logged (see section 6).
@@ -416,7 +416,7 @@ There is no version on the wire. Version "1" is the state since the merge into a
 | 1 | 2026-12-19 | first state in ai-dev | – |
 | 1 | 2026-12-21 | guest rights as the fixed level `telnet_guest`; own callsigns reserved; hardening: SB overflow dropped, error isolation, accept pause, stop deadline; `telnet_login_mode` on the connection. The wire format is unchanged | 1 |
 | 1 | 2026-12-22 | brute-force brake per callsign and IP before the password check (two new texts), fail-closed with `LOCAL_BRAKE_SEC`; TCP keepalive; server loop survives errors and is restarted by the port; session takeover with `takeover_same_ip` (feature/telnet-r4, merged in R39). The wire format is unchanged | 1 |
-| 1 | 2026-12-22 (R42, not yet merged) | TRANSMIT-BINARY after the login, PRP only with BINARY both ways; `full` and S9 (no failed attempt, dialogue goes on); relogin waits for its callsign; virtual station: 10 lines per frame, new login waits for the old link | 1 |
+| 1 | 2026-12-22 (R42) | TRANSMIT-BINARY after the login, PRP only with BINARY both ways; `full` and S9 (no failed attempt, dialogue goes on); relogin waits for its callsign; virtual station: 10 lines per frame, new login waits for the old link | 1 |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
@@ -493,9 +493,9 @@ From 192.0.2.20 instead, or with callsign-only access, the answer is `Already co
 - Code: see the header table; tests: `tests/test_telnet_port.py`, `tests/test_telnet_security_matrix.py`,
   `tests/test_telnet_hardening.py`, `tests/test_telnet_bruteforce.py`, `tests/test_telnet_failclosed.py`,
   `tests/test_telnet_dauerbetrieb.py`.
-- R42 tests (branch test/r42-telnet-login-hunt, b4a6c3a0, not yet merged): `tests/test_telnet_binary_r42.py` (256 byte values both ways, BINARY refused during
+- R42 tests (R42, test/r42-telnet-login-hunt 69af72cd): `tests/test_telnet_binary_r42.py` (256 byte values both ways, BINARY refused during
   login, switch on/off in the stream, PRP blocked without BINARY), `tests/test_telnet_busy_no_attempt_r42.py`
-  (S9), `tests/test_telnet_relogin_drop_r42.py`, `tests/test_telnet_auth_flood_r42.py`. R42 tests (branch test/r42-telnet-soak, cf7809c1, not yet merged):
+  (S9), `tests/test_telnet_relogin_drop_r42.py`, `tests/test_telnet_auth_flood_r42.py`. R42 tests (R42, test/r42-telnet-soak cf7809c1):
   `tests/test_telnet_frame_lines_r42.py`, `tests/test_telnet_relogin_r42.py`.
 - Wait times of the brute-force brake: `core/security/login_guard.py` (DEV-Security).
 - Session takeover: branch feature/telnet-r4, commits e276360c and 78cfbf03 (merged in R39, f9087a03).

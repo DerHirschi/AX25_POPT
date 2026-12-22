@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | draft, reviewed by DEV-Web (WEB>DOKU-1/-2) – text DEV-Doku; additions DEV-Web (WEB>DOKU-3), not yet merged (Appendix A) |
+| Status | draft, reviewed by DEV-Web (WEB>DOKU-1/-2) – text DEV-Doku; additions DEV-Web (WEB>DOKU-3, Appendix A, merged) |
 | Version | no version on the wire (see 7) – document 2026-12-22, code feature/web on ai-dev r24; Appendix A: feature/web-mail, appendix A checked against feature/web-mail 380ae25c |
 | Owner | DEV-Web |
 | Code | `web/server.py` (`WebListener`, `WebHandler`), `web/app.py` (routing, response format), `web/api_bbs.py` (routes), `web/api_conv.py` + `web/conv_hub.py` (converse), `web/api_map.py` (APRS map), `web/session.py`, `web/auth.py`, `web/register.py`, `web/security_hook.py`, `bbs/bbs_web_facade.py`, `bbs/bbs_web_notify.py` |
@@ -296,7 +296,7 @@ Then `WEBCODE K7HJ3XTA` over radio (connection from MD3USR-2) and `POST /api/log
 - To be added when built: system web (W4).
 - Appendix A: content from DEV-Web (WEB>DOKU-3, 2026-12-21), code on feature/web-mail.
 
-## Appendix A: web mail, converse and map additions (not yet merged, feature/web-mail)
+## Appendix A: web mail, converse and map additions (feature/web-mail, merged)
 
 **Not yet merged (feature/web-mail).** This appendix was checked against feature/web-mail 380ae25c (DEV-Doku,
 reading the code, 2026-12-22): `web/api_mail.py`, `web/api_bbs.py`, `web/api_map.py`, `web/service.py`,
