@@ -191,6 +191,13 @@ erste Tag mit Masken (heard_days_since, gespeichert in der .alarm-Datei neben
 der MH-Datei) zählt nur halb: Ein Zeitraum muss danach beginnen und darf nicht
 älter als 64 Tage sein. Stationen, die die MH-Größengrenze entfernt hat,
 fehlen. In allen anderen Fällen und ohne die MH-Methoden entfällt die KPI.
+Verdichtete Ebenen (S2b b): Neben den Minutenzeilen liest der Provider
+stat_rows('hour'/'day') von DEV-DB. stat_roll_up verschiebt Zeilen, ein
+Zeitpunkt liegt also in genau einer Ebene; nichts zählt doppelt. Auflösung
+Minute: nur Minuten; Stunde: Minuten + Stunden; Tag, Tabellen und KPIs:
+alle drei. Eine Stundenzeile wird nicht auf Minuten verteilt, eine Tageszeile
+nicht auf Stunden; solche Eimer bleiben leer (Abdeckung 0). Ohne stat_rows
+(ältere DB) nur Minuten; ein Lesefehler einer Ebene lässt die übrigen stehen.
 Tabelle port_tx (öffentlich, S2c/H2, noch in keiner Ansicht): je Funkport
 Port, TX-Frames, TX-Bytes und tx_pct = TX-Bytes / (Baud/8 × Sekunden) in %.
 Quelle: das eigene Senden je Minute (ax25Port.tx_out -> count_port_bytes ->

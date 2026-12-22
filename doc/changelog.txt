@@ -22,6 +22,11 @@ Neu:
 - Planer, Reiter „Regeln“: Eine Regel mit MQTT-Auslöser kann jetzt im Editor „MQTT darf funken“ bekommen. Das ging
   bisher nur per Import. Beim Einschalten warnt der Editor, dass dann jeder mit Schreibrecht auf den Broker senden
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.
+- Statistik: Verlauf, Tabellen und Kennzahlen lesen auch verdichtete Stunden- und Tageswerte (Vorbereitung für das
+  Aufräumen alter Minutenwerte).
+- Statistik: Die Kanalbelegung zeigt eine Lücke statt 0 %, wenn PoPT in der Zeit nicht lief (Laufzeit wird jetzt
+  in der Datenbank mitgeschrieben).
+- Port-Statistik: Der Schreib-Thread für die Minutenzeilen endet nach kurzem Leerlauf und startet bei Bedarf neu.
 - Statistik: Eigenes Senden wird je Port und Minute erfasst (Tabelle „Eigenes Senden je Funkport“ mit TX-Anteil am
   Kanal, für den Monatsbericht). Die Werte stehen bereit, sobald die Datenbank die TX-Tabelle hat.
 - Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser

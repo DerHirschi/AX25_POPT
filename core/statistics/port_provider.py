@@ -30,6 +30,9 @@ COL.update({ft: 4 + i for i, ft in enumerate(('I', 'SABM', 'DM', 'DISC', 'REJ', 
 COL.update({f'n_{ft}': 15 + i for i, ft in
             enumerate(('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UA', 'UI', 'FRMR'))})
 
+# rolled-up levels (DEV-DB stat_rows) read per resolution; minutes always come from PortStatistic
+_LEVELS_FOR = {'hour': ('hour',), 'day': ('hour', 'day')}
+
 # metric id -> row column (counters)
 _COUNTERS = {'frames': 'N_pack', 'bytes': 'DATA_W_HEADER', 'payload': 'DATA'}
 _COUNTERS.update({f'n_{ft}': f'n_{ft}' for ft in FRAME_TYPES})
@@ -182,10 +185,49 @@ class PortStatProvider(StatProvider):
         return mh.PortStat_get_data_by_port_range(int(port_id), datetime.fromtimestamp(start),
                                                   datetime.fromtimestamp(end)) or []
 
+    def _rolled_rows(self, port_id: int, start: float, end: float, levels) -> list:
+        """ rows already rolled up (S2b): stat_rows('hour'/'day') of DEV-DB as dicts. stat_roll_up MOVES the rows,
+        so a time is in exactly one level - minutes, hours and days add up without counting anything twice.
+        [] without that DB support (older DB, MH test doubles). """
+        mh = self._get_mh()
+        db = getattr(getattr(mh, 'port_statistic', None), '_db', None)
+        stat_rows = getattr(db, 'stat_rows', None)
+        if not levels or not callable(stat_rows):
+            return []
+        out = []
+        for level in levels:
+            try:
+                out += stat_rows(level, port_id=int(port_id), since=datetime.fromtimestamp(start),
+                                 until=datetime.fromtimestamp(end)) or []
+            except Exception:
+                log_source_error(self.id, f'{level} rows')
+        return out
+
     def _port_ids(self, entity_ids):
         if entity_ids:
             return [int(e) for e in entity_ids]
         return sorted(int(p) for p in (self._get_ports() or {}).keys())
+
+    def _bucket_rows(self, port_id, start, end, res):
+        """ {bucket: sums} from the minute rows plus the rolled-up levels that fit the resolution: an hour row
+        cannot be split into minutes, a day row not into hours (those buckets stay empty = not covered) """
+        agg = self._aggregate(self._rows(port_id, start, end), res)
+        self._add_rolled(agg, self._rolled_rows(port_id, start, end, _LEVELS_FOR.get(res, ())), res)
+        return agg
+
+    @staticmethod
+    def _add_rolled(out, rows, resolution):
+        for row in rows:
+            try:
+                bucket = bucket_of(_row_dt(row['time']), resolution)
+            except (KeyError, TypeError, ValueError):
+                continue
+            acc = out.get(bucket)
+            if acc is None:
+                acc = out[bucket] = {'_minutes': 0}
+            acc['_minutes'] += int(row.get('minutes') or 0)
+            for col_name in set(_COUNTERS.values()):
+                acc[col_name] = acc.get(col_name, 0) + (row.get(col_name) or 0)
 
     @staticmethod
     def _aggregate(rows, resolution):
@@ -226,7 +268,7 @@ class PortStatProvider(StatProvider):
         port_ids = self._port_ids(query.entity_ids)
         ran = self._ran_check(query.start, query.end) if 'busy_pct' in query.metric_ids else None
         for port_id in port_ids:
-            agg = self._aggregate(self._rows(port_id, query.start, query.end), res)
+            agg = self._bucket_rows(port_id, query.start, query.end, res)
             baud = self._baud(port_id)
             for metric_id in query.metric_ids:
                 values = []
@@ -290,7 +332,7 @@ class PortStatProvider(StatProvider):
 
     def _totals(self, port_id, start, end):
         tot = {'_minutes': 0}
-        for acc in self._aggregate(self._rows(port_id, start, end), 'day').values():
+        for acc in self._bucket_rows(port_id, start, end, 'day').values():
             for key, val in acc.items():
                 tot[key] = tot.get(key, 0) + val
         return tot
