@@ -1,0 +1,72 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""Settings > MCast with channels and members fits without a scroll bar (user 22.12., approved sketch 'Einstellungen
+ohne Scrollbalken'). The general settings page test builds the page with a MagicMock server: no channel tab. Here the
+server holds two channels with members, and the fields of the gap audit 22.12. (notices max/min, member frames/s,
+notice text) are on the page. Rooms 1280x720 and 1536x810, every GUI language, normal and 10 % wider fonts.
+
+Example values only: RFC 5737 addresses, UDP ports 10093+n, calls MD<n>xxx."""
+import time
+import unittest
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from settings_fit_base import PageFitTest, ROOMS, all_langs
+from mcast_fake import mcast_cfg, IP_A, IP_B, IP_C
+
+
+def fake_server():
+    cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094), 'MD3CCC': (IP_C, 10095)},
+                    channels={0: ['MD1AAA', 'MD2BBB'], 1: ['MD3CCC']},
+                    mcast_welcome_max_per_min=7, mcast_member_max_pps=50,
+                    mcast_welcome_text='Hi $destCall, please connect $serverCall first ' * 4)
+    now = time.time()
+    return SimpleNamespace(get_mcast_cfgs=lambda: cfg, reinit_mcast_cfgs=lambda: None,
+                           get_mcast_timeout_list=lambda: {call: now - 90 for call in cfg['mcast_axip_list']})
+
+
+def owner():
+    win = MagicMock()
+    win.get_PH.return_value.get_mcast_server.return_value = fake_server()
+    return win
+
+
+def page_cls():
+    from gui.settings.guiMCastSettings import MulticastSettings
+    return MulticastSettings
+
+
+class TestMcastSettingsFit(PageFitTest):
+
+    def test_fits(self):
+        self.assertFits(page_cls(), owner=owner(), langs=all_langs())
+
+    def test_fits_with_ten_percent_wider_fonts(self):
+        self.assertFitsWiderFonts(page_cls(), owner=owner(), langs=all_langs())
+
+    def test_fields_filled_from_the_server(self):
+        _top, page = self.build(page_cls(), *ROOMS[0], owner=owner())
+        self.assertEqual((page._notice_max_var.get(), page._member_pps_var.get()), ('7', '50'))
+        self.assertTrue(page._notice_text_var.get().startswith('Hi $destCall'))
+        self.assertEqual(sorted(page._tab_list), [0, 1])
+
+    def test_notice_text_entry_takes_one_ui_frame(self):
+        _top, page = self.build(page_cls(), *ROOMS[0], owner=owner())
+        entry = [w for w in self.widgets(page) if w.winfo_class() == 'TEntry'
+                 and str(w.cget('textvariable')) == str(page._notice_text_var)][0]
+        entry.delete(0, 'end')
+        for _ in range(300):                    # typed: stops at 256 bytes
+            entry.insert('end', 'x')
+        self.assertEqual(len(page._notice_text_var.get()), 256)
+        entry.insert('end', 'ä')
+        self.assertEqual(len(page._notice_text_var.get()), 256)
+
+    @staticmethod
+    def widgets(w):
+        out = [w]
+        for child in w.winfo_children():
+            out += TestMcastSettingsFit.widgets(child)
+        return out
+
+
+if __name__ == '__main__':
+    unittest.main()

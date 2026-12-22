@@ -5,7 +5,8 @@ from tkinter import ttk
 from cfg.constant import MAX_MCAST_CH
 from cfg.default_config import getNew_mcast_channel_cfg
 from cfg.popt_config import POPT_CFG
-from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN, WELCOME_COOLDOWN_MAX, clamp_cooldown
+from ax25.ax25_ports.mcast.limits import WELCOME_COOLDOWN_MIN, WELCOME_COOLDOWN_MAX, clamp_cooldown, \
+    WELCOME_MAX_PER_MIN, MEMBER_MAX_PPS, MEMBER_MAX_PPS_MAX
 from cfg.logger_config import logger
 from fnc.ax25_fnc import validate_ax25Call
 from fnc.socket_fnc import get_ip_by_hostname
@@ -20,6 +21,13 @@ def ch_id_from_tab_text(text: str):
         return None
 
 
+WELCOME_MAX_PER_MIN_MAX = 1000     # = cfg/schema/mcast.py range of mcast_welcome_max_per_min
+WELCOME_TEXT_MAX = 256             # = cfg/schema/mcast.WELCOME_TEXT_MAX (one UI frame)
+# fields without a way before the candidate (gap audit 22.12.): key -> default when missing in older configs
+_LIMIT_DEFAULTS = (('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN), ('mcast_member_max_pps', MEMBER_MAX_PPS),
+                   ('mcast_welcome_text', ''))
+
+
 def mcast_cfg_changed(old: dict, new: dict) -> bool:
     """ Did the sysop change anything this tab edits? (timeouts, registration, channels and their members) """
     for key in ('mcast_member_timeout', 'mcast_member_init_timeout', 'mcast_new_user_reg', 'mcast_default_ch'):
@@ -28,6 +36,9 @@ def mcast_cfg_changed(old: dict, new: dict) -> bool:
     # missing in older configs = default
     if old.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN) != new.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN):
         return True
+    for key, default in _LIMIT_DEFAULTS:
+        if old.get(key, default) != new.get(key, default):
+            return True
     old_ch, new_ch = old.get('mcast_ch_conf', {}), new.get('mcast_ch_conf', {})
     if set(old_ch) != set(new_ch):
         return True
@@ -293,7 +304,8 @@ class MCAST_channel_cfg_Tab(ttk.Frame):
             'member_axip',
             'member_last_seen',
         )
-        self._tree = ttk.Treeview(tree_frame, columns=columns, show='headings',)
+        # 7 rows (default 10): the page fits without a scroll bar with the limit fields (gap audit 22.12.)
+        self._tree = ttk.Treeview(tree_frame, columns=columns, show='headings', height=7)
         self._tree.pack(side=tk.LEFT,fill=tk.BOTH, expand=True)
         scrollbar = ttk.Scrollbar(tree_frame, orient=tk.VERTICAL, command=self._tree.yview)
         self._tree.configure(yscrollcommand=scrollbar.set)
@@ -468,6 +480,11 @@ class MulticastSettings(ttk.Frame):
         self._notice_cd_var = tk.StringVar(
             self, str(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN)))
         self._reg_new_user = tk.BooleanVar(self, bool(self._mcast_cfg.get('mcast_new_user_reg', True)))
+        # gap audit 22.12.: total notices per minute, frames per second and member, notice text
+        self._notice_max_var = tk.StringVar(
+            self, str(self._mcast_cfg.get('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN)))
+        self._member_pps_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_member_max_pps', MEMBER_MAX_PPS)))
+        self._notice_text_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_welcome_text', '') or ''))
         #####################################################################
         upper_frame_1 = ttk.Frame(self)
         upper_frame_1.pack(fill=tk.X, pady=10)
@@ -516,6 +533,24 @@ class MulticastSettings(ttk.Frame):
                              variable=self._reg_new_user
                              )
         reg_new_user.pack(side=tk.LEFT, anchor=tk.W, )
+        ##########
+        # limits: notices in total per minute (0 = off), frames per second and member (0 = off)
+        limit_frame = ttk.Frame(self)
+        limit_frame.pack(fill=tk.X)
+        ttk.Label(limit_frame, text='Notices max/min').pack(side=tk.LEFT, padx=10)
+        ttk.Spinbox(limit_frame, textvariable=self._notice_max_var, from_=0, to=WELCOME_MAX_PER_MIN_MAX,
+                    increment=5, width=5).pack(side=tk.LEFT, padx=5)
+        ttk.Label(limit_frame, text='Member max frames/s').pack(side=tk.LEFT, padx=(30, 5))
+        ttk.Spinbox(limit_frame, textvariable=self._member_pps_var, from_=0, to=MEMBER_MAX_PPS_MAX,
+                    increment=5, width=5).pack(side=tk.LEFT, padx=5)
+        ttk.Label(limit_frame, text='(0 = off)').pack(side=tk.LEFT, padx=5)
+        text_frame = ttk.Frame(self)
+        text_frame.pack(fill=tk.X, pady=(5, 0))
+        ttk.Label(text_frame, text='Notice text').pack(side=tk.LEFT, padx=10)
+        # the server sends at most one UI frame of WELCOME_TEXT_MAX bytes: no longer input
+        fits = (self.register(lambda new: len(new.encode('utf-8', 'replace')) <= WELCOME_TEXT_MAX), '%P')
+        ttk.Entry(text_frame, textvariable=self._notice_text_var, validate='key', validatecommand=fits
+                  ).pack(side=tk.LEFT, fill=tk.X, expand=True, padx=5)
         ##########
         upper_frame_2 = ttk.Frame(self)
         upper_frame_2.pack(fill=tk.X)
@@ -671,9 +706,37 @@ class MulticastSettings(ttk.Frame):
         notice_cd = getattr(self, '_notice_cd_var', None)
         old_cd = clamp_cooldown(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN))
         conf['mcast_welcome_cooldown'] = clamp_cooldown(notice_cd.get() if notice_cd else old_cd, default=old_cd)
+        MulticastSettings._build_limits(self, conf, errors)     # also on stand-ins of the tests
         conf['mcast_server_call'] = str(POPT_CFG.get_MCast_server_call())
         self.errors = errors
         return conf
+
+    def _build_limits(self, conf: dict, errors: list):
+        """ notices max/min, member frames/s (int 0..max, else an input error) and the notice text (one UI frame).
+            Stand-ins without the fields keep the stored values. """
+        for key, attr, label, top, default in (
+                ('mcast_welcome_max_per_min', '_notice_max_var', 'Notices max/min', WELCOME_MAX_PER_MIN_MAX,
+                 WELCOME_MAX_PER_MIN),
+                ('mcast_member_max_pps', '_member_pps_var', 'Member max frames/s', MEMBER_MAX_PPS_MAX, MEMBER_MAX_PPS)):
+            var = getattr(self, attr, None)
+            if var is None:
+                conf[key] = self._mcast_cfg.get(key, default)
+                continue
+            try:
+                value = int(str(var.get()).strip())
+            except ValueError:
+                value = -1
+            if not 0 <= value <= top:
+                errors.append((key, 'cfg_err_number', (label, 0, top)))
+                continue
+            conf[key] = value
+        text_var = getattr(self, '_notice_text_var', None)
+        if text_var is None:
+            conf['mcast_welcome_text'] = self._mcast_cfg.get('mcast_welcome_text', '')
+            return
+        # the entry takes no more than WELCOME_TEXT_MAX bytes; cut anyway (pasted text, stand-ins)
+        text = str(text_var.get()).strip().encode('utf-8', 'replace')[:WELCOME_TEXT_MAX]
+        conf['mcast_welcome_text'] = text.decode('utf-8', 'ignore')
 
     def _save_cfg(self):
         self._set_cfg_to_mcast()

@@ -270,6 +270,56 @@ class TestMcastSettingsTab(McastEnv):
         self.assertTrue(self.gm.MulticastSettings.save_config(win))
         self.assertEqual(win.errors, [])
 
+    def test_ok_applies_limits_and_notice_text(self):
+        """ gap audit 22.12. (DEV-Config): notices max/min, member frames/s and the notice text had no field """
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        win._notice_max_var = SimpleNamespace(get=lambda: '7')
+        win._member_pps_var = SimpleNamespace(get=lambda: ' 50 ')
+        win._notice_text_var = SimpleNamespace(get=lambda: 'Hi $destCall, connect $serverCall')
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(win.errors, [])
+        cfg = self.store.cfg
+        self.assertEqual((cfg['mcast_welcome_max_per_min'], cfg['mcast_member_max_pps'], cfg['mcast_welcome_text']),
+                         (7, 50, 'Hi $destCall, connect $serverCall'))
+        self.assertEqual(self.srv._member_rate.rate, 50)
+        self.assertEqual(self.srv._welcome._max_per_min, 7)
+
+    def test_limits_out_of_range_are_input_errors(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        for attr, typed in (('_notice_max_var', '1001'), ('_notice_max_var', 'x'), ('_member_pps_var', '-1'),
+                            ('_member_pps_var', '2.5'), ('_member_pps_var', '')):
+            win = self.tab_window()
+            setattr(win, attr, SimpleNamespace(get=lambda v=typed: v))
+            calls = self.store.set_calls
+            self.assertFalse(self.gm.MulticastSettings.save_config(win), (attr, typed))
+            self.assertEqual([e[1] for e in win.errors], ['cfg_err_number'], (attr, typed))
+            self.assertEqual(self.store.set_calls, calls)
+
+    def test_limits_zero_is_allowed(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        win._notice_max_var = SimpleNamespace(get=lambda: '0')
+        win._member_pps_var = SimpleNamespace(get=lambda: '0')
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual((self.store.cfg['mcast_welcome_max_per_min'], self.store.cfg['mcast_member_max_pps']), (0, 0))
+
+    def test_notice_text_cut_to_one_ui_frame(self):
+        self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}))
+        win = self.tab_window()
+        win._notice_text_var = SimpleNamespace(get=lambda: 'ä' * 200)        # 400 bytes
+        self.assertTrue(self.gm.MulticastSettings.save_config(win))
+        self.assertEqual(self.store.cfg['mcast_welcome_text'], 'ä' * 128)
+
+    def test_cfg_changed_by_limits_missing_keys_are_defaults(self):
+        old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
+        for key in ('mcast_welcome_max_per_min', 'mcast_member_max_pps', 'mcast_welcome_text'):
+            old.pop(key)
+        new = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
+        self.assertFalse(self.gm.mcast_cfg_changed(old, new))
+        for key, value in (('mcast_welcome_max_per_min', 5), ('mcast_member_max_pps', 5), ('mcast_welcome_text', 'x')):
+            self.assertTrue(self.gm.mcast_cfg_changed(old, dict(new, **{key: value})), key)
+
     def test_cfg_changed_by_rx_feed_option(self):
         """ Frage 6: the channel option counts as a change; missing in old configs = off """
         old = mcast_cfg(members={'MD1AAA': (IP_A, 10093)})
