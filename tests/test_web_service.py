@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from web import register, service
 from web.server import WebListener
-from web.service import SYS_NOT_BUILT, WebService, start_web, stop_web
+from web.service import SYS_LOOPBACK_ONLY, WebService, start_web, stop_web
 from tests.test_web_bbs_facade import RefDB
 from tests.test_web_register import MemAccounts
 from tests.test_web_server import FakeSec, LOCAL, make_hook
@@ -43,11 +43,14 @@ class TestWebService(unittest.TestCase):
         self.assertIsNone(register.get_active())
         self.assertFalse(svc.status()['bbs']['running'])
 
-    def test_bbs_runs_sys_waits_for_w4(self):
-        svc = self.make(Cfg(bbs={'enabled': True, 'host': LOCAL}, sys={'enabled': True, 'host': LOCAL}))
-        result = svc.start()
+    def test_bbs_runs_sys_only_on_loopback(self):
+        svc = self.make(Cfg(bbs={'enabled': True, 'host': LOCAL}, sys={'enabled': True, 'host': '192.0.2.5',
+                                                                       'allow_plain': True}))
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            result = svc.start()
         self.assertEqual(result['bbs'], '')
-        self.assertEqual(result['sys'], SYS_NOT_BUILT)
+        self.assertEqual(result['sys'], SYS_LOOPBACK_ONLY)          # stage A (F5): this computer only
+        self.assertTrue(any('loopback only' in line for line in logs.output))
         self.assertNotIn('sys', svc.listeners)
         self.assertIs(register.get_active(), svc.apis['bbs'].registrations)
         status = svc.status()['bbs']
@@ -250,7 +253,8 @@ class TestApplyWeb(unittest.TestCase):
         cfg.value = {'bbs': {'enabled': True, 'host': LOCAL}, 'sys': {'enabled': True, 'host': LOCAL}}
         status = service.apply_web()
         self.assertTrue(status['bbs']['running'])
-        self.assertEqual(service.area_problems(), {'sys': SYS_NOT_BUILT})
+        self.assertTrue(status['sys']['running'])                   # SYS-Web stage A on loopback
+        self.assertEqual(service.area_problems(), {})
         cfg.value = {'bbs': {'enabled': False}}
         self.assertFalse(service.apply_web()['bbs']['running'])
         self.assertEqual(service.area_problems(), {})

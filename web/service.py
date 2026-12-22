@@ -13,7 +13,7 @@ area off - the default - nothing listens and nothing is imported beyond this mod
 Per area (cfg['bbs'], cfg['sys']):
     enabled False           -> not started ('off')
     start_problem(...)      -> not started, the reason is logged and kept in status()
-    'sys'                   -> not started before C2 (W4): 'System-Web comes with W4'
+    'sys'                   -> stage A, read only (api_sys.py, sys_facade.py), loopback host only
 The BBS area gets the BBS API (api_bbs.py): accounts from the user DB, mailbox through the read
 facade on the PoPT database (DEV-DB queries; missing queries -> mailbox routes answer 503).
 
@@ -28,8 +28,9 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 AREAS = ('bbs', 'sys')
-SYS_AVAILABLE = False           # System-Web (W4) not built yet: the GUI greys its switch out
+SYS_AVAILABLE = True            # System-Web stage A (read only); False would grey the GUI switch out
 SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
+SYS_LOOPBACK_ONLY = 'System-Web stage A (read only) listens on loopback only (127.0.0.1)'
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
 
@@ -64,11 +65,12 @@ def _area_cfg(cfg: dict, area: str) -> dict:
 
 class WebService:
     """ get_cfg: callable -> {'bbs': {...}, 'sys': {...}}; popt_core: for the database (facade);
-    accounts/facade/notify/get_bbs: injected in tests (None = the real ones). """
+    accounts/facade/notify/get_bbs/sys_accounts: injected in tests (None = the real ones). """
 
     def __init__(self, popt_core=None, get_cfg=None, accounts=None, facade=None, notify=None,
-                 listener_factory=None, get_bbs=None):
+                 listener_factory=None, get_bbs=None, sys_accounts=None):
         self.popt_core = popt_core
+        self._sys_accounts = sys_accounts
         self._get_cfg = get_cfg or _config_web_cfg
         self._accounts = accounts
         self._facade = facade
@@ -116,6 +118,10 @@ class WebService:
             if getattr(listener, 'cfg', {}).get('aprs_map') is True:     # PRIO 66, default off
                 self._install_map(listener, api)
             self._install_mail(listener, api)
+        elif area == 'sys':
+            from web.api_sys import install_sys_api
+            from web.sys_facade import SysFacade
+            self.apis[area] = install_sys_api(listener, self._sys_accounts, SysFacade(self.popt_core))
 
     def _install_mail(self, listener, api):
         """ Webmail stages 2/3: read mark, delete own, write (switches checked on every request). """
@@ -188,6 +194,11 @@ class WebService:
         if area == 'sys' and not SYS_AVAILABLE:
             self.problems[area] = SYS_NOT_BUILT
             logger.info(f'Web {area}: not started: {SYS_NOT_BUILT}')
+            return
+        if area == 'sys' and not _is_loopback(area_cfg.get('host')):
+            # user decision 22.12. (F5): stage A without C2 only on this computer, also not with TLS/proxy
+            self.problems[area] = SYS_LOOPBACK_ONLY
+            logger.warning(f'Web {area}: not started: {SYS_LOOPBACK_ONLY}')
             return
         try:
             listener = self._new_listener(area, area_cfg)
