@@ -20,14 +20,17 @@ Neu:
   auch „Zelle kopieren“ und „Zeile(n) kopieren“, und das Menü der Knoten im Schema geht auch mit den Mac-Tasten.
   Ein Rechtsklick ändert die Auswahl dort nicht mehr. Gesendet, getrennt oder gelöscht wird über diese neuen
   Einträge nichts.
-- Routing, toter Nachbar, ACHTUNG, Funkverhalten geändert (nur neue Konfigurationen und nicht gesetzte Werte):
+- Routing, toter Nachbar, ACHTUNG, Funkverhalten geändert (auch bestehende Konfigurationen mit den alten Werkswerten):
   PoPT ruft einen Nachbarn, der nicht antwortet, jetzt öfter an, aber mit weniger SABM je Versuch, wie TheNetNode.
   - Längste Pause zwischen zwei Versuchen: auf AXIP und TNC-Emulator über TCP 300 s, auf Funk 900 s (vorher 1800 s
     für alle Ports). Kommt der Weg zu einem Nachbarn nach einem Ausfall zurück, ist der Link nach spätestens 5 min
     (AXIP) bzw. 15 min (Funk) wieder da, auch wenn der Nachbar selbst nicht anruft. TheNetNode ruft alle ~2 min.
   - SABM je Versuch: 3 statt 5 (wie TheNetNode).
-  - Gespeicherte Werte bleiben, wie sie sind. Einstellen: Routing › Konfiguration, PoPT-Parameter „Längste Pause
-    toter Link“ (0 = je nach Port, sonst 120 bis 7200 s) und „SABM je Linkversuch“.
+  - Bestehende Konfigurationen werden einmalig umgestellt, aber nur die alten Werkswerte: gespeicherte 1800 s werden
+    zu 0 (je nach Port), 5 SABM zu 3. Ein anderer Wert, den der Sysop gesetzt hat, bleibt. Wer die alten Werte
+    behalten will, stellt sie danach wieder ein; sie bleiben dann.
+  - Einstellen: Routing › Konfiguration, PoPT-Parameter „Längste Pause toter Link“ (0 = je nach Port, sonst 120
+    bis 7200 s) und „SABM je Linkversuch“.
 - Routing, STATUS-Bake, ACHTUNG, Funkverhalten geändert: Die STATUS-Bake geht jetzt wie bei TheNetNode als
   Kommando mit gesetztem Poll-Bit hinaus (vorher als Antwort ohne Poll-Bit), und die erste Bake kommt gleich nach
   dem Einschalten bzw. dem Start, nicht erst nach einem Intervall. Inhalt und Takt bleiben.

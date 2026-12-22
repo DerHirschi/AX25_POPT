@@ -63,6 +63,28 @@ class TestRetryPause(unittest.TestCase):
         self.assertEqual(normalize_params(dict(link_pause_max=50))['link_pause_max'], 120)
         self.assertEqual(normalize_params(dict(link_pause_max=99999))['link_pause_max'], 7200)
 
+    def test_old_defaults_migrated_once(self):
+        """Koordination R42: the params are saved in full; a config of before gets the old defaults 1800 s / 5 SABM
+        changed once to 0 / 3. A value the sysop set stays, and after the revision nothing changes any more."""
+        from core.routing.config import normalize_routing_cfg, getNew_routing_cfg, PARAMS_REV
+        old = getNew_routing_cfg()
+        old.pop('params_rev')
+        old['params'].update(link_pause_max=1800, link_sabm=5, link_tries_fast=6)
+        new = normalize_routing_cfg(old)
+        self.assertEqual((new['params']['link_pause_max'], new['params']['link_sabm']), (0, 3))
+        self.assertEqual(new['params_rev'], PARAMS_REV)
+        own = getNew_routing_cfg()
+        own.pop('params_rev')
+        own['params'].update(link_pause_max=3600, link_sabm=7)
+        self.assertEqual((normalize_routing_cfg(own)['params']['link_pause_max'],
+                          normalize_routing_cfg(own)['params']['link_sabm']), (3600, 7))
+        again = normalize_routing_cfg(new)
+        again['params'].update(link_pause_max=1800, link_sabm=5)     # set after the revision: stays
+        again = normalize_routing_cfg(again)
+        self.assertEqual((again['params']['link_pause_max'], again['params']['link_sabm']), (1800, 5))
+        bare = normalize_routing_cfg(dict(version=2, params=dict(link_pause_max='1800', link_sabm=5)))
+        self.assertEqual((bare['params']['link_pause_max'], bare['params']['link_sabm']), (0, 3))
+
     def test_config_check_range(self):
         from core.routing.config_check import validate
         from core.routing.config import getNew_routing_cfg

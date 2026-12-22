@@ -30,6 +30,12 @@ from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
 CFG_VERSION = 2
+# Revision of the params defaults. A config saved before a revision gets that revision's change once (the params are
+# saved in full, so a default the sysop never touched is a saved value too):
+#   1 (R42, dead interlink): the old defaults link_pause_max 1800 -> 0 (by the port type), link_sabm 5 -> 3; any
+#     other value was set by the sysop and stays.
+PARAMS_REV = 1
+PARAMS_REV_CHANGES = {1: dict(link_pause_max=(1800, 0), link_sabm=(5, 3))}
 LINK_TYPES = ('L', 'L+', 'N-', 'N', 'N+', 'I', 'F')
 LOCAL_LINK_TYPES = ('L', 'L+')
 
@@ -41,6 +47,7 @@ def getNew_routing_cfg() -> dict:
         node_call='',
         alias='',
         params=dict(DEFAULT_PARAMS),
+        params_rev=PARAMS_REV,
         links=[],
         local=[],
         bridge=getNew_bridge_cfg(),
@@ -282,6 +289,18 @@ def normalize_params(params: dict) -> dict:
     return result
 
 
+def migrate_params(params, rev) -> dict:
+    """The old defaults of every revision after `rev` become the new ones (PARAMS_REV_CHANGES); other values stay."""
+    params = dict(params or {}) if isinstance(params, dict) else {}
+    for number in sorted(PARAMS_REV_CHANGES):
+        if number <= rev:
+            continue
+        for key, (old, new) in PARAMS_REV_CHANGES[number].items():
+            if key in params and _int(params[key], None) == old:
+                params[key] = new
+    return params
+
+
 def _migrate_v1(old: dict) -> dict:
     """WIP schema (routing['netrom']['neighbors']) -> v2. Migrated links are disabled."""
     new = getNew_routing_cfg()
@@ -313,7 +332,8 @@ def normalize_routing_cfg(routing) -> dict:
     result['enabled'] = bool(routing.get('enabled', False))
     result['node_call'] = _norm_call(routing.get('node_call', ''))
     result['alias'] = str(routing.get('alias', '') or '').strip().upper()[:6]
-    result['params'] = normalize_params(routing.get('params', {}))
+    result['params'] = normalize_params(migrate_params(routing.get('params', {}),
+                                                       _int(routing.get('params_rev', 0), 0)))
     result['bridge'] = normalize_bridge_cfg(routing.get('bridge', {}))
     seen = set()
     for entry in list(routing.get('links', []) or []):
