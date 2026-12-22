@@ -68,7 +68,6 @@ class TestRoundtrip(unittest.TestCase):
         self.assertTrue(res[0].complete, res[0].missing_lines)
         self.assertEqual(res[0].data, data)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (7P-1, klein): two versions of a file are mixed line by line
     def test_two_versions_are_not_mixed(self):
         """ the same 8.3 name and size, other content and other footer time (a newer upload): lines of both are
             joined into one 'complete, verified' file of neither version """
