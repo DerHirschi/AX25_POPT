@@ -128,6 +128,9 @@ Dateien
   Geladene Einträge sind nur ein Hinweis für die Anzeige (Statistik,
   Mesh-Chat, CLI MESH). Sie geben keine Identität, keine Rechte und keinen
   Login; die Textbrücke nimmt Identitäten nur aus bridge_nodes (L21).
+  Nimmt ein Export, Backup oder Debug-Bundle die Knotentabelle auf, werden
+  Node-IDs wie Hostadressen anonymisiert (mask_host bzw. gleiches Verfahren;
+  DEV-Security SECURITY>MESHTASTIC-3). Heute nimmt keiner sie auf.
 
 
 5. Threads und Puffer (link.py)
