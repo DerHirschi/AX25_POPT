@@ -6,10 +6,11 @@ import tempfile
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 from ax25.ax25_l2.ax25Kiss import Kiss
 from ax25.ax25_ports.ax25Port_TNC_EMU import TNC_EMU_TCP_SRV
-from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
+from core.pipe.backends.tcp_server import TcpServerBackend
 from core.security import install, uninstall
 from core.security.admin import SecurityAdmin
 from core.security.api import NullSecurity, SecurityAPI
@@ -143,42 +144,51 @@ class TestTncEmuServer(TcpEnv):
 
 
 class TestPipeServer(TcpEnv):
+    """ the pipe tool's tcp-server backend (core/pipe, R40 MUSS-3: the old AX25Pipe is gone) with the real engine """
     def setUp(self):
         super().setUp()
-        pipe = AX25Pipe.__new__(AX25Pipe)
-        pipe._device = self.srv
-        pipe._pipe_cfg = {'pipe_parm_port': 1}
-        pipe._backend_typ = 'TCP-Server'
-        pipe._tcp_connection = None
-        pipe._tcp_address = None
-        pipe._tx_data = bytearray()
-        pipe._is_error_limit = lambda: pipe.e_count > 3
-        pipe._rx_data = bytearray()
-        pipe._is_running = True
-        pipe.e_count = 0
-        pipe._parm_txt_encoder = 'UTF-8'
-        pipe._connection = None
-        self.pipe = pipe
+        self.be = TcpServerBackend(LOCAL, 0, port_id=1)
+        with mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback'):
+            self.be.open()
+        self.addr = self.be._srv.getsockname()
 
     def tearDown(self):
-        self.pipe._sec_close_client()
+        self.be.close()
         super().tearDown()
+
+    def connect(self, data=b''):
+        cl = socket.create_connection(self.addr, timeout=1)
+        self.clients.append(cl)
+        if data:
+            cl.sendall(data)
+        return cl
+
+    def pump(self, until, rounds=200):
+        out = b''
+        for _ in range(rounds):
+            self.be.tick()
+            out += self.be.read(4096)
+            if until(out):
+                break
+            time.sleep(0.005)
+        return out
+
+    def accepted(self):
+        self.pump(lambda _o: self.be.client_connected or self.be.refused, rounds=100)
+        return self.be.client_connected
 
     def test_text_session(self):
         cl = self.connect(b'hello pipe\r')
-        self.pipe._be_tcp_server_wait_f_client()
-        self.pipe._be_tcp_server_rx()
-        self.assertEqual(self.pipe._tx_data, b'hello pipe\r')
-        self.pipe._rx_data = bytearray(b'answer\r')
-        self.assertTrue(self.pipe._be_tcp_server_tx())
+        self.assertTrue(self.accepted())
+        self.assertEqual(self.pump(lambda o: len(o) >= 11), b'hello pipe\r')
+        self.assertEqual(self.be.write(b'answer\r'), 7)
         self.assertEqual(cl.recv(100), b'answer\r')
 
     def test_tls_probe(self):
-        cl = self.connect(b'\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03' + b'\x00' * 40)
-        self.pipe._be_tcp_server_wait_f_client()
-        self.pipe._be_tcp_server_rx()
-        self.assertEqual(self.pipe._tx_data, b'')
-        self.assertIsNone(self.pipe._tcp_connection)
+        cl = self.connect(b'\x16\x03\x01\x02\x00\x01\x00\x01\xfc\x03\x03' + b'\x00' * 300)
+        self.assertTrue(self.accepted())
+        self.assertEqual(self.pump(lambda _o: not self.be.client_connected), b'')
+        self.assertFalse(self.be.client_connected)
         self.assertTrue(self.closed_by_peer(cl))
         self.eng.pump()
         self.assertTrue(self.eng.bans.is_banned(LOCAL))
@@ -186,78 +196,53 @@ class TestPipeServer(TcpEnv):
     def test_banned_refused(self):
         self.eng.ban(LOCAL, 600, reason='test')
         cl = self.connect()
-        self.pipe._be_tcp_server_wait_f_client()
-        self.assertIsNone(self.pipe._tcp_connection)
+        self.assertFalse(self.accepted())
         self.assertTrue(self.closed_by_peer(cl))
-
 
     def test_s1_packet_radio_first_line_is_not_banned(self):
         cl = self.connect(b'connect DB0XYZ\r')
-        self.pipe._be_tcp_server_wait_f_client()
-        self.pipe._be_tcp_server_rx()
-        self.assertEqual(self.pipe._tx_data, b'connect DB0XYZ\r')
-        self.assertIsNotNone(self.pipe._tcp_connection)
+        self.assertTrue(self.accepted())
+        self.assertEqual(self.pump(lambda o: len(o) >= 15), b'connect DB0XYZ\r')
+        self.assertTrue(self.be.client_connected)
         self.eng.pump()
         self.assertFalse(self.eng.bans.is_banned(LOCAL))
         cl.close()
 
     def test_s2_probe_in_warn_mode_only_reports(self):
         self.eng.rules['protocol_probe'].mode = 'warn'
-        cl = self.connect(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n')
-        self.pipe._be_tcp_server_wait_f_client()
-        self.pipe._be_tcp_server_rx()
-        self.assertIsNotNone(self.pipe._tcp_connection)               # session goes on
-        self.assertTrue(self.pipe._tx_data.startswith(b'GET /'))
+        cl = self.connect(b'SSH-2.0-OpenSSH_9.6\r\n')
+        self.assertTrue(self.accepted())
+        self.assertTrue(self.pump(lambda o: len(o) >= 21).startswith(b'SSH-2.0'))    # session goes on
+        self.assertTrue(self.be.client_connected)
         self.eng.pump()
         self.assertFalse(self.eng.bans.is_banned(LOCAL))
         self.assertIn('protocol_probe', [e['kind'] for e in self.eng._events])
         cl.close()
 
+    def test_http_closes_even_in_warn_mode(self):
+        # R40 SOLL-3: a web page can POST to 127.0.0.1; HTTP never goes on air
+        self.eng.rules['protocol_probe'].mode = 'warn'
+        cl = self.connect(b'GET / HTTP/1.1\r\nHost: x\r\n\r\n')
+        self.assertTrue(self.accepted())
+        self.assertEqual(self.pump(lambda _o: not self.be.client_connected), b'')
+        self.assertTrue(self.closed_by_peer(cl))
+
     def test_s5_pipe_server_survives_security_close(self):
         cl = self.connect(b'hello\r')
-        self.pipe._be_tcp_server_wait_f_client()
-        self.pipe._be_tcp_server_rx()
+        self.assertTrue(self.accepted())
+        self.pump(lambda o: len(o) >= 6)
         self.eng.ban(LOCAL, 600, reason='test')
-        self.pipe._rx_data = bytearray(b'to banned\r')
-        self.assertFalse(self.pipe._be_tcp_server_tx())               # closes the client
-        self.assertIsNone(self.pipe._tcp_connection)
+        self.assertEqual(self.be.write(b'to banned\r'), 10)             # dropped, the client is closed
+        self.assertFalse(self.be.client_connected)
         self.assertTrue(self.closed_by_peer(cl))
-        # the next AX.25 data before a new client connects - before: None.sendall -> pipe dead
-        self.pipe._rx_data = bytearray(b'more AX.25 data\r')
-        self.assertFalse(self.pipe._be_tcp_server_tx())
-        self.pipe._be_tcp_server_rx()
-        self.assertTrue(self.pipe._is_running)
-        self.assertEqual(self.pipe.e_count, 0)
-        self.assertEqual(self.pipe._rx_data, b'')
+        self.assertEqual(self.be.write(b'more AX.25 data\r'), 16)      # no client: dropped, no error
+        self.assertEqual(self.be.state, 'up')
         self.eng.unban(LOCAL)
         cl2 = self.connect(b'back\r')                                # server still accepts
-        self.pipe._be_tcp_server_wait_f_client()
-        self.pipe._be_tcp_server_rx()
-        self.pipe._rx_data = bytearray(b'answer\r')
-        self.assertTrue(self.pipe._be_tcp_server_tx())
+        self.assertTrue(self.accepted())
+        self.assertEqual(self.pump(lambda o: len(o) >= 5), b'back\r')
+        self.assertEqual(self.be.write(b'answer\r'), 7)
         self.assertEqual(cl2.recv(100), b'answer\r')
-
-    def test_s5_rx_after_close_by_other_thread(self):
-        cl = self.connect(b'hello\r')
-        self.pipe._be_tcp_server_wait_f_client()
-        pipe, real = self.pipe, self.pipe._tcp_connection
-
-        class ClosedMeanwhile:
-            """ recv() of the RX thread while the TX thread closes the client for security """
-            def recv(self, size):
-                pipe._sec_close_client()
-                real.close()
-                raise OSError(9, 'Bad file descriptor')
-
-            def close(self):
-                real.close()
-
-        pipe._tcp_connection = ClosedMeanwhile()
-        pipe._be_tcp_server_rx()
-        self.assertTrue(pipe._is_running)
-        self.assertEqual(pipe.e_count, 0)
-        self.assertEqual(pipe._tx_data, b'')                          # no "Pipe Error" text to AX.25
-        cl.close()
 
 
 class TestTncEmuKissOff(TestTncEmuServer):

@@ -262,8 +262,8 @@ class TestRunTime(_Base):
         self.mgr.close_port(1)                                  # last port: the backend closes
         self.assertEqual((self.pipes(1), backend.closed), ([], 1))
         self.mgr.save(_ui(call='MD5ABC', port=1))
-        self.mgr.pipeTool_task()
-        self.mgr.close_all_pipes()                              # old name
+        self.mgr.task()
+        self.mgr.close_all()
         self.assertTrue(self.loop.stopped)
         self.assertEqual(self.pipes(1), [])
 

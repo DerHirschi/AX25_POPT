@@ -117,7 +117,7 @@ class TestTcpServer(_Base):
         self.port = _free_port()
         kw.setdefault('security', _Sec())
         be = TcpServerBackend('127.0.0.1', self.port, port_id=1, clock=self.clock, **kw)
-        with mock.patch('ax25.ax25_util.ax25UI_Pipe.warn_pipe_server_not_loopback'):
+        with mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback'):
             ch = self.loop.add(be, name='srv')
             self.loop.run_once(0)
         return be, ch
@@ -167,7 +167,7 @@ class TestTcpServer(_Base):
     def test_back_pressure_no_loss(self):
         self.port = _free_port()
         be = TcpServerBackend('127.0.0.1', self.port, security=_Sec(), clock=self.clock)
-        with mock.patch('ax25.ax25_util.ax25UI_Pipe.warn_pipe_server_not_loopback'):
+        with mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback'):
             ch = self.loop.add(be, limit=LIMIT_MIN)
             self.loop.run_once(0)
         c = self.client(self.port)
@@ -196,7 +196,7 @@ class TestTcpServer(_Base):
         blocker.listen(1)
         self.socks.append(blocker)
         be = TcpServerBackend('127.0.0.1', self.port, security=_Sec(), clock=self.clock)
-        with mock.patch('ax25.ax25_util.ax25UI_Pipe.warn_pipe_server_not_loopback'):
+        with mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback'):
             self.loop.add(be)
             self.loop.run_once(0)
             self.assertEqual(be.state, 'waiting')
@@ -309,7 +309,7 @@ class TestLoop(_Base):
         port = _free_port()
         be = TcpServerBackend('127.0.0.1', port, security=_Sec())
         loop = PipeLoop()
-        with mock.patch('ax25.ax25_util.ax25UI_Pipe.warn_pipe_server_not_loopback'):
+        with mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback'):
             ch = loop.add(be)
             end = time.monotonic() + 3
             while be.state != 'up' and time.monotonic() < end:

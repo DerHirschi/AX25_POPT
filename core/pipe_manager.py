@@ -12,8 +12,7 @@ S6 (P3b): the pipes run in core/pipe: ONE PipeLoop thread for all backends (core
 ConnPipe per pipe (core/pipe/runtime.py) and the AX.25 endpoints of DEV-AX25 (ax25_util/pipe_endpoint.py):
 UiPipeEndpoint per port (port.add_ui_endpoint), ConnPipeEndpoint as app binder of a connection (attach_to_conn).
 Nothing here blocks on the network: backends open, read, write and close in the loop thread; the manager's RLock
-covers only its own tables. Old AX25Pipe objects in port.pipes (conn.set_pipe until DEV-AX25 delegates it) are
-still closed, listed and ticked. The old method names stay one round as forwarders.
+covers only its own tables. The old AX25Pipe (port.pipes) is gone (SECURITY>CORE-5 MUSS-3, R40).
 Tk-free. Python >= 3.8.
 """
 import collections
@@ -370,16 +369,10 @@ class PipeManager:
         logger.info(f"Pipe-Manager: UI pipe {key} on port(s) {sorted(ui.endpoints)}")
         return True
 
-    def _ports_all(self) -> list:
-        try:
-            return list(dict(self._popt_handler.get_all_ports()).items())
-        except Exception:       # core not up yet / closing: no ports
-            return []
-
     def _stop_key(self, key: str) -> bool:
         ui = self._ui.pop(key, None) if key else None
         if ui is None:
-            return self._stop_legacy_key(key)
+            return False
         for port, ep in ui.endpoints.values():
             try:
                 port.remove_ui_endpoint(ep)
@@ -387,31 +380,7 @@ class PipeManager:
                 logger.warning(f"Pipe-Manager: removing UI pipe {key} from its port failed: {ex!r}")
         ui.endpoints.clear()
         ui.loop.remove(ui.channel, wait_s=STOP_WAIT_S)
-        self._stop_legacy_key(key)
         return True
-
-    def _stop_legacy_key(self, key: str) -> bool:
-        """ old AX25Pipe objects in port.pipes (until DEV-AX25 switches conn.set_pipe; tests of the old class) """
-        found = []
-        for _pid, port in self._ports_all():
-            for pipe in list(getattr(port, 'pipes', {}).values()):
-                if pipe is None or getattr(pipe, 'get_pipe_connection', lambda: None)() is not None:
-                    continue
-                try:
-                    if cfg_key(pipe.get_cfg_fm_pipe()) == key:
-                        found.append((port, pipe))
-                except Exception:       # half built pipe without config: not ours
-                    continue
-        for port, pipe in found:
-            try:
-                port.del_pipe(pipe)
-            except Exception as ex:
-                logger.warning(f"Pipe-Manager: removing pipe {key} from its port failed: {ex!r}")
-            try:
-                pipe.close_pipe()
-            except Exception as ex:
-                logger.warning(f"Pipe-Manager: closing pipe {key} failed: {ex!r}")
-        return bool(found)
 
     # ================================================================== port life cycle
     def init_port(self, port_id: int):
@@ -451,21 +420,10 @@ class PipeManager:
                 continue
             cp.closing = True
             cp.endpoint.close('port closed')
-        port = self._popt_handler.get_port_by_index(port_id)
-        if not hasattr(port, 'pipes'):
-            return True
-        logger.info(f"Pipe-Manager: Closing Pipes on Port {port_id}")
-        for pip_uid, pipe in list(port.pipes.items()):
-            if hasattr(pipe, 'close_pipe'):
-                try:
-                    pipe.close_pipe(disco_ax25=True)
-                except Exception as ex:
-                    logger.error(f"Pipe-Manager: closing pipe {pip_uid} failed: {ex!r}")
-        # entries stay: the port thread walks port.pipes without a lock; the port object goes away anyway
         return True
 
     def close_all(self):
-        """ PoPT exit: every endpoint, every backend (in the loop thread), the loop; old pipes as before """
+        """ PoPT exit: every endpoint, every backend (in the loop thread), the loop """
         with self._lock:
             uis, self._ui = list(self._ui.values()), {}
             conns, self._conns = list(self._conns.values()), {}
@@ -487,14 +445,6 @@ class PipeManager:
         if loop is not None:
             logger.info(f"Pipe-Manager: Closing {len(uis) + len(conns)} pipe backends..")
             loop.stop()
-        pipes = self.get_all_pipes(running_only=False)      # S8: also ports whose device is down (server sockets)
-        for n, pipe in enumerate(pipes, 1):
-            if not hasattr(pipe, 'close_pipe'):
-                continue
-            try:
-                pipe.close_pipe(disco_ax25=True)
-            except Exception as ex:     # one broken pipe must not keep the others open at PoPT exit
-                logger.error(f"Pipe-Manager: closing pipe {n} failed: {ex!r}")
 
     # ================================================================== state, beat
     def status(self, key: str = None):
@@ -513,22 +463,6 @@ class PipeManager:
                 ep = cp.endpoint.status()
                 rows.append(self._fill(row, cp.channel, rnr=bool(ep.get('rnr')),
                                        rx_pending=ep.get('rx_pending', 0)))
-        for pid, port in self._ports_all():
-            for pipe in list(getattr(port, 'pipes', {}).values()):
-                if pipe is None:
-                    continue
-                try:
-                    cfg = pipe.get_cfg_fm_pipe()
-                    conn = pipe.get_pipe_connection()
-                    err = bool(pipe.is_error())
-                    running = bool(getattr(pipe, 'is_running', True))
-                except Exception:       # half built pipe: left out of the status
-                    continue
-                k = cfg_key(cfg)
-                seen.add(k)
-                rows.append(self._row(k, cfg, pid, 'conn' if conn is not None else kind_of(cfg),
-                                      'error' if err else ('up' if running else 'off'),
-                                      str(getattr(conn, 'uid', '') or '') if conn is not None else ''))
         for k, cfg in POPT_CFG.get_pipe_CFG().items():
             if k not in seen:
                 try:
@@ -581,35 +515,3 @@ class PipeManager:
                 error = cp.channel.backend.last_error or 'backend error'
                 self._last_error[cp.key] = error[:200]
                 cp.endpoint.close(error)
-        for pipe in self.get_all_pipes():
-            if not hasattr(pipe, 'cron_exec'):
-                continue
-            try:
-                pipe.cron_exec()
-            except Exception as ex:     # one broken pipe must not stop the others nor the core tasker
-                log_throttled(logger, logging.ERROR, ('pipe_task', getattr(pipe, 'uid', id(pipe))),
-                              f"PipeManager: pipe task failed: {ex!r}")
-
-    def get_all_pipes(self, running_only=True):
-        """ the old AX25Pipe objects in port.pipes (the new pipes live in the PipeLoop) """
-        ret = []
-        for port_id, port in self._ports_all():
-            if running_only and not getattr(port, 'device_is_running', False):
-                continue
-            for pipe_uid, pipe in list(getattr(port, 'pipes', {}).items()):
-                if pipe is not None:
-                    ret.append(pipe)
-        return ret
-
-    # ================================================================== old names (one round, SKIZZE_P2 §5)
-    def pipeTool_init_by_port(self, port_id: int):
-        return self.init_port(port_id)
-
-    def close_pipes_by_port(self, port_id: int):
-        return self.close_port(port_id)
-
-    def close_all_pipes(self):
-        return self.close_all()
-
-    def pipeTool_task(self):
-        return self.task()
