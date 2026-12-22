@@ -31,6 +31,7 @@ from typing import Callable, Optional
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from schedule.plan_brake import make_brake
 from schedule.plan_ids import conf_hash
 from schedule.plan_rules import KIND_DUE, KIND_EVENT, KIND_IMPOSSIBLE
 
@@ -182,11 +183,12 @@ class Planner:
     def __init__(self, cfg=None, clock: Callable[[], float] = time.time, is_ticking: Optional[Callable] = None,
                  remote_brake: Optional[Callable] = None):
         """ clock: wall clock (tests: fake). is_ticking: core_tasker.is_ticking (None = always).
-        remote_brake(eid, by) -> (ok, reason, retry_in_s): SendBrake.check_remote (DEV-Plan-Automation, R7). """
+        remote_brake: the send brake of remote triggers (schedule/plan_brake.py); None = RemoteBrake (fail closed,
+        R42 security MUSS), an object with peek/take, or a callable (eid, by) -> (ok, reason, retry_in_s). """
         self._lock = threading.RLock()
         self._clock = clock
         self._is_ticking = is_ticking
-        self._remote_brake = remote_brake
+        self._remote_brake = make_brake(remote_brake, clock)
         self._cfg = normalize_planner_cfg(cfg)
         self._providers = {}
         self._entries = collections.OrderedDict()           # eid -> _Entry
@@ -371,6 +373,11 @@ class Planner:
         if not gate_ok:
             self._record(entry, now, f'manual:{by}', SKIPPED, gate_reason)
             return False, gate_reason
+        if is_remote(by, origin):
+            brake_ok, brake_reason = self._brake_take(eid, by)        # counts here, in the owner thread (R42)
+            if not brake_ok:
+                self._record(entry, now, f'manual:{by}', SKIPPED, brake_reason)
+                return False, brake_reason
         if entry.rule is not None and not getattr(entry.rule, 'self_polled', False):
             entry.rule.restart(now)                       # a self-polled action restarts its own plan
         return self._run(entry, now, f'manual:{by}', 0.0)
@@ -392,13 +399,24 @@ class Planner:
         gate_ok, gate_reason = self._gate(entry)
         if not gate_ok:
             return False, gate_reason, None
-        if self._remote_brake is not None:
-            try:
-                return tuple(self._remote_brake(eid, by))
-            except Exception as ex:
-                log_throttled(logger, logging.ERROR, 'planner_remote_brake', LOG_TAG + f"remote brake: {ex!r}")
-                return False, REASON_EXCEPTION, None
-        return True, '', None
+        try:
+            return tuple(self._remote_brake.peek(eid, by))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'planner_remote_brake', LOG_TAG + f"remote brake: {ex!r}")
+            return False, REASON_EXCEPTION, None
+
+    def _brake_take(self, eid, by):
+        """ -> (ok, reason); an error in the brake refuses (fail closed) """
+        try:
+            ok, reason, _retry = tuple(self._remote_brake.take(eid, by))[:3]
+            return bool(ok), str(reason or '')
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'planner_remote_brake', LOG_TAG + f"remote brake: {ex!r}")
+            return False, REASON_EXCEPTION
+
+    def brake_denied(self) -> int:
+        """ remote triggers refused by the send brake since start (statistics) """
+        return int(getattr(self._remote_brake, 'denied', 0))
 
     def suspend(self, eid: str, until: Optional[float] = None, by: str = 'gui'):
         """ leave out the runs of an entry until 'until' (epoch), None = until resume(). Runtime only. """

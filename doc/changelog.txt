@@ -45,6 +45,10 @@ Neu:
 - Rechtsklick (PRIO 67): Im Converse-Fenster öffnen Host-Links und lokale User per Rechtsklick die User-DB oder
   den Stationsmonitor. In der Portgruppe (Reiter Stationen) gibt es unter „immer über Port …“ jetzt auch
   „Zelle kopieren“ und „Zeile(n) kopieren“.
+- Planer, ACHTUNG, Sicherheit: Ein Auslösen aus der Ferne („jetzt ausführen“ über CLI, PRP oder MQTT) hat jetzt
+  immer eine Sendebremse. Pro Eintrag geht das höchstens einmal in 10 Minuten, pro Rufzeichen 6-mal und für die
+  ganze Station 12-mal je Stunde. Was darüber hinausgeht, wird abgelehnt und mit Grund „Sendebremse“ im Verlauf
+  vermerkt. Auslösen in der eigenen GUI bremst nichts.
 - Baken, ACHTUNG, Funkverhalten geändert (nur neu angelegte Baken): Eine neue Bake geht als Command mit
   gesetztem Poll-Bit hinaus, wie bei TNN. Das gilt auch für Baken aus dem Baken-Assistenten und dem TNB-Import.
   Gespeicherte Baken bleiben, wie sie sind; umstellen lässt es sich je Bake unter Einstellungen › Baken
