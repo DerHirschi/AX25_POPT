@@ -217,7 +217,7 @@ class TestActions(_Tab):
 
 
 class TestTexts(unittest.TestCase):
-    def test_keys_de_en(self):
+    def test_keys_all_languages(self):
         from gui.bbs_gui.bbs_settings import partner_model as pm
         keys = ['bbs_btn_suggest', 'bbs_suggest_title', 'bbs_suggest_hint', 'bbs_suggest_loading',
                 'bbs_suggest_empty', 'bbs_suggest_error', 'bbs_suggest_no_bbs', 'close']
@@ -227,6 +227,13 @@ class TestTexts(unittest.TestCase):
             keys += [row['kind_key'], row['info_key']]
         missing = [k for k in keys for lang in (0, 1) if get_strTab(k, lang, warning=False) in ('', k)]
         self.assertEqual(missing, [])
+        # translations of DEV-GUI (fcc1542e). The string table fills a missing language with the English text, so
+        # untranslated = same as English; words that are the same are listed here (Polish 'region')
+        same_word = {('bbs_suggest_col_subject', LANG_IND['PL'])}
+        untranslated = [(k, lang) for k in keys if k != 'close' for lang in sorted(LANG_IND.values())
+                        if lang > 1 and get_strTab(k, lang, warning=False) == get_strTab(k, 1, warning=False)
+                        and (k, lang) not in same_word]
+        self.assertEqual(untranslated, [])
 
     def test_info_text_never_loses_the_row(self):
         from gui.bbs_gui.bbs_settings.guiBBS_Suggest import info_text
