@@ -218,8 +218,7 @@ class AX25Conn:
         self.l3_link           = None   # Routing link handler if this connection is a node interlink
         self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
         # online compression SP //COMP / TOP #HUF# (ax25/ax25_comp, doc/protokolle/comp.md)
-        self.comp              = ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
-                                          family_default=comp_default_family(), busy=self._comp_busy)
+        self.comp              = self._new_comp()
         self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
                                            (not self.comp.holding() and
                                             (self._prp_remote.is_tx_buffer() or
@@ -603,6 +602,13 @@ class AX25Conn:
         if self.comp is None:
             return read_plain(int(self.parm_PacLen))
         return self.comp.payload(int(self.parm_PacLen), read_plain)
+
+    def _new_comp(self) -> ConnComp:
+        """ COMP of this connection; outgoing: when we called, the peer's SID counts only before our first text
+            (comp.md 7, Security SOLL S1) """
+        return ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
+                        family_default=comp_default_family(), busy=self._comp_busy,
+                        outgoing=lambda: not self.is_incoming_conn)
 
     def _comp_peer_allowed(self) -> bool:
         """ COMP: may the peer switch compression on (global ft_cfg, per station UserDB comp_peer) """
