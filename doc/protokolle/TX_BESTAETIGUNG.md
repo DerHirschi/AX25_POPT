@@ -5,7 +5,7 @@
 | Status | **Stage 1 accepted with conditions (R41, DEV-Plan-Protokoll)**; conditions SOLL 1–3 worked in. Stage 1 (source `ptt`): matcher, port part and state machine rules in R42 (factory `ptt` for new KISS ports). Stage 2 (source `queue_calc`): described only |
 | Version | 2026-12-22, in integration/2026-12-22-r42 (section 4a from 73cd7a0a); first code `feature/direwolf` (base R40 `2ec75c45`) |
 | Owner | DEV-Direwolf (source, matching), DEV-AX25 (state machine), DEV-TNC (port driver) |
-| Code | Port: `ax25/ax25_ports/tx_confirm_port.py` (DEV-TNC); `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf.py` (instance switch `tx_confirm` → start argument `-d o`) |
+| Code | Port: `ax25/ax25_ports/tx_confirm_port.py` (DEV-TNC); `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf.py` (instance switch `tx_confirm` → start arguments `-d o -q d`) |
 | Layer | between the port driver and the AX.25 L2 state machine (T1, RTT); input: log lines of a Dire Wolf that PoPT starts itself |
 | Tests | `tests/test_tx_confirm.py` (matching, time limit, switching off; lines as Dire Wolf 1.6/1.7 writes them), `tests/test_tx_confirm_direwolf.py` (real Dire Wolf on a simulated radio channel, ws/ws2/pi1) |
 | Measurement | `DEV-Direwolf/berichte/R41_TX_BESTAETIGUNG_SKIZZE.md` |
@@ -23,7 +23,8 @@ Es wird nie geraten: Mehrdeutiges oder Verlorenes bekommt `none`, dann gilt das 
 Ein Zeitlimit je Frame und eine Abschaltung nach 3 Fehlschlägen sorgen dafür, dass nichts hängt.
 Einstellung `parm_tx_confirm` je Port: `'off'`, `'ptt'` oder `'queue_calc'`.
 Ab R42 bekommen neue KISS-Ports `'ptt'`; alte Konfigurationen ohne Schlüssel bleiben `'off'`.
-Der Instanz-Schalter `tx_confirm` startet Dire Wolf mit `-d o`; ab R42 ist er für neue Instanzen an.
+Der Instanz-Schalter `tx_confirm` startet Dire Wolf mit `-d o -q d`; ab R42 ist er für neue Instanzen an.
+`-q d` schaltet die APRS-Dekodierausgabe ab, sonst könnte eine Fremdstation PTT-Zeilen einschleusen (§5b).
 Vollduplex hat in Stufe 1 keine Bestätigung.
 Gemessen unter Linux x86_64 und Raspberry Pi aarch64; Windows und macOS sind nicht erprobt.
 
@@ -66,6 +67,9 @@ fallback applies (section 5).
      matches the modulo-128 or the modulo-8 reading of the same bytes. A frame with other numbers never matches.
 3. `PTT k = 0`: All frames sent since `PTT k = 1` get `t_end` = time of this line (`time.monotonic()` when
    reading) and the source `ptt`.
+   - Only Dire Wolf's own order counts: `PTT k = 1`, the `[kL]` lines, `PTT k = 0` (measured with 1.6).
+     A `PTT k = 0` without `PTT k = 1` before it and a `[kL]` line outside a transmission are ignored and
+     counted in `stats['stray']` (§5b).
 4. Half duplex: The end of the transmission is correct for each of its frames, because the other station can
    only answer after it. Full duplex (`parm_kiss_F_Duplex=1`): stage 1 has no confirmation; the port then
    reports no frames.
@@ -142,7 +146,8 @@ fallback applies (section 5).
    - Upper limit: the matcher's time limit (§5a, including at most 120 s foreign carrier) reliably delivers
      `none`. As a safeguard the connection additionally holds T1 at most `TX_HOLD_MAX_S` = 150 s per T1 start.
    - n2, RTT and Karn stay unchanged while holding.
-   - No own switch: it only applies with `parm_tx_confirm = 'ptt'`, so it is off by factory default.
+   - No own switch: it only applies with `parm_tx_confirm = 'ptt'`. Since R42 a NEW KISS port has `'ptt'`
+     (§6), so for a new port with a new Dire Wolf instance it is on by factory default.
 
 ## 5a. Fallback – never hang
 - Time limit per frame: 5 s + 2 × its airtime, counted from the end of the time limit of the frame before.
@@ -160,6 +165,22 @@ fallback applies (section 5).
   `expect()` then returns `False`.
 - At most 256 waiting frames per port.
 
+## 5b. Security: lines from the air (review DEV-Security 22.12.)
+- Without `-q d` Dire Wolf writes the decoded text of a received APRS packet (status, comment of a position or
+  object) as a line of its own. Measured with 1.6 on the simulated channel: a status `>PTT 0 = 0` gives the
+  line `PTT 0 = 0`, a comment `[0L] …` the line `[0L] …`. A station on the air could so end a transmission,
+  confirm a frame that was not sent yet (too early `t_end`, too large RTT sample, T1 grows to its maximum), or
+  count failures until the matcher switches off. Worst case was T1 as before R41, nothing hangs (§5a).
+- So PoPT starts every instance that writes PTT lines with `-q d`: with the switch `tx_confirm`, and also when
+  the extra arguments contain `-d o`. Then only the raw packet line `[0.3] SRC>DST:…` remains, which never
+  matches. Measured: PTT and `[kL]` lines stay unchanged with `-q d`. The decoded APRS text is then missing
+  from the instance log; PoPT does not read it.
+- In addition the matcher only takes Dire Wolf's own order (§3 point 3). On its own this is not enough: a
+  complete faked sequence `PTT 0 = 1`, `[0L] …`, `PTT 0 = 0` is in order. Tests:
+  `tests/test_tx_confirm.py` (`test_lines_from_the_air_out_of_order`) and
+  `tests/test_tx_confirm_direwolf.py` (`test_text_from_the_air_is_no_log_line`, fails without `-q d`).
+- The line patterns take ASCII digits only and channels 0–99.
+
 ## 6. Settings
 - `parm_tx_confirm` per port: `'off'` | `'ptt'` | `'queue_calc'` (stage 2).
   - Up to R41 the factory value was `'off'`.
@@ -175,15 +196,16 @@ fallback applies (section 5).
   - Schema: `port_cfgs.*.parm_tx_confirm`, choice `off` / `ptt` (`queue_calc` is not offered).
   - This changes the radio behaviour and is listed in the changelog under „ACHTUNG“. `queue_calc` stays `'off'`
     by factory default. Nothing extra is ever sent.
-- Instance switch `tx_confirm`: only with it does PoPT start Dire Wolf with `-d o`. The log then additionally
-  shows the PTT and `[kL]` lines. The port checks with `has_tx_lines(argv)` whether the instance writes the
-  lines. A `-d o` in the extra arguments also counts.
+- Instance switch `tx_confirm`: only with it does PoPT start Dire Wolf with `-d o -q d`. The log then
+  additionally shows the PTT and `[kL]` lines and no decoded APRS text (§5b). The port checks with
+  `has_tx_lines(argv)` whether the instance writes the lines. A `-d o` in the extra arguments also counts;
+  PoPT then puts `-q d` before the extra arguments.
   - From R42 it is on for a NEWLY created instance (`new_instance_cfg`, `DW_TX_CONFIRM_NEW`).
   - A stored instance keeps its value. If the key is missing (instance from before R41), off applies
     (`EXT_PROCESS_KEYS`).
   - Saving via the port settings does not change it. The form carries the stored value along, and if it is
     missing there, `save_instance` takes the stored one.
-  - `-d o` only writes log lines; Dire Wolf does not send anything different because of it.
+  - `-d o -q d` only change log lines; Dire Wolf does not send anything different because of it.
 - GUI (R42, DEV-GUI-2): Settings › Port, tab of the Dire Wolf program, one row „TX-Bestätigung“ / "TX
   confirmation":
   - Choice `parm_tx_confirm`: „Aus“ / "Off", „PTT-Ende von Dire Wolf“ / "PTT end from Dire Wolf". A stored
