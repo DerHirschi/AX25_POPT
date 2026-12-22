@@ -131,7 +131,9 @@ t=15   MD2XYZ>MD1ABC I ...          normal transfer
 - **I frames of the peer still arrive** (the RNR was lost, or they were on the air already): an I frame in
   sequence is taken and delivered as usual. The answer is RNR with N(R) = V(R), so the peer stops and has
   nothing to repeat. Throwing it away (2.0 2.4.4.2.2 allows that for a really busy station) would only cost a
-  repeat on the busy channel. Out of sequence: REJ as usual (states 14, 16), then the busy state stays.
+  repeat on the busy channel. Out of sequence: as today in the busy states (8, 10, 11, 13): RNR again, no REJ, the frame is not kept; the
+  peer repeats it after our RR (accepted deviation of the build 50429b2b, review AX25-46: a REJ would ask for a
+  repeat into the busy channel).
 - **A poll of the peer** (RR, RNR or I with P): answer RNR with F (2.0 2.4.4.8), N(R) = V(R).
 - **Own sending:** unchanged. The courtesy does not stop our T1, does not touch N2, the TX confirmation or the
   T1 hold, and does not keep our I frames back. CSMA and DAMA decide when we send. Today `set_RNR` stops T1
@@ -252,6 +254,8 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 | `rnr_courtesy_ui` | yes | yes / no | – |
 | `rnr_courtesy_own` | no | yes / no | – |
 
+- Port configuration keys carry the prefix `parm_` (`parm_rnr_courtesy_hold_s` …) like every port key; the link
+  API (`set_courtesy(**overrides)`) uses the names without it.
 - A broken or missing value gives the default; out of range is clipped.
 - Old configurations get the defaults (courtesy off).
 
