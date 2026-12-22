@@ -6,6 +6,7 @@ from ax25.ax25_util.ax25Statistics import get_dx_tx_alarm_his_pack
 from ax25aprs.aprs_dec import get_last_digi_fm_path, parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_TRACER_COMMENT
 from ax25aprs.aprs_runtime import get_runtime, put_if_changed
+from ax25aprs.aprs_tracer_model import TracerModel, tracer_limits, tracer_stamp
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import decimal_degrees_to_aprs
@@ -45,6 +46,29 @@ class APRSTracer:
         self._be_auto_tracer_timer  = 0
 
         self._get_userDB = lambda : self._port_handler.get_userDB()
+        # T1: beacon runs and their echoes (RF / APRS-IS apart), ways and statistics; old data taken over once (T4)
+        self.model = TracerModel(tracer_limits(self._ais_cfg), station=self._station_info, home=self._home_pos)
+        if not self.model.restore(get_runtime('be_tracer_model', {}) or {}):
+            try:
+                taken = self.model.import_legacy(self._be_tracer_traced_packets)
+            except Exception as ex:     # old data must never stop the APRS start
+                logger.warning(f"APRS-Tracer: old traces not taken over: {ex}")
+            else:
+                if taken:
+                    logger.info(f"APRS-Tracer: {taken} old echoes taken over")
+
+    def _station_info(self, call):
+        """ position and symbol of a station from the APRS node table (read only, F3) """
+        node_info = getattr(self._aprs_main, 'node_info', None)
+        return node_info(call) if callable(node_info) else None
+
+    def _home_pos(self):
+        lat, lon = self._ais_cfg.get('ais_lat', 0.0), self._ais_cfg.get('ais_lon', 0.0)
+        try:
+            lat, lon = float(lat), float(lon)
+        except (TypeError, ValueError):
+            return None
+        return None if (lat, lon) == (0.0, 0.0) else (lat, lon)
 
     # ==========
     def reinit(self):
@@ -55,6 +79,7 @@ class APRSTracer:
         self._be_tracer_tx_trace_packet = ''
         self._be_tracer_tx_rtt          = time.time()
         self._be_tracer_interval_timer  = time.time()
+        self.model.set_limits(*tracer_limits(self._ais_cfg))
 
     def save_param(self):
         logger.info("APRS-Tracer: Save Conf")
@@ -67,7 +92,8 @@ class APRSTracer:
     def save_runtime(self):
         """ Traced packets and alarm history into the APRS runtime store (only if changed) """
         traces, alarm_hist = self._snapshot()
-        return put_if_changed(be_tracer_traced_packets=traces, be_tracer_alarm_hist=alarm_hist)
+        return put_if_changed(be_tracer_traced_packets=traces, be_tracer_alarm_hist=alarm_hist,
+                              be_tracer_model=self.model.snapshot())
 
     def _snapshot(self):
         """ Copies of traced packets (deques) and alarm history, taken under the tracer lock """
@@ -131,6 +157,8 @@ class APRSTracer:
                 self._be_tracer_tx_trace_packet = pack.get('comment', '')
                 self._aprs_main.send_APRS_as_UI(pack)
                 self._tracer_reset_timer()
+                # T1: only noted for the echo statistics, sending is unchanged
+                self.model.sent(self._be_tracer_tx_rtt, pack.get('port_id'), pack.get('path', []))
                 # print(self._tracer_build_msg())
 
     def _tracer_reset_timer(self):
@@ -148,50 +176,54 @@ class APRSTracer:
     def tracer_msg_rx(self, pack):
         if pack.get("from", '') != self._ais_cfg.get('be_tracer_station', 'NOCALL'):
             return False
-        if pack.get("comment", '') != self._be_tracer_tx_trace_packet:
+        # F1/F2: echoes of every beacon we know (not only the last one), stamp read by pattern
+        if tracer_stamp(pack.get('comment', '')) is None:
             return False
-        # print(f'Tracer RX: {pack}')
-        # print(f'Tracer RX path: {pack["path"]}')
-        return self._tracer_add_traced_packet(pack)
+        run_id, copy = self.model.add_echo(pack)
+        if run_id is None:
+            return False
+        if copy is not None:
+            self._tracer_add_traced_packet(pack, copy)      # old table (MH tab, CLI) until the new window
+        return True
 
-    def _tracer_get_rtt_fm_pack(self, pack):
-        if not pack.get('comment', False):
-            return 0
-        rtt_str = str(pack['comment'])
-        rtt_str = rtt_str.replace(f'{APRS_TRACER_COMMENT} #{self._aprs_main.ais_loc}#', '')
-        rtt_str = rtt_str[:-1]
-        try:
-            return float(rtt_str)
-        except ValueError:
-            return 0
+    @staticmethod
+    def _tracer_get_rtt_fm_pack(pack):
+        """ send time stamp of the beacon (F2: by pattern, so a changed own locator does not matter) """
+        return tracer_stamp(pack.get('comment', '')) or 0
 
-    def _tracer_add_traced_packet(self, pack):
+    def _tracer_add_traced_packet(self, pack, copy=None):
+        """ old trace table, keyed by path; copy: the echo as the model sees it (RF digis, IGate, distance) """
         k = pack.get('path', [])
         if not k:
             return False
         k = str(k)
-        pack_rtt = self._tracer_get_rtt_fm_pack(pack)
-        if not pack_rtt:
-            return False
-        pack['rtt'] = time.time() - pack_rtt
-        # pack['rx_time'] = datetime.now()
+        if copy is not None:
+            pack['rtt'] = copy['rtt']
+        else:
+            pack_rtt = self._tracer_get_rtt_fm_pack(pack)
+            if not pack_rtt:
+                return False
+            pack['rtt'] = time.time() - pack_rtt
         path = pack.get('path', [])
-        call = pack.get('via', '')
-        if not call and path:
+        call = (copy or {}).get('last_digi') or (copy or {}).get('igate') or pack.get('via', '')
+        if not call and path and copy is None:
             call = get_last_digi_fm_path(pack)
         if call:
             pack['call'] = str(call)
 
             loc = ''
             dist = 0
-            user_db = self._get_userDB()
-            user_db_ent = user_db.get_entry(call_str=call, add_new=True)
+            user_db = self._get_userDB() if self._port_handler else None
+            # F3: only read, no new user DB entry for every digi and IGate
+            user_db_ent = user_db.get_entry(call_str=call, add_new=False) if user_db else None
             if user_db_ent:
                 loc = user_db_ent.LOC
                 dist = user_db_ent.Distance
+            if copy is not None and copy.get('dist_km') is not None and call == copy.get('last_digi'):
+                dist = copy['dist_km']          # node table position is the better one
             pack['distance'] = dist
             pack['locator'] = loc
-            pack['tr_alarm'] = self._tracer_check_alarm(pack)
+            pack['tr_alarm'] = self._tracer_check_alarm(pack, copy)
             with self._lock:
                 if k in self._be_tracer_traced_packets.keys():
                     self._be_tracer_traced_packets[k].append(pack)
@@ -204,11 +236,24 @@ class APRSTracer:
             return True
         return False
 
-    def _tracer_check_alarm(self, pack):
+    def _tracer_check_alarm(self, pack, copy=None):
         if not self._ais_cfg.get('be_tracer_alarm_active', False):
             return False
+        alarm_range = self._ais_cfg.get('be_tracer_alarm_range', 50)
+        if copy is not None:
+            # F5 / decision T6: only RF digis count, the IGate of an APRS-IS echo is info only
+            if not self.model.alarm_check(copy, alarm_range):
+                return False
+            far = [d for d in copy['digis'] if d.get('dist_km') is not None and d['dist_km'] >= float(alarm_range)]
+            digi = far[-1]
+            idx = copy['digis'].index(digi)
+            via = copy['digis'][idx - 1]['call'] if idx else ''
+            if self._port_handler:
+                self._port_handler.api.set_tracerAlarm(True)
+            self._tracer_add_alarm_hist(dict(pack, call=digi['call'], distance=digi['dist_km']), via=via)
+            return True
         dist = pack.get('distance', 0)
-        if dist >= self._ais_cfg.get('be_tracer_alarm_range', 50):
+        if dist >= alarm_range:
             # self._be_tracer_is_alarm = True
             if self._port_handler:
                 self._port_handler.api.set_tracerAlarm(True)
@@ -216,18 +261,19 @@ class APRSTracer:
             return True
         return False
 
-    def _tracer_add_alarm_hist(self, aprs_pack):
-        via = ''
-        if aprs_pack.get('via', ''):
-            if aprs_pack.get('path', []):
-                via = get_last_digi_fm_path(aprs_pack)
-        else:
-            via_list = []
-            for _digi in aprs_pack.get('path', []):
-                if '*' == _digi[-1]:
-                    via_list.append(str(_digi))
-            if len(via_list) > 1:
-                via = via_list[-2]
+    def _tracer_add_alarm_hist(self, aprs_pack, via=None):
+        if via is None:                 # F4: with an echo of the model, via is the RF digi before the alarm digi
+            via = ''
+            if aprs_pack.get('via', ''):
+                if aprs_pack.get('path', []):
+                    via = get_last_digi_fm_path(aprs_pack)
+            else:
+                via_list = []
+                for _digi in aprs_pack.get('path', []):
+                    if '*' == _digi[-1]:
+                        via_list.append(str(_digi))
+                if len(via_list) > 1:
+                    via = via_list[-2]
 
         hist_struc = get_dx_tx_alarm_his_pack(
             port_id=aprs_pack.get('port_id', -1),
@@ -255,6 +301,7 @@ class APRSTracer:
     def tracer_traces_delete(self):
         with self._lock:
             self._be_tracer_traced_packets = {}
+        self.model.clear()
 
     def tracer_auto_tracer_set(self, state=None):
         if self.be_tracer_active:

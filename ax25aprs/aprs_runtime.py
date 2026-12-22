@@ -2,7 +2,7 @@
 APRS runtime data in data/aprs_runtime.popt (Autosave V2 S2, store: cfg/runtime_store.py).
 
 Content (cfg/default_config.getNew_aprs_runtime): aprs_node_tab, aprs_IGate_tab,
-be_tracer_traced_packets, be_tracer_alarm_hist, aprs_msg_pool, aprs_msg_ack_c.
+be_tracer_traced_packets, be_tracer_alarm_hist, be_tracer_model, aprs_msg_pool, aprs_msg_ack_c.
 
 - Node and IGate tables live inside the store (no copy): every access goes through
   store.locked(); the autosave pickles them under the same lock in the writer thread.

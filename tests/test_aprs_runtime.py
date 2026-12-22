@@ -42,8 +42,9 @@ class TestSpec(unittest.TestCase):
         self.assertEqual(spec.filename, 'aprs_runtime.popt')
         self.assertEqual(tuple(path[-1] for path in spec.keys), RUNTIME_KEYS)
         # moved keys plus the retention state, which only exists in the runtime file
-        # (and the telemetry definitions, PRIO 37)
-        self.assertEqual(set(spec.factory()), set(RUNTIME_KEYS) | {'aprs_retention', 'aprs_telem_defs'})
+        # (and the telemetry definitions, PRIO 37, and the tracer model, tracer T1)
+        self.assertEqual(set(spec.factory()),
+                         set(RUNTIME_KEYS) | {'aprs_retention', 'aprs_telem_defs', 'be_tracer_model'})
 
     def test_settings_only_in_aprs_ais(self):
         ais = getNew_APRS_ais_cfg()

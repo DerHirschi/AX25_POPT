@@ -409,6 +409,10 @@ def getNew_APRS_ais_cfg():
         'be_auto_tracer_duration': 60,
         'be_tracer_active': False,
         'be_auto_tracer_active': False,
+        # tracer statistics (T1, coordinator decision T2 22.12.): beacon runs, days, ways
+        'be_tracer_runs_max': 200,
+        'be_tracer_keep_days': 30,
+        'be_tracer_ways_max': 500,
         # Beacon
         'aprs_beacons'      : {},
         # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
@@ -452,6 +456,7 @@ def getNew_aprs_runtime():
         'aprs_IGate_tab':           {},     # call -> IGate status frames
         'be_tracer_traced_packets': {},
         'be_tracer_alarm_hist':     {},
+        'be_tracer_model':          {},     # tracer runs, echoes, way statistics (T1)
         'aprs_msg_pool':            {'message': [], 'bulletin': []},
         'aprs_msg_ack_c':           0,
         'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention

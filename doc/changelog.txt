@@ -1897,6 +1897,17 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- APRS-Tracer, Auswertung (Schritt 1, ohne neues Fenster):
+  - Echos werden jeder gesendeten Bake zugeordnet, nicht mehr nur der letzten. Ein spätes Echo nach der
+    nächsten Bake oder nach dem Speichern der Einstellungen geht nicht mehr verloren.
+  - Ein geänderter eigener Locator zwischen Bake und Echo stört nicht mehr.
+  - Funk- und APRS-IS-Echos werden getrennt gezählt, je Weg (Digi-Kette und I-Gate) mit Laufzeit und Anteil;
+    es gelten 200 Baken, 30 Tage und 500 Wege.
+  - Für jeden Digi wird die Rolle bestimmt (Wiederholer, Fill-in, I-Gate oder unbekannt); geraten wird nicht.
+  - Der Tracer legt keine User-DB-Einträge mehr für jeden Digi und jedes I-Gate an.
+  - Der DX-Alarm zählt nur Funk-Digis; ein fernes I-Gate löst keinen Alarm mehr aus.
+  - Alte Tracer-Daten werden einmalig übernommen, soweit lesbar.
+  - Am Senden der Bake ändert sich nichts.
 - APRS-Nachrichten: neues Fenster mit drei Reitern.
   - „Nachrichten“: links die Gespräche mit Zahl der neuen Nachrichten, in der Mitte der Verlauf als Blasen
     mit Status (wartet n/6, bestätigt, abgelehnt, aufgegeben), unten die Eingabe mit Pfad und Ack.

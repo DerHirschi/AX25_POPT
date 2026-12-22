@@ -773,6 +773,18 @@ class APRSmain(object):
         """ own messages waiting for an answer (statistics KPI 'open messages') """
         return self.aprs_sms.msg_open_count()
 
+    def node_info(self, call: str):
+        """ APRS tracer T1: {'pos': (lat, lon)|None, 'symbol': (table, code)} of a station, None if unknown """
+        call = str(call or '').upper()
+        node = self._aprs_node_tab.get_node(call)
+        if not node:
+            return None
+        return {'pos': self._aprs_node_tab.get_position(call), 'symbol': tuple(node.get('symbol') or ('', ''))}
+
+    def tracer_model(self):
+        """ APRS tracer T1: the model of beacon runs and echoes (thread safe, getters return copies) """
+        return self._aprs_tracer.model
+
     def node_position(self, call: str):
         """ PRIO 32 M5: position of a station (node table) for the route view, None if unknown """
         return self._aprs_node_tab.get_position(call)
