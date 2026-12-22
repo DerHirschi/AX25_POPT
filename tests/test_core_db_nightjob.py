@@ -1,7 +1,7 @@
 """DEV-Core S4: nightly DB job - when it runs, once per day/week, errors logged once, safe defaults."""
 import types
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 
 from core import db_nightjob as nj
 
@@ -549,3 +549,158 @@ class TestWxRetention(unittest.TestCase):
             with self.assertLogs(nj.logger, 'INFO'):
                 job.task()
         self.assertEqual(seen, [(db, False)])
+
+
+class _InvDb:
+    """ stands in for DEV-DB's net_inventory_purge: records the call, deletes nothing """
+    def __init__(self, result=None, stop_after=False):
+        self.calls = []
+        self.result = {'net_event': 1200, 'net_seen_day': 3, 'net_station': 0} if result is None else result
+        self.stop_after = stop_after
+        self.job = None
+
+    def net_inventory_purge(self, cutoffs, should_stop=None):
+        self.calls.append((dict(cutoffs), should_stop()))
+        if self.stop_after:
+            self.job.request_stop()
+        return self.result
+
+
+class TestNetInventoryRetention(unittest.TestCase):
+    """ USERDB>KOORDINATION-55 6a: network inventory retention once per night, after the connection history and
+        before the backup; cutoffs from DEV-UserDB, deleting in portions by DEV-DB; can be switched off """
+    def _job(self, cfg, db, cutoffs, jobs=None, conn=False, mysql=False):
+        clock = _Clock()
+        job = nj.DbNightJob(get_cfg=lambda: cfg, jobs=jobs, is_mysql=mysql, now_fn=_Now(SUNDAY_0331), clock=clock,
+                            run_async=False, get_db=lambda: db, wx_purge=False, conn_purge=conn,
+                            inv_cutoffs=cutoffs)
+        job._epoch = lambda: 1798000000.5
+        clock.t = nj.STARTUP_GRACE_S + 1
+        if hasattr(db, 'job'):
+            db.job = job
+        return job
+
+    def test_order_counts_and_once_per_night(self):
+        order = []
+
+        class _OrderJobs(_Jobs):
+            def backup(self, cfg, now, should_stop):
+                order.append('backup')
+                return _Jobs.backup(self, cfg, now, should_stop)
+        db = _InvDb()
+        seen_now = []
+
+        def cutoffs(now):
+            order.append('inv')
+            seen_now.append(now)
+            return {'net_event': now - 86400, 'net_seen_day': now - 86400 * 400}
+        job = self._job({'backup_on': True, 'check_on': False}, db, cutoffs, jobs=_OrderJobs(),
+                        conn=lambda d, s: order.append('conn') or 0)
+        with self.assertLogs(nj.logger, 'INFO') as cm:
+            job.task()
+        job.task()                                                  # same night: not again
+        self.assertEqual(order, ['conn', 'inv', 'backup'])
+        self.assertEqual((seen_now, db.calls[0][1]), ([1798000000], False))
+        self.assertEqual(len(db.calls), 1)
+        out = '\n'.join(cm.output)
+        self.assertIn('NetInventory retention: 1203 rows deleted (net_event 1200, net_seen_day 3)', out)
+        self.assertEqual(job.get_status()['last']['net_inventory_purge']['level'], nj.LEVEL_INFO)
+
+    def test_switched_off(self):
+        db = _InvDb()
+        job = self._job({'net_inventory_purge_on': False, 'check_on': False, 'conn_hist_keep_days': 0}, db,
+                        lambda now: {'net_event': now})
+        job.task()
+        self.assertEqual(db.calls, [])
+        self.assertIs(nj.merged_cfg({'net_inventory_purge_on': 0})['net_inventory_purge_on'], False)
+        self.assertIs(nj.DB_MAINT_DEFAULTS['net_inventory_purge_on'], True)
+
+    def test_no_cutoffs_or_no_tables_is_silent(self):
+        db_off = _InvDb()
+        db_off.result = None                                        # DB off / inventory tables not made yet
+        for db, cutoffs in ((_InvDb(), lambda now: {}), (db_off, lambda now: {'net_event': now})):
+            job = self._job({'check_on': False, 'conn_hist_keep_days': 0}, db, cutoffs)
+            job.task()                                              # no log line, no event
+            self.assertNotIn('net_inventory_purge', job.get_status()['last'])
+
+    def test_stop_between_portions_is_warn(self):
+        db = _InvDb(stop_after=True)
+        job = self._job({'check_on': False, 'conn_hist_keep_days': 0}, db, lambda now: {'net_event': now})
+        with self.assertLogs(nj.logger, 'WARNING') as cm:
+            job.task()
+        self.assertIn('stopped', '\n'.join(cm.output))
+        self.assertEqual(job.get_status()['last']['net_inventory_purge']['level'], nj.LEVEL_WARN)
+
+    def test_error_is_alarm_and_backup_still_runs(self):
+        jobs = _Jobs()
+
+        def cutoffs(now):
+            raise ValueError('bad cfg')
+        job = self._job({'backup_on': True, 'check_on': False, 'conn_hist_keep_days': 0}, _InvDb(), cutoffs,
+                        jobs=jobs)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(job.get_status()['last']['net_inventory_purge']['level'], nj.LEVEL_ALARM)
+        self.assertEqual(len(jobs.backups), 1)
+
+    def test_runs_on_mysql(self):
+        db = _InvDb()
+        job = self._job({'check_on': False, 'conn_hist_keep_days': 0}, db, lambda now: {'net_event': now},
+                        mysql=True)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(len(db.calls), 1)
+
+    def test_module_missing_means_off(self):
+        import sys
+        import types
+        from unittest import mock
+        mod = types.ModuleType('core.net_inventory.retention')     # before DEV-UserDB's purge_cutoffs
+        with mock.patch.dict(sys.modules, {'core.net_inventory.retention': mod}):
+            job = nj.DbNightJob(get_cfg=lambda: {}, jobs=_Jobs(), now_fn=_Now(SUNDAY_0331), clock=_Clock(),
+                                run_async=False, get_db=lambda: object())
+            with self.assertLogs(nj.logger, 'INFO'):
+                self.assertFalse(job._load_inv())
+
+    def test_default_adapter_passes_inventory_cfg_and_now(self):
+        import sys
+        import types
+        from unittest import mock
+        seen = []
+        mod = types.ModuleType('core.net_inventory.retention')
+        mod.purge_cutoffs = lambda cfg, now: seen.append((sorted(cfg)[:1], now)) or {'net_event': now}
+        fake_cfg = types.SimpleNamespace(get_net_inventory_cfg=lambda: {'enabled': False})
+        db = _InvDb()
+        with mock.patch.dict(sys.modules, {'core.net_inventory.retention': mod}), \
+                mock.patch('cfg.popt_config.POPT_CFG', fake_cfg):
+            job = nj.DbNightJob(get_cfg=lambda: {'check_on': False, 'conn_hist_keep_days': 0}, jobs=_Jobs(),
+                                now_fn=_Now(SUNDAY_0331), clock=_Clock(), run_async=False, get_db=lambda: db,
+                                wx_purge=False)
+            job._epoch = lambda: 1798000000.0
+            job._clock.t = nj.STARTUP_GRACE_S + 1
+            with self.assertLogs(nj.logger, 'INFO'):
+                job.task()
+        self.assertEqual(seen, [(['enabled'], 1798000000)])
+        self.assertEqual(db.calls, [({'net_event': 1798000000}, False)])
+
+
+class TestNetInventoryRetentionRealDb(unittest.TestCase):
+    """ with DEV-DB's real net_inventory_purge on an in-memory SQLite DB """
+    def test_old_rows_go_new_rows_stay(self):
+        import sys
+        import os
+        sys.path.insert(0, os.path.dirname(__file__))
+        from db_fixtures import make_memory_db
+        db = make_memory_db()
+        t0 = 1798000000
+        db.net_event_add([dict(ts=t0 - 10 - i, callsign='MD1OLD', kind='typ_change') for i in range(30)] +
+                         [dict(ts=t0 + 5, callsign='MD3NEW', kind='new_station')])
+        clock = _Clock()
+        job = nj.DbNightJob(get_cfg=lambda: {'check_on': False, 'conn_hist_keep_days': 0}, now_fn=_Now(SUNDAY_0331),
+                            clock=clock, run_async=False, get_db=lambda: db, wx_purge=False,
+                            inv_cutoffs=lambda now: {'net_event': t0})
+        clock.t = nj.STARTUP_GRACE_S + 1
+        with self.assertLogs(nj.logger, 'INFO') as cm:
+            job.task()
+        self.assertIn('NetInventory retention: 30 rows deleted (net_event 30)', '\n'.join(cm.output))
+        self.assertEqual(int(db._run("SELECT COUNT(*) FROM net_event;")[0][0]), 1)

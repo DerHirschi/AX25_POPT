@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Nächtliche Datenbankpflege: Das Netz-Inventar wird jetzt aufgeräumt. Einmal pro Nacht, nach der
+  Verbindungshistorie und vor dem Backup, werden alte Zeilen in kleinen Portionen gelöscht; die Fristen je Tabelle
+  legt das Netz-Inventar fest. Das läuft auch bei ausgeschalteter Inventur (Altbestand) und auch unter MySQL.
+  Abschaltbar über net_inventory_purge_on im Abschnitt db_maint_cfg. Im Log steht je Lauf eine Zeile mit den
+  gelöschten Zeilen je Tabelle. Bisher blieb alles unbegrenzt erhalten.
 - Sysop-Befehle DEBUG und DUMP (nur nach dem SYS-Login), für die Auswertung von Live-Tests:
   DEBUG <call> ON [Minuten] schreibt für höchstens 4 Stationen und höchstens 60 Minuten mit, warum PoPT auf
   deren Verbindungen etwas tut (T1, N2, REJ, Wiederholungen, Fenster ...), nach data/logs/station_debug.log;
