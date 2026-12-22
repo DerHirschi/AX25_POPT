@@ -341,15 +341,30 @@ class PeerParamsStore:
     Not for the port thread: the core collects per link and writes bundled (spec 5).
     """
 
-    def __init__(self, db):
+    def __init__(self, db, max_rows=None):
+        """ max_rows: limit of the table (setting peer_params_max, DEV-Config), an int or a function that
+            returns it (read at every write, so a changed setting counts at once); None or not a number >= 1
+            -> the DB default (5000) """
         self._db = db
+        self._max_rows = max_rows
 
-    def _call(self, name, *args):
+    def max_rows(self):
+        value = self._max_rows
+        if callable(value):
+            try:
+                value = value()
+            except Exception as ex:     # noqa: a broken setting must not stop the write
+                logger.warning(f'peer_params: peer_params_max not readable: {ex!r}')
+                return None
+        value = _int(value)
+        return value if value is not None and value >= 1 else None
+
+    def _call(self, name, *args, **kwargs):
         fnc = getattr(self._db, name, None)
         if fnc is None:
             return None
         try:
-            return fnc(*args)
+            return fnc(*args, **kwargs)
         except Exception as ex:     # noqa: a DB error must not reach the link or the GUI
             logger.warning(f'peer_params: {name}: {ex}')
             return None
@@ -377,6 +392,8 @@ class PeerParamsStore:
         link_rec = normalize(link_rec)
         if link_rec is None:
             return None
+        limit = self.max_rows()
+        kw = {} if limit is None else {'max_rows': limit}
         if callable(getattr(self._db, 'peer_params_update', None)):
             done = []
 
@@ -386,11 +403,12 @@ class PeerParamsStore:
                     old = None
                 done.append(merge_records(old, link_rec))
                 return record_to_row(done[-1])
-            if self._call('peer_params_update', link_rec['call'], link_rec['port'], _merge) is None or not done:
+            if self._call('peer_params_update', link_rec['call'], link_rec['port'], _merge, **kw) is None \
+                    or not done:
                 return None
             return done[-1]
         merged = merge_records(self.get(link_rec['call'], link_rec['port']), link_rec)
-        if self._call('peer_params_put', [record_to_row(merged)]) is None:
+        if self._call('peer_params_put', [record_to_row(merged)], **kw) is None:
             return None
         return merged
 

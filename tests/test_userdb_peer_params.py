@@ -27,8 +27,9 @@ class FakeDB:
     def peer_params_get(self, call, port=None):
         return [dict(r) for (c, p), r in self.rows.items() if c == call and (port is None or p == port)]
 
-    def peer_params_put(self, rows):
+    def peer_params_put(self, rows, max_rows=None):
         self.puts += 1
+        self.max_rows = max_rows
         for r in rows:
             self.rows[(r['callsign'], r['port_id'])] = dict(r)
         return len(rows)
@@ -274,7 +275,8 @@ class FakeDBUpdate(FakeDB):
         self.lock = threading.Lock()
         self.updates = 0
 
-    def peer_params_update(self, call, port, fn):
+    def peer_params_update(self, call, port, fn, max_rows=None):
+        self.max_rows = max_rows
         with self.lock:
             old = self.rows.get((call, port))
             row = fn(dict(old) if old else None)
@@ -330,10 +332,36 @@ class TestPartsAndUpdate(unittest.TestCase):
 
     def test_update_db_error(self):
         class Broken(FakeDBUpdate):
-            def peer_params_update(self, call, port, fn):
+            def peer_params_update(self, call, port, fn, max_rows=None):
                 raise ValueError('too long')
         with _quiet():
             self.assertIsNone(pp.PeerParamsStore(Broken()).put_link(link_rec(t3=[(180, 0)])))
+
+
+class TestMaxRows(unittest.TestCase):
+    """ KOORDINATION>USERDB-23: setting peer_params_max is handed to the DB as max_rows """
+
+    def test_int_and_callable(self):
+        for db in (FakeDB(), FakeDBUpdate()):
+            pp.PeerParamsStore(db, max_rows=200).put_link(link_rec(t3=[(180, 0)]))
+            self.assertEqual(200, db.max_rows)
+            setting = {'peer_params_max': 300}
+            pp.PeerParamsStore(db, max_rows=lambda: setting['peer_params_max']).put_link(link_rec())
+            self.assertEqual(300, db.max_rows)
+
+    def test_none_or_bad_means_db_default(self):
+        for value in (None, 0, -5, 'x', lambda: None):
+            db = FakeDBUpdate()
+            db.max_rows = 'unset'
+            pp.PeerParamsStore(db, max_rows=value).put_link(link_rec())
+            self.assertIsNone(db.max_rows, value)       # no keyword: the DB default applies
+
+        def broken():
+            raise KeyError('peer_params_max')
+        db = FakeDBUpdate()
+        with _quiet():
+            self.assertIsNotNone(pp.PeerParamsStore(db, max_rows=broken).put_link(link_rec()))
+        self.assertIsNone(db.max_rows)
 
 
 class _quiet:
