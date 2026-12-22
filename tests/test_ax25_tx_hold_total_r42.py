@@ -10,6 +10,7 @@ import logging
 import unittest
 
 from ax25.ax25_l3 import ax25Connection
+from cfg_tmpdir import TmpDataDirMixin
 from tests.test_ax25_fbb_live_2212 import _frame, setUpModule, tearDownModule  # noqa: F401
 from tests.test_ax25_tx_confirm_r41 import Base
 
@@ -103,6 +104,21 @@ class TestParameter(unittest.TestCase):
         keys = [entry.get('path') for entry in schema.ENTRIES]
         self.assertIn('port_cfgs.*.parm_T1_hold_total', keys)
 
+
+class TestOldConfig(TmpDataDirMixin, unittest.TestCase):
+    """ a port saved before R42 (without the key) gets the factory value on load; a set value stays """
+
+    def test_load_fills_the_factory_value(self):
+        from cfg.default_config import getNew_port_cfg
+        from cfg.popt_config import Main_CFG
+        old = {k: v for k, v in getNew_port_cfg().items() if k != 'parm_T1_hold_total'}
+        old.update(parm_PortNr=0, parm_PortName='P0', parm_PortTyp='AXIP', parm_PortParm=('203.0.113.7', 10093))
+        cfg = Main_CFG()
+        cfg._config['port_cfgs'] = {0: dict(old), 1: dict(old, parm_PortNr=1, parm_T1_hold_total=900)}
+        cfg._update_old_PORT_CFGs()
+        self.assertEqual(cfg._config['port_cfgs'][0]['parm_T1_hold_total'], 300)
+        self.assertEqual(cfg._config['port_cfgs'][1]['parm_T1_hold_total'], 900)
+        self.assertEqual(ax25Connection.t1_hold_total_s(cfg._config['port_cfgs'][0]), 300.0)
 
 if __name__ == '__main__':
     unittest.main()
