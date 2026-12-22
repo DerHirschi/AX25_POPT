@@ -125,11 +125,13 @@ class UserDBFeedTest(unittest.TestCase):
         import UserDB.UserDBmain as udb
         res = DetectResult('bpq', '6.0.25', 9, ('ident',))
         with mock.patch.object(prof, 'FEED', prof.ProfileFeed()) as feed:
-            udb.USER_DB.note_profile_seen('MD7XYZ', res)                               # inventory off
+            udb.USER_DB.note_profile_seen('MD7XYZ', res, own_conn=True)                # inventory off
             self.assertEqual(feed.take(), [])
             feed.active = True
-            udb.USER_DB.note_profile_seen('MD7XYZ', res)
-            udb.USER_DB.note_profile_seen('MD7XYZ', DetectResult('no/id', '', 0, ()))
+            udb.USER_DB.note_profile_seen('MD7XYZ', res)                               # incoming: never
+            udb.USER_DB.note_profile_seen('MD7XYZ', res, own_conn=1)                   # only True itself
+            udb.USER_DB.note_profile_seen('MD7XYZ', res, own_conn=True)
+            udb.USER_DB.note_profile_seen('MD7XYZ', DetectResult('no/id', '', 0, ()), own_conn=True)
             taken = feed.take()
         self.assertEqual([t[:3] for t in taken], [('MD7XYZ', 'bpq', '6.0.25')])
 

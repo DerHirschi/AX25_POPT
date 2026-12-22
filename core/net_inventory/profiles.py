@@ -3,8 +3,9 @@
 Released by the coordination (R40) under these conditions, all kept here:
   * only catalogue values: profile id, software family, version, prompt style, login style (no banner text, no SID
     line, no command list);
-  * only from own connections: the one feeder is UserDB.note_profile_seen, which the CLI calls for the
-    connections PoPT itself makes (sketch SYSTEMPROFILE section 11.8); nothing asks a station only for the inventory;
+  * only from own connections: the one feeder is UserDB.note_profile_seen(..., own_conn=True), set only by the
+    caller that built the connection (sketch SYSTEMPROFILE 11.8; incoming ones never feed, SECURITY>USERDB-5);
+    nothing asks a station only for the inventory;
   * the inventory switch: the feed takes nothing until a running NetInventory switches it on (runtime);
   * purge like net_station (DEV-DB, last_seen);
   * software_change only after confirm_n 2: a differing observation becomes a candidate, two equal ones replace;
