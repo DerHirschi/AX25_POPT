@@ -44,7 +44,7 @@ def confirm_no_login(parent, rights, tr=None, get_text=None, ask=None) -> bool:
     try:
         return ask(tr('rights_no_login_write_title'),
                    tr('rights_no_login_write_ask').format(names), parent=parent, icon='warning') is True
-    except Exception:
+    except Exception:   # no dialog possible (window gone, no display): fail closed, the right stays out
         return False
 
 
