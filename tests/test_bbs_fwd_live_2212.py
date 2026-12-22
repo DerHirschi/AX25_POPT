@@ -103,6 +103,40 @@ class TestB1CalledPartnerHasNothing(Base):
         self.assertEqual(conn.events, events)
 
 
+class TestB1PassiveThroughTheBox(Base):
+    """ The real way of the passive side (DEV-Koordination: MD1AAA is called, sends SID and prompt): the BOX CLI
+        gets the partner's frame '[SID]\\rFF\\r' in one piece (the BOX does not split frames into lines, only
+        the NODE does, PRIO 25) and starts the forward; init_fwd_conn hands the frame over as rx_buf_last_data.
+        Nothing goes to the user BBS, and the session answers FQ before the DISC. """
+
+    def test_sid_and_ff_from_the_box(self):
+        from test_bbs_peer_by_sid import _box
+        box = Box('MD1BBB')
+        c, cli_sent = _box(call='MD1BBB', partner=True)
+        c._s0()
+        cli_sent.clear()
+        link_conn = events_link('MD1BBB')
+        frame = f'{SID_POPT_OLD}\rFF\r'.encode()
+        sessions = []
+
+        def fwd_start():
+            fwd = BBSConnection(box.bbs, link_conn, tx=False)
+            fwd.connection_rx(bytes(c._connection.rx_buf_last_data))       # as bbs_main.init_fwd_conn
+            c._connection.bbs_connection = fwd
+            link_conn.bbs_connection = fwd
+            sessions.append(fwd)
+            return True
+        c._connection.bbsFwd_start.side_effect = fwd_start
+        c._connection.rx_buf_last_data = bytearray(frame)
+        c.cli_exec(frame)
+        self.assertEqual(len(sessions), 1, 'one forward session')
+        self.assertEqual(b''.join(cli_sent), b'', 'the BOX CLI answers nothing (no prompt, no error)')
+        fwd = sessions[0]
+        self.feed(fwd, b'')
+        self.assert_fq_then_disc(link_conn)
+        self.assertEqual(box.errors(), 0)
+
+
 class TestB2SilentPartner(Base):
 
     def _time_out(self, fwd):
