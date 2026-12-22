@@ -10,9 +10,6 @@ Neu:
   läuft ab jetzt weiter wie nach einem Start (WARNING im Log). Vorher gingen alle Baken auf einmal raus, ein Plan
   mit Stundenfenster sogar zweimal. Grenze: Linux zählt den Ruhezustand nicht mit. Ein Ruhezustand über 10 min gilt
   deshalb auch als Sprung, die Termine darin laufen danach nicht nach.
-- Planer: Springt die Uhr zurück, laufen die Aufgaben weiter. Vorher lief bis zum Erreichen der alten Uhrzeit keine
-  geplante Aufgabe, bei 1 h Sprung also eine Stunde lang nichts. Ein Termin, der kurz vor dem Rücksprung schon lief,
-  läuft nicht ein zweites Mal.
 - Planer: Ein Lauf, der sich um mehr als ein Intervall verspätet, zählt das nächste Intervall ab jetzt. Vorher kam
   der nächste Lauf schon eine Minute später.
 - Forward-Verbindungsskript: Wartezeit und Zeitlimit hängen nicht mehr an der Uhrzeit. Ein Uhrsprung beendet ein
@@ -37,20 +34,16 @@ Neu:
 - Security: neue Ereignisart "MCast-Mitglied über Ratenlimit" (ohne Regel, nur Beleg).
 - Security: verschwindet der Datenordner im Betrieb, legt das Sicherheitssystem ihn nicht neu an; Sperren, Hinweise, Fernsperre und Audit werden dann nicht gespeichert (Fehler im Log), statt in einem halben neuen data/ zu landen.
 - Security > Lage: the lists 'latest changes' and 'recent events' keep three rows at 1280x720 with 10 % wider fonts also in the themes clam, alt and classic (watch strip 88 px, to-do list 4 rows; GUI-2>SECURITY-16)
-- Ohne GUI: `--web sys|bbs on|off` nimmt jetzt auch `--web-host ADRESSE` und `--web-tls ZERTIFIKAT,SCHLÜSSEL`
-  (oder `--web-tls off`). Gespeichert wird nur, wenn die Weboberfläche damit starten könnte (z. B. außerhalb von
-  127.0.0.1 nur mit TLS); sonst bleibt alles, wie es war. Das System-Web läuft vorerst nur auf diesem Rechner:
-  dort geht nur eine Loopback-Adresse und kein TLS. Ist die Schlüsseldatei für andere lesbar, kommt ein Hinweis.
 - Ohne GUI: NET/ROM-Knoten an der Konsole. `--node on|off` (mit `--node-call` und `--node-alias`) schaltet den
   Knoten, `--node-link add CALL,PORT[,TYP[,HOST,UDP-PORT]]` und `--node-link del CALL,PORT` pflegen die
   Nachbar-Links (Typ N, N+, N-, I, F; bei N- feste Qualität mit `--node-qual 10-255`). Mit `--dry-run` zeigt
   PoPT nur, was sich ändern würde. Ein Link auf einen eigenen Call wird abgelehnt. Ein Konfig-Import schaltet
   den Knoten nie ein. Die Änderung gilt mit dem nächsten Start, PoPT muss dafür gestoppt sein.
-- NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
+- CLI: "B" meldet wieder ab (BYE) – am Knoten wie bei TNN und BPQ, in der Box und im MCAST wie bei FBB/BCM.
+  Am Knoten kam zuletzt die Liste "BYE BWSTAT BELL ?". Hilfe: HELP BYE, HELP ABBREV.
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
   Verbindung, sonst wie bisher (BPQ). Die Erkennung erscheint im UserDB-Fenster unter "Erkannt".
-- Hilfe: In der Mailbox reicht B für BYE (HELP BYE, HELP ABBREV).
 - Routen-Audit: Bei sehr vielen Stationen (Zehntausende Wege) hing das Fenster minutenlang. Die Tabelle zeigt jetzt die
   neuesten 2000 Wege, die Statuszeile sagt das; Suche oder Port grenzen ein, der Export enthält weiter alle Wege.
 - Routen-Audit: Ein Klick auf einen Weg zeigt das Detail bei sehr vielen Stationen schneller (es wird nur noch die
@@ -90,16 +83,14 @@ Neu:
 - Routing/IP: PoPT setzt IP-Fragmente an die eigene Adresse wieder zusammen; ein Ping über 256 Byte wird jetzt
   beantwortet. Fehlt nach 30 s (einstellbar) noch ein Teil, wird das Datagramm verworfen. Vorher bekam jedes
   Fragment ein falsches ICMP „protocol unreachable“.
-- Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
-  (ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
+- Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Häkchen „Auto-Login: altes PoPT-Prompt (2.127.11)
+  erlauben“ (User-DB-Fenster, Reiter Login, nur mit Auto-Login; ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
   beantwortet genau ein altes Prompt "Enter password chars>" in den nächsten 30 Sekunden. Nur bei direkter
   Verbindung zu genau diesem Rufzeichen, nicht nach einem Rufzeichenwechsel und nicht, wenn schon getippt wurde.
   Klappt es nicht, steht ein Hinweis im Monitor.
-- Benachrichtigungen: Neue Kategorie „Datenbank verloren“ (ab Werk an). Sie meldet, wenn SQLite oder MySQL im
-  Betrieb nicht mehr nutzbar ist; Wiederholungen je Datenbank werden wie bei „Port läuft nicht“ zusammengefasst.
 - Statistik: Läuft PoPT ohne Datenbank (nicht erreichbar, ausgefallen oder MySQL-Treiber fehlt), zeigt die
   Übersicht das jetzt als Kachel „DB-Status“ mit Ereignis. Dazu kommt, wie viele alte Einträge des Verbindungsverlaufs
-  deshalb verworfen wurden. Notify meldet es einmal (Kategorie „Datenbank-Problem“).
+  deshalb verworfen wurden. Notify meldet es einmal (Kategorie „Datenbank“, ab Werk an).
 - Ohne GUI eine NODE- oder BOX-Station anlegen: "--setup --cli NODE|BOX|SYSOP" bestimmt die CLI der ersten Station
   (ohne Angabe wie bisher SYSOP). Neues Konsolenwerkzeug "--add-station CALL --cli NODE|BOX|SYSOP [--name N]
   [--port ID[,ID]] [--dry-run]" legt eine weitere Station an und hängt sie an vorhandene Ports. Eine vorhandene
@@ -108,8 +99,11 @@ Neu:
   (SSID-genau wie im Rechte-Reiter). Erlaubt sind die Stufen ab Werk und eigene Stufen aus dem Rechte-Reiter, die
   Liste zeigt `--help`. Jede Änderung steht mit alter und neuer Stufe im Sicherheits-Audit. Nur lokal, PoPT
   vorher beenden.
-- Ohne GUI: Neues Konsolenwerkzeug `--web sys|bbs on|off [--web-port N]` schaltet System-Web oder BBS-Web ein oder
-  aus, auf Wunsch mit eigenem Port. Wirkt beim nächsten Start. Nur lokal, PoPT vorher beenden.
+- Ohne GUI: Neues Konsolenwerkzeug `--web sys|bbs on|off [--web-port N] [--web-host ADRESSE]
+  [--web-tls ZERTIFIKAT,SCHLÜSSEL|off]` schaltet System-Web oder BBS-Web ein oder aus. Gespeichert wird nur, wenn die
+  Weboberfläche damit starten könnte (z. B. außerhalb von 127.0.0.1 nur mit TLS); sonst bleibt alles, wie es war.
+  Das System-Web läuft vorerst nur auf diesem Rechner: dort geht nur eine Loopback-Adresse und kein TLS. Ist die
+  Schlüsseldatei für andere lesbar, kommt ein Hinweis. Wirkt beim nächsten Start. Nur lokal, PoPT vorher beenden.
 - Konsolenwerkzeuge: Zusatzoptionen ohne ihr Werkzeug (etwa `--clear`, `--role`, `--yes`, `--port`, `--dry-run`,
   `--sections`) und mehrere Werkzeuge in einem Aufruf brechen jetzt mit Hinweis und Rückgabecode 2 ab. Vorher
   startete PoPT normal bzw. lief nur das erste Werkzeug. `--dry-run` bei einem Werkzeug ohne Probelauf (etwa
@@ -121,13 +115,11 @@ Neu:
   Das Programm kommt aus PATH oder von `--dw-exe`. `--dw-autostart` startet es mit PoPT; ohne den Schalter startet
   Dire Wolf nicht von selbst (dann nur von Hand oder per Fernstart). Weil PoPT damit ein Programm starten kann,
   fragt das Werkzeug vorher nach (ohne Terminal nur mit `--yes`; `--yes` überspringt nur die Frage, keine Prüfung).
-  Jede Änderung steht mit dem vollen Pfad des Programms im Audit. Wirkt beim
-  nächsten Start.
-- Ohne GUI: `--extproc` kennt vier weitere Optionen. `--dw-modem 300|1200|2400|4800|9600` (ab Werk 1200),
-  `--dw-ptt-invert` (invertierte PTT-Leitung, nur mit seriell oder GPIO), `--dw-dcd PIN|off` (DCD-LED an einem
-  GPIO-Pin, nur Linux) und `--dw-restart on|off` (Neustart nach Absturz, ab Werk an; geht auch mit `--dw-conf`).
-  Die Rückfrage zeigt Modem, PTT, DCD und Neustart; das Audit nennt jetzt auch den Neustart. Modem, Invertierung
-  und DCD gehen nur ohne `--dw-conf`.
+  Weitere Optionen: `--dw-modem 300|1200|2400|4800|9600` (ab Werk 1200), `--dw-ptt-invert` (nur mit seriell oder
+  GPIO), `--dw-dcd PIN|off` (DCD-LED an einem GPIO-Pin, nur Linux) und `--dw-restart on|off` (Neustart nach
+  Absturz, ab Werk an; geht auch mit `--dw-conf`). Modem, Invertierung und DCD gehen nur ohne `--dw-conf`. Die
+  Rückfrage zeigt Modem, PTT, DCD und Neustart. Jede Änderung steht mit dem vollen Pfad des Programms und dem
+  Neustart im Audit. Wirkt beim nächsten Start.
 - Port-Assistent: Für ein von PoPT gestartetes Dire Wolf fragt er jetzt auch das Modem (300 bis 9600 Bd, ab Werk
   1200). Bisher war es immer 1200 Bd und ließ sich erst danach in den Port-Einstellungen ändern.
 - Dire Wolf unter Windows und macOS: Als Soundkarte gehen jetzt auch zwei Geräte (Empfang und Senden, z. B. „1 3“).
@@ -146,13 +138,9 @@ Neu:
 - User-DB-Übersicht: neues Filterfeld (Call, Name, QTH, Locator, filtert beim Tippen). Die Karte zeigt höchstens
   1000 Stationen, die zuletzt verbundenen zuerst (im Fenster einstellbar), und sagt „n von m gezeigt“, wenn sie
   kürzt. Mit sehr vielen Einträgen öffnen und reagieren User-DB- und MH-Fenster deutlich schneller.
-- User-DB-Fenster, Reiter Login: neues Häkchen „Auto-Login: altes PoPT-Prompt (2.127.11) erlauben“ je Station,
-  nur aktiv mit Auto-Login.
 - CLI wie TNN für unbekannte Stationen (Stufe guest): TIME, STAT, TALK, CQ und BEACON gehen jetzt auch für Gäste,
-  bestehende Konfigurationen bekommen sie einmalig dazu (vom Sysop entfernte Befehle bleiben entfernt). "S" ist
-  STAT und öffnet nie mehr den SYS-Login; SYS geht ab SY.
+  bestehende Konfigurationen bekommen sie einmalig dazu (vom Sysop entfernte Befehle bleiben entfernt).
   Telnet-Gäste ohne Passwort bekommen davon nur TIME und STAT (TALK, CQ und BEACON nicht).
-- CLI: In der Box (und MCAST) beendet "B" wieder die Verbindung wie bei FBB/BCM; nur der Knoten verlangt "BY".
 - Sicherheit (für Entwickler): audit_offline schreibt einen Audit-Eintrag auch ohne laufendes PoPT, gedacht für
   Konsolen-Werkzeuge wie das Setzen eines Passworts ohne GUI. Format und Datei sind dieselben wie beim laufenden
   System, nur für den Besitzer lesbar.
@@ -191,10 +179,11 @@ Neu:
 - System-Web: Eine Sitzung, die vor dem Einschalten der Fernsteuerungssperre offen war, endet sofort und gilt
   auch nach dem Entsperren nicht mehr; neu anmelden. Bisher bekam sie während der Sperre nur 403 und war danach
   wieder gültig.
-- BBS, ACHTUNG beim Update: „Ausgehende Verbindungen erlauben“ ist jetzt der Hauptschalter für den Forward. Das
-  Update schaltet ihn NICHT ein. Ist er aus und gibt es Forward-Partner, ruft PoPT keinen Partner an. Dann kommen
-  ein Hinweis im Monitor und eine Warnung im Log; der Schalter ist in den BBS-Einstellungen. Neue Installationen
-  haben ihn ab Werk an.
+- BBS, ACHTUNG beim Update: Der Schalter „Ausgehende Forward-Verbindungen“ (BBS-Einstellungen › Allgemein) ist
+  jetzt der Hauptschalter für automatische Anrufe (Warteschlange, Zeitplan, MAIL-Bake); bisher hatte er keine
+  Wirkung. Das Update schaltet ihn NICHT ein. Ist er aus und gibt es Forward-Partner, ruft PoPT keinen Partner an;
+  dann kommen ein Hinweis im Monitor und eine Warnung im Log. Partner, die selbst anrufen, bedient die BBS weiter,
+  und „FWD jetzt“ geht weiter. Neue Installationen haben ihn ab Werk an.
 - Konsole: `PoPT.py --import-cfg DATEI --local` übernimmt aus der Datei auch die lokalen Felder, die ein normaler
   Import nie setzt (Web-Listener, externe Programme mit Autostart, Schutzschicht, Pipes, Pfade). Das geht nur an
   einem Terminal: Jedes Feld wird mit alt -> neu gezeigt (Geheimnisse maskiert), dazu Warnungen (Listener nach
@@ -231,12 +220,12 @@ Neu:
   Aufräumen alter Minutenwerte).
 - Statistik: Die Kanalbelegung zeigt eine Lücke statt 0 %, wenn PoPT in der Zeit nicht lief (Laufzeit wird jetzt
   in der Datenbank mitgeschrieben).
-- Port-Statistik: Der Schreib-Thread für die Minutenzeilen endet nach kurzem Leerlauf und startet bei Bedarf neu.
 - Statistik: Eigenes Senden wird je Port und Minute erfasst (Tabelle „Eigenes Senden je Funkport“ mit TX-Anteil am
   Kanal, für den Monatsbericht). Die Werte stehen bereit, sobald die Datenbank die TX-Tabelle hat.
 - APRS-Statistik: neuer Zähler „Nicht gesendet“ für eigene Nachrichten, die nie rausgingen.
 - Port-Statistik: Die Minutenwerte schreibt jetzt ein eigener Thread in die Datenbank. Zur vollen Minute hielt das
-  Schreiben bisher den Kern bis zu 1,5 s auf (Meldung „Core-Tasker: overload … _mh_task“).
+  Schreiben bisher den Kern bis zu 1,5 s auf (Meldung „Core-Tasker: overload … _mh_task“). Der Thread endet nach
+  kurzem Leerlauf und startet bei Bedarf neu.
 - Statistik: Tage der Zeitumstellung werden richtig gezählt (im März doppelte Werte um 3 Uhr, im Oktober fehlte die
   wiederholte Stunde); „24h“ sind auch an diesen Tagen 24 Stunden. Nach einem Neustart zeigen APRS, BBS, Logs usw.
   wieder Stundenwerte statt ein, zwei Tagesbalken.
@@ -247,23 +236,19 @@ Neu:
   ersten ganzen Tag nach dem Update.
 - Sicherheit: Automatische Sperren erreichen jetzt die Benachrichtigungen (vorher kam keine an). Fällt die
   DNS-Auflösung eines DynDNS-Partners kurz aus, bleibt seine letzte bekannte Adresse auf der Schutzliste.
-- Sicherheit: Neuer Kern für den Schalter „Fernsteuerung für alle Verbindungen sperren“ (der Schalter selbst
-  kommt in die Gruppe „Dienste“). Solange er an ist, bekommt keine eingehende Verbindung Sysop-Rechte: kein
+- Sicherheit: Neuer Kern für den Schalter „Fernsteuerung für alle Verbindungen sperren“ (der Schalter steht im
+  Hauptfenster, Reiter Global, Gruppe Betrieb). Solange er an ist, bekommt keine eingehende Verbindung Sysop-Rechte: kein
   SYS-Login in der CLI (ein laufender endet sofort), keine Sysop-Rechte über die Rechteverwaltung, kein PRP-Login,
   kein PRP-Admin und kein Sysop-Login in SYS-Web. Die lokale Bedienung am eigenen Rechner und die normale Nutzung der Station bleiben. Der
   Zustand bleibt über einen Neustart erhalten; ist die Datei data/security/remote_lock.json beschädigt, gilt die
   Sperre als an.
-- Weiter-Connect über einen Knoten: „reconnected to“ zählt nur noch nach einem eigenen Verlassen-Befehl (B, BYE,
-  Q, QUIT, D …, innerhalb von 3 Minuten) und schaltet nur zur Station direkt davor zurück, und zwar auf das
-  gespeicherte Rufzeichen, nicht auf das aus der Zeile. Beendet die Gegenstation selbst, bleibt das Rufzeichen
-  stehen. Nach einem Wechsel des Rufzeichens durch eine Zeile des Knotens gibt es nie einen automatischen
 - Weiter-Connect über einen Knoten: „reconnected to“ schaltet nur noch auf eine Station zurück, über die die
   Verbindung wirklich gelaufen ist (auch mehrere Stufen zurück, auch wenn die Gegenstation selbst beendet hat),
   und zwar auf das gespeicherte Rufzeichen samt Alias, nicht auf das aus der Zeile. Ein Rufzeichen, über das die
-  Verbindung nie lief, wird nie übernommen; nach dem Rücksprung gilt es als unbewiesen. Nach einem Wechsel des Rufzeichens durch eine Zeile des Knotens gibt es nie einen automatischen
-  SYS-Login. Erkannt werden nur noch echte Zeilenanfänge (keine
-  Monitor-Ausgabe, kein Text, der über Rahmengrenzen zusammengesetzt ist). Chat-Zeilen wie „c ok“ gelten nicht
-  mehr als Connect-Befehl.
+  Verbindung nie lief, wird nie übernommen; nach dem Rücksprung gilt es als unbewiesen. Nach einem Wechsel des
+  Rufzeichens durch eine Zeile des Knotens gibt es nie einen automatischen SYS-Login. Erkannt werden nur noch echte
+  Zeilenanfänge (keine Monitor-Ausgabe, kein Text, der über Rahmengrenzen zusammengesetzt ist). Chat-Zeilen wie „c ok“ gelten
+  nicht mehr als Connect-Befehl.
 - Monatsbericht: Neue Zeile „Stationen gehört“ (Funkports, nur die Zahl) im Abschnitt Connects und Schlüssel
   heard= im Maschinenblock. Kann die Statistik den Monat nicht abdecken, steht dort „keine Daten“ (nie 0), und
   der Schlüssel fehlt.
@@ -281,7 +266,9 @@ Neu:
 - Planer: Das Planer-Fenster hat einen Knopf „Optionen …“. Dort lassen sich einschalten: das Feld „Nächstes“ in der
   Statusleiste, übersprungene Läufe im Verlauf, der Verlauf über einen Neustart (Datei, mit Größe) und das Ausführen
   von Connect- und Befehlseinträgen. Das ging bisher nur per Import oder gar nicht. Ab Werk bleibt alles wie bisher;
-  die Optionen gelten sofort und lassen sich nur hier schalten, nie aus der Ferne.
+  die Optionen gelten sofort und lassen sich nur hier schalten, nie aus der Ferne. Das Feld „Nächstes“ zeigt die
+  nächste geplante Aktion (z. B. „Nächstes: Bake MD1XXX in 4 min“), den vollen Text im Tooltip; ein Klick öffnet
+  den Planer an diesem Eintrag.
 - Baken, ACHTUNG, geändertes Verhalten: Der Schalter „Bake“ im Hauptfenster schaltet jetzt auch die APRS-Baken
   (ein Schalter für alle eigenen Baken). Ist er aus, sendet auch keine APRS-Bake mehr; im Planer steht dann
   „Bakenschalter aus“. Ab Werk ist der Schalter an.
@@ -297,7 +284,7 @@ Neu:
   Benutzer lesbar.
 - Node-CLI, ACHTUNG, Kurzbefehle wie bei TNN geändert:
   - T ist jetzt TALK, für alle. Das Telnet-Log (TNLOG) erreicht der Sysop jetzt mit TN statt mit T.
-  - S ist jetzt der neue Befehl STAT mit den TNN-Buchstaben: S P = PSTAT, S E = CSTAT, S L = BWSTAT,
+  - S ist jetzt der neue Befehl STAT (öffnet nie mehr den SYS-Login) mit den TNN-Buchstaben: S P = PSTAT, S E = CSTAT, S L = BWSTAT,
     S I = IPSTAT. Es gelten die Rechte des jeweiligen Befehls. SYS, SEC und SCHED gehen mit SY, SE und SC.
     In der BBS bleibt S das Senden einer Mail.
 - MH filtert jetzt wie bei TNN: MH MD2* zeigt nur Calls, die so anfangen, MH MD2ABC genau diesen Call.
@@ -305,22 +292,19 @@ Neu:
 - Node-CLI: neuer Befehl CQ [Text]. Er sendet einmal „CQ de <Call des Nutzers>: <Text>“ als UI-Frame an CQ,
   auf dem Port, über den der Nutzer verbunden ist; Absender ist der Knoten-Call. Höchstens 79 einfache Zeichen,
   ein CQ je Call in 5 Minuten, 6 je Stunde für den ganzen Knoten. Nur über eine direkte Funkverbindung, nie
-  für Telnet-Gäste ohne Login. Hilfe de/en.
+  für Telnet-Gäste ohne Login. Hilfe in allen Sprachen.
 - CLI, ACHTUNG, Kurzform geändert: BE ist jetzt BEACON wie bei TNN, die Klingel (BELL) erreicht man mit BEL.
 - CLI-Befehl BEACON wie bei TNN: BEACON zeigt allen die Baken (Port, Ziel, Digis, Intervall, an/aus, Text;
   Datei- und MH-Baken ohne Dateinamen), BEACON <Nr> eine Bake ganz. Nach SYS oder mit dem neuen Recht
   beacon_sysop (ab Werk niemand, nur mit bewiesenem Call): BEACON <Port> <Min> <Ziel> [via …] legt eine
   Text-Bake an und fragt dann nach dem Text, BEACON <Nr> TEXT|ON|OFF ändert, BEACON <Nr> DEL löscht (mit
-  Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
+  Rückfrage, nur die angezeigte Bake). Absender ist das Stationsrufzeichen des Ports; Rufzeichen nur in ASCII.
+  Jede Änderung steht im Log. Hilfe in allen Sprachen.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
-  und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
-- CLI SCHED zeigt in der ersten Zeile, wenn der ganze Planer angehalten ist. SCHED PAUSE (Recht sched_admin)
-  hält das Senden des Planers an, SCHED RESUME lässt ihn weiterlaufen; beides steht im Sicherheits-Audit.
-- CLI wie TNN: CON ist CONNECT (CONV ab 4 Buchstaben). BYE gilt erst ab BY, ein einzelnes B trennt nicht mehr
-  (häufiger Tippfehler bei BE...). Der Node antwortet auf einen unbekannten Befehl mit „Ungültiger Befehl.
+  und je Port lassen sich über die CLI höchstens 3 Baken anlegen; ON schaltet keine Bake unter 10 Minuten ein.
+  Mit beacon_sysop ohne SYS lassen sich nur die Baken aus der CLI ändern, die der GUI nicht. Die GUI bleibt frei.
+- CLI wie TNN: CON ist CONNECT (CONV ab 4 Buchstaben). Der Node antwortet auf einen unbekannten Befehl mit „Ungültiger Befehl.
   Versuche HELP.“ wie TNN; eine eigene Datei <Call>.utx geht weiter vor.
-- CLI DXMODE AUTO ON/OFF (Sysop): schaltet den Autostart des DX-Modus bei einem DX-Alarm ein oder aus.
-  DXMODE AUTO dx,new,... wählt die Alarmgründe, DXMODE zeigt den Stand mit an. Braucht den Kern ab B8.
 - CLI wie TNN: Mehrere Leerzeichen oder ein Tab zwischen den Wörtern zählen als ein Trenner (C  MD3XYZ ging
   vorher nicht). U MD2ABC-0 findet MD2ABC, eine Portnummer im Text zählt nicht mehr als Rufzeichen, und
   bei ausgehenden Verbindungen zeigt U + als Dst die gerufene Station statt des eigenen Rufzeichens.
@@ -331,10 +315,7 @@ Neu:
   ARP zum Rufzeichen eines NETROM-Eintrags, und bei IPROUTE fiel es still weg. KERNEL gilt nur noch als ganzes
   Wort. Ein Alias CONVE oder CONVER wird abgewiesen, das ist CONVERS. Die Hilfe zu Abkürzungen sagt, wo C
   CONNECT ist.
-- CLI BEACON (Sicherheit): Rufzeichen nur noch in ASCII; vorher ließ sich z. B. MD1ÄB eintragen, und die
-  Bake brach bei jedem Senden ab. Mit beacon_sysop ohne SYS lassen sich nur die Baken aus der CLI ändern, die
-  der GUI nicht mehr. ON schaltet keine Bake unter 10 Minuten ein. DEL J löscht nur die Bake, die bei DEL
-  angezeigt wurde. CQ geht nicht mehr über Telnet- oder interne Ports, PIPE zeigt in Fehlern keine
+- CLI (Sicherheit): CQ geht nicht mehr über Telnet- oder interne Ports, PIPE zeigt in Fehlern keine
   Gerätepfade mehr, und $lastConnDate/$lastConnTime in Baken schreiben kein Fehlerlog mehr.
 - CLI MH und LMH: Eine Zahl ist ein Port, wenn es einen Port mit dieser Nummer gibt (vorher: wenn sie kleiner
   als die Anzahl der Ports war; bei Ports 0, 1, 5 zeigte MH 5 nicht Port 5).
@@ -345,9 +326,10 @@ Neu:
   Digis mit diesem Knoten, Digis auch mit Komma getrennt, der Port auch per Namen. Ein Rufzeichen wie MD3-XY-1
   bringt die CLI nicht mehr zum Absturz, und Umlaute im Rufzeichen werden abgelehnt.
 - CLI-Befehl DXMODE (Sysop): DXMODE zeigt, ob der DX-Modus an ist, auf welchen Ports, seit wann und wie lange
-  noch. DXMODE ON [Port …] [nM] schaltet ihn ein (höchstens n Minuten), DXMODE OFF aus. Hilfe de/en.
+  noch. DXMODE ON [Port …] [nM] schaltet ihn ein (höchstens n Minuten), DXMODE OFF aus. DXMODE AUTO ON/OFF
+  schaltet den Autostart bei einem DX-Alarm, DXMODE AUTO dx,new,… wählt die Alarmgründe. Hilfe in allen Sprachen.
 - CLI-Befehl PIPE (Sysop, nur lesen): Zustand aller Pipes mit Port, Art, Backend, Zustand, Bytes in beide
-  Richtungen, Ziel ohne volle Adresse und letztem Fehler. Hilfe de/en.
+  Richtungen, Ziel ohne volle Adresse und letztem Fehler. Hilfe in allen Sprachen.
 - Kennung {PoPT-...}: neues Flag C. PoPT kündigt damit an, dass es //COMP von dieser Station annimmt (nicht,
   wenn die Station in der User-DB auf comp_peer „aus“ steht oder COMP von außen global aus ist). Nie in der
   BBS-SID, nie vom MCast-Server. Die Kennung eines PoPT-Converse-Hosts ({PoPT-Conv-...}) wird jetzt richtig
@@ -384,8 +366,6 @@ Neu:
   Ctrl+Shift+M) erst wieder, wenn sich die Fenstergröße änderte. PoPT stößt das Neu-Zeichnen jetzt selbst an.
 - Behoben: Die Karte im APRS-Nachrichtenfenster startet ohne eigene APRS-Position beim eigenen Locator statt
   bei 0°/0° im Meer.
-- BBS-Einstellungen, Reiter Routing (Block A S2): Zeitfenster je Partner für Anruf, PN und Bulletins, je eine Zeile
-  mit 'Ändern …' (von/bis, Wochentage); Anzeige 'wartet auf Zeitfenster'.
 - BBS: Zeitfenster je Forward-Partner (Block A, Nutzerwunsch). Für jeden Partner gibt es drei Fenster im Format
   des Zeitplaners: von/bis (HH:MM, auch über Mitternacht) und Wochentage. Ab Werk heißt das „immer“, es ändert
   sich also nichts.
@@ -394,13 +374,9 @@ Neu:
     Wiederholpause aus. „FWD jetzt“ des Sysops geht immer.
   - PN- und Bulletin-Fenster: Außerhalb bietet PoPT diese Post nicht an, auch nicht, wenn der Partner selbst anruft.
     Die Post bleibt in der Warteschlange. Ein anrufender Partner wird immer bedient.
-  - Wartet Post länger als 24 h auf ein Fenster, steht eine Warnung im BBS-Log.
-  Eingabe im Reiter Routing folgt (DEV-GUI).
-- BBS, ACHTUNG, Bedienung geändert: Der Schalter „Ausgehende Forward-Verbindungen“ (Allgemein) wirkt jetzt als
-  Hauptschalter für automatische Anrufe (Warteschlange, Zeitplan, MAIL-Bake). Bisher hatte er keine Wirkung. Damit
-  bestehende Boxen nicht plötzlich verstummen, setzt ein einmaliges Update den gespeicherten Wert auf „an“; danach
-  gilt, was der Sysop einstellt. Ist er aus, bedient die BBS Partner, die selbst anrufen, weiter, und „FWD jetzt“
-  geht weiter.
+  - Wartet Post länger als 24 h auf ein Fenster, steht das rot im Routing-Reiter des Partners und im BBS-Log.
+  Eingabe: BBS-Einstellungen, Reiter Routing, je Fenster eine Zeile mit „Ändern …“ (von/bis, Wochentage); dort
+  steht auch „wartet auf Zeitfenster“.
 - Security-Fenster: Rechtsklick-Menüs in den Tabellen (Ereignisse dieser IP bzw. dieses Dienstes, Sperre dieser IP zeigen, Regel zu einem Ereignis zeigen, Rufzeichen in der User-DB öffnen); maskierte Adressen bekommen keine Adress-Aktion (PRIO 67).
 - Digipeater, ACHTUNG, Funkverhalten geändert: Steht das eigene Digi-Call zweimal direkt hintereinander im Pfad
   („via MD2DIG,MD2DIG“, so baut TheNetNode seine Wege), setzt PoPT das H-Bit auf beiden Einträgen und sendet das
@@ -431,8 +407,8 @@ Neu:
   gestartet/beendet“, kein neuer Schalter. Die Dauer zählt ab dem letzten Lebenszeichen des Laufzeit-Journals
   (alle 10 min), der echte Ausfall ist also bis zu 10 min kürzer. Das Journal data/notify_uptime.json hat dafür
   Version 2; alte Einträge lösen nie eine Meldung aus.
-- Routing, AutoRoute: Hauptschalter für das Autorouting (CLI ROUTING AUTO ON|OFF, Schalter im Hauptfenster folgt
-  mit DEV-GUI). Aus: keine Auto-Links auf allen Ports, bestehende Auto-Links werden entfernt (wie Port-Modus 0);
+- Routing, AutoRoute: Hauptschalter für das Autorouting (CLI ROUTING AUTO ON|OFF, Schalter „AutoRoute“ im
+  Hauptfenster, Reiter Global, Gruppe Station). Aus: keine Auto-Links auf allen Ports, bestehende Auto-Links werden entfernt (wie Port-Modus 0);
   die Port-Modi bleiben gespeichert und gelten nach dem Einschalten sofort wieder. Der Zustand bleibt über einen
   Neustart erhalten. Werk: ein (bestehende Konfigurationen ändern sich nicht).
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
@@ -486,9 +462,9 @@ Neu:
 - Planer: Alle geplanten Aussendungen lassen sich auf einmal anhalten (Notbremse). Während der Pause werden
   fällige Läufe übersprungen und im Verlauf als „Planer pausiert“ vermerkt, auch Auslösen von Hand oder aus der
   Ferne wird abgelehnt. Die Pause gilt bis zum Fortsetzen oder bis zum nächsten Start. Aus der Ferne lässt sie sich
-  über die CLI nach Sysop-Login pausieren und fortsetzen, über andere Wege (PRP, MQTT, Web) nur pausieren. Fortsetzen
+  über die CLI (SCHED PAUSE/RESUME, Recht sched_admin oder nach SYS) pausieren und fortsetzen, über andere Wege (PRP, MQTT, Web) nur pausieren. Fortsetzen
   hebt nur die Pause auf: einzeln ausgesetzte Einträge bleiben ausgesetzt, verpasste Läufe werden nicht nachgeholt.
-  Den Schalter in der Oberfläche liefert die GUI.
+  Schalter: Hauptfenster, Reiter Global, Gruppe „Ton · Pause“.
 - Baken, ACHTUNG, Funkverhalten geändert (nur neu angelegte Baken): Eine neue Bake geht als Command mit
   gesetztem Poll-Bit hinaus, wie bei TNN. Das gilt auch für Baken aus dem Baken-Assistenten und dem TNB-Import.
   Gespeicherte Baken bleiben, wie sie sind; umstellen lässt es sich je Bake unter Einstellungen › Baken
@@ -510,23 +486,23 @@ Neu:
   in eine leere Datenbank zurück und prüft sie danach; ein Fehler macht den Import ganz rückgängig. Derselbe Weg
   zieht von SQLite nach MySQL um und zurück (`--mode existing`). `check-mysql` prüft die Tabellen. Der Nachtjob
   sichert MySQL noch nicht selbst.
-- Planer (PRIO 69): Auf Wunsch zeigt die untere Statusleiste die nächste geplante Aktion, z. B. „Nächstes: Bake
-  MD1XXX in 4 min“. Der volle Text steht im Tooltip; ein Klick öffnet den Planer an diesem Eintrag. Ab Werk aus,
-  einschalten in den Planer-Einstellungen.
 - CLI-Befehl SCHED (Sysop): Die geplanten Aufgaben aus dem Planer-Fenster jetzt auch in der Node-CLI.
   SCHED zeigt die nächsten Termine, SCHED H den Verlauf, SCHED I einen Eintrag im Detail. SCHED T löst eine
   Aufgabe sofort aus (erst nach einer Rückfrage, weil das sendet), SCHED S setzt sie aus, SCHED R setzt sie
   fort. Lesen braucht das Recht sched_view, Auslösen und Aussetzen das Recht sched_admin und einen
   bewiesenen Call. Beide Rechte hat ab Werk niemand; nach dem SYS-Login geht alles. Hilfe in allen Sprachen.
+  SCHED zeigt in der ersten Zeile, wenn der ganze Planer angehalten ist; SCHED PAUSE (Recht sched_admin) hält
+  das Senden des Planers an, SCHED RESUME lässt ihn weiterlaufen; beides steht im Sicherheits-Audit.
   Sicherheit (Review DEV-Security): SCHED T löst nur aus, wenn der Planer eine Sendebremse hat; sonst lehnt es
   ab. Bremst sie, zeigt SCHED, wann es wieder geht. Befehls-Einträge (CMD) setzt nur der Sysop nach SYS aus
   oder fort. Ohne SYS zeigen H und I bei einem Programmfehler nur dessen Art, keine Adressen oder Pfade.
-- BBS-Einstellungen, Reiter Routing (PRIO 58d): Feld 'Bulletin-Gruppe' je Partner und Dialog 'Bulletin-Gruppen
-  bestätigen'; nur angehakte Gruppen wirken.
 - BBS: Bulletin-Gruppen für Forward-Partner (PRIO 58d), ab Werk aus. Je Partner lässt sich ein Gruppenname
   eintragen. Eine Gruppe wirkt erst, wenn der Sysop sie bestätigt hat und sie mindestens zwei Partner hat. Ein
   Bulletin geht dann nur an das schnellste Mitglied der Gruppe statt an alle. Steht schon ein Mitglied im Pfad,
-  bekommt keines das Bulletin. Der Import übernimmt Gruppen nie. Eingabe und Bestätigung in der Oberfläche folgen.
+  bekommt keines das Bulletin. Der Import übernimmt Gruppen nie. Eingabe: BBS-Einstellungen, Reiter Routing, Feld
+  „Bulletin-Gruppe“ je Partner und Dialog „Bulletin-Gruppen bestätigen“; nur angehakte Gruppen wirken. Fehlt einem
+  Mitglied 30 Tage lang ein Bulletin der anderen, bekommt der Sysop täglich geprüft eine PN (dieselbe erst nach
+  einer Woche wieder).
 - DX-Modus: Mit „Bei DX-Alarm starten“ startet er nur noch bei den gewählten Gründen des Stations-Alarms, ab Werk
   nur bei DX (große Entfernung). Eine neue, seltene oder wieder gehörte Station schaltet ihn ab Werk nicht mehr ein;
   wer das will, hakt den Grund an. Ein alter Stand mit eingeschalteter Automatik startet weiter bei DX.
@@ -678,12 +654,12 @@ Neu:
   Stationen (Connects, MH, Tracer), Netz (Routing, Schema, Monitor), Post (BBS, Box-Mail, PRP) und den Plot. Die
   zuletzt gewählten Reiter bleiben erhalten, auch die aus älteren Versionen.
 - Hauptfenster, Reiter Global: Schnellschalter in drei Gruppen. Betrieb: FWD aktiv (Weiterleiten der Box an/aus,
-  gespeichert; braucht die neue BBS-Schnittstelle, sonst ausgegraut), DX-Modus (ⓘ öffnet das DX-Fenster), Sperre
-  (eingehende Connects auf allen Ports abweisen), RX-Echo. Station: Baken, Tracer, Auto-Tracer, DX-Alarm. Ton /
-  Anzeige: Sound, Bell, Sprachausgabe (die Stimme im kleinen Menü daneben), Leisten (obere, untere, erweiterte
-  Statusleiste). Die Schalter folgen dem Zustand, auch wenn er im Menü, per CLI oder durch eine Regel geändert wird.
+  gespeichert), DX-Modus (ⓘ öffnet das DX-Fenster), Sperre (eingehende Connects auf allen Ports abweisen),
+  Fernsteuerung sperren. Station: Baken, Tracer, Auto-Tracer, DX-Alarm, AutoRoute. Ton · Pause: Sound, Bell,
+  Sprachausgabe (die Stimme im kleinen Menü daneben), Monitor anhalten, Planer pausieren. RX-Echo steht im Reiter
+  Kanal, die Statusleisten im Rechtsklick-Menü der Reiterzeile. Die Schalter folgen dem Zustand, auch wenn er im Menü, per CLI oder durch eine Regel geändert wird.
 - Hauptfenster: Die erweiterte obere Statusleiste (Pfeil ▸ mit den aufklappbaren Protokoll-Details) ist
-  abschaltbar – im Reiter Global („Erweiterte Leiste“) und unter Einstellungen › Allgemein in der Zeile der
+  abschaltbar – im Rechtsklick-Menü der Reiterzeile und unter Einstellungen › Allgemein in der Zeile der
   Statusleisten. Aus: die obere Leiste wie bisher. Die Einstellung wird gespeichert; ab Werk an, Details zu.
 - Hauptfenster, Kanalknöpfe: Eine kleine Marke rechts im Knopf zeigt die Kompression des Kanals (⇅● an, ⇅◐ eine
   Richtung, ⇅? wird ausgehandelt, ⇅! Fehler, blasses ⇅: aus, die Gegenstation könnte). Sichtbar, sobald die
@@ -1882,8 +1858,6 @@ Neu:
 - Konfiguration: Grundlage für eine übersichtliche Fern-Konfiguration. Einstellungen sind mit Klartext-Namen,
   Hilfe (deutsch/englisch), Einheit und Grenzen beschrieben (bisher Allgemein, GUI, MH-Alarm, MCast-Server,
   Datenbank, Web, Dateiübertragung); Eingaben werden danach geprüft, Passwörter nie angezeigt.
-- PRP: Das alte Fenster "Remote Monitor" (Menü Tools) ist entfernt. Der Remote-Monitor läuft im
-  PRP-Admin-Fenster, Tab "Monitor" (Text- und Listenansicht, Filter, Start/Stop).
 - Konfiguration: Datenbank-Art und Zugangsdaten stehen jetzt in der Konfiguration (Schlüssel
   db_cfg) statt fest im Code. Beim ersten Start werden die bisherigen Werte übernommen, PoPT
   startet also unverändert. Export-Bereich "Datenbank"; das Passwort wird nur mit der Option
@@ -2360,7 +2334,7 @@ Fixes:
   Grund, und PoPT läuft ohne diese Logdateien weiter. Sobald der Ordner wieder beschreibbar ist, wird geschrieben.
   Gehört der Ordner dem Nutzer, stellt PoPT die Rechte wie bisher selbst richtig.
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
-  Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
+  Benachrichtigung (Kategorie „Datenbank“) hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.
 - BBS-Forward: Ist „PN vor Bulletins“ aus, blieben Mails liegen, die beim Beenden von PoPT gerade gesendet
   wurden oder die der Partner mit „=“ (später) beantwortet hatte. Sie gehen jetzt beim nächsten Forward raus.
@@ -2377,8 +2351,6 @@ Fixes:
   Protokollarchiv geschrieben.
 - Nachrichtencenter: „Alle als gelesen markieren“ (Menü Bearbeiten) war abgeschaltet und tat nichts. Jetzt gilt
   es für den gezeigten Reiter. Im PMS-Reiter betrifft es nur die PNs an die eigenen Sysop-Rufzeichen.
-- BBS-Routing: Wartet Post länger als 24 h auf ihr Forward-Zeitfenster, steht das jetzt rot im Routing-Reiter
-  des Partners (vorher nur englisch im BBS-Log).
 - Ohne GUI: PoPT.py --set-password CALL --for web --role admin|operator|viewer setzt jetzt Rolle und eigenes
   Passwort für System-Web. Das geht denselben Weg wie das Rechte-Fenster der User-DB (Hash, Audit-Zeile auch
   ohne laufendes PoPT). --clear entfernt Rolle und Passwort, nur mit --yes oder nach Rückfrage am Terminal.
@@ -2433,8 +2405,8 @@ Fixes:
 - DX-Modus: Der automatische Start bei einem Stations-Alarm (auto_on_dx_alarm, auto_reasons) ließ sich nie
   einschalten, weil nichts außerhalb der Konfiguration die Werte setzte. Der Kern hat jetzt dafür eine
   Einstellfunktion (DxMode.set_cfg, CoreAPI.set_dx_mode_cfg): Sie prüft und speichert sofort und protokolliert
-  jede Änderung. Der DX-Status zeigt, ob die Automatik an ist. Schalter im DX-Fenster und CLI DXMODE AUTO
-  folgen von DEV-GUI und DEV-CLI.
+  jede Änderung. Der DX-Status zeigt, ob die Automatik an ist. Einstellbar im DX-Fenster und mit CLI
+  DXMODE AUTO.
 - Dateitransfer: Lässt sich die Teildatei (.popt-part) nach dem Empfang nicht löschen (z. B. von einem Virenscanner
   unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
   fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …
@@ -2462,11 +2434,8 @@ Fixes:
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
 - BBS: Die Schalter für die Forward-Aushandlung (annehmen, PATH senden, Sperrliste) und „Gäste dürfen dem Sysop
-  schreiben“ gingen nur über einen Konfig-Import. Das Einstellungsmodell kennt sie jetzt (die Felder im Reiter
-  Allgemein folgen). Die Aushandlung mit S&F-Passwort klappt jetzt auch mit einem Partner vom Typ SYS-BBS.
-- BBS-Bulletin-Gruppen: Die Warnung „Mitglied hat in 30 Tagen kein Bulletin von einem anderen Mitglied bekommen“
-  erreichte niemanden. Jetzt prüft die BBS das täglich und schickt sie dem Sysop als PN (dieselbe erst nach
-  einer Woche wieder).
+  schreiben“ gingen nur über einen Konfig-Import. Sie stehen jetzt in den BBS-Einstellungen, Reiter
+  Allgemein. Die Aushandlung mit S&F-Passwort klappt jetzt auch mit einem Partner vom Typ SYS-BBS.
 - BBS-Mail-Import: Die Importdatei wurde vor dem Einlesen geleert, bei einem Formfehler war ihr Inhalt weg. Jetzt
   wird sie nur nach erfolgreichem Import entfernt, sonst als import.poxt.bad-<Zeit> aufbewahrt (Sysop-PN).
 - BBS: Kam eine Mail zum Weiterleiten nicht in die Forward-Warteschlange (z. B. DB-Fehler), wurde sie still nie
@@ -2547,6 +2516,7 @@ Fixes:
 - Planer: Sprang die Uhr zurück (Zeitabgleich per NTP, Raspberry Pi ohne Uhr, von Hand gestellt), schwieg eine
   Bake so lange, wie der Sprung war; bei einem Tag zurück also einen ganzen Tag. Bei einem Sprung von mehr als
   2 Minuten zurück wird der nächste Lauf jetzt neu berechnet, wie nach einem Neustart; im Log steht ein Hinweis.
+  Ein Termin, der kurz vor dem Rücksprung schon lief, läuft nicht ein zweites Mal.
 - Planer: Eine Bake oder APRS-Bake, deren Port gelöscht oder nicht gestartet ist, stand im Verlauf als „OK“, obwohl
   nichts gesendet wurde. Jetzt steht dort „übersprungen: kein Port“. Eine APRS-Bake sendet weiter auf ihren
   übrigen Ports.
@@ -3130,14 +3100,6 @@ Fixes:
   Auflösung fehl, gilt die alte Adresse nur noch bis 1 Stunde nach der letzten erfolgreichen Auflösung. Danach wird
   der Partner abgelehnt, bis der Name wieder aufgelöst ist. Vorher galt sie unbegrenzt und konnte inzwischen einem
   anderen Anschluss gehören.
-- Zeitplan (Baken, APRS-Baken, AutoMail, BBS-Forward): Ein Plan, dessen Termin selten oder nie eintritt
-  (z. B. 30. Februar), blockierte PoPT beim Start und nach jedem Speichern bis zu Sekunden (auf dem Pi länger).
-  Der nächste Termin wird jetzt direkt berechnet. Ein unmöglicher Plan läuft nicht und steht als Warnung im Log;
-  der 29. Februar wird auch nach 2028 wieder gefunden. Alle anderen Termine bleiben gleich.
-- Zeitplan: Versatz 59 s schaltete die Aufgabe still ab. Sie läuft jetzt in Sekunde 59 der Minute.
-- Zeitplan: Wurden Baken-, APRS-Baken- oder AutoMail-Einstellungen (auch per PRP-Admin) gespeichert, während
-  der Planer lief, konnten einzelne Aufgaben übersprungen werden. Die Aufgabenliste ist jetzt gesperrt.
-- Zeitplan: Manuelles Starten einer Aufgabe startet jetzt die Aufgabe ihres Typs (bisher immer einen Connect).
 - Statistikfenster: Ein Fehler beim automatischen Auffrischen beendete die Auffrischung still bis zum
   Neuöffnen. Jetzt läuft sie weiter, und der Fehler steht einmal im Log.
 - Digipeater (verwaltet), Funkverhalten geändert: Scheitert die Weiterverbindung (DM vom Ziel, keine Antwort
@@ -3371,16 +3333,6 @@ Fixes:
   Übergang AX.25 -> L4 liefen weiter. Jetzt lehnt der Knoten die L4-Verbindung ab (Choke, eine INFO-Zeile je
   Station höchstens alle 10 Minuten), der Übergang AX.25 -> L4 antwortet mit DM, der Routing-Digi ignoriert
   die Frames. Kann die Sperrliste nicht gelesen werden, gilt die Station als gesperrt.
-- PRP-Monitor: In EAX.25-Verbindungen anderer Stationen (Modulo 128) erkennt der Monitor PRP jetzt und meldet
-  keine falschen Lücken mehr; die Anzeige weitergeleiteter Monitor-Frames zeigt dort die Modulo-128-Werte
-  mit [EAX].
-- APRS-Icons: Overlay-Symbole (Alternativtabelle mit Zeichen 0–9/A–Z, z. B. „E>“) zeigten in Listen, MH und
-  Karte kein Icon, außer den wenigen fertigen Digi-/Gateway-Bildern. Sie werden jetzt zur Laufzeit gezeichnet
-  (Basis-Icon + Zeichen, wie aprs.fi). Symbole ohne Bild (das reservierte „|“) bekommen einen Platzhalter.
-  BBS, Node und Sysop auf der Karte zeigen jetzt ihr Icon statt des Ersatz-Icons.
-- APRS-IGate: Direkt gehörte Stationen (ohne benutzten Digi im Pfad) wurden nie ins APRS-IS weitergegeben;
-  jetzt schon, wie bei üblichen IGates. Weiterhin nicht: Pakete mit TCPIP, TCPXX, NOGATE oder RFONLY im Pfad
-  (auch mit *), bei Third-Party-Paketen auch im inneren Pfad; Duplikate wie bisher.
 - Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
   der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
   ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
@@ -3433,15 +3385,6 @@ Fixes:
   den letzten Zustand.
 - GPIO: Warnung im Log, wenn ohne pinctrl über /sys/class/gpio geschaltet wird und der GPIO-Chip nicht bei 0
   beginnt (ab Kernel 6.6 meist 512). Die Pin-Nummern würden dann nicht stimmen.
-- Mehrkanal-TNC: Wurde nur ein Slave-Port neu gestartet (z. B. nach dem Speichern seiner Einstellungen), wies
-  der Master den neuen Slave ab. Der Port lief dann nicht mehr, bis der Master neu startete. Jetzt meldet sich
-  ein schließender Slave richtig ab, und ein neu gestarteter Slave wird angenommen.
-- Ports: Wurde die Systemuhr zurückgestellt (z. B. durch NTP), konnte ein Port bis zu dieser Zeitspanne nichts
-  mehr senden, in einer Portgruppe die ganze Gruppe. Die Sendeverzögerung (TXD, Digi-TXD) nutzt jetzt eine Uhr,
-  die nicht springt.
-- Ports: Gepufferte UI-Frames (z. B. Baken, UI-Pipes) gingen alle in einem Sende-Durchgang raus; „MaxFrame“
-  wirkte darauf nicht. Jetzt gehen höchstens MaxFrame UI-Frames je Durchgang raus, wie beim Digi-Puffer.
-  Verbindungs-Frames können dazwischen gesendet werden.
 - Portgruppe: Fielen zwei Ports einer Gruppe gleichzeitig aus (z. B. derselbe TNC-Rechner), konnten beide
   Port-Threads für immer hängen bleiben. Das Speichern der Gruppen wartet nicht mehr auf einen Port, dessen
   Senden hängt. Kommt der eigentliche Primärport zurück, während über den Ersatz-Port noch Verbindungen laufen,
