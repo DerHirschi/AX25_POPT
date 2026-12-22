@@ -188,6 +188,9 @@ def getNew_BBS_cfg():
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
         fwd_bl_groups_ok = [],          # bulletin groups (58d) confirmed by this sysop; only these take effect
+        fwdneg_accept   = False,        # FWDNEG (58e): accept the negotiation (side B); off by default (PRIO 58)
+        fwdneg_send_path = True,        # FWDNEG: send PATH in the offer, calls only (spec bbs_fwdneg.md 10.2)
+        fwdneg_block    = [],           # FWDNEG: calls the sysop blocked for the negotiation
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
