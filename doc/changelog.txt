@@ -119,6 +119,9 @@ Neu:
   eintragen. Eine Gruppe wirkt erst, wenn der Sysop sie bestätigt hat und sie mindestens zwei Partner hat. Ein
   Bulletin geht dann nur an das schnellste Mitglied der Gruppe statt an alle. Steht schon ein Mitglied im Pfad,
   bekommt keines das Bulletin. Der Import übernimmt Gruppen nie. Eingabe und Bestätigung in der Oberfläche folgen.
+- DX-Modus: Mit „Bei DX-Alarm starten“ startet er nur noch bei den gewählten Gründen des Stations-Alarms, ab Werk
+  nur bei DX (große Entfernung). Eine neue, seltene oder wieder gehörte Station schaltet ihn ab Werk nicht mehr ein;
+  wer das will, hakt den Grund an. Ein alter Stand mit eingeschalteter Automatik startet weiter bei DX.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
