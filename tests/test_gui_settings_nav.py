@@ -33,9 +33,10 @@ class TestGroups(unittest.TestCase):
         self.assertEqual(rows, [('radio', ['port']), ('system', ['new_page'])])
 
     def test_group_texts(self):
+        from settings_fit_base import all_langs
         for group, _keys in sn.GROUPS:
-            self.assertTrue(sn.group_text(group, 0))
-            self.assertTrue(sn.group_text(group, 1))
+            for lang in all_langs():
+                self.assertNotEqual(sn.group_text(group, lang), f'settings_grp_{group}')
         self.assertEqual(sn.group_text('radio', 0), 'Funk / Ports')
 
 
@@ -262,6 +263,34 @@ class TestSettingsWindow(_Window):
         self.assertEqual(win._tabControl.select(), 'port')
         self.assertIsNot(win._tab_list['port'], old)
         self.assertFalse(old.winfo_exists())
+
+    def test_import_reinit_drops_every_built_page(self):
+        """ DEV-Config (CONFIG>GUI-2-4): after an import a page built before must not write its old values back """
+        from tkinter import ttk
+        store = dict(beacon='old', ftext='old')
+
+        def fake(key):
+            class Page(ttk.Frame):
+                def __init__(page, master, _owner):
+                    super().__init__(master)
+                    page.value = store[key]
+
+                def save_config(page):
+                    store[key] = page.value
+                    return False
+            return Page
+        with patch('gui.settings.guiSettingsMain.BeaconSettings', fake('beacon')), \
+                patch('gui.settings.guiSettingsMain.FTextSettings', fake('ftext')):
+            win = self.window()
+            win.show_tab('F-Text')
+            win.show_tab('beacon_settings')
+            store.update(beacon='new', ftext='new')        # what apply_import does to POPT_CFG
+            win.reinit_tabs()
+            self.assertEqual(list(win._tab_list), ['beacon_settings'])
+            win._save_cfg()
+            self.assertEqual(store, dict(beacon='new', ftext='new'))
+            win.show_tab('F-Text')
+            self.assertEqual(win._tab_list['F-Text'].value, 'new')
 
     def test_ft_manager_jump(self):
         """ gui/ft/guiFT_Manager._open_settings: show_tab works on a page not built yet """

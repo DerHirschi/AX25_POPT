@@ -26,14 +26,7 @@ GROUPS = (
 )
 OTHER = 'system'                     # a page no group names goes to the end of this group
 
-# group titles: string keys settings_grp_<id> (language file, DEV-GUI); until they exist DE / EN from here
-_GROUP_FALLBACK = dict(
-    station=('Station', 'Station'),
-    radio=('Funk / Ports', 'Radio / ports'),
-    services=('Dienste', 'Services'),
-    display=('Darstellung', 'Display'),
-    system=('System', 'System'),
-)
+# group titles: string keys settings_grp_<id> (cfg/string_tab_mon.py, DEV-GUI, 11 languages)
 
 NAV_WIDTH_MIN = 150                   # px, column width = widest row (all rows of one language: one width)
 NAV_PAD = 16                          # px beside the widest text (the rows have no indicator, see _item_layout)
@@ -45,12 +38,7 @@ OWN_SCROLL = ('general_settings', 'port')
 
 
 def group_text(group: str, lang: int) -> str:
-    key = f'settings_grp_{group}'
-    text = get_strTab(key, lang, warning=False)
-    if text != key:
-        return text
-    de, en = _GROUP_FALLBACK[group]
-    return de if lang == 0 else en
+    return get_strTab(f'settings_grp_{group}', lang)
 
 
 def nav_width(rows, font) -> int:
