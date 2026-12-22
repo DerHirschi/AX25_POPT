@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Baken, ACHTUNG, Funkverhalten geändert (nur neu angelegte Baken): Eine neue Bake geht als Command mit
+  gesetztem Poll-Bit hinaus, wie bei TNN. Das gilt auch für Baken aus dem Baken-Assistenten und dem TNB-Import.
+  Gespeicherte Baken bleiben, wie sie sind; umstellen lässt es sich je Bake unter Einstellungen › Baken
+  (Häkchen „CTL/RPT“ und „Poll“).
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
@@ -1704,6 +1708,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Baken: Zwei Leerzeichen hintereinander oder ein Leerzeichen am Ende im Feld „via“ ließen die Bake ohne
+  Meldung ausfallen (leerer Digi im Pfad). Leere Einträge zählen jetzt nicht mehr, auch bei schon gespeicherten
+  Baken.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.

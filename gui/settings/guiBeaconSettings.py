@@ -485,7 +485,7 @@ class BeaconSettings(ttk.Frame):
         beacon = copy.deepcopy(tab.beacon)
         beacon['own_call'] = tab.from_select_var.get()
         beacon['dest_call'] = tab.call.get()
-        beacon['via_calls'] = tab.via.get().split(' ')
+        beacon['via_calls'] = tab.via.get().split()     # B1: double/trailing blanks gave empty digis
         beacon['cmd_poll'] = (bool(tab.aprs_check_var.get()), bool(tab.pool_check_var.get()))
         beacon['port_id'] = int(tab.port_select_var.get())
         sched = beacon.setdefault('scheduler_cfg', getNew_schedule_config())
@@ -527,9 +527,7 @@ class BeaconSettings(ttk.Frame):
             tab.beacon['own_call'] = tab.from_select_var.get()
             tab.beacon['dest_call'] = tab.call.get()
             if tab.beacon['own_call'] != 'NOCALL':
-                vias = tab.via.get().split(' ')
-                # vias.remove(' ')
-                tab.beacon['via_calls'] = vias
+                tab.beacon['via_calls'] = tab.via.get().split()   # B1: no empty digis from extra blanks
                 cmd_rpt = bool(tab.aprs_check_var.get())
                 poll = bool(tab.pool_check_var.get())
                 tab.beacon['cmd_poll'] = (cmd_rpt, poll)
