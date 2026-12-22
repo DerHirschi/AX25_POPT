@@ -24,11 +24,9 @@ OWN_TEST = {
     'converse_settings': 'test_gui_converse_settings_fit',
 }
 PENDING = {'notify_settings'}
-# pages that do not fit yet in one of the other themes at +10 % (ws 22.12., bottom row cut by 5-33 px): their
-# owners have the numbers (GUI-2 posts); the set only shrinks
-THEME_PENDING = {
-    'ft_settings',          # alt: section labels 15 px
-}
+# pages that do not fit yet in one of the other themes at +10 %: the set only shrinks (empty since 22.12.: beacon,
+# file transfer and config transfer fixed by their owners)
+THEME_PENDING = set()
 
 
 def window_pages() -> dict:
