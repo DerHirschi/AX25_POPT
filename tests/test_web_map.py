@@ -399,6 +399,29 @@ class TestFetch(unittest.TestCase):
         self.assertEqual(self.req(api, 5, 1, 1).status, 200)                    # stored: no request
         self.assertEqual(len(self.cache.gets), 1)
 
+    def test_user_agent_names_the_project_no_personal_data(self):
+        from core.map.tile_disk_cache import USER_AGENT
+        self.assertTrue(USER_AGENT.startswith('PoPT/'))
+        self.assertIn('https://github.com/DerHirschi/AX25_POPT', USER_AGENT)
+        self.assertNotIn('@', USER_AGENT)                                      # no mail address
+        self.assertNotIn('contact', USER_AGENT.lower())
+
+    def test_day_limit(self):
+        from unittest import mock
+        api = self.make()
+        with mock.patch.object(api_map, 'FETCH_DAY_MAX', 3), mock.patch.object(api_map, 'FETCH_RATE', 1000.0), \
+                mock.patch.object(api_map, 'log_throttled') as log:
+            codes = []
+            for x in range(5):
+                self.clock[0] += 1
+                codes.append(self.req(api, 8, x, 9).status)
+            self.assertEqual(codes, [200, 200, 200, 404, 404])
+            self.assertEqual(len(self.cache.gets), 3)
+            self.assertIn('no more until tomorrow', log.call_args[0][3])
+            api._fetch_day[0] -= 1                                              # next day
+            self.clock[0] += 1
+            self.assertEqual(self.req(api, 8, 7, 9).status, 200)
+
     def test_gui_map_uses_the_same_user_agent(self):
         from core.map.tile_disk_cache import USER_AGENT
         from gui.MapView import tkMapView_override

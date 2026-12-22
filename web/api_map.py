@@ -15,8 +15,11 @@ to any other host - the browser only talks to PoPT).
   tiles at once and TILE_RATE per second (429, not counted as a bad request: panning is bursty).
   K3, 'fetch' (local switch with a confirmation in the GUI only): a missing tile up to FETCH_ZMAX is fetched by
   the PoPT server - never by the browser - through the same cache (OSM user agent, stored 7 days), at most
-  FETCH_RATE per second for the whole server and FETCH_PARALLEL at once; otherwise nothing is fetched and the
-  answer is 404 at once (the page shows the grid there and asks again later).
+  FETCH_RATE per second for the whole server, FETCH_PARALLEL at once and FETCH_DAY_MAX a day; otherwise nothing
+  is fetched and the answer is 404 at once (the page shows the grid there and asks again later).
+  OSM Tile Usage Policy: own user agent without personal data, attribution on the page, tiles stored at least
+  7 days with conditional requests after that (core/map/tile_disk_cache), only on demand of a viewer (no
+  prefetch, zoom <= FETCH_ZMAX, rate and day limits), never a proxy for others (fixed server, own path).
 
 Everything from APRS came over radio or the internet and is hostile: only whitelisted fields leave, numbers
 checked, texts cleaned of control characters and cut. No positions or calls in the log; the audit has one
@@ -57,6 +60,7 @@ FETCH_ZMAX = 16                 # K3: no fetching above this zoom
 FETCH_RATE = 2.0                # tiles per second fetched for the whole server (OSM Tile Usage Policy: modest)
 FETCH_BURST = 4
 FETCH_PARALLEL = 2              # requests to the tile server at once; more -> 404 at once
+FETCH_DAY_MAX = 1000            # tiles fetched per day for the whole server: never bulk downloading (OSM policy)
 TILE_ZMAX = 18
 TILE_MAX_BYTES = 512 * 1024
 TILE_CACHE = 'private, max-age=604800'
@@ -192,6 +196,7 @@ class MapApi:
         self._get_cache = get_cache
         self._fetch_slots = threading.BoundedSemaphore(FETCH_PARALLEL)
         self._fetch_bucket = [float(FETCH_BURST), clock()]
+        self._fetch_day = [None, 0]                     # [day number, tiles fetched that day]
         if self.tiles == 'fetch':
             logger.info('Web map: missing tiles are fetched from the tile server of the GUI map on demand')
         self.icons = load_icons() if icons is None else dict(icons)
@@ -285,15 +290,23 @@ class MapApi:
 
 
     def _fetch_allowed(self) -> bool:
-        """ Token bucket for the whole server: FETCH_BURST at once, FETCH_RATE per second. """
+        """ Token bucket for the whole server: FETCH_BURST at once, FETCH_RATE per second; FETCH_DAY_MAX a day. """
         now = self._clock()
+        day = int(time.time() // 86400)
         with self._lock:
+            if self._fetch_day[0] != day:
+                self._fetch_day[:] = [day, 0]
+            if self._fetch_day[1] >= FETCH_DAY_MAX:
+                log_throttled(logger, logging.INFO, ('web_map', 'fetch_day'),
+                              f'Web map: {FETCH_DAY_MAX} tiles fetched today - no more until tomorrow (cache only)')
+                return False
             tokens = min(float(FETCH_BURST), self._fetch_bucket[0] + (now - self._fetch_bucket[1]) * FETCH_RATE)
             self._fetch_bucket[1] = now
             if tokens < 1:
                 self._fetch_bucket[0] = tokens
                 return False
             self._fetch_bucket[0] = tokens - 1
+            self._fetch_day[1] += 1
             return True
 
     def _fetch(self, cache, z, x, y):
