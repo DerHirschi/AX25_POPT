@@ -1487,7 +1487,13 @@ class Main_CFG:
         return copy.deepcopy(self._config.get('bbs_main', getNew_BBS_cfg()).get('auto_mail_tasks', []))
 
     def get_fwd_statistics(self, bbs_call: str):
-        return self._config.get('bbs_fwd_statistics', {}).get(bbs_call, getNew_fwdStatistic_cfg())
+        """ A copy with every counter of getNew_fwdStatistic_cfg: a counter added later (KOORDINATION>CONFIG-39)
+        starts at 0 for a stored statistic of an older version; stored keys of other versions stay. """
+        stat = getNew_fwdStatistic_cfg()
+        stored = self._config.get('bbs_fwd_statistics', {}).get(bbs_call)
+        if isinstance(stored, dict):
+            stat.update(copy.deepcopy(stored))
+        return stat
 
     @_locked
     def set_fwd_statistics(self, bbs_call: str, stat_dict: dict):

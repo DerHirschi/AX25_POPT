@@ -319,6 +319,13 @@ def getNew_fwdStatistic_cfg():
                 bytes_tx        = 0,
                 connect_c       = 0,
                 connect_e       = 0,
+                # counting patch (core/statistics/bbs_provider, KOORDINATION>CONFIG-39); older configs get them
+                # with 0 from POPT_CFG.get_fwd_statistics
+                mail_rx_no      = 0,    # NO / already have
+                mail_tx_no      = 0,
+                connect_fail    = 0,    # no connection to the partner
+                sessions_fbb    = 0,
+                sessions_w0rli  = 0,
             )
 """
 def getNew_BBS_User_cfg():
