@@ -8,7 +8,7 @@ from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
     getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg, \
-    getNew_APRS_srv_cfg
+    getNew_APRS_srv_cfg, getNew_BBS_FWD_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
@@ -333,12 +333,34 @@ class Main_CFG:
                     cfg_key, type(self._config[cfg_key]).__name__))
                 self._config[cfg_key] = default
 
+    def _update_BBS_partner_CFGs(self):
+        """ Forward partners (bbs_main.fwd_bbs_cfg {call: record}) get the keys of newer PoPT versions with
+        their factory values (merge_defaults fills only the top level of bbs_main); values of a wrong type as
+        for stations and ports; an entry that is no record is left out with a WARNING. Keys that are not in
+        the factory record (runtime flags of the BBS) stay. """
+        partners = self._config.get('bbs_main', {}).get('fwd_bbs_cfg')
+        if not isinstance(partners, dict):
+            if partners is not None:
+                logger.warning('BBS CFG: forward partners have the wrong type ({}), none kept'.format(
+                    type(partners).__name__))
+            self._config['bbs_main']['fwd_bbs_cfg'] = {}
+            return
+        for call, entry in list(partners.items()):
+            if not isinstance(entry, dict):
+                logger.warning('BBS CFG: forward partner {} is no record ({!r}), left out'.format(call, entry))
+                del partners[call]
+                continue
+            merged = dict(entry)
+            merged.update(_typed_record(getNew_BBS_FWD_cfg(), entry, 'BBS CFG partner {}'.format(call)))
+            partners[call] = merged
+
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
         self._replace_wrong_type_CFGs()
         for cfg_key, cfg in self._config.items():
             if cfg_key not in ['gui_channel_vars', 'routing', 'security']:
                 self._config[cfg_key] = merge_defaults(self.get_default_CFG_by_key(cfg_key), cfg)
+        self._update_BBS_partner_CFGs()
         self._normalize_routing_cfg()
         self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
         self._config['log_cfg'] = apply_logging_cfg(self._config.get('log_cfg', {}))
