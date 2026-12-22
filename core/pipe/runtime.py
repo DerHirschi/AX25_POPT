@@ -86,6 +86,16 @@ def warn_loopback_client(cfg: dict, key: str = ''):
                       f"server, TNC emulator); switch the port allowlist on for a connected pipe.")
 
 
+def pipe_dir_id(cfg: dict) -> str:
+    """ folder name of the pipe under data/pipe/: the config key '<port>-<own call>' (pipe_manager.cfg_key) """
+    call = str((cfg or {}).get('pipe_parm_own_call', '') or '')
+    try:
+        port = int((cfg or {}).get('pipe_parm_port', -1))
+    except (TypeError, ValueError):
+        port = -1
+    return f'{port}-{call}' if call else ''
+
+
 def make_backend(cfg: dict, port_id: int = -1, reconnect: bool = True):
     """ the backend of cfg; ValueError for an unknown backend name (validate() keeps those out) """
     backend = str(cfg.get('pipe_parm_backend', 'file') or 'file')
@@ -97,7 +107,8 @@ def make_backend(cfg: dict, port_id: int = -1, reconnect: bool = True):
         poll = clamped(cfg, 'pipe_parm_pipe_loop_timer', 10)
         return FileBackend(tx_path=str(cfg.get('pipe_parm_pipe_tx', '') or ''),
                            rx_path=str(cfg.get('pipe_parm_pipe_rx', '') or ''), poll_s=poll,
-                           rx_max_bytes=clamped(cfg, 'pipe_parm_rx_max_kib', RX_MAX_KIB_DEFAULT) * 1024)
+                           rx_max_bytes=clamped(cfg, 'pipe_parm_rx_max_kib', RX_MAX_KIB_DEFAULT) * 1024,
+                           pipe_id=pipe_dir_id(cfg))
     if backend == 'tcp-server':
         from core.pipe.backends.tcp_server import TcpServerBackend
         host, port = _addr(cfg, PIPE_TCP_DEFAULT_ADDR)
