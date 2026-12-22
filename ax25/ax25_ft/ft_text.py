@@ -3,25 +3,33 @@ Text lines of the file transfer status for the CLI command FT (F5.3 step 2, SKIZ
 
 Input are the rows of ax25.ax25_ft.ft_status (active_rows, history_rows) and ft_ask.pending() copies; texts come
 from the FT string table through get(key). Every line is at most WIDTH characters. The symbols of the GUI texts
-(arrows, ticks, '‖') become ASCII, control characters and other characters outside Latin-1 become '?': names
-and calls may come from the peer, and the other side is often a plain AX.25 terminal. Umlauts stay; the CLI
-encodes its output for each station as for every other command.
+(arrows, ticks, '‖') become ASCII. Control characters, symbols and emoji outside Latin-1 and double-width
+characters become '?': names and calls may come from the peer, and the other side is often a plain AX.25
+terminal. Letters, digits and punctuation of every script stay (F5.2: the texts exist in Czech, Polish, Russian,
+Ukrainian ...); the CLI encodes its output for each station as for every other command (transliterate).
 
     list_lines(rows, get)          numbered list of the running and queued transfers
     detail_lines(nr, row, get)     one transfer in detail
     ask_lines(asks, get)           numbered open accept questions
     history_lines(rows, get, n)    the last n history entries
 """
+import unicodedata
+
 from ax25.ax25_ft.ft_status import fmt_secs, fmt_size, reason_text
 
 WIDTH = 79
 BAR_WIDTH = 10
 _SYMBOLS = {'↑': '', '↓': '', '✓': 'ok', '✕': 'x', '×': 'x', '‖': '||', '…': '...', '–': '-', '—': '-', '·': '-',
-            '›': '>', '„': '"', '“': '"', '”': '"', '‘': "'", '’': "'"}
+            '›': '>', '„': '"', '“': '"', '”': '"', '‘': "'", '’': "'", '№': 'No', '«': '"', '»': '"'}
+
+
+def _plain_letter(ch: str) -> bool:
+    """ a letter, digit or punctuation mark of one column (no symbol, emoji, combining mark or wide character) """
+    return unicodedata.category(ch)[0] in 'LNP' and unicodedata.east_asian_width(ch) not in ('W', 'F')
 
 
 def clean(text, max_len: int = 0) -> str:
-    """ one line of plain text: symbols to ASCII, control and non-Latin-1 characters to '?', trimmed;
+    """ one line of plain text: symbols to ASCII, control characters, other symbols and wide characters to '?', trimmed;
     max_len > 0: cut, the last character becomes '~' """
     out = []
     for ch in str(text if text is not None else ''):
@@ -29,7 +37,7 @@ def clean(text, max_len: int = 0) -> str:
             out.append(_SYMBOLS[ch])
         elif ch == '\t':
             out.append(' ')
-        elif not ch.isprintable() or ord(ch) > 0xFF:
+        elif not ch.isprintable() or (ord(ch) > 0xFF and not _plain_letter(ch)):
             out.append('?')
         else:
             out.append(ch)
