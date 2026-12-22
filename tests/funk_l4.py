@@ -6,9 +6,9 @@ l4_session.py) with their file transfer, BBS forward and receive paths.
 Run without threads on the virtual clock of FunkSim: every step drains the engine queue (as the worker does),
 runs l4.fast_service, once a virtual second the L3/L4 timers (as test_routing_sim.run_seconds, a part of
 engine._second_tick), then dispatch_sessions (core task) and the cron of every session.
-Replaced: the PoPT core (user DB, connection manager, GUI: mocks), the link manager's link reset (only counted in
+Replaced: the PoPT core (user DB, connection manager, GUI: mocks; the peer is known as admin with PRP auto login), the link manager's link reset (only counted in
 link_resets, the L2 link stays), the CLI of the sessions (a recorder), PRP of
-the sessions (_DummyPRP; PRP over L4 has its own test), NODES broadcasts (handed to the other engine at once, not
+the sessions unless prp=True (_DummyPRP), NODES broadcasts (handed to the other engine at once, not
 on air: the link carries the L3/L4 frames, the broadcasts are rare). Calls MD<n>xxx, invented.
 Not a test module itself.
 """
@@ -24,6 +24,10 @@ TIME_MODULES = ('core.routing.engine', 'core.routing.routing_db', 'core.routing.
                 'core.routing.auto_route', 'core.routing.link_fault', 'core.routing.local_measure',
                 'ax25.ax25_netrom.l4', 'ax25.ax25_netrom.l4_session', 'ax25.ax25_netrom.netrom_l3',
                 'ax25.ax25_netrom.nrr')
+# PRP over the circuit (prp=True): its timers on the virtual clock too, or a run depends on the host's speed
+PRP_TIME_MODULES = ('prp.prp_protocol_handler', 'prp.prp_auth_handler', 'prp.prp_handshake_handler',
+                    'prp.prp_rx_budget', 'prp.prp_remote_monitor', 'prp.prp_l3.prp_transport_layer',
+                    'prp.prp_l3.prp_tx_scheduler', 'prp.prp_admin.prpAdmin_client', 'prp.prp_admin.port_guard')
 
 
 class _Cli:
@@ -36,6 +40,13 @@ class _Cli:
         self.got += bytes(inp)
         return b''
 
+    @staticmethod
+    def get_own_stat_identy():
+        """ the station identity PRP reads for its handshake (a PoPT station with PRP admin) """
+        from cli.cliStationIdent import get_station_id_obj
+        from prp.prp_const import PRP_VER_ADM_SIG
+        return get_station_id_obj('{PoPT-' + PRP_VER_ADM_SIG + '-4}')
+
     def __getattr__(self, name):
         if name.startswith('__'):
             raise AttributeError(name)
@@ -43,7 +54,9 @@ class _Cli:
 
 
 def _popt(engine_box, sessions):
-    user = mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False, sys_pw_autologin=False)
+    # PRP: the peer is known with the level admin, its password and PRP auto login (as test_prp_netrom_l4)
+    user = mock.MagicMock(Encoding='UTF-8', Language=0, blocked=False, sys_pw_autologin=False, rights='admin',
+                          auth_password='geheim', prp_auto_login=True)
     popt = mock.MagicMock()
     popt.connection_manager = SimpleNamespace(
         l4_sessions=sessions, insert_new_connection_PH=lambda **kw: None, accept_new_connection=lambda s: None,
@@ -61,7 +74,7 @@ class FunkL4:
     on_incoming(session) is called when B's session is made (before its first data).
     """
 
-    def __init__(self, sim: FunkSim, typ=None):
+    def __init__(self, sim: FunkSim, typ=None, prp=False):
         from core.routing.constants import INP, DEFAULT_PARAMS
         from core.routing.engine import RoutingEngine
         from core.routing.routing_db import Peer
@@ -71,15 +84,16 @@ class FunkL4:
         self.sessions = {}
         self.on_incoming = None
         self._patches = []
-        for name in TIME_MODULES:
+        for name in TIME_MODULES + (PRP_TIME_MODULES if prp else ()):
             try:
                 mod = importlib.import_module(name)
             except ImportError:
                 continue
             if hasattr(mod, 'time'):
                 self._patches.append(mock.patch.object(mod, 'time', TimeProxy(sim.clock)))
-        self._patches += [mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', _Cli())),
-                          mock.patch.object(NetRomL4Session, '_init_prp', lambda s: _DummyPRP())]
+        self._patches.append(mock.patch.object(NetRomL4Session, '_init_cli', lambda s: setattr(s, 'cli', _Cli())))
+        if not prp:
+            self._patches.append(mock.patch.object(NetRomL4Session, '_init_prp', lambda s: _DummyPRP()))
         for p in self._patches:
             p.start()
         self.engines = {}
