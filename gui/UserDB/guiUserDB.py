@@ -15,7 +15,7 @@ from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
 
 class UserDB(tk.Toplevel):
@@ -565,9 +565,9 @@ class UserDB(tk.Toplevel):
 
     ######################################################
     def _init_RClick_menu(self):
+        """ PRIO 67 stage 2 (N5): the menu only shows/copies - deleting is the button with its question """
         if self._tree:
-            txt_men = ContextMenu(self._tree)
-            txt_men.add_item(self._getTabStr('delete_selected'),  self._del_menu_cmd)
+            self._row_menu = RowMenu(self._tree, (station_monitor_entry(self._root_win, 'call'),), self._getTabStr)
 
     ######################################################
     # MAP
@@ -1088,6 +1088,10 @@ class UserDB(tk.Toplevel):
         self.destroy_win()
 
     def _del_btn_cmd(self):
+        """ the only way to delete (N5): several selected entries -> one question for all of them """
+        if len(self._selected) > 1:
+            self._del_selected()
+            return
         if self.current_ent is not None:
             msg = AskMsg(titel=self._getTabStr('userdb_del_hint1').format(self.current_ent.call_str),
                          message=self._getTabStr('userdb_del_hint2').format(self.current_ent.call_str),
@@ -1098,7 +1102,7 @@ class UserDB(tk.Toplevel):
                 self._clean_ent()
                 self._update_tree()
 
-    def _del_menu_cmd(self):
+    def _del_selected(self):
         if not self._selected:
             return
         msg = AskMsg(

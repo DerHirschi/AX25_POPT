@@ -7,8 +7,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
-from gui.guiMsgBoxes import AskMsg
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 
 
 class UserDBtreeview(tk.Toplevel):
@@ -133,10 +132,12 @@ class UserDBtreeview(tk.Toplevel):
 
     #####################################################
     def _init_RClick_menu(self):
-        txt_men = ContextMenu(self._tree)
-        txt_men.add_item(self._getTabStr('show_in_userDB'), self._open_main_UserDB)
-        txt_men.add_separator()
-        txt_men.add_item(self._getTabStr('delete_selected'), self._del_menu_cmd)
+        """ PRIO 67 stage 2 (N5): open and show only, the row under the mouse; deleting is done in the user DB
+            window (button with its question) """
+        self._row_menu = RowMenu(self._tree, (
+            ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call), 'uDB_call'),
+            station_monitor_entry(self._root_win, 'uDB_call'),
+        ), self._getTabStr)
 
     #####################################################
     def tasker(self):
@@ -368,21 +369,6 @@ class UserDBtreeview(tk.Toplevel):
 
             ))
 
-    def _del_menu_cmd(self):
-        if not self._selected:
-            return
-        if self._key_is_pressed:
-            return
-        msg = AskMsg(
-            titel=self._getTabStr('userdb_del_hint2_1').format(len(self._selected)),
-            message=self._getTabStr('userdb_del_hint2_2').format(len(self._selected)),
-            parent_win=self)
-        if not msg:
-            return
-        userDB = self._get_userDB()
-        for sel_ent in self._selected:
-            userDB.del_entry(str(sel_ent))
-        self._update_entry()
     ##########################
     def _get_mh(self):
         try:
