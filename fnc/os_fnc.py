@@ -8,7 +8,8 @@ def is_linux():
 
 
 def is_windows():
-    return 'win' in sys.platform
+    # startswith: 'darwin' (macOS) contains 'win' too (P5: macOS was taken for Windows)
+    return sys.platform.startswith('win')
 
 def is_macos():
     return platform.system() == 'Darwin'

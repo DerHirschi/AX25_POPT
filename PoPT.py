@@ -2,7 +2,13 @@ import argparse
 import os
 import sys
 
-from cfg.cfg_fnc import init_dir_struct
+# P4: the frozen exe works in its own folder - before the first cfg import (the data paths are relative)
+from core.frozen_workdir import enter_exe_folder, show_and_exit
+_WORKDIR_ERROR = enter_exe_folder()
+if _WORKDIR_ERROR:
+    show_and_exit(_WORKDIR_ERROR)
+
+from cfg.cfg_fnc import init_dir_struct  # noqa: E402  (after the working folder, P4)
 from cfg.constant import VER, POPT_BANNER_LINES, CONSOLE_LOG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG

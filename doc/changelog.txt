@@ -2030,6 +2030,14 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- macOS: is_windows() hielt macOS für Windows ('darwin' enthält 'win'). Dadurch fehlte headless SIGHUP, und
+  PoPT versuchte, den Windows-Konsolen-Handler zu setzen. Das Start-Log nennt jetzt das richtige System.
+- exe: Die fertige exe arbeitet jetzt immer in ihrem eigenen Ordner, egal von wo sie gestartet wird (vorher
+  z. B. über eine Verknüpfung in einem anderen Ordner, mit neuem, leerem data/). Ist der Ordner nicht
+  beschreibbar, kommt eine Meldung (Deutsch und Englisch) statt eines stummen Endes. Der Skriptstart ist
+  unverändert.
+- requirements.txt: Alles ist wieder auf Python 3.8 installierbar (3.10+ empfohlen). Pillow gilt je nach
+  Python-Version: ab 3.10 die korrigierte 12.1.1+, darunter die neueste passende (3.9: 11.3, 3.8: 10.4.0).
 - Autosave: MH und User-DB schreibt jetzt ein eigener Thread ('Autosave'). Vorher hielt der stündliche
   Autosave den Core-Tasker 0,3 s (Standardgrößen) bis über 4 s (20000 User-DB-Einträge) an, das war die Quelle
   der stündlichen Overload-Meldungen. Läuft der letzte Autosave noch, wird dieser einmal übersprungen
