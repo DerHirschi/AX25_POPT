@@ -19,7 +19,8 @@ from typing import Sequence
 NEIGHBOUR_TABLE = 'suspect_neighbours'
 # nbr, port, link attempts / attempts without an up, link ups / downs, flaps (down followed by up), routes the
 # neighbour reports back although our best route runs over it (echo), targets with ping-pong between it and
-# one other neighbour, hits of the echo hold-down P11 (None until S2), last event (epoch s),
+# one other neighbour (counted per hour, summed over the range: target-hours), hits of the echo hold-down P11
+# (None until S2), last event (epoch s),
 # most flaps within one hour (optional)
 NEIGHBOUR_COLUMNS = ('nbr', 'port', 'tries', 'tries_failed', 'ups', 'downs', 'flaps', 'echo', 'pingpong', 'p11',
                      'last', 'peak_h')

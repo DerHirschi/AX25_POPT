@@ -114,8 +114,10 @@ liefert Zeilen in der Reihenfolge NEIGHBOUR_COLUMNS:
   nbr, port, tries (Verbindungsversuche), tries_failed (ohne Up), ups,
   downs, flaps (Ab mit folgendem Auf, E8), echo (Ziele, die der Nachbar mit
   endlicher Laufzeit meldet, obwohl unser bester Weg über ihn läuft),
-  pingpong (Ziele, deren bester Weg ≥ 3-mal je Stunde zwischen ihm und genau
-  einem anderen Nachbarn pendelt, E6), p11 (Treffer der Echo-Sperre; None
+  pingpong (je Stunde: Ziele, deren bester Weg in dieser Stunde ≥ 3-mal
+  zwischen ihm und genau einem anderen Nachbarn pendelt, E6; über den
+  Zeitraum summiert = Ziel-Stunden. Am Stück gerechnet verschwände der
+  Befund bei langen Zeiträumen, NETROM>STATISTIK-16), p11 (Treffer der Echo-Sperre; None
   bis S2), last (Epoche), peak_h (optional: meiste Flaps in einer Stunde).
   Kürzere Zeilen gelten, fehlende Werte sind None.
 Wege: routes()-Zeilen dürfen 'hops' und 'hops_assumed' (True bei NODES/LEARN)
