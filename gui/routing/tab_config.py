@@ -204,7 +204,7 @@ class ConfigTab(ttk.Frame):
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
         box.grid(row=0, column=0, sticky='nw', padx=4, pady=4)
         self._params = {}
-        half = len(PARAMS)      # one column group, the status beacon beside it: neither scrolls (B-0400, fit check 22.12.)
+        half = len(PARAMS)      # one column group, the status beacon beside it (B-0400, fit check 22.12.)
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
             row, col = index % half, 3 * (index // half)
