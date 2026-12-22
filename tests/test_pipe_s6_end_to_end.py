@@ -4,7 +4,7 @@ AX.25 endpoints of DEV-AX25 (S3):
   file; close_all closes everything.
 - Connected pipe, tcp-server backend on loopback, in the two-station simulation: program -> air and air -> program,
   c_text when the program connects, PacLen/MaxFrame of the pipe config apply (DOKU>CORE-2), the server keeps
-  listening when the program leaves (DOKU>CORE-2), DISC when the pipe is detached.
+  listening when the program leaves (DOKU>CORE-2), DISC when the backend fails for good.
 Calls are inventions (MD<n>xxx); the TCP port comes from the OS."""
 import os
 import shutil
@@ -175,7 +175,9 @@ class TestConnTcpPipe(_Base):
         c2 = program()
         sim.b.tx_raw += b'again\r'
         self.assertEqual(recv(c2, 6), b'again\r')
-        self.assertTrue(self.mgr.detach_from_conn(sim.a))
+        cp = next(iter(self.mgr._conns.values()))
+        cp.channel.backend._set_state('error', 'server gone')   # the backend failed for good: link ends
+        self.mgr.task()
         sim.run_until(lambda: sim.a.l3_state_id in (0, 1) or sim.a.closed, max_ticks=3000)
         self.assertIn('DISC+', sim.chan.mon('A'))
         self.mgr.task()

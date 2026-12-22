@@ -234,15 +234,10 @@ class PipeManager:
             logger.info(f"Pipe-Manager: pipe {key} on connection {getattr(conn, 'uid', '?')}")
         return bool(ok)
 
-    def detach_from_conn(self, conn) -> bool:
-        """ end the pipe of a connection: DISC after the queued data (new path) or the old pipe object """
-        with self._lock:
-            found = [cp for cp in self._conns.values() if cp.conn_uid == str(getattr(conn, 'uid', '') or '')]
-        for cp in found:
-            cp.closing = True
-            cp.endpoint.close('detached')
-        if found:
-            return True
+    @staticmethod
+    def detach_from_conn(conn) -> bool:
+        """ pipe away, the link stays and gets its CLI back (as the old pipe). conn.del_pipe_fm_conn runs in the
+            port thread: endpoint -> ConnPipeEndpoint.detach -> on_end('detached: ...') -> task() cleans up """
         if getattr(conn, 'pipe', None) is None:
             return False
         try:

@@ -314,6 +314,17 @@ class _Conn:
     def request_conn_disco(self, reason=''):
         self.disco.append(reason)
 
+    @property
+    def pipe(self):
+        return self.app_bind
+
+    @pipe.setter
+    def pipe(self, value):
+        pass
+
+    def del_pipe_fm_conn(self):
+        self.app_bind.detach(self, 'pipe removed')
+
 
 class TestConnection(_Base):
     def proto(self, **kw):
@@ -334,7 +345,7 @@ class TestConnection(_Base):
         self.mgr.attach_to_conn(conn, self.proto())
         backend = self.backends()[0]
         self.assertTrue(self.mgr.detach_from_conn(conn))
-        self.assertEqual(conn.disco, ['pipe: detached'])
+        self.assertEqual((conn.disco, conn.app_bind), ([], None))   # link stays, binding free
         self.mgr.task()                                         # on_end came: channel away
         self.assertEqual((self.backends(), backend.closed), ([], 1))
         self.assertEqual(self.mgr.status('-1-MD1ABC-5')['state'], 'off')
