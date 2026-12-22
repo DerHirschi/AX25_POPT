@@ -4,7 +4,7 @@ The lines are as Dire Wolf 1.6 and 1.7 wrote them in the measurement (berichte/R
 """
 import unittest
 
-from core.ext_process.tx_confirm import (TxConfirm, FrameKey, key_from_bytes, parse_line, attach, SOURCE_PTT,
+from core.ext_process.tx_confirm import (TxConfirm, key_from_bytes, parse_line, attach, has_tx_lines, SOURCE_PTT,
                                          SOURCE_NONE)
 
 
@@ -86,6 +86,24 @@ class TestKeys(unittest.TestCase):
         self.assertEqual((key.ftype, key.ns, key.nr, key.pf), ('I', 100, 90, 1))
         line = parse_line('[0L] MD1TST>MD2TST:(I cmd, n(s)=100, n(r)=90, p=1, pid=0xf0)')
         self.assertTrue(key.matches(line[2]))
+
+    def test_modulo_128_as_dire_wolf_shows_it(self):
+        """ measured with Dire Wolf 1.6 (ws): it shows modulo 128 frames with their numbers (and the second
+            control byte once more as text). It tells 8 from 128 by the contents, so the tracker compares no
+            numbers at modulo 128: a line decoded as modulo 8 still matches, by order """
+        i128 = addr('MD2DW', False, c_bit=True) + addr('MD1DW', True) + bytes([10 << 1, (5 << 1) | 1, 0xF0]) + b'EAX'
+        rr128 = addr('MD2DW', False) + addr('MD1DW', True, c_bit=True) + bytes([0x01, (7 << 1) | 1])
+        measured = ['[0L] MD1DW>MD2DW:(I cmd, n(s)=10, n(r)=5, p=1, pid=0xf0)<0xf0>EAX',
+                    '[0L] MD1DW>MD2DW:(RR res, n(r)=7, f=1)<0x0f>']
+        as_mod8 = ['[0L] MD1DW>MD2DW:(I cmd, n(s)=2, n(r)=0, p=1, pid=0x0b)', '[0L] MD1DW>MD2DW:(RR res, n(r)=0, f=0)']
+        for lines in (measured, as_mod8):
+            tc = TxConfirm()
+            tc.expect('i', i128, modulo=128)
+            tc.expect('rr', rr128, modulo=128)
+            for line in ['PTT 0 = 1'] + lines + ['PTT 0 = 0']:
+                tc.feed(line, 1.0)
+            self.assertEqual([(c.frame_id, c.source) for c in tc.pop_confirms(now=1.0)],
+                             [('i', SOURCE_PTT), ('rr', SOURCE_PTT)], lines)
 
 
 class TestTracker(unittest.TestCase):
@@ -178,10 +196,18 @@ class TestTracker(unittest.TestCase):
         self.clock.t += 3.0
         self.assertEqual([c.frame_id for c in self.tc.pop_confirms()], [2])
 
+    def burst(self, *lines):
+        self.feed('PTT 0 = 1', 0.1)
+        for line in lines:
+            self.feed(line)
+        self.feed('PTT 0 = 0', 0.5)
+
     def test_switches_off_after_failures_and_reset(self):
+        """ the channel sends, but never our frames (format changed, matching broken): off after MAX_FAIL """
         with self.assertLogs(level='INFO') as logs:
             for fid in range(1, 5):
                 self.tc.expect(fid, I0)
+            self.burst('[0L] MD5XYZ>MD6XYZ:beacon text')
             self.clock.t += 60
             out = self.tc.pop_confirms()
         self.assertEqual([c.source for c in out], [SOURCE_NONE] * 4)
@@ -191,6 +217,34 @@ class TestTracker(unittest.TestCase):
         self.tc.reset()
         self.assertTrue(self.tc.enabled)
         self.assertTrue(self.tc.expect(6, I0))
+
+    def test_busy_channel_keeps_the_tracker_on(self):
+        """ frames wait 30 s for a busy channel (no transmission of ours): 'none' for them, but no failure;
+            sent later they count as 'late', and the next frames are confirmed again (SOLL 1, Plan-Protokoll) """
+        for fid, raw in ((1, I0), (2, I1), (3, RR)):
+            self.tc.expect(fid, raw, airtime_s=1.5)
+        self.clock.t += 30
+        self.assertEqual([(c.frame_id, c.source) for c in self.tc.pop_confirms()],
+                         [(1, SOURCE_NONE), (2, SOURCE_NONE), (3, SOURCE_NONE)])
+        self.assertTrue(self.tc.enabled)
+        self.assertEqual(self.tc.stats['busy'], 3)
+        self.burst(LINES[I0], LINES[I1], LINES[RR])
+        self.assertEqual((self.tc.stats['late'], self.tc.stats['foreign']), (3, 0))
+        self.assertEqual(self.tc.pop_confirms(), [])
+        self.tc.expect(4, DISC)
+        self.burst(LINES[DISC])
+        self.assertEqual([(c.frame_id, c.source) for c in self.tc.pop_confirms()], [(4, SOURCE_PTT)])
+
+    def test_frame_written_during_a_transmission_is_not_missed(self):
+        """ Dire Wolf takes the frames at the start of a transmission: one written while PTT is on waits for
+            the next one and is no failure """
+        self.feed('PTT 0 = 1')
+        self.feed('[0L] MD5XYZ>MD6XYZ:beacon text')
+        self.tc.expect(1, I0)
+        self.feed('PTT 0 = 0', 0.5)
+        self.clock.t += 30
+        self.tc.pop_confirms()
+        self.assertEqual((self.tc.stats['busy'], self.tc._fails), (1, 0))
 
     def test_success_resets_the_failure_count(self):
         for _ in range(3):
@@ -218,6 +272,12 @@ class TestTracker(unittest.TestCase):
 
 
 class TestAttach(unittest.TestCase):
+    def test_has_tx_lines(self):
+        for argv, want in ((['direwolf', '-c', 'x', '-t', '0', '-d', 'o'], True), (['direwolf', '-d', 'kxo'], True),
+                           (['direwolf', '-doo'], True), (['direwolf', '-d', 'k'], False), (['direwolf', '-d'], False),
+                           (['direwolf', '-c', 'o'], False), ([], False), (None, False)):
+            self.assertEqual(has_tx_lines(argv), want, argv)
+
     def test_listener_per_instance(self):
         class Mgr:
             def __init__(self):

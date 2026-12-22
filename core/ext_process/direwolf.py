@@ -46,9 +46,11 @@ PROFILE = 'direwolf'
 
 DW_DEFAULT_KISSPORT = 8001
 DW_DEFAULT_AGWPORT  = 8000
-# '-t 0': no ANSI colours in the log; '-d o': transmitter on/off lines ('PTT 0 = 1/0'), the source of the TX
-# confirmation (R41, core/ext_process/tx_confirm.py, doc/protokolle/TX_BESTAETIGUNG.md)
-DW_BASE_ARGS        = ['-t', '0', '-d', 'o']
+DW_BASE_ARGS        = ['-t', '0']      # no ANSI colours in the log
+# instance switch 'tx_confirm' (factory off): transmitter on/off lines ('PTT 0 = 1/0') and the frames of each
+# transmission in the log, the source of the TX confirmation (R41, core/ext_process/tx_confirm.py,
+# doc/protokolle/TX_BESTAETIGUNG.md)
+DW_TX_CONFIRM_ARGS  = ['-d', 'o']
 
 # Keywords that make Dire Wolf send on its own (double with PoPT, risk R7)
 DW_TX_KEYWORDS = {
@@ -89,6 +91,7 @@ def new_instance_cfg(**kw) -> dict:
         stop_timeout=STOP_TIMEOUT,
         conf_mode=dwc.CONF_MODE_OWN,
         gen=dwc.new_gen(),
+        tx_confirm=False,
     )
     cfg.update(kw)
     return cfg
@@ -281,8 +284,9 @@ def prepare_instance(cfg: dict, data_path: Optional[str] = None, port_cfg=None) 
 
 
 def build_argv(cfg: dict) -> List[str]:
-    """ [exe, '-c', conf, '-t', '0', '-d', 'o', *extra_args] - one list, no shell """
-    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + [str(a) for a in cfg.get('extra_args', [])]
+    """ [exe, '-c', conf, '-t', '0', ('-d', 'o' with tx_confirm), *extra_args] - one list, no shell """
+    tx = list(DW_TX_CONFIRM_ARGS) if cfg.get('tx_confirm') is True else []
+    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + tx + [str(a) for a in cfg.get('extra_args', [])]
 
 
 def resolve_kiss_port(cfg: dict, info: Optional[DirewolfConfInfo]) -> Optional[int]:
