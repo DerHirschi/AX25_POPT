@@ -339,7 +339,7 @@ class EditorTab(TabBase):
             self._path_info.configure(text=tr('prpa_ed_pick_hint'))
 
     def _item_text(self, item, dirty=False):
-        """ P1a: 'MH-Liste und DX-Alarm (mh_cfg)' statt nur des Schlüssels """
+        """ P1a: 'MH-Liste und Stations-Alarm (mh_cfg)' statt nur des Schlüssels """
         label = fields.section_label(item, gui_lang()) if self.mode == MODE_CONFIG else ''
         text = f'{label} ({item})' if label else str(item)
         return f'{text}  *' if dirty else text

@@ -55,4 +55,10 @@ ENTRIES = [
       ('Der Nachtjob löscht alte Einträge des Netz-Inventars nach dessen Fristen. Ab Werk an.',
        'The nightly job deletes old entries of the network inventory after its retention times. Default on.'),
       'bool', owner='DEV-Core'),
+    # read by the nightly job each night (R41, held mails of the BBS; DEV-DB sql_db/db_bbs_hold)
+    P('db_maint_cfg.bbs_hold_log_keep_days', 'db.maint',
+      ('Protokoll gehaltener Mails aufbewahren (Tage, 0 = immer)', 'Keep log of held mails (days, 0 = always)'),
+      ('Ältere Einträge im Protokoll der gehaltenen Mails löscht der Nachtjob, 0 = nie löschen. Ab Werk 90.',
+       'The nightly job deletes older entries of the log of held mails, 0 = never delete. Default 90.'),
+      'int', range=MAINT_LIMITS['bbs_hold_log_keep_days'], unit='d', owner='DEV-DB'),
 ]

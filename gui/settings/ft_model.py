@@ -24,6 +24,7 @@ LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
 # ft_cfg keys without a field (config only): compression types beyond gzip are not yet checked against WinSTOP
 # (ax25/ax25_ft/ft_compress.py)
 CONFIG_ONLY = frozenset(('didadit_compress_types',))
+COMP_FAMILIES = ('sp', 'top')    # online compression of a connection (ax25/ax25_comp, doc/protokolle/comp.md)
 
 # type: bool | int | calls | path | choice; extra: unit string key (int) or the choices (choice)
 GROUPS = {
@@ -53,6 +54,8 @@ GROUPS = {
         ('didadit_blocksize', 'int', None),
         ('didadit_blocksize_ip', 'int', None),
         ('didadit_compress', 'bool', None),
+        ('comp_allow_peer', 'bool', None),
+        ('comp_family', 'choice', COMP_FAMILIES),
         ('bin_tx_ok_line', 'choice', BIN_TX_OK_LINE),
         ('history_max', 'int', 'ft_unit_entries'),
         ('history_days', 'int', 'ft_unit_days'),
@@ -69,7 +72,8 @@ GROUPS = {
         ('share_upload_total_kb', 'int', 'ft_unit_kib'),
     ),
 }
-CHOICE_TEXT = {'rx_policy': 'ft_pol_', 'rx_policy_headless': 'ft_pol_', 'bin_tx_ok_line': 'ft_okl_'}
+CHOICE_TEXT = {'rx_policy': 'ft_pol_', 'rx_policy_headless': 'ft_pol_', 'bin_tx_ok_line': 'ft_okl_',
+               'comp_family': 'ft_cfam_'}
 
 
 def fields():

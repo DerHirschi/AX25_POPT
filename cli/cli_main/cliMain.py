@@ -15,6 +15,7 @@ from cli.cli_commands.cli_cmd_path import CliCmdPath
 from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_commands.cli_cmd_share import CliCmdShare
+from cli.cli_commands.cli_cmd_comp import CliCmdComp
 from cli.cli_commands.cli_cmd_ft import CliCmdFt
 from cli.cli_commands.cli_cmd_diag import CliCmdDiag
 from cli.cli_main.BaycomLogin import BaycomLogin
@@ -107,6 +108,27 @@ def clean_notice(text) -> str:
     return ' '.join(text.split())[:NOTICE_MAX_LEN]
 
 
+# R41 3a: connection_manager.new_outgoing_connection answers (False, 'Error: Duplicate digi <call>') for a path with
+# a digi twice (DEV-Core 301281e1, CORE>CLI-4); the constant from there once it is in the base
+try:
+    from core.connection_manager import ERR_DUP_DIGI
+except ImportError:
+    ERR_DUP_DIGI = 'Error: Duplicate digi'
+
+
+def quit_connection(conn):
+    """ QUIT: DISC after the data still queued. One way with every other disconnect (DEV-AX25, COMP):
+    request_conn_disco -> conn_disco also sends text COMP holds back (TOP waits for #HUF:1#) and the off line
+    (//COMP 0, #HUF:NO#) before the DISC; it waits for the TX buffer itself and runs only once (_await_disco).
+    The direct S4 change of before stays for a connection without request_conn_disco. """
+    request = getattr(conn, 'request_conn_disco', None)
+    if callable(request):
+        request('quit')
+        return
+    if conn.is_tx_buff_empty and conn.l3_state_id not in [0, 1, 4]:
+        conn.change_l3_state(4)
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -168,6 +190,7 @@ class DefaultCLI(object):
         ('',                 None,               'CMDS_BELL'),
         ('_infos_cmds',      CliCmdInfos,        'CLI_CMDS'),
         ('_share_cmds',      CliCmdShare,        'CLI_CMDS'),       # FS (file area, DEV-FileTransfer)
+        ('_comp_cmds',       CliCmdComp,         'CLI_CMDS'),       # COMP (online compression, DEV-FileTransfer)
         ('_user_db_cmds',    CliCmdUserDB,       'CLI_CMDS'),
         ('_cli_cfg_cmds',    CliCmdCliCFG,       'CLI_CMDS'),
         ('_help_cmds',       CliCmdHelp,         'CLI_CMDS'),
@@ -1123,6 +1146,11 @@ class DefaultCLI(object):
             via_params = self._parameter[1:-1] if port_tr else self._parameter[1:]
             vias = [call.upper() for call in via_params if validate_ax25Call(call.upper())]
 
+        # R41 3a: a path with a digi twice is refused by the port (DEV-AX25); say so instead of 'Busy'
+        dup = self._duplicate_digi(vias)
+        if dup:
+            return f"\r *** {self._getTabStr_CLI('cli_dup_digi').format(dup)}\r"
+
         self.cli_conn_cleanup()
 
         conn = self._port_handler.connection_manager.new_outgoing_connection(
@@ -1137,7 +1165,25 @@ class DefaultCLI(object):
         if conn[0]:
             self.change_cli_state(4)
             return conn[1]
+        reason = str(conn[1] or '')
+        if reason.startswith(ERR_DUP_DIGI):     # the check of the connection manager (DEV-Core), same refusal
+            call = reason[len(ERR_DUP_DIGI):].strip()
+            if validate_ax25Call(call.upper()):
+                return f"\r *** {self._getTabStr_CLI('cli_dup_digi').format(call.upper())}\r"
+            return f"\r *** {self._getTabStr_CLI('cli_dup_digi_any')}\r"
         return f'\r*** Link Busy: {conn[1]}\r'
+
+    def _duplicate_digi(self, vias) -> str:
+        """ R41 3a: the first digi twice in the path the port would send (our own station in front for a
+            connect on from this connection, AX25Port.outgoing_path), '' if none. Without the check of
+            DEV-AX25 (ax25/ax25_l2/ax25_path.py, older base) or on an error: '' (the port refuses itself). """
+        try:
+            from ax25.ax25_l2.ax25_path import duplicate_digi
+            from ax25.ax25_ports.ax25Port import AX25Port
+            return str(duplicate_digi(AX25Port.outgoing_path(self._connection, list(vias))) or '')
+        except Exception as ex:     # noqa: BLE001 - only the message is lost, the port still refuses
+            logger.debug(self._logTag + f"C: digi path check not possible ({type(ex).__name__})")
+            return ''
 
     # ---- local stations and command aliases (user decision N18, KOORDINATION>CLI-22)
     def _local_engine(self):
@@ -1764,8 +1810,5 @@ class DefaultCLI(object):
         return ''
 
     def _cron_s_quit(self):
-        # self._connection: AX25Conn
-        if self._connection.is_tx_buff_empty:
-            if self._connection.l3_state_id not in [0, 1, 4]:
-                self._connection.change_l3_state(4)
+        quit_connection(self._connection)
 

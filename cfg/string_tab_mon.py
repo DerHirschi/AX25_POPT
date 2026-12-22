@@ -504,6 +504,11 @@ _DE_EN = {
     'pg_release': ('Zuordnung lösen', 'Remove assignment'),
     'pg_save_first': ('Erst die Änderungen im Reiter Einstellungen speichern.',
                      'Save the changes in the Settings tab first.'),
+    # connect dialog, R41 3a (DEV-AX25 refuses a path with the same digi twice)
+    'gtab_newcon_dup_digi': ('Der Digi {} steht zweimal im Pfad. Jeder Rahmen ginge doppelt über ihn – bitte den '
+                             'Pfad korrigieren.',
+                             'The digi {} is twice in the path. Every frame would go over it twice - please '
+                             'correct the path.'),
     # Box mail list (DEV-GUI 22.12.): side tab 'Box-Mails', reading window (gui/boxmail)
     'bxm_side_tab': ('Box-Mails', 'Box mails'),
     'bxm_box_tip': ('Box und eigenes Rufzeichen. Die Liste entsteht, wenn eine Box im QSO-Fenster L, LM, LB … '
@@ -558,6 +563,64 @@ _DE_EN = {
                        'Font size, now at most {} pt: larger only with more screen room. A larger value stays '
                        'saved and applies as soon as the window has room.'),
     # pipe tool settings: problems PipeManager.validate/save reports (SECURITY>GUI-15 MUSS-3)
+    # side frame (sketch 22.12.): main tabs and the Global quick switches
+    'gtab_side_stations': ('Stationen', 'Stations'),
+    'gtab_side_net': ('Netz', 'Network'),
+    'gtab_side_post': ('Post', 'Mail'),
+    'gtab_glb_ops': ('Betrieb', 'Operation'),
+    'gtab_glb_station': ('Station', 'Station'),
+    'gtab_glb_sound': ('Ton / Anzeige', 'Sound / display'),
+    'gtab_glb_fwd': ('FWD aktiv', 'FWD on'),
+    'gtab_glb_fwd_tip': ('Weiterleiten der Box an alle Partner ein/aus (gespeichert). Aus: keine neuen '
+                         'FWD-Sitzungen, laufende enden sauber; der Box-Status zeigt „Forward aus“.',
+                         'Forwarding of the box to all partners on/off (saved). Off: no new forward sessions, '
+                         'running ones end cleanly; the box status shows "forward off".'),
+    'gtab_glb_dx': ('DX-Modus', 'DX mode'),
+    'gtab_glb_dx_tip': ('DX-Modus mit den Ports aus den DX-Einstellungen starten bzw. beenden. '
+                        'Klick auf ⓘ öffnet das DX-Fenster (Ports, Dauer).',
+                        'Start or stop the DX mode with the ports of the DX settings. '
+                        'A click on ⓘ opens the DX window (ports, duration).'),
+    'gtab_glb_block': ('Sperre', 'Block'),
+    'gtab_glb_block_tip': ('Eingehende Connects auf allen Ports abweisen. Ignorieren oder mit Text: Menü Netz.',
+                           'Reject incoming connects on all ports. Ignore or with a text: menu Net.'),
+    'gtab_glb_voice_local': ('Lokale Stimme', 'Local voice'),
+    'gtab_glb_voice_tip': ('Stimme der Sprachausgabe', 'Voice of the speech output'),
+    'gtab_glb_bars': ('Leisten', 'Bars'),
+    'gtab_ts': ('Zeit', 'Time'),
+    'gtab_ax25d_switch': ('Erweiterte Leiste', 'Extended bar'),
+    'gtab_ax25d_switch_tip': ('Obere Statusleiste mit Pfeil ▸ und aufklappbaren Protokoll-Details. Aus: die Leiste '
+                              'wie bisher.',
+                              'Upper status bar with the arrow ▸ and the fold-out protocol details. Off: the bar as '
+                              'before.'),
+    # text window font (sketch 22.12.)
+    'gtab_text_font': ('Schrift Textfenster', 'Text window font'),
+    'gtab_text_font_auto': ('automatisch ({})', 'automatic ({})'),
+    'gtab_text_font_tip': ('Schrift von QSO, Monitor und Eingabe. Automatisch nimmt die erste vorhandene '
+                           'Unicode-Monospace-Schrift (DejaVu Sans Mono, Noto Sans Mono, …). Wirkt sofort.',
+                           'Font of QSO, monitor and input. Automatic takes the first installed Unicode monospace '
+                           'font (DejaVu Sans Mono, Noto Sans Mono, …). Applied at once.'),
+    # main window: protocol details under the upper status bar (user 22.12.)
+    'gtab_ax25d_t1': ('T1', 'T1'),
+    'gtab_ax25d_t2': ('T2', 'T2'),
+    'gtab_ax25d_t3': ('T3', 'T3'),
+    'gtab_ax25d_n2': ('N2', 'N2'),
+    'gtab_ax25d_rtt': ('RTT', 'RTT'),
+    'gtab_ax25d_vsvr': ('VS/VR', 'VS/VR'),
+    'gtab_ax25d_unack': ('offen', 'unacked'),
+    'gtab_ax25d_paclen': ('PacLen', 'PacLen'),
+    'gtab_ax25d_txbuf': ('TX-Puffer', 'TX buffer'),
+    'gtab_ax25d_bytes': ('Bytes TX/RX', 'Bytes TX/RX'),
+    'gtab_ax25d_proto': ('Protokoll', 'Protocol'),
+    'gtab_ax25d_port': ('Port', 'Port'),
+    'gtab_ax25d_digis': ('Digis', 'Digis'),
+    'gtab_ax25d_comp': ('COMP', 'COMP'),
+    'gtab_ax25d_direct': ('direkt', 'direct'),
+    'gtab_ax25d_on': ('an', 'on'),
+    'gtab_ax25d_off': ('aus', 'off'),
+    'gtab_ax25d_comp_peer': ('aus, Gegenstelle kann', 'off, peer can'),
+    'gtab_ax25d_comp_wait': ('wartet', 'waiting'),
+    'gtab_ax25d_comp_err': ('Fehler', 'error'),
+    'gtab_ax25d_tip': ('Protokoll-Details auf- oder zuklappen', 'Show or hide the protocol details'),
     'ptab_pipe_not_saved': ('Pipe nicht gespeichert', 'Pipe not saved'),
     'ptab_pipe_err_call': ('Eigenes Rufzeichen ungültig: „{}“', 'Own call sign invalid: "{}"'),
     'ptab_pipe_err_dest': ('Ziel-Rufzeichen ungültig: „{}“', 'Destination call sign invalid: "{}"'),
@@ -579,6 +642,168 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    # connect dialog, R41 3a (AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_newcon_dup_digi': (
+        'De digi {} staat twee keer in het pad. Elk frame zou er twee keer over gaan - corrigeer het pad.',
+        'Le digi {} figure deux fois dans le chemin. Chaque trame y passerait deux fois - corrigez le chemin.',
+        'Digi {} je v cestě dvakrát. Každý rámec by přes něj šel dvakrát - opravte cestu.',
+        'Digi {} występuje w ścieżce dwa razy. Każda ramka przeszłaby przez niego dwukrotnie - popraw ścieżkę.',
+        'O digi {} aparece duas vezes no caminho. Cada trama passaria duas vezes por ele - corrija o caminho.',
+        'Il digi {} è due volte nel percorso. Ogni frame passerebbe due volte da lui - correggi il percorso.',
+        'Диги {} дважды в пути. Каждый кадр прошёл бы через него дважды - исправьте путь.',
+        'Дігі {} двічі в шляху. Кожен кадр пройшов би через нього двічі - виправте шлях.',
+        'El digi {} aparece dos veces en la ruta. Cada trama pasaría dos veces por él - corrija la ruta.'),
+    # side frame (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_side_stations': ('Stations', 'Stations', 'Stanice', 'Stacje', 'Estações', 'Stazioni', 'Станции', 'Станції',
+                           'Estaciones'),
+    'gtab_side_net': ('Netwerk', 'Réseau', 'Síť', 'Sieć', 'Rede', 'Rete', 'Сеть', 'Мережа', 'Red'),
+    'gtab_side_post': ('Post', 'Courrier', 'Pošta', 'Poczta', 'Correio', 'Posta', 'Почта', 'Пошта', 'Correo'),
+    'gtab_glb_ops': ('Bedrijf', 'Service', 'Provoz', 'Praca', 'Operação', 'Esercizio', 'Работа', 'Робота',
+                     'Operación'),
+    'gtab_glb_station': ('Station', 'Station', 'Stanice', 'Stacja', 'Estação', 'Stazione', 'Станция', 'Станція',
+                         'Estación'),
+    'gtab_glb_sound': ('Geluid / weergave', 'Son / affichage', 'Zvuk / zobrazení', 'Dźwięk / widok',
+                       'Som / exibição', 'Suono / vista', 'Звук / вид', 'Звук / вигляд', 'Sonido / vista'),
+    'gtab_glb_fwd': ('FWD aan', 'FWD actif', 'FWD zap.', 'FWD wł.', 'FWD ligado', 'FWD attivo', 'FWD вкл.',
+                     'FWD увімк.', 'FWD activo'),
+    'gtab_glb_fwd_tip': ('Doorsturen van de box naar alle partners aan/uit (opgeslagen). Uit: geen nieuwe '
+                         'FWD-sessies, lopende eindigen netjes; de boxstatus toont "forward uit".',
+                         'Transfert de la boîte vers tous les partenaires on/off (enregistré). Off : aucune '
+                         'nouvelle session FWD, celles en cours se terminent proprement ; l\'état de la boîte '
+                         'affiche « forward off ».',
+                         'Přeposílání schránky všem partnerům zap./vyp. (uloženo). Vyp.: žádné nové relace FWD, '
+                         'běžící skončí řádně; stav schránky ukazuje „forward vyp.“.',
+                         'Przekazywanie skrzynki do wszystkich partnerów wł./wył. (zapisane). Wył.: brak nowych '
+                         'sesji FWD, trwające kończą się poprawnie; status skrzynki pokazuje „forward wył.”.',
+                         'Encaminhamento da caixa para todos os parceiros lig./desl. (guardado). Desl.: sem novas '
+                         'sessões FWD, as em curso terminam corretamente; o estado da caixa mostra "forward desl.".',
+                         'Inoltro della casella a tutti i partner on/off (salvato). Off: nessuna nuova sessione '
+                         'FWD, quelle in corso terminano regolarmente; lo stato della casella mostra "forward off".',
+                         'Пересылка ящика всем партнёрам вкл./выкл. (сохраняется). Выкл.: новых сеансов FWD нет, '
+                         'текущие завершаются штатно; в статусе ящика «forward выкл.».',
+                         'Пересилання скриньки всім партнерам увімк./вимк. (зберігається). Вимк.: нових сеансів '
+                         'FWD немає, поточні завершуються штатно; у статусі скриньки «forward вимк.».',
+                         'Reenvío del buzón a todos los socios on/off (guardado). Off: ninguna sesión FWD nueva, '
+                         'las activas terminan correctamente; el estado del buzón muestra "forward off".'),
+    'gtab_glb_dx': ('DX-modus', 'Mode DX', 'Režim DX', 'Tryb DX', 'Modo DX', 'Modo DX', 'Режим DX', 'Режим DX',
+                    'Modo DX'),
+    'gtab_glb_dx_tip': ('DX-modus starten of stoppen met de poorten uit de DX-instellingen. Klik op ⓘ opent het '
+                        'DX-venster (poorten, duur).',
+                        'Démarrer ou arrêter le mode DX avec les ports des réglages DX. Un clic sur ⓘ ouvre la '
+                        'fenêtre DX (ports, durée).',
+                        'Spustit nebo ukončit režim DX s porty z nastavení DX. Klik na ⓘ otevře okno DX (porty, '
+                        'doba).',
+                        'Uruchom lub zatrzymaj tryb DX z portami z ustawień DX. Kliknięcie ⓘ otwiera okno DX '
+                        '(porty, czas).',
+                        'Iniciar ou parar o modo DX com as portas das definições DX. Um clique em ⓘ abre a janela '
+                        'DX (portas, duração).',
+                        'Avvia o ferma il modo DX con le porte delle impostazioni DX. Un clic su ⓘ apre la '
+                        'finestra DX (porte, durata).',
+                        'Запуск или остановка режима DX с портами из настроек DX. Щелчок по ⓘ открывает окно DX '
+                        '(порты, длительность).',
+                        'Запуск або зупинка режиму DX з портами з налаштувань DX. Клік по ⓘ відкриває вікно DX '
+                        '(порти, тривалість).',
+                        'Iniciar o detener el modo DX con los puertos de los ajustes DX. Un clic en ⓘ abre la '
+                        'ventana DX (puertos, duración).'),
+    'gtab_glb_block': ('Blokkade', 'Blocage', 'Blokace', 'Blokada', 'Bloqueio', 'Blocco', 'Блок', 'Блок',
+                       'Bloqueo'),
+    'gtab_glb_block_tip': ('Inkomende connects op alle poorten weigeren. Negeren of met tekst: menu Net.',
+                           'Refuser les connexions entrantes sur tous les ports. Ignorer ou avec texte : menu Net.',
+                           'Odmítat příchozí spojení na všech portech. Ignorovat nebo s textem: nabídka Net.',
+                           'Odrzucaj przychodzące połączenia na wszystkich portach. Ignoruj lub z tekstem: menu Net.',
+                           'Recusar connects de entrada em todas as portas. Ignorar ou com texto: menu Net.',
+                           'Rifiuta le connessioni in arrivo su tutte le porte. Ignora o con testo: menu Net.',
+                           'Отклонять входящие соединения на всех портах. Игнорировать или с текстом: меню Net.',
+                           'Відхиляти вхідні з\'єднання на всіх портах. Ігнорувати або з текстом: меню Net.',
+                           'Rechazar conexiones entrantes en todos los puertos. Ignorar o con texto: menú Net.'),
+    'gtab_glb_voice_local': ('Lokale stem', 'Voix locale', 'Místní hlas', 'Głos lokalny', 'Voz local',
+                             'Voce locale', 'Локальный голос', 'Локальний голос', 'Voz local'),
+    'gtab_glb_voice_tip': ('Stem van de spraakuitvoer', 'Voix de la synthèse vocale', 'Hlas hlasového výstupu',
+                           'Głos syntezy mowy', 'Voz da saída de fala', 'Voce della sintesi vocale',
+                           'Голос речевого вывода', 'Голос мовного виводу', 'Voz de la salida de voz'),
+    'gtab_glb_bars': ('Balken', 'Barres', 'Lišty', 'Paski', 'Barras', 'Barre', 'Строки', 'Рядки', 'Barras'),
+    'gtab_ts': ('Tijd', 'Heure', 'Čas', 'Czas', 'Hora', 'Ora', 'Время', 'Час', 'Hora'),
+    'gtab_ax25d_switch': ('Uitgebreide balk', 'Barre étendue', 'Rozšířená lišta', 'Rozszerzony pasek',
+                          'Barra estendida', 'Barra estesa', 'Расширенная строка', 'Розширений рядок',
+                          'Barra ampliada'),
+    'gtab_ax25d_switch_tip': ('Bovenste statusbalk met pijl ▸ en uitklapbare protocoldetails. Uit: de balk zoals '
+                              'voorheen.',
+                              'Barre d\'état supérieure avec la flèche ▸ et les détails du protocole dépliables. '
+                              'Désactivée : la barre comme avant.',
+                              'Horní stavová lišta se šipkou ▸ a rozbalovacími podrobnostmi protokolu. Vypnuto: '
+                              'lišta jako dříve.',
+                              'Górny pasek stanu ze strzałką ▸ i rozwijanymi szczegółami protokołu. Wyłączony: '
+                              'pasek jak dotąd.',
+                              'Barra de estado superior com a seta ▸ e os detalhes do protocolo expansíveis. '
+                              'Desligada: a barra como antes.',
+                              'Barra di stato superiore con la freccia ▸ e i dettagli del protocollo espandibili. '
+                              'Spenta: la barra come prima.',
+                              'Верхняя строка состояния со стрелкой ▸ и раскрываемыми деталями протокола. '
+                              'Выключено: строка как раньше.',
+                              'Верхній рядок стану зі стрілкою ▸ і розгортаними деталями протоколу. Вимкнено: '
+                              'рядок як раніше.',
+                              'Barra de estado superior con la flecha ▸ y los detalles del protocolo desplegables. '
+                              'Desactivada: la barra como antes.'),
+    # text window font (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_text_font': ('Lettertype tekstvenster', 'Police des fenêtres texte', 'Písmo textových oken',
+                       'Czcionka okien tekstu', 'Fonte das janelas de texto', 'Carattere finestre testo',
+                       'Шрифт текстовых окон', 'Шрифт текстових вікон', 'Fuente de ventanas de texto'),
+    'gtab_text_font_auto': ('automatisch ({})', 'automatique ({})', 'automaticky ({})', 'automatycznie ({})',
+                            'automático ({})', 'automatico ({})', 'автоматически ({})', 'автоматично ({})',
+                            'automático ({})'),
+    'gtab_text_font_tip': ('Lettertype van QSO, monitor en invoer. Automatisch neemt het eerste geïnstalleerde '
+                           'Unicode-monospacelettertype (DejaVu Sans Mono, Noto Sans Mono, …). Werkt direct.',
+                           'Police du QSO, du moniteur et de la saisie. Automatique prend la première police '
+                           'Unicode à chasse fixe installée (DejaVu Sans Mono, Noto Sans Mono, …). Effet immédiat.',
+                           'Písmo QSO, monitoru a vstupu. Automaticky vezme první nainstalované neproporcionální '
+                           'písmo s Unicode (DejaVu Sans Mono, Noto Sans Mono, …). Platí ihned.',
+                           'Czcionka QSO, monitora i wprowadzania. Automatycznie wybiera pierwszą zainstalowaną '
+                           'czcionkę o stałej szerokości z Unicode (DejaVu Sans Mono, Noto Sans Mono, …). '
+                           'Działa od razu.',
+                           'Fonte do QSO, monitor e entrada. Automático usa a primeira fonte monoespaçada Unicode '
+                           'instalada (DejaVu Sans Mono, Noto Sans Mono, …). Aplica-se de imediato.',
+                           'Carattere di QSO, monitor e inserimento. Automatico usa il primo carattere a spaziatura '
+                           'fissa Unicode installato (DejaVu Sans Mono, Noto Sans Mono, …). Effetto immediato.',
+                           'Шрифт QSO, монитора и ввода. Автоматически берётся первый установленный '
+                           'моноширинный шрифт с Unicode (DejaVu Sans Mono, Noto Sans Mono, …). Действует сразу.',
+                           'Шрифт QSO, монітора та введення. Автоматично береться перший встановлений '
+                           'моноширинний шрифт з Unicode (DejaVu Sans Mono, Noto Sans Mono, …). Діє одразу.',
+                           'Fuente del QSO, monitor y entrada. Automático usa la primera fuente monoespaciada '
+                           'Unicode instalada (DejaVu Sans Mono, Noto Sans Mono, …). Se aplica al instante.'),
+    # main window: protocol details (user 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_ax25d_t1': ('T1',) * 9,
+    'gtab_ax25d_t2': ('T2',) * 9,
+    'gtab_ax25d_t3': ('T3',) * 9,
+    'gtab_ax25d_n2': ('N2',) * 9,
+    'gtab_ax25d_rtt': ('RTT',) * 9,
+    'gtab_ax25d_vsvr': ('VS/VR',) * 9,
+    'gtab_ax25d_unack': ('open', 'non acq.', 'nepotvr.', 'niepotw.', 'pendentes', 'non conf.', 'без подтв.',
+                         'без підтв.', 'pendientes'),
+    'gtab_ax25d_paclen': ('PacLen',) * 9,
+    'gtab_ax25d_txbuf': ('TX-buffer', 'Tampon TX', 'TX buffer', 'Bufor TX', 'Buffer TX', 'Buffer TX', 'Буфер TX',
+                         'Буфер TX', 'Búfer TX'),
+    'gtab_ax25d_bytes': ('Bytes TX/RX', 'Octets TX/RX', 'Bajty TX/RX', 'Bajty TX/RX', 'Bytes TX/RX', 'Byte TX/RX',
+                         'Байт TX/RX', 'Байт TX/RX', 'Bytes TX/RX'),
+    'gtab_ax25d_proto': ('Protocol', 'Protocole', 'Protokol', 'Protokół', 'Protocolo', 'Protocollo', 'Протокол',
+                         'Протокол', 'Protocolo'),
+    'gtab_ax25d_port': ('Poort', 'Port', 'Port', 'Port', 'Porta', 'Porta', 'Порт', 'Порт', 'Puerto'),
+    'gtab_ax25d_digis': ("Digi's", 'Digis', 'Digi', 'Digi', 'Digis', 'Digi', 'Диги', 'Дігі', 'Digis'),
+    'gtab_ax25d_comp': ('COMP',) * 9,
+    'gtab_ax25d_direct': ('direct', 'direct', 'přímo', 'bezpośr.', 'direto', 'diretto', 'напрямую', 'напряму',
+                          'directo'),
+    'gtab_ax25d_on': ('aan', 'actif', 'zap.', 'wł.', 'lig.', 'attivo', 'вкл', 'увімк', 'activo'),
+    'gtab_ax25d_off': ('uit', 'inactif', 'vyp.', 'wył.', 'desl.', 'spento', 'выкл', 'вимк', 'inactivo'),
+    'gtab_ax25d_comp_wait': ('wacht', 'en attente', 'čeká', 'czeka', 'aguarda', 'in attesa', 'ждёт', 'чекає',
+                             'esperando'),
+    'gtab_ax25d_comp_err': ('fout', 'erreur', 'chyba', 'błąd', 'erro', 'errore', 'ошибка', 'помилка', 'error'),
+    'gtab_ax25d_comp_peer': ('uit, tegenstation kan', 'inactif, la station peut', 'vyp., protistanice umí',
+                             'wył., stacja potrafi', 'desl., estação suporta', 'spento, stazione supporta',
+                             'выкл, станция умеет', 'вимк, станція вміє', 'inactivo, la estación puede'),
+    'gtab_ax25d_tip': ('Protocoldetails tonen of verbergen', 'Afficher ou masquer les détails du protocole',
+                       'Zobrazit nebo skrýt podrobnosti protokolu', 'Pokaż lub ukryj szczegóły protokołu',
+                       'Mostrar ou ocultar detalhes do protocolo', 'Mostra o nascondi i dettagli del protocollo',
+                       'Показать или скрыть детали протокола', 'Показати або сховати деталі протоколу',
+                       'Mostrar u ocultar los detalles del protocolo'),
     # pipe tool settings (SECURITY>GUI-15 MUSS-3, AI translated): NL FR CZ PL PT IT RU UA ES
     'ptab_pipe_not_saved': ('Pipe niet opgeslagen', 'Pipe non enregistré', 'Pipe neuložen', 'Pipe nie zapisany',
                             'Pipe não guardado', 'Pipe non salvato', 'Pipe не сохранён', 'Pipe не збережено',

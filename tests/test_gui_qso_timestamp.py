@@ -1,0 +1,95 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+""" Sketch accepted by the user 22.12.: the dead time stamp checkbox works - per channel, a stamp before each line
+of the QSO window, not before wrapped continuation lines and not in text to speech. Tk part: xvfb-run -a. """
+import inspect
+import time
+import unittest
+from types import SimpleNamespace
+
+from gui.guiMain.frames import qso_timestamp as ts
+from test_gui_main_status_bars import _Base
+from gui.guiMain.frames.guiMain_AX25StatusFrame import AX25StatusFrame
+
+S = '12:34 '
+
+
+class TestStamp(unittest.TestCase):
+    def test_each_line(self):
+        self.assertEqual(ts.stamp('a\rb\r', True, S), (f'{S}a\r{S}b\r', True))
+        self.assertEqual(ts.stamp('a\r\nb', True, S), (f'{S}a\r\n{S}b', False))
+
+    def test_line_continues_over_packets(self):
+        text, start = ts.stamp('Hal', True, S)
+        text2, start = ts.stamp('lo\rnext', start, S)
+        self.assertEqual(text + text2, f'{S}Hallo\r{S}next')
+
+    def test_empty_lines_get_no_stamp(self):
+        self.assertEqual(ts.stamp('\r\r', True, S), ('\r\r', True))
+        self.assertEqual(ts.stamp('', False, S), ('', False))
+
+    def test_format(self):
+        now = time.mktime((2026, 12, 22, 4, 5, 6, 0, 0, -1))
+        self.assertEqual(ts.now_text(now), '04:05 ')
+
+
+class TestStamper(unittest.TestCase):
+    def test_per_channel(self):
+        st = ts.Stamper()
+        now = time.mktime((2026, 12, 22, 4, 5, 6, 0, 0, -1))
+        self.assertEqual(st.apply(1, 'ab', now), '04:05 ab')
+        self.assertEqual(st.apply(2, 'x\r', now), '04:05 x\r')
+        self.assertEqual(st.apply(1, 'c\r', now), 'c\r')          # channel 1 still in its line
+
+    def test_segments_keep_their_style(self):
+        st = ts.Stamper()
+        now = time.mktime((2026, 12, 22, 4, 5, 6, 0, 0, -1))
+        got = st.apply_segments(3, [('red\r', 'r'), ('blue', 'b')], now)
+        self.assertEqual(got, [('04:05 red\r', 'r'), ('04:05 blue', 'b')])
+
+    def test_reset(self):
+        st = ts.Stamper()
+        st.apply(1, 'ab', time.time())
+        st.reset(1)
+        self.assertTrue(st.apply(1, 'c', time.time()).endswith(' c'))
+
+
+class TestCheckbox(_Base):
+    def setUp(self):
+        super().setUp()
+        self.ch_var = SimpleNamespace(timestamp_opt=False)
+        self.gui.get_ch_var = lambda ch_index=None: self.ch_var
+        self.gui.qso_frame = SimpleNamespace(stamper=ts.Stamper())
+        self.bar = AX25StatusFrame(self.gui, self.root)
+
+    def test_box_switches_the_channel(self):
+        self.bar.ts_box_var.set(1)
+        self.bar._chk_timestamp()
+        self.assertTrue(self.ch_var.timestamp_opt)
+        self.bar.ts_box_var.set(0)
+        self.bar._chk_timestamp()
+        self.assertFalse(self.ch_var.timestamp_opt)
+
+    def test_not_on_the_monitor_channel(self):
+        self.gui.channel_index = 0
+        self.bar.ts_box_var.set(1)
+        self.bar._chk_timestamp()
+        self.assertEqual(self.bar.ts_box_var.get(), 0)
+        self.assertFalse(self.ch_var.timestamp_opt)
+
+    def test_box_is_shown(self):
+        self.assertTrue(self.bar.ts_box.winfo_manager())
+
+
+class TestQsoUsesIt(unittest.TestCase):
+    def test_tx_rx_stamped_speech_not(self):
+        from gui.guiMain.frames.guiMain_QsoFrame import QsoFrame
+        tx = inspect.getsource(QsoFrame._update_qso_tx)
+        rx = inspect.getsource(QsoFrame._update_qso_rx)
+        self.assertIn('self.stamper.apply(', tx)
+        self.assertIn('self.stamper.apply_segments(', rx)
+        self.assertNotIn("t2speech_buf += out", rx)
+        self.assertLess(rx.index('self.stamper.apply_segments('), rx.index('zeilenumbruch_lines('))
+
+
+if __name__ == '__main__':
+    unittest.main()

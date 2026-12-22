@@ -220,7 +220,7 @@ class TestCliHelpCommands(HelpDirs):
 
     def test_ambiguous(self):
         out = self.run_cmd(self.cli(), 'cmd_help', 'CO')
-        self.assertIn('CONNECT CONV ?', out)
+        self.assertIn('CONNECT CONV COMP ?', out)          # COMP since R41 (DEV-FileTransfer)
 
     def test_short_help_one_line(self):
         self.put(self.shipped, 'en', 'connect.txt', CONNECT_EN)

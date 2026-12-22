@@ -120,6 +120,22 @@ def _err(key, *params):
     return False, None, (key, tuple(params))
 
 
+CALL_PATTERN_MAX = 10       # = core/call_pattern.MAX_LEN (DEV-UserDB, security limit)
+_PATTERN_CHARS = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-*?')
+_PATTERN_FIXED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')
+
+
+def valid_call_pattern(pattern: str) -> bool:
+    """ Call pattern with '*'/'?' (upper case already): A-Z 0-9 - * ?, at most CALL_PATTERN_MAX characters, at most
+    one '-' with characters on both sides, at least one fixed character. Never more than
+    core/call_pattern.normalize_pattern allows; that one stays the final check (cfg must not import core). """
+    if not pattern or len(pattern) > CALL_PATTERN_MAX or not set(pattern) <= _PATTERN_CHARS:
+        return False
+    if pattern.count('-') > 1 or (('-' in pattern) and not all(pattern.split('-'))):
+        return False
+    return any(c in _PATTERN_FIXED for c in pattern)
+
+
 def _int(value):
     if isinstance(value, bool):
         return None
@@ -197,6 +213,11 @@ def _check(entry: dict, typ: str, value, name: str):
         value = value.upper()
         if value and not _CALL.match(value):
             return _err('cfg_sch_err_call', name)
+        return True, value, None
+    if typ == 'call_pattern':
+        value = value.upper()
+        if not valid_call_pattern(value):
+            return _err('cfg_sch_err_call_pattern', name)
         return True, value, None
     if typ == 'locator':
         if not value:

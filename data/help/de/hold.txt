@@ -1,0 +1,26 @@
+# PoPT CLI-Hilfe (hold, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Gehaltene Mails ansehen, freigeben, verwerfen (Sysop)
+@syntax HOLD [<ab Nr>]                LH [<ab Nr>]
+@syntax HOLD R <Nr>                   RH <Nr>
+@syntax HOLD OK <Nr>[,<Nr>|<von>-<bis>]   RE <Nr>...
+@syntax HOLD DEL <Nr>[,<Nr>|<von>-<bis>]  KH <Nr>...
+@syntax HOLD UNDO <Nr>...
+@see FWDINFO
+Gehaltene Mails gehen nicht weiter und sind fuer Nutzer unsichtbar, bis der
+Sysop sie freigibt. Gruende: eine Regel der Reject-Tabelle mit Aktion H,
+eine mitgehoerte PN (passiver Forward) oder eine mitgehoerte Mail ohne CRC.
+LH listet sie mit Nummer, Absender, Empfaenger, Betreff, Groesse, Grund und
+Zeit. RH zeigt Kopf und Text (Steuerzeichen als '?').
+RE gibt frei: Die Mail geht mit dem naechsten Forward-Lauf weiter bzw. wird
+zugestellt. Ab 6 Mails fragt die Box nach (J/N).
+KH verwirft: Die Mail kommt in den Papierkorb, die Box fragt immer nach.
+HOLD UNDO holt eine verworfene Mail zurueck (wieder gehalten).
+Die Nummern gelten fuer die letzte LH-Liste dieser Verbindung. Wer was wann
+freigegeben oder verworfen hat, steht im Hold-Protokoll (GUI).
+Nur fuer den Sysop (SYS) oder mit den Rechten bbs_hold_view, _release,
+_discard.
+Beispiel:
+  LH
+  RH 2
+  RE 1,3
+  KH 2

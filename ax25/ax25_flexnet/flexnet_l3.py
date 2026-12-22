@@ -20,6 +20,7 @@ TNN-CB build options mirrored (include/allmodif.h):
 All methods run in the routing worker thread.
 """
 from ax25.ax25_netrom.codec import norm_call, split_call, is_valid_call
+from ax25.ax25_netrom.l2_queue import count_l3_enqueue
 from cfg.logger_config import logger
 from core.routing.constants import (
     FLEXNET, LOCAL, LOCAL_M, VC_FAR, DG, FLEX_MASK, DEFAULT_LT, MESSTIME, DONT_CHANGE_QUAL,
@@ -80,7 +81,7 @@ class FlexNetL3:
         if conn is None or not peer.is_up:
             return False
         data = text.encode('latin-1', 'replace') if isinstance(text, str) else bytes(text)
-        conn.send_l3_frame(data, FLEXNET_PID)
+        count_l3_enqueue(peer, conn, lambda: conn.send_l3_frame(data, FLEXNET_PID))
         peer.stats['tx_frames'] += 1
         peer.stats['tx_bytes'] += len(data)
         self.e.trace('TX', peer, b'F' + data[:80], size=len(data), kind='flexnet')

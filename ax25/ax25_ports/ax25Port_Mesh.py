@@ -22,7 +22,7 @@ from collections import OrderedDict
 from ax25.ax25Error import AX25DeviceFAIL, log_device_fail
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
-from ax25.ax25_ports.mesh import codec
+from ax25.ax25_ports.mesh import codec, node_store
 from ax25.ax25_ports.mesh.config import BROADCAST_ID, MODE_UI, UNKNOWN_NODE
 from ax25.ax25_ports.mesh.link import MeshLink
 from ax25.ax25_ports.mesh.text_bridge import CHUNK as BRIDGE_CHUNK, TextBridge
@@ -32,7 +32,7 @@ from cfg.popt_config import POPT_CFG
 from core.statistics.hourly import HourlyCounters
 
 MAX_PACKETS_PER_RX = 20         # mesh packets handled per _rx() call (the rest waits in the link queue)
-NODE_TABLE_MAX = 512            # learned call -> mesh node entries (runtime only)
+NODE_TABLE_MAX = 512            # learned call -> mesh node entries (kept on disk: mesh/node_store.py)
 BLOCKED_PIDS = {0xCF: 'NET/ROM', 0xCC: 'IP', 0xCD: 'ARP', 0xCE: 'FlexNet', 0x08: 'segmented'}
 BRIDGE_TICK_SEC = 1.0
 RX_WAIT_SEC = 0.02
@@ -78,6 +78,12 @@ class MeshPortBase(AX25Port):
         self._tx_cache = None                   # (frame, payload) between tx() and _tx_device() (port thread)
         self._nodes = OrderedDict()             # call -> {'node': '!..', 'hops': n, 'seen': t}
         self._nodes_lock = threading.Lock()     # port thread writes, GUI/CLI read
+        self._nodes_dirty = False
+        self._nodes_next_save = time.monotonic() + node_store.SAVE_INTERVAL_SEC
+        self._nodes_path = node_store.nodes_path(port_id)
+        self._nodes_fp = node_store.port_fingerprint(self.port_typ, self._link_target() or {})
+        self._nodes.update(node_store.load_nodes(self._nodes_path, self._nodes_fp, NODE_TABLE_MAX,
+                                                 label=f'Port {self.port_id}: {self.backend_name}'))
         self.mesh_stats = dict(rx_ax25=0, rx_text=0, rx_foreign=0, rx_unknown=0, rx_other_channel=0,
                                tx_ax25=0, tx_dropped=0, tx_refused_conn=0, tx_too_long=0, tx_blocked_pid=0,
                                tx_refused_digi=0)
@@ -177,7 +183,7 @@ class MeshPortBase(AX25Port):
             user_db=getattr(handler, 'userDB', None),
             converse_getter=lambda: handler.get_loConverse(),
             security_getter=get_security,
-            block_getter=lambda: POPT_CFG.get_block_list_by_id(self.port_id),
+            block_getter=lambda: POPT_CFG.get_block_list_by_id(self.port_id),     # exact entries (R41 S6 SOLL)
             chunk=self.text_chunk,
         )
 
@@ -201,6 +207,26 @@ class MeshPortBase(AX25Port):
         if link is not None:
             link.stop()
         self.device_is_running = False
+        self._save_nodes()
+
+    def _save_nodes(self):
+        """ Learned nodes -> data/mesh/ if something changed (port thread or close, never per packet). """
+        with self._nodes_lock:
+            if not self._nodes_dirty:
+                return
+            self._nodes_dirty = False
+            nodes = dict(self._nodes)
+        if not node_store.save_nodes(self._nodes_path, self._nodes_fp, self.port_typ, nodes,
+                                     label=f'Port {self.port_id}: {self.backend_name}'):
+            with self._nodes_lock:
+                self._nodes_dirty = True        # next interval tries again
+
+    def _task_Port(self):
+        super()._task_Port()
+        now = time.monotonic()
+        if now >= self._nodes_next_save:
+            self._nodes_next_save = now + node_store.SAVE_INTERVAL_SEC
+            self._save_nodes()
 
     # ------------------------------------------------------------------ status (any thread)
     def mesh_status(self) -> dict:
@@ -222,7 +248,8 @@ class MeshPortBase(AX25Port):
         return result
 
     def mesh_nodes(self) -> list:
-        """ [{'call', 'node', 'hops', 'seen'}] newest first (learned from received frames, runtime only). """
+        """ [{'call', 'node', 'hops', 'seen'}] newest first (learned from received frames; kept over a
+        restart, a hint for display only, never an identity: mesh/node_store.py). """
         with self._nodes_lock:
             rows = [dict(call=call, **entry) for call, entry in self._nodes.items()]
         rows.reverse()
@@ -292,6 +319,7 @@ class MeshPortBase(AX25Port):
         with self._nodes_lock:
             self._nodes.pop(call, None)
             self._nodes[call] = dict(node=pkt.from_id, hops=pkt.hops, seen=time.time())
+            self._nodes_dirty = True
             while len(self._nodes) > NODE_TABLE_MAX:
                 self._nodes.popitem(last=False)
 

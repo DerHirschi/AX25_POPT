@@ -45,6 +45,9 @@ STAT_BAR_FIELDS = {
     for what, limits, default in (('size', STAT_BAR_SIZE_RANGE, 9), ('pad', STAT_BAR_PAD_RANGE, 0))
 }
 STAT_BAR_KEYS = tuple(key for key, _limits, _default in STAT_BAR_FIELDS.values())
+# font of the text windows (sketch accepted by the user 22.12.): '' = automatic (gui/guiMain/frames/text_font.py)
+TEXT_FONT_KEY = 'gui_parm_text_font'
+AX25_DETAILS_KEY = 'gui_parm_ax25_details'     # user 22.12.: extended upper status bar (default on)
 LOG_FIELDS = tuple(LOG_LIMITS)      # retention_days, max_mb, files
 SHUTDOWN_LIMITS = (0, DISCONNECT_TIMEOUT_MAX)   # s, 0 = hard at once (cfg/schema/general.py)
 SHUTDOWN_CFG_KEY = 'shutdown_cfg'               # = core/shutdown_disconnect.SHUTDOWN_CFG_KEY (cfg does not load core)
@@ -129,6 +132,8 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
     for field, (key, _limits, default) in STAT_BAR_FIELDS.items():
         value = gui_cfg.get(key)
         form[field] = str(default if value is None else value)
+    form['text_font'] = str(gui_cfg.get(TEXT_FONT_KEY, '') or '').strip()
+    form['ax25_details'] = bool(gui_cfg.get(AX25_DETAILS_KEY, True))
     for key in LOG_FIELDS:
         form['log_' + key] = str(log_cfg[key])
     guestbook = normalize_guestbook_cfg(guestbook_cfg)
@@ -179,6 +184,14 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
             gui[key] = _int_field(form, field, low, high, errors)
         else:
             gui[key] = _normalized_gui(gui_cfg or {}, key)
+    if 'text_font' in form:                 # the remote form has no display group: the stored value stays
+        gui[TEXT_FONT_KEY] = str(form['text_font'] or '').strip()
+    else:
+        gui[TEXT_FONT_KEY] = _normalized_gui(gui_cfg or {}, TEXT_FONT_KEY)
+    if 'ax25_details' in form:              # the remote form has no display group: the stored value stays
+        gui[AX25_DETAILS_KEY] = bool(form['ax25_details'])
+    else:
+        gui[AX25_DETAILS_KEY] = _normalized_gui(gui_cfg or {}, AX25_DETAILS_KEY)
 
     unit = dict(unit_cfg or {})
     system = form.get('unit_system', METRIC)
@@ -212,7 +225,7 @@ def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, sh
     config. """
     parts = set()
     gui_cfg = gui_cfg or {}
-    if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key) for key in GUI_KEYS + STAT_BAR_KEYS):
+    if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key) for key in GUI_KEYS + STAT_BAR_KEYS + (TEXT_FONT_KEY, AX25_DETAILS_KEY)):
         parts.add('gui')
     if normalize_unit_cfg(result['unit']) != normalize_unit_cfg(unit_cfg):
         parts.add('unit')
@@ -234,6 +247,10 @@ def _normalized_gui(gui_cfg: dict, key: str):
     value = gui_cfg.get(key)
     if value is None and key in _STAT_BAR_DEFAULTS:
         return _STAT_BAR_DEFAULTS[key]      # a config without the key shows the default: no change
+    if key == TEXT_FONT_KEY:
+        return str(value or '').strip()     # missing = automatic
+    if key == AX25_DETAILS_KEY:
+        return True if value is None else bool(value)       # missing = on
     if key == 'gui_cfg_txtWin_pos':
         try:
             return tuple(value)

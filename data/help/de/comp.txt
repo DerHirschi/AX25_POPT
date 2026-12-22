@@ -1,0 +1,17 @@
+# PoPT CLI-Hilfe (comp, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Textkompression dieser Verbindung
+@syntax COMP
+@syntax COMP ON [SP|TOP]
+@syntax COMP OFF
+COMP packt den Text dieser Verbindung mit der Huffman-Tabelle von SP, WinGT,
+LinKT und MCuT (SP: //COMP) oder von TOP (#HUF#). Das spart Sendezeit bei
+langem Text; Umlaute und Binärdaten gehen meist ungepackt.
+ COMP             zeigt den Stand (an/aus, Verfahren, gesparte Prozent)
+ COMP ON          schaltet ein, mit dem Verfahren, das der Sysop eingestellt
+                  hat; COMP ON SP oder COMP ON TOP wählt es selbst
+ COMP OFF         schaltet aus
+Nur einschalten, wenn dein Terminal //COMP bzw. #HUF# kann. Siehst du danach
+Zeichensalat, tippe COMP OFF: dein Klartext erreicht die CLI weiterhin.
+Dein Terminal muss das Verfahren können und eingeschaltet sein: Bei SP
+schaltet es auf //COMP 1 mit, bei TOP antwortet es auf #HUF:ON#.
+Dein Terminal kann auch selbst mit //COMP 1 oder #HUF:ON# einschalten.

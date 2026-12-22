@@ -1,6 +1,6 @@
 import tkinter as tk
 
-from cfg.constant import F_KEY_TAB_LINUX, F_KEY_TAB_WIN, FONT
+from cfg.constant import F_KEY_TAB_LINUX, F_KEY_TAB_WIN
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.StringVARS import replace_StringVARS
@@ -9,6 +9,7 @@ from fnc.str_fnc import get_strTab, zeilenumbruch_lines, zeilenumbruch
 from gui.guiMsgBoxes import save_file_dialog, open_file_dialog
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
+from gui.guiMain.frames import text_font
 
 
 class GuiUtilities:
@@ -529,18 +530,18 @@ class GuiUtilities:
     # ===================================
     # GUI Sizing/Formatting Stuff
     def _increase_textsize(self):
-        self._root_cl.text_size += 1
-        self._root_cl.text_size = max(self._root_cl.text_size, 3)
-        self._inp_txt.configure(font=(FONT, self._root_cl.text_size), )
-        self._qso_txt.configure(font=(FONT, self._root_cl.text_size), )
-        self._mon_txt.configure(font=(FONT, self._root_cl.text_size), )
+        self.set_textsize(self._root_cl.text_size + 1)
 
     def _decrease_textsize(self):
-        self._root_cl.text_size -= 1
-        self.text_size = max(self._root_cl.text_size, 3)
-        self._inp_txt.configure(font=(FONT, self._root_cl.text_size), )
-        self._qso_txt.configure(font=(FONT, self._root_cl.text_size), )
-        self._mon_txt.configure(font=(FONT, self._root_cl.text_size), )
+        self.set_textsize(self._root_cl.text_size - 1)
+
+    def set_textsize(self, size: int):
+        """ size of the three text windows; never below 3 (before: decreasing set a wrong attribute and went
+            below), in the text font of the settings (sketch 22.12.) """
+        self._root_cl.text_size = max(int(size), 3)
+        font = (text_font.resolve(self._inp_txt), self._root_cl.text_size)
+        for txt in (self._inp_txt, self._qso_txt, self._mon_txt):
+            txt.configure(font=font)
 
     # ===================================
     def _see_end_inp_win(self):

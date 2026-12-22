@@ -8,7 +8,7 @@ valid input, but errors as a list instead of an exception or silent clamping), n
 and the telnet parts (groups, link ports, bind hint, session and access log rows).
 
 A "form" is a plain dict of what the widgets hold (strings and bools):
-    name, choice, param1, param2, txd, baud, t2, t2_auto, t3, n2, paclen, maxframe, maxframe_auto,
+    name, choice, param1, param2, txd, baud, t1_min, t2, t2_auto, t3, n2, paclen, maxframe, maxframe_auto,
     dtr, rts, xonxoff, mcast, stations (list of checked calls), station_list (False: dual port
     secondary, the old GUI saved no stations there), telnet (dict, see telnet_form())
 """
@@ -193,6 +193,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         param2='' if param2 is None else param2,
         txd=str(cfg.get('parm_TXD', 400)),
         baud=baud,
+        t1_min=str(cfg.get(T1_MIN_KEY, t1_min_default())),
         t2=str(cfg.get('parm_T2', 1700)),
         t2_auto=bool(cfg.get('parm_T2_auto', True)),
         t3=str(cfg.get('parm_T3', 180)),
@@ -215,6 +216,39 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
         port_kind=normalize_port_kind(cfg.get(PORT_KIND_KEY)),
     )
+
+
+# ------------------------------------------------------------------ T1 at least (R41, DEV-AX25, B-0465)
+T1_MIN_KEY = 'parm_T1_min'
+
+
+def t1_min_default() -> int:
+    from cfg.default_config import getNew_port_cfg
+    return int(getNew_port_cfg()[T1_MIN_KEY])
+
+
+def t1_min_range() -> tuple:
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    return tuple(PORT_LIMITS[T1_MIN_KEY])
+
+
+def t1_min_texts(lang: int) -> dict:
+    """ label and help of 'T1 at least' from the config schema (cfg/schema/ax25.py), DE for index 0, else EN """
+    from cfg import cfg_schema
+    entry = cfg_schema.find('port_cfgs.0.' + T1_MIN_KEY)
+    return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang))
+
+
+def _collect_t1_min(cfg: dict, form: dict, new: dict, errors: list):
+    """ an old port without the key and the factory value in the field: nothing is written (no restart) """
+    value = _int(form.get('t1_min'))
+    low, high = t1_min_range()
+    if value is None:
+        errors.append(('t1_min', 'tn_err_number', ()))
+    elif not low <= value <= high:
+        errors.append(('t1_min', 'tn_err_range', (low, high)))
+    elif T1_MIN_KEY in cfg or value != t1_min_default():
+        new[T1_MIN_KEY] = value
 
 
 # ------------------------------------------------------------------ port kind (PRIO 43, statistics only)
@@ -335,6 +369,7 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
             errors.append((field, 'tn_err_number', ()))
         else:
             new[key] = value
+    _collect_t1_min(cfg, form, new, errors)
     new['parm_T2_auto'] = bool(form.get('t2_auto'))
     t2 = _int(form.get('t2'))
     if t2 is not None and t2 >= 0:

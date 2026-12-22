@@ -53,7 +53,8 @@ class _Handler:
         self.port_manager = SimpleNamespace(ax25_ports=ports)
         self._mh = _MH(masters or {})
 
-    def get_MH(self):
+    @property
+    def get_MH(self):           # a property like core/popt_core.py: a call get_MH() raised there (empty list)
         return self._mh
 
 

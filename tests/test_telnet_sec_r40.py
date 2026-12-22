@@ -259,5 +259,113 @@ class TestServerHoldRefused(_MatrixCase):
         self.assertEqual(self.server.security.faillock._fails, {})    # no login failure counted
 
 
+class MatchSecurity(OffSecurity):
+    """ A switched on security system with call_match (R41 S6). """
+
+    def __init__(self, match=None, **kwargs):
+        super().__init__(on=True, **kwargs)
+        self.match = match or (lambda port_id, call: (0, ''))
+        self.reports = []
+
+    def call_match(self, port_id, call):
+        self.calls.append(('call_match', port_id, call))
+        return self.match(port_id, call)
+
+    def report(self, service, ip, kind, **detail):
+        self.reports.append((kind, detail))
+
+
+class TestCallMatchHook(unittest.TestCase):
+    """ R41 S6 (SECURITY>TELNET-16): the call block list is read with sec.call_match. """
+
+    def setUp(self):
+        log_helpers._THROTTLE.reset()
+
+    def hook(self, sec):
+        return TelnetSecurity(9, {}, get_security=lambda: sec, probe=fallback_probe)
+
+    def test_pattern_and_exact(self):
+        table = {'MD2*': 2, 'MD1ABC': 1}
+
+        def match(port_id, call):
+            base = call.split('-')[0]
+            if base in table:
+                return table[base], base
+            return (2, 'MD2*') if call.startswith('MD2') else (0, '')
+        sec = MatchSecurity(match)
+        h = self.hook(sec)
+        self.assertEqual(h.call_block_state('md2abc-3'), 2)
+        self.assertIn(('call_match', 9, 'MD2ABC-3'), sec.calls)             # with SSID: patterns like '*-15'
+        self.assertEqual(h.call_block_state('MD1ABC-7'), 1)
+        self.assertEqual(h.call_block_state('MD3ABC'), 0)
+        h.call_blocked(IP, 'MD2ABC-3')
+        h.call_blocked(IP, 'MD1ABC-7')
+        self.assertEqual(sec.reports[0], ('call_blocked', dict(port_id=9, call='MD2ABC-3', action='reject',
+                                                               pattern='MD2*')))
+        self.assertNotIn('pattern', sec.reports[1][1])                       # exact entry: as before
+
+    def test_broken_call_match_is_not_blocked(self):
+        """ Same decision as call_state (SECURITY>TELNET-2 b): no login gate, 2 for all would refuse everyone. """
+        sec = MatchSecurity(lambda port_id, call: 1 / 0)
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(self.hook(sec).call_block_state('MD2ABC'), 0)
+        log_helpers._THROTTLE.reset()
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(self.hook(MatchSecurity(lambda port_id, call: 'kaputt')).call_block_state('MD2ABC'), 0)
+
+    def test_without_call_match_call_state_as_before(self):
+        class Older(OffSecurity):
+            def __getattr__(self, name):
+                if name == 'call_match':
+                    raise AttributeError(name)                   # a security system before R41
+                return super().__getattr__(name)
+        sec = Older(on=True)
+        sec.call_state = lambda port_id, call: 2 if call == 'MD2ABC' else 0
+        self.assertEqual(self.hook(sec).call_block_state('MD2ABC-3'), 2)
+
+
+class TestCallPatternsServer(_MatrixCase):
+    """ R41 S6 with the real engine and its CallBlockList. """
+
+    def setUp(self):
+        super().setUp()
+        from core.security.calls import CallBlockList
+        self.engine()
+        self.block = {9: {'MD2*': 2}}
+        self.eng.calls = CallBlockList(lambda: self.block, lambda new: None, port_ids=lambda: [9],
+                                       own_calls=lambda: ['MD2OWN', NODE])
+
+    def test_pattern_blocks_login_and_counts_at_the_pattern(self):
+        self.start(max_attempts=5)
+        c = self.login_password('x', call='MD2ABC-3')                      # looks like any unknown call
+        self.assertIsNotNone(c.read_until(b'Login incorrect.', timeout=5))
+        self.assertTrue(self.wait(lambda: any((e.get('d') or {}).get('reason') == 'call_blocked'
+                                              for e in self.log.recent(0))))
+        self.assertTrue(self.wait(lambda: (self.eng.pump() or True) and [
+            e for e in self.eng.calls.list() if e['call'] == 'MD2*' and e.get('hits')], 5))
+
+    def test_own_call_never_hit_by_pattern(self):
+        self.block = {9: {'MD*': 2}}
+        h = self.server_hook()
+        self.assertEqual(h.call_block_state('MD2OWN'), 0)                    # own call: never a pattern hit
+        self.assertEqual(h.call_block_state('MD2ABC'), 2)
+        self.block = {9: {'MD2OWN': 2}}
+        self.eng.calls.generation += 1
+        self.assertEqual(h.call_block_state('MD2OWN'), 2)                    # exact entry of an own call: possible
+
+    def test_without_pattern_nothing_changes(self):
+        self.block = {9: {'MD1XYZ': 1}}
+        self.start(max_attempts=5)
+        c = self.login_call('MD1CAL')
+        self.assertTrue(self.wait(lambda: self.port.sessions, 5))
+        h = self.server.security
+        self.assertEqual(h.call_block_state('MD1XYZ-5'), 1)
+        self.assertEqual(h.call_block_state('MD1CAL'), 0)
+        c.close()
+
+    def server_hook(self):
+        return TelnetSecurity(9, {}, get_security=lambda: self.sec, probe=fallback_probe)
+
+
 if __name__ == '__main__':
     unittest.main()

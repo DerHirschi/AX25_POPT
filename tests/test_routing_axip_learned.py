@@ -59,7 +59,8 @@ class TestLearnedAxipRoute(unittest.TestCase):
         self.cm.new_outgoing_connection.return_value = (self.conn, '')
         self.engine = SimpleNamespace(
             node_call='MD1NOD', post=mock.MagicMock(),
-            popt=SimpleNamespace(get_MH=lambda: self.mh, connection_manager=self.cm),
+            # like PoPTCore: get_MH is a property, not a method
+            popt=SimpleNamespace(get_MH=self.mh, connection_manager=self.cm),
             get_port=lambda port_id: SimpleNamespace(port_typ='AXIP' if port_id == AXIP_PORT else 'KISS'),
             db=SimpleNamespace(peers=[]))
         self.links = LinkManager(self.engine)
@@ -110,8 +111,17 @@ class TestLearnedAxipRoute(unittest.TestCase):
         self.heard('MD4NOD', ('127.0.0.1', 10095))
         self.mh.save_mh_data()
         mh2 = ax25Statistics.MH(SimpleNamespace(api=SimpleNamespace(set_dxAlarm=lambda: None)))
-        self.engine.popt.get_MH = lambda: mh2
+        self.engine.popt.get_MH = mh2
         self.assertEqual(tuple(self.links.resolve_axip(self.peer)), ('127.0.0.1', 10095))
+
+    def test_mh_found_over_every_accessor(self):
+        """get_mh() method (new core), get_MH property (core) and get_MH() method (GUI root)."""
+        self.heard('MD4NOD', ('127.0.0.1', 10095))
+        for popt in (SimpleNamespace(get_mh=lambda: self.mh),
+                     SimpleNamespace(get_MH=self.mh),
+                     SimpleNamespace(get_MH=lambda: self.mh)):
+            self.engine.popt = popt
+            self.assertEqual(tuple(self.links.resolve_axip(self.peer)), ('127.0.0.1', 10095))
 
 
 if __name__ == '__main__':

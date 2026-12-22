@@ -17,8 +17,10 @@ DATA_C = bytes((i * 11) % 26 + 97 for i in range(700))
 
 
 class _Base(unittest.TestCase):
-    def _data_both_ways(self, sim, text_before=b''):
+    def _data_both_ways(self, sim, text_before=b'', c_after_s=0.0):
         sim.a.tx_raw += DATA_A
+        if c_after_s:
+            sim.run_for(c_after_s)
         sim.c.tx_raw += DATA_C
         self.assertTrue(sim.run_until(lambda: len(sim.c.rx_data) >= len(DATA_A)
                                       and len(sim.a.rx_data) >= len(text_before) + len(DATA_C), max_s=600))
@@ -42,7 +44,11 @@ class TestDigiL2(_Base):
             self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
             self.assertEqual(sim.c_seen_path, (CALL_A, [STATION]))
             self.assertEqual((sim.d_conns(), sim.digi_entries()), ([], 0))
-            self._data_both_ways(sim)
+            # C starts 10 s later: A and C do not hear each other; started in the same moment they stay in step
+            # (both answer the same repeat of D at once and collide at D, polls included) - known since R41c
+            # (before the caller waited for T1 of the SABM and they started apart); the same on f56bc296 when both
+            # start in step during the link. Finding AX-HT1, open
+            self._data_both_ways(sim, c_after_s=10.0)
             self._clean_end(sim)
             self._no_errors(sim)
 

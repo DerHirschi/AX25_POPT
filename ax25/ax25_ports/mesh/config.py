@@ -39,7 +39,7 @@ AX25_PORTNUM = {'private': PORTNUM_PRIVATE, 'text': PORTNUM_TEXT}
 DRIVER_LIBRARY = 'library'       # optional python package 'meshtastic' (GPL-3.0, not bundled)
 DRIVER_BUILTIN = 'builtin'       # PoPT's own client API code (mesh/meshtastic_stream.py, no extra package)
 DRIVERS = (DRIVER_LIBRARY, DRIVER_BUILTIN)
-DRIVER_DEFAULT = DRIVER_LIBRARY  # MS3a: selectable; MS3b makes 'builtin' the default after the device tests
+DRIVER_DEFAULT = DRIVER_LIBRARY  # MS3a: selectable; MS3b ('builtin' as default) postponed until device reports
 
 BROADCAST_ID = '^all'           # destinationId of a channel broadcast in the library
 BROADCAST_NUM = 0xFFFFFFFF

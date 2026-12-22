@@ -40,6 +40,27 @@ class StatusBarSizeTest(unittest.TestCase):
             self.assertFalse(S.validate('gui_main_parm.' + size, 30)[0])
 
 
+class MainWindowKeysTest(unittest.TestCase):
+    # GUI>CONFIG-20/-21: text font, protocol details open (window state); the QSO time stamp is per channel
+    def test_defaults_and_schema(self):
+        from cfg.schema import RUNTIME_SUBKEYS
+        gui = getNew_maniGUI_parm()
+        self.assertEqual((gui['gui_parm_text_font'], gui['gui_parm_ax25_details_open']), ('', False))
+        self.assertNotIn('gui_parm_qso_timestamp', gui)
+        # GUI>CONFIG-23: the extended status bar can be switched off - a setting, not window state
+        self.assertIs(gui['gui_parm_ax25_details'], True)
+        self.assertEqual(S.find('gui_main_parm.gui_parm_ax25_details')['type'], 'bool')
+        self.assertNotIn('gui_parm_ax25_details', RUNTIME_SUBKEYS['gui_main_parm'])
+        font = S.find('gui_main_parm.gui_parm_text_font')
+        self.assertEqual((font['type'], font['max_len'], font['remote']), ('str', 64, False))
+        self.assertTrue(S.validate('gui_main_parm.gui_parm_text_font', 'DejaVu Sans Mono')[0])
+        self.assertFalse(S.validate('gui_main_parm.gui_parm_text_font', 'x' * 65)[0])
+        self.assertIsNone(S.find('gui_main_parm.gui_parm_qso_timestamp'))
+        # window state: never exported, an import keeps the local value
+        self.assertIn('gui_parm_ax25_details_open', RUNTIME_SUBKEYS['gui_main_parm'])
+        self.assertTrue(S.is_runtime_path('gui_main_parm.gui_parm_ax25_details_open'))
+
+
 class BoxmailNotExportedTest(TmpDataDirMixin, unittest.TestCase):
     def test_export_leaves_boxmail_out(self):
         cfg = Main_CFG()

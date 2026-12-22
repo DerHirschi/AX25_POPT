@@ -106,12 +106,16 @@ class RightLevelEditorTest(_Case):
     def test_function_rights_are_shown(self):
         """ RECHTE>USERDB-1: every right of CLI_FUNCTION_RIGHTS has a check box with its text """
         from cli.cli_const import CLI_FUNCTION_RIGHTS
+        from cfg.string_tab_rights import STR_TABLE_RIGHTS
         self.select('friends')
         for right, text in CLI_FUNCTION_RIGHTS.items():
+            if 'func_right_' + right in STR_TABLE_RIGHTS:      # R41: translated text of the GUI language
+                text = self.win._getTabStr('func_right_' + right)
             self.assertIn(right, self.win._functions)
             self.assertIn(right, self.win._no_login_vars['friends'].tree.get_children())
             self.assertEqual(self.win._get_function_name(right), text)
             self.assertEqual(self.win._no_login_vars['friends'].tree.item(right, 'text'), text)
+            self.assertIn(f'({right})', text)
 
     def test_saving_keeps_entries_without_check_box(self):
         """ a click in a level tab saved only the boxes: 'all' and other names were lost """
@@ -253,8 +257,27 @@ class RightLevelHelpersTest(unittest.TestCase):
             CLI_RIGHT_MESH_CONSOLE
         from cli.cli_commands.cli_cmd_share import RIGHT_FILE_SYSOP
         from cli.cli_commands.cli_cmd_text import RIGHT_STATION_TEXT
+        bbs_hold = {'bbs_hold_view', 'bbs_hold_release', 'bbs_hold_discard'}    # R41 held mails (DEV-BBS)
         self.assertEqual(set(CLI_FUNCTION_RIGHTS), {CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP,
-                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP, RIGHT_STATION_TEXT})
+                                                    CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP, RIGHT_STATION_TEXT}
+                         | bbs_hold)
+
+    def test_bbs_hold_rights(self):
+        """ R41: the rights of the held mails - commands, texts in every language, ex works sysop only """
+        from cli.cli_const import CLI_SYSOP_ONLY_CMDS
+        from cfg.string_tab import STR_TABLE
+        from core.rights.registry import FUNCTION_RIGHTS, default_registry
+        self.assertEqual({cmd: CLI_SYSOP_ONLY_CMDS[cmd] for cmd in ('HOLD', 'LH', 'RH', 'RE', 'KH')},
+                         {'HOLD': 'bbs_hold_view', 'LH': 'bbs_hold_view', 'RH': 'bbs_hold_view',
+                          'RE': 'bbs_hold_release', 'KH': 'bbs_hold_discard'})
+        reg = default_registry()
+        for right in ('bbs_hold_view', 'bbs_hold_release', 'bbs_hold_discard'):
+            texts = STR_TABLE['func_right_' + right]
+            self.assertEqual(len(texts), len(STR_TABLE['ask_delete_level']))
+            self.assertTrue(all(f'({right})' in text for text in texts))
+            self.assertNotIn(texts[1], texts[2:])       # translated, no English fallback
+            spec = reg.get(FUNCTION_RIGHTS[right])
+            self.assertEqual((spec.min_role, spec.needs_login, spec.local_only), ('admin', True, False))
 
     def test_level_edit_error(self):
         from UserDB.rights_manager import level_edit_error

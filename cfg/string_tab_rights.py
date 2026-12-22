@@ -70,6 +70,14 @@ _DE_EN = {
     'rights_group_sysop': ('Sysop', 'Sysop'),
     'rights_group_prp': ('PRP-Funktionen', 'PRP functions'),
     'rights_group_function': ('Sysop-Rechte ohne SYS', 'Sysop rights without SYS'),
+    # ------------------------------------------------------------ function rights shown in the editor (R41, BBS)
+    # 'func_right_' + key of cli_const.CLI_FUNCTION_RIGHTS; a key without a text here shows the German text there
+    'func_right_bbs_hold_view': ('BBS: gehaltene Mails ansehen ohne SYS (bbs_hold_view)',
+                                 'BBS: view held mails without SYS (bbs_hold_view)'),
+    'func_right_bbs_hold_release': ('BBS: gehaltene Mails freigeben ohne SYS (bbs_hold_release)',
+                                    'BBS: release held mails without SYS (bbs_hold_release)'),
+    'func_right_bbs_hold_discard': ('BBS: gehaltene Mails verwerfen ohne SYS (bbs_hold_discard)',
+                                    'BBS: discard held mails without SYS (bbs_hold_discard)'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -269,6 +277,36 @@ _TR_RIGHTS = {
     'rights_group_function': ('Sysop-rechten zonder SYS', 'Droits sysop sans SYS', 'Práva sysopa bez SYS',
                               'Prawa sysopa bez SYS', 'Direitos de sysop sem SYS', 'Diritti sysop senza SYS',
                               'Права сисопа без SYS', 'Права сисопа без SYS', 'Derechos de sysop sin SYS'),
+    'func_right_bbs_hold_view': (
+        'BBS: vastgehouden mails bekijken zonder SYS (bbs_hold_view)',
+        'BBS : voir les mails retenus sans SYS (bbs_hold_view)',
+        'BBS: zobrazit zadržené zprávy bez SYS (bbs_hold_view)',
+        'BBS: przeglądać wstrzymane wiadomości bez SYS (bbs_hold_view)',
+        'BBS: ver mensagens retidas sem SYS (bbs_hold_view)',
+        'BBS: vedere i messaggi trattenuti senza SYS (bbs_hold_view)',
+        'BBS: просмотр задержанных писем без SYS (bbs_hold_view)',
+        'BBS: перегляд затриманих листів без SYS (bbs_hold_view)',
+        'BBS: ver correos retenidos sin SYS (bbs_hold_view)'),
+    'func_right_bbs_hold_release': (
+        'BBS: vastgehouden mails vrijgeven zonder SYS (bbs_hold_release)',
+        'BBS : libérer les mails retenus sans SYS (bbs_hold_release)',
+        'BBS: uvolnit zadržené zprávy bez SYS (bbs_hold_release)',
+        'BBS: zwalniać wstrzymane wiadomości bez SYS (bbs_hold_release)',
+        'BBS: libertar mensagens retidas sem SYS (bbs_hold_release)',
+        'BBS: rilasciare i messaggi trattenuti senza SYS (bbs_hold_release)',
+        'BBS: выпуск задержанных писем без SYS (bbs_hold_release)',
+        'BBS: випуск затриманих листів без SYS (bbs_hold_release)',
+        'BBS: liberar correos retenidos sin SYS (bbs_hold_release)'),
+    'func_right_bbs_hold_discard': (
+        'BBS: vastgehouden mails weggooien zonder SYS (bbs_hold_discard)',
+        'BBS : rejeter les mails retenus sans SYS (bbs_hold_discard)',
+        'BBS: zahodit zadržené zprávy bez SYS (bbs_hold_discard)',
+        'BBS: odrzucać wstrzymane wiadomości bez SYS (bbs_hold_discard)',
+        'BBS: descartar mensagens retidas sem SYS (bbs_hold_discard)',
+        'BBS: scartare i messaggi trattenuti senza SYS (bbs_hold_discard)',
+        'BBS: удаление задержанных писем без SYS (bbs_hold_discard)',
+        'BBS: видалення затриманих листів без SYS (bbs_hold_discard)',
+        'BBS: descartar correos retenidos sin SYS (bbs_hold_discard)'),
 }
 
 

@@ -3,7 +3,7 @@ Mach mit,
 mach nach,
 mach besser.
 """
-VER = '2.127.57'
+VER = '2.127.58'
 
 CONSOLE_LOG     = True
 DEBUG_LOG       = False
@@ -48,6 +48,7 @@ CFG_mh_data_file        = 'data/mh_data.popt'
 CFG_port_stat_data_file = 'data/port_stat.popt'
 # BBS
 CFG_bbs_data_path       = 'data/bbs/'
+CFG_mesh_data_path      = 'data/mesh/'      # learned mesh node tables (runtime data, R40)
 CFG_bbs_import_path     = 'data/bbs/import/'
 CFG_bbs_import_file     = 'import.poxt'
 # Main Cfg-File

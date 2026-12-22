@@ -13,6 +13,7 @@ import cli  # noqa: import order (circular imports in PoPT)
 from ax25 import crc_x25
 from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
 from ax25.ax25_l2.ax25Kiss import Kiss, KissDeframer, FEND, FESC, crc16_smack
+from ax25.ax25_ports.port_limits import KISS_DEFAULTS
 
 # a small valid AX.25 frame (SABM MD2XYZ-5 > MD1ABC), built by hand
 AX25 = bytes(ord(c) << 1 for c in 'MD1ABC') + b'\xe0' + bytes(ord(c) << 1 for c in 'MD2XYZ') + b'\x6b\x3f'
@@ -80,7 +81,8 @@ class TestKissEncode(unittest.TestCase):
                          b'\xc0\x01\x23\xc0' b'\xc0\x02\xa0\xc0' b'\xc0\x03\x1e\xc0'
                          b'\xc0\x04\x0f\xc0' b'\xc0\x05\x00\xc0')
         self.assertEqual(k.set_all_parameter_ax25kernel()[0], b'\x01\x23')
-        self.assertEqual(kiss(parm_kiss_channel=2).set_all_parameter()[:4], b'\xc0\x21\x23\xc0')
+        txd = bytes([KISS_DEFAULTS['parm_kiss_TXD']])                         # R41-5: one source of fallbacks
+        self.assertEqual(kiss(parm_kiss_channel=2).set_all_parameter()[:4], b'\xc0\x21' + txd + b'\xc0')
         self.assertEqual(kiss(parm_set_kiss_param=False).set_all_parameter(), b'')
 
     def test_start_end_commands(self):

@@ -18,7 +18,8 @@ class _Handler:
 
 
 def _conn(state: int, handler):
-    conn = SimpleNamespace(l3_link=handler, l3_state_id=state, set_T3=lambda: None)
+    conn = SimpleNamespace(l3_link=handler, l3_state_id=state, set_T3=lambda: None,
+                           rx_frame_count=0)     # handle_rx counts every frame of the peer (FT, r41)
     conn._l3_state_exec = SimpleNamespace(state_rx_handle=lambda ax25_frame: None)
     conn._l3_link_reset_event = lambda: AX25Conn._l3_link_reset_event(conn)
     conn.uid = 'TEST'

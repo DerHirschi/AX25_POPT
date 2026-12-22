@@ -1,11 +1,14 @@
 """DEV-Meshtastic M3: port type MESHTASTIC (UI only) with a fake driver – no library, nothing on air."""
+import atexit
+import shutil
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from unittest.mock import MagicMock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
-from ax25.ax25_ports.mesh import codec
+from ax25.ax25_ports.mesh import codec, node_store
 from ax25.ax25_ports.mesh.config import FIXED_PORT_PARAMS, PORTNUM_PRIVATE, PORTNUM_TEXT
 from cfg.default_config import getNew_port_cfg
 from cfg.popt_config import POPT_CFG
@@ -16,7 +19,12 @@ OWN = 'MD1MSH'
 PEER = 'MD2ABC'
 
 
+_NODE_DIRS = tempfile.mkdtemp(prefix='popt_mesh_nodes_')
+atexit.register(shutil.rmtree, _NODE_DIRS, True)
+
+
 def setup_port_cfg(port_id=PORT_ID, mesh=None, parm=('192.0.2.10', 10093)):
+    node_store.DATA_DIR = tempfile.mkdtemp(dir=_NODE_DIRS)    # no node table of an earlier test, nothing in data/
     cfg = getNew_port_cfg()
     cfg.update(parm_PortNr=port_id, parm_PortName='MESH', parm_PortTyp='MESHTASTIC', parm_PortParm=parm,
                parm_StationCalls=[OWN], parm_meshtastic=dict(mesh or {}, tx_gap=0.0, reconnect_min=1.0))

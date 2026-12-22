@@ -5,6 +5,7 @@ from tkinter import ttk, messagebox, simpledialog
 from UserDB.UserDBmain import USER_DB
 from cfg.constant import COLOR_MAP
 from cfg.popt_config import POPT_CFG
+from cfg.string_tab_rights import STR_TABLE_RIGHTS
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
@@ -280,6 +281,9 @@ class RightLevelEditor(PoPTToplevel):
         return self._get_function_name(key)
 
     def _get_function_name(self, func_key: str):
+        # function rights with a translated text (string_tab_rights 'func_right_<key>'), else the text of the tab
+        if func_key in CLI_FUNCTION_RIGHTS and 'func_right_' + func_key in STR_TABLE_RIGHTS:
+            return self._getTabStr('func_right_' + func_key)
         return self._functions_tab.get(func_key, func_key)
 
     # --- R5': notes and report (display only, core.rights.legacy) ---

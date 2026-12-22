@@ -166,6 +166,18 @@ _ALL = [
        'gzip; LZH and LZMA are not yet checked against WinSTOP. Config only.'),
       'list', choices=tuple((t, (t, t)) for t in ft_cfg.DIDADIT_COMPRESS_TYPES), item_type='choice',
       owner=_OWNER),
+    # == Online compression of a connection (SP //COMP, TOP #HUF#, doc/protokolle/comp.md)
+    P('ft_cfg.comp_allow_peer', 'ft.proto', ('COMP: Gegenstation darf einschalten', 'COMP: peer may switch on'),
+      ('Die Gegenstation darf die Kompression einschalten und synchronisieren (wie WinSTOP). Je Station in der '
+       'UserDB änderbar. Abschalten durch die Gegenstation wirkt immer.',
+       'The peer may switch compression on and synchronise (like WinSTOP). Per station in the UserDB. '
+       'Switching off by the peer always acts.'),
+      'bool', owner=_OWNER),
+    P('ft_cfg.comp_family', 'ft.proto', ('COMP: Verfahren', 'COMP: method'),
+      ('Verfahren für COMP ohne Angabe. Eine Gegenstation, die selbst einschaltet, bestimmt es.',
+       'Method for COMP without a name. A peer that switches on decides it.'),
+      'choice', choices=(('sp', ('SP //COMP', 'SP //COMP')), ('top', ('TOP #HUF#', 'TOP #HUF#'))),
+      owner=_OWNER),
     # == File area (CLI 'FS')
     P('ft_cfg.share_enabled', 'ft.share', ('Dateibereich freigeben', 'Share the file area'),
       ('Verbundene Stationen dürfen Dateien aus data/ft_share auflisten und abholen (nur lesen).',

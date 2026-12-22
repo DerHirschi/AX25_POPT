@@ -18,6 +18,7 @@ Directions:
                                              sender (idle logout); converse lines -> direct message to the sender
     sysop (console)                       -> mesh broadcast or direct message (send_text)
 """
+import logging
 import re
 import threading
 import time
@@ -25,11 +26,15 @@ from collections import OrderedDict, deque
 
 from ax25.ax25_ports.mesh.codec import split_utf8
 from ax25.ax25_ports.mesh.config import BROADCAST_ID, UNKNOWN_NODE
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 SERVICE = 'meshtastic'
 MAX_TEXT = 500                  # bytes of one received mesh text that are used
 REFUSED_SEEN_MAX = 256
+BLOCKED_REPORT_SEC = 60.0        # one call_blocked event per call and minute (R41 S6, DEV-Security)
+REFUSE_NOT_ALLOWED = 'not_allowed'
+REFUSE_BLOCKED = 'blocked'
 CHUNK = 200                     # bytes per mesh text packet sent by the bridge
 CHAT_LOG_MAX = 300
 CONVERSE_COMMANDS = ('who', 'w', 'quit', 'q', 'bye', 'help', 'h', 'channel', 'c', 'join', 'j')
@@ -182,8 +187,10 @@ class TextBridge:
         send_fn(payload: bytes, dest: str) -> bool        queue one mesh text packet (never blocks)
         user_db                                            object with get_entry(call, add_new=False)
         converse_getter() -> LocalConverse or None        (bridge_login / bridge_input / bridge_logout)
-        security_getter() -> security API (core.security.get_security)
-        block_getter() -> {call: state} of this port      (POPT_CFG block list)
+        security_getter() -> security API (core.security.get_security); also reads the call block list of
+                             this port (call_match, R41 S6: patterns like 'MD2*')
+        block_getter() -> {call: state} of this port      (POPT_CFG block list: exact entries, read first, so
+                             they work without the security system too - like AX25 and Telnet)
         chunk                                              bytes per text packet of the backend
         blocked_fn(call, user_db) -> bool                  PoPT block check (default call_blocked)
         """
@@ -208,6 +215,7 @@ class TextBridge:
         self.stats = dict(rx=0, rx_refused=0, rx_limited=0, to_console=0, to_converse=0, tx=0, tx_limited=0,
                           tx_failed=0)
         self._refused_seen = OrderedDict()      # node -> time of the last not_allowed event (bounded)
+        self._blocked_seen = OrderedDict()      # call -> time of the last call_blocked event (bounded)
 
     # ------------------------------------------------------------------ identity and rights
     def resolve_call(self, node: str) -> str:
@@ -219,19 +227,67 @@ class TextBridge:
         return (self.cfg.get('bridge_nodes') or {}).get(node, '')
 
     def sender_allowed(self, call: str) -> bool:
+        return not self._refusal(call)
+
+    def _refusal(self, call: str) -> str:
+        """ '' = allowed, REFUSE_BLOCKED = port block list hit (reported as call_blocked), REFUSE_NOT_ALLOWED
+        = anything else (no bridge_nodes entry, not in the UserDB, global block check). """
         if not call or self._user_db is None:
-            return False
+            return REFUSE_NOT_ALLOWED
         try:
             if self._user_db.get_entry(call, add_new=False) is None:
-                return False
+                return REFUSE_NOT_ALLOWED
         except Exception as ex:
             logger.error(f'Port {self.port_id}: mesh text bridge: UserDB lookup failed: {ex!r}')
-            return False
-        blocked = self._block_getter() or {}           # block list of this port
-        base = call.split('-')[0]
-        if blocked.get(call) or blocked.get(base):
-            return False
-        return not self._blocked_fn(call, self._user_db)    # global block list, 'blocked' in the user DB
+            return REFUSE_NOT_ALLOWED
+        state, entry = self._call_match(call)           # block list of this port (exact or pattern)
+        if state:
+            self._report_call_blocked(call, state, entry)
+            return REFUSE_BLOCKED
+        if self._blocked_fn(call, self._user_db):      # global block list, 'blocked' in the user DB
+            return REFUSE_NOT_ALLOWED
+        return ''
+
+    def _call_match(self, call: str) -> tuple:
+        """ (state, entry) of the port's call block list (R41 S6): exact entries from POPT_CFG first (also
+        without the security system, DEV-Security SOLL), then sec.call_match for patterns. Like the API itself
+        a failure counts as 'not blocked' (logged): the global block check after it stays fail-closed. """
+        try:
+            blocked = self._block_getter() or {}        # exact call or base call first (POPT_CFG)
+            for key in (call, call.split('-')[0]):
+                state = int(blocked.get(key, 0) or 0)
+                if state:
+                    return state, key
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('mesh_bridge_block_list', self.port_id),
+                          f'Port {self.port_id}: mesh text bridge: port block list not readable: '
+                          f'{type(ex).__name__}')
+        if self._security_getter is None:
+            return 0, ''
+        try:
+            state, entry = self._security_getter().call_match(self.port_id, call)     # patterns
+            return int(state or 0), str(entry or '')
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('mesh_bridge_call_match', self.port_id),
+                          f'Port {self.port_id}: mesh text bridge: call block list not readable: '
+                          f'{type(ex).__name__}')
+            return 0, ''
+
+    def _report_call_blocked(self, call: str, state: int, entry: str):
+        """ Block list hit -> security event 'call_blocked' (like ax25Port), at most one per call and
+        BLOCKED_REPORT_SEC: a text flood on the mesh must not fill the event list (DEV-Security). """
+        now = self._clock()
+        last = self._blocked_seen.pop(call, None)
+        if last is not None and now - last < BLOCKED_REPORT_SEC:
+            self._blocked_seen[call] = last
+            return
+        self._blocked_seen[call] = now
+        while len(self._blocked_seen) > REFUSED_SEEN_MAX:
+            self._blocked_seen.popitem(last=False)
+        detail = dict(call=call, action='ignore' if state == 1 else 'reject')
+        if '*' in entry or '?' in entry:
+            detail['pattern'] = entry                   # the hit counts at the pattern entry
+        self._report('call_blocked', **detail)
 
     def _first_in_window(self, node: str) -> bool:
         now = self._clock()
@@ -268,9 +324,11 @@ class TextBridge:
         if not text:
             return
         call = self.resolve_call(pkt.from_id)
-        if not self.sender_allowed(call):
+        refusal = self._refusal(call)
+        if refusal:
             self.stats['rx_refused'] += 1
-            if self._first_in_window(pkt.from_id):          # public channels: one event per node and window
+            # public channels: one event per node and window; a block list hit was reported as call_blocked
+            if refusal == REFUSE_NOT_ALLOWED and self._first_in_window(pkt.from_id):
                 self._report('not_allowed', node=pkt.from_id, call=call or '-')
             return
         limited = self._rx_limit.allow(pkt.from_id)

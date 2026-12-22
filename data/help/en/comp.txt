@@ -1,0 +1,17 @@
+# PoPT CLI help (comp, en) - lines <= 79 chars, see data/help/README.txt
+@short Text compression of this connection
+@syntax COMP
+@syntax COMP ON [SP|TOP]
+@syntax COMP OFF
+COMP packs the text of this connection with the Huffman table of SP, WinGT,
+LinKT and MCuT (SP: //COMP) or of TOP (#HUF#). This saves air time with
+long text; umlauts and binary data mostly go unpacked.
+ COMP             shows the state (on/off, method, percent saved)
+ COMP ON          switches on, with the method the sysop has set;
+                  COMP ON SP or COMP ON TOP chooses it
+ COMP OFF         switches off
+Switch on only if your terminal knows //COMP or #HUF#. If you then see
+garbled text, type COMP OFF: your plain text still reaches the CLI.
+Your terminal must know the method and have it enabled: with SP it follows
+//COMP 1, with TOP it answers #HUF:ON#.
+Your terminal can also switch on by itself with //COMP 1 or #HUF:ON#.
