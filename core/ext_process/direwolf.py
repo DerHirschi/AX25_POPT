@@ -46,7 +46,9 @@ PROFILE = 'direwolf'
 
 DW_DEFAULT_KISSPORT = 8001
 DW_DEFAULT_AGWPORT  = 8000
-DW_BASE_ARGS        = ['-t', '0']      # no ANSI colours in the log
+# '-t 0': no ANSI colours in the log; '-d o': transmitter on/off lines ('PTT 0 = 1/0'), the source of the TX
+# confirmation (R41, core/ext_process/tx_confirm.py, doc/protokolle/TX_BESTAETIGUNG.md)
+DW_BASE_ARGS        = ['-t', '0', '-d', 'o']
 
 # Keywords that make Dire Wolf send on its own (double with PoPT, risk R7)
 DW_TX_KEYWORDS = {
@@ -279,7 +281,7 @@ def prepare_instance(cfg: dict, data_path: Optional[str] = None, port_cfg=None) 
 
 
 def build_argv(cfg: dict) -> List[str]:
-    """ [exe, '-c', conf, '-t', '0', *extra_args] - one list, no shell """
+    """ [exe, '-c', conf, '-t', '0', '-d', 'o', *extra_args] - one list, no shell """
     return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + [str(a) for a in cfg.get('extra_args', [])]
 
 

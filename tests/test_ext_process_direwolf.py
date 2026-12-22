@@ -164,7 +164,7 @@ class TestCheckCfg(_Files):
 class TestSpec(_Files):
     def test_argv(self):
         argv = dw.build_argv(self.cfg(extra_args=['-q', 'd', '; rm -rf /']))
-        self.assertEqual(argv, [self.exe, '-c', self.conf, '-t', '0', '-q', 'd', '; rm -rf /'])
+        self.assertEqual(argv, [self.exe, '-c', self.conf, '-t', '0', '-d', 'o', '-q', 'd', '; rm -rf /'])
 
     def test_spec_port_from_conf(self):
         info = dw.read_conf(self.conf)[0]
