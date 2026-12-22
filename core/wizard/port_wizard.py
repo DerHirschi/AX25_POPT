@@ -52,6 +52,7 @@ KIND_MODEM = 'modem'
 KIND_AXIP = 'axip'
 KIND_TELNET = 'telnet'
 KIND_KERNEL = 'kernel'
+KIND_MESH = 'mesh'              # Meshtastic node or MeshCore companion (LoRa mesh, Lückenprüfung Meshtastic L1)
 KIND_TNC2EMU = 'tnc2emu'
 EMU_INTERN = 'intern'           # radio side of the emulator: a new INTERN pair, nothing on air
 EMU_TRANSPORTS = ('tcp', 'pty', 'serial')
@@ -61,14 +62,16 @@ EMU_FIELDS = {'radio_port': 'emu_side', 'transport': 'emu_transport', 'tcp_port'
               'pty_link': 'emu_pty_link', 'ser_dev': 'emu_ser_dev', 'ser_baud': 'emu_ser_baud',
               'mycalls': 'emu_calls'}
 PORT_TYPE = {KIND_SERIAL: 'KISSSER', KIND_MODEM: 'KISSTCP', KIND_AXIP: 'AXIP', KIND_TELNET: 'TELNET',
-             KIND_KERNEL: 'AX25KERNEL'}
+             KIND_KERNEL: 'AX25KERNEL', KIND_MESH: 'MESHTASTIC'}
 DEFAULT_NAMES = {KIND_TNC2EMU: 'TNC2-EMU', KIND_SERIAL: 'TNC', KIND_MODEM: 'Modem', KIND_AXIP: 'AXIP', KIND_TELNET: 'Telnet',
-                 KIND_KERNEL: 'AX25'}
+                 KIND_KERNEL: 'AX25', KIND_MESH: 'Mesh'}
+MESH_BACKENDS = ('MESHTASTIC', 'MESHCORE')
 DEFAULT_AXIP_PORT = '10093'
 DEFAULT_TELNET_BIND = '127.0.0.1'   # the safe choice; 0.0.0.0 only on purpose (note in the preview)
 DEFAULT_KERNEL_IFACE = 'ax0'
 LOCAL_BINDS = ('127.0.0.1', 'localhost', '::1')
 RADIO_KINDS = (KIND_SERIAL, KIND_MODEM, KIND_KERNEL)
+ON_AIR_KINDS = RADIO_KINDS + (KIND_MESH,)       # PoPT makes the device send: start only with the tick (radio rule)
 KISS_KINDS = (KIND_SERIAL, KIND_MODEM)
 TXC_KINDS = (KIND_MODEM,)
 PTT_NONE, PTT_SERIAL, PTT_CM108, PTT_GPIO = 'none', 'serial', 'cm108', 'gpio'
@@ -115,12 +118,43 @@ def _addr(state):
         return PORT_TYPE[kind], (str(state.get('tn_bind', '')).strip(), checks.to_int(state.get('tn_port'))), 115200
     if kind == KIND_TNC2EMU:
         return 'TNC2-EMU', ('', 0), 0           # its address lives in parm_tnc2emu (emu_* helpers below)
+    if kind == KIND_MESH:
+        from ax25.ax25_ports.mesh.config import new_port_parts
+        typ = mesh_backend(state)
+        return typ, new_port_parts(typ, state.get('mesh_target'), mesh_tcp_port(state))['parm_PortParm'], 115200
     return PORT_TYPE[KIND_KERNEL], (str(state.get('kernel_iface', '')).strip(), 0), 1200
 
 
 def is_radio(state) -> bool:
-    """ True for kinds that can make PoPT transmit once the port runs (TNC, modem, kernel). """
+    """ True for the AX.25 radio kinds (TNC, modem, kernel): link values (T1, TX confirmation). """
     return _kind(state) in RADIO_KINDS
+
+
+def on_air(state) -> bool:
+    """ True for kinds that can make PoPT transmit once the port runs (radio kinds and the LoRa mesh). """
+    return _kind(state) in ON_AIR_KINDS
+
+
+def mesh_backend(state) -> str:
+    backend = str(state.get('mesh_backend') or '').upper()
+    return backend if backend in MESH_BACKENDS else MESH_BACKENDS[0]
+
+
+def mesh_serial(state) -> bool:
+    from ax25.ax25_ports.mesh.config import is_serial_device
+    return is_serial_device(state.get('mesh_target'))
+
+
+def mesh_tcp_port(state) -> int:
+    """ TCP port of a mesh node (0 = the backend's default, also for a serial device) """
+    if mesh_serial(state):
+        return 0
+    return checks.to_int(state.get('mesh_port')) or 0
+
+
+def mesh_default_port(state) -> str:
+    from ax25.ax25_ports.mesh.config import DEFAULT_TCP_PORTS
+    return str(DEFAULT_TCP_PORTS[mesh_backend(state)])
 
 
 def link_factory(kind: str) -> dict:
@@ -214,6 +248,9 @@ def port_conflict(state: dict, port_cfgs: dict):
             return port_id
         if typ == 'AX25KERNEL' and other_typ == 'AX25KERNEL' and other[0] == parm[0]:
             return port_id
+        if typ in MESH_BACKENDS and other_typ in MESH_BACKENDS and other[0] == parm[0] and \
+                (parm[1] == 0 or other[1] == parm[1]):
+            return port_id      # one device, one client: the second port would push the first one off
     return None
 
 
@@ -426,6 +463,7 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                 Choice(KIND_TELNET, 'wz_pw_telnet', 'wz_pw_telnet_help', icon='telnet'),
                 Choice(KIND_KERNEL, 'wz_pw_kernel', 'wz_pw_kernel_help', icon='kernel'),
                 Choice(KIND_TNC2EMU, 'wz_pw_emu', 'wz_pw_emu_kind_help', icon='emu'),
+                Choice(KIND_MESH, 'wz_pw_mesh', 'wz_pw_mesh_help', icon='network'),
             ]),
         ]),
         Step('serial', 'wz_fs_serial_title', help_key='wz_fs_serial_help', image='tnc', icon='tnc',
@@ -510,6 +548,18 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                  Field('emu_calls', KIND_TEXT, 'wz_pw_emu_calls', help_key='wz_pw_emu_calls_help', width=24,
                        check=emu_calls_check),        # missing calls: the core says so (not needed for 'intern')
              ]),
+        Step('mesh', 'wz_pw_mesh_title', help_key='wz_pw_mesh_step_help', image='network', icon='network',
+             visible=lambda s: _kind(s) == KIND_MESH, check=_conflict_check(port_cfgs),
+             fields=[
+                 Field('mesh_backend', KIND_CHOICE, 'wz_pw_mesh_backend', default=MESH_BACKENDS[0], choices=[
+                     Choice('MESHTASTIC', 'Meshtastic'), Choice('MESHCORE', 'MeshCore')]),
+                 Field('mesh_target', KIND_TEXT, 'wz_pw_mesh_target', help_key='wz_pw_mesh_target_help',
+                       required=True, choices=device_choices, width=24),
+                 # no probe: a WiFi node takes one client only, a test connect would push the phone app off
+                 Field('mesh_port', KIND_TEXT, 'wz_tcp_port', required=True, check=checks.check_port_number,
+                       default=mesh_default_port, width=8, visible=lambda s: not mesh_serial(s)),
+                 Field('mesh_info', KIND_INFO, 'wz_pw_mesh_info'),
+             ]),
         Step('stations', 'wz_pw_stations_title', help_key='wz_pw_stations_help', icon='station',
              visible=lambda s: _kind(s) not in (KIND_TELNET, KIND_TNC2EMU),
              check=lambda s: [] if s.get('stations') else [('stations', 'wz_err_no_station', ())],
@@ -553,7 +603,7 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                   default=lambda s: DEFAULT_NAMES.get(_kind(s), 'Port')),
             # radio rule: a radio port only starts now when the user ticks it in the preview
             Field('start_now', KIND_BOOL, 'wz_pw_start_now', sends=True,
-                  visible=lambda s: is_radio(s) and not managed_dw(s)),
+                  visible=lambda s: on_air(s) and not managed_dw(s)),
             # radio rule: an emulator on a real radio port lets a program transmit: only with this tick
             Field('emu_start', KIND_BOOL, 'wz_pw_emu_start', sends=True,
                   visible=lambda s: _kind(s) == KIND_TNC2EMU and not emu_intern(s)),
@@ -601,6 +651,10 @@ def build_port_cfg(state: dict, port_id: int, new_cfg: dict) -> dict:
         cfg['parm_StationCalls'] = [cfg['parm_telnet']['station']] if cfg['parm_telnet']['station'] else []
     else:
         cfg['parm_StationCalls'] = [checks.clean_call(c) for c in (state.get('stations') or [])]
+    if _kind(state) == KIND_MESH:
+        from ax25.ax25_ports.mesh.config import new_port_parts
+        # backend config with factory values, text bridge off (no guest access), fixed AX.25 values
+        cfg.update(new_port_parts(typ, state.get('mesh_target'), mesh_tcp_port(state)))
     return cfg
 
 
@@ -638,7 +692,8 @@ def plan(state: dict, port_cfgs: dict) -> list:
         return emu_plan(state, port_cfgs)
     typ, parm, _baud = _addr(state)
     port_id = free_port_id(port_cfgs)
-    where = parm[0] if typ in ('KISSSER', 'AX25KERNEL') else f'{parm[0]}:{parm[1]}'
+    where = parm[0] if typ in ('KISSSER', 'AX25KERNEL') or (typ in MESH_BACKENDS and not parm[1]) \
+        else f'{parm[0]}:{parm[1]}'
     changes = [Change('port', 'wz_ch_port', new=str(state.get('port_name', '')).strip(), args=(typ, where)),
                Change('port', 'wz_ch_port_id', new='-' if port_id is None else port_id)]
     if typ == 'TELNET':
@@ -681,6 +736,10 @@ def notes(state: dict) -> list:
                 ret.append(Note('wz_note_pw_dw_later', icon='info'))
     elif kind == KIND_KERNEL:
         ret.append(Note('wz_note_kernel', icon='info', radio=True))
+    elif kind == KIND_MESH:
+        ret.append(Note('wz_note_mesh', icon='info', radio=True))
+        if mesh_backend(state) == 'MESHTASTIC' and not _mesh_library():
+            ret.append(Note('wz_note_mesh_lib', icon='warn'))
     elif kind == KIND_AXIP:
         ret.append(Note('wz_note_axip_all', (state.get('axip_port', ''),), icon='warn'))
     elif kind == KIND_TNC2EMU:
@@ -699,9 +758,18 @@ def notes(state: dict) -> list:
         ret.append(Note('wz_note_telnet_pw', icon='info'))
     if _kind(state) in TXC_KINDS and link_values(state)['parm_tx_confirm'] == 'ptt' and not managed_dw(state):
         ret.append(Note('wz_note_tx_confirm', icon='info'))
-    if not is_radio(state) and kind != KIND_TNC2EMU:
+    if not on_air(state) and kind != KIND_TNC2EMU:
         ret.append(Note('wz_note_port_start', icon='info'))
     return ret
+
+
+def _mesh_library() -> bool:
+    """ True if the optional meshtastic package is there (the factory driver of a Meshtastic port needs it) """
+    try:
+        from ax25.ax25_ports.mesh.link import library_available
+        return library_available()[0]
+    except Exception:
+        return False
 
 
 def _backup() -> str:
@@ -779,7 +847,7 @@ def apply(state: dict, ctx=None) -> list:
     if managed_dw(state) and not start_now:
         results.append(ApplyResult(True, 'wz_res_pw_dw_later', (port_id,)))
         return results
-    if port_manager is None or (is_radio(state) and not start_now):
+    if port_manager is None or (on_air(state) and not start_now):
         results.append(ApplyResult(True, 'wz_res_port_next_start', (port_id,)))
         return results
     try:

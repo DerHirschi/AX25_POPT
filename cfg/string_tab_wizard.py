@@ -308,6 +308,50 @@ _DE_EN_NL = {
     'wz_res_emu_intern': ('Internes Portpaar {} und {} angelegt.', 'Internal port pair {} and {} added.',
                           'Intern poortpaar {} en {} aangemaakt.'),
     'wz_res_emu_stations': ('Neue Stationen (Typ TNC): {}', 'New stations (type TNC): {}', 'Nieuwe stations (type TNC): {}'),
+    # mesh port (Lückenprüfung Meshtastic L1, DEV-Meshtastic)
+    'wz_pw_mesh': ('LoRa-Mesh (Meshtastic, MeshCore)', 'LoRa mesh (Meshtastic, MeshCore)',
+                   'LoRa-mesh (Meshtastic, MeshCore)'),
+    'wz_pw_mesh_help': ('Ein Meshtastic-Knoten oder MeshCore-Companion über WLAN/LAN oder USB: Baken und '
+                        'UI-Frames über das Mesh.',
+                        'A Meshtastic node or MeshCore companion over WiFi/LAN or USB: beacons and UI frames '
+                        'over the mesh.',
+                        'Een Meshtastic-node of MeshCore-companion via wifi/LAN of USB: bakens en UI-frames '
+                        'via de mesh.'),
+    'wz_pw_mesh_title': ('Mesh-Gerät', 'Mesh device', 'Mesh-apparaat'),
+    'wz_pw_mesh_step_help': (
+        'PoPT spricht mit dem Gerät, nicht mit der Handy-App. Den Kanal und seinen Schlüssel stellst du am '
+        'Gerät ein (App), PoPT speichert keine Schlüssel.',
+        'PoPT talks to the device, not to the phone app. The channel and its key are set on the device (app); '
+        'PoPT stores no keys.',
+        'PoPT praat met het apparaat, niet met de telefoon-app. Het kanaal en zijn sleutel stel je op het '
+        'apparaat in (app); PoPT slaat geen sleutels op.'),
+    'wz_pw_mesh_backend': ('Firmware', 'Firmware', 'Firmware'),
+    'wz_pw_mesh_target': ('Adresse oder Gerät', 'Address or device', 'Adres of apparaat'),
+    'wz_pw_mesh_target_help': (
+        'WLAN/LAN: Adresse des Knotens (z. B. 192.0.2.30). USB: serielles Gerät (z. B. /dev/ttyACM0 oder COM3).',
+        'WiFi/LAN: address of the node (e.g. 192.0.2.30). USB: serial device (e.g. /dev/ttyACM0 or COM3).',
+        'Wifi/LAN: adres van de node (bijv. 192.0.2.30). USB: serieel apparaat (bijv. /dev/ttyACM0 of COM3).'),
+    'wz_pw_mesh_info': (
+        'Die Textbrücke (Mesh-Chat, Gast-Zugang) bleibt aus. Kanal, Grenzen und Brücke später in den '
+        'Port-Einstellungen.',
+        'The text bridge (mesh chat, guest access) stays off. Channel, limits and the bridge later in the port '
+        'settings.',
+        'De tekstbrug (mesh-chat, gasttoegang) blijft uit. Kanaal, limieten en brug later in de '
+        'poortinstellingen.'),
+    'wz_note_mesh': (
+        'Gesendet wird über LoRa im Mesh: deine Baken und UI-Frames, mit Pausen und Stundenbudget gegen '
+        'Überlastung. Verbindungen gehen über das Mesh nicht.',
+        'It transmits over LoRa in the mesh: your beacons and UI frames, with gaps and an hourly budget against '
+        'overload. Connections do not go over the mesh.',
+        'Er wordt via LoRa in de mesh verzonden: je bakens en UI-frames, met pauzes en een uurbudget tegen '
+        'overbelasting. Verbindingen gaan niet via de mesh.'),
+    'wz_note_mesh_lib': (
+        'Für Meshtastic fehlt das Python-Paket „meshtastic“ (doc/meshtastic_install.txt). Ohne es startet der Port '
+        'nicht; alternativ in den Port-Einstellungen den eingebauten Treiber wählen.',
+        'The Python package "meshtastic" is missing for Meshtastic (doc/meshtastic_install.txt). Without it the '
+        'port does not start; or choose the built-in driver in the port settings.',
+        'Voor Meshtastic ontbreekt het Python-pakket "meshtastic" (doc/meshtastic_install.txt). Zonder start de '
+        'poort niet; of kies de ingebouwde driver in de poortinstellingen.'),
     'wz_pw_stations_title': ('Stationen auf dem Port', 'Stations on the port', 'Stations op de poort'),
     'wz_pw_stations_help': ('Welche deiner Stationen sollen auf diesem Port erreichbar sein?',
                             'Which of your stations shall be reachable on this port?',

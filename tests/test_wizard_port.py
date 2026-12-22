@@ -439,6 +439,67 @@ class TestTelnet(unittest.TestCase):
         self.assertEqual(run.sends_fields(), [])
 
 
+class TestMesh(unittest.TestCase):
+    """ Lückenprüfung Meshtastic L1: a mesh port from the wizard (Meshtastic over WiFi, MeshCore over USB). """
+
+    def test_meshtastic_over_wifi(self):
+        cfg, pm = _FakeCfg(), _FakePM()
+        run = _walk({'kind': 'mesh', 'mesh_target': '192.0.2.30'}, ctx=_ctx(cfg, pm))
+        ids = [s.id for s in run.visible_steps()]
+        self.assertIn('mesh', ids)
+        self.assertIn('stations', ids)
+        self.assertNotIn('link', ids)                   # no T1 / TX confirmation on a mesh port
+        self.assertEqual(run.get('port_name'), 'Mesh')
+        self.assertEqual(run.get('mesh_port'), '4403')
+        self.assertEqual([f.key for f in run.sends_fields()], ['start_now'])    # LoRa: radio rule
+        self.assertIn('wz_note_mesh', [n.text_key for n in run.notes()])
+        self.assertTrue(run.finish(), run.results)
+        self.assertEqual(pm.reinit, [])                 # not started without the tick
+        port = cfg.ports[0]
+        self.assertEqual((port['parm_PortTyp'], port['parm_PortParm']), ('MESHTASTIC', ('192.0.2.30', 4403)))
+        self.assertEqual(port['parm_meshtastic']['conn'], 'tcp')
+        self.assertFalse(port['parm_meshtastic']['bridge_console'])      # no guest access by default
+        self.assertEqual(port['parm_meshtastic']['bridge_nodes'], {})
+        self.assertFalse(port['parm_kiss_is_on'])
+        self.assertEqual(port['parm_MaxFrame'], 1)
+        self.assertEqual(port['parm_StationCalls'], ['MD1ABC', 'MD2NOD'])
+
+    def test_meshcore_on_usb_started_with_tick(self):
+        cfg, pm = _FakeCfg(), _FakePM()
+        run = _walk({'kind': 'mesh', 'mesh_backend': 'MESHCORE', 'mesh_target': '/dev/ttyACM0'},
+                    ctx=_ctx(cfg, pm))
+        self.assertTrue(port_wizard.mesh_serial(run.state))        # no TCP port field for a USB device
+        self.assertEqual(port_wizard.mesh_tcp_port(run.state), 0)
+        run.set_sends('start_now', True)
+        self.assertTrue(run.finish(), run.results)
+        self.assertEqual(pm.reinit, [0])
+        port = cfg.ports[0]
+        self.assertEqual((port['parm_PortTyp'], port['parm_PortParm']), ('MESHCORE', ('/dev/ttyACM0', 0)))
+        self.assertEqual(port['parm_meshcore']['conn'], 'serial')
+        self.assertNotIn('parm_meshtastic', port)
+
+    def test_meshcore_default_tcp_port(self):
+        run = _walk({'kind': 'mesh', 'mesh_backend': 'MESHCORE', 'mesh_target': '192.0.2.31'})
+        self.assertEqual(run.get('mesh_port'), '5000')
+
+    def test_target_needed_and_same_device_refused(self):
+        run = _to_step({'kind': 'mesh'}, 'mesh')
+        self.assertFalse(run.next())
+        self.assertIn('mesh_target', run.errors)
+        ports = {1: {'parm_PortNr': 1, 'parm_PortName': 'Mesh', 'parm_PortTyp': 'MESHCORE',
+                     'parm_PortParm': ('/dev/ttyACM0', 0)}}
+        c = port_wizard.port_conflict
+        self.assertEqual(c({'kind': 'mesh', 'mesh_target': '/dev/ttyACM0'}, ports), 1)
+        self.assertIsNone(c({'kind': 'mesh', 'mesh_target': '/dev/ttyACM1'}, ports))
+
+    def test_texts(self):
+        from cfg.string_tab_wizard import STR_TABLE_WIZARD
+        for key in ('wz_pw_mesh', 'wz_pw_mesh_help', 'wz_pw_mesh_title', 'wz_pw_mesh_step_help',
+                    'wz_pw_mesh_backend', 'wz_pw_mesh_target', 'wz_pw_mesh_target_help', 'wz_pw_mesh_info',
+                    'wz_note_mesh', 'wz_note_mesh_lib'):
+            self.assertTrue(all(STR_TABLE_WIZARD[key]), key)
+
+
 class TestRadioRule(unittest.TestCase):
 
     def test_radio_kinds_have_start_switch(self):
