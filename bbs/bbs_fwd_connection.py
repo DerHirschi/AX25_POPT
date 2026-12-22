@@ -851,6 +851,8 @@ class BBSConnection:
         rx_lines = self._get_lines_fm_rx_buff('F>', cut_rx_buff=True, whole_line=True)
         if rx_lines:
             self._ack_out_msg()
+            if self.is_closed():
+                return                  # _ack_out_msg ended the session: no proposals taken, no FS sent
             ret = self._parse_header(rx_lines)
             fs_line = fs_answer(ret[0], b1=self._is_b1_mode())
             self._connection_tx(b'FS ' + fs_line.encode('ASCII', 'ignore') + b'\r')
@@ -860,6 +862,8 @@ class BBSConnection:
                 self._state = 2
         elif self._get_lines_fm_rx_buff('FF', cut_rx_buff=True, whole_line=True):
             self._ack_out_msg()
+            if self.is_closed():
+                return
             if self._is_fwd_q():
                 tx = self._tx_msg_header + b'F>\r'
                 self._connection_tx(tx)
@@ -995,6 +999,11 @@ class BBSConnection:
             self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
             self._send_next_time.append(fwd_id)
             self._bbs.ack_next_fwd_q(fwd_id, 'SW')
+        # R42 BBS hunt: one answer per proposal as handled above ('!0' = '+', missing = '='). With the raw FS
+        # line a short or long answer made _ack_out_msg end the session at the partner's next F>/FF, and the
+        # mails it took were never acked 'S+'.
+        codes = ['+' if code == '!' and not offset else code for code, offset in tokens[:len(bids)]]
+        self._tx_fs_list = ''.join(codes + [FWD_RESP_LATER] * (len(bids) - len(codes)))
         self._tx_msg_header = b''
         self._state = 3
         return True

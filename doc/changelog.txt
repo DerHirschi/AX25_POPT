@@ -1928,6 +1928,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- BBS-Forward (FBB): Antwortete der Partner mit mehr oder weniger FS-Zeichen als Vorschlägen (oder mit „!0“),
+  brach PoPT die Sitzung beim nächsten Block mit Fehler ab. Die schon gesendeten Mails galten dann nicht als
+  zugestellt. Jetzt zählt jede Antwort für sich, fehlende gelten als „später“.
 - BBS-Forward: Konnte eine empfangene Mail nicht gespeichert werden, antwortete PoPT bis zum Neustart auf jedes
   weitere Angebot dieser Mail (auch von anderen Partnern) mit „später“. Sie kam so nie mehr an. Die BID wird
   jetzt nach jedem Empfangsversuch freigegeben.

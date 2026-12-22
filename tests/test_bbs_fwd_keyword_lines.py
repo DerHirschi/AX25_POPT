@@ -64,6 +64,49 @@ class KeywordLines(FlowEnv):
         self.assertFalse(fwd.is_closed())
 
 
+class FsCount(FlowEnv):
+    """ R42 BBS hunt: an FS answer with fewer or more answers than proposals must not end the session at the
+        partner's next F>/FF; the mails it took are acked 'S+', the others stay for later """
+
+    def offer_two(self, fs):
+        box = Box('MD2BBS', mails=[('P', 'MD3USR', 'MD2BBS', 'MD4ABC', '21_MD1BBS'),
+                                   ('P', 'MD3USR', 'MD2BBS', 'MD4ABC', '22_MD1BBS')])
+        fwd, conn = self.master(box)
+        self.feed(fwd, GREETING)
+        self.assertIn(b'22_MD1BBS', take(conn))
+        self.feed(fwd, fs)
+        self.assertIn(b'Test 21_MD1BBS', take(conn))
+        return box, fwd, conn
+
+    def test_short_fs(self):
+        box, fwd, conn = self.offer_two(b'FS +\r')                  # one answer for two proposals
+        self.feed(fwd, FB1 + b'F> 00\r')                            # partner's own block
+        self.assertFalse(fwd.is_closed())
+        self.assertTrue(take(conn).startswith(b'FS '))
+        self.assertEqual(box.acks, {'21_MD1BBS': 'S+', '22_MD1BBS': 'SW'})
+        self.assertEqual(box.errors(), 0)
+
+    def test_long_fs(self):
+        box, fwd, conn = self.offer_two(b'FS +-+\r')                # three answers for two proposals
+        self.feed(fwd, b'FF\r')
+        self.assertEqual(box.acks, {'21_MD1BBS': 'S+', '22_MD1BBS': 'S-'})
+        self.assertEqual(box.errors(), 0)
+
+    def test_fs_bang_zero(self):
+        box, fwd, conn = self.offer_two(b'FS !0-\r')                # '!0' = accepted from the start
+        self.feed(fwd, b'FF\r')
+        self.assertEqual(box.acks, {'21_MD1BBS': 'S+', '22_MD1BBS': 'S-'})
+
+    def test_no_proposals_taken_after_a_failed_ack(self):
+        """ if the ack still ends the session, the partner's block is not taken (no FS on a closed link) """
+        box, fwd, conn = self.offer_two(b'FS ++\r')
+        fwd._tx_fs_list = '+'                                        # forced mismatch
+        self.feed(fwd, FB1 + b'F> 00\r')
+        self.assertTrue(fwd.is_closed())
+        self.assertNotIn(b'FS ', take(conn))
+        box.bbs.insert_incoming_fwd_bid.assert_not_called()
+
+
 class IncomingBidFreed(FlowEnv):
     """ R42 BBS hunt: a mail that could not be stored must not block its BID for later offers (any partner) """
 
