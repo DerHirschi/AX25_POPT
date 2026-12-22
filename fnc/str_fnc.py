@@ -369,3 +369,19 @@ def find_eol_in_str(msg: str, default='\r'):
 
 def version_tuple(v: str):
     return tuple(int(x) for x in v.split('.'))
+
+
+def version_key(ver):
+    """ '2.127.11' -> (2, 127, 11); a part with an appendix counts by its leading ASCII digits ('2.128.0-dev',
+        '2.127.15b' -> (2, 128, 0), (2, 127, 15)). None when a part has no leading digit. Never raises. """
+    key = []
+    for part in str(ver if ver is not None else '').strip().split('.'):
+        digits = ''
+        for ch in part:
+            if ch not in '0123456789':      # not isdigit(): it takes '²' etc., which int() refuses
+                break
+            digits += ch
+        if not digits:
+            return None
+        key.append(int(digits))
+    return tuple(key)

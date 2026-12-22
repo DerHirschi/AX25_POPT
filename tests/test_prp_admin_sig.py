@@ -311,6 +311,31 @@ def test_all_popt_identities_sign_and_stream():
     assert not remote_supports_sig(None)
 
 
+def test_version_with_appendix_still_signs():
+    """ Bug hunt 22.12.: a version with an appendix ('2.128.0-dev', '2.127.15b') counts by its leading digits,
+    like the admin client. Before, version_tuple() refused it: neither side signed, and an injected unsigned
+    admin request was taken from a logged-in station - while the admin client still sent its requests. """
+    from prp.prp_admin.prpAdmin_sig import remote_supports_sig
+    from fnc.str_fnc import version_key
+    for ver in ('2.128.0-dev', '2.127.15b', '3.0.0rc1', ' 2.127.58 '):
+        assert remote_supports_sig(SimpleNamespace(software='PoPT', version=ver)), ver
+    for ver in ('2.127.14-dev', '2.123.30b'):
+        assert not remote_supports_sig(SimpleNamespace(software='PoPT', version=ver)), ver
+    assert version_key('2.127.²') is None and version_key(None) is None and version_key('') is None
+    assert version_key('2.127.11-dev') == (2, 127, 11)
+
+
+def test_appendix_version_at_login_fixes_the_requirement():
+    """ the same through the server: a client with '2.128.0-dev' at login has to sign every admin request """
+    from prp.prp_admin.prpAdmin_sig import AdminSigner
+    signer = AdminSigner()
+    signer.set_rx_key(b'k' * 32)
+    from prp.prp_admin.prpAdmin_sig import remote_supports_sig
+    if remote_supports_sig(SimpleNamespace(software='PoPT', version='2.128.0-dev')):
+        signer.require_rx_sig()
+    assert signer.rx_sig_required
+
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 

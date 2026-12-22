@@ -23,7 +23,7 @@ import threading
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
-from fnc.str_fnc import version_tuple
+from fnc.str_fnc import version_key, version_tuple
 from prp.prp_const import PRP_VER_ADM_SIG
 
 ADMIN_FLAG_SIG = 0x80
@@ -48,14 +48,18 @@ def remote_supports_sig(remote_identy) -> bool:
     # Signaturen vom Sysop -> jede Admin-Anfrage an eine Node wurde abgelehnt.
     if remote_identy is None or not str(getattr(remote_identy, 'software', '')).startswith('PoPT'):
         return False
-    try:
-        return version_tuple(str(remote_identy.version)) >= version_tuple(PRP_VER_ADM_SIG)
-    except (ValueError, AttributeError) as e:
+    # bug hunt 22.12.: by the leading digits like the admin client (prpAdmin_client._version_key). Before,
+    # version_tuple() refused a version with an appendix ('2.128.0-dev', '2.127.15b'): such a station never
+    # signed and was never asked to - the protection against injected admin frames was off without a word,
+    # while the admin client still sent it requests.
+    key = version_key(getattr(remote_identy, 'version', None))
+    if key is None:
         # SECURITY>PRP-13 (2): no signature asked for - visible in the log (L16 fixes it after the first signed
         # request; the version comes from the handshake)
-        log_throttled(PRP_ADMIN_LOG, logging.WARNING, ('prp_sig_version', type(e).__name__),
-                      f"PRP Admin: remote version not readable ({type(e).__name__}), no signature required")
+        log_throttled(PRP_ADMIN_LOG, logging.WARNING, ('prp_sig_version', 'unreadable'),
+                      "PRP Admin: remote version not readable, no signature required")
         return False
+    return key >= version_tuple(PRP_VER_ADM_SIG)
 
 
 class AdminSigner:

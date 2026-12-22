@@ -17,6 +17,7 @@ Neu:
   der nächste Lauf schon eine Minute später.
 - Forward-Verbindungsskript: Wartezeit und Zeitlimit hängen nicht mehr an der Uhrzeit. Ein Uhrsprung beendet ein
   laufendes Skript nicht mehr vorzeitig und hält es nicht mehr auf.
+- PRP-Admin: Gegenstationen mit Versionsanhang (z. B. 2.128.0-dev) signieren Admin-Anfragen wieder; vorher war der Schutz gegen eingeschleuste Admin-Frames für sie still aus.
 - Converse: Admin allein per Rufzeichen über NET/ROM nur noch, wenn der Nachbar-Node auf einem AX.25-Funkport hängt; über einen AXIP-Nachbarn oder einen unbekannten Nachbarn nur mit SYS-Login.
 - Automation: Eine Sysop-Meldung einer Regel erscheint höchstens einmal je 60 s (je Aktion einstellbar, „Gleiche
   Meldung höchstens alle“, 0 = jede Meldung). Unterdrückte Meldungen werden gezählt, die nächste zeigt „(+n)“.
