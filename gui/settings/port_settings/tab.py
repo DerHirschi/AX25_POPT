@@ -42,6 +42,7 @@ FIELD_LABELS.update(mesh_model.FIELD_LABELS)
 FIELD_LABELS.update(direwolf_model.FIELD_LABELS)
 FIELD_LABELS.update(TNC2EMU_LABELS)
 FIELD_LABELS.update(agw_model.FIELD_LABELS)
+FIELD_LABELS.update(link_model.FIELD_LABELS)
 FIELD_LABELS.update(device_model.FIELD_LABELS)
 FIELD_LABELS.update(protocol_model.FIELD_LABELS)
 
@@ -409,6 +410,14 @@ class PortSetTab:
                                       variable=self._var(field, tk.BooleanVar, form[field]))
                 box.grid(row=0, column=col, sticky='w', padx=(0, 18))
                 Tooltip(box, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+            field = link_model.DUPE_FIELD[0]
+            label = ttk.Label(row, text=self._get(link_model.FIELD_LABELS[field]))
+            label.grid(row=0, column=2, sticky='w', padx=(0, 6))
+            entry = ttk.Entry(row, width=4, textvariable=self._var(field, tk.StringVar, form[field]))
+            entry.grid(row=0, column=3, sticky='w')
+            ttk.Label(row, text='s').grid(row=0, column=4, sticky='w', padx=(3, 0))
+            for widget in (label, entry):
+                Tooltip(widget, self._get(link_model.FIELD_LABELS[field] + '_tip'))
         if link_model.GROUP_KERNEL in groups:
             field = link_model.KERNEL_FIELD[0]
             ttk.Label(row, text=self._get(link_model.FIELD_LABELS[field])).grid(row=0, column=0, sticky='w',
@@ -1105,6 +1114,8 @@ class PortSetTab:
         for field, _key in link_model.BOOL_FIELDS:
             if field in self._vars:
                 link[field] = bool(self._vars[field].get())
+        if link_model.DUPE_FIELD[0] in self._vars:
+            link[link_model.DUPE_FIELD[0]] = self._vars[link_model.DUPE_FIELD[0]].get()
         field = link_model.KERNEL_FIELD[0]
         if field in self._vars:
             by_text = {text: mode for mode, text in getattr(self, '_kernel_out_names', ())}

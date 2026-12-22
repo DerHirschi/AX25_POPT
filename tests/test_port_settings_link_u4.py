@@ -18,7 +18,7 @@ from ax25.ax25_ports.port_limits import PORT_LIMITS
 from cfg.default_config import getNew_port_cfg
 from gui.settings.port_settings import link_model, model, protocol_model
 
-KEYS = ('parm_full_duplex', 'parm_axip_watch', 'parm_kernel_outgoing')
+KEYS = ('parm_full_duplex', 'parm_axip_watch', 'parm_kernel_outgoing', 'parm_axip_i_dupe_s')
 
 
 def port_cfg(typ='AXIP', **extra):
@@ -46,12 +46,13 @@ class TestLinkModel(unittest.TestCase):
 
     def test_factory_form(self):
         self.assertEqual(model.form_from_cfg(port_cfg())['link'],
-                         dict(full_duplex=False, axip_watch=True, kernel_outgoing='monitor'))
+                         dict(full_duplex=False, axip_watch=True, kernel_outgoing='monitor', axip_i_dupe='10'))
         self.assertEqual(link_model.DEFAULTS, {k: getNew_port_cfg()[k] for k in KEYS})
 
     def test_unchanged_port_byte_identical(self):
         for typ in ('AXIP', 'AX25KERNEL', 'KISSTCP'):
-            for odd in ({}, dict(parm_full_duplex=0, parm_axip_watch=1, parm_kernel_outgoing='kaputt')):
+            for odd in ({}, dict(parm_full_duplex=0, parm_axip_watch=1, parm_kernel_outgoing='kaputt',
+                                 parm_axip_i_dupe_s=999)):
                 with self.subTest(typ=typ, odd=odd):
                     cfg = port_cfg(typ, **odd)
                     cfg.update(model.collect(cfg, model.form_from_cfg(cfg))[0])     # saved once by the window
@@ -73,6 +74,18 @@ class TestLinkModel(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertEqual((new['parm_full_duplex'], new['parm_axip_watch']), (True, False))
 
+    def test_axip_i_dupe_field(self):
+        """ R43 AX25-52: window of the I-frame duplicate filter """
+        new, errors = save(port_cfg(), axip_i_dupe=' 0 ')
+        self.assertEqual((errors, new['parm_axip_i_dupe_s']), ([], 0))
+        low, high = PORT_LIMITS['parm_axip_i_dupe_s']
+        for text, err in (('61', ('axip_i_dupe', 'tn_err_range', (low, high))),
+                          ('x', ('axip_i_dupe', 'tn_err_number', ()))):
+            with self.subTest(text=text):
+                new, errors = save(port_cfg(), axip_i_dupe=text)
+                self.assertEqual(errors, [err])
+                self.assertEqual(new['parm_axip_i_dupe_s'], 10)
+
     def test_kernel_mode_saved(self):
         for mode in KERNEL_OUTGOING_MODES:
             with self.subTest(mode=mode):
@@ -86,6 +99,22 @@ class TestLinkModel(unittest.TestCase):
         self.assertEqual([new[k] for k in KEYS], [getNew_port_cfg()[k] for k in KEYS])
         new, _ = save(port_cfg('AX25KERNEL'), full_duplex=True)
         self.assertFalse(new['parm_full_duplex'])
+
+
+class TestFrmrResetsField(unittest.TestCase):
+    def test_expert_field(self):
+        """ AX-FRMR1: parm_frmr_resets_max in the expert part (Acknowledge) """
+        self.assertIn(('frmr_resets_max', 'parm_frmr_resets_max'), protocol_model.EXPERT_ACK)
+        cfg = port_cfg('KISSTCP')
+        form = protocol_model.form_of(cfg)
+        new, errors = {}, []
+        form['frmr_resets_max'] = '5'
+        protocol_model.apply_to_cfg(new, cfg, form, errors)
+        self.assertEqual((new, errors), (dict(parm_frmr_resets_max=5), []))
+        new, errors = {}, []
+        form['frmr_resets_max'] = '0'
+        protocol_model.apply_to_cfg(new, cfg, form, errors)
+        self.assertEqual(([e[0] for e in errors], new), (['frmr_resets_max'], {}))
 
 
 class TestDigiWait(unittest.TestCase):
@@ -112,7 +141,8 @@ class TestDigiWait(unittest.TestCase):
 class TestTexts(unittest.TestCase):
     def test_eleven_languages(self):
         from cfg.string_tab_tnc2emu import STR_TABLE_TNC2EMU
-        keys = ['t2e_grp_digi', 't2e_digi_txd_factor', 't2e_digi_txd_factor_tip']
+        keys = ['t2e_grp_digi', 't2e_digi_txd_factor', 't2e_digi_txd_factor_tip', 't2e_frmr_resets_max',
+                't2e_frmr_resets_max_tip']
         for field, label in link_model.FIELD_LABELS.items():
             keys += [label, label + '_tip']
         keys += list(link_model.MODE_LABELS.values())
@@ -172,9 +202,15 @@ class TestTab(unittest.TestCase):
         tab._vars['full_duplex'].set(True)
         tab._vars['axip_watch'].set(False)
         tab._vars['p_digi_txd_factor'].set('2')
+        tab._vars['p_frmr_resets_max'].set('6')
+        tab._vars['axip_i_dupe'].set('20')
         self.assertTrue(tab.set_vars_to_cfg(), tab.error_lines())
         self.assertEqual((self.setting['parm_full_duplex'], self.setting['parm_axip_watch'],
-                          self.setting['parm_digi_TXD_factor']), (True, False, 2))
+                          self.setting['parm_digi_TXD_factor'], self.setting['parm_frmr_resets_max'],
+                          self.setting['parm_axip_i_dupe_s']), (True, False, 2, 6, 20))
+        tab._vars['axip_i_dupe'].set('99')
+        self.assertFalse(tab.set_vars_to_cfg())
+        self.assertTrue(any('60' in line for line in tab.error_lines()), tab.error_lines())
 
     def test_kernel_mode_saved(self):
         tab = self.make_tab(port_cfg('AX25KERNEL'))

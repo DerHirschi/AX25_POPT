@@ -486,7 +486,7 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
     if agw_model.shows(choice):
         agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
     device_model.apply_to_cfg(new, cfg, form.get('device', device_model.form_of(cfg)), errors, choice)
-    link_model.apply_to_cfg(new, cfg, form.get('link', link_model.form_of(cfg)), choice)
+    link_model.apply_to_cfg(new, cfg, form.get('link', link_model.form_of(cfg)), choice, errors)
     if protocol_model.shows(groups_of(choice)):      # R35: EAX.25, DAMA
         protocol_model.apply_to_cfg(new, cfg, form.get('protocol', protocol_model.form_of(cfg)), errors)
     if kind in mesh_model.KINDS:

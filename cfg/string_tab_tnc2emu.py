@@ -1430,6 +1430,50 @@ _ACKW = {
         "Що інші програми передають через інтерфейс ядра (напр. beacon). Зміна заново відкриває порт.",
         "Lo que otros programas transmiten por la interfaz del kernel (p. ej. beacon). Un cambio reabre el "
         "puerto."),
+    't2e_axip_i_dupe': ("I-Duplikate", "I duplicates", "I-duplicaten", "Doublons I", "Duplikáty I",
+                        "Duplikaty I", "Duplicados I", "Duplicati I", "Дубли I", "Дублі I", "Duplicados I"),
+    't2e_axip_i_dupe_tip': (
+        "Kopie eines I-Frames von derselben Adresse binnen dieser Zeit verwerfen (verspätete IP-Duplikate). "
+        "0 = aus, ab Werk 10 s.",
+        "Drop a copy of an I frame from the same address within this time (late IP copies). 0 = off, default 10 s.",
+        "Kopie van een I-frame van hetzelfde adres binnen deze tijd weggooien (late IP-duplicaten). 0 = uit, "
+        "standaard 10 s.",
+        "Rejeter une copie d'une trame I de la même adresse pendant ce délai (doublons IP tardifs). 0 = désactivé, "
+        "10 s par défaut.",
+        "Zahodit kopii rámce I ze stejné adresy během této doby (opožděné duplikáty IP). 0 = vypnuto, výchozí 10 s.",
+        "Odrzuć kopię ramki I z tego samego adresu w tym czasie (spóźnione duplikaty IP). 0 = wyłączone, "
+        "domyślnie 10 s.",
+        "Descartar uma cópia de uma trama I do mesmo endereço neste tempo (duplicados IP atrasados). 0 = desligado, "
+        "predefinição 10 s.",
+        "Scartare una copia di un frame I dallo stesso indirizzo entro questo tempo (duplicati IP in ritardo). "
+        "0 = spento, default 10 s.",
+        "Отбрасывать копию I-кадра с того же адреса в течение этого времени (запоздалые IP-дубли). 0 = выкл, "
+        "по умолчанию 10 с.",
+        "Відкидати копію I-кадру з тієї ж адреси протягом цього часу (запізнілі IP-дублі). 0 = вимк, типово 10 с.",
+        "Descartar una copia de una trama I de la misma dirección en este tiempo (duplicados IP tardíos). "
+        "0 = apagado, por defecto 10 s."),
+    't2e_frmr_resets_max': ("Resets nach FRMR", "Resets after FRMR", "Resets na FRMR", "Réinitialisations après FRMR",
+                            "Resety po FRMR", "Resety po FRMR", "Reinícios após FRMR", "Reset dopo FRMR",
+                            "Сбросы после FRMR", "Скидання після FRMR", "Reinicios tras FRMR"),
+    't2e_frmr_resets_max_tip': (
+        "So viele Link-Resets nach FRMR ohne Fortschritt dazwischen, dann gibt PoPT die Verbindung mit DISC auf. "
+        "Ab Werk 3.",
+        "This many link resets after FRMR with no progress in between, then PoPT gives the link up with DISC. "
+        "Default 3.",
+        "Zoveel link-resets na FRMR zonder voortgang ertussen, dan geeft PoPT de verbinding op met DISC. Standaard 3.",
+        "Autant de réinitialisations après FRMR sans progrès entre elles, puis PoPT abandonne la liaison par DISC. "
+        "3 par défaut.",
+        "Tolik resetů spojení po FRMR bez pokroku mezi nimi, pak PoPT spojení ukončí přes DISC. Výchozí 3.",
+        "Tyle resetów łącza po FRMR bez postępu pomiędzy, potem PoPT kończy połączenie przez DISC. Domyślnie 3.",
+        "Tantos reinícios da ligação após FRMR sem progresso entre eles, depois o PoPT desiste da ligação com DISC. "
+        "Predefinição 3.",
+        "Tanti reset del collegamento dopo FRMR senza progressi nel mezzo, poi PoPT abbandona il collegamento con "
+        "DISC. Default 3.",
+        "Столько сбросов соединения после FRMR без прогресса между ними, затем PoPT завершает соединение DISC. "
+        "По умолчанию 3.",
+        "Стільки скидань з’єднання після FRMR без поступу між ними, потім PoPT завершує з’єднання DISC. Типово 3.",
+        "Tantos reinicios del enlace tras FRMR sin progreso entre ellos, luego PoPT abandona el enlace con DISC. "
+        "Por defecto 3."),
     't2e_kernel_out_monitor': ("nur Monitor", "monitor only", "alleen monitor", "moniteur seulement",
                                "jen monitor", "tylko monitor", "só monitor", "solo monitor", "только монитор",
                                "лише монітор", "solo monitor"),
