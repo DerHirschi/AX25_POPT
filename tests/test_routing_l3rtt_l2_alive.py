@@ -1,13 +1,13 @@
 """
 NR-F4 (R42): past the L3RTT timeout (180 s) a link is only reset if its L2 made no progress (V(A) or V(R)
-moved) within the last 180 s; hard limit L3_RTT_STALL_MAX. An echo older than 100 s that belongs to the open
+moved) within the last 180 s; hard limit L3_RTT_DEFER_MAX. An echo older than 100 s that belongs to the open
 measurement is taken (TNN drops it). TNN reset a slow but live link whose echo waited behind user data.
 Spec: doc/protokolle/netrom_popt_deviations.md.
 """
 import logging
 import unittest
 
-from core.routing.constants import L3_RTT_STALL_MAX, L3_RTT_TIMEOUT
+from core.routing.constants import L3_RTT_DEFER_MAX, L3_RTT_TIMEOUT
 from tests.log_assert import assert_no_logs
 from tests.test_routing_sim import WIRE, RoutingSimBase, pump
 
@@ -60,7 +60,7 @@ class TestL3rttL2Alive(RoutingSimBase):
             self._tick(L3_RTT_TIMEOUT + 5)
         self.assertEqual(self.resets, [(self.start + L3_RTT_TIMEOUT, 'BBB')])
         self.assertEqual(self.peer.last_error, 'L3RTT timeout')
-        self.assertEqual(self.peer.stats['rtt_deferred'], 0)
+        self.assertEqual(self.a.counters.get('l3rtt_reset_deferred', 0), 0)
         self.assertFalse([r for r in logs.output if 'deferred' in r])
 
     def test_live_l2_defers_the_reset(self):
@@ -69,7 +69,7 @@ class TestL3rttL2Alive(RoutingSimBase):
             self._tick(400, self._ack_every(30))
         self.assertEqual(self.resets, [])
         self.assertTrue(self.peer.rtt_deferred)
-        self.assertEqual(self.peer.stats['rtt_deferred'], 1)
+        self.assertEqual(self.a.counters.get('l3rtt_reset_deferred', 0), 1)
         deferred = [r for r in logs.output if 'link reset deferred' in r]
         self.assertEqual(len(deferred), 1, logs.output)         # once per measurement
         self.assertIn('BBB', deferred[0])
@@ -92,8 +92,61 @@ class TestL3rttL2Alive(RoutingSimBase):
 
     def test_hard_limit(self):
         self._measure()
-        self._tick(L3_RTT_STALL_MAX + 10, self._ack_every(20))
-        self.assertEqual(self.resets, [(self.start + L3_RTT_STALL_MAX, 'BBB')])
+        with self.assertLogs('', level='WARNING') as logs:
+            self._tick(L3_RTT_DEFER_MAX + 10, self._ack_every(20))
+        self.assertEqual(self.resets, [(self.start + L3_RTT_DEFER_MAX, 'BBB')])
+        self.assertEqual(self.a.counters.get('l3rtt_defer_max_reset', 0), 1)
+        self.assertTrue([r for r in logs.output if 'although L2 makes progress' in r], logs.output)
+
+    def test_no_second_measurement_while_deferred(self):
+        self._measure()
+        sent, rttstart, quality = self.peer.stats['tx_rtt'], self.peer.rttstart, self.peer.quality
+        self._tick(600, self._ack_every(30))
+        self.assertEqual(self.resets, [])
+        self.assertEqual(self.peer.stats['tx_rtt'], sent)
+        self.assertEqual(self.peer.rttstart, rttstart)
+        self.assertEqual(self.peer.quality, quality)
+
+    def test_l2_reset_is_no_progress(self):
+        """V(R)/V(A) back to 0 (SABM/UA on the running link) does not count; the reset event ends the
+        measurement anyway, here it is held back to see the watcher alone."""
+        self._measure()
+        conn = self.conn
+        conn.vs, conn.vr = 3, 5
+        self._tick(1)               # base (3 -> V(A) 3, V(R) 5): the change from the start counts once
+        self.peer.rtt_l2_progress = 0
+
+        def step(sec):
+            if sec == 60:
+                conn.vs = conn.vr = 0       # L2 reset
+        self._tick(L3_RTT_TIMEOUT + 5, step)
+        self.assertEqual(self.resets, [(self.start + L3_RTT_TIMEOUT, 'BBB')])
+
+    def test_link_not_in_data_state_is_no_progress(self):
+        self._measure()
+        conn = self.conn
+        conn.l3_state_id = 5
+
+        def step(sec):
+            conn.l3_state_id = 2 if sec >= 10 else 5        # link in setup (S2): nothing counts
+            if sec % 20 == 0:
+                conn.vs = (conn.vs + 1) % 8
+        self._tick(L3_RTT_TIMEOUT + 5, step)
+        self.assertEqual(self.resets, [(self.start + L3_RTT_TIMEOUT, 'BBB')])
+
+    def test_other_connection_is_no_progress(self):
+        """A new L2 connection object (re-connect) is a new base, its counters are no progress."""
+        self._measure()
+        old = self.conn
+
+        def step(sec):
+            if sec % 30 == 0:
+                new = type(old).__new__(type(old))
+                new.__dict__.update(old.__dict__)
+                new.vs, new.vr = sec % 8, (sec // 8) % 8
+                self.peer.conn = new
+        self._tick(L3_RTT_TIMEOUT + 5, step)
+        self.assertEqual(self.resets, [(self.start + L3_RTT_TIMEOUT, 'BBB')])
 
     def test_sending_alone_is_no_progress(self):
         """Frames go out but none is acknowledged (V(S) moves, V(A) stays); polls/RR without new N(R)."""
@@ -110,27 +163,27 @@ class TestL3rttL2Alive(RoutingSimBase):
         self.assertEqual(self.resets, [(self.start + L3_RTT_TIMEOUT, 'BBB')])
 
     def test_late_echo_is_taken(self):
-        """The echo waited 300 s behind user data: it ends the measurement and sets the quality."""
+        """The echo waited 400 s behind user data: it ends the measurement and sets the quality."""
         self._measure()
-        self._tick(300, self._ack_every(30))
+        self._tick(400, self._ack_every(30))
         self.assertEqual(self.resets, [])
         WIRE.extend(self.held)          # A's frame reaches B, B's echo comes back
         with self.assertLogs('', level='INFO') as logs:
             pump()
         self.assertEqual(self.peer.rttstart, 0)
-        self.assertGreaterEqual(self.peer.last_rtt, 300 * 100)
+        self.assertGreaterEqual(self.peer.last_rtt, 400 * 100)
         self.assertGreater(self.peer.quality, 0)
-        self.assertEqual(self.peer.stats['rtt_late'], 1)
+        self.assertEqual(self.a.counters.get('l3rtt_late_echo', 0), 1)
         self.assertTrue([r for r in logs.output if 'late L3RTT echo taken' in r])
 
     def test_echo_beyond_the_hard_limit_is_dropped(self):
         self._measure()
         rttstart = self.peer.rttstart
-        self.a._sim_t = rttstart + L3_RTT_STALL_MAX * 100 + 100     # clock only, no service run
+        self.a._sim_t = rttstart + L3_RTT_DEFER_MAX * 100 + 100     # clock only, no service run
         WIRE.extend(self.held)
         pump()
         self.assertEqual(self.peer.rttstart, rttstart)                # measurement still open
-        self.assertEqual(self.peer.stats['rtt_late'], 0)
+        self.assertEqual(self.a.counters.get('l3rtt_late_echo', 0), 0)
 
     def test_link_without_sequence_variables_keeps_tnn_behaviour(self):
         del self.conn.vs, self.conn.vr        # foreign fake / link type without L2 sequence

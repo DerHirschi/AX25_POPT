@@ -272,15 +272,20 @@ R42, 9 of the L4 runs). PoPT:
 
 - While a measurement is open, PoPT reads the link's V(R) and V(A) once per second (read only, `netrom_l3.py`).
   L2 progress means: V(A) moved (an I frame of ours was acknowledged) or V(R) moved (an I frame of the neighbour
-  was taken in sequence). Sending alone, polls and RR without a new N(R) do not count.
-- At 180 s without echo the link is reset only if there was no L2 progress within the last 180 s. Else the reset
-  is deferred (INFO line once per measurement, counter `rtt_deferred` of the link) and checked again every second;
-  no new measurement goes out meanwhile, the quality stays as it is.
-- Hard limit `L3_RTT_STALL_MAX` 1800 s per measurement, then the reset comes anyway (a neighbour whose L2 works
-  but whose L3 is gone).
+  was taken in sequence). Sending alone, polls and RR without a new N(R) do not count. Only the data state
+  counts (S5 and up, also busy, REJ, waiting for final); a link in setup, reset or teardown shows no progress.
+  An L2 reset (V(R) and V(A) back to 0) and another L2 connection (re-connect) start a new base and are no
+  progress; the reset of the running link also ends the measurement (new neighbour, as in TNN).
+- The window slides: the link is reset as soon as 180 s in a row passed without L2 progress (checked every
+  second), at 180 s after the start at the earliest. Until then the reset is deferred (INFO line once per
+  measurement, engine counter `l3rtt_reset_deferred`); no new measurement goes out meanwhile, the quality stays
+  as it is.
+- Hard limit `L3_RTT_DEFER_MAX` 1800 s per measurement (fixed, no port parameter), then the reset comes as today
+  (quality and routes as after the 180 s reset); with L2 still making progress PoPT logs a WARNING (L3 of the
+  neighbour gone?) and counts `l3rtt_defer_max_reset`.
 - An echo of the open measurement older than 100 s (`L3_RTT_ECHO_MAX`) is taken up to 1800 s (INFO line, counter
-  `rtt_late`); its arrival itself is L2 progress. Its long time goes into the quality as measured: the link
-  looks slow to routing, as it is. TNN drops such an echo and resets the link at 180 s.
+  `l3rtt_late_echo`); its arrival itself is L2 progress. Its long time goes into the quality as measured, no cap:
+  the link looks slow to routing, as it is. TNN drops such an echo and resets the link at 180 s.
 - Without readable sequence variables (other link types) the behaviour is TNN's.
 
 Neighbours see nothing new: a TNN neighbour may still reset the same link from its side by its own measurement.
@@ -316,8 +321,8 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | L4 frame waits in a link's L2 queue that does not drain | its T1 runs after 600 s at the latest | `params.l4_l2_wait` 600 (60–3600) |
 | L4 session disconnects with text buffered | DISREQ after the text, at the latest 60 s | `L4_DISC_FLUSH_MAX` (fixed) |
 | INFO/INFOACK for a circuit that is gone | DISREQ to the kept partner address, else nothing | `L4_GONE_KEEP` 900 s (fixed) |
-| L3RTT echo missing after 180 s, L2 made progress within the last 180 s (3.11) | reset deferred, checked every second; reset 180 s after the last L2 progress | `L3_RTT_TIMEOUT` 180 s, `L3_RTT_STALL_MAX` 1800 s (fixed) |
-| L3RTT echo of the open measurement older than 100 s (3.11) | taken (TNN: dropped) up to 1800 s | `L3_RTT_ECHO_MAX` 100 s, `L3_RTT_STALL_MAX` (fixed) |
+| L3RTT echo missing after 180 s, L2 made progress within the last 180 s (3.11) | reset deferred, checked every second; reset 180 s after the last L2 progress, at the latest after 1800 s (WARNING); counters `l3rtt_reset_deferred`, `l3rtt_defer_max_reset` | `L3_RTT_TIMEOUT` 180 s, `L3_RTT_DEFER_MAX` 1800 s (fixed) |
+| L3RTT echo of the open measurement older than 100 s (3.11) | taken (TNN: dropped) up to 1800 s | `L3_RTT_ECHO_MAX` 100 s, `L3_RTT_DEFER_MAX` (fixed) |
 | L3 frame for our L4 from a node without datagram route (no way back) | dropped before L4 (all L4 opcodes, also INFO/ACK of a running circuit), no circuit, no session; counter `l3_unreachable_source`, DEBUG line at most once per minute and node. Same as TNN (its L3 receive, 'unreachable source node'; not in the TNN manual), no deviation: the caller repeats its CONREQ after T3; a circuit whose way back breaks ends by its L4 timers. Not affected: L3RTT, IP over NET/ROM, transit | – |
 
 ## 6. Security

@@ -107,8 +107,7 @@ class Peer:
         self.contime = 0.0
         self.last_change = time.time()
         self.stats = dict(rx_frames=0, tx_frames=0, rx_bytes=0, tx_bytes=0, rx_l3=0, tx_l3=0,
-                          rx_nodes=0, tx_nodes=0, rx_rtt=0, tx_rtt=0, errors=0, timeouts=0, resets=0,
-                          rtt_deferred=0, rtt_late=0)
+                          rx_nodes=0, tx_nodes=0, rx_rtt=0, tx_rtt=0, errors=0, timeouts=0, resets=0)
         self.last_error = ''
         # autorouting (core/routing/auto_route.py): runtime link, not in the config
         self.auto = False
