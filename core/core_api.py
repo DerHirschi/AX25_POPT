@@ -109,6 +109,14 @@ class CoreAPI:
         except Exception:       # core without DX mode (tests, early start): DX mode counts as off
             return None
 
+    def set_dx_mode_cfg(self, changes: dict, by: str = 'hand'):
+        """ B8: change DX mode settings (e.g. {'auto_on_dx_alarm': True}); returns the settings in force, None without
+        DX mode. Local only: GUI window and the sysop's own CLI, never remote users. """
+        dx = self.get_dx_mode()
+        if dx is None:
+            return None
+        return dx.set_cfg(changes, by=by)
+
     def _dx_mode_alarm(self, on: bool):
         dx = self.get_dx_mode()
         if dx is None:

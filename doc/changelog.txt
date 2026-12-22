@@ -2059,6 +2059,11 @@ Fixes:
 - Dateitransfer, Reiter „Freigaben“: Lässt sich ein Upload aus der Quarantäne nicht löschen, steht der Grund jetzt
   unter dem Upload-Schalter („Upload … nicht gelöscht: nicht mehr da oder verändert“); bisher blieb die Zeile
   ohne Hinweis stehen.
+- DX-Modus: Der automatische Start bei einem Stations-Alarm (auto_on_dx_alarm, auto_reasons) ließ sich nie
+  einschalten, weil nichts außerhalb der Konfiguration die Werte setzte. Der Kern hat jetzt dafür eine
+  Einstellfunktion (DxMode.set_cfg, CoreAPI.set_dx_mode_cfg): Sie prüft und speichert sofort und protokolliert
+  jede Änderung. Der DX-Status zeigt, ob die Automatik an ist. Schalter im DX-Fenster und CLI DXMODE AUTO
+  folgen von DEV-GUI und DEV-CLI.
 - Dateitransfer: Lässt sich die Teildatei (.popt-part) nach dem Empfang nicht löschen (z. B. von einem Virenscanner
   unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
   fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …

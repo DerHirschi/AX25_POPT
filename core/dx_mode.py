@@ -68,10 +68,13 @@ def _radio_port(port_cfg) -> bool:
 
 
 class DxMode:
-    def __init__(self, core, clock=time.time, cfg_get=None, port_cfg_get=None, data_dir=None):
+    def __init__(self, core, clock=time.time, cfg_get=None, port_cfg_get=None, data_dir=None, cfg_set=None,
+                 cfg_save=None):
         self._core = core
         self._clock = clock
         self._cfg_get = cfg_get
+        self._cfg_set = cfg_set                  # tests; else POPT_CFG.set_dx_mode_cfg
+        self._cfg_save = cfg_save                # tests; else POPT_CFG.save_MAIN_CFG_to_file
         self._port_cfg_get = port_cfg_get
         self._data_dir = data_dir
         self._lock = threading.RLock()          # writers only (start/stop/alarm/tick); readers never take it
@@ -141,6 +144,49 @@ class DxMode:
         except Exception as ex:
             logger.warning(f"DX mode: config not readable, defaults used ({ex!r})")
         return cfg
+
+    def set_cfg(self, changes: dict, by: str = 'hand', save: bool = True) -> dict:
+        """ B8 (Lücken-Audit R42): change the DX mode settings, e.g. {'auto_on_dx_alarm': True} from the DX mode
+        window or CLI DXMODE AUTO ON. Before, nothing outside cfg/ set them: the automatic start could never be
+        switched on. Only the keys of cfg/dx_mode_cfg count (unknown ones: WARNING, ignored); values are
+        normalized there (wrong type = unchanged, numbers clamped). Local only (LOCAL_ONLY_SECTIONS): callers
+        must not offer it to remote users. Saved to the main config at once (save=False: caller saves).
+        Returns the settings now in force. A running mode keeps going; the new values count from its next step. """
+        from cfg.dx_mode_cfg import getNew_dx_mode_cfg
+        known = set(getNew_dx_mode_cfg())
+        changes = dict(changes or {})
+        unknown = sorted(str(k) for k in changes if k not in known)
+        if unknown:
+            logger.warning(f"DX mode: unknown settings ignored: {', '.join(unknown)}")
+        with self._lock:
+            before = self.cfg()
+            new = {k: v for k, v in before.items() if k in known}
+            new.update({k: v for k, v in changes.items() if k in known})
+            try:
+                if self._cfg_set is not None:
+                    self._cfg_set(new)
+                else:
+                    from cfg.popt_config import POPT_CFG
+                    POPT_CFG.set_dx_mode_cfg(new)
+            except Exception as ex:
+                logger.error(f"DX mode: settings not stored: {ex!r}")
+                return before
+            after = self.cfg()
+        diff = [f"{k}: {before.get(k)!r} -> {after.get(k)!r}" for k in sorted(known)
+                if before.get(k) != after.get(k)]
+        if not diff:
+            return after
+        logger.info(f"DX mode: settings changed ({by}): {'; '.join(diff)}")
+        if save:
+            try:
+                if self._cfg_save is not None:
+                    self._cfg_save()
+                else:
+                    from cfg.popt_config import POPT_CFG
+                    POPT_CFG.save_MAIN_CFG_to_file()
+            except Exception as ex:
+                logger.error(f"DX mode: settings changed but not saved: {ex!r}")
+        return after
 
     def _port_cfg(self, port_id) -> dict:
         try:
@@ -354,11 +400,14 @@ class DxMode:
             self._write_state(False)
 
     def status(self) -> dict:
-        """ for GUI/CLI: {'ports', 'by', 'since', 'until', 'left_s', 'tail_until'} """
+        """ for GUI/CLI: {'ports', 'by', 'since', 'until', 'left_s', 'tail_until', 'auto', 'auto_reasons'};
+        auto/auto_reasons (B8): whether a station alarm starts it by itself and which reasons """
         ports, now = self._ports, self._clock()
+        cfg = self.cfg()
         return {'ports': sorted(ports), 'by': self._by, 'since': self._since, 'until': self._until,
                 'left_s': max(0, int(self._until - now)) if ports and self._until else 0,
-                'tail_until': self._tail_until}
+                'tail_until': self._tail_until,
+                'auto': bool(cfg.get('auto_on_dx_alarm')), 'auto_reasons': sorted(self.auto_reasons(cfg))}
 
     # ================================================================== helpers
     @staticmethod
