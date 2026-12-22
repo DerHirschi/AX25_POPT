@@ -18,6 +18,8 @@ from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, 
 
 # a range ending this close to now counts as 'now' (stations heard: last heard time; past ranges: day masks)
 NOW_SLACK_S = 120.0
+# a run (StatUptime) counts this long past its last heartbeat (PortStatistic UPTIME_BEAT_S 60 s plus slack)
+RUN_SLACK_S = 90.0
 # radio / IP port: cfg/port_kind.py (PRIO 43, DEV-Config) - the port switch parm_port_kind wins, 'auto' derives it
 # from the type. RADIO_PORT_TYPES stays importable here (moved unchanged, KOORDINATION B-0322, Re STATISTIK>AX25-5)
 from cfg.port_kind import KIND_IP, KIND_RADIO, RADIO_PORT_TYPES, port_kind as _cfg_port_kind  # noqa: F401
@@ -186,6 +188,7 @@ class PortStatProvider(StatProvider):
         result = SeriesSet(resolution=res, buckets=buckets, source='PortStatistic')
         cover_sum = [0.0] * len(buckets)
         port_ids = self._port_ids(query.entity_ids)
+        ran = self._ran_check(query.start, query.end) if 'busy_pct' in query.metric_ids else None
         for port_id in port_ids:
             agg = self._aggregate(self._rows(port_id, query.start, query.end), res)
             baud = self._baud(port_id)
@@ -195,7 +198,9 @@ class PortStatProvider(StatProvider):
                     acc = agg.get(bucket)
                     val = self._value(metric_id, acc, bucket, res, baud)
                     if val is None and metric_id == 'busy_pct' and agg:
-                        val = 0.0       # port active in the period: a bucket without frames is idle, not unknown
+                        # port active in the period: a bucket without frames is idle - unless PoPT was off then
+                        off = ran is not None and ran(bucket, bucket + bucket_seconds(bucket, res)) is False
+                        val = None if off else 0.0
                     values.append(val)
                 result.series.append(Series(metric_id, values, entity_id=str(port_id)))
             for idx, bucket in enumerate(buckets):
@@ -205,6 +210,32 @@ class PortStatProvider(StatProvider):
         if port_ids:
             result.coverage = [round(c / len(port_ids), 4) for c in cover_sum]
         return result
+
+    def _ran_check(self, start, end):
+        """ fnc(bucket start, bucket end) -> True (PoPT ran in it), False (it was off), None (unknown: before the
+        run time was recorded) from StatUptime (written by the PortStat-Writer); None without that support """
+        mh = self._get_mh()
+        db = getattr(getattr(mh, 'port_statistic', None), '_db', None)
+        runs_of = getattr(db, 'stat_uptime_list', None)
+        if not callable(runs_of):
+            return None
+        try:
+            earlier = runs_of(until=datetime.fromtimestamp(start))
+            runs = [(_row_dt(a).timestamp(), _row_dt(b).timestamp() + RUN_SLACK_S)
+                    for a, b in (runs_of(since=datetime.fromtimestamp(start), until=datetime.fromtimestamp(end))
+                                 or ())]
+        except Exception:
+            log_source_error(self.id, 'run time')
+            return None
+        known_from = start if earlier else (min(a for a, _ in runs) if runs else None)
+        if known_from is None:
+            return None
+
+        def ran(b_start, b_end):
+            if b_end <= known_from:
+                return None
+            return any(a < b_end and b > b_start for a, b in runs)
+        return ran
 
     @staticmethod
     def _value(metric_id, acc, bucket, res, baud):

@@ -9,7 +9,9 @@
     Threads
       * add_frame()          core tasker thread (via MH.mh_task); the rows of a finished minute go to a queue
       * PortStat-Writer      writes the queued minute rows into the database (own thread, U3 r42: inserting
-                             them in the tasker at the first frame of each minute held it 0.35-1.5 s)
+                             them in the tasker at the first frame of each minute held it 0.35-1.5 s); also the
+                             run time of PoPT (StatUptime: one row per run, last_seen every UPTIME_BEAT_S) - the
+                             statistics tell 'PoPT was off' (gap) from 'nothing on the channel' (0 %) with it
       * count_port_bytes()   port threads (RX in MH.mh_input, TX in ax25Port.tx_out)
       * get_*()              GUI / CLI / routing threads
 """
@@ -26,7 +28,8 @@ from cfg.logger_config import logger
 BW_BUCKET_SEC = 10
 BW_BUCKETS = 60
 PENDING_MAX = 20000     # minute rows waiting for the database (one per port and minute); older ones are dropped
-WRITER_IDLE_S = 5.0     # the writer ends after this long without work (started again on demand)
+WRITER_IDLE_S = 5.0     # the writer looks at the queue at least this often
+UPTIME_BEAT_S = 60.0    # StatUptime.last_seen of this run is moved on this often (writer thread)
 BW_CLOCK_BACK = 3       # the clock stood this many buckets behind the history: it was set back (NTP step)
 
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
@@ -60,10 +63,21 @@ class PortStatistic:
         self._wake              = threading.Event()
         self._writer            = None
         self._dropped           = 0
+        self._uptime_id         = None      # StatUptime row of this run
+        self._uptime_next       = 0.0       # time.monotonic() of the next heartbeat
+        self._uptime_lock       = threading.Lock()      # writer thread and save() (one start row per run)
         self._kick_lock         = threading.Lock()      # writer start/end and its wake flag (no lost wake-up)
 
     def set_DB(self, sql_db):
         self._db = sql_db or None
+        if self._db and callable(getattr(self._db, 'stat_uptime_start', None)):
+            self._kick_writer()             # the run time is recorded from now on, also without traffic
+
+    def tick(self):  # TASKER (MH task, every round)
+        """ Wakes the writer when the run time heartbeat is due; costs one time compare otherwise. """
+        if self._db is not None and time.monotonic() >= self._uptime_next \
+                and callable(getattr(self._db, 'stat_uptime_start', None)):
+            self._kick_writer()
 
     # ---- input (core tasker thread) -------------------------------------------
     def add_frame(self, port_id: int, ax_frame: dict):
@@ -190,6 +204,7 @@ class PortStatistic:
             buf, self._stat_buf = self._stat_buf, {}
             self._queue_rows(buf)
         self.flush_pending()            # in the caller's thread: everything is in the database afterwards
+        self.uptime_beat(force=True)    # program end: the run ends now, not up to a minute earlier
 
     # ---- minute rows to the database (writer thread; save()/tests: caller) -----
     def _queue_rows(self, buf: dict):
@@ -224,6 +239,7 @@ class PortStatistic:
                     return                  # stop_writer() (or a newer writer took over)
                 self._wake.clear()
             try:
+                self.uptime_beat()
                 self.flush_pending()
             except Exception:   # never let the writer die: rows of later minutes still need it
                 logger.exception('PortStatistic: writer failed')
@@ -246,6 +262,27 @@ class PortStatistic:
         self._wake.set()
         writer.join(timeout)
         return not writer.is_alive()
+
+    def uptime_beat(self, force: bool = False):
+        """ StatUptime: start the row of this run, then move its last_seen on (every UPTIME_BEAT_S; force at
+        save()). Without that DB support nothing happens. """
+        db = self._db
+        start = getattr(db, 'stat_uptime_start', None) if db else None
+        if not callable(start):
+            return
+        with self._uptime_lock:
+            now = time.monotonic()
+            if not force and now < self._uptime_next:
+                return
+            self._uptime_next = now + UPTIME_BEAT_S
+            try:
+                if self._uptime_id is None:
+                    self._uptime_id = start()
+                else:
+                    db.stat_uptime_seen(self._uptime_id)
+            except Exception:
+                log_throttled(logger, logging.WARNING, 'portstat_uptime', 'PortStatistic: run time not written',
+                              exc_info=True)
 
     def flush_pending(self) -> int:
         """ Write all queued minute rows (any thread, one at a time); returns the number written.

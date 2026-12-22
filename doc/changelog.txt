@@ -16,6 +16,8 @@ Neu:
 - APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
   Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
   Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.
+- Statistik: Die Kanalbelegung zeigt eine Lücke statt 0 %, wenn PoPT in der Zeit nicht lief (Laufzeit wird jetzt
+  in der Datenbank mitgeschrieben).
 - Port-Statistik: Der Schreib-Thread für die Minutenzeilen endet nach kurzem Leerlauf und startet bei Bedarf neu.
 - Statistik: Eigenes Senden wird je Port und Minute erfasst (Tabelle „Eigenes Senden je Funkport“ mit TX-Anteil am
   Kanal, für den Monatsbericht). Die Werte stehen bereit, sobald die Datenbank die TX-Tabelle hat.

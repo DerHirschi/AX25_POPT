@@ -166,7 +166,12 @@ bytes_<Typ>, busy_pct (Bytes / (Baud/8 · Sekunden)), rej_ratio (REJ/I).
 Tabellen: types (Typ, Anzahl, Bytes, Anteil, Ø Größe), ports (Port, Frames,
 I, UI, Nutzdaten, Header, REJ, Belegung). Entitäten = Ports (Auswahlleiste);
 busy_pct: Eimer ohne Frames zählen als 0 %, sobald der Port im Zeitraum
-überhaupt Daten hat (Leerlauf, nicht „unbekannt“); über mehrere Ports
+überhaupt Daten hat (Leerlauf, nicht „unbekannt“) – außer PoPT lief in dem
+Eimer nachweislich nicht: dann None (Lücke). Quelle ist StatUptime (DEV-DB),
+geschrieben vom PortStat-Writer (eine Zeile je Lauf, last_seen jede Minute
+über PortStatistic.tick() aus dem MH-Task und bei save()); ein Lauf zählt
+bis RUN_SLACK_S (90 s) nach seinem letzten Lebenszeichen. Vor dem ersten
+aufgezeichneten Lauf und ohne diese DB-Unterstützung bleibt es bei 0 %; über mehrere Ports
 zeigt das Fenster das Mittel je Port (nicht nach Baud gewichtet).
 Ansichten: Verkehr, Ports im Vergleich (Frames und Belegung je Port, Tabelle
 ports), Belegung und Fehler/Qualität je Port (by_entity), Tagesprofil

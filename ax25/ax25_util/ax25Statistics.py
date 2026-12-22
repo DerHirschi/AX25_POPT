@@ -192,6 +192,9 @@ class MH(MHList):
             The connection history goes to the database in core/conn_hist_worker when that runs (L1). """
         clock = time.monotonic
         t0 = clock()
+        port_stat = getattr(self, 'port_statistic', None)      # partly built MH (tests): no statistic
+        if port_stat is not None:
+            port_stat.tick()                # run time heartbeat due? (one time compare, the writer does the rest)
         self.dx_alarm_timeout_task()
         t1 = clock()
         if not self.conn_hist_in_worker:

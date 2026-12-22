@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 from datetime import timedelta
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import cli  # noqa: F401  (import order: avoids circular imports)
@@ -151,6 +152,18 @@ class TestWriterEndsWhenIdle(unittest.TestCase):
         stat._kick_writer()
         self.assertTrue(stat.stop_writer())
         self.assertIsNone(stat._writer)
+
+    def test_tick_only_when_heartbeat_due(self):
+        stat = PortStatistic()
+        with patch.object(stat, '_kick_writer') as kick:
+            stat.tick()                                  # no DB
+            stat._db = SimpleNamespace(stat_uptime_start=lambda: 1)
+            stat._uptime_next = time.monotonic() + 60
+            stat.tick()                                  # not due
+            self.assertEqual(kick.call_count, 0)
+            stat._uptime_next = 0.0
+            stat.tick()
+            self.assertEqual(kick.call_count, 1)
 
     def test_zz_no_writer_left(self):
         # guard: the tests of this module leave no writer thread behind (TK-GC1 pattern)
