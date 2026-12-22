@@ -3,7 +3,6 @@ import json
 import pickle
 import os
 import re
-import shutil
 import stat
 import tempfile
 import time
@@ -180,9 +179,11 @@ def keep_bad_copy(path: str) -> str:
             with open(old, 'rb') as file:
                 if file.read() == raw:
                     return old
-        shutil.copy2(path, target)
-        if os.name == 'posix':
-            os.chmod(target, CFG_SECRET_MODE)
+        # created owner only from the start, never through a link at the name (SECURITY>CONFIG-17 NIT)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_NOFOLLOW', 0) | getattr(os, 'O_BINARY', 0)
+        fd = os.open(target, flags, CFG_SECRET_MODE)
+        with os.fdopen(fd, 'wb') as file:
+            file.write(raw)
     except OSError as ex:
         return f'not possible ({ex!r})'
     return target
