@@ -461,10 +461,9 @@ class Planner:
     def pause_all(self, by: str = 'gui'):
         """ hold every run entry (beacons, APRS beacons, forward, AutoMail, commands): due runs are used up and
         recorded SKIPPED 'paused', manual and remote triggers are refused. Observe entries (rules, system jobs) run
-        on their own and are not touched. Runtime only: a restart ends the pause. Local only (a remote caller is
-        refused, the switch is the sysop's). Any thread; takes effect at the next tick. """
-        if is_remote(by):
-            return False, REASON_REMOTE_FORBIDDEN
+        on their own and are not touched. Runtime only: a restart ends the pause. A remote caller may pause (it only
+        stops sending; CLI SCHED PAUSE needs SYS, CLI>SCHEDULER-10) but not resume. Any thread; takes effect at the
+        next tick. """
         with self._lock:
             if self._paused_by is None:
                 self._paused_by = str(by or 'gui')

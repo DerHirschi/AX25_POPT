@@ -46,7 +46,15 @@ class PauseAllTest(_Base):
             th.join(5)
         self.assertEqual(len(cm.records), 1)
         self.assertEqual(self.pl.generation(), gen + 1)
-        self.assertEqual(self.pl.pause_all('mqtt:x'), (False, P.REASON_REMOTE_FORBIDDEN))
+        self.assertEqual(self.pl.pause_all('mqtt:x'), (True, ''))                # pausing is the safe way (CLI-10)
+
+    def test_pa05_remote_may_pause_not_resume(self):
+        """ CLI>SCHEDULER-10: SCHED PAUSE by a SYS sysop over the air pauses; RESUME stays local (or a restart) """
+        with self.assertLogs('PoPT', 'WARNING'):
+            self.assertEqual(self.pl.pause_all('cli:MD1XXX'), (True, ''))
+        self.assertEqual(self.pl.paused_by(), 'cli:MD1XXX')
+        self.assertEqual(self.pl.resume_all('cli:MD1XXX'), (False, P.REASON_REMOTE_FORBIDDEN))
+        self.assertTrue(self.pl.is_paused_all())
 
     def test_pa04_new_planner_is_not_paused(self):
         """ the pause ends with a restart """
