@@ -404,6 +404,74 @@ class ObjFlowTest(unittest.TestCase):
         net.run(900)
         self.assertEqual([(h[0], h[3]) for h in net.handed], [('c', data)])
 
+    def _forged_heard_ann(self, net, ann, **change):
+        vals = dict(size=ann.size, psize=ann.psize, orig=ann.orig, comp=ann.comp, hash_=ann.hash,
+                    blhash=ann.blhash, l=ann.l, blist=ann.blist, mtime=0, kind=1, name='x')
+        vals.update(change)
+        fann = of.Ann(**vals)
+        net.inject.append(('x', A, 'MD8OTH', of.encode_octl(of.Octl(of.T_ANN, ann.hash[:8], 1, of.ann_fields(fann),
+                                                                    b'\0' * TAG_LEN), True)))
+        net.run(4)
+
+    def test_forged_heard_ann_other_blhash_does_not_lock(self):
+        """ PLAN-PROTOKOLL>PRP-10 MUSS 1 (a): heard ANN with another BLHASH (L > 0), then the signed transfer """
+        net = self.net(names={'a': A, 'c': C}, ui_obj_passive=True)
+        net.key('a', 'c', KEY2)
+        data = _data(60 * 1024, seed=21)
+        ann, _body, _bl = obj_send.prepare(data, 200)
+        self.assertGreater(ann.l, 0)
+        fblist = bytes(len(_bl))
+        self._forged_heard_ann(net, ann, blhash=of.sha256(fblist))
+        self.assertEqual(len(net.hubs['c']._obj_rx.open_objects()), 1)
+        self._send(net, data, dst='c')
+        net.run(6000)
+        self.assertEqual([(h[0], h[3]) for h in net.handed], [('c', data)])
+
+    def test_forged_heard_ann_other_size_does_not_lock(self):
+        """ PLAN-PROTOKOLL>PRP-10 MUSS 1 (b): heard ANN with SIZE + 400, then the signed transfer """
+        net = self.net(names={'a': A, 'c': C}, ui_obj_passive=True)
+        net.key('a', 'c', KEY2)
+        data = _data(3000, seed=22)
+        ann, _body, _bl = obj_send.prepare(data, 200)
+        big = of.make_blist(bytes(ann.size + 400), 200)
+        self._forged_heard_ann(net, ann, size=ann.size + 400, orig=ann.size + 400, blist=big,
+                               blhash=of.sha256(big))
+        self._send(net, data, dst='c')
+        net.run(900)
+        self.assertEqual([(h[0], h[3]) for h in net.handed], [('c', data)])
+
+    def test_heard_object_then_broadcast_of_allow_list(self):
+        """ C.9: a broadcast ANN of an allowed sender turns a heard (listener) object into a broadcast object """
+        net = self.net(names={'a': A, 'c': C}, ui_obj_passive=True, ui_obj_bc_from=['MD1ABC'],
+                       ui_obj_bc_auto=True)
+        data = _data(3000, seed=23)
+        ann, _body, _bl = obj_send.prepare(data, 200)
+        self._forged_heard_ann(net, ann)
+        self.assertEqual(net.hubs['c']._obj_rx.open_objects()[0].kind, 'listener')
+        self._send(net, data, dst=of.BC_CALL)
+        net.run(900)
+        self.assertEqual([(h[0], h[3], h[4]) for h in net.handed], [('c', data, False)])
+
+    def test_unsigned_qry_does_not_move_directed_round(self):
+        """ PLAN-PROTOKOLL>PRP-10 SOLL 1: unsigned QRY (round 5) on a directed object in round 1; the signed
+        QRY of round 2 is still answered """
+        net = self.net(ui_obj_bc_from=['MD1ABC'])
+        net.key('a', 'b')
+        data = _data(3000, seed=24)
+        ann, _body, _bl = obj_send.prepare(data, 200)
+        rx = net.hubs['b']._obj_rx
+        o = obj_recv.RxObj(A, B, 0, (), ann, net.hubs['b']._obj_store.open(ann, A, 'signed'), 'directed',
+                           net.clock())
+        o.round = 1
+        rx._open[(A, ann.hash)] = o
+        for rnd in (2, 3, 4, 5):
+            rx.on_qry(A, ann.hash[:8], rnd, directed=False)
+        self.assertEqual(o.round, 1)
+        sent = []
+        rx._send_gaps = lambda obj, rnd, force=False: sent.append(rnd)
+        rx.on_qry(A, ann.hash[:8], 2, directed=True)
+        self.assertEqual(sent, [2])
+
     def test_t9_directed_ann_wrong_tag_no_gaps(self):
         net = self.net()
         net.key('a', 'b')

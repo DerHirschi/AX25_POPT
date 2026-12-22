@@ -125,11 +125,21 @@ class ObjReceiver:
                 o.kind = 'broadcast_wanted'
             self._open[key] = o
         else:
-            if kind == 'directed' and o.kind != 'directed':
-                trust_entry = ctx.store.open(ann, sender, 'signed')     # T6: passive object now signed
+            upgrade = kind == 'directed' and o.kind != 'directed' or kind == 'broadcast' and o.kind == 'listener'
+            if upgrade:
+                # T6: a passively heard object now comes signed (or from the allow list). The trusted ANN replaces
+                # the heard one in every value (PLAN-PROTOKOLL>PRP-10 MUSS 1: a forged heard ANN must not lock it)
+                trust_entry = ctx.store.open(ann, sender, 'signed' if kind == 'directed' else 'bc')
                 if trust_entry is None:
                     return
-                o.entry, o.kind, o.own, o.port_id, o.vias = trust_entry, 'directed', to, port_id, tuple(vias)
+                if (o.ann.blhash, o.ann.size, o.ann.psize, o.ann.l) != (ann.blhash, ann.size, ann.psize, ann.l):
+                    o.cand.clear()
+                    o.list_cand.clear()
+                o.ann, o.entry, o.own, o.port_id, o.vias = ann, trust_entry, to, port_id, tuple(vias)
+                o.kind = 'directed' if kind == 'directed' else \
+                    'broadcast_wanted' if cfg['ui_obj_bc_auto'] else 'broadcast'
+                o.gaps_sent, o.round, o.nak, o.beacons = set(), 0, None, 0
+                o.last_flag_round = o.last_flag_at = None
                 self._check_blocks(o)
             o.heard = ctx.clock()
         if o.entry.complete and not o.entry.done:
@@ -310,13 +320,17 @@ class ObjReceiver:
     # ------------------------------------------------------------------ control
     def on_qry(self, sender, oid, rnd, directed):
         for o in self._objs(sender, oid):
+            # only a QRY of the object's own kind counts: an unsigned QRY never moves a directed object's round
+            # (PLAN-PROTOKOLL>PRP-10 SOLL 1)
+            if directed != (o.kind == 'directed') or o.kind == 'listener':
+                continue
             o.heard = self._ctx.clock()
             if rnd not in (o.round, o.round + 1):
                 continue                # C.9: only the current round or the next one
             o.round = rnd
-            if o.kind == 'directed' and directed:
+            if o.kind == 'directed':
                 self._send_gaps(o, rnd)
-            elif o.kind == 'broadcast_wanted' and not directed:
+            elif o.kind == 'broadcast_wanted':
                 self._plan_nak(o, rnd)
 
     def on_gaps_heard(self, sender, oid, gaps):
