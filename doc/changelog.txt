@@ -1728,6 +1728,14 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- BBS: MAIL-Bake fremder Boxen: Eine Bake aus mehreren Frames galt schon nach 3 s Pause als fertig. Bei 1200 Bd,
+  über Digis oder mit DAMA zerfiel sie, und die Rufzeichen in den Folgeframes gingen verloren. Jetzt gilt sie nach
+  30 s ohne weiteres Frame des Absenders als fertig, spätestens 2 min nach dem ersten Frame.
+- BBS: Forward per MAIL-Bake: Beim Start prüft PoPT jetzt dasselbe wie beim normalen Forward: Schnellschalter und
+  PMS-Betrieb, Forward-Stopp bzw. DX-Ruhe auf dem Port, Sendegrenze und Verbindungsgrenze des Ports, „kein
+  Connect“, Sperre durch den Sysop, Wartezeit bis zum nächsten Versuch und eine schon laufende Sitzung. Vorher
+  wurde nur beim Empfang der Bake geprüft, der Start bis zu 10 min später umging diese Grenzen. Der Start setzt
+  die Wartezeit wie ein normaler Forward, ein Fehlschlag zählt als Forward-Fehler.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
