@@ -4,3 +4,5 @@
 Ohne Angabe: alle Befehle mit Kurzbeschreibung. Mit Befehl: dessen
 Hilfe, z. B. /help join. Befehle lassen sich abkürzen (/j = /join).
 Text ohne / am Anfang geht an den aktuellen Kanal.
+Mit „Sysop:“ markierte Befehle darf der Sysop des Knotens und jeder
+Converse-Admin dieses Hosts (Converse-Fenster › Rechte).
