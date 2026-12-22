@@ -15,12 +15,12 @@ from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor
 from gui.gui_classes.table_models import traces_change_key, side_mh_key
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
-from gui.routing.common import Tooltip
 from gui.gui_classes.guiCL_tooltip import TabTip
+from gui.guiMain.frames.side_kanal import build_kanal
+from gui.guiMain.frames.side_monitor import build_mon_options, build_mon_tx
 from gui.guiMain.frames.side_global import GlobalTab
 from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
-from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
@@ -154,196 +154,8 @@ class SideTabbedFrame:
         ################################################
         #tab6_monitor.pack(expand=True, fill='both')
         ##############################################################
-        # Kanal
-        parm_y = 20
-        m_f_label = ttk.Label(tab1_kanal, text='Max Pac:')
-        self._max_frame = ttk.Spinbox(tab1_kanal,
-                                     from_=1,
-                                     to=7,
-                                     increment=1,
-                                     width=2,
-                                     textvariable=self._max_frame_var,
-                                     command=self._set_max_frame,
-                                     state='disabled')
-        m_f_label.place(x=10, y=parm_y)
-        self._max_frame.place(x=10 + 80, y=parm_y)
-        parm_y = 55
-        p_l_label = ttk.Label(tab1_kanal, text='Pac Len:')
-        vals = ['40'] + [str(min((x * 10), 256)) for x in range(5, 27)]
-
-        self._pac_len = ttk.Combobox(tab1_kanal,
-                                       width=4,
-                                       textvariable=self._pac_len_var,
-                                       values=vals,
-                                       state='disabled')
-        self._pac_len.bind("<<ComboboxSelected>>", self._set_pac_len)
-        p_l_label.place(x=10, y=parm_y)
-        self._pac_len.place(x=10 + 80, y=parm_y)
-        #################
-        # t2 Auto Checkbutton
-        parm_y = 90
-        label = ttk.Label(tab1_kanal, text='T2:')
-
-        val_list = [str(x) for x in range(0, 10)]
-
-        for i in range(1, 500):
-            # 10 - 5000
-            val_list.append(str(i * 10))
-
-        self._t2 = ttk.Combobox(tab1_kanal,
-                               width=4,
-                               textvariable=self._t2_var,
-                               values=val_list,
-                               state='disabled')
-        self._t2.bind("<<ComboboxSelected>>", self._set_t2)
-        label.place(x=10, y=parm_y)
-        self._t2.place(x=50, y=parm_y)
-        ####################
-        self._t2_auto = ttk.Checkbutton(tab1_kanal,
-                                       text='T2-Auto',
-                                       variable=self._t2_auto_var,
-                                       state='disabled',
-                                       command=self._chk_t2auto
-                                       )
-        self._t2_auto.place(x=10, y=parm_y + 35)
-
-        # RNR Checkbutton
-        parm_y = 150
-
-        self._rnr = ttk.Checkbutton(tab1_kanal,
-                                   text='RNR',
-                                   variable=self._rnr_var,
-                                   state='disabled',
-                                   command=self._chk_rnr)
-        self._rnr.place(x=10, y=parm_y)
-        # Sprech
-        parm_y = 200
-
-        self.t2speech = ttk.Checkbutton(tab1_kanal,
-                                       text='Sprachausgabe',
-                                       variable=self._t2speech_var,
-                                       command=self._chk_t2speech)
-        self.t2speech.place(x=10, y=parm_y)
-        # Autoscroll
-        parm_y = 225
-
-        autoscroll = ttk.Checkbutton(tab1_kanal,
-                                          text='Autoscroll',
-                                          variable=self._autoscroll_var,
-                                          command=self._chk_autoscroll
-                                          )
-        autoscroll.place(x=10, y=parm_y)
-        # ANSI colours and time stamps of this channel (user 22.12., KOORDINATION>GUI-100: from the status bar here,
-        # the state is the tick); not on the monitor channel 0
-        self._ansi_box = ttk.Checkbutton(tab1_kanal, text='ANSI', variable=self._ansi_var, command=self._chk_ansi)
-        self._ansi_box.place(x=150, y=200)
-        self._ts_box = ttk.Checkbutton(tab1_kanal, text=self._getTabStr('gtab_ts'), variable=self._ts_var,
-                                       command=self._chk_timestamp)
-        self._ts_box.place(x=150, y=225)
-        self._rx_beep_box = ttk.Checkbutton(tab1_kanal, text='RX-BEEP', variable=self._rx_beep_var,
-                                            command=self._chk_rx_beep)
-        self._rx_beep_box.place(x=150, y=250)
-        # RX echo (all ports, from the Global tab; user 22.12., KOORDINATION>GUI-103)
-        self._rx_echo_box = ttk.Checkbutton(tab1_kanal, text='RX-Echo', variable=self._root_class.setting_rx_echo,
-                                            command=self._set_rx_echo)
-        self._rx_echo_box.place(x=150, y=105)
-
-        # Remote /CLI Remote
-        parm_y = 250
-
-        self._cliRemote = ttk.Checkbutton(tab1_kanal,
-                                         text='CLI/Remote',
-                                         variable=self._cliRemote_var,
-                                         state='disabled',
-                                         command=self._chk_cliRemote
-                                         )
-        self._cliRemote.place(x=10, y=parm_y)
-
-        # Link Holder
-        parm_y = 175
-        # self.link_holder_var = tk.BooleanVar(tab1_kanal)
-        self._link_holder = ttk.Checkbutton(tab1_kanal,
-                                            text=self._getTabStr('linkholder'),
-                                            variable=self._root_class.link_holder_var,
-                                            state='disabled',
-                                            command=self._chk_link_holder
-                                            )
-        self._link_holder.place(x=10, y=parm_y)
-
-        clear_ch_data_btn = ttk.Button(tab1_kanal,
-                                      text=self._getTabStr('clean_qso'),
-                                      command=self._root_class.guiChannels.clear_channel_vars
-                                      )
-        clear_ch_data_btn.place(x=140, y=135)
-
-        link_holder_settings_btn = ttk.Button(tab1_kanal,
-                                             text=self._getTabStr('linkholder'),
-                                             command=self._toplevelMng.open_link_holder_sett
-                                             )
-        link_holder_settings_btn.place(x=140, y=165)
-
-        ttk.Label(tab1_kanal, textvariable=self._rtt_best_var).place(x=170, y=10)
-        ttk.Label(tab1_kanal, textvariable=self._rtt_worst_var).place(x=170, y=35)
-        ttk.Label(tab1_kanal, textvariable=self._rtt_avg_var).place(x=170, y=60)
-        ttk.Label(tab1_kanal, textvariable=self._rtt_last_var).place(x=170, y=85)
-
-        ##########################################
-        # Kanal Rechts / Status / FT
-        ttk.Separator(tab1_kanal, orient='vertical').place(x=280, rely=0.05, relheight=0.9, relwidth=0.6)
-        ##########################################
-
-        # Conn Dauer
-        x = 290
-        y = 20
-        ttk.Label(tab1_kanal, textvariable=self._conn_duration_var).place(x=x, y=y)
-        #### conn_durration_var
-        # TX Buffer
-        x = 290
-        y = 45
-        ttk.Label(tab1_kanal, textvariable=self._tx_buff_var).place(x=x, y=y)
-        # TX Gesamt
-        x = 290
-        y = 70
-        ttk.Label(tab1_kanal, textvariable=self._tx_count_var).place(x=x, y=y)
-        # RX Gesamt
-        x = 290
-        y = 95
-        ttk.Label(tab1_kanal, textvariable=self._rx_count_var).place(x=x, y=y)
-
-        # Status /Pipe/Link/File-RX/File-TX
-        bg = self._get_colorMap()[1]
-        status_label = tk.Label(tab1_kanal,
-                                fg='red',
-                                bg=bg,
-                                textvariable=self._status_label_var)
-        font = status_label.cget('font')
-        status_label.configure(font=(font[0], 12))
-        status_label.place(x=290, y=120)
-        ######################
-        ttk.Separator(tab1_kanal, orient='horizontal').place(x=285, y=150, relheight=0.6, relwidth=0.9)
-        #####################
-        # Progress bar
-        # tk.Label(tab1_kanal, text='File Transfer').place(x=380, y=160)
-        x = 300
-        y = 170
-        self.ft_progress = ttk.Progressbar(tab1_kanal,
-                                              orient='horizontal',
-                                              length=150,
-                                              mode='determinate',
-                                              )
-        self.ft_progress.place(x=x, y=y)
-        self.ft_progress.bind('<Button-1>', self._toplevelMng.open_ft_manager)
-        self.ft_progress['value'] = 0
-
-        ttk.Label(tab1_kanal, textvariable=self._root_class.ft_progress_var).place(x=x + 160, y=y)
-        ttk.Label(tab1_kanal, textvariable=self._root_class.ft_size_var).place(x=x, y=y + 25)
-        ttk.Label(tab1_kanal, textvariable=self._root_class.ft_duration_var).place(x=x, y=y + 50)
-        ttk.Label(tab1_kanal, textvariable=self._root_class.ft_bps_var).place(x=x, y=y + 75)
-        ttk.Label(tab1_kanal, textvariable=self._root_class.ft_next_tx_var).place(x=x + 160, y=y + 75)
-        # self.ft_progress_var.set(f"--- %")
-        # self.ft_size_var.set(f"Size: 10.000,0 / 20.00,0 kb")
-        # self.ft_duration_var.set(f"Time: 00:00:00 / 00:00:00")
-        # self.ft_bps_var.set(f"BPS: 100.000")
+        # Kanal: four inner tabs (user rule 22.12., sketch GUI-2>GUI-18 accepted), side_kanal.py
+        build_kanal(tab1_kanal, self)
         #######################################################################
         # MH ##########################
         # TREE
@@ -409,165 +221,20 @@ class SideTabbedFrame:
         # user rule 21.12. (the main frame does not scroll): both boxes one below the other were ~510 px high,
         # +110 px more than the side panel has at 1280x720 - now two inner tabs, the fields stay as they were
         mon_nb = ttk.Notebook(tab6_monitor)
-        mon_nb.pack(padx=6, pady=4, anchor='nw')
-        ui_tx_f = ttk.Frame(mon_nb, width=300, height=180)
-        mon_nb.add(ui_tx_f, text='TX (UI)')
-        # Address
-        x = 5
-        y = 5
-        # self.to_add_var = tk.StringVar(tab6_monitor)
-        ttk.Label(ui_tx_f, text=f"{self._getTabStr('to')}:").place(x=x, y=y)
-        ttk.Entry(ui_tx_f, textvariable=self._root_class.mon_to_add_var).place(x=x + 40, y=y)
-
-        # PID
-
-        # self.mon_pid_var = tk.StringVar(tab6_monitor)
-        ttk.Label(ui_tx_f, text='PID:').place(x=5, y=45)
+        mon_nb.pack(padx=2, pady=0, anchor='nw')
         pid = PIDByte()  # TODO CONST PIDByte().pac_types
-        pac_types = dict(pid.pac_types)
-        vals = []
-        for x in list(pac_types.keys()):
+        pid_vals = []
+        for x in list(dict(pid.pac_types).keys()):
             pid.pac_types[int(x)]()
-            vals.append(f"{str(hex(int(x))).upper()}>{pid.flag}")
-        ttk.Combobox(ui_tx_f,
-                     width=20,
-                     values=vals,
-                     textvariable=self._root_class.mon_pid_var).place(x=45, y=45)
-        self._root_class.mon_pid_var.set(vals[0])
-
-        # CMD/RPT
-        x = 150
-        y = 80
-        # self.cmd_var = tk.BooleanVar(tab6_monitor)
-        ttk.Checkbutton(ui_tx_f,
-                        variable=self._root_class.mon_cmd_var,
-                        text='CMD/RPT').place(x=x, y=y)
-
-        # Poll
-        x = 150
-        y = 105
-        # self.poll_var = tk.BooleanVar(tab6_monitor)
-        ttk.Checkbutton(ui_tx_f,
-                        variable=self._root_class.mon_poll_var,
-                        text='Poll').place(x=x, y=y)
-
-        # Port
-        x = 5
-        y = 80
-        ttk.Label(ui_tx_f, text=f"{self._getTabStr('port')}:").place(x=x, y=y)
-        # self.mon_port_var = tk.StringVar(tab6_monitor)
-        # self._main_win.mon_port_var.set('0')
-        vals = ['0']
-        if port_handler.get_all_ports().keys():
-            vals = [str(x) for x in list(port_handler.get_all_ports().keys())]
-        mon_port_ent = ttk.Combobox(ui_tx_f,
-                                    width=4,
-                                    textvariable=self._root_class.mon_port_var,
-                                    values=vals,
-                                    )
-        mon_port_ent.place(x=x + 50, y=y)
-        mon_port_ent.bind("<<ComboboxSelected>>", self._chk_mon_port)
-        # Calls
-        x = 30
-        y = 115
-        # self.mon_call_var = tk.StringVar(tab6_monitor)
-        # vals = []
-        # if self.main_win.ax25_port_handler.ax25_ports.keys():
-        #     _vals = [str(x) for x in list(self.main_win.ax25_port_handler.ax25_ports.keys())]
-        self._mon_call_ent = ttk.Combobox(ui_tx_f,
-                                          width=9,
-                                          textvariable=self._root_class.mon_call_var,
-                                          values=[],
-                                          )
-        self._mon_call_ent.place(x=x, y=y)
+            pid_vals.append(f"{str(hex(int(x))).upper()}>{pid.flag}")
+        port_vals = [str(x) for x in list(port_handler.get_all_ports().keys())] or ['0']
+        # TX (UI) in three rows (was placed down to y~140), side_monitor.py
+        build_mon_tx(mon_nb, self, pid_vals, port_vals)
         # =============================================
         # Monitor Filter
         # =============================================
-        # Auto Scrolling
-        mon_filter_f = ttk.Frame(mon_nb, width=300, height=300)
-        mon_nb.add(mon_filter_f, text="Options/Filter")
-        x = 5
-        y = 5
-        # self.mon_scroll_var = tk.BooleanVar(tab6_monitor)
-        ttk.Checkbutton(mon_filter_f,
-                        variable=self._root_class.mon_scroll_var,
-                        text=self._getTabStr('scrolling')).place(x=x, y=y)
-
-        # Monitor APRS Decoding Output
-        x = 5
-        y = 30
-        # self.mon_aprs_var = tk.BooleanVar(tab6_monitor)
-        # self.mon_aprs_var.set(True)
-        ttk.Checkbutton(mon_filter_f,
-                        variable=self._root_class.mon_dec_aprs_var,
-                        text='APRS').place(x=x, y=y)
-        # GUI-103: APRS symbols in front of APRS frames (same images as MH / map), default on
-        sym = ttk.Checkbutton(mon_filter_f, variable=self._root_class.mon_aprs_sym_var,
-                              text=self._getTabStr('mon_aprs_sym'))
-        sym.place(x=75, y=y)
-        Tooltip(sym, self._getTabStr('mon_aprs_sym_tip'))
-        # Monitor NetRom Decoding Output
-        x = 5
-        y = 55
-        ttk.Checkbutton(mon_filter_f,
-                        variable=self._root_class.mon_dec_nr_var,
-                        text='NetRom').place(x=x, y=y)
-        # Monitor Distance Decoding Output
-        x = 5
-        y = 80
-        ttk.Checkbutton(mon_filter_f,
-                        variable=self._root_class.mon_dec_dist_var,
-                        text=self._getTabStr('distance')).place(x=x, y=y)
-        # Monitor Distance Decoding Output
-        x = 5
-        y = 105
-        ttk.Checkbutton(mon_filter_f,
-                        variable=self._root_class.mon_dec_hex_var,
-                        text='HEX').place(x=x, y=y)
-
-        # Monitor Decoding
-        ttk.Label(mon_filter_f, text='Decoding:').place(x=5, y=140)
-        # self.mon_decoding_var.set(True)
-        dec_val = ['Auto'] + list(ENCODINGS)
-        ttk.Combobox(mon_filter_f,
-                     width=9,
-                     textvariable=self._root_class.setting_mon_encoding,
-                     values=dec_val,
-                     ).place(x=80, y=140)
-        build_prp_mon_option(mon_filter_f, self._root_class.mon_prp_dec_var, x=5, y=172)
-        # G4: monitor filter (calls / frame type / PID) – rules in gui/guiMain/mon_filter_model.py
-        self._mon_filter_on_var = tk.BooleanVar(mon_filter_f, value=False)
-        ttk.Checkbutton(mon_filter_f,
-                        variable=self._mon_filter_on_var,
-                        text=self._getTabStr('monf_enabled'),
-                        command=self._on_mon_filter_toggle).place(x=5, y=228)
-        ttk.Button(mon_filter_f,
-                   text=self._getTabStr('monf_edit'),
-                   command=lambda: self._root_class.toplevel_manager.open_window('mon_filter')
-                   ).place(x=5, y=252)
-        self._mon_filter_info_var = tk.StringVar(mon_filter_f, value='')
-        info = ttk.Label(mon_filter_f, textvariable=self._mon_filter_info_var)
-        info.place(x=95, y=256)
-        self._mon_filter_tip = Tooltip(info, '')          # full text; the label shows one short line
-
-        ##########################################################################
-
-        # self.pac_len.bind("<<ComboboxSelected>>", self.set_pac_len)
-        # Monitor RX-Filter Ports
-        # self._mon_port_on_vars = {}
-        all_ports = port_handler.port_manager.ax25_ports
-        i = 0
-        for port_id in all_ports:
-            # self._mon_port_on_vars[port_id] = tk.BooleanVar(tab6_monitor)
-            x = 185
-            y = 5 + (25 * i)
-            ttk.Checkbutton(mon_filter_f,
-                            text=f"Port {port_id}",
-                            variable=self._root_class.mon_port_on_vars[port_id],
-                            # command=self._chk_mon_port_filter
-                            ).place(x=x, y=y)
-            i += 1
-            # self._mon_port_on_vars[port_id].set(all_ports[port_id].monitor_out)
+        # 'Options/Filter' is now two inner tabs 'Display' and 'Filter' (sketch GUI-2>GUI-18 accepted), side_monitor.py
+        build_mon_options(mon_nb, self, list(port_handler.port_manager.ax25_ports))
 
         ######################################################################################
         # TRACER

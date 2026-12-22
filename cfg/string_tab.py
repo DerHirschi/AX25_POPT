@@ -1575,7 +1575,8 @@ STR_TABLE = {
         'Suporte de links',
         'Gestore link',
         'Держатель ссылок',
-        'Тримач посилань'),
+        'Тримач посилань',
+        'Mantenedor de enlace'),
 
     'right_level_editor': (
         'Rechte-Level-Editor',
@@ -1600,7 +1601,8 @@ STR_TABLE = {
         'Eliminar QSO',
         'Elimina QSO',
         'Удалить QSO',
-        'Видалити QSO'),
+        'Видалити QSO',
+        'Borrar QSO'),
 
     'tools': (
         'Tools',
