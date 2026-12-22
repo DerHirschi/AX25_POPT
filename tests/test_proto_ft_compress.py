@@ -2,7 +2,7 @@
 
 The packed stream and the COMPRESS line come from the peer. The unpacker must never hand out much more than the
 announced SIZE (zip bomb): _unpack_part checks the size only after a whole feed(). Skipped without ft_compress
-(before the WinSTOP merge). Findings as expectedFailure (owner DEV-FileTransfer).
+(before the WinSTOP merge). Findings FT-C1/FT-C2 (TESTWACHE 22.12.) fixed by DEV-FileTransfer in 678dbf5a.
 """
 import gzip
 import unittest
@@ -16,8 +16,11 @@ SIZE = 4096
 
 
 def _out(unpacker, data):
-    """ bytes handed out by one feed() """
-    return sum(len(p) for p in unpacker.feed(data))
+    """ bytes handed out by one feed(); a refused bomb (CompressError) hands out nothing """
+    try:
+        return sum(len(p) for p in unpacker.feed(data))
+    except fc.CompressError:
+        return 0
 
 
 @unittest.skipIf(fc is None, 'no ft_compress (WinSTOP not merged)')
@@ -33,7 +36,6 @@ class TestOffers(unittest.TestCase):
         line = ','.join(f'x{i},{i}' for i in range(8)) + ',gzip,10'
         self.assertEqual(fc.parse_offers(line), {})
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-C2, klein): str.isdigit takes non-ASCII digits from the wire
     def test_only_ascii_digits(self):
         self.assertEqual(fc.parse_offers('gzip,١٢٣'), {})
         self.assertEqual(fc.parse_offers('gzip,²'), {})
@@ -68,7 +70,6 @@ class TestUnpack(unittest.TestCase):
             u.end()
         self.assertIsNone(fc.unpacker('LZH', fc.LZH_MAX + 1))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-C1, mittel): one feed() of a gzip bomb hands out everything
     def test_gzip_bomb_one_feed_bounded(self):
         """ 16 KiB of gzip (16 MiB of zeros, one rx chunk) for SIZE 4096: at most SIZE + one CHUNK out """
         packed = gzip.compress(b'\0' * (16 << 20), 9)
@@ -76,7 +77,6 @@ class TestUnpack(unittest.TestCase):
         self.assertLessEqual(_out(fc.unpacker('gzip', SIZE), packed), SIZE + fc.CHUNK)
 
     @unittest.skipUnless(fc is not None and 'LZMA' in fc.TYPES, 'no lzma')
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-C1): LZMA the same, ratio about 6000:1 (off by default)
     def test_lzma_bomb_one_feed_bounded(self):
         import lzma
         packed = lzma.compress(b'\0' * (16 << 20), format=lzma.FORMAT_XZ)
