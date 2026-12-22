@@ -31,6 +31,7 @@ from gui.routing.link_dialog import LinkDialog, port_choices
 from gui.routing import param_tips as pt
 
 # (key, string key); TNN PARMS number in the text
+WRAP_PARAM = 300           # px: long parameter names wrap (FR/ES/PT/UK with wider fonts, all-language fit test)
 PARAMS = [
     ('min_quality', 'rt_par_min_quality'),
     ('l3_max_lt', 'rt_par_l3_max_lt'),
@@ -203,11 +204,11 @@ class ConfigTab(ttk.Frame):
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
         box.grid(row=0, column=0, sticky='nw', padx=4, pady=4)
         self._params = {}
-        half = len(PARAMS)      # one column group, the status beacon beside it: neither scrolls (B-0400, fit check 22.12.)
+        half = len(PARAMS)      # one column group, the status beacon beside it (B-0400, fit check 22.12.)
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
             row, col = index % half, 3 * (index // half)
-            label = ttk.Label(box, text=s(text_key))
+            label = ttk.Label(box, text=s(text_key), wraplength=WRAP_PARAM, justify=tk.LEFT)
             label.grid(row=row, column=col, sticky='w', padx=(2 if not col else 12, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())

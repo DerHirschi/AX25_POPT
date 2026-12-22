@@ -5,13 +5,14 @@ room of 1280x720 and 1536x810, also with 10 % wider fonts, with three ports, sta
 
 The pages are read from gui/settings/guiSettingsMain.py (self._win_tab and its .update() calls), so a new page is
 checked at once (GUI>GUI-2-2). A page that grows past its room fails here instead of getting a scroll bar.
+Every page in all GUI languages (GUI>GUI-2-8: French was 18 px too wide on the monitor colours with DejaVu).
 OWN_TEST: pages with a fit test of their own; PENDING: pages still being rebuilt - the set only shrinks."""
 import ast
 import importlib
 import os
 import unittest
 
-from settings_fit_base import PageFitTest
+from settings_fit_base import PageFitTest, all_langs
 
 MAIN = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'gui', 'settings', 'guiSettingsMain.py')
 OWN_TEST = {
@@ -62,14 +63,16 @@ def page_class(entry):
 class TestPagesFit(PageFitTest):
 
     def test_every_page_fits(self):
+        keys = list(window_pages())
         for key, entry in checked_pages().items():
             with self.subTest(page=key):
-                self.assertFits(page_class(entry))
+                self.assertFits(page_class(entry), langs=all_langs(), tab_keys=keys)
 
     def test_every_page_fits_with_ten_percent_wider_fonts(self):
+        keys = list(window_pages())
         for key, entry in checked_pages().items():
             with self.subTest(page=key):
-                self.assertFitsWiderFonts(page_class(entry))
+                self.assertFitsWiderFonts(page_class(entry), langs=all_langs(), tab_keys=keys)
 
 
 class TestPageList(unittest.TestCase):

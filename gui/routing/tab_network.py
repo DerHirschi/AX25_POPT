@@ -61,6 +61,10 @@ class NetworkTab(ttk.Frame):
         self._f_proto = ttk.Combobox(bar, state='readonly', width=4, values=TYPES)
         self._f_proto.current(0)
         self._f_proto.pack(side=tk.LEFT, padx=(2, 8))
+        # the four switches in a row of their own: in one row with the lists the filter bar needed up to 1420 px
+        # (RU/FR/PT/UK, DejaVu +10 %, all-language fit test)
+        bar = ttk.Frame(self)
+        bar.pack(fill=tk.X, padx=4, pady=(0, 4))
         self._f_ip = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(bar, text=s('rt_f_ip_only'), variable=self._f_ip, command=self._mark).pack(side=tk.LEFT)
         self._f_located = tk.BooleanVar(self, value=False)

@@ -8,6 +8,9 @@ from gui.settings.prp_ui_section import PRPUISection
 from prp.prp_admin.prp_admin_modules.prpAdminMod_system import AdminSystemModule
 
 
+WRAP = 760          # px: the hints of the options group (one width; 600 made the page too tall at +10 %, all languages)
+
+
 class PRPSettings(ttk.Frame):
     def __init__(self, tabctl, root_win=None):
         ttk.Frame.__init__(self, tabctl)
@@ -50,7 +53,7 @@ class PRPSettings(ttk.Frame):
         ttk.Label(
             main_frame,
             text=self._getTabStr('prp_handshake_hint'),
-            wraplength=600,
+            wraplength=WRAP,
         ).grid(row=1, column=0, columnspan=2, sticky="w", padx=30, pady=(0, 8))
 
         ttk.Checkbutton(
@@ -91,12 +94,14 @@ class PRPSettings(ttk.Frame):
         ttk.Label(
             main_frame,
             text=self._getTabStr('prp_admin_run_cmd_hint') + ' ' + self._getTabStr('prp_admin_run_cmd_args_hint'),
-            wraplength=600,
+            wraplength=WRAP,
         ).grid(row=7, column=0, columnspan=2, sticky="w", padx=30, pady=(0, 8))
 
         ttk.Label(
             main_frame,
             text=self._getTabStr('prp_admin_run_cmd_whitelist'),
+            wraplength=360,         # FR/ES with wider fonts pushed the entry out of the frame (DEV-PRP PRP>GUI-2-1)
+            justify=tk.LEFT,
         ).grid(row=8, column=0, sticky="w", padx=15, pady=8)
 
         ttk.Entry(
@@ -110,7 +115,7 @@ class PRPSettings(ttk.Frame):
         self._run_cmd_warn = ttk.Label(
             main_frame,
             text=self._getTabStr('prp_admin_run_cmd_all_warn'),
-            wraplength=600,
+            wraplength=WRAP,
             foreground='#b00020',
         )
         self._run_cmd_warn.grid(row=9, column=0, columnspan=2, sticky="w", padx=15, pady=(0, 8))

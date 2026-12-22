@@ -3,7 +3,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 22.12., approved sketch 'Einstellungen ohne Scrollbalken'; GUI smoke on vps with DejaVu Sans: Lage +10 px, +15 px
 with 10 % wider fonts). The state sentence and the to-do list stay on the tab itself (DEV-Security, B-0318); the
 newest changes and the recent events share an inner notebook below the to-do list, the lists in it shrink before
-anything else does. German and English, normal and 10 % wider fonts, a calm, a busy and an unreadable state."""
+anything else does. All eleven GUI languages, normal and 10 % wider fonts, a calm, a busy and an unreadable state."""
 import os
 import time
 import tkinter as tk
@@ -11,6 +11,8 @@ import tkinter.font as tkfont
 import unittest
 from tkinter import ttk
 from unittest.mock import MagicMock, patch
+
+from cfg.constant import LANG_IND
 
 SIZES = ((1280, 720), (1536, 810))
 LANG = 'gui.security.model.POPT_CFG.get_guiCFG_language'
@@ -61,7 +63,7 @@ class TestSecurityLageFits(unittest.TestCase):
     def misfits(self):
         from gui.gui_classes import guiCL_fit
         rows = []
-        for lang in (0, 1):
+        for lang in range(len(LANG_IND)):           # all GUI languages (GUI>GUI-2-8)
             with patch(LANG, return_value=lang):
                 for name, snap in _snapshots():
                     for width, height in SIZES:
