@@ -17,6 +17,22 @@ class TestWebmailPage(unittest.TestCase):
         cls.css = files['/app.css'].body.decode('utf-8')
         cls.ids = set(re.findall(r'\bid="([^"]+)"', cls.html))
 
+    def test_background_polls_marked(self):
+        """ Hunt R42 W-H4: the timers of the pages send X-Poll (no activity for the idle timeout), clicks do not. """
+        import os
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static')
+        texts = {}
+        for name in ('bbs/bbs.js', 'bbs/map.js', 'sys/sys.js'):
+            with open(os.path.join(root, name), encoding='utf-8') as f:
+                texts[name] = f.read()
+        self.assertIn("opt.headers['X-Poll'] = '1'", texts['bbs/bbs.js'])
+        self.assertIn("opt.headers['X-Poll'] = '1'", texts['sys/sys.js'])
+        self.assertIn('setInterval(function () { refreshCount(true); }, 60000)', texts['bbs/bbs.js'])
+        self.assertIn("api('GET', '/api/conv/poll?after=' + convNext, null, true)", texts['bbs/bbs.js'])
+        self.assertIn('load(true); }', texts['bbs/map.js'])
+        self.assertIn('loadTrack(track.id, poll)', texts['bbs/map.js'])
+        self.assertIn('load(true); schedule();', texts['sys/sys.js'])
+
     def test_every_id_of_the_scripts_is_in_the_page(self):
         """ $('x') of a missing element throws and stops the whole page (it happened with old ids). """
         for name, js in (('bbs.js', self.js), ('map.js', self.map_js)):

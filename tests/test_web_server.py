@@ -349,6 +349,45 @@ class TestCsrfAndSession(WebEnv):
         self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': csrf,
                                                       'Origin': 'http://attacker.example'})[0], 403)
 
+    def test_background_poll_is_no_activity(self):
+        """ Hunt R42 W-H4: GET with X-Poll: 1 (count, converse, map, sys timer) does not move the idle timeout -
+        an open tab nobody uses ends after idle_minutes, not after abs_hours. Other requests do. """
+        now = [1000.0]
+        store = self.listener.sessions
+        store._clock = lambda: now[0]
+        c = self.conn()
+        cookie, _ = self.session(c)
+        store.get(cookie.split('=', 1)[1]).user = 'MD1ABC'
+        idle = store.idle_seconds
+
+        def me(poll):
+            hdr = {'Host': self.host(), 'Cookie': cookie}
+            if poll:
+                hdr['X-Poll'] = '1'
+            c.request('GET', '/api/me', headers=hdr)
+            r = c.getresponse()
+            r.read()
+            return r.status
+        for _ in range(3):                      # real requests keep it alive far past the idle time
+            now[0] += idle * 0.6
+            self.assertEqual(me(False), 200)
+        now[0] += idle * 0.6
+        self.assertEqual(me(True), 200)         # a poll inside the idle time still works ...
+        now[0] += idle * 0.6
+        self.assertEqual(me(True), 401)         # ... but never extends it
+        self.assertEqual(me(False), 401)
+
+    def test_x_poll_only_on_get(self):
+        now = [1000.0]
+        store = self.listener.sessions
+        store._clock = lambda: now[0]
+        c = self.conn()
+        cookie, csrf = self.session(c)
+        now[0] += store.idle_seconds * 0.6
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie, 'X-CSRF': csrf, 'X-Poll': '1'})[0], 200)
+        now[0] += store.idle_seconds * 0.6
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie, 'X-CSRF': csrf})[0], 200)   # POST touched
+
     def test_origin_and_fetch_site(self):
         c = self.conn()
         cookie, csrf = self.session(c)

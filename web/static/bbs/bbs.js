@@ -23,8 +23,10 @@
 
   function status(text) { $('status').textContent = text || ''; }
 
-  function send(method, path, body) {
+  // poll: a background request of the page (count, converse, map) - no activity for the idle timeout (W-H4)
+  function send(method, path, body, poll) {
     const opt = { method: method, credentials: 'same-origin', cache: 'no-store', headers: {} };
+    if (poll && method === 'GET') { opt.headers['X-Poll'] = '1'; }
     if (method !== 'GET') {
       opt.headers['X-CSRF'] = csrf;
       opt.headers['Content-Type'] = 'application/json';
@@ -39,8 +41,8 @@
   // token of the session the browser has now and ask once more (hunt R42 W-H1). Logged out by then: 401 for
   // everything but the routes of the login screen, so the page shows the login and keeps a draft.
   const OPEN_ROUTES = ['/api/login', '/api/register', '/api/logout'];
-  function api(method, path, body) {
-    return send(method, path, body).then(function (r) {
+  function api(method, path, body, poll) {
+    return send(method, path, body, poll).then(function (r) {
       if (method === 'GET' || r.status !== 403 || ['session', 'csrf'].indexOf(r.data.key) < 0) { return r; }
       return send('GET', '/api/session').then(function (s) {
         if (s.status !== 200) { return r; }
@@ -145,7 +147,7 @@
       $('tab-M').hidden = !(m.status === 200 && m.data.aprs_map === true && window.PoptMap);
       restoreDraft();
     });
-    if (!pollTimer) { pollTimer = setInterval(refreshCount, 60000); }   // no push before C2
+    if (!pollTimer) { pollTimer = setInterval(function () { refreshCount(true); }, 60000); }   // no push before C2
   }
 
   function start() {
@@ -263,8 +265,8 @@
   });
 
   // ------------------------------------------------------------------ folders
-  function refreshCount() {
-    api('GET', '/api/newcount').then(function (r) {
+  function refreshCount(poll) {
+    api('GET', '/api/newcount', null, poll === true).then(function (r) {
       if (r.status === 401) { showLogin(); return; }
       $('newcount').textContent = r.data.new ? String(r.data.new) : '';
       $('newcount').classList.toggle('new', !!r.data.new);
@@ -801,7 +803,7 @@
   function convPoll(gen) {
     if (gen !== convGen) { return; }
     const started = Date.now();
-    api('GET', '/api/conv/poll?after=' + convNext).then(function (r) {
+    api('GET', '/api/conv/poll?after=' + convNext, null, true).then(function (r) {
       if (gen !== convGen) { return; }
       if (r.status !== 200) { convStop('Verbindung verloren – neu verbinden.'); return; }
       (r.data.lines || []).forEach(function (x) { convLine(x[1]); });

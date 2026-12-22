@@ -750,7 +750,10 @@ class WebListener:
                 return error_response(405)
             return error_response(404)
         req.cookie = self._cookie(req.headers)
-        req.session = self.sessions.get(req.cookie) if req.cookie else None
+        # a background poll of the page (X-Poll: 1, only on GET) is no activity: an open tab nobody uses ends
+        # by the idle timeout, not only after abs_hours (hunt R42 W-H4)
+        touch = not (req.method in ('GET', 'HEAD') and req.headers.get('X-Poll') == '1')
+        req.session = self.sessions.get(req.cookie, touch) if req.cookie else None
         if req.method in ('POST', 'DELETE') and not self.origin_allowed(req.headers):
             return error_response(403, 'origin')
         if route.auth and (req.session is None or not req.session.user):
