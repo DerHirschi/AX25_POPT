@@ -1985,6 +1985,9 @@ Fixes:
 - Kern: core_api.send_UI meldet Erfolg nur noch, wenn ein sendefähiger Port den UI-Rahmen angenommen hat. Fehlt der
   Port, läuft sein Gerät nicht oder lehnt er den Rahmen ab, kommt False; send_UI_status nennt den Grund (bad_conf,
   no_port, device_down, not_queued). Die MAIL-Bake der BBS zählt so nur noch wirklich gesendete Rahmen (M8).
+- COMP (TOP): Wird die Verbindung getrennt, während unser #HUF:ON# noch auf Antwort wartet, geht jetzt wie bei
+  COMP OFF zuerst ein gepacktes #HUF:NO# hinaus. Eine Gegenstation, die schon eingeschaltet hatte, bekommt den
+  zurückgehaltenen Text danach nicht mehr als falsch entpackten Huffman-Text.
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
