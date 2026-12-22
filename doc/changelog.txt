@@ -110,6 +110,25 @@ Neu:
   Wege mit pauschal 10 Hops sind als „Hops unbekannt“ markiert, Abmeldungen als unerreichbar. Kacheln zählen die
   Fälle. PoPT löst daraus nichts aus. Die Daten liefert das NET/ROM-Routing; bis dahin bleibt der Reiter leer.
 - AX.25-Verbindung, ACHTUNG, Funkverhalten geändert:
+  - T1 hat jetzt auf jedem Porttyp eine Untergrenze, einstellbar je Port („T1 mindestens“, ab Werk 3000 ms, 500
+    bis 30000; Anfangswert von T1 in AX.25 2.2). Bisher gab es sie nur auf AXIP (1,5 s). Auf schnellen
+    KISS-Ports (hohe Baudrate, TXD 0) fiel T1 auf 0,15 s: PoPT wiederholte I-Frames und DISC alle 0,2 s, bevor
+    die Gegenstelle nach ihrem T2 bestätigen konnte (Live-Mitschnitt FBB-Forward 22.12.: Duplikate, REJ, N2 in
+    4 s verbraucht, danach DM-Sturm). Langsame Strecken behalten ihr längeres T1.
+  - Läuft T1 mit offenen I-Frames ab, fragt PoPT jetzt nach (RR bzw. RNR mit P, AX.25 2.2 „Timer Recovery“),
+    statt die I-Frames neu zu senden. Erneut gesendet wird erst nach der Antwort und nur, was dort als fehlend
+    gemeldet wird. Bisher gingen beim ersten Ablauf alle offenen I-Frames neu hinaus, dann viermal eines, erst
+    danach kam die Abfrage. Gegenstellen, die erst auf Abfrage bestätigen (z. B. eine WinBox im Mitschnitt),
+    beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte. REJ
+    und SREJ wirken wie bisher.
+  - Laufen T1 und T3 im selben Augenblick ab, geht nur noch eine Abfrage hinaus, nicht zwei.
+  - UA trägt jetzt F = P des beantworteten SABM/SABME/DISC (AX.25 2.2). Bisher immer F = 1.
+  - Portgruppen: Belegt eine Station den Kanal lange, wartet PoPT weiterhin auf das Echo der eigenen Frames.
+    Bisher war die Verschiebung des Sendefensters nach 30 s Fremdträger aufgebraucht. Echos späterer Frames
+    kamen dann nach dem Fenster an und gingen als neue Frames in die Verbindung.
+  - Ein Connect über einen Pfad, in dem derselbe Digi zweimal steht (gleiches Rufzeichen mit gleicher SSID),
+    wird abgelehnt: Jedes Frame liefe sonst zweimal über diesen Digi. Eingehende Verbindungen mit so einem Pfad
+    nimmt PoPT weiter an und schreibt eine Warnung ins Log.
   - Gegenstück zu „C-Text zurückhalten“ (Auto-Routing): Nach dem UA hält die Verbindung Kennung, C-Text und
     Prompt so lange zurück, wie das Routing angibt. Das erste I-Frame entscheidet. Trägt es keine Knoten-PID
     (CF/CE), ruft ein Mensch an: Er bekommt den Text und gleich danach die Antwort auf seine Eingabe. Ein Knoten

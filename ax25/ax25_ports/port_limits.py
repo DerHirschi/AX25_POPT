@@ -15,6 +15,7 @@ PORT_LIMITS = dict(
     parm_digi_TXD_factor=(0, 20),     # digi wait = parm_TXD x factor (PRIO 38 D4)
     parm_baud=(50, 1000000),          # baud for the timer estimate
     parm_T2=(0, 60000),               # ms
+    parm_T1_min=(500, 30000),         # ms, lower limit of T1 (R41, factory 3000 = the initial T1 of AX.25 2.2)
     parm_T3=(0, 86400),               # s
     parm_N2=(1, 255),
     parm_kiss_TXD=(0, 255),           # 10 ms units

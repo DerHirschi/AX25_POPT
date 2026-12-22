@@ -16,7 +16,7 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
-from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
+from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
                                      xid_answer_due)
@@ -37,6 +37,21 @@ AXIP_IRTT_MIN    = 500
 AXIP_T2_AUTO_MAX = 0.2
 T2_LEARN_MIN_S = 0.01      # PRIO 50 F2: lower limit of the learned T2 (10 ms)
 AXIP_SRTT_MAX    = 10000    # ms, measured round trip used for T1 at most (T1 = 3 x SRTT <= 30 s)
+# R41 (live capture 22.12.): lower limit of T1 on every port type, port parameter parm_T1_min (ms). Before only AXIP had
+# one (3 x AXIP_IRTT_MIN = 1.5 s); a fast KISS port (high baud, TXD 0) went down to 3 x 50 ms and repeated I frames and
+# DISC every 0.2 s while the peer still waited out its T2 (1.5-3 s). Factory value 3 s = the initial T1 of AX.25 2.2.
+T1_MIN_MS_DEFAULT = 3000
+
+
+def t1_min_s(port_cfg) -> float:
+    """ parm_T1_min of a port config in seconds, within PORT_LIMITS (a broken value: the factory value) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_min']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_min', T1_MIN_MS_DEFAULT)))
+    except (TypeError, ValueError):
+        value = T1_MIN_MS_DEFAULT
+    return min(max(value, low), high) / 1000
 
 
 def _norm_call(call) -> str:
@@ -119,6 +134,7 @@ class AX25Conn:
         self._parm_Kiss_Tail    = self._port_cfg.get('parm_kiss_Tail', 15)
         self._parm_T2           = int(self._port_cfg.get('parm_T2', 2888))  # T2 (Response Delay Timer) Default: 2888 / (parm_baud / 100)
         self._parm_T3           = self._port_cfg.get('parm_T3', 180)  # T3 (Inactive Link Timer)
+        self._parm_T1_min       = t1_min_s(self._port_cfg)     # s, lower limit of T1 (R41)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20
         self._parm_baud         = self._port_cfg.get('parm_baud', 1200)  # Baud for calculating Timer
         """ Config new Connection Address """
@@ -791,9 +807,9 @@ class AX25Conn:
     def _xid_info(self, modulo=None) -> bytes:
         modulo = modulo or self.modulo
         try:
-            t1_ms = int(float(self._get_rtt()) * 3)
+            t1_ms = int(max(float(self._get_rtt()) * 3, self._t1_min_s() * 1000))
         except Exception:       # noqa: values for the air, never break the RX path
-            t1_ms = 3000
+            t1_ms = T1_MIN_MS_DEFAULT
         return encode_xid_info(half_duplex=not self._port_cfg.get('parm_full_duplex', False), rej=True,
                                srej=False, modulo=modulo, n1_rx=max(int(self.parm_PacLen), self.XID_N1_RX),
                                k_rx=K_MAX_MOD128 if modulo == 128 else K_MAX_MOD8,
@@ -803,6 +819,7 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.cmd = bool(cmd)
         new_axFrame.ctl_byte.pf = bool(pf)
+        new_axFrame.ctl_byte.mon_str = 'UA' + bl2str(bool(pf))
         new_axFrame.ctl_byte.XIDcByte()
         new_axFrame.payload = self._xid_info(modulo)
         if cmd:
@@ -2078,12 +2095,12 @@ class AX25Conn:
         # self.calc_irtt()
         n2   = int(self.n2)
         srtt = float(self._get_rtt())
-        # if not self._port_cfg.get('parm_T2_auto', True):
-
+        # T1 = 3 x SRTT, never below the port's lower limit (R41); from the 4th try on it grows with N2 as before
+        base = max((srtt * 3) / 1000, self._t1_min_s())
         if n2 > 3:
-            self.t1 = float(((srtt * (n2 + 4))  / 1000) + time.time())
+            self.t1 = float(base * (n2 + 4) / 3 + time.time())
         else:
-            self.t1 = float(((srtt * 3)         / 1000) + time.time())
+            self.t1 = float(base + time.time())
         if self.tx_buf_unACK and self._eax_on_air():
             self.t1 = max(self.t1, time.time() + self._t1_block_s())
         if self.diag is not None:
@@ -2094,6 +2111,13 @@ class AX25Conn:
         if self.t1 > 0:
             print('t1 > {}'.format(self.t1 - time.time()))
         """
+
+    def _t1_min_s(self) -> float:
+        """ lower limit of T1 in s (parm_T1_min of the port; links made without __init__, e.g. tests: from _port_cfg) """
+        value = self.__dict__.get('_parm_T1_min')
+        if value is None:
+            value = t1_min_s(getattr(self, '_port_cfg', None))
+        return float(value)
 
     # T2
     def set_T2auto(self, t2_auto=True):
@@ -2303,9 +2327,11 @@ class AX25Conn:
         self.tx_byte_count += int(data_len)   # Byte Counter
         self.tx_pack_count += 1               # Packet Counter
 
-    def send_UA(self):
+    def send_UA(self, pf=True):
+        """ UA with F = P of the SABM/SABME/DISC it answers (AX.25 2.2; before always F = 1, R41) """
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.UAcByte()
+        new_axFrame.ctl_byte.pf = bool(pf)
         self.tx_buf_ctl.append(new_axFrame)
         self.set_T3()
 
@@ -2386,7 +2412,7 @@ class AX25Conn:
         # ??? if not self.REJ_is_set:
         # self.REJ_is_set = True
 
-    def link_reset_by_peer(self, modulo: int = None):
+    def link_reset_by_peer(self, modulo: int = None, pf=True):
         """ SABM/SABME on an established link: the peer (re)starts it. AX.25 2.2 SDL (connected and timer
             recovery): UA, exception conditions cleared (peer busy, REJ sent, acknowledge pending), V(S) = V(R) =
             V(A) = 0, T1 stopped, T3 started. Linux ax25_std_in.c (state 3 and 4): the same, the unacknowledged
@@ -2423,7 +2449,7 @@ class AX25Conn:
             logger.info(f"Conn {self.uid}: link reset by the peer (SABM), {len(unacked)} unacknowledged "
                         f"frames go out again")
         self.tx_buf_ctl = []
-        self.send_UA()
+        self.send_UA(pf)
         if self.is_RNR:
             ua = self.tx_buf_ctl[-1]
             self.send_RNR()                     # replaces the buffer: the UA goes first
