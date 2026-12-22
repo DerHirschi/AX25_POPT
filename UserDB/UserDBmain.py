@@ -1446,10 +1446,13 @@ class UserDB:
                 logger.error(f"User-DB: background save failed: {ex}")
 
     def flush_soon(self):
-        """ A requested save_data_soon not written yet: write it now (end of PoPT, atexit). """
+        """ End of PoPT (atexit): a requested save_data_soon not written yet, or one the worker is writing right
+            now, is written now. SECURITY>USERDB-20 MUSS 1: the worker clears 'pending' before it writes - the
+            daemon thread would be ended in the middle of that write. save_data waits for a running write
+            (_save_lock) and then writes the newest state itself. """
         with self._soon_lock:
-            pending = self._soon_pending
-        if pending:
+            busy = self._soon_pending or self._soon_running
+        if busy:
             self.save_data()
 
     @property

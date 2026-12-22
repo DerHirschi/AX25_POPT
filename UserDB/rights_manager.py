@@ -20,6 +20,29 @@ def save_soon(user_db):
         changes saved the whole DB in the GUI thread before (1.1-1.8 s per click at 12 000 entries) """
     from UserDB.UserDBmain import save_soon as _save_soon      # late: UserDBmain imports this module
     _save_soon(user_db)
+
+
+def _save_change(user_db, revoke: bool):
+    """ revoke=True (a change that takes a right away: password/role removed or replaced, lower level, telnet
+        access narrowed): saved at once, SECURITY>USERDB-21 - after a crash in that second the revoked access
+        must not come back. Grants go through save_soon (background, within 1 s). """
+    if revoke:
+        user_db.save_data()
+    else:
+        save_soon(user_db)
+
+
+_GUI_ROLE_RANK = {'viewer': 0, 'operator': 1, 'admin': 2}
+_TN_MODE_RANK = {'off': 0, 'password': 1, 'call': 2}       # telnet_auth.TN_ACCESS_*: how much a mode lets in
+
+
+def level_lowered(old, new) -> bool:
+    """ SECURITY>USERDB-21: new rights level below the old one (rank as cfg_transfer.RIGHT_LEVEL_RANK); an
+        unknown level on either side (custom tables, renamed levels, none before) counts as lowered """
+    from cfg.cfg_transfer import RIGHT_LEVEL_RANK
+    if old not in RIGHT_LEVEL_RANK or new not in RIGHT_LEVEL_RANK:
+        return True
+    return RIGHT_LEVEL_RANK[new] < RIGHT_LEVEL_RANK[old]
 #from prp.prp_const import PRP_NACK, PRP_OPT_STATE_UPDATE  # Für NACK-Responses
 PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
@@ -179,6 +202,7 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None,
     entry = user_db.get_entry(_base_call_of(call_str), add_new=bool(role)) if call_str else None
     if not entry:
         return 'gui_err_call'
+    old_role, old_hash = str(getattr(entry, 'gui_role', '') or ''), getattr(entry, 'gui_pw_hash', None)
     if not role:
         entry.gui_role, entry.gui_pw_hash, entry.gui_pw_set = '', None, ''
     else:
@@ -193,7 +217,9 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None,
             entry.gui_pw_hash = hash_password(password, GUI_PW_ITERATIONS)
             entry.gui_pw_set = conv_time_DE_str()
         entry.gui_role = role
-    save_soon(user_db)         # background, on disk within 1 s (bug hunt 12 000 entries)
+    revoke = bool(old_role) and (not role or _GUI_ROLE_RANK.get(role, -1) < _GUI_ROLE_RANK.get(old_role, 3)
+                                 or (password is not None and bool(old_hash)))
+    _save_change(user_db, revoke=revoke)   # revoke: at once; else background, on disk within 1 s
     logger.info(f"PoPT Rights: GUI role of {_base_call_of(call_str)}: {role or '-'}"
                 f"{' (new password)' if role and password is not None else ''}")
     # SECURITY>RECHTE-9 (SOLL W7): service 'web_sys', never the password
@@ -229,7 +255,7 @@ def clear_gui_password(call_str: str, user_db=None) -> str:
     if not entry:
         return 'gui_err_call'
     entry.gui_pw_hash, entry.gui_pw_set = None, ''
-    save_soon(user_db)         # background, on disk within 1 s (bug hunt 12 000 entries)
+    _save_change(user_db, revoke=True)     # a removal: at once (SECURITY>USERDB-21)
     logger.info(f"PoPT Rights: GUI password of {_base_call_of(call_str)} removed")
     _audit_gui_access('gui_pw_removed', call_str, role=str(getattr(entry, 'gui_role', '') or '-'))
     return ''
@@ -280,7 +306,8 @@ def set_rights_level(call_str: str, level: str, user_db=None, by: str = 'local')
     old = getattr(entry, 'rights', None)
     old = old if isinstance(old, str) and old else ('custom' if isinstance(old, dict) and old else '-')
     entry.rights = level
-    save_soon(user_db)         # background, on disk within 1 s (bug hunt 12 000 entries)
+    # lower (or unknown) level: at once (SECURITY>USERDB-21); higher or the same: background, within 1 s
+    _save_change(user_db, revoke=level_lowered(old, level))
     logger.info(f"PoPT Rights: level of {call}: {old} -> {level} ({by})")
     try:
         from core.security import get_security
@@ -693,8 +720,10 @@ class PRPRightsManager:
         # R17: stored on the base call, where get_auth_password looks first (like set_telnet_access)
         entry = self._user_db.get_entry(self._base_call(call_str), add_new=True)
         if entry:
+            replaced = bool(getattr(entry, 'auth_password', None))
             setattr(entry, 'auth_password', password)  # Neues Feld
-            save_soon(self._user_db)  # Speichern (background, within 1 s)
+            # a replaced password revokes the old one: at once (SECURITY>USERDB-21); a first one: background
+            _save_change(self._user_db, revoke=replaced)
             logger.info(f"PoPT Rights: Passwort für {call_str} gesetzt")
 
     def set_prp_password(self, call_str: str, password: str) -> str:
@@ -715,7 +744,7 @@ class PRPRightsManager:
         entry = self._user_db.get_entry(str(call_str).split('-')[0], add_new=False)
         if entry and getattr(entry, 'auth_password', None):
             setattr(entry, 'auth_password', None)
-            save_soon(self._user_db)
+            _save_change(self._user_db, revoke=True)
             logger.info(f"PoPT Rights: PRP password of {call_str} removed")
 
     # == Telnet port access (passwords only as hash, see ax25/ax25_ports/telnet/telnet_auth.py)
@@ -725,17 +754,22 @@ class PRPRightsManager:
 
     def set_telnet_access(self, call_str: str, mode: str, password: str = None) -> str:
         """ Sysop: access mode (off/password/call), optional new password. '' = ok, else error key. """
-        from ax25.ax25_ports.telnet.telnet_auth import set_access, apply_password
+        from ax25.ax25_ports.telnet.telnet_auth import set_access, apply_password, access_state
         from fnc.str_fnc import conv_time_DE_str
         entry = self._user_db.get_entry(call_str.split('-')[0], add_new=True)
         if not entry:
             return 'tn_err_call'
+        old = access_state(entry)
         if password:
             error = apply_password(entry, password, conv_time_DE_str())
             if error:
                 return error
         set_access(entry, mode)
-        save_soon(self._user_db)
+        # narrowed (off < password < call) or a password replaced: at once (SECURITY>USERDB-21)
+        new_mode = access_state(entry)['mode']
+        revoke = _TN_MODE_RANK.get(new_mode, 0) < _TN_MODE_RANK.get(old['mode'], 0) or (bool(password)
+                                                                                         and old['pw_set'])
+        _save_change(self._user_db, revoke=revoke)
         logger.info(f"PoPT Rights: Telnet access for {call_str}: {mode}{' (new password)' if password else ''}")
         return ''
 
@@ -744,7 +778,7 @@ class PRPRightsManager:
         entry = self._user_db.get_entry(call_str.split('-')[0], add_new=False)
         if entry:
             clear_password(entry)
-            save_soon(self._user_db)
+            _save_change(self._user_db, revoke=True)
             logger.info(f"PoPT Rights: Telnet password of {call_str} removed")
 
     def get_sys_password(self, call_str: str):

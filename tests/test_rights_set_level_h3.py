@@ -14,7 +14,9 @@ from UserDB import rights_manager as rm
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # who may call the setter: the user DB window (rights tab) and the local console tools (never over a link)
-ALLOWED_CALLERS = ('UserDB/rights_manager.py', 'core/console_access.py')
+# core/wizard/access_wizard.py: the local access wizard (SECURITY>USERDB-22); core.wizard is local only, see
+# WizardOnlyLocalTest
+ALLOWED_CALLERS = ('UserDB/rights_manager.py', 'core/console_access.py', 'core/wizard/access_wizard.py')
 ALLOWED_DIRS = ('gui/UserDB/',)
 
 
@@ -45,9 +47,9 @@ class SetLevelTest(TmpDataDirMixin, unittest.TestCase):
     def test_sets_only_the_level_saves_and_audits(self):
         ent = self.db.get_entry('MD1ABC', add_new=True)
         ent.TYP, ent.rights = 'NODE', {'no_login': ['quit'], 'with_login': []}
-        with mock.patch.object(self.db, 'save_data_soon') as save:
+        with mock.patch.object(self.db, 'save_data') as save:
             self.assertEqual('', rm.set_rights_level('md1abc', 'admin', self.db, by='console'))
-        save.assert_called_once_with()      # background save, on disk within 1 s
+        save.assert_called_once_with()      # from an own table ('custom', no rank): counts as lowered, at once
         self.assertEqual(('admin', 'NODE'), (ent.rights, ent.TYP))
         (args, kw), = self.sec.lines
         self.assertEqual(('rights', 'level_set'), args)
@@ -104,6 +106,32 @@ class OnlyLocalCallersTest(unittest.TestCase):
                         found.append(os.path.relpath(name, ROOT).replace(os.sep, '/'))
         bad = [f for f in found if f not in ALLOWED_CALLERS and not f.startswith(ALLOWED_DIRS)]
         self.assertEqual([], bad)
+
+
+class WizardOnlyLocalTest(unittest.TestCase):
+    """ SECURITY>USERDB-22: core.wizard (access_wizard sets rights levels) is imported only by the local GUI,
+        PoPT.py and core.wizard itself - never from remote paths. The console wizard (H21) is added here when it
+        comes. """
+    ALLOWED = ('gui/', 'core/wizard/', 'PoPT.py')
+
+    def test_importers(self):
+        pat = re.compile(r'^\s*(from\s+core\.wizard\b|from\s+core\s+import\s+[^#\n]*\bwizard\b|'
+                         r'import\s+core\.wizard\b)', re.M)
+        found = []
+        for d, subdirs, fs in os.walk(ROOT):
+            rel_d = os.path.relpath(d, ROOT).replace(os.sep, '/')
+            subdirs[:] = [s for s in subdirs if not s.startswith('.') and s not in ('tests', 'data', 'venv', '.venv')]
+            for f in fs:
+                if not f.endswith('.py'):
+                    continue
+                rel = (f if rel_d == '.' else rel_d + '/' + f)
+                with open(os.path.join(d, f), encoding='utf-8', errors='replace') as fh:
+                    if pat.search(fh.read()):
+                        found.append(rel)
+        bad = [f for f in found if not f.startswith(self.ALLOWED)]
+        self.assertEqual([], bad)
+        remote = [f for f in found if f.startswith(('cli/', 'web/', 'prp/', 'mqtt/'))]
+        self.assertEqual([], remote)
 
 
 if __name__ == '__main__':

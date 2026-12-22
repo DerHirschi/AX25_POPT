@@ -82,6 +82,8 @@ class SaveSoonTest(TmpDataDirMixin, unittest.TestCase):
     def test_200_rights_changes_do_not_save_200_times(self):
         """ bug hunt: 200x set_rights_level took 227 s at 12 000 entries (a full save per call) """
         _fill(self.db, 2000)
+        for ent in self.db.db.values():
+            ent.rights = 'guest'               # guest -> basic: grants (a lower level is saved at once)
         self.db.save_data()
         sec = mock.Mock()
         calls = sorted(k for k in self.db.db if k != 'ALL')[:200]
@@ -96,6 +98,97 @@ class SaveSoonTest(TmpDataDirMixin, unittest.TestCase):
         self.assertLess(save.call_count, 20)
         with open('data/UserDB.json') as f:
             self.assertEqual('basic', json.load(f)[calls[-1]].get('rights'))
+
+
+class FlushWaitsForRunningWriteTest(TmpDataDirMixin, unittest.TestCase):
+    """ SECURITY>USERDB-20 MUSS 1: the worker clears 'pending' before it writes; flush_soon at the end of PoPT
+        found nothing pending and returned while the daemon worker was still writing (ended mid-write) """
+
+    def test_flush_waits_and_writes(self):
+        import threading
+        db = udbm.UserDB()
+        db.save_soon_delay = 0
+        db.get_entry('MD1ABC', add_new=True).Name = 'Alt'
+        real = udbm.write_file_atomic
+        in_write, go = threading.Event(), threading.Event()
+
+        def slow_write(*a, **k):
+            if threading.current_thread().name == 'UserDBSaveSoon' and not go.is_set():
+                in_write.set()
+                go.wait(5)
+            return real(*a, **k)
+        with mock.patch.object(udbm, 'write_file_atomic', slow_write):
+            db.save_data_soon()
+            self.assertTrue(in_write.wait(5))                   # the worker is writing, pending is clear
+            db.get_entry('MD1ABC', add_new=False).Name = 'Neu'  # changed meanwhile (not in that snapshot)
+            flusher = threading.Thread(target=db.flush_soon)
+            flusher.start()
+            flusher.join(0.3)
+            self.assertTrue(flusher.is_alive())                 # waits for the running write
+            go.set()
+            flusher.join(5)
+        with open('data/UserDB.json') as f:
+            self.assertEqual('Neu', json.load(f)['MD1ABC']['Name'])
+
+
+class RevokeSavesAtOnceTest(TmpDataDirMixin, unittest.TestCase):
+    """ SECURITY>USERDB-21: a change that takes a right away is on disk when the setter returns; grants may wait.
+        save_data_soon does nothing here, so only an immediate write reaches the file. """
+
+    def setUp(self):
+        super().setUp()
+        self.db = udbm.UserDB()
+        self.ent = self.db.get_entry('MD1ABC', add_new=True)
+        self.sec = mock.patch('core.security.get_security')
+        self.sec.start()
+        self.addCleanup(self.sec.stop)
+        soon = mock.patch.object(udbm.UserDB, 'save_data_soon')
+        self.soon = soon.start()
+        self.addCleanup(soon.stop)
+
+    def disk(self):
+        with open('data/UserDB.json') as f:
+            return json.load(f)['MD1ABC']
+
+    def test_lower_level_at_once_higher_level_later(self):
+        self.ent.rights = 'admin'
+        self.assertEqual('', rm.set_rights_level('MD1ABC', 'basic', self.db))
+        self.assertEqual('basic', self.disk()['rights'])
+        self.soon.assert_not_called()
+        self.assertEqual('', rm.set_rights_level('MD1ABC', 'extended', self.db))
+        self.soon.assert_called_once_with()
+        self.assertEqual('basic', self.disk()['rights'])        # the grant waits for the background write
+
+    def test_unknown_level_counts_as_lowered(self):
+        self.ent.rights = 'admin'
+        self.assertEqual('', rm.set_rights_level('MD1ABC', 'basic', self.db))
+        self.assertTrue(rm.level_lowered('custom', 'admin'))
+        self.assertTrue(rm.level_lowered('admin', 'friends'))
+        self.assertFalse(rm.level_lowered('basic', 'admin'))
+
+    def test_gui_role_removed_or_lowered_at_once(self):
+        self.assertEqual('', rm.set_gui_access('MD1ABC', 'admin', password='Lang-Genug-99', user_db=self.db))
+        self.soon.assert_called_once_with()                     # a grant
+        self.assertEqual('', rm.set_gui_access('MD1ABC', 'viewer', user_db=self.db))
+        self.assertEqual('viewer', self.disk()['gui_role'])
+        self.assertEqual('', rm.clear_gui_password('MD1ABC', user_db=self.db))
+        self.assertIsNone(self.disk()['gui_pw_hash'])
+        self.assertEqual('', rm.set_gui_access('MD1ABC', '', user_db=self.db))
+        self.assertEqual('', self.disk()['gui_role'])
+
+    def test_telnet_and_prp_revocations_at_once(self):
+        from types import SimpleNamespace
+        r = rm.PRPRightsManager(SimpleNamespace(userDB=self.db))
+        self.assertEqual('', r.set_telnet_access('MD1ABC', 'call'))
+        self.soon.assert_called_once_with()                     # a grant
+        self.assertEqual('', r.set_telnet_access('MD1ABC', 'off'))
+        self.assertEqual('off', self.disk()['telnet_access'])
+        r.set_auth_password('MD1ABC', 'erstes-pw-1')            # a first password: grant
+        self.assertEqual(2, self.soon.call_count)
+        r.set_auth_password('MD1ABC', 'zweites-pw-2')           # replaces the old one: at once
+        self.assertEqual('zweites-pw-2', self.disk()['auth_password'])
+        r.clear_prp_password('MD1ABC')
+        self.assertIsNone(self.disk()['auth_password'])
 
 
 SCRIPT = r'''
