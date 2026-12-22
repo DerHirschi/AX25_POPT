@@ -33,7 +33,7 @@ def _v1_entry(call, **kw):
 
 class RankRuleTest(unittest.TestCase):
     def item(self, src, ts=T0, origin='MD1AAA'):
-        return [ts, src, origin, 0, '00000000']
+        return [ts, src, origin, 0, 'abcdef01']          # crc of a value ('00000000' = '' = tombstone, 5a)
 
     def test_sysop_value_is_never_replaced(self):
         for src in um.RANKS[1:]:

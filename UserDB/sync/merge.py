@@ -16,7 +16,7 @@ DEFAULT_CAP = 'W'               # rank cap of a partner (sketch N3)
 FILE_CAP = 'C'                  # case (b): file of a BBS
 UNKNOWN_FILE_CAP = 'I'          # case (b): file without known origin
 MAX_NEW = 500                   # new entries per sync
-FUTURE_SLACK = 86400            # times more than a day ahead are set to now (rule 7)
+FUTURE_SLACK = 600              # times more than 10 minutes ahead are set to now (rule 7, decided 2026-12-22)
 MIN_TS = 1577836800             # 2020-01-01: older times are set to this (they could not be sent on, TESTWACHE>USERDB-1)
 LOCAL_TYPS = frozenset(('SYSOP',))  # local key in STATION_TYPS: never sent, never taken (SECURITY>USERDB-3 SOLL-1)
 
@@ -134,7 +134,8 @@ def _decide(cur, old_value: str, value: str, src: str, ts: int, origin: str) -> 
             return REPLACE
         return SAME
     if not old_value:
-        return NEW
+        # a tombstone here (rule 5a) keeps an old value of the cleared origin out
+        return NEW if udb_meta.wins(cur, src, ts, origin, False) else LOSE
     return REPLACE if udb_meta.wins(cur, src, ts, origin, False) else LOSE
 
 

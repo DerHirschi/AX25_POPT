@@ -63,6 +63,16 @@ class SyncState:
             self._save()
         return True
 
+    def set_cursor_from(self, partner: str, msg: 'uds1.Message', since: int, full: bool = False,
+                        now: int = 0) -> int:
+        """ Cursor from an applied DATA answer to our REQ since=<since>: r= is checked first (uds1.check_range,
+            section 3.1); UDSError('range') leaves the cursor as it was. Returns the new cursor. The caller checks
+            the range before applying too (check_range), so nothing of a bad answer is applied. """
+        to = uds1.check_range(msg, since)
+        if not self.set_cursor(partner, to, full, now):
+            raise uds1.UDSError('range')
+        return to
+
     def reset(self, partner: str):
         with self._lock:
             if self._partners.pop(str(partner).upper(), None) is not None:
