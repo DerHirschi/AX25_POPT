@@ -108,6 +108,7 @@ L4_IRTT = 1000            # start SRTT
 L4_RETRY = 3
 L4_MAX_CIRCUITS = 200     # all.h NUMCIR
 L4_MAX_TXQUEUE = 150      # itocir() overload protection
+L4_GRACE_GAP = 60.0       # s, PoPT (PRIO 64 A2): at most one retry grace per circuit in this time
 DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up
 
 # ---- default parameters (names follow TNN PARMS) ----------------------------
@@ -129,6 +130,11 @@ DEFAULT_PARAMS = dict(
     autoipr=3,            # 12: AutoIPR (IP routes from INP: 0 off, 1 on, 2 +host check, 3 +same /8)
     max_nodes=500,
     cir_hang=90,          # PoPT monitoring: a circuit in Setup/DiscReq longer than this (s) counts as hanging
+    link_fault=0,         # PoPT (PRIO 64 A1): 1 = a disturbed L2 link counts as quality 0 (link_fault.py)
+    # PoPT (B1, dead neighbour): connect tries of a routing link that is down
+    link_sabm=5,          # SABM per try of a routing link we call (0 = N2 of the port; the AX.25 side asks)
+    link_tries_fast=6,    # failed tries in a row with the short pause (30 s doubling up to 600 s)
+    link_pause_max=1800,  # after that the pause keeps doubling up to this (s)
 )
 MESSTIME = 180            # l3local.h: L+ test interval (s)
 
@@ -136,5 +142,6 @@ PARAM_LIMITS = dict(
     min_quality=(0, 255), l3_max_lt=(5, 50), infocast=(6, 960), broadcast=(1, 240),
     lifetime=(4, 127), t_window=(4, 127), l4_bsytim=(1, 1000), l4_retrans=(1, 1000),
     l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15), autoipr=(0, 3),
-    max_nodes=(10, 5000), cir_hang=(10, 3600),
+    max_nodes=(10, 5000), cir_hang=(10, 3600), link_fault=(0, 1),
+    link_sabm=(0, 20), link_tries_fast=(1, 50), link_pause_max=(600, 7200),
 )

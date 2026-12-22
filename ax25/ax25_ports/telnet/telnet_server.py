@@ -11,6 +11,7 @@ Session life:  accept -> (limits, ban, FailLock) -> login dialog -> auth worker 
                -> client closes / PoPT disconnects / idle timeout -> logout (access log)
 """
 import logging
+import math
 import queue
 import selectors
 import socket
@@ -23,7 +24,7 @@ from ax25.ax25_ports.telnet.access_log import TelnetAccessLog, safe_text, MAX_CA
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
 from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH_WAIT
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
-from cfg.log_helpers import log_throttled, mask_host
+from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
 from ax25.ax25Error import fmt_addr
 
@@ -35,8 +36,16 @@ COUNT_SEC = 1.0                # security traffic counter interval
 MAX_INPUT_QUEUED = 64 * 1024   # input handed to the port but not processed yet: above -> stop reading (T3)
 RESUME_INPUT = 16 * 1024       # ... read again below this
 LISTEN_BACKLOG = 16
+# TCP keepalive: a client that vanished without FIN (WLAN/router gone) is found after about
+# KEEPALIVE_IDLE + KEEPALIVE_INTVL * KEEPALIVE_CNT seconds (4 min) instead of the idle timeout (or never with
+# idle_timeout 0); until then its call stays logged in and the user cannot log in again (one login per call).
+KEEPALIVE_IDLE = 120
+KEEPALIVE_INTVL = 30
+KEEPALIVE_CNT = 4
 ACCEPT_PAUSE = 1.0             # accept() failed (e.g. EMFILE): stop listening this long, no busy loop
 ACCEPT_LOG_SEC = 60.0          # ... and log it at most once per this time
+LOOP_ERROR_MAX = 20           # errors in a row outside a session (select, counters): the server gives up and the
+                               # port restarts it (X3b device restart, CLEANUP>TELNET-1 L1)
 SHUTDOWN_SEND_SEC = 0.5        # stop: goodbye to one client at most this long ...
 SHUTDOWN_TOTAL_SEC = 1.5       # ... and to all of them together (inside stop()'s join of 3 s)
 
@@ -45,11 +54,16 @@ ONLINE = 'online'
 CLOSING = 'closing'
 
 # correct credentials, but no session possible: access log only, no FailLock / security report
-NOT_A_LOGIN_FAIL = ('busy', 'no_node')
+NOT_A_LOGIN_FAIL = ('busy', 'no_node', 'wait')     # 'wait': no report, a stranger must not extend the wait
+MSG_WAIT = 'Too many failed logins, try again in {secs} s.'
+MSG_WAIT_LATER = 'Too many failed logins, try again later.'
+WAIT_SHOW_MAX = 60             # longer waits are shown without the number
 
 MSG_BUSY = 'Too many connections, try again later.'
 MSG_ALREADY = 'Already connected.'
 MSG_IDLE = '*** Idle timeout. Bye.'
+MSG_TAKEN_OVER = '*** Session taken over by a new login.'
+TAKEOVER_WAIT_SEC = 10.0       # the new login waits this long for the old session to end (call free again)
 MSG_SHUTDOWN = '*** Telnet port closed. Bye.'
 
 
@@ -61,6 +75,9 @@ class TelnetSession:
         self.ip = str(addr[0])
         self.remote_port = int(addr[1]) if len(addr) > 1 else 0
         self.login = login
+        self.login_wait = 0.0          # set by the auth worker before a 'wait' result (brute force brake)
+        self.takeover_until = 0.0      # a new login waiting for the old session of its call to end
+        self.taken_over = False        # this session was ended by a new login of the same call
         self.decoder = decoder
         self.editor = LineEditor()
         self.state = LOGIN
@@ -150,6 +167,25 @@ def _sysop_rights_check(handler):
     return check
 
 
+def set_keepalive(sock):
+    """ TCP keepalive with short times where the OS allows it (Linux; elsewhere only SO_KEEPALIVE with the
+    system times). Never fails: a socket without keepalive still works, the idle timeout stays. """
+    try:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+    except OSError as ex:
+        logger.debug(f'Telnet: keepalive not set: {ex}')     # socket already gone; the next recv tells
+        return
+    for name, value in (('TCP_KEEPIDLE', KEEPALIVE_IDLE), ('TCP_KEEPINTVL', KEEPALIVE_INTVL),
+                        ('TCP_KEEPCNT', KEEPALIVE_CNT)):
+        opt = getattr(socket, name, None)
+        if opt is None:
+            continue
+        try:
+            sock.setsockopt(socket.IPPROTO_TCP, opt, value)
+        except OSError as ex:
+            logger.debug(f'Telnet: {name} not set: {ex}')    # system default time then
+
+
 _DB_ERROR = object()        # TelnetAuthenticator._entry: the user DB raised (never "unknown call")
 
 
@@ -237,6 +273,8 @@ class TelnetServer:
             from cfg.constant import CFG_data_path
             access_log = get_access_log(CFG_data_path + 'telnet/', cfg.get('log_retention', 180))
         self.access_log = access_log
+        self._wait_log = Throttle()      # log book lines of waiting login attempts, per IP
+        self._takeover_log = Throttle()  # log book lines of session takeovers, per call (SECURITY>TELNET-9 NIT-1)
         self.security = security or TelnetSecurity(self.port_id, cfg)
         self.auth = TelnetAuthenticator(port, user_db, call_block_state=self.security.call_block_state,
                                         sysop_rights=sysop_rights or _sysop_rights_check(handler))
@@ -248,6 +286,7 @@ class TelnetServer:
         self._stop = threading.Event()
         self._thread = None
         self._auth_thread = None
+        self.failed = ''                  # set when the server loop gave up (the port restarts the server)
         self._next_count = 0.0
         self.local_addr = None
         self._accept_paused_until = 0.0
@@ -292,6 +331,8 @@ class TelnetServer:
 
     def session_ended(self, session, by: str, rx: int, tx: int):
         """ Port thread: the virtual station of an online session is closed. """
+        if getattr(session, 'taken_over', False):
+            by = 'takeover'
         self.access_log.log('logout', self.port_id, session.ip, session.call,
                             dur=int(time.time() - session.since), rx=int(rx), tx=int(tx), by=str(by))
         LOG_BOOK.info(f'Telnet port {self.port_id}: {session.call} logged out ({by})')
@@ -307,6 +348,13 @@ class TelnetServer:
                 return
             session, call, password = job
             try:
+                # brute force brake (SECURITY>TELNET-5 T-a): before the password check, also for unknown calls
+                # (no hint that a call is unknown); calls without password (call access, guest) never wait
+                wait = self.security.login_wait(session.ip, call) if self.auth.needs_password(call) else 0.0
+                if wait > 0:
+                    session.login_wait = wait
+                    self._result_q.put((session, False, 'wait'))
+                    continue
                 ok, reason = self.auth.authenticate(call, password)
             except Exception as ex:
                 # refused (fail closed); throttled - a broken check must not flood the log per login try
@@ -317,26 +365,43 @@ class TelnetServer:
 
     # ------------------------------------------------------------------ server loop
     def _loop(self):
+        errors = 0
         try:
             while not self._stop.is_set():
-                for key, _mask in self._sel.select(SELECT_SEC):
-                    if key.data is None:
-                        self._accept()
-                    else:
-                        self._guarded(key.data, self._read)
-                now = self._clock()
-                if self._accept_paused_until and now >= self._accept_paused_until:
-                    self._resume_accept()
-                self._auth_results(now)
-                for session in list(self._sessions.values()):
-                    self._guarded(session, self._service, now)
-                if now >= self._next_count:
-                    self._next_count = now + COUNT_SEC
-                    self._count_traffic()
-        except Exception as ex:
-            logger.error(f'Port {self.port_id}: Telnet server loop error: {ex}', exc_info=True)
+                try:
+                    self._loop_once()
+                    errors = 0
+                except Exception as ex:
+                    # an error outside a session (select, counters): log, go on; many in a row -> give up, the
+                    # port sees self.failed and restarts the server (CLEANUP>TELNET-1 L1: before, the server ended
+                    # here and the port went on without listener)
+                    errors += 1
+                    log_throttled(logger, logging.ERROR, ('telnet_srv_loop', self.port_id, type(ex).__name__),
+                                  f'Port {self.port_id}: Telnet server loop error ({errors} in a row): {ex!r}',
+                                  exc_info=True)
+                    if errors >= LOOP_ERROR_MAX:
+                        self.failed = f'server loop: {ex!r}'
+                        logger.error(f'Port {self.port_id}: Telnet server stopped after {errors} errors in a row')
+                        break
+                    self._stop.wait(SELECT_SEC)          # no busy loop on a lasting error
         finally:
             self._shutdown()
+
+    def _loop_once(self):
+        for key, _mask in self._sel.select(SELECT_SEC):
+            if key.data is None:
+                self._accept()
+            else:
+                self._guarded(key.data, self._read)
+        now = self._clock()
+        if self._accept_paused_until and now >= self._accept_paused_until:
+            self._resume_accept()
+        self._auth_results(now)
+        for session in list(self._sessions.values()):
+            self._guarded(session, self._service, now)
+        if now >= self._next_count:
+            self._next_count = now + COUNT_SEC
+            self._count_traffic()
 
     def _guarded(self, session, fnc, *args):
         """ An unexpected error while serving one client closes that client, never the server
@@ -452,6 +517,7 @@ class TelnetServer:
             sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         except OSError:
             pass
+        set_keepalive(sock)
         now = self._clock()
         decoder = TelnetDecoder()
         login = LoginMachine(dict(banner=cfg.get('banner', ''), max_attempts=cfg['max_attempts'],
@@ -526,7 +592,16 @@ class TelnetServer:
     def _login_failed(self, session, call: str, reason: str):
         call = safe_text(call, MAX_CALL_LEN)          # raw login input: no escape sequences in any log (T11)
         self.access_log.log('login_fail', self.port_id, session.ip, call, reason=reason)
-        LOG_BOOK.warning(f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})')
+        line = f'Telnet port {self.port_id}: login failed {call or "-"} from {session.ip} ({reason})'
+        if reason == 'wait':
+            # a botnet reconnecting fast while it has to wait: one log book line per IP and minute (SECURITY NIT-1);
+            # the access log keeps every attempt
+            ok, suppressed = self._wait_log.allow(session.ip)
+            if not ok:
+                return
+            if suppressed:
+                line += f' (+{suppressed} in {round(self._wait_log.interval)} s)'
+        LOG_BOOK.warning(line)
         if reason in NOT_A_LOGIN_FAIL:
             return
         if reason == 'call_blocked':
@@ -549,9 +624,27 @@ class TelnetServer:
             return
         login = session.login
         call = login.call
-        message = ''
+        if not ok and reason == 'wait':
+            secs = int(math.ceil(getattr(session, 'login_wait', 0.0)))
+            text = MSG_WAIT.format(secs=secs) if secs <= WAIT_SHOW_MAX else MSG_WAIT_LATER
+            session.send_raw(login.refuse('wait', text))
+            self._after_login_step(session)
+            return
         if ok and not self._port.reserve_call(call):
-            ok, reason, message = False, 'busy', MSG_ALREADY
+            old = self._takeover_candidate(session, call, reason)
+            if old is not None:
+                # KOORDINATION decision: same call, same IP, password checked -> the new login takes over;
+                # it waits in AUTH_WAIT until the port has ended the old session and the call is free
+                self._take_over(old, session, now)
+                return
+            self._finish_auth(session, False, 'busy', now, MSG_ALREADY)
+            return
+        self._finish_auth(session, ok, reason, now)
+
+    def _finish_auth(self, session, ok: bool, reason: str, now: float, message: str = ''):
+        """ ok: the call is reserved for this session already. """
+        login = session.login
+        call = login.call
         if ok and not self._port.node_station():
             self._port.release_call(call)
             ok, reason, message = False, 'no_node', 'Node not available.'
@@ -559,6 +652,44 @@ class TelnetServer:
         if ok:
             self._online(session, call, reason)
         self._after_login_step(session)
+
+    def _takeover_candidate(self, session, call: str, mode: str):
+        """ The online session the new login may take over, or None. Only after a password check (never for call
+        access or guests: anyone could claim the call), only from the same IP, only if the sysop allows it. """
+        if mode != 'password' or not self._port.telnet_cfg.get('takeover_same_ip', True):
+            return None
+        for other in self._sessions.values():
+            if other is not session and other.state == ONLINE and other.call == call and other.ip == session.ip:
+                return other
+        return None
+
+    def _take_over(self, old, session, now: float):
+        old.taken_over = True
+        old.send(f'\r{MSG_TAKEN_OVER}\r'.encode())
+        self._port.submit_client_closed(old)          # the port ends the old station, then the call is free
+        session.takeover_until = now + TAKEOVER_WAIT_SEC
+        call = session.login.call
+        # two clients reconnecting by themselves behind one address take turns: one log book line per call and
+        # minute (SECURITY>TELNET-9 NIT-1); the audit keeps every takeover
+        ok, suppressed = self._takeover_log.allow(call)
+        if ok:
+            line = f'Telnet port {self.port_id}: {call} logged in again from the same address, old session taken over'
+            if suppressed:
+                line += f' (+{suppressed} in {round(self._takeover_log.interval)} s)'
+            LOG_BOOK.warning(line)
+        self.security.audit_takeover(session.ip, call)
+
+    def _takeover_step(self, session, now: float):
+        """ A login waiting for the old session to end: online as soon as the call is free, else busy. """
+        if session.state != LOGIN or session.login.state != AUTH_WAIT:
+            session.takeover_until = 0.0
+            return
+        if self._port.reserve_call(session.login.call):
+            session.takeover_until = 0.0
+            self._finish_auth(session, True, 'password', now)
+        elif now >= session.takeover_until:
+            session.takeover_until = 0.0
+            self._finish_auth(session, False, 'busy', now, MSG_ALREADY)
 
     def _online(self, session, call: str, mode: str):
         login = session.login
@@ -604,6 +735,8 @@ class TelnetServer:
                 session.close_at = now + FLUSH_TIMEOUT
             if by == 'overflow':
                 self._port.submit_client_closed(session)
+        if session.state == LOGIN and session.takeover_until:
+            self._takeover_step(session, now)
         if session.state == LOGIN:
             session.send_raw(session.login.tick(now))
             if session.login.state == CLOSED:

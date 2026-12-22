@@ -202,6 +202,8 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'FS',
                      'SHOUT',
                      'GUEST',
+                     'TIME',
+                     'TALK',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -273,6 +275,8 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'LOGOUT',
                    'UDB',
                    'CONVERS',
+                   'L',
+                   'S',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -384,4 +388,5 @@ CLI_RIGHTS_MIGRATION = (
     (5, 'no_login', ['FS']),
     (6, 'no_login', ['WEBCODE']),  # BBS-Web registration by radio (DEV-BBS for DEV-Web, B-0230)
     (7, 'no_login', ['SHOUT', 'GUEST']),
+    (8, 'no_login', ['TIME', 'TALK']),
 )

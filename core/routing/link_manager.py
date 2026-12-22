@@ -215,7 +215,7 @@ class LinkManager:
             if now < peer.next_connect:
                 continue
             peer.connect_tries += 1
-            delay = min(RECONNECT_MAX, RECONNECT_MIN * (2 ** min(5, peer.connect_tries - 1)))
+            delay = self.retry_pause(peer.connect_tries)
             peer.next_connect = now + delay
             if peer.soll_typ != INP:
                 self.e.l3.send_mini_beacon(peer)
@@ -223,6 +223,32 @@ class LinkManager:
             self._requests.append(('connect', peer))
             DLOG.debug('connect %s port %s try %d, next try in %d s', peer.call, peer.port_id,
                        peer.connect_tries, delay)
+
+    def retry_pause(self, tries: int) -> int:
+        """Pause (s) after connect try number `tries` (failed tries in a row + this one). First
+        link_tries_fast tries: 30 s doubling up to RECONNECT_MAX (as before); then the pause keeps
+        doubling from RECONNECT_MAX up to link_pause_max (B1: a dead neighbour is called less often)."""
+        fast = max(1, int(self.e.params.get('link_tries_fast', 6) or 6))
+        top = max(RECONNECT_MAX, int(self.e.params.get('link_pause_max', RECONNECT_MAX) or RECONNECT_MAX))
+        tries = max(1, int(tries))
+        if tries <= fast:
+            return min(RECONNECT_MAX, RECONNECT_MIN * (2 ** min(5, tries - 1)))
+        return min(top, RECONNECT_MAX * (2 ** min(10, tries - fast)))
+
+    def heard(self, peer, what: str):
+        """A frame of the neighbour arrived while its link is down (B1): it lives, the pause ends and
+        the count starts again; the next try follows on the next second."""
+        if peer.is_up or peer.conn is not None or not peer.connect_tries:
+            return
+        if time.time() < peer.next_connect:
+            DLOG.info('%s port %s heard (%s): pause after %d tries ends', peer.call, peer.port_id, what,
+                      peer.connect_tries)
+        self.reset_tries(peer)
+
+    @staticmethod
+    def reset_tries(peer):
+        peer.connect_tries = 0
+        peer.next_connect = 0.0
 
     def request(self, action: str, obj):
         """Worker thread: work that has to run in the core thread (connection manager)."""

@@ -15,7 +15,7 @@ from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
-from cfg.log_helpers import log_ctx, log_throttled, fmt_hex
+from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
@@ -61,10 +61,21 @@ LOOP_ERROR_WINDOW_S = 10.0   # ... once the row also lasts this long (R24a: 100 
 DIGI_BLOCK_LOG_S = 60.0      # log book line for a blocked UI caller at most once per port, call and minute
 DIGI_TXD_FACTOR = 4          # digi wait after RX = parm_TXD x factor (port key parm_digi_TXD_factor, D4)
 DIGI_MAX_VIAS = 8            # AX.25: at most 8 repeaters in the address field (digi_cfg 'max_vias', D3)
+LOOP_FAIL_RESET_S = 300.0     # M2: a loop failure within this time after the last one starts the backoff further on
+RECONNECT_LOG_S = 3600.0      # M2 (CORE>TNC-8, Koordination): long restarts log a line per state change, then once an hour
+LOOP_FAIL_LOG_S = RECONNECT_LOG_S   # ... also for a loop that keeps failing (one WARNING per port and hour)
+_LOOP_FAIL_LOG = Throttle(LOOP_FAIL_LOG_S)
+_RECONNECT_LOG = Throttle(RECONNECT_LOG_S)
 RECONNECT_BACKOFF_S = (1, 2, 5, 10, 30)   # X3b: wait before restart attempt 1, 2, ... (capped: parm_dev_backoff_max)
 RECONNECT_TICK_S    = 0.5                 # X3b: in the backoff, D6 jobs and the watchdog at least this often
 GROUP_MON_MAX      = 10000  # port group monitor entries kept until a window takes them
 GROUP_MON_SLACK    = 500    # trimmed in steps (no copy of the whole list per frame, B10)
+# PRIO 76 U0 (channel quiet): ports without a shared radio channel are always quiet
+QUIET_FREE_PORT_TYPES = ('AXIP', 'TELNET', 'INTERN')
+# never quiet (AX25>PRP-1): these ports do not see the radio channel they stand for (TNC2-EMU bridge carries no
+# AX.25 frames of its own, mesh ports are not AX.25 radio) - the timestamp would say "quiet" on a busy channel
+NEVER_QUIET_PORT_TYPES = ('TNC2-EMU', 'MESHTASTIC', 'MESHCORE')
+QUIET_OWN_CALLS_S     = 10.0   # own station calls re-read at most this often (port thread, per frame)
 
 # TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
@@ -143,6 +154,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.tnc_channel     = self._port_cfg.get('parm_kiss_channel', 0)
         # =============================================================
         self._TXD = time.monotonic()      # internal TXD on the monotonic clock: a wall clock step can not mute the port
+        # PRIO 76 U0: last frame heard on the channel that is not one of ours (monotonic). Starts at "now":
+        # before the port ran nothing is known, so the channel counts as busy until the quiet time passed
+        self._heard_foreign   = time.monotonic()
+        self._quiet_own_calls = (0.0, frozenset())     # (read at, own station calls)
         # CONFIG ENDE
         #############
         """ KISS / AGWPE - TNC Protocol """
@@ -160,6 +175,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
         self.pipes              = {}
+        self._ui_endpoints      = ()            # UI pipe endpoints (S3): a tuple, replaced under the lock
+        self._ui_ep_lock        = threading.Lock()
         self.connections        = {}
         #############
         # VARS
@@ -339,6 +356,44 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 port._set_TXD()
                 port._set_digi_TXD()
 
+    # ---- PRIO 76 U0: channel quiet (PRP over UI sends only after this much silence, bursts)
+    def _own_calls_for_quiet(self) -> frozenset:
+        read_at, calls = getattr(self, '_quiet_own_calls', (0.0, frozenset()))
+        now = time.monotonic()
+        if now - read_at >= QUIET_OWN_CALLS_S:
+            from ax25.ax25_ports.telnet.own_calls import own_station_calls
+            calls = frozenset(own_station_calls())
+            self._quiet_own_calls = (now, calls)
+        return calls
+
+    def _note_heard(self, ax25frame):
+        """ A frame (None: undecodable) was heard on this port. Our own frames heard back (echo, digi copy of
+        our frame) do not count. Any error counts as foreign: the channel is then busy (the safe side). """
+        try:
+            if ax25frame is not None:
+                call = str(ax25frame.from_call.call_str or '').upper()
+                if call and call in self._own_calls_for_quiet():
+                    return
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('port_quiet', getattr(self, 'port_id', None)),
+                          f"Port {getattr(self, 'port_id', '?')}: channel quiet: own calls not readable "
+                          f"({type(ex).__name__}), frame counts as foreign")
+        self._heard_foreign = time.monotonic()
+
+    def quiet_for(self) -> float:
+        """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of
+        all members). Ports without a shared radio channel (AXIP, Telnet, intern) are always quiet: inf; ports that
+        do not see their channel (TNC2-EMU, mesh) never: 0.0. """
+        if self.port_typ in QUIET_FREE_PORT_TYPES:
+            return float('inf')
+        if self.port_typ in NEVER_QUIET_PORT_TYPES:
+            return 0.0
+        heard = getattr(self, '_heard_foreign', time.monotonic())
+        if getattr(self, 'port_group', None) is not None:
+            for port in list(getattr(self, 'portGroup_ports', {}).values()):
+                heard = max(heard, getattr(port, '_heard_foreign', heard))
+        return max(0.0, time.monotonic() - heard)
+
     def _set_rx_digi_TXD(self):
         """ After a frame that waits for our answer (_rx_wants_answer): only the digi waits, on all members """
         self._set_digi_TXD()
@@ -413,6 +468,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if self._rx_pipe_handler(ax25_frame=ax25_frame):
                 # Pipe
                 return True
+            if isUI and self._rx_ui_endpoints(ax25_frame):
+                return True
         return False
 
     def _rx_link_handler(self, ax25_frame):
@@ -454,6 +511,46 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             # return True
         return False
 
+    ##########################################################
+    # UI pipe endpoints (pipe tool S3, ax25_util/pipe_endpoint.UiPipeEndpoint; DEV-Core's PipeManager adds them)
+    def add_ui_endpoint(self, ep) -> bool:
+        """ any thread; one endpoint per address (uid) """
+        with self._ui_ep_lock:
+            if any(old.uid == ep.uid for old in self._ui_endpoints):
+                return False
+            self._ui_endpoints = self._ui_endpoints + (ep,)
+        return True
+
+    def remove_ui_endpoint(self, ep) -> bool:
+        with self._ui_ep_lock:
+            left = tuple(old for old in self._ui_endpoints if old is not ep)
+            done, self._ui_endpoints = len(left) != len(self._ui_endpoints), left
+        close = getattr(ep, 'close', None)
+        if done and close is not None:
+            close()                         # a port round still walking the old tuple leaves it alone
+        return done
+
+    def _rx_ui_endpoints(self, ax25_frame) -> bool:
+        for ep in getattr(self, '_ui_endpoints', ()):
+            try:
+                if ep.matches(ax25_frame):
+                    ep.rx(ax25_frame.payload)
+                    return True
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('ui_ep_rx', self.port_id, getattr(ep, 'uid', '?')),
+                              f"Port {self.port_id}: UI pipe endpoint RX failed: {ex!r}")
+        return False
+
+    def _tx_ui_endpoints(self) -> bool:
+        sent = False
+        for ep in getattr(self, '_ui_endpoints', ()):
+            try:
+                sent = ep.tick(self) or sent
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('ui_ep_tx', self.port_id, getattr(ep, 'uid', '?')),
+                              f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
+        return sent
+
     def _rx_pipe_handler(self, ax25_frame):
         uid = ax25_frame.get_frame_conf().get('uid', '')
         # logger.debug(uid)
@@ -486,6 +583,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _rx_UI_handler(self, ax25_frame):
         # print(f"Port RX UI Handler - aprs_ais: {self.aprs_stat.aprs_ais}")
         ax25_frame_conf = ax25_frame.get_frame_conf()
+        # PRIO 76: PRP datagram over UI (off from the factory: returns at once, no hub is created)
+        from prp.prp_ui.service import ui_rx
+        if ui_rx(self._popt_handler, self.port_id, ax25_frame_conf):
+            return False
         if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (TNN l3misc.c L2CIP / L2CARP)
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
@@ -526,10 +627,35 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _rx_conn_handler(self, ax25_frame):
         uid = str(ax25_frame.addr_uid)
-        if uid in self.connections.keys():
-            self.connections[uid].handle_rx(ax25_frame=ax25_frame)
+        conn = self.connections.get(uid)
+        if conn is None:
+            return False
+        if AX25Port._allow_late_check(self, conn, ax25_frame):     # unbound: stand-in ports of tests
             return True
-        return False
+        conn.handle_rx(ax25_frame=ax25_frame)
+        return True
+
+    def _allow_late_check(self, conn, ax25_frame) -> bool:
+        """ SECURITY>AX25-15: a link object made by another first frame (XID, RR, I of no link) was not asked
+        for; its first SABM/SABME asks the allowlist now, as a new connection would. Refused: DM ('reject') or
+        nothing ('ignore'), the object ends (state 0, cleaned up by its cron). True: the frame is handled. """
+        station = getattr(conn, '_allow_station', None)
+        if not isinstance(station, str):
+            return False
+        if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', '') not in ('SABM', 'SABME'):
+            return False
+        conn._allow_station = None
+        verdict = AX25Port._call_allowed(self, ax25_frame, 'sabm', station)
+        if not verdict:
+            return False
+        gui = self._popt_handler.get_gui()
+        if hasattr(gui, 'set_port_block_warning'):
+            gui.set_port_block_warning()
+        if verdict == 'reject':
+            self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+        conn.set_T1(stop=True)
+        conn.change_l3_state(0)
+        return True
 
     def _routing_alias_target(self, ax25_frame) -> str:
         """ Node call if the frame is addressed to the routing alias (any SSID, TNN istome()).
@@ -761,7 +887,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             return True
         if not ax25_frame.digi_check_and_encode(call=via_call, h_bit_enc=True):
             return False
-        if self._routing_call_blocked(ax25_frame, 'Connection', reject=True):
+        if self._routing_call_blocked(ax25_frame, 'Connection', reject=True, station=node_call):
             return True
         uid = str(ax25_frame.addr_uid)
         try:
@@ -805,7 +931,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.send_digi_frame(frame)
         return True
 
-    def _routing_call_blocked(self, ax25_frame, what: str, reject: bool) -> bool:
+    def _routing_call_blocked(self, ax25_frame, what: str, reject: bool, station: str = '') -> bool:
         """ Routing digi and L2 -> NET/ROM bridge (review L9): no station CLI checks the caller there,
         so the port block list (base call) and blocked stations (global block list, user DB) count
         here. True = handled: ignored, or a DM when reject (block state 2 or a blocked station). """
@@ -822,7 +948,19 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                               self._logTag + f' Routing block check failed: {type(ex).__name__} {ex}', exc_info=True)
                 blocked = True          # fail closed: no routing for an unchecked caller
             if not blocked:
-                return False
+                # allowlist per port: digi (routing and L2, SABM/SABME only) and the L2 -> NET/ROM bridge
+                # (a connect on this port, kind 'sabm', station = the node call: a list kept to other
+                # stations does not refuse it, SECURITY>AX25-12 SOLL-1). Digi: dropped either way, no DM
+                kind = 'digi' if what == 'DIGI' else 'sabm'
+                verdict = AX25Port._call_allowed(self, ax25_frame, kind, '' if kind == 'digi' else station)
+                if not verdict:
+                    return False
+                if reject and verdict == 'reject':
+                    self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                gui = self._popt_handler.get_gui()
+                if hasattr(gui, 'set_port_block_warning'):
+                    gui.set_port_block_warning()
+                return True
             state = 2
         if reject and state == 2:
             LOG_BOOK.info(f"*** {what} rejected (Block List)! Port: {self.port_id}, Call: {call}")
@@ -833,6 +971,28 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if hasattr(gui, 'set_port_block_warning'):
             gui.set_port_block_warning()
         return True
+
+    def _call_allowed(self, ax25_frame, kind: str, station: str = '') -> str:
+        """ Allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md; off by default): '' = take it,
+        'reject' = DM, 'ignore' = send nothing (digi: both drop). call_allowed writes the log book line and the
+        security event itself. A security without the API (older core, stand-ins): ''. It must not raise; if it
+        does anyway, or answers something unknown: 'reject' (fail closed, B-0318) with a throttled ERROR """
+        try:
+            check = getattr(get_security(), 'call_allowed', None)
+            if check is None:
+                return ''
+            verdict = check(int(self.port_id), ax25_frame.from_call.call_str, kind=kind, station=station)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('call_allowed', self.port_id, kind),
+                          f"Port {self.port_id}: allowlist check ({kind}) failed, refused: {ex!r}")
+            return 'reject'
+        if not verdict:
+            return ''
+        if verdict not in ('reject', 'ignore'):
+            log_throttled(logger, logging.ERROR, ('call_allowed_value', self.port_id),
+                          f"Port {self.port_id}: allowlist check gave {verdict!r}, refused")
+            return 'reject'
+        return verdict
 
     def _digi_blocked(self, ax25_frame) -> bool:
         """ Block list for the L2 digi, simple and managed (PRIO 38 D3, the check of the routing digi): a
@@ -953,6 +1113,19 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 return True
             uid = str(ax25_frame.addr_uid)
             if uid not in self.connections.keys():
+                # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, connects
+                # (SABM/SABME) of new links only (a running link stays when the list is switched on); log book and
+                # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: S1 answers
+                # or ignores them as before (KOORDINATION B2: a peer sends XID without end - no DM, no event each)
+                verdict = (AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
+                           if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') in ('SABM', 'SABME')
+                           else '')
+                if verdict:
+                    if hasattr(gui, 'set_port_block_warning'):
+                        gui.set_port_block_warning()
+                    if verdict == 'reject':
+                        self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+                    return True
                 if not self._block_incoming_conn:
                     app_binder = None
                     if alias_of and self._is_tnc_station(alias_of):
@@ -988,6 +1161,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     if digi_call:
                         # connect arrived via our node call (FlexNet): replies carry it as repeated
                         self.connections[uid].digi_call = digi_call
+                    if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') not in ('SABM', 'SABME'):
+                        # not asked yet: its first SABM asks (_allow_late_check, SECURITY>AX25-15)
+                        self.connections[uid]._allow_station = alias_of or ax25_frame.to_call.call_str
                     return True
                 elif self._block_incoming_conn == 1:    # Ignore incoming Conn
                     LOG_BOOK.info(
@@ -1158,6 +1334,49 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 logger.debug(self._logTag + f"digi_rows: {e}")
         return rows
 
+    def buffer_stats(self) -> dict:
+        """
+        Read only (DEV-Logs PRIO 65 hourly port dump, TESTBBS>AX25-14 U3): lengths of the port's buffers, summed
+        over its connections. Tk-free, no lock is waited for (len() of the lists as they are), never raises,
+        any thread; no calls or addresses.
+          connections  AX.25 connections of the port
+          tx_raw_bytes data not yet packed into frames   tx_l3_frames  packed, waiting for the window
+          tx_2send     frames for the next send cycle      unack / unack_max  I frames without ack (sum / most
+                                                            on one connection)
+          digi_buf     frames in the digi buffer           digi_links  digi connections (caller + onward)
+          unproto_buf  UI frames waiting to be sent
+        """
+        stats = dict(port_id=getattr(self, 'port_id', None), connections=0, tx_raw_bytes=0, tx_l3_frames=0,
+                     tx_2send=0, unack=0, unack_max=0, digi_buf=0, digi_links=0, unproto_buf=0)
+
+        def _len(obj):
+            try:
+                return len(getattr(obj, '_buffer', obj) or ())
+            except TypeError:
+                return 0
+        try:
+            conns = []
+            for _try in range(3):               # the dict may change under us (other thread): read again
+                try:
+                    conns = list(getattr(self, 'connections', {}).values())
+                    break
+                except RuntimeError:
+                    continue
+            stats['connections'] = len(conns)
+            for conn in conns:
+                unack = _len(getattr(conn, 'tx_buf_unACK', None))
+                stats['unack'] += unack
+                stats['unack_max'] = max(stats['unack_max'], unack)
+                stats['tx_raw_bytes'] += _len(getattr(conn, 'tx_buf_rawData', None))
+                stats['tx_l3_frames'] += _len(getattr(conn, '_tx_buf_l3', None))
+                stats['tx_2send'] += _len(getattr(conn, 'tx_buf_2send', None))
+            stats['digi_buf'] = _len(getattr(self, '_digi_buf', None))
+            stats['digi_links'] = _len(getattr(self, '_digi_connections', None))
+            stats['unproto_buf'] = _len(getattr(self, '_unProto_buf', None))
+        except Exception as e:
+            logger.debug(f"{getattr(self, '_logTag', '')}buffer_stats: {e!r}")
+        return stats
+
     def digi_snapshot(self) -> dict:
         """
         Read only (DEV-GUI system schema, GUI>AX25-1): Tk-free, cheap, never raises, any thread.
@@ -1295,6 +1514,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             ax25frame.decode_ax25frame(buf.raw_data)
         except AX25DecodingERROR as ex:
             self._set_rx_TXD()
+            self._note_heard(None)          # garbage on the channel: it is busy
             # received garbage is not our error: one throttled WARNING per port, full frame at DEBUG
             raw = buf.raw_data or b''
             log_throttled(logger, logging.WARNING, ('ax25_decode', self.port_id),
@@ -1308,7 +1528,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self._set_rx_digi_TXD()
         else:
             self._set_rx_TXD()
+        self._note_heard(ax25frame)
         ax25frame.axip_add          = buf.axip_add
+        self._axip_rx_seen(ax25frame)
         ax25frame_conf              = ax25frame.get_frame_conf()
         ax25frame_conf['port_id']   = int(self.port_id)
         # self._update_routingTab(ax25frame_conf)
@@ -1327,6 +1549,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if own_calls.on:
                 own_calls.rx(ax25frame, self.port_id, self.port_typ)
             self._rx_echo(ax25_frame=ax25frame)
+
+    def _axip_rx_seen(self, ax25frame):
+        """ PRIO 44: AXIP port notes sender call and UDP source address (axip_watch); other ports: nothing """
+        return
 
     def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the
@@ -1487,6 +1713,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         """Pipe-Tool"""
         if self._tx_pipe_buf():
             return True
+        self._tx_ui_endpoints()             # queues UI frames; they go out with the UI buffer below
         """UI Frame Buffer Like Beacons"""
         if self._tx_UI_buf():
             return True
@@ -2358,8 +2585,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             else:
                 errors_in_row = 0
             if errors_in_row >= LOOP_ERROR_MAX and time.monotonic() - first_error >= LOOP_ERROR_WINDOW_S:
-                logger.error(f"Port {self.port_id}: port loop stopped after {errors_in_row} errors in a row, "
-                             f"port closed: {getattr(self, 'loop_last_error', '')}")
+                self._note_loop_failed(errors_in_row)
                 break
             if time.monotonic() > self._TXD:
                 try:
@@ -2405,6 +2631,32 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self.device_error = f"{where}: {detail}"
         self._device_lost = True
 
+    def _note_loop_failed(self, errors: int):
+        """ LOOP_ERROR_MAX unexpected errors in a row (D1; review DEV-Cleanup M2): before, the port stayed off
+            without a state and without a restart. Now it counts as a device loss: device restart with backoff
+            (U2c) when the port has one, else DEVICE_FAILED (port_tasker finally) - never silent """
+        last = getattr(self, 'loop_last_error', '')
+        self.device_error = f"loop: {errors} errors in a row: {last}"
+        self._device_lost = True
+        now = time.monotonic()
+        # failing again soon after a restart: the next backoff starts further on (1-2-5-10-30 s), no fast loop
+        if now - getattr(self, '_loop_fail_t', -LOOP_FAIL_RESET_S) < LOOP_FAIL_RESET_S:
+            self._loop_fail_streak = getattr(self, '_loop_fail_streak', 0) + 1
+        else:
+            self._loop_fail_streak = 0
+        self._loop_fail_t = now
+        self._backoff_start = self._loop_fail_streak
+        if self._reconnect_enabled() and not self._close_requested():
+            # a loop that fails again and again (a bug, not the device): ~every 40 s -> throttled per port; the
+            # '+n suppressed' count still shows how often. The restart lines of _reconnect are DEBUG then
+            self._lost_by_loop = True
+            log_throttled(logger, logging.WARNING, ('port_loop_failed', self.port_id),
+                          f"Port {self.port_id}: port loop stopped after {errors} errors in a row, restarting "
+                          f"the port: {last}", throttle=_LOOP_FAIL_LOG)
+        else:
+            logger.warning(f"Port {self.port_id}: port loop stopped after {errors} errors in a row, port off, "
+                           f"restart needed: {last}")
+
     def _reconnect_enabled(self) -> bool:
         if not self.supports_reconnect or not self._port_cfg.get('parm_dev_reconnect', True):
             return False
@@ -2438,14 +2690,19 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._device_state = DEVICE_RECONNECTING
         self._device_down_t = time.monotonic()
         self.device_retries = 0
+        start = getattr(self, '_backoff_start', 0)     # M2: loop failures again and again -> longer waits
+        self._backoff_start = 0
         self._reconnect_asap = False        # a reconnect_now() from before the loss does not count
         self._group_report_up(False)        # port group snapshot: 'down' at once (not at the first reopen)
         cap = self._backoff_max()
-        logger.warning(f"Port {self.port_id}: device lost ({self.device_error}), restart with backoff up to "
-                       f"{cap:g} s; links stay")
+        by_loop = getattr(self, '_lost_by_loop', False)     # M2: _note_loop_failed logged it (throttled)
+        self._lost_by_loop = False
+        logger.log(logging.DEBUG if by_loop else logging.WARNING,
+                   f"Port {self.port_id}: device lost ({self.device_error}), restart with backoff up to "
+                   f"{cap:g} s; links stay")
         try:
             while True:
-                wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries, len(RECONNECT_BACKOFF_S) - 1)])
+                wait = min(cap, RECONNECT_BACKOFF_S[min(self.device_retries + start, len(RECONNECT_BACKOFF_S) - 1)])
                 self.device_next_try = time.monotonic() + wait
                 if not self._backoff_wait(self.device_next_try):
                     return False
@@ -2456,14 +2713,17 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         raise AX25DeviceERROR('device not running after reopen', self)
                 except Exception as ex:
                     self.device_error = str(ex) or repr(ex)
+                    # every 30 s for hours: the first failure at once, then once an hour (the state change
+                    # lines 'device lost' / 'device back' always come)
                     log_throttled(logger, logging.WARNING, ('dev_reconnect', self.port_id),
-                                  f"Port {self.port_id}: device restart attempt {self.device_retries} failed: "
-                                  f"{self.device_error}")
+                                  f"Port {self.port_id}: device still not reachable ({self.device_retries} "
+                                  f"attempt(s)): {self.device_error}", throttle=_RECONNECT_LOG)
                     continue
                 if self._close_requested():
                     return False
-                logger.info(f"Port {self.port_id}: device back after {time.monotonic() - self._device_down_t:.1f} s, "
-                            f"{self.device_retries} attempt(s)")
+                logger.log(logging.DEBUG if by_loop else logging.INFO,
+                           f"Port {self.port_id}: device back after {time.monotonic() - self._device_down_t:.1f} s, "
+                           f"{self.device_retries} attempt(s)")
                 self._device_lost = False
                 self.device_error = ''
                 self.device_next_try = 0.0
@@ -2496,9 +2756,27 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     port._disco_drain()
                 if getattr(port, '_conn_tasks', None):
                     port._conn_task_drain()
+                port._drop_tx_backlog()
             except Exception as ex:
                 # logged (throttled, counted like a loop error); the backoff goes on
                 self._loop_error('backoff', ex)
+
+    def _drop_tx_backlog(self):
+        """ U2c B1: no device (backoff, also for days when the TNC/modem does not come): beacons/UI, digi and
+            RX-Echo frames are lost like on air instead of piling up (tx_out drops them the same way); the
+            link buffers of the connections are L2's (window, N2) """
+        dropped = 0
+        for buf in (getattr(self, '_unProto_buf', None), getattr(self, '_digi_buf', None)):
+            if buf is not None and not buf.is_empty:
+                dropped += len(buf.buffer_read_all())
+        echo = getattr(getattr(self._popt_handler, 'port_manager', None), 'rx_echo', {}).get(self.port_id)
+        if echo is not None and echo.tx_buff:
+            dropped += len(echo.tx_buff)
+            echo.tx_buff = []
+        if dropped:
+            log_throttled(logger, logging.DEBUG, ('dev_reconnect_backlog', self.port_id),
+                          f"Port {self.port_id}: device restarting, {dropped} queued TX frame(s) dropped")
+        return dropped
 
     def _device_reopen(self):
         """ Driver hook (supports_reconnect): close the old handle, open the device again (init()).

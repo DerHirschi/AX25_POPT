@@ -102,11 +102,14 @@ class TestLogCfg(unittest.TestCase):
 
     def test_defaults(self):
         self.assertEqual(lc.getNew_logging_cfg(), {'retention_days': 30, 'max_mb': 20, 'files': 5, 'cmd_log': True,
-                                                   'ft_log': False})
+                                                   'ft_log': False, 'dump_on': False, 'dump_min': 60})
 
     def test_normalize_clamps_and_repairs(self):
-        cfg = lc.normalize_logging_cfg({'retention_days': 0, 'max_mb': 'x', 'files': 999})
-        self.assertEqual(cfg, {'retention_days': 1, 'max_mb': 20, 'files': 50, 'cmd_log': True, 'ft_log': False})
+        cfg = lc.normalize_logging_cfg({'retention_days': 0, 'max_mb': 'x', 'files': 999, 'dump_min': 99999})
+        self.assertEqual(cfg, {'retention_days': 1, 'max_mb': 20, 'files': 50, 'cmd_log': True, 'ft_log': False,
+                               'dump_on': False, 'dump_min': 1440})
+        self.assertFalse(lc.normalize_logging_cfg({'dump_on': 'yes'})['dump_on'])
+        self.assertTrue(lc.normalize_logging_cfg({'dump_on': True})['dump_on'])
         self.assertFalse(lc.normalize_logging_cfg({'cmd_log': False})['cmd_log'])
         self.assertTrue(lc.normalize_logging_cfg({'cmd_log': 'no'})['cmd_log'])
         self.assertTrue(lc.normalize_logging_cfg({'ft_log': True})['ft_log'])
@@ -120,7 +123,8 @@ class TestLogCfg(unittest.TestCase):
 
     def test_popt_cfg_has_log_cfg(self):
         from cfg.popt_config import POPT_CFG
-        self.assertEqual(set(POPT_CFG.get_logging_cfg()), {'retention_days', 'max_mb', 'files', 'cmd_log', 'ft_log'})
+        self.assertEqual(set(POPT_CFG.get_logging_cfg()), {'retention_days', 'max_mb', 'files', 'cmd_log', 'ft_log',
+                                                                'dump_on', 'dump_min'})
 
 
 class TestPruneOldLogs(unittest.TestCase):

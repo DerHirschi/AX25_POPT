@@ -69,6 +69,8 @@ class BbsApi:
                                            approve=cfg.get('reg_approve', True))
         self.accounts = accounts
         self.converse = False                           # set by web/service.py when the converse is installed
+        self.aprs_map = False                           # set by web/service.py when the APRS map is installed
+        self.mail_api = None                            # web/api_mail.MailApi, set by web/service.py
         listener.account_check = self._account_ok       # blocked/switched off -> sessions end (W-N5)
         app = listener.app
         app.route('POST', '/api/login', self.login)
@@ -109,7 +111,16 @@ class BbsApi:
         state = sess.data.get('state', STATE_LIMITED)
         # converse tab only with the switch on and a full account (PRIO 42; limited never, no read-only mode)
         return json_response({'user': sess.user, 'state': state,
-                              'converse': bool(self.converse) and state == STATE_FULL})
+                              'converse': bool(self.converse) and state == STATE_FULL,
+                              'aprs_map': bool(self.aprs_map),     # PRIO 66: read-only accounts too
+                              'mail': self._mail_flags(state)})
+
+    def _mail_flags(self, state) -> dict:
+        """ What the page offers (the server checks again on every write): webmail stages 2/3. """
+        full = state == STATE_FULL and self.mail_api is not None
+        sw = self.mail_api.switches() if full else {}
+        return {'manage': full, 'send': full and sw.get('send', False),
+                'send_bulletins': full and sw.get('send_bulletins', False)}
 
 
     # ------------------------------------------------------------------ account (W2)
@@ -172,6 +183,8 @@ class BbsApi:
             'subject': decode_line(item.get('subject'), enc, 100),
             'time': decode_line(item.get('time'), enc, 30),
         }
+        if 'bid' in item:                               # webmail stage 1: shown in the reading pane
+            ret['bid'] = decode_line(item.get('bid'), enc, 12)
         for key in ('size', 'new', 'state'):
             if key in item:
                 ret[key] = item[key]

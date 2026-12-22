@@ -66,12 +66,12 @@ class KISSSerial(DeviceReopenMixin, _KissStreamRx, AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            self._start_failed()
-            log_device_fail(self)
+            if not self._start_failed():        # U2c: no ERROR when the port goes on trying
+                log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
-            logger.info(self._logTag + "KISS Serial INIT")
+            self._init_log(self._logTag + "KISS Serial INIT")
             require_serial(self._logTag)
             try:
 
@@ -278,12 +278,12 @@ class KissTCP(DeviceReopenMixin, _KissStreamRx, AX25Port):
         try:
             self.init()
         except AX25DeviceFAIL:
-            self._start_failed()
-            log_device_fail(self)
+            if not self._start_failed():        # U2c: no ERROR when the port goes on trying
+                log_device_fail(self)
 
     def init(self):
         if self._loop_is_running:
-            logger.info(f'Port {self.port_id}: KISS TCP INIT')
+            self._init_log(f'Port {self.port_id}: KISS TCP INIT')
             self._reset_kiss_rx()       # new connection: no rest of the old stream
             sock_timeout = 0.2
             self.device = socket.socket(family=socket.AF_INET, type=socket.SOCK_STREAM)

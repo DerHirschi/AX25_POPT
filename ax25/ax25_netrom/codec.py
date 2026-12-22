@@ -390,7 +390,7 @@ def decode_RIP(rip_payload: bytes, start_index: int = 0) -> dict:
         option_type = int(payload[index + 1])
         data = payload[index + 2:index + length]
         if option_type == INP_OPT_ALIAS:
-            rip['alias'] = ''.join(chr(c) for c in data if 32 <= c < 128)[:6]
+            rip['alias'] = ''.join(chr(c) for c in data if 32 <= c < 127)[:6]     # no control chars, no DEL
         elif option_type == INP_OPT_IP and len(data) == 5:
             rip['ip'] = '.'.join(str(item) for item in data[:4]) + f'/{data[4]}'
         else:

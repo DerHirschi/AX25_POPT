@@ -20,6 +20,8 @@ import time
 from cfg.logger_config import logger
 from core.security.bans import norm_ip, norm_target
 from core.security.config import normalize_security_cfg, validate_security_cfg, parse_net
+from core.security import port_allow as _port_allow
+from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry, NO_ALLOW_TYPES
 from core.security.rules import RULE_DEFS, MODES, rule_keys
 
 REFRESH_SEC = 600
@@ -158,6 +160,102 @@ class SecurityAdmin:
             ent['nets'] = [n if isinstance(n, dict) else {'net': n, 'note': ''} for n in nets]
         cfg['whitelist'][service] = ent
         return self.set_cfg(cfg, save=save, who=who, action='sec_whitelist', svc=service)
+
+    def port_allow_set(self, port_id, save: bool = True, who: str = '', **fields) -> list:
+        """ R39: settings of the allow list of one port (on, action, calls, stations, digi, netrom; each optional).
+            Returns errors [(path, msg)]; nothing changes if there are any. """
+        cfg = self.get_cfg()
+        key = str(port_id)
+        ent = dict(cfg['port_allow'].get(key) or getNew_port_allow_entry())
+        unknown = set(fields) - set(ent)
+        if unknown:
+            return [(f'port_allow.{key}', f'unknown settings {sorted(unknown)}')]
+        if fields.get('on') is True:
+            # a Telnet port has its own login and never asks the list, a port id without a port has nothing to
+            # protect: switching it on there would only show a protection that is not there (TestBBS point 8)
+            try:
+                typ = _port_allow.port_type(port_id)
+            except Exception as ex:
+                logger.error(f'Security: allow list port {key}: port type not readable ({ex!r}), not switched on')
+                return [(f'port_allow.{key}', 'port type not readable')]
+            if not typ:
+                # like BPQ (VALIDCALLS belongs to a port block): no list that protects nothing (TestBBS r39b)
+                return [(f'port_allow.{key}', 'no such port')]
+            if typ in NO_ALLOW_TYPES:
+                return [(f'port_allow.{key}', f'no allow list on a {typ} port (own login)')]
+        ent.update(fields)
+        cfg['port_allow'][key] = ent
+        return self.set_cfg(cfg, save=save, who=who, action='sec_port_allow', port=key)
+
+    def port_allow_add(self, port_id, call, save: bool = True, who: str = '') -> list:
+        problem = entry_problem(call)
+        if problem:
+            return [('call', problem)]
+        ent = self.get_cfg()['port_allow'].get(str(port_id)) or getNew_port_allow_entry()
+        entry = norm_entry(call)
+        if entry in ent['calls']:
+            return []
+        return self.port_allow_set(port_id, save=save, who=who, calls=ent['calls'] + [entry])
+
+    def port_allow_remove(self, port_id, call, save: bool = True, who: str = '') -> bool:
+        ent = self.get_cfg()['port_allow'].get(str(port_id))
+        entry = norm_entry(call)
+        if not ent or entry not in ent['calls']:
+            return False
+        return not self.port_allow_set(port_id, save=save, who=who,
+                                       calls=[c for c in ent['calls'] if c != entry])
+
+    def own_call_known(self, call, path: str = '', hours: float = 0, note: str = '', save: bool = True,
+                       who: str = '') -> list:
+        """ O2 one-click 'known device' (A8): call [+ path, '' = every path] [for hours, 0 = for good]. The open
+            own call notices it covers are done. Returns errors [(path, msg)]. """
+        from core.security.own_calls import split_call, call_str, KNOWN_MAX
+        parsed = split_call(call)
+        if parsed is None:
+            return [('call', 'not a call')]
+        call = call_str(*parsed)
+        path = str(path or '')[:80]
+        try:
+            hours = float(hours or 0)
+        except (TypeError, ValueError):
+            return [('hours', 'not a number')]
+        if hours < 0:
+            return [('hours', 'negative')]
+        cfg = self.get_cfg()
+        guard = dict(cfg['own_call_guard'])
+        known = [k for k in guard.get('known', []) if not (k['call'] == call and k['path'] == path)]
+        if len(known) >= KNOWN_MAX:
+            return [('known', f'at most {KNOWN_MAX} entries')]
+        until = self._engine._clock() + hours * 3600 if hours else 0.0
+        known.append({'call': call, 'path': path, 'until': until, 'note': str(note or '')[:80]})
+        guard['known'] = known
+        cfg['own_call_guard'] = guard
+        errors = self.set_cfg(cfg, save=save, who=who, action='sec_own_call_known', own_call=call, path=path or '*',
+                              hours=hours)
+        if not errors:
+            prefix = f'own_call|{call}|' + (path if path else '')
+            ids = [n['id'] for n in self._engine.notices.list(states=('open', 'seen'), limit=500)
+                   if n.get('area') == 'own_call' and (n.get('key') == prefix if path else
+                                                       str(n.get('key', '')).startswith(prefix))]
+            if ids:
+                self._engine.notices.set_state(ids, 'done', who=who)
+        return errors
+
+    def own_call_known_remove(self, call, path: str = '', save: bool = True, who: str = '') -> bool:
+        from core.security.own_calls import split_call, call_str
+        parsed = split_call(call)
+        if parsed is None:
+            return False
+        call, path = call_str(*parsed), str(path or '')[:80]
+        cfg = self.get_cfg()
+        guard = dict(cfg['own_call_guard'])
+        known = [k for k in guard.get('known', []) if not (k['call'] == call and k['path'] == path)]
+        if len(known) == len(guard.get('known', [])):
+            return False
+        guard['known'] = known
+        cfg['own_call_guard'] = guard
+        return not self.set_cfg(cfg, save=save, who=who, action='sec_own_call_known_del', own_call=call,
+                                path=path or '*')
 
     def _save_async(self):
         if self._cfg_save is None:

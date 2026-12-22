@@ -118,7 +118,11 @@ class CliCmdAlias(CliModulBase):
             except ValueError:
                 return '\r # ALIAS + <alias> <command> / ALIAS - <alias>\r'
             self._save(setter, new)
-            return f'\r # {alias} = {new[typ][alias]}\r'
+            out = f'\r # {alias} = {new[typ][alias]}\r'
+            replaced = cli_alias.abbreviated_by(alias, commands)
+            if replaced:            # N99: the exact word now runs the alias, not the command
+                out += f" # Warning: {alias} no longer abbreviates {' '.join(replaced)}\r"
+            return out
         except Exception as ex:
             logger.error(f'CLI ALIAS: config change failed: {ex!r}', exc_info=True)
             return '\r # Alias config not available\r'

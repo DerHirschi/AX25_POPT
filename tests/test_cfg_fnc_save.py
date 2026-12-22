@@ -130,8 +130,10 @@ class UserDBFileTest(TmpDataDirMixin, unittest.TestCase):
         ent.Name = 'Name'
         ent.last_conn = '01/02/26 10:11:12'      # already a string: save_data leaves it as it is
         db = {'TEST1': ent}
-        expected = json.dumps(cleanup_obj_dict(copy.deepcopy(db)))
         with patch.object(USER_DB, 'db', db):
+            USER_DB.save_data()     # model v2 (A3 S0): the first save records source/time of the public fields
+            expected = json.dumps(cleanup_obj_dict(copy.deepcopy(db)))
+            self.assertIn('name', ent.meta)
             USER_DB.save_data()
         with open('data/UserDB.json') as file:
             self.assertEqual(file.read(), expected)

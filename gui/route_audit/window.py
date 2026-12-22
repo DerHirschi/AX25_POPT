@@ -1,0 +1,493 @@
+"""
+    PoPT - route audit window (PRIO 73 R1, planung/ROUTEN_AUDIT/PLAN.md §4).
+
+    Period bar with port/search filter and CSV export, navigation (overview + one entry per route provider
+    of the statistics hub), tiles, route table, chain of the chosen route and its connects. Built from the
+    statistics window's parts (KpiTiles, SortableTree). Data only through hub.cached() in the hub thread;
+    the callbacks put the results into a queue that the window empties in the Tk thread (after()).
+    The window shows and compares, it changes nothing. Sub tabs per provider table: 'routes' plus each further
+    table of the provider (R3); the neighbour table of the live findings (core/statistics/route_findings: dead,
+    flapping, echo) gets a finding column and the tiles count dead/flap/echo neighbours and routes with
+    unknown hops (display only, N107 open).
+"""
+import logging
+import queue
+import threading
+import tkinter as tk
+from datetime import datetime
+from tkinter import filedialog, ttk
+
+from cfg.log_helpers import Throttle, log_throttled
+from cfg.logger_config import logger
+from core.statistics import csv_export
+from core.statistics import route_findings as rf
+from core.statistics.provider import ROUTE_COLUMNS
+from core.statistics.types import Kpi, Table
+from gui.guiToplevelBase import PoPTToplevel
+from gui.plots.statistic.panels import KpiTiles
+from gui.plots.statistic.window import get_hub
+from gui.route_audit.model import (OVERVIEW, PERIODS, ROUTES_TAB, RouteAuditModel, export_neighbour_rows,
+                                   export_rows, hops_states, neighbour_view, path_text, route_hops)
+from gui.routing.common import SortableTree, palette
+
+POLL_MS = 100
+REFRESH_MS = 60000
+REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
+TIME_FMT = '%d.%m.%Y %H:%M'
+COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
+EXPORT_HEADS = ('ra_c_target', 'ra_c_path', 'ra_c_port', 'ra_c_last', 'ra_c_heard', 'ra_c_connects', 'ra_c_ok',
+                'ra_c_quality', 'ra_c_hops')
+# neighbour table of the live findings: (column, title key, width, anchor)
+NBR_COLS = (('nbr', 'ra_lb_c_nbr', 90, tk.W), ('finding', 'ra_lb_c_finding', 150, tk.W),
+            ('port', 'ra_c_port', 80, tk.W),
+            ('tries', 'ra_lb_c_tries', 60, tk.E), ('tries_failed', 'ra_lb_c_failed', 70, tk.E),
+            ('ups', 'ra_lb_c_ups', 45, tk.E), ('downs', 'ra_lb_c_downs', 45, tk.E),
+            ('flaps', 'ra_lb_c_flaps', 50, tk.E), ('echo', 'ra_lb_c_echo', 55, tk.E),
+            ('pingpong', 'ra_lb_c_pingpong', 70, tk.E), ('p11', 'ra_lb_c_p11', 45, tk.E),
+            ('last', 'ra_c_last', 115, tk.W))
+FINDING_TAG = {'dead': 'down', 'dead_maybe': 'wait', 'flap': 'wait', 'echo': 'wait'}
+LOCAL_KPIS = (('dead', 'ra_k_lb_dead'), ('flap', 'ra_k_lb_flap'), ('echo', 'ra_k_lb_echo'),
+              ('hops_unknown', 'ra_k_lb_hops'))
+
+
+def _time(ts) -> str:
+    return datetime.fromtimestamp(ts).strftime(TIME_FMT) if ts else '–'
+
+
+class RouteAuditWindow(PoPTToplevel):
+    def __init__(self, root_win, hub=None, manager_attr: str = ''):
+        self._hub = hub if hub is not None else get_hub(root_win)
+        super().__init__(root_win, size=(1100, 720), manager_attr=manager_attr)
+        self.title(self._getTabStr('ra_win_title'))
+        self._gen = 0
+        self._pending = 0
+        self._inbox = queue.SimpleQueue()
+        self._after_ids = []
+        self._poll_id = None
+        self._traces = []                   # (variable, trace id), removed in destroy_win
+        self._kpis = {}                     # provider id -> [Kpi]
+        self._rows = []                     # route table rows of the open area
+        self._tables = {}                   # table id -> Table of the open area (sub tabs, findings)
+        self._other_rows = []               # rows of the sub tab shown (export)
+        self._other_id = ''                 # table id the sub tab tree is built for
+        self.model = RouteAuditModel(self._hub) if self._hub is not None else None
+        self._build()
+        if self.model is None:
+            self._status.configure(text=self._getTabStr('ra_not_available'))
+            return
+        self.model.subscribe(self._model_changed)
+        self._fill_nav()
+        self._reload()
+        self._schedule_refresh()
+        self._poll()
+
+    # ================================================================ layout
+    def _build(self):
+        s = self._getTabStr
+        root = self.content = ttk.Frame(self)
+        root.pack(fill=tk.BOTH, expand=True)
+        bar = ttk.Frame(root)
+        bar.pack(fill=tk.X, padx=4, pady=4)
+        self._period_btn = {}
+        for name in PERIODS:
+            btn = ttk.Button(bar, text=s(f'stat_win_p_{name}'), width=5, command=lambda n=name: self._set_period(n))
+            btn.pack(side=tk.LEFT)
+            self._period_btn[name] = btn
+        self._range_lbl = ttk.Label(bar, text='', width=34, anchor=tk.CENTER)
+        self._range_lbl.pack(side=tk.LEFT, padx=4)
+        ttk.Button(bar, text=s('stat_win_reload'), command=self._reload).pack(side=tk.LEFT)
+        ttk.Label(bar, text=s('ra_port')).pack(side=tk.LEFT, padx=(12, 2))
+        self._port_var = tk.StringVar(bar)
+        ttk.Entry(bar, textvariable=self._port_var, width=8).pack(side=tk.LEFT)
+        ttk.Label(bar, text=s('stat_audit_search')).pack(side=tk.LEFT, padx=(8, 2))
+        self._search_var = tk.StringVar(bar)
+        ttk.Entry(bar, textvariable=self._search_var, width=14).pack(side=tk.LEFT)
+        for var in (self._port_var, self._search_var):      # removed in destroy_win (B-0369)
+            self._traces.append((var, var.trace_add('write', lambda *_a: self._filter_changed())))
+        self._calls_var = tk.BooleanVar(bar, value=False)
+        ttk.Button(bar, text=s('stat_audit_export'), command=self._export).pack(side=tk.RIGHT)
+        ttk.Checkbutton(bar, text=s('ra_export_calls'), variable=self._calls_var).pack(side=tk.RIGHT, padx=4)
+
+        pane = ttk.PanedWindow(root, orient=tk.HORIZONTAL)
+        pane.pack(fill=tk.BOTH, expand=True, padx=4)
+        nav_frame = ttk.Frame(pane)
+        self._nav = ttk.Treeview(nav_frame, show='tree', selectmode='browse')
+        self._nav.pack(fill=tk.BOTH, expand=True)
+        self._nav.bind('<<TreeviewSelect>>', self._nav_selected)
+        self._nav.tag_configure('off', foreground=palette(self).get('off') or 'grey')
+        pane.add(nav_frame, weight=1)
+        body = ttk.Frame(pane)
+        pane.add(body, weight=6)
+
+        self._tiles = KpiTiles(body, s)
+        self._tiles.pack(fill=tk.X)
+        self._tab_bar = ttk.Frame(body)
+        self._tab_bar.pack(fill=tk.X, pady=(4, 0))
+        self._tab_var = tk.StringVar(self._tab_bar, value=ROUTES_TAB)
+        self._routes_box = ttk.Frame(body)
+        self._routes_box.pack(fill=tk.BOTH, expand=True)
+        cols = [('target', s('ra_c_target'), 110), ('path', s('ra_c_path'), 230), ('port', s('ra_c_port'), 90),
+                ('last', s('ra_c_last'), 115), ('heard', s('ra_c_heard'), 115),
+                ('connects', s('ra_c_connects'), 70, tk.E), ('ok', s('ra_c_ok'), 50, tk.E),
+                ('quality', s('ra_c_quality') + ' %', 70, tk.E), ('hops', s('ra_c_hops'), 50, tk.E)]
+        self._table = SortableTree(self._routes_box, cols, height=12, translate=False)
+        self._table.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self._table.row_menu([('copy_rows', 'rm_copy_rows')])
+        self._table.tree.bind('<<TreeviewSelect>>', self._route_selected, add='+')
+        self._chain = ttk.Frame(self._routes_box)
+        self._chain.pack(fill=tk.X, pady=4)
+        self._detail = SortableTree(self._routes_box, [('time', s('stat_win_ev_time'), 130),
+                                                       ('text', s('stat_win_ev_text'), 400)],
+                                    height=6, translate=False)
+        self._detail.pack(fill=tk.BOTH, expand=False)
+        self._other_box = ttk.Frame(body)               # packed instead of _routes_box on another sub tab
+        self._note = ttk.Label(self._other_box, text='', anchor=tk.W, justify=tk.LEFT)
+        self._note.pack(fill=tk.X, pady=(4, 0))
+        self._other = None                              # SortableTree, built per table
+        self._status = ttk.Label(root, text='', anchor=tk.W)
+        self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
+
+    def _fill_nav(self):
+        s = self._getTabStr
+        for iid in self._nav.get_children(''):
+            self._nav.delete(iid)
+        self._reasons = {}
+        for area in self.model.nav():
+            tags = () if area['available'] else ('off',)
+            self._nav.insert('', tk.END, iid=area['id'], text=s(area['title_key']), tags=tags)
+            if not area['available']:
+                self._reasons[area['id']] = area['reason']
+        self._area_titles = {a['id']: s(a['title_key']) for a in self.model.nav()}
+        self._nav.selection_set(OVERVIEW)
+
+    # ================================================================ events of the controls
+    def _call(self, fnc, *args):
+        try:
+            fnc(*args)
+        except ValueError as ex:
+            logger.warning(f'Route audit: {ex}')
+
+    def _set_period(self, name):
+        if self.model is not None:
+            self._call(self.model.set_period, name)
+
+    def _filter_changed(self):
+        if self.model is not None:
+            self.model.set_filter(self._port_var.get().strip(), self._search_var.get().strip())
+
+    def _nav_selected(self, _event=None):
+        sel = self._nav.selection()
+        if not sel or self.model is None:
+            return
+        if sel[0] in self._reasons:
+            self._status.configure(text=self._getTabStr('ra_not_available') + ' · ' +
+                                   self._getTabStr(self._reasons[sel[0]] or 'stat_not_available'))
+            return
+        self.model.select(sel[0])
+
+    def _route_selected(self, _event=None):
+        sel = self._table.tree.selection()
+        if self.model is None or not sel:
+            return
+        try:
+            row = self._rows[int(sel[0])]
+        except (ValueError, IndexError):
+            return
+        self.model.select_route(row[COL['id']])
+
+    def _model_changed(self, what):
+        if what in ('area', 'range'):
+            self._clear_detail()
+            self._tables = {}
+        if what == 'area':
+            self._fill_tabs()
+        if what in ('area', 'tab'):
+            self._show_tab()
+        self._reload()
+
+    # ================================================================ sub tabs (R3)
+    def _fill_tabs(self):
+        for child in self._tab_bar.winfo_children():
+            child.destroy()
+        tabs = self.model.tabs() if self.model is not None else []
+        self._tab_var.set(self.model.tab if self.model is not None else ROUTES_TAB)
+        if len(tabs) < 2:
+            return
+        for tab_id, key in tabs:
+            ttk.Radiobutton(self._tab_bar, text=self._getTabStr(key), value=tab_id, variable=self._tab_var,
+                            style='Toolbutton', command=lambda t=tab_id: self.model.select_tab(t)
+                            ).pack(side=tk.LEFT, padx=(0, 2))
+
+    def _show_tab(self):
+        on_routes = self.model is None or self.model.tab == ROUTES_TAB
+        if on_routes:
+            self._other_box.pack_forget()
+            self._routes_box.pack(fill=tk.BOTH, expand=True)
+            return
+        self._routes_box.pack_forget()
+        self._other_box.pack(fill=tk.BOTH, expand=True)
+        self._build_other(self.model.tab)
+        self._show_other()
+
+    def _build_other(self, table_id):
+        if self._other is not None and self._other_id == table_id:
+            return
+        s = self._getTabStr
+        if self._other is not None:
+            self._other.destroy()
+        if table_id == rf.NEIGHBOUR_TABLE:
+            cols = [(c, s(k), w, a) for c, k, w, a in NBR_COLS]
+            self._note.configure(text=s('ra_lb_note'))
+        else:
+            tdef = next((t for t in self.model.tables() if t['id'] == table_id), {})
+            cols = [(c['id'], s(c.get('title_key', c['id'])), 110,
+                     tk.E if c.get('unit') in ('count', 'percent') else tk.W) for c in tdef.get('columns', [])]
+            self._note.configure(text='')
+        self._other = SortableTree(self._other_box, cols or [('value', '', 200)], height=14, translate=False)
+        self._other.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self._other.row_menu([('copy_rows', 'rm_copy_rows')])
+        self._other_id = table_id
+
+    # ================================================================ data
+    def _reload(self):
+        if self.model is None:
+            return
+        self._gen += 1
+        gen = self._gen
+        m = self.model
+        self._range_lbl.configure(text=self._getTabStr('stat_win_from_to').format(_time(m.start), _time(m.end)))
+        for name, btn in self._period_btn.items():
+            btn.state(['pressed'] if name == m.period_name else ['!pressed'])
+        requests = m.requests()
+        self._pending = len(requests)
+        self._kpis = {}
+        if m.area == OVERVIEW:
+            self._rows = []
+            self._table.set_rows([])
+        inbox = self._inbox
+        for req in requests:
+            def done(result, req=req):
+                inbox.put((gen, req, result))
+            hit = self._hub.cached(req.kind, req.provider_id, callback=done, **req.args)
+            if hit is not None:
+                self._on_result(gen, req, hit)
+        self._update_status()
+
+    def _poll(self):
+        self._poll_id = None
+        while True:
+            try:
+                gen, req, result = self._inbox.get_nowait()
+            except queue.Empty:
+                break
+            self._on_result(gen, req, result)
+        self._poll_id = self.after(POLL_MS, self._poll)
+
+    def _schedule_refresh(self):
+        def tick():
+            self._after_ids = [a for a in self._after_ids if a != after_id]
+            try:
+                self.model.refresh()
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, ('route-audit-refresh', type(ex).__name__),
+                              f'Route audit: refresh failed: {ex!r}', throttle=REFRESH_LOG)
+            self._schedule_refresh()
+        after_id = self.after(REFRESH_MS, tick)
+        self._after_ids.append(after_id)
+
+    def _on_result(self, gen, req, result):
+        if gen != self._gen or not self.winfo_exists():
+            return
+        self._pending = max(0, self._pending - 1)
+        try:
+            self._show(req, result)
+        except Exception as ex:             # odd data must never break the window
+            logger.warning(f'Route audit: {req.kind} not shown: {ex!r}')
+        self._update_status()
+
+    def _update_status(self):
+        s = self._getTabStr
+        self._status.configure(text=s('stat_win_loading') if self._pending else
+                               s('ra_status').format(len(self._rows)))
+
+    # ================================================================ drawing
+    def _show(self, req, result):
+        if req.kind == 'kpis':
+            self._kpis[req.provider_id] = list(result or [])        # [(provider id, Kpi)]
+            self._show_tiles()
+        elif req.kind == 'routes':
+            self._show_routes(result)
+            self._show_tiles()
+        elif req.kind == 'route_detail':
+            self._show_detail(result)
+        elif req.kind == 'table':
+            self._tables[req.args.get('table_id')] = result
+            self._show_tiles()
+            self._show_other()
+
+    def _show_tiles(self):
+        tiles = [pair for pairs in self._kpis.values() for pair in pairs]
+        m = self.model
+        known = any(h is not None for h, _a in route_hops(self._rows))
+        if m is not None and m.area != OVERVIEW and (m.has_findings() or known):
+            nbr = getattr(self._tables.get(rf.NEIGHBOUR_TABLE), 'rows', None) or []
+            counts = rf.summary(nbr, hops_states(self._rows), m.hours())
+            for key, title in LOCAL_KPIS:
+                if key != 'hops_unknown' and not m.has_findings():
+                    continue
+                tiles.append((m.area, Kpi(f'lb_{key}', title, counts[key],
+                                          severity='warn' if counts[key] else 'ok', public=False)))
+        self._tiles.set_data(tiles, None, self._area_titles)
+
+    def _show_other(self):
+        m = self.model
+        if m is None or m.tab == ROUTES_TAB or self._other is None:
+            return
+        table = self._tables.get(m.tab)
+        raw = list(getattr(table, 'rows', None) or [])
+        s = self._getTabStr
+        rows = []
+        if m.tab == rf.NEIGHBOUR_TABLE:
+            view = neighbour_view(raw, m.hours())
+            self._other_rows = view
+            for idx, (row, found) in enumerate(view):
+                text = ', '.join(s(f'ra_lb_f_{f}') for f in found) or '–'
+                cells = []
+                for col, _k, _w, _a in NBR_COLS:
+                    if col == 'finding':
+                        cells.append(text)
+                    elif col == 'last':
+                        cells.append(_time(row.get('last')))
+                    else:
+                        value = row.get(col)
+                        cells.append('–' if value is None else value)
+                rows.append((idx, cells, (FINDING_TAG[found[0]],) if found else ()))
+        else:
+            self._other_rows = raw
+            tdef = next((t for t in m.tables() if t['id'] == m.tab), {})
+            units = [c.get('unit', '') for c in tdef.get('columns', [])]
+            for idx, row in enumerate(raw):
+                cells = []
+                for col, value in enumerate(row):
+                    unit = units[col] if col < len(units) else ''
+                    if value is None:
+                        cells.append('–')
+                    elif unit == 'time':
+                        cells.append(_time(value))
+                    elif isinstance(value, (list, tuple)):
+                        cells.append(' > '.join(str(v) for v in value))
+                    elif unit == 'percent' and isinstance(value, (int, float)):
+                        cells.append(f'{value:.0f}')
+                    else:
+                        cells.append(value)
+                rows.append((idx, cells, ()))
+        self._other.set_rows(rows)
+
+    def _show_routes(self, table):
+        s = self._getTabStr
+        self._rows = list(getattr(table, 'rows', None) or [])
+        direct = s('ra_direct')
+        rows = []
+        for idx, (row, (hops, assumed)) in enumerate(zip(self._rows, route_hops(self._rows))):
+            quality = row[COL['quality']]
+            tag = ()
+            if row[COL['connects']] and quality is not None:
+                tag = ('down',) if quality < 30 else (('wait',) if quality < 70 else ())
+            rows.append((idx, [row[COL['target']], path_text(row[COL['path']], direct), row[COL['port']],
+                               _time(row[COL['last']]), _time(row[COL['heard']]),
+                               '–' if row[COL['connects']] is None else row[COL['connects']],
+                               '–' if row[COL['ok']] is None else row[COL['ok']],
+                               '–' if quality is None else f'{quality:.0f}',
+                               rf.hops_text(hops, assumed=assumed)], tag))
+        self._table.set_rows(rows)
+
+    def _clear_detail(self):
+        for child in self._chain.winfo_children():
+            child.destroy()
+        self._detail.set_rows([])
+
+    def _show_detail(self, detail):
+        self._clear_detail()
+        if not detail:
+            return
+        s = self._getTabStr
+        chain = list(detail.get('chain') or [])
+        for idx, hop in enumerate(chain):
+            if idx:
+                ttk.Label(self._chain, text=' ─ ').pack(side=tk.LEFT)
+            text = s('ra_me') if hop == '*' else hop
+            ttk.Label(self._chain, text=text, relief=tk.RIDGE, padding=(6, 2)).pack(side=tk.LEFT)
+        state = next((st for row, st in zip(self._rows, hops_states(self._rows))
+                      if row[COL['id']] == self.model.route_id), '')
+        if state:
+            ttk.Label(self._chain, text=s(f'ra_lb_hops_{state}'), anchor=tk.W).pack(side=tk.LEFT, padx=(12, 0))
+        rows = []
+        for idx, (when, key, params) in enumerate(reversed(detail.get('rows') or [])):
+            params = dict(params or {})
+            if 'state' in params:
+                params['state'] = s(params['state'])
+            try:
+                text = s(key).format(**params)
+            except (KeyError, IndexError, ValueError):
+                text = s(key)
+            if isinstance(params.get('more'), int) and params['more'] > 0:     # NET/ROM: changes in between
+                text += ' ' + s('ra_d_nr_more').format(more=params['more'])
+            rows.append((idx, [_time(when), text], ()))
+        self._detail.set_rows(rows)
+
+    # ================================================================ export
+    def _export(self):
+        """ the route table as CSV (calls only with the tick, hosts never in plain text); own thread """
+        s = self._getTabStr
+
+        def stamp(ts):
+            return datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S') if ts else ''
+        if self.model is not None and self.model.tab == rf.NEIGHBOUR_TABLE:
+            data = Table(rf.NEIGHBOUR_TABLE, export_neighbour_rows(
+                self._other_rows, self._calls_var.get(), lambda f: s(f'ra_lb_f_{f}')))
+            for row in data.rows:
+                row[-1] = stamp(row[-1])
+            name, heads = 'popt_route_neighbours.csv', [k for _c, k, _w, _a in NBR_COLS]
+        elif self.model is not None and self.model.tab != ROUTES_TAB:
+            return                          # other provider tables: no export yet (calls not known to mask)
+        else:
+            data = Table('routes', export_rows(self._rows, self._calls_var.get(), s('ra_direct')))
+            for row in data.rows:
+                row[3], row[4] = stamp(row[3]), stamp(row[4])
+            name, heads = 'popt_routes.csv', EXPORT_HEADS
+        path = filedialog.asksaveasfilename(parent=self, defaultextension='.csv', initialfile=name,
+                                            filetypes=[('CSV', '*.csv')])
+        if not path:
+            return
+        labels = {'__columns__': [s(c) for c in heads]}
+
+        def job():
+            try:
+                with open(path, 'w', newline='', encoding='utf-8') as file:
+                    csv_export.write(file, data, labels=labels)
+            except Exception as ex:   # noqa: BLE001 - report, the window stays usable
+                logger.error(f'Route audit: CSV export failed: {ex!r}')
+        threading.Thread(target=job, name='RouteAuditCSV', daemon=True).start()
+
+    # ================================================================ close
+    def destroy_win(self):
+        for after_id in self._after_ids:
+            try:
+                self.after_cancel(after_id)
+            except tk.TclError:   # window or binding already gone on close
+                pass
+        self._after_ids = []
+        if self._poll_id is not None:
+            try:
+                self.after_cancel(self._poll_id)
+            except tk.TclError:   # window or binding already gone on close
+                pass
+            self._poll_id = None
+        self._gen += 1
+        for var, trace_id in self._traces:
+            try:
+                var.trace_remove('write', trace_id)
+            except tk.TclError:   # window or binding already gone on close
+                pass
+        self._traces = []
+        super().destroy_win()

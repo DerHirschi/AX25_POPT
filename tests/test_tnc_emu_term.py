@@ -1,5 +1,6 @@
 """DEV-TNC PRIO 35: TNC terminal window - Tk free model (decoder, history, refused ESC lines, model against a
 real TNC2-EMU port) and the window under xvfb (open, send, close)."""
+import gc
 import socket
 import time
 import tkinter as tk
@@ -176,6 +177,10 @@ class TestWindow(unittest.TestCase):
 
     def tearDown(self):
         self.port.close_device()
+        # free the window's Tk variables here, in the main thread: collected later by the gc in a worker thread of
+        # another test, each Variable.__del__ waits ~1 s for a Tk main loop ('main thread is not in main loop');
+        # test_tnc_term_real_45c.test_shutdown_while_returning then missed its 2 s (R38, Koordination)
+        gc.collect()
         self.tk_root.destroy()
 
     def pump(self, win, cond, limit=2.0):

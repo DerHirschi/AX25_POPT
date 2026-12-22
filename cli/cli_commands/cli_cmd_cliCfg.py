@@ -20,13 +20,13 @@ class CliCmdCliCFG(CliModulBase):
     # ==== Paging (OP)
     def cmd_op(self):
         if not self._parameter:
-            self._user_db_ent.cli_sidestop = 0
+            self._cliMain.set_cli_sidestop(0)
             return self._getTabStr_CLI('box_cmd_op1')
         try:
-            self._user_db_ent.cli_sidestop = int(self._parameter[0])
+            self._cliMain.set_cli_sidestop(int(self._parameter[0]))
         except ValueError:
             return self._getTabStr_CLI('box_cmd_op2')
-        return self._getTabStr_CLI('box_cmd_op3').format(self._user_db_ent.cli_sidestop)
+        return self._getTabStr_CLI('box_cmd_op3').format(self._cliMain.cli_sidestop)
 
     # ==== CLI Language (LANG)
     def cmd_lang(self):
@@ -49,7 +49,7 @@ class CliCmdCliCFG(CliModulBase):
         if not res:
             return f"\r{self._getTabStr_CLI('cli_text_encoding_error_not_found')}\r"
         self._cliMain.set_cli_encoding((res, self._cliMain.cli_encoding[1]))
-        if self._user_db_ent:
+        if self._user_db_ent and not self._cliMain.call_unproven():   # U3: guest: session only
             self._user_db_ent.Encoding = str(res)
         return f"\r{self._getTabStr_CLI('cli_text_encoding_set')} {res}\r"
 
@@ -79,7 +79,7 @@ class CliCmdCliCFG(CliModulBase):
             return self._getTabStr_CLI('box_parameter_error') + '\r'
 
         self._cliMain.set_cli_encoding((encoder_val, self._cliMain.cli_encoding[1]))
-        if self._user_db_ent:
+        if self._user_db_ent and not self._cliMain.call_unproven():   # U3: guest: session only
             self._user_db_ent.Encoding = str(encoder_val)
         return f"\r{self._getTabStr_CLI('cli_text_encoding_set')} {encoder_val}\r"
 

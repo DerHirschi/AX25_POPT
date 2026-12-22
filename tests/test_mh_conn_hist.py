@@ -385,6 +385,46 @@ class TestWriteErrors(_MHCase):
         self.assertEqual(self.rows(), 11)
 
 
+class TestWithoutDatabaseCap(_MHCase):
+    """ soak CORE>STATISTIK-4: without database the history no longer grows without limit """
+    def setUp(self):
+        super().setUp()
+        warned = patch.object(ax25Statistics, '_NODB_CAP_WARNED', [])
+        warned.start()
+        self.addCleanup(warned.stop)
+
+    def test_oldest_dropped_one_warning(self):
+        mh = self.make_mh([ent(m) for m in range(8)], sql=False)
+        mh.conn_hist_nodb_max = 10
+        for m in range(8, 25):
+            mh.add_conn_hist(ent(m))
+        hist = mh.get_conn_hist()
+        self.assertEqual(len(hist), 10)
+        self.assertEqual(hist[0]['time'], T0 + timedelta(minutes=15))
+        self.assertEqual(hist[-1]['time'], T0 + timedelta(minutes=24))
+        _gen, next_seq, rows = mh.get_conn_hist_seq(0)
+        self.assertEqual((next_seq, len(rows)), (25, 10))          # GUI sequence numbers go on
+        self.assertEqual(ax25Statistics.logger.warning.call_count, 1)
+        mh2 = self.make_mh([], sql=False)                           # once per program run, not per object
+        mh2.conn_hist_nodb_max = 1
+        mh2.add_conn_hist(ent(1))
+        mh2.add_conn_hist(ent(2))
+        self.assertEqual(ax25Statistics.logger.warning.call_count, 1)
+
+    def test_default_and_with_database_unchanged(self):
+        self.assertEqual(ax25Statistics.MH.conn_hist_nodb_max, 50000)
+        mh = self.make_mh([ent(m) for m in range(5)], sql=False)
+        for m in range(5, 30):
+            mh.add_conn_hist(ent(m))
+        self.assertEqual(len(mh.get_conn_hist()), 30)               # below the default: all kept
+        mh = self.make_mh([ent(m) for m in range(5)])
+        mh.conn_hist_nodb_max = 3                                   # only without database
+        for m in range(5, 30):
+            mh.add_conn_hist(ent(m))
+        self.assertEqual(len(mh.get_conn_hist()), 30)
+        ax25Statistics.logger.warning.assert_not_called()
+
+
 class TestOddEntries(_MHCase):
     def test_entry_without_readable_time_stays_in_pickle(self):
         odd = dict(ent(minutes=5), time='not a time')

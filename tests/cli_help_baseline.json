@@ -1,6 +1,8 @@
 {
  "BOX": {
   "allowed_full": [
+   "L",
+   "S",
    "QUIT",
    "BYE",
    "CONV",
@@ -61,7 +63,7 @@
    "ALTER",
    "WEBCODE"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r CH         = Send a short message to another channel\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- BBS / mail --\r ALTER      = Own BBS login password (A PW, A LO)\r FWDINFO    = Forward partners of the mail box\r K          = Delete messages\r KM         = Delete your read personal messages\r L<         = List bulletins from a call\r L>         = List messages to a call or board\r L@         = List bulletins to a distribution\r LB         = List all bulletins\r LL         = List the latest messages\r LM         = List your personal messages\r LN         = List your new personal messages\r MR         = Mark your messages as read\r R          = Read a message\r SB         = Send a bulletin\r SP         = Send a personal message\r SR         = Reply to a message\r-- Sysop --\r LOGOUT     = End the sysop login\r SYS        = Sysop login (BayCom procedure)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r CH         = Send a short message to another channel\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: lobby, poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- BBS / mail --\r ALTER      = Own BBS login password (A PW, A LO)\r FWDINFO    = Forward partners of the mail box\r K          = Delete messages\r KM         = Delete your read personal messages\r L          = List the messages since your last L\r L<         = List bulletins from a call\r L>         = List messages to a call or board\r L@         = List bulletins to a distribution\r LB         = List all bulletins\r LL         = List the latest messages\r LM         = List your personal messages\r LN         = List your new personal messages\r MR         = Mark your messages as read\r R          = Read a message\r S          = Send a message (personal or bulletin)\r SB         = Send a bulletin\r SP         = Send a personal message\r SR         = Reply to a message\r-- Sysop --\r LOGOUT     = End the sysop login\r SYS        = Sysop login (BayCom procedure)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -193,7 +195,7 @@
    "KM": "KM",
    "KMX": "\r # The system does not know this command !\r",
    "KX": "\r # The system does not know this command !\r",
-   "L": "\r # The system does not know this command !\r # LCSTATUS LINFO LOC LANG LOGOUT LB LN LM LL L< L> L@ ?\r",
+   "L": "L",
    "L<": "L<",
    "L<X": "\r # The system does not know this command !\r",
    "L>": "L>",
@@ -235,6 +237,7 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
+   "LX": "\r # The system does not know this command !\r",
    "M": "MR",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
@@ -299,7 +302,7 @@
    "RTT": "RTT",
    "RTTX": "\r # The system does not know this command !\r",
    "RX": "\r # The system does not know this command !\r",
-   "S": "\r # The system does not know this command !\r # SYS SP SB SR ?\r",
+   "S": "S",
    "SB": "SB",
    "SBX": "\r # The system does not know this command !\r",
    "SE": "\r # The system does not know this command !\r",
@@ -309,6 +312,7 @@
    "SPX": "\r # The system does not know this command !\r",
    "SR": "SR",
    "SRX": "\r # The system does not know this command !\r",
+   "SX": "\r # The system does not know this command !\r",
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
@@ -481,7 +485,7 @@
    "KM": "KM",
    "KMX": "\r # The system does not know this command !\r",
    "KX": "\r # The system does not know this command !\r",
-   "L": "\r # The system does not know this command !\r # LCSTATUS LINFO LOC LANG LOGOUT LB LN LM LL L< L> L@ ?\r",
+   "L": "L",
    "L<": "L<",
    "L<X": "\r # The system does not know this command !\r",
    "L>": "L>",
@@ -523,6 +527,7 @@
    "LOGOU": "LOGOUT",
    "LOGOUT": "LOGOUT",
    "LOGOUTX": "\r # The system does not know this command !\r",
+   "LX": "\r # The system does not know this command !\r",
    "M": "MR",
    "MH": "\r # The system does not know this command !\r",
    "MHX": "\r # The system does not know this command !\r",
@@ -587,7 +592,7 @@
    "RTT": "RTT",
    "RTTX": "\r # The system does not know this command !\r",
    "RX": "\r # The system does not know this command !\r",
-   "S": "\r # The system does not know this command !\r # SYS SP SB SR ?\r",
+   "S": "S",
    "SB": "SB",
    "SBX": "\r # The system does not know this command !\r",
    "SE": "\r # The system does not know this command !\r",
@@ -597,6 +602,7 @@
    "SPX": "\r # The system does not know this command !\r",
    "SR": "SR",
    "SRX": "\r # The system does not know this command !\r",
+   "SX": "\r # The system does not know this command !\r",
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
@@ -638,7 +644,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE CH CHIST \r # CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP INFO K KM L< \r # L> L@ LANG LB LCSTATUS LINFO LL LM LN LOC LOGOUT MR NAME \r # NEWS OP PATH POKER POPT PRMAIL PSTAT QTH QUIT R RTT SB \r # SP SR SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
+  "shelp": "\r # ? ACHAT ACLEAR ALIAS ALTER AMSGS BELL BWSTAT BYE CH CHIST \r # CONV CSTAT EMAIL ENCODER FWDINFO GAME HELP INFO K KM L \r # L< L> L@ LANG LB LCSTATUS LINFO LL LM LN LOC LOGOUT MR NAME \r # NEWS OP PATH POKER POPT PRMAIL PSTAT QTH QUIT R RTT \r # S SB SP SR SYS UDB UMLAUT USER VERSION WEB WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -971,6 +977,18 @@
     "File transfers (Sysop) [L|I|P|A|W|Q|J|N|H]"
    ],
    [
+    "L",
+    1,
+    false,
+    "Lists own private mail and bulletins since the last L (like FBB)."
+   ],
+   [
+    "S",
+    1,
+    false,
+    "S <to>[@BBS] : Sends a private mail to a call, otherwise a bulletin."
+   ],
+   [
     "LB",
     2,
     false,
@@ -1081,7 +1099,7 @@
    "H",
    "Q"
   ],
-  "help": "\r=== Help ===\r /H          = Show help\r /L          = List available channels\r /Q          = Quit\r /U          = List User in channel\r\r",
+  "help": "\r=== Help ===\r /H          = Show help\r /L          = List the messages since your last L\r /Q          = Quit\r /U          = List User in channel\r\r",
   "resolve_basic": {
    "H": "H",
    "HX": "\r # The system does not know this command !\r",
@@ -2110,9 +2128,11 @@
    "WEBUSER",
    "EXTPROC",
    "TEXT",
+   "TIME",
+   "TALK",
    "TNLOG"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r ECHO       = Echo: send the text back\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r C!         = Connect without MH path lookup\r CH         = Send a short message to another channel\r CONNECT    = Connect to another station\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r MONITOR    = Monitor: watch the traffic of a port\r PORT       = Ports of this station\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r AXIP       = AXIP MH list\r DXLIST     = DX / tracer alarm list\r LMH        = Long MH list with details\r MH         = MH list: stations heard\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r FS         = File area: list and fetch files\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r ATR        = APRS tracer: last results\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- Routing (NET/ROM, FlexNet) --\r DEST       = FlexNet destinations\r L3MHEARD   = Heard NET/ROM nodes (layer 3)\r L4PARMS    = L4 parameters of N- links\r LINKS      = Configured links of this node\r NODES      = NET/ROM nodes known to this node\r PARMS      = Routing parameters\r ROUTES     = Routing links (neighbours)\r ROUTING    = Routing status, circuits and change log (PoPT)\r-- IP --\r ARP        = ARP table (IP address to call)\r IPADDR     = IP address of this node\r IPROUTE    = IP routes of this node\r IPSTAT     = IP statistics\r KERNELIF   = Kernel IP interface (Linux TUN)\r PING       = Ping an IP address over the packet network\r-- Sysop --\r EXTPROC    = External programs (sysop)\r FT         = File transfers (sysop)\r LOGOUT     = End the sysop login\r MESH       = Mesh chat (sysop)\r SEC        = Security system: bans, call blocks, events\r SYS        = Sysop login (BayCom procedure)\r TEXT       = Station text variants (sysop)\r TNLOG      = Telnet access log (sysop)\r WEBUSER    = Web accounts of the BBS web (sysop)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r ECHO       = Echo: send the text back\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r C!         = Connect without MH path lookup\r CH         = Send a short message to another channel\r CONNECT    = Connect to another station\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r MONITOR    = Monitor: watch the traffic of a port\r PORT       = Ports of this station\r TALK       = Send one line to another user of this node\r TIME       = Date and time of this node\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r AXIP       = AXIP MH list\r DXLIST     = DX / tracer alarm list\r LMH        = Long MH list with details\r MH         = MH list: stations heard\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r FS         = File area: list and fetch files\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r ATR        = APRS tracer: last results\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: lobby, poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- Routing (NET/ROM, FlexNet) --\r DEST       = FlexNet destinations\r L3MHEARD   = Heard NET/ROM nodes (layer 3)\r L4PARMS    = L4 parameters of N- links\r LINKS      = Configured links of this node\r NODES      = NET/ROM nodes known to this node\r PARMS      = Routing parameters\r ROUTES     = Routing links (neighbours)\r ROUTING    = Routing status, circuits and change log (PoPT)\r-- IP --\r ARP        = ARP table (IP address to call)\r IPADDR     = IP address of this node\r IPROUTE    = IP routes of this node\r IPSTAT     = IP statistics\r KERNELIF   = Kernel IP interface (Linux TUN)\r PING       = Ping an IP address over the packet network\r-- Sysop --\r EXTPROC    = External programs (sysop)\r FT         = File transfers (sysop)\r LOGOUT     = End the sysop login\r MESH       = Mesh chat (sysop)\r SEC        = Security system: bans, call blocks, events\r SYS        = Sysop login (BayCom procedure)\r TEXT       = Station text variants (sysop)\r TNLOG      = Telnet access log (sysop)\r WEBUSER    = Web accounts of the BBS web (sysop)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -2421,11 +2441,19 @@
    "SY": "SYS",
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
-   "T": "\r # The system does not know this command !\r",
+   "T": "\r # The system does not know this command !\r # TIME TALK ?\r",
+   "TA": "TALK",
+   "TAL": "TALK",
+   "TALK": "TALK",
+   "TALKX": "\r # The system does not know this command !\r",
    "TE": "\r # The system does not know this command !\r",
    "TEX": "\r # The system does not know this command !\r",
    "TEXT": "\r # The system does not know this command !\r",
    "TEXTX": "\r # The system does not know this command !\r",
+   "TI": "TIME",
+   "TIM": "TIME",
+   "TIME": "TIME",
+   "TIMEX": "\r # The system does not know this command !\r",
    "TN": "\r # The system does not know this command !\r",
    "TNL": "\r # The system does not know this command !\r",
    "TNLO": "\r # The system does not know this command !\r",
@@ -2778,10 +2806,18 @@
    "SYS": "SYS",
    "SYSX": "\r # The system does not know this command !\r",
    "T": "TNLOG",
+   "TA": "TALK",
+   "TAL": "TALK",
+   "TALK": "TALK",
+   "TALKX": "\r # The system does not know this command !\r",
    "TE": "TEXT",
    "TEX": "TEXT",
    "TEXT": "TEXT",
    "TEXTX": "\r # The system does not know this command !\r",
+   "TI": "TIME",
+   "TIM": "TIME",
+   "TIME": "TIME",
+   "TIMEX": "\r # The system does not know this command !\r",
    "TN": "TNLOG",
    "TNL": "TNLOG",
    "TNLO": "TNLOG",
@@ -2825,7 +2861,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR ALIAS AMSGS ARP ATR AXIP BELL BWSTAT BYE C! \r # CH CHIST CONNECT CONV CSTAT DEST DXLIST ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME HELP INFO IPADDR IPROUTE IPSTAT \r # KERNELIF L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH \r # LOC LOGOUT MESH MH MONITOR NAME NEWS NODES OP PARMS PATH \r # PING POKER POPT PORT PRMAIL PSTAT QTH QUIT ROUTES ROUTING \r # RTT SEC SYS TEXT TNLOG UDB UMLAUT USER VERSION WEB WEBUSER \r # WX ZIP \r\r",
+  "shelp": "\r # ? ACHAT ACLEAR ALIAS AMSGS ARP ATR AXIP BELL BWSTAT BYE C! \r # CH CHIST CONNECT CONV CSTAT DEST DXLIST ECHO EMAIL ENCODER \r # EXTPROC FS FT GAME HELP INFO IPADDR IPROUTE IPSTAT \r # KERNELIF L3MHEARD L4PARMS LANG LCSTATUS LINFO LINKS LMH \r # LOC LOGOUT MESH MH MONITOR NAME NEWS NODES OP PARMS PATH \r # PING POKER POPT PORT PRMAIL PSTAT QTH QUIT ROUTES ROUTING \r # RTT SEC SYS TALK TEXT TIME TNLOG UDB UMLAUT USER VERSION \r # WEB WEBUSER WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -3282,6 +3318,18 @@
     4,
     false,
     "Station text variants (Sysop) [VAR <name>|AUTO]"
+   ],
+   [
+    "TIME",
+    2,
+    false,
+    "Date and time of this node"
+   ],
+   [
+    "TALK",
+    2,
+    false,
+    "Send one line to another user of this node"
    ]
   ]
  },
@@ -3338,7 +3386,7 @@
    "SEC",
    "MONITOR"
   ],
-  "help": "\r=== Help ===\r-- General --\r //?          = Short help: command names or one line\r //BELL       = Call the sysop\r //BYE        = Bye: disconnect from this station (same as QUIT)\r //ECHO       = Echo: send the text back\r //HELP       = Help: commands and detail pages\r //QUIT       = Quit: disconnect from this station\r-- Node / connect --\r //ALIAS      = Command aliases and local stations\r //C!         = Connect without MH path lookup\r //CH         = Send a short message to another channel\r //CONNECT    = Connect to another station\r //CONV       = Converse: enter the local converse (chat) of this station\r //LCSTATUS   = Connected terminal channels (detailed)\r //MONITOR    = Monitor: watch the traffic of a port\r //PORT       = Ports of this station\r //USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r //AXIP       = AXIP MH list\r //DXLIST     = DX / tracer alarm list\r //LMH        = Long MH list with details\r //MH         = MH list: stations heard\r //PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r //BWSTAT     = Band utilization of the last 10 minutes\r //CHIST      = Connect history of the last 30 days\r //CSTAT      = Connect statistics of the last 7 days\r //PSTAT      = Port statistics (frames, bytes, load)\r //RTT        = Packet round trip time measurement\r-- Info --\r //FS         = File area: list and fetch files\r //INFO       = Info text of this station\r //LINFO      = Long info text of this station\r //NEWS       = News of this station\r //POPT       = PoPT banner\r //VERSION    = PoPT version\r-- User data --\r //EMAIL      = Set or show your e-mail address\r //LOC        = Set or show your QTH locator\r //NAME       = Set or show your name\r //PRMAIL     = Set or show your packet radio mail address\r //QTH        = Set or show your QTH (place)\r //UDB        = User database: entry or search\r //WEB        = Set or show your web page\r //ZIP        = Set or show your ZIP code\r-- APRS --\r //ATR        = APRS tracer: last results\r //WX         = Weather stations (APRS)\r-- CLI settings --\r //ENCODER    = Set the text encoding\r //LANG       = Change the language of the CLI texts\r //UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r //GAME       = Games: poker, chess, checkers, mill, four in a row ...\r //POKER      = Poker (Texas Hold'em) against the computer\r-- Sysop --\r //LOGOUT     = End the sysop login\r //SEC        = Security system: bans, call blocks, events\r //SYS        = Sysop login (BayCom procedure)\r //? <cmd> = one line, //HELP <cmd> = details, //HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r //?          = Short help: command names or one line\r //BELL       = Call the sysop\r //BYE        = Bye: disconnect from this station (same as QUIT)\r //ECHO       = Echo: send the text back\r //HELP       = Help: commands and detail pages\r //QUIT       = Quit: disconnect from this station\r-- Node / connect --\r //ALIAS      = Command aliases and local stations\r //C!         = Connect without MH path lookup\r //CH         = Send a short message to another channel\r //CONNECT    = Connect to another station\r //CONV       = Converse: enter the local converse (chat) of this station\r //LCSTATUS   = Connected terminal channels (detailed)\r //MONITOR    = Monitor: watch the traffic of a port\r //PORT       = Ports of this station\r //USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r //AXIP       = AXIP MH list\r //DXLIST     = DX / tracer alarm list\r //LMH        = Long MH list with details\r //MH         = MH list: stations heard\r //PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r //BWSTAT     = Band utilization of the last 10 minutes\r //CHIST      = Connect history of the last 30 days\r //CSTAT      = Connect statistics of the last 7 days\r //PSTAT      = Port statistics (frames, bytes, load)\r //RTT        = Packet round trip time measurement\r-- Info --\r //FS         = File area: list and fetch files\r //INFO       = Info text of this station\r //LINFO      = Long info text of this station\r //NEWS       = News of this station\r //POPT       = PoPT banner\r //VERSION    = PoPT version\r-- User data --\r //EMAIL      = Set or show your e-mail address\r //LOC        = Set or show your QTH locator\r //NAME       = Set or show your name\r //PRMAIL     = Set or show your packet radio mail address\r //QTH        = Set or show your QTH (place)\r //UDB        = User database: entry or search\r //WEB        = Set or show your web page\r //ZIP        = Set or show your ZIP code\r-- APRS --\r //ATR        = APRS tracer: last results\r //WX         = Weather stations (APRS)\r-- CLI settings --\r //ENCODER    = Set the text encoding\r //LANG       = Change the language of the CLI texts\r //UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r //GAME       = Games: lobby, poker, chess, checkers, mill, four in a row ...\r //POKER      = Poker (Texas Hold'em) against the computer\r-- Sysop --\r //LOGOUT     = End the sysop login\r //SEC        = Security system: bans, call blocks, events\r //SYS        = Sysop login (BayCom procedure)\r //? <cmd> = one line, //HELP <cmd> = details, //HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",

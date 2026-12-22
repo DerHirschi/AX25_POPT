@@ -93,6 +93,10 @@ def collect_auto(base: dict, port_modes: dict, values: dict) -> dict:
     for key in AUTO_SWITCHES:
         if key in values:
             auto[key] = bool(values[key])
+    if 'ctext_hold' in values:
+        # C-Text hold per port: '' = by the port (no entry), else the raw value (validate checks it)
+        auto['ctext_hold'] = {int(pid): raw for pid, raw in dict(values['ctext_hold']).items()
+                              if str(raw).strip() != ''}
     return auto
 
 

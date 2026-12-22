@@ -78,6 +78,7 @@ class TestForm(unittest.TestCase):
         self.assertFalse(form['targets']['telegram']['enabled'])
         self.assertTrue(form['telegram']['commands'])
         self.assertEqual(form['window_s'], '60')
+        self.assertFalse(form['report']['enabled'])                  # monthly report off (PRIO 54)
 
     def test_token_is_never_in_the_form(self):
         cfg = _tg_cfg()
@@ -206,8 +207,22 @@ class TestPrMailForm(unittest.TestCase):
         self.assertEqual(new['targets']['pr_mail']['call'], 'MD2XYZ-3')
         self.assertFalse(new['targets']['pr_mail']['enabled'])
 
+    def test_several_calls(self):
+        self.form['pr_mail']['call'] = 'md2xyz-3  MD3ABC,md2xyz-3'
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new['targets']['pr_mail']['call'], 'MD2XYZ-3, MD3ABC')
+        self.assertFalse(nm.has_changes(new, nm.form_from_cfg(new)))
+        form = nm.form_from_cfg(self.cfg)
+        form['pr_mail']['call'] = ', '.join(f'MD{i}ABC' for i in range(1, 7))
+        _new, errors = nm.collect(self.cfg, form, EN)
+        self.assertEqual([k for _p, k, _a in errors], ['notify_err_calls_many'])
+        form['pr_mail']['call'] = 'MD2XYZ, MD2 XYZ!'
+        _new, errors = nm.collect(self.cfg, form, EN)
+        self.assertEqual([k for _p, k, _a in errors], ['notify_err_call'])
+
     def test_bad_call(self):
-        for bad in ('MD2XYZ-16', 'X', 'MD2 XYZ', 'MD2XYZ12345'):
+        for bad in ('MD2XYZ-16', 'X', 'MD2XYZ!', 'MD2XYZ12345'):
             with self.subTest(call=bad):
                 form = nm.form_from_cfg(self.cfg)
                 form['pr_mail']['call'] = bad
@@ -227,7 +242,7 @@ class TestPrMailForm(unittest.TestCase):
 
     def test_schema(self):
         entry = S.find('notify.targets.pr_mail.call')
-        self.assertEqual(entry['max_len'], NC.CALL_MAX_LEN)
+        self.assertEqual(entry['max_len'], NC.CALLS_FIELD_MAX)
         self.assertFalse(S.is_secret('notify.targets.pr_mail.call'))
         self.assertFalse(S.remote_writable('notify.targets.pr_mail.call'))
 
@@ -237,6 +252,57 @@ class TestPrMailForm(unittest.TestCase):
             self.assertIn(PrMailTarget('pr_mail', {}).problem(), nm.PROBLEM_KEYS)
         for problem in ('receiver call not valid', 'BBS not running', 'BBS cannot take system mail'):
             self.assertIn(problem, nm.PROBLEM_KEYS)
+
+
+class TestReportForm(unittest.TestCase):
+    """ Monthly report (PRIO 54) in the form """
+    def setUp(self):
+        self.cfg = normalize_notify_cfg(getNew_notify_cfg())
+        self.form = nm.form_from_cfg(self.cfg)
+
+    def test_defaults_and_round_trip(self):
+        self.assertEqual(self.form['report'], {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': ''})
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual((new, errors), (self.cfg, []))
+        self.assertFalse(nm.has_changes(self.cfg, self.form))
+
+    def test_switch_topic_note(self):
+        self.form['report'] = {'enabled': True, 'topic': 'stat', 'note': '  Antenne neu  ', 'dist': ''}
+        self.assertTrue(nm.has_changes(self.cfg, self.form))
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual(errors, [])
+        self.assertEqual(new['status_report'], {'enabled': True, 'topic': 'STAT', 'note': 'Antenne neu', 'dist': ''})
+        self.assertFalse(new['enabled'])                        # independent of the master switch
+        self.assertFalse(nm.has_changes(new, nm.form_from_cfg(new)))
+
+    def test_errors_keep_the_old_value(self):
+        self.form['report'] = {'enabled': False, 'topic': 'TOOLONG', 'note': 'x' * (NC.REPORT_NOTE_MAX + 1),
+                               'dist': 'D L'}
+        new, errors = nm.collect(self.cfg, self.form, EN)
+        self.assertEqual([k for _p, k, _a in errors], ['notify_err_topic', 'notify_err_dist', 'notify_err_note'])
+        self.assertEqual(new['status_report'], self.cfg['status_report'])
+
+    def test_schema(self):
+        self.assertEqual(S.find('notify.status_report.topic')['max_len'], NC.REPORT_TOPIC_MAX)
+        self.assertEqual(S.find('notify.status_report.note')['max_len'], NC.REPORT_NOTE_MAX)
+        for key in ('enabled', 'topic', 'note'):
+            self.assertFalse(S.remote_writable(f'notify.status_report.{key}'))
+
+    def test_distributor(self):
+        self.form['report']['dist'] = 'dl'
+        self.assertTrue(nm.dist_needs_confirm(self.cfg, self.form))
+        new, errors = nm.collect(self.cfg, self.form)
+        self.assertEqual((errors, new['status_report']['dist']), ([], 'DL'))
+        self.assertFalse(nm.dist_needs_confirm(new, nm.form_from_cfg(new)))       # unchanged: no question
+        form = nm.form_from_cfg(new)
+        form['report']['dist'] = ''
+        self.assertFalse(nm.dist_needs_confirm(new, form))                         # back to local: no question
+        self.assertEqual(S.find('notify.status_report.dist')['max_len'], NC.REPORT_DIST_MAX)
+
+    def test_preview_without_running_popt(self):
+        from core.notify import status_report
+        with patch.object(status_report, '_current', None):
+            self.assertIsNone(nm.report_preview('x'))
 
 
 class TestState(unittest.TestCase):
@@ -284,6 +350,25 @@ class TestTexts(unittest.TestCase):
                 self.assertEqual(text.count('{}'), holes, key)
 
 
+class TestCategoryTranslations(unittest.TestCase):
+    """ Every category has label and help in the 9 languages besides DE/EN (cfg/notify_category_tr.py) """
+    def test_complete(self):
+        from cfg.notify_category_tr import CATEGORY_TR
+        self.assertEqual(sorted(CATEGORY_TR), sorted(SN.CATEGORY_TEXTS))
+        for cat, (labels, helps) in CATEGORY_TR.items():
+            self.assertEqual((len(labels), len(helps)), (9, 9), cat)
+            self.assertTrue(all(isinstance(t, str) and t.strip() for t in labels + helps), cat)
+
+    def test_label_per_language(self):
+        from cfg.notify_category_tr import CATEGORY_TR
+        self.assertEqual(nm.category_label('dx_mode', 0), SN.CATEGORY_TEXTS['dx_mode'][0][0])
+        self.assertEqual(nm.category_label('dx_mode', 1), SN.CATEGORY_TEXTS['dx_mode'][0][1])
+        self.assertEqual(nm.category_label('dx_mode', 3), CATEGORY_TR['dx_mode'][0][1])          # FR
+        self.assertEqual(nm.category_help('security', 10), CATEGORY_TR['security'][1][8])      # ESP
+        self.assertEqual(nm.category_label('dx_mode', 11), SN.CATEGORY_TEXTS['dx_mode'][0][1])  # unknown: EN
+        self.assertEqual(nm.category_label('dx_mode', None), SN.CATEGORY_TEXTS['dx_mode'][0][1])
+
+
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
 class TestTab(TmpDataDirMixin, unittest.TestCase):
     def setUp(self):
@@ -317,6 +402,15 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             p.stop()
         self.root.destroy()
         super().tearDown()
+
+    def test_traces_go_with_the_tab(self):
+        """ B-0369: the tab's variable traces are removed when it is destroyed (else it stays in memory) """
+        names = ('window_s', 'chat_ids', 'pr_call', 'report_topic', 'report_dist')
+        variables = [self.tab._vars[n] for n in names]
+        self.assertTrue(all(v.trace_info() for v in variables))
+        self.tab.destroy()
+        self.root.update()
+        self.assertEqual([v.trace_info() for v in variables], [[]] * len(names))
 
     def test_no_changes_and_nothing_saved(self):
         self.assertFalse(self.tab.has_changes())
@@ -443,6 +537,72 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             self.root.update()
         self.assertEqual(polls, [])
         self.assertIsNone(self.tab._poll_id)
+
+    def test_report_frame(self):
+        self.assertFalse(self.tab._vars['report_on'].get())
+        self.tab._vars['report_on'].set(True)
+        self.tab._vars['report_topic'].set('stat')
+        self.tab._note.insert('1.0', 'Port 1 im Dezember aus')
+        self.root.update()
+        self.assertTrue(self.tab.has_changes())
+        self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.cfg.get_notify_cfg()['status_report'],
+                         {'enabled': True, 'topic': 'STAT', 'note': 'Port 1 im Dezember aus', 'dist': ''})
+        self.assertEqual(self.tab._vars['report_topic'].get(), 'STAT')
+        self.assertFalse(self.tab.has_changes())
+        self.tab._vars['report_topic'].set('A B')
+        self.assertFalse(self.tab.save_config())
+        self.assertEqual([k for _p, k, _a in self.tab.errors], ['notify_err_topic'])
+
+    def test_report_distributor_asks(self):
+        self.tab._vars['report_dist'].set('dl')
+        with patch('gui.settings.guiNotifySettings.messagebox.askyesno', return_value=False) as ask:
+            self.assertFalse(self.tab.save_config())
+        ask.assert_called_once()
+        self.assertIn('DL', ask.call_args[0][1])
+        self.assertEqual(self.tab._vars['report_dist'].get(), '')          # declined: back to local
+        self.assertEqual(self.cfg.get_notify_cfg()['status_report']['dist'], '')
+        self.tab._vars['report_dist'].set('dl')
+        with patch('gui.settings.guiNotifySettings.messagebox.askyesno', return_value=True):
+            self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.cfg.get_notify_cfg()['status_report']['dist'], 'DL')
+        self.assertEqual(self.tab._vars['report_dist'].get(), 'DL')
+        self.assertFalse(self.tab.has_changes())
+
+    def test_report_preview(self):
+        notes = []
+
+        def fake(note, dist=None):
+            notes.append(note)
+            return 'PoPT status MD1ABC 2026-11', 'line 1\nline 2\n'
+        self.tab._note.insert('1.0', 'Hallo')
+        with patch('gui.settings.guiNotifySettings.nm.report_preview', fake), \
+                patch('gui.settings.guiNotifySettings.PREVIEW_POLL_MS', 1):
+            self.tab._preview()
+            for _ in range(200):
+                self.root.update()
+                if self.tab._preview_win is not None:
+                    break
+                self.root.after(5)
+        win = self.tab._preview_win
+        self.assertEqual(notes, ['Hallo'])
+        self.assertEqual(win.text.get('1.0', 'end-1c'), 'line 1\nline 2\n')
+        self.assertEqual(str(win.text.cget('state')), 'disabled')
+        self.assertEqual(win.subject.cget('text'), 'PoPT status MD1ABC 2026-11')
+        self.assertNotIn('disabled', self.tab._preview_btn.state())
+
+    def test_report_preview_without_core(self):
+        with patch('gui.settings.guiNotifySettings.nm.report_preview', lambda note, dist=None: None), \
+                patch('gui.settings.guiNotifySettings.PREVIEW_POLL_MS', 1), \
+                patch('gui.settings.guiNotifySettings.messagebox.showinfo') as info:
+            self.tab._preview()
+            for _ in range(200):
+                self.root.update()
+                if info.called:
+                    break
+                self.root.after(5)
+        self.assertIn(self.tab._get('notify_report_no_core'), info.call_args[0])
+        self.assertIsNone(self.tab._preview_win)
 
     def test_errors_are_shown_and_nothing_saved(self):
         self.tab._vars['window_s'].set('1')

@@ -9,9 +9,9 @@ externen Dienste, nur 7-Bit-ASCII, Zeilen ≤ 79 Zeichen, ereignisbasiert und mi
 | Schach | `CHESS` / `SCHACH` | 2 | ja | `game_chess.py` |
 | Dame | `DAME` / `CHECKERS` | 2 | ja | `game_checkers.py` |
 | Mühle | `MILL` / `MUEHLE` | 2 | ja | `game_mill.py` |
-| Vier gewinnt | `C4` / `VIER` | 2 | ja | `game_connect4.py` |
-| Schiffe versenken | `BS` / `SCHIFFE` | 2 | ja | `game_battleship.py` |
-| Mastermind | `MM` | 1 | – | `game_mastermind.py` |
+| Vierer-Reihe | `C4` / `VIER` | 2 | ja | `game_connect4.py` |
+| Seeschlacht | `BS` / `SCHIFFE` | 2 | ja | `game_battleship.py` |
+| Codeknacker | `CODE` / `MM` | 1 | – | `game_mastermind.py` |
 | Tic-Tac-Toe | `TTT` | 2 | ja | `game_tictactoe.py` |
 
 ---
@@ -40,7 +40,7 @@ Jede Zeile geht an das Spiel – kein Befehlsvorsatz, kein Zeitstempel-Prompt.
 |---|---|
 | Spielzug | z. B. `e2e4`, `c3-d4`, `4`, `R 20` – siehe die Spiele |
 | `.` | Brett/Tisch jederzeit anzeigen |
-| `AUTO` | Brett zusätzlich nach dem **eigenen** Zug an/aus (Standard: aus; bei Vier gewinnt/Tic-Tac-Toe an). Nach dem Zug des Gegners/der KI kommt das Brett immer |
+| `AUTO` | Brett zusätzlich nach dem **eigenen** Zug an/aus (Standard: aus; bei Vierer-Reihe/Tic-Tac-Toe an). Nach dem Zug des Gegners/der KI kommt das Brett immer |
 | `?` / `RULES` / `WHO` | Hilfe / Regeln / Spieler (`*` = am Zug) |
 | `'text` | Nachricht an alle am Tisch |
 | `START` / `AI` | Wartezimmer: Spiel starten (Eröffner) / Computerspieler hinzufügen |
@@ -55,7 +55,7 @@ Jede Zeile geht an das Spiel – kein Befehlsvorsatz, kein Zeitstempel-Prompt.
   anderen werden informiert. Nach dem Wiederverbinden genügt `GAME` – Brett und Status kommen einmal neu.
   Danach gilt das Spiel als aufgegeben (Poker: der Spieler steigt aus).
 * Dasselbe Rufzeichen auf einer zweiten Verbindung übernimmt den Platz (die alte Verbindung wird gelöst).
-* Zugzeit je Spiel (Poker 5, Schach/Dame 30, Mühle 20, sonst 15 Min., Mastermind 60). Zur Hälfte kommt eine
+* Zugzeit je Spiel (Poker 5, Schach/Dame 30, Mühle 20, sonst 15 Min., Codeknacker 60). Zur Hälfte kommt eine
   Erinnerung, danach verliert der Spieler (Poker: automatisch Check/Fold, nach 3 Timeouts in Folge raus).
 * Wartende Tische schließen nach 30 Minuten, beendete nach 5 Minuten (Revanche-Fenster).
 
@@ -107,7 +107,7 @@ ebenfalls übersetzt (z. B. Handnamen, „Weiß“). Die Spieltexte liegen bewus
 * `Out.to(seat, …)` erreicht nur diesen Sitz; `all`/`others` erreichen auch Zuschauer.
 * `view(seat, lang)` zeigt nur die Geheimnisse dieses Sitzes; `view(None, …)` (Zuschauer) keine.
 * Es gibt keine Debug-/Statusausgabe des Spielzustands an Spieler. Tests prüfen: Poker-Handkarten und die
-  Flotte bei Schiffe versenken erscheinen nie bei anderen Spielern oder Zuschauern.
+  Flotte bei Seeschlacht erscheinen nie bei anderen Spielern oder Zuschauern.
 
 ### Nebenläufigkeit
 CLI-Eingaben kommen aus den RX-Threads der Ports (echt parallel). Alle Zustandsänderungen laufen unter
@@ -220,16 +220,16 @@ Je 9 Steine: setzen (`d2`), ziehen (`d2-d3`), mit 3 Steinen springen. Mühle →
   a b c d e f g
 ```
 
-### Vier gewinnt (`C4`)
+### Vierer-Reihe (`C4`)
 7×6, Eingabe Spalte `1`–`7`; waagerecht/senkrecht/diagonal; volles Brett = unentschieden. KI: Negamax
 Tiefe 4. Das Brett (9 kurze Zeilen) kommt standardmäßig nach jedem Zug (`AUTO` aus = nach dem eigenen Zug nur der Zug).
 
-### Schiffe versenken (`BS`)
+### Seeschlacht (`BS`)
 10×10 (A–J, 1–10), Flotte 5-4-3-3-2, Schiffe berühren sich nicht. Zufällige Aufstellung, `NEU` würfelt neu,
 `OK` = bereit. Dann abwechselnd schießen (`b7`): Wasser/Treffer/versenkt; um versenkte Schiffe wird Wasser
 markiert. Ansicht: gegnerisches Feld und eigene Flotte nebeneinander (12 Zeilen à 26 Zeichen).
 
-### Mastermind (`MM`, 1 Spieler)
+### Codeknacker (`CODE`, früher `MM`, 1 Spieler)
 Code aus 4 Ziffern 1–6, 10 Versuche; Antwort `B` = richtige Stelle, `W` = richtige Ziffer an falscher
 Stelle (`3. 1123: 2B 1W`, ~20 Byte).
 
@@ -248,9 +248,9 @@ Gemessen (Bytes Nutzdaten je Aktion, ohne AX.25-Overhead, Mittel über 12 Aktion
 | Schach | 343 | 10 | 222 | 195 |
 | Dame | 348 | 13 | 234 | 204 |
 | Mühle | 355 | 10 | 214 | 166 |
-| Vier gewinnt (AUTO an) | 298 | 136 | 152 | 126 |
-| Schiffe versenken | 561 | 21 | 349 | 343 |
-| Mastermind | 87 | 21 | – | 157 |
+| Vierer-Reihe (AUTO an) | 298 | 136 | 152 | 126 |
+| Seeschlacht | 561 | 21 | 349 | 343 |
+| Codeknacker | 87 | 21 | – | 157 |
 | Tic-Tac-Toe (AUTO an) | 226 | 71 | 85 | 56 |
 
 Grundsätze: Brett beim Start, beim Wiederverbinden, auf Anforderung, für den Spieler, der nach dem Zug des

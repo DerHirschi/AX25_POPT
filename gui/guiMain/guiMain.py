@@ -78,6 +78,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # GUI-92: Cut/Copy/Paste/Select all on every text field and entry line (all windows)
         from gui.gui_classes import guiCL_text_menu
         guiCL_text_menu.install(self.main_win)
+        from gui.gui_classes import guiCL_row_menu
+        guiCL_row_menu.install(self.main_win)       # PRIO 67: copy cell / row(s) on every table
         ###########################################
         self.style_name = POPT_CFG.get_guiCFG_style_name()
         logger.info(self._logTag + f'loading Style: {self.style_name}')
@@ -885,6 +887,25 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             return
         engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
         self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
+
+    def apply_stat_bar_size(self):
+        """ user 22.12.: font size and padding of both status bars from the GUI settings, at once """
+        for bar in (getattr(self, 'AX25StatusBar', None), getattr(self, 'ConnStatusBar', None)):
+            if bar is None:
+                continue
+            try:
+                bar.apply_size()
+            except tk.TclError as ex:
+                logger.warning(f"GUI-Main: status bar size: {ex}")
+
+    def stat_bar_limits(self) -> dict:
+        """ {'top': n, 'bottom': n}: the largest font size each status bar takes in the window as it is now """
+        out = {}
+        for name, bar in (('top', getattr(self, 'AX25StatusBar', None)), ('bottom', getattr(self, 'ConnStatusBar', None))):
+            limit = getattr(bar, 'size_limit', None)
+            if limit is not None:
+                out[name] = limit
+        return out
 
     def apply_status_bars(self):
         """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.

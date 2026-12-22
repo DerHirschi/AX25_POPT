@@ -78,12 +78,15 @@
   "ROUTES",
   "ROUTING",
   "RTT",
+  "S",
   "SB",
   "SETAXIP",
   "SHOUT",
   "SP",
   "SR",
   "SYS",
+  "TALK",
+  "TIME",
   "U",
   "UDB",
   "UMLAUT",
@@ -160,7 +163,9 @@
   "SYS",
   "LOGOUT",
   "UDB",
-  "CONVERS"
+  "CONVERS",
+  "L",
+  "S"
  ],
  "CONV": [
   "L",
@@ -275,7 +280,9 @@
   "CONVERS",
   "FS",
   "SHOUT",
-  "GUEST"
+  "GUEST",
+  "TIME",
+  "TALK"
  ],
  "ROUTING": [
   "NODES",

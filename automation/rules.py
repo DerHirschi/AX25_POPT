@@ -41,6 +41,7 @@ from datetime import datetime
 
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
+from cfg.station_text_cfg import valid_variant
 
 LOG_TAG = 'Automation: '
 
@@ -50,7 +51,7 @@ TRIGGERS = STATE_TRIGGERS + EVENT_TRIGGERS
 CONDITIONS = ('window', 'gpio_level', 'sensor')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')
 RADIO_ACTIONS = ('beacon', 'aprs_beacon', 'automail', 'connect_cmd')
-LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish')
+LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish', 'text_variant')
 ACTIONS = LOCAL_ACTIONS + RADIO_ACTIONS
 TICK_ACTIONS = ('gpio_follow', 'gpio_pulse')
 
@@ -177,6 +178,10 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: variable name must be 1-16 letters/digits/_ (no $)")
         elif kind == 'gpio_pulse' and not _finite(act.get('seconds', 1.0)):
             errors.append(f"action {idx + 1}: seconds must be a number")
+        elif kind == 'text_variant' and not str(act.get('call', '') or '').strip():
+            errors.append(f"action {idx + 1}: call missing (own station)")
+        elif kind == 'text_variant' and not valid_variant(act.get('variant')):
+            errors.append(f"action {idx + 1}: variant must be 1-16 of a-z 0-9 _ -")
     trig = (rule.get('trigger') or {}).get('type')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
@@ -308,6 +313,9 @@ class RuleEngine:
         self._events = []
         self._rules = []
         self._state = {}
+        # result of an 'on' (PRIO 69 S3, planner): on_result(rule, result, reason) with result
+        # 'ok' | 'skipped' | 'error'; None = nobody listens (the engine behaves the same either way)
+        self.on_result = None
         self.set_rules(rules or [])
 
     # ---------------------------------------------------------------- rules
@@ -449,6 +457,7 @@ class RuleEngine:
 
     # ---------------------------------------------------------------- actions
     def _run(self, rule, event):
+        braked, failed = False, ''
         for idx, act in enumerate(rule.get('actions') or []):
             kind = act.get('type')
             if event == 'tick' and kind not in TICK_ACTIONS:
@@ -458,6 +467,7 @@ class RuleEngine:
                     continue                        # radio actions only on 'on'
                 radio_ok, reason = self.brake.allow(rule, idx)     # every radio action is one send
                 if not radio_ok:
+                    braked = True
                     log_throttled(logger, logging.WARNING, ('rule_brake', rule['id'], idx),
                                   LOG_TAG + f"rule {rule['id']!r} action {idx + 1} ({kind}): send brake ({reason})",
                                   throttle=self._throttle)
@@ -470,5 +480,16 @@ class RuleEngine:
             try:
                 fnc(act, event, rule)
             except Exception as ex:
+                failed = failed or f"{kind}: {type(ex).__name__}"
                 log_throttled(logger, logging.ERROR, ('rule_exec', rule['id'], kind),
                               LOG_TAG + f"rule {rule['id']!r} action {kind}: {ex}", throttle=self._throttle)
+        if event == 'on' and self.on_result is not None:
+            self._tell_result(rule, 'error' if failed else 'skipped' if braked else 'ok',
+                              failed or ('send_brake' if braked else ''))
+
+    def _tell_result(self, rule, result, reason):
+        try:
+            self.on_result(rule, result, reason)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('rule_result', rule.get('id')),
+                          LOG_TAG + f"result listener: {ex!r}", throttle=self._throttle)
