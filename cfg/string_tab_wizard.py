@@ -1493,6 +1493,26 @@ _DE_EN_NL = {
                         'changes that; then it is enough to set the password again.',
                         'Let op: PoPT slaat het PRP-wachtwoord nog als platte tekst op in de gebruikers-DB. Een '
                         'latere update verandert dat; dan volstaat het om het wachtwoord opnieuw in te stellen.'),
+    'wz_ac_lv_title': ('Sysop-Stufe', 'Sysop level', 'Sysop-niveau'),
+    'wz_ac_lv_help': ('Das Passwort allein reicht nicht: Erst die Stufe „admin“ gibt dir nach der Anmeldung (SYS oder '
+                      'PRP) alle Befehle, auch SEC und PRP-Admin. Ohne Anmeldung gilt sie wie „basic“. SSIDs ohne '
+                      'eigene Rechte bekommen sie mit.',
+                      'The password alone is not enough: only the level "admin" gives you all commands after the '
+                      'login (SYS or PRP), SEC and PRP admin too. Without a login it works like "basic". SSIDs '
+                      'without rights of their own get it as well.',
+                      'Het wachtwoord alleen is niet genoeg: pas het niveau "admin" geeft je na het aanmelden (SYS '
+                      'of PRP) alle opdrachten, ook SEC en PRP-beheer. Zonder aanmelding werkt het als "basic". '
+                      'SSID\'s zonder eigen rechten krijgen het ook.'),
+    'wz_ac_lv': ('Stufe', 'Level', 'Niveau'),
+    'wz_ac_lv_admin': ('Stufe admin setzen', 'Set level admin', 'Niveau admin instellen'),
+    'wz_ac_lv_admin_help': ('Nach der Anmeldung alles, auch SEC und PRP-Admin', 'After the login everything, SEC '
+                            'and PRP admin too', 'Na het aanmelden alles, ook SEC en PRP-beheer'),
+    'wz_ac_lv_keep': ('Wie bisher', 'As before', 'Zoals voorheen'),
+    'wz_ac_lv_is_admin': ('Hat schon die Stufe admin', 'Has the level admin already', 'Heeft al het niveau admin'),
+    'wz_ac_lv_custom_help': ('Eigene Rechte bleiben (in der User-DB gesetzt)', 'Own rights stay (set in the user '
+                             'DB)', 'Eigen rechten blijven (ingesteld in de gebruikers-DB)'),
+    'wz_ac_lv_low_help': ('Dann nach SYS kein SEC und kein PRP-Admin', 'Then no SEC and no PRP admin after SYS',
+                          'Dan na SYS geen SEC en geen PRP-beheer'),
     'wz_ac_tn_title': ('Telnet-Zugang', 'Telnet access', 'Telnettoegang'),
     'wz_ac_tn_help': ('Wie du dich am Telnet-Port von PoPT anmeldest. Das Passwort wird nur als Prüfwert (Hash) '
                       'gespeichert.',
@@ -1523,6 +1543,14 @@ _DE_EN_NL = {
     'wz_note_ac_tn_call': ('Ohne Passwort kann sich jeder am Telnet-Port mit deinem Rufzeichen anmelden.',
                            'Without a password anyone can log in at the Telnet port with your call.',
                            'Zonder wachtwoord kan iedereen zich op de telnetpoort met je roepnaam aanmelden.'),
+    'wz_ch_ac_lv': ('Rechte-Stufe', 'Rights level', 'Rechtenniveau'),
+    'wz_note_ac_lv_nopw': ('Es ist kein PRP-Passwort gesetzt: Ohne Anmeldung wirkt die Stufe admin nur wie „basic“.',
+                           'No PRP password is set: without a login the level admin only works like "basic".',
+                           'Er is geen PRP-wachtwoord ingesteld: zonder aanmelding werkt niveau admin alleen als '
+                           '"basic".'),
+    'wz_note_ac_lv_custom': ('Die eigenen Rechte dieses Rufzeichens werden durch die Stufe admin ersetzt.',
+                             'The own rights of this call are replaced by the level admin.',
+                             'De eigen rechten van deze roepnaam worden vervangen door niveau admin.'),
     'wz_note_ac_nothing': ('Du hast nichts geändert: es wird nichts gespeichert.',
                            'You changed nothing: nothing is saved.',
                            'Je hebt niets gewijzigd: er wordt niets opgeslagen.'),
@@ -1532,6 +1560,8 @@ _DE_EN_NL = {
                       'PRP-wachtwoord voor {} ingesteld (nog als platte tekst opgeslagen)'),
     'wz_res_ac_prp_hashed': ('PRP-Passwort für {} gesetzt', 'PRP password for {} set', 'PRP-wachtwoord voor {} ingesteld'),
     'wz_res_ac_prp_fail': ('PRP-Passwort nicht gesetzt: {}', 'PRP password not set: {}', 'PRP-wachtwoord niet ingesteld: {}'),
+    'wz_res_ac_lv': ('{} hat jetzt die Stufe admin', '{} has the level admin now', '{} heeft nu niveau admin'),
+    'wz_res_ac_lv_fail': ('Stufe nicht gesetzt: {}', 'Level not set: {}', 'Niveau niet ingesteld: {}'),
     'wz_res_ac_tn_off': ('Telnet-Zugang für {} aus', 'Telnet access for {} off', 'Telnettoegang voor {} uit'),
     'wz_res_ac_tn_password': ('Telnet-Zugang für {} mit Passwort', 'Telnet access for {} with password',
                               'Telnettoegang voor {} met wachtwoord'),
