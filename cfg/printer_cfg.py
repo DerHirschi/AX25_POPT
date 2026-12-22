@@ -29,6 +29,7 @@ choices gives the default, numbers are clamped. Old configs without the key get 
 import re
 
 from cfg.constant import MAX_SYSOP_CH
+from cfg.value_check import int_in
 
 TARGETS = ('device', 'serial', 'lpr', 'file')
 CODECS = ('cp437', 'cp850', 'ascii', 'germany')
@@ -113,17 +114,6 @@ def getNew_printer_cfg() -> dict:
     )
 
 
-def _int_in(value, low: int, high: int, default: int) -> int:
-    """ int within low..high; out of range is clamped, no number (or bool) gives the default """
-    if isinstance(value, bool):
-        return default
-    try:
-        number = int(value)
-    except (TypeError, ValueError, OverflowError):
-        return default
-    return min(max(number, low), high)
-
-
 def _path(value) -> str:
     """ a path: str without control characters and not too long, else '' """
     if not isinstance(value, str) or len(value) > PATH_MAX or any(ord(ch) < 32 or ord(ch) == 127 for ch in value):
@@ -203,7 +193,7 @@ def normalize_printer_cfg(raw) -> dict:
     queue = raw.get('lpr_queue', '')
     result['lpr_queue'] = queue if isinstance(queue, str) and len(queue) <= QUEUE_MAX and LPR_QUEUE_RE.match(queue) else ''
     for key, (low, high) in LIMITS.items():
-        result[key] = _int_in(raw.get(key, result[key]), low, high, result[key])
+        result[key] = int_in(raw.get(key, result[key]), low, high, result[key])
     result['channels'] = _channels(raw.get('channels', []))
     for key in SEQUENCES:
         value = raw.get(key, '')
