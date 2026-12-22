@@ -609,7 +609,28 @@ class AX25Conn:
             return read_plain(int(self.parm_PacLen))
         return self.comp.payload(int(self.parm_PacLen), read_plain)
 
-    def _comp_peer_allowed(self) -> bool:
+    def _comp_rx(self, data) -> bytearray:
+        """ COMP unpack; an error in the decoder (Security review COMP B6) leaves the data as it came and is logged
+            throttled: one broken frame of the peer does not end the receive path of the link """
+        try:
+            return bytearray(self.comp.rx(data))
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('comp_rx', getattr(self, 'uid', '')),
+                          f"Conn {getattr(self, 'uid', '')}: COMP unpacking failed, data passed on as received: {ex!r}")
+            return bytearray(data)
+
+    def _comp_end_for_link(self):
+        """ Security review COMP B4: a link passes text unchanged in both ways (the RX path skips COMP); compression
+            that is on with this station ends with its off line before the link starts, or only TX would stay packed """
+        comp = getattr(self, 'comp', None)
+        if comp is None or comp.active() is None:
+            return
+        try:
+            comp.stop()
+        except Exception as ex:
+            logger.warning(f"Conn {getattr(self, 'uid', '')}: COMP off before the link failed: {ex!r}")
+
+    def _comp_peer_allowed(self):
         """ COMP: may the peer switch compression on (global ft_cfg, per station UserDB comp_peer) """
         return station_allows(getattr(self, 'user_db_ent', None))
 
@@ -1183,7 +1204,7 @@ class AX25Conn:
             return
         """ COMP: unpack, handle //COMP and #HUF# lines (text only; a link/digi passes it on unchanged) """
         if self.comp is not None and int(self._rx_pid) == 0xF0:
-            data = bytearray(self.comp.rx(data))
+            data = self._comp_rx(data)
             if not data:
                 return
         """ BBS/PMS-FWD """
@@ -1891,6 +1912,7 @@ class AX25Conn:
             logger.debug(f"Link connection {conn.uid}: local link")
             self._popt_handler.connection_manager.link_connections[str(conn.uid)] = conn, conn.my_call_str
 
+        self._comp_end_for_link()
         self.LINK_Connection = conn
         self.is_link = True
         #   self.cli = cli.cliMain.NoneCLI(self)  # Disable CLI
