@@ -18,7 +18,7 @@ from __future__ import annotations
 import textwrap
 
 from core.routing.bridge import CLASSES
-from core.routing.config import (AUTO_LIMITS, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
+from core.routing.config import (AUTO_LIMITS, CTEXT_HOLD_MAX, BEACON_LIMITS, CHECK_LIMITS, getNew_link_cfg, getNew_routing_cfg,
                                  normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
 from core.routing.debug_log import CATEGORIES, DEBUG_LIMITS
@@ -336,6 +336,35 @@ DOC = {
             'Vorgabe 90 s; nur ändern, wenn die Anzeige zu oft oder zu selten warnt.',
             'Default 90 s; change it only when the display warns too often or too rarely.'),
         unit='s', gui=_P),
+    'params.link_sabm': Doc(
+        'l3', ('SABM je Linkversuch', 'SABM per link try'),
+        ('Höchstens so viele SABM, wenn PoPT einen Routing-Link aufbaut; 0 = N2 des Ports.',
+         'At most this many SABM when PoPT sets up a routing link; 0 = N2 of the port.'),
+        ('Gilt nur für Routing-Links, die PoPT selbst anruft. Antwortet der Nachbar nicht, endet der Versuch '
+         'nach diesen SABM statt nach N2 (bis 20). Der nächste Versuch kommt nach der Pause.',
+         'Only for routing links PoPT calls itself. When the neighbour does not answer, the try ends after '
+         'this many SABM instead of N2 (up to 20). The next try follows after the pause.'),
+        effect=('Weniger Funkbelegung durch einen toten Nachbarn.', 'Less channel load from a dead neighbour.'),
+        advice=('Vorgabe 5. Auf sehr gestörten Funkstrecken etwas höher.',
+                'Default 5. A little higher on very disturbed radio paths.'), origin='PoPT (B1)', gui=_P),
+    'params.link_tries_fast': Doc(
+        'l3', ('Linkversuche mit kurzer Pause', 'Link tries with short pause'),
+        ('So viele Fehlversuche in Folge mit 30 s Pause, die sich bis 600 s verdoppelt.',
+         'This many failed tries in a row with a 30 s pause that doubles up to 600 s.'),
+        ('Danach verdoppelt sich die Pause weiter bis zur längsten Pause. Jedes Frame des Nachbarn (Rundspruch, '
+         'Verbindungsaufbau) und ein Verbinden durch den Sysop setzen die Zählung zurück.',
+         'After that the pause keeps doubling up to the longest pause. Every frame of the neighbour (broadcast, '
+         'connect) and a connect by the sysop start the count again.'),
+        advice=('Vorgabe 6.', 'Default 6.'), origin='PoPT (B1)', gui=_P),
+    'params.link_pause_max': Doc(
+        'l3', ('Längste Pause bei totem Link', 'Longest pause dead link'),
+        ('Längste Pause zwischen zwei Versuchen zu einem Nachbarn, der nicht antwortet.',
+         'Longest pause between two tries to a neighbour that does not answer.'),
+        ('Nach den Versuchen mit kurzer Pause verdoppelt sich die Pause von 600 s bis zu diesem Wert.',
+         'After the tries with short pause the pause doubles from 600 s up to this value.'),
+        advice=('Vorgabe 1800 s. TheNetNode ruft einen toten Nachbarn deutlich öfter an.',
+                'Default 1800 s. TheNetNode calls a dead neighbour much more often.'), unit='s',
+        origin='PoPT (B1)', gui=_P),
     'params.link_fault': Doc(
         'l3', ('Gestörte Links umgehen', 'Avoid disturbed links'),
         ('1 = ein Link, der keine Frames mehr durchbringt, zählt sofort als unerreichbar.',
@@ -603,17 +632,19 @@ DOC = {
             'Choose it longer than the broadcast interval of the N- neighbours, else they drop out between two '
              'broadcasts.'),
         unit='min', gui=_AUTO),
-    'auto.ctext_hold': Doc(
+    'auto.ctext_hold.*': Doc(
         'auto', ('C-Text zurückhalten', 'Hold C-Text back'),
-        ('Auto-Routing-Port: C-Text und Prompt erst, wenn ein Mensch anruft, oder nach dieser Zeit.',
-         'Auto routing port: C-Text and prompt only when a person calls, or after this time.'),
+        ('Auto-Routing-Port: C-Text und Prompt erst, wenn ein Mensch anruft, oder nach dieser Zeit (je Port).',
+         'Auto routing port: C-Text and prompt only when a person calls, or after this time (per port).'),
         ('Ruft ein Knoten an (NET/ROM, FlexNet), geht kein Text hinaus, wie bei TheNetNode. 0 = sofort senden. '
          'Ports ohne Auto-Routing senden immer sofort.',
          'When a node calls (NET/ROM, FlexNet), no text goes out, like TheNetNode. 0 = send at once. '
          'Ports without auto routing always send at once.'),
         advice=(
-            'Ab Werk 3 s. Länger nur, wenn langsame Nachbarknoten trotzdem Text bekommen.',
-            '3 s by default. Longer only when slow neighbour nodes still get text.'),
+            'Leer lassen: Der Port bestimmt die Zeit (IP 3 s, Funk bis 1200 Bd 15 s, schneller 6 s). Länger nur, '
+            'wenn langsame Nachbarknoten trotzdem Text bekommen.',
+            'Leave empty: the port decides (IP 3 s, radio up to 1200 Bd 15 s, faster 6 s). Longer only when slow '
+            'neighbour nodes still get text.'),
         unit='s', gui=_AUTO),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
@@ -1183,6 +1214,8 @@ def _limits_table(key: str):
     section, _, name = key.partition('.')
     if section == 'params':
         return PARAM_LIMITS.get(name)
+    if key == 'auto.ctext_hold.*':
+        return 0, CTEXT_HOLD_MAX
     if section == 'auto' and name in AUTO_LIMITS:
         return AUTO_LIMITS[name][1:]
     if section == 'check' and name in CHECK_LIMITS:
@@ -1207,6 +1240,7 @@ def value_range(key: str):
 _TABLE_DEFAULTS = {
     'local': dict(alias='', typ='L', hidden=False, enabled=True),
     'auto.ports': 0,
+    'auto.ctext_hold': None,        # by the port (ctext_hold_default)
     'ip.ports': dict(ip=True, arp=True),
     'ip.routes': dict(bits=32, iface='NETROM', gateway='', metric=0, dynamic=False),
     'ip.arp': dict(iface='NETROM', digis=[], mode=0, publish=False),

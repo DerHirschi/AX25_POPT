@@ -93,7 +93,18 @@ def _frmr_intended(res_legacy, res_live):
     b = res_live[0]
     if isinstance(a, dict) and isinstance(b, dict) and a.get('ctl_flag') == 'FRMR' and b.get('ctl_flag') == 'FRMR':
         a = dict(a, payload=b['payload'], payload_len=b['payload_len'])
+        a = _frmr_f_intended(a, b)
     return (a, lines)
+
+
+def _frmr_f_intended(a, b):
+    """ Intended change (KOORDINATION B3, live corpus): control 0x97 is FRMR with F = 1; the legacy preset
+        FRMRcByte left pf False (monitor 'FRMR-', a digipeated FRMR went out as 0x87). Only pf and its monitor
+        text differ. """
+    for key in ('ctl_pf', 'ctl_mon_str', 'pf', 'mon_str'):
+        if key in a and key in b:
+            a = dict(a, **{key: b[key]})
+    return a
 
 
 def _encode(module, conf, flag, pf, cmd, pid, payload, nr, ns, digi):
@@ -129,6 +140,9 @@ class TestControlField(unittest.TestCase):
             if value in (0xAF, 0xBF):
                 # intended change (P4a): XID carries an information field (decoder kept nothing before)
                 res[0][0]['info'] = True
+            if value == 0x97:
+                # intended change (KOORDINATION B3): FRMR with F = 1 (see _frmr_f_intended)
+                res[0] = (dict(res[0][0], pf=True, mon_str='FRMR+'), res[0][1])
             self.assertEqual(res[0], res[1], hex(value))
 
     def test_encode_all_flags(self):
@@ -156,6 +170,8 @@ class TestControlField(unittest.TestCase):
             a.ns = b.ns = 2
             getattr(a, name)()
             getattr(b, name)()
+            if name == 'FRMRcByte':
+                a.pf, a.mon_str = True, 'FRMR+'             # intended change (KOORDINATION B3)
             self.assertEqual(_ctl_state(a), _ctl_state(b), name)
         self.assertEqual(set(legacy.CByte().pac_types), set(live.CByte().pac_types))
 

@@ -48,6 +48,9 @@ def _norm_call(call) -> str:
 # EAX.25 (PLAN_PROTOKOLL P3): window limits per modulus. Modulo 128 at most 63 (half the modulus, PE1CHL:
 # frames out of order can be told from old ones; resequencing needs it)
 K_MAX_MOD8   = 7
+NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
+NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
+NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
@@ -274,6 +277,8 @@ class AX25Conn:
         first_up = new >= 5 and not getattr(self, '_l2_was_up', False)
         if new >= 5:
             self._l2_was_up = True
+            if self.__dict__.get('_n2_after_setup') is not None:     # B1: the port's N2 once the link is up
+                self.parm_N2, self._n2_after_setup = self._n2_after_setup, None
         if getattr(self, 'app_bind', None) is not None:
             self._emit_state_event(old, new, first_up)
 
@@ -707,13 +712,14 @@ class AX25Conn:
             logger.info(f"Conn {self.uid}: XID refused by {self.to_call_str} ({flag}), values unchanged")
         return True
 
-    def link_reset_own(self, frmr_info=None):
+    def link_reset_own(self, frmr_info=None, why: str = ''):
         """ FRMR from the peer on an established link: reset the link with SABM(E) instead of DISC (AX.25 2.0
             2.4.4.3 and 2.2 SDL 'FRMR received' in connected/timer recovery: establish data link; TNN answers
             SABM(E) in its frame reject state with UA, 'LINK RESET from', the session stays). The modulus stays;
             unacknowledged frames go out again from N(S) 0 after the UA (as link_reset_by_peer); the session is
             not set up again (no accept, no C text): S2 knows it by _own_link_reset.
-            frmr_info: decoded FRMR field for the log line; None: the one handle_rx kept (_rx_frmr_info) """
+            frmr_info: decoded FRMR field for the log line; None: the one handle_rx kept (_rx_frmr_info)
+            why: the reason for the log line instead of the FRMR (an invalid N(R), see _nr_error) """
         if frmr_info is None:
             frmr_info = self.__dict__.get('_rx_frmr_info')
         unacked = list(self.tx_buf_unACK.values())
@@ -732,8 +738,8 @@ class AX25Conn:
         self.n2 = 0
         self.tx_buf_ctl = []
         self._own_link_reset = True
-        why = describe_frmr(frmr_info) if frmr_info else 'FRMR'
-        logger.warning(f"Conn {self.uid}: {why} from {self.to_call_str}, link reset"
+        why = why or ((describe_frmr(frmr_info) if frmr_info else 'FRMR') + ' from')
+        logger.warning(f"Conn {self.uid}: {why} {self.to_call_str}, link reset"
                        + (f", {len(unacked)} unacknowledged frames go out again" if unacked else ''))
         self.send_connect()
         self.set_T1()
@@ -836,6 +842,8 @@ class AX25Conn:
             return
         self._rx_frmr_info = (getattr(ax25_frame, 'frmr_info', None)
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
+        if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
+            return
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -847,6 +855,53 @@ class AX25Conn:
         self.set_T3()
         if l3_reset and self.l3_state_id >= 5:
             self._l3_link_reset_event()
+
+    def _nr_error(self, ax25_frame) -> bool:
+        """ N(R) error recovery (AX.25 2.2 SDL 'N(R) error recovery': establish data link; Linux
+            ax25_std_nr_error_recovery; TNN 1.79 answers FRMR Z and the peer resets). On an established link an N(R)
+            must lie in V(A)..V(S): it may only acknowledge frames we sent. Live corpus (KOORDINATION B3): the peer
+            counted a repeated I frame twice and acknowledged one frame we never sent. Before, PoPT ignored such an
+            N(R) (delUNACK found nothing): with a peer that keeps doing it the link went round in circles (REJ,
+            repeat, poll) without progress or end. Now: link reset as after a FRMR from the peer (link_reset_own:
+            SABM(E), the unacknowledged frames go out again, the session stays). A peer that does it again and again
+            with no frame acknowledged in between (NR_ERROR_RESETS_MAX) gets DISC instead of an endless round of
+            resets. True = handled, frame dropped.
+            Not on the first such frame: a late copy (SDR member of a port group, frames held in a busy TNC, a
+            second digi path) carries an N(R) from the last round, which looks the same modulo 8. A reset there
+            costs data (tests/test_ax25_portgroup_sim S4/S8). So the N(R) error needs NR_ERROR_IN_ROW frames in a
+            row over NR_ERROR_HOLD_S with no valid N(R) in between; before that such an N(R) is ignored as before.
+            Late copies come in short bursts between fresh frames; a broken peer repeats its N(R) poll after
+            poll. """
+        ctl = ax25_frame.ctl_byte
+        # SREJ not: its N(R) names one frame to repeat and acknowledges nothing without F (resend_SREJ ignores
+        # an unknown one, P4c)
+        if ctl.flag not in ('I', 'RR', 'RNR', 'REJ') or self.l3_state_id < 5:
+            return False
+        if getattr(self, 'tx_buf_unACK', None) is None or getattr(self, 'vs', None) is None:
+            return False                    # a stand-in without the send state (tests)
+        nr = int(ctl.nr)
+        if nr < 0 or nr == int(self.vs) or nr in self.tx_buf_unACK:
+            self._nr_bad = None
+            return False
+        now = time.time()
+        first, count = self.__dict__.get('_nr_bad') or (now, 0)
+        self._nr_bad = first, count + 1
+        if count + 1 < NR_ERROR_IN_ROW or now - first < NR_ERROR_HOLD_S:
+            return False                    # maybe a late copy: ignored as before
+        self._nr_bad = None
+        va = next(iter(self.tx_buf_unACK), self.vs)
+        what = f'invalid N(R) {nr} in {ctl.flag} (V(A) {va}, V(S) {self.vs}) from'
+        self._nr_err_resets = self.__dict__.get('_nr_err_resets', 0) + 1
+        if self._nr_err_resets > NR_ERROR_RESETS_MAX:
+            logger.warning(f"Conn {self.uid}: {what} {self.to_call_str} after {NR_ERROR_RESETS_MAX} link resets "
+                           f"without progress, disconnecting")
+            self.l2_end_reason = 'failed'
+            self._l3_state_exec._change_state(2)
+            self.conn_disco()               # state 2: DISC now, the link ends
+            return True
+        self.link_reset_own(why=what)
+        self._l3_state_exec._change_state(2)
+        return True
 
     def process_I_frame(self):
         self._t2_learn_check()
@@ -928,6 +983,8 @@ class AX25Conn:
         if self.app_bind is not None:
             self._app_bind_rx(data)
             return
+        if self.__dict__.get('_ctext_hold_until') is not None:
+            self._ctext_first_i(int(self._rx_pid))      # U-6: the first I-frame decides about the held text
         """ Routing Interlink (NET/ROM, INP, FlexNet) """
         if self.l3_link is None and self.is_incoming_conn and int(self._rx_pid) in (0xCF, 0xCE):
             if self._claim_auto_link(int(self._rx_pid), bytes(data)) is False:
@@ -999,8 +1056,25 @@ class AX25Conn:
         return result
 
     def set_l3_link(self, handler):
-        """ Mark (outgoing) connection as node interlink. No CLI is used on it. """
+        """ Mark (outgoing) connection as node interlink. No CLI is used on it.
+            B1 (KOORDINATION): while a routing link we call is being set up, N2 is at most
+            engine.link_max_sabm(conn) (DEV-NetRom: 5 SABM per try, 0 = the port's N2). TNN called a dead
+            neighbour 93 times an hour; PoPT with N2 20 and the link manager's endless retries about twice as
+            often. The port's N2 comes back when the link is up (change_l3_state). """
         self.l3_link = handler
+        if handler is None or self.is_incoming_conn or self.l3_state_id not in (1, 2):
+            return
+        get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
+        try:
+            engine = get_engine() if get_engine else None
+            ask = getattr(engine, 'link_max_sabm', None)
+            most = max(0, int(ask(self) or 0)) if ask is not None else 0
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing link_max_sabm error: {ex}")
+            most = 0
+        if 0 < most < int(self.parm_N2):
+            self._n2_after_setup = self.parm_N2
+            self.parm_N2 = most
 
     def send_l3_frame(self, payload: bytes, pid: int = 0xCF):
         """ Queue one L3 frame. Each frame is sent as one I-frame with its own PID;
@@ -1078,6 +1152,7 @@ class AX25Conn:
             if i == self._nr:
                 break
             del self.tx_buf_unACK[i]
+            self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
             # RTT
             self.RTT_Timer.rtt_rx(i)
 
@@ -1171,6 +1246,7 @@ class AX25Conn:
     # Crone
     def exec_cron(self):
         """ DefaultStat.cron() """
+        self._ctext_hold_cron()
         self._app_bind_tick()
         ###############################################
         """  DIGI / BBS / FT / CLI /LH Funktion """
@@ -1239,6 +1315,47 @@ class AX25Conn:
                 return
         self.cli.change_cli_state(state=1)
 
+    def start_cli(self):
+        """ Incoming connection accepted (UA sent, S1): identification, C-text and prompt.
+            U-6 (KOORDINATION 22.12.): on a port with auto routing the engine may ask to hold them back
+            (engine.ctext_hold(conn) seconds, 0 = at once as before), because a node that calls in sends its first
+            I-frame with PID 0xCF/0xCE and must not get text (TNN goes first). The first I-frame decides
+            (_ctext_first_i): a node gets nothing, a person gets the text and then its input; without an I-frame
+            the text goes out when the time is up (_ctext_hold_cron), after a DISC not at all. """
+        hold = self._ctext_hold_s()
+        if hold > 0:
+            self._ctext_hold_until = time.time() + hold
+            return False
+        return self.exec_cli()
+
+    def _ctext_hold_s(self) -> float:
+        get_engine = getattr(getattr(self, '_popt_handler', None), 'get_routing_engine', None)
+        try:
+            engine = get_engine() if get_engine else None
+            hold = engine.ctext_hold(self) if engine is not None and hasattr(engine, 'ctext_hold') else 0.0
+            return max(0.0, float(hold or 0.0))
+        except Exception as ex:
+            logger.error(f"Conn {self.uid}: Routing ctext_hold error: {ex}", exc_info=True)
+            return 0.0
+
+    def _ctext_first_i(self, pid: int):
+        """ first I-frame while the text is held: a node (PID 0xCF/0xCE, claimed or refused) gets no text, a
+            person gets it now, before its input """
+        self._ctext_hold_until = None
+        if pid not in (0xCF, 0xCE):
+            self.exec_cli()
+
+    def _ctext_hold_cron(self):
+        until = self.__dict__.get('_ctext_hold_until')
+        if until is None:
+            return
+        if self.l3_state_id < 5 or self.l3_link is not None:
+            self._ctext_hold_until = None       # DISC within the hold time, or claimed: no text
+            return
+        if time.time() >= until:
+            self._ctext_hold_until = None
+            self.exec_cli()
+
     def exec_cli(self, inp=b''):
         """ CLI Processing like sending C-Text ... """
         if self.l3_link is not None:
@@ -1258,6 +1375,8 @@ class AX25Conn:
 
     def _cron_cli(self):
         """ CLI Processing like sending C-Text ... """
+        if self.__dict__.get('_ctext_hold_until') is not None:
+            return False                        # the CLI has not started yet (U-6)
         if self.ft_obj is not None:
             return False
         if self.is_link:
@@ -1662,13 +1781,31 @@ class AX25Conn:
             # a user connected out of our CLI: back to the CLI of that link
             if all((hasattr(link, 'send_sys_Msg_to_gui'), hasattr(link, 'my_call_str'))):
                 # TODO ?? Why to LINKCONN GUI ?  CHANNEL ?
-                link.send_sys_Msg_to_gui(f'*** Reconnected to {link.my_call_str}')
-                self.send_to_link(f'\r*** Reconnected to {link.my_call_str}\r'.encode('ASCII', 'ignore'))
+                back_to = AX25Conn._reconnect_name(link)      # unbound: stand-ins of tests
+                link.send_sys_Msg_to_gui(f'*** Reconnected to {back_to}')
+                self.send_to_link(f'\r*** Reconnected to {back_to}\r'.encode('ASCII', 'ignore'))
             self._linked_cli_state(link, 1, prompt=True, unlink=True)
         elif hasattr(link, 'request_unlink'):
             link.request_unlink()
         else:
             link.del_link()
+
+    @staticmethod
+    def _reconnect_name(link) -> str:
+        """ MX-2 (KOORDINATION: at the node what TNN does): back at the node the user reads ALIAS:NODECALL, as TNN
+            (recmsg) and PoPT's L4 path (NetRomL4Session._node_str) say it. Only when the user's station is the
+            node call and the routing engine has an alias; otherwise the station call as before. """
+        call = str(link.my_call_str)
+        handler = getattr(link, '_popt_handler', None) or getattr(getattr(link, 'own_port', None), 'popt_handler', None)
+        try:
+            get_engine = getattr(handler, 'get_routing_engine', None)
+            engine = get_engine() if get_engine else None
+            alias, node = getattr(engine, 'alias', ''), getattr(engine, 'node_call', '')
+            if isinstance(alias, str) and alias and isinstance(node, str) and node == call:
+                return f'{alias}:{node}'
+        except Exception as ex:
+            logger.error(f"Reconnect to {call}: routing engine error: {ex}")
+        return call
 
     # The linked side is an AX25Conn (jobs in its port loop) or a NET/ROM L4 session (DEV-NetRom D6: its
     # conn_disco is safe from any thread) or a stand-in: without the request_* methods the old direct calls.

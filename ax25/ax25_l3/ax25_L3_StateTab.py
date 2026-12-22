@@ -263,7 +263,7 @@ class S1Frei(DefaultStat):  # INIT RX
         self._ax25conn.set_T1(stop=True)
         self._ax25conn.set_T2(stop=True)
         self._ax25conn.set_T3()
-        self._ax25conn.exec_cli()  # Process CLI ( C-Text and so on )
+        self._ax25conn.start_cli()  # C-text and so on; held back on auto routing ports (U-6)
 
         # Handle Incoming Connection
 
@@ -369,6 +369,11 @@ class S2Aufbau(DefaultStat):  # INIT TX
             return
         self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
         self._accept()
+        if getattr(self._ax25conn, 'l3_link', None) is not None:
+            # U-6a (2), KOORDINATION: a routing link we called sends its first L3 frame right after the UA.
+            # Before, T1 of the SABM kept running and the first I-frame waited for it (L12: 8.6 s at 1200 Bd,
+            # after the hold time of the called node, which then sent its C-text). People keep L12.
+            self._ax25conn.set_T1(stop=True)
 
     def _rx_DM(self):
         if self._own_reset():
@@ -721,10 +726,26 @@ class S7WaitForFinal(DefaultStat):
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
             elif self._ax25conn.is_tx_buff_empty:
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=True)
+        elif self._pf:
+            # a repeated or out-of-sequence I frame with P is a poll as well: RR F with our V(R) (as S6).
+            # Before: no answer (B3 replay: TNN repeated its I frame with P until N2)
+            self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+
+    def _poll_of_peer(self) -> bool:
+        """ A command with P = 1 is the peer's poll, not the final we wait for: answer it with F = 1 (AX.25 2.0
+            2.4.4.x / 2.2 SDL timer recovery: 'enquiry response') and keep waiting for our final. Only a response
+            with F = 1 ends the wait. Before, every RR/REJ/RNR with the P/F bit counted as our final: the peer's
+            poll went unanswered (KOORDINATION B3, replay of the live corpus: TNN polled again until its N2). """
+        if not (self._pf and self._cmd):
+            return False
+        self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+        return True
 
     def _rx_REJ(self):
         self._ax25conn.n2 = 0
         self._delUNACK()
+        if self._poll_of_peer():
+            return
         #self._ax25conn.set_T1(stop=True)
         # Maybe all ? or Automode ?
         # self.ax25conn.set_T1()    ?????????
@@ -740,7 +761,8 @@ class S7WaitForFinal(DefaultStat):
     def _rx_RR(self):
         self._ax25conn.n2 = 0
         self._delUNACK()
-
+        if self._poll_of_peer():
+            return
         if self._pf:
             # self.rtt_timer.rtt_single_rx()
             self._ax25conn.set_T1(stop=True)
@@ -749,6 +771,9 @@ class S7WaitForFinal(DefaultStat):
 
     def _rx_RNR(self):
         self._delUNACK()
+        if self._poll_of_peer():
+            self._change_state(12)          # the peer is busy, our poll is still open
+            return
         if self._pf:
             # self.rtt_timer.rtt_single_rx()
             self._ax25conn.set_T1(stop=True)

@@ -3,8 +3,10 @@ from copy import deepcopy
 
 from ax25aprs.aprs_dec import get_aprs_software
 from cfg.constant import APRS_MAX_OBJ_TAB
-from ax25aprs.aprs_runtime import aprs_store, purge_runtime, start_retention
+from ax25aprs.aprs_runtime import aprs_store, node_max, purge_runtime, start_retention
 from cfg.logger_config import logger
+
+APRS_MAX_IGATE_TAB = 2000       # IGate status table: stations (CORE>APRS-4 check of all APRS tables)
 
 
 class APRSnodeTab:
@@ -22,6 +24,8 @@ class APRSnodeTab:
                     data[key] = OrderedDict(data.get(key) or {})
             self._node_tab   = data['aprs_node_tab']
             self._igates_tab = data['aprs_IGate_tab']  # I-Gates Status Frames
+        self._node_max = 0
+        self.set_limits()
         start_retention()
         purge_runtime()
         """
@@ -34,6 +38,35 @@ class APRSnodeTab:
         }
         """
         self._object_tab = OrderedDict()  # Reported Objects
+
+    def set_limits(self, max_nodes=None):
+        """ (re)read aprs_node_max (or take max_nodes from the settings tab) and trim at once """
+        self._node_max = node_max() if max_nodes is None else int(max_nodes)
+        with self._store.locked():
+            if self._trim(self._node_tab, self._node_max) | self._trim(self._igates_tab, APRS_MAX_IGATE_TAB):
+                self._store.mark_changed()
+
+    @staticmethod
+    def _own_calls() -> set:
+        try:
+            from cfg.popt_config import POPT_CFG
+            return {str(c).upper() for c in POPT_CFG.get_stat_CFG_keys()}
+        except Exception:   # noqa: BLE001 - only protects own entries; without it nothing is kept back
+            return set()
+
+    def _trim(self, tab, limit: int) -> bool:
+        """ Under the store lock. Newest first: drops from the end (longest unheard), own calls stay. """
+        if len(tab) <= limit:
+            return False
+        own = {c.split('-')[0] for c in self._own_calls()}
+        keep = []
+        while len(tab) + len(keep) > limit and tab:
+            key, ent = tab.popitem(last=True)
+            if str(key).upper().split('-')[0] in own and len(keep) < 16 * max(1, len(own)):
+                keep.append((key, ent))
+        for key, ent in reversed(keep):
+            tab[key] = ent
+        return True
 
     # =======================
     def aprs_node_tab_save(self):
@@ -126,6 +159,9 @@ class APRSnodeTab:
             self._node_tab[node_id].update(ent)
         else:
             self._node_tab[node_id] = ent
+            if len(self._node_tab) > self._node_max:
+                self._node_tab.move_to_end(node_id, last=False)
+                self._trim(self._node_tab, self._node_max)
         aprs_object = {}
         if is_object:
             ent = deepcopy(ent)
@@ -146,7 +182,7 @@ class APRSnodeTab:
                 self._object_tab[object_id] = ent
             self._object_tab.move_to_end(object_id, last=False)
             while len(self._object_tab) > APRS_MAX_OBJ_TAB:
-                del self._object_tab[list(self._object_tab.keys())[-1]]
+                self._object_tab.popitem(last=True)
 
             aprs_object = deepcopy(self._object_tab[object_id])
 
@@ -210,6 +246,7 @@ class APRSnodeTab:
 
             # Optional: nach vorne sortieren (wie node_tab)
             self._igates_tab.move_to_end(a_from, last=False)
+            self._trim(self._igates_tab, APRS_MAX_IGATE_TAB)
             self._store.mark_changed()
 
         ais_mon_gui = self._get_ais_mon_gui()

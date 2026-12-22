@@ -8,8 +8,7 @@ after the UA (no wait for T1, U-6a (2), DEV-NetRom). A node (first I-frame PID 0
 neither does a caller that leaves (DISC) within the hold time. Ports without auto routing: at once, as before.
 
 Routing side: DEV-NetRom (engine.ctext_hold, feature/netrom a58a5fae). Hold point in the AX.25 connection:
-DEV-AX25, not built yet -> the hold cases are expectedFailure; they go in the same step as the merge of the hold
-point (KOORDINATION). Black box on layer 2: the real AX25Conn state machine and _process_recv_data in the
+DEV-AX25 (AX25Conn.start_cli / _ctext_first_i / _ctext_hold_cron, dc07a378). Black box on layer 2: the real AX25Conn state machine and _process_recv_data in the
 two-station simulation (tests/test_ax25_l2_two_station_sim.py), a real RoutingEngine for ctext_hold; observed
 is when exec_cli (C-text/prompt, then the input) is called. Calls are free inventions (MD<n>xxx).
 """
@@ -93,13 +92,17 @@ class NodeSideConn(simmod.SimConn):
 
 class TestCtextHoldMatrix(unittest.TestCase):
 
-    def _sim(self, engine, claim_result=None):
+    def _sim(self, engine, claim_result=None, caller_routing=False):
+        """caller_routing: the caller is a node that calls us as a routing link (l3_link set before the SABM): it
+        sends its first L3 frame right after the UA (U-6a (2)); a person caller keeps L12 (first I-frame after T1)"""
         NodeSideConn.engine = engine
         NodeSideConn.claim_result = claim_result
         p = mock.patch.object(simmod, 'SimConn', NodeSideConn)
         p.start()
         self.addCleanup(p.stop)
         sim = simmod.Sim(baud=BAUD)
+        if caller_routing:
+            sim.a.l3_link = object()
         sim.__enter__()
         self.addCleanup(sim.__exit__, None, None, None)
         _CLOCK[0] = sim.clock
@@ -134,10 +137,12 @@ class TestCtextHoldMatrix(unittest.TestCase):
         sim = self._sim(eng)
         self.assertEqual([inp for _t, inp in sim.b.cli_calls], [b''])
 
-    # --- hold point (DEV-AX25): expectedFailure until it is merged
-    @unittest.expectedFailure
+    # --- hold point (DEV-AX25, dc07a378)
     def test_person_first_i_frame_releases_text_then_input(self):
-        sim = self._sim(make_engine())
+        """A person (PoPT as caller keeps L12: its first I-frame comes after T1, 3.2 s after the UA at 19200 Bd).
+        Hold 6 s = U-6a default for radio above 1200 Bd, the simulation's port; with 3 s (IP ports) the time
+        would run out first and the text would come before the input as well."""
+        sim = self._sim(make_engine(hold=6))
         self._send(sim, b'N\r', 0xF0)
         self.assertTrue(sim.run_until(lambda: len(sim.b.cli_calls) >= 2 or sim.clock.now > self.t_up + self.hold + 2))
         self.assertEqual([inp for _t, inp in sim.b.cli_calls], [b'', b'N\r'])
@@ -145,24 +150,22 @@ class TestCtextHoldMatrix(unittest.TestCase):
         self.assertEqual(len(times), 1, 'text released by the I-frame, together with its input')
         self.assertLess(times.pop(), self.t_up + self.hold, 'released by the frame, not by the hold time')
 
-    @unittest.expectedFailure
     def test_node_claimed_gets_no_text(self):
-        sim = self._sim(make_engine(), claim_result='claimed')
+        """The node calls as a routing link: first L3 frame right after the UA, inside the 3 s hold."""
+        sim = self._sim(make_engine(), claim_result='claimed', caller_routing=True)
         self._send(sim, b'\xffNBR   ', 0xCF)
         self._run_for(sim, self.hold + 2)
         self.assertEqual(sim.b.claims, [0xCF])
         self.assertIsNotNone(sim.b.l3_link)
         self.assertEqual(sim.b.cli_calls, [])
 
-    @unittest.expectedFailure
     def test_flexnet_refused_gets_no_text(self):
-        sim = self._sim(make_engine(), claim_result=False)
+        sim = self._sim(make_engine(), claim_result=False, caller_routing=True)
         self._send(sim, b'0', 0xCE)
         self._run_for(sim, self.hold + 2)
         self.assertEqual(sim.b.claims, [0xCE])
         self.assertEqual(sim.b.cli_calls, [])
 
-    @unittest.expectedFailure
     def test_no_i_frame_text_after_the_hold_time(self):
         sim = self._sim(make_engine())
         self.assertGreater(self.hold, 0)
@@ -172,7 +175,6 @@ class TestCtextHoldMatrix(unittest.TestCase):
         self.assertEqual([inp for _t, inp in sim.b.cli_calls], [b''])
         self.assertGreaterEqual(sim.b.cli_calls[0][0] - self.t_up, self.hold - 0.3)
 
-    @unittest.expectedFailure
     def test_disc_within_the_hold_time_no_text(self):
         sim = self._sim(make_engine())
         self._run_for(sim, 1.0)
@@ -196,7 +198,6 @@ class TestRoutingCallerFirstFrame(unittest.TestCase):
             first_i = next((t for t, src, mon, _d in sim.chan.log if src == 'A' and mon.startswith('I')), None)
             return None if first_i is None else (first_i - ua) * simmod.TICK
 
-    @unittest.expectedFailure
     def test_routing_caller_sends_first_l3_frame_after_ua(self):
         for baud in (1200, 9600):
             with self.subTest(baud=baud):
