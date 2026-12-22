@@ -33,6 +33,17 @@ Neu:
   (ohne Angabe wie bisher SYSOP). Neues Konsolenwerkzeug "--add-station CALL --cli NODE|BOX|SYSOP [--name N]
   [--port ID[,ID]] [--dry-run]" legt eine weitere Station an und hängt sie an vorhandene Ports. Eine vorhandene
   Station wird nie geändert; jede Anlage steht im Sicherheits-Audit. Nur lokal, PoPT vorher beenden.
+- Ohne GUI: Neues Konsolenwerkzeug `--set-level RUFZEICHEN STUFE` setzt die Rechte-Stufe genau dieses Rufzeichens
+  (SSID-genau wie im Rechte-Reiter). Erlaubt sind die Stufen ab Werk und eigene Stufen aus dem Rechte-Reiter, die
+  Liste zeigt `--help`. Jede Änderung steht mit alter und neuer Stufe im Sicherheits-Audit. Nur lokal, PoPT
+  vorher beenden.
+- Ohne GUI: Neues Konsolenwerkzeug `--web sys|bbs on|off [--web-port N]` schaltet System-Web oder BBS-Web ein oder
+  aus, auf Wunsch mit eigenem Port. Wirkt beim nächsten Start. Nur lokal, PoPT vorher beenden.
+- Konsolenwerkzeuge: Zusatzoptionen ohne ihr Werkzeug (etwa `--clear`, `--role`, `--yes`, `--port`, `--dry-run`,
+  `--sections`) und mehrere Werkzeuge in einem Aufruf brechen jetzt mit Hinweis und Rückgabecode 2 ab. Vorher
+  startete PoPT normal bzw. lief nur das erste Werkzeug. `--dry-run` bei einem Werkzeug ohne Probelauf (etwa
+  `--set-level`, `--web`, `--bbs-partner`, `--extproc`) bricht ebenfalls ab, statt zu schreiben. `--help` nennt
+  jetzt die Rückgabecodes (0 fertig, 1 falscher Monat bei `--status-report`, 2 Fehler, 3 Kern startet nicht).
 - Ohne GUI: Neues Konsolenwerkzeug `--extproc PORT` richtet Dire Wolf für einen KISSTCP-Port ein, so wie der
   Port-Assistent: PoPT schreibt die direwolf.conf (MYCALL und KISSPORT vom Port), Soundkarte mit `--dw-adevice`,
   PTT mit `--dw-ptt none|serial,GERÄT[,RTS|DTR]|gpio,PIN|cm108[,GERÄT]`, oder eine eigene Datei mit `--dw-conf`.

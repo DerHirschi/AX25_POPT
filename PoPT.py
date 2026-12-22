@@ -22,7 +22,8 @@ ENV_NOGUI = 'POPT_NOGUI'
 def parse_args(argv=None, nogui_default=None):
     if nogui_default is None:
         nogui_default = os.environ.get(ENV_NOGUI, '').strip().lower() in ('1', 'true', 'yes', 'on')
-    parser = argparse.ArgumentParser(prog='PoPT', description=f"PoPT {VER} - AX.25 packet radio terminal/node")
+    parser = argparse.ArgumentParser(prog='PoPT', description=f"PoPT {VER} - AX.25 packet radio terminal/node",
+                                     epilog=EXIT_CODES_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--nogui', action='store_true', default=nogui_default,
                         help=f"run the core without GUI (server). Also: environment {ENV_NOGUI}=1")
     parser.add_argument('--start-blocked', action='store_true',
@@ -32,7 +33,7 @@ def parse_args(argv=None, nogui_default=None):
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
     setup.add_argument('--setup', action='store_true', help="run the console setup (also if done before)")
     setup.add_argument('--call', help="sysop call")
-    setup.add_argument('--name', help="sysop name")
+    setup.add_argument('--name', help="--setup: sysop name; --add-station: name of the new station")
     setup.add_argument('--locator', help="locator")
     setup.add_argument('--qth', help="QTH")
     setup.add_argument('--lang', help="language, e.g. DE or EN")
@@ -43,10 +44,12 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--import-cfg', metavar='FILE', help="import a configuration export (backup first)")
     tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
-    tools.add_argument('--dry-run', action='store_true', help="import: only show what would change")
+    tools.add_argument('--dry-run', action='store_true',
+                       help="--import-cfg, --add-station: only show what would change (the other tools have no "
+                            "trial run and refuse it)")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
-    tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default='prp',
+    tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default=None,
                        help="--set-password: PRP-Admin login (default), Telnet port login or System-Web login "
                             "(with --role)")
     tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
@@ -61,7 +64,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--port', dest='station_ports', metavar='ID[,ID]', default='',
                        help="--add-station: the station answers on these existing ports")
     tools.add_argument('--set-level', nargs=2, metavar=('CALL', 'LEVEL'), default=None,
-                       help="set the rights level of CALL (levels of the user DB, e.g. admin)")
+                       help="set the rights level of CALL; factory levels: " + _level_names()
+                            + " (own levels of the rights tab too)")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
                        help="add or change a BBS forward partner (AXIP: host and UDP port)")
     tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
@@ -91,7 +95,69 @@ def parse_args(argv=None, nogui_default=None):
     args = parser.parse_args(argv)
     if args.month and not args.status_report:
         parser.error('--month needs --status-report')
+    error = tool_option_error(args)
+    if error:
+        parser.error(error)         # rc 2, before anything starts (audit R42 Z13/Z14)
+    if args.pw_for is None:
+        args.pw_for = 'prp'
     return args
+
+
+EXIT_CODES_HELP = """exit codes:
+  0  done (PoPT ended normally, or the console tool did its work)
+  1  --status-report: wrong --month
+  2  error: wrong options, PoPT already running, a console tool failed or was refused
+  3  the core could not start (see the log)"""
+
+# console tools: only one per call (audit R42 Z14). The notification options are one tool together.
+TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_password', '--set-password'),
+         ('add_port', '--add-port'), ('add_station', '--add-station'), ('set_level', '--set-level'),
+         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'),
+         ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
+         ('notify_test', '--notify-test'))
+NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
+# extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
+EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
+              ('pw_for', '--for', ('set_password',)), ('pw_yes', '--yes', ('set_password', 'extproc')),
+              ('station_ports', '--port', ('add_station',)), ('dry_run', '--dry-run', ('import_cfg', 'add_station')),
+              ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
+              ('with_secrets', '--with-secrets', ('export_cfg',)),
+              ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
+              ('web_port', '--web-port', ('web',)), ('local', '--local', ('import_cfg',)))
+
+
+def _level_names() -> str:
+    try:
+        from cfg.default_config import getNew_RightLevelTab
+        return ', '.join(level for level in getNew_RightLevelTab() if level != 'telnet_guest')
+    except Exception:       # noqa: only the help text
+        return 'see the rights tab'
+
+
+def _given(args, dest) -> bool:
+    value = getattr(args, dest, None)
+    if dest in ('add_port', 'extproc', 'web_port'):
+        return value is not None
+    return bool(value)
+
+
+def tool_option_error(args) -> str:
+    """ '' or the usage error: more than one console tool, an extra option without its tool, --dry-run with a
+        tool that has no trial run, --dw-* without --extproc (audit R42 Z13/Z14) """
+    tools = [(dest, opt) for dest, opt in TOOLS if _given(args, dest)]
+    distinct = {('notify' if dest in NOTIFY_TOOLS else dest) for dest, _opt in tools}
+    if len(distinct) > 1:
+        return 'only one console tool per call: ' + ', '.join(opt for _dest, opt in tools)
+    tool = tools[0][0] if tools else None
+    for dest, opt, owners in EXTRA_OPTS:
+        if not _given(args, dest) or tool in owners:
+            continue
+        if dest == 'dry_run' and tool:
+            return f"--dry-run: {dict(TOOLS)[tool]} has no trial run (it would write), leave out --dry-run"
+        return f"{opt} only goes with " + ' or '.join(dict(TOOLS)[owner] for owner in owners)
+    if _dw_options(args) and tool != 'extproc':
+        return f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT"
+    return ''
 
 
 SETUP_OPTS = ('setup', 'call', 'name', 'locator', 'qth', 'lang', 'cli')

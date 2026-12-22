@@ -157,7 +157,11 @@ class TestUnits(unittest.TestCase):
         args = parse_args(['--web', 'sys', 'on', '--web-port', '10095'])
         self.assertEqual((args.web, args.web_port), (['sys', 'on'], 10095))
         self.assertTrue(has_console_tool(args))
-        self.assertTrue(has_console_tool(parse_args(['--web-port', '10095'])))     # alone: refused, never ignored
+        err = io.StringIO()
+        with mock.patch('sys.stderr', err), self.assertRaises(SystemExit) as cm:   # alone: refused, never ignored
+            parse_args(['--web-port', '10095'])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('--web-port only goes with --web', err.getvalue())
         self.assertFalse(has_console_tool(parse_args([])))
         err = io.StringIO()
         with mock.patch('sys.stderr', err), self.assertRaises(SystemExit) as cm:

@@ -11,7 +11,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from contextlib import redirect_stdout
 from unittest import mock
 
 from core import console_extproc as cx
@@ -315,11 +314,12 @@ class TestPoPTArgs(unittest.TestCase):
 
     def test_dw_option_alone_is_refused(self):
         import PoPT
-        args = PoPT.parse_args(['--dw-adevice', 'plughw:1,0'])
-        self.assertTrue(PoPT.has_console_tool(args))          # never starts PoPT instead
-        with redirect_stdout(io.StringIO()) as out:
-            self.assertEqual(PoPT.run_console_tools(args), 2)
-        self.assertIn('--dw-adevice only goes with --extproc', out.getvalue())
+        # refused while parsing (audit R42 Z13, DEV-Core): rc 2, never starts PoPT instead
+        err = io.StringIO()
+        with mock.patch('sys.stderr', err), self.assertRaises(SystemExit) as cm:
+            PoPT.parse_args(['--dw-adevice', 'plughw:1,0'])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertIn('--dw-adevice only goes with --extproc', err.getvalue())
 
 
 class NoTk(unittest.TestCase):
