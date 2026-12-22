@@ -30,12 +30,15 @@ def _read_text(path: str) -> str:
     """ index.json as text: UTF-8; an index written by an older PoPT on Windows (code page cp1252, P7) is read in
     that code page instead of being thrown away - the next write stores it in UTF-8 """
     with open(path, 'rb') as f:
-        raw = f.read()
+        return _read_text_bytes(f.read(), os.path.dirname(path))
+
+
+def _read_text_bytes(raw: bytes, where: str = '') -> str:
     try:
         return raw.decode('utf-8')
     except UnicodeDecodeError:
-        log_throttled(logger, logging.WARNING, ('boxmail_cp1252', os.path.dirname(path)),
-                      f'Box mail: {path} is no UTF-8 (older PoPT on Windows), read as cp1252')
+        log_throttled(logger, logging.WARNING, ('boxmail_cp1252', where),
+                      f'Box mail: index in {where or "?"} is no UTF-8 (older PoPT on Windows), read as cp1252')
         return raw.decode('cp1252', errors='replace')
 
 

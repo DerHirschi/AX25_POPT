@@ -59,15 +59,13 @@ class TestBoxMailIndexUtf8(unittest.TestCase):
         self.assertEqual(sorted(again.rows('MD1BBS')), [11, 12])
         self.assertEqual(again.rows('MD1BBS')[11]['title'], TITLE)
 
-    def test_counter_check_text_mode_write_was_cp1252(self):
-        """ Gegenprobe: the simulated Windows really writes text files in cp1252, which UTF-8 can not read """
-        self._as_windows()
-        os.makedirs(os.path.dirname(self.index))
-        cfg_fnc.write_file_atomic(self.index, lambda f: f.write(json.dumps({'t': TITLE}, ensure_ascii=False)),
-                                  binary=False)
-        with open(self.index, 'rb') as f:
-            raw = f.read()
+    def test_counter_check_cp1252_index_is_no_utf8(self):
+        """ Gegenprobe: an index as Windows wrote it in text mode before P7 (cp1252 bytes) is no UTF-8 - this is
+        what lost the list. The bytes are made explicitly: since P9 write_file_atomic writes text as UTF-8 itself,
+        and a Python in UTF-8 mode would not show it either (KOORDINATION>GUI-2-10) """
+        raw = json.dumps({'t': TITLE}, ensure_ascii=False).encode('cp1252')
         self.assertRaises(UnicodeDecodeError, raw.decode, 'utf-8')
+        self.assertEqual(json.loads(st._read_text_bytes(raw))['t'], TITLE)       # read back by the fallback
 
     def test_old_cp1252_index_is_read_not_thrown_away(self):
         os.makedirs(os.path.dirname(self.index))
