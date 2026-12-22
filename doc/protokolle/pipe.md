@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **not yet merged, `feature/core` 1aa2995f**. In the integration R39 (b76196e6 + 0f1ad176 with the S6 hooks of DEV-AX25) UI and connected pipes both use the new tool; `set_pipe` delegates to `PipeManager.attach_to_conn`. The merged old behaviour (3d20a0b5) is summed up in section 7 |
-| Version | no version on the wire – document 2026-12-22, code `feature/core` 1aa2995f (S6 in R39 as b76196e6 + 0f1ad176; test base `feature/core` cfb2c6b9) |
+| Version | no version on the wire – document 2026-12-22, code `feature/core` cfb2c6b9 (= R39 0f1ad176 + 1aa2995f) |
 | Owner | DEV-Core |
 | Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`). `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is legacy |
 | Layer | AX.25 L2 on air (UI frames, or I frames of a normal connection); locally a file pair, a TCP socket (IPv4) or a serial device |
@@ -144,7 +144,8 @@ The buffer size is not a configuration key. Every pipe uses 64 KiB per direction
 ### 3.4 Buffers and back-pressure
 
 - Each pipe has two buffers (`ByteQueue`): `to_backend` (air → back end) and `to_ax25` (back end → air).
-  Size 64 KiB each. The code clamps any size to 4 KiB–1 MiB; there is no setting for it yet.
+  Size 64 KiB each. The code clamps any size to 4 KiB–1 MiB. The size is deliberately no setting; whether it becomes one is
+  decided in the schema stage (S8+, DEV-Config).
 - The loop reads a back end only while `to_ax25` has room. A slow air side so slows the back end (TCP window,
   file read position, serial reader waits).
 - **Connected pipe:** when `to_backend` is full, or data waits in `rx_pending`, the pipe sets RNR. It clears
@@ -244,7 +245,7 @@ input. Errors were sent on air as ` # Pipe Error: ...` on connected pipes. Full 
 back.
 
 **R39:** b76196e6 and 0f1ad176 (S6 hooks of DEV-AX25): UI and connected pipes use the new tool; `set_pipe`
-delegates to `PipeManager.attach_to_conn`.
+delegates to `PipeManager.attach_to_conn`. `AX25Pipe` is only the fallback if there is no pipe manager.
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
