@@ -23,6 +23,8 @@
 # Check the hardening:  systemd-analyze security popt
 # Log: journalctl -u popt (console output) and /opt/popt/data/logs/
 # Stop: systemctl stop popt sends SIGTERM -> PoPT saves its data (also the security store) and closes the ports.
+# Restart: sudo systemctl restart popt (the same stop, then a new start). PoPT itself restarts only from the
+#   GUI menu or by PRP admin; as a service it then ends with exit code 4 and systemd starts it again.
 #
 # Rights:
 #   * KISS TNC on a serial port: group dialout (set below).
