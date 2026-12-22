@@ -12,6 +12,6 @@ Feste Kurzformen am Node (wie TNN):
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
   S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
-In der Mailbox: L Liste, R Lesen, S Senden, K Löschen, A ALTER (dort gibt
-es kein CONNECT).
+In der Mailbox: L Liste, R Lesen, S Senden, K Löschen, A ALTER, B BYE wie
+bei FBB und OpenBCM (dort gibt es kein CONNECT).
 Die Hilfe zeigt das Kürzel: ? <befehl> oder HELP <befehl>.

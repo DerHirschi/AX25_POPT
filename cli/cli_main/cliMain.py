@@ -302,6 +302,8 @@ class DefaultCLI(object):
 
         self._input             = b''
         self._raw_input         = b''
+        self._banner            = None      # B6/Z2: first text of the remote station (own connections)
+        self._banner_noted      = False
         self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
         self._last_line         = b''
@@ -861,6 +863,50 @@ class DefaultCLI(object):
             return zeilenumbruch_lines(out)
         return ''
 
+    # B6/Z2 (gap audit R42): system profile of the remote station decides the login forms
+    def _detect_input(self):
+        """ What this connection knows about the remote station: first text (banner) and station ident """
+        from UserDB.sysprofile_detect import DetectInput
+        banner = getattr(self, '_banner', None)
+        ident = getattr(self.stat_identifier, 'id_str', '') if self.stat_identifier else ''
+        return DetectInput(banner_lines=tuple(banner.lines) if banner is not None else (), ident=str(ident or ''))
+
+    def _profile_login_values(self) -> dict:
+        """ login_values of the profile for this connection: the sysop's choice (UserDB 'system profile'),
+            else detection over this connection, else bpq as before. Only login forms (command word, answer
+            form, success word), never password type or rights (DEV-Security). Never raises. """
+        try:
+            from UserDB.UserDBmain import USER_DB
+            return login_values(USER_DB.login_profile_id(self._to_call_str, self._detect_input()))
+        except Exception as ex:
+            logger.error(self._logTag + f"system profile not resolved, bpq: {type(ex).__name__}")
+            return login_values()
+
+    def _login_ok_text(self) -> str:
+        values = getattr(self._sys_login, 'login_vals', None)
+        return (values if isinstance(values, dict) else self._profile_login_values())['ok_text']
+
+    def _feed_banner(self, data: bytes):
+        """ Own outgoing connections only: collect the first text of the remote station (bounded), and once
+            it is complete note the detection in the UserDB (display 'seen' and network inventory) """
+        if getattr(self, '_banner_noted', False) or not self._is_outgoing():
+            return
+        try:
+            from UserDB import sysprofile_detect as sd
+            if getattr(self, '_banner', None) is None:
+                self._banner = sd.BannerCollector()
+            if self._banner.feed(data.decode(self._encoding[0], 'ignore')):
+                return
+            self._banner_noted = True
+            from core.sysprofile import load_profiles
+            from UserDB.UserDBmain import USER_DB
+            USER_DB.note_profile_seen(self._to_call_str, sd.detect(load_profiles(), self._detect_input()),
+                                      own_conn=True)
+        except Exception as ex:
+            self._banner_noted = True
+            log_throttled(logger, logging.WARNING, ('cli_banner', type(ex).__name__),
+                          self._logTag + f"system profile detection: {type(ex).__name__}")
+
     # Auto Baycom Login
     def start_baycom_login(self):
         if self._sys_login is None:
@@ -874,6 +920,7 @@ class DefaultCLI(object):
                         pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
                         expected_call=self._to_call_str,
                         legacy_prompt=True,         # manual SYS login: old PoPT prompt without call ok
+                        login_vals=self._profile_login_values,
                     )
                     self.send_output(self._sys_login.start(), env_vars=False)
                     self.change_cli_state(3)
@@ -896,6 +943,7 @@ class DefaultCLI(object):
             sys_pw=self._user_db_ent.sys_pw,
             pw_type=getattr(self._user_db_ent, 'sys_pw_type', 'BAYCOM'),
             expected_call=self._to_call_str,
+            login_vals=self._profile_login_values,
         )
         self._sys_login.attempts = 1
         self._legacy_auto_until = None
@@ -908,6 +956,7 @@ class DefaultCLI(object):
                 pw_type=lp.PW_TYPE_BAYCOM,
                 expected_call=self._to_call_str,
                 legacy_prompt=True,
+                login_vals=self._profile_login_values,
             )
             self._sys_login.attempts = 1
             self._legacy_auto_until = time.monotonic() + LEGACY_AUTO_WINDOW_S
@@ -1691,6 +1740,7 @@ class DefaultCLI(object):
     def cli_exec(self, inp=b''):
         """ Exec on RX """
         data = bytes(inp)
+        self._feed_banner(data)
         if not self._splits_frame():
             self._exec_input(data)
             return
@@ -1875,7 +1925,7 @@ class DefaultCLI(object):
             return ""
 
         inp = self._raw_input.decode(self._encoding[0], 'ignore')
-        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str, login_values()['ok_text']):  # BPQ
+        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str, self._login_ok_text()):  # BPQ
             del self._sys_login
             self._sys_login = None
             # print("END")
@@ -1947,7 +1997,7 @@ class DefaultCLI(object):
             return ''
 
         inp = self._raw_input.decode(self._encoding[0], 'ignore')
-        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str, login_values()['ok_text']):  # BPQ
+        if 'OK\r' in inp or is_login_ok(inp, self._to_call_str, self._login_ok_text()):  # BPQ
             del self._sys_login
             self._sys_login = None
             # print("END")
