@@ -23,6 +23,14 @@ def ui_frame(dest: str, src: str, text: bytes, via: tuple = ()) -> bytes:
     return b''.join(calls) + b'\x03\xf0' + text
 
 
+def kiss_escape(data: bytes) -> bytes:
+    return bytes(data).replace(b'\xdb', b'\xdb\xdd').replace(b'\xc0', b'\xdb\xdc')
+
+
+def kiss_unescape(data: bytes) -> bytes:
+    return bytes(data).replace(b'\xdb\xdc', b'\xc0').replace(b'\xdb\xdd', b'\xdb')
+
+
 class KissClient:
     """ KISS TCP client of one instance: frames it gets, with arrival time """
     def __init__(self, port: int):
@@ -48,10 +56,10 @@ class KissClient:
             self._buf = parts.pop()
             for part in parts:
                 if len(part) > 1 and part[0] & 0x0F == 0:
-                    self.got.append((time.monotonic(), part[1:]))
+                    self.got.append((time.monotonic(), kiss_unescape(part[1:])))
 
     def send(self, frame: bytes):
-        self.sock.sendall(b'\xc0\x00' + frame + b'\xc0')     # (test frames hold no 0xC0/0xDB)
+        self.sock.sendall(b'\xc0\x00' + kiss_escape(frame) + b'\xc0')
 
     def wait(self, text: bytes, n: int = 1, timeout: float = 15.0) -> list:
         end = time.monotonic() + timeout
@@ -97,6 +105,29 @@ class TestDireWolfNet(unittest.TestCase):
         hits = b.wait(b'x' * 200)
         self.assertTrue(hits)
         self.assertGreater(hits[0][0] - t0, 1.3)
+
+    def test_connected_mode_digipeater(self):
+        """ SABM via the digi (CDIGIPEAT; DIGIPEAT alone repeats only UI frames, found by DEV-AX25) """
+        net = DireWolfNet(calls=('MD1DW', 'MD9DW', 'MD2DW'), digi=(1,))
+        self.addCleanup(net.close)
+        a, _digi, c = self.clients(net)
+        sabm = addr('MD2TST', False, h_bit=True) + addr('MD1TST', False) + addr('MD9DW', True) + b'\x3f'
+        a.send(sabm)
+        hits = c.wait(sabm[:14], n=2)
+        self.assertEqual(len(hits), 2, (c.got, net.dw[1].snapshot()[-8:]))     # direct and digipeated
+        self.assertEqual(sorted(bool(frame[20] & 0x80) for _t, frame in hits), [False, True])
+        self.assertTrue(all(frame[21] == 0x3F for _t, frame in hits))
+
+    def test_binary_data_is_escaped(self):
+        """ frames with 0xC0/0xDB in them go through KISS escaped and come back whole """
+        net = DireWolfNet(calls=('MD1DW', 'MD2DW'))
+        self.addCleanup(net.close)
+        a, b = self.clients(net)
+        text = b'bin\xc0\xdb\xdb\xdc\xc0\xdd end'
+        a.send(ui_frame('MD2TST', 'MD1TST', text))
+        hits = b.wait(text)
+        self.assertTrue(hits, b.got)
+        self.assertTrue(hits[0][1].endswith(b'\x03\xf0' + text))
 
     def test_digipeater(self):
         net = DireWolfNet(calls=('MD1DW', 'MD9DW', 'MD2DW'), digi=(1,))
