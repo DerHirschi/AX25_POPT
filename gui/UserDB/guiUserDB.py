@@ -93,6 +93,8 @@ class UserDB(tk.Toplevel):
         self._fake_attempts_var = tk.StringVar(self, value='5')
         self._fill_char_var = tk.StringVar(self, value='80')
         self._login_cmd_var = tk.StringVar(self, value='SYS')
+        self._sys_profile_var = tk.StringVar(self, value='')     # B6: '' (shown as 'automatic') or a profile id
+        self._sys_profile_seen_var = tk.StringVar(self, value='')
         self._autoLogin_var = tk.BooleanVar(self, value=False)
         # BBS login (PLAN_BBS_LOGIN S6): procedure at the remote station, BBS login of this user here
         self._sys_pw_type_var = tk.StringVar(self, value='BAYCOM')
@@ -508,6 +510,12 @@ class UserDB(tk.Toplevel):
         ttk.Label(tab3, text=self._getTabStr('login_cmd')).place(x=x, y=y)
 
         ttk.Entry(tab3, textvariable=self._login_cmd_var, width=20).place(x=x + 170, y=y)
+        # B6: system profile of the remote software (login forms); 'automatic' = detection, else the sysop's choice
+        ttk.Label(tab3, text=self._getTabStr('userdb_sys_profile')).place(x=x + 400, y=y)
+        self._sys_profile_cb = ttk.Combobox(tab3, textvariable=self._sys_profile_var, state='readonly', width=14,
+                                            values=self._sys_profile_choices(''))
+        self._sys_profile_cb.place(x=x + 520, y=y - 2)
+        ttk.Label(tab3, textvariable=self._sys_profile_seen_var).place(x=x + 660, y=y)
         # AutoLogin
         x = 20
         y = 280
@@ -820,6 +828,7 @@ class UserDB(tk.Toplevel):
                 self.current_ent.sys_pw_parm.append('SYS')
             self._login_cmd_var.set(str(self.current_ent.sys_pw_parm[2]))
             self._sys_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'sys_pw_type', ''), 'BAYCOM'))
+            self._show_sys_profile()
             self._bbs_pw_type_var.set(norm_pw_type(getattr(self.current_ent, 'bbs_pw_type', '')))
             self._bbs_pw_var.set('')
             self._bbs_pw_clear = False
@@ -907,6 +916,35 @@ class UserDB(tk.Toplevel):
         if self.current_ent is None:
             return
         self._set_var_to_ent()
+
+    # -- B6: system profile (UserDB.sys_profile; '' = detect)
+    def _sys_profile_choices(self, current: str) -> list:
+        """ 'automatic' first, then the profile ids (a chosen id that is gone stays in the list, not lost) """
+        try:
+            from core.sysprofile import load_profiles
+            ids = sorted({p.id for p in load_profiles()})
+        except Exception as ex:
+            logger.warning(f"User-DB window: system profiles not loaded: {ex!r}")
+            ids = []
+        if current and current not in ids:
+            ids.append(current)
+        return [self._getTabStr('userdb_sys_profile_auto')] + ids
+
+    def _show_sys_profile(self):
+        current = self._user_db.get_sys_profile(self.current_ent.call_str) \
+            if hasattr(self._user_db, 'get_sys_profile') else ''
+        if hasattr(self, '_sys_profile_cb'):
+            self._sys_profile_cb.configure(values=self._sys_profile_choices(current))
+        self._sys_profile_var.set(current or self._getTabStr('userdb_sys_profile_auto'))
+        seen = str(getattr(self.current_ent, 'sys_profile_seen', '') or '')
+        self._sys_profile_seen_var.set(self._getTabStr('userdb_sys_profile_seen').format(seen) if seen else '')
+
+    def _save_sys_profile(self):
+        value = self._sys_profile_var.get().strip()
+        if value == self._getTabStr('userdb_sys_profile_auto'):
+            value = ''
+        if hasattr(self._user_db, 'set_sys_profile'):
+            self._user_db.set_sys_profile(self.current_ent.call_str, value)
 
     def _save_bbs_pw(self):
         """ BBS login of this user (A PW / A LO). Same rules as the BOX command ALTER: BAYCOM needs at
@@ -1020,6 +1058,7 @@ class UserDB(tk.Toplevel):
         ]
         self.current_ent.sys_pw_autologin = bool(self._autoLogin_var.get())
         self.current_ent.sys_pw_type = norm_pw_type(self._sys_pw_type_var.get(), 'BAYCOM')
+        self._save_sys_profile()
         if self.current_ent.sys_pw_type == 'OFF':
             self.current_ent.sys_pw_type = 'BAYCOM'
         self._save_bbs_pw()
@@ -1104,6 +1143,8 @@ class UserDB(tk.Toplevel):
         self._login_cmd_var.set('')
         self._autoLogin_var.set(False)
         self._sys_pw_type_var.set('BAYCOM')
+        self._sys_profile_var.set(self._getTabStr('userdb_sys_profile_auto'))
+        self._sys_profile_seen_var.set('')
         self._bbs_pw_type_var.set('OFF')
         self._bbs_pw_var.set('')
         self._bbs_pw_clear = False
