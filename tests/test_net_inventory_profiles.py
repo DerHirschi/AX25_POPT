@@ -136,5 +136,34 @@ class UserDBFeedTest(unittest.TestCase):
         self.assertEqual([t[:3] for t in taken], [('MD7XYZ', 'bpq', '6.0.25')])
 
 
+
+class SQLiteEndToEndTest(unittest.TestCase):
+    """ Feed -> NetInventory -> SQL_Database (SQLite) with the net_node_profile of DEV-DB (feature/db d2e1894a). """
+
+    def setUp(self):
+        import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+        from db_fixtures import make_memory_db
+        self.db = make_memory_db(with_data=False)
+        if not callable(getattr(self.db, 'net_node_profile_get', None)):
+            self.skipTest('SQL_Database without net_node_profile (DEV-DB not merged yet)')
+
+    def test_change_after_two_and_one_event(self):
+        db, feed = self.db, prof.ProfileFeed()
+        inv = NetInventory(db, cfg={'enabled': True}, clock=Clock(), sleep=mock.Mock())
+        self.assertTrue(inv.register_profiles(feed))
+        for ver in ('6.0.24', '6.0.24', '6.0.25'):
+            feed.offer('MD1ABC', 'bpq', ver, NOW)
+        inv.tick()
+        row = db.net_node_profile_get(['MD1ABC'])['MD1ABC']
+        self.assertEqual((row['sw_version'], row['cand_key'], row['cand_n']), ('6.0.24', 'bpq 6.0.25', 1))
+        feed.offer('MD1ABC', 'bpq', '6.0.25', NOW + 60)
+        inv.tick()
+        row = db.net_node_profile_get(['MD1ABC'])['MD1ABC']
+        self.assertEqual((row['sw_version'], row['cand_key'], row['confirm_n'], row['sw_family']),
+                         ('6.0.25', None, 2, 'BPQ'))
+        self.assertEqual((row['first_seen'], row['last_seen']), (NOW, NOW + 60))
+        self.assertEqual([r[0] for r in db._run("SELECT kind FROM net_event;")], ['software_change'])
+
+
 if __name__ == '__main__':
     unittest.main()
