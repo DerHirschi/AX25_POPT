@@ -277,6 +277,10 @@ merge copies, list missing parts and lines, join data only if complete.
 - The codec writes nothing; storing files and the rights for that are the job of the caller (BBS).
 - 7PLUS has only integrity checks against transmission errors, no authenticity. A file can be forged by
   anyone who can send mail. No encryption (none is allowed over radio anyway).
+- **No check value over the whole file.** 7PLUS checks only each code line (14 bits) and the header (mini
+  check). So PoPT can detect a mix of two versions of a file only by the footer time and by copies that
+  differ (3.2 step 7). A new version of the same length, with the same footer time and without overlapping
+  lines, would stay undetected. Checking the file itself (for example the CRC of a ZIP file) is up to the user.
 
 ## 7. Versions
 
