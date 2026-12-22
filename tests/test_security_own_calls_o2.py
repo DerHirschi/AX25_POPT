@@ -225,7 +225,7 @@ class TestEngineAndAdmin(unittest.TestCase):
 class TestModel(unittest.TestCase):
     def test_target_fixable_label(self):
         ntc = {'area': 'own_call', 'kind': 'foreign_use', 'state': 'open', 'ref': 'owncall:MD2SAW-7|p3|direct'}
-        self.assertEqual(model.notice_target(ntc['ref']), ('rules', {'section': 'system'}))
+        self.assertEqual(model.notice_target(ntc['ref']), ('owncalls', {'select': 'MD2SAW-7|p3|direct'}))   # C7
         self.assertTrue(model.is_fixable(ntc))
         self.assertEqual(model.own_call_of(ntc), ('MD2SAW-7', 'p3|direct'))
         self.assertEqual(model.fix_label(ntc), model.tr('sec_btn_own_call_known'))
