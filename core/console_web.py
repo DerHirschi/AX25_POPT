@@ -110,7 +110,7 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
     main_file = CFG_data_path + CFG_MAIN_data_file
     watch = FileWatch([main_file])
     if not cfg.set_web_listener(which, enabled=enabled, port=port):
-        out(f'--web {which}: port must be 1-65535, nothing changed')
+        out(f'--web {which}: not stored (port 1-65535?), nothing changed')
         return EXIT_ERROR
     cfg.save_MAIN_CFG_to_file()
     flushed = cfg.flush_saves(SAVE_WAIT_S)

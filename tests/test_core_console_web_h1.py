@@ -94,6 +94,7 @@ class TestUnits(unittest.TestCase):
                 cfg = FakeCfg(ok='port' not in kw)
                 self.assertEqual(self.run_web(cfg, *args, **kw), 2)
                 self.assertFalse(cfg.web['sys']['enabled'])
+        self.assertIn('not stored (port 1-65535?)', self.out[-1])
         self.assertEqual(self.audit, [])
 
     def test_not_written_rc2(self):
