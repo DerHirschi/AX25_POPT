@@ -32,6 +32,8 @@ class _Tk(_Files):
         except tk.TclError:
             raise unittest.SkipTest('Tk not available')
         cls.root.withdraw()
+        from gui.gui_classes import guiCL_fit
+        guiCL_fit.scale_fonts(cls.root)        # POPT_FIT_FONT_SCALE=1.1: check with wider fonts (KOORDINATION)
 
     @classmethod
     def tearDownClass(cls):
@@ -89,6 +91,33 @@ class _Tk(_Files):
 
 class TestTabFitsWithoutScrolling(_Tk):
 
+    def test_fits_with_ten_percent_wider_fonts(self):
+        """ reserve for hosts with other fonts (KOORDINATION 22.12., 'vps'): TkDefaultFont & co. +10 % """
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            for typ in ('KISSTCP', 'KISSSER', 'DIREWOLF', 'AGWPE-TCP', 'TNC2-EMU', 'MESHTASTIC', 'TELNET'):
+                with self.subTest(typ=typ):
+                    top = self.window(*ROOMS[0])
+                    tab = self.tab_in(top, typ)
+                    if 'p_expert' in tab._vars:
+                        tab._vars['p_expert'].set(True)
+                        tab._show_proto_expert()
+                    if typ == 'DIREWOLF':                       # the tallest: PoPT writes the conf
+                        tab._dw_view._vars['conf_mode'].set('popt')
+                        tab._dw_view._update_mode()
+                    self.settle(top)
+                    rows = []
+                    for path in guiCL_fit.each_tab(top):
+                        rows += [(path, row) for row in guiCL_fit.overflow(top)]
+                    self.assertEqual(rows, [], typ)
+                    top.destroy()
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
     def test_every_type_every_inner_tab_fits(self):
         from gui.gui_classes import guiCL_fit
         for width, height in ROOMS:
@@ -121,18 +150,22 @@ class TestTabFitsWithoutScrolling(_Tk):
         """ the R33 case: program, state and log of Dire Wolf on their own inner tab, inside the window """
         top = self.window(*ROOMS[0])
         tab = self.tab_in(top, 'DIREWOLF')
+        tab._dw_view._vars['conf_mode'].set('popt')      # the tallest case: the generated conf shown
+        tab._dw_view._update_mode()
         bottom = top.winfo_rooty() + top.winfo_height()
-        for key, frame in (('ptab_direwolf', tab._dw_view.prog_frame), ('dw_grp_status', tab._dw_view.status_frame)):
+        for key, frame in (('ptab_direwolf', tab._dw_view.prog_frame), ('dw_grp_gen', tab._dw_view.gen_frame),
+                           ('dw_grp_status', tab._dw_view.status_frame)):
             tab._inner_nb.select(tab._inner_pages[key])
             self.settle(top)
             self.assertTrue(frame.winfo_ismapped(), key)
             self.assertLessEqual(frame.winfo_rooty() + frame.winfo_height(), bottom + 1, key)
 
     def test_inner_tabs_by_type(self):
-        expect = {'KISSTCP': ['pset_grp_conn', 'pset_grp_ax25', 't2e_grp_protocol', 'pset_grp_stations',
-                              'mon_color'],
-                  'DIREWOLF': ['pset_grp_conn', 'pset_grp_ax25', 't2e_grp_protocol', 'pset_grp_stations',
-                               'mon_color', 'ptab_direwolf', 'dw_grp_status']}
+        expect = {'KISSTCP': ['pset_grp_conn', 'pset_grp_ax25', 't2e_grp_protocol', 'ptab_expert',
+                              'pset_grp_stations', 'mon_color'],
+                  'DIREWOLF': ['pset_grp_conn', 'pset_grp_ax25', 't2e_grp_protocol', 'ptab_expert',
+                               'pset_grp_stations',
+                               'mon_color', 'ptab_direwolf', 'dw_grp_gen', 'dw_grp_status']}
         for typ, keys in expect.items():
             with self.subTest(typ=typ):
                 top = self.window(*ROOMS[0])

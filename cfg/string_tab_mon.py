@@ -544,6 +544,7 @@ _DE_EN = {
     'sbsz_row': ('Statusleisten (pt / px):', 'Status bars (pt / px):'),
     # settings without scroll bars (user 22.12.): inner tab of a Direwolf port (a name: same in every language)
     'ptab_direwolf': ('Dire Wolf', 'Dire Wolf'),
+    'ptab_expert': ('Expertenwerte', 'Expert values'),
     'sbsz_top_short': ('oben', 'upper'),
     'sbsz_bottom_short': ('unten', 'lower'),
     'sbsz_limit_tip': ('Schriftgröße, jetzt höchstens {} pt: größer nur bei mehr Bildschirmplatz. Ein größerer '
@@ -560,6 +561,10 @@ _TR_MON = {
     'sbsz_bottom': ('Onderste statusbalk', "Barre d'état du bas", 'Dolní stavový řádek', 'Dolny pasek stanu',
                     'Barra de estado inferior', 'Barra di stato inferiore', 'Нижняя строка состояния',
                     'Нижній рядок стану', 'Barra de estado inferior'),
+    'ptab_direwolf': ('Dire Wolf',) * 9,
+    'ptab_expert': ('Expertwaarden', 'Valeurs expertes', 'Expertní hodnoty', 'Wartości eksperckie',
+                    'Valores avançados', 'Valori esperti', 'Экспертные значения', 'Експертні значення',
+                    'Valores expertos'),
     'sbsz_row': ('Statusbalken (pt / px):', "Barres d'état (pt / px) :", 'Stavové řádky (pt / px):',
                  'Paski stanu (pt / px):', 'Barras de estado (pt / px):', 'Barre di stato (pt / px):',
                  'Строки состояния (pt / px):', 'Рядки стану (pt / px):', 'Barras de estado (pt / px):'),

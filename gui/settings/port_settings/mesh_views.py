@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from ax25.ax25_ports.mesh.config import MESH_LIMITS, CONN_TCP, CONN_SERIAL, DRIVER_BUILTIN, DRIVER_LIBRARY
 from ax25.ax25_ports.mesh.link import INSTALL_GUIDE, install_command, library_available
+from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings.common import show_state, text_colors
 
@@ -157,12 +158,13 @@ class MeshSettingsView:
     def _build_info(self, parent):
         frame = ttk.Frame(parent)
         frame.columnconfigure(0, weight=1)
-        ttk.Label(frame, text=self._get('mesh_hint_legal'), wraplength=520, justify='left'
-                  ).grid(row=0, column=0, sticky='w')
-        ttk.Label(frame, text=self._get('mesh_fixed_hint').format(mesh_model.fixed_hint(self._tab._kind())), wraplength=520,
-                  justify='left').grid(row=1, column=0, sticky='w', pady=(2, 0))
-        row = 2
-        self._library_hint = ttk.Label(frame, wraplength=520, justify='left')
+        # user 22.12. (settings without scroll bars): the two fixed notes as one ⓘ tooltip (same string keys);
+        # the library hint and the live status stay in the form, they change
+        note = self._get('mesh_hint_legal') + '\n\n' + \
+            self._get('mesh_fixed_hint').format(mesh_model.fixed_hint(self._tab._kind()))
+        info_icon(frame, note).grid(row=0, column=0, sticky='w')
+        row = 1
+        self._library_hint = ttk.Label(frame, wraplength=820, justify='left')     # wide: own inner tab
         self._library_hint.grid(row=row, column=0, sticky='w', pady=(4, 0))
         self._update_library_hint()
         row += 1

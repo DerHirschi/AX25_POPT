@@ -214,3 +214,42 @@ def scroll_line(name: str, row: dict) -> str:
     """ SCROLL <window> <size> <tab> <where> <dx>x <dy>y BAR|room """
     return (f"SCROLL {name} {row['size']} [{row['tab'] or '-'}] {row['where']} "
             f"{row['dx']:+d}x {row['dy']:+d}y {'BAR' if row['scrolls'] else 'room'}")
+
+
+# ---------------------------------------------------------------------- wider fonts (KOORDINATION 22.12.)
+# The limits depend on the font: a host with other fonts ('vps', 296 fonts) failed fit tests that pass here.
+# Tests and the smoke check with reserve: POPT_FIT_FONT_SCALE=1.1 makes the Tk named fonts 10 % larger.
+FONT_SCALE_ENV = 'POPT_FIT_FONT_SCALE'
+NAMED_FONTS = ('TkDefaultFont', 'TkTextFont', 'TkFixedFont', 'TkMenuFont', 'TkHeadingFont', 'TkCaptionFont',
+               'TkSmallCaptionFont', 'TkIconFont', 'TkTooltipFont')
+
+
+def font_scale(default: float = 1.0) -> float:
+    import os
+    try:
+        value = float(os.environ.get(FONT_SCALE_ENV, '') or default)
+    except ValueError:
+        return default
+    return value if 0.5 <= value <= 2.0 else default
+
+
+def scale_fonts(root, factor: float = None) -> float:
+    """ the Tk named fonts of root times factor (default: POPT_FIT_FONT_SCALE); returns the factor used.
+    Sizes keep their sign (negative = pixels). Test and smoke helper only. """
+    import tkinter.font as tkfont
+    factor = font_scale() if factor is None else factor
+    if factor == 1.0:
+        return factor
+    for name in NAMED_FONTS:
+        try:
+            font = tkfont.nametofont(name, root=root)
+        except (tk.TclError, TypeError):
+            try:
+                font = tkfont.nametofont(name)
+            except tk.TclError:
+                continue
+        size = int(font.cget('size'))
+        if size:
+            new = int(round(abs(size) * factor)) or 1
+            font.configure(size=new if size > 0 else -new)
+    return factor

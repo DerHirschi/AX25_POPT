@@ -245,9 +245,13 @@ class PortSetTab:
         if 'ax25' in groups:
             self._build_ax25(page('pset_grp_ax25')).grid(row=0, column=0, sticky='nw')
         if protocol_model.shows(groups):
-            self._proto_page = page('t2e_grp_protocol')
-            self._build_protocol(self._proto_page).grid(row=0, column=0, sticky='nwe')
+            main = page('t2e_grp_protocol')
+            # the expert groups on an inner tab of their own, shown while 'expert values' is on (reserve for
+            # wider fonts, KOORDINATION 22.12.: with them on the EAX.25 tab it was 36 px too high at +10 %)
+            self._proto_page = page('ptab_expert')
+            self._build_protocol(main, self._proto_page).grid(row=0, column=0, sticky='nwe')
             self._proto_page.bind('<Configure>', lambda e: self._reflow(e.width), add='+')
+            self._show_proto_expert()
         if 'stations' in groups or 'colors' in groups:
             st_page = page('pset_grp_stations') if 'stations' in groups else None
             if st_page is not None:
@@ -260,9 +264,17 @@ class PortSetTab:
             from gui.settings.port_settings.direwolf_views import DirewolfView
             # program on one inner tab, state and log on the next (both together were ~85 px too high)
             prog = page('ptab_direwolf')
+            gen = page('dw_grp_gen')            # only in the mode 'PoPT writes the conf'
             status = page('dw_grp_status')
             status.rowconfigure(2, weight=1)
-            self._dw_view = DirewolfView(self, prog, status, 0, self._form['direwolf'])
+
+            def show_gen(on, nb=self._inner_nb):
+                try:
+                    nb.tab(gen, state='normal' if on else 'hidden')
+                except tk.TclError:
+                    pass        # notebook rebuilt meanwhile
+            self._dw_view = DirewolfView(self, prog, status, 0, self._form['direwolf'], gen_page=gen,
+                                         show_page=show_gen)
 
     def _reflow(self, width: int):
         """ the expert groups of EAX.25 / DAMA in as many columns as the inner tab is wide (guiCL_flow) """
@@ -572,11 +584,13 @@ class PortSetTab:
         Tooltip(widget, tip)
         return widget
 
-    def _build_protocol(self, parent):
-        """ R35: EAX.25 and DAMA; fine values behind the expert switch (values: protocol_model) """
+    def _build_protocol(self, parent, expert_parent=None):
+        """ R35: EAX.25 and DAMA; fine values behind the expert switch (values: protocol_model).
+        expert_parent: frame of the inner tab for the expert groups (user 22.12.); without it below the switch """
         form = self._protocol_form()
         # on its own tab now: the tab carries the title, a LabelFrame would only repeat it (and cost a line)
         frame = ttk.Frame(parent, padding=(10, 0))
+        self._proto_main = frame
         self._proto_widgets = {}
         for row, (field, _key) in enumerate(protocol_model.MAIN[:2]):
             self._proto_widgets[field] = self._proto_widget(frame, field, row, 0)
@@ -589,7 +603,7 @@ class PortSetTab:
                         command=self._show_proto_expert).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
         # GUI>AX25-12 order; with three columns the tall DAMA master group keeps its column, Acknowledge and the
         # UI gateway fill the gaps below; narrower: two columns or one (user report 1536x810)
-        self._proto_flow = FlowColumns(frame, max_cols=3)
+        self._proto_flow = FlowColumns(frame if expert_parent is None else expert_parent, max_cols=3)
         self._proto_expert = self._proto_flow.frame
         for col, (title, fields) in enumerate((('t2e_grp_eax', protocol_model.EXPERT_EAX),
                                                ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
@@ -609,10 +623,18 @@ class PortSetTab:
         if var is None:
             return
         self._protocol_form()['expert_open'] = bool(var.get())
+        on_tab = self._proto_expert.master is not getattr(self, '_proto_main', None)
         if var.get():
-            self._proto_expert.grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
+            self._proto_expert.grid(row=0 if on_tab else 5, column=0, columnspan=4, sticky='nw',
+                                    pady=(0 if on_tab else 4, 0))
         else:
             self._proto_expert.grid_remove()
+        nb, page = self._inner_nb, self._proto_page
+        if nb is not None and page is not None and on_tab:
+            try:
+                nb.tab(page, state='normal' if var.get() else 'hidden')
+            except tk.TclError:
+                pass        # notebook rebuilt meanwhile
         page = self._proto_page
         if page is not None and page.winfo_width() > 1:
             self.tab.after_idle(self._reflow, page.winfo_width())
