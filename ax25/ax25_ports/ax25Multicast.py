@@ -812,7 +812,8 @@ class ax25Multicast:
             return "\r # MCast: Error no Member-Call or Channel selected.\r"
         ch_id = self._get_channels_fm_member(member_call)
         if not ch_id:
-            logger.error(f"MCast: {member_call} is not in any channel")
+            # CHINFO of a non-member: user input, no program error
+            logger.info(f"MCast: CHINFO of {member_call}: not in any channel")
             return "\r # MCast: Error Member is not in any channel .\r"
         ch_id = ch_id[0]
         ch_conf = self._get_channel_conf(channel_id=ch_id)
@@ -1081,6 +1082,9 @@ class ax25Multicast:
         return channel.get_channel_conf()
 
     def _is_channel_private(self, channel_id: int):
+        if channel_id not in self._mcast_channels:
+            # e.g. 'CH 99' typed by a member: answered 'not exists' by the caller, no ERROR line
+            return False
         ch_conf: dict = self._get_channel_conf(channel_id)
         if not ch_conf:
             return False

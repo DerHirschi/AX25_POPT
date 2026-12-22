@@ -640,6 +640,14 @@ class TestChannels(McastEnv):
         self.assertIn('not exists', self.srv.move_channel('MD1AAA', 9))
         self.assertEqual(self.srv.get_member_channel('MD1AAA'), 0)
 
+    def test_user_input_writes_no_error_lines(self):
+        """ Bug hunt 22.12.: 'CH 99' of a member and CHINFO of a non-member wrote ERROR lines (user input) """
+        self.rx(make_frame('MD7XYZ', IP_D, 10099, to_call=SERVER_CALL))   # learned, not registered
+        with LogCapture() as cap:
+            self.assertIn('not exists', self.srv.move_channel('MD1AAA', 99))
+            self.assertIn('not in any channel', self.srv.get_channel_info_fm_member('MD7XYZ'))
+        self.assertEqual([r.getMessage() for r in cap.records if r.levelno >= logging.WARNING], [])
+
     def test_channel_list_and_info(self):
         text = self.srv.get_channels()
         self.assertIn('Total Channels: 3', text)
