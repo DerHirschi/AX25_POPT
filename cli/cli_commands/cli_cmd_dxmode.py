@@ -104,8 +104,9 @@ class CliCmdDxPipe(CliModulBase):
         return words[:12]
 
     def _is_sys(self) -> bool:
+        """ SYS login through the one check for sysop things (SECURITY>CLI-23: remote lock, fail closed) """
         try:
-            return getattr(self._cliMain._BaycomAuth_srv, 'is_auth', False) is True
+            return self._cliMain.sysop_right() is True
         except Exception:
             return False
 

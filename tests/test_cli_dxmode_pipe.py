@@ -199,6 +199,17 @@ class TestDxAuto(Base):
         self.assertNotIn('Auto start', out)
         self.assertEqual(self.dx.calls, [])
 
+    def test_remote_lock_refuses_on_off_auto(self):
+        """ SECURITY>CLI-23: DXMODE goes through sysop_right - the remote lock refuses it even after SYS """
+        c = self.cli()
+        with mock.patch('cli.cli_main.cliMain.is_remote_locked', return_value=True), \
+                mock.patch('cli.cli_main.cliMain.remote_lock_refused'):
+            for args in ('AUTO ON', 'ON 1', 'OFF', ''):
+                self.assertNotIn('Auto start', self.run_cmd(c, 'cmd_dxmode', args), args)
+            self.assertNotIn('pipe', self.run_cmd(c, 'cmd_pipe').lower())
+        self.assertEqual(self.dx.calls, [])
+        self.assertIn('Auto start on DX alarm: on', self.run_cmd(c, 'cmd_dxmode', 'AUTO ON'))   # lock off again
+
     def test_core_without_setter(self):
         """ r42 without 5acf2401: no setter, no 'auto' in status - nothing breaks """
         self.dx = SimpleNamespace(status=lambda: {'ports': []})

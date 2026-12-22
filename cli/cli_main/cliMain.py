@@ -1,6 +1,7 @@
 import logging
 import threading
 from cli.cli_send import send_cli
+from cli.cli_commands.cli_cmd_tnn import TALK_MAX
 from collections import deque
 from datetime import datetime
 
@@ -1504,6 +1505,8 @@ class DefaultCLI(object):
             param = param.split(b' ', maxsplit=1)
         if len(param) < 2:
             return self._getTabStr_CLI('ch_cmd_param_error') + '\r'
+        if len(param[1]) > TALK_MAX:        # like TALK (help talk: one line at most 200 characters)
+            return f'\r # Too long (max. {TALK_MAX} characters)\r'
         try:
             ch_id = int(param[0].strip())
         except ValueError:
