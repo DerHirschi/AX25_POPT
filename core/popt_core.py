@@ -1,6 +1,7 @@
 from datetime import datetime
 import logging
 import os
+import queue
 import threading
 import time
 
@@ -83,6 +84,18 @@ CORE_PART_SLOTS = (
 )
 
 
+def db_lost_text(state, lang_index=1) -> str:
+    """ L2: text for a database lost in operation (DEV-DB string key db_lost_msg, 11 languages); English
+        fallback with a DB layer/string table without it """
+    reason = str((state or {}).get('reason', '') or '?')
+    from fnc.str_fnc import get_strTab
+    text = get_strTab('db_lost_msg', lang_index, warning=False)
+    if not text or text == 'db_lost_msg' or '{}' not in text:
+        text = 'Database lost ({}): BBS mails, APRS data and statistics are no longer stored. ' \
+               'Please check the database and restart PoPT.'
+    return text.format(reason)
+
+
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
@@ -109,6 +122,12 @@ class PoPTCore(object):
         except SQLConnectionError:
             logger.error("PH: Database Init Error !! Can't start PoPT !")
             raise                       # PoPT.py shows it (L1)
+        # L2 (DB>CORE-17): DEV-DB tells once when the database is lost in operation; the listener runs under the
+        # DB lock in the thread that met the loss -> only queue it, the core tasker shows it (db_state_task)
+        self._db_lost_q = queue.SimpleQueue()
+        add_listener = getattr(self._db, 'add_state_listener', None)
+        if callable(add_listener):
+            add_listener(self._db_lost_q.put)
         # Statistics hub (core/statistics): providers load lazily, thread starts on first use
         self._statistics = StatisticsHub(self)
         ###########################
@@ -718,6 +737,37 @@ class PoPTCore(object):
     def db_nightjob_task(self):
         """ 30 Sec Task: starts the nightly DB backup/check when due (worker thread) """
         self._db_nightjob.task()
+
+    def db_state_task(self):
+        """ Core tasker (1 s), L2: a database lost in operation -> system line in the monitor, notification
+            'db_lost' (DEV-Plan-Headless category; a hub without it drops it) and one ERROR line """
+        q = getattr(self, '_db_lost_q', None)
+        while q is not None:
+            try:
+                state = q.get_nowait()
+            except queue.Empty:
+                return
+            text = db_lost_text(state, POPT_CFG.get_guiCFG_language())
+            logger.error(f"PH: {text}")
+            try:
+                self.api.sysmsg_to_gui(text)
+            except Exception as ex:     # the monitor may be gone (GUI closing); the log line stays
+                logger.debug(f"PH: db lost sysmsg: {ex!r}")
+            from core import notify
+            notify.publish('db_lost', text, detail=str((state or {}).get('reason', '') or ''),
+                           key=str((state or {}).get('backend', '') or ''))
+
+    def get_db_state(self):
+        """ L2: {'ok', 'backend', 'lost_since', 'reason', 'dropped'} of DEV-DB (any thread, no DB access), or
+            None with a DB layer without it. For status block / plan view / web """
+        fnc = getattr(getattr(self, '_db', None), 'db_state', None)
+        if not callable(fnc):
+            return None
+        try:
+            return dict(fnc())
+        except Exception as ex:
+            logger.debug(f"PH: db_state: {ex!r}")
+            return None
 
     def get_db_nightjob(self):
         """ get_status(), add_listener(cb) - see core/db_nightjob.py """
