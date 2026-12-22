@@ -466,8 +466,8 @@ _DE_EN = {
                          '\r # Sysop only.\r'),
     'bbs_hold_error': ('\r # Gehaltene Mails gerade nicht lesbar (siehe Log).\r',
                       '\r # Held mails cannot be read right now (see log).\r'),
-    'bbs_hold_login_hint': ('*** {count} Mails gehalten ({pn} PN, {bl} Bulletins), älteste {oldest} - LH zum Ansehen\r',
-                           '*** {count} mails held ({pn} PN, {bl} bulletins), oldest {oldest} - LH to view\r'),
+    'bbs_hold_login_hint': ('*** {count} Mails gehalten ({pn} PN, {bl} Bull.), älteste {oldest} - LH zeigt\r',
+                            '*** {count} mails held ({pn} PN, {bl} bulletins), oldest {oldest} - LH to view\r'),
     # R41 held mails, GUI tab Hold (DEV-GUI-2, GUI-2>BBS-4)
     'bbs_hold_gui_release': ('Freigeben', 'Release'),
     'bbs_hold_gui_discard': ('Verwerfen …', 'Discard …'),
@@ -2144,15 +2144,15 @@ _TR_BBS = {
         '\r # Затримані листи зараз не читаються (див. лог).\r',
         '\r # Correos retenidos ilegibles ahora (ver log).\r'),
     'bbs_hold_login_hint': (
-        '*** {count} mails vastgehouden ({pn} PN, {bl} bulletins), oudste {oldest} - LH om te bekijken\r',
-        '*** {count} mails retenus ({pn} PN, {bl} bulletins), le plus ancien {oldest} - LH pour voir\r',
-        '*** {count} zpráv zadrženo ({pn} PN, {bl} bulletinů), nejstarší {oldest} - LH k zobrazení\r',
-        '*** {count} wiad. wstrzymanych ({pn} PN, {bl} biuletynów), najstarsza {oldest} - LH, aby zobaczyć\r',
-        '*** {count} mensagens retidas ({pn} PN, {bl} bulletins), mais antiga {oldest} - LH para ver\r',
-        '*** {count} messaggi trattenuti ({pn} PN, {bl} bulletin), il più vecchio {oldest} - LH per vedere\r',
-        '*** Задержано писем: {count} ({pn} PN, {bl} бюллетеней), старейшее {oldest} - LH для просмотра\r',
-        '*** Затримано листів: {count} ({pn} PN, {bl} бюлетенів), найстаріший {oldest} - LH для перегляду\r',
-        '*** {count} correos retenidos ({pn} PN, {bl} boletines), el más antiguo {oldest} - LH para ver\r'),
+        '*** {count} mails vastgehouden ({pn} PN, {bl} bull.), oudste {oldest} - LH toont\r',
+        '*** {count} mails retenus ({pn} PN, {bl} bull.), plus ancien {oldest} - LH : voir\r',
+        '*** {count} zpráv zadrženo ({pn} PN, {bl} bul.), nejstarší {oldest} - LH: zobrazit\r',
+        '*** {count} wiad. wstrzym. ({pn} PN, {bl} biul.), najstarsza {oldest} - LH: pokaż\r',
+        '*** {count} msgs retidas ({pn} PN, {bl} bol.), mais antiga {oldest} - LH: ver\r',
+        '*** {count} msg trattenuti ({pn} PN, {bl} bull.), più vecchio {oldest} - LH: vedi\r',
+        '*** Задержано: {count} ({pn} PN, {bl} бюлл.), старейшее {oldest} - LH: показать\r',
+        '*** Затримано: {count} ({pn} PN, {bl} бюл.), найстаріший {oldest} - LH: показати\r',
+        '*** {count} correos retenidos ({pn} PN, {bl} bol.), más antiguo {oldest} - LH: ver\r'),
 }
 
 
