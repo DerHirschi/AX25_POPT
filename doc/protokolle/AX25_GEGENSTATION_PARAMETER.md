@@ -5,7 +5,7 @@
 | Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-12, user request 2026-12-22). Not built yet: DEV-AX25 (measuring in the core), DEV-UserDB/DEV-DB (storage), DEV-GUI (display, later) |
 | Version | nothing on the wire: PoPT only listens. Stored record version 1 (section 2). Document 2026-12-22, code base `integration/2026-12-22-r42` 7267b406 |
 | Owner | DEV-Plan-Protokoll (specification), DEV-AX25 (estimators), DEV-UserDB/DEV-DB (store) |
-| Code (planned) | `ax25/ax25_l3/` new module `peer_params.py` (estimators, no Tk, O(1) per frame), hooks in `ax25Connection.py` (RX and TX of the link), the store in the UserDB or its own table (DEV-UserDB/DEV-DB). Uses what exists: `ax25_l2/ax25dec_enc.py` (`dama_hint`, modulo-128 bit of the source SSID), `ax25_l2/ax25_xid.py` (`decode_xid_info`), `cli/cliStationIdent.py` (station ID, BBS SID) |
+| Code (planned) | `ax25/ax25_l3/` new module `peer_params.py` (estimators, no Tk, O(1) per frame), hooks in `ax25Connection.py` (RX and TX of the link), an own table in the PoPT database (DEV-DB creates it, DEV-UserDB reads and shows it). Uses what exists: `ax25_l2/ax25dec_enc.py` (`dama_hint`, modulo-128 bit of the source SSID), `ax25_l2/ax25_xid.py` (`decode_xid_info`), `cli/cliStationIdent.py` (station ID, BBS SID) |
 | Layer | AX.25 L2, connected mode; observation only |
 | Tests (planned) | unit tests DEV-AX25 with recorded frame sequences and a virtual clock; radio model DEV-Testwache: estimates against the known parameters of model peers (section 10) |
 
@@ -23,7 +23,7 @@ zusätzlichen Rahmen. Geschätzt werden:
 - MaxFrame und Paclen als beobachtete Untergrenzen (höchste Zahl offener I-Rahmen, größtes I-Feld);
 - Modulo 8/128, DAMA und die Software-Kennung.
 
-Jeder Wert wird je Rufzeichen und Port-Art gespeichert, mit Zahl der Beobachtungen, Streuung und Zeitstempel.
+Jeder Wert wird je Rufzeichen (mit SSID) und Port in einer eigenen Tabelle der PoPT-DB gespeichert, mit Zahl der Beobachtungen, Streuung und Zeitstempel.
 Daraus folgt ein Vertrauensmaß: unbekannt, schwach, brauchbar oder sicher. Hat die Gegenstation per XID
 Parameter genannt, gelten diese.
 
@@ -44,14 +44,14 @@ deshalb fest, welche Beobachtungen zählen und welche verworfen werden.
 
 ## 2. Stored record
 
-One record per **peer call with SSID** and **port kind** (radio, AXIP/TCP), because one station often runs
-different settings on radio and on AXIP. Port kind as in the routing (`engine.port_typ`: AXIP and KISS over
-TCP = IP, everything else = radio).
+One record per **peer call with SSID** and **port** (port id of ours), because one station often runs different
+settings on radio and on AXIP (decision DEV-Koordination 2026-12-22, KOORDINATION>PLAN-PROTOKOLL-13). Stored in
+an own table of the PoPT database, not as a UserDB field.
 
 | Field | Unit | Meaning |
 |---|---|---|
 | `ver` | – | record version, 1 |
-| `call`, `port_kind` | – | key |
+| `call`, `port` | – | key (call with SSID, port id) |
 | `first_seen`, `last_seen` | Unix s | first and last observation of any field |
 | `links` | count | links of ours with this peer that fed the record |
 | per parameter `t1`, `resp`, `t3`, `n2` | s (n2: count) | `med` (median of the kept samples), `lo`, `hi` (10 % and 90 % of them), `n` (samples), `last` (Unix s) |
@@ -176,7 +176,8 @@ Per parameter:
   sample). No Tk, no disk access per frame.
 - The link keeps its samples in memory and writes them into the record once when the link ends, and at most
   every 10 min on a long link.
-- The record store is written by the UserDB/DB owner's normal write path, never from the port thread directly.
+- The table is created by DEV-DB; DEV-UserDB provides the read and display API; DEV-AX25 writes from the core,
+  bundled (at link end, at most every 10 min), never per frame and never from the port thread directly.
 - Off switch: setting `peer_params` (default on: it costs nothing on the air). Off: no samples, records stay
   and can be deleted in the station info.
 
@@ -192,13 +193,16 @@ Per parameter:
 
 - **Digipeated links:** no timer samples (3, general rules). The record still gets bounds and identifiers.
 - **Several links to the same peer** at once (other SSIDs of ours, other ports): each feeds the record of its
-  port kind; the record is merged at write time (samples appended, ring of 32).
+  port; the record is merged at write time (samples appended, ring of 32).
 - **Peer behind a node** (we are connected to MD2XYZ via a NET/ROM node): we see the node's L2, not the
   station's. The record is keyed by the L2 peer call, which is then the node; the end station gets nothing.
 - **Our own PoPT stations:** measured like any other.
 - **Clock jumps** (system time set): samples use the monotonic clock; `first_seen`/`last_seen` use wall time.
 - **Unknown or broken record version:** ignored and rebuilt.
-- **Store full:** records are evicted by `last_seen`, oldest first; limit set by DEV-DB (proposal 5000 records).
+- **Store full:** at most `peer_params_max` records (default 5000, adjustable); the record not seen for the
+  longest time (`last_seen`) is evicted first.
+- **Clean-up:** records with `last_seen` older than 365 days are deleted when the database is cleaned up.
+- **Migration:** additive (new table); no export or import.
 
 ## 8. Security and privacy
 
