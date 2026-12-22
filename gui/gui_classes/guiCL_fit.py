@@ -141,6 +141,12 @@ def fit_report(top, sizes=SIZES) -> list:
         for width, height in sizes:
             top.geometry(f'{width}x{height}')
             top.update()
+            if not top.winfo_viewable():
+                # an unmapped window measures nothing - an empty list would read as 'fits' (DEV-Multicast 22.12.:
+                # a transient of a withdrawn test root stays unmapped); report it as a row instead
+                rows.append({'size': f'{width}x{height}', 'tab': '', 'where': f'{top} NOT MAPPED',
+                             'dx': 0, 'dy': 0})
+                continue
             for path in each_tab(top):
                 top.update_idletasks()
                 for where, dx, dy in overflow(top):
@@ -242,12 +248,10 @@ def scale_fonts(root, factor: float = None) -> float:
         return factor
     for name in NAMED_FONTS:
         try:
-            font = tkfont.nametofont(name, root=root)
-        except (tk.TclError, TypeError):
-            try:
-                font = tkfont.nametofont(name)
-            except tk.TclError:
-                continue
+            # Font(name=, exists=True) instead of nametofont(root=) (Python 3.10+; PoPT runs from 3.8)
+            font = tkfont.Font(root=root, name=name, exists=True)
+        except tk.TclError:
+            continue
         size = int(font.cget('size'))
         if size:
             new = int(round(abs(size) * factor)) or 1
