@@ -3,6 +3,9 @@ Every command can be abbreviated as long as it stays unique among the
 commands you may use. Some commands have a fixed short form that wins over
 others, shown in brackets, e.g. CONNECT (C). If an abbreviation fits
 several commands, PoPT lists them.
+If several commands fit and the input starts with the fixed short form of
+exactly one of them, that one wins (like TNN: PO = PORT, CO = CONNECT,
+DE = DEST, RO = ROUTES).
 Fixed short forms at the node (like TNN):
   B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
   I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT

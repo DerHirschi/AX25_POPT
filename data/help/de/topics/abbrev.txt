@@ -3,6 +3,9 @@ Jeder Befehl lässt sich abkürzen, solange er unter den Befehlen, die du
 benutzen darfst, eindeutig bleibt. Manche Befehle haben ein festes Kürzel,
 das vor anderen gewinnt, in Klammern gezeigt, z. B. CONNECT (C). Passt
 eine Abkürzung auf mehrere Befehle, listet PoPT sie auf.
+Passen mehrere Befehle und beginnt die Eingabe mit dem festen Kürzel genau
+eines davon, gewinnt dieser (wie TNN: PO = PORT, CO = CONNECT, DE = DEST,
+RO = ROUTES).
 Feste Kurzformen am Node (wie TNN):
   B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
   I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
