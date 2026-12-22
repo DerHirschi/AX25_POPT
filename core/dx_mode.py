@@ -29,6 +29,7 @@ from collections import deque
 from types import MappingProxyType
 
 from cfg.logger_config import logger
+from fnc.os_fnc import replace_retry
 
 DX_CFG_KEY = 'dx_mode_cfg'
 _DX_DEFAULTS_FALLBACK = {
@@ -543,6 +544,6 @@ class DxMode:
             with open(tmp, 'w', encoding='utf-8') as f:
                 json.dump({'active': bool(active), 'active_since': self._since if active else 0.0,
                            'ports': sorted(self._ports)}, f)
-            os.replace(tmp, path)
+            replace_retry(tmp, path)        # Windows: a synced folder / scanner may hold the file shortly
         except OSError as ex:
             logger.warning(f"DX mode: state file not written: {ex!r}")

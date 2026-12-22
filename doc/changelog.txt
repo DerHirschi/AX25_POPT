@@ -2255,6 +2255,10 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Windows: Liegt PoPT in einem von OneDrive (oder einem anderen Sync-Programm) synchronisierten Ordner wie
+  Desktop oder Dokumente, scheiterte das Speichern des DX-Modus und der privaten Export-Dateien der
+  Konsolen-Werkzeuge manchmal, weil das Sync-Programm oder ein Virenscanner die Datei kurz geöffnet hielt.
+  PoPT versucht es jetzt einige Male erneut.
 - Beenden bei Datenträgerproblemen: War die Platte voll, blieb PoPT nach SIGTERM (bzw. nach dem Schließen) hängen
   und musste hart beendet werden; ein Fehler in einem Schritt des Beendens übersprang den Rest. Jetzt läuft jeder
   Schritt, ein Fehler steht im Log. Scheitert der Start an einem Fehler im Kern (z. B. eine schreibgeschützte

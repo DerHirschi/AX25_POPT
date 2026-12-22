@@ -15,6 +15,7 @@ import os
 import tempfile
 
 from cfg.constant import CFG_data_path
+from fnc.os_fnc import replace_retry
 
 
 def check_writable(directory=None) -> str:
@@ -66,7 +67,7 @@ def write_private(filename: str, text: str):
             f.write(text)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(tmp, filename)
+        replace_retry(tmp, filename)    # Windows: a synced folder / scanner may hold the file shortly
         try:
             os.chmod(filename, 0o600)
         except OSError:
