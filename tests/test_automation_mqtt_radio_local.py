@@ -6,6 +6,8 @@ it off is allowed for everyone. The security audit names the change. Fakes only,
 """
 import unittest
 
+from automation import rules as R
+from automation import rules_store as rs
 from automation.rule_api import RuleApi
 from test_automation_rule_api import FakeCfg, FakeManager, rule
 
@@ -71,6 +73,48 @@ class MqttRadioLocalTest(unittest.TestCase):
         api = self.make([mqtt_rule(actions=[{'type': 'sysop_msg', 'on': 'x'}])])
         self.assertTrue(api.update('m', mqtt_rule(ok=True), 'GUI')['ok'])
         self.assertTrue(self.stored()['mqtt_radio_ok'])
+
+
+
+class ImportTest(unittest.TestCase):
+    """ Security MUSS on 26f1d251: an import never brings 'MQTT may transmit' along """
+
+    def imp(self, file_rules, local_rules=()):
+        return rs.for_import({'version': rs.VERSION, 'rules': list(file_rules)},
+                             {'version': rs.VERSION, 'rules': list(local_rules)})
+
+    def test_import_drops_the_flag(self):
+        out, rejected = self.imp([mqtt_rule(ok=True)])
+        got = out['rules'][0]
+        self.assertEqual((rejected, got['imported'], got['enabled']), ([], True, False))
+        self.assertNotIn('mqtt_radio_ok', got)
+        self.assertEqual(R.validate_rule(got)[0], [])               # stored and loaded, never runs
+
+    def test_switch_on_after_import_without_flag(self):
+        quiet = mqtt_rule(ok=True, actions=[{'type': 'sysop_msg', 'on': 'Tür'}])
+        out, _ = self.imp([quiet])
+        cfg = FakeCfg(out['rules'])
+        api = RuleApi(get_manager=lambda: FakeManager(), cfg=cfg, security=Sec())
+        self.assertTrue(api.switch_on('m', 'GUI', confirmed=True)['ok'])
+        self.assertNotIn('mqtt_radio_ok', cfg.raw['rules'][0])      # flag stays off after switch_on
+
+    def test_radio_rule_needs_the_local_tick_before_switch_on(self):
+        out, _ = self.imp([mqtt_rule(ok=True)])
+        cfg = FakeCfg(out['rules'])
+        api = RuleApi(get_manager=lambda: FakeManager(), cfg=cfg, security=Sec())
+        res = api.switch_on('m', 'GUI', confirmed=True)
+        self.assertFalse(res['ok'])
+        self.assertIn('mqtt_radio_ok', res['reason'])
+        ticked = dict(cfg.raw['rules'][0], mqtt_radio_ok=True)     # the sysop ticks it in the editor
+        self.assertTrue(api.update('m', ticked, 'GUI')['ok'])
+        self.assertTrue(api.switch_on('m', 'GUI', confirmed=True)['ok'])
+        self.assertTrue(cfg.raw['rules'][0]['mqtt_radio_ok'])
+
+    def test_identical_rule_on_here_keeps_it(self):
+        here = mqtt_rule(ok=True)
+        out, _ = self.imp([mqtt_rule(ok=True)], [here])
+        self.assertTrue(out['rules'][0]['mqtt_radio_ok'])
+        self.assertNotIn('imported', out['rules'][0])
 
 
 if __name__ == '__main__':

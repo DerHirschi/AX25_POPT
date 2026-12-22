@@ -282,7 +282,9 @@ def validate_rule(rule: dict) -> tuple:
                                       and a.get('follow') is True for a in actions):
         # an event trigger is active for one tick: 'follow' would end the DX mode right after the start
         errors.append('DX mode follow needs a state trigger (gpio_level, alarm, window, sensor)')
-    if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
+    if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok') and not rule.get('imported'):
+        # an imported rule never runs and comes without the flag (rules_store.for_import); switching it on
+        # checks again, so the sysop has to tick 'MQTT may transmit' in the local editor first
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
     brake = dict(brake_defaults(), **(rule.get('brake') or {}))
     try:

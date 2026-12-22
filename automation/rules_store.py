@@ -261,6 +261,9 @@ def for_import(raw, local, port_ok=None, merge=False) -> tuple:
         if not (rule.get('enabled', True) and _canon(rule) in on_here):
             rule['enabled'] = False
             rule['imported'] = True
+            # 'MQTT may transmit' is set only in the editor at this computer (Security MUSS on 26f1d251):
+            # switch_on of the imported rule must not bring it along
+            rule.pop('mqtt_radio_ok', None)
         new.append(rule)
     if merge:
         by_id = {r['id']: r for r in new}
