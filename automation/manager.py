@@ -536,7 +536,10 @@ class AutomationManager:
             self._port_down_msg(rule, [conf.get('port_id', 0)])
             return self._skip(rule, f"beacon {want}: port {conf.get('port_id', 0)} is down")
         from schedule.tasks.BeaconTask import BeaconTask
-        BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
+        if BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it() is False:
+            # the port refused the frame (send_UI_status not_queued / no_port, empty text): nothing went out,
+            # so the send brake does not count it and the planner says 'not sent' (bug hunt R42, soak run)
+            return self._skip(rule, f"beacon {want}: not queued on port {conf.get('port_id', 0)}")
         logger.info(LOG_TAG + f"rule {rule['id']!r}: beacon {want} sent")
 
     def _exec_aprs_beacon(self, act, event, rule):

@@ -151,7 +151,7 @@ class BeaconTask:
         if not self._text:
             # print('Beacon: kein Text gesetzt!')
             logger.warning('Beacon: kein Text gesetzt!')
-            return
+            return False
         self._text = replace_StringVARS(self._text,
                                         port=self._port_handler.port_manager.get_port_by_id(self._conf.get('port_id', 0)),
                                         )
@@ -167,9 +167,11 @@ class BeaconTask:
             'cmd_poll': self._conf.get('cmd_poll', (False, False)),
             'pid': self._conf.get('pid', 0xF0)
         }
-        self._port_handler.api.send_UI(ui_frame_cfg)
+        return self._port_handler.api.send_UI(ui_frame_cfg) is not False
 
     def send_it(self):
+        """ False: nothing was queued (no text, the port refused the frame); the rule core then does not count
+        the send for its send brake (bug hunt R42, port refuses frames). Other callers may ignore it. """
         beacon_fnc = {
             "Text": self._set_text,
             "File": self._set_text_fm_file,
@@ -177,7 +179,8 @@ class BeaconTask:
         }.get(self._conf.get('typ', ''), None)
         if callable(beacon_fnc):
             beacon_fnc()
-            self._send_UI()
+            return self._send_UI()
+        return False
 
     def _set_text(self):
         text = self._conf.get('text', '')
