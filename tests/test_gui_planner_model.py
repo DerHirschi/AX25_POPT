@@ -1,5 +1,5 @@
 """
-PRIO 69 S4: Tk-free model of the planner window (gui/planner/model.py) and its texts
+PRIO 69 S4: Tk-free model of the planner window (schedule/plan_view.py, was gui/planner/model.py) and its texts
 (cfg/string_tab_planner.py). G-xx in DEV-Scheduler/berichte.
 """
 import string
@@ -7,7 +7,7 @@ import unittest
 from datetime import datetime
 
 from cfg.string_tab_planner import STR_TABLE_PLANNER
-from gui.planner import model as M
+from schedule import plan_view as M
 from tests.log_assert import assert_no_logs
 from schedule import planner as P
 
@@ -164,6 +164,23 @@ class ButtonsTest(unittest.TestCase):
         self.assertEqual(M.history_rows(pl.history(10), NOW, tab_en)[0]['values'][3], 'ok')
 
 
+class PlacementTest(unittest.TestCase):
+    def test_g23_core_import_without_gui(self):
+        """ CLI>SCHEDULER-4: schedule.plan_view never pulls gui/ (matplotlib TkAgg) into the CLI/headless """
+        import subprocess
+        import sys
+        code = ("import sys, schedule.plan_view; "
+                "bad = [m for m in sys.modules if m == 'gui' or m.startswith(('gui.', 'tkinter', 'matplotlib'))]; "
+                "print(bad); sys.exit(1 if bad else 0)")
+        res = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+
+    def test_g24_old_name_still_works(self):
+        from gui.planner import model
+        self.assertIs(model.preview_runs, M.preview_runs)
+        self.assertIs(model.SOURCE_SETTINGS, M.SOURCE_SETTINGS)
+
+
 class PreviewTest(unittest.TestCase):
     """ S4c: schedule dialog preview, the same PoPTSchedule as the planner (local wall time) """
     NOW = datetime(2026, 12, 22, 2, 0, 10).timestamp()
@@ -227,6 +244,39 @@ class FilterTest(unittest.TestCase):
     def test_g20_texts(self):
         for key in ('pl_f_kind', 'pl_show_system', 'pl_btn_settings', 'pl_btn_clear_hist', 'pl_not_running'):
             self.assertEqual(len(STR_TABLE_PLANNER[key]), 11, key)
+
+
+class StatusNextTest(unittest.TestCase):
+    """ S4e: status bar text 'Next: ...' from the real planner """
+
+    def planner(self, ticking=True):
+        from schedule.plan_rules import IntervalRule
+        clock = lambda: NOW                                                     # noqa: E731
+        pl = P.Planner(clock=clock, is_ticking=lambda: ticking)
+        action = lambda spec, trigger: (P.OK, '')                               # noqa: E731
+
+        class Prov:
+            source = 'test'
+
+            def entries(self):
+                return [dict(eid='job:autosave', kind='JOB', title='Autosave', mode='observe', rule=None),
+                        dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON', title='MD1XXX', target='BEACON',
+                             port_ids=(1,), rule=IntervalRule(240, clock), action=action)]
+        pl.register(Prov())
+        pl.tick(NOW)
+        return pl
+
+    def test_g21_next_run(self):
+        text, eid = M.status_next(self.planner(), NOW, tab_en)
+        self.assertEqual((text, eid), ('Next: Beacon MD1XXX in 4 min', 'beacon:1:MD1XXX>BEACON'))
+        self.assertEqual(M.status_next(None, NOW, tab_en), ('', None))
+
+    def test_g22_not_running_and_suspended(self):
+        self.assertEqual(M.status_next(self.planner(ticking=False), NOW, tab_de), ('⚠ Planer läuft nicht', None))
+        pl = self.planner()
+        pl.suspend('beacon:1:MD1XXX>BEACON', None, 'gui')
+        pl.tick(NOW)
+        self.assertEqual(M.status_next(pl, NOW, tab_en), ('', None))
 
 
 if __name__ == '__main__':

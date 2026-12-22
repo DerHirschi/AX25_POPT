@@ -236,7 +236,7 @@ class TestPlannerWindow(unittest.TestCase):
 
 
 def m_kinds():
-    from gui.planner import model
+    from schedule import plan_view as model
     return model.KIND_FILTERS
 
 

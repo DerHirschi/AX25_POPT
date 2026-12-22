@@ -5,14 +5,14 @@ Top: the next runs of every planner entry (beacons, APRS beacons, forward, AutoM
 only), buttons 'run now…' / 'suspend…' / 'resume' with a confirmation. Bottom: the history with a result
 filter. Reads only copies (planner.upcoming()/history()), refreshes in tasker() when the planner's generation
 changes or every gui_refresh_s (the 'in …' column), only while visible. Commands go through the planner's
-queue (never blocks the Tk thread). Rows and texts come from gui/planner/model.py. Only the two tables scroll.
+queue (never blocks the Tk thread). Rows and texts come from schedule/plan_view.py. Only the two tables scroll.
 """
 import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
 from gui.guiToplevelBase import PoPTToplevel
-from gui.planner import model as m
+from schedule import plan_view as m
 from gui.routing.common import palette
 
 UP_WIDTHS = (95, 80, 90, 250, 150, 170, 130)

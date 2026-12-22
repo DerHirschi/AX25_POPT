@@ -255,6 +255,13 @@ _ROWS = (
      'Планировщик не работает (цикл ядра остановлен) – ничего не запускается.',
      'Планувальник не працює (цикл ядра зупинено) – нічого не запускається.',
      'El planificador no está en marcha (ciclo del núcleo parado): no se activa nada.'),
+    # S4e: status bar field (planner_cfg status_next, off by default); {what} = kind + title, {t} = 'in 4 min'
+    ('pl_sb_next', 'Nächstes: {what} {t}', 'Next: {what} {t}', 'Volgende: {what} {t}', 'Suivant : {what} {t}',
+     'Další: {what} {t}', 'Następne: {what} {t}', 'Próximo: {what} {t}', 'Prossimo: {what} {t}',
+     'Далее: {what} {t}', 'Далі: {what} {t}', 'Siguiente: {what} {t}'),
+    ('pl_sb_not_running', 'Planer läuft nicht', 'Planner not running', 'Planner draait niet',
+     'Planificateur arrêté', 'Plánovač neběží', 'Planer nie działa', 'Planeador parado', 'Pianificatore fermo',
+     'Планировщик не работает', 'Планувальник не працює', 'Planificador parado'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}
