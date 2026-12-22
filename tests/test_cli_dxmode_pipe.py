@@ -106,7 +106,7 @@ class TestPipe(Base):
         self.rows = [dict(key='1-MD1ABC', port=1, kind='ui', backend='tcp-server', state='up', rx_bytes=2048,
                           tx_bytes=10, dest='MD2XYZ', target='port 10093', last_error=''),
                      dict(key='2-MD1ABC', port=2, kind='conn', backend='file', state='error', rx_bytes=0,
-                          tx_bytes=0, dest='', target='tx.txt / rx.txt', last_error='OSError\r\x07' + 'x' * 200)]
+                          tx_bytes=0, dest='', target='tx.txt / rx.txt', last_error='OSError\r\x07\x7f' + 'x' * 200)]
         out = self.run_cmd(self.cli(), 'cmd_pipe')
         self.assertIn('1-MD1ABC', out)
         self.assertIn('tcp-server', out)
@@ -114,6 +114,7 @@ class TestPipe(Base):
         self.assertIn('Target: port 10093', out)
         self.assertIn('Error: OSError', out)
         self.assertNotIn('\x07', out)
+        self.assertNotIn('\x7f', out)
         self.assertTrue(all(len(line) <= 79 for line in out.split('\r')))
 
     def test_status_broken(self):

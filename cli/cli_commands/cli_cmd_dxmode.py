@@ -25,7 +25,7 @@ WIDTH = 79
 
 
 def _cut(text, width: int) -> str:
-    text = ' '.join(''.join(ch if ch >= ' ' else ' ' for ch in str(text or '')).split())
+    text = ' '.join(''.join(ch if ' ' <= ch != '\x7f' else ' ' for ch in str(text or '')).split())
     return text if len(text) <= width else text[:max(0, width - 1)] + '~'
 
 
