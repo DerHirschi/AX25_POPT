@@ -2356,6 +2356,17 @@ _TR_BBS = {
         'Загрузка …',
         'Завантаження …',
         'Cargando …'),
+    # R41 hold log action 'hold' (AI translated by DEV-GUI, GUI>BBS-31)
+    'bbs_hold_gui_act_hold': (
+        'vastgehouden',
+        'retenu',
+        'zadrženo',
+        'wstrzymane',
+        'retido',
+        'trattenuto',
+        'задержано',
+        'затримано',
+        'retenido'),
 }
 
 
