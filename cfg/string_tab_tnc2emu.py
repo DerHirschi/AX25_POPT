@@ -1449,6 +1449,64 @@ _GAPS = {
         'Сервер не предлагает AGW-порт {} (у него {} порт(ов), с 0): отправленное теряется.',
         'Сервер не пропонує AGW-порт {} (у нього {} порт(ів), від 0): надіслане губиться.',
         'El servidor no ofrece el puerto AGW {} (tiene {} puerto(s), desde 0): lo enviado se pierde.'),
+    't2e_sysmsg_multich_busy': (
+        'Port {}: TNC-Kanal {} am Multi-Kanal-Master Port {} hat schon Port {}. Port nicht gestartet, '
+        'Kanal in den KISS-Einstellungen ändern.',
+        'Port {}: TNC channel {} at multi channel master port {} is taken by port {}. Port not started, '
+        'change the channel in the KISS settings.',
+        'Poort {}: TNC-kanaal {} op multikanaal-master poort {} is al bezet door poort {}. Poort niet gestart, '
+        'wijzig het kanaal in de KISS-instellingen.',
+        'Port {} : le canal TNC {} du port maître multicanal {} est déjà pris par le port {}. Port non démarré, '
+        'changez le canal dans les réglages KISS.',
+        'Port {}: TNC kanál {} na vícekanálovém master portu {} už používá port {}. Port nespuštěn, '
+        'změňte kanál v nastavení KISS.',
+        'Port {}: kanał TNC {} na wielokanałowym porcie master {} zajmuje już port {}. Port nie uruchomiony, '
+        'zmień kanał w ustawieniach KISS.',
+        'Porta {}: o canal TNC {} da porta mestre multicanal {} já está ocupado pela porta {}. Porta não '
+        'iniciada, altere o canal nas definições KISS.',
+        'Porta {}: il canale TNC {} della porta master multicanale {} è già occupato dalla porta {}. Porta non '
+        'avviata, cambiare il canale nelle impostazioni KISS.',
+        'Порт {}: канал TNC {} на многоканальном мастер-порту {} уже занят портом {}. Порт не запущен, '
+        'измените канал в настройках KISS.',
+        'Порт {}: канал TNC {} на багатоканальному майстер-порту {} уже зайнятий портом {}. Порт не запущено, '
+        'змініть канал у налаштуваннях KISS.',
+        'Puerto {}: el canal TNC {} del puerto maestro multicanal {} ya lo ocupa el puerto {}. Puerto no '
+        'iniciado, cambie el canal en los ajustes KISS.'),
+    't2e_sysmsg_multich_same': (
+        'Port {}: TNC-Kanal {} ist der Kanal des Multi-Kanal-Masters Port {}. Port nicht gestartet, '
+        'Kanal in den KISS-Einstellungen ändern.',
+        'Port {}: TNC channel {} is the channel of multi channel master port {}. Port not started, '
+        'change the channel in the KISS settings.',
+        'Poort {}: TNC-kanaal {} is het kanaal van multikanaal-master poort {}. Poort niet gestart, '
+        'wijzig het kanaal in de KISS-instellingen.',
+        'Port {} : le canal TNC {} est celui du port maître multicanal {}. Port non démarré, '
+        'changez le canal dans les réglages KISS.',
+        'Port {}: TNC kanál {} je kanál vícekanálového master portu {}. Port nespuštěn, '
+        'změňte kanál v nastavení KISS.',
+        'Port {}: kanał TNC {} to kanał wielokanałowego portu master {}. Port nie uruchomiony, '
+        'zmień kanał w ustawieniach KISS.',
+        'Porta {}: o canal TNC {} é o canal da porta mestre multicanal {}. Porta não iniciada, '
+        'altere o canal nas definições KISS.',
+        'Porta {}: il canale TNC {} è quello della porta master multicanale {}. Porta non avviata, '
+        'cambiare il canale nelle impostazioni KISS.',
+        'Порт {}: канал TNC {} — это канал многоканального мастер-порта {}. Порт не запущен, '
+        'измените канал в настройках KISS.',
+        'Порт {}: канал TNC {} — це канал багатоканального майстер-порту {}. Порт не запущено, '
+        'змініть канал у налаштуваннях KISS.',
+        'Puerto {}: el canal TNC {} es el del puerto maestro multicanal {}. Puerto no iniciado, '
+        'cambie el canal en los ajustes KISS.'),
+    't2e_multich_ch_taken': (
+        'TNC-Kanal {} hat schon Port {} an diesem Multi-Kanal-TNC. Bitte einen freien Kanal wählen.',
+        'TNC channel {} is already used by port {} on this multi channel TNC. Please choose a free channel.',
+        'TNC-kanaal {} wordt op deze multikanaal-TNC al gebruikt door poort {}. Kies een vrij kanaal.',
+        'Le canal TNC {} est déjà utilisé par le port {} sur ce TNC multicanal. Choisissez un canal libre.',
+        'TNC kanál {} už na tomto vícekanálovém TNC používá port {}. Zvolte volný kanál.',
+        'Kanał TNC {} jest już używany przez port {} na tym wielokanałowym TNC. Wybierz wolny kanał.',
+        'O canal TNC {} já é usado pela porta {} neste TNC multicanal. Escolha um canal livre.',
+        'Il canale TNC {} è già usato dalla porta {} su questo TNC multicanale. Scegliere un canale libero.',
+        'Канал TNC {} уже занят портом {} на этом многоканальном TNC. Выберите свободный канал.',
+        'Канал TNC {} уже зайнятий портом {} на цьому багатоканальному TNC. Виберіть вільний канал.',
+        'El canal TNC {} ya lo usa el puerto {} en este TNC multicanal. Elija un canal libre.'),
 }
 for _key, _texts in _GAPS.items():
     _DE_EN[_key] = _texts[:2]

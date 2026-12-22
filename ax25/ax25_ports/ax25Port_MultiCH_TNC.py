@@ -5,6 +5,25 @@ from cfg.constant import MULTI_CH_TNC_DEV
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from classes.CLbuffers import LockedDict
+from .port_notice import port_sysmsg
+
+
+def used_channels(port_cfgs: dict, master_id, exclude_port=None) -> dict:
+    """ L10: TNC channels taken at multi channel master master_id -> port id (the master's own channel and
+        those of its slaves; exclude_port is left out, e.g. the port being edited). Tk-free, from configs """
+    used = {}
+    for pid, cfg in (port_cfgs or {}).items():
+        if pid == exclude_port or not isinstance(cfg, dict):
+            continue
+        is_master = pid == master_id
+        is_slave = (cfg.get('parm_kiss_multi_ch', False) and pid != master_id
+                    and cfg.get('parm_kiss_multi_master', -1) == master_id)
+        if is_master or is_slave:
+            try:
+                used.setdefault(int(cfg.get('parm_kiss_channel', 0) or 0), pid)
+            except (TypeError, ValueError):
+                continue
+    return used
 
 
 class MultiChannelTNC:
@@ -41,7 +60,13 @@ class MultiChannelTNC:
             self.multi_ch_master_port       = master_port
             self._my_port.device_is_running = master_port.device_is_running
             self._my_port.device            = master_port.device
-            self.multi_ch_master_port.multi_ch_tnc.init_multi_channel_slave(self.tnc_channel, self._my_port)
+            if not self.multi_ch_master_port.multi_ch_tnc.init_multi_channel_slave(self.tnc_channel, self._my_port):
+                # L10: refused by the master (channel taken, the master's own channel): before, the slave counted
+                # as started and never got a frame. Now it is not started (port_not_init by the PortManager)
+                self.multi_ch_master_port       = None
+                self._my_port.device_is_running = False
+                self._my_port.device            = None
+                return False
             if self._port_cfg.get('parm_set_kiss_param', True):
                 self._my_port.set_kiss_parm()
             return True
@@ -54,16 +79,24 @@ class MultiChannelTNC:
             # a slave that restarted alone: its old, closed object still held the channel
             logger.info(self._logTag + f"Slave Channel ({tnc_channel}): closed slave object replaced")
             del self._multi_ch_slave_ports[tnc_channel]
+        """ Master: takes slave_port on tnc_channel. False = refused (L10: the sysop gets a monitor line) """
+        master_id = self._my_port.port_id
+        if self._multi_ch_slave_ports.get(tnc_channel, None) is slave_port:
+            return True                     # the same slave again: nothing to do
         if tnc_channel in self._multi_ch_slave_ports:
+            other = getattr(self._multi_ch_slave_ports.get(tnc_channel), 'port_id', '?')
             logger.error(self._logTag + f"init_multi_channel_slave Channel ({tnc_channel}) already in multi_ch_slave_ports")
-            return
+            port_sysmsg(slave_port, 't2e_sysmsg_multich_busy', slave_port.port_id, tnc_channel, master_id, other)
+            return False
         if tnc_channel == self.tnc_channel:
             logger.error(self._logTag + f"init_multi_channel_slave Slave Channel ({tnc_channel}) is same as Master Channel!")
-            return
+            port_sysmsg(slave_port, 't2e_sysmsg_multich_same', slave_port.port_id, tnc_channel, master_id)
+            return False
         if not slave_port.device_is_running or slave_port.ende:
             logger.error(self._logTag + f"init_multi_channel_slave Slave Channel ({tnc_channel}) is not running")
-            return
+            return False
         self._multi_ch_slave_ports[tnc_channel] = slave_port
+        return True
 
 
 
@@ -164,8 +197,8 @@ class MultiChannelTNC:
     # Close
     def multi_ch_close_master(self):
         """ Called fm Slave Port.close() """
-        if not self.is_multi_ch_slave:
-            return
+        if not self.is_multi_ch_slave or self.multi_ch_master_port is None:
+            return                          # L10: never taken by a master (refused, master not running)
         # before: master_port.remove_slave_port(port_id) - the port has no such method and the table is
         # keyed by TNC channel: the entry stayed, a slave restarted alone was refused (DEV-Core CORE>AX25-8)
         master_tnc = getattr(self.multi_ch_master_port, 'multi_ch_tnc', None)
