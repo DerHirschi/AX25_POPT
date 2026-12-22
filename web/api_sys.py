@@ -29,6 +29,7 @@ class SysApi:
         self.auth = WebAuth(self.accounts, listener.security)
         self.facade = facade if facade is not None else SysFacade()
         listener.account_check = self._account_ok
+        listener.refuse_proxy_headers = True             # stage A: no reverse proxy in front (SECURITY>WEB-15)
         app = listener.app
         app.route('POST', '/api/login', self.login)
         app.route('POST', '/api/logout', self.logout)

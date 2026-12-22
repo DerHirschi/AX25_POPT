@@ -50,7 +50,7 @@ class TestWebService(unittest.TestCase):
             result = svc.start()
         self.assertEqual(result['bbs'], '')
         self.assertEqual(result['sys'], SYS_LOOPBACK_ONLY)          # stage A (F5): this computer only
-        self.assertTrue(any('loopback only' in line for line in logs.output))
+        self.assertTrue(any('loopback host' in line for line in logs.output))
         self.assertNotIn('sys', svc.listeners)
         self.assertIs(register.get_active(), svc.apis['bbs'].registrations)
         status = svc.status()['bbs']

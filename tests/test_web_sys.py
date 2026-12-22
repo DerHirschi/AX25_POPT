@@ -397,7 +397,7 @@ class TestSysService(unittest.TestCase):
                                                   'tls_key': '/x/k.pem'}}, listener_factory=factory)
         self.addCleanup(svc.stop)
         with self.assertLogs('PoPT', level='WARNING'):
-            self.assertIn('loopback only', svc.start()['sys'])
+            self.assertIn('loopback host', svc.start()['sys'])
         self.assertNotIn('sys', svc.listeners)
 
 
@@ -429,3 +429,57 @@ class TestSysPage(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestSysNoProxy(unittest.TestCase):
+    """ SECURITY>WEB-15 MUSS-1: stage A is for this computer only - a reverse proxy on this computer must not make
+    it reachable from outside (behind_proxy, allowed_hosts, proxy headers). Each with the counter test. """
+
+    def setUp(self):
+        self.addCleanup(register.set_active, None)
+
+    def start(self, **sys_cfg):
+        cfg = dict(enabled=True, host=LOCAL)
+        cfg.update(sys_cfg)
+        svc = WebService(get_cfg=lambda: {'sys': cfg}, listener_factory=factory,
+                         sys_accounts=SysAccounts(user_db(), {'block_list': []}))
+        self.addCleanup(svc.stop)
+        return svc, svc.start()['sys']
+
+    def test_behind_proxy_not_started(self):
+        with self.assertLogs('PoPT', level='WARNING'):
+            svc, problem = self.start(behind_proxy=True)
+        self.assertIn('no behind_proxy', problem)
+        self.assertNotIn('sys', svc.listeners)
+
+    def test_allowed_hosts_not_started(self):
+        with self.assertLogs('PoPT', level='WARNING'):
+            svc, problem = self.start(allowed_hosts=['sys.example.org'])
+        self.assertIn('no allowed_hosts', problem)
+        self.assertNotIn('sys', svc.listeners)
+
+    def test_counter_plain_loopback_runs(self):
+        svc, problem = self.start(behind_proxy=False, allowed_hosts=[])
+        self.assertEqual(problem, '')
+        self.assertTrue(svc.listeners['sys'].refuse_proxy_headers)
+
+    def test_proxy_headers_refused(self):
+        import http.client
+        svc, _problem = self.start()
+        port = svc.listeners['sys'].address[1]
+        for name, value in (('X-Forwarded-For', '192.0.2.7'), ('Forwarded', 'for=192.0.2.7'), ('X-Real-IP', '192.0.2.7'),
+                            (None, None)):
+            c = http.client.HTTPConnection(LOCAL, port, timeout=3)
+            self.addCleanup(c.close)
+            headers = {'Host': f'127.0.0.1:{port}'}
+            if name:
+                headers[name] = value
+            c.request('GET', '/api/session', headers=headers)
+            r = c.getresponse()
+            r.read()
+            self.assertEqual(r.status, 400 if name else 200, name)
+
+    def test_bbs_area_unchanged(self):
+        """ only the sys area refuses proxy headers """
+        listener = WebListener('bbs', dict(enabled=True, host=LOCAL), security=make_hook('bbs', FakeSec()))
+        self.assertFalse(listener.refuse_proxy_headers)

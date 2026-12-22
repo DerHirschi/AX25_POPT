@@ -13,7 +13,7 @@ area off - the default - nothing listens and nothing is imported beyond this mod
 Per area (cfg['bbs'], cfg['sys']):
     enabled False           -> not started ('off')
     start_problem(...)      -> not started, the reason is logged and kept in status()
-    'sys'                   -> stage A, read only (api_sys.py, sys_facade.py), loopback host only
+    'sys'                   -> stage A, read only (api_sys.py, sys_facade.py), loopback host only, no proxy
 The BBS area gets the BBS API (api_bbs.py): accounts from the user DB, mailbox through the read
 facade on the PoPT database (DEV-DB queries; missing queries -> mailbox routes answer 503).
 
@@ -30,7 +30,8 @@ from cfg.logger_config import logger
 AREAS = ('bbs', 'sys')
 SYS_AVAILABLE = True            # System-Web stage A (read only); False would grey the GUI switch out
 SYS_NOT_BUILT = 'System-Web comes with W4 (after C2)'
-SYS_LOOPBACK_ONLY = 'System-Web stage A (read only) listens on loopback only (127.0.0.1)'
+SYS_LOOPBACK_ONLY = ('System-Web stage A (read only) is for this computer only: loopback host, '
+                     'no behind_proxy, no allowed_hosts')
 FACADE_QUERIES = ('bbs_web_in_page', 'bbs_web_in_count', 'bbs_web_in_get', 'bbs_web_out_page', 'bbs_web_rubrics')
 
 
@@ -195,8 +196,10 @@ class WebService:
             self.problems[area] = SYS_NOT_BUILT
             logger.info(f'Web {area}: not started: {SYS_NOT_BUILT}')
             return
-        if area == 'sys' and not _is_loopback(area_cfg.get('host')):
-            # user decision 22.12. (F5): stage A without C2 only on this computer, also not with TLS/proxy
+        if area == 'sys' and (not _is_loopback(area_cfg.get('host')) or area_cfg.get('behind_proxy')
+                              or area_cfg.get('allowed_hosts')):
+            # user decision 22.12. (F5): stage A without C2 only on this computer - also not with TLS, and not
+            # through a reverse proxy on this computer that forwards to the loopback port (SECURITY>WEB-15)
             self.problems[area] = SYS_LOOPBACK_ONLY
             logger.warning(f'Web {area}: not started: {SYS_LOOPBACK_ONLY}')
             return
