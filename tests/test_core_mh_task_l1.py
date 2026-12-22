@@ -339,9 +339,9 @@ class TestWiring(unittest.TestCase):
             src = f.read()
         self.assertIn('self._conn_hist_worker = start_conn_hist_worker(self._mh)', src)
         close = src[src.index('def close_popt'):]
-        stop = close.index('self._conn_hist_worker.stop(')
-        self.assertLess(stop, close.index('self.save_popt_data()'))
-        self.assertLess(close.index('self._core_tasker.stop('), stop)
+        stop = close.index('self._conn_hist_worker.stop')         # guarded steps since the storage bug hunt
+        self.assertLess(stop, close.index("step('save', self.save_popt_data)"))
+        self.assertLess(close.index('self._core_tasker.stop'), stop)
 
 
 if __name__ == '__main__':

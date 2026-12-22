@@ -381,15 +381,27 @@ def _start_core(core_cls, gui, args):
     start from a desktop icon or the exe ended without a word). The message goes to the console, the log and,
     with GUI, into a message box. """
     import sqlite3
-    from sql_db.sql_Error import SQLConnectionError
+    from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
     try:
         return core_cls(gui_app=gui, start_blocked=args.start_blocked)
-    except (SQLConnectionError, sqlite3.Error) as ex:
+    except (SQLConnectionError, SQLSyntaxError, sqlite3.Error) as ex:
+        # SQLSyntaxError: also a read-only SQLite file ('attempt to write a readonly database', diag E2)
         # sqlite3.Error: a damaged or locked file fails in the SQLite constructor already
         from core.start_errors import db_start_error_text
         text = db_start_error_text()
         print(text, file=sys.stderr)
         logger.critical(f"PoPT: database cannot be opened ({type(ex).__name__}: {ex}), PoPT does not start")
+        if gui:
+            _show_gui_error(text)
+        return None
+    except Exception as ex:
+        # any other init error (the core has stopped what it had started): a message instead of a traceback
+        # and a process that does not end (diag E2)
+        from core.start_errors import start_error_text
+        text = start_error_text(ex)
+        print(text, file=sys.stderr)
+        logger.critical(f"PoPT: the core could not start ({type(ex).__name__}: {ex}), PoPT does not start",
+                        exc_info=True)          # the traceback stays in the log: the error is not hidden
         if gui:
             _show_gui_error(text)
         return None
@@ -457,6 +469,51 @@ def _run_locked(args, gui, tool, first_setup):
     return 0
 
 
+EXIT_GRACE_S = 15.0     # s: threads that still run after the end get this long, then the process ends anyway
+
+
+def exit_guard(rc, grace: float = EXIT_GRACE_S):
+    """ After main(): threads that are not daemons and still run would keep the process alive for ever (a part
+        that did not stop, diag D/E2 of the storage bug hunt). They get `grace` seconds; then they are named in
+        the log and the process ends with rc. Returns rc when every thread ended (normal case). """
+    import threading
+    import time
+    end = time.monotonic() + grace
+    for th in threading.enumerate():
+        if th is threading.current_thread() or th.daemon:
+            continue
+        th.join(max(0.0, end - time.monotonic()))
+    left = [th.name for th in threading.enumerate()
+            if th is not threading.current_thread() and not th.daemon and th.is_alive()]
+    if not left:
+        return rc
+    try:
+        logger.error(f"PoPT: {len(left)} thread(s) did not end within {grace:.0f} s: {', '.join(left)} - "
+                     f"ending the process")
+        import logging
+        logging.shutdown()
+    except Exception:       # noqa: a full disk must not stop the end
+        pass
+    try:
+        sys.stdout.flush()
+        sys.stderr.flush()
+    except Exception:       # noqa
+        pass
+    os._exit(rc if isinstance(rc, int) else 2)
+
+
+def main_guarded(argv=None):
+    """ main() for the start as program: every end ends the process, also an uncaught error """
+    try:
+        rc = main(argv)
+    except SystemExit as ex:
+        rc = ex.code if isinstance(ex.code, int) else (0 if ex.code is None else 2)
+    except BaseException:
+        logger.critical("PoPT: uncaught error, ending", exc_info=True)
+        rc = 3
+    return exit_guard(rc)
+
+
 #############################################
 if __name__ == '__main__':
-    sys.exit(main())
+    sys.exit(main_guarded())

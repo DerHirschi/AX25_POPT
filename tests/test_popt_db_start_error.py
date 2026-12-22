@@ -97,10 +97,16 @@ class TestStartCore(unittest.TestCase):
         box.assert_not_called()
 
     def test_other_errors_are_not_hidden(self):
+        # bug hunt 'storage and rights' (diag E2): any init error ends the start with a message (rc 3 in
+        # _run_locked) instead of leaving PoPT.py; the traceback stays in the log
         def boom(**_kw):
             raise RuntimeError('bug')
-        with self.assertRaises(RuntimeError):
-            PoPT._start_core(boom, True, self.args)
+        with mock.patch.object(PoPT, '_show_gui_error') as box, redirect_stderr(io.StringIO()) as err, \
+                self.assertLogs(PoPT.logger, 'CRITICAL') as cm:
+            self.assertIsNone(PoPT._start_core(boom, True, self.args))
+        self.assertIn('RuntimeError: bug', box.call_args[0][0])
+        self.assertIn('RuntimeError: bug', err.getvalue())
+        self.assertIn('Traceback', '\n'.join(cm.output))
 
 
 class TestRunLocked(unittest.TestCase):

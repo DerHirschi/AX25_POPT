@@ -84,6 +84,15 @@ CORE_PART_SLOTS = (
 )
 
 
+def data_dir_id():
+    """ (device, inode) of the data folder, None when it is missing: tells a renamed or replaced folder """
+    try:
+        st = os.stat(CFG_data_path)
+    except OSError:
+        return None
+    return st.st_dev, st.st_ino
+
+
 def db_lost_text(state, lang_index=1) -> str:
     """ L2: text for a database lost in operation (DEV-DB string key db_lost_msg, 11 languages); English
         fallback with a DB layer/string table without it """
@@ -106,10 +115,29 @@ class PoPTCore(object):
         gui_app: True = the GUI drives the core tasker and unblocks the ports.
                  False = own core tasker thread, ports are unblocked after the init
                  (unless start_blocked), QSO data is kept in the QSO store.
+        An exception in the init ends the parts started so far (threads, ports, ...) without saving and is
+        raised again: before, their threads kept the process alive after PoPT.py had given up (diag E2).
         """
         logger.info("PH: Init")
         for name in CORE_PART_SLOTS:        # P0: every late part reads as None until it is built
             setattr(self, name, None)
+        self._closing       = False
+        self._data_dir_id   = data_dir_id()
+        try:
+            self._init_parts(gui_app, start_blocked)
+        except Exception:
+            self._abort_init()
+            raise
+
+    def _abort_init(self):
+        """ the init failed: end what runs, save nothing (half loaded MH/User-DB/config would replace the files) """
+        logger.critical("PH: Init failed, stopping the parts started so far (nothing is saved)", exc_info=True)
+        try:
+            self.close_popt(save=False)
+        except Exception:       # noqa: close_popt guards every step; this only keeps the first error raised
+            logger.error("PH: cleanup after the failed init failed", exc_info=True)
+
+    def _init_parts(self, gui_app, start_blocked):
         self._gui_app       = bool(gui_app)
         # log files older than the retention time (config key log_cfg) – once per start; after a version change
         # they are packed into data/logs/archiv_<ver>.tar.gz first (audit R42 U-4)
@@ -311,78 +339,118 @@ class PoPTCore(object):
 
     #######################################################################
     # Closing
-    def close_popt(self):
-        if self._closing:
+    def _close_step(self, name: str, fnc, *args, **kwargs):
+        """ one step of close_popt: an error is logged and the next step runs. Before, one failing step (a log
+            file that cannot be flushed on a full disk, diag D) skipped the rest and the threads kept PoPT alive. """
+        try:
+            return fnc(*args, **kwargs)
+        except Exception as ex:
+            logger.error(f"PH: closing: step '{name}' failed: {ex!r}", exc_info=True)
+            return None
+
+    def _close_msg(self, text: str):
+        api = getattr(self, 'api', None)
+        if api is not None:
+            self._close_step('monitor message', api.sysmsg_to_gui, text)
+
+    def data_dir_ok(self) -> bool:
+        """ the data folder is still the one PoPT started with (not removed, renamed or replaced); True when that
+            is not known (core stand-ins in tests, a folder that could not be read at the start) """
+        start = getattr(self, '_data_dir_id', None)
+        return start is None or data_dir_id() == start
+
+    def close_popt(self, save=True):
+        """ save=False: nothing is written (failed init). Every step runs, also after a failing one. """
+        if getattr(self, '_closing', False):
             logger.warning("PH: close_popt already running/done")
             return
         self._closing   = True
         logger.info("PH: Closing PoPT")
+        if save and not self.data_dir_ok():
+            # diag F: the folder was renamed or removed while PoPT ran; others create a new, half 'data' then.
+            # Writing into it would leave a config without ports/stations: the next start asks for a new setup.
+            logger.critical(f"PH: the data folder {os.path.abspath(CFG_data_path)} is gone or was replaced "
+                            f"while PoPT ran - nothing is saved at the end")
+            save = False
+        step = self._close_step
         # Web first: no new web logins/requests while the rest closes (KOORDINATION>CORE-16)
-        self._stop_web()
+        step('web', self._stop_web)
         # Notifications first: the stop message goes out, closing ports are no 'port down'
         notify_hub = getattr(self, '_notify', None)
         if notify_hub is not None:
-            uninstall_notify()
-            notify_hub.stop(timeout=3.0)
+            step('notify uninstall', uninstall_notify)
+            step('notify', notify_hub.stop, timeout=3.0)
         # Services end their own work first (BBS forward, connections PRIO 34, ...) while everything still runs
-        self._shutdown.run(port_id=None)
+        if self._shutdown is not None:
+            step('services', self._shutdown.run, port_id=None)
         # DX mode ends with PoPT (nothing stored to undo; the areas close themselves)
         if self._dx_mode is not None:
-            self._dx_mode.close()
+            step('DX mode', self._dx_mode.close)
         # self.block_all_ports(1)
         self.is_running = False
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
-        self._core_tasker.stop(timeout=5)
+        if self._core_tasker is not None:
+            step('core tasker', self._core_tasker.stop, timeout=5)
         # before save_popt_data: its save_conn_hist does the last forced write itself
         if self._conn_hist_worker is not None:
-            self._conn_hist_worker.stop(timeout=2.0)
-        self._routing_engine.stop()
-        self._statistics.stop(timeout=2.0)
+            step('connection history', self._conn_hist_worker.stop, timeout=2.0)
+        if self._routing_engine is not None:
+            step('routing', self._routing_engine.stop)
+        if self._statistics is not None:
+            step('statistics', self._statistics.stop, timeout=2.0)
         # close_sound_PH: True = was already closed, False = closing it now
-        logger.info("PH: sound module " + ("already closed" if self.close_sound_PH() else "closing"))
-
+        if self._sound is not None:
+            step('sound', lambda: logger.info("PH: sound module " + ("already closed" if self.close_sound_PH()
+                                                                      else "closing")))
         # APRS
         logger.info("PH: Closing APRS-Client")
-        self.api.sysmsg_to_gui("Closing APRS-Client")
-        self._close_aprs_ais()
+        self._close_msg("Closing APRS-Client")
+        step('APRS', self._close_aprs_ais)
         # Rule core: no more actions before GPIO sets the rest values
         automation = getattr(self, '_automation', None)
         if automation is not None:
-            automation.stop()
+            step('automation', automation.stop)
         # Sensors (reads the GPIO snapshot: stop before GPIO)
         sensors = getattr(self, '_sensors', None)
         if sensors is not None:
-            sensors.stop()
+            step('sensors', sensors.stop)
         # GPIO
         if hasattr(self._gpio, 'close_gpio_pins'):
             logger.info("PH: Closing GPIO")
-            self.api.sysmsg_to_gui("Closing GPIO")
-            self._gpio.close_gpio_pins()
+            self._close_msg("Closing GPIO")
+            step('GPIO', self._gpio.close_gpio_pins)
         # Pipes
-        logger.info("PH: Closing Pipes")
-        self.pipe_manager.close_all()
+        if getattr(self, 'pipe_manager', None) is not None:
+            logger.info("PH: Closing Pipes")
+            step('pipes', self.pipe_manager.close_all)
         # Ports
-        self.port_manager.close_all_ports()
+        if getattr(self, 'port_manager', None) is not None:
+            step('ports', self.port_manager.close_all_ports)
         # Managed programs after the ports (KISS ports end cleanly first); only own ones (P-15)
-        shutdown_ext_process(getattr(self, '_ext_process', None), relinker=getattr(self, '_ext_relink', None))
+        step('external programs', shutdown_ext_process, getattr(self, '_ext_process', None),
+             relinker=getattr(self, '_ext_relink', None))
         # Security (after the ports: saves bans and statistics)
-        logger.info("PH: Closing Security")
-        self._security.stop()
-        uninstall_security()
+        if self._security is not None:
+            logger.info("PH: Closing Security")
+            step('security', self._security.stop)
+            step('security uninstall', uninstall_security)
         # BBS
         if hasattr(self._bbs, 'close'):
             logger.info("PH: Closing BBS")
-            self.api.sysmsg_to_gui("Closing BBS")
-            self._bbs.close()
+            self._close_msg("Closing BBS")
+            step('BBS', self._bbs.close)
         # Save Date
-        self.save_popt_data()
-        POPT_CFG.close_saves(timeout=10)    # K2: write pending saves, end the writer thread
+        if save:
+            step('save', self.save_popt_data)
+            step('config writer', POPT_CFG.close_saves, timeout=10)    # K2: write pending saves, end the writer
         # Closing SQL-DB
-        logger.info("PH: Closing SQL-DB")
-        self.api.sysmsg_to_gui("Closing SQL-DB")
-        self._close_DB()
-        logger.info("PH: Checking GC-Threads..")
-        self._thread_manager.wait_for_GC_threads()
+        if self._db is not None:
+            logger.info("PH: Closing SQL-DB")
+            self._close_msg("Closing SQL-DB")
+            step('database', self._close_DB)
+        if self._thread_manager is not None:
+            logger.info("PH: Checking GC-Threads..")
+            step('threads', self._thread_manager.wait_for_GC_threads)
         self._ph_end = True
 
     def _start_autosave(self, jobs):
@@ -437,6 +505,12 @@ class PoPTCore(object):
         entries, hourly overloads of the tasker), are written by the thread 'Autosave'; both take their snapshot
         under their own lock and write outside of it. The rest stays here (small, not checked for threads).
         background=False (end of PoPT): everything here, after a running autosave thread. """
+        if background and not PoPTCore.data_dir_ok(self):     # class call: core stand-ins in tests
+            # the data folder is gone or replaced (diag F): a save would start a new, half data folder
+            log_throttled(logger, logging.ERROR, 'autosave_data_dir',
+                          f"PH: autosave skipped: the data folder {os.path.abspath(CFG_data_path)} is gone or was "
+                          f"replaced while PoPT ran")
+            return
         logger.info("PH: Save PoPT-Data")
         if not background:
             PoPTCore._wait_autosave(self)

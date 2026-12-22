@@ -2255,6 +2255,13 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Beenden bei Datenträgerproblemen: War die Platte voll, blieb PoPT nach SIGTERM (bzw. nach dem Schließen) hängen
+  und musste hart beendet werden; ein Fehler in einem Schritt des Beendens übersprang den Rest. Jetzt läuft jeder
+  Schritt, ein Fehler steht im Log. Scheitert der Start an einem Fehler im Kern (z. B. eine schreibgeschützte
+  Datenbankdatei), beendet PoPT das schon Gestartete, speichert nichts und zeigt eine Meldung (Rückgabecode 3),
+  statt hängen zu bleiben. Verschwindet der Datenordner im Betrieb (umbenannt, gelöscht), speichert PoPT weder
+  automatisch noch beim Beenden; vorher entstand ein halber neuer Datenordner und der nächste Start verlangte eine
+  neue Einrichtung. Laufen nach dem Ende noch Threads, beendet PoPT sich nach 15 Sekunden trotzdem (mit Log-Zeile).
 - Automatisch speichern: Springt die Uhr zurück (etwa durch NTP), setzte das Speichern so lange aus, wie die Uhr
   zurückging. Jetzt läuft der Abstand unabhängig von der Uhrzeit. Der Wert 0 ("0 = aus" in den Einstellungen)
   speicherte bisher alle 2 Sekunden alles; jetzt ist das Speichern damit wirklich aus. Scheitert das Speichern

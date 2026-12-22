@@ -58,13 +58,13 @@ class TestWebHook(unittest.TestCase):
         self.assertIsNone(service.get_web_service())
 
     def test_order_in_core(self):
-        init = inspect.getsource(PoPTCore.__init__)
+        init = inspect.getsource(PoPTCore._init_parts)          # the init body since the storage bug hunt
         self.assertLess(init.index('self._security.start()'), init.index('self._start_web()'))
         self.assertLess(init.index('self._init_bbs()'), init.index('self._start_web()'))
         self.assertLess(init.index('self._start_web()'), init.index('"PH: Init Complete"'))
         close = inspect.getsource(PoPTCore.close_popt)
-        self.assertLess(close.index('self._stop_web()'), close.index('self._shutdown.run('))
-        self.assertLess(close.index('self._stop_web()'), close.index('close_all_ports'))
+        self.assertLess(close.index('self._stop_web'), close.index('self._shutdown.run'))
+        self.assertLess(close.index('self._stop_web'), close.index('close_all_ports'))
 
 
 if __name__ == '__main__':

@@ -127,7 +127,8 @@ class TestTaskerUsesBackground(unittest.TestCase):
     def test_close_popt_saves_synchronously(self):
         import inspect
         src = inspect.getsource(PoPTCore.close_popt)
-        self.assertIn('self.save_popt_data()\n', src)
+        # since the bug hunt 'storage and rights' a guarded step of close_popt, still without background=True
+        self.assertIn("step('save', self.save_popt_data)\n", src)
 
 
 if __name__ == '__main__':
