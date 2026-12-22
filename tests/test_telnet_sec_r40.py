@@ -1,8 +1,9 @@
 """
 Telnet findings of the security hardening review R40 (SECURITY>TELNET-10).
 
-MUSS-1: SecurityAPI.active is True even when the security system is switched off. The login brake asks
-        sec.is_active(); off, missing or raising -> the own FailLock locks (B-0318: never "no brake").
+MUSS-1: SecurityAPI.active is True even when the security system is switched off. The own FailLock asks
+        sec.is_active(); off, missing or raising -> it locks (B-0318: never "no brake"). The login waits of the
+        security system are asked in both states (SECURITY>TELNET-11).
 MUSS-2: failed logins of all kinds go to the log book once per address and minute (bad_call, timeout come in
         internet speed); logins without password as well. Invalid calls count against the address wait.
 SOLL-2: a FailLock lock also ends the open sessions of that address.
@@ -62,8 +63,7 @@ class TestBrakeHook(unittest.TestCase):
         h = self.hook(sec)
         self.assertTrue(h.external)
         self.assertFalse(h.braking)
-        self.assertEqual(h.login_wait(IP, 'MD2SAW'), 0.0)           # the switched off system is not asked
-        self.assertNotIn('login_wait', sec.calls)
+        self.assertEqual(h.login_wait(IP, 'MD2SAW'), 45.0)          # its login brake works when off (c076366a)
         self.assertTrue(self.locks_after_two(h))
         self.assertEqual(h.admit(IP), 'locked')
 
@@ -79,7 +79,7 @@ class TestBrakeHook(unittest.TestCase):
 
     def test_ip_wait(self):
         self.assertEqual(self.hook(OffSecurity(on=True, ip_wait=30.0)).ip_wait(IP), 30.0)
-        self.assertEqual(self.hook(OffSecurity(on=False, ip_wait=30.0)).ip_wait(IP), 0.0)
+        self.assertEqual(self.hook(OffSecurity(on=False, ip_wait=30.0)).ip_wait(IP), 30.0)
         self.assertEqual(self.hook(OffSecurity(on=True)).ip_wait(IP), 0.0)          # no login_wait_ip at all
         self.assertEqual(TelnetSecurity(1, {}, get_security=lambda: None).ip_wait(IP), 0.0)
 
