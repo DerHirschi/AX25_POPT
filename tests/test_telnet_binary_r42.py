@@ -126,6 +126,14 @@ class TestServerBinary(_ServerCase):
         self.assertEqual(self._inputs_after(n0, 3), b'AC\r')
         self.assertFalse(self.port.sessions[0].binary)
 
+    def test_half_typed_line_goes_first_when_binary_starts(self):
+        """ PLAN-PROTOKOLL>TELNET-3 NIT: text typed half before WILL BINARY stayed in the line editor. """
+        c, _session = self._online()
+        n0 = len(self.port.inputs)
+        c.send(b'ab' + cmd(WILL) + b'\x00cd')
+        self.assertIsNotNone(c.read_until(cmd(DO)))
+        self.assertEqual(self._inputs_after(n0, 5), b'ab\x00cd')
+
     def test_back_to_text_mode(self):
         c, _session = self._online()
         self._binary(c)
