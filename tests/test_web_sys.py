@@ -474,7 +474,8 @@ class TestSysNoProxy(unittest.TestCase):
         svc, _problem = self.start()
         port = svc.listeners['sys'].address[1]
         for name, value in (('X-Forwarded-For', '192.0.2.7'), ('Forwarded', 'for=192.0.2.7'), ('X-Real-IP', '192.0.2.7'),
-                            (None, None)):
+                            ('X-Forwarded-Host', 'popt.example'), ('X-Forwarded-Proto', 'https'),
+                            ('Via', '1.1 proxy'), ('x-forwarded-proto', 'http'), (None, None)):
             c = http.client.HTTPConnection(LOCAL, port, timeout=3)
             self.addCleanup(c.close)
             headers = {'Host': f'127.0.0.1:{port}'}

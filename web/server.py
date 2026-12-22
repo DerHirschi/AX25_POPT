@@ -55,7 +55,8 @@ def _silent_limit(cfg: dict) -> int:
 SESSION_RECHECK = 60.0            # seconds between two account checks of a logged-in session (R20b W-N5)
 RECHECK_NOW_TIME = 24 * 3600.0    # after a failed session end: recheck on every request this long (B10)
 _LENGTH_RE = re.compile(r'^[0-9]{1,9}$')
-PROXY_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP')   # sure sign of a proxy in front
+# sure sign of a proxy in front; some proxies only set the host/proto ones or Via (SECURITY>WEB-16 NIT)
+PROXY_HEADERS = ('X-Forwarded-For', 'Forwarded', 'X-Real-IP', 'X-Forwarded-Host', 'X-Forwarded-Proto', 'Via')
 SINGLE_HEADERS = ('Host', 'Content-Length', 'Transfer-Encoding', 'X-Forwarded-For', 'Cookie', 'X-CSRF', 'Origin')
 
 CSP = ("default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; "
