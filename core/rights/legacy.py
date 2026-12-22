@@ -171,6 +171,27 @@ NOTE_TELNET_GUEST = 'rights_note_telnet_guest'          # fixed for the anonymou
 NOTE_ALL_NO_LOGIN = 'rights_note_all_no_login'          # 'all' without login = the no_login list of 'basic' (N54)
 NOTE_ALL_WITH_LOGIN = 'rights_note_all_with_login'      # 'all' after the login = everything
 NOTE_NO_PRP_ADMIN = 'rights_note_no_prp_admin'          # PRP admin only in the level 'admin' (N54)
+NOTE_NO_LOGIN_WRITE = 'rights_note_no_login_write'      # F-RM1: a writing function right without login
+
+# F-RM1 (decision DEV-Koordination 22.12., like TNN): a function right in a no_login list counts on every way,
+# also where the call is only claimed (radio, AXIP, L4). The behaviour stays; the editors warn and ask once
+# when one of these writing or triggering rights is put into a no_login list. Every function right of the
+# editors is in exactly one of the two sets (tests/test_rights_frm1_warn.py): a new right must be classified.
+NO_LOGIN_WARN_RIGHTS = frozenset({
+    'routing_sysop', 'security_sysop', 'mesh_console', 'file_sysop', 'station_text',
+    'bbs_hold_release', 'bbs_hold_discard', 'sched_admin', 'prp_admin',
+})
+NO_LOGIN_READ_RIGHTS = frozenset({
+    'bbs_hold_view', 'sched_view', 'gui_rem_mon', 'cli_rem_mon', 'cli_esc', 'prp_log_dl',
+})
+
+
+def no_login_warn_rights(items) -> list:
+    """ The writing/triggering function rights among the items of a no_login list (sorted). 'all' gives no
+    function right without login (N54) and is not one of them. """
+    if isinstance(items, (set, frozenset)):
+        items = list(items)
+    return sorted(NO_LOGIN_WARN_RIGHTS.intersection(_items(items)))
 
 
 def level_notes(levels: dict, name: str, default_level: str = 'basic') -> list:
@@ -191,6 +212,8 @@ def level_notes(levels: dict, name: str, default_level: str = 'basic') -> list:
         notes.append(NOTE_ALL_WITH_LOGIN)
     if name != 'admin' and (ALL in no_login or ALL in with_login or 'prp_admin' in no_login + with_login):
         notes.append(NOTE_NO_PRP_ADMIN)
+    if no_login_warn_rights(no_login):
+        notes.append(NOTE_NO_LOGIN_WRITE)
     return notes
 
 
@@ -245,6 +268,8 @@ def entry_notes(rights, levels: dict, default_level: str = 'basic', inherited: s
             notes.append((NOTE_ALL_NO_LOGIN, ()))
         if ALL in _items(rights.get('no_login')) + _items(rights.get('with_login')):
             notes.append((NOTE_ALL_WITH_LOGIN, ()))
+        if no_login_warn_rights(rights.get('no_login')):
+            notes.append((NOTE_NO_LOGIN_WRITE, ()))
     elif rights:
         notes += [(key, ()) for key in level_notes(levels, str(rights), default_level) if key != NOTE_DEFAULT]
     return notes

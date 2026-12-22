@@ -29,6 +29,25 @@ def _default_tr(key: str) -> str:
     return get_strTab(key, POPT_CFG.get_guiCFG_language())
 
 
+def confirm_no_login(parent, rights, tr=None, get_text=None, ask=None) -> bool:
+    """ F-RM1: asks once whether the writing function rights `rights` may stand without login (they count
+    without a password on every way; a call can be faked on radio/AXIP). True = keep them. ask: the dialog
+    (messagebox.askyesno, replaceable in tests); an error of the dialog keeps nothing (fail closed). """
+    if not rights:
+        return True
+    tr = tr or _default_tr
+    get_text = get_text or str
+    if ask is None:
+        from tkinter import messagebox
+        ask = messagebox.askyesno
+    names = '\n'.join('  - ' + str(get_text(right)) for right in rights)
+    try:
+        return ask(tr('rights_no_login_write_title'),
+                   tr('rights_no_login_write_ask').format(names), parent=parent, icon='warning') is True
+    except Exception:
+        return False
+
+
 def matches(text: str, needle: str) -> bool:
     """ filter rule: every word of needle is in text, any case """
     text = (text or '').lower()
