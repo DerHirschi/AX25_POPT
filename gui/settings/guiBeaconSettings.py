@@ -428,7 +428,9 @@ class BeaconSettings(ttk.Frame):
             del_btn.configure(state='disabled')
 
         ############################################
-        self.tabControl = ttk.Notebook(self, height=self.win_height - 140, width=self.win_width - 40)
+        # GUI-2>GUI-26: the per-beacon file row sat 5 px below the notebook in classic (+10 % fonts); 20 px more
+        # room inside (the page is 610 px high in the small room, the notebook ends well above)
+        self.tabControl = ttk.Notebook(self, height=self.win_height - 120, width=self.win_width - 40)
         self.tabControl.place(x=20, y=50)
         self.tab_list = []
         self._tasks = self._load_tasks()
