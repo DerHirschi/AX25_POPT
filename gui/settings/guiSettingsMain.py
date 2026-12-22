@@ -28,6 +28,7 @@ from gui.settings.guiWebSettings import WebSettings
 from gui.settings.guiNotifySettings import NotifySettings
 from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
+from cfg.settings_page import settings_page, page_to_store
 from gui.settings import settings_nav
 
 # R41 (user 22.12.): navigation column like the statistics window instead of the side tabs (settings_nav.py)
@@ -150,17 +151,12 @@ class SettingsMain(tk.Toplevel):
 
     def _start_page(self) -> str:
         """ the page shown last (gui_main_parm, over a restart); unknown or missing: the first """
-        last = POPT_CFG.load_guiPARM_main().get(PAGE_KEY, '')
-        return last if last in self._win_tab else next(iter(self._win_tab))
+        return settings_page(POPT_CFG.load_guiPARM_main().get(PAGE_KEY, ''), self._tabControl.names())
 
     def _keep_page(self):
-        current = self._tabControl.select() if hasattr(self._tabControl, 'names') else ''
-        if not current:
-            return
-        parm = POPT_CFG.load_guiPARM_main()
-        if parm.get(PAGE_KEY) != current:
-            parm[PAGE_KEY] = current
-            POPT_CFG.save_guiPARM_main(parm)
+        current = page_to_store(self._tabControl.select() if hasattr(self._tabControl, 'names') else '')
+        if current and POPT_CFG.load_guiPARM_main().get(PAGE_KEY) != current:
+            POPT_CFG.set_guiPARM_main({PAGE_KEY: current})
 
     ################################################
 

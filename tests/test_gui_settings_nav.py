@@ -200,8 +200,7 @@ class _Window(_Tk):
         from cfg.popt_config import POPT_CFG
         from settings_fit_base import filled_config
         cfg = filled_config()
-        cfg['gui_main_parm'] = {k: v for k, v in POPT_CFG._config['gui_main_parm'].items()
-                                if k != 'gui_parm_settings_page'}
+        cfg['gui_main_parm'] = dict(POPT_CFG._config['gui_main_parm'], gui_parm_settings_page='')
         cfg_patch = patch.dict(POPT_CFG._config, cfg)
         cfg_patch.start()
         self.addCleanup(cfg_patch.stop)
@@ -257,17 +256,24 @@ class TestSettingsWindow(_Window):
 
     def test_unknown_or_missing_page_key_first_page(self):
         from cfg.popt_config import POPT_CFG
-        for value in ('no_such_page', '', None):
+        for value in ('no_such_page', '', None, 7):
             with self.subTest(value=value):
                 parm = POPT_CFG.load_guiPARM_main()
                 if value is None:
-                    parm.pop('gui_parm_settings_page', None)
+                    parm.pop('gui_parm_settings_page', None)        # an old config without the key
                 else:
                     parm['gui_parm_settings_page'] = value
                 POPT_CFG.save_guiPARM_main(parm)
                 win = self.window()
                 self.assertEqual(win._tabControl.select(), 'general_settings')
                 win.destroy_win()
+
+    def test_page_key_is_a_default_window_state(self):
+        """ DEV-Config 576c9b2a: default '', window state (never exported) """
+        from cfg.default_config import getNew_maniGUI_parm
+        from cfg.schema import RUNTIME_SUBKEYS
+        self.assertEqual(getNew_maniGUI_parm()['gui_parm_settings_page'], '')
+        self.assertIn('gui_parm_settings_page', RUNTIME_SUBKEYS['gui_main_parm'])
 
     def test_no_page_in_a_scroll_frame(self):
         from gui.gui_classes.guiCL_scrollframe import ScrollFrame
