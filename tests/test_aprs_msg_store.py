@@ -252,6 +252,14 @@ class TestReceive(unittest.TestCase):
         self.assertEqual(len(self.mail_alarms()), 1)
 
     # E9: replaced and expired lines go to the bulletin log
+    def test_bulletin_log_file_owner_only(self):
+        """ B-0481: the bulletin log opens owner-only (0600), also after a rollover """
+        import logging
+        from cfg.log_files import PrivateRotatingFileHandler
+        handlers = logging.getLogger('APRSBulletins').handlers
+        self.assertTrue(handlers)
+        self.assertTrue(all(isinstance(h, PrivateRotatingFileHandler) for h in handlers), handlers)
+
     def test_replaced_and_expired_lines_logged(self):
         with self.assertLogs('APRSBulletins', 'INFO') as logs:
             self.rx(':BLN1     :alt')
