@@ -23,7 +23,7 @@ from datetime import datetime
 from UserDB.UserDBmain import USER_DB
 from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict, write_file_atomic
 from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI, MAX_PORTS
-from core.station_alarm import StationAlarm, station_alarm_event
+from core.station_alarm import WINDOW as HEARD_DAYS, StationAlarm, days_set, mark, station_alarm_event
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.socket_fnc import check_ip_add_format
@@ -129,6 +129,8 @@ class MyHeard:
     dama_master_seen  = None    # source SSID bits '10': sent by a DAMA master
     dama_slave_n      = 0       # frames of this station to a known DAMA master
     dama_slave_seen   = None
+    # statistics H2: local days heard, [day ordinal of bit 0, mask] (bit i = day0 - i), HEARD_DAYS days kept
+    heard_days        = None
 
     def __init__(self):
         now = datetime.now()
@@ -185,6 +187,29 @@ def count_path(ent, key: str, when, keep: int = MH_PATHS_PER_CALL):
     stats[key] = [when, when, 1]
 
 
+def mark_heard_day(ent, when: datetime):
+    """ statistics H2: ent heard on the local day of when (cheap when the bit is already set) """
+    day = when.toordinal()
+    rec = getattr(ent, 'heard_days', None)
+    if not isinstance(rec, list) or len(rec) != 2:
+        ent.heard_days = [day, 1]
+        return
+    if rec[0] == day and rec[1] & 1:
+        return
+    mark(rec, day)
+
+
+def heard_in_days(ent, first: int, last: int) -> bool:
+    """ ent heard on a local day first <= day <= last (day ordinals; False without a day mask) """
+    rec = getattr(ent, 'heard_days', None)
+    if not isinstance(rec, list) or len(rec) != 2:
+        return False
+    try:
+        return days_set(rec, first, last) > 0
+    except TypeError:
+        return False
+
+
 def _trim_to_calls(ent, keep: int = MH_MAX_TO_CALLS_PER_CALL):
     """ to_calls ({destination: {route: time}}) to keep entries: the newest stay. """
     newest = sorted(ent.to_calls.items(),
@@ -229,6 +254,7 @@ class MHList:
     _session_start = 0.0
     _downtime_sec = 0.0
     station_alarm = None            # core.station_alarm.StationAlarm (created in _load_fm_cfg or on first use)
+    heard_days_since = None         # statistics H2: day ordinal the day masks started (_load_fm_cfg)
     _station_alarm_src = None
     _ssid_index = None
     _own_bases = (0.0, frozenset())
@@ -424,6 +450,8 @@ class MHList:
         for entry in self._station_alarm().invalid:
             logger.warning(f'MH: station alarm list entry {entry!r} is not a valid call pattern, ignored')
         self._load_alarm_state()
+        if not getattr(self, 'heard_days_since', None):
+            self.heard_days_since = datetime.now().toordinal()     # H2: first day with day masks (partial)
         # time PoPT was off before this start (last save of the previous run -> start of this one)
         last_alive = mh_cfg.get('last_alive') or 0
         start = getattr(self, '_session_start', time.time())
@@ -439,11 +467,15 @@ class MHList:
     def _load_alarm_state(self):
         """ day masks of the station alarm; first start: seeded from the MH (last heard day per station) """
         path = self._alarm_state_file()
+        self.heard_days_since = None
         if os.path.exists(path):
             try:
                 with open(path, 'rb') as inp:
-                    if self.station_alarm.from_state(pickle.load(inp)):
-                        return
+                    state = pickle.load(inp)
+                if isinstance(state, dict) and isinstance(state.get('heard_days_since'), int):
+                    self.heard_days_since = state['heard_days_since']
+                if self.station_alarm.from_state(state):
+                    return
             except (OSError, pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError) as ex:
                 logger.warning(f'MH: station alarm days not readable ({ex!r}), seeded from the MH')
         heard = {}
@@ -457,6 +489,8 @@ class MHList:
 
     def _save_alarm_state(self):
         state = self._station_alarm().to_state()
+        if getattr(self, 'heard_days_since', None):
+            state['heard_days_since'] = int(self.heard_days_since)     # statistics H2, ignored by StationAlarm
         write_file_atomic(self._alarm_state_file(), lambda outp: pickle.dump(state, outp, pickle.HIGHEST_PROTOCOL))
 
     # Alarm settings for GUI/CLI (checked, effective at once, saved at once)
@@ -764,6 +798,7 @@ class MHList:
             ent.first_seen = rx_time
             ssid_calls.add(call_str)
         ent.last_seen  = rx_time
+        mark_heard_day(ent, rx_time)
         ent.own_call   = call_str
         ent.pac_n += 1
         if primary_port_id != -1:
@@ -1023,6 +1058,24 @@ class MHList:
         for port_id, port_db in list(self._MH_db.items()):
             calls = {call for call, ent in list(port_db.items())
                      if isinstance(getattr(ent, 'last_seen', None), datetime) and ent.last_seen >= since}
+            if calls:
+                out[port_id] = calls
+        return out
+
+    def heard_calls_in_days(self, start: datetime, end: datetime):
+        """ statistics H2: {port_id: calls (with SSID) heard on a local day start <= day < end} for whole days
+        (start and end at local midnight), e.g. a past calendar month. None when the day masks cannot answer:
+        range not on day borders, or starting before the first whole recorded day or more than HEARD_DAYS
+        days ago. Ports without such a call are left out. Stations removed by the MH size limit are missing. """
+        since = getattr(self, 'heard_days_since', None)
+        if not since or start.time() != datetime.min.time() or end.time() != datetime.min.time():
+            return None
+        first, last = start.toordinal(), end.toordinal() - 1
+        if last < first or first <= since or first <= datetime.now().toordinal() - HEARD_DAYS:
+            return None
+        out = {}
+        for port_id, port_db in list(self._MH_db.items()):
+            calls = {call for call, ent in list(port_db.items()) if heard_in_days(ent, first, last)}
             if calls:
                 out[port_id] = calls
         return out

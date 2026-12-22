@@ -176,10 +176,16 @@ busy_pct_peak_10s, busy_basis ('rx' bis S2c), baud. public = True.
 KPIs: frames, bytes, active_ports; dazu (nur Zahlen, öffentlich):
 connects_in / connects_out aus der Verbindungshistorie (MH.get_conn_hist_range,
 ohne Disconnect- und interne Einträge; für jeden Zeitraum genau) und
-stations_heard (verschiedene Rufzeichen mit SSID, MH.heard_calls_since). Weil
-die MH-Liste je Station nur den letzten Zeitpunkt kennt, gibt es
-stations_heard nur für einen Zeitraum, der jetzt endet (NOW_SLACK_S 120 s).
-Fehlen die MH-Methoden, entfallen die KPIs.
+stations_heard (verschiedene Rufzeichen mit SSID). Für einen Zeitraum, der
+jetzt endet (NOW_SLACK_S 120 s), zählt der letzte Hörzeitpunkt
+(MH.heard_calls_since). Für einen abgelaufenen Zeitraum aus ganzen Tagen
+(Beginn und Ende um Mitternacht Ortszeit, z. B. ein Kalendermonat, H2) zählen
+die Tagesmasken der MH-Einträge (MyHeard.heard_days: Ortstage, an denen die
+Station gehört wurde, HEARD_DAYS = 64 Tage; MH.heard_calls_in_days). Der
+erste Tag mit Masken (heard_days_since, gespeichert in der .alarm-Datei neben
+der MH-Datei) zählt nur halb: Ein Zeitraum muss danach beginnen und darf nicht
+älter als 64 Tage sein. Stationen, die die MH-Größengrenze entfernt hat,
+fehlen. In allen anderen Fällen und ohne die MH-Methoden entfällt die KPI.
 Tabelle port_kinds (öffentlich, Ansicht „Ports im Vergleich“): Zeilen Funk und
 IP/virtuell, Spalten Ports, Frames, Connects ein/aus, Stationen gehört. Die
 Summenzeile gilt für alle Ports; eine Station, die auf beiden Seiten gehört
