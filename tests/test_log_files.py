@@ -2,6 +2,8 @@
 B-0481: log files and data/logs only for the owner - folder 0700, files 0600 whatever the umask, also after a
 rotation; existing ones are tightened at the start without following symlinks (cfg/log_files.py).
 """
+import contextlib
+import io
 import logging
 import os
 import shutil
@@ -54,11 +56,29 @@ class LogFilesTest(unittest.TestCase):
         target = self.touch(os.path.join(self.tmp, 'target.txt'), 0o644, 'keep')
         link = os.path.join(self.tmp, 'link.log')
         os.symlink(target, link)
-        with self.assertRaises(OSError):
+        err = io.StringIO()
+        with self.assertRaises(OSError), contextlib.redirect_stderr(err):
             LF.open_private(link, 'a', encoding='utf-8')
+        self.assertIn(f'log file {link} is a symlink - remove it', err.getvalue())
         self.assertEqual(mode(target), 0o644)
         with open(target, encoding='utf-8') as f:
             self.assertEqual(f.read(), 'keep')
+
+    def test_handler_on_a_link_says_why_on_stderr(self):
+        """ start with a link as log file: fail closed, but with a readable reason (headless start) """
+        target = self.touch(os.path.join(self.tmp, 'target.txt'), 0o644)
+        link = os.path.join(self.tmp, 'popt.log')
+        os.symlink(target, link)
+        err = io.StringIO()
+        with self.assertRaises(OSError), contextlib.redirect_stderr(err):
+            LF.PrivateRotatingFileHandler(link, maxBytes=100, backupCount=1, encoding='utf-8')
+        self.assertIn('is a symlink - remove it', err.getvalue())
+
+    def test_other_open_error_no_symlink_text(self):
+        err = io.StringIO()
+        with self.assertRaises(OSError), contextlib.redirect_stderr(err):
+            LF.open_private(os.path.join(self.tmp, 'missing_dir', 'x.log'), 'a')
+        self.assertEqual(err.getvalue(), '')
 
     def test_file_handler_owner_only(self):
         path = os.path.join(self.tmp, 'bbs.log')

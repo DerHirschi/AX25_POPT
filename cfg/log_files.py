@@ -15,6 +15,7 @@ import logging
 import logging.handlers
 import os
 import stat
+import sys
 
 LOG_DIR_MODE = 0o700
 LOG_FILE_MODE = 0o600
@@ -100,7 +101,14 @@ def open_private(path: str, mode: str = 'a', encoding=None, errors=None):
         return open(path, mode, encoding=encoding, errors=errors)
     flags = os.O_WRONLY | os.O_CREAT | _NOFOLLOW
     flags |= os.O_APPEND if 'a' in mode else os.O_TRUNC
-    fd = os.open(path, flags, LOG_FILE_MODE)
+    try:
+        fd = os.open(path, flags, LOG_FILE_MODE)
+    except OSError:
+        if os.path.islink(path):
+            # the logger may not exist yet (start): a plain line on stderr says why PoPT stops (SECURITY>LOGS-3)
+            print(f'PoPT: log file {path} is a symlink - remove it (PoPT does not write logs through links)',
+                  file=sys.stderr)
+        raise
     try:
         _tighten_fd(fd)
         if 'b' in mode:
