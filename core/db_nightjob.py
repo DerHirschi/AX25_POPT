@@ -272,7 +272,7 @@ class DbNightJob:
                   (default: sql_db.db_conn_hist.conn_hist_purge_old(get_db(), ...))
         inv_cutoffs: callable(now_epoch) -> {table: epoch} for get_db().net_inventory_purge
                   (default: core.net_inventory.retention.purge_cutoffs with the 'net_inventory' config)
-        stat_compact: callable(db, should_stop) -> counter dict (default: core.statistics.compaction.compact;
+        stat_compact: callable(db, should_stop, now) -> counter dict (default: core.statistics.compaction.compact;
                   False = not available)
         run_async False: run in the calling thread (tests)
         """
@@ -515,7 +515,7 @@ class DbNightJob:
             if do_stat and not self._stop.is_set():
                 # after peer_params, before backup/check: the copy gets smaller (S2b)
                 self._current = 'PortStat'
-                self._call('stat_compaction', self._run_stat_compaction)
+                self._call('stat_compaction', lambda: self._run_stat_compaction(now))
             if do_backup and not self._stop.is_set():
                 self._current = 'DB-Backup'
                 self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
@@ -583,17 +583,18 @@ class DbNightJob:
                 from core.statistics.compaction import compact
             except ImportError:
                 compact = False
-            self._stat_compact = (lambda db, should_stop: compact(db, should_stop=should_stop)) if compact else False
+            self._stat_compact = ((lambda db, should_stop, now: compact(db, now=now, should_stop=should_stop))
+                                  if compact else False)
         return bool(self._stat_compact)
 
-    def _run_stat_compaction(self):
+    def _run_stat_compaction(self, now=None):
         """ -> _CountResult (rows moved = minutes + hours), or None when the DB is off or the DB layer has no
         roll-up yet (empty counters) """
         t0 = self._clock()
         db = self._get_db() if self._get_db is not None else None
-        if db is None:
-            return None
-        res = self._stat_compact(db, self._stop.is_set)
+        if db is None or getattr(db, 'stat_roll_up', None) is None:
+            return None         # DB off or a DB layer without the roll-up (compact() would return zeros)
+        res = self._stat_compact(db, self._stop.is_set, now)
         if not res:
             return None
         count = int(res.get('minutes', 0) or 0) + int(res.get('hours', 0) or 0)
