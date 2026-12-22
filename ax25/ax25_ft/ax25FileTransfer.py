@@ -2,6 +2,7 @@ import collections
 import logging
 import hashlib
 import os
+import re
 import tempfile
 import threading
 import time
@@ -17,7 +18,7 @@ from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, pack_all
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
-    REASON_BATCH, REASON_SIZE, REASON_STORE
+    REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
@@ -62,7 +63,9 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
         last_pack = b''
     combined = last_pack + data
     pos = 0
+    prev_line = b''
     for line in combined.split(b'\r'):
+        before, prev_line = prev_line, line
         line_start, line_end = pos, pos + len(line)       # line_end: index of its CR (or the end)
         pos = line_end + 1
         terminated = line_end < len(combined)
@@ -73,7 +76,7 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
             if mode in (FT_RX_HEADERS[0], FT_RX_HEADERS[2]):
                 if not terminated or line_end < len(last_pack):
                     continue
-                ret = is_autobin(line) if mode == FT_RX_HEADERS[0] else is_didadit(line)
+                ret = is_autobin(line, name_from_ready_line(before)) if mode == FT_RX_HEADERS[0] else is_didadit(line)
                 start = line_end + 1                          # first byte after the CR (DIDADIT: INFO)
             else:
                 if line_start + len(mode) <= len(last_pack):
@@ -90,13 +93,31 @@ def ft_rx_header_lookup(data: b'', last_pack: b''):
     return False
 
 
-def is_autobin(header):
-    """ a '#BIN#' header line -> FileTransport (RX; 'Bin' for '#BIN#<len>' only, else 'AutoBin') or False """
+# FBB (BGET, D <file>) names the file only in the line before its plain '#BIN#<len>' header. That line can follow
+# the prompt of the previous frame without a CR ('C:\>Ready to send ...'): searched at the end of the line part
+_READY_LINE = re.compile(rb'(?:^|[\s>])Ready to send (\S{1,255}) with AUTOBIN protocol\.?\s*$', re.IGNORECASE)
+
+
+def name_from_ready_line(line) -> str:
+    """
+    'Ready to send <name> with AUTOBIN protocol.' (FBB, the line right before '#BIN#<len>') -> the name as a safe
+    base name (sanitize_filename: no path, no drive, no control characters, length limited), '' if not such a line.
+    Text of the peer, trusted no more than a name in the header: RxFile sanitizes it again and never overwrites.
+    """
+    match = _READY_LINE.search(bytes(line or b''))
+    if match is None:
+        return ''
+    return sanitize_filename(match.group(1))
+
+
+def is_autobin(header, ready_name: str = ''):
+    """ a '#BIN#' header line -> FileTransport (RX; 'Bin' for '#BIN#<len>' only, else 'AutoBin') or False.
+        ready_name: name for a plain '#BIN#<len>' from the line before (name_from_ready_line), else '' """
     info = parse_bin_header(header)
     if info is None:
         return False
     if is_plain_bin(info):
-        new_ft_obj = FileTransport(filename='', protocol=FT_MODES[1], tx_wait=0, direction='RX')
+        new_ft_obj = FileTransport(filename=ready_name or '', protocol=FT_MODES[1], tx_wait=0, direction='RX')
         new_ft_obj.raw_data_len = info['size']
         return new_ft_obj
     try:

@@ -58,6 +58,10 @@ Frames (own words):
   text on the link left the line open, or where PoPT does not know it (links the peer set up)
   (`DefaultMODE.header_lead`): a BBS that waits for the header takes an empty line as input. FBB (`BPUT`)
   then leaves the upload and reads the header as a command (live test r42).
+- FBB as sender (`BGET`, live r42) sends only `#BIN#<len>`; the name is in the line right before it:
+  `Ready to send <name> with AUTOBIN protocol.`. PoPT takes the name from that line, made safe like any peer
+  name (`name_from_ready_line`, `sanitize_filename`: base name only, never replaces a file); without it
+  `ft_<time>.dat`.
 - Answer from the receiver: `#OK#`, `#OK#<name>`, `#OK#<name>#$<n>#<crc>` (resume), `#NO#<reason>`.
 - Abort, both sides: `<CR>#ABORT#<CR>` as a frame of its own.
 - Chat while sending: frames that start with `SP\-` and end with CR are text (at most 80 characters). PoPT sends

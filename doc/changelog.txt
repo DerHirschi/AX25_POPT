@@ -2066,6 +2066,9 @@ Fixes:
   der stündlichen Overload-Meldungen. Läuft der letzte Autosave noch, wird dieser einmal übersprungen
   (Warnung). Beim Beenden speichert PoPT wie bisher alles direkt und wartet vorher auf einen laufenden
   Autosave.
+- Dateitransfer, AutoBIN von einer FBB (BGET): Die Datei bekommt jetzt den Namen aus der FBB-Zeile „Ready to send
+  <name> with AUTOBIN protocol.“ statt ft_<Zeit>.dat. Der Name wird bereinigt (nur der Dateiname, ohne Pfad,
+  Laufwerk und Steuerzeichen, Länge begrenzt); eine vorhandene Datei wird nie überschrieben (_1, _2, …).
 - Einstellungen › Allgemein › Logs: Der Stations-Dump (popt_dump.jsonl, für Dauerläufe und Fehlersuche) lässt sich
   jetzt ein- und ausschalten, mit Abstand in Minuten. Vorher stand er nur in der Konfiguration und war nie
   einschaltbar. Ab Werk aus; ein Import und das Fernformular schalten ihn nicht ein. Ein kürzerer Abstand gilt ab
