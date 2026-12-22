@@ -2277,7 +2277,9 @@ class BBS:
         # send_limit = fwd_port_cfg.get('send_limit', 1) * 1024
         if self._is_block_limit(fwd_port_id):
             BBS_LOG.debug(log_tag + f"Block-limit Port({fwd_port_id}) reached: {fwd_ports.get('block_byte_c', 0)} bytes")
-            return []
+            # TESTBBS>BBS-46 F2: the mails already queued (their bytes made the limit) still go out. With [] the
+            # call made for them only sent FF; a mail over send_limit (1 kB from the factory) waited for the reset.
+            return bbs_fwd_next_q[:5]
 
         pn_bid_s = []
         bl_bid_s = []

@@ -265,5 +265,33 @@ class Model(unittest.TestCase):
                 self.assertEqual({t.count('{}') for t in row}, {row[0].count('{}')})
 
 
+class NextQOverBlockLimit(unittest.TestCase):
+    """ TESTBBS>BBS-46 F2: a PN bigger than send_limit made the call, but the session offered nothing (only FF)
+        until the block timer was reset: the second look at the next queue saw the limit and returned [] """
+
+    at, run_at = Box.at, Box.run_at
+
+    def setUp(self):
+        Box.setUp(self)
+        del self.bbs._is_block_limit                         # the real one: send_limit 1 kB
+        self.bbs._fwd_port_cfg = {0: {'send_limit': 1}}
+        q = self.bbs._fwd_BBS_q['MD2BBS']['bbs_fwd_q']
+        q.pop('B1')
+        q['P1'].update(bytes_to_send=25_000, fwd_header='P MD3USR MD2BBS MD4ABC P1 25000', bin_mode=True)
+
+    def test_queued_mail_offered_in_the_session(self):
+        self.assertEqual(self.run_at(ts(21, 12), self.bbs._process_bbs_next_fwd_q, 'MD2BBS'), ['P1'])
+        self.assertTrue(self.bbs._is_block_limit(0))
+        hdr, bids = self.run_at(ts(21, 12), self.bbs.get_bbs_next_fwd_header_fm_next_q, 'MD2BBS', False)
+        self.assertEqual((hdr, bids), (b'FB P MD3USR MD2BBS MD4ABC P1 25000\r', ['P1']))
+
+    def test_nothing_new_over_the_limit(self):
+        q = self.bbs._fwd_BBS_q['MD2BBS']['bbs_fwd_q']
+        self.run_at(ts(21, 12), self.bbs._process_bbs_next_fwd_q, 'MD2BBS')
+        q['P2'] = dict(typ='P', flag='F', bytes_to_send=10)
+        self.assertEqual(self.run_at(ts(21, 12), self.bbs._process_bbs_next_fwd_q, 'MD2BBS'), ['P1'])
+        self.assertEqual(q['P2']['flag'], 'F')
+
+
 if __name__ == '__main__':
     unittest.main()

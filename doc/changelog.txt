@@ -1998,6 +1998,9 @@ Fixes:
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
+- BBS-Forward: Eine Mail, die größer als die Blockgrenze des Ports ist (ab Werk 1 kB), löste den Anruf aus, wurde
+  in der Sitzung aber nicht angeboten (nur FF). Sie kam erst nach dem Rücksetzen des Blocks raus. Jetzt geht
+  sie in derselben Sitzung.
 - Statistik BBS: Die BBS zählt jetzt auch „hat er schon“ (gesendet und empfangen), fehlgeschlagene
   Verbindungsaufbauten und Sitzungen je Forward-Art (FBB/W0RLI), sobald die Konfiguration diese Zähler hat.
 - BBS-Forward: Ging nach dem Speichern einer empfangenen Mail eine Nebenarbeit schief (Netzdaten, Mail-Alarm),
