@@ -96,8 +96,11 @@ svg.spark.cell { width: 8rem; height: 18px; }
   header h1 .t, header .call { display: none; }
   .tiles, .tiles.four { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
   .sview { padding: 0 .6rem .6rem; }
-  .vhead { padding: .5rem .6rem .4rem; }
-  .tabs { overflow-x: auto; flex: 1; }
+  /* browser hunt 375x812: the filter buttons got a line of their own (they were squeezed beside the title and
+     hidden), table cells narrower so ports and connections fit without scrolling sideways */
+  .vhead { padding: .5rem .6rem .4rem; flex-wrap: wrap; row-gap: .35rem; }
+  .tabs { overflow-x: auto; flex: 1 1 100%; order: 3; }
+  .sys th, .sys td { padding-left: .35rem; padding-right: .35rem; }
   .cols { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-rows: minmax(0, 1fr); }
   .ov .cols .stack { display: none; }
   .shell.sys .folders .foot { margin-top: .8rem; }

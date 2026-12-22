@@ -487,6 +487,15 @@ class TestSysRules(unittest.TestCase):
         self.assertIn('id="rows-rules"', html)
         self.assertNotRegex(js, r"api\('POST', '/api/rules")       # stage A: no switching
 
+    def test_phone_filters_own_line(self):
+        """ browser hunt 375x812: the filter buttons (accounts, log) were squeezed beside the title and cut off -
+        on a phone the head wraps and they get a line of their own """
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
+        with open(os.path.join(root, 'sys.css'), encoding='utf-8') as f:
+            phone = f.read().split('@media (max-width: 699px)')[1]
+        self.assertRegex(phone, r'\.vhead \{[^}]*flex-wrap: wrap')
+        self.assertRegex(phone, r'\.tabs \{[^}]*flex: 1 1 100%')
+
 
 class TestSysPage(unittest.TestCase):
     ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
