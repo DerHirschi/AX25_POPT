@@ -172,11 +172,17 @@ Neu:
   Andere werden abgewiesen (beschäftigt), auch bei der Aktion „ignorieren“. Achtung: Das Rufzeichen steht nur im
   Frame und ist nicht geprüft; die Liste hält Gelegenheitsnutzer fern, schützt aber nicht vor gefälschten Calls.
   Ab Werk aus.
-- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ (Konfiguration › Auto-Routing, ab Werk 3 s, 0 = aus).
+- Routing: Ein toter Nachbar wird seltener angerufen. Nach 6 Fehlversuchen in Folge (Pause 30 s bis 600 s)
+  verdoppelt sich die Pause weiter bis 30 min, und ein Versuch schickt höchstens 5 SABM (mit dem Gegenstück in
+  der AX.25-Verbindung). Ein Rundspruch oder Connect des Nachbarn und „Messen“ bzw. Verbinden durch den Sysop
+  beenden die Pause sofort. Neue Parameter „SABM je Linkversuch“, „Linkversuche mit kurzer Pause“ und
+  „Längste Pause toter Link“; die Link-Details zeigen Zahl der Fehlversuche und Restpause.
+- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ je Port (Konfiguration › Auto-Routing, 0 = aus).
   Auf Ports mit Auto-Routing gehen Kennung, C-Text und Prompt nach einem Connect an das Knotenrufzeichen erst hinaus,
   wenn das erste Frame zeigt, dass ein Mensch anruft, oder nach dieser Zeit. Ruft ein Knoten an, geht kein Text
-  hinaus, wie bei TheNetNode. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem Gegenstück in
-  der AX.25-Verbindung.)
+  hinaus, wie bei TheNetNode. Ab Werk bestimmt der Port die Zeit: IP-Ports (AXIP, TNC-Emulation über TCP) 3 s,
+  Funk bis 1200 Bd 15 s, schneller 6 s. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem
+  Gegenstück in der AX.25-Verbindung.)
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
