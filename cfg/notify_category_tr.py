@@ -108,6 +108,28 @@ CATEGORY_TR = {
          'Порт, що зупинився, знову працює.',
          'Un puerto que se había detenido vuelve a funcionar.'),
     ),
+    'db_lost': (
+        ('Database verloren', 'Base de données perdue', 'Databáze ztracena', 'Utracono bazę danych',
+         'Base de dados perdida', 'Database persa', 'База данных потеряна', 'Базу даних втрачено',
+         'Base de datos perdida'),
+        ('De database (SQLite of MySQL) is tijdens bedrijf niet meer bruikbaar. PoPT draait verder, maar slaat niets '
+         'meer op in de database.',
+         'La base de données (SQLite ou MySQL) n\'est plus utilisable en marche. PoPT continue, mais n\'enregistre '
+         'plus rien dans la base.',
+         'Databáze (SQLite nebo MySQL) už za běhu nejde použít. PoPT běží dál, ale do databáze nic neukládá.',
+         'Baza danych (SQLite lub MySQL) nie nadaje się już do użytku w czasie pracy. PoPT działa dalej, ale nic '
+         'nie zapisuje w bazie.',
+         'A base de dados (SQLite ou MySQL) deixou de poder ser usada em funcionamento. O PoPT continua, mas não '
+         'grava mais nada na base.',
+         'Il database (SQLite o MySQL) non è più utilizzabile durante il funzionamento. PoPT continua, ma non '
+         'salva più nulla nel database.',
+         'База данных (SQLite или MySQL) больше недоступна во время работы. PoPT продолжает работать, но ничего '
+         'не сохраняет в базу.',
+         'База даних (SQLite або MySQL) більше недоступна під час роботи. PoPT працює далі, але нічого не '
+         'зберігає в базу.',
+         'La base de datos (SQLite o MySQL) ya no se puede usar en funcionamiento. PoPT sigue, pero no guarda '
+         'nada más en la base.'),
+    ),
     'security': (
         ('Beveiliging', 'Sécurité', 'Zabezpečení', 'Bezpieczeństwo', 'Segurança',
          'Sicurezza', 'Безопасность', 'Безпека', 'Seguridad'),

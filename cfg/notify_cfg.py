@@ -36,6 +36,7 @@ CATEGORIES = {
     'tracer':     False,    # APRS tracer alarm
     'port_down':  True,     # a port stopped / did not start
     'port_up':    True,     # a port runs again after port_down
+    'db_lost':    True,     # the database is no longer usable (core L2, key 'sqlite'/'mysql')
     'security':   True,     # security alert (core/security)
     'station':    True,     # PoPT started / stopped
     'dx_mode':    False,    # DX mode switched on / off (core/dx_mode.py)
