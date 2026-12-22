@@ -81,7 +81,8 @@ def comp_text(snap, tr) -> str:
     if state in ('tx', 'rx'):
         return f"{tr('gtab_ax25d_on')} {state.upper()}"       # one direction only
     if state == 'ask':
-        return tr('gtab_ax25d_comp_wait')       # TOP request: may wait minutes since feature/comp-ask-wait
+        # TOP request: may wait minutes since feature/comp-ask-wait; 'slow' (R42 snapshot): waiting over 60 s
+        return tr('gtab_ax25d_comp_wait') + (' >60 s' if snap.get('slow') else '')
     if state == 'err':
         return tr('gtab_ax25d_comp_err')
     return str(state)
