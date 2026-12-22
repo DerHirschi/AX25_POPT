@@ -236,13 +236,15 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
   than N2. An XID response is the answer: its values count once the UA came (modulo 128); an answer that offers
   modulo 8 only makes PoPT call with SABM (`eax_mode` `try`). FRMR or DM: PoPT calls at once without XID; no answer:
   after the last try. Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port
-  value. PoPT keeps its T1, because it computes T1 itself. PoPT answers an XID from the peer on a modulo-128 link
-  (see L6). With the switch on, the first connect to a station that does not answer XID (TNN 1.79) waits up
+  value. PoPT keeps its T1, because it computes T1 itself. PoPT answers an XID command from the peer on an established
+  modulo-128 link (L6 covers only PoPT's own XID). With the switch on, the first connect to a station that does not answer XID (TNN 1.79) waits up
   to 3 × T1 before the SABME; only once per station, after that it is remembered.
 - **XID before the link** (round 40, KOORDINATION B5: in a TNN capture two stations asked by XID every 5 s for
   3 h and got no answer). An XID command to a free link is answered with an XID response carrying PoPT's values
   for the modulus the peer offered (F = P). The peer's values count for the link only if it then comes up with
-  SABME; after SABM the link keeps its 2.0 values, as with XID on a modulo-8 link. With `eax_mode` `off`, or an
+  SABME; after SABM the link keeps its 2.0 values, as with XID on a modulo-8 link. The answering side's first link
+  object ends after the answer, so the values wait per port and call for the SABME, at most 120 s
+  (`eax_config.XID_SETUP_KEEP_S`), and are taken once. With `eax_mode` `off`, or an
   XID field that does not parse, PoPT answers DM and the peer falls back to SABM. An XID response to a free link
   is ignored. On an established modulo-8 link XID stays ignored (as before). At most one answer (XID or DM) per
   station and port in `parm_eax_xid_answer_s` (default 60 s, 0 = every XID; PLAN-PROTOKOLL SOLL 1): within it
