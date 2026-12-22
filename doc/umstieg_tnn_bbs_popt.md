@@ -146,8 +146,13 @@ Port Links stehen, die Node-Station dort aber nicht eingetragen ist.
 **Bekannte Lücken** (vor dem Umstieg klären, ob sie gebraucht werden):
 - IPCONV (Converse über TCP) gibt es in PoPT nicht. Hängt etwas daran (z. B. eine Brücke zu einem
   Chat-Dienst), ist das vor dem Umstieg zu lösen.
-- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TNN-Befehle wie CQ, TALK,
-  TRACE gibt es nicht.
+- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TNN-Befehle wie CQ und
+  TRACE gibt es nicht. TALK (ohne `ALL`) und TIME gibt es seit r41/r42.
+- DXCLUSTER gibt es nicht als Befehl. Ersatz: ein CLI-Alias, der zum DX-Cluster connectet, z. B. als
+  Sysop `ALIAS + DXC C MD1DXC` (Rufzeichen des Clusters einsetzen). Die Nutzer tippen dann `DXC`.
+- `C!` bedeutet in PoPT etwas anderes als in TNN: In TNN ist es ein Connect ohne Reconnect (nach dem
+  Trennen geht es nicht zurück in den Knoten). In PoPT ist `C!` ein Connect genau wie angegeben, ohne
+  Wegsuche in der MH-Liste und ohne Netz-Routing. Ein Gegenstück zum TNN-`C!` gibt es nicht.
 - Der Prompt hat ein festes Format; freie Textbefehle (Datei anzeigen) gibt es nicht. Ersatz:
   Info-/Langinfo-/News-Text.
 
