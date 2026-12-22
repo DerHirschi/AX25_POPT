@@ -85,7 +85,7 @@ class PrinterSettings(SettingsTab):
         cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=2, padx=(6, 0))
         var = tk.StringVar(self, value=value)
         if typ == 'choice':
-            texts = pm.choice_texts(key, self._lang)
+            texts = pm.choice_texts(key, self._lang, current=value)
             self._choice[key] = texts
             var.set(next((t for t, v in texts.items() if str(v) == str(value)), value))
             ttk.Combobox(cell, textvariable=var, values=list(texts), state='readonly', width=34).pack(side='left')
@@ -115,6 +115,13 @@ class PrinterSettings(SettingsTab):
             ttk.Label(cell, text=tip, wraplength=WRAP - 200, justify='left').pack(side='left', padx=(8, 0))
         self._vars[key] = var
         self._rows[key] = (label, cell)
+        if key == 'lpr_queue':
+            # P15: shown with the lpr target where lpr/lp does not exist (Windows), else empty
+            hint = ttk.Label(frame, text=self._get(pm.target_hint('lpr')) if pm.target_hint('lpr') else '',
+                             wraplength=WRAP, justify='left')
+            hint.grid(row=row + 1, column=0, columnspan=3, sticky='w')
+            self._rows[key] = (label, cell, hint)
+            return row + 2
         return row + 1
 
     # ------------------------------------------------------------------ events

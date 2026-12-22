@@ -9,7 +9,7 @@ Only the fields of the chosen connection are shown; hints follow the choices at 
 import tkinter as tk
 from tkinter import ttk
 
-from ax25.ax25_ports.tnc_emu.config import TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, SER_BAUDS
+from ax25.ax25_ports.tnc_emu.config import START_MODES, RADIO_PARAMS, KISS_MODES, SER_BAUDS
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings import tnc2emu_model as m
@@ -87,7 +87,8 @@ class Tnc2EmuView:
     # ------------------------------------------------------------------ groups
     def _build_client(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('t2e_grp_client'), padding=(10, 4))
-        self._combo(frame, 'transport', TRANSPORTS, TRANSPORT_KEYS, 0, 0, 't2e_transport',
+        self._combo(frame, 'transport', m.transports_offered(self._form.get('transport')), TRANSPORT_KEYS, 0, 0,
+                    't2e_transport',
                     command=self._show_transport)
         self._tr_frames = {}
         tcp = ttk.Frame(frame)

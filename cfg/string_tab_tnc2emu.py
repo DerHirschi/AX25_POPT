@@ -48,8 +48,10 @@ _DE_EN = {
                          '„tnc_emu“. Es gibt keinen Login.',
                          'Other computers reach the port. This needs the active security whitelist '
                          '"tnc_emu". There is no login.'),
-    't2e_hint_pty': ('Nur der PoPT-Benutzer kann das PTY öffnen (0600). Der Gerätename steht im Logbuch.',
-                     'Only the PoPT user can open the PTY (0600). The device name is in the log book.'),
+    't2e_hint_pty': ('Nur der PoPT-Benutzer kann das PTY öffnen (0600). Der Gerätename steht nach dem Start im '
+                     'Monitor und hier.',
+                     'Only the PoPT user can open the PTY (0600). After the start the device name is shown in the '
+                     'monitor and here.'),
     't2e_hint_serial': ('Das Terminalprogramm hängt an einer seriellen Leitung (Nullmodem).',
                         'The terminal program is on a serial line (null modem).'),
     't2e_hint_bridge': ('KISS-Brücke: Das Programm sendet über den Funkport. Frames mit einem PoPT-Rufzeichen '

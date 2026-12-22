@@ -14,6 +14,7 @@ import queue
 import re
 import select
 import socket
+import sys
 import threading
 import time
 from collections import deque
@@ -443,7 +444,7 @@ class PtyTransport(BaseTransport):
         self._out = bytearray()         # bytes the client has not read yet (SOLL-7)
 
     def open(self):
-        if not hasattr(os, 'openpty'):
+        if not pty_available():
             raise TransportError('PTY is not available on this system')
         import tty
         try:
@@ -752,6 +753,19 @@ class LocalTransport(BaseTransport):
                 self.out_dropped += len(old)
         self.tx_bytes += len(data)
         return True
+
+
+def pty_available() -> bool:
+    """ P14 (platform audit r42 part 3): a pseudo terminal needs os.openpty and termios (tty.setraw); Windows has
+        neither. The port settings offer the transport 'pty' only where this is True. """
+    if not hasattr(os, 'openpty') or sys.platform == 'win32':
+        return False
+    try:
+        import termios  # noqa: F401
+        import fcntl  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def make_transport(cfg: dict, port_id: int = -1) -> BaseTransport:

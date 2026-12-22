@@ -14,7 +14,7 @@ from ax25.ax25_ports.tnc_emu.config import (
     CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES, tf_default_value,
 )
 from ax25.ax25_ports.tnc_emu.commands import TF_DEFAULTS
-from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind
+from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind, pty_available
 import os
 
 from cfg.constant import CLI_TYP_TNC
@@ -317,6 +317,14 @@ def transport_hint(form: dict):
     if transport == 'pty':
         return 'up', 't2e_hint_pty'
     return 'up', 't2e_hint_serial'
+
+
+def transports_offered(current=None, has_pty=None) -> tuple:
+    """ P14 (platform audit r42 part 3): the client transports for the box; 'pty' only where a pseudo terminal
+        exists (not on Windows) - unless it is the saved value, the user must see what is set """
+    if has_pty is None:
+        has_pty = pty_available()
+    return tuple(t for t in TRANSPORTS if t != 'pty' or has_pty or current == 'pty')
 
 
 def live_device(port) -> tuple:
