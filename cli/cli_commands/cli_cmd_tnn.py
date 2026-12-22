@@ -6,6 +6,13 @@ TNN user commands of the node CLI (U1 gap list, KANN; sketch DEV-CLI/SKIZZE_TNN_
     TALK <call>          talk mode: every line goes to the user until /Q (or Ctrl-Z), TALK_IDLE
                          seconds without input or the user leaving; his lines show up at once
     STAT P|E|L|I [...]   the TNN status letters: PSTAT, CSTAT, BWSTAT, IPSTAT (the rest of the line goes along)
+    CQ [text]            one UI frame to CQ on the port of the user (PRIO 9 E12, decision DEV-Koordination)
+
+CQ: the sender is the node call (the call this connection reached), the text is 'CQ de <user>: <text>' (never a
+foreign source call; TNN sends with the user's call, not built). Only over a direct AX.25 link to this node (the
+port of the connection), never for an unproven call (Telnet guest), at most 79 characters of 7-bit text, no
+$ variables. Throttle (constants): one CQ per call (without SSID) in CQ_CALL_GAP s, CQ_NODE_MAX per CQ_NODE_WINDOW s
+for the whole node; a refusal tells the waiting time. Only a sent CQ counts.
 
 Short forms like TNN (PRIO 9 E10, DEV-Converse report, decision DEV-Koordination): T = TALK, S = STAT. STAT runs
 the target command through the normal right check (get_allowed_cmds): a letter whose command the station may not
@@ -17,7 +24,10 @@ is delivered through cli.offer_notice() (like CH): at once in the command state 
 else before the next prompt, never in the middle of an input. In the talk mode (CLI state
 TALK_STATE) lines from others are shown at once, without a prompt.
 """
+import logging
+import threading
 import time
+from collections import deque
 from datetime import datetime, timezone
 
 from cli.cli_help.registry import CliCmd
@@ -30,6 +40,56 @@ TALK_IDLE = 600         # seconds without own input: the talk mode ends
 TALK_END = ('/Q', '/QUIT', '\x1a')
 # STAT letter -> command (TNN: S P ports, S E connections, S L links/bandwidth, S I IP)
 STAT_LETTERS = {'P': 'PSTAT', 'E': 'CSTAT', 'L': 'BWSTAT', 'I': 'IPSTAT'}
+CQ_DEST = 'CQ'
+CQ_MAX = 79             # characters of the whole CQ text
+CQ_CALL_GAP = 300       # s: one CQ per call (without SSID)
+CQ_NODE_MAX = 6         # CQ of the whole node ...
+CQ_NODE_WINDOW = 3600   # ... in this many seconds
+
+logger = logging.getLogger(__name__)
+
+
+class CqThrottle:
+    """ the CQ throttle of the node: per call CQ_CALL_GAP, for all CQ_NODE_MAX in CQ_NODE_WINDOW (thread safe) """
+    def __init__(self, clock=time.monotonic):
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._last = {}             # call without SSID -> time of its last CQ
+        self._sent = deque()        # times of the CQ of the node in the window
+
+    def _prune(self, now: float):
+        while self._sent and now - self._sent[0] >= CQ_NODE_WINDOW:
+            self._sent.popleft()
+        for call in [c for c, t in self._last.items() if now - t >= CQ_CALL_GAP]:
+            del self._last[call]
+
+    def wait(self, call: str):
+        """ (None, 0) = free; ('call', s) / ('node', s) = refused, s seconds to wait """
+        with self._lock:
+            now = self._clock()
+            self._prune(now)
+            last = self._last.get(call)
+            if last is not None:
+                return 'call', max(1, int(CQ_CALL_GAP - (now - last) + 0.999))
+            if len(self._sent) >= CQ_NODE_MAX:
+                return 'node', max(1, int(CQ_NODE_WINDOW - (now - self._sent[0]) + 0.999))
+            return None, 0
+
+    def take(self, call: str):
+        with self._lock:
+            now = self._clock()
+            self._last[call] = now
+            self._sent.append(now)
+
+
+CQ_THROTTLE = CqThrottle()
+
+
+def cq_text(user: str, text: str) -> str:
+    """ 'CQ de <user>: <text>', 7-bit printable only (other characters become '?') """
+    text = ''.join(ch if ' ' <= ch <= '~' else '?' for ch in ' '.join(str(text or '').split()))
+    head = f'CQ de {user}'
+    return f'{head}: {text}' if text else head
 
 
 def _base(call: str) -> str:
@@ -59,6 +119,8 @@ class CliCmdTnn(CliModulBase):
         CliCmd('TIME', 2, 'cmd_time', short='Date and time of this node', area='node', log_args='none'),
         CliCmd('TALK', 1, 'cmd_talk', short='Send one line to another user of this node', area='node',
                log_args='none'),        # 1: 'T' is TALK like TNN (PRIO 9 E10)
+        CliCmd('CQ', 2, 'cmd_cq', short='Call CQ: one UI frame on your port (CQ de <you>: text)', area='node',
+               deny=('BOX', 'MCAST')),
         CliCmd('STAT', 1, 'cmd_stat', short='Status like TNN: S P|E|L|I (PSTAT CSTAT BWSTAT IPSTAT)', area='stat',
                deny=('BOX', 'MCAST')),  # 1: 'S' is STAT like TNN (PRIO 9 E10); in the BOX 'S' stays send
     )
@@ -180,3 +242,53 @@ class CliCmdTnn(CliModulBase):
             return
         if time.monotonic() - self._talk_last > TALK_IDLE:
             self._cliMain.send_output(self._talk_end(': no input'), env_vars=False)
+
+    # ------------------------------------------------------------ CQ
+    def _cq_port(self):
+        """ the AX.25 port of a direct link to this node, else None (Telnet, NET/ROM L4, ...) """
+        port = getattr(self._connection, 'own_port', None)
+        if port is None or not callable(getattr(port, 'send_UI_frame', None)):
+            return None
+        try:
+            ports = self._popt_handler.port_manager.ax25_ports
+            return port if ports.get(getattr(port, 'port_id', None)) is port else None
+        except Exception:
+            return None
+
+    def _cq_msg(self, key: str, *values) -> str:
+        text = self._getTabStr_CLI(key)
+        return '\r # ' + (text.format(*values) if values else text) + '\r'
+
+    def cmd_cq(self):
+        cli = self._cliMain
+        try:
+            unproven = cli.call_unproven() is not False
+        except Exception:
+            unproven = True
+        if unproven:
+            return self._cq_msg('cli_cq_guest')
+        port = self._cq_port()
+        if port is None:
+            return self._cq_msg('cli_cq_no_port')
+        user = str(self._to_call_str or '').strip().upper()
+        call = _base(user)
+        if not call:
+            return self._cq_msg('cli_cq_failed')
+        text = cq_text(user, ' '.join(self._words()))
+        if len(text) > CQ_MAX:
+            return self._cq_msg('cli_cq_long', CQ_MAX - len(cq_text(user, '')) - 2)
+        why, wait_s = CQ_THROTTLE.wait(call)
+        if why is not None:
+            logger.info(f'{self._logTag}CQ of {user} refused ({why}, {wait_s} s)')
+            return self._cq_msg('cli_cq_wait' if why == 'call' else 'cli_cq_busy', max(1, (wait_s + 59) // 60))
+        try:
+            sent = port.send_UI_frame(own_call=str(self._my_call_str), add_str=CQ_DEST,
+                                      text=text.encode('ascii', 'replace')) is not False
+        except Exception as ex:
+            logger.error(f'{self._logTag}CQ of {user}: {type(ex).__name__}')
+            sent = False
+        if not sent:
+            return self._cq_msg('cli_cq_failed')
+        CQ_THROTTLE.take(call)
+        logger.info(f'{self._logTag}CQ of {user} on port {getattr(port, "port_id", "?")}')
+        return self._cq_msg('cli_cq_sent', getattr(port, 'port_id', '?'))

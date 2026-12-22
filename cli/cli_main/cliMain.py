@@ -25,7 +25,7 @@ from cli.cli_main.login_profile import login_values
 from cli.StringVARS import replace_StringVARS
 from cli.cliStationIdent import get_station_id_obj
 from cfg.constant import STATION_ID_ENCODING_REV, VER, CFG_data_path, CFG_usertxt_path, CLI_TYP_SYSOP, CLI_TYP_BOX, \
-    CLI_TYP_NODE
+    CLI_TYP_NODE, COMP_OFFER_SW_IDS
 from cli.cli_commands.cli_cmd_infos import CliCmdInfos
 from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
@@ -878,12 +878,10 @@ class DefaultCLI(object):
         flag = txt_enc + didadit + comp + unknown       # order D, C, ? (cli_station_ident_login.md 2.1)
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
 
-    COMP_OFFER_SW_IDS = ('PoPT', 'PoPTNode', 'PoPT-Conv')    # never PoPTMCast (no QSO partner for COMP)
-
     def _comp_offer_ok(self) -> bool:
         """ 'C' only if this station may switch COMP on (UserDB comp_peer, else ft_cfg comp_allow_peer:
             conn_comp.station_allows); import here, fail closed: no 'C' on any error """
-        if self.sw_id not in self.COMP_OFFER_SW_IDS:
+        if self.sw_id not in COMP_OFFER_SW_IDS:         # one source with the reading side (cfg.constant)
             return False
         try:
             from ax25.ax25_comp import conn_comp     # offers_comp: DEV-FileTransfer 2f9ed1fc, else station_allows

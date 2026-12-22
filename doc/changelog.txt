@@ -13,6 +13,10 @@ Neu:
     In der BBS bleibt S das Senden einer Mail.
 - MH filtert jetzt wie bei TNN: MH MD2* zeigt nur Calls, die so anfangen, MH MD2ABC genau diesen Call.
   MH ... + zeigt die lange Liste (wie LMH). Die Zahlen für Port und Anzahl gelten wie bisher.
+- Node-CLI: neuer Befehl CQ [Text]. Er sendet einmal „CQ de <Call des Nutzers>: <Text>“ als UI-Frame an CQ,
+  auf dem Port, über den der Nutzer verbunden ist; Absender ist der Knoten-Call. Höchstens 79 einfache Zeichen,
+  ein CQ je Call in 5 Minuten, 6 je Stunde für den ganzen Knoten. Nur über eine direkte Funkverbindung, nie
+  für Telnet-Gäste ohne Login. Hilfe de/en.
 - Kennung {PoPT-...}: neues Flag C. PoPT kündigt damit an, dass es //COMP von dieser Station annimmt (nicht,
   wenn die Station in der User-DB auf comp_peer „aus“ steht oder COMP von außen global aus ist). Nie in der
   BBS-SID, nie vom MCast-Server. Die Kennung eines PoPT-Converse-Hosts ({PoPT-Conv-...}) wird jetzt richtig
