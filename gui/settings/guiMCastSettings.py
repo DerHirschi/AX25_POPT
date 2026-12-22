@@ -550,11 +550,10 @@ class MulticastSettings(ttk.Frame):
             self._tabControl.add(tab, text=port_lable_text)
 
     def reinit_MCastGui(self):
+        """ Members changed on the server (tab change, add/move/del member): refresh the member lists.
+            The fields keep what the sysop typed: before, every change of the channel tab reset them to the server
+            state, unsaved input was lost. """
         self._mcast_cfg: dict = self._mcast.get_mcast_cfgs()
-        self._init_to_var.set(str(self._mcast_cfg.get('mcast_member_init_timeout', 5)))
-        self._member_to_var.set(str(self._mcast_cfg.get('mcast_member_timeout', 60)))
-        self._notice_cd_var.set(str(self._mcast_cfg.get('mcast_welcome_cooldown', WELCOME_COOLDOWN_MIN)))
-        self._reg_new_user.set(bool(self._mcast_cfg.get('mcast_new_user_reg', True)))
         for ch_id, tab in self._tab_list.items():
             if hasattr(tab, 'set_ch_conf'):
                 tab.set_ch_conf(self._mcast_cfg.get('mcast_ch_conf', {}).get(ch_id, getNew_mcast_channel_cfg(ch_id)))
