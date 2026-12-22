@@ -6,12 +6,14 @@ the call, and with it the rights, stay those of the L2 call.
 Calls are free inventions (MD<n>xxx).
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from ax25.ax25_l3 import ax25Connection
 from ax25.ax25_l3.ax25Connection import AX25Conn
+from ax25.ax25_l3.fwd_connect import fwd_state
 from cli.cli_main.BaycomLogin import BaycomLogin
 
 ATTACKER = 'MD3EVL'
@@ -54,6 +56,7 @@ class TestConnectedToLine(unittest.TestCase):
 
     def test_outgoing_connection_follows_the_node(self):
         conn = make_conn(incoming=False, to_call='MD1NOX')           # we connected to a node ...
+        fwd_state(conn).note_tx(b'C MD2BBB\r', time.time())         # ... typed C (KOORDINATION>AX25-34)
         self.assertTrue(conn._set_dest_call_fm_data_inp(b'*** connected to DIGI:MD2BBB\r'))
         self.assertEqual((conn.to_call_str, conn._to_call_alias), ('MD2BBB', 'DIGI'))   # ... and on
         conn._set_user_db_ent.assert_called_once()

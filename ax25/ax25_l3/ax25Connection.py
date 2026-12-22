@@ -13,6 +13,7 @@ from datetime import datetime
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
+from ax25.ax25_l3.fwd_connect import fwd_state, is_end_answer, parse_answer, target_matches
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -595,6 +596,8 @@ class AX25Conn:
             logger.error(f"Incorrect Datatype: data({type(data)}) should be bytes or bytearray")
             return False
         self._link_holder_reset()
+        if not file_trans and not self.is_incoming_conn:
+            fwd_state(self).note_tx(data, time.time())     # a connect command to the node (fwd_connect)
         # Send via PRP CLI-ESC
         if use_prp:
             # Version Check & CLI-ESC enabled & is sendet compressed?
@@ -2990,13 +2993,19 @@ class AX25Conn:
         self._popt_handler.connection_manager.insert_new_connection_PH(new_conn=self, is_service=is_service)
 
     # ======= Interconnect Lookup
+    def expect_onward_connect(self, target: str):
+        """ a node command that connects onward without 'C' in it (a bare alias of a connect script): the node's
+            next 'connected to' line counts (fwd_connect, KOORDINATION>AX25-34). C/CONNECT lines are noted by
+            send_data itself. """
+        if not self.is_incoming_conn and target:
+            fwd_state(self).expect_target(target, time.time())
+
     def _set_dest_call_fm_data_inp(self, raw_data: b''):
         # Only on a connection WE built: a node reports the next hop with this line. On an incoming
         # connection the remote station writes it and would take over the call, the CLI rights, the
         # user DB entry and the SYS auto login of any other call (finding R17b).
         if self.is_incoming_conn:
             return False
-        # TODO AGAIN !!
         # a line split over two frames: only the unfinished tail of the last frame. Its complete lines were
         # looked at with that frame; taken again they gave a second logbook line, sound and live path (R34)
         last = bytes(self.rx_buf_last_data or b'')
@@ -3004,22 +3013,38 @@ class AX25Conn:
         if b'\r' not in data:
             return False
         data = data.split(b'\r')[:-1]
-        for line in data:
-            # tmp_raw = tmp_raw.replace(line + b'\r', b'')
-            if not any((line.lower().startswith(b'*** connected to '),
-                    line.lower().startswith(b'*** reconnected to '))):
+        # KOORDINATION>AX25-34: only an expected onward connect (our connect command before it) and a reconnect to
+        # an earlier hop; TNN and TheNet/BPQ formats (fwd_connect)
+        now = time.time()
+        fwd = fwd_state(self)
+        answers = [parse_answer(line) for line in data]
+        n_connected = sum(1 for a in answers if a is not None and not a[0])
+        uid = getattr(self, 'uid', '')
+        for line, answer in zip(data, answers):
+            if answer is None:
+                if fwd.expecting(now) is not None and is_end_answer(line):
+                    logger.debug(f"Conn {uid}: onward connect to {fwd.expect['target']} did not come off")
+                    fwd.expect = None
                 continue
-            tmp_line = line.decode('ASCII', 'ignore')
-            tmp_data = tmp_line.split(' to ')[-1]
-            # tmp_data = tmp_data.decode('ASCII', 'ignore')
-            # TODO Conn/reconn fnc
-            if ':' in tmp_data:
-                tmp_call = tmp_data.split(':')
-                self.to_call_str = tmp_call[1].replace(' ', '')
-                self._to_call_alias = tmp_call[0].replace(' ', '')
+            again, call, alias = answer
+            tmp_line = line.decode('ASCII', 'ignore').strip()
+            if again:
+                if fwd.back_to(call, alias) is None:
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} is no earlier hop of this link")
+                    continue
             else:
-                self.to_call_str = tmp_data.replace(' ', '')
-                self._to_call_alias = ''
+                expect = fwd.expecting(now)
+                if expect is None:
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, no connect command of ours before it")
+                    continue
+                expect['seen'] += 1
+                if not target_matches(expect['target'], call, alias) and (expect['seen'] > 1 or n_connected > 1):
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
+                    continue
+                fwd.hops.append((str(self.to_call_str), str(getattr(self, '_to_call_alias', '') or '')))
+                fwd.expect = None
+            self.to_call_str = call
+            self._to_call_alias = alias
             self.tx_byte_count  = 0
             self.rx_byte_count  = 0
             self.rx_buf_rawData = bytearray()
