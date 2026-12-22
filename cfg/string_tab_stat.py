@@ -62,6 +62,8 @@ _DE_EN = {
     'stat_area_overview': ('Übersicht', 'Overview'),
     # menu 'Data' of the statistics window (the shared key 'data' lacks CZ/PL/IT/RU/UA, Fehlerjagd 22.12.)
     'stat_menu_data': ('Daten', 'Data'),
+    'stat_export_done': ('CSV gespeichert: {}', 'CSV saved: {}'),
+    'stat_export_failed': ('CSV-Export fehlgeschlagen: {}', 'CSV export failed: {}'),
     'stat_area_ports': ('Ports', 'Ports'),
     'stat_not_available': ('nicht verfügbar', 'not available'),
     'stat_no_mh': ('keine MH-Daten', 'no MH data'),

@@ -25,6 +25,7 @@ LANG = 'gui.guiToplevelBase.POPT_CFG.get_guiCFG_language'
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
 class TestStatWindowFits(unittest.TestCase):
+    maxDiff = None
 
     @classmethod
     def setUpClass(cls):
