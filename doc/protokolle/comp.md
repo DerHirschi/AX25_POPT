@@ -22,7 +22,10 @@ strenge SP-Prüfung nicht besteht, gilt als Klartext. Bei eingeschalteter Kompre
 Eine Gegenstation darf die Kompression einschalten (Einstellung ab Werk an, je Station in der UserDB
 änderbar); ausschalten darf sie immer. Rechte ändert die Kompression nicht. Eine Station ohne COMP bekommt
 kein gepacktes Byte: SP schaltet nur ein, wenn die Gegenstation COMP angekündigt hat (oder der Nutzer es
-ausdrücklich will), TOP hält den Text zurück, bis `#HUF:1#` kommt.
+ausdrücklich will), TOP hält den Text zurück, bis `#HUF:1#` kommt. Auf diese Antwort wartet TOP beliebig
+lange (über einen Digi auch Minuten); nach 60 s gibt es nur einen Hinweis. Abbrechen kann der Nutzer mit
+`COMP OFF` oder durch Trennen; dann geht `#HUF:NO#` gepackt hinaus. Früher gab PoPT nach 60 s auf und sendete
+Klartext, den eine schon eingeschaltete Gegenstation als Huffman entpackte (falsche Daten, Testwache R41).
 PoPT füllt jedes Frame: Eine ganze Einheit (SP: ein Frame) bekommt so viel Klartext (bis 255 Bytes), wie gepackt
 in PACLEN passt; der Rest wartet als Klartext auf das nächste Frame. Eine Einheit läuft nie über die Frame-Grenze.
 Gewartet wird nie auf mehr Text. SP-Steuerzeilen bekommen ein CR davor, wenn der Text davor mitten in einer Zeile
@@ -125,8 +128,17 @@ PoPT sends the lines with a CR before and after (as in the TOP manual); the lead
 line. The lines may come split over frames.
 
 Our TX goes on with the answer, not with `#HUF:ON#`: until `#HUF:1#` comes the connection holds the user text
-back, so a peer without TOP never sees a packed byte. Without an answer for 60 s the switch is given up
-(`err`) and the held text goes out as it is.
+back, so a peer without TOP never sees a packed byte. PoPT waits for that answer however long it takes and
+never falls back to plain text on its own: over a digi the answer may take minutes, and a peer that switched
+on with our `#HUF:ON#` unpacks whatever comes, so plain text would arrive there as wrong data (Testwache, long
+run R41 204fffb3, TOP over the digi, seed 4: L2 delivered every frame once and in order, the receiver got 5086
+wrong bytes for 3000). LinKT never gives up either: its TX goes on with `#HUF:ON#`. After 60 s without an
+answer PoPT only tells the user once (state stays `ask`).
+
+The user gives the switch up with `COMP OFF` (or the disconnect). Then `#HUF:NO#` goes out **packed**: a peer
+that switched on (its `#HUF:1#` still on the way) unpacks it and goes off, a peer that stayed off (LinKT stays
+silent without permission) sees one short packed line. A `#HUF:1#` that comes without an open `#HUF:ON#` of
+ours is a late answer and is ignored. Then the held text goes out plain.
 
 **Both sides at the same moment** (rule of DEV-Koordination 2026-12-22, conditions B1–B4 of DEV-Plan-Protokoll;
 the clean-room description does not cover the case, so this is PoPT's own rule):
@@ -222,10 +234,10 @@ are left for later.
 | `state` in `snapshot()` | Meaning |
 |---|---|
 | `off` | nothing packed |
-| `ask` | TOP: our `#HUF:ON#` / `#HUF:OFF#` waits for the answer (60 s, then `err`); after ON the user text waits |
+| `ask` | TOP: our `#HUF:ON#` / `#HUF:OFF#` waits for the answer; after ON the user text waits (no time limit, after 60 s one notice; `COMP OFF` gives up) |
 | `on` | both directions packed |
 | `tx` / `rx` | TOP: one direction only (in TOP the key F3 switches only the send side, F4 only the receive side) |
-| `err` | the last switch failed; `error` says why (no answer, not allowed for this station, peer has not offered `//COMP`, no codec) |
+| `err` | the last switch failed; `error` says why (not allowed for this station, peer has not offered `//COMP`, no codec) |
 
 SP has one flag for both directions. A switch acts from the next frame on.
 

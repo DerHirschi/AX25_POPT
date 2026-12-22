@@ -134,8 +134,10 @@ class TestPeerWithoutComp(unittest.TestCase):
         a.send(b'Hallo MD2ABC\r')
         self.assertEqual(a.frames(128), [b'\r#HUF:ON#\r'])        # the text waits
         now[0] = 61.0
-        self.assertEqual(a.frames(128), [b'Hallo MD2ABC\r'])       # given up: as it is
+        self.assertEqual(a.frames(128), [])                         # still waiting (Testwache R41, TOP digi)
         self.assertTrue(any('no answer' in n for n in a.notes))
+        a.comp.stop()                                               # the user gives up
+        self.assertEqual(a.frames(128)[1:], [b'Hallo MD2ABC\r'])   # after the packed #HUF:NO#: as it is
 
 
 class TestTop(unittest.TestCase):
