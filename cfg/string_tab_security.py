@@ -419,6 +419,14 @@ _DE_EN = {
         'Reverse-Proxy-Eintrag {net} von {service} ist weit: Jede Adresse darin gilt als vertrauenswürdig.',
         'Reverse proxy entry {net} of {service} is wide: every address in it is trusted.',
     ),
+    'sec_hint_own_call_no_calls': (
+        'Die Warnung für eigene Rufzeichen ist an, aber kein eigenes Rufzeichen ist bekannt: Sie kann nie warnen.',
+        'The own call warning is on, but no own call is known: it can never warn.',
+    ),
+    'sec_hint_own_call_known_old': (
+        'Das bekannte Gerät {call} (Weg {path}) kam seit {days} Tagen nicht mehr. Noch nötig?',
+        'Known device {call} (path {path}) has not come for {days} days. Still needed?',
+    ),
     'sec_hint_protect_empty': (
         'Die Schutzliste ist leer: Partner und das eigene LAN können gesperrt werden.',
         'The protection list is empty: partners and the own LAN can be banned.',
@@ -1062,6 +1070,28 @@ _OTHER = {
         'Список защиты пуст: партнёров и свою LAN можно заблокировать.',
         'Список захисту порожній: партнерів і власну LAN можна заблокувати.',
         'La lista de protección está vacía: socios y la LAN propia pueden bloquearse.',
+    ),
+    'sec_hint_own_call_no_calls': (
+        'De waarschuwing voor eigen roepnamen staat aan, maar er is geen eigen roepnaam bekend: ze kan nooit waarschuwen.',
+        'L\'alerte pour les indicatifs propres est active, mais aucun indicatif propre n\'est connu : elle ne peut jamais alerter.',
+        'Varování pro vlastní značky je zapnuté, ale žádná vlastní značka není známa: nikdy nemůže varovat.',
+        'Ostrzeżenie dla własnych znaków jest włączone, ale żaden własny znak nie jest znany: nigdy nie ostrzeże.',
+        'O aviso de indicativos próprios está ligado, mas nenhum indicativo próprio é conhecido: nunca pode avisar.',
+        'L\'avviso per i nominativi propri è attivo, ma nessun nominativo proprio è noto: non può mai avvisare.',
+        'Предупреждение о своих позывных включено, но ни один свой позывной не известен: оно никогда не сработает.',
+        'Попередження про власні позивні увімкнене, але жоден власний позивний не відомий: воно ніколи не спрацює.',
+        'El aviso de indicativos propios está activo, pero no se conoce ningún indicativo propio: nunca puede avisar.',
+    ),
+    'sec_hint_own_call_known_old': (
+        'Bekend apparaat {call} (weg {path}) kwam al {days} dagen niet meer. Nog nodig?',
+        'L\'appareil connu {call} (chemin {path}) n\'est pas venu depuis {days} jours. Toujours utile ?',
+        'Známé zařízení {call} (cesta {path}) nepřišlo {days} dní. Stále potřeba?',
+        'Znane urządzenie {call} (droga {path}) nie pojawiło się od {days} dni. Nadal potrzebne?',
+        'O dispositivo conhecido {call} (caminho {path}) não aparece há {days} dias. Ainda é preciso?',
+        'Il dispositivo noto {call} (percorso {path}) non si vede da {days} giorni. Serve ancora?',
+        'Известное устройство {call} (путь {path}) не появлялось {days} дней. Ещё нужно?',
+        'Відомий пристрій {call} (шлях {path}) не з\'являвся {days} днів. Ще потрібен?',
+        'El dispositivo conocido {call} (camino {path}) no aparece desde hace {days} días. ¿Aún hace falta?',
     ),
     'sec_hint_old_permanent': (
         '{n} permanente blokkades zijn ouder dan {days} dagen. Nog nodig?',
