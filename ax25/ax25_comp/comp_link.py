@@ -415,12 +415,13 @@ class CompLink:
         return 'off'
 
     def snapshot(self) -> dict:
-        """ comp_snapshot() of berichte/COMP_ANALYSE.md: plain values, safe to read from the GUI thread """
+        """ comp_snapshot() of berichte/COMP_ANALYSE.md: plain values, safe to read from the GUI thread;
+            slow: TOP 'ask' waits longer than ASK_TIMEOUT for #HUF:1# (DEV-GUI shows '>60 s', R42) """
         raw = self.tx_raw + self.rx_raw
         comp = self.tx_comp + self.rx_comp
         saved = round(100 * (raw - comp) / raw) if raw else 0
         return {'state': self.state(), 'family': self.family, 'peer_can': self.peer_can, 'error': self.error,
-                'saved_pct': saved, 'tx_raw': self.tx_raw, 'tx_comp': self.tx_comp,
+                'slow': bool(self.slow and self.pending == 'on'), 'saved_pct': saved, 'tx_raw': self.tx_raw, 'tx_comp': self.tx_comp,
                 'rx_raw': self.rx_raw, 'rx_comp': self.rx_comp}
 
 
