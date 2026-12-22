@@ -2,24 +2,28 @@
 
 | | |
 |---|---|
-| Status | codec and switching built (feature/comp), not yet hooked into the connection |
+| Status | codec and switching built, not yet hooked into the connection – **not yet merged** (`feature/comp` 5054b283) |
+| Version | behaviour of SP 9.75 and TOP 1.70b – document 2026-12-22, code `feature/comp` 5054b283 (spec first in 6afc6045) |
 | Kind | foreign-compatible (SP, WinGT, LinKT, MCuT; TOP) |
 | Owner | DEV-FileTransfer |
 | Code | `ax25/ax25_comp/huff_comp.py` (codec), `ax25/ax25_comp/comp_link.py` (switching, state, monitor helpers) |
 | Layer | contents of AX.25 I frames (PID F0) of a connected link; for NET/ROM the L4 data |
-| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py` |
+| Tests | `tests/test_huff_comp.py` (all test vectors), `tests/test_comp_link.py`; DEV-Testwache: `tests/test_proto_comp.py` + `tests/comp_ref.py` (`feature/proto-tests` da6f3d38) |
 | Source | clean-room description `DEV-FileTransfer/berichte/COMP_REINRAUM.md` (2026-12-22) and the SP 9.75 / TOP 1.70b manuals (`AGENTS/spezifikationen/handbuecher_sp_stop_top/`); no foreign source text |
 
-**Kurzfassung (Deutsch):** Zwei alte Terminalprogramme komprimieren Text im QSO mit derselben festen
+## Kurzfassung (Deutsch)
+
+Zwei alte Terminalprogramme komprimieren Text im QSO mit derselben festen
 Huffman-Tabelle. SP (auch WinGT, LinKT, MCuT) packt jedes Info-Frame einzeln und schaltet mit der Zeile
 `//COMP 1` bzw. `//COMP 0`. TOP packt einen fortlaufenden Strom in Einheiten und schaltet mit `#HUF:ON#`,
 `#HUF:1#`, `#HUF:OFF#`, `#HUF:0#` und `#HUF:NO#`, Senden und Empfangen getrennt. Beide Formate sind
 untereinander nicht kompatibel. PoPT spricht beide, je Verbindung höchstens eines. Ein Frame, das die
 strenge SP-Prüfung nicht besteht, gilt als Klartext. Bei eingeschalteter Kompression ist PACLEN höchstens 255.
+Mit echten Gegenstellen ist noch nichts getestet, nur mit Testvektoren und dem Reinraum-Orakel.
 
 ## 1. Purpose
 
-Less airtime for typed text in a QSO. Gain is small for short lines and grows with longer text (about 20 %
+Less airtime for typed text in a QSO. The gain is small for short lines and grows with longer text (about 20 %
 for the test line in 5.1 S13). 8-bit data (umlauts) is usually sent unpacked. There is no check value;
 AX.25 delivers the frames of a connection complete and in order.
 
@@ -100,6 +104,11 @@ harm (other SP family programs may send one).
 PoPT sends the lines with a CR before and after (as in the TOP manual); the leading CR only makes an empty
 line. The lines may come split over frames.
 
+Both sides at the same moment: if both send `#HUF:ON#`, each side takes the ON of the other as the answer
+(RX on, no `#HUF:1#`). The same for `#HUF:OFF#` (both off, no `#HUF:0#`). The answer to our own request
+acts even when the station is not allowed to switch by request (section 6). Whether TOP itself handles this
+case the same way is **(open)** (section 11).
+
 ## 4. States
 
 | `state` in `snapshot()` | Meaning |
@@ -107,7 +116,7 @@ line. The lines may come split over frames.
 | `off` | nothing packed |
 | `ask` | TOP: our `#HUF:ON#` / `#HUF:OFF#` waits for the answer (60 s, then `err`) |
 | `on` | both directions packed |
-| `tx` / `rx` | TOP: one direction only (TOP F3/F4) |
+| `tx` / `rx` | TOP: one direction only (in TOP the key F3 switches only the send side, F4 only the receive side) |
 | `err` | the last switch failed; `error` says why (no answer, not allowed for this station, no codec) |
 
 SP has one flag for both directions. A switch acts from the next frame on.
@@ -120,27 +129,30 @@ SP has one flag for both directions. A switch acts from the next frame on.
 - Frames that give 0 characters (e.g. only the start of a TOP raw form) give empty text, not the raw bytes.
 - Decoders never raise, work is linear in the input, the bit buffer stays below 24 bits, the control line
   buffer at 33 bytes.
-- TOP loses step when bytes are lost; switching RX off and on resets the decoder.
+- TOP gets out of step when bytes are lost; switching RX off and on resets the decoder.
 
 ## 6. Security
 
 - Requests of the peer (`//COMP 1`, `//COMP ON/OFF`, `#HUF:ON/1/OFF/NO#`) act only when the station is
   allowed to switch (like remote commands); otherwise the request is noted (`peer_can`, `err`) and nothing
-  happens. Switching off by the peer and `#HUF:0#` always act.
+  happens. Switching off by the peer and `#HUF:0#` always act. The answer to our own request
+  (`#HUF:1#`, or the ON/OFF of the other side at the same moment, 3.2) acts without that permission.
 - The decoders get data from outside: no exception on any input, bounded work and memory.
 - Compression is no encryption and hides nothing.
 
-## 7. Versions and compatibility
+## 7. Versions
 
-- SP and TOP are not compatible with each other; per connection at most one of them.
 - TOP 1.70b changed its own protocol; older TOP versions are not compatible.
 - Offered in the SID: flag `C` (SP family). Flag `H` counts only with the SID name TOP (in FBB SIDs `H`
   means hierarchical addresses).
 
-## 8. Compatibility with FBB, TNN and BPQ
+## 8. Compatibility and tested peers
 
-None of them speaks `//COMP` or `#HUF#`; they forward the frames unchanged. FBB's own compression (B1/B2
-forward) is something else.
+- SP and TOP are not compatible with each other; per connection at most one of them.
+- FBB, TNN and BPQ: none of them speaks `//COMP` or `#HUF#`; they forward the frames unchanged. FBB's own
+  compression (B1/B2 forward) is something else.
+- Tested peers: **no real peer tested yet** (SP, WinGT, LinKT, MCuT, TOP); test vectors and the clean-room
+  oracle only.
 
 ## 9. Monitor
 
@@ -151,15 +163,29 @@ Display only; the raw frame stays in the monitor.
 - TOP: per direction of a connection (`TopMonitor`), from a plain `#HUF:ON#` / `#HUF:1#` of that sender up to
   `#HUF:OFF#` / `#HUF:0#` / `#HUF:NO#`; repeated I frames (same N(S)) are skipped.
 
-## 10. Open points (to be settled with recordings)
+## 10. Examples and test vectors
 
-1. Whether SP, WinGT or MCuT answer `//COMP 1` (LinKT does not). Harmless either way.
-2. Whether SP sends `//COMP 1` when it switches on by itself (`LEV=…C`).
-3. How original TOP cuts lines into units (CR inside, lines over 255 bytes). The decoder takes both.
-4. TOP behaviour with length byte 0 and frames that give 0 characters.
-
-## 11. Test vectors
-
-All vectors of the clean-room description are in `tests/test_huff_comp.py`: SP encoder S1–S15b, SP decoder
+All vectors of the clean-room description are in `tests/test_huff_comp.py` (DEV-Testwache checks them
+again against its own reference `tests/comp_ref.py`): SP encoder S1–S15b, SP decoder
 SD1–SD8, TOP encoder T1–T15b, TOP decoder TD1–TD4. Two of them were also checked by hand:
 SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
+
+## 11. References and open questions
+
+### 11.1 References
+
+- Code: `ax25/ax25_comp/huff_comp.py`, `ax25/ax25_comp/comp_link.py` (`feature/comp` 5054b283).
+- Clean-room description: `DEV-FileTransfer/berichte/COMP_REINRAUM.md` (2026-12-22, not in the repository).
+- SP 9.75 and TOP 1.70b manuals: `AGENTS/spezifikationen/handbuecher_sp_stop_top/` (not in the repository; not
+  reproduced here).
+- `bbs_forward.md` (SID and its flags `C`/`H`), `foreign_protocols_ax25.md` (PACLEN).
+
+### 11.2 Open questions (to be settled with recordings)
+
+1. **(open)** Whether SP, WinGT or MCuT answer `//COMP 1` (LinKT does not). Harmless either way.
+2. **(open)** Whether SP sends `//COMP 1` when it switches on by itself (`LEV=…C`, an option per station in
+   the SP greeting file that switches compression on automatically).
+3. **(open)** How original TOP cuts lines into units (CR inside, lines over 255 bytes). The decoder takes both.
+4. **(open)** TOP behaviour with length byte 0 and frames that give 0 characters.
+5. **(open)** Whether TOP itself handles switching at the same moment (both `#HUF:ON#` or both `#HUF:OFF#`) as
+   PoPT does (3.2).
