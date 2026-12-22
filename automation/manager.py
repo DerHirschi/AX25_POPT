@@ -91,6 +91,7 @@ class AutomationManager:
         self._port_down_said = {}       # rule id: time of the last 'not sent, port down' message
         self.port_down_msgs = 0         # how many were given (tests, statistics)
         self._msg_hold = {}             # (rule id, text): [time of the last message shown, suppressed since]
+        self._dx_ports = {}             # rule id: ports of the DX mode this rule started (and added since)
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
         self._follow.on_error = self._gpio_error     # L11: once per pin and error, to the user
@@ -493,8 +494,14 @@ class AutomationManager:
         by = f"rule:{rule['id']}"
         start = act.get('on', True)
         if event == 'on' and start:
+            running = bool(dx.active_ports())
             if not dx.start(act.get('ports') or None, by=by, max_min=act.get('max_min')):
                 self._skip(rule, 'DX mode not started (no radio port)')
+            elif str(dx.status().get('by') or '') == by:
+                # remember what this rule switched (a new mode starts the list new); ports someone else adds
+                # later are not the rule's to end
+                before = self._dx_ports.get(rule['id'], frozenset()) if running else frozenset()
+                self._dx_ports[rule['id']] = before | frozenset(dx.active_ports())
             return
         if event == 'off' and not (start and act.get('follow')):
             return
@@ -508,7 +515,18 @@ class AutomationManager:
                               LOG_TAG + f"rule {rule['id']!r}: DX mode left on (started by {owner})",
                               throttle=self._throttle)
             return
-        dx.stop(by=by, reason='rule')
+        started = self._dx_ports.get(owner[len('rule:'):])
+        added = set(dx.active_ports()) - set(started or ())
+        if started is not None and added:
+            # the sysop (hand, CLI, DX alarm) or another rule added ports to the mode of this rule: DxMode has no
+            # stop per port, so it stays on; the sysop decision wins (DX hunt R42, H1)
+            log_throttled(logger, logging.INFO, ('dx_keep_added', rule['id']),
+                          LOG_TAG + f"rule {rule['id']!r}: DX mode left on (port(s) "
+                                    f"{', '.join(map(str, sorted(added)))} added by someone else)",
+                          throttle=self._throttle)
+            return
+        if dx.stop(by=by, reason='rule'):
+            self._dx_ports.pop(owner[len('rule:'):], None)
 
     # ------------------------------------------------------------ radio (after the send brake)
     def _skip(self, rule, text) -> bool:
