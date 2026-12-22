@@ -1,10 +1,6 @@
 from cfg.constant import STATION_ID_SYSOP, STATION_ID_NODE, STATION_ID_BBS, STATION_ID_ENCODING, BBS_FEATURE_FLAGS, \
-    BBS_REVERS_FWD_CMD, STATION_ID_MCAST, STATION_ID_CONV, BBS_SID_NO_FLAGS
+    BBS_REVERS_FWD_CMD, STATION_ID_MCAST, STATION_ID_CONV, BBS_SID_NO_FLAGS, COMP_OFFER_SW_IDS
 from cfg.logger_config import logger
-
-# SW-IDs whose 'C' flag offers COMP (comp.md 7, PLAN-PROTOKOLL>CLI-5): exactly these PoPT names, never MCast
-COMP_OFFER_SW_IDS = ('PoPT', 'PoPTNode', 'PoPT-Conv')
-
 
 def split_ident(inner: str):
     """ '{...}' without the braces -> (sw-id, version, flags): flags are the last field, the version the one before,

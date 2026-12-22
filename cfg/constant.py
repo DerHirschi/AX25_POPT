@@ -124,6 +124,9 @@ STATION_ID_CONV = [     # converse servers: never get //N, //QTH, //SI ...
     'PoPT-Conv',        # read right since the name may hold a '-' (cliStationIdent.split_ident, R42)
 ]
 
+# station IDs {..} that send and whose 'C' flag counts: COMP offer (comp.md 7, PLAN-PROTOKOLL>CLI-5); never MCast
+COMP_OFFER_SW_IDS = ('PoPT', 'PoPTNode', 'PoPT-Conv')
+
 BBS_SID_NO_FLAGS = (    # BBS whose SID has no feature flags (no '$'): BBS without forward
     'WinSTOPBox',
 )
