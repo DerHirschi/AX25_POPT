@@ -19,7 +19,7 @@ from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
 from classes.CLbuffers import ListBuffer
 from fnc.ax25_fnc import reverse_uid, is_digipeated_pre_digi
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, AX25DeviceERROR, AX25DeviceFAIL, log_device_fail
-from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES
+from ax25.ax25_ports.port_limits import RX_WAIT_BYPASS_MODES, KISS_DEFAULTS
 from core.security import get_security
 from ax25.ax25_ports.dama_master import DamaMasterPortMixin
 from ax25.ax25_ports.dama_slave import DamaSlavePortMixin
@@ -224,13 +224,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         logger.debug(f"{log_ctx(self.port_id, self.portname)} parameter {self._port_cfg.get('parm_PortParm', None)}")
 
     def _port_profile(self) -> str:
-        """ 'type=KISSSER, kiss txd=35 pers=160 slot=30 tail=15 duplex=0, tnc_ch=1 master' """
+        """ 'type=KISSSER, kiss txd=30 pers=80 slot=40 tail=15 duplex=0, tnc_ch=1 master' """
         cfg = self._port_cfg
         text = f"type={self.port_typ}"
         if cfg.get('parm_kiss_is_on', True):
-            text += (f", kiss txd={cfg.get('parm_kiss_TXD', 35)} pers={cfg.get('parm_kiss_Pers', 160)}"
-                     f" slot={cfg.get('parm_kiss_Slot', 30)} tail={cfg.get('parm_kiss_Tail', 15)}"
-                     f" duplex={cfg.get('parm_kiss_F_Duplex', 0)}")
+            val = {key: cfg.get(key, default) for key, default in KISS_DEFAULTS.items()}
+            text += (f", kiss txd={val['parm_kiss_TXD']} pers={val['parm_kiss_Pers']}"
+                     f" slot={val['parm_kiss_Slot']} tail={val['parm_kiss_Tail']}"
+                     f" duplex={val['parm_kiss_F_Duplex']}")
         else:
             text += ", kiss off"
         if self.is_multi_ch_tnc():
@@ -918,9 +919,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         so the port block list (base call) and blocked stations (global block list, user DB) count
         here. True = handled: ignored, or a DM when reject (block state 2 or a blocked station). """
         call = ax25_frame.from_call.call
-        state = (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(call, 0)
+        state, entry = AX25Port._block_match(self, ax25_frame)
         if state in (1, 2):
-            self._report_call_blocked(ax25_frame, state)
+            AX25Port._report_block_hit(self, ax25_frame, state, entry)
         else:
             try:
                 from UserDB.rights_manager import is_blocked
@@ -984,7 +985,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if flag in ('SABM', 'SABME'):
             blocked = AX25Port._routing_call_blocked(self, ax25_frame, 'DIGI', reject=False)
         else:
-            if (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(ax25_frame.from_call.call, 0) in (1, 2):
+            if AX25Port._block_match(self, ax25_frame)[0] in (1, 2):
                 blocked = True
             else:
                 try:
@@ -1077,11 +1078,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if ax25_frame.to_call.call_str not in POPT_CFG.get_stationCalls_fm_port(self.port_id):
             alias_of = self._routing_alias_target(ax25_frame)
         if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id) or alias_of:
-            block_list  = POPT_CFG.get_block_list_by_id(self.port_id)
-            block_state = block_list.get(ax25_frame.from_call.call, 0)
+            block_state, entry = AX25Port._block_match(self, ax25_frame)
             gui = self._popt_handler.get_gui()
             if block_state in (1, 2):
-                self._report_call_blocked(ax25_frame, block_state)
+                AX25Port._report_block_hit(self, ax25_frame, block_state, entry)
             if block_state == 1:
                 LOG_BOOK.info(f"*** Connection ignored (Block List)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
                 if hasattr(gui, 'set_port_block_warning'):
@@ -1174,11 +1174,42 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         stat_cfg = POPT_CFG.get_stat_CFG_fm_call(call_str) or {}
         return stat_cfg.get('stat_parm_cli', '') == CLI_TYP_TNC
 
-    def _report_call_blocked(self, ax25_frame, block_state: int):
+    def _block_match(self, ax25_frame) -> tuple:
+        """ (state, entry) of the port's call block list: 0 = not blocked, 1 = ignore, 2 = reject; entry = the
+        exact base call or the pattern that blocks ('MD2*', '*-15'; R41 S6, sec.call_match). The exact entry is
+        read here first, as before, so it counts also without a running security system; patterns come from
+        the security (never an own call). A security without call_match or one that fails: exact entries only. """
+        call = ax25_frame.from_call.call
+        state = (POPT_CFG.get_block_list_by_id(self.port_id) or {}).get(call, 0)
+        if state in (1, 2):
+            return state, call
+        try:
+            match = getattr(get_security(), 'call_match', None)
+            if match is None:
+                return 0, ''
+            state, entry = match(int(self.port_id), ax25_frame.from_call.call_str)
+            state = int(state or 0)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('call_match', self.port_id),
+                          f"Port {self.port_id}: call block patterns not checked: {ex!r}")
+            return 0, ''
+        return (state, str(entry or '')) if state in (1, 2) else (0, '')
+
+    def _report_block_hit(self, ax25_frame, state: int, entry: str):
+        """ a pattern hit counts at its pattern entry (detail pattern=..., SECURITY>AX25-26) """
+        if '*' in entry or '?' in entry:
+            self._report_call_blocked(ax25_frame, state, pattern=entry)
+        else:
+            self._report_call_blocked(ax25_frame, state)
+
+    def _report_call_blocked(self, ax25_frame, block_state: int, pattern: str = ''):
         """ Call block list hit -> security statistics (core/security, PLAN_SECURITY 2.8) """
         axip_add = getattr(ax25_frame, 'axip_add', None) or ('', 0)
-        get_security().report('ax25', axip_add[0] if axip_add else '', 'call_blocked', port_id=self.port_id,
-                              call=ax25_frame.from_call.call, action='ignore' if block_state == 1 else 'reject')
+        detail = dict(port_id=self.port_id, call=ax25_frame.from_call.call,
+                      action='ignore' if block_state == 1 else 'reject')
+        if pattern:
+            detail['pattern'] = pattern
+        get_security().report('ax25', axip_add[0] if axip_add else '', 'call_blocked', **detail)
 
     ########################################################
     # DIGI

@@ -252,3 +252,19 @@ class TestRouteSchemaWidget(unittest.TestCase):
             row.sort()
             for left, right in zip(row, row[1:]):
                 self.assertLessEqual(left[2], right[0] + 1, (left, right))
+
+
+class TestTranslations(unittest.TestCase):
+    def test_message_window_in_all_languages(self):
+        """ GUI>APRS-20: aprs_mw_* in all 11 languages, placeholders as in EN """
+        import re
+        from cfg.string_tab_aprs import STR_TABLE_APRS
+        keys = [k for k in STR_TABLE_APRS if k.startswith('aprs_mw_')]
+        self.assertGreaterEqual(len(keys), 40)
+        for key in keys:
+            texts = STR_TABLE_APRS[key]
+            self.assertEqual(len(texts), 11, key)
+            self.assertTrue(all(texts), key)
+            marks = set(re.findall(r'\{\d\}', texts[1]))
+            self.assertTrue(all(set(re.findall(r'\{\d\}', t)) == marks for t in texts), key)
+        self.assertEqual(STR_TABLE_APRS['aprs_mw_send'][3], 'Envoyer')       # FR, not the EN fallback

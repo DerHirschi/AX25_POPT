@@ -167,6 +167,7 @@ def getNew_BBS_cfg():
         home_bbs        = [],           # Used by GUI (newMSG)
         bin_mode        = True,         # Binary Mails (compressed)
         enable_fwd      = True,         # False = PMS-Mode (No Forwarding)
+        fwd_paused      = False,        # quick switch FWD active (no new outgoing forward), not the PMS mode (R41)
         single_auto_conn= True,         # TODO: delete .. We have port_conn_limit Only one outgoing connection at a time
         auto_conn       = False,        # Allow Outgoing Connects
         # Path/Routing
@@ -316,7 +317,7 @@ def getNew_MH_cfg():
         'dx_alarm_perma_hist': {},
         'parm_new_call_alarm': False,
         'parm_distance_alarm': 50,
-        'parm_lastseen_alarm': 1,
+        'parm_lastseen_alarm': 30,          # 'back again' after 30 days (R41 S3, user question 9; was 1)
         'parm_alarm_ports': [],
         # retention (ax25MHList.MH_LIMITS): entries (call per port) over all ports, routes and
         # destinations per entry
@@ -325,6 +326,16 @@ def getNew_MH_cfg():
         'parm_mh_max_to_calls': 50,
         'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
         'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
+        # station alarm (R41 S3, doc/specs/station_alarm.txt; ranges = ax25MHList.ALARM_INT_RANGE = cfg/schema/mh.py)
+        'parm_rare_alarm': True,            # a station heard on few of the last days
+        'parm_rare_days': 2,                # ... on at most this many days (0..30)
+        'parm_rare_window': 30,             # ... of the last days with PoPT running (7..62)
+        'parm_unknown_alarm': False,        # a station not in the user DB
+        'alarm_white': [],                  # call patterns (core/call_pattern): always alarm
+        'alarm_black': [],                  # call patterns: never alarm
+        'parm_alarm_per_call_h': 6,         # the same station at most once in this many hours (0..168)
+        'parm_alarm_flood_h': 20,           # at most this many alarms per hour (1..1000)
+        'alarm_v2': False,                  # one-time takeover done (ax25MHList; runtime marker, not a setting)
         # '_short_MH': deque([], maxlen=40),
     }
 
@@ -577,6 +588,13 @@ def getNew_maniGUI_parm():
         gui_parm_stat_bar_top_pad       = 0,
         gui_parm_stat_bar_bottom_size   = 9,
         gui_parm_stat_bar_bottom_pad    = 0,
+        #################
+        # Main window (DEV-GUI, GUI>CONFIG-20): font of the text windows ('' = the first Unicode monospace font
+        # found), extended upper status bar with protocol details (setting, GUI>CONFIG-23), the details open
+        # (window state, saved on close)
+        gui_parm_text_font          = '',
+        gui_parm_ax25_details       = True,
+        gui_parm_ax25_details_open  = False,
     )
 
 

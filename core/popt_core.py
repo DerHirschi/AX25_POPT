@@ -714,6 +714,13 @@ class PoPTCore(object):
 
     @property
     def get_MH(self):
+        """ The MH list as a PROPERTY (no call: popt_core.get_MH). Old name, kept for its many callers;
+            new code uses get_mh(). gui/guiMain has get_MH() as a METHOD - mixing the two up made several
+            MH lookups fail quietly (R41, tests/test_core_get_mh_usage.py) """
+        return self._mh
+
+    def get_mh(self):
+        """ The MH list (ax25MHList.MH). The one form for new code, as get_mh() on PoPTCore and guiMain """
         return self._mh
 
     def get_stat_timer(self):

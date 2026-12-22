@@ -32,6 +32,7 @@ GROUPS = {
     'bbs.web': ('BBS: Web', 'BBS: Web'),
     'bbs.guest': ('BBS: Gäste', 'BBS: Guests'),
     'bbs.balance': ('BBS: PN-Verteilung', 'BBS: Mail balancing'),
+    'bbs.fwd': ('BBS: Forward', 'BBS: Forward'),
 }
 
 _OWNER = 'DEV-BBS'
@@ -112,6 +113,14 @@ _ALL = [
        "mit '[unverified]' vor dem Betreff. Sonst kann ein Gast nichts senden. Ab Werk aus.",
        'A Telnet guest without login may write a personal message to the sysop of this box, local only, with '
        "'[unverified]' before the subject. Otherwise a guest cannot send anything. Off by default."),
+      'bool', owner=_OWNER),
+    # quick switch 'FWD active' (bbs_main.set_fwd_enabled, user decision 22.12.): not the PMS mode (enable_fwd);
+    # off by default, local only (never taken from an import, DEV-Config)
+    P('bbs_main.fwd_paused', 'bbs.fwd', ('Forward pausiert', 'Forward paused'),
+      ('Schnellschalter FWD aktiv: Es startet kein neuer ausgehender Forward, laufende Sitzungen enden sauber. '
+       'Partner, die anrufen, werden weiter bedient. Nicht der PMS-Betrieb. Ab Werk aus.',
+       'Quick switch FWD active: no new outgoing forward starts, running sessions end cleanly. Partners that '
+       'call are still served. Not the PMS mode. Off by default.'),
       'bool', owner=_OWNER),
     # PN balancing (PRIO 58d stage 2, bbs_main._get_fwd_bbs_pn): off by default, never switched on by an import
     P('bbs_main.fwd_bbs_cfg.*.fwd_balance_pn', 'bbs.balance',

@@ -221,7 +221,7 @@ class TelnetAuthenticator:
             node = node_station()
         if own_calls.own_call(call, node):
             return 'reserved'
-        if self._call_block_state is not None and self._call_block_state(call.split('-')[0]):
+        if self._call_block_state is not None and self._call_block_state(call):    # with SSID: patterns like '*-15'
             return 'call_blocked'
         entry = self._entry(call)
         if entry is _DB_ERROR:

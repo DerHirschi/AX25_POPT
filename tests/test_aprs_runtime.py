@@ -4,6 +4,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 Main_CFG tests run in an empty temporary working directory (cfg_tmpdir); the APRS core tests use
 the in-memory store of the fakes (never written).
 """
+import gc
 import os
 import pickle
 import threading
@@ -163,6 +164,9 @@ class TestCoreUsesStore(_CoreBase):
             except Exception as ex:     # pragma: no cover - the failure case
                 errors.append(ex)
         threads = [threading.Thread(target=rx), threading.Thread(target=writer)]
+        # Tk objects left by earlier GUI tests must die here, in the main thread: collected in a worker
+        # thread they abort the whole run (Tcl_AsyncDelete, rc 134 on vps in R41)
+        gc.collect()
         for t in threads:
             t.start()
         for t in threads:

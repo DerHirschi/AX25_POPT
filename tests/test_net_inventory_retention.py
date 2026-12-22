@@ -21,6 +21,11 @@ def utc_day(ts):
 
 class CutoffTest(unittest.TestCase):
 
+    def setUp(self):        # one epoch per table, as before feature/db 8aa19f28; split tests patch their own
+        patcher = mock.patch.object(ret, '_db_split', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_defaults_give_all_tables(self):
         cut = ret.purge_cutoffs({}, NOW)
         self.assertEqual(set(cut), set(ret.TABLE_KEYS) & set(db_net_inventory._PURGE_COL))
@@ -41,9 +46,9 @@ class CutoffTest(unittest.TestCase):
 
     def test_small_values_count_as_minimum(self):
         for days in (1, 6, 7):
-            self.assertEqual(ret.purge_cutoffs({'keep_seen_day_d': days}, NOW)['net_seen_day'],
+            self.assertEqual(ret.purge_cutoffs({'keep_event_d': days}, NOW)['net_event'],
                              NOW - ret.MIN_KEEP_D * DAY)
-        self.assertEqual(ret.purge_cutoffs({'keep_seen_day_d': 8}, NOW)['net_seen_day'], NOW - 8 * DAY)
+        self.assertEqual(ret.purge_cutoffs({'keep_event_d': 8}, NOW)['net_event'], NOW - 8 * DAY)
 
     def test_bad_values_fall_back_to_default(self):
         for bad in ('30', None, True, 2.5):
@@ -51,6 +56,29 @@ class CutoffTest(unittest.TestCase):
         self.assertNotIn('net_event', ret.purge_cutoffs({'keep_event_d': -5}, NOW))   # clamped to 0: the safe side
         self.assertEqual(normalize_net_inventory_cfg({'keep_event_d': 99999})['keep_event_d'], 3650)
         self.assertEqual(ret.purge_cutoffs(None, NOW), ret.purge_cutoffs({}, NOW))
+
+    def test_split_without_db_support_takes_the_longer(self):
+        with mock.patch.object(ret, '_db_split', return_value=None):
+            cut = ret.purge_cutoffs({}, NOW)
+            self.assertEqual(cut['net_seen_day'], NOW - 90 * DAY)        # AIS 30 / rest 90 -> 90
+            self.assertEqual(cut['net_pos_hist'], NOW - 365 * DAY)
+            self.assertNotIn('net_seen_day', ret.purge_cutoffs({'keep_seen_ais_d': 0}, NOW))   # never: keep all
+            self.assertEqual(ret.purge_cutoffs({'keep_seen_ais_d': 200}, NOW)['net_seen_day'], NOW - 200 * DAY)
+
+    def test_split_with_db_support(self):
+        with mock.patch.object(ret, '_db_split', return_value={'net_seen_day': 'src', 'net_pos_hist': 'mobile'}):
+            cut = ret.purge_cutoffs({}, NOW)
+            self.assertEqual(cut['net_seen_day'], {'AIS': NOW - 30 * DAY, '*': NOW - 90 * DAY})
+            self.assertEqual(cut['net_pos_hist'], {'mobile': NOW - 30 * DAY, '*': NOW - 365 * DAY})
+            cut = ret.purge_cutoffs({'keep_seen_ais_d': 0, 'keep_pos_hist_d': 0}, NOW)
+            self.assertEqual(cut['net_seen_day'], {'AIS': 0, '*': NOW - 90 * DAY})       # 0: keeps AIS
+            self.assertEqual(cut['net_pos_hist'], {'mobile': NOW - 30 * DAY, '*': 0})
+            never = ret.purge_cutoffs({'keep_seen_ais_d': 0, 'keep_seen_day_d': 0}, NOW)
+            self.assertNotIn('net_seen_day', never)
+        with mock.patch.object(ret, '_db_split', return_value={'net_seen_day': 'src'}):      # only one of both
+            cut = ret.purge_cutoffs({}, NOW)
+            self.assertIsInstance(cut['net_seen_day'], dict)
+            self.assertEqual(cut['net_pos_hist'], NOW - 365 * DAY)
 
     def test_bad_now_gives_nothing(self):
         for bad in (None, 0, -1, True, '1798000000'):
@@ -70,6 +98,14 @@ class CutoffTest(unittest.TestCase):
         self.assertEqual(cut['net_node_profile'], cut['net_station'])
 
 
+class DetectTest(unittest.TestCase):
+
+    def test_db_split_detection(self):
+        self.assertEqual(ret._db_split(), getattr(db_net_inventory, '_PURGE_SPLIT', None))
+        with mock.patch.object(db_net_inventory, '_PURGE_SPLIT', {'net_seen_day': 'src'}, create=True):
+            self.assertEqual(ret._db_split(), {'net_seen_day': 'src'})
+
+
 class PurgeKeepsInsideTest(unittest.TestCase):
     """ End to end with the DB method of DEV-DB: a row at the border of the retention stays, one day older goes. """
 
@@ -77,6 +113,9 @@ class PurgeKeepsInsideTest(unittest.TestCase):
         import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
         from db_fixtures import make_memory_db
         self.db = make_memory_db(with_data=False)
+        patcher = mock.patch.object(ret, '_db_split', return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _fill(self, cut):
         db = self.db
@@ -127,6 +166,38 @@ class PurgeKeepsInsideTest(unittest.TestCase):
         never = ret.purge_cutoffs({k: 0 for k in ret.TABLE_KEYS.values()}, NOW)
         self.assertEqual(self.db.net_inventory_purge(never, pause=0), {})
         self.assertEqual(self._calls('net_event'), ['MD1IN', 'MD1OUT'])
+
+
+class SplitPurgeTest(unittest.TestCase):
+    """ Dict form end to end, only with DEV-DB's split purge (feature/db 8aa19f28, _PURGE_SPLIT) """
+
+    def setUp(self):
+        import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+        from db_fixtures import make_memory_db
+        if not isinstance(getattr(db_net_inventory, '_PURGE_SPLIT', None), dict):
+            self.skipTest('DB without the split purge (DEV-DB 8aa19f28 not merged yet)')
+        self.db = make_memory_db(with_data=False)
+
+    def test_ais_and_mobile_go_earlier(self):
+        cut = ret.purge_cutoffs({}, NOW)
+        self.assertIsInstance(cut['net_seen_day'], dict)
+        c_ais, c_all = cut['net_seen_day']['AIS'], cut['net_seen_day']['*']
+        rows = []
+        for src, ts, call in (('AIS', c_ais, 'MD1AIN'), ('AIS', c_ais - DAY, 'MD1AOUT'),
+                              ('MH', c_ais - DAY, 'MD1MIN'), ('MH', c_all - DAY, 'MD1MOUT')):
+            rows.append(dict(day=utc_day(ts), callsign=call, src=src, port_id=1, n=1, first_ts=ts, last_ts=ts))
+        self.db.net_seen_day_add(rows)
+        m_cut, f_cut = cut['net_pos_hist']['mobile'], cut['net_pos_hist']['*']
+        self.db.net_pos_hist_add([
+            dict(callsign='MD2MIN', ts=m_cut, lat=50.0, lon=8.0, src='ARF', accepted=1, mobile=1),
+            dict(callsign='MD2MOUT', ts=m_cut - 1, lat=50.0, lon=8.0, src='ARF', accepted=1, mobile=1),
+            dict(callsign='MD2FIN', ts=m_cut - 1, lat=50.0, lon=8.0, src='ARF', accepted=1, mobile=0),
+            dict(callsign='MD2FOUT', ts=f_cut - 1, lat=50.0, lon=8.0, src='ARF', accepted=1, mobile=0)])
+        self.db.net_inventory_purge({t: cut[t] for t in ('net_seen_day', 'net_pos_hist')}, pause=0)
+        self.assertEqual(sorted(r[0] for r in self.db._run("SELECT callsign FROM net_seen_day;")),
+                         ['MD1AIN', 'MD1MIN'])
+        self.assertEqual(sorted(r[0] for r in self.db._run("SELECT callsign FROM net_pos_hist;")),
+                         ['MD2FIN', 'MD2MIN'])
 
 
 if __name__ == '__main__':

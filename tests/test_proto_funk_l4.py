@@ -1,0 +1,311 @@
+"""Protocol tests on air over NET/ROM layer 4 (channel model funk_cb_2212, order of DEV-Koordination 22.12., group 2).
+
+Two real RoutingEngines are neighbours over the layer 2 link of tests/funk_sim.FunkSim (half duplex, CSMA,
+collisions, foreign traffic of the capture); the circuit ends are real NetRomL4Session objects with their file
+transfer and BBS forward paths (tests/funk_l4.py). Checked: the data arrives complete and unchanged, the circuit
+does not fail, disconnecting after the work loses nothing (FBB: the FQ before the DISREQ must arrive, live finding
+of 22.12.: FQ lost when the forward ended over L4), key figures.
+
+Clean channel = no foreign traffic, no noise, the peer answers at once: what remains is 1200 Bd half duplex.
+Seeded. POPT_FUNK_LANG=1: more seeds and variants (suite.sh on ws/ws2). Calls MD<n>xxx, invented.
+"""
+import os
+import random
+import shutil
+import tempfile
+import unittest
+from unittest import mock
+
+from tests.funk_sim import FunkSim, CALL_A, CALL_B
+from tests.funk_l4 import FunkL4
+
+LANG = os.environ.get('POPT_FUNK_LANG', '') not in ('', '0')
+SEEDS = list(range(1, 9)) if LANG else [1, 2]
+CLEAN = dict(fremd=None, rauschen=0.0, peer='popt')
+ON_AIR = [dict(hoeren='alle', fremd='zeitplan', peer='popt'), dict(hoeren='versteckt', fremd='zeitplan', peer='popt')]
+if LANG:
+    ON_AIR += [dict(hoeren='alle', fremd='poisson', peer='popt'), dict(hoeren='alle', fremd='zeitplan', peer='winbox')]
+WORK_MAX_S = 2 * 3600.0
+END_MAX_S = 900.0
+USER_A = 'MD1AAA-1'             # A's operator call on the circuit
+
+_RUNS = {}
+
+
+def _desc(kw):
+    return ' '.join(f'{k}={v}' for k, v in sorted(kw.items()))
+
+
+def _text(n, seed):
+    r = random.Random(seed)
+    words = [b'CQ', b'Packet', b'Radio', b'Mailbox', b'Hallo', b'73', b'de', b'MD3ABC', b'Node', b'Digi']
+    out = bytearray()
+    i = 0
+    while len(out) < n:
+        out += r.choice(words) + (b'\r' if i % 9 == 8 else b' ')
+        i += 1
+    return bytes(out[:n])
+
+
+class _Result:
+    def __init__(self, key):
+        self.key = key
+        self.ok = {}
+        self.figures = {}
+
+    def check(self, name, cond, detail=''):
+        self.ok[name] = (bool(cond), detail)
+
+    def bad(self):
+        return {k: d for k, (ok, d) in self.ok.items() if not ok}
+
+
+class _Run:
+    """ FunkSim + FunkL4, circuit up; figures at the end """
+
+    def __init__(self, seed, **kw):
+        self.s = FunkSim(seed=seed, **kw)
+        self.l4 = FunkL4(self.s)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self.l4.close()
+        self.s.close()
+        return False
+
+    def open(self, res):
+        res.check('link', self.l4.up(), 'L2 link / node not learned')
+        a, b = self.l4.connect()
+        res.check('circuit', a is not None, 'no circuit')
+        return a, b
+
+    def figures(self, res, a, payload, t0):
+        cir_stats = dict(self._stats.get('a', {}))
+        f = self.s.figures(payload, t0)
+        f.update(l4_wiederholungen=cir_stats.get('retries', 0), l4_bytes=cir_stats.get('tx_bytes', 0),
+                 l2_l3_warteschlange_max=self.maxq, link_reset=len(self.l4.link_resets),
+                 circuit_ende=sorted(self.l4.ends.values()))
+        res.figures = f
+
+    _stats = {}
+    maxq = 0
+
+    def watch(self, a):
+        """ called every step: the deepest L2 queue of L3 frames, the last circuit stats of A """
+        self.maxq = max(self.maxq, len(self.s.a.conn._tx_buf_l3))
+        if a.circuit is not None:
+            self._stats = dict(self._stats, a=dict(a.circuit.stats))
+
+    def circuit_ok(self, sess):
+        return sess.circuit is not None and sess.circuit.state == 2
+
+
+def run_text(kw, seed, n=3000):
+    key = ('text', _desc(kw), seed, n)
+    if key in _RUNS:
+        return _RUNS[key]
+    res = _Result(key)
+    data = _text(n, seed)
+    with _Run(seed, **kw) as r:
+        a, b = r.open(res)
+        if a is not None:
+            t0 = r.s.clock.now
+            a.send_data(data)
+
+            def cond():
+                r.watch(a)
+                return bytes(r.l4.rx[b.uid]) == data or not r.circuit_ok(a)
+            r.l4.run_until(cond, WORK_MAX_S)
+            res.check('daten', bytes(r.l4.rx[b.uid]) == data, f'{len(r.l4.rx[b.uid])}/{n}')
+            res.check('circuit_bleibt', r.circuit_ok(a), f'circuit ended: {getattr(a, "_disconnected", None)}')
+            a.conn_disco()
+            ended = r.l4.run_until(lambda: a.circuit is None and b.circuit is None, END_MAX_S)
+            res.check('ende', ended, f'A {a.circuit}, B {b.circuit}')
+            r.figures(res, a, n, t0)
+    _RUNS[key] = res
+    return res
+
+
+def run_ft(proto, kw, seed, n=2500):
+    key = ('ft', proto, _desc(kw), seed, n)
+    if key in _RUNS:
+        return _RUNS[key]
+    res = _Result(key)
+    from tests.ft_loopback import ft_env
+    from ax25.ax25_ft.ax25FileTransfer import FileTransport
+    tmp = tempfile.mkdtemp(prefix='funk_l4_ft_')
+    try:
+        dl = os.path.join(tmp, 'dl')
+        os.makedirs(dl)
+        data = bytes(random.Random(seed + 5).randrange(256) for _ in range(n))
+        path = os.path.join(tmp, 'funk.bin')
+        with open(path, 'wb') as f:
+            f.write(data)
+
+        def got():
+            out = []
+            for base, _d, names in os.walk(dl):
+                out += [os.path.join(base, x) for x in names]
+            return out
+
+        def arrived():
+            g = got()
+            if len(g) != 1:
+                return False
+            with open(g[0], 'rb') as f:
+                return f.read() == data
+
+        with ft_env(dl), _Run(seed, **kw) as r:
+            a, b = r.open(res)
+            if a is not None:
+                t0 = r.s.clock.now
+                ft = FileTransport(filename=path, protocol=proto, connection=a, tx_wait=0, direction='TX')
+                ft.ft_init()
+                a.ft_queue.append(ft)
+
+                def cond():
+                    r.watch(a)
+                    return arrived() or not r.circuit_ok(a) or (
+                        r.s.clock.now > t0 + 30 and a.ft_obj is None and not a.ft_queue and b.ft_obj is None)
+                r.l4.run_until(cond, WORK_MAX_S)
+                res.check('daten', arrived(), f'files {[(os.path.basename(x), os.path.getsize(x)) for x in got()]}')
+                res.check('circuit_bleibt', r.circuit_ok(a))
+                r.figures(res, a, n, t0)
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+    _RUNS[key] = res
+    return res
+
+
+def run_fwd(kw, seed, mails_a=3, mails_b=2):
+    """ FBB forward over the circuit with the real BBSConnection on both sessions; the end: FF, FQ, DISREQ """
+    key = ('fwd', _desc(kw), seed, mails_a, mails_b)
+    if key in _RUNS:
+        return _RUNS[key]
+    res = _Result(key)
+    from bbs.bbs_fwd_connection import BBSConnection
+    from tests.test_bbs_fwd_w0rli_flow import Box
+    ma = [('P', 'MD3USR', 'MD2BBB.#TEST.DEU.EU', 'MD4ABC', f'{i + 1}{seed:02d}_MD1AAA') for i in range(mails_a)]
+    mb = [('P', 'MD4ABC', 'MD1AAA.#TEST.DEU.EU', 'MD3USR', f'{i + 51}{seed:02d}_MD2BBB') for i in range(mails_b)]
+    box_a, box_b = Box(CALL_B, mails=ma), Box(USER_A, mails=mb)
+    with mock.patch('bbs.bbs_fwd_connection.POPT_CFG.get_BBS_cfg', return_value={'enable_fwd': True}), \
+            _Run(seed, **kw) as r:
+        fwd = {}
+        tx = {'a': bytearray(), 'b': bytearray()}
+
+        def record(sess, side):
+            orig = sess.send_data
+
+            def send(data, *a, **k):
+                tx[side] += bytes(data)
+                return orig(data, *a, **k)
+            sess.send_data = send
+
+        def b_made(sess):
+            record(sess, 'b')
+            sess.send_data(f'{box_b.sid()}\rWelcome\rMD2BBB>\r'.encode())
+            fwd['b'] = BBSConnection(box_b.bbs, sess, tx=False)
+            sess.bbs_connection = fwd['b']
+
+        r.l4.on_incoming = b_made
+        a, b = r.open(res)
+        if a is not None:
+            record(a, 'a')
+            t0 = r.s.clock.now
+            fwd['a'] = BBSConnection(box_a.bbs, a, tx=True)
+            a.bbs_connection = fwd['a']
+
+            def cond():
+                r.watch(a)
+                return a.circuit is None and b.circuit is None
+            ended = r.l4.run_until(cond, WORK_MAX_S)
+            res.check('ende', ended, f'A circuit {a.circuit}, B circuit {b.circuit}')
+            stored_b = sorted(m['bid'] for m in box_b.stored)
+            stored_a = sorted(m['bid'] for m in box_a.stored)
+            res.check('daten', stored_b == sorted(m[4] for m in ma) and stored_a == sorted(m[4] for m in mb),
+                      f'B stored {stored_b}, A stored {stored_a}')
+            res.check('acks', len(box_a.acks) == mails_a and len(box_b.acks) == mails_b
+                      and set(box_a.acks.values()) | set(box_b.acks.values()) <= {'S+'},
+                      f'A {box_a.acks}, B {box_b.acks}')
+            fq_from = [side for side in ('a', 'b') if b'FQ' in bytes(tx[side])]
+            fq_rx = [side for side, sess in (('a', a), ('b', b)) if b'FQ' in bytes(r.l4.rx[sess.uid])]
+            res.check('fq', fq_from and fq_rx and fq_rx != fq_from, f'FQ sent by {fq_from}, received by {fq_rx}')
+            r.figures(res, a, len(tx['a']) + len(tx['b']), t0)
+    _RUNS[key] = res
+    return res
+
+
+class _Base(unittest.TestCase):
+    def assertRun(self, res):
+        self.assertEqual(res.bad(), {}, f'{res.key} {res.figures}')
+
+
+class TestL4CleanChannel(_Base):
+    """ 1200 Bd half duplex without foreign traffic and loss """
+
+    def test_short_text_arrives(self):
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_text(CLEAN, seed, n=500))
+
+    def test_text_arrives(self):
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_text(CLEAN, seed))
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): L4 T1 runs while the frames wait in the L2 queue
+    def test_no_l4_repetition_on_a_clean_channel(self):
+        """ nothing is lost on this channel, so no L4 frame has to be sent twice. Today: the L4 retransmission
+            timer (33 s with the initial SRTT) runs from the hand-over to the link, while the frames wait in the
+            L2 queue of the link; the repetitions queue up behind (up to 25 L3 frames), the link carries the data
+            2 to 3 times. """
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                res = run_text(CLEAN, seed)
+                self.assertEqual(res.figures.get('l4_wiederholungen'), 0, res.figures)
+
+    def test_text_with_maxframe_7(self):
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_text(dict(CLEAN, maxframe=7), seed))
+
+    def test_fbb_forward_fq_before_disc(self):
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_fwd(CLEAN, seed))
+
+    def test_file_transfer(self):
+        for proto in ('AutoBin', 'Yapp'):
+            for seed in SEEDS:
+                with self.subTest(proto=proto, seed=seed):
+                    self.assertRun(run_ft(proto, CLEAN, seed))
+
+
+class TestL4OnAir(_Base):
+    """ the channel of the capture: foreign traffic, collisions, half duplex, hidden stations """
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): the circuit fails (L4 repetitions flood the link)
+    def test_text_arrives(self):
+        for kw in ON_AIR:
+            for seed in SEEDS:
+                with self.subTest(_desc(kw), seed=seed):
+                    self.assertRun(run_text(kw, seed))
+
+    def test_file_transfer(self):
+        for proto in ('AutoBin', 'Yapp'):
+            for kw in ON_AIR:
+                for seed in SEEDS:
+                    with self.subTest(_desc(kw), proto=proto, seed=seed):
+                        self.assertRun(run_ft(proto, kw, seed))
+
+    def test_fbb_forward_fq_before_disc(self):
+        for kw in ON_AIR:
+            for seed in SEEDS:
+                with self.subTest(_desc(kw), seed=seed):
+                    self.assertRun(run_fwd(kw, seed))
+
+
+if __name__ == '__main__':
+    unittest.main()

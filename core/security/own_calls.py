@@ -232,6 +232,14 @@ class OwnCallGuard:
         self._bases = frozenset(base for base, _ssid in exact)
         return len(exact)
 
+    def own_calls_now(self, max_age: float = 60.0) -> list:
+        """ The own calls ('MD1ABC-3'), read again when older than max_age (the guard may be off: the call block
+            list patterns need them anyway, R41 S6). A failing provider is skipped, see refresh(). """
+        now = self._clock()
+        if self._refreshed is None or not 0 <= now - self._refreshed < max_age:
+            self.refresh(now)
+        return [call_str(base, ssid) for base, ssid in self._exact]
+
     def tick(self, now):
         if self.on and (self._refreshed is None or now - self._refreshed >= REFRESH_SEC):
             self.refresh(now)

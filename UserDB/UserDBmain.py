@@ -38,7 +38,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
-    'sys_profile', 'sys_profile_seen', 'game_invite',
+    'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
     'meta', 'rev',
 ))
 
@@ -150,6 +150,9 @@ class Client(object):
     #                                                         decides login, password type or rights, SECURITY)
     # PRIO 79 game lobby: invitations wanted? Only the user turns it on (GAME OPTIN), the sysop may only turn it off
     game_invite                         = 'off'             # off | online | pn (on the entry of the base call)
+    # COMP (DEV-FileTransfer ax25_comp/conn_comp.allow_peer): may this station switch COMP on? '' = global
+    # setting ft_cfg comp_allow_peer, 'on' / 'off' override it for this station; any other value counts as ''
+    comp_peer                           = ''
     # A3 S0 model v2 (UserDB/userdb_meta.py): source and time per public field, local change number
     meta                                = {}                # {key: [ts, src, origin, hops, crc]}
     rev                                 = 0
@@ -219,6 +222,7 @@ class UserDB:
             'sys_profile',
             'sys_profile_seen',
             'game_invite',
+            'comp_peer',
             'meta',
             'rev',
             'rights',

@@ -1,12 +1,16 @@
 """
 GUI texts of the station settings tab "Text variants" (PRIO 52 P52-4, DEV-CLI), merged into
-cfg/string_tab.STR_TABLE. Prefix stx_.
+cfg/string_tab.STR_TABLE. Prefix stx_; a few CLI answers of DEV-CLI with prefix cli_ (R41).
 Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
 DE/EN written by hand; the other nine languages were translated by an AI agent and keep the
 placeholders ({}) and the technical terms (C-Text, TNN, HH:MM). A key missing in _TR falls back to English.
 """
 
 _DE_EN = {
+    # R41 3a: C with a digi twice in the path (DEV-AX25 refuses it)
+    'cli_dup_digi': ('Pfad abgelehnt: Digi {} steht doppelt im Weg.', 'Path refused: digi {} is in the path twice.'),
+    'cli_dup_digi_any': ('Pfad abgelehnt: Ein Digi steht doppelt im Weg.',
+                         'Path refused: a digi is in the path twice.'),
     'stx_tab': ('Textvarianten', 'Text variants'),
     'stx_prompt': ('Prompt:', 'Prompt:'),
     'stx_unknown_tab': ('Unbekannter Befehl', 'Unknown command'),
@@ -82,6 +86,24 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR = {
+    'cli_dup_digi': ('Pad geweigerd: digi {} staat twee keer in het pad.',
+                     'Chemin refusé : le digi {} figure deux fois dans le chemin.',
+                     'Cesta odmítnuta: digi {} je v cestě dvakrát.',
+                     'Ścieżka odrzucona: digi {} występuje w ścieżce dwa razy.',
+                     'Caminho recusado: o digi {} está duas vezes no caminho.',
+                     'Percorso rifiutato: il digi {} è due volte nel percorso.',
+                     'Путь отклонён: диги {} встречается в пути дважды.',
+                     'Шлях відхилено: дігі {} зустрічається у шляху двічі.',
+                     'Ruta rechazada: el digi {} está dos veces en la ruta.'),
+    'cli_dup_digi_any': ('Pad geweigerd: een digi staat twee keer in het pad.',
+                         'Chemin refusé : un digi figure deux fois dans le chemin.',
+                         'Cesta odmítnuta: jeden digi je v cestě dvakrát.',
+                         'Ścieżka odrzucona: jeden digi występuje w ścieżce dwa razy.',
+                         'Caminho recusado: um digi está duas vezes no caminho.',
+                         'Percorso rifiutato: un digi è due volte nel percorso.',
+                         'Путь отклонён: один диги встречается в пути дважды.',
+                         'Шлях відхилено: один дігі зустрічається у шляху двічі.',
+                         'Ruta rechazada: un digi está dos veces en la ruta.'),
     'stx_tab': ('Tekstvarianten', 'Variantes de texte', 'Varianty textů', 'Warianty tekstów', 'Variantes de texto',
                 'Varianti di testo', 'Варианты текстов', 'Варіанти текстів', 'Variantes de texto'),
     'stx_unknown_tab': ('Onbekend commando', 'Commande inconnue', 'Neznámý příkaz', 'Nieznane polecenie',

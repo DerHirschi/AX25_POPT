@@ -1,11 +1,34 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Netz-Inventur: APRS liefert jetzt mit. Stationen, die über Funk gehört wurden, kommen mit Port, Position,
+  Wetter- oder I-Gate-Kennung und den benutzten Digis (Wege) in die Inventur. APRS-IS kommt nur hinein, wenn der
+  APRS-IS-Filter das Gebiet begrenzt (Umkreis höchstens 1000 km, oder b/, p/, o/, s/, e/); ab Werk
+  (r/0/0/99999, weltweit) also nicht. Dazu höchstens 10 000 neue APRS-IS-Rufzeichen pro Tag; darüber wird nur
+  gezählt, mit einer Warnung pro Tag. APRS-IS löst nie einen Stations-Alarm aus. Es wird nur Empfangenes
+  gelesen, gesendet wird dabei nichts.
+- Stations-Alarm statt DX-Alarm (Kern ohne GUI): Ein Alarm gilt je Station (alle SSIDs) über alle Ports. Gründe
+  sind neu, wieder da (ab Werk nach 30 Tagen; vorhandene kürzere Einstellungen werden einmalig auf 30 Tage gesetzt,
+  mit Notiz im Logbuch), selten (an höchstens 2 der letzten 30 Lauftage gehört, erst nach 30 erfassten Lauftagen),
+  DX und unbekannt (ab Werk aus). Neu sind eine Whitelist (immer alarmieren, auch auf Ports ohne Alarm) und eine
+  Blacklist (nie alarmieren) mit Wildcards * und ?; das genauere Muster gewinnt, bei Gleichstand die Blacklist.
+  Höchstens ein Alarm je Station in 6 Stunden, höchstens 20 je Stunde; was darüber liegt, meldet das Logbuch als
+  "+n weitere". APRS-IS löst nie einen Alarm aus. Die Alarme erscheinen auch im Audit (Art station_alarm).
+  Spec: doc/specs/station_alarm.txt.
+- Nächtliche Datenbankpflege: Das Protokoll der zurückgehaltenen BBS-Mails wird nach 90 Tagen gelöscht
+  (bbs_hold_log_keep_days im Abschnitt db_maint_cfg, 0 = nie), in kleinen Portionen, auch unter MySQL.
+- Mesh-Textbrücke (Meshtastic, MeshCore): Die Call-Sperrliste des Ports wirkt jetzt auch mit Mustern wie
+  „MD2*“ oder „*-15“; eigene Rufzeichen trifft ein Muster nie. Ein gesperrter Absender erscheint als
+  Call-Sperre im Security Center (höchstens ein Eintrag je Rufzeichen und Minute), bei Mustern am Mustereintrag.
+- Security: call block list per port takes wildcards (* and ?, e.g. MD2*, *-15). An exact entry wins over a pattern, a pattern never hits an own call; at most 200 patterns per port; a broad pattern (fewer than 3 fixed characters) is asked first in GUI and CLI (SEC CALL D*! ...).
 - Nächtliche Datenbankpflege: Das Netz-Inventar wird jetzt aufgeräumt. Einmal pro Nacht, nach der
   Verbindungshistorie und vor dem Backup, werden alte Zeilen in kleinen Portionen gelöscht; die Fristen je Tabelle
   legt das Netz-Inventar fest. Das läuft auch bei ausgeschalteter Inventur (Altbestand) und auch unter MySQL.
   Abschaltbar über net_inventory_purge_on im Abschnitt db_maint_cfg. Im Log steht je Lauf eine Zeile mit den
   gelöschten Zeilen je Tabelle. Bisher blieb alles unbegrenzt erhalten.
+- Benachrichtigungen: Der Stations-Alarm (Nachfolger des DX-Alarms) meldet sich mit seinem Grund (neue Station,
+  wieder da, selten gehört, DX, unbekannt, Whitelist) und dem Port. Call, Entfernung und Tage stehen nur in den
+  Details. Hält die Flutbremse des Alarms Meldungen zurück, kommt einmal pro Stunde „+n weitere“.
 - Sysop-Befehle DEBUG und DUMP (nur nach dem SYS-Login), für die Auswertung von Live-Tests:
   DEBUG <call> ON [Minuten] schreibt für höchstens 4 Stationen und höchstens 60 Minuten mit, warum PoPT auf
   deren Verbindungen etwas tut (T1, N2, REJ, Wiederholungen, Fenster ...), nach data/logs/station_debug.log;
@@ -23,10 +46,15 @@ Neu:
   zusammen, meldet fehlende Teile und Zeilen und repariert Zeilen mit einem falschen Zeichen. Er schreibt
   nichts, begrenzt Größe und Teilzahl und gibt Dateinamen nur ohne Pfad heraus. Die Anbindung an die BBS
   folgt.
+- CLI-Befehl C: Steht derselbe Digi zweimal im Weg (auch der eigene Knoten, über den man gerade weiter
+  connectet), sagt die CLI das jetzt in der Sprache des Nutzers („Pfad abgelehnt: Digi … steht doppelt im
+  Weg.“), statt „Link Busy“ zu melden. Der Connect wird dann gar nicht erst versucht.
 - TNC2-Emulator: neuer Start-Modus „TAPR (cmd:)“ für Programme, die einen TAPR-TNC-2 erwarten. Befehlsmodus mit
   „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
   MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
   RETRY, FRACK, TXDELAY, USERS, DISPLAY sowie KISS ON + RESTART und KISSM. Ein Datenstrom (Stream A).
+- KISS-Ports (TCP und seriell): Geänderte Werte für TXD, Persistenz, Slot-Zeit, TX-Tail und Vollduplex gehen
+  nach dem Speichern sofort an den laufenden TNC, ohne Port-Neustart; bestehende Verbindungen bleiben.
 - Routen-Audit: Die Connects je Weg zählt jetzt die Datenbank (deutlich schneller, ein Jahr in unter einer
   Sekunde). Ein Connect gilt ab mehr als 30 s Dauer mit Daten als gelungen.
 - Statistik: Anbieter können jetzt Zustände melden, die gerade nicht in Ordnung sind, und Meldungen beim
@@ -70,6 +98,31 @@ Neu:
   Partner oft Doppel liefert oder nicht erreichbar ist. „Als Partner anlegen…“ füllt nur den Partner-Editor
   vor; gespeichert wird erst mit OK/Speichern, eine Verbindung wird nicht aufgebaut. „Ablehnen“ blendet einen
   Vorschlag für 3 Monate aus, „Liegen lassen“ ändert nichts.
+- Hauptfenster: Protokoll-Details zum Aufklappen. Ein kleiner Pfeil links in der oberen Statusleiste öffnet darunter
+  drei Zeilen mit T1/T2/T3 samt Grenzen, N2 und Höchstwert, VS/VR, offenen Frames und MaxFrame, PacLen, RTT,
+  TX-Puffer, Bytes TX/RX, Protokoll (AX.25, mod 128), Port, Digis und Kompression. Die Statusleiste selbst bleibt
+  wie sie war. Zu (Standard) kosten die Details keinen Platz; offen/zu wird gespeichert.
+- Hauptfenster, Textfenster: QSO, Monitor und Eingabe nutzen eine Unicode-fähige Monospace-Schrift (DejaVu Sans
+  Mono, Noto Sans Mono, Liberation Mono, Consolas … – die erste vorhandene, sonst Courier wie bisher). Pfeile,
+  Kartensymbole und andere Zeichen kommen damit aus derselben Schrift, Tabellen und ASCII-Art bleiben spaltengenau.
+  Unter Einstellungen › Allgemein › Anzeige lässt sich eine andere Monospace-Schrift wählen; sie wirkt sofort.
+- Hauptfenster, QSO: Zeitstempel je Kanal. Die Checkbox „Zeit“ in der oberen Statusleiste (neben ANSI) setzt die
+  Uhrzeit (HH:MM) vor jede neue Zeile, gesendet und empfangen; nicht vor umbrochene Folgezeilen und nicht in die
+  Sprachausgabe. Wird mit dem Kanal gespeichert. Die alte, abgeschaltete „T-S“-Checkbox ist damit ersetzt.
+- Hauptfenster, Seitenrahmen: Statt 13 Reitern mit abgeschnittenen Namen gibt es 6 Hauptreiter – Kanal, Global,
+  Stationen (Connects, MH, Tracer), Netz (Routing, Schema, Monitor), Post (BBS, Box-Mail, PRP) und den Plot. Die
+  zuletzt gewählten Reiter bleiben erhalten, auch die aus älteren Versionen.
+- Hauptfenster, Reiter Global: Schnellschalter in drei Gruppen. Betrieb: FWD aktiv (Weiterleiten der Box an/aus,
+  gespeichert; braucht die neue BBS-Schnittstelle, sonst ausgegraut), DX-Modus (ⓘ öffnet das DX-Fenster), Sperre
+  (eingehende Connects auf allen Ports abweisen), RX-Echo. Station: Baken, Tracer, Auto-Tracer, DX-Alarm. Ton /
+  Anzeige: Sound, Bell, Sprachausgabe (die Stimme im kleinen Menü daneben), Leisten (obere, untere, erweiterte
+  Statusleiste). Die Schalter folgen dem Zustand, auch wenn er im Menü, per CLI oder durch eine Regel geändert wird.
+- Hauptfenster: Die erweiterte obere Statusleiste (Pfeil ▸ mit den aufklappbaren Protokoll-Details) ist
+  abschaltbar – im Reiter Global („Erweiterte Leiste“) und unter Einstellungen › Allgemein in der Zeile der
+  Statusleisten. Aus: die obere Leiste wie bisher. Die Einstellung wird gespeichert; ab Werk an, Details zu.
+- Hauptfenster, Kanalknöpfe: Eine kleine Marke rechts im Knopf zeigt die Kompression des Kanals (⇅● an, ⇅◐ eine
+  Richtung, ⇅? wird ausgehandelt, ⇅! Fehler, blasses ⇅: aus, die Gegenstation könnte). Sichtbar, sobald die
+  Kompression an der Verbindung hängt (DEV-FileTransfer); bis dahin gibt es keine Marke.
 - Direwolf-Monitor im Hauptfenster: Startet PoPT über einen Port ein Programm wie Dire Wolf, erscheint zwischen
   Text- und Tabellenmonitor eine schmale Leiste „≡ Dire Wolf“ mit dem Zustand (läuft, startet, abgestürzt …) und
   den Warnungen und Fehlern seit dem letzten Start. Ein Klick auf die Leiste oder Ziehen am Trenner öffnet die
@@ -81,6 +134,11 @@ Neu:
   Italienisch, Russisch, Ukrainisch und Spanisch. Bisher standen dort englische Texte. Der Befehl FT gibt
   Buchstaben aller Schriften aus (etwa Kyrillisch); wie bei jedem Befehl stellt die CLI sie in der Kodierung der
   Gegenstelle dar.
+- Meshtastic-Ports: Die gelernte Knotentabelle (Rufzeichen -> Mesh-Knoten, Hops, zuletzt
+  gehört) bleibt über einen Neustart erhalten, in data/mesh/nodes_<Port-Nr>.json. Einträge älter als 7 Tage fallen
+  weg. Gespeichert wird nur bei Änderungen, höchstens alle 10 Minuten und beim Beenden. Gehört die Datei zu einem
+  anderen Gerät oder einer anderen Verbindung, lernt der Port neu. Keine Positionen, Namen oder Nachrichten; die
+  Datei geht in keinen Export. Die Einträge dienen nur der Anzeige und geben keine Rechte.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
@@ -119,8 +177,18 @@ Neu:
     statt die I-Frames neu zu senden. Erneut gesendet wird erst nach der Antwort und nur, was dort als fehlend
     gemeldet wird. Bisher gingen beim ersten Ablauf alle offenen I-Frames neu hinaus, dann viermal eines, erst
     danach kam die Abfrage. Gegenstellen, die erst auf Abfrage bestätigen (z. B. eine WinBox im Mitschnitt),
-    beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte. REJ
-    und SREJ wirken wie bisher.
+    beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte.
+  - Bestätigt ein RR nur einen Teil der offenen I-Frames, wartet PoPT für den Rest auf T1 und fragt dann nach.
+    Bisher sandte PoPT den Rest sofort noch einmal (im TestBBS-Mitschnitt 67 ms nach dem RR).
+  - REJ: PoPT sendet alle offenen I-Frames ab der gemeldeten Nummer neu (AX.25 2.0/2.2), nicht mehr nur eines.
+    Ein verlorenes Frame im Fenster kostet so weniger Zeit (Simulation: 184 statt 222 Takte).
+  - Meldet die Gegenstelle „nicht bereit“ (RNR), fragt PoPT nach T1 nach, ob sie wieder bereit ist. Bisher
+    wartete PoPT auf T3 (180 s), wenn ihr RR verloren ging.
+  - Ein unerwartetes UA während der Verbindung (z. B. eine AXIP-Kopie) ignoriert PoPT jetzt (AX.25 2.2). Bisher
+    baute PoPT die Verbindung neu auf, und eine zweite Kopie löschte dabei den Sendepuffer.
+  - Bleibt die Abfrage N2-mal ohne Antwort, setzt PoPT den Link zurück und behält dabei alle noch nicht
+    bestätigten und noch nicht gesendeten Daten. Bisher gingen sie beim Neuaufbau verloren.
+  - Rufen sich beide Stationen gleichzeitig an (SABM kreuzen sich), antwortet PoPT jetzt mit UA.
   - Laufen T1 und T3 im selben Augenblick ab, geht nur noch eine Abfrage hinaus, nicht zwei.
   - UA trägt jetzt F = P des beantworteten SABM/SABME/DISC (AX.25 2.2). Bisher immer F = 1.
   - Portgruppen: Belegt eine Station den Kanal lange, wartet PoPT weiterhin auf das Echo der eigenen Frames.
@@ -330,6 +398,10 @@ Neu:
   einer Node als Farbwechsel in ihrer Gruppe auf. Alternativwege zeigt das Schema nur für ein gewähltes Ziel;
   ein gewählter Link zeigt statt eines Fächers „+n Alternativen“. Beim Zoomen stehen Namen nur, wo sie frei
   sind. Farben, Marken, Filter und Bedienung bleiben.
+- Routing: Trennt eine Verbindung über das Netz (Circuit) direkt nach dem letzten Text, geht dieser Text
+  jetzt noch hinaus. Vorher ging er verloren, z. B. das „FQ“ einer BBS am Ende eines Forwards oder der
+  Abschiedstext eines Nutzers; die Gegenstelle sah nur das Trennen. Kann der Circuit den Text 60 s lang
+  nicht annehmen, wird trotzdem getrennt (Warnung im Log).
 - Routing: Wechselt der Weg zu einem Ziel, während Daten einer Verbindung über das Netz (Circuit) noch
   unquittiert sind, bekommen diese einmal neue Versuche über den neuen Weg. Vorher brach die Verbindung ab,
   wenn der Wechsel erst nach dem letzten Versuch kam. Höchstens einmal je Minute und Verbindung.
@@ -408,6 +480,12 @@ Neu:
 - BBS: Alte Nachrichten, die vor der Umstellung des Kopf-Parsers ohne Leerzeile nach den R:-Zeilen
   gespeichert wurden, zeigt „R“ nicht mehr leer an: Der Text erscheint wieder (nur die Anzeige, die
   Datenbank bleibt unverändert).
+- BBS: Gehaltene Mails für den Sysop. In der BBS listet LH sie mit Nummer, Absender, Empfänger, Betreff, Größe,
+  Grund und Zeit. RH zeigt eine Mail (Steuerzeichen als '?'), RE gibt frei, KH verwirft in den Papierkorb (mit
+  Rückfrage), HOLD UNDO holt eine verworfene Mail zurück; Langform HOLD [R|OK|DEL|UNDO]. Nach dem Betreten der BBS
+  sieht der Sysop eine Zeile, wenn Mails gehalten sind. Der Grund wird beim Halten vermerkt (Regel der
+  Reject-Tabelle, mitgehörte PN, ohne CRC). Nur für den Sysop (SYS) oder mit den neuen Rechten bbs_hold_view,
+  bbs_hold_release, bbs_hold_discard und bewiesenem Rufzeichen.
 - BBS: Fehler behoben: Längere Nachrichten kamen im Binär-Forward bei OpenBCM zerhackt an (FBB speicherte sie
   richtig). Die Textzeilen endeten nur mit CR, OpenBCM trennt beim Speichern aber erst an LF. Jetzt endet im
   Binär-Forward jede Zeile mit CR LF, wie FBB selbst sendet. Der Text-Forward bleibt unverändert.
@@ -693,6 +771,9 @@ Neu:
   mitgeliefert). Ab Werk ist die Brücke aus. Spezifikation: doc/specs/meshtastic_port.txt.
   Neu und noch im Test: In den Port-Einstellungen lässt sich unter „Mesh-Gerät“ der Treiber
   „PoPT (eingebaut)“ wählen; er braucht das Paket nicht. Ab Werk bleibt das Paket der Treiber.
+  Dauerbetrieb: Ein unerwartet aufgebauter Frame vom Gerät beendet den Empfang nicht mehr still
+  (Port blieb „verbunden“, hörte aber nichts); er wird verworfen und gezählt, bei dauerhaften Fehlern
+  verbindet der Port neu. Gilt auch für MESHCORE.
 - Neuer Port-Typ MESHCORE: dasselbe für ein MeshCore-Mesh (Companion-Firmware per TCP oder
   USB). AX.25-UI-Frames als Kanal-Datagramme, Kanal-Chat in die lokale Konsole. Keine
   Direktnachrichten, daher keine Converse-Brücke. Braucht kein Zusatzpaket.
@@ -1542,6 +1623,21 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Connect-Dialog: Steht derselbe Digi zweimal im Pfad (z. B. „MD9DIG,MD9DIG“), sagt der Dialog das jetzt klar und
+  bleibt offen, damit man den Pfad korrigieren kann. Ein solcher Pfad schickt jeden Rahmen doppelt über denselben
+  Digi; der Kern lehnt ihn ab R41 ab. Bisher kam dafür „Busy. No free SSID available.“
+- Monitor: Ein Text, der nicht zur gewählten Dekodierung passte (etwa UTF-8 gewählt, die Gegenstation sendet CP437
+  oder Latin-1), erschien als „<BIN> n Bytes“. Jetzt greift eine Rückfallkette (gewählte Dekodierung, UTF-8, dann
+  CP437 oder Latin-1 – je nachdem, was zu den Umlauten bzw. Rahmen- und Blockzeichen passt). Im Kopf steht dezent,
+  welche gegriffen hat, z. B. „(UTF-8→CP437)“. <BIN> gibt es nur noch bei echten Binärdaten (NUL im Text, viele
+  Steuerzeichen, Datei-Kennungen wie ZIP, LZH, gzip); 7PLUS-Zeilen erscheinen als <7PLUS>. ASCII-Art, Tabellen
+  mit ┌─┐ und ░▒▓ bleiben damit lesbar. Auch „Auto“ hielt solche Texte bisher oft für binär. Gilt für den
+  Text-Monitor, den Monitor in der CLI und den tabellarischen Monitor (der bisher Umlaute und Rahmen still verlor).
+- Hauptfenster, Seitenrahmen: War die obere Hälfte zusammengeschoben, stand ihre Reiterzeile halb verdeckt über der
+  unteren – die Reiter erschienen doppelt. Jede Hälfte bleibt jetzt mindestens so hoch wie Reiter und ein paar
+  Zeilen Inhalt.
+- DAMA-Fenster: Der DAMA-Master aus der MH-Liste wurde nie erkannt (falscher Aufruf der MH-Liste des Kerns,
+  der Fehler wurde verschluckt).
 - Pipe-Werkzeug: Der Kern kennt das alte Pipe-Werkzeug (AX25Pipe, port.pipes) nicht mehr; alle Pipes laufen über
   den PipeManager mit seinen Grenzen. Gespeicherte Pipes alter Versionen startet der PipeManager wie bisher.
   Die alten Methodennamen pipeTool_task, pipeTool_init_by_port, close_pipes_by_port, close_all_pipes und
@@ -1557,8 +1653,13 @@ Fixes:
 - Pipe-Werkzeug, Pipe für Verbindungen (proto): höchstens 4 Verbindungen gleichzeitig je Pipe, mit TCP-Server oder
   seriellem Gerät nur eine. Weitere Anrufer werden abgewiesen; bisher bekam jeder ein eigenes Backend, ein zweiter
   TCP-Server wartete ewig auf seine Adresse.
+- Auto-Route aus der MH: Digi-Wege, in denen dasselbe Rufzeichen (mit SSID) zweimal vorkommt, werden übersprungen;
+  dann gilt der neueste andere gehörte Weg (oder direkt). Vorher verstärkte sich ein einmal benutzter Doppel-Digi-
+  Weg selbst, weil die MH ihn wieder hörte und speicherte.
 - Betrieb ohne GUI: Der Zwischenspeicher für QSO-Texte hält je Verbindung höchstens 2048 Einträge. Bisher war er
   nur in Bytes begrenzt; viele kleine Einträge (ein Zeichen je Paket) brauchten so ein Vielfaches an Speicher.
+- Hauptfenster: Strg+Minus konnte die Textgröße unter 3 Punkt bringen (die Untergrenze wurde in einer falschen
+  Variablen gesetzt).
 - Hauptfenster, Monitor: Der Text-Monitor bleibt immer sichtbar (mindestens 4 Zeilen, höchstens die halbe
   Monitorhöhe). Vorher nahm beim Verkleinern des Fensters nur er ab: Mit einem neuen Profil auf einem
   1280×720-Bildschirm war er 1 Pixel hoch und nur der Tabellen-Monitor zu sehen. Der Platz kommt jetzt vom
