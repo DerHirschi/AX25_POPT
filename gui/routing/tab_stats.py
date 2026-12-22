@@ -89,6 +89,7 @@ class StatsTab(ttk.Frame):
         self._events_info.pack(side=tk.LEFT, padx=8)
         self.events = SortableTree(events, EVENT_COLUMNS, height=5)
         self.events.pack(fill=tk.BOTH, expand=True)
+        self.events.row_menu(self.events.call_entries(window, 'link'))
         pane.add(chart, weight=3)
         pane.add(events, weight=1)
         self._apply_theme()

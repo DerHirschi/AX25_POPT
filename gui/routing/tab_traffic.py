@@ -70,6 +70,7 @@ class TrafficTab(ttk.Frame):
         self.peers = SortableTree(peers, PEER_COLUMNS, height=5)
         self.peers.pack(fill=tk.BOTH, expand=True)
         self.peers.tree.bind('<<TreeviewSelect>>', lambda _e: self._view_from_table(self.peers, 'link'))
+        self.peers.row_menu(self.peers.call_entries(window, 'call'))
         pane.add(ports, weight=1)
         pane.add(chart, weight=2)
         pane.add(peers, weight=2)

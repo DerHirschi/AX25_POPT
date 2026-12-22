@@ -1,31 +1,43 @@
-"""Right-click menu of a destination (Betrieb › Ziele, Netz › Netzübersicht): check the route
-(one NRR), follow it in the route trace, connect to it (L4) from one of the own stations."""
-import tkinter as tk
+"""Right-click menu of a destination (Netz › Netzübersicht: list and schema). PRIO 67 stage 2: the list uses the
+table menu (RowMenu, with copy cell / row(s)), the schema the object menu (ObjectMenu, also macOS buttons).
+Entries: check the route (one NRR), follow it in the route trace, connect to it (L4) from an own station (these
+three were there before), only this node in the frame monitor, station monitor, copy the call. Opening the menu
+does not change the selection."""
+from gui.gui_classes.row_menu_model import call_from_shown
 
 
-class NodeMenu:
-    def __init__(self, master, window, get):
-        self._win = window
-        self._call = ''
-        self.menu = tk.Menu(master, tearoff=0)
-        self.menu.add_command(label=get('rt_btn_check_route'), command=lambda: self._win.check_route(self._call))
-        self.menu.add_command(label=get('rt_btn_trace'),
-                              command=lambda: self._win.show('network', 'trace', select=self._call))
-        own = list(window.own_station_calls())
-        if len(own) > 1:
-            sub = tk.Menu(self.menu, tearoff=0)
-            for station in own:
-                sub.add_command(label=station, command=lambda c=station: self._win.l4_connect(c, self._call))
-            self.menu.add_cascade(label=get('rt_btn_l4_connect'), menu=sub)
-        else:
-            self.menu.add_command(label=get('rt_btn_l4_connect'), state=tk.NORMAL if own else tk.DISABLED,
-                                  command=lambda: self._win.l4_connect(own[0], self._call) if own else None)
+def l4_stations(window) -> list:
+    return list(window.own_station_calls())
 
-    def popup(self, event, call: str):
-        if not call:
-            return
-        self._call = call
-        try:
-            self.menu.tk_popup(event.x_root, event.y_root)
-        finally:
-            self.menu.grab_release()
+
+def row_entries(window, s, column: str = 'call', routable=None) -> list:
+    """SortableTree.row_menu entries; the row id is the node call (the window is asked when chosen). routable(values) -> bool: route check, trace
+    and connect for this row (not for the own node); default all."""
+    routable = routable or (lambda _values: True)
+    own = l4_stations(window)
+    l4 = [('action', f"{s('rt_btn_l4_connect')} ({station})" if len(own) > 1 else 'rt_btn_l4_connect',
+           lambda call, c=station: window.l4_connect(c, call), routable) for station in own]
+    if not own:
+        l4 = [('action', 'rt_btn_l4_connect', lambda _call: None, lambda _v: False)]
+    return ([('action', 'rt_btn_check_route', lambda call: window.check_route(call), routable),
+             ('action', 'rt_btn_trace', lambda call: window.show('network', 'trace', select=call), routable)] + l4 +
+            [('sep',), ('action', 'rt_rm_monitor_node', lambda call: window.monitor_node(call)),
+             ('action', 'sm_menu', lambda call: window.station_monitor(call)),
+             ('sep',), ('copy', 'rm_copy_call', column, call_from_shown)])
+
+
+def object_entries(window, call: str) -> list:
+    """ObjectMenu entries for a node of the schema"""
+    if not call:
+        return []
+    own = l4_stations(window)
+    if len(own) > 1:
+        l4 = ('cascade', 'rt_btn_l4_connect',
+              [('action', station, lambda c=station: window.l4_connect(c, call)) for station in own])
+    else:
+        l4 = ('action', 'rt_btn_l4_connect', (lambda: window.l4_connect(own[0], call)) if own else None)
+    return [('action', 'rt_btn_check_route', lambda: window.check_route(call)),
+            ('action', 'rt_btn_trace', lambda: window.show('network', 'trace', select=call)), l4,
+            ('sep',), ('action', 'rt_rm_monitor_node', lambda: window.monitor_node(call)),
+            ('action', 'sm_menu', lambda: window.station_monitor(call)),
+            ('sep',), ('copy', 'rm_copy_call', call)]
