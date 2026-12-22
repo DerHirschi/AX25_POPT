@@ -17,6 +17,14 @@ Neu:
   auf dem Port, über den der Nutzer verbunden ist; Absender ist der Knoten-Call. Höchstens 79 einfache Zeichen,
   ein CQ je Call in 5 Minuten, 6 je Stunde für den ganzen Knoten. Nur über eine direkte Funkverbindung, nie
   für Telnet-Gäste ohne Login. Hilfe de/en.
+- CLI, ACHTUNG, Kurzform geändert: BE ist jetzt BEACON wie bei TNN, die Klingel (BELL) erreicht man mit BEL.
+- CLI-Befehl BEACON wie bei TNN: BEACON zeigt allen die Baken (Port, Ziel, Digis, Intervall, an/aus, Text;
+  Datei- und MH-Baken ohne Dateinamen), BEACON <Nr> eine Bake ganz. Nach SYS oder mit dem neuen Recht
+  beacon_sysop (ab Werk niemand, nur mit bewiesenem Call): BEACON <Port> <Min> <Ziel> [via …] legt eine
+  Text-Bake an und fragt dann nach dem Text, BEACON <Nr> TEXT|ON|OFF ändert, BEACON <Nr> DEL löscht (mit
+  Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
+  Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
+  und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
 - Kennung {PoPT-...}: neues Flag C. PoPT kündigt damit an, dass es //COMP von dieser Station annimmt (nicht,
   wenn die Station in der User-DB auf comp_peer „aus“ steht oder COMP von außen global aus ist). Nie in der
   BBS-SID, nie vom MCast-Server. Die Kennung eines PoPT-Converse-Hosts ({PoPT-Conv-...}) wird jetzt richtig
