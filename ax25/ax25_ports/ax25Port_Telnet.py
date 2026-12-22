@@ -39,6 +39,9 @@ RECONFIGURE_LIVE_KEYS = frozenset(('parm_telnet', 'parm_StationCalls', 'parm_Por
                                    'parm_mon_clr_tx', 'parm_mon_clr_rx', 'parm_mon_clr_bg'))
 LIMITED_MODES = ('guest', 'call')     # logins without password (T6)
 MAX_CMDS_PER_LOOP = 200
+# a new login of a call whose last link to the node is still ending (DISC/UA, cleanup) waits this long for it:
+# a SABM on the old link would get DM ("Node refused the connection") - R42 soak
+OPEN_WAIT_SEC = 10.0
 
 
 def enforce_fixed_params(port_id: int) -> dict:
@@ -67,6 +70,7 @@ class TelnetPort(AX25Port):
         self.server = None
         self._cmd_q = queue.SimpleQueue()
         self._stations = {}             # user call -> (VirtualStation, session)
+        self._open_wait = {}            # user call -> (session, deadline): old link of the call still ending
         self._rx_frames = []
         self._next_tick = 0.0
         self._reserved = set()          # calls with a login in progress or a session
@@ -168,6 +172,10 @@ class TelnetPort(AX25Port):
     def _end_sessions(self, by: str):
         """ Port thread: every online session ends with a logout entry (T13). """
         server = self.server
+        for call, (session, _deadline) in list(self._open_wait.items()):
+            self._open_wait.pop(call, None)
+            session.end(by)
+            self.release_call(call)
         for call, (station, session) in list(self._stations.items()):
             self._stations.pop(call, None)
             self.release_call(call)
@@ -319,6 +327,12 @@ class TelnetPort(AX25Port):
                 entry = self._stations.get(call)
                 if entry is not None and entry[1] is session:
                     entry[0].disconnect()
+                waiting = self._open_wait.get(call)
+                if waiting is not None and waiting[0] is session:
+                    # the client left while its login waited for the old link: nothing was opened
+                    self._open_wait.pop(call, None)
+                    session.end('client')
+                    self.release_call(call)
 
     def _open(self, session):
         call = session.call
@@ -327,6 +341,10 @@ class TelnetPort(AX25Port):
             session.end('refused')
             self.release_call(call)
             return
+        if call not in self._open_wait and self._old_link(call, node):
+            self._open_wait[call] = (session, time.monotonic() + OPEN_WAIT_SEC)
+            return
+        self._open_wait.pop(call, None)
         station = VirtualStation(
             call, node,
             to_client=session.send,
@@ -336,6 +354,23 @@ class TelnetPort(AX25Port):
         station.connect()
         for line in getattr(session, 'queued_lines', []) or []:
             station.send_line(line)
+
+    def _old_link(self, call: str, node: str) -> bool:
+        """ The node still has a link with this call (the last session of the call is ending). """
+        for conn in list(self.connections.values()):
+            if getattr(conn, 'uid', '') in (f'{call}:{node}', f'{node}:{call}'):
+                return True
+        return False
+
+    def _open_waiting(self):
+        """ Port thread: open the logins that waited for the old link of their call (gone, or waited enough;
+        after OPEN_WAIT_SEC the open goes on as before and the node answers the SABM). """
+        node = self.node_station()
+        now = time.monotonic()
+        for call, (session, deadline) in list(self._open_wait.items()):
+            if not node or now >= deadline or not self._old_link(call, node):
+                self._open(session)
+                self._open_wait.pop(call, None)
 
     def _station_closed(self, call: str, session, by: str):
         entry = self._stations.pop(call, None)
@@ -361,6 +396,8 @@ class TelnetPort(AX25Port):
             # the server loop gave up: report it like a lost device, the port loop restarts it with backoff
             raise AX25DeviceERROR(f'Telnet server: {server.failed}', self)
         self._handle_cmds()
+        if self._open_wait:
+            self._open_waiting()
         now = time.monotonic()
         if now >= self._next_tick:
             self._next_tick = now + TICK_SEC
