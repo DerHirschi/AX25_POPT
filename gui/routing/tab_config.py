@@ -362,7 +362,7 @@ class ConfigTab(ttk.Frame):
 
         noip = ttk.LabelFrame(third, text=s('rt_ip_no_ip_links'), padding=4)
         noip.pack(fill=tk.BOTH, expand=True, pady=4)
-        ttk.Label(noip, text=s('rt_hint_no_ip_links'), wraplength=220, justify=tk.LEFT).pack(anchor='w')
+        ttk.Label(noip, text=s('rt_hint_no_ip_links'), wraplength=190, justify=tk.LEFT).pack(anchor='w')
         self._noip = tk.Listbox(noip, selectmode=tk.MULTIPLE, height=4, exportselection=False)
         self._noip.pack(fill=tk.BOTH, expand=True)
         param_tip(pt.IP_NO_IP_LINKS, self._noip)
