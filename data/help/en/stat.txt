@@ -1,0 +1,13 @@
+# PoPT CLI help (stat, en) - lines <= 79 chars, see data/help/README.txt
+@short Status like TNN: S P, S E, S L, S I
+@syntax STAT P|E|L|I [...]
+@see PSTAT, CSTAT, BWSTAT, IPSTAT
+The status letters of TNN. Short form S.
+  S P   port statistics (PSTAT)
+  S E   connection statistics (CSTAT)
+  S L   load of the ports (BWSTAT)
+  S I   IP statistics (IPSTAT)
+Whatever follows goes to the command: S I * is IPSTAT *. The rights of
+that command apply. SYS, SEC and SCHED are reached with SY, SE and SC.
+Example:
+  S P

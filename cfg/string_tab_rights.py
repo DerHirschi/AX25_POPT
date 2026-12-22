@@ -70,6 +70,18 @@ _DE_EN = {
     'rights_group_sysop': ('Sysop', 'Sysop'),
     'rights_group_prp': ('PRP-Funktionen', 'PRP functions'),
     'rights_group_function': ('Sysop-Rechte ohne SYS', 'Sysop rights without SYS'),
+    # ------------------------------------------------------------ F-RM1: writing rights without login (warning)
+    'rights_note_no_login_write': (
+        'Achtung: Schreibende Funktionsrechte ohne Login gelten ohne Passwort auf jedem Weg; ein Rufzeichen ist '
+        'auf Funk/AXIP fälschbar.',
+        'Caution: writing function rights without login count without a password on every way; a call can be '
+        'faked on radio/AXIP.'),
+    'rights_no_login_write_title': ('Recht ohne Login', 'Right without login'),
+    'rights_no_login_write_ask': (
+        'Diese Rechte ohne Login vergeben?\n\n{}\n\nSie gelten ohne Passwort auf jedem Weg; ein Rufzeichen ist '
+        'auf Funk/AXIP fälschbar. Sicherer ist die Liste „Mit Login“.',
+        'Give these rights without login?\n\n{}\n\nThey count without a password on every way; a call can be '
+        'faked on radio/AXIP. The list "with login" is safer.'),
     # ------------------------------------------------------------ function rights shown in the editor (R41, BBS)
     # 'func_right_' + key of cli_const.CLI_FUNCTION_RIGHTS; a key without a text here shows the German text there
     'func_right_routing_sysop': ('Routing ändern ohne SYS (routing_sysop)', 'Change routing without SYS (routing_sysop)'),
@@ -89,6 +101,8 @@ _DE_EN = {
                               'Scheduler: view tasks without SYS (sched_view)'),
     'func_right_sched_admin': ('Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
                                'Scheduler: trigger, pause and resume without SYS (sched_admin)'),
+    'func_right_beacon_sysop': ('Baken setzen und ändern ohne SYS (beacon_sysop)',
+                                'Set and change beacons without SYS (beacon_sysop)'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -288,6 +302,47 @@ _TR_RIGHTS = {
     'rights_group_function': ('Sysop-rechten zonder SYS', 'Droits sysop sans SYS', 'Práva sysopa bez SYS',
                               'Prawa sysopa bez SYS', 'Direitos de sysop sem SYS', 'Diritti sysop senza SYS',
                               'Права сисопа без SYS', 'Права сисопа без SYS', 'Derechos de sysop sin SYS'),
+    'rights_note_no_login_write': (
+        'Let op: schrijvende functierechten zonder login gelden zonder wachtwoord op elke weg; een roepnaam is '
+        'via radio/AXIP te vervalsen.',
+        'Attention : les droits de fonction en écriture sans connexion valent sans mot de passe sur toute voie ; '
+        'un indicatif peut être falsifié par radio/AXIP.',
+        'Pozor: zapisovací funkční práva bez přihlášení platí bez hesla na každé cestě; volací znak lze přes '
+        'rádio/AXIP podvrhnout.',
+        'Uwaga: prawa funkcji zapisujących bez logowania działają bez hasła na każdej drodze; znak wywoławczy '
+        'można podrobić przez radio/AXIP.',
+        'Atenção: direitos de função de escrita sem login valem sem palavra-passe em qualquer via; um indicativo '
+        'pode ser falsificado por rádio/AXIP.',
+        'Attenzione: i diritti di funzione in scrittura senza login valgono senza password su ogni via; un '
+        'nominativo è falsificabile via radio/AXIP.',
+        'Внимание: изменяющие функциональные права без входа действуют без пароля на любом пути; позывной '
+        'можно подделать по радио/AXIP.',
+        'Увага: змінні функціональні права без входу діють без пароля на будь-якому шляху; позивний можна '
+        'підробити по радіо/AXIP.',
+        'Atención: los derechos de función de escritura sin inicio de sesión valen sin contraseña por cualquier '
+        'vía; un indicativo se puede falsificar por radio/AXIP.'),
+    'rights_no_login_write_title': ('Recht zonder login', 'Droit sans connexion', 'Právo bez přihlášení',
+                                    'Prawo bez logowania', 'Direito sem login', 'Diritto senza login',
+                                    'Право без входа', 'Право без входу', 'Derecho sin inicio de sesión'),
+    'rights_no_login_write_ask': (
+        'Deze rechten zonder login geven?\n\n{}\n\nZe gelden zonder wachtwoord op elke weg; een roepnaam is via '
+        'radio/AXIP te vervalsen. De lijst "met login" is veiliger.',
+        'Donner ces droits sans connexion ?\n\n{}\n\nIls valent sans mot de passe sur toute voie ; un indicatif '
+        'peut être falsifié par radio/AXIP. La liste « avec connexion » est plus sûre.',
+        'Udělit tato práva bez přihlášení?\n\n{}\n\nPlatí bez hesla na každé cestě; volací znak lze přes '
+        'rádio/AXIP podvrhnout. Bezpečnější je seznam „s přihlášením“.',
+        'Nadać te prawa bez logowania?\n\n{}\n\nDziałają bez hasła na każdej drodze; znak wywoławczy można '
+        'podrobić przez radio/AXIP. Bezpieczniejsza jest lista „z logowaniem”.',
+        'Dar estes direitos sem login?\n\n{}\n\nValem sem palavra-passe em qualquer via; um indicativo pode '
+        'ser falsificado por rádio/AXIP. A lista "com login" é mais segura.',
+        'Dare questi diritti senza login?\n\n{}\n\nValgono senza password su ogni via; un nominativo è '
+        'falsificabile via radio/AXIP. La lista "con login" è più sicura.',
+        'Выдать эти права без входа?\n\n{}\n\nОни действуют без пароля на любом пути; позывной можно '
+        'подделать по радио/AXIP. Список «со входом» надёжнее.',
+        'Надати ці права без входу?\n\n{}\n\nВони діють без пароля на будь-якому шляху; позивний можна '
+        'підробити по радіо/AXIP. Список «з входом» надійніший.',
+        '¿Dar estos derechos sin inicio de sesión?\n\n{}\n\nValen sin contraseña por cualquier vía; un '
+        'indicativo se puede falsificar por radio/AXIP. La lista "con inicio de sesión" es más segura.'),
     'func_right_routing_sysop': (
         'Routing wijzigen zonder SYS (routing_sysop)', 'Modifier le routage sans SYS (routing_sysop)',
         'Měnit směrování bez SYS (routing_sysop)', 'Zmieniać routing bez SYS (routing_sysop)',
@@ -372,6 +427,16 @@ _TR_RIGHTS = {
         'Планировщик: запуск, приостановка и возобновление без SYS (sched_admin)',
         'Планувальник: запуск, призупинення і відновлення без SYS (sched_admin)',
         'Planificador: disparar, suspender y reanudar sin SYS (sched_admin)'),
+    'func_right_beacon_sysop': (
+        'Bakens instellen en wijzigen zonder SYS (beacon_sysop)',
+        'Définir et modifier les balises sans SYS (beacon_sysop)',
+        'Nastavit a měnit majáky bez SYS (beacon_sysop)',
+        'Ustawiać i zmieniać beacony bez SYS (beacon_sysop)',
+        'Definir e alterar balizas sem SYS (beacon_sysop)',
+        'Impostare e modificare i beacon senza SYS (beacon_sysop)',
+        'Задавать и изменять маяки без SYS (beacon_sysop)',
+        'Задавати і змінювати маяки без SYS (beacon_sysop)',
+        'Definir y cambiar balizas sin SYS (beacon_sysop)'),
 }
 
 

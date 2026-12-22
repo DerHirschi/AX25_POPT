@@ -67,6 +67,9 @@ def _popt(engine_box, sessions):
     return popt
 
 
+L4_TIMEOUT_S = 900             # the engines' L4 no-activity timeout in the model (param 'timeout')
+
+
 class FunkL4:
     """
     A (node MD1AAA) and B (node MD2BBB) as NET/ROM neighbours of the given type over FunkSim.
@@ -104,7 +107,9 @@ class FunkL4:
             eng.enabled = True
             eng.node_call = call
             eng.alias = alias
-            eng.params = dict(DEFAULT_PARAMS, broadcast=1, infocast=1)
+            # L4 no-activity timeout ('Timeout', TNN ininat, factory 3600 s) short in the model: a half-open circuit
+            # after a link reset (NR-F7) is TNN-like until it runs out; the runs check that it does
+            eng.params = dict(DEFAULT_PARAMS, broadcast=1, infocast=1, timeout=L4_TIMEOUT_S)
             eng.db.set_peers([Peer(dict(call=other, port_id=0, typ=typ))])
             eng.tic10 = lambda: int(sim.clock.now * 100)
             eng.l4._rand = __import__('random').Random(sim.seed * 31 + len(self.engines))    # circuit ids: seeded

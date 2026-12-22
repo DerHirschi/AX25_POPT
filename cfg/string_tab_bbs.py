@@ -432,6 +432,47 @@ _DE_EN = {
                             'Group {} has only one member and has no effect.'),
     'bbs_bl_group_warn_edge': ('Gruppe {}: {} hat in 30 Tagen kein Bulletin von einem anderen Mitglied bekommen.',
                                'Group {}: {} got no bulletin from another member in 30 days.'),
+    # Block A time windows per partner (routing tab, bbs/bbs_fwd_window.py)
+    'bbs_lbl_conn_window': (
+        'Anruf-Zeitfenster',
+        'Call window'),
+    'bbs_lbl_pn_window': (
+        'PN-Zeitfenster',
+        'PN window'),
+    'bbs_lbl_bl_window': (
+        'Bulletin-Zeitfenster',
+        'Bulletin window'),
+    'bbs_lbl_window_from': (
+        'von',
+        'from'),
+    'bbs_lbl_window_to': (
+        'bis',
+        'to'),
+    'bbs_lbl_window_days': (
+        'Tage (keiner = alle)',
+        'Days (none = all)'),
+    'bbs_tip_fwd_window': (
+        'Leer = immer. Außerhalb des Anruf-Fensters ruft PoPT diesen Partner nicht automatisch an. Außerhalb des PN- '
+        'bzw. Bulletin-Fensters wird diese Post nicht angeboten und bleibt in der Warteschlange. Ruft der Partner '
+        'selbst an, wird er immer bedient. Von > bis geht über Mitternacht. Ortszeit.',
+        'Empty = always. Outside the call window PoPT does not call this partner automatically. Outside the PN or '
+        'bulletin window that mail is not offered and stays queued. A partner that calls us is always served. From > '
+        'to runs over midnight. Local time.'),
+    'bbs_err_window': (
+        'Zeitfenster ungültig, von und bis als HH:MM: {}',
+        'invalid time window, from and to as HH:MM: {}'),
+    'bbs_err_window_days': (
+        'Zeitfenster: ungültiger Tag: {}',
+        'time window: invalid day: {}'),
+    'bbs_window_always': (
+        'immer',
+        'always'),
+    'bbs_window_wait': (
+        'wartet auf Zeitfenster (öffnet {})',
+        'waiting for window (opens {})'),
+    'bbs_window_old': (
+        'Post für {} wartet seit über 24 h auf das Zeitfenster. Fenster prüfen.',
+        'Mail for {} has waited for its window for more than 24 h. Check the window.'),
     'bbs_lbl_fwd_balance_fail_h': ('Partner gilt als ausgefallen nach (h)', 'Partner counts as down after (h)'),
     'bbs_tip_fwd_balance_fail_h': ('Stunden ohne erfolgreiche Forward-Sitzung, 1 bis 168, ab Werk 6. Danach nimmt '
                                    'die PN-Verteilung einen anderen Partner.',
@@ -2476,6 +2517,145 @@ _TR_BBS = {
         'Группа {}: {} за 30 дней не получил ни одного бюллетеня от другого участника.',
         'Група {}: {} за 30 днів не отримав жодного бюлетеня від іншого учасника.',
         'Grupo {}: {} no recibió ningún boletín de otro miembro en 30 días.'),
+    # Block A time windows (AI translated by DEV-BBS)
+    'bbs_lbl_conn_window': (
+        'Belvenster',
+        'Fenêtre d’appel',
+        'Okno volání',
+        'Okno połączeń',
+        'Janela de chamada',
+        'Finestra di chiamata',
+        'Окно вызова',
+        'Вікно виклику',
+        'Ventana de llamada'),
+    'bbs_lbl_pn_window': (
+        'PN-venster',
+        'Fenêtre PN',
+        'Okno PN',
+        'Okno PN',
+        'Janela PN',
+        'Finestra PN',
+        'Окно PN',
+        'Вікно PN',
+        'Ventana PN'),
+    'bbs_lbl_bl_window': (
+        'Bulletinvenster',
+        'Fenêtre des bulletins',
+        'Okno bulletinů',
+        'Okno biuletynów',
+        'Janela de boletins',
+        'Finestra dei bollettini',
+        'Окно бюллетеней',
+        'Вікно бюлетенів',
+        'Ventana de boletines'),
+    'bbs_lbl_window_from': (
+        'van',
+        'de',
+        'od',
+        'od',
+        'de',
+        'da',
+        'с',
+        'з',
+        'desde'),
+    'bbs_lbl_window_to': (
+        'tot',
+        'à',
+        'do',
+        'do',
+        'até',
+        'a',
+        'до',
+        'до',
+        'hasta'),
+    'bbs_lbl_window_days': (
+        'Dagen (geen = alle)',
+        'Jours (aucun = tous)',
+        'Dny (žádný = všechny)',
+        'Dni (brak = wszystkie)',
+        'Dias (nenhum = todos)',
+        'Giorni (nessuno = tutti)',
+        'Дни (нет = все)',
+        'Дні (жодного = всі)',
+        'Días (ninguno = todos)'),
+    'bbs_tip_fwd_window': (
+        'Leeg = altijd. Buiten het belvenster belt PoPT deze partner niet automatisch. Buiten het PN- of '
+        'bulletinvenster wordt die post niet aangeboden en blijft in de wachtrij. Belt de partner zelf, dan wordt hij '
+        'altijd bediend. Van > tot loopt over middernacht. Lokale tijd.',
+        'Vide = toujours. Hors de la fenêtre d’appel, PoPT n’appelle pas ce partenaire automatiquement. Hors de la '
+        'fenêtre PN ou bulletins, ce courrier n’est pas proposé et reste en file. Un partenaire qui appelle est '
+        'toujours servi. De > à passe minuit. Heure locale.',
+        'Prázdné = vždy. Mimo okno volání PoPT tohoto partnera automaticky nevolá. Mimo okno PN nebo bulletinů se '
+        'tato pošta nenabízí a zůstává ve frontě. Partner, který volá sám, je obsloužen vždy. Od > do přechází přes '
+        'půlnoc. Místní čas.',
+        'Puste = zawsze. Poza oknem połączeń PoPT nie dzwoni automatycznie do tego partnera. Poza oknem PN lub '
+        'biuletynów ta poczta nie jest oferowana i zostaje w kolejce. Partner, który dzwoni sam, jest zawsze '
+        'obsłużony. Od > do przechodzi przez północ. Czas lokalny.',
+        'Vazio = sempre. Fora da janela de chamada, o PoPT não chama este parceiro automaticamente. Fora da janela PN '
+        'ou de boletins, esse correio não é oferecido e fica na fila. Um parceiro que chama é sempre atendido. De > '
+        'até passa a meia-noite. Hora local.',
+        'Vuoto = sempre. Fuori dalla finestra di chiamata PoPT non chiama questo partner automaticamente. Fuori dalla '
+        'finestra PN o bollettini quella posta non viene offerta e resta in coda. Un partner che chiama è sempre '
+        'servito. Da > a passa la mezzanotte. Ora locale.',
+        'Пусто = всегда. Вне окна вызова PoPT не вызывает этого партнёра автоматически. Вне окна PN или бюллетеней '
+        'эта почта не предлагается и остаётся в очереди. Партнёр, который вызывает сам, обслуживается всегда. С > до '
+        'переходит через полночь. Местное время.',
+        'Порожньо = завжди. Поза вікном виклику PoPT не викликає цього партнера автоматично. Поза вікном PN чи '
+        'бюлетенів ця пошта не пропонується й лишається в черзі. Партнера, що викликає сам, обслуговують завжди. З > '
+        'до переходить через північ. Місцевий час.',
+        'Vacío = siempre. Fuera de la ventana de llamada PoPT no llama a este socio automáticamente. Fuera de la '
+        'ventana PN o de boletines ese correo no se ofrece y queda en la cola. Un socio que llama siempre es '
+        'atendido. Desde > hasta pasa la medianoche. Hora local.'),
+    'bbs_err_window': (
+        'ongeldig tijdvenster, van en tot als UU:MM: {}',
+        'fenêtre horaire non valide, de et à en HH:MM : {}',
+        'neplatné časové okno, od a do jako HH:MM: {}',
+        'nieprawidłowe okno czasowe, od i do jako GG:MM: {}',
+        'janela horária inválida, de e até como HH:MM: {}',
+        'finestra oraria non valida, da e a come HH:MM: {}',
+        'недопустимое окно времени, с и до как ЧЧ:ММ: {}',
+        'неприпустиме вікно часу, з і до як ГГ:ХХ: {}',
+        'ventana horaria no válida, desde y hasta como HH:MM: {}'),
+    'bbs_err_window_days': (
+        'tijdvenster: ongeldige dag: {}',
+        'fenêtre horaire : jour non valide : {}',
+        'časové okno: neplatný den: {}',
+        'okno czasowe: nieprawidłowy dzień: {}',
+        'janela horária: dia inválido: {}',
+        'finestra oraria: giorno non valido: {}',
+        'окно времени: недопустимый день: {}',
+        'вікно часу: неприпустимий день: {}',
+        'ventana horaria: día no válido: {}'),
+    'bbs_window_always': (
+        'altijd',
+        'toujours',
+        'vždy',
+        'zawsze',
+        'sempre',
+        'sempre',
+        'всегда',
+        'завжди',
+        'siempre'),
+    'bbs_window_wait': (
+        'wacht op venster (opent {})',
+        'attend la fenêtre (ouvre {})',
+        'čeká na okno (otevře {})',
+        'czeka na okno (otwiera {})',
+        'aguarda a janela (abre {})',
+        'attende la finestra (apre {})',
+        'ждёт окна (откроется {})',
+        'чекає на вікно (відкриється {})',
+        'espera la ventana (abre {})'),
+    'bbs_window_old': (
+        'Post voor {} wacht al meer dan 24 uur op het venster. Controleer het venster.',
+        'Le courrier pour {} attend sa fenêtre depuis plus de 24 h. Vérifie la fenêtre.',
+        'Pošta pro {} čeká na okno déle než 24 h. Zkontroluj okno.',
+        'Poczta dla {} czeka na okno ponad 24 h. Sprawdź okno.',
+        'O correio para {} espera pela janela há mais de 24 h. Verifica a janela.',
+        'La posta per {} attende la finestra da oltre 24 h. Controlla la finestra.',
+        'Почта для {} ждёт окна больше 24 ч. Проверь окно.',
+        'Пошта для {} чекає на вікно понад 24 год. Перевір вікно.',
+        'El correo para {} espera la ventana desde hace más de 24 h. Revisa la ventana.'),
 }
 
 

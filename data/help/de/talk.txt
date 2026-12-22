@@ -11,6 +11,6 @@ CH macht dasselbe über die Kanalnummer. Schreibt die Station gerade
 Ohne Text beginnt ein Gespräch: Jede Zeile geht an die Station, ihre
 Antworten erscheinen sofort. Ende mit /Q oder Strg-Z; nach 10 Minuten ohne
 Eingabe oder wenn die Station geht, endet es von selbst.
-Für Runden mit mehreren gibt es CONV.
+Für Runden mit mehreren gibt es CONV. Kurzform T wie bei TNN.
 Beispiel:
   TALK MD2ABC Hallo, bist du da?

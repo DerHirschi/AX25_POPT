@@ -121,6 +121,7 @@ STATION_ID_NODE = [
 
 STATION_ID_CONV = [     # converse servers: never get //N, //QTH, //SI ...
     'WinSTOPConv',
+    'PoPT-Conv',        # read right since the name may hold a '-' (cliStationIdent.split_ident, R42)
 ]
 
 BBS_SID_NO_FLAGS = (    # BBS whose SID has no feature flags (no '$'): BBS without forward

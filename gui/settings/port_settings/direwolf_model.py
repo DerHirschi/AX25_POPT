@@ -21,6 +21,7 @@ import shlex
 
 from core.ext_process import direwolf as dw
 from core.ext_process import direwolf_conf as dwc
+from core.ext_process.direwolf_setup import default_name, port_mycall, port_tcp  # noqa: F401 (also used by the views)
 from core.ext_process import manager as em
 
 TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
@@ -61,13 +62,6 @@ STATE_TEXT = {
 # ------------------------------------------------------------------ type
 def is_direwolf_cfg(cfg: dict) -> bool:
     return (cfg or {}).get('parm_PortTyp', '') == BASE_TYPE and bool((cfg or {}).get('parm_ext_instance', ''))
-
-
-def default_name(port_id) -> str:
-    try:
-        return f'dw-port{int(port_id)}'
-    except (TypeError, ValueError):
-        return 'dw-port'
 
 
 def _ext_cfgs():
@@ -124,21 +118,6 @@ def gen_form(cfg: dict) -> dict:
     return out
 
 
-def port_mycall(port_cfg) -> str:
-    """ MYCALL of a generated conf: the first station call of the port ('' if none) """
-    calls = (port_cfg or {}).get('parm_StationCalls') or []
-    return str(calls[0]).upper() if calls else ''
-
-
-def port_tcp(port_cfg) -> int:
-    """ KISSPORT of a generated conf: the TCP port of the PoPT port (0 if not a number) """
-    parm = tuple((port_cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
-    try:
-        return int(str(parm[1]).strip())
-    except (TypeError, ValueError):
-        return 0
-
-
 def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
     """ form['direwolf'] for a port config (a new instance name if the port has none) """
     name = (port_cfg or {}).get('parm_ext_instance', '') or default_name((port_cfg or {}).get('parm_PortNr', -1))
@@ -147,14 +126,21 @@ def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
     return dw_form(inst)
 
 
+def is_local_host(host) -> bool:
+    """ this computer: PoPT starts the managed Dire Wolf here, so only such a host reaches it """
+    h = str(host or '').strip().lower()
+    return h in ('localhost', '::1', '[::1]') or h.startswith('127.')
+
+
 def connection_values(cfg: dict, form: dict = None):
-    """ (host, port) shown when DIREWOLF is chosen: 127.0.0.1 and the KISSPORT of the conf (8001) """
+    """ (host, port) shown when DIREWOLF is chosen: 127.0.0.1 and the KISSPORT of the conf (8001).
+        A host that is not this computer (port was KISSTCP to another one) becomes 127.0.0.1 """
     parm = tuple((cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
     host, port = parm[0], parm[1]
     if not port and form and form.get('conf'):
         info, _err = dw.read_conf(form['conf'])
         port = info.kiss_port if info is not None and info.kiss_port else 0
-    return host or DEFAULT_HOST, str(port or dw.DW_DEFAULT_KISSPORT)
+    return (host if is_local_host(host) else DEFAULT_HOST), str(port or dw.DW_DEFAULT_KISSPORT)
 
 
 # ------------------------------------------------------------------ collect
@@ -265,7 +251,7 @@ def apply_to_cfg(new: dict, form: dict, errors: list, check_files: bool = True):
     new['parm_ext_instance'] = inst['name']
     new['parm_kiss_is_on'] = True
     host, port = (tuple(new.get('parm_PortParm', ('', 0))) + ('', 0))[:2]
-    if not str(host).strip():
+    if not is_local_host(host):                 # empty or another computer: PoPT starts Dire Wolf here
         new['parm_PortParm'] = (DEFAULT_HOST, port)
 
 

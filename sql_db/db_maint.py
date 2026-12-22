@@ -57,8 +57,9 @@ class MaintResult:
 
     @property
     def level(self) -> str:
-        """ For an event of the S4 job: info (ok, not needed), alarm (damage found), warn (anything else). """
-        if self.ok or self.reason in ('not_needed', 'stopped'):
+        """ For an event of the S4 job: info (ok, not needed, stopped, a checkpoint a reader was in the way of), alarm
+        (damage found), warn (anything else). """
+        if self.ok or self.reason in ('not_needed', 'stopped', 'busy'):
             return 'info'
         return 'alarm' if self.reason == 'check_failed' else 'warn'
 

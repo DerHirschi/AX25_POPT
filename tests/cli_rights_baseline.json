@@ -91,6 +91,7 @@
   "SI",
   "SP",
   "SR",
+  "STAT",
   "SYS",
   "TALK",
   "TEL",
@@ -313,7 +314,8 @@
   "TEL",
   "BIRTHDAY",
   "GEB",
-  "COMP"
+  "COMP",
+  "STAT"
  ],
  "ROUTING": [
   "NODES",

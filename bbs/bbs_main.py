@@ -28,6 +28,7 @@ from datetime import datetime
 
 from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
 from bbs import bbs_web_notify
+from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
@@ -1051,6 +1052,10 @@ class BBS:
             return 'port send limit'
         if cfg.get('noConnect', False):
             return 'no outgoing connect'
+        if not self.outgoing_calls_on():
+            return 'outgoing calls off'
+        if not fwd_window.conn_open(cfg):
+            return 'outside the call window'
         if self._st().is_blocked(call):
             return 'blocked by the sysop'
         if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
@@ -1995,6 +2000,9 @@ class BBS:
                 BBS_LOG.debug(log_tag + f"{bbs_call} is connected.. Skipping.")
                 self.set_bbs_timeout(bbs_call)
                 continue
+            if bbs_fwd_q and not fwd_window.conn_open(fwd_cfg):
+                self._note_window_wait(bbs_call)     # Block A: mails wait for the call window
+                continue
             # Updating Next Q
             if all((
                 not next_q,
@@ -2051,15 +2059,25 @@ class BBS:
 
         pn_bid_s = []
         bl_bid_s = []
+        now = time.time()
+        closed = {t for t in ('P', 'B') if not fwd_window.type_open(fwd_cfg, t, now)}   # Block A: per type
+        waiting = False
         for bid, msg_to_fwd in bbs_fwd_q.items():
             typ  = msg_to_fwd.get('typ', '')
             flag = msg_to_fwd.get('flag', 'F')
             if flag not in ['F', 'S=']:
                 continue
+            if typ in closed:
+                waiting = True
+                continue
             if typ == 'P':
                 pn_bid_s.append(bid)
             elif typ == 'B':
                 bl_bid_s.append(bid)
+        if waiting:
+            self._note_window_wait(bbs_call, now)
+        else:
+            self._window_wait_done(bbs_call)
 
         # PN-Prio FWD
         if fwd_cfg.get('pn_prio', True):
@@ -2093,6 +2111,8 @@ class BBS:
             flag          = msg_to_fwd.get('flag', 'F')
             if flag != 'F':
                 continue
+            if msg_to_fwd.get('typ', '') in closed:
+                continue                            # Block A: outside the window of its type
             msg_to_fwd['flag'] = '$'
             bbs_fwd_next_q.append(bid)
             self._fwd_ports[fwd_port_id]['block_byte_c'] += bytes_to_send
@@ -2297,6 +2317,8 @@ class BBS:
 
         if not self.is_fwd_enabled():
             return                                  # paused by the switch: no new outgoing session
+        if not self.outgoing_calls_on():
+            return                                  # A-F2: main switch 'outgoing calls' off, tasks stay
         for port_id, fwd_port in self._fwd_ports.items():
             if self.is_fwd_stopping(port_id):
                 continue
@@ -2333,6 +2355,10 @@ class BBS:
                     continue
                 if noConnect:
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} no outgoing connect. Skipping.")
+                    continue
+                if not fwd_window.conn_open(fwd_bbs_cfg):
+                    # Block A: no call outside the partner's call window; the task stays, mails stay queued
+                    self._note_window_wait(to_bbs_call)
                     continue
                 # port_id = fwd_bbs_cfg.get('port_id'),
                 # own_call    = fwd_bbs_cfg.get('own_call'),
@@ -2389,9 +2415,10 @@ class BBS:
         for h_bbs_k, cfg in self._fwd_cfg.items():
             sched_cfg           = {}
             revers_fwd          = cfg.get('reverseFWD', False)
-            outgoing_fwd        = cfg.get('auto_conn', True)
+            # Block A S0: the partner has no key 'auto_conn' (it was always True); its switch is noConnect
+            outgoing_fwd        = not cfg.get('noConnect', False) and self.outgoing_calls_on()
             if all((revers_fwd, outgoing_fwd)):
-                sched_cfg       = cfg.get('scheduler_cfg', {})
+                sched_cfg       = fwd_window.with_conn_window(cfg.get('scheduler_cfg', {}), cfg)
             autoconn_cfg = {
                 'task_typ':     TASK_TYP_FWD,
                 'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
@@ -2533,10 +2560,17 @@ class BBS:
 
     ###################################
     # Auto FWD
-    def start_autoFwd(self, fwd_bbs: str):
+    def start_autoFwd(self, fwd_bbs: str, force: bool = False):
+        """ force: a start by the sysop (fwd_now), also outside the partner's call window (Block A) """
         fwd_bbs_cfg = self._fwd_cfg.get(fwd_bbs, {})
         if not fwd_bbs_cfg:
             BBS_LOG.error(f"AutoFWD start: No cfg for {fwd_bbs}")
+            return None
+        if not force and not self.outgoing_calls_on():
+            BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs}: outgoing calls switched off, no connect")
+            return None
+        if not force and not fwd_window.conn_open(fwd_bbs_cfg):
+            BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs} outside its call window, no connect")
             return None
         autoconn_cfg = {
             'task_typ':     TASK_TYP_FWD,
@@ -3385,7 +3419,7 @@ class BBS:
         if bbs_call in self._fwd_BBS_q:
             self._fwd_BBS_q[bbs_call]['bbs_fwd_timeout'] = time.time()
         self._status_snap = None
-        return self.start_autoFwd(bbs_call) is not None
+        return self.start_autoFwd(bbs_call, force=True) is not None
 
     def fwd_block(self, bbs_call: str) -> bool:
         """ Sysop: no outgoing forward connect to this partner until fwd_unblock (memory only) """
@@ -3603,28 +3637,6 @@ class BBS:
             'flag': data[0][16],
         }
 
-    def get_hold_msg_fm_BID(self, bid):
-        data = self._db.bbs_get_in_msg_by_BID(bid)
-        if not data:
-            return {}
-        return {
-            'typ':          data[0][15],
-            'bid':          data[0][1],
-            'from_call':    data[0][2],
-            'from_bbs':     data[0][3],
-            'to_call':      data[0][4],
-            'to_bbs':       data[0][5],
-            'size':         data[0][6],
-            'subject':      data[0][7],
-            'header':       data[0][8],
-            'msg':          data[0][9],
-            'path':         data[0][10],
-            'time':         data[0][11],
-            'rx-time':      data[0][12],
-            'new':          data[0][13],
-            'flag':         data[0][14],
-        }
-
     def get_trash_msg_fm_BID(self, mid, tag='IN'):
         if tag == 'IN':
             data = self._db.bbs_get_in_msg_by_MID(mid)
@@ -3696,6 +3708,35 @@ class BBS:
             thread (statistics, status view) """
         return self._st().speeds()
 
+    def outgoing_calls_on(self) -> bool:
+        """ A-F2: global main switch 'outgoing calls' (pms_cfg auto_conn). Off: no automatic call to any partner
+            (queue, schedule, MAIL beacon); partners that call us and the sysop's 'FWD now' still work. """
+        return bool((self._pms_cfg or {}).get('auto_conn', True))
+
+    def _note_window_wait(self, call: str, now: float = None):
+        """ Block A: mails of `call` wait for a window. Memory only; one warning in the BBS log when the wait
+            passes OLD_WARN_H (plan A risk), again after the next wait. """
+        now = time.time() if now is None else now
+        waits = getattr(self, '_window_wait', None)
+        if waits is None:
+            waits = self._window_wait = {}
+        since, warned = waits.get(call, (now, False))
+        if not warned and now - since >= fwd_window.OLD_WARN_H * 3600:
+            BBS_LOG.warning(self._logTag + f"{call}: mails wait for the forward window for more than "
+                                           f"{fwd_window.OLD_WARN_H} h, check the window")
+            warned = True
+        waits[call] = (since, warned)
+
+    def window_wait_since(self, call: str):
+        """ epoch since when mails of `call` wait for a window, None if not (memory, any thread) """
+        ent = (getattr(self, '_window_wait', None) or {}).get(call)
+        return ent[0] if ent else None
+
+    def _window_wait_done(self, call: str):
+        waits = getattr(self, '_window_wait', None)
+        if waits:
+            waits.pop(call, None)
+
     def get_partner_states(self) -> dict:
         """ {call: dict(state, mode, next_try, last_ok, last_err, queued_pn, queued_bl)} for the partner tab, any
             thread; from the status overview (memory only, cached 1 s). state: connected / waiting / error /
@@ -3724,7 +3765,9 @@ class BBS:
             conn = sessions.get(call)
             ret[call] = dict(state=state, mode=str(getattr(conn, '_mode', '') or '') if conn else '',
                              next_try=part.get('next_ts'), last_ok=part.get('last_ts') if part.get('last_ok') else None,
-                             last_err=part.get('reason', ''), queued_pn=part['q_pn'], queued_bl=part['q_bl'])
+                             last_err=part.get('reason', ''), queued_pn=part['q_pn'], queued_bl=part['q_bl'],
+                             # Block A: {conn_window/pn_window/bl_window: None open or epoch of the next opening}
+                             window=fwd_window.state(cfg), window_wait=self.window_wait_since(call))
         return ret
 
     def set_pms_cfg(self):
@@ -3824,9 +3867,6 @@ class BBS:
 
     def del_fwd_q_by_FWD_ID(self, fwdid_list: list):
         return self._db.bbs_del_fwdQ_by_FWDID(fwdid_list)
-
-    def unhold_msg_by_BID(self, bid_list: list):
-        return self._db.bbs_unhold_msg_by_BID(bid_list)
 
     def set_bid(self, bid):
         return self._db.pms_set_bid(bid)

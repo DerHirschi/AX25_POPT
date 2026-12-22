@@ -22,15 +22,18 @@ import logging.handlers
 from datetime import datetime
 
 from cfg.constant import DEBUG_LOG, CFG_logging_path, CFG_data_path, CONSOLE_LOG, BBS_DEBUG_LOG
+from cfg.log_files import PrivateFileHandler, PrivateRotatingFileHandler, secure_log_dir
 
 lg_msg = []
 # Data
 if not os.path.exists(CFG_data_path):
     os.makedirs(CFG_data_path)
     lg_msg.append(CFG_data_path)
-# Logging
-if not os.path.exists(CFG_logging_path):
-    os.makedirs(CFG_logging_path)
+# Logging: logs hold calls and hosts - the folder 0700, every log file 0600, also those of older versions and
+# after a rotation (B-0481). Runs before the first handler opens a file; links are not followed (cfg/log_files.py).
+_log_dir_new = not os.path.lexists(CFG_logging_path)
+LOG_MODES_FIXED = secure_log_dir(CFG_logging_path)
+if _log_dir_new:
     lg_msg.append(CFG_logging_path)
 
 
@@ -113,7 +116,7 @@ logging.getLogger("gtts").setLevel(logging.WARNING)
 logging.getLogger("urllib3").setLevel(logging.WARNING)
 logging.getLogger("PIL").setLevel(logging.WARNING)
 
-main_log_handler = logging.handlers.RotatingFileHandler(
+main_log_handler = PrivateRotatingFileHandler(
     f_name, mode=f_mode, maxBytes=LOG_LIMITS['max_mb'][0] * 1024 * 1024,
     backupCount=LOG_LIMITS['files'][0] - 1, encoding='utf-8')
 main_log_handler.setFormatter(_formatter())
@@ -140,7 +143,10 @@ if CONSOLE_LOG:
 ###########################################
 # ############
 for el in lg_msg:
-    logger.warning(f'Directory {el} not found ! Creating new Directory.')
+    # expected on the first start (as cfg_fnc, LOGS>CONFIG-9)
+    logger.info(f'Directory {el} created (was missing)')
+if LOG_MODES_FIXED and not _log_dir_new:
+    logger.info(f'Logs: {LOG_MODES_FIXED} file(s)/folder(s) in {CFG_logging_path} set to owner-only (B-0481)')
 
 
 def write_log_banner(handler=None):
@@ -267,7 +273,7 @@ dt_str  = datetime.now().strftime('%y%m%d')
 # Log Book # TODO LogBook FNC
 LOG_BOOK        = logging.getLogger('Logbook')
 formatter       = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
-fileHandler     = logging.FileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler     = PrivateFileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler.setFormatter(formatter)
 LOG_BOOK.setLevel(logging.INFO)
 LOG_BOOK.addHandler(fileHandler)
@@ -280,7 +286,7 @@ if CONSOLE_LOG:
 # BBS Log #
 BBS_LOG         = logging.getLogger('BBS')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_bbs = logging.FileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler_bbs = PrivateFileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler_bbs.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -298,7 +304,7 @@ if CONSOLE_LOG:
 # PRP-Admin Log #
 PRP_ADMIN_LOG         = logging.getLogger('PRP-Admin')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_prp_admin = logging.FileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler_prp_admin = PrivateFileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a', encoding='utf-8')
 fileHandler_prp_admin.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -316,7 +322,7 @@ if CONSOLE_LOG:
 # Not in the main log (_MainLogFilter) and not in the PRP log stream (unknown source name there).
 CMD_LOG = logging.getLogger('CmdLog')
 if not CMD_LOG.handlers:
-    fileHandler_cmd = logging.FileHandler(f'{CFG_logging_path}cmd{dt_str}.log', mode='a', encoding='utf-8')
+    fileHandler_cmd = PrivateFileHandler(f'{CFG_logging_path}cmd{dt_str}.log', mode='a', encoding='utf-8')
     fileHandler_cmd.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
                                                    datefmt=LOG_DATEFMT))
     CMD_LOG.setLevel(logging.INFO)
@@ -328,7 +334,7 @@ if not CMD_LOG.handlers:
 # the PRP log stream (unknown source name there). delay=True: no file until a line is written.
 FT_LOG = logging.getLogger('FileTransfer')
 if not FT_LOG.handlers:
-    fileHandler_ft = logging.handlers.RotatingFileHandler(
+    fileHandler_ft = PrivateRotatingFileHandler(
         f'{CFG_logging_path}ft{dt_str}.log', mode='a', maxBytes=5 * 1024 * 1024, backupCount=3,
         encoding='utf-8', delay=True)
     fileHandler_ft.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
@@ -340,9 +346,10 @@ if not FT_LOG.handlers:
 # APRS bulletin log (PRIO 32 E9, APRS 1.0.1 ch. 14 'Logging'): replaced and expired lines of the bulletin board,
 # written by ax25aprs/aprs_sms.py through log_helpers.safe_text (agreed with DEV-Logs, LOGS>APRS-1). Not in the
 # main log (_MainLogFilter); delay=True: no file until a line is written. No switch: a few lines a day.
+# Owner-only file, also after a rollover (PrivateRotatingFileHandler, B-0481).
 APRS_BLN_LOG = logging.getLogger('APRSBulletins')
 if not APRS_BLN_LOG.handlers:
-    fileHandler_aprs_bln = logging.handlers.RotatingFileHandler(
+    fileHandler_aprs_bln = PrivateRotatingFileHandler(
         f'{CFG_logging_path}aprs_bulletins{dt_str}.log', mode='a', maxBytes=1024 * 1024, backupCount=3,
         encoding='utf-8', delay=True)
     fileHandler_aprs_bln.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
@@ -356,7 +363,7 @@ NETROM_TRAFFIC_LOG = logging.getLogger('NetRomTraffic')
 if not NETROM_TRAFFIC_LOG.handlers:
     # delay=True: the file is only created when a line is written (no empty file per day; since NET/ROM
     # phase 2 nothing writes here - DEV-NetRom may add a raw traffic log again)
-    fileHandler_netrom = logging.FileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
+    fileHandler_netrom = PrivateFileHandler(f'{CFG_logging_path}netrom_traffic{dt_str}.log', mode='a',
                                              delay=True, encoding='utf-8')
     fileHandler_netrom.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     NETROM_TRAFFIC_LOG.setLevel(logging.DEBUG)

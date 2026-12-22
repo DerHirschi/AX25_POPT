@@ -2,6 +2,19 @@ from cfg.constant import STATION_ID_SYSOP, STATION_ID_NODE, STATION_ID_BBS, STAT
     BBS_REVERS_FWD_CMD, STATION_ID_MCAST, STATION_ID_CONV, BBS_SID_NO_FLAGS
 from cfg.logger_config import logger
 
+# SW-IDs whose 'C' flag offers COMP (comp.md 7, PLAN-PROTOKOLL>CLI-5): exactly these PoPT names, never MCast
+COMP_OFFER_SW_IDS = ('PoPT', 'PoPTNode', 'PoPT-Conv')
+
+
+def split_ident(inner: str):
+    """ '{...}' without the braces -> (sw-id, version, flags): flags are the last field, the version the one before,
+        the name is the rest (it may hold a '-': PoPT-Conv). Fewer than three fields -> None """
+    parts = inner.rsplit('-', 2)
+    if len(parts) < 3 or not parts[0]:
+        return None
+    return parts[0], parts[1], parts[2]
+
+
 def get_station_id_obj(inp_line):
 
     if not inp_line:
@@ -31,7 +44,11 @@ def get_station_id_obj(inp_line):
 
 
 def validate_id_str(inp: str):
-    tmp = inp[1:-1].split('-')
+    if inp.startswith('{'):         # station ident: the name may hold a '-' (PoPT-Conv); never fixed indices
+        parts = split_ident(inp[1:-1])
+        tmp = list(parts) if parts else []
+    else:
+        tmp = inp[1:-1].split('-')
     if len(tmp) >= 3:
         if tmp[0] in STATION_ID_SYSOP + STATION_ID_NODE + STATION_ID_BBS + STATION_ID_MCAST + STATION_ID_CONV:
             return tmp
@@ -52,13 +69,14 @@ class DefaultID:
 
     def __init__(self, inp: str):
         setattr(self, 'typ', getattr(self, 'typ'))
-        temp            = inp[1:-1].split('-')
+        temp            = split_ident(inp[1:-1]) or ('', '', '')
         self.software   = temp[0]
         self.version    = temp[1]
         flags           = temp[2]
         self.id_str     = str(inp)
         # NODE & SYSOP Parameter
         self.didadit        = None
+        self.comp_offer     = False     # 'C': the station takes //COMP from us (only PoPT names, comp.md 7)
         self.knows_me       = None
         self.txt_encoding   = None
         self.e              = False
@@ -67,6 +85,8 @@ class DefaultID:
             self.didadit    = False
             if 'D' in flags:
                 self.didadit = True
+            if 'C' in flags and self.software in COMP_OFFER_SW_IDS:
+                self.comp_offer = True
             if '?' in flags:
                 self.knows_me = False
             if flags[0].isdigit():

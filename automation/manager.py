@@ -6,7 +6,7 @@ alarms, sensor store) and the local action executors.
 Rules: the predefined alarm outputs of the GPIO settings (automation/gpio_actions.py, rebuilt
 when the GPIO configuration changes) plus own rules (set_user_rules; storage and editor follow).
 
-Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg, text_variant (local) and beacon, aprs_beacon,
+Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg, text_variant, dx_mode (local) and beacon, aprs_beacon,
 automail (radio, S4d; only after the send brake of the engine). connect_cmd has no executor yet
 (scheduler type CMD): the engine logs it. Radio actions use the existing configurations and the
 same gates as the scheduler (global beacon switch, enabled, own call set).
@@ -75,7 +75,8 @@ class AutomationManager:
         self._pulses = {}               # (rule id, pin): time to switch off
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
-        facts = Facts(gpio=self._fact_gpio, alarms=self._fact_alarm, sensor=self._store.value, now=now)
+        facts = Facts(gpio=self._fact_gpio, alarms=self._fact_alarm, sensor=self._store.value, now=now,
+                      dx_mode=self._fact_dx_mode)
         self.engine = RuleEngine([], facts=facts, clock=clock, executors={
             'gpio_follow': self._follow,
             'gpio_set': self._exec_gpio_set,
@@ -83,6 +84,7 @@ class AutomationManager:
             'var': self._exec_var,
             'sysop_msg': self._exec_sysop_msg,
             'text_variant': self._exec_text_variant,
+            'dx_mode': self._exec_dx_mode,
             'beacon': self._exec_beacon,
             'aprs_beacon': self._exec_aprs_beacon,
             'automail': self._exec_automail,
@@ -282,6 +284,45 @@ class AutomationManager:
         elif station_texts.get_active_variant(call) == variant:
             station_texts.set_active_variant(call, '')
             logger.info(LOG_TAG + f"rule {rule['id']!r}: {call} texts normal again")
+
+    # ------------------------------------------------------------ DX mode (PRIO 53 X-G2)
+    def _dx(self):
+        getter = getattr(self._get_ph(), 'get_dx_mode', None)
+        return getter() if callable(getter) else None
+
+    def _fact_dx_mode(self, port):
+        """ condition dx_mode: on for this port (None: on any port); None = no DX mode here """
+        dx = self._dx()
+        if dx is None:
+            return None
+        return bool(dx.active_ports()) if port is None else bool(dx.is_active(port))
+
+    def _exec_dx_mode(self, act, event, rule):
+        """ on=True starts the DX mode (by 'rule:<id>'), on 'off' of the rule it ends again only with follow and
+        only while this rule started it. on=False ends a mode a rule started, never one started by hand, CLI
+        or the DX alarm (sysop decision wins). """
+        dx = self._dx()
+        if dx is None:
+            return self._skip(rule, 'no DX mode here')
+        by = f"rule:{rule['id']}"
+        start = act.get('on', True)
+        if event == 'on' and start:
+            if not dx.start(act.get('ports') or None, by=by, max_min=act.get('max_min')):
+                self._skip(rule, 'DX mode not started (no radio port)')
+            return
+        if event == 'off' and not (start and act.get('follow')):
+            return
+        if event not in ('on', 'off'):
+            return
+        owner = str(dx.status().get('by') or '')
+        mine = owner == by if event == 'off' else owner.startswith('rule:')
+        if not mine:
+            if owner:
+                log_throttled(logger, logging.INFO, ('dx_keep', rule['id'], owner),
+                              LOG_TAG + f"rule {rule['id']!r}: DX mode left on (started by {owner})",
+                              throttle=self._throttle)
+            return
+        dx.stop(by=by, reason='rule')
 
     # ------------------------------------------------------------ radio (after the send brake)
     def _skip(self, rule, text):
