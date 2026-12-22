@@ -335,6 +335,8 @@ class RouteStatsCases:
         rows.append(entry(300, call='MD5XYZ', port_id=2, disco=False))
         rows.append(entry(301, call='MD5XYZ', port_id=2))
         rows.append(entry(5000, disco=False))               # outside the time window below
+        rows.append(dict(entry(400, call='MD6INT', disco=False), inter_connect=True))  # inter-connect
+        rows.append(dict(entry(401, call='MD6INT'), inter_connect=True))
         self.assertEqual(self.db.conn_hist_import(rows), len(rows))
 
     def test_route_stats(self):
@@ -351,6 +353,8 @@ class RouteStatsCases:
         self.assertEqual(first['rx_bytes'], sum(200 + 10 * n + 1 for n in range(6)))
         self.assertEqual((first['first'][:19], first['last'][:19]), ('2026-12-20 10:00:00', '2026-12-20 10:00:51'))
         self.assertEqual(self.db.conn_hist_route_stats(until, until + timedelta(days=1))[0]['connects'], 1)
+        inter = [r for r in self.db.conn_hist_route_stats(T0, until, inter=True) if r['from_call'] == 'MD6INT']
+        self.assertEqual([(r['connects'], r['discos'], r['ok']) for r in inter], [(1, 1, 1)])   # only with inter=True
         self.assertTrue(lock_is_free(self.db))
 
     def test_route_stats_filters_and_limit(self):

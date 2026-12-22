@@ -212,11 +212,13 @@ class ConnHistDBMixin:
                  f"{'WHERE ' + ' AND '.join(where) + ' ' if where else ''}ORDER BY time DESC, ID DESC LIMIT %s;")
         return [conn_hist_from_row(r) for r in (self._send_query_bin(query, tuple(args)) or [])]
 
-    def conn_hist_route_stats(self, since, until, port_id=None, call=None, limit=CONN_HIST_ROUTE_LIMIT) -> list:
+    def conn_hist_route_stats(self, since, until, port_id=None, call=None, limit=CONN_HIST_ROUTE_LIMIT,
+                              inter=False) -> list:
         """
         Route audit (E5, DB>STATISTIK-5): connections per way in since <= time < until (datetime or time text),
         grouped by (from_call, own_call, port_id, via). Optional filters port_id and call (exact from_call,
-        upper-cased). One row is written at the connect (disco 0) and one at the disconnect (disco 1, with
+        upper-cased). inter=False (default, STATISTIK>DB-3) leaves out inter-connects (between own channels or
+        stations, no way into the net). One row is written at the connect (disco 0) and one at the disconnect (disco 1, with
         duration and bytes); so:
           connects  rows with disco 0          discos  rows with disco 1
           ok        disconnects with duration_s > 30 and data (rx + tx bytes > 0)  - rule of DEV-Statistik
@@ -239,6 +241,8 @@ class ConnHistDBMixin:
         if call:
             where.append('from_call = %s')
             args.append(str(call).strip().upper())
+        if not inter:
+            where.append('inter_connect = 0')
         args.append(int(limit))
         query = ("SELECT from_call, own_call, port_id, via, "
                  "SUM(CASE WHEN disco = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN disco = 1 THEN 1 ELSE 0 END), "
