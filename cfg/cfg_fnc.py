@@ -226,33 +226,34 @@ def exist_awthemes_path():
         return True
     return False
 
+def _make_missing_dir(path: str, log=None):
+    """ Create a missing directory: expected on the first start or after an update, so INFO (LOGS>CONFIG-9);
+    a failing makedirs raises as before. """
+    os.makedirs(path)
+    (log or logger).info(f'Directory {path} created (was missing)')
+
+
 def init_dir_struct():
     first_setup = False
     if not os.path.exists(CFG_data_path):
-        logger.warning(f'Directory {CFG_data_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_data_path)
+        _make_missing_dir(CFG_data_path)
         first_setup = True
     if not os.path.exists(CFG_data_path + CFG_usertxt_path):
-        logger.warning(f'Directory {CFG_data_path + CFG_usertxt_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_data_path + CFG_usertxt_path)
+        _make_missing_dir(CFG_data_path + CFG_usertxt_path)
         first_setup = True
     # File Transfer
     if not os.path.exists(CFG_ft_downloads):
-        logger.warning(f'Directory {CFG_ft_downloads} not found ! Creating new Directory.')
-        os.makedirs(CFG_ft_downloads)
+        _make_missing_dir(CFG_ft_downloads)
     # Logging
     if not os.path.exists(CFG_logging_path):
-        logger.warning(f'Directory {CFG_logging_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_logging_path)
+        _make_missing_dir(CFG_logging_path)
     return first_setup
 
 def init_bbs_dir():
     if not os.path.exists(CFG_bbs_data_path):
-        BBS_LOG.warning(f'Directory {CFG_bbs_data_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_bbs_data_path)
+        _make_missing_dir(CFG_bbs_data_path, BBS_LOG)
     if not os.path.exists(CFG_bbs_import_path):
-        BBS_LOG.warning(f'Directory {CFG_bbs_import_path} not found ! Creating new Directory.')
-        os.makedirs(CFG_bbs_import_path)
+        _make_missing_dir(CFG_bbs_import_path, BBS_LOG)
 
 ###############################
 # Port CFGs
