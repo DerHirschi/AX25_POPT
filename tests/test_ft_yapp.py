@@ -285,6 +285,18 @@ class TestSlowLink(_Base):
             with self.assertLogs('PoPT', level='WARNING'):
                 self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 70))
 
+    def test_own_unacked_l4_frames_hold_tc(self):
+        clock = Clock()
+        with ft_env(self.dl, yapp_timeout_s=60), mock.patch.object(ft_yapp, '_now', clock):
+            lb = FtLoopback()
+            self.send(lb, SI)
+            lb.rx.tx_wire = bytearray()
+            lb.rx.l4_unacked = 1                            # NET/ROM session: our frame not L4-acked yet
+            self.assertEqual(self.ticks(lb, clock, 150), b'')
+            lb.rx.l4_unacked = 0
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 70))
+
     def test_error_names_the_peer_cancel(self):
         with ft_env(self.dl, yappc=False):
             lb = FtLoopback()
