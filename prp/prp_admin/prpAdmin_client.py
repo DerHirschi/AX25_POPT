@@ -41,7 +41,7 @@ def _version_key(ver: str):
     for part in str(ver).strip().split('.'):
         digits = ''
         for ch in part:
-            if not ch.isdigit():
+            if ch not in '0123456789':      # not isdigit(): it takes '²' etc., which int() refuses
                 break
             digits += ch
         if not digits:

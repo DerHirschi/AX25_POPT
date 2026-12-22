@@ -46,6 +46,11 @@ class TestCapture(unittest.TestCase):
 
 class TestClientGate(unittest.TestCase):
 
+    def setUp(self):
+        # the 'version not readable' warning is throttled under one key: each test sees its own first one
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset(('prp_admin_ver', 'unreadable'))
+
     def _client_with(self, ident):
         client, cl, sv = _pair()
         cl.prp_state_manager = SimpleNamespace(get_remote=lambda key: ident if key == 'stat_identy' else None)
@@ -88,6 +93,13 @@ class TestClientGate(unittest.TestCase):
                 job = client.request('PING', {})
                 self.assertEqual(job.state, JOB_ERROR if old else JOB_DONE)
                 self.assertEqual(bool(sent), not old)
+
+    def test_unicode_digits_unreadable_no_crash(self):
+        """ PLAN-PROTOKOLL NIT: '²'.isdigit() is True, int('²') raises - such a part counts as unreadable """
+        client, sent = self._client_with(SimpleNamespace(software='PoPT', version='2.127.\u00b2', typ='SYSOP'))
+        with self.assertLogs('PRP-Admin', level=logging.WARNING):
+            self.assertFalse(client.remote_too_old())
+        self.assertEqual(client.request('PING', {}).state, JOB_DONE)
 
     def test_unreadable_version_goes_out_logged(self):
         client, sent = self._client_with(SimpleNamespace(software='PoPT', version='x.y', typ='SYSOP'))
