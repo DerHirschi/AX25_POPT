@@ -1117,16 +1117,17 @@ Neu:
     Mailbox-Rufzeichen (vorhandene Station vom Typ BOX oder neue, Vorschlag eigenes Rufzeichen mit SSID 8), Sysop,
     H-Adresse (z. B. #HH.DEU.EU, mit Forward nötig, Prüfung wie in den BBS-Einstellungen) und die Ports (ohne
     Telnet), an denen Nutzer die Mailbox connecten. Gespeichert wird erst die Station mit den Ports, dann die
-    Mailbox wie in den BBS-Einstellungen; alle anderen BBS-Einstellungen und die Partner bleiben. Die Mailbox
-    wählt nie selbst an: Wird Forward hier eingeschaltet, bleiben die Forward-Verbindungen aus, bis man sie in
-    den BBS-Einstellungen einschaltet. Am Ende führen Knöpfe zum Forward-Partner-Assistenten und zu den
+    Mailbox wie in den BBS-Einstellungen; alle anderen BBS-Einstellungen und die Partner bleiben. Die
+    automatischen Forward-Anrufe (Hauptschalter) bleiben, wie sie sind; nur wenn Forward hier eingeschaltet wird
+    und schon Partner da sind, die sofort angerufen würden, schaltet der Assistent sie aus und sagt es in der
+    Vorschau (ankommender Forward und „FWD jetzt“ gehen weiter). Am Ende führen Knöpfe zum Forward-Partner-Assistenten und zu den
     BBS-Einstellungen.
   - Forward-Partner hinzufügen (Einstellungen › Forward-Partner-Assistent, auch am Ende des Mailbox-Assistenten):
     Rufzeichen und H-Adresse der Partner-Box, Weg (Port mit höchstens 7 Digis oder AXIP-Adresse), Software der
     Partner-Box (PoPT, FBB, OpenBCM, andere: legt Protokoll und Binärmodus fest), persönliche Nachrichten und
     Bulletins (alle/keine). Geprüft wie in den BBS-Einstellungen; alle anderen Partner und Einstellungen bleiben.
-    Der neue Partner wird nie von selbst angerufen, außer man setzt in der Vorschau den Haken „alle 30 Minuten
-    anrufen“; Nachrichten von ihm kommen trotzdem an. Zeitplan, Connect-Skript, S&F-Passwort und Routing-Listen
+    Der neue Partner wird nie von selbst angerufen, außer man setzt in der Vorschau den Haken „anrufen“: dann
+    bei neuer Post und alle 30 Minuten. Nachrichten von ihm kommen trotzdem an. Zeitplan, Connect-Skript, S&F-Passwort und Routing-Listen
     bleiben in den BBS-Einstellungen.
   - Zugang & Passwörter (Einstellungen › Zugang-&-Passwörter-Assistent): für das eigene Rufzeichen das
     PRP-Admin-Passwort (mindestens 8 Zeichen; PoPT speichert es noch im Klartext und sagt das, ein späteres Update
