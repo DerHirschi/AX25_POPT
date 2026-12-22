@@ -13,7 +13,12 @@
       A3  ax25    a digi of a used connect path not heard for a3_dead_days (MH and every heard path) risk low
       N1  netrom  the best route to a destination changed >= n1_changes times in 24 h            risk medium
       N3  netrom  route_check says 'dead' for a pair for >= n3_dead_h hours and it is not blocked risk medium
-    APRS (P1/P2) and BBS (B1/B2) follow with their providers (R4/R5); N4/N5 with the suspicion data (S4).
+      N4  netrom  a neighbour took part in >= n4_changes best route changes at >= n4_dests destinations
+                  within 24 h (facts 'suspects')                                                risk high
+      N5  netrom  a destination's best route changed >= n5_changes times in 24 h only between two
+                  neighbours whose quality differs by < n5_diff_pct % (facts 'pingpong')         risk high
+    N4/N5 act on the whole network: hint and jump to the routing window only, never a take-over.
+    APRS (P1/P2) and BBS (B1/B2) follow with their providers (R4/R5).
 """
 import hashlib
 from dataclasses import dataclass, field
@@ -34,10 +39,15 @@ DEFAULTS = {
     'a3_dead_days': 30,
     'n1_changes': 6,
     'n3_dead_h': 24,
+    'n4_changes': 12,
+    'n4_dests': 3,
+    'n5_changes': 6,
+    'n5_diff_pct': 20,
 }
 LIMITS = {'window_days': (1, 365), 'a1_direct_days': (1, 90), 'a2_min_tries': (2, 1000), 'a2_bad_pct': (0, 100),
           'a2_good_pct': (0, 100), 'a2_good_min': (1, 1000), 'a3_dead_days': (1, 3650), 'n1_changes': (2, 1000),
-          'n3_dead_h': (1, 8760)}
+          'n3_dead_h': (1, 8760), 'n4_changes': (2, 10000), 'n4_dests': (1, 1000), 'n5_changes': (2, 1000),
+          'n5_diff_pct': (1, 100)}
 
 
 @dataclass
@@ -238,8 +248,52 @@ def rule_n3(data, now, cfg):
     return out
 
 
+def rule_n4(data, now, cfg):
+    """ facts['suspects'] = {neighbour: {'changes': n, 'dests': m}} (best changes of the last 24 h the
+    neighbour took part in, from or to it; DEV-NetRom) """
+    c = settings(cfg)
+    out = []
+    for nbr, info in sorted((_facts(data, 'netrom').get('suspects') or {}).items()):
+        if not isinstance(info, dict):
+            continue
+        n, m = _num(info.get('changes')), _num(info.get('dests'))
+        if n < c['n4_changes'] or m < c['n4_dests']:
+            continue
+        out.append(Suggestion(
+            id=f'N4|netrom|{nbr}', kind='netrom', rule='N4', title_key='ra_s_n4', params={'nbr': nbr},
+            reason_key='ra_s_n4_reason', reason_params={'nbr': nbr, 'n': n, 'm': m}, benefit_key='ra_s_n4_benefit',
+            risk='high', target=('routing', nbr), basis=('N4', nbr)))
+    return out
+
+
+def rule_n5(data, now, cfg):
+    """ facts['pingpong'] = [{'dest', 'a', 'qa', 'b', 'qb', 'changes'}]: destinations whose changes of the last
+    24 h ran only between the neighbours a and b, with their quality now (0..255) """
+    c = settings(cfg)
+    out = []
+    for item in (_facts(data, 'netrom').get('pingpong') or []):
+        if not isinstance(item, dict):
+            continue
+        dest, a, b = str(item.get('dest', '')), str(item.get('a', '')), str(item.get('b', ''))
+        qa, qb, n = _num(item.get('qa')), _num(item.get('qb')), _num(item.get('changes'))
+        top = max(qa, qb)
+        if not dest or n < c['n5_changes'] or top <= 0:
+            continue
+        diff = int(round(100.0 * abs(qa - qb) / top))
+        if diff >= c['n5_diff_pct']:
+            continue
+        pair = tuple(sorted((a, b)))
+        out.append(Suggestion(
+            id=f'N5|netrom|{dest}', kind='netrom', rule='N5', title_key='ra_s_n5',
+            params={'dest': dest, 'a': pair[0], 'b': pair[1]}, reason_key='ra_s_n5_reason',
+            reason_params={'dest': dest, 'a': pair[0], 'b': pair[1], 'n': n, 'diff': diff},
+            benefit_key='ra_s_n5_benefit', risk='high', target=('routing', dest), basis=('N5', dest) + pair))
+    return out
+
+
 RULES = (('A1', 'ax25', rule_a1), ('A2', 'ax25', rule_a2), ('A3', 'ax25', rule_a3),
-         ('N1', 'netrom', rule_n1), ('N3', 'netrom', rule_n3))
+         ('N1', 'netrom', rule_n1), ('N3', 'netrom', rule_n3), ('N4', 'netrom', rule_n4),
+         ('N5', 'netrom', rule_n5))
 RISK_ORDER = {r: i for i, r in enumerate(reversed(RISKS))}
 
 
