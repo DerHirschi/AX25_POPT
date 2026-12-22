@@ -49,14 +49,19 @@ ENTRIES = [
     _p('pipe_parm_permanent', 'pipe', ('Dauerhaft', 'Permanent'),
        ('Die Pipe bleibt über einen Neustart eingerichtet.', 'The pipe stays set up over a restart.'), 'bool'),
     _p('pipe_parm_c_text', 'pipe', ('Connect-Text', 'Connect text'),
-       ('Wird beim Verbinden gesendet.', 'Sent when connecting.'), 'text', max_len=C_TEXT_MAX),
+       ('Geht auf Funk, sobald die Gegenstelle da ist: bei Dateien beim Start, bei TCP und seriell, wenn die '
+        'Gegenstelle verbunden ist.',
+        'Goes on air once the backend is there: for files at start, for TCP and serial when the backend is '
+        'connected.'), 'text', max_len=C_TEXT_MAX),
     _num('pipe_parm_PacLen', 'pipe', ('Paketlänge', 'Packet length'),
          ('Bytes je Rahmen, 0 = Wert des Ports.', 'Bytes per frame, 0 = value of the port.')),
     _num('pipe_parm_MaxFrame', 'pipe', ('MaxFrame', 'MaxFrame'),
          ('Rahmen ohne Bestätigung, 0 = Wert des Ports.', 'Frames without acknowledgement, 0 = value of the port.')),
     _p('pipe_parm_line_mode', 'pipe', ('Zeilenende', 'Line ends'),
-       ('Text: Zeilenende \\n wird zu \\r auf Funk und zurück. Unverändert: die Bytes gehen so durch.',
-        'Text: line end \\n becomes \\r on air and back. Unchanged: the bytes pass as they are.'),
+       ('Text: Zeilenende \\r (auch CR LF, \\r\\n) auf Funk wird \\n an der Gegenstelle und umgekehrt. '
+        'Unverändert: die Bytes gehen so durch.',
+        'Text: line end \\r (also CR LF, \\r\\n) on air becomes \\n at the backend and back. Unchanged: the '
+        'bytes pass as they are.'),
        'choice', choices=tuple((m, _LINE_MODE_NAMES[m]) for m in LINE_MODES)),
     _p('pipe_parm_address_str', 'pipe.ui', ('Ziel und Digis', 'Destination and digis'),
        ("'ZIEL VIA1 VIA2 …', durch Leerzeichen getrennt.", "'DEST VIA1 VIA2 …', separated by spaces."),
@@ -82,15 +87,21 @@ ENTRIES = [
     _num('pipe_parm_pipe_loop_timer', 'pipe.backend', ('Dateien prüfen alle', 'Check files every'),
          ('Abstand, in dem die Sendedatei geprüft wird.', 'Interval at which the send file is checked.'), unit='s'),
     _p('pipe_be_send_at_init', 'pipe.backend', ('Beim Start an die Gegenstelle', 'To the backend at start'),
-       ('Wird beim Start an die Gegenstelle gesendet, nicht auf Funk. Bleibt bei einem Import lokal.',
-        'Sent to the backend at start, not on air. Stays local on an import.'), 'text', max_len=SEND_AT_INIT_MAX),
+       ('Wird an die Gegenstelle gesendet, sobald sie verbunden ist (auch nach einem Neuaufbau), nicht auf Funk. '
+        'Bleibt bei einem Import lokal.',
+        'Sent to the backend whenever it connects (also after a reconnect), not on air. Stays local on an import.'),
+       'text', max_len=SEND_AT_INIT_MAX),
     _p('pipe_be_flush_rx_at_init', 'pipe.backend', ('Empfang beim Start leeren', 'Flush reception at start'),
        ('Verwirft, was die Gegenstelle vor dem Start geschickt hat (TCP-Client, seriell).',
         'Drops what the backend sent before the start (TCP client, serial).'), 'bool'),
     _p('pipe_be_reinit_conn', 'pipe.backend', ('Nach Verlust neu verbinden', 'Reconnect after a loss'),
-       ('Verbundene Pipe: Geht die Gegenstelle verloren, baut PoPT sie neu auf.',
-        'Connected pipe: when the backend is lost, PoPT builds it again.'), 'bool'),
+       ('Verbundene Pipe: Geht die Gegenstelle verloren, baut PoPT sie neu auf. Aus: die Funkverbindung wird '
+        'getrennt.',
+        'Connected pipe: when the backend is lost, PoPT builds it again. Off: the radio link is disconnected.'),
+       'bool'),
     _num('pipe_be_queue_kib', 'pipe.backend', ('Puffer je Richtung', 'Buffer per direction'),
-         ('Ist er voll, hält die Pipe an (verbunden) bzw. verwirft und zählt (UI).',
-          'When it is full the pipe holds back (connected) or drops and counts (UI).'), unit='KiB'),
+         ('Ist er voll, hält die Pipe an (verbunden: RNR zur Gegenstation bzw. die Gegenstelle wird nicht mehr '
+          'gelesen) oder verwirft und zählt (UI).',
+          'When it is full the pipe holds back (connected: RNR to the other station or the backend is no longer '
+          'read) or drops and counts (UI).'), unit='KiB'),
 ]

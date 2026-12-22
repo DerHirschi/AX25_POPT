@@ -28,7 +28,7 @@ def _bool(key, group, label, help_text, restart=False):
     return P(_BASE + key, group, label, help_text, 'bool', restart=restart, owner=_OWNER)
 
 
-# status bars (GUI>CONFIG-17): provisional limits until DEV-GUI's fit measurement at 1280x720
+# status bars (GUI>CONFIG-17): limits checked by DEV-GUI's fit measurement at 1280x720 (GUI>CONFIG-19)
 STAT_BAR_SIZE_RANGE = (7, 14)
 STAT_BAR_PAD_RANGE = (0, 6)
 _STAT_BAR_HELP = ('Die Höhe der Leiste folgt der Schrift. Wirkt sofort.',
