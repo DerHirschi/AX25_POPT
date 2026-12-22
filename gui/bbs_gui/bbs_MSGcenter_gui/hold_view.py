@@ -1,0 +1,194 @@
+"""
+Held mails in the message center (R41, sketch DEV-BBS SKIZZE_HELD_MAILS, released by the user; DEV-GUI-2).
+
+The tab Hold reads and changes held mails only through the facade bbs/bbs_hold.py (DEV-BBS). Its calls ask the DB:
+they run in one helper thread per window (HoldRunner), never in the Tk thread; the results come back through
+poll() in the Tk thread. The counts for 'Hold (n)' and the counter come from BBS.held_summary() (memory).
+No automatic release: every change is a button press, discard always asks, release asks above BULK_ASK mails.
+"""
+import queue
+import threading
+import time
+import tkinter as tk
+from tkinter import ttk
+
+from bbs.bbs_hold import REASON_RULE
+from cfg.constant import FONT
+from cfg.logger_config import logger
+
+POLL_MS     = 100           # Tk thread: deliver finished jobs while one is running
+COUNT_MS    = 5000          # Tk thread: 'Hold (n)' and the counter from held_summary()
+LOG_SIZE    = '820x420'
+VIEW_SIZE   = '820x560'
+WRAP        = 900           # px: header lines of a held mail (long addresses)
+TIME_FMT    = '%d.%m. %H:%M'
+
+
+class HoldRunner:
+    """ One helper thread for the DB calls of the facade. Tk thread: submit() and poll(). """
+
+    def __init__(self, name: str = 'BBSHoldGui'):
+        self._jobs = queue.Queue()
+        self._done = queue.Queue()
+        self._busy = 0
+        self._thread = threading.Thread(target=self._run, name=name, daemon=True)
+        self._thread.start()
+
+    @property
+    def busy(self) -> bool:
+        return self._busy > 0
+
+    def submit(self, fnc, *args, on_done=None, **kwargs):
+        """ Tk thread: fnc(*args, **kwargs) in the helper thread; later on_done(result, error) in the Tk thread """
+        self._busy += 1
+        self._jobs.put((fnc, args, kwargs, on_done))
+
+    def poll(self, limit: int = 20) -> bool:
+        """ Tk thread: deliver finished jobs; True if one was delivered """
+        delivered = False
+        while limit:
+            try:
+                on_done, result, error = self._done.get_nowait()
+            except queue.Empty:
+                break
+            limit -= 1
+            delivered = True
+            self._busy = max(0, self._busy - 1)
+            if on_done is None:
+                continue
+            try:
+                on_done(result, error)
+            except Exception as ex:
+                logger.exception(f'BBS hold GUI: callback error: {ex}')
+        return delivered
+
+    def stop(self):
+        self._jobs.put(None)
+
+    def is_alive(self) -> bool:
+        return self._thread.is_alive()
+
+    def _run(self):
+        while True:
+            job = self._jobs.get()
+            if job is None:
+                break
+            fnc, args, kwargs, on_done = job
+            try:
+                result, error = fnc(*args, **kwargs), None
+            except Exception as ex:
+                result, error = None, ex
+                logger.warning(f'BBS hold GUI: {getattr(fnc, "__name__", fnc)} failed: {ex!r}')
+            self._done.put((on_done, result, error))
+
+
+# --- Tk-free helpers --------------------------------------------------------------------------------------------
+def fmt_ts(ts) -> str:
+    """ epoch -> 'dd.mm. HH:MM', '' if unknown """
+    if ts is None:
+        return ''
+    try:
+        return time.strftime(TIME_FMT, time.localtime(float(ts)))
+    except (TypeError, ValueError, OverflowError, OSError):
+        return ''
+
+
+def reason_text(get, key: str, arg: str = '') -> str:
+    """ reason key and argument of the facade -> the text of the BOX list (bbs_hold_r_*) """
+    text = get(f'bbs_hold_r_{key}')
+    if key == REASON_RULE:
+        return text.format(arg) if arg and '{}' in text else text.replace('{}', '').strip()
+    return text
+
+
+def row_values(entry: dict, get) -> tuple:
+    """ one held mail of BBSHold.list() -> the values of the tree (nr, typ, from, to, subject, size, reason, time) """
+    return (entry.get('nr', ''), entry.get('typ', ''), entry.get('frm', ''), entry.get('to', ''),
+            entry.get('subject', ''), entry.get('size', 0),
+            reason_text(get, entry.get('reason', ''), entry.get('reason_arg', '')), fmt_ts(entry.get('rx_ts')))
+
+
+def header_lines(entry: dict, get) -> tuple:
+    """ the three header lines of a held mail (formats of the BOX view, bbs_hold_view_*) """
+    reason = reason_text(get, entry.get('reason', ''), entry.get('reason_arg', ''))
+    try:
+        return (get('bbs_hold_view_head').format(reason=reason, since=fmt_ts(entry.get('rx_ts'))),
+                get('bbs_hold_view_addr').format(frm=entry.get('frm', ''), to=entry.get('to', ''),
+                                                 bid=entry.get('bid', ''), size=entry.get('size', 0)),
+                get('bbs_hold_view_subj').format(subject=entry.get('subject', '')))
+    except (KeyError, IndexError, ValueError):
+        return reason, f"{entry.get('frm', '')} > {entry.get('to', '')}  {entry.get('bid', '')}", \
+            entry.get('subject', '')
+
+
+def result_text(get, action: str, asked: list, changed: list) -> str:
+    """ status line after apply(): 'released: 2', and how many were not changed """
+    text = get('bbs_hold_gui_done').format(action=get(f'bbs_hold_gui_act_{action}'), count=len(changed))
+    rest = len(set(asked) - set(changed))
+    if rest:
+        text += ' · ' + get('bbs_hold_gui_unchanged').format(count=rest)
+    return text
+
+
+def body_text(body, enc: str = 'UTF-8') -> str:
+    """ cleaned body bytes of BBSHold.view() -> text for the Text widget (CR, CRLF -> LF) """
+    if isinstance(body, str):
+        return body.replace('\r\n', '\n').replace('\r', '\n')
+    body = bytes(body or b'').replace(b'\r\n', b'\n').replace(b'\r', b'\n')
+    return body.decode(enc or 'UTF-8', 'replace')
+
+
+# --- windows ----------------------------------------------------------------------------------------------------
+class HoldLogWin(tk.Toplevel):
+    """ The last entries of the hold log (BBSHold.log()), read only """
+
+    def __init__(self, master, get, rows: list):
+        tk.Toplevel.__init__(self, master)
+        self.title(get('bbs_hold_gui_log'))
+        self.geometry(LOG_SIZE)
+        frame = ttk.Frame(self, padding=5)
+        frame.pack(fill=tk.BOTH, expand=True)
+        heads = get('bbs_hold_gui_log_cols').split('|')
+        heads = (heads + ['', '', '', '', '', ''])[:6]
+        cols = ('ts', 'bid', 'action', 'reason', 'by', 'via')
+        widths = (110, 130, 110, 130, 100, 60)
+        self.tree = ttk.Treeview(frame, columns=cols, show='headings')
+        for col, head, width in zip(cols, heads, widths):
+            self.tree.heading(col, text=head)
+            self.tree.column(col, width=width, stretch=col == 'reason', anchor='w')
+        sb = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.tree.yview)
+        self.tree.configure(yscrollcommand=sb.set)
+        self.tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        sb.pack(side=tk.LEFT, fill=tk.Y)
+        for row in rows or []:
+            action = row.get('action', '')
+            self.tree.insert('', tk.END, values=(
+                fmt_ts(row.get('ts')), row.get('bid', ''),
+                get(f'bbs_hold_gui_act_{action}') if action else '',
+                reason_text(get, row.get('reason', ''), row.get('reason_arg', '')),
+                row.get('by', ''), row.get('via', '')))
+        ttk.Button(self, text='OK', command=self.destroy).pack(side=tk.BOTTOM, pady=5)
+
+
+class HoldReadWin(tk.Toplevel):
+    """ One held mail, header and cleaned text (BBSHold.view()), read only """
+
+    def __init__(self, master, get, entry: dict, text_size: int = 12, enc: str = 'UTF-8'):
+        tk.Toplevel.__init__(self, master)
+        self.title(f"Hold {entry.get('bid', '')}")
+        self.geometry(VIEW_SIZE)
+        frame = ttk.Frame(self, padding=5)
+        frame.pack(fill=tk.BOTH, expand=True)
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(3, weight=1)
+        for row, line in enumerate(header_lines(entry, get)):
+            ttk.Label(frame, text=line, wraplength=760, justify=tk.LEFT).grid(row=row, column=0, columnspan=2,
+                                                                               sticky='w')
+        self.text = tk.Text(frame, font=(FONT, text_size), wrap='word', height=5)
+        sb = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=self.text.yview)
+        self.text.configure(yscrollcommand=sb.set)
+        self.text.grid(row=3, column=0, sticky='nsew', pady=(5, 0))
+        sb.grid(row=3, column=1, sticky='ns', pady=(5, 0))
+        self.text.insert('1.0', body_text(entry.get('body', b''), enc))
+        self.text.configure(state='disabled')
+        ttk.Button(self, text='OK', command=self.destroy).pack(side=tk.BOTTOM, pady=5)

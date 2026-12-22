@@ -1,8 +1,15 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
+from bbs.bbs_hold import ACT_DISCARD, ACT_RELEASE, ACT_RESTORE, BULK_ASK, VIA_GUI
 from fnc.gui_fnc import delete_tree
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_c_base import MSG_Center_base
+from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import (COUNT_MS, POLL_MS, WRAP, HoldLogWin, HoldReadWin, HoldRunner,
+                                                     header_lines, result_text, row_values)
+from gui.gui_classes.guiCL_tooltip import Tooltip
+
+HOLD_TAB  = 4               # index of the tab Hold
+HOLD_BY   = 'GUI'           # by_call of the hold log for changes from the GUI (DEV-BBS BBS>GUI-2-4)
 
 
 class MSG_Center_BBS(MSG_Center_base):
@@ -29,6 +36,7 @@ class MSG_Center_BBS(MSG_Center_base):
         self._init_fwdQ_tab(tab_FWD_Q)
         self._init_hold_tab(tab_HOLD)
         self._init_trash_tab(tab_TRASH)
+        self._init_hold_counter()
 
         self._text_tab = {
             0: self._pn_text,
@@ -417,91 +425,253 @@ class MSG_Center_BBS(MSG_Center_base):
     # ================================================================
 
     def _init_hold_tab(self, parent):
+        """ R41 held mails (sketch DEV-BBS SKIZZE_HELD_MAILS): every DB call through the facade bbs_hold in the
+            helper thread HoldRunner; release, discard (always asks), view, hold log; no automatic release """
+        self._hold_runner   = HoldRunner()
+        self._hold_poll_id  = None
+        self._hold_count_id = None
+        self._hold_selected = []
+        self._hold_view_bid = ''
+        self._hold_last     = ''            # status after the last change
+        self.bind('<Destroy>', self._hold_destroy, add='+')
         top_f, lower_inner = self._build_vertical_split(parent)
         self._hold_tree = self._build_tree(top_f, [
-            ('mid',     'MID',                            65,  False, 'w'),
-            ('bid',     'BID',                            120, False, 'w'),
-            ('Betreff', self._getTabStr('subject'),       230, True,  'w'),
-            ('Von',     self._getTabStr('from'),          120, True,  'w'),
-            ('An',      self._getTabStr('to'),            120, True,  'w'),
-            ('typ',     'TYP',                            45,  False, 'w'),
-            ('size',    'Size',                           80,  False, 'w'),
-            ('flag',    'Flag',                           60,  False, 'w'),
-        ], self._hold_entry_selected)
-        self._hold_tree_data = []
-        self._hold_data = []
-        self._hold_selected = []
-        self._update_hold_tree_data()
-        self._build_tab_content(lower_inner, 'hold', self._update_hold_msg,
-            left_btns=[('UNHOLD', self._unhold_btn)],
-            right_btns=[
-                (self._getTabStr('delete'), self._delete_hold_btn),
-            ])
+            ('nr',      'Nr',                                     40,  False, 'e'),
+            ('typ',     'T',                                      30,  False, 'w'),
+            ('frm',     self._getTabStr('from'),                  170, False, 'w'),
+            ('to',      self._getTabStr('to'),                    170, False, 'w'),
+            ('subject', self._getTabStr('subject'),               240, True,  'w'),
+            ('size',    'Bytes',                                  60,  False, 'e'),
+            ('reason',  self._getTabStr('bbs_hold_gui_col_reason'), 130, False, 'w'),
+            ('time',    self._getTabStr('bbs_hold_gui_col_time'),   95,  False, 'w'),
+        ], self._hold_entry_selected, selectmode='extended')
+        # buttons left, the state in the middle, the log right (like the other tabs)
+        bar = ttk.Frame(lower_inner)
+        bar.pack(side=tk.TOP, fill=tk.X)
+        bar.columnconfigure(3, weight=1)
+        for col, (key, cmd) in enumerate((('bbs_hold_gui_release', self._hold_release_btn),
+                                          ('bbs_hold_gui_discard', self._hold_discard_btn),
+                                          ('bbs_hold_gui_view', self._hold_view_btn))):
+            ttk.Button(bar, text=self._getTabStr(key), command=cmd).grid(row=0, column=col, padx=(0, 4))
+        self._hold_state = ttk.Label(bar, anchor='w', wraplength=WRAP // 2, justify=tk.LEFT)
+        self._hold_state.grid(row=0, column=3, sticky='we', padx=6)
+        ttk.Button(bar, text=self._getTabStr('bbs_hold_gui_log'), command=self._hold_log_btn).grid(row=0, column=4)
+        # header of the selected mail: three lines, long addresses wrap
+        head = ttk.Frame(lower_inner)
+        head.pack(side=tk.TOP, fill=tk.X, pady=(4, 2))
+        self._hold_head = []
+        for row in range(3):
+            label = ttk.Label(head, wraplength=WRAP, justify=tk.LEFT, anchor='w')
+            label.grid(row=row, column=0, sticky='w')
+            self._hold_head.append(label)
+        self._hold_text = self._build_text_widget(lower_inner)
+        self._hold_size_var = self._build_encoding_footer(lower_inner, lambda e: self._update_hold_msg())
 
+    # --- helper thread ----------------------------------------------------------------------------------------
+    def _hold_facade(self):
+        """ BBSHold of the BBS (DB calls: helper thread only) """
+        get_hold = getattr(self._bbs_obj, 'get_hold', None)
+        if not callable(get_hold):
+            raise RuntimeError('no hold facade')
+        return get_hold()
+
+    def _hold_submit(self, fnc, *args, on_done=None):
+        self._hold_runner.submit(fnc, *args, on_done=on_done)
+        if self._hold_poll_id is None:
+            self._hold_poll_id = self.after(POLL_MS, self._hold_poll)
+
+    def _hold_poll(self):
+        self._hold_poll_id = None
+        self._hold_runner.poll()
+        if self._hold_runner.busy:
+            self._hold_poll_id = self.after(POLL_MS, self._hold_poll)
+
+    def _hold_destroy(self, event=None):
+        if event is not None and str(event.widget) != str(self):     # while destroying it may be a name only
+            return
+        for attr in ('_hold_poll_id', '_hold_count_id'):
+            after_id = getattr(self, attr, None)
+            if after_id is not None:
+                try:
+                    self.after_cancel(after_id)
+                except tk.TclError:
+                    pass
+                setattr(self, attr, None)
+        self._hold_runner.stop()
+
+    def _hold_error_text(self) -> str:
+        return self._getTabStr('bbs_hold_error').strip(' \r#')
+
+    def _hold_set_state(self, text: str = None):
+        """ 'n selected' and the result of the last change """
+        parts = []
+        if self._hold_selected:
+            parts.append(self._getTabStr('bbs_hold_gui_selected').format(len(self._hold_selected)))
+        last = self._hold_last if text is None else text
+        if last:
+            parts.append(last)
+        self._hold_state.configure(text='   '.join(parts))
+
+    # --- list -------------------------------------------------------------------------------------------------
     def _update_hold_tree_data(self):
-        self._get_hold_data()
-        self._format_hold_tree_data()
-        self._update_hold_tree()
+        def job():
+            return self._hold_facade().list()
+        self._hold_submit(job, on_done=self._hold_list_done)
 
-    def _get_hold_data(self):
-        self._hold_data = self._bbs_obj.get_hold_tab_bbs()
-
-    def _get_hold_MSG_data(self, bid):
-        return self._bbs_obj.get_hold_msg_fm_BID(bid)
-
-    def _format_hold_tree_data(self):
-        self._hold_tree_data = []
-        for el in self._hold_data:
-            to_call = f"{el[4]}"
-            if el[5]:
-                to_call += f"@{el[5]}"
-            from_call = f"{el[2]}"
-            if el[3]:
-                from_call += f"@{el[3]}"
-            self._hold_tree_data.append((
-                f'{int(el[0]):06d}',  f'{el[1]}',  f'{el[7]}',  f'{from_call}',
-                f'{to_call}', f'{el[6]}', f'{el[8]}',  f'{el[9]}',
-            ))
-
-    def _update_hold_tree(self):
-        self._fill_tree(self._hold_tree, self._hold_tree_data,
-                        lambda r: ('dummy', r[1]),
-                        'mid')
+    def _hold_list_done(self, rows, error):
+        delete_tree(self._hold_tree)
+        if error is not None:
+            self._hold_selected = []
+            self._hold_set_state(self._hold_error_text())
+            return
+        for entry in rows or []:
+            bid = entry.get('bid', '')
+            if not bid or self._hold_tree.exists(bid):
+                continue
+            self._hold_tree.insert('', tk.END, iid=bid, values=row_values(entry, self._getTabStr))
+        self._hold_selected = [bid for bid in self._hold_selected if self._hold_tree.exists(bid)]
+        if self._hold_selected:
+            self._hold_tree.selection_set(self._hold_selected)
+        self._hold_set_state()
 
     def _hold_entry_selected(self, event=None):
-        self._hold_selected = []
-        bid = ''
-        for item in self._hold_tree.selection():
-            bid = self._hold_tree.item(item)['tags'][1]
-            self._hold_selected.append(bid)
-        if bid:
-            self._hold_show_msg_fm_BID(bid)
+        self._hold_selected = list(self._hold_tree.selection())
+        self._hold_set_state()
+        bid = self._hold_tree.focus() if self._hold_tree.focus() in self._hold_selected else ''
+        bid = bid or (self._hold_selected[-1] if self._hold_selected else '')
+        if bid and bid != self._hold_view_bid:
+            self._hold_show(bid)
+
+    # --- preview ----------------------------------------------------------------------------------------------
+    def _hold_show(self, bid: str):
+        self._hold_view_bid = bid
+
+        def job():
+            return self._hold_facade().view(bid)
+        self._hold_submit(job, on_done=self._hold_view_done)
+
+    def _hold_view_done(self, entry, error):
+        for label in self._hold_head:
+            label.configure(text='')
+        self._selected_msg['H'] = {'enc': self._var_encoding.get()}
+        self._hold_text.configure(state='normal')
+        self._hold_text.delete('1.0', tk.END)
+        self._hold_text.configure(state='disabled')
+        if error is not None or not entry:
+            self._hold_size_var.set(' Size: --- Bytes')
+            if error is not None:
+                self._hold_set_state(self._hold_error_text())
+            return
+        for label, line in zip(self._hold_head, header_lines(entry, self._getTabStr)):
+            label.configure(text=line)
+        self._hold_size_var.set(f" Size: {entry.get('size', 0)} Bytes")
+        self._selected_msg['H'] = {'msg': bytes(entry.get('body', b'') or b''), 'enc': self._var_encoding.get()}
+        self._update_hold_msg()
 
     def _update_hold_msg(self, event=None):
         self._update_msg_by_encoding_bbs('H', self._hold_text)
 
-    def _hold_show_msg_fm_BID(self, bid):
+    # --- buttons ----------------------------------------------------------------------------------------------
+    def _hold_apply(self, action: str, bids: list, after=None):
+        bids = list(bids)
+
+        def job():
+            return self._hold_facade().apply(bids, action, HOLD_BY, VIA_GUI)
+
+        def done(changed, error):
+            if error is not None:
+                self._hold_last = self._hold_error_text()
+            else:
+                self._hold_last = result_text(self._getTabStr, action, bids, list(changed or []))
+            if after is not None:
+                after(changed, error)
+            else:
+                self._hold_view_bid = ''
+                self._update_hold_tree_data()
+        self._hold_submit(job, on_done=done)
+
+    def _hold_release_btn(self):
+        bids = list(self._hold_selected)
+        if not bids:
+            return
+        if len(bids) > BULK_ASK and not messagebox.askyesno(
+                self._getTabStr('bbs_hold_gui_release'),
+                self._getTabStr('bbs_hold_gui_ask_release').format(count=len(bids)), parent=self):
+            return
+        self._hold_apply(ACT_RELEASE, bids)
+
+    def _hold_discard_btn(self):
+        bids = list(self._hold_selected)
+        if not bids:
+            return
+        if not messagebox.askyesno(self._getTabStr('bbs_hold_gui_discard'),
+                                   self._getTabStr('bbs_hold_gui_ask_discard').format(count=len(bids)),
+                                   parent=self):
+            return
+        self._hold_apply(ACT_DISCARD, bids)
+
+    def _hold_view_btn(self):
+        bid = self._hold_view_bid if self._hold_view_bid in self._hold_selected else ''
+        bid = bid or (self._hold_selected[-1] if self._hold_selected else '')
         if not bid:
             return
-        db_data = self._get_hold_MSG_data(bid)
-        if db_data:
-            self._display_msg(self._hold_text, 'H', db_data,
-                              var_prefix='hold', bbs_style=True, show_header=True,
-                              time_field='rx-time')
 
-    def _delete_hold_btn(self):
-        if not self._hold_selected:
-            return
-        self._bbs_obj.del_in_by_BID_list(self._hold_selected)
-        self._hold_selected = []
-        self._update_hold_tree_data()
+        def job():
+            return self._hold_facade().view(bid)
 
-    def _unhold_btn(self):
-        if not self._hold_selected:
+        def done(entry, error):
+            if error is not None or not entry:
+                self._hold_set_state(self._hold_error_text())
+                return
+            HoldReadWin(self, self._getTabStr, entry, text_size=self.text_size, enc=self._var_encoding.get())
+        self._hold_submit(job, on_done=done)
+
+    def _hold_log_btn(self):
+        def job():
+            return self._hold_facade().log()
+
+        def done(rows, error):
+            if error is not None:
+                self._hold_set_state(self._hold_error_text())
+                return
+            HoldLogWin(self, self._getTabStr, rows)
+        self._hold_submit(job, on_done=done)
+
+    # --- 'Hold (n)' and the counter -----------------------------------------------------------------------------
+    def _init_hold_counter(self):
+        """ the count of held mails from memory (BBS.held_summary(), no DB): tab title 'Hold (n)' and a small
+            counter right of the tabs; a click opens the tab. No popup here: the hint is a notify event of the
+            core (DEV-BBS BBS>GUI-2-4). """
+        self._hold_count = ttk.Label(self, cursor='hand2', foreground='red3')
+        self._hold_count.bind('<Button-1>', lambda e: self._tabControl.select(HOLD_TAB))
+        Tooltip(self._hold_count, lambda: self._getTabStr('bbs_hold_gui_count_tip'))
+        self._hold_count_task()
+
+    def held_count(self) -> int:
+        summary = getattr(self._bbs_obj, 'held_summary', None)
+        try:
+            return int((summary() if callable(summary) else {}).get('count', 0) or 0)
+        except Exception:
+            return 0
+
+    def _hold_count_task(self):
+        if self._hold_count_id is not None:         # called directly: one timer only
+            try:
+                self.after_cancel(self._hold_count_id)
+            except tk.TclError:
+                pass
+        self._hold_count_id = None
+        count = self.held_count()
+        try:
+            self._tabControl.tab(HOLD_TAB, text=f'Hold ({count})' if count else 'Hold')
+            if count:
+                self._hold_count.configure(text=self._getTabStr('bbs_hold_gui_count').format(count))
+                self._hold_count.place(relx=1.0, x=-4, y=2, anchor='ne')
+            else:
+                self._hold_count.place_forget()
+        except tk.TclError:
             return
-        self._bbs_obj.unhold_msg_by_BID(self._hold_selected)
-        self._hold_selected = []
-        self._update_hold_tree_data()
+        self._hold_count_id = self.after(COUNT_MS, self._hold_count_task)
 
     # ================================================================
     # Trash Tab
@@ -522,7 +692,9 @@ class MSG_Center_BBS(MSG_Center_base):
         self._trash_data = []
         self._trash_selected = []
         self._update_trash_tree_data()
+        self._trash_bids = {}
         self._build_tab_content(lower_inner, 'trash', self._update_trash_msg,
+            left_btns=[(self._getTabStr('bbs_hold_gui_restore'), self._restore_trash_btn)],
             right_btns=[
                 (self._getTabStr('delete'), self._delete_trash_btn),
             ])
@@ -540,9 +712,12 @@ class MSG_Center_BBS(MSG_Center_base):
 
     def _format_trash_tree_data(self):
         self._trash_tree_data = []
+        self._trash_bids = {}
         for i, data_set in enumerate(self._trash_data):
             tag = ('IN', 'OUT')[i]
             for el in data_set:
+                if tag == 'IN':
+                    self._trash_bids[(f'{el[0]}', tag)] = f'{el[1]}'       # R41: restore needs the BID
                 to_call = f"{el[4]}"
                 if el[5]:
                     to_call += f"@{el[5]}"
@@ -582,6 +757,24 @@ class MSG_Center_BBS(MSG_Center_base):
             self._display_msg(self._trash_text, 'T', db_data,
                               var_prefix='trash', bbs_style=True, show_header=True,
                               time_field='rx-time')
+
+    def _restore_trash_btn(self):
+        """ R41: incoming mails discarded while held go back to Hold (facade, helper thread); the DB restores
+            only those whose last log entry is a discard, the rest is reported as not changed """
+        if not self._trash_selected:
+            return
+        bids = [self._trash_bids.get((mid, tag), '') for mid, tag in self._trash_selected if tag == 'IN']
+        bids = [bid for bid in bids if bid]
+        title = self._getTabStr('bbs_hold_gui_restore')
+        if not bids:
+            messagebox.showinfo(title, self._getTabStr('bbs_hold_gui_restore_out'), parent=self)
+            return
+
+        def done(_changed, _error):
+            self._trash_selected = []
+            self._update_trash_tree_data()
+            messagebox.showinfo(title, self._hold_last, parent=self)
+        self._hold_apply(ACT_RESTORE, bids, after=done)
 
     def _delete_trash_btn(self):
         tmp = {'IN': [], 'OUT': []}
