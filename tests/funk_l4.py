@@ -93,6 +93,7 @@ class FunkL4:
             eng.params = dict(DEFAULT_PARAMS, broadcast=1, infocast=1)
             eng.db.set_peers([Peer(dict(call=other, port_id=0, typ=typ))])
             eng.tic10 = lambda: int(sim.clock.now * 100)
+            eng.l4._rand = __import__('random').Random(sim.seed * 31 + len(self.engines))    # circuit ids: seeded
             self.engines[call] = eng
         ea, eb = self.engines[CALL_A], self.engines[CALL_B]
         for me, other in ((ea, eb), (eb, ea)):
