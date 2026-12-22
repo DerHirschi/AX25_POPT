@@ -133,7 +133,8 @@ Neu:
   einem RR ein I-Frame mit kleinerem N(R) hinaus. TNN 1.79 lehnte das bei EAX.25 (Modulo 128) mit FRMR ab und PoPT
   setzte den Link immer wieder zurück (Live-Test 22.12.). Kommt nach drei eigenen Link-Resets ohne Fortschritt
   dazwischen (kein eigener Frame bestätigt, kein Frame der Gegenstation angenommen) wieder FRMR, beendet PoPT den
-  Link (DISC), statt endlos neu aufzubauen. Die Zahl ist je Port einstellbar („Resets nach FRMR“, 1–20, ab Werk 3);
+  Link (DISC), statt endlos neu aufzubauen. Die Zahl ist ein Port-Schlüssel (parm_frmr_resets_max, „Resets nach FRMR“, 1–20, ab Werk 3), einstellbar per
+  Konfig-Import; das Feld in den Port-Einstellungen folgt;
   gezählt wird unabhängig von der Zeit, auch wenn ein Reset auf belegtem Kanal lange dauert.
 - AX.25, ACHTUNG, Funkverhalten geändert: Das eigene XID (Schalter „XID senden“, ab Werk aus) geht jetzt vor dem
   SABME, nie mehr nach dem UA auf dem bestehenden Link. TNN 1.79 ging durch das XID nach dem UA in seinen
@@ -317,7 +318,8 @@ Neu:
   Dauerträgers beim TNC fest, hält PoPT T1 je Verbindung jetzt höchstens 300 s lang, seit die Gegenstation zuletzt
   zu hören war. Danach läuft T1 wieder normal und N2 zählt. Bei Dauerträger und stummer Gegenstation gibt die
   Verbindung so nach etwa 10 Minuten auf statt nach fast einer Stunde (N2 20). Ein kurzer fremder Träger wirkt
-  wie bisher. Einstellbar je Port als „T1-Halt gesamt“ (parm_T1_hold_total, 0 bis 3600 s, 0 = ohne Gesamtgrenze).
+  wie bisher. Port-Schlüssel „T1-Halt gesamt“ (parm_T1_hold_total, 0 bis 3600 s, 0 = ohne Gesamtgrenze), einstellbar per
+  Konfig-Import; das Feld in den Port-Einstellungen folgt.
 - Weiter-Connect über einen Knoten, ACHTUNG, geändert: PoPT übernimmt die neue Gegenstation nur noch, wenn
   man über diese Verbindung selbst einen Connect-Befehl geschickt hat (C, CONNECT …) und die Antwort des Knotens
   innerhalb von 3 Minuten kommt. Fremder Text mit „*** connected to …“ (z. B. der Monitor eines Knotens) ändert
