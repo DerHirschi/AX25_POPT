@@ -37,7 +37,7 @@ from core.security.own_calls import OwnCallGuard
 from core.security.port_allow import PortAllow
 from core.security import setup_check
 from core.security.rules import build_rules, rules_for
-from core.security.store import SecurityStore, write_json_atomic, read_json
+from core.security.store import SecurityStore, write_json_atomic, read_json, make_private_dir, secure_dir
 from core.security.traffic import TrafficMonitor
 
 LIVE_EVENTS = 2000          # events kept in memory for GUI/CLI
@@ -906,7 +906,7 @@ class SecurityEngine:
             self.notices.prune()
         if self.notices.dirty or force:
             try:
-                os.makedirs(self.store.path, exist_ok=True)
+                make_private_dir(self.store.path)
                 write_json_atomic(os.path.join(self.store.path, 'notices.json'), self.notices.to_dict())
                 self.notices.dirty = False
             except OSError as ex:
@@ -920,7 +920,7 @@ class SecurityEngine:
                 self._load_own_calls()
             if own.dirty or force:
                 try:
-                    os.makedirs(self.store.path, exist_ok=True)
+                    make_private_dir(self.store.path)
                     own.dirty = False
                     write_json_atomic(os.path.join(self.store.path, OWN_CALL_FILE), own.to_dict())
                 except OSError as ex:
@@ -931,7 +931,7 @@ class SecurityEngine:
                 self._last_save = now
         if self.calls.dirty or force:
             try:
-                os.makedirs(self.store.path, exist_ok=True)
+                make_private_dir(self.store.path)
                 write_json_atomic(os.path.join(self.store.path, 'call_bans.json'), self.calls.meta_to_dict())
             except OSError as ex:
                 self.errors += 1
@@ -940,6 +940,7 @@ class SecurityEngine:
             self._last_save = now
 
     def _load(self):
+        secure_dir(self.store.path)                 # B-0481: files written before with the umask
         self.bans.load_dict(self.store.load_bans())
         self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
         self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})

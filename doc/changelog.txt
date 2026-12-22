@@ -1,6 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Security: data/security/ (bans, archives with IP addresses, notices, own call counters) and the fail2ban log are now owner only (directory 0700, files 0600) whatever the umask; older files are corrected at the start (B-0481).
 - Security: a hint "own call from a foreign path" is now also an event (own_call_foreign) in the events tab, archive and statistics; once per hint, never a ban.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
