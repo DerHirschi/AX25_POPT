@@ -112,6 +112,9 @@ class TestHelpers(unittest.TestCase):
         self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_realarm_min', -1)[0])
         self.assertTrue(cfg_schema.validate('aprs_ais.aprs_bln_groups', ['WX', 'CLUB'])[0])
         self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_groups', [f'G{n}' for n in range(21)])[0])
+        from ax25aprs.aprs_msg_store import BLN_GROUP_MAX
+        from cfg.schema import aprs as schema_aprs
+        self.assertEqual(schema_aprs.BLN_GROUP_MAX, BLN_GROUP_MAX)
 
     def test_defaults_in_config(self):
         from ax25aprs.aprs_msg_store import bln_alarm_params, bln_groups
