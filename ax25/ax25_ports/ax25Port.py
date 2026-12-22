@@ -12,6 +12,7 @@ from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_l2.ax25_path import duplicate_digi
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
@@ -1132,6 +1133,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         if app_binder is not None:
                             app_binder.attach_failed()      # slot and channel back (review R19f TNC-S2)
                         return False
+                    dup = duplicate_digi(ax25_frame.via_calls)
+                    if dup:
+                        # R41 3d: accepted (the peer chose the path, we answer on it), but said once per link
+                        logger.warning(f"Port {self.port_id}: link {ax25_frame.from_call.call_str} > "
+                                       f"{ax25_frame.to_call.call_str}: the path repeats digi {dup} "
+                                       f"(every frame goes over it twice)")
                     if app_binder is not None and not app_binder.attach(self.connections[uid]):
                         # not bound (e.g. the constructor took an L3 link): the emulator gives the channel
                         # back, the link ends - it must not run unbound under the CLI type TNC
@@ -2096,6 +2103,20 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     ############################################################
     # L3 Connection
+    @staticmethod
+    def outgoing_path(link_conn, via_calls) -> list:
+        """ the digi path build_new_connection uses: a link (connect on from a connection) goes out via our own
+            station first ('<my_call>-<port_id>', or my_call_str on port 0). For a check before the connect
+            (R41 3a, duplicate_digi in ax25/ax25_l2/ax25_path.py) """
+        via_calls = list(via_calls or [])
+        if link_conn:
+            if link_conn.port_id:
+                digi_call = f'{link_conn.my_call}-{link_conn.port_id}'
+            else:
+                digi_call = link_conn.my_call_str
+            via_calls = [digi_call] + via_calls
+        return via_calls
+
     def build_new_connection(self,
                              own_call: str,
                              dest_call: str,
@@ -2106,14 +2127,14 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                              # digi_conn=None
                              ):
 
-        if link_conn:
-            if link_conn.port_id:
-                digi_call = f'{link_conn.my_call}-{link_conn.port_id}'
-            else:
-                digi_call = link_conn.my_call_str
-            via_calls = [digi_call] + via_calls
-
+        via_calls = AX25Port.outgoing_path(link_conn, via_calls)
         if link_conn and not via_calls:
+            return False
+        dup = duplicate_digi(via_calls)
+        if dup:
+            # R41 3a (live capture 22.12.): every frame would go twice over the same digi
+            logger.warning(f"Port {self.port_id}: connect {own_call} > {dest_call} refused, "
+                           f"digi {dup} twice in the path {','.join(str(v) for v in via_calls)}")
             return False
         ax_frame = AX25Frame(dict(
             from_call_str=str(own_call),
