@@ -766,6 +766,24 @@ class ObjFlowTest(unittest.TestCase):
         self.assertTrue(all(h[3] == data for h in net.handed))
         self.assertEqual({p.index for p in self._pieces(net) if p.round >= 2}, {3}, 'B needed no resend')
 
+    def test_forged_pieces_cannot_push_the_round(self):
+        """ PLAN-PROTOKOLL>PRP-12 KANN: unsigned pieces move a broadcast round at most to the last QRY + 1 """
+        net = self.net(names={'a': A, 'b': B}, ui_obj_bc_from=['MD1ABC'], ui_obj_bc_auto=True)
+        self._send(net, _data(10 * 1024, seed=41), dst=of.BC_CALL)
+        for _ in range(100):
+            net.run(2)
+            objs = net.hubs['b']._obj_rx.open_objects()
+            if objs and objs[0].round == 1:
+                break
+        o = net.hubs['b']._obj_rx.open_objects()[0]
+        self.assertEqual(o.round, 1)
+        for rnd in range(2, 12):
+            bad = of.Piece(o.ann.hash[:4], 0, rnd, 0, bytes(o.ann.psize))
+            net.hubs['b'].rx(0, net._conf(A, of.BC_CALL, of.encode_piece(bad)))
+            net.hubs['b'].process()
+        self.assertLessEqual(o.round, 2)
+        self.assertLessEqual(o.round_cap, 2)
+
     def test_c3_early_pieces_only_from_allow_list(self):
         net = self.net(names={'a': A, 'b': B}, ui_obj_bc_auto=True)
         net.drop = lambda src, dst, info: of.frame_opt(info) == of.OPT_OCTL

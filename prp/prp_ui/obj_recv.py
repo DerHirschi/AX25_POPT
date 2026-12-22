@@ -34,7 +34,7 @@ HASH_FAIL_S    = 600.0
 
 class RxObj:
     __slots__ = ('sender', 'own', 'port_id', 'vias', 'ann', 'entry', 'kind', 'cand', 'list_cand', 'gaps_sent',
-                 'heard', 'beacons', 'nak', 'last_flag_round', 'last_flag_at', 'round', 'gaps_at', 'all_sent')
+                 'heard', 'beacons', 'nak', 'last_flag_round', 'last_flag_at', 'round', 'gaps_at', 'all_sent', 'round_cap')
 
     def __init__(self, sender, own, port_id, vias, ann, entry, kind, now):
         self.sender, self.own, self.port_id, self.vias = sender, own, port_id, tuple(vias)
@@ -50,6 +50,7 @@ class RxObj:
         self.round = 0
         self.gaps_at = None             # when the last GAPS was queued (broadcast rate limit)
         self.all_sent = 0               # broadcast: GAPS HAVE=2 sent (at most ALL_REPEATS)
+        self.round_cap = 1              # broadcast: pieces move the round at most this far (last QRY + 1, ANN)
 
     @property
     def trusted(self) -> bool:
@@ -173,9 +174,11 @@ class ObjReceiver:
                 o.ann, o.entry, o.own, o.port_id, o.vias = ann, trust_entry, to, port_id, tuple(vias)
                 o.kind = 'directed' if kind == 'directed' else \
                     'broadcast_wanted' if cfg['ui_obj_bc_auto'] else 'broadcast'
-                o.gaps_sent, o.round, o.nak, o.beacons = set(), 0, None, 0
+                o.gaps_sent, o.round, o.nak, o.beacons, o.round_cap = set(), 0, None, 0, 1
                 o.last_flag_round = o.last_flag_at = None
                 self._check_blocks(o)
+            elif o.kind != 'directed':
+                o.round_cap = max(o.round_cap, o.round + 1)     # the ANN goes out before every round (C.5 point 7)
             o.heard = ctx.clock()
         if o.entry.complete and not o.entry.done:
             self._complete(o)
@@ -200,9 +203,10 @@ class ObjReceiver:
             # broadcast: any piece of the current round counts, the flagged last one may be lost; with the QRY
             # lost too the GAPS follow on their own (TESTWACHE>PRP-6, hidden stations with noise)
             o.last_flag_round, o.last_flag_at = piece.round, now
-        if o.kind != 'directed' and o.round < piece.round <= o.round + 1:
-            # broadcast: GAPS name the round we are in (TESTWACHE>PRP-6 a). Directed objects take the round from
-            # the signed QRY only (pieces are not signed)
+        if o.kind != 'directed' and o.round < piece.round <= min(o.round + 1, o.round_cap):
+            # broadcast: GAPS name the round we are in (TESTWACHE>PRP-6 a), at most up to the last QRY + 1 or the
+            # round of the last ANN: forged pieces cannot push the round away (PLAN-PROTOKOLL>PRP-12 KANN).
+            # Directed objects take the round from the signed QRY only (pieces are not signed)
             o.round = piece.round
         if piece.index < ann.l:
             if e.blist_trusted or (e.blist is not None and not o.trusted):
@@ -385,6 +389,7 @@ class ObjReceiver:
                         now - o.gaps_at < self._ctx.gap_wait(True) / 2:
                     continue
                 o.round = rnd
+                o.round_cap = max(o.round_cap, rnd + 1)
                 self._plan_nak(o, rnd)
 
     def on_gaps_heard(self, sender, oid, gaps):
