@@ -588,6 +588,9 @@ _DE_EN = {
     'sec_lage_no_changes': ('Noch keine Änderung aufgezeichnet.', 'No change recorded yet.'),
     'sec_lage_unreadable': ('Der Zustand des Sicherheitssystems ist gerade nicht lesbar – Einzelheiten im Log.',
                             'The state of the security system cannot be read right now – details in the log.'),
+    # ---- C5 config area: an import weakened security rules
+    'sec_ntc_cfg_import_weaker': ('Ein Import der Einstellungen hat {n} Regel(n) des Sicherheitssystems abgeschwächt: {paths}. Bitte unter „Regeln“ prüfen.',
+        'An import of the settings weakened {n} rule(s) of the security system: {paths}. Please check under "Rules".'),
     # ---- tab 'Own calls' (Security Center C7)
     'sec_tab_owncalls': ('Eigene Calls',
         'Own calls'),
@@ -5409,6 +5412,17 @@ _OTHER = {
         '{} больше не известное устройство.',
         '{} більше не відомий пристрій.',
         '{} ya no es un dispositivo conocido.',
+    ),
+    'sec_ntc_cfg_import_weaker': (
+        'Een import van de instellingen heeft {n} regel(s) van het beveiligingssysteem verzwakt: {paths}. Controleer onder Regels.',
+        'Une importation des réglages a affaibli {n} règle(s) du système de sécurité : {paths}. Vérifiez sous Règles.',
+        'Import nastavení oslabil {n} pravidel bezpečnostního systému: {paths}. Zkontrolujte v Pravidla.',
+        'Import ustawień osłabił {n} reguł(y) systemu bezpieczeństwa: {paths}. Sprawdź w Reguły.',
+        'Uma importação das definições enfraqueceu {n} regra(s) do sistema de segurança: {paths}. Verifique em Regras.',
+        'Un’importazione delle impostazioni ha indebolito {n} regola/e del sistema di sicurezza: {paths}. Controllare in Regole.',
+        'Импорт настроек ослабил {n} правил(о) системы безопасности: {paths}. Проверьте в Правила.',
+        'Імпорт налаштувань послабив {n} правил(о) системи безпеки: {paths}. Перевірте в Правила.',
+        'Una importación de los ajustes debilitó {n} regla(s) del sistema de seguridad: {paths}. Revíselo en Reglas.',
     ),
 }
 
