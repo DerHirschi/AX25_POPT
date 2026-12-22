@@ -496,6 +496,10 @@ class NetRomL4Session:
         """ User/CLI wants to disconnect: DISREQ is sent by the L4 after the TX queue is empty """
         if self._disconnected or getattr(self, 'end_pending', False):
             return                          # circuit gone, the end is queued for the core thread
+        end_streams = getattr(self._prp_remote, 'end_streams', None) if self._has_prp else None
+        if callable(end_streams):
+            # like L2: monitor/log stream subscriptions end, their queue is dropped (never raises)
+            end_streams()
         engine = self._get_engine()
         if engine is not None and self.circuit is not None:
             if self._session_tx_pending():
@@ -518,7 +522,12 @@ class NetRomL4Session:
         cir = self.circuit
         if cir is None or getattr(cir, 'state', 2) != 2:
             return False
-        return not self.tx_buf_rawData.is_empty or not self._prp_raw_out.is_empty
+        if not self.tx_buf_rawData.is_empty or not self._prp_raw_out.is_empty:
+            return True
+        # PRP: CLI-ESC text / admin answer in the prio queue (or a prio frame begun) holds the end too;
+        # stream frames (monitor, log) do not - end_streams() dropped them
+        has_user_tx = getattr(self._prp_remote, 'has_user_tx', None) if self._has_prp else None
+        return bool(has_user_tx()) if callable(has_user_tx) else False
 
     def _disc_flush_cron(self):
         """Core thread, end of cron(): the delayed conn_disco() once the buffers are in the circuit."""

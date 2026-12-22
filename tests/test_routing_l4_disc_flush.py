@@ -154,6 +154,30 @@ class TestDisconnectAfterBufferedText(unittest.TestCase):
         s.receive_netrom_data(b'*** done\r')
         s.cli.cli_exec.assert_not_called()
 
+    def test_prp_user_text_holds_the_end_and_streams_end(self):
+        """Review DEV-PRP: CLI-ESC text sits in the PRP prio queue (has_user_tx), streams end at once."""
+        eng, s = _session(real_prp=True)
+        prp = s._prp_remote
+        pending = [True]
+        calls = []
+        with mock.patch.object(prp, 'has_user_tx', lambda: pending[0], create=True), \
+                mock.patch.object(prp, 'end_streams', lambda: calls.append('end_streams'), create=True):
+            s.conn_disco()
+            self.assertEqual(calls, ['end_streams'])
+            self.assertEqual(eng.events, [])            # waits for the prio text
+            pending[0] = False
+            s.cron()
+        self.assertEqual(eng.events, [('disc', None)])
+
+    def test_prp_without_new_api(self):
+        """Older PRP without has_user_tx/end_streams: as before."""
+        eng, s = _session(real_prp=True)
+        for name in ('has_user_tx', 'end_streams'):
+            if hasattr(type(s._prp_remote), name):
+                self.skipTest('PRP already has the new API')
+        s.conn_disco()
+        self.assertEqual(eng.events, [('disc', None)])
+
 
 if __name__ == '__main__':
     unittest.main()
