@@ -69,6 +69,7 @@ class StatisticsHub:
         self._running = False
         # audit export without GUI (U8, core/statistics/audit_export.py): only with a core and if configured
         self._export = audit_export.maybe_start(self, popt_core) if popt_core is not None else None
+        self.route_audit = None             # core/route_audit/engine.RouteAuditEngine, created on first use
 
     # ================================================================ providers
     def register(self, provider_or_factory):
@@ -275,7 +276,8 @@ class StatisticsHub:
               'entities' (entity_type, start, end) | 'snapshot' |
               'audit' (start, end: events of all providers + open security notices, core/statistics/audit.py) |
               'routes' (start, end, filters) | 'route_detail' (route_id, start, end): route audit providers |
-              'conditions' (public_only): states NOW
+              'conditions' (public_only): states NOW |
+              'suggestions' (force, with_hidden): route audit suggestions (R6, core/route_audit/engine.py)
         kpis/events/conditions: provider_id '' = all providers """
         return self.lookup(kind, provider_id, callback, max_age, **args)[0]
 
@@ -334,6 +336,10 @@ class StatisticsHub:
             return self.conditions(provider_id or None, args.get('public_only', False))
         if kind == 'audit':
             return audit.collect(self, args['start'], args['end'], self.notice_counts)
+        if kind == 'suggestions':          # route audit R6 (core/route_audit/engine.py)
+            from core.route_audit.engine import get_engine
+            return get_engine(self).suggestions(force=bool(args.get('force')),
+                                                with_hidden=bool(args.get('with_hidden')))
         raise ValueError(f'unknown kind {kind!r}')
 
     def _ensure_thread(self):
