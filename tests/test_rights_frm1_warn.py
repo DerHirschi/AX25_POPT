@@ -28,7 +28,7 @@ class ClassificationTest(unittest.TestCase):
     def test_the_writing_rights(self):
         from core.rights.legacy import NO_LOGIN_WARN_RIGHTS
         for right in ('sched_admin', 'bbs_hold_release', 'bbs_hold_discard', 'prp_admin', 'routing_sysop',
-                      'security_sysop', 'station_text', 'file_sysop', 'mesh_console'):
+                      'security_sysop', 'station_text', 'file_sysop', 'mesh_console', 'beacon_sysop'):
             self.assertIn(right, NO_LOGIN_WARN_RIGHTS)
         for right in ('sched_view', 'bbs_hold_view', 'gui_rem_mon'):
             self.assertNotIn(right, NO_LOGIN_WARN_RIGHTS)
@@ -61,6 +61,24 @@ class ClassificationTest(unittest.TestCase):
             self.assertIn('{}', text)
             self.assertIn('AXIP', text)
         self.assertIn('fälschbar', STR_TABLE['rights_note_no_login_write'][0])
+
+
+class BeaconSysopTest(unittest.TestCase):
+    """ PRIO 9 E3 (DEV-Koordination): beacon_sysop - in no factory level, sysop after login, warned without
+        login, translated before DEV-CLI enters it in CLI_FUNCTION_RIGHTS """
+
+    def test_beacon_sysop_ready(self):
+        from cfg.default_config import getNew_RightLevelTab
+        from cfg.string_tab import STR_TABLE
+        from core.rights.registry import FUNCTION_RIGHTS, default_registry
+        spec = default_registry().get(FUNCTION_RIGHTS['beacon_sysop'])
+        self.assertEqual((spec.min_role, spec.needs_login, spec.local_only), ('admin', True, False))
+        texts = STR_TABLE['func_right_beacon_sysop']
+        self.assertEqual(len(texts), len(STR_TABLE['ask_delete_level']))
+        self.assertTrue(all('(beacon_sysop)' in text for text in texts))
+        self.assertNotIn(texts[1], texts[2:])
+        for name, level in getNew_RightLevelTab().items():
+            self.assertNotIn('beacon_sysop', level['no_login'] + level['with_login'], name)
 
 
 class ConfirmTest(unittest.TestCase):

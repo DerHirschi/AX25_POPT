@@ -101,6 +101,8 @@ _DE_EN = {
                               'Scheduler: view tasks without SYS (sched_view)'),
     'func_right_sched_admin': ('Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
                                'Scheduler: trigger, pause and resume without SYS (sched_admin)'),
+    'func_right_beacon_sysop': ('Baken setzen und ändern ohne SYS (beacon_sysop)',
+                                'Set and change beacons without SYS (beacon_sysop)'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -425,6 +427,16 @@ _TR_RIGHTS = {
         'Планировщик: запуск, приостановка и возобновление без SYS (sched_admin)',
         'Планувальник: запуск, призупинення і відновлення без SYS (sched_admin)',
         'Planificador: disparar, suspender y reanudar sin SYS (sched_admin)'),
+    'func_right_beacon_sysop': (
+        'Bakens instellen en wijzigen zonder SYS (beacon_sysop)',
+        'Définir et modifier les balises sans SYS (beacon_sysop)',
+        'Nastavit a měnit majáky bez SYS (beacon_sysop)',
+        'Ustawiać i zmieniać beacony bez SYS (beacon_sysop)',
+        'Definir e alterar balizas sem SYS (beacon_sysop)',
+        'Impostare e modificare i beacon senza SYS (beacon_sysop)',
+        'Задавать и изменять маяки без SYS (beacon_sysop)',
+        'Задавати і змінювати маяки без SYS (beacon_sysop)',
+        'Definir y cambiar balizas sin SYS (beacon_sysop)'),
 }
 
 
