@@ -55,7 +55,9 @@ CALL_MAX = 12
 # switches of the config key 'net_inventory' (section 9); schema and normaliser at DEV-Config (B2)
 DEFAULTS = {
     'enabled': False,           # factory: off (KOORDINATION, B2); the sysop turns it on
-    'src_nr': True, 'src_mh': True, 'src_aprs_rf': True, 'src_aprs_is': True, 'src_bbs': True, 'src_conn': True,
+    'src_nr': True, 'src_mh': True, 'src_aprs_rf': True, 'src_bbs': True, 'src_conn': True,
+    'src_aprs_is': False,       # APRS-IS: only a place where a call was seen (call audit), off by default (R41 S4)
+    'ais_day_max': 10000,       # new APRS-IS calls per UTC day, at most AIS_DAY_MAX
     'pull_s': 60,
     'pos_min_move_m': 500, 'pos_track_s': 300, 'pos_jump_km': 50, 'pos_confirm_n': 3,
     'rank_expire_d': 90,

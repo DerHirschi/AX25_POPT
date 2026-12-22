@@ -331,7 +331,8 @@ def register_aprs(inventory: NetInventory, handler) -> bool:
         (handler.get_aprs_ais().inventory_feed()), so a restart of the APRS part loses nothing; no APRS object
         gives nothing. feed.set_sources(active) tells the feed which sources to collect at all: the switched-on
         ones, again for every new feed object, and none after stop(). The feed itself keeps the IS limits
-        (catalog.AIS_*); APRS-IS never raises an alarm (user decision F2), that is the feed's part too. """
+        (catalog.AIS_*, and set_ais_day_max(cfg 'ais_day_max') if the feed has it); APRS-IS never raises an alarm
+        (user decision F2), that is the feed's part too. APRS-IS is off by default (src_aprs_is). """
     active = frozenset(src for src in APRS_SOURCES if inventory._enabled(src))
     state = {'feed': None}
 
@@ -343,6 +344,9 @@ def register_aprs(inventory: NetInventory, handler) -> bool:
             fd = None
         if fd is not None and fd is not state['feed']:
             fd.set_sources(set(active))
+            day_max = getattr(fd, 'set_ais_day_max', None)
+            if callable(day_max):
+                day_max(int(inventory.cfg.get('ais_day_max', cat.AIS_DAY_MAX)))
             state['feed'] = fd
         return fd
 

@@ -17,10 +17,14 @@ class FakeFeed:
         self.batches = {'ARF': [], 'AIS': []}
         self.sources = None
         self.set_calls = []
+        self.day_max = None
 
     def set_sources(self, sources):
         self.sources = set(sources)
         self.set_calls.append(set(sources))
+
+    def set_ais_day_max(self, n):
+        self.day_max = n
 
     def take(self, src):
         out, self.batches[src] = self.batches[src], []
@@ -28,6 +32,10 @@ class FakeFeed:
 
     def own_calls(self):
         return ('MD1APR-9',)
+
+
+class OldFeed(FakeFeed):
+    set_ais_day_max = None                  # feed of an older DEV-APRS state
 
 
 class FakeAis:
@@ -47,7 +55,7 @@ class FakeHandler:
 
 
 def make(cfg=None, feed=None):
-    cfg = dict(dict(enabled=True), **(cfg or {}))
+    cfg = dict(dict(enabled=True, src_aprs_is=True), **(cfg or {}))
     inv = NetInventory(MemoryStore(), cfg=cfg, clock=lambda: NOW, sleep=mock.Mock(), ports=lambda: {1: 'KISS-1'})
     handler = FakeHandler(FakeAis(feed) if feed is not None else None)
     return inv, handler
@@ -67,6 +75,30 @@ class RegisterAprsTest(unittest.TestCase):
         self.assertTrue(register_aprs(inv, handler))
         self.assertEqual(sorted(inv.summary()['sources']), ['AIS', 'ARF'])
         self.assertEqual(feed.sources, {'ARF', 'AIS'})
+
+    def test_aprs_is_off_by_default(self):
+        self.assertFalse(cat.DEFAULTS['src_aprs_is'])
+        self.assertTrue(cat.DEFAULTS['src_aprs_rf'])
+        feed = FakeFeed()
+        inv = NetInventory(MemoryStore(), cfg={'enabled': True}, clock=lambda: NOW, sleep=mock.Mock())
+        register_aprs(inv, FakeHandler(FakeAis(feed)))
+        self.assertEqual(feed.sources, {'ARF'})
+
+    def test_day_max_goes_to_the_feed(self):
+        feed = FakeFeed()
+        inv, handler = make({'ais_day_max': 500}, feed)
+        register_aprs(inv, handler)
+        self.assertEqual(feed.day_max, 500)
+        old = OldFeed()                         # a feed without it still works
+        inv, handler = make(feed=old)
+        self.assertTrue(register_aprs(inv, handler))
+        self.assertEqual(old.sources, {'ARF', 'AIS'})
+
+    def test_day_max_limits(self):
+        from cfg.net_inventory_cfg import normalize_net_inventory_cfg
+        self.assertEqual(normalize_net_inventory_cfg({'ais_day_max': 10 ** 6})['ais_day_max'], cat.AIS_DAY_MAX)
+        self.assertEqual(normalize_net_inventory_cfg({'ais_day_max': 1})['ais_day_max'], 100)
+        self.assertEqual(normalize_net_inventory_cfg({})['ais_day_max'], 10000)
 
     def test_switched_off_source_is_not_collected(self):
         feed = FakeFeed()

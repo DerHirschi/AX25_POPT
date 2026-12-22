@@ -49,7 +49,17 @@ ENTRIES = [
     _src('src_nr', ('NET/ROM', 'NET/ROM')),
     _src('src_mh', ('Monitor (MH)', 'Monitor (MH)')),
     _src('src_aprs_rf', ('APRS über Funk', 'APRS over radio')),
-    _src('src_aprs_is', ('APRS-IS', 'APRS-IS')),
+    P(_K + 'src_aprs_is', 'net_inventory.src', ('APRS-IS', 'APRS-IS'),
+      ('Stationen aus APRS-IS als Fundort fürs Call-Audit („wo wurde der Call gesehen“). Ab Werk aus. Empfohlen, '
+       'wenn der APRS-IS-Filter eng ist (Umkreis bis 1000 km oder b/, p/ …); mit weltweitem Filter kommt nichts '
+       'hinein. APRS-IS löst nie einen Alarm aus.',
+       'Stations from APRS-IS as a place seen for the call audit ("where was the call seen"). Off by default. '
+       'Recommended with a narrow APRS-IS filter (range up to 1000 km or b/, p/ ...); with a worldwide filter '
+       'nothing comes in. APRS-IS never raises an alarm.'),
+      'bool', owner=_OWNER),
+    _num('ais_day_max', 'net_inventory.src', ('APRS-IS: neue Calls je Tag', 'APRS-IS: new calls per day'),
+         ('Höchstens so viele neue Rufzeichen aus APRS-IS je Tag (UTC); weitere werden nur gezählt.',
+          'At most this many new calls from APRS-IS per day (UTC); more are only counted.')),
     _src('src_bbs', ('BBS', 'BBS')),
     _src('src_conn', ('Verbindungen', 'Connections')),
     _num('pull_s', 'net_inventory', ('Abfrage-Abstand', 'Poll interval'),
