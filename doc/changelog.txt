@@ -1,6 +1,13 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Datenbank sichern auch bei MySQL/MariaDB (Werkzeug): `python3 -I tools/popt_dbtool.py export --apply` schreibt
+  im laufenden Betrieb einen gleichbleibenden Stand aller Tabellen in einen Ordner (eine gepackte Textdatei je
+  Tabelle, Prüfsummen, BID-Zähler), mit MySQL-Zugang über `--mysql-db NAME` (Passwort aus Datei oder Abfrage).
+  Mit MySQL müssen alle Tabellen InnoDB sein. `import ORDNER --apply` spielt eine Sicherung bei gestopptem PoPT
+  in eine leere Datenbank zurück und prüft sie danach; ein Fehler macht den Import ganz rückgängig. Derselbe Weg
+  zieht von SQLite nach MySQL um und zurück (`--mode existing`). `check-mysql` prüft die Tabellen. Der Nachtjob
+  sichert MySQL noch nicht selbst.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.

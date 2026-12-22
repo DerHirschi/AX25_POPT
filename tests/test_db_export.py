@@ -1,0 +1,366 @@
+"""
+Data plan S7: neutral export / import (sql_db/db_export.py) on SQLite; the MySQL side runs live in
+test_db_mysql_live (TestExportLive, skipped without a test server). Invented data only.
+"""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import gzip
+import json
+import os
+import shutil
+import sqlite3
+import stat
+import tempfile
+import threading
+import unittest
+from datetime import datetime
+from unittest import mock
+
+from sql_db import db_export
+from sql_db.db_export import (MANIFEST, check_mysql, export_neutral, import_neutral, list_exports, verify_export)
+from test_db_maint_all_groups import T0, dump, fill, open_db
+
+NOW = datetime(2026, 12, 22, 3, 30)
+EXTRA = (
+    "CREATE TABLE t_auto (id INTEGER PRIMARY KEY AUTOINCREMENT, v BLOB, f REAL, s TEXT);",
+    "CREATE TABLE t_norowid (a TEXT, b INTEGER, c TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;",
+    "CREATE TABLE t_nopk (x TEXT, y INTEGER);",
+    "CREATE INDEX idx_t_nopk_y ON t_nopk (y);",
+)
+
+
+def connect(path):
+    return sqlite3.connect(path, check_same_thread=False, timeout=10)
+
+
+def add_extra(path):
+    """ tables PoPT does not have: AUTOINCREMENT with a gap at the top, WITHOUT ROWID, no primary key """
+    conn = connect(path)
+    try:
+        for stmt in EXTRA:
+            conn.execute(stmt)
+        for n in range(1, 21):
+            conn.execute("INSERT INTO t_auto (v, f, s) VALUES (?, ?, ?);",
+                         (bytes(range(n)) + b'\x00\xff', n / 3, 'Grüße ' * n if n % 4 else None))
+        conn.execute("DELETE FROM t_auto WHERE id > 17;")          # sqlite_sequence 20, highest id 17
+        conn.executemany("INSERT INTO t_norowid VALUES (?, ?, ?);",
+                         [(f'MD{n % 3}AB', n, 'x' * n) for n in range(30)])
+        conn.executemany("INSERT INTO t_nopk VALUES (?, ?);", [('dup', 1)] * 3 + [(None, n) for n in range(25)])
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def seq(path, table):
+    conn = connect(path)
+    try:
+        row = conn.execute("SELECT seq FROM sqlite_sequence WHERE name = ?;", (table,)).fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+class ExportBase(unittest.TestCase):
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_export_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, 'popt_db')
+        self.out = os.path.join(self.dir, 'export')
+        self.db = open_db(self.path)
+        self.addCleanup(self.db.close_db)
+        fill(self.db)
+
+    def export(self, path=None, **kw):
+        conn = connect(path or self.path)
+        try:
+            kw.setdefault('now', NOW)
+            return export_neutral(conn, False, self.out, **kw)
+        finally:
+            conn.close()
+
+    def import_into(self, target, src, mode='create', **kw):
+        conn = connect(target)
+        try:
+            return import_neutral(conn, False, src, mode, **kw)
+        finally:
+            conn.close()
+
+    def new_target(self):
+        target = os.path.join(self.dir, f'target_{len(os.listdir(self.dir))}')
+        connect(target).close()
+        return target
+
+
+class TestRoundTrip(ExportBase):
+
+    def test_round_trip_identical(self):
+        add_extra(self.path)
+        res = self.export(chunk=7)                  # many portions per table
+        self.assertTrue(res.ok, res)
+        self.assertEqual(os.path.basename(res.file), 'popt_db_export_20261222-033000')
+        target = self.new_target()
+        back = self.import_into(target, res.file, chunk=5)
+        self.assertTrue(back.ok, back)
+        self.assertTrue(back.details['checksum'])
+        self.assertEqual(dump(target), dump(self.path))
+        self.assertEqual(seq(target, 't_auto'), 20)         # counter kept above the highest id (BID!)
+        self.assertEqual(seq(target, 'pms_in_msg'), seq(self.path, 'pms_in_msg'))
+        conn = connect(target)
+        try:
+            names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'index';")}
+            self.assertIn('idx_t_nopk_y', names)
+            self.assertIn('idx_pmsin_flag', names)
+            self.assertEqual(conn.execute("PRAGMA integrity_check;").fetchone()[0], 'ok')
+        finally:
+            conn.close()
+
+    def test_popt_runs_on_the_imported_file(self):
+        res = self.export()
+        target = self.new_target()
+        self.assertTrue(self.import_into(target, res.file).ok)
+        db = open_db(target)
+        self.addCleanup(db.close_db)
+        self.assertEqual(db.bbs_hold_counts()[0], 19)
+        self.assertEqual(db.bbs_hold_log_list(1)[0][3], 'discard')
+        self.assertEqual(len(db.net_station_get([f'MD{n % 9}N{n:02d}' for n in range(50)])), 50)
+        before = db._send_query("SELECT MAX(MSGID) FROM pms_in_msg;")[0][0]
+        db.bbs_insert_msg_fm_fwd({
+            'bid_mid': 'C00001MD1BBS', 'sender': 'MD1ABC', 'sender_bbs': 'MD1BBS', 'flag': '$', 'message_type': 'P',
+            'recipient_bbs': 'MD3BBS', 'receiver': 'MD3XYZ', 'subject': 's', 'path': [], 'msg': b'x', 'header': b'',
+            'message_size': 1, 'time': '2026-12-22 02:00:00', 'fwd_path': []})
+        self.assertEqual(db._send_query("SELECT MAX(MSGID) FROM pms_in_msg;")[0][0], before + 1)
+
+    def test_snapshot_while_popt_writes(self):
+        stop, written = threading.Event(), [0]
+
+        def writer():
+            conn = connect(self.path)
+            try:
+                while not stop.is_set():
+                    conn.execute("INSERT INTO net_seen_day (day, callsign, src, port_id, n, first_ts, last_ts) "
+                                 "VALUES ('2026-12-23', 'MD1W', 'MH', ?, 1, ?, ?);", (written[0], T0, T0))
+                    conn.commit()
+                    written[0] += 1
+            finally:
+                conn.close()
+
+        t = threading.Thread(target=writer)
+        t.start()
+        try:
+            first = []                              # rows written when the export asked the first time
+            res = self.export(chunk=3, pause=0.002, should_stop=lambda: first.append(written[0]) or False)
+        finally:
+            stop.set()
+            t.join(30)
+        self.assertTrue(res.ok, res)
+        self.assertGreater(written[0], 0)
+        with open(os.path.join(res.file, MANIFEST)) as f:
+            manifest = json.load(f)
+        rows = manifest['tables']['net_seen_day']['rows']
+        self.assertLessEqual(rows, 50 + first[0])   # rows written after the snapshot are not in the export
+        self.assertGreater(written[0], first[0])
+        target = self.new_target()
+        back = self.import_into(target, res.file)
+        self.assertTrue(back.ok, back)
+        conn = connect(target)
+        try:
+            self.assertEqual(conn.execute("SELECT COUNT(*) FROM net_seen_day;").fetchone()[0], rows)
+        finally:
+            conn.close()
+
+    def test_into_tables_popt_created(self):
+        """ mode 'existing': the move between backends (target tables created by PoPT, empty) """
+        res = self.export()
+        target = os.path.join(self.dir, 'popt_new')
+        open_db(target).close_db()
+        back = self.import_into(target, res.file, 'existing')
+        self.assertTrue(back.ok, back)
+        self.assertEqual(dump(target), dump(self.path))
+        again = self.import_into(target, res.file, 'existing')
+        self.assertEqual((again.ok, again.reason), (False, 'not_empty'))
+        self.assertIn('pms_in_msg', again.details['tables'])
+
+    def test_files_private(self):
+        res = self.export()
+        self.assertEqual(stat.S_IMODE(os.stat(res.file).st_mode), 0o700)
+        for name in os.listdir(res.file):
+            self.assertEqual(stat.S_IMODE(os.stat(os.path.join(res.file, name)).st_mode), 0o600, name)
+
+
+class TestRefusals(ExportBase):
+
+    def test_create_refuses_existing_tables(self):
+        res = self.export()
+        before = dump(self.path)
+        back = self.import_into(self.path, res.file)
+        self.assertEqual((back.ok, back.reason), (False, 'not_empty'))
+        self.assertEqual(dump(self.path), before)
+
+    def test_existing_refuses_missing_table_and_column(self):
+        add_extra(self.path)
+        res = self.export()
+        target = os.path.join(self.dir, 'popt_new')
+        open_db(target).close_db()
+        back = self.import_into(target, res.file, 'existing')
+        self.assertEqual((back.ok, back.reason), (False, 'columns'))
+        self.assertEqual(sorted(back.details['missing_tables']), ['t_auto', 't_nopk', 't_norowid'])
+        conn = connect(target)
+        conn.execute("CREATE TABLE t_auto (id INTEGER PRIMARY KEY AUTOINCREMENT, v BLOB);")  # no f, s
+        conn.execute("CREATE TABLE t_norowid (a TEXT, b INTEGER, c TEXT, PRIMARY KEY (a, b)) WITHOUT ROWID;")
+        conn.execute("CREATE TABLE t_nopk (x TEXT, y INTEGER);")
+        conn.commit()
+        conn.close()
+        back = self.import_into(target, res.file, 'existing')
+        self.assertEqual((back.ok, back.reason, back.details['columns']), (False, 'columns', ['f', 's']))
+        self.assertEqual(connect(target).execute("SELECT COUNT(*) FROM pms_in_msg;").fetchone()[0], 0)
+
+    def test_wrong_backend_for_create(self):
+        res = self.export()
+        path = os.path.join(res.file, MANIFEST)
+        with open(path) as f:
+            manifest = json.load(f)
+        manifest['backend'] = 'mysql'
+        with open(path, 'w') as f:
+            json.dump(manifest, f)
+        back = self.import_into(self.new_target(), res.file)
+        self.assertEqual((back.ok, back.reason), (False, 'wrong_backend'))
+
+    def test_damaged_export_is_refused(self):
+        res = self.export()
+        self.assertTrue(verify_export(res.file).ok)
+        path = os.path.join(res.file, 'pms_in_msg.jsonl.gz')
+        with gzip.open(path, 'rb') as f:
+            lines = f.readlines()
+        with gzip.open(path, 'wb') as f:
+            f.writelines(lines[:-1])                # one mail lost
+        check = verify_export(res.file)
+        self.assertFalse(check.ok)
+        self.assertTrue(any(m.startswith('pms_in_msg:') for m in check.details['messages']))
+        target = self.new_target()
+        back = self.import_into(target, res.file)
+        self.assertEqual((back.ok, back.reason), (False, 'check_failed'))
+        self.assertNotIn('undone', back.details)    # refused before anything was written
+        self.assertEqual(dump(target), {})          # nothing created
+        with open(path, 'wb') as f:
+            f.write(b'not gzip')
+        self.assertFalse(verify_export(res.file).ok)
+        os.remove(os.path.join(res.file, MANIFEST))
+        self.assertEqual(verify_export(res.file).reason, 'check_failed')
+
+    def test_stop_and_time_limit_leave_nothing(self):
+        res = self.export(should_stop=lambda: True)
+        self.assertEqual((res.ok, res.reason, res.level), (False, 'stopped', 'info'))
+        self.assertEqual(os.listdir(self.out), [])
+        res = self.export(max_seconds=1e-9)
+        self.assertEqual((res.ok, res.reason, res.level), (False, 'too_long', 'warn'))
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_failed_import_is_undone(self):
+        res = self.export()
+        target = self.new_target()
+        calls = []
+        back = self.import_into(target, res.file, chunk=2, should_stop=lambda: calls.append(1) or len(calls) > 9)
+        self.assertEqual((back.ok, back.reason, back.details['undone']), (False, 'stopped', True))
+        self.assertEqual(dump(target), {})          # mode create: no table left
+        target = os.path.join(self.dir, 'popt_new')
+        open_db(target).close_db()
+        calls.clear()
+        back = self.import_into(target, res.file, 'existing', chunk=2,
+                                should_stop=lambda: calls.append(1) or len(calls) > 9)
+        self.assertEqual((back.ok, back.reason), (False, 'stopped'))
+        self.assertEqual(seq(target, 'pms_in_msg'), None)
+        conn = connect(target)
+        try:
+            self.assertEqual(sum(conn.execute(f'SELECT COUNT(*) FROM "{t}"').fetchone()[0]
+                                 for (t,) in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")
+                                 .fetchall()), 0)
+        finally:
+            conn.close()
+
+    def test_not_innodb_refused(self):
+        with mock.patch.object(db_export._Dialect, 'engines', return_value={'a': 'InnoDB', 'b': 'MyISAM'}):
+            res = self.export()
+        self.assertEqual((res.ok, res.reason, res.details['tables']), (False, 'not_innodb', ['b']))
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_no_space(self):
+        with mock.patch.object(db_export.shutil, 'disk_usage', return_value=mock.Mock(free=10)):
+            res = self.export()
+        self.assertEqual((res.ok, res.reason), (False, 'no_space'))
+
+    def test_unknown_mode(self):
+        res = self.export()
+        with self.assertRaises(ValueError):
+            self.import_into(self.new_target(), res.file, 'replace')
+
+
+class TestRotation(ExportBase):
+
+    def test_rotation_and_leftovers(self):
+        os.makedirs(os.path.join(self.out, 'popt_db_export_20261201-033000.part'))
+        os.makedirs(os.path.join(self.out, 'other'))
+        for day in range(15, 23):
+            res = self.export(now=datetime(2026, 12, day, 3, 30), keep_daily=3, keep_weekly=0)
+            self.assertTrue(res.ok, res)
+        self.assertEqual([p.strftime('%d') for p, _ in list_exports(self.out)], ['22', '21', '20'])
+        self.assertEqual(sorted(os.listdir(self.out)), ['other', 'popt_db_export_20261220-033000',
+                                                        'popt_db_export_20261221-033000',
+                                                        'popt_db_export_20261222-033000'])
+
+
+class TestMysqlMaintMixin(ExportBase):
+
+    def test_sqlite_gives_none(self):
+        self.assertIsNone(self.db.mysql_export(self.out))
+        self.assertIsNone(self.db.mysql_check())
+        self.assertFalse(os.path.exists(self.out))
+
+    def test_connection_failure_is_a_result(self):
+        self.db.MYSQL = True
+        with mock.patch.object(type(self.db), '_mysql_maint_connection', side_effect=OSError('refused')):
+            res = self.db.mysql_export(self.out)
+            self.assertEqual((res.ok, res.action, res.reason), (False, 'export', 'error'))
+            self.assertEqual(self.db.mysql_check().reason, 'error')
+
+
+class FakeCursor:
+    def __init__(self, rows):
+        self.rows, self.query = rows, None
+
+    def execute(self, query, data=None):
+        self.query = query
+
+    def fetchall(self):
+        if self.query.startswith('SHOW FULL TABLES'):
+            return [(t,) for t in sorted(self.rows)]
+        return self.rows[self.query.split('`')[1]]
+
+    def close(self):
+        pass
+
+
+class TestCheckMysql(unittest.TestCase):
+
+    def conn(self, rows):
+        fake = mock.Mock()
+        fake.cursor.side_effect = lambda: FakeCursor(rows)
+        return fake
+
+    def test_ok_and_damage(self):
+        ok = [('popt_db.a', 'check', 'status', 'OK')]
+        res = check_mysql(self.conn({'a': ok, 'b': ok}))
+        self.assertTrue(res.ok, res)
+        bad = [('popt_db.b', 'check', 'warning', 'Table is marked as crashed'),
+               ('popt_db.b', 'check', 'status', 'Operation failed')]
+        res = check_mysql(self.conn({'a': ok, 'b': bad}))
+        self.assertEqual((res.ok, res.reason, res.level), (False, 'check_failed', 'alarm'))
+        self.assertEqual(len(res.details['messages']), 2)
+
+    def test_error(self):
+        fake = mock.Mock()
+        fake.cursor.side_effect = OSError('gone')
+        self.assertEqual(check_mysql(fake).reason, 'error')
+
+
+if __name__ == '__main__':
+    unittest.main()

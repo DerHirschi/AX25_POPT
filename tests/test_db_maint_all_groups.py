@@ -45,6 +45,22 @@ def dump(path) -> dict:
         conn.close()
 
 
+def fill(db):
+    """ invented rows in every table group (also used by test_db_export and the live MySQL tests) """
+    for n in range(40):
+        mail(db, f'A{n:05d}MD1BBS', flag='H' if n % 2 else '$')
+    db.bbs_hold_apply(['A00001MD1BBS'], 'discard', 'MD1ABC', 'GUI')
+    db.bbs_bid_add_foreign('B00001MD9XYZ')
+    db.gb_add('MD2ABC', 'hello', datetime(2026, 12, 22, 10, 0))
+    db.bbs_net_node_upsert('MD3BBS', address='MD3BBS.#TST.DEU.EU', src='R', now=T0)
+    db.net_station_upsert([dict(callsign=f'MD{n % 9}N{n:02d}', first_seen=T0, last_seen=T0, seen_n_add=1)
+                           for n in range(50)])
+    db.net_seen_day_add([dict(day='2026-12-22', callsign=f'MD{n % 9}N{n:02d}', src='MH', port_id=1, n=1,
+                              first_ts=T0, last_ts=T0) for n in range(50)])
+    db._commit_query_bin("INSERT INTO PortStatistic (time, port_id, N_pack) VALUES (%s, %s, %s);",
+                         ('2026-12-22 10:00:00', 0, 1))    # varchar(19) on MySQL
+
+
 class TestMaintAllGroups(unittest.TestCase):
 
     def setUp(self):
@@ -54,18 +70,7 @@ class TestMaintAllGroups(unittest.TestCase):
         self.bak = os.path.join(self.dir, 'backup')
         self.db = open_db(self.path)
         self.addCleanup(self.db.close_db)
-        for n in range(40):
-            mail(self.db, f'A{n:05d}MD1BBS', flag='H' if n % 2 else '$')
-        self.db.bbs_hold_apply(['A00001MD1BBS'], 'discard', 'MD1ABC', 'GUI')
-        self.db.bbs_bid_add_foreign('B00001MD9XYZ')
-        self.db.gb_add('MD2ABC', 'hello', datetime(2026, 12, 22, 10, 0))
-        self.db.bbs_net_node_upsert('MD3BBS', address='MD3BBS.#TST.DEU.EU', src='R', now=T0)
-        self.db.net_station_upsert([dict(callsign=f'MD{n % 9}N{n:02d}', first_seen=T0, last_seen=T0, seen_n_add=1)
-                                    for n in range(50)])
-        self.db.net_seen_day_add([dict(day='2026-12-22', callsign=f'MD{n % 9}N{n:02d}', src='MH', port_id=1, n=1,
-                                       first_ts=T0, last_ts=T0) for n in range(50)])
-        self.db._commit_query_bin("INSERT INTO PortStatistic (time, port_id, N_pack) VALUES (%s, %s, %s);",
-                                  ('2026-12-22 10:00:00.1', 0, 1))
+        fill(self.db)
 
     def test_every_table_group_survives_backup_and_restore(self):
         tables = set(storage_info(self.path)['tables'])
