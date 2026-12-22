@@ -31,6 +31,17 @@ class HoldNewTest(TmpDataDirMixin, unittest.TestCase):
         self.db.release_new('MD2GST')
         self.assertIsNotNone(self.db.get_entry('MD2GST'))                        # free again
 
+    def test_base_hold_covers_ssids(self):
+        self.assertTrue(self.db.hold_new('MD2GST'))
+        for call in ('MD2GST-1', 'MD2GST-15'):
+            with self.subTest(call=call):
+                self.assertIsNone(self.db.get_entry(call, add_new=True))
+                self.assertIsNone(self.db.get_entry(call, add_new=True, with_ssid=True))
+        self.assertEqual([c for c in self.db.db if c.startswith('MD2GST')], [])
+        self.assertTrue(self.db.hold_new('MD3GST-2'))                            # an SSID hold: only that call
+        self.assertIsNotNone(self.db.get_entry('MD3GST-3'))
+        self.assertIsNone(self.db.get_entry('MD3GST-2'))
+
     def test_counted_per_call(self):
         self.assertTrue(self.db.hold_new('MD2GST'))
         self.assertTrue(self.db.hold_new('MD2GST'))                              # second session, same call

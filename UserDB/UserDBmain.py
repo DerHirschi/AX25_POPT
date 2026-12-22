@@ -508,9 +508,10 @@ class UserDB:
                 del self._hold_new[call]
 
     def _is_held(self, call: str) -> bool:
+        """ Held: the call itself or its base call (a hold on MD1ABC also covers MD1ABC-1, SECURITY>USERDB-11). """
         with self._hold_lock:
             self._expire_holds()
-            return call in self._hold_new
+            return call in self._hold_new or call.split('-', 1)[0] in self._hold_new
 
     def _expire_holds(self):
         """ Safety net (a missing release after a crash): holds older than HOLD_NEW_TTL fall away. Lock held. """
