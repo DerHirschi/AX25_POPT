@@ -155,7 +155,11 @@ class TestPortLink(unittest.TestCase):
     def test_no_autostart_port_does_not_start(self):
         # R18 D-S1: a port (e.g. imported) must not start an instance without autostart
         self._no_autostart()
-        self.assertFalse(self._wait_ok(self._cfg()))
+        with self.assertLogs(port_link.logger, 'WARNING') as cm:
+            self.assertFalse(self._wait_ok(self._cfg()))
+        # a chosen setting, announced before (PLAN-HEADLESS>DIREWOLF-3): WARNING, no ERROR
+        self.assertTrue(any('has no autostart' in r.getMessage() and r.levelname == 'WARNING' for r in cm.records))
+        self.assertFalse([r for r in cm.records if r.levelno >= 40], [r.getMessage() for r in cm.records])
         self.assertEqual(self.popen.procs, [])
         self.assertEqual(self.inst.state, m.STATE_STOPPED)
 
