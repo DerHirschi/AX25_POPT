@@ -414,13 +414,31 @@ class PRPRightsManager:
         self._prp_root = prp_root
         self._user_db  = popt_handler.userDB
 
-        # Vordefinierte Levels (erweiterbar)
-        self._predefined_levels = POPT_CFG.right_level_tab
         # N54: no more prp_admin for every level (_ensure_prp_admin_rights wrote it into with_login of
         # all levels on every start); PRP admin needs the level 'admin', see _prp_admin_allowed
+        # Rights hunt R42 (DEV-Rechte): levels and global rights are read live (properties below). One manager
+        # lives as long as its connection, and the rights editor replaces both dicts (set_right_level_tab,
+        # set_global_rights): a block list entry, 'remote access off', a lower default level or a right taken
+        # out of a level did not reach open CLI/PRP sessions until they reconnected.
 
-        # Globale Defaults aus POPT_CFG (erweitere dein POPT_CFG-Dict damit)
-        self._global_rights     = POPT_CFG.global_rights
+    # A value set on the instance (tests) overrides the live config; production never sets one.
+    @property
+    def _predefined_levels(self):
+        override = self.__dict__.get('_levels_override')
+        return POPT_CFG.right_level_tab if override is None else override
+
+    @_predefined_levels.setter
+    def _predefined_levels(self, value):
+        self.__dict__['_levels_override'] = value
+
+    @property
+    def _global_rights(self):
+        override = self.__dict__.get('_glb_override')
+        return POPT_CFG.global_rights if override is None else override
+
+    @_global_rights.setter
+    def _global_rights(self, value):
+        self.__dict__['_glb_override'] = value
 
     # ===================================================================
     # Öffentliche API
@@ -482,7 +500,6 @@ class PRPRightsManager:
             is_auth = False
         if not CORE_RIGHTS:
             return self._legacy_get_allowed_cli_commands(call_str, cli_type, is_auth, level)
-        self._predefined_levels = POPT_CFG.right_level_tab
         if not self.is_remote_access_allowed(call_str):
             return []
         if is_auth:
@@ -505,7 +522,6 @@ class PRPRightsManager:
             return self._legacy_is_cli_right(call_str, right, is_auth, level)
         if not self.is_remote_access_allowed(call_str):
             return False
-        self._predefined_levels = POPT_CFG.right_level_tab
         return self._core_allowed(call_str, [right], 'ax25', 'sys' if is_auth else None, level,
                                   merge_base=False) == [right]
 
@@ -647,7 +663,6 @@ class PRPRightsManager:
         """Filtert CLI-Commands pro User/Level/CLI-Typ.
         level: fixed rights level instead of the call's (L3: telnet guest -> 'guest'); then a PRP
         login of that call elsewhere does not count, only is_auth of this connection."""
-        self._predefined_levels = POPT_CFG.right_level_tab
         fixed = bool(level)
         if fixed:
             custom = None
@@ -695,7 +710,6 @@ class PRPRightsManager:
         level: see get_allowed_cli_commands."""
         if not self.is_remote_access_allowed(call_str):
             return False
-        self._predefined_levels = POPT_CFG.right_level_tab
         if level:
             custom = None
         else:

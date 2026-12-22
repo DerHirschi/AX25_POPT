@@ -440,8 +440,11 @@ class UnknownRightTest(unittest.TestCase):
     def test_unknown_right_refused_everywhere(self):
         typos = ['zz_typo_%d' % n for n in range(6)]
         custom = {'no_login': list(typos), 'with_login': ['all']}       # even named explicitly
+        # 'extended' must be a level of the table (rights hunt R42: the table set here counts, it is no longer
+        # replaced by the live config in the CLI checks)
+        levels = dict(LEVELS, extended={'no_login': ['QUIT'], 'with_login': ['all']})
         for rights in ('admin', 'extended', custom):
-            rm = _manager({'MD1ABC': _entry(rights=rights)})
+            rm = _manager({'MD1ABC': _entry(rights=rights)}, levels=levels)
             for login in (False, True):
                 typo = typos.pop()          # a new name each time: the warning is throttled per name
                 with self.assertLogs(logger, 'WARNING') as logs:

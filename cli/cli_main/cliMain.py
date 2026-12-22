@@ -616,6 +616,15 @@ class DefaultCLI(object):
         if is_remote_locked():
             remote_lock_refused(f'CLI sysop right {right or "SYS"}', getattr(self._connection, 'to_call_str', ''))
             return False
+        # Rights hunt R42 (DEV-Rechte): a call blocked while connected (user DB flag, rights block list) has no
+        # remote access any more - also not through an earlier SYS login (it kept FT, PIPE, RULE, EXTPROC ...)
+        try:
+            blocked = getattr(self.rights_manager, 'is_blocked', None)
+            if callable(blocked) and blocked(self._connection.to_call_str) is True:
+                return False
+        except Exception as ex:
+            self._sysop_right_error('blocked', ex)
+            return False
         try:
             sys_login = getattr(self._BaycomAuth_srv, 'is_auth', False) is True
         except Exception as ex:

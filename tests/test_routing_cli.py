@@ -370,6 +370,8 @@ def make_node_cli(sysop=False, engine=None):
     conn.my_call_str, conn.to_call_str, conn.port_id = 'TEST01', 'MD8TES', 0
     conn.own_port.popt_handler.get_routing_engine.return_value = engine
     conn.own_port.link_port_allowed = None      # radio port: no port filter (Telnet port: a method)
+    # no user DB entry (a MagicMock entry has a truthy 'blocked': the call counted as blocked, rights hunt R42)
+    conn.own_port.popt_handler.userDB.get_entry.return_value = None
     with patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
         cli = NodeCLI(conn)
     cli._BaycomAuth_srv._is_auth = sysop
