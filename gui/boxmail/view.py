@@ -6,6 +6,7 @@ no question). The right-click menu only opens and copies (rule N5); reading and 
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from core.boxmail.store import MAX_BOXES
 from gui.boxmail import model
 from gui.boxmail import hook
 from gui.boxmail.hook import get_hub
@@ -162,6 +163,11 @@ class BoxMailView(ttk.Frame):
             self._state.configure(text=self._tr('bxm_none_yet').format(self._box[1]))
         else:
             self._state.configure(text=self._tr('bxm_count').format(len(rows)))
+        store = self._store()
+        if store is not None and self._box[1] and store.is_unstored(self._box[1]):
+            # gap audit R42 L30: no room for a new box folder - say it here, not only in the log
+            text = self._tr('bxm_unstored').format(MAX_BOXES)
+            self._state.configure(text=f"{self._state.cget('text')}\n{text}")
         self._update_buttons()
 
     def _update_buttons(self):

@@ -164,6 +164,19 @@ class TestView(_Base):
         self.view.tasker()
         self.tk.update_idletasks()
 
+    def test_unstored_list_is_said(self):
+        """ gap audit R42 L30: no room for the box folder - the page says it, not only the log """
+        from core.boxmail.store import MAX_BOXES
+        self.conns[1] = self.conn
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        self._tick()
+        self.assertNotIn(TR('bxm_unstored').format(MAX_BOXES), self.view._state.cget('text'))
+        with mock.patch.object(BoxMailStore, 'is_unstored', lambda _s, box: box == 'MD1BBS'):
+            self.view._refresh()
+        text = self.view._state.cget('text')
+        self.assertIn(TR('bxm_count').format(3), text)
+        self.assertIn(TR('bxm_unstored').format(MAX_BOXES), text)
+
     def test_list_and_read(self):
         self.conns[1] = self.conn
         hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))

@@ -56,6 +56,7 @@ class BoxMailStore:
         self._root = root
         self._clock = clock
         self._cache = {}
+        self._unstored = set()      # boxes whose list could not be stored (MAX_BOXES full, gap audit R42 L30)
 
     @property
     def root(self) -> str:
@@ -121,15 +122,23 @@ class BoxMailStore:
         oldest box without stored mails; with MAX_BOXES folders that all keep mails no folder is made: '' (the list
         stays unstored, one throttled WARNING; SECURITY>GUI-21: stored mails are never deleted automatically). """
         d = self._box_dir(box)
+        name = _box_name(box)
         if os.path.isdir(d):
+            self._unstored.discard(name)
             return d
-        if not self._make_room(keep=_box_name(box)):
+        if not self._make_room(keep=name):
             log_throttled(logger, logging.WARNING, ('boxmail_full', self._root),
                           f'Box mail: {MAX_BOXES} box folders with stored mails, list of {box} not stored')
+            self._unstored.add(name)
             return ''
         os.makedirs(self._root, mode=DIR_MODE, exist_ok=True)
         os.makedirs(d, mode=DIR_MODE, exist_ok=True)
+        self._unstored.discard(name)
         return d
+
+    def is_unstored(self, box: str) -> bool:
+        """ L30: the list of this box was not stored (no room); the view says it instead of only the log """
+        return _box_name(box) in self._unstored
 
     def _has_mails(self, box: str) -> bool:
         try:

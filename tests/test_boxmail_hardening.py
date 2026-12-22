@@ -132,6 +132,20 @@ class TestStore(unittest.TestCase):
             self.assertEqual(self.store.read_msg(box, 1), 'mail')
         self.assertIn(1, self.store.rows('MD1BAD'))             # the list only in memory
 
+    def test_unstored_box_is_known_until_there_is_room(self):
+        """ gap audit R42 L30: the view asks the store; before, only a throttled WARNING said it """
+        row = [fm.ListRow(1, 'B', 1, 'ALL', 'EU', 'MD1A', '0101/0000', 't')]
+        with mock.patch.object(st, 'MAX_BOXES', 2), self.assertLogs(st.logger, 'WARNING'):
+            for box in ('MD1BXA', 'MD1BXB'):
+                self.store.save_msg(box, 1, 'mail', True)
+            self.store.merge_rows('MD1BAD', row)
+            self.assertTrue(self.store.is_unstored('md1bad'))
+            self.assertFalse(self.store.is_unstored('MD1BXA'))
+            self.store.delete_msg('MD1BXB', 1)                  # room again: the next write stores it
+            self.store.merge_rows('MD1BAD', row)
+            self.assertFalse(self.store.is_unstored('MD1BAD'))
+        self.assertIn('MD1BAD', self.store.boxes())
+
     def test_a_box_without_mails_makes_room(self):
         row = [fm.ListRow(1, 'B', 1, 'ALL', 'EU', 'MD1A', '0101/0000', 't')]
         with mock.patch.object(st, 'MAX_BOXES', 3):
