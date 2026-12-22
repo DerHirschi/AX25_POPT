@@ -25,8 +25,14 @@ try:
     from ax25.ax25_ports.axip_dupe import AxipIDupeFilter, i_frame_poll
 except ImportError:                     # before 9c0dee98
     AxipIDupeFilter = i_frame_poll = None
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
+
+# 8bcffaef (PP AX25-58): remembered only what a link took (callback axip_i_taken on the frame), the link decides
+NEW_API = AxipIDupeFilter is not None and hasattr(AxipIDupeFilter, 'remember')
 
 LANG = bool(os.environ.get('POPT_FUNK_LANG'))
+# AX-DUPE3 (Testwache 22.12., 8bcffaef): seeds of the long set where a late copy gets through (pinned test below)
+DUPE3_SEEDS = (6, 7, 9, 12)
 SEEDS = list(range(1, 13)) if LANG else [1, 2, 3, 4]
 AXIP_KISS = dict(kiss_txd=1, kiss_tail=1, kiss_pers=255, kiss_slot=1)
 ADDR = {'A': ('192.0.2.1', 10093), 'B': ('192.0.2.2', 10093)}
@@ -63,10 +69,20 @@ class AxipSim(FunkSim):
             self.pending.append((self.clock.now + self.dup_rng.uniform(*self.dup_delay), name, raw))
             self.stats['copies_made'] += 1
         filt = self.filters.get(name)
+        taken = None
         if filt is not None and self.window_s > 0:
             is_i, poll = i_frame_poll(raw)
-            other = 'B' if name == 'A' else 'A'
-            if filt.is_copy(ADDR[other], raw, is_i, poll, self.window_s, self.clock.now):
+            addr = ADDR['B' if name == 'A' else 'A']
+            if NEW_API:                     # 8bcffaef (PP AX25-58): as ax25Port_AXIP._axip_i_copy
+                frame = AX25Frame()
+                frame.decode_ax25frame(raw)
+                copy_found = filt.is_copy(addr, raw, is_i, poll, self.window_s, self.clock.now, frame=frame)
+                if not copy_found and is_i and not poll:
+                    taken = (lambda on_copy=None, _a=addr, _r=raw: filt.remember(_a, _r, self.window_s, self.clock.now,
+                                                                                 on_copy))
+            else:
+                copy_found = filt.is_copy(addr, raw, is_i, poll, self.window_s, self.clock.now)
+            if copy_found:
                 ns = raw[14] >> 1 & 7 if len(raw) > 14 else -1
                 vr = st.conn.vr if st.conn is not None else -1
                 kind = 'copy' if copy else 'orig'
@@ -75,7 +91,20 @@ class AxipSim(FunkSim):
                     self.stats['orig_needed_dropped'] += 1      # in sequence: the link would have taken it
                 self.drops.append((round(self.clock.now, 2), name, kind, ns, vr))
                 return
-        st.rx(raw)
+        conn = st.conn
+        if taken is None or conn is None:
+            st.rx(raw)
+            return
+        handle_rx = conn.handle_rx          # the port hangs the callback on the frame the link gets
+
+        def with_callback(frame):
+            frame.axip_i_taken = taken
+            return handle_rx(frame)
+        conn.handle_rx = with_callback
+        try:
+            st.rx(raw)
+        finally:
+            conn.__dict__.pop('handle_rx', None)
 
     def step(self):
         if self.pending:
@@ -89,7 +118,7 @@ class AxipSim(FunkSim):
 
 
 def run(seed, window_s, dup_p=0.0, loss=0.0, n=20000, maxframe=7, mod128=False, max_s=1800.0, dup_i_only=True,
-        sabm_copy_at=None):
+        sabm_copy_at=None, zeros=False):
     eax_peers_clear()
     with AxipSim(seed, window_s, dup_p=dup_p, rauschen=loss, baud=9600, maxframe=maxframe, paclen=128,
                  dup_i_only=dup_i_only) as s:
@@ -101,14 +130,15 @@ def run(seed, window_s, dup_p=0.0, loss=0.0, n=20000, maxframe=7, mod128=False, 
         if sabm_copy_at is not None:        # the late IP copy of A's SABM(E), sabm_copy_at s after it went out
             first = next(tx for tx in s.medium.log if tx.sender == 'A' and (tx.raw[14] & 0xEF) in (0x2F, 0x6F))
             s.pending.append((first.start + sabm_copy_at, 'B', first.raw))
-        data = _text(n, seed)
+        data = bytes(n) if zeros else _text(n, seed)
         t0 = s.clock.now
         a.send_data(data)
         s.run_until(lambda: len(b.rx_data) >= n or a.closed or b.closed, max_s)
         rx = bytes(b.rx_data)
         res = dict(s.stats, secs=round(s.clock.now - t0, 1), modulo=a.modulo, rx=len(rx),
-                   same=rx[:n] == data and len(rx) == n, closed=a.closed or b.closed)
+                   same=rx[:n] == data and len(rx) == n, prefix=rx[:n] == data, closed=a.closed or b.closed)
         res['drops'] = s.drops[:6]
+        res['repeating'] = sum(getattr(f, 'repeating', 0) for f in s.filters.values())
         return res
 
 
@@ -121,7 +151,7 @@ class TestLateCopies(unittest.TestCase):
         self.assertTrue(bad, 'the model shows no harm of late copies: the filter tests below prove nothing')
 
     def test_with_filter_data_unchanged(self):
-        for seed in SEEDS:
+        for seed in [x for x in SEEDS if not (NEW_API and x in DUPE3_SEEDS)]:
             with self.subTest(seed=seed):
                 res = run(seed, 10, dup_p=0.2)
                 self.assertTrue(res['same'], res)
@@ -133,6 +163,63 @@ class TestLateCopies(unittest.TestCase):
                 res = run(seed, 10, dup_p=0.2, mod128=True)
                 self.assertEqual(res['modulo'], 128)
                 self.assertTrue(res['same'], res)
+
+
+@unittest.skipUnless(NEW_API, 'needs 8bcffaef (PP AX25-58)')
+class TestLossAndCopies(unittest.TestCase):
+    """ the real case: 5 % loss and copies of 20 % of the I frames, 0.1-3 s late """
+
+    def test_with_filter_data_unchanged_and_no_slower(self):
+        for seed in [x for x in SEEDS if x not in DUPE3_SEEDS]:
+            with self.subTest(seed=seed):
+                res = run(seed, 10, dup_p=0.2, loss=0.05)
+                self.assertTrue(res['same'], res)
+                self.assertEqual(res['orig_dropped'], 0, res)
+                self.assertLessEqual(res['secs'], run(seed, 0, loss=0.05)['secs'] * 1.25 + 5, res)
+
+    def test_without_filter_wrong_data(self):
+        self.assertTrue([seed for seed in SEEDS if not run(seed, 0, dup_p=0.2, loss=0.05)['same']])
+
+    @unittest.expectedFailure       # AX-DUPE3 (Testwache 22.12.)
+    def test_a_passed_repeat_does_not_use_up_the_entry(self):
+        """ AX-DUPE3: is_copy takes the entry out on every match, also when the link lets the frame pass (N(S) not
+            V(R): a repeat after REJ of a frame it took already, or an early copy). The late IP copy of the same
+            frame then finds no entry after the wrap of N(S) and is taken as new data. Long set: seeds 6, 7, 9
+            (copies only) and 6, 12 (with loss) deliver wrong data. Counter-check: a filter that keeps the entry
+            when the link lets the match pass - all green. """
+        for seed in (6, 7, 9):
+            with self.subTest(seed=seed, loss=0.0):
+                self.assertTrue(run(seed, 10, dup_p=0.2)['same'])
+        for seed in (6, 12):
+            with self.subTest(seed=seed, loss=0.05):
+                self.assertTrue(run(seed, 10, dup_p=0.2, loss=0.05)['same'])
+
+
+@unittest.skipUnless(NEW_API, 'needs 8bcffaef (PP AX25-58)')
+class TestSameContent(unittest.TestCase):
+    """ a one-way flow of zero blocks at modulo 8: every 8th frame has the bytes of one the link took (same N(S),
+        N(R) 0, same info) - real new data the filter must not hold up (spec rules 3a-3c: one copy per entry, REJ,
+        off for a peer that repeats its content) """
+
+    def test_zero_blocks_arrive_not_slower(self):
+        for seed in SEEDS:
+            for loss in (0.0, 0.05):
+                with self.subTest(seed=seed, loss=loss):
+                    off, on = run(seed, 0, loss=loss, zeros=True), run(seed, 10, loss=loss, zeros=True)
+                    self.assertTrue(on['same'], on)
+                    # rule 3b/3c cost one REJ round per wrong drop: long set with 5 % loss 1.4-1.75 x (seeds 9, 10,
+                    # 12: 4-5 drops cost 17-32 s), else the same time
+                    self.assertLessEqual(on['secs'], off['secs'] * 2.0 + 5, (off, on))
+
+    def test_zero_blocks_with_copies_nothing_lost(self):
+        """ known limit (rule 3c): for a peer that repeats its content the filter is off for a window, a late copy
+            then passes as one more frame (seed 1: 96 octets too many; without the filter seed 2 the same). Here:
+            nothing lost, nothing wrong but zeros, the link stays """
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                res = run(seed, 10, loss=0.05, dup_p=0.2, zeros=True)
+                self.assertTrue(res['prefix'] and not res['closed'], res)
+                self.assertGreater(res['repeating'], 0, res)
 
 
 @unittest.skipIf(AxipIDupeFilter is None, 'needs 9c0dee98 (axip_dupe)')
@@ -155,21 +242,22 @@ class TestLateUFrameCopy(unittest.TestCase):
 @unittest.skipIf(AxipIDupeFilter is None, 'needs 9c0dee98 (axip_dupe)')
 class TestCostOnLoss(unittest.TestCase):
     """ 5 % loss per datagram, no copies: the filter has nothing to do and must cost nothing.
-        AX-DUPE1 (Testwache 22.12., 9c0dee98): at modulo 8 (factory: SABM) the filter drops 31-50 sendings per run
+        AX-DUPE1 (Testwache 22.12., 9c0dee98; fixed in 8bcffaef, PP AX25-58: only frames a link took are
+        remembered, the link decides): at modulo 8 (factory: SABM) the filter drops 31-50 sendings per run
         that were no copies, 15-17 of them in sequence; 20000 octets take 113-141 s instead of 40-59 s. A frame
         lost on the way: the receiver drops the frames behind it (out of sequence), the sender sends them again
         after REJ or its poll, without P and with the same bytes (its N(R) did not move) - 'copies' for the filter.
         The spec's cost paragraph only has the lost acknowledgement. Modulo 128 (SREJ) does not suffer. """
 
-    @unittest.expectedFailure       # AX-DUPE1 (Testwache 22.12.)
     def test_no_needed_frame_dropped(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 res = run(seed, 10, loss=0.05)
                 self.assertTrue(res['same'], res)
                 self.assertEqual(res['orig_needed_dropped'], 0, res)
+                if NEW_API:
+                    self.assertEqual(res['orig_dropped'], 0, res)
 
-    @unittest.expectedFailure       # AX-DUPE1
     def test_not_slower_than_without(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
