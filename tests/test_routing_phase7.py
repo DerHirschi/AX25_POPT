@@ -40,8 +40,8 @@ class TestTransitLock(RoutingSimBase):
         self.assertEqual(self.c.counters.get('l3_dropped', 0), before)
 
     def test_config_normalised(self):
-        link = normalize_link(dict(call='TEST01', no_transit_with=['cb0saw', 'TEST01', 'CB0SAW-0', '']))
-        self.assertEqual(link['no_transit_with'], ['CB0SAW'])
+        link = normalize_link(dict(call='TEST01', no_transit_with=['md7lnk', 'TEST01', 'MD7LNK-0', '']))
+        self.assertEqual(link['no_transit_with'], ['MD7LNK'])
 
 
 class TestFirstHop(RoutingSimBase):

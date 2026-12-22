@@ -117,12 +117,12 @@ class TestTables(unittest.TestCase):
 class TestConfig(unittest.TestCase):
     def test_normalize_keeps_ip(self):
         routing = getNew_routing_cfg()
-        routing['ip'] = dict(my_ip='172.25.255.1', my_bits=24, no_ip_links=['cb0saw'],
+        routing['ip'] = dict(my_ip='172.25.255.1', my_bits=24, no_ip_links=['md7lnk'],
                              routes=[dict(dest='0.0.0.0', bits=0, gateway='172.25.1.1', iface='netrom')],
                              arp=[dict(ip='172.25.1.1', iface='NETROM', call='test01-0')],
                              limits=dict(arp_per_min=999))
         ip = normalize_routing_cfg(routing)['ip']
-        self.assertEqual((ip['my_ip'], ip['my_bits'], ip['no_ip_links']), ('172.25.255.1', 24, ['CB0SAW']))
+        self.assertEqual((ip['my_ip'], ip['my_bits'], ip['no_ip_links']), ('172.25.255.1', 24, ['MD7LNK']))
         self.assertEqual(ip['routes'][0]['iface'], 'NETROM')
         self.assertEqual(ip['arp'][0]['call'], 'TEST01')
         self.assertEqual(ip['limits']['arp_per_min'], 60)
@@ -376,6 +376,6 @@ class TestExportFilter(RoutingSimBase):
 class TestExportFilterConfig(unittest.TestCase):
     def test_normalize(self):
         from core.routing.config import normalize_link
-        link = normalize_link(dict(call='cb0saw', typ='I', no_export_via=['test01', 'TEST01-0', 'CB0SAW', '']))
+        link = normalize_link(dict(call='md7lnk', typ='I', no_export_via=['test01', 'TEST01-0', 'MD7LNK', '']))
         self.assertEqual(link['no_export_via'], ['TEST01'])
         self.assertEqual(normalize_link(dict(call='X1ABC'))['no_export_via'], [])

@@ -45,12 +45,12 @@ class FakeCfg:
 class TestDebugConfig(unittest.TestCase):
     def test_normalize(self):
         cfg = dl.normalize_debug_cfg(dict(categories=['l3', 'bogus', 'l4', 'l3'], log_mb=9999, log_files='x',
-                                          frames=1, frame_calls=['cb0saw', '', ' test01 ']))
+                                          frames=1, frame_calls=['md7lnk', '', ' test01 ']))
         self.assertEqual(cfg['categories'], ['l3', 'l4'])
         self.assertEqual(cfg['log_mb'], dl.DEBUG_LIMITS['log_mb'][2])
         self.assertEqual(cfg['log_files'], dl.DEBUG_LIMITS['log_files'][0])
         self.assertTrue(cfg['frames'])
-        self.assertEqual(cfg['frame_calls'], ['CB0SAW', 'TEST01'])
+        self.assertEqual(cfg['frame_calls'], ['MD7LNK', 'TEST01'])
         self.assertTrue(cfg['anonymize'])
 
     def test_routing_cfg_has_debug(self):
@@ -81,10 +81,10 @@ class TestDebugLogFile(unittest.TestCase):
             return f.read()
 
     def test_change_log_levels_and_thread_name(self):
-        self.log.change('link', 'CB0SAW port 1 up (out)')
+        self.log.change('link', 'MD7LNK port 1 up (out)')
         self.log.change('route+', 'X via Y')          # DEBUG: not written by default
         text = self.text()
-        self.assertIn('Routing.link: link: CB0SAW port 1 up (out)', text)
+        self.assertIn('Routing.link: link: MD7LNK port 1 up (out)', text)
         self.assertIn(f'[{threading.current_thread().name}]', text)
         self.assertNotIn('X via Y', text)
         self.log.configure(dict(categories=['l3']))
@@ -95,11 +95,11 @@ class TestDebugLogFile(unittest.TestCase):
         self.log.configure(dict(frames=True, frame_calls=['TEST01']))
         self.assertTrue(self.log.frames_on)
         self.log.frame('TX', 'TEST01', 0, b'\xff\x01')
-        self.log.frame('TX', 'CB0SAW', 1, b'\xff\x02')
+        self.log.frame('TX', 'MD7LNK', 1, b'\xff\x02')
         text = self.text()
         self.assertIn('TEST01    p0 len=2 INP RIF', text)
         self.assertIn('ff01', text)
-        self.assertNotIn('CB0SAW', text)
+        self.assertNotIn('MD7LNK', text)
         self.log.configure({})
         self.assertFalse(self.log.frames_on)
 
@@ -155,7 +155,7 @@ class TestBundle(unittest.TestCase):
 
     def _cfg(self):
         routing = normalize_routing_cfg(dict(version=2, enabled=True, node_call='MD1TES', links=[
-            dict(call='CB0SAW', typ='I', port_id=1, axip_ip='192.0.2.10', axip_port=9093)]))
+            dict(call='MD7LNK', typ='I', port_id=1, axip_ip='192.0.2.10', axip_port=9093)]))
         ports = {1: dict(parm_PortTyp='AXIP', parm_PortParm=('192.0.2.58', 8293), parm_PortName='AX',
                          parm_password='geheim')}
         return FakeCfg(routing, ports, dict(mcast_axip_list={'MD2SAW': ('mcast.example.org', 9093)}))
@@ -167,11 +167,11 @@ class TestBundle(unittest.TestCase):
     def test_bundle_contents_masked(self):
         engine = RoutingEngine(popt_handler=None)
         engine.node_call = 'MD1TES'
-        peer = Peer(dict(call='CB0SAW', port_id=1, typ=INP))
+        peer = Peer(dict(call='MD7LNK', port_id=1, typ=INP))
         engine.db.set_peers([peer])
-        engine.db.log_change('link', 'CB0SAW port 1 up (axip 192.0.2.10)')
+        engine.db.log_change('link', 'MD7LNK port 1 up (axip 192.0.2.10)')
         engine.trace('TX', peer, b'\xff\x01')
-        dl.get('link').warning('connect CB0SAW 192.0.2.10 refused')
+        dl.get('link').warning('connect MD7LNK 192.0.2.10 refused')
         path = create_bundle(engine, note='test', popt_cfg=self._cfg(), out_dir=self.tmp.name,
                              debug_log=self.log)
         with zipfile.ZipFile(path) as zf:
@@ -184,9 +184,9 @@ class TestBundle(unittest.TestCase):
         self.assertNotIn('192.0.2.10', everything)
         self.assertNotIn('192.0.2.58', everything)
         self.assertNotIn('geheim', everything)
-        self.assertIn('CB0SAW', data['changes.txt'])
+        self.assertIn('MD7LNK', data['changes.txt'])
         self.assertIn('INP RIF', data['trace.txt'])
-        self.assertIn('connect CB0SAW host-', data['logs/routing.log'])
+        self.assertIn('connect MD7LNK host-', data['logs/routing.log'])
         self.assertEqual(json.loads(data['snapshot.json'])['status']['node_call'], 'MD1TES')
         self.assertEqual(self.log.last_bundle, path)
 
@@ -322,8 +322,8 @@ class TestDebugCli(unittest.TestCase):
         eng.admin.debug_set.assert_called_with(categories=['l4'])
         self._run(cli, 'DEBUG ALL OFF')
         eng.admin.debug_set.assert_called_with(categories=[])
-        self._run(cli, 'DEBUG FRAMES ON cb0saw test01')
-        eng.admin.debug_set.assert_called_with(frames=True, frame_calls=['CB0SAW', 'TEST01'])
+        self._run(cli, 'DEBUG FRAMES ON md7lnk test01')
+        eng.admin.debug_set.assert_called_with(frames=True, frame_calls=['MD7LNK', 'TEST01'])
         self._run(cli, 'DEBUG FRAMES OFF')
         eng.admin.debug_set.assert_called_with(frames=False, frame_calls=[])
         self._run(cli, 'DEBUG ANON OFF')

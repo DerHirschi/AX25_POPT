@@ -16,7 +16,7 @@ def draft(**changes):
     cfg = normalize_routing_cfg(getNew_routing_cfg())
     cfg.update(enabled=True, node_call='MD1TES', alias='TESTN')
     cfg['links'] = [dict(getNew_link_cfg(), call='TEST01', typ='I', port_id=2),
-                    dict(getNew_link_cfg(), call='CB0SAW', typ='I', port_id=2, no_export_via=['TEST01'])]
+                    dict(getNew_link_cfg(), call='MD7LNK', typ='I', port_id=2, no_export_via=['TEST01'])]
     cfg.update(changes)
     return cfg
 
@@ -158,9 +158,9 @@ class ApplyConfigTest(unittest.TestCase):
         self.assertEqual(self.cfg.saved, 0)
 
     def test_link_update(self):
-        self.assertTrue(self.admin.link_update('TEST01', 2, no_export_via=['cb0saw'], hidden=True, bogus=1))
+        self.assertTrue(self.admin.link_update('TEST01', 2, no_export_via=['md7lnk'], hidden=True, bogus=1))
         link = self.cfg.routing['links'][0]
-        self.assertEqual((link['no_export_via'], link['hidden']), (['CB0SAW'], True))
+        self.assertEqual((link['no_export_via'], link['hidden']), (['MD7LNK'], True))
         self.assertFalse(self.admin.link_update('NONE', 2, hidden=True))
 
 
