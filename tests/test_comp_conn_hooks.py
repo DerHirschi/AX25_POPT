@@ -18,7 +18,7 @@ class CompSimConn(l2sim.SimConn):
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
-        self.comp = ConnComp(notice=lambda text: self._event(f'comp:{text}'))
+        self.comp = ConnComp(notice=lambda text: self._event(f'comp:{text}'), busy=self._comp_busy)
         self._prp_remote = SimpleNamespace(prp_tx_buffer=SimpleNamespace(get_payload_fm_tx_buffer=self._read))
         self.comp.peer_offers(b'[PoPT-1.0-C$]')
         # as AX25Conn.__init__ builds it
@@ -36,6 +36,7 @@ class CompSimConn(l2sim.SimConn):
 
     _get_payload_fm_tx_buffer = AX25Conn._get_payload_fm_tx_buffer
     _process_recv_data = AX25Conn._process_recv_data
+    _comp_busy = AX25Conn._comp_busy
 
     # the application side of _process_recv_data
     @property
@@ -150,6 +151,87 @@ class TestHooks(unittest.TestCase):
             self.assertGreaterEqual(len(sent), 4)
             self.assertTrue(all(len(v) == 1 for v in sent.values()), sent)
             self.assertGreater(len(s.chan.mon('A')), len(sent) + 2)    # there were repetitions
+
+    def _quiet_b(self, s, setup, frame):
+        """ B gets frame from A while setup(B) runs a pipe / BBS forward / FT: COMP stays off, B sends no line """
+        self._connect(s)
+        setup(s.b)
+        sent = []
+        orig = s.chan.send
+
+        def send(tick, src, dst, f):
+            if src == 'B' and f.payload:
+                sent.append(bytes(f.payload))
+            orig(tick, src, dst, f)
+        s.chan.send = send
+        s.a.tx_raw += frame
+        self.assertTrue(s.run_until(lambda: not s.a.tx_raw and not s.a.tx_buf_unACK))
+        s.run_until(lambda: False, max_ticks=s.tick + 50)
+        self.assertIsNone(s.b.comp.active())
+        self.assertFalse(s.b.comp.tx_waiting())
+        self.assertEqual(sent, [])
+        return s.b.comp.snapshot()
+
+    def test_mail_line_inside_a_frame(self):
+        """ a mail read in the CLI that quotes //COMP 1 (COMP-T1, rule a) """
+        with sim() as s:
+            snap = self._quiet_b(s, lambda b: None, b'R:261222/0512Z @:MD1BBS\rSubject: SP\r//COMP 1\rText\r')
+            self.assertEqual(snap['state'], 'off')
+            self.assertTrue(bytes(s.b.rx_data).endswith(b'//COMP 1\rText\r'))
+
+    def test_ft_text(self):
+        """ a file that comes as text during a transfer, its line alone in a frame (rule b) """
+        got = bytearray()
+        with sim() as s:
+            def ft(b):
+                b.ft_obj = SimpleNamespace(ft_rx=lambda d: got.extend(d) or True)
+                b._ft_handle_rx = lambda d: b.ft_obj.ft_rx(d)
+            snap = self._quiet_b(s, ft, b'#HUF:ON#\r')
+            self.assertEqual((snap['state'], snap['error']), ('off', ''))      # no request seen, no 'not allowed'
+            self.assertEqual(bytes(got), b'#HUF:ON#\r')
+
+    def test_bbs_forward(self):
+        got = bytearray()
+        with sim() as s:
+            def fwd(b):
+                b.bbs_connection = SimpleNamespace(connection_rx=lambda d: got.extend(d) or True)
+                b._bbsFwd_rx = lambda d: b.bbs_connection.connection_rx(d)
+            self._quiet_b(s, fwd, b'//COMP 1\r')
+            self.assertEqual(bytes(got), b'//COMP 1\r')
+
+    def test_pipe(self):
+        got = bytearray()
+        with sim() as s:
+            def pipe(b):
+                b.pipe = SimpleNamespace()
+                b._pipe_rx = lambda d: got.extend(d) or True
+            self._quiet_b(s, pipe, b'//COMP 1\r')
+            self.assertEqual(bytes(got), b'//COMP 1\r')
+
+    def test_disconnect_sends_the_off_line_first(self):
+        """ SOLL: //COMP 0 (packed) before the DISC """
+        with sim() as s:
+            self._connect(s)
+            s.a.comp.start()
+            s.a.tx_raw += b'73\r'
+            self.assertTrue(s.run_until(lambda: bytes(s.b.rx_data).endswith(b'73\r')))
+            s.a.conn_disco()
+            self.assertTrue(s.run_until(lambda: s.a.closed and s.b.closed, max_ticks=5000))
+            self.assertTrue(bytes(s.b.rx_data).endswith(b'73\r//COMP 0\r'))
+            self.assertEqual(s.chan.mon('A')[-1], 'DISC+')
+
+    def test_disconnect_while_top_waits(self):
+        """ an open #HUF:ON# is given up: the held text goes out plain before the DISC """
+        with sim() as s:
+            s.a.comp.family_default = 'top'
+            self._connect(s)
+            s.b.comp = ConnComp(peer_allowed=lambda: False)     # B does not answer
+            s.a.comp.start()
+            s.a.tx_raw += b'Bye\r'
+            s.run_until(lambda: False, max_ticks=s.tick + 30)
+            s.a.conn_disco()
+            self.assertTrue(s.run_until(lambda: s.a.closed and s.b.closed, max_ticks=5000))
+            self.assertTrue(bytes(s.b.rx_data).endswith(b'Bye\r'))
 
     def test_link_connection_untouched(self):
         with sim() as s:

@@ -152,7 +152,7 @@ class AX25Conn:
         self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
         # online compression SP //COMP / TOP #HUF# (ax25/ax25_comp, doc/protokolle/comp.md)
         self.comp              = ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
-                                          family_default=comp_default_family())
+                                          family_default=comp_default_family(), busy=self._comp_busy)
         self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
                                            (not self.comp.holding() and
                                             (self._prp_remote.is_tx_buffer() or
@@ -546,6 +546,11 @@ class AX25Conn:
     def _comp_peer_allowed(self) -> bool:
         """ COMP: may the peer switch compression on (global ft_cfg, per station UserDB comp_peer) """
         return station_allows(getattr(self, 'user_db_ent', None))
+
+    def _comp_busy(self) -> bool:
+        """ COMP: a pipe, a BBS forward or a file transfer runs: no peer request is read from its data """
+        return (getattr(self, 'pipe', None) is not None or getattr(self, 'bbs_connection', None) is not None or
+                getattr(self, 'ft_obj', None) is not None)
 
     def _comp_notice(self, text: str):
         logger.info(f"Conn {getattr(self, 'uid', '?')}: {text}")
@@ -2017,6 +2022,8 @@ class AX25Conn:
                 self.send_DISC_ctlBuf()
                 self._l3_state_exec.S1_end_connection()
             else:
+                if self.comp is not None:
+                    self.comp.stop(before_disconnect=True)  # //COMP 0 / #HUF:NO# goes out before the DISC
                 if not self.is_tx_buff_empty:
                     self._await_disco = True
                     # logger.debug("DISCO and buff not NULL !!")
