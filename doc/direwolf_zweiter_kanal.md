@@ -1,8 +1,7 @@
 # Dire Wolf: zweiter Funkkanal mit eigener direwolf.conf
 
-Stand R42. Wenn PoPT die direwolf.conf selbst schreibt, richtet es genau einen Funkkanal ein, den Kanal 0.
-Für ein zweites Funkgerät an derselben Stereo-Soundkarte brauchst du eine eigene direwolf.conf. Der Bau in PoPT
-ist für eine spätere Version geplant.
+Wenn PoPT die direwolf.conf selbst schreibt, richtet es genau einen Funkkanal ein, den Kanal 0. Für ein zweites
+Funkgerät an derselben Stereo-Soundkarte brauchst du eine eigene direwolf.conf.
 
 ## Was Dire Wolf dafür braucht
 
