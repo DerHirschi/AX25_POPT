@@ -8,7 +8,7 @@
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Ukazuje úlohy plánovače: majáky, majáky APRS, forward, AutoMail, pravidla
 a úlohy. Stejný seznam jako v okně Plánovač v GUI.
 SCHED ukazuje dalších 10 spuštění s číslem. SCHED N jich ukáže n (nejvýš

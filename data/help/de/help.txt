@@ -3,7 +3,7 @@
 @syntax HELP
 @syntax HELP <befehl> [<unterthema>]
 @syntax HELP INDEX
-@see ?, LANG
+@see ?, LANG, ABBREV
 HELP allein listet die Befehle, die du benutzen darfst, mit Kurzzeile.
 HELP <befehl> zeigt die Detailseite: Syntax, Beschreibung, Beispiele.
 Befehle lassen sich wie am Prompt abkürzen (HELP C = HELP CONNECT).

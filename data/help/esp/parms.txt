@@ -1,0 +1,13 @@
+# PoPT CLI help (parms, esp) - lines <= 79 chars, see data/help/README.txt
+@short Parámetros de encaminamiento
+@syntax PA
+@syntax PA ? [number|name]
+@see L4PARMS, ROUTING
+Muestra los parámetros de encaminamiento (TheNetNode PARMS)
+con número, nombre, valor y límites.
+PA ? da una línea por parámetro, PA ? <número|nombre> explica uno:
+significado, rango, valor por defecto, efecto y nombres en TNN, BPQ, XRouter.
+@sysop
+PA <número|nombre> <valor> cambia un valor (nombre abreviable).
+Ejemplo:
+  PA Min-Quality 50

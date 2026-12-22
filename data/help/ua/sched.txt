@@ -8,7 +8,7 @@
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Показує завдання планувальника: маяки, маяки APRS, forward, AutoMail,
 правила й задачі. Той самий список, що у вікні «Планувальник» GUI.
 SCHED показує 10 наступних запусків із номерами. SCHED N показує n (не

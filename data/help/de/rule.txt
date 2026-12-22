@@ -2,7 +2,7 @@
 @short Automatik-Regeln mit CLI-Auslöser auslösen (Sysop)
 @syntax RULE
 @syntax RULE FIRE <Befehl>
-@see SCHED
+@see SCHED, AUTOMATION
 RULE zeigt die eingeschalteten eigenen Regeln mit dem Auslöser 'cli': Befehl,
 Name und (Funk), wenn die Regel auf Funk sendet. RULE FIRE <Befehl> löst sie
 aus; sie laufen im nächsten Takt, Funk-Aktionen bleiben hinter der

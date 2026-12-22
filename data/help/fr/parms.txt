@@ -1,0 +1,13 @@
+# PoPT CLI help (parms, fr) - lines <= 79 chars, see data/help/README.txt
+@short Paramètres de routage
+@syntax PA
+@syntax PA ? [number|name]
+@see L4PARMS, ROUTING
+Affiche les paramètres de routage (TheNetNode PARMS)
+avec numéro, nom, valeur et limites.
+PA ? donne une ligne par paramètre, PA ? <numéro|nom> en explique un :
+sens, plage, défaut, effet et les noms dans TNN, BPQ et XRouter.
+@sysop
+PA <numéro|nom> <valeur> change une valeur (nom abrégeable).
+Exemple :
+  PA Min-Quality 50

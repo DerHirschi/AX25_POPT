@@ -2,5 +2,5 @@
 # AI-generated translation of en/bye.txt (README.md, Supported languages)
 @short Nashle: ukončit spojení (jako QUIT)
 @syntax BYE
-@see QUIT
+@see QUIT, ABBREV
 Jako QUIT. Stačí B, na uzlu i ve schránce (jako u TNN, FBB, BPQ).

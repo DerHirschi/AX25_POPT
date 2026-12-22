@@ -2,5 +2,5 @@
 # AI-generated translation of en/bye.txt (README.md, Supported languages)
 @short Do widzenia: rozłączenie (jak QUIT)
 @syntax BYE
-@see QUIT
+@see QUIT, ABBREV
 Jak QUIT. Wystarczy B, w węźle i w skrzynce (jak w TNN, FBB, BPQ).

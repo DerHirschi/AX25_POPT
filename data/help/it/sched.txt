@@ -8,7 +8,7 @@
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Mostra le attività del pianificatore: beacon, beacon APRS, forward,
 AutoMail, regole e attività. La stessa lista della finestra Pianificatore.
 SCHED mostra le prossime 10 esecuzioni con un numero. SCHED N ne mostra n

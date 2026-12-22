@@ -8,7 +8,7 @@
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Muestra las tareas del planificador: balizas, balizas APRS, forward,
 AutoMail, reglas y tareas. La misma lista que la ventana Planificador.
 SCHED muestra las 10 próximas ejecuciones con un número. SCHED N muestra n

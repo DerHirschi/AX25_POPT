@@ -2,5 +2,5 @@
 # AI-generated translation of en/bye.txt (README.md, Supported languages)
 @short До свидания: разорвать связь (как QUIT)
 @syntax BYE
-@see QUIT
+@see QUIT, ABBREV
 Как QUIT. Достаточно B, на узле и в почтовом ящике (как в TNN, FBB, BPQ).

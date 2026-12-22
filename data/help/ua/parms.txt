@@ -1,0 +1,13 @@
+# PoPT CLI help (parms, ua) - lines <= 79 chars, see data/help/README.txt
+@short Параметри маршрутизації
+@syntax PA
+@syntax PA ? [number|name]
+@see L4PARMS, ROUTING
+Показує параметри маршрутизації (TheNetNode PARMS)
+з номером, назвою, значенням і межами.
+PA ? дає рядок на параметр, PA ? <номер|назва> пояснює один:
+зміст, діапазон, типове, дію та назви в TNN, BPQ і XRouter.
+@sysop
+PA <номер|назва> <значення> змінює одне значення (назву можна скоротити).
+Приклад:
+  PA Min-Quality 50

@@ -3,7 +3,7 @@
 @short Attivare regole di automazione con trigger CLI (sysop)
 @syntax RULE
 @syntax RULE FIRE <command>
-@see SCHED
+@see SCHED, AUTOMATION
 RULE mostra le regole proprie attive con trigger 'cli': comando, nome e
 (radio) se la regola trasmette. RULE FIRE <comando> le attiva; partono al
 prossimo ciclo, le azioni radio restano dietro il freno di invio. Le

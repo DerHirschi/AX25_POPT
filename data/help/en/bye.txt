@@ -1,6 +1,6 @@
 # PoPT CLI help (bye, en) - lines <= 79 chars, see data/help/README.txt
 @short Bye: disconnect from this station (same as QUIT)
 @syntax BYE
-@see QUIT
+@see QUIT, ABBREV
 Same as QUIT. B is enough, at the node and in the mail box (as in TNN,
 FBB, BPQ).

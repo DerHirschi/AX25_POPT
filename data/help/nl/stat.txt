@@ -1,0 +1,13 @@
+# PoPT CLI help (stat, nl) - lines <= 79 chars, see data/help/README.txt
+@short Status zoals TNN: S P, S E, S L, S I
+@syntax STAT P|E|L|I [...]
+@see PSTAT, CSTAT, BWSTAT, IPSTAT
+De statusletters van TNN. Korte vorm S.
+  S P   poortstatistiek (PSTAT)
+  S E   verbindingsstatistiek (CSTAT)
+  S L   belasting van de poorten (BWSTAT)
+  S I   IP-statistiek (IPSTAT)
+Wat volgt gaat naar het commando: S I * is IPSTAT *. De rechten van dat
+commando gelden. SYS, SEC en SCHED bereik je met SY, SE en SC.
+Voorbeeld:
+  S P

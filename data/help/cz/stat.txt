@@ -1,0 +1,13 @@
+# PoPT CLI help (stat, cz) - lines <= 79 chars, see data/help/README.txt
+@short Stav jako TNN: S P, S E, S L, S I
+@syntax STAT P|E|L|I [...]
+@see PSTAT, CSTAT, BWSTAT, IPSTAT
+Stavová písmena TNN. Krátký tvar S.
+  S P   statistika portů (PSTAT)
+  S E   statistika spojení (CSTAT)
+  S L   zatížení portů (BWSTAT)
+  S I   statistika IP (IPSTAT)
+Zbytek jde příkazu: S I * je IPSTAT *. Platí práva toho příkazu.
+SYS, SEC a SCHED se zadávají jako SY, SE a SC.
+Příklad:
+  S P

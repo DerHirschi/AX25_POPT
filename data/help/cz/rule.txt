@@ -3,7 +3,7 @@
 @short Spustit pravidla automatizace se spouštěčem CLI (sysop)
 @syntax RULE
 @syntax RULE FIRE <command>
-@see SCHED
+@see SCHED, AUTOMATION
 RULE ukáže zapnutá vlastní pravidla se spouštěčem 'cli': příkaz, název a
 (rádio), pokud pravidlo vysílá. RULE FIRE <příkaz> je spustí; běží v
 dalším taktu, rádiové akce zůstávají za brzdou vysílání. Pravidla se

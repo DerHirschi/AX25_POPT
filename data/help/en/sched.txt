@@ -8,7 +8,7 @@
 @syntax SCHED S <nr> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <nr>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Shows the tasks of the planner: beacons, APRS beacons, forward, AutoMail,
 rules and jobs. The same list as in the GUI window Planner.
 SCHED shows the next 10 runs with a number. SCHED N shows n runs (at most

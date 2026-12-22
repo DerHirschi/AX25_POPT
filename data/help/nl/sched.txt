@@ -8,7 +8,7 @@
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Toont de taken van de planner: bakens, APRS-bakens, forward, AutoMail,
 regels en taken. Dezelfde lijst als in het GUI-venster Planner.
 SCHED toont de volgende 10 keren met een nummer. SCHED N toont er n (hoogstens

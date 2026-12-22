@@ -8,7 +8,7 @@
 @syntax SCHED S <Nr> [<n>H|<n>D|MORGEN]
 @syntax SCHED R <Nr>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Zeigt die geplanten Aufgaben des Planers: Baken, APRS-Baken, Forward,
 AutoMail, Regeln und Jobs. Dieselbe Liste wie im GUI-Fenster Planer.
 SCHED zeigt die nächsten 10 Termine mit Nummer. SCHED N zeigt n Termine

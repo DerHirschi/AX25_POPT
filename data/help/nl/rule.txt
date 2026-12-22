@@ -3,7 +3,7 @@
 @short Automatiseringsregels met CLI-trigger starten (sysop)
 @syntax RULE
 @syntax RULE FIRE <command>
-@see SCHED
+@see SCHED, AUTOMATION
 RULE toont de ingeschakelde eigen regels met trigger 'cli': opdracht, naam
 en (radio) als de regel uitzendt. RULE FIRE <opdracht> start ze; ze lopen
 in de volgende tik, radio-acties blijven achter de zendrem. Regels maak je

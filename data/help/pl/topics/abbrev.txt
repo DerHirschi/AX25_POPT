@@ -1,0 +1,17 @@
+@short Skracanie poleceń
+Każde polecenie można skrócić, dopóki jest jednoznaczne wśród poleceń,
+których możesz używać. Niektóre mają stałą krótką formę z pierwszeństwem,
+podaną w nawiasie, np. CONNECT (C). Gdy skrót pasuje do kilku poleceń,
+PoPT je wypisuje.
+Gdy pasuje kilka, a wejście zaczyna się od stałej krótkiej formy dokładnie
+jednego z nich, wygrywa ono (jak w TNN: PO = PORT, CO = CONNECT,
+DE = DEST, RO = ROUTES, CON = CONNECT; CONV od 4 liter).
+Stałe krótkie formy w węźle (jak w TNN):
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+W skrzynce: L lista, R czytaj, S wyślij, K usuń, A ALTER, B BYE jak
+w FBB i OpenBCM (nie ma tam CONNECT).
+Pomoc pokazuje krótką formę: ? <polecenie> lub HELP <polecenie>.

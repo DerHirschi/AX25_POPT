@@ -1,0 +1,13 @@
+# PoPT CLI help (parms, nl) - lines <= 79 chars, see data/help/README.txt
+@short Routeringsparameters
+@syntax PA
+@syntax PA ? [number|name]
+@see L4PARMS, ROUTING
+Toont de routeringsparameters (TheNetNode PARMS)
+met nummer, naam, waarde en grenzen.
+PA ? geeft één regel per parameter, PA ? <nummer|naam> legt er één uit:
+betekenis, bereik, standaard, effect en de namen in TNN, BPQ en XRouter.
+@sysop
+PA <nummer|naam> <waarde> wijzigt één waarde (naam mag afgekort).
+Voorbeeld:
+  PA Min-Quality 50

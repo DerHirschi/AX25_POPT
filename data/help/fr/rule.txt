@@ -3,7 +3,7 @@
 @short Déclencher des règles d'automatisation CLI (sysop)
 @syntax RULE
 @syntax RULE FIRE <command>
-@see SCHED
+@see SCHED, AUTOMATION
 RULE montre les règles propres actives avec déclencheur 'cli' : commande,
 nom et (radio) si la règle émet. RULE FIRE <commande> les déclenche ; elles
 tournent au prochain cycle, les actions radio restent derrière le frein

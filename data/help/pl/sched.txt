@@ -8,7 +8,7 @@
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
 @syntax SCHED PAUSE|RESUME
-@see AUDIT
+@see AUDIT, AUTOMATION
 Pokazuje zadania planera: latarnie, latarnie APRS, forward, AutoMail,
 reguły i zadania. Ta sama lista co w oknie Planer w GUI.
 SCHED pokazuje 10 następnych uruchomień z numerem. SCHED N pokazuje n

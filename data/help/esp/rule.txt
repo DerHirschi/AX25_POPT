@@ -3,7 +3,7 @@
 @short Disparar reglas de automatización con disparador CLI (sysop)
 @syntax RULE
 @syntax RULE FIRE <command>
-@see SCHED
+@see SCHED, AUTOMATION
 RULE muestra las reglas propias activas con disparador 'cli': comando,
 nombre y (radio) si la regla transmite. RULE FIRE <comando> las dispara;
 corren en el próximo ciclo, las acciones de radio quedan tras el freno de
