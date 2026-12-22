@@ -193,6 +193,10 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Bricht eine Partner-Box den Forward mitten in der Sitzung ab (z. B. eine OpenBCM, die an einer zu
+  langen Antwort scheitert), räumt PoPT die Sitzung jetzt auch dann auf, wenn die Abschlusszeile nicht
+  mehr gesendet werden kann. Nicht bestätigte Mails bleiben in der Forward-Warteschlange und gehen beim
+  nächsten Lauf raus.
 - BBS: Sicherheit: Ein Telnet-Gast ohne Login kann an der Box keine Nachricht mehr anlegen (S, SP, SB, SR);
   er bekommt 'Login first', wie bei FBB. Einzige Ausnahme, ab Werk aus (Schalter guest_sp_sysop): eine
   persönliche Nachricht an den Sysop dieser Box, nur lokal, mit '[unverified]' vor dem Betreff.
