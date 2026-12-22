@@ -177,8 +177,18 @@ Neu:
     statt die I-Frames neu zu senden. Erneut gesendet wird erst nach der Antwort und nur, was dort als fehlend
     gemeldet wird. Bisher gingen beim ersten Ablauf alle offenen I-Frames neu hinaus, dann viermal eines, erst
     danach kam die Abfrage. Gegenstellen, die erst auf Abfrage bestätigen (z. B. eine WinBox im Mitschnitt),
-    beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte. REJ
-    und SREJ wirken wie bisher.
+    beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte.
+  - Bestätigt ein RR nur einen Teil der offenen I-Frames, wartet PoPT für den Rest auf T1 und fragt dann nach.
+    Bisher sandte PoPT den Rest sofort noch einmal (im TestBBS-Mitschnitt 67 ms nach dem RR).
+  - REJ: PoPT sendet alle offenen I-Frames ab der gemeldeten Nummer neu (AX.25 2.0/2.2), nicht mehr nur eines.
+    Ein verlorenes Frame im Fenster kostet so weniger Zeit (Simulation: 184 statt 222 Takte).
+  - Meldet die Gegenstelle „nicht bereit“ (RNR), fragt PoPT nach T1 nach, ob sie wieder bereit ist. Bisher
+    wartete PoPT auf T3 (180 s), wenn ihr RR verloren ging.
+  - Ein unerwartetes UA während der Verbindung (z. B. eine AXIP-Kopie) ignoriert PoPT jetzt (AX.25 2.2). Bisher
+    baute PoPT die Verbindung neu auf, und eine zweite Kopie löschte dabei den Sendepuffer.
+  - Bleibt die Abfrage N2-mal ohne Antwort, setzt PoPT den Link zurück und behält dabei alle noch nicht
+    bestätigten und noch nicht gesendeten Daten. Bisher gingen sie beim Neuaufbau verloren.
+  - Rufen sich beide Stationen gleichzeitig an (SABM kreuzen sich), antwortet PoPT jetzt mit UA.
   - Laufen T1 und T3 im selben Augenblick ab, geht nur noch eine Abfrage hinaus, nicht zwei.
   - UA trägt jetzt F = P des beantworteten SABM/SABME/DISC (AX.25 2.2). Bisher immer F = 1.
   - Portgruppen: Belegt eine Station den Kanal lange, wartet PoPT weiterhin auf das Echo der eigenen Frames.

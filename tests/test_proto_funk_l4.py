@@ -250,7 +250,6 @@ class TestL4CleanChannel(_Base):
             with self.subTest(seed=seed):
                 self.assertRun(run_text(CLEAN, seed, n=500))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): A's circuit fails after the data ('failure')
     def test_text_arrives(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
@@ -267,7 +266,6 @@ class TestL4CleanChannel(_Base):
                 res = run_text(CLEAN, seed)
                 self.assertEqual(res.figures.get('l4_wiederholungen'), 0, res.figures)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1)
     def test_text_with_maxframe_7(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
@@ -295,7 +293,6 @@ class TestL4OnAir(_Base):
                 with self.subTest(_desc(kw), seed=seed):
                     self.assertRun(run_text(kw, seed))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1)
     def test_file_transfer(self):
         for proto in ('AutoBin', 'Yapp'):
             for kw in ON_AIR:
@@ -303,7 +300,6 @@ class TestL4OnAir(_Base):
                     with self.subTest(_desc(kw), proto=proto, seed=seed):
                         self.assertRun(run_ft(proto, kw, seed))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F1): the circuit fails inside the forward, no FQ
     def test_fbb_forward_fq_before_disc(self):
         for kw in ON_AIR:
             for seed in SEEDS:

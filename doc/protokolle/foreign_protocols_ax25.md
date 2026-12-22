@@ -60,15 +60,36 @@ answering every repeated I frame with REJ.
   tries the link is reset (SABM) as before. PoPT polls at most N2 + 1 times (2.2: N2), as every retry count of
   PoPT ends at n2 > N2. Up to round 40 PoPT sent all outstanding I frames again at the first
   expiry, then one at a time four times, and polled only after that. REJ and SREJ are handled as before.
-- *Not changed in round 41:* an RR in S5 stops T1 also when it acknowledges only part of the frames; the next
-  cron sends the rest again at once (Testwache AX-D2). Together with it REJ repeats only one frame (AX-S4); the
-  rest follows through that early repeat. Both are to change together (open, AX.25 2.2: T1 restarted, REJ
-  repeats all from N(R)).
+- *Partial acknowledgement and REJ (round 41b, AX.25 2.2).* An RR stops T1 only when nothing is left
+  unacknowledged; an N(R) that acknowledges part of the frames restarts T1, the rest waits for T1 and its poll.
+  Up to round 41 every RR stopped T1 and the next cron sent all open frames again at once (Testwache AX-D2; a
+  TestBBS capture shows a repeat 67 ms after a partial RR). A REJ repeats every open frame from its N(R) at
+  once (go back N, AX.25 2.0 2.4.4.6 / 2.2); up to round 41 only the frame N(R), the rest came through the early
+  repeat above (AX-S4). The N(R) of an I frame with the wrong N(S) acknowledges as well (2.0 2.3.5.2; AX-S3).
+- *RC only with the final (round 41b).* In timer recovery (S7, S11-S13) the retry count goes back to 0 only with
+  the response F = 1 to our poll (2.2, TNN manual 2.4.4.9). Up to round 41 every RR did it, and a peer sending
+  RR without F was polled for ever.
+- *Peer busy (round 41b, AX-S2).* After RNR T1 runs; on expiry PoPT polls (RR P, or RNR P while busy itself,
+  S12 / S13). A final RNR means: alive, still busy (RC 0, poll again after T1); a final RR ends the busy state.
+  Up to round 41 PoPT waited for T3 (180 s) when the peer's RR got lost.
+- *N2 polls without a final* end in a link reset (SABM) that keeps the data: open frames go out again as new
+  ones from N(S) 0 after the UA, the user's send buffer stays, no new session (as the reset after FRMR). Up to
+  round 41 the UA went through the connect path, which cleared the send buffer (AX-D3).
 - *T1 and T3 in the same tick.* When T1 has just polled and changed the state, the T3 check of that tick is left
   out: one poll, not two (up to round 40 also in S6 and S14–S16).
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
   (S5, S8), `DefaultStat.cron`. Tests: `tests/test_ax25_fbb_live_2212.py` (replay of the
   capture).
+
+**Unexpected UA and SABM collision (round 41b).** A UA in the data phase (S5-S16) is ignored (logged at INFO),
+as AX.25 2.2 (DL-ERROR C) and Linux do. AX.25 2.0 (2.4.6) resets the link here; PoPT does not, because copies of a
+UA are real on AXIP: up to round 41 a late UA copy made PoPT call again (SABM) and the next copy took the link as a
+new session and cleared the user's send buffer (Testwache AX-D3). Two SABM that cross (both call at once): PoPT
+answers the peer's SABM with UA and takes the link (2.0 2.4.3.5.2); the peer's UA to ours then comes in S5 and is
+ignored. Up to round 41 PoPT took the link without a UA (AX-S1). Code: `ax25_L3_StateTab.py` `DefaultStat._rx_UA`,
+`S2Aufbau._rx_SABM`, `DefaultStat._ack_stop_t1`, `_busy_poll`, `_n2_reset`; `ax25Connection.py`
+`process_I_frame`. Tests: `tests/test_proto_ax25_spec20.py`, `tests/test_proto_ax25_disturb.py` (DEV-Testwache),
+`tests/test_ax25_r41b.py`.
 
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);

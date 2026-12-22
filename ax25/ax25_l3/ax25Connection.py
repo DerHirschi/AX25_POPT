@@ -985,6 +985,9 @@ class AX25Conn:
         if self.modulo == 128:
             self._reseq_store()
         # Duplikat oder außerhalb Fenster → stillschweigend ignorieren (modulo 128: ahead in the window is kept)
+        # R41b (AX-S3, AX.25 2.0 2.3.5.2 / 2.2): the data is dropped, its N(R) still acknowledges our frames. An
+        # old copy carries an N(R) at or before V(A): delUNACK finds nothing to drop
+        self.delUNACK()
         return False
 
     def _t2_learn_check(self):

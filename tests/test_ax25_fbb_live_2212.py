@@ -231,11 +231,12 @@ class TestPollInsteadOfCopies(unittest.TestCase):
         self.assertEqual([o[4:6] for o in link.sent('RNR')], [(True, True)])
         self.assertEqual(link.c.l3_state_id, 11)
 
-    def test_rej_unchanged(self):
-        """ Gegenprobe (as R40): a REJ repeats from its N(R) at once, T1 plays no part (slow port, long T1) """
+    def test_rej_repeats_from_nr(self):
+        """ a REJ repeats every open frame from its N(R) at once, T1 plays no part (slow port, long T1). R41b (AX-S4):
+            go back N; R40/R41 repeated only the frame N(R) """
         link = self._three_out(port_typ='KISSSER', baud=9600, txd=35, tail=15)
         link.run(0.5, [(0.2, _frame('REJ', nr=1))])
-        self.assertEqual([o[2] for o in link.sent('I')], [0, 1, 2, 1])
+        self.assertEqual([o[2] for o in link.sent('I')], [0, 1, 2, 1, 2])
 
 
 class TestF3RadioWinBox(unittest.TestCase):

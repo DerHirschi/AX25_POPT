@@ -154,8 +154,6 @@ class TestConnect(_Base):
                 link.run(1.0)
                 self.assertEqual(bytes(link.a.rx_data), b'')
                 self.assertFalse([k for k in link.kinds(m) if k in ('RR', 'REJ', 'RNR', 'I')])
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-S1): S2 takes the SABM of the peer as an answer and sends no UA)
     def test_sabm_collision_both_answer_ua(self):
         """ 2.4.3.5.2: two SABM cross - UA at once, data phase """
         for link in self.links():
@@ -317,8 +315,6 @@ class TestDataTransfer(_Base):
                 link.send('I', ns=1, nr=0, payload=b'two\r')
                 link.run(1)
                 self.assertEqual(bytes(link.a.rx_data), b'one\rtwo\r')
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-S3): N(R) of an I frame with wrong N(S) is not used)
     def test_ns_from_i_frame_with_wrong_ns_still_acknowledges(self):
         """ 2.3.5.2: the N(R) of a dropped I frame still acknowledges our frames """
         for link in self.links():
@@ -329,8 +325,6 @@ class TestDataTransfer(_Base):
                 link.send('I', ns=5, nr=2, payload=b'x')
                 link.run(0.5)
                 self.assertEqual(len(link.a.tx_buf_unACK), 0)
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D2): S5 _rx_RR stops T1 although frames stay open
     def test_partial_ack_keeps_t1_running(self):
         """ 2.4.4.5: an N(R) that acknowledges some frames: T1 again (not stopped) while frames stay open """
         for link in self.links(maxframe=3):
@@ -342,8 +336,6 @@ class TestDataTransfer(_Base):
                 link.send('RR', nr=1)
                 link.run(link.t1 * 0.9)
                 self.assertNotIn('I', link.kinds(m))
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-S4): S5 _rx_REJ repeats one frame (resend_unACK_buf(1)), not all open ones)
     def test_rej_repeats_from_nr(self):
         """ 2.4.4.6: REJ N(R) -> all open frames from N(R) again, at once """
         for link in self.links(maxframe=4):
@@ -372,8 +364,6 @@ class TestDataTransfer(_Base):
                 self.assertIn(sent[0]['ctl_flag'], ('RR', 'RNR'))
                 self.assertTrue(sent[0]['ctl_pf'])
                 self.assertIn(1, [c['ctl_ns'] for c in sent if c['ctl_flag'] == 'I'])
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-S2): after RNR (S9) no poll until T3)
     def test_rnr_stops_i_and_polls(self):
         """ 2.4.4.7: after RNR no I frame; after T1 the peer is polled; RR ends the busy state """
         for link in self.links(maxframe=3):
@@ -393,8 +383,6 @@ class TestDataTransfer(_Base):
 
 class TestWaitForAck(_Base):
     """ 2.4.4.9 T1 recovery, 2.4.6 reset """
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1): S5 _t1_fail repeats I frames without a poll first
     def test_t1_expiry_sends_s_frame_with_p(self):
         for link in self.links(maxframe=3):
             with self.subTest(link.desc):
@@ -445,8 +433,6 @@ class TestWaitForAck(_Base):
                 link.run(0.5)
                 self.assertEqual((link.a.vs, link.a.vr), (0, 0))
                 self.assertFalse(link.ended())
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D3): UA in S6..S16 -> SABM, then a UA copy clears the send
     def test_unexpected_ua_loses_no_user_data(self):    # buffer (S2Aufbau._accept)
         """ 2.4.6 (2.0: reset on an unexpected UA; 2.2: ignore it). Either way the user's data must not get lost.
             A is in REJ state when the UA comes, then a copy of it. """
