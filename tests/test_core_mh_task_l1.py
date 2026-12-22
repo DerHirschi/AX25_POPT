@@ -182,7 +182,19 @@ class TestSlowLog(_MHCase):
         self.addCleanup(p.stop)
 
     def test_one_line_with_parts(self):
+        # the throttle key is the slowest part; with the real clock a loaded host may make another part the slowest in
+        # the second round (trim 0.03 s) and so log a second line. A stepping clock for the test thread keeps the
+        # cause the same in both rounds (TESTWACHE 22.12., wobbly under load)
+        real, me, now = time.monotonic, threading.current_thread(), [1000.0]
+
+        def stepping():
+            if threading.current_thread() is not me:
+                return real()
+            now[0] += 0.01
+            return now[0]
+        fake_time = mock.Mock(wraps=time, monotonic=stepping)
         with mock.patch.object(ax25Statistics, 'MH_TASK_SLOW_S', 0.0), \
+                mock.patch.object(ax25Statistics, 'time', fake_time), \
                 self.assertLogs(ax25Statistics.logger, 'WARNING') as cm:
             self._feed(3)
             self.mh.mh_task()
