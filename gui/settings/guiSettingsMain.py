@@ -30,6 +30,7 @@ from gui.settings.guiWebSettings import WebSettings
 from gui.settings.guiNotifySettings import NotifySettings
 from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
+from gui.settings.guiNetInventorySettings import NetInventorySettings
 from cfg.settings_page import settings_page, page_to_store
 from gui.settings import settings_nav
 
@@ -87,6 +88,7 @@ class SettingsMain(tk.Toplevel):
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
             'db_settings'       : DBSettings,           # DEV-DB R42 U2 (database, nightly job), local only
+            'net_inventory_settings': NetInventorySettings,   # DEV-UserDB, PRIO 63 (Lücken-Audit B7)
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire

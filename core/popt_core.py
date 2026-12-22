@@ -523,6 +523,26 @@ class PoPTCore(object):
             logger.error(f"PH: net inventory start failed: {ex!r}", exc_info=True)
             return None
 
+    def reload_net_inventory(self):
+        """ B7: the settings page saved 'net_inventory' - start, stop or restart it in the background (stopping
+        writes the last sightings; never in the Tk thread) """
+        def run():
+            try:
+                from core.net_inventory.runtime import restart_net_inventory
+                self._net_inventory = restart_net_inventory(self, self._net_inventory, self._shutdown)
+            except Exception as ex:
+                logger.error(f"PH: net inventory reload failed: {ex!r}", exc_info=True)
+        thread = threading.Thread(target=run, name='NetInventoryReload', daemon=True)
+        thread.start()
+        return thread
+
+    def net_inventory_running(self) -> bool:
+        inv = self._net_inventory
+        try:
+            return bool(inv is not None and inv.summary().get('running'))
+        except Exception:       # diagnosis only: an inventory that cannot say counts as not running
+            return False
+
     def init_aprs_ais(self, aprs_obj=None):
         """ TODO self.sysmsg_to_gui( bla + StringTab ) """
         logger.info("PH: APRS-AIS Init")
