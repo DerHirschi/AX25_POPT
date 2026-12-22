@@ -16,12 +16,14 @@ import pickle
 import shutil
 import threading
 import time
+from types import SimpleNamespace
 from collections import deque
 from datetime import datetime
 
 from UserDB.UserDBmain import USER_DB
 from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict, write_file_atomic
 from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI, MAX_PORTS
+from core.station_alarm import StationAlarm, base_of
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.socket_fnc import check_ip_add_format
@@ -74,6 +76,22 @@ _MUTABLE_ATTS = ('to_calls', 'route', 'all_routes', 'path_stats')
 
 # upper limits of the whole-number alarm settings (same as cfg/schema/mh.py)
 ALARM_INT_MAX = {'parm_distance_alarm': 20000, 'parm_lastseen_alarm': 3650, 'parm_alarm_auto_reset_min': 1440}
+# station alarm (R41 S2): (low, high) per key; cfg/schema/mh.py gets them with S3 (DEV-Config)
+ALARM_INT_RANGE = {'parm_rare_days': (0, 30), 'parm_rare_window': (7, 62), 'parm_alarm_per_call_h': (0, 168),
+                   'parm_alarm_flood_h': (1, 1000)}
+# station alarm (R41 S2, core/station_alarm.py): mh_cfg keys -> StationAlarm settings, with their defaults
+ALARM_KEYS = (('parm_new_call_alarm', 'new', False), ('parm_lastseen_alarm', 'back_days', 30),
+              ('parm_distance_alarm', 'dx_km', 50), ('parm_distance_direct_only', 'dx_direct_only', True),
+              ('parm_rare_alarm', 'rare', True), ('parm_rare_days', 'rare_days', 2),
+              ('parm_rare_window', 'rare_window', 30), ('parm_unknown_alarm', 'unknown', False),
+              ('alarm_white', 'white', []), ('alarm_black', 'black', []),
+              ('parm_alarm_per_call_h', 'per_call_h', 6), ('parm_alarm_flood_h', 'flood_h', 20))
+ALARM_BOOL = ('parm_new_call_alarm', 'parm_distance_direct_only', 'parm_rare_alarm', 'parm_unknown_alarm')
+ALARM_LISTS = ('alarm_white', 'alarm_black')
+# reasons as stored in the alarm history (CLI/GUI read 'new', 'lastseen', 'dist' since R9)
+REASON_STORED = {'back': 'lastseen', 'dx': 'dist'}
+ALARM_STATE_SUFFIX = '.alarm'       # day masks of the station alarm, next to the MH file
+LASTSEEN_V2 = 30                    # user decision Q9: 'back again' goes to 30 days once, with a note
 
 
 class MyHeard:
@@ -208,6 +226,8 @@ class MHList:
     parm_distance_direct_only = True
     _session_start = 0.0
     _downtime_sec = 0.0
+    station_alarm = None            # core.station_alarm.StationAlarm (created in _load_fm_cfg or on first use)
+    _station_alarm_src = None
     _ssid_index = None
     _own_bases = (0.0, frozenset())
     _own_bases_err = False
@@ -348,6 +368,15 @@ class MHList:
             tmp_mh[k] = cleanup_obj_dict(tmp_mh[k])
         # atomic: a failing dump no longer truncates the MH file
         write_file_atomic(CFG_mh_data_file, lambda outp: pickle.dump(tmp_mh, outp, pickle.HIGHEST_PROTOCOL))
+        with self._lock:
+            self._station_alarm().trim()
+            state_ok = True
+        try:
+            self._save_alarm_state()
+        except OSError as ex:
+            state_ok = False
+            logger.error(f'MH: station alarm days not saved: {ex!r}')
+        del state_ok
         logger.info('MH: Save MH complete')
 
     ###############################
@@ -364,15 +393,71 @@ class MHList:
         self.parm_alarm_ports = mh_cfg.get('parm_alarm_ports', [])
         self.parm_alarm_auto_reset_min = int(mh_cfg.get('parm_alarm_auto_reset_min', 10) or 0)
         self.parm_distance_direct_only = bool(mh_cfg.get('parm_distance_direct_only', True))
+        self.alarm_notes = []               # one-time notes for the GUI/log (update of the alarm settings)
+        if not mh_cfg.get('alarm_v2'):
+            # R41 (user decision Q9): 'back again' (formerly 'last seen') goes to 30 days once
+            if self.parm_lastseen_alarm and int(self.parm_lastseen_alarm) < LASTSEEN_V2:
+                note = (f'Station alarm: "back again" now after {LASTSEEN_V2} days without hearing '
+                        f'(was {int(self.parm_lastseen_alarm)}); change it in the MH alarm settings')
+                self.alarm_notes.append(note)
+                logger.info(f'MH: {note}')
+                LOG_BOOK.info(f'MH: {note}')
+                self.parm_lastseen_alarm = LASTSEEN_V2
+            mh_cfg['alarm_v2'] = True
+            mh_cfg['parm_lastseen_alarm'] = int(self.parm_lastseen_alarm)
+            POPT_CFG.set_CFG_MH(mh_cfg)
+        for key, _att, default in ALARM_KEYS:
+            if key in ('parm_new_call_alarm', 'parm_lastseen_alarm', 'parm_distance_alarm',
+                       'parm_distance_direct_only'):
+                continue
+            value = mh_cfg.get(key, default)
+            if key in ALARM_LISTS:
+                value = [str(v) for v in (value or []) if isinstance(v, str)]
+            elif key in ALARM_BOOL:
+                value = bool(value)
+            setattr(self, key, value)
+        self.station_alarm = None
+        for entry in self._station_alarm().invalid:
+            logger.warning(f'MH: station alarm list entry {entry!r} is not a valid call pattern, ignored')
+        self._load_alarm_state()
         # time PoPT was off before this start (last save of the previous run -> start of this one)
         last_alive = mh_cfg.get('last_alive') or 0
         start = getattr(self, '_session_start', time.time())
         self._downtime_sec = max(0.0, start - float(last_alive)) if last_alive else 0.0
         self._dx_notified = 0.0
 
+    def _station_alarm_cfg(self) -> dict:
+        return {att: getattr(self, key, default) for key, att, default in ALARM_KEYS}
+
+    def _alarm_state_file(self) -> str:
+        return CFG_mh_data_file + ALARM_STATE_SUFFIX
+
+    def _load_alarm_state(self):
+        """ day masks of the station alarm; first start: seeded from the MH (last heard day per station) """
+        path = self._alarm_state_file()
+        if os.path.exists(path):
+            try:
+                with open(path, 'rb') as inp:
+                    if self.station_alarm.from_state(pickle.load(inp)):
+                        return
+            except (OSError, pickle.UnpicklingError, EOFError, ValueError, TypeError, AttributeError) as ex:
+                logger.warning(f'MH: station alarm days not readable ({ex!r}), seeded from the MH')
+        heard = {}
+        for port_db in list((getattr(self, '_MH_db', None) or {}).values()):
+            for call, ent in list(port_db.items()):
+                seen = getattr(ent, 'last_seen', None)
+                if isinstance(seen, datetime):
+                    base = base_call(call)
+                    heard[base] = max(heard.get(base, 0.0), seen.timestamp())
+        self.station_alarm.seed(heard.items())
+
+    def _save_alarm_state(self):
+        state = self._station_alarm().to_state()
+        write_file_atomic(self._alarm_state_file(), lambda outp: pickle.dump(state, outp, pickle.HIGHEST_PROTOCOL))
+
     # Alarm settings for GUI/CLI (checked, effective at once, saved at once)
     def get_alarm_cfg(self) -> dict:
-        return {
+        cfg = {
             'parm_new_call_alarm': bool(self.parm_new_call_alarm),
             'parm_distance_alarm': int(self.parm_distance_alarm),
             'parm_lastseen_alarm': int(self.parm_lastseen_alarm),
@@ -380,6 +465,11 @@ class MHList:
             'parm_alarm_auto_reset_min': int(self.parm_alarm_auto_reset_min),
             'parm_distance_direct_only': bool(self.parm_distance_direct_only),
         }
+        for key, _att, default in ALARM_KEYS:
+            if key not in cfg:
+                value = getattr(self, key, default)
+                cfg[key] = list(value) if key in ALARM_LISTS else (bool(value) if key in ALARM_BOOL else int(value))
+        return cfg
 
     def set_alarm_cfg(self, cfg: dict) -> bool:
         """ Sets the given keys of get_alarm_cfg(). Distances in km, days as whole numbers >= 0
@@ -392,9 +482,20 @@ class MHList:
                     if not 0 <= val <= top:
                         return False
                     new[key] = val
-            for key in ('parm_new_call_alarm', 'parm_distance_direct_only'):
+            for key, (low, top) in ALARM_INT_RANGE.items():
+                if key in cfg:
+                    val = int(cfg[key])
+                    if not low <= val <= top:
+                        return False
+                    new[key] = val
+            for key in ALARM_BOOL:
                 if key in cfg:
                     new[key] = bool(cfg[key])
+            for key in ALARM_LISTS:
+                if key in cfg:
+                    if not isinstance(cfg[key], (list, tuple)) or not all(isinstance(v, str) for v in cfg[key]):
+                        return False
+                    new[key] = [v.strip().upper() for v in cfg[key] if v.strip()]
             if 'parm_alarm_ports' in cfg:
                 ports = sorted({int(p) for p in cfg['parm_alarm_ports']})
                 if any(p < 0 or p > MAX_PORT_ID for p in ports):
@@ -408,6 +509,9 @@ class MHList:
         self.parm_alarm_ports = list(new['parm_alarm_ports'])        # new list: readers keep a consistent one
         self.parm_alarm_auto_reset_min = new['parm_alarm_auto_reset_min']
         self.parm_distance_direct_only = new['parm_distance_direct_only']
+        for key, _att, _default in ALARM_KEYS:
+            setattr(self, key, list(new[key]) if key in ALARM_LISTS else new[key])
+        self._station_alarm()                                          # new settings, clears the list cache
         mh_cfg = POPT_CFG.get_CFG_MH()
         mh_cfg.update(new)
         POPT_CFG.set_CFG_MH(mh_cfg)
@@ -423,6 +527,8 @@ class MHList:
         mh_cfg['parm_alarm_ports'] = list(self.parm_alarm_ports)
         mh_cfg['parm_alarm_auto_reset_min'] = int(self.parm_alarm_auto_reset_min)
         mh_cfg['parm_distance_direct_only'] = bool(self.parm_distance_direct_only)
+        for key, value in self.get_alarm_cfg().items():
+            mh_cfg[key] = value
         # autosave and stop: end of the running time. After a crash the downtime is too long by at most
         # one autosave interval (fewer 'not heard' alarms, never more)
         mh_cfg['last_alive'] = time.time()
@@ -439,7 +545,14 @@ class MHList:
             self.dx_alarm_trigger = False
 
     def dx_alarm_timeout_task(self):
-        """ Tasker: auto reset n minutes after the last alarm (0 = until reset). """
+        """ Tasker: auto reset n minutes after the last alarm (0 = until reset). Also marks today as a running
+        day of the station alarm and logs its flood brake summary once per hour. """
+        sa = self._station_alarm()
+        sa.note_running()
+        more = sa.take_more()
+        if more is not None:
+            LOG_BOOK.info(f'STATION-ALARM: +{int(more.more)} more alarms held back by the flood brake '
+                          f'(limit {int(sa.cfg["flood_h"])}/h)')
         minutes = int(self.parm_alarm_auto_reset_min or 0)
         if not self.dx_alarm_trigger or minutes <= 0:
             return False
@@ -473,39 +586,70 @@ class MHList:
             self._ssid_index = index
         return self._ssid_index.setdefault(port_id, {}).setdefault(base, set())
 
-    def _alarm_gap_days(self, rx_time: datetime, prev_seen) -> int:
-        """ Days since prev_seen; the time PoPT was off before this start does not count. """
-        if not isinstance(prev_seen, datetime):
-            return 0
-        gap = (rx_time - prev_seen).total_seconds()
-        if self._downtime_sec and prev_seen.timestamp() < self._session_start:
-            gap -= self._downtime_sec
-        return max(0, int(gap // 86400))
+    def _known_anywhere(self, base: str, skip_port=None) -> bool:
+        """ an SSID of the base call is in the MH on any port except skip_port """
+        if self._ssid_index is None:
+            self._ssid_calls(0, base)               # builds the index
+        return any(index.get(base) for p_id, index in list(self._ssid_index.items()) if p_id != skip_port)
 
-    def _dx_alarm_reason(self, port_id, call_str, ent, is_new, siblings, rx_time, direct):
-        """ Alarm reason for this frame: 'new' | 'lastseen' | 'dist' | ''.
-        Counted per base call (all SSIDs one station); own stations never alarm.
-        siblings: (last_seen, distance) of the station's SSIDs before this frame (incl. its own entry). """
-        if base_call(call_str) in self._own_base_calls():
-            return '', 0
-        if is_new and not siblings and self.parm_new_call_alarm:
-            return 'new', 0
+    def _station_alarm(self) -> StationAlarm:
+        """ the station alarm with the current parm_* settings (reconfigured when they were changed directly) """
+        cfg = self._station_alarm_cfg()
+        if self.station_alarm is None:
+            self.station_alarm = StationAlarm(cfg, own_bases=self._own_base_calls)
+            self._station_alarm_src = cfg
+        elif cfg != self._station_alarm_src:
+            self._station_alarm_src = cfg
+            self.station_alarm.configure(cfg)
+        self.station_alarm.set_downtime(getattr(self, '_session_start', 0.0), self._downtime_sec)
+        return self.station_alarm
+
+    def _station_alarm_decide(self, call_str, source, port_id, rx_time, distance, direct, is_new, siblings):
+        """ station alarm for one MH frame (core/station_alarm.py). siblings: (last_seen, distance) of the
+        station's SSIDs on this port before this frame. Returns a Decision or None. """
+        sa = self._station_alarm()
+        base = base_call(call_str)
+        known = bool(siblings) or self._known_anywhere(base, skip_port=port_id)     # this port: siblings
         prev_seen = max((s for s, _ in siblings if isinstance(s, datetime)), default=None)
-        unseen_days = self._alarm_gap_days(rx_time, prev_seen)
-        if self.parm_lastseen_alarm and prev_seen is not None and unseen_days >= self.parm_lastseen_alarm:
-            return 'lastseen', unseen_days
-        # distance <= 0 means unknown: the UserDB creates entries with 0, -1 = no locator
-        dist_known_before = any((d or 0) > 0 for _, d in siblings)
-        if (self.parm_distance_alarm and not dist_known_before and ent.distance > 0
-                and ent.distance >= self.parm_distance_alarm
-                and (direct or not self.parm_distance_direct_only)):
-            return 'dist', 0
-        return '', 0
+        km = float(distance) if distance and distance > 0 else None
+        try:
+            ports_on = self.parm_alarm_ports
+            return sa.decide(call_str, source, port_id, rx_time.timestamp(), km=km, direct=direct, known=known,
+                             dist_known_before=any((d or 0) > 0 for _, d in siblings),
+                             port_on=port_id in ports_on,
+                             last_seen=prev_seen.timestamp() if prev_seen is not None else None)
+        except Exception:                           # the receive path must go on; logged with the trace
+            logger.exception('MH: station alarm decision failed')
+            return None
 
-    def _set_dx_alarm(self, ent, reason='', unseen_days=0):
-        """ reason: 'new' | 'lastseen' | 'dist' (stored in the DX history, '' for old callers) """
+    def station_alarm_heard(self, call: str, source: str, port_id=None, ts: float = None, km=None,
+                            direct: bool = True) -> bool:
+        """ source free hook for receivers outside process_frame (APRS-RF, DEV-APRS): decides and raises the
+        alarm. source 'aprs_is' never alarms (user decision F2). True if an alarm was raised. """
+        ts = time.time() if ts is None else float(ts)
+        with self._lock:
+            base = base_call(call)
+            dec = self._station_alarm().decide(call, source, port_id, ts, km=km, direct=direct,
+                                            known=self._known_anywhere(base),
+                                            port_on=port_id in self.parm_alarm_ports)
+        if dec is None:
+            return False
+        self._raise_station_alarm(dec)
+        return True
+
+    def _raise_station_alarm(self, dec):
+        """ alarm without an MH entry (APRS-RF): history entry and the alarm state """
+        ent = SimpleNamespace(port_id=dec.port_id if dec.port_id is not None else -1, own_call=dec.call,
+                              route=[], locator='', distance=int(dec.km or 0))
+        self._set_dx_alarm(ent=ent, reason=REASON_STORED.get(dec.reason, dec.reason), unseen_days=dec.days,
+                           force=True, pattern=dec.pattern, typ=str(dec.source).upper())
+
+    def _set_dx_alarm(self, ent, reason='', unseen_days=0, force=False, pattern='', typ='MHEARD'):
+        """ reason: 'new' | 'lastseen' | 'dist' | 'rare' | 'list' | 'unknown' (stored in the alarm history, ''
+        for old callers). force: the station alarm decided already (white list hits on ports whose alarm is
+        off, APRS-RF) """
         port_id = ent.port_id
-        if port_id in self.parm_alarm_ports:
+        if force or port_id in self.parm_alarm_ports:
             was_on = bool(self.dx_alarm_trigger)
             now = time.time()
             self.dx_alarm_trigger   = True
@@ -515,13 +659,13 @@ class MHList:
                 self._dx_alarm_hist.remove(ent.own_call)
             self._dx_alarm_hist.append(ent.own_call)
             del self._dx_alarm_hist[:-DX_HIST_MAX]
-            self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days)
+            self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days, pattern=pattern, typ=typ)
             # flood brake: always when the alarm was off, else at most every DX_NOTIFY_MIN_SEC
             if not was_on or now - getattr(self, '_dx_notified', 0.0) >= DX_NOTIFY_MIN_SEC:
                 self._dx_notified = now
                 self._port_handler.api.set_dxAlarm()
 
-    def _add_dx_alarm_hist(self, ent, reason='', unseen_days=0):
+    def _add_dx_alarm_hist(self, ent, reason='', unseen_days=0, pattern='', typ='MHEARD'):
         via = ''
         if ent.route:
             via = ent.route[-1]
@@ -532,10 +676,12 @@ class MHList:
             path=list(ent.route),
             locator=str(ent.locator),
             distance=int(ent.distance),
-            typ='MHEARD',
+            typ=str(typ),
         )
         hist_struc['reason'] = str(reason)
-        hist_struc['unseen_days'] = int(unseen_days) if reason == 'lastseen' else 0
+        hist_struc['unseen_days'] = int(unseen_days) if reason in ('lastseen', 'rare') else 0
+        if pattern:
+            hist_struc['pattern'] = str(pattern)
         self.dx_alarm_perma_hist[str(hist_struc['key'])] = dict(hist_struc)
         if len(self.dx_alarm_perma_hist) > DX_HIST_MAX:
             # keys start with the alarm time: the smallest are the oldest
@@ -644,11 +790,13 @@ class MHList:
             ent.locator = str(db_ent.LOC)
             ent.distance = float(db_ent.Distance)
 
-        # DX alarm (one reason per frame): new station | not heard for n days | distant station once
+        # station alarm (R41 S2, one reason per frame, per base call over all ports and sources)
         direct = bool(digi) or not ent.route
-        dx_alarm, unseen_days = self._dx_alarm_reason(port_id, call_str, ent, is_new, siblings, rx_time, direct)
-        if dx_alarm:
-            self._set_dx_alarm(ent=ent, reason=dx_alarm, unseen_days=unseen_days)
+        dec = self._station_alarm_decide(call_str, 'ax25', port_id, rx_time, ent.distance, direct, is_new,
+                                         siblings)
+        if dec is not None:
+            self._set_dx_alarm(ent=ent, reason=REASON_STORED.get(dec.reason, dec.reason), unseen_days=dec.days,
+                               force=dec.reason == 'list', pattern=dec.pattern)
         if ent in self._short_MH:
             self._short_MH.remove(ent)
         self._short_MH.append(ent)

@@ -298,14 +298,36 @@ class Ax25RoutesProvider(RouteProvider):
                 Kpi('weak', 'ra_k_weak', float(len(weak)), 'count', severity='warn' if weak else 'ok',
                     cli_label='Weak', public=False)]
 
+    def _alarm_events(self, mh, start, end):
+        """ R41 S2: the station alarms of the MH history (dx_alarm_perma_hist, at most 500) as events """
+        out = []
+        for ent in list(dict(getattr(mh, 'dx_alarm_perma_hist', None) or {}).values()):
+            ts = ent.get('ts') if isinstance(ent, dict) else None
+            if not isinstance(ts, datetime):
+                continue
+            ts = ts.timestamp()
+            if not start <= ts < end:
+                continue
+            call = str(ent.get('call_str', '') or '')
+            args = {'target': call, 'reason': str(ent.get('reason', '') or '?'), 'port': ent.get('port_id'),
+                    'source': str(ent.get('typ', '') or '')}
+            for key, name in (('unseen_days', 'days'), ('dist', 'km'), ('pattern', 'pattern')):
+                if ent.get(key):
+                    args[name] = ent.get(key)
+            out.append(Event(ts, 'station_alarm', 'ra_e_station_alarm', args, call, 'warn'))
+        return out
+
     def events(self, start, end, kinds=None):
         """ E1: a station heard over a path it was not heard over before (first heard of every path but the
-        oldest one; a direct path is its own kind) """
-        if kinds and not set(kinds) & {'path_new', 'path_direct'}:
+        oldest one; a direct path is its own kind). R41 S2: station alarms ('station_alarm'). """
+        if kinds and not set(kinds) & {'path_new', 'path_direct', 'station_alarm'}:
             return []
         mh = self._mh()
         if mh is None:
             return []
+        alarms = self._alarm_events(mh, start, end) if not kinds or 'station_alarm' in kinds else []
+        if kinds and not set(kinds) & {'path_new', 'path_direct'}:
+            return sorted(alarms, key=lambda ev: ev.ts)
         by_station = {}
         for (port_id, target, path), (first, _last, _frames) in self._path_stats(mh).items():
             if first is not None:
@@ -322,7 +344,7 @@ class Ax25RoutesProvider(RouteProvider):
                 title = 'ra_e_path_new' if path else 'ra_e_path_direct'
                 out.append(Event(first, kind, title,
                                  {'target': target, 'path': '>'.join(path), 'port': port_id}, target, 'info'))
-        return sorted(out, key=lambda ev: ev.ts)
+        return sorted(out + alarms, key=lambda ev: ev.ts)
 
     def facts(self):
         return {'kind': self.route_kind}
