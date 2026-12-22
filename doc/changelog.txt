@@ -1905,6 +1905,10 @@ Fixes:
   bleibt jetzt als Entwurf gespeichert und sendet erst, wenn ein Absender eingetragen ist.
 - Start: „PoPT.py --setup --call …“ mit Bildschirm und ohne --nogui hat die Angaben bisher still übergangen und den
   Einrichtungsassistenten geöffnet. Jetzt bricht der Start mit einem klaren Hinweis ab (--nogui ergänzen).
+- Logs nur noch für den Besitzer lesbar: Der Ordner data/logs hat die Rechte 0700, jede Logdatei 0600, egal welche
+  umask gilt, auch nach einer Rotation. Das gilt für Hauptlog, Logbuch, BBS-, Befehls-, Admin-, FT-, Security-,
+  Routing-Debug- und Stations-Debug-Log, Dump, Audit-Export, GUI-Profil und Debug-Bundle. Bestehende Dateien
+  stellt PoPT beim Start um. Symlinks folgt es dabei nicht, und eine Logdatei, die ein Symlink ist, öffnet es nicht.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.

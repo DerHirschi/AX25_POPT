@@ -23,7 +23,6 @@
     the helper thread 'PoPT-StationDebug'. Core module: no Tk, Python >= 3.8.
 """
 import logging
-import logging.handlers
 import os
 import re
 import threading
@@ -31,6 +30,7 @@ import time
 from collections import deque
 
 from cfg.constant import CFG_logging_path
+from cfg.log_files import PrivateRotatingFileHandler
 from cfg.log_helpers import log_throttled
 
 logger = logging.getLogger('PoPT')
@@ -258,7 +258,7 @@ class StationDebug:
             lg = logging.getLogger(LOGGER_NAME)
             lg.propagate = False
             lg.setLevel(logging.DEBUG)
-            handler = logging.handlers.RotatingFileHandler(
+            handler = PrivateRotatingFileHandler(
                 self._path, maxBytes=DEBUG_MAX_MB * 1024 * 1024, backupCount=DEBUG_FILES - 1, encoding='utf-8')
             handler.setFormatter(logging.Formatter('%(message)s'))
             lg.addHandler(handler)
