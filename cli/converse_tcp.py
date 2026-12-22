@@ -25,6 +25,7 @@ import threading
 
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
+from fnc.socket_fnc import set_listen_reuse
 from cli.cli_frontends.cliConvLink import LineAssembler
 
 SERVICE         = 'converse_tcp'
@@ -80,7 +81,7 @@ class TcpNet:
         try:
             family = socket.AF_INET6 if ':' in bind else socket.AF_INET
             sock = socket.socket(family, socket.SOCK_STREAM)
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            set_listen_reuse(sock)        # Windows: exclusive, a port in use fails (P11)
             sock.bind((bind, int(port)))
             sock.listen(8)
             sock.setblocking(False)

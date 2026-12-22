@@ -33,6 +33,7 @@ import logging
 
 from cfg.log_helpers import log_throttled, mask_host, safe_text
 from cfg.logger_config import logger
+from fnc.socket_fnc import set_listen_reuse
 from web.app import App, Request, Response, error_response, json_response, REASONS
 from web.security_hook import WebSecurity
 from web.session import SessionStore
@@ -119,8 +120,12 @@ def _host_names(host: str) -> list:
 class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     block_on_close = False
-    allow_reuse_address = True
+    allow_reuse_address = False     # set_listen_reuse in server_bind: Windows exclusive, else REUSEADDR (P11)
     request_queue_size = 32
+
+    def server_bind(self):
+        set_listen_reuse(self.socket)
+        super().server_bind()
 
     def __init__(self, listener):
         self.listener = listener

@@ -22,6 +22,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from fnc.socket_fnc import set_listen_reuse
 from core.pipe.backends.base import Backend, Backoff
 
 RECV_MAX = 4096
@@ -159,7 +160,7 @@ class TcpServerBackend(Backend):
             return
         try:
             srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            set_listen_reuse(srv)         # Windows: exclusive, a port in use fails (P11)
             srv.bind((self.host, self.port))
             srv.listen(1)
             srv.setblocking(False)

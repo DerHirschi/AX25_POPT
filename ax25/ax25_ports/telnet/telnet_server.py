@@ -26,6 +26,7 @@ from ax25.ax25_ports.telnet.telnet_login import LoginMachine, DONE, CLOSED, AUTH
 from ax25.ax25_ports.telnet.telnet_proto import TelnetDecoder, LineEditor, encode_output
 from cfg.log_helpers import Throttle, log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
+from fnc.socket_fnc import set_listen_reuse
 from ax25.ax25Error import fmt_addr
 
 SELECT_SEC = 0.05
@@ -308,7 +309,7 @@ class TelnetServer:
         """ Bind and listen (raises OSError), then start the threads. """
         sock = socket.socket(socket.AF_INET6 if ':' in str(self._addr[0]) else socket.AF_INET, socket.SOCK_STREAM)
         try:
-            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            set_listen_reuse(sock)        # Windows: exclusive, a port in use fails (P11)
             sock.bind((str(self._addr[0]), int(self._addr[1])))
             sock.listen(LISTEN_BACKLOG)
             sock.setblocking(False)

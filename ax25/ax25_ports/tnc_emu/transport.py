@@ -21,6 +21,7 @@ from collections import deque
 import logging
 
 from cfg.logger_config import logger
+from fnc.socket_fnc import set_listen_reuse
 from cfg.log_helpers import log_throttled, mask_host
 from core.security import get_security
 
@@ -203,7 +204,7 @@ class TcpTransport(BaseTransport):
         server = None
         try:
             server = socket.socket(family, socket.SOCK_STREAM)
-            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            set_listen_reuse(server)      # Windows: exclusive, a port in use fails (P11)
             server.bind((self.bind, self.port))
             server.listen(1)
             server.setblocking(False)
