@@ -1945,6 +1945,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Kern: core_api.send_UI meldet Erfolg nur noch, wenn ein sendefähiger Port den UI-Rahmen angenommen hat. Fehlt der
+  Port, läuft sein Gerät nicht oder lehnt er den Rahmen ab, kommt False; send_UI_status nennt den Grund (bad_conf,
+  no_port, device_down, not_queued). Die MAIL-Bake der BBS zählt so nur noch wirklich gesendete Rahmen (M8).
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
