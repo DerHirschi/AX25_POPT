@@ -36,8 +36,24 @@ class Clock:
 
 
 def _data(size, seed=1):
-    return random.Random(seed).randbytes(size) if hasattr(random.Random, 'randbytes') else \
-        bytes(random.Random(seed).getrandbits(8) for _ in range(size))
+    """ random (incompressible) test data, different per seed, the same on every Python: randbytes is 3.9+;
+    the 3.8 way made one Random per byte before (one byte repeated -> compressed, seeds collided: 15 tests
+    red on vps) """
+    rnd = random.Random(seed)
+    return bytes(rnd.getrandbits(8) for _ in range(size))
+
+
+class TestDataTest(unittest.TestCase):
+    def test_data_random_and_distinct_without_randbytes(self):
+        """ the helper must not depend on random.Random.randbytes (Python 3.8 on vps) """
+        with mock.patch.object(random.Random, 'randbytes', create=True, side_effect=AssertionError('3.9+ only')):
+            a, b = _data(3000, seed=1), _data(3000, seed=2)
+        self.assertEqual(len(a), 3000)
+        self.assertNotEqual(a, b)
+        self.assertGreater(len(set(a)), 200)                       # not one byte repeated
+        self.assertGreater(len(LZHUF_Comp().encode(a)), len(a) * 0.9)   # incompressible, as the tests assume
+        hashes = {of.sha256(_data(300, seed=100 + i)) for i in range(300)}
+        self.assertEqual(len(hashes), 300)                         # no two seeds give the same object
 
 
 class FrameTest(unittest.TestCase):
