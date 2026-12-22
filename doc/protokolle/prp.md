@@ -505,9 +505,11 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
 - Before the login (the peer has not proved the admin password to us) one connection may unpack at most 256 KiB
   in at most 10 s of decoding per 60 s. Over the budget the frame is dropped. Our own login at the peer does not
   count. After the login only the frame and batch limits apply.
-- The drop is logged at most once per minute and connection. A frame that breaks the frame limit before the login
-  (no PoPT sends one) is reported to the security system as `protocol_probe` (probe `prp_lzhuf`); with an IP
-  (direct AXIP) the rule protocol_probe bans it. A used-up budget is not reported.
+- The drop is logged at most once per minute and connection. Before the login a frame the sender provably forged
+  (announced length above 64 KiB, no length head, input ending before the announced length; no PoPT sends one) is
+  reported to the security system as `protocol_probe` (probe `prp_lzhuf`); with an IP (direct AXIP) the rule
+  protocol_probe bans it. Not reported: a used-up budget, a decode over the time limit (`LzhufTimeout`, depends on
+  our CPU) and anything after the login.
 
 ## 6. Security
 

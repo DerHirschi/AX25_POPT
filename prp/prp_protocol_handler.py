@@ -6,7 +6,7 @@ from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr, AX25Frame
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from fnc.crc_fnc import crc16_ccitt
-from fnc.lzhuf import LZHUF_Comp, LzhufError, MAX_OUT_PRP
+from fnc.lzhuf import LZHUF_Comp, LzhufError, LzhufTimeout, MAX_OUT_PRP
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
@@ -159,7 +159,7 @@ class PRPProtocolHandler:
         except (LzhufError, IndexError) as ex:
             self._rx_budget.spend(logged_in, 0, time.monotonic() - start)
             announced = int.from_bytes(bytes(payload[:4]), 'little') if len(payload) >= 4 else 0
-            if allow.reduced and announced <= MAX_OUT_PRP:
+            if allow.reduced and isinstance(ex, LzhufError) and MAX_OUT_PRP >= announced > allow.max_out:
                 # cut by the budget, not by the frame limit: no abuse report
                 log_throttled(logger, logging.WARNING, ('prp_rx_budget', uid),
                               f"PRP: unpack budget used up, compressed frame OPT {opt_id} dropped - "
@@ -167,7 +167,10 @@ class PRPProtocolHandler:
                 return None
             log_throttled(logger, logging.WARNING, ('prp_lzhuf_drop', uid),
                           f"PRP: compressed frame OPT {opt_id} dropped - UID: {uid}: {ex}")
-            if not logged_in:
+            # report only what the sender provably forged (SECURITY>PRP-36): a length above the frame limit,
+            # no length head or input ending before the length. A timeout depends on our CPU, an
+            # IndexError may be our decoder: drop only.
+            if not logged_in and isinstance(ex, LzhufError) and not isinstance(ex, LzhufTimeout):
                 self._report_bomb(opt_id, ex)
             return None
         self._rx_budget.spend(logged_in, len(out), time.monotonic() - start)

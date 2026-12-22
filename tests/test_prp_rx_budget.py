@@ -13,7 +13,7 @@ from unittest.mock import MagicMock
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from cfg import log_helpers
 from fnc.crc_fnc import crc16_ccitt
-from fnc.lzhuf import MAX_OUT_PRP, MAX_S_PRP
+from fnc.lzhuf import LzhufTimeout, MAX_OUT_PRP, MAX_S_PRP
 from prp import prp_rx_budget as budget
 from prp.prp_const import PRP_FLAG, PRP_OPT_PRP_BATCH
 from prp.prp_dec_fnc import pack_6bit_int_and_bool
@@ -107,6 +107,55 @@ class TestBombBeforeLogin(_FreshThrottle):
         rep.assert_called_once()                              # fail-closed: treated as not logged in
         self.assertTrue(any('login state unreadable' in r for r in logs.output))
 
+
+class TestWhatIsReported(_FreshThrottle):
+    """ SECURITY>PRP-36: only what the sender provably forged is a protocol_probe (instant ban) """
+
+    def setUp(self):
+        super().setUp()
+        self.p = _prp()
+        self.h = self.p.prp_protocol
+
+    def _frame(self, body):
+        head = pack_6bit_int_and_bool(value=OPT_UNKNOWN, flag1=True, flag2=True)
+        core = head + len(body).to_bytes(2, 'little') + body
+        return PRP_FLAG + core + crc16_ccitt(core)
+
+    def _reports(self, frame, decode_side_effect=None):
+        with mock.patch('core.security.report_conn') as rep, self.assertLogs(level='WARNING'):
+            if decode_side_effect is None:
+                self.assertEqual(self.h.decode_and_dispatch(frame), b'')
+            else:
+                with mock.patch('prp.prp_protocol_handler.LZHUF_Comp.decode', side_effect=decode_side_effect):
+                    self.assertEqual(self.h.decode_and_dispatch(frame), b'')
+        return rep.call_count
+
+    def test_timeout_with_full_budget_is_not_reported(self):
+        a = self.h._rx_budget.allowance(False)
+        self.assertFalse(a.reduced)                           # full budget: no budget excuse
+        self.assertEqual(self._reports(_big(self.p), LzhufTimeout('LZHUF: decoding took longer')), 0)
+
+    def test_real_timeout_is_not_reported(self):
+        import fnc.lzhuf as lz
+        real = lz.LZHUF_Comp.decode
+
+        def slow(self_, data, max_out, max_s):              # our CPU "too slow": real decoder, tiny time limit
+            return real(self_, data, max_out=max_out, max_s=1e-9)
+        with mock.patch.object(lz, '_TIME_STEP', 1), \
+                mock.patch('prp.prp_protocol_handler.LZHUF_Comp.decode', slow), \
+                mock.patch('core.security.report_conn') as rep, self.assertLogs(level='WARNING') as logs:
+            self.assertEqual(self.h.decode_and_dispatch(_big(self.p)), b'')
+        rep.assert_not_called()
+        self.assertTrue(any('longer than' in r for r in logs.output))
+
+    def test_no_length_head_is_reported(self):
+        self.assertEqual(self._reports(self._frame(b'\x01\x02')), 1)
+
+    def test_input_ending_before_the_length_is_reported(self):
+        self.assertEqual(self._reports(self._frame((5000).to_bytes(4, 'little') + b'\xaa' * 4)), 1)
+
+    def test_decoder_index_error_is_not_reported(self):
+        self.assertEqual(self._reports(_big(self.p), IndexError('x')), 0)
 
 class TestConnectionBudget(_FreshThrottle):
 
