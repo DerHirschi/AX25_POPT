@@ -123,8 +123,18 @@ def state_text(entry: dict, now: float, tab) -> str:
     return tab('pl_st_active')
 
 
-def upcoming_rows(entries: List[dict], now: float, tab) -> List[dict]:
-    """ planner.upcoming(include_disabled=True) -> rows: iid = eid, values in UP_COLUMNS order, tags """
+def rule_text(entry: dict, lang=0) -> str:
+    """ the rule in German (lang 0 / 'de') or English (every other language: the rules know only these two;
+    CLI>SCHEDULER-5). Observe entries bring one text from their provider: that one for every language. """
+    de = str(entry.get('rule_text') or '')
+    if lang in (0, 'de'):
+        return de
+    return str(entry.get('rule_text_en') or de)
+
+
+def upcoming_rows(entries: List[dict], now: float, tab, lang=0) -> List[dict]:
+    """ planner.upcoming(include_disabled=True) -> rows: iid = eid, values in UP_COLUMNS order, tags;
+    lang: GUI language index (0 = German) for the rule text """
     rows = []
     for e in entries:
         target = str(e.get('target') or '')
@@ -139,7 +149,7 @@ def upcoming_rows(entries: List[dict], now: float, tab) -> List[dict]:
         rows.append(dict(iid=e['eid'], tags=tuple(tags), values=(
             fmt_time(e.get('next_due'), now), fmt_in(e.get('in_s'), tab), kind_text(e.get('kind', ''), tab),
             str(e.get('title') or e['eid']), ' / '.join(x for x in (target, ports) if x),
-            str(e.get('rule_text') or ''), state_text(e, now, tab))))
+            rule_text(e, lang), state_text(e, now, tab))))
     return rows
 
 
