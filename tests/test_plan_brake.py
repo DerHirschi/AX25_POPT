@@ -107,5 +107,47 @@ class PlannerBrakeTest(_Base):
         self.assertEqual(self.prov.calls, [])
 
 
+class CmdRemoteTest(_Base):
+    def setUp(self):
+        super().setUp()
+        self.pl.set_cfg({'cmd_enabled': True})
+        self.prov.add('cmd:7', kind=P.KIND_CMD)
+        self.prov.add('rb11')
+        self.pl.register(self.prov)
+        self.pl.tick()
+
+    def test_rb10_cmd_suspend_resume_local_only(self):
+        """ S1 (DEV-Security): SCHED R/S from outside never touches a CMD entry; local and other kinds do """
+        self.assertEqual(self.pl.suspend('cmd:7', by='gui'), (True, ''))
+        for by in ('cli:MD1XXX', 'prp:MD1XXX', 'mqtt:x'):
+            self.assertEqual(self.pl.resume('cmd:7', by=by), (False, P.REASON_REMOTE_FORBIDDEN))
+            self.assertEqual(self.pl.suspend('cmd:7', by=by), (False, P.REASON_REMOTE_FORBIDDEN))
+        self.assertIsNotNone(self.pl.entry('cmd:7')['suspended_until'])
+        self.assertEqual(self.pl.resume('cmd:7', by='gui'), (True, ''))
+        self.assertEqual(self.pl.suspend('rb11', by='cli:MD1XXX'), (True, ''))
+        self.assertEqual(self.pl.resume('rb11', by='cli:MD1XXX'), (True, ''))
+
+    def test_rb11_history_shows_only_the_exception_type(self):
+        """ S3: no repr of an exception (paths, values) in the history users can read """
+        def bad(spec, trigger):
+            raise ValueError('/home/md1xxx/secret.txt')
+        self.prov.specs[-1]['action'] = bad
+        self.pl.register(self.prov)
+        self.pl.tick()
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.pl.trigger_now('rb11', by='gui')       # own eid: the error log is throttled per eid
+        self.assertEqual(self.pl.history(eid='rb11')[0]['reason'], 'exception: ValueError')
+
+
+class CallerCleanupTest(unittest.TestCase):
+    def test_rb12_no_empty_deques(self):
+        t = [0.0]
+        b = B.RemoteBrake(lambda: t[0])
+        b.take('a', 'cli:MD1XXX')
+        t[0] += 3601
+        b.peek('b', 'cli:MD1XXX')
+        self.assertNotIn('MD1XXX', b._callers)
+
+
 if __name__ == '__main__':
     unittest.main()

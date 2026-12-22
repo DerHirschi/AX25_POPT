@@ -429,6 +429,8 @@ class Planner:
                 return False, REASON_UNKNOWN
             if entry.mode != MODE_RUN:
                 return False, REASON_OBSERVE
+            if entry.kind == KIND_CMD and is_remote(by):
+                return False, REASON_REMOTE_FORBIDDEN        # S1 (DEV-Security): CMD only by the local sysop
             entry.suspended_until = float('inf') if until is None else float(until)
             self._changed()
         logger.info(LOG_TAG + f"{eid} suspended by {by}")
@@ -442,6 +444,8 @@ class Planner:
             entry = self._entries.get(eid)
             if entry is None:
                 return False, REASON_UNKNOWN
+            if entry.kind == KIND_CMD and is_remote(by):
+                return False, REASON_REMOTE_FORBIDDEN        # S1: a remote admin never restarts a held CMD entry
             if entry.suspended_until is not None:
                 entry.suspended_until = None
                 self._changed()
@@ -553,7 +557,7 @@ class Planner:
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
                           LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
-            self._record(entry, now, REASON_SCHEDULE, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
+            self._record(entry, now, REASON_SCHEDULE, ERROR, f'{REASON_EXCEPTION}: {type(ex).__name__}',
                          (time.monotonic() - start) * 1000.0, 0.0)
             return
         if res is None:
@@ -594,7 +598,7 @@ class Planner:
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
                           LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
-            self._record(entry, now, trigger, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
+            self._record(entry, now, trigger, ERROR, f'{REASON_EXCEPTION}: {type(ex).__name__}',
                          (time.monotonic() - start) * 1000.0, late)
             return False, REASON_EXCEPTION
         result, reason = OK, ''
