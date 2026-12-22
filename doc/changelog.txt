@@ -261,6 +261,10 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS, Sicherheit: Forward-Vorschläge eines Partners (FBB FA/FB und W0RLI SP/SB) mit Steuerzeichen,
+  Nicht-ASCII oder mehr als 40 Zeichen in Absender, Empfänger oder Ziel-BBS werden abgelehnt (FBB „-“,
+  W0RLI „NO“). Vorher konnten solche Zeichen in die Mailliste (L/LL) jedes Benutzers gelangen. Alte Einträge
+  zeigt die Liste mit „?“ an. Kaputte Vorschlagszeilen fluten das Log nicht mehr.
 - BBS: Fehler behoben: Kamen Titel, Text und /EX in einem Paket (z. B. von einem Programm oder schnellem
   Einfügen), blieb die Mail liegen, bis der Benutzer noch etwas eingab. Jetzt wird sie sofort gespeichert und
   bestätigt.

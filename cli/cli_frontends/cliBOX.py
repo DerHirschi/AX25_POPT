@@ -5,7 +5,7 @@ from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
 from bbs.bbs_fwd_partner import is_partner_conn, partner_cfg, why_not_partner
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
-from bbs.bbs_charset import display_text
+from bbs.bbs_charset import display_text, display_addr
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
 from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address, ROUTE_LOCAL
@@ -1039,9 +1039,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1076,9 +1077,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1119,9 +1121,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1155,9 +1158,9 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@{display_addr(data[3]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1192,9 +1195,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1231,9 +1235,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )
@@ -1311,9 +1316,10 @@ class BoxCLI(DefaultCLI):
                                "===== ==== ====== ====== ====== ====== ====/==== ======\r")
         BOX_MAIL_TAB_DATA = lambda data: (f"{str(data[0]).ljust(5)} "
                                           f"{data[-1].ljust(4)} "
-                                          f"{str(data[1]).ljust(6)} "
-                                          f"{str(data[2]).ljust(6)}@{str(data[3].split('.')[0]).ljust(6)} "
-                                          f"{str(data[4]).ljust(6)} "
+                                          f"{display_addr(data[1]).ljust(6)} "
+                                          f"{display_addr(data[2]).ljust(6)}@"
+                                          f"{display_addr(data[3].split('.')[0]).ljust(6)} "
+                                          f"{display_addr(data[4]).ljust(6)} "
                                           f"{''.join(data[5].split(' ')[0].split('-')[1:])}/{''.join(data[5].split(' ')[1].split(':')[:-1])} "
                                           f"{display_text(data[6])}"
                                           )

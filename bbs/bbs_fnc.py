@@ -1,10 +1,12 @@
+import logging
 import re
 from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
-from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN
+from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
 from fnc.lzhuf import LZHUF_Comp
@@ -166,6 +168,10 @@ def prefer_head_value(head_value: str, proposal_value: str) -> str:
     return proposal_value
 
 
+def _bad_header(text: str, header):
+    log_throttled(logger, logging.ERROR, ('bbs_fnc', 'fwd_header'), f"{text}: {str(header)[:80]!r}")
+
+
 def parse_forward_header(header):
     # FB P MD2BBS MD2SAW MD2SAW 18243-MD2BBS 502
     # FB P MD2BBS MD2SAW MD2SAW 18245-MD2BBS 502
@@ -177,16 +183,19 @@ def parse_forward_header(header):
     bin_mode = False
     if len(hdr) < 7:
         # B0.12/F9: a short line must give None, not an IndexError for the whole block
-        logger.error(f"Header len < 7: {header}")
+        _bad_header("Header len < 7", header)
         return None
     if len(hdr) > 8:
-        logger.error(f"Header len > 8: {header}")
+        _bad_header("Header len > 8", header)
         return None
     if hdr[0] not in ['FB', 'FA']:
-        logger.error(f"Header Start not FA or FB: {header}")
+        _bad_header("Header Start not FA or FB", header)
         return None
     if hdr[1] not in ['P', 'B']:
-        logger.error(f"Header Msg-Typ not P or B: {header}")
+        _bad_header("Header Msg-Typ not P or B", header)
+        return None
+    if not all(prop_addr_ok(field) for field in hdr[2:5]):
+        _bad_header("Header address field refused", header)
         return None
     if hdr[0] == 'FA':
         bin_mode = True
