@@ -221,8 +221,8 @@ class TestCompressTransfer(_Base):
     def test_smallest_offered_type_taken(self):
         lb, ft = self.run_pair(didadit_compress_types=['gzip', 'LZH', 'LZMA'])
         offers = fc.parse_offers(self.info_tags(lb)['COMPRESS'])
-        self.assertEqual(set(offers), set(fc.TYPES))
-        self.assertEqual(ft.class_protocol.engine.comp_type, min(offers, key=offers.get))
+        self.assertEqual(set(offers), set(fc.TYPES), offers)
+        self.assertEqual(ft.class_protocol.engine.comp_type, min(offers, key=offers.get), offers)
 
     def test_foreign_offer_unknown_type_ignored(self):
         """ a WinSTOP INFO with types we do not take: START without COMPRESS, the file comes uncompressed """
