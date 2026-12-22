@@ -40,6 +40,11 @@ Neu:
 - Port-Einstellungen: Im Port-Fenster einstellbar sind jetzt auch "Resets nach FRMR" und "T1-Halt gesamt"
   (Experten, Bestätigung), "AXIP I-Frame-Duplikate", Vollduplex und Überwachung geschlossener AXIP-Ports (AXIP),
   das Verhalten bei fremden Sendungen auf dem Kernel-Port und der Digi-Wartefaktor.
+- Digipeater-Einstellungen: Je Station gibt es jetzt die Unterreiter "Grundeinstellungen" und "Erweitert". Unter
+  "Erweitert" einstellbar: DM an den Rufenden bei Fehlschlag, Alias-Rufzeichen, höchstens Digis im Weg, gleiches
+  UI nur einmal in n Sekunden und UI auf dem Empfangsport bei der MH-Regel; unter "Flusskontrolle" neu "RNR ab
+  Frames". Die Wahl des Sende-Ports wirkt jetzt auch, wenn eine Sendeport-Regel schon über CLI oder Fernwartung
+  gesetzt war (bisher blieb dann die alte Regel). Der nie benutzte Port-Schlüssel "AXIP Fehlversuche" ist entfernt.
 - AXIP: neuer Duplikatfilter je AXIP-Port ("AXIP I-Frame-Duplikate", 0–60 s), ab Werk aus. Eingeschaltet (z. B.
   10 s) verwirft er eine verspätete Kopie aus dem IP-Netz von einem I-Frame oder SABM, den eine Verbindung schon
   genommen hat; ohne Filter nimmt AX.25 eine solche Kopie nach dem Umlauf der Folgenummern als neue Daten, ein

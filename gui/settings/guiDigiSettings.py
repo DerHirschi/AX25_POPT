@@ -26,18 +26,32 @@ class DIGI_cfg_Tab(ttk.Frame):
         self._vars['tx_port'] = tk.StringVar(self, value=form['tx_port'])
         for key in model.LIMITS:
             self._vars[key] = tk.StringVar(self, value=form[key])
+        for key in model.TEXT_KEYS:
+            self._vars[key] = tk.StringVar(self, value=form[key])
         self._managed_widgets = []
         self._all_widgets = []
-        self.columnconfigure(0, weight=1, uniform='col')
-        self.columnconfigure(1, weight=1, uniform='col')
-        self._build_mode(0, 0)
-        self._build_tx_port(0, 1)
-        self._build_via(1, 0)
-        self._build_limits(1, 1)
+        # R43 gap audit: six groups do not fit one page without a scroll bar (user 22.12. 'Einstellungen ohne
+        # Scrollbalken': inner tabs instead) - the four groups as before, the D3-D5 fields on a second tab
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(0, weight=1)
+        self._pages = ttk.Notebook(self)
+        self._pages.grid(row=0, column=0, sticky='nsew')
+        basic, more = (ttk.Frame(self._pages, padding=(0, 8, 0, 0)) for _ in range(2))
+        self._pages.add(basic, text=self._get('cfg_digi_page_basic'))
+        self._pages.add(more, text=self._get('cfg_digi_page_more'))
+        for page in (basic, more):
+            page.columnconfigure(0, weight=1, uniform='col')
+            page.columnconfigure(1, weight=1, uniform='col')
+        self._build_mode(basic, 0, 0)
+        self._build_tx_port(basic, 0, 1)
+        self._build_via(basic, 1, 0)
+        self._build_limits(basic, 1, 1)
+        self._build_more(more, 0, 0)
+        self._build_ui(more, 0, 1)
         self._set_states()
 
-    def _group(self, row, col, key):
-        frame = ttk.LabelFrame(self, text=self._get(key), padding=(10, 4))
+    def _group(self, parent, row, col, key):
+        frame = ttk.LabelFrame(parent, text=self._get(key), padding=(10, 4))
         frame.grid(row=row, column=col, sticky='nsew', padx=(0 if col == 0 else 6, 0 if col else 6), pady=(0, 8))
         frame.columnconfigure(1, weight=1)
         return frame
@@ -52,41 +66,68 @@ class DIGI_cfg_Tab(ttk.Frame):
         (self._managed_widgets if managed else self._all_widgets).append(widget)
         return widget
 
-    def _build_mode(self, row, col):
-        frame = self._group(row, col, 'cfg_digi_mode')
+    def _build_mode(self, parent, row, col):
+        frame = self._group(parent, row, col, 'cfg_digi_mode')
         ttk.Checkbutton(frame, text=self._get('cfg_digi_enabled'), variable=self._vars['digi_enabled'],
                         command=self._set_states).grid(row=0, column=0, columnspan=3, sticky='w', pady=1)
         self._check(frame, 1, 'managed_digi', 'cfg_digi_managed', managed=False)
         self._hint(frame, 2, 'cfg_digi_mode_hint')
 
-    def _build_tx_port(self, row, col):
-        frame = self._group(row, col, 'cfg_digi_tx_port')
+    def _build_tx_port(self, parent, row, col):
+        frame = self._group(parent, row, col, 'cfg_digi_tx_port')
         for i, (mode, key) in enumerate((('ssid', 'cfg_digi_tx_ssid'), ('mh', 'cfg_digi_tx_mh'),
                                          ('rx', 'cfg_digi_tx_rx'))):
             widget = ttk.Radiobutton(frame, text=self._get(key), value=mode, variable=self._vars['tx_port'])
             widget.grid(row=i, column=0, columnspan=3, sticky='w', pady=1)
             self._managed_widgets.append(widget)
 
-    def _build_via(self, row, col):
-        frame = self._group(row, col, 'cfg_digi_via')
+    def _build_via(self, parent, row, col):
+        frame = self._group(parent, row, col, 'cfg_digi_via')
         self._check(frame, 0, 'short_via_calls', 'cfg_digi_short_via')
         self._check(frame, 1, 'UI_short_via', 'cfg_digi_ui_short_via')
         self._hint(frame, 2, 'cfg_digi_via_hint')
 
-    def _build_limits(self, row, col):
-        frame = self._group(row, col, 'cfg_digi_limits')
+    def _build_limits(self, parent, row, col):
+        frame = self._group(parent, row, col, 'cfg_digi_limits')
         frame.columnconfigure(1, weight=0)
         frame.columnconfigure(2, weight=1)
-        for i, (key, unit) in enumerate((('max_buff', 'Bytes'), ('max_n2', ''), ('last_rx_fail_sec', 's'))):
-            low, high = model.LIMITS[key]
-            ttk.Label(frame, text=self._get(model.FIELD_LABELS[key])).grid(row=i, column=0, sticky='w', padx=(0, 10),
-                                                                           pady=2)
-            widget = ttk.Spinbox(frame, from_=low, to=high, width=8, textvariable=self._vars[key],
-                                 increment=10 if key != 'max_n2' else 1)
-            widget.grid(row=i, column=1, sticky='w', pady=2)
-            ttk.Label(frame, text=unit).grid(row=i, column=2, sticky='w', padx=(4, 0))
-            self._managed_widgets.append(widget)
-        self._hint(frame, 3, 'cfg_digi_limits_hint')
+        rows = (('rnr_frames_factor', '× MaxFrame'), ('max_buff', 'Bytes'), ('max_n2', ''), ('last_rx_fail_sec', 's'))
+        for i, (key, unit) in enumerate(rows):
+            self._number(frame, i, key, unit)
+        self._hint(frame, len(rows), 'cfg_digi_limits_hint')
+
+    def _number(self, frame, row, key, unit, managed=True):
+        low, high = model.LIMITS[key]
+        ttk.Label(frame, text=self._get(model.FIELD_LABELS[key])).grid(row=row, column=0, sticky='w', padx=(0, 10),
+                                                                       pady=2)
+        widget = ttk.Spinbox(frame, from_=low, to=high, width=8, textvariable=self._vars[key],
+                             increment=10 if key in ('max_buff', 'last_rx_fail_sec', 'ui_dupe_sec') else 1)
+        widget.grid(row=row, column=1, sticky='w', pady=2)
+        ttk.Label(frame, text=unit).grid(row=row, column=2, sticky='w', padx=(4, 0))
+        (self._managed_widgets if managed else self._all_widgets).append(widget)
+
+    def _build_more(self, parent, row, col):
+        """ R43 gap audit: onward link and the extra call (L3 digi; the alias also for the simple digi) """
+        frame = self._group(parent, row, col, 'cfg_digi_more')
+        frame.columnconfigure(1, weight=0)
+        frame.columnconfigure(2, weight=1)
+        self._check(frame, 0, 'digi_dm_on_fail', 'cfg_digi_dm_on_fail')
+        ttk.Label(frame, text=self._get(model.FIELD_LABELS['digi_alias'])).grid(row=1, column=0, sticky='w',
+                                                                                padx=(0, 10), pady=2)
+        widget = ttk.Entry(frame, width=10, textvariable=self._vars['digi_alias'])
+        widget.grid(row=1, column=1, sticky='w', pady=2)
+        self._all_widgets.append(widget)
+        self._number(frame, 2, 'max_vias', '', managed=False)
+        self._hint(frame, 3, 'cfg_digi_more_hint')
+
+    def _build_ui(self, parent, row, col):
+        """ R43 gap audit: UI frames (repeated by both digi kinds) """
+        frame = self._group(parent, row, col, 'cfg_digi_ui')
+        frame.columnconfigure(1, weight=0)
+        frame.columnconfigure(2, weight=1)
+        self._number(frame, 0, 'ui_dupe_sec', 's', managed=False)
+        self._check(frame, 1, 'ui_mh_rx_port', 'cfg_digi_ui_mh_rx')     # L3 digi, send port rule 'MH' only
+        self._hint(frame, 2, 'cfg_digi_ui_hint')
 
     def _set_states(self):
         enabled = self._vars['digi_enabled'].get()

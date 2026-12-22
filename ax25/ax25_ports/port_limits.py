@@ -33,7 +33,6 @@ PORT_LIMITS = dict(
     parm_kiss_Tail=(0, 255),          # 10 ms units
     parm_kiss_F_Duplex=(0, 1),
     parm_kiss_channel=(0, 15),
-    parm_axip_fail=(0, 1000),
     parm_axip_i_dupe_s=(0, 60),       # s, AXIP I-frame duplicate filter window (R43 AX25-52, 0 = off = factory)
     parm_agw_port=(-1, 255),          # AGWPE (G4): -1 = TX on AGW port 0, RX from all; the port is one byte
     parm_agw_outstanding=(1, 64),     # AGWPE flow control: frames waiting at the server

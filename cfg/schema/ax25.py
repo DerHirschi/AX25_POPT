@@ -247,9 +247,7 @@ ENTRIES = [
                 'default applies (as before). On: the DTR, RTS and XON/XOFF values are set when the port opens. '
                 'On macOS they are always set.')),
     # == AXIP
-    _port_int('parm_axip_fail', 'ax25.axip', ('AXIP Fehlversuche', 'AXIP failures'),
-              ('Fehlversuche bis eine AXIP-Gegenstelle als nicht erreichbar gilt.',
-               'Failures until an AXIP peer counts as unreachable.'), ''),
+    # parm_axip_fail gone (R43 gap audit, KOORDINATION>AX25-60): no code ever read it; reachability is parm_axip_watch
     _port_bool('parm_axip_watch', 'ax25.axip', ('AXIP-Erreichbarkeit prüfen', 'Check AXIP reachability'),
                ('Ab Werk an. Warnt (gedrosselt, je Gegenstelle einmal pro Stunde), wenn der UDP-Port einer '
                 'Gegenstelle zu ist (ICMP), ihr Quellport ständig wechselt (NAT) oder sie nur kurz nach eigenem Senden '
