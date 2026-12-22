@@ -2,6 +2,8 @@
 R42 soak find: the telnet session of a call ended and its call was free again while the node's AX.25 link of
 that call was still ending (DISC/UA, cleanup). A new login of the call at once sent its SABM onto that old link,
 got DM and read "*** Node refused the connection.". Now the open waits for the old link (OPEN_WAIT_SEC at most).
+Second find (soak on pi1, 480 refusals in 62 min): the last DISC of the old session met no link any more, the node
+answered DM, and the DM reached the new login before its SABM had left: an UA/DM before our SABM is ignored now.
 
 Example values only: calls MD..., loopback, server port chosen by the OS.
 """
@@ -12,7 +14,7 @@ from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from ax25.ax25_ports import ax25Port_Telnet
-from ax25.ax25_ports.telnet.virtual_l2 import RETRY_SEC
+from ax25.ax25_ports.telnet.virtual_l2 import CONNECTED, CONNECTING, CLOSED, RETRY_SEC, VirtualStation
 import tests.test_telnet_dauerbetrieb as soak
 
 NODE = soak.NODE
@@ -132,6 +134,75 @@ class TestReloginRealLink(soak._Stack):
             again.send(b'BYE\r\n')
             again.closed(5)
             again.close()
+        self.assert_all_gone()
+
+
+class TestAnswerBeforeOurSabm(unittest.TestCase):
+    """ VirtualStation: an UA/DM that arrives before the port took our SABM answers an older frame of the call. """
+    def _station(self):
+        closed = []
+        st = VirtualStation(CALL, NODE, on_closed=closed.append)
+        st.connect()
+        return st, closed
+
+    @staticmethod
+    def _from_node(flag):
+        return VirtualStation(NODE, CALL)._frame(flag, cmd=False, pf=True)
+
+    def test_dm_before_sabm_taken_is_ignored(self):
+        st, closed = self._station()
+        st.on_tx_frame(self._from_node('DM'))
+        self.assertEqual(st.state, CONNECTING)
+        self.assertEqual(closed, [])
+        self.assertTrue(st.has_rx())                    # the SABM still goes out
+
+    def test_ua_before_sabm_taken_is_ignored(self):
+        st, _closed = self._station()
+        st.on_tx_frame(self._from_node('UA'))
+        self.assertEqual(st.state, CONNECTING)
+
+    def test_dm_after_sabm_taken_is_a_refusal(self):
+        st, closed = self._station()
+        self.assertTrue(st.take_rx_frames())
+        st.on_tx_frame(self._from_node('DM'))
+        self.assertEqual(st.state, CLOSED)
+        self.assertEqual(closed, ['refused'])
+
+    def test_ua_after_sabm_taken_connects(self):
+        st, _closed = self._station()
+        st.take_rx_frames()
+        st.on_tx_frame(self._from_node('UA'))
+        self.assertEqual(st.state, CONNECTED)
+
+
+class TestStaleDiscOfLastSession(soak._Stack):
+    """ The real path: the last DISC of the call's old session is still queued for the node when the new login
+    opens (TelnetPort._station_closed hands it on). No link any more -> the node answers DM; before the fix that
+    DM ended the new login. """
+    def test_new_login_survives_the_dm_to_the_old_disc(self):
+        stale = VirtualStation(CALL, NODE)._frame('DISC', cmd=True, pf=True)
+        real_open = self.port._open
+        hits = []
+
+        def open_after_stale_disc(session):
+            if session.call == CALL and not hits:
+                hits.append(1)
+                self.port._rx_frames.append(stale)      # queued before the new station's SABM
+            return real_open(session)
+
+        self.port._open = open_after_stale_disc
+        c = soak.Client(self.addr)
+        try:
+            c.read_until(b'Call: ', timeout=5)
+            c.send(CALL.encode() + b'\r\n')
+            out = c.read_until(b')>', timeout=10)
+            self.assertEqual(hits, [1])
+            self.assertIsNotNone(out, repr(c.buf[-120:]))
+            self.assertNotIn(b'refused', c.buf)
+            c.send(b'BYE\r\n')
+            self.assertTrue(c.closed(5))
+        finally:
+            c.close()
         self.assert_all_gone()
 
 

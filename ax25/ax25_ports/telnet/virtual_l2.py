@@ -70,6 +70,9 @@ class VirtualStation:
         self._rx = deque()      # encoded frames for PoPT
         self._retries = 0
         self._retry_at = 0.0
+        # our SABM reached PoPT (taken by the port): an UA/DM before that answers an older frame of this call
+        # (the DISC of its last session, R42 soak), not our connect
+        self._sabm_out = False
         self.rx_bytes = 0       # user -> PoPT payload
         self.tx_bytes = 0       # PoPT -> user payload
 
@@ -102,6 +105,8 @@ class VirtualStation:
             self._put('RR', cmd=False, nr=self._vr)
         frames = list(self._rx)
         self._rx.clear()
+        if frames and self.state == CONNECTING:
+            self._sabm_out = True
         return frames
 
     def has_rx(self) -> bool:
@@ -215,6 +220,11 @@ class VirtualStation:
             return
         ctl = frame.ctl_byte
         flag = ctl.flag
+        if self.state == CONNECTING and not self._sabm_out and flag in ('UA', 'DM'):
+            # PoPT has not seen our SABM yet: the answer to a frame of the call's last session (its DISC
+            # met no link -> DM). Taken as refusal it ended a new login ("Node refused the connection").
+            logger.debug(f'Telnet VS {self.user_call}: {flag} before our SABM ignored')
+            return
         if flag == 'UA':
             if self.state == CONNECTING:
                 self.state = CONNECTED
