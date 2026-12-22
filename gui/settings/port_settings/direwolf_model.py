@@ -105,6 +105,7 @@ def dw_form(inst_cfg: dict) -> dict:
         restart_max=_fmt_num(cfg['restart_max']),
         restart_window=_fmt_num(cfg['restart_window']),
         stop_timeout=_fmt_num(cfg['stop_timeout']),
+        tx_confirm=cfg.get('tx_confirm') is True,    # no widget (yet): carried through, so a save keeps it
         **gen_form(cfg),
     )
 
@@ -228,6 +229,8 @@ def instance_from_form(form: dict, port_cfg=None):
                 break
             waits.append(val)
     inst['restart_backoff'] = waits
+    if isinstance(form.get('tx_confirm'), bool):
+        inst['tx_confirm'] = form['tx_confirm']
     mode = form.get('conf_mode', dwc.CONF_MODE_OWN)
     inst['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
     inst['gen'], gen_errors = gen_from_form(form, port_cfg, inst['conf_mode'] == dwc.CONF_MODE_POPT)
@@ -288,6 +291,9 @@ def save_instance(form: dict, cfg=None, port_cfg=None) -> bool:
     if errors:
         return False
     old_list = cfg.get_ext_process_cfg()
+    old = find_instance(inst['name'], old_list)
+    if old is not None and not isinstance((form.get('direwolf') or {}).get('tx_confirm'), bool):
+        inst['tx_confirm'] = old.get('tx_confirm') is True     # R42: a stored instance keeps its switch
     new_list = merge_instance(old_list, inst)
     cfg.set_ext_process_cfg(new_list)
     stored = find_instance(inst['name'], cfg.get_ext_process_cfg())
@@ -335,6 +341,23 @@ def conf_hints(form: dict, port_cfg=None):
     if info.gpio_pins:
         pins = ', '.join(str(p) for _c, p, _l in info.gpio_pins)
         hints.append(('wait', 'dw_hint_gpio', (pins,)))
+    return hints
+
+
+def txc_hints(form: dict, port_cfg=None):
+    """ R42 B-0141 (DEV-GUI-2): [(state tag, text key, args)] why the port's TX confirmation 'ptt'
+    (form['port_tx_confirm']) cannot work as set: Dire Wolf writes no PTT lines (switch off and no '-d o' in the
+    extra arguments; the argv as the instance would start), or the port runs KISS full duplex (spec §3.4, §6) """
+    dwf = form or {}
+    if str(dwf.get('port_tx_confirm', '') or '').strip().lower() != 'ptt':
+        return []
+    from core.ext_process.tx_confirm import has_tx_lines
+    hints = []
+    inst, _errors = instance_from_form(dwf, port_cfg)
+    if not has_tx_lines(dw.build_argv(inst)):
+        hints.append(('wait', 'dw_txc_hint_nolines', ()))
+    if (port_cfg or {}).get('parm_kiss_F_Duplex', 0):
+        hints.append(('wait', 'dw_txc_hint_duplex', ()))
     return hints
 
 

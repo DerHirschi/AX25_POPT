@@ -24,6 +24,7 @@ from cfg.logger_config import logger
 from core.ext_process import direwolf_conf as dwc
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.settings.port_settings import direwolf_model as dm
+from gui.settings.port_settings import model as port_model
 from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings.common import show_state, text_colors
 
@@ -83,6 +84,8 @@ class DirewolfView:
                 self._conf_entry = entry
                 entry.bind('<FocusOut>', self._show_hints)
                 entry.bind('<Return>', self._show_hints)
+            elif key == 'extra_args':               # R42: '-d o' typed here also gives the PTT lines
+                entry.bind('<FocusOut>', self._show_hints)
             if browse is not None:
                 btn = ttk.Button(frame, text=self._get('dw_browse'), width=3, command=browse)
                 btn.grid(row=row, column=2, sticky='w', pady=2)
@@ -100,6 +103,8 @@ class DirewolfView:
         # user 22.12. (settings without scroll bars): the three notes as one ⓘ tooltip (same string keys)
         note = '\n\n'.join(self._get(key) for key in ('dw_hint_save', 'dw_hint_manual', 'dw_hint_local'))
         info_icon(checks, note).grid(row=0, column=2, sticky='w')
+        row += 1
+        self._build_txc(frame, row)
         row += 1
         nums = ttk.Frame(frame)
         nums.grid(row=row, column=0, columnspan=3, sticky='w')
@@ -121,6 +126,38 @@ class DirewolfView:
         self._hint_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(4, 0))
         row += 1
         return frame
+
+    # ------------------------------------------------------------------ TX confirmation (R42 B-0141)
+    def _build_txc(self, frame, row):
+        """ port key parm_tx_confirm (selection) and instance switch tx_confirm ('-d o', tick) in one line;
+        doc/protokolle/TX_BESTAETIGUNG.md §6 """
+        line = ttk.Frame(frame)
+        line.grid(row=row, column=0, columnspan=3, sticky='w', pady=(0, 2))
+        ttk.Label(line, text=self._get('dw_txc') + ':').grid(row=0, column=0, sticky='w')
+        values = port_model.tx_confirm_choices(dict(parm_tx_confirm=self._form.get('port_tx_confirm')))
+        self._txc_values = values
+        self._txc_names = [self._get(f'dw_txc_{value}') for value in values]
+        current = self._form.get('port_tx_confirm', port_model.TX_CONFIRM_OFF)
+        var = tk.StringVar(frame, value=self._txc_names[values.index(current)] if current in values
+                           else self._txc_names[0])
+        trace_owned(frame, var, 'write', self._txc_changed)
+        self._txc_var = var
+        box = ttk.Combobox(line, textvariable=var, values=self._txc_names, state='readonly',
+                           width=max(len(name) for name in self._txc_names) + 1)
+        box.grid(row=0, column=1, sticky='w', padx=(6, 16))
+        switch = self._var(frame, 'tx_confirm', tk.BooleanVar, bool(self._form.get('tx_confirm')))
+        trace_owned(frame, switch, 'write', lambda *_a: self._show_hints())
+        ttk.Checkbutton(line, text=self._get('dw_txc_switch'), variable=switch
+                        ).grid(row=0, column=2, sticky='w', padx=(0, 6))
+        info_icon(line, self._get('dw_txc_tip')).grid(row=0, column=3, sticky='w')
+
+    def _txc_value(self) -> str:
+        name = self._txc_var.get()
+        return self._txc_values[self._txc_names.index(name)] if name in self._txc_names else self._txc_values[0]
+
+    def _txc_changed(self, *_args):
+        self._changed()
+        self._show_hints()
 
     # ------------------------------------------------------------------ stage 2: generated conf
     def _build_mode(self, frame, row) -> int:
@@ -326,7 +363,12 @@ class DirewolfView:
         for child in self._hint_frame.winfo_children():
             child.destroy()
         form = {key: self._vars[key].get() for key in ('conf', 'conf_mode', 'g_ptt_type', 'g_ptt_gpio')}
-        for row, (tag, key, args) in enumerate(dm.conf_hints(form, self._tab.port_setting)):
+        hints = list(dm.conf_hints(form, self._tab.port_setting))
+        if getattr(self, '_txc_var', None) is not None:      # R42 B-0141: why 'ptt' cannot work as set
+            txc_form = {key: var.get() for key, var in self._vars.items()}
+            txc_form['port_tx_confirm'] = self._txc_value()
+            hints += dm.txc_hints(txc_form, self._tab.port_setting)
+        for row, (tag, key, args) in enumerate(hints):
             # wide: the program group has the whole inner tab (user 22.12.), fewer lines
             label = ttk.Label(self._hint_frame, wraplength=820, justify='left')
             label.grid(row=row, column=0, sticky='w')
@@ -336,6 +378,8 @@ class DirewolfView:
         """ widgets -> form['direwolf'] (called from PortSetTab._sync_form) """
         for key, var in self._vars.items():
             form[key] = var.get()
+        if getattr(self, '_txc_var', None) is not None:
+            form['port_tx_confirm'] = self._txc_value()
 
     # ------------------------------------------------------------------ status + log
     def _build_status(self, parent):

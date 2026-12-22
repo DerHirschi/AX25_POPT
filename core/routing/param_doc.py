@@ -271,6 +271,41 @@ DOC = {
          'needless duplicates on slow ways.'),
         advice=('Vorgabe 3 beibehalten.', 'Keep the default 3.'),
         unit='× SRTT', origin='TheNetNode PARMS 24 L4-Retrans (l4_beta1)', cli='PARMS L4-Retrans', gui=_P),
+    'params.l4_l2_queue': Doc(
+        'l4', ('L4: höchstens so viele Rahmen in der L2-Warteschlange', 'L4: at most this many frames in the L2 queue'),
+        ('Kein neuer L4-Rahmen an einen Link, dessen L2-Warteschlange schon so viele Rahmen hält. 0 = aus.',
+         'No new L4 frame to a link whose L2 queue already holds this many frames. 0 = off.'),
+        ('0 = aus wie TheNetNode: das ganze L4-Fenster geht auf einmal an den Link. Auf langsamen Links (1200 Bd) '
+         'stand es dann ganz in der Warteschlange. Unabhängig davon läuft der T1 eines Rahmens erst, wenn er die '
+         'Warteschlange verlassen hat; vorher wiederholt PoPT ihn nie.',
+         '0 = off as TheNetNode: the whole L4 window goes to the link at once. On slow links (1200 Bd) it then sat '
+         'in the queue. Independent of this, the T1 of a frame runs only once it has left the queue; before that '
+         'PoPT never repeats it.'),
+        advice=('Vorgabe 4.', 'Default 4.'), unit='Rahmen / frames', origin='PoPT (NR-F1)', gui=_P),
+    'params.l4_irtt': Doc(
+        'l4', ('L4: Start-SRTT', 'L4: start SRTT'),
+        ('Laufzeit, mit der ein neuer Circuit rechnet, bis er die erste echte Messung hat (Einheit 10 ms).',
+         'Round trip time a new circuit assumes until its first real measurement (unit 10 ms).'),
+        ('T1 = (SRTT/100 + 1) × L4-Retrans, mindestens 30 s. Mit 1000 sind das 33 s.',
+         'T1 = (SRTT/100 + 1) × L4-Retrans, at least 30 s. With 1000 that is 33 s.'),
+        advice=('Vorgabe 1000 wie TheNetNode. Größer nur, wenn Circuits über langsame Wege gleich am Anfang '
+                'wiederholen.', 'Default 1000 as TheNetNode. Larger only if circuits over slow ways repeat right '
+                'at the start.'), unit='× 10 ms', origin='PoPT (NR-F1), TheNetNode L4_IRTT fest / fixed',
+        gui=_P),
+    'params.l4_l2_wait': Doc(
+        'l4', ('L4: höchste Wartezeit in der L2-Warteschlange', 'L4: longest wait in the L2 queue'),
+        ('So lange darf ein L4-Rahmen in der L2-Warteschlange und im L2-Fenster eines Links warten, bevor sein T1 '
+         'doch läuft.',
+         'How long an L4 frame may wait in the L2 queue and the L2 window of a link before its T1 runs anyway.'),
+        ('Gegen Links, die oben bleiben, aber nicht abfließen (Gegenstelle meldet dauernd busy, DAMA-Master '
+         'fragt nicht ab): danach wiederholt der Circuit wie TheNetNode und scheitert nach seinen Versuchen, statt '
+         'bis zum Inaktivitäts-Timeout zu hängen. Mindestens L4-Versuche × T1.',
+         'Against links that stay up but do not drain (partner always busy, DAMA master does not poll): then the '
+         'circuit repeats as TheNetNode and fails after its tries instead of hanging until the no-activity '
+         'timeout. At least L4 tries × T1.'),
+        advice=('Vorgabe 600. Kleiner nur auf schnellen Links; bei 1200 Bd mit vielen Wiederholungen nicht unter '
+                '300.', 'Default 600. Smaller only on fast links; at 1200 Bd with many repeats not below 300.'),
+        unit='s', origin='PoPT (NR-F1)', gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
         ('T2 = SRTT × Faktor: so lange wartet PoPT, bevor es empfangene Frames quittiert.',
@@ -1188,11 +1223,26 @@ FIXED = {
                         'measured every 180 s again after that.'),
     'L3_RTT_FAST_WINDOW': ('3600', 's', 'PoPT', 'Zeitfenster für L3_RTT_FAST_MAX.',
                            'Time window of L3_RTT_FAST_MAX.'),
-    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt.',
-                       'Without a measuring answer this long: the link is reset.'),
+    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt. PoPT: nur '
+                       'wenn L2 in dieser Zeit keinen Fortschritt hatte (keine Quittung, kein neuer I-Frame).',
+                       'Without a measuring answer this long: the link is reset. PoPT: only if L2 made no '
+                       'progress within this time (no acknowledgement, no new I frame).'),
+    'L3_RTT_DEFER_MAX': ('1800', 's', 'PoPT', 'Längster Aufschub des Link-Resets bei ausbleibender Messantwort, '
+                         'solange L2 Fortschritt hat. Danach wird der Link zurückgesetzt.',
+                         'Longest deferral of the link reset for a missing measuring answer while L2 makes '
+                         'progress. Then the link is reset.'),
+    'L3_RTT_ECHO_MAX': ('10000', '×10 ms', 'TheNetNode', 'Älter darf eine Messantwort bei TheNetNode nicht sein. '
+                        'PoPT nimmt eine ältere Antwort der offenen Messung bis L3_RTT_DEFER_MAX.',
+                        'TheNetNode takes no older measuring answer. PoPT takes an older answer of the open '
+                        'measurement up to L3_RTT_DEFER_MAX.'),
     'MESSTIME': ('180', 's', 'TheNetNode l3local.h', 'Abstand der Test-Connects zu L+-Stationen.',
                  'Interval of the test connects to L+ stations.'),
     'L4_RETRY': ('3', '', 'TheNetNode', 'Versuche je L4-Frame.', 'Tries per L4 frame.'),
+    'L4_L2_PROGRESS': ('120', 's', 'PoPT', 'Ein L4-Frame im L2-Fenster (gesendet, von L2 noch nicht bestätigt) '
+                       'hält seinen T1 an, solange L2 in dieser Zeit Fortschritt hatte. Begrenzt durch '
+                       '„L4: höchste Wartezeit in der L2-Warteschlange“.',
+                       'An L4 frame in the L2 window (sent, not yet acknowledged by L2) holds its T1 while L2 '
+                       'made progress within this time. Limited by "L4: longest wait in the L2 queue".'),
     'L4_ACKDEL': ('2', 's', 'TheNetNode', 'Verzögerung der L4-Quittung.', 'Delay of the L4 acknowledgement.'),
     'L4_BSYDEL': ('180', 's', 'TheNetNode', 'Wartezeit nach einem „busy“ der Gegenseite.',
                   'Wait after a "busy" of the other side.'),

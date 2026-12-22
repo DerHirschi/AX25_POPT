@@ -17,8 +17,10 @@ DATA_C = bytes((i * 11) % 26 + 97 for i in range(700))
 
 
 class _Base(unittest.TestCase):
-    def _data_both_ways(self, sim, text_before=b''):
+    def _data_both_ways(self, sim, text_before=b'', c_after_s=0.0):
         sim.a.tx_raw += DATA_A
+        if c_after_s:
+            sim.run_for(c_after_s)
         sim.c.tx_raw += DATA_C
         self.assertTrue(sim.run_until(lambda: len(sim.c.rx_data) >= len(DATA_A)
                                       and len(sim.a.rx_data) >= len(text_before) + len(DATA_C), max_s=600))
@@ -42,6 +44,8 @@ class TestDigiL2(_Base):
             self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
             self.assertEqual(sim.c_seen_path, (CALL_A, [STATION]))
             self.assertEqual((sim.d_conns(), sim.digi_entries()), ([], 0))
+            # A and C do not hear each other and start in the same moment: without the random part of T1 they stayed
+            # in step (AX-HT1, R42; R41c started C 10 s later here)
             self._data_both_ways(sim)
             self._clean_end(sim)
             self._no_errors(sim)

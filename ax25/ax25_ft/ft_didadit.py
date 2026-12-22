@@ -8,7 +8,10 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
 
     host.send(data: bytes)              hand bytes to the link
     host.link_room() -> bool            the link takes the next DATA block now
-    host.link_busy() -> bool            our bytes still wait in the link buffer (the timer does not run)
+    host.link_busy() -> bool            our bytes still wait in the link buffer or are not acknowledged yet
+                                        (the timer does not run)
+    host.link_heard() -> bool           (optional) the peer's L2 sent a frame since the last call: polls and
+                                        repeats of a slow (digi) link hold the timer, at most HEARD_MAX times
     host.log_prefix() -> str
     host.peer_text(text: str)           CHAT block of the peer (display)
     host.tx_sent(n: int)                (optional) n payload bytes went out in DATA blocks (progress)
@@ -57,6 +60,7 @@ START_LINE = b'\r#DIDADIT#\r'
 OK_LINE = b'\r#OK#\r'
 ABORT_LINE = b'\r#ABORT#\r'
 _IDLE_STEP_MAX = 1.0
+HEARD_MAX = 3                   # L2 frames of the peer hold the timer for at most this many timeouts without blocks
 
 
 def _now() -> float:
@@ -159,6 +163,14 @@ class BlockParser:
 
     def feed(self, data: bytes):
         self.buf += data
+
+    def pending(self, typ: int) -> int:
+        """ bytes of a block of type typ that has started but is not complete yet, else 0. The FEND that closed
+            the last block stays as the start of the next one: only FEND + the type (2 bytes, little endian, never
+            stuffed for our types) counts, not text after a lone FEND. """
+        if self._skip or not self.buf.startswith(FEND + struct.pack('<H', typ)):
+            return 0
+        return len(self.buf)
 
     def blocks(self):
         out = []
@@ -288,6 +300,7 @@ class DidaditEngine:
         self._last_block = b''          # the awaited block (repeated on timeout)
         self._tries = 0
         self._idle = 0.0
+        self._quiet = 0.0               # time without DIDADIT progress; L2 frames of the peer do not reset it
         self._last = None
         self._payload = b''             # TX: bytes to send (gzip or file)
         self._queue = collections.deque()   # TX: ranges (offset, length) still to send
@@ -295,6 +308,7 @@ class DidaditEngine:
         self._ranges = None             # RX: received ranges
         self._md5_warned = False
         self._pending_info = None       # RX: INFO tags while the operator is asked (state ASK)
+        self._pend = 0                  # RX: bytes of the block in progress at the last feed (FT-F1)
 
     # -- helpers
     def _tag(self) -> str:
@@ -312,6 +326,11 @@ class DidaditEngine:
 
     def _touch(self):
         self._idle = 0.0
+        self._quiet = 0.0
+
+    def _heard(self) -> bool:
+        heard = getattr(self.host, 'link_heard', None)
+        return bool(callable(heard) and heard())
 
     def _finish(self):
         self.done = True
@@ -390,7 +409,8 @@ class DidaditEngine:
 
     # -- input / timer
     def feed(self, data: bytes):
-        """ bytes of the peer; only valid protocol blocks count as an answer (timer), not any byte """
+        """ bytes of the peer; valid protocol blocks count as an answer (timer), not any byte. In RECV a DATA
+            block that grows counts too (FT-F1): on a slow channel one block may take longer than the timeout. """
         if data:
             if self.state == 'WAIT_OK':
                 self._text += data
@@ -404,6 +424,10 @@ class DidaditEngine:
             if self.done:
                 break
             self._on_block(typ, md5, payload)
+        pend = self.parser.pending(DATA)
+        if self.tx is False and self.state == 'RECV' and pend > self._pend:
+            self._touch()               # the block in progress grows: the peer is sending (FT-F1)
+        self._pend = pend
 
     def _take_ok_line(self) -> bytes:
         """ TX: '#OK#' / '#ABORT#' line of the receiver before its START block; returns the rest """
@@ -432,10 +456,14 @@ class DidaditEngine:
             return
         now = _now()
         if self._last is not None:
-            self._idle += min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
+            step = min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
+            self._idle += step
+            self._quiet += step
         self._last = now
         if self.host.link_busy():
             self._touch()
+        elif self._heard() and self._quiet <= self.timeout_s * HEARD_MAX:
+            self._idle = 0.0            # the peer's L2 still works on the link (T1 poll, repeats over a digi)
         if self.tx and self.state == 'SEND':
             self._send_data()
             return
@@ -532,6 +560,10 @@ class DidaditEngine:
             # replaces what is still queued (a repeated REQ never adds up): at most the payload size
             self._queue = collections.deque(ranges)
             self.state = 'SEND'
+        elif st == 'SEND' and typ == START:
+            # the receiver repeated its START (its timeout ran out while our block was on the way): a duplicate,
+            # we already send (FT-F1); before: ERR 100 and the transfer ended after the first block
+            logger.info(f"{self._tag()} DIDADIT: START repeated by the receiver while sending, ignored")
         else:
             self._unexpected(typ)
 

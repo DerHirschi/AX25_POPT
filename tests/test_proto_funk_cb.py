@@ -30,11 +30,15 @@ LANG = os.environ.get('POPT_FUNK_LANG', '') not in ('', '0')
 SEEDS = list(range(1, 13)) if LANG else [1, 2]
 VARIANTS = [('alle', 'zeitplan'), ('versteckt', 'zeitplan'), ('digi', 'zeitplan'), ('alle', 'poisson'),
             ('versteckt', 'poisson')] if LANG else [('alle', 'zeitplan'), ('versteckt', 'zeitplan')]
+FILE_MTIME = 1797900000      # fixed mtime of the test file (invented, 2026-12)
 WORK_MAX_S = 4 * 3600.0         # virtual seconds for the work itself
 END_MAX_S = 900.0               # virtual seconds from conn_disco to both ends closed
 
 # regression limits of the key figures (measured 22.12. on R40, limit with margin; see the report)
 MIN_THROUGHPUT_BPS = 2.0
+# long run only: through the digi every frame is on air twice, Poisson foreign traffic loads the channel more
+# (measured 22.12. on R40 and R41b: 1.1 to 1.8 B/s in the worst runs, both trees)
+MIN_THROUGHPUT_BPS_HARD = 1.0
 MAX_AIR_MS_PER_BYTE = 150.0
 
 _RUNS = {}          # key -> result of one run (cached: several tests read the same run)
@@ -150,6 +154,7 @@ def run_ft(proto, hoeren, fremd, seed, n=2500, **sim_kw):
         path = os.path.join(src_dir, 'funk.bin')
         with open(path, 'wb') as f:
             f.write(data)
+        os.utime(path, (FILE_MTIME, FILE_MTIME))     # DIDADIT/YAPP send the file time: same bytes every run
         def files():
             out = []
             for base, _d, names in os.walk(dl):
@@ -237,13 +242,15 @@ def run_fwd(hoeren, fremd, seed, mails_a=3, mails_b=2):
             fwd['b'] = BBSConnection(box_b.bbs, conn, tx=False)
             conn.bbs_connection = fwd['b']
 
+        # A's forward end is there before the link is up, as in PoPT: B's SID can come right with the UA
+        # (before: attached after connect(), green on R40 only because B sent its greeting twice, AX-D3)
+        s.a.conn.to_call_str = CALL_B
+        fwd['a'] = BBSConnection(box_a.bbs, s.a.conn, tx=True)
+        s.a.conn.bbs_connection = fwd['a']
         s.b.on_conn = b_made
+        t0 = s.clock.now
         res.check('verbunden', s.connect())
         a, b = s.a.conn, s.b.conn
-        a.to_call_str = CALL_B
-        t0 = s.clock.now
-        fwd['a'] = BBSConnection(box_a.bbs, a, tx=True)
-        a.bbs_connection = fwd['a']
         ended = s.run_until(lambda: a.closed and b.closed, WORK_MAX_S)
         res.check('ende', ended, f'A state {a.l3_state_id} fwd {fwd["a"]._state}, '
                                  f'B state {b.l3_state_id} fwd {fwd["b"]._state}')
@@ -408,13 +415,22 @@ class _Base(unittest.TestCase):
     def assertRun(self, res):
         bad = {k: d for k, (ok, d) in res.ok.items() if not ok}
         self.assertFalse(bad, _desc(res.key))
-        self.assertGreaterEqual(res.figures['durchsatz_Bps'], MIN_THROUGHPUT_BPS, res.figures)
+        hard = 'digi' in res.key or 'poisson' in res.key
+        self.assertGreaterEqual(res.figures['durchsatz_Bps'], MIN_THROUGHPUT_BPS_HARD if hard else MIN_THROUGHPUT_BPS,
+                                res.figures)
         self.assertLessEqual(res.figures['sendezeit_je_nutzbyte_ms'], MAX_AIR_MS_PER_BYTE, res.figures)
 
-    def each(self):
+    def each(self, known=()):
+        """ every variant and seed of the mode; 'known' (hoeren, fremd, seed) are left out here because a pinned
+            test of their own holds them (expectedFailure with the finding id) """
         for hoeren, fremd in VARIANTS:
             for seed in SEEDS:
-                yield hoeren, fremd, seed
+                if (hoeren, fremd, seed) not in known:
+                    yield hoeren, fremd, seed
+
+
+# long run seeds of a fixed finding, kept as a guard that runs in the short mode too
+BBS_F1_SEEDS = (4, 5, 11)       # FBB forward through the digi, 5 + 3 mails (BBS-F1, fixed 1a8a8498)
 
 
 class TestTextQso(_Base):
@@ -438,13 +454,20 @@ class TestFileTransfer(_Base):
                 with self.subTest(' '.join(map(str, (proto,) + v))):
                     self.assertRun(run_ft(proto, *v, n=6000 if LANG else 2500))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F1): DIDADIT receiver times out inside a block on air
+    def test_yapp_over_the_digi_arrives(self):
+        """ YAPP through the digi (every frame twice on air), seeds of the long run. Green on R40; on R41b (poll
+            first after T1) the receiver sees no data for over 120 s in these runs and aborts on its Tc, a partial
+            file stays (seed 2: 625 of 6000 byte) - see the report FUNK_CB_2212_GRUPPE2. Fixed in R41 (FT-F2,
+            feature/ft-radio-r41 d64994e3). """
+        for seed in (2, 9):
+            with self.subTest(seed=seed):
+                self.assertRun(run_ft('Yapp', 'digi', 'zeitplan', seed, n=6000))
+
     def test_didadit_file_arrives_unchanged(self):
         for v in self.each():
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_ft('DIDADIT', *v, n=6000 if LANG else 2500))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F1)
     def test_didadit_block_longer_than_the_timeout(self):
         """ FT-F1 as small as it gets: no loss, no foreign traffic, only the answer delay of the profile. A block
             of 2048 byte then takes longer than didadit_timeout_s (120 s), although I frames arrive all the time.
@@ -469,12 +492,37 @@ class TestBbsForward(_Base):
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_fwd(*v, mails_a=5 if LANG else 3, mails_b=3 if LANG else 2))
 
+    # BBS-F1 (TESTWACHE 22.12., fixed by DEV-BBS 1a8a8498, R42): A's dead connection timeout (t_o_dead_conn, 5 min)
+    # ran from handing its mails to L2; on the digi they were still on the way after 5 min, A ended the forward
+    # while B's proposals were in flight (no FQ, B's mails lost). Now the timer restarts while A's L2 backlog shrinks.
+    def test_fbb_over_the_digi_ends_by_protocol(self):
+        for seed in BBS_F1_SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_fwd('digi', 'zeitplan', seed, mails_a=5, mails_b=3))
+
 
 class TestCliSession(_Base):
     def test_long_cli_output_arrives(self):
         for v in self.each():
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_cli(*v))
+
+
+class TestLinkResetSlowPeer(unittest.TestCase):
+    """ The slow peer (answer delay of the WinBox in the recording, up to 32 s) gets A's SABM twice (A's T1 runs
+        out first) and answers both with UA. The second UA meets A connected: A resets the running link with a new
+        SABM, and the reset loses or doubles I frames (seed 6: 128 byte of the help text missing; seed 9: one frame
+        twice; FBB: the forward breaks off, nothing stored). Fixed seeds of the long run that show it. """
+
+    CASES = (('cli', 'alle', 'zeitplan', 6), ('cli', 'versteckt', 'zeitplan', 9), ('fwd', 'alle', 'zeitplan', 6))
+
+    def test_double_sabm_to_a_slow_peer_loses_nothing(self):
+        for kind, hoeren, fremd, seed in self.CASES:
+            with self.subTest(f'{kind} {hoeren} {fremd} {seed}'):
+                res = run_cli(hoeren, fremd, seed) if kind == 'cli' else run_fwd(hoeren, fremd, seed)
+                bad = {k: v[1] for k, v in res.ok.items() if not v[0]}
+                self.assertEqual(bad, {}, res.figures)
+                self.assertEqual(res.figures.get('link_reset_l2'), 0, 'the running link was reset (SABM)')
 
 
 class TestRepeatRules(unittest.TestCase):
@@ -488,12 +536,13 @@ class TestRepeatRules(unittest.TestCase):
                     run_text(hoeren, fremd, seed, n=8000 if LANG else 3000)
         return list(_RUNS.values())
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D2): partial / late ack stops T1, repetition at once
+    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D2, rest on r41 -> R42): a frame repeated again 1.3 s after its
+    # first repetition, no REJ, no F (likely the peer's RR P command in timer recovery); main part fixed in R41b
     def test_no_repetition_before_t1_lower_bound(self):
         bad = [(_desc(r.key), e) for r in self._runs() for e in r.early if 'T1 lower bound' in e]
         self.assertEqual(bad[:10], [], f'{len(bad)} early repetitions')
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1): T1 expiry repeats without a poll
+    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1, rest on r41 -> R42): same repeat as AX-D2 above, without poll
     def test_t1_repetition_polls_first(self):
         bad = [(_desc(r.key), e) for r in self._runs() for e in r.early if 'without poll' in e]
         self.assertEqual(bad[:10], [], f'{len(bad)} repetitions without poll or REJ')

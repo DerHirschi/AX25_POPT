@@ -138,6 +138,34 @@ _DE_EN = {
     'dwmon_st_given_up': ('aufgegeben', 'given up'),
     'dwmon_st_foreign': ('fremd', 'foreign'),
     'dwmon_st_failed': ('Start fehlgeschlagen', 'start failed'),
+    # R42 B-0141 (DEV-GUI-2): TX confirmation, doc/protokolle/TX_BESTAETIGUNG.md §6
+    'dw_txc': ('TX-Bestätigung', 'TX confirmation'),
+    'dw_txc_off': ('Aus', 'Off'),
+    'dw_txc_ptt': ('PTT-Ende von Dire Wolf', 'PTT end from Dire Wolf'),
+    'dw_txc_queue_calc': ('Warteschlange + Rechnung', 'Queue + calculation'),
+    'dw_txc_switch': ('Dire Wolf meldet PTT (-d o)', 'Dire Wolf reports PTT (-d o)'),
+    'dw_txc_tip': ('Ab wann laufen T1 und die gemessene Antwortzeit?\n'
+                   'Aus: ab dem Einreihen in den Sendepuffer (wie bisher).\n'
+                   'PTT-Ende von Dire Wolf: ab dem Ende der Aussendung, wie Dire Wolf es meldet. Liegt ein Frame '
+                   'noch beim TNC (z. B. weil eine andere Station sendet), wartet T1.\n'
+                   'Dafür muss Dire Wolf PTT melden (Häkchen oder -d o in den Zusatz-Argumenten). Das schreibt '
+                   'nur Log-Zeilen, Dire Wolf sendet nichts zusätzlich. Nur bei Halbduplex; fehlt eine Meldung, '
+                   'arbeitet der Port wie mit „Aus“.',
+                   'When do T1 and the measured answer time start?\n'
+                   'Off: when the frame is queued for sending (as before).\n'
+                   'PTT end from Dire Wolf: at the end of the transmission, as Dire Wolf reports it. While a frame '
+                   'is still in the TNC (e.g. because another station is sending), T1 waits.\n'
+                   'For this Dire Wolf must report PTT (tick, or -d o in the extra arguments). That only writes log '
+                   'lines, Dire Wolf sends nothing more. Half duplex only; without a report the port works as with '
+                   '"Off".'),
+    'dw_txc_hint_nolines': ('„PTT-Ende von Dire Wolf“ wirkt erst, wenn Dire Wolf PTT meldet: Häkchen '
+                            '„Dire Wolf meldet PTT (-d o)“ setzen.',
+                            '"PTT end from Dire Wolf" only works when Dire Wolf reports PTT: tick '
+                            '"Dire Wolf reports PTT (-d o)".'),
+    'dw_txc_hint_duplex': ('Der Port läuft in KISS-Vollduplex: Dort gibt es keine TX-Bestätigung, er arbeitet wie '
+                           'mit „Aus“.',
+                           'The port runs KISS full duplex: there is no TX confirmation there, it works as with '
+                           '"Off".'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -505,6 +533,91 @@ _TR_DIREWOLF = {
                          'externo'),
     'dwmon_st_failed': ('start mislukt', 'échec du démarrage', 'start selhal', 'start nieudany', 'início falhou',
                         'avvio fallito', 'запуск не удался', 'запуск не вдався', 'inicio fallido'),
+    # R42 B-0141 (DEV-GUI-2); order NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+    'dw_txc': ('TX-bevestiging', 'Confirmation TX', 'Potvrzení TX', 'Potwierdzenie TX', 'Confirmação TX',
+               'Conferma TX', 'Подтверждение TX', 'Підтвердження TX', 'Confirmación TX'),
+    'dw_txc_off': ('Uit', 'Arrêt', 'Vypnuto', 'Wył.', 'Desligado', 'Spento', 'Выкл.', 'Вимк.', 'Apagado'),
+    'dw_txc_ptt': ('PTT-einde van Dire Wolf', 'Fin PTT de Dire Wolf', 'Konec PTT z Dire Wolf',
+                   'Koniec PTT z Dire Wolf', 'Fim do PTT do Dire Wolf', 'Fine PTT da Dire Wolf',
+                   'Конец PTT от Dire Wolf', 'Кінець PTT від Dire Wolf', 'Fin de PTT de Dire Wolf'),
+    'dw_txc_queue_calc': ('Wachtrij + berekening', 'File + calcul', 'Fronta + výpočet', 'Kolejka + obliczenie',
+                          'Fila + cálculo', 'Coda + calcolo', 'Очередь + расчёт', 'Черга + розрахунок',
+                          'Cola + cálculo'),
+    'dw_txc_switch': ('Dire Wolf meldt PTT (-d o)', 'Dire Wolf signale le PTT (-d o)', 'Dire Wolf hlásí PTT (-d o)',
+                      'Dire Wolf zgłasza PTT (-d o)', 'Dire Wolf informa o PTT (-d o)',
+                      'Dire Wolf segnala il PTT (-d o)', 'Dire Wolf сообщает PTT (-d o)',
+                      'Dire Wolf повідомляє PTT (-d o)', 'Dire Wolf informa del PTT (-d o)'),
+    'dw_txc_tip': (
+        'Vanaf wanneer lopen T1 en de gemeten antwoordtijd?\nUit: vanaf het in de zendbuffer zetten (zoals '
+        'voorheen).\nPTT-einde van Dire Wolf: vanaf het einde van de uitzending, zoals Dire Wolf het meldt. Ligt een '
+        'frame nog in de TNC (bijv. omdat een ander station zendt), dan wacht T1.\nDaarvoor moet Dire Wolf PTT '
+        'melden (vinkje, of -d o in de extra argumenten). Dat schrijft alleen logregels, Dire Wolf zendt niets extra. '
+        'Alleen bij halfduplex; zonder melding werkt de poort als met "Uit".',
+        'À partir de quand T1 et le temps de réponse mesuré courent-ils ?\nArrêt : dès la mise en file d\'envoi '
+        '(comme avant).\nFin PTT de Dire Wolf : à la fin de l\'émission, telle que Dire Wolf la signale. Tant qu\'une '
+        'trame est encore dans le TNC (p. ex. une autre station émet), T1 attend.\nPour cela Dire Wolf doit signaler '
+        'le PTT (case, ou -d o dans les arguments supplémentaires). Cela n\'écrit que des lignes de journal, Dire '
+        'Wolf n\'émet rien de plus. Semi-duplex seulement ; sans signalement le port fonctionne comme avec « Arrêt ».',
+        'Od kdy běží T1 a měřená doba odpovědi?\nVypnuto: od zařazení do vysílací fronty (jako dosud).\nKonec PTT '
+        'z Dire Wolf: od konce vysílání, jak ho hlásí Dire Wolf. Je-li rámec ještě v TNC (např. vysílá jiná stanice), '
+        'T1 čeká.\nDire Wolf proto musí hlásit PTT (zaškrtnutí, nebo -d o v dalších argumentech). Zapisuje to jen '
+        'řádky logu, Dire Wolf nevysílá nic navíc. Jen poloduplex; bez hlášení port pracuje jako s „Vypnuto“.',
+        'Od kiedy biegną T1 i mierzony czas odpowiedzi?\nWył.: od wstawienia do bufora nadawania (jak dotąd).\n'
+        'Koniec PTT z Dire Wolf: od końca nadawania, tak jak zgłasza to Dire Wolf. Gdy ramka jest jeszcze w TNC '
+        '(np. nadaje inna stacja), T1 czeka.\nDire Wolf musi więc zgłaszać PTT (zaznaczenie lub -d o w dodatkowych '
+        'argumentach). To tylko zapisuje wiersze logu, Dire Wolf nie nadaje nic więcej. Tylko półdupleks; bez '
+        'zgłoszenia port działa jak przy „Wył.”.',
+        'A partir de quando correm o T1 e o tempo de resposta medido?\nDesligado: desde a entrada no buffer de '
+        'envio (como antes).\nFim do PTT do Dire Wolf: desde o fim da transmissão, tal como o Dire Wolf a informa. '
+        'Enquanto uma trama ainda está no TNC (p. ex. outra estação transmite), o T1 espera.\nPara isso o Dire Wolf '
+        'tem de informar o PTT (visto, ou -d o nos argumentos extra). Isso só escreve linhas de registo, o Dire Wolf '
+        'não envia nada a mais. Só em half-duplex; sem informação a porta funciona como com "Desligado".',
+        'Da quando partono T1 e il tempo di risposta misurato?\nSpento: dall\'inserimento nel buffer di invio (come '
+        'prima).\nFine PTT da Dire Wolf: dalla fine della trasmissione, come la segnala Dire Wolf. Finché una trama '
+        'è ancora nel TNC (p. es. trasmette un\'altra stazione), T1 attende.\nPer questo Dire Wolf deve segnalare il '
+        'PTT (spunta, o -d o negli argomenti extra). Scrive solo righe di log, Dire Wolf non trasmette nulla in più. '
+        'Solo half duplex; senza segnalazione la porta funziona come con "Spento".',
+        'С какого момента идут T1 и измеренное время ответа?\nВыкл.: с постановки в буфер передачи (как раньше).\n'
+        'Конец PTT от Dire Wolf: с конца передачи, как его сообщает Dire Wolf. Пока кадр ещё в TNC (например, '
+        'передаёт другая станция), T1 ждёт.\nДля этого Dire Wolf должен сообщать PTT (галочка или -d o в '
+        'дополнительных аргументах). Это пишет только строки журнала, Dire Wolf ничего не передаёт дополнительно. '
+        'Только полудуплекс; без сообщения порт работает как при «Выкл.».',
+        'З якого моменту йдуть T1 і виміряний час відповіді?\nВимк.: від постановки в буфер передавання (як '
+        'раніше).\nКінець PTT від Dire Wolf: від кінця передавання, як його повідомляє Dire Wolf. Поки кадр ще в TNC '
+        '(наприклад, передає інша станція), T1 чекає.\nДля цього Dire Wolf має повідомляти PTT (позначка або -d o в '
+        'додаткових аргументах). Це пише лише рядки журналу, Dire Wolf нічого не передає додатково. Лише '
+        'напівдуплекс; без повідомлення порт працює як при «Вимк.».',
+        '¿Desde cuándo corren T1 y el tiempo de respuesta medido?\nApagado: desde que la trama entra en el búfer de '
+        'envío (como antes).\nFin de PTT de Dire Wolf: desde el fin de la transmisión, tal como lo informa Dire Wolf. '
+        'Mientras una trama sigue en el TNC (p. ej. transmite otra estación), T1 espera.\nPara ello Dire Wolf debe '
+        'informar del PTT (casilla, o -d o en los argumentos extra). Solo escribe líneas de registro, Dire Wolf no '
+        'envía nada más. Solo semidúplex; sin aviso el puerto funciona como con «Apagado».'),
+    'dw_txc_hint_nolines': (
+        '"PTT-einde van Dire Wolf" werkt pas als Dire Wolf PTT meldt: vink "Dire Wolf meldt PTT (-d o)" aan.',
+        '« Fin PTT de Dire Wolf » ne fonctionne que si Dire Wolf signale le PTT : cochez « Dire Wolf signale le '
+        'PTT (-d o) ».',
+        '„Konec PTT z Dire Wolf“ funguje až tehdy, když Dire Wolf hlásí PTT: zaškrtněte „Dire Wolf hlásí PTT (-d o)“.',
+        '„Koniec PTT z Dire Wolf” działa dopiero, gdy Dire Wolf zgłasza PTT: zaznacz „Dire Wolf zgłasza PTT (-d o)”.',
+        '"Fim do PTT do Dire Wolf" só funciona quando o Dire Wolf informa o PTT: marque "Dire Wolf informa o PTT '
+        '(-d o)".',
+        '"Fine PTT da Dire Wolf" funziona solo se Dire Wolf segnala il PTT: spuntare "Dire Wolf segnala il PTT '
+        '(-d o)".',
+        '«Конец PTT от Dire Wolf» работает, только когда Dire Wolf сообщает PTT: поставьте галочку «Dire Wolf '
+        'сообщает PTT (-d o)».',
+        '«Кінець PTT від Dire Wolf» працює, лише коли Dire Wolf повідомляє PTT: позначте «Dire Wolf повідомляє PTT '
+        '(-d o)».',
+        '«Fin de PTT de Dire Wolf» solo funciona si Dire Wolf informa del PTT: marque «Dire Wolf informa del PTT '
+        '(-d o)».'),
+    'dw_txc_hint_duplex': (
+        'De poort draait KISS-volduplex: daar is geen TX-bevestiging, hij werkt als met "Uit".',
+        'Le port est en KISS duplex intégral : pas de confirmation TX, il fonctionne comme avec « Arrêt ».',
+        'Port běží v plném duplexu KISS: tam není potvrzení TX, pracuje jako s „Vypnuto“.',
+        'Port działa w pełnym dupleksie KISS: nie ma tam potwierdzenia TX, działa jak przy „Wył.”.',
+        'A porta está em full duplex KISS: aí não há confirmação TX, funciona como com "Desligado".',
+        'La porta è in full duplex KISS: lì non c\'è conferma TX, funziona come con "Spento".',
+        'Порт работает в полном дуплексе KISS: там нет подтверждения TX, он работает как при «Выкл.».',
+        'Порт працює в повному дуплексі KISS: там немає підтвердження TX, він працює як при «Вимк.».',
+        'El puerto funciona en dúplex completo KISS: ahí no hay confirmación TX, funciona como con «Apagado».'),
 }
 
 

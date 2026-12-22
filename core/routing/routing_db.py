@@ -98,6 +98,12 @@ class Peer:
         self.obscnt = 0              # THENETMOD: remaining life after the last UI broadcast (min)
         self.l3_activity = 0.0       # last L3 I-frame on the link (THENETMOD noatou / L4Timeout)
         self.demand_queue = []       # N- on demand: L3 frames until the link is up (TNN i3tolnk)
+        self.l3_enq = 0              # PoPT (NR-F1): L3 frames put into the link's L2 queue (l2_queue.py)
+        self.rtt_l2_mark = None      # PoPT (NR-F4): (V(R), V(A)) of the link at the last L2 progress
+        self.rtt_l2_progress = 0     # PoPT (NR-F4): tic10 of the last L2 progress during the L3RTT measurement
+        self.rtt_deferred = False    # PoPT (NR-F4): L3RTT overdue, reset held back while L2 makes progress
+        self.l2_track = None         # PoPT (NR-F5): ((link id, V(R), V(A)), tic10) of the last L2 sample
+        self.l2_progress = 0         # PoPT (NR-F5): tic10 of the last L2 progress seen by the L4
         self.connect_tries = 0
         self.next_connect = 0.0
         self.contime = 0.0

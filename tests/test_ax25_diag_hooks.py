@@ -136,7 +136,9 @@ class TestDiagHooks(unittest.TestCase):
         whys = {v['why'] for v in diag.of('resend')}
         if whys:
             self.assertIn('t1', whys)                               # repeats there come from T1
-        n2 = [v['n2'] for v in diag.of('t1_exp')]
+        # in the data phase; R41b: after N2 the link reset calls again (S2), its T1 counts from 1 again
+        n2 = [v['n2'] for v in diag.of('t1_exp') if v['state'] >= 5]
+        self.assertTrue(n2)
         self.assertEqual(n2, sorted(n2))
         self.assertEqual(diag.of('n2_fail')[-1]['parm_n2'], 3)
 

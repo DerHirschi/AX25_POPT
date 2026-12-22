@@ -1,6 +1,30 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
+  - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
+    war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
+  - Wartet ein Frame bei belegtem Kanal noch bei Dire Wolf, hält PoPT T1 an. Es fragt dann nicht mehr nach,
+    bevor das Frame überhaupt gesendet wurde. Gesendet wird dadurch nie etwas zusätzlich.
+  - Bleibt die Meldung dreimal hintereinander aus, arbeitet der Port bis zu seinem Neustart wie bisher.
+  - Ab Werk an nur für neu angelegte Ports und Instanzen: Eine neue Dire-Wolf-Instanz startet mit `-d o` (mehr
+    Zeilen im Dire-Wolf-Log), ein neuer Port hat die Sendebestätigung „ptt“. Gespeicherte Ports und Instanzen
+    bleiben, wie sie sind, auch ein gespeichertes „aus“.
+  - Einstellen: Einstellungen › Port › Reiter Dire Wolf, Zeile „TX-Bestätigung“ (Aus / PTT-Ende von Dire Wolf)
+    und Häkchen „Dire Wolf meldet PTT (-d o)“.
+  - Spec: doc/protokolle/TX_BESTAETIGUNG.md.
+- Online-Kompression im QSO: PoPT spricht SP (`//COMP`, wie WinGT, LinKT, MCuT) und TOP (`#HUF#`), je
+  Verbindung eines davon. Einschalten im Terminal mit COMP ON [SP|TOP], ausschalten mit COMP OFF, COMP allein
+  zeigt den Stand. Eine Gegenstation darf die Kompression einschalten (ab Werk erlaubt, in den FT-Einstellungen
+  und je Station in der UserDB änderbar), ausschalten darf sie immer. Ist es nicht erlaubt, schickt PoPT bei SP
+  ein //COMP 0 zurück, damit die Gegenstation wieder ausschaltet; so erscheinen keine gepackten Bytes im
+  Terminal. Eine Station ohne Kompression bekommt kein gepacktes Byte. Bei TOP wartet PoPT nach COMP ON auf die Antwort der Gegenstation, über einen Digi auch
+  minutenlang; so lange steht im Terminal und in der GUI „wartet“, und der Text wird zurückgehalten. COMP OFF
+  bricht das Warten ab. PoPT gibt nie von selbst auf: Eine schon eingeschaltete Gegenstation würde sonst
+  Klartext als gepackt lesen und falsche Daten zeigen.
+  Während Pipe, BBS-Forward oder Dateiübertragung schaltet eine Zeile im Text nichts. Jedes
+  Frame wird so weit gefüllt, wie es gepackt passt (bei PACLEN 128 etwa 40 % weniger Frames als ohne Füllen).
+  Mit echten Gegenstellen ist noch nichts getestet, nur mit Testvektoren und Funk-Simulation.
 - Netz-Inventur: APRS liefert jetzt mit. Stationen, die über Funk gehört wurden, kommen mit Port, Position,
   Wetter- oder I-Gate-Kennung und den benutzten Digis (Wege) in die Inventur. APRS-IS kommt nur hinein, wenn der
   APRS-IS-Filter das Gebiet begrenzt (Umkreis höchstens 1000 km, oder b/, p/, o/, s/, e/); ab Werk
@@ -168,6 +192,10 @@ Neu:
   Wege mit pauschal 10 Hops sind als „Hops unbekannt“ markiert, Abmeldungen als unerreichbar. Kacheln zählen die
   Fälle. PoPT löst daraus nichts aus. Die Daten liefert das NET/ROM-Routing; bis dahin bleibt der Reiter leer.
 - AX.25-Verbindung, ACHTUNG, Funkverhalten geändert:
+  - Trennwunsch bei noch unbestätigten I-Frames: PoPT sendet sie nicht mehr ohne Anlass gleich noch einmal. Bisher
+    hielt der Trennwunsch T1 an, und nach T2 gingen alle offenen I-Frames erneut hinaus, ohne REJ oder Nachfrage
+    (Funk-Simulation: dasselbe I-Frame 1,3 s nach dem ersten). Jetzt läuft T1 weiter, und nach seinem Ablauf
+    fragt PoPT wie sonst nach.
   - T1 hat jetzt auf jedem Porttyp eine Untergrenze, einstellbar je Port („T1 mindestens“, ab Werk 3000 ms, 500
     bis 30000; Anfangswert von T1 in AX.25 2.2). Bisher gab es sie nur auf AXIP (1,5 s). Auf schnellen
     KISS-Ports (hohe Baudrate, TXD 0) fiel T1 auf 0,15 s: PoPT wiederholte I-Frames und DISC alle 0,2 s, bevor
@@ -177,10 +205,43 @@ Neu:
     statt die I-Frames neu zu senden. Erneut gesendet wird erst nach der Antwort und nur, was dort als fehlend
     gemeldet wird. Bisher gingen beim ersten Ablauf alle offenen I-Frames neu hinaus, dann viermal eines, erst
     danach kam die Abfrage. Gegenstellen, die erst auf Abfrage bestätigen (z. B. eine WinBox im Mitschnitt),
-    beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte. REJ
-    und SREJ wirken wie bisher.
+    beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte.
+  - Antwortet die Gegenstation während der Nachfragen überhaupt nicht mehr, gibt PoPT nach N2 Nachfragen auf
+    (DISC und Meldung „Link to … lost“) statt den Link mit weiteren N2 SABM neu aufzubauen. Den Neuaufbau gibt
+    es nur noch, wenn die Gegenstation lebt, aber nicht mit F antwortet. Ein Ausfall wird so doppelt so schnell
+    erkannt.
+  - T1 wächst bei wiederholten Nachfragen höchstens bis „T1 höchstens“ (neu je Port, ab Werk 30000 ms, 5000
+    bis 300000), nie unter die gemessene Antwortzeit der Verbindung. Bisher wuchs T1 ohne Grenze (über einen
+    1200-Bd-Digi über eine Minute zwischen zwei Nachfragen). Mit N2 20 gibt PoPT eine stumme Gegenstation über
+    einen 1200-Bd-Digi nach etwa 9 statt 19 bis 38 Minuten auf.
+  - Bestätigt eine verspätete Quittung I-Frames, die PoPT noch gar nicht gesendet hat, wird sie verworfen.
+    Bekannte Grenze: Kommt eine Quittung später als ein ganzer Umlauf der Folgenummern (8 Frames), ist sie mit
+    Modulo 8 nicht als alt zu erkennen. Im Störungstest (15 % doppelte, bis 12 Takte verzögerte Frames) liefern
+    so 1 von 600 Fällen falsche Daten (R41: 2). Modulo 128 (SABME) beseitigt das praktisch.
+  - Managed-Digi: Die Weiterverbindung versucht höchstens halb so viele SABM wie N2 (mindestens 3). So gibt der
+    Digi vor dem Anrufer auf, und dessen DM erreicht den Anrufer wieder. Mit dem neuen „T1 höchstens“ hätte
+    sonst der Anrufer zuerst aufgegeben.
+  - Bestätigt ein RR nur einen Teil der offenen I-Frames, wartet PoPT für den Rest auf T1 und fragt dann nach.
+    Bisher sandte PoPT den Rest sofort noch einmal (im TestBBS-Mitschnitt 67 ms nach dem RR).
+  - REJ: PoPT sendet alle offenen I-Frames ab der gemeldeten Nummer neu (AX.25 2.0/2.2), nicht mehr nur eines.
+    Ein verlorenes Frame im Fenster kostet so weniger Zeit (Simulation: 184 statt 222 Takte).
+  - Meldet die Gegenstelle „nicht bereit“ (RNR), fragt PoPT nach T1 nach, ob sie wieder bereit ist. Bisher
+    wartete PoPT auf T3 (180 s), wenn ihr RR verloren ging.
+  - Ein unerwartetes UA während der Verbindung (z. B. eine AXIP-Kopie) ignoriert PoPT jetzt (AX.25 2.2). Bisher
+    baute PoPT die Verbindung neu auf, und eine zweite Kopie löschte dabei den Sendepuffer.
+  - Bleibt die Abfrage N2-mal ohne Antwort, setzt PoPT den Link zurück und behält dabei alle noch nicht
+    bestätigten und noch nicht gesendeten Daten. Bisher gingen sie beim Neuaufbau verloren.
+  - Rufen sich beide Stationen gleichzeitig an (SABM kreuzen sich), antwortet PoPT jetzt mit UA.
   - Laufen T1 und T3 im selben Augenblick ab, geht nur noch eine Abfrage hinaus, nicht zwei.
   - UA trägt jetzt F = P des beantworteten SABM/SABME/DISC (AX.25 2.2). Bisher immer F = 1.
+  - Wer anruft, sendet seine ersten Daten jetzt gleich nach dem UA (AX.25 2.2). Bisher wartete PoPT dafür das T1
+    des SABM ab, außer bei Routing-Links: an 1200 Bd direkt etwa 7 s, über einen Digi bis 15 s Leerlauf nach dem
+    UA (Messung mit Dire Wolf 22.12.). Die angerufene Seite sendete schon immer sofort.
+  - T1 bekommt einen zufälligen Zuschlag, einstellbar je Port („T1 Zufallszuschlag“, ab Werk 30 %, 0 = aus, bis
+    50 %). Zwei Stationen, die sich nicht hören und über denselben Digi arbeiten, blieben sonst im Gleichschritt:
+    Beide antworteten auf dieselbe Wiederholung des Digis und stießen dort zusammen, auch mit ihren Abfragen. In der
+    Simulation hingen so 21 von 32 Läufen; mit 30 % kommen alle durch. Auf freiem Kanal läuft T1 nicht ab, der
+    Zuschlag kostet also nur nach einem Verlust Zeit (im Mittel 15 % eines T1).
   - Portgruppen: Belegt eine Station den Kanal lange, wartet PoPT weiterhin auf das Echo der eigenen Frames.
     Bisher war die Verschiebung des Sendefensters nach 30 s Fremdträger aufgebraucht. Echos späterer Frames
     kamen dann nach dem Fenster an und gingen als neue Frames in die Verbindung.
@@ -388,6 +449,36 @@ Neu:
   einer Node als Farbwechsel in ihrer Gruppe auf. Alternativwege zeigt das Schema nur für ein gewähltes Ziel;
   ein gewählter Link zeigt statt eines Fächers „+n Alternativen“. Beim Zoomen stehen Namen nur, wo sie frei
   sind. Farben, Marken, Filter und Bedienung bleiben.
+- Routing: Kommen noch Daten für eine Verbindung über das Netz (Circuit), die PoPT schon beendet hat, geht das
+  Trennsignal (DISREQ) jetzt an die richtige Verbindung der Gegenstelle, die damit sofort endet. Vorher war es
+  wie bei TheNetNode falsch adressiert; die Gegenstelle blieb offen, bis ihre Wiederholungen aufgaben oder bis zu
+  einer Stunde. Für unbekannte Verbindungen sendet PoPT kein Trennsignal mehr.
+- Routing: Verbindungen über das Netz (Circuits) laufen jetzt auch über langsame Funk-Links (1200 Bd) stabil.
+  Vorher gab ein Circuit sein ganzes Fenster auf einmal an den Link und wiederholte Rahmen, die dort noch auf
+  das Senden warteten; nach drei Versuchen brach er ab, schon auf ungestörtem Kanal (größere Texte, Forward,
+  Dateien). Jetzt gibt er nur so viele Rahmen an den Link, wie dessen Warteschlange fassen soll (neuer Parameter
+  „L4: max. Rahmen in L2-Warteschlange“, ab Werk 4, 0 = aus), und wiederholt nie einen Rahmen, der noch wartet.
+  Neuer Parameter „L4: Start-SRTT“ (ab Werk 1000 wie bisher) für die Laufzeit, mit der ein neuer Circuit
+  rechnet.
+- Routing: Ein Verbindungswunsch über das Netz von einem Knoten, zu dem PoPT noch keinen Weg zurück kennt,
+  wird jetzt wie bei TheNetNode verworfen. Vorher nahm PoPT ihn an, legte eine Sitzung an und antwortete ins
+  Leere; der Anrufer hing, bis er aufgab. Jetzt wiederholt der Anrufer seinen Wunsch und kommt durch, sobald
+  der Weg zurück bekannt ist. Zähler l3_unreachable_source, DEBUG-Hinweis im Log höchstens einmal pro Minute und Knoten.
+- Routing: Ein langsamer, aber funktionierender Link zu einem Nachbarknoten wird nicht mehr zurückgesetzt, nur
+  weil die Laufzeitmessung (L3RTT) nach 180 s noch keine Antwort hat. Bei wenigen Bytes pro Sekunde wartet die
+  Antwort hinter den Nutzdaten; vorher trennte PoPT den Link wie TheNetNode, und alle Verbindungen darauf
+  brachen ab. Jetzt setzt PoPT den Link nur zurück, wenn auf ihm 180 s lang nichts mehr bestätigt oder empfangen
+  wurde, spätestens nach 30 Minuten. Eine verspätete Antwort zählt und zeigt den Link als langsam. Im Log steht
+  dann einmal „link reset deferred“.
+- Routing: Verbindungen über das Netz (Circuits) brechen auf sehr langsamen Links nicht mehr ab, nur weil ihre
+  Daten lange im Sendefenster der Funkverbindung (L2) stecken. Vorher wiederholte PoPT einen Rahmen wie
+  TheNetNode nach seiner Wartezeit, obwohl die Funkverbindung ihn noch zustellte, und gab nach drei Versuchen
+  auf. Jetzt wartet der Rahmen, solange auf der Funkverbindung in den letzten 2 Minuten etwas bestätigt oder
+  empfangen wurde, höchstens so lange wie „L4: höchste Wartezeit in der L2-Warteschlange“ (ab Werk 600 s).
+- Routing: Auf sehr langsamen Links stauen sich die Quittungen einer Verbindung über das Netz nicht mehr. Bisher
+  reihte PoPT wie TheNetNode für jede Wiederholung der Gegenseite eine eigene Quittung ein; die stauten sich
+  minutenlang vor den neueren, und die Gegenseite brach die Verbindung ab, obwohl alles angekommen war. Jetzt
+  bleibt eine gleiche Quittung weg, solange die vorige noch in der Warteschlange wartet.
 - Routing: Trennt eine Verbindung über das Netz (Circuit) direkt nach dem letzten Text, geht dieser Text
   jetzt noch hinaus. Vorher ging er verloren, z. B. das „FQ“ einer BBS am Ende eines Forwards oder der
   Abschiedstext eines Nutzers; die Gegenstelle sah nur das Trennen. Kann der Circuit den Text 60 s lang
@@ -1613,6 +1704,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
+- Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
+  bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
 - Connect-Dialog: Steht derselbe Digi zweimal im Pfad (z. B. „MD9DIG,MD9DIG“), sagt der Dialog das jetzt klar und
   bleibt offen, damit man den Pfad korrigieren kann. Ein solcher Pfad schickt jeden Rahmen doppelt über denselben
   Digi; der Kern lehnt ihn ab R41 ab. Bisher kam dafür „Busy. No free SSID available.“
@@ -1628,6 +1722,18 @@ Fixes:
   Zeilen Inhalt.
 - DAMA-Fenster: Der DAMA-Master aus der MH-Liste wurde nie erkannt (falscher Aufruf der MH-Liste des Kerns,
   der Fehler wurde verschluckt).
+- DIDADIT über Funk: Eine Übertragung brach nach dem ersten Block ab, wenn ein Block länger brauchte als das
+  Zeitlimit (ab Werk 120 s, z. B. 2048 Bytes auf 1200 Bd mit langsamer Gegenstation). Der Empfänger wartet jetzt,
+  solange der laufende Datenblock wächst; bloßer Text zählt weiterhin nicht. Ein wiederholtes START des Empfängers
+  verwirft der Sender, statt mit Fehler 100 abzubrechen.
+- YAPP über einen Digi: Der Empfänger brach nach dem Zeitlimit (Tc, ab Werk 120 s) ab, obwohl der Link noch
+  arbeitete und nur Wiederholungen nicht durchkamen; eine Teildatei blieb liegen. Solange die Gegenstation auf dem
+  Link noch Rahmen schickt oder eigene Rahmen unbestätigt sind, läuft Tc jetzt nicht, höchstens dreimal Tc lang
+  ohne YAPP-Daten. Der Abbruchgrund steht im Ergebnis der Übertragung.
+- DIDADIT über einen Digi: Derselbe Abbruch wie bei YAPP traf auch DIDADIT. Mitten in einem Block brach der
+  Empfänger nach dem Zeitlimit ab, die Datei blieb halb liegen (im Langlauf 4 von 36 Läufen bei 4096 von 6000
+  Bytes). Auch hier läuft das Zeitlimit jetzt nicht, solange die Gegenstation auf dem Link noch Rahmen schickt
+  oder eigene Rahmen unbestätigt sind. Das gilt höchstens dreimal so lange wie das Zeitlimit ohne DIDADIT-Daten.
 - Pipe-Werkzeug: Der Kern kennt das alte Pipe-Werkzeug (AX25Pipe, port.pipes) nicht mehr; alle Pipes laufen über
   den PipeManager mit seinen Grenzen. Gespeicherte Pipes alter Versionen startet der PipeManager wie bisher.
   Die alten Methodennamen pipeTool_task, pipeTool_init_by_port, close_pipes_by_port, close_all_pipes und

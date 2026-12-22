@@ -1,0 +1,197 @@
+"""
+TX confirmation, port part (R41, stage 1 'ptt'; spec doc/protokolle/TX_BESTAETIGUNG.md §3/§4/§5a).
+
+A KISS port linked to a managed Dire Wolf (parm_ext_instance) that writes its PTT lines ('-d o',
+core.ext_process.tx_confirm.has_tx_lines) tells the tracker every frame it writes: a new frame_id per write
+(a repeated frame gets a new one). The port keeps frame_id -> link. The port thread hands the tracker's
+results to the link:
+
+    conn.on_frame_transmitted(frame_id, t_end, source)
+
+    source 'ptt':  t_end = end of the transmission, time.time() base (the AX.25 timers use time.time();
+                   the tracker measures time.monotonic(), converted once here)
+    source 'none': t_end None - no confirmation (time limit, no clean match, tracker off, port restart):
+                   the link keeps today's behaviour (T1 from handing over)
+
+A link without on_frame_transmitted (before DEV-AX25 built it) gets nothing, without an error. The frame_id is
+set as frame.tx_frame_id before the write, so the link can tell which of its frames it was: an id means exactly
+one call will come for it ('ptt' or 'none'); None means none will come (today's behaviour for that frame).
+
+Only when parm_tx_confirm == 'ptt' (default 'off'), half duplex (parm_kiss_F_Duplex off) and the instance writes
+the PTT lines. Only the frames of the port's own KISS channel (a multi channel slave writes through its master:
+no confirmation for it in stage 1). Never blocks, never sends anything extra. No Tk (Python >= 3.8).
+"""
+import itertools
+import time
+from typing import Optional
+
+from cfg.logger_config import logger
+
+TX_CONFIRM_OFF = 'off'
+TX_CONFIRM_PTT = 'ptt'
+TX_CONFIRM_MAX_MAP = 512        # frame_id -> link entries kept at most (the tracker holds 256 at most)
+
+
+class TxConfirmPortMixin:
+    """ for KissTCP / KISSSerial. _txc_start() after a successful init(), _txc_note() per written frame,
+        _txc_deliver() once per port loop round (port thread), _txc_stop() when the port closes """
+    _txc = None             # TxConfirm of this port, None = no confirmation
+    _txc_detach = None
+    _txc_ids = None
+    _txc_map = None
+
+    # ------------------------------------------------------------------ set up
+    def _txc_wanted(self) -> str:
+        """ '' if the port should confirm, else why not (DEBUG) """
+        cfg = getattr(self, '_port_cfg', None) or {}
+        mode = str(cfg.get('parm_tx_confirm', TX_CONFIRM_OFF) or TX_CONFIRM_OFF).strip().lower()
+        if mode != TX_CONFIRM_PTT:
+            return f"parm_tx_confirm={mode}"
+        if not cfg.get('parm_ext_instance', ''):
+            return 'no managed instance'
+        if cfg.get('parm_kiss_F_Duplex', 0):
+            return 'full duplex'
+        if self.is_multi_ch_slave():
+            return 'multi channel slave'
+        return ''
+
+    def _txc_start(self):
+        """ port thread, init() done: a restart starts the tracker again; the frames written before it get
+            'none' (their bytes may never have reached Dire Wolf) """
+        if self._txc is not None:
+            self._txc.reset()
+            self._txc_flush_none()
+            return
+        why = self._txc_wanted()
+        if why:
+            logger.debug(f"Port {self.port_id}: no TX confirmation ({why})")
+            return
+        name = self._port_cfg.get('parm_ext_instance', '')
+        try:
+            from core.ext_process.tx_confirm import TxConfirm, attach, has_tx_lines
+            get = getattr(self._popt_handler, 'get_ext_process', None)
+            manager = get() if callable(get) else None
+            inst = manager.get_instance(name) if manager is not None else None
+            if inst is None:
+                logger.info(f"Port {self.port_id}: no TX confirmation (instance '{name}' not found)")
+                return
+            if not has_tx_lines(getattr(inst.spec, 'argv', None)):
+                # DEBUG (R42): 'ptt' is the default, every Dire Wolf started without -d o would log this
+                logger.debug(f"Port {self.port_id}: no TX confirmation (instance '{name}' writes no PTT lines, "
+                            f"switch tx_confirm of the instance on)")
+                return
+            tracker = TxConfirm(channel=int(self._port_cfg.get('parm_kiss_channel', 0) or 0),
+                                name=f"port {self.port_id}")
+            self._txc_ids = itertools.count(1)
+            self._txc_map = {}
+            self._txc_detach = attach(manager, name, tracker)
+            self._txc = tracker
+        except Exception as ex:
+            logger.warning(f"Port {self.port_id}: TX confirmation not started: {ex!r}")
+            self._txc = None
+            return
+        logger.info(f"Port {self.port_id}: TX confirmation on (PTT lines of instance '{name}')")
+
+    def _txc_stop(self):
+        """ port closes: detach from the instance's log; the waiting frames get 'none' """
+        detach, self._txc_detach = self._txc_detach, None
+        if detach is not None:
+            try:
+                detach()
+            except Exception as ex:
+                logger.debug(f"Port {self.port_id}: TX confirmation detach: {ex!r}")
+        if self._txc is not None:
+            self._txc_flush_none()
+            self._txc = None
+
+    def close_device(self):
+        self._txc_stop()
+        super().close_device()
+
+    # ------------------------------------------------------------------ frames
+    def _txc_note(self, frame, tnc_channel) -> None:
+        """ port thread, right before the frame's bytes are written: give it a frame_id and tell the tracker.
+            Frames of another KISS channel (multi channel slaves through this master) are not confirmed """
+        tracker = self._txc
+        if tracker is None:
+            return
+        try:
+            setattr(frame, 'tx_frame_id', None)     # a repeated frame object: no id of its last write
+            if int(tnc_channel) != tracker.channel:
+                return
+            conn = getattr(frame, 'tx_conn', None)
+            if conn is not None and len(self._txc_map) >= TX_CONFIRM_MAX_MAP:
+                return
+            frame_id = next(self._txc_ids)
+            modulo = 128 if int(getattr(conn, 'modulo', 8) or 8) == 128 else 8
+            raw = bytes(getattr(frame, 'data_bytes', b'') or b'')
+            if not tracker.expect(frame_id, raw, self._txc_airtime(frame), modulo):
+                return
+            setattr(frame, 'tx_frame_id', frame_id)
+            if conn is not None:
+                self._txc_map[frame_id] = conn
+        except Exception as ex:
+            logger.debug(f"Port {self.port_id}: TX confirmation note: {ex!r}")
+
+    def _txc_airtime(self, frame) -> float:
+        airtime = getattr(self, '_group_airtime', None)
+        try:
+            return float(airtime(frame)) if callable(airtime) else 0.0
+        except Exception:
+            return 0.0      # no estimate: the tracker's base time limit still applies
+
+    # ------------------------------------------------------------------ results
+    def is_frame_pending(self, frame_id) -> Optional[bool]:
+        """ R41 §7a (spec section 4a and section 5 rule 6, PLAN-PROTOKOLL>TNC-3): does this frame still wait
+            at the TNC? Asked by the link when T1 runs out, for its T1 anchor (pull). Port thread, stored state
+            only, nothing is sent. The answer is the tracker's is_waiting() (DEV-Direwolf):
+            True:  written, no '[kL]' line yet - still at the TNC
+            False: on the air, end not yet confirmed
+            None:  not known - confirmed, 'none', never expected, tracker off, no tracker, no id, error
+            Only True holds T1; False and None mean today's behaviour. """
+        tracker = self._txc
+        if tracker is None or frame_id is None:
+            return None
+        is_waiting = getattr(tracker, 'is_waiting', None)
+        if not callable(is_waiting):
+            return None
+        try:
+            return is_waiting(frame_id)
+        except Exception as ex:
+            logger.debug(f"Port {self.port_id}: TX confirmation is_frame_pending: {ex!r}")
+            return None
+
+    def _txc_deliver(self):
+        """ port thread (port loop round): the tracker's results to the links """
+        tracker = self._txc
+        if tracker is None:
+            return
+        try:
+            confirms = tracker.pop_confirms()
+        except Exception as ex:
+            logger.warning(f"Port {self.port_id}: TX confirmation: {ex!r}")
+            return
+        if not confirms:
+            return
+        offset = time.time() - time.monotonic()
+        for item in confirms:
+            conn = self._txc_map.pop(item.frame_id, None)
+            if conn is None:
+                continue            # UI, digi, RX echo: no link waits for it
+            t_end = None if item.t_end is None else item.t_end + offset
+            self._txc_call(conn, item.frame_id, t_end, item.source)
+
+    def _txc_flush_none(self):
+        """ every link frame still waiting gets 'none' (restart, close): no link waits for ever """
+        mapped, self._txc_map = self._txc_map or {}, {}
+        for frame_id, conn in mapped.items():
+            self._txc_call(conn, frame_id, None, 'none')
+
+    def _txc_call(self, conn, frame_id, t_end, source):
+        handler = getattr(conn, 'on_frame_transmitted', None)
+        if not callable(handler):
+            return
+        try:
+            handler(frame_id, t_end, source)
+        except Exception as ex:
+            logger.error(f"Port {self.port_id}: on_frame_transmitted failed: {ex!r}", exc_info=True)

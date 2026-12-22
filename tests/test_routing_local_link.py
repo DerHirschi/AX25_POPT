@@ -3,6 +3,7 @@ Local interlink (user decision N18, 2026-12-19): a user in the CLI of one PoPT s
 to another PoPT station of this host (node 'BBS', BBS 'NODE') without L3/L4 and without any
 frame on a port. At most 3 local hops, no station twice; '*** Reconnected to' on the way back.
 """
+import logging
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -299,6 +300,9 @@ class TestLocalLink(unittest.TestCase):
         eng.popt = self.popt
         up1, _ = self.connect('BBS')
         up1.is_disco = mock.Mock(side_effect=RuntimeError('broken'))
+        disabled = logging.root.manager.disable     # logging on, whatever an earlier test left behind
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, disabled)
         cir = eng.l4.circuits[3]
         cir.state, cir.l3node, cir.user_call = CONNECTED, 'MD6FAR', 'MD9ABC'
         with self.assertLogs(level='ERROR') as logs:

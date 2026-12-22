@@ -55,7 +55,7 @@ class TNC2EMUPort(AX25Port):
         self.bridge = None
         self._virtual_rx = []
         self.bridge_dropped = 0         # client frames not sent (PoPT call as sender, X 0, no TX path)
-        self._port_thread = None
+        self._port_thread_ident = None
         self._torn_down = False
         self._local = None              # LocalTransport in use (port thread)
         self._local_req = None          # LocalTransport the window wants (GUI thread sets it)
@@ -124,7 +124,7 @@ class TNC2EMUPort(AX25Port):
         """ Port manager (any thread) and again the port thread after its loop ended (as the Telnet port):
         the session is torn down in the port thread only, or here if the loop never ran. """
         self._loop_is_running = False
-        if self._port_thread not in (None, threading.get_ident()):
+        if self._port_thread_ident not in (None, threading.get_ident()):
             return
         self._teardown()
 
@@ -307,8 +307,8 @@ class TNC2EMUPort(AX25Port):
 
     # ------------------------------------------------------------------ port thread
     def _rx(self):
-        if self._port_thread is None:
-            self._port_thread = threading.get_ident()
+        if self._port_thread_ident is None:
+            self._port_thread_ident = threading.get_ident()
         if self.transport is None or self.session is None:
             time.sleep(POLL_SEC)
             return None

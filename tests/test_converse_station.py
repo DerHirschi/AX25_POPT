@@ -110,10 +110,25 @@ class TestConverseStation(unittest.TestCase):
         self.assertEqual(s.lc.engine.user_count(), 0)
 
     def test_user_disconnects_in_the_converse(self):
+        """ A clean DISC from A. A must have our UA first: the user is in as soon as D took the SABM,
+        and a disconnect while A still waits for the UA ends A without a DISC (then D only learns it
+        from the link failure, see test_user_vanishes_without_a_word) """
         s = self.open()
-        self.assertTrue(s.run_until(lambda: s.lc.engine.user_count() == 1, max_s=60))
+        self.assertTrue(s.run_until(lambda: s.sim.a_up() and s.lc.engine.user_count() == 1, max_s=60))
         s.sim.a.conn_disco()
         self._clean_end(s)
+        self.assertEqual(s.lc.engine.user_count(), 0)
+
+    def test_user_vanishes_without_a_word(self):
+        """ A is gone without a DISC (switched off): D polls N2 times, then resets the link with
+        SABM N2 times (R41b, keeps the data), then ends; the converse user is logged out with it """
+        s = self.open()
+        self.assertTrue(s.run_until(lambda: s.sim.a_up() and s.lc.engine.user_count() == 1, max_s=60))
+        s.sim.a.closed = True                           # no frame from A any more, none taken
+        self.assertTrue(s.run_until(lambda: not s.sim.d_conns(), max_s=1800),
+                        f'left on D: {[(c.uid, c.l3_state_id) for c in s.sim.d_conns()]}')
+        self.assertEqual(s.sim.manager.get_all_connections(), {})
+        self.assertEqual(s.sim.errors.lines, [])
         self.assertEqual(s.lc.engine.user_count(), 0)
 
     def test_host_partner_gets_a_host_link(self):

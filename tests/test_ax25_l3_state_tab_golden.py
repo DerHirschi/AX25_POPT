@@ -55,6 +55,7 @@ class RecordingConn:
         self.tx_buf_unACK = {0: 'frame'} if unack else {}
         self.is_tx_buff_empty = tx_empty
         self.l2_end_reason = ''
+        self.rx_frame_count = 0     # like AX25Conn (FT-F2): frames of the peer; R42 c1 notes it at a recovery
         self.to_call_str = 'MD1ABC'
         self.app_bind = None        # like AX25Conn without an app binding (TNC2 emulator)
         self._own_link_reset = False    # like AX25Conn: no own link reset after FRMR running (21.12.)
@@ -82,6 +83,10 @@ class RecordingConn:
     def process_I_frame(self):
         self.calls.append(['process_I_frame'])
         return self._i_ok
+
+    def t1_hold(self):
+        """ like AX25Conn without a frame waiting at the TNC (TX confirmation rule 6, R42): T1 is not held """
+        return False
 
     def xid_setup_answer_due(self):
         """ B5 throttle (SOLL 1): due, so that the snapshot shows the answer itself """
@@ -178,6 +183,16 @@ class TestStateTabGolden(unittest.TestCase):
     def test_snapshot_pins_known_findings(self):
         """ Spot checks, so that a regenerated snapshot cannot hide these silently """
         snap = build_snapshot()
+        # R41b (AX.25 2.2): unexpected UA in the data phase ignored (AX-D3); SABM collision answered with UA (AX-S1);
+        # an RR stops T1 only with nothing open (AX-D2); REJ repeats from N(R) (AX-S4); the busy peer is polled
+        # (AX-S2); N2 polls end in a link reset that keeps the data
+        for st in ('06', '07', '08', '12', '16'):
+            self.assertEqual(snap[f'S{st} a rx UA pf=1 cmd=0'], '-')
+        self.assertTrue(snap['S02 a rx SABM pf=1 cmd=1'].startswith('send_UA(True) '), snap['S02 a rx SABM pf=1 cmd=1'])
+        self.assertNotIn('set_T1(stop=True)', snap['S05 a rx RR pf=0 cmd=0'])
+        self.assertEqual(snap['S05 a rx REJ pf=0 cmd=0'], 'delUNACK resend_unACK_buf')
+        self.assertEqual(snap['S09 a cron t1'], 'send_RR(cmd_bit=True,pf_bit=True) set_T1 ->12 n2=1')
+        self.assertTrue(snap['S07 a cron n2_fail'].startswith('link_reset_own('), snap['S07 a cron n2_fail'])
         # L4: TEST is unknown to the table: no reaction at all (one WARNING)
         self.assertEqual(snap['S05 a rx TEST pf=1 cmd=1'], '-')
         # P4c: SREJ on a link repeats the one frame N(R) (P/F = 1 also acknowledges), before the link: ignored

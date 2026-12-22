@@ -102,9 +102,14 @@ class TestXidFrmrFromTnn(_Base):
                                           max_ticks=30000))
             self.assertEqual(bytes(sim.b.rx_data), data)
             mon = sim.chan.mon('A')
-            self.assertEqual(mon[:3], ['SABME+', 'XID+', 'SABME+'])          # reset right after the FRMR
+            # one reset after the FRMR; R41c: the first I frames may go before the FRMR comes in (no T1 left from
+            # the SABME), they go again after the reset
+            self.assertEqual(mon[:2], ['SABME+', 'XID+'])
+            self.assertEqual(mon.count('SABME+'), 2)
             self.assertNotIn('DISC+', mon)
-            self.assertEqual((sim.a.l3_state_id, sim.a.modulo, tnn.frmr_sent), (5, 128, 1))
+            # R41c: the TNN answers every I frame that came before our reset with FRMR again (its frame reject state)
+            self.assertEqual((sim.a.l3_state_id, sim.a.modulo), (5, 128))
+            self.assertGreaterEqual(tnn.frmr_sent, 1)
             self.assertTrue(xid_refused('MD2BBB', sim.clock.time()))
             warnings = [w for w in self.warnings if 'FRMR' in w]
             self.assertEqual(len(warnings), 1)

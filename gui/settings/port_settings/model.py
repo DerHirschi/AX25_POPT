@@ -8,7 +8,7 @@ valid input, but errors as a list instead of an exception or silent clamping), n
 and the telnet parts (groups, link ports, bind hint, session and access log rows).
 
 A "form" is a plain dict of what the widgets hold (strings and bools):
-    name, choice, param1, param2, txd, baud, t1_min, t2, t2_auto, t3, n2, paclen, maxframe, maxframe_auto,
+    name, choice, param1, param2, txd, baud, t1_min, t1_max, t1_jitter, t2, t2_auto, t3, n2, paclen, maxframe, maxframe_auto,
     dtr, rts, xonxoff, mcast, stations (list of checked calls), station_list (False: dual port
     secondary, the old GUI saved no stations there), telnet (dict, see telnet_form())
 """
@@ -193,7 +193,9 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         param2='' if param2 is None else param2,
         txd=str(cfg.get('parm_TXD', 400)),
         baud=baud,
-        t1_min=str(cfg.get(T1_MIN_KEY, t1_min_default())),
+        t1_min=str(cfg.get(T1_MIN_KEY, t1_default('t1_min'))),
+        t1_max=str(cfg.get(T1_KEYS['t1_max'], t1_default('t1_max'))),
+        t1_jitter=str(cfg.get(T1_KEYS['t1_jitter'], t1_default('t1_jitter'))),
         t2=str(cfg.get('parm_T2', 1700)),
         t2_auto=bool(cfg.get('parm_T2_auto', True)),
         t3=str(cfg.get('parm_T3', 180)),
@@ -209,7 +211,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         station_list=bool(station_list),
         telnet=telnet_form(cfg.get('parm_telnet', {})),
         mesh=mesh_model.mesh_form_of(cfg),
-        direwolf=direwolf_model.dw_form_of(cfg),
+        direwolf=dict(direwolf_model.dw_form_of(cfg), port_tx_confirm=tx_confirm_of(cfg)),
         agw=agw_model.form_of(cfg),
         device=device_model.form_of(cfg),
         protocol=protocol_model.form_of(cfg),
@@ -218,37 +220,85 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
     )
 
 
-# ------------------------------------------------------------------ T1 at least (R41, DEV-AX25, B-0465)
+# ------------------------------------------------------------------ T1 limits (R41 B-0465, R42 B-0475, AX-HT1)
 T1_MIN_KEY = 'parm_T1_min'
+# form field -> port key; factory value from default_config, range from PORT_LIMITS, label/help/unit from the schema
+T1_FIELDS = (('t1_min', T1_MIN_KEY), ('t1_max', 'parm_T1_max'), ('t1_jitter', 'parm_T1_jitter'))
+T1_KEYS = dict(T1_FIELDS)
+
+
+def t1_default(field: str = 't1_min') -> int:
+    from cfg.default_config import getNew_port_cfg
+    return int(getNew_port_cfg()[T1_KEYS[field]])
+
+
+def t1_range(field: str = 't1_min') -> tuple:
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    return tuple(PORT_LIMITS[T1_KEYS[field]])
+
+
+def t1_texts(field: str, lang: int) -> dict:
+    """ label, help and unit of a T1 field from the config schema (cfg/schema/ax25.py), DE for index 0, else EN """
+    from cfg import cfg_schema
+    entry = cfg_schema.find('port_cfgs.0.' + T1_KEYS[field])
+    return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang),
+                unit=entry.get('unit') or '')
 
 
 def t1_min_default() -> int:
-    from cfg.default_config import getNew_port_cfg
-    return int(getNew_port_cfg()[T1_MIN_KEY])
+    return t1_default('t1_min')
 
 
 def t1_min_range() -> tuple:
-    from ax25.ax25_ports.port_limits import PORT_LIMITS
-    return tuple(PORT_LIMITS[T1_MIN_KEY])
+    return t1_range('t1_min')
 
 
 def t1_min_texts(lang: int) -> dict:
-    """ label and help of 'T1 at least' from the config schema (cfg/schema/ax25.py), DE for index 0, else EN """
-    from cfg import cfg_schema
-    entry = cfg_schema.find('port_cfgs.0.' + T1_MIN_KEY)
-    return dict(label=_schema_text(entry['label'], lang), help=_schema_text(entry['help'], lang))
+    return t1_texts('t1_min', lang)
 
 
-def _collect_t1_min(cfg: dict, form: dict, new: dict, errors: list):
+def _collect_t1(cfg: dict, form: dict, new: dict, errors: list):
     """ an old port without the key and the factory value in the field: nothing is written (no restart) """
-    value = _int(form.get('t1_min'))
-    low, high = t1_min_range()
-    if value is None:
-        errors.append(('t1_min', 'tn_err_number', ()))
-    elif not low <= value <= high:
-        errors.append(('t1_min', 'tn_err_range', (low, high)))
-    elif T1_MIN_KEY in cfg or value != t1_min_default():
-        new[T1_MIN_KEY] = value
+    for field, key in T1_FIELDS:
+        value = _int(form.get(field))
+        low, high = t1_range(field)
+        if value is None:
+            errors.append((field, 'tn_err_number', ()))
+        elif not low <= value <= high:
+            errors.append((field, 'tn_err_range', (low, high)))
+        elif key in cfg or value != t1_default(field):
+            new[key] = value
+
+
+# ------------------------------------------------------------------ TX confirmation (R42 B-0141)
+# doc/protokolle/TX_BESTAETIGUNG.md §6: port key parm_tx_confirm; works only on a port with a managed Dire Wolf
+# (parm_ext_instance) that writes its PTT lines (instance switch tx_confirm, '-d o'). 'queue_calc' (stage 2) is
+# not offered; a stored value is kept and shown.
+TX_CONFIRM_KEY = 'parm_tx_confirm'
+TX_CONFIRM_OFF = 'off'
+TX_CONFIRM_PTT = 'ptt'
+TX_CONFIRM_CHOICES = (TX_CONFIRM_OFF, TX_CONFIRM_PTT)
+
+
+def tx_confirm_of(cfg: dict) -> str:
+    """ the value the port runs with: a missing key counts as 'off' (as the port does, tx_confirm_port) """
+    value = str((cfg or {}).get(TX_CONFIRM_KEY, TX_CONFIRM_OFF) or TX_CONFIRM_OFF).strip().lower()
+    return value
+
+
+def tx_confirm_choices(cfg: dict) -> tuple:
+    """ the values of the selection; a stored value the GUI does not offer (e.g. 'queue_calc') stays selectable """
+    value = tx_confirm_of(cfg)
+    return TX_CONFIRM_CHOICES if value in TX_CONFIRM_CHOICES else TX_CONFIRM_CHOICES + (value,)
+
+
+def _collect_tx_confirm(cfg: dict, form: dict, new: dict):
+    """ only the Dire Wolf form carries it; an old port without the key stays without it while 'off' """
+    value = str((form.get('direwolf') or {}).get('port_tx_confirm', '') or '').strip().lower()
+    if value not in tx_confirm_choices(cfg):
+        return
+    if TX_CONFIRM_KEY in cfg or value != TX_CONFIRM_OFF:
+        new[TX_CONFIRM_KEY] = value
 
 
 # ------------------------------------------------------------------ port kind (PRIO 43, statistics only)
@@ -369,7 +419,7 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
             errors.append((field, 'tn_err_number', ()))
         else:
             new[key] = value
-    _collect_t1_min(cfg, form, new, errors)
+    _collect_t1(cfg, form, new, errors)
     new['parm_T2_auto'] = bool(form.get('t2_auto'))
     t2 = _int(form.get('t2'))
     if t2 is not None and t2 >= 0:
@@ -439,6 +489,7 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
         mesh_model.apply_to_cfg(new, form, errors, kind)
     if kind == direwolf_model.KIND:
         direwolf_model.apply_to_cfg(new, form, errors)
+        _collect_tx_confirm(cfg, form, new)
     elif 'parm_ext_instance' in new or 'parm_ext_instance' in cfg:
         direwolf_model.leave(new)
     if kind == 'intern':

@@ -347,7 +347,12 @@ class TestHandshakeEdges(unittest.TestCase):
     def test_allow_peer_off(self):
         for fam, line in ((FAMILY_SP, b'//COMP 1\r'), (FAMILY_TOP, b'\r#HUF:ON#\r')):
             b = Station(fam, 'B', allow_peer=False)
-            self.assertEqual(b.rx(line), [], fam)
+            out = b.rx(line)
+            if fam == FAMILY_SP:    # R42: SP has no answer, the peer is on already: declined with a packed //COMP 0
+                from ax25.ax25_comp import huff_comp       # (comp.md 3.1, comp-sp-decline 27de8660)
+                self.assertEqual([huff_comp.sp_unpack(f) for f in out], [b'//COMP 0\r'])
+            else:
+                self.assertEqual(out, [], fam)
             self.assertEqual(b.c.state() in ('off', 'err'), True, (fam, b.c.state()))
             self.assertFalse(b.c.tx or b.c.rx)
 

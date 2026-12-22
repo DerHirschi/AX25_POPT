@@ -20,7 +20,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection, ax25_L3_StateTab, ax25RTT
-from test_ax25_l2_two_station_sim import Clock, SimConn
+from tests.test_ax25_l2_two_station_sim import Clock, SimConn
 
 TICK = 0.05
 ME, PEER = 'MD1AAA', 'MD1BBB'
@@ -64,6 +64,7 @@ class _Link:
         c.own_port = SimpleNamespace(port_id=0, port_typ=port_typ)
         c.via_calls = [f'MD9DG{i}' for i in range(vias)]
         c._parm_Kiss_TXD, c._parm_Kiss_Tail = txd, tail
+        c._port_cfg['parm_T1_jitter'] = 0      # the replay times T1 exactly (R42 random part: tests/test_ax25_ht1.py)
         c._port_cfg.update(port_cfg)
         c.calc_irtt()
         c.set_T1()
@@ -231,11 +232,12 @@ class TestPollInsteadOfCopies(unittest.TestCase):
         self.assertEqual([o[4:6] for o in link.sent('RNR')], [(True, True)])
         self.assertEqual(link.c.l3_state_id, 11)
 
-    def test_rej_unchanged(self):
-        """ Gegenprobe (as R40): a REJ repeats from its N(R) at once, T1 plays no part (slow port, long T1) """
+    def test_rej_repeats_from_nr(self):
+        """ a REJ repeats every open frame from its N(R) at once, T1 plays no part (slow port, long T1). R41b (AX-S4):
+            go back N; R40/R41 repeated only the frame N(R) """
         link = self._three_out(port_typ='KISSSER', baud=9600, txd=35, tail=15)
         link.run(0.5, [(0.2, _frame('REJ', nr=1))])
-        self.assertEqual([o[2] for o in link.sent('I')], [0, 1, 2, 1])
+        self.assertEqual([o[2] for o in link.sent('I')], [0, 1, 2, 1, 2])
 
 
 class TestF3RadioWinBox(unittest.TestCase):

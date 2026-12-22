@@ -14,6 +14,7 @@ from unittest.mock import patch
 from cfg.default_config import getNew_digi_cfg, getNew_1wire_device_cfg, getNew_gpio_pin_cfg
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
+import tk_main_thread_gc  # noqa: F401  (Tk freed in the main thread also when run alone or by pattern, r42 *digi*)
 from gui.settings import digi_model as digi
 from gui.settings import gpio_model as gpio
 from gui.settings import onewire_model as ow

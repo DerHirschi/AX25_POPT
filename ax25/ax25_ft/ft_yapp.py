@@ -7,7 +7,10 @@ Tk-free, no IO: YappEngine drives the state tables of the spec and talks to a ho
 
     host.send(data: bytes)                  hand bytes to the link
     host.link_idle() -> bool                the link can take the next window of DT packets
-    host.link_busy() -> bool                our bytes still wait in the link buffer (Tc does not run)
+    host.link_busy() -> bool                our bytes still wait in the link buffer or are not acknowledged
+                                            yet (Tc does not run)
+    host.link_heard() -> bool               (optional) the peer's L2 sent a frame since the last call: polls
+                                            and repeats of a slow (digi) link hold Tc, at most HEARD_MAX Tc
     host.max_frame() / host.pac_len()       window and packet size
     host.log_prefix() -> str
     host.peer_text(text: str)               TX packet of the peer (display)
@@ -44,6 +47,7 @@ SI_RETRIES = 2                  # 'first few timeouts' in state S: SI again
 CW_TIMEOUT = 30                 # after our CN: wait at most this long for CA (also when Tc is off)
 RESUME_BACK = 256               # resume: the last 256 bytes of a fragment are received again (fbb)
 _IDLE_STEP_MAX = 1.0            # a gap between two ticks (pause, busy host) counts at most this long
+HEARD_MAX = 3                   # L2 frames of the peer hold Tc for at most this many Tc without YAPP bytes
 
 
 def _now() -> float:
@@ -204,6 +208,7 @@ class YappEngine:
         self.files_done = 0             # RX: files completed in this transfer
         self._pending_hd = None         # RX: header payload while the operator is asked (state RA)
         self._idle = 0.0
+        self._quiet = 0.0               # time without YAPP bytes; L2 frames of the peer do not reset it
         self._last = None
         self._si_tries = 0
 
@@ -211,6 +216,15 @@ class YappEngine:
     @property
     def yappc(self) -> bool:
         return self.parser.yappc
+
+    @property
+    def error(self) -> str:
+        """ why the transfer failed ('' = it did not): cancel (ours, the peer's, Tc) or NR without a file """
+        if self.cancelled:
+            return self.cancelled
+        if self.refused and not self.files_done and not self.ok:
+            return f"refused: {self.refused}"
+        return ''
 
     def _tag(self) -> str:
         return self.host.log_prefix()
@@ -224,6 +238,11 @@ class YappEngine:
 
     def _touch(self):
         self._idle = 0.0
+        self._quiet = 0.0
+
+    def _heard(self) -> bool:
+        heard = getattr(self.host, 'link_heard', None)
+        return bool(callable(heard) and heard())
 
     # -- start
     def start_tx(self):
@@ -260,10 +279,14 @@ class YappEngine:
             return
         now = _now()
         if self._last is not None:
-            self._idle += min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
+            step = min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
+            self._idle += step
+            self._quiet += step
         self._last = now
         if self.host.link_busy():
             self._touch()               # our own packet not out yet: the peer can not answer
+        elif self._heard() and self._quiet <= self.timeout_s * HEARD_MAX:
+            self._idle = 0.0            # the peer's L2 still works on the link (T1 poll, repeats over a digi)
         if self.tx and self.state == 'SD':
             self._send_window()
             return
@@ -301,7 +324,8 @@ class YappEngine:
         if st == 'ST':
             self._finish()              # AF came already: the file is through
             return
-        logger.warning(f"{self._tag()} YAPP: no answer in state {st} for {self.timeout_s} s (Tc), aborted")
+        logger.warning(f"{self._tag()} YAPP: no answer in state {st} for {self.timeout_s} s (Tc), aborted"
+                       f" ({self._quiet:.0f} s without YAPP bytes)")
         self.abort('Timeout')
 
     # -- packets

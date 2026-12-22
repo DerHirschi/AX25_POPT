@@ -5,7 +5,7 @@ The lines are as Dire Wolf 1.6 and 1.7 wrote them in the measurement (berichte/R
 import unittest
 
 from core.ext_process.tx_confirm import (TxConfirm, key_from_bytes, parse_line, attach, has_tx_lines, SOURCE_PTT,
-                                         SOURCE_NONE)
+                                         SOURCE_NONE, MAX_HOLD_S)
 
 
 def addr(call: str, last: bool, c_bit: bool = False, h_bit: bool = False) -> bytes:
@@ -69,6 +69,7 @@ class TestKeys(unittest.TestCase):
     def test_other_lines(self):
         self.assertEqual(parse_line('PTT 0 = 1'), ('ptt', 0, True))
         self.assertEqual(parse_line('PTT 1 = 0'), ('ptt', 1, False))
+        self.assertEqual(parse_line('DCD 0 = 1'), ('dcd', 0, True))
         self.assertIsNone(parse_line('[0H] MD1TST>MD2TST,MD9DW*:(I cmd, n(s)=0, n(r)=0, p=0, pid=0xf0)x'))
         self.assertIsNone(parse_line('[0.3] MD1TST>MD2TST:hello'))           # received, not sent
         self.assertIsNone(parse_line('KISS protocol set TXDELAY = 30 (*10mS units = 300 mS), chan 0'))
@@ -241,6 +242,63 @@ class TestTracker(unittest.TestCase):
         self.tc.expect(4, DISC)
         self.burst(LINES[DISC])
         self.assertEqual([(c.frame_id, c.source) for c in self.tc.pop_confirms()], [(4, SOURCE_PTT)])
+
+    def test_carrier_holds_the_time_limit(self):
+        """ measured by DEV-AX25 (AX25>DIREWOLF-7): a third station holds the channel 14 s, the frames got
+            'none' after 5 s + 2x air time. While Dire Wolf reports DCD on, the time limits stand still """
+        t0 = self.clock.t
+        self.tc.expect(1, I0, airtime_s=1.0)                    # limit t0 + 7
+        self.feed('DCD 0 = 1', 1.0)
+        self.clock.t = t0 + 20
+        self.assertEqual(self.tc.pop_confirms(), [])            # held while the carrier is on
+        self.feed('DCD 0 = 0')
+        self.clock.t = t0 + 25.9
+        self.assertEqual(self.tc.pop_confirms(), [])
+        self.clock.t = t0 + 26.1
+        self.assertEqual([c.source for c in self.tc.pop_confirms()], [SOURCE_NONE])
+
+    def test_busy_channel_then_sent(self):
+        """ the case of the measurement: 14 s foreign traffic, then our burst: all confirmed 'ptt' """
+        for fid, raw in ((1, I0), (2, I1), (3, RR)):
+            self.tc.expect(fid, raw, airtime_s=0.6)
+        for _ in range(7):                                      # 7 foreign frames, 2 s each
+            self.feed('DCD 0 = 1', 0.1)
+            self.feed('DCD 0 = 0', 1.9)
+            self.assertEqual(self.tc.pop_confirms(), [])
+        self.burst(LINES[I0], LINES[I1], LINES[RR])
+        self.assertEqual([(c.frame_id, c.source) for c in self.tc.pop_confirms()],
+                         [(1, SOURCE_PTT), (2, SOURCE_PTT), (3, SOURCE_PTT)])
+
+    def test_stuck_carrier_never_hangs(self):
+        t0 = self.clock.t
+        self.tc.expect(1, I0, airtime_s=1.0)
+        self.feed('DCD 0 = 1')
+        self.clock.t = t0 + 7 + MAX_HOLD_S - 0.5
+        self.assertEqual(self.tc.pop_confirms(), [])
+        self.clock.t = t0 + 7 + MAX_HOLD_S + 0.5
+        self.assertEqual([c.source for c in self.tc.pop_confirms()], [SOURCE_NONE])
+
+    def test_is_waiting(self):
+        """ for the T1 hold (spec 5 rule 6): True at the TNC, False on the air, None when done or unknown """
+        self.tc.expect(1, I0)
+        self.tc.expect(2, I1)
+        self.assertEqual((self.tc.is_waiting(1), self.tc.is_waiting(2), self.tc.is_waiting(9)), (True, True, None))
+        self.assertEqual(self.tc.waiting_ids(), [1, 2])
+        self.feed('DCD 0 = 1')
+        self.assertTrue(self.tc.is_waiting(1))                  # a carrier changes nothing: still at the TNC
+        self.feed('DCD 0 = 0', 5.0)
+        self.feed('PTT 0 = 1')
+        self.feed(LINES[I0])
+        self.assertEqual((self.tc.is_waiting(1), self.tc.is_waiting(2)), (False, True))
+        self.assertEqual(self.tc.waiting_ids(), [2])
+        self.feed('PTT 0 = 0', 1.0)
+        self.assertIsNone(self.tc.is_waiting(1))                # confirmed
+        self.clock.t += 60
+        self.tc.pop_confirms()
+        self.assertIsNone(self.tc.is_waiting(2))                # 'none'
+        self.tc.expect(3, I0)
+        self.tc.enabled = False
+        self.assertEqual((self.tc.is_waiting(3), self.tc.waiting_ids()), (None, []))
 
     def test_frame_written_during_a_transmission_is_not_missed(self):
         """ Dire Wolf takes the frames at the start of a transmission: one written while PTT is on waits for

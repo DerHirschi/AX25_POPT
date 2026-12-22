@@ -1011,6 +1011,23 @@ class FileTransport(object):
         return self.class_protocol.parm_can_pause
 
 
+def _link_busy(conn) -> bool:
+    """ engine host (YAPP, DIDADIT): our bytes still wait in the link buffer or are not acknowledged yet (the peer
+        can not answer, the protocol timer does not run): L2 I frames (get_unACK_buff_len) or, over a NET/ROM
+        circuit, L4 frames (l4_unacked of the L4 session, FT-F2 R42) """
+    return bool(conn is not None and (conn.get_tx_buff_len or getattr(conn, 'get_unACK_buff_len', 0)
+                                      or getattr(conn, 'l4_unacked', 0)))
+
+
+def _link_heard(holder, conn) -> bool:
+    """ engine host: the peer's L2 sent a frame (any: I, RR/RNR/REJ, poll) since the last call (FT-F2) """
+    count = getattr(conn, 'rx_frame_count', None) if conn is not None else None
+    if count is None or count == getattr(holder, '_heard_count', None):
+        return False
+    holder._heard_count = count
+    return True
+
+
 class DefaultMODE(object):
     def __init__(self, ft_root):
         self.ft_root: FileTransport = ft_root
@@ -1808,8 +1825,15 @@ class YappMODE(DefaultMODE):
         return self.ft_root.ft_can_send()
 
     def link_busy(self) -> bool:
-        conn = self.ft_root.connection
-        return bool(conn is not None and conn.get_tx_buff_len)
+        return _link_busy(self.ft_root.connection)
+
+    def link_heard(self) -> bool:
+        return _link_heard(self, self.ft_root.connection)
+
+    @property
+    def engine(self):
+        """ the running YappEngine (engine.error: why the transfer failed) """
+        return self.yapp
 
     def max_frame(self) -> int:
         return int(self.ft_root.param_MaxFrame or 1)
@@ -2030,8 +2054,10 @@ class DidaditMODE(DefaultMODE):
         return conn is not None and not conn.get_tx_buff_len
 
     def link_busy(self) -> bool:
-        conn = self.ft_root.connection
-        return bool(conn is not None and conn.get_tx_buff_len)
+        return _link_busy(self.ft_root.connection)
+
+    def link_heard(self) -> bool:
+        return _link_heard(self, self.ft_root.connection)
 
     def log_prefix(self) -> str:
         return self.ft_root.log_prefix()

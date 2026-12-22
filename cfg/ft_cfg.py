@@ -153,6 +153,8 @@ def getNew_ft_cfg() -> dict:
         share_upload_max_file_kb=1024,
         share_upload_call_kb=4096,
         share_upload_total_kb=32768,
+        comp_allow_peer=True,       # the peer may switch COMP on (like WinSTOP); per station: UserDB comp_peer
+        comp_family='sp',           # COMP without a name: 'sp' (//COMP) or 'top' (#HUF#)
     )
 
 
@@ -255,6 +257,9 @@ def normalize_ft_cfg(raw) -> dict:
         if isinstance(types, list) else list(default['didadit_compress_types'])
     ret['yapp_timeout_s'] = _int(raw.get('yapp_timeout_s'), default['yapp_timeout_s'], *RANGES['yapp_timeout_s'])
     ret['activity_timeout_s'] = _int(raw.get('activity_timeout_s'), default['activity_timeout_s'], *RANGES['activity_timeout_s'])
+    ret['comp_allow_peer'] = raw.get('comp_allow_peer') if isinstance(raw.get('comp_allow_peer'), bool) \
+        else default['comp_allow_peer']
+    ret['comp_family'] = raw.get('comp_family') if raw.get('comp_family') in ('sp', 'top') else default['comp_family']
     rx_dir = raw.get('rx_dir')
     ret['rx_dir'] = rx_dir if isinstance(rx_dir, str) and '\x00' not in rx_dir else default['rx_dir']
     return ret

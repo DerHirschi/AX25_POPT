@@ -33,7 +33,8 @@ EXT_PROCESS_KEYS = dict(
     stop_timeout=STOP_TIMEOUT,
     conf_mode=dwc.CONF_MODE_OWN,
     gen=dwc.new_gen(),
-    tx_confirm=False,           # R41: Dire Wolf logs PTT on/off ('-d o') for the TX confirmation
+    tx_confirm=False,           # R41: Dire Wolf logs PTT on/off ('-d o'). Stays False for a stored instance
+                                # without the key (R42: only NEW instances get it on, direwolf.new_instance_cfg)
 )
 EXT_PROCESS_MAX = 16
 

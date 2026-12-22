@@ -9,7 +9,7 @@ import unittest
 
 from core.ext_process.tx_confirm import TxConfirm, SOURCE_PTT
 from tests.direwolf_live import DireWolfNet, HAS_AIR, NO_AIR
-from tests.test_direwolf_live_net import KissClient
+from tests.test_direwolf_live_net import KissClient, ui_frame
 from tests.test_tx_confirm import frame, addr
 
 FAST_ACCESS = b'\xc0\x01\x1e\xc0\xc0\x02\xff\xc0\xc0\x03\x00\xc0\xc0\x04\x02\xc0'   # TXD 300 ms, P 255, slot 0
@@ -56,11 +56,12 @@ class TestTxConfirmDireWolf(unittest.TestCase):
             self.a.send(raw)
         got = self.wait_confirms(3)
         self.assertEqual([(c.frame_id, c.source) for c in got], [(0, SOURCE_PTT), (1, SOURCE_PTT), (2, SOURCE_PTT)],
-                         self.net.dw[0].snapshot()[-15:])
+                         (self.net.dw[0].snapshot()[-15:], self.net.stats))
         last_rx = self.b.wait(bytes([67]) * 120)
-        self.assertTrue(last_rx)
+        # air stats in the message: 'short' above one per transmission = a gap in the audio (host too slow)
+        self.assertTrue(last_rx, (self.net.dw[1].snapshot()[-10:], self.net.stats))
         # the burst that holds the last frame ends when B has it (decode a few ms after the last bit)
-        self.assertLess(abs(last_rx[0][0] - got[-1].t_end), 0.15, (last_rx[0][0], got))
+        self.assertLess(abs(last_rx[0][0] - got[-1].t_end), 0.15, (last_rx[0][0], got, self.net.stats))
 
     def test_connected_mode_frames(self):
         """ SABM, I, RR, DISC as PoPT sends them: each one matched, none mixed up """
@@ -72,6 +73,24 @@ class TestTxConfirmDireWolf(unittest.TestCase):
         got = self.wait_confirms(4)
         self.assertEqual(sorted(c.frame_id for c in got), [0, 1, 2, 3])
         self.assertEqual({c.source for c in got}, {SOURCE_PTT}, self.net.dw[0].snapshot()[-15:])
+
+    def test_busy_channel(self):
+        """ B holds the channel ~10 s (5 UI frames of 250 bytes in one go); A's frames wait for it. Before the
+            carrier hold (DCD lines of '-d o') they got 'none' after 5 s + 2x air time (AX25>DIREWOLF-7) """
+        self.b.sock.sendall(FAST_ACCESS)
+        for i in range(5):
+            self.b.send(ui_frame('MD9TST', 'MD2DW', bytes([97 + i]) * 250))
+        self.assertTrue(self.net.dw[1].wait_for('PTT 0 = 1', timeout=10), self.net.dw[1].snapshot()[-8:])
+        time.sleep(0.5)
+        frames = [frame(0x00 | (i << 1), bytes([75 + i]) * 40) for i in range(2)]
+        for i, raw in enumerate(frames):
+            self.assertTrue(self.tc.expect(i, raw, airtime_s=0.6))
+            self.a.send(raw)
+        got = self.wait_confirms(2, timeout=40)
+        self.assertEqual([(c.frame_id, c.source) for c in got], [(0, SOURCE_PTT), (1, SOURCE_PTT)],
+                         (self.tc.stats, self.net.dw[0].snapshot()[-15:]))
+        self.assertGreater(self.tc.stats['ptt'], 0)
+        self.assertTrue(any(line.startswith('DCD 0 = 1') for line in self.net.dw[0].snapshot()))
 
     def test_via_digi_path(self):
         raw = frame(0x00, b'path', via=('MD9DW',))

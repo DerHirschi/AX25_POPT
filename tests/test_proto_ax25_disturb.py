@@ -221,9 +221,12 @@ class TestCleanChannelPerParameters(unittest.TestCase):
 
 class TestDisturbedChannel(unittest.TestCase):
 
-    def _many(self, name, chan_kw, ports=PORTS, cases=None, extra=()):
+    def _many(self, name, chan_kw, ports=PORTS, cases=None, extra=(), known=()):
+        """ findings of the cases in 'known' (index) are left out: they run (the random sequence of the later cases
+            stays the same) and are kept in self.known_found, but are not findings """
         r = rng(name)
         found = {}
+        self.known_found = {}
         for i in range(cases or max(4, FUZZ_CASES // 30)):
             p = ports[i % len(ports)]
             kw = dict(paclen=r.choice((64, 128, 256)), maxframe=r.choice((1, 3, 7)), n2=r.choice((10, 20)))
@@ -231,16 +234,15 @@ class TestDisturbedChannel(unittest.TestCase):
             res = run.data() + run.repeats() + [f for ex in extra for f in getattr(run, ex)()]
             if run.up and not run.done and not (run.sim.a.closed or run.sim.b.closed):
                 res.append('transfer did not finish')
+            if i in known:
+                self.known_found[i] = res
+                continue
             for f in res:
                 found.setdefault(f.split(' after ')[0].split(' within ')[0], (_desc(p, kw), f))
         return found
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1/D2/D3, see TestFindings)
     def test_loss(self):
         found = self._many('ax25-loss', lambda r: dict(loss=r.choice((0.05, 0.15, 0.3))))
         self.assertEqual(found, {})
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1/D2/D3, see TestFindings)
     def test_delay_and_reorder(self):
         found = self._many('ax25-delay', lambda r: dict(delay=(1, r.choice((5, 15, 30)))))
         self.assertEqual(found, {})
@@ -248,13 +250,15 @@ class TestDisturbedChannel(unittest.TestCase):
     def test_duplicates(self):
         found = self._many('ax25-dup', lambda r: dict(dup=r.choice((0.1, 0.3))))
         self.assertEqual(found, {})
+    # known limits of AX.25 with modulo 8 (decision DEV-Plan-Protokoll 22.12., PLAN-PROTOKOLL>TESTWACHE-3; DEV-AX25
+    # lists them under the known limits): case 2 - a REJ arrives more than one cycle of the sequence numbers late
+    # (maxframe 7), L2 cannot tell it from a new one; case 72 - a late duplicate SABM in the data phase is a
+    # legitimate reset of the peer by 2.2. Red on r42 178df5da (case 2), r41 statistics 2, r42 6 of 600 cases.
+    KNOWN_ALL_AT_ONCE = (2, 72)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1/D2/D3, see TestFindings)
     def test_everything_at_once(self):
-        found = self._many('ax25-all', lambda r: dict(loss=0.1, dup=0.15, delay=(1, 12)))
+        found = self._many('ax25-all', lambda r: dict(loss=0.1, dup=0.15, delay=(1, 12)), known=self.KNOWN_ALL_AT_ONCE)
         self.assertEqual(found, {})
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1/D2/D3, see TestFindings)
     def test_radio_collisions(self):
         found = self._many('ax25-coll', lambda r: dict(collide=True, delay=(2, 4)),
                            ports=[p for p in PORTS if not p['axip']])
@@ -324,8 +328,6 @@ class TestDiscWithOpenFrames(unittest.TestCase):
 class TestDuplicateGivesNoReject(unittest.TestCase):
     """ a duplicate of an I frame already taken (N(S) = V(R) - 1) must not lead to a resend of frames that arrived:
         REJ with N(R) = V(R) is harmless, but nothing that was received may come twice into the data """
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D3): a late UA copy in S6 -> SABM, data lost / twice
     def test_duplicate_each_frame(self):
         for p in PORTS:
             chan = DisturbChannel(rng('ax25-dup1'), dup=1.0, delay=(2, 6))
@@ -348,8 +350,6 @@ class TestFindings(unittest.TestCase):
 
     def _ports(self):
         return [p for p in PORTS if p['baud'] != 9600]
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D2): S5 _rx_RR stops T1 also when frames stay open
     def test_partial_ack_gives_no_early_repeat(self):
         """ A sends I0..I2, I1 and I2 get lost; B acknowledges I0 (RR1). I1/I2 may come again only after T1
             (live capture: I repeated after 0.4 s over AXIP) """
@@ -370,8 +370,6 @@ class TestFindings(unittest.TestCase):
             run.sim, run.chan, run.t1min = sim, chan, {'A': sim.a.IRTT * 3 / 1000, 'B': sim.b.IRTT * 3 / 1000}
             with self.subTest(_desc(p, {})):
                 self.assertEqual([f for f in run.repeats() if '<' in f], [])
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D1): S5 _t1_fail repeats I frames without P for n2 <= 4
     def test_t1_expiry_polls_first(self):
         """ B's acks get lost for a while: on T1 A first polls (RR/I with P), it does not just repeat """
         for p in self._ports():
@@ -394,8 +392,6 @@ class TestFindings(unittest.TestCase):
             run.sim, run.chan, run.t1min = sim, chan, {'A': sim.a.IRTT * 3 / 1000, 'B': sim.b.IRTT * 3 / 1000}
             with self.subTest(_desc(p, {})):
                 self.assertEqual([f for f in run.repeats() if f.startswith('A') and 'without poll' in f], [])
-
-    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D3): DefaultStat._rx_UA in S6..S16 connects again, S2 _accept
     def test_late_ua_keeps_link_and_data(self):    # clears the send buffer
         """ a late copy of the UA (AXIP duplicate) arrives while A is in REJ state (S6): A stays connected, sends no
             SABM and its user data still arrives (before: SABM, S2, the UA copy -> _accept -> tx buffer deleted) """

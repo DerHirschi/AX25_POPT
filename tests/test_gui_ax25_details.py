@@ -70,7 +70,13 @@ class TestComp(unittest.TestCase):
         self.assertEqual(det.comp_text({'state': 'off'}, tr), 'off')
         self.assertEqual(det.comp_text({'state': 'off', 'peer_can': True}, tr), 'comp_peer')
         self.assertEqual(det.comp_text({'state': 'on', 'saved_pct': 38}, tr), 'on 38 %')
-        self.assertEqual(det.comp_text({'state': 'err'}, tr), 'err')
+        self.assertEqual(det.comp_text({'state': 'err'}, tr), 'comp_err')
+        # FILETRANSFER>GUI-14: a TOP request may wait for minutes - 'waiting', not the raw 'ask'
+        self.assertEqual(det.comp_text({'state': 'ask'}, tr), 'comp_wait')
+        self.assertEqual(det.comp_text({'state': 'ask', 'slow': False}, tr), 'comp_wait')
+        # FILETRANSFER>GUI-16: snapshot key slow, the request waits longer than 60 s
+        self.assertEqual(det.comp_text({'state': 'ask', 'slow': True}, tr), 'comp_wait >60 s')
+        self.assertEqual(det.comp_text({'state': 'tx'}, tr), 'on TX')
 
 
 class TestFold(_Base):
