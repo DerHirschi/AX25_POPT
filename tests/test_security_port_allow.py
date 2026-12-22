@@ -146,6 +146,29 @@ class TestEngine(EngineCase):
         audit = [a for a in self.eng._audit if a.get('action') == 'sec_port_allow']
         self.assertTrue(audit)
 
+    def test_telnet_port_refused_in_core(self):
+        """ TestBBS point 8: SEC ALLOW <telnet port> ON was taken (only the GUI refused it). The core refuses
+            it now; other settings stay possible, a radio port and an unknown port are switched on as before. """
+        types = {3: 'TELNET', 2: 'KISSTCP'}
+        with patch('core.security.port_allow.port_type', side_effect=lambda pid: types.get(int(pid), '')):
+            errors = self.admin.port_allow_set(3, save=False, who='CLI MD1ABC', on=True)
+            self.assertTrue(errors)
+            self.assertIn('TELNET', errors[0][1])
+            self.assertFalse(self.eng.cfg['port_allow'].get('3', {}).get('on', False))
+            self.assertEqual(self.admin.port_allow_add(3, 'MD9XYZ', save=False), [])     # list itself: ok
+            self.assertEqual(self.admin.port_allow_set(3, save=False, on=False), [])       # off: always ok
+            self.assertEqual(self.admin.port_allow_set(2, save=False, on=True), [])
+            self.assertEqual(self.admin.port_allow_set(9, save=False, on=True), [])
+
+    def test_telnet_check_error_never_switches_on(self):
+        """ B-0318: port type not readable -> not switched on, logged """
+        with patch('core.security.port_allow.port_type', side_effect=RuntimeError('cfg')), \
+                patch('core.security.admin.logger') as log:
+            errors = self.admin.port_allow_set(2, save=False, on=True)
+        self.assertTrue(errors)
+        self.assertTrue(log.error.called)
+        self.assertFalse(self.eng.cfg['port_allow'].get('2', {}).get('on', False))
+
     def test_master_switch_off(self):
         self.admin.port_allow_set(2, save=False, on=True)
         self.admin.update(save=False, enabled=False)
