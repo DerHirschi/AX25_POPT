@@ -764,6 +764,9 @@ class DefaultCLI(object):
             line, self._cmd_rest = split_cmd_line(self._input)
             if not self._is_conv_line(line):
                 line, self._cmd_rest = self._input, b''
+            # TNN (TEST02 22.12.): blanks before the command are ignored. The CR of the last line in front
+            # made '\r TI' a first word '\r' - an empty command, silently dropped
+            line = line.lstrip(b' \t\r\n')
             cmd_parts = _cmd_words(line)
             self._input = cmd_parts[1:] if len(cmd_parts) > 1 else b''
             self._parameter = [x for x in (x.strip() for x in cmd_parts[1:]) if x]

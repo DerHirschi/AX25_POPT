@@ -9,6 +9,8 @@ Neu:
   mit Grund abgelehnt, die übrigen Regeln und die GPIO-Alarmregeln laufen weiter. Nur ein neuer Name startet
   eine Regel nicht mehr neu. Uhrzeit-Regeln in der Lücke beim Wechsel auf Sommerzeit laufen einmal um 03:00.
   Neues Hilfethema für Sysops: HELP AUTOMATION.
+- CLI (NODE, BOX): Ein Befehl mit Leerzeichen oder Tab davor (" MH") lief nicht – es kam nur der Prompt.
+  Jetzt wie bei TNN: Leerraum vor dem Befehl zählt nicht.
 - Statistik: Ansichten über lange Zeiträume (Monat, Jahr) rechnen deutlich schneller. Mit einem Jahr Minutenwerten
   wurde die Jahresansicht auf einem Raspberry Pi vorher nicht fertig.
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
