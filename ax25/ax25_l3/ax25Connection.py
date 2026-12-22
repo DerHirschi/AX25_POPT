@@ -30,6 +30,7 @@ from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
 from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
+from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
 
 # AXIP links (no shared radio channel): floor of the initial round trip time (T1 = 3 x IRTT) and
@@ -93,6 +94,7 @@ def _minimal_digi_stat_cfg(call: str) -> dict:
 
 class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
+    comp = None         # ConnComp (online compression); class default for subclasses without __init__
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
     # TX confirmation (R41, doc/protokolle/TX_BESTAETIGUNG.md section 5): class defaults for subclasses without __init__
@@ -174,9 +176,13 @@ class AX25Conn:
         self._rx_pid           = 0xF0
         self.l3_link           = None   # Routing link handler if this connection is a node interlink
         self.l2_end_reason     = ''     # '' / 'busy' (DM on SABM) / 'failed' (N2 on SABM)
-        self._is_tx_buffer     = lambda : (self._prp_remote.is_tx_buffer() or
-                                           not self.tx_buf_rawData.is_empty or
-                                           bool(self._tx_buf_l3))
+        # online compression SP //COMP / TOP #HUF# (ax25/ax25_comp, doc/protokolle/comp.md)
+        self.comp              = ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
+                                          family_default=comp_default_family(), busy=self._comp_busy)
+        self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
+                                           (not self.comp.holding() and
+                                            (self._prp_remote.is_tx_buffer() or
+                                             not self.tx_buf_rawData.is_empty)))
         # RX
         self.rx_buf_rawData    = bytearray()  # Buffer RX QSO for AutoConnTask
         self.rx_tx_buf_guiData = ListBuffer() # Buffer for GUI QSO Window ('TX', data), ('RX', data)
@@ -548,9 +554,26 @@ class AX25Conn:
 
 
     def _get_payload_fm_tx_buffer(self):
-        """ PRP-Prio > normale CLI (Raw-TX-Buffer) > PRP-Stream, siehe prp/prp_tx_buffer.py """
-        return self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(self.parm_PacLen),
-                                                                      raw_buf=self.tx_buf_rawData)
+        """ PRP-Prio > normale CLI (Raw-TX-Buffer) > PRP-Stream, siehe prp/prp_tx_buffer.py;
+            COMP: control lines first, packed when compression is on (ax25_comp.conn_comp) """
+        def read_plain(n: int):
+            return self._prp_remote.prp_tx_buffer.get_payload_fm_tx_buffer(int(n), raw_buf=self.tx_buf_rawData)
+        if self.comp is None:
+            return read_plain(int(self.parm_PacLen))
+        return self.comp.payload(int(self.parm_PacLen), read_plain)
+
+    def _comp_peer_allowed(self) -> bool:
+        """ COMP: may the peer switch compression on (global ft_cfg, per station UserDB comp_peer) """
+        return station_allows(getattr(self, 'user_db_ent', None))
+
+    def _comp_busy(self) -> bool:
+        """ COMP: a pipe, a BBS forward or a file transfer runs: no peer request is read from its data """
+        return (getattr(self, 'pipe', None) is not None or getattr(self, 'bbs_connection', None) is not None or
+                getattr(self, 'ft_obj', None) is not None)
+
+    def _comp_notice(self, text: str):
+        logger.info(f"Conn {getattr(self, 'uid', '?')}: {text}")
+        self.send_sys_Msg_to_gui(text)
 
     # ========= RX
     # ====== sequence numbers (modulo 8 or 128)
@@ -1074,6 +1097,11 @@ class AX25Conn:
             self.LINK_rx_buff.buffer_write(data)
             self.exec_cli(data)
             return
+        """ COMP: unpack, handle //COMP and #HUF# lines (text only; a link/digi passes it on unchanged) """
+        if self.comp is not None and int(self._rx_pid) == 0xF0:
+            data = bytearray(self.comp.rx(data))
+            if not data:
+                return
         """ BBS/PMS-FWD """
         if self._bbsFwd_rx(data):
             return
@@ -1201,6 +1229,9 @@ class AX25Conn:
     # I/O Buffer Helper
     def clear_tx_buff(self):
         self.tx_buf_rawData.buffer_clear()
+        comp = getattr(self, 'comp', None)
+        if comp is not None:
+            comp.clear()                # COMP-FILL: carried user text goes with the buffer
         #self._tx_buf_prio_Rest = bytearray()
         #self._tx_buf_prio_Q: list[bytes] = []
 
@@ -1986,6 +2017,9 @@ class AX25Conn:
                 self.send_DISC_ctlBuf()
                 self._l3_state_exec.S1_end_connection()
             else:
+                comp = getattr(self, 'comp', None)     # stubs without the attribute (tests) have no COMP
+                if comp is not None:
+                    comp.stop(before_disconnect=True)       # //COMP 0 / #HUF:NO# goes out before the DISC
                 # PRP: subscriptions served on this link end now, stream data is dropped (it would hold the
                 # DISC back as long as the monitor runs); user text still goes out
                 self._prp_end_streams()
@@ -2033,6 +2067,9 @@ class AX25Conn:
             prp = getattr(self._prp_remote, 'tx_pending_bytes', None)
             if callable(prp):
                 left += int(prp())
+            comp = getattr(self, 'comp', None)
+            if comp is not None:
+                left += comp.pending_bytes()    # COMP-FILL: carried user text and control lines
             return left
         except (AttributeError, TypeError, ValueError) as ex:
             log_throttled(logger, logging.WARNING, f'disco_pending:{self.uid}',
@@ -2855,5 +2892,19 @@ class AX25Conn:
 
     @property
     def is_tx_buff_empty(self):
+        """ nothing to send now and nothing unacknowledged (S6/S10/digi: 'no I frame with N(R) comes': send RR).
+            User text that COMP holds back does not count here, see has_tx_data. """
         return not self.tx_buf_unACK and not self._is_tx_buffer()
+
+    @property
+    def has_tx_data(self) -> bool:
+        """ anything still to send, also user text that COMP holds back (TOP waits for #HUF:1#). For ways that end
+            the connection themselves; conn_disco / request_conn_disco give the switch up and send it first. """
+        return not self.is_tx_buff_empty or self._comp_held()
+
+    def _comp_held(self) -> bool:
+        """ COMP holds user text back (_is_tx_buffer says 'nothing to send now') """
+        if self.comp is None or not self.comp.holding():
+            return False
+        return bool(self._prp_remote.is_tx_buffer() or not self.tx_buf_rawData.is_empty)
 
