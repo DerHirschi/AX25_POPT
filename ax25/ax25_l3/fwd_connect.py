@@ -8,12 +8,15 @@ A node reports the next hop of a connect the user typed into the link:
 
 Before R42 every such line at the start of a line was taken, also one in text the node only passed on (its monitor,
 a mail, a foreign station's text): the link took a call it never connected to. Now:
-1. 'connected to' counts only when it is expected: our side sent a connect command over this link (C, CO, ..., CONNECT
-   at the start of a line, with a destination) at most FWD_CONNECT_WINDOW_S before. The first answer uses the
-   expectation up; 'busy from', 'failure with', 'link failure', 'no route' end it without a change. The destination
-   in the answer must be the one of the command (call, call without SSID, or alias); a different one is never taken
-   (Security SOLL S1, SECURITY>AX25-33: a chat line 'c u later' or a real 'C X' and then foreign text in the window).
-   The destination of a command is a call or an alias of 2 to 9 characters.
+1. 'connected to' counts only when it is expected: our side sent a connect command over this link at most
+   FWD_CONNECT_WINDOW_S before. The first answer uses the expectation up; 'busy from', 'failure with',
+   'link failure', 'no route' end it without a change.
+   A connect command (KOORDINATION>AX25-36, Security SOLL S1) is the whole line: C, CO, CONN or CONNECT, an optional
+   port number, exactly one destination (a call with SSID, ALIAS:CALL, or an alias of 2 to 6 characters), then
+   optionally 'via'/'v' and digis - nothing else. A chat line like 'c u later' is none.
+   Destination typed as a call (it has a digit): the call of the answer must be the same, SSID exact (-0 = none);
+   another call is foreign text in the window and only logged at DEBUG. Destination typed as an alias: the call of
+   the answer is its resolution and is taken.
 2. 'reconnected to X' counts only when X is an earlier hop of this link (hop stack, the start call at the bottom):
    the link goes back to that hop.
 3. Lines that are plainly monitor output ('fm X to Y ctl ...', a time stamp, 'X>Y') are never looked at.
@@ -22,7 +25,7 @@ Formats from the node manuals and own captures, no foreign source code. Protocol
 import re
 
 FWD_CONNECT_WINDOW_S = 180.0
-CONNECT_WORDS = frozenset(('c', 'co', 'con', 'conn', 'conne', 'connec', 'connect'))
+CONNECT_WORDS = frozenset(('c', 'co', 'conn', 'connect'))
 _SKIP_WORDS = frozenset(('via', 'v'))
 _TX_TAIL_MAX = 256
 
@@ -34,7 +37,7 @@ _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
 _CALL = re.compile(r'^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$')
-_TARGET = re.compile(r'^(?:[A-Z0-9#_\-]{1,9}:)?[A-Z0-9#_\-]{2,9}$')
+_ALIAS = re.compile(r'^[A-Z0-9#_\-]{2,6}$')
 
 
 def is_monitor_line(line: bytes) -> bool:
@@ -63,15 +66,34 @@ def is_end_answer(line: bytes) -> bool:
 
 def command_target(line: bytes):
     """ destination of a connect command line ('C MD1ABC', 'connect 2 MD1ABC via MD2DIG'), else None """
-    words = line.decode('ASCII', 'ignore').split()
+    words = line.decode('ASCII', 'ignore').upper().split()
     if len(words) < 2 or words[0].lower() not in CONNECT_WORDS:
         return None
-    for word in words[1:]:
-        if word.isdigit() or word.lower() in _SKIP_WORDS:
-            continue                    # port number of the node (BPQ 'C 2 CALL')
-        word = word.upper()
-        return word if _TARGET.match(word) else None
-    return None
+    rest = words[1:]
+    if rest[0].isdigit() and len(rest[0]) <= 2:
+        rest = rest[1:]                 # port number of the node (BPQ 'C 2 CALL')
+    if not rest or not _is_destination(rest[0]):
+        return None
+    target, rest = rest[0], rest[1:]
+    if rest:
+        digis = [d for word in rest[1:] for d in word.split(',') if d]
+        if rest[0].lower() not in _SKIP_WORDS or not digis or not all(_is_destination(d) for d in digis):
+            return None
+    return target
+
+
+def is_call(text: str) -> bool:
+    """ a call (letters and a digit, optional SSID), not an alias like 'BOX' """
+    text = (text or '').upper()
+    return bool(_CALL.match(text)) and any(ch.isdigit() for ch in text.split('-')[0]) and \
+        any(ch.isalpha() for ch in text)
+
+
+def _is_destination(word: str) -> bool:
+    alias, sep, call = word.upper().rpartition(':')
+    if sep:
+        return bool(_ALIAS.match(alias) or alias.isalnum()) and is_call(call)
+    return is_call(call) or bool(_ALIAS.match(call))
 
 
 def _norm(call: str) -> str:
@@ -80,11 +102,12 @@ def _norm(call: str) -> str:
 
 
 def target_matches(target: str, call: str, alias: str) -> bool:
-    call, alias = _norm(call), (alias or '').upper()
-    for t in {_norm(target), _norm(target.rpartition(':')[2])}:
-        if t and (t == call or t == alias or ('-' not in t and t == call.split('-')[0])):
-            return True
-    return False
+    """ the answer's call fits the typed destination: a typed call SSID exact (-0 = none), a typed alias any call
+        (the node resolved it) """
+    typed = (target or '').upper().rpartition(':')[2]
+    if is_call(typed):
+        return _norm(typed) == _norm(call)
+    return bool(typed)
 
 
 class FwdConnect:
