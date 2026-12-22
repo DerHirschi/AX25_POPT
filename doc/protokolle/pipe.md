@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **not yet merged, `feature/core` 1aa2995f**. In the integration R39 (b76196e6 + 0f1ad176 with the S6 hooks of DEV-AX25) UI and connected pipes both use the new tool; `set_pipe` delegates to `PipeManager.attach_to_conn`. The merged old behaviour (3d20a0b5) is summed up in section 7 |
+| Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **merged in R39 (integration/2026-12-21-r39, f9087a03), `feature/core` 1aa2995f**. In the integration R39 (b76196e6 + 0f1ad176 with the S6 hooks of DEV-AX25) UI and connected pipes both use the new tool; `set_pipe` delegates to `PipeManager.attach_to_conn`. The merged old behaviour (3d20a0b5) is summed up in section 7 |
 | Version | no version on the wire – document 2026-12-22, code `feature/core` cfb2c6b9 (= R39 0f1ad176 + 1aa2995f) |
 | Owner | DEV-Core |
 | Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`). `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is legacy |
 | Layer | AX.25 L2 on air (UI frames, or I frames of a normal connection); locally a file pair, a TCP socket (IPv4) or a serial device |
-| Tests | in 1aa2995f: `tests/test_ax25_pipe_endpoint.py`, `tests/test_pipe_s0_file.py`, `tests/test_pipe_s1_manager.py`, `tests/test_pipe_s2_file_backend.py`, `tests/test_pipe_s4_loop_tcp.py`, `tests/test_pipe_s5_serial.py`, `tests/test_pipe_s6_end_to_end.py`, `tests/test_pipe_review_s0_s5.py`, `tests/test_pipe_p1_close.py`, `tests/test_pipe_server_default.py`, `tests/test_pipe_serial_optional.py`, `tests/test_cfg_pipe_defaults.py`, `tests/test_security_tcp.py` (service `pipe`). Protocol tests by DEV-Testwache (`feature/proto-tests` 4beb6ca2, not yet merged): `tests/test_proto_pipe.py` against `feature/core` cfb2c6b9, 18 OK and 1 expected failure (close after detach, see section 5; green with `feature/ax25` 71cb5d37; UI send and receive, connected pipe with back-pressure, limits of 3.4, tcp-client of 3.5). File back end, tcp-server, C text and status fields are covered by the DEV-Core tests above. Only PoPT's own tests; no test with foreign end points |
+| Tests | in 1aa2995f: `tests/test_ax25_pipe_endpoint.py`, `tests/test_pipe_s0_file.py`, `tests/test_pipe_s1_manager.py`, `tests/test_pipe_s2_file_backend.py`, `tests/test_pipe_s4_loop_tcp.py`, `tests/test_pipe_s5_serial.py`, `tests/test_pipe_s6_end_to_end.py`, `tests/test_pipe_review_s0_s5.py`, `tests/test_pipe_p1_close.py`, `tests/test_pipe_server_default.py`, `tests/test_pipe_serial_optional.py`, `tests/test_cfg_pipe_defaults.py`, `tests/test_security_tcp.py` (service `pipe`). Protocol tests by DEV-Testwache (`feature/proto-tests` 4beb6ca2): `tests/test_proto_pipe.py` against `feature/core` cfb2c6b9, 18 OK and 1 expected failure (close after detach, see section 5; green with `feature/ax25` 71cb5d37; UI send and receive, connected pipe with back-pressure, limits of 3.4, tcp-client of 3.5). File back end, tcp-server, C text and status fields are covered by the DEV-Core tests above. Only PoPT's own tests; no test with foreign end points |
 
 Example values: MD1ABC (own station), MD2XYZ (other station), MD3DIG (digipeater), `127.0.0.1`, port 10093.
 
@@ -17,7 +17,7 @@ Eine Pipe verbindet einen AX.25-Datenweg mit einem lokalen Endpunkt (Backend): D
 TCP-Client oder eine serielle Schnittstelle. Die Bytes laufen in beiden Richtungen unverändert durch. Es gibt
 keine eigene Rahmung, kein Escape, keinen Handshake und keine Anmeldung. Auf Funk läuft gewöhnliches AX.25:
 UI-Rahmen an eine feste Zieladresse (UI-Pipe) oder die I-Rahmen einer Verbindung zu einem eigenen Rufzeichen
-(verbundene Pipe). Das neue Pipe-Werkzeug (noch nicht gemergt) hat je Pipe zwei begrenzte Puffer (Standard
+(verbundene Pipe). Das neue Pipe-Werkzeug (in R39 gemergt) hat je Pipe zwei begrenzte Puffer (Standard
 64 KiB). Ist der Puffer zum Backend voll, bremst die verbundene Pipe die Gegenstelle mit RNR, statt Daten zu
 verwerfen. TCP-Server lauschen nach dem Gehen eines Clients weiter, TCP-Client und serielle Geräte bauen mit
 Backoff neu auf. Fehlertexte gehen nicht mehr auf Funk; der Zustand steht in `status()` und im Log. Ein
@@ -91,7 +91,7 @@ From `getNew_pipe_cfg()` (stored under `pipe_cfgs`, key `<port>-<own call>`):
 | `pipe_be_queue_kib` | 64 | buffer per direction and pipe in KiB, 4–1024 (S8) |
 | `pipe_parm_rx_max_kib` | 10240 | file back end: largest RX file in KiB, 1–1048576 (S9; schema field from DEV-Config to follow) |
 
-S8 keys: `feature/core` 3daf75a9; S9: 507560ae (not yet merged). Limits (`cfg/pipe_cfg.LIMITS`): PacLen 0–256 and
+S8 keys: `feature/core` 3daf75a9; S9: 507560ae. Limits (`cfg/pipe_cfg.LIMITS`): PacLen 0–256 and
 MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1–3600 s, `pipe_parm_pipe_loop_timer`
 1–3600 s, `pipe_parm_address_str` at most 120 characters (`ADDRESS_STR_MAX`), `pipe_parm_c_text` and
 `pipe_be_send_at_init` at most 1024 each (`C_TEXT_MAX`, `SEND_AT_INIT_MAX`). Local only (never set remotely,
@@ -139,7 +139,7 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
 ### 3.3 Connected pipe: data flow
 
 - **Opening.** The back end (TCP connection, device, `send_at_init`) opens only after the link is accepted
-  (after the port allow list and UA). A first frame without connect (XID, RR, I) opens nothing (security review S9, `feature/core` 507560ae, not yet merged).
+  (after the port allow list and UA). A first frame without connect (XID, RR, I) opens nothing (security review S9, `feature/core` 507560ae).
 - **Air → back end.** I-frame data goes to the buffer towards the back end. What does not fit waits in the
   endpoint (`rx_pending`, at most 64 KiB) and the pipe sets RNR (see 3.4).
 - **Back end → air.** Only the flow control of the connection counts. On every connection tick the pipe fills
@@ -171,7 +171,7 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
   existing folder; no folders are made. Write errors set state `error`; the back end retries at the next
   poll or write. The RX file grows to at most `pipe_parm_rx_max_kib` (default 10 MiB). When it is full: state
   `error` 'RX file full'; a connected pipe disconnects, a UI pipe drops and counts. When the other program
-  empties the file, the pipe goes on (security review S9, `feature/core` 507560ae, not yet merged).
+  empties the file, the pipe goes on (security review S9, `feature/core` 507560ae).
 - **tcp-server:** see 6 for security. A client that leaves (or is closed by security) ends only the client;
   the server keeps listening. Data the client sent before it left still goes to air. If `bind` fails, the
   server retries with backoff (state `waiting`).
@@ -227,7 +227,7 @@ pipes add `rnr` and `rx_pending`.
 **After `detach`** (pipe removed) the link stays, and no end path sends DISC any more: `detach()` marks the end
 point, a later `close()` ends it only via `on_end`, once and without DISC. Without `detach`, `close()` ends the link
 as before. Fixed in the pipe manager (`feature/core` 2a651473) and in `pipe_endpoint.close` (`feature/ax25`
-71cb5d37, not yet merged); protocol test `test_close_after_detach_keeps_the_link`.
+71cb5d37); protocol test `test_close_after_detach_keeps_the_link`.
 
 ## 6. Security
 
@@ -244,7 +244,7 @@ as before. Fixed in the pipe manager (`feature/core` 2a651473) and in `pipe_endp
 - **tcp-client:** the service behind a tcp-client sees every caller on air as a local user (127.0.0.1). Never
   point it at PoPT's own services that trust loopback (Telnet, web, APRS server, TNC emulator). For a
   connected pipe the port allow list should be on. A UI pipe is not covered by the allow list; its sender can
-  be forged. A tcp-client on loopback gives a warning in the log and in the GUI (security review S9, `feature/core` 507560ae, not yet merged).
+  be forged. A tcp-client on loopback gives a warning in the log and in the GUI (security review S9, `feature/core` 507560ae).
 - The sysop is responsible for content and call sign identification of what a pipe sends.
 
 ## 7. Versions
@@ -255,7 +255,7 @@ There is no version on the wire.
 |---|---|---|
 | – | earlier | pipe with file back end, UI and connected (date not recorded) |
 | – | 2026-12 (code base 3d20a0b5, merged) | TCP server default `127.0.0.1:8023` and loopback warning (SECURITY-57); security service `pipe`; `pyserial` optional; P1 fixes |
-| P3b (S0–S6) | 2026-12-22 | new pipe tool (`feature/core` 1aa2995f, not yet merged): `PipeManager` as the only write path, one `PipeLoop`, buffers with back-pressure (RNR), connected pipe follows link flow control, file back end with atomic rename, tcp-server keeps listening, reconnect with backoff, serial fixes, no error texts on air, `status()` |
+| P3b (S0–S6) | 2026-12-22 | new pipe tool (`feature/core` 1aa2995f, merged in R39): `PipeManager` as the only write path, one `PipeLoop`, buffers with back-pressure (RNR), connected pipe follows link flow control, file back end with atomic rename, tcp-server keeps listening, reconnect with backoff, serial fixes, no error texts on air, `status()` |
 
 **Old behaviour (3d20a0b5, merged):** one `AX25Pipe` per pipe, driven by a 0.5 s task. The file back end read
 and then emptied the TX file (bytes written in between were lost). The connected pipe ignored
