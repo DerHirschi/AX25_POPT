@@ -60,16 +60,12 @@ answering every repeated I frame with REJ.
   tries the link is reset (SABM) as before. PoPT polls at most N2 + 1 times (2.2: N2), as every retry count of
   PoPT ends at n2 > N2. Up to round 40 PoPT sent all outstanding I frames again at the first
   expiry, then one at a time four times, and polled only after that. REJ and SREJ are handled as before.
-- *The second poll is the oldest I frame (round 42, decision DEV-Plan-Protokoll AX25-26 b).* The first expiry
-  (S5 / S8 -> S7 / S11) polls with RR P (RNR P while busy), as 2.2 "transmit enquiry": it costs little air time
-  when only the acknowledgement got lost. Every further expiry in S7 sends the oldest open I frame (V(A)) again
-  with P = 1 instead of RR P; the frame is the enquiry itself (AX.25 2.0: a repeat with the poll bit as the
-  query). It counts like RR P (RC + 1), starts T1 (it is the T1 anchor, rules 2 and 6 of the TX confirmation),
-  gives no RTT sample (poll; Karn for the frame). The peer answers with RR F (REJ F with a wrong N(S)); that is
-  the final. Frames sent again after the final go without P. Not in S11 - S13: busy ourselves we poll with
-  RNR P, a busy peer gets no I frame. Nothing open or T1 stopped: RR P as before. Reason: on a lossy path (a
-  digi) 'poll, final, I' needs three good transmissions per repeat; YAPP over the digi saw gaps of up to 120 s
-  (Testwache, radio model). N2 and the link reset stay as they were.
+- *Every enquiry is RR P (round 42).* Every T1 expiry in timer recovery polls with RR P (RNR P while busy), as
+  2.2 "transmit enquiry"; the open I frames go again after the final, without P. The I frame with P as the second
+  enquiry (decision AX25-26 b, built in 3205ba62) is withdrawn before the release: in the radio model
+  (funk_cb_2212, 12 seeds, 10 KB) it doubled the I repetitions without TX confirmation (digi/busy channel 379 ->
+  891, REJ 99 -> 245, throughput 7.9 -> 7.0 B/s) and cost repetitions with it too (179 against 114). On a busy
+  channel the frame mostly still waited at the TNC, or the peer had it already and answered the copy with REJ.
 - *Partial acknowledgement and REJ (round 41b, AX.25 2.2).* An RR stops T1 only when nothing is left
   unacknowledged; an N(R) that acknowledges part of the frames restarts T1, the rest waits for T1 and its poll.
   Up to round 41 every RR stopped T1 and the next cron sent all open frames again at once (Testwache AX-D2; a
@@ -183,7 +179,7 @@ the full N2 and the caller ended first. Code: `ax25Digi.py` `_limit_setup_n2`. T
 later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
 tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`
 `test_everything_at_once`: AXIP, 15 % duplicates, delay 1-12 ticks, 10 % loss) gets wrong data in a few cases:
-in 600 cases 2 on round 41, 1 with round 42 without the I-frame poll, 6 with it (more frames with P in flight);
+in 600 cases 2 on round 41, 1 with round 42 without the I-frame poll (now withdrawn), 6 with it;
 also a late duplicate SABM in the data phase is a legitimate reset of the peer under 2.2 (case 72). The case is
 marked as a known limit (DEV-Testwache). Modulo 128 (SABME, section 3) practically removes this class.
 

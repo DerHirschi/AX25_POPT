@@ -930,13 +930,13 @@ class S7WaitForFinal(DefaultStat):
         pass
 
     def _t1_fail(self):
-        """ T1 ran out again while our poll is open (n2 >= 1). R42 (decision DEV-Plan-Protokoll, AX25-26 b): the
-            oldest open I frame with P = 1 is the enquiry now (AX.25 2.0), RR P only when nothing is open or T1
-            is stopped (no expiry of its own). The first enquiry (S5 -> S7) stays RR P (2.2 'transmit enquiry':
-            saves air time when only the acknowledgement was lost). Not in S11 - S13 (own or peer busy). """
+        """ T1 ran out again while our poll is open (n2 >= 1): RR P again (2.2 'transmit enquiry'). R42: the I frame
+            with P as the second enquiry (AX25-26 b, 3205ba62) is withdrawn - in the radio model it doubled the I
+            repetitions without TX confirmation (digi/busy 379 -> 891, REJ 99 -> 245, throughput -11 %) and cost
+            more than it saved with it (179 against 114); the frame mostly still waited at the TNC or the peer
+            had it (DEV-AX25 measurement 22.12.). """
         conn = self._ax25conn
-        if not (conn.t1 and conn.send_I_poll()):
-            conn.send_RR(pf_bit=True, cmd_bit=True)
+        conn.send_RR(pf_bit=True, cmd_bit=True)
         conn.n2 += 1
         conn.set_T1()
 

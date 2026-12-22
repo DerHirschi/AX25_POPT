@@ -1345,7 +1345,7 @@ class AX25Conn:
         if pac is None:
             return
         pac.ctl_byte.nr = self.vr
-        pac.ctl_byte.pf = False                 # R42: it may have gone as our poll (send_I_poll) before
+        pac.ctl_byte.pf = False                 # R42: a repeat never carries P (the enquiry is RR P)
         pac.ctl_byte.IcByte()                   # monitor text without P
         if pac not in self.tx_buf_2send:
             pac._never_sent = False             # it went out before (_acks_unsent)
@@ -1367,7 +1367,7 @@ class AX25Conn:
         for i in range(min(max_pac, len(index_list))):
             pac = self.tx_buf_unACK[index_list[i]]
             pac.ctl_byte.nr = self.vr
-            pac.ctl_byte.pf = False             # R42: it may have gone as our poll (send_I_poll) before
+            pac.ctl_byte.pf = False             # R42: a repeat never carries P (the enquiry is RR P)
             pac.ctl_byte.IcByte()               # monitor text without P
             if not any(frame is pac for frame in self.tx_buf_2send):
                 pac._never_sent = False         # it went out before (_acks_unsent)
@@ -2722,30 +2722,6 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.SABMEcByte()
         self.tx_buf_2send.append(new_axFrame)
-
-    def send_I_poll(self) -> bool:
-        """ R42 (decision DEV-Plan-Protokoll, PLAN-PROTOKOLL>AX25-26 b): timer recovery after the first enquiry -
-            the oldest open I frame (V(A)) goes again with P = 1 and is the enquiry itself (AX.25 2.0: a repeat
-            with the poll bit as the query). On long lossy paths (digi) this saves the round 'poll, final, I': with
-            RR P the frame went only after the final, three good transmissions per repeat (Testwache: YAPP over
-            the digi, gaps up to 120 s). The peer answers with RR F (or REJ F); that is our final. No sample from
-            the open frames (poll), Karn for the repeated one. False: nothing open (the caller sends RR P). """
-        if not self.tx_buf_unACK:
-            return False
-        ns = next(iter(self.tx_buf_unACK))      # V(A): the dict keeps the sending order (as resend_unACK_buf)
-        pac = self.tx_buf_unACK[ns]
-        pac.ctl_byte.nr = self.vr
-        pac.ctl_byte.pf = True
-        pac.ctl_byte.IcByte()                   # command, mon_str with P
-        self._poll_no_sample()
-        self._karn_discard(ns)
-        if not any(frame is pac for frame in self.tx_buf_2send):
-            pac._never_sent = False             # it went out before (_acks_unsent)
-            self.tx_buf_2send.append(pac)
-        if self.diag is not None:
-            self.diag.event('resend', count=1, ns_from=int(ns), ns_to=int(ns),
-                            why=self.__dict__.get('_diag_why', '') or 'poll')
-        return True
 
     def send_RR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()

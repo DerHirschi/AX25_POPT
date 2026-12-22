@@ -1,6 +1,7 @@
 """
 R42 (decisions DEV-Plan-Protokoll AX25-26 / AX25-28): the parts after the acceptance of 3205ba62.
-* SOLL: a SREJ repeat of the frame that went as our I poll goes without P (and its monitor text without '+').
+* SOLL: a SREJ repeat of a frame that went with P goes without P (and its monitor text without '+'). The I poll itself
+  (3205ba62) is withdrawn (radio model 22.12.); every repeat path still clears P.
 * An N(R) that would acknowledge an I frame not sent yet is an invalid N(R) (fuzz case 2 of
   test_proto_ax25_disturb: a REJ of the last round of the sequence numbers acknowledged frames still waiting for T2).
 * c1: N2 polls and not one frame of the peer since the recovery began - DISC, no link reset with another N2 round.
@@ -23,9 +24,14 @@ def _three_out(test, **kw):
 
 
 def _to_the_i_poll(link):
+    """ frame 0 went out with P once (the I poll of 3205ba62 is withdrawn; a P left on a stored frame must still
+        not go out again on a repeat), then T1 ran out: we wait for the final in S7 """
+    pac = link.c.tx_buf_unACK[0]
+    pac.ctl_byte.pf = True
+    pac.ctl_byte.IcByte()
+    assert pac.ctl_byte.mon_str.endswith('+'), pac.ctl_byte.mon_str
     link.run(3.5)                                               # first expiry: RR P
-    link.run(link.now() + link.c.t1 - link.clock.now + 0.5)     # second: the oldest I frame with P
-    assert link.out[-1][1:6] == ('I', 0, 0, True, True), link.out[-1]
+    assert link.c.l3_state_id == 7
 
 
 class TestSrejRepeatWithoutP(unittest.TestCase):
