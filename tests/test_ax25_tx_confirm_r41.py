@@ -139,11 +139,12 @@ class TestEstimator(Base):
     def test_sample_from_end_of_transmission(self):
         """ the answer time is measured from the confirmed end; T1 from the next end uses 3 x of it, not below the
             floor of the port (rule 5) """
-        link = self.burst(parm_T1_min=500)
+        link = self.burst()                              # T1 (floor 3 s) still runs when the RR comes: no poll
         link.confirm(link.ids('I')[-1], 0.2)
         link.run(1.6, [(1.5, _frame('RR', nr=3))])       # acknowledged 1.2 s after the end (now 1.5 - end 0.3)
         self.assertAlmostEqual(link.c._srtt_end, 1.2, delta=TICK_TOL)
         self.assertAlmostEqual(link.c._t1_from_end_s(), 3 * link.c._srtt_end, delta=1e-9)
+        link.c._parm_T1_min = 0.5                       # s
         link.c._srtt_end = 0.05
         self.assertEqual(link.c._t1_from_end_s(), 0.5)  # the floor
         link.c.n2 = 5
@@ -160,6 +161,26 @@ class TestEstimator(Base):
         link.run(4.0, [(3.9, _frame('RR', nr=3))])
         self.assertIsNone(link.c._srtt_end)
         self.assertEqual(link.c.__dict__.get('_tx_end', {}), {})
+
+    def test_no_sample_from_an_ack_after_our_poll(self):
+        """ Plan-Protokoll SOLL: the final to our T1 poll holds the wait for T1; it gives no sample (2.2: SRT only
+            with RC = 0). Before: _srtt_end 4.1 s, T1 from the end 12.3 s """
+        link = self.burst()
+        link.confirm(link.ids('I')[-1], 0.2)
+        link.run(3.5)
+        self.assertEqual(link.c.l3_state_id, 7)                         # T1 ran out: polled
+        link.run(4.5, [(4.4, _frame('RR', nr=3, pf=True))])
+        self.assertIsNone(link.c._srtt_end)
+        self.assertEqual(link.c.__dict__.get('_tx_end', {}), {})
+
+    def test_one_sample_per_acknowledgement(self):
+        """ Plan-Protokoll KANN: an RR over a burst is one sample, from the newest frame (ends 0.1/0.2/0.3 s, RR at
+            1.3 s: 1.0 s), not one per frame (before: 1.2, 1.1, 1.0 averaged to about 1.17) """
+        link = self.burst()
+        for k, fid in enumerate(link.ids('I')):
+            link.confirm(fid, 0.0 + 0.1 * k)
+        link.run(1.4, [(1.3, _frame('RR', nr=3))])
+        self.assertAlmostEqual(link.c._srtt_end, 1.0, delta=0.02)
 
     def test_eax_block_is_kept(self):
         """ rule 5: on air with EAX the block time still holds after a move """
