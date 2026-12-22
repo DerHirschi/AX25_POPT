@@ -6,6 +6,12 @@ Revoke access and lock remote control without GUI (DEV-Rechte, rights gap check 
     python3 PoPT.py --telnet-mode MD2XYZ off|call|password [--dry-run]  # Telnet access mode of the base call
     python3 PoPT.py --block MD2XYZ on|off [--dry-run]                   # blocked flag of exactly this call
     python3 PoPT.py --remote-lock on|off [--dry-run]                    # remote control locked for all connections
+    python3 PoPT.py --set-rights MD2XYZ --no-login A,B --with-login C [--dry-run] [--yes]  # own rights (L-R2)
+    python3 PoPT.py --default-level LEVEL [--dry-run] [--yes]            # level of stations without own rights (L-R4)
+    python3 PoPT.py --rights-block CALL[,CALL] add|remove [--dry-run] [--yes]   # rights block list (L-R4)
+
+R43 (KOORDINATION 22.12.): --set-rights, a higher --default-level and --rights-block remove open access as well
+and ask like the openings above. Lists are checked against the registry (rights_manager.custom_rights_items).
 
 Openings (SECURITY>RECHTE-12 MUSS): --telnet-mode call, --telnet-mode password from off, --block off and
 --remote-lock off need a 'y' at the terminal or --yes, else rc 2 and nothing changes - the first steps of an
@@ -303,4 +309,198 @@ def run_remote_lock(on_off: str, dry_run=False, yes=False, out=print, stdin=None
     out(f"Remote control for all connections {'LOCKED' if on else 'unlocked'}")
     for note in notes:
         out(f"Warning: {note}")
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------- --set-rights (L-R2)
+
+def _split_items(text) -> list:
+    """ 'A,B C' -> ['A', 'B', 'C']; None, '' and '-' -> [] (no right in this list) """
+    if text is None or str(text).strip() in ('', '-'):
+        return []
+    return [item for item in str(text).replace(';', ',').replace(' ', ',').split(',') if item.strip()]
+
+
+def run_set_rights(call: str, no_login=None, with_login=None, dry_run=False, yes=False, out=print, stdin=None,
+                   ask=input, user_db=None) -> int:
+    """ Own rights of exactly this call, as 'Custom' in the rights tab; replaces what the call had (level or
+    custom). A right given that the call did not have before asks first (or --yes). """
+    from cfg.popt_config import POPT_CFG
+    from UserDB import rights_manager as rm
+    if no_login is None and with_login is None:
+        out("--set-rights needs --no-login and/or --with-login (comma list, '-' for none)")
+        return EXIT_ERROR
+    wo, bad_wo = rm.normalize_custom_items(_split_items(no_login))
+    w, bad_w = rm.normalize_custom_items(_split_items(with_login))
+    if bad_wo or bad_w:
+        out(f"Rights not set: unknown right(s) {', '.join(bad_wo + bad_w)} (see the rights tab)")
+        return EXIT_ERROR
+    both = sorted(set(wo) & set(w))
+    if both:
+        out(f"Rights not set: {', '.join(both)} in both lists (without login counts with login too)")
+        return EXIT_ERROR
+    user_db = _user_db(user_db)
+    call, error = _checked_call(call, user_db)
+    if error:
+        out(f"Rights not set: {error}")
+        return EXIT_ERROR
+    entry = _stored_entry(user_db, call)
+    old = rm._explicit_rights(entry) if entry is not None else None
+    if old is None:
+        level, custom = rm.inherited_rights(user_db, call)
+        old = custom if custom is not None else level
+    new = {'no_login': sorted(wo), 'with_login': sorted(w)}
+    levels = POPT_CFG.right_level_tab
+    opened = rm.rights_opened(old, new, levels)
+    old_name = 'custom' if isinstance(old, dict) else old
+    out(f"{call}: {old_name} -> custom: without login {', '.join(new['no_login']) or '-'};"
+        f" with login {', '.join(new['with_login']) or '-'}")
+    if opened:
+        out(f"Gives {call} new: {', '.join(opened)}")
+    from core.rights.legacy import no_login_warn_rights
+    warn = no_login_warn_rights(new['no_login'])     # F-RM1: like the question of the rights tab
+    if warn:
+        out(f"Note: {', '.join(warn)} without login - anyone using this call may change things")
+    if dry_run:
+        out("(dry run, nothing written)")
+        return EXIT_OK
+    if opened and not confirm(f"Give {call} these rights?", yes, out, stdin, ask):
+        out(f"Rights not set: {NOT_CONFIRMED}")
+        return EXIT_ERROR
+    notes = []
+
+    def change():
+        key = rm.set_custom_rights(call, new['no_login'], new['with_login'], user_db=user_db, by='console')
+        return {'rights_err_call': f'{call}: no user DB entry (held call?)'}.get(key, key)
+    error = _write(user_db, change)
+    if error:
+        out(f"Rights not set: {error}")
+        logger.error(f"Console-Rights: custom rights of {call} not set: {error}")
+        return EXIT_ERROR
+    # detail values are text of at most 200 characters (audit_file): the lists comma separated, counts apart
+    _audit('custom_set', call, notes, service='rights', no_login=','.join(new['no_login']),
+           with_login=','.join(new['with_login']), n_no_login=len(new['no_login']),
+           n_with_login=len(new['with_login']), old=old_name)
+    out(f"Set own rights of {call}")
+    for note in notes:
+        out(f"Warning: {note}")
+    logger.info(f"Console-Rights: custom rights of {call} set (console)")
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------- global rights (L-R4)
+
+SAVE_WAIT_S = 10
+
+
+def _store_global_rights(cfg, new_glb: dict) -> str:
+    """ glb_rights into the main config at once, checked; '' = on disk """
+    from cfg.constant import CFG_data_path, CFG_MAIN_data_file
+    error = check_writable()
+    if error:
+        return error
+    main_file = CFG_data_path + CFG_MAIN_data_file
+    watch = FileWatch([main_file])
+    cfg.set_global_rights(new_glb)
+    cfg.save_MAIN_CFG_to_file()
+    if not cfg.flush_saves(SAVE_WAIT_S) or watch.not_written():
+        return f'{main_file} not written (see log)'
+    return ''
+
+
+def run_default_level(level: str, dry_run=False, yes=False, out=print, stdin=None, ask=input, cfg=None) -> int:
+    """ Level of every station without own rights (glb_rights['default_level']); a level that gives more asks """
+    from UserDB import rights_manager as rm
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG as cfg
+    level = str(level or '').strip()
+    levels = rm.known_rights_levels()
+    if level not in levels:
+        out(f"Default level not set: unknown level '{level}' ({', '.join(levels)})")
+        return EXIT_ERROR
+    glb = dict(cfg.global_rights)
+    old = str(glb.get('default_level', 'basic') or 'basic')
+    if old == level:
+        out(f"Default level is {level} already")
+        return EXIT_OK
+    opened = rm.rights_opened(old, level, cfg.right_level_tab)
+    out(f"Default level: {old} -> {level}")
+    if opened:
+        out(f"Gives every station without own rights new: {', '.join(opened[:12])}"
+            + (f" and {len(opened) - 12} more" if len(opened) > 12 else ''))
+    if dry_run:
+        out("(dry run, nothing written)")
+        return EXIT_OK
+    if opened and not confirm(f"Raise the default level to {level}?", yes, out, stdin, ask):
+        out(f"Default level not set: {NOT_CONFIRMED}")
+        return EXIT_ERROR
+    glb['default_level'] = level
+    error = _store_global_rights(cfg, glb)
+    if error:
+        out(f"Default level not set: {error}")
+        return EXIT_ERROR
+    notes = []
+    _audit('default_level_set', 'console', notes, service='rights', level=level, old=old)
+    out(f"Set default level: {level}")
+    for note in notes:
+        out(f"Warning: {note}")
+    logger.info(f"Console-Rights: default level {old} -> {level} (console)")
+    return EXIT_OK
+
+
+ADD_REMOVE = ('add', 'remove')
+
+
+def run_rights_block(calls: str, action: str, dry_run=False, yes=False, out=print, stdin=None, ask=input,
+                     cfg=None) -> int:
+    """ Rights block list (glb_rights['block_list'], A23): add never takes an own call; remove asks """
+    from gui import rights_block_list as rbl
+    if cfg is None:
+        from cfg.popt_config import POPT_CFG as cfg
+    action = str(action or '').strip().lower()
+    if action not in ADD_REMOVE:
+        out("--rights-block CALL[,CALL] add|remove")
+        return EXIT_ERROR
+    given, invalid, own = rbl.parse(calls, _own_calls() if action == 'add' else ())
+    if invalid:
+        out(f"Block list not changed: invalid call(s) {', '.join(invalid)}")
+        return EXIT_ERROR
+    if own:
+        out(f"Block list not changed: {', '.join(own)} is an own call - blocking it would lock the sysop out")
+        return EXIT_ERROR
+    if not given:
+        out("--rights-block needs at least one call")
+        return EXIT_ERROR
+    glb = dict(cfg.global_rights)
+    old = [str(c).upper() for c in (glb.get('block_list') or [])]
+    if action == 'add':
+        new = old + [c for c in given if c not in old]
+    else:
+        new = [c for c in old if c not in given]
+        missing = [c for c in given if c not in old]
+        if missing:
+            out(f"Note: {', '.join(missing)} not in the block list")
+    added, removed = rbl.diff(old, new)
+    if not added and not removed:
+        out(f"Block list unchanged: {rbl.as_text(old) or '-'}")
+        return EXIT_OK
+    out(f"Block list: {rbl.as_text(old) or '-'} -> {rbl.as_text(new) or '-'}")
+    if dry_run:
+        out("(dry run, nothing written)")
+        return EXIT_OK
+    if removed and not confirm(f"Remove {', '.join(removed)} from the block list (remote access again)?", yes,
+                               out, stdin, ask):
+        out(f"Block list not changed: {NOT_CONFIRMED}")
+        return EXIT_ERROR
+    glb['block_list'] = new
+    error = _store_global_rights(cfg, glb)
+    if error:
+        out(f"Block list not changed: {error}")
+        return EXIT_ERROR
+    notes = []
+    _audit('block_list_set', 'console', notes, service='rights', added=','.join(added), removed=','.join(removed))
+    out(f"Set block list: {rbl.as_text(new) or '-'}")
+    for note in notes:
+        out(f"Warning: {note}")
+    logger.info(f"Console-Rights: rights block list +{len(added)} -{len(removed)} (console)")
     return EXIT_OK

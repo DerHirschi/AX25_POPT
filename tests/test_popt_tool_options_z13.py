@@ -56,6 +56,9 @@ class TestExtraOptionsAlone(unittest.TestCase):
         # CORE>RECHTE-1: a removal names its target, never the default --for prp
         (['--set-password', 'MD2XYZ', '--clear'], '--clear needs --for web|prp|telnet'),
         (['--set-password', 'MD2XYZ', '--clear', '--yes'], '--clear needs --for web|prp|telnet'),
+        # R43 L-R2: the lists only with --set-rights
+        (['--no-login', 'QUIT'], '--no-login only goes with --set-rights'),
+        (['--set-level', 'MD2XYZ', 'basic', '--with-login', 'SEC'], '--with-login only goes with --set-rights'),
     )
 
     def test_refused_with_hint(self):
@@ -120,7 +123,9 @@ class TestHelp(unittest.TestCase):
     """ Z15 """
     def setUp(self):
         out = io.StringIO()
-        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit):
+        # wide help: argparse breaks long lines also at hyphens ('--rights- block'), which depends on the terminal
+        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit), \
+                mock.patch.dict(os.environ, {'COLUMNS': '1000'}):
             PoPT.parse_args(['--help'])
         self.text = ' '.join(out.getvalue().split())
 
@@ -128,7 +133,8 @@ class TestHelp(unittest.TestCase):
         self.assertIn('--add-station: name of the new station', self.text)
         self.assertIn('with a console tool (e.g. --add-port) it only sets up', self.text)
         self.assertIn('--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, '
-                      '--converse-*, --set-cfg: only show what would change', self.text)
+                      '--converse-*, --set-cfg, --set-rights, --default-level, --rights-block: only show what '
+                      'would change', self.text)
         self.assertIn('--set-cfg PATH VALUE', self.text)
         self.assertIn('--get-cfg PATH', self.text)
         self.assertIn('factory levels:', self.text)

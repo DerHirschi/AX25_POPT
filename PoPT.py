@@ -48,8 +48,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true',
                        help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, "
-                            "--converse-*, --set-cfg: only show what would change (the other tools have no trial run and "
-                            "refuse it)")
+                            "--converse-*, --set-cfg, --set-rights, --default-level, --rights-block: only show what "
+                            "would change (the other tools have no trial run and refuse it)")
     tools.add_argument('--local', action='store_true',
                        help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
@@ -71,7 +71,8 @@ def parse_args(argv=None, nogui_default=None):
                             "role; telnet: access off); asks")
     tools.add_argument('--yes', dest='pw_yes', action='store_true',
                        help="--clear/--extproc and openings (--telnet-mode call, --block off, --remote-lock off, "
-                            "--converse-listen/--converse-host with an open bind) without asking")
+                            "--converse-listen/--converse-host with an open bind, new rights, a higher default level, "
+                            "--rights-block remove) without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--add-station', metavar='CALL', default=None,
@@ -86,6 +87,17 @@ def parse_args(argv=None, nogui_default=None):
                        help="Telnet access mode of CALL (password: needs a Telnet password) [--dry-run]")
     tools.add_argument('--block', nargs=2, metavar=('CALL', 'on|off'), default=None,
                        help="block CALL (no remote access, as in the rights tab; never an own call) [--dry-run]")
+    tools.add_argument('--set-rights', metavar='CALL', default=None,
+                       help="own rights of exactly this call (as 'Custom' in the rights tab) with --no-login and/or "
+                            "--with-login; a new right asks first (or --yes)")
+    tools.add_argument('--no-login', dest='rights_no_login', metavar='A,B', default=None,
+                       help="--set-rights: rights without login (CLI commands, functions; '-' none)")
+    tools.add_argument('--with-login', dest='rights_with_login', metavar='A,B', default=None,
+                       help="--set-rights: rights only after the SYS/PRP login ('-' none)")
+    tools.add_argument('--default-level', metavar='LEVEL', default=None,
+                       help="level of every station without own rights; a higher one asks first (or --yes)")
+    tools.add_argument('--rights-block', nargs=2, metavar=('CALL[,CALL]', 'add|remove'), default=None,
+                       help="rights block list (remote access, PRP, telnet, web); never an own call; remove asks")
     tools.add_argument('--remote-lock', choices=('on', 'off'), default=None,
                        help="lock remote control for all connections (SYS/PRP login, sysop rights) [--dry-run]")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
@@ -187,6 +199,7 @@ TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_p
          ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
          ('converse_host', '--converse-host'), ('converse_link', '--converse-link'),
          ('converse_listen', '--converse-listen'),
+         ('set_rights', '--set-rights'), ('default_level', '--default-level'), ('rights_block', '--rights-block'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
          ('notify_test', '--notify-test'), ('get_cfg', '--get-cfg'), ('set_cfg', '--set-cfg'))
 NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
@@ -194,11 +207,13 @@ NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
               ('pw_for', '--for', ('set_password',)),
               ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock',
-                                     'converse_host', 'converse_listen')),
+                                    'converse_host', 'converse_listen', 'set_rights', 'default_level', 'rights_block')),
+              ('rights_no_login', '--no-login', ('set_rights',)),
+              ('rights_with_login', '--with-login', ('set_rights',)),
               ('station_ports', '--port', ('add_station',)),
               ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
                                         'remote_lock', 'converse_host', 'converse_link', 'converse_listen',
-                                        'set_cfg')),
+                                        'set_cfg', 'set_rights', 'default_level', 'rights_block')),
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
@@ -275,6 +290,7 @@ def has_console_tool(args):
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
                 or args.dw_list_devices or args.converse_host or args.converse_link or args.converse_listen
                 or args.get_cfg is not None or args.set_cfg
+                or args.set_rights or args.default_level or args.rights_block
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -314,6 +330,15 @@ def run_console_tools(args):
     if args.set_level:
         from core.console_access import run_set_level
         return run_set_level(*args.set_level)
+    if args.set_rights or args.default_level or args.rights_block:
+        # L-R2/L-R4 (DEV-Rechte, R43): local only, saved at once, the module audits each change
+        from core import console_rights
+        if args.set_rights:
+            return console_rights.run_set_rights(args.set_rights, args.rights_no_login, args.rights_with_login,
+                                                 dry_run=args.dry_run, yes=args.pw_yes)
+        if args.default_level:
+            return console_rights.run_default_level(args.default_level, dry_run=args.dry_run, yes=args.pw_yes)
+        return console_rights.run_rights_block(*args.rights_block, dry_run=args.dry_run, yes=args.pw_yes)
     if args.telnet_mode or args.block or args.remote_lock:
         # L-R1/L-R3 (DEV-Rechte): local only, saved at once, the module audits each change
         from core import console_rights

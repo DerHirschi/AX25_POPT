@@ -318,6 +318,167 @@ def set_rights_level(call_str: str, level: str, user_db=None, by: str = 'local')
     return ''
 
 
+def custom_rights_items() -> tuple:
+    """ L-R2: the items custom rights per call may name - what the rights tab offers (CLI commands of the
+    'all' list, PRP functions, function rights), every CLI command the registry knows, and 'all' """
+    from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
+    from prp.prp_const import PRP_FNC_TAB
+    from core.rights.registry import CLI_PREFIX, FUNCTION_RIGHTS
+    cmds = set(CLI_DEF_CMD_ALL) | {name[len(CLI_PREFIX):] for name in default_registry().names()
+                                   if name.startswith(CLI_PREFIX)}
+    return (tuple(sorted(cmds)) + tuple(sorted(set(PRP_FNC_TAB) | set(CLI_FUNCTION_RIGHTS) | set(FUNCTION_RIGHTS)))
+            + ('all',))
+
+
+def normalize_custom_items(items) -> tuple:
+    """ -> (items in their stored spelling, first occurrence kept; unknown items as given). CLI commands are
+    upper case, PRP functions and function rights lower case, as in the rights tab. """
+    known = {item.upper(): item for item in custom_rights_items()}
+    found, unknown = [], []
+    for item in items or ():
+        text = str(item).strip()
+        if not text:
+            continue
+        name = known.get(text.upper())
+        if name is None:
+            if text not in unknown:
+                unknown.append(text)
+        elif name not in found:
+            found.append(name)
+    return found, unknown
+
+
+def _grant_sets(rights, levels: dict) -> tuple:
+    """ (items without login, items with login, PRP admin) a level name or custom dict grants - for comparing
+    old and new rights; 'all' stays an item (granted() replaces it without login by the 'basic' list) """
+    if isinstance(rights, dict):
+        table, custom = rights, True
+    else:
+        table = levels.get(rights) if isinstance(levels, dict) else None
+        table, custom = (table if isinstance(table, dict) else {}), False
+    without = set(granted(table, False, levels))
+    with_ = set(granted(table, True, levels))
+    prp_admin = 'prp_admin' in with_ or (custom and 'all' in with_) or (not custom and rights == PRP_ADMIN_LEVEL)
+    return without, with_, prp_admin
+
+
+def rights_opened(old, new, levels: dict) -> list:
+    """ L-R2/L-R4 (SECURITY>RECHTE-12): what new rights (level name or custom dict) give that the old ones did not
+    - sorted items, '<item> (without login)' for a right that was only given with login before. 'all' after the
+    login covers every item but the PRP admin (N54). [] = no opening (the same or less). """
+    old_wo, old_w, old_admin = _grant_sets(old, levels)
+    new_wo, new_w, new_admin = _grant_sets(new, levels)
+    opened = []
+    for item in sorted(new_w - {'prp_admin'}):
+        if item not in old_w and 'all' not in old_w:
+            opened.append(item)
+    for item in sorted(new_wo):
+        if item not in old_wo and item not in opened:
+            opened.append(f'{item} (without login)' if item in old_w or 'all' in old_w else item)
+    if new_admin and not old_admin:
+        opened.append('prp_admin')
+    return opened
+
+
+def set_custom_rights(call_str: str, no_login, with_login, user_db=None, by: str = 'local') -> str:
+    """ L-R2, sysop only (console --set-rights): own rights of exactly this call as the rights tab stores them
+    ('Custom': lists without / with login, the routing marker set so nothing is merged in again). Items are
+    checked against custom_rights_items(); an item in both lists is refused (the tab ticks one of the two).
+    The entry is made if missing. '' = ok, else an error key: 'rights_err_item', 'rights_err_both',
+    'rights_err_call'. Saved at once when it takes something away (SECURITY>USERDB-21). """
+    no_login, bad_wo = normalize_custom_items(no_login)
+    with_login, bad_w = normalize_custom_items(with_login)
+    if bad_wo or bad_w:
+        return 'rights_err_item'
+    if set(no_login) & set(with_login):
+        return 'rights_err_both'
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    call = str(call_str or '').upper().strip()
+    entry = user_db.get_entry(call, add_new=True, with_ssid=True) if call else None
+    stored = getattr(user_db, 'db', {})
+    if not entry or getattr(entry, 'call_str', '') != call or stored.get(call) is not entry:
+        return 'rights_err_call'        # no valid call, or a held call (volatile entry, never saved)
+    old_rights = _explicit_rights(entry)
+    if old_rights is None:
+        level, custom = inherited_rights(user_db, call)
+        old_rights = custom if custom is not None else level
+    old = old_rights if isinstance(old_rights, str) else 'custom'
+    new = {'no_login': sorted(no_login), 'with_login': sorted(with_login), 'cli_rights': CUSTOM_CLI_RIGHTS}
+    levels = POPT_CFG.right_level_tab
+    taken = bool(rights_opened(new, old_rights, levels))       # anything less than before
+    given = bool(rights_opened(old_rights, new, levels))       # anything more
+    entry.rights = new
+    # USERDB>RECHTE-10: background only for a pure grant; less, mixed or unchanged: at once (in doubt revoke)
+    _save_change(user_db, revoke=taken or not given)
+    logger.info(f"PoPT Rights: custom rights of {call}: {len(no_login)} without, {len(with_login)} with login ({by})")
+    try:
+        from core.security import get_security
+        get_security().audit('rights', 'custom_set', call=call, by=by, no_login=new['no_login'],
+                             with_login=new['with_login'], old=old)
+    except Exception as ex:     # an audit error never stops the change (like set_rights_level)
+        log_throttled(logger, logging.WARNING, ('rights_custom_audit', type(ex).__name__),
+                      f"PoPT Rights: audit of the custom rights failed ({type(ex).__name__})")
+    return ''
+
+
+def rights_overview(user_db=None, global_rights=None, levels=None) -> dict:
+    """ L-W1 (System-Web section 'rights', read only, role admin; DEV-Web shows it): the rights of this station
+    as plain data - never a password, hash or IP. Calls: only entries with something set (own rights, blocked,
+    a password, telnet mode or System-Web role). Tk-free, never raises for a broken entry. """
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    glb = global_rights if isinstance(global_rights, dict) else POPT_CFG.global_rights
+    levels = levels if isinstance(levels, dict) else POPT_CFG.right_level_tab
+    level_rows = []
+    for name in sorted(levels if isinstance(levels, dict) else ()):
+        table = levels.get(name) if isinstance(levels.get(name), dict) else {}
+        no_login, with_login = _as_list(table.get('no_login')), _as_list(table.get('with_login'))
+        level_rows.append({'name': str(name), 'no_login': len([i for i in no_login if i != 'all']),
+                           'with_login': len([i for i in with_login if i != 'all']),
+                           'all': 'all' in no_login + with_login, 'protected': name in PROTECTED_LEVELS})
+    try:
+        from ax25.ax25_ports.telnet.telnet_auth import access_state
+    except ImportError:
+        access_state = None
+
+    def _count(rights, key) -> int:
+        return len([i for i in _as_list(rights.get(key)) if i != 'all']) if isinstance(rights, dict) else 0
+    calls = []
+    db = getattr(user_db, 'db', None)
+    for call in sorted(db if isinstance(db, dict) else ()):
+        entry = db.get(call)
+        try:
+            rights = _explicit_rights(entry)
+            tn = access_state(entry) if access_state is not None else {}
+            row = {'call': str(call),
+                   'rights': rights if isinstance(rights, str) else ('custom' if rights else ''),
+                   'custom_no_login': _count(rights, 'no_login'), 'custom_with_login': _count(rights, 'with_login'),
+                   'custom_all': isinstance(rights, dict) and 'all' in _as_list(rights.get('no_login'))
+                   + _as_list(rights.get('with_login')),
+                   'blocked': bool(getattr(entry, 'blocked', False)),
+                   'prp_pw': bool(getattr(entry, 'auth_password', None)),
+                   'tn_mode': str(tn.get('mode') or 'off'), 'tn_pw': bool(tn.get('pw_set')),
+                   'gui_role': str(getattr(entry, 'gui_role', '') or '') if str(getattr(entry, 'gui_role', '') or '')
+                   in GUI_ROLES else '',
+                   'gui_pw': bool(getattr(entry, 'gui_pw_hash', None))}
+        except Exception as ex:     # noqa: one broken entry never hides the others
+            log_throttled(logger, logging.WARNING, ('rights_overview', type(ex).__name__),
+                          f"PoPT Rights: overview skips an entry ({type(ex).__name__})")
+            continue
+        if row['rights'] or row['blocked'] or row['prp_pw'] or row['tn_mode'] != 'off' or row['tn_pw'] \
+                or row['gui_role'] or row['gui_pw']:
+            calls.append(row)
+    return {'default_level': str(glb.get('default_level', 'basic') or 'basic'),
+            'remote_locked': bool(remote_control_locked()),
+            'remote_access_allowed': bool(glb.get('remote_access_allowed', True)),
+            'login_required_for_extended': bool(glb.get('login_required_for_extended', True)),
+            'block_list': [str(c).upper() for c in (glb.get('block_list') or ())],
+            'levels': level_rows, 'calls': calls}
+
+
 def _base_call_of(call_str: str) -> str:
     return call_tuple_fm_call_str(str(call_str or ''))[0]
 
