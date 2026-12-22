@@ -90,12 +90,15 @@ class DwMonitorView(ttk.Frame):
         self.btn_pause = ttk.Button(self._btns, text='⏸', width=2, command=self.toggle_pause)
         self.btn_clear = ttk.Button(self._btns, text='⌫', width=2, command=self.clear)
         self.btn_copy = ttk.Button(self._btns, text='⧉', width=2, command=self.copy)
-        for b, key in ((self.btn_pause, 'dwmon_pause'), (self.btn_clear, 'dwmon_clear'), (self.btn_copy, 'dwmon_copy')):
+        self.btn_pause.pack(side='left')
+        Tooltip(self.btn_pause, lambda: self._tr(self._pause_key()))     # paused: 'resume' (Lücken-Audit K)
+        for b, key in ((self.btn_clear, 'dwmon_clear'), (self.btn_copy, 'dwmon_copy')):
             b.pack(side='left')
             Tooltip(b, self._tr(key))
         self._more = ttk.Menubutton(self.head, text='⋯', width=2)
         menu = tk.Menu(self._more, tearoff=0)
-        menu.add_command(label=self._tr('dwmon_pause'), command=self.toggle_pause)
+        menu.add_command(label=self._tr('dwmon_pause'), command=self.toggle_pause)      # entry 0, see toggle_pause
+        self._menu = menu
         menu.add_command(label=self._tr('dwmon_clear'), command=self.clear)
         menu.add_command(label=self._tr('dwmon_copy'), command=self.copy)
         self._more['menu'] = menu
@@ -285,9 +288,13 @@ class DwMonitorView(ttk.Frame):
         self._scroller.after_insert(True, len(lines))
 
     # ================================================================ buttons / menu
+    def _pause_key(self) -> str:
+        return 'dwmon_resume' if self.model.paused else 'dwmon_pause'
+
     def toggle_pause(self):
         self.model.paused = not self.model.paused
         self.btn_pause.configure(text='▶' if self.model.paused else '⏸')
+        self._menu.entryconfigure(0, label=self._tr(self._pause_key()))
 
     def _clear_text(self):
         self.txt.configure(state='normal')
