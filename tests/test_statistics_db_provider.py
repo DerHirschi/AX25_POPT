@@ -3,6 +3,7 @@ line. Statistics provider 'database': KPIs and events in the overview, condition
 MH counts what the cap dropped; the hub asks the provider also while nobody looks (poll)."""
 import string
 import threading
+import time
 import unittest
 from unittest import mock
 
@@ -182,3 +183,34 @@ class TestHubPolls(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestHeadless(unittest.TestCase):
+    """ KOORDINATION>STATISTIK-49: without a statistics window nobody asked the hub, so poll() never ran and the
+    database provider never reached Notify. With a core the hub thread runs from the start; the idle poll loads
+    only the database provider. """
+
+    def test_core_without_window_reaches_notify(self):
+        from types import SimpleNamespace
+        sent = []
+        core = SimpleNamespace(get_database=lambda: FakeDb(ok=False), get_MH=FakeMh(limit=500))
+        with mock.patch.object(hub_mod, 'POLL_S', 0.05), \
+                mock.patch('core.notify.alarm', side_effect=lambda cat, on, text, key='': sent.append((cat, key))), \
+                mock.patch('core.statistics.audit_export.maybe_start', return_value=None):
+            hub = StatisticsHub(core)
+            try:
+                deadline = time.monotonic() + 5.0
+                while not sent and time.monotonic() < deadline:
+                    time.sleep(0.02)
+                self.assertEqual(sent[:1], [('database', 'db_none')])
+                with hub._lock:
+                    loaded = set(hub._providers)
+                    pending = list(hub._pending)
+                self.assertEqual(loaded, {'database'})                   # only the watching provider
+                self.assertIn('core.statistics.port_provider:make', pending)
+            finally:
+                self.assertTrue(hub.stop(timeout=2.0))
+
+    def test_without_core_no_thread(self):
+        hub = StatisticsHub(None, factories=())
+        self.assertIsNone(hub._thread)

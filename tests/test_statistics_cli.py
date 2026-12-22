@@ -135,6 +135,7 @@ class TestPstat(_PstatCase):
         popt.get_MH = self.mh
         popt.port_manager.ax25_ports = {0: _port('DW'), 1: _port('AXIP')}
         hub = StatisticsHub(popt)
+        self.addCleanup(hub.stop, 2.0)          # with a core the hub thread runs from the start (L18)
         popt.get_statistics.return_value = hub
         with patch.object(hub, 'table', wraps=hub.table) as table, \
                 patch.object(hub, 'series', wraps=hub.series) as series:

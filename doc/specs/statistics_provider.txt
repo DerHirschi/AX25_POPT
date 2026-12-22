@@ -626,4 +626,7 @@ Statistik wurden still nicht gespeichert. Der Anbieter zeigt das.
   Notify: Kategorie 'database' (ab Werk an, mit DEV-Core L2), einmal je
   Ursache mit key = Ursache; db_lost meldet DEV-Core (L2) selbst.
   Der Hub fragt Anbieter mit poll() alle POLL_S (60 s) im Leerlauf, damit
-  eine Ursache auch ohne offenes Fenster gemeldet wird.
+  eine Ursache auch ohne offenes Fenster gemeldet wird. Mit Core läuft der
+  Hub-Thread ab dem Start (headless fragt sonst niemand den Hub); der
+  Leerlauf-Takt lädt nur POLL_FACTORIES (den Anbieter 'database'), die
+  übrigen Anbieter erst bei der ersten Anfrage.

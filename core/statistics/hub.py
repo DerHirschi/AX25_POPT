@@ -55,6 +55,8 @@ DEFAULT_PROVIDERS = (
 )
 CACHE_MAX_AGE = 30.0
 POLL_S = 60.0          # L18: providers with poll() are asked this often while the hub is idle
+# L18: providers that watch a state on their own; the idle hub loads only these (not the whole list) for poll()
+POLL_FACTORIES = ('core.statistics.db_provider:make',)
 CACHE_MAX_KEYS = 200
 
 
@@ -74,6 +76,10 @@ class StatisticsHub:
         # audit export without GUI (U8, core/statistics/audit_export.py): only with a core and if configured
         self._export = audit_export.maybe_start(self, popt_core) if popt_core is not None else None
         self.route_audit = None             # core/route_audit/engine.RouteAuditEngine, created on first use
+        if popt_core is not None:
+            # L18 (KOORDINATION>STATISTIK-49): headless nobody asks the hub, so its thread (idle: one wake-up per
+            # POLL_S) runs from the core's start on - the database provider reports to Notify without a window
+            self._ensure_thread()
 
     # ================================================================ providers
     def register(self, provider_or_factory):
@@ -90,9 +96,14 @@ class StatisticsHub:
             raise ValueError('statistics provider without id')
         self._providers[pid] = provider
 
-    def _load_pending(self):
+    def _load_pending(self, only=None):
+        """ import and create the pending providers; only: just these factory paths (the rest stays pending) """
         with self._lock:
-            pending, self._pending = self._pending, []
+            if only is None:
+                pending, self._pending = self._pending, []
+            else:
+                pending = [p for p in self._pending if p in only]
+                self._pending = [p for p in self._pending if p not in only]
             for path in pending:
                 try:
                     mod_name, func_name = path.split(':', 1)
@@ -397,8 +408,9 @@ class StatisticsHub:
         return True
 
     def _poll(self):
-        """ L18: providers that watch a state (poll()) notice it without anybody looking (Notify) """
-        self._load_pending()
+        """ L18: providers that watch a state (poll()) notice it without anybody looking (Notify). Loads only
+        POLL_FACTORIES: headless the other providers are not created by this """
+        self._load_pending(only=POLL_FACTORIES)
         with self._lock:
             provs = [p for p in self._providers.values() if callable(getattr(p, 'poll', None))]
         for prov in provs:
