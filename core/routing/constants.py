@@ -122,6 +122,7 @@ L4_L2_WAIT_MAX = 600       # s, PoPT (NR-F1): default params l4_l2_wait
 # the link's L2 made progress (V(A) or V(R) moved) within this time
 L4_L2_PROGRESS = 120
 L4_GONE_KEEP = 900.0      # s, PoPT (NR-F2): partner address of an ended circuit kept for a late DISREQ
+L4_NODE_GONE = 60         # s, PoPT (R43): default params l4_node_gone (circuits to a node gone from the table)
 L4_GRACE_GAP = 60.0       # s, PoPT (PRIO 64 A2): at most one retry grace per circuit in this time
 DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up
 
@@ -154,6 +155,7 @@ DEFAULT_PARAMS = dict(
     l4_l2_queue=4,        # L4 hands no new frame to a link whose L2 queue holds this many L3 frames (0 = off)
     l4_irtt=L4_IRTT,      # start SRTT of a new circuit (x10 ms, TNN fixed 1000)
     l4_l2_wait=L4_L2_WAIT_MAX,    # s, longest wait of an L4 frame in the L2 queue before its T1 runs
+    l4_node_gone=L4_NODE_GONE,    # s, circuits to a node gone from the node table end after this (0 = off)
 )
 MESSTIME = 180            # l3local.h: L+ test interval (s)
 # link_pause_max 0: longest pause by the port type. IP ports (AXIP, TNC emulator over TCP) cost no channel
@@ -168,6 +170,7 @@ PARAM_LIMITS = dict(
     max_nodes=(10, 5000), cir_hang=(10, 3600), link_fault=(0, 1),
     link_sabm=(0, 20), link_tries_fast=(1, 50), link_pause_max=(0, 7200),
     l4_l2_queue=(0, 50), l4_irtt=(100, 10000), l4_l2_wait=(60, 3600),
+    l4_node_gone=(0, 3600),
 )
 # 0 (= automatic) or at least this
-PARAM_ZERO_OR_MIN = dict(link_pause_max=LINK_PAUSE_MIN)
+PARAM_ZERO_OR_MIN = dict(link_pause_max=LINK_PAUSE_MIN, l4_node_gone=10)

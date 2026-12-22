@@ -33,6 +33,7 @@ L3RTT auf langsamen Links (ab R42, NR-F4): Bleibt das Echo länger als 180 s aus
 wenn L2 in den letzten 180 s keinen Fortschritt hatte (keine Quittung, kein neuer I-Rahmen des Nachbarn);
 höchstens 30 min Aufschub. Ein spätes Echo (über 100 s) der offenen Messung zählt. TNN setzt solche Links nach
 180 s zurück und beendet damit alle Circuits darauf. Auf dem Draht ändert sich nichts.
+Circuits zu einem verlorenen Knoten (ab R43, 3.12): Fällt der Zielknoten aus der Knotenliste (gleich aus welchem Grund), endet der Circuit nach `params.l4_node_gone` (60 s, 0 = aus), wenn der Knoten nicht zurückkommt; der Nutzer liest „Failure with <call> (NET/ROM): node unreachable“. Ein Circuit im Abbau endet sofort. Gesendet wird nichts; TNN beendet sofort und still.
 
 ## 1. Purpose
 
@@ -322,6 +323,51 @@ Discussed and not built: L3RTT in front of the queued user data (the measurement
 up to 7 numbered frames are ahead anyway); a timeout scaled by queue bytes and baud rate (the L2 progress shows
 the same without estimates).
 
+### 3.12 Circuits to a node that is gone (R43)
+
+Agreed with DEV-Plan-Protokoll 22.12. (coordination decision: end such circuits like TNN, with a configurable
+term and a clean message to the user).
+
+Observed (own captures 22.12., test network TEST02/TEST03, link PoPT<->TEST02 dropped while PoPT had a circuit
+to TEST03 over TEST02):
+
+- TNN drops its side of a circuit when the partner node falls out of its node list (here 16–26 s after the
+  link loss, when the negative INP update had reached TEST03). It sends nothing: there is no route any more.
+  Frames that arrive later for that circuit get no answer at all (no DISREQ, see 3.9).
+- PoPT kept its circuit: the link loss dropped the nodes without telling L4. The link was up again after 11 s,
+  the routes after about 20 s; PoPT repeated its open INFO over the new route, got no answer and ended with
+  'failure' after 116 s (L4 retries).
+- The TNN handbook names no time for this.
+
+PoPT (`l4.py` `node_gone_service`, once per routing worker second):
+
+- Parameter `params.l4_node_gone` (s): factory value 60, allowed 0 and 10–3600 (1–9 become 10); 0 = off, then
+  only obsolescence ends a circuit, at once, as before. Old configurations without the key get the factory
+  value (new behaviour, no changed factory value, so no `params_rev` step).
+- "Leaving the node list" means every cause: link loss, negative INP update, obsolescence, deletion by the
+  sysop. The term is the same for all. A node that comes back over any neighbour (`node+`) counts as back.
+- Circuits in Setup or Connected whose node was in the node list while they lived: PoPT notes the first
+  second the node is missing. Is it back within the term, the circuit goes on (retries over the new way as
+  before). Has the term passed, the circuit ends locally: reason 'node gone', the user gets
+  '*** Failure with <call> (NET/ROM): node unreachable', one INFO line per node
+  (`Routing: <node> gone for <n> s, <k> circuit(s) ended`), engine counter `l4_node_gone` per circuit.
+  A set-up that fails earlier by its L4 retries ends with 'failure' as before.
+- A circuit in DiscReq ends at once when its node leaves the list: nothing is left to deliver and a DISREQ
+  cannot go out without a route. The user gets the normal end message, no 'node unreachable'.
+- A circuit whose node was never in our list (e.g. CONREQ from a node we do not know) is left to L4 as before.
+- Nothing is sent. The ended circuit is kept for the DISREQ of 3.9 (`L4_GONE_KEEP`, Connected and DiscReq
+  only): when the node is back and the partner sends a late frame, it gets exactly one DISREQ and ends.
+- The moment may be one worker round (about 1 s) later than the term.
+- Why a term and not at once like TNN: PoPT drops all nodes of a link at the link loss, also on a short flap
+  of its own neighbour link, while the far partner may keep its circuit. 60 s cover a reconnect and the next
+  INP update; on radio links with slow broadcasts a sysop sets it higher.
+
+Visible to neighbours: nothing on the wire. A user of PoPT gets the failure after the term instead of after
+the L4 retries (about 2 min, longer on slow links). Tests: `tests/test_routing_l4_node_gone.py` (node back
+within the term, beyond the term with message and no frame, term 0, obsolescence with and without term,
+DiscReq at once, Set-up with the same term, node never known, node back after the term with one DISREQ for a
+late frame, old configurations).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -383,6 +429,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | `POPT127` | R42 | 3.11: no link reset for a missing L3RTT echo while L2 makes progress; late echo taken (NR-F4) | TNN, XRouter, BPQ: not on the wire |
 | `POPT127` | R42 | 3.8 (d): L4 T1 also rests in the L2 window while L2 makes progress (NR-F5) | TNN, XRouter, BPQ: only fewer repeats |
 | `POPT127` | R42 | 3.8 (e): no second equal INFOACK while the last one waits in the L2 queue (NR-F6) | TNN, XRouter, BPQ: only fewer duplicate acks |
+| – | R43 | 3.12: circuits to a node gone from the node list end after `params.l4_node_gone` (60 s), DiscReq at once | TNN, XRouter, BPQ: not on the wire |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.

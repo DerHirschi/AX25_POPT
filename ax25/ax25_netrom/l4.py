@@ -17,7 +17,7 @@ from ax25.ax25_netrom.l2_queue import l2_progress, l2_queue, l2_unacked
 from cfg.logger_config import logger
 from core.routing.constants import (
     DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
-    L4_MAX_TXQUEUE, L4_GONE_KEEP, L4_L2_WAIT_MAX, L4_L2_PROGRESS,
+    L4_MAX_TXQUEUE, L4_GONE_KEEP, L4_L2_WAIT_MAX, L4_L2_PROGRESS, L4_NODE_GONE,
 )
 
 # circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
@@ -51,6 +51,8 @@ class Circuit:
         self.downlink = ''          # external local (L/L+) station this circuit is converted to (destca)
         self.end_cause = ''         # PoPT route check: 'node_lost' = ended because the node vanished
         self.port_ok = None         # PoPT: port filter of the user's uplink port (Telnet link_ports)
+        self.node_seen = False      # PoPT (R43): l3node was in the node table while this circuit lived
+        self.node_gone_at = 0.0     # PoPT (R43): monotonic time l3node was first missed, 0 = present
         self.stats = dict(tx_frames=0, rx_frames=0, tx_bytes=0, rx_bytes=0, retries=0, naks=0, chokes=0)
         self.clear()
 
@@ -642,6 +644,8 @@ class NetRomL4:
         cir.clear()
         cir.port_ok = None
         cir.attach_pending = False
+        cir.node_seen = False
+        cir.node_gone_at = 0.0
         cir.tx_in.clear()
         session, cir.session = cir.session, None
         return session
@@ -668,11 +672,53 @@ class NetRomL4:
         return self._detach(cir)
 
     def node_lost(self, call: str):
-        """l3tol4(): destination node removed from the node table."""
+        """l3tol4(): destination node removed from the node table. PoPT (R43): with params l4_node_gone set,
+        node_gone_service() ends them after that term instead (every cause of the removal alike)."""
+        if self._node_gone_term():
+            return
         for cir in self.active():
             if cir.l3node == call:
                 cir.end_cause = 'node_lost'     # route check: no new failure signal
                 self._end(cir, 'failure')
+
+    def _node_gone_term(self) -> int:
+        try:
+            return int(self.p.get('l4_node_gone', L4_NODE_GONE))
+        except (TypeError, ValueError, AttributeError):
+            return L4_NODE_GONE     # foreign or broken params: the factory value
+
+    def node_gone_service(self):
+        """PoPT (R43, doc/protokolle 3.12), once per second: a circuit whose node left the node table (link loss,
+        negative INP update, obsolescence, deleted by the sysop) ends after params l4_node_gone s unless the node
+        came back (over any neighbour). DiscReq ends at once (nothing left to deliver). Nothing is sent: there is
+        no route; the ended circuit is kept for the late-frame DISREQ (3.9). 0 = off (node_lost as before)."""
+        term = self._node_gone_term()
+        nodes = getattr(getattr(self.e, 'db', None), 'nodes', None)
+        if not term or nodes is None:
+            return
+        now = time.monotonic()
+        ended = {}
+        for cir in self.active():
+            if cir.l3node in nodes:
+                cir.node_seen = True
+                cir.node_gone_at = 0.0
+                continue
+            if not cir.node_seen:
+                continue            # never known here (e.g. CONREQ of a node not in our table): L4 as before
+            if cir.state == DISC_REQUEST:
+                cir.end_cause = 'node_lost'     # route check: no new failure signal
+                self._end(cir, 'disc')
+                continue
+            if not cir.node_gone_at:
+                cir.node_gone_at = now
+                continue
+            if now - cir.node_gone_at >= term:
+                cir.end_cause = 'node_lost'
+                ended[cir.l3node] = ended.get(cir.l3node, 0) + 1
+                self.e.stat('l4_node_gone')
+                self._end(cir, 'node_gone')
+        for node, count in ended.items():
+            logger.info(f'Routing: {node} gone for {term} s, {count} circuit(s) ended')
 
     # ---- periodic --------------------------------------------------------------
     def fast_service(self):

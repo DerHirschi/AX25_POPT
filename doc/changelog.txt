@@ -1941,6 +1941,12 @@ Neu:
   Weg dorthin über uns läuft; INP-Nachbarn melden das nicht) und Ping-Pong (Ziele, deren bester Weg binnen einer
   Stunde mindestens dreimal zwischen denselben zwei Nachbarn wechselt). Gezählt wird ab diesem Stand; ältere
   Stunden der Routing-Historie haben diese Zähler nicht. P11 bleibt leer, bis die Echo-Sperre gebaut ist.
+- NET/ROM-Verbindungen zu einem verlorenen Knoten: Fällt der Zielknoten einer Verbindung aus der Knotenliste
+  (Linkabbruch, Abmeldung durch den Nachbarn, Veralterung, vom Sysop gelöscht) und kommt nicht innerhalb der
+  neuen Frist zurück, endet die Verbindung mit „*** Failure with <call> (NET/ROM): node unreachable“. Bisher lief
+  sie nach einem Linkabbruch weiter und scheiterte erst nach rund 2 min an den L4-Wiederholungen, obwohl die
+  Gegenstelle (TheNetNode) sie längst verworfen hatte. Frist unter Routing › Konfiguration › Parameter
+  „L4: Frist Knoten weg“, Vorgabe 60 s, 0 = aus. Eine Verbindung im Abbau endet sofort.
 
 Fixes:
 - Routing, NODES und DEST: Die Liste ist jetzt nach Rufzeichen sortiert wie bei TheNetNode, nicht mehr nach dem

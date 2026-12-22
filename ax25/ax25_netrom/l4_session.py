@@ -34,6 +34,11 @@ def add_rx_raw(session, data):
     session.rx_buf_rawData = buf
 
 
+
+def _why(reason: str) -> str:
+    """Tail of the end message: R43 (doc/protokolle 3.12) the node left the node table."""
+    return ': node unreachable' if reason == 'node_gone' else ''
+
 class _NetRomL3State:
     def is_state_5(self):
         return True
@@ -710,8 +715,8 @@ class NetRomL4Session:
         if user is None:
             return
         # TNN global.c dmmsg / failmsg / recmsg
-        if reason in ('busy', 'failure'):
-            text = f"\r*** {'Busy from' if reason == 'busy' else 'Failure with'} {self._dest_str()}\r"
+        if reason in ('busy', 'failure', 'node_gone'):
+            text = f"\r*** {'Busy from' if reason == 'busy' else 'Failure with'} {self._dest_str()}{_why(reason)}\r"
         else:
             text = f'\r*** Reconnected to {self._node_str(user)}\r'
         try:
@@ -727,16 +732,18 @@ class NetRomL4Session:
         self._disconnected = True
         self.circuit = None
         self._bbsFwd_disc()
-        text = {'busy': 'Busy fm', 'failure': 'Failure with'}.get(reason, 'Disconnected fm')
+        text = {'busy': 'Busy fm', 'failure': 'Failure with', 'node_gone': 'Failure with'}.get(reason,
+                                                                                         'Disconnected fm')
         cm = getattr(self._popt_handler, 'connection_manager', None)
-        if reason in ('busy', 'failure') or cm is None:
+        failed = reason in ('busy', 'failure', 'node_gone')
+        if failed or cm is None:
             # a plain end is logged by connection_manager.end_connection() (log book + QSO window)
-            self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} ({self.net_label})\r')
+            self.send_sys_Msg_to_gui(f'\r*** {text} {self.to_call_str} ({self.net_label}){_why(reason)}\r')
         if self.cli_uplink and self.is_link:
             self._return_cli_user(reason)
-        elif getattr(self, 'l2_uplink', False) and reason in ('busy', 'failure'):
+        elif getattr(self, 'l2_uplink', False) and failed:
             # L2 user bridged into NET/ROM: tell him why before his link is closed
-            self.send_to_link(f'\r*** {text} {self.to_call_str}\r'.encode('ASCII', 'ignore'))
+            self.send_to_link(f'\r*** {text} {self.to_call_str}{_why(reason)}\r'.encode('ASCII', 'ignore'))
         try:
             self.conn_cleanup()
             if cm is not None:

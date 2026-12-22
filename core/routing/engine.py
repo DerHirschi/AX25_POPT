@@ -953,6 +953,7 @@ class RoutingEngine:
         self._guarded('link_fault', self.link_fault.update, self.db.peers, self.get_port, self.db.log_change,
                       bool(self.params.get('link_fault', 0)))
         self.l4.second_tick()
+        self.l4.node_gone_service()
         self.nrr.second_tick()
         self.check.tick()
         self._guarded('status_beacon', self.status_beacon.tick)

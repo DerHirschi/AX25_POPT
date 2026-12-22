@@ -62,6 +62,7 @@ PARAMS_POPT = [
     ('l4_l2_queue', 'rt_par_l4_l2_queue'),
     ('l4_irtt', 'rt_par_l4_irtt'),
     ('l4_l2_wait', 'rt_par_l4_l2_wait'),
+    ('l4_node_gone', 'rt_par_l4_node_gone'),
 ]
 PARAMS = PARAMS + PARAMS_POPT
 LINK_COLUMNS = [
