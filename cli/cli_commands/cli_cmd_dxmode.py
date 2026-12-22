@@ -157,6 +157,7 @@ class CliCmdDxPipe(CliModulBase):
         if result is None:
             return self._msg('cli_dx_none')
         logger.info(f'{self._logTag}DXMODE AUTO {changes} by {self._call()}')
+        self._audit('dxmode_auto', changes=changes)
         return '\r' + self._auto_line(dx.status())
 
     def _dx_status(self, dx) -> str:
@@ -169,6 +170,16 @@ class CliCmdDxPipe(CliModulBase):
                  ' ' + _cut(self._t('cli_dx_detail', _cut(st.get('by'), 20), _hm(st.get('since')),
                                     _hm(st.get('until')), (left + 59) // 60 if left else '-'), WIDTH - 1)]
         return '\r' + ''.join(line + '\r' for line in lines) + self._auto_line(st)
+
+    def _audit(self, action: str, **fields):
+        """ SECURITY R42 diff check SOLL: DXMODE ON/OFF/AUTO from the CLI into the security audit like RULE FIRE
+            and SCHED (AUTO changes dx_mode_cfg for good); never raises """
+        try:
+            from core.security import get_security
+            get_security().audit('cli', action, call=self._call(),
+                                 **{k: str(v)[:80] for k, v in fields.items()})
+        except Exception as ex:
+            logger.warning(f'{self._logTag}DXMODE audit: {type(ex).__name__}')
 
     def cmd_dxmode(self):
         if not self._is_sys():
@@ -184,6 +195,7 @@ class CliCmdDxPipe(CliModulBase):
         if sub in ('OFF', 'AUS') and len(words) == 1:
             stopped = dx.stop(by=by)
             logger.info(f'{self._logTag}DXMODE OFF by {self._call()}: {stopped}')
+            self._audit('dxmode_off', done=bool(stopped))
             return self._msg('cli_dx_stopped') if stopped else self._msg('cli_dx_off_state')
         if sub == 'AUTO':
             return self._dx_auto(dx, words[1:])
@@ -194,6 +206,7 @@ class CliCmdDxPipe(CliModulBase):
             ports, minutes = args
             started = dx.start(ports=ports, by=by, max_min=minutes)
             logger.info(f'{self._logTag}DXMODE ON {ports} {minutes} by {self._call()}: {started}')
+            self._audit('dxmode_on', ports=ports, max_min=minutes, done=bool(started))
             if not started:
                 return self._msg('cli_dx_no_port')
             return self._dx_status(dx)
