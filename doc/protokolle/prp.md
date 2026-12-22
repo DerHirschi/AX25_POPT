@@ -1236,7 +1236,8 @@ same time; a round never sends a piece twice.
 2. Answer the `ANN` with `GAPS` (directed always; broadcast only if the object is wanted, C.9), `ROUND` 0. Only
    blocks that are **checked against this ANN's BLHASH** count as present (C.10, `HAVE`). An object this station
    has already received and handed over (the last 256 HASHes, kept in the store, `handed.json`) is answered on a
-   directed `ANN` at once with `GAPS HAVE=2`, ROUND 0 (C.12 T7). A piece that is held as a
+   directed `ANN` at once with `GAPS HAVE=2`, ROUND 0 (C.12 T7), also when it came from another sender (same HASH =
+   same bytes; that sender learns the station has it, the user sees no second hand-over). A piece that is held as a
    candidate of the running transfer (C.8) is not asked for again while its block is not whole yet; it still
    never counts as present; after a failed block check (C.8) its pieces are gaps again. Everything else is a gap.
 3. Take `PIECE` frames whose OID4 matches an open object of this sender and whose INDEX < `L` + `N`. A piece of
