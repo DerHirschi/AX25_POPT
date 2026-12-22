@@ -4,7 +4,6 @@ import unittest
 from unittest.mock import patch, MagicMock
 
 from cfg.converse_cfg import normalize_converse_cfg
-from converse import hostproto as hp
 from test_converse_hosts import Clock, Net, User, engine
 
 
