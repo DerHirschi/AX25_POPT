@@ -497,12 +497,19 @@ class RxFile:
         try:
             # hard link + unlink: never replaces an existing file (os.rename would on POSIX)
             os.link(self.part_path, final)
-            os.unlink(self.part_path)
-            return True
         except FileExistsError:
             return False
         except OSError:
             pass
+        else:
+            # the file is complete under its name now; a '.part' that cannot go (Windows lock) only stays as a
+            # second name. Before, link and unlink shared one try: a failing unlink tried the next candidate
+            # name, one more hard link per name, finalize gave '' (CLEANUP>FILETRANSFER-3)
+            try:
+                os.unlink(self.part_path)
+            except OSError as e:
+                logger.warning(f"FT-RX: {final!r} complete, the partial file {self.part_path!r} stays: {e}")
+            return True
         # no hard links (e.g. FAT): reserve the name exclusively, then replace our own placeholder
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
         try:

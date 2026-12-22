@@ -268,12 +268,16 @@ def _move_no_replace(src: str, dst: str) -> bool:
     """ src -> dst without ever replacing dst; False if dst exists """
     try:
         os.link(src, dst)
-        os.unlink(src)
-        return True
     except FileExistsError:
         return False
     except OSError:
         pass
+    else:
+        try:                    # dst is in place; a src that cannot go (Windows lock) stays as a second name
+            os.unlink(src)
+        except OSError as e:
+            logger.warning(f"FT-SHARE: {dst!r} in place, {src!r} stays: {e}")
+        return True
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
     try:
         fd = os.open(dst, flags, 0o644)

@@ -1982,6 +1982,10 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Dateitransfer: Lässt sich die Teildatei (.popt-part) nach dem Empfang nicht löschen (z. B. von einem Virenscanner
+  unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
+  fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …
+  und der Empfang endete ohne Datei. Gleiches beim Verschieben hochgeladener Dateien in den Dateibereich.
 - Kern: core_api.send_UI meldet Erfolg nur noch, wenn ein sendefähiger Port den UI-Rahmen angenommen hat. Fehlt der
   Port, läuft sein Gerät nicht oder lehnt er den Rahmen ab, kommt False; send_UI_status nennt den Grund (bad_conf,
   no_port, device_down, not_queued). Die MAIL-Bake der BBS zählt so nur noch wirklich gesendete Rahmen (M8).
