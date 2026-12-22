@@ -558,6 +558,7 @@ _DE_EN = {
                        'Font size, now at most {} pt: larger only with more screen room. A larger value stays '
                        'saved and applies as soon as the window has room.'),
     # pipe tool settings: problems PipeManager.validate/save reports (SECURITY>GUI-15 MUSS-3)
+    'gtab_ts': ('Zeit', 'Time'),
     # text window font (sketch 22.12.)
     'gtab_text_font': ('Schrift Textfenster', 'Text window font'),
     'gtab_text_font_auto': ('automatisch ({})', 'automatic ({})'),
@@ -606,6 +607,7 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    'gtab_ts': ('Tijd', 'Heure', 'Čas', 'Czas', 'Hora', 'Ora', 'Время', 'Час', 'Hora'),
     # text window font (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_text_font': ('Lettertype tekstvenster', 'Police des fenêtres texte', 'Písmo textových oken',
                        'Czcionka okien tekstu', 'Fonte das janelas de texto', 'Carattere finestre testo',

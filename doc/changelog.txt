@@ -9,6 +9,9 @@ Neu:
   Mono, Noto Sans Mono, Liberation Mono, Consolas … – die erste vorhandene, sonst Courier wie bisher). Pfeile,
   Kartensymbole und andere Zeichen kommen damit aus derselben Schrift, Tabellen und ASCII-Art bleiben spaltengenau.
   Unter Einstellungen › Allgemein › Anzeige lässt sich eine andere Monospace-Schrift wählen; sie wirkt sofort.
+- Hauptfenster, QSO: Zeitstempel je Kanal. Die Checkbox „Zeit“ in der oberen Statusleiste (neben ANSI) setzt die
+  Uhrzeit (HH:MM) vor jede neue Zeile, gesendet und empfangen; nicht vor umbrochene Folgezeilen und nicht in die
+  Sprachausgabe. Wird mit dem Kanal gespeichert. Die alte, abgeschaltete „T-S“-Checkbox ist damit ersetzt.
 - Hauptfenster, Kanalknöpfe: Eine kleine Marke rechts im Knopf zeigt die Kompression des Kanals (⇅● an, ⇅◐ eine
   Richtung, ⇅? wird ausgehandelt, ⇅! Fehler, blasses ⇅: aus, die Gegenstation könnte). Sichtbar, sobald die
   Kompression an der Verbindung hängt (DEV-FileTransfer); bis dahin gibt es keine Marke.

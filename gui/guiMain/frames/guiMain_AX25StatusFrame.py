@@ -233,22 +233,23 @@ class AX25StatusFrame(ttk.Frame):
                                        highlightthickness=0,
                                        )
         self.ansi_box.pack(side='left', anchor='w')
-        # TODO Checkbox Time Stamp
-        """
-        self._ts_box_box = ttk.Checkbutton(ts_f,
-                                       text="T-S",
-                                       #font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                       #bg=bg,
-                                       #borderwidth=0,
-                                       #activebackground=bg,
-                                       onvalue=1, offvalue=0,
-                                       #foreground=fg,
-                                       variable=self._ts_box_var,
-                                       command=self._chk_timestamp,
-                                       state='disabled'
-                                       )
-        # self._ts_box_box.pack(side='left', anchor='w') # TODO
-        """
+        # Checkbox time stamps in the QSO window (per channel; the dead 'T-S' box of before, sketch 22.12.)
+        self.ts_box = tk.Checkbutton(rx_beep_f,
+                                     text=get_strTab('gtab_ts', POPT_CFG.get_guiCFG_language()),
+                                     bg=bg,
+                                     font=(FONT_STAT_BAR, STAT_BAR_SIZE),
+                                     activebackground=bg,
+                                     background=bg,
+                                     borderwidth=0,
+                                     onvalue=1, offvalue=0,
+                                     foreground=fg,
+                                     variable=self.ts_box_var,
+                                     command=self._chk_timestamp,
+                                     border=False,
+                                     relief="flat",
+                                     highlightthickness=0,
+                                     )
+        self.ts_box.pack(side='left', anchor='w')
 
     # ===========================================
     def update_status_bar(self):
@@ -359,6 +360,18 @@ class AX25StatusFrame(ttk.Frame):
         qso_frame = getattr(self._gui_root, 'qso_frame', None)
         if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
             qso_frame.reset_ansi(self._gui_root.channel_index)       # no half sequence from before
+
+    # ===========================================
+    def _chk_timestamp(self):
+        """ time stamps before the QSO lines of this channel (not on the monitor channel 0) """
+        ch_vars = self._gui_root.get_ch_var()
+        if not self._gui_root.channel_index:
+            self.ts_box_var.set(0)
+            return
+        ch_vars.timestamp_opt = bool(self.ts_box_var.get())
+        qso_frame = getattr(self._gui_root, 'qso_frame', None)
+        if ch_vars.timestamp_opt and qso_frame is not None and hasattr(qso_frame, 'stamper'):
+            qso_frame.stamper.reset(self._gui_root.channel_index)
 
     # ===========================================
     def _chk_rx_beep(self):
