@@ -43,7 +43,7 @@ authors of other software know what to expect. The base protocol is foreign and 
 Not a deviation: on connection setup (link free) PoPT answers an SABME with DM when `eax_mode` is `off`, as the
 specification says.
 
-Not a deviation (since round 41): a DM on an established link (all connected states, also waiting for a final or
+Not a deviation (since round 40): a DM on an established link (all connected states, also waiting for a final or
 busy) ends the link without a DISC of PoPT's own, as the AX.25 2.2 SDL says. Before, PoPT sent a DISC first, which
 the peer answered with another DM. A TNN capture showed a peer that ends its links with DM every few minutes.
 
