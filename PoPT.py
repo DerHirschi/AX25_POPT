@@ -47,8 +47,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true',
-                       help="--import-cfg, --add-station, --node, --node-link: only show what would change (the "
-                            "other tools have no trial run and refuse it)")
+                       help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: "
+                            "only show what would change (the other tools have no trial run and refuse it)")
     tools.add_argument('--local', action='store_true',
                        help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
@@ -200,6 +200,9 @@ def tool_option_error(args) -> str:
         if dest == 'dry_run' and tool:
             return f"--dry-run: {dict(TOOLS)[tool]} has no trial run (it would write), leave out --dry-run"
         return f"{opt} only goes with " + ' or '.join(dict(TOOLS)[owner] for owner in owners)
+    if getattr(args, 'pw_clear', False) and tool == 'set_password' and getattr(args, 'pw_for', None) is None:
+        # CORE>RECHTE-1 MUSS: a removal never depends on the default target (--for prp), name it
+        return '--clear needs --for web|prp|telnet'
     if _dw_options(args) and tool != 'extproc':
         return f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT"
     return ''
