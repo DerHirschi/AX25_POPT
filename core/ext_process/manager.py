@@ -87,6 +87,7 @@ READY_TIMEOUT_MIN = 1.0                       # s, allowed range of ready_timeou
 READY_TIMEOUT_MAX = 120.0
 LOG_LINE_READ    = 4096                       # bytes per readline (a line without newline cannot grow)
 LOG_LINE_MAX     = 1000                       # characters kept per log line
+LISTENER_ERROR_EVERY_S = 60.0                 # a failing log/state listener: one ERROR per minute and instance
 # Level of an output line, set once when it is read (DW monitor sketch §5). Only a few general words, nothing taken
 # from the programs' own texts; a line of PoPT itself starts with POPT_PREFIX.
 LEVEL_INFO = 'info'
@@ -166,6 +167,30 @@ def check_restart_params(backoff=RESTART_BACKOFF, restart_max=RESTART_MAX, windo
     win = _finite(window, 'restart_window', RESTART_WINDOW_MIN, RESTART_WINDOW_MAX)
     stop = _finite(stop_timeout, 'stop_timeout', 1.0, STOP_TIMEOUT_MAX)
     return waits, restart_max, win, stop
+
+
+class _ErrorThrottle:
+    """ one log entry per key and period (B-0318): a listener that fails on every line must not flood the log """
+    def __init__(self, every_s: float = LISTENER_ERROR_EVERY_S):
+        self._every = float(every_s)
+        self._lock = threading.Lock()
+        self._next = {}
+        self._skipped = {}
+
+    def ready(self, key, now: float) -> int:
+        """ -1 = not now (counted); else how many were left out since the last one """
+        with self._lock:
+            if now < self._next.get(key, -math.inf):
+                self._skipped[key] = self._skipped.get(key, 0) + 1
+                return -1
+            self._next[key] = now + self._every
+            return self._skipped.pop(key, 0)
+
+
+def _log_listener_error(throttle: _ErrorThrottle, key: str, now: float, text: str):
+    skipped = throttle.ready(key, now)
+    if skipped >= 0:
+        logger.error(text + (f" ({skipped} more left out)" if skipped else ''))
 
 
 class ExtProcessSpec:
@@ -258,6 +283,7 @@ class ExtProcessInstance:
         self._clock     = clock
         self._probe     = probe
         self._popen     = popen
+        self._err_throttle = _ErrorThrottle()
         self._on_log    = on_log
         self._on_state  = on_state
         self._lock      = threading.RLock()
@@ -519,7 +545,8 @@ class ExtProcessInstance:
             try:
                 self._on_state(self.name, state)
             except Exception as ex:
-                logger.error(f"ExtProc {self.name}: state listener: {ex}")
+                _log_listener_error(self._err_throttle, 'state', self._clock(),
+                                    f"ExtProc {self.name}: state listener: {ex}")
 
     def _add_log(self, line: str, gen: Optional[int] = None):
         """ gen: the process the line comes from (reader thread); a late line of an ended process keeps its own """
@@ -533,7 +560,8 @@ class ExtProcessInstance:
             try:
                 self._on_log(self.name, line)
             except Exception as ex:
-                logger.error(f"ExtProc {self.name}: log listener: {ex}")
+                _log_listener_error(self._err_throttle, 'log', self._clock(),
+                                    f"ExtProc {self.name}: log listener: {ex}")
 
     def _terminate_locked(self):
         self._stop_deadline = self._clock() + self.spec.stop_timeout
@@ -726,7 +754,14 @@ class ExtProcessInstance:
         if stream is None:
             return
         try:
+            rest = False
             for raw in iter(lambda: stream.readline(LOG_LINE_READ), b''):
+                if rest:
+                    # rest of a line longer than LOG_LINE_READ: its start is in the log, cut off ([...]); the
+                    # rest is never a line of its own (it could look like 'PTT 0 = 0', review SECURITY>DIREWOLF-1)
+                    rest = not raw.endswith(b'\n')
+                    continue
+                rest = not raw.endswith(b'\n')
                 line = raw.decode('utf-8', errors='replace').rstrip('\r\n')
                 self._add_log(line, gen)
         except (OSError, ValueError):
@@ -760,6 +795,7 @@ class ExtProcessManager:
         self._instances = {}
         self._log_listeners   = []
         self._state_listeners = []
+        self._err_throttle    = _ErrorThrottle()
         self._supervisor = None
         self._supervisor_stop = threading.Event()
         # statistics window (DEV-Statistik, core/statistics/extproc_provider.py): per hour, 48 h, memory.
@@ -1047,7 +1083,8 @@ class ExtProcessManager:
             try:
                 cb(name, line)
             except Exception as ex:
-                logger.error(f"ExtProc: log listener: {ex}")
+                _log_listener_error(self._err_throttle, 'log ' + name, self._clock(),
+                                    f"ExtProc {name}: log listener: {ex}")
 
     def _emit_state(self, name: str, state: str):
         self._stat_state(name, state)
@@ -1057,4 +1094,5 @@ class ExtProcessManager:
             try:
                 cb(name, state)
             except Exception as ex:
-                logger.error(f"ExtProc: state listener: {ex}")
+                _log_listener_error(self._err_throttle, 'state ' + name, self._clock(),
+                                    f"ExtProc {name}: state listener: {ex}")
