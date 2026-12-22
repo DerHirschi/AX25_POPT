@@ -40,6 +40,7 @@ from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
+from core.security.remote_lock import load as load_remote_lock
 from core.security.own_calls import popt_sessions as own_call_sessions
 from core.notify import create_notify, install as install_notify, uninstall as uninstall_notify
 from core.statistics.hub import StatisticsHub
@@ -163,6 +164,7 @@ class PoPTCore(object):
         install_security(self._security)
         self._security.own_calls.register_sessions(own_call_sessions(self))     # PRIO 61 A4 (DEV-Security)
         self._security.start()
+        load_remote_lock()      # global switch 'lock remote control' (KOORDINATION>SECURITY-43 5): before the ports
         #######################################################
         # Notifications (core/notify, Headless S2): after security (alert callback), before the ports
         # (port watch). Off by default; an error here must not stop the core start.

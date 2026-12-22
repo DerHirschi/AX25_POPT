@@ -51,6 +51,7 @@ from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eo
 from fnc.ax25_fnc import validate_ax25Call
 from cfg.logger_config import logger
 from cfg.log_helpers import Throttle, log_throttled
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from prp.prp_const import PRP_OPT_ESC_CLI
 
 
@@ -556,7 +557,11 @@ class DefaultCLI(object):
             - telnet guest (call only claimed, is_unproven_guest): never through a right, also not
               through a right ticked in the level 'telnet_guest' (security fix R6, B-0318)
             - else rights_manager.is_cli_right(call, right, sys_login[, level]) is True
+            - remote lock on (core/security/remote_lock, KOORDINATION>SECURITY-43 point 5): never, also SYS
             Errors: False (fail closed), logged once per connection. """
+        if is_remote_locked():
+            remote_lock_refused(f'CLI sysop right {right or "SYS"}', getattr(self._connection, 'to_call_str', ''))
+            return False
         try:
             sys_login = getattr(self._BaycomAuth_srv, 'is_auth', False) is True
         except Exception as ex:
