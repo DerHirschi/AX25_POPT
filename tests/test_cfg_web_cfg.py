@@ -169,14 +169,15 @@ class WebTransferTest(TmpDataDirMixin, unittest.TestCase):
         doc = cfg_transfer.build_export(cfg, sections=['web'])
         for area in web_cfg.AREAS:
             doc['sections']['web']['web'][area].update(
-                enabled=True, host=TEST_IP, tls_cert='/foreign/cert.pem', tls_key='/foreign/key.pem',
+                enabled=True, host=TEST_IP, port=TEST_PORT + 1, tls_cert='/foreign/cert.pem',
+                tls_key='/foreign/key.pem',
                 behind_proxy=True, allowed_hosts=['foreign.example'], max_conn=8)
         before = cfg.get_web_cfg()
         for mode in cfg_transfer.MODES:
             cfg_transfer.apply_import(cfg, doc, modes={'web': mode}, backup=False)
             web = cfg.get_web_cfg()
             for area in web_cfg.AREAS:
-                for key in ('enabled', 'host', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts'):
+                for key in ('enabled', 'host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts'):
                     self.assertEqual(web[area][key], before[area][key], (mode, area, key))
                 self.assertEqual(web[area]['max_conn'], 8, (mode, area))
         local = cfg.get_web_cfg()
