@@ -160,6 +160,14 @@ class BlockParser:
     def feed(self, data: bytes):
         self.buf += data
 
+    def pending(self, typ: int) -> int:
+        """ bytes of a block of type typ that has started but is not complete yet, else 0. The FEND that closed
+            the last block stays as the start of the next one: only FEND + the type (2 bytes, little endian, never
+            stuffed for our types) counts, not text after a lone FEND. """
+        if self._skip or not self.buf.startswith(FEND + struct.pack('<H', typ)):
+            return 0
+        return len(self.buf)
+
     def blocks(self):
         out = []
         while True:
@@ -295,6 +303,7 @@ class DidaditEngine:
         self._ranges = None             # RX: received ranges
         self._md5_warned = False
         self._pending_info = None       # RX: INFO tags while the operator is asked (state ASK)
+        self._pend = 0                  # RX: bytes of the block in progress at the last feed (FT-F1)
 
     # -- helpers
     def _tag(self) -> str:
@@ -390,7 +399,8 @@ class DidaditEngine:
 
     # -- input / timer
     def feed(self, data: bytes):
-        """ bytes of the peer; only valid protocol blocks count as an answer (timer), not any byte """
+        """ bytes of the peer; valid protocol blocks count as an answer (timer), not any byte. In RECV a DATA
+            block that grows counts too (FT-F1): on a slow channel one block may take longer than the timeout. """
         if data:
             if self.state == 'WAIT_OK':
                 self._text += data
@@ -404,6 +414,10 @@ class DidaditEngine:
             if self.done:
                 break
             self._on_block(typ, md5, payload)
+        pend = self.parser.pending(DATA)
+        if self.tx is False and self.state == 'RECV' and pend > self._pend:
+            self._touch()               # the block in progress grows: the peer is sending (FT-F1)
+        self._pend = pend
 
     def _take_ok_line(self) -> bytes:
         """ TX: '#OK#' / '#ABORT#' line of the receiver before its START block; returns the rest """
@@ -532,6 +546,10 @@ class DidaditEngine:
             # replaces what is still queued (a repeated REQ never adds up): at most the payload size
             self._queue = collections.deque(ranges)
             self.state = 'SEND'
+        elif st == 'SEND' and typ == START:
+            # the receiver repeated its START (its timeout ran out while our block was on the way): a duplicate,
+            # we already send (FT-F1); before: ERR 100 and the transfer ended after the first block
+            logger.info(f"{self._tag()} DIDADIT: START repeated by the receiver while sending, ignored")
         else:
             self._unexpected(typ)
 

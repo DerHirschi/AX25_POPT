@@ -1656,6 +1656,10 @@ Fixes:
   Zeilen Inhalt.
 - DAMA-Fenster: Der DAMA-Master aus der MH-Liste wurde nie erkannt (falscher Aufruf der MH-Liste des Kerns,
   der Fehler wurde verschluckt).
+- DIDADIT über Funk: Eine Übertragung brach nach dem ersten Block ab, wenn ein Block länger brauchte als das
+  Zeitlimit (ab Werk 120 s, z. B. 2048 Bytes auf 1200 Bd mit langsamer Gegenstation). Der Empfänger wartet jetzt,
+  solange der laufende Datenblock wächst; bloßer Text zählt weiterhin nicht. Ein wiederholtes START des Empfängers
+  verwirft der Sender, statt mit Fehler 100 abzubrechen.
 - Pipe-Werkzeug: Der Kern kennt das alte Pipe-Werkzeug (AX25Pipe, port.pipes) nicht mehr; alle Pipes laufen über
   den PipeManager mit seinen Grenzen. Gespeicherte Pipes alter Versionen startet der PipeManager wie bisher.
   Die alten Methodennamen pipeTool_task, pipeTool_init_by_port, close_pipes_by_port, close_all_pipes und
