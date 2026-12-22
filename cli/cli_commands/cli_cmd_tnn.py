@@ -30,6 +30,7 @@ import time
 from collections import deque
 from datetime import datetime, timezone
 
+from cfg.log_helpers import log_throttled
 from cli.cli_help.registry import CliCmd
 from cli import cli_cmd_log as cmd_log
 from cli.cli_modulBase import CliModulBase
@@ -63,8 +64,9 @@ class CqThrottle:
         for call in [c for c, t in self._last.items() if now - t >= CQ_CALL_GAP]:
             del self._last[call]
 
-    def wait(self, call: str):
-        """ (None, 0) = free; ('call', s) / ('node', s) = refused, s seconds to wait """
+    def reserve(self, call: str):
+        """ check and count in one step (SECURITY>CLI-15 N1: two sessions can not both pass):
+            (None, 0) = reserved, send now and release() on a failure; ('call', s) / ('node', s) = refused """
         with self._lock:
             now = self._clock()
             self._prune(now)
@@ -73,13 +75,19 @@ class CqThrottle:
                 return 'call', max(1, int(CQ_CALL_GAP - (now - last) + 0.999))
             if len(self._sent) >= CQ_NODE_MAX:
                 return 'node', max(1, int(CQ_NODE_WINDOW - (now - self._sent[0]) + 0.999))
-            return None, 0
-
-    def take(self, call: str):
-        with self._lock:
-            now = self._clock()
             self._last[call] = now
             self._sent.append(now)
+            return None, 0
+
+    def release(self, call: str):
+        """ a reserved CQ was not sent: it does not count """
+        with self._lock:
+            when = self._last.pop(call, None)
+            if when is not None:
+                try:
+                    self._sent.remove(when)
+                except ValueError:
+                    pass
 
 
 CQ_THROTTLE = CqThrottle()
@@ -277,9 +285,11 @@ class CliCmdTnn(CliModulBase):
         text = cq_text(user, ' '.join(self._words()))
         if len(text) > CQ_MAX:
             return self._cq_msg('cli_cq_long', CQ_MAX - len(cq_text(user, '')) - 2)
-        why, wait_s = CQ_THROTTLE.wait(call)
+        throttle = CQ_THROTTLE
+        why, wait_s = throttle.reserve(call)
         if why is not None:
-            logger.info(f'{self._logTag}CQ of {user} refused ({why}, {wait_s} s)')
+            log_throttled(logger, logging.INFO, ('cq_refused', call, why),
+                          f'{self._logTag}CQ of {user} refused ({why}, {wait_s} s)')
             return self._cq_msg('cli_cq_wait' if why == 'call' else 'cli_cq_busy', max(1, (wait_s + 59) // 60))
         try:
             sent = port.send_UI_frame(own_call=str(self._my_call_str), add_str=CQ_DEST,
@@ -288,7 +298,7 @@ class CliCmdTnn(CliModulBase):
             logger.error(f'{self._logTag}CQ of {user}: {type(ex).__name__}')
             sent = False
         if not sent:
+            throttle.release(call)
             return self._cq_msg('cli_cq_failed')
-        CQ_THROTTLE.take(call)
         logger.info(f'{self._logTag}CQ of {user} on port {getattr(port, "port_id", "?")}')
         return self._cq_msg('cli_cq_sent', getattr(port, 'port_id', '?'))
