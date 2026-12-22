@@ -76,6 +76,9 @@ def build_block(data: dict, now: float = None) -> str:
     conn = data.get('conn')
     if conn is not None:
         out.append(('conn', _fields(conn[0], conn[1])))
+    heard = data.get('heard')
+    if heard is not None:                       # left out when unknown (never 0 for 'no data')
+        out.append(('heard', _val(int(heard))))
     bbs = data.get('bbs')
     if bbs is not None:
         out.append(('bbs.sum', _fields(bbs.get('mails'), bbs.get('partners'), bbs.get('queued'))))

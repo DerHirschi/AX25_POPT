@@ -4,6 +4,9 @@ Neu:
 - Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
   MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
   ersten ganzen Tag nach dem Update.
+- Monatsbericht: Neue Zeile „Stationen gehört“ (Funkports, nur die Zahl) im Abschnitt Connects und Schlüssel
+  heard= im Maschinenblock. Kann die Statistik den Monat nicht abdecken, steht dort „keine Daten“ (nie 0), und
+  der Schlüssel fehlt.
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine
