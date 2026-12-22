@@ -51,7 +51,7 @@ def _incoming(conn) -> bool:
     try:
         return bool(flag() if callable(flag) else flag)
     except Exception:
-        return False
+        return True         # unknown: not observed (fail closed, SECURITY>GUI-21)
 
 
 def get_hub(gui_root) -> BoxMailHub:

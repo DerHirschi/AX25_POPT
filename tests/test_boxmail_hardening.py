@@ -118,6 +118,29 @@ class TestStore(unittest.TestCase):
                 os.utime(os.path.join(self.root, box, 'index.json'), (1000 + i, 1000 + i))
         self.assertEqual(self.store.boxes(), ['MD1BXB', 'MD1BXC', 'MD1BXD'])
 
+    def test_boxes_with_stored_mails_are_never_deleted(self):
+        """ SECURITY>GUI-21 S1: all boxes keep mails -> a new box gets no folder, nothing is deleted """
+        row = [fm.ListRow(1, 'B', 1, 'ALL', 'EU', 'MD1A', '0101/0000', 't')]
+        boxes = ['MD1BX' + c for c in 'ABC']
+        with mock.patch.object(st, 'MAX_BOXES', 3), self.assertLogs(st.logger, 'WARNING'):
+            for box in boxes:
+                self.assertTrue(self.store.save_msg(box, 1, 'mail', True))
+            self.store.merge_rows('MD1BAD', row)
+            self.assertFalse(self.store.save_msg('MD1BAD', 2, 'x', True))
+        self.assertEqual(self.store.boxes(), boxes)
+        for box in boxes:
+            self.assertEqual(self.store.read_msg(box, 1), 'mail')
+        self.assertIn(1, self.store.rows('MD1BAD'))             # the list only in memory
+
+    def test_a_box_without_mails_makes_room(self):
+        row = [fm.ListRow(1, 'B', 1, 'ALL', 'EU', 'MD1A', '0101/0000', 't')]
+        with mock.patch.object(st, 'MAX_BOXES', 3):
+            self.store.save_msg('MD1BXA', 1, 'mail', True)
+            self.store.merge_rows('MD1BXB', row)
+            self.store.save_msg('MD1BXC', 1, 'mail', True)
+            self.store.merge_rows('MD1BXD', row)
+        self.assertEqual(self.store.boxes(), ['MD1BXA', 'MD1BXC', 'MD1BXD'])
+
     def test_index_with_superscript_digit(self):
         """ '²'.isdigit() is True, int('²') raises: the whole index was lost """
         os.makedirs(os.path.join(self.root, 'MD1BBS'))
@@ -138,6 +161,13 @@ class TestOnlyOutgoing(unittest.TestCase):
                       is_incoming_conn=False)
         real.feed(outgoing, 'RX', b'list\r')
         self.assertEqual(len(seen), 1)
+
+    def test_unknown_direction_is_not_observed(self):
+        """ SECURITY>GUI-21 NIT: an error reading the flag means 'not observed' (fail closed) """
+        def broken():
+            raise RuntimeError('gone')
+        self.assertTrue(hook._incoming(NS(is_incoming_conn=broken)))
+        self.assertFalse(hook._incoming(NS()))                  # no flag at all: an outgoing link as before
 
 
 if __name__ == '__main__':
