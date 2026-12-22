@@ -139,6 +139,13 @@ class TestKinds(unittest.TestCase):
             for kind in KINDS:
                 events.publish(kind)
 
+    def test_field_named_kind(self):
+        events = UiEvents()
+        rec = Rec()
+        events.subscribe(rec)
+        self.assertEqual(events.publish('prp', kind='init', uid='u1'), 1)
+        self.assertEqual(rec.got, [('prp', {'kind': 'init', 'uid': 'u1'})])
+
     def test_prp(self):
         gui = FakeGui()
         ad = TkAdapter(gui)

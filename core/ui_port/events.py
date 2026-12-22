@@ -179,7 +179,8 @@ class UiEvents:
     def subscribers(self) -> tuple:
         return self._subs
 
-    def publish(self, kind: str, **fields) -> int:
+    def publish(self, kind: str, /, **fields) -> int:
+        # kind is positional only: an event may have a field named 'kind' (prp, aprs_tree; PRP>CORE-3)
         """ Any thread, never blocks on a user interface, never raises. Returns the number of subscribers reached """
         self.published += 1
         if kind not in KINDS:
