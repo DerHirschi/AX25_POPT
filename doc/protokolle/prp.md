@@ -926,7 +926,7 @@ SEND_FRAME, WAIT_FOR_ACK, RETRY_SELECT, ABORTED) is an unfinished draft.
 | Status | built (PRIO 76 steps U0–U4), off by default; reviewed by DEV-Security (SECURITY>PRP-23, -24) and DEV-AX25 (U0); matches the code on `feature/prp` up to 26c58e29 (DEV-PRP, 2026-12-21; no change on the UI wire after 8d93899b) |
 | Code | `prp/prp_ui/frame.py` (format), `prp/prp_ui/ui_sig.py` (keys, tag, counters), `prp/prp_ui/hub.py` (request/answer, repeats), `prp/prp_ui/burst.py` (send planner), `prp/prp_ui/service.py` (one hub per core), `ax25/ax25_ports/ax25Port.py` (`quiet_for`, `_rx_UI_handler`), `gui/settings/prp_ui_section.py` (keys, switch), `prp/prp_mon_decoder.py` (monitor) |
 | Tests | `tests/test_prp_ui_burst.py`, `tests/test_prp_ui_sig.py`, `tests/test_prp_ui_hub.py`, `tests/test_prp_ui_service.py`, `tests/test_prp_ui_settings.py`, `tests/test_ax25_port_quiet.py`, `tests/test_prp_mon_decoder.py` |
-| Not built | streams over several frames with gap beacon and broadcast to `PRPDAT`: now drafted as appendix C (PRIO 76, 22.12.); whether files go this way or over PACSAT is decision D1 there |
+| Not built | streams over several frames with gap beacon and broadcast to `PRPDAT`: now drafted as appendix C (PRIO 76, 22.12.); PoPT ↔ PoPT files go this way (D1, decided 22.12.) |
 
 ### B.1 Purpose
 
@@ -1030,7 +1030,7 @@ The handler runs in the hub thread and checks its own rights per call (for GPIO 
 | Status | **draft for review** (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`). Nothing of it is built. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No code before release. No OTA update (user 21.12.). |
 | Builds on | appendix B (keys, tag, counters, channel rules, burst planner, hub), section 2 (PRP frame) |
 | Planned code | `prp/prp_ui/obj_frame.py` (format), `prp/prp_ui/obj_send.py`, `prp/prp_ui/obj_recv.py`, `prp/prp_ui/obj_store.py` (piece store), hub hooks; monitor `prp/prp_mon_decoder.py` |
-| Open decisions | D1–D5 in C.13 (D1: do files go this way or over PACSAT?) |
+| Decisions | D1 decided (Koordination 22.12., from the user's PRIO 76 "passive file transfer"): PoPT ↔ PoPT files go this way; D2–D5 in C.13 (DEV-Plan-Protokoll) |
 
 Kurzfassung (Deutsch): Ein **Objekt** (Datei oder lange Antwort, bis 1 MiB) wird in Stücke zu höchstens 200 B geteilt
 und per UI-Frame in **Bursts** gesendet, nur bei freiem Kanal (Regeln aus B.6). Bestätigt wird **selten und
@@ -1256,7 +1256,7 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 
 | # | Question | Recommendation |
 |---|---|---|
-| D1 | Files over this transport, or over PACSAT (PID 0xBB, DEV-FileTransfer; N6 of PLAN_DATEI says "files PACSAT")? Both at once means two file broadcast protocols. | **This transport for PoPT ↔ PoPT** (signed directed transfers, passive store); PACSAT only if TNN interop is wanted later (N17). The decision of 21.12. ("files over PACSAT") would be changed: user to confirm. |
+| D1 | Files over this transport, or over PACSAT? | **Decided 22.12. (Koordination): this transport for PoPT ↔ PoPT files** (signed, passive store). PACSAT (PID 0xBB) only later for interop with foreign systems (TNN, N17 of PLAN_DATEI). Replaces the note of 21.12. "files over PACSAT". |
 | D2 | Trust for broadcasts: allow list only, or also a group key (one key shared by a group, tag in `ANN`)? | Allow list in v1; group key later if asked for. |
 | D3 | Default mode for objects: same as datagrams (`normal`) or one step more careful (`passive`)? | `passive` for objects by default; the user can raise it. |
 | D4 | Piece size default 200 or 128? | 200 (fewer headers); 128 when loss > 15 %. |
