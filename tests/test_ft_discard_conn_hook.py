@@ -58,6 +58,7 @@ class TestHook(unittest.TestCase):
         self.assertEqual(conn.gaps, 1)
         AX25Conn._process_recv_data(conn, bytearray(b'hello again\r'))
         self.assertEqual(conn.cli, [b'hello again\r'])
+        self.assertIsInstance(conn.rx_buf_last_data, bytearray)     # the frame object goes on, not a bytes copy
         self.assertIsNone(conn.ft_discard)
         self.assertEqual(len(conn.notes), 1)
         self.assertIn(f'({100 + len(BLOCK_REST)} ', conn.notes[0])

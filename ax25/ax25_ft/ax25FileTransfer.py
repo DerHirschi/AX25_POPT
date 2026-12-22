@@ -101,7 +101,9 @@ def ft_discard_rx(conn, data: bytes) -> bytes:
     if ft is not None and not getattr(ft, 'done', False):
         disc.end()
         return data
-    return disc.rx(bytes(data))     # also while the aborted transfer is done but not taken away yet
+    # also while the aborted transfer is done but not taken away yet; a frame that goes on is the caller's own
+    # object (a bytearray in AX25Conn, later steps may change it - review DEV-AX25)
+    return data if disc.rx(bytes(data)) else b''
 
 
 def _is_text_frame(frame: bytes) -> bool:
