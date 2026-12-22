@@ -25,6 +25,10 @@ history and before the backup, also on MySQL and also while the inventory is swi
 The cutoffs per table come from DEV-UserDB (core.net_inventory.retention.purge_cutoffs(cfg, now) -> {table:
 epoch}, {} = nothing), DEV-DB's net_inventory_purge deletes them in portions; a stop request works between
 portions. One log line per run with the rows per table.
+Peer station parameters retention (AX25_GEGENSTATION_PARAMETER.md spec 7, KOORDINATION R43): once per night
+after the network inventory and before the backup, also on MySQL; DEV-DB's peer_params_purge deletes rows not
+seen for PEER_PARAMS_KEEP_DAYS (365). No setting of its own; a DB without the method (before DEV-DB R43) or
+switched off is skipped silently.
 
 Days/weeks already done are remembered in memory; the backup day also from the newest backup file, so
 a restart on the same day does not copy the database again. PoPT off in the window of the check
@@ -284,6 +288,7 @@ class DbNightJob:
         self._hold_day   = None     # day of the last held-mails log retention run
         self._inv_cutoffs = inv_cutoffs     # callable, False = not available
         self._inv_day    = None     # day of the last network inventory retention run
+        self._peer_day   = None     # day of the last peer params retention run (R43)
         self._wal_day    = None     # day of the last WAL truncation (SQLite)
         self._epoch      = time.time
         self._current    = ''       # label of the running action (shutdown progress)
@@ -346,13 +351,14 @@ class DbNightJob:
         do_conn = (self._conn_day != today and cfg['conn_hist_keep_days'] > 0 and self._load_conn())
         do_hold = (self._hold_day != today and cfg['bbs_hold_log_keep_days'] > 0 and self._get_db is not None)
         do_inv = (self._inv_day != today and cfg['net_inventory_purge_on'] and self._load_inv())
+        do_peer = self._peer_day != today and self._peer_purge_possible()
         do_backup = do_check = False
         if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
             do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
             do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
                         and self._check_week != week)
         do_wal = self._wal_day != today and self._wal_possible()
-        if not (do_purge or do_conn or do_hold or do_inv or do_backup or do_check or do_wal):
+        if not (do_purge or do_conn or do_hold or do_inv or do_peer or do_backup or do_check or do_wal):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
@@ -363,13 +369,15 @@ class DbNightJob:
             self._hold_day = today
         if do_inv:
             self._inv_day = today
+        if do_peer:
+            self._peer_day = today
         if do_backup:
             self._backup_day = today
         if do_check:
             self._check_week = week
         if do_wal:
             self._wal_day = today
-        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal)
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal, do_peer)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -472,7 +480,7 @@ class DbNightJob:
         return self._backup_day != today
 
     def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False, do_hold=False,
-             do_wal=False):
+             do_wal=False, do_peer=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
@@ -486,6 +494,9 @@ class DbNightJob:
             if do_inv and not self._stop.is_set():
                 self._current = 'NetInventory'
                 self._call('net_inventory_purge', self._run_inv_purge)
+            if do_peer and not self._stop.is_set():
+                self._current = 'PeerParams'
+                self._call('peer_params_purge', self._run_peer_purge)
             if do_backup and not self._stop.is_set():
                 self._current = 'DB-Backup'
                 self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
@@ -524,6 +535,27 @@ class DbNightJob:
         if count is None:
             return None
         return _CountResult(count, self._clock() - t0, label='BBS hold log retention')
+
+    def _peer_possible_db(self):
+        return self._get_db() if self._get_db is not None else None
+
+    def _peer_purge_possible(self) -> bool:
+        """ only with a DB layer that has peer_params_purge (DEV-DB R43); asks nothing of the DB itself """
+        try:
+            return callable(getattr(self._peer_possible_db(), 'peer_params_purge', None))
+        except Exception:   # noqa: a broken DB layer only skips this step, the other night jobs still run
+            return False
+
+    def _run_peer_purge(self):
+        """ -> _CountResult, or None when the DB is off or has no peer_params_purge """
+        t0 = self._clock()
+        purge = getattr(self._peer_possible_db(), 'peer_params_purge', None)
+        if purge is None:
+            return None
+        count = purge()
+        if count is None:
+            return None
+        return _CountResult(count, self._clock() - t0, label='Peer params retention')
 
     def _run_inv_purge(self):
         """ -> _InvResult, or None when there is nothing to do (no cutoffs, DB off, tables not made yet) """
