@@ -786,6 +786,11 @@ class ax25Multicast:
     def move_channel(self, member_call: str, channel_id: int):
         if not all((member_call, channel_id is not None)):
             return "\r # MCast: Error ! no Member-Call or Channel selected.\r"
+        if not self._get_channels_fm_member(member_call):
+            # CH is for members only (bug hunt 22.12.): before, a learned non-member could join any public channel
+            # this way, past 'registration by sysop only' and 'registration only via AXIP' (question 15)
+            logger.info(f'MCast: {member_call} (not registered) tried to change to channel {channel_id}')
+            return "\r # MCast: Error ! You are not registered.\r"
         if self._is_channel_private(channel_id=channel_id):
             return f"\r # MCast: Error ! Channel {channel_id} is Private.\r"
         if channel_id not in self._mcast_channels:

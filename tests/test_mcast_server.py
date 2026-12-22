@@ -589,6 +589,26 @@ class TestRegistration(McastEnv):
         self.assertIn('contact Sysop', self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id))
         self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
 
+    def test_channel_command_is_no_way_around_the_registration(self):
+        """ Bug hunt 22.12.: CH of a learned non-member joined the channel - past 'registration by sysop only' """
+        self.store.cfg['mcast_new_user_reg'] = False
+        self.srv.reinit_mcast_cfgs()
+        self.rx(make_frame('MD7XYZ', IP_D, 10097, to_call=SERVER_CALL))     # connects the server: address learned
+        self.port.ui.clear()
+        self.assertIn('not registered', self.srv.move_channel('MD7XYZ', 0))
+        self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
+        self.assertEqual(self.port.ui, [])                                  # no "has entered" to the channel
+        self.port.tx.clear()
+        self.rx(make_frame('MD7XYZ', IP_D, 10097, payload='x'))
+        self.assertEqual(self.port.tx, [])
+
+    def test_channel_command_after_refused_radio_registration(self):
+        """ registration only via AXIP (question 15): heard via AXIP, connected via radio, CH refused too """
+        self.rx(make_frame('MD7XYZ', IP_D, 10097, to_call=SERVER_CALL))
+        self.assertIn('only via AXIP', self.srv.register_new_member('MD7XYZ', port_id=self.port.port_id + 1))
+        self.assertIn('not registered', self.srv.move_channel('MD7XYZ', 1))
+        self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
+
 
 class TestChannels(McastEnv):
     def setUp(self):
