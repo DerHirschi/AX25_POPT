@@ -655,8 +655,9 @@ def _keep_local_keys(old, new, names):
 IMPORT_NEVER_SWITCHED_ON = {
     # passive forward (PRIO 57): listening to other stations is a decision of the sysop
     # guest_sp_sysop: a guest without login may write to the sysop - a decision of the sysop (BBS>CONFIG-4)
+    # fwd_balance_pn: which partners take the private mail of this BBS is a decision of this sysop (58d, BBS>CONFIG-6)
     'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',),
-                 ('guest_sp_sysop',)),
+                 ('guest_sp_sysop',), ('fwd_bbs_cfg', '*', 'fwd_balance_pn')),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
