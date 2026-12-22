@@ -109,3 +109,21 @@ class APRS_IS(aprslib.IS):
 
     def _open_socket(self):
         self.sock = socket.create_connection(self.server, self.CONNECT_TIMEOUT)
+
+    def _sendall(self, line):
+        """ Fehlerjagd r42: aprslib.sendall() closes the socket on a send error. Under a running consumer
+        that close() does not wake its select() on Linux (GUI>APRS-14): the consumer thread stayed blocked.
+        Here the socket is shut down instead - the consumer wakes, ends and closes it; without a consumer the
+        caller closes it (APRSmain.ais_tx). aprslib.ConnectionError is no socket error: aprslib passes it on
+        without its own close(). """
+        try:
+            super()._sendall(line)
+        except OSError as ex:
+            self._connected = False
+            sock = self.sock
+            if sock is not None:
+                try:
+                    sock.shutdown(socket.SHUT_RDWR)
+                except OSError:     # already shut down or never connected: nothing left to wake
+                    pass
+            raise aprslib.ConnectionError(str(ex))

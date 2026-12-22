@@ -49,6 +49,7 @@ class APRSsms:
             if arps_msg.get('addresse', ''):
                 arps_msg['address'] = str(arps_msg.get('addresse', ''))
                 # del arps_msg['addresse']
+        self._close_open_after_restart()
         self._prune_pool()
 
         self._callbacks = []  # Liste von Callbacks
@@ -56,6 +57,23 @@ class APRSsms:
         self._rx_seen      = {}
         self._rx_seen_purge = 0
         self._init_rx_seen()
+
+    def _close_open_after_restart(self):
+        """ Fehlerjagd r42: the spooler lives in memory only. Messages still waiting at the last end ('queued' /
+        'sent') got no further try after a restart, but kept their hourglass for ever, counted as open in the
+        statistics and could not be sent again. They are given up now, like the spooler does after its last
+        try: 'timeout' if a try went out, else 'unsent'. Nothing is sent; 'Send again' works; an ack that
+        still comes in later sets 'ack' as before. """
+        closed = 0
+        with self._pool_lock:
+            for msg in self.aprs_msg_pool['message']:
+                state = msg.get('ack_state', '')
+                if state in ('queued', 'sent') and msg.get('msgNo'):
+                    msg['ack_state'] = 'timeout' if state == 'sent' else 'unsent'
+                    msg['closed_at_start'] = True
+                    closed += 1
+        if closed:
+            logger.info(f"APRS-SMS: {closed} message(s) still open at the last end given up (no retry after a restart)")
 
     # ====================
     # RX duplicate detection (storage/notification only - ACKs are still sent for every copy)
