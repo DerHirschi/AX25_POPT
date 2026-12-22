@@ -1,6 +1,15 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
+  MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
+  ersten ganzen Tag nach dem Update.
+- Sicherheit: Neuer Kern für den Schalter „Fernsteuerung für alle Verbindungen sperren“ (der Schalter selbst
+  kommt in die Gruppe „Dienste“). Solange er an ist, bekommt keine eingehende Verbindung Sysop-Rechte: kein
+  SYS-Login in der CLI (ein laufender endet sofort), keine Sysop-Rechte über die Rechteverwaltung, kein PRP-Login,
+  kein PRP-Admin und kein Sysop-Login in SYS-Web. Die lokale Bedienung am eigenen Rechner und die normale Nutzung der Station bleiben. Der
+  Zustand bleibt über einen Neustart erhalten; ist die Datei data/security/remote_lock.json beschädigt, gilt die
+  Sperre als an.
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine
@@ -30,6 +39,10 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI C (Connect): Das Wort VIA (auch V, VI) wird nicht mehr als Digi „VIA“ in den Weg gesetzt. Ein ungültiges
+  Digi-Wort wird abgelehnt statt still weggelassen; vorher wurde dann ohne den Digi direkt connectet. Höchstens 8
+  Digis mit diesem Knoten, Digis auch mit Komma getrennt, der Port auch per Namen. Ein Rufzeichen wie MD3-XY-1
+  bringt die CLI nicht mehr zum Absturz, und Umlaute im Rufzeichen werden abgelehnt.
 - CLI-Befehl DXMODE (Sysop): DXMODE zeigt, ob der DX-Modus an ist, auf welchen Ports, seit wann und wie lange
   noch. DXMODE ON [Port …] [nM] schaltet ihn ein (höchstens n Minuten), DXMODE OFF aus. Hilfe de/en.
 - CLI-Befehl PIPE (Sysop, nur lesen): Zustand aller Pipes mit Port, Art, Backend, Zustand, Bytes in beide
@@ -150,6 +163,10 @@ Neu:
   vermerkt. Auslösen in der eigenen GUI bremst nichts. Befehls-Einträge (CMD) lassen sich aus der Ferne auch nicht
   mehr aussetzen oder wieder anwerfen, nur noch lokal. Im Verlauf steht bei einem Fehler nur noch die Fehlerart, den
   vollen Text gibt es im Log.
+- Planer: Alle geplanten Aussendungen lassen sich auf einmal anhalten (Notbremse). Während der Pause werden
+  fällige Läufe übersprungen und im Verlauf als „Planer pausiert“ vermerkt, auch Auslösen von Hand oder aus der
+  Ferne wird abgelehnt. Die Pause gilt bis zum Fortsetzen oder bis zum nächsten Start; aus der Ferne lässt sie sich
+  nicht schalten. Den Schalter in der Oberfläche liefert die GUI.
 - Baken, ACHTUNG, Funkverhalten geändert (nur neu angelegte Baken): Eine neue Bake geht als Command mit
   gesetztem Poll-Bit hinaus, wie bei TNN. Das gilt auch für Baken aus dem Baken-Assistenten und dem TNB-Import.
   Gespeicherte Baken bleiben, wie sie sind; umstellen lässt es sich je Bake unter Einstellungen › Baken
@@ -1928,6 +1945,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
+  (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
+  nur noch INFO statt WARNING (LOGS>CORE-9).
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.

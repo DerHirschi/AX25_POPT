@@ -364,7 +364,8 @@ class UserDBtreeview(tk.Toplevel):
                 f"{'n/a' if distance < 0 else distance}",
                 f'{ent.QTH}',
                 f'{ent.Land}',
-                f"{'' if ent.last_conn is None else conv_time_DE_str(ent.last_conn)}",
+                # last_conn is stored as text; conv_time_DE_str() logs two warnings for every text value
+                f"{'' if ent.last_conn is None else ent.last_conn if isinstance(ent.last_conn, str) else conv_time_DE_str(ent.last_conn)}",
                 # f'{conv_time_DE_str(ent.last_seen)}',   # TODO Get from MH
 
             ))

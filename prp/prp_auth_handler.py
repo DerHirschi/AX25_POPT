@@ -11,6 +11,7 @@ from prp.prp_admin.prpAdmin_sig import AdminSigner, derive_key, remote_supports_
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
 from core.security import get_security, report_conn
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 from prp.prp_const import (
     PRP_OPT_LOGIN_REQ,
     PRP_OPT_LOGIN_RESP,
@@ -274,6 +275,10 @@ class PRPAuthHandler:
             logger.warning(f"PRP Auth: call equals auth call ({self._prp_root.uid})")
             logger.warning(f"PRP Auth: Auth-Call: {self._call} <> Request-Call: {call_str}")
             return False
+        if self._state_manager.get_own('login_ok') and is_remote_locked():
+            # remote lock (KOORDINATION>SECURITY-43 point 5): a PRP login of the remote station no longer counts
+            remote_lock_refused('PRP login', self._call)
+            return False
         return self._state_manager.get_own('login_ok')
 
     # ===================================================================
@@ -349,6 +354,8 @@ class PRPAuthHandler:
         """ L25: server checks before a challenge -> None or reason """
         if not getattr(self._prp_root, 'is_handshake', True):
             return 'no handshake'
+        if is_remote_locked():
+            return 'remote control locked'
         wait = self._wait_refusal()
         if wait:
             return wait

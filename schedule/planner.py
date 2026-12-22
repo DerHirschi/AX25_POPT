@@ -50,6 +50,7 @@ OBSERVE_ONLY_KINDS = (KIND_RULE, KIND_JOB, KIND_MAILBEACON)
 REASON_SCHEDULE = 'schedule'
 REASON_WINDOW = 'window'
 REASON_SUSPENDED = 'suspended'
+REASON_PAUSED = 'paused'             # GUI-103: the whole planner held (emergency brake)
 REASON_DISABLED = 'disabled'
 REASON_UNKNOWN = 'unknown_entry'
 REASON_OBSERVE = 'observe_only'
@@ -199,6 +200,7 @@ class Planner:
         self._listeners = []
         self._late_max = 0.0
         self._stats = {}                                    # kind -> {ok, skipped, error}
+        self._paused_by = None                              # GUI-103: who paused all; runtime only (a restart ends it)
 
     # ------------------------------------------------------------------ config
     def set_cfg(self, cfg):
@@ -353,6 +355,8 @@ class Planner:
                 return False, REASON_UNKNOWN
             if entry.mode != MODE_RUN:
                 return False, REASON_OBSERVE
+            if self._paused_by is not None:
+                return False, REASON_PAUSED
             if entry.kind == KIND_CMD:
                 if not self._cfg['cmd_enabled']:
                     return False, REASON_CMD_DISABLED
@@ -452,6 +456,38 @@ class Planner:
                 logger.info(LOG_TAG + f"{eid} resumed by {by}")
         return True, ''
 
+    # ------------------------------------------------------------ GUI-103: hold everything (emergency brake)
+    def pause_all(self, by: str = 'gui'):
+        """ hold every run entry (beacons, APRS beacons, forward, AutoMail, commands): due runs are used up and
+        recorded SKIPPED 'paused', manual and remote triggers are refused. Observe entries (rules, system jobs) run
+        on their own and are not touched. Runtime only: a restart ends the pause. Local only (a remote caller is
+        refused, the switch is the sysop's). Any thread; takes effect at the next tick. """
+        if is_remote(by):
+            return False, REASON_REMOTE_FORBIDDEN
+        with self._lock:
+            if self._paused_by is None:
+                self._paused_by = str(by or 'gui')
+                self._changed()
+                logger.warning(LOG_TAG + f"all runs paused by {by}")
+        return True, ''
+
+    def resume_all(self, by: str = 'gui'):
+        if is_remote(by):
+            return False, REASON_REMOTE_FORBIDDEN
+        with self._lock:
+            if self._paused_by is not None:
+                self._paused_by = None
+                self._changed()
+                logger.warning(LOG_TAG + f"all runs resumed by {by}")
+        return True, ''
+
+    def is_paused_all(self) -> bool:
+        """ no lock: one attribute read (the Tk thread asks every second) """
+        return self._paused_by is not None
+
+    def paused_by(self) -> Optional[str]:
+        return self._paused_by
+
     def report(self, eid: str, result: str, reason: str = '', ts: Optional[float] = None, trigger: str = REASON_SCHEDULE):
         """ result of an observe entry (rule, system job): into the history; its next date is computed
         again after ts (Q1) """
@@ -506,12 +542,11 @@ class Planner:
         due_at = rule.next_due()
         if due_at is None or now < due_at:
             return
-        if entry.suspended_until is not None:
-            if entry.suspended_until > now:
-                if rule.poll(now) is not None:
-                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_SUSPENDED)
-                return
-            entry.suspended_until = None
+        held = self._held(entry, now)
+        if held:
+            if rule.poll(now) is not None:
+                self._record(entry, now, REASON_SCHEDULE, SKIPPED, held)
+            return
         if not self._cfg['gate_advances']:
             ok, reason = self._gate(entry)
             if not ok:                                  # F10: as before, the plan waits for the gate
@@ -540,17 +575,27 @@ class Planner:
             return
         self._run(entry, now, REASON_SCHEDULE, now - due_at)
 
+    def _held(self, entry: _Entry, now: float) -> str:
+        """ '' = may run; else the reason of a skipped run: paused (all) or suspended (this entry). An ended
+        suspension is cleared here. """
+        if self._paused_by is not None:
+            return REASON_PAUSED
+        if entry.suspended_until is not None:
+            if entry.suspended_until > now:
+                return REASON_SUSPENDED
+            entry.suspended_until = None
+        return ''
+
     def _tick_self_polled(self, entry: _Entry, now: float):
         """ S2 facade: the action itself decides whether it is due and gated (the old tasker start functions,
         so the send times stay exactly as before). It returns None (nothing to do), (result, reason) or
         any other value (ran). A gated run is recorded once per due date, like the F10 path above. """
         due_at = entry.rule.next_due()                   # called every round, like the old tasker
-        if entry.suspended_until is not None:
-            if entry.suspended_until > now:
-                if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
-                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_SUSPENDED)
-                return
-            entry.suspended_until = None
+        held = self._held(entry, now)
+        if held:
+            if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
+                self._record(entry, now, REASON_SCHEDULE, SKIPPED, held)
+            return
         start = time.monotonic()
         try:
             res = entry.action(entry.spec, REASON_SCHEDULE)

@@ -30,18 +30,29 @@ highest BID this box has ever sent.
 
 5. Backup
 -------------------------------------------------------------------------
-The nightly backup and check of PoPT (and tools/popt_dbtool.py) only work
-with SQLite so far. With MySQL/MariaDB the night job says once in the log
-that it does not back up; cleaning up old entries still runs.
-Back up the database yourself, e.g. every night:
-  mariadb-dump --single-transaction --routines popt_db | gzip > popt_db_$(date +%F).sql.gz
-(with MySQL the program is called mysqldump). --single-transaction backs up
-while PoPT runs, without locks, as long as all tables are InnoDB (default).
-Do not put the password on the command line; put it into ~/.my.cnf
-(section [client], mode 600).
+The night job backs up and checks MySQL/MariaDB too, with the same
+switches as for SQLite; the backups are in the backup folder. All tables
+must be InnoDB (default).
+By hand, with tools/popt_dbtool.py (options before the command; the
+password comes from --mysql-password-file or is asked for, never on the
+command line):
+  python3 -I tools/popt_dbtool.py --mysql-db popt_db export --apply
+  python3 -I tools/popt_dbtool.py verify FOLDER
+  python3 -I tools/popt_dbtool.py --mysql-db popt_db check-mysql
+export works while PoPT runs: one packed file per table, checksums and
+the BID counter in one folder.
 Restore with PoPT stopped, into a new, empty database:
   mariadb -e "CREATE DATABASE popt_db_restore"
+Give the PoPT user rights on it (GRANT as in section 2), then
+  python3 -I tools/popt_dbtool.py --mysql-db popt_db_restore import FOLDER --apply
+and set the database name in the settings under "Database" to
+popt_db_restore. An error undoes the whole import; the old database stays
+untouched until you are sure.
+Move SQLite <-> MySQL: export on one side, start and stop PoPT once on the
+other side (it creates the tables), then there
+  python3 -I tools/popt_dbtool.py ... import FOLDER --mode existing --apply
+A plain dump still works as well:
+  mariadb-dump --single-transaction --routines popt_db | gzip > popt_db_$(date +%F).sql.gz
+(with MySQL the program is called mysqldump; password in ~/.my.cnf,
+section [client], mode 600). Restore it the same way into a new database:
   gunzip < popt_db_DATE.sql.gz | mariadb popt_db_restore
-Then give the PoPT user rights on it (GRANT as in section 2) and set the
-database name in the settings under "Database" to popt_db_restore. The old
-database stays untouched until you are sure.

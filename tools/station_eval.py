@@ -195,7 +195,9 @@ def read_debug(paths, call: str = '', since: float = 0.0, until: float = 0.0) ->
 # ------------------------------------------------------------------ main log (popt*.log)
 _MAIN_LINE = re.compile(r'^(\d{4}-\d\d-\d\d) (\d\d):\d\d:\d\d[.,]\d{3} +(DEBUG|INFO|WARNING|ERROR|CRITICAL) +'
                         r'\[[^\]]*\] PoPT (\w+)(?:\.[\w<>]+)?:\d+: (.*)$')
-_OVERLOAD = re.compile(r'^Core-Tasker: overload, loop took ([0-9.]+) s, last task=(\S+?),')
+# R42 (LOGS>CORE-9, 8a654e0d): 'slowest=<name> <s> s'; older logs: 'last task=<name>' (the task that ran last)
+_OVERLOAD = re.compile(r'^Core-Tasker: overload, loop took ([0-9.]+) s, '
+                       r'(?:last task=(\S+?),|slowest=(\S+) ([0-9.]+) s,)')
 _IPV4 = re.compile(r'\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b')
 _HEX = re.compile(r'\b0x[0-9a-fA-F]+\b')
 _CALLS = re.compile(r'\b[A-Z0-9]{1,2}[0-9][A-Z][A-Z0-9]{0,3}(?:-\d{1,2})?\b')
@@ -225,7 +227,7 @@ def main_log_set(folder: str) -> list:
 def read_main(paths, since: float = 0.0, until: float = 0.0) -> dict:
     """ levels per hour, the most frequent patterns per level, tracebacks, starts and core tasker stalls """
     res = {'files': len(paths), 'lines': 0, 'levels': {}, 'hours': {}, 'patterns': {}, 'tracebacks': 0,
-           'starts': 0, 'overload': {'count': 0, 'max_s': None, 'by_task': {}}, 'errors': []}
+           'starts': 0, 'overload': {'count': 0, 'max_s': None, 'first': 0, 'by_task': {}}, 'errors': []}
     keep = True
     for path, line in _lines(paths):
         if isinstance(line, OSError):
@@ -259,14 +261,19 @@ def read_main(paths, since: float = 0.0, until: float = 0.0) -> dict:
             pats[pat] = pats.get(pat, 0) + 1
         ov = _OVERLOAD.match(msg) if stem == 'core_tasker' else None
         if ov:
-            took, task = float(ov.group(1)), ov.group(2)[:40]
+            took = float(ov.group(1))
+            # slowest=: the task's own time; last task=: only the loop time is known
+            task = (ov.group(3) or ov.group(2) or '-')[:40]
+            task_s = float(ov.group(4)) if ov.group(4) else took
             od = res['overload']
             od['count'] += 1
             od['max_s'] = _max(od['max_s'], took)
+            if msg.endswith('(first round after start)'):
+                od['first'] += 1
             t = od['by_task'].setdefault(task, {'count': 0, 'max_s': None, 'sum_s': 0.0})
             t['count'] += 1
-            t['max_s'] = _max(t['max_s'], took)
-            t['sum_s'] = round(t['sum_s'] + took, 2)
+            t['max_s'] = _max(t['max_s'], task_s)
+            t['sum_s'] = round(t['sum_s'] + task_s, 2)
     return res
 
 
@@ -424,7 +431,9 @@ def _format_main(main: dict) -> list:
             out.append(f"    {hour}h  W {h.get('WARNING', 0):>4}  E {h.get('ERROR', 0):>3}  C {h.get('CRITICAL', 0):>2}")
     od = main['overload']
     if od['count']:
-        out.append(f"  Core tasker overload: {od['count']} lines, max {od['max_s']} s; by last task:")
+        first = f", {od['first']} in the first round after start" if od.get('first') else ''
+        out.append(f"  Core tasker overload: {od['count']} lines, max {od['max_s']} s{first}; "
+                   f"by slowest task (older logs: last task):")
         for task, t in sorted(od['by_task'].items(), key=lambda kv: -kv[1]['count']):
             out.append(f"    {task:<28} {t['count']:>4} x  max {t['max_s']} s  sum {t['sum_s']} s")
     for level in ('CRITICAL', 'ERROR', 'WARNING', 'INFO'):

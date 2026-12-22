@@ -34,6 +34,7 @@ import os
 import re
 import shutil
 import sqlite3
+import sys
 import time
 from datetime import datetime
 from typing import Optional
@@ -608,8 +609,13 @@ class _ddl_guard:
 
     def __exit__(self, *_exc):
         if self.conn is not None:
-            self.conn.set_authorizer(None)
+            # Python < 3.11 takes None as the authorizer itself: every later statement would be "not authorized"
+            self.conn.set_authorizer(None if sys.version_info >= (3, 11) else _allow_all)
         return False
+
+
+def _allow_all(*_a):
+    return sqlite3.SQLITE_OK
 
 
 def _undo(d: _Dialect, created, touched) -> bool:

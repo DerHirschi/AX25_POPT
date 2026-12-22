@@ -35,6 +35,16 @@ class Send(unittest.TestCase):
         self.sent = []
         self.bbs._port_handler.api.send_UI.side_effect = lambda conf: self.sent.append(conf) or True
 
+    def test_m7_age_filter_with_ssid(self):
+        """ M7: the rx time query matches to_call exactly (SQL IN); a mail to 'MD3USR-2' was not found, so it
+            counted without the age limit """
+        rows = [(b'B9', 'MD5ABC', 'MD5BBS', 'MD3USR-2', '', 'S', b'2000-01-01 00:00:00', 1, 'IN', '')]
+        self.bbs._db.bbs_get_pn_msg_Tab_for_GUI.return_value = [pn('B9', 'MD3USR-2')]
+        self.bbs._db.bbs_get_pn_msg_Tab_for_PMS.side_effect = lambda pms_user: [r for r in rows if r[3] in pms_user]
+        self.assertEqual(self.bbs._mail_beacon_calls(), [])             # older than the limit: not listed
+        rows[0] = rows[0][:6] + (RX_NEW.encode(),) + rows[0][7:]
+        self.assertEqual(self.bbs._mail_beacon_calls(), ['MD3USR'])     # young: listed by its base call
+
     def test_defaults_off(self):
         cfg = getNew_BBS_cfg()
         self.assertEqual(cfg['mail_beacon'], {})                         # F1: no port sends

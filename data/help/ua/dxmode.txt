@@ -1,0 +1,16 @@
+# Довідка PoPT CLI (dxmode, ua) - рядки <= 79 знаків, див. data/help/README.txt
+# AI-generated translation of en/dxmode.txt (README.md, Supported languages)
+@short Режим DX: звільнити радіоканал (сисоп)
+@syntax DXMODE [STATUS]
+@syntax DXMODE ON [порт ...] [nM]
+@syntax DXMODE OFF
+@see DXLIST, BEACON, PIPE
+Режим DX звільняє канал, коли йде DX: маяки та форвард BBS на паузі, NODES
+рідше, передачі файлів чекають (за налаштуванням). Потім повертається
+попередній стан.
+Без порту діють налаштовані порти або порт останньої DX-тривоги. nM = не
+більше n хвилин (від 5 до 480). Якщо режим уже ввімкнено, ON лише додає
+порти; кінець не змінюється. Лише після SYS.
+Приклади:
+  DXMODE ON 1 90M
+  DXMODE OFF

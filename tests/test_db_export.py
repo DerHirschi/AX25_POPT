@@ -18,7 +18,8 @@ from unittest import mock
 
 from sql_db import db_export
 from sql_db.db_main import popt_schema
-from sql_db.db_export import (MANIFEST, check_mysql, export_neutral, import_neutral, list_exports, verify_export)
+from sql_db.db_export import (MANIFEST, _ddl_guard, check_mysql, export_neutral, import_neutral, list_exports,
+                              verify_export)
 from test_db_maint_all_groups import T0, dump, fill, open_db
 
 NOW = datetime(2026, 12, 22, 3, 30)
@@ -304,6 +305,40 @@ class TestRefusals(ExportBase):
         res = self.export()
         with self.assertRaises(ValueError):
             self.import_into(self.new_target(), res.file, 'replace')
+
+
+class TestDdlGuard(unittest.TestCase):
+    """ The guard of mode create leaves the connection usable (Python 3.8 took set_authorizer(None) as the
+        authorizer: every import of mode create failed with "not authorized"). """
+
+    def check(self):
+        conn = sqlite3.connect(':memory:')
+        self.addCleanup(conn.close)
+        with _ddl_guard(conn, False):
+            with self.assertRaises(sqlite3.DatabaseError):
+                conn.execute("CREATE VIEW v AS SELECT 1;")
+            conn.execute("CREATE TABLE t (a INTEGER);")
+        conn.execute("INSERT INTO t VALUES (1);")
+        conn.execute("CREATE VIEW v AS SELECT a FROM t;")                # allowed again after the guard
+        self.assertEqual(conn.execute("SELECT * FROM v;").fetchall(), [(1,)])
+
+    def test_connection_usable_after_the_guard(self):
+        self.check()
+
+    def test_older_python_branch(self):
+        with mock.patch('sql_db.db_export.sys') as fake:
+            fake.version_info = (3, 8, 10)
+            self.check()
+
+    def test_python_3_8_gets_an_allow_all_authorizer_not_none(self):
+        conn = mock.Mock()
+        with mock.patch('sql_db.db_export.sys') as fake:
+            fake.version_info = (3, 8, 10)
+            with _ddl_guard(conn, False):
+                pass
+        last = conn.set_authorizer.call_args[0][0]
+        self.assertTrue(callable(last))
+        self.assertEqual(last(sqlite3.SQLITE_INSERT, 't', None, 'main', None), sqlite3.SQLITE_OK)
 
 
 class TestHostileExport(ExportBase):
