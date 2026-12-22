@@ -256,6 +256,15 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
      (proposal 3) within `rnr_courtesy_hold_s`, and a start only on a hint of hidden stations (a foreign frame that
      overlaps a frame of the peer, or an out-of-sequence I frame of the peer). DEV-Testwache measures both with the
      same 36 seeds; the defaults follow the result.
+- **Result of the start variants (DEV-Testwache 2026-12-22, e830da41, 36 seeds × 6 channel pictures, 1080 runs):**
+  S frames added against I frames saved in busy time: default (ui no) 453 s / 174 s; `start_n` 3: 231 s / 97 s;
+  start on a hint of hidden stations: 92 s / 66 s. Only the hidden-hint start in the channel picture with hidden
+  stations meets the rule (62 s / 75 s, overlap 11.5 → 8.5 %). The wait of third stations rises in every mode
+  (+10 % hidden hint, +46 % default); a transfer takes 2.3 × as long. No losses, no resets.
+- **Final decision (DEV-Plan-Protokoll 2026-12-22):** the courtesy stays an opt-in option, off by default; none of
+  the start variants is built (neither meets the cost rule in general, and third stations, whom the courtesy is
+  meant for, wait longer). RNR-K1 stays an expected failure in the radio model as the record. Reopen only with a
+  new idea that lowers the wait of third stations.
 
 ### 5.7 Limits of the settings
 
