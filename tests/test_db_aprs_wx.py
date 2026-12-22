@@ -124,8 +124,9 @@ class TestWxQueries(unittest.TestCase):
             self.db.aprsWX_get_stations(NOW - timedelta(days=1))
         plans = [' '.join(str(r[-1]) for r in conn.execute("EXPLAIN QUERY PLAN " + q, d)) for q, d in captured
                  if 'sqlite_master' not in q]
-        self.assertIn('SEARCH APRSwx USING INDEX idx_aprswx_call_time (from_call=? AND rx_time>?)', plans[0])
-        self.assertIn('SEARCH APRSwx USING COVERING INDEX idx_aprswx_time_call (rx_time>?)', plans[1])
+        # only the index, not the wording: sqlite < 3.36 writes 'SEARCH TABLE APRSwx ...' (vps, Python 3.8)
+        self.assertIn('USING INDEX idx_aprswx_call_time', plans[0])
+        self.assertIn('USING COVERING INDEX idx_aprswx_time_call', plans[1])
         self.assertNotIn('SCAN APRSwx', ' '.join(plans))
 
     def test_stations_without_time_index(self):
