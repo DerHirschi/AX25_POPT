@@ -57,6 +57,7 @@ from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
+from bbs.bbs_bin_encode import BinEncoder
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
@@ -1733,7 +1734,9 @@ class BBS:
         # Overwrite all FWD Settings.
         if fwd_bbs_call:
             new_msg['fwd_bbs_call'] = fwd_bbs_call
-            self._db.bbs_insert_local_msg_to_fwd(new_msg)
+            if not self._db.bbs_insert_local_msg_to_fwd(new_msg):
+                BBS_LOG.error(log_tag + f"Msg: {mid}: not stored for forward to {fwd_bbs_call}")
+                return False
             self._build_new_fwd_Q()
             return True
 
@@ -1742,7 +1745,10 @@ class BBS:
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
-                self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
+                # CLEANUP>BBS-12: an empty text or a DB error stores nothing; the GUI must not close as if sent
+                if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
+                    BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")
+                    return False
                 return True
 
         # Private Mails
@@ -1758,7 +1764,9 @@ class BBS:
                 return False
             BBS_LOG.info(log_tag + f"Msg: {mid}  PN FWD to {fwd_bbs_call}")
             new_msg['fwd_bbs_call'] = fwd_bbs_call
-            self._db.bbs_insert_local_msg_to_fwd(new_msg)
+            if not self._db.bbs_insert_local_msg_to_fwd(new_msg):
+                BBS_LOG.error(log_tag + f"Msg: {mid}: PN not stored for forward to {fwd_bbs_call}")
+                return False
             self._build_new_fwd_Q()
             return True
 
@@ -1811,7 +1819,9 @@ class BBS:
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
-                self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
+                if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
+                    BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")
+                    return None
                 return bid, []
 
         # Private Mails
@@ -1921,10 +1931,16 @@ class BBS:
                                                         f"Subject: {msg.get('subject', '')}\r")
                     continue
                 mid = self._db.bbs_insert_incoming_msg_to_fwd(msg)
+                if not mid:
+                    # CLEANUP>BBS-12 SOLL: without an out row the PN would never be forwarded, say so
+                    BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: PN not taken into the out table")
+                    self.send_sysop_msg('FWD ERROR', f"*** PN not queued for forward ***\rMsg: {msg_id}\rBID: {bid}\r")
+                    continue
                 msg['fwd_bbs_call'] = fwd_bbs_call
                 msg['mid'] = mid
                 BBS_LOG.info(log_tag + f"Msg: {msg_id} - {bid}: PN FWD to {fwd_bbs_call} - MID: {mid}")
-                self._db.bbs_insert_msg_to_fwd(msg)
+                if not self._db.bbs_insert_msg_to_fwd(msg):
+                    BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: can't insert PN into FWD-Q ({fwd_bbs_call})")
                 continue
 
             # Bulletins
@@ -1957,6 +1973,14 @@ class BBS:
 
     def _build_new_fwd_Q(self):
         self._add_tasker_q('_build_new_fwd_Q')
+
+    def _bin_encode(self, bid: str, title: str, content: bytes):
+        enc = self.__dict__.get('_bin_encoder')
+        if enc is None:
+            enc = self._bin_encoder = BinEncoder(
+                on_ready=self._build_new_fwd_Q,
+                encode=lambda content, title: encode_fa_header(mail_content=content, title=title))
+        return enc.get(bid, title, content)
 
     def _build_new_fwd_Q_task(self):
         """
@@ -2040,7 +2064,11 @@ class BBS:
                 bin_mode = True
                 # comp_msg = bytes(encode_fa_header(mail_content=msg_raw, title=msg_sub))
                 # TESTBBS #8: CR LF on every line, OpenBCM splits the unpacked mail at LF only
-                comp_msg = bytes(encode_fa_header(mail_content=crlf_lines(mail_content), title=msg_sub))
+                # TESTBBS>BBS-45 F1: a long mail is encoded once, off the main thread; queued when ready
+                comp_msg = self._bin_encode(bid, msg_sub, crlf_lines(mail_content))
+                if comp_msg is None:
+                    BBS_LOG.info(log_tag + f"BID ({bid}) B1 encoding in background, queued when ready")
+                    continue
             else:
                 comp_msg = text_msg
             to_send_len = len(comp_msg)
@@ -2191,6 +2219,7 @@ class BBS:
             if bbs_fwd_q and not fwd_window.conn_open(fwd_cfg):
                 self._note_window_wait(bbs_call)     # Block A: mails wait for the call window
                 continue
+            self._release_closed_next_q(bbs_call, bbs_fwd_q, next_q)   # Block A: no call for a stale next queue
             # Updating Next Q
             if all((
                 not next_q,
@@ -2221,6 +2250,7 @@ class BBS:
             BBS_LOG.debug(log_tag + "No Msg in BBS-FWD-Q")
             return []
         bbs_fwd_next_q  = bbs_fwd_q_cfg.get('bbs_fwd_next_q', [])
+        self._release_closed_next_q(bbs_call, bbs_fwd_q, bbs_fwd_next_q)
         # FIXME: Single Batch FWD (Non Feat-Flag "F" F6FBB Batch)
         if len(bbs_fwd_next_q) >= 5:
             if len(bbs_fwd_next_q) == 5:
@@ -2382,6 +2412,20 @@ class BBS:
             # BBS_LOG.debug(self._logTag + f"  Block-T: {int((time.time() - self._fwd_ports[port_id].get('block_timer', 0)) / 60)} min")
             return True
         return False
+
+    def _release_closed_next_q(self, bbs_call: str, bbs_fwd_q: dict, next_q: list):
+        """ Block A: a next queue built while a type window was open must not be offered once it closed (a failed
+            call keeps the next queue): its mails go back to the queue ('F') with their bytes. Called where a new
+            proposal round starts, never while one is open. """
+        fwd_cfg = self._fwd_cfg.get(bbs_call, {})
+        now = time.time()
+        closed = {t for t in ('P', 'B') if not fwd_window.type_open(fwd_cfg, t, now)}
+        if not closed or not next_q:
+            return
+        for bid in [b for b in next_q if (bbs_fwd_q.get(b) or {}).get('typ', '') in closed]:
+            self._sub_block_c(bbs_call, bid)
+            bbs_fwd_q[bid]['flag'] = 'F'
+            next_q.remove(bid)
 
     def _sub_block_c(self, bbs_call: str, bid: str):
         log_tag = self._logTag + f"Sub Block Byte C - BBS:({bbs_call}) - BID:({bid})> "

@@ -1953,6 +1953,23 @@ Fixes:
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
+- BBS: Ein langes Bulletin im Binär-Forward (B1) hielt die ganze Station sekundenlang an (62 kB: 11 s), je
+  Partner neu. Lange Mails werden jetzt einmal im Hintergrund gepackt und dann gesendet.
+- BBS: Eine lokale Mail, die nicht gespeichert werden konnte (z. B. PN mit leerem Text), galt trotzdem als
+  gesendet und war in keinem Eingang. Jetzt meldet PoPT den Fehler. Eine eingehende PN, die nicht in den
+  Forward kam, meldet PoPT jetzt dem Sysop.
+- BBS-Forward (FBB): Antwortete der Partner mit mehr oder weniger FS-Zeichen als Vorschlägen (oder mit „!0“),
+  brach PoPT die Sitzung beim nächsten Block mit Fehler ab. Die schon gesendeten Mails galten dann nicht als
+  zugestellt. Jetzt zählt jede Antwort für sich, fehlende gelten als „später“.
+- BBS-Forward: Konnte eine empfangene Mail nicht gespeichert werden, antwortete PoPT bis zum Neustart auf jedes
+  weitere Angebot dieser Mail (auch von anderen Partnern) mit „später“. Sie kam so nie mehr an. Die BID wird
+  jetzt nach jedem Empfangsversuch freigegeben.
+- BBS-Forward (FBB): FF, FQ, FS, F> und ** zählen nur noch als eigene, vollständige Zeile. Bisher genügte
+  „FF“ irgendwo im Empfangspuffer: Kam ein Vorschlagsblock in zwei Frames und stand im ersten z. B. „#FFM“ in
+  einer Adresse, beendete PoPT die Sitzung. Die Gegenseite bot denselben Block jedes Mal neu an, und der Forward
+  mit diesem Partner hing fest.
+- BBS-Zeitfenster: Eine schon zusammengestellte Forward-Liste wird beim Schließen des PN- oder Bulletin-Fensters
+  geleert. Vorher wurden diese Mails noch angeboten, und es gab Anrufe ohne etwas zu senden.
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.
