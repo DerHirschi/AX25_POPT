@@ -982,6 +982,13 @@ ordinary PRP frame (section 2), never compressed:
    REQ_COUNTER = the counter of the repeat. Second match, kept for senders without appendix C: the same COUNTER
    and TAG as a request in the cache is an old-style repeat; the stored answer is sent again, signed anew, without
    the counter check of point 5 (the service does not run; same limits). (Before appendix C only this match.)
+   Limits (SECURITY>PRP-41):
+   - "at most 3 times, at least 6 s apart" counts per cache entry for both matches together;
+   - a cache entry lives `UI_DUP_TTL_S` = 180 s from the first answer (covers the sender's 3 repeats of B.5 up
+     to 2 digis); after that a repeat is no longer known: the first kind runs as a new request (valid tag, new
+     counter), the second kind fails the counter check of point 5 and is dropped;
+   - every answer sent again takes a new answer counter of the server (C.3.1); a stored answer frame is never sent
+     unchanged.
 
 ### B.5 Send
 
@@ -1034,7 +1041,7 @@ The handler runs in the hub thread and checks its own rights per call (for GPIO 
 
 | | |
 |---|---|
-| Status | **accepted** by DEV-Plan-Protokoll (PLAN-PROTOKOLL>PRP-7, ff061203 + SOLL old-style repeat), subject to DEV-Security's ok on B.4 point 7. (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`); draft 1 `c11c8e1a` not accepted (PLAN-PROTOKOLL>PRP-3: MUSS 1 counter order, MUSS 2 unsigned pieces, SOLL 3–6, KANN 7 – all taken in). Nothing of it is built. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No code before release. No OTA update (user 21.12.). |
+| Status | **accepted** by DEV-Plan-Protokoll (PLAN-PROTOKOLL>PRP-7/-8) and, for B.4 point 7, by DEV-Security (SECURITY>PRP-41, with its 3 limits in B.4 point 7). (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`); draft 1 `c11c8e1a` not accepted (PLAN-PROTOKOLL>PRP-3: MUSS 1 counter order, MUSS 2 unsigned pieces, SOLL 3–6, KANN 7 – all taken in). Nothing of it is built. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No code before release. No OTA update (user 21.12.). |
 | Builds on | appendix B (keys, tag, counters, channel rules, burst planner, hub), section 2 (PRP frame) |
 | Changes B | B.5 send side (counter at release, also for repeats) and B.4 point 7 receive side (repeat known by SERVICE, REQ_ID, DATA), C.3.1; nothing on the wire. DEV-Security asked (B was accepted by SECURITY>PRP-23/-24) |
 | Planned code | `prp/prp_ui/obj_frame.py` (format), `prp/prp_ui/obj_send.py`, `prp/prp_ui/obj_recv.py`, `prp/prp_ui/obj_store.py` (piece store), hub hooks; monitor `prp/prp_mon_decoder.py`. Display and acceptance in the file transfer manager: DEV-FileTransfer (C.10) |
@@ -1341,6 +1348,9 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 | T17b | A's request arrives, B's answer is lost; A repeats | B sends the stored answer, new counter, REQ_COUNTER = counter of the repeat; A takes it; service ran once |
 | T17c | same REQ_ID with other DATA | treated as a new request |
 | T17d | old-style sender: answer lost, repeat with the same COUNTER and TAG | stored answer again (signed anew), service not run, at most 3 times / 6 s apart |
+| T17e | repeats alternating between the first and the second match | together at most 3 answers per cache entry, 6 s apart |
+| T17f | recorded old-style repeat replayed after `UI_DUP_TTL_S` | no answer, service not run (counter check) |
+| T17g | every answer sent again | new answer counter each time, never the same frame bytes twice |
 | T18 | OID collision: two objects with equal OID, different HASH | treated as two objects; no piece of one counts for the other |
 | T19 | forged broadcast `GAPS` (all pieces, every round) | resends stop at `bc_resend_max`, log line, `DONE given up` |
 | T20 | forged `QRY` to `PRPDAT` with old / far ROUND, and repeated | ignored, or at most one `GAPS` per OID and round |
