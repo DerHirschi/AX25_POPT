@@ -72,8 +72,9 @@ def build_ax25uid(from_call_str,
 
     return ax25_uid
 
-# CALL[-SSID]: 2 to 6 of A-Z/0-9 (ASCII only, upper case as before), SSID 0-15 with one or two digits
-_AX25_CALL_RE = re.compile(r'([A-Z0-9]{2,6})(?:-([0-9]{1,2}))?')
+# CALL[-SSID]: 2 to 6 of A-Z/0-9 (ASCII only, upper case as before), SSID 0-15 without a leading zero (Security
+# SOLL AX25-37: '-01' gave a second spelling of the same call)
+_AX25_CALL_RE = re.compile(r'([A-Z0-9]{2,6})(?:-(1[0-5]|[0-9]))?')
 
 
 def validate_ax25Call(call_str: str):
@@ -84,10 +85,7 @@ def validate_ax25Call(call_str: str):
     """
     if not isinstance(call_str, str):
         return False
-    match = _AX25_CALL_RE.fullmatch(call_str)
-    if match is None:
-        return False
-    return match.group(2) is None or int(match.group(2)) <= 15
+    return call_str.isascii() and _AX25_CALL_RE.fullmatch(call_str) is not None
 
 
 def is_digipeated_pre_digi(ax25_conf: dict, call: str):
