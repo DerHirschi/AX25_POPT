@@ -414,6 +414,24 @@ _DE_EN = {
                                'ausgefallen ist. Ab Werk aus.',
                                'If several taking part partners fit, the personal mail goes to the fastest one '
                                'that is not down. Off by default.'),
+    # PRIO 58d bulletin partner groups (routing tab field and confirm dialog, routing_model)
+    'bbs_lbl_fwd_bl_group': ('Bulletin-Gruppe', 'Bulletin group'),
+    'bbs_tip_fwd_bl_group': ('Name einer Gruppe gleichwertiger Partner (A–Z, 0–9, _ und -, bis 16 Zeichen), leer = '
+                             'keine. Ein Bulletin geht nur an das schnellste Mitglied. Wirkt erst nach deiner '
+                             'Bestätigung und mit mindestens zwei Partnern.',
+                             'Name of a group of equal partners (A-Z, 0-9, _ and -, up to 16 characters), empty = '
+                             'none. A bulletin goes only to the fastest member. Takes effect only after you '
+                             'confirm it and with at least two partners.'),
+    'bbs_err_bl_group': ('ungültiger Gruppenname: {}', 'invalid group name: {}'),
+    'bbs_bl_group_confirm_title': ('Bulletin-Gruppen bestätigen', 'Confirm bulletin groups'),
+    'bbs_bl_group_confirm_text': ('Nur angehakte Gruppen wirken. Die Mitglieder einer Gruppe müssen sich Bulletins '
+                                  'gegenseitig weitergeben, sonst fehlen bei einigen Partnern Bulletins.',
+                                  'Only ticked groups take effect. The members of a group must pass bulletins to '
+                                  'each other, otherwise some partners miss bulletins.'),
+    'bbs_bl_group_single': ('Gruppe {} hat nur ein Mitglied und wirkt nicht.',
+                            'Group {} has only one member and has no effect.'),
+    'bbs_bl_group_warn_edge': ('Gruppe {}: {} hat in 30 Tagen kein Bulletin von einem anderen Mitglied bekommen.',
+                               'Group {}: {} got no bulletin from another member in 30 days.'),
     'bbs_lbl_fwd_balance_fail_h': ('Partner gilt als ausgefallen nach (h)', 'Partner counts as down after (h)'),
     'bbs_tip_fwd_balance_fail_h': ('Stunden ohne erfolgreiche Forward-Sitzung, 1 bis 168, ab Werk 6. Danach nimmt '
                                    'die PN-Verteilung einen anderen Partner.',
@@ -2367,6 +2385,97 @@ _TR_BBS = {
         'задержано',
         'затримано',
         'retenido'),
+    # PRIO 58d bulletin partner groups (AI translated by DEV-BBS)
+    'bbs_lbl_fwd_bl_group': (
+        'Bulletingroep',
+        'Groupe de bulletins',
+        'Skupina bulletinů',
+        'Grupa biuletynów',
+        'Grupo de boletins',
+        'Gruppo di bollettini',
+        'Группа бюллетеней',
+        'Група бюлетенів',
+        'Grupo de boletines'),
+    'bbs_tip_fwd_bl_group': (
+        'Naam van een groep gelijkwaardige partners (A–Z, 0–9, _ en -, tot 16 tekens), leeg = geen. Een bulletin '
+        'gaat alleen naar het snelste lid. Werkt pas na je bevestiging en met minstens twee partners.',
+        'Nom d’un groupe de partenaires équivalents (A–Z, 0–9, _ et -, 16 caractères max.), vide = aucun. Un '
+        'bulletin ne va qu’au membre le plus rapide. Actif seulement après ta confirmation et avec au moins deux '
+        'partenaires.',
+        'Název skupiny rovnocenných partnerů (A–Z, 0–9, _ a -, až 16 znaků), prázdné = žádná. Bulletin jde jen '
+        'nejrychlejšímu členovi. Platí až po tvém potvrzení a s nejméně dvěma partnery.',
+        'Nazwa grupy równorzędnych partnerów (A–Z, 0–9, _ i -, do 16 znaków), puste = brak. Biuletyn trafia tylko '
+        'do najszybszego członka. Działa dopiero po twoim potwierdzeniu i przy co najmniej dwóch partnerach.',
+        'Nome de um grupo de parceiros equivalentes (A–Z, 0–9, _ e -, até 16 caracteres), vazio = nenhum. Um '
+        'boletim vai só para o membro mais rápido. Só atua depois da tua confirmação e com pelo menos dois '
+        'parceiros.',
+        'Nome di un gruppo di partner equivalenti (A–Z, 0–9, _ e -, fino a 16 caratteri), vuoto = nessuno. Un '
+        'bollettino va solo al membro più veloce. Vale solo dopo la tua conferma e con almeno due partner.',
+        'Имя группы равноценных партнёров (A–Z, 0–9, _ и -, до 16 знаков), пусто = нет. Бюллетень идёт только '
+        'самому быстрому участнику. Действует только после твоего подтверждения и минимум с двумя партнёрами.',
+        'Назва групи рівноцінних партнерів (A–Z, 0–9, _ і -, до 16 знаків), порожньо = немає. Бюлетень іде лише '
+        'найшвидшому учаснику. Діє лише після твого підтвердження та щонайменше з двома партнерами.',
+        'Nombre de un grupo de socios equivalentes (A–Z, 0–9, _ y -, hasta 16 caracteres), vacío = ninguno. Un '
+        'boletín va solo al miembro más rápido. Solo actúa tras tu confirmación y con al menos dos socios.'),
+    'bbs_err_bl_group': (
+        'ongeldige groepsnaam: {}',
+        'nom de groupe non valide : {}',
+        'neplatný název skupiny: {}',
+        'nieprawidłowa nazwa grupy: {}',
+        'nome de grupo inválido: {}',
+        'nome di gruppo non valido: {}',
+        'недопустимое имя группы: {}',
+        'неприпустима назва групи: {}',
+        'nombre de grupo no válido: {}'),
+    'bbs_bl_group_confirm_title': (
+        'Bulletingroepen bevestigen',
+        'Confirmer les groupes de bulletins',
+        'Potvrdit skupiny bulletinů',
+        'Potwierdź grupy biuletynów',
+        'Confirmar grupos de boletins',
+        'Conferma gruppi di bollettini',
+        'Подтвердить группы бюллетеней',
+        'Підтвердити групи бюлетенів',
+        'Confirmar grupos de boletines'),
+    'bbs_bl_group_confirm_text': (
+        'Alleen aangevinkte groepen werken. De leden van een groep moeten elkaar bulletins doorgeven, anders missen '
+        'sommige partners bulletins.',
+        'Seuls les groupes cochés sont actifs. Les membres d’un groupe doivent se transmettre les bulletins, sinon '
+        'certains partenaires en manquent.',
+        'Platí jen zaškrtnuté skupiny. Členové skupiny si musí bulletiny předávat navzájem, jinak některým '
+        'partnerům bulletiny chybí.',
+        'Działają tylko zaznaczone grupy. Członkowie grupy muszą przekazywać sobie biuletyny, inaczej niektórym '
+        'partnerom ich zabraknie.',
+        'Só os grupos marcados atuam. Os membros de um grupo têm de passar boletins entre si, senão faltam boletins '
+        'a alguns parceiros.',
+        'Valgono solo i gruppi spuntati. I membri di un gruppo devono passarsi i bollettini, altrimenti ad alcuni '
+        'partner mancano bollettini.',
+        'Действуют только отмеченные группы. Участники группы должны передавать бюллетени друг другу, иначе '
+        'некоторым партнёрам их не хватит.',
+        'Діють лише позначені групи. Учасники групи мають передавати бюлетені один одному, інакше деяким партнерам '
+        'їх бракуватиме.',
+        'Solo actúan los grupos marcados. Los miembros de un grupo deben pasarse los boletines entre sí, si no a '
+        'algunos socios les faltarán boletines.'),
+    'bbs_bl_group_single': (
+        'Groep {} heeft maar één lid en werkt niet.',
+        'Le groupe {} n’a qu’un membre et reste sans effet.',
+        'Skupina {} má jen jednoho člena a nepůsobí.',
+        'Grupa {} ma tylko jednego członka i nie działa.',
+        'O grupo {} tem só um membro e não atua.',
+        'Il gruppo {} ha un solo membro e non ha effetto.',
+        'В группе {} только один участник, она не действует.',
+        'Група {} має лише одного учасника й не діє.',
+        'El grupo {} tiene solo un miembro y no actúa.'),
+    'bbs_bl_group_warn_edge': (
+        'Groep {}: {} kreeg in 30 dagen geen bulletin van een ander lid.',
+        'Groupe {} : {} n’a reçu aucun bulletin d’un autre membre en 30 jours.',
+        'Skupina {}: {} za 30 dní nedostal žádný bulletin od jiného člena.',
+        'Grupa {}: {} przez 30 dni nie dostał biuletynu od innego członka.',
+        'Grupo {}: {} não recebeu nenhum boletim de outro membro em 30 dias.',
+        'Gruppo {}: {} non ha ricevuto bollettini da un altro membro in 30 giorni.',
+        'Группа {}: {} за 30 дней не получил ни одного бюллетеня от другого участника.',
+        'Група {}: {} за 30 днів не отримав жодного бюлетеня від іншого учасника.',
+        'Grupo {}: {} no recibió ningún boletín de otro miembro en 30 días.'),
 }
 
 
