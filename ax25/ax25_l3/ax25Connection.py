@@ -248,7 +248,14 @@ class AX25Conn:
                     self.cli.change_cli_state(state=1)
         else:
             """ Init Pipe """
-            if not self.set_pipe(pipe_cfg):
+            first = getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') if rx else 'SABM'
+            if first not in ('SABM', 'SABME'):
+                # S9 MUSS-1 (DEV-Security): an XID/RR/I of no link builds this object too (S1); the pipe backend
+                # (TCP to a local service, a serial device) opens only when the link is taken (S1 SABM, after the
+                # allowlist's late check), not for a call that never connects or is refused
+                self.cli_type = CLI_TYP_PIPE
+                self._pipe_cfg_pending = pipe_cfg
+            elif not self.set_pipe(pipe_cfg):
                 self._await_disco = True
         """ Routing: incoming node interlink ? (before CLI/C-Text is triggered) """
         if rx:
@@ -1550,6 +1557,13 @@ class AX25Conn:
         if pipe.handle_rx_rawdata(raw_data):
             return True
         return True
+
+    def attach_pending_pipe(self):
+        """ the pipe of a link whose first frame was no SABM/SABME (S9 MUSS-1): attached when S1 takes the SABM;
+            if that fails the link ends after the UA, as for a pipe that fails in the constructor """
+        pipe_cfg = self.__dict__.pop('_pipe_cfg_pending', None)
+        if pipe_cfg is not None and not self.set_pipe(pipe_cfg):
+            self._await_disco = True
 
     def set_pipe(self, pipe_cfg=None):
         self.cli      = NoneCLI(self)

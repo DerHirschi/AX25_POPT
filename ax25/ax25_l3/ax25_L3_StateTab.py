@@ -264,6 +264,8 @@ class S1Frei(DefaultStat):  # INIT RX
             self._reject()
 
     def _rx_SABM(self):
+        if hasattr(self._ax25conn, 'attach_pending_pipe'):
+            self._ax25conn.attach_pending_pipe()    # S9 MUSS-1: first frame was XID/RR/I, the pipe comes now
         if getattr(self._ax25conn, '_digi_rx', False) is not True:
             # the caller's link of a digi: channel and announcement when the digi joins it (accept_digi_rx)
             self._ax25conn.insert_new_connection()
