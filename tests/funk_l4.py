@@ -60,7 +60,7 @@ def _popt(engine_box, sessions):
     popt = mock.MagicMock()
     popt.connection_manager = SimpleNamespace(
         l4_sessions=sessions, insert_new_connection_PH=lambda **kw: None, accept_new_connection=lambda s: None,
-        end_connection=lambda s: None)
+        end_connection=lambda s: None, update_conn_history=lambda *a, **k: None, del_link=lambda uid: None)
     popt.userDB = SimpleNamespace(get_entry=lambda call, add_new=True: user)
     popt.get_routing_engine = lambda: engine_box[0]
     popt.get_gui = lambda: None

@@ -290,8 +290,38 @@ class _Base(unittest.TestCase):
         self.assertEqual(res.bad(), {}, f'{res.key} {res.figures}')
 
 
+def run_orphan(seed):
+    """ A's circuit is gone (here: ended by A's L4 as after its retries ran out, 'failure'), B's is still up.
+        B sends; A's L4 answers frames for an unknown circuit with DISREQ (l4.rx_frame). B's circuit must end
+        by it, long before its no-activity timeout (3600 s). """
+    key = ('orphan', seed)
+    if key in _RUNS:
+        return _RUNS[key]
+    res = _Result(key)
+    with _Run(seed, **CLEAN) as r:
+        a, b = r.open(res)
+        if a is not None:
+            r.l4.engines[CALL_A].l4._end(a.circuit, 'failure')
+            t0 = r.s.clock.now
+            b.send_data(b'noch jemand da?\r')
+            r.l4.run_until(lambda: b.uid in r.l4.ends, 600)
+            end = r.l4.ends.get(b.uid)
+            res.check('b_endet', end is not None,
+                      f'B circuit still {getattr(b.circuit, "state", None)} after {r.s.clock.now - t0:.0f} s')
+            # by A's DISREQ ('disc'), not by B's own retries running out ('failure', 3 x L4 T1)
+            res.check('durch_disreq', end is not None and end[1] == 'disc', f'end {end}, t0 {t0:.0f}')
+    _RUNS[key] = res
+    return res
+
+
 class TestL4CleanChannel(_Base):
     """ 1200 Bd half duplex without foreign traffic and loss """
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F2): the DISREQ for the unknown circuit carries the INFO
+    def test_peer_circuit_ends_when_ours_is_gone(self):     # sequence numbers (b2/b3) as circuit index/id
+        for seed in SEEDS:
+            with self.subTest(seed=seed):
+                self.assertRun(run_orphan(seed))
 
     def test_short_text_arrives(self):
         for seed in SEEDS:
