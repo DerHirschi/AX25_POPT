@@ -122,6 +122,15 @@ def _sys_stage_a() -> bool:
     return bool(SYS_STAGE_A)
 
 
+def canonical_host(host) -> str:
+    """ the form a socket binds to: '[::1]' -> '::1', 'LOCALHOST' -> 'localhost' (review DEV-Web MUSS: the web
+        server binds cfg['host'] as it is, and '[::1]' is no name the resolver knows) """
+    host = str(host or '').strip()
+    if host.lower() == 'localhost':
+        return 'localhost'
+    return str(ipaddress.ip_address(host.strip('[]')))
+
+
 def check_host(host) -> str:
     """ '' or why HOST is no bind address: an IPv4/IPv6 address or 'localhost' (no names: they resolve later) """
     host = str(host or '').strip()
@@ -171,11 +180,15 @@ def _new_area(cfg, which, enabled, port, host, tls):
     if port is not None:
         area['port'] = port
     if host is not None:
-        area['host'] = host.strip()
+        area['host'] = canonical_host(host)
     if tls is not None:
         area['tls_cert'], area['tls_key'] = tls
     web[which] = area
-    return web
+    try:
+        from cfg.web_cfg import normalize_web_cfg
+    except ImportError:         # older cfg module: the setter normalizes anyway
+        return web
+    return normalize_web_cfg(web)
 
 
 def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys_login_exists,
@@ -222,6 +235,9 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             if problem:
                 out(f"--web {which}: the listener would not start ({problem}), nothing changed")
                 return EXIT_ERROR
+            if new_web[which].get('behind_proxy'):
+                out("note: behind_proxy is on: the start also needs an entry in security trusted_proxies "
+                    "(not checked here)")
     error = check_writable()
     if error:
         out(f'--web: {error}')

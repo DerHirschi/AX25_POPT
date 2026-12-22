@@ -115,6 +115,28 @@ class TestUnits(unittest.TestCase):
             self.assertEqual(self.run_web(cfg, 'sys', 'on', host='::1'), 0)
             self.assertEqual(cfg.web['sys']['host'], '::1')
 
+    def test_host_stored_as_a_socket_binds_it(self):
+        """ review DEV-Web MUSS: '[::1]' would be stored with brackets and never bind """
+        for given, stored in (('[::1]', '::1'), ('[2001:db8::1]', '2001:db8::1'), ('LocalHost', 'localhost'),
+                              ('2001:DB8:0::1', '2001:db8::1'), (' 192.0.2.10 ', '192.0.2.10')):
+            cfg = FakeCfg()
+            with self.subTest(given=given):
+                self.assertEqual(self.run_web(cfg, 'bbs', 'off', host=given), 0, self.out)
+                self.assertEqual(cfg.web['bbs']['host'], stored)
+                import socket
+                if ':' in stored and socket.has_ipv6:
+                    socket.getaddrinfo(stored, 0, socket.AF_INET6)      # resolvable as it is stored
+        with mock.patch.object(cw, '_sys_stage_a', return_value=True):
+            cfg = FakeCfg()
+            self.assertEqual(self.run_web(cfg, 'sys', 'on', host='[::1]'), 0)
+            self.assertEqual(cfg.web['sys']['host'], '::1')
+
+    def test_behind_proxy_noted(self):
+        cfg = FakeCfg()
+        cfg.web['bbs']['behind_proxy'] = True
+        self.assertEqual(self.run_web(cfg, 'bbs', 'on', host='192.0.2.10'), 0)
+        self.assertTrue(any('trusted_proxies' in line for line in self.out), self.out)
+
     def test_bad_values(self):
         cases = ((dict(host='popt.example'), 'no IP address'), (dict(host='1.2.3'), 'no IP address'),
                  (dict(tls='only-one.pem'), 'CERT,KEY'), (dict(tls=f'{self.cert},'), 'CERT,KEY'),
