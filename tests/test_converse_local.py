@@ -353,6 +353,24 @@ class TestFrontend(_Base):
         self.assertIn(self.conn_b, self.lc.get_channel(0).get_channel_members())
 
 
+class TestKickAtTheNode(_Base):
+    def test_kicked_user_goes_back_to_the_node_prompt(self):
+        """ Converse hunt R42 round 2: a kick ends the converse at the next cron tick, not only at
+        the user's next line; a kick of a bridge user (no CLI) just works """
+        prev = self.a._prev_cli
+        self.assertEqual(self.lc.kick_user('MD1AAA', 'x', who='MD9OPR'), (True, 'kicked'))
+        self.assertIs(self.conn_a.cli, self.a)
+        self.a.cli_cron()
+        self.assertIs(self.conn_a.cli, prev)
+        self.assertIn('Converse session terminated', text(self.sent_a))
+        self.assertFalse(self.lc.is_participant(self.conn_a))
+        self.a.cli_cron()                                   # once only
+        self.assertEqual(text(self.sent_a).count('Converse session terminated'), 1)
+        self.assertTrue(self.lc.is_participant(self.conn_b))
+        with patch.object(self.b, 'converse_kicked', side_effect=RuntimeError('x')):
+            self.assertEqual(self.lc.kick_user('MD2BBB', '', who='MD9OPR'), (True, 'kicked'))
+
+
 class TestFixes(_Base):
     """V0 fixes F1-F4, F7 and F8 (report berichte/BERICHT_CONVERSE_ANALYSE.md, section 2.5)."""
 

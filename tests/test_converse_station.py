@@ -109,6 +109,18 @@ class TestConverseStation(unittest.TestCase):
         self._clean_end(s)
         self.assertEqual(s.lc.engine.user_count(), 0)
 
+    def test_kicked_user_is_disconnected(self):
+        """ Converse hunt R42 round 2 (TNN on TEST03): after kick_user (converse window) the user of a
+        converse station hung - every line swallowed, no /quit answer, no disconnect. Now its CLI ends
+        the session like /quit: 'terminated', then the station disconnects """
+        s = self.open()
+        self.assertTrue(s.run_until(lambda: s.sim.a_up() and s.lc.engine.user_count() == 1, max_s=60))
+        self.assertEqual(s.lc.kick_user(CALL_A, 'test', who='MD9OPR'), (True, 'kicked'))
+        self.assertTrue(s.run_until(lambda: 'You were removed' in s.a_text(), max_s=30))
+        self.assertTrue(s.run_until(lambda: 'Converse session terminated' in s.a_text(), max_s=30))
+        self._clean_end(s)
+        self.assertEqual(s.lc.engine.user_count(), 0)
+
     def test_user_disconnects_in_the_converse(self):
         """ A clean DISC from A. A must have our UA first: the user is in as soon as D took the SABM,
         and a disconnect while A still waits for the UA ends A without a DISC (then D only learns it

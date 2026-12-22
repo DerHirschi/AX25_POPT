@@ -1194,10 +1194,19 @@ class LocalConverse:
             logger.warning(f"Converse: audit of {action} failed: {ex!r}")
 
     def kick_user(self, call: str, reason: str = '', who: str = '') -> tuple:
-        """ Removes a local user from the converse (back to the node prompt at the next line) """
+        """ Removes a local user from the converse. Its CLI ends the session on its next cron tick, as
+        /quit does: a converse station disconnects, the converse at the node goes back to the prompt
+        (before, a user of a converse station hung: every line was swallowed, no disconnect) """
         handle = self._engine.kick(call, reason, by=who or 'sysop')
         if handle is None:
             return False, 'no such local user'
+        notify = getattr(getattr(handle, 'cli', None), 'converse_kicked', None)    # bridges: no CLI
+        if callable(notify):
+            try:
+                notify()
+            except Exception as ex:     # noqa: BLE001 - the kick itself is done
+                log_throttled(logger, logging.WARNING, ('converse-kick', 'notify'),
+                              f"Converse: kick, CLI not told ({ex!r})")
         why = ''.join(c for c in str(reason or '') if c.isprintable())[:80]     # no control chars into logs
         self._role_audit('kick', who, target=self._engine.name_of(call), reason=why)
         return True, 'kicked'

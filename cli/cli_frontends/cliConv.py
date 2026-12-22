@@ -13,6 +13,7 @@ class ConverseCLI(DefaultCLI):
     prefix = b'/'  # Kommando-Suffix
     sw_id = 'PoPT-Conv'
     can_sidestop = False
+    _kicked = False         # set by converse_kicked() (any thread), handled by cli_cron (tasker)
 
     def __init__(self, connection, channel=None):
         self._line_buf = b''    # incomplete input line (frames end anywhere)
@@ -203,8 +204,17 @@ class ConverseCLI(DefaultCLI):
         """Überschreiben, um Quit zu handhaben"""
         return self._cmd_q()
 
+    def converse_kicked(self):
+        """ The sysop removed this user from the converse (LocalConverse.kick_user, maybe the GUI thread):
+        only a flag here, cli_cron ends the session like /quit (station: disconnect, node: prompt) """
+        self._kicked = True
+
     def cli_cron(self):
         """Crone-Aufgaben"""
+        if self._kicked:
+            self._kicked = False
+            if not self._left and self._connection.cli is self:
+                self._leave_converse(logout=False)      # the engine has logged it out already
         if not self._connection.is_link:
             self.cli_state_crone()
 

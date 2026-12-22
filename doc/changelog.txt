@@ -350,6 +350,9 @@ Neu:
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
   dem Knopf. „Auf der Karte zeigen“ ist grau, solange die Position der Station unbekannt ist.
+- Behoben: Converse-Fenster „Rauswerfen“: Ein Nutzer einer Converse-Station hing danach. Jede Eingabe ging ins
+  Leere, auch /q, und PoPT trennte nicht. Jetzt endet die Sitzung wie bei /q („Converse session terminated“, dann
+  Trennung); im Converse am Knoten geht es sofort zurück zum Prompt. Gefunden gegen TNN-convers im Testnetz.
 - Behoben: Der Assistent „Zugang & Passwörter“ setzte nur das Passwort. Nach SYS fehlte SEC, PRP-Admin meldete
   „not allowed“. Neuer Schritt „Sysop-Stufe“: Er setzt dem eigenen Rufzeichen (ohne SSID) die Stufe admin
   (Vorgabe, außer es hat schon admin oder eigene Rechte). Nach der Anmeldung gehen damit alle Befehle, auch SEC
