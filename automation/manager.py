@@ -22,6 +22,7 @@ import copy
 import logging
 import re
 import time
+from collections import deque
 from datetime import datetime
 
 from automation.gpio_actions import GpioFollowExecutor, rules_from_gpio_cfg
@@ -37,6 +38,7 @@ LOG_TAG = 'Automation: '
 VAR_SOURCE = 'rules'
 VAR_MAX_LEN = 40
 PULSE_MIN_S = 0.1
+DX_QUEUE_MAX = 32               # DX mode events between two ticks (a switch is rare)
 PULSE_MAX_S = 3600.0
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 # alarms set from outside through set_alarm (core_api); dx, conn and fwd are read from the core
@@ -72,6 +74,8 @@ class AutomationManager:
         self.rejected_rules = []        # [(id, reason)] of the last load, for GUI and CLI
         self._dirty = True
         self._stopped = False
+        self._dx_queue = deque(maxlen=DX_QUEUE_MAX)      # DX mode events from any thread (X-G3)
+        self._dx_source = None          # the DxMode the listener is on
         self._pulses = {}               # (rule id, pin): time to switch off
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
@@ -156,6 +160,9 @@ class AutomationManager:
             self._plan_sync()
         elif self.plan_provider.planner is None:
             self._plan_sync()
+        self._dx_listen()
+        while self._dx_queue:
+            self.engine.fire_dx(self._dx_queue.popleft())
         self.engine.tick()
         self._pulse_tick()
 
@@ -189,6 +196,26 @@ class AutomationManager:
     def stop(self):
         """ PoPT ends: no more actions (before GPIO close, which sets the rest values) """
         self._stopped = True
+        dx, self._dx_source = self._dx_source, None
+        if dx is not None:
+            dx.remove_dx_mode_listener(self._on_dx_event)
+
+    # ------------------------------------------------------------ DX mode events (PRIO 53 X-G3)
+    def _on_dx_event(self, event):
+        """ listener of core/dx_mode.py: runs in the switching thread (tasker, GUI, CLI), only queues """
+        self._dx_queue.append(event)
+
+    def _dx_listen(self):
+        if self._dx_source is not None:
+            return
+        try:
+            dx = self._dx()
+            if dx is not None:
+                dx.add_dx_mode_listener(self._on_dx_event)
+                self._dx_source = dx
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_dx_listen', LOG_TAG + f"DX mode events: {ex!r}",
+                          throttle=self._throttle)
 
     # ------------------------------------------------------------ facts
     def _gpio(self):

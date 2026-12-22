@@ -21,6 +21,7 @@ Triggers. A state trigger is active while it holds; an event trigger is active f
     time        {at 'HH:MM', days [0..6]}                     event, once per day
     sensor      {name, above|below, hysteresis}              state with hysteresis
     cli / mqtt  {command} / {topic}                           event, from engine.fire()
+    dx_mode     {on true|false, by hand|dx_alarm|rule|cli, port}   event, DX mode switched (engine.fire_dx)
 Condition (optional, one): window, gpio_level or sensor (same fields), or
     dx_mode     {active true|false, port}         DX mode (core/dx_mode.py) on/off, on one port or any
 Actions get 'on' when the rule becomes active, 'off' when it ends, and 'tick' every tick while
@@ -47,7 +48,7 @@ from cfg.station_text_cfg import valid_variant
 LOG_TAG = 'Automation: '
 
 STATE_TRIGGERS = ('gpio_level', 'alarm', 'window', 'sensor')
-EVENT_TRIGGERS = ('gpio_edge', 'time', 'cli', 'mqtt')
+EVENT_TRIGGERS = ('gpio_edge', 'time', 'cli', 'mqtt', 'dx_mode')
 TRIGGERS = STATE_TRIGGERS + EVENT_TRIGGERS
 CONDITIONS = ('window', 'gpio_level', 'sensor', 'dx_mode')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')
@@ -68,6 +69,7 @@ BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (revie
 BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
 
 DX_MAX_MIN = (5, 480)            # same range as dx_mode_cfg max_min
+DX_BY = ('hand', 'dx_alarm', 'rule', 'cli')       # who switched the DX mode (core/dx_mode.py start/stop by)
 _HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 _VAR_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
 
@@ -148,6 +150,10 @@ def _check_part(part: dict, kinds, what: str) -> list:
             errors.append(f"{what}: sensor name missing")
         if ('above' in part) == ('below' in part):
             errors.append(f"{what}: exactly one of above/below")
+    if kind == 'dx_mode' and 'by' in part and part['by'] not in DX_BY:
+        errors.append(f"{what}: by must be one of {', '.join(DX_BY)}")
+    if kind == 'dx_mode' and 'on' in part and not isinstance(part['on'], bool):
+        errors.append(f"{what}: on must be true/false")
     if kind == 'dx_mode':
         if 'active' in part and not isinstance(part['active'], bool):
             errors.append(f"{what}: active must be true/false")
@@ -182,9 +188,9 @@ def dx_ports(rule) -> list:
     for act in rule.get('actions') or []:
         if act.get('type') == 'dx_mode' and isinstance(act.get('ports'), list):
             ports += act['ports']
-    cond = rule.get('condition') or {}
-    if cond.get('type') == 'dx_mode' and 'port' in cond:
-        ports.append(cond['port'])
+    for part in (rule.get('condition') or {}, rule.get('trigger') or {}):
+        if part.get('type') == 'dx_mode' and 'port' in part:
+            ports.append(part['port'])
     return ports
 
 
@@ -224,6 +230,8 @@ def validate_rule(rule: dict) -> tuple:
         elif kind == 'dx_mode':
             errors += [f"action {idx + 1}: {err}" for err in _dx_action_errors(act)]
     trig = (rule.get('trigger') or {}).get('type')
+    if trig == 'dx_mode' and any(a.get('type') == 'dx_mode' for a in actions):
+        errors.append('a rule triggered by the DX mode may not switch the DX mode (no loops)')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
     brake = dict(brake_defaults(), **(rule.get('brake') or {}))
@@ -353,6 +361,7 @@ class RuleEngine:
         self.brake = brake or SendBrake(clock=clock)
         self._throttle = Throttle()
         self._events = []
+        self._dx_events = []
         self._rules = []
         self._state = {}
         # result of an 'on' (PRIO 69 S3, planner): on_result(rule, result, reason) with result
@@ -395,6 +404,10 @@ class RuleEngine:
         """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door') """
         self._events.append((str(kind), str(key)))
 
+    def fire_dx(self, event: dict):
+        """ DX mode switched (core/dx_mode.py listener): {'on': bool, 'by': str, 'ports': [int]} """
+        self._dx_events.append(dict(event))
+
     # ---------------------------------------------------------------- evaluation
     def _gpio(self, pin):
         val = self.facts.gpio(pin)
@@ -414,7 +427,7 @@ class RuleEngine:
         except (TypeError, ValueError):
             return False
 
-    def _trigger(self, rule, st, now_dt, now, events) -> bool:
+    def _trigger(self, rule, st, now_dt, now, events, dx_events=()) -> bool:
         trig = rule['trigger']
         kind = trig['type']
         if kind == 'gpio_level':
@@ -441,7 +454,20 @@ class RuleEngine:
             return ('cli', str(trig['command']).upper()) in {(k, v.upper()) for k, v in events}
         if kind == 'mqtt':
             return ('mqtt', str(trig['topic'])) in events
+        if kind == 'dx_mode':
+            return any(self._dx_match(trig, rule['id'], ev) for ev in dx_events)
         return False
+
+    @staticmethod
+    def _dx_match(trig, rid, ev) -> bool:
+        by = str(ev.get('by') or '')
+        if by == f'rule:{rid}':
+            return False                            # never its own switching
+        if bool(ev.get('on')) != trig.get('on', True):
+            return False
+        if 'by' in trig and by.split(':', 1)[0] != trig['by']:
+            return False
+        return 'port' not in trig or trig['port'] in (ev.get('ports') or ())
 
     def _edge(self, trig, st, now) -> bool:
         level = self._gpio(trig['pin'])
@@ -482,12 +508,13 @@ class RuleEngine:
         now = self._clock()
         now_dt = self.facts.now()
         events, self._events = self._events, []
+        dx_events, self._dx_events = self._dx_events, []
         for rule in self._rules:
             if not rule.get('enabled', True):
                 continue
             st = self._state.setdefault(rule['id'], _RuleState())
             try:
-                trig = self._trigger(rule, st, now_dt, now, events)
+                trig = self._trigger(rule, st, now_dt, now, events, dx_events)
                 active = bool(trig) and self._condition(rule, st, now_dt)
             except Exception as ex:
                 log_throttled(logger, logging.ERROR, ('rule_eval', rule['id']),
