@@ -95,6 +95,7 @@ def _minimal_digi_stat_cfg(call: str) -> dict:
 class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     comp = None         # ConnComp (online compression); class default for subclasses without __init__
+    rx_frame_count = 0  # every frame of the peer (I, S, U), the link is alive (FT Tc); class default as above
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
     # TX confirmation (R41, doc/protokolle/TX_BESTAETIGUNG.md section 5): class defaults for subclasses without __init__
@@ -225,6 +226,7 @@ class AX25Conn:
         self.rx_byte_count = 0
         self.tx_pack_count = 0
         self.rx_pack_count = 0
+        self.rx_frame_count = 0
         """ Connection Start Time """
         self.time_start = datetime.now()
         """ File Transfer Stuff """
@@ -915,6 +917,7 @@ class AX25Conn:
         self.prozess_I_frame              >
         self._recv_data
         """
+        self.rx_frame_count += 1        # any frame of the peer: polls and repeats keep a slow link alive (FT)
         if getattr(self, 'modulo', 8) == 128:
             ax25_frame = self._frame_for_modulo(ax25_frame)
             if ax25_frame is None:
