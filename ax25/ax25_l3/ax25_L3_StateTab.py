@@ -912,9 +912,15 @@ class S7WaitForFinal(DefaultStat):
         pass
 
     def _t1_fail(self):
-        self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
-        self._ax25conn.n2 += 1
-        self._ax25conn.set_T1()
+        """ T1 ran out again while our poll is open (n2 >= 1). R42 (decision DEV-Plan-Protokoll, AX25-26 b): the
+            oldest open I frame with P = 1 is the enquiry now (AX.25 2.0), RR P only when nothing is open or T1
+            is stopped (no expiry of its own). The first enquiry (S5 -> S7) stays RR P (2.2 'transmit enquiry':
+            saves air time when only the acknowledgement was lost). Not in S11 - S13 (own or peer busy). """
+        conn = self._ax25conn
+        if not (conn.t1 and conn.send_I_poll()):
+            conn.send_RR(pf_bit=True, cmd_bit=True)
+        conn.n2 += 1
+        conn.set_T1()
 
     def _t3_fail(self):
         pass

@@ -60,6 +60,16 @@ answering every repeated I frame with REJ.
   tries the link is reset (SABM) as before. PoPT polls at most N2 + 1 times (2.2: N2), as every retry count of
   PoPT ends at n2 > N2. Up to round 40 PoPT sent all outstanding I frames again at the first
   expiry, then one at a time four times, and polled only after that. REJ and SREJ are handled as before.
+- *The second poll is the oldest I frame (round 42, decision DEV-Plan-Protokoll AX25-26 b).* The first expiry
+  (S5 / S8 -> S7 / S11) polls with RR P (RNR P while busy), as 2.2 "transmit enquiry": it costs little air time
+  when only the acknowledgement got lost. Every further expiry in S7 sends the oldest open I frame (V(A)) again
+  with P = 1 instead of RR P; the frame is the enquiry itself (AX.25 2.0: a repeat with the poll bit as the
+  query). It counts like RR P (RC + 1), starts T1 (it is the T1 anchor, rules 2 and 6 of the TX confirmation),
+  gives no RTT sample (poll; Karn for the frame). The peer answers with RR F (REJ F with a wrong N(S)); that is
+  the final. Frames sent again after the final go without P. Not in S11 - S13: busy ourselves we poll with
+  RNR P, a busy peer gets no I frame. Nothing open or T1 stopped: RR P as before. Reason: on a lossy path (a
+  digi) 'poll, final, I' needs three good transmissions per repeat; YAPP over the digi saw gaps of up to 120 s
+  (Testwache, radio model). N2 and the link reset stay as they were.
 - *Partial acknowledgement and REJ (round 41b, AX.25 2.2).* An RR stops T1 only when nothing is left
   unacknowledged; an N(R) that acknowledges part of the frames restarts T1, the rest waits for T1 and its poll.
   Up to round 41 every RR stopped T1 and the next cron sent all open frames again at once (Testwache AX-D2; a

@@ -189,6 +189,9 @@ Neu:
     gemeldet wird. Bisher gingen beim ersten Ablauf alle offenen I-Frames neu hinaus, dann viermal eines, erst
     danach kam die Abfrage. Gegenstellen, die erst auf Abfrage bestätigen (z. B. eine WinBox im Mitschnitt),
     beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte.
+    Ab der zweiten Nachfrage schickt PoPT statt RR mit P das älteste offene I-Frame mit P: Es ist zugleich
+    Nachfrage und Wiederholung (wie AX.25 2.0). Über einen verlustreichen Digi spart das je Runde zwei Aussendungen;
+    YAPP über den Digi hatte zuvor Lücken bis 120 s.
   - Bestätigt ein RR nur einen Teil der offenen I-Frames, wartet PoPT für den Rest auf T1 und fragt dann nach.
     Bisher sandte PoPT den Rest sofort noch einmal (im TestBBS-Mitschnitt 67 ms nach dem RR).
   - REJ: PoPT sendet alle offenen I-Frames ab der gemeldeten Nummer neu (AX.25 2.0/2.2), nicht mehr nur eines.
