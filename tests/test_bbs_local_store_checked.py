@@ -86,5 +86,44 @@ class InMsgFwdCheck(LocalStore):
         box.send_sysop_msg.assert_not_called()
 
 
+class FwdQInsertFailed(InMsgFwdCheck):
+    """ L8 (Lücken-Audit R42 T2): a PN or bulletin that does not get into the FWD-Q tells the sysop """
+    test_no_out_row = test_out_row = None
+
+    def run_typ(self, typ, mid=12, ok=()):
+        box = self.box(local=False)
+        row = [7, '7_MD5BBS', 'MD5USR', 'MD5BBS.#AB.DEU.EU', 'MD6USR', 'MD3BBS.#AB.DEU.EU', 10, 'S', b'', b'x',
+               '[]', '2026-12-22 10:00:00', '2026-12-22 09:00:00', '', '', typ]
+        box._db.bbs_get_msg_fwd_check.return_value = [row]
+        box._db.bbs_insert_incoming_msg_to_fwd.return_value = mid
+        box._db.bbs_insert_msg_to_fwd.side_effect = lambda m: m['fwd_bbs_call'] in ok
+        box._get_fwd_bbs_bl = mock.Mock(return_value=['MD3BBS', 'MD4BBS'])
+        box.send_sysop_msg = mock.Mock()
+        with mock.patch.object(bbs_main, 'build_msg_header', side_effect=lambda msg, *a: msg):
+            box._in_msg_fwd_check_task()
+        return box
+
+    def test_pn_not_in_fwd_q(self):
+        box = self.run_typ('P')
+        self.assertEqual(box.send_sysop_msg.call_args[0][0], 'FWD ERROR')
+        self.assertIn('MD3BBS', box.send_sysop_msg.call_args[0][1])
+
+    def test_bl_one_message_for_the_failed_partners(self):
+        box = self.run_typ('B', ok=('MD3BBS',))
+        box.send_sysop_msg.assert_called_once()
+        text = box.send_sysop_msg.call_args[0][1]
+        self.assertIn('MD4BBS', text)
+        self.assertNotIn('MD3BBS', text)
+
+    def test_bl_without_out_row(self):
+        box = self.run_typ('B', mid=0)
+        box._db.bbs_insert_msg_to_fwd.assert_not_called()
+        self.assertEqual(box.send_sysop_msg.call_args[0][0], 'FWD ERROR')
+
+    def test_all_queued_no_message(self):
+        self.run_typ('P', ok=('MD3BBS',)).send_sysop_msg.assert_not_called()
+        self.run_typ('B', ok=('MD3BBS', 'MD4BBS')).send_sysop_msg.assert_not_called()
+
+
 if __name__ == '__main__':
     unittest.main()

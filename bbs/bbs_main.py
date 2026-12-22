@@ -1784,11 +1784,15 @@ class BBS:
                 return False
             BBS_LOG.info(log_tag + f"Msg: {mid}  BL FWD to {fwd_bbs_list}")
             self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
+            failed = []
             for fwd_call in fwd_bbs_list:
                 new_msg['fwd_bbs_call'] = fwd_call
                 ret = self._db.bbs_insert_msg_to_fwd(new_msg)
                 if not ret:
-                    BBS_LOG.error(log_tag + f"Can't insert Msg into FWD-Q: {new_msg}")
+                    BBS_LOG.error(log_tag + f"Msg: {mid}: can't insert BL into FWD-Q ({fwd_call})")
+                    failed.append(fwd_call)
+            if failed:
+                self._fwd_q_insert_failed(mid, new_msg.get('bid_mid', ''), 'B', failed)
             self._build_new_fwd_Q()
             return True
 
@@ -1853,11 +1857,15 @@ class BBS:
                 return None
             BBS_LOG.info(log_tag + f"Msg: {mid}  BL FWD to {fwd_bbs_list}")
             self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
+            failed = []
             for fwd_call in fwd_bbs_list:
                 new_msg['fwd_bbs_call'] = fwd_call
                 ret = self._db.bbs_insert_msg_to_fwd(new_msg)
                 if not ret:
-                    BBS_LOG.error(log_tag + f"Can't insert Msg into FWD-Q: {new_msg}")
+                    BBS_LOG.error(log_tag + f"Msg: {mid}: can't insert BL into FWD-Q ({fwd_call})")
+                    failed.append(fwd_call)
+            if failed:
+                self._fwd_q_insert_failed(mid, new_msg.get('bid_mid', ''), 'B', failed)
             #self._build_new_fwd_Q()
             return bid, fwd_bbs_list
 
@@ -1945,6 +1953,7 @@ class BBS:
                 BBS_LOG.info(log_tag + f"Msg: {msg_id} - {bid}: PN FWD to {fwd_bbs_call} - MID: {mid}")
                 if not self._db.bbs_insert_msg_to_fwd(msg):
                     BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: can't insert PN into FWD-Q ({fwd_bbs_call})")
+                    self._fwd_q_insert_failed(msg_id, bid, 'P', [fwd_bbs_call])
                 continue
 
             # Bulletins
@@ -1956,15 +1965,32 @@ class BBS:
                     continue
                 BBS_LOG.info(log_tag + f"Msg: {msg_id} - {bid}: BL FWD to {fwd_bbs_list}")
                 mid = self._db.bbs_insert_incoming_msg_to_fwd(msg)
+                if not mid:
+                    BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: BL not taken into the out table")
+                    self._fwd_q_insert_failed(msg_id, bid, 'B', fwd_bbs_list)
+                    continue
                 msg['mid'] = mid
+                failed = []
                 for fwd_call in fwd_bbs_list:
                     msg['fwd_bbs_call'] = fwd_call
                     BBS_LOG.info(log_tag + f"Msg: {msg_id} - {bid}: BL FWD to {fwd_call} - MID: {mid}")
                     ret = self._db.bbs_insert_msg_to_fwd(msg)
                     if not ret:
-                        BBS_LOG.error(log_tag + f"Can't insert Msg into FWD-Q: {msg}")
+                        BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: can't insert BL into FWD-Q ({fwd_call})")
+                        failed.append(fwd_call)
+                if failed:
+                    self._fwd_q_insert_failed(msg_id, bid, 'B', failed)
                 continue
             BBS_LOG.error(log_tag + f"Error no BBS msgType: {msg_typ}")
+
+    def _fwd_q_insert_failed(self, msg_id, bid: str, typ: str, calls: list):
+        """ L8 (Lücken-Audit R42 T2): a mail that did not get into the FWD-Q is never forwarded: tell the sysop,
+            like the parallel case 'PN not queued for forward' (CLEANUP>BBS-12) """
+        self.send_sysop_msg('FWD ERROR', "*** Mail not queued for forward ***\r"
+                                         f"Msg    : {msg_id}\r"
+                                         f"Typ    : {typ}\r"
+                                         f"BID    : {bid}\r"
+                                         f"To BBS : {', '.join(str(c) for c in calls)}\r")
 
     ################
     def del_bbs_fwdQ(self, bbs_call: str):

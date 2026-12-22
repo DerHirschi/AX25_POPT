@@ -2092,6 +2092,8 @@ Fixes:
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
+- BBS: Kam eine Mail zum Weiterleiten nicht in die Forward-Warteschlange (z. B. DB-Fehler), wurde sie still nie
+  geforwardet. Jetzt bekommt der Sysop eine PN „FWD ERROR“ mit den betroffenen Partnern.
 - BBS-Forward: Eine Mail, die größer als die Blockgrenze des Ports ist (ab Werk 1 kB), löste den Anruf aus, wurde
   in der Sitzung aber nicht angeboten (nur FF). Sie kam erst nach dem Rücksetzen des Blocks raus. Jetzt geht
   sie in derselben Sitzung.
