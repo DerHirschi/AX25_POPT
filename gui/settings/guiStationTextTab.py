@@ -15,6 +15,7 @@ from tkinter import messagebox, simpledialog, ttk
 from cfg.popt_config import POPT_CFG
 from cfg.station_text_cfg import PORT_NO_CTEXT, TEXT_KINDS
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 from gui.settings import station_text_model as M
 from gui.settings.port_settings.common import show_state
@@ -66,8 +67,9 @@ class StationTextTab(ttk.Frame):
         frm.rowconfigure(0, weight=1)
         left = ttk.LabelFrame(frm, text=f" {self._t('stx_variants')} ")
         left.grid(row=0, column=0, sticky='ns', padx=5, pady=5)
-        # height 6 (was 8): a minimum, the list grows with the room (fit test, all languages, R40)
-        self._var_list = tk.Listbox(left, height=6, width=18, exportselection=False)
+        # height 4 (was 8, 6): a minimum, the list grows with the room (fit test, all languages, R40; built-in
+        # themes +10 %: the button below was cut by 10 px, GUI-2 22.12.)
+        self._var_list = tk.Listbox(left, height=4, width=18, exportselection=False)
         self._var_list.pack(fill='y', expand=True, padx=5, pady=5)
         self._var_list.bind('<<ListboxSelect>>', lambda e: self._select_variant())
         for key, cmd in (('stx_new', self._new_variant), ('stx_rename', self._rename_variant),
@@ -213,7 +215,7 @@ class StationTextTab(ttk.Frame):
         frm = self._ports_scroll.inner
         frm.columnconfigure(0, weight=1)
         ports = ttk.LabelFrame(frm, text=f" {self._t('stx_ports')} ")
-        ports.grid(row=0, column=0, sticky='ew', padx=5, pady=5)
+        ports.grid(row=0, column=0, sticky='ew', padx=5, pady=(5, 2))
         self._port_boxes = {}
         cols = 3 if len(self._ports) > 8 else 2      # many ports: fewer rows, the schedule stays in the tab
         for i, (port_id, name) in enumerate(sorted(self._ports)):
@@ -232,16 +234,19 @@ class StationTextTab(ttk.Frame):
                             command=self._changed).grid(row=row + j, column=0, columnspan=6, sticky='w', padx=5)
 
         sched = ttk.LabelFrame(frm, text=f" {self._t('stx_schedule')} ")
-        sched.grid(row=1, column=0, sticky='nsew', padx=5, pady=5)
+        sched.grid(row=1, column=0, sticky='nsew', padx=5, pady=2)
         frm.rowconfigure(1, weight=1)
-        ttk.Label(sched, text=self._t('stx_sched_hint'), wraplength=900, justify='left').pack(fill='x', padx=5)
+        # the rules of the schedule as ⓘ beside the button, not as a paragraph: with the built-in themes and +10 %
+        # fonts the tab scrolled by up to 32 px (Noto, ws; GUI-2 22.12.)
         top = ttk.Frame(sched)
         top.pack(fill='x', padx=5, pady=2)
         ttk.Button(top, text=self._t('stx_add_win'), command=self._add_window).pack(side='left')
+        info_icon(top, self._t('stx_sched_hint')).pack(side='left', padx=8)
         self._sched_frame = ttk.Frame(sched)
         self._sched_frame.pack(fill='x', padx=5, pady=2)
         self._state_label = ttk.Label(frm, text='')
-        self._state_label.grid(row=2, column=0, sticky='w', padx=5, pady=5)
+        # small gaps: in UA with the built-in themes and +10 % fonts the tab scrolled by 6 px (GUI-2, 22.12.)
+        self._state_label.grid(row=2, column=0, sticky='w', padx=5, pady=(2, 5))
 
     def _refresh_port_values(self):
         values = self._port_display()

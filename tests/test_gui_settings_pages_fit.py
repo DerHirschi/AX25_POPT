@@ -33,7 +33,6 @@ THEME_PENDING = set()
 # their own tests use (KOORDINATION 22.12.); pages still too big there (GUI-2 posts) - the set only shrinks
 OWN_THEME_PENDING = {
     'web_settings',         # BBS web > accounts: button row 7-41 px in clam/classic (DEV-Web, GUI-2>WEB-1)
-    'stat_settings',        # converse station text tabs 7-13 px, UA classic scrolls (DEV-GUI, GUI-2>GUI-27)
 }
 
 

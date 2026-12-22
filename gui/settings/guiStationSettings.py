@@ -206,13 +206,14 @@ class StatSetTab:
         tab_ctext.pack(expand=True, fill='both')
 
         c_text_frame = ttk.Frame(tab_ctext)
-        c_text_frame.pack(padx=50, pady=10)
+        c_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._c_text_ent = tk.Text(c_text_frame, font=("Courier", 12))
         self._c_text_ent.configure(width=80, height=17)
-        self._c_text_ent.pack()
+        self._c_text_ent.pack(fill='y', expand=True)
         self._c_text_ent.insert(tk.END, c_text)
         # Byte Counter
-        ttk.Label(c_text_frame, textvariable=self._c_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(c_text_frame, textvariable=self._c_text_count_var).pack(anchor='w', side='bottom', before=self._c_text_ent)
         self._update_bytes_counter(self._c_text_count_var, c_text)
 
         # ########################################################################################
@@ -222,13 +223,14 @@ class StatSetTab:
         tab_byetext.pack(expand=True, fill='both')
 
         b_text_frame = ttk.Frame(tab_byetext)
-        b_text_frame.pack(padx=50, pady=10)
+        b_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._bye_text_ent = tk.Text(b_text_frame, font=("Courier", 12))
         self._bye_text_ent.configure(width=80, height=17)
-        self._bye_text_ent.pack()
+        self._bye_text_ent.pack(fill='y', expand=True)
         self._bye_text_ent.insert(tk.END, b_text)
         # Byte Counter
-        ttk.Label(b_text_frame, textvariable=self._b_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(b_text_frame, textvariable=self._b_text_count_var).pack(anchor='w', side='bottom', before=self._bye_text_ent)
         self._update_bytes_counter(self._b_text_count_var, b_text)
         # ########################################################################################
         # ========================================================================================
@@ -237,13 +239,14 @@ class StatSetTab:
         tab_infotext.pack(expand=True, fill='both')
 
         i_text_frame = ttk.Frame(tab_infotext)
-        i_text_frame.pack(padx=50, pady=10)
+        i_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._info_text_ent = tk.scrolledtext.ScrolledText(i_text_frame, font=("Courier", 12))
         self._info_text_ent.configure(width=80 , height=17)
-        self._info_text_ent.pack()
+        self._info_text_ent.pack(fill='y', expand=True)
         self._info_text_ent.insert(tk.END, i_text)
         # Byte Counter
-        ttk.Label(i_text_frame, textvariable=self._i_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(i_text_frame, textvariable=self._i_text_count_var).pack(anchor='w', side='bottom', before=self._info_text_ent)
         self._update_bytes_counter(self._i_text_count_var, i_text)
         # ########################################################################################
         # ========================================================================================
@@ -252,13 +255,14 @@ class StatSetTab:
         tab_loinfotext.pack(expand=True, fill='both')
 
         li_text_frame = ttk.Frame(tab_loinfotext)
-        li_text_frame.pack(padx=50, pady=10)
+        li_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._long_info_text_ent = tk.scrolledtext.ScrolledText(li_text_frame, font=("Courier", 12))
         self._long_info_text_ent.configure(width=80, height=17)
-        self._long_info_text_ent.pack()
+        self._long_info_text_ent.pack(fill='y', expand=True)
         self._long_info_text_ent.insert(tk.END, li_text)
         # Byte Counter
-        ttk.Label(li_text_frame, textvariable=self._li_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(li_text_frame, textvariable=self._li_text_count_var).pack(anchor='w', side='bottom', before=self._long_info_text_ent)
         self._update_bytes_counter(self._li_text_count_var, li_text)
         # ########################################################################################
         # ========================================================================================
@@ -267,13 +271,14 @@ class StatSetTab:
         tab_akttext.pack(expand=True, fill='both')
 
         a_text_frame = ttk.Frame(tab_akttext)
-        a_text_frame.pack(padx=50, pady=10)
+        a_text_frame.pack(padx=50, pady=10, fill='y', expand=True)
         self._akt_info_text_ent = tk.scrolledtext.ScrolledText(a_text_frame, font=("Courier", 12))
         self._akt_info_text_ent.configure(width=80, height=17)
-        self._akt_info_text_ent.pack()
+        self._akt_info_text_ent.pack(fill='y', expand=True)
         self._akt_info_text_ent.insert(tk.END, a_text)
         # Byte Counter
-        ttk.Label(a_text_frame, textvariable=self._a_text_count_var).pack(anchor='w', )
+        # packed first (below the text): the text gives up rows when the tab is short, not the counter
+        ttk.Label(a_text_frame, textvariable=self._a_text_count_var).pack(anchor='w', side='bottom', before=self._akt_info_text_ent)
         self._update_bytes_counter(self._a_text_count_var, a_text)
         # ########################################################################################
         # ========================================================================================
