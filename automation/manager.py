@@ -398,6 +398,8 @@ class AutomationManager:
         if event == 'off' and 'off' not in act:
             return
         text = var_text(act.get(event, rule.get('name', rule['id'])))
+        if not text.strip():
+            return      # an empty text ('off': '') means no message (soak run R42: empty monitor lines)
         logger.info(LOG_TAG + f"rule {rule['id']!r}: {text}")
         api = getattr(self._get_ph(), 'api', None)
         if hasattr(api, 'sysmsg_to_gui'):
