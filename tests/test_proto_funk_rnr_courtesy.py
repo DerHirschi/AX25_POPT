@@ -49,8 +49,8 @@ if LANG:
     VARIANTS += [('versteckt', 'belegt'), ('versteckt', 'aprs')]
 N_BYTES = 10 * 1024
 WORK_MAX_S = 4 * 3600.0
-MODES = (('ohne', None, None), ('mit', {}, None),        # spec 5.7
-         ('ui_nein', dict(rnr_courtesy_ui=False), None),                       # decision 5217ff62
+MODES = (('ohne', None, None), ('mit', {}, None),        # spec 5.7; factory ui no since e830da41 (RNR-K1)
+         ('ui_ja', dict(rnr_courtesy_ui=True), None),                          # the setting before e830da41
          ('n3', dict(rnr_courtesy_ui=False), 'n3'),                            # 5217ff62 3a, start after 3 frames
          ('versteckt', dict(rnr_courtesy_ui=False), 'versteckt'))              # 3b, hint of a hidden station
 LINK = ('A', 'B', 'D')
@@ -154,7 +154,12 @@ class TestTransferWithThirdStations(unittest.TestCase):
                 self.assertEqual(row['ohne']['daten_ok'], len(SEEDS))
                 self.assertEqual(row['mit']['daten_ok'], len(SEEDS))
                 self.assertEqual(row['mit']['link_reset_l2'], 0, row['mit'])
-                self.assertTrue(all(r['starts'] > 0 for r in row['mit']['_runs']), 'courtesy never started')
+                if variant.endswith('aprs'):
+                    # only UI frames on the channel: with the factory setting (ui no, e830da41) nothing starts
+                    self.assertEqual(sum(r['starts'] for r in row['mit']['_runs']), 0, 'started on UI frames')
+                    self.assertTrue(all(r['starts'] > 0 for r in row['ui_ja']['_runs']), 'ui yes: never started')
+                else:
+                    self.assertTrue(all(r['starts'] > 0 for r in row['mit']['_runs']), 'courtesy never started')
 
     def test_third_stations_not_worse_off(self):
         tot = {m: dict(fremd_n=0, fremd_ueberlappt=0, fremd_wartezeit_s=0.0, fremd_wartend=0) for m in ('ohne', 'mit')}
@@ -186,7 +191,7 @@ class TestTransferWithThirdStations(unittest.TestCase):
 #    APRS frames (one every 5 s on the channel), so it runs into the upper limit
 PATIENCE_BYTES = 4 * 1024
 PATIENCE_MAX_S = 1800.0
-HOLD = dict(rnr_courtesy_hold_s=30)
+HOLD = dict(rnr_courtesy_hold_s=30, rnr_courtesy_ui=True)     # APRS is UI only: counts with ui yes (e830da41)
 
 
 def run_patience(seed, max_s, counting):
