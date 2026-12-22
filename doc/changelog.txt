@@ -6,6 +6,8 @@ Neu:
   gewählten Port, Reiter „EAX.25 / DAMA“. Ohne DAMA-Port sagt das Fenster, wo man DAMA einschaltet. In der MH-Liste
   öffnet der Rechtsklick auf eine Zeile mit DAMA-Zeichen „DAMA-Diagnose …“ auf deren Port. Das Fenster ist jetzt in
   allen 11 Sprachen übersetzt (bisher nur DE/EN).
+- DAMA-Diagnose (PRIO 67): Rechtsklick auf einen Call (Master in der Slave-Ansicht, eigene Slaves, Ereignisse)
+  öffnet den Stationsmonitor oder die User-DB.
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
   es sieben Fälle:
   - Eine Station wird über Digis connectet, ist aber direkt zu hören.
