@@ -171,7 +171,6 @@ class TestCtextHoldMatrix(unittest.TestCase):
         self.assertEqual(sim.b.claims, [0xCE])
         self.assertEqual(sim.b.cli_calls, [])
 
-    @unittest.expectedFailure       # SOLL 1b, fixed by DEV-AX25 71cb5d37 (feature/ax25): marker off with its merge
     def test_l3_segment_first_keeps_the_text_held(self):
         """A first I-frame with PID 0x08 (segment of an L3 frame, TNN pid8frag) says nothing about the caller and is
         no user input: the text stays held, the segment does not reach the CLI; the next frame decides."""
