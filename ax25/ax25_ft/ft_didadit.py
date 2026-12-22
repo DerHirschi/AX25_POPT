@@ -8,7 +8,10 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
 
     host.send(data: bytes)              hand bytes to the link
     host.link_room() -> bool            the link takes the next DATA block now
-    host.link_busy() -> bool            our bytes still wait in the link buffer (the timer does not run)
+    host.link_busy() -> bool            our bytes still wait in the link buffer or are not acknowledged yet
+                                        (the timer does not run)
+    host.link_heard() -> bool           (optional) the peer's L2 sent a frame since the last call: polls and
+                                        repeats of a slow (digi) link hold the timer, at most HEARD_MAX times
     host.log_prefix() -> str
     host.peer_text(text: str)           CHAT block of the peer (display)
     host.tx_sent(n: int)                (optional) n payload bytes went out in DATA blocks (progress)
@@ -57,6 +60,7 @@ START_LINE = b'\r#DIDADIT#\r'
 OK_LINE = b'\r#OK#\r'
 ABORT_LINE = b'\r#ABORT#\r'
 _IDLE_STEP_MAX = 1.0
+HEARD_MAX = 3                   # L2 frames of the peer hold the timer for at most this many timeouts without blocks
 
 
 def _now() -> float:
@@ -296,6 +300,7 @@ class DidaditEngine:
         self._last_block = b''          # the awaited block (repeated on timeout)
         self._tries = 0
         self._idle = 0.0
+        self._quiet = 0.0               # time without DIDADIT progress; L2 frames of the peer do not reset it
         self._last = None
         self._payload = b''             # TX: bytes to send (gzip or file)
         self._queue = collections.deque()   # TX: ranges (offset, length) still to send
@@ -321,6 +326,11 @@ class DidaditEngine:
 
     def _touch(self):
         self._idle = 0.0
+        self._quiet = 0.0
+
+    def _heard(self) -> bool:
+        heard = getattr(self.host, 'link_heard', None)
+        return bool(callable(heard) and heard())
 
     def _finish(self):
         self.done = True
@@ -446,10 +456,14 @@ class DidaditEngine:
             return
         now = _now()
         if self._last is not None:
-            self._idle += min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
+            step = min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
+            self._idle += step
+            self._quiet += step
         self._last = now
         if self.host.link_busy():
             self._touch()
+        elif self._heard() and self._quiet <= self.timeout_s * HEARD_MAX:
+            self._idle = 0.0            # the peer's L2 still works on the link (T1 poll, repeats over a digi)
         if self.tx and self.state == 'SEND':
             self._send_data()
             return

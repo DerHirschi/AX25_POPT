@@ -22,5 +22,15 @@ class TestYappOverTheDigi(unittest.TestCase):
                 self.assertEqual({k: d for k, (ok, d) in res.ok.items() if not ok}, {})
 
 
+class TestDidaditOverTheDigi(unittest.TestCase):
+    """ the same gap for DIDADIT (long run r41 50cfae9d, 36 runs): digi 8/10/11 and versteckt/Poisson 7 broke off in
+        RECV in the 3rd block, 4096 of 6000 byte; L2 frames of the peer now hold the DIDADIT timer too """
+    def test_long_run_seeds_arrive(self):
+        for hoeren, fremd, seed in (('digi', 'zeitplan', 8), ('digi', 'zeitplan', 11), ('versteckt', 'poisson', 7)):
+            with self.subTest(hoeren=hoeren, fremd=fremd, seed=seed):
+                res = run_ft('DIDADIT', hoeren, fremd, seed, n=6000)
+                self.assertEqual({k: d for k, (ok, d) in res.ok.items() if not ok}, {})
+
+
 if __name__ == '__main__':
     unittest.main()
