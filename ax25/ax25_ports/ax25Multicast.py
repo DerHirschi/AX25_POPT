@@ -194,8 +194,10 @@ class ax25Multicast:
                     continue
                 if user_db_add == mcast_add:
                     continue
-                if all((not check_ip_add_format(mcast_add[0]),
-                        check_ip_add_format(user_db_add[0]))):
+                # 'prefer fixed domain names' (spec 3.6): an IP is replaced by the host name of the user DB. The check
+                # was inverted: an IP was never replaced (a host name stayed only thanks to _update_member_ip_list)
+                if all((check_ip_add_format(mcast_add[0]),
+                        not check_ip_add_format(user_db_add[0]))):
                     self._update_member_ip_list(member_call, user_db_add)
 
         logger.debug('MCast: member addresses: ' + ', '.join(

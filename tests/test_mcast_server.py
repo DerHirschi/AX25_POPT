@@ -637,6 +637,19 @@ class TestStartFromUserDb(McastEnv):
         self.rx(make_frame('MD1AAA', IP_A, 10093))
         self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
 
+    def test_host_name_is_kept_against_an_ip_of_the_user_db(self):
+        """ Bug hunt 22.12.: the start replaced a (fixed) host name by the IP of the user DB - inverted to the spec """
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': ('mcast-a.example', 10094)},
+                        mcast_fixed_add=['MD2BBB'])
+        self.make_server(cfg, user_db=self.user_db({'MD2BBB': (IP_B, 10094)}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), ('mcast-a.example', 10094))
+        self.assertTrue(self.srv.is_fixed('MD2BBB'))
+
+    def test_ip_is_replaced_by_the_host_name_of_the_user_db(self):
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094)})
+        self.make_server(cfg, user_db=self.user_db({'MD2BBB': ('mcast-a.example', 10094)}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), ('mcast-a.example', 10094))
+
     def test_member_unknown_to_the_user_db_stays_without_address(self):
         cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, channels={0: ['MD1AAA', 'MD2BBB']})
         self.make_server(cfg, user_db=self.user_db({}))
