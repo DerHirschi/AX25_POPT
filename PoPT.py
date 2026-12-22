@@ -31,7 +31,9 @@ def parse_args(argv=None, nogui_default=None):
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
     setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
-    setup.add_argument('--setup', action='store_true', help="run the console setup (also if done before)")
+    setup.add_argument('--setup', action='store_true',
+                       help="run the console setup (also if done before); with --nogui PoPT starts afterwards, "
+                            "with a console tool (e.g. --add-port) it only sets up and runs the tool")
     setup.add_argument('--call', help="sysop call")
     setup.add_argument('--name', help="--setup: sysop name; --add-station: name of the new station")
     setup.add_argument('--locator', help="locator")
