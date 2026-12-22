@@ -10,10 +10,15 @@ First port without GUI (Headless S0c).
     python3 PoPT.py --add-port TNC2EMU,0,tcp:10095,Emu,MD2ABC       # TNC2 emulator for TF/TNC2 programs
     python3 PoPT.py --add-port TNC2EMU,intern,pty:/home/pi/tnc      # internal (no radio), PTY link
     python3 PoPT.py --add-port TNC2EMU,0,serial:/dev/ttyUSB1:9600,,MD2ABC+MD2ABD
+    python3 PoPT.py --add-port MESHTASTIC,192.0.2.30,4403   # Meshtastic node: host + TCP port, or
+    python3 PoPT.py --add-port MESHTASTIC,/dev/ttyACM0,0    #   serial device + 0
+    python3 PoPT.py --add-port MESHCORE,192.0.2.31,5000     # MeshCore companion: the same (TCP default 5000)
 
 Optional 4th value: port name. The port gets the next free port number and all
 stations set up so far. Everything else (Multicast, Multiport TNC, timers)
-stays with the GUI or a configuration import (--import-cfg). Runs instead of the start
+stays with the GUI or a configuration import (--import-cfg). Mesh ports get the factory values with the
+text bridge off (no guest access); channel, limits and the bridge are set in the port settings or by an
+import (Lückenprüfung Meshtastic L2). Runs instead of the start
 and exits; stop PoPT first.
 
 TELNET (gap K3 of the Pi node audit, agreed with DEV-Telnet TELNET>PLAN-HEADLESS-1): built like the port
@@ -53,6 +58,8 @@ PORT_TYPES = {
     'KISSTCP': ('KISS TCP host', '127.0.0.1', 'KISS TCP port', '8001'),
     'KISSSER': ('Serial device', '/dev/ttyUSB0', 'Serial baud', '9600'),
     'TELNET':  ('Bind address', '127.0.0.1', 'TCP port', '4719'),
+    'MESHTASTIC': ('Meshtastic node: host or serial device', '', 'TCP port (0 = default / serial)', '4403'),
+    'MESHCORE': ('MeshCore companion: host or serial device', '', 'TCP port (0 = default / serial)', '5000'),
 }
 TELNET = 'TELNET'
 TNC2EMU = 'TNC2-EMU'
@@ -61,6 +68,7 @@ TNC2EMU_HELP = 'TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEVICE[:BAUD][,N
 TELNET_BIND = '127.0.0.1'       # console default (DEV-Telnet: fail closed); the GUI form default is 0.0.0.0
 TELNET_NAME = 'Telnet'
 TELNET_BAUD = 115200            # like the port wizard
+MESH_TYPES = ('MESHTASTIC', 'MESHCORE')
 AXIP_BAUD = 115200      # like the GUI: AXIP timers are calculated with 115200
 
 
@@ -122,6 +130,8 @@ def parse_spec(spec: str):
         raise PortSpecError(f"{PORT_TYPES[typ][2]} '{parts[2]}' is not a number")
     if typ in ('AXIP', 'KISSTCP') and not 1 <= param2 <= 65535:
         raise PortSpecError(f'{PORT_TYPES[typ][2]} must be 1..65535')
+    if typ in MESH_TYPES and not 0 <= param2 <= 65535:
+        raise PortSpecError('TCP port must be 0..65535')
     if typ == 'KISSSER' and param2 <= 0:
         raise PortSpecError('serial baud must be > 0')
     name = parts[3] if len(parts) > 3 and parts[3] else typ
@@ -270,6 +280,9 @@ def build_port_cfg(port_id: int, typ: str, param1: str, param2: int, name: str, 
     cfg['parm_StationCalls'] = list(station_calls)
     if typ == 'AXIP':
         cfg['parm_baud'] = AXIP_BAUD
+    if typ in MESH_TYPES:
+        from ax25.ax25_ports.mesh.config import new_port_parts     # stdlib only, no Tk
+        cfg.update(new_port_parts(typ, param1, param2))
     return cfg
 
 
@@ -421,6 +434,14 @@ def ask_spec(input_fnc=input, out=print, cfg=None) -> str:
     return ','.join((typ, p1, p2, name))
 
 
+def _port_parm(typ: str, param1: str, param2: int) -> tuple:
+    """ parm_PortParm the new port gets (mesh: default TCP port, 0 for a serial device) """
+    if typ in MESH_TYPES:
+        from ax25.ax25_ports.mesh.config import new_port_parts
+        return tuple(new_port_parts(typ, param1, param2)['parm_PortParm'])
+    return param1, param2
+
+
 def add_port(cfg, spec: str, out=print) -> int:
     if str(spec or '').split(',')[0].strip().upper() in TNC2EMU_WORDS:
         return add_tnc2emu(cfg, spec, out=out)
@@ -449,9 +470,10 @@ def add_port(cfg, spec: str, out=print) -> int:
     if port_id is None:
         out(f"Port not added: all {MAX_PORTS} ports are in use")
         return EXIT_ERROR
+    parm = _port_parm(typ, param1, param2)
     for other_id, other in port_cfgs.items():
-        if other.get('parm_PortTyp') == typ and tuple(other.get('parm_PortParm', ())) == (param1, param2):
-            out(f"Port not added: port {other_id} already uses {typ} {param1} {param2}")
+        if other.get('parm_PortTyp') == typ and tuple(other.get('parm_PortParm', ())) == parm:
+            out(f"Port not added: port {other_id} already uses {typ} {parm[0]} {parm[1]}")
             return EXIT_ERROR
     error = check_writable()
     if error:
@@ -472,11 +494,15 @@ def add_port(cfg, spec: str, out=print) -> int:
         out(f"Port not added: {port_file} not written (see log)")
         logger.error(f"Console-Port: {port_file} not written")
         return EXIT_ERROR
-    out(f"Port {port_id} added: {typ} {param1} {param2} '{new_cfg['parm_PortName']}', "
+    out(f"Port {port_id} added: {typ} {new_cfg['parm_PortParm'][0]} {new_cfg['parm_PortParm'][1]} "
+        f"'{new_cfg['parm_PortName']}', "
         f"stations {', '.join(stations)}")
     logger.info(f"Console-Port: port {port_id} added ({typ})")
     detail = {'AXIP': dict(transport='udp', udp_port=param2), 'KISSTCP': dict(transport='tcp', tcp_port=param2),
               'KISSSER': dict(transport='serial', baud=param2), TELNET: dict(transport='tcp', tcp_port=param2)}
+    if typ in MESH_TYPES:
+        mesh_port = new_cfg['parm_PortParm'][1]
+        detail[typ] = dict(transport='tcp', tcp_port=mesh_port) if mesh_port else dict(transport='serial')
     _audit(port_id, typ, out, call=stations[0] if typ == TELNET else '', **detail.get(typ, {}))
     if typ == TELNET:
         if not _is_loopback(param1):

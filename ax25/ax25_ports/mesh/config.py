@@ -216,6 +216,37 @@ def link_target(cfg: dict, port_parm, default_port: int = DEFAULT_TCP_PORT) -> d
     return dict(conn=CONN_TCP, host=first, port=tcp_port)
 
 
+MESH_PORT_TYPES = (PORT_TYPE, MESHCORE_PORT_TYPE)
+DEFAULT_TCP_PORTS = {PORT_TYPE: DEFAULT_TCP_PORT, MESHCORE_PORT_TYPE: MESHCORE_TCP_PORT}
+
+
+def is_serial_device(target) -> bool:
+    """ '/dev/ttyACM0' or 'COM3' (a serial device), anything else is a host name or address. """
+    text = str(target or '').strip()
+    return text.startswith('/') or (text[:3].upper() == 'COM' and text[3:].isdigit())
+
+
+def new_port_parts(port_type: str, target: str, tcp_port=0) -> dict:
+    """ Mesh keys of a NEW port of type MESHTASTIC or MESHCORE (headless --add-port, port wizard): the backend
+    config with factory values (text bridge off: no guest access), parm_PortParm and the fixed AX.25 values.
+    target: host / address of a WiFi or LAN node, or a serial device (then tcp_port is not used, 0 = default).
+    Everything else is set in the port settings (GUI). """
+    meshcore = port_type == MESHCORE_PORT_TYPE
+    target = str(target or '').strip()
+    serial = is_serial_device(target)
+    mesh_cfg = getNew_mesh_cfg()
+    mesh_cfg['conn'] = CONN_SERIAL if serial else CONN_TCP
+    mesh_cfg = normalize_meshcore_cfg(mesh_cfg) if meshcore else normalize_mesh_cfg(mesh_cfg)
+    try:
+        tcp_port = int(tcp_port or 0)
+    except (TypeError, ValueError):
+        tcp_port = 0
+    parts = dict(MESHCORE_FIXED_PORT_PARAMS if meshcore else FIXED_PORT_PARAMS)
+    parts[MESHCORE_CFG_KEY if meshcore else 'parm_meshtastic'] = mesh_cfg
+    parts['parm_PortParm'] = (target, 0) if serial else (target, tcp_port or DEFAULT_TCP_PORTS[port_type])
+    return parts
+
+
 def portnum_of(value) -> int:
     """ Port number of a library packet ('TEXT_MESSAGE_APP' or 1) -> int, -1 if unknown. """
     if isinstance(value, int):
