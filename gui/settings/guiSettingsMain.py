@@ -32,7 +32,7 @@ from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 
 
 
-# pages that scroll as a whole themselves (R33): everything else gets a ScrollFrame from the window
+# pages without a ScrollFrame from the window (user 22.12.: inner tabs that fit; R33: they scrolled themselves)
 OWN_SCROLL = ('general_settings', 'port')
 
 

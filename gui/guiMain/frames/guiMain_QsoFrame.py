@@ -13,6 +13,7 @@ from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.ansi_model import AnsiDecoder, style_tag, parse_style_tag, tag_options, wrap_segments
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
+from gui.boxmail.hook import feed as boxmail_feed
 
 
 class QsoFrame(ttk.Frame):
@@ -234,8 +235,10 @@ class QsoFrame(ttk.Frame):
                 self._PRPstatus_to_qso_task(qso_data[1], ch_id, qso_data[0])
             # QSO Data
             elif qso_data[0] == 'RX':
+                boxmail_feed(self._gui_root, conn, 'RX', qso_data[1])      # box mail list: passive
                 self._update_qso_rx(conn, qso_data[1])
             else:
+                boxmail_feed(self._gui_root, conn, 'TX', qso_data[1])
                 self._update_qso_tx(conn, qso_data[1])
 
     def _update_qso_tx(self, conn, data):

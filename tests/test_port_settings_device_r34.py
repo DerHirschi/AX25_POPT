@@ -201,7 +201,7 @@ class TestTab(unittest.TestCase):
         return tab
 
     def in_scroll_area(self, tab, widget):
-        inner = str(tab._scroll.inner)
+        inner = str(tab._host)            # user 22.12.: no scroll frame any more, the body host of the tab
         return str(widget).startswith(inner + '.')
 
     def test_serial_fields_in_scroll_area_and_save_unchanged(self):
