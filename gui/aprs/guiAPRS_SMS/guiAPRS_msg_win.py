@@ -306,7 +306,7 @@ class APRSMessageWindow(tk.Toplevel):
         sch_f = ttk.Frame(self._side_pw)
         self._map_f = ttk.Frame(self._side_pw)
         self._side_pw.add(sch_f, weight=1)
-        self._schema = RouteSchema(sch_f, height=150, background=theme_background(self) or 'white')
+        self._schema = RouteSchema(sch_f, height=150, empty_text=_tr('aprs_mw_no_route'))
         self._schema.pack(fill='both', expand=True)
 
     def _build_bulletins(self, tab):
