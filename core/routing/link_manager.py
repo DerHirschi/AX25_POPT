@@ -29,6 +29,12 @@ LOCAL_ROUTE_QUALITY = 10     # TNN l3nbr.c register_neigb() with LOCAL_ROUTEFIX
 RECONNECT_MAX = 600
 
 
+def _count_try(engine, peer):
+    """Neighbour audit (B14): one link attempt in the routing history (engines of tests may have none)."""
+    history = getattr(engine, 'history', None)
+    if history is not None and hasattr(history, 'link_try'):
+        history.link_try(peer.call)
+
 class LinkManager:
     def __init__(self, engine):
         self.e = engine
@@ -193,6 +199,7 @@ class LinkManager:
         if not self.e.node_call:
             return
         peer.connect_tries += 1
+        _count_try(self.e, peer)
         peer.set_link_state('connecting')
         self.e.db.log_change('link', f'{peer.call}: N- link on demand')
         self._requests.append(('connect', peer))
@@ -225,6 +232,7 @@ class LinkManager:
             if now < peer.next_connect:
                 continue
             peer.connect_tries += 1
+            _count_try(self.e, peer)
             delay = self.retry_pause(peer.connect_tries, peer.port_id)
             peer.next_connect = now + delay
             if peer.soll_typ != INP:

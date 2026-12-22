@@ -395,6 +395,34 @@ class TestConfigSaver(unittest.TestCase):
         self.assertEqual(saver.failed, 1)
         self.assertTrue(any('disk full' in r.getMessage() for r in cap.records))
 
+    def test_error_gives_a_system_notice(self):
+        """CONFIG>NETROM-7: a failed save also goes to cfg_notices (stand-in module: works with and without
+        cfg/cfg_notices in the tree)."""
+        import sys
+        import types
+        from unittest import mock
+        from core.routing.config_saver import ConfigSaver
+        calls = []
+        fake = types.ModuleType('cfg.cfg_notices')
+        fake.add = lambda key, *args, throttle=None: calls.append((key, args, throttle)) or True
+
+        class BadCfg:
+            def save_MAIN_CFG_to_file(self):
+                raise OSError('disk full')
+        import cfg
+        with mock.patch.dict(sys.modules, {'cfg.cfg_notices': fake}), mock.patch.object(cfg, 'cfg_notices', fake,
+                                                                                         create=True):
+            cap = _Capture()
+            logging.getLogger('PoPT').addHandler(cap)
+            try:
+                saver = ConfigSaver()
+                saver.request(BadCfg())
+                self.assertTrue(saver.flush(2))
+            finally:
+                logging.getLogger('PoPT').removeHandler(cap)
+        self.assertEqual(calls, [('cfg_note_not_written', ('popt_cfg.popt (routing)', 'OSError'),
+                                  ('write', 'routing'))])
+
     def test_admin_saves_async_only_in_worker(self):
         from unittest.mock import MagicMock
         from core.routing.admin import RoutingAdmin

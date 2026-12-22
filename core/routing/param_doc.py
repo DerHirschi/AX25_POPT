@@ -93,8 +93,8 @@ _CHECK = ('Prüfung', 'Check')
 _AUTO = ('Konfiguration › Autorouting', 'Configuration › autorouting')
 _IP = ('IP', 'IP')
 _DBG = ('Debug', 'Debug')
-_NODE = ('Konfiguration › Node', 'Configuration › node')
-_BEACON = ('Konfiguration › Status-Bake', 'Configuration › status beacon')
+_NODE = ('Konfiguration › Node und Links', 'Configuration › node and links')
+_BEACON = ('Konfiguration › Parameter › Status-Bake', 'Configuration › parameters › status beacon')
 
 DOC = {
     # ---------------------------------------------------------------- node
@@ -306,6 +306,25 @@ DOC = {
         advice=('Vorgabe 600. Kleiner nur auf schnellen Links; bei 1200 Bd mit vielen Wiederholungen nicht unter '
                 '300.', 'Default 600. Smaller only on fast links; at 1200 Bd with many repeats not below 300.'),
         unit='s', origin='PoPT (NR-F1)', gui=_P),
+    'params.l4_node_gone': Doc(
+        'l4', ('L4: Frist für verlorene Knoten', 'L4: term for a node that is gone'),
+        ('Fällt der Zielknoten eines Circuits aus der Knotenliste, endet der Circuit nach dieser Zeit; 0 = aus.',
+         'When the node of a circuit leaves the node list, the circuit ends after this time; 0 = off.'),
+        ('Jede Ursache zählt: Linkabbruch, negative INP-Meldung, Veralterung, Löschen durch den Sysop. Kommt der '
+         'Knoten innerhalb der Frist über irgendeinen Nachbarn zurück, läuft der Circuit weiter. Sonst bekommt der '
+         'Nutzer „Failure … node unreachable“; gesendet wird nichts, es gibt keine Route. Ein Circuit beim '
+         'Abbau (DiscReq) endet sofort. Erlaubt sind 0 und 10 bis 3600 s.',
+         'Every cause counts: link loss, negative INP update, obsolescence, deleted by the sysop. If the node '
+         'comes back over any neighbour within the term, the circuit goes on. Otherwise the user gets '
+         '"Failure … node unreachable"; nothing is sent, there is no route. A circuit being cleared (DiscReq) '
+         'ends at once. Allowed: 0 and 10 to 3600 s.'),
+        effect=('Wie schnell ein Nutzer erfährt, dass sein Ziel weg ist, statt nach den L4-Wiederholungen.',
+                'How fast a user learns that the destination is gone, instead of after the L4 repeats.'),
+        advice=('Vorgabe 60 s: deckt einen kurzen Abbruch des eigenen Nachbarlinks mit Wiederaufbau ab. Auf '
+                'Funklinks mit langsamen Rundsprüchen höher. 0 = wie bis R42 (nur Veralterung beendet sofort).',
+                'Default 60 s: covers a short loss of the own neighbour link and its set-up. Higher on radio '
+                'links with slow broadcasts. 0 = as up to R42 (only obsolescence ends at once).'),
+        unit='s', origin='PoPT (R43); TheNetNode beendet sofort / ends at once', gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
         ('T2 = SRTT × Faktor: so lange wartet PoPT, bevor es empfangene Frames quittiert.',
@@ -1245,7 +1264,7 @@ for _src in CLASSES:
              f'Report destinations learned over {_s[1]} to {_d[1]} neighbours.'),
             ('Aus = diese Ziele bleiben in dieser Netzart unsichtbar. Vorgabe überall an.',
              'Off = these destinations stay invisible in that network type. Default on everywhere.'),
-            gui=('Konfiguration › Export', 'Configuration › export'))
+            gui=('Konfiguration › Bridge', 'Configuration › bridge'))
 
 # Config keys with no entry: internal state, not set by the sysop.
 INTERNAL = ('version', 'cli_rights', 'migrated_from', 'params_rev')

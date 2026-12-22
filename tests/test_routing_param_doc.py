@@ -67,6 +67,28 @@ class TestTexts(unittest.TestCase):
             self.assertTrue(origin and de and en)
 
 
+class TestGuiPaths(unittest.TestCase):
+    def test_config_paths_name_real_tabs(self):
+        """DOKU>NETROM-21 (Testwache H8): 'Konfiguration › X' must name a tab of the routing config notebook,
+        a third part the status beacon frame inside 'Parameter' (no tab 'Node', 'Status-Bake' or 'Export')."""
+        from cfg.string_tab_routing import STR_TABLE_ROUTING as T
+        area = T['rt_area_config']
+        tabs = [T[k] for k in ('rt_cfg_node_links', 'rt_cfg_auto', 'rt_cfg_params', 'rt_cfg_bridge', 'rt_cfg_ip')]
+        seen = 0
+        for key, d in P.DOC.items():
+            for lang in (0, 1):
+                parts = d.gui[lang].split(' › ')
+                if parts[0] != area[lang]:
+                    continue
+                seen += 1
+                with self.subTest(key=key, lang=lang):
+                    self.assertIn(parts[1].lower(), [t[lang].lower() for t in tabs])
+                    if len(parts) > 2:
+                        self.assertEqual(parts[1].lower(), T['rt_cfg_params'][lang].lower())
+                        self.assertEqual(parts[2].lower(), T['rt_cfg_beacon'][lang].lower())
+        self.assertGreater(seen, 50)
+
+
 class TestFacts(unittest.TestCase):
     def test_ranges_from_modules(self):
         for key, rng in PARAM_LIMITS.items():

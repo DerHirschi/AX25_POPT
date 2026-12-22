@@ -252,6 +252,15 @@ def _local_line(engine, show_all: bool) -> str:
     return out + line + '\r'
 
 
+def _no_entry(engine, word: str) -> str:
+    """'No entry for: <word>' in one line of at most 79 characters (a long input is cut with '...')."""
+    head = f'{node_id(engine)}> No entry for: '
+    room = max(10, 79 - len(head))
+    if len(word) > room:
+        word = word[:room - 3] + '...'
+    return f'{head}{word}\r'
+
+
 def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:
     """show_nodes() for one node: 'Routes to ...' and the route test."""
     db = engine.db
@@ -266,10 +275,10 @@ def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:
             if node is not None:
                 mask = VC | VC_FAR          # only a FlexNet SSID range matched
     if node is None:
-        return f'{node_id(engine)}> No entry for: {word.upper()}\r', ''
+        return _no_entry(engine, word.upper()), ''
     _q, best = db.find_best(node.call, options & mask)
     if best is None:                        # NONODESFIX
-        return f'{node_id(engine)}> No entry for: {putid(word)}\r', ''
+        return _no_entry(engine, putid(word)), ''
     out = Line()
     if not mask & DG:
         out.put(f'Routes to {putid(word)}')

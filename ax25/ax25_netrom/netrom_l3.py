@@ -30,6 +30,12 @@ CHANGES = 0
 ALL = 1
 
 
+def _count_echo(engine, peer, dest: str):
+    """Neighbour audit (B14): a target the neighbour reports back to us (engines of tests may have no history)."""
+    history = getattr(engine, 'history', None)
+    if history is not None and hasattr(history, 'echo'):
+        history.echo(peer.call, dest)
+
 class NetRomL3:
     def __init__(self, engine):
         self.e = engine
@@ -433,6 +439,8 @@ class NetRomL3:
             quality = int(entry['qual'])
             if alias.startswith('#') and (alias[1:5].lower() == 'temp' or alias[1:4].lower() == 'tmp'):
                 alias = ''
+            if entry['best_neighbor_call'] == self.myid and quality and dest != self.myid:
+                _count_echo(self.e, peer, dest)     # B14: reported back, its best way runs over us
             if entry['best_neighbor_call'] == self.myid or quality == LEARNQUAL or alias.startswith('#'):
                 quality = 0
             if dest == self.myid or self.e.is_own_call(dest):
