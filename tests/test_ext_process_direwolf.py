@@ -164,16 +164,24 @@ class TestCheckCfg(_Files):
 class TestSpec(_Files):
     def test_argv(self):
         argv = dw.build_argv(self.cfg(extra_args=['-q', 'd', '; rm -rf /']))
-        # R42: a new instance has '-d o' (TX confirmation)
-        self.assertEqual(argv, [self.exe, '-c', self.conf, '-t', '0', '-d', 'o', '-q', 'd', '; rm -rf /'])
+        # R42: a new instance has '-d o -q d' (TX confirmation)
+        self.assertEqual(argv, [self.exe, '-c', self.conf, '-t', '0', '-d', 'o', '-q', 'd', '-q', 'd', '; rm -rf /'])
 
     def test_argv_tx_confirm(self):
         """ R41: PTT lines only with the instance switch, only a real bool switches it on.
             R42: on for a new instance """
         self.assertIs(dw.new_instance_cfg()['tx_confirm'], True)      # R42: a new instance has it on
-        self.assertEqual(dw.build_argv(dw.new_instance_cfg(exe='dw', conf='c'))[5:7], ['-d', 'o'])
-        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=True))[5:7], ['-d', 'o'])
+        self.assertEqual(dw.build_argv(dw.new_instance_cfg(exe='dw', conf='c'))[5:9], ['-d', 'o', '-q', 'd'])
+        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=True))[5:9], ['-d', 'o', '-q', 'd'])
         self.assertNotIn('-d', dw.build_argv(self.cfg(tx_confirm='True')))
+
+    def test_argv_extra_d_o_gets_quiet_decode(self):
+        """ SECURITY>DIREWOLF-1: '-d o' in the extra arguments (the port reads its PTT lines too) gets '-q d'
+            before the extra arguments; other extra arguments get nothing """
+        argv = dw.build_argv(self.cfg(tx_confirm=False, extra_args=['-d', 'o']))
+        self.assertEqual(argv[5:], ['-q', 'd', '-d', 'o'])
+        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=False, extra_args=['-dxo']))[5:], ['-q', 'd', '-dxo'])
+        self.assertEqual(dw.build_argv(self.cfg(tx_confirm=False, extra_args=['-d', 'x']))[5:], ['-d', 'x'])
 
     def test_spec_port_from_conf(self):
         info = dw.read_conf(self.conf)[0]
@@ -254,7 +262,7 @@ class TestFakeDirewolfRun(_Files):
             while time.monotonic() - t0 < 10 and not any(l.startswith('ARGV') for l in inst.get_log()):
                 time.sleep(0.05)
             line = [l for l in inst.get_log() if l.startswith('ARGV')][0]
-            self.assertEqual(line, f'ARGV --argv-dump|-c|{self.conf}|-t|0|-d|o')     # R42: new instance -d o
+            self.assertEqual(line, f'ARGV --argv-dump|-c|{self.conf}|-t|0|-d|o|-q|d')     # R42: new instance -d o -q d
         finally:
             mgr.shutdown(timeout=3)
 

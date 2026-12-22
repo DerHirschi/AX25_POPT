@@ -38,6 +38,7 @@ import re
 from typing import List, Optional, Tuple
 
 from core.ext_process import direwolf_conf as dwc
+from core.ext_process.tx_confirm import has_tx_lines
 from core.ext_process.manager import (ExtProcessSpec, READY_TIMEOUT, RESTART_BACKOFF, RESTART_MAX,
                                       RESTART_WINDOW, STOP_TIMEOUT, check_ready_timeout,
                                       check_restart_params)
@@ -51,7 +52,11 @@ DW_BASE_ARGS        = ['-t', '0']      # no ANSI colours in the log
 # the log, the source of the TX confirmation (R41, core/ext_process/tx_confirm.py, doc/protokolle/TX_BESTAETIGUNG.md).
 # R42: on for a NEW instance (new_instance_cfg); a stored instance keeps its value (missing key = off, see
 # cfg/ext_process_cfg.py). '-d o' only adds log lines, Dire Wolf sends nothing more.
-DW_TX_CONFIRM_ARGS  = ['-d', 'o']
+# '-q d': no decoded APRS text in the log. Without it a station on the air can put a line like 'PTT 0 = 0' or
+# '[0L] ...' into the log (status, comment, object: shown as a line of its own, measured with 1.6) and fake the
+# end of a transmission (security review SECURITY>DIREWOLF-1). The raw packet line '[0] SRC>DST:...' stays.
+DW_QUIET_DECODE_ARGS = ['-q', 'd']
+DW_TX_CONFIRM_ARGS  = ['-d', 'o'] + DW_QUIET_DECODE_ARGS
 DW_TX_CONFIRM_NEW   = True
 
 # Keywords that make Dire Wolf send on its own (double with PoPT, risk R7)
@@ -286,9 +291,15 @@ def prepare_instance(cfg: dict, data_path: Optional[str] = None, port_cfg=None) 
 
 
 def build_argv(cfg: dict) -> List[str]:
-    """ [exe, '-c', conf, '-t', '0', ('-d', 'o' with tx_confirm), *extra_args] - one list, no shell """
-    tx = list(DW_TX_CONFIRM_ARGS) if cfg.get('tx_confirm') is True else []
-    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + tx + [str(a) for a in cfg.get('extra_args', [])]
+    """ [exe, '-c', conf, '-t', '0', ('-d', 'o', '-q', 'd' with tx_confirm), *extra_args] - one list, no shell.
+        A '-d o' in the extra arguments gets '-q d' too: PoPT reads the PTT lines of any instance that writes
+        them (has_tx_lines), so no decoded text from the air may look like one """
+    extra = [str(a) for a in cfg.get('extra_args', [])]
+    if cfg.get('tx_confirm') is True:
+        tx = list(DW_TX_CONFIRM_ARGS)
+    else:
+        tx = list(DW_QUIET_DECODE_ARGS) if has_tx_lines(extra) else []
+    return [cfg['exe'], '-c', cfg['conf']] + list(DW_BASE_ARGS) + tx + extra
 
 
 def resolve_kiss_port(cfg: dict, info: Optional[DirewolfConfInfo]) -> Optional[int]:
