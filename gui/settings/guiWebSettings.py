@@ -23,6 +23,7 @@ WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (us
 # wider fonts and the plain text warning shown (user 22.12., settings without scroll bars)
 FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_bulletins', 'map_tiles')
 APPLY_POLL_MS = 100              # check of the apply worker (WEB-8)
+SYS_NOTE_WRAP = 370              # px: System-Web note in the limits column (2/5 of the page at 1280x720)
 ACC_ROWS = 9                     # accounts list: rows shown (the list scrolls, the page does not)
 ACC_STATES = ('full', 'limited', 'off')
 ACC_ERRORS = {'bad_call': 'web_acc_e_call', 'locked': 'web_acc_e_locked', 'busy': 'web_acc_e_busy',
@@ -49,6 +50,8 @@ class WebSettings(SettingsTab):
         self._acc_status = None
         self._acc_rows = {}             # tree item -> ('account' | 'open', call)
         self._acc_buttons = {}
+        self._browse_buttons = {}       # (area, key) -> '…' button of a path field
+        self._sys_note = None           # System-Web: where the login is set up, stage A (A27/A29)
 
         areas = ttk.Notebook(self)
         areas.pack(fill='both', expand=True, padx=10, pady=(4, 2))     # user 22.12.: height for wider fonts
@@ -63,6 +66,7 @@ class WebSettings(SettingsTab):
         for area in AREAS:
             self._update_hints(area)
         self._sys_unavailable()
+        self._sys_stage_a()
         self._show_run_state(self._web_status())
 
     # ------------------------------------------------------------------ build
@@ -106,6 +110,14 @@ class WebSettings(SettingsTab):
         run = ttk.Label(conn, wraplength=WRAP, justify='left')     # what the server really does (WEB-7)
         run.grid(row=rows[id(conn)] + 1, column=0, columnspan=3, sticky='w', pady=(4, 0))
         self._run_labels[area] = run
+        if area == 'sys':
+            # gap audit R42 A29/A27: where the login is set up, and what stage A means
+            # in the limits column: the connection column is the tallest of the page (fit rule)
+            note = ttk.Label(limits, wraplength=SYS_NOTE_WRAP, justify='left',
+                             text=self._get('web_sys_login_hint') + ('\n' + self._get('web_sys_stage_a')
+                                                                     if wm.sys_stage_a() else ''))
+            note.grid(row=rows[id(limits)], column=0, columnspan=3, sticky='w', pady=(10, 0))
+            self._sys_note = note
         return outer
 
     def _build_field(self, frame, area, field, row) -> int:
@@ -140,8 +152,9 @@ class WebSettings(SettingsTab):
             if field['unit']:
                 ttk.Label(cell, text=field['unit']).pack(side='left', padx=(4, 0))
             if typ == 'path':
-                ttk.Button(cell, text='…', width=2,
-                           command=lambda a=area, k=key: self._browse(a, k)).pack(side='left', padx=(4, 0))
+                browse = ttk.Button(cell, text='…', width=2, command=lambda a=area, k=key: self._browse(a, k))
+                browse.pack(side='left', padx=(4, 0))
+                self._browse_buttons[(area, key)] = browse
             trace_owned(self, var, 'write', lambda *_a, a=area: self._update_hints(a))
         self._vars[area][key] = var
         self._widgets[area][key] = widget
@@ -482,6 +495,16 @@ class WebSettings(SettingsTab):
             widget.state(['disabled'])
             self._tooltips.append(Tooltip(widget, self._get('web_sys_w4')))
         show_state(self._start_labels['sys'], 'wait', self._get('web_sys_w4'))
+
+    def _sys_stage_a(self):
+        """ A29: TLS, proxy and allowed hosts do nothing while the System-Web is for this computer only """
+        if not wm.sys_stage_a():
+            return
+        for key in wm.SYS_STAGE_A_FIXED:
+            for widget in (self._widgets['sys'].get(key), self._browse_buttons.get(('sys', key))):
+                if widget is not None:
+                    widget.state(['disabled'])
+                    self._tooltips.append(Tooltip(widget, self._get('web_sys_stage_a')))
 
     @staticmethod
     def _web_status():

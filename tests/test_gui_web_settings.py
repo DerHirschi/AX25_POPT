@@ -381,6 +381,20 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse(widget.instate(['disabled']))                 # SYS-Web stage A is built
         self.assertNotIn('W4', self.tab._start_labels['sys'].cget('text'))
 
+    def test_sys_stage_a_fields_greyed_out_and_login_hint(self):
+        """ gap audit A29/A27: TLS, proxy, allowed hosts do nothing in stage A (loopback only); the page says
+        where the login is set up and that every role sees the same. BBS web fields stay usable. """
+        tab = self.tab
+        for key in wm.SYS_STAGE_A_FIXED:
+            self.assertTrue(tab._widgets['sys'][key].instate(['disabled']), key)
+            self.assertFalse(tab._widgets['bbs'][key].instate(['disabled']), key)
+        self.assertTrue(tab._browse_buttons[('sys', 'tls_cert')].instate(['disabled']))
+        self.assertFalse(tab._browse_buttons[('bbs', 'tls_cert')].instate(['disabled']))
+        self.assertFalse(tab._widgets['sys']['enabled'].instate(['disabled']))
+        note = tab._sys_note.cget('text')
+        self.assertIn(tab._get('web_sys_login_hint'), note)
+        self.assertIn(tab._get('web_sys_stage_a'), note)
+
     def test_sys_switch_greyed_out_with_note_if_not_available(self):
         from unittest import mock
         with mock.patch.object(wm, 'sys_available', return_value=False):

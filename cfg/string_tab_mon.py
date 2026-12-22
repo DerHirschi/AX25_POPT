@@ -279,6 +279,15 @@ _DE_EN = {
     'web_grp_conn': ('Verbindung', 'Connection'),
     'web_grp_limits': ('Grenzwerte', 'Limits'),
     'web_grp_funcs': ('Funktionen der Webseite', 'Web page functions'),
+    # gap audit R42 A27/A29: System-Web tab, where the login is set up and what stage A means
+    'web_sys_login_hint': (
+        'Login einrichten: Benutzer-DB › Rechte › System-Web (Rolle und eigenes Passwort).',
+        'Set up the login: User DB › Rights › System web (role and own password).',
+    ),
+    'web_sys_stage_a': (
+        'Stufe A: nur dieser Rechner (127.0.0.1) und nur lesen – alle Rollen sehen dasselbe. TLS, Proxy und erlaubte Hosts wirken erst ab Stufe B.',
+        'Stage A: this computer only (127.0.0.1) and read only – every role sees the same. TLS, proxy and allowed hosts take effect from stage B on.',
+    ),
     # gap audit R42 A3/A4: BBS web accounts in the settings tab (gui/settings/guiWebSettings.py)
     'web_grp_accounts': (
         'Konten',
@@ -1504,6 +1513,28 @@ _TR_MON = {
     'web_grp_funcs': ('Functies van de webpagina', 'Fonctions de la page web', 'Funkce webové stránky',
                       'Funkcje strony WWW', 'Funções da página web', 'Funzioni della pagina web',
                       'Функции веб-страницы', 'Функції веб-сторінки', 'Funciones de la página web'),
+    'web_sys_login_hint': (
+        'Login instellen: gebruikers-DB › Rechten › System-web (rol en eigen wachtwoord).',
+        'Configurer la connexion : base utilisateurs › Droits › Web système (rôle et mot de passe propre).',
+        'Nastavení přihlášení: databáze uživatelů › Práva › Systémový web (role a vlastní heslo).',
+        'Ustawienie logowania: baza użytkowników › Uprawnienia › Web systemowy (rola i własne hasło).',
+        'Configurar o login: BD de utilizadores › Direitos › Web do sistema (função e senha própria).',
+        'Impostare l’accesso: DB utenti › Diritti › Web di sistema (ruolo e password propria).',
+        'Настройка входа: база пользователей › Права › Системный веб (роль и собственный пароль).',
+        'Налаштування входу: база користувачів › Права › Системний веб (роль і власний пароль).',
+        'Configurar el acceso: BD de usuarios › Derechos › Web del sistema (rol y contraseña propia).',
+    ),
+    'web_sys_stage_a': (
+        'Fase A: alleen deze computer (127.0.0.1) en alleen lezen – elke rol ziet hetzelfde. TLS, proxy en toegestane hosts werken pas vanaf fase B.',
+        'Étape A : cet ordinateur seulement (127.0.0.1) et lecture seule – tous les rôles voient la même chose. TLS, proxy et hôtes autorisés n’agissent qu’à partir de l’étape B.',
+        'Fáze A: jen tento počítač (127.0.0.1) a jen čtení – všechny role vidí totéž. TLS, proxy a povolené hosty platí až od fáze B.',
+        'Etap A: tylko ten komputer (127.0.0.1) i tylko odczyt – każda rola widzi to samo. TLS, proxy i dozwolone hosty działają dopiero od etapu B.',
+        'Fase A: só este computador (127.0.0.1) e só leitura – todas as funções veem o mesmo. TLS, proxy e hosts permitidos só valem a partir da fase B.',
+        'Fase A: solo questo computer (127.0.0.1) e sola lettura – ogni ruolo vede lo stesso. TLS, proxy e host ammessi valgono solo dalla fase B.',
+        'Этап A: только этот компьютер (127.0.0.1) и только чтение – все роли видят одно и то же. TLS, прокси и разрешённые хосты действуют с этапа B.',
+        'Етап A: лише цей комп’ютер (127.0.0.1) і лише читання – усі ролі бачать те саме. TLS, проксі та дозволені хости діють з етапу B.',
+        'Fase A: solo este ordenador (127.0.0.1) y solo lectura – todos los roles ven lo mismo. TLS, proxy y hosts permitidos valen a partir de la fase B.',
+    ),
     'web_grp_accounts': (
         'Accounts',
         'Comptes',
