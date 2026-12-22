@@ -49,7 +49,10 @@ if LANG:
     VARIANTS += [('versteckt', 'belegt'), ('versteckt', 'aprs')]
 N_BYTES = 10 * 1024
 WORK_MAX_S = 4 * 3600.0
-MODES = (('ohne', None), ('mit', {}))          # factory values of spec 5.7
+MODES = (('ohne', None, None), ('mit', {}, None),        # spec 5.7
+         ('ui_nein', dict(rnr_courtesy_ui=False), None),                       # decision 5217ff62
+         ('n3', dict(rnr_courtesy_ui=False), 'n3'),                            # 5217ff62 3a, start after 3 frames
+         ('versteckt', dict(rnr_courtesy_ui=False), 'versteckt'))              # 3b, hint of a hidden station
 LINK = ('A', 'B', 'D')
 _RUNS = {}
 
@@ -83,12 +86,13 @@ def measure(s, t0):
                 s_sendezeit_b=round(s_air_b, 2), i_belegt_sendezeit_a=round(i_busy_air_a, 2))
 
 
-def run(hoeren, fremd, seed, courtesy):
-    key = (hoeren, fremd, seed, json.dumps(courtesy, sort_keys=True))
+def run(hoeren, fremd, seed, courtesy, start=None):
+    key = (hoeren, fremd, seed, json.dumps(courtesy, sort_keys=True), start)
     if key in _RUNS:
         return _RUNS[key]
     data = _text(N_BYTES, seed)
-    with FunkSim(seed=seed, hoeren=hoeren, fremd=fremd, peer='popt', courtesy=courtesy) as s:
+    with FunkSim(seed=seed, hoeren=hoeren, fremd=fremd, peer='popt', courtesy=courtesy, fremd_typen=True,
+                 courtesy_start=start) as s:
         ok = s.connect()
         a, b = s.a.conn, s.b.conn
         t0 = s.clock.now
@@ -114,8 +118,8 @@ def table():
     res = {}
     for hoeren, fremd in VARIANTS:
         row = {}
-        for label, courtesy in MODES:
-            runs = [run(hoeren, fremd, seed, courtesy) for seed in SEEDS]
+        for label, courtesy, start in MODES:
+            runs = [run(hoeren, fremd, seed, courtesy, start) for seed in SEEDS]
             sums = {k: round(sum(r['figures'].get(k, 0) for r in runs), 1) for k in KEYS}
             sums['daten_ok'] = sum(r['daten'] for r in runs)
             sums['_runs'] = [r['figures'] for r in runs]
