@@ -18,6 +18,14 @@ counts and maxima only, no stored means, so hours add up to days):
     link_min               {link: [minutes up, minutes seen]} availability per link (minute tick)
     rtt                    {link: [sum, count, max]} measured L3RTT / L+ round trip, unit 10 ms
 
+Hour record fields of the neighbour audit (B14, 2026-12-22, table 'suspect_neighbours' of the route audit):
+    links[link]['l_try']   link attempts PoPT started (connect, also N- on demand)
+    links[link]['l_up']    link ups (in and out), 'l_up_out' the ones after our own attempt
+    links[link]['l_down']  link downs
+    links[link]['l_flap']  ups within FLAP_WINDOW s after a down of the same link
+    echo                   {link: n} targets the neighbour reported in this hour although its NODES entry
+                           names us as its best neighbour (no split horizon; INP RIFs carry no such field)
+
 Hour record fields of R3 (2026-12-20, link round trip graph of DEV-Statistik):
     rtt                    {link: [sum, count, max, min]} - 4th element new; R2 records have 3
     rtt_h                  {link: [n0 .. n7]} round trips per class RTT_CLASSES (10 ms):
@@ -48,6 +56,7 @@ RECENT_RTT = 40            # last round trips per link in memory (statistics, sp
 RECENT_HOURS = 24           # closed hours kept in memory (CLI ROUTING FLAP, no file I/O in the worker)
 RTT_CLASSES = (10, 20, 50, 100, 200, 500, 1000)    # 10 ms: upper bounds of rtt_h classes 0..6
 COUNT_ONLY = frozenset(('route+', 'route-', 'l4'))
+NEIGHBOUR_KINDS = ('l_try', 'l_up', 'l_up_out', 'l_down', 'l_flap')    # per link in the hour record (B14)
 LINK_KINDS = frozenset(('link', 'rtt', 'type', 'clear'))   # text starts with the link call
 
 
@@ -162,6 +171,7 @@ class HourStats:
         self.rtt = {}                  # link -> [sum, count, max, min] (10 ms)
         self.rtt_h = {}                # link -> [n0 .. n7] (RTT_CLASSES)
         self.his_q = {}                # link -> [min, max] reported by the neighbour (10 ms)
+        self.echo = {}                 # link -> {target} reported back (B14)
 
     def count(self, kind: str, link: str = '', num: int = 1):
         self.counts[kind] = self.counts.get(kind, 0) + num
@@ -203,6 +213,12 @@ class HourStats:
             entry[0] = min(entry[0], quality)
             entry[1] = max(entry[1], quality)
 
+    def add_echo(self, link: str, target: str):
+        targets = self.echo.get(link)
+        if targets is None:
+            targets = self.echo[link] = set()
+        targets.add(target)
+
     def top_flaps(self, num: int = FLAP_TOP) -> tuple:
         """({node: n} of the num nodes that flapped most, sum of the others)."""
         ranked = sorted(self.flaps.items(), key=lambda item: (-item[1], item[0]))
@@ -229,7 +245,22 @@ class HourStats:
                     link_min={k: list(v) for k, v in self.link_min.items()},
                     rtt={k: list(v) for k, v in self.rtt.items()},
                     rtt_h={k: list(v) for k, v in self.rtt_h.items()},
-                    his_q={k: list(v) for k, v in self.his_q.items()})
+                    his_q={k: list(v) for k, v in self.his_q.items()},
+                    echo={k: len(v) for k, v in self.echo.items()})
+
+    def neighbour_counts(self) -> dict:
+        """Any thread, no lock: {link: {l_try, l_up, l_up_out, l_down, l_flap, echo}} of the running hour
+        (the worker may change the dicts meanwhile: tried again; {} when it does not settle)."""
+        for _ in range(3):
+            try:
+                out = {link: {k: v for k, v in kinds.items() if k in NEIGHBOUR_KINDS}
+                       for link, kinds in list(self.links.items())}
+                for link, targets in list(self.echo.items()):
+                    out.setdefault(link, {})['echo'] = len(targets)
+                return {link: kinds for link, kinds in out.items() if kinds}
+            except RuntimeError:
+                continue
+        return {}
 
 
 class RoutingHistory:
@@ -245,6 +276,7 @@ class RoutingHistory:
         self.recent_rtt = {}                        # link -> deque((time, rtt)) worker writes
         self.recent = deque(maxlen=RECENT_HOURS)    # closed hour records (also with history off)
         self._lost = {}                             # node -> time of node- (flap detection)
+        self._link_down_at = {}                     # link -> time of its last down (link flap, B14)
 
     # ------------------------------------------------------------------ worker side
     def on_change(self, kind: str, text: str):
@@ -258,6 +290,32 @@ class RoutingHistory:
 
     def count(self, kind: str, link: str = ''):
         self.hour.count(kind, link)
+
+    # neighbour audit (B14): worker side, counted in the hour record per link
+    def link_try(self, link: str):
+        """PoPT starts a link attempt to this neighbour."""
+        self.hour.count('l_try', link)
+
+    def link_up(self, link: str, outgoing: bool, now: float | None = None):
+        now = time.time() if now is None else now
+        self.hour.count('l_up', link)
+        if outgoing:
+            self.hour.count('l_up_out', link)
+        down_at = self._link_down_at.pop(link, None)
+        if down_at is not None and now - down_at <= FLAP_WINDOW:
+            self.hour.count('l_flap', link)
+
+    def link_down(self, link: str, now: float | None = None):
+        now = time.time() if now is None else now
+        self.hour.count('l_down', link)
+        if len(self._link_down_at) > 5000:              # bounded: forget the oldest
+            for old in sorted(self._link_down_at, key=self._link_down_at.get)[:1000]:
+                del self._link_down_at[old]
+        self._link_down_at[link] = now
+
+    def echo(self, link: str, target: str):
+        """The neighbour reported a target although its NODES entry names us as its best neighbour."""
+        self.hour.add_echo(link, target)
 
     def rtt(self, link: str, value: int):
         """Worker: a measured round trip time of a link (10 ms)."""

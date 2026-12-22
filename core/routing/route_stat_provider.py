@@ -10,11 +10,15 @@
         'best' events (E2: change of the best neighbour), node+/node-, link and check events
     Rows: core/statistics/provider.ROUTE_COLUMNS. NET/ROM counts no connects per route: connects and ok
     are None; quality is the NET/ROM quality of the route (0..255) in percent.
+    Table NEIGHBOUR_TABLE (B14, live findings of the route audit, columns route_findings.NEIGHBOUR_COLUMNS):
+    per neighbour the counters of the hour records (history.py, B14 fields) of the hours that overlap the
+    range: files, the closed hours in memory and the running hour; pingpong from the 'best' events.
     Core module: no Tk, Python >= 3.8.
 """
 import time
 
-from core.routing.history import load_history, parse_best
+from core.routing.history import LINK_KINDS, NEIGHBOUR_KINDS, load_history, parse_best
+from core.statistics.route_findings import NEIGHBOUR_COLUMNS, NEIGHBOUR_TABLE
 from core.statistics.types import ColumnDef, Kpi, Table, TableDef
 
 try:
@@ -26,6 +30,18 @@ DETAIL_MAX = 100            # events listed in route_detail
 FLAP_DAY = 6                # best neighbour changes per destination in 24 h that count as flapping (rule N1)
 DAY = 86400.0
 DEAD = 'dead'               # route_check state
+HOUR = 3600.0
+PINGPONG_MIN = 3            # changes of a destination's best neighbour within one hour, only between two
+
+
+# NEIGHBOUR_COLUMNS: (column, title key, unit, CLI label)
+NEIGHBOUR_DEFS = (('nbr', 'ra_lb_c_nbr', 'text', 'Neighbour'), ('port', 'ra_c_port', 'text', 'Port'),
+                  ('tries', 'ra_lb_c_tries', 'count', 'Tries'), ('tries_failed', 'ra_lb_c_failed', 'count', 'Failed'),
+                  ('ups', 'ra_lb_c_ups', 'count', 'Ups'), ('downs', 'ra_lb_c_downs', 'count', 'Downs'),
+                  ('flaps', 'ra_lb_c_flaps', 'count', 'Flaps'), ('echo', 'ra_lb_c_echo', 'count', 'Echo'),
+                  ('pingpong', 'ra_lb_c_pingpong', 'count', 'Ping-pong'), ('p11', 'ra_lb_c_p11', 'count', 'P11'),
+                  ('last', 'ra_c_last', 'time', 'Last'), ('peak_h', 'ra_lb_c_flaps', 'count', 'Flaps/h max'))
+assert tuple(d[0] for d in NEIGHBOUR_DEFS) == NEIGHBOUR_COLUMNS
 
 
 def route_id(dest: str, peer: str, port_id) -> str:
@@ -147,7 +163,10 @@ class NetRomRoutesProvider(RouteProvider):
             ColumnDef('heard', 'ra_c_heard', 'time', cli_label='Heard'),
             ColumnDef('connects', 'ra_c_connects', 'count', cli_label='Connects'),
             ColumnDef('ok', 'ra_c_ok', 'count', cli_label='OK'),
-            ColumnDef('quality', 'ra_c_quality', 'percent', cli_label='Quality')], public=False)]
+            ColumnDef('quality', 'ra_c_quality', 'percent', cli_label='Quality')], public=False),
+            TableDef(NEIGHBOUR_TABLE, 'ra_t_suspect_neighbours', [
+                ColumnDef(col, key, unit, cli_label=label) for col, key, unit, label in NEIGHBOUR_DEFS],
+                default_sort='nbr', public=False)]
 
     # ---------------------------------------------------------------- reading
     def _rows(self, filters=None) -> list:
@@ -209,6 +228,116 @@ class NetRomRoutesProvider(RouteProvider):
                  'check': self._check_states(snap).get((dest, peer), 'ok'),
                  'best_changes_24h': changes, 'alias': (node or {}).get('alias', '')}
         return {'chain': ['*'] + list(hops) + [dest], 'rows': rows[-DETAIL_MAX:], 'facts': facts}
+
+    # ---------------------------------------------------------------- neighbour table (B14)
+    def table(self, table_id, start, end, entity_ids=None, limit=200):
+        if table_id != NEIGHBOUR_TABLE or self._engine() is None:
+            return None
+        return Table(NEIGHBOUR_TABLE, self.neighbour_rows(start, end)[:max(1, int(limit or 200))])
+
+    def _hour_records(self, start, end) -> tuple:
+        """(hour records overlapping [start, end) by hour start, events in [start, end)): files, then the
+        closed hours in memory, then the running hour (its neighbour counters only)."""
+        engine = self._engine()
+        history = getattr(engine, 'history', None)
+        records, events = {}, []
+        path = getattr(history, 'path', '')
+        if path and getattr(history, 'enabled', False):
+            try:
+                data = self._load(path, start - HOUR, end, events=True) or {}
+            except Exception:  # unreadable history: the table shows the hours in memory
+                data = {}
+            for rec in data.get('hours', []) or []:
+                records[rec.get('t', 0)] = rec
+            events = [e for e in data.get('events', []) or [] if start <= e.get('t', 0) < end]
+        for _ in range(3):
+            try:
+                recent = list(getattr(history, 'recent', None) or [])
+                break
+            except RuntimeError:            # the worker closed an hour meanwhile
+                recent = []
+        for rec in recent:
+            records[rec.get('t', 0)] = rec
+        hour = getattr(history, 'hour', None)
+        if hour is not None and hasattr(hour, 'neighbour_counts'):
+            live = hour.neighbour_counts()
+            records[hour.start] = dict(t=hour.start, links=live,
+                                       echo={k: v.get('echo', 0) for k, v in live.items() if v.get('echo')})
+        out = [r for t, r in sorted(records.items()) if t + HOUR > start and t < end]
+        return out, events
+
+    def _peers(self) -> dict:
+        """{call: port_id} of the configured / known neighbours (snapshot part 'peers', no lock)."""
+        engine = self._engine()
+        try:
+            engine.want_snapshot('peers')
+            snap = engine.latest_snapshot() or {}
+        except Exception:  # no routing / no snapshot: only the neighbours in the history
+            snap = {}
+        return {p.get('call'): p.get('port_id') for p in snap.get('peers', []) or [] if p.get('call')}
+
+    @staticmethod
+    def pingpong_counts(events) -> dict:
+        """{neighbour: target-hours}: per destination and clock hour, the best neighbour changed at least
+        PINGPONG_MIN times ('+n' included) and only between the same two neighbours (never unreachable)."""
+        per = {}
+        for ev in events:
+            if ev.get('k') != 'best':
+                continue
+            dest, old, new, more = parse_best(ev.get('x', ''))
+            if not dest:
+                continue
+            entry = per.setdefault((dest, int(ev.get('t', 0) // HOUR)), [set(), 0])
+            entry[0].update((old, new))
+            entry[1] += 1 + more
+        out = {}
+        for calls, changes in per.values():
+            if changes >= PINGPONG_MIN and len(calls) == 2 and '' not in calls:
+                for call in calls:
+                    out[call] = out.get(call, 0) + 1
+        return out
+
+    def neighbour_rows(self, start, end) -> list:
+        """Rows in NEIGHBOUR_COLUMNS order, sorted by neighbour."""
+        records, events = self._hour_records(start, end)
+        peers = self._peers()
+        sums, peak, failed = {}, {}, {}
+        for rec in records:
+            links = rec.get('links', {}) or {}
+            echo = rec.get('echo', {}) or {}
+            for call in set(links) | set(echo):
+                kinds = links.get(call, {}) or {}
+                if not any(kinds.get(k) for k in NEIGHBOUR_KINDS) and not echo.get(call) and call not in peers:
+                    continue            # a link of other counters only (rtt, flap of nodes), not a neighbour
+                total = sums.setdefault(call, dict.fromkeys(NEIGHBOUR_KINDS + ('echo',), 0))
+                for k in NEIGHBOUR_KINDS:
+                    total[k] += int(kinds.get(k, 0) or 0)
+                total['echo'] += int(echo.get(call, 0) or 0)
+                peak[call] = max(peak.get(call, 0), int(kinds.get('l_flap', 0) or 0))
+                failed[call] = failed.get(call, 0) + max(0, int(kinds.get('l_try', 0) or 0)
+                                                         - int(kinds.get('l_up_out', 0) or 0))
+        last, port_seen = {}, {}
+        for ev in events:
+            link = ev.get('l', '')
+            if ev.get('k') in LINK_KINDS and link:
+                last[link] = max(last.get(link, 0), ev.get('t', 0))
+                text = str(ev.get('x', ''))
+                if ' port ' in text:
+                    port_seen[link] = text.split(' port ', 1)[1].split(' ', 1)[0].rstrip(':')
+        pingpong = self.pingpong_counts(events)
+        rows = []
+        for call in sorted(set(sums) | set(peers) | set(pingpong)):
+            total = sums.get(call) or dict.fromkeys(NEIGHBOUR_KINDS + ('echo',), 0)
+            port_id = peers.get(call)
+            if port_id is None:
+                try:
+                    port_id = int(port_seen.get(call, ''))
+                except ValueError:
+                    port_id = None
+            rows.append([call, self._port_name(port_id), total['l_try'], failed.get(call, 0), total['l_up'],
+                         total['l_down'], total['l_flap'], total['echo'], pingpong.get(call, 0), None,
+                         last.get(call) or None, peak.get(call, 0)])
+        return rows
 
     def kpis(self, start, end):
         if self._engine() is None:
