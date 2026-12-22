@@ -8,6 +8,8 @@ Neu:
   zustande. Ein Frame, das PoPT selbst schon wiederholt hat und das zurückkommt, sendet es nicht noch einmal.
   Verbindungen, die von einem solchen Node kommen („via MD1NOD*,MD1NOD*“), beantwortet PoPT wie bisher über beide
   Einträge.
+- Datenbank-Nachtlauf: Mit MySQL sichert und prüft der Nachtlauf die Datenbank jetzt auch (gleiche Schalter wie bei
+  SQLite, Ablage im Sicherungsordner). Bei SQLite wird die WAL-Datei einmal je Nacht nach den anderen Arbeiten geleert.
 - Security: Warnung bei fremder Nutzung eigener Calls meldet eigene ausgehende Verbindungen (mit 300 s Nachlauf) und die SSID-Umsetzung der Nodes nicht mehr; neue Einrichtungs-Hinweise 'keine eigenen Calls bekannt' und 'bekanntes Gerät seit 90 Tagen nicht gesehen' (PRIO 61).
 - DAMA-Diagnose (Netz › DAMA-Diagnose): Knopf „Port-Einstellungen …“ öffnet die Einstellungen direkt auf dem
   gewählten Port, Reiter „EAX.25 / DAMA“. Ohne DAMA-Port sagt das Fenster, wo man DAMA einschaltet. In der MH-Liste
