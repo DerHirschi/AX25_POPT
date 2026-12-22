@@ -1121,7 +1121,12 @@ BODY of OPT 42 `OCTL` (after unescaping):
 
 - `GAPS` lists missing indexes (C.2 index space) as ranges, at most 40 ranges per frame (160 byte). More gaps: the
   40 lowest ranges; the rest follows in the next round. `HAVE` = 2 and `K` = 0 means complete.
-- Directed: TAG as in B.3 with the same pair key; the tag covers `FROM > TO | OPT | TYPE | OID | COUNTER | FIELDS`.
+- Directed: TAG with the same pair key as B.3, own label (a signed `OCTL` is never a valid OPT 40 tag and back):
+
+      TAG = HMAC-SHA256(K, "PRP-UI-OBJ|v1|" + FROM + ">" + TO + "|" + OPT (1) + TYPE (1) + OID (8) + COUNTER (4)
+                           + FIELDS)[0:6]
+
+  FROM, TO as in B.3. A broadcast `OCTL` (to `PRPDAT`) has COUNTER 0 and no TAG.
   One counter space per pair and direction for OPT 40 and 42 (C.3.1). `PIECE` frames are not signed; BLHASH and
   HASH in the signed `ANN` bind every block (C.8).
 - Over digipeaters as in B.4 point 2: only the copy after the last digi.
