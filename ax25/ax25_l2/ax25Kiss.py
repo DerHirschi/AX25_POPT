@@ -214,12 +214,15 @@ class Kiss:
 
     @staticmethod
     def _build_tnc_cmds(cmd_list: list):
+        """ The CR flag gives the one CR of a command (spec foreign_protocols_kiss.md K7). The default command
+            TNC_KISS_CMD already ends in CR and is stored that way in configs: it got a second CR
+            (1B 40 4B 0D 0D, spec check S3); a CR on an empty line sends a line on air in terminal mode. """
         res = bytearray()
         for cmd, cr in cmd_list:
-            if cr:
-                res += (cmd + b'\r')
-            else:
-                res += cmd
+            cmd = bytes(cmd)
+            if cr and not cmd.endswith(b'\r'):
+                cmd += b'\r'
+            res += cmd
         return res
 
     ######################################################################
