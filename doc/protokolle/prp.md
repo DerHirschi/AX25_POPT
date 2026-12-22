@@ -1245,7 +1245,8 @@ same time; a round never sends a piece twice.
    4 objects and 256 pieces each, until `obj_idle_s`); when the `ANN` comes (it is repeated before every round,
    C.5 point 7) the held pieces are taken as if they had just arrived, checked against that `ANN`. Nothing is
    stored or counted before. Broadcast: the receiver's round follows the pieces (a piece of the next round makes
-   it the current round), so its `GAPS` name the round the sender asks for.
+   it the current round), so its `GAPS` name the round the sender asks for; at most up to the round of the last
+   `QRY` heard + 1 or the round the last `ANN` opened (pieces are unsigned: forged ones cannot push the round away).
 4. When a block (or the BLIST) is complete: check it (C.8). Checked blocks are final; a failed block is dropped
    and its pieces are gaps again.
 5. On `QRY` for the current or the next round (C.9) and after a round when FLAGS bit 0 was seen (broadcast: any
@@ -1275,6 +1276,8 @@ same time; a round never sends a piece twice.
   A block is checked against all combinations of its candidates, at most 8 (3 indexes with 2 candidates);
   the matching combination wins, the others are dropped. More candidates than that: block dropped, requested again.
 - Candidates and unchecked pieces never count as present (C.7 point 2, C.10).
+- Broadcast `GAPS` are unsigned: a third station can report gaps for invented receivers; this costs at most
+  `bc_resend_max` pieces and 3 rounds without pieces (C.5 point 5, C.9).
 - Broadcast: BLHASH comes from an unsigned `ANN`; trust is the allow list (C.9). A broadcast object stays
   "unverified" (C.9) even when all blocks match.
 
