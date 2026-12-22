@@ -129,7 +129,25 @@ def get_hub(core, create=True):
             except TypeError:
                 return None
             hub.start()
+            _notice_keys_unreadable(core)
         return hub
+
+
+def _notice_keys_unreadable(core):
+    """ gap audit L7: an unreadable key file switches signed UI datagrams off (ui_sig). Tell the sysop on the
+    monitor once per hub (the log line alone reached nobody); the PRP-UI settings show it too. Never raises. """
+    try:
+        if get_store().usable:
+            return
+        api = getattr(core, 'api', None)
+        if api is None or not hasattr(api, 'sysmsg_to_gui'):
+            return
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        api.sysmsg_to_gui(get_strTab('prp_ui_keys_unreadable', POPT_CFG.get_guiCFG_language()).format(FILE_NAME))
+    except Exception as ex:     # a notice must never stop the hub; logged throttled
+        log_throttled(logger, logging.WARNING, ('prp_ui_keys_notice', type(ex).__name__),
+                      f"PRP-UI: notice of the unreadable key file failed ({type(ex).__name__})")
 
 
 def stop_hub(core):

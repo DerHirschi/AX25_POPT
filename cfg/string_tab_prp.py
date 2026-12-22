@@ -2466,6 +2466,30 @@ STR_TABLE_PRP.update({
                          'Ficheiro de chaves não gravável ({}).', 'File delle chiavi non scrivibile ({}).',
                          'Файл ключей недоступен для записи ({}).', 'Файл ключів недоступний для запису ({}).',
                          'Archivo de claves no escribible ({}).'),
+    # gap audit L7: unreadable key file -> signed UI datagrams off (settings hint + monitor)
+    'prp_ui_keys_unreadable': (
+        'PRP-UI: Schlüsseldatei {} nicht lesbar. Signierte UI-Datagramme sind aus, bis die Datei repariert '
+        'oder entfernt ist (dann alle Schlüssel neu eintragen).',
+        'PRP-UI: key file {} not readable. Signed UI datagrams are off until the file is fixed or removed '
+        '(then enter all keys again).',
+        'PRP-UI: sleutelbestand {} niet leesbaar. Ondertekende UI-datagrammen staan uit tot het bestand '
+        'hersteld of verwijderd is (voer dan alle sleutels opnieuw in).',
+        'PRP-UI : fichier de clés {} illisible. Les datagrammes UI signés sont coupés jusqu\'à ce que le '
+        'fichier soit réparé ou supprimé (puis saisis à nouveau toutes les clés).',
+        'PRP-UI: soubor klíčů {} nelze přečíst. Podepsané UI datagramy jsou vypnuté, dokud soubor neopravíš '
+        'nebo neodstraníš (pak znovu zadej všechny klíče).',
+        'PRP-UI: nie można odczytać pliku kluczy {}. Podpisane datagramy UI są wyłączone, dopóki plik nie '
+        'zostanie naprawiony lub usunięty (wtedy wpisz ponownie wszystkie klucze).',
+        'PRP-UI: ficheiro de chaves {} ilegível. Os datagramas UI assinados estão desligados até o ficheiro '
+        'ser reparado ou removido (depois introduz de novo todas as chaves).',
+        'PRP-UI: file delle chiavi {} non leggibile. I datagrammi UI firmati sono spenti finché il file non '
+        'viene riparato o rimosso (poi inserisci di nuovo tutte le chiavi).',
+        'PRP-UI: файл ключей {} не читается. Подписанные UI-датаграммы выключены, пока файл не исправлен '
+        'или не удалён (затем введите все ключи заново).',
+        'PRP-UI: файл ключів {} не читається. Підписані UI-датаграми вимкнені, доки файл не виправлено '
+        'або не видалено (потім введіть усі ключі знову).',
+        'PRP-UI: archivo de claves {} no legible. Los datagramas UI firmados están apagados hasta que el '
+        'archivo se repare o se elimine (luego introduce de nuevo todas las claves).'),
     'prp_ui_saved': ('Schlüssel für {} gespeichert. An der Gegenstation denselben Schlüssel eintragen.',
                      'Key for {} saved. Enter the same key at the other station.',
                      'Sleutel voor {} opgeslagen. Voer dezelfde sleutel in op het andere station.',

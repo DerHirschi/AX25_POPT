@@ -11,7 +11,7 @@ from tkinter import ttk
 
 from fnc.ax25_fnc import validate_ax25Call
 from prp.prp_ui.burst import MODES, DEFAULT_MODE
-from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call
+from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call, FILE_NAME
 
 MODE_KEYS = tuple(MODES)                     # passive, normal, aggressive
 
@@ -87,10 +87,14 @@ class PRPUISection(ttk.LabelFrame):
     def refresh(self):
         self.tree.delete(*self.tree.get_children())
         try:
-            pairs = self._store().pairs()
+            store = self._store()
+            pairs = store.pairs()
+            usable = store.usable
         except Exception as ex:
             self._say(self._get('prp_ui_err_store').format(type(ex).__name__), error=True)
             return
+        if not usable:      # gap audit L7: unreadable key file, signed UI datagrams are off
+            self._say(self._get('prp_ui_keys_unreadable').format(FILE_NAME), error=True)
         for a, b in pairs:
             self.tree.insert('', 'end', values=(a, b))
 
