@@ -17,7 +17,7 @@ gates), CMD entries are refused there. Fail closed (SECURITY>CLI-12 M1): without
 (Planner._remote_brake, DEV-Scheduler 62f4f652) or without a call T is refused; S/R of a CMD entry are refused
 here before the planner does (S1). Without the SYS login 'exception: ...' in H/I shows the type name only (S3). Rows and texts come from the pl_ texts
 of DEV-Scheduler (schedule/plan_view.py, the Tk-free model of the planner window; gui/ is never imported:
-gui/__init__.py loads matplotlib with TkAgg). Lines stay within 79 columns, 7-bit marks only.
+gui/__init__.py loads matplotlib with TkAgg). Lines stay within 79 columns; the marks of plan_view become 7-bit, other text passes as it is.
 """
 import logging
 import re
@@ -194,8 +194,9 @@ class CliCmdSched(CliModulBase):
         if callable(fnc):
             try:
                 return fnc(e, self._cliMain.cli_lang) or ''
-            except Exception:
-                pass
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, ('sched_rule_text', type(ex).__name__),
+                              f'{self._logTag}SCHED rule text: {type(ex).__name__}')
         return e.get('rule_text') or ''
 
     def _now(self, planner) -> float:
@@ -380,11 +381,13 @@ class CliCmdSched(CliModulBase):
             question = m.trigger_question(e, self._getTabStr_CLI).split('\n')
             return self._out([' ' + q for q in question if q.strip()] + [' # ' + self._t('cli_sched_confirm', word)])
         if not self._call() or not self._has_brake(planner):    # fail closed (M1)
-            logger.warning(f'{self._logTag}SCHED T {eid} by {self._call() or "?"}: refused, no send brake')
+            log_throttled(logger, logging.WARNING, ('sched_no_brake', self._call(), eid),
+                          f'{self._logTag}SCHED T {eid} by {self._call() or "?"}: refused, no send brake')
             return self._msg('cli_sched_no_brake')
         ok, reason, retry = planner.check_remote_trigger(eid, self._by())
         if not ok:
-            logger.info(f'{self._logTag}SCHED T {eid} by {self._call()}: refused {reason}')
+            log_throttled(logger, logging.INFO, ('sched_t_refused', self._call(), eid),
+                          f'{self._logTag}SCHED T {eid} by {self._call()}: refused {reason}')
             return self._refused(reason, retry)
         ok, reason = planner.trigger_now(eid, by=self._by())
         logger.info(f'{self._logTag}SCHED T {eid} by {self._to_call_str}: {ok} {reason}')

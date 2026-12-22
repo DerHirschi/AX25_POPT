@@ -13,6 +13,10 @@ Neu:
     In der BBS bleibt S das Senden einer Mail.
 - MH filtert jetzt wie bei TNN: MH MD2* zeigt nur Calls, die so anfangen, MH MD2ABC genau diesen Call.
   MH ... + zeigt die lange Liste (wie LMH). Die Zahlen für Port und Anzahl gelten wie bisher.
+- Kennung {PoPT-...}: neues Flag C. PoPT kündigt damit an, dass es //COMP von dieser Station annimmt (nicht,
+  wenn die Station in der User-DB auf comp_peer „aus“ steht oder COMP von außen global aus ist). Nie in der
+  BBS-SID, nie vom MCast-Server. Die Kennung eines PoPT-Converse-Hosts ({PoPT-Conv-...}) wird jetzt richtig
+  gelesen; er gilt als Converse und bekommt keine automatischen //N, //QTH, //SI mehr.
 - AX.25-Verbindung, ACHTUNG, Funkverhalten geändert (TX-Bestätigung 'ptt'): Liegt das eigene Frame wegen eines
   Dauerträgers beim TNC fest, hält PoPT T1 je Verbindung jetzt höchstens 300 s lang, seit die Gegenstation zuletzt
   zu hören war. Danach läuft T1 wieder normal und N2 zählt. Bei Dauerträger und stummer Gegenstation gibt die
