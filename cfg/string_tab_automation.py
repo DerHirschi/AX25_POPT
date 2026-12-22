@@ -748,4 +748,18 @@ STR_TABLE_AUTOMATION = {
         'GPIO є лише в Linux (наприклад, Raspberry Pi). Тут налаштовано пінів: {n}; функції GPIO залишаються вимкненими.',
         'GPIO solo existe en Linux (p. ej. Raspberry Pi). Aquí hay {n} pin(es) configurados; las funciones GPIO siguen apagadas.',
     ),
+    # bug hunt R42: a rule could not send because its port is down (monitor + notify, throttled per rule)
+    'auto_port_down_msg': (
+        'Regel {rule}: nicht gesendet, Port {ports} down. Sie sendet erst beim nächsten Auslösen wieder.',
+        'Rule {rule}: not sent, port {ports} down. It sends again only at its next trigger.',
+        'Regel {rule}: niet verzonden, poort {ports} down. Ze zendt pas weer bij de volgende activering.',
+        'Règle {rule} : non envoyé, port {ports} hors service. Elle n’émet de nouveau qu’au prochain déclenchement.',
+        'Pravidlo {rule}: neodesláno, port {ports} nefunguje. Znovu vysílá až při dalším spuštění.',
+        'Reguła {rule}: nie wysłano, port {ports} nie działa. Nada ponownie dopiero przy następnym wyzwoleniu.',
+        'Regra {rule}: não enviado, porta {ports} em baixo. Só volta a emitir no próximo disparo.',
+        'Regola {rule}: non inviato, porta {ports} non attiva. Trasmette di nuovo solo al prossimo attivarsi.',
+        'Правило {rule}: не отправлено, порт {ports} не работает. Снова передаёт только при следующем срабатывании.',
+        'Правило {rule}: не надіслано, порт {ports} не працює. Знову передає лише при наступному спрацюванні.',
+        'Regla {rule}: no enviado, puerto {ports} caído. Solo vuelve a emitir en el siguiente disparo.',
+    ),
 }

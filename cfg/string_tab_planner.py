@@ -116,6 +116,8 @@ _ROWS = (
     ('pl_rs_send_brake', 'Sendebremse', 'send brake', 'zendrem', "frein d'émission", 'brzda vysílání',
      'hamulec nadawania', 'travão de emissão', 'freno di trasmissione', 'тормоз передачи', 'гальмо передачі',
      'freno de emisión'),
+    ('pl_rs_not_sent', 'nicht gesendet', 'not sent', 'niet verzonden', 'non envoyé', 'neodesláno', 'nie wysłano',
+     'não enviado', 'non inviato', 'не отправлено', 'не надіслано', 'no enviado'),
     ('pl_rs_gate', 'gesperrt', 'blocked', 'geblokkeerd', 'bloqué', 'zablokováno', 'zablokowane', 'bloqueado',
      'bloccato', 'заблокировано', 'заблоковано', 'bloqueado'),
     ('pl_rs_exception', 'Programmfehler (siehe Log)', 'program error (see log)', 'programmafout (zie log)',

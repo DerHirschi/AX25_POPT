@@ -48,6 +48,7 @@ _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 SET_ALARMS = ('pms', 'aprs', 'sysop')
 # day of the last 'time' event per rule: a restart inside the 2 min of catch-up does not run it twice
 TIME_STATE_FILE = os.path.join('automation', 'time_done.json')
+PORT_DOWN_MSG_EVERY = 900.0     # s: 'not sent, port down' at most this often per rule
 BRAKE_STATE_FILE = os.path.join('automation', 'send_brake.json')     # sends of the last hour(s)
 
 
@@ -85,6 +86,8 @@ class AutomationManager:
         self._dx_queue = deque(maxlen=DX_QUEUE_MAX)      # DX mode events from any thread (X-G3)
         self._dx_source = None          # the DxMode the listener is on
         self._pulses = {}               # (rule id, pin): time to switch off
+        self._port_down_said = {}       # rule id: time of the last 'not sent, port down' message
+        self.port_down_msgs = 0         # how many were given (tests, statistics)
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
         self._follow.on_error = self._gpio_error     # L11: once per pin and error, to the user
@@ -460,6 +463,35 @@ class AutomationManager:
                       LOG_TAG + f"rule {rule['id']!r}: {text}", throttle=self._throttle)
         return False
 
+    def _port_down_msg(self, rule, ports):
+        """ a radio action of the rule sent nothing because its port is down: tell the sysop (monitor and
+        notify), at most once per PORT_DOWN_MSG_EVERY per rule. No sending later (decision Koordination 22.12.):
+        the rule sends again at its next trigger. """
+        rid = rule.get('id', '?')
+        now = self._clock()
+        last = self._port_down_said.get(rid)
+        if last is not None and now - last < PORT_DOWN_MSG_EVERY:
+            return
+        self._port_down_said[rid] = now
+        try:
+            from cfg.popt_config import POPT_CFG
+            from fnc.str_fnc import get_strTab
+            text = get_strTab('auto_port_down_msg', POPT_CFG.get_guiCFG_language()).format(
+                rule=str(rule.get('name') or rid)[:40], ports=', '.join(map(str, sorted(ports))))
+        except Exception as ex:
+            logger.error(LOG_TAG + f"port down text: {ex!r}")
+            text = f"Rule {rid}: not sent, port {', '.join(map(str, sorted(ports)))} down."
+        self.port_down_msgs += 1
+        api = getattr(self._get_ph(), 'api', None)
+        if hasattr(api, 'sysmsg_to_gui'):
+            try:
+                api.sysmsg_to_gui(text)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, 'automation_sysmsg', LOG_TAG + f"monitor message: {ex!r}",
+                              throttle=self._throttle)
+        from core import notify
+        notify.publish('port_down', text, key=f'rule:{rid}')
+
     def _ports_down(self, port_ids) -> set:
         """ ports whose device is not running (being restarted, cable out): a UI frame there is dropped
         (core_api send_UI_status 'device_down'). A port handler without the port list: nothing is down. """
@@ -501,6 +533,7 @@ class AutomationManager:
         if self._dx_quiet([conf.get('port_id', 0)]):
             return self._skip(rule, f"beacon {want}: DX mode on port {conf.get('port_id', 0)}")
         if self._ports_down([conf.get('port_id', 0)]):
+            self._port_down_msg(rule, [conf.get('port_id', 0)])
             return self._skip(rule, f"beacon {want}: port {conf.get('port_id', 0)} is down")
         from schedule.tasks.BeaconTask import BeaconTask
         BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
@@ -529,6 +562,7 @@ class AutomationManager:
         if down:
             conf['be_ports'] = [p for p in conf['be_ports'] if p not in down]
             if not conf['be_ports']:
+                self._port_down_msg(rule, down)
                 return self._skip(rule, f"APRS beacon {call}: port(s) {', '.join(map(str, sorted(down)))} down")
         from schedule.tasks.APRSbeaconTask import APRSbeaconTask
         APRSbeaconTask(self._get_ph(), conf).send_it()
