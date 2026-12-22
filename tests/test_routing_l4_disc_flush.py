@@ -143,6 +143,17 @@ class TestDisconnectAfterBufferedText(unittest.TestCase):
             s.cron()
         self.assertIn('NET/ROM L4 MD1NOD>MD2BBS: circuit refused data, 3 bytes dropped', cm.output[0])
 
+    def test_late_input_while_waiting_does_not_reach_the_cli(self):
+        """After FQ the BBS has let go (bbs_connection None): late input gets no CLI answer."""
+        eng, s = _session(real_prp=False)
+        s.circuit.numtx = 99
+        s.tx_buf_rawData.buffer_write(b'FQ\r')
+        s.circuit.state = 2
+        s.conn_disco()
+        s.cli.cli_exec.reset_mock()
+        s.receive_netrom_data(b'*** done\r')
+        s.cli.cli_exec.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

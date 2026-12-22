@@ -471,6 +471,8 @@ class NetRomL4Session:
             self.LINK_rx_buff.buffer_write(bytes(data))
             if self.downlink:
                 return
+        if getattr(self, '_disc_flush_until', None) is not None:
+            return      # disconnect requested, last text still going out: no CLI answer to late input
         self.exec_cli(bytes(data))
 
     def exec_cli(self, inp=b''):
