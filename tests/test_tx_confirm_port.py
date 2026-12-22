@@ -12,6 +12,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 from ax25.ax25_ports import ax25Port as port_mod
 from ax25.ax25_ports.ax25Port_KISS import KissTCP
 from tests.test_kiss_params_live_r41 import FakeTnc, HOST, port_cfg
+from tests.log_assert import assert_no_logs
 from tests.test_tx_confirm import I0, I1, RR, UI, LINES
 
 INSTANCE = 'dw1'
@@ -137,7 +138,7 @@ class TestTxConfirmPort(unittest.TestCase):
         self.write(port, fr(I0, OldConn()))
         for line in ('PTT 0 = 1', LINES[I0], 'PTT 0 = 0'):
             self.manager.log(line)
-        with self.assertNoLogs(level='WARNING') if hasattr(self, 'assertNoLogs') else _nothing():
+        with assert_no_logs(self, 'PoPT', level='WARNING'):
             port._txc_deliver()
         self.assertEqual(port._txc_map, {})
 
@@ -223,14 +224,6 @@ class TestTxConfirmPort(unittest.TestCase):
         self.addCleanup(port.close_device)
         self.assertIsNone(port._txc)
         self.assertEqual(self.manager.listeners, [])
-
-
-class _nothing:
-    def __enter__(self):
-        return self
-
-    def __exit__(self, *_a):
-        return False
 
 
 if __name__ == '__main__':
