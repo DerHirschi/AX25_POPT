@@ -2110,6 +2110,10 @@ Fixes:
 - Routing, NODES mit Filter: Wie im TNN-Handbuch filtert ein Name auch ohne „*“ oder „?“, wenn eine Laufzeit davor
   steht („N 100 DB0ABC“) oder ein Doppelpunkt ihn auf Rufzeichen oder Alias begrenzt („N :DB0ABC“, „N ABC:“).
   Bisher kam dann die ganze Liste bzw. „No entry for“. „N <Name>“ allein zeigt weiter die Wege zu diesem Knoten.
+- Converse-Host-Link nach einem schnellen Neustart von PoPT: TNN nahm den neuen Connect als Reset der alten
+  Verbindung, der alte Host-Link lief dort weiter und TNN beantwortete das HOST nicht. PoPT wartete 60 s und rief
+  erst nach weiteren 2,5 min wieder an; so lange sah man bei TNN noch die alten Nutzer. Jetzt trennt PoPT sofort,
+  wenn vor der HOST-Antwort schon Protokollzeilen kommen, und ruft nach 5 s neu an.
 - Converse, Umlaute gegen TNN: Schreibt ein TNN-Nutzer in UTF-8, sahen PoPT-Nutzer bisher Zeichensalat; schrieb
   ein PoPT-Nutzer mit UTF-8-Terminal auf einer Station mit CP437/Latin-1, kamen bei TNN Fragezeichen an. Jetzt
   liest PoPT eine Eingabezeile, die gültiges UTF-8 ist, als UTF-8, und zeigt UTF-8 aus einem Host-Link jedem

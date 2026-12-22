@@ -16,6 +16,11 @@ LINK_ENCODING = 'ISO-8859-1'
 COMMANDS = ('away', 'cmsg', 'dest', 'host', 'invi', 'link', 'mode', 'oper',
             'ping', 'pong', 'rout', 'topi', 'uadd', 'udat', 'umsg', 'user')
 
+# An outgoing link that gets protocol lines but no answer to our HOST: the partner still holds the
+# link of before our restart (TNN takes our SABM as a reset of its old L2 session, the old host
+# session goes on). Dropped at once, so the partner sees the old link end; dialed again soon.
+STALE_REASON = 'stale host session'
+
 NAME_LEN  = 15      # TNN NAMESIZE-1: names are cut to this length
 FROM_LEN  = 64      # CMSG/UMSG sender
 TEXT_LEN  = 255     # away and personal text

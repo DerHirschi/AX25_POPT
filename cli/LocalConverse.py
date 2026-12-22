@@ -20,7 +20,7 @@ from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
     MAX_HOST_LINKS, converse_local_entry
 from converse.permlinks import PermLinks, LOOP_REASON
-from converse.hostproto import PREFIX as _HOST_PREFIX
+from converse.hostproto import PREFIX as _HOST_PREFIX, STALE_REASON
 from core.shutdown_steps import ShutdownStep
 
 # Settings of converse_cfg that go into the engine limits
@@ -645,6 +645,8 @@ class LocalConverse:
                 self._permlinks.down(p, reason or 'link failure')
             else:
                 self._permlinks.failed(p, reason or 'no link')
+                if reason == STALE_REASON:
+                    self._permlinks.retry_soon(p)
             replaced = reason == 'link reorg' and p in self._tcp_pending.values()
             if reason != LOOP_REASON and not p.held and not replaced:
                 # (a link replaced by a new TCP link of the partner: no fallback way)

@@ -475,6 +475,10 @@ class ConverseHost:
         if link.state == ST_UNKNOWN:
             if cmd == 'host':
                 self._h_host(link, hp.Args(rest))
+            elif link.outgoing and cmd is not None:
+                logger.info(f"Converse: host link {link.name or link.link_id}: '{cmd}' before the answer "
+                            f"to our HOST, the partner still holds the old link - dropped, dialing again")
+                self._link_drop(link, hp.STALE_REASON)
             return
         if cmd == 'host':
             return

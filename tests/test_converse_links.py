@@ -389,6 +389,35 @@ class TestTransport(unittest.TestCase):
         self.tick(2)
         self.assertEqual(len(self.A.dialed), 2)
 
+    def test_stale_host_session_of_partner_is_dropped_and_redialed_soon(self):
+        """ R42 interop TEST03: after a quick restart TNN takes our SABM as a reset of its old L2
+        session; 'convers' and our HOST land in the old host session, TNN sends CMSG/USER there
+        but never answers HOST. Before: 60 s timeout, then 150 s to the next try. """
+        stale = SimpleNamespace(incoming=[], lc=SimpleNamespace(accept_host_link=lambda conn: True))
+        self.peers['MD2NOD'] = stale
+        for _ in range(3):
+            self.tick()                                     # dial, convers, HOST (no answer)
+        out = self.A.lc._permlinks.get('md2nod').handle
+        self.assertTrue(out.frames[1].startswith(b'/\xff\x80HOST md1nod '))
+        stale.incoming[0].send_data(b'/\xff\x80CMSG md9abc 0 still here\r')
+        with self.assertLogs('', 'INFO') as logs:
+            self.wire.pump()
+        self.assertIn('the partner still holds the old link', '\n'.join(logs.output))
+        p = self.A.lc._permlinks.get('md2nod')
+        self.assertEqual((p.state, p.reason), ('idle', 'stale host session'))
+        self.assertEqual(out.l3_state_id, 0)                # the partner sees the old link end
+        self.tick(4)
+        self.assertEqual(len(self.A.dialed), 1)
+        self.tick(2)
+        self.assertEqual(len(self.A.dialed), 2)             # 5 s, not 150 s
+        # a second stale answer: back on the normal retry clock
+        for _ in range(2):
+            self.tick()
+        stale.incoming[1].send_data(b'/\xff\x80USER md9abc xx0xx 0 -1 0\r')
+        self.wire.pump()
+        self.tick(10)
+        self.assertEqual(len(self.A.dialed), 2)
+
     def test_engine_drop_disconnects_with_reason(self):
         self.connect()
         out = self.A.lc._permlinks.get('md2nod').handle
