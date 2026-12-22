@@ -2030,6 +2030,10 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Ohne GUI: PoPT.py --set-password CALL --for sysweb --role admin|operator|viewer setzt jetzt Rolle und eigenes
+  Passwort für System-Web. Das geht denselben Weg wie das Rechte-Fenster der User-DB (Hash, Audit-Zeile).
+  --for sys wurde aus Optionen und Hilfe genommen: Es schlug immer fehl, solange PRP- und SYS-Passwort ein
+  Feld sind (N50); bis dahin gilt --for prp.
 - macOS: is_windows() hielt macOS für Windows ('darwin' enthält 'win'). Dadurch fehlte headless SIGHUP, und
   PoPT versuchte, den Windows-Konsolen-Handler zu setzen. Das Start-Log nennt jetzt das richtige System.
 - exe: Die fertige exe arbeitet jetzt immer in ihrem eigenen Ordner, egal von wo sie gestartet wird (vorher

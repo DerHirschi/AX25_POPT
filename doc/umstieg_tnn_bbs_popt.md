@@ -66,7 +66,7 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
 2. Ohne Bildschirm läuft PoPT mit `--nogui`. Die Ersteinrichtung geht auch ohne GUI:
    ```
    python3 PoPT.py --setup --call MD1NOD --name ... --locator ... --qth ... --lang de
-   python3 PoPT.py --set-password MD1NOD --for sys --password-stdin
+   python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # SYS login: one field with PRP until N50
    ```
 3. Grundaufbau der neuen Instanz: **eine** Instanz mit mehreren eigenen Stationen:
    - MD1NOD als Node (Routing),

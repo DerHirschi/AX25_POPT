@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO not in sys.path:
@@ -230,7 +231,9 @@ class TestUnits(unittest.TestCase):
         self.assertTrue(has_console_tool(args))
         args = parse_args(['--set-password', 'MD2XYZ', '--for', 'telnet'])
         self.assertEqual((args.set_password, args.pw_for), ('MD2XYZ', 'telnet'))
-        self.assertEqual(parse_args(['--set-password', 'MD2XYZ', '--for', 'sys']).pw_for, 'sys')
+        # A5: 'sys' always failed (N50 not there) but stood in --help; it is offered again with N50
+        with self.assertRaises(SystemExit), mock.patch('sys.stderr', io.StringIO()):
+            parse_args(['--set-password', 'MD2XYZ', '--for', 'sys'])
 
 
 if __name__ == '__main__':

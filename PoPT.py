@@ -44,8 +44,11 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--dry-run', action='store_true', help="import: only show what would change")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
-    tools.add_argument('--for', dest='pw_for', choices=('prp', 'sys', 'telnet'), default='prp',
-                       help="--set-password: PRP-Admin login (default), SYS login of the CLI or Telnet port login")
+    tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'sysweb'), default='prp',
+                       help="--set-password: PRP-Admin login (default), Telnet port login or System-Web login "
+                            "(with --role)")
+    tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
+                       help="--set-password --for sysweb: System-Web role of CALL (default: the role it has)")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
@@ -92,7 +95,8 @@ def run_console_tools(args):
         return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
     if args.set_password:
         from core.console_access import run_set_password
-        return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin)
+        return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin,
+                                role=args.pw_role)
     if args.add_port is not None:
         from core.console_port import run_add_port
         return run_add_port(POPT_CFG, args.add_port)

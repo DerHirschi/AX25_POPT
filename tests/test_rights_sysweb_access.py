@@ -137,7 +137,9 @@ class OnlyLocalTest(unittest.TestCase):
                             if pattern.search(line) and not line.lstrip().startswith('def '):
                                 found.append(os.path.relpath(path, root))
         self.assertTrue(found)
-        self.assertEqual(sorted(set(found)), ['gui/UserDB/guiUserDB_sysweb.py'])
+        # A5 (KOORDINATION>CORE-28): the headless console tool 'PoPT.py --set-password CALL --for sysweb' is local
+        # too - it runs on the machine itself and only while PoPT is stopped (instance lock), never over a link
+        self.assertEqual(sorted(set(found)), ['core/console_access.py', 'gui/UserDB/guiUserDB_sysweb.py'])
 
 
 class FrameTest(unittest.TestCase):

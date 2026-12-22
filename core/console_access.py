@@ -2,8 +2,12 @@
 Access passwords without GUI (Headless S0c).
 
     python3 PoPT.py --set-password MD2XYZ --for prp       # PRP-Admin login of station MD2XYZ
-    python3 PoPT.py --set-password MD2XYZ --for sys       # SYS login (BayCom) of the CLI, after N50
     python3 PoPT.py --set-password MD2XYZ --for telnet    # Telnet port login (access mode 'password')
+    python3 PoPT.py --set-password MD2XYZ --for sysweb --role admin   # System-Web login and role (A5)
+
+--for sysweb goes the way of the user DB window (UserDB/rights_manager.set_gui_access, b31ce965): role
+(admin/operator/viewer) and own password as hash, audit line 'web_sys'. Without --role the role the call has
+keeps; a call without a role needs --role.
 
 The password is read from the terminal without echo (getpass), twice. With
 --password-stdin it is read from the first line of stdin (scripts, no echo, not in
@@ -16,7 +20,8 @@ set_auth_password() (plain text in the UserDB, like the GUI today).
 
 Today the PRP password is also the SYS password of the CLI (one field, auth_password).
 N50 separates them (DEV-PRP with N43 f): SYS then goes through
-rights_manager.set_sys_login_password(). Until it exists, --for sys refuses with a hint.
+rights_manager.set_sys_login_password(). Until it exists, 'sys' is not offered on the command line
+(A5: it always failed but stood in --help); set_password() still refuses it with a hint.
 
 Runs instead of the start and exits; stop PoPT first (a running PoPT writes its own
 UserDB back). No Tk dependency, stdlib only (Python >= 3.8).
@@ -37,7 +42,18 @@ EXIT_ERROR = 2
 TARGET_PRP    = 'prp'
 TARGET_SYS    = 'sys'
 TARGET_TELNET = 'telnet'
-TARGETS       = (TARGET_PRP, TARGET_SYS, TARGET_TELNET)
+TARGET_SYSWEB = 'sysweb'
+TARGETS       = (TARGET_PRP, TARGET_SYS, TARGET_TELNET, TARGET_SYSWEB)
+CLI_TARGETS   = (TARGET_PRP, TARGET_TELNET, TARGET_SYSWEB)     # --for: 'sys' only once N50 exists (A5)
+SYSWEB_ROLES  = ('admin', 'operator', 'viewer')             # = UserDB/rights_manager.GUI_ROLES (test)
+
+# error keys of rights_manager.set_gui_access -> console text (English, like the other console messages)
+SYSWEB_ERRORS = {
+    'gui_err_role':   'unknown role',
+    'gui_err_call':   'call not in the user DB',
+    'gui_pw_short':   'System-Web password needs at least 10 characters',
+    'gui_pw_call':    'the password must not contain the call',
+}
 SYS_SETTER    = 'set_sys_login_password'    # DEV-PRP N50: (call_str, password) -> '' or error text
 
 PRP_MIN_LEN   = 8           # the PRP login can be attacked offline over the air: long passwords
@@ -87,8 +103,8 @@ def _rights_manager(user_db):
     return PRPRightsManager(types.SimpleNamespace(userDB=user_db))
 
 
-def set_password(call: str, target: str, password: str, user_db=None) -> str:
-    """ Stores the password for call. '' = ok, else an error text """
+def set_password(call: str, target: str, password: str, user_db=None, role=None) -> str:
+    """ Stores the password for call. '' = ok, else an error text. role: only for 'sysweb' """
     call = _clean_call(call)
     if not validate_ax25Call(call):
         return f"invalid call '{call}'"
@@ -99,8 +115,10 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
         user_db = USER_DB
     if getattr(user_db, '_save_blocked', False):
         return 'the user DB could not be read at start, it is not overwritten (see log)'
-    rights = _rights_manager(user_db)
     base_call = call.split('-')[0]
+    if target == TARGET_SYSWEB:
+        return _set_sysweb(user_db, base_call, password, role)
+    rights = _rights_manager(user_db)
     if target == TARGET_SYS:
         setter = getattr(rights, SYS_SETTER, None)
         if setter is None:
@@ -124,6 +142,31 @@ def set_password(call: str, target: str, password: str, user_db=None) -> str:
     return error
 
 
+def _set_sysweb(user_db, base_call, password, role) -> str:
+    """ A5: role and own System-Web password through the function of the user DB window (hash, audit) """
+    from UserDB import rights_manager
+    if role is None:
+        have = rights_manager.get_gui_access(base_call, user_db=user_db) or {}
+        role = have.get('role') or ''
+        if not role:
+            return f"{base_call} has no System-Web role: give --role ({'/'.join(SYSWEB_ROLES)})"
+    if role not in SYSWEB_ROLES:
+        return f"unknown role '{role}' ({'/'.join(SYSWEB_ROLES)})"
+    error = check_password(TARGET_SYSWEB, password)
+    if error:
+        return error
+    error = check_writable(os.path.dirname(CFG_user_db_json) or '.')
+    if error:
+        return error
+    watch = FileWatch([CFG_user_db_json])
+    error = rights_manager.set_gui_access(base_call, role, password, user_db=user_db)
+    if error:
+        return f'sysweb: {SYSWEB_ERRORS.get(error, error)}'
+    if watch.not_written():
+        return f'{CFG_user_db_json} not written (see log)'
+    return ''
+
+
 def _store(rights, target, base_call, password, setter) -> str:
     if target == TARGET_TELNET:
         from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_PASSWORD
@@ -137,13 +180,16 @@ def _store(rights, target, base_call, password, setter) -> str:
     return ''
 
 
-def run_set_password(call: str, target: str, from_stdin=False, out=print, **read_kw) -> int:
+def run_set_password(call: str, target: str, from_stdin=False, out=print, role=None, **read_kw) -> int:
     target = str(target or TARGET_PRP).lower()
+    if role is not None and target != TARGET_SYSWEB:
+        out("--role only goes with --for sysweb")
+        return EXIT_ERROR
     password = read_password(from_stdin=from_stdin, out=out, **read_kw)
     if password is None:
         out("Password not set")
         return EXIT_ERROR
-    error = set_password(call, target, password)
+    error = set_password(call, target, password, role=role)
     if error:
         out(f"Password not set: {error}")
         logger.error(f"Console-Access: {target} password for {_clean_call(call)} not set: {error}")
