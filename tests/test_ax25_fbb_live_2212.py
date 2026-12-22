@@ -20,7 +20,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order)
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection, ax25_L3_StateTab, ax25RTT
-from test_ax25_l2_two_station_sim import Clock, SimConn
+from tests.test_ax25_l2_two_station_sim import Clock, SimConn
 
 TICK = 0.05
 ME, PEER = 'MD1AAA', 'MD1BBB'
