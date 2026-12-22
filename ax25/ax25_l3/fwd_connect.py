@@ -17,9 +17,18 @@ a mail, a foreign station's text): the link took a call it never connected to. N
    Destination typed as a call (it has a digit): the call of the answer must be the same, SSID exact (-0 = none);
    another call is foreign text in the window and only logged at DEBUG. Destination typed as an alias: the call of
    the answer is its resolution and is taken.
-2. 'reconnected to X' counts only when X is an earlier hop of this link (hop stack, the start call at the bottom):
-   the link goes back to that hop.
-3. Lines that are plainly monitor output ('fm X to Y ctl ...', a time stamp, 'X>Y') are never looked at.
+2. 'reconnected to X' counts only when X is the hop directly below the current one (hop stack, the start call at
+   the bottom), its call SSID exact (an answer with the alias only: the alias of that hop). The link goes back to
+   the STORED hop (call, alias), never to the call of the answer line (Security MUSS AX25-36). A call we went back
+   to this way is unproven (conn.call_by_reconnect): no SYS auto login, the line may be foreign text.
+3. Lines that are plainly monitor output ('fm X to Y ctl ...', a time stamp, 'X>Y') are never looked at, nor the
+   lines after such a head in the same frame (its payload; a head as the last line of a frame: also the first line
+   of the next one, Security SOLL 3).
+4. A line counts only from a real line start: each link keeps its own line buffer (rx_lines, at most
+   RX_LINE_MAX bytes; longer, or data that did not pass here (file transfer, PRP, BBS forward: rx_gap), and the
+   line in work is no line start any more, Security SOLL 2). CR, CR LF and LF end a line (NIT 7).
+5. A connect script's exact destination (expect_onward_connect with a call) is not replaced by an alias of the
+   command line sent after it (Security SOLL 5).
 Formats from the node manuals and own captures, no foreign source code. Protocol code, no Tk.
 """
 import re
@@ -28,6 +37,11 @@ FWD_CONNECT_WINDOW_S = 180.0
 CONNECT_WORDS = frozenset(('c', 'co', 'conn', 'connect'))
 _SKIP_WORDS = frozenset(('via', 'v'))
 _TX_TAIL_MAX = 256
+RX_LINE_MAX = 512
+# words that are no alias in a connect line ('c ok', 'co hi': chat, Security NIT 6)
+_NO_ALIAS = frozenset(('OK', 'HI', 'NO', 'YES', 'JA', 'NEIN', 'THX', 'TNX', 'BYE', 'HELLO', 'HALLO', 'DANKE', 'MAL',
+                       'DA', 'DU', 'ICH', 'YOU', 'ME', 'UP', 'IT', 'IS', 'TO', 'AT', 'ON', 'IN', 'SO', 'GN', 'GM',
+                       'GA', 'GE', 'CU', 'CUL', 'AGN', 'QRT', 'QRV', 'QRX', 'BIS', 'GLEICH', 'SPAETER', 'LATER'))
 
 _NODE = rb'[A-Za-z0-9#_\-]{1,9}(?::[A-Za-z0-9#_\-]{1,9})?\}'
 _ANSWER = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)(?P<again>re)?connected\s+to\s+(?P<dest>\S+)', re.I)
@@ -66,7 +80,10 @@ def is_end_answer(line: bytes) -> bool:
 
 def command_target(line: bytes):
     """ destination of a connect command line ('C MD1ABC', 'connect 2 MD1ABC via MD2DIG'), else None """
-    words = line.decode('ASCII', 'ignore').upper().split()
+    try:
+        words = bytes(line).decode('ASCII').upper().split()
+    except UnicodeDecodeError:
+        return None                     # not a typed command (Security NIT 8: b'\xc3C MD1ABC' counted)
     if len(words) < 2 or words[0].lower() not in CONNECT_WORDS:
         return None
     rest = words[1:]
@@ -93,12 +110,22 @@ def _is_destination(word: str) -> bool:
     alias, sep, call = word.upper().rpartition(':')
     if sep:
         return bool(_ALIAS.match(alias) or alias.isalnum()) and is_call(call)
-    return is_call(call) or bool(_ALIAS.match(call))
+    return is_call(call) or _is_alias(call)
+
+
+def _is_alias(word: str) -> bool:
+    """ a node alias (BOX, DB0XYZ's 'HAM'): 2 to 6 characters with a letter, not a chat word (Security NIT 6) """
+    return bool(_ALIAS.match(word)) and any(ch.isalpha() for ch in word) and word not in _NO_ALIAS
 
 
 def _norm(call: str) -> str:
     call = (call or '').upper()
     return call[:-2] if call.endswith('-0') else call
+
+
+def norm_call(call: str) -> str:
+    """ upper case, an SSID -0 dropped (Security SOLL 4) """
+    return _norm(str(call or ''))
 
 
 def target_matches(target: str, call: str, alias: str) -> bool:
@@ -122,23 +149,74 @@ class FwdConnect:
 
     def __init__(self):
         self.tx_tail = b''
-        self.expect = None          # dict(target, until)
+        self.tx_broken = False      # the tail is cut (longer than _TX_TAIL_MAX): its line is no command
+        self.expect = None          # dict(target, until, explicit)
         self.hops = []              # [(call, alias, call_by_alias)], the start call at the bottom
+        self.rx_buf = b''           # the line in work (no CR yet)
+        self.rx_broken = False      # ... does not start at a line start (too long, data passed by: rx_gap)
+        self.rx_mon_carry = False   # the last line of the last frame was a monitor head: skip the next line
 
     def note_tx(self, data: bytes, now: float):
         """ text our side sends over the link: a connect command line sets the expectation """
-        text = self.tx_tail + bytes(data).replace(b'\n', b'\r')
+        text = self.tx_tail + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
         lines = text.split(b'\r')
-        self.tx_tail = lines.pop()[-_TX_TAIL_MAX:]
-        for line in lines:
+        tail = lines.pop()
+        first_broken = self.tx_broken
+        if len(lines):
+            self.tx_broken = False
+        if len(tail) > _TX_TAIL_MAX:
+            tail, self.tx_broken = b'', True        # NIT 8: a cut tail must not look like a line start
+        self.tx_tail = tail
+        for i, line in enumerate(lines):
+            if i == 0 and first_broken:
+                continue
             target = command_target(line)
             if target:
                 self.expect_target(target, now)
 
-    def expect_target(self, target: str, now: float):
+    def expect_target(self, target: str, now: float, explicit=False):
         """ an onward connect to target is on its way (a connect command, or a node command of a connect script
-            that has no 'C' in it, e.g. a bare alias) """
-        self.expect = dict(target=str(target).upper(), until=now + FWD_CONNECT_WINDOW_S)
+            that has no 'C' in it, e.g. a bare alias; explicit: told by the program, expect_onward_connect).
+            SOLL 5: an explicit call stays when the command line sent after it names an alias """
+        target = str(target).upper()
+        old = self.expecting(now)
+        if old is not None and old.get('explicit') and not explicit and is_call(old['target'].rpartition(':')[2]) \
+                and by_alias(target):
+            old['until'] = now + FWD_CONNECT_WINDOW_S
+            return
+        self.expect = dict(target=target, until=now + FWD_CONNECT_WINDOW_S, explicit=bool(explicit))
+
+    def rx_lines(self, data: bytes) -> list:
+        """ the complete lines this data ends, each only if it starts at a real line start and is no monitor
+            output or monitor payload (Security SOLL 2, 3; NIT 7) """
+        text = self.rx_buf + bytes(data).replace(b'\r\n', b'\r').replace(b'\n', b'\r')
+        parts = text.split(b'\r')
+        tail = parts.pop()
+        lines, skip = [], self.rx_mon_carry
+        for i, line in enumerate(parts):
+            if i == 0 and self.rx_broken:
+                continue
+            if is_monitor_line(line):
+                skip = True
+                continue
+            if skip:
+                if i == 0 and self.rx_mon_carry:
+                    skip = False                # the payload line of a head at the end of the last frame
+                continue
+            lines.append(line)
+        if parts:
+            self.rx_broken = False
+            self.rx_mon_carry = is_monitor_line(parts[-1])
+        if len(tail) > RX_LINE_MAX:
+            tail, self.rx_broken = b'', True
+        self.rx_buf = tail
+        return lines
+
+    def rx_gap(self):
+        """ link data went past the detection (file transfer, PRP, BBS forward): the line in work is no line start """
+        self.rx_buf = b''
+        self.rx_broken = True
+        self.rx_mon_carry = False
 
     def expecting(self, now: float):
         if self.expect is not None and now > self.expect['until']:
@@ -146,14 +224,21 @@ class FwdConnect:
         return self.expect
 
     def back_to(self, call: str, alias: str):
-        """ 'reconnected to': the earlier hop (call, alias, call_by_alias) and the stack back to it, else None """
-        for i in range(len(self.hops) - 1, -1, -1):
-            h_call, h_alias = self.hops[i][:2]
-            if _norm(h_call) == _norm(call) or (alias and h_alias and h_alias.upper() == alias.upper()):
-                hop = self.hops[i]
-                del self.hops[i:]
-                return hop
-        return None
+        """ 'reconnected to': the hop directly below (call, alias, call_by_alias), taken off the stack, else None.
+            Security MUSS AX25-36: only that hop, its call SSID exact; an alias of the answer must be its alias too;
+            an answer with the alias only (no call) must name its alias. The caller takes the STORED hop. """
+        if not self.hops:
+            return None
+        h_call, h_alias = self.hops[-1][:2]
+        h_alias = (h_alias or '').upper()
+        alias = (alias or '').upper()
+        if is_call(call):
+            ok = _norm(h_call) == _norm(call) and (not alias or not h_alias or alias == h_alias)
+        else:
+            ok = bool(h_alias) and (call or '').upper() == h_alias and not alias
+        if not ok:
+            return None
+        return self.hops.pop()
 
 
 def fwd_state(conn) -> FwdConnect:

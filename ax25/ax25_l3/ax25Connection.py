@@ -13,7 +13,7 @@ from datetime import datetime
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
-from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, parse_answer, target_matches
+from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, norm_call, parse_answer, target_matches
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
@@ -229,6 +229,9 @@ class AX25Conn:
         # the remote call was taken from a node's answer to an alias we typed (fwd_connect): unproven for CLI rights
         # and the user DB type (Security NIT to 7dd85bd2, R43, evaluated by the CLI)
         self.call_by_alias = False
+        # ... went back to an earlier hop on a node's 'reconnected to' line (fwd_connect): unproven too, never SYS
+        # auto login (Security MUSS AX25-36); call_unproven is either
+        self.call_by_reconnect = False
         """ IO Buffer AX25 Packet Handling """
         self.tx_buf_ctl   = []     # Buffer for CTL (S) Frame to send on next Cycle
         self.tx_buf_2send = []     # Buffer for Sending. Will be processed in ax25PortHandler
@@ -1240,16 +1243,19 @@ class AX25Conn:
                 return
         """ BBS/PMS-FWD """
         if self._bbsFwd_rx(data):
+            self._fwd_rx_gap()
             return
         """ FT """
         self._ft_check_incoming_ft(data)
         if self._ft_handle_rx(data):
             self.rx_buf_last_data = bytearray()
+            self._fwd_rx_gap()
             return
         """ Remote Monitor """
         data = self._prp_rx(data)
         if not data:
             self.rx_buf_last_data = data
+            self._fwd_rx_gap()
             return
         self._send_gui_QSO_rx(data)
         """ Station ( RE/DISC/Connect ) Sting Detection """
@@ -1576,7 +1582,8 @@ class AX25Conn:
         if self.pipe:
             return
         self._init_cli()
-        if hasattr(self.user_db_ent, 'sys_pw_autologin'):
+        if hasattr(self.user_db_ent, 'sys_pw_autologin') and not self.call_unproven:
+            # never for a call a node's line gave (fwd_connect: alias answer, 'reconnected to'; Security MUSS 36)
             if self.user_db_ent.sys_pw_autologin :
                 self.cli.change_cli_state(state=6)
                 return
@@ -3001,7 +3008,19 @@ class AX25Conn:
             next 'connected to' line counts (fwd_connect, KOORDINATION>AX25-34). C/CONNECT lines are noted by
             send_data itself. """
         if not self.is_incoming_conn and target:
-            fwd_state(self).expect_target(target, time.time())
+            fwd_state(self).expect_target(target, time.time(), explicit=True)
+
+    @property
+    def call_unproven(self) -> bool:
+        """ the remote call is a node's word only (fwd_connect): taken from the answer to a typed alias, or from a
+            'reconnected to' line. CLI rights, user DB type and SYS auto login treat it as unproven (DEV-CLI) """
+        return getattr(self, 'call_by_alias', False) is True or getattr(self, 'call_by_reconnect', False) is True
+
+    def _fwd_rx_gap(self):
+        """ link data that did not pass _set_dest_call_fm_data_inp (file transfer, PRP, BBS forward): the line in
+            work of the onward connect detection is no line start any more (Security SOLL 2) """
+        if not self.is_incoming_conn:
+            fwd_state(self).rx_gap()
 
     def _set_dest_call_fm_data_inp(self, raw_data: b''):
         # Only on a connection WE built: a node reports the next hop with this line. On an incoming
@@ -3009,17 +3028,15 @@ class AX25Conn:
         # user DB entry and the SYS auto login of any other call (finding R17b).
         if self.is_incoming_conn:
             return False
-        # a line split over two frames: only the unfinished tail of the last frame. Its complete lines were
-        # looked at with that frame; taken again they gave a second logbook line, sound and live path (R34)
-        last = bytes(self.rx_buf_last_data or b'')
-        data = last[last.rfind(b'\r') + 1:] + bytes(raw_data)
-        if b'\r' not in data:
-            return False
-        data = data.split(b'\r')[:-1]
-        # KOORDINATION>AX25-34: only an expected onward connect (our connect command before it) and a reconnect to
-        # an earlier hop; TNN and TheNet/BPQ formats (fwd_connect)
+        # the link's own line buffer (fwd_connect.rx_lines): a line split over frames is looked at once (R34), only
+        # from a real line start, no monitor output or its payload (Security SOLL 2, 3)
         now = time.time()
         fwd = fwd_state(self)
+        data = fwd.rx_lines(raw_data)
+        if not data:
+            return False
+        # KOORDINATION>AX25-34: only an expected onward connect (our connect command before it) and a reconnect to
+        # the hop below; TNN and TheNet/BPQ formats (fwd_connect)
         answers = [parse_answer(line) for line in data]
         uid = getattr(self, 'uid', '')
         for line, answer in zip(data, answers):
@@ -3033,9 +3050,11 @@ class AX25Conn:
             if again:
                 hop = fwd.back_to(call, alias)
                 if hop is None:
-                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} is no earlier hop of this link")
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} is not the hop below on this link")
                     continue
+                call, alias = hop[0], hop[1] or alias   # MUSS AX25-36: the stored hop, never the answer's call
                 unproven = bool(hop[2]) if len(hop) > 2 else False
+                reconnect = True
             else:
                 expect = fwd.expecting(now)
                 if expect is None:
@@ -3046,15 +3065,20 @@ class AX25Conn:
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, not the destination {expect['target']}")
                     continue
                 unproven = by_alias(expect['target'])
-                fwd.hops.append((str(self.to_call_str), str(getattr(self, '_to_call_alias', '') or ''),
+                reconnect = False
+                fwd.hops.append((norm_call(self.to_call_str), str(getattr(self, '_to_call_alias', '') or ''),
                                  getattr(self, 'call_by_alias', False) is True))
                 fwd.expect = None
+            call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
             self.to_call_str = call
             self._to_call_alias = alias
             self.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
+            self.call_by_reconnect = reconnect
             if unproven:
                 logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
                             f"and the user DB type")
+            elif reconnect:
+                logger.info(f"Conn {uid}: back to {call} on the node's 'reconnected to', unproven (no SYS auto login)")
             self.tx_byte_count  = 0
             self.rx_byte_count  = 0
             self.rx_buf_rawData = bytearray()
