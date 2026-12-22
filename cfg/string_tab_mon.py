@@ -715,6 +715,11 @@ _DE_EN = {
     'bxm_empty': ('Noch keine Liste. Verbinde zu einer Box und gib dort L, LM oder LB ein.',
                   'No list yet. Connect to a box and enter L, LM or LB there.'),
     'bxm_count': ('{} Einträge', '{} entries'),
+    # L18 (GUI-115): MH window, connection history without database (with dropped ones: stat_db_conn_hist_cut)
+    'mh_hist_no_db': ('Verbindungsverlauf ohne Datenbank: Es bleiben höchstens {limit} Einträge, ältere werden '
+                      'verworfen.',
+                      'Connection history without database: at most {limit} entries are kept, older ones are '
+                      'dropped.'),
     'bxm_unstored': ('Liste wird nicht gespeichert: {} Boxen mit gespeicherten Mails. Alte Mails löschen.',
                      'List not stored: {} boxes with stored mails. Delete old mails.'),
     'bxm_none_yet': ('Von {} noch keine Liste. Gib im QSO-Fenster L, LM oder LB ein; die Liste erscheint hier.',
@@ -1506,6 +1511,16 @@ _TR_MON = {
                      'Aún no hay lista de {}. Escribe L, LM o LB en la ventana QSO; la lista aparece aquí.'),
     'bxm_count': ('{} items', '{} entrées', 'Položek: {}', 'Pozycji: {}', '{} entradas', '{} voci',
                   'Записей: {}', 'Записів: {}', '{} entradas'),
+    'mh_hist_no_db': (
+        'Verbindingshistorie zonder database: hoogstens {limit} items blijven, oudere worden verwijderd.',
+        'Historique sans base de données : au plus {limit} entrées sont gardées, les plus anciennes sont supprimées.',
+        'Historie spojení bez databáze: zůstane nejvýše {limit} záznamů, starší se zahodí.',
+        'Historia połączeń bez bazy danych: zostaje najwyżej {limit} wpisów, starsze są odrzucane.',
+        'Histórico sem base de dados: ficam no máximo {limit} entradas, as mais antigas são descartadas.',
+        'Cronologia senza database: restano al massimo {limit} voci, le più vecchie vengono scartate.',
+        'История соединений без базы данных: хранится не более {limit} записей, старые отбрасываются.',
+        'Історія з’єднань без бази даних: зберігається не більше {limit} записів, старіші відкидаються.',
+        'Historial sin base de datos: se guardan como máximo {limit} entradas, las más antiguas se descartan.'),
     'bxm_unstored': (
         'Lijst wordt niet opgeslagen: {} boxen met opgeslagen mails. Verwijder oude mails.',
         'Liste non enregistrée : {} boîtes avec des mails enregistrés. Supprimez d’anciens mails.',

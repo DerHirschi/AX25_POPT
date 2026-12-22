@@ -11,7 +11,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import delete_tree
 from fnc.str_fnc import conv_time_DE_str
 from gui.MapView.tkMapView_override import SafeTkinterMapView
-from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, \
+from gui.gui_classes.conn_hist_model import ConnHistFeed, MH_MAX_ROWS, mh_row, mh_filter, store_hint, \
     image_key
 from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
@@ -280,6 +280,10 @@ class MHWin(PoPTToplevel):
         co_tree_f  = ttk.Frame(co_frame)
         co_lable_f.pack(fill='x')
         co_tree_f.pack( fill='both', expand=True)
+        # L18 (GUI-115): history without database - a line above the table, only while it holds
+        self._co_tree_f = co_tree_f
+        self._hist_hint = ttk.Label(co_frame, foreground='#c62828', wraplength=900, justify='left')
+        self._hist_hint_text = ''
         ###
         f1 = ttk.Frame(co_lable_f)
         f2 = ttk.Frame(co_lable_f)
@@ -733,6 +737,18 @@ class MHWin(PoPTToplevel):
                 self._conn_his_rows.add(values, image, tags)
         if rebuild or rows:
             self._update_conn_hist_label(len(self._conn_his_rows))
+        self._show_hist_hint()
+
+    def _show_hist_hint(self):
+        text = store_hint(self.get_mh(), self._getTabStr)
+        if text == self._hist_hint_text:
+            return
+        self._hist_hint_text = text
+        if text:
+            self._hist_hint.configure(text=text)
+            self._hist_hint.pack(fill='x', padx=10, pady=(0, 2), before=self._co_tree_f)
+        else:
+            self._hist_hint.pack_forget()
 
     def _sort_conn_his(self, flag: str):
         # Thanks Grok-AI
