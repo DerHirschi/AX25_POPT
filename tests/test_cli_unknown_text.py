@@ -23,7 +23,7 @@ class TestUnknownText(unittest.TestCase):
         p = patch.object(type(self.c), 'load_fm_file', lambda _self, name: self.files.get(name, ''))
         p.start()
         self.addCleanup(p.stop)
-        self.default = self.c._getTabStr_CLI('cmd_not_known')
+        self.default = self.c._getTabStr_CLI('cli_invalid_cmd')     # NODE: like TNN (TNN B C10)
 
     def test_without_file_the_popt_line(self):
         self.assertIn(self.default, run(self.c, self.sent, b'XYZZY'))
@@ -41,7 +41,7 @@ class TestUnknownText(unittest.TestCase):
         self.files['MD1NODE.utx'] = 'Kenne ich nicht.'
         out = run(self.c, self.sent, b'M')
         self.assertIn('MH', out)
-        self.assertIn(self.default, out)
+        self.assertIn(self.c._getTabStr_CLI('cmd_not_known'), out)   # the list keeps its PoPT head
 
     def test_variables_of_the_c_text(self):
         self.files['MD1NODE.utx'] = 'Unbekannt, $destCall.'

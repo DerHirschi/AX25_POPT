@@ -164,14 +164,16 @@ class DefaultCLI(object):
     # Commands of DefaultCLI itself (registry, cli/cli_help/registry.py)
     CMDS_SESSION = (
         CliCmd('QUIT',    1, '_cmd_q',                 short='Quit', area='general', str_vars=True),
-        CliCmd('BYE',     1, '_cmd_q',                 short='Bye', area='general', str_vars=True),
+        # TNN B C12: BYE from 3 letters - a lone B (typo of BE...) no longer disconnects at once
+        CliCmd('BYE',     3, '_cmd_q',                 short='Bye', area='general', str_vars=True),
         CliCmd('ECHO',    1, '_cmd_echo',              short='Echo', area='general', log_args='none',
                deny=('BOX', 'MCAST')),
         CliCmd('CONNECT', 1, '_cmd_connect',           short='Connect', area='node', subs=('VIA',),
                deny=('BOX', 'MCAST')),
         CliCmd('C!',      2, '_cmd_connect_exclusive', short='Connect Exclusive (No MH-Path-Lookup)', area='node',
                deny=('BOX', 'MCAST')),
-        CliCmd('CONV',    3, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',),
+        # TNN B C7: CONV from 4 letters - CON is CONNECT like TNN
+        CliCmd('CONV',    4, '_cmd_conv',              short='Converse', area='node', deny=('MCAST',),
                subs=('O', 'C', 'H', 'R', 'S')),
         # TNN sends 'convers' on a converse host link (DEV-Converse V2b): hidden, only from CONVE on
         CliCmd('CONVERS', 5, '_cmd_conv',              short='Converse (TNN host link)', area='conv',
@@ -819,6 +821,8 @@ class DefaultCLI(object):
             text gets the C-text variables; the typed word is never echoed. """
         text = (self.load_fm_file(self._stat_cfg_index_call + '.utx') or '').strip('\r\n')
         if not text.strip():
+            if self.cli_name == 'NODE':         # TNN B C10: the node answers like TNN
+                return f"\r # {self._getTabStr_CLI('cli_invalid_cmd')}\r"
             return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
         text = replace_StringVARS(text, port=self._own_port, port_handler=self._port_handler,
                                   connection=self._connection, user_db=self._user_db)

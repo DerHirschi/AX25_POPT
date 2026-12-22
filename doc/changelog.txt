@@ -119,6 +119,9 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI wie TNN: CON ist CONNECT (CONV ab 4 Buchstaben). BYE gilt erst ab BY, ein einzelnes B trennt nicht mehr
+  (häufiger Tippfehler bei BE...). Der Node antwortet auf einen unbekannten Befehl mit „Ungültiger Befehl.
+  Versuche HELP.“ wie TNN; eine eigene Datei <Call>.utx geht weiter vor.
 - CLI DXMODE AUTO ON/OFF (Sysop): schaltet den Autostart des DX-Modus bei einem DX-Alarm ein oder aus.
   DXMODE AUTO dx,new,... wählt die Alarmgründe, DXMODE zeigt den Stand mit an. Braucht den Kern ab B8.
 - CLI wie TNN: Mehrere Leerzeichen oder ein Tab zwischen den Wörtern zählen als ein Trenner (C  MD3XYZ ging
