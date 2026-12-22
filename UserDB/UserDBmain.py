@@ -1487,10 +1487,6 @@ class UserDB:
         if busy:
             self.save_data()
 
-    @property
-    def save_pending(self) -> bool:
-        return self._soon_pending
-
     def save_data(self):
         # print('Save Client DB')
         logger.info('User-DB: Save User-DB')

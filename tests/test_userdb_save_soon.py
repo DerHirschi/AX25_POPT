@@ -45,7 +45,7 @@ class SaveSoonTest(TmpDataDirMixin, unittest.TestCase):
                 self.db.save_data_soon()
             self.assertTrue(_wait(lambda: save.call_count >= 1 and not self.db._soon_running))
         self.assertEqual(1, save.call_count)
-        self.assertFalse(self.db.save_pending)
+        self.assertFalse(self.db._soon_pending)
 
     def test_change_is_on_disk_within_a_second(self):
         self.db.save_soon_delay = 5            # clamped to SAVE_SOON_MAX
@@ -64,7 +64,7 @@ class SaveSoonTest(TmpDataDirMixin, unittest.TestCase):
         self.db.flush_soon()                   # end of PoPT / atexit
         with open('data/UserDB.json') as f:
             self.assertEqual('Ende', json.load(f)['MD2ABC']['Name'])
-        self.assertFalse(self.db.save_pending)
+        self.assertFalse(self.db._soon_pending)
 
     def test_save_error_is_logged_and_worker_ends(self):
         self.db.get_entry('MD3ABC', add_new=True)
