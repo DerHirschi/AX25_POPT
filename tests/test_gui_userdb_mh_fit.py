@@ -1,0 +1,169 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""KOORDINATION>USERDB-26: user DB overview, user DB window and MH window fit 1280x720 and 1536x810 in all eleven
+GUI languages, normal and 10 % wider fonts, with long values; no form scroll bar in the window (only lists,
+tables, text). Real windows on a stand-in main window; the map is real, no tiles are loaded (cache stand-in).
+Calls and values invented (MD<n>xxx)."""
+import time
+import tkinter as tk
+import tkinter.font as tkfont
+import unittest
+from datetime import datetime, timedelta
+from tkinter import ttk
+from types import SimpleNamespace
+from unittest import mock
+
+from cfg.constant import LANG_IND
+from cfg.popt_config import POPT_CFG
+from cfg_tmpdir import TmpDataDirMixin
+import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+
+FACTORS = (1.0, 1.1)
+LANGS = range(len(LANG_IND))
+
+
+class Cheap:
+    """ stand-in of the main window parts these windows only call: any attribute is a callable, falsy """
+
+    def __init__(self, **kw):
+        self.__dict__.update(kw)
+
+    def __getattr__(self, name):
+        if name.startswith('__'):
+            raise AttributeError(name)
+        return Cheap()
+
+    def __call__(self, *_a, **_k):
+        return None
+
+    def __bool__(self):
+        return False
+
+
+def root_win(root, udb, mh):
+    ais = Cheap(get_symbol_fm_node_tab=lambda c: '')
+    aprs = Cheap(get_symbol_fm_node_tab=lambda c: '', aprs_wx_msg_pac={}, get_ais_obj=lambda c: None,
+                 tracer_traces_get=lambda: {}, be_tracer_alarm_hist={})
+    ph = Cheap(get_userDB=lambda: udb, get_MH=mh, get_aprs_ais=lambda: aprs,
+               port_manager=Cheap(ax25_ports={0: Cheap(), 1: Cheap()}))
+    icons = Cheap(get_aprs_icon_tab_16=lambda: {}, get_aprs_icon_tab_24=lambda: {}, get_conn_typ_icon_16=lambda: {})
+    return Cheap(main_win=root, style=ttk.Style(root), style_name='default', guiIcon=icons,
+                 setting_dx_alarm=tk.BooleanVar(root), setting_auto_tracer=tk.BooleanVar(root),
+                 get_tracer=lambda: False, get_AIS_mainGUI=lambda: ais, get_PH_mainGUI=lambda: ph,
+                 get_MapView_cache=lambda: None, get_conn=lambda: None, toplevel_manager=Cheap())
+
+
+def fill_userdb(db, n=60):
+    for i in range(n):
+        e = db.get_entry('MD%dA%sX' % (i % 10, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i % 26]), add_new=True)
+        e.Name = 'Maximilian-Alexander %d' % i
+        e.QTH = 'Langer Ortsname an der Musterstraße %d' % i
+        e.LOC = 'JO40AB'
+        e.Land = 'DL'
+        e.TYP = ('NODE', 'BBS', 'SYSOP', 'DIGI')[i % 4]
+        e.Distance = 123.4
+        e.PRmail = 'MD1ABC@MD1BBS.#XX.YYY.DEU.EU'
+        e.Info = 'Eine lange Notiz ' * 20
+
+
+def make_mh(n=60):
+    from ax25.ax25_util import ax25Statistics
+    from ax25.ax25_util.ax25Statistics import MyHeard
+    mh = ax25Statistics.MH(SimpleNamespace(api=SimpleNamespace(set_dxAlarm=lambda: None)))
+    now = datetime.now()
+    mh._MH_db = {}
+    for i in range(n):
+        e = MyHeard()
+        e.own_call, e.port_id, e.port = 'MD%dB%sY' % (i % 10, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i % 26]), i % 2, str(i % 2)
+        e.first_seen, e.last_seen = now - timedelta(days=1), now - timedelta(minutes=i)
+        e.route, e.all_routes, e.to_calls = ['MD9DIG', 'MD8DIG'], [['MD9DIG', 'MD8DIG']], {}
+        e.locator, e.distance, e.pac_n = 'JO40AB', 321, i
+        mh._MH_db.setdefault(i % 2, {})[e.own_call] = e
+    mh._own_bases = (time.monotonic() + 3600, frozenset({'MD1OWN'}))
+    return mh
+
+
+class _NoTiles:
+    def get(self, *_a, **_k):
+        return None
+
+
+class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.addCleanup(self.root.destroy)
+        from gui.MapView import tkMapView_override as mv
+        patcher = mock.patch.object(mv, 'shared_cache', lambda: _NoTiles())
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        from UserDB.UserDBmain import UserDB
+        self.udb = UserDB()
+        fill_userdb(self.udb)
+        self.rw = root_win(self.root, self.udb, make_mh())
+
+    @staticmethod
+    def _close(win):
+        try:
+            win._map_widget.destroy()
+        except (tk.TclError, AttributeError):
+            pass                        # no map in this window or already gone
+        try:
+            tk.Toplevel.destroy(win)
+        except tk.TclError:
+            pass                        # closed by the window itself
+
+    def _fit(self, name, make, known=''):
+        """ known: a widget path part whose rows are reported elsewhere and left out here """
+        from gui.gui_classes import guiCL_fit
+        sizes = {}
+        for font in guiCL_fit.NAMED_FONTS:
+            try:
+                sizes[font] = tkfont.Font(root=self.root, name=font, exists=True).cget('size')
+            except tk.TclError:
+                continue
+        bad = []
+        try:
+            for factor in FACTORS:
+                for font, size in sizes.items():
+                    tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
+                guiCL_fit.scale_fonts(self.root, factor)
+                for lang in LANGS:
+                    with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                        win = make()
+                        try:
+                            bad += [(factor, lang, guiCL_fit.fit_line(name, r)) for r in guiCL_fit.fit_report(win)]
+                            bad += [(factor, lang, name, 'scroll', r['where'], r['tab'])
+                                    for r in guiCL_fit.scroll_report(win) if r['scrolls']]
+                        finally:
+                            self._close(win)
+        finally:
+            for font, size in sizes.items():
+                tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
+        self.assertEqual([], [row for row in bad if not known or known not in ' '.join(map(str, row))])
+
+    def test_overview(self):
+        from gui.UserDB.guiUserDBoverview import UserDBtreeview
+        self._fit('userdb_overview', lambda: UserDBtreeview(self.rw))
+
+    def test_userdb_window(self):
+        from gui.UserDB.guiUserDB import UserDB
+
+        def make():
+            win = UserDB(self.rw)
+            win._select_entry_fm_key('MD1ABX')
+            return win
+        # KNOWN (reported to DEV-Koordination / DEV-Rechte 2026-12-22, file locked by B-0503): the rights tab puts
+        # every command in one row of check buttons in a horizontal scroll canvas, about 3 000 px wide in every
+        # language. Remove 'known' when the tab is rebuilt without the scroll row.
+        self._fit('userdb', make, known='.!gui_prp_rights.')
+
+    def test_mh_window(self):
+        from gui.guiMH.guiMH import MHWin
+        self._fit('mh', lambda: MHWin(self.rw))
+
+
+if __name__ == '__main__':
+    unittest.main()

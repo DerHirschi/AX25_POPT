@@ -219,8 +219,11 @@ class MHWin(PoPTToplevel):
         spin.pack(side='left', )
         self._bind_typed(spin, self._set_alarm_distance)
         if not POPT_CFG.get_guiCFG_locator():
-            # GUI-27/X10: without the own locator no distance is known, so the distance alarm never fires
-            ttk.Label(a_f4, text=self._getTabStr('dxa_no_locator'), foreground='#c05000').pack(side='left', padx=10)
+            # GUI-27/X10: without the own locator no distance is known, so the distance alarm never fires.
+            # A line of its own under the settings row: in French, Russian and Ukrainian the row was 50 px too
+            # wide at 1280x720 (KOORDINATION>USERDB-26)
+            ttk.Label(alarm_frame, text=self._getTabStr('dxa_no_locator'), foreground='#c05000').pack(
+                side='top', anchor='w', padx=30, after=alarm_f2)
 
         # ###################### Ports ############################
         lower_frame_ports = ttk.Frame(alarm_f3)
