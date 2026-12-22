@@ -47,6 +47,13 @@ class PipeSchemaTest(unittest.TestCase):
         from core.pipe_manager import BACKENDS as CORE_BACKENDS
         self.assertEqual(set(BACKENDS), set(CORE_BACKENDS))
 
+    def test_s9_rx_limit_and_local_call(self):
+        from cfg.schema import LOCAL_FIELDS
+        self.assertEqual(getNew_pipe_cfg()['pipe_parm_rx_max_kib'], 10240)
+        self.assertEqual(LIMITS['pipe_parm_rx_max_kib'], (1, 1048576))
+        self.assertLessEqual({'pipe_parm_own_call', 'pipe_parm_rx_max_kib', 'pipe_parm_pipe_tx',
+                              'pipe_parm_pipe_rx'}, LOCAL_FIELDS['pipe_cfgs'])
+
     def test_nothing_remote(self):
         for entry in S.SCHEMA:
             if entry['path'].startswith('pipe_cfgs.'):

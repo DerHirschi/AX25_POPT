@@ -652,6 +652,7 @@ def getNew_pipe_cfg():
         # File <> Pipe
         pipe_parm_pipe_tx           ='',
         pipe_parm_pipe_rx           ='',
+        pipe_parm_rx_max_kib        =10240,     # receive file at most 10 MiB, then the pipe is in error (S9)
         # Backend Param. pipe_be_address has no default on purpose: its meaning and default depend on the
         # backend (tcp server: loopback, SECURITY-57; serial: device/baud), the code gives it (CONFIG>PRP-8).
         # (pipe_be_c_address was never read: removed)

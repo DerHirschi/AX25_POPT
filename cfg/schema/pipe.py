@@ -39,8 +39,8 @@ def _num(key, group, label, help_, unit=''):
 
 ENTRIES = [
     _p('pipe_parm_own_call', 'pipe', ('Eigenes Rufzeichen', 'Own call'),
-       ('Rufzeichen mit SSID, unter dem die Pipe sendet und verbunden wird.',
-        'Call with SSID the pipe sends as and is connected to.'), 'call'),
+       ('Rufzeichen mit SSID, unter dem die Pipe sendet und verbunden wird. Bleibt bei einem Import lokal.',
+        'Call with SSID the pipe sends as and is connected to. Stays local on an import.'), 'call'),
     _p('pipe_parm_port', 'pipe', ('Port', 'Port'), ('-1 = alle Ports.', '-1 = all ports.'),
        'port_id', range=(-1, MAX_PORTS - 1)),
     _p('pipe_parm_Proto', 'pipe', ('Verbundene Pipe', 'Connected pipe'),
@@ -84,6 +84,11 @@ ENTRIES = [
     _p('pipe_parm_pipe_rx', 'pipe.backend', ('Empfangsdatei', 'Receive file'),
        ('Datei, in die die Pipe Empfangenes schreibt. Bleibt bei einem Import lokal.',
         'File the pipe writes what it receives to. Stays local on an import.'), 'path'),
+    _num('pipe_parm_rx_max_kib', 'pipe.backend', ('Empfangsdatei höchstens', 'Receive file at most'),
+         ('Ist die Datei so groß, nimmt die Pipe nichts mehr an und steht auf Fehler (verbunden: Verbindung wird '
+          'getrennt), bis das andere Programm sie geleert hat. Bleibt bei einem Import lokal.',
+          'At this size the pipe takes no more and is in error (connected: the link is disconnected) until the '
+          'other program has emptied the file. Stays local on an import.'), unit='KiB'),
     _num('pipe_parm_pipe_loop_timer', 'pipe.backend', ('Dateien prüfen alle', 'Check files every'),
          ('Abstand, in dem die Sendedatei geprüft wird.', 'Interval at which the send file is checked.'), unit='s'),
     _p('pipe_be_send_at_init', 'pipe.backend', ('Beim Start an die Gegenstelle', 'To the backend at start'),
