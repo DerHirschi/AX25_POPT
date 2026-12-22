@@ -340,7 +340,9 @@ class GuiUtilities:
     # ===================================
     # Keybindings - Helper
     def _any_key(self, event: tk.Event):
-        if event.keycode == 104:  # Numpad Enter
+        # Numpad Enter by its keysym (P10): keycode 104 is KP_Enter only on X11 - on Windows it is Numpad 8, which
+        # sent the line instead of typing an 8. Windows reports Numpad Enter as 'Return' (the Return binding).
+        if getattr(event, 'keysym', '') == 'KP_Enter':
             self._inp_txt.insert(tk.INSERT, '\n')
             self._root_cl.snd_text(event)
 
