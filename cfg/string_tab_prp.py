@@ -2099,6 +2099,13 @@ for _key, _all in _P3A.items():
 
 # Externe Programme (P-11, Tab "Externe Programme"): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ES
 _EXT = {
+    'prpa_stations_empty': (
+        'Keine PRP-fähige Station auf den Kanälen 1–{}.', 'No PRP-capable station on channels 1–{}.',
+        'Geen PRP-geschikt station op kanalen 1–{}.', 'Aucune station compatible PRP sur les canaux 1–{}.',
+        'Žádná stanice s PRP na kanálech 1–{}.', 'Brak stacji obsługującej PRP na kanałach 1–{}.',
+        'Nenhuma estação compatível com PRP nos canais 1–{}.', 'Nessuna stazione con PRP sui canali 1–{}.',
+        'Нет станций с PRP на каналах 1–{}.', 'Немає станцій з PRP на каналах 1–{}.',
+        'Ninguna estación compatible con PRP en los canales 1–{}.'),
     'prpa_tab_extproc': ('Programme', 'Programs', 'Programma\'s', 'Programmes', 'Programy', 'Programy',
                          'Programas', 'Programmi', 'Программы', 'Програми', 'Programas'),
     'prpa_ext_title': ('Externe Programme', 'External programs', 'Externe programma\'s', 'Programmes externes',
