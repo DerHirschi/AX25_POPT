@@ -2106,6 +2106,9 @@ _P3A.update({
                        'Abrir janela de administração', 'Apri finestra di amministrazione',
                        'Открыть окно администрирования', 'Відкрити вікно адміністрування',
                        'Abrir ventana de administración'),
+    # KOORDINATION>PRP-49: third inner tab of the PRP side page (admin window, CLI-ESC)
+    'prpa_ctl_tab_admin': ('Admin', 'Admin', 'Beheer', 'Admin', 'Správa', 'Administracja', 'Administração',
+                           'Amministrazione', 'Админ', 'Адмін', 'Administración'),
     'prpa_ctl_st_none': (
         'Keine PRP-Station auf diesem Kanal. Verbinde dich mit einer PoPT-Station.',
         'No PRP station on this channel. Connect to a PoPT station.',

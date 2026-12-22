@@ -6,7 +6,12 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_status_icons import StatusFrame, STATE_ICON_DEF_COLOR_DISABLED
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
+
+
+STATE_WRAP = 240        # px: beside the lights (~180 px) in the ~425 px side frame
+BTN_STYLE = 'PRPSide.TButton'
 
 
 class PRP_ControlFrame(ttk.Frame):
@@ -23,13 +28,18 @@ class PRP_ControlFrame(ttk.Frame):
         self._pending_cmd_since = None
         self._prp_cli_esc_var = tk.BooleanVar(self, value=True)
 
+        # KOORDINATION>PRP-49 (DEV-GUI 22.12.): the page of the side frame was 340-420 px high, ~150 px fit
+        # (fit rule: no scrolling, else inner tabs). Lights and state text in one row, the buttons in two
+        # inner tabs 'Connection' / 'Remote monitor'. frame_title: the side frame tab already says 'PRP'.
+        self._top = ttk.Frame(self)
+        self._top.pack(fill='x', anchor='w', padx=4, pady=(2, 0))
         self._init_status_frame()
         self._init_control_frame(frame_title)
         self.refresh(sync_vars=True)
 
     def _init_status_frame(self):
-        status_frame = ttk.Frame(self, height=10)
-        status_frame.pack(fill='x', anchor='w', padx=10)
+        status_frame = ttk.Frame(self._top, height=10)
+        status_frame.pack(side='left', anchor='nw', padx=(0, 6), pady=2)
         status_frm_cfg = {
             'horizontal': True,
             'icon_size': 10,
@@ -123,52 +133,52 @@ class PRP_ControlFrame(ttk.Frame):
         self._status_frame = StatusFrame(status_frame, status_frame_cfg=status_frm_cfg)
 
     def _init_control_frame(self, frame_title):
-        if frame_title:
-            control_root = ttk.LabelFrame(self, text=frame_title)
-        else:
-            control_root = ttk.Frame(self)
-        control_root.pack(padx=10, pady=10, anchor='w')
-
+        _ = frame_title             # kept for the callers; the side frame tab is titled 'PRP' already
         tr = self._getTabStr
-        # Zustand in Worten: die Leuchten allein sind nur Farbe
-        self._state_lbl = ttk.Label(control_root, text='', wraplength=330, justify='left')
-        self._state_lbl.grid(row=0, column=0, columnspan=2, sticky='w', padx=5, pady=(5, 8))
+        # state in words: the lights alone are only colour
+        self._state_lbl = ttk.Label(self._top, text='', wraplength=STATE_WRAP, justify='left')
+        self._state_lbl.pack(side='left', anchor='w', fill='x', expand=True)
 
-        def _row(row, label):
-            ttk.Label(control_root, text=label).grid(row=row, column=0, sticky='nw', padx=5, pady=4)
-            f = ttk.Frame(control_root)
-            f.grid(row=row, column=1, sticky='w', pady=2)
-            return f
+        # compact buttons: the classic theme pads every button ~25 px per side (4 buttons: 525 px in French)
+        ttk.Style(self).configure(BTN_STYLE, padding=(3, 1))
+        self._inner_nb = ttk.Notebook(self)
+        self._inner_nb.pack(fill='x', anchor='nw', padx=2, pady=(2, 0))
+        conn_f, mon_f, adm_f = (ttk.Frame(self._inner_nb, padding=2) for _ in range(3))
+        self._inner_nb.add(conn_f, text=tr('prpa_ctl_conn'))
+        self._inner_nb.add(mon_f, text=tr('prpa_ctl_mon'))
+        self._inner_nb.add(adm_f, text=tr('prpa_ctl_tab_admin'))
 
-        conn_f = _row(1, tr('prpa_ctl_conn'))
+        # one row per inner tab: two rows were already too high in the classic theme
         self._handshake_btn = ttk.Button(conn_f, text="Handshake", command=self._cmd_manual_handshake,
                                          state='disabled')
         self._login_btn = ttk.Button(conn_f, text=tr('prpa_ctl_login'), command=self._cmd_login, state='disabled')
         self._logout_btn = ttk.Button(conn_f, text=tr('prpa_ctl_logout'), command=self._cmd_logout,
                                       state='disabled')
         self._disco_btn = ttk.Button(conn_f, text=tr('prpa_ctl_disco'), command=self._cmd_disco, state='disabled')
-        self._handshake_btn.grid(row=0, column=0, padx=2, pady=2, sticky='ew')
-        self._login_btn.grid(row=0, column=1, padx=2, pady=2, sticky='ew')
-        self._logout_btn.grid(row=1, column=1, padx=2, pady=2, sticky='ew')
-        self._disco_btn.grid(row=1, column=0, padx=2, pady=2, sticky='ew')
+        # login and logout are never active together: one slot, the active one is shown (_sync_login_slot)
+        for col, btn in ((0, self._handshake_btn), (1, self._login_btn), (1, self._logout_btn), (2, self._disco_btn)):
+            btn.configure(width=0, style=BTN_STYLE)     # natural width: clam/default give each ~11 chars
+            btn.grid(row=0, column=col, padx=1, pady=1, sticky='ew')
+        self._logout_btn.grid_remove()
 
-        mon_f = _row(2, tr('prpa_ctl_mon'))
         self._start_btn = ttk.Button(mon_f, text=tr('prpa_ctl_mon_start'), command=self._cmd_start_rem_mon,
                                      state='disabled')
         self._stop_btn = ttk.Button(mon_f, text=tr('prpa_ctl_mon_stop'), command=self._cmd_stop_rem_mon,
                                     state='disabled')
         self._update_btn = ttk.Button(mon_f, text=tr('prpa_ctl_send_settings'),
                                       command=self._cmd_update_rem_states, state='disabled')
-        self._start_btn.grid(row=0, column=0, padx=2, pady=2, sticky='ew')
-        self._stop_btn.grid(row=0, column=1, padx=2, pady=2, sticky='ew')
-        self._update_btn.grid(row=1, column=0, columnspan=2, padx=2, pady=2, sticky='ew')
+        for col, btn in enumerate((self._start_btn, self._stop_btn, self._update_btn)):
+            btn.configure(width=0, style=BTN_STYLE)
+            btn.grid(row=0, column=col, padx=1, pady=1, sticky='ew')
 
-        ttk.Checkbutton(control_root, text=tr('prpa_ctl_cli_esc'),
-                        variable=self._prp_cli_esc_var).grid(row=3, column=0, columnspan=2, sticky='w',
-                                                             padx=5, pady=(8, 2))
-        self._admin_btn = ttk.Button(control_root, text=tr('prpa_ctl_admin'), command=self._cmd_open_admin,
+        self._admin_btn = ttk.Button(adm_f, text=tr('prpa_ctl_admin'), command=self._cmd_open_admin,
                                      state='disabled')
-        self._admin_btn.grid(row=4, column=0, columnspan=2, sticky='w', padx=5, pady=(6, 5))
+        self._admin_btn.configure(style=BTN_STYLE)
+        self._admin_btn.grid(row=0, column=0, padx=1, pady=1, sticky='w')
+        # beside the button: short label, the full sentence as tooltip (two rows were too high)
+        self._cli_esc_box = ttk.Checkbutton(adm_f, text='CLI-ESC', variable=self._prp_cli_esc_var)
+        self._cli_esc_box.grid(row=0, column=1, sticky='w', padx=(6, 2))
+        Tooltip(self._cli_esc_box, tr('prpa_ctl_cli_esc'))
 
     def _set_state_text(self, key, *extra):
         text = self._getTabStr(key)
@@ -303,6 +313,18 @@ class PRP_ControlFrame(ttk.Frame):
         return True
 
     def _change_btn_states(self, opt=''):
+        self._change_btn_states_inner(opt)
+        self._sync_login_slot()
+
+    def _sync_login_slot(self):
+        """ show 'log out' while it is the usable one, else 'log in' (both disabled: 'log in') """
+        show, hide = ((self._logout_btn, self._login_btn) if str(self._logout_btn.cget('state')) == 'normal'
+                      else (self._login_btn, self._logout_btn))
+        if show.winfo_manager() != 'grid' or hide.winfo_manager():
+            hide.grid_remove()
+            show.grid()
+
+    def _change_btn_states_inner(self, opt=''):
         prp = self._get_prp()
         if opt == 'cmd_send' or prp is None:
             self._start_btn.configure(state='disabled')
