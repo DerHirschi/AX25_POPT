@@ -1,19 +1,15 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """Gap audit R42, the GUI items of the coordinator (KOORDINATION, 22.12.):
-U9  'mark all as read' in the MSG center was commented out, the handler a TODO
 L21 sound / speech switched on without a player / voice: alarms stayed silent without a word
 S1  msg_box_mh_delete: the Portuguese text stood in the Italian place
 S3  leftovers of the station settings (commented calls, unused text) removed
-Tk is only needed for the menu test (skipped without a display)."""
+(U9 'mark all as read' was built by DEV-BBS, 679ce25d.)"""
 import os
-import tkinter as tk
 import unittest
 from types import SimpleNamespace
 from unittest import mock
 
 from fnc.str_fnc import get_strTab
-from gui.bbs_gui.bbs_MSGcenter_gui import guiBBS_MSG_c_base as base_mod
-from gui.bbs_gui.bbs_MSGcenter_gui import guiBBS_MSG_center as center_mod
 from gui.guiMain import guiMain as gm
 from gui.guiMain.frames import guiMain_TabbedSideFrame as side_mod
 from sound import popt_sound
@@ -31,80 +27,6 @@ class _Var:
 
     def set(self, value):
         self.value = value
-
-
-class _Nb:
-    """ notebook stand-in: index(select()) gives the shown tab """
-    def __init__(self, ind):
-        self.ind = ind
-
-    def select(self):
-        return 'tab'
-
-    def index(self, _sel):
-        if self.ind is None:
-            raise tk.TclError('no tab')
-        return self.ind
-
-
-# --------------------------------------------------------------------------- U9
-class TestMarkAllRead(unittest.TestCase):
-    def frame(self, inner_ind, bbs):
-        frame = SimpleNamespace(_tabControl=_Nb(inner_ind), _bbs_obj=bbs, on_bbsTab_select=mock.Mock())
-        return frame
-
-    def test_private_and_bulletin_list(self):
-        for ind, name in ((0, 'set_all_pn_msg_notNew'), (1, 'set_all_bl_msg_notNew')):
-            bbs = mock.Mock()
-            frame = self.frame(ind, bbs)
-            base_mod.MSG_Center_base.set_all_to_oldMSG(frame)
-            getattr(bbs, name).assert_called_once_with()
-            frame.on_bbsTab_select.assert_called_once_with()        # the list is drawn again
-
-    def test_other_list_or_no_bbs_nothing(self):
-        bbs = mock.Mock()
-        frame = self.frame(2, bbs)
-        base_mod.MSG_Center_base.set_all_to_oldMSG(frame)
-        bbs.set_all_pn_msg_notNew.assert_not_called()
-        bbs.set_all_bl_msg_notNew.assert_not_called()
-        frame = self.frame(0, None)
-        base_mod.MSG_Center_base.set_all_to_oldMSG(frame)           # no BBS: no exception
-        frame.on_bbsTab_select.assert_not_called()
-
-    def test_center_uses_the_shown_frame(self):
-        pms, bbs_frame = mock.Mock(), mock.Mock()
-        for ind, expect in ((0, pms), (1, bbs_frame)):
-            pms.reset_mock()
-            bbs_frame.reset_mock()
-            win = SimpleNamespace(_tabControl_type=_Nb(ind), _PMS_tab_frame=pms, _BBS_tab_frame=bbs_frame,
-                                  bbs_obj=object())
-            win._selected_type_frame = lambda w=win: center_mod.MSG_Center._selected_type_frame(w)
-            center_mod.MSG_Center._set_all_to_oldMSG(win)
-            expect.set_all_to_oldMSG.assert_called_once_with()
-        win = SimpleNamespace(_tabControl_type=_Nb(2), _PMS_tab_frame=pms, _BBS_tab_frame=bbs_frame, bbs_obj=object())
-        win._selected_type_frame = lambda: center_mod.MSG_Center._selected_type_frame(win)
-        pms.reset_mock()
-        center_mod.MSG_Center._set_all_to_oldMSG(win)                # APRS tab: nothing
-        pms.set_all_to_oldMSG.assert_not_called()
-
-    def test_menu_entry_is_there_and_calls_it(self):
-        try:
-            root = tk.Tk()
-        except tk.TclError as ex:
-            self.skipTest(f'no display: {ex}')
-        root.withdraw()
-        self.addCleanup(root.destroy)
-        win = tk.Toplevel(root)
-        win._getTabStr = lambda k: k
-        win._set_all_to_oldMSG = mock.Mock()
-        center_mod.MSG_Center._init_Menu(win)
-        menubar = win.nametowidget(win.cget('menu'))
-        labels = [menubar.entrycget(i, 'label') for i in range(menubar.index('end') + 1)]
-        self.assertIn('edit', labels)
-        edit = menubar.nametowidget(menubar.entrycget(labels.index('edit'), 'menu'))
-        self.assertEqual(edit.entrycget(0, 'label'), 'mark_all_read')
-        edit.invoke(0)
-        win._set_all_to_oldMSG.assert_called_once_with()
 
 
 # --------------------------------------------------------------------------- L21

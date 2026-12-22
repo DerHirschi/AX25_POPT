@@ -87,12 +87,16 @@ class MSG_Center(tk.Toplevel):
         MenuVerb.add_separator()
         MenuVerb.add_command(label=self._getTabStr('send_all_now'), command=lambda: self._do_pms_autoFWD())
         menubar.add_cascade(label=self._getTabStr('msg'), menu=MenuVerb, underline=0)
-        # ### Edit: mark all as read (gap audit R42 U9: the menu was commented out, the handler a TODO)
-        menu_edit = tk.Menu(menubar, tearoff=False)
-        menu_edit.add_command(label=self._getTabStr('mark_all_read'),
-                              command=self._set_all_to_oldMSG,
-                              underline=0)
-        menubar.add_cascade(label=self._getTabStr('edit'), menu=menu_edit, underline=0)
+        # ### Bearbeiten
+        #MenuEdit = tk.Menu(menubar, tearoff=False)
+        #MenuEdit.add_command(label=self._getTabStr('mark_all_read'),
+        #                      command=self._set_all_to_oldMSG,
+        #                      underline=0)
+        #MenuVerb.add_separator()
+        #MenuEdit.add_command(label=self._getTabStr('save_to_file'),
+        #                      command=self._save_msg_to_file,
+        #                      underline=0)
+        #menubar.add_cascade(label=self._getTabStr('edit'), menu=MenuEdit, underline=0)
 
     def _init_Vars_fm_Cfg(self):
         pass
@@ -105,19 +109,9 @@ class MSG_Center(tk.Toplevel):
 
     #####################################
     # GUI
-    def _selected_type_frame(self):
-        """ the PMS or BBS frame shown now; None on the APRS tab """
-        try:
-            ind = self._tabControl_type.index(self._tabControl_type.select())
-        except tk.TclError:
-            return None
-        return {0: self._PMS_tab_frame, 1: self._BBS_tab_frame}.get(ind)
-
     def _set_all_to_oldMSG(self):
-        """ U9: the shown frame marks the mail of its shown list (private / bulletin) as read and redraws it """
-        frame = self._selected_type_frame()
-        if frame is not None and self.bbs_obj is not None:
-            frame.set_all_to_oldMSG()
+        # TODO
+        pass
 
     def _increase_textsize(self):
         self.text_size += 1
