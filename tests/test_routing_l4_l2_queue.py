@@ -19,8 +19,8 @@ import unittest
 from types import SimpleNamespace
 
 from ax25.ax25_netrom.l4 import NetRomL4 as L4, CONNECTED
-from core.routing.constants import DEFAULT_PARAMS, L4_IRTT, PARAM_LIMITS
-from tests.test_routing_sim import RoutingSimBase, WIRE, pump
+from core.routing.constants import DEFAULT_PARAMS, L4_IRTT, L4_L2_WAIT_MAX, L4_RETRY, PARAM_LIMITS
+from tests.test_routing_sim import FakeSession, RoutingSimBase, WIRE, pump
 
 
 class _SlowLink:
@@ -52,10 +52,7 @@ class TestSlowLink(RoutingSimBase):
         self.advance(15)                                    # routes learnt
         for eng in (self.a, self.b, self.c):
             eng.params.update(params)
-        session = SimpleNamespace(rx=bytearray(), state='')
-        session.receive_netrom_data = lambda data: session.rx.extend(data)
-        session.on_netrom_connected = lambda: setattr(session, 'state', 'connected')
-        session.on_netrom_disconnect = lambda reason='': setattr(session, 'state', 'disc:' + reason)
+        session = FakeSession()
         cir = self.a.l4.connect(session, 'CCC', 'AAA-1')
         self.assertIsNotNone(cir)
         pump()
@@ -165,6 +162,43 @@ class TestSlowLink(RoutingSimBase):
         self.assertEqual(len(slow.held), 1)
         self.assertFalse(self.a.l4._waits_on_l2(cir, seq))
         self.assertNotIn(seq, cir.l2_mark)                  # gone for good
+
+
+    def test_link_that_does_not_drain_fails_the_circuit(self):
+        """Review DEV-Plan-Protokoll: the link stays up but never drains (RNR, DAMA without poll). The frame
+        waits at most L4_L2_WAIT_MAX, then T1 runs as in TNN: the circuit fails, not after the 3600 s timeout."""
+        cir, slow = self._circuit(l4_l2_queue=0)
+        session = cir.session
+        self.a.l4.queue_user_data(cir, b'v' * 30)
+        self.a.l4.fast_service()
+        self.assertEqual(len(slow.held), 1)
+        limit = max(L4_L2_WAIT_MAX, L4_RETRY * self.a.l4._t1(cir, 0))
+        self.advance(limit - 5)
+        self.assertEqual(cir.stats['retries'], 0)
+        with self.assertLogs(level='WARNING') as cm:
+            self.advance(7)
+        self.assertTrue(any('waited' in line for line in cm.output))
+        self.advance(L4_RETRY * 2 * self.a.l4._t1(cir, 2) + 10)
+        self.a.dispatch_sessions()
+        self.assertEqual(session.state, 'disc:failure')     # long before the 3600 s no-activity timeout
+        self.assertLess(limit + L4_RETRY * 2 * self.a.l4._t1(cir, 2), 1200)
+
+    def test_circuits_on_one_link_take_turns(self):
+        """Review DEV-Plan-Protokoll: a circuit with a lot of data does not keep a dialogue circuit out."""
+        big, slow = self._circuit(l4_l2_queue=2)
+        session = FakeSession()
+        small = self.a.l4.connect(session, 'CCC', 'AAA-2')
+        self._run(slow, 3)
+        self.assertEqual(small.state, CONNECTED)
+        self.a.l4.queue_user_data(big, bytes(10000))
+        self.a.l4.queue_user_data(small, b'hello\r')
+        self.a.l4.fast_service()
+        for _round in range(2):                             # one place frees up per round
+            if small.vs:
+                break
+            slow.release(1)
+            self.a.l4.fast_service()
+        self.assertEqual(small.vs, 1)                       # the line went out after at most 2 big frames
 
 
 class TestParams(unittest.TestCase):

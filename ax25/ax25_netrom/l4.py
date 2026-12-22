@@ -17,7 +17,7 @@ from ax25.ax25_netrom.l2_queue import l2_queue
 from cfg.logger_config import logger
 from core.routing.constants import (
     DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
-    L4_MAX_TXQUEUE, L4_GONE_KEEP,
+    L4_MAX_TXQUEUE, L4_GONE_KEEP, L4_L2_WAIT_MAX,
 )
 
 # circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
@@ -78,7 +78,9 @@ class Circuit:
         self.last_peer = None       # PoPT (PRIO 64 A2): neighbour of the last INFO frame
         self.sent_via = {}          # PoPT (PRIO 64 A2): seq -> neighbour of the frame's first send
         self.grace_at = None        # monotonic time of the last retry grace
-        self.l2_mark = {}           # PoPT (NR-F1 b): seq -> (neighbour, its L3 enqueue count after the frame)
+        self.l2_mark = {}           # PoPT (NR-F1 b): seq -> [neighbour, its L3 enqueue count after the frame,
+                                    #                        seconds waited]
+        self.l2_capped = set()      # PoPT (NR-F1): seqs that hit L4_L2_WAIT_MAX: their repeats run T1 at once
 
     @property
     def numtx(self) -> int:
@@ -110,6 +112,7 @@ class NetRomL4:
         self._rand = random.Random()
         # PoPT (NR-F2): ended circuits, (node, our index, our id) -> (partner index, partner id, until)
         self._gone: dict[tuple, tuple] = {}
+        self._rr = 0                # PoPT (NR-F1): start of the fast_service round (circuits in turn)
 
     # ---- helpers -----------------------------------------------------
     @property
@@ -138,15 +141,23 @@ class NetRomL4:
         return peer is not None and self.l2_queue(peer) >= limit
 
     def _waits_on_l2(self, cir: Circuit, seq: int) -> bool:
-        """PoPT (NR-F1 b): the frame may still wait in the L2 queue of the neighbour it went to. The queue is
-        FIFO: the frame has left it once at least as many L3 frames went into it after this one as it holds now
-        (peer.l3_enq counts them, netrom_l3/flexnet_l3). Once left, the mark is gone for good."""
+        """PoPT (NR-F1 b), once per second for an open frame: the frame may still wait in the L2 queue of the
+        neighbour it went to. The queue is FIFO: the frame has left it once at least as many L3 frames went into
+        it after this one as it holds now (peer.l3_enq counts them, netrom_l3/flexnet_l3). Once left, the mark is
+        gone for good. Upper limit (review DEV-Plan-Protokoll): a link that keeps up but does not drain (RNR,
+        a DAMA master that does not poll) holds a frame at most L4_L2_WAIT_MAX (at least L4_RETRY x T1), then its
+        T1 runs as in TNN."""
         mark = cir.l2_mark.get(seq)
         if mark is None:
             return False
-        peer, count = mark
+        peer, count = mark[0], mark[1]
         if getattr(peer, 'l3_enq', 0) - count < self.l2_queue(peer):
-            return True
+            mark[2] += 1
+            if mark[2] <= max(L4_L2_WAIT_MAX, L4_RETRY * self._t1(cir, 0)):
+                return True
+            cir.l2_capped.add(seq)
+            logger.warning(f'NetRom L4: circuit {cir.index} frame {seq} waited {mark[2] - 1} s in the L2 queue '
+                           f'to {getattr(peer, "call", "?")}, its timer runs now')
         del cir.l2_mark[seq]
         return False
 
@@ -246,8 +257,8 @@ class NetRomL4:
             cir.last_peer = getattr(self.e.l3, 'last_l4_peer', None)
             if not item[4]:
                 cir.sent_via[seq & 0xFF] = cir.last_peer
-            if cir.last_peer is not None:
-                cir.l2_mark[seq & 0xFF] = (cir.last_peer, getattr(cir.last_peer, 'l3_enq', 0))
+            if cir.last_peer is not None and (seq & 0xFF) not in cir.l2_capped:
+                cir.l2_mark[seq & 0xFF] = [cir.last_peer, getattr(cir.last_peer, 'l3_enq', 0), 0]
         item[3] = self._t1(cir, item[4])
         cir.stats['tx_frames'] += 1
         cir.stats['tx_bytes'] += len(data)
@@ -616,8 +627,13 @@ class NetRomL4:
 
     # ---- periodic --------------------------------------------------------------
     def fast_service(self):
-        """l4rest() + l4tx(): every worker loop."""
-        for cir in self.active():
+        """l4rest() + l4tx(): every worker loop. PoPT (NR-F1, review DEV-Plan-Protokoll): the start of the round
+        moves on each time, so with the L2 back pressure the circuits on one link get the free places in turn."""
+        circuits = self.active()
+        if circuits:
+            self._rr = (getattr(self, '_rr', 0) + 1) % len(circuits)
+            circuits = circuits[self._rr:] + circuits[:self._rr]
+        for cir in circuits:
             self._pull_user_data(cir)
             if cir.disc_wanted and cir.state in (LINK_SETUP, CONNECTED):
                 cir.disc_wanted = False
@@ -699,6 +715,7 @@ class NetRomL4:
                 open_seqs = {entry[2] & 0xFF for entry in cir.txq[:cir.unacked]}
                 for seq in [s for s in cir.l2_mark if s not in open_seqs]:
                     del cir.l2_mark[seq]            # acknowledged
+                cir.l2_capped &= open_seqs
                 for item in cir.txq[:cir.unacked]:
                     if self._waits_on_l2(cir, item[2] & 0xFF):
                         item[3] = self._t1(cir, item[4])

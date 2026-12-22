@@ -205,7 +205,14 @@ out while the frames still waited in the L2 queue; the repeats queued up behind 
   after it (`Circuit.l2_mark`); the queue is FIFO, so it still waits while fewer frames followed it than the
   queue holds now. While it waits its T1 does not run and is set anew from the current SRTT each second, so it
   starts in full when the frame leaves the queue (`l4.py` `second_tick`, `_waits_on_l2`). A frame that left
-  the queue and is lost is repeated as before.
+  the queue and is lost is repeated as before. The RTT sample of a frame includes its wait in the L2 queue, so
+  the SRTT grows a little on slow links; with (a) that wait is bounded to about `l4_l2_queue` frames.
+- Upper limit of the wait: a link that stays up but does not drain (the partner answers every poll with RNR, a
+  DAMA master that does not poll) holds a frame at most `L4_L2_WAIT_MAX` 600 s (at least `L4_RETRY` × T1);
+  then a WARNING is logged and its T1 runs as in TNN, also for its repeats (`Circuit.l2_capped`). The circuit
+  fails after its retries instead of hanging until no-activity (`params.timeout`, 3600 s).
+- Fairness: `fast_service` starts each round at the next circuit, so several circuits over the same link get
+  the free places in the L2 queue in turn; a file transfer does not keep a dialogue circuit out.
 - (c) `params.l4_irtt` (default 1000 = TNN `L4_IRTT`, range 100–10000): start SRTT of a new circuit.
 - The routing reads only the public query `AX25Conn.l3_tx_queue_len` of the L2 connection (DEV-AX25).
 - Visible to the neighbour: fewer L4 repeats and a steadier frame flow; frames, window and timers on the wire
@@ -260,6 +267,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | L2 queue of the next hop full | circuit holds new frames in the L4 | `params.l4_l2_queue` 4 (0–50, 0 = off) |
 | L4 frame still in the L2 queue | its T1 does not run, no repeat | – |
 | start SRTT of a circuit | T1 = max(30, (SRTT/100+1) × L4-Retrans) | `params.l4_irtt` 1000 (100–10000) |
+| L4 frame waits in a link's L2 queue that does not drain | its T1 runs after 600 s at the latest | `L4_L2_WAIT_MAX` (fixed) |
 | L4 session disconnects with text buffered | DISREQ after the text, at the latest 60 s | `L4_DISC_FLUSH_MAX` (fixed) |
 | INFO/INFOACK for a circuit that is gone | DISREQ to the kept partner address, else nothing | `L4_GONE_KEEP` 900 s (fixed) |
 
