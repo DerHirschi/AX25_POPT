@@ -39,7 +39,8 @@ class RulesTab(ttk.Frame):
         self._snap = {}
         top = ttk.Frame(body)
         top.pack(fill=tk.X)
-        self._state = ttk.Label(top, text=tr('sec_rules_intro'), wraplength=560, justify=tk.LEFT)
+        # wraplength 560 -> 760: one line less above the sub tabs (R42 fit, RU with ws fonts +10 %)
+        self._state = ttk.Label(top, text=tr('sec_rules_intro'), wraplength=760, justify=tk.LEFT)
         self._state.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Button(top, text=tr('sec_btn_discard'), command=self._load).pack(side=tk.RIGHT)
         ttk.Button(top, text=tr('sec_btn_save'), command=self._save).pack(side=tk.RIGHT, padx=6)
@@ -73,8 +74,14 @@ class RulesTab(ttk.Frame):
         self._rules.pack(fill=tk.X)
         self._rules.tree.bind('<<TreeviewSelect>>', lambda _e: self._rule_selected())
         self._rules.row_menu([rmenu.events_of_service(win, self._rules, 'rule', of_iid=self._rule_service)])
-        ed = ttk.Frame(left)
-        ed.pack(fill=tk.X, pady=(6, 0))
+        # R42 fit (ws fonts +10 %): editor and service row on the left, the help of the chosen rule beside them;
+        # below the editor it took a line even when empty and grew by several lines with a rule chosen
+        form_row = ttk.Frame(left)
+        form_row.pack(fill=tk.X, pady=(6, 0))
+        form = ttk.Frame(form_row)
+        form.pack(side=tk.LEFT, anchor='n')
+        ed = ttk.Frame(form)
+        ed.pack(fill=tk.X)
         self._mode = tk.StringVar(self)
         self._rule_vars = {k: tk.StringVar(self) for k in ('count', 'window', 'pps', 'pps_window')}
         ttk.Label(ed, text=tr('sec_col_mode')).grid(row=0, column=0, sticky='w')
@@ -92,7 +99,7 @@ class RulesTab(ttk.Frame):
             self._rule_entries[key] = (lab, ent)
         ttk.Button(ed, text=tr('sec_btn_apply_rule'), command=self._apply_rule).grid(row=3, column=3, sticky='e')
         # own values of one service (A3)
-        svc = ttk.Frame(left)
+        svc = ttk.Frame(form)
         svc.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(svc, text=tr('sec_rule_service')).pack(side=tk.LEFT)
         self._svc = tk.StringVar(self, value='web_sys')
@@ -100,8 +107,8 @@ class RulesTab(ttk.Frame):
         ttk.Button(svc, text=tr('sec_btn_rule_service_add'), command=self._service_add).pack(side=tk.LEFT)
         ttk.Button(svc, text=tr('sec_btn_rule_service_drop'), command=self._service_drop).pack(side=tk.LEFT, padx=4)
         Tooltip(svc, tr('sec_rule_service_hint'))
-        self._rule_help = ttk.Label(left, text='', wraplength=440, justify=tk.LEFT)
-        self._rule_help.pack(anchor='w', pady=(6, 0))
+        self._rule_help = ttk.Label(form_row, text='', wraplength=540, justify=tk.LEFT)
+        self._rule_help.pack(side=tk.LEFT, anchor='n', padx=(16, 0))
         # ---- ban time
         inc = ttk.LabelFrame(ban_col, text=tr('sec_bantime'), padding=6)
         inc.pack(fill=tk.X)
@@ -115,8 +122,10 @@ class RulesTab(ttk.Frame):
                 row=idx // 2, column=(idx % 2) * 2 + 1, sticky='w', padx=(4, 14), pady=2)
             Tooltip(lab, tr(f'sec_help_{key}'))
         self._f2b = tk.BooleanVar(self)
-        ttk.Checkbutton(inc, text=tr('sec_cfg_f2b_log'), variable=self._f2b).grid(row=3, column=0, columnspan=4,
-                                                                                  sticky='w', pady=(4, 0))
+        # next to the last value when that row has a free half (7 values: it lay on top of the 7th, R42)
+        f2b_row, f2b_col = divmod(len(GENERAL), 2)
+        self._f2b_widget = ttk.Checkbutton(inc, text=tr('sec_cfg_f2b_log'), variable=self._f2b)
+        self._f2b_widget.grid(row=f2b_row, column=f2b_col * 2, columnspan=4 - f2b_col * 2, sticky='w', pady=2)
         # ---- protection list
         ttk.Label(right, text=tr('sec_protect')).pack(anchor='w')
         self._protect = SortableTree(right, [('net', tr('sec_col_net'), 170), ('kind', tr('sec_col_source'), 90),
