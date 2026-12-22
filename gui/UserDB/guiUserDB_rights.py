@@ -8,6 +8,7 @@ from cfg.popt_config import POPT_CFG
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
 from core.rights.legacy import no_login_warn_rights
 from fnc.str_fnc import get_strTab
+from gui.UserDB.guiUserDB_sysweb import SysWebAccessFrame
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
 from gui.gui_classes.guiCL_cmd_rights import confirm_no_login
 from prp.prp_const import PRP_FNC_TAB
@@ -237,16 +238,22 @@ class GUI_PRP_Rights(ttk.Frame):
         scrollable_frame_w.bind("<Button-4>", _on_linux_scroll_up)
         scrollable_frame_w.bind("<Button-5>", _on_linux_scroll_down)
 
-        # === Zugangspasswort ===
-        pw_frame = ttk.LabelFrame(main_frame, text=self._getTabStr('password_for_prp_login'))
-        pw_frame.pack(fill="x", pady=5, padx=5)
+        # === Zugangspasswort === (one row with the System-Web access: the window keeps its height)
+        pw_row = ttk.Frame(main_frame)
+        pw_row.pack(fill="x", pady=5, padx=5)
+        pw_frame = ttk.LabelFrame(pw_row, text=self._getTabStr('password_for_prp_login'))
+        pw_frame.pack(side="left", fill="y")
 
         ttk.Label(pw_frame, text="Passwort:").grid(row=0, column=0, sticky="w", padx=10, pady=8)
-        self.pw_entry = ttk.Entry(pw_frame, textvariable=self._pw_var, show="*", width=30)
+        self.pw_entry = ttk.Entry(pw_frame, textvariable=self._pw_var, show="*", width=18)
         self.pw_entry.grid(row=0, column=1, padx=10, pady=8)
 
         ttk.Checkbutton(pw_frame, text=self._getTabStr('show'), variable=self._show_pw_var,
                         command=self._toggle_pw).grid(row=0, column=2, padx=10)
+
+        # === System-Web sysop role and password (KOORDINATION>RECHTE-18, DEV-Rechte) ===
+        self._sysweb_frame = SysWebAccessFrame(pw_row, self._user_db_gui)
+        self._sysweb_frame.pack(side="left", fill="both", expand=True, padx=(10, 0))
 
         # === Telnet-Zugang (T4.2) ===
         self._telnet_frame = TelnetAccessFrame(main_frame, self._user_db_gui)
@@ -355,6 +362,7 @@ class GUI_PRP_Rights(ttk.Frame):
             self._pw_var.set("")
             self._blocked_var.set(False)
             self._telnet_frame.load(None)
+            self._sysweb_frame.load(None)
             self._notes_state = ('', '', '')
             self._update_notes()
             return
@@ -393,6 +401,7 @@ class GUI_PRP_Rights(ttk.Frame):
         # Blocked
         self._blocked_var.set(getattr(self._current_entry, 'blocked', False))
         self._telnet_frame.load(self._current_entry)
+        self._sysweb_frame.load(self._current_entry)
         self._set_notes_state(prp_rights)
 
     def _collect_custom(self) -> dict:
@@ -433,6 +442,7 @@ class GUI_PRP_Rights(ttk.Frame):
         setattr(self._current_entry, 'blocked', self._blocked_var.get())
         # Telnet access mode (password: own dialog, saved at once)
         self._telnet_frame.save()
+        self._sysweb_frame.save()           # System-Web role (password: own dialog, saved at once)
 
         #self._user_db.save_data()
         logger.info(f"PRP-Rechte für {self._current_entry.call_str} gespeichert")
