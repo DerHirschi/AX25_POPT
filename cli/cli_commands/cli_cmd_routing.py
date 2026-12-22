@@ -371,8 +371,9 @@ class CliCmdRouting(CliModulBase):
     def _current_params(engine) -> dict:
         """The saved config: a change is visible before the worker thread reloaded it."""
         from cfg.popt_config import POPT_CFG
+        from core.routing.config import normalize_routing_cfg
         params = dict(engine.params)
-        params.update(POPT_CFG.get_routing_cfg().get('params', {}))
+        params.update(normalize_routing_cfg(POPT_CFG.get_routing_cfg())['params'])   # old defaults migrated
         return params
 
     # ---- L3MHEARD --------------------------------------------------------

@@ -1,0 +1,85 @@
+import cli  # noqa: F401  (import order: avoids circular imports)
+"""Security Center, tab Rules (three sub tabs) without cut widgets at 1280x720 and 1536x810, also with 10 % wider
+fonts, in all eleven GUI languages (R42 fit check, DEV-GUI-2; SECURITY>GUI-2-3). The ban time group sits below the
+rule list: side by side the sub tab 'Rules and ban time' was 36-109 px too wide at 1280x720 in FR/RU/UA."""
+import os
+import tkinter as tk
+import tkinter.font as tkfont
+import unittest
+from tkinter import ttk
+from unittest.mock import MagicMock, patch
+
+from cfg.constant import LANG_IND
+
+SIZES = ((1280, 720), (1536, 810))
+LANG = 'gui.security.model.POPT_CFG.get_guiCFG_language'
+
+
+@unittest.skipUnless(os.environ.get('DISPLAY'), 'needs a display (xvfb-run)')
+class TestSecurityRulesFits(unittest.TestCase):
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest('Tk not available')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def build(self, width, height):
+        from gui.security.tab_rules import RulesTab
+        top = tk.Toplevel(self.root)
+        top.geometry(f'{width}x{height}+0+0')
+        self.addCleanup(top.destroy)
+        ttk.Label(top, text='status').pack(side=tk.BOTTOM, fill=tk.X, padx=8, pady=(0, 4))
+        book = ttk.Notebook(top)
+        book.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
+        tab = RulesTab(book, MagicMock())
+        book.add(tab, text='Rules')
+        for _ in range(3):
+            top.update()
+        return top, tab
+
+    def misfits(self):
+        from gui.gui_classes import guiCL_fit
+        rows = []
+        for lang in range(len(LANG_IND)):
+            with patch(LANG, return_value=lang):
+                for width, height in SIZES:
+                    top, _tab = self.build(width, height)
+                    for path in guiCL_fit.each_tab(top):
+                        top.update()
+                        rows += [(lang, width, path, r) for r in guiCL_fit.overflow(top)]
+                    top.destroy()
+        return rows
+
+    def test_fits(self):
+        self.assertEqual(self.misfits(), [])
+
+    def test_fits_with_ten_percent_wider_fonts(self):
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            self.assertEqual(self.misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+    def test_ban_time_below_the_rule_list(self):
+        with patch(LANG, return_value=1):
+            _top, tab = self.build(*SIZES[0])
+            page = tab._pages['rules']
+            left, ban_col = page.pack_slaves()
+            self.assertEqual(left.pack_info()['side'], 'top')
+            self.assertEqual(ban_col.pack_info()['side'], 'top')
+            self.assertIn(tab._rules, left.pack_slaves())
+            self.assertGreater(ban_col.winfo_y(), tab._rules.winfo_y())
+
+
+if __name__ == '__main__':
+    unittest.main()

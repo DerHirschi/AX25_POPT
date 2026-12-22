@@ -324,6 +324,9 @@ _APRS = {
     'aprs_mon_resume': ('▶ Weiter', '▶ Resume', '▶ Verder'),
     'aprs_mon_m_copy_raw': ('RAW kopieren', 'Copy RAW', 'RAW kopiëren'),
     'aprs_mon_m_filter_call': ('Filter auf diese Station', 'Filter on this station', 'Filter op dit station'),
+    # PRIO 67 stage 2: row menus of the APRS tables (gui/aprs/aprs_row_actions.py); they only open windows
+    'aprs_rm_show_map': ('Auf der Karte zeigen', 'Show on the map', 'Op de kaart tonen'),
+    'aprs_rm_message_to': ('Nachricht an …', 'Message to …', 'Bericht aan …'),
     'aprs_wx_keep_days': ('Wetterdaten behalten (Tage, 0 = immer)', 'Keep weather data (days, 0 = forever)',
                           'Weergegevens bewaren (dagen, 0 = altijd)'),
     # CORE>APRS-4: station list limits (settings tab 'Monitor')
@@ -425,6 +428,26 @@ _APRS = {
 # FR, CZ, PL, PT, IT, RU, UA, ESP of the message window (DEV-GUI GUI>APRS-20, 22.12.); keys without
 # an entry here get EN
 _APRS_8 = {
+    'aprs_rm_show_map': (
+        'Afficher sur la carte',
+        'Zobrazit na mapě',
+        'Pokaż na mapie',
+        'Mostrar no mapa',
+        'Mostra sulla mappa',
+        'Показать на карте',
+        'Показати на мапі',
+        'Mostrar en el mapa',
+    ),
+    'aprs_rm_message_to': (
+        'Message à …',
+        'Zpráva pro …',
+        'Wiadomość do …',
+        'Mensagem para …',
+        'Messaggio a …',
+        'Сообщение для …',
+        'Повідомлення для …',
+        'Mensaje a …',
+    ),
     'aprs_mw_title': (
         'Messages APRS',
         'APRS zprávy',

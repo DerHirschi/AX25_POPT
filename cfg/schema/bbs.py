@@ -118,6 +118,14 @@ _ALL = [
        'A Telnet guest without login may write a personal message to the sysop of this box, local only, with '
        "'[unverified]' before the subject. Otherwise a guest cannot send anything. Off by default."),
       'bool', owner=_OWNER),
+    # Block A A-F2: main switch for automatic calls (bbs_main.outgoing_calls_on); the windows per partner
+    # (conn_window / pn_window / bl_window, bbs/bbs_fwd_window.py) are nested values like scheduler_cfg: not here
+    P('bbs_main.auto_conn', 'bbs.fwd', ('Ausgehende Forward-Verbindungen', 'Outgoing forward connections'),
+      ('Hauptschalter für automatische Anrufe bei Forward-Partnern (Warteschlange, Zeitplan, MAIL-Bake). Aus: '
+       'Partner, die anrufen, werden weiter bedient, „FWD jetzt“ geht weiter. Ab Werk an.',
+       'Main switch for automatic calls to forward partners (queue, schedule, MAIL beacon). Off: partners that '
+       "call are still served, 'FWD now' still works. On by default."),
+      'bool', owner=_OWNER),
     # quick switch 'FWD active' (bbs_main.set_fwd_enabled, user decision 22.12.): not the PMS mode (enable_fwd);
     # off by default, local only (never taken from an import, DEV-Config)
     P('bbs_main.fwd_paused', 'bbs.fwd', ('Forward pausiert', 'Forward paused'),

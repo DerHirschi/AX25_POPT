@@ -28,6 +28,7 @@ from datetime import datetime
 
 from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
 from bbs import bbs_web_notify
+from bbs import bbs_fwd_window as fwd_window
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
 from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
@@ -43,6 +44,8 @@ from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
+from bbs import bbs_fwdneg as fwdneg
+from bbs.bbs_fwdneg_link import FwdNegLink
 from bbs import bbs_bl_group as bl_group
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
@@ -59,6 +62,23 @@ from fnc.str_fnc import format_number, find_eol, get_strTab
 
 
 _REFUSED_LOCK = threading.Lock()
+
+
+def _int_or(value, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _fixed_axip(add):
+    """ a fixed AXIP address of the partner config: (host, port 1..65535), else None (FWDNEG side A) """
+    if not isinstance(add, (tuple, list)) or len(add) != 2:
+        return None
+    host, port = str(add[0] or '').strip(), _int_or(add[1], 0)
+    if not host or not 0 < port < 65536:
+        return None
+    return host, port
 
 class BBS:
     def __init__(self, port_handler):
@@ -773,6 +793,161 @@ class BBS:
         self._port_handler.api.set_pmsMailAlarm()
 
     #############################################
+    # 58e FWDNEG (doc/protokolle/bbs_fwdneg.md): negotiation between two PoPT BBS. Off by default
+    # ('fwdneg_accept'). The result is a draft for the partner dialog; nothing is stored without the sysop's click.
+    FWDNEG_DRAFTS_MAX = 20
+
+    def _fwdneg_shared(self) -> dict:
+        shared = getattr(self, '_fwdneg_state', None)
+        if shared is None:
+            shared = self._fwdneg_state = dict(rate=fwdneg.RateGuard(), codes=fwdneg.OneTimeCodes(), busy=set(),
+                                               drafts=[], lock=threading.Lock())
+        return shared
+
+    def fwdneg_caps(self) -> dict:
+        """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only """
+        bin_caps = ['B'] if self._pms_cfg.get('bin_mode', True) else []
+        return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True)
+
+    def fwdneg_sf_password(self, call: str) -> str:
+        """ S&F password of a call the UserDB knows as BBS (spec 6.1 a); '' else. Never logged. """
+        try:
+            ent = self.get_userDB().get_entry(str(call or '').upper().split('-')[0], add_new=False)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_fwdneg_pw', type(ex).__name__),
+                          self._logTag + f'FWDNEG: UserDB not readable ({type(ex).__name__}), access fails')
+            return ''
+        if not ent or str(getattr(ent, 'TYP', '') or '').upper() != 'BBS':
+            return ''
+        return str(getattr(ent, 'bbs_pw', '') or '')
+
+    def fwdneg_env(self, via_digi: bool = False) -> dict:
+        """ environment of side B (cliBOX) for bbs_fwdneg.NegB """
+        shared = self._fwdneg_shared()
+        block = self._pms_cfg.get('fwdneg_block', []) or []
+        return dict(enabled=bool(self._pms_cfg.get('fwdneg_accept', False)), via_digi=bool(via_digi),
+                    blocked={str(c).upper().split('-')[0] for c in block},
+                    sf_password=self.fwdneg_sf_password, codes=shared['codes'], rate=shared['rate'],
+                    busy=shared['busy'], caps=self.fwdneg_caps(),
+                    send_path=bool(self._pms_cfg.get('fwdneg_send_path', True)))
+
+    def fwdneg_issue_code(self, call: str) -> str:
+        """ one-time code for the sysop of the other box (spec 6.1 b): sysop only (GUI / sysop CLI) """
+        call = str(call or '').upper().split('-')[0]
+        if not call:
+            return ''
+        BBS_LOG.info(self._logTag + f'FWDNEG: one-time code released for {call}')
+        return self._fwdneg_shared()['codes'].issue(call)
+
+    def fwdneg_draft(self, draft: dict) -> bool:
+        """ a finished negotiation: keep the draft for the partner dialog and tell the sysop by PN. Never stored
+            as a partner here. """
+        if not isinstance(draft, dict) or not draft.get('call'):
+            return False
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            drafts = [d for d in shared['drafts'] if d.get('call') != draft['call']]
+            drafts.append(dict(draft, time=time.time()))
+            shared['drafts'] = drafts[-self.FWDNEG_DRAFTS_MAX:]
+        BBS_LOG.info(self._logTag + f"FWDNEG: draft for {draft['call']} ready (side {draft.get('side', '?')})")
+        yes_no = {True: 'yes', False: 'no'}
+        text = (f"Forward negotiation with {draft['call']} finished.\r"
+                f"Nothing is stored yet: open the partner settings and confirm the draft.\r\r"
+                f"H address: {draft.get('haddr') or '-'}\r"
+                f"PN: {yes_no[bool(draft.get('pn'))]}   BL: {yes_no[bool(draft.get('bl'))]}   "
+                f"BIN: {','.join(draft.get('bin') or ()) or '-'}\r"
+                f"Window (UTC): {draft.get('window') or 'always'}\r")
+        try:
+            self.send_sysop_msg('FWDNEG', text)
+        except Exception as ex:
+            BBS_LOG.error(self._logTag + f'FWDNEG: sysop PN failed: {ex!r}')
+        return True
+
+    def fwdneg_start(self, call: str, secret_kind: str = 'AUTH', code: str = '', port_id: int = -1) -> tuple:
+        """ Side A, button 'Partner aushandeln' (sysop only, GUI): connect to `call` with the BBS call, without
+            digipeaters (B refuses them), and negotiate after B's PoPT SID. secret_kind 'AUTH': our S&F password
+            for `call` from the UserDB (BBS entry); 'CODE': the one-time code sysop B gave us. -> (ok, message) """
+        call = str(call or '').upper().split('-')[0]
+        own = str(self._pms_cfg.get('user', '') or '').upper()
+        if not call or not own or call == own.split('-')[0]:
+            return False, 'no call'
+        kind = 'CODE' if str(secret_kind).upper() == 'CODE' else 'AUTH'
+        secret = str(code or '').strip().upper() if kind == 'CODE' else self.fwdneg_sf_password(call)
+        if not secret:
+            return False, 'no code' if kind == 'CODE' else 'no S&F password for this BBS'
+        target, why = self._fwdneg_target(call, port_id)
+        if target is None:
+            BBS_LOG.warning(self._logTag + f'FWDNEG: no connection to {call}: {why}')
+            return False, why
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            running = shared.setdefault('a_running', set())
+            if call in running:
+                return False, 'busy'
+            running.add(call)
+        try:
+            conn, msg = self._port_handler.connection_manager.new_outgoing_connection(
+                dest_call=target['dest'], own_call=own, via_calls=[], port_id=target['port'],
+                axip_add=target['axip'], exclusive=True)
+        except Exception as ex:
+            conn, msg = False, f'{type(ex).__name__}'
+        if not conn:
+            self._fwdneg_a_release(call)
+            BBS_LOG.warning(self._logTag + f'FWDNEG: no connection to {call}: {msg}')
+            return False, str(msg or 'no connection')
+        offer = self.fwdneg_caps()
+        neg = fwdneg.NegA(call, offer, (kind, secret), send_path=bool(self._pms_cfg.get('fwdneg_send_path', True)))
+        conn.bbs_connection = FwdNegLink(self, conn, neg, log=lambda text: BBS_LOG.info(self._logTag + text))
+        BBS_LOG.info(self._logTag + f'FWDNEG: connecting {call} (access by {kind.lower()})')
+        return True, 'connecting'
+
+    def _fwdneg_target(self, call: str, port_id) -> tuple:
+        """ FWDNEG side A (Security MUSS): port and destination only from the partner config or a port the sysop
+            chose explicitly. Never the MH lookup (port -1), never AXIP without a fixed address from the partner
+            config (an MH/UserDB address could be planted). -> ({'port', 'dest', 'axip'} | None, reason) """
+        cfg = {}
+        for key, val in (self._fwd_cfg or {}).items():
+            if str(key or '').upper().split('-')[0] == call and isinstance(val, dict):
+                cfg = val
+                break
+        port = _int_or(port_id, -1)
+        if port < 0:
+            port = _int_or(cfg.get('port_id', -1), -1)
+        if port < 0:
+            return None, 'no port'
+        port_cfg = POPT_CFG.get_port_CFG_fm_id(port)
+        if not port_cfg:
+            return None, 'no port'
+        axip = ('', 0)
+        if str(port_cfg.get('parm_PortTyp', '') or '').upper() == 'AXIP':
+            axip = _fixed_axip(cfg.get('axip_add'))
+            if not axip:
+                return None, 'no AXIP address'
+        dest = str(cfg.get('dest_call', '') or '').upper()
+        if dest.split('-')[0] != call:
+            dest = call
+        return {'port': port, 'dest': dest, 'axip': axip}, ''
+
+    def _fwdneg_a_release(self, call: str):
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            shared.setdefault('a_running', set()).discard(str(call or '').upper())
+
+    def get_fwdneg_drafts(self) -> list:
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            return [dict(d) for d in shared['drafts']]
+
+    def drop_fwdneg_draft(self, call: str) -> bool:
+        """ after the sysop stored or rejected it """
+        shared = self._fwdneg_shared()
+        call = str(call or '').upper()
+        with shared['lock']:
+            before = len(shared['drafts'])
+            shared['drafts'] = [d for d in shared['drafts'] if d.get('call') != call]
+            return len(shared['drafts']) != before
+
+    #############################################
     # Forward refused on the way (KOORDINATION>BBS-42)
     def note_refused_fwd(self, call: str, fwd_cfg: dict, reason: str):
         """ One sysop PN per partner and reason while running: which setting refuses the forward. """
@@ -902,7 +1077,9 @@ class BBS:
         regio = str(self._pms_cfg.get('regio', '') or '')
         try:
             rows = list(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + list(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
-        except Exception:
+        except Exception as ex:
+            # N2: the beacon goes out with N=0 rather than not at all, but say why
+            log_throttled(BBS_LOG, logging.WARNING, 'mb_values', self._logTag + f'MAIL beacon values: {ex!r}')
             rows = []
         count, newest = len(rows), 0
         for row in rows:                    # $L (E8): number of the newest message, first column MSGID
@@ -954,6 +1131,7 @@ class BBS:
     MB_RX_GROUP_S = 30
     MB_RX_GROUP_MAX_S = 120
     MB_RX_MAX_Q = 50
+    MB_RX_MAX_Q_PER_SENDER = 5      # S2 (SECURITY>BBS-25): one sender cannot fill the queue
     MB_RX_MAX_GROUPS = 20
 
     def on_ui_frame(self, port_id: int, frame_conf: dict) -> bool:
@@ -978,6 +1156,9 @@ class BBS:
                 q = self._mb_rx_q = []
             if len(q) >= self.MB_RX_MAX_Q:
                 return False
+            base = mail_beacon.base_call(item[2])
+            if sum(1 for i in q if mail_beacon.base_call(i[2]) == base) >= self.MB_RX_MAX_Q_PER_SENDER:
+                return False
             q.append(item)
         return True
 
@@ -995,26 +1176,32 @@ class BBS:
             if groups is None:
                 groups = self._mb_rx_groups = {}
             for rx_time, port_id, sender, data in q:
-                grp = groups.get((port_id, sender))
+                # S2: one group per base call, so SSID variants of one (faked) call take one slot; the first
+                # SSID owns the group, frames of another SSID are dropped while it is open
+                key = (port_id, mail_beacon.base_call(sender))
+                grp = groups.get(key)
                 if grp is None:
                     if len(groups) >= self.MB_RX_MAX_GROUPS:
                         continue        # M6: bounded, also with mail_beacon_rx_known_only off
-                    grp = groups[(port_id, sender)] = [rx_time, b'', rx_time, set()]
+                    grp = groups[key] = [rx_time, b'', rx_time, set(), sender]
+                elif grp[4] != sender:
+                    continue
                 grp[0] = rx_time
                 if data in grp[3]:
                     continue            # M4: the same frame again (digipeated copy, second path), taken once
                 grp[3].add(data)
                 grp[1] = (grp[1] + data)[-2048:]
             self._mb_rx_q = []
-            ready = [(key, grp[1]) for key, grp in groups.items()
+            ready = [(key, grp[4], grp[1]) for key, grp in groups.items()
                      if now - grp[0] >= self.MB_RX_GROUP_S or now - grp[2] >= self.MB_RX_GROUP_MAX_S]
-            for key, _data in ready:
+            for key, _sender, _data in ready:
                 del groups[key]
-        for (port_id, sender), data in ready:
+        for (port_id, base), sender, data in ready:
             try:
                 self._on_mail_beacon(port_id, sender, data.decode('latin-1'), now)
             except Exception as ex:
-                logger.error(self._logTag + f'MAIL beacon of {sender}: {ex!r}', exc_info=True)
+                # S1: a faked beacon must not write a traceback every 30 s
+                log_throttled(logger, logging.ERROR, ('mb_rx', base), self._logTag + f'MAIL beacon of {sender}: {ex!r}')
         trigger = getattr(self, '_mb_trigger', None)
         if trigger is None:
             return
@@ -1051,6 +1238,10 @@ class BBS:
             return 'port send limit'
         if cfg.get('noConnect', False):
             return 'no outgoing connect'
+        if not self.outgoing_calls_on():
+            return 'outgoing calls off'
+        if not fwd_window.conn_open(cfg):
+            return 'outside the call window'
         if self._st().is_blocked(call):
             return 'blocked by the sysop'
         if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
@@ -1995,6 +2186,9 @@ class BBS:
                 BBS_LOG.debug(log_tag + f"{bbs_call} is connected.. Skipping.")
                 self.set_bbs_timeout(bbs_call)
                 continue
+            if bbs_fwd_q and not fwd_window.conn_open(fwd_cfg):
+                self._note_window_wait(bbs_call)     # Block A: mails wait for the call window
+                continue
             # Updating Next Q
             if all((
                 not next_q,
@@ -2051,15 +2245,25 @@ class BBS:
 
         pn_bid_s = []
         bl_bid_s = []
+        now = time.time()
+        closed = {t for t in ('P', 'B') if not fwd_window.type_open(fwd_cfg, t, now)}   # Block A: per type
+        waiting = False
         for bid, msg_to_fwd in bbs_fwd_q.items():
             typ  = msg_to_fwd.get('typ', '')
             flag = msg_to_fwd.get('flag', 'F')
             if flag not in ['F', 'S=']:
                 continue
+            if typ in closed:
+                waiting = True
+                continue
             if typ == 'P':
                 pn_bid_s.append(bid)
             elif typ == 'B':
                 bl_bid_s.append(bid)
+        if waiting:
+            self._note_window_wait(bbs_call, now)
+        else:
+            self._window_wait_done(bbs_call)
 
         # PN-Prio FWD
         if fwd_cfg.get('pn_prio', True):
@@ -2093,6 +2297,8 @@ class BBS:
             flag          = msg_to_fwd.get('flag', 'F')
             if flag != 'F':
                 continue
+            if msg_to_fwd.get('typ', '') in closed:
+                continue                            # Block A: outside the window of its type
             msg_to_fwd['flag'] = '$'
             bbs_fwd_next_q.append(bid)
             self._fwd_ports[fwd_port_id]['block_byte_c'] += bytes_to_send
@@ -2297,6 +2503,8 @@ class BBS:
 
         if not self.is_fwd_enabled():
             return                                  # paused by the switch: no new outgoing session
+        if not self.outgoing_calls_on():
+            return                                  # A-F2: main switch 'outgoing calls' off, tasks stay
         for port_id, fwd_port in self._fwd_ports.items():
             if self.is_fwd_stopping(port_id):
                 continue
@@ -2333,6 +2541,10 @@ class BBS:
                     continue
                 if noConnect:
                     BBS_LOG.debug(log_tag + f"{to_bbs_call} no outgoing connect. Skipping.")
+                    continue
+                if not fwd_window.conn_open(fwd_bbs_cfg):
+                    # Block A: no call outside the partner's call window; the task stays, mails stay queued
+                    self._note_window_wait(to_bbs_call)
                     continue
                 # port_id = fwd_bbs_cfg.get('port_id'),
                 # own_call    = fwd_bbs_cfg.get('own_call'),
@@ -2389,9 +2601,10 @@ class BBS:
         for h_bbs_k, cfg in self._fwd_cfg.items():
             sched_cfg           = {}
             revers_fwd          = cfg.get('reverseFWD', False)
-            outgoing_fwd        = cfg.get('auto_conn', True)
+            # Block A S0: the partner has no key 'auto_conn' (it was always True); its switch is noConnect
+            outgoing_fwd        = not cfg.get('noConnect', False) and self.outgoing_calls_on()
             if all((revers_fwd, outgoing_fwd)):
-                sched_cfg       = cfg.get('scheduler_cfg', {})
+                sched_cfg       = fwd_window.with_conn_window(cfg.get('scheduler_cfg', {}), cfg)
             autoconn_cfg = {
                 'task_typ':     TASK_TYP_FWD,
                 'max_conn':     int(self._pms_cfg.get('single_auto_conn', True)),
@@ -2533,10 +2746,17 @@ class BBS:
 
     ###################################
     # Auto FWD
-    def start_autoFwd(self, fwd_bbs: str):
+    def start_autoFwd(self, fwd_bbs: str, force: bool = False):
+        """ force: a start by the sysop (fwd_now), also outside the partner's call window (Block A) """
         fwd_bbs_cfg = self._fwd_cfg.get(fwd_bbs, {})
         if not fwd_bbs_cfg:
             BBS_LOG.error(f"AutoFWD start: No cfg for {fwd_bbs}")
+            return None
+        if not force and not self.outgoing_calls_on():
+            BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs}: outgoing calls switched off, no connect")
+            return None
+        if not force and not fwd_window.conn_open(fwd_bbs_cfg):
+            BBS_LOG.info(self._logTag + f"AutoFWD start: {fwd_bbs} outside its call window, no connect")
             return None
         autoconn_cfg = {
             'task_typ':     TASK_TYP_FWD,
@@ -3385,7 +3605,7 @@ class BBS:
         if bbs_call in self._fwd_BBS_q:
             self._fwd_BBS_q[bbs_call]['bbs_fwd_timeout'] = time.time()
         self._status_snap = None
-        return self.start_autoFwd(bbs_call) is not None
+        return self.start_autoFwd(bbs_call, force=True) is not None
 
     def fwd_block(self, bbs_call: str) -> bool:
         """ Sysop: no outgoing forward connect to this partner until fwd_unblock (memory only) """
@@ -3603,28 +3823,6 @@ class BBS:
             'flag': data[0][16],
         }
 
-    def get_hold_msg_fm_BID(self, bid):
-        data = self._db.bbs_get_in_msg_by_BID(bid)
-        if not data:
-            return {}
-        return {
-            'typ':          data[0][15],
-            'bid':          data[0][1],
-            'from_call':    data[0][2],
-            'from_bbs':     data[0][3],
-            'to_call':      data[0][4],
-            'to_bbs':       data[0][5],
-            'size':         data[0][6],
-            'subject':      data[0][7],
-            'header':       data[0][8],
-            'msg':          data[0][9],
-            'path':         data[0][10],
-            'time':         data[0][11],
-            'rx-time':      data[0][12],
-            'new':          data[0][13],
-            'flag':         data[0][14],
-        }
-
     def get_trash_msg_fm_BID(self, mid, tag='IN'):
         if tag == 'IN':
             data = self._db.bbs_get_in_msg_by_MID(mid)
@@ -3696,6 +3894,35 @@ class BBS:
             thread (statistics, status view) """
         return self._st().speeds()
 
+    def outgoing_calls_on(self) -> bool:
+        """ A-F2: global main switch 'outgoing calls' (pms_cfg auto_conn). Off: no automatic call to any partner
+            (queue, schedule, MAIL beacon); partners that call us and the sysop's 'FWD now' still work. """
+        return bool((self._pms_cfg or {}).get('auto_conn', True))
+
+    def _note_window_wait(self, call: str, now: float = None):
+        """ Block A: mails of `call` wait for a window. Memory only; one warning in the BBS log when the wait
+            passes OLD_WARN_H (plan A risk), again after the next wait. """
+        now = time.time() if now is None else now
+        waits = getattr(self, '_window_wait', None)
+        if waits is None:
+            waits = self._window_wait = {}
+        since, warned = waits.get(call, (now, False))
+        if not warned and now - since >= fwd_window.OLD_WARN_H * 3600:
+            BBS_LOG.warning(self._logTag + f"{call}: mails wait for the forward window for more than "
+                                           f"{fwd_window.OLD_WARN_H} h, check the window")
+            warned = True
+        waits[call] = (since, warned)
+
+    def window_wait_since(self, call: str):
+        """ epoch since when mails of `call` wait for a window, None if not (memory, any thread) """
+        ent = (getattr(self, '_window_wait', None) or {}).get(call)
+        return ent[0] if ent else None
+
+    def _window_wait_done(self, call: str):
+        waits = getattr(self, '_window_wait', None)
+        if waits:
+            waits.pop(call, None)
+
     def get_partner_states(self) -> dict:
         """ {call: dict(state, mode, next_try, last_ok, last_err, queued_pn, queued_bl)} for the partner tab, any
             thread; from the status overview (memory only, cached 1 s). state: connected / waiting / error /
@@ -3724,7 +3951,9 @@ class BBS:
             conn = sessions.get(call)
             ret[call] = dict(state=state, mode=str(getattr(conn, '_mode', '') or '') if conn else '',
                              next_try=part.get('next_ts'), last_ok=part.get('last_ts') if part.get('last_ok') else None,
-                             last_err=part.get('reason', ''), queued_pn=part['q_pn'], queued_bl=part['q_bl'])
+                             last_err=part.get('reason', ''), queued_pn=part['q_pn'], queued_bl=part['q_bl'],
+                             # Block A: {conn_window/pn_window/bl_window: None open or epoch of the next opening}
+                             window=fwd_window.state(cfg), window_wait=self.window_wait_since(call))
         return ret
 
     def set_pms_cfg(self):
@@ -3824,9 +4053,6 @@ class BBS:
 
     def del_fwd_q_by_FWD_ID(self, fwdid_list: list):
         return self._db.bbs_del_fwdQ_by_FWDID(fwdid_list)
-
-    def unhold_msg_by_BID(self, bid_list: list):
-        return self._db.bbs_unhold_msg_by_BID(bid_list)
 
     def set_bid(self, bid):
         return self._db.pms_set_bid(bid)

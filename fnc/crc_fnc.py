@@ -1,31 +1,25 @@
-from cfg.logger_config import logger
 
 #####################################################
 # YAPP CRC
-def init_crctab():
-    """ By: ChatGP """
-    """ YAPP Protocol """
-    # print("CRC-TAB INIT")
-    logger.info("CRC-TAB: Init")
-    crctab = [0] * 256
-    bitrmdrs = [0x9188, 0x48C4, 0x2462, 0x1231, 0x8108, 0x4084, 0x2042, 0x1021]
+CRC16_POLY = 0x1021                 # x^16 + x^12 + x^5 + 1 (CCITT), MSB first
 
+
+def init_crctab(poly: int = CRC16_POLY) -> list:
+    """ Table for get_crc: entry n = n * x^16 mod poly, built from the polynomial (no table from other sources). """
+    table = []
     for n in range(256):
-        r = 0
-        for m in range(8):
-            mask = 0x0080 >> m
-            if n & mask:
-                r = bitrmdrs[m] ^ r
-        crctab[n] = r
-    logger.info("CRC-TAB: Init complete")
-    return crctab
+        reg = n << 8
+        for _ in range(8):
+            reg = ((reg << 1) ^ poly) if reg & 0x8000 else (reg << 1)
+        table.append(reg & 0xFFFF)
+    return table
 
 
 CRC_TAB = init_crctab()
 
 
 def get_crc(data: b'', crc: int = 0):
-    """ AutoBIN/YAPP CRC (DC4OX table). crc: value of the data before, for block-wise use:
+    """ AutoBIN/YAPP CRC (table from CRC16_POLY). crc: value of the data before, for block-wise use:
         get_crc(b + c) == get_crc(c, get_crc(b)) """
     for byte in data:
         crc = CRC_TAB[(crc >> 8) & 0xFF] ^ ((crc << 8) & 0xFFFF) ^ byte

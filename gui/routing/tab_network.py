@@ -15,10 +15,11 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.gui_classes.guiCL_bind import trace_owned
-from gui.routing.node_menu import NodeMenu
+from gui.routing import node_menu
 from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, map_palette, theme_background, \
     STATE_SYMBOL
 from gui.routing.map_layer import NetworkMapLayer
+from gui.gui_classes.guiCL_object_menu import ObjectMenu
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.routing.topology import build_network, layout_ring, NetFilter, node_label, view_prune, \
     normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer
@@ -108,8 +109,7 @@ class NetworkTab(ttk.Frame):
         self._list = SortableTree(list_f, LIST_COLUMNS, height=18)
         self._list.pack(fill=tk.BOTH, expand=True)
         self._list.tree.bind('<<TreeviewSelect>>', lambda _e: self._select(self._list.selected()))
-        self._menu = NodeMenu(self, window, s)
-        self._list.tree.bind('<Button-3>', self._list_menu)
+        self._list.row_menu(node_menu.row_entries(window, s, routable=lambda v: self._routable(v.get('#iid'))))
         schema_f = ttk.Frame(self._views)
         zbar = ttk.Frame(schema_f)
         zbar.pack(side=tk.TOP, fill=tk.X, pady=(2, 0))
@@ -135,7 +135,8 @@ class NetworkTab(ttk.Frame):
         self._canvas.bind('<ButtonPress-1>', self._drag_start, add='+')
         self._canvas.bind('<B1-Motion>', self._drag_move)
         self._canvas.tag_bind('node', '<Button-1>', self._canvas_click)
-        self._canvas.tag_bind('node', '<Button-3>', self._canvas_menu)
+        self._node_menu = ObjectMenu(self._canvas, lambda _item: self._canvas_entries(),
+                                     lambda k: s(k) if k.startswith(('rt_', 'rm_', 'sm_')) else k, tag='node')
         self._map_f = ttk.Frame(self._views)
         self._map_hint = ttk.Label(self._map_f, text='', wraplength=600, justify=tk.LEFT)
         self._map_hint.pack(side=tk.BOTTOM, fill=tk.X, padx=4, pady=2)
@@ -459,25 +460,16 @@ class NetworkTab(ttk.Frame):
         if call:
             self._select(call)
 
-    # ---- right-click menu (same as Betrieb › Ziele) ---------------------------------------------
-    def _popup(self, event, call: str):
+    # ---- right-click menu (PRIO 67 stage 2, gui/routing/node_menu.py) ----------------------------
+    def _routable(self, call) -> bool:
+        """a node of the network that is not the own one (no route check / connect to itself)"""
         node = self._net.nodes.get(call) if call and self._net is not None else None
-        if node is None or node.kind == 'own':
-            return                          # no route check / connect to the own node
-        self._menu.popup(event, call)
+        return node is not None and node.kind != 'own'
 
-    def _list_menu(self, event):
-        iid = self._list.tree.identify_row(event.y)
-        if iid:
-            self._list.tree.selection_set(iid)
-            self._list.tree.focus(iid)
-            self._popup(event, iid)
-
-    def _canvas_menu(self, _event):
+    def _canvas_entries(self) -> list:
+        """the node under the mouse; none for the own node"""
         call = self._canvas_call()
-        if call:
-            self._select(call)
-            self._popup(_event, call)
+        return node_menu.object_entries(self._win, call) if self._routable(call) else []
 
     # ---- map --------------------------------------------------------------------------------------
     def _ensure_map(self):

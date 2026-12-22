@@ -88,6 +88,18 @@ class TestModel(_Files):
         self.assertEqual(model.connection_values('direwolf', cfg), ('127.0.0.1', '8001'))
         self.assertEqual(dm.connection_values(cfg, dict(conf=self.conf)), ('127.0.0.1', '10095'))
 
+    def test_remote_host_becomes_local(self):
+        """ GUI-2>DIREWOLF-3: a KISSTCP port to another computer switched to DIREWOLF must reach the Dire Wolf
+            PoPT starts here, not the other host; a local host (127.x, localhost, ::1) stays """
+        cfg = port_cfg(3, 'KISSTCP', ('192.0.2.10', 10095))
+        self.assertEqual(dm.connection_values(cfg), ('127.0.0.1', '10095'))
+        for host, want in (('192.0.2.10', '127.0.0.1'), ('', '127.0.0.1'), ('localhost', 'localhost'),
+                           ('127.0.0.2', '127.0.0.2'), ('::1', '::1')):
+            new = dict(parm_PortParm=(host, 10095))
+            with patch.object(dm, 'instance_from_form', return_value=(dict(name='dw-port3'), ['stop'])):
+                dm.apply_to_cfg(new, dict(direwolf={}), [], check_files=False)
+            self.assertEqual(new['parm_PortParm'], (want, 10095), host)
+
     def test_collect_errors(self):
         cfg = port_cfg(1, 'KISSTCP', ('127.0.0.1', 10095))
         with patch.object(dm, '_ext_cfgs', return_value=[]):

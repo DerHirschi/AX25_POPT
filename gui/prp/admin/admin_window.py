@@ -19,6 +19,7 @@ from prp.prp_const import PRP_OPT_STATE_UPDATE
 from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
+from . import row_menu as rmenu
 from .channel_strip import ChannelStrip
 from .status_lights import StatusLights
 from .tab_overview import OverviewTab
@@ -166,6 +167,8 @@ class PRPAdminWindow(tk.Toplevel):
         self._st_tree.column('ch', width=48, anchor='e', stretch=False)
         self._st_tree.grid(row=1, column=0, sticky='ns')
         self._st_tree.bind('<<TreeviewSelect>>', self._on_station_select)
+        rmenu.attach(self._st_tree, [rmenu.show_entry(self._st_tree, 'prpa_rm_open_station'),
+                                     rmenu.name_entry(self._st_tree)])
         self._st_tree.tag_configure('none', foreground=self.pal['quiet'])
         # empty list: short text instead of an empty area (shown over the tree, same cell)
         self._st_empty = ttk.Label(side, style='PRPQuiet.TLabel', wraplength=190, justify='left',

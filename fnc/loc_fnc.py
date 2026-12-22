@@ -175,7 +175,7 @@ def locator_to_coordinates(locator):
 def coordinates_to_locator(latitude, longitude):
     """
         Source: https://github.com/4x1md/qth_locator_functions
-        License location: doc/qth_locator_functions-master/LICENSE
+        License location: doc-other/qth_locator_functions-master/LICENSE
         Created on Mar 3, 2017
 
         @author: 4X5DM

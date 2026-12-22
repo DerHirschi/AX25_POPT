@@ -21,7 +21,8 @@ Triggers. A state trigger is active while it holds; an event trigger is active f
     time        {at 'HH:MM', days [0..6]}                     event, once per day
     sensor      {name, above|below, hysteresis}              state with hysteresis
     cli / mqtt  {command} / {topic}                           event, from engine.fire()
-Condition (optional, one): window, gpio_level or sensor (same fields).
+Condition (optional, one): window, gpio_level or sensor (same fields), or
+    dx_mode     {active true|false, port}         DX mode (core/dx_mode.py) on/off, on one port or any
 Actions get 'on' when the rule becomes active, 'off' when it ends, and 'tick' every tick while
 there is a rule (only the types in TICK_ACTIONS, e.g. gpio_follow for blinking).
 
@@ -48,10 +49,12 @@ LOG_TAG = 'Automation: '
 STATE_TRIGGERS = ('gpio_level', 'alarm', 'window', 'sensor')
 EVENT_TRIGGERS = ('gpio_edge', 'time', 'cli', 'mqtt')
 TRIGGERS = STATE_TRIGGERS + EVENT_TRIGGERS
-CONDITIONS = ('window', 'gpio_level', 'sensor')
+CONDITIONS = ('window', 'gpio_level', 'sensor', 'dx_mode')
 ALARMS = ('dx', 'conn', 'pms', 'aprs', 'sysop', 'fwd')
 RADIO_ACTIONS = ('beacon', 'aprs_beacon', 'automail', 'connect_cmd')
-LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish', 'text_variant')
+# dx_mode only lessens radio traffic (beacons, forward, NODES): local, no send brake (PRIO 53 X-G2)
+LOCAL_ACTIONS = ('gpio_set', 'gpio_follow', 'gpio_pulse', 'var', 'sysop_msg', 'mqtt_publish', 'text_variant',
+                 'dx_mode')
 ACTIONS = LOCAL_ACTIONS + RADIO_ACTIONS
 TICK_ACTIONS = ('gpio_follow', 'gpio_pulse')
 
@@ -64,6 +67,7 @@ BRAKE_REMOTE_MIN = 60.0         # from remote: hard lower limit
 BRAKE_HARD_MIN = 10.0           # local: hard lower limit of the interval (review R20c)
 BRAKE_HARD_MAX_PER_HOUR = 60    # per rule: hard upper limit of sends per hour
 
+DX_MAX_MIN = (5, 480)            # same range as dx_mode_cfg max_min
 _HHMM = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 _VAR_NAME = re.compile(r'^[A-Za-z][A-Za-z0-9_]{0,15}$')
 
@@ -144,9 +148,44 @@ def _check_part(part: dict, kinds, what: str) -> list:
             errors.append(f"{what}: sensor name missing")
         if ('above' in part) == ('below' in part):
             errors.append(f"{what}: exactly one of above/below")
+    if kind == 'dx_mode':
+        if 'active' in part and not isinstance(part['active'], bool):
+            errors.append(f"{what}: active must be true/false")
+        if 'port' in part and (not isinstance(part['port'], int) or isinstance(part['port'], bool)
+                               or part['port'] < 0):
+            errors.append(f"{what}: port must be a port number")
     if kind == 'cli' and not re.match(r'^[A-Za-z][A-Za-z0-9]{0,11}$', str(part.get('command', ''))):
         errors.append(f"{what}: command must be 1-12 letters/digits")
     return errors
+
+
+def _dx_action_errors(act) -> list:
+    errors = []
+    if not isinstance(act.get('on', True), bool):
+        errors.append('on must be true (start) or false (stop)')
+    ports = act.get('ports', [])
+    if not isinstance(ports, list) or not all(isinstance(p, int) and not isinstance(p, bool) and p >= 0
+                                              for p in ports):
+        errors.append('ports must be a list of port numbers')
+    if 'max_min' in act:
+        val = act['max_min']
+        if isinstance(val, bool) or not _finite(val) or not DX_MAX_MIN[0] <= float(val) <= DX_MAX_MIN[1]:
+            errors.append(f'max_min must be {DX_MAX_MIN[0]}..{DX_MAX_MIN[1]} minutes')
+    if not isinstance(act.get('follow', False), bool):
+        errors.append('follow must be true/false')
+    return errors
+
+
+def dx_ports(rule) -> list:
+    """ ports a rule names for the DX mode (actions and condition), for the port check of rules_store """
+    ports = []
+    for act in rule.get('actions') or []:
+        if act.get('type') == 'dx_mode' and isinstance(act.get('ports'), list):
+            ports += act['ports']
+    cond = rule.get('condition') or {}
+    if cond.get('type') == 'dx_mode' and 'port' in cond:
+        ports.append(cond['port'])
+    return ports
 
 
 def validate_rule(rule: dict) -> tuple:
@@ -182,6 +221,8 @@ def validate_rule(rule: dict) -> tuple:
             errors.append(f"action {idx + 1}: call missing (own station)")
         elif kind == 'text_variant' and not valid_variant(act.get('variant')):
             errors.append(f"action {idx + 1}: variant must be 1-16 of a-z 0-9 _ -")
+        elif kind == 'dx_mode':
+            errors += [f"action {idx + 1}: {err}" for err in _dx_action_errors(act)]
     trig = (rule.get('trigger') or {}).get('type')
     if trig == 'mqtt' and is_radio_rule(rule) and not rule.get('mqtt_radio_ok'):
         errors.append('MQTT may trigger radio actions only with mqtt_radio_ok (F13)')
@@ -277,8 +318,9 @@ class Facts:
     """ what the engine may read, given from outside (S4c: GPIO snapshot, core alarms, sensor
     store). Everything optional; a missing value reads as None. """
 
-    def __init__(self, gpio=None, alarms=None, sensor=None, now=None):
+    def __init__(self, gpio=None, alarms=None, sensor=None, now=None, dx_mode=None):
         self.gpio = gpio or (lambda pin: None)            # pin -> logical level or None
+        self.dx_mode = dx_mode or (lambda port: None)     # port or None (any) -> DX mode on, None = unknown
         self.alarms = alarms or (lambda name: False)      # alarm name -> bool
         self.sensor = sensor or (lambda name: None)       # sensor name -> value or None
         self.now = now or datetime.now                    # -> local datetime
@@ -431,6 +473,9 @@ class RuleEngine:
         if kind == 'sensor':
             st.cond_sensor_on = self._sensor_state(cond, self.facts.sensor(cond['name']), st.cond_sensor_on)
             return st.cond_sensor_on
+        if kind == 'dx_mode':
+            on = self.facts.dx_mode(cond.get('port'))
+            return on is not None and on == cond.get('active', True)     # unknown: never met
         return False
 
     def tick(self):

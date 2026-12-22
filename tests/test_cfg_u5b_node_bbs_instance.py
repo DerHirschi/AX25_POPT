@@ -131,12 +131,13 @@ class NodeAndBBSInOneInstance(unittest.TestCase):
             got = self._read(one)
             self.assertEqual(got['stations'], {'MD1ABC': 'USER', 'MD1ABC-5': 'NODE', 'MD1ABC-8': 'BOX'})
             self.assertEqual(got['ports'], {
-                '0': ['KISSTCP', ['192.0.2.10', 10093], CALLS, 'ptt', 'dw-port0'],
+                # a managed Dire Wolf runs here: the remote modem host becomes 127.0.0.1 (DEV-Direwolf ff0ba705)
+                '0': ['KISSTCP', ['127.0.0.1', 10093], CALLS, 'ptt', 'dw-port0'],
                 '1': ['AXIP', ['0.0.0.0', 10094], CALLS, 'off', ''],
                 '2': ['AXIP', ['0.0.0.0', 10095], CALLS, 'off', ''],
             })
             self.assertEqual(got['routing'], [True, 'MD1ABC-5', 'MDABC'])
-            self.assertEqual(got['bbs'], ['MD1ABC-8', 'MD1ABC', '#HH.DEU.EU', True, False])
+            self.assertEqual(got['bbs'][:4], ['MD1ABC-8', 'MD1ABC', '#HH.DEU.EU', True])   # auto_conn: W9 decides
             self.assertEqual(got['ext'], {'dw-port0': [True, True, True]})
 
             export = os.path.join(tmp, 'export.json')

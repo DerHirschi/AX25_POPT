@@ -696,6 +696,21 @@ class RoutingEngine:
         from cfg.popt_config import POPT_CFG
         return ctext_hold_default(POPT_CFG.get_port_CFG_fm_id(int(port_id)) or {})
 
+    def port_typ(self, port_id) -> str:
+        """Type of a port (parm_PortTyp: 'AXIP', 'KISSTCP' ...): the running port, else its config;
+        '' unknown. Only reads, never raises."""
+        port = self.get_port(port_id)
+        typ = getattr(port, 'port_typ', '') if port is not None else ''
+        if typ:
+            return str(typ)
+        try:
+            from cfg.popt_config import POPT_CFG
+            return str((POPT_CFG.get_port_CFG_fm_id(int(port_id)) or {}).get('parm_PortTyp', '') or '')
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('port_typ', type(ex).__name__),
+                          f'Routing: type of port {port_id} unknown: {ex!r}')
+            return ''
+
     def link_max_sabm(self, conn) -> int:
         """B1, for the AX.25 connection: most SABM of one connect try. Only for a routing link we
         call (l3_link set, outgoing); 0 = the port's N2. Only reads, never raises."""

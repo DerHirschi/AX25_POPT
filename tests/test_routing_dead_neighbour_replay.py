@@ -1,7 +1,8 @@
 """B1 replay (Koordination 22.12.): in the anonymised 3 h AXIP capture the TNN node MD001Q calls the neighbour
 MD022, which never answers, with 267 SABM (89 bursts of 3, every ~122 s, without end). PoPT in the same
 situation: at most link_max_sabm SABM per try (the AX.25 side asks the engine) and a growing pause
-(link_tries_fast, link_pause_max). The neighbour's own frames of the capture (none) are fed as 'heard'.
+(link_tries_fast, link_pause_max; R42: on AXIP at most 300 s, so a way back is seen after 5 min at the
+latest, TNN ~2 min). The neighbour's own frames of the capture (none) are fed as 'heard'.
 Fixture: tests/routing_capture/dead_neighbour_sabm.json (SABM times only). With POPT_TEST_CORPUS (folder
 or file) the fixture is checked against the full capture as well."""
 import glob
@@ -85,6 +86,7 @@ class TestPoptSameSituation(unittest.TestCase):
         self.e.db.set_peers(self.e.links.build_peers(routing))
         self.e.refresh_claim_map()
         self.peer = self.e.db.find_peer(NBR, 0)
+        self.e.port_typ = lambda port_id: 'AXIP'          # the capture is an AXIP link
         self.clock = Clock()
         patcher = mock.patch.object(LM.time, 'time', self.clock)
         patcher.start()
@@ -111,19 +113,19 @@ class TestPoptSameSituation(unittest.TestCase):
 
     def test_sabm_per_try_is_limited(self):
         outgoing = SimpleNamespace(is_incoming_conn=False, l3_link=self.e)
-        self.assertEqual(self.e.link_max_sabm(outgoing), 5)
+        self.assertEqual(self.e.link_max_sabm(outgoing), 3)
 
     def test_far_fewer_sabm_than_tnn(self):
         tries, pauses = self._replay()
         sabm = len(tries) * self.e.link_max_sabm(SimpleNamespace(is_incoming_conn=False, l3_link=self.e))
-        # tries at 0, 30, 90, 210, 450, 930, 1530, 2730, 4530, 6330, 8130, 9930 s
-        self.assertEqual(len(tries), 12)
-        self.assertEqual(sabm, 60)
-        self.assertLess(sabm * 4, len(FIX['sabm']))                    # TNN: 267 in the same 3 h
+        # tries at 0, 30, 90, 210, 450 s, then every 300 s (AXIP)
+        self.assertEqual(len(tries), 40)
+        self.assertEqual(sabm, 120)
+        self.assertLess(sabm * 2, len(FIX['sabm']))                    # TNN: 267 in the same 3 h
         self.assertEqual(pauses, sorted(pauses))                       # the pause only grows
-        self.assertEqual(max(pauses), self.e.params['link_pause_max'])
+        self.assertEqual(max(pauses), 300)                             # a way back is seen after 5 min at most
         last_hour = [t for t in tries if t > FIX['duration'] - 3600]
-        self.assertLessEqual(len(last_hour) * 5, 10)                   # TNN: about 88 SABM in the last hour
+        self.assertLessEqual(len(last_hour) * 3, 36)                   # TNN: about 88 SABM in the last hour
 
     def test_frame_of_the_neighbour_would_end_the_pause(self):
         """The capture has none; a frame in the middle would bring the next try at once."""

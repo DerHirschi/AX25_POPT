@@ -53,6 +53,11 @@ class IGateTab:
         self._tree.column('last_rx', width=80, stretch=False)
 
     # ==========================================================
+
+    @property
+    def tree(self):
+        """ the status table (row menu, PRIO 67 stage 2) """
+        return self._tree
     def init_tree(self):
         if not hasattr(self._ais_obj, 'get_igates_tab'):
             return

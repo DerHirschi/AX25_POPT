@@ -28,7 +28,7 @@ class Rx(unittest.TestCase):
         self.pub = []
         self.bbs = BBS.__new__(BBS)
         self.bbs._logTag = 'BBS-Test: '
-        self.bbs._pms_cfg = dict(getNew_BBS_cfg(), user='MD1BBS')
+        self.bbs._pms_cfg = dict(getNew_BBS_cfg(), user='MD1BBS', auto_conn=True)   # A-F2 main switch on
         self.bbs._fwd_cfg = {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0)}
         self.bbs._fwd_connections = []
         self.bbs._fwd_ports = {0: {}}
@@ -79,8 +79,9 @@ class Rx(unittest.TestCase):
         self.assertEqual(self.bbs.get_beacon_notes(), [])
 
     def test_queue_limit(self):
-        for _ in range(BBS.MB_RX_MAX_Q + 10):
-            self.bbs.on_ui_frame(1, frame())
+        self.bbs._pms_cfg['mail_beacon_rx_calls'] = [f'MD{n % 10}Q{n:02d}' for n in range(BBS.MB_RX_MAX_Q + 10)]
+        for call in self.bbs._pms_cfg['mail_beacon_rx_calls']:     # many known senders (S2: quota per sender)
+            self.bbs.on_ui_frame(1, frame(frm=call))
         self.assertEqual(len(self.bbs._mb_rx_q), BBS.MB_RX_MAX_Q)
 
     def test_no_forward_by_default(self):
@@ -148,7 +149,7 @@ class RxM1M2(Rx):
         self.assertEqual(len(self.bbs.get_beacon_notes()), 2)
 
     def test_m1_group_closes_at_the_latest(self):
-        key, open_until = (1, 'MD2BBS-1'), []
+        key, open_until = (1, 'MD2BBS'), []
         for t in range(0, BBS.MB_RX_GROUP_MAX_S + 20, 20):      # a frame every 20 s, never a 30 s pause
             with patch('bbs.bbs_main.time.time', return_value=100.0 + t):
                 self.bbs.on_ui_frame(1, frame(b'x'))
@@ -259,6 +260,39 @@ class RxM3M6(Rx):
             self.bbs.on_ui_frame(1, frame(frm=f'MD9E{n:02d}'))
             self.bbs._mail_beacon_rx_task(now=0.0)          # not ready yet: groups stay open
         self.assertEqual(len(self.bbs._mb_rx_groups), BBS.MB_RX_MAX_GROUPS)
+
+    def test_s2_ssid_variants_take_one_group(self):
+        """ SECURITY>BBS-25 S2: a faked partner call with SSIDs 0-15 takes one slot, not all """
+        self.bbs._pms_cfg['mail_beacon_rx_known_only'] = False
+        for ssid in range(16):
+            self.bbs.on_ui_frame(1, frame(frm=f'MD7FAK-{ssid}'))
+            self.bbs._mail_beacon_rx_task(now=0.0)
+        self.assertEqual(list(self.bbs._mb_rx_groups), [(1, 'MD7FAK')])
+        self.assertEqual(self.bbs._mb_rx_groups[(1, 'MD7FAK')][4], 'MD7FAK-0')       # the first SSID owns it
+
+    def test_s2_queue_quota_per_sender(self):
+        for n in range(BBS.MB_RX_MAX_Q_PER_SENDER):
+            self.assertTrue(self.bbs.on_ui_frame(1, frame(frm=f'MD2BBS-{n}')))
+        self.assertFalse(self.bbs.on_ui_frame(1, frame()))                  # same base call: quota used up
+        self.bbs._pms_cfg['mail_beacon_rx_calls'] = ['MD6OTH']
+        self.assertTrue(self.bbs.on_ui_frame(1, frame(frm='MD6OTH')))       # another sender still fits
+
+    def test_s1_bad_beacon_logs_throttled(self):
+        with patch.object(self.bbs, '_on_mail_beacon', side_effect=ValueError('x')), \
+                patch('bbs.bbs_main.log_throttled') as lt, patch('bbs.bbs_main.logger') as lg:
+            self.rx(frame())
+        lt.assert_called_once()
+        self.assertEqual(lt.call_args[0][2], ('mb_rx', 'MD2BBS'))
+        lg.error.assert_not_called()
+
+    def test_n2_beacon_values_db_error_logged(self):
+        self.bbs._db = MagicMock()
+        self.bbs._db.bbs_get_pn_msg_Tab_for_GUI.side_effect = RuntimeError('db gone')
+        with patch('bbs.bbs_main.log_throttled') as lt:
+            values = self.bbs._mail_beacon_values()
+        self.assertEqual((values['N'], values['L']), (0, 0))
+        lt.assert_called_once()
+        self.assertIn('db gone', lt.call_args[0][3])
 
 
 if __name__ == '__main__':

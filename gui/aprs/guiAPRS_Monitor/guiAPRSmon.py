@@ -125,6 +125,12 @@ class AISmonitor(tk.Toplevel):
                 ('action', 'aprs_mon_m_filter_call', lambda iid, t=table: self._filter_on_row(t, iid), '#iid'),
             ])
             table.tree.bind('<<TreeviewSelect>>', lambda e, t=table: self._row_selected(e, t))
+        # PRIO 67 stage 2: IGate status, IGate and DIGI monitor (only open/show, gui/aprs/aprs_row_actions.py)
+        from gui.aprs.aprs_row_actions import call_entries
+        from gui.gui_classes.guiCL_row_menu import RowMenu
+        for tree, column in ((self._igate_tab.tree, 'call'), (self._igate_mon_cl.own_igate_tree, 'node_id'),
+                             (self._digi_mon_cl.digi_tree, 'node_id')):
+            RowMenu(tree, call_entries(self._root_cl, column), self._getTabStr)
         ##############################################
         # Frame für den linken Bereich
         ##############################################
