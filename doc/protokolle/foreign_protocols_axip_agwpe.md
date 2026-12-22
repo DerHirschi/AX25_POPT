@@ -12,7 +12,9 @@
 ## Kurzfassung (Deutsch)
 
 AXIP verpackt AX.25-Rahmen in IP. PoPT kann davon nur die UDP-Form (AXUDP) über IPv4: ein Rahmen je Datagramm,
-mit angehängter CRC. Rohes IP (Protokoll 93) und IPv6 gibt es nicht. AGWPE ist eine TCP-Schnittstelle, die auch
+mit angehängter CRC. Rohes IP (Protokoll 93) und IPv6 gibt es nicht. Ein AXIP-Port verwirft ab Werk Kopien eines I-Rahmens, die von derselben
+Adresse binnen 10 s noch einmal kommen (verspätete IP-Duplikate würden sonst nach dem Umlauf der Folgenummern als
+neue Daten genommen). AGWPE ist eine TCP-Schnittstelle, die auch
 Soundmodem und Dire Wolf anbieten. PoPT nutzt dort nur Rohrahmen und macht die AX.25-Schicht 2 selbst. Ab Werk
 sendet PoPT auf AGW-Port 0 und nimmt alle AGW-Ports an; ein fester AGW-Port und eine Flusskontrolle ('y') sind
 einstellbar. Gegen fremde AXUDP-Software ist PoPT nur im Betrieb mit TNN-Knoten erprobt, gegen einen echten AGW-Server
@@ -41,6 +43,7 @@ gar nicht.
 | X4 | Bind address | Without an own address configured, PoPT binds to the IP its own host name resolves to, not to all addresses (0.0.0.0). With several network cards, enter the address explicitly. |
 | X5 | Name resolution | The destination host name is resolved for every frame sent (no own cache; the operating system may cache). |
 | X6 | TXD | `parm_TXD` only feeds the T1 calculation here. Keep it high for AXIP. |
+| X7 | Duplicate I frames | PoPT drops a copy of an I frame that the same peer address sent within `parm_axip_i_dupe_s` (default 10 s). Plain AX.25 takes such a copy as new data once the sequence numbers have wrapped (see I-frame duplicate filter below). |
 
 ### Configuration keys (port)
 
@@ -51,7 +54,41 @@ gar nicht.
 | `parm_Multicast_anti_spam` | 2 s | duplicate filter (0 = off) |
 | `parm_axip_fail` | 30 | range 0–1000 |
 | `parm_full_duplex` | off | pseudo full duplex (also used for XID) |
+| `parm_axip_i_dupe_s` | 10 s | I-frame duplicate filter window, 0–60 s (0 = off) |
 | `parm_TXD` | 400 ms | only for T1 |
+
+### I-frame duplicate filter (R43, KOORDINATION>AX25-52)
+
+**Problem.** IP networks can deliver a datagram twice, and a copy can arrive seconds late (tunnels, Wi-Fi,
+mobile links; DEV-Multicast measured copies 1–3 s late). AX.25 cannot tell such a copy from new data once the
+sequence numbers have wrapped: with modulo 8 and a fast link, N(S) comes round again within a second, and the late
+copy is taken as the next frame (wrong data, no error). Modulo 128 (EAX.25) makes this far less likely but not
+impossible.
+
+**Rule.**
+1. Port key `parm_axip_i_dupe_s`: window in seconds, 0–60, default 10, 0 = off. AXIP ports only. Not a protocol
+   change: nothing goes on the wire.
+2. Checked are received datagrams with a valid CRC that hold an **I frame** (control field bit 0 = 0). UI, S and U
+   frames are never filtered (beacons repeat their content; RR/RNR polls are byte-identical by nature).
+3. A copy is an I frame whose bytes (address, control, PID, info; the CRC is not part of the key) equal those of an
+   I frame received from the **same IP address and UDP port** less than `parm_axip_i_dupe_s` seconds earlier.
+   The window runs from the first copy and is not extended by later copies.
+4. An I frame with the **P bit** set is never filtered: the peer polls and waits for an answer. Modulo 8 and
+   modulo 128 are told apart by the address field as in the decoder (EAX.25 marks the reserved bit).
+5. A copy is dropped before the link layer sees it and counted per port (`axip_i_dupes`, readable with the
+   port's AXIP counters). The log gets a DEBUG line, throttled.
+6. The table holds the keys of the last window per port (at most 1024 entries; the oldest go first) and is
+   empty after a port restart.
+
+**Cost.** A peer that sends the same I frame again without P within the window, because our acknowledgement got
+lost, gets no answer to that copy. It recovers with its next poll (P = 1, rule 4) or, without polls, with the
+first repeat after the window; at most one more T1. With 10 s and modulo 8 a real new frame with the same bytes
+would need the same N(S), N(R) and content within 10 s: only a peer that repeats the same line again and again
+without anything flowing back could hit this, and then loses one copy of an identical line.
+
+**Tests.** Copies 0.1 s and 3 s late are dropped (modulo 8 wrap at 9600 Bd); a copy after the window is passed on;
+a copy from another address or UDP port is passed on; P = 1 and UI/S/U frames are never filtered; 0 = off;
+counter and table limit; an unchanged port config keeps the factory value.
 
 ### Compatibility
 
