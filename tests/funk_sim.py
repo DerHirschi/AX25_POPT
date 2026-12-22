@@ -326,6 +326,12 @@ class AppConn(SimConn):
     def get_tx_buff(self):
         return bytes(self.tx_raw)
 
+    def _tx_pending_bytes(self):
+        """ as AX25Conn._tx_pending_bytes (R41b), but the user data waits in tx_raw here, not in tx_buf_rawData:
+            without this a disconnect with a full buffer sees no progress and is cut after DISCO_FLUSH_S """
+        return (len(self.tx_raw) + sum(len(data) for _pid, data in self._tx_buf_l3)
+                + sum(len(frame.payload) for frame in self.tx_buf_unACK.values()))
+
     def send_data(self, data, gui_echo=True, file_trans=False, use_prp=False):
         """ the path of AX25Conn.send_data without GUI echo and PRP """
         if self._await_disco:
@@ -616,4 +622,18 @@ class FunkSim:
                     sendezeit_je_nutzbyte_ms=round(air / payload_bytes * 1000, 2) if payload_bytes else 0.0,
                     i_rahmen=len(ia) + len(ib), wiederholungen=rep, winbox_rej=self.winbox_rejs,
                     vor_t1=sum('T1 lower bound' in e for e in early), ohne_poll=sum('without poll' in e for e in early),
-                    fremd=self.foreign.sent if self.foreign else 0, **self.medium.stats)
+                    fremd=self.foreign.sent if self.foreign else 0, link_reset_l2=self.link_resets(),
+                    **self.medium.stats)
+
+    def link_resets(self):
+        """ SABM sent by A or B after the link was up once (UA received): a reset of the running link (AX-D3) """
+        n = 0
+        for st in (self.a, self.b):
+            ev = sorted([(t, 0, c) for t, c in st.dlog] + [(t, 1, c) for t, c in st.slog], key=lambda x: (x[0], x[1]))
+            up = False
+            for _t, sent, c in ev:
+                if not sent and c['ctl_flag'] == 'UA':
+                    up = True
+                elif sent and up and c['ctl_flag'] == 'SABM':
+                    n += 1
+        return n
