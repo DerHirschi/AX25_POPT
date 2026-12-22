@@ -12,13 +12,16 @@ TOP, TX and RX apart; the lines <CR>#HUF:..#<CR> may come split over frames:
     #HUF:OFF# sent packed, our TX off at once; the peer answers #HUF:0# (packed), then TX and RX off
     #HUF:0#   the receiver's RX off (accepted always)
     #HUF:NO#  before a disconnect: both sides off at once, no answer
-    Both send #HUF:ON# (or #HUF:OFF#) at the same moment: each takes the other's line as the answer and sends
-    none (else a plain #HUF:1# would meet an RX that is already on). The answer to our own request is taken
-    without allow_peer.
+    Both send #HUF:ON# (or #HUF:OFF#) at the same moment: a collision counts as mutual confirmation, each takes
+    the other's line as the answer and sends none. A peer that answers anyway: for STRAY_WINDOW s / STRAY_FRAMES
+    frames a frame that is only a control line (plain #HUF:1# with our RX on, packed #HUF:0# with our RX off) is
+    dropped, not decoded. The answer to our own request is taken without allow_peer.
 
-Requests of the peer ('//COMP 1', '//COMP ON/OFF', '#HUF:ON/1/OFF/NO#') act only when allow_peer is set (the
-station may switch our compression; like remote commands). Switching off by the peer and '#HUF:0#' always act:
-staying on cannot help. Without allow_peer the request is only noted (peer_can, error) for the GUI.
+Requests of the peer ('//COMP 1', '//COMP ON/OFF', '#HUF:ON/1/OFF/NO#') act when allow_peer is set: switch on
+and synchronise like WinSTOP. DEV-Koordination 2026-12-22: a global setting, on by default, overridable per
+station in the UserDB (on/off/global); the connection passes the result. Compression changes no rights; the
+protection is the hardened decoder. Switching off by the peer and '#HUF:0#' always act. Without allow_peer the
+request is only noted (peer_can, error) for the GUI.
 
 Received control lines are evaluated after unpacking; a switch acts from the next frame on.
 """
@@ -33,11 +36,14 @@ FAMILY_TOP = 'top'
 FAMILIES = (FAMILY_SP, FAMILY_TOP)
 
 ASK_TIMEOUT = 60.0          # s without #HUF:1#: TOP switch failed
+STRAY_WINDOW = 10.0         # s after a TOP collision in which a stray control line of the peer is dropped
+STRAY_FRAMES = 3            # ... and at most this many received frames
 LINE_MAX = 32               # longest control line we look for; longer lines are plain text
 PACLEN_MAX = 255            # with compression on (SP: PACLEN 256 does not go with //COMP)
 
 _SP_RE = re.compile(rb'//COMP[ \t]+(1|0|ON|OFF)', re.IGNORECASE)
 _TOP_RE = re.compile(rb'#HUF:(ON|OFF|NO|1|0)#')
+_TOP_FRAME = re.compile(rb'[\r\n]*#HUF:(?:ON|OFF|NO|1|0)#[\r\n]*')     # a frame that is only a control line
 _SID_RE = re.compile(rb'\[([A-Za-z0-9_.]+)-([^\]\s$-]*-)?([A-Za-z0-9]*)\$\]')
 
 
@@ -77,7 +83,7 @@ def _line(family: str, word: str) -> bytes:
 class CompLink:
     """ compression state of one connection """
 
-    def __init__(self, family: str = FAMILY_SP, codec_ready: bool = True, allow_peer: bool = False,
+    def __init__(self, family: str = FAMILY_SP, codec_ready: bool = True, allow_peer: bool = True,
                  clock=time.monotonic):
         if family not in FAMILIES:
             raise ValueError(f'unknown compression family {family!r}')
@@ -91,6 +97,7 @@ class CompLink:
         self.error = ''
         self.tx_raw = self.tx_comp = self.rx_raw = self.rx_comp = 0
         self._since = 0.0
+        self._stray = None          # TOP after a collision: ('on'|'off', until, frames left)
         self._clock = clock
         self._buf = b''             # start of the current received line (for lines split over frames)
         self._decoder = huff_comp.TopDecoder()
@@ -168,6 +175,8 @@ class CompLink:
         """ (text, answers) for one received info field: unpacked when rx is on (SP: a frame that fails the strict
             check is taken as it is), then the control lines are looked for. """
         frame = bytes(frame)
+        if self._stray_line(frame):
+            return b'', []
         if self.rx:
             if self.family == FAMILY_SP:
                 text = huff_comp.sp_unpack(frame)
@@ -178,6 +187,23 @@ class CompLink:
         else:
             text = frame
         return text, self.feed(text)
+
+    def _stray_line(self, frame: bytes) -> bool:
+        """ TOP, shortly after a collision (DEV-Koordination, COMP-H1): a peer that answers anyway sends a plain
+            #HUF:1# to our RX that is already on, or a packed #HUF:0# to our RX that is already off. Such a frame is
+            taken as the control line it is and dropped, not decoded. """
+        if self._stray is None:
+            return False
+        kind, until, left = self._stray
+        if left <= 0 or self._clock() > until:
+            self._stray = None
+            return False
+        self._stray = (kind, until, left - 1)
+        if kind == 'on' and self.rx:
+            return bool(_TOP_FRAME.fullmatch(frame))
+        if kind == 'off' and not self.rx:
+            return bool(_TOP_FRAME.fullmatch(huff_comp.TopDecoder().feed(frame)))
+        return False
 
     # -- received text
     def feed(self, data: bytes) -> list:
@@ -238,10 +264,13 @@ class CompLink:
             # would meet our RX already on (Testwache COMP-H1), so no answer; our own request needs no allow_peer
             self._set(self.tx, True)
             self.pending = ''
+            if word == b'ON':
+                self._stray = ('on', self._clock() + STRAY_WINDOW, STRAY_FRAMES)
             return []
         if self.pending == 'off' and word == b'OFF':
             self._set(False, False)                         # both switched off at the same moment: no answer
             self.pending = ''
+            self._stray = ('off', self._clock() + STRAY_WINDOW, STRAY_FRAMES)
             return []
         if not self.rx and not self._peer_may():
             return []

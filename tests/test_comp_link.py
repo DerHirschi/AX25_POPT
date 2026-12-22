@@ -3,7 +3,7 @@ import unittest
 
 from ax25.ax25_comp import huff_comp
 from ax25.ax25_comp.comp_link import (CompLink, Out, TopMonitor, limit_paclen, monitor_sp, sid_family,
-                                      FAMILY_SP, FAMILY_TOP, ASK_TIMEOUT, LINE_MAX)
+                                      FAMILY_SP, FAMILY_TOP, ASK_TIMEOUT, LINE_MAX, STRAY_FRAMES, STRAY_WINDOW)
 
 PACLEN = 128
 
@@ -152,6 +152,45 @@ class TestTop(unittest.TestCase):
         text = b'Hallo MD2ABC\r' * 3
         self.assertEqual(talk(a, text, b), text)
         self.assertEqual(talk(b, text, a), text)
+
+    def test_both_start_other_order(self):
+        a, b, _ = pair(FAMILY_TOP)
+        ra, rb = a.start(), b.start()
+        self.assertEqual(deliver(b, rb, a)[1], [])              # B's ON reaches A first
+        self.assertEqual(deliver(a, ra, b)[1], [])
+        self.assertEqual((a.state(), b.state()), ('on', 'on'))
+        self.assertEqual(talk(b, b'Hallo MD1ABC\r', a), b'Hallo MD1ABC\r')
+
+    def test_collision_peer_answers_anyway(self):
+        # DEV-Koordination H1: a stray plain #HUF:1# shortly after the collision is dropped, not decoded
+        a, b, _ = pair(FAMILY_TOP)
+        a.start(), b.start()
+        a.receive(b'\r#HUF:ON#\r')
+        self.assertEqual(a.state(), 'on')
+        self.assertEqual(a.receive(b'\r#HUF:1#\r'), (b'', []))
+        self.assertEqual(a.receive(huff_comp.top_pack(b'Hallo\r')), (b'Hallo\r', []))
+
+    def test_stray_window_ends(self):
+        a, _, clock = pair(FAMILY_TOP)
+        a.start()
+        a.receive(b'\r#HUF:ON#\r')
+        clock.t += STRAY_WINDOW + 1
+        self.assertNotEqual(a.receive(b'\r#HUF:1#\r')[0], b'')    # now decoded as Huffman like any frame
+        b, _, _ = pair(FAMILY_TOP)
+        b.start()
+        b.receive(b'\r#HUF:ON#\r')
+        for _ in range(STRAY_FRAMES):
+            b.receive(huff_comp.top_pack(b'x'))
+        self.assertNotEqual(b.receive(b'\r#HUF:1#\r')[0], b'')
+
+    def test_off_collision_peer_answers_anyway(self):
+        a, b, _ = pair(FAMILY_TOP)
+        deliver(b, deliver(a, a.start(), b)[1], a)
+        a.stop()
+        a.receive(huff_comp.top_pack(b'\r#HUF:OFF#\r'))         # B switched off at the same moment
+        self.assertEqual(a.state(), 'off')
+        self.assertEqual(a.receive(huff_comp.top_pack(b'\r#HUF:0#\r')), (b'', []))
+        self.assertEqual(a.receive(b'plain\r'), (b'plain\r', []))
 
     def test_both_stop_at_once(self):
         a, b, _ = pair(FAMILY_TOP)
