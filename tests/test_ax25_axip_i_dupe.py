@@ -110,13 +110,15 @@ class TestFilter(unittest.TestCase):
                 self.assertFalse(f.is_copy(PEER, self.raw, is_i, poll, 10, 1.1))
 
     def test_link_decides(self):
-        """ a copy the link would not take as new (N(S) != V(R)) passes, the entry is gone all the same """
-        asked = []
-        self.take(100.0, on_copy=lambda frame: asked.append(frame) or False)
+        """ a copy the link would not take as new (N(S) != V(R)) passes and keeps the entry (AX-DUPE3); the copy
+        it would take is dropped and ends the entry """
+        asked, answer = [], [False]
+        self.take(100.0, on_copy=lambda frame: asked.append(frame) or answer[0])
         self.assertFalse(self.f.is_copy(PEER, self.raw, True, False, 10, 100.5, frame='F'))
-        self.assertEqual((asked, len(self.f), self.f.dropped), (['F'], 0, 0))
-        self.take(100.0, on_copy=lambda frame: True)
-        self.assertTrue(self.copy(100.5))
+        self.assertEqual((asked, len(self.f), self.f.dropped), (['F'], 1, 0))
+        answer[0] = True
+        self.assertTrue(self.f.is_copy(PEER, self.raw, True, False, 10, 101.0, frame='G'))
+        self.assertEqual((asked, len(self.f), self.f.dropped), (['F', 'G'], 0, 1))
 
     def test_link_gone_drops(self):
         def gone(_frame):
@@ -240,6 +242,14 @@ class AxipSim(two.Sim):
         self.i_to_b = []            # raw I frames A sent to B, in order
         self.to_b = []              # every raw frame A sent to B
 
+    def _port_tx(self, src, conn, dst):
+        """ like the real port: N(R) = V(R) at transmission (AX25Port._nr_at_tx); the base sim sends as built """
+        if self.clock.now >= conn.t2:
+            from ax25.ax25_ports.ax25Port import AX25Port
+            for frame in list(conn.tx_buf_ctl) + list(conn.tx_buf_2send):
+                AX25Port._nr_at_tx(conn, frame)
+        super()._port_tx(src, conn, dst)
+
     def _port_rx(self, dst, frame, raw):
         if dst != 'B':
             return True
@@ -285,6 +295,33 @@ class TestLinks(unittest.TestCase):
                     sim.step()
                 self.assertEqual(bytes(sim.b.rx_data) == first + more, right)
                 self.assertEqual(sim.port.axip_rx_counters()['i_dupes'], 1 if right else 0)
+
+    def test_passed_copy_keeps_the_entry(self):
+        """ AX-DUPE3 (Testwache): a copy that comes while N(S) is behind V(R) passes (L2 ignores it); a second copy of
+        the same frame after the wrap (N(S) = V(R)) is still dropped """
+        with AxipSim(window=10, maxframe=7, paclen=64) as sim:
+            sim.connect(self)
+            first = _lines(4)
+            sim.a.tx_raw += first
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(first) and not sim.a.tx_buf_unACK))
+            sim.inject(sim.i_to_b[0])                   # N(S) 0, V(R) 4: passes, ignored
+            for _n in range(3):
+                sim.step()
+            self.assertEqual(sim.port.axip_rx_counters()['i_dupes'], 0)
+            second = _lines(4, start=4)
+            sim.a.tx_raw += second
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == 8 * 64 and not sim.a.tx_buf_unACK))
+            self.assertEqual(sim.b.vr, 0)
+            sim.inject(sim.i_to_b[0])                   # N(S) 0 = V(R) 0: the danger
+            for _n in range(3):
+                sim.step()
+            more = _lines(3, start=8)
+            sim.a.tx_raw += more
+            self.assertTrue(sim.run_until(lambda: not sim.a.tx_raw and not sim.a.tx_buf_unACK))
+            for _n in range(30):
+                sim.step()
+            self.assertEqual(bytes(sim.b.rx_data), first + second + more)
+            self.assertEqual(sim.port.axip_rx_counters()['i_dupes'], 1)
 
     def test_late_sabm_copy(self):
         """ AX-DUPE2: a SABM copy 3 s late while data flows: with the filter the link runs on and the data is

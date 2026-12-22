@@ -82,18 +82,21 @@ class AxipIDupeFilter:
         return tuple(address or ('', 0)), bytes(raw or b'')
 
     def is_copy(self, address, raw: bytes, is_i: bool, poll: bool, window_s: float, now: float, frame=None) -> bool:
-        """ True: drop this frame. A match ends the entry (at most one copy per entry, MUSS 2). Within window_s
-        the link that took the frame decides (on_copy(frame) of remember(): only a copy it would take as new now is
-        dropped, and it answers with REJ); without on_copy every match within the window is dropped """
+        """ True: drop this frame. Within window_s the link that took the frame decides (on_copy(frame) of
+        remember(): only a copy it would take as new now is dropped, and it answers with REJ); without on_copy every
+        match within the window is dropped. A drop ends the entry (at most one copy per entry, MUSS 2); a match the
+        link lets pass keeps it (AX-DUPE3: the real late copy may still come after the wrap) """
         if not is_i or poll or window_s <= 0 or not self._seen:
             return False
         if self._repeating and now < self._repeating.get(tuple(address or ('', 0)), 0):
             return False
-        entry = self._seen.pop(self._key(address, raw), None)
+        key = self._key(address, raw)
+        entry = self._seen.get(key)
         if entry is None:
             return False
         taken, on_copy = entry
         if not 0 <= now - taken < window_s:
+            del self._seen[key]
             return False
         if on_copy is not None:
             try:
@@ -101,6 +104,7 @@ class AxipIDupeFilter:
                     return False
             except Exception:              # noqa: the link may be gone - drop all the same (safe side)
                 pass
+        del self._seen[key]
         self.dropped += 1
         self._dropped_raw[tuple(address or ('', 0))] = (without_p(raw), now)
         if len(self._dropped_raw) > self._max:

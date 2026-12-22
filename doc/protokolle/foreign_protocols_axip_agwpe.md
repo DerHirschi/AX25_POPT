@@ -77,7 +77,8 @@ impossible.
    sequence after a loss, own RNR/busy, a frame for no connection of ours, e.g. digipeated) is never remembered:
    its repeat is the only useful delivery (PP AX25-58 MUSS 1). The window runs from the moment the frame was taken
    and is not extended.
-3a. An entry drops **at most one copy** and is deleted on any match (PP AX25-58 MUSS 2).
+3a. An entry drops **at most one copy** and is deleted with that drop (PP AX25-58 MUSS 2). A match the link lets
+   pass (rule 3b) keeps the entry: the real late copy may still come after the wrap (Testwache AX-DUPE3).
 3b. On a match within the window the link that took the frame decides: only a copy it would take as new **now**
    (N(S) = V(R), state connected) is dropped. Any other copy (N(S) behind V(R): a repeat after a lost
    acknowledgement) passes, and the link ignores it as usual. A link in S5 answers a dropped copy with **REJ**
@@ -123,7 +124,7 @@ impossible.
 **Tests.** Copies 0.1 s and 3 s late of a taken frame are dropped (modulo 8 wrap at 9600 Bd); only one copy per
 entry; a copy after the window is passed on; a copy from another address or UDP port is passed on; a frame not taken
 (out of sequence) is not remembered, so its REJ repeat is taken; own RNR and RR, data complete; a copy the link
-would not take now passes; nothing is dropped after our own REJ; 5 % loss without IP copies costs nothing with text
+would not take now passes and keeps the entry, so a second copy after the wrap is dropped (AX-DUPE3); nothing is dropped after our own REJ; 5 % loss without IP copies costs nothing with text
 lines and stays below +30 % with zero blocks; a late SABM copy does not reset a running link; a link that is gone drops the copy; repeating content turns the filter off for that address
 for one window only; a modulo-8 zero-block transfer in one direction runs complete without T1 poll, at most one REJ
 per drop, less than 30 % slower; without the filter (0) the late copy after the wrap is taken as data (the danger); P = 1 and UI/S/U frames are never filtered; 0 = off;
