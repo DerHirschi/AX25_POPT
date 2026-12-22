@@ -2067,7 +2067,7 @@ class BBS:
                 # TESTBBS>BBS-45 F1: a long mail is encoded once, off the main thread; queued when ready
                 comp_msg = self._bin_encode(bid, msg_sub, crlf_lines(mail_content))
                 if comp_msg is None:
-                    BBS_LOG.info(log_tag + f"BID ({bid}) B1 encoding in background, queued when ready")
+                    BBS_LOG.debug(log_tag + f"BID ({bid}) B1 encoding in background, queued when ready")
                     continue
             else:
                 comp_msg = text_msg

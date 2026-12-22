@@ -372,16 +372,25 @@ def _parse_head(line: bytes, limits: dict, budget):
     return res
 
 
+def _take_long_name(cur, line: bytes, budget: _Budget):
+    good, rep = _checked(line, _mini_ok, budget, _TEXT_SET)
+    if good is not None:
+        cur.long_name = good[1:good.find(_MARK[:2])].split(b'/')[0][:60]
+        cur.repaired += int(rep)
+
+
 def _split_parts(raw: bytes, limits: dict, budget: _Budget) -> list:
     """ all go_7+ ... stop_7+ blocks of one mail text; text around them is ignored """
     parts = []
     cur = None
     expect_long = False
     pending = None                          # damaged header: repaired only when a good code line follows
+    pending_long = None                     # the long-name line right after a damaged header (spec 3.2 step 4)
     for line in re.split(rb'\r\n|\r|\n', raw):
         if _is_head(line):
             head = _parse_head(line, limits, None)
             pending = None
+            pending_long = None
             if head is None:
                 cur = None
                 if LINE_CHARS - 1 <= len(line) <= LINE_CHARS + 1:
@@ -392,14 +401,20 @@ def _split_parts(raw: bytes, limits: dict, budget: _Budget) -> list:
                 expect_long = cur.long and cur.number == 1
             continue
         if cur is None:
+            if pending is not None and pending_long is None and line.startswith(b'/') and not _inner_ok(line):
+                pending_long = line         # kept until the header is repaired (it comes before the code lines)
+                continue
             if pending is None or not _inner_ok(line):
                 continue
             cur = _parse_head(pending, limits, budget)      # a real part follows: now the repair is worth it
             pending = None
+            long_line, pending_long = pending_long, None
             if cur is None:
                 continue
             parts.append(cur)
             expect_long = False
+            if long_line is not None and cur.long and cur.number == 1:
+                _take_long_name(cur, long_line, budget)
         if _is_foot(line):
             good, rep = _checked(line, _mini_ok, budget, _TEXT_SET)
             cur.stop = True
@@ -412,10 +427,7 @@ def _split_parts(raw: bytes, limits: dict, budget: _Budget) -> list:
         if expect_long:
             expect_long = False
             if line.startswith(b'/'):
-                good, rep = _checked(line, _mini_ok, budget, _TEXT_SET)
-                if good is not None:
-                    cur.long_name = good[1:good.find(_MARK[:2])].split(b'/')[0][:60]
-                    cur.repaired += int(rep)
+                _take_long_name(cur, line, budget)
                 continue
         if not LINE_CHARS - 1 <= len(line) <= LINE_CHARS + 1:
             continue                        # not a code line (BBS text, empty line)
