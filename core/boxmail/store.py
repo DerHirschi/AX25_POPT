@@ -8,6 +8,7 @@ root is data/userdata/<OWN_CALL>/boxmail (see root_for). Every write goes throug
 is not a safe directory name, or a number that is not a plain integer, is never written. """
 import json
 import os
+import shutil
 import time
 
 from cfg.cfg_fnc import is_safe_call_dirname, write_file_atomic
@@ -16,7 +17,10 @@ from cfg.constant import CFG_data_path, CFG_usertxt_path
 MAX_ROWS = 2000            # list entries per box (oldest seen go first)
 MAX_MSGS = 500             # stored mails per box (oldest stored go first)
 MAX_MSG_BYTES = 64 * 1024  # one mail
+MAX_BOXES = 50             # box folders per own call (oldest index goes first; security hunt r42)
 INDEX_VERSION = 1
+DIR_MODE = 0o700           # private mails: owner only (like B-0481)
+FILE_MODE = 0o600
 
 
 def root_for(own_call: str) -> str:
@@ -73,7 +77,8 @@ class BoxMailStore:
             with open(os.path.join(d, 'index.json'), 'r', encoding='utf-8') as f:
                 data = json.load(f)
             for key, row in (data.get('rows') or {}).items():
-                if str(key).isdigit() and isinstance(row, dict):
+                key = str(key)
+                if key.isascii() and key.isdigit() and isinstance(row, dict):     # not '²' (int() would raise)
                     rows[int(key)] = row
         except (OSError, ValueError, AttributeError):
             rows = {}
@@ -89,10 +94,37 @@ class BoxMailStore:
             for nr in sorted(rows, key=lambda n: (rows[n].get('seen', 0), n))[:len(rows) - MAX_ROWS]:
                 if not rows[nr].get('stored'):
                     del rows[nr]
-        os.makedirs(d, exist_ok=True)
+        self._ensure_dir(box)
         data = {'version': INDEX_VERSION, 'rows': {str(k): v for k, v in sorted(rows.items())}}
         write_file_atomic(os.path.join(d, 'index.json'),
-                          lambda f: f.write(json.dumps(data, ensure_ascii=False, indent=1)), binary=False)
+                          lambda f: f.write(json.dumps(data, ensure_ascii=False, indent=1)), binary=False,
+                          mode=FILE_MODE)
+
+    def _ensure_dir(self, box: str) -> str:
+        """ the box folder, owner only (makedirs gives only the last folder the mode); a new one may push out the
+        oldest box (MAX_BOXES) """
+        d = self._box_dir(box)
+        if os.path.isdir(d):
+            return d
+        os.makedirs(self._root, mode=DIR_MODE, exist_ok=True)
+        os.makedirs(d, mode=DIR_MODE, exist_ok=True)
+        self._limit_boxes(keep=_box_name(box))
+        return d
+
+    def _limit_boxes(self, keep: str):
+        """ at most MAX_BOXES box folders: the ones with the oldest index go first """
+        boxes = [b for b in self.boxes() if b != keep]
+        if len(boxes) < MAX_BOXES:
+            return
+
+        def age(b):
+            try:
+                return os.path.getmtime(os.path.join(self._root, b, 'index.json'))
+            except OSError:
+                return 0.0
+        for b in sorted(boxes, key=age)[:len(boxes) - MAX_BOXES + 1]:
+            shutil.rmtree(os.path.join(self._root, b), ignore_errors=True)
+            self._cache.pop(b, None)
 
     def merge_rows(self, box: str, list_rows) -> int:
         """ the rows of one recognised list; returns how many were new """
@@ -122,8 +154,9 @@ class BoxMailStore:
         if not path:
             return False
         data = str(text).replace('\r\n', '\n').replace('\r', '\n').encode('utf-8')[:MAX_MSG_BYTES]
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        write_file_atomic(path, lambda f: f.write(data))
+        self._ensure_dir(box)
+        os.makedirs(os.path.dirname(path), mode=DIR_MODE, exist_ok=True)
+        write_file_atomic(path, lambda f: f.write(data), mode=FILE_MODE)
         rows = self.rows(box)
         row = rows.setdefault(nr, {'flag': '', 'size': 0, 'to': '', 'at': '', 'frm': '', 'date': '', 'title': '',
                                    'seen': int(self._clock())})
