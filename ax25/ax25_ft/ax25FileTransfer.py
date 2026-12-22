@@ -1289,6 +1289,16 @@ class DefaultMODE(object):
             return True
         return False
 
+    def mode_tx_end_wait(self):
+        """
+        TX #BIN#, state 9: the file is in the link buffer (mode_tx_data hands it over at once), the transfer ends
+        when the buffer is empty. An '#ABORT#' of the receiver still stops it here: before, nobody read it in
+        this state and the rest of the file went out, as QSO text at the receiver (FT bug hunt r42, live).
+        """
+        if not self.abort:
+            self.check_abort()
+        self.ft_root.ft_mode_wait_for_end()
+
     def peer_abort(self):
         """ the peer aborted: stop, no '#ABORT#' back (it is gone already); RX keeps the partial file """
         self.ft_root.ft_flush_buff()
@@ -1428,7 +1438,7 @@ class AutoBinMODE(DefaultMODE):
             4: self.mode_tx_data_steps,
             5: self.mode_tx_end_resp,
             6: self.mode_pause,
-            9: self.ft_root.ft_mode_wait_for_end,
+            9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()
@@ -1629,7 +1639,7 @@ class BinMODE(DefaultMODE):
             4: self.mode_tx_data_steps,
             5: self.mode_tx_end_resp,
             6: self.mode_pause,
-            9: self.ft_root.ft_mode_wait_for_end,
+            9: self.mode_tx_end_wait,
         }
         # extended #BIN# header (Anhang A1.2): '$' = DOS date of the file
         self.filename = self.filename.replace(' ', '_').upper()

@@ -186,6 +186,21 @@ class TestSend(_Base):
         header = self.header_after(lb, b'cmd\r')
         self.assertTrue(header.startswith(b'\r#BIN#'), header)
 
+    def test_receiver_abort_after_the_data_was_handed_over(self):
+        """ FT bug hunt r42 (live B->A over two TNN): the whole file sits in the link buffer (state 9), the
+            receiver aborts - the rest must not go out (it arrived as QSO text), the transfer ends as aborted """
+        lb = FtLoopback()
+        ft, _ = self.start(lb)
+        lb.tx.rx_frame(b'#OK#\r')
+        self.tx_until(lb)
+        self.assertIn(DATA[-100:], bytes(lb.tx.tx_wire))         # handed over, not yet on the link
+        self.assertFalse(ft.done)
+        lb.tx.rx_frame(b'\r#ABORT#\r')
+        self.tx_until(lb)
+        self.assertEqual(bytes(lb.tx.tx_wire), b'')             # nothing more goes out, no BIN-TX OK either
+        self.assertTrue(ft.done)
+        self.assertNotIn(b'#ABORT#', lb.tx.qso_rx)
+
     def test_ok_with_name(self):
         lb = FtLoopback()
         ft, _ = self.start(lb)

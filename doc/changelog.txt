@@ -2009,6 +2009,9 @@ Fixes:
 - Dateitransfer, AutoBIN an eine FBB: Der Upload mit BPUT im FBBDOS scheiterte, weil PoPT vor den #BIN#-Kopf eine
   Leerzeile setzte; die FBB verließ damit den Empfang und las den Kopf als Befehl („is not a valid command“).
   Die Leerzeile kommt jetzt nur noch, wenn unsere letzte Zeile auf der Verbindung noch offen ist.
+- Dateitransfer, AutoBIN senden: Bricht der Empfänger ab, nachdem die ganze Datei schon im Sendepuffer der
+  Verbindung lag, hört PoPT jetzt auf. Bisher ging der Rest der Datei trotzdem hinaus und erschien beim Empfänger
+  als Zeichensalat im QSO-Fenster.
 - Dateitransfer: Lässt sich die Teildatei (.popt-part) nach dem Empfang nicht löschen (z. B. von einem Virenscanner
   unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
   fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …
