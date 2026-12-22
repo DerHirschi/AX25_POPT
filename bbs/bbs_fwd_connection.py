@@ -1321,7 +1321,9 @@ class BBSConnection:
     def _find_sw_identifier(self):
         inp_lines = bytes(self._rx_buff)
         inp_lines = inp_lines.replace(b'\n', b'\r')
-        inp_lines = inp_lines.decode("ASCII", 'ignore')
+        # R42 BBS hunt: latin-1 (one char per byte); with ASCII/'ignore' every umlaut of the greeting in front
+        # of the SID was missing from the cut index below and a piece of the SID line stayed in the buffer
+        inp_lines = inp_lines.decode('latin-1')
         inp_lines = inp_lines.split('\r')
         i = 0
         for li in inp_lines:
