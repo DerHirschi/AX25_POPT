@@ -44,6 +44,14 @@ KINDS = {
                                                                 # the Tk window shows none on purpose
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
+    # APRS (U7). Known exception to plain data: the packs carry rx_time as datetime (the Tk monitor needs it);
+    # rx_time: datetime, becomes epoch seconds with U8 (DEV-APRS + DEV-GUI)
+    'aprs_monitor':    ('pack',),                           # one APRS packet for the monitor
+    'aprs_tree':       ('tree', 'pack'),                    # tree 'igate'|'digi'
+    'aprs_tab':        ('tab',),                            # tab 'node': node, obj (flat copies, obj may be None)
+                                                            # | tab 'igate': call
+    'aprs_msg':        ('pack',),                           # message / ack for the message window
+    'aprs_ais_changed': (),                                 # the APRS-IS object was built anew
 }
 
 # kind -> field that makes up the coalesce key (None: one per kind)

@@ -113,6 +113,14 @@ class TestPublish(_Core):
         self.assertEqual(self.events, [])
 
 
+class TestCatalogue(unittest.TestCase):
+    def test_aprs_kinds_in_kinds(self):
+        from core.ui_port.events import KINDS
+        for kind in ('aprs_monitor', 'aprs_tree', 'aprs_tab', 'aprs_msg', 'aprs_ais_changed', 'alarm'):
+            self.assertIn(kind, KINDS)
+            self.assertTrue(hasattr(TkAdapter, '_ev_' + kind), kind)
+
+
 class TestAdapter(unittest.TestCase):
     def setUp(self):
         self.mon = _Mon()
