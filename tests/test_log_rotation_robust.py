@@ -4,7 +4,9 @@
   notes it once in the file and tries again ROTATE_RETRY_S later.
   Simulated with os.rename raising PermissionError (WinError 32 arrives as PermissionError, errno 13).
 - One file only (settings 'Number of files' = 1 -> backupCount 0): the stdlib reopened the file at every record
-  and it grew without limit; now it starts anew at maxBytes with a note line."""
+  and it grew without limit; now it starts anew at maxBytes with a note line.
+- Disk full: the stdlib printed a traceback (14 lines) on stderr for every lost record; now one short line per
+  handler at most every minute with the reason and the number of lost lines. Writing goes on once there is room."""
 import io
 import logging
 import os
@@ -142,6 +144,65 @@ class OneFileOnlyTest(RotationBase):
         for i in range(10):
             lg.warning('line %02d %s', i, 'x' * 40)
         self.assertEqual(os.stat(self.path).st_mode & 0o777, 0o600)
+
+
+
+class _FullDisk(io.StringIO):
+    """ stands for the file stream: write() fails with ENOSPC while full is True """
+    full = True
+
+    def write(self, text):
+        if self.full:
+            raise OSError(28, 'No space left on device')
+        return io.StringIO.write(self, text)
+
+
+class DiskFullTest(RotationBase):
+    def setUp(self):
+        super().setUp()
+        self.old_raise = logging.raiseExceptions
+        logging.raiseExceptions = True          # PoPT default; a test runner may have changed it
+        self.addCleanup(setattr, logging, 'raiseExceptions', self.old_raise)
+
+    def full_handler(self, cls):
+        h = cls(self.path, encoding='utf-8')
+        self.addCleanup(h.close)
+        h.setFormatter(logging.Formatter('%(message)s'))
+        h.stream.close()
+        h.stream = _FullDisk()
+        lg = logging.Logger('full_test')
+        lg.addHandler(h)
+        return h, lg
+
+    def test_one_short_line_per_minute(self):
+        for cls in (LF.PrivateFileHandler, LF.PrivateRotatingFileHandler):
+            with self.subTest(cls=cls.__name__):
+                self.stderr.seek(0)
+                self.stderr.truncate()
+                h, lg = self.full_handler(cls)
+                for _ in range(500):
+                    lg.warning('lost line')
+                out = self.stderr.getvalue()
+                self.assertNotIn('Traceback', out)                      # stdlib: 500 tracebacks, 7000 lines
+                self.assertEqual(out.count('\n'), 1, out)
+                self.assertIn('No space left on device', out)
+                self.assertIn('1 Zeile(n) verloren', out)
+                self.clock.now += 61
+                lg.warning('lost too')
+                self.assertEqual(self.stderr.getvalue().count('\n'), 2)
+                self.assertIn('500 line(s) lost', self.stderr.getvalue())   # 499 silent + this one
+
+    def test_writing_goes_on_when_there_is_room_again(self):
+        h, lg = self.full_handler(LF.PrivateFileHandler)
+        lg.warning('lost')
+        h.stream.full = False
+        lg.warning('back')
+        self.assertEqual(h.stream.getvalue(), 'back\n')
+
+    def test_other_errors_keep_the_traceback(self):
+        h, lg = self.handler()
+        lg.warning('%d', 'not a number')                    # a programming error must stay visible
+        self.assertIn('Traceback', self.stderr.getvalue())
 
 
 if __name__ == '__main__':
