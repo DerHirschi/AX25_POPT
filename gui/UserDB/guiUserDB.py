@@ -96,6 +96,8 @@ class UserDB(tk.Toplevel):
         self._sys_profile_var = tk.StringVar(self, value='')     # B6: '' (shown as 'automatic') or a profile id
         self._sys_profile_seen_var = tk.StringVar(self, value='')
         self._autoLogin_var = tk.BooleanVar(self, value=False)
+        self._autoLogin_var.trace_add('write', lambda *_: self._update_legacy_state())
+        self._legacy_popt_var = tk.BooleanVar(self, value=False)     # U-2: old PoPT 2.127.11 prompt
         # BBS login (PLAN_BBS_LOGIN S6): procedure at the remote station, BBS login of this user here
         self._sys_pw_type_var = tk.StringVar(self, value='BAYCOM')
         self._bbs_pw_type_var = tk.StringVar(self, value='OFF')
@@ -521,6 +523,11 @@ class UserDB(tk.Toplevel):
         y = 280
         ttk.Label(tab3, text="Auto Login:").place(x=x, y=y)
         ttk.Checkbutton(tab3, variable=self._autoLogin_var, ).place(x=x + 110, y=y)
+        # U-2: answer the old PoPT 2.127.11 prompt (no call in it); only with auto login (CLI checks the rest)
+        self._legacy_popt_cb = ttk.Checkbutton(tab3, variable=self._legacy_popt_var,
+                                               text=self._getTabStr('userdb_sys_pw_legacy_popt'))
+        self._legacy_popt_cb.place(x=x + 520, y=y)
+        self._update_legacy_state()
         # Procedure of the login at the remote station (BAYCOM or MD5)
         # same columns as the row below (label like 'BBS password:', selection like the password field)
         ttk.Label(tab3, text=self._getTabStr('userdb_sys_pw_type')).place(x=x + 290, y=y)
@@ -815,6 +822,7 @@ class UserDB(tk.Toplevel):
             self._ctext_ent.insert(tk.INSERT, self.current_ent.CText)
 
             # self.sys_password_ent.delete(0.0, tk.END)
+            self._legacy_popt_var.set(getattr(self.current_ent, 'sys_pw_legacy_popt', False) is True)
             if hasattr(self.current_ent, 'sys_pw_autologin'):
                 self._autoLogin_var.set(bool(self.current_ent.sys_pw_autologin))
             else:
@@ -916,6 +924,12 @@ class UserDB(tk.Toplevel):
         if self.current_ent is None:
             return
         self._set_var_to_ent()
+
+    def _update_legacy_state(self):
+        """ U-2: the old-prompt switch counts only with auto login, so it is only active then """
+        cb = getattr(self, '_legacy_popt_cb', None)
+        if cb is not None:
+            cb.configure(state='normal' if self._autoLogin_var.get() else 'disabled')
 
     # -- B6: system profile (UserDB.sys_profile; '' = detect)
     def _sys_profile_choices(self, current: str) -> list:
@@ -1057,6 +1071,7 @@ class UserDB(tk.Toplevel):
             str(self._login_cmd_var.get()),
         ]
         self.current_ent.sys_pw_autologin = bool(self._autoLogin_var.get())
+        self.current_ent.sys_pw_legacy_popt = bool(self._legacy_popt_var.get())
         self.current_ent.sys_pw_type = norm_pw_type(self._sys_pw_type_var.get(), 'BAYCOM')
         self._save_sys_profile()
         if self.current_ent.sys_pw_type == 'OFF':
@@ -1142,6 +1157,7 @@ class UserDB(tk.Toplevel):
 
         self._login_cmd_var.set('')
         self._autoLogin_var.set(False)
+        self._legacy_popt_var.set(False)
         self._sys_pw_type_var.set('BAYCOM')
         self._sys_profile_var.set(self._getTabStr('userdb_sys_profile_auto'))
         self._sys_profile_seen_var.set('')
