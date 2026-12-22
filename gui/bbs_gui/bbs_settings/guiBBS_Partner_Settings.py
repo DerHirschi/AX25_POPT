@@ -45,7 +45,9 @@ STATE_SHOWN = {
     'off':       ('off', 'bbs_st_off'),
     'pms':       ('off', 'bbs_p_st_pms'),
 }
-HINT_WRAP = 330
+# the editor's two columns are uniform: the widest group sets both. 330 made the forward group 367 px with +10 %
+# fonts in UA (R40, stricter guiCL_fit); the routing tab uses the same value (one Tk style for both tabs)
+HINT_WRAP = 260
 WRAP_STYLE = 'BBSWrap.TCheckbutton'
 
 
