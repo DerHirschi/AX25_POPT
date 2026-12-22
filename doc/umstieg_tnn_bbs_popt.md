@@ -45,13 +45,19 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
   und `popt_dbtool.py` können bisher nur SQLite (mit MySQL meldet der Nachtjob das einmal im Log; das
   Aufräumen alter Einträge läuft trotzdem). Zum Beispiel jede Nacht:
   ```
-  mariadb-dump --single-transaction --routines --databases popt_db | gzip > popt_db_$(date +%F).sql.gz
+  mariadb-dump --single-transaction --routines popt_db | gzip > popt_db_$(date +%F).sql.gz
   ```
   (bei MySQL heißt das Programm `mysqldump`). `--single-transaction` sichert im laufenden Betrieb ohne
   Sperren, solange alle Tabellen InnoDB sind (Standard). Das Passwort nicht auf die Befehlszeile
   schreiben, sondern in `~/.my.cnf` (Abschnitt `[client]`, Rechte 600). Zurückspielen bei gestopptem
-  PoPT in eine leere Datenbank: `gunzip < datei.sql.gz | mariadb`, danach in den Einstellungen unter
-  „Datenbank“ den Namen prüfen.
+  PoPT in eine neue, leere Datenbank:
+  ```
+  mariadb -e "CREATE DATABASE popt_db_restore"
+  gunzip < popt_db_DATUM.sql.gz | mariadb popt_db_restore
+  ```
+  Danach dem PoPT-Benutzer Rechte darauf geben (GRANT wie in `doc/mysql_setup.txt`, Abschnitt 2) und in
+  den Einstellungen unter „Datenbank“ den Namen auf `popt_db_restore` stellen. Die alte Datenbank
+  bleibt unberührt, bis du sicher bist.
 
 Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem neuen System neu gesetzt.
 
