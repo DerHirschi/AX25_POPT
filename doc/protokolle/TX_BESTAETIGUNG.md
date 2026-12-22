@@ -86,6 +86,9 @@ greift der Fallback (Abschnitt 5).
   Die Zeitbasis wird einmal je Weitergabe umgerechnet: `t_end + (time.time() − time.monotonic())`.
 - Neustart des Geräts und Schließen des Ports: Jeder noch wartende Frame einer Verbindung bekommt `none`.
   Beim Schließen meldet sich der Port vom Log-Hörer ab.
+- R42 (Regel 6): `is_frame_pending(frame_id)` → True, False oder None. Die Methode ist nur für den Port-Thread
+  und liest nur gespeicherten Zustand. Bei `ptt` antwortet sie aus `TxConfirm.is_waiting()`. Eine Wiederholung
+  hat eine neue ID, nach der alten gefragt ergibt sich None.
 - Hat die Verbindung `on_frame_transmitted` nicht, wird nichts aufgerufen, ohne Fehler. Ein Fehler im Aufruf
   wird geloggt und hält den Port nicht an.
 
@@ -99,6 +102,22 @@ greift der Fallback (Abschnitt 5).
 4. Karn: Eine RTT-Probe ab `t_end` gibt es nur von einem Frame, der nicht wiederholt wurde.
 5. T1 nach einer Bestätigung liegt nie unter der Untergrenze des Ports (`_t1_block_s` und die geplante
    T1-Untergrenze aus R41).
+6. **T1 anhalten, solange der Anker noch beim TNC liegt** (Entscheidung DEV-Plan-Protokoll 22.12., für R42):
+   - Nur für den T1-Anker: das I-Frame oder Kommando mit P, das T1 zuletzt gestartet hat. Ohne Anker oder ohne
+     `tx_frame_id` gilt das heutige Verhalten.
+   - Gefragt wird erst beim Ablauf von T1 (Pull), nicht laufend: `port.is_frame_pending(frame_id)`.
+     - True: Der Frame liegt nachweislich noch beim TNC (Zuordner an, Frame wartet, keine `[kL]`-Zeile).
+       T1 wird um eine kurze Frist neu gesetzt (etwa 1 s). Das ist kein RC + 1, keine Abfrage und kein
+       Zustandswechsel.
+     - False oder None, oder der Port hat die Methode nicht: heutiges Verhalten.
+   - Das Anhalten endet bei:
+     - `ptt`: T1 nach Regel 2, ab Sendeende.
+     - `none`, Zuordner aus oder Neustart des Ports: heutiges Verhalten mit der Restzeit von T1.
+     - Trennen oder Zurücksetzen der Verbindung: Danach wird nicht mehr gefragt.
+   - Obergrenze: Das Zeitlimit des Zuordners (§5a, samt höchstens 120 s Fremdträger) liefert sicher `none`.
+     Als Sicherung hält die Verbindung T1 zusätzlich höchstens `TX_HOLD_MAX_S` = 150 s je T1-Start an.
+   - n2, RTT und Karn bleiben beim Anhalten unverändert.
+   - Kein eigener Schalter: Es gilt nur bei `parm_tx_confirm = 'ptt'`, ab Werk also aus.
 
 ## 5a. Fallback – nie hängen
 - Zeitlimit je Frame: 5 s + 2 × seine Luftzeit, gezählt ab dem Ende des Zeitlimits des Frames davor. Danach gilt
@@ -140,23 +159,20 @@ greift der Fallback (Abschnitt 5).
 - Getestet nur gegen Dire Wolf. AGWPE, UZ7HO SoundModem und QtSoundModem folgen nur der AGW-Beschreibung von
   `y` und sind nicht erprobt.
 
-## 7a. Vorschlag „Frame liegt noch beim TNC“ (offen, Entscheidung DEV-Plan-Protokoll/Koordination)
-Messung DEV-AX25 (AX25>DIREWOLF-7, DireWolfNet, 1200 Bd):
-- Auf freiem Kanal ändert `ptt` direkt und über Digi nichts: keine zusätzlichen Wiederholungen, gleiche Dauer.
-- Auf belegtem Kanal (14 s Fremdverkehr) läuft T1 ab dem Einreihen ab, bevor die Bestätigung kommt. Dann geht
-  eine Abfrage hinaus, mit und ohne Bestätigung gleich.
-
-Stufe 1 kann T1 nur verschieben, wenn die Bestätigung vor dem Ablauf kommt. Vorschlag für den nächsten Schritt:
-- Der Port weiß, welche frame_ids noch nicht gesendet sind (Zuordner: wartend, nicht auf Sendung).
-- Läuft T1 ab, während der Frame, der T1 gestartet hat, nachweislich noch beim TNC liegt, hält die Verbindung
-  T1 an, statt abzufragen oder zu wiederholen. Die Bestätigung setzt T1 dann nach Regel 2 neu.
-- „Nachweislich“ heißt: Es gibt einen Zuordner, er ist an, und der Frame ist weder bestätigt noch `none`.
-  `none` beendet das Anhalten sofort.
-- Obergrenze, z. B. N2 × T1 oder das Zeitlimit des Zuordners samt Fremdträger-Anhalten. Danach gilt das
-  heutige Verhalten.
-- Schnittstelle (Vorschlag): Der Port beantwortet `is_frame_pending(frame_id)`, oder er meldet
-  `on_frame_pending(frame_id)`. Bauen würden DEV-AX25 (Verbindung) und DEV-TNC (Port); der Zuordner bekommt
-  dafür `waiting_ids()`.
+## 7a. „Frame liegt noch beim TNC“ – Herleitung
+- Gemessen von DEV-AX25 (DireWolfNet, 1200 Bd): Auf freiem Kanal ändert `ptt` nichts. Auf belegtem Kanal
+  (14 s Fremdverkehr) lief T1 ab dem Einreihen ab, bevor eine Bestätigung kommen konnte, und eine Abfrage ging
+  hinaus.
+- Gemessen von DEV-Direwolf (ws, Dire Wolf 1.6):
+  - `DCD 0 = 1` steht über die ganze fremde Aussendung.
+  - Die eigenen Frames haben bis zum Start der eigenen Aussendung keine `[0L]`-Zeile. TXBUF und AGW `y` bleiben
+    bis dahin > 0.
+  - Die Frames lagen 8,5 s beim TNC.
+- Daraus folgen Regel 6 (§5) und die Port-Methode `is_frame_pending` (§4a). Der Zuordner liefert dafür
+  `is_waiting(frame_id)` und `waiting_ids()`.
+- Die Quelle `queue` (TXBUF/`y` ohne `-d o`) skizziert DEV-TNC in
+  DEV-Direwolf/berichte/R42_TX_BESTAETIGUNG_NOCH_BEIM_TNC_SKIZZE.md §4. Sie ist eine eigene Einstellung, ab Werk
+  aus, und noch nicht entschieden.
 
 ## 8. Plattform
 - Gemessen unter Linux x86_64 (Dire Wolf 1.6 und 1.7) und Raspberry Pi aarch64 (1.6).

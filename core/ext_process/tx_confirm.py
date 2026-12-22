@@ -326,6 +326,25 @@ class TxConfirm:
             out, self._out = self._out, []
         return out
 
+    def is_waiting(self, frame_id) -> Optional[bool]:
+        """ True: written, not yet on the air (no '[kL]' line: still at the TNC); False: on the air, end not yet
+            confirmed; None: not known here (confirmed, 'none', never expected, tracker off). For the T1 hold
+            (spec section 5 rule 6): port thread, takes the lock, no I/O """
+        with self._lock:
+            if not self.enabled:
+                return None
+            for item in self._pending:
+                if item.frame_id == frame_id:
+                    return not item.on_air
+            return None
+
+    def waiting_ids(self) -> list:
+        """ frame_ids written and not yet on the air, oldest first (tracker off: []) """
+        with self._lock:
+            if not self.enabled:
+                return []
+            return [it.frame_id for it in self._pending if not it.on_air]
+
     def pending(self) -> int:
         with self._lock:
             return len(self._pending)

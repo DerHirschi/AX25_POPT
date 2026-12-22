@@ -278,6 +278,28 @@ class TestTracker(unittest.TestCase):
         self.clock.t = t0 + 7 + MAX_HOLD_S + 0.5
         self.assertEqual([c.source for c in self.tc.pop_confirms()], [SOURCE_NONE])
 
+    def test_is_waiting(self):
+        """ for the T1 hold (spec 5 rule 6): True at the TNC, False on the air, None when done or unknown """
+        self.tc.expect(1, I0)
+        self.tc.expect(2, I1)
+        self.assertEqual((self.tc.is_waiting(1), self.tc.is_waiting(2), self.tc.is_waiting(9)), (True, True, None))
+        self.assertEqual(self.tc.waiting_ids(), [1, 2])
+        self.feed('DCD 0 = 1')
+        self.assertTrue(self.tc.is_waiting(1))                  # a carrier changes nothing: still at the TNC
+        self.feed('DCD 0 = 0', 5.0)
+        self.feed('PTT 0 = 1')
+        self.feed(LINES[I0])
+        self.assertEqual((self.tc.is_waiting(1), self.tc.is_waiting(2)), (False, True))
+        self.assertEqual(self.tc.waiting_ids(), [2])
+        self.feed('PTT 0 = 0', 1.0)
+        self.assertIsNone(self.tc.is_waiting(1))                # confirmed
+        self.clock.t += 60
+        self.tc.pop_confirms()
+        self.assertIsNone(self.tc.is_waiting(2))                # 'none'
+        self.tc.expect(3, I0)
+        self.tc.enabled = False
+        self.assertEqual((self.tc.is_waiting(3), self.tc.waiting_ids()), (None, []))
+
     def test_frame_written_during_a_transmission_is_not_missed(self):
         """ Dire Wolf takes the frames at the start of a transmission: one written while PTT is on waits for
             the next one and is no failure """
