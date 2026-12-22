@@ -106,6 +106,16 @@ def _rights_manager(user_db):
     return PRPRightsManager(types.SimpleNamespace(userDB=user_db))
 
 
+def _save_now(user_db):
+    """ the rights_manager setters may save in the background (DEV-UserDB save_data_soon, on disk within 1 s);
+        the console writes at once so FileWatch and the audit see the real result. Before, the check came
+        before the background save: 'not written', rc 2 and no audit line, but the change landed at exit
+        (SECURITY>CORE-19). save_data also clears the pending background save. """
+    save = getattr(user_db, 'save_data', None)
+    if callable(save):
+        save()
+
+
 def set_password(call: str, target: str, password: str, user_db=None, role=None, notes=None) -> str:
     """ Stores the password for call. '' = ok, else an error text. role: only for 'web'.
     notes: list for console notes after a success (e.g. audit not written) """
@@ -141,6 +151,8 @@ def set_password(call: str, target: str, password: str, user_db=None, role=None,
         return error
     watch = FileWatch([CFG_user_db_json])
     error = _store(rights, target, base_call, password, setter)
+    if not error:
+        _save_now(user_db)
     if not error and watch.not_written():
         error = f'{CFG_user_db_json} not written (see log)'
     return error
@@ -198,6 +210,7 @@ def _set_web(user_db, base_call, password, role, notes=None) -> str:
     password = None     # noqa: F841  (B: no reference kept)
     if error:
         return f'web: {SYSWEB_ERRORS.get(error, error)}'
+    _save_now(user_db)
     if watch.not_written():
         return f'{CFG_user_db_json} not written (see log)'
     if role != old_role:
@@ -228,6 +241,7 @@ def clear_web_access(call: str, user_db=None, notes=None) -> str:
     error = rights_manager.set_gui_access(base_call, '', user_db=user_db)
     if error:
         return f'web: {SYSWEB_ERRORS.get(error, error)}'
+    _save_now(user_db)
     if watch.not_written():
         return f'{CFG_user_db_json} not written (see log)'
     _audit('gui_role_set', base_call, notes, role='-')
@@ -282,6 +296,7 @@ def set_level(call: str, level: str, user_db=None, notes=None) -> str:
     error = setter(call, level, user_db=user_db, by='console')
     if error:
         return f'level: {LEVEL_ERRORS.get(error, error)}'
+    _save_now(user_db)
     if watch.not_written():
         return f'{CFG_user_db_json} not written (see log)'
     _audit('level_set', call, notes, service='rights', level=level, old=old)
