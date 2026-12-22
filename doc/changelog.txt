@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Mesh-Textbrücke (Meshtastic, MeshCore): Die Call-Sperrliste des Ports wirkt jetzt auch mit Mustern wie
+  „MD2*“ oder „*-15“; eigene Rufzeichen trifft ein Muster nie. Ein gesperrter Absender erscheint als
+  Call-Sperre im Security Center (höchstens ein Eintrag je Rufzeichen und Minute), bei Mustern am Mustereintrag.
 - Meshtastic-Ports: Die gelernte Knotentabelle (Rufzeichen -> Mesh-Knoten, Hops, zuletzt
   gehört) bleibt über einen Neustart erhalten, in data/mesh/nodes_<Port-Nr>.json. Einträge älter als 7 Tage fallen
   weg. Gespeichert wird nur bei Änderungen, höchstens alle 10 Minuten und beim Beenden. Gehört die Datei zu einem

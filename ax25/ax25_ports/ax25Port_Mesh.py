@@ -183,7 +183,6 @@ class MeshPortBase(AX25Port):
             user_db=getattr(handler, 'userDB', None),
             converse_getter=lambda: handler.get_loConverse(),
             security_getter=get_security,
-            block_getter=lambda: POPT_CFG.get_block_list_by_id(self.port_id),
             chunk=self.text_chunk,
         )
 
