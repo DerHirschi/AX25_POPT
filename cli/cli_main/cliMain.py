@@ -898,6 +898,8 @@ class DefaultCLI(object):
             if self._banner.feed(data.decode(self._encoding[0], 'ignore')):
                 return
             self._banner_noted = True
+            if not self._seen_call_proven():
+                return              # SECURITY>CLI-29: the text may be of another station - never note it
             from core.sysprofile import load_profiles
             from UserDB.UserDBmain import USER_DB
             USER_DB.note_profile_seen(self._to_call_str, sd.detect(load_profiles(), self._detect_input()),
@@ -906,6 +908,21 @@ class DefaultCLI(object):
             self._banner_noted = True
             log_throttled(logger, logging.WARNING, ('cli_banner', type(ex).__name__),
                           self._logTag + f"system profile detection: {type(ex).__name__}")
+
+    def _seen_call_proven(self) -> bool:
+        """ SECURITY>CLI-29: a detection belongs to to_call_str only without a call switch (node line,
+            reconnect, alias) and without a hop (connect on over a node); fail closed """
+        try:
+            conn = self._connection
+            if self.conn_call_unproven():
+                return False
+            for attr in ('call_by_line', 'call_by_reconnect', 'call_by_alias'):
+                if getattr(conn, attr, False) is not False:
+                    return False
+            fwd = getattr(conn, '_fwd_connect', None)        # never fwd_state(conn): that creates it
+            return not (fwd is not None and getattr(fwd, 'hops', None))
+        except Exception:       # noqa: BLE001 - fail closed
+            return False
 
     # Auto Baycom Login
     def start_baycom_login(self):

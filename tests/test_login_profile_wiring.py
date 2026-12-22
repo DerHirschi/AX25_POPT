@@ -42,6 +42,9 @@ class TestCliProfile(unittest.TestCase):
     def cli(self, outgoing=True):
         c, _ = make_cli('SYSOP', call=CALL)
         c._connection.is_incoming_conn = not outgoing
+        for attr in ('call_by_line', 'call_by_reconnect', 'call_by_alias', 'call_unproven'):
+            setattr(c._connection, attr, False)
+        c._connection._fwd_connect = None
         return c
 
     def test_sysop_choice_decides(self):
@@ -81,6 +84,18 @@ class TestCliProfile(unittest.TestCase):
             self.assertTrue(c._baycom_auto_login())
         with mock.patch.object(USER_DB, 'get_sys_profile', return_value='popt'):
             self.assertEqual(c._sys_login.step(PROMPT), 'DBEFC\r')
+
+    def test_no_note_after_a_call_switch_or_hop(self):
+        """ SECURITY>CLI-29: the first text may be of another station """
+        from types import SimpleNamespace
+        cases = [('call_by_line', True), ('call_by_reconnect', True), ('call_by_alias', True),
+                 ('call_unproven', True), ('_fwd_connect', SimpleNamespace(hops=['MD5GW']))]
+        for attr, value in cases:
+            c = self.cli()
+            setattr(c._connection, attr, value)
+            with mock.patch.object(USER_DB, 'note_profile_seen') as note:
+                c._feed_banner(b'x' * (sd.BANNER_MAX + 10))
+            self.assertEqual(note.call_count, 0, attr)
 
     def test_detection_noted_once_on_own_connection_only(self):
         for outgoing, calls in ((True, 1), (False, 0)):
