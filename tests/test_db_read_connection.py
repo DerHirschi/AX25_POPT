@@ -167,10 +167,11 @@ class TestReadConnection(FileCase):
             return orig(query, data)
         self.db._read = spy
         self.db.stat_rows('hour')
+        self.db.stat_tx_sums(T0, T0 + timedelta(days=1))
         self.db.conn_hist_page()
         self.db.conn_hist_route_stats(T0, T0 + timedelta(days=1))
         self.db.PortStat_get_data_f_port(1)
-        self.assertEqual(len(calls), 1 + 1 + 1 + 1)
+        self.assertEqual(len(calls), 1 + 3 + 1 + 1 + 1)
 
 
 class TestWithoutFile(unittest.TestCase):
