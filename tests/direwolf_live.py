@@ -25,8 +25,9 @@ DIREWOLF = shutil.which('direwolf')
 HAS_DIREWOLF = DIREWOLF is not None
 NO_DIREWOLF = 'needs Dire Wolf (direwolf in PATH); it is never installed by the tests'
 
-# "KISS protocol set TXDELAY = 30 (*10mS units = 300 mS), chan 0"
-KISS_SET = re.compile(r'KISS protocol set (\w+) = (\d+).*chan (\d+)')
+# 1.7: "KISS protocol set TXDELAY = 30 (*10mS units = 300 mS), chan 0"; newer versions say "port 0"
+# (the KISS port nibble) instead of "chan 0"
+KISS_SET = re.compile(r'KISS protocol set (\w+) = (\d+).*(?:chan|port) (\d+)')
 
 
 def free_kiss_port() -> int:

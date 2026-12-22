@@ -36,35 +36,36 @@ class TestDireWolfKissParams(unittest.TestCase):
 
     def test_tcp_channel_0(self):
         _port, since = self.tcp()
-        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0))
+        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0), self.dw.snapshot()[-12:])
 
     def test_tcp_channel_1(self):
         _port, since = self.tcp(parm_kiss_channel=1)
-        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(1))
+        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(1), self.dw.snapshot()[-12:])
 
     def test_tcp_limits(self):
         _port, since = self.tcp(parm_kiss_TXD=0, parm_kiss_Pers=255, parm_kiss_Slot=192, parm_kiss_Tail=219,
                                 parm_kiss_F_Duplex=1)
-        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0, 0, 255, 192, 219, 1))
+        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0, 0, 255, 192, 219, 1), self.dw.snapshot()[-12:])
 
     def test_tcp_overflow_clamped(self):
         with self.assertLogs(level='WARNING'):
             _port, since = self.tcp(parm_kiss_TXD=300, parm_kiss_Pers=-5, parm_kiss_Tail=256, parm_kiss_F_Duplex=2)
-        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0, 255, 0, 10, 255, 1))
+        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0, 255, 0, 10, 255, 1), self.dw.snapshot()[-12:])
 
     def test_tcp_again_after_reopen(self):
         port, since = self.tcp(parm_kiss_TXD=44)
         self.dw.wait_kiss_sets(5, since)
         since = self.dw.mark()
         port._device_reopen()
-        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0, txd=44))
+        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(0, txd=44), self.dw.snapshot()[-12:])
 
     def test_dama_access(self):
         port, since = self.tcp(parm_kiss_channel=1)
         self.dw.wait_kiss_sets(5, since)
         since = self.dw.mark()
         self.assertTrue(port.set_kiss_access(255, 0))
-        self.assertEqual(self.dw.wait_kiss_sets(2, since), [('Persistence', 255, 1), ('SlotTime', 0, 1)])
+        self.assertEqual(self.dw.wait_kiss_sets(2, since), [('Persistence', 255, 1), ('SlotTime', 0, 1)],
+                         self.dw.snapshot()[-12:])
 
     @unittest.skipUnless(HAS_SERIAL, 'needs pyserial')
     def test_pty(self):
@@ -72,7 +73,7 @@ class TestDireWolfKissParams(unittest.TestCase):
         port = make_port(KISSSerial, port_cfg('KISSSER', (self.dw.pty, 9600), parm_kiss_channel=1,
                                               parm_kiss_TXD=255, parm_kiss_Pers=192, parm_kiss_F_Duplex=1))
         self.addCleanup(port.close_device)
-        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(1, 255, 192, 10, 5, 1))
+        self.assertEqual(self.dw.wait_kiss_sets(5, since), expect(1, 255, 192, 10, 5, 1), self.dw.snapshot()[-12:])
 
 
 if __name__ == '__main__':
