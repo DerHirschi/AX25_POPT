@@ -215,6 +215,153 @@ class TestLinkStep(unittest.TestCase):
             self.assertEqual(len(_DE_EN_NL[key]), 3, key)
 
 
+class _DwCfg(_FakeCfg):
+    """ _FakeCfg with the 'ext_process' list (managed programs) """
+
+    def __init__(self, ports=None):
+        super().__init__(ports)
+        self.ext = []
+        self.saves = 0
+
+    def get_ext_process_cfg(self):
+        return [dict(i) for i in self.ext]
+
+    def set_ext_process_cfg(self, lst):
+        self.ext = [dict(i) for i in lst]
+
+    def request_save(self):
+        self.saves += 1
+        return True
+
+
+class TestManagedDirewolf(unittest.TestCase):
+    """ 'let PoPT start Dire Wolf' (KOORDINATION GO, API core/ext_process/direwolf_setup.py of DEV-Direwolf) """
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.exe = os.path.join(tmp.name, 'direwolf')
+        with open(self.exe, 'w') as f:
+            f.write('#!/bin/sh\nexit 0\n')
+        os.chmod(self.exe, 0o755)
+
+    def _build(self, exe=None, audio=(('plughw:2,0', 'USB Audio'),)):
+        exe = self.exe if exe is None else exe
+        return port_wizard.build({}, STATIONS, lambda: ['/dev/ttyUSB0'], find_exe=lambda: exe,
+                                 audio=lambda: list(audio))
+
+    def _walk(self, state, **kw):
+        run = WizardRun(self._build(**kw), state=dict({'kind': 'modem', 'dw_managed': True}, **state))
+        for _ in range(12):
+            if run.is_preview():
+                return run
+            if not run.next():
+                raise AssertionError(f'stuck on {run.current_step().id}: {run.errors}')
+        raise AssertionError('no preview')
+
+    def _visible(self, run):
+        return [f.key for f in run.current_step().fields if f.is_visible(run.state)]
+
+    def test_off_by_default(self):
+        run = _walk({'kind': 'modem'})
+        self.assertFalse(run.get('dw_managed'))
+        self.assertNotIn('direwolf', [s.id for s in run.visible_steps()])
+        self.assertEqual([f.key for f in run.sends_fields()], ['start_now'])
+
+    def test_step_order_and_defaults(self):
+        run = self._walk({})
+        ids = [s.id for s in run.visible_steps()]
+        self.assertEqual(ids[:6], ['kind', 'modem', 'stations', 'direwolf', 'link', 'name'])
+        self.assertEqual((run.get('dw_exe'), run.get('dw_adevice'), run.get('dw_ptt')), (self.exe, 'plughw:2,0', 'none'))
+        self.assertEqual([f.key for f in run.sends_fields()], ['dw_start'])     # start_now hidden: dw_start says it
+        self.assertFalse(run.get('dw_start'))
+        run.goto('modem')
+        self.assertNotIn('modem_host', self._visible(run))
+
+    def test_no_program_found_only_a_hint(self):
+        run = WizardRun(self._build(exe=''), state={'kind': 'modem', 'dw_managed': True})
+        while run.current_step().id != 'direwolf':
+            self.assertTrue(run.next(), run.errors)
+        self.assertIn('dw_missing', self._visible(run))
+        self.assertFalse(run.next())
+        self.assertEqual(run.errors['dw_exe'][0], 'wz_err_required')
+        run.set('dw_exe', '/nowhere/direwolf')
+        self.assertFalse(run.next())
+        self.assertEqual(run.errors['dw_exe'][0], 'wz_err_pw_dw')     # the check of DEV-Direwolf's API
+        run.set('dw_exe', self.exe)
+        self.assertTrue(run.next(), run.errors)
+
+    def test_ptt_fields(self):
+        run = WizardRun(self._build(), state={'kind': 'modem', 'dw_managed': True})
+        while run.current_step().id != 'direwolf':
+            self.assertTrue(run.next(), run.errors)
+        for ptt, extra in (('none', []), ('serial', ['dw_ptt_device', 'dw_ptt_line']), ('cm108', ['dw_ptt_device']),
+                           ('gpio', ['dw_ptt_gpio'])):
+            run.set('dw_ptt', ptt)
+            vis = self._visible(run)
+            self.assertEqual([k for k in vis if k in ('dw_ptt_device', 'dw_ptt_line', 'dw_ptt_gpio')], extra, ptt)
+        run.set('dw_ptt', 'serial')
+        run.set('dw_ptt_device', 'kein gerät')
+        self.assertFalse(run.next())
+        self.assertEqual(run.errors[''][0], 'wz_err_pw_dw')
+        run.set('dw_ptt_device', '/dev/ttyUSB0')
+        self.assertTrue(run.next(), run.errors)
+        self.assertEqual(port_wizard.dw_gen(run.state),
+                         {'adevice': 'plughw:2,0', 'ptt_type': 'serial', 'ptt_device': '/dev/ttyUSB0', 'ptt_line': 'RTS'})
+
+    def test_apply_without_tick(self):
+        cfg = _DwCfg()
+        pm = _FakePM()
+        run = self._walk({'modem_port': '8002'})
+        self.assertIn('wz_note_pw_dw_later', [n.text_key for n in run.notes()])
+        res = port_wizard.apply(run.state, dict(_ctx(cfg, pm)))
+        self.assertEqual([r.text_key for r in res], ['wz_res_pw_dw_saved', 'wz_res_port_saved', 'wz_res_pw_dw_later'])
+        port = cfg.ports[0]
+        self.assertEqual((port['parm_PortTyp'], tuple(port['parm_PortParm']), port['parm_ext_instance']),
+                         ('KISSTCP', ('127.0.0.1', 8002), 'dw-port0'))
+        inst = cfg.ext[0]
+        self.assertEqual((inst['name'], inst['exe'], inst['conf_mode'], inst['autostart'], inst['kiss_port']),
+                         ('dw-port0', self.exe, 'popt', False, 8002))
+        self.assertEqual((inst['gen']['mycall'], inst['gen']['adevice']), ('MD1ABC', 'plughw:2,0'))
+        self.assertTrue(inst['tx_confirm'])                 # R42: new instance, PTT lines in the log
+        self.assertEqual(port['parm_tx_confirm'], 'ptt')    # ... and the port uses them
+        self.assertEqual(pm.reinit, [])                     # nothing started
+        self.assertEqual(cfg.saves, 1)
+
+    def test_apply_with_tick_starts(self):
+        cfg = _DwCfg()
+        pm = _FakePM()
+        run = self._walk({})
+        run.set_sends('dw_start', True)
+        plan = {c.text_key: c for c in run.plan()}
+        self.assertTrue(plan['wz_ch_pw_dw_start'].sends)
+        self.assertNotIn('wz_note_pw_dw_later', [n.text_key for n in run.notes()])
+        res = port_wizard.apply(run.state, dict(_ctx(cfg, pm)))
+        self.assertEqual([r.text_key for r in res][-1], 'wz_res_port_starting')
+        self.assertTrue(cfg.ext[0]['autostart'])
+        self.assertEqual(pm.reinit, [0])
+
+    def test_apply_refuses_bad_instance(self):
+        cfg = _DwCfg()
+        run = self._walk({})
+        run.state['dw_exe'] = '/nowhere/direwolf'          # gone between the step and finish
+        res = port_wizard.apply(run.state, dict(_ctx(cfg)))
+        self.assertEqual(res[-1].text_key, 'wz_res_pw_dw_fail')
+        self.assertFalse(res[-1].ok)
+        self.assertEqual((cfg.ext, cfg.ports, cfg.port_saves), ([], {}, 0))
+
+    def test_texts(self):
+        from cfg.string_tab_wizard import _DE_EN_NL
+        for key in ('wz_pw_dw_managed', 'wz_pw_dw_managed_help', 'wz_pw_dw_title', 'wz_pw_dw_help', 'wz_pw_dw_exe',
+                    'wz_pw_dw_exe_hint', 'wz_pw_dw_missing', 'wz_pw_dw_adevice', 'wz_pw_dw_adevice_hint',
+                    'wz_pw_dw_ptt', 'wz_pw_dw_ptt_none', 'wz_pw_dw_ptt_serial', 'wz_pw_dw_ptt_cm108',
+                    'wz_pw_dw_ptt_gpio', 'wz_pw_dw_ptt_device', 'wz_pw_dw_ptt_device_hint', 'wz_pw_dw_ptt_line',
+                    'wz_pw_dw_ptt_gpio_pin', 'wz_pw_dw_start', 'wz_err_pw_dw', 'wz_pr_pw_dw_later', 'wz_ch_pw_dw',
+                    'wz_ch_pw_dw_audio', 'wz_ch_pw_dw_ptt', 'wz_ch_pw_dw_start', 'wz_note_pw_dw',
+                    'wz_note_pw_dw_later', 'wz_res_pw_dw_fail', 'wz_res_pw_dw_saved', 'wz_res_pw_dw_later'):
+            self.assertEqual(len(_DE_EN_NL[key]), 3, key)
+
+
 class TestConflicts(unittest.TestCase):
 
     def test_axip_same_udp_port(self):
@@ -489,6 +636,29 @@ class TestRealSave(unittest.TestCase):
             self.assertIn("port 1 TELNET ('127.0.0.1', 10094) ['MD2NOD'] MD2NOD", out)
             self.assertEqual(sorted(f for f in os.listdir(os.path.join(tmp, 'data')) if f.startswith('port')),
                              ['port0.popt', 'port1.popt'])
+
+    def test_managed_direwolf(self):
+        # the instance goes into the main config (request_save), the port names it; a second process reads both
+        import json
+        with tempfile.TemporaryDirectory() as tmp:
+            os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            exe = os.path.join(tmp, 'direwolf')
+            with open(exe, 'w') as f:
+                f.write('#!/bin/sh\nexit 0\n')
+            os.chmod(exe, 0o755)
+            save = REAL_SAVE.replace("print('finish'", "POPT_CFG.close_saves() if False else None\nprint('finish'")
+            save += "POPT_CFG.close_saves()\n"
+            out = self._py(save, tmp, json.dumps({'kind': 'modem', 'modem_port': '10093', 'dw_managed': True,
+                                                  'dw_exe': exe, 'dw_adevice': 'plughw:1,0'}))
+            self.assertIn("'wz_res_pw_dw_saved', 'wz_res_port_saved', 'wz_res_pw_dw_later']", out)
+            out = self._py(REAL_READ + """
+for i in POPT_CFG.get_ext_process_cfg():
+    print('inst', i['name'], i['conf_mode'], i['autostart'], i['kiss_port'], i['gen']['mycall'], i['tx_confirm'])
+print('ext', POPT_CFG.get_port_CFG_fm_id(0).get('parm_ext_instance'))
+""", tmp)
+            self.assertIn("port 0 KISSTCP ('127.0.0.1', 10093)", out)
+            self.assertIn('inst dw-port0 popt False 10093 MD1ABC True', out)
+            self.assertIn('ext dw-port0', out)
 
 
 class TestNoTk(unittest.TestCase):

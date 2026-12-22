@@ -301,6 +301,66 @@ _DE_EN_NL = {
     'wz_ch_port_id': ('Port-Nummer', 'Port number', 'Poortnummer'),
     'wz_ch_tn_station': ('Node-Station', 'Node station', 'Node-station'),
     'wz_ch_tn_guest': ('Gast-Anmeldung', 'Guest login', 'Gastaanmelding'),
+    # W2 managed Dire Wolf (KOORDINATION GO, API core/ext_process/direwolf_setup.py)
+    'wz_pw_dw_managed': ('Dire Wolf von PoPT starten lassen', 'Let PoPT start Dire Wolf', 'Dire Wolf door PoPT laten starten'),
+    'wz_pw_dw_managed_help': ('PoPT schreibt die Einstellungen für Dire Wolf und startet ihn mit.',
+                              'PoPT writes the settings for Dire Wolf and starts it along.',
+                              'PoPT schrijft de instellingen voor Dire Wolf en start hem mee.'),
+    'wz_pw_dw_title': ('Dire Wolf einrichten', 'Set up Dire Wolf', 'Dire Wolf instellen'),
+    'wz_pw_dw_help': ('Dire Wolf macht aus der Soundkarte ein Modem. PoPT schreibt seine Einstellungsdatei; '
+                      'Rufzeichen, Port und Sendezeiten kommen vom Port.',
+                      'Dire Wolf turns the sound card into a modem. PoPT writes its settings file; call, port and '
+                      'timing come from the port.',
+                      'Dire Wolf maakt van de geluidskaart een modem. PoPT schrijft het instellingenbestand; '
+                      'roepnaam, poort en zendtijden komen van de poort.'),
+    'wz_pw_dw_exe': ('Programm', 'Program', 'Programma'),
+    'wz_pw_dw_exe_hint': ('Voller Pfad, z. B. /usr/bin/direwolf', 'Full path, e.g. /usr/bin/direwolf',
+                          'Volledig pad, bijv. /usr/bin/direwolf'),
+    'wz_pw_dw_missing': ('Dire Wolf wurde nicht gefunden. PoPT installiert nichts: bitte über die Paketverwaltung '
+                         'installieren (z. B. Paket „direwolf“) oder den Pfad eintragen.',
+                         'Dire Wolf was not found. PoPT installs nothing: please install it with your package '
+                         'manager (e.g. package "direwolf") or enter the path.',
+                         'Dire Wolf is niet gevonden. PoPT installeert niets: installeer het via je pakketbeheer '
+                         '(bijv. pakket „direwolf") of vul het pad in.'),
+    'wz_pw_dw_adevice': ('Soundkarte', 'Sound card', 'Geluidskaart'),
+    'wz_pw_dw_adevice_hint': ('Die Karte am Funkgerät, z. B. plughw:1,0', 'The card at the radio, e.g. plughw:1,0',
+                              'De kaart aan de zender, bijv. plughw:1,0'),
+    'wz_pw_dw_ptt': ('Sender tasten (PTT)', 'Key the transmitter (PTT)', 'Zender sleutelen (PTT)'),
+    'wz_pw_dw_ptt_none': ('VOX / keine Leitung', 'VOX / no line', 'VOX / geen lijn'),
+    'wz_pw_dw_ptt_serial': ('Seriell (RTS/DTR)', 'Serial (RTS/DTR)', 'Serieel (RTS/DTR)'),
+    'wz_pw_dw_ptt_cm108': ('USB-Karte (CM108)', 'USB card (CM108)', 'USB-kaart (CM108)'),
+    'wz_pw_dw_ptt_gpio': ('GPIO (Raspberry Pi)', 'GPIO (Raspberry Pi)', 'GPIO (Raspberry Pi)'),
+    'wz_pw_dw_ptt_device': ('PTT-Gerät', 'PTT device', 'PTT-apparaat'),
+    'wz_pw_dw_ptt_device_hint': ('Seriell: /dev/ttyUSB0; CM108: leer = automatisch',
+                                 'Serial: /dev/ttyUSB0; CM108: empty = automatic',
+                                 'Serieel: /dev/ttyUSB0; CM108: leeg = automatisch'),
+    'wz_pw_dw_ptt_line': ('Leitung', 'Line', 'Lijn'),
+    'wz_pw_dw_ptt_gpio_pin': ('GPIO-Nummer', 'GPIO number', 'GPIO-nummer'),
+    'wz_pw_dw_start': ('Dire Wolf jetzt und mit PoPT starten (antwortet auf Funk)',
+                       'Start Dire Wolf now and with PoPT (answers on air)',
+                       'Dire Wolf nu en met PoPT starten (antwoordt via de radio)'),
+    'wz_err_pw_dw': ('Dire Wolf: {}', 'Dire Wolf: {}', 'Dire Wolf: {}'),
+    'wz_pr_pw_dw_later': ('Dire Wolf läuft noch nicht – geprüft wird beim Start.',
+                          'Dire Wolf is not running yet – checked when it starts.',
+                          'Dire Wolf draait nog niet – gecontroleerd bij de start.'),
+    'wz_ch_pw_dw': ('Dire Wolf (von PoPT gestartet)', 'Dire Wolf (started by PoPT)', 'Dire Wolf (door PoPT gestart)'),
+    'wz_ch_pw_dw_audio': ('Soundkarte', 'Sound card', 'Geluidskaart'),
+    'wz_ch_pw_dw_ptt': ('PTT', 'PTT', 'PTT'),
+    'wz_ch_pw_dw_start': ('Startet mit PoPT', 'Starts with PoPT', 'Start met PoPT'),
+    'wz_note_pw_dw': ('Dire Wolf sendet nur, was PoPT ihm gibt (keine eigenen Baken, kein Digi). Gesendet wird, wenn '
+                      'du connectest oder dich jemand connectet.',
+                      'Dire Wolf only sends what PoPT gives it (no own beacons, no digi). It transmits when you '
+                      'connect or someone connects to you.',
+                      'Dire Wolf zendt alleen wat PoPT hem geeft (geen eigen bakens, geen digi). Er wordt gezonden '
+                      'als jij connect of iemand jou connect.'),
+    'wz_note_pw_dw_later': ('Ohne Haken: später starten in Port-Einstellungen › Dire Wolf.',
+                            'Without the tick: start it later in port settings › Dire Wolf.',
+                            'Zonder vinkje: later starten in poortinstellingen › Dire Wolf.'),
+    'wz_res_pw_dw_fail': ('Dire Wolf nicht eingerichtet: {}', 'Dire Wolf not set up: {}', 'Dire Wolf niet ingesteld: {}'),
+    'wz_res_pw_dw_saved': ('Dire Wolf „{}“ eingerichtet', 'Dire Wolf "{}" set up', 'Dire Wolf „{}" ingesteld'),
+    'wz_res_pw_dw_later': ('Port {} wartet auf Dire Wolf: starten in den Port-Einstellungen.',
+                           'Port {} waits for Dire Wolf: start it in the port settings.',
+                           'Poort {} wacht op Dire Wolf: start hem in de poortinstellingen.'),
     # W2 link step (R42): TX confirmation, T1 at most, T1 random addition
     'wz_pw_link_title': ('Verhalten auf Funk', 'Behaviour on air', 'Gedrag via de radio'),
     'wz_pw_link_help': (
