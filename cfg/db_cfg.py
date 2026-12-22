@@ -73,6 +73,11 @@ MAINT_LIMITS = {
 _TIME_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
 
 
+def valid_maint_time(text) -> bool:
+    """ HH:MM of the nightly job, the same rule as normalize_db_maint_cfg (settings page of DEV-DB, DB>CONFIG-6) """
+    return isinstance(text, str) and bool(_TIME_RE.match(text.strip()))
+
+
 _KEEP_DAYS_KEYS = ('conn_hist_keep_days', 'bbs_hold_log_keep_days')
 
 
