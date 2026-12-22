@@ -42,6 +42,20 @@ def wait_until(cond, timeout=10.0) -> bool:
     return bool(cond())
 
 
+def isolate_throttled_logs(test: unittest.TestCase):
+    """ For assertLogs on a log_throttled line, deterministic whatever ran before in this process: an own
+    throttle for the whole test (no key of an earlier test or of a thread still running) and logging switched
+    on (a test that left logging.disable behind). """
+    import logging
+    from cfg import log_helpers
+    patcher = unittest.mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle())
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    disabled = logging.root.manager.disable
+    logging.disable(logging.NOTSET)
+    test.addCleanup(logging.disable, disabled)
+
+
 class _Stack(unittest.TestCase):
     def setUp(self):
         from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
@@ -207,8 +221,7 @@ class TestServerLoopErrors(_Stack):
     """ CLEANUP>TELNET-1 L1: an error outside a session never leaves the port without a server. """
 
     def setUp(self):
-        from cfg import log_helpers
-        log_helpers._THROTTLE.reset()
+        isolate_throttled_logs(self)
         super().setUp()
 
     def test_single_error_server_goes_on(self):
@@ -261,10 +274,124 @@ class TestServerLoopErrors(_Stack):
         self.assert_all_gone()
 
 
+PW_CALL = 'MD2PWD'
+PW = 'geheim12'
+
+
+class TestTakeover(_Stack):
+    """ KOORDINATION decision: same call, same IP, right password -> the new login takes over the old session.
+    Other IP, wrong password, call access without password or the switch off: 'Already connected.' """
+
+    def setUp(self):
+        super().setUp()
+        entry = self.port._popt_handler.userDB.get_entry(PW_CALL, add_new=True)
+        telnet_auth.apply_password(entry, PW, iterations=1000)
+        telnet_auth.set_access(entry, 'password')
+
+    def login_pw(self, password=PW, source=None, expect=b')>'):
+        sock = socket.create_connection(self.addr, timeout=2, source_address=(source, 0) if source else None)
+        c = Client.__new__(Client)
+        c.sock, c.buf = sock, b''
+        self.assertIsNotNone(c.read_until(b'Call: ', timeout=5))
+        c.send(PW_CALL.encode() + b'\r\n')
+        self.assertIsNotNone(c.read_until(b'Password: ', timeout=5))
+        c.send(password.encode() + b'\r\n')
+        if expect is not None:
+            self.assertIsNotNone(c.read_until(expect, timeout=15), expect)
+        return c
+
+    def test_same_ip_right_password_takes_over(self):
+        old = self.login_pw()
+        with self.assertLogs('Logbook', level='WARNING') as logs:
+            new = self.login_pw()
+        self.assertIsNotNone(old.read_until(b'Session taken over by a new login.', timeout=5))
+        self.assertTrue(old.closed(10))
+        self.assertTrue(any('taken over' in r.getMessage() for r in logs.records))
+        self.assertEqual(self.port.session_count(), 1)
+        new.send(b'?\r\n')
+        self.assertIsNotNone(new.read_until(b'ROUTES', timeout=10))           # the new session works
+        self.assertTrue(wait_until(lambda: any(e['k'] == 'logout' and (e.get('d') or {}).get('by') == 'takeover'
+                                               for e in self.log.recent(0)), 5))
+        old.close()
+        new.close()
+        self.assert_all_gone()
+
+    def test_ping_pong_log_book_throttled_audit_complete(self):
+        audits = []
+        self.port.server.security.audit_takeover = lambda ip, call: audits.append(call)
+        c = self.login_pw()
+        with self.assertLogs('Logbook', level='WARNING') as logs:
+            for _ in range(4):                                  # two clients taking turns
+                new = self.login_pw()
+                self.assertTrue(c.closed(10))
+                c.close()
+                c = new
+        lines = [r.getMessage() for r in logs.records if 'taken over' in r.getMessage()]
+        self.assertEqual(len(lines), 1)
+        self.assertEqual(audits, [PW_CALL] * 4)
+        c.close()
+        self.assert_all_gone()
+
+    def test_other_ip_stays_already_connected(self):
+        old = self.login_pw()
+        try:
+            other = self.login_pw(source='127.0.0.2', expect=b'Already connected.')
+        except OSError as ex:
+            old.close()
+            self.skipTest(f'no second loopback address: {ex}')
+        other.close()
+        old.send(b'?\r\n')
+        self.assertIsNotNone(old.read_until(b'ROUTES', timeout=10))           # the old session stays
+        old.close()
+        self.assert_all_gone()
+
+    def test_wrong_password_never_takes_over(self):
+        old = self.login_pw()
+        bad = self.login_pw(password='falsch99', expect=b'Login incorrect.')
+        bad.close()
+        old.send(b'?\r\n')
+        self.assertIsNotNone(old.read_until(b'ROUTES', timeout=10))
+        old.close()
+        self.assert_all_gone()
+
+    def test_call_access_without_password_never_takes_over(self):
+        old = self.login(USERS[0])
+        again = Client(self.addr)
+        again.read_until(b'Call: ')
+        again.send(USERS[0].encode() + b'\r\n')
+        self.assertIsNotNone(again.read_until(b'Already connected.', timeout=5))
+        again.close()
+        old.send(b'?\r\n')
+        self.assertIsNotNone(old.read_until(b'ROUTES', timeout=10))
+        old.close()
+        self.assert_all_gone()
+
+    def test_switch_off_stays_already_connected(self):
+        self.port.telnet_cfg = dict(self.port.telnet_cfg, takeover_same_ip=False)
+        old = self.login_pw()
+        self.login_pw(expect=b'Already connected.').close()
+        old.send(b'?\r\n')
+        self.assertIsNotNone(old.read_until(b'ROUTES', timeout=10))
+        old.close()
+        self.assert_all_gone()
+
+    def test_takeover_goes_to_the_sysop_audit(self):
+        from tests.test_telnet_failclosed import RaisingSecurity
+        sec = RaisingSecurity()
+        calls = []
+        sec.audit = lambda *args, **kwargs: calls.append((args, kwargs))
+        from ax25.ax25_ports.telnet.security_hook import TelnetSecurity
+        hook = TelnetSecurity(PORT_ID, {}, get_security=lambda: sec, probe=fallback_probe)
+        hook.audit_takeover('192.0.2.70', PW_CALL)
+        self.assertEqual(calls, [(('telnet', 'session_takeover'),
+                                  {'call': PW_CALL, 'ip': '192.0.2.70', 'port_id': PORT_ID})])
+
+
 class TestAccessLogWriter(unittest.TestCase):
     """ CLEANUP>TELNET-1 L2: an entry json cannot write never ends the writer or costs other entries. """
 
     def setUp(self):
+        isolate_throttled_logs(self)
         self.dir = tempfile.mkdtemp(prefix='popt_tn_alog_')
         self.log = TelnetAccessLog(self.dir)
 

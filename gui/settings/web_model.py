@@ -129,6 +129,9 @@ def _parse(field: dict, value, label: str, errors: list):
             errors.append((field['path'], 'web_err_hosts_many', (label, MAX_ALLOWED_HOSTS)))
             return None
         return hosts
+    if typ == 'choice':
+        values = [c[0] for c in field['choices']]
+        return text if text in values else values[0]  # read-only box: anything else is the safe first value
     return text                                     # path, str
 
 
@@ -159,6 +162,16 @@ def has_changes(web_cfg: dict, form: dict) -> bool:
 def needs_confirm(area: str, was_on: bool, now_on: bool) -> bool:
     """ Switching allow_plain on for the System-Web asks first (N51). """
     return area == 'sys' and now_on and not was_on
+
+
+def choice_names(field: dict, lang: int) -> list:
+    """ [(value, shown name), ...] of a choice field. """
+    return [(value, text_of(names, lang)) for value, names in field['choices']]
+
+
+def needs_choice_confirm(key: str, old: str, new: str) -> bool:
+    """ web.bbs.map_tiles 'fetch' makes this computer ask the tile server (PRIO 66 K3): asked first. """
+    return key == 'map_tiles' and new == 'fetch' and old != 'fetch'
 
 
 def plain_warning(area: str, form_area: dict, lang: int):

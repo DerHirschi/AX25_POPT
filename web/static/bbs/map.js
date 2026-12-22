@@ -1,6 +1,7 @@
-// PoPT BBS-Web: APRS map (PRIO 66, K1). Own small map view, no outside library and no request to any other
-// host: Web Mercator, a Maidenhead grid as background, APRS symbols from /api/map/icon. Everything from APRS
-// came over radio or the internet and is hostile: texts only via textContent, numbers via Number().
+// PoPT BBS-Web: APRS map (PRIO 66, K1/K2). Own small map view, no outside library and no request to any other
+// host: Web Mercator, a Maidenhead grid as background, APRS symbols from /api/map/icon, with map tiles on
+// (K2 'cache', K3 'fetch') the tiles from /api/map/tile under the grid - fetched, if at all, by PoPT. Everything from APRS came over
+// radio or the internet and is hostile: texts only via textContent, numbers via Number().
 'use strict';
 (function () {
   const TILE = 256;
@@ -11,6 +12,9 @@
   const KIND = { station: 'Station', wx: 'Wetterstation', object: 'Objekt', item: 'Item' };
   const FIELD = 'ABCDEFGHIJKLMNOPQR';
   const SUB = 'abcdefghijklmnopqrstuvwx';
+  const TILE_KEEP = 400;      // tile images kept in memory
+  const TILE_RETRY_MS = 30000;
+  const TILE_RETRY_FETCH_MS = 4000;   // 'fetch': PoPT fetches a few per second, ask again soon
 
   let api = null;
   let shown = false;
@@ -20,7 +24,9 @@
   let fetchTimer = null;
   let busy = false;
   let drag = null;
-  let meta = null;            // { enabled, max_age_min, truncated } of the last answer
+  let meta = null;            // { enabled, max_age_min, truncated, tiles, attribution } of the last answer
+  const tiles = new Map();    // 'z/x/y' -> { img, ok, failed }
+  let tileFrame = 0;
 
   const $ = function (id) { return document.getElementById(id); };
 
@@ -106,8 +112,12 @@
     const line = css.getPropertyValue('--line').trim() || '#ccc';
     const mute = css.getPropertyValue('--mute').trim() || '#666';
     const accent = css.getPropertyValue('--accent').trim() || '#06c';
+    const bg = css.getPropertyValue('--bg').trim() || '#fff';
     g.fillStyle = css.getPropertyValue('--hi').trim() || '#eef';
     g.fillRect(0, 0, b.w, b.h);
+    const withTiles = meta && meta.tiles !== 'off';
+    if (withTiles) { drawTiles(g, b); }
+    g.globalAlpha = withTiles ? 0.45 : 1;
     const st = gridStep();
     const tl = latLonAt(0, 0);
     const br = latLonAt(b.w, b.h);
@@ -135,16 +145,60 @@
     // labels in the cells, when there is room
     const cw = screen(0, st.lon).x - screen(0, 0).x;
     const ch = Math.abs(screen(st.lat, view.lon).y - screen(0, view.lon).y);
+    g.globalAlpha = 1;
     if (cw > 36 && ch > 18) {
-      g.fillStyle = mute;
+      g.fillStyle = withTiles ? '#000' : mute;
+      g.strokeStyle = withTiles ? '#fff' : bg;
+      g.lineWidth = withTiles ? 3 : 0;
       for (let i = 0; i <= cells && i < 400; i++) {
         const lon = normLon(lon0 + (i + 0.5) * st.lon);
         for (let lat = lat0 + st.lat / 2; lat <= tl.lat + st.lat && lat < 90; lat += st.lat) {
           if (lat < -90) { continue; }
           const p = screen(lat, lon);
           if (p.x < -40 || p.x > b.w + 40 || p.y < -20 || p.y > b.h + 20) { continue; }
+          if (withTiles) { g.strokeText(locator(lat, lon, st.level), p.x, p.y); }
           g.fillText(locator(lat, lon, st.level), p.x, p.y);
         }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ tiles (K2)
+  // Only from PoPT (/api/map/tile, tiles the GUI map stored). A missing tile leaves the grid; it is asked
+  // again after TILE_RETRY_MS at the earliest.
+  function tileImage(z, x, y) {
+    const key = z + '/' + x + '/' + y;
+    let t = tiles.get(key);
+    const retry = meta && meta.tiles === 'fetch' ? TILE_RETRY_FETCH_MS : TILE_RETRY_MS;
+    if (t && t.failed && Date.now() - t.failed > retry) { tiles.delete(key); t = null; }
+    if (t) { tiles.delete(key); tiles.set(key, t); return t; }               // most recent last
+    t = { img: new Image(), ok: false, failed: 0 };
+    t.img.onload = function () { t.ok = true; scheduleRedraw(); };
+    t.img.onerror = function () { t.failed = Date.now(); };
+    t.img.src = '/api/map/tile?z=' + z + '&x=' + x + '&y=' + y;
+    tiles.set(key, t);
+    while (tiles.size > TILE_KEEP) { tiles.delete(tiles.keys().next().value); }
+    return t;
+  }
+
+  function scheduleRedraw() {
+    if (tileFrame) { return; }
+    tileFrame = window.requestAnimationFrame(function () { tileFrame = 0; redraw(); });
+  }
+
+  function drawTiles(g, b) {
+    const z = view.z;
+    const n = Math.pow(2, z);
+    const left = toX(view.lon, z) - b.w / 2;
+    const top = toY(view.lat, z) - b.h / 2;
+    const tx0 = Math.floor(left / TILE);
+    const tx1 = Math.floor((left + b.w) / TILE);
+    const ty0 = Math.max(0, Math.floor(top / TILE));
+    const ty1 = Math.min(n - 1, Math.floor((top + b.h) / TILE));
+    for (let ty = ty0; ty <= ty1; ty++) {
+      for (let tx = tx0; tx <= tx1 && tx - tx0 < 64; tx++) {
+        const t = tileImage(z, ((tx % n) + n) % n, ty);
+        if (t.ok) { g.drawImage(t.img, Math.round(tx * TILE - left), Math.round(ty * TILE - top), TILE, TILE); }
       }
     }
   }
@@ -190,7 +244,11 @@
     while (layer.firstChild) { layer.removeChild(layer.firstChild); }
     const b = box();
     const withIs = $('map-is').checked;
-    const list = data.items.filter(function (it) { return withIs || it.via !== 'is'; });
+    const kind = $('map-kind').value;           // '' = all; objects and items are one group
+    const list = data.items.filter(function (it) {
+      const group = it.kind === 'item' ? 'object' : it.kind;
+      return (withIs || it.via !== 'is') && (!kind || group === kind);
+    });
     let drawn = 0;
     list.forEach(function (it) {
       const p = screen(it.lat, it.lon);
@@ -265,7 +323,17 @@
       if (r.status !== 200) { meta = null; say('Kartendaten nicht geladen (' + r.status + ').'); return; }
       const d = r.data;
       data = { items: Array.isArray(d.items) ? d.items : [], own: d.own || null };
-      meta = { enabled: d.enabled, max_age_min: d.max_age_min, truncated: d.truncated === true };
+      meta = { enabled: d.enabled, max_age_min: d.max_age_min, truncated: d.truncated === true,
+        tiles: ['cache', 'fetch', 'folder'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '' };
+      $('map-attr').textContent = meta.attribution;
+      $('map-attr').hidden = !meta.attribution;
+      $('map-hint').textContent = meta.tiles === 'fetch'
+        ? 'Hintergrund: Kartenkacheln über PoPT; fehlende lädt der PoPT-Rechner nach und nach von OpenStreetMap. Der Browser fragt keinen fremden Server.'
+        : meta.tiles === 'folder'
+        ? 'Hintergrund: Kartenkacheln aus dem Ordner, den der Sysop befüllt hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
+        : meta.tiles === 'cache'
+        ? 'Hintergrund: Kartenkacheln, die PoPT gespeichert hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
+        : 'Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der Browser fragt keinen fremden Server.';
       if (!view) { firstView(); }
       redraw();
     }).catch(function () { busy = false; say('Server nicht erreichbar.'); });
@@ -327,6 +395,7 @@
     $('map-out').addEventListener('click', function () { zoomAt(-1); });
     $('map-home').addEventListener('click', function () { view = null; firstView(); redraw(); loadSoon(); });
     $('map-is').addEventListener('change', redraw);
+    $('map-kind').addEventListener('change', redraw);
     window.addEventListener('resize', function () { if (shown) { redraw(); } });
     document.addEventListener('visibilitychange', function () { if (shown && !document.hidden) { load(); } });
   }

@@ -15,6 +15,7 @@ from cfg.popt_config import POPT_CFG
 
 from fnc.ax25_fnc import call_tuple_fm_call_str, validate_ax25Call, validate_aprs_call
 from cfg.cfg_fnc import set_obj_att, cleanup_obj_dict, set_obj_att_fm_dict, write_file_atomic
+from UserDB import userdb_meta as udb_meta
 from fnc.loc_fnc import locator_to_coordinates, locator_distance, coordinates_to_locator, clean_locator
 from fnc.str_fnc import conv_time_for_sorting, conv_time_DE_str, str_to_datetime
 from cfg.constant import CFG_user_db, MH_BEACON_FILTER, CFG_user_db_json, CFG_data_path
@@ -33,12 +34,13 @@ LOCAL_ONLY_FIELDS = frozenset((
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
     'sys_profile', 'sys_profile_seen', 'game_invite',
+    'meta', 'rev',
 ))
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
 # Personal fields belong to the base call (F6); the technical ones come from the exact entry.
 PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 8), ('zip', 'ZIP', 10),
-                          ('land', 'Land', 30), ('home_bbs', 'PRmail', 40), ('http', 'HTTP', 40))
+                          ('land', 'Land', 30), ('home_bbs', 'PRmail', 64), ('http', 'HTTP', 80))
 PUBLIC_TECH_FIELDS = (('typ', 'TYP', 15), ('software', 'Software', 30))
 # Only for the sysop, never passwords, hashes or PRP secrets
 SYSOP_FIELDS = (('email', 'Email', 40), ('info', 'Info', 200), ('sysop_call', 'Sysop_Call', 9),
@@ -142,6 +144,9 @@ class Client(object):
     sys_profile_seen                    = ''                # last detection '<id> <version>' (display only)
     # PRIO 79 game lobby: invitations wanted? Only the user turns it on (GAME OPTIN), the sysop may only turn it off
     game_invite                         = 'off'             # off | online | pn (on the entry of the base call)
+    # A3 S0 model v2 (UserDB/userdb_meta.py): source and time per public field, local change number
+    meta                                = {}                # {key: [ts, src, origin, hops, crc]}
+    rev                                 = 0
     rights: dict or str or None         = None              # Rechte Level / Custom Rechte
     auth_password: str or None          = None              # PW für Auth auf PoPT
     blocked                             = False             # Allow remote Access
@@ -165,6 +170,7 @@ class Client(object):
         # (an append on one entry changed every entry). Each instance gets its own copy.
         for name in _CLIENT_MUTABLE_DEFAULTS:
             setattr(self, name, list(getattr(Client, name)))
+        self.meta = {}
 
 def _locked(method):
     """ U5: runs the method under UserDB._lock. Port threads, the core tasker, PRP and the GUI
@@ -204,6 +210,8 @@ class UserDB:
             'sys_profile',
             'sys_profile_seen',
             'game_invite',
+            'meta',
+            'rev',
             'rights',
             'auth_password',
             'blocked',
@@ -270,6 +278,8 @@ class UserDB:
                 db_entry.last_edit = conv_time_DE_str(db_entry.last_edit)
             #if type(db_entry.last_conn) == str:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
+        self._rev = 0
+        self._migrate_meta(any(isinstance(v, dict) and 'meta' not in v for v in db_load.values()))
         self._apply_rights_task()
         logger.info("User-DB: Init complete")
 
@@ -487,15 +497,14 @@ class UserDB:
             return True
         return False
 
-    def set_typ(self, call_str: str, typ: str, add_new=True, overwrite=False):
+    def set_typ(self, call_str: str, typ: str, add_new=True, overwrite=False, source: str = 'A'):
+        """ Learned station type (APRS, MH digis; source A by default). overwrite only within the rank rule:
+            a type the sysop set (M) or the station gave itself (U) stays. """
         ent = self.get_entry(call_str, add_new)
         if not ent:
             return
-        if overwrite:
-            ent.TYP = typ
-        else:
-            if not ent.TYP:
-                ent.TYP = typ
+        if overwrite or not ent.TYP:
+            self.update(ent.call_str, {'typ': typ}, source)
 
     def get_typ(self, call_str: str):
         ent = self.get_entry(call_str, False)
@@ -630,7 +639,7 @@ class UserDB:
         ent = self.get_entry(call_str, add_new=False)
         if not ent:
             return ''
-        return ent.QTH
+        return ent.QTH or self._personal(call_str, 'QTH')
 
     def get_distance(self, call_str):
         ent = self.get_entry(call_str, add_new=False)
@@ -642,7 +651,7 @@ class UserDB:
         ent = self.get_entry(call_str, add_new=False)
         if not ent:
             return ''
-        return str(ent.LOC)
+        return str(ent.LOC or self._personal(call_str, 'LOC') or '')
 
     def get_location(self, call_str):
         ent = self.get_entry(call_str, add_new=False)
@@ -699,9 +708,11 @@ class UserDB:
         ent = self.get_entry(call_str, True)
         if not ent:
             return
+        # learned from forward R: lines (source R): never over a home BBS the sysop set (A3 S0)
+        changes = {'home_bbs': address}
         if not ent.TYP:
-            ent.TYP = 'BBS'
-        ent.PRmail = address
+            changes['typ'] = 'BBS'
+        self.update(ent.call_str, changes, 'R', create=True)
 
     @_locked
     def set_PRmail_address(self, address: str, overwrite = False):
@@ -711,15 +722,17 @@ class UserDB:
         ent = self.get_entry(call, True)
         if not ent:
             return
-        if ent.PRmail and not overwrite:
+        if self.get_PRmail(ent.call_str) and not overwrite:
             return
+        # learned from the From: line (source F), within the rank rule (A3 S0)
         if ent.TYP == 'BBS':
             bbs_address = address.split('@')[-1]
             if '.' in bbs_address:
-                ent.PRmail  = bbs_address
+                self.update(ent.call_str, {'home_bbs': bbs_address}, 'F', create=True)
             return
         if '@' in address:
-            ent.PRmail = address
+            # personal field: on the base call, made if missing (SECURITY>USERDB-1 MUSS-1)
+            self.update(ent.call_str, {'home_bbs': address}, 'F', create=True)
 
     @_locked
     def get_all_PRmail(self):
@@ -732,7 +745,17 @@ class UserDB:
 
     @_locked
     def get_PRmail(self, call: str):
-        return self.db.get(call, Client).PRmail
+        """ Home BBS of the exact entry, else of the base call (A3 S0: personal fields are kept on the base call;
+            entries with SSID keep their old value). """
+        return self._personal(call, 'PRmail')
+
+    def _personal(self, call, att: str):
+        """ Value of a personal field: the exact entry if it has one, else the base call entry. """
+        call = str(call or '').upper()
+        value = getattr(self.db.get(call, Client), att, '')
+        if value or '-' not in call:
+            return value
+        return getattr(self.db.get(call_tuple_fm_call_str(call)[0], Client), att, '')
 
     ##########################################
     # Rechte
@@ -922,6 +945,190 @@ class UserDB:
         return detect(profiles, inp)
 
     ##########################################
+    # A3 S0: model v2 - source and time per public field (UserDB/userdb_meta.py)
+    def _migrate_meta(self, from_v1: bool):
+        """ At load: clean stored meta, record values without meta (N2: M or I), number the entries.
+            Before the first v2 save of a v1 file a copy UserDB.json.v1.bak is kept (written once). """
+        if from_v1 and not self._save_blocked and os.path.isfile(CFG_user_db_json):
+            backup = CFG_user_db_json + '.v1.bak'
+            if not os.path.exists(backup):
+                try:
+                    shutil.copy2(CFG_user_db_json, backup)
+                    logger.info(f"User-DB: model v2, copy of the old file kept as {backup}")
+                except OSError as ex:
+                    logger.warning(f"User-DB: model v2: no copy of the old file ({ex})")
+        ts = udb_meta.now()
+        with self._lock:
+            revs = [r for r in (getattr(e, 'rev', 0) for e in self.db.values())
+                    if isinstance(r, int) and not isinstance(r, bool)]
+            self._rev = max(revs + [0])
+            for key in sorted(self.db):
+                ent = self.db[key]
+                if key == 'ALL' or getattr(ent, 'call_str', '') == 'ALL':
+                    continue
+                ent.meta = udb_meta.clean_meta(getattr(ent, 'meta', None))
+                if not isinstance(getattr(ent, 'rev', 0), int) or isinstance(ent.rev, bool) or ent.rev < 0:
+                    ent.rev = 0
+                self._record_drift(ent, ts, migrate=True)
+
+    def _record_drift(self, ent, ts: int, source: str = 'I', migrate: bool = False) -> list:
+        """ Values changed without update() (old writers, older PoPT): record them with source
+            (migrate: udb_meta.migrated_source). A value emptied that way loses its meta. Lock held. """
+        seen = tuple(getattr(ent, att, '') for att, _max in udb_meta.FIELDS.values())
+        if not migrate and ent.__dict__.get('_meta__seen') == seen:
+            return []                   # nothing changed since the last look (cache, never saved: '__')
+        changed = []
+        for key, (att, _max) in udb_meta.FIELDS.items():
+            value = getattr(ent, att, '')
+            value = '' if value is None else value
+            cur = ent.meta.get(key)
+            crc = udb_meta.value_crc(value)
+            if cur is not None and cur[4] == crc:
+                continue
+            if value == '' or (isinstance(value, str) and not value.strip()):
+                if ent.meta.pop(key, None) is not None:
+                    changed.append(key)
+                continue
+            src = udb_meta.migrated_source(ent, key) if migrate else source
+            ent.meta[key] = [ts, src, '', 0, crc]
+            changed.append(key)
+        if changed:
+            self._rev += 1
+            ent.rev = self._rev
+        ent.__dict__['_meta__seen'] = seen
+        return changed
+
+    def _meta_target(self, call: str, key: str, create: bool):
+        """ Entry that holds key for call: personal fields on the base call (F6), technical ones on the exact
+            entry if it exists, else the base call. """
+        call = str(call or '').upper().strip()
+        if not validate_ax25Call(call):
+            return None
+        base = call_tuple_fm_call_str(call)[0]
+        if key not in udb_meta.PERSONAL_KEYS and call in self.db:
+            return self.db[call]
+        ent = self.db.get(base)
+        if ent is None and create:
+            ent = self._new_entry(base) or None
+        return ent
+
+    @_locked
+    def update(self, call, changes: dict, source: str, ts=None, origin: str = '', hops: int = 0, cap=None,
+               create: bool = False) -> list:
+        """ The one write path for public fields with source (model v2). changes: {key: value} with keys of
+            userdb_meta.FIELDS; '' deletes. source: rank letter, capped by cap (sync: the partner's cap).
+            Returns the keys actually changed; values that do not pass the check or lose by rank are left.
+            create: a missing base call entry may be made (AX.25-valid calls only). """
+        if source not in udb_meta.RANKS or not isinstance(changes, dict):
+            return []
+        src = udb_meta.capped(source, cap)
+        ts = udb_meta.now() if ts is None else int(ts)
+        origin = str(origin or '').upper()[:udb_meta.ORIGIN_MAX]
+        hops = hops if isinstance(hops, int) and not isinstance(hops, bool) and hops >= 0 else 0
+        done = []
+        for key, raw in changes.items():
+            value = udb_meta.check_value(key, raw)
+            if value is None:
+                continue
+            ent = self._meta_target(call, key, create and value != '')
+            if ent is None:
+                continue
+            if not isinstance(getattr(ent, 'meta', None), dict) or 'meta' not in ent.__dict__:
+                ent.meta = {}
+            self._record_drift(ent, udb_meta.now())
+            att = udb_meta.FIELDS[key][0]
+            cur = ent.meta.get(key)
+            if value == getattr(ent, att, ''):
+                # same value from a better source: only the source gets better (never for '')
+                if value == '' or cur is None or udb_meta.rank(src) >= udb_meta.rank(cur[1]) \
+                        or not udb_meta.wins(cur, src, ts, origin, False):
+                    continue
+            elif not udb_meta.wins(cur, src, ts, origin, value == ''):
+                continue
+            setattr(ent, att, value)
+            if value == '':
+                ent.meta.pop(key, None)
+            else:
+                ent.meta[key] = [ts, src, origin, hops, udb_meta.value_crc(value)]
+            self._rev += 1
+            ent.rev = self._rev
+            if src in ('M', 'U'):           # learned values are no edit of the entry (SECURITY>USERDB-1 NIT)
+                ent.last_edit = conv_time_DE_str()
+            done.append(key)
+        return done
+
+    @_locked
+    def note_local_edit(self, call_str: str, source: str = 'M') -> list:
+        """ After a direct edit (GUI editor: 'M', CLI self entry: 'U'): the public fields that changed get
+            this source. Unchanged fields keep theirs. """
+        if source not in udb_meta.RANKS:
+            return []
+        ent = self.db.get(str(call_str or '').upper())
+        if ent is None:
+            return []
+        if 'meta' not in ent.__dict__ or not isinstance(ent.meta, dict):
+            ent.meta = {}
+        return self._record_drift(ent, udb_meta.now(), source)
+
+    @_locked
+    def get_meta(self, call_str: str) -> dict:
+        """ {key: {'ts', 'src', 'origin', 'hops'}} of one entry (copy), {} if unknown. """
+        ent = self.db.get(str(call_str or '').upper())
+        if ent is None:
+            return {}
+        return {k: {'ts': v[0], 'src': v[1], 'origin': v[2], 'hops': v[3]}
+                for k, v in udb_meta.clean_meta(getattr(ent, 'meta', None)).items()}
+
+    @_locked
+    def changed_since(self, rev: int) -> list:
+        """ Entry keys with a public change after rev, oldest change first (delta of the sync). """
+        ts = udb_meta.now()
+        for key, ent in self.db.items():
+            if key != 'ALL' and getattr(ent, 'call_str', '') != 'ALL' and 'meta' in ent.__dict__:
+                self._record_drift(ent, ts)
+        rows = [(getattr(e, 'rev', 0), k) for k, e in self.db.items()
+                if k != 'ALL' and isinstance(getattr(e, 'rev', 0), int) and getattr(e, 'rev', 0) > rev]
+        return [k for _r, k in sorted(rows)]
+
+    @property
+    def current_rev(self) -> int:
+        return self._rev
+
+    @_locked
+    def export_changes(self, since_rev: int, limit: int) -> tuple:
+        """ A3 S1 delta: ([(call, rev, {key: (value, ts, src, origin, hops)})], more, rev_to) for the entries
+            changed after since_rev, oldest change first, at most limit entries; rev_to = rev of the last entry
+            looked at (the receiver's next cursor). Only public fields with source (userdb_meta.FIELDS) and a
+            value; nothing of LOCAL_ONLY_FIELDS. """
+        rows = []
+        keys = self.changed_since(since_rev)[:max(int(limit), 0) + 1]
+        more = len(keys) > limit
+        keys = keys[:limit]
+        rev_to = getattr(self.db[keys[-1]], 'rev', since_rev) if keys else since_rev
+        for key in keys:
+            ent = self.db.get(key)
+            if ent is None or not validate_ax25Call(key):
+                continue
+            fields = {}
+            for fkey, item in udb_meta.clean_meta(getattr(ent, 'meta', None)).items():
+                value = getattr(ent, udb_meta.FIELDS[fkey][0], '')
+                if isinstance(value, str) and value.strip():
+                    fields[fkey] = (value, item[0], item[1], item[2], item[3])
+            rows.append((key, ent.rev, fields))
+        return rows, more, rev_to
+
+    @_locked
+    def peek_field(self, call: str, key: str) -> tuple:
+        """ A3 S1 preview: (value, meta item or None, entry exists) of the entry that holds key for call -
+            the same entry update() would write. Changes nothing. """
+        ent = self._meta_target(call, key, False)
+        if ent is None:
+            return '', None, False
+        value = getattr(ent, udb_meta.FIELDS[key][0], '') if key in udb_meta.FIELDS else ''
+        meta = udb_meta.clean_meta(getattr(ent, 'meta', None)).get(key)
+        return ('' if value is None else value), meta, True
+
+    ##########################################
     # PRIO 79: game invitations (opt-in of the user himself)
     def get_game_invite(self, call_str) -> str:
         """ 'off' | 'online' | 'pn' of the base call; 'off' for an unknown station, bad value or error. """
@@ -958,7 +1165,10 @@ class UserDB:
             with self._save_lock:
                 # U5: snapshot (as JSON text) under the lock, the slow write outside of it
                 with self._lock:
+                    ts = udb_meta.now()
                     for k, db_entry in self.db.items():
+                        if k != 'ALL' and 'meta' in db_entry.__dict__:
+                            self._record_drift(db_entry, ts)        # A3 S0: values changed by old writers
                         # U2: None = never connected; conv_time_DE_str(None) would store "now"
                         if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
                             db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)

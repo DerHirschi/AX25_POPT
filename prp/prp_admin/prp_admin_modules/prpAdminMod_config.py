@@ -104,8 +104,11 @@ _PRP_EXTRA_LOCAL_FIELDS = {
                             'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex',
                             'parm_StationCalls', 'parm_telnet', 'parm_axip_*', 'parm_tnc2emu',
                             'parm_meshtastic', 'parm_meshcore', 'parm_intern_peer', 'parm_tnc_*'}),
-    # SECURITY-58 L4: the connect path of a forward partner (redirects the forward and its mail)
-    'bbs_main':  frozenset({'conn_script'}),
+    # SECURITY-58 L4: the connect path of a forward partner (redirects the forward and its mail);
+    # web_bl_dist: the distributors web users may write bulletins to, a permission of the sysop on site
+    # (SECURITY>BBS-12, like the import B-0415); guest_sp_sysop: lets a Telnet guest without login write to the
+    # sysop (MUSS, DEV-Koordination 22.12.), switched on only on site
+    'bbs_main':  frozenset({'conn_script', 'web_bl_dist', 'guest_sp_sysop'}),
 }
 _LOCAL_ONLY_FIELDS = {section: frozenset(LOCAL_FIELDS.get(section, frozenset())
                                          | _PRP_EXTRA_LOCAL_FIELDS.get(section, frozenset()))

@@ -490,6 +490,20 @@ class TestJob(unittest.TestCase):
         self.assertEqual(len(self.bbs.got), sr.MAX_TRIES)
         self.assertIn('given up', logs.output[-1])
 
+    def test_bbs_error_counts_as_try_and_gives_up(self):
+        """ CLEANUP>R39: an error of the BBS (not TypeError) neither kills the worker nor repeats all month """
+        def broken(topic, subject, text, bid):
+            raise RuntimeError('db locked')
+        self.core.bbs = SimpleNamespace(queue_system_bulletin=broken)
+        job = self.job(_ts(2026, 12, 2))
+        with self.assertLogs(logger, 'WARNING') as logs:
+            for _ in range(sr.MAX_TRIES + 3):
+                job.tick()
+                self.now += sr.CHECK_S
+        self.assertEqual(len([o for o in logs.output if 'not handed to the BBS' in o]), sr.MAX_TRIES)
+        self.assertIn('given up', logs.output[-1])
+        self.assertNotIn('distributor', ''.join(logs.output))
+
     def test_threaded_run(self):
         job = sr.StatusReportJob(lambda: self.cfg, self.core, self.core.get_bbs, lang=lambda: 'EN',
                                  clock=lambda: _ts(2026, 12, 2))

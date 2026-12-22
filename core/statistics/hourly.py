@@ -34,7 +34,7 @@ class HourlyCounters:
         self._clock = clock
         self._lock = threading.Lock()
         self._data = OrderedDict()          # hour start -> {name: count}
-        self._ids = {}                      # hour start -> {name: set of ids}  (seen())
+        self._ids = {}                      # {current hour start: {name: set of ids}}  (seen())
         self._cur = None                    # (hour start, counts dict, ids dict) of the current hour
         self._cur_until = 0.0
 
@@ -44,10 +44,11 @@ class HourlyCounters:
             counts = self._data.get(start)
             if counts is None:
                 counts = self._data[start] = {}
-                self._ids[start] = {}
                 while len(self._data) > self._hours:
-                    old, _ = self._data.popitem(last=False)
-                    self._ids.pop(old, None)
+                    self._data.popitem(last=False)
+            # only the current hour needs its ids; past hours keep their counts (memory: a full APRS-IS feed
+            # holds thousands of ids per hour, 48 hours of them grew without need, soak CORE>APRS-4)
+            self._ids = {start: self._ids.get(start, {})}
             self._cur = (start, counts, self._ids[start])
             self._cur_until = start + 3600.0
         return self._cur

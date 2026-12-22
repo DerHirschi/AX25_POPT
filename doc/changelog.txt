@@ -1,6 +1,33 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
+  wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
+  Log. Mit Datenbank ändert sich nichts.
+- Statistik braucht bei vollem APRS-IS-Feed weniger Speicher: Die Liste der je Stunde gesehenen Stationen wird nur
+  noch für die laufende Stunde gehalten. Die Zahlen der vergangenen 48 Stunden bleiben erhalten.
+- Routen-Audit, Verdacht je Nachbar (nur Anzeige): Ein neuer Reiter zeigt Nachbarn, die tot sind (10 und mehr
+  Verbindungsversuche ohne Antwort) oder deren Link oft ab- und wieder aufgeht (5 und mehr Mal in einer Stunde).
+  Er zeigt auch, wie viele unserer eigenen Wege ein Nachbar zurückmeldet (fehlendes Split Horizon, nur als Info).
+  Wege mit pauschal 10 Hops sind als „Hops unbekannt“ markiert, Abmeldungen als unerreichbar. Kacheln zählen die
+  Fälle. PoPT löst daraus nichts aus. Die Daten liefert das NET/ROM-Routing; bis dahin bleibt der Reiter leer.
+- AX.25-Verbindung, ACHTUNG, Funkverhalten geändert:
+  - Gegenstück zu „C-Text zurückhalten“ (Auto-Routing): Nach dem UA hält die Verbindung Kennung, C-Text und
+    Prompt so lange zurück, wie das Routing angibt. Das erste I-Frame entscheidet. Trägt es keine Knoten-PID
+    (CF/CE), ruft ein Mensch an: Er bekommt den Text und gleich danach die Antwort auf seine Eingabe. Ein Knoten
+    bekommt nichts. Kommt kein Frame, geht der Text nach Ablauf der Frist hinaus; trennt der Anrufer vorher,
+    nicht.
+  - Ruft PoPT einen Routing-Link zu einem Nachbarn an, sendet ein Versuch höchstens so viele SABM, wie das
+    Routing vorgibt (ab Werk 5 statt N2 des Ports, meist 20), danach gilt er als gescheitert. Steht der Link,
+    gilt wieder N2 des Ports. Zusammen mit den längeren Pausen im Routing ruft PoPT einen toten Nachbarn
+    deutlich seltener als TheNetNode.
+  - Ruft PoPT einen Routing-Link an, geht das erste L3-Frame gleich nach dem UA hinaus. Vorher wartete es auf
+    T1 (bei 1200 Bd etwa 8,6 s), also länger als die Frist des angerufenen Knotens. Menschliche Anrufer senden
+    wie bisher.
+- Pipe-Tool neu gebaut (PRIO 60): Alle Pipes laufen in einem eigenen Thread mit Rückstau statt Datenverlust. Ein
+  TCP-Server lauscht weiter, wenn das Programm geht. Ein TCP-Client und ein serielles Gerät verbinden sich nach
+  einer Störung selbst neu. PacLen/MaxFrame der Pipe gelten jetzt auch für die verbundene Pipe, und dort bremst
+  MaxPacDelay nicht mehr. Der Status zeigt Bytes, Wartendes und den letzten Fehler.
 - BBS-Einstellungen, Reiter „Allgemein“, neue Gruppe „Web“: Liste der Bulletin-Verteiler, in die Nutzer über
   das Web Bulletins schreiben dürfen (z. B. DEU EU). Leer bedeutet: keine Bulletins aus dem Web.
 - BBS-Einstellungen, Reiter „Partner“ (ersetzt „Forward“ mit einem Unterreiter je Partner): links die Liste
@@ -11,6 +38,10 @@ Neu:
   Felder, die bei der gewählten Forward-Art oder dem Port nicht gelten, sind grau. Falsche Eingaben werden beim
   Wechsel zum nächsten Partner genannt, statt still verworfen zu werden; ein ungültiger Rufzeichen-Name legt
   keinen Partner „NOCALL“ mehr an. Routing-Eingaben bleiben erhalten, wenn ein Partner dazukommt oder geht.
+- Pipe-Werkzeug, Grundlage der Überarbeitung (PRIO 60): Pipes werden jetzt an einer Stelle im Kern
+  angelegt, geändert, gestartet und gestoppt. Eine geänderte Pipe ersetzt die alte sauber. Schlägt der Start
+  fehl, läuft die alte weiter und die Einstellung bleibt. Eine Pipe für alle Ports startet sofort auf jedem
+  laufenden Port, nicht erst nach einem Neustart. Bedienung und Fenster ändern sich noch nicht.
 - DX-Modus, Kern (Grundlage für PRIO 53): Kommt DX, kann PoPT den Funkkanal frei machen und danach genau den
   Zustand von vorher zurückbringen. Die Einstellungen werden dabei nie geändert, und ein Neustart beendet den Modus.
   Ab Werk schaltet nur der Nutzer ihn ein; bei DX-Alarm nur, wenn eingestellt. Er endet nach einem Nachlauf nach dem
@@ -22,6 +53,13 @@ Neu:
   neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
   Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
   ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
+- Security: SEC ALLOW <port> ON wird auf einem TELNET-Port jetzt auch im Kern abgelehnt (vorher nur in der GUI); Fund DEV-TestBBS.
+- Sicherheit, eigene Calls von fremden Stationen: Neben dem Messen gibt es jetzt Hinweise im Security Center
+  (Regeln › System, ab Werk aus; wer das Messen an hatte, bekommt sie mit an). Je Call und Weg kommt ein
+  Hinweis mit Port, Weg und Anzahl: „Verdacht“ beim genauen eigenen Call, „prüfen“ bei einer fremden SSID.
+  Eigenes Echo, die Anlaufzeit, lokale Ports und bekannte Geräte zählen nicht. Kein Popup, keine Sperre.
+  Der Knopf „Bekanntes Gerät …“ im Reiter Hinweise (oder CLI SEC OWNCALL KNOWN) trägt das Gerät ein,
+  danach kommt kein Hinweis mehr dazu.
 - Sicherheit: Allowlist je Port für eingehende Verbindungen (ab Werk aus). Ist sie an, nimmt der Port
   Connects nur von eingetragenen Rufzeichen an (mit SSID genau diese, ohne SSID alle, Platzhalter * ?).
   Die Blockliste hat Vorrang; ausgehende Verbindungen und Baken sind nie betroffen. Abgewiesene Connects
@@ -29,6 +67,16 @@ Neu:
   Digi und NET/ROM folgen. Bedienung: Sicherheitsfenster, Reiter „Calls“ > „Allowlist je Port“ (Ein/Aus,
   andere abweisen oder ignorieren, Digi, NET/ROM, nur für bestimmte eigene Stationen, Einträge) und
   CLI SEC ALLOW. Der Reiter „Lage“ zeigt, an wie vielen Ports die Liste gilt und wie oft sie abwies.
+- Behoben: Ein Nutzer, dessen Rufzeichen zugleich Routing-Nachbar ist, bekam keinen C-Text mehr, auf keinem Weg
+  (L2, Digi, AXIP, NET/ROM, Funk). Der Interlink selbst hat ohnehin keine CLI; der C-Text entfällt jetzt nur noch
+  bei Port '-' und auf Converse-Host-Links je nach Art (L2 auf ihrem Port, L4, accept; nie bei TCP oder aus).
+- Behoben: Ein Telnet-Gast ohne Login konnte Name, QTH, Locator usw. des behaupteten Rufzeichens in der
+  User-DB ändern (NAME, QTH, LOC, ZIP, PRMAIL, EMAIL, WEB und #NAM#/#QTH#/#LOC#). Jetzt darf er sie nur lesen.
+  Sprache, Seitenumbruch (OP), Zeichensatz (UM, ENC) und die Stationskennung eines solchen Gastes gelten nur
+  für seine Sitzung und landen nicht mehr im Eintrag des behaupteten Rufzeichens. Er sieht auch keine
+  APRS-Nachrichten dieses Rufzeichens mehr (Hinweis im C-Text, AMSGS, ACHAT); ACLEAR löscht sie nicht.
+  An der Box durchläuft er die Neuanmeldung nicht mehr, sie hätte Name, QTH, Locator und Heimat-BBS
+  (Postweg) des behaupteten Rufzeichens gesetzt; sie bleibt für den echten Nutzer offen.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
@@ -114,6 +162,32 @@ Neu:
   Digi-Schleifen, unlesbare Pakete, nur als Anzahl). Diese Bereiche zählen je Stunde, die Liste zeigt eine
   Zeile je Stunde. Neu: Filter nach Art, Export der gefilterten Liste als CSV, und ein Doppelklick (oder
   Rechtsklick › Bereich öffnen) springt ins passende Fenster, z. B. bei einer Sperre ins Security Center.
+- Routing: Wechselt der Weg zu einem Ziel, während Daten einer Verbindung über das Netz (Circuit) noch
+  unquittiert sind, bekommen diese einmal neue Versuche über den neuen Weg. Vorher brach die Verbindung ab,
+  wenn der Wechsel erst nach dem letzten Versuch kam. Höchstens einmal je Minute und Verbindung.
+- Routing: neuer Parameter „Gestörte Links umgehen“ (Konfiguration › Parameter, ab Werk aus). Eingeschaltet
+  zählt ein Link, der keine Frames mehr durchbringt (Gerät weg, T1 3-mal in Folge abgelaufen oder ältester
+  unquittierter Frame seit 60 s), sofort als unerreichbar. PoPT nimmt dann einen Ersatzweg und meldet das den
+  Nachbarn, statt bis zu 3 Minuten auf die Laufzeitmessung zu warten. Der Link wird nicht getrennt und zählt
+  nach 60 s ohne Störung wieder. PoPT-eigen, TheNetNode kennt das nicht. Damit eine Verbindung über das Netz
+  den Ausfall übersteht, muss der Parameter auch am anderen Ende an sein: Sonst schickt die Gegenseite ihre
+  Quittungen weiter über den gestörten Link, bis ihr eigenes AX.25 aufgibt.
+- Routing, Allowlist je Port für NET/ROM: Ist sie an einem Port an und dort die Option NET/ROM gesetzt, bekommt
+  eine Verbindung über das Netz (L4) nur ein Rufzeichen der Liste, das über einen Nachbarn an diesem Port kommt.
+  Andere werden abgewiesen (beschäftigt), auch bei der Aktion „ignorieren“. Achtung: Das Rufzeichen steht nur im
+  Frame und ist nicht geprüft; die Liste hält Gelegenheitsnutzer fern, schützt aber nicht vor gefälschten Calls.
+  Ab Werk aus.
+- Routing: Ein toter Nachbar wird seltener angerufen. Nach 6 Fehlversuchen in Folge (Pause 30 s bis 600 s)
+  verdoppelt sich die Pause weiter bis 30 min, und ein Versuch schickt höchstens 5 SABM (mit dem Gegenstück in
+  der AX.25-Verbindung). Ein Rundspruch oder Connect des Nachbarn und „Messen“ bzw. Verbinden durch den Sysop
+  beenden die Pause sofort. Neue Parameter „SABM je Linkversuch“, „Linkversuche mit kurzer Pause“ und
+  „Längste Pause toter Link“; die Link-Details zeigen Zahl der Fehlversuche und Restpause.
+- Routing, Auto-Routing: neuer Wert „C-Text zurückhalten“ je Port (Konfiguration › Auto-Routing, 0 = aus).
+  Auf Ports mit Auto-Routing gehen Kennung, C-Text und Prompt nach einem Connect an das Knotenrufzeichen erst hinaus,
+  wenn das erste Frame zeigt, dass ein Mensch anruft, oder nach dieser Zeit. Ruft ein Knoten an, geht kein Text
+  hinaus, wie bei TheNetNode. Ab Werk bestimmt der Port die Zeit: IP-Ports (AXIP, TNC-Emulation über TCP) 3 s,
+  Funk bis 1200 Bd 15 s, schneller 6 s. Ports ohne Auto-Routing senden wie bisher sofort. (Wirksam mit dem
+  Gegenstück in der AX.25-Verbindung.)
 - Statistikfenster: Warnungen und Fehler aus dem Log erscheinen im Bereich „Ereignisse“ und im neuen Bereich
   „Log“ (je Stunde und je Quelle). PoPT hält dafür die neuesten 2000 Logzeilen ab Warnung im Speicher, fest
   begrenzt auch über Tage. Jede Zeile wird vor dem Speichern gesäubert: Passwörter, Schlüssel, Tokens,
@@ -160,6 +234,34 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Netzdaten (58c): Beim ersten Start liest PoPT die Laufwege (R:-Zeilen) der schon gespeicherten Mails
+  einmal im Hintergrund ein, seitenweise und nach einem Neustart fortgesetzt. Gibt es Partnervorschläge,
+  bekommt der Sysop einmal im Monat eine lokale PN damit (nie weitergeleitet). Es wird nichts geändert
+  und keine Verbindung aufgebaut.
+- BBS: Bricht eine Partner-Box den Forward mitten in der Sitzung ab (z. B. eine OpenBCM, die an einer zu
+  langen Antwort scheitert), räumt PoPT die Sitzung jetzt auch dann auf, wenn die Abschlusszeile nicht
+  mehr gesendet werden kann. Nicht bestätigte Mails bleiben in der Forward-Warteschlange und gehen beim
+  nächsten Lauf raus.
+- BBS: Sicherheit: Ein Telnet-Gast ohne Login kann an der Box keine Nachricht mehr anlegen (S, SP, SB, SR);
+  er bekommt 'Login first', wie bei FBB. Einzige Ausnahme, ab Werk aus (Schalter guest_sp_sysop): eine
+  persönliche Nachricht an den Sysop dieser Box, nur lokal, mit '[unverified]' vor dem Betreff.
+- BBS: An der Box gibt es jetzt 'L' und 'S' wie bei FBB. L listet die eigenen persönlichen Mails und die
+  Bulletins seit dem letzten L. 'S <ziel>' schickt eine persönliche Mail, wenn das Ziel ein Rufzeichen ist
+  (es enthält eine Ziffer), sonst ein Bulletin. L braucht das Recht für LL, S das für SP bzw. SB.
+- BBS: Beim Schreiben einer Mail bricht eine Zeile '/ABORT' (Groß/klein egal) ab wie bei FBB: Die Mail wird
+  weder gesendet noch gespeichert, es geht zurück zum Prompt.
+- BBS: Wer an der Box Forward-Partner ist, entscheidet nur noch die Partnerliste (bzw. eine als BBS-Verbindung
+  markierte Verbindung), nicht mehr der in der UserDB gespeicherte Stationstyp. Wer dort als NODE, BBS oder
+  Digi geführt ist (z. B. weil sein Rufzeichen in Mail-Köpfen als BBS auftauchte), bekommt als Mensch wieder
+  den C-Text, den Mail-Hinweis und alle Befehle, wie bei FBB/OpenBCM.
+- BBS: Ruft ein eingetragener Forward-Partner als Mensch an und schickt statt einer SID einen Befehl, bekommt er
+  die normale Nutzer-BBS (mit Login, falls für das Rufzeichen eingestellt). Vorher wartete der Forward bis zum
+  Timeout auf eine SID.
+- BBS: Kommt '/EX' oder eine Textzeile über zwei Funkrahmen verteilt an (z. B. '/EX' und das Zeilenende
+  getrennt), endet die Mail jetzt trotzdem richtig. Vorher landete '/EX' im Text und die Eingabe hing.
+- BBS: Datenschutz: Ein Telnet-Gast ohne Login nennt sein Rufzeichen nur. Er sieht an der Box weder die Zahl
+  neuer persönlicher Mails dieses Rufzeichens noch kann er sie auflisten, lesen, löschen oder als gelesen
+  markieren; Bulletins bleiben sichtbar. Nach einem BBS-Login mit Passwort gilt das Rufzeichen als bewiesen.
 - BBS: Ein gemeinsamer Sendeweg für Mails am Box-Prompt und im BBS-Web (Vorbereitung Webmail): Adressprüfung,
   Weg, Speichern und Forward laufen für beide gleich. Am Prompt endet der Text jetzt wie bei FBB auch bei
   '/ex' in jeder Schreibweise und bei einem Strg-Z mitten in der Zeile (der Text davor bleibt); im Web wird
@@ -268,6 +370,12 @@ Neu:
   - Popup: Die Meldung erscheint in einem Fenster, das mit OK bestätigt wird. PoPT läuft dabei weiter. Mehrere
     Meldungen sammeln sich als Liste („OK“ für eine, „Alle OK“). Schließen über den Fensterrahmen legt das
     Fenster nur ab, die Meldungen bleiben. Ohne GUI (--nogui) fällt das Ziel weg; das Log sagt es beim Start.
+- Benachrichtigungen: neues Ereignis „DX-Modus“ (ab Werk aus). Die Meldung des DX-Modus (an/aus, Ports, bis wann)
+  kam bisher nie an, weil die Kategorie fehlte.
+- Benachrichtigungen: zwei neue Ereignisse, wenn fremde Stationen das eigene Rufzeichen benutzen (ab Werk aus):
+  „Eigener Call: Verdacht“ (genau das eigene Rufzeichen über einen fremden Weg) und „Eigener Call: prüfen (SSID)“
+  (eigener Grundcall mit fremder SSID). Den Eintrag im Security Center gibt es unabhängig davon immer, sobald unter
+  Sicherheit > Regeln > System die Hinweise an sind. Digi und Weg gehen nur mit „Details“ hinaus.
 - Monatsbericht als Bulletin (ab Werk aus, Einstellungen > Benachrichtigungen > Monatsbericht): Am 1. des Monats
   ab 03:00 legt PoPT einen Statusbericht des Vormonats als Bulletin in die eigene BBS (Rubrik einstellbar, Vorgabe
   POPTST). Ab Werk wird der Bericht nicht weitergeleitet. Wer einen Verteiler einträgt (z. B. eine Region), schickt
@@ -637,6 +745,15 @@ Neu:
   nicht in den Converse; klappt die Prüfung nicht, wird die Anmeldung abgelehnt.
 - Converse: /name <rufzeichen> [kanal] wie bei TNN für conversd-Programme, die das beim Start senden:
   wechselt nur den Kanal, der Name bleibt. Abkürzung /n ist damit /name wie bei TNN; Spitznamen mit /ni.
+- Converse: Host-Links über TCP (PRIO 56, Stufe 1, ab Werk aus). Im Tab Converse gibt es für Partner den Weg
+  „anrufen (TCP)“ mit Adresse:Port (Vorgabe 3600), auch für Linux-conversd ohne Rufzeichen; am Node-Prompt
+  CONV C <name> <adresse> [<port>] wie bei TNN. Wahlweise mit Rückfall über AX.25 oder NET/ROM, wenn TCP
+  ausfällt. Zeilen eines TCP-Partners gehen nicht auf Funk (Funk-Links, Nutzer auf Funkports), außer der Sysop
+  setzt beim Partner „darf auf Funk“. Der TNB-Import übernimmt CONV C mit Adresse als TCP-Partner.
+- Converse: TCP-Server für Host-Links (PRIO 56, Stufe 2, ab Werk aus). Im Tab Converse neben „Host-Links ein“:
+  TCP-Server mit Adresse (ab Werk 127.0.0.1) und Port (3600). Er nimmt nur eingetragene Partner an, von ihrer
+  Adresse: Weg TCP oder „nur annehmen“ mit Adresse (dann ohne Rufzeichen, z. B. Linux-conversd). Das
+  Security-System prüft jede Verbindung; fremde Adressen und Protokolle werden abgewiesen.
 - Converse: NODES-Alias für die Converse-Station (optional, ab Werk leer = aus), z. B. CONV wie bei xnet. Im
   Tab Converse neben dem Hostnamen. Die Station erscheint damit im NET/ROM-Rundspruch als CONV:<Rufzeichen>,
   und Connects über NET/ROM an sie kommen an. Braucht eine Converse-Station; ein eigener Eintrag in der
@@ -1179,8 +1296,30 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Knoten: Endet eine Weiterverbindung über AX.25, meldet PoPT jetzt „*** Reconnected to ALIAS:KNOTENCALL“ wie
+  TheNetNode und wie schon der NET/ROM-Weg. Vorher stand dort nur das Rufzeichen. Das gilt, wenn der Nutzer mit dem
+  Knotenrufzeichen verbunden ist und ein Alias eingestellt ist; sonst bleibt es beim Rufzeichen der Station.
+- AX.25 L2 (Befunde aus dem Live-Mitschnitt eines TNN-Knotens), ACHTUNG, Funkverhalten geändert:
+  - Quittiert eine Gegenstelle dauerhaft Frames, die PoPT nie gesendet hat (ungültiges N(R) in mindestens
+    3 Frames hintereinander über mindestens 10 s, ohne gültiges dazwischen), setzt PoPT die Verbindung jetzt
+    zurück (SABM), wie nach einem FRMR; unbestätigte Daten gehen danach erneut raus. Vorher wurde das
+    stillschweigend übergangen, und mit einer solchen Gegenstelle drehte sich die Verbindung ohne Fortschritt
+    und ohne Ende im Kreis. Geschieht das 3-mal hintereinander, ohne dass dazwischen etwas quittiert wird,
+    trennt PoPT die Verbindung. Einzelne verspätete Kopien (SDR-Empfänger einer Portgruppe, voller TNC,
+    zweiter Digi-Weg) lösen nichts aus.
+  - Wartet PoPT auf die Antwort auf die eigene Abfrage und fragt die Gegenstelle gleichzeitig selbst ab,
+    beantwortet PoPT diese Abfrage jetzt. Vorher galt sie als Antwort auf die eigene und blieb unbeantwortet.
+  - Ein fremdes FRMR leitet der Digipeater jetzt unverändert weiter. Vorher ging statt der drei Info-Bytes
+    der Monitortext hinaus, und das F-Bit fehlte; auch im Monitor stand das F-Bit falsch.
+- Planer: Ein geplanter Lauf, der ohne Ausnahme mit Fehler endet (zum Beispiel Mail nicht gespeichert), stand
+  nur in der Verlaufsliste. Jetzt steht er auch als Warnung im Log, höchstens einmal je Minute und Eintrag.
 - MCast-Station: Der C-Text folgt jetzt derselben Regel wie bei NODE und BOX. Vorher bekam ein Converse-Host
   über seinen Host-Link den C-Text der MCast-Station, weil sie ihn beim Start neu lud.
+- Pipes: Wirft eine Pipe im Takt einen Fehler, laufen die übrigen Pipes weiter (Fehler gedrosselt im Log).
+- Pipe mit Datei: Fehlt die Sendedatei, gilt das nicht mehr als Fehler (nichts zu senden), statt die Pipe nach
+  ein paar Runden abzuschalten. Die Empfangsdatei legt PoPT selbst an, wenn der Ordner existiert. Ein falscher
+  Pfad (Ordner statt Datei) bricht den Empfang nicht mehr ab. Beim Beenden schließt PoPT auch die Pipes von
+  Ports, deren Gerät gerade nicht läuft.
 - Converse-Host-Links zu TNN: Text und private Nachrichten von TNN-Nutzern mit Nickname kamen nicht an,
   wenn der Nickname Leerzeichen enthält. Eine Nachricht von einem Partner, die niemanden erreicht, steht
   jetzt als Warnung im Log (ohne den Text).
@@ -1720,6 +1859,35 @@ Fixes:
   Nachrichten an die eigene Station, gesendete Nachrichten (je Nachricht, nicht je Versuch), Bestätigungen,
   Ablehnungen, aufgegebene und neu gesendete Nachrichten sowie gesendete Baken (je Port). Dazu kommt die
   Zahl der eigenen Nachrichten, die noch auf Antwort warten. Am Senden ändert sich nichts.
+- Statistikfenster, Bereich „Ereignisse“: Neu sind die Ereignisse der APRS-IS-Verbindung: verbunden,
+  Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
+  verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
+  und Art, keine Serveradresse.
+- APRS-Tracks für die Web-Karte: PoPT merkt sich je Station und Objekt die letzten Positionen, nur im
+  Speicher. Ab Werk sind es 20 Punkte über 2 Stunden für höchstens 5.000 Stationen. Ein neuer Punkt
+  entsteht nur, wenn sich die Position ändert. Einstellbar im APRS-Einstellungsreiter „Monitor“; 0 Punkte
+  schaltet die Tracks aus. Die Web-Karte holt die Tracks über eine reine Leseabfrage. Gesendet wird nichts.
+- APRS-Stationsliste: Neu ist eine Höchstzahl, ab Werk 20.000 Stationen. Wird sie überschritten, fallen die
+  am längsten nicht gehörten Stationen weg; eigene Rufzeichen bleiben. Bisher wuchs die Liste mit dem
+  weltweiten APRS-IS-Filter bis zu 30 Tage lang ohne Grenze. Einstellbar sind Höchstzahl (1.000–200.000)
+  und Aufbewahrung in Tagen in den APRS-Einstellungen › Reiter „Monitor“. Beides gilt beim Speichern
+  sofort. Auch die IGate-Statusliste (2.000) und die Tracer-Listen (500 Spuren, 2.000 Alarme) haben jetzt
+  eine feste Grenze.
+- APRS-Server (neu, APRS-Einstellungen › Reiter „Server“, ab Werk aus): Eigene APRS-Programme (Xastir,
+  YAAC, APRSIS32 …) verbinden sich mit PoPT wie mit einem APRS-IS-Server und bekommen, was PoPT über Funk
+  hört (auf Wunsch auch den eigenen APRS-IS-Empfang). Filter wie beim APRS-IS (r, m, p, b, o, t, s, d, u, g,
+  „-“ schließt aus). Die Programme lesen nur: Nichts, was sie schicken, geht über Funk oder ins APRS-IS,
+  und PoPT antwortet nie darauf (keine Bestätigung). Programme auf diesem Rechner oder im eigenen Netz
+  sehen ihre Pakete gegenseitig; Nachrichten an die eigene Station landen mit Server-Passwort in der
+  Nachrichtenablage.
+  - Ab Werk nur 127.0.0.1:14580. Jede andere Adresse braucht ein Server-Passwort (mind. 12 Zeichen,
+    gespeichert wird nur ein Hash); ohne Passwort startet der Server dort nicht.
+  - Aus öffentlichen Netzen erreichbar erst nach zweifacher Rückfrage. Dort dürfen Programme nur lesen
+    und den Filter ändern. Solange der Server offen ist, zeigt das Sicherheitssystem einen Hinweis.
+  - Grenzen: höchstens 16 Programme (Vorgabe 4), 2 je Adresse; Anmeldung binnen 10 s (öffentlich) bzw.
+    15 s; Fehlversuche werden gebremst und dem Sicherheitssystem gemeldet.
+- APRS-Nachrichten: Der Spooler-Bereich rechts wird nicht mehr aus dem Fenster geschoben; die Knöpfe
+  „Reset“ und „Löschen“ bleiben sichtbar. Wird es eng, wird zuerst die Nachrichtenliste schmaler.
 - APRS-Monitor: Die Zähler des Monitors (Pakete Funk/APRS-IS, Typen, Duplikate, Stationen, Digis,
   Digi-/IGate-Entscheidungen) werden zusätzlich je Stunde für die letzten 48 Stunden gehalten. Das
   Statistikfenster kann daraus die APRS-Werte für frei gewählte Zeiträume zeigen.

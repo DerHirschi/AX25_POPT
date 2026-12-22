@@ -63,7 +63,8 @@ FINDING_TEXT = {
 
 class _Peer:
     __slots__ = ('ip', 'port', 'calls', 'last_rx', 'last_tx', 'unreach', 'call_ports', 'port_changes',
-                 'attempt', 'attempt_last', 'awaiting_alive', 'results', 'since', 'block_until', 'block_used')
+                 'attempt', 'attempt_last', 'awaiting_alive', 'results', 'since', 'warned', 'block_until',
+                 'block_used')
 
     def __init__(self, ip):
         self.ip = ip
@@ -79,6 +80,7 @@ class _Peer:
         self.awaiting_alive = False     # last attempt unanswered: counts if the peer sends before the next one
         self.results = deque(maxlen=FAILS_OF)   # True = answered, False = failed while the peer was alive
         self.since = {}                 # finding -> time it started
+        self.warned = set()             # findings whose start was logged: only these log their end
         self.block_until = None
         self.block_used = False         # this episode of A/C has had its block
 
@@ -246,17 +248,19 @@ class AxipWatch:
         where = f" {fmt_addr((peer.ip, port or peer.port))}" if addr else ''
         return f"Port {self.port_id}: AXIP {calls}{where}"
 
-    def _warning(self, now, msg):
-        """ at most WARN_MAX_PER_HOUR per port; the next one after a full hour says how many were left out """
+    def _warning(self, now, msg) -> bool:
+        """ at most WARN_MAX_PER_HOUR per port; the next one after a full hour says how many were left out.
+            True: the line was written """
         self._prune(self._warn_times, now, 3600.0)
         if len(self._warn_times) >= WARN_MAX_PER_HOUR:
             self._warn_left_out += 1
-            return
+            return False
         if self._warn_left_out:
             msg += f" (+{self._warn_left_out} AXIP warnings of this port left out in the last hour)"
             self._warn_left_out = 0
         self._warn_times.append(now)
         self._log.warning(msg)
+        return True
 
     def _start(self, peer, finding, now, port=None):
         if finding not in peer.since:
@@ -264,13 +268,16 @@ class AxipWatch:
         if self._warn.allow((peer.ip, finding))[0]:
             hint = f" - ask the sysop to open UDP {port or peer.port}" if finding in ('A', 'C') else \
                 " - ask the sysop for a fixed UDP port forwarding"
-            self._warning(now, f"{self._who(peer, port)}: {FINDING_TEXT[finding]}{hint}")
+            if self._warning(now, f"{self._who(peer, port)}: {FINDING_TEXT[finding]}{hint}"):
+                peer.warned.add(finding)        # an end line only for a start line that was written
 
     def _end(self, peer, finding, now, why):
         if peer.since.pop(finding, None) is None:
             return
         what = {'A': 'ICMP port closed', 'B': 'source port changes', 'C': 'reachable only after own transmission'}
-        self._log.info(f"{self._who(peer, addr=False)}: {what[finding]} - ended, {why}")
+        if finding in peer.warned:      # no end line for a throttled start (CLEANUP R39: forged ICMP, frame, ...)
+            peer.warned.discard(finding)
+            self._log.info(f"{self._who(peer, addr=False)}: {what[finding]} - ended, {why}")
         if finding == 'C':
             peer.block_until = None
             peer.block_used = False

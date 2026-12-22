@@ -3,7 +3,7 @@ Schema of the config section 'web' (cfg/web_cfg.py). Fields agreed with DEV-Web 
 Local only: no entry is remote (WEB>PRP-1, N51). Changes take effect when the listener restarts.
 """
 from cfg.schema import P
-from cfg.web_cfg import AREAS, RANGES
+from cfg.web_cfg import AREAS, CHOICES, RANGES
 
 GROUPS = {
     'web':     ('Web-Oberfläche', 'Web interface'),
@@ -92,6 +92,18 @@ _BBS_FIELDS = (
       'gehen, stellt der Converse-Tab ein (ab Werk nur lokal).',
       'Approved web users can join the converse (tab "Converse"). Whether their texts go over host links is set '
       'in the converse tab (local only by default).')),
+    ('send', ('Mails schreiben über die Webseite', 'Write mails over the web page'),
+     ('Freigegebene Web-Nutzer schreiben und beantworten persönliche Nachrichten (PN). Absender ist immer das '
+      'angemeldete Rufzeichen; Prüfung und Weiterleitung wie am Prompt. Grenzen: 5 in 10 Minuten, 30 am Tag. '
+      'Ein Import oder Fernzugriff schaltet das nie ein.',
+      'Approved web users write and answer personal messages (PN). The sender is always the logged-in call; '
+      'checks and forward as at the prompt. Limits: 5 in 10 minutes, 30 a day. An import or remote access never '
+      'switches this on.')),
+    ('send_bulletins', ('Bulletins schreiben über die Webseite', 'Write bulletins over the web page'),
+     ('Dazu auch Bulletins, nur in die Verteiler der BBS-Liste „Web-Bulletins: Verteiler“ (leer = keine). '
+      'Höchstens 3 am Tag je Konto.',
+      'Bulletins too, only into the distributors of the BBS list "web bulletins: distributors" (empty = none). '
+      'At most 3 a day per account.')),
 )
 
 
@@ -112,6 +124,25 @@ def _entries():
                        'The APRS map shows what was heard within this many minutes.'),
                  type='int', range=RANGES.get('map_max_age_min'), unit='min', remote=False, restart=True,
                  owner='DEV-Web'))
+    names = {'off': ('Aus (nur Gitter)', 'Off (grid only)'),
+             'cache': ('Nur gespeicherte Kacheln', 'Stored tiles only'),
+             'fetch': ('Fehlende Kacheln nachladen', 'Fetch missing tiles'),
+             'folder': ('Kacheln aus eigenem Ordner', 'Tiles from own folder')}
+    ret.append(P('web.bbs.map_tiles', group='web.bbs', label=('Karte: Hintergrund', 'Map: background'),
+                 help=('Aus: nur das Maidenhead-Gitter. Nur gespeicherte: Kacheln, die die Karte der GUI schon geladen '
+                       'hat; der Browser fragt keinen fremden Server, es wird nichts nachgeladen. Nachladen: fehlende '
+                       'Kacheln holt der PoPT-Rechner beim Kachelserver der GUI-Karte (OpenStreetMap); der Server sieht '
+                       'dann die IP dieses Rechners und welche Gegend angesehen wird. Nur nach Rückfrage. Eigener Ordner: '
+                       'Kacheln, die du selbst nach data/map_tiles_web/<z>/<x>/<y>.png legst; PoPT lädt nichts. Die '
+                       'Quellenangabe kommt aus ATTRIBUTION.txt in diesem Ordner.',
+                       'Off: Maidenhead grid only. Stored tiles: tiles the GUI map already loaded; the browser asks no '
+                       'other server, nothing is fetched. Fetch: the PoPT computer fetches missing tiles from the tile '
+                       'server of the GUI map (OpenStreetMap); that server then sees the IP of this computer and which '
+                       'area is looked at. Only after a confirmation. Own folder: tiles you put into '
+                       'data/map_tiles_web/<z>/<x>/<y>.png yourself; PoPT downloads nothing. The attribution comes from '
+                       'ATTRIBUTION.txt in that folder.'),
+                 type='choice', choices=tuple((v, names[v]) for v in CHOICES['map_tiles']), remote=False,
+                 restart=True, owner='DEV-Web'))
     return ret
 
 

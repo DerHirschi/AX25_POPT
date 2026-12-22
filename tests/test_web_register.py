@@ -413,7 +413,8 @@ class TestRegisterHttp(unittest.TestCase):
         self.assertEqual(box_web('MD1ABC', data['code']), CONF_OK)
         status, user_cookie, _ = self.login()
         self.assertEqual(status, 200)
-        self.assertEqual(self.req('GET', '/api/me', cookie=user_cookie)[1], {'user': 'MD1ABC', 'state': STATE_LIMITED, 'converse': False, 'aprs_map': False})
+        self.assertEqual(self.req('GET', '/api/me', cookie=user_cookie)[1], {'user': 'MD1ABC', 'state': STATE_LIMITED, 'converse': False, 'aprs_map': False,
+                                                                   'mail': {'manage': False, 'send': False, 'send_bulletins': False}})
         self.assertEqual(self.notes, [('MD1ABC', 'web_activated')])
 
     def test_register_errors(self):

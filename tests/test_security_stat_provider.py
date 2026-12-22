@@ -346,10 +346,15 @@ class TestInStatisticsWindow(StatCase):
         from core.statistics.hub import StatisticsHub
         from gui.plots.statistic.panels import ChartPanel, TablePanel
         from gui.plots.statistic.window import StatWindow
-        self.clock = time.time                                  # the window asks for periods ending now
-        self.sec.snap['hours'] = [hour(hour_floor(time.time()), {'axip:crc_error': 3, 'telnet:tcp_connect': 2})]
-        self.write('hours', [hour(hour_floor(time.time()) - 5 * 3600, {'telnet:login_fail': 2}, bans=1)])
-        self.write('audit', [{'t': time.time() - 600, 'service': 'web_sys', 'action': 'login', 'call': 'MD3ADM',
+        # the window asks for periods ending now: one frozen 'now', at least 10 min away from a full hour, so the
+        # data of this hour and of 5 h before stays in place for the whole test (no hour change, no load effect)
+        fixed = time.time()
+        if 3600 - fixed % 3600 < 600:
+            fixed -= 1200
+        self.clock = lambda: fixed
+        self.sec.snap['hours'] = [hour(hour_floor(fixed), {'axip:crc_error': 3, 'telnet:tcp_connect': 2})]
+        self.write('hours', [hour(hour_floor(fixed) - 5 * 3600, {'telnet:login_fail': 2}, bans=1)])
+        self.write('audit', [{'t': fixed - 600, 'service': 'web_sys', 'action': 'login', 'call': 'MD3ADM',
                               'ip': IP_B}])
         self.sec.snap['login_waits'] = [{'service': 'prp', 'call': 'MD2PRP', 'fails': 6, 'left': 59.0}]
         hub = StatisticsHub(None, factories=())
@@ -363,7 +368,7 @@ class TestInStatisticsWindow(StatCase):
             self.assertEqual(views, ['overview', 'services', 'bans', 'profile', 'audit'])
             for view in views:
                 self.assertTrue(win.model.select('security', view), view)
-                end = time.monotonic() + 5
+                end = time.monotonic() + 60          # wall limit only for a hanging test; done = nothing pending
                 while time.monotonic() < end and win._pending:
                     root.update()
                     time.sleep(0.02)

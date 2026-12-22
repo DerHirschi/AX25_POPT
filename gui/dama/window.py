@@ -133,7 +133,7 @@ class DamaDiagWin(PoPTToplevel):
             return
         try:
             self.port_list.configure(background=bg, foreground=fg, highlightthickness=0)
-        except tk.TclError:
+        except tk.TclError:     # colours only: the list keeps the Tk default (theme without these options)
             pass
 
     # ------------------------------------------------------------ data

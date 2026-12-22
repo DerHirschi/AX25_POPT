@@ -324,6 +324,12 @@ _DE_EN = {
                     'Mail stored, but no forward route found. The sysop has been told.'),
     'bbs_grp_web': ('Web', 'Web'),
     'bbs_web_bl_dist_empty': ('Leer = keine Bulletins aus dem Web.', 'Empty = no bulletins from the web.'),
+    'cmd_l': ('Listet eigene PN und Bulletins seit dem letzten L (wie FBB).',
+              'Lists own private mail and bulletins since the last L (like FBB).'),
+    'cmd_s': ('S <An>[@BBS] : Sendet eine PN an ein Rufzeichen, sonst ein Bulletin.',
+              'S <to>[@BBS] : Sends a private mail to a call, otherwise a bulletin.'),
+    'box_guest_login_first': ('\r # Bitte zuerst anmelden (Login): Gaeste koennen keine Nachrichten senden.\r\r',
+                              '\r # Login first: guests cannot send messages.\r\r'),
 }
 
 _TR_BBS = {
@@ -1432,6 +1438,30 @@ _TR_BBS = {
         'Розсилки, до яких веб-користувачі можуть писати бюлетені (напр. DEU EU). Порожньо: бюлетенів з вебу немає.',
         'Distribuciones en las que los usuarios web pueden escribir boletines (p. ej. DEU EU). '
         'Vacío: sin boletines desde la web.'),
+    'bbs_grp_web': ('Web', 'Web', 'Web', 'Sieć', 'Web', 'Web', 'Веб', 'Веб', 'Web'),
+    'bbs_web_bl_dist_empty': ('Leeg = geen bulletins vanaf het web.', 'Vide = pas de bulletins depuis le web.',
+                              'Prázdné = žádné bulletiny z webu.', 'Puste = brak biuletynów z sieci.',
+                              'Vazio = sem boletins da web.', 'Vuoto = nessun bollettino dal web.',
+                              'Пусто = бюллетеней из веба нет.', 'Порожньо = бюлетенів з вебу немає.',
+                              'Vacío = sin boletines desde la web.'),
+    'cmd_l': ('Toont eigen PN en bulletins sinds de laatste L (zoals FBB).',
+              'Liste les PN propres et les bulletins depuis le dernier L (comme FBB).',
+              'Vypíše vlastní PN a bulletiny od posledního L (jako FBB).',
+              'Wyświetla własne PN i biuletyny od ostatniego L (jak FBB).',
+              'Lista as PN próprias e os boletins desde o último L (como FBB).',
+              'Elenca le PN proprie e i bollettini dall\'ultimo L (come FBB).',
+              'Показывает свои PN и бюллетени с последнего L (как FBB).',
+              'Показує власні PN і бюлетені з останнього L (як FBB).',
+              'Lista los PN propios y los boletines desde el último L (como FBB).'),
+    'cmd_s': ('S <aan>[@BBS] : Stuurt een PN naar een roepnaam, anders een bulletin.',
+              'S <à>[@BBS] : Envoie une PN à un indicatif, sinon un bulletin.',
+              'S <komu>[@BBS] : Pošle PN na značku, jinak bulletin.',
+              'S <do>[@BBS] : Wysyła PN do znaku, w przeciwnym razie biuletyn.',
+              'S <para>[@BBS] : Envia uma PN a um indicativo, senão um boletim.',
+              'S <a>[@BBS] : Invia una PN a un nominativo, altrimenti un bollettino.',
+              'S <кому>[@BBS] : Отправляет PN на позывной, иначе бюллетень.',
+              'S <кому>[@BBS] : Надсилає PN на позивний, інакше бюлетень.',
+              'S <a>[@BBS] : Envía un PN a un indicativo, si no un boletín.'),
 }
 
 

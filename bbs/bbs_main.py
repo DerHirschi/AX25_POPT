@@ -43,14 +43,14 @@ from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
 from bbs.bbs_net_data import NetDayStore
-from bbs.bbs_status import BBSStatus, ACTIVE_STATES, ST_ERROR, ST_BLOCKED, ST_OFF
+from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
 from bbs import bbs_cfg_check
 from cfg.cfg_fnc import init_bbs_dir
 from cfg.constant import SQL_TIME_FORMAT, TASK_TYP_FWD, CLI_TYP_SYSOP, VER
 from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
@@ -125,6 +125,10 @@ class BBS:
         self._sys_bl_q              = []   # (topic, subject, text, bid) from any thread (queue_system_bulletin)
         # webmail N1: mids stored by submit_user_msg from another thread, given to the forward by main_cron
         self._user_msg_q            = []
+        # B3 'L' like FBB: highest MID each call has listed with L. In memory only (a persistent table is
+        # asked of DEV-DB): after a restart the first L lists everything once, which is harmless.
+        self._last_l                = {}
+        self._last_l_lock           = threading.Lock()
         self._user_msg_lock         = threading.Lock()
         # PRIO 58c: network data from the R: lines (today in memory, older days in the DB)
         self._net                   = NetDayStore(str(self._pms_cfg.get('user', '') or ''))
@@ -438,10 +442,12 @@ class BBS:
 
     def _net_task(self, now: float = None):
         now = time.time() if now is None else now
+        db = self._net_db()
+        if db is not None and getattr(self, '_net_import_state', None) != 'done':
+            self._net_import_step(db, now)
         if now < getattr(self, '_net_flush_next', 0):
             return
         self._net_flush_next = now + self.NET_FLUSH_EVERY
-        db = self._net_db()
         if db is None:
             return
         with self._net_lock:
@@ -450,6 +456,71 @@ class BBS:
         if self._net_prune_day != today:
             self._net_prune_day = today
             db.bbs_net_prune(net_data.utc_day(now - self.NET_KEEP_DAYS * 86400))
+            self._net_monthly_pn(db, now)
+
+    # 58c: old mails, once. Progress in bbs_net_hint ('import', 'paths'): state running|done,
+    # last_text 'cutoff_day|last MSGID'. Days from cutoff_day on are counted live already.
+    NET_IMPORT_KEY  = ('import', 'paths')
+    NET_IMPORT_PAGE = 200           # mails per main_cron turn (2 s)
+
+    def _net_import_step(self, db, now: float):
+        if getattr(db, 'db', True) is None:
+            return                          # DB not reachable now: an empty page must not mean 'done'
+        if not hasattr(db, 'bbs_in_paths_page') or not hasattr(db, 'bbs_net_hint_get'):
+            self._net_import_state = 'done'     # older DB layer: nothing to read old mails with
+            return
+        state = getattr(self, '_net_import_state', None)
+        if state is None:
+            row = db.bbs_net_hint_get(*self.NET_IMPORT_KEY) or {}
+            if row.get('state') == 'done':
+                self._net_import_state = 'done'
+                return
+            cutoff, _sep, after = str(row.get('last_text') or '').partition('|')
+            if not cutoff:
+                # first start: today and the days counted live before stay as they are
+                days = [r.get('day', '') for r in (db.bbs_net_origins_since(
+                    net_data.utc_day(now - self.NET_KEEP_DAYS * 86400)) or ())]
+                cutoff = min([d for d in days if d] + [net_data.utc_day(now)])
+                db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'running', text=f'{cutoff}|0')
+                BBS_LOG.info(self._logTag + f'Network data: reading old mails received before {cutoff}')
+            self._net_import_state = state = dict(cutoff=cutoff, after=int(after or 0), used=0,
+                                                  store=NetDayStore(self._net.own_call))
+        rows = db.bbs_in_paths_page(state['after'], self.NET_IMPORT_PAGE)
+        if not rows:
+            db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'done', text=f"{state['cutoff']}|{state['after']}")
+            BBS_LOG.info(self._logTag + f"Network data: old mails read ({state['used']} used)")
+            self._net_import_state = 'done'
+            return
+        store = state['store']
+        store.own_call = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+        first_day = net_data.utc_day(now - self.NET_KEEP_DAYS * 86400)
+        last, used = net_data.import_page(store, rows, state['cutoff'], first_day, db=db)
+        store.flush(db, now)
+        state['after'] = max(last, state['after'] + 1)
+        state['used'] += used
+        db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'running', text=f"{state['cutoff']}|{state['after']}")
+
+    # 58c: once a month a local PN to the sysop when there are suggestions (never forwarded, nothing changed)
+    NET_MONTHLY_KEY = ('monthly', 'pn')
+
+    def _net_monthly_pn(self, db, now: float):
+        if not hasattr(db, 'bbs_net_hint_get'):
+            return
+        month = time.strftime('%Y-%m', time.gmtime(now))
+        row = db.bbs_net_hint_get(*self.NET_MONTHLY_KEY) or {}
+        if row.get('last_text') == month:
+            return
+        if not row:
+            # the first month only starts the count: no PN before there is a month of data
+            db.bbs_net_hint_set(*self.NET_MONTHLY_KEY, 'new', text=month)
+            return
+        db.bbs_net_hint_set(*self.NET_MONTHLY_KEY, 'new', text=month)
+        sysop = str(self._pms_cfg.get('sysop', '') or '').strip()
+        if getattr(self, '_net_import_state', None) != 'done' or not sysop:
+            return
+        sugs = self.get_partner_suggestions(now)
+        if sugs:
+            self.queue_system_pn(sysop, 'Partner suggestions', net_data.format_suggestions(sugs))
 
     def _net_reachable(self, call: str) -> str:
         """ '' or how the box is reachable for us, from what is known anyway (no traffic) """
@@ -675,11 +746,50 @@ class BBS:
                 continue
             if self.is_port_quiet(port_id):
                 # DX mode (E3, SKIZZE_DXMODUS): skipped in its rhythm; the timer runs on, nothing is caught up
+                self._mb_note(port_id, now, 'skipped', 'DX mode')
                 continue
             try:
-                self.send_mail_beacon(port_id, pcfg)
+                sent = self.send_mail_beacon(port_id, pcfg)
             except Exception as ex:
                 logger.error(self._logTag + f'MAIL beacon port {port_id}: {ex!r}', exc_info=True)
+                self._mb_note(port_id, now, 'error', 'see log')
+                continue
+            if sent:
+                self._mb_note(port_id, now, 'ok', '')
+            else:
+                self._mb_note(port_id, now, 'skipped',
+                              'no new mail' if not pcfg.get('send_if_empty', False) else 'nothing sent')
+
+    def _mb_note(self, port_id, ts, result, reason):
+        """ last result of the MAIL beacon of a port, for plan_status (main_cron only writes) """
+        last = getattr(self, '_mb_last', None)
+        if last is None:
+            last = self._mb_last = {}
+        last[port_id] = dict(ts=float(ts), result=result, reason=reason)
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (SCHEDULER>BBS-5, schedule/plan_observe.py): the MAIL beacon of each switched on port for
+            the planner view, display only; the timing stays here. Cheap, no DB, never blocks or raises
+            (core thread, every 5 s). Beacon off (default) -> []. """
+        try:
+            active = self._mail_beacon_cfg()
+        except Exception:       # display only, called every 5 s: a broken cfg shows nothing, the task logs it
+            return []
+        timer = getattr(self, '_mb_timer', None)
+        last = dict(getattr(self, '_mb_last', None) or {})
+        out = []
+        for port_id, pcfg in sorted(active.items()):
+            try:
+                interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
+            except Exception:   # display only: the task itself logs a broken beacon text
+                interval = mail_beacon.DEFAULT_INTERVAL_MIN
+            interval = max(mail_beacon.MIN_INTERVAL_MIN, int(interval or mail_beacon.DEFAULT_INTERVAL_MIN))
+            note = last.get(port_id)
+            out.append(dict(eid=f'mailbeacon:{port_id}', title=f'MAIL-Bake Port {port_id}',
+                            next_due=timer.next_due(port_id) if timer is not None else None,
+                            rule_text=f'alle {interval} min', note='', enabled=True, port_ids=(port_id,),
+                            last=[dict(note)] if note else []))
+        return out
 
     def _mail_beacon_calls(self) -> list:
         rows = self._db.bbs_get_pn_msg_Tab_for_GUI() or []
@@ -984,7 +1094,13 @@ class BBS:
         out_msg.update(dict(message_type=str(typ).upper(), sender=str(sender).upper(),
                             sender_bbs=str(self._own_bbs_address), receiver=addr['receiver'],
                             recipient_bbs=addr['recipient_bbs'], subject=subject, msg=body))
-        return self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        res = self.submit_prepared(out_msg, max_bytes=max_bytes, sync=sync, normalize=True)
+        if res.get('ok'):
+            # LOGS>BBS-4 W1: where a mail came from (never subject or text)
+            to_txt = safe_text(str(to).upper(), 40)
+            BBS_LOG.info(getattr(self, '_logTag', '') +
+                         f"Web mail {res.get('mid')} from {str(sender).upper()} ({typ} to {to_txt})")
+        return res
 
     def submit_prepared(self, out_msg: dict, max_bytes=None, sync: bool = True, normalize: bool = False) -> dict:
         """ The common part: text check, new_msg, forward. The prompt calls it with the address checked at
@@ -1184,6 +1300,8 @@ class BBS:
     #############################################
     # Add preconfigured Mail to the system
     def send_scheduled_mail(self, conf: dict):
+        """ AutoMail of the scheduler. -> mid (int) when stored, '' when subject or text is empty (nothing to
+            send), False when storing failed (SCHEDULER>BBS-3: None stays 'old version without a result'). """
         log_tag = self._logTag + 'Send Scheduled MSG> '
 
         msg_conf = conf.get('msg_conf', GET_MSG_STRUC())
@@ -1194,7 +1312,7 @@ class BBS:
         raw_msg = str(msg_conf.get('raw_msg', ''))
         subject = msg_conf.get('subject', '')
         if any((not raw_msg, not subject)):
-            return
+            return ''
 
         raw_msg = "\n*** This message was generated automatically ***\n\n" + raw_msg
 
@@ -1205,11 +1323,15 @@ class BBS:
         msg_conf['x_info'] = "This message was generated automatically"
 
         mid = self.new_msg(msg_conf)
+        if not mid:
+            BBS_LOG.error(log_tag + f"not stored: {msg_conf.get('subject')}")
+            return False
         self.add_local_msg_to_fwd_by_id(mid=mid)
         BBS_LOG.info(log_tag + "Exec Task")
         BBS_LOG.info(log_tag + f"  To   : {msg_conf.get('receiver', '')} @ {msg_conf.get('recipient_bbs', '')}")
         BBS_LOG.info(log_tag + f"  MID  : {mid}")
         BBS_LOG.info(log_tag + f"  Topic: {msg_conf.get('subject')}")
+        return mid
 
     def _init_scheduled_tasks(self):
         if hasattr(self._port_handler, 'init_AutoMail_tasks'):
@@ -1988,7 +2110,7 @@ class BBS:
             self._db.bbs_ack_outMsg_by_BID(bid, bid_flag)
         self._prune_done_fwd_q(to_ack_flags)
 
-    FWD_Q_PENDING = ('F', 'S=', '$', 'SW')     # still to send (SW: the partner said later)
+    FWD_Q_PENDING = PENDING_FLAGS             # still to send (SW: the partner said later); one list with the status
 
     def _prune_done_fwd_q(self, done_flags):
         """ Long run (R38): a sent or refused mail left its entry - with the whole mail - in the queue until
@@ -3029,6 +3151,19 @@ class BBS:
     def get_fwdPort_vars(self):
         return self._fwd_ports
 
+    def get_l_since_last(self, call: str, mark_call: str = '') -> list:
+        """ B3 'L' like FBB/OpenBCM: own PN and bulletins (rows like get_ll) newer than the last L of
+            mark_call (default call), newest first. The mark moves on to the newest mail listed.
+            call is whose PN are listed ('-' for a guest without login: bulletins only). """
+        rows = list(self._db.bbs_get_ll(call) or [])
+        key = str(mark_call or call or '').upper().split('-')[0]
+        with self._last_l_lock:
+            last = self._last_l.get(key, 0)
+            new = [row for row in rows if int(row[0]) > last]
+            if new:
+                self._last_l[key] = max(int(row[0]) for row in new)
+        return new
+
     def get_ll(self, numbers: int ,call: str):
         return self._db.bbs_get_ll(call)[:numbers]
 
@@ -3340,7 +3475,10 @@ class BBS:
         call, mid = self._own_mail_args(call, mid)
         if not call:
             return False
-        return bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+        ok = bool(self._db.bbs_del_pn_in_msg_by_IDs([mid], call))
+        if ok:
+            BBS_LOG.info(getattr(self, '_logTag', '') + f"Web: {call} deleted mail {mid}")     # LOGS>BBS-4 W2
+        return ok
 
     @staticmethod
     def _own_mail_args(call, mid) -> tuple:

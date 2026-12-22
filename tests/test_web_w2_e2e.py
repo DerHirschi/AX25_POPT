@@ -121,7 +121,8 @@ class TestW2EndToEnd(unittest.TestCase):
         status, user_cookie = self.login()
         self.assertEqual(status, 200)
         self.assertEqual(self.req('GET', '/api/me', cookie=user_cookie)[1], {'user': 'MD3USR', 'state': STATE_LIMITED,
-                                                                                   'converse': False, 'aprs_map': False})
+                                                                                   'converse': False, 'aprs_map': False,
+                                                                   'mail': {'manage': False, 'send': False, 'send_bulletins': False}})
 
     def test_code_from_other_call_drops_it(self):
         code = self.register()

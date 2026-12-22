@@ -98,7 +98,7 @@ class TestSecCli(SecCliEnv):
 
     def test_o1_owncall_view(self):
         node = make_node_cli()
-        self.assertIn('measuring is off', self.run_sec(node, 'OWNCALL'))
+        self.assertIn('measuring and notices are off', self.run_sec(node, 'OWNCALL'))
         self.eng.own_calls.register('t', lambda: ['MD2SAW-7'])
         self.eng.own_calls.apply_cfg({'measure': True, 'startup_grace_s': 0})
         f = MagicMock(via_calls=[], data_bytes=b"", axip_add=('203.0.113.9', 10093))
@@ -110,6 +110,30 @@ class TestSecCli(SecCliEnv):
         self.assertIn('MD2SAW-7', out)
         self.assertNotIn('203.0.113.9', out)
         self.assertTrue(all(len(line) <= 80 for line in out.split('\r')))
+
+    def test_o2_owncall_known_and_del(self):
+        node = make_node_cli()
+        self.eng.own_calls.register('t', lambda: ['MD2SAW-7'])
+        self.eng.own_calls.apply_cfg({'warn': True, 'startup_grace_s': 0})
+        f = MagicMock(via_calls=[], data_bytes=b"", axip_add=('', 0))
+        f.from_call.call, f.from_call.ssid, f.from_call.call_str = 'MD2SAW', 7, 'MD2SAW-7'
+        f.to_call.call_str, f.ctl_byte.flag = 'CQ', 'UI'
+        self.eng.own_calls.rx(f, 5, 'KISSTCP')
+        self.eng.own_calls.rx(f, 5, 'KISSTCP')
+        self.eng.tick()
+        out = self.run_sec(node, 'OWNCALL')
+        self.assertIn('Notices on  given 1', out)
+        self.assertIn('SEC OWNCALL KNOWN', out)
+        self.assertEqual([n['area'] for n in self.eng.notices.list(states=('open',))], ['own_call'])
+        out = self.run_sec(node, 'OWNCALL KNOWN md2saw-7 p5|direct')
+        self.assertIn('Known devices (1)', out)
+        self.assertEqual(self.eng.notices.list(states=('open',)), [])
+        self.assertEqual(self.eng._audit[-1]['action'], 'sec_own_call_known')
+        self.assertIn('Error', self.run_sec(node, 'OWNCALL KNOWN MD2SAW-99'))
+        self.assertIn('is not a known device', self.run_sec(node, 'OWNCALL DEL MD2SAW-7'))
+        self.assertNotIn('Known devices', self.run_sec(node, 'OWNCALL DEL MD2SAW-7 p5|direct'))
+        self.assertIn('KNOWN|DEL', self.run_sec(node, 'OWNCALL FOO'))
+        self.assertTrue(all(len(line) <= 80 and line.isascii() for line in out.split('\r')))
 
     def test_c2_notices_and_ack(self):
         node = make_node_cli()
@@ -228,6 +252,15 @@ class TestSecAllow(SecCliEnv):
         self.assertEqual(self.eng.call_allowed(1, 'MD9XYZ'), '')
         actions = [a.get('action') for a in self.eng._audit]
         self.assertIn('sec_port_allow', actions)
+
+    def test_allow_telnet_port_refused(self):
+        """ TestBBS point 8: SEC ALLOW on a Telnet port gives an error and stays off """
+        node = make_node_cli(sysop=True)
+        with patch('core.security.port_allow.port_type', side_effect=lambda pid: 'TELNET' if pid == 2 else ''):
+            out = self.run_sec(node, 'ALLOW 2 ON')
+        self.assertIn('Error', out)
+        self.assertIn('TELNET', out)
+        self.assertEqual(self.eng.call_allowed(2, 'MD9XYZ'), '')
 
     def test_allow_usage_and_rights(self):
         node = make_node_cli(sysop=True)

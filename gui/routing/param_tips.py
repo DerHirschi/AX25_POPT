@@ -12,6 +12,7 @@ LOCAL_FIELDS = ('call', 'alias', 'typ', 'hidden', 'enabled')
 AUTO_VALUES = ('max_km', 'max_links', 'idle_min')
 AUTO_SWITCHES = ('unknown', 'lock_export', 'lock_transit')
 AUTO_PORT = 'auto.ports.*'
+AUTO_HOLD = 'auto.ctext_hold.*'
 IP_PORT = dict(ip='ip.ports.*.ip', arp='ip.ports.*.arp')
 IP_KERNEL = ('enabled', 'dev', 'ip')
 IP_MY = 'ip.my_ip'

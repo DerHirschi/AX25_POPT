@@ -59,7 +59,7 @@ SECTIONS = OrderedDict([
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
     ('bbs',      ('bbs_main',)),
-    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
+    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
     ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
@@ -69,7 +69,7 @@ SECTIONS = OrderedDict([
     ('extproc',  ('ext_process',)),
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
-                  'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg')),
+                  'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -78,6 +78,7 @@ RUNTIME_KEYS = RUNTIME_SECTIONS
 # export must not show where received files go). The import keeps the local value (LOCAL_FIELDS).
 NOT_EXPORTED_SUBKEYS = {
     'ft_cfg': ('rx_dir',),
+    'aprs_srv': ('bind', 'allow'),      # the LAN of this computer (CONFIG>APRS-7 KANN-2); import keeps them local
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -527,6 +528,9 @@ IMPORT_LOCAL_PATHS = {
     # programs a remote sysop may run: a list for this machine; a foreign file must neither widen nor
     # replace it (up to '*') - CONFIG>PRP-19, SECURITY>PRP-27
     'prp_cfg': (('admin_run_cmd_whitelist',),),
+    # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
+    # file (CONFIG>BBS-3)
+    'bbs_main': (('web_bl_dist',),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
@@ -648,7 +652,9 @@ def _keep_local_keys(old, new, names):
 # slave mode (text: anything but 'off' is on) - switched on only locally, like PRP.
 IMPORT_NEVER_SWITCHED_ON = {
     # passive forward (PRIO 57): listening to other stations is a decision of the sysop
-    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',)),
+    # guest_sp_sysop: a guest without login may write to the sysop - a decision of the sysop (BBS>CONFIG-4)
+    'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',),
+                 ('guest_sp_sysop',)),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)
@@ -664,6 +670,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',)),
+    # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins')),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 
@@ -1133,6 +1141,8 @@ def _write_section(cfg, name, new):
             cfg.set_net_inventory_cfg(value)    # normalized (cfg/net_inventory_cfg.py)
         elif key == 'dx_mode_cfg':
             cfg.set_dx_mode_cfg(value)          # normalized (cfg/dx_mode_cfg.py)
+        elif key == 'planner_cfg':
+            cfg.set_planner_cfg(value)          # normalized (cfg/planner_cfg.py)
         elif key == 'ft_cfg':
             cfg.set_ft_cfg(value)               # normalized (cfg/ft_cfg.py)
         elif key == 'cli_alias':

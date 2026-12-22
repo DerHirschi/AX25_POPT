@@ -7,7 +7,8 @@ import time
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
-    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg
+    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg, \
+    getNew_APRS_srv_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
@@ -20,6 +21,8 @@ from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
 from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
+from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
+from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
@@ -116,6 +119,7 @@ class Main_CFG:
             'guestbook': getNew_guestbook_cfg,     # node CLI guestbook, default off (cfg/guestbook_cfg.py, DEV-CLI)
             'net_inventory': getNew_net_inventory_cfg,   # network inventory, default off (cfg/net_inventory_cfg.py, DEV-UserDB)
             'dx_mode_cfg': getNew_dx_mode_cfg,   # DX mode, by hand only (cfg/dx_mode_cfg.py, DEV-Core PRIO 53)
+            'planner_cfg': getNew_planner_cfg,   # planner settings (cfg/planner_cfg.py, DEV-Scheduler PRIO 69)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
@@ -137,6 +141,7 @@ class Main_CFG:
             'aprs_ais':   getNew_APRS_ais_cfg,
             'aprs_igate': getNew_APRS_IGate_cfg,
             'aprs_digi':  getNew_APRS_DIGI_cfg,
+            'aprs_srv':   getNew_APRS_srv_cfg,      # built-in APRS server (PRIO 74, local only)
             ##########################
             # -- GUI
             # GUI Main
@@ -356,6 +361,15 @@ class Main_CFG:
     @_locked
     def set_dx_mode_cfg(self, dx_cfg: dict):
         self._config['dx_mode_cfg'] = normalize_dx_mode_cfg(dx_cfg)
+
+    # Planner settings (PRIO 69, DEV-Scheduler schedule/planner.py; cfg/planner_cfg.py)
+    def get_planner_cfg(self) -> dict:
+        """ Normalized copy: known keys only, wrong types give the default, numbers clamped """
+        return normalize_planner_cfg(self._config.get('planner_cfg', {}))
+
+    @_locked
+    def set_planner_cfg(self, planner_cfg: dict):
+        self._config['planner_cfg'] = normalize_planner_cfg(planner_cfg)
 
     # Network inventory switches (PRIO 63 B2, DEV-UserDB; cfg/net_inventory_cfg.py)
     def get_net_inventory_cfg(self) -> dict:
@@ -775,6 +789,14 @@ class Main_CFG:
     @_locked
     def set_CFG_aprs_ais(self, data: dict):
         self._config['aprs_ais'] = copy.deepcopy(data)
+
+    def get_CFG_aprs_srv(self):
+        """ normalized copy (cfg/aprs_srv_cfg.py, CONFIG>APRS-7) """
+        return normalize_aprs_srv_cfg(self._config.get('aprs_srv', {}))
+
+    @_locked
+    def set_CFG_aprs_srv(self, data: dict):
+        self._config['aprs_srv'] = normalize_aprs_srv_cfg(data)
 
     def get_APRS_beacon_cfg(self):
         return copy.deepcopy(self._config.get('aprs_ais', getNew_APRS_ais_cfg()).get('aprs_beacons', {}))

@@ -165,7 +165,16 @@ class DailyWindowRuleTest(BerlinTZ):
         c = Clock(self.ts(2027, 3, 2, 12, 0))                                     # Tuesday 12:00
         self.assertEqual(WindowRule('22:00', '02:00', None, c).next_due(), self.ts(2027, 3, 2, 22, 0))
         c.t = self.ts(2027, 3, 3, 1, 0)                                           # open (started Tuesday)
-        self.assertEqual(WindowRule('22:00', '02:00', None, c).next_due(), c.t)
+        rule = WindowRule('22:00', '02:00', None, c)
+        self.assertEqual(rule.next_due(), self.ts(2027, 3, 2, 22, 0))             # start of this window
+        rule.advance(c.t + 600)
+        self.assertEqual(rule.next_due(), self.ts(2027, 3, 2, 22, 0))             # stays while open
+        rule.advance(self.ts(2027, 3, 3, 2, 0))                                   # closed at 02:00
+        self.assertEqual(rule.next_due(), self.ts(2027, 3, 3, 22, 0))
+        c.t = self.ts(2027, 3, 2, 23, 0)
+        self.assertEqual(WindowRule('22:00', '02:00', None, c).next_due(), self.ts(2027, 3, 2, 22, 0))
+        self.assertEqual(WindowRule('00:00', '00:00', [5], Clock(self.ts(2027, 3, 6, 12))).next_due(),
+                         self.ts(2027, 3, 6, 0, 0))                               # whole Saturday, open
         self.assertEqual(WindowRule('22:00', '02:00', [4], Clock(self.ts(2027, 3, 2, 12))).next_due(),
                          self.ts(2027, 3, 5, 22, 0))                              # Friday
         self.assertEqual(WindowRule('00:00', '00:00', [5], Clock(self.ts(2027, 3, 2, 12))).next_due(),

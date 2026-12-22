@@ -63,4 +63,17 @@ ENTRIES = [
        'Off: users of the web converse and their texts stay on this host (not over host links, so not on '
        'the air). Applies from the next login.'),
       'bool', owner=_OWNER),
+    P('converse.tcp_listen', 'converse.host', ('TCP-Server für Host-Links', 'TCP server for host links'),
+      ('Nimmt Host-Links über TCP an, nur von eingetragenen Partnern (Weg TCP oder „nur annehmen“ mit '
+       'Adresse) und nur mit dem Hauptschalter. Ab Werk aus. Prüft das Security-System.',
+       'Accepts host links over TCP, only from configured partners (way TCP or "accept only" with an '
+       'address) and only with the master switch. Off by default. Checked by the security system.'),
+      'bool', owner=_OWNER),
+    P('converse.tcp_bind', 'converse.host', ('TCP-Server: Adresse', 'TCP server: address'),
+      ('IP-Adresse, auf der der Server hört. Ab Werk 127.0.0.1 (nur dieser Rechner); 0.0.0.0 = alle.',
+       'IP address the server listens on. Default 127.0.0.1 (this computer only); 0.0.0.0 = all.'),
+      'str', max_len=45, owner=_OWNER),
+    P('converse.tcp_listen_port', 'converse.host', ('TCP-Server: Port', 'TCP server: port'),
+      ('Port des Servers, ab Werk 3600 (wie conversd).', 'Port of the server, default 3600 (as conversd).'),
+      'int', range=(1, 65535), owner=_OWNER),
 ]

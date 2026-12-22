@@ -84,6 +84,11 @@ class TestText(unittest.TestCase):
             _s, got, key, _args = sub.check_text('S', body)
             self.assertEqual((key, got), ('', body if out is None else out), body)
 
+    def test_last_line_ex_without_line_end(self):
+        # SECURITY>BBS-11 SOLL-2: a whole text never keeps a last '/EX' (the forward would end early)
+        for body, out in ((b'a\r/EX', b'a\r'), (b'a\r /ex ', b'a\r'), (b'/Ex', b''), (b'a\r/EXIT', b'a\r/EXIT')):
+            self.assertEqual(sub.cut_at_end(body), out, body)
+
     def test_end_of_text(self):
         self.assertEqual(sub.end_of_text(b'/eX\r'), (True, b''))
         self.assertEqual(sub.end_of_text(b'  /EX \r\n'), (True, b''))
@@ -105,6 +110,28 @@ class TestText(unittest.TestCase):
                     'bbs_err_invalid_call', 'bbs_err_invalid_bbs_call', 'bbs_err_msg_type', 'bbs_err_no_user_db',
                     'bbs_err_no_subject', 'bbs_err_text_long', 'bbs_err_text_eom', 'bbs_err_store', 'bbs_err_fwd'):
             self.assertIn(key, _DE_EN)
+
+
+class TestLearnedAddress(unittest.TestCase):
+    """ SECURITY>BBS-11 SOLL-1: PR mail addresses learned from foreign headers are checked like typed ones """
+    def check(self, prmail, to='MD8USR'):
+        db = MagicMock()
+        db.get_PRmail.side_effect = lambda call: prmail.get(call, '')
+        call, at = sub.split_address(to)
+        return sub.check_address('P', call, at, 'MD1BBS', db)
+
+    def test_bad_learned_refused(self):
+        for addr in ('MD8USR@MD9BBS.X;Z', 'MD8USR@MD9BBS.#A\x1a.EU', 'MD8USR@MD9BBS@X.EU', 'MD8USR@' + 'A' * 41):
+            r = self.check({'MD8USR': addr})
+            self.assertEqual((r['ok'], r['text_key']), (False, 'bbs_err_address'), repr(addr))
+        r = self.check({'MD9BBS': 'MD9BBS@MD9BBS.X;Z'}, 'MD8USR@MD9BBS')
+        self.assertEqual((r['ok'], r['text_key']), (False, 'bbs_err_address'))
+
+    def test_good_learned_taken(self):
+        r = self.check({'MD8USR': 'MD8USR@md9bbs.#ab.deu.eu'})
+        self.assertEqual((r['ok'], r['recipient_bbs']), (True, 'MD9BBS.#AB.DEU.EU'))
+        r = self.check({'MD9BBS': 'MD9BBS@MD9BBS.#AB.DEU.EU'}, 'MD8USR@MD9BBS')
+        self.assertEqual((r['ok'], r['recipient_bbs']), (True, 'MD9BBS.#AB.DEU.EU'))
 
 
 class TestSecurity(unittest.TestCase):
@@ -164,6 +191,16 @@ class TestBBS(unittest.TestCase):
         self.bbs._user_msg_task()
         self.bbs.add_cli_msg_to_fwd_by_id.assert_called_once_with(42)
         self.assertEqual(self.bbs._user_msg_q, [])
+
+    def test_web_mail_logged_without_text(self):
+        # LOGS>BBS-4 W1: origin web, never subject or text
+        logging.disable(logging.NOTSET)             # setUp switches logging off
+        with self.assertLogs('BBS', level='INFO') as logs:
+            self.bbs.submit_user_msg('md2usr', 'P', 'MD4FAR', '', 'Secret subject', b'secret text')
+        line = [x for x in logs.output if 'Web mail' in x]
+        self.assertEqual(len(line), 1)
+        self.assertIn('Web mail 42 from MD2USR (P to MD4FAR)', line[0])
+        self.assertFalse(any('ecret' in x for x in logs.output))
 
     def test_web_refusals_store_nothing(self):
         for args, key in ((('MD!X', 'P', 'MD4FAR', '', 'S', b'a'), 'bbs_err_invalid_call'),
@@ -241,6 +278,38 @@ class TestStage2(unittest.TestCase):
         self.assertFalse(self.bbs.delete_own('MD2USR', 0))
         self.assertEqual(self.db.bbs_del_pn_in_msg_by_IDs.call_count, 2)       # mid 0 never reaches the DB
         self.assertFalse(any(n.startswith('bbs_del_out') or 'fwd' in n for n, *_ in self.db.mock_calls))
+
+    def test_delete_own_logged(self):
+        # LOGS>BBS-4 W2: a web delete leaves one log line; a refused one none
+        with self.assertLogs('BBS', level='INFO') as logs:
+            self.bbs.delete_own('md2usr-3', 7)
+            self.bbs.delete_own('MD3OTH', 7)
+        self.assertEqual([x for x in logs.output if 'deleted' in x and 'MD2USR deleted mail 7' in x],
+                         [x for x in logs.output if 'deleted' in x])
+        self.assertEqual(len([x for x in logs.output if 'deleted' in x]), 1)
+
+
+class TestScheduledMailResult(unittest.TestCase):
+    """ SCHEDULER>BBS-3: the AutoMail tells the planner what happened: mid / '' (empty) / False (not stored) """
+    def setUp(self):
+        b = self.bbs = object.__new__(BBS)
+        b._logTag = 't: '
+        b._port_handler = MagicMock()
+        b.new_msg = MagicMock(return_value=17)
+        b.add_local_msg_to_fwd_by_id = MagicMock()
+
+    def conf(self, subject='Weekly', text='hello'):
+        return dict(msg_conf=dict(subject=subject, raw_msg=text, receiver='MD8USR'), encoding='ASCII')
+
+    def test_results(self):
+        self.assertEqual(self.bbs.send_scheduled_mail(self.conf()), 17)
+        self.bbs.add_local_msg_to_fwd_by_id.assert_called_once_with(mid=17)
+        self.assertEqual(self.bbs.send_scheduled_mail(self.conf(subject='')), '')
+        self.assertEqual(self.bbs.send_scheduled_mail(self.conf(text='')), '')
+        self.bbs.new_msg.return_value = None
+        self.bbs.add_local_msg_to_fwd_by_id.reset_mock()
+        self.assertIs(self.bbs.send_scheduled_mail(self.conf()), False)
+        self.bbs.add_local_msg_to_fwd_by_id.assert_not_called()          # nothing stored, nothing to forward
 
 
 if __name__ == '__main__':

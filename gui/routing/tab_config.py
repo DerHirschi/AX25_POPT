@@ -16,6 +16,7 @@ from core.routing.bridge import CLASSES
 from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
     normalize_beacon_cfg
+from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
 from core.routing.config_check import validate, has_errors, merge_configs, ERROR
 from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
@@ -46,6 +47,10 @@ PARAMS = [
     ('autoipr', 'rt_par_autoipr'),
     ('max_nodes', 'rt_par_max_nodes'),
     ('cir_hang', 'rt_par_cir_hang'),
+    ('link_fault', 'rt_par_link_fault'),
+    ('link_sabm', 'rt_par_link_sabm'),
+    ('link_tries_fast', 'rt_par_link_tries_fast'),
+    ('link_pause_max', 'rt_par_link_pause_max'),
 ]
 LINK_COLUMNS = [
     ('call', 'rt_col_alias_call', 130), ('typ', 'rt_col_type', 40, tk.CENTER), ('port', 'rt_col_port', 45, tk.CENTER),
@@ -197,15 +202,17 @@ class ConfigTab(ttk.Frame):
         box = ttk.LabelFrame(frame, text=s('rt_cfg_params_tnn'), padding=6)
         box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
         self._params = {}
+        half = (len(PARAMS) + 1) // 2           # two column groups: the frame must not scroll (B-0400)
         for index, (key, text_key) in enumerate(PARAMS):
             low, high = PARAM_LIMITS[key]
+            row, col = index % half, 3 * (index // half)
             label = ttk.Label(box, text=s(text_key))
-            label.grid(row=index, column=0, sticky='w', padx=2, pady=1)
+            label.grid(row=row, column=col, sticky='w', padx=(2 if not col else 12, 2), pady=1)
             var = tk.StringVar(self)
             trace_owned(self, var, 'write', lambda *_a: self._mark())
             spin = ttk.Spinbox(box, from_=low, to=high, textvariable=var, width=7)
-            spin.grid(row=index, column=1, padx=4)
-            ttk.Label(box, text=f'{low}…{high}').grid(row=index, column=2, sticky='w')
+            spin.grid(row=row, column=col + 1, padx=4)
+            ttk.Label(box, text=f'{low}…{high}').grid(row=row, column=col + 2, sticky='w')
             param_tip(pt.param_key(key), label, spin)
             self._params[key] = var
         self._build_beacon(frame)
@@ -370,11 +377,14 @@ class ConfigTab(ttk.Frame):
         ports = ttk.LabelFrame(row, text=s('rt_auto_ports'), padding=6)
         ports.pack(side=tk.LEFT, anchor='n', fill=tk.Y)
         self._auto_modes = {}           # port_id -> (combobox, note label)
+        self._auto_holds = {}           # port_id -> StringVar of the C-Text hold ('' = by the port)
         modes = mode_texts(s)
         choices = sorted(port_choices(self._win.popt).items())
         if not choices:
             ttk.Label(ports, text=s('rt_auto_no_ports')).grid(row=0, column=0, sticky='w')
-        for index, (port_id, (name, typ)) in enumerate(choices):
+        else:
+            ttk.Label(ports, text=s('rt_auto_ctext_hold')).grid(row=0, column=3, columnspan=2, sticky='w')
+        for index, (port_id, (name, typ)) in enumerate(choices, start=1):
             ttk.Label(ports, text=f'{port_id}: {name} ({typ})').grid(row=index, column=0, sticky='w', pady=1)
             box = ttk.Combobox(ports, state='readonly', width=14, values=modes)
             box.grid(row=index, column=1, padx=6)
@@ -383,6 +393,14 @@ class ConfigTab(ttk.Frame):
             note = ttk.Label(ports, text='')
             note.grid(row=index, column=2, sticky='w')
             self._auto_modes[port_id] = (box, note)
+            hold = tk.StringVar(self)
+            trace_owned(self, hold, 'write', lambda *_a: self._mark())
+            spin = ttk.Spinbox(ports, from_=0, to=CTEXT_HOLD_MAX, textvariable=hold, width=4)
+            spin.grid(row=index, column=3, padx=(6, 2))
+            std = ctext_hold_default(POPT_CFG.get_port_CFG_fm_id(port_id) or {})
+            ttk.Label(ports, text=s('rt_auto_ctext_hold_std').format(std)).grid(row=index, column=4, sticky='w')
+            param_tip(pt.AUTO_HOLD, spin)
+            self._auto_holds[port_id] = hold
         limits = ttk.LabelFrame(row, text=s('rt_auto_filter'), padding=6)
         limits.pack(side=tk.LEFT, anchor='n', padx=8)
         self._auto_vals = {}
@@ -436,6 +454,9 @@ class ConfigTab(ttk.Frame):
         auto = normalize_auto_cfg(self._cfg.get('auto', {}))
         for port_id, (box, _note) in self._auto_modes.items():
             box.current(int(auto['ports'].get(port_id, 0)))
+        for port_id, var in self._auto_holds.items():
+            own = auto['ctext_hold'].get(port_id)
+            var.set('' if own is None else str(own))
         for key, var in self._auto_vals.items():
             var.set(str(auto[key]))
         self._auto_unknown.set(auto['unknown'])
@@ -564,6 +585,7 @@ class ConfigTab(ttk.Frame):
         values = {key: var.get().strip() for key, var in self._auto_vals.items()}
         values['unknown'] = self._auto_unknown.get()
         values.update({key: var.get() for key, var in self._auto_locks.items()})
+        values['ctext_hold'] = {pid: var.get().strip() for pid, var in self._auto_holds.items()}
         cfg['auto'] = collect_auto(cfg.get('auto'), {pid: max(0, box.current())
                                                      for pid, (box, _n) in self._auto_modes.items()}, values)
         return cfg
