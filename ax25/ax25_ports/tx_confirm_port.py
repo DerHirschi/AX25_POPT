@@ -17,9 +17,10 @@ A link without on_frame_transmitted (before DEV-AX25 built it) gets nothing, wit
 set as frame.tx_frame_id before the write, so the link can tell which of its frames it was: an id means exactly
 one call will come for it ('ptt' or 'none'); None means none will come (today's behaviour for that frame).
 
-Only when parm_tx_confirm == 'ptt' (default 'off'), half duplex (parm_kiss_F_Duplex off) and the instance writes
-the PTT lines. Only the frames of the port's own KISS channel (a multi channel slave writes through its master:
-no confirmation for it in stage 1). Never blocks, never sends anything extra. No Tk (Python >= 3.8).
+Only when parm_tx_confirm == 'ptt' (new KISS ports from R42; old configs without the key: 'off'), half duplex
+(parm_kiss_F_Duplex off) and the instance writes the PTT lines. Only the frames of the port's own KISS channel
+(a multi channel slave writes through its master: no confirmation for it in stage 1). Never blocks, never sends
+anything extra. No Tk (Python >= 3.8).
 """
 import itertools
 import time
