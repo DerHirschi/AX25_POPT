@@ -234,6 +234,10 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Netzdaten (58c): Beim ersten Start liest PoPT die Laufwege (R:-Zeilen) der schon gespeicherten Mails
+  einmal im Hintergrund ein, seitenweise und nach einem Neustart fortgesetzt. Gibt es Partnervorschläge,
+  bekommt der Sysop einmal im Monat eine lokale PN damit (nie weitergeleitet). Es wird nichts geändert
+  und keine Verbindung aufgebaut.
 - BBS: Bricht eine Partner-Box den Forward mitten in der Sitzung ab (z. B. eine OpenBCM, die an einer zu
   langen Antwort scheitert), räumt PoPT die Sitzung jetzt auch dann auf, wenn die Abschlusszeile nicht
   mehr gesendet werden kann. Nicht bestätigte Mails bleiben in der Forward-Warteschlange und gehen beim

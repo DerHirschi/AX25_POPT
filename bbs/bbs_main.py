@@ -442,10 +442,12 @@ class BBS:
 
     def _net_task(self, now: float = None):
         now = time.time() if now is None else now
+        db = self._net_db()
+        if db is not None and getattr(self, '_net_import_state', None) != 'done':
+            self._net_import_step(db, now)
         if now < getattr(self, '_net_flush_next', 0):
             return
         self._net_flush_next = now + self.NET_FLUSH_EVERY
-        db = self._net_db()
         if db is None:
             return
         with self._net_lock:
@@ -454,6 +456,71 @@ class BBS:
         if self._net_prune_day != today:
             self._net_prune_day = today
             db.bbs_net_prune(net_data.utc_day(now - self.NET_KEEP_DAYS * 86400))
+            self._net_monthly_pn(db, now)
+
+    # 58c: old mails, once. Progress in bbs_net_hint ('import', 'paths'): state running|done,
+    # last_text 'cutoff_day|last MSGID'. Days from cutoff_day on are counted live already.
+    NET_IMPORT_KEY  = ('import', 'paths')
+    NET_IMPORT_PAGE = 200           # mails per main_cron turn (2 s)
+
+    def _net_import_step(self, db, now: float):
+        if getattr(db, 'db', True) is None:
+            return                          # DB not reachable now: an empty page must not mean 'done'
+        if not hasattr(db, 'bbs_in_paths_page') or not hasattr(db, 'bbs_net_hint_get'):
+            self._net_import_state = 'done'     # older DB layer: nothing to read old mails with
+            return
+        state = getattr(self, '_net_import_state', None)
+        if state is None:
+            row = db.bbs_net_hint_get(*self.NET_IMPORT_KEY) or {}
+            if row.get('state') == 'done':
+                self._net_import_state = 'done'
+                return
+            cutoff, _sep, after = str(row.get('last_text') or '').partition('|')
+            if not cutoff:
+                # first start: today and the days counted live before stay as they are
+                days = [r.get('day', '') for r in (db.bbs_net_origins_since(
+                    net_data.utc_day(now - self.NET_KEEP_DAYS * 86400)) or ())]
+                cutoff = min([d for d in days if d] + [net_data.utc_day(now)])
+                db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'running', text=f'{cutoff}|0')
+                BBS_LOG.info(self._logTag + f'Network data: reading old mails received before {cutoff}')
+            self._net_import_state = state = dict(cutoff=cutoff, after=int(after or 0), used=0,
+                                                  store=NetDayStore(self._net.own_call))
+        rows = db.bbs_in_paths_page(state['after'], self.NET_IMPORT_PAGE)
+        if not rows:
+            db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'done', text=f"{state['cutoff']}|{state['after']}")
+            BBS_LOG.info(self._logTag + f"Network data: old mails read ({state['used']} used)")
+            self._net_import_state = 'done'
+            return
+        store = state['store']
+        store.own_call = str(self._pms_cfg.get('user', '') or '').upper().split('-')[0]
+        first_day = net_data.utc_day(now - self.NET_KEEP_DAYS * 86400)
+        last, used = net_data.import_page(store, rows, state['cutoff'], first_day, db=db)
+        store.flush(db, now)
+        state['after'] = max(last, state['after'] + 1)
+        state['used'] += used
+        db.bbs_net_hint_set(*self.NET_IMPORT_KEY, 'running', text=f"{state['cutoff']}|{state['after']}")
+
+    # 58c: once a month a local PN to the sysop when there are suggestions (never forwarded, nothing changed)
+    NET_MONTHLY_KEY = ('monthly', 'pn')
+
+    def _net_monthly_pn(self, db, now: float):
+        if not hasattr(db, 'bbs_net_hint_get'):
+            return
+        month = time.strftime('%Y-%m', time.gmtime(now))
+        row = db.bbs_net_hint_get(*self.NET_MONTHLY_KEY) or {}
+        if row.get('last_text') == month:
+            return
+        if not row:
+            # the first month only starts the count: no PN before there is a month of data
+            db.bbs_net_hint_set(*self.NET_MONTHLY_KEY, 'new', text=month)
+            return
+        db.bbs_net_hint_set(*self.NET_MONTHLY_KEY, 'new', text=month)
+        sysop = str(self._pms_cfg.get('sysop', '') or '').strip()
+        if getattr(self, '_net_import_state', None) != 'done' or not sysop:
+            return
+        sugs = self.get_partner_suggestions(now)
+        if sugs:
+            self.queue_system_pn(sysop, 'Partner suggestions', net_data.format_suggestions(sugs))
 
     def _net_reachable(self, call: str) -> str:
         """ '' or how the box is reachable for us, from what is known anyway (no traffic) """
