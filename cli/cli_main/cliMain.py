@@ -38,7 +38,7 @@ from cli.cli_commands.cli_cmd_myHeard import CliCmdMyHeard
 from cli.cli_commands.cli_cmd_statistics import CliCmdStatistics
 from cli.cli_commands.cli_cmd_status import CliCmdStatus
 from cli.cli_commands.cli_cmd_userDB import CliCmdUserDB
-from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, \
+from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FRAME_LINES, CLI_MAX_LINE_LEN, \
     CLI_RIGHT_MESH_CONSOLE, CLI_SYSOP_ONLY_CMDS
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
@@ -92,6 +92,21 @@ def split_frame_lines(data: bytes) -> list:
     if data[start:].strip():
         out.append((data[start:], b''))
     return out
+
+
+def edit_line_bytes(data: bytes) -> bytes:
+    """ Backspace (BS 0x08, DEL 0x7f) deletes the char before it, like TNN (TEST02/03 22.12.: 'Ux<BS><BS>' is an
+        empty line, 'MHxyz' + 3 BS is MH). Never across an end of line; a BS at the start of a line is dropped. """
+    if b'\x08' not in data and b'\x7f' not in data:
+        return data
+    out = bytearray()
+    for ch in data:
+        if ch in (8, 127):
+            if out and out[-1] not in (13, 10):
+                del out[-1]
+            continue
+        out.append(ch)
+    return bytes(out)
 
 
 def _norm_call(call) -> str:
@@ -304,6 +319,8 @@ class DefaultCLI(object):
         self._raw_input         = b''
         self._banner            = None      # B6/Z2: first text of the remote station (own connections)
         self._banner_noted      = False
+        self._line_buf          = b''       # NODE: start of a line without end of line yet (TNN waits for CR)
+        self._line_drop         = False     # NODE: an over-long line is dropped up to its end of line
         self._cmd_rest          = b''       # input after the command line (split_cmd_line)
         self._cmd               = b''
         self._last_line         = b''
@@ -1759,7 +1776,12 @@ class DefaultCLI(object):
         data = bytes(inp)
         self._feed_banner(data)
         if not self._splits_frame():
+            # a dialog started by a line before (SYS, connect ...) gets a held start of a line too
+            data, self._line_buf, self._line_drop = self._line_buf + data, b'', False
             self._exec_input(data)
+            return
+        data = self._complete_lines(data)
+        if not data:
             return
         lines = split_frame_lines(data)
         if not lines:
@@ -1774,6 +1796,8 @@ class DefaultCLI(object):
             # CR, LF and CRLF alike: the command sees one CR (a CRLF client was 'unknown command')
             self._exec_input(line.rstrip(b'\r\n') + b'\r' if line[-1:] in (b'\r', b'\n') else line)
             new_cli = getattr(self._connection, 'cli', self)
+            if new_cli is not self or self._crone_state_index == 100 or self.state_index != 1:
+                rest, self._line_buf = rest + self._line_buf, b''     # a held start of a line goes along
             if new_cli is not self and new_cli is not None:
                 # e.g. CONV: the rest of the frame belongs to the new CLI, unchanged
                 if rest:
@@ -1785,6 +1809,33 @@ class DefaultCLI(object):
                 if rest and self._crone_state_index != 100 and self.state_index not in (4, 5):
                     self._exec_input(rest)
                 return
+
+    def _complete_lines(self, data: bytes) -> bytes:
+        """ NODE like TNN (TEST03 22.12.): a line runs only with its end of line; a piece without one waits
+            for the rest (before: every frame of a line longer than the paclen ran on its own - 'TI' plus
+            3000 chars gave the time and 11 times 'Invalid command'). BS/DEL edit the line. A line longer
+            than CLI_MAX_LINE_LEN is refused once and dropped up to its end of line. Returns the complete
+            lines, b'' if none yet. """
+        if self._line_drop:
+            eol = min([i for i in (data.find(b'\r'), data.find(b'\n')) if i >= 0] or [-1])
+            if eol < 0:
+                return b''
+            self._line_drop = False
+            data = data[eol + 1:]
+        data = self._line_buf + data
+        self._line_buf = b''
+        cut = max(data.rfind(b'\r'), data.rfind(b'\n')) + 1
+        complete, tail = edit_line_bytes(data[:cut]), data[cut:]
+        too_long = len(tail) > CLI_MAX_LINE_LEN or any(len(line) > CLI_MAX_LINE_LEN
+                                                        for line in complete.replace(b'\n', b'\r').split(b'\r'))
+        if too_long:
+            # the whole input of this call goes; a tail without end of line is dropped up to its end
+            self._line_drop = len(tail) > CLI_MAX_LINE_LEN
+            self.send_output(f'\r # {self._getTabStr_CLI("cli_line_too_long")}\r' + self.get_ts_prompt(),
+                             env_vars=False)
+            return b''
+        self._line_buf = tail
+        return complete
 
     def _splits_frame(self) -> bool:
         """ Line by line only for a CLI without prefix that allows it, in the command state (1) """

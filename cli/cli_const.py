@@ -45,6 +45,7 @@ CLI_SYSOP_ONLY_CMDS = {
     'KH':      'bbs_hold_discard',
 }
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
+CLI_MAX_LINE_LEN = 1024             # NODE: longest command line, also over several frames (TNN 'Commandline too long')
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
 # (right level 'basic': with_login), or with the user right 'security_sysop'
 CLI_RIGHT_SECURITY_SYSOP = 'security_sysop'

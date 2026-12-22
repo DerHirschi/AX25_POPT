@@ -20,6 +20,9 @@ Neu:
 - Statistik: In der doppelten Stunde beim Ende der Sommerzeit (Oktober) zeigte die Port-Auslastung den doppelten Wert
   und die zweite 02:00-Stunde 0 %. Jetzt stimmt der Wert, und die zweite Stunde bleibt leer (ihre Minuten stehen in der
   ersten).
+- NODE-CLI wie TNN: Eine Zeile läuft erst mit ihrem Zeilenende. Eine lange Zeile über mehrere Frames lief
+  bisher Frame für Frame (dazu je ein "Invalid command"); Rückschritt/Entf (BS/DEL) bearbeiten die Zeile; eine
+  Zeile über 1024 Zeichen wird einmal mit "Befehlszeile zu lang" abgewiesen, statt den Speicher wachsen zu lassen.
 - Statistik: Ansichten über lange Zeiträume (Monat, Jahr) rechnen deutlich schneller. Mit einem Jahr Minutenwerten
   wurde die Jahresansicht auf einem Raspberry Pi vorher nicht fertig.
 - CLI-Befehl RULE (Sysop, nur nach SYS): zeigt die eingeschalteten eigenen Automatik-Regeln mit
