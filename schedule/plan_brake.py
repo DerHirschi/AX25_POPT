@@ -64,8 +64,12 @@ class RemoteBrake:
         if last is not None and now - last < self.min_gap_s:
             return False, f'{REASON_SEND_BRAKE}: 1 per {int(self.min_gap_s // 60)} min for this entry', \
                 self.min_gap_s - (now - last)
-        calls = self._callers[caller_of(by)]
-        self._trim(calls, now)
+        caller = caller_of(by)
+        calls = self._callers.get(caller, ())
+        if calls:
+            self._trim(calls, now)
+            if not calls:
+                del self._callers[caller]                     # no empty deque per caller ever seen (NIT)
         if len(calls) >= self.per_caller_h:
             return False, f'{REASON_SEND_BRAKE}: {self.per_caller_h}/h for this caller', calls[0] + _HOUR - now
         self._trim(self._global, now)

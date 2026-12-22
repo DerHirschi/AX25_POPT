@@ -220,7 +220,7 @@ class TickTest(_Base):
             self.run_until(T0 + 610)
         res = {r['eid']: (r['result'], r['reason']) for r in self.pl.history()}
         self.assertEqual(res['a'][0], P.ERROR)
-        self.assertIn('boom', res['a'][1])
+        self.assertEqual(res['a'][1], 'exception: RuntimeError')   # S3: type only, the text is in the log
         self.assertEqual(res['b'], (P.OK, ''))
 
     def test_action_result_tuple_and_no_action(self):
