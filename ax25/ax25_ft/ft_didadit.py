@@ -11,7 +11,12 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
     host.link_busy() -> bool            our bytes still wait in the link buffer or are not acknowledged yet
                                         (the timer does not run)
     host.link_heard() -> bool           (optional) the peer's L2 sent a frame since the last call: polls and
-                                        repeats of a slow (digi) link hold the timer, at most HEARD_MAX times
+                                        repeats of a slow (digi) link hold the timer
+    host.link_moved() -> bool           (optional) the peer acknowledged our frames since the last call
+                                        (unacknowledged L2/L4 frames went down): counts as progress
+                                        Both holds (link_busy, link_heard) count for at most HEARD_MAX timeouts
+                                        without DIDADIT bytes; STALL_MAX timeouts without new file bytes or a
+                                        new state end the transfer (Security review FT-F2 S1, S2)
     host.log_prefix() -> str
     host.peer_text(text: str)           CHAT block of the peer (display)
     host.tx_sent(n: int)                (optional) n payload bytes went out in DATA blocks (progress)
@@ -60,7 +65,10 @@ START_LINE = b'\r#DIDADIT#\r'
 OK_LINE = b'\r#OK#\r'
 ABORT_LINE = b'\r#ABORT#\r'
 _IDLE_STEP_MAX = 1.0
-HEARD_MAX = 3                   # L2 frames of the peer hold the timer for at most this many timeouts without blocks
+HEARD_MAX = 3                   # holds (own frames unacknowledged, L2 frames of the peer) for at most this many
+                                # timeouts without DIDADIT bytes; our repeats do not reset that time
+STALL_MAX = 10                  # timeouts without progress (new file bytes, a new state): abort. Above the longest
+                                # regular path, HEARD_MAX + RETRIES + 1 = 9, and a 2048 byte block on a slow digi
 
 
 def _now() -> float:
@@ -300,7 +308,8 @@ class DidaditEngine:
         self._last_block = b''          # the awaited block (repeated on timeout)
         self._tries = 0
         self._idle = 0.0
-        self._quiet = 0.0               # time without DIDADIT progress; L2 frames of the peer do not reset it
+        self._quiet = 0.0               # time without DIDADIT bytes; holds and our repeats do not reset it
+        self._stall = 0.0               # time without progress; a repeated block of the peer does not reset it
         self._last = None
         self._payload = b''             # TX: bytes to send (gzip or file)
         self._queue = collections.deque()   # TX: ranges (offset, length) still to send
@@ -322,11 +331,31 @@ class DidaditEngine:
             self._last_block = blk
             self._tries = 0
         if touch:
-            self._touch()
+            self._hold()
 
     def _touch(self):
+        """ progress: a new state, new file bytes, our own work or decision """
         self._idle = 0.0
         self._quiet = 0.0
+        self._stall = 0.0
+
+    def _got_bytes(self):
+        """ bytes of the peer (a block or a growing block), progress or not """
+        self._idle = 0.0
+        self._quiet = 0.0
+
+    def _hold(self):
+        """ the timer starts again, the times without bytes and without progress go on """
+        self._idle = 0.0
+
+    def _moved(self) -> bool:
+        moved = getattr(self.host, 'link_moved', None)
+        return bool(callable(moved) and moved())
+
+    def _mark(self):
+        """ what counts as progress: the state and the file bytes received """
+        have = sum(b - a for a, b in self._ranges.have) if self._ranges else 0
+        return self.state, have
 
     def _heard(self) -> bool:
         heard = getattr(self.host, 'link_heard', None)
@@ -426,7 +455,7 @@ class DidaditEngine:
             self._on_block(typ, md5, payload)
         pend = self.parser.pending(DATA)
         if self.tx is False and self.state == 'RECV' and pend > self._pend:
-            self._touch()               # the block in progress grows: the peer is sending (FT-F1)
+            self._got_bytes()           # the block in progress grows: the peer is sending (FT-F1)
         self._pend = pend
 
     def _take_ok_line(self) -> bytes:
@@ -459,12 +488,15 @@ class DidaditEngine:
             step = min(max(now - self._last, 0.0), _IDLE_STEP_MAX)
             self._idle += step
             self._quiet += step
+            self._stall += step
         self._last = now
-        if self.host.link_busy():
-            self._touch()
-        elif self._heard() and self._quiet <= self.timeout_s * HEARD_MAX:
-            self._idle = 0.0            # the peer's L2 still works on the link (T1 poll, repeats over a digi)
+        busy, heard = self.host.link_busy(), self._heard()
+        if self._moved():
+            self._touch()               # the peer's L2 acknowledged our frames: the link carries
+        elif (busy or heard) and self._quiet <= self.timeout_s * HEARD_MAX:
+            self._hold()                # our block not out yet / the peer's L2 works (T1 poll, repeats over a digi)
         if self.tx and self.state == 'SEND':
+            self._touch()               # we send: no timer (as before)
             self._send_data()
             return
         if self.tx is False and self.state == 'ASK' and self._pending_info is not None:
@@ -477,6 +509,11 @@ class DidaditEngine:
             if problem is not None:
                 self._fin_result(problem)
             return
+        if self.timeout_s and self._stall > self.timeout_s * STALL_MAX:
+            logger.warning(f"{self._tag()} DIDADIT: no progress in state {self.state} for {self._stall:.0f} s, "
+                           f"transfer aborted")
+            self.abort('Timeout')
+            return
         if self.timeout_s and self._idle > self.timeout_s:
             self._on_timeout()
 
@@ -486,7 +523,7 @@ class DidaditEngine:
             logger.info(f"{self._tag()} DIDADIT: no answer in state {self.state}, block repeated "
                         f"({self._tries}/{RETRIES})")
             self.host.send(self._last_block)
-            self._touch()
+            self._hold()                # our repeat is no progress (Security S2)
             return
         logger.warning(f"{self._tag()} DIDADIT: no answer in state {self.state}, transfer aborted")
         self.abort('Timeout')
@@ -520,11 +557,14 @@ class DidaditEngine:
             self.error = text or 'ERR'
             self._finish()
             return
-        self._touch()                   # a protocol block (not CHAT/ECHO): the peer answers
+        mark = self._mark()
+        self._got_bytes()               # a protocol block (not CHAT/ECHO): the peer answers
         if self.tx:
             self._tx_block(typ, md5, data)
         else:
             self._rx_block(typ, md5, data)
+        if self._mark() != mark:
+            self._stall = 0.0           # a new state or new file bytes; a repeated block is no progress
 
     def _unexpected(self, typ):
         log_throttled(logger, logging.WARNING, ('didadit_unexpected', self._tag()),
