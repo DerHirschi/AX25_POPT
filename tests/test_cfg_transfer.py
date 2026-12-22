@@ -855,6 +855,28 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(logger_config.main_log_handler.maxBytes, before_log)
         self.assertEqual(self.dst._config, before_cfg)
 
+    def test_dx_mode_ports_stay_local(self):
+        # GUI>CONFIG-24 (R43): port ids of the file's station mean other ports here
+        src_dx = dict(self.src.get_dx_mode_cfg(), ports=[1], port_params={1: {'paclen': 64}}, tail_min=33)
+        self.src.set_dx_mode_cfg(src_dx)
+        self.dst.set_dx_mode_cfg(dict(self.dst.get_dx_mode_cfg(), ports=[0], port_params={0: {'maxframe': 2}}))
+        section = next(name for name, keys in T.SECTIONS.items() if 'dx_mode_cfg' in keys)
+        for local in (False, True):
+            with self.subTest(local=local):
+                dst_before = self.dst.get_dx_mode_cfg()
+                doc = T.loads_export(T.dumps_export(T.build_export(self.src, sections=[section])))
+                result = T.apply_import(self.dst, doc, modes={section: T.MODE_REPLACE}, sections=[section],
+                                        backup=False, local=local)
+                dx = self.dst.get_dx_mode_cfg()
+                self.assertEqual(dx['tail_min'], 33)
+                if local:
+                    self.assertEqual((dx['ports'], dx['port_params']), ([1], {1: {'paclen': 64}}))
+                else:
+                    self.assertEqual((dx['ports'], dx['port_params']),
+                                     (dst_before['ports'], dst_before['port_params']))
+                    self.assertIn('dx_mode_cfg.ports', result['kept_local'])
+                    self.assertIn('dx_mode_cfg.port_params', result['kept_local'])
+
     def test_run_cmd_whitelist_stays_local(self):
         # CONFIG>PRP-19 / SECURITY>PRP-27: the list of programs is never taken from the file, in no mode
         for foreign in (['*'], [], ['sh', 'ls']):

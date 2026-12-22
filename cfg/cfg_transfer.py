@@ -557,6 +557,8 @@ IMPORT_LOCAL_KEYS = {
 # R27): a foreign export must neither make networks trusted nor switch the protection off. Rules and
 # times may be imported; a weaker rule mode is reported (IMPORT_WEAKER_MODES).
 IMPORT_LOCAL_PATHS = {
+    # DX mode: port ids of another station mean other ports here (GUI>CONFIG-24, R43); --local takes them
+    'dx_mode_cfg': (('ports',), ('port_params',)),
     'security': (('enabled',), ('tx_block',), ('auto_protect',), ('protect_private',), ('protect',),
                  ('whitelist',), ('trusted_proxies',), ('own_call_guard', 'known'),
                  ('own_call_guard', 'shared_ports')),
