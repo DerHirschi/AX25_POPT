@@ -381,9 +381,10 @@ class TestRealSave(unittest.TestCase):
     def test_offline_then_through_real_apply_cfg(self):
         import json
         # auto_conn keeps its factory value: no partner would be called (R42 Block A, factory on since 1f38b7cf)
-        auto = self._py(REAL_FACTORY, tempfile.gettempdir()).strip()
         with tempfile.TemporaryDirectory() as tmp:
             os.makedirs(os.path.join(tmp, 'data', 'userdata'))
+            # own dir: the subprocess creates data/logs in its cwd (never a shared path like /tmp/data)
+            auto = self._py(REAL_FACTORY, tmp).strip()
             out = self._py(REAL_SAVE, tmp, json.dumps({'kind': 'pms'}))
             self.assertIn("'wz_res_bb_station', 'wz_res_bb_ports', 'wz_res_bb_saved', 'wz_res_bb_next_start']", out)
             out = self._py(REAL_READ, tmp)
