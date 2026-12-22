@@ -99,6 +99,12 @@ Code: `cli/cli_frontends/cliMCAST.py` (`MCastCLI`), `ax25/ax25_ports/ax25Multica
 | `SETAXIP` | 5 | `SETAXIP` | show the own stored address | `_cmd_mcast_set_member_axip` |
 | | | `SETAXIP <host\|ip> <port>` | set the own address as fixed, also DynDNS names (section 3.3) | same → `UserDB.set_AXIP`, `set_member_ip(fixed=True)` |
 
+`CH`, `CHINFO` and `SETAXIP` act on the station of the connection, so they work only when the connection comes over
+the MCast port from the IP the station is heard from (a stored host name is resolved; `ax25Multicast.is_own_connection`).
+Over L4, telnet, radio or another port the call proves nothing; the answer is then
+`Only over the MCast AXIP port from your own address.` (bug hunt 22.12.: before, `SETAXIP` showed any member's IP to
+whoever connected with its call, could fix it, and `CH` moved the member).
+
 `CH` replaces the terminal command `CH` in this CLI (own help page `mcast_ch`). The other commands of the standard CLI
 remain available, according to the rights list of the CLI type MCAST.
 
@@ -107,7 +113,10 @@ Answers of `CH`: `You are now in Channel <nr> (<name>)`; errors `Error ! Channel
 
 - Without a parameter or with a non-number the CLI answers itself: `Error ! Invalid Channel !`
   (`MCastCLI._cmd_mcast_move_channel`).
-- Order of the checks: first private, then "not exists".
+- `CH` is for members only: a station that is in no channel gets `Error ! You are not registered.` and stays a
+  non-member (no UI notice). Joining goes through the registration (section 3.1: only via the MCast port,
+  `mcast_new_user_reg`). Before 95ccc5f9 a learned non-member could join any public channel with `CH`.
+- Order of the checks: first membership, then private, then "not exists".
 - `CH` into the own channel is allowed. The UI notices "left" and "entered" still go to the channel.
 
 ### 2.4 Station identification
@@ -127,10 +136,13 @@ MD1ABC -> MD0MCS   SABM (over AXIP, UDP from 192.0.2.10:10094)   ; address learn
 MD1ABC <- MD0MCS   UA
 MD1ABC <- MD0MCS   I: {PoPTMCast-2.127.42-4} C text, channel list
                       " # MCast: New Member MD1ABC registered!"
+all in channel 0 <- MD0MCS   UI to CH2ALL: "-= MD1ABC has entered the channel =-"   ; MD1ABC is already in it
 MD1ABC <- MD0MCS   UI to MD1ABC: "-= You have been successfully registered on the MCast server =-" CR
                                   "-= You are on channel 0 (Lobby) =-"
-all in channel 0 <- MD0MCS   UI to CH2ALL: "-= MD1ABC has entered the channel =-"
 ```
+
+Order in the code: `register_new_member` first moves the member into the channel (`_add_member_to_channel` sends
+"entered" to the channel, the new member included), then sends the registration UI.
 
 The UI texts are shown in English from `cfg/string_tab.py`; their language is the GUI language of the server. On
 leaving a channel the old channel gets `-= MD1ABC has left the channel =-`.
