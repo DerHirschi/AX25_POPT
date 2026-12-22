@@ -302,17 +302,38 @@ def _archive_name(path: str, version: str) -> str:
     return name
 
 
-def _pack(path: str, names: list, archive: str):
-    """ tar.gz of the named files, owner-only (open_private); a half written archive is removed again """
-    full = os.path.join(path, archive)
+PART_SUFFIX = '.part'               # an archive is written under this suffix and renamed when complete
+
+
+def _drop_stale_parts(path: str):
+    """ a start that was killed while packing (SIGTERM, power) left archiv_*.tar.gz.part: never a valid archive """
     try:
-        with open_private(full, 'wb') as out:
+        names = os.listdir(path)
+    except OSError:         # folder unreadable: the packing below reports it
+        return
+    for name in names:
+        if name.startswith('archiv_') and name.endswith('.tar.gz' + PART_SUFFIX):
+            try:
+                os.remove(os.path.join(path, name))
+                logger.info(f'Logs: incomplete archive {name} of an interrupted start removed')
+            except OSError as ex:
+                logger.warning(f'Logs: incomplete archive {name} not removed: {ex}')
+
+
+def _pack(path: str, names: list, archive: str):
+    """ tar.gz of the named files, owner-only (open_private). Written as <archive>.part and renamed when complete
+    (CORE>LOGS-14): a killed start never leaves a half archive under the real name """
+    full = os.path.join(path, archive)
+    part = full + PART_SUFFIX
+    try:
+        with open_private(part, 'wb') as out:
             with tarfile.open(fileobj=out, mode='w:gz') as tar:
                 for name in names:
                     tar.add(os.path.join(path, name), arcname=name, recursive=False)
+        os.replace(part, full)
     except BaseException:
         try:
-            os.remove(full)
+            os.remove(part)
         except OSError:     # nothing written or already gone
             pass
         raise
@@ -335,9 +356,13 @@ def prune_logs_at_start(retention_days=None, version: str = '', path: str = '', 
     except OSError:         # no mark yet: a fresh data folder or a PoPT from before the mark (2.127.11 and older)
         last = ''
     if last != version:
+        _drop_stale_parts(path)
         names, error = _old_log_files(path, _retention(retention_days), now)
         if error is None and names:
             archive = _archive_name(path, version)
+            # can take some seconds on a Pi with a big log book: say so first, it is not a hang (CORE>LOGS-14)
+            logger.info(f'Logs: first start of {version}: packing {len(names)} old log files into {archive} '
+                        f'before pruning ...')
             try:
                 _pack(path, names, archive)
             except Exception as ex:     # disk full, no rights: keep the files, try again at the next start

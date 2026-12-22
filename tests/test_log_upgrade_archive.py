@@ -112,6 +112,51 @@ class UpgradeArchiveTest(unittest.TestCase):
         self.assertEqual(sorted(os.listdir(self.logs)), sorted(OLD_LOGS))    # no mark, no half archive
         self.assertIn('none deleted', cm.output[0])
 
+    def test_archive_is_written_under_a_part_name_first(self):
+        """ CORE>LOGS-14: SIGTERM or power loss while packing must not leave a half archive under the real name """
+        for name in OLD_LOGS:
+            self.put(name, 60)
+        seen = []
+        real_replace = os.replace
+
+        def replace(src, dst):
+            seen.append((os.path.basename(src), os.path.basename(dst)))
+            return real_replace(src, dst)
+        with mock.patch.object(lc.os, 'replace', replace):
+            self.start()
+        self.assertIn(('archiv_2.127.99.tar.gz.part', 'archiv_2.127.99.tar.gz'), seen)
+
+    def test_killed_start_leaves_no_archive_and_the_next_cleans_up(self):
+        for name in OLD_LOGS:
+            self.put(name, 60)
+
+        class Killed(BaseException):
+            pass
+        real_add = tarfile.TarFile.add
+
+        def add(tar, name, *args, **kw):
+            if name.endswith('admin261001.log'):
+                raise Killed()                              # the process ends in the middle of packing
+            return real_add(tar, name, *args, **kw)
+        with mock.patch.object(tarfile.TarFile, 'add', add), self.assertRaises(Killed):
+            lc.prune_logs_at_start(30, version='2.127.99', path=self.logs, now=self.now)
+        self.assertFalse(any(n.startswith('archiv_') and n.endswith('.tar.gz') for n in os.listdir(self.logs)))
+        with open(os.path.join(self.logs, 'archiv_2.127.99.tar.gz.part'), 'wb') as f:
+            f.write(b'half')                                # what a hard kill (no cleanup) leaves behind
+        deleted, out = self.start()                         # the next start
+        self.assertEqual(sorted(deleted), sorted(OLD_LOGS))
+        self.assertNotIn('archiv_2.127.99.tar.gz.part', os.listdir(self.logs))
+        with tarfile.open(os.path.join(self.logs, 'archiv_2.127.99.tar.gz')) as tar:
+            self.assertEqual(sorted(tar.getnames()), sorted(OLD_LOGS))
+        self.assertTrue(any('incomplete archive archiv_2.127.99.tar.gz.part' in line for line in out), out)
+
+    def test_info_before_packing(self):
+        self.put('bbs261001.log', 60)
+        _deleted, out = self.start()
+        first = [i for i, line in enumerate(out) if 'packing 1 old log files' in line]
+        done = [i for i, line in enumerate(out) if 'packed into' in line]
+        self.assertTrue(first and done and first[0] < done[0], out)
+
     def test_note_in_every_language(self):
         texts = [get_strTab('log_upgrade_archived', lang) for lang in range(11)]
         self.assertTrue(all(t and t != 'log_upgrade_archived' and t.count('{}') == 2 for t in texts), texts)
