@@ -76,7 +76,8 @@ class TxConfirmPortMixin:
                 logger.info(f"Port {self.port_id}: no TX confirmation (instance '{name}' not found)")
                 return
             if not has_tx_lines(getattr(inst.spec, 'argv', None)):
-                logger.info(f"Port {self.port_id}: no TX confirmation (instance '{name}' writes no PTT lines, "
+                # DEBUG (R42): 'ptt' is the default, every Dire Wolf started without -d o would log this
+                logger.debug(f"Port {self.port_id}: no TX confirmation (instance '{name}' writes no PTT lines, "
                             f"switch tx_confirm of the instance on)")
                 return
             tracker = TxConfirm(channel=int(self._port_cfg.get('parm_kiss_channel', 0) or 0),

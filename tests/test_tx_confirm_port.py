@@ -215,6 +215,18 @@ class TestTxConfirmPort(unittest.TestCase):
             # handler returns None for the manager: no confirmation, the port runs
             self.assertTrue(port.device_is_running)
 
+    def test_no_ptt_lines_is_only_debug(self):
+        """ R42: 'ptt' is the default, so an instance without -d o must not log at INFO or above """
+        port = self.start(manager=FakeManager(argv=('direwolf', '-t', '0')))
+        self.assertIsNone(port._txc)
+        with assert_no_logs(self, 'PoPT', level='INFO'):
+            port._txc_start()
+        with self.assertLogs('PoPT', level='DEBUG') as cm:
+            port._txc_start()
+        self.assertTrue(any('writes no PTT lines' in r.getMessage() and r.levelname == 'DEBUG'
+                            for r in cm.records), cm.output)
+        self.assertIsNone(port._txc)
+
     def test_default_is_off(self):
         cfg = port_cfg('KISSTCP', (HOST, self.tnc.port), parm_ext_instance=INSTANCE)
         handler = SimpleNamespace(is_running=True, get_MH=None, get_ext_process=lambda: self.manager,
