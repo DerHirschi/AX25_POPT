@@ -286,7 +286,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | L4 frame waits in a link's L2 queue that does not drain | its T1 runs after 600 s at the latest | `params.l4_l2_wait` 600 (60–3600) |
 | L4 session disconnects with text buffered | DISREQ after the text, at the latest 60 s | `L4_DISC_FLUSH_MAX` (fixed) |
 | INFO/INFOACK for a circuit that is gone | DISREQ to the kept partner address, else nothing | `L4_GONE_KEEP` 900 s (fixed) |
-| L3 frame for our L4 from a node without datagram route (no way back) | dropped before L4, no circuit, no session; counter `l3_unreachable_source`, INFO line at most once per minute and node. As in TNN ('unreachable source node'): the caller repeats its CONREQ after T3 | – |
+| L3 frame for our L4 from a node without datagram route (no way back) | dropped before L4 (all L4 opcodes, also INFO/ACK of a running circuit), no circuit, no session; counter `l3_unreachable_source`, DEBUG line at most once per minute and node. Same as TNN (its L3 receive, 'unreachable source node'; not in the TNN manual), no deviation: the caller repeats its CONREQ after T3; a circuit whose way back breaks ends by its L4 timers. Not affected: L3RTT, IP over NET/ROM, transit | – |
 
 ## 6. Security
 

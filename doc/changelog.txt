@@ -430,7 +430,7 @@ Neu:
 - Routing: Ein Verbindungswunsch über das Netz von einem Knoten, zu dem PoPT noch keinen Weg zurück kennt,
   wird jetzt wie bei TheNetNode verworfen. Vorher nahm PoPT ihn an, legte eine Sitzung an und antwortete ins
   Leere; der Anrufer hing, bis er aufgab. Jetzt wiederholt der Anrufer seinen Wunsch und kommt durch, sobald
-  der Weg zurück bekannt ist. Zähler l3_unreachable_source, Hinweis im Log höchstens einmal pro Minute und Knoten.
+  der Weg zurück bekannt ist. Zähler l3_unreachable_source, DEBUG-Hinweis im Log höchstens einmal pro Minute und Knoten.
 - Routing: Trennt eine Verbindung über das Netz (Circuit) direkt nach dem letzten Text, geht dieser Text
   jetzt noch hinaus. Vorher ging er verloren, z. B. das „FQ“ einer BBS am Ende eines Forwards oder der
   Abschiedstext eines Nutzers; die Gegenstelle sah nur das Trennen. Kann der Circuit den Text 60 s lang

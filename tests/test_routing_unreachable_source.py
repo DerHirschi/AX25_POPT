@@ -22,19 +22,20 @@ class TestUnreachableSource(RoutingSimBase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
-    def _no_route_back(self, call):
-        """C knows node `call` but has no datagram route to it (e.g. neighbour quality still 0)."""
-        real = self.c.db.iscall
+    def _no_route_back(self, call, eng=None):
+        """Node `eng` (C) knows node `call` but has no datagram route to it (e.g. neighbour quality still 0)."""
+        eng = eng or self.c
+        real = eng.db.iscall
 
         def iscall(node_call, *args, **kwargs):
             node, best, quality = real(node_call, *args, **kwargs)
             return (node, None, 0) if node_call == call else (node, best, quality)
-        return mock.patch.object(self.c.db, 'iscall', iscall)
+        return mock.patch.object(eng.db, 'iscall', iscall)
 
     def test_conreq_without_route_back_builds_no_session(self):
         self.advance(15)
         session = FakeSession()
-        with self._no_route_back('AAA'), self.assertLogs('PoPT', 'INFO') as cm:
+        with self._no_route_back('AAA'), self.assertLogs('PoPT', 'DEBUG') as cm:
             cir = self.a.l4.connect(session, 'CCC', 'AAA-1')
             pump()
             self.advance(2)
@@ -66,13 +67,29 @@ class TestUnreachableSource(RoutingSimBase):
 
     def test_log_is_throttled(self):
         self.advance(15)
-        with self._no_route_back('AAA'), self.assertLogs('PoPT', 'INFO') as cm:
+        with self._no_route_back('AAA'), self.assertLogs('PoPT', 'DEBUG') as cm:
             for _ in range(5):
                 self.a.l4.connect(FakeSession(), 'CCC', 'AAA-1')
                 pump()
         lines = [line for line in cm.output if 'unreachable source node' in line]
         self.assertEqual(len(lines), 1)
         self.assertGreaterEqual(self.c.counters.get('l3_unreachable_source', 0), 5)
+
+    def test_l3rtt_without_route_is_still_handled(self):
+        handled = mock.Mock(wraps=self.c.l3.rx_l3rtt_frame)
+        with self._no_route_back('BBB'), mock.patch.object(self.c.l3, 'rx_l3rtt_frame', handled):
+            self.advance(30)
+        self.assertTrue(handled.called)                                 # L3RTT of the neighbour, as before
+        self.assertEqual(self.c.counters.get('l3_unreachable_source', 0), 0)
+
+    def test_transit_is_not_touched(self):
+        self.advance(15)
+        with self._no_route_back('AAA', eng=self.b):                    # B (transit) has no route back to A
+            self.a.l4.connect(FakeSession(), 'CCC', 'AAA-1')
+            pump()
+        self.assertEqual(len(self.c.l4.active()), 1)                    # B forwarded the CONREQ, C took it
+        self.assertEqual(self.b.counters.get('l3_unreachable_source', 0), 0)
+        self.assertGreater(self.b.counters.get('l3_forwarded', 0), 0)
 
 
 if __name__ == '__main__':

@@ -185,7 +185,7 @@ class NetRomL3:
         if best is not None:
             return True
         self.e.stat('l3_unreachable_source')
-        log_throttled(logger, logging.INFO, ('netrom_unreachable_source', origin),
+        log_throttled(logger, logging.DEBUG, ('netrom_unreachable_source', origin),
                       f'NetRom L3: frame from {origin} to our L4 dropped: unreachable source node (no route back)')
         return False
 
