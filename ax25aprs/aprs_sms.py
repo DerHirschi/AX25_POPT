@@ -10,7 +10,7 @@ from ax25aprs.aprs_constant import APRS_SW_ID
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
     INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_wanted, log_bulletin, \
     msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
-from ax25aprs.aprs_runtime import get_runtime, put_if_changed
+from ax25aprs.aprs_runtime import aprs_store, get_runtime, put_if_changed
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import LockedDict
@@ -470,7 +470,25 @@ class APRSsms:
             if not pack.get('is_ack', False):
                 self._pool_add('message', dict(pack))
                 self._aprs_msg_sys_new_msg(dict(pack))
+        if with_ack:
+            self._save_counter_now()
         return all_sent
+
+    def _save_counter_now(self):
+        """ KOORDINATION (Fehlerjagd r42 b): the message number counter and the pool are written as soon as a
+        number is given out, not only at the next runtime sync (300 s). A crash in between set the counter back:
+        the next message got a number already used - the receiver takes it for a duplicate. Book-keeping only,
+        nothing is sent differently. The file is written atomically in a short thread (the GUI does not wait);
+        the store keeps an older state from replacing a newer one. """
+        self.save_runtime()
+        store = aprs_store()
+
+        def write():
+            try:
+                store.save_now()
+            except Exception as ex:     # the next runtime sync tries again (the data stays 'changed')
+                logger.error(f"APRS-SMS: message counter not saved: {ex!r}")
+        threading.Thread(target=write, name='aprs_msgno_save', daemon=True).start()
 
     def _add_to_spooler(self, pack):
         with self._spool_lock:

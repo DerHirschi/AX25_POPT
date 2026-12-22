@@ -176,6 +176,9 @@ class CfgStore:
             from cfg.default_config import getNew_aprs_runtime
             from cfg.runtime_store import RuntimeFile
             self._runtime = RuntimeFile('aprs', 'aprs_runtime_test_never_saved.popt', getNew_aprs_runtime)
+            # never written: a synchronous save (e.g. the message counter) only takes a snapshot here
+            self.runtime_saves = []
+            self._runtime.save_now = lambda: self.runtime_saves.append(self._runtime._produce()) or True
             with self._runtime.locked() as data:
                 data['aprs_node_tab'] = self.node_tab
                 data['aprs_IGate_tab'] = self.igate_tab
