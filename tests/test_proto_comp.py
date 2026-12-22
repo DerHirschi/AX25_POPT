@@ -456,7 +456,6 @@ class TestControlLineInsideText(unittest.TestCase):
                      b'Text davor\r#HUF:ON#\r'),
     }
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (COMP-T1): a control line inside a text frame switches on
     def test_never_switches_on(self):
         for fam, frames in self.CASES.items():
             for allow in (True, False):
