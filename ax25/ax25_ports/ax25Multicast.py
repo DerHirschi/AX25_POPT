@@ -843,6 +843,25 @@ class ax25Multicast:
         ret += '\r'
         return ret
 
+    def is_own_connection(self, member_call: str, port_id, axip_add) -> bool:
+        """ Is a CLI connection really from this station? Only over the MCast port and from the IP the station is
+            heard from (bug hunt 22.12.): over L4, telnet, radio or another port anyone can use any call, and
+            SETAXIP showed the member's IP, fixed it, CH moved the member. Host names are resolved outside the lock. """
+        mcast_port_id = getattr(self._mcast_port, 'port_id', None)
+        if port_id is None or mcast_port_id is None or port_id != mcast_port_id:
+            return False
+        heard = tuple(axip_add or ())
+        if not heard or not heard[0]:
+            return False
+        with self._lock:
+            stored = tuple(self._get_member_ip(str(member_call)))
+        if not stored or not stored[0]:
+            return False
+        if stored[0] == heard[0]:
+            return True
+        ip = self._hosts.resolve(stored[0])
+        return bool(ip) and ip == heard[0]
+
     @_locked
     def get_member_ip(self, member_call: str):
         return tuple(self._get_member_ip(member_call))

@@ -99,6 +99,12 @@ Code: `cli/cli_frontends/cliMCAST.py` (`MCastCLI`), `ax25/ax25_ports/ax25Multica
 | `SETAXIP` | 5 | `SETAXIP` | show the own stored address | `_cmd_mcast_set_member_axip` |
 | | | `SETAXIP <host\|ip> <port>` | set the own address as fixed, also DynDNS names (section 3.3) | same → `UserDB.set_AXIP`, `set_member_ip(fixed=True)` |
 
+`CH`, `CHINFO` and `SETAXIP` act on the station of the connection, so they work only when the connection comes over
+the MCast port from the IP the station is heard from (a stored host name is resolved; `ax25Multicast.is_own_connection`).
+Over L4, telnet, radio or another port the call proves nothing; the answer is then
+`Only over the MCast AXIP port from your own address.` (bug hunt 22.12.: before, `SETAXIP` showed any member's IP to
+whoever connected with its call, could fix it, and `CH` moved the member).
+
 `CH` replaces the terminal command `CH` in this CLI (own help page `mcast_ch`). The other commands of the standard CLI
 remain available, according to the rights list of the CLI type MCAST.
 
