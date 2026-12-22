@@ -21,9 +21,9 @@ class FakeAIS:
                copies=[{'path': ['MD2DIG*', 'qAR', 'MD3IG'], 'via': 'MD3IG', 'port_id': 'I-NET'}]),
             _m('MD9OWN', 'MD1AAA', 'antwort', 1010, port_id='1', path=['WIDE1-1'], msgNo='4',
                ack_state='timeout', tries=6)],
-            'bulletin': [{'from': 'MD2WXC', 'bln_id': '1', 'message_text': 'Sturm', 'rx_time': datetime.now(),
+            'bulletin': [{'from': 'MD2WXC', 'bln_id': 'BLN1', 'message_text': 'Sturm', 'rx_time': datetime.now(),
                           'port_id': '1'},
-                         {'from': 'MD4WX', 'bln_id': '3WX', 'message_text': 'Glätte', 'rx_time': datetime.now(),
+                         {'from': 'MD4WX', 'bln_id': 'BLN3WX', 'message_text': 'Glätte', 'rx_time': datetime.now(),
                           'port_id': '1'}]}
         self.resent = []
 
@@ -96,6 +96,9 @@ class TestMessageWindow(unittest.TestCase):
         self.assertIsNone(win._map)                                  # no tiles before the map is switched on
         self.assertEqual(len(win._out_tree.get_children()), 1)
         self.assertEqual(len(win._bln_tree.get_children()), 2)
+        rows = [win._bln_tree.item(i, 'values')[:3] for i in win._bln_tree.get_children()]
+        self.assertEqual(sorted(rows), [('MD2WXC', '1', ''), ('MD4WX', '3', 'WX')])     # not 'B' / 'LN3WX'
+        self.assertEqual(list(win._group_box.cget('values')), ['', 'WX'])
         win._group_var.set('WX')
         win._fill_bulletins()
         self.assertEqual(len(win._bln_tree.get_children()), 1)

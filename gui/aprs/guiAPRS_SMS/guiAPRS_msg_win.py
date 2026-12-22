@@ -19,7 +19,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_msg_store import can_resend, msg_default_path, msg_status, retry_params
+from ax25aprs.aprs_msg_store import bulletin_parts, can_resend, msg_default_path, msg_status, retry_params
 from ax25aprs.aprs_msg_view import bubble_routes, conversations, thread
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
@@ -77,6 +77,7 @@ class APRSMessageWindow(tk.Toplevel):
         if hasattr(ph, 'api'):
             ph.api.set_aprsMailAlarm_PH(False)
         self._aprs_ais = root_win.get_AIS_mainGUI()
+        self._mark_bulletins_read()
         self.new_msg_win = None
         self._own_calls = list(POPT_CFG.get_stat_CFG_keys())
         self._conv_key = None           # (own, peer) shown in the thread
@@ -368,8 +369,18 @@ class APRSMessageWindow(tk.Toplevel):
         if self._refresh_job is None:
             self._refresh_job = self.after_idle(self._refresh)
 
+    def _mark_bulletins_read(self):
+        """ E6: the open window shows the board - its lines are read, the re-sound stops """
+        fnc = getattr(self._aprs_ais, 'bulletins_mark_read', None)
+        if callable(fnc):
+            try:
+                fnc()
+            except Exception as ex:     # core gone (closing)
+                logger.debug(f'APRS messages: bulletins not marked read: {ex!r}')
+
     def _refresh(self):
         self._refresh_job = None
+        self._mark_bulletins_read()
         pool = self._pool()
         self._fill_conversations(pool['message'])
         self._fill_thread(pool['message'])
@@ -513,19 +524,18 @@ class APRSMessageWindow(tk.Toplevel):
     def _fill_bulletins(self, bulletins=None):
         if bulletins is None:
             bulletins = self._pool()['bulletin']
-        groups = sorted({str(b.get('bln_id', '') or '')[1:] for b in bulletins
-                         if len(str(b.get('bln_id', '') or '')) > 1})
+        groups = sorted({bulletin_parts(b.get('bln_id'))[1] for b in bulletins} - {''})
         self._group_box.configure(values=[''] + groups)
         group = self._group_var.get()
         tree = self._bln_tree
         tree.delete(*tree.get_children())
         for b in sorted(bulletins, key=lambda x: (str(x.get('from', '')), str(x.get('bln_id', '')))):
-            bid = str(b.get('bln_id', '') or '')
-            if group and bid[1:] != group:
+            bid, bgroup = bulletin_parts(b.get('bln_id'))       # 'BLN3WX' -> '3', 'WX'
+            if group and bgroup != group:
                 continue
             rx = b.get('last_rx') or b.get('rx_time')
             last = rx.strftime('%d.%m. %H:%M') if hasattr(rx, 'strftime') else ''
-            tree.insert('', 'end', values=(b.get('from', ''), bid[:1], bid[1:], b.get('message_text', ''), last,
+            tree.insert('', 'end', values=(b.get('from', ''), bid, bgroup, b.get('message_text', ''), last,
                                            b.get('port_id', '')))
 
     def update_spooler_tree(self):

@@ -8,6 +8,8 @@ APRS messages and bulletins: store helpers (PRIO 32 M1, BESTAND_APRS_MSG §2.3).
 - message numbers in the text (E3/E4): 'text{12', 'text{12}', and the APRS 1.1 reply-ack
   'text{12}AB' (AB acknowledges our message AB)
 - sending (M2, user decisions Q2/Q3): retry schema of the spooler, default path per port
+- bulletin alarm and groups (R42 §5.1 E6/E7, spec ch. 14 'Alerts'): a new or replaced line of a wanted group
+  is unread and alarms, re-sounded until it is read; groups filter display and alarm, everything is stored
 """
 import re
 from datetime import datetime, timedelta
@@ -17,6 +19,10 @@ BULLETIN_FORMATS = ('bulletin', 'announcement', 'group-bulletin')
 MSG_KEEP_DAYS_DEFAULT = 90
 MSG_MAX_DEFAULT = 5000
 BLN_KEEP_DAYS_DEFAULT = 7
+BLN_ALARM_DEFAULT = True
+BLN_ALARM_IS_DEFAULT = False      # lines heard over APRS-IS alarm only if switched on (a wide filter floods)
+BLN_REALARM_MIN_DEFAULT = 5         # re-sound an unread line every n minutes, 0 = once
+BLN_GROUP_MAX = 5                   # spec: group name up to 5 characters
 
 # Q2: first retry after 30 s, doubling up to 480 s (30, 60, 120, 240, 480), at most 6 tries, then given up
 RETRY_FIRST_DEFAULT = 30
@@ -191,6 +197,58 @@ def bulletin_id(pack: dict) -> str:
 
 def bulletin_key(pack: dict):
     return str(pack.get('from', '')).upper(), bulletin_id(pack)
+
+
+def bulletin_parts(bln_id) -> tuple:
+    """ 'BLN3WX' -> ('3', 'WX'); 'BLNA' -> ('A', ''); a stored id without 'BLN' is taken as it is """
+    text = str(bln_id or '').upper()
+    if text.startswith('BLN'):
+        text = text[3:]
+    return text[:1], text[1:].strip()
+
+
+def bulletin_group(pack: dict) -> str:
+    return bulletin_parts(pack.get('bln_id') or bulletin_id(pack))[1]
+
+
+def bln_groups(aprs_cfg=None) -> frozenset:
+    """ E7: wanted group names (upper case, at most 5 characters); empty = all """
+    if aprs_cfg is None:
+        from cfg.popt_config import POPT_CFG
+        aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
+    try:
+        raw = aprs_cfg.get('aprs_bln_groups', ()) or ()
+    except AttributeError:
+        return frozenset()
+    if isinstance(raw, str):
+        raw = raw.replace(',', ' ').split()
+    out = set()
+    for name in raw if isinstance(raw, (list, tuple, set, frozenset)) else ():
+        name = str(name).strip().upper()
+        if name and len(name) <= BLN_GROUP_MAX and name.isalnum():
+            out.add(name)
+    return frozenset(out)
+
+
+def bulletin_wanted(pack: dict, groups) -> bool:
+    """ general bulletins and announcements always; group bulletins if groups is empty or names them """
+    group = bulletin_group(pack)
+    return not group or not groups or group in groups
+
+
+def bln_alarm_params(aprs_cfg=None) -> tuple:
+    """ E6: (alarm on, re-sound interval in s; 0 = once, alarm for lines heard over APRS-IS) """
+    if aprs_cfg is None:
+        from cfg.popt_config import POPT_CFG
+        aprs_cfg = POPT_CFG.get_CFG_aprs_ais()
+    try:
+        on = aprs_cfg.get('aprs_bln_alarm', BLN_ALARM_DEFAULT)
+    except AttributeError:
+        return BLN_ALARM_DEFAULT, BLN_REALARM_MIN_DEFAULT * 60, BLN_ALARM_IS_DEFAULT
+    on_is = aprs_cfg.get('aprs_bln_alarm_is', BLN_ALARM_IS_DEFAULT)
+    return (on if isinstance(on, bool) else BLN_ALARM_DEFAULT,
+            _cfg_int(aprs_cfg, 'aprs_bln_realarm_min', BLN_REALARM_MIN_DEFAULT) * 60,
+            on_is if isinstance(on_is, bool) else BLN_ALARM_IS_DEFAULT)
 
 
 def upsert_bulletin(bulletins: list, pack: dict, now: datetime = None):

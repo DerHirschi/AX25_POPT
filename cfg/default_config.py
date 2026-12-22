@@ -456,6 +456,12 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_keep_days': 90,
         'aprs_msg_max': 5000,
         'aprs_bln_keep_days': 7,
+        # bulletin board (R42 §5.1): alarm for new/replaced lines, re-sounded every n min until read (0 = once);
+        # lines heard over APRS-IS alarm only with aprs_bln_alarm_is; groups shown/alarmed (empty = all)
+        'aprs_bln_alarm': True,
+        'aprs_bln_realarm_min': 5,
+        'aprs_bln_alarm_is': False,
+        'aprs_bln_groups': [],
         # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
         # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
         'aprs_msg_retry_first': 30,

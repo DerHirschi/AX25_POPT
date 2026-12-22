@@ -1,6 +1,13 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS-Bulletins: Eine neue oder geänderte Zeile im Bulletin-Brett löst den APRS-Nachrichten-Alarm aus und
+  meldet sich alle 5 Minuten wieder, bis das Nachrichtenfenster geöffnet wird (wie es die APRS-Spec empfiehlt).
+  Die reine Wiederholung derselben Zeile alarmiert nicht, eigene Bulletins nie, Zeilen aus APRS-IS nur, wenn
+  aprs_bln_alarm_is eingeschaltet ist. Neue Einstellungen im Abschnitt aprs_ais: aprs_bln_alarm,
+  aprs_bln_realarm_min (0 = nur einmal), aprs_bln_alarm_is und aprs_bln_groups (Gruppen, die angezeigt
+  und gemeldet werden; leer = alle; gespeichert wird immer alles). Behoben: Das Bulletin-Brett zeigte ID und
+  Gruppe falsch an („B“ / „LN3WX“ statt „3“ / „WX“).
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
