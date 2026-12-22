@@ -903,7 +903,9 @@ class BBS:
         regio = str(self._pms_cfg.get('regio', '') or '')
         try:
             rows = list(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + list(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
-        except Exception:
+        except Exception as ex:
+            # N2: the beacon goes out with N=0 rather than not at all, but say why
+            log_throttled(BBS_LOG, logging.WARNING, 'mb_values', self._logTag + f'MAIL beacon values: {ex!r}')
             rows = []
         count, newest = len(rows), 0
         for row in rows:                    # $L (E8): number of the newest message, first column MSGID
@@ -955,6 +957,7 @@ class BBS:
     MB_RX_GROUP_S = 30
     MB_RX_GROUP_MAX_S = 120
     MB_RX_MAX_Q = 50
+    MB_RX_MAX_Q_PER_SENDER = 5      # S2 (SECURITY>BBS-25): one sender cannot fill the queue
     MB_RX_MAX_GROUPS = 20
 
     def on_ui_frame(self, port_id: int, frame_conf: dict) -> bool:
@@ -979,6 +982,9 @@ class BBS:
                 q = self._mb_rx_q = []
             if len(q) >= self.MB_RX_MAX_Q:
                 return False
+            base = mail_beacon.base_call(item[2])
+            if sum(1 for i in q if mail_beacon.base_call(i[2]) == base) >= self.MB_RX_MAX_Q_PER_SENDER:
+                return False
             q.append(item)
         return True
 
@@ -996,26 +1002,32 @@ class BBS:
             if groups is None:
                 groups = self._mb_rx_groups = {}
             for rx_time, port_id, sender, data in q:
-                grp = groups.get((port_id, sender))
+                # S2: one group per base call, so SSID variants of one (faked) call take one slot; the first
+                # SSID owns the group, frames of another SSID are dropped while it is open
+                key = (port_id, mail_beacon.base_call(sender))
+                grp = groups.get(key)
                 if grp is None:
                     if len(groups) >= self.MB_RX_MAX_GROUPS:
                         continue        # M6: bounded, also with mail_beacon_rx_known_only off
-                    grp = groups[(port_id, sender)] = [rx_time, b'', rx_time, set()]
+                    grp = groups[key] = [rx_time, b'', rx_time, set(), sender]
+                elif grp[4] != sender:
+                    continue
                 grp[0] = rx_time
                 if data in grp[3]:
                     continue            # M4: the same frame again (digipeated copy, second path), taken once
                 grp[3].add(data)
                 grp[1] = (grp[1] + data)[-2048:]
             self._mb_rx_q = []
-            ready = [(key, grp[1]) for key, grp in groups.items()
+            ready = [(key, grp[4], grp[1]) for key, grp in groups.items()
                      if now - grp[0] >= self.MB_RX_GROUP_S or now - grp[2] >= self.MB_RX_GROUP_MAX_S]
-            for key, _data in ready:
+            for key, _sender, _data in ready:
                 del groups[key]
-        for (port_id, sender), data in ready:
+        for (port_id, base), sender, data in ready:
             try:
                 self._on_mail_beacon(port_id, sender, data.decode('latin-1'), now)
             except Exception as ex:
-                logger.error(self._logTag + f'MAIL beacon of {sender}: {ex!r}', exc_info=True)
+                # S1: a faked beacon must not write a traceback every 30 s
+                log_throttled(logger, logging.ERROR, ('mb_rx', base), self._logTag + f'MAIL beacon of {sender}: {ex!r}')
         trigger = getattr(self, '_mb_trigger', None)
         if trigger is None:
             return

@@ -143,11 +143,43 @@ class TestSendTimerAndWatch(unittest.TestCase):
     def test_watch_once_until_gone(self):
         w = mb.BeaconWatch()
         own = ['MD3USR-2', 'MD4USR']
-        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR', 'MD9XYZ'], own), ['MD3USR'])
-        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR'], own), [])                 # once
-        self.assertEqual(w.on_beacon('MD2BBS', ['MD3USR'], own), ['MD3USR'])         # other BBS
-        self.assertEqual(w.on_beacon('MD1BBS', [], own), [])                         # gone
-        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR', 'MD4USR'], own), ['MD3USR', 'MD4USR'])
+        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR', 'MD9XYZ'], own, 0.0), ['MD3USR'])
+        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR'], own, 10.0), [])                 # once
+        self.assertEqual(w.on_beacon('MD2BBS', ['MD3USR'], own, 20.0), ['MD3USR'])         # other BBS
+        self.assertEqual(w.on_beacon('MD1BBS', [], own, 30.0), [])                         # gone
+        gap = mb.BeaconWatch.NOTE_GAP_S
+        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR', 'MD4USR'], own, gap), ['MD3USR', 'MD4USR'])
+
+    def test_watch_note_gap_n1(self):
+        """ N1: a faked empty list in between gives at most one note per (bbs, call) and hour """
+        w, own, gap = mb.BeaconWatch(), ['MD3USR'], mb.BeaconWatch.NOTE_GAP_S
+        notes = []
+        for n in range(120):                                # every 30 s for an hour: list, empty, list ...
+            notes += w.on_beacon('MD1BBS', ['MD3USR'] if n % 2 == 0 else [], own, n * 30.0)
+        self.assertEqual(notes, ['MD3USR'])
+        self.assertEqual(w.on_beacon('MD1BBS', [], own, gap + 10), [])
+        self.assertEqual(w.on_beacon('MD1BBS', ['MD3USR'], own, gap + 20), ['MD3USR'])
+
+    def test_watch_bounded_s3(self):
+        w, own = mb.BeaconWatch(), ['MD3USR']
+        for n in range(1000):                               # many senders, most without our call
+            w.on_beacon(f'MD{n % 10}B{n:03d}', ['MD9XYZ'], own, float(n))
+        self.assertEqual(w._listed, {})                     # nothing of ours: nothing kept
+        for n in range(mb.BeaconWatch.MAX_BBS + 50):
+            w.on_beacon(f'MD{n % 10}B{n:03d}', ['MD3USR'], own, 2000.0 + n)
+        self.assertEqual(len(w._listed), mb.BeaconWatch.MAX_BBS)
+        self.assertIn('MD9B249', w._listed)                 # the newest stay
+        self.assertNotIn('MD0B000', w._listed)
+        self.assertLessEqual(len(w._noted), mb.BeaconWatch.MAX_BBS + 50)
+        w.on_beacon('MD1XXX', ['MD3USR'], own, 2000.0 + 10 * mb.BeaconWatch.NOTE_GAP_S)
+        self.assertEqual(len(w._noted), 1)                  # old notes forgotten once there are many
+
+    def test_call_word_ascii_only_s1(self):
+        for word in ('MD2ABC-\xb2', 'MD\xb2ABC', 'MD2\xc4BC', 'MD2ABC-\u0661', 'MD2ABC-16', 'MD2ABC-', 'md2abc'):
+            with self.subTest(word=word):
+                self.assertEqual(mb._call_word(word), '')
+        self.assertEqual(mb.beacon_calls('Mail for MD2ABC-\xb2 MD3USR'), [])            # list ends at the bad word
+        self.assertEqual(mb.beacon_calls('Mail for MD3USR MD2ABC-15'), ['MD2ABC', 'MD3USR'])
 
     def test_has_call_list(self):
         self.assertTrue(mb.has_call_list('Messages for None'))
