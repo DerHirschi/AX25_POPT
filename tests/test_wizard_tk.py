@@ -257,6 +257,95 @@ class TestPortWizardWindow(unittest.TestCase):
         finally:
             sock.close()
 
+    def test_hunt_stale_probe_answer_cleared(self):
+        """ hunt 22.12.: an answer for old values is not left on screen when the value changes """
+        self.win._choice_set('kind', 'axip', rerender=True)
+        self.win._next()
+        self.win._vars['axip_port'].set('10098')
+        self.win.render()
+        lbl = self.win._probe_labels['axip']
+        # free or (shared host) busy: an answer shows
+        self.assertTrue(self._wait(lambda: str(lbl.cget('text'))[:1] in ('✔', '✖')))
+        self.win._vars['axip_port'].set('10099')        # the user types a new port
+        self.root.update()
+        self.assertNotIn('axip', self.run.probe_results)
+        self.assertEqual(str(lbl.cget('text')), '')
+
+    def test_hunt_slow_probe_dropped_does_not_stay_checking(self):
+        """ a probe still running when the value changes: its answer is dropped and the label cleared """
+        import threading
+        gate = threading.Event()
+        step = next(s for s in self.run.wizard.steps if s.id == 'modem')
+        probe = step.probes[0]
+        orig = probe.run
+        probe.run = lambda st: gate.wait(5) and orig(st)
+        self.addCleanup(gate.set)
+        self.win._choice_set('kind', 'modem', rerender=True)
+        self.win._next()                                  # starts the (blocked) probe
+        lbl = self.win._probe_labels['modem']
+        self.assertNotEqual(str(lbl.cget('text')), '')   # 'checking ...'
+        self.win._vars['modem_port'].set('10096')
+        gate.set()
+        self.assertTrue(self._wait(lambda: str(lbl.cget('text')) == ''))
+        self.assertNotIn('modem', self.run.probe_results)
+
+    def test_hunt_cancel_while_probe_runs(self):
+        """ cancel in the middle: the probe thread ends later, nothing is written, no Tk error """
+        import threading
+        gate = threading.Event()
+        written = []
+        self.run.wizard.apply = lambda st, ctx: written.append(st) or []
+        step = next(s for s in self.run.wizard.steps if s.id == 'modem')
+        orig = step.probes[0].run
+        step.probes[0].run = lambda st: gate.wait(5) and orig(st)
+        self.addCleanup(gate.set)
+        self.win._choice_set('kind', 'modem', rerender=True)
+        self.win._next()
+        with mock.patch('gui.wizard.tk_wizard.messagebox.askyesno', return_value=True):
+            self.win._ask_cancel()
+        gate.set()
+        self.root.update()
+        import time
+        time.sleep(0.3)
+        self.root.update()
+        self.assertTrue(self.run.cancelled)
+        self.assertFalse(self.run.finish())
+        self.assertEqual(written, [])
+
+    def test_hunt_probe_without_network(self):
+        """ no network: the modem probe answers with a warning at once and does not block 'next' """
+        import socket
+        with mock.patch('core.wizard.probes.socket.create_connection',
+                        side_effect=OSError(101, 'Network is unreachable')):
+            self.win._choice_set('kind', 'modem', rerender=True)
+            self.win._next()
+            self.assertTrue(self._wait(lambda: 'modem' in self.run.probe_results))
+        self.assertEqual(self.run.probe_results['modem'].text_key, 'wz_pr_tcp_error')
+        self.root.update()
+        self.assertTrue(str(self.win._probe_labels['modem'].cget('text')).startswith('⚠'))
+        self.win._next()
+        self.assertEqual(self.run.current_step().id, 'stations')
+        self.assertIsNotNone(socket)
+
+    def test_hunt_radio_tick_dropped_after_back_and_change(self):
+        """ hunt 22.12.: tick 'start now' in the preview, go back, change the port kind, forward again:
+        the tick is off and the preview box shows it off (here: the modem port changes) """
+        self.win._choice_set('kind', 'modem', rerender=True)
+        while not self.run.is_preview():
+            self.assertTrue(self.run.next(), self.run.errors)
+        self.win.render()
+        radio = self._all(self.win._body, ttk.Checkbutton)
+        radio[-1].invoke()
+        self.assertTrue(self.run.get('start_now'))
+        self.win._goto('modem')
+        self.win._vars['modem_port'].set('10095')
+        while not self.run.is_preview():
+            self.assertTrue(self.run.next(), self.run.errors)
+        self.win.render()
+        self.assertFalse(self.run.get('start_now'))
+        box = self._all(self.win._body, ttk.Checkbutton)[-1]
+        self.assertNotIn('selected', box.state())
+
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
 class TestBeaconWizardWindow(unittest.TestCase):

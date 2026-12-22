@@ -521,6 +521,7 @@ class WizardWindow:
             result['res'] = self.run.run_probe(probe)
 
         th = threading.Thread(target=work, name=f'wizard-probe-{probe.id}', daemon=True)
+        self._probe_threads[probe.id] = th     # the newest one: an older one finishing must not clear its label
         th.start()
         self._poll_probe(probe, th, result)
 
@@ -532,6 +533,8 @@ class WizardWindow:
             return
         if 'res' in result and self.run.probe_results.get(probe.id) is result['res']:
             self._show_probe(probe, result['res'])      # an answer for old values is not shown
+        elif self._probe_threads.get(probe.id) is th:
+            self._stale_probes()                        # ... and 'checking' does not stay forever
 
     def _show_probe(self, probe, res):
         lbl = self._probe_labels.get(probe.id)
@@ -545,6 +548,22 @@ class WizardWindow:
                 over.pack(side='left', padx=(4, 0))
             else:
                 over.pack_forget()
+
+    def _stale_probes(self):
+        """ A value changed: the run dropped all probe answers. Clear the answers still shown, they were
+        for the old values (hunt 22.12.: '✔ port 10093 free' stayed after typing 10094). """
+        for probe in self.run.current_step().probes:
+            if probe.id in self.run.probe_results:
+                continue
+            lbl = self._probe_labels.get(probe.id)
+            over = self._probe_labels.get(probe.id + '#over')
+            try:
+                if lbl is not None:
+                    lbl.configure(text='')
+                if over is not None:
+                    over.pack_forget()
+            except tk.TclError:
+                pass
 
     def _override(self, probe):
         """ 'Go on anyway': the failed probe no longer blocks (e.g. the port is freed later). """
@@ -741,6 +760,7 @@ class WizardWindow:
     # ------------------------------------------------------------ actions
     def _set(self, key, value):
         self.run.set(key, value)
+        self._stale_probes()
         lbl = self._err_labels.get(key)
         if lbl is not None:
             lbl.configure(text='')
@@ -748,6 +768,7 @@ class WizardWindow:
     def _choice_set(self, key, value, rerender=False):
         old_lang = self._cur_lang()
         self.run.set(key, value)
+        self._stale_probes()
         if key == 'theme' and self._theme_fnc is not None:
             try:
                 self._theme_fnc(value)

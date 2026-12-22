@@ -314,6 +314,9 @@ Neu:
 - Behoben: Assistenten mit Funk-Haken (Bake, I-Gate, Port starten, Forward-Connect …): Wer den Haken in der
   Übersicht setzte, dann zurückging und etwas änderte, hatte den Haken danach noch gesetzt. Er galt aber für die
   alten Werte. Jetzt nimmt jede Änderung alle Funk-Haken zurück, und man setzt sie in der Übersicht neu.
+- Behoben: Assistenten mit Prüfknopf (Port frei? Modem erreichbar?): Änderte man den Wert nach der Prüfung,
+  blieb das alte Ergebnis stehen (z. B. „✔ Port frei“ für die vorige Portnummer). Lief die Prüfung noch, blieb
+  „prüfe …“ stehen. Jetzt verschwindet die Anzeige bei jeder Änderung.
 - Behoben (Linux): Rechtsklick-Menüs schließen wieder, wenn man daneben klickt, ohne etwas zu wählen.
   Vorher blieben sie offen, bis ein Eintrag gewählt war. Unter Windows und macOS ändert sich nichts.
 - Behoben (Linux/Xfce): Die ausgeblendete Menüleiste erschien nach dem Einschalten (Rechtsklick > Menüleiste oder
