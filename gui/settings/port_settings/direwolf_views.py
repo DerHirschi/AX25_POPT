@@ -24,6 +24,7 @@ from cfg.logger_config import logger
 from core.ext_process import direwolf_conf as dwc
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.settings.port_settings import direwolf_model as dm
+from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings.common import show_state, text_colors
 
 REFRESH_MS = 1000
@@ -108,10 +109,9 @@ class DirewolfView:
         self._hint_frame = ttk.Frame(frame)
         self._hint_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(4, 0))
         row += 1
-        for key in ('dw_hint_save', 'dw_hint_manual', 'dw_hint_local'):
-            ttk.Label(frame, text=self._get(key), wraplength=460, justify='left'
-                      ).grid(row=row, column=0, columnspan=3, sticky='w', pady=(2, 0))
-            row += 1
+        # user 22.12. (settings without scroll bars): the three notes as one ⓘ tooltip (same string keys)
+        note = '\n\n'.join(self._get(key) for key in ('dw_hint_save', 'dw_hint_manual', 'dw_hint_local'))
+        info_icon(frame, note).grid(row=row, column=0, sticky='w', pady=(2, 0))
         return frame
 
     # ------------------------------------------------------------------ stage 2: generated conf

@@ -542,6 +542,8 @@ _DE_EN = {
     'sbsz_hint': ('Die Höhe der Leiste folgt der Schrift. Wirkt sofort.',
                   'The bar height follows the font. Takes effect at once.'),
     'sbsz_row': ('Statusleisten (pt / px):', 'Status bars (pt / px):'),
+    # settings without scroll bars (user 22.12.): inner tab of a Direwolf port (a name: same in every language)
+    'ptab_direwolf': ('Dire Wolf', 'Dire Wolf'),
     'sbsz_top_short': ('oben', 'upper'),
     'sbsz_bottom_short': ('unten', 'lower'),
     'sbsz_limit_tip': ('Schriftgröße, jetzt höchstens {} pt: größer nur bei mehr Bildschirmplatz. Ein größerer '

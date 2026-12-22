@@ -26,8 +26,8 @@ from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_mo
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
-from gui.gui_classes.guiCL_flow import FlowColumns, side_by_side, req_width
-from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+from gui.gui_classes.guiCL_flow import FlowColumns
+from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
@@ -124,14 +124,14 @@ class PortSetTab:
         self._build_header()
         self._error_label = ttk.Label(self.tab, anchor='w', justify='left', wraplength=960)
         self._error_label.grid(row=2, column=0, sticky='we', pady=(4, 0))
-        # R33 (user): the body fills the window and scrolls when it is higher (DIREWOLF, AGWPE, KISS)
-        self._scroll = ScrollFrame(self.tab)
-        self._scroll.grid(row=1, column=0, sticky='nsew')
-        self._scroll.inner.columnconfigure(0, weight=1)
-        self._scroll.inner.rowconfigure(0, weight=1)
-        self._columns = None            # (left, right) of the two-column body; None for telnet/mesh
+        # user 22.12. (settings without scroll bars): no scroll frame - the groups are on inner tabs that fit at
+        # 1280x720 (R33 had a ScrollFrame here for DIREWOLF, AGWPE, KISS)
+        self._host = ttk.Frame(self.tab)
+        self._host.grid(row=1, column=0, sticky='nsew')
+        self._host.columnconfigure(0, weight=1)
+        self._host.rowconfigure(0, weight=1)
         self._proto_flow = None         # expert groups that wrap (guiCL_flow)
-        self._scroll.on_width(self._reflow)
+        self._proto_page = None
         self._build_body()
         # P1b: the start values of a remote tab, collected once (collect() fills in defaults; comparing
         # against this keeps those out of the changes)
@@ -189,10 +189,10 @@ class PortSetTab:
             self._body.destroy()
         self._tnc2emu_view = None
         self._vars = {}
-        self._columns = None
         self._proto_flow = None
+        self._proto_page = None
         self._inner_nb = None
-        self._body = ttk.Frame(self._scroll.inner)
+        self._body = ttk.Frame(self._host)
         self._body.grid(row=0, column=0, sticky='nsew')
         groups = model.groups_of(self._form['choice'])
         if self._remote:
@@ -204,85 +204,74 @@ class PortSetTab:
         if 'telnet' in groups:
             self._build_telnet_body(self._body, groups)
             return
+
+        # user 22.12. (settings without scroll bars, approved sketch): one inner tab per group - connection, AX.25,
+        # EAX.25 / DAMA, stations, monitor, Direwolf; each fits at 1280x720 / 1536x810 without a scroll frame
+        self._body.columnconfigure(0, weight=1)
+        self._body.rowconfigure(0, weight=1)
+        self._inner_nb = ttk.Notebook(self._body)
+        self._inner_nb.grid(row=0, column=0, sticky='nsew')
+        self._inner_pages = {}
+
+        def page(key):
+            frame = ttk.Frame(self._inner_nb, padding=(4, 6))
+            frame.columnconfigure(0, weight=1)
+            self._inner_nb.add(frame, text=self._get(key))
+            self._inner_pages[key] = frame
+            return frame
+
         if 'mesh' in groups:
             from gui.settings.port_settings.mesh_views import MeshSettingsView
-            self._mesh_view = MeshSettingsView(self, self._body, groups)
+            self._mesh_view = MeshSettingsView(self, self._body, groups, page=page)
             return
-        # user rule 21.12. (the main frame does not scroll, 1280x720 / 1536x810): EAX.25 / DAMA with its expert
-        # groups gets a tab of its own (it was +439 px too high below connection and AX.25 at 1280x720)
-        host = self._body
-        proto_page = None
-        if protocol_model.shows(groups):
-            self._body.columnconfigure(0, weight=1)
-            self._body.rowconfigure(0, weight=1)
-            self._inner_nb = ttk.Notebook(self._body)
-            self._inner_nb.grid(row=0, column=0, sticky='nsew')
-            host = ttk.Frame(self._inner_nb, padding=(4, 6))
-            proto_page = ttk.Frame(self._inner_nb, padding=(4, 6))
-            proto_page.columnconfigure(0, weight=1)
-            self._inner_nb.add(host, text=self._get('port_inner_general'))
-            self._inner_nb.add(proto_page, text=self._get('t2e_grp_protocol'))
-        # user report (1536x810, expert values): no uniform columns - they made the right column 2/3 as wide
-        # as the left one, so the wide expert block pushed the whole page out to the right. _reflow() puts the
-        # right column below the left one and wraps the expert groups when the page is narrow.
-        host.columnconfigure(0, weight=3)
-        host.columnconfigure(1, weight=2)
-        left = ttk.Frame(host)
-        left.grid(row=0, column=0, sticky='nsew', padx=(0, 8))
-        right = ttk.Frame(host)
-        right.grid(row=0, column=1, sticky='nsew')
-        self._columns = (left, right)
-        self._last_width = 0
-        left.columnconfigure(0, weight=1)
-        right.columnconfigure(0, weight=1)
-        row = 0
-        if 'tnc2emu' in groups:
-            choices = tnc2emu_model.radio_port_choices(self._src.port_cfgs(),
-                                                       self.port_setting.get('parm_PortNr', -1),
-                                                       intern_label=self._get('t2e_radio_intern'))
-            on_terminal = self._open_tnc_terminal if not self._is_new else None
-            self._tnc2emu_view = Tnc2EmuView(left, self._form['tnc2emu'], self._get, choices, self.set_need_reinit,
-                                             on_terminal=on_terminal)
-            self._tnc2emu_view.frame.grid(row=row, column=0, sticky='we')
-            row += 1
-        if 'conn' in groups:
-            conn = self._build_conn(left, groups)
-            conn.grid(row=row, column=0, sticky='we', pady=(0, 6))
-            if self._remote:
-                _disable_all(conn)
-            row += 1
+        if 'tnc2emu' in groups or 'conn' in groups:
+            conn_page = page('pset_grp_conn')
+            row = 0
+            if 'tnc2emu' in groups:
+                choices = tnc2emu_model.radio_port_choices(self._src.port_cfgs(),
+                                                           self.port_setting.get('parm_PortNr', -1),
+                                                           intern_label=self._get('t2e_radio_intern'))
+                on_terminal = self._open_tnc_terminal if not self._is_new else None
+                self._tnc2emu_view = Tnc2EmuView(conn_page, self._form['tnc2emu'], self._get, choices,
+                                                 self.set_need_reinit, on_terminal=on_terminal,
+                                                 tnc_parent=page('t2e_grp_tnc'))
+                self._tnc2emu_view.frame.grid(row=row, column=0, sticky='nwe')
+                row += 1
+            if 'conn' in groups:
+                conn = self._build_conn(conn_page, groups)
+                conn.grid(row=row, column=0, sticky='nwe', pady=(0, 6))
+                if self._remote:
+                    _disable_all(conn)
         if 'ax25' in groups:
-            self._build_ax25(left).grid(row=row, column=0, sticky='we')
-        if proto_page is not None:
-            self._build_protocol(proto_page).grid(row=0, column=0, sticky='nwe')
-        if 'stations' in groups:
-            self._build_stations(right).grid(row=0, column=0, sticky='we', pady=(0, 8))
-        if 'colors' in groups:
-            self._build_colors(right).grid(row=1, column=0, sticky='we')
-            self._build_port_kind(right, row=2)
+            self._build_ax25(page('pset_grp_ax25')).grid(row=0, column=0, sticky='nw')
+        if protocol_model.shows(groups):
+            self._proto_page = page('t2e_grp_protocol')
+            self._build_protocol(self._proto_page).grid(row=0, column=0, sticky='nwe')
+            self._proto_page.bind('<Configure>', lambda e: self._reflow(e.width), add='+')
+        if 'stations' in groups or 'colors' in groups:
+            st_page = page('pset_grp_stations') if 'stations' in groups else None
+            if st_page is not None:
+                self._build_stations(st_page).grid(row=0, column=0, sticky='nw', pady=(0, 8))
+            if 'colors' in groups:
+                self._build_colors(page('mon_color')).grid(row=0, column=0, sticky='nw')
+            if st_page is not None and 'colors' in groups:
+                self._build_port_kind(st_page, row=1)
         if 'direwolf' in groups:
             from gui.settings.port_settings.direwolf_views import DirewolfView
-            self._dw_view = DirewolfView(self, left, right, row + 1, self._form['direwolf'])
-        if self._scroll._width_seen:
-            self.tab.after_idle(self._reflow, self._scroll._width_seen)
+            # program on one inner tab, state and log on the next (both together were ~85 px too high)
+            prog = page('ptab_direwolf')
+            status = page('dw_grp_status')
+            status.rowconfigure(2, weight=1)
+            self._dw_view = DirewolfView(self, prog, status, 0, self._form['direwolf'])
 
     def _reflow(self, width: int):
-        """ Lay the body out for the visible width: expert groups in as many columns as fit, the right column
-        (stations, colours) beside the left one while both fit, below it otherwise (guiCL_flow). """
-        if self._columns is None or not width:
+        """ the expert groups of EAX.25 / DAMA in as many columns as the inner tab is wide (guiCL_flow) """
+        flow = self._proto_flow
+        if flow is None or not width or width <= 1:
             return
-        left, right = self._columns
         try:
-            if not left.winfo_exists():
-                return
-            avail = width - 4
-            if self._inner_nb is not None:
-                avail -= 12                 # notebook border and page padding
-            beside = avail - req_width(right) - 8
-            flow = self._proto_flow
-            if flow is not None:            # own tab: the expert groups have the whole width
-                flow.reflow(avail - _PROTO_PAD)
-            side_by_side(left, right, req_width(left) <= beside)
+            if flow.frame.winfo_exists():
+                flow.reflow(width - 8 - _PROTO_PAD)
         except tk.TclError:
             pass        # tab rebuilt or closed meanwhile
 
@@ -508,8 +497,8 @@ class PortSetTab:
     # ------------------------------------------------------------------ AX.25 parameters
     def _build_ax25(self, parent):
         frame = ttk.LabelFrame(parent, text=self._get('pset_grp_ax25'), padding=(10, 4))
-        ttk.Label(frame, text=self._get('port_cfg_std_parm'), wraplength=540, justify='left'
-                  ).grid(row=0, column=0, columnspan=8, sticky='w', pady=(0, 4))
+        # user 22.12.: the long help texts as ⓘ tooltips (same string keys)
+        info_icon(frame, self._get('port_cfg_std_parm')).grid(row=1, column=5, sticky='w', padx=(4, 0))
 
         def label(key, row, col):
             ttk.Label(frame, text=self._label(key)).grid(row=row, column=col, sticky='w')
@@ -528,8 +517,7 @@ class PortSetTab:
         baud = entry('baud', 1, 3, 9)
         if not baud_editable:
             baud.configure(state='disabled')
-        ttk.Label(frame, text=self._get('port_cfg_psd_txd'), wraplength=540, justify='left'
-                  ).grid(row=2, column=0, columnspan=8, sticky='w', pady=(0, 4))
+        info_icon(frame, self._get('port_cfg_psd_txd')).grid(row=1, column=4, sticky='w')
         label('pset_t2', 3, 0)
         self._t2_entry = entry('t2', 3, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
@@ -625,8 +613,9 @@ class PortSetTab:
             self._proto_expert.grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
         else:
             self._proto_expert.grid_remove()
-        if self._scroll._width_seen and self._columns is not None:
-            self.tab.after_idle(self._reflow, self._scroll._width_seen)
+        page = self._proto_page
+        if page is not None and page.winfo_width() > 1:
+            self.tab.after_idle(self._reflow, page.winfo_width())
 
     def _protocol_state(self):
         """ EAX is off on a DAMA master port, the master is off with a slave mode: say so under the switch """

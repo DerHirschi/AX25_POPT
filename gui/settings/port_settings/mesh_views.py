@@ -15,13 +15,29 @@ STATUS_MS = 2000
 
 
 class MeshSettingsView:
-    def __init__(self, tab, body, groups):
+    def __init__(self, tab, body, groups, page=None):
+        """ page(key) -> frame of a new inner tab (user 22.12., settings without scroll bars): the groups go on
+        inner tabs - connection and device, mesh, stations and bridge, monitor; without page the two columns """
         self._tab = tab
         self._get = tab._get
         self._form = tab._form['mesh']
         self._vars = {}
         self._hidden = mesh_model.MESHCORE_HIDDEN if tab._kind() == mesh_model.KIND_MESHCORE else ()
         self._after = None
+        if page is not None:
+            conn = page('pset_grp_conn')
+            tab._build_conn(conn, groups).grid(row=0, column=0, sticky='nwe', pady=(0, 6))
+            self._build_device(conn).grid(row=1, column=0, sticky='nwe')
+            mesh = page('mesh_grp_mesh')
+            self._build_mesh(mesh).grid(row=0, column=0, sticky='nwe', pady=(0, 6))
+            self._build_info(mesh).grid(row=1, column=0, sticky='nwe')
+            if 'stations' in groups:
+                tab._build_stations(page('pset_grp_stations')).grid(row=0, column=0, sticky='nw')
+            self._build_bridge(page('mesh_grp_bridge')).grid(row=0, column=0, sticky='nwe')
+            if 'colors' in groups:
+                tab._build_colors(page('mon_color')).grid(row=0, column=0, sticky='nw')
+            self._update_status()
+            return
         body.columnconfigure(0, weight=3, uniform='col')
         body.columnconfigure(1, weight=2, uniform='col')
         left = ttk.Frame(body)
