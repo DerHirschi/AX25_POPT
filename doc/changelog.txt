@@ -11,6 +11,7 @@ Neu:
   ignoriert PoPT und leert sie beim Start einmal (WARNING im Log und Hinweis im PoPT-Fenster). Vorher hielt ein
   alter Proxy- oder Hostnamen-Wert das System-Web ganz an. Ein Hinweis nennt, wo der Login eingerichtet wird
   (User-DB › Remote Rechte › System-Web).
+- Security > Lage: the lists 'latest changes' and 'recent events' keep three rows at 1280x720 with 10 % wider fonts also in the themes clam, alt and classic (watch strip 88 px, to-do list 4 rows; GUI-2>SECURITY-16)
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
