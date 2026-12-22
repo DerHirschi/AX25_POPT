@@ -846,8 +846,17 @@ class ConverseHost:
         # TNN: not passed on
 
     def _h_dest(self, link, a):
+        # real TNN traffic sends 'DEST  28 rev' with an empty name; TNN's getarg skips the blank and takes
+        # the RTT as the name. Here: an empty name drops the line, and a name must be a host name
+        # (host_ok, as for LINK) - else phantom destinations (TESTWACHE>CONVERSE-2)
+        if a.blank_first():
+            self.stats['dropped'] += 1
+            return
         name = hp.cut_name(a.cs().lower())
         if not name:
+            return
+        if not hp.host_ok(name):
+            self.stats['dropped'] += 1
             return
         rtt = a.num()
         rev = hp.clean(a.lc(), 8)
