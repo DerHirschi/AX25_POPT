@@ -431,8 +431,6 @@ class _Base(unittest.TestCase):
 
 # long run seeds pinned by a finding (r41 204fffb3), tested in their own expectedFailure test
 BBS_F1_SEEDS = (4, 5, 11)       # FBB forward through the digi, 5 + 3 mails
-FT_F3_RUNS = (('digi', 'zeitplan', 6), ('digi', 'zeitplan', 7), ('digi', 'zeitplan', 10),
-              ('versteckt', 'poisson', 9))      # DIDADIT, 6000 byte
 
 
 class TestTextQso(_Base):
@@ -466,18 +464,9 @@ class TestFileTransfer(_Base):
                 self.assertRun(run_ft('Yapp', 'digi', 'zeitplan', seed, n=6000))
 
     def test_didadit_file_arrives_unchanged(self):
-        for v in self.each(known=FT_F3_RUNS if LANG else ()):
+        for v in self.each():
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_ft('DIDADIT', *v, n=6000 if LANG else 2500))
-
-    @unittest.skipUnless(LANG, 'long run only (POPT_FUNK_LANG=1)')
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F3): the DIDADIT receiver ends in RECV on its timeout (120 s)
-    # while the sender is still on the link (RR P every 9 s, I repeated: seed 6 digi, r41 204fffb3); YAPP holds Tc
-    # in this case since FT-F2, DIDADIT does not
-    def test_didadit_receiver_waits_while_the_link_works(self):
-        for v in FT_F3_RUNS:
-            with self.subTest(' '.join(map(str, v))):
-                self.assertRun(run_ft('DIDADIT', *v, n=6000))
 
     def test_didadit_block_longer_than_the_timeout(self):
         """ FT-F1 as small as it gets: no loss, no foreign traffic, only the answer delay of the profile. A block

@@ -455,8 +455,6 @@ class TestL4OnAir(_Base):
         for proto in ('AutoBin', 'Yapp'):
             for kw in (ON_AIR if proto == 'AutoBin' else ON_AIR_FAST):
                 for seed in SEEDS:
-                    if proto == 'AutoBin' and kw is POISSON and seed == 1:
-                        continue        # pinned in TestL4BusyChannel (NR-F3)
                     with self.subTest(_desc(kw), proto=proto, seed=seed):
                         self.assertRun(run_ft(proto, kw, seed))
 
@@ -466,15 +464,6 @@ class TestL4OnAir(_Base):
                 with self.subTest(_desc(kw), seed=seed):
                     self.assertRun(run_fwd(kw, seed))
 
-
-
-@unittest.skipUnless(LANG, 'busy channel over L4 only in the long run (POPT_FUNK_LANG=1)')
-class TestL4BusyChannel(_Base):
-    @unittest.expectedFailure   # TESTWACHE 22.12. (NR-F3, rating DEV-NetRom open): Poisson foreign traffic, 46 L2
-    # losses (37 collisions, 9 half duplex) in 195 s; 20 L4 repetitions, A's circuit ends 'failure' at 251 s, the
-    # file stays empty. Green on nrf1 3f5f7f0d + r41b 4229b105, red on r41 204fffb3
-    def test_autobin_on_a_busy_channel(self):
-        self.assertRun(run_ft('AutoBin', POISSON, 1))
 
 
 @unittest.skipUnless(LANG, 'slow peer over L4 only in the long run (POPT_FUNK_LANG=1)')

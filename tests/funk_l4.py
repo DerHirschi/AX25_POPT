@@ -199,7 +199,10 @@ class FunkL4:
 
     # -- set up
     def up(self, max_s=900.0):
-        """ L2 link A-B, both ends handed to their engine as interlink; until A knows B as a node """
+        """ L2 link A-B, both ends handed to their engine as interlink; until A knows B as a node and B has a route
+            back to A. Only A -> B was waited for before: with the L2 jitter (R42) A's NODES reached B later, B knew A
+            without a route and dropped the CONACK / the CONREQ (as TNN); A repeated only after T1 / T3 (DEV-NetRom,
+            NETROM>TESTWACHE-7/8) """
         sim = self.sim
         if not sim.connect(max_s):
             return False
@@ -209,9 +212,10 @@ class FunkL4:
             eng = self.engines[st.call]
             c.set_l3_link(eng) if hasattr(c, 'set_l3_link') else setattr(c, 'l3_link', eng)
             eng.on_l3_link_up(c)
-        ea = self.engines[CALL_A]
+        ea, eb = self.engines[CALL_A], self.engines[CALL_B]
         return self.run_until(lambda: ea.db.find_node(CALL_B) is not None
-                              and ea.db.find_best(CALL_B)[1] is not None, max_s)
+                              and ea.db.find_best(CALL_B)[1] is not None
+                              and eb.db.find_best(CALL_A)[1] is not None, max_s)
 
     def connect(self, max_s=900.0):
         """ A's operator opens an L4 circuit to node B: (A's session, B's session) or (None, None) """
