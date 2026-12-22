@@ -66,6 +66,10 @@ class ConverseConsole:
         return name in self.admins
 
     def _fixed_op(self, user, channel: int) -> bool:
+        """ fixed channel operator: like the admin list only with a proven call (may_admin) or the node
+        sysop - a claimed call over a bridge, AXIP or Telnet gets no +o (SECURITY R42 diff check, MUSS 1) """
+        if not (getattr(user, 'may_admin', False) is True or getattr(user, 'node_sysop', False) is True):
+            return False
         return (user.name, channel) in self.chanops
 
     ##########################################################

@@ -72,12 +72,26 @@ class TestRoles(_Two):
         self.b.set_roles(admins=['md2bbb'])
         self.assertFalse(self.a._is_admin('md2bbb'))
 
+    def test_fixed_channel_operator_needs_a_proven_call(self):
+        """ SECURITY R42 diff check MUSS 1: the call of a fixed chanop only claimed (bridge, AXIP, telnet
+        guest) gives no +o and no OPER to the host links """
+        self.a.set_roles(chanops=[('MD1CCC', 5)])
+        first = User(self.a, 'MD1DDD', channel=5)
+        self.net.pump()
+        self.net.wire.clear()
+        c = User(self.a, 'MD1CCC', channel=5)              # may_admin False: claimed only
+        self.net.pump()
+        self.assertFalse(self.a.find_login('md1ccc').channels[5])
+        self.assertNotIn('OPER conversd 5 md1ccc', self.wire_from('md1nod'))
+        for u in (first, c):
+            u.out()
+
     def test_fixed_channel_operator(self):
         self.a.set_roles(chanops=[('MD1CCC', 5)])
         first = User(self.a, 'MD1DDD', channel=5)          # first on 5: op anyway
         self.net.pump()
         self.net.wire.clear()
-        c = User(self.a, 'MD1CCC', channel=5)
+        c = Proven(self.a, 'MD1CCC', channel=5)
         self.net.pump()
         self.assertTrue(self.a.find_login('md1ccc').channels[5])
         self.assertIn('OPER conversd 5 md1ccc', self.wire_from('md1nod'))

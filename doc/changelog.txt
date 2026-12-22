@@ -2433,7 +2433,7 @@ Neu:
   Statistik und Mitschnitt. Neu sind Converse-Admins (Sysop-Rechte im Converse, nur dieser Host; allein per
   Rufzeichen nur über einen AX.25-Funkport, auch NET/ROM über einen Nachbarn dort; über AXIP, Telnet, den
   TNC-Emulator und andere Wege nur mit SYS-Login; für Web- und Bridge-Nutzer nie; Schalter
-  „Admins nur mit SYS-Login“, ab Werk aus) und feste Kanal-Operatoren. Beide ändert nur der Sysop, sie gehen nie
+  „Admins nur mit SYS-Login“, ab Werk aus) und feste Kanal-Operatoren (nach denselben Regeln wie die Admins). Beide ändert nur der Sysop, sie gehen nie
   an andere Hosts und kommen nicht mit einem Import. Unter „Schutz“ lassen sich
   Ratenlimits, Textfilter und Sperren einstellen (bisher nur per Import bzw. /ban). Was an andere Hosts geht,
   zeigt das Fenster einmal vor dem Senden. Im Mitschnitt sind Texte der Nutzer immer ausgeblendet, auch beim
