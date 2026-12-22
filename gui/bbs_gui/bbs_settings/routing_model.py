@@ -37,9 +37,8 @@ BL_LISTS = ('bl_dist_out', 'bl_dist_not_out', 'bl_top_out', 'bl_top_not_out')
 LIST_FIELDS = PN_LISTS + BL_LISTS
 BOOL_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')
 TEXT_FIELDS = ('fwd_bl_group',)
-# Block A: not in FIELDS until DEV-Config has the factory values (FIELDS must be partner keys, test_bbs_routing_model)
 WINDOW_FIELDS = fwd_window.KEYS
-FIELDS = LIST_FIELDS + BOOL_FIELDS + TEXT_FIELDS
+FIELDS = LIST_FIELDS + BOOL_FIELDS + TEXT_FIELDS + WINDOW_FIELDS
 _BOOL_DEFAULT = {'pn_fwd': True, 'bl_fwd': True, 'pn_prio': True, 'pn_fwd_auto_path': False, 'fwd_balance_pn': False}
 LIST_HINT = {f: ('bbs_hint_route_block' if '_not_' in f else 'bbs_hint_route_all') for f in LIST_FIELDS}
 
