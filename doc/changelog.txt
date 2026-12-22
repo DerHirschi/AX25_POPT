@@ -97,6 +97,8 @@ Neu:
   Aufgabe sofort aus (erst nach einer Rückfrage, weil das sendet), SCHED S setzt sie aus, SCHED R setzt sie
   fort. Lesen braucht das Recht sched_view, Auslösen und Aussetzen das Recht sched_admin und einen
   bewiesenen Call. Beide Rechte hat ab Werk niemand; nach dem SYS-Login geht alles. Hilfe in allen Sprachen.
+- BBS-Einstellungen, Reiter Routing (PRIO 58d): Feld 'Bulletin-Gruppe' je Partner und Dialog 'Bulletin-Gruppen
+  bestätigen'; nur angehakte Gruppen wirken.
 - BBS: Bulletin-Gruppen für Forward-Partner (PRIO 58d), ab Werk aus. Je Partner lässt sich ein Gruppenname
   eintragen. Eine Gruppe wirkt erst, wenn der Sysop sie bestätigt hat und sie mindestens zwei Partner hat. Ein
   Bulletin geht dann nur an das schnellste Mitglied der Gruppe statt an alle. Steht schon ein Mitglied im Pfad,
