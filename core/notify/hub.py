@@ -195,6 +195,8 @@ class NotifyHub:
         self.publish(category, _text(category, self._lang(), call=call, port=port, n=n), detail,
                      key=f'{category}/{call}/{path}')
 
+    station_alarm_on = False        # True once create_notify subscribed on_station_alarm at the MH (R41 D7)
+
     def on_station_alarm(self, event: dict):
         """ MH add_station_alarm_listener (R41 D7, doc/specs/station_alarm.txt section 5): one alarm or the
             hourly 'more' of its flood brake. Runs in the tasker thread, maybe under the MH lock: publish() only

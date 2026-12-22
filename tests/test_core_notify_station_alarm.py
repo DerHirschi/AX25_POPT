@@ -94,47 +94,61 @@ class _Mh:
 
 
 class TestWiring(unittest.TestCase):
-    def test_create_notify_subscribes_to_the_mh(self):
-        mh = _Mh()
-        core = SimpleNamespace(get_MH=lambda: mh, is_gui_app=lambda: False, get_bbs=None)
+    """ STATISTIK>CORE-6: core/popt_core.py has get_MH as a property, not a method """
+    def _create(self, core):
         cfg = SimpleNamespace(get_notify_cfg=lambda: _cfg())
         with mock.patch('core.notify.status_report.StatusReportJob'), \
                 mock.patch('core.notify.uptime.UptimeJournal'), \
                 mock.patch('core.headless_status.status_line', return_value=''):
-            hub = notify.create_notify(cfg, popt_core=core)
+            return notify.create_notify(cfg, popt_core=core)
+
+    def test_property_like_popt_core(self):
+        mh = _Mh()
+        core_cls = type('Core', (), {'get_MH': property(lambda s: mh), 'is_gui_app': lambda s: False,
+                                     'get_bbs': None})
+        hub = self._create(core_cls())
+        self.assertEqual(mh.listeners, [hub.on_station_alarm])
+        self.assertTrue(hub.station_alarm_on)
+
+    def test_real_popt_core_get_mh_is_a_property(self):
+        from core.popt_core import PoPTCore
+        self.assertIsInstance(vars(PoPTCore)['get_MH'], property)
+
+    def test_method_still_works(self):
+        mh = _Mh()
+        hub = self._create(SimpleNamespace(get_MH=lambda: mh, is_gui_app=lambda: False, get_bbs=None))
         self.assertEqual(mh.listeners, [hub.on_station_alarm])
 
     def test_old_mh_without_listener_is_fine(self):
-        core = SimpleNamespace(get_MH=lambda: object(), is_gui_app=lambda: False, get_bbs=None)
-        cfg = SimpleNamespace(get_notify_cfg=lambda: _cfg())
-        with mock.patch('core.notify.status_report.StatusReportJob'), \
-                mock.patch('core.notify.uptime.UptimeJournal'), \
-                mock.patch('core.headless_status.status_line', return_value=''):
-            self.assertIsNotNone(notify.create_notify(cfg, popt_core=core))
+        hub = self._create(SimpleNamespace(get_MH=object(), is_gui_app=lambda: False, get_bbs=None))
+        self.assertFalse(hub.station_alarm_on)
+        hub = self._create(SimpleNamespace(get_MH=None, is_gui_app=lambda: False, get_bbs=None))
+        self.assertFalse(hub.station_alarm_on)
 
 
 class TestCoreApiDxAlarm(unittest.TestCase):
-    """ core_api.set_dxAlarm: GUI symbol, tracer and DX mode stay; notify 'dx_alarm' only for an MH without the
-        station alarm (the event brings the notification with its reason) """
-    def _api(self, mh):
+    """ core_api.set_dxAlarm: GUI symbol, tracer and DX mode stay; notify 'dx_alarm' only while the hub is not
+        subscribed to the station alarm (then the event brings the notification with its reason) """
+    def _api(self):
         from core.core_api import CoreAPI
         api = CoreAPI.__new__(CoreAPI)
         api._aprs = lambda: None
-        api._mh = lambda: mh
+        api._mh = lambda: _Mh()
         api._gui = lambda: None
         api._dx_mode_alarm = lambda on: None
         return api
 
-    def test_no_dx_alarm_with_station_alarm(self):
-        with mock.patch('core.core_api.notify.publish') as pub:
-            self._api(_Mh()).set_dxAlarm(True)
-        pub.assert_not_called()
+    def _run(self, subscribed):
+        hub = mock.Mock(station_alarm_on=subscribed)
+        with mock.patch.object(notify, '_instance', hub):
+            self._api().set_dxAlarm(True)
+        return [c.args[0] for c in hub.publish.call_args_list]
 
-    def test_old_mh_still_publishes(self):
-        with mock.patch('core.core_api.notify.publish') as pub:
-            self._api(SimpleNamespace(last_dx_alarm=0)).set_dxAlarm(True)
-        pub.assert_called_once_with('dx_alarm')
+    def test_no_dx_alarm_when_subscribed(self):
+        self.assertEqual(self._run(True), [])
 
+    def test_dx_alarm_when_not_subscribed(self):
+        self.assertEqual(self._run(False), ['dx_alarm'])     # MH has the method, hub missed it: not silent
 
 if __name__ == '__main__':
     unittest.main()
