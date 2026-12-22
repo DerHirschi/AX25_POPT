@@ -129,7 +129,7 @@ class CliCmdUserDB(CliModulBase):
         if not self._parameter:
             return ''                       # only shows the stored value
         try:
-            guest = self._cliMain.is_unproven_guest()
+            guest = self._cliMain.call_unproven()   # a passed BBS login proves the call (NIT-1)
         except Exception as ex:             # unknown: refuse, the value stays as it was
             logger.error(f"User-DB guest check failed: {ex!r}")
             guest = True

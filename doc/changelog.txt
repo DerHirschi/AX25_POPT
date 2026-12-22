@@ -92,6 +92,8 @@ Neu:
   APRS-Nachrichten dieses Rufzeichens mehr (Hinweis im C-Text, AMSGS, ACHAT); ACLEAR löscht sie nicht.
   An der Box durchläuft er die Neuanmeldung nicht mehr, sie hätte Name, QTH, Locator und Heimat-BBS
   (Postweg) des behaupteten Rufzeichens gesetzt; sie bleibt für den echten Nutzer offen.
+  Hat sich der Gast an der Box mit seinem BBS-Passwort angemeldet, gilt sein Rufzeichen als nachgewiesen:
+  Einstellungen und User-DB-Angaben werden dann wieder gespeichert.
 - Drucker (Stufe 1, für alte Nadel- und Zeilendrucker): neue Seite „Drucker“ in den Einstellungen mit den
   Reitern Ziel, Format und Mitdrucken. Ab Werk reiner Text mit CR LF und Seitenvorschub, das läuft auf praktisch
   jedem Drucker.

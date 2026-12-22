@@ -1285,7 +1285,11 @@ class DefaultCLI(object):
         """ U3 / R-M1: the remote call is only claimed (Telnet guest without login, is_unproven_guest):
             nothing of this session goes into the user DB entry of that call (language, paging,
             encoding, station ID; the setters refuse), and no private data of it is shown (APRS
-            messages; BBS PN: cliBOX._pn_call). Fail closed: an error counts as unproven. """
+            messages; BBS PN: cliBOX._pn_call). A passed BBS password login of this connection
+            proves the call (like cliBOX._pn_call; SECURITY>CLI-8 NIT-1). Fail closed: an error
+            counts as unproven. """
+        if getattr(self, '_user_login_passed', False) is True:
+            return False
         try:
             return self.is_unproven_guest()
         except Exception as ex:
