@@ -767,6 +767,10 @@ class APRSmain(object):
         """ Snapshot of the node table (copy) """
         return self._aprs_node_tab.get_node_tab()
 
+    def node_paths(self) -> dict:
+        """ E3 (PRIO 73 R4): heard paths per station, copied; see APRSnodeTab.node_paths """
+        return self._aprs_node_tab.node_paths()
+
     def get_node(self, node_id: str) -> dict:
         """ Copy of one node entry ({} if unknown) """
         return self._aprs_node_tab.get_node(node_id)
