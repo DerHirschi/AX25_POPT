@@ -495,9 +495,18 @@ the stream per link (port + from + to, per direction, only I frames with PID 0xF
 N(S) + content, missed frames are marked "incomplete", only the CRC makes a frame valid. A false header in plain
 text fails at the escape rule or the CRC at the latest; the bytes then appear as normal text.
 
-**Open (no limit yet):** the spec gives no upper limit for the unpacked size of an F2 (LZHUF) payload. The
-decoder trusts the length field of LZHUF. Found by DEV-Testwache, reported to the coordination; the limit will be
-set by DEV-PRP and entered here.
+**Limit for unpacked F2 (LZHUF) payloads** (not yet merged, `feature/lzhuf-fix` 2f65eaf6, DEV-FileTransfer):
+`fnc/lzhuf.py` `decode(data, max_out, max_s)` no longer trusts the 4-byte length field. It raises `LzhufError`
+if the announced length is larger than `max_out`, if the input ends before the length, or if decoding takes
+longer than `max_s`. It never returns more than the announced length.
+
+| Use | Limit | Constant |
+|---|---|---|
+| PRP frame (also the monitor decoder) | 64 KiB / 10 s | `MAX_OUT_PRP` (= `MAX_DECOMP`) |
+| Admin v2 body after login | 4 MiB / 120 s | `MAX_OUT_ADMIN` |
+
+A PRP frame over the limit is dropped with a warning; an admin v2 body over the limit is refused like any other
+decoding error. Found by DEV-Testwache.
 
 ## 6. Security
 
