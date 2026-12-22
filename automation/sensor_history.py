@@ -14,6 +14,7 @@ broken or missing file just starts empty. Nothing confidential in it: sensor nam
 import json
 import math
 import os
+import tempfile
 import threading
 import time
 from datetime import datetime
@@ -170,17 +171,28 @@ class SensorHistory:
         self.prune()
 
     def save(self, path: str) -> bool:
-        """ atomic: temp file + os.replace """
+        """ atomic: own temp file (mkstemp, so the autosave and the save at stop never share one) +
+        os.replace. On a full disk the old file stays as it was and no half temp file is left behind
+        (bug hunt R42). """
+        tmp = None
         try:
-            os.makedirs(os.path.dirname(path) or '.', exist_ok=True)
-            tmp = path + '.tmp'
-            with open(tmp, 'w', encoding='utf-8') as f:
+            folder = os.path.dirname(path) or '.'
+            os.makedirs(folder, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix='.sensor_history_')
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(self.to_dict(), f, separators=(',', ':'))
             os.replace(tmp, path)
+            tmp = None
             return True
         except (OSError, TypeError, ValueError) as ex:
             logger.error(f"Sensors: history not saved: {ex}")
             return False
+        finally:
+            if tmp is not None:
+                try:
+                    os.remove(tmp)
+                except OSError as ex:
+                    logger.warning(f"Sensors: temp file {tmp} not removed: {ex}")
 
     def load(self, path: str) -> bool:
         if not os.path.isfile(path):
