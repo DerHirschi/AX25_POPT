@@ -282,6 +282,11 @@ Neu:
   `--converse-to-radio`). `--converse-listen on|off` mit `--converse-bind`/`--converse-port` schaltet den
   TCP-Server für Hostlinks (Standard 127.0.0.1:3600; eine offene Adresse fragt nach oder braucht `--yes`). Jeder Befehl kennt
   `--dry-run`; ein Link auf einen eigenen Call wird abgelehnt. Gilt mit dem nächsten Start, PoPT gestoppt.
+- AXIP, ACHTUNG, Empfang geändert: Kommt ein I-Frame von derselben Adresse binnen 10 s noch einmal (verspätete
+  Kopie aus dem IP-Netz), verwirft PoPT die Kopie. Bisher nahm AX.25 eine solche Kopie nach dem Umlauf der
+  Folgenummern als neue Daten. I-Frames mit P-Bit, Baken und S-Rahmen bleiben unberührt. Einstellbar je AXIP-Port
+  ("AXIP I-Frame-Duplikate", 0–60 s, 0 = aus); die verworfenen Kopien zählt der Port.
+- NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
   Verbindung, sonst wie bisher (BPQ). Die Erkennung erscheint im UserDB-Fenster unter "Erkannt".

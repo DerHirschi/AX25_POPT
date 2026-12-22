@@ -1555,6 +1555,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if buf.axip_add and buf.axip_add[0]:
                 get_security().report('axip', buf.axip_add[0], 'decode_error', port_id=self.port_id)
             return
+        if self._axip_i_copy(ax25frame, buf):
+            return                          # R43 AX25-52: a late IP copy of an I frame, before L2 sees it
         if self._rx_wants_answer(ax25frame):
             self._set_rx_digi_TXD()
         else:
@@ -1584,6 +1586,10 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _axip_rx_seen(self, ax25frame):
         """ PRIO 44: AXIP port notes sender call and UDP source address (axip_watch); other ports: nothing """
         return
+
+    def _axip_i_copy(self, ax25frame, buf) -> bool:
+        """ R43 AX25-52: AXIP port drops a copy of an I frame (axip_dupe); other ports: nothing """
+        return False
 
     def _rx_dualPort_handler(self, ax25_frame, frame_conf=None):
         """ Port group member received a frame: copy/echo filter of the group (N members), then the

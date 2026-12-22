@@ -73,8 +73,10 @@ impossible.
 3. A copy is an I frame whose bytes (address, control, PID, info; the CRC is not part of the key) equal those of an
    I frame received from the **same IP address and UDP port** less than `parm_axip_i_dupe_s` seconds earlier.
    The window runs from the first copy and is not extended by later copies.
-4. An I frame with the **P bit** set is never filtered: the peer polls and waits for an answer. Modulo 8 and
-   modulo 128 are told apart by the address field as in the decoder (EAX.25 marks the reserved bit).
+4. An I frame with the **P bit** set is never filtered: the peer polls and waits for an answer. The port does not
+   know the modulo of the link: P is bit 4 of the control octet (modulo 8); unless the source SSID shows both
+   reserved bits set (plain modulo 8), bit 0 of the second control octet (modulo 128) counts as P too. When in
+   doubt the frame is passed on.
 5. A copy is dropped before the link layer sees it and counted per port (`axip_i_dupes`, readable with the
    port's AXIP counters). The log gets a DEBUG line, throttled.
 6. The table holds the keys of the last window per port (at most 1024 entries; the oldest go first) and is
