@@ -461,6 +461,11 @@ Neu:
   brachen ab. Jetzt setzt PoPT den Link nur zurück, wenn auf ihm 180 s lang nichts mehr bestätigt oder empfangen
   wurde, spätestens nach 30 Minuten. Eine verspätete Antwort zählt und zeigt den Link als langsam. Im Log steht
   dann einmal „link reset deferred“.
+- Routing: Verbindungen über das Netz (Circuits) brechen auf sehr langsamen Links nicht mehr ab, nur weil ihre
+  Daten lange im Sendefenster der Funkverbindung (L2) stecken. Vorher wiederholte PoPT einen Rahmen wie
+  TheNetNode nach seiner Wartezeit, obwohl die Funkverbindung ihn noch zustellte, und gab nach drei Versuchen
+  auf. Jetzt wartet der Rahmen, solange auf der Funkverbindung in den letzten 2 Minuten etwas bestätigt oder
+  empfangen wurde, höchstens so lange wie „L4: höchste Wartezeit in der L2-Warteschlange“ (ab Werk 600 s).
 - Routing: Trennt eine Verbindung über das Netz (Circuit) direkt nach dem letzten Text, geht dieser Text
   jetzt noch hinaus. Vorher ging er verloren, z. B. das „FQ“ einer BBS am Ende eines Forwards oder der
   Abschiedstext eines Nutzers; die Gegenstelle sah nur das Trennen. Kann der Circuit den Text 60 s lang
