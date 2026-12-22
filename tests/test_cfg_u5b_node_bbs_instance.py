@@ -147,9 +147,10 @@ class NodeAndBBSInOneInstance(unittest.TestCase):
             imported = self._read(two)
             for key in ('stations', 'ports', 'bbs'):
                 self.assertEqual(imported[key], got[key], key)
-            # what an import never does: switch routing on, take over program path and conf of an instance
+            # what an import never does: switch routing on, take over program path, conf and TX confirmation
+            # ('-d o', SECURITY>CONFIG-15) of an instance - a new instance here starts with it off
             self.assertEqual(imported['routing'], [False, 'MD1ABC-5', 'MDABC'])
-            self.assertEqual(imported['ext'], {'dw-port0': [False, False, True]})
+            self.assertEqual(imported['ext'], {'dw-port0': [False, False, False]})
 
 
 if __name__ == '__main__':
