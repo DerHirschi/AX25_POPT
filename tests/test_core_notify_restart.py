@@ -38,6 +38,22 @@ class TestJournalVersion2(unittest.TestCase):
     def test_first_run_ever(self):
         self.assertIsNone(self.journal().unclean_outage())
 
+    def test_missing_data_folder_is_never_created(self):
+        # CORE>PLAN-HEADLESS-20 case F: data/ renamed while running -> no new, half data folder
+        path = os.path.join(self.dir.name, 'data', 'notify_uptime.json')
+        journal = UptimeJournal(path, clock=lambda: self.now)
+        with self.assertLogs(level='WARNING') as logs:
+            journal.tick()
+            self.now += BEAT_S
+            journal.tick()
+            journal.close()
+        self.assertFalse(os.path.exists(os.path.dirname(path)))
+        self.assertEqual(len([r for r in logs.output if 'Uptime journal' in r]), 1)     # warned once
+        os.mkdir(os.path.dirname(path))                 # folder back: writes again
+        self.now += BEAT_S
+        journal.tick()
+        self.assertTrue(os.path.exists(path))
+
     def test_clean_stop_is_no_outage(self):
         first = self.journal()
         self.run_for(first, 3600)

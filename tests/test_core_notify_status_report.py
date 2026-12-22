@@ -321,6 +321,7 @@ class TestUptimeJournal(unittest.TestCase):
         self.dir = tempfile.TemporaryDirectory()
         self.addCleanup(self.dir.cleanup)
         self.path = os.path.join(self.dir.name, 'sub', 'notify_uptime.json')
+        os.mkdir(os.path.dirname(self.path))        # the journal never creates its folder (CORE>PLAN-HEADLESS-20)
         self.now = _ts(2026, 11, 1)
 
     def journal(self):
@@ -363,7 +364,7 @@ class TestUptimeJournal(unittest.TestCase):
         self.assertIsNone(journal.uptime(*sr.month_range(2026, 10), now=end))
 
     def test_broken_file_and_unwritable(self):
-        os.makedirs(os.path.dirname(self.path))
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
         with open(self.path, 'w') as fh:
             fh.write('{broken')
         with self.assertLogs(logger, 'WARNING'):

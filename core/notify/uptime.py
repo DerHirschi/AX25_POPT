@@ -63,10 +63,15 @@ class UptimeJournal:
 
     def _save(self):
         tmp = self._path + '.tmp'
+        folder = os.path.dirname(self._path)
+        if folder and not os.path.isdir(folder):
+            # the data folder went away while running (renamed, unmounted): never create a new, half one
+            # (CORE>PLAN-HEADLESS-20 case F); the sums of this run are lost, the old journal stays intact
+            if not self._warned:
+                self._warned = True
+                logger.warning(f"Uptime journal: not written, folder {folder} is missing")
+            return
         try:
-            folder = os.path.dirname(self._path)
-            if folder:
-                os.makedirs(folder, exist_ok=True)
             with open(tmp, 'w', encoding='ascii') as fh:
                 json.dump({'version': 2, 'runs': self._runs}, fh)
             os.replace(tmp, self._path)
