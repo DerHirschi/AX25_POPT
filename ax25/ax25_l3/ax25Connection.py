@@ -57,15 +57,15 @@ def t1_min_s(port_cfg) -> float:
         value = T1_MIN_MS_DEFAULT
     return min(max(value, low), high) / 1000
 
-# AX-HT1 (R42): random addition to the T1 of retries (n2 >= 1), port parameter parm_T1_jitter (percent of T1). Two
-# stations that do not hear each other (hidden behind a digi) and start at once otherwise stay in step: both answer
-# the same repeat of the digi at once and collide there, polls included (node e2e model: 5 of 8 seeds hung). AX.25
-# 2.2 leaves 'select T1 value' open; TNN randomises only the channel access and leaves hidden stations to DAMA.
-T1_JITTER_PCT_DEFAULT = 25     # node e2e model, 32 seeds, retries only: 0 % 11 get through, 25 % 31 (median 275 s)
+# AX-HT1 (R42): random addition to T1, port parameter parm_T1_jitter (percent of T1). Two stations that do not hear
+# each other (hidden behind a digi) and start at once otherwise stay in step: both answer the same repeat of the digi
+# at once and collide there, polls included (node e2e model: 5 of 8 seeds hung). Not in AX.25 2.2 (T1 = 2 x SRT);
+# TNN randomises only the channel access (persistence) and leaves hidden stations to DAMA.
+T1_JITTER_PCT_DEFAULT = 30     # node e2e model, 32 seeds: 0 % 11/32 free, 25 % all (max 347 s), 30 % all (max 177 s)
 
 
 def t1_jitter(port_cfg) -> float:
-    """ parm_T1_jitter of a port config as a fraction 0..1, within PORT_LIMITS (a broken value: the factory value) """
+    """ parm_T1_jitter of a port config as a fraction 0..0.5, within PORT_LIMITS (a broken value: the factory value) """
     from ax25.ax25_ports.port_limits import PORT_LIMITS
     low, high = PORT_LIMITS['parm_T1_jitter']
     try:
@@ -2238,11 +2238,10 @@ class AX25Conn:
             dur = base * (n2 + 4) / 3
         else:
             dur = base
-        if n2 >= 1:
-            # AX-HT1 (R42, decision DEV-Plan-Protokoll): retries only (timer recovery, poll, busy poll); the first
-            # T1 stays as it was. On top of the floor (the factor is >= 1, the floor still holds); the EAX block
-            # below and the TX confirmation (_t1_dur) take the same value; RTT and Karn are not touched
-            dur *= 1.0 + self._t1_jitter_draw()
+        # AX-HT1 (R42, decision DEV-Plan-Protokoll): every T1 start; on top of the floor (the factor is >= 1, the
+        # floor still holds); the EAX block below and the TX confirmation (_t1_dur) take the same value; RTT and Karn
+        # are not touched
+        dur *= 1.0 + self._t1_jitter_draw()
         self.t1 = float(dur + time.time())
         self._t1_dur = self.t1 - time.time()
         self._t1_anchor = self._last_t1_frame()

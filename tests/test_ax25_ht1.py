@@ -1,8 +1,7 @@
 """AX-HT1 (R42): two stations that do not hear each other (hidden behind a digi) and start sending in the same
 moment stayed in step: both answered the same repeat of the digi at once and collided there, polls included (node
-e2e model, PoPT digi in L2 mode: 5 of 8 seeds hung 600 s). The T1 of retries (n2 >= 1) now gets a random addition
-(port parameter parm_T1_jitter, percent, factory 25; decision DEV-Plan-Protokoll R42: the first T1 stays). Calls
-MD<n>xxx, invented."""
+e2e model, PoPT digi in L2 mode: 5 of 8 seeds hung 600 s). Every T1 start now gets a random addition (port
+parameter parm_T1_jitter, percent, 0-50, factory 30; decision DEV-Plan-Protokoll R42). Calls MD<n>xxx, invented."""
 import random
 import unittest
 
@@ -33,6 +32,7 @@ class TestHiddenStationsLeaveStep(unittest.TestCase):
                 ok, took, same = _both_at_once(seed)
                 self.assertTrue(ok, f'seed {seed}: hung {took:.0f} s')
                 self.assertTrue(same)
+                self.assertLess(took, 300)
 
     def test_without_jitter_the_old_lock_step(self):
         """ counter-check: parm_T1_jitter 0 is today's behaviour, the hidden stations hang """
@@ -44,8 +44,7 @@ class TestParameter(unittest.TestCase):
     def test_limits_and_default(self):
         self.assertEqual(t1_jitter({}), T1_JITTER_PCT_DEFAULT / 100)
         self.assertEqual(t1_jitter({'parm_T1_jitter': 0}), 0.0)
-        self.assertEqual(t1_jitter({'parm_T1_jitter': 80}), 0.8)
-        self.assertEqual(t1_jitter({'parm_T1_jitter': 180}), 1.0)
+        self.assertEqual(t1_jitter({'parm_T1_jitter': 80}), 0.5)
         self.assertEqual(t1_jitter({'parm_T1_jitter': -3}), 0.0)
         self.assertEqual(t1_jitter({'parm_T1_jitter': 'x'}), T1_JITTER_PCT_DEFAULT / 100)
 
@@ -64,11 +63,10 @@ class TestParameter(unittest.TestCase):
         random.seed(1)                                  # the global generator is not used
 
 
-class TestOnlyRetries(unittest.TestCase):
-    """ Plan-Protokoll R42 a/c: the first T1 (n2 0) is unchanged; on retries T1 x (1 + U(0, J)); floor and EAX block
-        still hold """
+class TestEveryStart(unittest.TestCase):
+    """ Plan-Protokoll R42: every T1 start T1 x (1 + U(0, J)), the first one too; floor and EAX block still hold """
 
-    def _conn(self, jitter=1.0, srtt_ms=1000, floor_s=3.0):
+    def _conn(self, jitter=0.5, srtt_ms=1000, floor_s=3.0):
         from types import SimpleNamespace
         from ax25.ax25_l3.ax25Connection import AX25Conn
         c = AX25Conn.__new__(AX25Conn)
@@ -86,15 +84,17 @@ class TestOnlyRetries(unittest.TestCase):
         c.set_T1()
         return c.t1 - now
 
-    def test_first_t1_unchanged(self):
-        c = self._conn(srtt_ms=2000)
-        self.assertEqual({round(self._t1(c, 0), 2) for _ in range(20)}, {6.0})
+    def test_first_t1_gets_the_random_part(self):
+        c = self._conn(jitter=0.5, srtt_ms=2000)
+        values = [self._t1(c, 0) for _ in range(40)]
+        self.assertTrue(all(6.0 - 0.01 <= v <= 9.0 + 0.01 for v in values))
+        self.assertGreater(max(values) - min(values), 1.0)
 
     def test_retries_get_the_random_part(self):
-        c = self._conn(srtt_ms=2000)
+        c = self._conn(jitter=0.5, srtt_ms=2000)
         values = [self._t1(c, 1) for _ in range(40)]
-        self.assertTrue(all(6.0 - 0.01 <= v <= 12.0 + 0.01 for v in values))
-        self.assertGreater(max(values) - min(values), 2.0)
+        self.assertTrue(all(6.0 - 0.01 <= v <= 9.0 + 0.01 for v in values))
+        self.assertGreater(max(values) - min(values), 1.0)
 
     def test_floor_holds(self):
         c = self._conn(srtt_ms=100, floor_s=3.0)       # 3 x SRTT 0.3 s, floor 3 s

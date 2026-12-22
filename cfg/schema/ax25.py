@@ -146,13 +146,12 @@ ENTRIES = [
                'initial value of AX.25 2.2). Too small: PoPT polls before the peer acknowledges after its T2. '
                '500 to 30000.'), 'ms'),
     _port_int('parm_T1_jitter', 'ax25.timer', ('T1 Zufallszuschlag', 'T1 random addition'),
-              ('Zufälliger Zuschlag auf T1 in Prozent, nur bei Wiederholungen (Nachfrage), jedes Mal neu gewürfelt. '
-               'Zwei Stationen, die sich nicht hören (versteckt hinter einem Digi), laufen sonst im Gleichschritt: '
-               'Beide antworten auf dieselbe Wiederholung des Digis und stoßen dort zusammen. Ab Werk 25 %. 0 = aus. '
-               '0 bis 100.',
-               'Random addition to T1 in percent, on retries (polls) only, drawn again each time. Two stations that '
-               'do not hear each other (hidden behind a digi) otherwise stay in step: both answer the same repeat of '
-               'the digi and collide there. Factory 25 %. 0 = off. 0 to 100.'), '%'),
+              ('Zufälliger Zuschlag auf T1 in Prozent, je Verbindung neu gewürfelt. Zwei Stationen, die sich nicht hören '
+               '(versteckt hinter einem Digi), laufen sonst im Gleichschritt: Beide antworten auf dieselbe Wiederholung '
+               'des Digis und stoßen dort zusammen. Ab Werk 30 %. 0 = aus. 0 bis 50.',
+               'Random addition to T1 in percent, drawn again for each T1 start. Two stations that do not hear each '
+               'other (hidden behind a digi) otherwise stay in step: both answer the same repeat of the digi and '
+               'collide there. Factory 30 %. 0 = off. 0 to 50.'), '%'),
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
                ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
