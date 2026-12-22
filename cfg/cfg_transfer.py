@@ -1313,7 +1313,7 @@ def _new_section(cfg, name, payload, *args, **kwargs):
     except TransferError:
         raise
     except (AttributeError, TypeError, ValueError, KeyError, IndexError) as ex:
-        logger.warning(f'Config import: section {name} not readable: {type(ex).__name__}: {str(ex)[:200]}')
+        logger.warning(f'Config import: section {name} not readable: {type(ex).__name__}')
         raise TransferError('Bereich {}: ungültiger Inhalt ({})'.format(name, type(ex).__name__))
 
 
@@ -1346,7 +1346,7 @@ def _probe_writes(cfg, planned):
         try:
             _write_section(probe, name, copy.deepcopy(new))
         except (AttributeError, TypeError, ValueError, KeyError, IndexError) as ex:
-            logger.warning(f'Config import: section {name} not writable: {type(ex).__name__}: {str(ex)[:200]}')
+            logger.warning(f'Config import: section {name} not writable: {type(ex).__name__}')
             raise TransferError('Bereich {}: ungültiger Inhalt ({})'.format(name, type(ex).__name__))
 
 
