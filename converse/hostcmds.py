@@ -12,6 +12,10 @@ Rules taken from TNN:
 Deviations on purpose (user decision N27): remote MODE/OPER/TOPI act on channels only, a remote
 operator never gets local rights; limits against floods on links (TNN has none).
 """
+import logging
+import re
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from converse import hostproto as hp
 from converse import texts
@@ -24,6 +28,9 @@ HOST_LIMITS = {
     'link_fwd_lines':   20,     # unknown host commands passed on per link and window
     'link_fwd_len':     256,    # longest unknown host command that is passed on
     'link_queue':       131072, # max output bytes per link and delivery; more: link dropped
+    'dump_max':         1048576, # bytes of the state dump to a new neighbour; more is cut (counted)
+    'chan_per_remote':  64,     # channels of one remote user; more joins are dropped (counted)
+    'remote_members_link': 8000, # channel memberships of the remote users of one link; more dropped
     'remote_users_max': 500,
     'dests_max':        200,
     'host_timeout':     60,     # s for /..HOST after the link came up (TNN)
@@ -31,6 +38,10 @@ HOST_LIMITS = {
 }
 TRACE_CHANNEL = 32767
 TRACE_OUT_MAX = 2000    # trace lines waiting for the next delivery (window subscribers)
+# The state dump to a new neighbour waits in a backlog of its link and goes out in pieces of
+# link_queue // DUMP_PARTS bytes, only while the transport has room (Testwache 22.12.: in ONE
+# delivery it exceeded link_queue and dropped every new link from ~4000 memberships on)
+DUMP_PARTS    = 4
 PING_FIRST    = 60      # s after the handshake
 PING_NOREPLY  = 7300    # s without PONG: rtt reset, destinations unreachable
 
@@ -54,16 +65,24 @@ class ConverseHost:
     ##########################################################
     # Transport API
     def link_open(self, link_id, sink, closer=None, peer: str = '', outgoing: bool = False,
-                  encoding: str = hp.LINK_ENCODING, expect: str = '') -> bool:
+                  encoding: str = hp.LINK_ENCODING, expect: str = '', on_air: bool = True,
+                  net: bool = False, pending=None) -> bool:
         """ A transport link is up. outgoing=True: we connected, so we send /..HOST first
         (the transport has sent 'convers' before). False: refused (closed, full, id in use).
         expect: the host name the partner must announce; '' = the announced name is taken and
-        reported to host_learned(peer, host) (KOORDINATION>CONVERSE-21). """
+        reported to host_learned(peer, host) (KOORDINATION>CONVERSE-21).
+        Radio boundary (PRIO 56): on_air = the link goes over radio; net = an internet link: what
+        comes from it never goes to on_air links or to local users on radio ports.
+        pending: callable() -> bytes the transport still has to send; the state dump to the
+        partner is passed on only while it is small (None = always room). """
         with self._lock:
             if self._closed or link_id in self._links or len(self._links) >= int(self.limits['links_max']):
                 return False
             link = HostLink(link_id, sink, closer, peer, outgoing, encoding, self._clock())
             link.expect = str(expect or '').lower()
+            link.on_air = bool(on_air)
+            link.net = bool(net)
+            link.pending = pending
             self._links[link_id] = link
             if outgoing:
                 self._lsend(link, self._host_line_out())
@@ -89,10 +108,13 @@ class ConverseHost:
                 text = raw.decode(link.encoding, 'replace').replace('\x00', '')
                 link.lines_rx += 1
                 self._trace('RX', link, text)
+                old, self._net_actor = self._net_actor, link.net
                 try:
                     self._host_input(link, text)
                 except Exception as ex:
                     logger.error(f"Converse: error in host line from {link.name}: {ex}", exc_info=True)
+                finally:
+                    self._net_actor = old
             alive = link_id in self._links
         self._flush()
         return alive
@@ -121,7 +143,7 @@ class ConverseHost:
                 'features': l.features, 'outgoing': l.outgoing, 'since': l.statetime,
                 'age': now - l.statetime, 'rxtime': l.rxtime, 'txtime': l.txtime,
                 'lines_rx': l.lines_rx, 'lines_tx': l.lines_tx, 'bytes_rx': l.bytes_rx,
-                'bytes_tx': l.bytes_tx, 'dropped': l.dropped,
+                'bytes_tx': l.bytes_tx, 'dropped': l.dropped, 'net': l.net, 'on_air': l.on_air,
                 'users': sum(1 for r in self._remote.values() if r.link_id == l.link_id),
             } for l in self._links.values()]
 
@@ -131,20 +153,30 @@ class ConverseHost:
                      'via': self._link_name(d.link_id)} for d in sorted(self._dests.values(), key=lambda x: x.name)]
 
     def _host_tick(self, now: float):
+        # each link on its own: an error on one link must not stop PING and timeouts of the others
+        # (long-run review DEV-Cleanup L3)
         for link in list(self._links.values()):
-            if link.state == ST_UNKNOWN:
-                if now - link.since > float(self.limits['host_timeout']):
-                    self._link_drop(link, 'timeout')
-                continue
-            if link.test_next < now:
-                if link.test_wait and link.test_wait + PING_NOREPLY < now:
-                    link.rxtime = link.txtime = 0
-                    for d in list(self._dests.values()):
-                        if d.link_id == link.link_id:
-                            self._dest_update(link, d.name, 0, '')
-                self._lsend(link, hp.fmt('ping'))
-                link.test_wait = now
-                link.test_next = now + PING_NOREPLY
+            try:
+                self._host_tick_link(link, now)
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('converse-tick', link.link_id),
+                              f"Converse: clock of host link {link.name or link.link_id} failed: {ex!r}",
+                              exc_info=True)
+
+    def _host_tick_link(self, link, now: float):
+        if link.state == ST_UNKNOWN:
+            if now - link.since > float(self.limits['host_timeout']):
+                self._link_drop(link, 'timeout')
+            return
+        if link.test_next < now:
+            if link.test_wait and link.test_wait + PING_NOREPLY < now:
+                link.rxtime = link.txtime = 0
+                for d in list(self._dests.values()):
+                    if d.link_id == link.link_id:
+                        self._dest_update(link, d.name, 0, '')
+            self._lsend(link, hp.fmt('ping'))
+            link.test_wait = now
+            link.test_next = now + PING_NOREPLY
 
     ##########################################################
     # Link helpers
@@ -163,9 +195,45 @@ class ConverseHost:
             # a local_only user (web, PRIO 42) is invisible in the host network
             self.stats['local_only'] = self.stats.get('local_only', 0) + 1
             return
+        if self._net_actor and link.on_air:
+            # radio boundary (PRIO 56): lines of an internet link stay off the air
+            self.stats['net_held'] = self.stats.get('net_held', 0) + 1
+            return
+        if link.backlog:
+            # the dump is still going out: later lines queue behind it (order of the state)
+            link.backlog.append(line)
+            link.backlog_bytes += len(line)
+            return
         self._out.append((link, line))
         link.lines_tx += 1
         self._trace('TX', link, line)
+
+    def _pump(self, link):
+        """ Under the lock: the next piece of the backlog (dump) of a link, if the transport has room """
+        if not link.backlog or self._links.get(link.link_id) is not link:
+            return
+        part = max(1024, int(self.limits['link_queue']) // DUMP_PARTS)
+        if link.backlog_bytes > int(self.limits['dump_max']) + int(self.limits['link_queue']):
+            # live lines behind the dump pile up: the partner does not take them
+            self.stats['dropped'] += 1
+            self._link_drop(link, 'queue overflow')
+            return
+        try:
+            waiting = int(link.pending()) if callable(link.pending) else 0
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('converse-pending', type(ex).__name__),
+                          f"Converse: send state of host link {link.name} not readable: {ex!r}")
+            waiting = 0
+        if waiting >= part:
+            return                      # the transport is still busy: the next tick tries again
+        sent = 0
+        while link.backlog and sent < part:
+            line = link.backlog.popleft()
+            link.backlog_bytes -= len(line)
+            sent += len(line)
+            self._out.append((link, line))
+            link.lines_tx += 1
+            self._trace('TX', link, line)
 
     def _lflood(self, line: str, exclude=None):
         for link in self._host_links(exclude):
@@ -184,6 +252,14 @@ class ConverseHost:
         if self._links.get(link.link_id) is not link:
             return
         del self._links[link.link_id]
+        old, self._net_actor = self._net_actor, self._net_actor or link.net
+        try:
+            self._link_gone_users(link, reason)
+        finally:
+            self._net_actor = old
+        logger.info(f"Converse: host link {link.name or link.link_id} closed ({reason})")
+
+    def _link_gone_users(self, link, reason: str):
         if link.state == ST_HOST:
             for d in list(self._dests.values()):
                 if d.link_id == link.link_id:
@@ -196,7 +272,6 @@ class ConverseHost:
                     self._drop_channel_if_empty(number)
                     self._user_change(ru, number, -1, reason, when=self._clock())
                 del self._remote[key]
-        logger.info(f"Converse: host link {link.name or link.link_id} closed ({reason})")
 
     def trace_subscribe(self, callback):
         """ Converse window: callback(time, direction, link name, line) for every host line while
@@ -233,7 +308,12 @@ class ConverseHost:
         if host == self.hostname:
             return True
         d = self._dests.get(host)
-        return d is not None and d.link_id != link.link_id and bool(d.rtt)
+        if d is None or d.link_id == link.link_id or not d.rtt:
+            return False
+        # known over the running link of the same partner: a new link of it (TCP, kept until its
+        # HOST exchange - DEV-Security S2), not a loop; the reorg below drops the old one
+        return not (link.peer and any(o.link_id == d.link_id and o.peer == link.peer and o.host == host
+                                      for o in self._links.values()))
 
     def _dest_update(self, link, name: str, rtt: int, rev: str):
         """ TNN update_destinations() """
@@ -394,43 +474,68 @@ class ConverseHost:
         logger.info(f"Converse: host link to {link.name} ({rev}) established")
 
     def _dump(self, link):
-        """ State to a new neighbour (TNN h_host_command) """
+        """ State to a new neighbour (TNN h_host_command). Collected into the backlog of the link
+        (at most dump_max bytes, the rest is cut and counted), then passed on in pieces (_pump). """
+        if self._local_actor or (self._net_actor and link.on_air):
+            return                      # as _lsend: nothing for this link
+        lines = []
+        size = [0]
+        limit = int(self.limits['dump_max'])
+        self._dest_update(link, link.host, 1, link.rev)     # the new host to the other links
+
+        class _Cut(Exception):
+            pass
+
+        def put(line):
+            if size[0] + len(line) > limit:
+                raise _Cut()
+            lines.append(line)
+            size[0] += len(line)
+        try:
+            self._dump_lines(link, put)
+        except _Cut:
+            self.stats['dump_cut'] = self.stats.get('dump_cut', 0) + 1
+            log_throttled(logger, logging.WARNING, ('converse-dump-cut', link.link_id),
+                          f"Converse: state for host link {link.name} cut at {limit} bytes (dump_max)")
+        link.backlog.extend(lines)
+        link.backlog_bytes += size[0]
+        self._pump(link)
+
+    def _dump_lines(self, link, put):
         for d in sorted(self._dests.values(), key=lambda x: x.name):
             if d.rtt and d.link_id != link.link_id:
-                self._lsend(link, hp.fmt('dest', d.name, d.rtt + 99, d.rev))
+                put(hp.fmt('dest', d.name, d.rtt + 99, d.rev))
                 # TNN leaves last_sent at 0 here, so a later loss (rtt 0) is never announced
                 d.last_sent = d.rtt
-        self._dest_update(link, link.host, 1, link.rev)
         for u in self._users.values():
             if u.local_only:
                 continue                # web user: stays on this host (PRIO 42)
             for number, op in u.channels.items():
-                self._lsend(link, hp.fmt('user', u.name, self.hostname, int(u.login_time), -1, number, u.pers))
+                put(hp.fmt('user', u.name, self.hostname, int(u.login_time), -1, number, u.pers))
                 if op:
-                    self._lsend(link, hp.fmt('oper', 'conversd', number, u.name))
+                    put(hp.fmt('oper', 'conversd', number, u.name))
             if link.nick_ok and u.nick:
-                self._lsend(link, hp.fmt('uadd', u.name, self.hostname, u.nick, -1, u.pers or '~~'))
+                put(hp.fmt('uadd', u.name, self.hostname, u.nick, -1, u.pers or '~~'))
             if u.away:
-                self._lsend(link, hp.fmt('away', u.name, self.hostname, int(u.away_time), u.away))
+                put(hp.fmt('away', u.name, self.hostname, int(u.away_time), u.away))
         for ru in self._remote.values():
             if ru.link_id == link.link_id:
                 continue
             for number, op in ru.channels.items():
-                self._lsend(link, hp.fmt('user', ru.name, ru.host, int(ru.join_time.get(number, 0)),
-                                         -1, number, ru.pers))
+                put(hp.fmt('user', ru.name, ru.host, int(ru.join_time.get(number, 0)), -1, number, ru.pers))
                 if op:
-                    self._lsend(link, hp.fmt('oper', 'conversd', number, ru.name))
+                    put(hp.fmt('oper', 'conversd', number, ru.name))
             if ru.away:
-                self._lsend(link, hp.fmt('away', ru.name, ru.host, int(ru.away_time), ru.away))
+                put(hp.fmt('away', ru.name, ru.host, int(ru.away_time), ru.away))
             if ru.operator:
-                self._lsend(link, hp.fmt('oper', 'conversd', -1, ru.name))
+                put(hp.fmt('oper', 'conversd', -1, ru.name))
         for number in sorted(self._channels):
             ch = self._channels[number]
             if ch.topic:
-                self._lsend(link, hp.fmt('topi', ch.topic_by or 'conversd', self.hostname,
-                                         int(ch.topic_time), number, ch.topic))
+                put(hp.fmt('topi', ch.topic_by or 'conversd', self.hostname, int(ch.topic_time), number,
+                           ch.topic))
             if ch.flags:
-                self._lsend(link, hp.fmt('mode', number, '+' + texts.flags_str(ch.flags)))
+                put(hp.fmt('mode', number, '+' + texts.flags_str(ch.flags)))
 
     def _h_user(self, link, a):
         name = hp.cut_name(a.lc())
@@ -466,6 +571,14 @@ class ConverseHost:
         if old >= 0 and old != new:
             ru.channels.pop(old, None)
             ru.join_time.pop(old, None)
+        if new >= 0 and new not in ru.channels and not self._member_ok(link, ru, name):
+            if old >= 0 and old != new:
+                # a switch to a channel over the limit: the user left the old one
+                self._user_change(ru, old, -1, ru.pers or '@', when=when, src_link=link)
+                self._drop_channel_if_empty(old)
+            if not ru.channels:
+                self._remote.pop((link.link_id, name, host), None)
+            return
         if new >= 0 and new not in ru.channels:
             self._get_channel(new, create=True)
             ru.channels[new] = False
@@ -476,11 +589,28 @@ class ConverseHost:
         if not ru.channels:
             self._remote.pop((link.link_id, name, host), None)
 
+    def _member_ok(self, link, ru, name: str) -> bool:
+        """ Room for one more channel of a remote user: chan_per_remote per user, remote_members_link
+        per link (Testwache 22.12.: unbounded memberships made the state dump too big) """
+        if len(ru.channels) >= int(self.limits['chan_per_remote']):
+            why = 'channels per user'
+        elif sum(len(r.channels) for r in self._remote.values()
+                 if r.link_id == link.link_id) >= int(self.limits['remote_members_link']):
+            why = 'memberships of the link'
+        else:
+            return True
+        self.stats['dropped'] += 1
+        self.stats['members_cut'] = self.stats.get('members_cut', 0) + 1
+        log_throttled(logger, logging.WARNING, ('converse-members', link.link_id),
+                      f"Converse: host link {link.name}: channel join of {name} dropped (limit of {why})")
+        return False
+
     def _h_cmsg(self, link, a):
-        frm = hp.clean(a.lc(), hp.FROM_LEN)
+        frm = hp.clean(a.sender(lambda w: re.match(r'^[+-]?\d+$', w) is not None), hp.FROM_LEN)
         number = a.num(-1)
         text = hp.clean(a.all(), int(self.limits['line']))
         if not frm or not text or not hp.channel_ok(number):
+            self._dropped(link, 'cmsg', frm, 'no channel number')
             return
         name, _, nick = frm.partition(':')
         if nick:
@@ -491,15 +621,26 @@ class ConverseHost:
                               conversd=(frm == 'conversd'), src_link=link)
 
     def _h_umsg(self, link, a):
-        frm = hp.clean(a.lc(), hp.FROM_LEN)
+        # the recipient ends a sender with a nickname: the first word that is a known user
+        frm = hp.clean(a.sender(lambda w: self.find_user(hp.cut_name(w.lower())) is not None), hp.FROM_LEN)
         to = hp.cut_name(a.lc())
         text = hp.clean(a.all(), int(self.limits['line']))
         if not frm or not to or not text:
+            self._dropped(link, 'umsg', frm, 'incomplete')
             return
         target = self.find_user(to)
         if target is None:
+            self._dropped(link, 'umsg', frm, 'unknown recipient')
             return                      # TNN: unknown recipient, silently dropped
         self._send_to_user(SenderView(frm, link), target, text)
+
+    @staticmethod
+    def _dropped(link, cmd: str, frm: str, why: str):
+        """ A message line from a link that reaches nobody: never silent (TestBBS r37). Only the
+        sender, never the text (user data). """
+        log_throttled(logger, logging.WARNING, ('converse-drop', link.link_id, cmd),
+                      f"Converse: {cmd.upper()} from {frm or '?'} via host link {link.name or link.link_id} "
+                      f"dropped ({why})")
 
     def _h_invi(self, link, a):
         frm = hp.cut_name(a.lc())

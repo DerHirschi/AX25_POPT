@@ -1,0 +1,3 @@
+# BPQ node 6.x (DEV-Netzscan, BEISPIELZEILEN_JE_TYP.md), generalised.
+>>> V
+ABCBPQ:MD1AAA-8} Version 6.0.25 (64 bit)

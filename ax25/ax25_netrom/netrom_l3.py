@@ -167,6 +167,7 @@ class NetRomL3:
         if self._send_i(best, frame):
             best.stats['tx_l3'] += 1
             self.e.l3heard.tx(node.call, len(frame))     # l3misc.c l3tx(): tx_bytes of the destination
+            self.last_l4_peer = best        # L4 retry grace (PRIO 64 A2): neighbour of this frame
             return True
         return False
 
@@ -189,17 +190,31 @@ class NetRomL3:
                     self.e.links.disconnect(peer)
                 continue
             if peer.rtt_time <= 0:
-                if peer.typ == THENET:
-                    srtt = self.e.links.l2_srtt10(peer)
-                    self.db.update_peer_quality(peer, srtt * 4, DONT_CHANGE_QUAL)
-                    if self.db.add_route(peer, peer.call, 1) is not None:
-                        self.db.update_lt(peer, peer.call, 1)
-                    peer.rtt_time = L3_RTT_TIME
-                elif not (L4NOBAKE and peer.soll_typ == NETROM):
-                    # L4NOBAKE: a 'N' neighbour is only measured once its type is fixed
-                    self.send_l3srtt_frame(peer)
+                self._rtt_due(peer)
             else:
                 peer.rtt_time -= 1
+
+    def rtt_now(self, peer):
+        """U-6a: link to a neighbour we called is up: measure at once instead of on the next second, so the
+        first L3 frame follows the UA directly (the neighbour holds its C-Text until it sees one)."""
+        if not is_netrom_class(peer.typ) or not peer.enabled or peer.internal or not peer.is_up:
+            return
+        if THENETMOD and peer.on_demand:
+            return
+        if peer.rttstart or peer.rtt_time > 0:
+            return
+        self._rtt_due(peer)
+
+    def _rtt_due(self, peer):
+        if peer.typ == THENET:
+            srtt = self.e.links.l2_srtt10(peer)
+            self.db.update_peer_quality(peer, srtt * 4, DONT_CHANGE_QUAL)
+            if self.db.add_route(peer, peer.call, 1) is not None:
+                self.db.update_lt(peer, peer.call, 1)
+            peer.rtt_time = L3_RTT_TIME
+        elif not (L4NOBAKE and peer.soll_typ == NETROM):
+            # L4NOBAKE: a 'N' neighbour is only measured once its type is fixed
+            self.send_l3srtt_frame(peer)
 
     def send_l3srtt_frame(self, peer):
         if peer.typ > NETROM:
@@ -264,7 +279,10 @@ class NetRomL3:
                 peer.soll_typ = INP     # type fixed now (runtime only, the config keeps 'N')
             self.send_inp_nodebeacon(peer)
         if peer.typ == INP:
-            peer.maxtime = int(rtt['maxtime'] or 0)
+            maxtime = int(rtt['maxtime'] or 0)
+            # out of range ($M <= 0 or beyond HORIZON, e.g. a broken build): no limit, as without $M.
+            # A negative limit would keep every new destination from this neighbour's reports.
+            peer.maxtime = maxtime if 0 < maxtime <= HORIZON else 0
         if rtt['srtt'] >= 5:
             self.db.update_peer_quality(peer, DONT_CHANGE_QUAL, rtt['srtt'])
             self.e.history.his_quality(peer.call, peer.his_quality)
@@ -301,7 +319,8 @@ class NetRomL3:
                         self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias), to_peer=True)
                     peer.obscnt = OBC_BRO
             if peer.typ == THENET and peer.quality < 1:
-                peer.quality = self.e.params['min_quality']
+                # ROUTES <call> QUAL= of the config, else Min-Quality (TNN worqua)
+                peer.quality = getattr(peer, 'cfg_quality', 0) or self.e.params['min_quality']
 
     def rx_broadcast(self, peer, data: bytes):
         """NODES entries (UI or TNN BROAD), rx_broadcast()"""
@@ -415,6 +434,9 @@ class NetRomL3:
             self.inform_peer(peer, CHANGES)
         if peer.typ != INP:
             broint = self.e.params['infocast'] if peer.typ == TNN else self.e.params['broadcast']
+            factor = getattr(self.e, 'dx_factor', None)
+            if factor is not None:
+                broint *= factor(peer)          # DX mode: full report rarer (N+ only), CHANGES unchanged
             peer.brotim += 1
             if peer.brotim >= broint:
                 peer.brotim = 0

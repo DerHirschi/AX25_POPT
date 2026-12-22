@@ -29,7 +29,7 @@ Server nur mit Status unchanged (3 Byte statt des ganzen Inhalts).
 import json
 import zlib
 
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, MAX_OUT_ADMIN, MAX_S_ADMIN
 
 ADMIN_FLAG_V2   = 0x20
 
@@ -167,7 +167,7 @@ def decode_body(status: int, z: bool, data: bytes):
        unchanged -> {'status': 'unchanged'}
     """
     if z:
-        data = LZHUF_Comp().decode(bytes(data))
+        data = LZHUF_Comp().decode(bytes(data), max_out=MAX_OUT_ADMIN, max_s=MAX_S_ADMIN)   # LzhufError = ValueError
     if status == ST_UNCHANGED:
         return {'status': 'unchanged'}, None
     if status == ST_ERROR:

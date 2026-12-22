@@ -13,7 +13,8 @@ from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 
 DEFAULT = {'rate_lines': 20, 'rate_window': 10, 'host_enabled': False, 'hostname': '', 'host_ssid': 0,
-           'station_call': '', 'host_links': [], 'host_limits': {}, 'trace': False, 'web_hostnet': False}
+           'station_call': '', 'nodes_alias': '', 'host_links': [], 'host_limits': {}, 'trace': False, 'web_hostnet': False,
+           'tcp_listen': False, 'tcp_bind': '127.0.0.1', 'tcp_listen_port': 3600}     # S2: server off by default
 
 
 def expect(**kw):

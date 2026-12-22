@@ -50,10 +50,30 @@ ENTRIES = [
        'Call of an own station of type CONV: host links dial from it. Empty = node call with the SSID '
        'above. Connects to any CONV station go straight into the converse.'),
       'str', max_len=9, owner=_OWNER),
+    P('converse.nodes_alias', 'converse.host', ('NODES-Alias', 'NODES alias'),
+      ('Alias der Converse-Station im NET/ROM-Rundspruch (NODES), z. B. CONV wie bei xnet. Leer (ab Werk) = '
+       'nicht melden. Nur mit Converse-Station; ein eigener Eintrag in der Routing-Liste „lokal“ hat Vorrang.',
+       'Alias of the converse station in the NET/ROM broadcast (NODES), e.g. CONV as with xnet. Empty '
+       '(default) = not announced. Only with a converse station; an own entry in the routing list "local" '
+       'wins.'),
+      'str', max_len=6, owner=_OWNER),
     P('converse.web_hostnet', 'converse.host', ('Web-Nutzer im Host-Netz sichtbar', 'Web users visible in the host network'),
       ('Aus: Nutzer des Web-Converse und ihre Texte bleiben auf diesem Host (gehen nicht über Host-Links, '
        'also auch nicht auf Funk). Gilt ab der nächsten Anmeldung.',
        'Off: users of the web converse and their texts stay on this host (not over host links, so not on '
        'the air). Applies from the next login.'),
       'bool', owner=_OWNER),
+    P('converse.tcp_listen', 'converse.host', ('TCP-Server für Host-Links', 'TCP server for host links'),
+      ('Nimmt Host-Links über TCP an, nur von eingetragenen Partnern (Weg TCP oder „nur annehmen“ mit '
+       'Adresse) und nur mit dem Hauptschalter. Ab Werk aus. Prüft das Security-System.',
+       'Accepts host links over TCP, only from configured partners (way TCP or "accept only" with an '
+       'address) and only with the master switch. Off by default. Checked by the security system.'),
+      'bool', owner=_OWNER),
+    P('converse.tcp_bind', 'converse.host', ('TCP-Server: Adresse', 'TCP server: address'),
+      ('IP-Adresse, auf der der Server hört. Ab Werk 127.0.0.1 (nur dieser Rechner); 0.0.0.0 = alle.',
+       'IP address the server listens on. Default 127.0.0.1 (this computer only); 0.0.0.0 = all.'),
+      'str', max_len=45, owner=_OWNER),
+    P('converse.tcp_listen_port', 'converse.host', ('TCP-Server: Port', 'TCP server: port'),
+      ('Port des Servers, ab Werk 3600 (wie conversd).', 'Port of the server, default 3600 (as conversd).'),
+      'int', range=(1, 65535), owner=_OWNER),
 ]

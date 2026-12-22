@@ -14,7 +14,7 @@ import copy
 import threading
 
 from ax25.ax25_netrom.codec import norm_call
-from core.routing.config import LINK_TYPES, normalize_link, norm_alias
+from core.routing.config import LINK_TYPES, ROUTE_QUALITY_RANGE, normalize_link, norm_alias
 from core.routing.constants import PARAM_LIMITS, INP
 from core.routing.config_saver import ConfigSaver
 from cfg.logger_config import logger
@@ -298,9 +298,18 @@ class RoutingAdmin:
 
     # ---- ROUTES <call> QUAL= / CONSTATUS= (RoutesL4Para) -----------------
     def peer_l4para(self, call: str, port_id: int, quality: int | None = None, constatus: int | None = None):
+        """ROUTES <call> QUAL=/CONSTATUS=: applied at once and stored in the config (TNN keeps
+        both in its start file, 'R <call> QUAL=n CONSTATUS=n')."""
         if constatus in (0, 1):
             self.link_set(call, port_id, constatus=bool(constatus))
         if quality is not None:
+            low, high = ROUTE_QUALITY_RANGE
+            if low <= int(quality) <= high:
+                key = norm_call(call)
+
+                def fnc(routing):
+                    routing.setdefault('route_quality', {})[key] = int(quality)
+                self._change(fnc)
             self.e.post('peer_quality', norm_call(call), int(port_id), int(quality))
 
     # ---- IP (TNN IPADDR, IPROUTE, ARP, KERNELIF) ---------------------------
@@ -365,7 +374,8 @@ class RoutingAdmin:
     # ---- autorouting (core/routing/auto_route.py, TNN L4AUTO) -----------------------
     def auto_set(self, ports: dict | None = None, **values) -> dict:
         """routing['auto']: ports {port_id: mode 0..4} (merged, 0 removes), max_km, unknown,
-        max_links, idle_min, lock_export, lock_transit. Saved and applied at once (config reload: auto links are re-checked)."""
+        max_links, idle_min, lock_export, lock_transit, ctext_hold {port_id: s} (merged, None removes: the
+        port decides). Saved and applied at once (config reload: auto links are re-checked)."""
         from core.routing.config import normalize_auto_cfg, AUTO_LIMITS, AUTO_SWITCHES
         for port_id, mode in (ports or {}).items():
             if int(mode) and int(port_id) in getattr(self.e, 'virtual_ports', ()):
@@ -378,6 +388,12 @@ class RoutingAdmin:
             for key, value in values.items():
                 if key in AUTO_LIMITS or key in AUTO_SWITCHES:
                     auto[key] = value
+                elif key == 'ctext_hold' and isinstance(value, dict):
+                    for port_id, secs in value.items():
+                        if secs is None:
+                            auto['ctext_hold'].pop(int(port_id), None)
+                        else:
+                            auto['ctext_hold'][int(port_id)] = int(secs)
             routing['auto'] = normalize_auto_cfg(auto)
             return dict(routing['auto'])
         return self._change(fnc)

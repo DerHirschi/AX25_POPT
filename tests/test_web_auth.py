@@ -328,7 +328,8 @@ class TestLoginOverHttp(unittest.TestCase):
         logged = set_cookie.split(';')[0]
         self.assertNotEqual(logged, anon)                       # session fixation
         self.assertEqual(self.req('GET', '/api/me', cookie=anon)[0], 401)
-        self.assertEqual(self.req('GET', '/api/me', cookie=logged)[1], {'user': 'MD1ABC', 'state': 'full', 'converse': False})
+        self.assertEqual(self.req('GET', '/api/me', cookie=logged)[1], {'user': 'MD1ABC', 'state': 'full', 'converse': False, 'aprs_map': False,
+                                                                   'mail': {'manage': False, 'send': False, 'send_bulletins': False}})
         self.assertTrue(self.sec.reports('login_ok'))
         status, _, set_cookie = self.req('POST', '/api/logout', {}, logged, data['csrf'])
         self.assertEqual(status, 200)

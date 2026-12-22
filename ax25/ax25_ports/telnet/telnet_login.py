@@ -170,6 +170,13 @@ class LoginMachine:
         self.state = CALL
         return self._text(message + '\r') + self._prompt_call()
 
+    def refuse(self, reason: str, message: str) -> bytes:
+        """ The server refuses this attempt without checking the password (brute force wait) and closes. """
+        if self.state != AUTH_WAIT:
+            return b''
+        self._events.append(('login_fail', self.call, reason))
+        return self._close(reason, message)
+
     def tick(self, now: float) -> bytes:
         if self.state in (DONE, CLOSED):
             return b''

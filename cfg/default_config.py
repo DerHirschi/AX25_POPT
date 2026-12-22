@@ -5,6 +5,7 @@ from cfg.constant import DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_RX_COL, DEF_PORT_MON_
     DEF_PORT_MON_BG_COL, TNC_KISS_CMD, TNC_KISS_CMD_END, DEF_STAT_QSO_BG_COL, DEF_TEXTSIZE, TASK_TYP_BEACON, \
     TASK_TYP_MAIL, CLI_TYP_NO_CLI
 from schedule.popt_sched import getNew_schedule_config
+from cfg.aprs_srv_cfg import getNew_APRS_srv_cfg  # noqa: F401  (PRIO 74: config key 'aprs_srv')
 
 
 #######################################
@@ -34,12 +35,25 @@ def getNew_station_cfg():
 
 #######################################
 # Port CFG
+# U2c B3 (DEV-Config CONFIG>TNC-2): factory values per port type, only for NEW ports (GUI, wizard, console).
+# getNew_port_cfg() stays type free: it also fills missing keys of old configs. Import keeps the file values.
+PORT_TYPE_DEFAULTS = {
+    'KISSTCP': dict(parm_kiss_send_init=False),     # KISS over TCP (Direwolf, soundmodem): no TNC init strings
+}
+
+
+def port_type_defaults(typ: str) -> dict:
+    """ copy of the factory values of a port type for a new port ({} for other types) """
+    return dict(PORT_TYPE_DEFAULTS.get(str(typ or ''), {}))
+
+
 def getNew_port_cfg():
     return dict(
         parm_PortNr = -1,
         parm_PortName = '',
         parm_PortTyp = '',  # 'KISSTCP' (Direwolf), 'KISSSER' (Linux AX.25 Device (kissattach)), 'AXIP' AXIP UDP
         parm_PortParm = ('', 0),    # (IP, Port) | (Serial-Device, Baud)
+        parm_port_kind = 'auto',    # PRIO 43 statistics only: 'auto' (by type) | 'radio' | 'ip', cfg/port_kind.py
 
         parm_TXD = 400,  # TX Delay for RTT Calculation  !! Need to be high on AXIP for T1 calculation
         parm_digi_TXD_factor = 4,   # digi waits parm_TXD x factor after RX before digipeating (PRIO 38 D4)
@@ -94,6 +108,7 @@ def getNew_port_cfg():
         parm_full_duplex = False,       # Pseudo Full duplex Mode (Just for AXIP)
         parm_axip_Multicast = False,    # AXIP Multicast
         parm_axip_fail = 30,            # AXIP Max Connection Fail
+        parm_axip_watch = True,         # PRIO 44: detect a closed UDP port of AXIP peers (warning, log)
         parm_Multicast_anti_spam = 2,   # AXIP Multicast Anti Spam Timer. ( Detects loops and duplicated msgs)
         # port_parm_MaxPac = 20 # Max Packets in TX Buffer (Non Prio Packets)
         # Monitor Text Color
@@ -115,7 +130,7 @@ def getNew_port_cfg():
         parm_eax_fallback_tries = 2,        # 'try': SABME tries before SABM
         parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
         parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
-        parm_eax_xid            = True,     # own XID after UA on links set up with SABME
+        parm_eax_xid            = False,    # own XID after UA on links set up with SABME (TNN: FRMR, 21.12.)
         # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
         parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
         parm_dama_masters       = [],       # calls with SSID, first = preferred
@@ -157,6 +172,8 @@ def getNew_BBS_cfg():
         #  local_user    = [] # Get from User-DB ?
         local_theme     = ['TEST'],                     # Local Bulletin Theme
         local_dist      = ['LOCAL', 'LOKAL', 'HOME'],   # Local Distributor - Default ['<OWN-BBS-CALL>']
+        web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
+        guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
@@ -356,7 +373,7 @@ def getNew_APRS_IGate_cfg():
         igate_is_to_rf      = False,    # WZ4b: new configs never send to RF; old files keep theirs (cfg_migrate step 3)
         igate_max_distance  = 80,       # km für IS→RF
         igate_local_time    = 60,       # Minuten, wie lange eine Station "lokal" gilt
-        igate_ports         = [],       # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
+        igate_ports         = [],       # port ids the IGate works on (empty = none: off by default, B2)
         igate_dup_time      = 30,       # Doppelte Pakete für X Sek. blocken
     )
 
@@ -367,7 +384,7 @@ def getNew_APRS_DIGI_cfg():
         digi_trace_active   = True,
         digi_trace_all      = True,
         digi_dup_time       = 30,
-        digi_ports          = [],
+        digi_ports          = [],       # port ids the digi works on (empty = none: off by default, B2)
     )
 
 
@@ -397,6 +414,12 @@ def getNew_APRS_ais_cfg():
         # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
         # stations not heard for n days are dropped; 0 = never
         'aprs_node_keep_days': 30,
+        # most stations in the node table, the longest unheard go first (1000-200000, CORE>APRS-4)
+        'aprs_node_max': 20000,
+        # tracks for the web map (APRS>WEB-3, in memory): points per station (0 = off), age, stations
+        'aprs_track_points': 20,
+        'aprs_track_age_min': 120,
+        'aprs_track_max': 5000,
         # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
         # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
         'aprs_wx_keep_days': 365,
@@ -532,7 +555,17 @@ def getNew_maniGUI_parm():
         gui_parm_style_name         = "default",
         #################
         # Autosave
-        param_autosave              = 60 # Minutes
+        param_autosave              = 60, # Minutes
+        #################
+        # Box mail list: keep mail lists and mails a remote box prints in the QSO window (DEV-GUI, GUI>CONFIG-15)
+        gui_parm_boxmail_on         = True,
+        #################
+        # Status bars: font size (pt) and padding top/bottom (px), upper AX25StatusFrame and lower
+        # ConnStatusBar (DEV-GUI, GUI>CONFIG-17; default as before)
+        gui_parm_stat_bar_top_size      = 9,
+        gui_parm_stat_bar_top_pad       = 0,
+        gui_parm_stat_bar_bottom_size   = 9,
+        gui_parm_stat_bar_bottom_pad    = 0,
     )
 
 
@@ -619,12 +652,15 @@ def getNew_pipe_cfg():
         # File <> Pipe
         pipe_parm_pipe_tx           ='',
         pipe_parm_pipe_rx           ='',
+        pipe_parm_rx_max_kib        =10240,     # receive file at most 10 MiB, then the pipe is in error (S9)
         # Backend Param. pipe_be_address has no default on purpose: its meaning and default depend on the
         # backend (tcp server: loopback, SECURITY-57; serial: device/baud), the code gives it (CONFIG>PRP-8).
         # (pipe_be_c_address was never read: removed)
         pipe_be_send_at_init          = '', # Send to Pipe (not to AX25) at init
         pipe_be_flush_rx_at_init      = False,
-        # pipe_be_reinit_conn           = False,
+        pipe_be_reinit_conn           = False,  # connected pipe: build the link again after a loss (S8)
+        pipe_be_queue_kib             = 64,     # queue limit per direction, 4..1024 KiB (S8, cfg/pipe_cfg.py)
+        pipe_parm_line_mode           = 'raw',  # 'raw' | 'text' (line ends at the AX.25 edge, S8)
     )
 
 #######################################
@@ -714,6 +750,8 @@ def getNew_PRP_cfg():
         handshake_timeout=90,       # Sekunden bis ein unbeantworteter Handshake verworfen wird
         admin_run_cmd=False,        # PRP-Admin RUN_COMMAND erlauben (Standard: aus!)
         admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer + aktiv = alle
+        ui_enabled=False,           # PRIO 76: PRP datagrams over UI frames (off; local only, keys per pair)
+        ui_mode='normal',           # burst planner: passive / normal / aggressive (prp/prp_ui/burst.py)
     )
 
 def getNew_RightLevelTab():

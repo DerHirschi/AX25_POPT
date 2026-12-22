@@ -46,6 +46,9 @@ DEFAULT_PROVIDERS = (
     'ax25aprs.aprs_stat_provider:make',         # DEV-APRS PRIO 23: weather stations (G1), monitor (G5)
     'core.statistics.aprs_provider:make',       # APRS packets, stations, messages, IGate, digi (no weather)
     'automation.stat_provider:make',            # DEV-Automation S3b: sensors
+    'core.statistics.log_provider:make',        # PRIO 71 A2: warnings/errors of the log (cleaned ring)
+    'core.statistics.ax25_routes_provider:make',  # PRIO 73 R1: AX.25 routes (route audit window)
+    'core.routing.route_stat_provider:make',    # PRIO 73 R3: NET/ROM routes (DEV-NetRom)
 )
 CACHE_MAX_AGE = 30.0
 CACHE_MAX_KEYS = 200
@@ -90,6 +93,12 @@ class StatisticsHub:
                     provider = factory(self._popt)
                     if provider is not None:
                         self._add(provider)
+                except ModuleNotFoundError as ex:
+                    self._failed[path] = repr(ex)
+                    if ex.name != mod_name:
+                        logger.exception(f'Statistics: provider {path} could not be loaded')
+                    else:               # the module comes with another branch (e.g. not merged yet)
+                        logger.info(f'Statistics: provider module {mod_name} not present')
                 except Exception as ex:
                     self._failed[path] = repr(ex)
                     logger.exception(f'Statistics: provider {path} could not be loaded')
@@ -100,7 +109,7 @@ class StatisticsHub:
             return self._providers.get(provider_id)
 
     def providers(self) -> list:
-        """ [{id, title_key, order, public, available, reason}] sorted by order """
+        """ [{id, title_key, order, public, area, available, reason}] sorted by order """
         self._load_pending()
         with self._lock:
             provs = list(self._providers.values())
@@ -109,7 +118,8 @@ class StatisticsHub:
             res = self._call(prov, 'available')
             ok, reason = res if isinstance(res, tuple) else (False, 'stat_not_available')
             out.append({'id': prov.id, 'title_key': prov.title_key, 'order': prov.order,
-                        'public': bool(prov.public), 'available': bool(ok), 'reason': reason})
+                        'public': bool(prov.public), 'area': getattr(prov, 'area', 'stats') or 'stats',
+                        'available': bool(ok), 'reason': reason})
         return sorted(out, key=lambda e: (e['order'], e['id']))
 
     def describe(self, provider_id: str):
@@ -124,6 +134,20 @@ class StatisticsHub:
             log_throttled(logger, logging.WARNING, ('stat', getattr(prov, 'id', '?'), method),
                           f'Statistics: provider {getattr(prov, "id", "?")}.{method}() failed', exc_info=True)
             return None
+
+    def routes(self, provider_id: str, start: float, end: float, filters=None):
+        """ Table of a route provider (core/statistics/provider.ROUTE_COLUMNS), None if not available """
+        prov = self.get_provider(provider_id)
+        return self._call(prov, 'routes', start, end, filters) if hasattr(prov, 'routes') else None
+
+    def route_detail(self, provider_id: str, route_id: str, start: float, end: float):
+        prov = self.get_provider(provider_id)
+        return self._call(prov, 'route_detail', route_id, start, end) if hasattr(prov, 'route_detail') else None
+
+    def coverage(self, provider_id: str) -> dict:
+        """ {resolution: oldest epoch second with data} of a provider ({} if unknown or failing) """
+        prov = self.get_provider(provider_id)
+        return (self._call(prov, 'coverage') if prov else None) or {}
 
     def resolve_resolution(self, provider_id: str, query: Query) -> str:
         if query.resolution != 'auto':
@@ -210,7 +234,8 @@ class StatisticsHub:
         kind: 'series' (args: query) | 'table' (table_id, start, end, entity_ids, limit) |
               'kpis' (start, end, public_only) | 'events' (start, end, kinds, public_only) |
               'entities' (entity_type, start, end) | 'snapshot' |
-              'audit' (start, end: events of all providers + open security notices, core/statistics/audit.py)
+              'audit' (start, end: events of all providers + open security notices, core/statistics/audit.py) |
+              'routes' (start, end, filters) | 'route_detail' (route_id, start, end): route audit providers
         kpis/events: provider_id '' = all providers """
         return self.lookup(kind, provider_id, callback, max_age, **args)[0]
 
@@ -261,6 +286,10 @@ class StatisticsHub:
             return self.entities(provider_id, args['entity_type'], args['start'], args['end'])
         if kind == 'snapshot':
             return self.snapshot(provider_id, max_age=0.0)
+        if kind == 'routes':
+            return self.routes(provider_id, args['start'], args['end'], args.get('filters'))
+        if kind == 'route_detail':
+            return self.route_detail(provider_id, args['route_id'], args['start'], args['end'])
         if kind == 'audit':
             return audit.collect(self, args['start'], args['end'], self.notice_counts)
         raise ValueError(f'unknown kind {kind!r}')

@@ -21,6 +21,7 @@ from sql_db.db_main import SQL_Database
 from db_fixtures import DEST_BBS, seed, seed_states
 from db_schema_2_127_11 import SQLITE_TABLES_2_127_11
 from test_db_characterization import FWD_MSG, ROW_SHAPES
+from tests.log_assert import assert_no_logs
 
 DB_NAME = 'popt_db'
 BID_COUNTER = 500
@@ -130,7 +131,7 @@ class TestUpgradeFrom_2_127_11(unittest.TestCase):
         with self.assertLogs('PoPT', 'INFO'):
             self.start().close_db()
         after_first = dump(self.path)
-        with self.assertNoLogs('PoPT', 'WARNING') if hasattr(self, 'assertNoLogs') else _nothing():
+        with assert_no_logs(self, 'PoPT', 'WARNING'):
             db = self.start()
         self.assertEqual(dump(self.path), after_first)
         db.close_db()

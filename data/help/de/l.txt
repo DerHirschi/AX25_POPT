@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (l, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Neue Nachrichten seit deinem letzten L auflisten
+@syntax L
+@see LL, LN, LB, R
+Listet wie bei FBB deine persoenlichen Nachrichten und die Bulletins, die
+seit deinem letzten L neu in die Mailbox gekommen sind, neueste zuerst.
+Ein zweites L direkt danach meldet deshalb keine neuen Nachrichten.
+Nach einem Neustart der Mailbox listet das erste L einmal alle.
+Beispiel:
+  L

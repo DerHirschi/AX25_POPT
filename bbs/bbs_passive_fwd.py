@@ -32,7 +32,7 @@ from bbs.bbs_fwd_pw import split_sid_line
 from cfg.constant import KISSDEVICES
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, MAX_OUT_MAIL, MAX_S_MAIL
 
 CFG_ON       = 'passive_fwd'            # main switch, off by default
 CFG_CALLS    = 'passive_fwd_calls'      # listed stations (base calls), empty by default
@@ -130,7 +130,7 @@ def decode_passive_bin(raw: bytes, crc16: bool):
         return None
     size = int.from_bytes(data[:4], 'little')
     try:
-        text = LZHUF_Comp().decode(data)
+        text = LZHUF_Comp().decode(data, max_out=MAX_OUT_MAIL, max_s=MAX_S_MAIL)
     except Exception:                   # broken data: any error of the decoder means "drop it"
         return None
     if not text or len(text) != size:
@@ -561,7 +561,7 @@ class PassiveForward:
                 _STATS.drop(DROP_HAVE, bid)
                 return
             headers = {bid: prop}
-            parse_rx_mail(headers, text, _LOG_TAG)
+            _bid, path_data, _from, _text = parse_rx_mail(headers, text, _LOG_TAG)
             msg = headers[bid]
             msg['fwd_path'] = []        # no routes from passive mails
             msg['hold'] = hold
@@ -578,6 +578,9 @@ class PassiveForward:
             db.bbs_add_in_marks(bid, heard_marks(here.call, there.call))
             if hasattr(bbs, 'note_rx_bid'):
                 bbs.note_rx_bid(bid)
+            if hasattr(bbs, 'note_rx_path'):     # PRIO 58c: edges between the boxes only (it never reached us)
+                bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], typ=prop.get('message_type', ''),
+                                 passive=True)
         except Exception:
             logger.exception(_LOG_TAG + f"store {bid}")
             _STATS.drop(DROP_PARSE, bid)

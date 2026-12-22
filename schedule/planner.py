@@ -1,0 +1,697 @@
+"""
+Planner: one place for everything that runs on a time plan (PRIO 69, DEV-Scheduler, step S1).
+Sketch: DEV-Scheduler/berichte/SKIZZE_SCHEDULER.md, tests: TESTMATRIX_S0_S2.md (P-xx). Tk-free, Python 3.8.
+
+Owner thread: only the core tasker changes the planner (tick()). Other threads (GUI, PRP, wizard) put
+commands into a queue, the next tick runs them; reading is a copy taken under the lock. A call from the
+owner thread itself runs at once (W4). While the core does not tick (is_ticking() false: GUI exit,
+stop, before the first round) commands from other threads are refused (REASON_NOT_RUNNING).
+
+Providers register their entries: the scheduler tasks (beacon, APRS beacon, forward, AutoMail; from S2
+on) run here ('run'); automation rules and system jobs only show their next date and report their
+result ('observe'). A provider is an object with
+    source: str
+    entries() -> [dict(eid, kind, title, target='', port_ids=(), rule=None, mode='run', enabled=True,
+                       action=None, gate=None, conf=None)]
+    action(spec, trigger) -> None | (result, reason)     run it (in the core thread)
+    gate(spec) -> (ok, reason)                           may it run now? (beacon switch, NOCALL, ...)
+
+Gates and plan (F10): like the scheduler of today, a closed gate does not move the plan on; when it
+opens, the entry runs once at once (catch-up). Option gate_advances: the plan moves on anyway.
+A suspended entry moves on and its runs are skipped (suspend means "leave these runs out").
+
+Nothing is sent from here before S2: no provider is registered in S1.
+"""
+import collections
+import copy
+import logging
+import threading
+import time
+from typing import Callable, Optional
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from schedule.plan_ids import conf_hash
+from schedule.plan_rules import KIND_DUE, KIND_EVENT, KIND_IMPOSSIBLE
+
+LOG_TAG = 'Planner: '
+
+MODE_RUN, MODE_OBSERVE = 'run', 'observe'
+OK, SKIPPED, ERROR = 'ok', 'skipped', 'error'
+KIND_NONE = 'none'                  # next_kind of an entry that is off
+
+KIND_BEACON, KIND_APRS, KIND_FWD, KIND_MAIL = 'BEACON', 'APRS-BEACON', 'FWD', 'MAIL'
+KIND_CMD, KIND_RULE, KIND_JOB, KIND_MAILBEACON = 'CMD', 'RULE', 'JOB', 'MAIL-BEACON'
+ALLOWED_KINDS = (KIND_BEACON, KIND_APRS, KIND_FWD, KIND_MAIL, KIND_CMD, KIND_RULE, KIND_JOB, KIND_MAILBEACON)
+OBSERVE_ONLY_KINDS = (KIND_RULE, KIND_JOB, KIND_MAILBEACON)
+
+# reason codes (texts for GUI/CLI later through string_tab)
+REASON_SCHEDULE = 'schedule'
+REASON_WINDOW = 'window'
+REASON_SUSPENDED = 'suspended'
+REASON_DISABLED = 'disabled'
+REASON_UNKNOWN = 'unknown_entry'
+REASON_OBSERVE = 'observe_only'
+REASON_NOT_RUNNING = 'not_running'
+REASON_REMOTE_FORBIDDEN = 'remote_forbidden'
+REASON_CMD_DISABLED = 'cmd_disabled'
+REASON_NO_ACTION = 'no_executor'
+REASON_QUEUED = 'queued'
+REASON_GATE = 'gate'
+REASON_EXCEPTION = 'exception'
+
+REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
+LOCAL_ORIGINS = (None, '', 'local')
+QUEUE_MAX = 500                     # commands waiting for the next tick; more are refused
+
+
+def getNew_planner_cfg() -> dict:
+    """ planner_cfg (POPT_CFG section from S2 on; schema and remote flags with DEV-Config/DEV-PRP).
+    Local only: history_file, history_file_max_kb, cmd_enabled. """
+    return dict(
+        history_max=500,            # records kept in memory (50..5000)
+        history_file=False,         # F1: keep the history over a restart (S1b)
+        history_file_max_kb=256,    # rotation limit of the history file (16..4096)
+        log_skips=True,             # skipped runs into the history (False: counters only)
+        gate_advances=False,        # F10: a closed gate moves the plan on (False = as before)
+        interval_grid=False,        # F5: intervals on a fixed grid (S7)
+        catchup='none',             # F4: 'none' | 'once' (S7)
+        catchup_max_min=10,         # 1..1440
+        max_search_years=28,        # 8..28, calendar search limit
+        burst_spread_s=0,           # F6: spread radio entries due at once (0..300, S7)
+        gui_refresh_s=1,            # 1..10
+        cmd_enabled=False,          # F9: connect + command entries (local only)
+    )
+
+
+_LIMITS = dict(history_max=(50, 5000), history_file_max_kb=(16, 4096), catchup_max_min=(1, 1440),
+               max_search_years=(8, 28), burst_spread_s=(0, 300), gui_refresh_s=(1, 10))
+_BOOLS = ('history_file', 'log_skips', 'gate_advances', 'interval_grid', 'cmd_enabled')
+
+
+def normalize_planner_cfg(cfg) -> dict:
+    """ -> complete planner_cfg; numbers clamped to their range, wrong types -> default (logged) """
+    result = getNew_planner_cfg()
+    if not isinstance(cfg, dict):
+        return result
+    for key, (low, high) in _LIMITS.items():
+        if key not in cfg:
+            continue
+        try:
+            value = int(cfg[key])
+        except (TypeError, ValueError):
+            logger.warning(LOG_TAG + f"planner_cfg.{key}: {cfg[key]!r} is no number, default {result[key]}")
+            continue
+        if not low <= value <= high:
+            logger.warning(LOG_TAG + f"planner_cfg.{key}: {value} out of {low}..{high}, limited")
+        result[key] = max(low, min(high, value))
+    for key in _BOOLS:
+        if key in cfg:
+            result[key] = bool(cfg[key])
+    if cfg.get('catchup') in ('none', 'once'):
+        result['catchup'] = cfg['catchup']
+    return result
+
+
+def is_remote(by: str = '', origin=None) -> bool:
+    """ a trigger from outside: by 'prp:<CALL>' / 'mqtt:<name>' / 'cli:<CALL>', or a rule whose event came
+    from outside (origin other than None/'local'); unknown origins count as remote (fail closed) """
+    by = str(by or '')
+    if any(by.startswith(p) for p in REMOTE_PREFIXES):
+        return True
+    return origin not in LOCAL_ORIGINS
+
+
+class _Entry:
+    __slots__ = ('eid', 'source', 'kind', 'title', 'target', 'port_ids', 'rule', 'mode', 'enabled', 'action',
+                 'gate', 'hash', 'suspended_until', 'last_run', 'last_result', 'run_count', 'skip_count',
+                 'error_count', 'blocked_due', 'spec')
+
+    def __init__(self, source, spec: dict):
+        self.eid = str(spec['eid'])
+        self.source = source
+        self.kind = str(spec.get('kind', ''))
+        self.title = str(spec.get('title', '') or self.eid)
+        self.target = str(spec.get('target', '') or '')
+        self.port_ids = tuple(spec.get('port_ids', ()) or ())
+        self.rule = spec.get('rule')
+        self.mode = MODE_OBSERVE if spec.get('mode') == MODE_OBSERVE or self.kind in OBSERVE_ONLY_KINDS else MODE_RUN
+        self.enabled = bool(spec.get('enabled', True))
+        self.action = spec.get('action')
+        self.gate = spec.get('gate')
+        conf = spec.get('conf', getattr(self.rule, 'conf', None))
+        self.hash = conf_hash([type(self.rule).__name__ if self.rule is not None else None, conf])
+        self.suspended_until = None
+        self.last_run = None
+        self.last_result = ''
+        self.run_count = self.skip_count = self.error_count = 0
+        self.blocked_due = None
+        self.spec = spec
+
+    def take_state(self, old: '_Entry', keep_rule: bool):
+        if keep_rule:
+            self.rule = old.rule
+        self.suspended_until = old.suspended_until
+        self.last_run, self.last_result = old.last_run, old.last_result
+        self.run_count, self.skip_count, self.error_count = old.run_count, old.skip_count, old.error_count
+        self.blocked_due = old.blocked_due if keep_rule else None
+
+    def next_due(self) -> Optional[float]:
+        return self.rule.next_due() if self.rule is not None else None
+
+    def next_kind(self) -> str:
+        if not self.enabled:
+            return KIND_NONE
+        if self.rule is None:
+            return KIND_EVENT
+        return self.rule.next_kind()
+
+    def public(self, now: float) -> dict:
+        nxt = self.next_due()
+        return dict(eid=self.eid, source=self.source, kind=self.kind, title=self.title, target=self.target,
+                    port_ids=self.port_ids, mode=self.mode, enabled=self.enabled, next_due=nxt,
+                    next_kind=self.next_kind(), in_s=(nxt - now) if nxt is not None else None,
+                    rule_text=self.rule.describe() if self.rule is not None else '',
+                    suspended_until=self.suspended_until, last_run=self.last_run, last_result=self.last_result,
+                    run_count=self.run_count, skip_count=self.skip_count, error_count=self.error_count)
+
+
+class Planner:
+    def __init__(self, cfg=None, clock: Callable[[], float] = time.time, is_ticking: Optional[Callable] = None,
+                 remote_brake: Optional[Callable] = None):
+        """ clock: wall clock (tests: fake). is_ticking: core_tasker.is_ticking (None = always).
+        remote_brake(eid, by) -> (ok, reason, retry_in_s): SendBrake.check_remote (DEV-Plan-Automation, R7). """
+        self._lock = threading.RLock()
+        self._clock = clock
+        self._is_ticking = is_ticking
+        self._remote_brake = remote_brake
+        self._cfg = normalize_planner_cfg(cfg)
+        self._providers = {}
+        self._entries = collections.OrderedDict()           # eid -> _Entry
+        self._history = collections.deque(maxlen=self._cfg['history_max'])
+        self._queue = collections.deque()
+        self._owner = None                                  # thread ident of the core tasker (first tick)
+        self._generation = 0
+        self._listeners = []
+        self._late_max = 0.0
+        self._stats = {}                                    # kind -> {ok, skipped, error}
+
+    # ------------------------------------------------------------------ config
+    def set_cfg(self, cfg):
+        with self._lock:
+            self._cfg = normalize_planner_cfg(cfg)
+            if self._history.maxlen != self._cfg['history_max']:
+                self._history = collections.deque(self._history, maxlen=self._cfg['history_max'])
+            self._changed()
+
+    def cfg(self) -> dict:
+        with self._lock:
+            return dict(self._cfg)
+
+    # ------------------------------------------------------------------ threads
+    def bind_owner(self, ident=None):
+        """ the core tasker thread; tick() binds itself on its first call """
+        self._owner = ident if ident is not None else threading.get_ident()
+
+    def _in_owner(self) -> bool:
+        return self._owner is not None and threading.get_ident() == self._owner
+
+    def _ticking(self) -> bool:
+        if self._owner is None:
+            return False                                    # before the first round
+        if self._is_ticking is None:
+            return True
+        try:
+            return bool(self._is_ticking())
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'planner_is_ticking', LOG_TAG + f"is_ticking: {ex!r}")
+            return False
+
+    def _command(self, fnc, *args, structural=False):
+        """ -> (accepted, reason): run at once in the owner thread, else queue it for the next tick.
+        structural (register/refresh/unregister): before the first tick it runs at once (start, no core
+        thread yet), later it is queued even while the core does not tick. Other commands are refused
+        while the core does not tick (REASON_NOT_RUNNING). """
+        if self._in_owner() or (structural and self._owner is None):
+            return fnc(*args)
+        if not structural and not self._ticking():
+            return False, REASON_NOT_RUNNING
+        with self._lock:
+            if len(self._queue) >= QUEUE_MAX:
+                log_throttled(logger, logging.WARNING, 'planner_queue', LOG_TAG + "command queue full, refused")
+                return False, REASON_NOT_RUNNING
+            self._queue.append((fnc, args))
+        return True, REASON_QUEUED
+
+    def _drain(self):
+        """ runs the commands that were queued when the tick began (new ones wait for the next tick,
+        so threads that keep queueing cannot hold the tick) """
+        with self._lock:
+            count = len(self._queue)
+        for _ in range(count):
+            with self._lock:
+                if not self._queue:
+                    return
+                fnc, args = self._queue.popleft()
+            try:
+                fnc(*args)
+            except Exception as ex:
+                logger.error(LOG_TAG + f"command {getattr(fnc, '__name__', fnc)} failed: {ex!r}", exc_info=True)
+
+    # ------------------------------------------------------------------ providers
+    def register(self, provider) -> bool:
+        source = str(getattr(provider, 'source', '') or '')
+        if not source:
+            logger.error(LOG_TAG + "provider without source refused")
+            return False
+        with self._lock:
+            if source in self._providers and self._providers[source] is not provider:
+                logger.error(LOG_TAG + f"provider {source!r} already registered, refused")
+                return False
+            self._providers[source] = provider
+        self.refresh(source)
+        return True
+
+    def unregister(self, source: str):
+        def _do():
+            with self._lock:
+                self._providers.pop(source, None)
+                for eid in [e for e, ent in self._entries.items() if ent.source == source]:
+                    del self._entries[eid]
+                self._changed()
+            return True, ''
+        return self._command(_do, structural=True)
+
+    def refresh(self, source: str):
+        """ the provider delivers its entries again (instead of reinit_*). An entry whose plan did not
+        change keeps its rule and with it its timing; state (counters, suspended) stays per eid. """
+        return self._command(self._refresh, source, structural=True)
+
+    def _refresh(self, source: str):
+        provider = self._providers.get(source)
+        if provider is None:
+            return False, REASON_UNKNOWN
+        try:
+            specs = list(provider.entries() or [])
+        except Exception as ex:
+            logger.error(LOG_TAG + f"provider {source!r} entries failed: {ex!r}", exc_info=True)
+            return False, REASON_EXCEPTION
+        new = collections.OrderedDict()
+        for spec in specs:
+            entry = self._build(source, spec)
+            if entry is None or entry.eid in new:
+                if entry is not None:
+                    logger.error(LOG_TAG + f"{source}: eid {entry.eid!r} twice, second one left out")
+                continue
+            new[entry.eid] = entry
+        with self._lock:
+            for eid, entry in new.items():
+                old = self._entries.get(eid)
+                if old is not None:
+                    entry.take_state(old, keep_rule=(old.hash == entry.hash))
+            for eid in [e for e, ent in self._entries.items() if ent.source == source and e not in new]:
+                del self._entries[eid]
+            self._entries.update(new)
+            self._changed()
+        return True, ''
+
+    def _build(self, source, spec) -> Optional[_Entry]:
+        try:
+            entry = _Entry(source, spec)
+        except (KeyError, TypeError, ValueError) as ex:
+            logger.error(LOG_TAG + f"{source}: bad entry {spec!r:.80}: {ex!r}")
+            return None
+        if entry.kind not in ALLOWED_KINDS:
+            logger.error(LOG_TAG + f"{source}: kind {entry.kind!r} not allowed ({entry.eid}), refused")
+            return None
+        if entry.kind == KIND_CMD and not self._cfg['cmd_enabled']:
+            logger.warning(LOG_TAG + f"{source}: {entry.eid} refused ({REASON_CMD_DISABLED})")
+            return None
+        return entry
+
+    # ------------------------------------------------------------------ commands
+    def trigger_now(self, eid: str, by: str = 'gui', origin=None):
+        """ run an entry now: through its gate (not its time window); the plan's gap starts again.
+        -> (accepted, reason); from another thread (True, 'queued') and the result goes to the history """
+        ok, reason = self._precheck(eid, by, origin)
+        if not ok:
+            return ok, reason
+        return self._command(self._trigger, eid, by, origin)
+
+    def _precheck(self, eid, by, origin):
+        with self._lock:
+            entry = self._entries.get(eid)
+            if entry is None:
+                return False, REASON_UNKNOWN
+            if entry.mode != MODE_RUN:
+                return False, REASON_OBSERVE
+            if entry.kind == KIND_CMD:
+                if not self._cfg['cmd_enabled']:
+                    return False, REASON_CMD_DISABLED
+                if is_remote(by, origin):
+                    return False, REASON_REMOTE_FORBIDDEN
+        return True, ''
+
+    def _trigger(self, eid, by, origin=None):
+        ok, reason = self._precheck(eid, by, origin)
+        now = self._clock()
+        with self._lock:
+            entry = self._entries.get(eid)
+        if not ok:
+            if entry is not None:
+                self._record(entry, now, f'manual:{by}', SKIPPED, reason)
+            return ok, reason
+        gate_ok, gate_reason = self._gate(entry)
+        if not gate_ok:
+            self._record(entry, now, f'manual:{by}', SKIPPED, gate_reason)
+            return False, gate_reason
+        if entry.rule is not None and not getattr(entry.rule, 'self_polled', False):
+            entry.rule.restart(now)                       # a self-polled action restarts its own plan
+        return self._run(entry, now, f'manual:{by}', 0.0)
+
+    def check_remote_trigger(self, eid: str, by: str, origin=None):
+        """ Q5: may a remote trigger run now? -> (ok, reason, retry_in_s). Reads only, uses up nothing;
+        trigger_now checks again in the tick. """
+        if not self._ticking():
+            return False, REASON_NOT_RUNNING, None
+        ok, reason = self._precheck(eid, by, origin)
+        if not ok:
+            return False, reason, None
+        with self._lock:
+            entry = self._entries.get(eid)
+            if entry.kind == KIND_CMD:
+                return False, REASON_REMOTE_FORBIDDEN, None
+            if entry.suspended_until is not None and entry.suspended_until > self._clock():
+                return False, REASON_SUSPENDED, None
+        gate_ok, gate_reason = self._gate(entry)
+        if not gate_ok:
+            return False, gate_reason, None
+        if self._remote_brake is not None:
+            try:
+                return tuple(self._remote_brake(eid, by))
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, 'planner_remote_brake', LOG_TAG + f"remote brake: {ex!r}")
+                return False, REASON_EXCEPTION, None
+        return True, '', None
+
+    def suspend(self, eid: str, until: Optional[float] = None, by: str = 'gui'):
+        """ leave out the runs of an entry until 'until' (epoch), None = until resume(). Runtime only. """
+        return self._command(self._suspend, eid, until, by)
+
+    def _suspend(self, eid, until, by):
+        with self._lock:
+            entry = self._entries.get(eid)
+            if entry is None:
+                return False, REASON_UNKNOWN
+            if entry.mode != MODE_RUN:
+                return False, REASON_OBSERVE
+            entry.suspended_until = float('inf') if until is None else float(until)
+            self._changed()
+        logger.info(LOG_TAG + f"{eid} suspended by {by}")
+        return True, ''
+
+    def resume(self, eid: str, by: str = 'gui'):
+        return self._command(self._resume, eid, by)
+
+    def _resume(self, eid, by):
+        with self._lock:
+            entry = self._entries.get(eid)
+            if entry is None:
+                return False, REASON_UNKNOWN
+            if entry.suspended_until is not None:
+                entry.suspended_until = None
+                self._changed()
+                logger.info(LOG_TAG + f"{eid} resumed by {by}")
+        return True, ''
+
+    def report(self, eid: str, result: str, reason: str = '', ts: Optional[float] = None, trigger: str = REASON_SCHEDULE):
+        """ result of an observe entry (rule, system job): into the history; its next date is computed
+        again after ts (Q1) """
+        return self._command(self._report, eid, result, reason, ts, trigger)
+
+    def _report(self, eid, result, reason, ts, trigger):
+        with self._lock:
+            entry = self._entries.get(eid)
+        if entry is None:
+            return False, REASON_UNKNOWN
+        ts = self._clock() if ts is None else float(ts)
+        if result not in (OK, SKIPPED, ERROR):
+            result = ERROR
+        self._record(entry, ts, trigger, result, reason)
+        if entry.rule is not None and hasattr(entry.rule, 'advance'):
+            entry.rule.advance(ts)
+        with self._lock:
+            self._changed()
+        return True, ''
+
+    # ------------------------------------------------------------------ tick
+    def tick(self, now: Optional[float] = None):
+        """ core tasker round (from S2 on every scheduler round, 1.5 s like today) """
+        if self._owner is None:
+            self.bind_owner()
+        self._drain()
+        now = self._clock() if now is None else now
+        with self._lock:
+            entries = list(self._entries.values())
+        for entry in entries:
+            try:
+                if entry.mode == MODE_RUN and entry.enabled:
+                    self._tick_run(entry, now)
+                elif entry.mode == MODE_OBSERVE and entry.rule is not None:
+                    nxt = entry.rule.next_due()
+                    if nxt is not None and nxt < now and hasattr(entry.rule, 'advance'):
+                        entry.rule.advance(now)           # passed without a report: show the next date
+                        if entry.rule.next_due() != nxt:  # an open window keeps its start: no change
+                            with self._lock:
+                                self._changed()
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('planner_tick', entry.eid),
+                              LOG_TAG + f"tick {entry.title}: {ex!r}", exc_info=True)
+
+    def _tick_run(self, entry: _Entry, now: float):
+        rule = entry.rule
+        if rule is None:
+            return
+        if getattr(rule, 'self_polled', False):
+            self._tick_self_polled(entry, now)
+            return
+        due_at = rule.next_due()
+        if due_at is None or now < due_at:
+            return
+        if entry.suspended_until is not None:
+            if entry.suspended_until > now:
+                if rule.poll(now) is not None:
+                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_SUSPENDED)
+                return
+            entry.suspended_until = None
+        if not self._cfg['gate_advances']:
+            ok, reason = self._gate(entry)
+            if not ok:                                  # F10: as before, the plan waits for the gate
+                if entry.blocked_due != due_at:
+                    entry.blocked_due = due_at
+                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, reason)
+                return
+            entry.blocked_due = None
+            res = rule.poll(now)
+            if res is None:
+                return
+            if res is False:
+                self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_WINDOW)
+                return
+            self._run(entry, now, REASON_SCHEDULE, now - due_at)
+            return
+        res = rule.poll(now)
+        if res is None:
+            return
+        if res is False:
+            self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_WINDOW)
+            return
+        ok, reason = self._gate(entry)
+        if not ok:
+            self._record(entry, now, REASON_SCHEDULE, SKIPPED, reason)
+            return
+        self._run(entry, now, REASON_SCHEDULE, now - due_at)
+
+    def _tick_self_polled(self, entry: _Entry, now: float):
+        """ S2 facade: the action itself decides whether it is due and gated (the old tasker start functions,
+        so the send times stay exactly as before). It returns None (nothing to do), (result, reason) or
+        any other value (ran). A gated run is recorded once per due date, like the F10 path above. """
+        due_at = entry.rule.next_due()                   # called every round, like the old tasker
+        if entry.suspended_until is not None:
+            if entry.suspended_until > now:
+                if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
+                    self._record(entry, now, REASON_SCHEDULE, SKIPPED, REASON_SUSPENDED)
+                return
+            entry.suspended_until = None
+        start = time.monotonic()
+        try:
+            res = entry.action(entry.spec, REASON_SCHEDULE)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
+                          LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
+            self._record(entry, now, REASON_SCHEDULE, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
+                         (time.monotonic() - start) * 1000.0, 0.0)
+            return
+        if res is None:
+            return
+        result, reason = (res[0], str(res[1] if len(res) > 1 else '')) if isinstance(res, tuple) else (OK, '')
+        if result not in (OK, SKIPPED, ERROR):
+            result = OK
+        if result == SKIPPED and reason != REASON_WINDOW and entry.rule.next_due() == due_at:
+            if entry.blocked_due == due_at:              # still gated, same due date: recorded already
+                return
+            entry.blocked_due = due_at
+        else:
+            entry.blocked_due = None
+        late = (now - due_at) if due_at is not None else 0.0
+        self._record(entry, now, REASON_SCHEDULE, result, reason, (time.monotonic() - start) * 1000.0, late)
+
+    def _gate(self, entry: _Entry):
+        if not entry.enabled:
+            return False, REASON_DISABLED
+        if entry.gate is None:
+            return True, ''
+        try:
+            res = entry.gate(entry.spec)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, f'planner_gate_{entry.eid}', LOG_TAG + f"gate {entry.eid}: {ex!r}")
+            return False, f'{REASON_EXCEPTION}: {type(ex).__name__}'
+        if isinstance(res, tuple):
+            return bool(res[0]), str(res[1] if len(res) > 1 else '') or REASON_GATE
+        return bool(res), '' if res else REASON_GATE
+
+    def _run(self, entry: _Entry, now: float, trigger: str, late: float):
+        if entry.action is None:
+            self._record(entry, now, trigger, SKIPPED, REASON_NO_ACTION)
+            return False, REASON_NO_ACTION
+        start = time.monotonic()
+        try:
+            res = entry.action(entry.spec, trigger)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('planner_action', entry.eid),
+                          LOG_TAG + f"{entry.title}: action failed: {ex!r}", exc_info=True)
+            self._record(entry, now, trigger, ERROR, f'{REASON_EXCEPTION}: {ex!r}'[:200],
+                         (time.monotonic() - start) * 1000.0, late)
+            return False, REASON_EXCEPTION
+        result, reason = OK, ''
+        if isinstance(res, tuple) and res:
+            result = res[0] if res[0] in (OK, SKIPPED, ERROR) else OK
+            reason = str(res[1]) if len(res) > 1 else ''
+        self._record(entry, now, trigger, result, reason, (time.monotonic() - start) * 1000.0, late)
+        return result == OK, reason
+
+    # ------------------------------------------------------------------ history
+    def _record(self, entry: _Entry, ts: float, trigger: str, result: str, reason: str = '',
+                duration_ms: float = 0.0, late: float = 0.0):
+        rec = dict(ts=ts, eid=entry.eid, kind=entry.kind, title=entry.title, target=entry.target,
+                   port_ids=entry.port_ids, trigger=trigger, result=result, reason=reason,
+                   duration_ms=round(duration_ms, 1), late_s=round(max(0.0, late), 3))
+        with self._lock:
+            if result == OK:
+                entry.run_count += 1
+            elif result == SKIPPED:
+                entry.skip_count += 1
+            else:
+                entry.error_count += 1
+            if result == OK or entry.mode == MODE_OBSERVE:
+                entry.last_run = ts
+            entry.last_result = result if not reason else f'{result}: {reason}'
+            st = self._stats.setdefault(entry.kind, {OK: 0, SKIPPED: 0, ERROR: 0})
+            st[result] = st.get(result, 0) + 1
+            self._late_max = max(self._late_max, rec['late_s'])
+            if result != SKIPPED or self._cfg['log_skips']:
+                self._history.append(rec)
+            self._changed()
+            listeners = list(self._listeners)
+        if result == ERROR and entry.mode == MODE_RUN and not str(reason).startswith(REASON_EXCEPTION):
+            # an error answer without an exception (that path logs itself) was only in the history (log audit R39);
+            # observe entries report through report(), their sources log their own errors (SCHEDULER>LOGS-1)
+            log_throttled(logger, logging.WARNING, ('planner_result', entry.eid),
+                          LOG_TAG + f"{entry.title}: {trigger} run failed ({reason or 'no reason'})")
+        for cb in listeners:
+            try:
+                cb(dict(rec))
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, f'planner_listener_{id(cb)}', LOG_TAG + f"listener: {ex!r}")
+
+    def add_listener(self, cb):
+        """ cb(record) in the core thread; a GUI takes it over through its own queue """
+        with self._lock:
+            if cb not in self._listeners:
+                self._listeners.append(cb)
+
+    def remove_listener(self, cb):
+        with self._lock:
+            if cb in self._listeners:
+                self._listeners.remove(cb)
+
+    def load_history(self, records):
+        """ S1b: records of the history file (oldest first) go before the ones of this run """
+        with self._lock:
+            keep = list(self._history)
+            self._history.clear()
+            for rec in list(records or ())[-(self._history.maxlen or 0):]:
+                if isinstance(rec, dict):
+                    self._history.append(dict(rec))
+            for rec in keep:
+                self._history.append(rec)
+            self._changed()
+
+    def clear_history(self):
+        with self._lock:
+            self._history.clear()
+            self._changed()
+
+    # ------------------------------------------------------------------ read (any thread, copies)
+    def _changed(self):
+        self._generation += 1
+
+    def generation(self) -> int:
+        return self._generation
+
+    def upcoming(self, n: int = 20, kinds=None, now: Optional[float] = None, include_disabled: bool = False) -> list:
+        now = self._clock() if now is None else now
+        with self._lock:
+            rows = [e.public(now) for e in self._entries.values() if not kinds or e.kind in kinds]
+        if not include_disabled:
+            rows = [r for r in rows if r['enabled'] and not (r['suspended_until'] is not None
+                                                             and r['suspended_until'] > now)]
+        order = {KIND_DUE: 0, KIND_EVENT: 1, KIND_IMPOSSIBLE: 2, KIND_NONE: 3}
+        rows.sort(key=lambda r: (r['next_due'] is None, r['next_due'] or 0.0, order.get(r['next_kind'], 9), r['eid']))
+        return rows[:max(0, int(n))]
+
+    def history(self, limit: int = 100, kinds=None, results=None, since: Optional[float] = None, eid=None) -> list:
+        with self._lock:
+            recs = list(self._history)
+        out = []
+        for rec in reversed(recs):
+            if kinds and rec['kind'] not in kinds:
+                continue
+            if results and rec['result'] not in results:
+                continue
+            if since is not None and rec['ts'] < since:
+                continue
+            if eid is not None and rec['eid'] != eid:
+                continue
+            out.append(dict(rec))
+            if len(out) >= limit:
+                break
+        return out
+
+    def entry(self, eid: str) -> Optional[dict]:
+        now = self._clock()
+        with self._lock:
+            e = self._entries.get(eid)
+            if e is None:
+                return None
+            row = e.public(now)
+        row['recent'] = self.history(10, eid=eid)
+        return row
+
+    def stats(self) -> dict:
+        with self._lock:
+            per_kind = {}
+            for e in self._entries.values():
+                per_kind[e.kind] = per_kind.get(e.kind, 0) + 1
+            return dict(entries=per_kind, results=copy.deepcopy(self._stats), history=len(self._history),
+                        history_max=self._history.maxlen, late_max_s=self._late_max, queued=len(self._queue))

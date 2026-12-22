@@ -71,6 +71,11 @@ class TestParse(unittest.TestCase):
 
     def test_lint(self):
         self.assertEqual(lint_help(CONNECT_EN), [])
+        # a second @see/@short replaced the first one (PLAN-AUTOMATION>CLI-4, game.txt)
+        bad = lint_help('@short A\n@see POKER\n@see CONV\n@short B\n')
+        self.assertEqual([p.split(':')[0] for p in bad], ['3', '4'])
+        self.assertIn('second @see', bad[0])
+        self.assertEqual(lint_help('@see POKER, CONV\n@sub X\ntext\n'), [])
         probs = lint_help('@foo bar\n' + 'x' * 80 + '\n\tTab\n@short\n')
         self.assertEqual(len(probs), 4, probs)
 

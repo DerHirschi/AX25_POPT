@@ -7,7 +7,7 @@ from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, LzhufError, MAX_OUT_MAIL, MAX_S_MAIL
 from fnc.sql_fnc import convert_sql_list
 from fnc.str_fnc import find_eol
 
@@ -666,7 +666,15 @@ def decode_bin_mail(data: b''):
         return {}
     lzhuf = LZHUF_Comp()
     compressed             = result.get('compressed_data', b'')
-    decompressed           = lzhuf.decode(compressed)
+    try:
+        decompressed       = lzhuf.decode(compressed, max_out=MAX_OUT_MAIL, max_s=MAX_S_MAIL)
+    except LzhufError as e:
+        # the length head of the partner is only a claim (TESTWACHE LZHUF bomb): refuse the mail
+        BBS_LOG.error(logTag + f"LZHUF refused: {e}")
+        return {}
+    except (IndexError, ValueError) as e:
+        BBS_LOG.error(logTag + f"LZHUF data damaged: {e!r}")
+        return {}
     result['decompressed'] = decompressed
 
     compressed_size        = len(compressed)

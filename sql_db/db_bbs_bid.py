@@ -143,7 +143,8 @@ class BbsBidDBMixin:
         """
         Start, before the first allocation: BIDs of pms_out_msg as own ('O', msg_ref = MID) and of pms_in_msg
         as foreign ('F', msg_ref = MSGID), status 'S'. Idempotent (known BIDs stay as they are; a BID in both
-        tables counts as own). One transaction. Duplicates inside the old tables are only logged.
+        tables counts as own). One transaction. Duplicates inside the old tables are only logged (WARNING, only on a
+        run that adds rows, so not at every start).
         Returns (n_own, n_foreign) newly added; None if the DB is off.
         """
         if not self._bid_tables():
@@ -159,6 +160,8 @@ class BbsBidDBMixin:
                     f"WHERE BID IS NOT NULL AND BID <> '' AND LENGTH(BID) <= %s GROUP BY UPPER(BID);",
                     (origin, now, 'S', BID_MAX))
                 added.append(self._bid_count() - before)
+                if not added[-1]:
+                    continue        # nothing new: no warning again at every start (U5a)
                 dup = self._send_query(f"SELECT COUNT(*) - COUNT(DISTINCT UPPER(BID)) FROM {table} "
                                        f"WHERE BID IS NOT NULL AND BID <> '';")
                 if dup and int(dup[0][0] or 0):

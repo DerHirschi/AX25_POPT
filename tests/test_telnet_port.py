@@ -317,9 +317,13 @@ class TestTelnetPort(unittest.TestCase):
         self.port = TelnetPort(self.PORT_ID, make_handler(), server_factory=FakeServer)
         self.port.set_block_incoming_conn(0)
 
-    def run_port(self, seconds=0.3):
+    def run_port(self, seconds=0.3, min_rounds=5):
+        """ Drives the port for this time, but at least min_rounds loop rounds: on a busy machine (full suite) one
+        round can take longer than the whole time, and an answer of the node needs several rounds. """
         end = time.time() + seconds
-        while time.time() < end:
+        rounds = 0
+        while time.time() < end or rounds < min_rounds:
+            rounds += 1
             buf = self.port._rx()
             if buf and buf.raw_data:
                 self.port._process_rx_buf(buf)
@@ -333,7 +337,7 @@ class TestTelnetPort(unittest.TestCase):
         """ Drives the port until cond() holds (no fixed time: robust under load in the full run). """
         end = time.time() + timeout
         while not cond() and time.time() < end:
-            self.run_port(0.02)
+            self.run_port(0.02, min_rounds=1)
         return bool(cond())
 
     def login(self, call=USER, mode='password'):
@@ -431,23 +435,26 @@ class TestTelnetPort(unittest.TestCase):
         from unittest.mock import patch, PropertyMock
         from cli.cli_frontends.cliNODE import NodeCLI
         session = self.login()
+        # wait for events, never a fixed time: under load in the full run an answer may come after 0.3 s, and a
+        # command still queued would then run inside the sysop patch below
+        self.assertTrue(self.run_port_until(lambda: bytes(session.out).rstrip().endswith(b'>')), 'no node prompt')
         self.port.popt_handler.port_manager.ax25_ports = {self.PORT_ID: self.port}
-        self.port.server.access_log = TelnetAccessLog(tempfile.mkdtemp(prefix='popt_tn_cli_'))
+        log_dir = tempfile.mkdtemp(prefix='popt_tn_cli_')
+        self.addCleanup(shutil.rmtree, log_dir, True)
+        self.port.server.access_log = TelnetAccessLog(log_dir)
         self.port.server.access_log.log('login_fail', self.PORT_ID, '192.0.2.9', 'MD9XYZ', reason='bad_pw')
         self.addCleanup(self.port.server.access_log.stop)
-        session.out.clear()
-        self.port.submit_input(session, b'TNLOG S\r')
-        self.run_port()
-        self.assertNotIn(b'192.0.2.5', bytes(session.out))         # normal user: unknown command
+
+        def command(line: bytes) -> bytes:
+            session.out.clear()
+            self.port.submit_input(session, line)
+            self.assertTrue(self.run_port_until(lambda: bytes(session.out).rstrip().endswith(b'>'), timeout=30),
+                            f'no answer to {line!r}')
+            return bytes(session.out)
+        self.assertNotIn(b'192.0.2.5', command(b'TNLOG S\r'))             # normal user: unknown command
         with patch.object(NodeCLI, 'is_sysop_login', new_callable=PropertyMock, return_value=True):
-            session.out.clear()
-            self.port.submit_input(session, b'TNLOG S\r')
-            self.run_port()
-            self.assertIn(b'192.0.2.5', bytes(session.out))
-            session.out.clear()
-            self.port.submit_input(session, b'TNLOG F md9xyz\r')
-            self.run_port()
-            self.assertIn(b'MD9XYZ', bytes(session.out))
+            self.assertIn(b'192.0.2.5', command(b'TNLOG S\r'))
+            self.assertIn(b'MD9XYZ', command(b'TNLOG F md9xyz\r'))
 
     def test_client_leaves(self):
         session = self.login()
@@ -838,6 +845,7 @@ class TestTelnetServer(unittest.TestCase):
         sec.accept.return_value = sec.check_data.return_value = True
         sec.allow.return_value = sec.allow_tx.return_value = True
         sec.call_state.side_effect = lambda port_id, call: 2 if call == 'MD1CAL' else 0
+        sec.login_wait.return_value = sec.login_wait_ip.return_value = 0.0   # no brute force wait (T-a)
         self.port = FakePort()
         self.server = TelnetServer(self.port, user_db=FakeUserDB(), access_log=self.log,
                                    security=TelnetSecurity(9, self.port.telnet_cfg, get_security=lambda: sec,

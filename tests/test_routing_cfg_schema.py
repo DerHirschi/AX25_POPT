@@ -19,7 +19,7 @@ except ImportError:         # SC1 collecting module (feature/config) not merged 
 BY_PATH = {e['path']: e for e in R.ENTRIES}
 # config keys without a schema entry: tables (DEV-Config) and internal values
 NOT_DESCRIBED = ('routing.version', 'routing.cli_rights', 'routing.links', 'routing.local', 'routing.check.blocked',
-                 'routing.auto.ports', 'routing.ip.routes', 'routing.ip.arp', 'routing.ip.ports')
+                 'routing.route_quality', 'routing.auto.ports', 'routing.auto.ctext_hold', 'routing.ip.routes', 'routing.ip.arp', 'routing.ip.ports')
 
 
 def _leaves(value, prefix):

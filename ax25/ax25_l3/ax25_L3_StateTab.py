@@ -3,6 +3,7 @@ PoPT - AX25 L3 State Tab
 """
 
 import time
+from ax25.ax25_l2.ax25dec_enc import describe_frmr
 from cfg.logger_config import logger
 
 ###########################################################################
@@ -75,7 +76,14 @@ class DefaultStat(object):
         if self.stat_index >= 5 and (flag == 'SABM' or (flag == 'SABME' and self._eax_accepted())):
             emit('reset', {'dir': 'fm'})
         elif flag == 'FRMR' and self.stat_index >= 2:
-            emit('frmr', {'dir': 'fm', 'frmr': bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]})
+            # the whole information field: 3 octets (modulo 8) or 5 (EAX.25, modulo 128); before always the
+            # last 3, wrong for EAX (TNC>AX25-22). Frames without frmr_raw (stand-ins): the last 3 as before
+            raw = getattr(ax25_frame, 'frmr_raw', None) or bytes(getattr(ax25_frame, 'data_bytes', b''))[-3:]
+            info = {'dir': 'fm', 'frmr': bytes(raw)}
+            frmr = getattr(ax25_frame, 'frmr_info', None)
+            if isinstance(frmr, dict):
+                info['frmr_text'] = describe_frmr(frmr)
+            emit('frmr', info)
 
     def _eax_accepted(self) -> bool:
         """ EAX.25 (PLAN_PROTOKOLL P3c): SABME is taken unless the port says eax_mode 'off' """
@@ -86,7 +94,9 @@ class DefaultStat(object):
         """ EAX.25: like SABM, but the link runs modulo 128. eax_mode 'off': ignored as before """
         if not self._eax_accepted():
             return
-        if self.stat_index >= 5:
+        if self.stat_index >= 5 or (self.stat_index == 2
+                                    and getattr(self._ax25conn, '_own_link_reset', False) is True):
+            self._ax25conn._own_link_reset = False
             self._link_reset(128)
             return
         self._ax25conn.set_modulo(128)
@@ -149,6 +159,12 @@ class DefaultStat(object):
             self._prozess_I_frame()
 
     def _rx_FRMR(self):
+        if self.stat_index >= 5:
+            # connected (S5-S16): link reset, not DISC (AX.25 2.0 / 2.2 SDL; TNN in its frame reject state takes
+            # SABM(E) and keeps the session). Before: DISC, the session was gone (live report 21.12.)
+            self._ax25conn.link_reset_own()
+            self._change_state(2)
+            return
         if self.stat_index:
             self._ax25conn.send_DISC()
             self._ax25conn.set_T1()
@@ -237,15 +253,17 @@ class S1Frei(DefaultStat):  # INIT RX
         self._rx_SABM()
 
     def _rx_SABM(self):
-        self._ax25conn.insert_new_connection()
-        self._ax25conn.accept_connection()
+        if getattr(self._ax25conn, '_digi_rx', False) is not True:
+            # the caller's link of a digi: channel and announcement when the digi joins it (accept_digi_rx)
+            self._ax25conn.insert_new_connection()
+            self._ax25conn.accept_connection()
         self._ax25conn.send_UA()
         self._change_state(5)
         self._ax25conn.n2 = 0
         self._ax25conn.set_T1(stop=True)
         self._ax25conn.set_T2(stop=True)
         self._ax25conn.set_T3()
-        self._ax25conn.exec_cli()  # Process CLI ( C-Text and so on )
+        self._ax25conn.start_cli()  # C-text and so on; held back on auto routing ports (U-6)
 
         # Handle Incoming Connection
 
@@ -324,22 +342,51 @@ class S2Aufbau(DefaultStat):  # INIT TX
         """ NOT USED... CLEANUP !!!"""
         pass
 
+    def _own_reset(self) -> bool:
+        return getattr(self._ax25conn, '_own_link_reset', False) is True
+
     def _rx_SABM(self):
+        if self._own_reset():
+            # both sides reset at once: take the peer's (UA), the session stays
+            self._ax25conn._own_link_reset = False
+            self._link_reset(8)
+            return
         self._accept()
 
     def _rx_DISC(self):
+        if self._own_reset():
+            self._ax25conn._own_link_reset = False
+            self._ax25conn.send_UA()
+            self.S1_end_connection()
+            return
         self._reject()
 
     def _rx_UA(self):
+        if self._own_reset():
+            # UA to our link reset after FRMR: no new session (no accept, C text, XID), data goes on
+            self._ax25conn.own_link_reset_done()
+            self._change_state(8 if self._ax25conn.is_RNR else 5)
+            return
         self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
         self._accept()
+        if getattr(self._ax25conn, 'l3_link', None) is not None:
+            # U-6a (2), KOORDINATION: a routing link we called sends its first L3 frame right after the UA.
+            # Before, T1 of the SABM kept running and the first I-frame waited for it (L12: 8.6 s at 1200 Bd,
+            # after the hold time of the called node, which then sent its C-text). People keep L12.
+            self._ax25conn.set_T1(stop=True)
 
     def _rx_DM(self):
+        if self._own_reset():
+            self._ax25conn._own_link_reset = False
+            self.S1_end_connection()            # the peer has no link any more
+            return
         if self._eax_fall_back('DM'):
             return
         self._reject()
 
     def _rx_FRMR(self):
+        if self._own_reset():
+            return                              # its frame reject state: our SABM(E) goes again with T1
         self._eax_fall_back('FRMR')
 
     def _rx_I(self):
@@ -679,10 +726,26 @@ class S7WaitForFinal(DefaultStat):
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
             elif self._ax25conn.is_tx_buff_empty:
                 self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=True)
+        elif self._pf:
+            # a repeated or out-of-sequence I frame with P is a poll as well: RR F with our V(R) (as S6).
+            # Before: no answer (B3 replay: TNN repeated its I frame with P until N2)
+            self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+
+    def _poll_of_peer(self) -> bool:
+        """ A command with P = 1 is the peer's poll, not the final we wait for: answer it with F = 1 (AX.25 2.0
+            2.4.4.x / 2.2 SDL timer recovery: 'enquiry response') and keep waiting for our final. Only a response
+            with F = 1 ends the wait. Before, every RR/REJ/RNR with the P/F bit counted as our final: the peer's
+            poll went unanswered (KOORDINATION B3, replay of the live corpus: TNN polled again until its N2). """
+        if not (self._pf and self._cmd):
+            return False
+        self._ax25conn.send_RR(pf_bit=True, cmd_bit=False)
+        return True
 
     def _rx_REJ(self):
         self._ax25conn.n2 = 0
         self._delUNACK()
+        if self._poll_of_peer():
+            return
         #self._ax25conn.set_T1(stop=True)
         # Maybe all ? or Automode ?
         # self.ax25conn.set_T1()    ?????????
@@ -698,7 +761,8 @@ class S7WaitForFinal(DefaultStat):
     def _rx_RR(self):
         self._ax25conn.n2 = 0
         self._delUNACK()
-
+        if self._poll_of_peer():
+            return
         if self._pf:
             # self.rtt_timer.rtt_single_rx()
             self._ax25conn.set_T1(stop=True)
@@ -707,6 +771,9 @@ class S7WaitForFinal(DefaultStat):
 
     def _rx_RNR(self):
         self._delUNACK()
+        if self._poll_of_peer():
+            self._change_state(12)          # the peer is busy, our poll is still open
+            return
         if self._pf:
             # self.rtt_timer.rtt_single_rx()
             self._ax25conn.set_T1(stop=True)

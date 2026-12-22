@@ -68,7 +68,8 @@ def remote_view(key: str, value):
         return {}
     return {area: {f: sub[f] for f in fields if f in sub}
             for area, sub in value.items() if isinstance(sub, dict)}
-_PROTECTED_PRP_PREFIX = 'admin_run_cmd'
+# PRIO 76 (SKIZZE_PRIO76 §5): PRP over UI ('ui_enabled', burst settings) is switched on locally only
+_PROTECTED_PRP_PREFIX = ('admin_run_cmd', 'ui_')
 
 
 def protected_cfg_reason(key: str):
@@ -78,7 +79,7 @@ def protected_cfg_reason(key: str):
     if reason:
         return reason
     if parts[0] == 'prp_cfg' and len(parts) > 1 and parts[1].startswith(_PROTECTED_PRP_PREFIX):
-        return f"'{parts[1]}' is not writable remotely (RUN_COMMAND is enabled locally only)"
+        return f"'{parts[1]}' is not writable remotely (RUN_COMMAND and PRP over UI are enabled locally only)"
     return None
 
 
@@ -103,8 +104,11 @@ _PRP_EXTRA_LOCAL_FIELDS = {
                             'parm_serial_*', 'parm_kiss_*', 'parm_set_kiss_param', 'parm_full_duplex',
                             'parm_StationCalls', 'parm_telnet', 'parm_axip_*', 'parm_tnc2emu',
                             'parm_meshtastic', 'parm_meshcore', 'parm_intern_peer', 'parm_tnc_*'}),
-    # SECURITY-58 L4: the connect path of a forward partner (redirects the forward and its mail)
-    'bbs_main':  frozenset({'conn_script'}),
+    # SECURITY-58 L4: the connect path of a forward partner (redirects the forward and its mail);
+    # web_bl_dist: the distributors web users may write bulletins to, a permission of the sysop on site
+    # (SECURITY>BBS-12, like the import B-0415); guest_sp_sysop: lets a Telnet guest without login write to the
+    # sysop (MUSS, DEV-Koordination 22.12.), switched on only on site
+    'bbs_main':  frozenset({'conn_script', 'web_bl_dist', 'guest_sp_sysop'}),
 }
 _LOCAL_ONLY_FIELDS = {section: frozenset(LOCAL_FIELDS.get(section, frozenset())
                                          | _PRP_EXTRA_LOCAL_FIELDS.get(section, frozenset()))
@@ -271,7 +275,7 @@ def local_only_reason(key: str, value, current_section):
 
 
 def keep_local_prp_values(value, current):
-    """ whole 'prp_cfg' from remote: the admin_run_cmd* values stay as they are locally """
+    """ whole 'prp_cfg' from remote: the admin_run_cmd* and ui_* values stay as they are locally """
     if not isinstance(value, dict):
         return value
     value = {k: v for k, v in value.items() if not str(k).startswith(_PROTECTED_PRP_PREFIX)}

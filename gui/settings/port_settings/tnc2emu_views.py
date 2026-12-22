@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from ax25.ax25_ports.tnc_emu.config import TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, SER_BAUDS
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.settings.port_settings import tnc2emu_model as m
 from gui.settings.port_settings.common import show_state
 
@@ -24,8 +25,10 @@ FIELD_LABELS = dict(transport='t2e_transport', tcp_bind='t2e_tcp_bind', tcp_port
 
 
 class Tnc2EmuView:
-    def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None):
-        """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it. """
+    def __init__(self, parent, form: dict, get_text, radio_choices, on_change=None, on_terminal=None,
+                 tnc_parent=None):
+        """ on_terminal: opens the TNC terminal window on this port (PRIO 35); no button without it.
+        tnc_parent: frame of its own inner tab for the TNC group (user 22.12., settings without scroll bars) """
         self._form = form
         self._get = get_text
         self._on_change = on_change
@@ -34,7 +37,8 @@ class Tnc2EmuView:
         self.frame = ttk.Frame(parent)
         self.frame.columnconfigure(0, weight=1)
         self._build_client(self.frame).grid(row=0, column=0, sticky='we', pady=(0, 6))
-        self._build_tnc(self.frame, radio_choices).grid(row=1, column=0, sticky='we')
+        tnc_host = self.frame if tnc_parent is None else tnc_parent
+        self._build_tnc(tnc_host, radio_choices).grid(row=1 if tnc_parent is None else 0, column=0, sticky='nwe')
         if on_terminal is not None:
             ttk.Button(self.frame, text=self._get('t2e_term_open'), command=on_terminal
                        ).grid(row=2, column=0, sticky='w', pady=(6, 0))
@@ -56,7 +60,7 @@ class Tnc2EmuView:
         ttk.Label(parent, text=self._label(FIELD_LABELS[name])).grid(row=row, column=col, sticky='w', pady=3)
         entry = ttk.Entry(parent, textvariable=var, width=width)
         entry.grid(row=row, column=col + 1, sticky='w', padx=(6, 18), pady=3)
-        var.trace_add('write', self._changed)
+        trace_owned(parent, var, 'write', self._changed)
         return entry
 
     def _combo(self, parent, name, values, keys, row, col, label_key, command=None):
@@ -86,7 +90,7 @@ class Tnc2EmuView:
         tcp = ttk.Frame(frame)
         self._entry(tcp, 'tcp_bind', 0, 0, 18)
         self._entry(tcp, 'tcp_port', 0, 2, 7)
-        self._vars['tcp_bind'].trace_add('write', lambda *_a: self._show_transport())
+        trace_owned(self.frame, self._vars['tcp_bind'], 'write', lambda *_a: self._show_transport())
         pty = ttk.Frame(frame)
         self._entry(pty, 'pty_link', 0, 0, 30)
         ser = ttk.Frame(frame)

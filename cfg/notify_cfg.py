@@ -10,7 +10,10 @@ MQTT optional and off by default). Tk-free, standard library only.
       'details':    False,        # privacy: by default no foreign calls, no QSO/mail text
       'categories': {name: bool}, # which events are sent (CATEGORIES)
       'targets':    {name: {'enabled': bool, ...}},   # 'log'; 'telegram', 'pr_mail', 'popup' when set up
+      'status_report': {'enabled': False, 'topic': 'POPTST', 'note': '', 'dist': ''},   # monthly bulletin (PRIO 54)
     }
+
+'status_report' does not depend on the master switch: it is its own feature (core/notify/status_report.py).
 
 Per target 'details' and 'categories' may be set, too; missing = the global value.
 Unknown keys are kept; invalid values fall back to the default.
@@ -33,6 +36,10 @@ CATEGORIES = {
     'port_up':    True,     # a port runs again after port_down
     'security':   True,     # security alert (core/security)
     'station':    True,     # PoPT started / stopped
+    'dx_mode':    False,    # DX mode switched on / off (core/dx_mode.py)
+    # O2 (DEV-Security): own call heard from a foreign way; off by default (the Security Center always lists it)
+    'own_call_suspect': False,  # suspect: our exact call comes in over a foreign way
+    'own_call_check':   False,  # check: our base call with a foreign SSID
 }
 
 WINDOW_RANGE = (5, 3600)
@@ -42,8 +49,16 @@ TELEGRAM_MAX_CHATS = 20                         # chat ids of one bot
 CHAT_ID_RANGE = (-(10 ** 15), 10 ** 15)         # Telegram ids fit into 52 bits; groups are negative
 TOKEN_MAX_LEN = 80
 
-# PR mail target (core/notify/bbs_mail.py): receiver call with SSID
+# PR mail target (core/notify/bbs_mail.py): receiver calls with SSID, local only
 CALL_MAX_LEN = 9
+CALLS_MAX = 5                   # receivers of one PR mail ('call': 'MD1ABC, MD2XYZ')
+CALLS_FIELD_MAX = CALLS_MAX * (CALL_MAX_LEN + 2)
+
+# Monthly status report (core/notify/status_report.py): bulletin category (To field) and sysop note
+REPORT_TOPIC_DEFAULT = 'POPTST'
+REPORT_TOPIC_MAX = 6            # FBB limit of a bulletin category
+REPORT_NOTE_MAX = 400           # characters; the report shows at most 5 lines
+REPORT_DIST_MAX = 6             # distributor of the bulletin (@ field); '' = this BBS only
 
 
 def _default_targets() -> dict:
@@ -60,6 +75,7 @@ def getNew_notify_cfg() -> dict:
         'details':    False,
         'categories': dict(CATEGORIES),
         'targets':    _default_targets(),
+        'status_report': normalize_report_cfg(None),
     }
 
 
@@ -82,6 +98,35 @@ def _categories(value, defaults) -> dict:
             if name in CATEGORIES and isinstance(on, bool):
                 ret[name] = on
     return ret
+
+
+def clean_topic(topic) -> str:
+    """ Bulletin category: A-Z/0-9, at most REPORT_TOPIC_MAX; '' when not valid """
+    topic = str(topic or '').strip().upper()
+    if not topic or len(topic) > REPORT_TOPIC_MAX or not topic.isalnum() or not topic.isascii():
+        return ''
+    return topic
+
+
+def clean_dist(dist) -> str:
+    """ Distributor: A-Z/0-9/'#', at most REPORT_DIST_MAX; '' for empty or not valid (= local only) """
+    dist = str(dist or '').strip().upper()
+    if (not dist or len(dist) > REPORT_DIST_MAX or not dist.isascii()
+            or not all(ch.isalnum() or ch == '#' for ch in dist)):
+        return ''
+    return dist
+
+
+def normalize_report_cfg(value) -> dict:
+    """ 'status_report': off by default; invalid values fall back to the default """
+    value = value if isinstance(value, dict) else {}
+    note = value.get('note', '')
+    return {
+        'enabled': value.get('enabled') is True,
+        'topic':   clean_topic(value.get('topic', REPORT_TOPIC_DEFAULT)) or REPORT_TOPIC_DEFAULT,
+        'note':    note[:REPORT_NOTE_MAX] if isinstance(note, str) else '',
+        'dist':    clean_dist(value.get('dist')) if isinstance(value.get('dist'), str) else '',
+    }
 
 
 def normalize_notify_cfg(cfg) -> dict:
@@ -112,6 +157,7 @@ def normalize_notify_cfg(cfg) -> dict:
             else:
                 del tcfg['categories']
     ret['targets'] = targets
+    ret['status_report'] = normalize_report_cfg(cfg.get('status_report'))
     return ret
 
 

@@ -81,6 +81,36 @@ class TestWindowLayout(unittest.TestCase):
         tree = widgets[5].tree.tree
         self.assertNotIn(area._tag, tree.bindtags())                       # tables scroll themselves
 
+    def test_overview_fits_without_scrolling(self):
+        # GUI rule B-0400: the main frame does not scroll at 1280x720 / 1536x810, also with many KPI tiles
+        from core.statistics.types import Kpi
+        kpis = [('routing', Kpi(f'k{n}', 'stat_k_frames', float(n), 'count')) for n in range(30)]
+        for geometry, cols_min in (('1280x720+0+0', 6), ('1536x810+0+0', 7)):
+            self.win.geometry(geometry)
+            self.assertTrue(self.pump(lambda: self.win._pending == 0))
+            self.win._tiles.set_data(kpis, None, {'routing': 'Routing'})
+            self.root.update()
+            body = self.win.body                # the overview has no scroll area: nothing may be cut off
+            with self.subTest(geometry=geometry):
+                self.assertGreaterEqual(self.win._tiles.cols, cols_min)
+                self.assertLessEqual(body.winfo_reqheight(), body.winfo_height())
+
+    def test_long_kpi_title_does_not_widen_the_window(self):
+        # R39 smoke (DEV-APRS): one KPI title wider than a tile pushed every column (uniform) out on the right
+        from core.statistics.types import Kpi
+        kpis = [('routing', Kpi(f'k{n}', 'stat_k_frames', float(n), 'count')) for n in range(30)]
+        kpis[11] = ('routing', Kpi('long', 'A very long KPI title of a new area that is much wider than a tile',
+                                   123456.0, 'count'))
+        for geometry in ('1280x720+0+0', '1536x810+0+0'):
+            self.win.geometry(geometry)
+            self.assertTrue(self.pump(lambda: self.win._pending == 0))
+            self.win._tiles.set_data(kpis, None, {'routing': 'Routing'})
+            self.root.update()
+            body = self.win.body
+            with self.subTest(geometry=geometry):
+                self.assertLessEqual(self.win._tiles.winfo_reqwidth(), body.winfo_width())
+                self.assertLessEqual(body.winfo_reqheight(), body.winfo_height())
+
     def test_big_window_no_bar_panels_fill_it(self):
         self.open('rtt', '1100x900+0+0')
         area = self.win._scroll

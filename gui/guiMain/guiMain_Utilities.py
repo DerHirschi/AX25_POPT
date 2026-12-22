@@ -7,7 +7,6 @@ from cli.StringVARS import replace_StringVARS
 from fnc.os_fnc import is_linux
 from fnc.str_fnc import get_strTab, zeilenumbruch_lines, zeilenumbruch
 from gui.guiMsgBoxes import save_file_dialog, open_file_dialog
-from gui.gui_classes.guiRightClick_Menu import ContextMenu
 from gui.guiMain.guiMain_ViewMode import ACCEL_FULLSCREEN, ACCEL_MENUBAR
 from gui.guiMain import menubar_model as mb
 
@@ -59,6 +58,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'Converse wizard: {ex!r}', exc_info=True)
 
+    def _open_tnn_wizard(self):
+        """ Settings > Switch from TNN (DEV-Wizard W17); imported late like the port wizard. """
+        try:
+            from gui.wizard.tnn_app import open_tnn_wizard
+            open_tnn_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'TNN wizard: {ex!r}', exc_info=True)
+
     def _open_node_wizard(self):
         """ Settings > Node assistant (DEV-Wizard W10); imported late like the port wizard. """
         try:
@@ -108,6 +115,8 @@ class GuiUtilities:
                                          variable=view_mode.menubar_var, command=view_mode.apply_menu_vars)
                 else:
                     key, action = item[0], item[1]
+                    if not mb.available(action):
+                        continue
                     menu.add_command(label=mb.label(key, self._getTabStr), command=actions[action],
                                      accelerator=item[2] if len(item) > 2 else '')
             menubar.add_cascade(label=mb.label(head, self._getTabStr), menu=menu, underline=0)
@@ -146,6 +155,7 @@ class GuiUtilities:
             'system_schema':         lambda: win('system_schema'),              # SY2
             'converse_win':          lambda: tm.open_converse_win(),            # DEV-Converse window
             'statistic':             lambda: win('PortStat'),
+            'route_audit':           lambda: win('route_audit'),                # PRIO 73 (DEV-Statistik)
             'port_group_monitor':    lambda: win('dualPort_monitor'),
             'prp_admin':             lambda: win('prp_admin'),
             'mesh_chat':             lambda: win('mesh_chat'),                  # Meshtastic console
@@ -173,7 +183,10 @@ class GuiUtilities:
             'wizard_node':           self._open_node_wizard,
             'wizard_netrom':         self._open_netrom_wizard,
             'wizard_converse':       self._open_converse_wizard,
+            'wizard_tnn':            self._open_tnn_wizard,
             'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
+            'dama_diag':             lambda: win('dama_diag'),                  # PRIO 46
+            'dx_mode':               lambda: win('dx_mode'),                    # PRIO 53 (DEV-Plan-Automation)
             'right_level_editor':    lambda: win('right_level_editor'),
             'security':              lambda: tm.open_security_win(),            # tab Calls: was 'Block List'
             'keybinds':              lambda: sett('keybinds'),
@@ -184,85 +197,64 @@ class GuiUtilities:
     # ===================================
     # R-Click Menu
     def init_r_click_men(self):
-        # Input
-        inp_txt_men = ContextMenu(self._inp_txt)
-        inp_txt_men.add_item(self._getTabStr('cut'), self._cut_select)
-        inp_txt_men.add_item(self._getTabStr('copy'), self._copy_select)
-        inp_txt_men.add_item(self._getTabStr('past'), self._clipboard_past)
-        inp_txt_men.add_item(self._getTabStr('select_all'), self._select_all)
-        inp_txt_men.add_separator()
-        # inp_txt_men.add_item(self._getTabStr('save_to_file'), self._save_to_file)
-        inp_txt_men.add_item(self._getTabStr('past_f_file'), self._insert_fm_file)
-        inp_txt_men.add_separator()
-        actions_submenu = inp_txt_men.add_submenu("F-Text")
-        actions_submenu.add_command(label="F1", command=lambda : self._insert_ftext_fm_menu(1))
-        actions_submenu.add_command(label="F2", command=lambda : self._insert_ftext_fm_menu(2))
-        actions_submenu.add_command(label="F3", command=lambda : self._insert_ftext_fm_menu(3))
-        actions_submenu.add_command(label="F4", command=lambda : self._insert_ftext_fm_menu(4))
-        actions_submenu.add_command(label="F5", command=lambda : self._insert_ftext_fm_menu(5))
-        actions_submenu.add_command(label="F6", command=lambda : self._insert_ftext_fm_menu(6))
-        actions_submenu.add_command(label="F7", command=lambda : self._insert_ftext_fm_menu(7))
-        actions_submenu.add_command(label="F8", command=lambda : self._insert_ftext_fm_menu(8))
-        actions_submenu.add_command(label="F9", command=lambda : self._insert_ftext_fm_menu(9))
-        actions_submenu.add_command(label="F10", command=lambda : self._insert_ftext_fm_menu(10))
-        actions_submenu.add_command(label="F11", command=lambda : self._insert_ftext_fm_menu(11))
-        actions_submenu.add_command(label="F12", command=lambda : self._insert_ftext_fm_menu(12))
-        inp_txt_men.add_separator()
-        inp_txt_men.add_item(self._getTabStr('linkholder'),
-                             lambda: self._toplevelMng.open_settings_window('l_holder'))
-        inp_txt_men.add_item(label=self._getTabStr('send_file'),
-                             command=lambda: self._toplevelMng.open_window('ft_send'))
-        inp_txt_men.add_item(label="Priv",
-                             command=lambda: self._root_cl.do_priv())
-        inp_txt_men.add_separator()
-        inp_txt_men.add_item(label=self._getTabStr('user_db'),
-                             command=lambda: self._toplevelMng.open_user_db_win())
-        inp_txt_men.add_separator()
-        inp_txt_men.add_item(self._getTabStr('clean_prescription_win'), self._clear_inpWin)
-        self._add_menubar_check(inp_txt_men)
+        """PRIO 67: the menus of input, QSO and monitor text as object menus (guiCL_object_menu; the
+        entries and their order are unchanged, the texts follow a language switch)"""
+        from gui.gui_classes.guiCL_object_menu import ObjectMenu
+        self._r_click_menus = [ObjectMenu(widget, items_of, lambda label: label)
+                               for widget, items_of in ((self._inp_txt, self._inp_menu_entries),
+                                                        (self._qso_txt, self._qso_menu_entries),
+                                                        (self._mon_txt, self._mon_menu_entries))]
 
+    def _inp_menu_entries(self, _target=None) -> list:
+        t, mng = self._getTabStr, self._toplevelMng
+        ftext = [('action', f'F{i}', lambda i=i: self._insert_ftext_fm_menu(i)) for i in range(1, 13)]
+        return [('action', t('cut'), self._cut_select),
+                ('action', t('copy'), self._copy_select),
+                ('action', t('past'), self._clipboard_past),
+                ('action', t('select_all'), self._select_all),
+                ('sep',),
+                ('action', t('past_f_file'), self._insert_fm_file),
+                ('sep',),
+                ('cascade', 'F-Text', ftext),
+                ('sep',),
+                ('action', t('linkholder'), lambda: mng.open_settings_window('l_holder')),
+                ('action', t('send_file'), lambda: mng.open_window('ft_send')),
+                ('action', 'Priv', lambda: self._root_cl.do_priv()),
+                ('sep',),
+                ('action', t('user_db'), lambda: mng.open_user_db_win()),
+                ('sep',),
+                ('action', t('clean_prescription_win'), self._clear_inpWin)] + self._menubar_check_entries()
 
-        # QSO
-        out_txt_men = ContextMenu(self._qso_txt)
-        out_txt_men.add_item(self._getTabStr('send_selected'), self._send_selected)
-        out_txt_men.add_separator()
-        out_txt_men.add_item(self._getTabStr('copy'), self._copy_select)
-        out_txt_men.add_item(self._getTabStr('save_qso_to_file'), self._save_to_file)
-        out_txt_men.add_item(self._getTabStr('qexp_menu'),
-                             lambda: self._toplevelMng.open_window('qso_export'))           # G8b
-        out_txt_men.add_separator()
-        out_txt_men.add_item(self._getTabStr('linkholder'),
-                             lambda: self._toplevelMng.open_settings_window('l_holder'))
-        out_txt_men.add_item(label=self._getTabStr('send_file'),
-                             command=lambda: self._toplevelMng.open_window('ft_send'))
-        out_txt_men.add_item(label="Priv",
-                             command=lambda: self._root_cl.do_priv())
-        out_txt_men.add_separator()
-        out_txt_men.add_item(label=self._getTabStr('user_db'),
-                             command=lambda: self._toplevelMng.open_user_db_win())
-        out_txt_men.add_separator()
-        out_txt_men.add_item(self._getTabStr('clean_just_qso_win'), self._clear_qsoWin)
-        self._add_menubar_check(out_txt_men)
-        # Monitor
-        mon_txt_men = ContextMenu(self._mon_txt)
-        mon_txt_men.add_item(self._getTabStr('copy'), self._copy_select)
-        mon_txt_men.add_item(self._getTabStr('save_mon_to_file'), self._save_monitor_to_file)
-        mon_txt_men.add_separator()
-        mon_txt_men.add_item(self._getTabStr('clean_mon_win'), self._clear_monitor_data)
-        self._add_menubar_check(mon_txt_men)
-        # Mon Tab
-        # TODO
-        #mon_tree_men = ContextMenu(self._mon_tree)
-        #mon_tree_men.add_item('Connect', self._monitor_tree_conn_selected)
+    def _qso_menu_entries(self, _target=None) -> list:
+        t, mng = self._getTabStr, self._toplevelMng
+        return [('action', t('send_selected'), self._send_selected),
+                ('sep',),
+                ('action', t('copy'), self._copy_select),
+                ('action', t('save_qso_to_file'), self._save_to_file),
+                ('action', t('qexp_menu'), lambda: mng.open_window('qso_export')),           # G8b
+                ('sep',),
+                ('action', t('linkholder'), lambda: mng.open_settings_window('l_holder')),
+                ('action', t('send_file'), lambda: mng.open_window('ft_send')),
+                ('action', 'Priv', lambda: self._root_cl.do_priv()),
+                ('sep',),
+                ('action', t('user_db'), lambda: mng.open_user_db_win()),
+                ('sep',),
+                ('action', t('clean_just_qso_win'), self._clear_qsoWin)] + self._menubar_check_entries()
 
-    def _add_menubar_check(self, men):
+    def _mon_menu_entries(self, _target=None) -> list:
+        t = self._getTabStr
+        return [('action', t('copy'), self._copy_select),
+                ('action', t('save_mon_to_file'), self._save_monitor_to_file),
+                ('sep',),
+                ('action', t('clean_mon_win'), self._clear_monitor_data)] + self._menubar_check_entries()
+
+    def _menubar_check_entries(self) -> list:
         """GUI-31: the hidden menu bar can be brought back with the mouse too (not only Ctrl+F11)"""
         view_mode = getattr(self._root_cl, 'view_mode', None)
         if view_mode is None:
-            return
-        men.add_separator()
-        men.add_check(self._getTabStr('view_menubar'), view_mode.menubar_var, view_mode.apply_menu_vars,
-                      accelerator=ACCEL_MENUBAR)
+            return []
+        return [('sep',), ('check', self._getTabStr('view_menubar'), view_mode.menubar_var,
+                           view_mode.apply_menu_vars, ACCEL_MENUBAR)]
 
     # ===================================
     # Keybindings

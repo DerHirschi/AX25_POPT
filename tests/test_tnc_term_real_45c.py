@@ -9,6 +9,7 @@ a KISSSerial shell, the serial line a fake over the TF behaviour of PoPT's TNC2 
   is shown in the window and retried with the device backoff.
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
+import gc
 import threading
 import unittest
 from types import SimpleNamespace
@@ -47,6 +48,9 @@ class Manager(PortManager):
 
 class TestLendPort(unittest.TestCase):
     def setUp(self):
+        # garbage of earlier tests (Tk variables) is freed here in the main thread, not by the gc in a worker
+        # thread of these tests (each Variable.__del__ there waits ~1 s for a Tk main loop)
+        gc.collect()
         for target, name, kw in ((pm_mod.time, 'sleep', {}),
                                  (pm_mod, 'multi_ch_slave_ids', {'side_effect': lambda cfgs, mid: [5] if mid == 4 else []}),
                                  (pm_mod.POPT_CFG, 'get_port_CFGs', {'return_value': {}}),

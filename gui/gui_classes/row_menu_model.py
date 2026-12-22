@@ -9,12 +9,16 @@ Entries (tuples, also for other teams' tables):
     ('copy', label_key, column[, transform])  copy the shown value of a column (transform: shown text -> text,
                                               e.g. call_from_shown for 'ALIAS:CALL')
     ('copy_rows', label_key)                  copy the row(s), shown columns tab-separated
+    ('copy_cell', label_key)                  copy the shown value of the column under the mouse (values['#col'])
     ('action', label_key, callback, column[, enabled])
                                               callback(value) with the shown value of column ('' = whole row dict,
                                               '#iid' = the row id); enabled(values) -> bool greys it out
     ('sep',)
 An entry whose value is empty is shown disabled; separators at the start/end or doubled are dropped.
-The Tk helper adds the row id as values['#iid'].
+The Tk helper adds the row id as values['#iid'] and the column under the mouse as values['#col'].
+
+PRIO 67 (user, via KOORDINATION): every table gets the base entries "copy cell" and "copy row(s)" (with_base);
+the owner's entries come first. Object menus (boxes, nodes, a whole text field) use object_lines().
 """
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -52,6 +56,15 @@ def call_from_shown(text) -> str:
     return words[0].rsplit(':', 1)[-1] if words else ''
 
 
+BASE_ENTRIES = (('sep',), ('copy_cell', 'rm_copy_cell'), ('copy_rows', 'rm_copy_rows'))
+
+
+def with_base(entries: Sequence[tuple]) -> List[tuple]:
+    """The owner's entries plus the base entries the owner has not got already."""
+    have = {ent[0] for ent in entries}
+    return list(entries) + [ent for ent in BASE_ENTRIES if ent[0] == 'sep' or ent[0] not in have]
+
+
 def resolve(entries: Sequence[tuple], values: Dict[str, object], tr: Callable[[str], str],
             rows: Optional[Sequence[Sequence]] = None) -> List[Tuple[str, str, bool, object]]:
     """Menu lines for one row: [(kind, label, enabled, payload)], kind 'copy' (payload = text),
@@ -69,6 +82,9 @@ def resolve(entries: Sequence[tuple], values: Dict[str, object], tr: Callable[[s
             if len(ent) > 3 and ent[3] is not None and not is_empty(value):
                 value = ent[3](value)
             out.append(('copy', label, not is_empty(value), value))
+        elif kind == 'copy_cell':
+            value = shown(values.get(shown(values.get('#col'))))
+            out.append(('copy', label, not is_empty(value), value))
         elif kind == 'copy_rows':
             text = rows_text(rows) if rows else ''
             out.append(('copy', label, bool(text.strip()), text))
@@ -79,6 +95,37 @@ def resolve(entries: Sequence[tuple], values: Dict[str, object], tr: Callable[[s
             if enabled and len(ent) > 4 and ent[4] is not None:
                 enabled = bool(ent[4](values))
             out.append(('action', label, enabled, (callback, value)))
+        else:
+            raise ValueError(f'unknown menu entry {kind!r}')
+    while out and out[-1][0] == 'sep':
+        out.pop()
+    return out
+
+
+def object_lines(entries: Sequence[tuple], tr: Callable[[str], str]) -> List[Tuple[str, str, bool, object]]:
+    """Menu lines for an object (a box, a node, a whole field): [(kind, label, enabled, payload)].
+    entries: ('action', key, callback()[, enabled: bool]), ('copy', key, text), ('sep',),
+             ('cascade', key, [entries]) - payload: its lines, ('check', key, variable, callback()[, accel]).
+    Same rules as for rows: an empty copy is greyed out, separators at the start/end or doubled are dropped."""
+    out: List[Tuple[str, str, bool, object]] = []
+    for ent in entries:
+        kind = ent[0]
+        if kind == 'sep':
+            if out and out[-1][0] != 'sep':
+                out.append(('sep', '', False, None))
+            continue
+        label = tr(ent[1])
+        if kind == 'action':
+            enabled = ent[2] is not None and (len(ent) < 4 or bool(ent[3]))
+            out.append(('action', label, enabled, ent[2]))
+        elif kind == 'copy':
+            text = shown(ent[2])
+            out.append(('copy', label, not is_empty(text), text))
+        elif kind == 'cascade':
+            sub = object_lines(ent[2], tr)
+            out.append(('cascade', label, bool(sub), sub))
+        elif kind == 'check':
+            out.append(('check', label, True, (ent[2], ent[3], ent[4] if len(ent) > 4 else '')))
         else:
             raise ValueError(f'unknown menu entry {kind!r}')
     while out and out[-1][0] == 'sep':

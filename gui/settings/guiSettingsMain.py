@@ -26,8 +26,59 @@ from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 from gui.settings.guiWebSettings import WebSettings
 from gui.settings.guiNotifySettings import NotifySettings
+from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
+from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 
+
+
+# pages without a ScrollFrame from the window (user 22.12.: inner tabs that fit; R33: they scrolled themselves)
+OWN_SCROLL = ('general_settings', 'port')
+
+
+class _HostNotebook(ttk.Notebook):
+    """Notebook whose pages may sit in a ScrollFrame host (user report: lower fields of the settings out of
+    reach on 1536x810, no scroll bar). select/index/tab/forget accept the page itself as well as its host,
+    so code that knows only the page (tab lists, smoke) keeps working."""
+
+    def __init__(self, master, **kw):
+        super().__init__(master, **kw)
+        self._hosts = {}
+
+    def add_page(self, name: str, page_cls, owner, text: str):
+        if name in OWN_SCROLL:
+            page = page_cls(self, owner)
+            self.add(page, text=text)
+            return page
+        host = ScrollFrame(self)
+        host.inner.columnconfigure(0, weight=1)
+        host.inner.rowconfigure(0, weight=1)
+        page = page_cls(host.inner, owner)
+        page.grid(row=0, column=0, sticky='nsew')
+        self._hosts[str(page)] = host
+        self.add(host, text=text)
+        return page
+
+    def host_of(self, tab_id):
+        if tab_id is None:
+            return None
+        return self._hosts.get(str(tab_id), tab_id)
+
+    def select(self, tab_id=None):
+        return super().select(self.host_of(tab_id))
+
+    def index(self, tab_id):
+        return super().index(self.host_of(tab_id))
+
+    def tab(self, tab_id, option=None, **kw):
+        return super().tab(self.host_of(tab_id), option, **kw)
+
+    def forget(self, tab_id):
+        host = self.host_of(tab_id)
+        super().forget(host)
+        if host is not tab_id and host is not None:
+            self._hosts.pop(str(tab_id), None)
+            host.destroy()
 
 class SettingsMain(tk.Toplevel):
     def __init__(self, root_win):
@@ -75,6 +126,7 @@ class SettingsMain(tk.Toplevel):
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
             'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
+            'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire
@@ -94,16 +146,15 @@ class SettingsMain(tk.Toplevel):
         # Nix Tree
         style = ttk.Style(self)
         style.configure('lefttab.TNotebook', tabposition='wn')
-        self._tabControl = ttk.Notebook(main_f, style='lefttab.TNotebook', height=580)
+        self._tabControl = _HostNotebook(main_f, style='lefttab.TNotebook', height=580)
         # self._tabControl.bind('<<NotebookTabChanged>>', self._tab_change)
         self._tabControl.pack(expand=True, fill='both', padx=10, pady=10)     # R33: pages grow with the window
         # Tab Vars
         self._tab_list = {}
         for strTab_name, frame in self._win_tab.items():
-            tab = frame(self._tabControl, self)
-            self._tab_list[strTab_name] = tab
             port_lable_text = f"{get_strTab(str_key=strTab_name, lang_index=self._lang).ljust(12)}"
-            self._tabControl.add(tab, text=port_lable_text)
+            tab = self._tabControl.add_page(strTab_name, frame, self, port_lable_text)
+            self._tab_list[strTab_name] = tab
 
         ###########################################
         # BTN
@@ -135,13 +186,15 @@ class SettingsMain(tk.Toplevel):
                 tab.destroy_win()
             else:
                 tab.destroy()
+            host = self._tabControl.host_of(tab)
+            if host is not tab:
+                self._tabControl.forget(tab)      # its ScrollFrame host as well
 
         self._tab_list = {}
         for strTab_name, frame in self._win_tab.items():
-            tab = frame(self._tabControl, self)
-            self._tab_list[strTab_name] = tab
             port_lable_text = f"{get_strTab(str_key=strTab_name, lang_index=self._lang).ljust(12)}"
-            self._tabControl.add(tab, text=port_lable_text)
+            tab = self._tabControl.add_page(strTab_name, frame, self, port_lable_text)
+            self._tab_list[strTab_name] = tab
 
         if ind is not None:
             self._tabControl.select(ind)

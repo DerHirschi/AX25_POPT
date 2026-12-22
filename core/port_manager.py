@@ -6,6 +6,7 @@ from ax25.ax25Error import AX25DeviceFAIL
 from ax25.ax25_ports import AX25DeviceTAB
 from ax25.ax25_ports.ax25Port import RECONNECT_BACKOFF_S
 from ax25.ax25_ports.port_limits import PORT_LIMITS
+from ax25.ax25_ports.ax25Port_Classes import DEVICE_RECONNECTING
 # port groups are set from the GUI thread, the reinit threads, closing ports and the start: one at a time
 from ax25.ax25_ports.port_group import GROUP_CHANGE_LOCK as _PORT_GROUP_LOCK
 from cfg.logger_config import logger
@@ -122,11 +123,21 @@ class PortManager:
             th = threading.Thread(target=temp.port_tasker, name=th_name)
             if not self._thread_manager.add_thread(th):
                 logger.error(f'PortManager: Could not start Port-Tasker Thread {port_id} !')
+                if getattr(temp, 'device_state', '') == DEVICE_RECONNECTING:
+                    temp._device_state = ''         # review CORE>TNC-5 K1: no thread, close() closes for good
                 temp.close()
                 return False
         ###########################################
         # Check
-        if not temp.device_is_running:
+        if not temp.device_is_running and getattr(temp, 'device_state', '') == DEVICE_RECONNECTING:
+            # U2c B1: the device is not there yet (e.g. Direwolf starts after PoPT); the port thread opens it
+            # with backoff (parm_dev_reconnect). The port is kept, nothing is sent until the device runs.
+            logger.warning(f'PortManager: Port {port_id}: device not reachable at start, '
+                           f'the port keeps trying ({getattr(temp, "device_error", "")})')
+            if hasattr(self._popt_handler, 'api'):
+                self._popt_handler.api.sysmsg_to_gui(get_strTab('t2e_dev_start_wait',
+                                                                POPT_CFG.get_guiCFG_language()).format(port_id))
+        elif not temp.device_is_running:
             logger.error(f'PortManager: Could not initialise Port {port_id}. Device not running.')
             if hasattr(self._popt_handler, 'api'):
                 self._popt_handler.api.sysmsg_to_gui(get_strTab('port_not_init', POPT_CFG.get_guiCFG_language()).format(port_id))
@@ -140,7 +151,7 @@ class PortManager:
         # saved RX-Echo rules between the running ports (rebinds the dicts, see cfg/rx_echo_cfg.py)
         apply_links(self.rx_echo, POPT_CFG.get_rx_echo_links())
         """ Pipe Tool """
-        self._popt_handler.pipe_manager.pipeTool_init_by_port(port_id)
+        self._popt_handler.pipe_manager.init_port(port_id)
         if hasattr(self._popt_handler, 'api'):
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_init', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Port {port_id} Typ: {new_cfg.get('parm_PortTyp', '')} erfolgreich initialisiert.")
@@ -250,6 +261,36 @@ class PortManager:
             if slave_id not in self.ax25_ports:
                 logger.info(f"PortManager: Reinit Port {port_id}: starting Multi-CH slave port {slave_id}")
                 self._start_reinit_port(slave_id)
+
+    def start_missing_slaves(self, master_id: int):
+        """ U2c (review DEV-Core CORE>TNC-5 S1): the Multi-CH master has its device again (start in the backoff,
+            device restart): configured slaves that do not run start now. Does not block (own thread) """
+        if self._closing:
+            return
+        try:
+            if not multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), master_id):
+                return                          # no channel ports configured: no thread (review CORE>TNC-6)
+        except Exception as ex:
+            logger.debug(f'PortManager: Port {master_id}: channel ports not readable: {ex!r}')
+        threading.Thread(target=self._start_missing_slaves_now, args=(master_id,), daemon=True,
+                         name=f'start_slaves-{master_id}').start()
+
+    def _start_missing_slaves_now(self, master_id: int):
+        with self._reinit_lock:
+            if self._closing or self.is_lent(master_id):
+                return
+            master = self.ax25_ports.get(master_id)
+            if master is None or not getattr(master, 'device_is_running', False):
+                return
+            missing = [sid for sid in multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), master_id)
+                       if sid not in self.ax25_ports and not self.is_lent(sid)]
+            for slave_id in missing:
+                logger.info(f'PortManager: Port {slave_id}: master port {master_id} has its device, '
+                            f'starting the channel port')
+                try:
+                    self._start_reinit_port(slave_id)
+                except Exception as ex:
+                    logger.error(f'PortManager: Port {slave_id}: start failed: {ex!r}', exc_info=True)
 
     def _start_reinit_port(self, port_id: int):
         """ After init_port() of a reinit: incoming connections on, pipes (also for Multi-CH slaves) """
@@ -430,7 +471,7 @@ class PortManager:
         if port_id in list(self.rx_echo.keys()):
             del self.rx_echo[port_id]
         if port_id in list(self.ax25_ports.keys()):
-            self._popt_handler.pipe_manager.close_pipes_by_port(port_id)
+            self._popt_handler.pipe_manager.close_port(port_id)
             port = self.ax25_ports[port_id]
             if port.connections:
                 port.disco_all_conns()

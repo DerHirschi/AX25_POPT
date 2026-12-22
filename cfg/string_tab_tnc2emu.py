@@ -293,27 +293,27 @@ _PROTO = {
                     "Enviar XID", "Invia XID", "Отправлять XID", "Надсилати XID", "Enviar XID"),
     't2e_eax_xid_tip': (
         "Nach UA auf eigenes SABME die eigenen Werte per XID melden. Wer XID mit FRMR oder DM ablehnt, bekommt keins "
-        "mehr. Ab Werk an.",
+        "mehr. Ab Werk aus (TNN lehnt XID mit FRMR ab, das kostet einen Link-Reset).",
         "After UA to our SABME, report our values with XID. Stations that refuse XID with FRMR or DM get none again. "
-        "On by default.",
+        "Off by default (TNN refuses XID with FRMR, which costs a link reset).",
         "Na UA op eigen SABME de eigen waarden met XID melden. Wie XID met FRMR of DM weigert, krijgt er geen meer. "
-        "Standaard aan.",
-        "Après UA à notre SABME, annoncer nos valeurs par XID. Qui refuse XID par FRMR ou DM n'en reçoit plus. Activé "
-        "par défaut.",
+        "Standaard uit (TNN weigert XID met FRMR, dat kost een link-reset).",
+        "Après UA à notre SABME, annoncer nos valeurs par XID. Qui refuse XID par FRMR ou DM n'en reçoit plus. "
+        "Désactivé par défaut (TNN refuse XID par FRMR, ce qui coûte une réinitialisation du lien).",
         "Po UA na vlastní SABME oznámit vlastní hodnoty přes XID. Kdo XID odmítne s FRMR nebo DM, už žádné nedostane. "
-        "Výchozí zapnuto.",
+        "Výchozí vypnuto (TNN odmítá XID s FRMR, to stojí reset linky).",
         "Po UA na własne SABME podać własne wartości przez XID. Kto odrzuci XID przez FRMR lub DM, nie dostanie go "
-        "więcej. Domyślnie włączone.",
+        "więcej. Domyślnie wyłączone (TNN odrzuca XID przez FRMR, to kosztuje reset łącza).",
         "Após UA ao nosso SABME, comunicar os nossos valores por XID. Quem recusar XID com FRMR ou DM não recebe mais. "
-        "Ligado por predefinição.",
+        "Desligado por predefinição (o TNN recusa XID com FRMR, o que custa um reset da ligação).",
         "Dopo UA al nostro SABME, comunicare i nostri valori con XID. Chi rifiuta XID con FRMR o DM non ne riceve più. "
-        "Attivo per default.",
+        "Spento per default (TNN rifiuta XID con FRMR, costa un reset del link).",
         "После UA на наш SABME сообщить свои значения через XID. Кто отклоняет XID кадром FRMR или DM, больше его не "
-        "получит. По умолчанию вкл.",
+        "получит. По умолчанию выкл (TNN отклоняет XID кадром FRMR, это стоит сброса линка).",
         "Після UA на наш SABME повідомити свої значення через XID. Хто відхиляє XID кадром FRMR або DM, більше його "
-        "не отримає. Типово увімк.",
+        "не отримає. Типово вимк (TNN відхиляє XID кадром FRMR, це коштує скидання лінку).",
         "Tras UA a nuestro SABME, comunicar nuestros valores con XID. Quien rechace XID con FRMR o DM no recibe más. "
-        "Activado por defecto."),
+        "Apagado por defecto (TNN rechaza XID con FRMR, eso cuesta un reset del enlace)."),
     # -- DAMA slave
     't2e_dama_slave_mode': ("DAMA-Slave", "DAMA slave", "DAMA-slave", "DAMA esclave", "DAMA slave", "DAMA slave",
                             "DAMA escravo", "DAMA slave", "DAMA-ведомый", "DAMA-ведений", "DAMA esclavo"),
@@ -1148,6 +1148,27 @@ _LEND = {
         "No se pudo abrir de nuevo el puerto {}. PoPT sigue intentándolo con pausas si el reinicio del "
         "dispositivo está activado."),
 }
+# U2c B1: device not reachable at start / while restarting (port settings header, system message)
+_DEV_WAIT = {
+    't2e_dev_start_wait': (
+        "Port {}: Gerät noch nicht erreichbar, PoPT verbindet weiter …",
+        "Port {}: device not reachable yet, PoPT keeps connecting …",
+        "Poort {}: apparaat nog niet bereikbaar, PoPT blijft verbinden …",
+        "Port {} : appareil pas encore joignable, PoPT continue de se connecter …",
+        "Port {}: zařízení zatím nedostupné, PoPT se dál připojuje …",
+        "Port {}: urządzenie jeszcze niedostępne, PoPT łączy się dalej …",
+        "Porta {}: dispositivo ainda inacessível, o PoPT continua a ligar …",
+        "Porta {}: dispositivo non ancora raggiungibile, PoPT continua a connettersi …",
+        "Порт {}: устройство пока недоступно, PoPT продолжает подключаться …",
+        "Порт {}: пристрій ще недоступний, PoPT продовжує підключатися …",
+        "Puerto {}: dispositivo aún no accesible, PoPT sigue conectando …"),
+    't2e_dev_state_reconnecting': (
+        "verbindet … (Versuch {})", "connecting … (attempt {})", "verbindt … (poging {})",
+        "connexion … (essai {})", "připojuje … (pokus {})", "łączy … (próba {})", "a ligar … (tentativa {})",
+        "connessione … (tentativo {})", "подключение … (попытка {})", "підключення … (спроба {})",
+        "conectando … (intento {})"),
+}
+_LEND.update(_DEV_WAIT)
 for _key, _texts in _LEND.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
