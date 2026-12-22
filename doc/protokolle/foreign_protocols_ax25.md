@@ -112,6 +112,16 @@ reset. Decision DEV-Koordination 22.12. Code: `ax25_L3_StateTab.py` `S2Aufbau._r
 `tests/test_ax25_r41c.py` (radio channel model, direct and via a repeater),
 `tests/test_node_conn_matrix_ctext_hold.py` `TestRoutingCallerFirstFrame`.
 
+**Random part of T1 (round 42, AX-HT1).** Every T1 start gets a random addition of 0 to `parm_T1_jitter` percent
+(port parameter, factory 30, 0 = off, at most 50), on top of 3 x SRTT, the floor and the retry growth; the EAX block
+stays a lower limit. Reason: two stations that do not hear each other (hidden behind a digi) and start at once stay
+in step without it: both answer the same repeat of the digi at once and collide there, polls included (node e2e
+model with the PoPT digi in L2 mode: 21 of 32 seeds hung 600 s; 25 % frees all, worst 347 s; 30 % worst 177 s). A
+deviation from AX.25 2.2 (T1 = 2 x SRT, no random part); TNN randomises only the channel access (persistence,
+slot time) and leaves hidden stations to DAMA. The draw is deterministic per link (random.Random seeded with the
+CRC of the call pair, different at the two ends), so simulations and tests repeat; the global generator is not
+used. Code: `ax25Connection.py` `t1_jitter`, `AX25Conn._t1_jitter_draw`, `set_T1`. Tests: `tests/test_ax25_ht1.py`.
+
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);
 every frame would pass that digi twice. An incoming link with such a path is accepted (the peer chose it) with one

@@ -24,6 +24,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import cli  # noqa: F401  (import order: avoids circular imports)
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection, ax25_L3_StateTab, ax25RTT, ax25Digi
 from ax25.ax25_ports import ax25Port as port_mod
 from cfg.constant import CLI_TYP_NODE
@@ -218,6 +219,15 @@ class NodeSim:
             self.c.set_T3()
         if not self.c.closed:
             self.c.handle_rx(frame)
+        elif frame.ctl_byte.flag == 'DISC':
+            # a real port takes a frame of no link into a new link in S1, which answers a DISC with DM. Before the
+            # model dropped it: a lost UA kept D sending DISC up to N2 (R42, T1 jitter moved a UA into D's own send)
+            dm = AX25Frame(dict(uid=f'{CALL_C}:{frame.from_call.call_str}', from_call_str=CALL_C,
+                                to_call_str=frame.from_call.call_str, via_calls=list(self.c.via_calls),
+                                axip_add=('', 0), digi_call=''))
+            dm.ctl_byte.DMcByte()
+            dm.encode_ax25frame()
+            self.medium.radios['C'].send(bytes(dm.data_bytes))
 
     @staticmethod
     def _frames(conn):
