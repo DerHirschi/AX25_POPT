@@ -429,6 +429,19 @@ class TestConverse(BridgeCase):
         self.assertEqual(self.engine.user_count(), 0)
         self.assertEqual(len(self.log.lines()), 1)
 
+    def test_long_text_stops_at_the_first_refused_chunk(self):
+        """ Fehlerjagd R42 F4: a full TX queue in the middle of a long text must not leave a gap: the text
+        ends at the refused chunk, nothing after it is sent. """
+        bridge = self.make(bridge_total_lines=100)
+        accepted = []
+        answers = iter([True, False] + [True] * 10)
+        bridge._send = lambda payload, dest: next(answers) and (accepted.append(bytes(payload)) or True)
+        text = ' '.join(['Grüße'] * 150)                 # 6 chunks of up to 200 bytes
+        self.assertFalse(bridge.send_text(text))
+        self.assertEqual(len(accepted), 1)
+        self.assertEqual((bridge.stats['tx'], bridge.stats['tx_failed']), (1, 1))
+        self.assertEqual(self.log.lines(), [])
+
     def test_sysop_send_text(self):
         bridge = self.make()
         self.assertTrue(bridge.send_text('CQ vom Sysop'))

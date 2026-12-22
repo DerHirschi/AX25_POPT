@@ -393,18 +393,18 @@ class TextBridge:
         return ok
 
     def _send_text(self, text: str, dest: str) -> bool:
-        ok = True
+        """ Text -> chunks. The first refused chunk (limit, queue full, device gone) ends the text: the rest
+        would arrive with a gap in the middle (Fehlerjagd R42 F4). """
         for chunk in split_utf8(text, self._chunk):
             if self._tx_limit.allow(dest):
                 self.stats['tx_limited'] += 1
                 return False
-            if self._send(chunk, dest):
-                self.stats['tx'] += 1
-                self._count(tx=len(chunk))
-            else:
+            if not self._send(chunk, dest):
                 self.stats['tx_failed'] += 1
-                ok = False
-        return ok
+                return False
+            self.stats['tx'] += 1
+            self._count(tx=len(chunk))
+        return True
 
     # ------------------------------------------------------------------ housekeeping (port thread)
     def tick(self):
