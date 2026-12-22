@@ -34,7 +34,8 @@ def _read_text(path: str) -> str:
     try:
         return raw.decode('utf-8')
     except UnicodeDecodeError:
-        logger.warning(f'Box mail: {path} is no UTF-8 (older PoPT on Windows), read as cp1252')
+        log_throttled(logger, logging.WARNING, ('boxmail_cp1252', os.path.dirname(path)),
+                      f'Box mail: {path} is no UTF-8 (older PoPT on Windows), read as cp1252')
         return raw.decode('cp1252', errors='replace')
 
 
