@@ -118,6 +118,9 @@ class Registrations:
         self._lock = threading.Lock()
         self._open = {}         # call -> _Open
         self.ip_limit = LoginBackoff(free=START_FREE, base=START_BASE, maximum=START_MAX, clock=clock)
+        # wrong old passwords of a password change, per call: who holds a stolen session cannot guess the
+        # password at PBKDF2 speed (hunt R42 W-H12); own counter, so it never locks the login of the owner
+        self.pw_backoff = LoginBackoff(clock=clock)
 
     # ------------------------------------------------------------------ browser side
     def start(self, call_raw, password, owner_ok, ip: str):
@@ -269,6 +272,9 @@ class Registrations:
         err = check_web_password(call, new_password if isinstance(new_password, str) else '')
         if err:
             return err
+        if call and self.pw_backoff.wait(call) > 0:
+            self.security.login_fail(ip, call, 'pw_change_wait')
+            return 'web_pw_wait'
         if not self._slots.acquire(timeout=self._wait_slot):
             return 'busy'
         try:
@@ -277,8 +283,11 @@ class Registrations:
         finally:
             self._slots.release()
         if not ok or account is None or not account.can_login:
+            if call:
+                self.pw_backoff.fail(call)
             self.security.login_fail(ip, call, 'pw_change_old')
             return 'web_pw_old'
+        self.pw_backoff.ok(call)
         if not self.accounts.write(call, web_pw_hash=new_hash, web_pw_set=_today(self._clock())):
             logger.error(f'Web: password change of {call} not stored (user DB not writable)')
             return 'error'

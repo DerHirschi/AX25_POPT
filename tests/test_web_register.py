@@ -238,6 +238,20 @@ class TestRegistrations(unittest.TestCase):
         self.assertIn('web_pw_change', self.sec.actions())
         self.assertEqual(self.notes[-1][:2], ('MD1ABC', 'web_pw_changed'))
 
+    def test_change_password_guessing_slowed(self):
+        """ Hunt R42 W-H12: wrong old passwords count per call; past BACKOFF_FREE the change waits (no PBKDF2),
+        even with the right one, until the wait is over. The login of the owner is not touched. """
+        from web.auth import BACKOFF_BASE, BACKOFF_FREE
+        self.reg.confirm('MD1ABC', self.start())
+        for _ in range(BACKOFF_FREE):
+            self.assertEqual(self.reg.change_password('MD1ABC', 'falsch-falsch', PW2, '192.0.2.5'), 'web_pw_old')
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5'), 'web_pw_wait')
+        self.assertEqual(self.sec.fails[-1], ('192.0.2.5', 'MD1ABC', 'pw_change_wait'))
+        self.assertTrue(verify_web_password(PW, self.acc.entries['MD1ABC']['web_pw_hash']))     # unchanged
+        self.clock.t += BACKOFF_BASE + 1
+        self.assertEqual(self.reg.change_password('MD1ABC', PW, PW2, '192.0.2.5'), '')
+        self.assertEqual(self.reg.pw_backoff.wait('MD1ABC'), 0.0)                       # success resets
+
     def test_change_password_needs_login_state(self):
         self.reg.confirm('MD1ABC', self.start())
         self.acc.entries['MD1ABC']['web_state'] = STATE_OFF

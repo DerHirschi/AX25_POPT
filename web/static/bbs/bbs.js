@@ -190,6 +190,7 @@
     web_pw_short: 'Das Passwort ist zu kurz (mindestens 10 Zeichen).',
     web_pw_call: 'Das Passwort darf das Rufzeichen nicht enthalten.',
     web_pw_old: 'Das bisherige Passwort stimmt nicht.',
+    web_pw_wait: 'Zu viele falsche Versuche – bitte später noch einmal.',
     web_pw_empty: 'Bitte ein Passwort eingeben.',
     web_pw_long: 'Das Passwort ist zu lang.',
     web_pw_ctrl: 'Das Passwort enthält Steuerzeichen.',
