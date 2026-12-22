@@ -294,9 +294,13 @@ class S1Frei(DefaultStat):  # INIT RX
         """ XID command before the link (AX.25 2.2 4.3.3.7: a command is answered; KOORDINATION B5 of the 3 h TNN
             corpus: two 2.2 stations asked every 5 s for 3 h, TNN never answered, they never connected).
             Answered with our values (XID response, F = P). eax_mode 'off' (no 2.2 on this port) or a field that
-            does not parse: DM, the peer falls back to SABM (as on SABME with 'off'). A response: ignored. """
+            does not parse: DM, the peer falls back to SABM (as on SABME with 'off'). A response: ignored.
+            One answer per station in parm_eax_xid_answer_s (default 60 s; PLAN-PROTOKOLL>AX25-16 SOLL 1): within
+            it the XID stays unanswered as before B5. """
         if not self._cmd:
             logger.debug("XID response in state 1 ignored")
+            return
+        if not self._ax25conn.xid_setup_answer_due():
             return
         if not self._eax_accepted() or not self._ax25conn.handle_XID_setup(self._pf):
             self._reject()

@@ -315,6 +315,41 @@ _PROTO = {
         "Tras UA a nuestro SABME, comunicar nuestros valores con XID. Quien rechace XID con FRMR o DM no recibe más. "
         "Apagado por defecto (TNN rechaza XID con FRMR, eso cuesta un reset del enlace)."),
     # -- DAMA slave
+    't2e_eax_xid_answer_s': ("XID-Antwort je Station (s)", "XID answer per station (s)", "XID-antwoord per station (s)",
+                             "Réponse XID par station (s)", "Odpověď XID na stanici (s)", "Odpowiedź XID na stację (s)",
+                             "Resposta XID por estação (s)", "Risposta XID per stazione (s)",
+                             "Ответ XID на станцию (с)", "Відповідь XID на станцію (с)",
+                             "Respuesta XID por estación (s)"),
+    't2e_eax_xid_answer_s_tip': (
+        "Fragt eine Station vor dem Verbindungsaufbau per XID nach unseren Werten, antwortet PoPT ihr höchstens einmal "
+        "in dieser Zeit; weitere XID bleiben unbeantwortet, die Station ruft dann mit SABM. 0 = jedes XID beantworten. "
+        "Ab Werk 60 s.",
+        "If a station asks for our values with XID before the link, PoPT answers it at most once in this time; "
+        "further XID stay unanswered and the station calls with SABM. 0 = answer every XID. Default 60 s.",
+        "Vraagt een station vóór de verbinding met XID naar onze waarden, dan antwoordt PoPT hoogstens één keer in "
+        "deze tijd; verdere XID blijven onbeantwoord en het station roept met SABM. 0 = elke XID beantwoorden. "
+        "Standaard 60 s.",
+        "Si une station demande nos valeurs par XID avant la liaison, PoPT lui répond au plus une fois pendant ce "
+        "temps ; les autres XID restent sans réponse et la station appelle avec SABM. 0 = répondre à chaque XID. "
+        "Par défaut 60 s.",
+        "Ptá-li se stanice před spojením pomocí XID na naše hodnoty, PoPT jí v této době odpoví nejvýše jednou; další "
+        "XID zůstanou bez odpovědi a stanice volá s SABM. 0 = odpovídat na každé XID. Výchozí 60 s.",
+        "Jeśli stacja przed połączeniem pyta przez XID o nasze wartości, PoPT odpowiada jej najwyżej raz w tym czasie; "
+        "kolejne XID pozostają bez odpowiedzi, a stacja wywołuje SABM. 0 = odpowiadać na każde XID. Domyślnie 60 s.",
+        "Se uma estação pedir os nossos valores por XID antes da ligação, o PoPT responde-lhe no máximo uma vez neste "
+        "tempo; outros XID ficam sem resposta e a estação chama com SABM. 0 = responder a cada XID. Predefinição 60 s.",
+        "Se una stazione chiede i nostri valori con XID prima del collegamento, PoPT le risponde al massimo una volta "
+        "in questo tempo; altri XID restano senza risposta e la stazione chiama con SABM. 0 = rispondere a ogni XID. "
+        "Default 60 s.",
+        "Если станция до соединения запрашивает наши параметры через XID, PoPT отвечает ей не чаще одного раза за это "
+        "время; остальные XID остаются без ответа, и станция вызывает с SABM. 0 = отвечать на каждый XID. "
+        "По умолчанию 60 с.",
+        "Якщо станція до з'єднання запитує наші параметри через XID, PoPT відповідає їй не частіше одного разу за цей "
+        "час; інші XID лишаються без відповіді, і станція викликає з SABM. 0 = відповідати на кожен XID. "
+        "Типово 60 с.",
+        "Si una estación pide nuestros valores por XID antes del enlace, PoPT le responde como máximo una vez en este "
+        "tiempo; los demás XID quedan sin respuesta y la estación llama con SABM. 0 = responder a cada XID. "
+        "Por defecto 60 s."),
     't2e_dama_slave_mode': ("DAMA-Slave", "DAMA slave", "DAMA-slave", "DAMA esclave", "DAMA slave", "DAMA slave",
                             "DAMA escravo", "DAMA slave", "DAMA-ведомый", "DAMA-ведений", "DAMA esclavo"),
     't2e_dama_slave_mode_tip': (

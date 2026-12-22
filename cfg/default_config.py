@@ -131,6 +131,7 @@ def getNew_port_cfg():
         parm_eax_dm_fallback    = True,     # 'try': DM on SABME -> SABM at once
         parm_eax_burst_max_s    = 10.0,     # longest I-frame block on air, seconds
         parm_eax_xid            = False,    # own XID after UA on links set up with SABME (TNN: FRMR, 21.12.)
+        parm_eax_xid_answer_s   = 60,       # XID before the link: one answer per station in this time, s (0: all)
         # DAMA slave (PLAN_PROTOKOLL P7, ax25/ax25_ports/dama_slave.py; N21: off by default)
         parm_dama_slave_mode    = 'off',    # 'off' / 'fixed' (only parm_dama_masters) / 'auto'
         parm_dama_masters       = [],       # calls with SSID, first = preferred

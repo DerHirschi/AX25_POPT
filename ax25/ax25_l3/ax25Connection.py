@@ -18,7 +18,8 @@ from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
 from ax25.ax25Error import AX25DecodingERROR
-from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set
+from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
+                                     xid_answer_due)
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
@@ -682,6 +683,16 @@ class AX25Conn:
         self.send_XID(cmd=False, pf=pf, modulo=modulo)
         logger.debug(f"Conn {self.uid}: XID before the link from {self.to_call_str} answered (modulo {modulo})")
         return True
+
+    def xid_setup_answer_due(self) -> bool:
+        """ B5 throttle: at most one answer (XID or DM) to an XID before the link per station and
+            parm_eax_xid_answer_s; without it a peer that asks every 5 s and never calls gets 720 answers an hour """
+        due = xid_answer_due(getattr(self, 'port_id', None), str(self.to_call_str), time.time(),
+                             float(self.eax_cfg()['parm_eax_xid_answer_s']))
+        if not due:
+            logger.debug(f"Conn {self.uid}: XID before the link from {self.to_call_str} not answered again yet "
+                         f"(parm_eax_xid_answer_s)")
+        return due
 
     def xid_setup_apply(self):
         """ link up after an XID before it: its values count for a modulo-128 link; a modulo-8 link keeps its

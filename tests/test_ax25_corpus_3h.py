@@ -20,6 +20,7 @@ import unittest
 import cli  # noqa: F401  (import order)
 from ax25.ax25_l2.ax25_xid import decode_xid_info, encode_xid_info
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
+from ax25.ax25_l3.eax_config import eax_peers_clear, getNew_eax_cfg
 from test_ax25_corpus_b1_b4 import TestB4RejRecovery, _Replay, _replay_frames
 from test_ax25_l2_two_station_sim import Sim, SimConn, _data
 
@@ -55,6 +56,8 @@ class TestB5XidBeforeLink(unittest.TestCase):
     """ the XID of the corpus (MD5XID-14 > MD1TNN, P = 1, one run of 18) to a node without a link """
 
     def setUp(self):
+        eax_peers_clear()                                       # XID answer times are per process (port, call)
+        self.addCleanup(eax_peers_clear)
         self.frames = _replay_frames('b5_xid_setup.txt')
         self.assertEqual({(f.ctl_byte.flag, bool(f.ctl_byte.cmd), bool(f.ctl_byte.pf)) for _t, f in self.frames},
                          {('XID', True, True)})
@@ -64,11 +67,42 @@ class TestB5XidBeforeLink(unittest.TestCase):
         conn._port_cfg.update(cfg)
         return conn
 
-    def test_replay_each_answered_once(self):
-        """ before: no answer at all (the corpus peer asked for 3 h). Now one XID response with F per command,
-            nothing else, no link, no channel; the link object ends on its own as before """
+    def _replay(self, **cfg):
+        """ the 18 XIDs, each on a new link object once the port dropped the last one; (times fed, replay) """
         at = []
         with _Replay() as rp:
+            rp.port_cfg.update(cfg)
+            for t, frame in self.frames:
+                rp.advance(t)
+                if rp.conn is not None and (rp.conn.closed or rp.conn.l3_state_id == 0):
+                    rp.conn = None
+                at.append(rp.feed(t, frame, NODE, XID_PEER))
+            rp.advance(self.frames[-1][0] + 60)
+        return at, rp
+
+    def test_default_one_answer_a_minute(self):
+        """ SOLL 1 (PLAN-PROTOKOLL>AX25-16): with the default (60 s) a station gets at most one answer a minute,
+            the XIDs between stay unanswered as before B5 (no DM either). The corpus peer asks twice within 5 s,
+            every 2 min: the first of each pair is answered, the second not """
+        self.assertEqual(getNew_eax_cfg()['parm_eax_xid_answer_s'], 60)
+        at, rp = self._replay()
+        expected, last = [], None
+        for t in at:
+            if last is None or t - last >= 60:
+                expected.append(t)
+                last = t
+        self.assertEqual(len(expected), 9)                      # 18 XIDs in 9 pairs
+        self.assertEqual(expected, at[::2])
+        self.assertEqual([o[0] for o in rp.out], expected)
+        self.assertEqual({o[1] for o in rp.out}, {'XID'})
+        self.assertTrue(rp.conn.closed or rp.conn.l3_state_id == 0)
+
+    def test_replay_each_answered_once(self):
+        """ before: no answer at all (the corpus peer asked for 3 h). With parm_eax_xid_answer_s 0 one XID response
+            with F per command, nothing else, no link, no channel; the link object ends on its own as before """
+        at = []
+        with _Replay() as rp:
+            rp.port_cfg['parm_eax_xid_answer_s'] = 0
             for t, frame in self.frames:
                 rp.advance(t)                                   # the port's cron runs before the next frame
                 if rp.conn is not None and (rp.conn.closed or rp.conn.l3_state_id == 0):
@@ -139,6 +173,48 @@ class TestB5XidBeforeLink(unittest.TestCase):
             _sent(conn)
             conn.handle_rx(_frame('SABM', XID_PEER, NODE))
             self.assertEqual((conn.l3_state_id, conn.modulo, conn.parm_PacLen), (5, 8, 200))
+
+    def test_throttle_per_station_and_port(self):
+        """ within the time: the same station on the same port gets nothing, a second XID on a new link object
+            neither (the time is kept beyond the link object); another station or the same on another port does """
+        payload = bytes(self.frames[0][1].payload)
+        with Sim(with_b=False):
+            first = self._node()
+            first.handle_rx(_frame('XID', XID_PEER, NODE, payload=payload))
+            self.assertEqual([f.ctl_byte.flag for f in _sent(first)], ['XID'])
+            again = self._node()
+            again.handle_rx(_frame('XID', XID_PEER, NODE, payload=payload))
+            self.assertEqual(_sent(again), [])
+            self.assertEqual(again.l3_state_id, 1)
+            other = SimConn(NODE, 'MD7XID', incoming=True)
+            other.handle_rx(_frame('XID', 'MD7XID', NODE, payload=payload))
+            self.assertEqual([f.ctl_byte.flag for f in _sent(other)], ['XID'])
+            other_port = self._node()
+            other_port.port_id = 7
+            other_port.handle_rx(_frame('XID', XID_PEER, NODE, payload=payload))
+            self.assertEqual([f.ctl_byte.flag for f in _sent(other_port)], ['XID'])
+
+    def test_throttled_peer_still_connects(self):
+        """ the throttle is for XID only: the peer's SABM after it is taken at once """
+        payload = bytes(self.frames[0][1].payload)
+        with Sim(with_b=False):
+            self._node().handle_rx(_frame('XID', XID_PEER, NODE, payload=payload))
+            conn = self._node()
+            conn.handle_rx(_frame('XID', XID_PEER, NODE, payload=payload))
+            self.assertEqual(_sent(conn), [])
+            conn.handle_rx(_frame('SABM', XID_PEER, NODE))
+            self.assertEqual([f.ctl_byte.flag for f in _sent(conn)], ['UA'])
+            self.assertEqual((conn.l3_state_id, conn.modulo), (5, 8))
+
+    def test_dm_is_throttled_too(self):
+        """ eax_mode off: one DM, then nothing within the time (a DM every 5 s is no better on the channel) """
+        with Sim(with_b=False):
+            conn = self._node(parm_eax_mode='off')
+            conn.handle_rx(self.frames[0][1])
+            self.assertEqual([f.ctl_byte.flag for f in _sent(conn)], ['DM'])
+            conn = self._node(parm_eax_mode='off')
+            conn.handle_rx(self.frames[1][1])
+            self.assertEqual(_sent(conn), [])
 
     def test_eax_off_dm(self):
         """ a port without 2.2 (eax_mode off): DM, the peer falls back to SABM; the link object ends """

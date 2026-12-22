@@ -83,6 +83,11 @@ class RecordingConn:
         self.calls.append(['process_I_frame'])
         return self._i_ok
 
+    def xid_setup_answer_due(self):
+        """ B5 throttle (SOLL 1): due, so that the snapshot shows the answer itself """
+        self.calls.append(['xid_setup_answer_due'])
+        return True
+
     def result(self, exc: str) -> str:
         """ One compact line: calls in order ('->N' = state change), then changed values """
         parts = []

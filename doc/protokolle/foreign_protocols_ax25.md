@@ -78,7 +78,10 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
   for the modulus the peer offered (F = P). The peer's values count for the link only if it then comes up with
   SABME; after SABM the link keeps its 2.0 values, as with XID on a modulo-8 link. With `eax_mode` `off`, or an
   XID field that does not parse, PoPT answers DM and the peer falls back to SABM. An XID response to a free link
-  is ignored. On an established modulo-8 link XID stays ignored (as before).
+  is ignored. On an established modulo-8 link XID stays ignored (as before). At most one answer (XID or DM) per
+  station and port in `parm_eax_xid_answer_s` (default 60 s, 0 = every XID; PLAN-PROTOKOLL SOLL 1): within it
+  the XID stays unanswered as before, the peer falls back to SABM on its own; the peer's SABM itself is never
+  held back. The time is kept per process, beyond the link object (`eax_config.xid_answer_due`).
 - **SREJ.**
   - With modulo 128 PoPT repeats exactly the requested frame on an incoming SREJ. With P/F = 1 the SREJ also
     acknowledges up to N(R)−1.

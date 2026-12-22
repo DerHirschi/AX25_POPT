@@ -27,7 +27,9 @@ Neu:
   - XID vor dem Verbindungsaufbau: Fragt eine Station mit XID an, bevor sie connectet (AX.25 2.2), antwortet
     PoPT jetzt mit seinen Werten (XID-Antwort). Bisher kam keine Antwort; im Mitschnitt eines TNN-Knotens
     fragten zwei Stationen 3 Stunden lang alle 5 s. Auf einem Port mit EAX.25 „aus“ oder bei einem unlesbaren
-    XID antwortet PoPT mit DM, die Station ruft dann mit SABM an.
+    XID antwortet PoPT mit DM, die Station ruft dann mit SABM an. Jede Station bekommt höchstens eine Antwort
+    je Minute; weitere XID bleiben in dieser Zeit wie bisher unbeantwortet. Einstellbar im Port-Fenster
+    (Experte, EAX.25: „XID-Antwort je Station“, 0 = jedes XID beantworten).
   - Pollt die Gegenstelle (RR P), während PoPTs REJ noch auf T2 wartet, trägt das REJ jetzt das F-Bit. Bisher
     fiel die Antwort auf den Poll weg und die Gegenstelle musste erneut pollen.
 - Pipe-Tool neu gebaut (PRIO 60): Alle Pipes laufen in einem eigenen Thread mit Rückstau statt Datenverlust. Ein
