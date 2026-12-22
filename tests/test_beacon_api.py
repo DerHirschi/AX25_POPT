@@ -120,6 +120,35 @@ class ChangeTest(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
 
 
+class OriginTest(unittest.TestCase):
+    def test_ba10_origin_and_limit(self):
+        """ CLI>SCHEDULER-7: origin kept, at most origin_max per origin and port, update cannot change it """
+        cfg = FakeCfg()
+        for _i in range(3):
+            self.assertTrue(ba.create(cfg=cfg, origin='cli:MD1XXX', origin_max=3, **_new())[0])
+        self.assertEqual(ba.create(cfg=cfg, origin='cli:MD1XXX', origin_max=3, **_new()), (False, ['origin_max']))
+        self.assertTrue(ba.create(cfg=cfg, origin='cli:MD1XXX', origin_max=3, **_new(port_id=0))[0])
+        self.assertTrue(ba.create(cfg=cfg, origin='cli:MD2XXX', origin_max=3, **_new())[0])
+        self.assertEqual((ba.count_origin('cli:MD1XXX', cfg=cfg), ba.count_origin('cli:MD1XXX', 1, cfg)), (4, 3))
+        self.assertEqual(ba.get(1, cfg)['origin'], 'cli:MD1XXX')
+        with self.assertRaises(TypeError):
+            ba.update(1, cfg=cfg, origin='gui')
+        ba.update(1, cfg=cfg, text='neu')
+        self.assertEqual(ba.get(1, cfg)['origin'], 'cli:MD1XXX')
+        self.assertIs(ba.LOCK, ba._LOCK)
+
+    def test_ba11_origin_prefix(self):
+        """ CLI-8: 3 CLI beacons per port over all CLI callers """
+        cfg = FakeCfg([dict(getNew_BEACON_cfg(), port_id=1, origin=None)])
+        lim = dict(origin_max=3, origin_prefix='cli:')
+        for call in ('MD1XXX', 'MD2XXX', 'MD3XXX'):
+            self.assertTrue(ba.create(cfg=cfg, origin=f'cli:{call}', **lim, **_new())[0])
+        self.assertEqual(ba.create(cfg=cfg, origin='cli:MD4XXX', **lim, **_new()), (False, ['origin_max']))
+        self.assertTrue(ba.create(cfg=cfg, origin='cli:MD4XXX', **lim, **_new(port_id=0))[0])
+        self.assertEqual((ba.count_origin(prefix='cli:', cfg=cfg), ba.count_origin(port_id=1, prefix='cli:', cfg=cfg)),
+                         (4, 3))
+
+
 class _Var:
     def __init__(self, value):
         self.value = value

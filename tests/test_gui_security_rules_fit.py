@@ -1,6 +1,6 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """Security Center, tab Rules (three sub tabs) without cut widgets at 1280x720 and 1536x810, also with 10 % wider
-fonts, in all eleven GUI languages (R42 fit check, DEV-GUI-2; SECURITY>GUI-2-3). The ban time group sits below the
+fonts, in all eleven GUI languages (R42 fit check, DEV-GUI-2; SECURITY>GUI-2-3), with the longest rule help shown. The ban time group sits below the
 rule list: side by side the sub tab 'Rules and ban time' was 36-109 px too wide at 1280x720 in FR/RU/UA."""
 import os
 import tkinter as tk
@@ -40,9 +40,17 @@ class TestSecurityRulesFits(unittest.TestCase):
         book.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         tab = RulesTab(book, MagicMock())
         book.add(tab, text='Rules')
+        tab._rule_help.configure(text=self.longest_help())     # worst case: the longest rule help is shown
         for _ in range(3):
             top.update()
         return top, tab
+
+    @staticmethod
+    def longest_help() -> str:
+        from gui.security import model
+        from cfg.string_tab_security import STR_TABLE_SECURITY
+        keys = [k for k in STR_TABLE_SECURITY if k.startswith('sec_rule_help_')]
+        return max((model.tr(k) for k in keys), key=len, default='')
 
     def misfits(self):
         from gui.gui_classes import guiCL_fit
@@ -69,6 +77,20 @@ class TestSecurityRulesFits(unittest.TestCase):
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
+
+    def test_rule_help_beside_the_editor_and_f2b_on_a_free_cell(self):
+        with patch(LANG, return_value=0):
+            _top, tab = self.build(*SIZES[0])
+            help_row = tab._rule_help.master
+            self.assertIn(tab._rule_help, help_row.pack_slaves())
+            self.assertEqual(tab._rule_help.pack_info()['side'], 'left')
+            inc = [w for w in tab._f2b_widget.master.grid_slaves()]
+            cells = {}
+            for w in inc:
+                info = w.grid_info()
+                for col in range(int(info['column']), int(info['column']) + int(info['columnspan'])):
+                    self.assertNotIn((int(info['row']), col), cells, w)     # nothing lies on top of another
+                    cells[(int(info['row']), col)] = w
 
     def test_ban_time_below_the_rule_list(self):
         with patch(LANG, return_value=1):
