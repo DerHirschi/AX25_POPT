@@ -153,7 +153,8 @@ def _check_part(part: dict, kinds, what: str) -> list:
         errors.append(f"{what}: at must be HH:MM")
     if kind in ('window', 'time'):
         days = part.get('days')
-        if days and not all(isinstance(d, int) and 0 <= d <= 6 for d in days):
+        if days and not (isinstance(days, list) and all(isinstance(d, int) and not isinstance(d, bool)
+                                                        and 0 <= d <= 6 for d in days)):
             errors.append(f"{what}: days must be 0..6 (Monday = 0)")
     if kind == 'alarm' and part.get('alarm') not in ALARMS:
         errors.append(f"{what}: alarm must be one of {', '.join(ALARMS)}")
@@ -206,13 +207,37 @@ def dx_ports(rule) -> list:
     return ports
 
 
+def _shape_errors(rule: dict) -> list:
+    """ the parts every check below relies on: objects with a text 'type' (a hostile or broken file must give
+    a reason, never an exception: one exception lost the whole rule list, GPIO alarm rules included) """
+    errors = []
+    rid = rule.get('id', '')
+    if not isinstance(rid, str) or not rid.strip():
+        errors.append('id missing (a text)')
+    trig = rule.get('trigger')
+    if not isinstance(trig, dict) or not isinstance(trig.get('type'), str):
+        errors.append('trigger must be an object with a type')
+    cond = rule.get('condition')
+    if cond and (not isinstance(cond, dict) or not isinstance(cond.get('type'), str)):
+        errors.append('condition must be an object with a type')
+    actions = rule.get('actions')
+    if actions is not None and not isinstance(actions, list):
+        errors.append('actions must be a list')
+    elif any(not isinstance(a, dict) or not isinstance(a.get('type'), str) for a in actions or []):
+        errors.append('every action must be an object with a type')
+    if rule.get('brake') is not None and not isinstance(rule.get('brake'), dict):
+        errors.append('brake must be an object')
+    return errors
+
+
 def validate_rule(rule: dict) -> tuple:
     """ (errors, warnings), both lists of text. errors -> do not save. """
     errors, warnings = [], []
     if not isinstance(rule, dict):
         return ['rule is not a dict'], []
-    if not str(rule.get('id', '')).strip():
-        errors.append('id missing')
+    shape = _shape_errors(rule)
+    if shape:
+        return shape, []
     errors += _check_part(rule.get('trigger') or {}, TRIGGERS, 'trigger')
     if rule.get('condition'):
         errors += _check_part(rule['condition'], CONDITIONS, 'condition')

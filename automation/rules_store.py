@@ -138,14 +138,14 @@ def schema_errors(rule) -> list:
         errors.append(f"source must be one of {', '.join(_SOURCES)}")
     trig = rule.get('trigger')
     kind = trig.get('type') if isinstance(trig, dict) else None
-    if kind not in TRIGGERS or kind not in _PART_FIELDS:
+    if not isinstance(kind, str) or kind not in TRIGGERS or kind not in _PART_FIELDS:
         errors.append(f"trigger: unknown type {kind!r}")
     else:
         errors += _check_fields(trig, _PART_FIELDS[kind], 'trigger')
     cond = rule.get('condition')
     if cond is not None:
         ckind = cond.get('type') if isinstance(cond, dict) else None
-        if ckind not in CONDITIONS:
+        if not isinstance(ckind, str) or ckind not in CONDITIONS:
             errors.append(f"condition: unknown type {ckind!r}")
         else:
             errors += _check_fields(cond, _COND_FIELDS[ckind], 'condition')
@@ -155,7 +155,7 @@ def schema_errors(rule) -> list:
     else:
         for idx, act in enumerate(actions):
             akind = act.get('type') if isinstance(act, dict) else None
-            if akind not in _ACTION_FIELDS:
+            if not isinstance(akind, str) or akind not in _ACTION_FIELDS:
                 errors.append(f"action {idx + 1}: type {akind!r} cannot be stored")
             else:
                 errors += _check_fields(act, _ACTION_FIELDS[akind], f"action {idx + 1}")

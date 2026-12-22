@@ -117,7 +117,7 @@ def describe(rule, lang: str = 'de') -> str:
     col = 0 if str(lang).lower().startswith('de') else 1
     if not isinstance(rule, dict):
         return ''
-    trig = rule.get('trigger') or {}
+    trig = rule.get('trigger') if isinstance(rule.get('trigger'), dict) else {}
     kind = str(trig.get('type', ''))
     text = _NAMES.get(kind, (kind, kind))[col]
     if kind == 'window':
@@ -126,7 +126,8 @@ def describe(rule, lang: str = 'de') -> str:
         text += f" {trig[_DETAIL[kind]]}"
     elif kind == 'dx_mode':
         text += ' ' + (('an', 'on') if trig.get('on', True) else ('aus', 'off'))[col]
-    acts = [str(a.get('type', '')) for a in rule.get('actions') or [] if isinstance(a, dict)]
+    acts = rule.get('actions') if isinstance(rule.get('actions'), list) else []
+    acts = [str(a.get('type', '')) for a in acts if isinstance(a, dict)]
     return f"{text} -> {', '.join(_NAMES.get(a, (a, a))[col] for a in acts)}"
 
 
