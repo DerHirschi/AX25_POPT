@@ -137,6 +137,7 @@ class SecurityEngine:
         self._services = {}                 # (service, port_id) -> {'proto', 'local', 'since'}
         self._svc = {}                      # (service, port_id) -> {'m': deque [minute, events, alerts], 'last'}
         self._alert_callbacks = []
+        self._action_callbacks = []          # ban/unban records for the notification center (CLEANUP>SECURITY-5)
         self._own_call_callbacks = []        # O2: notification center (core/notify), own events
         self._tick_callbacks = []
         self._seq = 0                       # running number of live events (GUI change detection)
@@ -564,6 +565,12 @@ class SecurityEngine:
         """ fnc(alert_dict) – called in the worker thread (e.g. CoreAPI.sysmsg_to_gui). """
         self._alert_callbacks.append(fnc)
 
+    def add_action_callback(self, fnc):
+        """ fnc(rec) in the thread that made the action (worker for auto bans, caller for manual ones), once per
+            ban/unban/... record as stored ('t', 'action', 'key', 'until', 'count', 'rule', 'source', 'reason',
+            'service'). Never raises into the engine: errors are logged, throttled. """
+        self._action_callbacks.append(fnc)
+
     def add_own_call_callback(self, fnc):
         """ O2: fnc(event) in the worker thread, once per own call notice (same throttle: one per call|path,
             then at most daily). event = {'event': 'own_call_suspect' | 'own_call_check', 'call', 'port', 'hop',
@@ -801,6 +808,12 @@ class SecurityEngine:
                'source': ban.get('source', ''), 'reason': ban.get('reason', ''), 'service': ban.get('service', '')}
         self._actions.append(rec)
         self.store.put('actions', rec)
+        for fnc in list(self._action_callbacks):
+            try:
+                fnc(dict(rec))
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('sec_action_cb', type(ex).__name__),
+                              f'Security: action callback failed: {ex!r}')
 
     def _flood_check(self, rule, now: float):
         """ Packet rate against the limit of the service (A3, review R18 S1): a service with its own limit

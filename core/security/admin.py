@@ -14,9 +14,11 @@ engine. The MCast member list is NOT used: it is filled from received frames, an
 put himself on the protection list.
 """
 import copy
+import logging
 import threading
 import time
 
+from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from core.security.bans import norm_ip, norm_target
 from core.security.config import normalize_security_cfg, validate_security_cfg, parse_net
@@ -64,6 +66,7 @@ class SecurityAdmin:
         self._cfg_save = cfg_save
         self._partner_sources = partner_sources
         self._resolver = resolver
+        self._last_ip = {}               # partner host -> last resolved address (kept over a DNS outage)
         self._lock = threading.Lock()
         self._refresh_thread = None
         self._last_refresh = 0.0
@@ -368,7 +371,7 @@ class SecurityAdmin:
         except Exception as ex:
             logger.error(f'Security: partner sources: {ex}')
             return
-        entries, seen = [], set()
+        entries, seen, last_ip = [], set(), {}
         for host, note in sources:
             host = str(host or '').strip()
             if not host:
@@ -379,9 +382,18 @@ class SecurityAdmin:
                     ip = norm_ip(self._resolver(host) or '')
                 except Exception:
                     ip = ''
+                if ip:
+                    last_ip[host] = ip
+                elif host in self._last_ip:
+                    # DNS outage: keep the last known address, the partner stays protected (CLEANUP>SECURITY-5)
+                    ip = self._last_ip[host]
+                    last_ip[host] = ip
+                    log_throttled(logger, logging.WARNING, ('sec_partner_dns', mask_host(host)),
+                                  f'Security: partner {mask_host(host)} not resolved, keeping its last address')
             if ip and ip not in seen:
                 seen.add(ip)
                 entries.append({'net': ip, 'note': f'{note} ({host})' if host != ip else note})
+        self._last_ip = last_ip          # only hosts that are still sources (bounded)
         changed = entries != getattr(self, 'partners', None)
         self.partners = entries
         self._engine.set_auto_protect(entries)
