@@ -38,12 +38,18 @@ def _prp_cfg() -> dict:
     return cfg if isinstance(cfg, dict) else {}
 
 
+# Gap audit A8-A11 / B3 (b), KOORDINATION>PRP-39/-40/-43: no service uses PRP over UI before R43. Until then
+# a 'ui_enabled' / 'ui_obj_enabled' = True saved before r42 counts as off (the settings show both greyed out,
+# so it could not be switched off there); the value in the file stays as it is. R43: set True.
+UI_AVAILABLE = False
+
+
 def ui_enabled() -> bool:
-    return _prp_cfg().get('ui_enabled', False) is True
+    return UI_AVAILABLE and _prp_cfg().get('ui_enabled', False) is True
 
 
 def ui_obj_enabled() -> bool:
-    return _prp_cfg().get('ui_obj_enabled', False) is True
+    return UI_AVAILABLE and _prp_cfg().get('ui_obj_enabled', False) is True
 
 
 def _file_handover():

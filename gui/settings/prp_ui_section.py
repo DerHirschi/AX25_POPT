@@ -11,13 +11,15 @@ from tkinter import ttk
 
 from fnc.ax25_fnc import validate_ax25Call
 from prp.prp_ui.burst import MODES, DEFAULT_MODE
+from prp.prp_ui.service import UI_AVAILABLE
 from prp.prp_ui.ui_sig import format_key, new_key, parse_key, norm_call, FILE_NAME
 
 MODE_KEYS = tuple(MODES)                     # passive, normal, aggressive
 # Gap audit A8-A11 (KOORDINATION>PRP-39/-40): no service uses PRP datagrams (OPT 40) yet and objects (OPT 41/42)
 # stay off until R43. Until then the section only shows what is stored, greyed out with a hint, so nothing is
-# switched on that would then drop every frame quietly. R43: set True.
-AVAILABLE = False
+# switched on that would then drop every frame quietly. The core holds the switch (KOORDINATION>PRP-43: a value
+# saved before r42 counts as off there too). R43: set prp/prp_ui/service.UI_AVAILABLE True.
+AVAILABLE = UI_AVAILABLE
 
 
 def check_pair(own, peer, key_text):

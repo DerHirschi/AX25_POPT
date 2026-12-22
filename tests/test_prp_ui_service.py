@@ -34,6 +34,9 @@ class ServiceTest(unittest.TestCase):
         patcher = mock.patch.object(service, '_prp_cfg', lambda: self.cfg)
         patcher.start()
         self.addCleanup(patcher.stop)
+        avail = mock.patch.object(service, 'UI_AVAILABLE', True)      # the hub as it runs from R43 on
+        avail.start()                                                # (until then: test_prp_ui_available)
+        self.addCleanup(avail.stop)
         self.port = mock.Mock()
         self.port.quiet_for.return_value = 42.0
         self.port._port_cfg = {'parm_baud': 9600}
