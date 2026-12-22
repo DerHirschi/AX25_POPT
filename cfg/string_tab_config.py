@@ -1212,6 +1212,11 @@ _DE_EN_NOTE = {
     'cfg_note_left_out': (
         'Konfiguration: {} ist beschädigt und fehlt (Einzelheiten im Log).',
         'Config: {} is damaged and missing (details in the log).'),
+    'cfg_note_auto_conn_off': (
+        'BBS: „Ausgehende Verbindungen erlauben“ ist aus. Es ist jetzt der Hauptschalter für den Forward: Kein '
+        'Forward-Partner wird angerufen. Bei Bedarf in den BBS-Einstellungen einschalten.',
+        'BBS: "Allow outgoing connects" is off. It is the master switch for the forward now: no forward partner '
+        'is called. Switch it on in the BBS settings if wanted.'),
     'cfg_note_not_written': (
         'Einstellungen NICHT gespeichert: {} ({}). Platte voll oder keine Schreibrechte? Ohne Abhilfe sind die '
         'Änderungen nach einem Neustart weg.',
@@ -1259,6 +1264,25 @@ _TR_NOTE = {
         'Конфигурация: {} повреждён и отсутствует (подробности в логе).',
         'Конфігурація: {} пошкоджений і відсутній (подробиці в журналі).',
         'Configuración: {} está dañado y falta (detalles en el registro).'),
+    'cfg_note_auto_conn_off': (
+        'BBS: "Uitgaande verbindingen toestaan" staat uit. Het is nu de hoofdschakelaar voor de forward: geen '
+        'forward-partner wordt gebeld. Zet het zo nodig aan in de BBS-instellingen.',
+        'BBS : « Autoriser les connexions sortantes » est désactivé. C\'est maintenant l\'interrupteur principal du '
+        'forward : aucun partenaire n\'est appelé. Activez-le au besoin dans les réglages BBS.',
+        'BBS: „Povolit odchozí spojení“ je vypnuto. Je to teď hlavní vypínač forwardu: žádný partner není '
+        'volán. V případě potřeby zapněte v nastavení BBS.',
+        'BBS: „Zezwalaj na połączenia wychodzące” jest wyłączone. To teraz główny przełącznik forwardu: żaden '
+        'partner nie jest wywoływany. W razie potrzeby włącz w ustawieniach BBS.',
+        'BBS: "Permitir ligações de saída" está desligado. Agora é o interruptor principal do forward: nenhum '
+        'parceiro é chamado. Se necessário, ligue-o nas definições da BBS.',
+        'BBS: "Consenti connessioni in uscita" è spento. Ora è l\'interruttore principale del forward: nessun '
+        'partner viene chiamato. Se serve, accenderlo nelle impostazioni BBS.',
+        'BBS: «Разрешить исходящие соединения» выключено. Теперь это главный выключатель форварда: ни один '
+        'партнёр не вызывается. При необходимости включите в настройках BBS.',
+        'BBS: «Дозволити вихідні з\'єднання» вимкнено. Тепер це головний вимикач форварду: жоден партнер не '
+        'викликається. За потреби увімкніть у налаштуваннях BBS.',
+        'BBS: "Permitir conexiones salientes" está apagado. Ahora es el interruptor principal del forward: no se '
+        'llama a ningún socio. Actívelo si hace falta en los ajustes de la BBS.'),
     'cfg_note_not_written': (
         'Instellingen NIET opgeslagen: {} ({}). Schijf vol of geen schrijfrechten? Zonder oplossing zijn de '
         'wijzigingen na een herstart weg.',

@@ -56,7 +56,7 @@ class OldVersions(TmpDataDirMixin, unittest.TestCase):
                 partner = bbs['fwd_bbs_cfg']['MD2BBS']
                 self.assertEqual((partner['dest_call'], partner['regio']), ('MD2BBS', '#BER.DEU.EU'))
                 self.assertIn('conn_window', partner)
-                self.assertTrue(bbs['auto_conn'])                           # block A, schema step 5
+                self.assertIs(bbs['auto_conn'], False)      # block A, step 5 (U-5): the stored value stays
                 self.assertEqual(cfg.load_guiPARM_main()['gui_cfg_locator'], 'JO53AA')
                 self.assertEqual(cfg.get_Beacon_tasks()[0]['text'], 'old beacon')
 
@@ -77,6 +77,60 @@ class OldVersions(TmpDataDirMixin, unittest.TestCase):
         cfg.save_MAIN_CFG_to_file()
         cfg.save_PORT_CFG_to_file()
         self.assertTrue(cfg.flush_saves(10))
+
+
+
+def _save_like_2_127_11(main_file, template):
+    """ what PoPT 2.127.11 does with a main file on load + save (its Main_CFG: _clean_old_CFGs drops every top key
+    it does not know, _update_old_CFGs rebuilds each record from its default keys). template: a main file written
+    by 2.127.11 itself (tests/old_cfg/v2_127_11), its keys are the defaults of that version. """
+    with open(main_file, 'rb') as file:
+        config = pickle.load(file)
+    for key in list(config):
+        if key not in template:
+            del config[key]
+    for key, value in list(config.items()):
+        default = template[key]
+        if key != 'gui_channel_vars' and isinstance(default, dict) and default and isinstance(value, dict):
+            config[key] = {k: value.get(k, default[k]) for k in default}
+    for key, default in template.items():
+        config.setdefault(key, default)
+    with open(main_file, 'wb') as file:
+        pickle.dump(config, file, 2)
+    return config
+
+
+class RoundTrip2127(TmpDataDirMixin, unittest.TestCase):
+    """ U-5 (KOORDINATION>CONFIG-47): 2.127.11 -> new -> 2.127.11 -> new keeps the auto_conn of the sysop """
+
+    def test_auto_conn_of_the_sysop_survives(self):
+        from cfg import cfg_notices
+        from cfg.constant import CFG_data_path, CFG_MAIN_data_file
+        self.addCleanup(cfg_notices.reset)
+        with open(os.path.join(HERE, 'v2_127_11', 'popt_cfg.popt'), 'rb') as file:
+            template = pickle.load(file)
+        main_file = CFG_data_path + CFG_MAIN_data_file
+        for sysop_value in (False, True):
+            with self.subTest(auto_conn=sysop_value):
+                shutil.rmtree('data')
+                shutil.copytree(os.path.join(HERE, 'v2_127_11'), 'data')
+                with self.assertLogs('PoPT', level='INFO'):
+                    cfg = Main_CFG()                                    # upgrade 1
+                    bbs = cfg.get_BBS_cfg()
+                    bbs['auto_conn'] = sysop_value                      # the sysop decides
+                    cfg.set_BBS_cfg(bbs)
+                    cfg.save_MAIN_CFG_to_file()
+                    self.assertTrue(cfg.flush_saves(10))
+                old = _save_like_2_127_11(main_file, template)          # downgrade: 2.127.11 saves
+                self.assertNotIn('cfg_schema', old)
+                self.assertNotIn('cfg_steps_done', old)
+                self.assertIs(old['bbs_main']['auto_conn'], sysop_value)
+                cfg_notices.reset()
+                with self.assertLogs('PoPT', level='INFO'):
+                    cfg = Main_CFG()                                    # upgrade 2
+                self.assertIs(cfg.get_BBS_cfg()['auto_conn'], sysop_value)
+                notes = [key for key, _args in cfg_notices.pending()]
+                self.assertEqual(notes, [] if sysop_value else ['cfg_note_auto_conn_off'])
 
 
 if __name__ == '__main__':

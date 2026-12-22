@@ -159,16 +159,19 @@ def _step_4_rights_n54(config: dict):
 
 
 def _step_5_bbs_auto_conn_on(config: dict):
-    """ R42 block A (DEV-Koordination / DEV-BBS): the BBS switch 'auto_conn' (Allow Outgoing Connects) becomes
-    the master switch for outgoing forward calls. Until now it had no effect and its factory value was False,
-    so an existing installation would stop forwarding without notice. Once: the stored value -> True; from
-    then on the sysop's setting counts. A file without bbs_main gets the new factory value True anyway. """
+    """ R42 block A (DEV-Koordination / DEV-BBS): the BBS switch 'auto_conn' (Allow Outgoing Connects) is the
+    master switch for outgoing forward calls now. Until R42 it had no effect and its factory value was False.
+    It is never switched here (U-5, KOORDINATION>CONFIG-47): PoPT 2.127.11 drops unknown keys on save (also
+    cfg_schema and cfg_steps_done), so after 2.127.11 -> new -> 2.127.11 -> new a stored False of the sysop
+    could not be told from the old factory value. Instead: a stored value other than True with forward
+    partners gives a WARNING and a monitor notice (switch it on in the BBS settings). A missing key gets the
+    factory value True from the defaults. """
     bbs = config.get('bbs_main')
-    if isinstance(bbs, dict):
-        if bbs.get('auto_conn') is not True:
-            logger.info('Main CFG: BBS outgoing connects (auto_conn) switched on once, it is the master switch '
-                        'for the forward now')
-        bbs['auto_conn'] = True
+    if isinstance(bbs, dict) and 'auto_conn' in bbs and bbs['auto_conn'] is not True and bbs.get('fwd_bbs_cfg'):
+        logger.warning('Main CFG: BBS outgoing connects (auto_conn) are off: no forward call goes out. It is the '
+                       'master switch for the forward now; switch it on in the BBS settings if wanted')
+        from cfg import cfg_notices
+        cfg_notices.add('cfg_note_auto_conn_off')
 
 
 # schema reached after the step -> step

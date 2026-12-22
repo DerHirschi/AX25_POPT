@@ -132,6 +132,16 @@ Neu:
 - System-Web: Eine Sitzung, die vor dem Einschalten der Fernsteuerungssperre offen war, endet sofort und gilt
   auch nach dem Entsperren nicht mehr; neu anmelden. Bisher bekam sie während der Sperre nur 403 und war danach
   wieder gültig.
+- BBS, ACHTUNG beim Update: „Ausgehende Verbindungen erlauben“ ist jetzt der Hauptschalter für den Forward. Das
+  Update schaltet ihn NICHT ein. Ist er aus und gibt es Forward-Partner, ruft PoPT keinen Partner an. Dann kommen
+  ein Hinweis im Monitor und eine Warnung im Log; der Schalter ist in den BBS-Einstellungen. Neue Installationen
+  haben ihn ab Werk an.
+- Konsole: `PoPT.py --import-cfg DATEI --local` übernimmt aus der Datei auch die lokalen Felder, die ein normaler
+  Import nie setzt (Web-Listener, externe Programme mit Autostart, Schutzschicht, Pipes, Pfade). Das geht nur an
+  einem Terminal: Jedes Feld wird mit alt -> neu gezeigt (Geheimnisse maskiert), dazu Warnungen (Listener nach
+  außen, Programm startet, Schutz aus), danach kommt eine Rückfrage. Fernbefehle (RUN_COMMAND) und Pipes, die
+  Connects annehmen oder einen TCP-Port nach außen öffnen, bekommen je eine eigene Rückfrage. Ein --yes gibt es
+  nicht; web allow_plain wird nie übernommen. Der Import kommt ins Audit-Archiv.
 - AX.25, ACHTUNG, Funkverhalten geändert: Mit TX-Bestätigung „ptt“ (ab Werk bei neuen KISS-Ports) bekommt T1 ab
   Sendeende jetzt auch nach der ersten Messung den Zufallsanteil (parm_T1_jitter). Bisher lief T1 dann wieder
   genau 3 × gemessene Antwortzeit, und zwei Stationen, die sich nicht hören, wiederholten im Gleichtakt.

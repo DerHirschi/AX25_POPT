@@ -18,44 +18,47 @@ class AutoConn(unittest.TestCase):
     def test_factory_value(self):
         self.assertIs(getNew_BBS_cfg()['auto_conn'], True)
 
-    def test_migration_once(self):
-        old = {M.SCHEMA_KEY: 4, 'bbs_main': {'user': 'MD1BBS', 'auto_conn': False}}
-        M.migrate_main_cfg(old, backup=False)
-        self.assertIs(old['bbs_main']['auto_conn'], True)
-        self.assertEqual(old[M.SCHEMA_KEY], M.CFG_SCHEMA)
-        # the sysop switches it off afterwards: the next start keeps that
-        old['bbs_main']['auto_conn'] = False
-        M.migrate_main_cfg(old, backup=False)
+    def test_migration_never_switches(self):
+        # U-5 (KOORDINATION>CONFIG-47): a stored value stays, also from a file before schema 5; with forward
+        # partners a stored False gives a WARNING and a monitor notice
+        from cfg import cfg_notices
+        cfg_notices.reset()
+        self.addCleanup(cfg_notices.reset)
+        old = {M.SCHEMA_KEY: 4, 'bbs_main': {'user': 'MD1BBS', 'auto_conn': False, 'fwd_bbs_cfg': {'MD2BBS': {}}}}
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            M.migrate_main_cfg(old, backup=False)
         self.assertIs(old['bbs_main']['auto_conn'], False)
+        self.assertIn('auto_conn', '\n'.join(logs.output))
+        self.assertEqual([key for key, _args in cfg_notices.pending()], ['cfg_note_auto_conn_off'])
+        self.assertEqual(old[M.SCHEMA_KEY], M.CFG_SCHEMA)
+
+    def test_no_notice_without_partners_or_when_on(self):
+        from cfg import cfg_notices
+        cfg_notices.reset()
+        self.addCleanup(cfg_notices.reset)
+        for bbs in ({'auto_conn': False, 'fwd_bbs_cfg': {}}, {'auto_conn': True, 'fwd_bbs_cfg': {'MD2BBS': {}}}):
+            M.migrate_main_cfg({M.SCHEMA_KEY: 4, 'bbs_main': dict(bbs)}, backup=False)
+        self.assertEqual(cfg_notices.pending(), [])
 
     def test_downgrade_upgrade_keeps_sysop_value(self):
-        # U-5 (gap audit R42 part 6): an older PoPT writes its own schema number (4) but keeps the unknown step
-        # list; the next upgrade must not switch auto_conn on again
+        # a version that keeps unknown keys lowers only cfg_schema: the step list stays
         cfg = {M.SCHEMA_KEY: 4, 'bbs_main': {'auto_conn': False}}
         M.migrate_main_cfg(cfg, backup=False)
         self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5])
-        cfg['bbs_main']['auto_conn'] = False                # the sysop switches it off
-        cfg[M.SCHEMA_KEY] = 4                               # downgrade: the old version saves schema 4
-        M.migrate_main_cfg(cfg, backup=False)               # upgrade again
+        cfg[M.SCHEMA_KEY] = 4
+        M.migrate_main_cfg(cfg, backup=False)
         self.assertIs(cfg['bbs_main']['auto_conn'], False)
         self.assertEqual(cfg[M.SCHEMA_KEY], M.CFG_SCHEMA)
 
     def test_step_list_of_a_newer_version_kept(self):
         cfg = {M.SCHEMA_KEY: 4, M.STEPS_KEY: [1, 2, 3, 4, 5, 6, 'x', True], 'bbs_main': {'auto_conn': False}}
         M.migrate_main_cfg(cfg, backup=False)
-        self.assertIs(cfg['bbs_main']['auto_conn'], False)
         self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5, 6])
 
     def test_file_without_list_counts_its_schema(self):
         cfg = {M.SCHEMA_KEY: 5, 'bbs_main': {'auto_conn': False}}  # written by a version before the list
         M.migrate_main_cfg(cfg, backup=False)
-        self.assertIs(cfg['bbs_main']['auto_conn'], False)
         self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5])
-
-    def test_file_without_schema_ignores_a_list(self):
-        cfg = {M.STEPS_KEY: [1, 2, 3, 4, 5], 'bbs_main': {'auto_conn': False}}   # no schema: migrated from start
-        M.migrate_main_cfg(cfg, backup=False)
-        self.assertIs(cfg['bbs_main']['auto_conn'], True)
 
     def test_failed_step_not_listed(self):
         cfg = {M.SCHEMA_KEY: 1, 'dualPort_cfg': {0: 'broken'}}
