@@ -61,6 +61,7 @@ class APRSmain(object):
         self._digi              = APRSDigiPeater(self)
         # network inventory (R41 S4): sources switched on by the inventory (register_aprs, DEV-UserDB)
         self._inv_feed          = AprsInventoryFeed(own_calls_fn=self._inventory_own_calls)
+        self._inv_feed.set_alarm_hook(self._station_alarm)     # APRS over radio only (feed), S2
         """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
         self.mon_stats          = APRSmonStats()
         # PRIO 71 A4: APRS-IS connection history for the statistics timeline (time and kind only, no host)
@@ -789,6 +790,18 @@ class APRSmain(object):
     def inventory_feed(self):
         """ network inventory supplier (R41 S4): AprsInventoryFeed """
         return self._inv_feed
+
+    def _station_alarm(self, call, src, port, ts, km, direct):
+        """ S2 station alarm of the MH (DEV-Statistik, STATISTIK>APRS-15) for APRS over radio. Looked up per
+            packet: without station_alarm_heard (older MH) nothing happens. APRS-IS never comes here. """
+        if src != 'ARF':
+            return False
+        get = getattr(self._port_handler, 'get_MH', None)
+        mh = get() if callable(get) else None
+        fn = getattr(mh, 'station_alarm_heard', None)
+        if not callable(fn):
+            return False
+        return fn(call, 'aprs_rf', port_id=port, ts=ts, km=km if km and km > 0 else None, direct=direct)
 
     @staticmethod
     def _inventory_own_calls() -> list:

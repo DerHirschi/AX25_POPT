@@ -224,5 +224,31 @@ class TestAlarmHook(unittest.TestCase):
             self.assertEqual(len(self.feed.take('ARF')), 1)
 
 
+class TestStationAlarmWiring(unittest.TestCase):
+    """ APRSmain._station_alarm -> MH.station_alarm_heard (STATISTIK>APRS-15) """
+    def _station(self, mh):
+        from ax25aprs.aprs_station import APRSmain
+        handler = mock.Mock(spec=['get_MH'])
+        handler.get_MH.return_value = mh
+        st = APRSmain.__new__(APRSmain)
+        st._port_handler = handler
+        return st
+
+    def test_calls_mh(self):
+        mh = mock.Mock(spec=['station_alarm_heard'])
+        mh.station_alarm_heard.return_value = True
+        st = self._station(mh)
+        self.assertTrue(st._station_alarm('MD1ABC', 'ARF', 1, T0, 160.0, True))
+        mh.station_alarm_heard.assert_called_once_with('MD1ABC', 'aprs_rf', port_id=1, ts=T0, km=160.0, direct=True)
+        st._station_alarm('MD1ABC', 'ARF', 1, T0, 0.0, False)
+        self.assertIsNone(mh.station_alarm_heard.call_args[1]['km'])
+
+    def test_never_for_is_and_old_mh(self):
+        mh = mock.Mock(spec=['station_alarm_heard'])
+        self.assertFalse(self._station(mh)._station_alarm('MD1ABC', 'AIS', None, T0, 10.0, True))
+        mh.station_alarm_heard.assert_not_called()
+        self.assertFalse(self._station(object())._station_alarm('MD1ABC', 'ARF', 1, T0, 10.0, True))
+
+
 if __name__ == '__main__':
     unittest.main()
