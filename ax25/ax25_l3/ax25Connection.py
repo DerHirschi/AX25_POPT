@@ -957,7 +957,10 @@ class AX25Conn:
         self.prozess_I_frame              >
         self._recv_data
         """
-        self.rx_frame_count += 1        # any frame of the peer: polls and repeats keep a slow link alive (FT)
+        # any frame of the peer: polls and repeats keep a slow link alive (FT). Counted before the checks on
+        # purpose: a frame with a wrong N(R) or a broken modulo-128 one still shows that the peer lives (R42 c1:
+        # link reset, not give up); AX.25 has no authentication, a forged valid RR would count the same (Security N1)
+        self.rx_frame_count += 1
         if getattr(self, 'modulo', 8) == 128:
             ax25_frame = self._frame_for_modulo(ax25_frame)
             if ax25_frame is None:
