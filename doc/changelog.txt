@@ -908,7 +908,9 @@ Neu:
   - Erststart: neuer Assistent ersetzt das alte Einrichtungsfenster (Sprache, Rufzeichen, Locator, erster Port).
   - Port hinzufügen: TNC seriell (KISS), Soundkarten-Modem (KISS-TCP, z. B. Direwolf), Internet (AXIP),
     Telnet u. a. Vor dem Speichern wird vor Ort geprüft, ohne zu senden (Gerät da, Modem erreichbar,
-    UDP/TCP-Port frei, Doppelbelegung mit vorhandenen Ports).
+    UDP/TCP-Port frei, Doppelbelegung mit vorhandenen Ports). Für Funkports ein Schritt „Verhalten auf Funk“:
+    Werkswerte (empfohlen) oder eigene Werte für Sendebestätigung (PTT von Dire Wolf, nur Soundkarten-Modem),
+    T1 höchstens und T1-Zufallszuschlag; Werkswerte und Grenzen kommen aus der Port-Konfiguration.
   - Bake einrichten: Port, Absender, Ziel und Via, mehrzeiliger Text mit Bytezähler (höchstens 256 Byte,
     $-Variablen wie $ver), Abstand 10–60 min. Neue Bake ist aus, außer der Haken ist gesetzt.
   - NET/ROM-Link hinzufügen: Nachbar und Alias, Link-Art (N, N-, I, F) mit Erklärung, Port (ohne Telnet),
