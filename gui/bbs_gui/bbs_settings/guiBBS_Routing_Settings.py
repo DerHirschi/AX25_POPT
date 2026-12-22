@@ -40,7 +40,7 @@ from fnc.str_fnc import get_strTab
 REFRESH_MS = 2000                   # window state, like the partner tab
 WINDOW_FIELDS = tuple(getattr(rm, 'WINDOW_FIELDS', ()))
 
-TEXT_HEIGHT = 3
+TEXT_HEIGHT = 2                     # the lists scroll inside; 3 lines made the tab up to 45 px too high (r42, 58d + windows)
 TEXT_WIDTH = 16
 HINT_WRAP = 150
 ROW_WRAP = 110
