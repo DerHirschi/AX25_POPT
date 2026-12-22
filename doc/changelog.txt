@@ -150,6 +150,10 @@ Neu:
   vermerkt. Auslösen in der eigenen GUI bremst nichts. Befehls-Einträge (CMD) lassen sich aus der Ferne auch nicht
   mehr aussetzen oder wieder anwerfen, nur noch lokal. Im Verlauf steht bei einem Fehler nur noch die Fehlerart, den
   vollen Text gibt es im Log.
+- Planer: Alle geplanten Aussendungen lassen sich auf einmal anhalten (Notbremse). Während der Pause werden
+  fällige Läufe übersprungen und im Verlauf als „Planer pausiert“ vermerkt, auch Auslösen von Hand oder aus der
+  Ferne wird abgelehnt. Die Pause gilt bis zum Fortsetzen oder bis zum nächsten Start; aus der Ferne lässt sie sich
+  nicht schalten. Den Schalter in der Oberfläche liefert die GUI.
 - Baken, ACHTUNG, Funkverhalten geändert (nur neu angelegte Baken): Eine neue Bake geht als Command mit
   gesetztem Poll-Bit hinaus, wie bei TNN. Das gilt auch für Baken aus dem Baken-Assistenten und dem TNB-Import.
   Gespeicherte Baken bleiben, wie sie sind; umstellen lässt es sich je Bake unter Einstellungen › Baken
