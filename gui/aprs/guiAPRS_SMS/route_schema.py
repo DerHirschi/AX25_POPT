@@ -4,17 +4,21 @@ routing window (gui/routing/tab_network): one row per received copy, the first (
 used hops solid, unused path rest and planned hops dashed and grey. Clicking a station calls
 on_click(key); select(key) marks one (the map does the same, see to_map()).
 The model is Tk-free: ax25aprs/aprs_msg_route.py.
+Review DEV-GUI (GUI>APRS-18): background and colours from the theme (again on <<ThemeChanged>>), columns as wide as
+the widest name in TkSmallCaptionFont, a route without hops draws nothing, empty_text in the middle without data.
 """
 import tkinter as tk
+import tkinter.font as tkfont
 
 from ax25aprs.aprs_msg_route import layout_routes, route_graph
-from gui.routing.common import palette, theme_foreground
+from gui.routing.common import palette, theme_background, theme_foreground
 from gui.routing.topology import NetEdge, NetNode
 
 KIND_STATE = {'sender': 'static', 'digi': 'up', 'alias': 'wait', 'unused': 'off', 'igate': 'static',
               'aprs-is': 'hidden', 'own': 'own', 'dest': 'static'}
 KIND_SIZE = {'own': 8, 'sender': 7, 'dest': 7, 'aprs-is': 7}
 MARGIN_X, MARGIN_Y, ROW_MIN, COL_MIN = 40, 28, 46, 70
+LABEL_GAP = 12                  # px between two names of neighbouring columns
 
 
 def node_label(hop: dict) -> str:
@@ -24,16 +28,32 @@ def node_label(hop: dict) -> str:
 
 
 class RouteSchema(tk.Canvas):
-    def __init__(self, master, on_click=None, **kw):
+    def __init__(self, master, on_click=None, empty_text='', **kw):
         kw.setdefault('highlightthickness', 0)
         super().__init__(master, **kw)
         self._on_click = on_click
+        self._empty_text = empty_text
         self._routes = []
         self._selected = None
+        self._theme()
+        self.bind('<Configure>', lambda _e: self.redraw())
+        self.bind('<<ThemeChanged>>', lambda _e: (self._theme(), self.redraw()), add='+')
+        self.tag_bind('node', '<Button-1>', self._click)
+
+    def _theme(self):
+        """ colours of the current ttk theme (also as a widget on its own, not only inside the window) """
         self._colors = palette(self)
         self._fg = theme_foreground(self)
-        self.bind('<Configure>', lambda _e: self.redraw())
-        self.tag_bind('node', '<Button-1>', self._click)
+        background = theme_background(self)
+        if background:
+            self.configure(background=background)
+
+    def _label_width(self, texts) -> int:
+        try:
+            font = tkfont.Font(root=self, name='TkSmallCaptionFont', exists=True)
+        except tk.TclError:
+            return 8 * max((len(t) for t in texts), default=0)
+        return max((font.measure(t) for t in texts), default=0)
 
     def set_routes(self, routes: list):
         self._routes = list(routes or [])
@@ -54,14 +74,21 @@ class RouteSchema(tk.Canvas):
 
     def redraw(self):
         self.delete('all')
-        if not self._routes:
+        grid = layout_routes(self._routes) if self._routes else {}
+        if not grid:                    # no data, or routes without hops
+            if self._empty_text:
+                self.create_text(self.winfo_width() / 2, self.winfo_height() / 2, text=self._empty_text,
+                                 fill=self._colors['off'], font='TkSmallCaptionFont', tags=('empty',))
+            self.configure(scrollregion=(0, 0, 0, 0))
             return
         nodes, edges = route_graph(self._routes)
-        grid = layout_routes(self._routes)
+        label_w = self._label_width([node_label(hop) for hop in nodes.values()])
+        margin_x = max(MARGIN_X, label_w / 2 + 6)
+        col_min = max(COL_MIN, label_w + LABEL_GAP)
         cols = max(c for c, _r in grid.values()) + 1
-        width = max(self.winfo_width(), 2 * MARGIN_X + COL_MIN)
-        step_x = max(COL_MIN, (width - 2 * MARGIN_X) / max(cols - 1, 1))
-        xy = {k: (MARGIN_X + c * step_x, MARGIN_Y + r * ROW_MIN) for k, (c, r) in grid.items()}
+        width = max(self.winfo_width(), 2 * margin_x + col_min)
+        step_x = max(col_min, (width - 2 * margin_x) / max(cols - 1, 1))
+        xy = {k: (margin_x + c * step_x, MARGIN_Y + r * ROW_MIN) for k, (c, r) in grid.items()}
         c = self._colors
         for edge in sorted(edges, key=lambda e: e['primary']):        # primary on top
             if edge['a'] not in xy or edge['b'] not in xy:

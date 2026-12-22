@@ -182,3 +182,73 @@ class TestMessageWindow(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestLayoutIsLocal(unittest.TestCase):
+    def test_layout_is_runtime_sub_key(self):
+        """ CONFIG>APRS-9: window state of this machine - not exported, never overwritten by import or remote """
+        from cfg.cfg_schema import is_runtime_path
+        self.assertTrue(is_runtime_path('aprs_ais.aprs_msgwin_layout'))
+        self.assertTrue(is_runtime_path('aprs_ais.aprs_msgwin_layout.main'))
+        self.assertFalse(is_runtime_path('aprs_ais.be_tracer_runs_max'))      # a real setting, exported
+
+
+class TestRouteSchemaWidget(unittest.TestCase):
+    """ GUI>APRS-18: the schema as a widget on its own """
+
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.geometry('600x300')
+        self.addCleanup(self.root.destroy)
+
+    def _schema(self, **kw):
+        from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema
+        schema = RouteSchema(self.root, **kw)
+        schema.pack(fill='both', expand=True)
+        self.root.update()
+        return schema
+
+    def test_empty_route_and_hint(self):
+        schema = self._schema(empty_text='Noch keine Route')
+        schema.set_routes([[]])                                  # a) no 'max() of empty' on every <Configure>
+        schema.event_generate('<Configure>')
+        self.root.update()
+        texts = [schema.itemcget(i, 'text') for i in schema.find_withtag('empty')]
+        self.assertEqual(texts, ['Noch keine Route'])           # d)
+        schema.set_routes([])
+        self.assertEqual(len(schema.find_withtag('empty')), 1)
+
+    def test_theme_background(self):
+        from gui.routing import common
+        schema = self._schema()
+        with mock.patch('gui.aprs.guiAPRS_SMS.route_schema.theme_background', return_value='#202020'), \
+                mock.patch('gui.aprs.guiAPRS_SMS.route_schema.theme_foreground', return_value='#eeeeee'):
+            schema.event_generate('<<ThemeChanged>>')
+            self.root.update()
+        self.assertEqual(schema.cget('background'), '#202020')  # b) the widget itself, again after a change
+        self.assertTrue(callable(common.palette))
+
+    def test_labels_do_not_overlap(self):
+        """ c) 12 hops and 8 copies with long names: no two names of one row overlap, none out at the left """
+        from ax25aprs.aprs_msg_route import message_route
+        routes = []
+        for r in range(8):
+            path = [f'MD{d}DIGI-{10 + r}*' for d in range(1, 9)]
+            routes.append(message_route({'from': f'MD{r}SEND-15', 'path': path, 'port_id': '1'}, 'MD9OWN-15'))
+        schema = self._schema()
+        schema.set_routes(routes)
+        self.root.update()
+        boxes = [schema.bbox(i) for i in schema.find_all() if schema.type(i) == 'text']
+        self.assertTrue(boxes)
+        self.assertGreaterEqual(min(b[0] for b in boxes), 0)
+        by_row = {}
+        for box in boxes:
+            by_row.setdefault(box[1], []).append(box)
+        for row in by_row.values():
+            row.sort()
+            for left, right in zip(row, row[1:]):
+                self.assertLessEqual(left[2], right[0] + 1, (left, right))

@@ -192,6 +192,7 @@ _APRS = {
     'aprs_mw_reset': ('Zähler zurück', 'Reset counters', 'Tellers terug'),
     'aprs_mw_delete': ('Ausgang leeren', 'Clear outbox', 'Uitgaand legen'),
     'aprs_mw_copy': ('Text kopieren', 'Copy text', 'Tekst kopiëren'),
+    'aprs_mw_no_route': ('Noch keine Route', 'No route yet', 'Nog geen route'),
     'aprs_mw_info': ('Info', 'Info', 'Info'),
     'aprs_mw_tip_queued': ('Wartet auf den ersten Versuch', 'Waiting for the first try', 'Wacht op de eerste poging'),
     'aprs_mw_tip_sent': ('Versuch {0} von {1}, wartet auf Bestätigung', 'Try {0} of {1}, waiting for an ack',
