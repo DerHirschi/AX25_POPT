@@ -1354,8 +1354,8 @@ for _key, _texts in _ACKW.items():
 # E1 (Lückenprüfung Einrichten): TF start values in the port settings
 _SETUP = {
     't2e_tf_text': (
-        'TF-Startwerte:', 'TF start values:', 'TF-startwaarden:', 'Valeurs TF au démarrage :',
-        'Startovní hodnoty TF:', 'Wartości startowe TF:', 'Valores iniciais TF:', 'Valori iniziali TF:',
+        'TF-Startwerte:', 'TF start values:', 'TF-startwaarden:', 'Valeurs TF :',
+        'Startovní hodnoty TF:', 'Wartości startowe TF:', 'Valores iniciais TF:', 'Valori TF:',
         'Стартовые значения TF:', 'Стартові значення TF:', 'Valores iniciales TF:'),
     't2e_tf_hint': (
         'TF-Befehl und Wert, z. B. „T 30  W 10  @T3 30000“. Gilt nach jedem Start des Ports; '

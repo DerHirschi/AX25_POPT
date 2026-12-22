@@ -124,9 +124,9 @@ class Tnc2EmuView:
         self._radio_hint = ttk.Label(frame, wraplength=460, justify='left')
         self._radio_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(0, 2))
         self._show_radio_hint()
-        self._entry(frame, 'mycalls', 2, 0, 30)
-        ttk.Label(frame, text=self._get('t2e_mycalls_hint'), wraplength=460, justify='left'
-                  ).grid(row=3, column=0, columnspan=4, sticky='w')
+        # GUI-2>TNC-1: the hint as an ⓘ tooltip beside the field, one row less (DE was 10-20 px too tall)
+        self._entry(frame, 'mycalls', 2, 0, 30).grid(columnspan=2)
+        info_icon(frame, self._get('t2e_mycalls_hint')).grid(row=2, column=3, sticky='e', padx=(4, 0))
         self._combo(frame, 'start_mode', START_MODES, START_KEYS, 4, 0, 't2e_start_mode')
         self._entry(frame, 'resync_timeout', 4, 2, 5)
         self._combo(frame, 'radio_params', RADIO_PARAMS, RP_KEYS, 5, 0, 't2e_radio_params')
@@ -146,7 +146,7 @@ class Tnc2EmuView:
         ttk.Label(frame, text=self._label(FIELD_LABELS['tf_text'])).grid(row=row, column=col, sticky='w', pady=3)
         cell = ttk.Frame(frame)
         cell.grid(row=row, column=col + 1, sticky='w', padx=(6, 18), pady=3)
-        ttk.Entry(cell, textvariable=var, width=18).grid(row=0, column=0, sticky='w')
+        ttk.Entry(cell, textvariable=var, width=12).grid(row=0, column=0, sticky='w')     # GUI-2>TNC-1: FR/IT width
         info_icon(cell, self._get('t2e_tf_hint')).grid(row=0, column=1, sticky='w', padx=(4, 0))
         trace_owned(frame, var, 'write', self._changed)
 
