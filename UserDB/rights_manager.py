@@ -238,6 +238,52 @@ def _audit_gui_access(action: str, call_str: str, **detail):
                       f"PoPT Rights: audit of the GUI access failed ({type(ex).__name__})")
 
 
+def _factory_levels() -> tuple:
+    from cfg.default_config import getNew_RightLevelTab
+    return tuple(level for level in getNew_RightLevelTab() if level != TELNET_GUEST_LEVEL)
+
+
+# H3 (Lücken-Audit R42 Teil 4): levels a station can be given (factory; the telnet guest level is fixed and
+# belongs to no station). The sysop's own levels: known_rights_levels().
+RIGHTS_LEVELS = _factory_levels()
+
+
+def known_rights_levels() -> tuple:
+    """ Levels of the current configuration a station can be given (factory and own ones, sorted) """
+    levels = POPT_CFG.right_level_tab
+    names = levels.keys() if isinstance(levels, dict) else RIGHTS_LEVELS
+    return tuple(sorted(str(level) for level in names if level != TELNET_GUEST_LEVEL))
+
+
+def set_rights_level(call_str: str, level: str, user_db=None, by: str = 'local') -> str:
+    """ H3, sysop only (local: GUI rights tab, console --set-level): sets the rights level of exactly this
+    call (an SSID entry overrides its base call, as in the rights tab); no single rights, no TYP. The entry
+    is made if missing. '' = ok, else an error key: 'rights_err_level' (not a known level), 'rights_err_call'. """
+    level = str(level or '')
+    if level not in known_rights_levels():
+        return 'rights_err_level'
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    call = str(call_str or '').upper().strip()
+    entry = user_db.get_entry(call, add_new=True, with_ssid=True) if call else None
+    stored = getattr(user_db, 'db', {})
+    if not entry or getattr(entry, 'call_str', '') != call or stored.get(call) is not entry:
+        return 'rights_err_call'        # no valid call, or a held call (volatile entry, never saved)
+    old = getattr(entry, 'rights', None)
+    old = old if isinstance(old, str) and old else ('custom' if isinstance(old, dict) and old else '-')
+    entry.rights = level
+    user_db.save_data()
+    logger.info(f"PoPT Rights: level of {call}: {old} -> {level} ({by})")
+    try:
+        from core.security import get_security
+        get_security().audit('rights', 'level_set', call=call, by=by, level=level, old=old)
+    except Exception as ex:     # an audit error never stops the change (like _audit_gui_access)
+        log_throttled(logger, logging.WARNING, ('rights_level_audit', type(ex).__name__),
+                      f"PoPT Rights: audit of the level change failed ({type(ex).__name__})")
+    return ''
+
+
 def _base_call_of(call_str: str) -> str:
     return call_tuple_fm_call_str(str(call_str or ''))[0]
 

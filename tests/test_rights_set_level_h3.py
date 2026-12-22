@@ -1,0 +1,99 @@
+"""H3 (Lücken-Audit R42 Teil 4, CORE>USERDB-8, SECURITY>KOORDINATION-119 C): rights_manager.set_rights_level -
+one setter for the rights level of a call (GUI rights tab, console --set-level of DEV-Core). Only known levels,
+only the level (no single rights, no TYP), exactly this call, saved, logged and audited. Only local callers.
+Calls invented (MD<n>xxx)."""
+import os
+import re
+import unittest
+from unittest import mock
+
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+from cfg_tmpdir import TmpDataDirMixin
+import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+from UserDB import rights_manager as rm
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# who may call the setter: the user DB window (rights tab) and the local console tools (never over a link)
+ALLOWED_CALLERS = ('UserDB/rights_manager.py', 'core/console_access.py')
+ALLOWED_DIRS = ('gui/UserDB/',)
+
+
+class _Sec:
+    def __init__(self):
+        self.lines = []
+
+    def audit(self, *args, **kw):
+        self.lines.append((args, kw))
+
+
+class SetLevelTest(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        from UserDB.UserDBmain import UserDB
+        self.db = UserDB()
+        self.sec = _Sec()
+        p = mock.patch('core.security.get_security', return_value=self.sec)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_levels_constant(self):
+        self.assertIn('admin', rm.RIGHTS_LEVELS)
+        self.assertIn('basic', rm.RIGHTS_LEVELS)
+        self.assertNotIn(rm.TELNET_GUEST_LEVEL, rm.RIGHTS_LEVELS)
+        self.assertNotIn(rm.TELNET_GUEST_LEVEL, rm.known_rights_levels())
+
+    def test_sets_only_the_level_saves_and_audits(self):
+        ent = self.db.get_entry('MD1ABC', add_new=True)
+        ent.TYP, ent.rights = 'NODE', {'no_login': ['quit'], 'with_login': []}
+        with mock.patch.object(self.db, 'save_data') as save:
+            self.assertEqual('', rm.set_rights_level('md1abc', 'admin', self.db, by='console'))
+        save.assert_called_once_with()
+        self.assertEqual(('admin', 'NODE'), (ent.rights, ent.TYP))
+        (args, kw), = self.sec.lines
+        self.assertEqual(('rights', 'level_set'), args)
+        self.assertEqual(dict(call='MD1ABC', by='console', level='admin', old='custom'), kw)
+
+    def test_exact_call_new_ssid_entry(self):
+        base = self.db.get_entry('MD1ABC', add_new=True)
+        self.assertEqual('', rm.set_rights_level('MD1ABC-7', 'basic', self.db))
+        self.assertEqual('basic', self.db.get_entry('MD1ABC-7', add_new=False, with_ssid=True).rights)
+        self.assertIn(getattr(base, 'rights', None), (None, '', {}))      # base call unchanged
+
+    def test_refused(self):
+        self.db.get_entry('MD1ABC', add_new=True)
+        for level in ('', 'root', rm.TELNET_GUEST_LEVEL, 'custom', None):
+            self.assertEqual('rights_err_level', rm.set_rights_level('MD1ABC', level, self.db), level)
+        for call in ('', 'NOT A CALL', None):
+            self.assertEqual('rights_err_call', rm.set_rights_level(call, 'basic', self.db), call)
+        with mock.patch.object(self.db, '_is_held', return_value=True):
+            self.assertEqual('rights_err_call', rm.set_rights_level('MD5NEW', 'basic', self.db))
+        self.assertEqual([], self.sec.lines)
+
+    def test_own_level_of_the_sysop_and_audit_error(self):
+        with mock.patch.object(type(rm.POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
+                               return_value={'basic': {}, 'friends': {}}):
+            self.assertEqual('', rm.set_rights_level('MD2XYZ', 'friends', self.db))
+            self.assertEqual('rights_err_level', rm.set_rights_level('MD2XYZ', 'admin', self.db))
+        with mock.patch('core.security.get_security', side_effect=RuntimeError('x')):
+            self.assertEqual('', rm.set_rights_level('MD2XYZ', 'basic', self.db))
+        self.assertEqual('basic', self.db.get_entry('MD2XYZ', add_new=False).rights)
+
+
+class OnlyLocalCallersTest(unittest.TestCase):
+    def test_callers(self):
+        found = []
+        for top in ('ax25', 'bbs', 'cfg', 'cli', 'core', 'fnc', 'gui', 'prp', 'UserDB', 'web', 'automation',
+                    'sql_db', 'aprs', 'PoPT.py'):
+            path = os.path.join(ROOT, top)
+            files = [path] if os.path.isfile(path) else [
+                os.path.join(d, f) for d, _s, fs in os.walk(path) for f in fs if f.endswith('.py')]
+            for name in files:
+                with open(name, encoding='utf-8', errors='replace') as f:
+                    if re.search(r'\bset_rights_level\b', f.read()):
+                        found.append(os.path.relpath(name, ROOT).replace(os.sep, '/'))
+        bad = [f for f in found if f not in ALLOWED_CALLERS and not f.startswith(ALLOWED_DIRS)]
+        self.assertEqual([], bad)
+
+
+if __name__ == '__main__':
+    unittest.main()
