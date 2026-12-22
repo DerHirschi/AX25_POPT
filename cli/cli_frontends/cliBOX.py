@@ -286,9 +286,13 @@ class BoxCLI(DefaultCLI):
         sec = get_security()
         if not getattr(sec, 'active', False) or not callable(getattr(sec, 'login_wait', None)):
             return False
-        enabled = getattr(getattr(sec, 'engine', None), 'enabled', True)
+        # SECURITY>BBS-21: 'active' is True also while the system is switched off, and SecurityAPI has no
+        # 'engine' attribute; is_active() is the switch. A security without it: call lock.
+        is_active = getattr(sec, 'is_active', None)
+        if not callable(is_active):
+            return False
         try:
-            return bool(enabled() if callable(enabled) else enabled)
+            return bool(is_active())
         except Exception as ex:
             # fail closed: Telnet gets the call lock (AP-10 A2)
             log_throttled(logger, logging.ERROR, ('bbs_login_guard_on', type(ex).__name__),
