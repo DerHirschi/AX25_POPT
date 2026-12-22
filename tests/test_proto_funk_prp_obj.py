@@ -5,7 +5,7 @@ stations on the radio channel model (tests/funk_prp.py on tests/funk_sim.py, pro
 DEV-Koordination 22.12.: radio cases (bursts, gaps, broadcast) and attack cases (unsigned PIECE, counter replay,
 replay after expiry). The frames of the forger are built with the frame module (obj_frame) from the spec fields.
 
-Covered: T1, T2, T3, T4, T5, T7, T8, T8a, T9, T15, T17d/T17f, T19, T21. Not here: T6/T8b (passive store), T10–T12a
+Covered: T1, T2, T3, T4, T5 (hidden receivers, and hearing each other with NAK suppression), T7, T8, T8a, T9, T15, T17d/T17f, T19, T21. Not here: T6/T8b (passive store), T10–T12a
 (frame and store limits, unit tests of DEV-PRP), T13, T14 (needs the AX.25 port), T16, T17a–c/e/g, T18, T20.
 Calls MD<n>xxx, invented; data random bytes.
 """
@@ -13,6 +13,7 @@ import hashlib
 import math
 import random
 import unittest
+from collections import Counter
 
 from tests.funk_prp import FunkPrp, CALLS
 
@@ -72,9 +73,8 @@ class _Base(unittest.TestCase):
 class TestDirectedOnAir(_Base):
     """ C.5, C.7: one sender, one receiver, signed """
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (PRP-C1): B complete and handed over, A reports DONE given up.
-    # B's completion GAPS (HAVE 2) carries ROUND 0, A does not take it, sends QRY r1 and gives up 24.6 s later
-    # (spec C.5.4/5: HAVE 2 -> DONE ok; gap_wait >= 20 s, then QRY again up to 3 times with the times of B.5)
+    # TESTWACHE 22.12. (PRP-C1, fixed 2b543941): A reported DONE given up although B was complete (completion GAPS
+    # with ROUND 0, QRY repeated too early) - spec C.5.4/5
     def test_t1_no_loss_one_round(self):
         with FunkPrp(['A', 'B'], loss=0.0, mode='passive', cfg=dict(ui_obj_mode='passive')) as net:
             net.key('A', 'B')
@@ -144,8 +144,7 @@ class TestDirectedOnAir(_Base):
             self.assertGreater(net.medium.stats['kollision'] + net.medium.stats['rauschen'], 0)
             self.assertEqual([h[3] for h in self.handed_to(net, 'B')], [data])
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (PRP-C2): B has the object complete (handed over); a new ANN of the
-    # same HASH gets GAPS HAVE 0 with all pieces missing, A sends all 20 pieces again (spec C.5 point 2, C.12 T7)
+    # TESTWACHE 22.12. (PRP-C2, fixed 2b543941): a new ANN of an object B has complete got HAVE 0 and all pieces again
     def test_t7_receiver_already_complete(self):
         with FunkPrp(['A', 'B'], loss=0.0) as net:
             net.key('A', 'B')
@@ -185,9 +184,8 @@ class TestDirectedOnAir(_Base):
 class TestBroadcastOnAir(_Base):
     """ C.9: to PRPDAT, unsigned, allow list; union of gaps, NAK suppression """
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (PRP-C3): the receivers answer QRY r2 with GAPS r1, A does not take
-    # them and ends with DONE ok while B and D are incomplete (seed 1: only C complete); their GAPS go out with the
-    # source call PRPDAT, not their own call (spec C.5 point 5, C.7 point 5, C.9; C.12 T5: all complete)
+    # TESTWACHE 22.12. (PRP-C3, fixed 2b543941): GAPS answered QRY r2 with ROUND 1 and went out with the source call
+    # PRPDAT; A ended with DONE ok while two receivers were incomplete (spec C.5 point 5, C.7 point 5, C.9)
     def test_t5_three_receivers_hidden_from_each_other(self):
         for seed in (1, 2):
             with self.subTest(seed=seed):
@@ -206,9 +204,33 @@ class TestBroadcastOnAir(_Base):
                     for n in 'BCD':
                         self.assertTrue(all(f.from_call.call_str == CALLS[n] for _t, _s, f in net.frames(n)),
                                         'GAPS with the own call as source')
+                    self.assertTrue(self.done[0][0], self.done)
+                    # hidden receivers cannot suppress each other's GAPS: at most one per receiver and round (C.7.5)
+                    per = Counter((n, o.value.round) for n in 'BCD' for _f, o, _i in octls_of(net, n, of.T_GAPS))
+                    self.assertLessEqual(max(per.values()), 1, per)
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (PRP-C4): receivers that hear each other: D is complete only after
+    # the last round's pieces, its GAPS for that round is suppressed by C's GAPS HAVE 2 without gaps (NAK suppression,
+    # right), but A still sends D's old gaps again, runs to rounds_max and reports DONE given up although B, C, D
+    # are complete (seeds 1, 2, 4; seed 3: D incomplete). Spec C.5 point 5: the union of the GAPS of this round is
+    # the wanted set; no gaps -> DONE ok
+    def test_t5_three_receivers_hearing_each_other(self):
+        for seed in (1, 2):
+            with self.subTest(seed=seed):
+                self.done = []
+                loss = {('A', 'B'): 0.05, ('A', 'C'): 0.15, ('A', 'D'): 0.25}
+                rx_cfg = dict(ui_obj_bc_from=['MD1AAA'], ui_obj_bc_auto=True)
+                with FunkPrp(['A', 'B', 'C', 'D'], hoeren='alle', loss=loss, seed=seed,
+                             obj_cfg={n: rx_cfg for n in 'BCD'}) as net:
+                    data = data_of(8000, seed)
+                    self.send(net, data, dst=of.BC_CALL)
+                    self.assertTrue(net.run_until(lambda: self.done, 6 * 3600))
+                    for n in 'BCD':
+                        self.assertEqual([h[3] for h in self.handed_to(net, n)], [data], n)
+                    self.assertTrue(self.done[0][0], self.done)
                     rounds = max(p.round for p in pieces_of(net, 'A'))
-                    n_gaps = sum(len(octls_of(net, n, of.T_GAPS)) for n in 'BCD')
-                    self.assertLess(n_gaps, 3 * max(rounds, 1) + 3, (n_gaps, rounds))
+                    n_gaps = sum(1 for n in 'BCD' for _f, o, _i in octls_of(net, n, of.T_GAPS) if o.value.round)
+                    self.assertLess(n_gaps, 3 * rounds, 'NAK suppression: fewer GAPS than receivers x rounds')
 
     def test_no_reception_without_allow_list(self):
         with FunkPrp(['A', 'B'], loss=0.0) as net:
