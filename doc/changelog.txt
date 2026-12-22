@@ -38,6 +38,11 @@ Neu:
   (oder `--web-tls off`). Gespeichert wird nur, wenn die Weboberfläche damit starten könnte (z. B. außerhalb von
   127.0.0.1 nur mit TLS); sonst bleibt alles, wie es war. Das System-Web läuft vorerst nur auf diesem Rechner:
   dort geht nur eine Loopback-Adresse und kein TLS. Ist die Schlüsseldatei für andere lesbar, kommt ein Hinweis.
+- Ohne GUI: NET/ROM-Knoten an der Konsole. `--node on|off` (mit `--node-call` und `--node-alias`) schaltet den
+  Knoten, `--node-link add CALL,PORT[,TYP[,HOST,UDP-PORT]]` und `--node-link del CALL,PORT` pflegen die
+  Nachbar-Links (Typ N, N+, N-, I, F; bei N- feste Qualität mit `--node-qual 10-255`). Mit `--dry-run` zeigt
+  PoPT nur, was sich ändern würde. Ein Link auf einen eigenen Call wird abgelehnt. Ein Konfig-Import schaltet
+  den Knoten nie ein. Die Änderung gilt mit dem nächsten Start, PoPT muss dafür gestoppt sein.
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
