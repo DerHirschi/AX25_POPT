@@ -224,6 +224,12 @@ class PRPremote:
             self._remote_monitor.close()
         except Exception as ex:
             logger.warning(f"PRP [{self._uid}]: closing the remote monitor failed: {ex!r}", exc_info=True)
+        client = getattr(self, '_prp_admin_client', None)     # set by get_admin_client (admin window)
+        if client is not None:
+            try:
+                client.link_closed()
+            except Exception as ex:
+                logger.warning(f"PRP [{self._uid}]: ending the admin jobs failed: {ex!r}", exc_info=True)
 
     def end_streams(self):
         """ Disconnect requested (conn_disco): end the subscriptions served on this link (remote monitor,

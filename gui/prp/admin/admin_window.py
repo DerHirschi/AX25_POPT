@@ -285,6 +285,8 @@ class PRPAdminWindow(tk.Toplevel):
             else:
                 tree.insert('', 'end', iid=uid, text=text, values=(ch,), tags=(state,))
         self._stations = {uid: prp for uid, (_c, prp) in found.items()}
+        if self._prp is not None and (self._uid not in found or found[self._uid][1] is not self._prp):
+            self._poll_client()     # station gone or replaced: report its jobs ended by 'link closed' first
         if found:
             self._st_empty.grid_remove()
         else:
@@ -582,11 +584,7 @@ class PRPAdminWindow(tk.Toplevel):
         now = time.time()
         if now - self._last_station_scan >= STATION_REFRESH_S:
             self._scan_stations()
-        if self._client is not None:
-            for job in self._client.poll():
-                if job.unchanged:
-                    # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
-                    self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
+        self._poll_client()
         self._update_view()
         self._update_header()
         self._update_lights(now)
@@ -601,6 +599,13 @@ class PRPAdminWindow(tk.Toplevel):
             self._status.configure(text='')
             self._status_until = 0.0
         return False
+
+    def _poll_client(self):
+        if self._client is not None:
+            for job in self._client.poll():
+                if job.unchanged:
+                    # Hash passte: nichts übertragen, die Anzeige stammt aus dem Cache
+                    self.set_status(tr('prpa_unchanged').format(job.label), 'ready')
 
     def destroy_win(self):
         for tab, _k in self._tabs:

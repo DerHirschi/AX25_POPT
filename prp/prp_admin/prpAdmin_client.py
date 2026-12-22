@@ -18,10 +18,12 @@ Gecachte Antworten werden mit ihrem Hash angefragt; "unverändert" kostet dann n
 """
 import itertools
 import json
+import logging
 import threading
 import time
 from collections import deque
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from prp.prp_const import PRP_OPT_PRP_ADMIN
 from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT, AdminV2Result
@@ -172,6 +174,22 @@ class PRPAdminClient:
             self._admin.cancel_request(job.seq, remote=remote)
         self._finish(job, JOB_CANCELLED)
         return True
+
+    def link_closed(self):
+        """ The connection ended (PRPremote.close, conn_cleanup): no answer can come any more. Open jobs end
+        now with 'link closed' instead of waiting for their timeout (180 s + 4x transfer time), and their
+        part buffers are released. Never raises; the window delivers on_done on its next poll. """
+        with self._lock:
+            open_jobs = [j for j in self._jobs.values() if not j.is_final]
+        for job in open_jobs:
+            if job.seq is not None:
+                try:
+                    self._admin.cancel_request(job.seq, remote=False)
+                except Exception as ex:     # cleanup must go on for the other jobs
+                    log_throttled(logger, logging.WARNING, ('prp_admin_link_closed', id(self)),
+                                  f"PRP-Admin-Client: releasing job {job.sub_op} failed: {ex!r}")
+            self._finish(job, JOB_ERROR, error='link closed')
+        return len(open_jobs)
 
     def get_jobs(self, include_final=True):
         with self._lock:
