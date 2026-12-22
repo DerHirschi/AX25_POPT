@@ -222,6 +222,22 @@ class TestPromptEndMarks(unittest.TestCase):
             _c, got = self._send(*chunks)
             self.assertEqual([m['msg'] for m in got], [msg], chunks)
 
+    def test_abort_while_writing(self):
+        # U3 (DEV-Koordination 22.12., like FBB): nothing sent or stored, back at the prompt
+        for chunks in ((b'one\r/ABORT\r',), (b'one\r', b' /abort \r'), (b'one\r/ABO', b'RT\r/EX\r')):
+            with self.subTest(chunks=chunks):
+                with self.assertLogs('BBS', level='INFO') as logs:
+                    c, got = self._send(*chunks)
+                self.assertEqual(got, [])
+                self.assertEqual((c._send_msg_state, c._input, c._out_msg.get('msg', b'')), (0, b'', b''))
+                self.assertTrue(any('/ABORT' in line for line in logs.output))
+
+    def test_abort_only_as_whole_line(self):
+        for chunks, msg in (((b'one /ABORT\r/EX\r',), b'one /ABORT\r'),
+                            ((b'/ABORTED\r/EX\r',), b'/ABORTED\r')):
+            _c, got = self._send(*chunks)
+            self.assertEqual([m['msg'] for m in got], [msg], chunks)
+
     def test_no_end_yet(self):
         c, got = self._send(b'one\r/EXIT\r', b'/EX')
         self.assertEqual((got, c._send_msg_state), ([], 1))

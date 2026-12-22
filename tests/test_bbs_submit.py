@@ -35,16 +35,49 @@ class TestAddress(unittest.TestCase):
         r = chk('P', 'MD3LOC')
         self.assertEqual((r['ok'], r['route'], r['text_key'], r['args']),
                          (True, 'local', 'box_cmd_sp_local', ('MD3LOC@MD1BBS.#TST.DEU.EU', 'MD3LOC')))
-        r = chk('P', 'MD4FAR@MD9BBS.EU')                  # the user DB address wins, like the prompt
+        r = chk('P', 'MD4FAR@MD9BBS.EU')                  # a typed @BBS wins over the learned one (TESTBBS>BBS-28)
+        self.assertEqual((r['recipient_bbs'], r['route']), ('MD9BBS.EU', 'fwd'))
+        r = chk('P', 'MD4FAR')                            # without @ the learned home BBS
         self.assertEqual((r['recipient_bbs'], r['route']), ('MD5BBS.#ABC.DEU.EU', 'fwd'))
         r = chk('P', 'MD8USR@MD6BBS')                     # BBS call known in the user DB
-        self.assertEqual((r['recipient_bbs'], r['args']), ('MD6BBS.#XY.NLD.EU', ('MD8USR@MD6BBS.#XY.NLD.EU', 'MD8USR')))
+        self.assertEqual((r['recipient_bbs'], r['args']), ('MD6BBS.#XY.NLD.EU', ('MD6BBS.#XY.NLD.EU', 'MD8USR')))
         r = chk('P', 'MD8USR')
         self.assertEqual((r['ok'], r['route'], r['recipient_bbs']), (True, 'local', ''))
         r = chk('P', 'MD8USR@MD9BBS.#AB.DEU.EU')
         self.assertEqual((r['ok'], r['route']), (True, 'fwd'))
         r = chk('P', 'MD8USR@MD1BBS.#TST.DEU.EU')
         self.assertEqual(r['route'], 'local')
+
+    def test_typed_bbs_wins_u3(self):
+        """ TESTBBS>BBS-28: SP MD3TST@MD3BCM went to MD3BBS once a home BBS was learned for MD3TST """
+        PR.update({'MD3TST': 'MD3TST@MD3BBS.#TST.DEU.EU', 'MD3BCM': 'MD3BCM@MD3BCM.#TST.DEU.EU'})
+        self.addCleanup(lambda: [PR.pop(k) for k in ('MD3TST', 'MD3BCM')])
+        for to, bbs, route, key in (
+                ('MD3TST@MD3BCM.#TST.DEU.EU', 'MD3BCM.#TST.DEU.EU', 'fwd', 'box_cmd_sp_routing_to'),
+                ('MD3TST@MD3BCM', 'MD3BCM.#TST.DEU.EU', 'fwd', 'box_cmd_sp_routing_to'),   # short, completed
+                ('MD3TST@MD3BBS.#TST.DEU.EU', 'MD3BBS.#TST.DEU.EU', 'fwd', 'box_cmd_sp_routing_to'),
+                ('MD3TST', 'MD3BBS.#TST.DEU.EU', 'fwd', 'box_cmd_sp_routing_to'),            # no @: learned
+                ('MD3TST@MD1BBS.#TST.DEU.EU', 'MD1BBS.#TST.DEU.EU', 'local', 'box_cmd_sp_local'),  # own @
+                ('MD3TST@MD1BBS', 'MD1BBS', 'local', 'box_cmd_sp_local'),
+                ('MD3LOC@MD6BBS.#XY.NLD.EU', 'MD6BBS.#XY.NLD.EU', 'fwd', 'box_cmd_sp_routing_to'),
+                ('MD3LOC', 'MD1BBS.#TST.DEU.EU', 'local', 'box_cmd_sp_local')):            # learned: here
+            with self.subTest(to=to):
+                r = chk('P', to)
+                self.assertEqual((r['ok'], r['recipient_bbs'], r['route'], r['text_key']), (True, bbs, route, key))
+
+    def test_text_follows_the_way(self):
+        """ 'Local message' only for a mail that stays here (the U3 log showed it for forwarded ones) """
+        for to in ('MD8USR@MD9BBS.#AB.DEU.EU', 'MD4FAR', 'MD8USR@MD6BBS'):
+            self.assertEqual(chk('P', to)['text_key'], 'box_cmd_sp_routing_to', to)
+        r = chk('P', 'MD8USR@MD9BBS.#AB.DEU.EU')
+        self.assertEqual(r['args'], ('MD9BBS.#AB.DEU.EU', 'MD8USR'))
+
+    def test_short_bbs_learned_for_another_box(self):
+        PR['MD7XYZ'] = 'MD7XYZ@MD5BBS.#ABC.DEU.EU'        # a user, not a BBS: never completes '@MD7XYZ'
+        self.addCleanup(PR.pop, 'MD7XYZ')
+        self.assertEqual(chk('P', 'MD8USR@MD7XYZ')['text_key'], 'box_error_invalid_dist')
+        PR['MD7XYZ'] = 'MD7XYZ@MD7XYZ.#A!.EU'
+        self.assertEqual(chk('P', 'MD8USR@MD7XYZ')['text_key'], 'bbs_err_address')
 
     def test_errors(self):
         self.assertEqual(chk('P', 'MD!X')['text_key'], 'bbs_err_invalid_call')
@@ -192,6 +225,24 @@ class TestBBS(unittest.TestCase):
         self.bbs.add_cli_msg_to_fwd_by_id.assert_called_once_with(42)
         self.assertEqual(self.bbs._user_msg_q, [])
 
+    def test_web_typed_bbs_wins(self):
+        """ TESTBBS>BBS-28 on the web way: the @BBS the user gives is stored and forwarded, not the learned one """
+        r = self.bbs.submit_user_msg('MD2USR', 'P', 'MD4FAR', 'MD9BBS.#AB.DEU.EU', 'S', b'a')
+        self.assertTrue(r['ok'])
+        self.assertEqual(self.stored[-1]['recipient_bbs'], 'MD9BBS.#AB.DEU.EU')
+        self.bbs.submit_user_msg('MD2USR', 'P', 'MD4FAR', '', 'S', b'a')
+        self.assertEqual(self.stored[-1]['recipient_bbs'], 'MD5BBS.#ABC.DEU.EU')
+
+    def test_web_mail_logged_without_text(self):
+        # LOGS>BBS-4 W1: origin web, never subject or text
+        logging.disable(logging.NOTSET)             # setUp switches logging off
+        with self.assertLogs('BBS', level='INFO') as logs:
+            self.bbs.submit_user_msg('md2usr', 'P', 'MD4FAR', '', 'Secret subject', b'secret text')
+        line = [x for x in logs.output if 'Web mail' in x]
+        self.assertEqual(len(line), 1)
+        self.assertIn('Web mail 42 from MD2USR (P to MD4FAR)', line[0])
+        self.assertFalse(any('ecret' in x for x in logs.output))
+
     def test_web_refusals_store_nothing(self):
         for args, key in ((('MD!X', 'P', 'MD4FAR', '', 'S', b'a'), 'bbs_err_invalid_call'),
                           (('MD2USR', 'P', 'MD!X', '', 'S', b'a'), 'bbs_err_invalid_call'),
@@ -268,6 +319,15 @@ class TestStage2(unittest.TestCase):
         self.assertFalse(self.bbs.delete_own('MD2USR', 0))
         self.assertEqual(self.db.bbs_del_pn_in_msg_by_IDs.call_count, 2)       # mid 0 never reaches the DB
         self.assertFalse(any(n.startswith('bbs_del_out') or 'fwd' in n for n, *_ in self.db.mock_calls))
+
+    def test_delete_own_logged(self):
+        # LOGS>BBS-4 W2: a web delete leaves one log line; a refused one none
+        with self.assertLogs('BBS', level='INFO') as logs:
+            self.bbs.delete_own('md2usr-3', 7)
+            self.bbs.delete_own('MD3OTH', 7)
+        self.assertEqual([x for x in logs.output if 'deleted' in x and 'MD2USR deleted mail 7' in x],
+                         [x for x in logs.output if 'deleted' in x])
+        self.assertEqual(len([x for x in logs.output if 'deleted' in x]), 1)
 
 
 class TestScheduledMailResult(unittest.TestCase):

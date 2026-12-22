@@ -15,6 +15,15 @@ from core.wizard.model import ApplyResult, WizardRun
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
+
+def _destroy(root):
+    """ addCleanup: the Tk root goes also when setUp or the test fails (a left root takes the images of
+    later tests, DEV-Testwache 'image pyimageN doesn't exist') """
+    try:
+        root.destroy()
+    except Exception:
+        pass
+
 class TestWizardWindow(unittest.TestCase):
 
     def setUp(self):
@@ -22,6 +31,7 @@ class TestWizardWindow(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError:
             self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
         self.root.withdraw()
         self.applied = []
         wizard = first_start.build(themes=['clam'], cur_theme='clam', cur_lang=0)
@@ -33,11 +43,6 @@ class TestWizardWindow(unittest.TestCase):
         self.win = WizardWindow(self.run, master=self.root, lang=0, on_close=self.closed.append)
         self.root.update_idletasks()
 
-    def tearDown(self):
-        try:
-            self.root.destroy()
-        except tk.TclError:
-            pass
 
     def _texts(self, widget=None):
         widget = widget or self.win.win
@@ -108,6 +113,26 @@ class TestWizardWindow(unittest.TestCase):
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
 class TestIcons(unittest.TestCase):
 
+    def test_logo_with_a_second_tk_root(self):
+        """ DEV-Testwache: an older Tk root still alive (e.g. a test that failed before destroy) must not take
+        the logo image: it belongs to the canvas of this window (get_image master). """
+        import os
+        if not os.path.isfile('popt.png'):
+            self.skipTest('popt.png not in the working folder')
+        old = tk.Tk()
+        self.addCleanup(_destroy, old)
+        old.withdraw()
+        root = tk.Tk()
+        self.addCleanup(_destroy, root)
+        root.withdraw()
+        tk._default_root = old                  # what Tk does when the old root was made first
+        from gui.wizard.tk_wizard import WizardWindow
+        win = WizardWindow(WizardRun(first_start.build(themes=['clam'], cur_theme='clam', cur_lang=0)),
+                           master=root, lang=0)
+        canvas = win._icon(win.win, 'logo', 56)
+        self.assertTrue(canvas.find_withtag('all'))
+        self.assertEqual(canvas.type(canvas.find_all()[0]), 'image')
+
     def test_every_icon_draws(self):
         from gui.wizard.icons import NAMES, draw_icon, step_marker
         try:
@@ -140,6 +165,7 @@ class TestPortWizardWindow(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError:
             self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
         self.root.withdraw()
         from core.wizard import port_wizard
         self.pw = port_wizard
@@ -155,11 +181,6 @@ class TestPortWizardWindow(unittest.TestCase):
         self.win = WizardWindow(self.run, master=self.root, lang=0, lang_key='')
         self.root.update_idletasks()
 
-    def tearDown(self):
-        try:
-            self.root.destroy()
-        except tk.TclError:
-            pass
 
     def _all(self, widget, cls):
         out = []
@@ -244,6 +265,7 @@ class TestBeaconWizardWindow(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError:
             self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
         self.root.withdraw()
         from core.wizard import beacon_wizard
         ports = {0: {'parm_PortName': 'Modem', 'parm_StationCalls': ['MD1ABC', 'MD2NOD']},
@@ -257,11 +279,6 @@ class TestBeaconWizardWindow(unittest.TestCase):
         self.win = WizardWindow(self.run, master=self.root, lang=0, lang_key='')
         self.root.update_idletasks()
 
-    def tearDown(self):
-        try:
-            self.root.destroy()
-        except tk.TclError:
-            pass
 
     def _all(self, widget, cls):
         out = []
@@ -320,6 +337,7 @@ class TestFileReportChecklist(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError:
             self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
         self.root.withdraw()
         from core.wizard.model import KIND_FILE, Field, Step, Wizard
         steps = [Step('file', 'wz_cw_title', fields=[Field('path', KIND_FILE, 'wz_btn_browse', required=True)])]
@@ -330,11 +348,6 @@ class TestFileReportChecklist(unittest.TestCase):
         self.win = WizardWindow(self.run, master=self.root, lang=0)
         self.root.update_idletasks()
 
-    def tearDown(self):
-        try:
-            self.root.destroy()
-        except tk.TclError:
-            pass
 
     def _texts(self, widget=None):
         widget = widget or self.win.win

@@ -48,7 +48,9 @@ SEC ALLOW <port> ADD|DEL <call> entry: MD1ABC-3 only this SSID,
                  The block list comes first. Outgoing connects, running
                  links and beacons are never affected. Calls can be
                  forged: the list keeps casual users out, it is no
-                 password.
+                 password. TELNET ports have their own login and no
+                 allow list (ON is refused), nor does a port number
+                 without a configured port.
 SEC UNLOCK <call> [service]  lift the wait after failed logins
 SEC ACK <id>|ALL     mark notices as seen
 Short forms: SEC B C E T R W N (BAN, UNBAN, CALL, UNLOCK, ACK in full).

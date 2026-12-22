@@ -14,7 +14,9 @@
     sequence number (get_conn_hist_seq). New entries are written by the tasker (conn_hist_task), never in
     the thread of the connection; after errors with growing pauses. popt_cfg.popt keeps the newest
     CONN_HIST_PICKLE_KEEP entries (for older PoPT versions) plus every entry not (yet) in the database.
-    Without a database everything stays as before: the whole history in memory and in popt_cfg.popt.
+    Without a database the history stays in memory and in popt_cfg.popt as before, but at most
+    conn_hist_nodb_max entries (CONN_HIST_NODB_MAX): the oldest go, with one WARNING per program run
+    (soak CORE>STATISTIK-4: it grew without limit).
 
     MyHeard and get_dx_tx_alarm_his_pack are re-exported: older pickled MH files
     reference ``ax25.ax25_util.ax25Statistics.MyHeard``.
@@ -38,12 +40,16 @@ CONN_HIST_LOAD        = 2000    # entries loaded at start (MH window shows 2000,
 CONN_HIST_MEM_MAX     = 2 * CONN_HIST_LOAD  # with database: memory cut back to CONN_HIST_LOAD above this
 CONN_HIST_PICKLE_KEEP = 500     # entries kept in popt_cfg.popt while the database holds the history
 CONN_HIST_PENDING_MAX = 10000   # entries waiting for the database; above: back to popt_cfg.popt
+CONN_HIST_NODB_MAX    = 50000   # without database: most entries kept (memory and popt_cfg.popt), oldest go
 CONN_HIST_RETRY_MAX   = 60      # s, longest wait between two tries after write errors
 CONN_HIST_SINGLE_AFTER = 3      # failed block writes, then entry by entry
 CONN_HIST_SINGLE_GIVE_UP = 3    # entry by entry: failures in a row without success, then stop and wait
 CONN_HIST_PAGE        = 500     # rows per database page (load_conn_hist)
 CONN_HIST_ALL         = 10 ** 9  # "no limit" for conn_hist_page
 _TIME_FORMATS         = ('%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %H:%M:%S')
+
+
+_NODB_CAP_WARNED = []          # once per program run: the cap without database dropped entries
 
 
 def _time_of(ent: dict) -> datetime:
@@ -83,6 +89,8 @@ def _split_storable(entries: list) -> tuple:
 
 
 class MH(MHList):
+    conn_hist_nodb_max = CONN_HIST_NODB_MAX     # without database: most connection history entries kept
+
     def __init__(self, popt_handler):
         logger.info("MH: Init")
         self._mh_inp_buffer = ListBuffer()
@@ -256,6 +264,7 @@ class MH(MHList):
         with self._conn_hist_lock:
             self._conn_hist.append(his_ent)
             if self._conn_hist_db is None:
+                self._conn_hist_cap_nodb()
                 return
             self._conn_hist_pending.append(his_ent)
             if len(self._conn_hist) > CONN_HIST_MEM_MAX:
@@ -277,13 +286,27 @@ class MH(MHList):
             self._conn_hist_gen += 1                    # list rebuilt: GUI tables reload
             self._conn_hist_start = 0
         self._conn_hist_db = None
+        self._conn_hist_cap_nodb()
+
+    def _conn_hist_cap_nodb(self):
+        """ (lock held, no database) at most conn_hist_nodb_max entries: drop the oldest """
+        limit = int(getattr(self, 'conn_hist_nodb_max', CONN_HIST_NODB_MAX) or 0)
+        drop = len(self._conn_hist) - limit
+        if limit <= 0 or drop <= 0:
+            return
+        del self._conn_hist[:drop]
+        self._conn_hist_start += drop
+        if not _NODB_CAP_WARNED:
+            _NODB_CAP_WARNED.append(True)
+            logger.warning(f"MH: Conn-History without database holds at most {limit} entries; the oldest are "
+                           f"dropped. With a database the whole history is kept.")
         self._conn_hist_pending = []
         self._conn_hist_unstorable = []
         self._conn_hist_reset = False
 
     def get_conn_hist(self):
         """ Entries in memory, oldest first: with database the newest CONN_HIST_LOAD..CONN_HIST_MEM_MAX,
-        without database all. """
+        without database all, at most conn_hist_nodb_max. """
         with self._conn_hist_lock:
             return list(self._conn_hist)
 

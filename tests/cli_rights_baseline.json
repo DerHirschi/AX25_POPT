@@ -83,6 +83,7 @@
   "ROUTES",
   "ROUTING",
   "RTT",
+  "S",
   "SB",
   "SETAXIP",
   "SHOUT",
@@ -176,7 +177,9 @@
   "PERSONAL",
   "TEL",
   "BIRTHDAY",
-  "GEB"
+  "GEB",
+  "L",
+  "S"
  ],
  "CONV": [
   "L",

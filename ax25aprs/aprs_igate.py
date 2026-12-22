@@ -42,7 +42,7 @@ class APRSiGate:
         self._igate_is_to_rf     = igate_cfg.get('igate_is_to_rf',     False)  # IS → RF (vorsichtig!)
         self._igate_max_distance = igate_cfg.get('igate_max_distance', 80)     # km für IS→RF
         self._igate_local_time   = igate_cfg.get('igate_local_time',   45)     # Minuten, wie lange eine Station "lokal" gilt
-        self._igate_ports        = igate_cfg.get('igate_ports',        [])     # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
+        self._igate_ports        = igate_cfg.get('igate_ports',        [])     # port ids the IGate works on (empty = none: off by default, B2)
         self._igate_dup_time     = igate_cfg.get('igate_dup_time',     30)     # Block Duplicate Packet for x sec.
 
         ais_cfg                  = POPT_CFG.get_CFG_aprs_ais()
@@ -77,7 +77,7 @@ class APRSiGate:
         self._igate_is_to_rf     = ais_cfg.get('igate_is_to_rf',     False)  # IS → RF (vorsichtig!)
         self._igate_max_distance = ais_cfg.get('igate_max_distance', 80)     # km für IS→RF
         self._igate_local_time   = ais_cfg.get('igate_local_time',   45)     # Minuten, wie lange eine Station "lokal" gilt
-        self._igate_ports        = ais_cfg.get('igate_ports',        [])     # Liste von Port-IDs, auf denen I-Gate aktiv sein soll (leer = alle)
+        self._igate_ports        = ais_cfg.get('igate_ports',        [])     # port ids the IGate works on (empty = none: off by default, B2)
         self._igate_dup_time     = ais_cfg.get('igate_dup_time',     30)     # Block Duplicate Packet for x sec.
 
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()

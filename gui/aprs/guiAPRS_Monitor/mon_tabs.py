@@ -186,7 +186,7 @@ class MonFilterBar(ttk.Frame):
         self.tables_var = tk.BooleanVar(self, value=cfg['tables'])
         self.monitor_var = tk.BooleanVar(self, value=cfg['monitor'])
         self.type_vars = {t: tk.BooleanVar(self, value=t in cfg['types']) for t in PACK_TYPES}
-        # row 1: buttons (right), calls, source, port
+        # row 1: buttons (right), calls, port (GUI>APRS-14: source moved to row 2, fits 800 px with DejaVu)
         self.pause_btn = ttk.Button(row1, text=_tr('aprs_mon_pause'), command=self.toggle_pause)
         self.pause_btn.pack(side=tk.RIGHT, padx=(4, 2))
         ttk.Button(row1, text=_tr('aprs_mon_f_reset'), command=self.reset).pack(side=tk.RIGHT, padx=2)
@@ -194,19 +194,19 @@ class MonFilterBar(ttk.Frame):
         ttk.Label(row1, text=_tr('aprs_mon_f_calls')).pack(side=tk.LEFT, padx=(4, 2))
         calls = ttk.Entry(row1, textvariable=self.calls_var, width=16)
         calls.pack(side=tk.LEFT)
-        ttk.Label(row1, text=_tr('aprs_mon_f_source')).pack(side=tk.LEFT, padx=(10, 2))
-        for src in SOURCES:
-            ttk.Radiobutton(row1, text=_tr(f'aprs_mon_src_{src}'), value=src, variable=self.source_var,
-                            command=self.apply).pack(side=tk.LEFT)
         ttk.Label(row1, text='Port').pack(side=tk.LEFT, padx=(10, 2))
         port_box = ttk.Combobox(row1, textvariable=self.port_var, width=6, state='readonly',
                                 values=[''] + [APRS_INET_PORT_ID] + [str(p) for p in ports])
         port_box.pack(side=tk.LEFT)
         port_box.bind('<<ComboboxSelected>>', lambda _e: self.apply())
-        # row 2: packet types
+        # row 2: packet types, source
         ttk.Label(row2, text=_tr('aprs_mon_f_type')).pack(side=tk.LEFT, padx=(4, 2))
         for typ in PACK_TYPES:
             ttk.Checkbutton(row2, text=_tr(f'aprs_mon_t_{typ}'), variable=self.type_vars[typ],
+                            command=self.apply).pack(side=tk.LEFT)
+        ttk.Label(row2, text=_tr('aprs_mon_f_source')).pack(side=tk.LEFT, padx=(10, 2))
+        for src in SOURCES:
+            ttk.Radiobutton(row2, text=_tr(f'aprs_mon_src_{src}'), value=src, variable=self.source_var,
                             command=self.apply).pack(side=tk.LEFT)
         # row 3: where the filter applies (right), digi, text, regex
         ttk.Checkbutton(row3, text=_tr('aprs_mon_f_monitor'), variable=self.monitor_var,

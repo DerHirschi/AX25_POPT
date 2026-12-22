@@ -23,7 +23,9 @@ LOCAL_ONLY_SECTIONS = frozenset((
     'ft_cfg',           # file transfer: reception rule, rx_dir, shared file area (KOORDINATION>CONFIG-32)
     'notify',           # notification targets and bot tokens: no remote redirect of alerts (B-0224)
     'gpio_cfg',         # pin direction and start values switch hardware (PTT, relays) (SECURITY-58 L3)
+    'aprs_srv',         # built-in APRS server: listener, bind, allowed networks, password hash (PRIO 74)
     'dx_mode_cfg',      # DX mode: stops beacons, forward and transfers on radio ports (PRIO 53, B-0403)
+    'printer_cfg',      # devices, files and lpr: no remote redirect of printed QSOs (CONFIG>TNC-5)
 ))
 
 
@@ -41,6 +43,8 @@ LOCAL_FIELDS = {
     'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
     'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
     'aprs_ais':     frozenset(('ais_host',)),
+    # built-in APRS server: an import never switches it on or opens it to other addresses (PRIO 74)
+    'aprs_srv':     frozenset(('on', 'bind', 'allow', 'public', 'secret')),
     # addresses and which of them are fixed (sysop/SETAXIP): only together, else a fixed local address
     # loses its protection against redirection (MULTICAST>CONFIG-8 a)
     'mcast_cfg':    frozenset(('mcast_axip_list', 'mcast_fixed_add')),
@@ -49,6 +53,8 @@ LOCAL_FIELDS = {
     'ft_cfg':       frozenset(('rx_dir',)),     # machine-local path: an import must not redirect received files
     # planner (SCHEDULER>CONFIG-1): history file on this disk, connect+command entries - local sysop only
     'planner_cfg':  frozenset(('history_file', 'history_file_max_kb', 'cmd_enabled')),
+    # printer: device, port, file, queue and the kind of target stay local (CONFIG>TNC-5)
+    'printer_cfg':  frozenset(('device', 'serial_port', 'file', 'lpr_queue', 'target', 'custom_init', 'custom_exit')),
 }
 
 # Config keys that hold runtime data or state, never configuration: not exported, not imported, not written

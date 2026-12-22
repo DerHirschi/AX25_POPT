@@ -296,6 +296,8 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'TEL',
                    'BIRTHDAY',
                    'GEB',
+                   'L',
+                   'S',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -416,4 +418,5 @@ CLI_RIGHTS_MIGRATION = (
     (7, 'no_login', ['SHOUT', 'GUEST']),
     (8, 'no_login', ['TIME', 'TALK']),
     (9, 'no_login', ['CITY', 'LOCATOR', 'SI', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB']),
+    (10, 'no_login', ['L', 'S']),
 )

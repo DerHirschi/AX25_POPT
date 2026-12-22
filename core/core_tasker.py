@@ -158,7 +158,7 @@ class PoPTCoreTasker:
             """"""
             self._add_task_to_q(self._Sched_task)
             self._add_task_to_q(self._aprs_task)
-            self._add_task_to_q(self._popt_handler.pipe_manager.pipeTool_task)
+            self._add_task_to_q(self._popt_handler.pipe_manager.task)
             self._add_task_to_q(self._gpio_task)
             self._add_task_to_q(self._routing_task)
             self._add_task_to_q(self._popt_handler.qso_drain_task)

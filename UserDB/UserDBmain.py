@@ -1094,6 +1094,40 @@ class UserDB:
     def current_rev(self) -> int:
         return self._rev
 
+    @_locked
+    def export_changes(self, since_rev: int, limit: int) -> tuple:
+        """ A3 S1 delta: ([(call, rev, {key: (value, ts, src, origin, hops)})], more, rev_to) for the entries
+            changed after since_rev, oldest change first, at most limit entries; rev_to = rev of the last entry
+            looked at (the receiver's next cursor). Only public fields with source (userdb_meta.FIELDS) and a
+            value; nothing of LOCAL_ONLY_FIELDS. """
+        rows = []
+        keys = self.changed_since(since_rev)[:max(int(limit), 0) + 1]
+        more = len(keys) > limit
+        keys = keys[:limit]
+        rev_to = getattr(self.db[keys[-1]], 'rev', since_rev) if keys else since_rev
+        for key in keys:
+            ent = self.db.get(key)
+            if ent is None or not validate_ax25Call(key):
+                continue
+            fields = {}
+            for fkey, item in udb_meta.clean_meta(getattr(ent, 'meta', None)).items():
+                value = getattr(ent, udb_meta.FIELDS[fkey][0], '')
+                if isinstance(value, str) and value.strip():
+                    fields[fkey] = (value, item[0], item[1], item[2], item[3])
+            rows.append((key, ent.rev, fields))
+        return rows, more, rev_to
+
+    @_locked
+    def peek_field(self, call: str, key: str) -> tuple:
+        """ A3 S1 preview: (value, meta item or None, entry exists) of the entry that holds key for call -
+            the same entry update() would write. Changes nothing. """
+        ent = self._meta_target(call, key, False)
+        if ent is None:
+            return '', None, False
+        value = getattr(ent, udb_meta.FIELDS[key][0], '') if key in udb_meta.FIELDS else ''
+        meta = udb_meta.clean_meta(getattr(ent, 'meta', None)).get(key)
+        return ('' if value is None else value), meta, True
+
     ##########################################
     # PRIO 79: game invitations (opt-in of the user himself)
     def get_game_invite(self, call_str) -> str:

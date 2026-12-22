@@ -125,4 +125,6 @@ def create_notify(popt_cfg, popt_core=None, security=None):
         engine.add_alert_callback(hub.on_security_alert)
     if engine is not None and hasattr(engine, 'add_action_callback'):
         engine.add_action_callback(hub.on_security_action)        # bans (once DEV-Security offers it)
+    if engine is not None and hasattr(engine, 'add_own_call_callback'):
+        engine.add_own_call_callback(hub.on_own_call)             # O2: own call from a foreign way
     return hub

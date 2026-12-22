@@ -4,7 +4,7 @@ Notification target 'pr_mail': a local personal BBS mail (type P) to the sysop o
 
 The mail goes in over the BBS's own way for local system PNs (queue_system_pn, written by the BBS
 main cron: no database access from the notify thread, no own writing way into the DB).
-The mail may be forwarded and read on the air: the target counts as external, so the hub
+The mail stays in this BBS (never forwarded), but it can be read on the air: the target counts as external, so the hub
 sends no detail unless 'details' is on, and IP addresses never leave in plain text (mask_ips,
 here once more as a second line of defence). Notifications about mail itself (pms_mail,
 pms_fwd) are never sent as mail: no mail -> notification -> mail loop.
@@ -84,7 +84,7 @@ def build_mail(text: str):
 
 class PrMailTarget(NotifyTarget):
     min_gap_s = MIN_GAP_S
-    local     = False                   # a mail may be forwarded: details only masked, only when on
+    local     = False                   # readable on the air: details only masked, only when on
     skip_categories = SKIP_CATEGORIES
 
     def receivers(self) -> list:
@@ -92,11 +92,6 @@ class PrMailTarget(NotifyTarget):
         if not calls:
             calls = split_calls(sysop_call())
         return calls[:CALLS_MAX]
-
-    def receiver(self) -> str:
-        """ the first receiver (older callers) """
-        calls = self.receivers()
-        return calls[0] if calls else ''
 
     def problem(self) -> str:
         calls = self.receivers()

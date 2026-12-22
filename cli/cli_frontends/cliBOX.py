@@ -8,8 +8,8 @@ from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
 from bbs.bbs_charset import display_text
 from bbs.bbs_fnc import generate_sid, reply_subject
 from bbs.bbs_status import format_cli as format_status_cli
-from bbs.bbs_submit import end_of_text, split_address
-from cfg.constant import BBS_SW_ID, NO_REMOTE_STATION_TYPE, LANG_IND, CLI_TYP_BOX
+from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address, ROUTE_LOCAL
+from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
@@ -17,6 +17,8 @@ from core.security import conn_ip, get_security
 from cli.StringVARS import replace_StringVARS
 from cli.cli_help.registry import CliCmd
 from cli.cli_main import login_pw as lp
+from cli import cli_cmd_log as cmd_log
+from cli.cli_commands.cli_cmd_userDB import GUEST_NO_USERDB_TEXT
 from cli.cli_main.cliMain import DefaultCLI
 from cli.cliStationIdent import get_station_id_obj
 from fnc.str_fnc import zeilenumbruch, find_eol
@@ -33,6 +35,10 @@ class BoxCLI(DefaultCLI):
     # Mail box commands (registry, cli/cli_help/registry.py). Names, short forms, handlers and
     # order unchanged; only the declaration moved here (DEV-CLI B6, agreed by DEV-Koordination).
     CMDS_BOX = (
+        # B3 (DEV-Koordination 22.12.): 'L' and 'S' like FBB/OpenBCM. Allowed with LL resp. SP/SB
+        # (get_allowed_cmds), so the stored right tables need no new entry.
+        CliCmd('L',       1, '_cmd_box_l',       short_key='cmd_l',       area='bbs'),
+        CliCmd('S',       1, '_cmd_box_s',       short_key='cmd_s',       area='bbs'),
         CliCmd('LB',      2, '_cmd_box_lb',      short_key='cmd_lb',      area='bbs'),
         CliCmd('LN',      2, '_cmd_box_ln',      short_key='cmd_ln',      area='bbs'),
         CliCmd('LM',      2, '_cmd_box_lm',      short_key='cmd_lm',      area='bbs'),
@@ -88,6 +94,7 @@ class BoxCLI(DefaultCLI):
         self._user_login        = None
         self._user_login_done   = False
         self._no_partner_warned = False
+        self._partner_as_user = False           # U1: a forward partner answered with text, not a SID
         self.fwd_pw_check       = None      # S&F password check of an incoming forward (bbs_fwd_pw)
         self._user_login_passed = False     # the BBS password login of this connection was answered right
 
@@ -130,8 +137,10 @@ class BoxCLI(DefaultCLI):
         if self._login_gate():
             return ''
         ret = bbs.bbs_id_flag.decode('ASCII', 'ignore') + '\r'
+        # B2 (DEV-Koordination 22.12., like FBB/OpenBCM): only a configured forward partner or a link marked as
+        # BBS connection is a peer here. The station type in the UserDB (set from mail headers or a first station
+        # ID, never overwritten) decides nothing: a human under such a call gets the user BBS and may send a SID.
         if any((
-                self._user_db_ent.TYP in NO_REMOTE_STATION_TYPE,
                 self._connection.bbs_connection,
                 self._is_fwd_partner(),
         )):
@@ -157,8 +166,12 @@ class BoxCLI(DefaultCLI):
         ret += self._c_text
 
         # New User
-
-        if self._user_db_ent.bbs_newUser:
+        # U3 / MUSS-1 (DEV-Security): a Telnet guest without login only claims its call; the
+        # registration would write name, QTH, locator and home BBS (mail routing!) into its entry.
+        # No registration for it, and bbs_newUser stays for the real user.
+        if self._user_db_ent.bbs_newUser and self._pn_call() == self.NO_PN_CALL:
+            ret += GUEST_NO_USERDB_TEXT
+        elif self._user_db_ent.bbs_newUser:
             ret += self._getTabStr_CLI('bbs_new_user_reg0')
             for lang, k in LANG_IND.items():
                 if self.cli_lang == k:
@@ -315,14 +328,39 @@ class BoxCLI(DefaultCLI):
         """ The call whose private mail this connection may see. A Telnet guest without login only claims
             its call (is_unproven_guest): no PN count, list, read, delete or mark of that call (U4, privacy,
             decision DEV-Koordination); a passed BBS password login proves it. Fail closed on errors. """
+        return self.NO_PN_CALL if self._call_unproven() else self._to_call
+
+    def _call_unproven(self) -> bool:
+        """ A Telnet guest without a passed BBS login only claims its call (is_unproven_guest). Fail closed. """
         if self._user_login_passed:
-            return self._to_call
+            return False
         try:
-            guest = self.is_unproven_guest()
+            return bool(self.is_unproven_guest())
         except Exception as ex:
             logger.error(self._logTag + f"guest check: {ex!r}")
-            guest = True
-        return self.NO_PN_CALL if guest else self._to_call
+            return True
+
+    # Guest without login (DEV-Koordination 22.12., DEV-Security, like FBB): no mail under a claimed call.
+    # Only exception, pms_cfg 'guest_sp_sysop' (off by default): SP to the sysop of this BBS, local, never
+    # forwarded, subject marked.
+    GUEST_SUBJECT_MARK = '[unverified] '
+
+    def _guest_sysop_calls(self) -> set:
+        cfg = self._bbs.get_pms_cfg() if self._bbs else {}
+        return {str(c or '').upper().split('-')[0] for c in (cfg.get('sysop'), cfg.get('user')) if c}
+
+    def _guest_send_refused(self, typ: str, res=None) -> str:
+        """ '' if this connection may write this mail, else the refusal text (and one BBS log line).
+            typ 'P' with the checked address res (check_address) or 'B' / 'R' (reply). """
+        if not self._call_unproven():
+            return ''
+        cfg = self._bbs.get_pms_cfg() if self._bbs else {}
+        if typ == 'P' and res and cfg.get('guest_sp_sysop', False):
+            receiver = str(res.get('receiver', '')).upper().split('-')[0]
+            if res.get('route') == ROUTE_LOCAL and receiver in self._guest_sysop_calls():
+                return ''
+        BBS_LOG.info(self._logTag + f"{self._to_call}: guest without login, sending refused ({typ})")
+        return self._getTabStr_CLI('box_guest_login_first')
 
     def _pn_count(self, bbs):
         """ New PN of this connection's call; never even asked for a guest without login (U4) """
@@ -341,9 +379,40 @@ class BoxCLI(DefaultCLI):
             except Exception as ex:     # the registration must go on; the entry is stored anyway
                 logger.warning(self._logTag + f"UserDB note_local_edit: {ex!r}")
 
+    def _guest_store_ok(self) -> bool:
+        """ the guest exception only: SP to the sysop of this BBS, local, marked subject, switch still on """
+        m = self._out_msg
+        cfg = self._bbs.get_pms_cfg() if self._bbs else {}
+        own = str(self._bbs_call or '').upper().split('-')[0]
+        return bool(cfg.get('guest_sp_sysop', False) and m.get('guest_unverified')
+                    and m.get('message_type') == 'P'
+                    and str(m.get('receiver', '')).upper().split('-')[0] in self._guest_sysop_calls()
+                    and str(m.get('recipient_bbs', '')).upper().split('.')[0] in ('', own)
+                    and str(m.get('subject', '')).startswith(self.GUEST_SUBJECT_MARK))
+
+    def _abort_msg(self):
+        """ U3: '/ABORT' while writing (like FBB): nothing is sent or stored, one log line """
+        receiver = self._out_msg.get('receiver', '')
+        BBS_LOG.info(self._logTag + f"{self._to_call}: mail to {receiver} aborted while writing (/ABORT)")
+        self._send_msg_state = 0
+        self._input = b''
+        self._out_msg = GET_MSG_STRUC()
+        self.change_cli_state(1)
+        self.send_output(self._getTabStr_CLI('box_cmd_sp_abort_msg').format(receiver) + self.get_ts_prompt(),
+                         env_vars=False)
+
+    def _partner_typed_text(self) -> bool:
+        """ The first input of a forward partner is text, not a SID: a human calls under the partner's call """
+        if self._input_has_bbs_sid():
+            return False
+        return bool(bytes(self._raw_input or b'').strip())
+
     def _is_fwd_partner(self) -> bool:
         """ Configured forward partner or running forward: they have no user login here.
-            Partner only with the exact call (SSID) and over the configured way (rights review L7). """
+            Partner only with the exact call (SSID) and over the configured way (rights review L7).
+            Not any more once the partner answered as a human (U1). """
+        if self._partner_as_user and not getattr(self._connection, 'bbs_connection', None):
+            return False
         if getattr(self._connection, 'bbs_connection', None):
             return True
         try:
@@ -558,7 +627,15 @@ class BoxCLI(DefaultCLI):
                 self._no_fwd_warned = True
                 logger.warning(self._logTag + f"_s1: {self._to_call}: no BBS forward on "
                                               f"{type(self._connection).__name__}, serving as normal BOX user")
+        elif is_partner and self._partner_typed_text():
+            # U1 (DEV-Koordination 22.12.): a partner who answers with text instead of a SID is a human: user BBS
+            logger.info(self._logTag + f"_s1: forward partner {self._to_call} sent no SID, serving as BOX user")
+            self._partner_as_user = True
+            self._user_login_done = False       # the user login (if set for this call) applies to a human
+            return self._s0()
         elif is_partner:
+            if not self._input_has_bbs_sid() and not bytes(self._raw_input or b'').strip():
+                return ''                       # an empty line first: still waiting for the SID
             if fwd_start():
                 return ''
             else:
@@ -570,8 +647,7 @@ class BoxCLI(DefaultCLI):
         if hasattr(self.stat_identifier, 'typ'):
             if any((
                 # Disabling Remote CMDs for non Sysop Stations
-                    self.stat_identifier.typ in ['BBS', 'NODE'],
-                    self._user_db_ent.TYP in NO_REMOTE_STATION_TYPE,
+                    self.stat_identifier.typ in ['BBS', 'NODE'],     # what the caller sent, not the UserDB (B2)
             )):
                 return ''
         ########################
@@ -610,6 +686,8 @@ class BoxCLI(DefaultCLI):
                 return
             self._input = eol.join(lines[1:])
 
+            if self._out_msg.get('guest_unverified'):
+                subject = (self.GUEST_SUBJECT_MARK + subject)[:79]
             self._out_msg.update(dict(subject=subject))
             # Text eingeben ... (Ende mit /EX oder Ctrl-Z) :
             self.send_output(self._getTabStr_CLI('box_cmd_sp_enter_msg'), env_vars=False)
@@ -639,6 +717,8 @@ class BoxCLI(DefaultCLI):
                     msg_lines = [line]
                     break
 
+                if is_abort(line):
+                    return self._abort_msg()
                 # '/EX' in any case and Ctrl-Z end the text like in FBB/OpenBCM; the text before is kept
                 eom_found, keep = end_of_text(line)
                 msg += keep
@@ -655,6 +735,16 @@ class BoxCLI(DefaultCLI):
             # Send it / Save it
             # print(self._out_msg)
             # Save usw
+            # last gate (guest without login): never store a mail the commands above would have refused
+            if self._call_unproven() and not self._guest_store_ok():
+                BBS_LOG.warning(self._logTag + f"{self._to_call}: guest mail not stored")
+                self._out_msg = GET_MSG_STRUC()
+                self._send_msg_state = 0
+                self.change_cli_state(1)
+                self.send_output(self._getTabStr_CLI('box_guest_login_first') + self.get_ts_prompt(),
+                                 env_vars=False)
+                return
+            self._out_msg.pop('guest_unverified', None)
             # one way for prompt and web (webmail N1): text check, store, forward
             res = self._bbs.submit_prepared(self._out_msg, sync=True)
             if not res['ok']:
@@ -700,6 +790,10 @@ class BoxCLI(DefaultCLI):
 
     def _s9(self):
         """ New User """
+        if self._pn_call() == self.NO_PN_CALL:
+            # U3 / MUSS-1: never reached by a guest (see the C text); if it were, nothing is written
+            self.change_cli_state(1)
+            return ''
         if self._input_has_bbs_sid():
             # F-R3: an unknown BBS calls (first contact) and answers the language menu with its SID:
             # refuse at once, it would wait for our proposals until its timeout (FBB: 5 min, every 15 min)
@@ -912,7 +1006,7 @@ class BoxCLI(DefaultCLI):
                 ret = ret.replace(b'\n', b'\r')
             if all((
                     self.can_sidestop,
-                    self._user_db_ent.cli_sidestop,
+                    self.cli_sidestop,
             )):
                 self._send_out_sidestop(ret)
                 return
@@ -1154,6 +1248,42 @@ class BoxCLI(DefaultCLI):
                 BBS_LOG.debug(self._logTag + f"Mail list: incomplete row skipped: {el}")
         return ret + '\r'
 
+    def get_allowed_cmds(self):
+        """ B3: 'L' comes with the right for LL, 'S' with SP or SB (like GAME with POKER) """
+        # no CLI_RIGHTS_MIGRATION entry: L/S follow LL resp. SP/SB only, also if a stored right table lists them
+        allowed = [cmd for cmd in DefaultCLI.get_allowed_cmds(self) if cmd not in ('L', 'S')]
+        extra = []
+        if 'LL' in allowed:
+            extra.append('L')
+        if 'SP' in allowed or 'SB' in allowed:
+            extra.append('S')
+        # first: the exact one-letter word wins over every other short form ('L' is no LINFO/LOC)
+        return extra + [cmd for cmd in allowed if cmd not in extra]
+
+    def _cmd_box_l(self):
+        """ B3 'L' like FBB/OpenBCM: own PN and bulletins since the last L """
+        bbs = self._port_handler.get_bbs()
+        if not hasattr(bbs, 'get_l_since_last'):
+            logger.error(self._logTag + "_cmd_box_l: No BBS available")
+            return "\r # Error: No Mail-Box available !\r\r"
+        msg_list = bbs.get_l_since_last(self._pn_call(), self._to_call)
+        if not msg_list:
+            return f"{self._getTabStr_CLI('hint_no_mail')}\r"
+        return self._ll_table(msg_list)
+
+    def _cmd_box_s(self):
+        """ B3 'S <to>[@<bbs>]' like FBB/OpenBCM: a call gets a PN (SP), anything else a bulletin (SB);
+            only with the right for that one """
+        raw = b''.join(p for p in self._parameter if isinstance(p, bytes))
+        to, _at = split_address(raw.decode(self._encoding[0], 'ignore').replace('\r', '').strip())
+        base = to.split('-')[0]
+        # a station call has a digit (ALL, TEST, DX are AX.25-valid but topics)
+        cmd = 'SP' if (not to or (is_call(to) and any(ch.isdigit() for ch in base))) else 'SB'
+        if cmd not in DefaultCLI.get_allowed_cmds(self):
+            self._log_cmd(cmd, cmd_log.RES_DENIED)
+            return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
+        return self._cmd_box_sp() if cmd == 'SP' else self._cmd_box_sb()
+
     def _cmd_box_ll(self):
         bbs = self._port_handler.get_bbs()
         if not hasattr(bbs, 'del_pn_in_by_IDs'):
@@ -1168,6 +1298,10 @@ class BoxCLI(DefaultCLI):
         msg_list = bbs.get_ll(self._parameter[0], self._pn_call())
         if not msg_list:
             return f"{self._getTabStr_CLI('hint_no_mail')}\r"
+        return self._ll_table(msg_list)
+
+    def _ll_table(self, msg_list) -> str:
+        """ the list of LL and L (rows of bbs_get_ll) """
         self._ss_state = 1
         ret = '\r'
         BOX_MAIL_TAB_HEADER = (self._getTabStr_CLI('box_lm_header') +
@@ -1314,7 +1448,12 @@ class BoxCLI(DefaultCLI):
         call, bbs_addr = split_address(''.join(self._parameter))
         res = self._bbs.check_address('P', call, bbs_addr)
         if not res['ok']:
+            if self._call_unproven():
+                return self._guest_send_refused('P')
             return self._send_addr_error(res)
+        refused = self._guest_send_refused('P', res)
+        if refused:
+            return refused
         self._input   = b''
         self._out_msg = GET_MSG_STRUC()
         self._out_msg.update(dict(
@@ -1323,6 +1462,7 @@ class BoxCLI(DefaultCLI):
             sender_bbs=     str(self._bbs_address),
             receiver=       str(res['receiver']),
             recipient_bbs=  str(res['recipient_bbs']),
+            guest_unverified=self._call_unproven(),
         ))
         self.change_cli_state(8)
         return self._getTabStr_CLI(res['text_key']).format(*res['args'])
@@ -1349,6 +1489,9 @@ class BoxCLI(DefaultCLI):
             logger.error(self._logTag + "_cmd_box_sb: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
 
+        refused = self._guest_send_refused('B')
+        if refused:
+            return refused
         # 'SB TOPIC @ DIST' arrives as several parameters: join them (B7); check: bbs.check_address (webmail N1)
         call, bbs_addr = split_address(''.join(self._parameter))
         res = self._bbs.check_address('B', call, bbs_addr)
@@ -1371,6 +1514,9 @@ class BoxCLI(DefaultCLI):
         if not hasattr(bbs, 'get_pn_msg_by_id') or not hasattr(bbs, 'get_bl_msg_by_id'):
             logger.error(self._logTag + "_cmd_box_r: No BBS available")
             return "\r # Error: No Mail-Box available !\r\r"
+        refused = self._guest_send_refused('R')
+        if refused:
+            return refused
         try:
             msg_id = int(self._parameter[0])
         except (ValueError, IndexError):

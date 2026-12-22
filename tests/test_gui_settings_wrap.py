@@ -138,7 +138,7 @@ class TestPortTab(_Tk):
         nb.add(tab.tab, text='Port 1')
         tab._vars['p_expert'].set(True)
         tab._show_proto_expert()
-        tab._inner_nb.select(1)         # EAX.25 / DAMA: the expert groups are on their own tab
+        tab._inner_nb.select(tab._proto_page)   # EAX.25 / DAMA: the expert groups are on their own tab
         for _ in range(3):
             top.update()
         return tab
@@ -155,19 +155,17 @@ class TestPortTab(_Tk):
             self.assertEqual(rows, [])
             self.assertEqual(tab._proto_flow.columns() >= 2, True, width)
 
-    def check_fits(self, width):
-        tab = self.make_tab(width)
-        sf = tab._scroll
-        visible = sf._canvas.winfo_width()
-        self.assertLessEqual(sf.inner.winfo_reqwidth(), visible + 1, f'{width}: wider than the visible area')
-        self.assertFalse(sf._xsb.winfo_ismapped(), f'{width}: horizontal bar')
-        # the last field is reachable: scrolled to the end it lies inside the visible area
-        sf._canvas.yview_moveto(1.0)
-        tab.tab.update()
+    def check_fits(self, width, height=600, strict=True):
+        """ user 22.12.: no scroll frame - the EAX.25 / DAMA tab with the expert groups open fits as it is """
+        from gui.gui_classes import guiCL_fit
+        tab = self.make_tab(width, height)
+        self.assertFalse(hasattr(tab, '_scroll'))
+        self.assertEqual(guiCL_fit.form_scrolls(self.top), [])
+        if strict:                          # the two sizes of the rule; narrower only the expert groups count
+            self.assertEqual(guiCL_fit.overflow(self.top), [], width)
         fields = [w for w in tab._proto_widgets.values() if w.winfo_ismapped()]
-        bottom = sf._canvas.winfo_rooty() + sf._canvas.winfo_height()
-        last = max(w.winfo_rooty() + w.winfo_height() for w in fields)
-        self.assertLessEqual(last, bottom + 1)
+        right = self.top.winfo_rootx() + self.top.winfo_width()
+        self.assertLessEqual(max(w.winfo_rootx() + w.winfo_width() for w in fields), right + 1)
         return tab
 
     def test_1536_and_1280(self):
@@ -175,21 +173,10 @@ class TestPortTab(_Tk):
             tab = self.check_fits(width)
             self.assertGreaterEqual(tab._proto_flow.columns(), 2, width)
 
-    def test_narrow_one_column_below(self):
-        tab = self.check_fits(700)
-        left, right = tab._columns
-        self.assertEqual(right.grid_info().get('row'), 1)     # stations/colours below the left column
-
-    def test_counter_check_fixed_layout_too_wide(self):
-        tab = self.make_tab(1536 - 216)
-        widths = [g.winfo_reqwidth() for g in tab._proto_flow._items]
-        right_w = tab._columns[1].winfo_reqwidth()
-        # old: three fixed columns (+ the protocol box around them) and the right column beside
-        old = widths[0] + max(widths[1], widths[3]) + widths[2] + 30 + 8 + right_w
-        # measured with this host's font (ws: 1314 px, a fixed limit of 1316 failed there): a window 40 px
-        # narrower than the old layout cuts the old one off, the new one still fits it without a bar
-        self.assertGreater(old, 1000, 'old layout measured too small - groups missing?')
-        self.check_fits(old - 40)
+    def test_narrow_fewer_columns(self):
+        wide = self.check_fits(1536 - 216)._proto_flow.columns()
+        narrow = self.check_fits(760, 720, strict=False)._proto_flow.columns()
+        self.assertLess(narrow, wide)
 
 
 class TestHostNotebook(_Tk):

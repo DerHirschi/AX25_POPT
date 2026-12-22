@@ -26,7 +26,15 @@ KINDS = ('sabm', 'digi', 'l4')
 MAX_CALLS = 200             # entries per port
 MAX_STATIONS = 32
 MAX_PORT_ID = 255
+NO_ALLOW_TYPES = ('TELNET',)  # own login there; BPQ offers VALIDCALLS on radio ports only, too (TestBBS point 8)
 _ENTRY_RE = re.compile(r'^([A-Z0-9*?]{1,10})(?:-(\d{1,2}))?$')
+
+
+def port_type(port_id) -> str:
+    """ Type of a configured port ('' = not configured). Raises if the config cannot be read. """
+    from cfg.popt_config import POPT_CFG
+    cfg = POPT_CFG.get_port_CFG_fm_id(int(port_id)) or {}
+    return str(cfg.get('parm_PortTyp', '') or '').upper()
 
 
 def getNew_port_allow_entry() -> dict:

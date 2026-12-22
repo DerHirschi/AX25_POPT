@@ -87,6 +87,19 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.assertNotIn('MD1AAA', text)
         self.assertIn('Station 1', text)
 
+    def test_lasting_refresh_fault_logged_once(self):
+        # CLEANUP R39 T1: a refresh that fails every minute must not write a line every minute
+        import gui.route_audit.window as mod
+        for after_id in self.win._after_ids:
+            self.win.after_cancel(after_id)
+        self.win._after_ids = []
+        self.win.model.refresh = mock.Mock(side_effect=RuntimeError('broken source'))
+        with mock.patch.object(mod, 'REFRESH_MS', 5), mock.patch.object(mod, 'REFRESH_LOG', mod.Throttle(900.0)), \
+                mock.patch.object(mod.logger, 'log') as log:
+            self.win._schedule_refresh()
+            self.assertTrue(self.pump(lambda: self.win.model.refresh.call_count >= 5))
+        self.assertEqual(log.call_count, 1)
+
     def test_close_removes_traces(self):
         # B-0369: a trace left behind holds the closed window in a Tcl cycle
         variables = (self.win._port_var, self.win._search_var)
@@ -94,6 +107,118 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.win.destroy_win()
         self.assertEqual([v.trace_info() for v in variables], [[], []])
         self.win.destroy_win = lambda: None          # tearDown closes again
+
+
+
+class TestRouteAuditFindings(TestRouteAuditWindow):
+    """ live findings (PRIO 73): sub tabs, neighbour table, hops column, tiles; stand-in NET/ROM provider """
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        from tests.test_route_findings import FakeNetRom
+        self.hub = StatisticsHub(None, factories=())
+        self.hub.register(FakeNetRom())
+        core = SimpleNamespace(get_statistics=lambda: self.hub)
+        self.root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(),
+                                        get_PH_mainGUI=lambda: core)
+        from gui.route_audit.window import RouteAuditWindow
+        self.win = RouteAuditWindow(self.root_win)
+
+    # the inherited ax25 tests do not apply to this provider
+    test_overview_tiles = test_table_chain_and_detail = test_filter_and_export_without_calls = None
+
+    def open_area(self):
+        self.win._nav.selection_set('nr_fake')
+        self.root.update()
+        self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._rows
+                                  and ('nr_fake', 'lb_dead') in self.win._tiles.tiles))
+
+    def tabs(self):
+        return [w.cget('value') for w in self.win._tab_bar.winfo_children()]
+
+    def test_tabs_tiles_and_hops(self):
+        from core.statistics.route_findings import NEIGHBOUR_TABLE
+        self.open_area()
+        self.assertEqual(self.tabs(), ['routes', NEIGHBOUR_TABLE, 'suspect_targets'])
+        tiles = self.win._tiles.tiles
+        self.assertEqual([tiles[('nr_fake', f'lb_{k}')] for k in ('dead', 'flap', 'echo', 'hops_unknown')],
+                         ['1', '1', '1', '1'])
+        hops = {r[0]: r[-1] for r in self.table()}
+        self.assertEqual(hops, {'MD5AAA': '10?', 'MD5BBB': '3', 'MD5CCC': '∞', 'MD5DDD': '–', 'MD5EEE': '(10)'})
+        idx = next(i for i, r in enumerate(self.win._rows) if r[1] == 'MD5AAA')
+        self.win._table.tree.selection_set(str(idx))
+        self.root.update()
+        note = self.win._getTabStr('ra_lb_hops_unknown')
+        self.assertTrue(self.pump(lambda: note in [w.cget('text') for w in self.win._chain.winfo_children()]))
+
+    def test_neighbour_tab_and_export(self):
+        from core.statistics.route_findings import NEIGHBOUR_TABLE
+        self.open_area()
+        s = self.win._getTabStr
+        self.win.model.select_tab(NEIGHBOUR_TABLE)
+        self.assertTrue(self.pump(lambda: self.win._other is not None and self.win._other.tree.get_children()))
+        self.assertFalse(self.win._routes_box.winfo_ismapped())
+        tree = self.win._other.tree
+        rows = [tree.item(i, 'values') for i in tree.get_children()]
+        self.assertEqual([(r[0], r[1]) for r in rows],
+                         [('MD9DED', s('ra_lb_f_dead')),
+                          ('MD9FLP', s('ra_lb_f_flap') + ', ' + s('ra_lb_f_echo')), ('MD9OK', '–')])
+        self.assertEqual(self.win._note.cget('text'), s('ra_lb_note'))
+        path = os.path.join(tempfile.mkdtemp(), 'nbr.csv')
+        with mock.patch('gui.route_audit.window.filedialog.asksaveasfilename', return_value=path):
+            self.win._export()
+        self.assertTrue(self.pump(lambda: os.path.exists(path) and os.path.getsize(path) > 0, timeout=5))
+        time.sleep(0.2)
+        with open(path, encoding='utf-8') as file:
+            text = file.read()
+        self.assertEqual(len(text.splitlines()), 4)
+        self.assertNotIn('MD9', text)
+        self.assertIn('Station 1', text)
+        # a further provider table, shown generically; back to the routes
+        self.win.model.select_tab('suspect_targets')
+        self.assertTrue(self.pump(lambda: len(self.win._other.tree.get_children()) == 2))
+        cells = [self.win._other.tree.item(i, 'values') for i in self.win._other.tree.get_children()]
+        self.assertEqual(cells[1], ('MD5BBB', '–', '–'))
+        self.assertEqual(self.win._note.cget('text'), '')
+        self.win.model.select_tab('routes')
+        self.root.update()
+        self.assertFalse(self.win._other_box.winfo_ismapped())
+
+    def test_long_tile_titles_do_not_widen_the_window(self):
+        # fit smoke (NETROM>STATISTIK-14): a long KPI title made a tile 38-45 px too wide
+        from core.statistics.types import Kpi
+        prov = self.hub.get_provider('nr_fake')
+        prov.kpis = lambda start, end: [Kpi(f'k{n}', 'ra_lb_hops_unknown', float(n)) for n in range(6)]
+        self.win.deiconify()
+        self.open_area()
+        for geometry in ('1280x720+0+0', '1536x810+0+0'):
+            self.win.geometry(geometry)
+            self.root.update()
+            tiles = self.win._tiles
+            with self.subTest(geometry=geometry):
+                self.assertTrue(self.pump(lambda: tiles.winfo_width() > 1))
+                self.root.update()
+                for tile in tiles._frames:
+                    self.assertLessEqual(tile.winfo_reqwidth(), tiles.winfo_width() // tiles.cols + 1)
+                self.assertLessEqual(self.win.content.winfo_reqwidth(), self.win.content.winfo_width())
+
+    def test_fits_without_scrolling(self):
+        # GUI rule B-0400: the main frame does not scroll at 1280x720 / 1536x810, on both kinds of sub tab
+        from core.statistics.route_findings import NEIGHBOUR_TABLE
+        self.win.deiconify()
+        self.open_area()
+        for geometry in ('1280x720+0+0', '1536x810+0+0'):
+            for tab in ('routes', NEIGHBOUR_TABLE):
+                self.win.geometry(geometry)
+                self.win.model.select_tab(tab)
+                self.assertTrue(self.pump(lambda: self.win._pending == 0))
+                self.root.update()
+                body = self.win.content
+                with self.subTest(geometry=geometry, tab=tab):
+                    self.assertLessEqual(body.winfo_reqheight(), body.winfo_height())
 
 
 if __name__ == '__main__':

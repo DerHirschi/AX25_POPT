@@ -7,7 +7,8 @@ import time
 from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
-    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg
+    getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg, \
+    getNew_APRS_srv_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
@@ -18,9 +19,11 @@ from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
 from cfg.guestbook_cfg import getNew_guestbook_cfg, normalize_guestbook_cfg
+from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
+from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
 from cfg.station_text_cfg import STAT_KEY as STATION_TEXT_KEY, normalize_station_text_cfg
 from cfg.ext_process_cfg import normalize_ext_process_cfg
 from cfg.ft_cfg import getNew_ft_cfg, normalize_ft_cfg
@@ -118,6 +121,7 @@ class Main_CFG:
             'net_inventory': getNew_net_inventory_cfg,   # network inventory, default off (cfg/net_inventory_cfg.py, DEV-UserDB)
             'dx_mode_cfg': getNew_dx_mode_cfg,   # DX mode, by hand only (cfg/dx_mode_cfg.py, DEV-Core PRIO 53)
             'planner_cfg': getNew_planner_cfg,   # planner settings (cfg/planner_cfg.py, DEV-Scheduler PRIO 69)
+            'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
@@ -139,6 +143,7 @@ class Main_CFG:
             'aprs_ais':   getNew_APRS_ais_cfg,
             'aprs_igate': getNew_APRS_IGate_cfg,
             'aprs_digi':  getNew_APRS_DIGI_cfg,
+            'aprs_srv':   getNew_APRS_srv_cfg,      # built-in APRS server (PRIO 74, local only)
             ##########################
             # -- GUI
             # GUI Main
@@ -216,6 +221,7 @@ class Main_CFG:
         self._update_old_PORT_CFGs()
         """ MCast CFGs"""
         self._update_old_MCast_ch_cfgs()
+        self._update_old_PIPE_CFGs()    # new pipe fields get their defaults (PIPE S8)
         """
         print('---------- PIPE CFG -------------')
         for call, cfg in self._config['pipe_cfgs'].items():
@@ -386,6 +392,16 @@ class Main_CFG:
     def set_guestbook_cfg(self, guestbook_cfg: dict):
         """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
         self._config['guestbook'] = normalize_guestbook_cfg(guestbook_cfg)
+
+    # Printer output (DEV-TNC; cfg/printer_cfg.py). Local only (LOCAL_ONLY_SECTIONS), never set remotely.
+    def get_printer_cfg(self) -> dict:
+        """ target, form and echo printing settings, a normalized copy """
+        return normalize_printer_cfg(self._config.get('printer_cfg', {}))
+
+    @_locked
+    def set_printer_cfg(self, printer_cfg: dict):
+        """ Normalized and stored; call request_save() afterwards to have it on disk soon. """
+        self._config['printer_cfg'] = normalize_printer_cfg(printer_cfg)
 
     # Managed external programs (DEV-Direwolf; cfg/ext_process_cfg.py). Local only, never set remotely.
     def get_ext_process_cfg(self) -> list:
@@ -787,6 +803,14 @@ class Main_CFG:
     def set_CFG_aprs_ais(self, data: dict):
         self._config['aprs_ais'] = copy.deepcopy(data)
 
+    def get_CFG_aprs_srv(self):
+        """ normalized copy (cfg/aprs_srv_cfg.py, CONFIG>APRS-7) """
+        return normalize_aprs_srv_cfg(self._config.get('aprs_srv', {}))
+
+    @_locked
+    def set_CFG_aprs_srv(self, data: dict):
+        self._config['aprs_srv'] = normalize_aprs_srv_cfg(data)
+
     def get_APRS_beacon_cfg(self):
         return copy.deepcopy(self._config.get('aprs_ais', getNew_APRS_ais_cfg()).get('aprs_beacons', {}))
 
@@ -1174,6 +1198,18 @@ class Main_CFG:
 
     ###########################################
     # MCAST
+    def _update_old_PIPE_CFGs(self):
+        """ Pipe entries of older versions get the fields they miss (PIPE S8, cfg/pipe_cfg.py); nothing else
+        changes. pipe_be_address has no default on purpose and is not added. """
+        from cfg.default_config import getNew_pipe_cfg
+        from cfg.pipe_cfg import fill_pipe_cfg
+        pipes = self._config.get('pipe_cfgs')
+        if not isinstance(pipes, dict):
+            return
+        for cfg in pipes.values():
+            if isinstance(cfg, dict):
+                fill_pipe_cfg(cfg, getNew_pipe_cfg())
+
     def _update_old_MCast_ch_cfgs(self):
         logger.debug('Main CFG: update MCast channel configs')
         new_ch_cfgs = {}

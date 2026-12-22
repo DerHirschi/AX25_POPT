@@ -24,6 +24,7 @@ from cfg.logger_config import logger
 from core.ext_process import direwolf_conf as dwc
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.settings.port_settings import direwolf_model as dm
+from gui.gui_classes.guiCL_info import info_icon
 from gui.settings.port_settings.common import show_state, text_colors
 
 REFRESH_MS = 1000
@@ -35,8 +36,12 @@ AUDIO_POLL_MS = 200
 
 
 class DirewolfView:
-    def __init__(self, tab, left, right, row_left: int, form: dict):
+    def __init__(self, tab, left, right, row_left: int, form: dict, gen_page=None, show_page=None):
+        """ gen_page: frame of an inner tab for the generated conf group, shown by show_page(bool) only in the
+        mode 'PoPT writes the conf' (user 22.12., settings without scroll bars); without it inside the program """
         self._tab = tab
+        self._gen_page = gen_page
+        self._show_page = show_page
         self._get = tab._get
         self._form = form
         self._vars = {}
@@ -92,26 +97,29 @@ class DirewolfView:
             ttk.Checkbutton(checks, text=self._get(f'dw_{key}'),
                             variable=self._var(frame, key, tk.BooleanVar, bool(self._form.get(key)))
                             ).grid(row=0, column=col, sticky='w', padx=(0, 18))
+        # user 22.12. (settings without scroll bars): the three notes as one ⓘ tooltip (same string keys)
+        note = '\n\n'.join(self._get(key) for key in ('dw_hint_save', 'dw_hint_manual', 'dw_hint_local'))
+        info_icon(checks, note).grid(row=0, column=2, sticky='w')
         row += 1
         nums = ttk.Frame(frame)
         nums.grid(row=row, column=0, columnspan=3, sticky='w')
         for i, key in enumerate(NUMBER_ROWS):
-            r, c = divmod(i, 2)
+            r, c = divmod(i, 3)             # three per row (user 22.12., the program tab fits at 1280x720)
             ttk.Label(nums, text=self._get(f'dw_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=2)
             entry = ttk.Entry(nums, textvariable=self._var(frame, key, tk.StringVar, self._form.get(key, '')),
                               width=14 if key == 'restart_backoff' else 6)
             entry.grid(row=r, column=c * 2 + 1, sticky='w', padx=(6, 16), pady=2)
         row += 1
-        self.gen_frame = self._build_gen(frame)
-        self.gen_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(6, 2))
+        if self._gen_page is None:
+            self.gen_frame = self._build_gen(frame)
+            self.gen_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(6, 2))
+        else:
+            self.gen_frame = self._build_gen(self._gen_page)
+            self.gen_frame.grid(row=0, column=0, sticky='nwe')
         row += 1
         self._hint_frame = ttk.Frame(frame)
         self._hint_frame.grid(row=row, column=0, columnspan=3, sticky='we', pady=(4, 0))
         row += 1
-        for key in ('dw_hint_save', 'dw_hint_manual', 'dw_hint_local'):
-            ttk.Label(frame, text=self._get(key), wraplength=460, justify='left'
-                      ).grid(row=row, column=0, columnspan=3, sticky='w', pady=(2, 0))
-            row += 1
         return frame
 
     # ------------------------------------------------------------------ stage 2: generated conf
@@ -197,7 +205,9 @@ class DirewolfView:
 
     def _update_mode(self):
         generated = self._mode() == dwc.CONF_MODE_POPT
-        if generated:
+        if self._show_page is not None:
+            self._show_page(generated)
+        elif generated:
             self.gen_frame.grid()
         else:
             self.gen_frame.grid_remove()
@@ -317,7 +327,8 @@ class DirewolfView:
             child.destroy()
         form = {key: self._vars[key].get() for key in ('conf', 'conf_mode', 'g_ptt_type', 'g_ptt_gpio')}
         for row, (tag, key, args) in enumerate(dm.conf_hints(form, self._tab.port_setting)):
-            label = ttk.Label(self._hint_frame, wraplength=460, justify='left')
+            # wide: the program group has the whole inner tab (user 22.12.), fewer lines
+            label = ttk.Label(self._hint_frame, wraplength=820, justify='left')
             label.grid(row=row, column=0, sticky='w')
             show_state(label, tag, self._get(key).format(*args))
 

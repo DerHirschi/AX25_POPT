@@ -182,6 +182,8 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             if not self._links:
                 return
             self._host_tick(self._clock())
+            for link in list(self._links.values()):
+                self._pump(link)        # the next piece of a state dump
         self._flush()
 
     def shutdown(self, reason: str = 'shutdown'):

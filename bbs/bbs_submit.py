@@ -1,7 +1,8 @@
 """ One way to send a user mail, for the box prompt (cliBOX SP/SB/SR) and the BBS web (webmail, user decision N1).
 
 check_address(...)  -> dict(ok, receiver, recipient_bbs, route, text_key, args)
-    The address check and routing of the prompt's SP/SB, unchanged: read only, writes and sends nothing.
+    The address check and routing of the prompt's SP/SB: read only, writes and sends nothing. A typed @BBS always
+    wins; the home BBS learned for the call only without @ (TESTBBS>BBS-28, like FBB/OpenBCM).
     text_key/args: on success the prompt's text ('box_cmd_sp_local' / 'box_cmd_sp_routing_to', CLI string table),
     on an error a key of cfg/string_tab_bbs.py ('bbs_err_invalid_call' ...); the prompt maps those back to its
     old wording.
@@ -75,28 +76,40 @@ def check_address(typ: str, call: str, bbs_addr: str = '', own_call: str = '', u
         return _result(False, text_key='bbs_err_msg_type', args=(typ,))
     if user_db is None:
         return _result(False, text_key='bbs_err_no_user_db')
-    # the prompt's order: PR mail address of the call, then of the BBS call, then the given address
+    if bbs_addr:
+        # a typed @BBS always wins (TESTBBS>BBS-28, like FBB and OpenBCM): a home BBS learned for the call from
+        # foreign headers must not send the mail elsewhere. Only a short '@BBS' is completed with the
+        # hierarchical address learned for that same BBS.
+        to_bbs = bbs_addr
+        if '.' not in bbs_addr and bbs_call != _own(own_call):
+            learned = user_db.get_PRmail(bbs_call) or ''
+            learned = (learned.split('@', 1)[1] if '@' in learned else learned).upper()
+            if learned and not ADDRESS_RE.fullmatch(learned):
+                return _bad_learned(learned)
+            if learned.split('.')[0] != bbs_call:
+                return _result(False, text_key='box_error_invalid_dist', args=(bbs_addr,))
+            to_bbs = learned
+        return _addressed(call, to_bbs, own_call)
+    # no @: the home BBS learned for the call, else a local mail
     user_db_address = user_db.get_PRmail(call) or ''
     if user_db_address and '@' in user_db_address:
-        if own_call and own_call in user_db_address:
-            # known local user: the given address stays as typed (like the prompt), the mail stays here
-            return _result(True, call, bbs_addr, ROUTE_LOCAL, 'box_cmd_sp_local', (user_db_address, call))
         to_bbs = user_db_address.split('@', 1)[1].upper()
         if not ADDRESS_RE.fullmatch(to_bbs):
             return _bad_learned(to_bbs)
-        return _result(True, call, to_bbs, _route(to_bbs, own_call), 'box_cmd_sp_routing_to', (to_bbs, call))
-    to_bbs = user_db.get_PRmail(bbs_call) or '' if bbs_call else ''
-    if '@' in to_bbs:
-        to_bbs = to_bbs.split('@', 1)[1]
-    to_bbs = to_bbs.upper()
-    if to_bbs and not ADDRESS_RE.fullmatch(to_bbs):
-        return _bad_learned(to_bbs)
-    if to_bbs:
-        return _result(True, call, to_bbs, _route(to_bbs, own_call), 'box_cmd_sp_routing_to',
-                       (f'{call}@{to_bbs}', call))
-    if bbs_addr and '.' not in bbs_addr:
-        return _result(False, text_key='box_error_invalid_dist', args=(bbs_addr,))
-    return _result(True, call, bbs_addr, _route(bbs_addr, own_call), 'box_cmd_sp_local', (call,))
+        return _addressed(call, to_bbs, own_call)
+    return _result(True, call, '', ROUTE_LOCAL, 'box_cmd_sp_local', (call,))
+
+
+def _own(own_call: str) -> str:
+    return str(own_call or '').upper().split('-')[0]
+
+
+def _addressed(call: str, to_bbs: str, own_call: str) -> dict:
+    """ the text follows the way: 'Local message' only for a mail that stays here """
+    route = _route(to_bbs, own_call)
+    if route == ROUTE_LOCAL:
+        return _result(True, call, to_bbs, ROUTE_LOCAL, 'box_cmd_sp_local', (f'{call}@{to_bbs}', call))
+    return _result(True, call, to_bbs, ROUTE_FWD, 'box_cmd_sp_routing_to', (to_bbs, call))
 
 
 def _bad_learned(to_bbs: str) -> dict:
@@ -124,6 +137,14 @@ def end_of_text(line: bytes) -> tuple:
     if content != line and content.strip().upper() == b'/EX':
         return True, b''
     return False, line
+
+
+def is_abort(line: bytes) -> bool:
+    """ Prompt (U3, DEV-Koordination 22.12., like FBB): a complete line '/ABORT' in any case, also with spaces
+        around, throws the mail away while it is written. A line without its end is never '/ABORT'. """
+    line = bytes(line or b'')
+    content = line.rstrip(b'\r\n')
+    return content != line and content.strip().upper() == b'/ABORT'
 
 
 def cut_at_end(body: bytes) -> bytes:

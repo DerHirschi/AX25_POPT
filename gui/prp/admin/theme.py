@@ -90,8 +90,9 @@ class Fonts:
     """
 
     def __init__(self, root):
-        base = tkfont.nametofont('TkDefaultFont', root=root)
-        fixed = tkfont.nametofont('TkFixedFont', root=root)
+        # nametofont(..., root=) only exists from Python 3.10 on
+        base = tkfont.Font(root=root, name='TkDefaultFont', exists=True)
+        fixed = tkfont.Font(root=root, name='TkFixedFont', exists=True)
         size = abs(int(base.cget('size'))) or 10
         px = int(base.cget('size')) < 0            # negative Größe = Pixel
         sign = -1 if px else 1
