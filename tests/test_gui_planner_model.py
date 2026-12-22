@@ -213,6 +213,27 @@ class PreviewTest(unittest.TestCase):
         self.assertEqual(M.preview_lines([], self.NOW, tab_de), ['Kein Termin möglich – so läuft die Aufgabe nie.'])
 
 
+class RuleLangTest(unittest.TestCase):
+    def test_g25_rule_text_language(self):
+        """ CLI>SCHEDULER-5: German for lang 0, English for every other language, provider text as it is """
+        from schedule.plan_rules import IntervalRule
+        pl = P.Planner(clock=lambda: NOW)
+
+        class Prov:
+            source = 'test'
+
+            def entries(self):
+                return [dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON', title='MD1XXX', port_ids=(1,),
+                             rule=IntervalRule(1200, lambda: NOW), action=lambda s, t: (P.OK, ''))]
+        pl.register(Prov())
+        pl.tick(NOW)
+        e = pl.upcoming(5, now=NOW)[0]
+        self.assertEqual((M.rule_text(e, 0), M.rule_text(e, 1), M.rule_text(e, 'en')),
+                         ('alle 20 min', 'every 20 min', 'every 20 min'))
+        self.assertEqual(M.upcoming_rows([e], NOW, tab_en, 1)[0]['values'][5], 'every 20 min')
+        self.assertEqual(M.rule_text(dict(rule_text='täglich 03:30'), 3), 'täglich 03:30')
+
+
 class FilterTest(unittest.TestCase):
     """ S4d: kind filter, system jobs, source dialog, 'clear view' """
     E = [dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON'), dict(eid='job:autosave', kind='JOB'),

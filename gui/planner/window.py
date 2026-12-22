@@ -11,6 +11,7 @@ import time
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from cfg.popt_config import POPT_CFG
 from gui.guiToplevelBase import PoPTToplevel
 from schedule import plan_view as m
 from gui.routing.common import palette
@@ -183,7 +184,7 @@ class PlannerWin(PoPTToplevel):
         entries = pl.upcoming(200, include_disabled=True, now=now) if pl is not None else []
         entries = m.filter_entries(entries, self.kind(), self._show_system.get())
         self._entries = {e['eid']: e for e in entries}
-        rows = m.upcoming_rows(entries, now, self.tr)
+        rows = m.upcoming_rows(entries, now, self.tr, POPT_CFG.get_guiCFG_language())
         fill_keyed(self.up_tree, rows)
         self._show_empty(self.up_empty, self._up_frame, not rows)
         self._ticking = bool(pl.is_ticking()) if pl is not None and hasattr(pl, 'is_ticking') else pl is not None

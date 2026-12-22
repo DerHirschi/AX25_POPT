@@ -173,6 +173,7 @@ class _Entry:
                     port_ids=self.port_ids, mode=self.mode, enabled=self.enabled, next_due=nxt,
                     next_kind=self.next_kind(), in_s=(nxt - now) if nxt is not None else None,
                     rule_text=self.rule.describe() if self.rule is not None else '',
+                    rule_text_en=self.rule.describe('en') if self.rule is not None else '',   # CLI>SCHEDULER-5
                     suspended_until=self.suspended_until, last_run=self.last_run, last_result=self.last_result,
                     run_count=self.run_count, skip_count=self.skip_count, error_count=self.error_count)
 
