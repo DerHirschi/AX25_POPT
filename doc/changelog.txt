@@ -20,6 +20,13 @@ Neu:
   kein PRP-Admin und kein Sysop-Login in SYS-Web. Die lokale Bedienung am eigenen Rechner und die normale Nutzung der Station bleiben. Der
   Zustand bleibt über einen Neustart erhalten; ist die Datei data/security/remote_lock.json beschädigt, gilt die
   Sperre als an.
+- Weiter-Connect über einen Knoten: „reconnected to“ zählt nur noch nach einem eigenen Verlassen-Befehl (B, BYE,
+  Q, QUIT, D …, innerhalb von 3 Minuten) und schaltet nur zur Station direkt davor zurück, und zwar auf das
+  gespeicherte Rufzeichen, nicht auf das aus der Zeile. Beendet die Gegenstation selbst, bleibt das Rufzeichen
+  stehen. Nach einem Wechsel des Rufzeichens durch eine Zeile des Knotens gibt es nie einen automatischen
+  SYS-Login. Erkannt werden nur noch echte Zeilenanfänge (keine
+  Monitor-Ausgabe, kein Text, der über Rahmengrenzen zusammengesetzt ist). Chat-Zeilen wie „c ok“ gelten nicht
+  mehr als Connect-Befehl.
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine

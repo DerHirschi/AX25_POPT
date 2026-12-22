@@ -60,6 +60,7 @@ class TestNodeConnectLine(unittest.TestCase):
     def test_reconnected_line_once(self):
         self._cmd(b'C MD4XXX\r')
         self._rx(b'*** connected to MD4XXX\r')
+        self._cmd(b'B\r')                                    # our leave command (KOORDINATION>AX25-44)
         self._rx(b'*** reconnected to MD6NOD\r')
         self._rx(b'=>\r')
         self.assertEqual(self.log_book.info.call_count, 2)
