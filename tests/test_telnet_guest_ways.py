@@ -2,7 +2,8 @@
 
 Built on the CLI connection matrix (tests/conn_matrix_fake.py, tests/test_cli_conn_matrix.py, DEV-Plan-Headless).
 U3 (#NAM#/#QTH#/#LOC#) and U4 (PN count at the BOX) are in test_cli_conn_matrix.TestKnownBugs, not here.
-Findings that are still open are expectedFailure with their ID (G1, G2): the owner removes the marker with the fix.
+Findings that are still open are expectedFailure with their ID (G2): the owner removes the marker with the fix.
+G1 is fixed (DEV-CLI, U3 hotfix 2069d065).
 Values: calls MD<n>xxx, no real data.
 """
 import unittest
@@ -80,8 +81,7 @@ class TestGuestStationIdent(unittest.TestCase):
         c.send(POPT_IDENT)
         self.assertTrue(c.conn.user_db_ent.software_str)
 
-    @unittest.expectedFailure
-    def test_g1_guest_ident_does_not_change_userdb(self):          # DEV-CLI (with U3), review DEV-Security
+    def test_g1_guest_ident_does_not_change_userdb(self):          # fixed by DEV-CLI with U3 (2069d065)
         c = Cell(self, 'TN_GUEST', 'unknown')
         c.connect()
         c.send(POPT_IDENT)
