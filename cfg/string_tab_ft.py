@@ -168,8 +168,8 @@ _DE_EN = {
     'ft_cli_comp_none': ('COMP gibt es auf dieser Verbindung nicht', 'COMP is not available on this connection'),
     'ft_cli_comp_usage': ('COMP [ON [SP|TOP] | OFF]', 'COMP [ON [SP|TOP] | OFF]'),
     'ft_f_bin_tx_ok_line': ('AutoBIN: Zeile „BIN-TX OK“ am Ende', 'AutoBIN: "BIN-TX OK" line at the end'),
-    'ft_f_bin_abort_drain_s': ('AutoBIN: Rest nach eigenem Abbruch verwerfen (0 = aus)',
-                               'AutoBIN: discard the rest after own abort (0 = off)'),
+    'ft_f_bin_abort_drain_s': ('AutoBIN/DIDADIT: Rest nach eigenem Abbruch verwerfen (0 = aus)',
+                               'AutoBIN/DIDADIT: discard the rest after own abort (0 = off)'),
     'ft_abort_tx_note': ('*** FT: Senden abgebrochen, {} Byte nicht gesendet. Antwortet die Gegenstation danach nicht '
                          'mehr (z. B. FBB), wartet sie noch auf diese Byte – dann die Verbindung trennen.',
                          '*** FT: sending aborted, {} bytes not sent. If the peer no longer answers (e.g. FBB), it '

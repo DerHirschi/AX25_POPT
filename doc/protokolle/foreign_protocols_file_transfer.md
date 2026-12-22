@@ -228,6 +228,9 @@ PoPT deviations and decisions:
 
 - **FIN = 5, REQ = 6 as OpenBCM/LinKT** (the specification contradicts itself here).
 - ABORT is sent **with** MD5 (as OpenBCM); read with or without.
+- After our own abort as receiver, the DATA blocks already on the way (L2 buffers of the nodes; live r42 over two
+  TNN: ~2.5 KB) still arrive. PoPT discards them up to the first text frame of the peer (no control character but
+  CR/LF/TAB, no FEND) or `bin_abort_drain_s` without data, and shows one QSO line with the bytes discarded.
 - Block size 2048 instead of 4096 (air time). After the WinSTOP branch only on radio ports; IP ports 4096.
 - Compression: the sender offers, the receiver chooses; the original file is always stored. In R39 only gzip;
   LZH (FBB LZHUF) not yet → a peer that only knows LZH gets the file uncompressed. Types and choice after the

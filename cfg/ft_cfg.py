@@ -58,7 +58,8 @@ activity_timeout_s  a transfer (RX and TX) without any progress for this long is
                     Never less than 3 x the send pause (param_wait); a paused transfer does not time out.
 bin_abort_drain_s   #BIN# receiver, after our own abort: a sender that ignores '#ABORT#' (FBB BGET) sends the rest
                     anyway. Discard at most the announced rest bytes, until 'BIN-TX OK' or this long without data;
-                    0 = off (the rest is QSO text as before)
+                    0 = off (the rest is QSO text as before). DIDADIT receiver: blocks already on the way after
+                    our own abort, up to the first text frame of the peer or this long without data
 bin_tx_ok_line      #BIN# sender: 'BIN-TX OK #<crc>' line at the end ('on' / 'off' / 'auto': not to
                     stations of type BBS/NODE/... in the user DB; Anhang A1.5)
 rx_dir              target directory; '' = CFG_ft_downloads (ft_downloads/ in the PoPT directory).

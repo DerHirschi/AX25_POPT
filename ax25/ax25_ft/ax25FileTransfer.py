@@ -37,6 +37,18 @@ PAUSE_DX = 'dx'                 # pause of the DX mode (PRIO 53): its end resume
 PAUSE_ORIGINS = (PAUSE_USER, PAUSE_DX)
 
 
+def _is_text_frame(frame: bytes) -> bool:
+    """
+    A frame of text (QSO), not a piece of DIDADIT blocks: no control character but CR, LF, TAB and no FEND (0xC0,
+    never in a block's inside, never in UTF-8). Binary file data and the end of a block always have one of them;
+    a piece of a plain text file may not (the discarding ends early then, the rest is QSO text as before).
+    Latin-1/CP437 text passes (high bytes but 0xC0 are allowed).
+    """
+    if not frame or b'\xc0' in frame:
+        return False
+    return all(c >= 0x20 and c != 0x7f or c in (9, 10, 13) for c in frame)
+
+
 def _now() -> float:
     """ clock for the activity timeout (monotonic; tests replace it) """
     return time.monotonic()
@@ -232,7 +244,8 @@ class FileTransport(object):
         self.rx_peer_abort = False  # RX #BIN#: the peer sent '<CR>#ABORT#<CR>' as a frame of its own
         self.tx_unsent = None       # TX: bytes not on the link yet when an abort flushed the buffers (tx_done_bytes)
         self.rx_drain_left = 0      # RX #BIN# after our own abort: announced bytes still to discard (_start_rx_drain)
-        self.rx_drained = 0         # RX #BIN#: bytes discarded after our own abort
+        self.rx_drain_dd = False    # RX DIDADIT after our own abort: blocks still on the way are discarded (_drain)
+        self.rx_drained = 0         # RX #BIN#/DIDADIT: bytes discarded after our own abort
         self._drain_at = 0.0        # last discarded frame (or the abort): the quiet time counts from here
         self._drain_quiet = 0       # ft_cfg bin_abort_drain_s at the abort
         self.tx_chat = collections.deque()  # TX #BIN#: 'SP\\-' chat frames of the operator, not sent yet
@@ -573,7 +586,7 @@ class FileTransport(object):
     def ft_mode_wait_for_end(self):
         if self.connection is not None and (self.tx_chat or self._chat_sent):
             return                  # #BIN# chat of the operator still to go (_chat_tx)
-        if self.rx_drain_left:
+        if self.rx_drain_left or self.rx_drain_dd:
             if _now() - self._drain_at < self._drain_quiet:
                 return              # the rest of the aborted file may still come (_drain)
             self._end_drain()
@@ -709,10 +722,20 @@ class FileTransport(object):
         announced length anyway. Discard at most that rest (_drain) instead of showing binary data as QSO text
         and looking for headers in it. Ends at 'BIN-TX OK', after the rest or bin_abort_drain_s without data.
         Not after an abort of the peer (it stopped) and not with ft_cfg bin_abort_drain_s 0.
+        DIDADIT: the blocks already on the way (L2 buffers of the nodes, live r42: 2.5 KB over two TNN) are
+        discarded up to the first text frame of the peer or the same quiet time (_is_text_frame).
         """
-        if self.dir != 'RX' or self.param_protocol not in (FT_MODES[1], FT_MODES[2]) or self.rx_peer_abort:
+        if self.dir != 'RX' or self.rx_peer_abort:
             return
         quiet = int(load_ft_cfg().get('bin_abort_drain_s', 0) or 0)
+        if self.param_protocol == FT_MODES[5]:
+            if quiet > 0:
+                self.rx_drain_dd = True
+                self._drain_quiet = quiet
+                self._drain_at = _now()
+            return
+        if self.param_protocol not in (FT_MODES[1], FT_MODES[2]):
+            return
         # still to come: announced size - written (with a resume offset) - received but not written yet
         left = int(self.raw_data_len or 0) - int(self.rx_count or 0) - len(self.ft_rx_buf or b'')
         if quiet <= 0 or left <= 0:
@@ -723,6 +746,13 @@ class FileTransport(object):
 
     def _drain(self, frame: bytes) -> bytes:
         """ discards up to rx_drain_left bytes of the aborted file; returns the rest of the frame (QSO text) """
+        if self.rx_drain_dd:
+            if _is_text_frame(frame):
+                self._end_drain()   # the peer writes again: the blocks are through
+                return frame
+            self.rx_drained += len(frame)
+            self._drain_at = _now()
+            return b''
         if frame.lstrip(b'\r').startswith(b'BIN-TX OK'):
             self._end_drain()       # the closing line of the sender: it is done, the line is QSO text
             return frame
@@ -737,6 +767,7 @@ class FileTransport(object):
     def _end_drain(self):
         """ end of the discarding: one line in the log and one in the QSO window, with the bytes discarded """
         self.rx_drain_left = 0
+        self.rx_drain_dd = False
         if not self.rx_drained:
             return
         logger.info(f"{self.log_prefix()} rest of the aborted file discarded: {self.rx_drained} bytes")
@@ -972,7 +1003,7 @@ class FileTransport(object):
         if self.ri_spec is not None:
             self._serve_ri()
             return True
-        if self.rx_drain_left:
+        if self.rx_drain_left or self.rx_drain_dd:
             data = self._drain(bytes(data))
             if not data:
                 return True

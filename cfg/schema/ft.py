@@ -129,12 +129,13 @@ _ALL = [
        'Send “BIN-TX OK” at the end when sending. Automatic: not to BBS or nodes.'),
       'choice', choices=(('auto', ('automatisch', 'automatic')), ('on', ('ein', 'on')),
                          ('off', ('aus', 'off'))), owner=_OWNER),
-    P('ft_cfg.bin_abort_drain_s', 'ft.proto', ('#BIN#: Rest nach Abbruch verwerfen', '#BIN#: discard rest after abort'),
+    P('ft_cfg.bin_abort_drain_s', 'ft.proto', ('#BIN#/DIDADIT: Rest nach Abbruch verwerfen', '#BIN#/DIDADIT: discard rest after abort'),
       ('Nach eigenem Abbruch eines AutoBIN-Empfangs sendet manche Gegenstelle (FBB) den Rest trotzdem. Diesen Rest '
        '(höchstens die angekündigten Bytes) verwerfen statt im QSO anzeigen, bis „BIN-TX OK“ oder so lange Ruhe. '
-       '0 = aus.',
+       'DIDADIT: Blöcke, die schon unterwegs waren, bis zum ersten Text der Gegenstelle oder so lange Ruhe. 0 = aus.',
        'After our own abort of an AutoBIN reception some peers (FBB) send the rest anyway. Discard it (at most the '
-       'announced bytes) instead of showing it in the QSO, until “BIN-TX OK” or this long without data. 0 = off.'),
+       'announced bytes) instead of showing it in the QSO, until “BIN-TX OK” or this long without data. DIDADIT: '
+       'blocks already on the way, up to the first text of the peer or this long without data. 0 = off.'),
       'int', range=_RANGES['bin_abort_drain_s'], unit='s', owner=_OWNER),
     P('ft_cfg.yappc', 'ft.proto', ('YAPP: YappC', 'YAPP: YappC'),
       ('Als Empfänger YappC anbieten (Prüfsumme je Datenpaket).',
