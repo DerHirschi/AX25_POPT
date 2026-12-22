@@ -7,11 +7,14 @@ comes from the code, never from a request. Where the file comes from is the syso
 downloads it and never writes to it.
 
 Read only: sqlite3 of the stdlib with the URI mode=ro, PRAGMA query_only and trusted_schema off (a view of the file
-cannot call functions with side effects). No request to any host. A tile larger than max_bytes counts as missing
-(the size is checked in SQL, the blob is never loaded then). Errors -> missing tile; the caller shows the grid.
+cannot call functions with side effects); a progress handler cuts off any query after QUERY_MAX_S (a view of the
+file could run forever, e.g. a recursive CTE - it would hold the lock and every tile request, or the GUI hint).
+No request to any host. A tile larger than max_bytes counts as missing (the size is checked in SQL, the blob is
+never loaded then). Errors -> missing tile; the caller shows the grid.
 stdlib only (Python >= 3.8), no Tk.
 """
 import html
+import logging
 import os
 import pathlib
 import re
@@ -20,11 +23,15 @@ import threading
 import time
 
 from cfg.constant import CFG_data_path
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 FILE_NAME = 'map_tiles_web.mbtiles'
 ATTRIBUTION_MAX = 160           # characters shown
 ZOOM_MAX = 30                   # beyond any tile scheme; a bigger value in the file is ignored
 REOPEN_S = 60.0                 # file missing or broken: next try to open it after so many seconds
+QUERY_MAX_S = 0.5               # CPU brake: a query (a view of the file) running longer is cut off (SECURITY>WEB-21 S1)
+PROGRESS_STEPS = 10000          # SQLite VM steps between two checks of the brake
 _CTRL = re.compile(r'[\x00-\x1f\x7f]+')
 _TAGS = re.compile(r'<[^>]*>')
 
@@ -50,6 +57,11 @@ class TileMBTiles:
         self._lock = threading.Lock()
         self._db = None
         self._failed = None             # time of the last failed open
+        self._started = 0.0             # time.monotonic() at the start of the running query (CPU brake)
+
+    def _brake(self) -> int:
+        """ Progress handler: non-zero cuts the query off (sqlite3.OperationalError 'interrupted'). """
+        return 1 if time.monotonic() - self._started > QUERY_MAX_S else 0
 
     # ------------------------------------------------------------------ connection
     def _open(self):
@@ -65,14 +77,19 @@ class TileMBTiles:
             uri = pathlib.Path(self.path).as_uri() + '?mode=ro'
             db = sqlite3.connect(uri, uri=True, check_same_thread=False, timeout=1.0)
             try:
+                db.set_progress_handler(self._brake, PROGRESS_STEPS)
+                self._started = time.monotonic()
                 db.execute('PRAGMA query_only = ON')
                 db.execute('PRAGMA trusted_schema = OFF')
                 db.execute('SELECT 1 FROM tiles LIMIT 1').fetchall()     # not an MBTiles file -> error here
             except Exception:
                 db.close()
                 raise
-        except (OSError, sqlite3.Error, ValueError):
+        except (OSError, sqlite3.Error, ValueError) as ex:
             self._failed = now
+            if not isinstance(ex, FileNotFoundError):       # missing: the web map says so once at the start
+                log_throttled(logger, logging.WARNING, ('tile_mbtiles', 'open', ex.__class__.__name__),
+                              f'Map: MBTiles file not usable ({ex.__class__.__name__}) - grid only')
             return None
         self._db, self._failed = db, None
         return db
@@ -84,6 +101,7 @@ class TileMBTiles:
             if db is None:
                 return None
             try:
+                self._started = time.monotonic()
                 return db.execute(sql, args).fetchall()
             except sqlite3.Error:
                 try:
@@ -132,7 +150,7 @@ class TileMBTiles:
         value = self._metadata().get('attribution')
         if not isinstance(value, str):
             return ''
-        text = _CTRL.sub(' ', html.unescape(_TAGS.sub('', value[:4 * ATTRIBUTION_MAX])))
+        text = _CTRL.sub(' ', _TAGS.sub('', html.unescape(_TAGS.sub('', value[:4 * ATTRIBUTION_MAX]))))
         return ' '.join(text.split())[:ATTRIBUTION_MAX]
 
     def zoom_range(self):
