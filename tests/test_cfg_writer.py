@@ -154,6 +154,31 @@ class WriterTest(_WriterCase):
         self.assertTrue(self._writer().flush(0.1))
 
 
+class DiscardTest(_WriterCase):
+    # CORE>CONFIG-25: data folder gone at the shutdown - pending writes are dropped, the thread ends
+
+    def test_discard_drops_pending_and_ends_the_thread(self):
+        gate = _GatedWrite(hold_first=True)
+        w = self._writer(gate)
+        w.submit('data/a.bin', b'first')
+        self.assertTrue(gate.started.wait(WAIT))           # writer busy with a.bin
+        w.submit('data/b.bin', b'pending')
+        w.submit('data/a.bin', b'newer')
+        threading.Timer(0.2, gate.release.set).start()      # the running write ends on its own
+        self.assertEqual(sorted(w.discard(WAIT)), ['data/a.bin', 'data/b.bin'])
+        self.assertFalse(w._thread.is_alive())
+        self.assertEqual(gate.order, ['data/a.bin'])        # only the write that was running
+        self.assertEqual(self.read_bytes('data/a.bin'), b'first')
+        self.assertFalse(os.path.exists('data/b.bin'))
+        self.assertTrue(w.flush(WAIT))
+        with self.assertRaises(RuntimeError):
+            w.submit('data/c.bin', b'x')
+
+    def test_discard_without_thread(self):
+        w = self._writer()
+        self.assertEqual(w.discard(WAIT), [])
+
+
 class ProducerTest(_WriterCase):
     """ Autosave V2 S0: submit_producer(path, fn) - fn() makes the bytes in the writer thread. """
 

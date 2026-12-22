@@ -161,6 +161,7 @@ class Main_CFG:
         self._bg_gen = 0                        # number of the newest snapshot given to the writer
         self._writer = None                     # BackgroundFileWriter, created by the first request_save()
         self._writer_closed = False             # after close_saves() every save is synchronous
+        self._saves_discarded = False           # after discard_saves() nothing is written any more
         self._runtime = {}                      # name -> RuntimeFile (Autosave V2, cfg/runtime_store.py)
         self._move_backup = ''                  # backup dir of this start before data moved (backup_before_move)
         self._default_cfg_tab = {
@@ -682,6 +683,8 @@ class Main_CFG:
         """ Write a snapshot of _dump_snapshot() atomically. An older snapshot never replaces a
         newer one in the file (two threads saving at once). Returns True if written. """
         with self._save_lock:
+            if self._saves_discarded:
+                return False
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return False
@@ -743,6 +746,8 @@ class Main_CFG:
                 logger.error(f'Runtime data {store.name}: save not requested: {ex!r}', exc_info=True)
 
     def _save_runtime_now(self) -> bool:
+        if self._saves_discarded:
+            return False
         ok = True
         for store in list(self._runtime.values()):
             try:
@@ -791,6 +796,8 @@ class Main_CFG:
         """ write_fn of the writer thread. The writer keeps only the newest bytes, so they belong
         to the newest submitted snapshot (or an older one that is replaced right after). An older
         state never replaces a newer, synchronously saved one (_saved_gen). """
+        if self._saves_discarded:
+            return
         if path != CFG_data_path + CFG_MAIN_data_file:
             # runtime data file (Autosave V2): bytes made by the producer in this thread just before
             # (S0); an older state never replaces a newer synchronous save (G1, review R17)
@@ -810,6 +817,18 @@ class Main_CFG:
             self._saved_gen = gen
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
                     f'({round((time.monotonic() - t_start) * 1000)} ms)')
+
+    def discard_saves(self, timeout: float = 5.0) -> list:
+        """ At a shutdown without a usable data folder (gone or replaced since the start, CORE>CONFIG-25): drop the
+        pending saves, end the writer thread and write nothing any more, so no half new data folder appears.
+        A write running right now ends first (at most timeout). Returns the dropped paths. """
+        with self._bg_lock:
+            self._writer_closed = True
+            self._saves_discarded = True        # no _save_lock: a write hanging on a lost disk must not block here
+            writer = self._writer
+        dropped = writer.discard(timeout) if writer is not None else []
+        logger.warning(f'Main CFG: saves discarded, nothing written ({len(dropped)} pending)')
+        return dropped
 
     def flush_saves(self, timeout: float = 5.0) -> bool:
         """ Wait until requested saves are written. True if nothing is left. """

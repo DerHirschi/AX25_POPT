@@ -42,6 +42,38 @@ class BurstTest(TmpDataDirMixin, unittest.TestCase):
         self.cfg.close_saves(timeout=WAIT)
         super().tearDown()
 
+    def test_discard_saves_writes_nothing_any_more(self):
+        # CORE>CONFIG-25: after discard_saves() neither the writer nor a synchronous save writes the main config
+        path = CFG_data_path + CFG_MAIN_data_file
+        if os.path.exists(path):
+            os.remove(path)
+        self.cfg.discard_saves(timeout=WAIT)
+        self.assertTrue(self.cfg.request_save() in (True, False))
+        self.cfg.save_MAIN_CFG_to_file()
+        self.cfg.close_saves(timeout=WAIT)
+        self.assertFalse(os.path.exists(path))
+
+    def test_discard_saves_drops_a_pending_save(self):
+        path = CFG_data_path + CFG_MAIN_data_file
+        hold = threading.Event()
+        started = threading.Event()
+        real = popt_config.write_file_atomic
+
+        def slow(p, fn, **kw):
+            started.set()
+            hold.wait(WAIT)
+            return real(p, fn, **kw)
+
+        with patch.object(popt_config, 'write_file_atomic', slow):
+            self.cfg.request_save()                 # first: running (held)
+            self.assertTrue(started.wait(WAIT))
+            self.cfg.set_CFG_by_key('unit_cfg', dict(self.cfg.get_CFG_by_key('unit_cfg')))
+            self.cfg.request_save()                 # second: pending
+            threading.Timer(0.2, hold.set).start()
+            dropped = self.cfg.discard_saves(timeout=WAIT)
+        self.assertIn(path, dropped)
+        self.assertFalse(self.cfg._writer._thread.is_alive())
+
     def test_five_requests_in_a_row_write_at_most_twice(self):
         # the first write is held until all requests are in: the writer keeps only the newest state
         writes, started, release = [], threading.Event(), threading.Event()

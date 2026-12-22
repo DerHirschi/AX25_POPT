@@ -118,6 +118,23 @@ class BackgroundFileWriter:
             thread.join(timeout)
         return done
 
+    def discard(self, timeout: float = 5.0) -> list:
+        """ Drop everything pending (also failed writes) and end the thread without writing it. A write
+        running right now finishes first. New submits are refused afterwards. Returns the dropped paths. """
+        with self._lock:
+            dropped = list(self._pending)
+            self._pending.clear()
+            self._priority.clear()
+            self._failed.clear()
+            self._stop = True
+            if self._busy_path is None:
+                self._idle.set()
+        self._wake.set()
+        thread = self._thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join(timeout)
+        return dropped
+
     # ------------------------------------------------------------------
     # thread
     def _next(self):
