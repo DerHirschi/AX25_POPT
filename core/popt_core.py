@@ -360,6 +360,14 @@ class PoPTCore(object):
         """ PoPT.py: the ShutdownRequest the GUI or the headless loop waits on """
         self._stop_request = stop_request
 
+    @property
+    def can_restart(self) -> bool:
+        """ request_restart() can work now: a stop request is attached (PoPT.py) and PoPT is not ending yet.
+            For callers that answer before they ask (PRP admin: error answer instead of 'ok'). """
+        stop = getattr(self, '_stop_request', None)
+        return (stop is not None and not self.restart_by and not getattr(self, '_closing', False)
+                and not stop.is_set())
+
     def request_restart(self, by: str = '', call: str = '') -> bool:
         """ Normal end (data saved) and a new start of PoPT afterwards (core/restart.py; as a systemd service the
             service manager starts it again). by: who asks ('prp', 'gui', ...), call: the station, for the audit.
@@ -872,7 +880,8 @@ class PoPTCore(object):
 
     def get_db_state(self):
         """ L2: {'ok', 'backend', 'lost_since', 'reason', 'dropped'} of DEV-DB (any thread, no DB access), or
-            None with a DB layer without it. For status block / plan view / web """
+            None with a DB layer without it. No caller yet (only tests): the 'database lost' alarm runs through the
+            core tasker. Meant for a status display (status block, plan view, web) when one shows the DB state. """
         fnc = getattr(getattr(self, '_db', None), 'db_state', None)
         if not callable(fnc):
             return None

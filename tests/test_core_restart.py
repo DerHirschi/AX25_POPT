@@ -144,6 +144,20 @@ def _core():
 
 
 class TestRequestRestart(unittest.TestCase):
+    def test_can_restart(self):
+        core = _core()
+        self.assertFalse(core.can_restart)                  # no stop request attached
+        stop = ShutdownRequest(exit_fnc=lambda _c: None, tag='Test')
+        core.attach_stop_request(stop)
+        self.assertTrue(core.can_restart)
+        with self.assertLogs('PoPT', 'INFO'):
+            stop.request('SIGTERM')
+        self.assertFalse(core.can_restart)                  # PoPT already ends
+        core2 = _core()
+        core2.attach_stop_request(ShutdownRequest(exit_fnc=lambda _c: None, tag='Test'))
+        core2._closing = True
+        self.assertFalse(core2.can_restart)
+
     def test_without_stop_request_refused(self):
         core = _core()
         with self.assertLogs('PoPT', 'ERROR'):
