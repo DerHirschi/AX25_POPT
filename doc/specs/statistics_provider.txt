@@ -497,3 +497,44 @@ Der Bereich zeigt und zählt nur. Quittieren und Handeln (Hinweise, Sperren,
 Regeln) bleiben im Security Center (PRIO 72, DEV-Security); die Hinweise
 erscheinen hier nur als Zahl. Nie angezeigt: Geheimnisse, Klartext-IPs
 (Anbieter maskieren mit mask_host), Nachrichteninhalte, User-DB-Daten.
+
+9. Audit-Ausleitung ohne GUI (U8, core/statistics/audit_export.py)
+══════════════════════════════════════════════════════════════════════════
+
+Für einen Knoten ohne offenes GUI: Ereignisliste (Abschnitt 8) und
+gesäuberter Log-Ring (log_ring, Stufe WARNING und höher) als Zeilen.
+
+Zeile: 'YYYY-MM-DD HH:MM:SS S bereich: text'
+  S       A / W / I (Ereignis alarm / warn / info),
+          E / W (Log-Ring: ERROR und schlimmer / WARNING)
+  bereich Anbieter-ID; Log-Zeilen 'log/<Quelle>', bei Wiederholung '(xN)'
+  text    Ereignistext übersetzt und wie im Ring gesäubert (log_ring.scrub:
+          keine IP/Host, Passwörter, Tokens, E-Mails, Call:Passwort)
+
+recent_lines(hub, tr, n=20, hours=24, severities=('alarm','warn'), text='',
+             area_ids=None, with_log=True) -> [Zeile]
+  Für einen Sysop-CLI-Befehl (Befehl bei DEV-CLI): die letzten n Zeilen
+  (höchstens 200) der letzten Stunden, älteste zuerst, reines ASCII
+  (Umlaute ausgeschrieben), höchstens 79 Zeichen (länger: am Ende '~').
+  Filter wie in der Audit-Liste; Bereich 'logs' (LOG_AREA) wählt die
+  Log-Zeilen. Ein fehlerhafter Anbieter ergibt keine Zeilen, keinen Fehler.
+
+Datei data/logs/audit_export.log (UTF-8), rotierend:
+  Einstellung POPT_CFG-Schlüssel 'stat_audit_export' (dict, alles
+  optional; ohne Schlüssel aus):
+    enabled    False   an/aus
+    max_kb     1024    Größe, ab der rotiert wird (16 … 65536)
+    backups    3       Anzahl alter Dateien .1 … .n (1 … 9)
+    period_s   60      Schreibtakt (10 … 3600)
+    severities ['alarm','warn']  Ereignisse in der Datei ('info' auf Wunsch)
+    log        True    Log-Ring mitschreiben
+  Gelesen beim Start des Hubs (StatisticsHub mit Core); eine Änderung gilt
+  nach Neustart. Eigener Daemon-Thread 'AuditExport', hub.stop() beendet
+  ihn und schreibt die letzten Zeilen. Jede Zeile nur einmal (Schlüssel aus
+  Anbieter, Art, Zeit, Entität, Text-Schlüssel und Argumenten, 3 h
+  gemerkt). Ereignisse, die je Stunde zählen (Zeit genau auf der vollen
+  Stunde), werden erst nach Ablauf der Stunde geschrieben, damit die Zahl
+  endgültig ist. Alte Stunden vor dem Start werden nicht nachgeschrieben.
+  Schreibfehler (Platte voll, keine Rechte) werden gezählt (errors), nie
+  geworfen und nicht geloggt; sonst käme die Zeile über den Ring zurück.
+

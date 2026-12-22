@@ -25,7 +25,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
-from core.statistics import audit, csv_export
+from core.statistics import audit, audit_export, csv_export
 from core.statistics.periods import auto_resolution, period
 from core.statistics.provider import StatProvider
 from core.statistics.types import Query
@@ -67,6 +67,8 @@ class StatisticsHub:
         self._queued = {}                   # key of a queued job -> callbacks waiting for it
         self._thread = None
         self._running = False
+        # audit export without GUI (U8, core/statistics/audit_export.py): only with a core and if configured
+        self._export = audit_export.maybe_start(self, popt_core) if popt_core is not None else None
 
     # ================================================================ providers
     def register(self, provider_or_factory):
@@ -316,6 +318,8 @@ class StatisticsHub:
         with self._lock:
             self._running = False
             thread = self._thread
+        if self._export is not None:
+            self._export.stop(timeout=timeout)
         self._jobs.put(None)
         if thread is not None:
             thread.join(timeout=timeout)

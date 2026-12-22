@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistik: Ereignisliste und gesäuberter Log-Ring lassen sich ohne GUI ausleiten. Der Sysop kann sie
+  in eine rotierende Datei data/logs/audit_export.log schreiben lassen; die Größe ist einstellbar, ab Werk
+  ist die Datei aus. Für einen CLI-Befehl gibt es eine Abruffunktion für die letzten n Einträge mit Filter.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
