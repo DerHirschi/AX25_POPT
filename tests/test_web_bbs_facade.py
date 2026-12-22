@@ -21,11 +21,12 @@ class RefDB:
         self.con.execute('CREATE INDEX pms_in_typ_to ON pms_in_msg (typ, to_call, MSGID)')
         self.queries = []
 
-    def add_in(self, typ, to_call, from_call='MD9SND', subject=b'Hallo', msg=b'Text', flag='IN', new=1, to_bbs=''):
+    def add_in(self, typ, to_call, from_call='MD9SND', subject=b'Hallo', msg=b'Text', flag='IN', new=1, to_bbs='',
+               header=b'R:x'):
         cur = self.con.execute(
             'INSERT INTO pms_in_msg (BID, from_call, from_bbs, to_call, to_bbs, size, subject, header, msg, path,'
             ' time, rx_time, new, flag, typ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)',
-            ('B1', from_call, 'MD9BBS', to_call, to_bbs, len(msg), subject, b'R:x', msg, '', 't', 'rx', new, flag,
+            ('B1', from_call, 'MD9BBS', to_call, to_bbs, len(msg), subject, header, msg, '', 't', 'rx', new, flag,
              typ))
         return cur.lastrowid
 

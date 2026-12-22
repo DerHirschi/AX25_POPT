@@ -90,6 +90,33 @@ class TestFit(unittest.TestCase):
         self.assertTrue(rows, 'cut page not reported')
         self.assertGreater(rows[0][2], fit.TOLERANCE)
 
+    def test_tiles_squeezed_by_grid_weights_are_reported(self):
+        """ PLAN-WIZARD>GUI-3: tiles (frame + label + button) in grid rows with weight get squeezed, pack unmaps
+        their children - no single widget sticks out, the frames are just smaller than they ask for """
+        self.top.geometry('400x150')
+        grid = ttk.Frame(self.top)
+        grid.pack(fill='both', expand=True)
+        for row in range(6):
+            tile = ttk.Frame(grid, relief='ridge', borderwidth=2)
+            tile.grid(row=row, column=0, sticky='nsew')
+            grid.rowconfigure(row, weight=1)
+            ttk.Label(tile, text=f'tile {row}').pack()
+            ttk.Button(tile, text='go').pack()
+        self.top.update()
+        rows = fit.overflow(self.top)
+        self.assertTrue(rows, 'squeezed tiles not reported')
+        self.assertGreater(rows[0][2], 100)
+
+    def test_a_frame_with_a_text_field_may_be_smaller_than_it_asks(self):
+        """ the squeeze rule leaves frames alone that hold something that shrinks (Text asks for 24 lines) """
+        self.top.geometry('400x150')
+        frame = ttk.Frame(self.top)
+        frame.pack(fill='both', expand=True)
+        ttk.Label(frame, text='head').pack(side='top')
+        tk.Text(frame).pack(fill='both', expand=True)
+        self.top.update()
+        self.assertEqual(fit.overflow(self.top), [])
+
     def test_unmapped_window_is_reported_not_empty(self):
         """ DEV-Multicast 22.12.: a transient of the withdrawn root stays unmapped - [] would read as 'fits' """
         dialog = tk.Toplevel(self.root)

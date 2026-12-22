@@ -137,6 +137,14 @@ ENTRIES = [
     _port_int('parm_digi_TXD_factor', 'ax25.timer', ('Digi-Wartezeit (× TXD)', 'Digi wait (× TXD)'),
               ('Nach jedem Empfang wartet der Digipeater so viele TXD, bevor er wiederholt. 0 = sofort.',
                'After each reception the digipeater waits this many TXD before repeating. 0 = at once.'), '× TXD'),
+    _port_int('parm_T1_min', 'ax25.timer', ('T1 mindestens', 'T1 at least'),
+              ('Untergrenze der Wartezeit auf eine Bestätigung (T1), für jede Verbindung des Ports. PoPT rechnet T1 '
+               'aus Baudrate, Paketlänge und Digis; ist das kürzer, gilt dieser Wert. Ab Werk 3000 ms (Anfangswert in '
+               'AX.25 2.2). Zu klein: PoPT fragt nach, bevor die Gegenstelle nach ihrem T2 bestätigt. 500 bis 30000.',
+               'Lower limit of the wait for an acknowledgement (T1), for every link of the port. PoPT computes T1 '
+               'from baud rate, packet length and digis; if that is shorter, this value counts. Factory 3000 ms (the '
+               'initial value of AX.25 2.2). Too small: PoPT polls before the peer acknowledges after its T2. '
+               '500 to 30000.'), 'ms'),
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
                ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),

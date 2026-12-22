@@ -138,12 +138,22 @@ class LinkManager:
             node.changed = time.time()
 
     # ---- AXIP ---------------------------------------------------------------
+    def _mh_list(self):
+        """The MH list of the core: get_mh() method, else the get_MH property."""
+        popt = self.e.popt
+        get_mh = getattr(popt, 'get_mh', None)
+        if callable(get_mh):
+            return get_mh()
+        mh = getattr(popt, 'get_MH', None)
+        # PoPTCore.get_MH is a property; GUI roots and old fakes offer a method
+        return mh() if callable(mh) and not hasattr(mh, 'mh_get_data_fm_call') else mh
+
     def resolve_axip(self, peer) -> tuple:
         if peer.axip[0]:
             return peer.axip
         call = peer.digis[0] if peer.digis else peer.call
         try:
-            mh = self.e.popt.get_MH()
+            mh = self._mh_list()
             entry = mh.mh_get_data_fm_call(call, peer.port_id) if mh else None
             if entry is not None and entry.axip_add and entry.axip_add[0]:
                 return tuple(entry.axip_add)

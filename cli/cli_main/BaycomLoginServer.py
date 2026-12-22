@@ -1,33 +1,79 @@
 import threading
+import time
 from collections import OrderedDict
 
 from cfg.logger_config import logger
 from cli.cli_main.login_pw import baycom_challenge, baycom_check, format_baycom_challenge
 from cli.cli_modulBase import CliModulBase
-from core.security import report_conn
+from core.security import get_security, report_conn
 from core.security.rules import SYS_FAIL_SERIES
 
-# Failed SYS answers in a row per remote call, over all connections (a reconnect must not reset the
-# series); only a successful login resets it. Bounded LRU.
+# Per remote base call (an SSID starts no new count), over all connections (a reconnect must not reset
+# anything); only a successful login resets it. Bounded LRU. Value: [series, checked, wait_until]
+#   series      answers without match in a row (the > SYS_FAIL_SERIES log line, user decision 2026-12-19)
+#   checked     of them really compared with the password: they raise the brake
+#   wait_until  monotonic time before which no answer is compared at all (review HAERTE R40 MUSS-1)
 _FAIL_SERIES = OrderedDict()
 _FAIL_SERIES_LOCK = threading.Lock()
 _FAIL_SERIES_MAX_CALLS = 1000
 # Challenges without success per connection; then SYS is refused until the next connect (TNN l7utils.c)
 MAX_SYS_FAILS_PER_CONN = 5
+# Brake (HAERTE R40 MUSS-1): from the SYS_BRAKE_FREE-th compared miss of a call on, the next answers are not
+# compared for SYS_BRAKE_BASE_S, doubling per further compared miss, at most SYS_BRAKE_MAX_S. Silent: the
+# station still gets its challenge and sees no difference (fake answers stay possible, nothing is shown or
+# reported). Always on: it does not depend on the security system (B-0318).
+SYS_BRAKE_FREE = 5
+SYS_BRAKE_BASE_S = 30.0
+SYS_BRAKE_MAX_S = 3600.0
+TEXT_INPUT_MAX = 256        # answer buffer without a line end (only the first 80 characters count)
+_clock = time.monotonic
 
 
-def _series_fail(call: str) -> int:
+def _base_call(call) -> str:
+    return str(call or '').split('-')[0].strip().upper()
+
+
+def _braked(call: str) -> bool:
+    """ The answers of this call are not compared now """
     with _FAIL_SERIES_LOCK:
-        count = _FAIL_SERIES.pop(call, 0) + 1
-        _FAIL_SERIES[call] = count
+        ent = _FAIL_SERIES.get(_base_call(call))
+        return bool(ent) and _clock() < ent[2]
+
+
+def _series_fail(call: str, checked: bool) -> int:
+    """ one more answer without match; checked: it was compared (raises the brake). Returns the series. """
+    key = _base_call(call)
+    with _FAIL_SERIES_LOCK:
+        ent = _FAIL_SERIES.pop(key, None) or [0, 0, 0.0]
+        ent[0] += 1
+        if checked:
+            ent[1] += 1
+            if ent[1] >= SYS_BRAKE_FREE:
+                # exponent capped: 2 ** ~1030 does not fit a float (OverflowError, SECURITY>CLI-11 NIT)
+                step = min(ent[1] - SYS_BRAKE_FREE, 16)
+                ent[2] = _clock() + min(SYS_BRAKE_MAX_S, SYS_BRAKE_BASE_S * 2 ** step)
+        _FAIL_SERIES[key] = ent
         while len(_FAIL_SERIES) > _FAIL_SERIES_MAX_CALLS:
             _FAIL_SERIES.popitem(last=False)
-        return count
+        return ent[0]
 
 
 def _series_reset(call: str):
     with _FAIL_SERIES_LOCK:
-        _FAIL_SERIES.pop(call, None)
+        _FAIL_SERIES.pop(_base_call(call), None)
+
+
+def telnet_ip(conn) -> str:
+    """ IP of a Telnet user (the session with this call, only if exactly one), '' otherwise """
+    port = getattr(conn, 'own_port', None)
+    if getattr(port, 'port_kind', '') != 'TELNET':
+        return ''
+    call = str(getattr(conn, 'to_call_str', '') or '')
+    try:
+        ips = {str(sess.get('ip') or '') for sess in port.get_telnet_sessions() if sess.get('call') == call}
+    except Exception:
+        return ''
+    return ips.pop() if len(ips) == 1 else ''
 
 
 class BaycomLoginServer(CliModulBase):
@@ -51,7 +97,8 @@ class BaycomLoginServer(CliModulBase):
     # CLI CMD API
     def cmd_baycomSrv_login(self):
         """Sendet eine Challenge an den Client, z.B. 'Enter password chars> 2 5 1 4 3'"""
-        if not self._password or self._fails >= MAX_SYS_FAILS_PER_CONN:
+        if not self._password or self._fails >= MAX_SYS_FAILS_PER_CONN or self._call_unproven():
+            # a Telnet guest only claims its call: no SYS for it (HAERTE R40 MUSS-1)
             return "\r # Error: Login not allowed!\r\r"
         self._text_input = ''
 
@@ -66,6 +113,29 @@ class BaycomLoginServer(CliModulBase):
         self._cliMain.change_cli_state(self._own_state_id)
         return f"Enter password chars> {challenge}\r"
 
+    def _call_unproven(self) -> bool:
+        """ cliMain.call_unproven (fail closed: an error counts as unproven) """
+        check = getattr(self._cliMain, 'call_unproven', None)
+        if not callable(check):
+            return False
+        try:
+            return check() is not False
+        except Exception:
+            return True
+
+    def _report(self, kind: str, **detail):
+        """ like core.security.report_conn, with the IP of a Telnet user (conn_ip has none for Telnet) """
+        ip = telnet_ip(self._connection)
+        if not ip:
+            report_conn(self._connection, 'sys_login', kind, **detail)
+            return
+        try:
+            port_id = int(getattr(self._connection, 'port_id', -1))
+        except (TypeError, ValueError):
+            port_id = -1
+        get_security().report('sys_login', ip, kind, port_id=port_id, call=str(self._to_call_str or ''),
+                              **detail)
+
     def cmd_baycomSrv_logout(self):
         if not self._is_auth:
             return ''
@@ -79,22 +149,25 @@ class BaycomLoginServer(CliModulBase):
         """Prüft die Antwort des Clients"""
         self._attempt_count += 1
         old_auth_state = bool(self._is_auth)
-        # Only the first 80 characters of the answer count (TNN l7utils.c, OpenBCM)
-        self._is_auth  = bool(self._is_auth or baycom_check(self._password, self._positions, self._text_input))
+        # Only the first 80 characters of the answer count (TNN l7utils.c, OpenBCM). While the call is braked
+        # the answer is not compared at all (silent, MUSS-1): the right one does not get in either.
+        braked = not self._is_auth and _braked(self._to_call_str)
+        if not braked:
+            self._is_auth = bool(self._is_auth or baycom_check(self._password, self._positions, self._text_input))
         self._positions = None                  # one answer per challenge
         if not self._is_auth:
             self._fails += 1
         # ==== Logging
         if not old_auth_state and self._is_auth:
             logger.info(f"Auth[{self._my_call_str}]: {self._to_call_str} has granted SYS Privileges on this Station.")
-            report_conn(self._connection, 'sys_login', 'login_ok')
+            self._report('login_ok')
             _series_reset(self._to_call_str)
         elif not old_auth_state and not self._is_auth:
             # Deliberately silent (user decision 2026-12-19): with the Baycom procedure sysops send fake
             # answers to hide the real login string. Like TNN, PoPT accepts them without notice: no
             # warning, no error text, no security report (login_fail / fail2ban). Do not "fix" this.
             # Never log the answer itself.
-            series = _series_fail(self._to_call_str)
+            series = _series_fail(self._to_call_str, checked=not braked)
             logger.debug(f"Auth[{self._my_call_str}]: {self._to_call_str} SYS answer without match "
                          f"(attempt {self._attempt_count}, {series} in a row)")
             if series == SYS_FAIL_SERIES + 1:
@@ -102,7 +175,7 @@ class BaycomLoginServer(CliModulBase):
                 # never the answers. The station sees no difference.
                 logger.warning(f"Auth[{self._my_call_str}]: {self._to_call_str} more than {SYS_FAIL_SERIES} "
                                f"failed SYS answers in a row")
-                report_conn(self._connection, 'sys_login', 'login_fail_series', count=series)
+                self._report('login_fail_series', count=series)
 
         self._text_input = ''
 
@@ -116,6 +189,8 @@ class BaycomLoginServer(CliModulBase):
         raw_text: str = self._raw_input.decode(self._get_encoding()[0], 'ignore')
         self._text_input += raw_text
         if not raw_text.endswith('\r') and not raw_text.endswith('\n'):
+            # no line end yet: keep the beginning only (the first 80 characters count), never grow without end
+            self._text_input = self._text_input[:TEXT_INPUT_MAX]
             return ''
 
         self._text_input = self._text_input.replace('\n', '\r')

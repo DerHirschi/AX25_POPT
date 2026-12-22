@@ -118,11 +118,9 @@ class StatSetTab:
         # Upper Frame
         u_frame = ttk.Frame(upper_frame)
         l_frame = ttk.Frame(upper_frame)
-        ws_frame = ttk.Frame(upper_frame)
         # pady 4 (was 10): the text variants tab needs the height with 10 % wider fonts (user 22.12.)
         u_frame.pack(padx=5, pady=(6, 2), fill='x')
         l_frame.pack(padx=5, pady=(2, 4), fill='x')
-        ws_frame.pack(padx=5, pady=(0, 4), fill='x')
         # u_frame
         call_f = ttk.Frame(u_frame)
         cli_f  = ttk.Frame(u_frame)
@@ -153,7 +151,8 @@ class StatSetTab:
         cli = ttk.OptionMenu(cli_f, self._cli_select_var, *opt, command=self.chk_CLI)
         cli.pack(side='left')
         # station type CONV (PRIO 55, DEV-Converse): short hint, the long text as tooltip
-        self._conv_hint = ttk.Label(cli_f, text='')
+        # wraps: in FR/IT/ES/PT the row was up to 92 px too wide with DejaVu +10 % (all-language fit test, R40)
+        self._conv_hint = ttk.Label(cli_f, text='', wraplength=230, justify='left')
         self._conv_hint.pack(side='left', padx=(8, 0))
         Tooltip(self._conv_hint, lambda: self._getTabStr('stat_conv_tip'))
         self._show_conv_hint()
@@ -190,14 +189,6 @@ class StatSetTab:
         self._prompt.pack(side='left')
         # the variables behind ⓘ: as a label the row was 37 px too wide at 1280x720 with DejaVu Sans (user 22.12.)
         info_icon(prompt_f, cli_prompt.VARIABLES).pack(side='left', padx=5)
-        #################
-        # WinSTOP name exchange ('?' in its station ID, //SI)
-        ttk.Label(ws_frame, text=self._getTabStr('stx_ws')).pack(side='left', padx=(10, 5))
-        for key, text in (('qth', '//QTH'), ('loc', '//LOC'),
-                          ('si_ask', self._getTabStr('stx_ws_si_ask')),
-                          ('si_answer', self._getTabStr('stx_ws_si_answer')),
-                          ('all_sysop', self._getTabStr('stx_ws_all'))):
-            ttk.Checkbutton(ws_frame, text=text, variable=self._ws_vars[key]).pack(side='left', padx=8)
 
         # ========================================================================================
         # ========================================================================================
@@ -481,6 +472,8 @@ class StatSetTab:
         self._textTab.add(self.text_variant_tab, text=self._getTabStr('stx_tab'))
         self._textTab.add(tab_pipe,         text='Pipe')
         self._textTab.add(tab_colors,       text=self._getTabStr('qso_win_color'))
+        self._textTab.add(self._winstop_tab(), text='WinSTOP')
+        self._pipe_tab = tab_pipe   # selected by the widget: index 5 has not been 'Pipe' since more text tabs came
 
         self._c_text_ent.bind(          "<KeyRelease>", lambda e:self._chk_umbruch(self._c_text_ent, self._c_text_count_var))
         self._info_text_ent.bind(       "<KeyRelease>", lambda e:self._chk_umbruch(self._info_text_ent, self._i_text_count_var))
@@ -489,7 +482,7 @@ class StatSetTab:
         self._bye_text_ent.bind(        "<KeyRelease>", lambda e:self._chk_umbruch(self._bye_text_ent, self._b_text_count_var))
         self._update_backend_fields()
         if pipe_cfg:
-            self._textTab.select(5)
+            self._textTab.select(self._pipe_tab)
 
         self._init_r_click_menu()
 
@@ -666,6 +659,20 @@ class StatSetTab:
             is_conv = self._cli_select_var.get() == CLI_TYP_CONVERSE
             hint.configure(text=self._getTabStr('stat_conv_hint') if is_conv else '')
 
+    def _winstop_tab(self):
+        """ WinSTOP name exchange ('?' in its station ID, //SI), a tab of its own: as a row above the text tabs
+        it cost the C text tab its height with 10 % wider fonts (fit test, R40) """
+        tab = ttk.Frame(self._textTab)
+        frame = ttk.Frame(tab)
+        frame.pack(padx=50, pady=10, anchor='w')
+        ttk.Label(frame, text=self._getTabStr('stx_ws')).pack(anchor='w', pady=(0, 5))
+        for key, text in (('qth', '//QTH'), ('loc', '//LOC'),
+                          ('si_ask', self._getTabStr('stx_ws_si_ask')),
+                          ('si_answer', self._getTabStr('stx_ws_si_answer')),
+                          ('all_sysop', self._getTabStr('stx_ws_all'))):
+            ttk.Checkbutton(frame, text=text, variable=self._ws_vars[key]).pack(anchor='w', padx=10, pady=2)
+        return tab
+
     def chk_CLI(self, event=None):
         self._show_conv_hint()
         if self._cli_select_var.get() != CLI_TYP_PIPE:
@@ -692,7 +699,7 @@ class StatSetTab:
             #self._rx_filename.configure(state='normal')
 
             # self.loop_timer_var.set(str(pipe.parm_tx_file_check_timer))
-            self._textTab.select(5)
+            self._textTab.select(self._pipe_tab)
 
     def _update_backend_fields(self):
         backend = self._backend_var.get()

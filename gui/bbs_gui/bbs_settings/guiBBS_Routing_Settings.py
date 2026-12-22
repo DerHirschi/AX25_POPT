@@ -21,6 +21,8 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from gui.bbs_gui.bbs_settings import routing_model as rm
 from gui.bbs_gui.bbs_settings.bbs_settings_save import ROUTE_COLS, ROUTE_LAYOUT, error_line
+# one Tk style for the switches of both tabs: the same wrap value (the last tab built would set it)
+from gui.bbs_gui.bbs_settings.guiBBS_Partner_Settings import HINT_WRAP as WRAP, WRAP_STYLE
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
@@ -29,8 +31,6 @@ TEXT_HEIGHT = 3
 TEXT_WIDTH = 16
 HINT_WRAP = 150
 ROW_WRAP = 110
-WRAP_STYLE = 'BBSWrap.TCheckbutton'         # as in the partner tab: long switch texts wrap
-WRAP = 330
 
 
 class BBSRoutingSettings(SettingsTab):
@@ -122,13 +122,19 @@ class BBSRoutingSettings(SettingsTab):
             ttk.Label(frame, text=self._get(col_key), font=('TkDefaultFont', 9, 'bold')) \
                 .grid(row=r, column=n + 1, sticky='w', pady=(4, 0))
         r += 1
+        # the hint ('empty = all' / 'empty = nothing blocked') depends on the column only: once under its head,
+        # not under every list (R40 fit: the PN group was up to 31 px too high at 1280x720, RU/UA)
+        for n, field in enumerate(rows[0][1:]):
+            ttk.Label(frame, text=self._get(rm.LIST_HINT[field]), foreground='gray40', wraplength=HINT_WRAP,
+                      justify='left').grid(row=r, column=n + 1, sticky='nw')
+        r += 1
         for row_key, *fields in rows:
             label = ttk.Label(frame, text=self._label(row_key), wraplength=ROW_WRAP, justify='left')
             label.grid(row=r, column=0, sticky='nw', padx=(0, 6), pady=(2, 0))
             self._tip(label, row_key.replace('bbs_route_row_', 'bbs_tip_route_'))
             for n, field in enumerate(fields):
                 self._build_list_field(frame, r, n + 1, field)
-            r += 2
+            r += 1
 
     def _build_list_field(self, frame, row, col, field):
         box = ttk.Frame(frame)
@@ -143,8 +149,6 @@ class BBSRoutingSettings(SettingsTab):
         text.bind('<<Paste>>', lambda _e: self.after_idle(self._changed))
         text.bind('<<Cut>>', lambda _e: self.after_idle(self._changed))
         self._texts[field], self._widgets[field] = text, text
-        ttk.Label(frame, text=self._get(rm.LIST_HINT[field]), foreground='gray40', wraplength=HINT_WRAP) \
-            .grid(row=row + 1, column=col, sticky='nw')
 
     # ------------------------------------------------------------------ list
     def _fill_list(self):

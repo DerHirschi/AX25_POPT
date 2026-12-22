@@ -82,6 +82,37 @@ def port_mismatch(port_cfg: dict, inst) -> Optional[str]:
     return None
 
 
+def _conf_path(inst) -> Optional[str]:
+    args = list(getattr(inst.spec, 'argv', None) or [])
+    for i, arg in enumerate(args[:-1]):
+        if arg == '-c':
+            return str(args[i + 1])
+    return None
+
+
+def channel_mismatch(port_cfg: dict, inst) -> Optional[str]:
+    """ R41-4: text if the port's KISS channel is no radio channel of the instance's direwolf.conf.
+        Dire Wolf takes KISS parameters for such a channel without a word, frames for it never go out. """
+    try:
+        channel = int(port_cfg.get('parm_kiss_channel', 0) or 0)
+    except (TypeError, ValueError):
+        return None
+    path = _conf_path(inst)
+    if not path:
+        return None
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            text = f.read(256 * 1024)
+    except OSError:
+        return None             # no conf to read (yet): the start of the instance reports that
+    from core.ext_process.direwolf_conf import conf_channels
+    channels = conf_channels(text)
+    if channel in channels:
+        return None
+    return (f"KISS channel {channel} is no radio channel of instance '{inst.name}' "
+            f"(its direwolf.conf has {', '.join(str(c) for c in sorted(channels))})")
+
+
 def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float] = None) -> bool:
     """ Start (if needed) and wait for the instance of a KISSTCP port. True = port may connect. """
     name = port_cfg.get('parm_ext_instance', '') if isinstance(port_cfg, dict) else ''
@@ -99,6 +130,9 @@ def ensure_ready(manager, port_id: int, port_cfg: dict, timeout: Optional[float]
         # AX25>DIREWOLF-1 c: a warning is enough, ports only on DEBUG
         logger.warning(f"Port {port_id}: TCP port differs from the KISS port of instance '{name}'")
         logger.debug(f"Port {port_id}: {warn}")
+    warn = channel_mismatch(port_cfg, inst)
+    if warn:
+        logger.warning(f"Port {port_id}: {warn} - the port sends nothing on it")
     with _port_init(name):
         if inst.state == STATE_STOPPING:
             inst.stop()

@@ -180,6 +180,14 @@ class TestLabels(unittest.TestCase):
         switches = {sw for _g, sw, _r, more in bss.ROUTE_LAYOUT for sw in (sw,) + tuple(more)}
         self.assertEqual(switches, set(rm.BOOL_FIELDS))
 
+    def test_list_hint_depends_on_the_column_only(self):
+        """ the tab shows the hint once under the column head (R40 fit), so every row of a column has the same """
+        from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
+        from gui.bbs_gui.bbs_settings import routing_model as rm
+        for _group, _sw, rows, _more in bss.ROUTE_LAYOUT:
+            for n in range(len(bss.ROUTE_COLS)):
+                self.assertEqual(len({rm.LIST_HINT[r[n + 1]] for r in rows}), 1, (rows, n))
+
     def test_texts_de_en(self):
         from gui.bbs_gui.bbs_settings import bbs_settings_save as bss
         from gui.bbs_gui.bbs_settings import routing_model as rm

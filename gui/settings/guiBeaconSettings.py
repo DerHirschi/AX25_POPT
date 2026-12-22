@@ -437,7 +437,8 @@ class BeaconSettings(ttk.Frame):
                   relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
                   highlightthickness=0,
                   )
-        del_btn.place(x=self.win_width - 141, y=self.win_height - 530)
+        # right-aligned: a wider text or font must not push it past the page (fit test, all languages, R40)
+        del_btn.place(relx=1.0, x=-20, y=self.win_height - 530, anchor='ne')
         if self.is_remote:
             new_btn.configure(state='disabled')
             del_btn.configure(state='disabled')

@@ -61,7 +61,7 @@ def _mask_ips(text: str) -> str:
 
 
 class SysFacade:
-    """ popt_core: the running core (getters get_all_ports, get_all_connections, get_MH, get_security,
+    """ popt_core: the running core (getters get_all_ports, get_all_connections, get_mh, get_security,
     get_stat_timer); accounts: web.auth.UserDBAccounts (list_accounts); log_path: callable -> path of the main
     log file. Everything injectable for tests. """
 
@@ -93,7 +93,7 @@ class SysFacade:
     # ------------------------------------------------------------------ sections
     def _ports(self):
         ports = self._get('get_all_ports') or {}
-        mh = self._get('get_MH')
+        mh = self._get('get_mh')        # method (CORE>WEB-3); the old name is a property on PoPTCore
         counters = mh.get_port_byte_counters() if mh is not None else {}
         rows = []
         for port_id in sorted(ports, key=lambda p: _num(p)):
@@ -141,7 +141,7 @@ class SysFacade:
         return {'items': rows[:LIST_MAX]}
 
     def _mh(self):
-        mh = self._get('get_MH')
+        mh = self._get('get_mh')        # method (CORE>WEB-3); the old name is a property on PoPTCore
         ports = self._get('get_all_ports') or {}
         rows = []
         for port_id in ports:

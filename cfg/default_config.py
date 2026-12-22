@@ -99,6 +99,7 @@ def getNew_port_cfg():
         # parm_T1 = 1800        # T1 (Response Delay Timer) activated if data come in to prev resp to early
         parm_T2 = 2888 ,        # T2 sek (Response Delay Timer) Default: 2888 / parm_baud
         parm_T2_auto = True,
+        parm_T1_min = 3000,          # R41: lower limit of T1 in ms, every port type (AX.25 2.2 initial T1 3 s)
         parm_T2_learn = False,       # PRIO 50 F2: learn a shorter T2 from early repeats of the peer (per link)
         parm_rx_wait_bypass = 'off', # PRIO 50: answers before the wait after RX ends: off / poll / ack
         parm_ui_gateway = False,     # PRIO 9 L3 (2): UI via ROUTING-ALIAS-n sent again on port n (TNN gateway_ui)
@@ -166,6 +167,7 @@ def getNew_BBS_cfg():
         home_bbs        = [],           # Used by GUI (newMSG)
         bin_mode        = True,         # Binary Mails (compressed)
         enable_fwd      = True,         # False = PMS-Mode (No Forwarding)
+        fwd_paused      = False,        # quick switch FWD active (no new outgoing forward), not the PMS mode (R41)
         single_auto_conn= True,         # TODO: delete .. We have port_conn_limit Only one outgoing connection at a time
         auto_conn       = False,        # Allow Outgoing Connects
         # Path/Routing
@@ -315,7 +317,7 @@ def getNew_MH_cfg():
         'dx_alarm_perma_hist': {},
         'parm_new_call_alarm': False,
         'parm_distance_alarm': 50,
-        'parm_lastseen_alarm': 1,
+        'parm_lastseen_alarm': 30,          # 'back again' after 30 days (R41 S3, user question 9; was 1)
         'parm_alarm_ports': [],
         # retention (ax25MHList.MH_LIMITS): entries (call per port) over all ports, routes and
         # destinations per entry
@@ -324,6 +326,16 @@ def getNew_MH_cfg():
         'parm_mh_max_to_calls': 50,
         'parm_alarm_auto_reset_min': 10,    # 0 = until reset by hand (ax25MHList)
         'parm_distance_direct_only': True,  # distance alarm only for stations heard directly
+        # station alarm (R41 S3, doc/specs/station_alarm.txt; ranges = ax25MHList.ALARM_INT_RANGE = cfg/schema/mh.py)
+        'parm_rare_alarm': True,            # a station heard on few of the last days
+        'parm_rare_days': 2,                # ... on at most this many days (0..30)
+        'parm_rare_window': 30,             # ... of the last days with PoPT running (7..62)
+        'parm_unknown_alarm': False,        # a station not in the user DB
+        'alarm_white': [],                  # call patterns (core/call_pattern): always alarm
+        'alarm_black': [],                  # call patterns: never alarm
+        'parm_alarm_per_call_h': 6,         # the same station at most once in this many hours (0..168)
+        'parm_alarm_flood_h': 20,           # at most this many alarms per hour (1..1000)
+        'alarm_v2': False,                  # one-time takeover done (ax25MHList; runtime marker, not a setting)
         # '_short_MH': deque([], maxlen=40),
     }
 
@@ -412,6 +424,10 @@ def getNew_APRS_ais_cfg():
         'be_auto_tracer_duration': 60,
         'be_tracer_active': False,
         'be_auto_tracer_active': False,
+        # tracer statistics (T1, coordinator decision T2 22.12.): beacon runs, days, ways
+        'be_tracer_runs_max': 200,
+        'be_tracer_keep_days': 30,
+        'be_tracer_ways_max': 500,
         # Beacon
         'aprs_beacons'      : {},
         # Runtime data (node table ...) is in data/aprs_runtime.popt (Autosave V2 S2):
@@ -440,6 +456,8 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_port_paths': {},
         # APRS 1.1 reply-acks (Q4) only to stations that use them themselves; on (user decision 2026-12-21)
         'aprs_msg_reply_ack': True,
+        # APRS message window (PRIO 32 M5): sash ratios and map open/closed, saved on closing
+        'aprs_msgwin_layout': {},
         # telemetry (PRIO 37, user decision Q1/Q2): received reports in memory only, per station / stations
         'aprs_telem_max_reports': 500,
         'aprs_telem_max_stations': 300,
@@ -455,6 +473,7 @@ def getNew_aprs_runtime():
         'aprs_IGate_tab':           {},     # call -> IGate status frames
         'be_tracer_traced_packets': {},
         'be_tracer_alarm_hist':     {},
+        'be_tracer_model':          {},     # tracer runs, echoes, way statistics (T1)
         'aprs_msg_pool':            {'message': [], 'bulletin': []},
         'aprs_msg_ack_c':           0,
         'aprs_retention':           {'last_run': None, 'pauses': []},   # running time for the retention
@@ -569,6 +588,13 @@ def getNew_maniGUI_parm():
         gui_parm_stat_bar_top_pad       = 0,
         gui_parm_stat_bar_bottom_size   = 9,
         gui_parm_stat_bar_bottom_pad    = 0,
+        #################
+        # Main window (DEV-GUI, GUI>CONFIG-20): font of the text windows ('' = the first Unicode monospace font
+        # found), extended upper status bar with protocol details (setting, GUI>CONFIG-23), the details open
+        # (window state, saved on close)
+        gui_parm_text_font          = '',
+        gui_parm_ax25_details       = True,
+        gui_parm_ax25_details_open  = False,
     )
 
 

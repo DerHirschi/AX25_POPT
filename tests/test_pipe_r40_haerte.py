@@ -92,7 +92,7 @@ class _SrvBase(unittest.TestCase):
     def server(self, host='127.0.0.1', sec=None):
         self.sec = sec or _Sec()
         be = TcpServerBackend(host, 0, port_id=1, security=self.sec, clock=self.clock)
-        with mock.patch('ax25.ax25_util.ax25UI_Pipe.warn_pipe_server_not_loopback'):
+        with mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback'):
             be.open()
         self.addCleanup(be.close)
         return be

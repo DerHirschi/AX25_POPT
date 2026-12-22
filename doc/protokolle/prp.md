@@ -357,6 +357,15 @@ Code: `prp/prp_tx_buffer.py`.
 
 - The normal end is the end of the AX.25 / NET/ROM connection; PRP has no teardown of its own. `conn_cleanup`
   calls `PRPremote.close()` (ends the log stream subscription).
+- **Disconnect wish** (`conn_disco` on AX.25, R41): `PRPremote.end_streams()` ends the subscriptions served on
+  the link (remote monitor, log stream) at once and drops the stream queue (section 3.4 item 4, also large admin
+  answers in parts); a started stream frame is ended by ABORT. Priority queue and normal CLI output (user text)
+  are still sent; DISC anyway after `DISCO_FLUSH_S` = 300 s without progress (`ax25Connection.py`; progress =
+  fewer bytes left than ever since the wish, so a long text on a slow link is not cut, a source that keeps
+  refilling is). Before, a running
+  remote monitor could keep the stream queue filled and hold the DISC back for as long as it ran. A failure
+  while ending the streams is logged and never stops the disconnect. NET/ROM L4 (`l4_session.py`): open, see
+  the fix of DEV-NetRom.
 - `OPT 22 CMD` (disconnect): the server switches monitor and log stream off, aborts running admin answers,
   empties the PRP send buffer and disconnects the connection (`prp_control_handler.py`).
 - Logout (25) ends only the login, not the connection (and the services that need it, section 3.3).
@@ -507,7 +516,13 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
   and connection.
 - Before the login (the peer has not proved the admin password to us) one connection may unpack at most 256 KiB
   in at most 10 s of decoding per 60 s. Over the budget the frame is dropped. Our own login at the peer does not
-  count. After the login only the frame and batch limits apply.
+  count. After the login only the frame and batch limits apply. All connections together may unpack at most 1 MiB
+  in at most 20 s per 60 s before the login, so many connections cannot add up their budgets.
+- Remote monitor frames (OPT 0–19) are taken only while our own subscription runs (the peer has ACKed our
+  `gui_rem_mon` request); other monitor frames are dropped. The PRP monitor decoder unpacks at most 256 KiB in
+  at most 10 s per 60 s and decoder; above that it shows the frame as not unpacked.
+- A handshake answer (OPT 20, F1 = 0) without our own handshake request is ignored; it never starts the
+  automatic login.
 - The drop is logged at most once per minute and connection. Before the login a frame the sender provably forged
   (announced length above 64 KiB, no length head, input ending before the announced length; no PoPT sends one) is
   reported to the security system as `protocol_probe` (probe `prp_lzhuf`); with an IP (direct AXIP) the rule

@@ -69,7 +69,7 @@ def test_stale_prp_after_fast_reconnect(setup):
     a2.prp._uid = old.uid
     a2.cli.get_own_stat_identy = s.a.cli.get_own_stat_identy
     b2.cli.get_own_stat_identy = s.b.cli.get_own_stat_identy
-    a2.cli.stat_identifier = None
+    a2.cli.stat_identifier = s.a.cli.stat_identifier
     a2.ch_index = 1
     ph = SimpleNamespace(connection_manager=SimpleNamespace(get_all_connections=lambda with_null=True: {1: a2}))
     s.gui_root.get_PH_mainGUI = lambda: ph
@@ -197,7 +197,7 @@ def test_config_editor_labels_locks_and_review(setup):
         s.root.update()
         texts = [w.cget('text') for w in cfg._form.winfo_children() if isinstance(w, ttk.Label)]
         assert 'Alarm ab Entfernung' in texts and 'parm_distance_alarm' in texts and 'km' in texts
-        assert 'MH-Liste und DX-Alarm' in texts                     # group heading
+        assert 'MH-Liste und Stations-Alarm' in texts                     # group heading
         assert tab_editor.tr('prpa_ed_expert') in texts             # unknown key below
         assert any(t.endswith('MH: höchstens Einträge') and t.startswith('🔒') for t in texts)
         # unknown key: below the expert heading, locked in an allowlist area (mh_cfg)
@@ -215,7 +215,7 @@ def test_config_editor_labels_locks_and_review(setup):
         assert str(cfg._row_labels['mh_cfg.parm_distance_alarm'].cget('style')) == 'PRPAir.TLabel'
         cfg._form_vars['mh_cfg.parm_alarm_ports'].set('0, 2')
         assert cfg._changes['mh_cfg.parm_alarm_ports'] == [0, 2]       # typed like the original
-        assert cfg._item_text('mh_cfg', True) == 'MH-Liste und DX-Alarm (mh_cfg)  *'
+        assert cfg._item_text('mh_cfg', True) == 'MH-Liste und Stations-Alarm (mh_cfg)  *'
         assert cfg._item_text('no_such_cfg') == 'no_such_cfg'
         # review first: the real window, cancel sends nothing
         with mock.patch.object(cfg, '_do_send') as do_send:

@@ -145,6 +145,20 @@ class PRPProtocolHandler:
                           f"{self._prp_root.uid}: {ex!r}")
             return False
 
+    def _mon_subscribed(self) -> bool:
+        """ Remote monitor frames (OPT 0-19) only while our own subscription runs: remote 'gui_rem_mon' is
+            set only when the peer ACKs our request (SECURITY>PRP-38 SOLL-2). Error -> no. """
+        try:
+            if self._state_manager.get_remote('gui_rem_mon') is True:
+                return True
+        except Exception as ex:     # fail-closed: unknown subscription = none
+            log_throttled(logger, logging.WARNING, ('prp_mon_sub_state', str(self._prp_root.uid)),
+                          f"PRP: monitor subscription unreadable, frame dropped - UID: {self._prp_root.uid}: {ex!r}")
+            return False
+        log_throttled(logger, logging.WARNING, ('prp_mon_unsubscribed', str(self._prp_root.uid)),
+                      f"PRP: remote monitor frame without own subscription dropped - UID: {self._prp_root.uid}")
+        return False
+
     def _unpack(self, opt_id: int, payload: bytes):
         """ LZHUF payload -> bytes, or None: frame dropped (bomb, broken data or budget used up). """
         logged_in = self._peer_logged_in()
@@ -253,6 +267,8 @@ class PRPProtocolHandler:
         ################################################################
         # 0 - 19 = Port ID
         if opt_id < 20:
+            if not self._mon_subscribed():
+                return b''
             try:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
                 self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
@@ -327,6 +343,8 @@ class PRPProtocolHandler:
         ################################################################
         # 0 - 19 = Port ID
         if opt_id < 20:
+            if not self._mon_subscribed():
+                return b''
             try:
                 mon_conf = self._decode_remote_mon_frame(payload, opt_id, tx)
                 self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)

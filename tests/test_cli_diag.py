@@ -56,6 +56,8 @@ class TestDebug(unittest.TestCase):
         out = run(c, sent, b'DEBUG')
         self.assertIn('MD1ABC', out)
         self.assertIn('10 min', out)
+        self.reg.active.return_value = {'MD1ABC': 30}
+        self.assertIn(' 1 min left', run(c, sent, b'DEBUG'))        # under a minute: rounded up (NIT)
 
     def test_refused_by_the_core(self):
         c, sent = self._cli()
@@ -101,7 +103,7 @@ class TestDump(unittest.TestCase):
         c, sent = make_cli('NODE', sysop=sysop)
         c.change_cli_state(1)
         out = run(c, sent, line)
-        thread = c._diag_cmds._dump_thread
+        thread = c._diag_cmds._job_thread
         if thread is not None:
             thread.join(5)
         return c, sent, out
@@ -149,13 +151,83 @@ class TestDump(unittest.TestCase):
         c, sent = make_cli('NODE', sysop=False)
         self.assertNotIn('DUMP', c.get_allowed_cmds())
         self.assertIn('SYS login', c._diag_cmds.cmd_dump())
-        self.assertIsNone(c._diag_cmds._dump_thread)
+        self.assertIsNone(c._diag_cmds._job_thread)
         self.snap.assert_not_called()
 
     def test_bad_call(self):
         c, sent, out = self._dump(b'DUMP MD1/X')
         self.assertIn('Syntax', out)
         self.snap.assert_not_called()
+
+
+class TestAudit(unittest.TestCase):
+    """ AUDIT (U8): recent_lines of DEV-Statistik in the helper thread, the list from the cron """
+    def setUp(self):
+        self.rl = MagicMock(return_value=['2026-12-22 03:00:00 W log/ax25: test line'])
+        p = patch('core.statistics.audit_export.recent_lines', self.rl)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _audit(self, line=b'AUDIT', sysop=True, hub=True):
+        c, sent = make_cli('NODE', sysop=sysop)
+        c.change_cli_state(1)
+        mod = c._diag_cmds
+        mod._popt_handler = MagicMock()
+        mod._popt_handler.get_statistics.return_value = MagicMock() if hub else None
+        out = run(c, sent, line)
+        if mod._job_thread is not None:
+            mod._job_thread.join(5)
+        sent.clear()
+        c.cli_cron()
+        return out, b''.join(sent).decode('utf-8', 'ignore')
+
+    def test_default(self):
+        out, lst = self._audit()
+        self.assertIn('collecting', out)
+        self.assertIn('test line', lst)
+        args, kw = self.rl.call_args
+        self.assertEqual(kw, {'n': 20, 'text': ''})
+
+    def test_modes_and_text(self):
+        from core.statistics.audit_export import LOG_AREA
+        for line, want in ((b'AUDIT 50 ALL', {'n': 50, 'text': '', 'severities': ('alarm', 'warn', 'info')}),
+                           (b'AUDIT LOG', {'n': 20, 'text': '', 'area_ids': [LOG_AREA]}),
+                           (b'AUDIT 5 EV port 1', {'n': 5, 'text': 'port 1', 'with_log': False}),
+                           (b'AUDIT timeout', {'n': 20, 'text': 'timeout'})):
+            self._audit(line)
+            self.assertEqual(self.rl.call_args[1], want, line)
+            tr = self.rl.call_args[0][1]                    # the CLI text lookup in the user's language
+            self.assertEqual(tr('cli_no_data'), 'No data available.')
+
+    def test_bad_count(self):
+        for line in (b'AUDIT 0', b'AUDIT 201', b'AUDIT 1000'):
+            out, _ = self._audit(line)
+            self.assertIn('Syntax', out, line)
+        self.rl.assert_not_called()
+        out, _ = self._audit('AUDIT ²'.encode())                # not a count: a search text
+        self.assertEqual(self.rl.call_args[1]['text'], '²')
+
+    def test_no_hub_or_no_lines(self):
+        _, lst = self._audit(hub=False)
+        self.assertIn('No data', lst)
+        self.rl.assert_not_called()
+        self.rl.return_value = []
+        _, lst = self._audit()
+        self.assertIn('No data', lst)
+
+    def test_no_sysop(self):
+        c, sent = make_cli('NODE', sysop=False)
+        self.assertNotIn('AUDIT', c.get_allowed_cmds())
+        self.assertIn('SYS login', c._diag_cmds.cmd_audit())
+        self.rl.assert_not_called()
+
+    def test_one_job_for_dump_and_audit(self):
+        c, sent = make_cli('NODE', sysop=True)
+        c.change_cli_state(1)
+        mod = c._diag_cmds
+        mod._job_text = 'pending'
+        self.assertIn('still running', run(c, sent, b'AUDIT'))
+        self.assertIn('still running', run(c, sent, b'DUMP'))
 
 
 class TestRealCore(unittest.TestCase):
@@ -181,7 +253,7 @@ class TestRealCore(unittest.TestCase):
             run(c, sent, b'DEBUG MD1ABC OFF')
             self.assertEqual(reg.active(), {})
             run(c, sent, b'DUMP')
-            c._diag_cmds._dump_thread.join(5)
+            c._diag_cmds._job_thread.join(5)
             sent.clear()
             c.cli_cron()
             self.assertIn('Connections: 0', b''.join(sent).decode())

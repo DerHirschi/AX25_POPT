@@ -66,7 +66,8 @@ class StationTextTab(ttk.Frame):
         frm.rowconfigure(0, weight=1)
         left = ttk.LabelFrame(frm, text=f" {self._t('stx_variants')} ")
         left.grid(row=0, column=0, sticky='ns', padx=5, pady=5)
-        self._var_list = tk.Listbox(left, height=8, width=18, exportselection=False)
+        # height 6 (was 8): a minimum, the list grows with the room (fit test, all languages, R40)
+        self._var_list = tk.Listbox(left, height=6, width=18, exportselection=False)
         self._var_list.pack(fill='y', expand=True, padx=5, pady=5)
         self._var_list.bind('<<ListboxSelect>>', lambda e: self._select_variant())
         for key, cmd in (('stx_new', self._new_variant), ('stx_rename', self._rename_variant),

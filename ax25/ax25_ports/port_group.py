@@ -704,6 +704,7 @@ class PortGroup:
         # frame and may be long); a carrier after this is no reason to move the window
         self._air_until = now + guard
         self._air_start = now
+        self._air_shift = 0.0       # a new window, a new budget (before: kept, a long link used it up, R41)
 
     def _echo_wait(self, now: float) -> bool:
         """ The holder sent frames whose echo is expected and not heard yet (bounded by ECHO_WAIT_MAX_S) """
@@ -751,11 +752,18 @@ class PortGroup:
                 return False
             airtime_s = max(float(airtime_s), 0.0)
             if busy and now < self._air_until:
-                # same member goes on: queued behind its own frames
+                # same member goes on: queued behind its own frames. The carrier shift budget counts from the
+                # newest frame in the TNC (before: from the start of the window; a member that kept the channel
+                # for minutes used it up and later echoes passed as new frames, R41 simulation S4)
                 self._air_until += airtime_s
+                self._air_shift = 0.0
             elif busy:
-                # same member, its estimate ran out but an echo is still awaited: new key-up
+                # same member, its estimate ran out but an echo is still awaited: new key-up, a new window
+                # with its own carrier shift budget (before: the budget of the first window went on; on a
+                # long busy link it was used up and later echoes passed as new frames, R41 simulation S4)
                 self._air_until = now + airtime_s
+                self._air_start = now
+                self._air_shift = 0.0
             else:
                 self._air_until = now + airtime_s + self.cfg['tx_guard_ms'] / 1000
                 self._air_port = port_id

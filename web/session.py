@@ -9,7 +9,9 @@ Web sessions (DEV-Web W0, PLAN_WEB §3.9 "Anfragen und Sitzungen").
 * Bounded, with separate limits (R17b SOLL): at most max_sessions logged-in sessions and
   max_anon anonymous ones (page opened, not logged in). A new anonymous session only ever drops
   the oldest anonymous one, so a flood of anonymous requests never ends a logged-in session.
-  When the logged-in limit is full, the oldest logged-in session is dropped.
+  When the logged-in limit is full, the oldest logged-in session is dropped. Per account at most
+  max_user sessions, per network (/24, IPv6 /48) at most max_anon_net anonymous ones (SECURITY>WEB-19):
+  in both cases the oldest of that account / net goes, never a session of someone else.
 Thread-safe (the HTTP server runs one thread per connection).
 """
 import hashlib
@@ -22,6 +24,9 @@ import time
 MAX_SESSIONS = 1000
 MAX_ANON = 256
 MAX_ANON_IP = 8         # anonymous sessions of one IP: a flood only pushes out its own (R18 S5)
+MAX_ANON_NET = 32       # ... of one network (/24, IPv6 /48): many IPs of one net cannot flush the rest
+                        # (SECURITY>WEB-19 SOLL-3)
+MAX_USER = 8            # logged-in sessions of one account: the oldest goes (SECURITY>WEB-19 SOLL-2)
 
 
 def ip_group(ip: str) -> str:
@@ -36,16 +41,27 @@ def ip_group(ip: str) -> str:
     return str(net)
 
 
+def net_group(ip: str) -> str:
+    """ Network of a client for the anonymous limit: IPv4 /24, IPv6 /48. Unparsable -> the value itself. """
+    ip = str(ip or '').split('%')[0]
+    try:
+        addr = ipaddress.ip_address(ip.split('/')[0])
+    except ValueError:
+        return ip
+    return str(ipaddress.ip_network(f'{addr}/{24 if addr.version == 4 else 48}', strict=False))
+
+
 def _digest(token: str) -> str:
     return hashlib.sha256(token.encode('ascii', 'replace')).hexdigest()
 
 
 class Session:
-    __slots__ = ('sid_hash', 'csrf', 'user', 'role', 'created', 'last_seen', 'data', 'ip')
+    __slots__ = ('sid_hash', 'csrf', 'user', 'role', 'created', 'last_seen', 'data', 'ip', 'net')
 
-    def __init__(self, sid_hash: str, now: float, user: str = '', role: str = '', ip: str = ''):
+    def __init__(self, sid_hash: str, now: float, user: str = '', role: str = '', ip: str = '', net: str = ''):
         self.sid_hash = sid_hash
         self.ip = ip
+        self.net = net
         self.csrf = secrets.token_urlsafe(32)
         self.user = user
         self.role = role
@@ -61,12 +77,15 @@ class Session:
 
 class SessionStore:
     def __init__(self, idle_seconds: float, abs_seconds: float, max_sessions: int = MAX_SESSIONS,
-                 clock=time.monotonic, max_anon: int = MAX_ANON, max_anon_ip: int = MAX_ANON_IP):
+                 clock=time.monotonic, max_anon: int = MAX_ANON, max_anon_ip: int = MAX_ANON_IP,
+                 max_anon_net: int = MAX_ANON_NET, max_user: int = MAX_USER):
         self.idle_seconds = float(idle_seconds)
         self.abs_seconds = float(abs_seconds)
         self.max_sessions = int(max_sessions)
         self.max_anon = int(max_anon)
         self.max_anon_ip = int(max_anon_ip)
+        self.max_anon_net = int(max_anon_net)
+        self.max_user = int(max_user)
         self._clock = clock
         self._lock = threading.Lock()
         self._sessions = {}         # sid_hash -> Session
@@ -78,13 +97,21 @@ class SessionStore:
     def _expired(self, sess: Session, now: float) -> bool:
         return now - sess.last_seen > self.idle_seconds or now - sess.created > self.abs_seconds
 
-    def _make_room(self, now: float, logged_in: bool, ip: str = ''):
+    def _drop_oldest(self, sessions, keep: int):
+        """ Drops the oldest of sessions (by last use) so that keep - 1 remain: room for one new. """
+        sessions = sorted(sessions, key=lambda s: s.last_seen)
+        for sess in sessions[:max(0, len(sessions) - keep + 1)]:
+            del self._sessions[sess.sid_hash]
+
+    def _make_room(self, now: float, logged_in: bool, ip: str = '', user: str = '', net: str = ''):
         for key in [k for k, s in self._sessions.items() if self._expired(s, now)]:
             del self._sessions[key]
         if not logged_in and ip:
-            own = sorted((s for s in self._sessions.values() if not s.user and s.ip == ip), key=lambda s: s.last_seen)
-            for sess in own[:max(0, len(own) - self.max_anon_ip + 1)]:
-                del self._sessions[sess.sid_hash]
+            self._drop_oldest([s for s in self._sessions.values() if not s.user and s.ip == ip], self.max_anon_ip)
+        if not logged_in and net:
+            self._drop_oldest([s for s in self._sessions.values() if not s.user and s.net == net], self.max_anon_net)
+        if logged_in and user:
+            self._drop_oldest([s for s in self._sessions.values() if s.user == user], self.max_user)
         limit = self.max_sessions if logged_in else self.max_anon
         same = [s for s in self._sessions.values() if bool(s.user) == logged_in]
         if len(same) >= limit:
@@ -93,13 +120,13 @@ class SessionStore:
                 del self._sessions[sess.sid_hash]
 
     def create(self, user: str = '', role: str = '', ip: str = ''):
-        """ -> (token for the cookie, Session). ip: client address (limit of anonymous sessions per IP;
-        IPv6 counted per /64). """
+        """ -> (token for the cookie, Session). ip: client address (limits of anonymous sessions per IP - IPv6
+        counted per /64 - and per network /24 or /48); user: at most max_user sessions per account. """
         token = secrets.token_urlsafe(32)
         now = self._clock()
-        sess = Session(_digest(token), now, user, role, ip_group(ip))
+        sess = Session(_digest(token), now, user, role, ip_group(ip), net_group(ip) if ip else '')
         with self._lock:
-            self._make_room(now, bool(user), ip_group(ip))
+            self._make_room(now, bool(user), sess.ip, user, sess.net)
             self._sessions[sess.sid_hash] = sess
         return token, sess
 

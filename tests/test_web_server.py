@@ -21,7 +21,7 @@ from core.security.admin import SecurityAdmin
 from core.security.api import SecurityAPI
 from core.security.config import getNew_security_cfg
 from core.security.engine import SecurityEngine
-from web.app import App, json_response
+from web.app import App, Response, json_response
 from web.security_hook import WebSecurity
 from web import server as web_server
 from web.server import AreaHTTPServer, ConnState, WebListener
@@ -873,6 +873,71 @@ class TestIpGroup(unittest.TestCase):
         for i in range(2, 5):
             store.create(ip='2001:db8:1:2::%d' % i)
         self.assertIsNone(store.get(first))              # the /64 only pushes out its own
+
+
+class TestHardeningR40(WebEnv):
+    """ SECURITY>WEB-19 (hardening review R40): Slow-Read, sessions per account, anonymous sessions per net """
+
+    def test_slow_read_ends_at_the_send_deadline(self):
+        """ SOLL-1: a client that never reads a large answer keeps its slot only until the send deadline """
+        from web import server as web_server
+        big = b'x' * (8 * 1024 * 1024)                  # far more than the socket buffers of both sides
+        self.listener.app.route('GET', '/api/big', lambda req: Response(200, big, 'application/octet-stream'))
+        old_rate = web_server.SEND_MIN_RATE
+        web_server.SEND_MIN_RATE = 1e12                 # deadline = body_timeout (1 s) - the size adds nothing
+        self.addCleanup(setattr, web_server, 'SEND_MIN_RATE', old_rate)
+        # small buffers on both sides (accepted sockets inherit SO_SNDBUF from the listening one), so the
+        # write blocks on every machine, also where the kernel would buffer many MB
+        self.listener.server.socket.setsockopt(socket.SOL_SOCKET, socket.SO_SNDBUF, 4096)
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        s.settimeout(3)
+        s.connect((LOCAL, self.port))
+        self.socks.append(s)
+        s.sendall(b'GET /api/big HTTP/1.1\r\nHost: ' + self.host().encode() + b'\r\n\r\n')
+        start = time.monotonic()
+        while not self.listener.open_connections() and time.monotonic() - start < 2:
+            time.sleep(0.02)                            # the server has accepted the connection
+        self.assertEqual(self.listener.open_connections(), 1)
+        while self.listener.open_connections() and time.monotonic() - start < 5:
+            time.sleep(0.1)                             # never read: the server blocks in write
+        self.assertEqual(self.listener.open_connections(), 0)
+        self.assertLess(time.monotonic() - start, 4)
+        self.assertEqual(len(self.sec.reports('slow_client')), 1)
+
+    def test_normal_answer_keeps_the_connection(self):
+        """ the send deadline ends after sending: keep-alive works as before """
+        c = self.conn()
+        for _ in range(3):
+            c.request('GET', '/api/health', headers={'Host': self.host()})
+            self.assertEqual(c.getresponse().read() != b'', True)
+            time.sleep(1.2)                             # longer than body_timeout, shorter than keepalive
+        self.assertEqual(self.sec.reports('slow_client'), [])
+
+    def test_sessions_per_account(self):
+        """ SOLL-2: at most max_user sessions per account; the oldest of that account goes, nobody else's """
+        from web.session import SessionStore
+        store = SessionStore(60, 600, max_user=3)
+        other = store.create('MD2XYZ', 'bbs_user', ip='192.0.2.9')[0]
+        tokens = [store.create('MD1ABC', 'bbs_user', ip='192.0.2.%d' % i)[0] for i in range(5)]
+        self.assertEqual([store.get(t) is not None for t in tokens], [False, False, True, True, True])
+        self.assertIsNotNone(store.get(other))
+
+    def test_anonymous_sessions_per_net(self):
+        """ SOLL-3: many IPs of one /24 (or IPv6 /48) only push out anonymous sessions of that net """
+        from web.session import SessionStore, net_group
+        self.assertEqual(net_group('192.0.2.7'), '192.0.2.0/24')
+        self.assertEqual(net_group('2001:db8:1:2::5'), net_group('2001:db8:1:ffff::9'))
+        self.assertNotEqual(net_group('2001:db8:1::5'), net_group('2001:db8:2::5'))
+        store = SessionStore(60, 600, max_anon=100, max_anon_net=4)
+        keep = [store.create(ip='198.51.100.%d' % i)[0] for i in range(3)]
+        user = store.create('MD1ABC', 'bbs_user', ip='192.0.2.1')[0]
+        flood = [store.create(ip='192.0.2.%d' % i)[0] for i in range(10, 60)]
+        self.assertTrue(all(store.get(t) is not None for t in keep))      # other net untouched
+        self.assertIsNotNone(store.get(user))                             # logged in: never pushed out
+        self.assertEqual(sum(store.get(t) is not None for t in flood), 4)
+        v6 = [store.create(ip='2001:db8:7:%x::1' % i)[0] for i in range(6)]
+        self.assertEqual(sum(store.get(t) is not None for t in v6), 4)    # one /48, different /64s
 
 
 class TestThreadGuardsL6(WebEnv):

@@ -81,7 +81,7 @@ class CliCmdDama(CliModulBase):
     def _mh_masters(self) -> dict:
         m = _model()
         try:
-            mh = self._popt_handler.get_MH()
+            mh = self._popt_handler.get_MH          # a property (core/popt_core.py), not a method
             return m.mh_masters_by_port(mh.MH_db, lambda ent: mh.proto_flags(ent)['dama_master'])
         except Exception:      # noqa: BLE001 - no MH list: nothing heard (display only)
             return {}

@@ -36,6 +36,7 @@ Service side (port and server threads – all calls are non-blocking):
 Admin side (GUI, CLI – short locks, no file I/O in the caller's thread):
     sec.ban(target, duration=None, reason='', note='', force=False) -> (ban | None, error)
     sec.unban(target); sec.block_call(call, state, ports, duration, reason); sec.unblock_call(call, ports)
+    sec.call_state(port_id, call) -> 0|1|2; sec.call_match(port_id, call) -> (state, exact call or pattern)
     sec.admin -> SecurityAdmin (config, rules, protection list, whitelists)
     sec.snapshot() -> dict  (published by the worker once a second; read without lock)
     sec.load_archive(name, since, until, match) -> list  (blocking file I/O: worker/background only)
@@ -108,6 +109,9 @@ class NullSecurity:
 
     def call_state(self, port_id, call) -> int:
         return 0
+
+    def call_match(self, port_id, call) -> tuple:
+        return 0, ''
 
     def call_allowed(self, port_id, call, kind='sabm', station='') -> str:
         return ''
@@ -201,6 +205,11 @@ class SecurityAPI:
 
     def call_state(self, port_id, call) -> int:
         return self._engine.calls.state(port_id, call)
+
+    def call_match(self, port_id, call) -> tuple:
+        """ (state, entry) of the call block list (R41 S6): entry = exact base call or the pattern that blocks;
+            (0, '') if not blocked. Never raises. Report a hit with detail pattern=entry when it is a pattern. """
+        return self._engine.calls.match(port_id, call)
 
     def snapshot(self) -> dict:
         return self._engine.snapshot_data

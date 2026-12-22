@@ -99,6 +99,10 @@ class LineScanner:
         self._buf = b''         # start of the current line (for lines split over frames)
         self._ok = False        # the current line started at the start of a frame
 
+    def reset(self):
+        self._buf = b''
+        self._ok = False
+
     def feed(self, data: bytes) -> list:
         lines = []
         data = bytes(data)
@@ -174,6 +178,7 @@ class CompLink:
             return [Out(_line(FAMILY_SP, '0'), packed)]
         if before_disconnect:
             self._set(False, False)
+            self.pending = ''                       # an open #HUF:ON# is given up: the held text goes plain
             return [Out(_line(FAMILY_TOP, 'NO'), packed)] if packed else []
         self.pending = 'off'
         self._since = self._clock()
@@ -188,6 +193,10 @@ class CompLink:
         self._set(bool(tx), bool(rx))
         self.pending = ''
         self.error = ''
+
+    def reset_lines(self):
+        """ forget a started control line (received text that is not looked at, ConnComp busy) """
+        self._lines.reset()
 
     def peer_offers(self, sid):
         """ SID of the peer: sets peer_can when it names this family """

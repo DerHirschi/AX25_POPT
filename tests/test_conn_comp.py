@@ -92,7 +92,10 @@ class TestSp(unittest.TestCase):
     def test_broken_setting_is_fail_closed(self):
         b = Station()
         b.comp._peer_allowed = lambda: None.x
-        b.comp.rx(b'//COMP 1\r')
+        from ax25.ax25_comp import conn_comp
+        conn_comp.COMP_LOG_THROTTLE.reset()
+        with self.assertLogs('PoPT', 'ERROR'):
+            b.comp.rx(b'//COMP 1\r')
         self.assertIsNone(b.comp.active())
 
     def test_any_error_of_the_setting_is_fail_closed(self):
@@ -167,6 +170,45 @@ class TestTop(unittest.TestCase):
         a.comp.rx(b'\r#HUF:ON#\r')
         self.assertIsNone(a.comp.links['top'].pending or None)
         self.assertFalse(a.comp.links['top'].rx)
+
+
+class TestBusy(unittest.TestCase):
+    """ pipe, BBS forward or FT on the connection: no request is read; switching off still acts """
+
+    def test_no_request_while_busy(self):
+        busy = [True]
+        b = Station()
+        b.comp._busy = lambda: busy[0]
+        for line in (b'//COMP 1\r', b'\r#HUF:ON#\r'):
+            self.assertEqual(b.comp.rx(line), line)
+        self.assertEqual((b.comp.snapshot()['state'], b.comp.tx_waiting()), ('off', False))
+        b.comp.rx(b'//CO')                          # a line started while busy is forgotten
+        busy[0] = False
+        b.comp.rx(b'MP 1\r')
+        self.assertIsNone(b.comp.active())
+        b.comp.rx(b'//COMP 1\r')
+        self.assertEqual(b.comp.snapshot()['state'], 'on')
+
+    def test_off_acts_while_busy(self):
+        a, b = Station(), Station()
+        a.comp.start()
+        run(a, b)
+        b.comp._busy = lambda: True
+        a.comp.stop()
+        run(a, b)
+        self.assertEqual(b.comp.snapshot()['state'], 'off')
+
+    def test_busy_unknown_is_busy(self):
+        from ax25.ax25_comp import conn_comp
+        conn_comp.COMP_LOG_THROTTLE.reset()
+        b = Station()
+
+        def broken():
+            raise RuntimeError('no state')
+        b.comp._busy = broken
+        with self.assertLogs('PoPT', 'ERROR'):
+            b.comp.rx(b'//COMP 1\r')
+        self.assertIsNone(b.comp.active())
 
 
 class TestSettings(unittest.TestCase):

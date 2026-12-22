@@ -11,7 +11,9 @@ Families: SP //COMP and TOP #HUF#, at most one active per connection. Control li
 for while none is active; the one that switches on first wins. Local switching: start(family) / stop().
 
 Peer requests (allow_peer): global ft_cfg 'comp_allow_peer' (default on), per station the UserDB field
-'comp_peer' ('on' / 'off' / '' = global). Switching off by the peer always acts.
+'comp_peer' ('on' / 'off' / '' = global). Switching off by the peer always acts. While a pipe, a BBS forward or a
+file transfer runs on the connection (busy), received text is not even looked at for requests (DEV-Koordination
+after PLAN-PROTOKOLL>KOORDINATION-65): a quoted //COMP or #HUF# line there never switches.
 """
 import logging
 from collections import deque
@@ -66,10 +68,11 @@ class ConnComp:
     """ compression of one connection """
 
     def __init__(self, peer_allowed=lambda: True, notice=lambda text: None, family_default: str = FAMILY_SP,
-                 clock=None):
+                 clock=None, busy=lambda: False):
         """ peer_allowed: called when a peer request comes (settings may change during the connection);
-            notice: one line for the user (QSO window / log) """
+            notice: one line for the user (QSO window / log); busy: pipe, BBS forward or FT on the connection """
         self._peer_allowed = peer_allowed
+        self._busy = busy
         self._notice = notice
         self.family_default = family_default if family_default in FAMILIES else FAMILY_SP
         kw = {} if clock is None else {'clock': clock}
@@ -165,10 +168,15 @@ class ConnComp:
         """ the text of a received info field (PID F0); answers go to the control line queue """
         data = bytes(data)
         act = self.active()
+        busy = self._is_busy()
         if act is not None:
-            act.allow_peer = self._allowed()
+            act.allow_peer = not busy and self._allowed()  # switching off still acts
             text, answers = act.receive(data)
             self._queue(act.family, answers)
+        elif busy:
+            text = data                             # no request is read; a line split over frames starts anew
+            for link in self.links.values():
+                link.reset_lines()
         else:
             text = data
             allowed = None
@@ -183,6 +191,13 @@ class ConnComp:
         return text
 
     # -- helpers
+    def _is_busy(self) -> bool:
+        try:
+            return bool(self._busy())
+        except Exception as ex:     # unknown: take it as busy, no request is read (fail-closed)
+            _log_error('busy', ex)
+            return True
+
     def _allowed(self) -> bool:
         try:
             return bool(self._peer_allowed())

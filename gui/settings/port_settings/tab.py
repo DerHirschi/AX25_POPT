@@ -552,6 +552,14 @@ class PortSetTab:
         if not baud_editable:
             baud.configure(state='disabled')
         info_icon(frame, self._get('port_cfg_psd_txd')).grid(row=1, column=4, sticky='w')
+        # R41 (DEV-AX25, B-0465): T1 at least, label and help from the config schema
+        t1_texts = model.t1_min_texts(self._src.language())
+        ttk.Label(frame, text=f"{t1_texts['label']}:").grid(row=2, column=0, sticky='w')
+        entry('t1_min', 2, 1, 7)
+        t1_unit = ttk.Frame(frame)
+        t1_unit.grid(row=2, column=2, columnspan=2, sticky='w')
+        ttk.Label(t1_unit, text='ms').pack(side=tk.LEFT)
+        info_icon(t1_unit, t1_texts['help']).pack(side=tk.LEFT, padx=(6, 0))
         label('pset_t2', 3, 0)
         self._t2_entry = entry('t2', 3, 1, 7)
         ttk.Checkbutton(frame, text=self._get('pset_t2_auto'),
@@ -975,7 +983,7 @@ class PortSetTab:
         form = self._form
         form['name'] = self._name_var.get()
         form['choice'] = self._type_var.get()
-        for name in ('param1', 'param2', 'txd', 'baud', 't2', 't3', 'n2', 'paclen', 'maxframe'):
+        for name in ('param1', 'param2', 'txd', 'baud', 't1_min', 't2', 't3', 'n2', 'paclen', 'maxframe'):
             if name in self._vars:
                 form[name] = self._vars[name].get()
         for name in ('t2_auto', 'maxframe_auto', 'dtr', 'rts', 'xonxoff', 'mcast'):
@@ -1143,6 +1151,9 @@ class PortSetTab:
         for field, error, args in self.errors:
             if field == 'param2':
                 label = model.PARAM_LABELS.get(self._kind(), ('', ''))[1]
+            elif field == 't1_min':
+                lines.append(f"{model.t1_min_texts(self._src.language())['label']}: {self._get(error).format(*args)}")
+                continue
             else:
                 label = FIELD_LABELS.get(field, field)
             lines.append(f"{self._get(label).rstrip(':')}: {self._get(error).format(*args)}")

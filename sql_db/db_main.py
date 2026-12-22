@@ -17,6 +17,8 @@ from sql_db.db_guestbook import GuestbookDBMixin
 from sql_db.db_index_build import IndexBuildMixin
 from sql_db.db_maint import sqlite_db_file
 from sql_db.db_net_inventory import NetInventoryDBMixin, net_group_indexes, net_tables
+from sql_db.db_bbs_hold import HOLD_REASON_MAX, BbsHoldMixin
+from sql_db.db_size import DbSizeMixin
 from sql_db.db_statistic import SCHEMA_TABLES, StatisticDBMixin, stat_tables
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
@@ -64,7 +66,8 @@ def db_settings() -> dict:
 
 
 class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
-                   AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, IndexBuildMixin):
+                   AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, BbsHoldMixin, DbSizeMixin,
+                   IndexBuildMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -380,9 +383,19 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                       rx_time,
                       flag,
                       typ)
-        res = self._commit_query_bin(query, query_data)
-        if res is None:
-            return False
+        if flag == 'H' and self._hold_tables():
+            # held mail (R41, BBS>DB-20): mail, reason and 'hold' log entry in one transaction
+            reason = str(msg_struc.get('hold_reason', '') or '')[:HOLD_REASON_MAX]
+            with self.transaction():
+                msgid = self._insert(query, query_data)
+                if msgid:
+                    self._hold_note(msgid, bid, reason, time.time())
+            if not msgid:
+                return False
+        else:
+            res = self._commit_query_bin(query, query_data)
+            if res is None:
+                return False
         self._fwd_paths_insert(msg_struc.get('fwd_path', []))  # TODO don't like accessing DB so many times
         self._fwd_path_node_insert(msg_struc.get('fwd_path', []))  # TODO don't like accessing DB so many times
         return True

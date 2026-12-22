@@ -101,7 +101,7 @@ class TestConfig(unittest.TestCase):
 
     def test_normalize(self):
         cfg = normalize_notify_cfg({'enabled': 'yes', 'window_s': 1, 'details': True, 'future': 7,
-                                    'categories': {'pms_mail': False, 'bogus': True, 'dx_alarm': 'on'},
+                                    'categories': {'pms_mail': False, 'bogus': True, 'station_alarm': 'on'},
                                     'targets': {'tg': {'enabled': True, 'token': 'x', 'details': 3,
                                                        'categories': {'security': False}},
                                                 'bad': 'x', 5: {}}})
@@ -111,7 +111,7 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(cfg['future'], 7)                      # unknown keys kept
         self.assertFalse(cfg['categories']['pms_mail'])
         self.assertNotIn('bogus', cfg['categories'])
-        self.assertFalse(cfg['categories']['dx_alarm'])
+        self.assertFalse(cfg['categories']['station_alarm'])
         self.assertEqual(sorted(cfg['targets']), ['log', 'tg'])
         self.assertNotIn('details', cfg['targets']['tg'])
         self.assertEqual(cfg['targets']['tg']['token'], 'x')
@@ -180,9 +180,9 @@ class TestHub(_HubCase):
         hub = self.make(_cfg(enabled=False))
         self.assertFalse(hub.publish('sysop_bell', 'x'))
         cfg = _cfg()
-        cfg['categories']['dx_alarm'] = False
+        cfg['categories']['station_alarm'] = False
         hub = self.make(cfg)
-        self.assertFalse(hub.publish('dx_alarm', 'x'))
+        self.assertFalse(hub.publish('station_alarm', 'x'))
         self.assertTrue(hub.publish('sysop_bell', 'bell'))
         hub.process()
         self.assertEqual(self.texts(), ['bell'])

@@ -7,6 +7,7 @@ import cli  # noqa: F401  import order (circular imports in PoPT)
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.tnc_emu import core_adapter
+from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from cfg.constant import CLI_TYP_TNC
 
 
@@ -30,7 +31,7 @@ def bare_conn():
     conn._incoming_conn = True
     conn._rx_pid = 0xF0
     conn.is_link = False
-    conn.pipe = None
+    # conn.pipe is a read-only property since R40 (MUSS-3): None while no pipe endpoint is bound as app_bind
     conn.ft_obj = None
     conn.ft_queue = []
     conn.cli_type = ''
@@ -84,11 +85,20 @@ class TestConnHook(unittest.TestCase):
         self.assertIsNone(conn.ft_obj)
 
     def test_only_one_binding(self):
-        for attr, value in (('pipe', object()), ('ft_obj', object()), ('l3_link', object())):
+        for attr, value in (('ft_obj', object()), ('l3_link', object())):
             conn = bare_conn()
             setattr(conn, attr, value)
             self.assertFalse(conn.set_app_bind(Binder()), attr)
             self.assertIsNone(conn.app_bind)
+
+    def test_no_binding_over_a_pipe(self):
+        # since R40 (MUSS-3) a pipe is the pipe endpoint bound as app_bind; conn.pipe only reads it
+        conn = bare_conn()
+        endpoint = ConnPipeEndpoint.__new__(ConnPipeEndpoint)
+        conn.app_bind = endpoint
+        self.assertIs(conn.pipe, endpoint)
+        self.assertFalse(conn.set_app_bind(Binder()))
+        self.assertIs(conn.app_bind, endpoint)
 
     def test_rx_errors_stay_in_hook(self):
         conn = bare_conn()

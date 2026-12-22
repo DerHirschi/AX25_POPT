@@ -9,6 +9,7 @@ from ax25.ax25_ports.mesh.text_bridge import (
     TextBridge, RateLimiter, MeshChatLog, looks_like_call, clean_text, CHUNK, SERVICE,
 )
 from converse.engine import ConverseEngine
+from core.security.calls import CallBlockList
 from meshtastic_fake import lib_packet, wait_for, MY_ID, PEER_ID
 from test_meshtastic_port import PortCase
 
@@ -108,14 +109,18 @@ class BridgeCase(unittest.TestCase):
         self.clock = Clock()
         self.sent = []
         self.security = MagicMock()
-        self.blocked = {}
+        self.blocked = {}                   # call block list of port 5, read through sec.call_match (R41 S6)
+        self.own_calls = ['MD1MSH', 'MD3XYZ']
+        self.block_list = CallBlockList(lambda: {5: self.blocked}, lambda new: None, port_ids=lambda: [5],
+                                        clock=lambda: self.clock.now, own_calls=lambda: list(self.own_calls))
+        self.security.call_match.side_effect = self.block_list.match
         self.engine = ConverseEngine(hostname='MD1MSH', clock=lambda: self.clock.now)
         self.converse = FakeConverse(self.engine)
         self.log = MeshChatLog()
         self.bridge = TextBridge(
             5, cfg, lambda payload, dest: self.sent.append((bytes(payload), dest)) or True,
             user_db=FakeUserDB([CALL, 'MD3XYZ', 'MD4LRN']), converse_getter=lambda: self.converse,
-            security_getter=lambda: self.security, block_getter=lambda: self.blocked,
+            security_getter=lambda: self.security,
             chat_log=self.log, clock=self.clock)
         return self.bridge
 
@@ -155,6 +160,63 @@ class TestIdentityAndRights(BridgeCase):
         self.blocked[CALL] = 1
         bridge.on_text(text_pkt('x'))
         self.assertEqual(self.log.lines(), [])
+        self.security.call_match.assert_called_with(5, CALL)
+        (event,) = self.reports('call_blocked')
+        self.assertEqual(event.kwargs, dict(port_id=5, call=CALL, action='ignore'))     # exact: no pattern
+        self.assertEqual(self.reports('not_allowed'), [])       # not_allowed stays for bridge_nodes
+
+
+class TestCallBlockPatterns(BridgeCase):
+    """ R41 S6 (DEV-Security SECURITY>MESHTASTIC-4/5): the port block list via sec.call_match, with patterns. """
+
+    def test_pattern_blocks_a_call_with_ssid(self):
+        bridge = self.make(bridge_nodes={PHONE: 'MD2ABC-3'})
+        self.blocked['MD2*'] = 2
+        bridge.on_text(text_pkt('x'))
+        self.assertEqual(self.log.lines(), [])
+        self.assertEqual(bridge.stats['rx_refused'], 1)
+        (event,) = self.reports('call_blocked')
+        self.assertEqual(event.kwargs, dict(port_id=5, call='MD2ABC-3', action='reject', pattern='MD2*'))
+
+    def test_pattern_never_hits_an_own_call(self):
+        bridge = self.make(bridge_nodes={PHONE: 'MD3XYZ'})
+        self.blocked['MD*'] = 2
+        bridge.on_text(text_pkt('hallo'))
+        self.assertEqual(len(self.log.lines()), 1)              # own call: through
+        self.assertEqual(self.reports('call_blocked'), [])
+        self.own_calls = []                                     # counter check: the protection is real
+        self.block_list.generation += 1
+        bridge.on_text(text_pkt('noch mal'))
+        self.assertEqual(len(self.log.lines()), 1)
+        self.assertEqual(len(self.reports('call_blocked')), 1)
+
+    def test_without_patterns_nothing_changes(self):
+        bridge = self.make()
+        self.blocked['MD9OTH'] = 2
+        bridge.on_text(text_pkt('hallo'))
+        self.assertEqual(len(self.log.lines()), 1)
+        self.assertEqual(self.reports('call_blocked'), [])
+
+    def test_one_report_per_call_and_minute(self):
+        bridge = self.make()
+        self.blocked['MD2*'] = 1
+        for _ in range(5):
+            bridge.on_text(text_pkt('x'))
+        self.assertEqual(len(self.reports('call_blocked')), 1)
+        self.assertEqual(bridge.stats['rx_refused'], 5)
+        self.clock.now += 61
+        bridge.on_text(text_pkt('x'))
+        self.assertEqual(len(self.reports('call_blocked')), 2)
+
+    def test_unreadable_block_list_counts_as_not_blocked_but_global_check_stays(self):
+        bridge = self.make()
+        self.security.call_match.side_effect = RuntimeError('broken')
+        with self.assertLogs('PoPT', level='ERROR'):
+            bridge.on_text(text_pkt('hallo'))
+        self.assertEqual(len(self.log.lines()), 1)
+        bridge._blocked_fn = lambda call, user_db: True         # the global check (fail-closed) still refuses
+        bridge.on_text(text_pkt('noch mal'))
+        self.assertEqual(len(self.log.lines()), 1)
 
     def test_names_and_learned_calls_give_no_rights(self):
         """ L21 / R18 S5: only the sysop's table bridge_nodes gives a callsign; free-text names and calls seen

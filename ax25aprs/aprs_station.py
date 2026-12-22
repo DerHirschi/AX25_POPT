@@ -21,6 +21,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from .aprs_digi import APRSDigiPeater
 from .aprs_igate import APRSiGate
+from .aprs_inventory import AprsInventoryFeed
 from .aprs_is_override import APRS_IS
 from .aprs_node_tab import APRSnodeTab
 from .aprs_rate import RateCounter
@@ -58,6 +59,9 @@ class APRSmain(object):
         self._i_gate            = APRSiGate(self, port_handler)
         """ DIGI """
         self._digi              = APRSDigiPeater(self)
+        # network inventory (R41 S4): sources switched on by the inventory (register_aprs, DEV-UserDB)
+        self._inv_feed          = AprsInventoryFeed(own_calls_fn=self._inventory_own_calls)
+        self._inv_feed.set_alarm_hook(self._station_alarm)     # APRS over radio only (feed), S2
         """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
         self.mon_stats          = APRSmonStats()
         # PRIO 71 A4: APRS-IS connection history for the statistics timeline (time and kind only, no host)
@@ -236,6 +240,7 @@ class APRSmain(object):
 
         if ais_filter:
             self._ais.set_filter(ais_filter)
+        self._inv_feed.set_ais_filter(ais_filter)
         #self._ais.set_filter('r/0/0/99999')
         # finally:
         #     self.ais.close()
@@ -546,6 +551,7 @@ class APRSmain(object):
         aprs_pack['locator']  = self._get_loc(aprs_pack)
         aprs_pack['distance'] = self._get_loc_dist(aprs_pack.get('locator', ''))
         self.ais_rx_buff.append(aprs_pack)
+        self._inv_feed.offer(aprs_pack)
 
         # GUI APRS Monitor
         ais_mon_gui = self._get_ais_mon_gui()
@@ -772,6 +778,48 @@ class APRSmain(object):
     def msg_open_count(self) -> int:
         """ own messages waiting for an answer (statistics KPI 'open messages') """
         return self.aprs_sms.msg_open_count()
+
+    def node_info(self, call: str):
+        """ APRS tracer T1: {'pos': (lat, lon)|None, 'symbol': (table, code)} of a station, None if unknown """
+        call = str(call or '').upper()
+        node = self._aprs_node_tab.get_node(call)
+        if not node:
+            return None
+        return {'pos': self._aprs_node_tab.get_position(call), 'symbol': tuple(node.get('symbol') or ('', ''))}
+
+    def inventory_feed(self):
+        """ network inventory supplier (R41 S4): AprsInventoryFeed """
+        return self._inv_feed
+
+    def _station_alarm(self, call, src, port, ts, km, direct):
+        """ S2 station alarm of the MH (DEV-Statistik, STATISTIK>APRS-15) for APRS over radio. Looked up per
+            packet: without station_alarm_heard (older MH) nothing happens. APRS-IS never comes here. """
+        if src != 'ARF':
+            return False
+        mh = getattr(self._port_handler, 'get_MH', None)       # a property of the core (popt_core.get_MH)
+        fn = getattr(mh, 'station_alarm_heard', None)
+        if not callable(fn):
+            if mh is not None and not getattr(self, '_alarm_hook_missing_logged', False):
+                self._alarm_hook_missing_logged = True      # once per run: the hook is not silently void
+                logger.info("APRS: the MH has no station alarm hook (station_alarm_heard), no alarm for APRS-RF")
+            return False
+        return fn(call, 'aprs_rf', port_id=port, ts=ts, km=km if km and km > 0 else None, direct=direct)
+
+    @staticmethod
+    def _inventory_own_calls() -> list:
+        """ APRS-IS call and the senders of the enabled beacons """
+        calls = [str(POPT_CFG.get_CFG_aprs_ais().get('ais_call', '') or '')]
+        calls += [str(cfg.get('be_from', '') or '') for cfg in POPT_CFG.get_APRS_beacon_cfg().values()
+                  if isinstance(cfg, dict) and cfg.get('be_from', 'NOCALL') != 'NOCALL']
+        return [c.upper() for c in calls if c]
+
+    def tracer_model(self):
+        """ APRS tracer T1: the model of beacon runs and echoes (thread safe, getters return copies) """
+        return self._aprs_tracer.model
+
+    def node_position(self, call: str):
+        """ PRIO 32 M5: position of a station (node table) for the route view, None if unknown """
+        return self._aprs_node_tab.get_position(call)
 
     def map_rows(self):
         """ PRIO 66: (nodes, objects) copies for the web map, see ax25aprs/aprs_map.py """

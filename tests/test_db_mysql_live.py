@@ -28,6 +28,8 @@ from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
 from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
+from test_db_bbs_hold import HoldCases
+from test_db_size import SizeCases, add_mails
 from test_db_statistic import minute
 
 HOST = os.environ.get('POPT_TEST_MYSQL_HOST', '127.0.0.1')
@@ -159,8 +161,25 @@ class TestSchema(LiveCase):
         self.assertIn('ConnHistory', self.tables())
 
 
+class TestSizeLive(SizeCases, LiveCase):
+    """ bbs_db_size on a real server (information_schema). """
+    groups = ('bbs',)
+
+    def test_mysql_estimate(self):
+        add_mails(self.db, 10)
+        res = self.db.bbs_db_size(max_age=0)
+        self.assertFalse(res['exact'])
+        self.assertGreater(res['total'], 0)
+        self.assertGreater(res['mail'], 0)
+
+
 class TestFwdMoveLive(FwdMoveCases, LiveCase):
     """ 58d stage 2 bbs_fwd_q_move on a real server. """
+    groups = ('bbs',)
+
+
+class TestHoldLive(HoldCases, LiveCase):
+    """ R41 held mails on a real server. """
     groups = ('bbs',)
 
 

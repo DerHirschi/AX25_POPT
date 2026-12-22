@@ -76,6 +76,24 @@ class TestCarrierShift(Case):
             self.foreign(2, n=i, airtime=1.0)
         self.assertLessEqual(self.g._air_until, self.t0 + 1.15 + pg.CARRIER_SHIFT_MAX_S + 1e-9)
 
+    def test_budget_counts_from_the_newest_frame(self):
+        """ R41 (simulation S4, both sides sending for minutes): the cap counts from the newest frame the holder
+            queued. Before, a window that 30 s of foreign carrier had pushed back moved no more, also for frames
+            queued later: their echoes came after the window and went in as new frames """
+        self.g.tx_claim(1, b'own', 1.0)
+        for i in range(31):                                            # 30 s of foreign carrier: budget used up
+            self.at(0.9 + i)
+            self.foreign(2, n=i, airtime=1.0)
+        self.assertAlmostEqual(self.g._air_shift, pg.CARRIER_SHIFT_MAX_S)        # used up
+        self.at(31.0)
+        self.assertTrue(self.g.tx_claim(1, b'own2', 1.0))              # queued behind its own frames
+        until = self.g._air_until
+        self.at(31.9)
+        self.foreign(2, n=99, airtime=1.0)
+        self.assertAlmostEqual(self.g._air_until, until + 1.0)         # the new frame waits for the carrier too
+        self.at(self.g._air_until - self.t0 + self.g.cfg['echo_ms'] / 1000 - 0.5)
+        self.assertEqual(self.g.rx_in(b'own2', 2, call='MD1AAA'), RX_ECHO)
+
     def test_late_echo_after_a_shift_is_still_an_echo(self):
         self.g.tx_claim(1, b'own', 1.0)
         for i in range(6):                                             # B sends a long burst meanwhile

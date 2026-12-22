@@ -254,7 +254,7 @@ class FakeCore:
     def get_all_connections(self):
         return self.conns
 
-    def get_MH(self):
+    def get_mh(self):
         return self.mh
 
     def get_security(self):
@@ -343,6 +343,13 @@ class TestSysFacade(unittest.TestCase):
         self.core.get_bbs = lambda: SimpleNamespace(get_partner_states=lambda: {'MD7\x1b[2J': {'state': 'idle'},
                                                                               'MD8\u202eX': {'state': 'idle'}})
         self.assertEqual(sorted(r['bbs'] for r in self.f.section('bbs')['items']), ['MD7?[2J', 'MD8?X'])
+
+    def test_mh_only_by_get_mh(self):
+        """ CORE>WEB-3: on PoPTCore the old MH name is a property (not callable); the facade asks get_mh() only.
+        A core without get_mh: section 'not available', never a crash. """
+        self.assertIsNotNone(self.f.section('mh'))                      # FakeCore has get_mh()
+        self.f.core = SimpleNamespace(get_all_ports=self.core.get_all_ports, get_all_connections=lambda: {})
+        self.assertIsNone(self.f.section('mh'))                         # (logged throttled - no assert here)
 
     def test_bbs_missing_not_available(self):
         self.assertIsNone(self.f.section('bbs'))                    # BBS object without get_partner_states

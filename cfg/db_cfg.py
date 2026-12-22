@@ -54,6 +54,8 @@ def getNew_db_maint_cfg() -> dict:
         check_on=True,
         check_weekday=6,
         conn_hist_keep_days=365,    # days the connection history is kept, 0 = never delete (DEV-DB)
+        net_inventory_purge_on=True,    # night job empties old rows of the network inventory (CORE>DB-5)
+        bbs_hold_log_keep_days=90,  # days the log of held mails is kept, 0 = never delete (R41, DEV-DB)
     )
 
 
@@ -62,21 +64,26 @@ MAINT_LIMITS = {
     'keep_weekly': (1, 104),
     'check_weekday': (0, 6),
     'conn_hist_keep_days': (0, 36500),  # same limit as sql_db.db_conn_hist (DB>CONFIG-3)
+    'bbs_hold_log_keep_days': (0, 3650),    # same limit as sql_db.db_bbs_hold (R41)
 }
 _TIME_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
 
 
-def _keep_days(value) -> int:
-    """ Same rule as sql_db.db_conn_hist.conn_hist_keep_days and core/db_nightjob (CORE>CONFIG-9):
-    unreadable or negative -> default, above the limit -> the limit, 0 = never delete """
-    default = getNew_db_maint_cfg()['conn_hist_keep_days']
+_KEEP_DAYS_KEYS = ('conn_hist_keep_days', 'bbs_hold_log_keep_days')
+
+
+def _keep_days(value, key='conn_hist_keep_days') -> int:
+    """ Same rule as sql_db.db_conn_hist.conn_hist_keep_days, sql_db.db_bbs_hold.hold_log_keep_days and
+    core/db_nightjob (CORE>CONFIG-9): unreadable or negative -> default, above the limit -> the limit,
+    0 = never delete """
+    default = getNew_db_maint_cfg()[key]
     try:
         days = int(value)
     except (TypeError, ValueError):
         return default
     if days < 0:
         return default
-    return min(days, MAINT_LIMITS['conn_hist_keep_days'][1])
+    return min(days, MAINT_LIMITS[key][1])
 
 
 def normalize_db_maint_cfg(raw) -> dict:
@@ -86,7 +93,7 @@ def normalize_db_maint_cfg(raw) -> dict:
     if not isinstance(raw, dict):
         return default
     cfg = dict(raw)
-    for key in ('backup_on', 'check_on'):
+    for key in ('backup_on', 'check_on', 'net_inventory_purge_on'):
         cfg[key] = cfg[key] if isinstance(cfg.get(key), bool) else default[key]
     time = cfg.get('time')
     cfg['time'] = time.strip() if isinstance(time, str) and _TIME_RE.match(time.strip()) else default['time']
@@ -96,12 +103,13 @@ def normalize_db_maint_cfg(raw) -> dict:
     else:
         cfg['backup_dir'] = default['backup_dir']
     for key, (low, high) in MAINT_LIMITS.items():
-        if key == 'conn_hist_keep_days':
+        if key in _KEEP_DAYS_KEYS:
             continue
         value = cfg.get(key)
         ok = isinstance(value, int) and not isinstance(value, bool) and low <= value <= high
         cfg[key] = value if ok else default[key]
-    cfg['conn_hist_keep_days'] = _keep_days(cfg.get('conn_hist_keep_days', default['conn_hist_keep_days']))
+    for key in _KEEP_DAYS_KEYS:
+        cfg[key] = _keep_days(cfg.get(key, default[key]), key)
     return cfg
 
 

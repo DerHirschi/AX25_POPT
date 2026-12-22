@@ -161,7 +161,18 @@ connection calls it at three places:
 |---|---|---|
 | `_is_tx_buffer` | `comp.tx_waiting()`, `comp.holding()` | control lines wait to be sent; user text waits while TOP's `#HUF:ON#` waits |
 | `_get_payload_fm_tx_buffer` | `comp.payload(PACLEN, read_plain)` | a control line goes alone in its frame, before user data; with TX on the plain bytes are packed into one frame. With COMP off it is the old path. |
-| `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after L3 and link/digi (a digi passes the frames on as they are), before pipe, FT, CLI and the QSO window |
+| `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after the app binding (a pipe endpoint or the TNC2 emulator gets the frames as they are, R41), after L3 and link/digi (a digi passes the frames on as they are), before BBS forward, FT, CLI and the QSO window |
+| `conn_disco` | `comp.stop(before_disconnect=True)` | with compression on, `//COMP 0` / `#HUF:NO#` (packed) goes out before the DISC; the connection already waits until its TX buffer is empty. An open `#HUF:ON#` is given up, the held text goes out plain. |
+
+While TOP waits, `_is_tx_buffer` and `is_tx_buff_empty` say "nothing to send now", so a received I frame is
+answered by an RR at once (DEV-AX25). `has_tx_data` counts the held text too; a way that ends the connection
+goes through `conn_disco` / `request_conn_disco`, which gives the switch up and sends the held text plain
+before the DISC.
+
+A link reset (SABM on an established link, or our own after N2) leaves the COMP state, the TOP decoder and a
+started control line as they are: PoPT, like Linux, sends the unacknowledged frames again after the UA, so the
+byte stream goes on without a gap. A peer that drops them on a reset would bring TOP out of step; how SP, TOP
+and LinKT behave there is **(open)**, section 11.
 
 The frames from `pack()` go out unchanged; the connection does not cut or join them. A repetition (T1, REJ)
 sends the stored frame again and packs nothing anew. Notices (on, off, PACLEN lowered, errors) go to the QSO
@@ -198,6 +209,11 @@ SP has one flag for both directions. A switch acts from the next frame on.
   (`comp_peer`: `on` / `off` / empty = global). Without permission a request (`//COMP 1`, `//COMP ON`,
   `#HUF:ON#`, `#HUF:1#`) is only noted (`peer_can`, `err`) and nothing happens. A setting that cannot be read
   counts as "not allowed".
+- While a pipe, a BBS forward or a file transfer runs on the connection, its received text is not looked at
+  for requests at all (decision of DEV-Koordination after PLAN-PROTOKOLL>KOORDINATION-65): a `//COMP 1` or
+  `#HUF:ON#` line in a mail, a forwarded message or a file never switches, also when it stands alone in a
+  frame. Together with the frame rule of 3.1 this closes the way "a text of someone else switches COMP on".
+  Tests per way (mail line in a frame, FT text, BBS forward, pipe): `tests/test_comp_conn_hooks.py`.
 - Switching off by the peer always acts (`//COMP 0`, `//COMP OFF` while on, `#HUF:OFF#`, `#HUF:0#`,
   `#HUF:NO#`). The answer to our own request (`#HUF:1#`, or the ON/OFF of the other side at the same moment,
   3.2) acts without the permission.
@@ -263,3 +279,10 @@ SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
    without telling, and a peer that ignores an ON while its own ON waits.
 6. **(open)** Abbreviations of the command word (`//COM 1`): allowed when unique, but which ones are unique
    depends on LinKT's other `//` commands. PoPT knows only `//COMP`.
+7. **(open, known gap)** A program that sends the control line in one frame together with plain text typed
+   before it is not understood (3.1 frame rule): compression then stays off. No garbled text arises, only the
+   gain is lost; the user can switch on with COMP. LinKT and TOP send the line alone.
+8. **(open)** Link reset: whether SP, TOP and LinKT send their unacknowledged frames again after a reset (3.3).
+9. **(step 4)** The SID of the peer is not yet read for COMP (`peer_offers()` has no caller yet): until then SP
+   is switched on from PoPT only with `force` (CLI `COMP ON`, GUI with a question), or after the peer's own
+   `//COMP` line set `peer_can`. The GUI switch with its question comes with step 4 too.

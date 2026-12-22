@@ -194,7 +194,12 @@ class TestStateTabGolden(unittest.TestCase):
         # (eax_mode not 'off'; 'off' answers DM, tests/test_ax25_sabme_dm.py); before P1: no answer at all
         self.assertTrue(snap['S01 a rx SABME pf=1 cmd=1'].startswith('eax_mode set_modulo(128) insert_new_connection'),
                         snap['S01 a rx SABME pf=1 cmd=1'])
-        self.assertIn('send_UA ->5', snap['S01 a rx SABME pf=1 cmd=1'])
+        self.assertIn('send_UA(True) ->5', snap['S01 a rx SABME pf=1 cmd=1'])
+        # R41: T1 expiry with frames outstanding polls (AX.25 2.2 timer recovery) instead of sending them again;
+        # T3 expired in the same tick sends no second poll (before: two RR P, also in S6/S14-S16)
+        self.assertEqual(snap['S05 a cron t1_n2'], 'send_RR(cmd_bit=True,pf_bit=True) set_T1 ->7 n2=4')
+        for key in ('S05 a cron t1_t3', 'S06 a cron t1_t3', 'S08 a cron t1_t3', 'S15 a cron t1_t3'):
+            self.assertEqual(snap[key].count('pf_bit=True'), 1, key)
         # P3c: UA in S2 sets the modulus from what we sent (SABME 128, SABM 8)
         self.assertTrue(snap['S02 a rx UA pf=1 cmd=0'].startswith('set_modulo_from_ua'), snap['S02 a rx UA pf=1 cmd=0'])
         # P3d: connect requests and link resets go through send_connect (SABME or SABM by eax_mode); DM and FRMR in
@@ -204,9 +209,9 @@ class TestStateTabGolden(unittest.TestCase):
         self.assertIn("l2_end_reason='busy'", snap['S02 a rx DM pf=1 cmd=0'])
         self.assertEqual(snap['S02 a rx FRMR pf=1 cmd=0'], "eax_fall_back('FRMR')")
         # S1 answers SABM with UA and goes to S5
-        self.assertIn('send_UA ->5', snap['S01 a rx SABM pf=1 cmd=1'])
+        self.assertIn('send_UA(True) ->5', snap['S01 a rx SABM pf=1 cmd=1'])
         # S5: DISC command is answered with UA, the link ends (state 1)
-        self.assertTrue(snap['S05 a rx DISC pf=1 cmd=1'].startswith('send_UA ->1'), snap['S05 a rx DISC pf=1 cmd=1'])
+        self.assertTrue(snap['S05 a rx DISC pf=1 cmd=1'].startswith('send_UA(True) ->1'), snap['S05 a rx DISC pf=1 cmd=1'])
         # live report 21.12. (TNN 1.79, EAX): FRMR on an established link resets it with SABM(E) (S2), the session
         # stays; before: DISC (S4), the session was gone
         for st in range(5, 17):

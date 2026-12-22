@@ -30,6 +30,7 @@ except ImportError:             # Python built without liblzma: the type is simp
     lzma = None
 
 CHUNK = 64 * 1024
+LZMA_MEMLIMIT = 64 << 20   # decoder memory for one LZMA stream from the peer (DEV-Security R40 SOLL-1)
 LZH_MAX = 512 * 1024            # LZHUF is pure Python (about 1 s per 100 KiB): larger files are not packed/taken
 
 
@@ -104,7 +105,7 @@ class _ZlibUnpacker(_Bounded):
 class _LzmaUnpacker(_Bounded):
     def __init__(self, size: int):
         super().__init__(size)
-        self._d = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
+        self._d = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=LZMA_MEMLIMIT)
 
     def feed(self, data: bytes) -> list:
         self._check_open()

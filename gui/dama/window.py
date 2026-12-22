@@ -19,6 +19,16 @@ MASTER_COLS = ('dd_c_call', 'dd_c_state', 'dd_c_prio', 'dd_c_polls', 'dd_c_tries
 EVENT_COLS = ('dd_c_age', 'dd_c_side', 'dd_c_kind', 'dd_c_call', 'dd_c_detail')
 
 
+
+def mh_list(ph):
+    """ the MH list of the core (DEV-Core 22.12.: PoPTCore.get_MH is a property, get_mh() the method; the call
+    get_MH() raised TypeError and the window never saw a DAMA master) """
+    fnc = getattr(ph, 'get_mh', None)
+    if callable(fnc):
+        return fnc()
+    mh = getattr(ph, 'get_MH', None)
+    return mh() if callable(mh) else mh
+
 class _SideTab(ttk.Frame):
     """ head lines (label: value) and a table """
 
@@ -146,7 +156,7 @@ class DamaDiagWin(PoPTToplevel):
 
     def _mh_masters(self) -> dict:
         try:
-            mh = self._ph.get_MH()
+            mh = mh_list(self._ph)
             return m.mh_masters_by_port(mh.MH_db, lambda ent: mh.proto_flags(ent)['dama_master'])
         except Exception:      # noqa: BLE001 - no MH list: nothing heard
             return {}

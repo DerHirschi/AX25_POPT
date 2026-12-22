@@ -13,6 +13,7 @@ from types import MappingProxyType, SimpleNamespace
 
 import cli  # noqa: F401  (import order: avoids circular imports)
 from ax25.ax25_l3.ax25Connection import AX25Conn
+from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 
 
 def setUpModule():
@@ -44,8 +45,7 @@ def _conn(dx=None, port_id=4, port_cfg=None, stat_cfg=None, user=None, no_core=F
                                        'parm_eax_mode': 'accept', 'parm_eax_maxframe': 32})
     conn._stat_cfg = dict(stat_cfg or {})
     conn.user_db_ent = user
-    conn.pipe = None
-    conn.app_bind = None
+    conn.app_bind = None                            # conn.pipe reads it (no setter since R40 MUSS-3)
     conn._popt_handler = SimpleNamespace() if no_core else SimpleNamespace(get_dx_mode=lambda: dx)
     conn._set_packet_param()
     return conn
@@ -133,10 +133,10 @@ class TestNotCapped(unittest.TestCase):
         self.assertEqual(conn._eax_maxframe(), 32)
 
     def test_pipe_set_at_start_is_not_capped(self):
-        """ the overlay query itself says no while a pipe is there """
+        """ the overlay query itself says no while a pipe is there (the pipe endpoint is the app binding) """
         conn = AX25Conn.__new__(AX25Conn)
-        conn.pipe = object()
-        conn.app_bind = None
+        conn.app_bind = ConnPipeEndpoint.__new__(ConnPipeEndpoint)
+        self.assertIs(conn.pipe, conn.app_bind)
         conn._popt_handler = SimpleNamespace(get_dx_mode=lambda: _Dx({4: {'paclen': 10}}))
         conn.port_id = 4
         self.assertIsNone(conn._dx_overlay())

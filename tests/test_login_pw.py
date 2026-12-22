@@ -191,6 +191,7 @@ class TestSysServerChallenge(unittest.TestCase):
                 srv._check_response()
             self.assertIn('not allowed', srv.cmd_baycomSrv_login())
             srv._fails = 0
+            mod._FAIL_SERIES.clear()        # a new connection after the SYS brake (R40 MUSS-1) is over
             srv.cmd_baycomSrv_login()
             srv._text_input = 'x' * 70 + lp.baycom_expected(PW, srv._positions)
             srv._check_response()
