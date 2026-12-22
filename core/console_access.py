@@ -235,16 +235,28 @@ def clear_web_access(call: str, user_db=None, notes=None) -> str:
     return ''
 
 
-LEVEL_ERRORS = {
-    'level_err_call':    'call not in the user DB',
-    'level_err_unknown': 'unknown level',
+LEVEL_ERRORS = {        # error keys of rights_manager.set_rights_level (DEV-UserDB 2fcb6e75)
+    'rights_err_call':  'no valid call (or a held call)',
+    'rights_err_level': 'unknown level',
 }
 
 
+def _old_level(user_db, call: str) -> str:
+    """ the level before the change, for the audit (SECURITY>CORE-18): name, 'custom' or '-' (like
+        rights_manager.set_rights_level) """
+    stored = getattr(user_db, 'db', None)
+    entry = stored.get(call) if isinstance(stored, dict) else None
+    old = getattr(entry, 'rights', None)
+    if isinstance(old, str) and old:
+        return old
+    return 'custom' if isinstance(old, dict) and old else '-'
+
+
 def set_level(call: str, level: str, user_db=None, notes=None) -> str:
-    """ H3: rights level of the base call through rights_manager.set_rights_level (DEV-UserDB; the same setter
-        the user DB window uses), audit 'rights'/'level_set'. Only levels the rights_manager knows (whitelist).
-        '' = ok, else an error text """
+    """ H3: rights level of exactly this call (an SSID entry overrides its base call, as in the rights tab)
+        through rights_manager.set_rights_level (DEV-UserDB 2fcb6e75, the setter of the rights tab) with
+        by='console'; audit 'rights'/'level_set' via audit_offline (the engine is NullSecurity here). Only levels
+        known_rights_levels() names (whitelist). '' = ok, else an error text """
     from UserDB import rights_manager
     setter = getattr(rights_manager, 'set_rights_level', None)
     known = getattr(rights_manager, 'known_rights_levels', None)
@@ -258,28 +270,28 @@ def set_level(call: str, level: str, user_db=None, notes=None) -> str:
         user_db = USER_DB
     if getattr(user_db, '_save_blocked', False):
         return 'the user DB could not be read at start, it is not overwritten (see log)'
-    levels = tuple(known(user_db=user_db))
+    levels = tuple(known())
     level = str(level or '').strip()
     if level not in levels:
         return f"unknown level '{level}' ({'/'.join(levels)})"
-    base_call = call.split('-')[0]
     error = check_writable(os.path.dirname(CFG_user_db_json) or '.')
     if error:
         return error
     watch = FileWatch([CFG_user_db_json])
-    error = setter(base_call, level, user_db=user_db)
+    old = _old_level(user_db, call)
+    error = setter(call, level, user_db=user_db, by='console')
     if error:
         return f'level: {LEVEL_ERRORS.get(error, error)}'
     if watch.not_written():
         return f'{CFG_user_db_json} not written (see log)'
-    _audit('level_set', base_call, notes, service='rights', level=level)
+    _audit('level_set', call, notes, service='rights', level=level, old=old)
     return ''
 
 
 def run_set_level(call: str, level: str, out=print) -> int:
     notes = []
     error = set_level(call, level, notes=notes)
-    base = _clean_call(call).split('-')[0]
+    base = _clean_call(call)
     if error:
         out(f"Level not set: {error}")
         logger.error(f"Console-Access: rights level of {base} not set: {error}")

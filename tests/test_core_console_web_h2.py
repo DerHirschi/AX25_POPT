@@ -182,7 +182,7 @@ class TestSetLevel(unittest.TestCase):
         self.addCleanup(p.stop)
 
     def _rm(self, setter_result=''):
-        known = mock.Mock(return_value=('guest', 'user', 'admin'))
+        known = mock.Mock(return_value=('guest', 'user', 'admin'))     # known_rights_levels() takes no argument
         setter = mock.Mock(return_value=setter_result)
         return (mock.patch('UserDB.rights_manager.known_rights_levels', known, create=True),
                 mock.patch('UserDB.rights_manager.set_rights_level', setter, create=True), setter)
@@ -191,10 +191,21 @@ class TestSetLevel(unittest.TestCase):
         pk, ps, setter = self._rm()
         with pk, ps:
             self.assertEqual(ca.set_level('MD2XYZ-7', 'admin', user_db=self.db), '')
-        setter.assert_called_once_with('MD2XYZ', 'admin', user_db=self.db)
+        setter.assert_called_once_with('MD2XYZ-7', 'admin', user_db=self.db, by='console')    # exactly this call
         (args, kw), = self.audit
         self.assertEqual(args[:2], ('rights', 'level_set'))
-        self.assertEqual((kw['call'], kw['level'], kw['by']), ('MD2XYZ', 'admin', 'console'))
+        self.assertEqual((kw['call'], kw['level'], kw['by']), ('MD2XYZ-7', 'admin', 'console'))
+        self.assertEqual(kw['old'], '-')                    # no entry before (Mock db): '-'
+
+    def test_old_level_in_audit(self):
+        import types
+        db = types.SimpleNamespace(_save_blocked=False, db={'MD2XYZ': types.SimpleNamespace(rights='guest'),
+                                                            'MD3ABC': types.SimpleNamespace(rights={'x': 1})})
+        pk, ps, _setter = self._rm()
+        with pk, ps:
+            self.assertEqual(ca.set_level('MD2XYZ', 'admin', user_db=db), '')
+            self.assertEqual(ca.set_level('MD3ABC', 'user', user_db=db), '')
+        self.assertEqual([kw['old'] for _a, kw in self.audit], ['guest', 'custom'])
 
     def test_unknown_level_lists_known(self):
         pk, ps, setter = self._rm()
@@ -205,9 +216,9 @@ class TestSetLevel(unittest.TestCase):
         self.assertEqual(self.audit, [])
 
     def test_setter_error_no_audit(self):
-        pk, ps, _setter = self._rm('level_err_call')
+        pk, ps, _setter = self._rm('rights_err_call')
         with pk, ps:
-            self.assertIn('not in the user DB', ca.set_level('MD2XYZ', 'user', user_db=self.db))
+            self.assertIn('no valid call', ca.set_level('MD2XYZ', 'user', user_db=self.db))
         self.assertEqual(self.audit, [])
 
     def test_without_userdb_setter_rc2(self):
@@ -217,6 +228,22 @@ class TestSetLevel(unittest.TestCase):
         out = []
         self.assertEqual(ca.run_set_level('MD2XYZ', 'admin', out=out.append), ca.EXIT_ERROR)
         self.assertIn('not available', out[0])
+
+    def test_real_setter_end_to_end(self):
+        # counter-check with DEV-UserDB's setter in an own data folder: level stored, unknown level rc 2
+        from UserDB import rights_manager
+        if not hasattr(rights_manager, 'set_rights_level'):
+            self.skipTest('before DEV-UserDB 2fcb6e75')
+        with tempfile.TemporaryDirectory() as tmp:
+            res = _run(MAIN, tmp, ['--nogui', '--set-level', 'MD2XYZ', 'admin'])
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            show = _run(BLOCKER + "\nfrom UserDB.UserDBmain import USER_DB\n"
+                        "e = USER_DB.get_entry('MD2XYZ', add_new=False)\nprint('LEVEL', getattr(e, 'rights', None))\n",
+                        tmp)
+            self.assertIn('LEVEL admin', show.stdout, show.stdout + show.stderr)
+            res = _run(MAIN, tmp, ['--nogui', '--set-level', 'MD2XYZ', 'root'])
+            self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+            self.assertIn("unknown level 'root'", res.stdout)
 
     def test_args(self):
         import PoPT
