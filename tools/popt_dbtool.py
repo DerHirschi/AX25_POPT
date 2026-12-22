@@ -16,7 +16,8 @@ Options before the command: --db PATH (default: data/popt_db of this PoPT), --ba
 (default: data/backup/db/ next to the database).
 MySQL/MariaDB instead of the SQLite file: --mysql-db NAME [--mysql-host H] [--mysql-port P] [--mysql-user U]
 [--mysql-password-file FILE] (without the file the password is asked for; never on the command line).
-PoPT's own settings are not read (this tool never starts or imports PoPT).
+PoPT's own settings are not read and PoPT is never started; `import` in mode create reads PoPT's table definitions
+(sql_db) and creates only those tables.
 
 Way back for MySQL: create an empty database (e.g. popt_db_restore, GRANT for the PoPT user), stop PoPT,
 `import DIR --mysql-db popt_db_restore --apply`, then set this name under Settings > Database.
@@ -147,6 +148,11 @@ def cmd_vacuum(args) -> int:
 
 def _password(args) -> str:
     if args.mysql_password_file:
+        try:
+            if os.stat(args.mysql_password_file).st_mode & 0o077:
+                _out(f"warning: {args.mysql_password_file} can be read by others (chmod 600)")
+        except OSError:
+            pass                                # open() below reports a missing file
         with open(args.mysql_password_file, encoding='utf-8') as f:
             return f.read().strip()
     return getpass.getpass(f"password of {args.mysql_user}@{args.mysql_host}: ")
@@ -201,8 +207,13 @@ def cmd_import(args) -> int:
              f"mode {args.mode}; the target must be empty and PoPT stopped")
         _out("--apply to do it")
         return EXIT_OK
-    if not args.mysql_db and os.path.isfile(args.db) and _offline_refused(args):
-        return EXIT_REFUSED
+    if not args.mysql_db:
+        if os.path.isfile(args.db):
+            if _offline_refused(args):
+                return EXIT_REFUSED
+        else:                                   # a new database holds mails and user data: owner only
+            db_maint._make_private_dir(os.path.dirname(args.db))
+            db_maint._new_private_file(args.db)
     conn, mysql = _connect(args)
     try:
         result = db_export.import_neutral(conn, mysql, args.source, args.mode)
@@ -271,7 +282,7 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser('import', help='read an export into an empty database (PoPT stopped)')
     p.add_argument('source')
     p.add_argument('--mode', choices=('create', 'existing'), default='create',
-                   help='create: tables from the export (same backend); existing: tables PoPT created (move)')
+                   help='create: PoPT tables created by this tool; existing: tables PoPT created before')
     p.add_argument('--apply', action='store_true')
     p.set_defaults(func=cmd_import)
     p = sub.add_parser('check-mysql', help='CHECK TABLE ... QUICK of every table (MySQL/MariaDB)')

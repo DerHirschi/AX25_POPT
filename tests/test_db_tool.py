@@ -124,9 +124,23 @@ class TestDbTool(unittest.TestCase):
 
 class TestDbToolExport(unittest.TestCase):
     """ data plan S7: export / verify / import / check-mysql on SQLite (MySQL live in test_db_mysql_live) """
-    setUp = TestDbTool.setUp
     run_tool = TestDbTool.run_tool
-    open_like_popt = TestDbTool.open_like_popt
+
+    def setUp(self):
+        from test_db_maint_all_groups import fill, open_db
+        self.dir = tempfile.mkdtemp(prefix='popt_dbtool_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.path = os.path.join(self.dir, 'popt_db')
+        self.bak = os.path.join(self.dir, 'backup', 'db')
+        db = open_db(self.path)                     # PoPT's tables: an import creates only those
+        fill(db)
+        db.close_db()
+
+    def open_like_popt(self):
+        conn = sqlite3.connect(self.path, check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL;")
+        conn.execute("SELECT COUNT(*) FROM pms_in_msg").fetchone()
+        self.addCleanup(conn.close)
 
     def test_export_dry_run_then_apply_verify_import(self):
         code, out = self.run_tool('export')
@@ -166,6 +180,31 @@ class TestDbToolExport(unittest.TestCase):
         code, out = self.run_tool('--db', os.path.join(self.dir, 'x'), 'import', src, '--apply')
         self.assertEqual(code, 1)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'x')))
+
+    def test_new_import_file_is_private(self):
+        self.run_tool('--backup-dir', self.bak, 'export', '--apply')
+        (src,) = [os.path.join(self.bak, n) for n in os.listdir(self.bak)]
+        target = os.path.join(self.dir, 'new', 'popt_db')
+        old = os.umask(0o002)
+        try:
+            code, out = self.run_tool('--db', target, 'import', src, '--apply')
+        finally:
+            os.umask(old)
+        self.assertEqual(code, 0, out)
+        self.assertEqual(os.stat(target).st_mode & 0o777, 0o600)
+        self.assertEqual(os.stat(os.path.dirname(target)).st_mode & 0o777, 0o700)
+
+    def test_password_file_readable_by_others_warns(self):
+        pw = os.path.join(self.dir, 'pw')
+        with open(pw, 'w') as f:
+            f.write('secret-test')
+        os.chmod(pw, 0o644)
+        out = io.StringIO()
+        args = popt_dbtool.build_parser().parse_args(['--mysql-db', 'x', '--mysql-password-file', pw, 'check-mysql'])
+        with contextlib.redirect_stdout(out):
+            self.assertEqual(popt_dbtool._password(args), 'secret-test')
+        self.assertIn('chmod 600', out.getvalue())
+        self.assertNotIn('secret-test', out.getvalue())
 
     def test_mysql_only_and_sqlite_only_commands(self):
         code, out = self.run_tool('check-mysql')
