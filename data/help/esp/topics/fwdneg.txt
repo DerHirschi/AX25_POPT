@@ -1,0 +1,10 @@
+# PoPT CLI help (fwdneg, esp) - lines <= 79 chars, see data/help/README.txt
+@short FWDNEG: dos buzones PoPT negocian el forward
+@see FWDINFO
+FWDNEG es una línea con la que otro buzón PoPT negocia con este buzón una
+propuesta de forward. Para los usuarios el comando no significa nada. El
+otro buzón se identifica con la contraseña S&F o con un código de un solo
+uso del sysop; ninguno de los dos va en texto claro. Al final cada lado
+solo tiene un borrador, que se guarda solo con el clic del sysop.
+Por defecto este buzón no acepta ninguna negociación. A través de
+digipeaters se rechaza, a través de nodos se permite.

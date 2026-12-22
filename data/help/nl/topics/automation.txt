@@ -1,0 +1,28 @@
+# PoPT CLI help (automation, nl) - lines <= 79, see data/help/README.txt
+@short Automatisering: eigen regels, zendrem en meldingen
+@see RULE, SCHED, BEACON, SYS
+@sysop
+Regels koppelen een trigger (tijd, tijdvenster, GPIO, alarm, sensor,
+DX-modus, CLI, MQTT) aan acties (GPIO, variabele, sysop-melding, baken,
+APRS-baken, AutoMail, DX-modus). Je stelt ze in op de PoPT-computer in de
+planner (Netwerk > Planner), tabblad "Regels".
+Dezelfde sysop-melding van een regel verschijnt hoogstens één keer per
+60 s (per actie, 0 = elke); de volgende telt de achtergehouden: "(+n)".
+Zendrem: baken, APRS-baken en AutoMail zenden per actie hoogstens elke
+600 s (minstens 10 s), 6 keer per uur per regel (1 tot 60), 20 keer per uur
+voor alle regels samen. Ze is niet uit te schakelen en blijft gelden na
+een herstart van PoPT.
+Is de poort van een baken uitgevallen, dan zendt PoPT het niet later na.
+De monitor en de melding (categorie "Poort draait niet") melden per regel
+hoogstens elke 15 minuten: niet verzonden, poort down. De planner toont
+"niet verzonden". De zendrem telt de poging niet mee.
+De sysop start regels met de trigger CLI na SYS met RULE FIRE <command>
+(lijst: RULE). Geïmporteerde regels lopen nooit, tot ze op de
+PoPT-computer zijn ingeschakeld, ook niet via RULE FIRE.
+Regels uit een vreemde configuratie komen uitgeschakeld binnen en gemarkeerd
+als "geïmporteerd", regels met een GPIO-actie nooit. Ze worden alleen op de
+PoPT-computer in het tabblad "Regels" ingeschakeld, nadat PoPT heeft
+getoond wat ze zenden.
+Een foute regel wordt met reden geweigerd (log), de andere lopen door. Een
+tijdregel loopt één keer per dag, ook na een herstart; in het gat bij de
+overgang naar zomertijd om 03:00.

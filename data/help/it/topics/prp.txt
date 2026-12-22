@@ -1,0 +1,22 @@
+# PoPT CLI help (prp, it) - lines <= 79 chars, see data/help/README.txt
+@short PRP: manutenzione remota fra due stazioni PoPT
+@see SYS, RIGHTS
+PRP è il protocollo di controllo remoto da PoPT a PoPT. Funziona in modo
+invisibile in una connessione esistente (radio o NET/ROM); gli altri
+programmi (FBB, TNN, BPQ) non se ne accorgono. Nulla è cifrato, ma la
+password non va mai in aria (challenge response).
+Per PRP admin la stazione chiamante ha bisogno sulla stazione di
+destinazione di:
+- "Accesso remoto generalmente permesso" attivo lì, livello di diritti
+  admin,
+- una password (almeno 8 caratteri): database utenti della stazione di
+  destinazione, nominativo base della stazione chiamante, scheda
+  "Diritti Remoti", campo "Password di accesso (per login PRP)" (la
+  stessa di SYS).
+Dalla sua parte PoPT fa il login con lo stesso campo nella voce della
+stazione di destinazione, altrimenti con la sua "Password Sys".
+PRP via UI (senza connessione): Impostazioni › PRP, scheda "PRP via UI".
+Spento di default. La chiave per ogni coppia di stazioni si inserisce a
+mano allo stesso modo su entrambe le stazioni e non viene mai inviata.
+Intestazione e contenuto restano leggibili per tutti, la chiave prova solo
+l'origine.

@@ -1,0 +1,18 @@
+# PoPT CLI help (prp, pl) - lines <= 79 chars, see data/help/README.txt
+@short PRP: zdalna obsługa między dwiema stacjami PoPT
+@see SYS, RIGHTS
+PRP to protokół zdalnego sterowania od PoPT do PoPT. Działa niewidocznie
+w istniejącym połączeniu (radio lub NET/ROM); inne programy (FBB, TNN,
+BPQ) niczego nie zauważają. Nic nie jest szyfrowane, ale hasło nigdy nie
+idzie w eter (challenge response).
+Do PRP admin stacja wywołująca potrzebuje na stacji docelowej:
+- włączone tam "Dostęp zdalny ogólnie dozwolony", poziom praw admin,
+- hasło (co najmniej 8 znaków): baza użytkowników stacji docelowej, znak
+  bazowy stacji wywołującej, zakładka "Prawa zdalne", pole
+  "Hasło dostępu (do logowania PRP)" (to samo co dla SYS).
+Po swojej stronie PoPT loguje się tym samym polem we wpisie stacji
+docelowej, w przeciwnym razie swoim "Hasło Sys".
+PRP przez UI (bez połączenia): Ustawienia › PRP, zakładka "PRP przez UI".
+Domyślnie wyłączone. Klucz dla każdej pary stacji wpisuje się ręcznie tak
+samo na obu stacjach i nigdy się go nie wysyła. Nagłówek i treść pozostają
+czytelne dla wszystkich, klucz tylko potwierdza pochodzenie.

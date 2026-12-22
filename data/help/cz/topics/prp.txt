@@ -1,0 +1,18 @@
+# PoPT CLI help (prp, cz) - lines <= 79 chars, see data/help/README.txt
+@short PRP: dálková správa mezi dvěma stanicemi PoPT
+@see SYS, RIGHTS
+PRP je protokol dálkového ovládání z PoPT do PoPT. Běží neviditelně
+v existujícím spojení (rádio nebo NET/ROM); jiné programy (FBB, TNN, BPQ)
+nic nepoznají. Nic není šifrováno, ale heslo nikdy nejde do éteru
+(challenge response).
+Pro PRP admin potřebuje volající stanice na cílové stanici:
+- je tam zapnuto "Dálkový přístup v zásadě povolen", úroveň práv admin,
+- heslo (nejméně 8 znaků): databáze uživatelů cílové stanice, základní
+  značka volající stanice, záložka "Vzdálená práva", pole
+  "Přístupové heslo (pro PRP přihlášení)" (stejné jako pro SYS).
+Na své straně se PoPT přihlašuje stejným polem v záznamu cílové stanice,
+jinak svým "Sys-Heslo".
+PRP přes UI (bez spojení): Nastavení › PRP, záložka "PRP přes UI".
+Ve výchozím stavu vypnuto. Klíč pro každou dvojici stanic se zadá ručně
+stejně na obou stanicích a nikdy se neposílá. Hlavička a obsah zůstávají
+čitelné pro všechny, klíč jen prokazuje původ.

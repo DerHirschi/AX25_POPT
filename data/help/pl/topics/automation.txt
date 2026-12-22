@@ -1,0 +1,27 @@
+# PoPT CLI help (automation, pl) - lines <= 79, see data/help/README.txt
+@short Automatyzacja: własne reguły, hamulec nadawania i komunikaty
+@see RULE, SCHED, BEACON, SYS
+@sysop
+Reguły łączą wyzwalacz (godzina, okno czasowe, GPIO, alarm, czujnik, tryb
+DX, CLI, MQTT) z akcjami (GPIO, zmienna, komunikat dla sysopa, beacon,
+beacon APRS, AutoMail, tryb DX). Tworzy się je na komputerze PoPT
+w planerze (Sieć > Planer), zakładka "Reguły".
+Ten sam komunikat dla sysopa z jednej reguły pojawia się najwyżej raz na
+60 s (na akcję, 0 = każdy); następny podaje liczbę wstrzymanych: "(+n)".
+Hamulec nadawania: beacon, beacon APRS i AutoMail nadają na akcję najwyżej
+co 600 s (co najmniej 10 s), 6 razy na godzinę na regułę (1 do 60), 20 razy
+na godzinę dla wszystkich reguł. Nie da się go wyłączyć i działa także po
+restarcie PoPT.
+Gdy port beaconu nie działa, PoPT nie nadaje go później. Monitor
+i powiadomienie (kategoria "Port nie działa") zgłaszają na regułę najwyżej
+co 15 minut: nie wysłano, port nie działa. Planer pokazuje "nie wysłano".
+Hamulec nadawania nie liczy tej próby.
+Sysop wyzwala reguły z wyzwalaczem CLI po SYS poleceniem RULE FIRE
+<command> (lista: RULE). Zaimportowane reguły nigdy nie działają, dopóki
+nie zostaną włączone na komputerze PoPT, także nie przez RULE FIRE.
+Reguły z obcej konfiguracji przychodzą wyłączone i oznaczone jako
+"zaimportowana", reguły z akcją GPIO nigdy. Włącza się je tylko na
+komputerze PoPT w zakładce "Reguły", gdy PoPT pokaże, co nadają.
+Błędna reguła jest odrzucana z podaniem powodu (log), pozostałe działają
+dalej. Reguła czasowa działa raz dziennie, także przez restart; w luce
+czasu letniego o 03:00.

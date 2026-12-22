@@ -1,7 +1,7 @@
 # PoPT CLI help (sys, en) - lines <= 79 chars, see data/help/README.txt
 @short Sysop login (BayCom procedure)
 @syntax SYS
-@see LOGOUT, HELP
+@see LOGOUT, HELP, PRP
 PoPT answers with five numbers, e.g. 'Enter password chars> 2 5 1 4 3'.
 Send one line that contains the characters of your sysop password at these
 positions, in this order. Other characters around them are allowed, so the

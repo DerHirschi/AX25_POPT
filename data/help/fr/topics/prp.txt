@@ -1,0 +1,20 @@
+# PoPT CLI help (prp, fr) - lines <= 79 chars, see data/help/README.txt
+@short PRP : maintenance à distance entre deux stations PoPT
+@see SYS, RIGHTS
+PRP est le protocole de télécommande de PoPT à PoPT. Il passe de façon
+invisible dans une connexion existante (radio ou NET/ROM) ; les autres
+programmes (FBB, TNN, BPQ) ne remarquent rien. Rien n'est chiffré, mais le
+mot de passe ne passe jamais sur l'air (défi-réponse).
+Pour PRP admin, la station appelante a besoin, sur la station cible :
+- "Accès distant généralement autorisé" activé là-bas, niveau de droits
+  admin,
+- un mot de passe (8 caractères au moins) : base de données utilisateur de
+  la station cible, indicatif de base de la station appelante, onglet
+  "Droits à distance", champ "Mot de passe d’accès (pour connexion PRP)"
+  (le même que pour SYS).
+De son côté, PoPT se connecte avec le même champ dans la fiche de la
+station cible, sinon avec son "Mot de passe Sys".
+PRP par UI (sans connexion) : Paramètres › PRP, onglet "PRP par UI".
+Désactivé par défaut. La clé de chaque paire de stations est saisie à la
+main, identique sur les deux stations, et n'est jamais envoyée. L'en-tête
+et le contenu restent lisibles par tous, la clé prouve seulement l'origine.

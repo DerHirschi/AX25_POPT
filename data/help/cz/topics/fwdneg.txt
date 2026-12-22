@@ -1,0 +1,10 @@
+# PoPT CLI help (fwdneg, cz) - lines <= 79 chars, see data/help/README.txt
+@short FWDNEG: dvě schránky PoPT vyjednávají forward
+@see FWDINFO
+FWDNEG je řádek, kterým jiná schránka PoPT vyjednává s touto schránkou
+návrh forwardu. Pro uživatele příkaz nic neznamená. Druhá schránka se
+prokáže heslem S&F nebo jednorázovým kódem sysopa; ani jedno nejde jako
+prostý text. Na konci má každá strana jen návrh, uloží se teprve kliknutím
+sysopa.
+Ve výchozím stavu tato schránka žádné vyjednávání nepřijímá. Přes
+digipeatery je odmítnuto, přes uzly je povoleno.

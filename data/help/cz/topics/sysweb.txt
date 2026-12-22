@@ -1,0 +1,17 @@
+# PoPT CLI help (sysweb, cz) - lines <= 79 chars, see data/help/README.txt
+@short Systémový web: přihlášení sysopa v prohlížeči
+@see WEBUSER, WEBCODE, SYS
+Systémový web ukazuje sysopovi stav stanice v prohlížeči (jen ke čtení).
+Ve výchozím stavu je vypnutý a běží jen na počítači stanice
+(Nastavení › Web › Systémový web, výchozí http://127.0.0.1:10082/).
+Přístup se nastavuje jen u programu: databáze uživatelů, základní značka
+sysopa, záložka "Vzdálená práva", rámeček "Systémový web (přístup sysopa)":
+role admin, operator nebo viewer, potom "Nastavit heslo …" (10 až 128
+znaků, bez značky, samostatné heslo). Bez GUI (PoPT zastavený):
+PoPT.py --set-password <call> --for web --role admin (--clear odstraní roli
+i heslo). Nikdy přes rádio, Telnet ani web.
+Přihlášení značkou a tímto heslem. Nové heslo nebo nová role ukončí běžící
+relace. Když je dálkové ovládání zamčené, systémový web odmítne každé
+přihlášení sysopa.
+Uživatelé schránky používají web BBS: tam se zaregistrují a pak zde potvrdí
+kód příkazem WEBCODE <code>.

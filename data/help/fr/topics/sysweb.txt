@@ -1,0 +1,19 @@
+# PoPT CLI help (sysweb, fr) - lines <= 79 chars, see data/help/README.txt
+@short Web système : connexion du sysop dans le navigateur
+@see WEBUSER, WEBCODE, SYS
+Le web système montre au sysop l'état de la station dans le navigateur
+(lecture seule). Il est désactivé par défaut et ne tourne que sur
+l'ordinateur de la station (Paramètres › Web › System web, par défaut
+http://127.0.0.1:10082/).
+Accès seulement depuis le programme : base de données utilisateur,
+indicatif de base du sysop, onglet "Droits à distance", cadre
+"Web système (accès sysop)" : rôle admin, operator ou viewer, puis
+"Définir le mot de passe …" (10 à 128 caractères, sans l'indicatif, un mot
+de passe à part). Sans GUI (PoPT arrêté) :
+PoPT.py --set-password <call> --for web --role admin (--clear supprime le
+rôle et le mot de passe). Jamais par radio, Telnet ou web.
+Connexion avec l'indicatif et ce mot de passe. Un nouveau mot de passe ou
+un nouveau rôle termine les sessions en cours. Tant que la télécommande est
+verrouillée, le web système refuse toute connexion sysop.
+Les utilisateurs de la boîte utilisent le web BBS : s'y inscrire, puis
+confirmer le code ici avec WEBCODE <code>.

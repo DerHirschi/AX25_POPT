@@ -1,0 +1,10 @@
+# PoPT CLI help (fwdneg, it) - lines <= 79 chars, see data/help/README.txt
+@short FWDNEG: due caselle PoPT negoziano il forward
+@see FWDINFO
+FWDNEG è una riga con cui un'altra casella PoPT negozia con questa una
+proposta di forward. Per gli utenti il comando non significa nulla.
+L'altra casella si identifica con la password S&F o con un codice monouso
+del sysop; nessuno dei due viaggia in chiaro. Alla fine ogni parte ha solo
+una bozza, che viene salvata solo con il clic del sysop.
+Di default questa casella non accetta negoziazioni. Tramite digipeater
+vengono rifiutate, tramite nodi sono permesse.
