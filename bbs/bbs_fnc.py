@@ -277,6 +277,14 @@ def _as_bytes(value) -> bytes:
     return str(value).encode('latin-1', 'replace')
 
 
+def crlf_lines(content: bytes) -> bytes:
+    """ TESTBBS #8: every line ending CR LF, for the content of a binary (FA) mail. FBB keeps its messages
+        with CR LF and turns a bare CR into CR LF itself; OpenBCM reads the unpacked mail with fgets, so a line
+        ends only at LF: text lines with a bare CR (as typed in the box) ran into one long line, cut in fixed
+        pieces, and only the rest after the last CR of each piece was stored (mail mangled, no error). """
+    return content.replace(CR + LF, CR).replace(LF, CR).replace(CR, CR + LF)
+
+
 def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
     """ Header lines + exactly one blank line + text, like FBB (F-A, FBB test 2026-12-20).
         The stored header may or may not end with CR LF. """
