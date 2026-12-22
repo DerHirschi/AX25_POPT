@@ -320,8 +320,9 @@ class CompLink:
 
     def _peer_may(self) -> bool:
         if not self.allow_peer:
-            self.error = ('the peer asks to switch compression on; not allowed for this station (allowed after an '
-                          'offer in its SID, or with COMP "on" for the station in the UserDB)')
+            self.error = ('the peer asks to switch compression on; not allowed for this station (no offer in its'
+                          ' SID; to allow: enter the station as a person (SYSOP) in the UserDB, or set its COMP '
+                          '"on")')
             return False
         if not self.codec_ready:
             self.error = 'peer asks for compression, no codec'
@@ -346,7 +347,8 @@ class CompLink:
                 if self.answer_decline:
                     return [Out(_line(FAMILY_SP, '0'), True)]
                 self.error = ('the peer switched compression on and sends packed; not allowed here: it must switch '
-                              'COMP off itself, or set COMP "on" for the station in the UserDB')
+                              'COMP off itself; to allow: enter the station as a person (SYSOP) in the UserDB, or set its '
+                              'COMP "on"')
             return []
         if word == b'1':
             self._set(True, True)

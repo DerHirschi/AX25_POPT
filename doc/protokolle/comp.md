@@ -302,7 +302,7 @@ SP has one flag for both directions. A switch acts from the next frame on.
   is in effect off by default
   (a deviation from "on by default like WinSTOP"); with them COMP works with UserDB `on` or with our own
   `COMP ON`. A refused request gives the operator one notice per connection that names the way: an offer in
-  the SID or COMP `on` for the station in the UserDB.
+  the SID, the station entered as a person (SYSOP) or COMP `on` for it in the UserDB.
   Without permission a request (`//COMP 1`, `//COMP ON`, `#HUF:ON#`, `#HUF:1#`) is only noted (`err`); a
   `//COMP 1` after an offer is also declined with a packed `//COMP 0` (3.1). A setting that cannot be read
   counts as "not allowed".
