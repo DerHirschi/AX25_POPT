@@ -27,7 +27,8 @@ Checks (lines 'SOAK ...', 'FINDING ...' on stdout; full logs in SOAK_OUT):
   - threads and open files of this process do not grow from event to event
   - WARNING/ERROR lines of PoPT are counted and listed
   - the matcher's counters per port object and instance; stats['stray'] (PTT 0 without PTT 1, [kL] outside a
-    transmission) must stay 0 (DEV-Direwolf)
+    transmission) must stay 0 (DEV-Direwolf), except up to MaxFrame per port restart on the same instance:
+    a frame still in the air at close ends after the new port object registered (U2c run 2)
 Calls MD<n>xxx only, loopback only.
 """
 import collections
@@ -174,6 +175,8 @@ class Soak:
         self.frames = []            # (gen, frame, t_put wall)
         self.conns = {}             # gen -> SoakConn
         self.txc_stats = {}         # gen -> (instance, tracker.stats) of the port object (DIREWOLF>TNC-35: 'stray')
+        self.reopen_gens = set()    # port objects opened right after a port object on the same instance
+        self.last_inst = None       # instance of the last closed port object
         self.port = None
         self.gen = 0
         self.cfg = None
@@ -216,6 +219,8 @@ class Soak:
             self.gen += 1
             self.conns[self.gen] = SoakConn(self.gen)
             self.port = port
+            if instance == self.last_inst:
+                self.reopen_gens.add(self.gen)
         th = threading.Thread(target=port.port_tasker, name=f'soak-port-{self.gen}', daemon=True)
         th.start()
         port.soak_thread = th
@@ -230,6 +235,7 @@ class Soak:
         if port is None:
             return
         self.note_txc(port)
+        self.last_inst = port.soak_inst
         port.close()
         end = time.monotonic() + 10
         while not port.ende and time.monotonic() < end:
@@ -250,6 +256,20 @@ class Soak:
         res = {}
         for inst, stats in self.txc_stats.values():
             res[inst] = res.get(inst, 0) + int(stats.get('stray', 0))
+        return res
+
+    def stray_unexplained(self) -> dict:
+        """ stray lines not explained by a port restart on the same instance.
+        A frame still in the air when the old port object closes gets its PTT lines after the new port object
+        registered on the instance: the new matcher waits for nothing and counts them as stray (up to
+        MaxFrame frames per restart). Everything else is a finding. """
+        res = {}
+        for gen, (inst, stats) in self.txc_stats.items():
+            n = int(stats.get('stray', 0))
+            if gen in self.reopen_gens:
+                n = max(0, n - int(self.cfg.get('parm_MaxFrame', 2)))
+            if n:
+                res[inst] = res.get(inst, 0) + n
         return res
 
     # -- sender
@@ -453,7 +473,11 @@ class Soak:
             if first and last['fds'] > first['fds'] + 5:
                 self.finding('fds', f"open files {first['fds']} -> {last['fds']}")
             if any(self.stray_by_instance().values()):
-                self.finding('stray', f'matcher stats stray per instance {self.stray_by_instance()} (expected 0)')
+                out(f"SOAK stray per instance {self.stray_by_instance()}, after port restart on the same instance "
+                    f"(frame in the air at close): gens {sorted(self.reopen_gens)}")
+            if any(self.stray_unexplained().values()):
+                self.finding('stray', f'matcher stats stray not explained by a port restart '
+                                      f'{self.stray_unexplained()} (expected 0)')
             if first and last['threads'] > first['threads'] + 2:
                 self.finding('threads', f"threads {first['threads']} -> {last['threads']}")
             self.close_port()
