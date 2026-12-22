@@ -452,6 +452,25 @@ class TestSysRules(unittest.TestCase):
                 self.assertLogs('PoPT', level='ERROR'):
             self.assertIsNone(SysFacade(rule_api=api).section('rules'))  # fail closed, never half data
 
+    def test_refused_rule_shown_once(self):
+        """ PLAN-AUTOMATION>WEB-4: list_rules marks a refused stored rule ('rejected': reason); the facade shows it
+        in its row and not again under rejected(); an older rule_api without the field: '' (runs) """
+        api = self.api([self.rule(), self.rule('r2')], rejected=[('r2', 'port 9 gone'), ('r9', 'bad file')])
+        plain = api.list_rules
+
+        def marked():
+            return [dict(r, rejected='port 9 gone at 198.51.100.4' if r['id'] == 'r2' else '') for r in plain()]
+        api.list_rules = marked
+        data = SysFacade(rule_api=api).section('rules')
+        self.assertEqual([r['rejected'] for r in data['items']][0], '')
+        self.assertIn('port 9 gone', data['items'][1]['rejected'])
+        self.assertNotIn('198.51.100.4', data['items'][1]['rejected'])
+        self.assertEqual([r['id'] for r in data['rejected']], ['r9'])       # r2 only in its row
+        api.list_rules = plain                                              # older rule_api: reason from rejected()
+        data = SysFacade(rule_api=api).section('rules')
+        self.assertEqual([r['rejected'] for r in data['items']], ['', 'port 9 gone'])
+        self.assertEqual([r['id'] for r in data['rejected']], ['r9'])
+
     def test_without_rule_core_not_available(self):
         with self.assertLogs('PoPT', level='ERROR'):
             self.assertIsNone(SysFacade(popt_core=SimpleNamespace()).section('rules'))

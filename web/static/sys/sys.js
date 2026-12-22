@@ -248,14 +248,20 @@
   function renderRules(d) {
     const items = d && d.available ? d.items : null;
     fill($('rows-rules'), items && items.map(function (r) {
-      const st = r.imported && !r.enabled ? ['importiert, aus', 'warn'] : r.enabled ? (r.active ? ['aktiv', ''] : ['an', '']) : ['aus', 'off'];
-      const kind = (r.builtin ? 'GPIO (eingebaut)' : 'eigene') + (r.radio ? ', sendet' : '');
-      return row([[r.name || r.id, 'm'], [pill(st[0], st[1]), ''], r.text, [kind, 'hide-s']]);
-    }), 4, 'keine Regeln');
+      const st = r.rejected ? ['abgelehnt', 'bad'] : r.imported && !r.enabled ? ['importiert, aus', 'warn']
+        : r.enabled ? (r.active ? ['aktiv', ''] : ['an', '']) : ['aus', 'off'];
+      const kind = (r.builtin ? 'GPIO' : 'eigen') + (r.radio ? ' · Funk' : '');
+      // the short text under the name, both wrap: the table fits 1280 px and a phone without scrolling sideways
+      const cell = el('div');
+      cell.appendChild(el('div', r.name || r.id, 'rname'));
+      cell.appendChild(el('div', r.text, 'rtext'));
+      if (r.rejected) { cell.appendChild(el('div', 'abgelehnt: ' + r.rejected, 'rtext bad')); }
+      return row([[cell, 'wrap'], [pill(st[0], st[1]), ''], [kind, 'hide-s']]);
+    }), 3, 'keine Regeln');
     const rej = d && d.available ? d.rejected : [];
     $('rules-rej-card').hidden = !rej.length;
     fill($('rows-rules-rej'), rej.map(function (r) { return row([[r.id, 'm'], r.reason]); }), 2, '');
-    if (items) { badge('n-rules', rej.length, 'warn'); }
+    if (items) { badge('n-rules', rej.length + items.filter(function (r) { return r.rejected; }).length, 'warn'); }
   }
 
   const LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];

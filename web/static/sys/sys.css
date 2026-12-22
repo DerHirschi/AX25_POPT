@@ -51,6 +51,10 @@ button.tile:hover { border-color: var(--accent); }
 .sys td.m { font-family: ui-monospace, monospace; font-size: 13.5px; }
 .sys td.num, .sys th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .sys tr:last-child td { border-bottom: 0; }
+.sys td.wrap { white-space: normal; overflow-wrap: break-word; width: 100%; }
+.rname { font-family: ui-monospace, monospace; font-size: 13.5px; }
+.rtext { color: var(--mute); font-size: .85rem; }
+.rtext.bad { color: var(--bad); }
 .sys td.na { color: var(--mute); font-style: italic; white-space: normal; }
 table.ev { table-layout: fixed; }
 table.ev td:first-child { width: 4.6rem; color: var(--mute); }

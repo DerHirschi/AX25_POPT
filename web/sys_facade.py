@@ -190,18 +190,27 @@ class SysFacade:
             if not callable(get_manager):
                 raise LookupError('get_automation')
             api = RuleApi(get_manager=get_manager)
+        refused = {}
+        for r in list(api.rejected() or [])[:LIST_MAX]:
+            if isinstance(r, dict):
+                refused.setdefault(_txt(r.get('id'), 40), _txt(r.get('reason'), 120))
         rows = []
         for rule in list(api.list_rules() or [])[:LIST_MAX]:
+            rid = _txt(rule.get('id'), 40)
+            # PLAN-AUTOMATION>WEB-4: a stored rule the core refused carries the reason ('' = runs); an older
+            # rule_api without the field: the reason from rejected() - a refused rule never shows as running
+            why = rule.get('rejected') if 'rejected' in rule else refused.get(rid, '')
             rows.append({
-                'id': _txt(rule.get('id'), 40), 'name': _txt(rule.get('name'), 60),
+                'id': rid, 'name': _txt(rule.get('name'), 60),
                 'enabled': rule.get('enabled') is True, 'imported': rule.get('imported') is True,
                 'builtin': rule.get('builtin') is True, 'radio': rule.get('radio') is True,
                 'active': rule.get('active') is True, 'trigger': _txt(rule.get('trigger'), 20),
                 'actions': [_txt(a, 20) for a in list(rule.get('actions') or [])[:RULE_ACTIONS_MAX]],
                 'text': _mask_ips(_txt(describe(api.get_rule(rule.get('id')), 'de'), 120)),
+                'rejected': _mask_ips(_txt(why or '', 120)),
             })
-        rejected = [{'id': _txt(r.get('id'), 40), 'reason': _mask_ips(_txt(r.get('reason'), 120))}
-                    for r in list(api.rejected() or [])[:LIST_MAX] if isinstance(r, dict)]
+        listed = {r['id'] for r in rows}
+        rejected = [{'id': rid, 'reason': _mask_ips(why)} for rid, why in refused.items() if rid not in listed]
         return {'items': rows, 'rejected': rejected}
 
     def _accounts_list(self) -> list:
