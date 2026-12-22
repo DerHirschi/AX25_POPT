@@ -1040,7 +1040,10 @@ class TestTelnetServer(unittest.TestCase):
         c = self.client()
         c.read_until(b'Call: ')
         c.send(b'MD1CAL\r\n')
-        self.assertIsNotNone(c.read_until(b'Already connected.'))
+        # no session holds the call (R42: a dropped one whose station still ends): the login waits for the
+        # release (TAKEOVER_WAIT_SEC), then busy. Online elsewhere -> at once: test_telnet_busy_no_attempt_r42
+        from ax25.ax25_ports.telnet.telnet_server import TAKEOVER_WAIT_SEC
+        self.assertIsNotNone(c.read_until(b'Already connected.', timeout=TAKEOVER_WAIT_SEC + 5))
         self.assertIn('login_fail:busy', self.kinds())
 
     def test_limits_per_ip_and_total(self):

@@ -297,6 +297,12 @@ class TelnetPort(AX25Port):
     def submit_client_closed(self, session):
         self._cmd_q.put(('close', session, None))
 
+    def prp_transparent(self, call: str) -> bool:
+        """ PRP (and other binary protocols) may run on the link of this call: its telnet session has
+        TRANSMIT-BINARY in both directions (RFC 856, KOORDINATION>TELNET-23). Port thread. """
+        entry = self._stations.get(str(call or '').upper())
+        return bool(entry is not None and getattr(entry[1], 'binary', False))
+
     def get_telnet_sessions(self) -> list:
         """ Snapshot for GUI/CLI (port thread data, copied without lock: values may be 1 loop old). """
         result = []

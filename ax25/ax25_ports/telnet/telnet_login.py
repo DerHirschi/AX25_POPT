@@ -31,6 +31,9 @@ MSG_TOO_MANY = 'Too many failed logins. Bye.'
 MSG_TIMEOUT = 'Login timeout. Bye.'
 MSG_BAD_CALL = 'Invalid callsign.'
 MAX_QUEUED_LINES = 20
+# right credentials, but no session possible now (call online, no NODE station, user DB full): the answer is
+# shown and the dialog goes on; never a failed attempt of this connection (telnet_login.md 2.4/5, S9 R42)
+NO_ATTEMPT_REASONS = ('busy', 'no_node', 'full')
 
 
 def normalize_call(text: str) -> str:
@@ -161,7 +164,8 @@ class LoginMachine:
         return self._fail(self.call, reason or 'bad_pw', message or MSG_INCORRECT)
 
     def _fail(self, call: str, reason: str, message: str) -> bytes:
-        self.attempts += 1
+        if reason not in NO_ATTEMPT_REASONS:
+            self.attempts += 1
         self._events.append(('login_fail', call, reason))
         self.call = ''
         self.queued_lines = []
