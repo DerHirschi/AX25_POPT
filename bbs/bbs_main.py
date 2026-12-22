@@ -1733,7 +1733,9 @@ class BBS:
         # Overwrite all FWD Settings.
         if fwd_bbs_call:
             new_msg['fwd_bbs_call'] = fwd_bbs_call
-            self._db.bbs_insert_local_msg_to_fwd(new_msg)
+            if not self._db.bbs_insert_local_msg_to_fwd(new_msg):
+                BBS_LOG.error(log_tag + f"Msg: {mid}: not stored for forward to {fwd_bbs_call}")
+                return False
             self._build_new_fwd_Q()
             return True
 
@@ -1742,7 +1744,10 @@ class BBS:
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
-                self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
+                # CLEANUP>BBS-12: an empty text or a DB error stores nothing; the GUI must not close as if sent
+                if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
+                    BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")
+                    return False
                 return True
 
         # Private Mails
@@ -1758,7 +1763,9 @@ class BBS:
                 return False
             BBS_LOG.info(log_tag + f"Msg: {mid}  PN FWD to {fwd_bbs_call}")
             new_msg['fwd_bbs_call'] = fwd_bbs_call
-            self._db.bbs_insert_local_msg_to_fwd(new_msg)
+            if not self._db.bbs_insert_local_msg_to_fwd(new_msg):
+                BBS_LOG.error(log_tag + f"Msg: {mid}: PN not stored for forward to {fwd_bbs_call}")
+                return False
             self._build_new_fwd_Q()
             return True
 
@@ -1811,7 +1818,9 @@ class BBS:
             new_msg = self._check_redir_hbbs(msg=new_msg)
             if self._is_fwd_local(msg=new_msg):
                 BBS_LOG.info(log_tag + f"Msg: {mid} is Local. No Forwarding needed")
-                self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg)
+                if not self._db.bbs_insert_msg_fm_fwd(msg_struc=new_msg):
+                    BBS_LOG.error(log_tag + f"Msg: {mid}: local mail not stored")
+                    return None
                 return bid, []
 
         # Private Mails
@@ -1921,10 +1930,16 @@ class BBS:
                                                         f"Subject: {msg.get('subject', '')}\r")
                     continue
                 mid = self._db.bbs_insert_incoming_msg_to_fwd(msg)
+                if not mid:
+                    # CLEANUP>BBS-12 SOLL: without an out row the PN would never be forwarded, say so
+                    BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: PN not taken into the out table")
+                    self.send_sysop_msg('FWD ERROR', f"*** PN not queued for forward ***\rMsg: {msg_id}\rBID: {bid}\r")
+                    continue
                 msg['fwd_bbs_call'] = fwd_bbs_call
                 msg['mid'] = mid
                 BBS_LOG.info(log_tag + f"Msg: {msg_id} - {bid}: PN FWD to {fwd_bbs_call} - MID: {mid}")
-                self._db.bbs_insert_msg_to_fwd(msg)
+                if not self._db.bbs_insert_msg_to_fwd(msg):
+                    BBS_LOG.error(log_tag + f"Msg: {msg_id} - {bid}: can't insert PN into FWD-Q ({fwd_bbs_call})")
                 continue
 
             # Bulletins

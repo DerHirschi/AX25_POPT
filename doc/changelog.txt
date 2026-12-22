@@ -1928,6 +1928,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- BBS: Eine lokale Mail, die nicht gespeichert werden konnte (z. B. PN mit leerem Text), galt trotzdem als
+  gesendet und war in keinem Eingang. Jetzt meldet PoPT den Fehler. Eine eingehende PN, die nicht in den
+  Forward kam, meldet PoPT jetzt dem Sysop.
 - BBS-Forward (FBB): Antwortete der Partner mit mehr oder weniger FS-Zeichen als Vorschlägen (oder mit „!0“),
   brach PoPT die Sitzung beim nächsten Block mit Fehler ab. Die schon gesendeten Mails galten dann nicht als
   zugestellt. Jetzt zählt jede Antwort für sich, fehlende gelten als „später“.
