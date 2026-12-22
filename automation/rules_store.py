@@ -34,7 +34,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 from automation.gpio_actions import BUILTIN_PREFIX        # ids of the GPIO rules
-from automation.rules import CONDITIONS, TRIGGERS, validate_rule
+from automation.rules import CONDITIONS, TRIGGERS, dx_ports, validate_rule
 
 CFG_KEY = 'automation_rules_cfg'
 VERSION = 1
@@ -42,6 +42,7 @@ RULES_MAX = 64
 ACTIONS_MAX = 8
 TEXT_MAX = 80
 NAME_MAX = 40
+PORTS_MAX = 16
 _ID = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.-]{0,31}$')
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 
@@ -57,6 +58,7 @@ _PART_FIELDS = {
     'sensor':     {'name': 'text', 'above': 'num', 'below': 'num', 'hysteresis': 'num'},
     'cli':        {'command': 'text'},
     'mqtt':       {'topic': 'text'},
+    'dx_mode':    {'active': 'bool', 'port': 'int'},          # condition only
 }
 _ACTION_FIELDS = {
     'gpio_set':     {'pin': 'int', 'on': 'value', 'off': 'value'},
@@ -68,6 +70,7 @@ _ACTION_FIELDS = {
     'beacon':       {'beacon_id': 'text'},
     'aprs_beacon':  {'from_call': 'text'},
     'automail':     {'subject': 'text'},
+    'dx_mode':      {'on': 'bool', 'ports': 'ports', 'max_min': 'num', 'follow': 'bool'},
 }
 _RULE_FIELDS = {'id', 'name', 'enabled', 'trigger', 'condition', 'actions', 'brake', 'source', 'mqtt_radio_ok',
                 'imported'}
@@ -92,6 +95,8 @@ def _field_ok(kind: str, value) -> bool:
     if kind == 'days':
         return isinstance(value, list) and len(value) <= 7 and \
             all(isinstance(d, int) and not isinstance(d, bool) and 0 <= d <= 6 for d in value)
+    if kind == 'ports':
+        return isinstance(value, list) and len(value) <= PORTS_MAX and all(_field_ok('int', p) for p in value)
     if kind == 'value':
         return isinstance(value, bool) or _field_ok('text', value)
     return False
@@ -178,6 +183,9 @@ def check_rule(rule, port_ok=None) -> list:
             port = beacon_port(act.get('beacon_id'))
             if port is None or not port_ok(port):
                 errors.append(f"action {idx + 1}: port {port if port is not None else '?'} does not exist here")
+        for port in sorted(set(dx_ports(rule))):
+            if not port_ok(port):
+                errors.append(f"DX mode: port {port} does not exist here")
     return errors
 
 
