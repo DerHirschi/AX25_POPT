@@ -1,0 +1,18 @@
+# PoPT CLI-Hilfe (prp, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short PRP: Fernwartung zwischen zwei PoPT-Stationen
+@see SYS, RIGHTS
+PRP ist das Fernsteuer-Protokoll von PoPT zu PoPT. Es läuft unsichtbar in
+einer bestehenden Verbindung (Funk oder NET/ROM); andere Programme (FBB,
+TNN, BPQ) merken nichts davon. Nichts ist verschlüsselt, das Passwort geht
+aber nie über die Luft (Challenge-Response).
+Für PRP-Admin braucht die Gegenstation bei der Zielstation:
+- „Remote-Zugriff grundsätzlich erlaubt“ ist dort an, Rechte-Stufe admin,
+- ein Passwort (mindestens 8 Zeichen): User-DB der Zielstation, Basis-
+  Rufzeichen der Gegenstation, Reiter „Remote Rechte“, Feld
+  „Zugangspasswort (für PRP-Login)“ (dasselbe wie für SYS).
+Auf der eigenen Seite nimmt PoPT für die Anmeldung dasselbe Feld im
+Eintrag der Zielstation, sonst deren „Sys-Passwort“.
+PRP über UI (ohne Verbindung): Einstellungen › PRP, Reiter „PRP über UI“.
+Ab Werk aus. Der Schlüssel je Stationspaar wird an beiden Stationen von Hand
+gleich eingetragen und nie gesendet. Kopf und Inhalt bleiben für alle
+lesbar, der Schlüssel belegt nur die Herkunft.
