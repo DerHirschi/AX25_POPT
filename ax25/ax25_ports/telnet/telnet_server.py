@@ -601,6 +601,11 @@ class TelnetServer:
         for binary, clean in parts:
             if binary and session.state == ONLINE:
                 # RFC 856: the bytes go unchanged into the link (no line editor, no CR/LF, NUL, BS/DEL rules)
+                rest = session.editor.pending
+                if rest:
+                    # a text line typed half before the switch goes first, as typed (no line end added)
+                    session.editor.clear()
+                    clean = rest + clean
                 if clean:
                     session.input_added(len(clean))
                     self._port.submit_input(session, clean)
