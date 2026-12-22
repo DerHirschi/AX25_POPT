@@ -361,6 +361,11 @@ class TelnetServer:
             if job is None:
                 return
             session, call, password = job
+            if getattr(session, 'state', LOGIN) != LOGIN:
+                # the client left (or the login was ended) while the job waited: its result would be dropped
+                # (_auth_result), so no password hash for it - connect, send a password, close in a loop
+                # must not queue unbounded checks of ~50 ms (seconds on a Pi) ahead of real logins (R42)
+                continue
             try:
                 # brute force brake (SECURITY>TELNET-5 T-a): before the password check, also for unknown calls
                 # (no hint that a call is unknown); calls without password (call access, guest) never wait
