@@ -151,11 +151,9 @@ class TestConverseHostDestNames(unittest.TestCase):
     def test_bare_dest_ignored(self):
         self.assertEqual(self._dests_after(b'DEST', b'DEST ', b'DEST   '), set())
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (CONV-D1, klein): empty name -> the RTT becomes a destination '28'
     def test_empty_name_makes_no_destination(self):
         self.assertEqual(self._dests_after(b'DEST  28 pp-3.13t', b'DEST  3 pp-3.13t'), set())
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (CONV-D1): names that are no host names (host_ok) are taken
     def test_dest_name_must_be_a_host_name(self):
         self.assertEqual(self._dests_after(b'DEST \t 5 x', b'DEST :x 5 r', b'DEST 28 5 r'), set())
 
