@@ -244,7 +244,11 @@
     while (layer.firstChild) { layer.removeChild(layer.firstChild); }
     const b = box();
     const withIs = $('map-is').checked;
-    const list = data.items.filter(function (it) { return withIs || it.via !== 'is'; });
+    const kind = $('map-kind').value;           // '' = all; objects and items are one group
+    const list = data.items.filter(function (it) {
+      const group = it.kind === 'item' ? 'object' : it.kind;
+      return (withIs || it.via !== 'is') && (!kind || group === kind);
+    });
     let drawn = 0;
     list.forEach(function (it) {
       const p = screen(it.lat, it.lon);
@@ -320,11 +324,13 @@
       const d = r.data;
       data = { items: Array.isArray(d.items) ? d.items : [], own: d.own || null };
       meta = { enabled: d.enabled, max_age_min: d.max_age_min, truncated: d.truncated === true,
-        tiles: d.tiles === 'cache' || d.tiles === 'fetch' ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '' };
+        tiles: ['cache', 'fetch', 'folder'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '' };
       $('map-attr').textContent = meta.attribution;
       $('map-attr').hidden = !meta.attribution;
       $('map-hint').textContent = meta.tiles === 'fetch'
         ? 'Hintergrund: Kartenkacheln über PoPT; fehlende lädt der PoPT-Rechner nach und nach von OpenStreetMap. Der Browser fragt keinen fremden Server.'
+        : meta.tiles === 'folder'
+        ? 'Hintergrund: Kartenkacheln aus dem Ordner, den der Sysop befüllt hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
         : meta.tiles === 'cache'
         ? 'Hintergrund: Kartenkacheln, die PoPT gespeichert hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
         : 'Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der Browser fragt keinen fremden Server.';
@@ -389,6 +395,7 @@
     $('map-out').addEventListener('click', function () { zoomAt(-1); });
     $('map-home').addEventListener('click', function () { view = null; firstView(); redraw(); loadSoon(); });
     $('map-is').addEventListener('change', redraw);
+    $('map-kind').addEventListener('change', redraw);
     window.addEventListener('resize', function () { if (shown) { redraw(); } });
     document.addEventListener('visibilitychange', function () { if (shown && !document.hidden) { load(); } });
   }

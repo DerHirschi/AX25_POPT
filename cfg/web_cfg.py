@@ -40,7 +40,8 @@ Only 'bbs' (B-0230, DEV-Web W2):
     send_bulletins  webmail: bulletins too, into the sysop list web_bl_dist of the BBS only (default off)
     map_tiles       map background: 'off' (grid only), 'cache' (tiles the GUI map already has on disk, no
                     request to any other host), 'fetch' (missing tiles are fetched by the PoPT server from the
-                    tile server of the GUI map; local switch only, with a confirmation in the GUI)
+                    tile server of the GUI map; local switch only, with a confirmation in the GUI), 'folder'
+                    (tiles the sysop put into data/map_tiles_web/<z>/<x>/<y>.png; never a request to any host)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -75,7 +76,7 @@ _COMMON_DEFAULTS = dict(
 
 # allowed values of the choice keys (anything else -> default)
 CHOICES = {
-    'map_tiles': ('off', 'cache', 'fetch'),
+    'map_tiles': ('off', 'cache', 'fetch', 'folder'),
 }
 
 # (min, max) of the numeric keys
