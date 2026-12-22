@@ -14,7 +14,7 @@ import threading
 import time
 from collections import Counter
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from core.net_inventory import catalog as cat
 from core.net_inventory.buffer import InventoryBuffer
@@ -43,7 +43,7 @@ class NetInventory:
         self.guard = PositionGuard()
         self.counts = Counter()         # accepted / rejected:<reason> / own / dropped:<reason> / written
         self.last_write = None          # (time, seconds, stations)
-        self._warned = {}
+        self._warn_throttle = Throttle(WARN_EVERY_S, clock=lambda: self._clock())   # own clock: tests
         self._unknown_logged = set()
         self._retry = False
         self._lock = threading.Lock()   # tick against tick (worker vs. direct call in tests)
@@ -126,10 +126,10 @@ class NetInventory:
             logger.info(f"NetInventory: source {src} sends unknown key '{key}' (ignored)")
 
     def _warn(self, reason, src, text):
-        now = self._clock()
-        if now - self._warned.get((reason, src), -WARN_EVERY_S) >= WARN_EVERY_S:
-            self._warned[(reason, src)] = now
-            logger.warning(f"NetInventory: {text}")
+        """ WARNING at most once per WARN_EVERY_S and (reason, source), with the count of suppressed ones
+            (CLEANUP>USERDB-2 U1: the common log_throttled instead of an own counter) """
+        log_throttled(logger, logging.WARNING, ('net_inventory', reason, src), f"NetInventory: {text}",
+                      throttle=self._warn_throttle, stacklevel=3)
 
     # ---- one tick
     def pull(self):

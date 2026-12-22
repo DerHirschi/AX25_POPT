@@ -8,7 +8,7 @@ from unittest import mock
 
 from core.net_inventory import catalog as cat
 from core.net_inventory.buffer import InventoryBuffer
-from core.net_inventory.inventory import NetInventory, register_netrom
+from core.net_inventory.inventory import WARN_EVERY_S, NetInventory, register_netrom
 from core.net_inventory.memory_store import MemoryStore
 from core.net_inventory.validate import check_batch, normalize_call
 
@@ -172,6 +172,22 @@ class WorkerLogTest(unittest.TestCase):
                 self.assertLogs('PoPT', 'ERROR') as logs:
             inv._run()
         self.assertEqual(len([o for o in logs.output if 'lasting r39' in o]), 1)
+
+
+class WarnThrottleTest(unittest.TestCase):
+    def test_warning_once_per_minute_with_count(self):
+        """ CLEANUP>USERDB-2 U1: _warn goes through log_throttled with the inventory's own clock """
+        clock = Clock()
+        inv, _ = make(clock=clock)
+        with self.assertLogs('PoPT', 'WARNING') as logs:
+            for _ in range(5):
+                inv._warn('bad_call', 'NR', 'entries rejected')
+            clock.t += WARN_EVERY_S
+            inv._warn('bad_call', 'NR', 'entries rejected')
+            inv._warn('bad_ts', 'NR', 'other reason')
+        lines = [o for o in logs.output if 'NetInventory' in o]
+        self.assertEqual(len(lines), 3)
+        self.assertIn('+4 suppressed', lines[1])
 
 
 class InventoryTest(unittest.TestCase):
