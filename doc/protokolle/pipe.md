@@ -7,7 +7,7 @@
 | Owner | DEV-Core |
 | Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`). `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is legacy |
 | Layer | AX.25 L2 on air (UI frames, or I frames of a normal connection); locally a file pair, a TCP socket (IPv4) or a serial device |
-| Tests | in 1aa2995f: `tests/test_ax25_pipe_endpoint.py`, `tests/test_pipe_s0_file.py`, `tests/test_pipe_s1_manager.py`, `tests/test_pipe_s2_file_backend.py`, `tests/test_pipe_s4_loop_tcp.py`, `tests/test_pipe_s5_serial.py`, `tests/test_pipe_s6_end_to_end.py`, `tests/test_pipe_review_s0_s5.py`, `tests/test_pipe_p1_close.py`, `tests/test_pipe_server_default.py`, `tests/test_pipe_serial_optional.py`, `tests/test_cfg_pipe_defaults.py`, `tests/test_security_tcp.py` (service `pipe`). Protocol tests by DEV-Testwache (`feature/proto-tests` 4beb6ca2, not yet merged): `tests/test_proto_pipe.py` against `feature/core` cfb2c6b9, 18 OK and 1 expected failure (close after detach, see section 5; UI send and receive, connected pipe with back-pressure, limits of 3.4, tcp-client of 3.5). File back end, tcp-server, C text and status fields are covered by the DEV-Core tests above. Only PoPT's own tests; no test with foreign end points |
+| Tests | in 1aa2995f: `tests/test_ax25_pipe_endpoint.py`, `tests/test_pipe_s0_file.py`, `tests/test_pipe_s1_manager.py`, `tests/test_pipe_s2_file_backend.py`, `tests/test_pipe_s4_loop_tcp.py`, `tests/test_pipe_s5_serial.py`, `tests/test_pipe_s6_end_to_end.py`, `tests/test_pipe_review_s0_s5.py`, `tests/test_pipe_p1_close.py`, `tests/test_pipe_server_default.py`, `tests/test_pipe_serial_optional.py`, `tests/test_cfg_pipe_defaults.py`, `tests/test_security_tcp.py` (service `pipe`). Protocol tests by DEV-Testwache (`feature/proto-tests` 4beb6ca2, not yet merged): `tests/test_proto_pipe.py` against `feature/core` cfb2c6b9, 18 OK and 1 expected failure (close after detach, see section 5; green with `feature/ax25` 71cb5d37; UI send and receive, connected pipe with back-pressure, limits of 3.4, tcp-client of 3.5). File back end, tcp-server, C text and status fields are covered by the DEV-Core tests above. Only PoPT's own tests; no test with foreign end points |
 
 Example values: MD1ABC (own station), MD2XYZ (other station), MD3DIG (digipeater), `127.0.0.1`, port 10093.
 
@@ -213,10 +213,10 @@ pipes add `rnr` and `rx_pending`.
   only by the link.
 - **Character set:** none. Bytes pass unchanged. Only `pipe_parm_c_text` and `pipe_be_send_at_init` are UTF-8.
 
-**Open:** after `detach` (pipe removed) the link must stay, and no end path may send DISC any more. Today a later
-`close()` of the end point still sends DISC (protocol test `test_close_after_detach_keeps_the_link`, marked as
-expected failure). DEV-Core closed the window in the pipe manager (`feature/core` 2a651473); the fix in
-`pipe_endpoint.close` is with DEV-AX25.
+**After `detach`** (pipe removed) the link stays, and no end path sends DISC any more: `detach()` marks the end
+point, a later `close()` ends it only via `on_end`, once and without DISC. Without `detach`, `close()` ends the link
+as before. Fixed in the pipe manager (`feature/core` 2a651473) and in `pipe_endpoint.close` (`feature/ax25`
+71cb5d37, not yet merged); protocol test `test_close_after_detach_keeps_the_link`.
 
 ## 6. Security
 
