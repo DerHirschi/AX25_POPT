@@ -22,6 +22,11 @@ _NUM = (('ui_obj_max',            1 * MIB,      1 * KIB,     8 * MIB),
 _BOOL = (('ui_obj_enabled', False), ('ui_obj_passive', False), ('ui_obj_bc_auto', False))
 BC_FROM_MAX   = 50
 OPEN_PER_SENDER = 4             # obj_open_max
+# SECURITY>PRP-48 (2): open objects over all senders and the bytes of their candidate pieces (RAM). Without it
+# broadcasts under forged calls of ui_obj_bc_from (SSIDs multiply them) or passive listening grew until
+# ui_obj_idle_s (24 h)
+OPEN_MAX_TOTAL  = 32
+OPEN_BUF_MAX    = 4 * MIB
 BC_NAK_SPREAD_S = 20.0
 BC_GAP_WAIT_S   = 60.0
 GAP_WAIT_MIN_S  = 20.0
