@@ -109,6 +109,62 @@ class TestReceiverAbort(_Base):
         self.assertEqual(self.notes, [])
 
 
+
+class TestTimeoutAbort(_Base):
+    """ FT-QSO1 (Testwache funk sim seed 9): our engine gives up in RECV while the link stands still; when it moves
+        again, the peer sends on until our ABORT block reaches it - 1152 bytes of blocks were QSO text """
+
+    def give_up_on_a_standing_link(self, lb, ft):
+        lb.link_frames = 0                                  # the link stands still (answers lost over the digi)
+        ft.class_protocol.engine.abort('Timeout')           # what _on_timeout does
+        for _ in range(3):
+            lb.step()
+        self.assertIs(lb.rx.ft_obj, ft)
+        self.assertTrue(lb.rx.tx_wire)                      # our ABORT block waits for the link
+
+    def test_blocks_after_giving_up_are_not_qso(self):
+        with ft_env(self.dl, bin_abort_drain_s=15):
+            lb = FtLoopback(link_frames=2)
+            ft = self.receiving(lb)
+            self.give_up_on_a_standing_link(lb, ft)
+            self.clock.t += 60                              # longer than the quiet time: the ABORT block holds it
+            lb.step()
+            self.assertIs(lb.rx.ft_obj, ft)
+            lb.link_frames = 2                              # the link moves again
+            for _ in range(60):
+                lb.step()
+            lb.inject_rx(b'hello again\r')
+            for _ in range(3):
+                lb.step()
+        self.assertIsNone(lb.rx.ft_obj)
+        self.assertEqual(lb.rx.qso_rx, b'hello again\r')
+        self.assertEqual(len(self.notes), 1)
+
+    def test_a_link_that_never_moves_ends_it(self):
+        with ft_env(self.dl, bin_abort_drain_s=15):
+            lb = FtLoopback(link_frames=2)
+            ft = self.receiving(lb)
+            self.give_up_on_a_standing_link(lb, ft)
+            self.clock.t += 15 * ft_mod.DD_DRAIN_HOLD_MAX - 1
+            lb.step()
+            self.assertTrue(ft.rx_drain_dd)                 # held by the ABORT block
+            self.clock.t += 17
+            for _ in range(3):
+                lb.step()
+        self.assertFalse(ft.rx_drain_dd)                    # bounded: the discarding ends
+        self.assertEqual(self.notes, [])                    # nothing came, nothing discarded
+
+    def test_off(self):
+        with ft_env(self.dl, bin_abort_drain_s=0):
+            lb = FtLoopback(link_frames=2)
+            ft = self.receiving(lb)
+            ft.class_protocol.engine.abort('Timeout')
+            for _ in range(60):
+                lb.step()
+        self.assertIsNone(lb.rx.ft_obj)
+        self.assertIn(dd.FEND, lb.rx.qso_rx)
+
+
 class TestTextFrame(unittest.TestCase):
     def test_text_and_blocks(self):
         t = ft_mod._is_text_frame

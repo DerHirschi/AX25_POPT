@@ -37,6 +37,10 @@ PAUSE_DX = 'dx'                 # pause of the DX mode (PRIO 53): its end resume
 PAUSE_ORIGINS = (PAUSE_USER, PAUSE_DX)
 
 
+DD_DRAIN_HOLD_MAX = 10      # DIDADIT discarding: an unacknowledged ABORT block holds it for at most this many quiet
+                            # times (bin_abort_drain_s), then the quiet time runs anyway (a link that never moves)
+
+
 def _is_text_frame(frame: bytes) -> bool:
     """
     A frame of text (QSO), not a piece of DIDADIT blocks: no control character but CR, LF, TAB and no FEND (0xC0,
@@ -245,6 +249,7 @@ class FileTransport(object):
         self.tx_unsent = None       # TX: bytes not on the link yet when an abort flushed the buffers (tx_done_bytes)
         self.rx_drain_left = 0      # RX #BIN# after our own abort: announced bytes still to discard (_start_rx_drain)
         self.rx_drain_dd = False    # RX DIDADIT after our own abort: blocks still on the way are discarded (_drain)
+        self._drain_start = 0.0
         self.rx_drained = 0         # RX #BIN#/DIDADIT: bytes discarded after our own abort
         self._drain_at = 0.0        # last discarded frame (or the abort): the quiet time counts from here
         self._drain_quiet = 0       # ft_cfg bin_abort_drain_s at the abort
@@ -587,7 +592,11 @@ class FileTransport(object):
         if self.connection is not None and (self.tx_chat or self._chat_sent):
             return                  # #BIN# chat of the operator still to go (_chat_tx)
         if self.rx_drain_left or self.rx_drain_dd:
-            if _now() - self._drain_at < self._drain_quiet:
+            now = _now()
+            if (self.rx_drain_dd and _link_busy(self.connection)
+                    and now - self._drain_start < self._drain_quiet * DD_DRAIN_HOLD_MAX):
+                self._drain_at = now    # our ABORT block is not acknowledged: the peer can not have stopped yet
+            if now - self._drain_at < self._drain_quiet:
                 return              # the rest of the aborted file may still come (_drain)
             self._end_drain()
         if self.ft_can_stop():
@@ -723,7 +732,9 @@ class FileTransport(object):
         and looking for headers in it. Ends at 'BIN-TX OK', after the rest or bin_abort_drain_s without data.
         Not after an abort of the peer (it stopped) and not with ft_cfg bin_abort_drain_s 0.
         DIDADIT: the blocks already on the way (L2 buffers of the nodes, live r42: 2.5 KB over two TNN) are
-        discarded up to the first text frame of the peer or the same quiet time (_is_text_frame).
+        discarded up to the first text frame of the peer or the same quiet time (_is_text_frame). Also after our
+        engine gave up (timeout, FT-QSO1): the peer goes on until our ABORT block reaches it, so the quiet time
+        does not run while that block is not acknowledged (ft_mode_wait_for_end, at most DD_DRAIN_HOLD_MAX times).
         """
         if self.dir != 'RX' or self.rx_peer_abort:
             return
@@ -732,7 +743,7 @@ class FileTransport(object):
             if quiet > 0:
                 self.rx_drain_dd = True
                 self._drain_quiet = quiet
-                self._drain_at = _now()
+                self._drain_at = self._drain_start = _now()
             return
         if self.param_protocol not in (FT_MODES[1], FT_MODES[2]):
             return
@@ -2203,6 +2214,10 @@ class DidaditMODE(DefaultMODE):
             self.ft_root.can_rnr = False
             if not self.engine.ok:
                 self.abort = True
+            if self.engine.cancelled == 'local: Timeout' and self.state != 9:
+                # our engine gave up (no answer): what the peer still sends until our ABORT block reaches it
+                # are blocks, not QSO text (FT-QSO1, Testwache funk sim seed 9)
+                self.ft_root._start_rx_drain()
             self.close_file()
             self.state = 9
 
