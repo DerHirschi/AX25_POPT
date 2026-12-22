@@ -11,8 +11,9 @@ a mail, a foreign station's text): the link took a call it never connected to. N
 1. 'connected to' counts only when it is expected: our side sent a connect command over this link (C, CO, ..., CONNECT
    at the start of a line, with a destination) at most FWD_CONNECT_WINDOW_S before. The first answer uses the
    expectation up; 'busy from', 'failure with', 'link failure', 'no route' end it without a change. The destination
-   in the answer should be the one of the command (call, call without SSID, or alias); a different one is taken only
-   when it is the only answer in the window.
+   in the answer must be the one of the command (call, call without SSID, or alias); a different one is never taken
+   (Security SOLL S1, SECURITY>AX25-33: a chat line 'c u later' or a real 'C X' and then foreign text in the window).
+   The destination of a command is a call or an alias of 2 to 9 characters.
 2. 'reconnected to X' counts only when X is an earlier hop of this link (hop stack, the start call at the bottom):
    the link goes back to that hop.
 3. Lines that are plainly monitor output ('fm X to Y ctl ...', a time stamp, 'X>Y') are never looked at.
@@ -33,6 +34,7 @@ _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
 _CALL = re.compile(r'^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$')
+_TARGET = re.compile(r'^(?:[A-Z0-9#_\-]{1,9}:)?[A-Z0-9#_\-]{2,9}$')
 
 
 def is_monitor_line(line: bytes) -> bool:
@@ -67,7 +69,8 @@ def command_target(line: bytes):
     for word in words[1:]:
         if word.isdigit() or word.lower() in _SKIP_WORDS:
             continue                    # port number of the node (BPQ 'C 2 CALL')
-        return word.upper()
+        word = word.upper()
+        return word if _TARGET.match(word) else None
     return None
 
 
@@ -89,7 +92,7 @@ class FwdConnect:
 
     def __init__(self):
         self.tx_tail = b''
-        self.expect = None          # dict(target, until, seen)
+        self.expect = None          # dict(target, until)
         self.hops = []              # [(call, alias)], the start call at the bottom
 
     def note_tx(self, data: bytes, now: float):
@@ -105,7 +108,7 @@ class FwdConnect:
     def expect_target(self, target: str, now: float):
         """ an onward connect to target is on its way (a connect command, or a node command of a connect script
             that has no 'C' in it, e.g. a bare alias) """
-        self.expect = dict(target=str(target).upper(), until=now + FWD_CONNECT_WINDOW_S, seen=0)
+        self.expect = dict(target=str(target).upper(), until=now + FWD_CONNECT_WINDOW_S)
 
     def expecting(self, now: float):
         if self.expect is not None and now > self.expect['until']:
