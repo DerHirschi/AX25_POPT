@@ -70,13 +70,19 @@ def aliases_for(cfg: dict, cli_typ: str) -> dict:
     return dict((cfg or {}).get(str(cli_typ or '').upper(), {}) or {})
 
 
-def check_alias(alias: str, commands: dict) -> str:
+def check_alias(alias: str, commands: dict, hidden=()) -> str:
     """Conflict check against the commands of a CLI: {name: min_len}.
     Returns '' (ok) or the name of the command that wins over the alias: only a command with
-    exactly this name (N99: an alias wins over an abbreviation)."""
+    exactly this name (N99: an alias wins over an abbreviation). A hidden command (CONVERS, typed
+    only from its priority length on) counts as a full name from that length: CONVE and CONVER are
+    CONVERS, never an alias (KOORDINATION>CLI-69 B4, help conv.txt)."""
     alias = norm_alias(alias)
     if alias and alias in commands:
         return alias
+    for name in hidden or ():
+        n = commands.get(name) or len(name)
+        if alias and len(alias) >= n and name.startswith(alias):
+            return name
     return ''
 
 

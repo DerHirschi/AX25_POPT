@@ -110,7 +110,7 @@ class CliCmdAlias(CliModulBase):
                 self._save(setter, cli_alias.del_alias(cfg, typ, alias))
                 return f'\r # {alias} removed\r'
             commands = {name: entry[0] for name, entry in self._cliMain._command_set.items()}
-            winner = cli_alias.check_alias(alias, commands)
+            winner = cli_alias.check_alias(alias, commands, self._cliMain.hidden_cmds())
             if winner:
                 return f'\r # {alias}: command {winner} wins\r'
             try:

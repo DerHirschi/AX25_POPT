@@ -23,7 +23,7 @@ from cli.cli_help.registry import CliCmd
 from core.routing.admin import AdminError
 from core.routing.constants import INP
 from core.routing.ip import ip_view
-from core.routing.ip.ip_codec import int2ip, ip2int, netmask
+from core.routing.ip.ip_codec import int2ip, netmask
 from core.routing.ip.ip_kernel import setup_hint
 from core.routing.routing_db import CLI_WAIT, read_lock, user_port_filter
 
@@ -97,6 +97,19 @@ class CliCmdIp(CliCmdRouting):
                 return int(port_id)
         return None
 
+    def _virtual_port_word(self, word: str) -> bool:
+        """ KOORDINATION>CLI-69 B1/B2: the word names a virtual port (Telnet) by number or name """
+        try:
+            ports = self._popt_handler.port_manager.ax25_ports
+            for port_id, port in ports.items():
+                if not getattr(port, 'is_virtual_port', False):
+                    continue
+                if word == str(port_id) or str(getattr(port, 'portname', '') or '').upper() == word.upper():
+                    return True
+        except Exception:   # noqa: BLE001
+            logger.debug('IP CLI: port list not available', exc_info=True)
+        return False
+
     # ---- IPROUTE ------------------------------------------------------------
     def cmd_iproute(self):
         engine = self._engine()
@@ -136,10 +149,14 @@ class CliCmdIp(CliCmdRouting):
                 port_id = self._port_id(rest[0])
                 if port_id is not None:
                     iface = port_id
-                elif rest[0].upper().startswith('K'):
-                    iface = 'KERNEL'
-                if port_id is not None or parse_ip(rest[0]) is None:
                     rest.pop(0)
+                elif rest[0].upper() == 'KERNEL':        # B2: only the exact word, not any word with K
+                    iface = 'KERNEL'
+                    rest.pop(0)
+                elif rest[0].upper() in ('NETROM', 'NET/ROM'):
+                    rest.pop(0)
+                elif parse_ip(rest[0]) is None:          # B2: an unknown or virtual port word is no longer dropped
+                    return '\rERROR : Port invalid !\r'
             gateway = ''
             if rest and parse_ip(rest[0]) is not None:
                 gateway = int2ip(parse_ip(rest.pop(0)))
@@ -181,6 +198,8 @@ class CliCmdIp(CliCmdRouting):
             if mode == '-':
                 iface = 'NETROM'
                 if rest:
+                    if self._virtual_port_word(rest[0]):
+                        return '\rERROR : Port or Call invalid !\r'
                     port_id = self._port_id(rest[0])
                     iface = port_id if port_id is not None else 'NETROM'
                 engine.admin.arp_drop(int2ip(host), iface)
@@ -192,6 +211,8 @@ class CliCmdIp(CliCmdRouting):
                 rest.pop(0)
             iface, dgmode = 'NETROM', 0
             if rest:
+                if self._virtual_port_word(rest[0]):    # B1: a Telnet port word never becomes a NETROM call
+                    return '\rERROR : Port or Call invalid !\r'
                 port_id = self._port_id(rest[0])
                 if port_id is not None:
                     iface = port_id

@@ -1334,9 +1334,15 @@ class DefaultCLI(object):
     def _alias_word_wins(self, word: str) -> bool:
         """ The word is a command alias of the sysop for this CLI type and no full command name """
         alias = cli_alias.norm_alias(word)
-        if not alias or alias in self._command_set or self._alias_running:
+        if not alias or self._alias_running:
+            return False
+        if cli_alias.check_alias(alias, {k: v[0] for k, v in self._command_set.items()}, self.hidden_cmds()):
             return False
         return bool(cli_alias.expand(self._alias_cfg(), self.cli_name, alias))
+
+    def hidden_cmds(self) -> list:
+        """ registered hidden commands (CliCmd.hidden, e.g. CONVERS) """
+        return [name for name, meta in self._cmd_meta.items() if getattr(meta, 'hidden', False)]
 
     def _try_alias(self, word: str):
         """ No command matched the word: 1. command alias of the sysop for this CLI type,

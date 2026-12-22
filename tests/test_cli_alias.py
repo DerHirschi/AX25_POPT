@@ -125,6 +125,19 @@ class TestAliasCli(unittest.TestCase):
         for word in ('MH', 'mh', 'Mh'):
             self.assertEqual(run(c, word), 'MHLIST', word)
 
+    def test_hidden_command_beats_alias(self):
+        """ KOORDINATION>CLI-69 B4: CONVE/CONVER are CONVERS (hidden, from CONVE on), never an alias """
+        commands = {'CONV': 4, 'CONVERS': 5, 'MH': 0}
+        for word in ('CONVE', 'conver', 'CONVERS'):
+            self.assertEqual(cli_alias.check_alias(word, commands, ['CONVERS']), 'CONVERS', word)
+        self.assertEqual(cli_alias.check_alias('CONVX', commands, ['CONVERS']), '')
+        self.assertEqual(cli_alias.check_alias('M', commands, ['CONVERS']), '')     # N99 unchanged
+        self.cfg = {'NODE': {'CONVE': 'ECHO alias'}}
+        c, _ = self.cli('NODE')
+        self.assertIn('CONVERS', c.hidden_cmds())
+        self.assertFalse(c._alias_word_wins('CONVE'))
+        self.assertNotEqual(run(c, 'CONVE'), 'alias\r')
+
     def test_without_alias_m_is_unchanged(self):
         self.cfg = {'NODE': {'MAIL': 'ECHO mail'}}
         c, _ = self.cli('NODE')

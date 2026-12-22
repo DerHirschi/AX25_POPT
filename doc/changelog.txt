@@ -79,6 +79,10 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI ARP/IPROUTE: Ein Telnet-Port oder ein unbekanntes Port-Wort wird abgewiesen. Vorher wurde das Wort bei
+  ARP zum Rufzeichen eines NETROM-Eintrags, und bei IPROUTE fiel es still weg. KERNEL gilt nur noch als ganzes
+  Wort. Ein Alias CONVE oder CONVER wird abgewiesen, das ist CONVERS. Die Hilfe zu Abkürzungen sagt, wo C
+  CONNECT ist.
 - CLI BEACON (Sicherheit): Rufzeichen nur noch in ASCII; vorher ließ sich z. B. MD1ÄB eintragen, und die
   Bake brach bei jedem Senden ab. Mit beacon_sysop ohne SYS lassen sich nur die Baken aus der CLI ändern, die
   der GUI nicht mehr. ON schaltet keine Bake unter 10 Minuten ein. DEL J löscht nur die Bake, die bei DEL
