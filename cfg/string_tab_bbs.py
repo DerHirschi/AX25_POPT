@@ -494,6 +494,8 @@ _DE_EN = {
                                  'Discard {count} mail(s)? They go to the trash and can be restored there.'),
     'bbs_hold_gui_restore_out': ('Gesendete Mails lassen sich nicht zurückholen.', 'Sent mails cannot be restored.'),
     'bbs_hold_gui_busy': ('Lade …', 'Loading …'),
+    # R41 hold log: the mail was held (action 'hold', DEV-GUI-2 GUI-2>BBS-5)
+    'bbs_hold_gui_act_hold': ('gehalten', 'held'),
 }
 
 _TR_BBS = {
@@ -2354,6 +2356,17 @@ _TR_BBS = {
         'Загрузка …',
         'Завантаження …',
         'Cargando …'),
+    # R41 hold log action 'hold' (AI translated by DEV-GUI, GUI>BBS-31)
+    'bbs_hold_gui_act_hold': (
+        'vastgehouden',
+        'retenu',
+        'zadrženo',
+        'wstrzymane',
+        'retido',
+        'trattenuto',
+        'задержано',
+        'затримано',
+        'retenido'),
 }
 
 
