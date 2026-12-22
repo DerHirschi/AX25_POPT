@@ -97,5 +97,41 @@ class SaveOutsideLockTest(TmpDataDirMixin, unittest.TestCase):
         print(f'MEASURE save 5000: total {total:.3f} s, longest lock {max(held):.3f} s')
 
 
+class BigSaveYieldsTest(TmpDataDirMixin, unittest.TestCase):
+    """ bug hunt 12 000 entries: a reader waited 0.9 s during the save (snapshot of all entries under the lock,
+        json's C encoder keeps the GIL for a whole dump). Now batches and an entry by entry dump. """
+
+    def test_dump_text_is_the_same_as_json_dumps(self):
+        from UserDB.UserDBmain import _dumps_yielding
+        data = {'MD1ABC': {'Name': 'Ä "x"', 'routes': [['MD2X', 1]], 'n': None}, 'ALL': {}, 'MD2X-3': {'a': 1.5}}
+        self.assertEqual(json.dumps(data), _dumps_yielding(data, step=1))
+        self.assertEqual(json.dumps(data), _dumps_yielding(data, step=2))
+        self.assertEqual('{}', _dumps_yielding({}))
+
+    def test_lock_is_released_between_batches(self):
+        from UserDB import UserDBmain as m
+        db = m.UserDB()
+        for i in range(1200):
+            db.get_entry('MD%dA%s%s' % (i % 10, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i % 26],
+                                        'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[(i // 26) % 26]), add_new=True)
+        holds = []
+        real = db._lock
+
+        class Counting:
+            def __enter__(self):
+                holds.append(1)
+                return real.__enter__()
+
+            def __exit__(self, *a):
+                return real.__exit__(*a)
+        db._lock = Counting()
+        with mock.patch.object(m, 'SAVE_BATCH', 100):
+            db.save_data()
+        db._lock = real
+        self.assertGreaterEqual(len(holds), len(db.db) // 100)
+        with open('data/UserDB.json') as f:
+            self.assertEqual(set(json.load(f)), set(db.db))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -235,6 +235,22 @@ class Client(object):
 _CLASS_NAMES = {}
 
 
+SAVE_BATCH = 500           # save_data: entries per hold of the lock
+
+
+def _dumps_yielding(snapshot: dict, step: int = 500) -> str:
+    """ The same text as json.dumps(snapshot) (default separators), dumped in parts of step entries with a pause
+        between them, so other threads are not stopped for the whole dump (bug hunt 12 000 entries). """
+    keys = list(snapshot)
+    parts = []
+    for i in range(0, len(keys), step):
+        text = json.dumps({k: snapshot[k] for k in keys[i:i + step]})
+        if len(text) > 2:
+            parts.append(text[1:-1])
+        time.sleep(0)
+    return '{' + ', '.join(parts) + '}'
+
+
 def _entry_snapshot(ent) -> dict:
     """ save_data: what cfg_fnc.convert_obj_to_dict gives (attributes without '__', not callable, sorted), without
     dir() per entry (most of the lock time at 5 000 entries, KOORDINATION>USERDB-30); lists and dicts one level
@@ -1387,18 +1403,29 @@ class UserDB:
         try:
             with self._save_lock:
                 # U5: snapshot under the lock; json.dumps and the write outside of it (KOORDINATION>USERDB-30:
-                # dumps under the lock held port threads and the GUI 0.7 s at 5 000 entries, every autosave)
+                # dumps under the lock held port threads and the GUI 0.7 s at 5 000 entries, every autosave).
+                # Big DBs (bug hunt 12 000 entries: readers waited 0.9 s): the snapshot is taken in batches with
+                # the lock free in between, and dumped entry by entry so other threads get the GIL meanwhile
+                # (the C encoder of json keeps it for a whole dump).
                 with self._lock:
-                    ts = udb_meta.now()
-                    for k, db_entry in self.db.items():
-                        if k != 'ALL' and 'meta' in db_entry.__dict__:
-                            self._record_drift(db_entry, ts)        # A3 S0: values changed by old writers
-                        # U2: None = never connected; conv_time_DE_str(None) would store "now"
-                        if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
-                            db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
-                    snapshot = {k: _entry_snapshot(e) for k, e in self.db.items()}
+                    keys = list(self.db.keys())
+                ts = udb_meta.now()
+                snapshot = {}
+                for i in range(0, len(keys), SAVE_BATCH):
+                    with self._lock:
+                        for k in keys[i:i + SAVE_BATCH]:
+                            db_entry = self.db.get(k)
+                            if db_entry is None:
+                                continue            # deleted meanwhile
+                            if k != 'ALL' and 'meta' in db_entry.__dict__:
+                                self._record_drift(db_entry, ts)    # A3 S0: values changed by old writers
+                            # U2: None = never connected; conv_time_DE_str(None) would store "now"
+                            if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
+                                db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
+                            snapshot[k] = _entry_snapshot(db_entry)
+                    time.sleep(0)                   # let waiting threads in
                 try:
-                    data = json.dumps(snapshot)
+                    data = _dumps_yielding(snapshot)
                 except (RuntimeError, ValueError):
                     # a value deeper than the snapshot copies changed while dumping: once more, under the lock
                     with self._lock:
