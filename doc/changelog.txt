@@ -42,6 +42,20 @@ Neu:
   Begründung ändert. Die Übersicht zeigt die Zahl der offenen Vorschläge. Spec: doc/specs/route_audit_spec.txt §6.
 - Security: data/security/ (bans, archives with IP addresses, notices, own call counters) and the fail2ban log are now owner only (directory 0700, files 0600) whatever the umask; older files are corrected at the start (B-0481).
 - Security: a hint "own call from a foreign path" is now also an event (own_call_foreign) in the events tab, archive and statistics; once per hint, never a ban.
+- Rechtsklick (PRIO 67), Routing-Fenster: Wo ein Rufzeichen steht (Monitor, Verkehr, Statistik, Routenverfolgung,
+  Links in der Konfiguration), gibt es jetzt „Knoten im Netz zeigen“, „Nur diesen Knoten im Monitor“ und
+  „Stationsmonitor“; in der Konfiguration zusätzlich „Bearbeiten …“. In der Netzübersicht hat die Liste jetzt
+  auch „Zelle kopieren“ und „Zeile(n) kopieren“, und das Menü der Knoten im Schema geht auch mit den Mac-Tasten.
+  Ein Rechtsklick ändert die Auswahl dort nicht mehr. Gesendet, getrennt oder gelöscht wird über diese neuen
+  Einträge nichts.
+- Routing, toter Nachbar, ACHTUNG, Funkverhalten geändert (nur neue Konfigurationen und nicht gesetzte Werte):
+  PoPT ruft einen Nachbarn, der nicht antwortet, jetzt öfter an, aber mit weniger SABM je Versuch, wie TheNetNode.
+  - Längste Pause zwischen zwei Versuchen: auf AXIP und TNC-Emulator über TCP 300 s, auf Funk 900 s (vorher 1800 s
+    für alle Ports). Kommt der Weg zu einem Nachbarn nach einem Ausfall zurück, ist der Link nach spätestens 5 min
+    (AXIP) bzw. 15 min (Funk) wieder da, auch wenn der Nachbar selbst nicht anruft. TheNetNode ruft alle ~2 min.
+  - SABM je Versuch: 3 statt 5 (wie TheNetNode).
+  - Gespeicherte Werte bleiben, wie sie sind. Einstellen: Routing › Konfiguration, PoPT-Parameter „Längste Pause
+    toter Link“ (0 = je nach Port, sonst 120 bis 7200 s) und „SABM je Linkversuch“.
 - Routing, STATUS-Bake, ACHTUNG, Funkverhalten geändert: Die STATUS-Bake geht jetzt wie bei TheNetNode als
   Kommando mit gesetztem Poll-Bit hinaus (vorher als Antwort ohne Poll-Bit), und die erste Bake kommt gleich nach
   dem Einschalten bzw. dem Start, nicht erst nach einem Intervall. Inhalt und Takt bleiben.

@@ -25,7 +25,8 @@ import copy
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
 from core.routing.debug_log import getNew_debug_cfg, normalize_debug_cfg
-from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
 CFG_VERSION = 2
@@ -131,6 +132,12 @@ def ctext_hold_default(port_cfg) -> int:
         return CTEXT_HOLD_IP
     baud = _int(port_cfg.get('parm_baud', 0), 0)
     return CTEXT_HOLD_FAST if baud > 1200 else CTEXT_HOLD_SLOW
+
+
+def link_pause_default(port_typ) -> int:
+    """Longest pause between tries to a dead neighbour when params link_pause_max is 0: IP ports (no channel
+    time) LINK_PAUSE_IP, every other port (radio, unknown) LINK_PAUSE_RADIO."""
+    return LINK_PAUSE_IP if str(port_typ or '').upper() in IP_PORT_TYPES else LINK_PAUSE_RADIO
 
 
 def normalize_auto_cfg(auto) -> dict:
@@ -270,6 +277,8 @@ def normalize_params(params: dict) -> dict:
             continue
         low, high = PARAM_LIMITS.get(key, (0, 1 << 30))
         result[key] = max(low, min(high, _int(value, result[key])))
+        if key in PARAM_ZERO_OR_MIN and result[key]:
+            result[key] = max(PARAM_ZERO_OR_MIN[key], result[key])
     return result
 
 
