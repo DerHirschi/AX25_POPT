@@ -8,6 +8,7 @@ translates or shows them as they are.
 
     api = RuleApi(get_manager=core.get_automation)      # cfg and security audit injectable for tests
     kinds(), fields(kind, part), describe(rule, lang)   # forms of the editor without its own rule knowledge
+    fingerprint(rule); switch_on/off(..., expect=fp)    # System-Web: never switch a rule changed meanwhile
 
 Storage: the setting 'automation_rules_cfg' (automation/rules_store.py, version 1) through the config object;
 saved at once, then the manager loads it in its next tick (reload_rules). Every writing call
@@ -20,6 +21,8 @@ An imported rule is switched on only with confirmed=True, after the editor showe
 fire_cli() runs 'cli' rules only with the sysop right of the caller; radio actions keep the send brake.
 """
 import copy
+import hashlib
+import json
 import logging
 import re
 import threading
@@ -131,6 +134,21 @@ def describe(rule, lang: str = 'de') -> str:
     return f"{text} -> {', '.join(_NAMES.get(a, (a, a))[col] for a in acts)}"
 
 
+def fingerprint(rule) -> str:
+    """ 16 hex chars over what the rule does and is called, without its on/off state: a page that showed the
+    rule sends it back with a switch (expect=), so a rule changed meanwhile (editor, import) is never switched
+    blind (System-Web stage B, W2) """
+    if not isinstance(rule, dict):
+        return ''
+    body = {k: v for k, v in rule.items() if k != 'enabled'}
+    try:
+        text = json.dumps(body, sort_keys=True, separators=(',', ':'), default=str)
+    except (TypeError, ValueError) as ex:
+        logger.warning(LOG_TAG + f"fingerprint: {ex!r}")
+        return ''
+    return hashlib.sha256(text.encode('utf-8')).hexdigest()[:16]
+
+
 def _result(ok: bool, reason: str = '', rule_id: str = '') -> dict:
     return {'ok': bool(ok), 'reason': str(reason or ''), 'rule_id': str(rule_id or '')}
 
@@ -198,6 +216,7 @@ class RuleApi:
             'actions': [str(a.get('type', '')) for a in rule.get('actions') or [] if isinstance(a, dict)],
             'radio': is_radio_rule(rule),
             'active': bool(active),
+            'fp': fingerprint(rule),
         }
 
     def list_rules(self) -> list:
@@ -342,7 +361,12 @@ class RuleApi:
             rule = rules.pop(idx)
             return self._write(rules, 'rule_del', who, rule)
 
-    def switch_on(self, rule_id, who: str = '', confirmed: bool = False) -> dict:
+    @staticmethod
+    def _changed(rule, expect) -> bool:
+        """ expect: the fingerprint the caller showed (None = not checked, GUI editor) """
+        return expect is not None and fingerprint(rule) != str(expect)
+
+    def switch_on(self, rule_id, who: str = '', confirmed: bool = False, expect=None) -> dict:
         refused = self._refuse_builtin(rule_id)
         if refused:
             return refused
@@ -351,6 +375,8 @@ class RuleApi:
             idx = self._find(rules, rule_id)
             if idx is None:
                 return _result(False, 'not found', rule_id)
+            if self._changed(rules[idx], expect):
+                return _result(False, 'changed meanwhile', rule_id)
             if rules[idx].get('imported') and not confirmed:
                 return _result(False, 'confirm needed', rule_id)
             rule = rs.switch_on(rules[idx])
@@ -360,7 +386,7 @@ class RuleApi:
             rules[idx] = rule
             return self._write(rules, 'rule_on', who, rule)
 
-    def switch_off(self, rule_id, who: str = '') -> dict:
+    def switch_off(self, rule_id, who: str = '', expect=None) -> dict:
         refused = self._refuse_builtin(rule_id)
         if refused:
             return refused
@@ -369,6 +395,8 @@ class RuleApi:
             idx = self._find(rules, rule_id)
             if idx is None:
                 return _result(False, 'not found', rule_id)
+            if self._changed(rules[idx], expect):
+                return _result(False, 'changed meanwhile', rule_id)
             rule = _copy(rules[idx])
             rule['enabled'] = False
             rules[idx] = rule

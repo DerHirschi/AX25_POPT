@@ -285,5 +285,84 @@ class FireCliTest(Base):
         self.assertEqual(sent, ['on'])                       # 600 s minimum interval of the send brake
 
 
+class WebW2Test(Base):
+    """ System-Web (sketch SKIZZE_RULE_API_WEB, W2): fingerprint in the list, switch only the rule the page
+    showed; the list and the short text never carry action texts, targets or beacon keys """
+
+    def test_fingerprint_in_list(self):
+        api = self.make([rule('a')])
+        fp = api.list_rules()[0]['fp']
+        self.assertEqual(len(fp), 16)
+        self.assertEqual(fp, rule_api.fingerprint(rule('a')))
+        self.assertEqual(rule_api.fingerprint(rule('a', enabled=False)), fp)     # on/off is not content
+        self.assertNotEqual(rule_api.fingerprint(rule('a', name='x')), fp)
+        self.assertEqual(rule_api.fingerprint(None), '')
+
+    def test_switch_with_expect(self):
+        api = self.make([rule('a')])
+        fp = api.list_rules()[0]['fp']
+        self.assertTrue(api.switch_off('a', 'WEB MD1ABC', expect=fp)['ok'])
+        self.assertTrue(api.switch_on('a', 'WEB MD1ABC', expect=fp)['ok'])       # same content, other state
+        self.assertEqual([e[1:3] for e in self.sec.entries], [('rule_set', 'WEB MD1ABC'), ('rule_on', 'WEB MD1ABC')])
+
+    def test_changed_meanwhile_is_refused(self):
+        api = self.make([rule('a')])
+        fp = api.list_rules()[0]['fp']
+        self.assertTrue(api.update('a', rule('a', actions=[{'type': 'sysop_msg', 'on': 'neu'}]), 'GUI')['ok'])
+        saves, audits = self.cfg.saves, len(self.sec.entries)
+        for call in (lambda: api.switch_off('a', 'WEB MD1ABC', expect=fp),
+                     lambda: api.switch_on('a', 'WEB MD1ABC', expect=fp)):
+            self.assertEqual(call()['reason'], 'changed meanwhile')
+        self.assertEqual((self.cfg.saves, len(self.sec.entries)), (saves, audits))   # nothing written
+        self.assertTrue(api.get_rule('a')['enabled'])
+        self.assertTrue(api.switch_off('a', 'GUI')['ok'])                          # counter check: GUI, no expect
+
+    def test_imported_still_needs_confirm(self):
+        api = self.make([rule('i', imported=True, enabled=False)])
+        fp = api.list_rules()[0]['fp']
+        self.assertEqual(api.switch_on('i', 'WEB MD1ABC', expect=fp)['reason'], 'confirm needed')
+
+    def test_list_and_describe_carry_no_action_texts(self):
+        secret = [rule('s', name='Tür', actions=[
+            {'type': 'sysop_msg', 'on': 'GEHEIM1', 'off': 'GEHEIM2'},
+            {'type': 'var', 'name': 'tv', 'on': 'GEHEIM3'},
+            {'type': 'beacon', 'beacon_id': '0:MD1QQQ>GEHEIM4'},
+            {'type': 'aprs_beacon', 'from_call': 'MD2QQQ'},
+            {'type': 'automail', 'subject': 'GEHEIM5'},
+            {'type': 'text_variant', 'call': 'MD3QQQ', 'variant': 'geheim6'}])]
+        api = self.make(secret)
+        shown = json.dumps(api.list_rules(), ensure_ascii=False) + rule_api.describe(secret[0], 'de') + rule_api.describe(secret[0], 'en')
+        for word in ('GEHEIM', 'geheim', 'MD1QQQ', 'MD2QQQ', 'MD3QQQ'):
+            self.assertNotIn(word, shown)
+        self.assertIn('Tür', shown)                                    # counter check: the name is shown
+
+    def test_read_while_the_core_reloads(self):
+        import threading
+        api = self.make([rule('a'), rule('b')], running=[rule('a'), rule('b')])
+        stop, errors = threading.Event(), []
+
+        def reloader():
+            sets = ([rule('a'), rule('b')], [rule('b')], [rule('a', name='x')])
+            i = 0
+            while not stop.is_set():
+                self.man.engine.set_rules(sets[i % 3])
+                self.man.engine.tick()
+                i += 1
+        t = threading.Thread(target=reloader)
+        t.start()
+        try:
+            for _ in range(300):
+                try:
+                    rows = api.list_rules()
+                    [rule_api.describe(api.get_rule(r['id'])) for r in rows]
+                    api.rejected()
+                except Exception as ex:             # collected: the test shows every kind of failure
+                    errors.append(repr(ex))
+        finally:
+            stop.set()
+            t.join(5)
+        self.assertEqual(errors, [])
+
+
 if __name__ == '__main__':
     unittest.main()
