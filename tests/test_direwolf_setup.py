@@ -4,6 +4,7 @@ PLAN-WIZARD>DIREWOLF-1). No program is started, nothing is installed.
 """
 import os
 import tempfile
+import time
 import unittest
 
 from core.ext_process import direwolf as dw
@@ -171,7 +172,6 @@ class TestReleasePortInstance(unittest.TestCase):
     def test_background_stop_with_real_manager(self):
         """ the stop runs in a thread; the config is changed at once """
         import sys
-        import time
         from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
         fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ext_process_fake.py')
         mgr = ExtProcessManager()
@@ -190,3 +190,34 @@ class TestReleasePortInstance(unittest.TestCase):
                 os.kill(pid, 0)
         finally:
             mgr.shutdown(timeout=3)
+
+    def test_port_back_to_direwolf_while_stopping(self):
+        """ the port is set back to Direwolf while the background stop still runs: the instance the port uses
+            stays in the manager and no program runs outside it (it would never be stopped, P-15) """
+        import sys
+        import threading
+        from core.ext_process.manager import ExtProcessManager, ExtProcessSpec, STATE_RUNNING
+        fake = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'ext_process_fake.py')
+
+        def spec():
+            return ExtProcessSpec(name='dw-port6', argv=[sys.executable, fake, '--ignore-term'], stop_timeout=1)
+        for same in (True, False):
+            mgr = ExtProcessManager()
+            try:
+                held = mgr.add_instance(spec())                     # a port init holds this object
+                held.start()
+                th = threading.Thread(target=mgr.remove_instance, args=('dw-port6',))
+                th.start()
+                time.sleep(0.2)                                     # stop is running
+                new = spec() if same else ExtProcessSpec(name='dw-port6', argv=[sys.executable, fake], stop_timeout=1)
+                self.assertTrue(mgr.replace_instance(new))          # port saved as Direwolf again
+                held.start()                                        # the old port init goes on
+                th.join(10)
+                inst = mgr.get_instance('dw-port6')
+                self.assertIsNotNone(inst, same)
+                self.assertIsNot(inst, held)
+                self.assertNotEqual(held.state, STATE_RUNNING)
+                self.assertEqual(inst.start(), STATE_RUNNING)
+            finally:
+                mgr.shutdown(timeout=3)
+

@@ -320,6 +320,7 @@ class ExtProcessInstance:
         self._ready_warned = False
         self._stop_requested = False
         self._stop_deadline  = None
+        self._removed        = False    # remove_instance: never started again (a port init may still hold it)
         self._last_rc        = None
         self._last_error     = ''
         self._restart_times  = []         # clock() of automatic restarts in the window
@@ -419,6 +420,9 @@ class ExtProcessInstance:
     def start(self) -> str:
         """ Manual start (also leaves 'given_up'). Returns the new state. """
         with self._lock:
+            if self._removed:
+                logger.info(f"ExtProc {self.name}: removed, not started")
+                return self._state
             if self._spawning or self._state in (STATE_STARTING, STATE_RUNNING, STATE_STOPPING):
                 return self._state
             self._restart_times = []
@@ -523,7 +527,7 @@ class ExtProcessInstance:
                     self._handle_exit(rc)
                 elif st == STATE_STARTING:
                     probe_gen = self._gen
-            elif st == STATE_CRASHED and not self._spawning \
+            elif st == STATE_CRASHED and not self._spawning and not self._removed \
                     and self._next_restart_at is not None and now >= self._next_restart_at:
                 self._next_restart_at = None
                 self._restart_times.append(now)
@@ -865,19 +869,25 @@ class ExtProcessManager:
             return inst
 
     def remove_instance(self, name: str, timeout: Optional[float] = None) -> bool:
+        """ Stops an own program (blocking) and drops the instance. It is marked first: a port init that
+            already holds it does not start it again (it would run on outside the manager, never stopped at
+            the end, P-15). An instance with the same name added in the meantime (replace_instance) stays. """
         inst = self.get_instance(name)
         if inst is None:
             return False
+        with inst._lock:
+            inst._removed = True
         inst.stop(timeout=timeout)
         with self._lock:
-            self._instances.pop(name, None)
+            if self._instances.get(name) is inst:
+                self._instances.pop(name, None)
         return True
 
     def replace_instance(self, spec: ExtProcessSpec) -> bool:
         """ New config for an instance: if it differs, an own running program is stopped
             (blocking, up to stop_timeout) and the instance replaced. True if replaced/added. """
         old = self.get_instance(spec.name)
-        if old is not None and old.spec.key() == spec.key():
+        if old is not None and old.spec.key() == spec.key() and not old._removed:
             return False
         if old is not None:
             logger.info(f"ExtProc {spec.name}: config changed, instance replaced")
