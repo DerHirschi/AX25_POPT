@@ -1477,11 +1477,11 @@ class BBSConnection:
     def _parse_msg(self, msg: b''):
         logTag = self._logTag + f"MSG-Parser> "
         bid, path_data, from_address, msg = parse_rx_mail(self._rx_msg_header, msg, self._logTag)
-        if POPT_CFG.get_BBS_cfg().get('enable_fwd', True):  # PMS Opt
-            if self._rx_msg_header[bid]['hold']:
-                self._rx_msg_header[bid]['flag']      = 'H'
-            else:
-                self._rx_msg_header[bid]['flag']      = '$'
+        # R41 (DEV-Koordination): a held mail is held also in PMS mode (forward off): never visible to users
+        if self._rx_msg_header[bid]['hold']:
+            self._rx_msg_header[bid]['flag']      = 'H'
+        elif POPT_CFG.get_BBS_cfg().get('enable_fwd', True):  # PMS Opt
+            self._rx_msg_header[bid]['flag']      = '$'
         #########################################
         # Statistics
         try:

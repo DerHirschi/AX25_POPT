@@ -163,6 +163,35 @@ class TestActiveProposal(unittest.TestCase):
         self.assertNotIn('hold_reason', c._rx_msg_header['8_MD5BB'])
 
 
+class TestHeldInPmsMode(unittest.TestCase):
+    """ R41 (DEV-Koordination): a held mail gets flag H also with the forward off (PMS mode), never visible """
+
+    def _parse(self, hold, enable_fwd):
+        from bbs.bbs_fwd_connection import BBSConnection
+        c = object.__new__(BBSConnection)
+        c._logTag = 'T '
+        c._dest_bbs_call = 'MD7BOX'
+        c._bbs = MagicMock()
+        c._db = MagicMock()
+        c._userDB = MagicMock()
+        c._rx_msg_header = {'9_MD5BB': dict(bid_mid='9_MD5BB', message_type='B', hold=hold)}
+        with mock.patch('bbs.bbs_fwd_connection.parse_rx_mail', return_value=('9_MD5BB', [], 'MD5XYZ@MD5BB', b'x')), \
+                mock.patch('bbs.bbs_fwd_connection.POPT_CFG') as cfg:
+            cfg.get_BBS_cfg.return_value = {'enable_fwd': enable_fwd}
+            logging.disable(logging.CRITICAL)
+            try:
+                c._parse_msg(b'x')
+            finally:
+                logging.disable(logging.NOTSET)
+        return c._db.bbs_insert_msg_fm_fwd.call_args[0][0].get('flag')
+
+    def test_flags(self):
+        self.assertEqual(self._parse(hold=True, enable_fwd=False), 'H')
+        self.assertEqual(self._parse(hold=True, enable_fwd=True), 'H')
+        self.assertEqual(self._parse(hold=False, enable_fwd=True), '$')
+        self.assertIsNone(self._parse(hold=False, enable_fwd=False))       # PMS: stays local as before
+
+
 class TestPassiveReasons(Base):
 
     def test_private_without_crc(self):
