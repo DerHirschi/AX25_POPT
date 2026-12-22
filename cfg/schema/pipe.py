@@ -44,10 +44,13 @@ ENTRIES = [
     _p('pipe_parm_port', 'pipe', ('Port', 'Port'), ('-1 = alle Ports.', '-1 = all ports.'),
        'port_id', range=(-1, MAX_PORTS - 1)),
     _p('pipe_parm_Proto', 'pipe', ('Verbundene Pipe', 'Connected pipe'),
-       ('An: die Pipe ist eine Station, mit der man sich verbindet. Aus: UI-Pipe (Rahmen ohne Verbindung).',
-        'On: the pipe is a station one connects to. Off: UI pipe (frames without a link).'), 'bool'),
+       ('An: die Pipe ist eine Station, mit der man sich verbindet. Aus: UI-Pipe (Rahmen ohne Verbindung). '
+        'Bleibt bei einem Import lokal.',
+        'On: the pipe is a station one connects to. Off: UI pipe (frames without a link). '
+        'Stays local on an import.'), 'bool'),
     _p('pipe_parm_permanent', 'pipe', ('Dauerhaft', 'Permanent'),
-       ('Die Pipe bleibt über einen Neustart eingerichtet.', 'The pipe stays set up over a restart.'), 'bool'),
+       ('Die Pipe bleibt über einen Neustart eingerichtet. Bleibt bei einem Import lokal.',
+        'The pipe stays set up over a restart. Stays local on an import.'), 'bool'),
     _p('pipe_parm_c_text', 'pipe', ('Connect-Text', 'Connect text'),
        ('Geht auf Funk, sobald die Gegenstelle da ist: bei Dateien beim Start, bei TCP und seriell, wenn die '
         'Gegenstelle verbunden ist.',

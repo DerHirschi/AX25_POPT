@@ -209,6 +209,21 @@ class ExportTest(TmpDataDirMixin, unittest.TestCase):
         for key in ('keybind', 'keybinds', 'binding'):
             self.assertFalse(T._is_address(key, 'x', {}), key)
 
+    def test_tnc2emu_pty_link_stays_local(self):
+        # SECURITY>CONFIG-11 NIT: the pty symlink is a path on this computer; an import never plants or moves it
+        self.assertEqual(T.IMPORT_LOCAL_PATHS['port_cfgs'], (('*', 'parm_tnc2emu', 'pty_link'),))
+        old = {0: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '/home/md1abc/tnc0', 'baud': 9600}}}
+        new = {0: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '/tmp/evil', 'baud': 19200}},
+               1: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '/tmp/evil2', 'baud': 9600}},
+               2: {'parm_PortTyp': 'TNC2EMU', 'parm_tnc2emu': {'pty_link': '', 'baud': 9600}},
+               3: {'parm_PortTyp': 'AXIP'}}
+        kept = []
+        T._keep_local_paths('port_cfgs', old, new, T.IMPORT_LOCAL_PATHS['port_cfgs'], kept)
+        self.assertEqual(new[0]['parm_tnc2emu'], {'pty_link': '/home/md1abc/tnc0', 'baud': 19200})
+        self.assertNotIn('pty_link', new[1]['parm_tnc2emu'])           # new port: the code default ('')
+        self.assertEqual((new[2]['parm_tnc2emu'], new[3]), ({'baud': 9600}, {'parm_PortTyp': 'AXIP'}))
+        self.assertEqual(sorted(kept), ['port_cfgs.0.parm_tnc2emu.pty_link', 'port_cfgs.1.parm_tnc2emu.pty_link'])
+
     def test_serial_port_device_is_no_address(self):
         for typ in ('KISSSER', 'AX25KERNEL', '6PACK'):
             parent = {'parm_PortTyp': typ, 'parm_PortParm': ('/dev/ttyUSB0', 9600)}
@@ -936,7 +951,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         os.chdir(self._tmp.name)
         pipe = getNew_pipe_cfg()
         pipe.update(pipe_parm_own_call='MD1ABC', pipe_parm_port=0, pipe_parm_backend='tcp-server',
-                    pipe_parm_pipe_tx='tx.txt', pipe_be_address=('192.0.2.5', 10093), pipe_parm_MaxPacDelay=5)
+                    pipe_parm_pipe_tx='tx.txt', pipe_be_address=('192.0.2.5', 10093), pipe_parm_MaxPacDelay=5,
+                    pipe_parm_Proto=False, pipe_parm_permanent=True)
         self.src.set_pipe_CFG(pipe)
         self.src.set_ext_process_cfg([dict(name='dw1', exe='direwolf', conf='dw1.conf', extra_args=['-t', '0'])])
         beacon = getNew_BEACON_cfg()
@@ -957,6 +973,8 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual((pipe['pipe_parm_backend'], pipe['pipe_parm_pipe_tx']), ('file', ''))
                 self.assertNotIn('pipe_be_address', pipe)
                 self.assertEqual(pipe['pipe_parm_own_call'], '')     # PIPE S9: no foreign call from a file
+                # SECURITY>CONFIG-11 SOLL-4: kind of pipe and permanence stay with this sysop (new pipe: defaults)
+                self.assertEqual((pipe['pipe_parm_Proto'], pipe['pipe_parm_permanent']), (True, False))
                 ext = {item['name']: item for item in self.dst.get_ext_process_cfg()}
                 self.assertEqual((ext['dw1']['exe'], ext['dw1']['conf'], ext['dw1']['extra_args']), ('', '', []))
                 self.assertFalse(ext['dw1']['autostart'])
@@ -966,7 +984,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(self.dst.get_MCast_CFG()['mcast_axip_list'], {})
                 self.assertEqual(sorted(result['kept_local']), sorted(
                     ['pipe_cfgs.0-MD1ABC.pipe_parm_backend', 'pipe_cfgs.0-MD1ABC.pipe_parm_pipe_tx',
-                     'pipe_cfgs.0-MD1ABC.pipe_parm_own_call',
+                     'pipe_cfgs.0-MD1ABC.pipe_parm_own_call', 'pipe_cfgs.0-MD1ABC.pipe_parm_permanent',
                      'pipe_cfgs.0-MD1ABC.pipe_be_address', 'ext_process[dw1].exe', 'ext_process[dw1].conf',
                      'ext_process[dw1].extra_args', 'beacon_tasks[0].text_filename', 'aprs_ais.ais_host',
                      'mcast_cfg.mcast_axip_list']))

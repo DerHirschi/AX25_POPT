@@ -38,10 +38,12 @@ LOCAL_ONLY_SECTIONS = frozenset((
 # key starting with the rest). Whole local only sections: LOCAL_ONLY_SECTIONS above.
 LOCAL_FIELDS = {
     # own_call: a UI pipe must not send under a foreign call set remotely or by an import (PIPE S9 SOLL-2);
-    # rx_max_kib: the disk limit of the receive file stays with the local sysop (S9)
+    # rx_max_kib: the disk limit of the receive file stays with the local sysop (S9);
+    # Proto/permanent: a file must not turn a pipe into a connected station that takes connects to the own call
+    # into a local backend, nor keep it over a restart (SECURITY>CONFIG-11 SOLL-4, hardening review R40)
     'pipe_cfgs':    frozenset(('pipe_parm_pipe_tx', 'pipe_parm_pipe_rx', 'pipe_parm_backend', 'pipe_be_address',
                                'pipe_parm_own_call', 'pipe_parm_rx_max_kib',
-                               'pipe_be_send_at_init')),
+                               'pipe_be_send_at_init', 'pipe_parm_Proto', 'pipe_parm_permanent')),
     # program, its config file and arguments, the generated config (devices, PTT) and whether PoPT writes
     # it, start on launch, local KISS port (DEV-Security, SECURITY>CONFIG-2)
     'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
