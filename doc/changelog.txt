@@ -14,7 +14,7 @@ Neu:
   direkt oder über APRS-IS), mit erstem und letztem Hören und der Anzahl Pakete. Je Station merkt sich PoPT
   höchstens 8 Wege in der APRS-Knotentabelle. Der Bereich zeigt nur an; Baken und Digipeater bleiben unverändert.
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
-  es sieben Fälle:
+  es neun Fälle:
   - Eine Station wird über Digis connectet, ist aber direkt zu hören.
   - Ein Weg scheitert oft, während ein anderer Weg zur selben Station gut geht.
   - Ein Digi in benutzten Wegen ist seit 30 Tagen nicht mehr zu hören.
@@ -22,6 +22,8 @@ Neu:
   - Ein NET/ROM-Weg ist laut Routenprüfung seit einem Tag tot und nicht gesperrt.
   - Ein NET/ROM-Nachbar löst bei mehreren Zielen viele Wechsel aus.
   - Ein Ziel pendelt zwischen zwei fast gleich guten Nachbarn (Ping-Pong).
+  - Der eigene APRS-Bakenpfad verlangt mehr Sprünge als nötig.
+  - Ein APRS-Digi trägt den Großteil der Wege und ist seit 30 min still.
   Jeder Vorschlag nennt Begründung mit Zahlen, Nutzen und Risiko. Ausblenden gilt 30 Tage oder bis sich die
   Begründung ändert. Die Übersicht zeigt die Zahl der offenen Vorschläge. Spec: doc/specs/route_audit_spec.txt §6.
 - Security: data/security/ (bans, archives with IP addresses, notices, own call counters) and the fail2ban log are now owner only (directory 0700, files 0600) whatever the umask; older files are corrected at the start (B-0481).

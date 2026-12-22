@@ -237,10 +237,22 @@ Regeln R6 (Schwellen in route_audit_cfg, Grenzen rules.LIMITS):
                                                                    hoch
   N4/N5 wirken aufs ganze Netz: nur Hinweis und Sprung ins Routing-Fenster,
   nie Übernehmen (auch nicht in R7).
+  P1 aprs    Der eigene Bakenpfad verlangt mehr als p1_max_hops (2) Sprünge und
+             mehr, als nötig sind. Nötig ist, worüber das eigene Echo höchstens
+             zurückkam (echo_hops); ohne Echo gilt die Faustregel: fest 1
+             (WIDE2-1), mobil 2 (WIDE1-1,WIDE2-1).
+             facts own_beacon_paths: [{'call', 'port', 'path', 'hops',
+             'echo_hops' (None = kein Echo), 'fixed'}].                mittel
+             Nur Hinweis, nie Übernehmen: die Bake ist Sendeverhalten.
+  P2 aprs    Ein Digi trägt mehr als p2_share_pct (50) % der Funkwege der
+             letzten 24 h und ist seit >= p2_silent_min (30) min nicht gehört.
+             facts digi_share {digi: 0..1}, digi_last {digi: epoch}; ohne
+             digi_last kein Vorschlag.                                 niedrig
+  (Form DEV-APRS R4, APRS>STATISTIK-18.)
 Es laufen nur Regeln, deren Art Daten hat. Eine fehlerhafte Regel wird
 gezählt und gedrosselt geloggt; die anderen laufen weiter.
 Später:
-  - P1/P2 (APRS) und B1/B2 (BBS) mit den Anbietern R4/R5;
+  - B1/B2 (BBS) mit dem Anbieter R5;
   - die Zeitachse (route_detail['bands']) mit den Verdachtsdaten von DEV-NetRom (S4);
   - Übernehmen erst in R7.
 

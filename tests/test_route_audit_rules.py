@@ -134,6 +134,30 @@ class TestNetRom(unittest.TestCase):
                          found[0].basis_sig)
 
 
+class TestAprs(unittest.TestCase):
+
+    def test_p1(self):
+        paths = [{'call': 'MD1ABC-9', 'port': 1, 'path': 'WIDE1-1,WIDE2-2', 'hops': 3, 'echo_hops': None, 'fixed': False},
+                 {'call': 'MD1ABC-1', 'port': 2, 'path': 'WIDE2-2', 'hops': 2, 'echo_hops': None, 'fixed': True},
+                 {'call': 'MD1ABC-2', 'port': 3, 'path': 'WIDE3-3', 'hops': 3, 'echo_hops': 3, 'fixed': True},
+                 {'call': 'MD1ABC-3', 'port': 4, 'path': 'WIDE1-1,WIDE3-3', 'hops': 4, 'echo_hops': 1, 'fixed': True},
+                 'bad']
+        found = rl.rule_p1({'aprs': {'facts': {'own_beacon_paths': paths}}}, NOW, None)
+        self.assertEqual(ids(found), ['P1|aprs|MD1ABC-9|1', 'P1|aprs|MD1ABC-3|4'])
+        self.assertEqual((found[0].reason_key, found[0].reason_params['need']), ('ra_s_p1_reason_rule', 2))
+        self.assertEqual((found[1].reason_key, found[1].reason_params['need']), ('ra_s_p1_reason_echo', 1))
+        self.assertEqual(found[0].risk, 'medium')
+        self.assertIsNone(found[0].apply)
+
+    def test_p2(self):
+        facts = {'digi_share': {'MD2DIG': 0.62, 'MD3DIG': 0.62, 'MD4DIG': 0.4, 'MD5DIG': 0.9},
+                 'digi_last': {'MD2DIG': NOW - 45 * 60, 'MD3DIG': NOW - 5 * 60, 'MD4DIG': NOW - 99 * 60}}
+        found = rl.rule_p2({'aprs': {'facts': facts}}, NOW, None)
+        self.assertEqual(ids(found), ['P2|aprs|MD2DIG'])                 # MD5DIG: last heard unknown
+        self.assertEqual((found[0].reason_params['pct'], found[0].reason_params['min']), (62, 45))
+        self.assertEqual(found[0].risk, 'low')
+
+
 class TestEvaluate(unittest.TestCase):
 
     def test_only_kinds_with_data_and_failing_rule(self):
