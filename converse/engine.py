@@ -12,6 +12,7 @@ import time
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from converse import charset
 from converse import hostproto as hp
 from converse import texts
 from converse.channel import Channel
@@ -168,7 +169,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             user = self._users.get(handle)
             if user is None:
                 return False
-            text = bytes(line[:self.limits['line']]).decode(user.encoding, 'replace')
+            text = charset.decode_input(line[:self.limits['line']], user.encoding)
             text = text.replace('\x00', '')
             user.last_input = self._clock()
             user.lines_rx  += 1
@@ -467,6 +468,8 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             for key in order:
                 user, parts = per_user[key]
                 text = ''.join(parts)
+                if not isinstance(user, HostLink):
+                    text = charset.repair_output(text)
                 try:
                     data = text.encode(user.encoding, 'replace')
                 except (LookupError, TypeError) as ex:
