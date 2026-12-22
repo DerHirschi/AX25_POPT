@@ -130,6 +130,8 @@ The buffer size is not a configuration key. Every pipe uses 64 KiB per direction
 
 ### 3.3 Connected pipe: data flow
 
+- **Opening.** The back end (TCP connection, device, `send_at_init`) opens only after the link is accepted
+  (after the port allow list and UA). A first frame without connect (XID, RR, I) opens nothing (security review S9, `feature/core` 507560ae, not yet merged).
 - **Air → back end.** I-frame data goes to the buffer towards the back end. What does not fit waits in the
   endpoint (`rx_pending`, at most 64 KiB) and the pipe sets RNR (see 3.4).
 - **Back end → air.** Only the flow control of the connection counts. On every connection tick the pipe fills
@@ -160,7 +162,9 @@ The buffer size is not a configuration key. Every pipe uses 64 KiB per direction
   TX file means nothing to send; it is not an error. A work file left after a crash or stop is sent again
   from its start at the next start (no loss, but parts may go out twice). The RX file is created only in an
   existing folder; no folders are made. Write errors set state `error`; the back end retries at the next
-  poll or write.
+  poll or write. The RX file grows to at most `pipe_parm_rx_max_kib` (default 10 MiB). When it is full: state
+  `error` 'RX file full'; a connected pipe disconnects, a UI pipe drops and counts. When the other program
+  empties the file, the pipe goes on (security review S9, `feature/core` 507560ae, not yet merged).
 - **tcp-server:** see 6 for security. A client that leaves (or is closed by security) ends only the client;
   the server keeps listening. Data the client sent before it left still goes to air. If `bind` fails, the
   server retries with backoff (state `waiting`).
@@ -230,6 +234,10 @@ as before. Fixed in the pipe manager (`feature/core` 2a651473) and in `pipe_endp
 - Never encryption over radio: the pipe sends what the back end gives. Do not feed encrypted data to air.
 - What never leaves: PoPT adds nothing of its own to air except `pipe_parm_c_text`. The back-end address and
   client IPs stay in the log (masked in `status()` and the Security Center notice).
+- **tcp-client:** the service behind a tcp-client sees every caller on air as a local user (127.0.0.1). Never
+  point it at PoPT's own services that trust loopback (Telnet, web, APRS server, TNC emulator). For a
+  connected pipe the port allow list should be on. A UI pipe is not covered by the allow list; its sender can
+  be forged. A tcp-client on loopback gives a warning in the log and in the GUI (security review S9, `feature/core` 507560ae, not yet merged).
 - The sysop is responsible for content and call sign identification of what a pipe sends.
 
 ## 7. Versions
