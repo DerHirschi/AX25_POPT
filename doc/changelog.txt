@@ -10,6 +10,8 @@ Neu:
   „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
   MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
   RETRY, FRACK, TXDELAY, USERS, DISPLAY sowie KISS ON + RESTART und KISSM. Ein Datenstrom (Stream A).
+- Routen-Audit: Die Connects je Weg zählt jetzt die Datenbank (deutlich schneller, ein Jahr in unter einer
+  Sekunde). Ein Connect gilt ab mehr als 30 s Dauer mit Daten als gelungen.
 - Statistik: Anbieter können jetzt Zustände melden, die gerade nicht in Ordnung sind, und Meldungen beim
   Eigentümer quittieren lassen. Das ist die Grundlage dafür, dass „gesehen“ im Audit-Fenster auch die
   Meldung im Security Center quittiert.

@@ -464,6 +464,56 @@ class MH(MHList):
             lambda sql_db: sql_db.conn_hist_page(since=since, until=until, limit=CONN_HIST_ALL),
             lambda e: since <= _time_of(e) < until)
 
+    def get_conn_hist_route_stats(self, since: datetime, until: datetime, limit: int = 10000):
+        """ Route audit E5: connects per way, grouped in the database (sql_db.conn_hist_route_stats), plus the
+        entries not stored yet (pending / unstorable; a running flush may be missing for a moment).
+        [dict(port_id, from_call, via 'D1,D2', connects, ok, last datetime)]; None without database or without
+        E5 - the caller then groups get_conn_hist_range() itself. """
+        sql_db = self._conn_hist_db
+        getter = getattr(sql_db, 'conn_hist_route_stats', None)
+        if sql_db is None or not callable(getter):
+            return None
+        with self._conn_hist_lock:
+            waiting = [e for e in self._conn_hist_pending + self._conn_hist_unstorable
+                       if since <= _time_of(e) < until]
+        try:
+            rows = getter(since, until, limit=limit) or []
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('conn-hist-route-stats',),
+                          f"MH: Conn-History route query failed: {ex!r}")
+            return None
+        out = {}
+        for row in rows:
+            key = (int(row.get('port_id') or 0), str(row.get('from_call', '')), str(row.get('via') or ''))
+            last = row.get('last')
+            if not isinstance(last, datetime):
+                try:
+                    last = datetime.fromisoformat(str(last))
+                except ValueError:
+                    last = None
+            out[key] = dict(port_id=key[0], from_call=key[1], via=key[2], connects=int(row.get('connects') or 0),
+                            ok=int(row.get('ok') or 0), last=last)
+        for ent in waiting:
+            if ent.get('inter_connect'):
+                continue
+            key = (int(ent.get('port_id') or 0), str(ent.get('from_call', '')), ','.join(ent.get('via') or []))
+            row = out.setdefault(key, dict(port_id=key[0], from_call=key[1], via=key[2], connects=0, ok=0,
+                                           last=None))
+            if ent.get('disco'):
+                dur = ent.get('duration', 0)
+                dur = dur.total_seconds() if hasattr(dur, 'total_seconds') else float(dur or 0)
+                data = int(ent.get('rx_bytes_n', 0) or 0) + int(ent.get('tx_bytes_n', 0) or 0)
+                row['ok'] += 1 if dur > 30 and data > 0 else 0
+            else:
+                row['connects'] += 1
+            when = _time_of(ent)
+            if row['last'] is None or when > row['last']:
+                row['last'] = when
+        if len(rows) >= limit:
+            log_throttled(logger, logging.INFO, ('conn-hist-route-limit',),
+                          f"MH: Conn-History route query cut at {limit} ways")
+        return list(out.values())
+
     def get_conn_hist_by_call(self, call: str) -> list:
         """ All entries of a call, every SSID (UserDB window), oldest first. """
         base = str(call or '').split('-')[0].upper()
