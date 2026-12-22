@@ -17,7 +17,7 @@ from fnc.str_fnc import get_strTab
 # (group id, page keys) - the order of the old side tabs stays recognisable
 GROUPS = (
     ('station', ('general_settings', 'prp_settings', 'stat_settings')),
-    ('radio', ('port', 'beacon_settings', 'Digipeater', 'MCast', 'RX-Echo')),
+    ('radio', ('port', 'beacon_settings', 'Digipeater', 'MCast', 'RX-Echo', 'dx_mode_settings')),
     ('services', ('F-Text', 'converse_settings', 'web_settings', 'notify_settings', 'ft_settings',
                   'printer_settings', 'net_inventory_settings')),
     ('display', ('cfg_monc_tab',)),
