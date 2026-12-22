@@ -87,7 +87,8 @@ def max_info_len(digi_count: int, max_payload: int = MESHTASTIC_MAX_PAYLOAD) -> 
 
 
 def split_utf8(text: str, max_bytes: int) -> list:
-    """ Text -> UTF-8 chunks of at most max_bytes, never splitting a character; prefers a space as cut. """
+    """ Text -> UTF-8 chunks of at most max_bytes, never splitting a character; prefers a line end, then a
+    space as cut (in the second half of the chunk). """
     data = str(text or '').encode('utf-8')
     if max_bytes < 4:
         raise ValueError('max_bytes must be >= 4')
@@ -99,7 +100,9 @@ def split_utf8(text: str, max_bytes: int) -> list:
         cut = max_bytes
         while cut > 0 and (data[cut] & 0xC0) == 0x80:      # continuation byte: step back
             cut -= 1
-        space = data.rfind(b' ', 0, cut + 1)
+        space = data.rfind(b'\n', 0, cut + 1)
+        if space < max_bytes // 2:
+            space = data.rfind(b' ', 0, cut + 1)
         if space >= max_bytes // 2:
             chunks.append(data[:space])
             data = data[space + 1:]

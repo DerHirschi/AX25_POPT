@@ -98,6 +98,10 @@ class TestSplitUtf8(unittest.TestCase):
         with self.assertRaises(ValueError):
             split_utf8('abc', 3)
 
+    def test_split_prefers_line_end(self):
+        chunks = split_utf8('erste Zeile hier\nzweite Zeile', 24)
+        self.assertEqual(chunks, [b'erste Zeile hier', b'zweite Zeile'])
+
 
 if __name__ == '__main__':
     unittest.main()
