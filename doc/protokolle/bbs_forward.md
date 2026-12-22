@@ -389,7 +389,7 @@ not part of this specification; they change.
   - A mail that was in transit when the connection dropped may be offered again in the next forward; the
     partner refuses duplicates by BID.
 
-**Unpacked size of binary mails** (not yet merged, `feature/lzhuf-fix` b7795bb9, DEV-FileTransfer): a binary
+**Unpacked size of binary mails** (`feature/lzhuf-fix` b7795bb9, DEV-FileTransfer; in R39): a binary
 mail (FA, active and passive forward) unpacks to at most 1 MiB in at most 60 s (`MAX_OUT_MAIL` in `fnc/lzhuf.py`).
 Over the limit counts as a decoding error and ends the forward like other decoding errors. The BBS itself has no
 upper limit for mails.

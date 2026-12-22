@@ -205,7 +205,7 @@ Compression (`feature/ft-winstop` 06062234, `ax25/ax25_ft/ft_compress.py`):
 - Unpacking of every type is limited to `SIZE` (zip bomb guard). The file is stored only if the MD5 of the
   whole file matches.
 - LZH uses `fnc/lzhuf.py`. Its decode limits (claimed length, time) come with `feature/lzhuf-fix` `b7795bb9`
-  (not yet merged); the limits for PRP and FBB are in `prp.md` and `bbs_forward.md`.
+  (in R39); the limits for PRP and FBB are in `prp.md` and `bbs_forward.md`.
 
 PoPT deviations and decisions:
 

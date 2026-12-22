@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **draft – not built yet.** Spec first, by the protocol rule: code follows only after this spec and the tests of DEV-Testwache. Places marked **(open)** are not decided yet. Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
+| Status | **draft – not built yet; reviewed by DEV-BBS 2026-12-22.** Spec first, by the protocol rule: code follows only after this spec and the tests of DEV-Testwache. Section 10.2 was decided by the coordination on 2026-12-22 (easy to change). Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
 | Version | protocol version 1 (`FWDNEG 1`) – document 2026-12-22, code base R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-BBS |
-| Code | none yet. No file names planned yet **(open)** |
+| Code | none yet. Planned: `bbs/bbs_fwdneg.py` (line parser and state machine, no Tk, no network); side B in `cli/cli_frontends/cliBOX.py`, side A in `bbs/bbs_main.py` |
 | Layer | AX.25 L7, text lines in I frames (PID 0xF0) on a normal user connection from BBS A to BBS B; also via NET/ROM nodes (L4). Not via AX.25 digipeaters. No own PID, no own port |
 | Tests | none yet, see section 9 (order to DEV-Testwache) |
 
@@ -13,12 +13,16 @@
 
 FWDNEG ist ein PoPT-eigenes Zeilenprotokoll, mit dem zwei PoPT-BBS einen Forward-Vorschlag aushandeln (PRIO 58e).
 Der Sysop von A drückt „Partner aushandeln“; A baut eine normale Benutzerverbindung zu B auf und sendet
-`FWDNEG 1` nur, wenn B sich mit einer PoPT-Kennung `[PoPT-…$]` meldet. Nach dem Zugang (MD5-Antwort wie beim
-S&F-Passwort oder Einmalcode von Sysop B) schickt A ein Angebot (H-Adresse, Weg, Binär-Fähigkeiten, PN, Bulletins,
-Verteiler, Rubriken, Zeitfenster). B nimmt an, macht genau ein Gegenangebot oder lehnt ab. Am Ende hat jede Seite
-nur einen **Entwurf** für ihren Partnerdialog; gespeichert wird erst mit dem Klick des jeweiligen Sysops. Ab Werk
-nimmt B keine Aushandlung an. Fremde Boxen (FBB, OpenBCM, BPQ) sehen nur einen unbekannten Befehl; am
-FBB-Forward ändert sich nichts. Über Digipeater wird abgelehnt, über Nodes ist es erlaubt. Noch kein Code.
+`FWDNEG 1` nur, wenn B sich mit der PoPT-SID `[PoPTBOX-<Version>-<Merkmale>$]` meldet. B schickt eine
+Herausforderung (10 Zufallsziffern, neu je Verbindung). A antwortet mit MD5(Herausforderung + S&F-Passwort) oder
+MD5(Herausforderung + Einmalcode von Sysop B); weder Passwort noch Code gehen im Klartext. Dann schickt A ein
+Angebot (H-Adresse, Weg, Binär-Fähigkeiten, PN, Bulletins, Verteiler, Rubriken, Zeitfenster; keine Ports). B
+entscheidet ohne Sysop-Dialog nach eigenen Einstellungen: annehmen, genau ein Gegenangebot oder ablehnen. Es folgen
+zwei Zusammenfassungszeilen (`A<B`, `B<A`), B zuerst. Am Ende hat jede Seite nur einen **Entwurf** für ihren
+Partnerdialog; gespeichert wird erst mit dem Klick des jeweiligen Sysops. Ab Werk nimmt B keine Aushandlung an.
+Fremde Boxen (FBB, OpenBCM, BPQ) sehen nur einen unbekannten Befehl; am FBB-Forward ändert sich nichts. Über
+Digipeater wird abgelehnt, über Nodes ist es erlaubt. Noch kein Code (geplant: `bbs/bbs_fwdneg.py`). Der Entwurf erscheint
+im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, nur Rufzeichen, mit Schalter (ab Werk an).
 
 ## 1. Purpose
 
@@ -48,7 +52,7 @@ FBB-Forward ändert sich nichts. Über Digipeater wird abgelehnt, über Nodes is
 - Lists are separated by commas, without spaces.
 - A block has at most 40 lines. A block ends with `NEG END`.
 - Unknown keywords are ignored (for later versions).
-- Broken lines end the negotiation with `NEG NO proto`.
+- Broken lines, more than 40 lines in a block, or a missing mandatory key end the negotiation with `NEG NO proto`.
 - Calls and H addresses must pass the rules of `bbs_charset.prop_addr_ok` (printable, at most 40 characters) and,
   in addition, the local call rules.
 
@@ -58,8 +62,8 @@ FBB-Forward ändert sich nichts. Über Digipeater wird abgelehnt, über Nodes is
 |---|---|---|
 | `FWDNEG <version>` | A | start, protocol version |
 | `NEG HELLO <version> <challenge>` | B | version accepted, challenge for the access answer |
-| `NEG AUTH <answer>` | A | access by MD5 answer, like the S&F password (BBS-28) |
-| `NEG CODE <one-time code>` | A | access by one-time code (instead of `NEG AUTH <answer>`) |
+| `NEG AUTH <md5>` | A | access by S&F password (BBS-28): `<md5>` = MD5(challenge + S&F password) |
+| `NEG CODE <md5>` | A | access by one-time code (instead of `NEG AUTH`): `<md5>` = MD5(challenge + one-time code) |
 | `NEG AUTH OK` | B | access granted |
 | offer lines (2.4), `NEG END` | A, or B as counter offer | offer block |
 | `NEG ACCEPT` | B, or A after a counter offer | offer accepted |
@@ -67,7 +71,9 @@ FBB-Forward ändert sich nichts. Über Digipeater wird abgelehnt, über Nodes is
 | `NEG NO <reason>` | both | refusal or abort, reasons in section 5.1 |
 | `NEG SUMMARY <line>`, `NEG END` | both | summary block |
 
-The exact form of the challenge and of the answer is not fixed beyond "like the S&F password" **(open)**.
+- Challenge: 10 random digits (Python `secrets`), new for every connection.
+- Answer: MD5 of the challenge followed by the secret (S&F password or one-time code), written as 32 lowercase hex
+  digits, like the MD5 forward password. Neither the password nor the one-time code is ever sent in clear text.
 
 ### 2.4 Offer content (version 1)
 
@@ -76,7 +82,7 @@ Every offer line is `NEG <key> <value>`.
 | Key | Value | Meaning |
 |---|---|---|
 | `HADDR` | H address of A, e.g. `MD1BBS.#AB.DEU.EU` | home address |
-| `PATH` | path as a list of calls, e.g. `MD7NOD,MD3BBS` | how B reaches A; **no IP addresses, no host names** (see open question 2 in section 10) |
+| `PATH` | path as a list of calls, e.g. `MD7NOD,MD3BBS` | how B reaches A; **calls only, no IP addresses, no host names**; sent only while the switch "send PATH" is on (default on; section 10.2) |
 | `BIN` | `B`, `B1`, `B2` (list) | binary capabilities |
 | `PN` | `yes`/`no` | exchange private mail |
 | `BL` | `yes`/`no` | exchange bulletins |
@@ -85,22 +91,31 @@ Every offer line is `NEG <key> <value>`.
 | `WINDOW` | `HH:MM-HH:MM` UTC, empty = always | time window for connection setup |
 
 - The counter offer of B has the same keys, seen from B.
-- How an empty value is written on the line (key without value, or no line at all) is not fixed **(open)**.
+- Version 1 has **no** ports key, on purpose (no network information about ports).
+- Empty and missing values:
+
+| Case | Meaning |
+|---|---|
+| key without value (e.g. `NEG DIST`) | empty |
+| `DIST`, `TOPIC` or `WINDOW` missing | same as empty (all / always) |
+| `PN` or `BL` missing | `no` |
+| `HADDR` missing | `NEG NO proto` |
 
 ### 2.5 Summary
 
 - `NEG SUMMARY` consists of exactly two lines:
-  - "A takes from B: …"
-  - "B takes from A: …"
-- The text after the colon is not fixed further **(open)**.
+  - `NEG SUMMARY A<B PN=… BL=… DIST=… TOPIC=… WINDOW=…` (what A takes from B)
+  - `NEG SUMMARY B<A PN=… BL=… DIST=… TOPIC=… WINDOW=…` (what B takes from A)
+- Both lines use the same keys; an empty value means all / always.
 
 ## 3. Procedures
 
 ### 3.1 Start
 
 1. Sysop A presses "Partner aushandeln". A connects to B (2.1).
-2. A sends `FWDNEG` only if the greeting of B contains a PoPT identification `[PoPT-…$]`. Otherwise A disconnects
-   without any further command.
+2. A sends `FWDNEG` only if the greeting of B contains the PoPT SID `[PoPTBOX-<version>-<features>$]`
+   (`bbs_fnc.generate_sid`, `BBS_SW_ID`). Check: the SID starts with `[PoPTBOX-` and ends with `$]`. Otherwise A
+   disconnects without any further command.
 3. If B runs no PoPT BBS, or FWDNEG is off, B answers as to any unknown command. A then disconnects.
 
 ### 3.2 Sequence
@@ -108,22 +123,23 @@ Every offer line is `NEG <key> <value>`.
 ```
 A: FWDNEG 1                              (version)
 B: NEG HELLO 1 <challenge>               (or: NEG NO <reason>)
-A: NEG AUTH <answer>                     (MD5 like S&F password BBS-28, or NEG CODE <one-time code>)
+A: NEG AUTH <md5>                        (MD5(challenge + S&F password), or NEG CODE <md5> with the one-time code)
 B: NEG AUTH OK                           (or NEG NO auth, then disconnect)
 A: offer (block), NEG END
 B: NEG ACCEPT / NEG COUNTER + counter offer (block) / NEG NO <reason>
    after COUNTER: A: NEG ACCEPT or NEG NO <reason>   (at most one counter round in version 1)
-both: NEG SUMMARY <lines>, NEG END, then A disconnects
+B: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END   (B first)
+A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
 ```
 
 - Version 1 allows at most one counter round.
-- Which side sends its `NEG SUMMARY` block first is not fixed **(open)**.
+- Summary order: B sends its `NEG SUMMARY` block (two lines, `NEG END`) first, then A.
 
 ### 3.3 Result
 
 - Both sides put the result into a **draft** and send a PN to their own sysop.
 - Storing happens only by a click of the sysop of that side.
-- Where the draft appears in the GUI: see open question 1 in section 10.
+- The draft appears in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept); section 10.2.
 
 ## 4. States
 
@@ -135,7 +151,7 @@ States of one negotiation. A and B each run their own copy.
 | HELLO | `FWDNEG 1` sent, waits for `NEG HELLO` | `FWDNEG` received, checks switch, digi, rate, busy |
 | AUTH | `NEG AUTH`/`NEG CODE` sent, waits for `NEG AUTH OK` | waits for the answer |
 | OFFER | sends the offer block | receives the offer block |
-| DECIDE | waits for ACCEPT / COUNTER / NO | decides (sysop B or rules **(open)**) |
+| DECIDE | waits for ACCEPT / COUNTER / NO | decides from its own settings (no sysop dialog) |
 | COUNTER | decides on the counter offer | waits for ACCEPT / NO |
 | SUMMARY | summary exchanged | summary exchanged |
 | DONE | draft stored as draft, sysop PN; A disconnects | draft stored as draft, sysop PN |
@@ -143,8 +159,11 @@ States of one negotiation. A and B each run their own copy.
 
 - Timeout: 120 s per step. Then `NEG NO timeout` and disconnect.
 - The whole negotiation takes at most 10 minutes.
-- How B decides between ACCEPT, COUNTER and NO (sysop dialog live, or rules) is not fixed **(open)**. The reason
-  `sysop` (5.1) shows that sysop B can refuse.
+- `NEG END` of a block not received within 120 s: `NEG NO timeout`.
+- Decision at B: there is no sysop dialog during the connection. B answers from its own settings: `NEG ACCEPT` if
+  it can do everything offered, otherwise `NEG COUNTER` with what it can do. Whether a partner results from this is
+  decided later by sysop B on the draft.
+- Reason `sysop` (5.1): sysop B has blocked this call for negotiation.
 
 ## 5. Errors, edge cases, limits
 
@@ -156,11 +175,11 @@ States of one negotiation. A and B each run their own copy.
 | `auth` | access failed |
 | `rate` | too many attempts (6.3) |
 | `digi` | connection came via a digipeater |
-| `proto` | broken line or protocol error |
-| `timeout` | step not answered in time |
+| `proto` | broken line, more than 40 lines in a block, missing mandatory key (`HADDR`), protocol error |
+| `timeout` | step not answered in time; also `NEG END` not received within 120 s |
 | `version` | version not supported |
 | `busy` | a negotiation with this call is already running |
-| `sysop` | sysop B refuses |
+| `sysop` | sysop B has blocked this call for negotiation |
 
 ### 5.2 Limits
 
@@ -177,8 +196,10 @@ States of one negotiation. A and B each run their own copy.
 
 - Unknown keyword: ignored.
 - Broken line (control characters, too long, wrong form): `NEG NO proto`.
-- Too many lines in a block, or missing `NEG END`: treated as a broken block **(open: `proto` or `timeout`)**.
-- No PoPT identification in the greeting of B: A sends nothing and disconnects.
+- More than 40 lines in a block: `NEG NO proto`.
+- Missing mandatory key (`HADDR`): `NEG NO proto`.
+- `NEG END` not received within 120 s: `NEG NO timeout`.
+- No PoPT SID (`[PoPTBOX-…$]`) in the greeting of B: A sends nothing and disconnects.
 
 ## 6. Security
 
@@ -186,10 +207,13 @@ States of one negotiation. A and B each run their own copy.
 
 Only one of the two ways:
 
-- **(a) S&F password:** B knows A in the user DB as a BBS **and** has an S&F password (BBS-28, MD5) for A. The answer
-  is computed like the forward password. It is never sent in plain text.
+- Challenge: 10 random digits (`secrets`), new for every connection.
+- **(a) S&F password:** B knows A in the user DB as a BBS **and** has an S&F password (BBS-28, MD5) for A. Answer
+  `NEG AUTH <md5>` = MD5(challenge + password), 32 lowercase hex digits, like the MD5 forward password. The password
+  is never sent in plain text.
 - **(b) One-time code:** sysop B releases a code. 8 characters, valid 15 minutes, usable once, bound to one call.
-  It is given to sysop A outside the connection.
+  It is given to sysop A outside the connection. Answer `NEG CODE <md5>` = MD5(challenge + code); the code is never
+  sent in plain text either.
 
 ### 6.2 No automatic entries
 
@@ -225,7 +249,7 @@ Only one of the two ways:
 ## 8. Compatibility with FBB, TNN and BPQ
 
 - FWDNEG is PoPT-own. FBB, OpenBCM, BPQ and others do not know it.
-- A sends `FWDNEG` only after a PoPT identification `[PoPT-…$]` in the greeting. So a foreign box normally sees no
+- A sends `FWDNEG` only after the PoPT SID `[PoPTBOX-…$]` in the greeting. So a foreign box normally sees no
   FWDNEG line at all.
 - If a foreign box sees `FWDNEG 1`, it treats it as an unknown command. A disconnects after the answer. Nothing else
   happens.
@@ -245,7 +269,7 @@ Accept:
 ```
 A: FWDNEG 1
 B: NEG HELLO 1 <challenge>
-A: NEG AUTH <answer>
+A: NEG AUTH <md5>
 B: NEG AUTH OK
 A: NEG HADDR MD1BBS.#AB.DEU.EU
 A: NEG PATH MD7NOD
@@ -255,9 +279,12 @@ A: NEG BL yes
 A: NEG WINDOW 22:00-06:00
 A: NEG END
 B: NEG ACCEPT
-both: NEG SUMMARY A takes from B: …
-      NEG SUMMARY B takes from A: …
-      NEG END
+B: NEG SUMMARY A<B PN=… BL=… DIST=… TOPIC=… WINDOW=…
+B: NEG SUMMARY B<A PN=… BL=… DIST=… TOPIC=… WINDOW=…
+B: NEG END
+A: NEG SUMMARY A<B …
+A: NEG SUMMARY B<A …
+A: NEG END
 A: (disconnects)
 ```
 
@@ -266,7 +293,7 @@ Counter offer with one-time code:
 ```
 A: FWDNEG 1
 B: NEG HELLO 1 <challenge>
-A: NEG CODE <one-time code>
+A: NEG CODE <md5>
 B: NEG AUTH OK
 A: (offer block) NEG END
 B: NEG COUNTER
@@ -275,7 +302,8 @@ B: NEG BIN B1
 B: NEG BL no
 B: NEG END
 A: NEG ACCEPT
-both: NEG SUMMARY …, NEG END
+B: NEG SUMMARY …, NEG END   (first)
+A: NEG SUMMARY …, NEG END
 ```
 
 Refusals:
@@ -286,7 +314,7 @@ B: NEG NO digi         (connection came via a digipeater)
 B: NEG NO auth         (then 1 hour of silence for MD1BBS)
 ```
 
-Foreign box (no `[PoPT-…$]` in the greeting): A sends nothing and disconnects.
+Foreign box (no `[PoPTBOX-…$]` in the greeting): A sends nothing and disconnects.
 
 ### 9.2 Test order to DEV-Testwache (before the code)
 
@@ -307,13 +335,10 @@ Foreign box (no `[PoPT-…$]` in the greeting): A sends nothing and disconnects.
 - `INDEX.md` (protocol index)
 - `DEV-BBS/berichte/SKIZZE_PRIO58_AUTO_MODUS.md` §7 and `SPEC_INHALT_FWDNEG.md` (planning, not in the repository)
 
-### 10.2 Open questions (decision by coordination / user)
+### 10.2 Former open questions (decided by the coordination, 2026-12-22)
 
-1. **(open)** Where does the draft land in the GUI: in the partner tab (BS3) as a pre-filled dialog, like 58c
-   "Annehmen" (accept)?
-2. **(open)** Should ports and paths (`PATH`) be in the offer, or is that too much network information for the other
-   side?
+1. **Decided:** the draft lands in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept).
+2. **Decided:** `PATH` is in the offer, calls only, no IP addresses or host names. A switch turns it off; default
+   on. Without it the offer has no `PATH` line. (Ports are not in version 1, see 2.4.)
 
-Further points not fixed in the content (marked **(open)** above): form of challenge and answer (2.3), writing of
-empty values (2.4), text of the summary lines (2.5), order of the summary blocks (3.2), how B decides (4),
-reason for too many lines or missing `NEG END` (5.3), planned code files (header).
+All other points were decided by DEV-BBS on 2026-12-22. The coordination marks both decisions as easy to change.
