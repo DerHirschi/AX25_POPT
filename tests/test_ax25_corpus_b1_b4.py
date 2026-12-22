@@ -281,12 +281,16 @@ class TestB3FrmrThroughTheDigi(unittest.TestCase):
 
 class _BuggyPeer:
     """ the peer of the corpus link: every I frame counts as new (a repeated one too), only polls are answered,
-        always with REJ F N(R)=V(R) """
+        always with REJ F N(R)=V(R). back_every n: every n-th poll is answered with N(R)=V(R)-1 (one frame
+        "missing"), so that a repeat comes; since R41 PoPT polls instead of sending the window again and the
+        plain corpus peer gets every frame once """
 
-    def __init__(self, sim):
+    def __init__(self, sim, back_every=0):
         self.sim = sim
         self.vr = 0
         self.sent = []
+        self.back_every = back_every
+        self.polls = 0
 
     def rx(self, raw):
         f = AX25Frame()
@@ -300,26 +304,29 @@ class _BuggyPeer:
             if c.pf:
                 self._send('REJ')
         elif c.flag in ('RR', 'REJ', 'RNR') and c.pf and c.cmd:
-            self._send('REJ')
+            self.polls += 1
+            back = self.back_every and self.polls % self.back_every == 0
+            self._send('REJ', back=bool(back))
         elif c.flag == 'DISC':
             self._send('UA')
 
-    def _send(self, kind):
+    def _send(self, kind, back=False):
         f = AX25Frame(dict(from_call_str='MD2PEE', to_call_str='MD1AAA', via_calls=[]))
         getattr(f.ctl_byte, f'{kind}cByte')()
         f.ctl_byte.pf = True
-        f.ctl_byte.nr = self.vr
+        nr = (self.vr - 1) % 8 if back else self.vr
+        f.ctl_byte.nr = nr
         f.encode_ax25frame()
-        self.sent.append(f'{kind}{self.vr}')
+        self.sent.append(f'{kind}{nr}')
         self.sim.chan.queue.append((self.sim.tick + 2, 'A', bytes(f.data_bytes)))
 
 
 class TestB3InvalidNR(unittest.TestCase):
     """ PoPT in TNN's place: an N(R) outside V(A)..V(S) """
 
-    def _sim_with_peer(self):
+    def _sim_with_peer(self, back_every=0):
         sim = Sim(with_b=False, n2=10)
-        peer = _BuggyPeer(sim)
+        peer = _BuggyPeer(sim, back_every=back_every)
         due = sim.chan.due
 
         def due_a(tick):
@@ -335,10 +342,26 @@ class TestB3InvalidNR(unittest.TestCase):
         sim.chan.send = lambda tick, src, dst, frame: send(tick, src, 'B', frame)
         return sim, peer
 
+    def test_corpus_peer_gets_every_frame_once(self):
+        """ R41: T1 expiry polls (AX.25 2.2 timer recovery) instead of sending the window again; the corpus peer,
+            which counts a repeated frame as new, gets each frame once and the link stays up without a reset.
+            R40: repeats, N(R) errors, resets and DISC (below) """
+        sim, peer = self._sim_with_peer()
+        with sim:
+            self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
+            sim.a.tx_raw += _data(128 * 12)
+            self.assertTrue(sim.run_until(lambda: not (sim.a.tx_raw or sim.a.tx_buf_2send or sim.a.tx_buf_unACK),
+                                          max_ticks=18000))
+            mon = sim.chan.mon('A')
+            self.assertEqual(sum(1 for m in mon if m.startswith('I')), 12)
+            self.assertEqual(mon.count('SABM+'), 1)
+            self.assertEqual((sim.a.l3_state_id, peer.vr), (5, 12 % 8))
+
     def test_buggy_peer_reset_then_disconnect(self):
         """ before: the link went round (repeat, poll, REJ) for the whole simulated hour without progress or
-            end. Now: a link reset at each N(R) error, DISC after NR_ERROR_RESETS_MAX in a row without progress """
-        sim, peer = self._sim_with_peer()
+            end. Now: a link reset at each N(R) error, DISC after NR_ERROR_RESETS_MAX in a row without progress.
+            Since R41 the peer has to ask for a repeat (back_every) to get one """
+        sim, peer = self._sim_with_peer(back_every=2)
         with sim:
             self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
             sim.a.tx_raw += _data(128 * 12)

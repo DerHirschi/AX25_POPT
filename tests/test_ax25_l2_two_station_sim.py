@@ -391,12 +391,14 @@ class TestDataTransfer(unittest.TestCase):
             self.assertEqual(bytes(sim.b.rx_data), data_a)
             self.assertEqual(bytes(sim.a.rx_data), data_b)
 
-    # frames on the channel and virtual time of each scenario: ai-dev 2.127.24
+    # frames on the channel and virtual time of each scenario: ai-dev 2.127.24; lost_rr and loss7 since R41
+    # (T1 expiry polls with RR P instead of sending the window again): lost_rr from (7, 3, 196), loss7 from
+    # (40, 37, 966) - one poll more per loss, the I frames only once
     EXPECTED = {
         'clean':   (19, 13, 203),
         'lost_i':  (11, 8, 222),
-        'lost_rr': (7, 3, 196),
-        'loss7':   (40, 37, 966),
+        'lost_rr': (5, 3, 181),
+        'loss7':   (44, 41, 967),
     }
 
     def characterize(self, sim, name):

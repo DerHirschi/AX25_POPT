@@ -57,8 +57,10 @@ class Tx:
 class Radio:
     """ TNC of one station or group member (KISS-like channel access) """
 
-    def __init__(self, name, baud=1200, txd_s=0.3, persist=0.25, slot_s=0.1):
+    def __init__(self, name, baud=1200, txd_s=0.3, persist=0.25, slot_s=0.1, duplex=False):
         self.name = name
+        self.duplex = duplex        # True: no shared channel at this receiver (AXIP/UDP, e.g. an MCast server):
+                                    # it hears while it sends and frames of several senders do not collide
         self.baud = baud
         self.txd_s = txd_s
         self.persist = persist
@@ -155,9 +157,12 @@ class Medium:
         for receiver, heard in tx.hears.items():
             if self.radios[receiver].dead:
                 continue
-            other = any(o is not tx and o.start < tx.end and tx.start < o.end and (o.sender, receiver) in self.links
-                        for o in self._recent)
-            if other or self._self_tx_overlap(receiver, tx):
+            if self.radios[receiver].duplex:
+                other = False
+            else:
+                other = any(o is not tx and o.start < tx.end and tx.start < o.end and (o.sender, receiver) in self.links
+                            for o in self._recent)
+            if other or (not self.radios[receiver].duplex and self._self_tx_overlap(receiver, tx)):
                 self.collisions += 1
                 continue
             if not heard:

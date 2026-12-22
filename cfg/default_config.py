@@ -99,6 +99,7 @@ def getNew_port_cfg():
         # parm_T1 = 1800        # T1 (Response Delay Timer) activated if data come in to prev resp to early
         parm_T2 = 2888 ,        # T2 sek (Response Delay Timer) Default: 2888 / parm_baud
         parm_T2_auto = True,
+        parm_T1_min = 3000,          # R41: lower limit of T1 in ms, every port type (AX.25 2.2 initial T1 3 s)
         parm_T2_learn = False,       # PRIO 50 F2: learn a shorter T2 from early repeats of the peer (per link)
         parm_rx_wait_bypass = 'off', # PRIO 50: answers before the wait after RX ends: off / poll / ack
         parm_ui_gateway = False,     # PRIO 9 L3 (2): UI via ROUTING-ALIAS-n sent again on port n (TNN gateway_ui)
