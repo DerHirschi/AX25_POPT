@@ -65,6 +65,7 @@ REASON_EXCEPTION = 'exception'
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
 _ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
 LOCAL_ORIGINS = (None, '', 'local')
+RESUME_LOCAL = ('gui', 'local')         # resume_all: these and 'cli:<CALL>' after SYS (SECURITY>SCHEDULER-3)
 QUEUE_MAX = 500                     # commands waiting for the next tick; more are refused
 
 
@@ -472,7 +473,11 @@ class Planner:
         return True, ''
 
     def resume_all(self, by: str = 'gui'):
-        if is_remote(by):
+        """ only what the pause held goes on (suspended entries stay so; the held runs were used up, no catch-up
+        burst). Remote: only CLI after SYS ('cli:<CALL>', SECURITY>SCHEDULER-3); PRP, MQTT, web and other
+        origins stay refused. The CLI checks sysop_right before it calls this. """
+        by_s = str(by or '')
+        if by_s not in RESUME_LOCAL and not by_s.startswith('cli:'):      # fail closed: unknown origins refused
             return False, REASON_REMOTE_FORBIDDEN
         with self._lock:
             if self._paused_by is not None:

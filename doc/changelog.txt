@@ -320,8 +320,9 @@ Neu:
 - Planer: Alle geplanten Aussendungen lassen sich auf einmal anhalten (Notbremse). Während der Pause werden
   fällige Läufe übersprungen und im Verlauf als „Planer pausiert“ vermerkt, auch Auslösen von Hand oder aus der
   Ferne wird abgelehnt. Die Pause gilt bis zum Fortsetzen oder bis zum nächsten Start. Aus der Ferne lässt sie sich
-  nur einschalten (CLI nach Sysop-Login), fortsetzen nur am Rechner oder per Neustart. Den Schalter in der
-  Oberfläche liefert die GUI.
+  über die CLI nach Sysop-Login pausieren und fortsetzen, über andere Wege (PRP, MQTT, Web) nur pausieren. Fortsetzen
+  hebt nur die Pause auf: einzeln ausgesetzte Einträge bleiben ausgesetzt, verpasste Läufe werden nicht nachgeholt.
+  Den Schalter in der Oberfläche liefert die GUI.
 - Baken, ACHTUNG, Funkverhalten geändert (nur neu angelegte Baken): Eine neue Bake geht als Command mit
   gesetztem Poll-Bit hinaus, wie bei TNN. Das gilt auch für Baken aus dem Baken-Assistenten und dem TNB-Import.
   Gespeicherte Baken bleiben, wie sie sind; umstellen lässt es sich je Bake unter Einstellungen › Baken
