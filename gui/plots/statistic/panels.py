@@ -668,6 +668,9 @@ class AuditPanel(ttk.Frame):
                                         ('text', tr('stat_win_ev_text'), 460),
                                         ('entity', tr('stat_audit_c_entity'), 110)],
                                  height=height, translate=False)
+        # hint packed first at the bottom: on a short window the list gives up rows, the hint stays visible
+        self.hint = ttk.Label(self, text='', anchor=tk.W)
+        self.hint.pack(side=tk.BOTTOM, fill=tk.X)
         self.tree.pack(fill=tk.BOTH, expand=True)
         menu = [('copy_rows', 'rm_copy_rows')]
         if on_open is not None:
@@ -675,8 +678,6 @@ class AuditPanel(ttk.Frame):
         self.tree.row_menu(menu)
         if on_open is not None:
             self.tree.tree.bind('<Double-1>', self._double, add='+')
-        self.hint = ttk.Label(self, text='', anchor=tk.W)
-        self.hint.pack(fill=tk.X)
         self.shown = 0
 
     def set_data(self, events, area_titles=None, total=None):
