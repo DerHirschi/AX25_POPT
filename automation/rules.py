@@ -109,6 +109,17 @@ def in_window(now: datetime, start: str, end: str, days=None) -> bool:
     return not days or start_day in days
 
 
+def local_time_exists(day, minute) -> bool:
+    """ False for a wall-clock time that the change to summer time skips (e.g. 02:30 on the last Sunday of
+    March in central Europe): local -> UTC -> local does not give the same time back """
+    try:
+        h, m = divmod(int(minute), 60)
+        back = time.localtime(time.mktime((day.year, day.month, day.day, h, m, 0, 0, 0, -1)))
+    except (OverflowError, ValueError, TypeError):
+        return True
+    return (back.tm_hour, back.tm_min) == (h, m)
+
+
 def brake_defaults() -> dict:
     return {'min_interval_s': BRAKE_MIN_INTERVAL, 'max_per_hour': BRAKE_PER_HOUR}
 
@@ -372,6 +383,7 @@ class RuleEngine:
         # event of the day a second time inside the 2 minutes of catch-up (bug hunt R42)
         self._time_done = {}
         self.on_time_done = None    # fnc(dict) after a change, e.g. to keep it in a file; None = memory only
+        self.time_exists = local_time_exists    # (date, minute) -> bool; tests replace it
         # result of an 'on' (PRIO 69 S3, planner): on_result(rule, result, reason) with result
         # 'ok' | 'skipped' | 'error'; None = nobody listens (the engine behaves the same either way)
         self.on_result = None
@@ -421,8 +433,22 @@ class RuleEngine:
                 out[rid] = (val[0], val[1])
         self._time_done = out
 
+    def _due_minute(self, day, at) -> int:
+        """ 'at', or when summer time skips it that day, the first valid minute after the gap (02:30 -> 03:00):
+        it runs then, once (decision Koordination 22.12., like cron) """
+        due = at
+        try:
+            while due < 24 * 60 and not self.time_exists(day, due):
+                due += 1
+        except Exception as ex:             # a broken clock check must not stop the rules: plain 'at'
+            log_throttled(logger, logging.ERROR, 'rule_time_exists', LOG_TAG + f"local time check: {ex!r}",
+                          throttle=self._throttle)
+            return at
+        return due
+
     def _time_event(self, rid, now_dt, at) -> bool:
-        """ 'time' trigger: True once per day, in the minute 'at' or up to 2 min later """
+        """ 'time' trigger: True once per day, in the minute 'at' or up to 2 min later (summer time: see
+        _due_minute) """
         minute = now_dt.hour * 60 + now_dt.minute
         if minute < at:
             return False
@@ -439,7 +465,7 @@ class RuleEngine:
             except Exception as ex:
                 log_throttled(logger, logging.ERROR, 'rule_time_done',
                               LOG_TAG + f"time state listener: {ex!r}", throttle=self._throttle)
-        return minute < at + 2          # missed by more than 2 min (PoPT was off): skip
+        return minute < self._due_minute(now_dt.date(), at) + 2     # missed by more than 2 min (PoPT was off): skip
 
     def fire(self, kind: str, key: str):
         """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door') """

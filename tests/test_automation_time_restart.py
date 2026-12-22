@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import tempfile
+import time
 import unittest
 from datetime import datetime
 
@@ -118,6 +119,68 @@ class TestEngine(unittest.TestCase):
         self.now = datetime(2026, 12, 23, 2, 0, 0)
         eng.tick()
         self.assertEqual(self.calls, [('w', 'on'), ('w', 'off')])
+
+
+class TestSummerTime(unittest.TestCase):
+    """ decision Koordination 22.12. (a): a time that summer time skips runs at the first valid time after
+    the gap (03:00), once that day, like cron """
+    DAY = datetime(2027, 3, 28).date()          # last Sunday of March: 02:00 -> 03:00 in central Europe
+
+    def setUp(self):
+        self.calls = []
+
+    def engine(self, at):
+        eng = RuleEngine([time_rule(at=at)], facts=Facts(now=lambda: self.now),
+                         executors={'var': lambda a, e, r: self.calls.append(e)})
+        eng.time_exists = lambda day, minute: not (day == self.DAY and 120 <= minute < 180)
+        return eng
+
+    def run_at(self, eng, *times):
+        for when in times:
+            self.now = when
+            eng.tick()
+        return self.calls.count('on')
+
+    def test_skipped_time_runs_at_three(self):
+        eng = self.engine('02:30')
+        self.assertEqual(self.run_at(eng, datetime(2027, 3, 28, 1, 59, 50), datetime(2027, 3, 28, 3, 0, 0),
+                                     datetime(2027, 3, 28, 3, 0, 30), datetime(2027, 3, 28, 3, 1, 0)), 1)
+
+    def test_catch_up_window_from_three(self):
+        eng = self.engine('02:30')               # PoPT started 03:03: more than 2 min late, as on any day
+        self.assertEqual(self.run_at(eng, datetime(2027, 3, 28, 3, 3, 0)), 0)
+
+    def test_counter_check_normal_day(self):
+        eng = self.engine('02:30')
+        self.assertEqual(self.run_at(eng, datetime(2027, 3, 21, 3, 0, 0)), 0)      # 30 min late: skipped
+        self.assertEqual(self.run_at(eng, datetime(2027, 3, 22, 2, 30, 5)), 1)
+
+    def test_broken_check_falls_back(self):
+        eng = self.engine('02:30')
+
+        def boom(day, minute):
+            raise RuntimeError('clock')
+        eng.time_exists = boom
+        with self.assertLogs(level='ERROR'):
+            self.assertEqual(self.run_at(eng, datetime(2027, 3, 28, 3, 0, 0)), 0)
+
+    @unittest.skipUnless(hasattr(time, 'tzset'), 'needs time.tzset (POSIX)')
+    def test_real_time_zone(self):
+        from automation.rules import local_time_exists
+        old = os.environ.get('TZ')
+        os.environ['TZ'] = 'Europe/Berlin'
+        time.tzset()
+        try:
+            self.assertFalse(local_time_exists(self.DAY, 150))
+            self.assertTrue(local_time_exists(self.DAY, 180))
+            self.assertTrue(local_time_exists(self.DAY, 119))
+            self.assertTrue(local_time_exists(datetime(2027, 10, 31).date(), 150))     # back to winter time
+        finally:
+            if old is None:
+                os.environ.pop('TZ', None)
+            else:
+                os.environ['TZ'] = old
+            time.tzset()
 
 
 class TestManagerRestart(unittest.TestCase):
