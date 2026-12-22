@@ -39,6 +39,7 @@ authors of other software know what to expect. The base protocol is foreign and 
 | L6 | XID rejected by the peer (FRMR, DM or no answer) | 2.2: XID before SABME; FRMR/DM/timeout -> on without XID | Our XID goes only before the SABME (never on an established link, KOORDINATION>AX25-50 22.12.); FRMR, DM or 3 unanswered tries (at most N2) -> SABME/SABM without XID at once, remembered per callsign (no answer: only once the connect is answered); that station gets no further XID | TNN 1.79 leaves an XID before the link unanswered (live TEST03 22.12.) and went into its frame reject state on an XID after the UA (user report 22.12.: the first input was lost, link reset). TNN cannot recognise PoPT in advance, so the first XID goes out | `ax25Connection.py` (XID negotiation), `eax_config.py` (peer memory) |
 | L7 | UA in answer to SABM/SABME/DISC | F equals the P bit of the command | Fixed in round 41: F = P. Up to round 40 UA always carried F = 1 | – | `ax25Connection.py` `AX25Conn.send_UA` |
 | L8 | DAMA master port | – | EAX.25 is always `off` on a DAMA master port | With modulo 128 both reserved bits of the SSID byte would be cleared and the DAMA mark would be lost (see section 4) | `eax_config.py` (`dama_master_wanted`) |
+| L9 | FRMR again and again on an established link | AX.25 2.0/2.2: FRMR -> link reset, no limit | The 4th FRMR within 60 s after own link resets ends the link with DISC (`FRMR_RESETS_MAX` 3, `FRMR_RESETS_S` 60) | Live TEST03 22.12.: about one reset per second until the path was cut; a peer stuck in its frame reject state is not helped by more resets | `ax25Connection.py` `frmr_reset_loop` |
 
 Not a deviation: on connection setup (link free) PoPT answers an SABME with DM when `eax_mode` is `off`, as the
 specification says.
@@ -105,6 +106,10 @@ answering every repeated I frame with REJ.
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
   (S5, S8), `DefaultStat.cron`. Tests: `tests/test_ax25_fbb_live_2212.py` (replay of the
   capture).
+
+**N(R) when sent (22.12., KOORDINATION>AX25-50).** N(R) of I, RR, RNR and REJ is V(R) at the moment the frame goes
+to the port, not when it was built (fix 665e5dfe: an I frame queued before an RR could carry an older N(R); TNN with
+modulo 128 answered FRMR 'invalid N(R)').
 
 **TX confirmation (round 41, stage 1).** Interface for the port (DEV-TNC) and the source (DEV-Direwolf, spec
 `doc/protokolle/TX_BESTAETIGUNG.md`): `AX25Conn.on_frame_transmitted(frame_id, t_end, source)`, once per written frame
@@ -232,7 +237,8 @@ extended-sequence-number note commonly used by TNN; Dire Wolf source (public, re
   modulo 8 only makes PoPT call with SABM (`eax_mode` `try`). FRMR or DM: PoPT calls at once without XID; no answer:
   after the last try. Negotiated are window, maximum I field length and N2. PoPT takes N2 at most up to its own port
   value. PoPT keeps its T1, because it computes T1 itself. PoPT answers an XID from the peer on a modulo-128 link
-  (see L6).
+  (see L6). With the switch on, the first connect to a station that does not answer XID (TNN 1.79) waits up
+  to 3 × T1 before the SABME; only once per station, after that it is remembered.
 - **XID before the link** (round 40, KOORDINATION B5: in a TNN capture two stations asked by XID every 5 s for
   3 h and got no answer). An XID command to a free link is answered with an XID response carrying PoPT's values
   for the modulus the peer offered (F = P). The peer's values count for the link only if it then comes up with
