@@ -7,6 +7,9 @@ First port without GUI (Headless S0c).
     python3 PoPT.py --add-port KISSSER,/dev/ttyUSB0,9600  # KISS TNC on a serial device: device, baud
     python3 PoPT.py --add-port TELNET                   # Telnet access: 127.0.0.1, TCP port 4719
     python3 PoPT.py --add-port TELNET,0.0.0.0,10093,Telnet,MD1NOD   # bind, TCP port, name, NODE station
+    python3 PoPT.py --add-port TNC2EMU,0,tcp:10095,Emu,MD2ABC       # TNC2 emulator for TF/TNC2 programs
+    python3 PoPT.py --add-port TNC2EMU,intern,pty:/home/pi/tnc      # internal (no radio), PTY link
+    python3 PoPT.py --add-port TNC2EMU,0,serial:/dev/ttyUSB1:9600,,MD2ABC+MD2ABD
 
 Optional 4th value: port name. The port gets the next free port number and all
 stations set up so far. Everything else (Multicast, Multiport TNC, timers)
@@ -19,6 +22,17 @@ or the 5th value when there are several; without one no port is added (it would 
 Default bind 127.0.0.1 (Telnet is plain text, fail closed); another address only when given, with a note.
 Factory values for the rest (no guest login, all link ports). The TCP port must not be used by another
 Telnet port (any address), the web listeners or the APRS server of the configuration.
+
+TNC2EMU (R43 E5, gap list of DEV-TNC, approved by KOORDINATION): TNC2EMU,RADIO,CONNECTION[,NAME[,CALL[+CALL]]].
+RADIO is a port number or 'intern' (an INTERN pair, no radio). CONNECTION: tcp:PORT (bind always 127.0.0.1; a bare
+number means tcp; 'tcp:' takes the next free port from 10093), pty:[LINK] or serial:DEVICE[:BAUD]. CALL: the call
+of the client program, created as a station with CLI TNC (default TNC2 behind 'intern'). Built and checked by
+DEV-TNC's core ax25/ax25_ports/tnc_emu/setup.add_tnc2emu_port, the same rules as the port settings and the
+wizard; this module only parses, shows the plan and writes the files.
+
+Every TCP listener (Telnet, TNC2EMU tcp) is also checked against the other TCP listeners of the configuration
+(Telnet, TNC2 emulators, KISS TCP server, converse server, web, APRS server); a port that is busy on this computer
+right now or below 1024 (needs root) only gives a note (DEV-Telnet nits a-c).
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
@@ -38,6 +52,9 @@ PORT_TYPES = {
     'TELNET':  ('Bind address', '127.0.0.1', 'TCP port', '4719'),
 }
 TELNET = 'TELNET'
+TNC2EMU = 'TNC2-EMU'
+TNC2EMU_WORDS = ('TNC2EMU', 'TNC2-EMU')
+TNC2EMU_HELP = 'TNC2EMU,RADIO|intern,tcp:PORT|pty:[LINK]|serial:DEVICE[:BAUD][,NAME[,CALL[+CALL]]]'
 TELNET_BIND = '127.0.0.1'       # console default (DEV-Telnet: fail closed); the GUI form default is 0.0.0.0
 TELNET_NAME = 'Telnet'
 TELNET_BAUD = 115200            # like the port wizard
@@ -132,8 +149,19 @@ def tcp_listener_clash(cfg, port: int) -> str:
     """ '' or what already listens on this TCP port in the configuration (any address: 0.0.0.0 covers all) """
     for port_id, other in sorted(cfg.get_port_CFGs().items()):
         parm = tuple(other.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
-        if other.get('parm_PortTyp') == TELNET and parm[1] == port:
-            return f'port {port_id} (Telnet) already uses TCP port {port}'
+        typ = other.get('parm_PortTyp')
+        if typ in (TELNET, 'TNC-EMU-TCP-SRV') and parm[1] == port:
+            what = 'Telnet' if typ == TELNET else 'KISS TCP server'
+            return f'port {port_id} ({what}) already uses TCP port {port}'
+        emu = other.get('parm_tnc2emu') if typ == TNC2EMU else None
+        if isinstance(emu, dict) and emu.get('transport') == 'tcp' and emu.get('tcp_port') == port:
+            return f'port {port_id} (TNC2 emulator) already uses TCP port {port}'
+    try:
+        conv = cfg.get_converse_cfg() or {}
+    except AttributeError:
+        conv = {}
+    if conv.get('tcp_listen') and conv.get('tcp_listen_port') == port:
+        return f'the converse TCP server is set to TCP port {port}'
     try:
         web = cfg.get_web_cfg() or {}
     except AttributeError:
@@ -148,6 +176,41 @@ def tcp_listener_clash(cfg, port: int) -> str:
     if aprs.get('port') == port:
         return f'the APRS server is set to TCP port {port}'
     return ''
+
+
+def tcp_port_notes(host: str, port: int, probe=None) -> list:
+    """ notes only (DEV-Telnet nits a, c): a port below 1024 needs root; a port in use on this computer now
+    (PoPT is stopped, so another program) """
+    import os
+    if port < 1024 and os.name == 'posix' and hasattr(os, 'geteuid') and os.geteuid() != 0:
+        return [f"note: TCP port {port} is below 1024: PoPT needs root for it and will not start this port "
+                f"otherwise; better use a port from 1024 up"]
+    if (probe or _tcp_in_use)(host, port):
+        return [f"note: TCP port {port} is in use on this computer right now (another program): the port "
+                f"will not start until it is free"]
+    return []
+
+
+def _tcp_in_use(host: str, port: int) -> bool:
+    """ True only when the bind fails with 'address in use' (an address of another computer or no right
+    is no answer here) """
+    import errno
+    import os
+    import socket
+    bind = str(host or '').strip().strip('[]') or '0.0.0.0'
+    try:
+        sock = socket.socket(socket.AF_INET6 if ':' in bind else socket.AF_INET, socket.SOCK_STREAM)
+    except OSError:
+        return False
+    try:
+        if os.name == 'posix':
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # TIME_WAIT is no use
+        sock.bind((bind, port))
+    except OSError as ex:
+        return ex.errno == errno.EADDRINUSE or getattr(ex, 'winerror', None) == 10048    # WSAEADDRINUSE
+    finally:
+        sock.close()
+    return False
 
 
 def build_telnet_cfg(port_id: int, host: str, port: int, name: str, station: str) -> dict:
@@ -179,7 +242,124 @@ def build_port_cfg(port_id: int, typ: str, param1: str, param2: int, name: str, 
     return cfg
 
 
-def ask_spec(input_fnc=input, out=print) -> str:
+# ---- TNC2EMU (R43 E5) ----------------------------------------------------------------------------------------
+def parse_tnc2emu(parts) -> dict:
+    """ ['TNC2EMU', RADIO, CONNECTION, NAME, CALLS] -> kwargs for add_tnc2emu_port. Raises PortSpecError """
+    parts = list(parts) + [''] * 5
+    if any(parts[5:]) or not parts[1] or not parts[2]:
+        raise PortSpecError(f'expected {TNC2EMU_HELP}')
+    radio = parts[1].strip().lower()
+    if radio != 'intern':
+        try:
+            radio = int(radio)
+        except ValueError:
+            raise PortSpecError(f"radio port '{parts[1]}': a port number or 'intern'")
+    conn = parts[2].strip()
+    kind, sep, address = conn.partition(':')
+    kind = kind.lower()
+    if not sep:
+        if not conn.isdigit():
+            raise PortSpecError(f"connection '{conn}': tcp:PORT, pty:[LINK] or serial:DEVICE[:BAUD]")
+        kind, address = 'tcp', conn
+    if kind not in ('tcp', 'pty', 'serial'):
+        raise PortSpecError(f"connection '{conn}': tcp:PORT, pty:[LINK] or serial:DEVICE[:BAUD]")
+    calls = [c.strip().upper() for c in parts[4].split('+') if c.strip()]
+    return dict(radio_port=radio, transport=kind, address=address.strip(), name=parts[3].strip(), calls=calls)
+
+
+def _gui_lang(cfg) -> int:
+    try:
+        return int(cfg.get_guiCFG_language())
+    except (AttributeError, TypeError, ValueError):
+        return 1
+
+
+def add_tnc2emu(cfg, spec: str, out=print, setup=None) -> int:
+    """ --add-port TNC2EMU,...: checks and builds through DEV-TNC's core, then writes the files """
+    if setup is None:
+        from ax25.ax25_ports.tnc_emu import setup
+    try:
+        kwargs = parse_tnc2emu(str(spec).split(','))
+    except PortSpecError as ex:
+        out(f"Port not added: {ex}")
+        return EXIT_ERROR
+    if not list(cfg.get_stat_CFG_keys()):
+        out("Port not added: no station set up yet (run --setup first)")
+        return EXIT_ERROR
+    lang = _gui_lang(cfg)
+    plan = setup.add_tnc2emu_port(cfg, dry_run=True, **kwargs)
+    if plan.errors:
+        for text in setup.error_texts(plan.errors, lang):
+            out(f"Port not added: {text}")
+        return EXIT_ERROR
+    emu = plan.cfg.get('parm_tnc2emu', {})
+    if emu.get('transport') == 'tcp':
+        clash = tcp_listener_clash(cfg, emu.get('tcp_port'))
+        if clash:
+            out(f"Port not added: {clash}")
+            return EXIT_ERROR
+    error = check_writable()
+    if error:
+        out(f"Port not added: {error}")
+        return EXIT_ERROR
+    before = set(dict(cfg.get_port_CFGs()))
+    # the core writes new station files at once (set_stat_CFG_fm_conf): watch them before the call. Same path as
+    # console_station._station_file (not imported: console_station is PoPT.py's alone, CORE>CLI-10)
+    from cfg.constant import CFG_usertxt_path
+    station_watch = FileWatch([f'{CFG_data_path}{CFG_usertxt_path}{call}/stat{call}.popt' for call in plan.stations])
+    res = setup.add_tnc2emu_port(cfg, **kwargs)
+    if res.errors or res.port_id is None:
+        for text in setup.error_texts(res.errors, lang) or ['configuration refused']:
+            out(f"Port not added: {text}")
+        return EXIT_ERROR                       # nothing written to disk: the process ends
+    radio = res.cfg.get('parm_tnc2emu', {}).get('radio_port', -1)
+    port_ids = sorted((set(dict(cfg.get_port_CFGs())) - before) | {res.port_id} |
+                      ({radio} if isinstance(radio, int) and radio >= 0 else set()))
+    watch = FileWatch([f'{CFG_data_path}port{p}.popt' for p in port_ids])
+    cfg.save_PORT_CFG_to_file()
+    flushed = cfg.flush_saves(10) if hasattr(cfg, 'flush_saves') else True
+    missing = watch.not_written() + station_watch.not_written()
+    if missing or not flushed:
+        out(f"Port {res.port_id}: not all files written ({', '.join(missing) or 'save queue'}), see log")
+        logger.error(f"Console-Port: TNC2 emulator {res.port_id} not completely written")
+        return EXIT_ERROR
+    if emu.get('transport') == 'tcp':
+        where = f"tcp 127.0.0.1:{emu.get('tcp_port')}"
+    elif emu.get('transport') == 'pty':
+        where = f"pty {emu.get('pty_link') or '(no link)'}"
+    else:
+        where = f"serial {emu.get('ser_dev')} {emu.get('ser_baud')}"
+    radio_text = (f"intern (ports {res.intern_ids[0]}/{res.intern_ids[1]})" if res.intern_ids
+                  else f"radio port {radio}")
+    out(f"Port {res.port_id} added: TNC2 emulator '{res.cfg.get('parm_PortName', '')}', {where}, {radio_text}, "
+        f"calls {', '.join(res.cfg.get('parm_tnc2emu', {}).get('mycalls', []))}")
+    for call in res.stations:
+        out(f"  station {call} (CLI TNC) created")
+    for text in setup.error_texts(res.notes, lang):
+        out(f"note: {text}")
+    if emu.get('transport') == 'tcp':
+        for note in tcp_port_notes('127.0.0.1', emu.get('tcp_port')):
+            out(note)
+    logger.info(f"Console-Port: port {res.port_id} added (TNC2-EMU, {emu.get('transport')})")
+    return EXIT_OK
+
+
+def ask_tnc2emu(_ask, cfg, out=print) -> str:
+    """ the same questions as the wizard: radio port, connection, name, call -> spec ('' = aborted) """
+    from ax25.ax25_ports.tnc_emu import setup
+    choices = setup.radio_ports(cfg)
+    out('Radio ports: ' + (', '.join(label for _id, label in choices) or 'none') + ", or 'intern' (no radio)")
+    radio = _ask('Radio port', str(choices[0][0]) if choices else 'intern')
+    kind = _ask('Connection (tcp/pty/serial)', 'tcp').lower()
+    default = {'tcp': str(setup.free_tcp_port(cfg.get_port_CFGs())), 'pty': '', 'serial': '/dev/ttyUSB1:9600'}
+    address = _ask({'tcp': 'TCP port', 'pty': 'PTY link (empty: none)', 'serial': 'Serial device[:baud]'}
+                   .get(kind, 'Address'), default.get(kind, ''))
+    name = _ask('Port name', 'TNC2-EMU')
+    calls = _ask('Client call(s), CALL[+CALL]', 'TNC2' if radio.lower() == 'intern' else '')
+    return ','.join((TNC2EMU, radio, f'{kind}:{address}', name, calls))
+
+
+def ask_spec(input_fnc=input, out=print, cfg=None) -> str:
     """ Console questions -> spec string, '' = aborted """
     def _ask(prompt, default=''):
         try:
@@ -188,7 +368,9 @@ def ask_spec(input_fnc=input, out=print) -> str:
             return default
         return (ret or '').strip() or default
 
-    typ = _ask(f"Port type ({'/'.join(PORT_TYPES)})", 'AXIP').upper()
+    typ = _ask(f"Port type ({'/'.join(PORT_TYPES)}/TNC2EMU)", 'AXIP').upper()
+    if typ in TNC2EMU_WORDS and cfg is not None:
+        return ask_tnc2emu(_ask, cfg, out=out)
     if typ not in PORT_TYPES:
         out(f"Unknown port type '{typ}'")
         return ''
@@ -200,6 +382,8 @@ def ask_spec(input_fnc=input, out=print) -> str:
 
 
 def add_port(cfg, spec: str, out=print) -> int:
+    if str(spec or '').split(',')[0].strip().upper() in TNC2EMU_WORDS:
+        return add_tnc2emu(cfg, spec, out=out)
     try:
         typ, param1, param2, name = parse_spec(spec)
         wanted = parse_telnet(str(spec).split(','))[4] if typ == TELNET else ''
@@ -257,6 +441,8 @@ def add_port(cfg, spec: str, out=print) -> int:
                 "network")
         out("Access: python3 PoPT.py --set-password CALL --for telnet (guests are off; without a password "
             "nobody gets in)")
+        for note in tcp_port_notes(param1, param2):
+            out(note)
     return EXIT_OK
 
 
@@ -266,9 +452,9 @@ def run_add_port(cfg, spec, interactive=None, input_fnc=input, out=print) -> int
         if interactive is None:
             interactive = sys.stdin.isatty()
         if not interactive:
-            out("No terminal: give the port as --add-port TYPE,PARAM1,PARAM2[,NAME]")
+            out(f"No terminal: give the port as --add-port TYPE,PARAM1,PARAM2[,NAME] or {TNC2EMU_HELP}")
             return EXIT_ERROR
-        spec = ask_spec(input_fnc=input_fnc, out=out)
+        spec = ask_spec(input_fnc=input_fnc, out=out, cfg=cfg)
         if not spec:
             return EXIT_ERROR
     return add_port(cfg, spec, out=out)

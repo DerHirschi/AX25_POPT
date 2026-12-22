@@ -120,7 +120,8 @@ def parse_args(argv=None, nogui_default=None):
                        help="--converse-listen: TCP port (1-65535)")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
-                            "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
+                            "KISSSER,/dev/ttyUSB0,9600 | TELNET[,HOST,PORT] | TNC2EMU,RADIO|intern,tcp:PORT"
+                            "|pty:[LINK]|serial:DEV[:BAUD][,NAME[,CALL]] (without value: asks)")
     dw = parser.add_argument_group('Dire Wolf started by PoPT (run instead of PoPT and exit; stop PoPT first)')
     dw.add_argument('--extproc', metavar='PORT', default=None,
                     help="Dire Wolf for this KISSTCP port (asks; local only). Without --dw-conf PoPT writes the conf")

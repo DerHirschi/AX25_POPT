@@ -176,6 +176,13 @@ Neu:
 - Monitor: Ein Port, der ohne Neustart neu eingerichtet wird, erscheint sofort im Monitor (vorher bis zum Neustart
   nichts, dafür je Frame eine Fehlerzeile im Log). Ein Port, der beim Start nicht aufgeht (Gerät abgesteckt),
   behält seine Einstellung „Monitor aus“; vorher ging sie beim nächsten Speichern verloren.
+- Ohne GUI: `--add-port TNC2EMU,FUNKPORT|intern,tcp:PORT|pty:[LINK]|serial:GERÄT[:BAUD][,NAME[,CALL[+CALL]]]`
+  legt einen TNC2-Emulator für TF/TNC2-Programme an, mit denselben Prüfungen wie die Port-Einstellungen
+  (TCP nur auf 127.0.0.1; `intern` legt ein INTERN-Paar ohne Funk an; die Client-Calls werden Stationen mit
+  CLI TNC). Ohne Wert fragt `--add-port` auch nach dem TNC2-Emulator.
+- Ohne GUI: `--add-port` prüft TCP-Ports jetzt gegen alle Listener der Konfiguration (Telnet, TNC2-Emulatoren,
+  KISS-TCP-Server, Converse-Server, Web, APRS-Server) und gibt einen Hinweis, wenn der Port gerade von einem
+  anderen Programm belegt ist oder unter 1024 liegt (braucht root).
 - Neustart: PoPT startet nur mit --nogui, --start-blocked und --heartbeat neu; --setup --call ... lief vorher bei jedem Neustart erneut (überschrieb Stationsdaten oder wartete am Terminal).
 - Beenden und Neustart, ACHTUNG, Funkverhalten geändert: Beim Beenden trennt PoPT eingehende AX.25-Verbindungen
   wieder sauber mit DISC und wartet auf das UA der Gegenstation. Bisher fand der Port solche Verbindungen beim
