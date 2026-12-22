@@ -53,14 +53,20 @@ class RealTelnetLogin(unittest.TestCase):
     login = _ttp.TestTelnetPort.login
     PORT_ID = _ttp.TestTelnetPort.PORT_ID
 
-    def box_on(self, conn):
-        from cli_fake import make_cli
+    def password_entry(self):
+        """ Before the login, as in real life (a password login needs the entry): while the call is reserved on
+            the Telnet port the UserDB creates no entry for it, get_entry(add_new=True) gives a volatile object
+            that is never stored (SECURITY>TELNET-10 SOLL-1, UserDB f2d0e5fc). """
         from ax25.ax25_ports.telnet import telnet_auth
-        db = self.port.popt_handler.userDB
-        entry = db.get_entry(self._ttp.USER, add_new=True)
+        entry = self.port.popt_handler.userDB.get_entry(self._ttp.USER, add_new=True)
         telnet_auth.set_access(entry, telnet_auth.TN_ACCESS_PASSWORD)      # the entry says 'password' today
         entry.telnet_pw_hash = 'pbkdf2$x'
         entry.blocked = False
+        return entry
+
+    def box_on(self, conn):
+        from cli_fake import make_cli
+        db = self.port.popt_handler.userDB
         c, _ = make_cli('BOX', call=self._ttp.USER)
         c._connection = conn
         c._to_call = self._ttp.USER
@@ -71,12 +77,14 @@ class RealTelnetLogin(unittest.TestCase):
         return self.port.connections[f'{self._ttp.USER}:{self._ttp.NODE}']
 
     def test_call_login_proves_nothing(self):
+        self.password_entry()
         self.login(mode='call')
         c = self.box_on(self.conn())
         self.assertEqual(c._origin_kind(), 'TELNET')
         self.assertFalse(c._telnet_call_proven_now())
 
     def test_password_login_proves_the_call(self):
+        self.password_entry()
         self.login(mode='password')
         c = self.box_on(self.conn())
         self.assertTrue(c._telnet_call_proven_now())
