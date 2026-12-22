@@ -46,10 +46,10 @@ class SQL_DB:
                 self.conn = mysql.connector.connect(**config)
                 break
             except (mysql.connector.Error, IOError) as err:
-                if MYSQL_CONN_ATTEMPTS is attempt:
-                    # Attempts to reconnect failed; returning None
+                if attempt >= MYSQL_CONN_ATTEMPTS:
                     logger.error(f"MySQL: Failed to connect, exiting without a connection: {err}")
-                    raise SQLConnectionError("Failed to connect")
+                    # the cause goes with it (L1: shown at start); mysql.connector messages hold no password
+                    raise SQLConnectionError(f"MySQL: failed to connect: {err}") from err
                 logger.warning(f"MySQL: Connection failed: {err}. Retrying ({attempt}/{MYSQL_CONN_ATTEMPTS - 1})...")
                 # progressive reconnect delay
                 time.sleep(2 ** attempt)

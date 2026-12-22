@@ -135,11 +135,13 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         else:
             self._db_config = {'database': SQLITE_DB_FILE}
         self.db = None
+        self.init_error = ''                # why the database could not be opened (L1: shown at start by the core)
         try:
             self.db = SQL_DB(self._db_config)
             logger.info("Database: Init complete")
         except SQLConnectionError as e:
             self.error = True
+            self.init_error = str(e) or type(e).__name__
             logger.error(f"Database: Init Error ! {e or ''}")
         self.start_checkpointer()           # SQLite: WAL checkpoints outside the commits (DB>CORE-9)
 

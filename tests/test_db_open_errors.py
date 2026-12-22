@@ -1,0 +1,109 @@
+"""
+L1 (gap audit R42 part 2, CORE>DB-15): a database that cannot be opened ends as SQLConnectionError with its cause.
+A damaged SQLite file ('file is not a database') or a file locked by another program failed in the first PRAGMA
+of sql_db/sqlite.SQL_DB with a raw sqlite3.DatabaseError, past the try in SQL_Database; the core then stopped
+without a visible message. MySQL gave "Failed to connect" without the reason. SQL_Database keeps the reason in
+init_error for the start message of the core. The damaged file is left as it is (no silent new database).
+All values are invented.
+"""
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import os
+import sqlite3
+import sys
+import types
+import unittest
+from unittest import mock
+
+from cfg_tmpdir import TmpDataDirMixin
+from sql_db.db_main import SQL_Database, SQLITE_DB_FILE
+from sql_db.sql_Error import SQLConnectionError
+from sql_db.sqlite import SQL_DB
+
+JUNK = bytes(range(256)) * 64
+
+
+class TestSQLiteOpen(TmpDataDirMixin, unittest.TestCase):
+
+    def damage(self):
+        with open(os.path.join('data', SQLITE_DB_FILE), 'wb') as f:
+            f.write(JUNK)
+
+    def test_damaged_file(self):
+        self.damage()
+        with self.assertRaises(SQLConnectionError) as ctx:
+            SQL_DB({'database': SQLITE_DB_FILE})
+        self.assertIn('not a database', str(ctx.exception))
+        self.assertIn(SQLITE_DB_FILE, str(ctx.exception))
+        self.assertIsInstance(ctx.exception.__cause__, sqlite3.DatabaseError)
+        with open(os.path.join('data', SQLITE_DB_FILE), 'rb') as f:
+            self.assertEqual(f.read(), JUNK)                    # left as it was
+
+    def test_locked_file(self):
+        real_connect = sqlite3.connect
+
+        def connect(*a, **kw):
+            conn = real_connect(':memory:')
+            fake = mock.Mock(wraps=conn)
+            fake.execute.side_effect = sqlite3.OperationalError('database is locked')
+            return fake
+        with mock.patch('sql_db.sqlite.sqlite3.connect', side_effect=connect):
+            with self.assertRaises(SQLConnectionError) as ctx:
+                SQL_DB({'database': SQLITE_DB_FILE})
+        self.assertIn('database is locked', str(ctx.exception))
+
+    def test_sql_database_keeps_the_reason(self):
+        self.damage()
+        with mock.patch('cfg.popt_config.POPT_CFG', types.SimpleNamespace()), \
+                mock.patch('sql_db.db_main.MYSQL', False), self.assertLogs('PoPT', 'ERROR') as logs:
+            db = SQL_Database(port_handler=None)
+        self.assertTrue(db.error)
+        self.assertIsNone(db.db)
+        self.assertIn('not a database', db.init_error)
+        self.assertTrue(any('Init Error' in line for line in logs.output))
+
+    def test_good_file_has_no_reason(self):
+        with mock.patch('cfg.popt_config.POPT_CFG', types.SimpleNamespace()), \
+                mock.patch('sql_db.db_main.MYSQL', False):
+            db = SQL_Database(port_handler=None)
+        self.assertFalse(db.error)
+        with self.assertLogs('PoPT', 'INFO'):
+            db.check_tables_exists('bbs')                       # close_db cleans the forward queue
+            db.close_db()
+        self.assertEqual(db.init_error, '')
+
+
+class _ConnectorError(Exception):
+    pass
+
+
+class TestMySQLOpen(unittest.TestCase):
+    """ my_sql with a stand-in for mysql.connector (no driver, no server needed) """
+
+    def setUp(self):
+        connector = types.ModuleType('mysql.connector')
+        connector.Error = _ConnectorError
+        connector.errors = types.SimpleNamespace(IntegrityError=type('IE', (Exception,), {}),
+                                                 DataError=type('DE', (Exception,), {}))
+        connector.connect = mock.Mock(side_effect=_ConnectorError("1045 (28000): Access denied for user 'md1abc'"))
+        mysql = types.ModuleType('mysql')
+        mysql.connector = connector
+        self.connector = connector
+        patcher = mock.patch.dict(sys.modules, {'mysql': mysql, 'mysql.connector': connector})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        sys.modules.pop('sql_db.my_sql', None)
+        import sql_db.my_sql as my_sql
+        self.my_sql = my_sql
+
+    def test_reason_with_the_error_never_the_password(self):
+        with mock.patch.object(self.my_sql.time, 'sleep'), self.assertLogs('PoPT', 'WARNING'):
+            with self.assertRaises(SQLConnectionError) as ctx:
+                self.my_sql.SQL_DB({'host': '192.0.2.10', 'user': 'md1abc', 'password': 'pw-4711'})
+        self.assertIn('Access denied', str(ctx.exception))
+        self.assertNotIn('pw-4711', str(ctx.exception))
+        self.assertIsInstance(ctx.exception.__cause__, _ConnectorError)
+        self.assertEqual(self.connector.connect.call_count, self.my_sql.MYSQL_CONN_ATTEMPTS)
+
+
+if __name__ == '__main__':
+    unittest.main()

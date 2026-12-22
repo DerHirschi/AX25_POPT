@@ -14,17 +14,20 @@ class SQL_DB:
             logger.error("SQLITE: No Database in Config")
             raise SQLConnectionError("SQLITE: No Database in Config")
         self.path = CFG_data_path + self.database_name     # for connections of its own (checkpoint thread)
+        self.conn = None
         try:
             self.conn = sqlite3.connect(
                 self.path,
                 check_same_thread=False,
                 timeout=10.0)
-        except sqlite3.OperationalError as e:
-            raise SQLConnectionError(f"SQLITE: {e}")
-
-        self.conn.execute("PRAGMA journal_mode=WAL;")
-        self.conn.execute("PRAGMA busy_timeout=10000;")
-        self.conn.execute("PRAGMA synchronous=NORMAL;")
+            # the first statements read the file: a damaged file ('file is not a database') or a lock held by
+            # another program fails here, not in connect (L1: it must end as SQLConnectionError, CORE>DB-15)
+            self.conn.execute("PRAGMA journal_mode=WAL;")
+            self.conn.execute("PRAGMA busy_timeout=10000;")
+            self.conn.execute("PRAGMA synchronous=NORMAL;")
+        except sqlite3.Error as e:
+            self.close()
+            raise SQLConnectionError(f"SQLITE: {self.path}: {e}") from e
 
     @classmethod
     def reader(cls, path: str):
