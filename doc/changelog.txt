@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- 7plus: PoPT kann Dateien jetzt in 7plus kodieren und dekodieren (eigene Umsetzung nach Handbuch und
+  Reinraum-Beschreibung). Der Decoder nimmt Mails in beliebiger Reihenfolge, setzt mehrteilige Dateien
+  zusammen, meldet fehlende Teile und Zeilen und repariert Zeilen mit einem falschen Zeichen. Er schreibt
+  nichts, begrenzt Größe und Teilzahl und gibt Dateinamen nur ohne Pfad heraus. Die Anbindung an die BBS
+  folgt.
 - TNC2-Emulator: neuer Start-Modus „TAPR (cmd:)“ für Programme, die einen TAPR-TNC-2 erwarten. Befehlsmodus mit
   „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
   MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
