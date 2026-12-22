@@ -11,6 +11,7 @@ import gc
 import os
 import queue
 import threading
+import time
 import tkinter as tk
 from datetime import datetime
 from tkinter import filedialog, messagebox, ttk
@@ -28,6 +29,7 @@ from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiT
 from gui.routing.common import palette, theme_background
 
 REFRESH_MS = 30000          # preset periods follow the clock
+PENDING_MAX_S = 600.0       # a load still running holds the refresh back at most this long (a lost answer)
 POLL_MS = 100               # results from the hub thread
 DEFAULT_ENTITIES = 5        # more entities than this and none chosen: the provider's first ones are preselected
 ICONIC_POLL_MS = 1000       # minimised: results wait in the queue, poll only checks the state
@@ -121,6 +123,7 @@ class StatWindow(PoPTToplevel):
         self._ent_vars = {}
         self._ent_defaulted = set()         # views whose default selection was set once
         self._pending = 0
+        self._reload_t = 0.0
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
         self._export_inbox = queue.SimpleQueue()    # (ok, path or error) from the CSV export thread
@@ -307,7 +310,7 @@ class StatWindow(PoPTToplevel):
             try:
                 if self._iconic():
                     self._missed_refresh = True     # minimised: no queries, see _on_map
-                elif self.model.period_name:
+                elif self.model.period_name and not self._loading():
                     self.model.refresh()        # -> 'range' change -> reload
             except Exception as ex:
                 # PRIO 28 (DEV-GUI review round 2): an error must not end the refresh silently
@@ -320,9 +323,16 @@ class StatWindow(PoPTToplevel):
         self._after_ids.append(after_id)
 
     # ================================================================ data
+    def _loading(self) -> bool:
+        """ the last load still waits for answers: the refresh waits too. Refreshing then dropped the answers
+        (new generation) and queued the whole view again - a view slower than REFRESH_MS (20 ports x 30 days on
+        a Pi) never showed and the hub queue grew. """
+        return bool(self._pending) and time.monotonic() - self._reload_t < PENDING_MAX_S
+
     def _reload(self):
         if self.model is None:
             return
+        self._reload_t = time.monotonic()
         self._gen += 1
         gen = self._gen
         self._results = {}
@@ -820,6 +830,7 @@ class StatWindow(PoPTToplevel):
             self._poll_id = None
         self._gen += 1                      # late hub results are dropped
         self._pending = 0
+        self._reload_t = 0.0
         for var, trace_id in self._traces:
             try:
                 var.trace_remove('write', trace_id)

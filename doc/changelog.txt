@@ -33,6 +33,9 @@ Neu:
   Aufräumen alter Minutenwerte).
 - Statistik: Eigenes Senden wird je Port und Minute erfasst (Tabelle „Eigenes Senden je Funkport“ mit TX-Anteil am
   Kanal, für den Monatsbericht). Die Werte stehen bereit, sobald die Datenbank die TX-Tabelle hat.
+- Statistik-Fenster: Große Ansichten (z. B. 30 Tage mit vielen Ports auf einem Raspberry Pi) wurden nie fertig. Das
+  Fenster lud alle 30 s neu und verwarf dabei die halb geladene Ansicht. Jetzt wartet die Aktualisierung, bis die
+  Ansicht geladen ist.
 - Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser
   Sicherung: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht kennen. Nach 2.127.x →
   2.127.11 → 2.127.x stehen Routing, Schutzschicht, Rechte und Dateiübertragung wieder auf Werkseinstellung, nur
