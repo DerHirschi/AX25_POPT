@@ -828,6 +828,8 @@ class BBS:
         now = time.time() if now is None else now
         for port_id, pcfg in active.items():
             interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
+            if not interval:
+                continue                    # '%0' in the beacon text: off like FBB (E6)
             if not timer.due(port_id, interval, now):
                 continue
             if self.is_port_quiet(port_id):
@@ -869,11 +871,13 @@ class BBS:
                 interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
             except Exception:   # display only: the task itself logs a broken beacon text
                 interval = mail_beacon.DEFAULT_INTERVAL_MIN
+            off = interval == 0                 # '%0' (E6)
             interval = max(mail_beacon.MIN_INTERVAL_MIN, int(interval or mail_beacon.DEFAULT_INTERVAL_MIN))
             note = last.get(port_id)
             out.append(dict(eid=f'mailbeacon:{port_id}', title=f'MAIL-Bake Port {port_id}',
-                            next_due=timer.next_due(port_id) if timer is not None else None,
-                            rule_text=f'alle {interval} min', note='', enabled=True, port_ids=(port_id,),
+                            next_due=None if off or timer is None else timer.next_due(port_id),
+                            rule_text='aus (%0)' if off else f'alle {interval} min', note='', enabled=not off,
+                            port_ids=(port_id,),
                             last=[dict(note)] if note else []))
         return out
 
@@ -897,10 +901,16 @@ class BBS:
         user = str(self._pms_cfg.get('user', '') or '')
         regio = str(self._pms_cfg.get('regio', '') or '')
         try:
-            count = len(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + len(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
+            rows = list(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + list(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
         except Exception:
-            count = 0
-        return {'O': user, 'c': regio, 'N': count, 'E': f'PoPT {VER}',
+            rows = []
+        count, newest = len(rows), 0
+        for row in rows:                    # $L (E8): number of the newest message, first column MSGID
+            try:
+                newest = max(newest, int(row[0]))
+            except (TypeError, ValueError, IndexError):
+                continue
+        return {'O': user, 'V': user, 'c': regio, 'N': count, 'L': newest, 'E': f'PoPT {VER}',
                 '%O': str(self._pms_cfg.get('sysop', '') or user), '%R': f'{user}.{regio}' if regio else user}
 
     def send_mail_beacon(self, port_id: int, pcfg: dict) -> int:

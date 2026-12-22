@@ -1780,7 +1780,11 @@ Fixes:
   PMS-Betrieb, Forward-Stopp bzw. DX-Ruhe auf dem Port, Sendegrenze und Verbindungsgrenze des Ports, „kein
   Connect“, Sperre durch den Sysop, Wartezeit bis zum nächsten Versuch und eine schon laufende Sitzung. Vorher
   wurde nur beim Empfang der Bake geprüft, der Start bis zu 10 min später umging diese Grenzen. Der Start setzt
-  die Wartezeit wie ein normaler Forward, ein Fehlschlag zählt als Forward-Fehler.
+  die Wartezeit wie ein normaler Forward, ein Fehlschlag zählt als Forward-Fehler. Hinweis: FBB nennt in seiner
+  Bake nur Post für eigene Nutzer; der Anstoß hilft nur, wenn eines unserer Rufzeichen dort lokaler Empfänger ist.
+- BBS: MAIL-Bake wie FBB: „%0“ im Baken-Text schaltet die Bake ab (vorher wurden daraus 10 min), „$$“ ergibt „$“,
+  neu sind $D (Datum JJMMTT), $H (Uhrzeit), $L (Nummer der neuesten Nachricht) und $V (BBS-Rufzeichen), Zeit in
+  UTC. Andere unbekannte $-Variablen bleiben wie bei FBB stehen.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
