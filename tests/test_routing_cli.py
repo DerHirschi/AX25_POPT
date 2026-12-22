@@ -90,6 +90,15 @@ class TestNodesOrderTnn(unittest.TestCase):
         text, _ = cli_view.show_nodes(self.eng, '', dest=True)
         self.assertEqual(lines(text)[:2], ['TEST2:TEST02> Destinations (5/194):', 'MDD2DD  0-0'])
 
+    def test_dest_star_lists_every_node_like_tnn(self):
+        """'D *': nodes without a destination way too, with '-/ -', by call."""
+        text, _ = cli_view.show_nodes(self.eng, '*', dest=True)
+        self.assertEqual(lines(text)[:3], [
+            'TEST2:TEST02> Destinations (5/194):',
+            'MD2222  0-0      -/ -     MD5NRT  0-0      -/ -     MDD2DD  0-0    100/ 0',
+            'TEST01  0-0      -/ -     TEST03  0-0      -/ -',
+        ])
+
     def test_call_key_like_ax25(self):
         keys = sorted(['MD2AA-10', 'MD2AAA', 'MD2AA-2', 'MD2AA', 'MD2AA0'], key=cli_view._call_key)
         self.assertEqual(keys, ['MD2AA', 'MD2AA-2', 'MD2AA-10', 'MD2AA0', 'MD2AAA'])

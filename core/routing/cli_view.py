@@ -186,10 +186,10 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
             if node.hidden and not show_all:
                 continue
             quality, best = db.find_best(node.call, options & OPTIONS_MASK)
-            if best is None:
-                continue
+            if best is None and not show_all:
+                continue        # 'N *', 'D *' and filters: a node without such a way shows '-/ -' (TNN 'D *')
             if flt is not None:
-                if flt['nbr'] and best.call != flt['nbr']:
+                if flt['nbr'] and (best is None or best.call != flt['nbr']):
                     continue
                 if flt['mask']:
                     ok = (flt['on_call'] and _mask_match(node.call.split('-')[0], flt['mask'])) or \
