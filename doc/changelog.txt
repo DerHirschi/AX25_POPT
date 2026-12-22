@@ -2094,6 +2094,10 @@ Fixes:
   ohne laufendes PoPT). --clear entfernt Rolle und Passwort, nur mit --yes oder nach Rückfrage am Terminal.
   --for sys wurde aus Optionen und Hilfe genommen: Es schlug immer fehl, solange PRP- und SYS-Passwort ein
   Feld sind (N50); bis dahin gilt --for prp.
+- Update von einer älteren Version: Der erste Start löschte Logbuch, BBS- und Admin-Log älter als 30 Tage ohne
+  Sicherung. Jetzt packt PoPT beim ersten Start nach einem Versionswechsel diese Dateien vorher in
+  data/logs/archiv_<Version>.tar.gz (nur für den Besitzer lesbar) und sagt das im Monitor und im Log. Danach
+  wird wie bisher aufgeräumt. Lässt sich das Archiv nicht schreiben, wird nichts gelöscht.
 - Logs bei voller Platte: Für jede nicht geschriebene Logzeile kam ein Traceback von 14 Zeilen auf die Konsole.
   Jetzt steht dort höchstens einmal pro Minute und Logdatei eine kurze Zeile mit Grund und Zahl der verlorenen
   Zeilen. Ist wieder Platz, schreibt PoPT normal weiter.

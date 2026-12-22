@@ -359,6 +359,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.update_qso_Vars()
         ############################
         self.monFrame.monitor_start_msg()
+        # audit R42 U-4: first start after an update packed old log files before pruning - say where they are
+        from cfg.logger_config import upgrade_archive_note
+        upgrade_note = upgrade_archive_note(POPT_CFG.get_guiCFG_language())
+        if upgrade_note:
+            self.sysMsg_to_monitor(upgrade_note)
         # L5: a user DB file that could not be read at start (empty DB, no saving) is shown, not only logged
         from gui.UserDB.userdb_notice import show_startup_notice
         show_startup_notice(self, self._popt_handler.get_userDB(), POPT_CFG.get_guiCFG_language())

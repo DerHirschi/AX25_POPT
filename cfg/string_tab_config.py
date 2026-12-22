@@ -396,6 +396,10 @@ _DE_EN_GENERAL = {
                           'Log files older than the set days are deleted at start. Size and number apply per main '
                           'log (one per program start) and take effect at once.'),
     'cfg_gen_dump': ('Stations-Dump', 'Station dump'),
+    'log_upgrade_archived': ('Erster Start nach dem Update: {} alte Logdateien (Logbuch, BBS, Admin …) vor dem Löschen '
+                             'gesichert in data/logs/{}',
+                             'First start after the update: {} old log files (log book, BBS, admin …) saved before '
+                             'pruning in data/logs/{}'),
     'cfg_gen_dump_on': ('Regelmäßig in popt_dump.jsonl schreiben', 'Write popt_dump.jsonl regularly'),
     'cfg_gen_dump_min': ('Abstand (min)', 'Interval (min)'),
     'cfg_gen_dump_hint': ('Für Dauerläufe und Fehlersuche: In festem Abstand eine Zeile mit Ports, Verbindungen, '
@@ -620,6 +624,24 @@ _TR_GENERAL = {
                           'кількість стосуються основного журналу (один на запуск) і діють одразу.',
                           'Los archivos de registro más antiguos que los días fijados se borran al iniciar. Tamaño y '
                           'número valen por registro principal (uno por arranque) y se aplican al momento.'),
+    'log_upgrade_archived': ('Eerste start na de update: {} oude logbestanden (logboek, BBS, admin …) vóór het '
+                             'opruimen bewaard in data/logs/{}',
+                             'Premier démarrage après la mise à jour : {} anciens journaux (carnet, BBS, admin …) '
+                             'sauvegardés avant le nettoyage dans data/logs/{}',
+                             'První start po aktualizaci: {} starých souborů protokolu (deník, BBS, admin …) '
+                             'uloženo před smazáním do data/logs/{}',
+                             'Pierwsze uruchomienie po aktualizacji: {} starych plików dziennika (dziennik, BBS, admin …) '
+                             'zapisano przed usunięciem w data/logs/{}',
+                             'Primeiro arranque após a atualização: {} ficheiros de registo antigos (diário, BBS, '
+                             'admin …) guardados antes da limpeza em data/logs/{}',
+                             'Primo avvio dopo l’aggiornamento: {} vecchi file di log (registro, BBS, admin …) salvati '
+                             'prima della pulizia in data/logs/{}',
+                             'Первый запуск после обновления: {} старых файлов журнала (журнал, BBS, admin …) '
+                             'сохранены перед удалением в data/logs/{}',
+                             'Перший запуск після оновлення: {} старих файлів журналу (журнал, BBS, admin …) '
+                             'збережено перед видаленням у data/logs/{}',
+                             'Primer inicio tras la actualización: {} archivos de registro antiguos (diario, BBS, '
+                             'admin …) guardados antes de borrar en data/logs/{}'),
     'cfg_gen_dump': ('Stationsdump', 'Dump de la station', 'Výpis stanice', 'Zrzut stacji', 'Dump da estação',
                      'Dump della stazione', 'Дамп станции', 'Дамп станції', 'Volcado de la estación'),
     'cfg_gen_dump_on': ('Regelmatig naar popt_dump.jsonl schrijven', 'Écrire régulièrement popt_dump.jsonl',
