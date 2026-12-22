@@ -525,6 +525,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         with self._ui_ep_lock:
             left = tuple(old for old in self._ui_endpoints if old is not ep)
             done, self._ui_endpoints = len(left) != len(self._ui_endpoints), left
+        close = getattr(ep, 'close', None)
+        if done and close is not None:
+            close()                         # a port round still walking the old tuple leaves it alone
         return done
 
     def _rx_ui_endpoints(self, ax25_frame) -> bool:

@@ -216,6 +216,7 @@ class UiPipeEndpoint:
         self.max_pac_delay_s = max(0.0, float(max_pac_delay_s or 0.0))
         self._rx_max = max(1, int(rx_max))
         self._rx = []
+        self.closed = False             # removed from its port: a port round still on the old tuple does nothing
         self._next_tx = 0.0
         self.uid = build_ax25uid(from_call_str=self.own_call, to_call_str=self.dest, via_calls=self.via, dec=False)
         self.counters = dict(rx=0, tx=0, dropped=0)
@@ -223,10 +224,14 @@ class UiPipeEndpoint:
     def status(self) -> dict:
         return dict(self.counters, waiting=len(self._rx))
 
+    def close(self):
+        """ any thread (AX25Port.remove_ui_endpoint): no RX, no TX from now on """
+        self.closed = True
+
     # --- port thread
     def matches(self, ax25_frame) -> bool:
         """ reverse path of own_call > dest via ..., every digi repeated (the port asks only then, too) """
-        return bool(ax25_frame.is_digipeated) and ax25_frame.get_frame_conf().get('uid', '') == self.uid
+        return not self.closed and bool(ax25_frame.is_digipeated) and ax25_frame.get_frame_conf().get('uid', '') == self.uid
 
     def rx(self, payload: bytes):
         self.counters['rx'] += 1
@@ -241,6 +246,8 @@ class UiPipeEndpoint:
 
     def tick(self, port, now=None):
         """ port loop: queued RX to the backend; TX of at most maxframe frames per max_pac_delay_s """
+        if self.closed:
+            return False
         self._flush_rx()
         now = time.time() if now is None else now
         if now < self._next_tx:
