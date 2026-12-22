@@ -67,10 +67,15 @@ class TestAcceptFailClosed(_Base):
         def accept(*a, **kw):
             seen.append(self.port._tnc_emu_connection)
             return False
-        with mock.patch.object(get_security(), 'accept', side_effect=accept):
+        with mock.patch.object(get_security(), 'accept', side_effect=accept), \
+                self.assertLogs('', 'WARNING') as logs:
             cl = self.connect()
             self.port._rx()
         self.assertEqual(seen, [None])
+        out = '\n'.join(logs.output)
+        self.assertIn('refused', out)
+        self.assertNotIn('127.0.0.1', out)          # fmt_addr masks the host like banned / foreign
+        self.assertIn('host-', out)
         self.assertIsNone(self.port._tnc_emu_connection)
         self.assertTrue(self.closed_by_peer(cl))
         self.assertTrue(callable(real))
