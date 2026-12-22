@@ -1,0 +1,310 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""R41 (user 22.12., KOORDINATION): the settings window has a navigation column like the statistics window instead
+of the side tabs (gui/settings/settings_nav.py). Groups, one column width per language, a page is built when it
+is first shown, select/index/tab/forget by name, page, host or index, arrow keys skip the group rows, Home/End;
+SettingsMain: start page, the last page is kept, show_tab/page build on demand, reinit, the whole window fits
+in every language at 1280x720 and 1536x810, also with 10 % wider fonts, without a scroll bar."""
+import os
+import unittest
+from unittest.mock import MagicMock, patch
+
+from gui.settings import settings_nav as sn
+
+OLD_TABS = ('general_settings', 'prp_settings', 'stat_settings', 'port', 'beacon_settings', 'Digipeater', 'F-Text',
+            'MCast', 'RX-Echo', 'converse_settings', 'cfg_monc_tab', 'web_settings', 'notify_settings', 'ft_settings',
+            'printer_settings', 'cfg_transfer_tab')
+
+
+class TestGroups(unittest.TestCase):
+
+    def test_every_page_in_one_group(self):
+        rows = sn.grouped(OLD_TABS + ('1-Wire', 'GPIO'))
+        pages = [key for _group, keys in rows for key in keys]
+        self.assertEqual(sorted(pages), sorted(OLD_TABS + ('1-Wire', 'GPIO')))
+        self.assertEqual([g for g, _k in rows], ['station', 'radio', 'services', 'display', 'system'])
+
+    def test_order_of_the_old_tabs_kept_inside_groups(self):
+        for group, keys in sn.grouped(OLD_TABS):
+            self.assertEqual(keys, sorted(keys, key=OLD_TABS.index), group)
+        self.assertEqual(sn.grouped(OLD_TABS)[0][1], list(OLD_TABS[:3]))
+
+    def test_unknown_page_goes_to_system_empty_groups_left_out(self):
+        rows = sn.grouped(('port', 'new_page'))
+        self.assertEqual(rows, [('radio', ['port']), ('system', ['new_page'])])
+
+    def test_group_texts(self):
+        for group, _keys in sn.GROUPS:
+            self.assertTrue(sn.group_text(group, 0))
+            self.assertTrue(sn.group_text(group, 1))
+        self.assertEqual(sn.group_text('radio', 0), 'Funk / Ports')
+
+
+class _Tk(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        if not os.environ.get('DISPLAY'):
+            raise unittest.SkipTest('no display (use xvfb-run)')
+        import tkinter as tk
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError:
+            raise unittest.SkipTest('Tk not available')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+
+class TestPageStack(_Tk):
+
+    def setUp(self):
+        import tkinter as tk
+        from tkinter import ttk
+        self.built = []
+
+        class Page(ttk.Frame):
+            def __init__(page, master, _owner):
+                super().__init__(master)
+                ttk.Label(page, text='x').pack()
+        self.top = tk.Toplevel(self.root)
+        self.top.geometry('900x600+0+0')
+        self.addCleanup(self.top.destroy)
+        self.stack = sn.PageStack(self.top, 0, on_build=lambda name, page: self.built.append(name))
+        self.stack.pack(fill='both', expand=True)
+        for key in ('general_settings', 'stat_settings', 'port', 'beacon_settings', 'web_settings'):
+            self.stack.add_page(key, Page, None, f' {key} ')
+        self.stack.fill()
+        self.top.update()
+
+    def nav(self):
+        return self.stack._nav
+
+    def test_rows_groups_then_pages(self):
+        self.assertEqual(self.nav().get_children(''),
+                         ('grp:station', 'general_settings', 'stat_settings', 'grp:radio', 'port', 'beacon_settings',
+                          'grp:services', 'web_settings'))
+        self.assertEqual(self.nav().item('port', 'text').strip(), 'port')
+
+    def test_built_on_first_show_only(self):
+        self.assertEqual(self.built, [])
+        self.stack.select('port')
+        self.stack.select('port')
+        self.assertEqual(self.built, ['port'])
+        self.assertEqual(self.stack.select(), 'port')
+        self.assertEqual(set(self.stack.built()), {'port'})
+
+    def test_select_by_page_host_index(self):
+        beacon = self.stack.page('beacon_settings')
+        self.stack.select(beacon)
+        self.assertEqual(self.stack.select(), 'beacon_settings')
+        self.stack.select(self.stack.host_of(beacon))
+        self.assertEqual(self.stack.select(), 'beacon_settings')
+        self.stack.select(0)
+        self.assertEqual(self.stack.select(), 'general_settings')
+        self.assertEqual(self.stack.index(beacon), 3)
+        self.assertEqual(self.stack.index('end'), 5)
+        self.assertEqual(self.stack.tab('web_settings', 'text'), 'web_settings')
+        import tkinter as tk
+        with self.assertRaises(tk.TclError):
+            self.stack.select('no_such_page')
+
+    def test_only_the_shown_page_is_gridded(self):
+        self.stack.select('port')
+        self.stack.select('web_settings')
+        self.top.update()
+        shown = [w for w in self.stack._area.grid_slaves()]
+        self.assertEqual(shown, [self.stack.host_of(self.stack.page('web_settings'))])
+
+    def test_group_row_shows_its_first_page(self):
+        self.stack.select('general_settings')
+        self.nav().selection_set('grp:radio')
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'port')
+        self.assertEqual(self.nav().selection(), ('port',))
+
+    def test_arrow_up_from_first_page_of_a_group_goes_on(self):
+        self.stack.select('port')
+        self.nav().selection_set('grp:radio')       # what <Up> on 'port' does
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'stat_settings')
+        self.stack.select('general_settings')
+        self.nav().selection_set('grp:station')     # top: stays
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'general_settings')
+
+    def test_arrow_keys(self):
+        self.stack.select('stat_settings')
+        self.nav().focus_force()
+        self.top.update()
+        self.nav().event_generate('<Down>')         # over the group row 'radio'
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'port')
+        self.nav().event_generate('<Up>')
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'stat_settings')
+        self.nav().event_generate('<End>')
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'web_settings')
+        self.nav().event_generate('<Home>')
+        self.top.update()
+        self.assertEqual(self.stack.select(), 'general_settings')
+
+    def test_forget_builds_again(self):
+        page = self.stack.page('port')
+        self.stack.select('port')
+        self.stack.forget(page)
+        self.assertFalse(page.winfo_exists())
+        self.assertEqual(self.stack.select(), '')
+        self.stack.select('port')
+        self.assertEqual(self.built, ['port', 'port'])
+
+    def test_one_column_width_left_aligned(self):
+        nav = self.nav()
+        self.assertEqual([str(x) for x in nav.tk.splitlist(nav.cget('show'))], ['tree'])
+        self.assertEqual(str(nav.cget('selectmode')), 'browse')
+        self.assertGreaterEqual(nav.column('#0', 'width'), sn.NAV_WIDTH_MIN)
+        self.assertFalse(nav.column('#0', 'stretch'))
+
+    def test_width_per_language_holds_the_widest_row(self):
+        import tkinter.font as tkfont
+        from settings_fit_base import all_langs
+        font = tkfont.nametofont('TkDefaultFont')
+        for lang in all_langs():
+            rows = sn.nav_rows(OLD_TABS, lang)
+            width = sn.nav_width(rows, font)
+            for is_group, text in rows:
+                used = tkfont.nametofont(sn.GROUP_FONT if is_group else 'TkDefaultFont').measure(
+                    text if is_group else sn.PAGE_PREFIX + text)
+                self.assertLessEqual(used + 8, width, (lang, text))      # rows have no indicator room
+
+
+def settings_window(root, lang=0):
+    """ SettingsMain with a fake main window, the invented config of the fit tests """
+    from cfg.popt_config import POPT_CFG
+    from gui.settings import guiSettingsMain as gsm
+    ph = MagicMock()
+    ph.get_GPIO.return_value = None
+    main = MagicMock()
+    main.main_win = root
+    main.get_PH_mainGUI.return_value = ph
+    main.main_win.winfo_x = lambda: 0
+    with patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang), \
+            patch('gui.settings.guiSettingsMain.is_1wire_device', return_value=False):
+        return gsm.SettingsMain(main)
+
+
+class _Window(_Tk):
+    def setUp(self):
+        from cfg.popt_config import POPT_CFG
+        from settings_fit_base import filled_config
+        cfg_patch = patch.dict(POPT_CFG._config, filled_config())
+        cfg_patch.start()
+        self.addCleanup(cfg_patch.stop)
+        from gui.settings.guiSettingsMain import SettingsMain
+        old = SettingsMain.last_page
+        self.addCleanup(setattr, SettingsMain, 'last_page', old)
+        SettingsMain.last_page = ''
+
+    def window(self, lang=0, size=(1280, 720)):
+        win = settings_window(self.root, lang)
+        self.addCleanup(lambda: win.winfo_exists() and win.destroy())
+        win.geometry(f'{size[0]}x{size[1]}+0+0')
+        for _ in range(3):
+            win.update()
+        return win
+
+
+class TestSettingsWindow(_Window):
+
+    def test_no_side_tabs_left(self):
+        from tkinter import ttk
+        win = self.window()
+        self.assertIsInstance(win._tabControl, sn.PageStack)
+        import inspect
+        from gui.settings import guiSettingsMain
+        self.assertNotIn('lefttab', inspect.getsource(guiSettingsMain))
+        self.assertFalse([w for w in win.winfo_children()[0].winfo_children() if isinstance(w, ttk.Notebook)])
+        self.assertEqual(win._tabControl.names()[:4], list(OLD_TABS[:4]))
+
+    def test_start_page_built_only(self):
+        win = self.window()
+        self.assertEqual(win._tabControl.select(), 'general_settings')
+        self.assertEqual(list(win._tab_list), ['general_settings'])
+
+    def test_show_tab_builds_and_shows(self):
+        win = self.window()
+        self.assertTrue(win.show_tab('web_settings'))
+        self.assertEqual(win._tabControl.select(), 'web_settings')
+        self.assertIn('web_settings', win._tab_list)
+        self.assertFalse(win.show_tab('no_such_page'))
+        self.assertIs(win.page('ft_settings'), win._tab_list['ft_settings'])
+
+    def test_last_page_kept(self):
+        win = self.window()
+        win.show_tab('beacon_settings')
+        win.destroy_win()
+        again = self.window()
+        self.assertEqual(again._tabControl.select(), 'beacon_settings')
+        self.assertEqual(list(again._tab_list), ['beacon_settings'])
+
+    def test_error_tab_shown(self):
+        win = self.window()
+        win._show_error_tab('port')
+        self.assertEqual(win._tabControl.select(), 'port')
+
+    def test_reinit_keeps_the_shown_page(self):
+        win = self.window()
+        win.show_tab('port')
+        old = win._tab_list['port']
+        win.reinit_tabs()
+        win.update()
+        self.assertEqual(win._tabControl.select(), 'port')
+        self.assertIsNot(win._tab_list['port'], old)
+        self.assertFalse(old.winfo_exists())
+
+    def test_ft_manager_jump(self):
+        """ gui/ft/guiFT_Manager._open_settings: show_tab works on a page not built yet """
+        win = self.window()
+        self.assertTrue(win.show_tab('ft_settings'))
+        self.assertEqual(win._tabControl.select(), 'ft_settings')
+
+
+class TestWindowFits(_Window):
+    """ the column and the shown page, whole window, every language; nav column + page room """
+
+    def column_misfits(self):
+        rows = []
+        from settings_fit_base import all_langs
+        for lang in all_langs():
+            for size in ((1280, 720), (1536, 810)):
+                win = self.window(lang, size)
+                nav = win._tabControl._nav
+                bottom = nav.winfo_rooty() + nav.winfo_height()
+                last = nav.get_children('')[-1]
+                bbox = nav.bbox(last)
+                if not bbox or bbox[1] + bbox[3] > nav.winfo_height():
+                    rows.append((lang, size, 'rows cut', bbox, nav.winfo_height()))
+                buttons = win.winfo_rooty() + win.winfo_height()
+                if bottom > buttons:
+                    rows.append((lang, size, 'column below window', bottom, buttons))
+                win.destroy_win()
+        return rows
+
+    def test_column_fits(self):
+        self.assertEqual(self.column_misfits(), [])
+
+    def test_column_fits_with_ten_percent_wider_fonts(self):
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            self.assertEqual(self.column_misfits(), [])
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+
+if __name__ == '__main__':
+    unittest.main()
