@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from cfg import log_helpers
 from fnc.crc_fnc import crc16_ccitt
+from prp import prp_rx_budget
 from prp.prp_const import PRP_OPT_PRP_BATCH
 from prp.prp_remote import PRPremote
 
@@ -45,6 +46,7 @@ def _crc_bitwise(data):
 class _Base(unittest.TestCase):
     def setUp(self):
         log_helpers._THROTTLE.reset()
+        prp_rx_budget.GLOBAL_PRE_LOGIN.reset()
         self.p = _prp()
         self.h = self.p.prp_protocol
 
