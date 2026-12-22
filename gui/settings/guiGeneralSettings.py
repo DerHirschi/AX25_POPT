@@ -14,14 +14,13 @@ from cfg.cfg_fnc import exist_awthemes_path
 from cfg.popt_config import POPT_CFG
 from cfg.units import METRIC, IMPERIAL, WIND_UNITS
 from fnc.os_fnc import is_linux
-from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import general_model as model
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
 
-# user rule 21.12.: at 1280x720 the page needs no scrolling - it was 6 px short with 8 px between the groups
-PAD_GROUP = dict(padx=(0, 10), pady=(0, 4))
+PAD_GROUP = dict(padx=(0, 10), pady=(0, 8))
 
 
 class GeneralSettings(SettingsTab):
@@ -38,35 +37,38 @@ class GeneralSettings(SettingsTab):
         self._vars = {}
         form = model.form_from_cfg(*self._current())
         self._colors = {key: form[key] for key in model.COLOR_KEYS}
-        # with the guestbook the columns are about as high as the window (660 px): the groups scroll when needed
+        # user 22.12. (settings without scroll bars, approved sketch): inner tabs instead of a scroll frame -
+        # location & units, display (not remote), save & shutdown, guestbook, logs; long hints behind ⓘ
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
-        self._scroll = ScrollFrame(self)
-        self._scroll.grid(row=0, column=0, sticky='nsew')
-        body = self._scroll.inner
-        body.columnconfigure(0, weight=1, uniform='col')
-        body.columnconfigure(1, weight=1, uniform='col')
-        left = ttk.Frame(body)
-        left.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
-        left.columnconfigure(0, weight=1)
-        right = ttk.Frame(body)
-        right.grid(row=0, column=1, sticky='nsew', padx=(6, 0))
-        right.columnconfigure(0, weight=1)
-        self._build_location(left, form)
-        self._build_units(left, form)
+        self._inner_nb = ttk.Notebook(self)
+        self._inner_nb.grid(row=0, column=0, sticky='nsew')
+        self._inner_pages = {}
+
+        def page(key):
+            frame = ttk.Frame(self._inner_nb, padding=(6, 8))
+            frame.columnconfigure(0, weight=1)
+            self._inner_nb.add(frame, text=self._get(key))
+            self._inner_pages[key] = frame
+            return frame
+
+        where = page('gtab_location')
+        self._build_location(where, form)
+        self._build_units(where, form)
         if self._remote:
             self._var('text_win', form['text_win'])         # kept unchanged, without a widget
             self._var('style', form['style'])
             self._preview = None
         else:
-            self._build_display(left, form)
-            self._build_colors(left)
-        self._build_autosave(right, form)
-        self._build_shutdown(right, form)
-        self._build_guestbook(right, form)
-        self._build_logs(right, form)
-        if not self._remote:
-            self._build_stat_bars(right, form)
+            show = page('cfg_gen_display')
+            self._build_display(show, form)
+            self._build_stat_bars(show, form)
+            self._build_colors(show)
+        save = page('gtab_save')
+        self._build_autosave(save, form)
+        self._build_shutdown(save, form)
+        self._build_guestbook(page('cfg_gen_guestbook'), form)
+        self._build_logs(page('cfg_gen_logs'), form)
         error_label = ttk.Label(self, anchor='w', justify='left')
         error_label.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
@@ -81,14 +83,24 @@ class GeneralSettings(SettingsTab):
         return var
 
     def _group(self, parent, row: int, title_key: str):
-        frame = ttk.LabelFrame(parent, text=self._get(title_key), padding=(10, 4))
-        frame.grid(row=row, column=0, sticky='we', **PAD_GROUP)
+        # the title with room for an ⓘ beside it (_hint)
+        head = ttk.Frame(parent)
+        ttk.Label(head, text=self._get(title_key)).pack(side='left')
+        # text too: shown is the labelwidget, text keeps the title readable for code and tests (cget('text'))
+        frame = ttk.LabelFrame(parent, text=self._get(title_key), labelwidget=head, padding=(10, 4))
+        frame.grid(row=row, column=0, sticky='nw', **PAD_GROUP)
         frame.columnconfigure(1, weight=1)
+        frame.head = head
         return frame
 
     def _hint(self, parent, row: int, key: str, column: int = 0):
-        ttk.Label(parent, text=self._get(key), wraplength=430, justify='left',
-                  foreground=self._hint_color()).grid(row=row, column=column, columnspan=3, sticky='w', pady=(2, 0))
+        """ user 22.12.: the long help text as ⓘ tooltip beside the group title (same string key) """
+        holder = getattr(parent, 'head', None)
+        icon = info_icon(holder if holder is not None else parent, self._get(key))
+        if holder is not None:
+            icon.pack(side='left', padx=(6, 0))
+        else:
+            icon.grid(row=row, column=column, sticky='w', pady=(2, 0))
 
     def _hint_color(self):
         return state_color(self, 'off')
@@ -128,7 +140,7 @@ class GeneralSettings(SettingsTab):
         self._hint(frame, 2, 'cfg_gen_units_hint')
 
     def _build_display(self, parent, form):
-        frame = self._group(parent, 2, 'cfg_gen_display')
+        frame = self._group(parent, 0, 'cfg_gen_display')
         self._label(frame, 0, 'cfg_gen_text_win')
         labels = model.text_win_labels()
         ttk.Combobox(frame, textvariable=self._var('text_win', form['text_win']), values=labels, state='readonly',
@@ -146,7 +158,7 @@ class GeneralSettings(SettingsTab):
         One compact line below the right column: the page must not scroll at 1280x720 (no room for a group).
         The size spin box goes only up to what the main window takes now (KOORDINATION 22.12.). """
         line = ttk.Frame(parent)
-        line.grid(row=4, column=0, sticky='w', padx=(10, 10), pady=(0, 4))
+        line.grid(row=3, column=0, sticky='w', padx=(10, 10), pady=(0, 8))
         ttk.Label(line, text=self._get('sbsz_row')).pack(side='left', padx=(0, 8))
         limits = self._stat_bar_limits()
         for bar in ('top', 'bottom'):
@@ -173,7 +185,7 @@ class GeneralSettings(SettingsTab):
 
     def _build_guestbook(self, parent, form):
         """ Guestbook of the node CLI (SHOUT/GUEST, DEV-CLI): switch and three limits (cfg/guestbook_cfg.py). """
-        frame = self._group(parent, 2, 'cfg_gen_guestbook')
+        frame = self._group(parent, 0, 'cfg_gen_guestbook')
         ttk.Checkbutton(frame, text=self._get('cfg_gen_gb_on'),
                         variable=self._var('gb_on', form['gb_on'], tk.BooleanVar)).grid(
             row=0, column=0, columnspan=2, sticky='w', pady=2)
@@ -200,7 +212,7 @@ class GeneralSettings(SettingsTab):
         self._hint(frame, 1, 'cfg_gen_shutdown_hint')
 
     def _build_logs(self, parent, form):
-        frame = self._group(parent, 3, 'cfg_gen_logs')
+        frame = self._group(parent, 0, 'cfg_gen_logs')
         for row, key in enumerate(model.LOG_FIELDS):
             _default, low, high = model.LOG_LIMITS[key]
             self._label(frame, row, 'cfg_gen_log_' + key)
@@ -210,7 +222,7 @@ class GeneralSettings(SettingsTab):
         self._hint(frame, len(model.LOG_FIELDS), 'cfg_gen_logs_hint')
 
     def _build_colors(self, parent):
-        frame = self._group(parent, 3, 'cfg_gen_colors')
+        frame = self._group(parent, 4, 'cfg_gen_colors')
         frame.columnconfigure(0, weight=1)
         self._preview = tk.Text(frame, height=3, width=34, font=('Courier New', 11, 'bold'), relief='flat',
                                 padx=8, pady=4, takefocus=0)

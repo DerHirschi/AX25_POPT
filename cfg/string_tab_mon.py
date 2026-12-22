@@ -545,6 +545,9 @@ _DE_EN = {
     # settings without scroll bars (user 22.12.): inner tab of a Direwolf port (a name: same in every language)
     'ptab_direwolf': ('Dire Wolf', 'Dire Wolf'),
     'ptab_expert': ('Expertenwerte', 'Expert values'),
+    # Settings > General: inner tabs (user 22.12.)
+    'gtab_location': ('Standort & Einheiten', 'Location & units'),
+    'gtab_save': ('Speichern & Beenden', 'Saving & shutdown'),
     'sbsz_top_short': ('oben', 'upper'),
     'sbsz_bottom_short': ('unten', 'lower'),
     'sbsz_limit_tip': ('Schriftgröße, jetzt höchstens {} pt: größer nur bei mehr Bildschirmplatz. Ein größerer '
@@ -562,6 +565,12 @@ _TR_MON = {
                     'Barra de estado inferior', 'Barra di stato inferiore', 'Нижняя строка состояния',
                     'Нижній рядок стану', 'Barra de estado inferior'),
     'ptab_direwolf': ('Dire Wolf',) * 9,
+    'gtab_location': ('Locatie & eenheden', 'Emplacement et unités', 'Poloha a jednotky', 'Lokalizacja i jednostki',
+                      'Local e unidades', 'Posizione e unità', 'Местоположение и единицы', 'Місце та одиниці',
+                      'Ubicación y unidades'),
+    'gtab_save': ('Opslaan & afsluiten', 'Enregistrement et arrêt', 'Ukládání a ukončení', 'Zapis i zamykanie',
+                  'Guardar e encerrar', 'Salvataggio e chiusura', 'Сохранение и выход', 'Збереження та вихід',
+                  'Guardar y cerrar'),
     'ptab_expert': ('Expertwaarden', 'Valeurs expertes', 'Expertní hodnoty', 'Wartości eksperckie',
                     'Valores avançados', 'Valori esperti', 'Экспертные значения', 'Експертні значення',
                     'Valores expertos'),
