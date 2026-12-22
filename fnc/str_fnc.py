@@ -49,12 +49,6 @@ def tk_filter_bad_chars(inp: str):
     return inp
 """
 
-def time_to_decimal(dt):
-    total_minutes = dt.hour * 60 + dt.minute + dt.second / 60.0  # Gesamtminuten seit Mitternacht
-    decimal_value = total_minutes / 60.0  # Umrechnung in Dezimalform
-    return decimal_value
-
-
 def conv_time_for_sorting(dateti: datetime.now()):
     try:
         return dateti.strftime('%y%m%d%H%M%S')
@@ -64,12 +58,6 @@ def conv_time_for_sorting(dateti: datetime.now()):
 
 def conv_time_for_key(dateti: datetime.now()):
     return dateti.strftime('%y%m%d%H%M%S')
-
-
-def conv_time_US_str(dateti=None):
-    if not dateti:
-        return datetime.now().strftime('%m/%d/%y %H:%M:%S')
-    return dateti.strftime('%m/%d/%y %H:%M:%S')
 
 
 def conv_time_DE_str(dateti=None):
@@ -93,10 +81,6 @@ def str_to_datetime(date_str=None):
         return datetime.strptime(date_str, '%d.%m.%y %H:%M:%S')
     except ValueError:
         return datetime.now()
-
-def get_file_timestamp():
-    return datetime.now().strftime('%d%m/%y-%H%M')
-
 
 def get_timedelta_CLIstr(dateti: datetime.now(), r_just=True):
     time_delta = datetime.now() - dateti
@@ -129,11 +113,6 @@ def get_timedelta_CLIstr(dateti: datetime.now(), r_just=True):
         else:
             time_delta_str = f'{td_sec}s'
     return time_delta_str
-
-
-def days_hours_minutes(td):
-    """ https://stackoverflow.com/questions/2119472/convert-a-timedelta-to-days-hours-and-minutes """
-    return td.days, td.seconds//3600, (td.seconds//60)%60
 
 
 def get_timedelta_str_fm_sec(time_st: time.time(), r_just=True):
@@ -290,10 +269,6 @@ def convert_umlaute_to_ascii(in_str: str):
         .replace('Ö', 'Oe')\
         .replace('Ü', 'Ue')\
         .replace('ß', 'ss')
-
-
-def is_byte_ascii(s: int):
-    return 32 <= s <= 126
 
 
 def get_weekDay_fm_dt(now_weekday):

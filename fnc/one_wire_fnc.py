@@ -55,12 +55,6 @@ def get_max_1wire():
     except (ValueError, IndexError, AttributeError, TypeError):
         return 0
 
-def get_1wire_timeout():
-    try:
-        return int(get_str_fm_file(ONE_WIRE_PATH + '/w1_master_timeout').split('\n')[0])
-    except (ValueError, IndexError, AttributeError, TypeError):
-        return 0
-
 
 def is_1wire_device_id(device_path) -> bool:
     """ True for a sensor name as the 1-Wire bus lists it: <family>-<serial>, hex digits only """
