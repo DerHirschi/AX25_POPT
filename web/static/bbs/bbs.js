@@ -352,7 +352,7 @@
       if (r.status === 401) { showLogin(); return; }
       if (r.status !== 200) {
         if (dir === 1) { page.idx -= 1; }      // the step did not happen
-        status('Liste nicht verfügbar.');
+        status(r.status === 429 ? 'Zu viele Anfragen – bitte kurz warten.' : 'Liste nicht verfügbar.');
         return;
       }
       status('');

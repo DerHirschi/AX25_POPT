@@ -19,6 +19,8 @@ Before C2 nothing is written: reading a PN in the web does not mark it read (the
 that comes with the C2 commands (W3). Mailbox routes answer 503 until the facade is connected.
 """
 import hashlib
+import threading
+import time
 from urllib.parse import parse_qs
 
 from web.app import json_response, error_response
@@ -56,9 +58,15 @@ def _int(value) -> int:
     return int(value) if value.isascii() and value.isdigit() and len(value) <= 12 else 0
 
 
+# token buckets per web session (key, per second, burst) - SECURITY>WEB-23 W5
+DB_SCAN = ('bbs_scan', 0.5, 10)     # subject search, rubric list, rubric counts: LIKE / full scans
+DB_READ = ('bbs_read', 2.0, 20)     # pages of the box, reading a mail, the outbox
+
 class BbsApi:
-    def __init__(self, listener, accounts=None, facade=None, notify=None):
+    def __init__(self, listener, accounts=None, facade=None, notify=None, clock=time.monotonic):
         self.listener = listener
+        self._clock = clock
+        self._lock = threading.Lock()
         accounts = accounts or UserDBAccounts()
         self.auth = WebAuth(accounts, listener.security)
         self.facade = facade
@@ -174,6 +182,19 @@ class BbsApi:
         return json_response({'ok': True, 'csrf': new.csrf}, headers=[self.listener.cookie_header(token)])
 
     # ------------------------------------------------------------------ mailbox (read only, W1)
+    def _bucket(self, sess, key: str, rate: float, burst: int) -> bool:
+        """ Token bucket per session (like the map): the BBS DB lock is shared with the forward, so neither
+        searches nor fast reading may keep it busy (SECURITY>WEB-23 W5) """
+        now = self._clock()
+        with self._lock:
+            tokens, last = sess.data.get(key, (float(burst), now))
+            tokens = min(float(burst), tokens + (now - last) * rate)
+            if tokens < 1:
+                sess.data[key] = (tokens, now)
+                return False
+            sess.data[key] = (tokens - 1, now)
+            return True
+
     def _item(self, item: dict, enc: str) -> dict:
         ret = {
             'mid': item.get('mid'),
@@ -198,6 +219,9 @@ class BbsApi:
         box = q.get('box', 'P')
         if box not in ('P', 'B'):
             return error_response(400)
+        scan = bool(q.get('q')) or (box == 'B' and bool(q.get('rubric')))
+        if not self._bucket(req.session, *(DB_SCAN if scan else DB_READ)):
+            return error_response(429)
         enc = req.session.data.get('enc', '')
         res = self.facade.list(req.session.user, box, before_id=_int(q.get('before')) or None,
                                rubric=q.get('rubric') if box == 'B' else None, subject=q.get('q'))
@@ -215,6 +239,8 @@ class BbsApi:
         mid = _int(q.get('mid'))
         if box not in ('P', 'B') or not mid:
             return error_response(400)
+        if not self._bucket(req.session, *DB_READ):
+            return error_response(429)
         item = self.facade.read(req.session.user, box, mid)
         if item is None:
             return error_response(404)
@@ -229,6 +255,8 @@ class BbsApi:
     def outbox(self, req):
         if self.facade is None:
             return error_response(503)
+        if not self._bucket(req.session, *DB_READ):
+            return error_response(429)
         enc = req.session.data.get('enc', '')
         res = self.facade.outbox(req.session.user, before_id=_int(_query(req).get('before')) or None)
         return json_response({'items': [self._item(i, enc) for i in res['items']], 'next': res['next']})
@@ -236,6 +264,8 @@ class BbsApi:
     def rubrics(self, req):
         if self.facade is None:
             return error_response(503)
+        if not self._bucket(req.session, *DB_SCAN):
+            return error_response(429)
         return json_response({'rubrics': [{'rubric': decode_line(r['rubric'], '', 12), 'count': r['count']}
                                           for r in self.facade.rubrics()]})
 
