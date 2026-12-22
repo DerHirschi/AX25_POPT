@@ -340,6 +340,39 @@ class Registrations:
         self.security.audit('web_sysop_state', call, '', state=state, by=by)
         return True
 
+    def sysop_create(self, call_raw, password, state: str = STATE_FULL, by: str = 'sysop') -> str:
+        """ Gap audit A3: the local sysop sets up a BBS web account, or a new password, without the radio
+        confirmation (the only way when 'registration by radio' is off). Local only (GUI web tab), never
+        remote. -> '' | 'bad_call' | 'bad_state' | password rule key | 'locked' (block list) | 'busy' | 'error' """
+        call = base_call(call_raw)
+        if not call:
+            return 'bad_call'
+        if state not in (STATE_LIMITED, STATE_FULL):
+            return 'bad_state'
+        err = check_web_password(call, password if isinstance(password, str) else '')
+        if err:
+            return err
+        cur = self.accounts.state(call)
+        old_state, blocked = cur if cur is not None else ('', False)
+        if blocked:
+            return 'locked'
+        if not self._slots.acquire(timeout=self._wait_slot):
+            return 'busy'
+        try:
+            pw_hash = hash_web_password(password)
+        finally:
+            self._slots.release()
+        now = self._clock()
+        if not self.accounts.write(call, add_new=True, web_pw_hash=pw_hash, web_state=state,
+                                   web_pw_set=_today(now)):
+            return 'error'
+        self.cancel(call)                       # an open radio registration is no longer needed
+        self._changed(call)
+        new = old_state not in (STATE_LIMITED, STATE_FULL)
+        self.security.audit('web_sysop_create', call, '', state=state, new=new, by=by)
+        self._notify(call, 'web_activated' if new else 'web_pw_reset', ip='', time=_stamp(now), via=by)
+        return ''
+
     def sysop_reset(self, call_raw, by: str = 'sysop') -> bool:
         """ Password removed, account gone ('' = no web account); the owner registers again by radio. """
         call = base_call(call_raw)
