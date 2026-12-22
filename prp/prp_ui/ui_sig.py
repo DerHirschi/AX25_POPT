@@ -36,6 +36,7 @@ KEY_LEN       = 16
 TAG_LEN       = 6
 CTR_MAX       = 0xFFFFFFFF
 LABEL         = b'PRP-UI|v1|'
+LABEL_OBJ     = b'PRP-UI-OBJ|v1|'    # OCTL frames of appendix C (own label: never valid as an OPT 40 tag)
 FILE_NAME     = 'prp_ui_keys.json'
 FILE_VERSION  = 1
 FAIL_LIMIT    = 5
@@ -106,6 +107,16 @@ def make_tag(key: bytes, frm, to, service: int, req_id: int, counter: int, data:
     else:
         msg += b'\x01' + (int(req_counter) & CTR_MAX).to_bytes(4, 'big')
     msg += bytes(data or b'')
+    return hmac.new(bytes(key), bytes(msg), hashlib.sha256).digest()[:TAG_LEN]
+
+
+def make_obj_tag(key: bytes, frm, to, opt: int, typ: int, oid: bytes, counter: int, fields: bytes) -> bytes:
+    """ appendix C.3: tag of a directed OCTL frame """
+    msg = bytearray(LABEL_OBJ)
+    msg += norm_call(frm).encode('ascii', 'replace') + b'>' + norm_call(to).encode('ascii', 'replace') + b'|'
+    msg += bytes((int(opt) & 0xFF, int(typ) & 0xFF)) + bytes(oid)
+    msg += (int(counter) & CTR_MAX).to_bytes(4, 'big')
+    msg += bytes(fields or b'')
     return hmac.new(bytes(key), bytes(msg), hashlib.sha256).digest()[:TAG_LEN]
 
 
@@ -234,6 +245,14 @@ class UISigStore:
     def sign(self, own, peer, service: int, req_id: int, data: bytes, req_counter=None) -> tuple:
         """ -> (counter, tag) for a frame own -> peer. The counter is on disk before this returns; any error
         raises (the caller does not send). """
+        return self._sign(own, peer, lambda key, ctr: make_tag(key, own, peer, service, req_id, ctr, data,
+                                                               req_counter))
+
+    def sign_obj(self, own, peer, opt: int, typ: int, oid: bytes, fields: bytes) -> tuple:
+        """ appendix C: (counter, tag) for a directed OCTL own -> peer; same counter space as sign() """
+        return self._sign(own, peer, lambda key, ctr: make_obj_tag(key, own, peer, opt, typ, oid, ctr, fields))
+
+    def _sign(self, own, peer, make) -> tuple:
         with self._lock:
             self._load()
             if self._broken:
@@ -252,13 +271,22 @@ class UISigStore:
             except BaseException:
                 entry['ctr'][direction] = counter - 1
                 raise
-            return counter, make_tag(bytes.fromhex(entry['key']), own, peer, service, req_id, counter, data,
-                                     req_counter)
+            return counter, make(bytes.fromhex(entry['key']), counter)
 
     def verify(self, peer, own, service: int, req_id: int, counter: int, data: bytes, tag: bytes,
                req_counter=None, ip=None) -> bool:
         """ frame peer -> own. True only with our key, a valid tag and a counter above the last one, and only
         after the new counter is on disk. Every error: False (fail closed). """
+        return self._verify(peer, own, counter, tag, ip,
+                            lambda key: make_tag(key, peer, own, service, req_id, counter, data, req_counter))
+
+    def verify_obj(self, peer, own, opt: int, typ: int, oid: bytes, counter: int, fields: bytes, tag: bytes,
+                   ip=None) -> bool:
+        """ appendix C: directed OCTL peer -> own, same rules and counter space as verify() """
+        return self._verify(peer, own, counter, tag, ip,
+                            lambda key: make_obj_tag(key, peer, own, opt, typ, oid, counter, fields))
+
+    def _verify(self, peer, own, counter, tag, ip, make) -> bool:
         try:
             with self._lock:
                 self._load()
@@ -271,8 +299,7 @@ class UISigStore:
                 entry = self._pairs.get(pid)
                 if entry is None:
                     return False            # unknown pair: dropped without a word (no store, no answer)
-                want = make_tag(bytes.fromhex(entry['key']), peer, own, service, req_id, counter, data,
-                                req_counter)
+                want = make(bytes.fromhex(entry['key']))
                 if not hmac.compare_digest(want, bytes(tag or b'')):
                     self._bad_tag(peer, ip)
                     return False

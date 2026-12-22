@@ -1,0 +1,382 @@
+"""
+PRIO 76, spec appendix C.7-C.10: receiving PRP objects over UI (also passive collection). Tk-free; runs in the
+hub thread only (the hub calls on_ann/on_piece/on_octl/tick under its lock).
+
+Kinds of open object:
+  directed  - ANN to an own call, signed by the pair: answers GAPS (signed), blocks count as checked;
+  broadcast - ANN to PRPDAT from a call of ui_obj_bc_from: blocks count; GAPS only when wanted (ui_obj_bc_auto),
+              with NAK suppression;
+  listener  - heard, not addressed (others' directed transfers with ui_obj_passive; broadcasts not wanted):
+              never sends; blocks of a directed transfer of others stay 'kept' (not trusted) until a trusted ANN
+              of the same HASH and BLHASH checks them (C.10).
+Pieces are only candidates (at most 2 per index) until their block matches the BLIST (C.8). Every error drops
+the frame or the object, never "accepted" (B-0318).
+"""
+import itertools
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from fnc.lzhuf import LZHUF_Comp, LzhufError, LzhufTimeout, MAX_S_PRP
+from prp.prp_ui import obj_frame as of
+from prp.prp_ui.obj_cfg import OPEN_PER_SENDER, BC_NAK_SPREAD_S, BEACONS_MAX
+
+CANDIDATES_MAX = 2
+COMBOS_MAX     = 8
+HASH_FAIL_MAX  = 8              # failed blocks of one sender in HASH_FAIL_S -> security notice
+HASH_FAIL_S    = 600.0
+
+
+class RxObj:
+    __slots__ = ('sender', 'own', 'port_id', 'vias', 'ann', 'entry', 'kind', 'cand', 'list_cand', 'gaps_sent',
+                 'heard', 'beacons', 'nak', 'last_flag_round', 'last_flag_at', 'round')
+
+    def __init__(self, sender, own, port_id, vias, ann, entry, kind, now):
+        self.sender, self.own, self.port_id, self.vias = sender, own, port_id, tuple(vias)
+        self.ann, self.entry, self.kind = ann, entry, kind      # kind: 'directed' / 'broadcast' / 'listener'
+        self.cand = {}                  # data index -> [bytes, ...] (not yet in a checked or kept block)
+        self.list_cand = {}             # list index -> [bytes, ...]
+        self.gaps_sent = set()          # rounds answered
+        self.heard = now
+        self.beacons = 0
+        self.nak = None                 # (due, round) of a broadcast GAPS waiting for NAK suppression
+        self.last_flag_round = None
+        self.last_flag_at = None
+        self.round = 0
+
+    @property
+    def trusted(self) -> bool:
+        return self.kind in ('directed', 'broadcast') or bool(self.entry.blist_trusted)
+
+
+class ObjReceiver:
+    def __init__(self, ctx):
+        """ ctx: the hub's object context (clock, rng, cfg(), store, sig, put_octl(), handover(), notice()) """
+        self._ctx = ctx
+        self._open = {}                 # (sender, hash) -> RxObj
+        self._fails = {}                # sender base -> [times of failed blocks]
+
+    # ------------------------------------------------------------------ helpers
+    def _log(self, key, msg, level=logging.INFO):
+        log_throttled(logger, level, ('prp_ui_obj_rx', key), f"PRP-UI objects: {msg}")
+
+    def open_objects(self):
+        return list(self._open.values())
+
+    def _find_piece_obj(self, sender, oid4):
+        best = None
+        for (s, h), o in self._open.items():
+            if s == sender and h[:4] == oid4 and (best is None or o.heard > best.heard):
+                best = o
+        return best
+
+    def _missing(self, o) -> set:
+        """ indexes to ask for: list pieces while the BLIST is not trusted, data pieces of blocks not checked.
+        Pieces held as candidates of this transfer are not asked for again (their block is checked once it is
+        whole); they still never count as present (HAVE, store; C.7 point 2). Kept blocks are gaps. """
+        e = o.entry
+        ann = o.ann
+        out = set()
+        if ann.l and not e.blist_trusted:
+            out.update(i for i in range(ann.l) if i not in o.list_cand)
+        for b in range(e.nb):
+            if b in e.checked:
+                continue
+            first = b * of.BLOCK_PIECES
+            out.update(ann.l + i for i in range(first, min(first + of.BLOCK_PIECES, ann.n)) if i not in o.cand)
+        return out
+
+    def _have(self, o) -> int:
+        if o.entry.complete:
+            return of.HAVE_ALL
+        return of.HAVE_SOME if o.entry.checked else of.HAVE_NONE
+
+    # ------------------------------------------------------------------ ANN
+    def on_ann(self, port_id, sender, to, vias, octl, kind):
+        """ kind: 'directed' (tag already checked by the hub), 'broadcast' (sender in the allow list),
+        'listener' (heard, not for us). """
+        ctx = self._ctx
+        cfg = ctx.cfg()
+        ann = octl.value
+        if octl.oid != ann.hash[:8]:
+            self._log('oid', f"ANN from {sender}: OID does not match HASH, dropped")
+            return
+        if ann.size > cfg['ui_obj_max'] or ann.orig > cfg['ui_obj_max']:
+            self._log('size', f"ANN from {sender}: object too large ({ann.size}/{ann.orig} B), dropped")
+            return
+        key = (sender, ann.hash)
+        o = self._open.get(key)
+        if o is None:
+            if sum(1 for s, _h in self._open if s == sender) >= OPEN_PER_SENDER:
+                self._log('open_max', f"ANN from {sender}: too many open objects, dropped")
+                return
+            trust = {'directed': 'signed', 'broadcast': 'bc'}.get(kind, '')
+            try:
+                entry = ctx.store.open(ann, sender, trust)
+            except (OSError, ValueError) as ex:
+                self._log('store', f"ANN from {sender}: piece store error ({type(ex).__name__}), dropped",
+                          logging.WARNING)
+                return
+            if entry is None:
+                self._log('full', f"ANN from {sender}: piece store full, refused")
+                return
+            o = RxObj(sender, to, port_id, vias, ann, entry, kind, ctx.clock())
+            if kind == 'broadcast' and cfg['ui_obj_bc_auto']:
+                o.kind = 'broadcast_wanted'
+            self._open[key] = o
+        else:
+            if kind == 'directed' and o.kind != 'directed':
+                trust_entry = ctx.store.open(ann, sender, 'signed')     # T6: passive object now signed
+                if trust_entry is None:
+                    return
+                o.entry, o.kind, o.own, o.port_id, o.vias = trust_entry, 'directed', to, port_id, tuple(vias)
+                self._check_blocks(o)
+            o.heard = ctx.clock()
+        if o.entry.complete and not o.entry.done:
+            self._complete(o)
+        if o.kind == 'directed':
+            self._send_gaps(o, 0, force=True)
+        elif o.kind == 'broadcast_wanted':
+            self._plan_nak(o, 0)
+
+    # ------------------------------------------------------------------ PIECE
+    def on_piece(self, sender, piece):
+        o = self._find_piece_obj(sender, piece.oid4)
+        if o is None:
+            return
+        ann, e = o.ann, o.entry
+        now = self._ctx.clock()
+        o.heard = now
+        if piece.index >= ann.l + ann.n:
+            self._log('index', f"piece from {sender}: index {piece.index} outside the object, dropped")
+            return
+        if piece.last:
+            o.last_flag_round, o.last_flag_at = piece.round, now
+        if piece.index < ann.l:
+            if e.blist_trusted or (e.blist is not None and not o.trusted):
+                return
+            want = min(ann.psize, ann.nb * of.BL_ENTRY - piece.index * ann.psize)
+            if len(piece.data) != want:
+                self._log('len', f"list piece from {sender}: wrong length, dropped")
+                return
+            self._add(o.list_cand, piece.index, piece.data)
+            self._check_blist(o)
+            return
+        i = piece.index - ann.l
+        b = i // of.BLOCK_PIECES
+        if b in e.checked or (b in e.kept and not o.trusted):
+            return
+        want = min(ann.psize, ann.size - i * ann.psize)
+        if len(piece.data) != want:
+            self._log('len', f"piece from {sender}: wrong length, dropped")
+            return
+        self._add(o.cand, i, piece.data)
+        self._check_block(o, b)
+
+    @staticmethod
+    def _add(cand, index, data):
+        lst = cand.setdefault(index, [])
+        if data not in lst:
+            if len(lst) >= CANDIDATES_MAX + 1:
+                return                  # already too many: the block will be dropped on its check
+            lst.append(bytes(data))
+
+    def _combos(self, cand, indexes):
+        lists = [cand[i] for i in indexes]
+        total = 1
+        for lst in lists:
+            total *= len(lst)
+        if total > COMBOS_MAX or any(len(lst) > CANDIDATES_MAX for lst in lists):
+            return None
+        return itertools.product(*lists)
+
+    def _check_blist(self, o):
+        ann = o.ann
+        if any(i not in o.list_cand for i in range(ann.l)):
+            return
+        combos = self._combos(o.list_cand, range(ann.l))
+        ok = False
+        if combos is not None:
+            for combo in combos:
+                blist = b''.join(combo)
+                if of.sha256(blist) == ann.blhash:
+                    try:
+                        ok = self._ctx.store.set_blist(o.entry, blist, o.kind != 'listener')
+                    except OSError as ex:
+                        self._drop(o, f"store error ({type(ex).__name__})")
+                        return
+                    break
+        o.list_cand.clear()
+        if not ok:
+            self._failed(o, 'BLIST')
+            return
+        self._check_blocks(o)
+
+    def _check_blocks(self, o):
+        for b in range(o.entry.nb):
+            if (o.sender, o.ann.hash) not in self._open:
+                return
+            self._check_block(o, b)
+
+    def _check_block(self, o, b):
+        ann, e = o.ann, o.entry
+        if e.blist is None or b in e.checked:
+            return
+        first = b * of.BLOCK_PIECES
+        indexes = range(first, min(first + of.BLOCK_PIECES, ann.n))
+        if any(i not in o.cand for i in indexes):
+            return
+        combos = self._combos(o.cand, indexes)
+        want = e.blist[b * of.BL_ENTRY:(b + 1) * of.BL_ENTRY]
+        data = None
+        if combos is not None:
+            for combo in combos:
+                joined = b''.join(combo)
+                if of.block_hash(joined) == want:
+                    data = joined
+                    break
+        for i in indexes:
+            o.cand.pop(i, None)
+        if data is None:
+            self._failed(o, f'block {b}')
+            return
+        try:
+            self._ctx.store.write_block(e, b, data, checked=e.blist_trusted)
+        except (OSError, ValueError, MemoryError) as ex:
+            self._drop(o, f"store error ({type(ex).__name__})")
+            return
+        if e.complete and not e.done:
+            self._complete(o)
+
+    def _failed(self, o, what):
+        """ C.8: a forged piece costs its block only; counted per sender, notice above HASH_FAIL_MAX """
+        now = self._ctx.clock()
+        base = o.sender.split('-')[0]
+        fails = [t for t in self._fails.get(base, []) if now - t < HASH_FAIL_S]
+        fails.append(now)
+        self._fails[base] = fails
+        self._log(('hash', base), f"{what} of {o.ann.hash[:4].hex()} from {o.sender} failed the check, "
+                                  f"requested again", logging.WARNING)
+        if len(fails) > HASH_FAIL_MAX:
+            self._ctx.notice('prp_ui_obj_hash', o.sender,
+                             f'{len(fails)} failed blocks of objects from {o.sender} in 10 min')
+
+    # ------------------------------------------------------------------ complete
+    def _complete(self, o):
+        ctx = self._ctx
+        e, ann = o.entry, o.ann
+        try:
+            data = ctx.store.read_object(e)
+        except OSError as ex:
+            self._drop(o, f"not readable ({type(ex).__name__})", store_too=True)
+            return
+        if of.sha256(data) != ann.hash:
+            ctx.notice('prp_ui_obj_hash', o.sender, f'object from {o.sender} does not match its HASH')
+            self._drop(o, 'HASH mismatch', store_too=True)
+            return
+        if ann.comp == of.COMP_LZHUF:
+            try:
+                out = bytes(LZHUF_Comp().decode(data, max_out=min(ann.orig, ctx.cfg()['ui_obj_max']),
+                                                max_s=MAX_S_PRP))
+            except LzhufTimeout:
+                self._drop(o, 'decompression too slow', store_too=True)
+                ctx.notice('prp_ui_obj_bomb', o.sender, f'object from {o.sender}: decompression too slow')
+                return
+            except LzhufError:
+                out = None
+            if out is None or len(out) != ann.orig:
+                ctx.notice('prp_ui_obj_bomb', o.sender, f'object from {o.sender}: decompressed size wrong')
+                self._drop(o, 'decompression failed (bomb?)', store_too=True)
+                return
+            data = out
+        elif ann.orig != ann.size:
+            self._drop(o, 'ORIG without compression', store_too=True)
+            return
+        ctx.store.mark_done(e)
+        verified = o.kind == 'directed' or e.trust == 'signed'
+        if o.kind != 'listener' or e.blist_trusted:
+            if ctx.handover(o.sender, ann, data, verified):
+                ctx.store.drop(e)
+        if o.kind == 'directed':
+            self._send_gaps(o, o.round, force=True)
+
+    def _drop(self, o, why, store_too=False):
+        self._log(('drop', o.sender), f"object {o.ann.hash[:4].hex()} from {o.sender} dropped: {why}",
+                  logging.WARNING)
+        self._open.pop((o.sender, o.ann.hash), None)
+        if store_too:
+            self._ctx.store.drop(o.entry)
+
+    # ------------------------------------------------------------------ control
+    def on_qry(self, sender, oid, rnd, directed):
+        for o in self._objs(sender, oid):
+            o.heard = self._ctx.clock()
+            if rnd not in (o.round, o.round + 1):
+                continue                # C.9: only the current round or the next one
+            o.round = rnd
+            if o.kind == 'directed' and directed:
+                self._send_gaps(o, rnd)
+            elif o.kind == 'broadcast_wanted' and not directed:
+                self._plan_nak(o, rnd)
+
+    def on_gaps_heard(self, sender, oid, gaps):
+        """ GAPS of another receiver of a broadcast (NAK suppression, C.7 point 5) """
+        for (s, h), o in self._open.items():
+            if h[:8] != oid or o.nak is None or o.nak[1] != gaps.round:
+                continue
+            if self._missing(o) <= gaps.indexes():
+                o.nak = None
+
+    def on_done(self, sender, oid, directed):
+        """ DONE/CANCEL: closes the open object only; checked blocks stay (C.9) """
+        for o in self._objs(sender, oid):
+            if o.kind == 'directed' and not directed:
+                continue                # an unsigned DONE never closes a directed transfer
+            self._open.pop((o.sender, o.ann.hash), None)
+
+    def _objs(self, sender, oid):
+        return [o for (s, h), o in list(self._open.items()) if s == sender and h[:8] == oid]
+
+    def _plan_nak(self, o, rnd):
+        if rnd in o.gaps_sent:
+            return
+        o.nak = (self._ctx.clock() + self._ctx.rng() * BC_NAK_SPREAD_S, rnd)
+
+    def _send_gaps(self, o, rnd, force=False):
+        if rnd in o.gaps_sent and not force:
+            return
+        o.gaps_sent.add(rnd)
+        missing = self._missing(o)
+        gaps = of.Gaps(rnd, self._have(o), of.ranges_of(missing) if missing else [])
+        if gaps.have == of.HAVE_ALL:
+            gaps.ranges = []
+        self._ctx.put_octl(o.port_id, o.own, o.sender if o.kind == 'directed' else of.BC_CALL,
+                           tuple(reversed(o.vias)), of.T_GAPS, o.ann.hash[:8], of.gaps_fields(gaps),
+                           signed=o.kind == 'directed', from_rx=True)
+
+    # ------------------------------------------------------------------ timers
+    def tick(self):
+        ctx = self._ctx
+        now = ctx.clock()
+        cfg = ctx.cfg()
+        for key, o in list(self._open.items()):
+            if now - o.heard >= cfg['ui_obj_idle_s']:
+                self._open.pop(key, None)       # closed; checked blocks stay in the store
+                continue
+            if o.nak is not None and now >= o.nak[0]:
+                rnd = o.nak[1]
+                o.nak = None
+                self._send_gaps(o, rnd)
+            if o.kind not in ('directed', 'broadcast_wanted') or o.entry.complete:
+                continue
+            if o.last_flag_at is not None and o.last_flag_round not in o.gaps_sent and \
+                    now - o.last_flag_at >= ctx.gap_wait(o.kind != 'directed'):
+                if o.kind == 'directed':
+                    self._send_gaps(o, o.last_flag_round)
+                else:
+                    self._plan_nak(o, o.last_flag_round)
+                continue
+            if now - o.heard >= cfg['ui_obj_gap_beacon_s'] and o.beacons < BEACONS_MAX:
+                o.beacons += 1
+                o.heard = now
+                self._send_gaps(o, o.round, force=True)

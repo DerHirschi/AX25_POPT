@@ -19,6 +19,10 @@ Admission (SECURITY>PRP-23): off from the factory (prp_cfg 'ui_enabled'), and a 
 a service is registered for it and a key exists for the pair; anything else is dropped without an answer and
 without being stored. Every error drops the frame (fail closed, B-0318), logged throttled.
 Commands of services are absolute ("pin 17 = 1 for 600 s"), so even a double execution would do no harm.
+
+Objects (spec appendix C, OPT 41/42, prp_cfg 'ui_obj_enabled', separate from 'ui_enabled'): the hub takes the
+frames, checks tags of directed OCTL frames (same pair keys and counters) and hands them to ObjReceiver /
+ObjSender (obj_recv.py, obj_send.py); pieces go into the lowest class of the burst planner.
 """
 import logging
 import random
@@ -29,8 +33,12 @@ from collections import OrderedDict, deque
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from prp.prp_ui import frame as dgram
+from prp.prp_ui import obj_frame as of
 from prp.prp_ui.burst import BurstPlanner
-from prp.prp_ui.ui_sig import norm_call
+from prp.prp_ui.obj_cfg import obj_cfg as _obj_cfg_of, BC_GAP_WAIT_S, GAP_WAIT_MIN_S
+from prp.prp_ui.obj_recv import ObjReceiver
+from prp.prp_ui.obj_send import ObjSender
+from prp.prp_ui.ui_sig import norm_call, base_call
 
 RX_QUEUE_MAX   = 64
 DUP_CACHE      = 16             # answered requests kept per peer (repeat -> same answer)
@@ -77,12 +85,64 @@ class _Pending:
                  'due', 'tries', 'wait')
 
 
+class _ObjCtx:
+    """ what the object engines may use of the hub (all calls in the hub thread, under the hub lock) """
+
+    def __init__(self, hub):
+        self._hub = hub
+        self.store = hub._obj_store
+
+    def clock(self):
+        return self._hub._clock()
+
+    def rng(self):
+        return self._hub._rng()
+
+    def cfg(self) -> dict:
+        return self._hub._obj_cfg_now()
+
+    def has_key(self, own, peer) -> bool:
+        return self._hub._has_key(own, peer)
+
+    def put_octl(self, port_id, own, to, vias, typ, oid, fields, signed, from_rx=False):
+        self._hub._put_octl(port_id, own, to, vias, typ, oid, fields, signed, from_rx)
+
+    def put_piece(self, port_id, own, to, vias, info):
+        planner = self._hub._planner(port_id)
+        out = _Out(own, to, vias, info=info)
+        return (planner, out) if planner.put(out, low=True) else None
+
+    def low_waiting(self, port_id) -> int:
+        return self._hub._planner(port_id).low_waiting
+
+    @staticmethod
+    def left(token) -> bool:
+        return token[0].left(token[1])
+
+    def gap_wait(self, broadcast, digis=0) -> float:
+        if broadcast:
+            return BC_GAP_WAIT_S
+        return max(GAP_WAIT_MIN_S, 2 * (RETRY_BASE_S + RETRY_DIGI_S * digis + 2 * airtime_s(256, digis)))
+
+    def ann_wait(self, t) -> float:
+        return self.gap_wait(t.broadcast, len(t.vias))
+
+    def handover(self, sender, ann, data, verified) -> bool:
+        return self._hub._obj_handover(sender, ann, data, verified)
+
+    def notice(self, code, sender, text):
+        self._hub._obj_notice(code, sender, text)
+
+
 class PRPDatagramHub:
     def __init__(self, store, send_ui, quiet_for, enabled=lambda: False, cfg=lambda: {}, clock=time.monotonic,
-                 rng=random.random, baud=lambda port_id: BAUD_DEFAULT, own_calls=lambda: ()):
+                 rng=random.random, baud=lambda port_id: BAUD_DEFAULT, own_calls=lambda: (),
+                 obj_cfg=lambda: {}, obj_store=None, handover=None, notice=None):
         """ store: ui_sig.UISigStore; send_ui(port_id, own, peer, vias, info) puts one UI frame out (PID F0);
         quiet_for(port_id) -> s; enabled() -> prp_cfg 'ui_enabled'; cfg() -> burst settings;
-        own_calls() -> calls of this station (frames from them are echoes, dropped) """
+        own_calls() -> calls of this station (frames from them are echoes, dropped).
+        Objects: obj_cfg() -> prp_cfg (the ui_obj_* keys); obj_store: obj_store.ObjStore (None: objects off);
+        handover(sender_base, name, data, verified, mtime) -> bool (DEV-FileTransfer); notice(code, call, text) """
         self._store = store
         self._send_ui = send_ui
         self._quiet_for = quiet_for
@@ -102,6 +162,13 @@ class PRPDatagramHub:
         self._req_ids = {}                      # peer -> next request id
         self._thread = None
         self._stop = threading.Event()
+        self._obj_cfg_src = obj_cfg
+        self._obj_store = obj_store
+        self._handover = handover
+        self._notice = notice
+        ctx = _ObjCtx(self)
+        self._obj_rx = ObjReceiver(ctx)
+        self._obj_tx = ObjSender(ctx)
 
     # ------------------------------------------------------------------ services
     def register_service(self, service_id: int, name: str, handler):
@@ -119,20 +186,34 @@ class PRPDatagramHub:
 
     def _is_on(self) -> bool:
         try:
-            return bool(self._enabled())
+            return self._enabled() is True
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('prp_ui_enabled', type(ex).__name__),
                           f"PRP-UI: setting not readable ({type(ex).__name__}), off")
             return False
 
+    def _obj_cfg_now(self) -> dict:
+        try:
+            return _obj_cfg_of(self._obj_cfg_src())
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_obj_cfg', type(ex).__name__),
+                          f"PRP-UI objects: settings not readable ({type(ex).__name__}), off")
+            return _obj_cfg_of({})
+
+    def _obj_on(self) -> bool:
+        return self._obj_store is not None and self._obj_cfg_now()['ui_obj_enabled']
+
     # ------------------------------------------------------------------ receive (port thread)
     def rx(self, port_id, conf: dict) -> bool:
         """ port thread: True when the frame was taken (queued). Nothing expensive here. """
         try:
-            if not self._is_on() or str(conf.get('pid_hex', '')).lower() != '0xf0':
+            if str(conf.get('pid_hex', '')).lower() != '0xf0':
                 return False
             info = conf.get('payload', b'')
-            if not dgram.is_ui_dgram(info):
+            if dgram.is_ui_dgram(info):
+                if not self._is_on():
+                    return False
+            elif not of.is_obj_frame(info) or not self._obj_on():
                 return False
             vias = conf.get('via_calls_str_c_bit') or []
             if vias and not vias[-1][1]:
@@ -161,7 +242,8 @@ class PRPDatagramHub:
             planner = BurstPlanner(lambda _port=port_id: self._quiet_for(_port), send, cfg=self._safe_cfg(),
                                    clock=self._clock, name=f'port {port_id}',
                                    airtime=lambda out, _port=port_id: airtime_s(out.est_len, len(out.vias),
-                                                                                self._baud(_port)))
+                                                                                self._baud(_port)),
+                                   low_cfg={'mode': self._obj_cfg_now()['ui_obj_mode']})
             self._planners[port_id] = planner
         return planner
 
@@ -242,7 +324,7 @@ class PRPDatagramHub:
         for p in list(self._pending.values()):
             planner = self._planner(p.port_id)
             if p.due is None:
-                if not self._queued(planner, p.out):
+                if planner.left(p.out):
                     p.due = now + p.wait * (1.0 + 0.25 * self._rng())
                 continue
             if now < p.due:
@@ -257,15 +339,10 @@ class PRPDatagramHub:
             p.due = None
             planner.put(p.out, prio=False)
 
-    @staticmethod
-    def _queued(planner, out) -> bool:
-        with planner._lock:
-            return out in planner._queue or out in planner._prio
-
     # ------------------------------------------------------------------ hub thread
     def process(self):
         """ one round: received frames, timers, bursts """
-        if not self._is_on():
+        if not self._is_on() and not self._obj_on():
             with self._lock:
                 self._rx.clear()
             return
@@ -282,9 +359,17 @@ class PRPDatagramHub:
         with self._lock:
             now = self._clock()
             self._timers(now)
+            if self._obj_on():
+                for engine in (self._obj_rx, self._obj_tx):
+                    try:
+                        engine.tick()
+                    except Exception as ex:
+                        log_throttled(logger, logging.WARNING, ('prp_ui_obj_tick', type(ex).__name__),
+                                      f"PRP-UI objects: timer error ({type(ex).__name__}: {ex})")
             cfg = self._safe_cfg()
+            low = {'mode': self._obj_cfg_now()['ui_obj_mode']}
             for planner in list(self._planners.values()):
-                planner.set_cfg(cfg)
+                planner.set_cfg(cfg, low)
                 planner.tick()
 
     def _is_own(self, call) -> bool:
@@ -298,6 +383,12 @@ class PRPDatagramHub:
     def _handle(self, port_id, peer, own, vias, info, ip):
         if self._is_own(peer):
             return                              # echo of an own frame (digi, second port): never ours to answer
+        if of.is_obj_frame(info):
+            if self._obj_on():
+                self._handle_obj(port_id, peer, own, vias, info, ip)
+            return
+        if not self._is_on():
+            return
         if not self._store.has_key(own, peer):
             return                              # unknown pair: nothing, no answer
         dg = dgram.decode(info)
@@ -391,6 +482,122 @@ class PRPDatagramHub:
         with self._lock:
             if self._pending.get(peer) is p:
                 self._finish(p, True, dg.data)
+
+    # ------------------------------------------------------------------ objects (appendix C)
+    def _has_key(self, own, peer) -> bool:
+        try:
+            return bool(self._store.has_key(own, peer))
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_key', type(ex).__name__),
+                          f"PRP-UI: key store not readable ({type(ex).__name__})")
+            return False
+
+    def send_object(self, own, peer, port_id, data, name='', kind=of.KIND_FILE, mtime=0, vias=(),
+                    on_done=None) -> bool:
+        """ start sending an object (peer = a call: directed, signed; 'PRPDAT': broadcast).
+        on_done(ok, result) later from the hub thread. False at once when objects are off or not allowed now. """
+        if not self._obj_on():
+            return False
+        own, peer = norm_call(own), norm_call(peer)
+        with self._lock:
+            return self._obj_tx.send(own, peer, port_id, bytes(data or b''), name, kind, mtime,
+                                     tuple(norm_call(c) for c in vias), on_done)
+
+    def obj_snapshot(self) -> dict:
+        """ plain values for the display (GUI thread): store entries and running sends """
+        with self._lock:
+            store = self._obj_store.snapshot() if self._obj_store is not None else []
+            return {'store': store, 'sending': self._obj_tx.snapshot()}
+
+    def _put_octl(self, port_id, own, to, vias, typ, oid, fields, signed, from_rx):
+        def build():
+            if signed:      # C.3.1: counter on release; an error raises, the planner drops the frame (logged)
+                counter, tag = self._store.sign_obj(own, to, of.OPT_OCTL, typ, oid, fields)
+                return of.encode_octl(of.Octl(typ, oid, counter, fields, tag, from_rx), True)
+            return of.encode_octl(of.Octl(typ, oid, 0, fields, b'', from_rx), False)
+        out = _Out(own, to, tuple(vias), build=build, est_len=7 + 14 + len(fields) + (6 if signed else 0))
+        if not self._planner(port_id).put(out):
+            log_throttled(logger, logging.WARNING, ('prp_ui_queue_full', port_id),
+                          f"PRP-UI: port {port_id}: send queue full, {of.TYPE_NAMES.get(typ)} dropped")
+
+    def _obj_notice(self, code, sender, text):
+        try:
+            if self._notice is not None:
+                self._notice(code, sender, text)
+            else:
+                from core.security import get_security
+                get_security().notice('prp', code, severity='warn', ref=f'call:{base_call(sender)}', text=text)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_obj_notice', type(ex).__name__),
+                          f"PRP-UI objects: security notice not stored ({type(ex).__name__})")
+
+    def _obj_handover(self, sender, ann, data, verified) -> bool:
+        """ True: handed over (the store forgets it); False: stays in the store (C.10) """
+        if ann.kind != of.KIND_FILE:
+            log_throttled(logger, logging.INFO, ('prp_ui_obj_kind', ann.kind),
+                          f"PRP-UI objects: object kind {ann.kind} from {sender} has no receiver yet, dropped")
+            return True
+        if self._handover is None:
+            log_throttled(logger, logging.WARNING, 'prp_ui_obj_no_handover',
+                          "PRP-UI objects: file hand-over not available, object kept in the piece store")
+            return False
+        try:
+            return self._handover(base_call(sender), ann.name, data, bool(verified), ann.mtime) is True
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_obj_handover', type(ex).__name__),
+                          f"PRP-UI objects: hand-over of {ann.name!r} from {sender} failed "
+                          f"({type(ex).__name__}), kept in the piece store")
+            return False
+
+    def _handle_obj(self, port_id, frm, to, vias, info, ip):
+        opt = of.frame_opt(info)
+        if to.startswith(of.BC_CALL + '-'):
+            return                              # other SSIDs of PRPDAT: not ours (C.3)
+        broadcast = to == of.BC_CALL
+        cfg = self._obj_cfg_now()
+        with self._lock:
+            if opt == of.OPT_PIECE:
+                self._obj_rx.on_piece(frm, of.decode_piece(info))
+                return
+            if broadcast:
+                o = of.decode_octl(info, signed=False)
+                if o.typ == of.T_GAPS:
+                    self._obj_tx.on_gaps(frm, o.oid, o.value, directed=False)
+                    self._obj_rx.on_gaps_heard(frm, o.oid, o.value)
+                    return
+                if base_call(frm) not in cfg['ui_obj_bc_from']:
+                    return                      # broadcasts only from the allow list (C.9)
+                if o.typ == of.T_ANN:
+                    self._obj_rx.on_ann(port_id, frm, to, vias, o, 'broadcast')
+                elif o.typ == of.T_QRY:
+                    self._obj_rx.on_qry(frm, o.oid, o.value, directed=False)
+                else:
+                    self._obj_rx.on_done(frm, o.oid, directed=False)
+                return
+        if self._has_key(to, frm):
+            o = of.decode_octl(info, signed=True)
+            if not self._store.verify_obj(frm, to, of.OPT_OCTL, o.typ, o.oid, o.counter, o.fields, o.tag,
+                                          ip=ip or None):
+                return                          # never read as a broadcast (C.3, KANN 7)
+            with self._lock:
+                if o.typ == of.T_ANN:
+                    self._obj_rx.on_ann(port_id, frm, to, vias, o, 'directed')
+                elif o.typ == of.T_QRY:
+                    self._obj_rx.on_qry(frm, o.oid, o.value, directed=True)
+                elif o.typ == of.T_GAPS:
+                    self._obj_tx.on_gaps(frm, o.oid, o.value, directed=True)
+                else:
+                    self._obj_rx.on_done(frm, o.oid, directed=True)
+                    self._obj_tx.on_stop(frm, o.oid)
+            return
+        if not cfg['ui_obj_passive'] or self._is_own(to):
+            return                              # for an own call without a key, or no passive collection
+        o = of.decode_octl(info, signed=True)   # others' directed transfer: structure only, tag not ours
+        with self._lock:
+            if o.typ == of.T_ANN:
+                self._obj_rx.on_ann(port_id, frm, to, vias, o, 'listener')
+            elif o.typ in (of.T_DONE, of.T_CANCEL):
+                self._obj_rx.on_done(frm, o.oid, directed=False)
 
     # ------------------------------------------------------------------ thread
     def start(self):

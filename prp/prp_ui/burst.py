@@ -10,6 +10,9 @@ always hold (SECURITY>PRP-23: confirmed as cap above the settings, no switch).
 
 Fail closed: quiet_for() raising counts as "not quiet"; send() raising drops that frame (logged), the queue
 goes on. Priority frames (answers, acknowledgements) go first, never past the limits.
+A third, lowest class (put(low=True): pieces of objects, spec appendix C) goes out only while nothing else waits,
+with its own limits (low_cfg, mode 'passive' by default, the hard limits hold too); the frames per minute of
+the port are shared by all classes. left(item): the item was handed to send() (or dropped there).
 """
 import logging
 import threading
@@ -54,7 +57,8 @@ def limits(cfg: dict = None) -> dict:
 
 
 class BurstPlanner:
-    def __init__(self, quiet_for, send, cfg: dict = None, clock=time.monotonic, name='', airtime=None):
+    def __init__(self, quiet_for, send, cfg: dict = None, clock=time.monotonic, name='', airtime=None,
+                 low_cfg: dict = None):
         """ quiet_for() -> s since a foreign frame (port.quiet_for), send(item) puts one UI frame out,
         airtime(item) -> s on air (the gap to the next burst counts from the estimated end of this one) """
         self._quiet_for = quiet_for
@@ -65,26 +69,41 @@ class BurstPlanner:
         self._lock = threading.Lock()
         self._queue = deque()
         self._prio = deque()
+        self._low = deque()
         self._sent_at = deque()             # send times inside RATE_WINDOW_S
         self._last_burst = None             # estimated end of our last burst
         self.limits = limits(cfg)
+        self.low_limits = limits(low_cfg if isinstance(low_cfg, dict) else {'mode': 'passive'})
 
-    def set_cfg(self, cfg: dict):
+    def set_cfg(self, cfg: dict, low_cfg: dict = None):
         with self._lock:
             self.limits = limits(cfg)
+            if low_cfg is not None:
+                self.low_limits = limits(low_cfg)
 
-    def put(self, item, prio=False) -> bool:
-        """ queue one frame; False when the queue is full (the caller decides, nothing is dropped silently) """
+    def put(self, item, prio=False, low=False) -> bool:
+        """ queue one frame; False when the queue is full (the caller decides, nothing is dropped silently).
+        Objects (low) may fill at most QUEUE_MAX - 32: datagrams always find room. """
         with self._lock:
-            if len(self._queue) + len(self._prio) >= QUEUE_MAX:
+            total = len(self._queue) + len(self._prio) + len(self._low)
+            if total >= QUEUE_MAX or low and total >= QUEUE_MAX - 32:
                 return False
-            (self._prio if prio else self._queue).append(item)
+            (self._low if low else self._prio if prio else self._queue).append(item)
             return True
+
+    def left(self, item) -> bool:
+        with self._lock:
+            return item not in self._queue and item not in self._prio and item not in self._low
+
+    @property
+    def low_waiting(self) -> int:
+        with self._lock:
+            return len(self._low)
 
     @property
     def waiting(self) -> int:
         with self._lock:
-            return len(self._queue) + len(self._prio)
+            return len(self._queue) + len(self._prio) + len(self._low)
 
     def _quiet(self) -> float:
         try:
@@ -94,10 +113,10 @@ class BurstPlanner:
                           f"PRP-UI {self._name}: channel state not readable ({type(ex).__name__}), not sending")
             return 0.0
 
-    def _room(self, now) -> int:
+    def _room(self, now, per_min) -> int:
         while self._sent_at and now - self._sent_at[0] >= RATE_WINDOW_S:
             self._sent_at.popleft()
-        return self.limits['per_min'] - len(self._sent_at)
+        return per_min - len(self._sent_at)
 
     def _burst_air(self, items) -> float:
         if self._airtime is None:
@@ -116,18 +135,19 @@ class BurstPlanner:
     def tick(self) -> int:
         """ send one burst if allowed now -> number of frames sent """
         with self._lock:
-            if not self._queue and not self._prio:
+            if not self._queue and not self._prio and not self._low:
                 return 0
             now = self._clock()
-            lim = self.limits
+            only_low = not self._queue and not self._prio
+            lim = self.low_limits if only_low else self.limits
             if self._last_burst is not None and now - self._last_burst < lim['quiet_s']:
                 return 0
             if self._quiet() < lim['quiet_s']:
                 return 0
-            count = min(lim['burst'], self._room(now))
+            count = min(lim['burst'], self._room(now, lim['per_min']))
             items = []
-            while count > 0 and (self._prio or self._queue):
-                items.append((self._prio or self._queue).popleft())
+            while count > 0 and (self._prio or self._queue or only_low and self._low):
+                items.append((self._prio or self._queue or self._low).popleft())
                 count -= 1
             if not items:
                 return 0
