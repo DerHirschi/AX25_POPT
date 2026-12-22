@@ -158,8 +158,8 @@ class UpgradeArchiveTest(unittest.TestCase):
         self.assertTrue(first and done and first[0] < done[0], out)
 
     def test_note_in_every_language(self):
-        texts = [get_strTab('log_upgrade_archived', lang) for lang in range(11)]
-        self.assertTrue(all(t and t != 'log_upgrade_archived' and t.count('{}') == 2 for t in texts), texts)
+        texts = [get_strTab('cfg_log_upgrade_archived', lang) for lang in range(11)]
+        self.assertTrue(all(t and t != 'cfg_log_upgrade_archived' and t.count('{}') == 2 for t in texts), texts)
         self.assertGreater(len(set(texts)), 8)
 
 

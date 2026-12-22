@@ -396,7 +396,7 @@ _DE_EN_GENERAL = {
                           'Log files older than the set days are deleted at start. Size and number apply per main '
                           'log (one per program start) and take effect at once.'),
     'cfg_gen_dump': ('Stations-Dump', 'Station dump'),
-    'log_upgrade_archived': ('Erster Start nach dem Update: {} alte Logdateien (Logbuch, BBS, Admin …) vor dem Löschen '
+    'cfg_log_upgrade_archived': ('Erster Start nach dem Update: {} alte Logdateien (Logbuch, BBS, Admin …) vor dem Löschen '
                              'gesichert in data/logs/{}',
                              'First start after the update: {} old log files (log book, BBS, admin …) saved before '
                              'pruning in data/logs/{}'),
@@ -624,7 +624,7 @@ _TR_GENERAL = {
                           'кількість стосуються основного журналу (один на запуск) і діють одразу.',
                           'Los archivos de registro más antiguos que los días fijados se borran al iniciar. Tamaño y '
                           'número valen por registro principal (uno por arranque) y se aplican al momento.'),
-    'log_upgrade_archived': ('Eerste start na de update: {} oude logbestanden (logboek, BBS, admin …) vóór het '
+    'cfg_log_upgrade_archived': ('Eerste start na de update: {} oude logbestanden (logboek, BBS, admin …) vóór het '
                              'opruimen bewaard in data/logs/{}',
                              'Premier démarrage après la mise à jour : {} anciens journaux (carnet, BBS, admin …) '
                              'sauvegardés avant le nettoyage dans data/logs/{}',

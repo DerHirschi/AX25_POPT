@@ -291,7 +291,7 @@ def upgrade_archive_note(lang: int = 0) -> str:
     if not UPGRADE_ARCHIVE:
         return ''
     from fnc.str_fnc import get_strTab
-    return get_strTab('log_upgrade_archived', lang).format(*UPGRADE_ARCHIVE)
+    return get_strTab('cfg_log_upgrade_archived', lang).format(*UPGRADE_ARCHIVE)
 
 
 def _archive_name(path: str, version: str) -> str:
