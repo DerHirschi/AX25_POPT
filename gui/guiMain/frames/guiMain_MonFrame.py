@@ -8,7 +8,7 @@ from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
 from gui.guiMain.mon_color_model import CATEGORIES, tag_name
-from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
+from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options, aprs_symbol_key
 from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
 from fnc.str_fnc import get_strTab
 from gui.guiMain.frames import text_font
@@ -23,6 +23,26 @@ def _mon_conf_of(frame) -> dict:
                          prp_dec=frame._mon_prp_dec_var.get(),
                          hex_out=frame._mon_dec_hex_var.get(),
                          decoding=frame._setting_mon_encoding.get())
+
+
+def insert_aprs_symbols(mon, mon_batch, starts, end_idx):
+    """ GUI-103 point 6: the APRS symbol in front of an APRS frame, same images as MH and map (DEV-APRS
+    b992367b). Inserted from the last frame backwards: an image takes one index and would shift the next.
+    Cut with its line by the line limit. Switch: Monitor tab 'Symbols' (default on, needs APRS decoding). """
+    sym_var = getattr(mon, '_mon_aprs_sym_var', None)
+    if sym_var is None or not sym_var.get() or not mon._mon_dec_aprs_var.get():
+        return
+    icons = getattr(mon._gui_root, 'guiIcon', None)
+    try:
+        tab = icons.get_aprs_icon_tab_16() if icons is not None else None
+    except Exception:      # noqa: BLE001 - no icons: no symbols, the text stays
+        tab = None
+    if not tab:
+        return
+    for frame, start in reversed(list(zip(mon_batch, starts))):
+        img = tab.get(aprs_symbol_key(frame))
+        if img is not None:
+            mon.mon_txt.image_create(f"{end_idx} + {start}c", image=img, padx=1)
 
 
 class MonitorFrame(ttk.Frame):
@@ -42,6 +62,7 @@ class MonitorFrame(ttk.Frame):
         self._mon_scroll_var        = gui_root_cl.mon_scroll_var
         self._mon_dec_dist_var      = gui_root_cl.mon_dec_dist_var
         self._mon_dec_aprs_var      = gui_root_cl.mon_dec_aprs_var
+        self._mon_aprs_sym_var      = getattr(gui_root_cl, 'mon_aprs_sym_var', None)
         self._mon_dec_nr_var        = gui_root_cl.mon_dec_nr_var
         self._mon_dec_hex_var       = gui_root_cl.mon_dec_hex_var
         self._mon_prp_dec_var       = gui_root_cl.mon_prp_dec_var
@@ -187,7 +208,8 @@ class MonitorFrame(ttk.Frame):
         colors = colors if colors is not None and colors.active else None
         end_idx = self.mon_txt.index('end-1c')  # Cache Index
         # PRIO 65 D4: text and tags Tk-free (gui/guiMain/mon_format.py), shared with the station monitor
-        full_text, spans = format_batch(mon_batch, _mon_conf_of(self), colors)
+        starts = []
+        full_text, spans = format_batch(mon_batch, _mon_conf_of(self), colors, starts)
         tags_to_add = [(tag, f"{end_idx} + {start}c", f"{end_idx} + {end}c") for tag, start, end in spans]
 
         # Batch-Insert
@@ -197,6 +219,7 @@ class MonitorFrame(ttk.Frame):
         for tag, start, end in tags_to_add:
             if tag in mon_txt_tags:
                 self.mon_txt.tag_add(tag, start, end)
+        insert_aprs_symbols(self, mon_batch, starts, end_idx)
 
         # Periodisches Cleanup (statt pro Task)
         # keep_lines: a resumed monitor pause keeps all its lines (user 22.12., GUI-103: never dropped)

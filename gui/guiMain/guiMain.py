@@ -193,6 +193,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_scroll_var         = tk.BooleanVar(self.main_win)
         self.mon_pid_var            = tk.StringVar(self.main_win)
         self.mon_dec_aprs_var       = tk.BooleanVar(self.main_win)
+        self.mon_aprs_sym_var       = tk.BooleanVar(self.main_win, value=True)    # GUI-103: APRS symbols
         self.mon_dec_dist_var       = tk.BooleanVar(self.main_win)
         self.mon_dec_nr_var         = tk.BooleanVar(self.main_win)
         self.mon_dec_hex_var        = tk.BooleanVar(self.main_win)
@@ -438,6 +439,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         guiCfg['gui_cfg_mon_encoding']      = str(self.setting_mon_encoding.get())
         guiCfg['gui_cfg_mon_scroll']        = bool(self.mon_scroll_var.get())
         guiCfg['gui_cfg_mon_dec_aprs']      = bool(self.mon_dec_aprs_var.get())
+        guiCfg['gui_cfg_mon_aprs_sym']      = bool(self.mon_aprs_sym_var.get())
         guiCfg['gui_cfg_mon_dec_nr']        = bool(self.mon_dec_nr_var.get())
         guiCfg['gui_cfg_mon_dec_hex']       = bool(self.mon_dec_hex_var.get())
         guiCfg['gui_cfg_mon_prp_dec']       = str(self.mon_prp_dec_var.get())
@@ -523,6 +525,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.mon_dec_nr_var.set(guiCfg.get('gui_cfg_mon_dec_nr', True))
         self.mon_dec_dist_var.set(guiCfg.get('gui_cfg_mon_dec_distance', True))
         self.mon_dec_aprs_var.set(guiCfg.get('gui_cfg_mon_dec_aprs', True))
+        self.mon_aprs_sym_var.set(guiCfg.get('gui_cfg_mon_aprs_sym', True) is not False)
         # G4: monitor port on/off and filter (stored since G4; before: all ports on after a restart)
         for port_id in normalize_ports_off(guiCfg.get('gui_cfg_mon_ports_off', []), self.mon_port_on_vars):
             self.mon_port_on_vars[port_id].set(False)

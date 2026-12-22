@@ -174,12 +174,13 @@ class TestOptionalSaved(unittest.TestCase):
     def test_main_window_saves_and_global_tab_switches(self):
         import inspect
         from gui.guiMain import guiMain
-        from gui.guiMain.frames import side_global
+        from gui.guiMain.frames import guiMain_TabbedSideFrame as side_frame
         src = inspect.getsource(guiMain)
         self.assertIn('guiCfg[DETAILS_ENABLED_KEY] = bool(self.setting_ax25_details.get())', src)
-        side = inspect.getsource(side_global)          # Global tab, menu 'Bars' (side frame R41)
-        self.assertIn('variable=self._root.setting_ax25_details', side)
-        self.assertIn('command=self._root.apply_ax25_details', side)
+        # submenu 'Bars' in the right-click menu of the side tab row (GUI-103, was in the Global tab)
+        side = inspect.getsource(side_frame.SideTabbedFrame._add_bars_menu)
+        self.assertIn('variable=root.setting_ax25_details', side)
+        self.assertIn('command=root.apply_ax25_details', side)
 
 
 

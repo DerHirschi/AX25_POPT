@@ -501,6 +501,11 @@ class SideTabbedFrame:
         ttk.Checkbutton(mon_filter_f,
                         variable=self._root_class.mon_dec_aprs_var,
                         text='APRS').place(x=x, y=y)
+        # GUI-103: APRS symbols in front of APRS frames (same images as MH / map), default on
+        sym = ttk.Checkbutton(mon_filter_f, variable=self._root_class.mon_aprs_sym_var,
+                              text=self._getTabStr('mon_aprs_sym'))
+        sym.place(x=75, y=y)
+        Tooltip(sym, self._getTabStr('mon_aprs_sym_tip'))
         # Monitor NetRom Decoding Output
         x = 5
         y = 55
