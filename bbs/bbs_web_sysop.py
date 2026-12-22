@@ -44,12 +44,12 @@ FIELDS = {
                  'errors'),
     'partner': ('call', 'port_id', 'state', 'progress', 'q_pn', 'q_bl', 'last_ts', 'last_ok', 'next_ts',
                 'errors', 'reason'),
-    'queue': ('fwd_id', 'bid', 'partner', 'typ', 'from_call', 'to_call', 'to_bbs', 'subject', 'size', 'flag',
-              'pending', 'tx_ts'),
-    'hold': ('bid', 'typ', 'frm', 'to', 'subject', 'size', 'reason', 'reason_arg', 'rx_ts'),
+    'queue': ('fwd_id', 'bid', 'partner', 'typ', 'from_call', 'to_call', 'to_bbs', 'subject', 'subject_hidden',
+              'size', 'flag', 'pending', 'tx_ts'),
+    'hold': ('bid', 'typ', 'frm', 'to', 'subject', 'subject_hidden', 'size', 'reason', 'reason_arg', 'rx_ts'),
     'hold_log': ('ts', 'bid', 'action', 'reason', 'by', 'via'),
-    'mail': ('mid', 'bid', 'typ', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'rx_ts',
-             'new'),
+    'mail': ('mid', 'bid', 'typ', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'subject_hidden', 'size',
+             'rx_ts', 'new'),
     'bulletin': ('mid', 'bid', 'from_call', 'from_bbs', 'to_call', 'to_bbs', 'subject', 'size', 'rx_ts', 'body'),
 }
 
@@ -81,6 +81,10 @@ def _subject(typ, value):
     """ SECURITY (stage A, review b17756922): the subject of a private mail is private like its text - only a
         bulletin shows it; a PN (and any other type, e.g. NTS 'T') gives None """
     return _line(value) if display_addr(typ).upper() == TYP_BL else None
+
+
+def _hidden(typ) -> bool:
+    return display_addr(typ).upper() != TYP_BL
 
 
 def _call(value) -> str:
@@ -240,8 +244,8 @@ class BbsSysopRead:
                 continue
             item = dict(fwd_id=_line(fwd_id, 24), bid=_line(bid, 16), partner=_call(fwd_call),
                         typ=_line(typ, 2), from_call=_call(from_call), to_call=_call(to_call),
-                        to_bbs=_addr(to_bbs_call), subject=_subject(typ, subject), size=_num(size),
-                        flag=_line(flag, 3),
+                        to_bbs=_addr(to_bbs_call), subject=_subject(typ, subject), subject_hidden=_hidden(typ),
+                        size=_num(size), flag=_line(flag, 3),
                         pending=flag in PENDING_FLAGS, tx_ts=_ts(tx_time))
             items.append(_with_fp(_pick('queue', item)))
         return {'items': items, 'total': total}
@@ -256,6 +260,7 @@ class BbsSysopRead:
         for entry in hold.list(LIST_MAX):
             row = dict(bid=_line(entry.get('bid'), 16), typ=_line(entry.get('typ'), 2), frm=_addr(entry.get('frm')),
                        to=_addr(entry.get('to')), subject=_subject(entry.get('typ'), entry.get('subject')),
+                       subject_hidden=_hidden(entry.get('typ')),
                        size=_num(entry.get('size')),
                        reason=_line(entry.get('reason'), 40), reason_arg=_line(entry.get('reason_arg'), 40),
                        rx_ts=_ts(entry.get('rx_ts')))
@@ -291,6 +296,7 @@ class BbsSysopRead:
             row = dict(mid=mid, bid=_line(src.get('bid'), 16), typ=typ, from_call=_call(src.get('from_call')),
                        from_bbs=_addr(src.get('from_bbs')), to_call=_call(src.get('to_call')),
                        to_bbs=_addr(src.get('to_bbs')), subject=_subject(typ, src.get('subject')),
+                       subject_hidden=_hidden(typ),
                        size=_num(src.get('size')), rx_ts=_ts(src.get('rx_time')), new=bool(src.get('new')))
             items.append(_with_fp(_pick('mail', row)))
         nxt = items[-1]['mid'] if len(rows) >= PAGE_MAX and items else None

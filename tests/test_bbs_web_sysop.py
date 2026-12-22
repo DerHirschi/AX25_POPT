@@ -132,6 +132,7 @@ class Queue(unittest.TestCase):
         self.assertNotIn("'Test'", repr(items))
         hold = self.f.hold()['items'][0]                           # a held PN
         self.assertIsNone(hold['subject'])
+        self.assertTrue(hold['subject_hidden'] and items[1]['subject_hidden'] and not items[0]['subject_hidden'])
         self.assertNotIn('Spam', repr(hold))
 
     def test_subject_decoded_and_cleaned(self):
@@ -150,6 +151,7 @@ class Mail(unittest.TestCase):
         item = out['items'][0]
         self.assertNotIn('body', item)
         self.assertIsNone(item['subject'])
+        self.assertTrue(item['subject_hidden'])
         self.assertNotIn('secret pn text', repr(out))
         self.assertNotIn('Privat', repr(out))
         # no subject search in PNs (the hits would tell the subject)
@@ -158,6 +160,7 @@ class Mail(unittest.TestCase):
     def test_bulletin_list_keeps_subject_and_search(self):
         item = self.f.mail('B', subject='Gr')['items'][0]
         self.assertEqual(item['subject'], 'Grüße')
+        self.assertFalse(item['subject_hidden'])
         self.assertEqual(self.db.calls[-1][3], 'Gr')
 
     def test_bad_typ_and_before(self):
