@@ -102,6 +102,10 @@ Neu:
   Stations-Debug (station_debug.log) je Station und Port zusammen: Zustände, T1-Abläufe, REJ/SREJ,
   Wiederholungen, Puffer-Spitzen, Bytes; als Text oder JSON, wahlweise für ein Rufzeichen und einen
   Zeitraum. Es liest nur die Dateien, startet PoPT nicht und geht nicht ins Netz.
+- Auswertung für Live-Tests: Der Dump enthält jetzt auch Speicher (RSS, Spitze), Threads und offene Dateien
+  des Prozesses. tools/station_eval.py zeigt daraus den Verlauf und mit --main eine Übersicht des Hauptlogs:
+  Warnungen und Fehler je Stunde, die häufigsten Meldungen (Adressen, Rufzeichen und Zahlen ersetzt) und die
+  Überlast-Stellen des Core-Taskers je Aufgabe.
 - Einstellungen > Benachrichtigungen ohne Scrollbalken: Die Seite hat jetzt drei Unterreiter, „Ereignisse“
   (die Tabelle), „Ziele“ (Telegram und PR-Mail nebeneinander, darunter Testnachricht und Zustand) und
   „Monatsbericht“. Der Hauptschalter und „Gleiche Meldungen zusammenfassen“ stehen oben in einer Zeile. Die
