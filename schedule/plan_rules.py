@@ -57,7 +57,12 @@ class CalendarRule:
     def next_kind(self) -> str:
         return KIND_DUE if self.next_due() is not None else KIND_IMPOSSIBLE
 
+    def check_clock(self) -> bool:
+        """ owner thread (planner tick): a clock jump back recalculates the plan (hunt R42) """
+        return self._sched.check_clock_back()
+
     def poll(self, now=None):
+        self._sched.check_clock_back()              # hunt R42: a clock jump back must not silence the plan
         if self.next_due() is None or self._clock() < self._sched._next_run:
             return None
         return bool(self._sched.is_schedule())

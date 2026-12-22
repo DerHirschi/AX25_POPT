@@ -9,6 +9,7 @@ from fnc.str_fnc import get_weekDay_fm_dt
 # Search limit of the calendar part of _calc_next_run. The calendar repeats after 28 years (leap
 # days and week days), so a plan that has no date within it can never run.
 SEARCH_YEARS = 28
+CLOCK_BACK_SLACK_S = 120.0     # a clock step back by more than this recalculates the plan (NTP slews are smaller)
 # Days of each month in a leap year: 29.02. exists (in some years), 30.02. never.
 _MAX_MONTH_DAYS = (31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
 
@@ -52,6 +53,7 @@ class PoPTSchedule:
         self._clock = clock
         self._next_run = 0.0
         self._last_trigger = 0.0
+        self._calc_at = 0.0                 # wall clock of the last calculation (clock jump back, hunt R42)
         self._month_day_en = False
         self._month_en = False
         self._weekDay_en = False
@@ -124,8 +126,21 @@ class PoPTSchedule:
     def _selected(self, conf_k):
         return sorted((k for k, v in (self.conf.get(conf_k) or {}).items() if v), key=str)
 
+    def check_clock_back(self, slack: float = CLOCK_BACK_SLACK_S) -> bool:
+        """ the wall clock went back (NTP, a Pi without RTC, set by hand) by more than slack since the last
+        calculation: the next run is calculated again from now, as after a restart. Before, a beacon stayed
+        silent as long as the jump (one day back = one day without a beacon). -> True if recalculated """
+        now_t = self._now()
+        if not self._calc_at or now_t >= self._calc_at - slack:
+            return False
+        logger.warning(f"Scheduler: clock went back by {int(self._calc_at - now_t)} s, next run calculated again")
+        self._last_trigger = 0.0
+        self._calc_next_run(initial=True)
+        return True
+
     def _calc_next_run(self, initial=True):
         now_t = self._now()
+        self._calc_at = now_t
         rep_min = self.conf.get('repeat_min', 0)
         move = self.conf.get('move', 0)
         target_sec = self._target_second(move)
@@ -214,6 +229,7 @@ class PoPTSchedule:
         return in_window(now, start, end, self.conf.get('window_days') or None)
 
     def is_schedule(self):
+        self.check_clock_back()
         if self._next_run <= 0:
             return False
         if self._next_run == float('inf'):

@@ -540,6 +540,9 @@ class Planner:
         if getattr(rule, 'self_polled', False):
             self._tick_self_polled(entry, now)
             return
+        check = getattr(rule, 'check_clock', None)
+        if check is not None:
+            check()                                     # hunt R42: clock jump back (NTP) recalculates the plan
         due_at = rule.next_due()
         if due_at is None or now < due_at:
             return
