@@ -1,7 +1,10 @@
+import logging
 import tkinter as tk
 from tkinter import ttk, messagebox
 
 from bbs.bbs_hold import ACT_DISCARD, ACT_RELEASE, ACT_RESTORE, BULK_ASK, VIA_GUI
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from fnc.gui_fnc import delete_tree
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_c_base import MSG_Center_base
 from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import (COUNT_MS, POLL_MS, WRAP, HoldLogWin, HoldReadWin, HoldRunner,
@@ -651,7 +654,10 @@ class MSG_Center_BBS(MSG_Center_base):
         summary = getattr(self._bbs_obj, 'held_summary', None)
         try:
             return int((summary() if callable(summary) else {}).get('count', 0) or 0)
-        except Exception:
+        except Exception as ex:
+            # the hold counter then vanishes and held mails go unnoticed: say why (once a minute)
+            log_throttled(logger, logging.WARNING, ('bbs_held_count', type(ex).__name__),
+                          f'BBS MSG center: held mail count failed: {ex!r}', exc_info=True)
             return 0
 
     def _hold_count_task(self):
