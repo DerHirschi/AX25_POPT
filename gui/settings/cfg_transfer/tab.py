@@ -167,8 +167,10 @@ class ConfigTransferTab(ttk.Frame):
         scroll.grid(row=0, column=3, sticky='ns')
         self._details.configure(yscrollcommand=scroll.set)
 
+        # selection, mode and the import button in one row: classic/clam need the room (GUI-2>CONFIG-12)
         row_ctl = ttk.Frame(frame)
-        row_ctl.grid(row=2, column=0, sticky='w', pady=(4, 0))
+        row_ctl.grid(row=2, column=0, sticky='we', pady=(4, 0))
+        row_ctl.columnconfigure(4, weight=1)
         self._sel_var = tk.BooleanVar(self, value=False)
         self._sel_check = ttk.Checkbutton(row_ctl, variable=self._sel_var, command=self._on_sel_change,
                                           state='disabled')
@@ -181,16 +183,14 @@ class ConfigTransferTab(ttk.Frame):
         self._mode_box.grid(row=0, column=2, sticky='w')
         self._mode_box.bind('<<ComboboxSelected>>', lambda _e: self._on_mode_change())
 
+        self._import_btn = ttk.Button(row_ctl, text=self._get('cfg_import_btn'), command=self._import,
+                                      state='disabled')
+        self._import_btn.grid(row=0, column=3, padx=(20, 0))
+        self._import_state = ttk.Label(row_ctl, anchor='w', wraplength=560, justify='left')
+        self._import_state.grid(row=0, column=4, sticky='we', padx=(10, 0))
+
         ttk.Label(frame, text=self._get('cfg_modes_hint'), wraplength=HINT_WRAP, justify='left').grid(
             row=4, column=0, sticky='w', pady=(4, 0))
-        action = ttk.Frame(frame)
-        action.grid(row=5, column=0, sticky='we', pady=(4, 0))
-        action.columnconfigure(1, weight=1)
-        self._import_btn = ttk.Button(action, text=self._get('cfg_import_btn'), command=self._import,
-                                      state='disabled')
-        self._import_btn.grid(row=0, column=0)
-        self._import_state = ttk.Label(action, anchor='w', wraplength=760, justify='left')
-        self._import_state.grid(row=0, column=1, sticky='we', padx=(10, 0))
 
     def _open(self):
         filename = filedialog.askopenfilename(parent=self, filetypes=[('JSON', '*.json'), ('*', '*')])
