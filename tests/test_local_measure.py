@@ -1,4 +1,4 @@
-"""L+ (LOCAL_M) link test like TNN l3vc.c local_flex_srv()/local_status()."""
+"""L+ (LOCAL_M) link test like TNN (test connect every MESSTIME)."""
 import unittest
 
 from core.routing.constants import LOCAL_M, MESSTIME, DEFAULT_PARAMS, HOST_MASK

@@ -1,6 +1,6 @@
 """
-IP commands of the PoPT node CLI in TheNetNode syntax (src/l7ip.c, os/linux/kernelip.c,
-src/l7ccp.c 'STAT I'):
+IP commands of the PoPT node CLI in TheNetNode syntax (TNN manual: TCPIP-Kommandos, IP-Router,
+(PI)NG, (S)TAT I; netrom_popt_deviations.md 3.6):
 
     IPROUTE  [a.b.c.d[/bits]]          sysop: IPR a.b.c.d/bits + [D] [port|K|NETROM] [gateway] [metric]
                                               IPR a.b.c.d/bits -

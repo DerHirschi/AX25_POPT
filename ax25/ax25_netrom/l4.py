@@ -1,6 +1,6 @@
 """
-NET/ROM transport layer (L4) – circuits, modelled after TheNetNode-CB src/l4.c
-(l4rx, l4tx, l4rest, trasrv, chksts, takfrm, sndfrm, sconrq, sdisrq).
+NET/ROM transport layer (L4) – circuits, behaviour as TheNetNode-CB shows it on the air
+(foreign_protocols_netrom.md §2, PoPT additions in netrom_popt_deviations.md 3.8–3.12).
 
 Timers run in seconds like TNN (trasrv is called once per second, l4rest/l4tx
 on every worker loop). All methods run in the routing worker thread except

@@ -22,7 +22,7 @@ from core.routing.ip.ip_tables import ArpTable, IpRouteTable, NETROM, KERNEL
 
 DLOG = get_debug_log('ip')
 
-# TNN Ip_mib order (l3ip.c), shown by STAT I
+# order as TNN shows them in STAT I (names from RFC 1213)
 MIB_NAMES = ('ipForwarding', 'ipDefaultTTL', 'ipInReceives', 'ipInHdrErrors', 'ipInAddrErrors',
              'ipForwDatagrams', 'ipInUnknownProtos', 'ipInDiscards', 'ipInDelivers', 'ipOutRequests',
              'ipOutDiscards', 'ipOutNoRoutes', 'ipReasmTimeout', 'ipReasmReqds', 'ipReasmOKs',

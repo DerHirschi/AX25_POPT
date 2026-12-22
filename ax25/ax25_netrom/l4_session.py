@@ -714,7 +714,7 @@ class NetRomL4Session:
             cm.del_link(self.uid)
         if user is None:
             return
-        # TNN global.c dmmsg / failmsg / recmsg
+        # texts as TNN shows them to the user (busy / failure / reconnected)
         if reason in ('busy', 'failure', 'node_gone'):
             text = f"\r*** {'Busy from' if reason == 'busy' else 'Failure with'} {self._dest_str()}{_why(reason)}\r"
         else:

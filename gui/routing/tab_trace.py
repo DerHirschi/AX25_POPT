@@ -3,7 +3,7 @@ from the local routing table, and the NET/ROM Record Route (NRR) results as a pa
 (boxes per hop, outbound and return way, missing hops '?', error reasons).
 
 'Check route' sends exactly one NRR request over the best way; TNN does the same
-(l7showl3.c request_nrr()). The frame costs about 20 bytes plus 8 bytes per hop on every
+(TNN manual (N)ODES <call>). The frame costs about 20 bytes plus 8 bytes per hop on every
 hop, out and back. NRR carries no per-hop times, only the total time is known."""
 import tkinter as tk
 from tkinter import ttk

@@ -1,6 +1,6 @@
 """
-Autorouting: links to unknown neighbours are added at runtime (TNN PORT L4AUTO, l3misc.c
-AddLink()/UpdateLink(), l3thenet.c), with two PoPT filters (user wish 2026-12-18):
+Autorouting: links to unknown neighbours are added at runtime (TNN PORT L4AUTO, netrom_popt_deviations.md 3.5),
+with two PoPT filters (user wish 2026-12-18):
 
   - max_km:  only stations at most this far away (0 = no limit), when the distance is known
              (own locator from the station settings, locator of the station from the UserDB);
@@ -37,7 +37,7 @@ from ax25.ax25_netrom.codec import norm_call
 DLOG = get_debug_log('link')
 
 PID_NETROM, PID_FLEXNET = 0xCF, 0xCE
-# mode -> link type for NET/ROM frames (TNN UpdateLink(): L2CNETROM / L2CTEXNET)
+# mode -> link type for NET/ROM frames (TNN: NET/ROM or TheNet frames)
 NETROM_TYPE = {1: THENET, 2: INP, 4: NETROM}
 FLEX_MODES = (3, 4)
 MAX_REFUSED = 100

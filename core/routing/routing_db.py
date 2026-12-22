@@ -1,6 +1,6 @@
 """
 Routing database: peers (configured links), nodes and the per-peer route
-table. The model follows TheNetNode (src/l3tab.c):
+table. The model follows TheNetNode as it shows itself (foreign_protocols_netrom.md, TNN manual (R)OUTES):
 
   * every peer has one route entry per known node,
   * a route entry stores the transport time *reported by that peer*
@@ -227,7 +227,7 @@ def user_port_filter(conn):
 
 
 def _smooth(old: int, new: int) -> int:
-    """l3tab.c:smooth()"""
+    """Smoothed transport time of a route."""
     new = max(RTT_MIN, int(new))
     if new > RTT_MAX:
         return 0
@@ -498,7 +498,7 @@ class RoutingDB:
 
     def update_peer_quality(self, peer: Peer, my_quality: int = DONT_CHANGE_QUAL,
                             his_quality: int = DONT_CHANGE_QUAL):
-        """l3tab.c:update_peer_quality()"""
+        """Quality of a neighbour after a new measurement."""
         if his_quality != DONT_CHANGE_QUAL:
             peer.his_quality = _range(his_quality) if his_quality > 0 else 0
         if my_quality != DONT_CHANGE_QUAL:
@@ -529,7 +529,7 @@ class RoutingDB:
         self.drop_unreachable_nodes()
 
     def reset_peer(self, peer: Peer):
-        """l3tab.c:reset_peer() – link reset of a neighbour."""
+        """Link reset of a neighbour."""
         if peer.typ <= 1:   # INP / TNN fall back to NET/ROM until re-detected
             self.set_peer_typ(peer, NETROM)
         for entry in peer.routes.values():
@@ -557,7 +557,7 @@ class RoutingDB:
         return dropped
 
     def minute_tick(self, max_lt: int):
-        """l3misc.c:brosrv60() – route timeouts and hop limit."""
+        """Minute service: route timeouts and hop limit."""
         for peer in self.peers:
             for call, entry in peer.routes.items():
                 if entry.lt > max_lt and entry.quality:

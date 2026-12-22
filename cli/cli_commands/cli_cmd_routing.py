@@ -1,6 +1,6 @@
 """
 Routing commands of the PoPT node CLI (NODE CLI only), TheNetNode syntax
-(TNN SYSHELP / l7showl3.c, l7ccp.c, l7cmds.c, l3thenet.c, mh.c):
+(TNN manual: (N)ODES, (R)OUTES, (L)INKS, (P)ARMS, (L3)MHEARD, (MH)EARD; TNN SYSHELP):
 
     NODES    [*|[-]<qual>|<<nbr>|mask|name:|:name]   N <node|alias> [*]  (route test)
              PoPT, sysop: N <node> VIA <neighbour>  (route test over this first hop)
@@ -179,7 +179,7 @@ class CliCmdRouting(CliModulBase):
         if session is not None:
             self._cliMain.cli_conn_cleanup()
             self._cliMain.change_cli_state(4)
-            # l7conn.c setupmsg(): NET/ROM class destination
+            # TNN connect message: NET/ROM class destination
             return f'\r{self._prefix(engine)}Interlink setup ({self._port_name(session.port_id)}) ...\r'
         if err:
             return f'\r # {err}\r'
@@ -234,7 +234,7 @@ class CliCmdRouting(CliModulBase):
         return '\r' + cli_view.show_routes_via(engine, call)
 
     def _routes_l4para(self, engine, call: str, port_id: int, words: list) -> str:
-        """l3thenet.c RoutesL4Para(): QUAL=n CONSTATUS=0|1"""
+        """TNN ROUTES L4 parameters (THENETMOD): QUAL=n CONSTATUS=0|1"""
         quality = constatus = None
         tokens = ' '.join(words).replace('=', ' ').split()
         i = 0

@@ -1,5 +1,5 @@
 """
-IP router (TheNetNode-CB src/l3ip.c ip_route(), ip_send(), icmp_input(), icmp_output()).
+IP router (TNN manual: (IPR)oute, IP-Router 2.; RFC 791/792/1812; netrom_popt_deviations.md 3.6).
 
 Runs in the routing worker thread (or another thread holding engine.db.lock).
 Interfaces: 'LOCAL' (own datagrams, ip_send()), NETROM, KERNEL, AX.25 port id.

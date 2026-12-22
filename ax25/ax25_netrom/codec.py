@@ -7,7 +7,7 @@ NODES broadcasts, TNN "BROAD" frames, L3RTT frames and INP RIF frames.
 References:
   - doc-other/specs/NetRomProtocol.pdf   (frame layouts, opcodes, NODES)
   - doc-other/specs/internodeprotocolnp.pdf (RIF/RIP, L3RTT)
-  - TheNetNode-CB: src/l3netrom.c, src/l3inp.c, src/l3rtt.c, src/l4.c
+  - foreign_protocols_netrom.md (wire format as TheNetNode-CB speaks it, from own captures)
 
 This module holds no state. Fragment reassembly belongs to the L4 circuit
 (see ax25/ax25_netrom/l4.py), never to the decoder.
@@ -195,7 +195,7 @@ def l4_header(idx: int, cid: int, b2: int, b3: int, opcode: int) -> bytes:
 def encode_connect_request(origin: str, destination: str, ttl: int, my_cir_idx: int, my_cir_id: int,
                            window: int, user_call: str, origin_node: str = '', uplink: str = '',
                            via: list | None = None) -> bytes:
-    """CONREQ incl. TNN extension: uplink node + via list, NUL terminated (l4.c:sconrq)."""
+    """CONREQ incl. TNN extension: uplink node + via list, NUL terminated (foreign_protocols_netrom.md §2)."""
     data = bytearray(l4_header(my_cir_idx, my_cir_id, 0, 0, OP_CONNECT_REQUEST))
     data.append(max(1, min(127, int(window))))
     data += encode_ax25call(user_call)
@@ -258,7 +258,7 @@ def build_info_fragments(origin: str, destination: str, ttl: int, your_cir_idx: 
     ]
 
 
-# ======================== L3RTT (TNN l3rtt.c) ================================
+# ======================== L3RTT (TNN N+) ======================================
 def encode_l3rtt(origin: str, tic10: int, srtt: int, rtt: int, ident: int, alias: str,
                  version: str = 'POPT', inp: bool = True, maxtime: int = 0, mtu: int = MAX_FRAME_LEN) -> bytes:
     """L3RTT measure frame like TNN send_l3srtt_frame(). TTL fixed 2, padded to MTU."""
@@ -363,7 +363,7 @@ def encode_nodes_broadcast(alias: str, entries: list[dict], signature: int = NOD
 
 
 def encode_broad_header(origin: str) -> bytes:
-    """TNN 'BROAD' frame header (l3netrom.c:add_thenet_info)."""
+    """TNN 'BROAD' frame header (foreign_protocols_netrom.md §3)."""
     return build_l3(origin, L3RTT_CALL, 2, l4_header(0, 0, 0, 0, OP_INFO)) + b'BROAD'
 
 
@@ -541,7 +541,7 @@ def NetRom_decode_I(ax25_payload: bytes, defragment: bool = False) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# NRR - NET/ROM Record Route (TNN l3misc.c nrr_rx/send_nrr_frame/request_nrr)
+# NRR - NET/ROM Record Route (foreign_protocols_netrom.md §5, TNN manual (N)ODES <call>)
 #   L3 header + L4 header [0x00, 0x01, uid_hi, uid_lo, 0x00 (L3TCPUDP)]
 #   + list of entries: id (7 byte, raw SSID byte) + lt byte (bit7 = echo flag)
 #   Return path errors are coded in bits 5..7 of the SSID byte (TNN: (ret-1) << 5).

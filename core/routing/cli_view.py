@@ -1,11 +1,11 @@
 """
-Text output of the routing tables in TheNetNode format (src/l7showl3.c,
-l7ccp.c ccplnk(), l7utils.c ccp_par(), mh.c ccp_mh()) for the node CLI.
+Text output of the routing tables in TheNetNode format (TNN manual (N)ODES, (R)OUTES, (L)INKS,
+(P)ARMS, (MH)EARD; layout checked against own TNN console captures) for the node CLI.
 
 All functions read the routing database of the engine under its lock and
 return a str with '\r' line ends. No function changes any routing state.
 
-TNN build options mirrored (include/allmodif.h): SHOW_DESTNODES, NONODESFIX,
+TNN-CB display variants followed (names as TNN calls them): SHOW_DESTNODES, NONODESFIX,
 CONNECTTIME, ROUTESMOD_L3RTTSHOW, ROUTESMODVIANODES, LINKSMODINFO,
 LINKSMODSYNTAXFIX, PROXYFUNC (no proxy links in PoPT: column stays blank).
 """
@@ -70,7 +70,7 @@ def node_id(engine) -> str:
 
 
 def connect_time(seconds: float) -> str:
-    """l7utils.c ConnectTime()."""
+    """Connect time as TNN shows it."""
     zeit = int(seconds)
     sec = zeit % 60
     zeit //= 60

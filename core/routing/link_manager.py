@@ -25,7 +25,7 @@ from ax25.ax25_netrom.codec import norm_call
 DLOG = get_debug_log('link')
 
 RECONNECT_MIN = 30
-LOCAL_ROUTE_QUALITY = 10     # TNN l3nbr.c register_neigb() with LOCAL_ROUTEFIX
+LOCAL_ROUTE_QUALITY = 10     # TNN (LOCAL_ROUTEFIX): quality of a local route
 RECONNECT_MAX = 600
 
 
@@ -185,11 +185,11 @@ class LinkManager:
         if peer.soll_typ in (LOCAL, LOCAL_M):
             return False
         if L4NOBAKE and peer.soll_typ == NETROM:
-            return False    # l3rtt.c L4NOBAKE: type open - wait for the neighbour's link
+            return False    # TNN (L4NOBAKE): type open - wait for the neighbour's link
         if peer.auto:
             return False    # autorouting: the neighbour connects us, never a permanent link from PoPT
         if peer.on_demand:
-            return False    # l3rtt.c THENETMOD: no permanent connect, toneig()/iscall() connect
+            return False    # TNN (THENETMOD): no permanent connect, connect on demand
         return True
 
     def connect_on_demand(self, peer):

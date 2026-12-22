@@ -1,6 +1,6 @@
 """
-IP and ARP on AX.25 ports (TheNetNode-CB src/l3ip.c l2_iface(), arp_service(), arp_send(),
-arp_request(), src/l3misc.c PID 0xCC/0xCD).
+IP and ARP on AX.25 ports, PID 0xCC/0xCD (TNN manual: (ARP), IP-Router 3./4.; RFC 826;
+netrom_popt_deviations.md 3.6).
 
 Datagrams are sent as UI frames with PID 0xCC (TNN 'DG' mode). TNN's VC mode (an AX.25
 connection as IP link) is not implemented yet: VC entries are sent as UI as well and counted

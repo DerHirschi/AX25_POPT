@@ -1,7 +1,7 @@
 """
 Live bug 2026-12-21 (KOORDINATION, L4 over the node failed for ~30 min after a restart): a new
 neighbour A was reported to an INP neighbour C with a MaxTime only after ~30 min. A first report
-needs a time <= MaxTime/2 (TNN l3netrom.c); the smoothing starts at 3x the first measurement and
+needs a time <= MaxTime/2 (TNN); the smoothing starts at 3x the first measurement and
 loses 1/8 per measurement, every 180 s. Meanwhile C's network had no way back to A, every
 connect from A through the node got no answer. PoPT now measures a new or reset link every
 L3_RTT_FAST_TIME s for the first L3_RTT_FAST_COUNT measurements.

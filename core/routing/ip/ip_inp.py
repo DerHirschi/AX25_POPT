@@ -1,6 +1,6 @@
 """
-INP option 'IP' <-> IP route/ARP tables (TheNetNode-CB src/l3inp.c update_options(),
-rx_inp_broadcast(), src/l3tab.c del_node(), src/l7ip.c ccpipa()).
+INP option 'IP' <-> IP route/ARP tables (foreign_protocols_netrom.md §4, TNN manual (R)OUTES,
+(P)ARMS 12 AutoIPR; netrom_popt_deviations.md 3.6).
 
 A node announcing a.b.c.d/n becomes the gateway for (a.b.c.d & mask)/n over NET/ROM:
     ARP  a.b.c.d  NET/ROM  -> node call      (automatic)

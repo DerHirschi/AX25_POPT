@@ -760,7 +760,7 @@ class RoutingEngine:
     def _auto_recheck(self):
         """Worker, after a config load: refused incoming links that are still connected are
         decided again with the new settings. TNN sends one L3RTT after the connect and waits up
-        to 180 s (l3rtt.c): the kept frame is processed now, so the neighbour gets its answer."""
+        to 180 s (TNN N+ behaviour): the kept frame is processed now, so the neighbour gets its answer."""
         for conn, pid, data, typ, km in self.auto.recheck():
             conn.l3_link = self
             if self.auto.add(conn.to_call_str, int(conn.port_id), typ, km, 'link') is not None:
@@ -817,13 +817,13 @@ class RoutingEngine:
         if not self.enabled:
             return
         dest = str(frame_conf.get('to_call_str', '')).upper()
-        # l2rx.c: NET/ROM UI to "NODES" or directly to us (THENETMOD bakes to the peer call)
+        # NET/ROM UI to "NODES" or directly to us (THENETMOD bakes to the peer call)
         if dest != codec.NODES_CALL and dest != self.node_call:
             return
         self._q.put(('ui', port_id, frame_conf))
 
     def on_ip_ui(self, port_id: int, pid: int, frame_conf: dict):
-        """Port thread: UI frame with PID IP/ARP (l3misc.c L2CIP/L2CARP are not bound to a
+        """Port thread: UI frame with PID IP/ARP (TNN does not bind them to a
         neighbour). Only for our node call (IP, ARP) or QST (ARP request), fully digipeated."""
         if not self.enabled or not self.node_call:
             return
@@ -1069,7 +1069,7 @@ class RoutingEngine:
             elif pid == FLEXNET_PID and peer.typ == FLEXNET:
                 self.flex.rx(peer, data)
             elif pid in (PID_IP, PID_ARP):
-                # l3misc.c: IP/ARP on an interlink is allowed
+                # TNN: IP/ARP on an interlink is allowed
                 self.ip.rx_ax25(peer.port_id, pid, data, peer.call)
             else:
                 self.stat(f'rx_pid_{pid:02x}')
@@ -1162,7 +1162,7 @@ class RoutingEngine:
         return self.auto.add(call, port_id, typ, km, 'nodes')
 
     def _set_peer_quality(self, call: str, port_id: int, quality: int):
-        """l3thenet.c RoutesL4Para(): QUAL=10..255 for a THENET link, out of range only
+        """TNN ROUTES L4 parameters (THENETMOD): QUAL=10..255 for a THENET link, out of range only
         repairs an unusable quality (worqua)."""
         peer = self.db.find_peer(call, port_id)
         if peer is None or peer.typ != THENET:
@@ -1223,7 +1223,7 @@ class RoutingEngine:
             if peer.typ != THENET:
                 self.db.clear_peer(peer)
             self._netrom_status_tail(peer)
-            peer.l3_activity = time.time()      # l3misc.c: noatou = SetL4Timeout()
+            peer.l3_activity = time.time()      # TNN: L3 traffic restarts the link inactivity timer
             if peer.demand_queue:
                 self.l3.flush_demand_queue(peer)
             if not getattr(conn, 'is_incoming_conn', False):
@@ -1544,7 +1544,7 @@ class RoutingEngine:
                 return None, f'*** NET/ROM: no route to {node.call}'
             port_id = (peer or (target or {}).get('peer')).port_id
         if target is not None:
-            # FlexNet / local destination: plain AX.25 connect via the neighbour (l7conn.c conl2)
+            # FlexNet / local destination: plain AX.25 connect via the neighbour (like TNN)
             tpeer = target['peer']
             axip = self.links.resolve_axip(tpeer) if self.links.is_axip_port(port_id) else ('', 0)
             conn, msg = self.popt.connection_manager.new_outgoing_connection(

@@ -19,7 +19,7 @@ from core.routing.constants import PARAM_LIMITS, INP
 from core.routing.config_saver import ConfigSaver
 from cfg.logger_config import logger
 
-# TNN PARMS numbers (TNN partab, l7cmds.c ccppar) of the parameters PoPT implements.
+# TNN PARMS numbers (TNN manual (P)ARMS) of the parameters PoPT implements.
 PARMS_TAB = (
     (2, 'L3-MaxTime', 'l3_max_time'),
     (10, 'TestSSID', 'test_ssid'),
@@ -35,7 +35,7 @@ PARMS_TAB = (
     (24, 'L4-Retrans', 'l4_retrans'),
     (25, 'L4-Acktim', 'l4_acktim'),
 )
-# THENETMOD L4PARMS (l3thenet.c L4partab), numbers as in TNN.
+# THENETMOD L4PARMS, numbers as TNN shows them (L4PAR on the console).
 L4PARMS_TAB = (
     (1, 'Min-Quality', 'min_quality'),
     (4, 'Broadcast', 'broadcast'),

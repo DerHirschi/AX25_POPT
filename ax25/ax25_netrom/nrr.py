@@ -1,5 +1,5 @@
 """
-NET/ROM Record Route (NRR) - route tracing like TNN 'NODES <call>' (l3misc.c).
+NET/ROM Record Route (NRR) - route tracing like TNN 'NODES <call>' (foreign_protocols_netrom.md §5).
 
 A request travels hop by hop to the destination; every node appends its own id
 with its remaining lifetime. The destination (or a node that cannot forward)
@@ -183,7 +183,7 @@ class NetRomNRR:
         return uid, ''
 
     def _flex_request(self, node, requester: str, port_ok=None) -> tuple[int, str]:
-        """l7showl3.c: best way is FlexNet -> FlexNet route test ('6' frame)."""
+        """TNN: best way is FlexNet -> FlexNet route test ('6' frame)."""
         _n, peer, quality = self.db.iscall(node.call, VC_FAR, port_ok)
         if peer is None or not quality or peer.typ != FLEXNET:
             return 0, f'No route to {node.call}'

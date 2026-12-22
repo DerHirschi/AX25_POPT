@@ -260,7 +260,7 @@ def normalize_link(entry: dict) -> dict | None:
     link['axip_ip'] = str(entry.get('axip_ip', '') or '').strip()
     link['axip_port'] = max(0, min(65535, _int(entry.get('axip_port', 0))))
     link['info'] = str(entry.get('info', '') or '')[:80]
-    # THENETMOD pp->constatus (only N-): True = link only on demand (TNN default 1)
+    # THENETMOD CONSTATUS (only N-): True = link only on demand (TNN default 1)
     link['constatus'] = bool(entry.get('constatus', True))
     # PoPT export filter: nodes whose best route runs over one of these links are never
     # announced on this link (e.g. keep a test network out of the live network)

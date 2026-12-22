@@ -1,11 +1,9 @@
 """
-NET/ROM network layer (L3) for PoPT, modelled after TheNetNode-CB:
+NET/ROM network layer (L3) for PoPT, behaviour as TheNetNode-CB shows it on the air:
 
-  src/l3netrom.c  netrom_rx, rx_ui_broadcast, rx_broadcast, inform_peer,
-                  addbro, add_netrom_info, add_thenet_info
-  src/l3rtt.c     l3rtt_service, send_l3srtt_frame, rx_l3rtt_frame
-  src/l3inp.c     rx_inp_broadcast, add_inp_info, send_inp_nodebeacon
-  src/l3misc.c    brosrv10 / brosrv60 / brosrv360
+  foreign_protocols_netrom.md  sections 1 (L3, NODES), 3 (N+: L3RTT, BROAD), 4 (INP)
+  netrom_popt_deviations.md  PoPT additions and deviations
+  TNN manual (N)ODES, (R)OUTES, (L)INKS, (P)ARMS
 
 All methods run in the routing worker thread.
 """
@@ -111,7 +109,7 @@ class NetRomL3:
             self._send_i(peer, frame)
 
     def rx_frame(self, peer, payload: bytes):
-        peer.l3_activity = time.time()          # l2rx.c: L3 I-frame restarts noatou
+        peer.l3_activity = time.time()          # TNN: an L3 I frame restarts the link inactivity timer
         peer.stats['rx_frames'] += 1
         peer.stats['rx_bytes'] += len(payload)
         self.e.trace('RX', peer, payload)
@@ -127,7 +125,7 @@ class NetRomL3:
             return
         peer.stats['rx_l3'] += 1
         origin, dest = head['origin'], head['destination']
-        # l3netrom.c: L3 heard list, bytes after the L3 header
+        # L3 heard list (TNN L3MHEARD), bytes after the L3 header
         if origin != self.myid:
             self.e.l3heard.rx(origin, peer.port_id, max(0, len(payload) - 15))
         ttl = max(0, int(head['ttl']) - 1)
@@ -147,7 +145,7 @@ class NetRomL3:
                 self.rx_l3rtt_frame(peer, origin, ttl, payload)
             return
         if dest == self.myid and opcode == 0:
-            # l3netrom.c: L3TCPUDP (opcode 0, no NRR) to us is an IP datagram (0x0C 0x0C 0 0 0)
+            # opcode 0 (no NRR) to us with 0x0C 0x0C 0 0 0 is an IP datagram (foreign_protocols_netrom.md §7)
             self.e.rx_peer = peer               # IP forwarding checks the transit lock
             self.e.rx_origin = origin
             try:
@@ -193,7 +191,7 @@ class NetRomL3:
         frame = codec.build_l3(self.myid, node.call, self.e.params['lifetime'], transport)
         if self._send_i(best, frame):
             best.stats['tx_l3'] += 1
-            self.e.l3heard.tx(node.call, len(frame))     # l3misc.c l3tx(): tx_bytes of the destination
+            self.e.l3heard.tx(node.call, len(frame))     # tx_bytes of the destination (TNN L3MHEARD)
             self.last_l4_peer = best        # L4 retry grace (PRIO 64 A2): neighbour of this frame
             return True
         return False
@@ -221,7 +219,7 @@ class NetRomL3:
             if not peer.is_up:
                 continue
             if THENETMOD and peer.on_demand:
-                continue        # l3rtt.c: THENET without permanent connect is not serviced
+                continue        # TNN: THENET without permanent connect gets no L3RTT
             if peer.rttstart:
                 tic = self.e.tic10()
                 self._watch_l2(peer, tic)
@@ -309,7 +307,7 @@ class NetRomL3:
         peer.rtt_l2_progress = 0
         peer.rtt_deferred = False
         frame = codec.encode_l3rtt(
-            origin=self.myid, tic10=tic, srtt=peer.quality, rtt=peer.my_quality,      # TNN: pp->quality, pp->my_quality
+            origin=self.myid, tic10=tic, srtt=peer.quality, rtt=peer.my_quality,      # neighbour / own quality
             ident=self.e.peer_ident(peer), alias=self.e.alias, version=self.e.version_str,
             inp=(peer.soll_typ == INP), maxtime=self.e.params.get('l3_max_time', 0),
         )
@@ -633,11 +631,11 @@ class NetRomL3:
         if peer.soll_typ == INP:
             return
         if THENETMOD and peer.typ != TNN:
-            return      # l3rtt.c with THENETMOD: mini beacon only for the TNN type
+            return      # TNN (THENETMOD): mini beacon only for the TNN type
         self.e.send_nodes_ui(peer, codec.encode_nodes_header(self.e.alias))
 
     # ------------------------------------------------------------------
-    # THENETMOD: N- broadcasts and lifetime (l3thenet.c, called by brosrv60)
+    # THENETMOD: N- broadcasts and lifetime (minute service)
     def broadcast_bake(self):
         """BroadCastBake(): every 'broadcast' minutes per port. AXIP ports: one bake per
         N- neighbour to its call (bcastAXIP, nodes only while obscnt runs); other ports:

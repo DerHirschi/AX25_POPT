@@ -377,7 +377,7 @@ class TestLocalStations(RoutingSimBase):
 
 
 class TestTNN(RoutingSimBase):
-    """N+ on both sides: start as NETROM (l3nbr.c), detect TNN from LEVEL3_V2.1, use BROAD."""
+    """N+ on both sides: start as NETROM, detect TNN from LEVEL3_V2.1, use BROAD."""
     typ_ab = TNN
     typ_bc = TNN
 
@@ -466,7 +466,7 @@ class TestTheNet(RoutingSimBase):
 
 
 class TestTheNetOnDemand(unittest.TestCase):
-    """THENETMOD constatus 1: N- link only on demand (l3rtt.c, toneig(), SetL4Timeout())."""
+    """THENETMOD constatus 1: N- link only on demand (connect on demand)."""
 
     def setUp(self):
         WIRE.clear()
@@ -556,7 +556,7 @@ class TestOperatorL4Session(RoutingSimBase):
 
 
 class TestFlexNet(RoutingSimBase):
-    """F links AAA - BBB - CCC (TNN l3vc.c): link time, token, destination reports, route test."""
+    """F links AAA - BBB - CCC (TNN): link time, token, destination reports, route test."""
     typ_ab = FLEXNET
     typ_bc = FLEXNET
 

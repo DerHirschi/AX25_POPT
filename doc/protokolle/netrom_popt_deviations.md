@@ -34,6 +34,7 @@ wenn L2 in den letzten 180 s keinen Fortschritt hatte (keine Quittung, kein neue
 höchstens 30 min Aufschub. Ein spätes Echo (über 100 s) der offenen Messung zählt. TNN setzt solche Links nach
 180 s zurück und beendet damit alle Circuits darauf. Auf dem Draht ändert sich nichts.
 Circuits zu einem verlorenen Knoten (ab R42, 3.12): Fällt der Zielknoten aus der Knotenliste (gleich aus welchem Grund), endet der Circuit nach `params.l4_node_gone` (60 s, 0 = aus), wenn der Knoten nicht zurückkommt; der Nutzer liest „Failure with <call> (NET/ROM): node unreachable“. Ein Circuit im Abbau endet sofort. Gesendet wird nichts; TNN beendet sofort und still.
+IP (3.6): Der VC-Modus (IP über eine AX.25-Verbindung, laut TNN-Handbuch auf DAMA Pflicht) und dynamische Adressen für Nutzer (`IPR +`, `ARP +`) sind nicht gebaut; VC-Einträge gehen als UI-Datagramme hinaus. Beides kommt nach dem Umstieg.
 
 ## 1. Purpose
 
@@ -140,7 +141,7 @@ Only where PoPT differs from TNN.
   never reported again (`netrom_l3.py`). N- (UI NODES): the destination is simply missing
   (`netrom_l3.py`).
 - Hidden destinations (alias with `#`) are withdrawn once and then no longer reported
-  (`netrom_l3.py`). TNN does the same (l3netrom.c, report loop); this is **not** a
+  (`netrom_l3.py`). TNN does the same (seen in captures); this is **not** a
   deviation. The switch `links.*.hidden` is PoPT-own; whether TNN has a counterpart (not verified).
 - Effect on neighbours: destinations are missing or withdrawn, transit frames are dropped. There is no own
   protocol element for it.
@@ -185,7 +186,8 @@ Visible:
 | ARP requests | throttled per address, neighbour sees fewer ARP frames | per datagram | `ip_ax25.py` |
 | ICMP errors | limited to `icmp_per_sec` | – | `ip_service.py` |
 | IP over NET/ROM | queue over `netrom_queue`: dropped | – | `ip_netrom.py` |
-| AX.25 VC mode | not built; UI datagrams instead | supported | `ip_ax25.py` |
+| AX.25 VC mode (ARP entry `VC`) | not built; such entries are sent as UI datagrams and counted (`ax25_vc_as_dg`). Not usable on DAMA ports, where the TNN manual requires VC. Planned after the switch (sketch S3) | AX.25 connection as IP link | `ip_ax25.py` |
+| Dynamic addresses for users (`IPR +`, `ARP +`) | not built; only the `D` flag of a route exists, users get "sysop only". Planned after the switch (sketch S4) | user gets an address from the dynamic range of the port (1 h after last use) and switches the connection to IP | `cli_cmd_ip.py` |
 
 ### 3.7 Others
 
@@ -472,5 +474,5 @@ ROUTING UNBLOCK MD4NOD MD3NOD      ; released, probation factor 4
 
 - Code: `AX25_POPT/core/routing/`, `AX25_POPT/ax25/ax25_netrom/`; tests: see header.
 - Content: DEV-NetRom, internal contribution.
-- TheNetNode CB source: `l3rtt.c` (L3RTT), `l3netrom.c` (reports, first report limit), `l3thenet.c` (THENETMOD),
-  `include/allmodif.h` (build options) – read for behaviour, nothing copied.
+- TheNetNode handbook 1.78 and 1.79cb (only reference since 2026-12-22, user rule: no TNN source code), own
+  captures from the test network (TEST02/03).

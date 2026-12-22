@@ -1,10 +1,9 @@
 """
-L3 heard list (TNN mh.c 'l3heard', command L3MHEARD).
+L3 heard list (TNN manual (L3)MHEARD).
 
-TNN l3netrom.c netrom_rx(): every NET/ROM L3 frame updates the entry of its
-origin node (time, port, received bytes); frames routed on to a destination
-add to the transmitted bytes of that destination's entry (l3netrom.c and
-l3misc.c). The list keeps the last `max` nodes (TNN default 10, 0..5000,
+Every NET/ROM L3 frame updates the entry of its origin node (time, port,
+received bytes); frames routed on to a destination add to the transmitted
+bytes of that destination's entry. The list keeps the last `max` nodes (TNN default 10, 0..5000,
 'L3MH = <n>' as sysop).
 
 Written by the routing worker thread, read by the CLI: callers hold

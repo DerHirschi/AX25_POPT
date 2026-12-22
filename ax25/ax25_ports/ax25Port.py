@@ -77,7 +77,7 @@ QUIET_FREE_PORT_TYPES = ('AXIP', 'TELNET', 'INTERN')
 NEVER_QUIET_PORT_TYPES = ('TNC2-EMU', 'MESHTASTIC', 'MESHCORE')
 QUIET_OWN_CALLS_S     = 10.0   # own station calls re-read at most this often (port thread, per frame)
 
-# TNN link state names (TNN l2.h L2S*, names as in the TNN link list l7ccp.c); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
+# TNN link state names (as in the TNN link list); PoPT state S<n> = TNN state n-1 (same order, DL/TNN state table)
 _TNN_STATE_NAMES = {
     1: 'DSC', 2: 'SET', 3: 'FMR', 4: 'DRQ', 5: 'IXF', 6: 'REJ', 7: 'WAK', 8: 'DBS',
     9: 'RBS', 10: 'BBS', 11: 'WDB', 12: 'WRB', 13: 'WBB', 14: 'RDB', 15: 'RRB', 16: 'RBB',
@@ -570,7 +570,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         from prp.prp_ui.service import ui_rx
         if ui_rx(self._popt_handler, self.port_id, ax25_frame_conf):
             return False
-        if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (TNN l3misc.c L2CIP / L2CARP)
+        if int(ax25_frame.pid_byte.hex) in (0xCC, 0xCD):   # IP / ARP (PID 0xCC / 0xCD)
             get_engine = getattr(self._popt_handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
             if engine is not None:
@@ -675,7 +675,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         return via_call
 
     ########################################################
-    # UI gateway ALIAS-n (PRIO 9 L3 (2), TNN l2misc.c gateway_ui)
+    # UI gateway ALIAS-n (PRIO 9 L3 (2), like TNN)
     def _rx_ui_gateway(self, ax25_frame) -> bool:
         """ UI frame with PID F0 whose next open digi is the routing alias with SSID n: sent again on port n
         (e.g. the MAIL beacon of a BBS on one port reaches the users of the other ports). Like TNN: n is not the

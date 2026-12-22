@@ -1,8 +1,7 @@
 """
 IPv4 / ICMP / ARP (AX.25) codec for IP over NET/ROM and AX.25 – pure functions, no state.
 
-Reference: TheNetNode-CB src/l3ip.c (ip_route, htonip, icmp_output, icmp_input, arp_service,
-arp_send), include/ip.h.
+Reference: RFC 791 (IP), RFC 792 (ICMP), RFC 826 (ARP), RFC 1122; foreign_protocols_netrom.md §7.
 """
 from __future__ import annotations
 from dataclasses import dataclass
@@ -14,18 +13,18 @@ IPLEN = 20                  # standard IP header
 ICMPLEN = 8
 MAXTTL = 255
 DEFAULT_TTL = 32            # TNN ipDefaultTTL (Ip_mib[2]) default; also the TTL TNN's own pings carry
-NETROM_MTU = 236            # l3ip.c ip_route(): NET/ROM always 236 (L3 + L4 header = 20)
+NETROM_MTU = 236            # NET/ROM: 256 info bytes minus L3 + L4 header (20)
 
 ICMP_PTCL = 1
 TCP_PTCL = 6
 UDP_PTCL = 17
 
-# NET/ROM transport header for IP (l3ip.c nr_iface(): l4pidx = l4pcid = NR_PROTO_IP, opcode NR4_OP_PID)
+# NET/ROM transport header for IP (foreign_protocols_netrom.md §7: index = id = 0x0C, opcode PID)
 NR_PROTO_IP = 0x0C
 NR4_OP_PID = 0x00
 NR_IP_HEADER = bytes([NR_PROTO_IP, NR_PROTO_IP, 0, 0, NR4_OP_PID])
 
-# TOS bits (include/ip.h)
+# TOS bits (RFC 791)
 LOW_DELAY = 0x10
 THROUGHPUT = 0x08
 RELIABILITY = 0x04
@@ -48,11 +47,11 @@ ICMP_PROT_UNREACH = 2
 ICMP_PORT_UNREACH = 3
 ICMP_FRAG_NEEDED = 4
 ICMP_ROUTE_FAIL = 5
-# l3ip.c icmp_output(): an ICMP message is only answered with an error if it is one of these
+# RFC 1122 3.2.2: an ICMP message is only answered with an error if it is one of these
 ICMP_SAFE_TYPES = frozenset((ICMP_ECHO_REPLY, ICMP_ECHO, ICMP_TIMESTAMP, ICMP_TIME_REPLY,
                              ICMP_INFO_RQST, ICMP_INFO_REPLY))
 
-# ARP (include/ip.h)
+# ARP (RFC 826, RFC 903)
 ARP_NETROM = 0              # hardware type used for NET/ROM ARP table entries (never on the air)
 ARP_AX25 = 3
 ARP_REQUEST = 1
@@ -65,7 +64,7 @@ AX25_HWALEN = 7
 QST_HWADDR = bytes(AX25_HWALEN)     # unknown target hardware address in a request (zeros)
 QST_CALL = 'QST'                    # ARP requests are sent as UI to QST (arp_request -> arp_send(QST))
 
-# IP options (include/ip.h)
+# IP options (RFC 791)
 IP_EOL = 0
 IP_NOOP = 1
 IP_LSROUTE = 3
@@ -194,7 +193,7 @@ def build_ip(header: IpHeader, payload: bytes) -> bytes:
 
 
 def fragment(header: IpHeader, payload: bytes, mtu: int) -> list[bytes]:
-    """ip_route() NET/ROM fragmentation: fragment size (mtu - ihl) & 0xFFF8, options copied into
+    """NET/ROM fragmentation (TNN manual (ARP)): fragment size (mtu - ihl) & 0xFFF8, options copied into
     every fragment (htonip). The caller checks DF before."""
     payload = bytes(payload)
     ihl = header.ihl

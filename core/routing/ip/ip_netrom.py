@@ -1,5 +1,5 @@
 """
-IP over NET/ROM (TheNetNode-CB src/l3ip.c nr_iface(), src/l3netrom.c L3TCPUDP to us).
+IP over NET/ROM (foreign_protocols_netrom.md §7, TNN manual IP-Router).
 
 Frame: L3 header + 0x0C 0x0C 0x00 0x00 0x00 + IP datagram (a datagram, no circuit).
 The gateway IP is resolved over the ARP table (hardware type NET/ROM) to a node call;

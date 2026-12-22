@@ -1273,7 +1273,7 @@ INTERNAL = ('version', 'cli_rights', 'migrated_from', 'params_rev')
 FIXED = {
     'HORIZON': ('60000', '×10 ms', 'TheNetNode HORIZONT', 'Laufzeit ab 600 s gilt als unerreichbar.',
                 'A transport time from 600 s on counts as unreachable.'),
-    'AUTOQUAL': ('10', '', 'TheNetNode global.h', 'Umrechnung NET/ROM-Qualität ↔ Laufzeit.',
+    'AUTOQUAL': ('10', '', 'TheNetNode', 'Umrechnung NET/ROM-Qualität ↔ Laufzeit.',
                  'Conversion NET/ROM quality ↔ transport time.'),
     'LEARNQUAL': ('2', '', 'TheNetNode', 'Qualität eines schnell gelernten Wegs (Fast-Learn).',
                   'Quality of a fast-learned way.'),
@@ -1310,7 +1310,7 @@ FIXED = {
                         'PoPT nimmt eine ältere Antwort der offenen Messung bis L3_RTT_DEFER_MAX.',
                         'TheNetNode takes no older measuring answer. PoPT takes an older answer of the open '
                         'measurement up to L3_RTT_DEFER_MAX.'),
-    'MESSTIME': ('180', 's', 'TheNetNode l3local.h', 'Abstand der Test-Connects zu L+-Stationen.',
+    'MESSTIME': ('180', 's', 'TheNetNode', 'Abstand der Test-Connects zu L+-Stationen.',
                  'Interval of the test connects to L+ stations.'),
     'L4_RETRY': ('3', '', 'TheNetNode', 'Versuche je L4-Frame.', 'Tries per L4 frame.'),
     'L4_L2_PROGRESS': ('120', 's', 'PoPT', 'Ein L4-Frame im L2-Fenster (gesendet, von L2 noch nicht bestätigt) '
