@@ -805,8 +805,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ch_vars.rx_beep_tr  = False
 
         # self.main_class: gui.guiMainNew.TkMainWin
-        # user 22.12.: tick + green for RX-BEEP (channel change and start); ANSI and time are in the channel tab
-        self.AX25StatusBar.show_channel_checks(rx_beep=bool(self.channel_index) and bool(ch_vars.rx_beep_opt))
+        # user 22.12.: RX-BEEP, ANSI and time of the channel in the side frames' channel tab (channel change, start)
         for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
             if hasattr(side, 'show_channel_checks'):
                 side.show_channel_checks()
