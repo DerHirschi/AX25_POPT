@@ -192,6 +192,15 @@ Neu:
     Ab der zweiten Nachfrage schickt PoPT statt RR mit P das älteste offene I-Frame mit P: Es ist zugleich
     Nachfrage und Wiederholung (wie AX.25 2.0). Über einen verlustreichen Digi spart das je Runde zwei Aussendungen;
     YAPP über den Digi hatte zuvor Lücken bis 120 s.
+  - Antwortet die Gegenstation während der Nachfragen überhaupt nicht mehr, gibt PoPT nach N2 Nachfragen auf
+    (DISC und Meldung „Link to … lost“) statt den Link mit weiteren N2 SABM neu aufzubauen. Den Neuaufbau gibt
+    es nur noch, wenn die Gegenstation lebt, aber nicht mit F antwortet. Ein Ausfall wird so doppelt so schnell
+    erkannt.
+  - T1 wächst bei wiederholten Nachfragen höchstens bis „T1 höchstens“ (neu je Port, ab Werk 30000 ms, 5000
+    bis 300000), nie unter die gemessene Antwortzeit der Verbindung. Bisher wuchs T1 ohne Grenze (über einen
+    1200-Bd-Digi über eine Minute zwischen zwei Nachfragen). Mit N2 20 gibt PoPT eine stumme Gegenstation über
+    einen 1200-Bd-Digi nach etwa 9 statt 19 bis 38 Minuten auf.
+  - Bestätigt eine verspätete Quittung I-Frames, die PoPT noch gar nicht gesendet hat, wird sie verworfen.
   - Bestätigt ein RR nur einen Teil der offenen I-Frames, wartet PoPT für den Rest auf T1 und fragt dann nach.
     Bisher sandte PoPT den Rest sofort noch einmal (im TestBBS-Mitschnitt 67 ms nach dem RR).
   - REJ: PoPT sendet alle offenen I-Frames ab der gemeldeten Nummer neu (AX.25 2.0/2.2), nicht mehr nur eines.

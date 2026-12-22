@@ -195,6 +195,8 @@ class TestN2ResetKeepsData(unittest.TestCase):
         link = _three_out(self)
         link.c.parm_N2 = 2
         link.c.tx_raw += b'z' * 50                                          # still to send behind the window
+        link.run(3.5)                                                       # first poll
+        link.c.handle_rx(_frame('RR', nr=0))        # R42 c1: the peer is alive (answers without F), so a reset
         for _ in range(60):
             link.run(link.now() + 0.5)
             if link.c.l3_state_id == 2:

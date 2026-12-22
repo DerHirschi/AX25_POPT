@@ -145,6 +145,13 @@ ENTRIES = [
                'from baud rate, packet length and digis; if that is shorter, this value counts. Factory 3000 ms (the '
                'initial value of AX.25 2.2). Too small: PoPT polls before the peer acknowledges after its T2. '
                '500 to 30000.'), 'ms'),
+    _port_int('parm_T1_max', 'ax25.timer', ('T1 höchstens', 'T1 at most'),
+              ('Obergrenze für T1, wenn PoPT wiederholt nachfragen muss (T1 wächst mit jeder Nachfrage). Nie kürzer '
+               'als die gemessene Antwortzeit der Verbindung. Bestimmt mit N2, wie schnell eine verschwundene '
+               'Gegenstation erkannt wird. Ab Werk 30000 ms. 5000 bis 300000.',
+               'Upper limit of T1 when PoPT has to poll again and again (T1 grows with every poll). Never shorter '
+               'than the measured answer time of the link. Together with N2 it sets how fast a vanished peer is '
+               'found. Factory 30000 ms. 5000 to 300000.'), 'ms'),
     _port_int('parm_T1_jitter', 'ax25.timer', ('T1 Zufallszuschlag', 'T1 random addition'),
               ('Zufälliger Zuschlag auf T1 in Prozent, je Verbindung neu gewürfelt. Zwei Stationen, die sich nicht hören '
                '(versteckt hinter einem Digi), laufen sonst im Gleichschritt: Beide antworten auf dieselbe Wiederholung '

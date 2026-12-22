@@ -85,6 +85,25 @@ answering every repeated I frame with REJ.
 - *N2 polls without a final* end in a link reset (SABM) that keeps the data: open frames go out again as new
   ones from N(S) 0 after the UA, the user's send buffer stays, no new session (as the reset after FRMR). Up to
   round 41 the UA went through the connect path, which cleared the send buffer (AX-D3).
+- *Silent peer: give up after one round (round 42 c1, decision DEV-Plan-Protokoll AX25-28; a PoPT deviation from
+  2.2).* The link reset above follows only when the peer sent at least one frame on this link since the
+  recovery began (the first poll notes `rx_frame_count`): it lives but answers without F (AX-D3). Not one frame
+  of it: PoPT gives up as up to round 41 - one DISC, a message to the user and the link, no second N2 round
+  with SABM. 2.2 says 'establish data link' after N2; against a silent station that only doubles the time until
+  the user learns the link is gone (DEV-Converse: 500 s instead of 250 s with N2 20).
+- *Upper limit of T1 (round 42 c2, decision DEV-Plan-Protokoll AX25-28).* From the 4th try T1 grows to
+  T1 x (n2 + 4) / 3; the growth stops at `parm_T1_max` (port parameter, ms, 5000-300000, factory 30000), never
+  below the base (3 x SRTT, at least `parm_T1_min`): a slow link is not pushed under its answer time. Order:
+  base, growth, limit, random part (AX-HT1), EAX block. The T1 counted from the end of transmission (TX
+  confirmation) has the same limit. 2.2 grows without a limit (2^(RC+1) x SRT); the limit is PoPT's choice. With
+  c1 and N2 20 a silent peer behind a 1200 Bd digi is given up after about 560 s instead of 1145 / 2291 s.
+- *N(R) over frames not sent yet (round 42, decision DEV-Plan-Protokoll AX25-28).* 2.2: N(R) is valid in
+  V(A)..V(S), V(S) counting frames sent. PoPT counts V(S) when it builds a frame; an N(R) that would acknowledge
+  an I frame still waiting in `tx_buf_2send` (not handed to the port yet) is an invalid N(R): it goes the
+  `_nr_error` way (a single one is dropped and acknowledges nothing; NR_ERROR_IN_ROW over NR_ERROR_HOLD_S: link
+  reset). Seen in the disturbance fuzz: a late REJ of the last round of the sequence numbers acknowledged frames
+  that never went out. A frame already on the air is not covered (modulo 8 cannot tell a late copy from a
+  fresh N(R) there).
 - *T1 and T3 in the same tick.* When T1 has just polled and changed the state, the T3 check of that tick is left
   out: one poll, not two (up to round 40 also in S6 and S14–S16).
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`

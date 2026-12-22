@@ -290,7 +290,16 @@ class DefaultStat(object):
             R41b (AX-D3): as the reset after FRMR (link_reset_own): unacknowledged frames go out again as new ones
             after the UA, the user's data stays, no new session. Before: SABM, S2, and the UA went through
             S2 _accept, which cleared the send buffer. """
-        self._ax25conn.link_reset_own(why=f'no final after {int(self._ax25conn.n2)} polls from')
+        conn = self._ax25conn
+        start = conn.__dict__.get('_recovery_rx')
+        if start is not None and getattr(conn, 'rx_frame_count', None) == start:
+            # R42 c1 (decision DEV-Plan-Protokoll AX25-28, a PoPT deviation from 2.2 'establish data link'): not one
+            # frame of the peer since the recovery began - it is gone, a second N2 round with SABM only doubles the
+            # time. Give up as up to R41 (DISC). A peer that answered without F (AX-D3) gets the reset below
+            conn.handle_link_lost()
+            self.S1_end_connection(reconn=False)
+            return
+        conn.link_reset_own(why=f'no final after {int(conn.n2)} polls from')
         self._change_state(2)
 
     def _busy_poll(self, final_state: int, rnr: bool):
@@ -305,6 +314,7 @@ class DefaultStat(object):
             conn.send_RNR(pf_bit=True, cmd_bit=True)
         else:
             conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._recovery_begins()
         conn.n2 += 1
         conn.set_T1()
         self._change_state(final_state)
@@ -324,10 +334,18 @@ class DefaultStat(object):
             conn.send_RNR(pf_bit=True, cmd_bit=True)
         else:
             conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._recovery_begins()
         conn.n2 += 1
         conn.set_T1()
         self._change_state(final_state)
         return True
+
+    def _recovery_begins(self):
+        """ R42 c1: the first poll of a timer recovery (RC 0 -> 1) notes the peer's frame count; _n2_reset tells by it
+            whether the peer sent anything since """
+        conn = self._ax25conn
+        if not conn.n2:
+            conn._recovery_rx = getattr(conn, 'rx_frame_count', None)
 
 class S1Frei(DefaultStat):  # INIT RX
     """
