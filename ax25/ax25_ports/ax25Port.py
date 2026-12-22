@@ -12,7 +12,7 @@ from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
-from ax25.ax25_l2.ax25_path import duplicate_digi, repeated_by_us
+from ax25.ax25_l2.ax25_path import collapse_adjacent, duplicate_digi, repeated_by_us
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
@@ -1135,10 +1135,18 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         return False
                     dup = duplicate_digi(ax25_frame.via_calls)
                     if dup:
-                        # R41 3d: accepted (the peer chose the path, we answer on it), but said once per link
-                        logger.warning(f"Port {self.port_id}: link {ax25_frame.from_call.call_str} > "
-                                       f"{ax25_frame.to_call.call_str}: the path repeats digi {dup} "
-                                       f"(every frame goes over it twice)")
+                        # R41 3d: accepted (the peer chose the path, we answer on it), said once per link. The
+                        # same digi right after itself is how TNN builds the path of its onward link (capture
+                        # 22.12., no frame goes twice): DEBUG. A digi again later in the path ('A,B,A'): WARNING
+                        loop = duplicate_digi(collapse_adjacent(ax25_frame.via_calls))
+                        if loop:
+                            logger.warning(f"Port {self.port_id}: link {ax25_frame.from_call.call_str} > "
+                                           f"{ax25_frame.to_call.call_str}: the path repeats digi {loop} "
+                                           f"(every frame goes over it twice)")
+                        else:
+                            logger.debug(f"Port {self.port_id}: link {ax25_frame.from_call.call_str} > "
+                                         f"{ax25_frame.to_call.call_str}: same digi {dup} twice in a row, "
+                                         f"as TNN builds its paths")
                     if app_binder is not None and not app_binder.attach(self.connections[uid]):
                         # not bound (e.g. the constructor took an L3 link): the emulator gives the channel
                         # back, the link ends - it must not run unbound under the CLI type TNC
