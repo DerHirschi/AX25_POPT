@@ -149,15 +149,10 @@ class DefaultStat(object):
             self._change_state(2)
 
     def _rx_DM(self):
-        # RESET !!!!!!!
+        """ DM while connected (S5..S16): the peer has no link any more. AX.25 2.2 SDL (Connected and Timer
+            Recovery, "DM": error E, disconnected): no DISC of our own - the peer answered it with one more DM.
+            Before: DISC, then the end (TNN capture 22.12.: a peer ends its links with DM every few minutes). """
         if self.stat_index:
-            """
-            self._ax25conn.reset_conn() ####
-            self._ax25conn.send_connect()
-            self._ax25conn.set_T1()
-            self._change_state(2)
-            """
-            self._ax25conn.send_DISC()
             self.S1_end_connection()
 
 

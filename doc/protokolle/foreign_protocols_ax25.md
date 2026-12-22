@@ -43,6 +43,10 @@ authors of other software know what to expect. The base protocol is foreign and 
 Not a deviation: on connection setup (link free) PoPT answers an SABME with DM when `eax_mode` is `off`, as the
 specification says.
 
+Not a deviation (since round 41): a DM on an established link (all connected states, also waiting for a final or
+busy) ends the link without a DISC of PoPT's own, as the AX.25 2.2 SDL says. Before, PoPT sent a DISC first, which
+the peer answered with another DM. A TNN capture showed a peer that ends its links with DM every few minutes.
+
 **Link reset (round 27), in detail:** on SABM or SABME on an existing link PoPT resets the link in every connected
 state. It sends UA, sets V(S) and V(R) to 0 and sets the modulus by the frame type (SABM: 8, SABME: 128). Then L2
 and L3 above apply.
