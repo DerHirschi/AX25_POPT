@@ -128,8 +128,10 @@ def fields(kind: str, part: str = 'trigger') -> list:
     return copy.deepcopy(_PARTS.get(part, {}).get(kind, []))
 
 
-def describe(rule, lang: str = 'de') -> str:
-    """ short text for the list: 'Uhrzeit 08:00 -> Bake, Sysop-Meldung' """
+def describe(rule, lang: str = 'de', hide_command: bool = False) -> str:
+    """ short text for the list: 'Uhrzeit 08:00 -> Bake, Sysop-Meldung'. hide_command: without the command of a
+    CLI rule ('CLI -> Bake'), for readers who may not see the RULE FIRE words (System-Web role viewer, decision
+    Koordination 22.12.) """
     col = 0 if str(lang).lower().startswith('de') else 1
     if not isinstance(rule, dict):
         return ''
@@ -138,6 +140,8 @@ def describe(rule, lang: str = 'de') -> str:
     text = _NAMES.get(kind, (kind, kind))[col]
     if kind == 'window':
         text += f" {trig.get('from', '?')}-{trig.get('to', '?')}"
+    elif kind == 'cli' and hide_command:
+        pass
     elif kind in _DETAIL and _DETAIL[kind] in trig:
         text += f" {trig[_DETAIL[kind]]}"
     elif kind == 'dx_mode':

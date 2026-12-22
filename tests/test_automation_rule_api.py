@@ -390,5 +390,23 @@ class RejectedInListTest(Base):
         self.assertEqual(api.list_rules()[0]['rejected'], '')
 
 
+class DescribeHideCommandTest(unittest.TestCase):
+    """ decision Koordination 22.12.: the System-Web role viewer does not see the RULE FIRE words """
+
+    def test_cli_command_hidden(self):
+        r = rule('a')
+        r['trigger'] = {'type': 'cli', 'command': 'DOOR'}
+        self.assertIn('DOOR', rule_api.describe(r, 'de'))                         # counter check: shown by default
+        for lang in ('de', 'en'):
+            text = rule_api.describe(r, lang, hide_command=True)
+            self.assertNotIn('DOOR', text)
+            self.assertTrue(text.startswith('CLI ->'), text)
+
+    def test_other_triggers_unchanged(self):
+        r = rule('a')
+        r['trigger'] = {'type': 'time', 'at': '08:00'}
+        self.assertEqual(rule_api.describe(r, 'de', hide_command=True), rule_api.describe(r, 'de'))
+
+
 if __name__ == '__main__':
     unittest.main()
