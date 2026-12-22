@@ -10,6 +10,7 @@ from tkinter import ttk
 
 from gui.guiToplevelBase import PoPTToplevel
 from gui.dama import model as m
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.routing.common import theme_background, theme_foreground
 
 TICK = 2.0
@@ -129,6 +130,7 @@ class DamaDiagWin(PoPTToplevel):
         self.tabs.add(self.master_tab, text=tr('dd_tab_master'))
         self.tabs.add(self.event_tab, text=tr('dd_tab_events'))
         self.tabs.bind('<<NotebookTabChanged>>', lambda _e: self.refresh())
+        self.row_menus = self._call_menus(root_win)
 
         foot = ttk.Frame(self)
         foot.pack(fill=tk.X, padx=8, pady=(0, 8))
@@ -136,6 +138,14 @@ class DamaDiagWin(PoPTToplevel):
 
         self._theme_tk()
         self.refresh()
+
+    def _call_menus(self, root_win) -> list:
+        """ PRIO 67: on the call of every table (the masters in the slave view, our slaves, the events)
+        'station monitor' and 'open in user DB'; copy cell / row(s) from the base menu. Nothing sends (N5). """
+        entries = [station_monitor_entry(root_win, 'dd_c_call'),
+                   ('action', 'rm_open_userdb', lambda call: open_userdb(root_win, call), 'dd_c_call')]
+        return [RowMenu(tree, entries, self.tr)
+                for tree in (self.slave_tab.tree, self.master_tab.tree, self.event_tree)]
 
     def _theme_tk(self):
         bg, fg = theme_background(self), theme_foreground(self)
