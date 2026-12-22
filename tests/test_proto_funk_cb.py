@@ -430,6 +430,35 @@ class _Base(unittest.TestCase):
 
 
 # long run seeds of a fixed finding, kept as a guard that runs in the short mode too
+DIDADIT_GIVES_UP = (('digi', 'zeitplan', 9),)    # long set: wanted abort on a bad channel (own test below)
+
+
+def _didadit_qso_after_abort(seed, n=6000):
+    """ what B's QSO window shows from the start of a DIDADIT transfer until both ends are gone """
+    ft_env, FileTransport = _ft()
+    tmp = tempfile.mkdtemp(prefix='funk_ft_')
+    try:
+        src, dl = os.path.join(tmp, 'src'), os.path.join(tmp, 'dl')
+        os.makedirs(src)
+        os.makedirs(dl)
+        path = os.path.join(src, 'funk.bin')
+        with open(path, 'wb') as f:
+            f.write(_rand(n, seed + 31))
+        os.utime(path, (FILE_MTIME, FILE_MTIME))
+        with ft_env(dl), FunkSim(seed=seed, hoeren='digi', fremd='zeitplan') as s:
+            s.connect()
+            a, b = s.a.conn, s.b.conn
+            t0, n0 = s.clock.now, len(b.rx_data)
+            ft = FileTransport(filename=path, protocol='DIDADIT', connection=a, tx_wait=0, direction='TX')
+            ft.ft_init()
+            a.ft_queue.append(ft)
+            s.run_until(lambda: s.clock.now > t0 + 30 and a.ft_obj is None and not a.ft_queue and b.ft_obj is None,
+                        WORK_MAX_S)
+            return bytes(b.rx_data[n0:])
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
 BBS_F1_SEEDS = (4, 5, 11)       # FBB forward through the digi, 5 + 3 mails (BBS-F1, fixed 1a8a8498)
 
 
@@ -464,9 +493,29 @@ class TestFileTransfer(_Base):
                 self.assertRun(run_ft('Yapp', 'digi', 'zeitplan', seed, n=6000))
 
     def test_didadit_file_arrives_unchanged(self):
-        for v in self.each():
+        for v in self.each(known=DIDADIT_GIVES_UP):
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_ft('DIDADIT', *v, n=6000 if LANG else 2500))
+
+    @unittest.skipUnless(LANG, 'seed 9 is in the long set only')
+    def test_didadit_bad_channel_receiver_gives_up(self):
+        """ known, wanted (DEV-FileTransfer 22.12., FILETRANSFER>TESTWACHE-25): digi zeitplan seed 9, 6000 octets -
+            the answers of B to A's polls are lost for 180 s over the digi; B's DIDADIT gives up in RECV after
+            HEARD_MAX timeouts without a DIDADIT byte (security review FT-F2 S1), the link lives on. The part
+            stays in the resume store for a new sending. """
+        res = run_ft('DIDADIT', 'digi', 'zeitplan', 9, n=6000)
+        ok, detail = res.ok['daten']
+        self.assertFalse(ok, 'seed 9 now arrives: take it out of DIDADIT_GIVES_UP')
+        self.assertIn(".popt-part', 4096)", detail)
+        self.assertTrue(res.ok['verbunden'][0] and res.ok['ende'][0], res.ok)
+
+    @unittest.skipUnless(LANG, 'seed 9 is in the long set only')
+    @unittest.expectedFailure       # FT-QSO1 (Testwache 22.12.): blocks after the timeout abort land in the QSO
+    def test_didadit_after_giving_up_no_blocks_in_the_qso(self):
+        """ after B's timeout abort A's blocks still coming show up as binary in B's QSO window (1152 octets) """
+        qso = _didadit_qso_after_abort(9)
+        binary = sum(not (32 <= c < 127 or c in (9, 10, 13)) for c in qso)
+        self.assertLess(binary, 16, f'{len(qso)} octets in the QSO of B, {binary} not text: {qso[:60]!r}')
 
     def test_didadit_block_longer_than_the_timeout(self):
         """ FT-F1 as small as it gets: no loss, no foreign traffic, only the answer delay of the profile. A block
