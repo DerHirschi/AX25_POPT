@@ -186,7 +186,8 @@ the clean-room description does not cover the case, so this is PoPT's own rule):
                          │  │                                     ▲
                          │  └── #HUF:ON# (collision) ──▶ on ──────┘
                          │                              + window: drop one plain #HUF:1#
-                         └── 60 s without answer ──▶ err (TX/RX off, held text plain)
+                         ├── 60 s without answer: stays in ask, one notice (slow)
+                         └── COMP OFF / disconnect ──▶ off (#HUF:NO# packed, then the held text)
 
             stop()                          #HUF:0#  (answer)
    on  ──────────────▶ ask (OFF sent, TX off) ─────────────────▶ off
