@@ -16,14 +16,16 @@ from gui.gui_classes.table_models import traces_change_key, side_mh_key
 from gui.schema.frame import SystemSchemaFrame
 from gui.guiMain.mon_filter_model import describe
 from gui.routing.common import Tooltip
+from gui.gui_classes.guiCL_tooltip import TabTip
 from gui.guiMain.frames.side_global import GlobalTab
-from gui.guiMain.frames.side_pages import GROUPS, code_of, group_of, page_of
+from gui.guiMain.frames.side_pages import FIXED, GROUP_KEY, GROUP_SHORT, PAGES, SHORT, TAB_PAD, TAB_STYLE, code_of, group_of, hidden_pages, page_of, shown_page
 from gui.prp.guiPRP_control import PRP_ControlFrame
 from gui.prp.prp_mon_option import build_prp_mon_option
 from gui.routing.status_view import RoutingStatusView
 from gui.bbs_gui.bbs_status_view import BBSStatusView, run_action as bbs_run_action
 from gui.boxmail.hook import tick as boxmail_tick
 from gui.boxmail.view import BoxMailView
+from gui.aprs.aprs_side_view import APRSMsgSideView
 from sound.popt_sound import SOUND
 
 
@@ -40,9 +42,11 @@ class SideTabbedFrame:
         self._getTabStr     = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         self._get_colorMap  = lambda: COLOR_MAP.get(self._root_class.style_name, ('black', '#d9d9d9'))
         ##########################################
+        ttk.Style(frame).configure(TAB_STYLE + '.Tab', padding=TAB_PAD)      # 12 short tabs in ~425 px
         self._tabControl = ttk.Notebook(
             frame,
             height=300,
+            style=TAB_STYLE,
         )
         self._tabControl.bind('<<NotebookTabChanged>>', self.on_ch_stat_change)
         port_handler    = self._root_class.get_PH_mainGUI()
@@ -70,6 +74,8 @@ class SideTabbedFrame:
         self._rnr_var        = tk.BooleanVar(frame)
         self._t2speech_var   = tk.BooleanVar(frame, value=self._root_class.get_ch_var().t2speech)
         self._autoscroll_var = tk.BooleanVar(frame, value=self._root_class.get_ch_var().autoscroll)
+        self._ansi_var       = tk.BooleanVar(frame, value=False)        # G8, per channel (was in the status bar)
+        self._ts_var         = tk.BooleanVar(frame, value=False)        # time stamps, per channel (idem)
         self._cliRemote_var  = tk.BooleanVar(frame, value=True)
         # RTT
         self._rtt_worst_var = tk.StringVar(frame)
@@ -84,52 +90,49 @@ class SideTabbedFrame:
         self._status_label_var  = tk.StringVar(frame, value='')
 
         ##########################################
-        # Sketch accepted by the user 22.12.: 6 main tabs, the rest as inner tabs (side_pages.GROUPS)
-        self._sub_nbs = {}
+        # User 22.12. (KOORDINATION>GUI-96/-99/-100): one flat row of tabs with the full area each; inner tabs only in
+        # the groups Einstellungen (channel, Global) and Post; short tab texts with the full name as tooltip, right click = pages shown (side_pages)
+        self._sub_nbs = {}                  # group -> inner notebook
         self._pages = {}
-        group_frames = {}
-        for group, inner in GROUPS:
-            if group == 'plot':
-                continue                        # added below, only when this side frame has a plot
-            if inner:
-                sub = ttk.Notebook(self._tabControl)
-                sub.bind('<<NotebookTabChanged>>', self.on_ch_stat_change)
-                self._sub_nbs[group] = sub
-                group_frames[group] = sub
-            else:
-                group_frames[group] = ttk.Frame(self._tabControl)
-                self._pages[group] = group_frames[group]
-            self._tabControl.add(group_frames[group], text=self._group_text(group))
-        stations, net, post = self._sub_nbs['stations'], self._sub_nbs['net'], self._sub_nbs['post']
-        tab1_kanal      = self._pages['kanal']
-        tab4_settings   = self._pages['global']
-        tab_connects    = self._add_page(stations, 'connects', ttk.Frame(stations), 'Connects')
-        tab2_mh         = self._add_page(stations, 'mh', ttk.Frame(stations), 'MH')
-        tab7_tracer     = self._add_page(stations, 'tracer', ttk.Frame(stations), 'Tracer')
+        self._hidden = []
+        nb = self._tabControl
+        settings = self._add_group(nb, 'settings')
+        tab1_kanal      = self._add_page(settings, 'kanal', ttk.Frame(settings))
+        tab4_settings   = self._add_page(settings, 'global', ttk.Frame(settings))
+        tab_connects    = self._add_page(nb, 'connects', ttk.Frame(nb))
+        tab2_mh         = self._add_page(nb, 'mh', ttk.Frame(nb))
+        tab7_tracer     = self._add_page(nb, 'tracer', ttk.Frame(nb))
         # Routing status (ROADMAP 6.4 / 6.5.4)
-        tab_routing     = self._add_page(net, 'routing', ttk.Frame(net), self._getTabStr('rt_side_tab'))
+        tab_routing     = self._add_page(nb, 'routing', ttk.Frame(nb))
         self._routing_status = RoutingStatusView(tab_routing, on_select=self._open_routing, height=12)
         self._routing_status.pack(fill='both', expand=True)
         # SY7: system schema, compact (boxes and states); a click opens the full window
-        self._schema = SystemSchemaFrame(net, self._root_class, compact=True, theme='theme')
-        self._add_page(net, 'schema', self._schema, self._getTabStr('sy_side_tab'))
-        tab6_monitor    = self._add_page(net, 'monitor', ttk.Frame(net), 'Monitor')
+        self._schema = SystemSchemaFrame(nb, self._root_class, compact=True, theme='theme')
+        self._add_page(nb, 'schema', self._schema)
+        tab6_monitor    = self._add_page(nb, 'monitor', ttk.Frame(nb))
+        post = self._add_group(nb, 'post')
         # PRIO 58b (DEV-BBS K1c): compact BBS status; memory snapshot, no DB
-        tab_bbs         = self._add_page(post, 'bbs', ttk.Frame(post), self._getTabStr('bbs_side_tab'))
+        tab_bbs         = self._add_page(post, 'bbs', ttk.Frame(post))
         self._bbs_status = BBSStatusView(tab_bbs, on_select=self._open_bbs, on_action=self._bbs_action, height=12)
         self._bbs_status.pack(fill='both', expand=True)
         # Box mail list (DEV-GUI 22.12., WinSTOP idea): passive list of a foreign box
         self._boxmail = BoxMailView(post, self._root_class, self._getTabStr, height=8)
-        self._add_page(post, 'boxmail', self._boxmail, self._getTabStr('bxm_side_tab'))
-        tab_prp         = self._add_page(post, 'prp', ttk.Frame(post), self._getTabStr('prp_settings'))
+        self._add_page(post, 'boxmail', self._boxmail)
+        # APRS messages (DEV-APRS, KOORDINATION>APRS-31 / GUI-98): list like the BBS tab, opens the message window
+        self._aprs_msgs = APRSMsgSideView(post, self._root_class, self._getTabStr, height=8)
+        self._add_page(post, 'aprs', self._aprs_msgs)
+        tab_prp         = self._add_page(nb, 'prp', ttk.Frame(nb))
         if plot_frame:
             self.side_plot = self._side_frame(plot_frame)
-            self._tabControl.add(self.side_plot, text=self._getTabStr('stat_bw_tab'))     # B10 (was 'BW-Plot')
-            self._pages['plot'] = self.side_plot
+            self._add_page(nb, 'plot', self.side_plot)                  # B10: full name 'stat_bw_tab' as tooltip
         elif path_frame:
             self.side_plot = self._side_frame(path_frame)
-            self._tabControl.add(self.side_plot, text='Pacman')
-            self._pages['plot'] = self.side_plot
+            self._add_page(nb, 'plot', self.side_plot, text='Pacman')
+        self._tab_tip = TabTip(nb, self._page_full_text)
+        nb.bind('<Button-3>', self._tab_menu, add='+')
+        for inner in self._sub_nbs.values():
+            inner.tip = TabTip(inner, self._page_full_text)
+            inner.bind('<Button-3>', self._tab_menu, add='+')
         # the saved codes of the pages (get_tab_index / set_tab_index, gui_cfg_rtab_index)
         self._routing_tab_index = code_of('routing')
         self._bbs_tab_index     = code_of('bbs')
@@ -229,6 +232,13 @@ class SideTabbedFrame:
                                           command=self._chk_autoscroll
                                           )
         autoscroll.place(x=10, y=parm_y)
+        # ANSI colours and time stamps of this channel (user 22.12., KOORDINATION>GUI-100: from the status bar here,
+        # the state is the tick); not on the monitor channel 0
+        self._ansi_box = ttk.Checkbutton(tab1_kanal, text='ANSI', variable=self._ansi_var, command=self._chk_ansi)
+        self._ansi_box.place(x=150, y=200)
+        self._ts_box = ttk.Checkbutton(tab1_kanal, text=self._getTabStr('gtab_ts'), variable=self._ts_var,
+                                       command=self._chk_timestamp)
+        self._ts_box.place(x=150, y=225)
 
         # Remote /CLI Remote
         parm_y = 250
@@ -853,10 +863,20 @@ class SideTabbedFrame:
             return self._schema.tasker()
         if page == 'boxmail':
             return self._boxmail.tasker()
+        if page == 'aprs':
+            return self._update_aprs_msgs()
         if page in self._tasker_dict:
             self._tasker_dict[page]()
             return True
         return False
+
+    def _update_aprs_msgs(self):
+        """ APRS tab shown: its list is seen, so the APRS mail alarm sign goes off (as with the message window) """
+        ret = self._aprs_msgs.tasker()
+        alarm = getattr(getattr(self._root_class, 'Alarm_Frame', None), 'is_aprsMail_alarm', None)
+        if callable(alarm) and alarm() and hasattr(self._root_class, 'reset_aprsMail_alarm'):
+            self._root_class.reset_aprsMail_alarm()
+        return ret
 
     def _update_routing_status(self):
         """Routing tab: published engine snapshot, no lock in the Tk thread."""
@@ -1225,6 +1245,8 @@ class SideTabbedFrame:
         if self._t2speech_var.get() != self._root_class.get_ch_var().t2speech:
             self._t2speech_var.set(self._root_class.get_ch_var().t2speech)
             ret = True
+        if self.show_channel_checks():      # the other side frame may have switched them
+            ret = True
         return ret
         # self._update_ch_echo()
 
@@ -1242,6 +1264,40 @@ class SideTabbedFrame:
 
     def _chk_t2speech(self):
         self._root_class.get_ch_var().t2speech = bool(self._t2speech_var.get())
+
+    def show_channel_checks(self):
+        """ channel change / start: ANSI and time from the channel's options (ChVars); off on channel 0 """
+        on = bool(self._root_class.channel_index)
+        ch_vars = self._root_class.get_ch_var()
+        ansi = on and bool(getattr(ch_vars, 'ansi_opt', False))
+        stamp = on and bool(getattr(ch_vars, 'timestamp_opt', False))
+        changed = (self._ansi_var.get(), self._ts_var.get()) != (ansi, stamp)
+        self._ansi_var.set(ansi)
+        self._ts_var.set(stamp)
+        for box in (getattr(self, '_ansi_box', None), getattr(self, '_ts_box', None)):
+            if box is not None:
+                box.state(['!disabled'] if on else ['disabled'])
+        return changed
+
+    def _chk_ansi(self):
+        if not self._root_class.channel_index:
+            self._ansi_var.set(False)
+            return
+        self._root_class.get_ch_var().ansi_opt = bool(self._ansi_var.get())
+        qso_frame = getattr(self._root_class, 'qso_frame', None)
+        if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
+            qso_frame.reset_ansi(self._root_class.channel_index)       # no half sequence from before
+
+    def _chk_timestamp(self):
+        """ time stamps before the QSO lines of this channel (not on the monitor channel 0) """
+        if not self._root_class.channel_index:
+            self._ts_var.set(False)
+            return
+        ch_vars = self._root_class.get_ch_var()
+        ch_vars.timestamp_opt = bool(self._ts_var.get())
+        qso_frame = getattr(self._root_class, 'qso_frame', None)
+        if ch_vars.timestamp_opt and qso_frame is not None and hasattr(qso_frame, 'stamper'):
+            qso_frame.stamper.reset(self._root_class.channel_index)
 
     def _chk_autoscroll(self):
         self._root_class.get_ch_var().autoscroll = bool(self._autoscroll_var.get())
@@ -1268,25 +1324,49 @@ class SideTabbedFrame:
             port_handler.connection_manager.disco_all_Conn()
 
     # ================================ pages (side_pages.py)
-    def _group_text(self, group: str) -> str:
-        if group == 'kanal':
-            return self._getTabStr('channel')
-        if group == 'global':
-            return 'Global'
-        return self._getTabStr('gtab_side_' + group)
+    _FULL_KEY = {'kanal': 'channel', 'routing': 'rt_side_tab', 'schema': 'sy_side_tab', 'bbs': 'bbs_side_tab',
+                 'boxmail': 'bxm_side_tab', 'prp': 'prp_settings', 'plot': 'stat_bw_tab', 'aprs': 'aprs_side_tab_tip'}
+    _FULL_TEXT = {'global': 'Global', 'connects': 'Connects', 'mh': 'MH', 'tracer': 'Tracer', 'monitor': 'Monitor'}
 
-    def _add_page(self, notebook, page: str, frame, text: str):
-        notebook.add(frame, text=text)
+    def _full_text(self, page: str) -> str:
+        if page == 'plot' and getattr(self, '_plot_text', None):
+            return self._plot_text
+        key = self._FULL_KEY.get(page)
+        return self._getTabStr(key) if key else self._FULL_TEXT.get(page, page)
+
+    def _page_full_text(self, widget) -> str:
+        for group, inner in self._sub_nbs.items():
+            if inner is widget:
+                return self._getTabStr(GROUP_KEY[group])
+        for page, frame in self._pages.items():
+            if frame is widget:
+                return self._full_text(page)
+        return ''
+
+    def _add_group(self, notebook, group: str):
+        inner = ttk.Notebook(notebook, style=TAB_STYLE)
+        notebook.add(inner, text=GROUP_SHORT[group])
+        self._sub_nbs[group] = inner
+        return inner
+
+    def _notebook_of(self, page: str):
+        group = group_of(page)
+        return self._sub_nbs.get(group, self._tabControl) if group else self._tabControl
+
+    def _add_page(self, notebook, page: str, frame, text: str = None):
+        if text is not None:
+            self._plot_text = text      # Pacman: its own name, no short text
+        notebook.add(frame, text=text or SHORT[page])
         self._pages[page] = frame
         return frame
 
     def _page_now(self):
-        """ the page shown: the main tab, or the inner tab of a group """
+        """ the page shown """
         try:
             widget = self._tabControl.nametowidget(self._tabControl.select()) if self._tabControl.select() else None
-            for sub in getattr(self, '_sub_nbs', {}).values():
-                if widget is sub:
-                    widget = sub.nametowidget(sub.select()) if sub.select() else None
+            for inner in getattr(self, '_sub_nbs', {}).values():
+                if widget is inner:
+                    widget = inner.nametowidget(inner.select()) if inner.select() else None
                     break
         except (TclError, KeyError):
             return None
@@ -1297,19 +1377,73 @@ class SideTabbedFrame:
 
     def select_page(self, page: str) -> bool:
         frame = getattr(self, '_pages', {}).get(page)
-        if frame is None:
+        if frame is None or page in self._hidden:
             return False
         try:
-            group = group_of(page)
-            sub = self._sub_nbs.get(group)
-            if sub is not None:
-                sub.select(frame)
-                self._tabControl.select(sub)
-            else:
-                self._tabControl.select(frame)
-        except (TclError, KeyError):
+            inner = self._notebook_of(page)
+            if inner is not self._tabControl:
+                self._tabControl.select(inner)
+            inner.select(frame)
+        except TclError:
             return False
         return True
+
+    # ---------------------------------------------------------------- tabs shown (right click on the tab row)
+    def hidden_pages(self) -> list:
+        """ for gui_cfg_rtab_hidden """
+        return list(self._hidden)
+
+    def set_hidden_pages(self, raw):
+        for page in hidden_pages(raw):
+            self.show_page(page, False)
+
+    def show_page(self, page: str, on: bool):
+        """ show / hide one tab; 'kanal' always stays; hiding the page shown goes to 'kanal' """
+        frame = self._pages.get(page)
+        if frame is None or page in FIXED or on == (page not in self._hidden):
+            return
+        notebook = self._notebook_of(page)
+        group = group_of(page)
+        try:
+            if on:
+                if group:
+                    self._tabControl.add(notebook)  # the group comes back too
+                notebook.add(frame)                 # a hidden tab comes back at its place
+                self._hidden.remove(page)
+            else:
+                was = self._page_now() == page
+                notebook.hide(frame)
+                self._hidden.append(page)
+                if group and all(p in self._hidden for p in self._pages if group_of(p) == group):
+                    self._tabControl.hide(notebook)     # a group without a shown page
+                if was:
+                    self.select_page(FIXED[0])
+        except TclError:
+            pass
+
+    def _tab_menu(self, event):
+        """ N5: only shows / hides tabs (nothing is sent) """
+        menu = tk.Menu(self._tabControl, tearoff=False)
+        last_group = None
+        for page in PAGES:
+            if page not in self._pages:
+                continue
+            if group_of(page) != last_group and menu.index('end') is not None:
+                menu.add_separator()
+            last_group = group_of(page)
+            var = tk.BooleanVar(menu, value=page not in self._hidden)
+            own = page == 'plot' and getattr(self, '_plot_text', None)          # Pacman: no short text
+            label = self._full_text(page) if own else f"{SHORT[page]} – {self._full_text(page)}"
+            if group_of(page):
+                label = f"{GROUP_SHORT[group_of(page)]} › {label}"
+            menu.add_checkbutton(label=label, variable=var, state='disabled' if page in FIXED else 'normal',
+                                 command=lambda p=page, v=var: self.show_page(p, v.get()))
+        self._tab_menu_vars = menu          # keeps the BooleanVars alive while the menu is open
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+        return 'break'
 
     def get_tab_index(self):
         """ the saved value of the page shown (side_pages.code_of), None when unknown """
@@ -1320,7 +1454,7 @@ class SideTabbedFrame:
         """ a saved value: a page code, or the flat index of before R41 (side_pages.page_of) """
         page = page_of(tab_id)
         if page is not None:
-            self.select_page(page)
+            self.select_page(shown_page(page, self._hidden))
 
     def _get_mh(self):
         try:

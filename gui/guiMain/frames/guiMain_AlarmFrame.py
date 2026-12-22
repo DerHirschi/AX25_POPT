@@ -20,6 +20,7 @@ STATUS_FRM_CFG = {
             'horizontal': True,
             'icon_size': 10,
             'icon_pad': 3,
+            'icon_label_opts': {'pady': 0, 'bd': 0},       # user 22.12. (GUI-101): less border above/below
             'bg_color': '#313336',
             'icon_cfg': {
                 'diesel': {
@@ -234,7 +235,7 @@ class AlarmIconFrame(tk.Frame):
         # =============================
         # New Frame
         new_frame = tk.Frame(self, bg='#313336', height=12)
-        new_frame.pack(fill='x', pady=5, expand=False)
+        new_frame.pack(fill='x', pady=1, expand=False)       # user 22.12. (GUI-101): was 5, icon size unchanged
 
         # =============================
         # Status  Frame
@@ -483,6 +484,9 @@ class AlarmIconFrame(tk.Frame):
             return
         self._status_frame.set_icon_alarm_state('new_aprs_mail', alarm_set)
         self._aprsMail_alarm_state = alarm_set
+
+    def is_aprsMail_alarm(self) -> bool:
+        return bool(self._aprsMail_alarm_state)
 
     def set_pmsMailAlarm(self, alarm_set=True):
         self._status_frame.set_icon_alarm_state('new_mail', alarm_set)

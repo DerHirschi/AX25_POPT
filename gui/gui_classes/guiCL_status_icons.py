@@ -45,7 +45,8 @@ BOOL_TO_GUI_STATE = lambda b: 'normal' if b else 'disabled'
 
 
 class StatusIcon:
-    def __init__(self, status_frame: tk.Frame, state_cfg: dict, icon_size=12, bg_color=STATE_FRAME_DEF_BG_COLOR):
+    def __init__(self, status_frame: tk.Frame, state_cfg: dict, icon_size=12, bg_color=STATE_FRAME_DEF_BG_COLOR,
+                 label_opts=None):
         self._status_frame = status_frame
         self._state_cfg = state_cfg
         self._current_state_key = STAT_FRAME_DEF_STAT_KEY
@@ -70,7 +71,8 @@ class StatusIcon:
             foreground=color,
             background=bg_color,
             disabledforeground=color_disabled,
-            state=BOOL_TO_GUI_STATE(self._icon_state)
+            state=BOOL_TO_GUI_STATE(self._icon_state),
+            **(label_opts or {})
         )
 
     def _current_state_cfg(self):
@@ -166,7 +168,8 @@ class StatusFrame:
                 self._status_frame,
                 state_cfg,
                 icon_size=individual_size,  # individuelle Größe
-                bg_color=bg
+                bg_color=bg,
+                label_opts=self._frame_cfg.get('icon_label_opts'),     # e.g. {'pady': 0}: a slimmer bar
             )
             self._icon_tab[name] = icon
 

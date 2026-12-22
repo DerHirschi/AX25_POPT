@@ -448,8 +448,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.dw_monitor.save(guiCfg)    # R40: pane open/height, chosen instance
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
-        except (ValueError, tk.TclError):
+        except (ValueError, TypeError, tk.TclError):
             pass
+        # user 22.12.: the tabs hidden per side frame (right click on the tab row)
+        guiCfg['gui_cfg_rtab_hidden'] = [list(getattr(side, 'hidden_pages', lambda: [])())
+                                         for side in (self.tabbed_sideFrame, self.tabbed_sideFrame2)]
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
@@ -529,6 +532,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #self.own_qth = guiCfg.get('gui_cfg_qth', '')
         """ Tab Index / Side Frame Tabs """
         tab1_index, tab2_index = guiCfg.get('gui_cfg_rtab_index', (None, None))
+        hidden = guiCfg.get('gui_cfg_rtab_hidden') or ((), ())
+        for side, raw in zip((self.tabbed_sideFrame, self.tabbed_sideFrame2), tuple(hidden) + ((), ())):
+            if hasattr(side, 'set_hidden_pages'):
+                side.set_hidden_pages(raw)
         self.tabbed_sideFrame.set_tab_index(tab1_index)
         self.tabbed_sideFrame2.set_tab_index(tab2_index)
         self.channel_index = guiCfg.get('gui_parm_channel_index', 1)
@@ -794,26 +801,15 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._pre_txt_frame.update_qso_Vars()
 
         ch_vars = self.get_ch_var(ch_index=self.channel_index)
-        bg      = self._get_colorMap()[1]
         ch_vars.new_data_tr = False
         ch_vars.rx_beep_tr  = False
 
         # self.main_class: gui.guiMainNew.TkMainWin
-        if ch_vars.rx_beep_opt and self.channel_index:
-            self.AX25StatusBar.rx_beep_var.set(1)
-            self.AX25StatusBar.rx_beep_box.configure(bg='green')
-        else:
-            self.AX25StatusBar.rx_beep_var.set(0)
-            self.AX25StatusBar.rx_beep_box.configure(bg=bg)
-
-        self.AX25StatusBar.ansi_var.set(1 if (getattr(ch_vars, 'ansi_opt', False) and self.channel_index) else 0)
-
-        if ch_vars.timestamp_opt and self.channel_index:
-            self.AX25StatusBar.ts_box_var.set(True)
-            #self._ts_box_box.configure(bg='green')
-        else:
-            self.AX25StatusBar.ts_box_var.set(False)
-            #self._ts_box_box.configure(bg=bg)
+        # user 22.12.: tick + green for RX-BEEP (channel change and start); ANSI and time are in the channel tab
+        self.AX25StatusBar.show_channel_checks(rx_beep=bool(self.channel_index) and bool(ch_vars.rx_beep_opt))
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if hasattr(side, 'show_channel_checks'):
+                side.show_channel_checks()
 
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))

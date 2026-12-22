@@ -231,5 +231,85 @@ class TestStore(_Base):
         self.assertEqual(box_key('MD1BBS-8'), 'MD1BBS-8')
 
 
+class TestRealBoxPages(unittest.TestCase):
+    """ KOORDINATION>GUI-97 (user: box mail did not work): the real LM output of a PoPT box (cliBOX), sent through
+        the box's real page stop (cli_sidestop, 20 lines by default) and paged on with Return; every row is kept """
+
+    @staticmethod
+    def _box_output(n: int, sidestop: int) -> list:
+        import cli  # noqa: F401  (import order)
+        from types import SimpleNamespace as NS
+        from cli.cli_frontends.cliBOX import BoxCLI
+        from fnc.str_fnc import get_strTab
+
+        class Buf:
+            data = b''
+
+            def buffer_set(self, data):
+                self.data = data
+
+            @property
+            def is_empty(self):
+                return not self.data
+
+            @property
+            def buffer_get(self):
+                data, self.data = self.data, b''
+                return data
+
+        rows = [(100 + i, 1200 + i, 'MD1USR', 'MD1BBS.#BW.DEU.EU', 'MD2ABC', f'2026-12-22 17:{i % 60:02d}:00',
+                 f'Subject {i}', 1, f'BID{i}') for i in range(n)]
+        sent = []
+        box = BoxCLI.__new__(BoxCLI)
+        box._port_handler = NS(get_bbs=lambda: NS(get_pn_msg_tab_by_call=lambda call: list(rows)))
+        box._getTabStr_CLI = lambda k: get_strTab(k, 0)
+        box._call_unproven = lambda: False
+        box._to_call, box._logTag = 'MD1USR', ''
+        box._user_db_ent, box._session_sidestop = NS(cli_sidestop=sidestop), None
+        box._tx_buffer = Buf()
+        box._connection = NS(send_data=lambda data, use_prp=False: sent.append(('RX', data)))
+        box.change_cli_state = lambda state: None
+        box._encoding = ('UTF-8', 'ignore')
+        box._send_out_sidestop(box._cmd_box_lm().encode())
+        while not box._tx_buffer.is_empty:
+            sent.append(('TX', b'\r'))                 # the user pages on with Return
+            box._send_out_sidestop(box._tx_buffer.buffer_get)
+        return sent
+
+    def _seen(self, n, sidestop):
+        stored = []
+        obs = BoxMailObserver(lambda own: type('S', (), {'merge_rows': lambda s, box, r: stored.extend(r)})())
+        sent = self._box_output(n, sidestop)
+        for kind, data in sent:
+            (obs.feed_rx if kind == 'RX' else obs.feed_tx)(1, 'MD1USR', 'MD1BBS', data.decode())
+        obs.feed_rx(1, 'MD1USR', 'MD1BBS', '\r(1) MD1BBS de MD1USR>')
+        return sent, stored
+
+    def test_one_page(self):
+        sent, stored = self._seen(5, 20)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sorted(r.nr for r in stored), list(range(100, 105)))
+
+    def test_every_row_of_every_page(self):
+        sent, stored = self._seen(60, 20)
+        self.assertEqual(sum(1 for kind, _ in sent if kind == 'TX'), 3)       # four pages
+        self.assertEqual(sorted(r.nr for r in stored), list(range(100, 160)))
+        self.assertTrue(all(r.title.startswith('Subject ') and r.frm == 'MD2ABC' for r in stored))
+
+    def test_no_page_stop(self):
+        _sent, stored = self._seen(30, 0)
+        self.assertEqual(len(stored), 30)
+
+    def test_half_row_is_not_dropped(self):
+        """ only an open prompt line is dropped at the user's input, never half a list row still coming in """
+        stored = []
+        obs = BoxMailObserver(lambda own: type('S', (), {'merge_rows': lambda s, box, r: stored.extend(r)})())
+        last = popt_row(*ROWS[0])
+        obs.feed_rx(1, 'MD1USR', 'MD1BBS', popt_list(ROWS[1:])[:-1] + last[:20])
+        obs.feed_tx(1, 'MD1USR', 'MD1BBS', '\r')
+        obs.feed_rx(1, 'MD1USR', 'MD1BBS', last[20:] + '\r\r')
+        self.assertEqual(sorted(r.nr for r in stored), [11, 12, 123456])
+
+
 if __name__ == '__main__':
     unittest.main()
