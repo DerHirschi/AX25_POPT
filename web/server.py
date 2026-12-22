@@ -443,6 +443,11 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         if not self.path.startswith('/') or url.scheme or url.netloc:
             self._refuse(400, 'url', rx=rx)
             return
+        if getattr(self.headers, 'defects', None):
+            # 'Forwarded : x' (space before the colon) is no header for the parser: it and every line after it
+            # vanish, so no check below would see them - such a request is refused (RFC 9112 5.1, W-23 N6)
+            self._refuse(400, 'header', rx=rx)
+            return
         for name in SINGLE_HEADERS:         # request smuggling / ambiguity behind a proxy
             if len(self.headers.get_all(name) or ()) > 1:
                 self._refuse(400, 'dup_header', rx=rx)
@@ -747,7 +752,10 @@ class WebListener:
         route, allowed = self.app.find(req.method, req.path)
         if route is None:
             if allowed:
-                return error_response(405)
+                resp = error_response(405)
+                allow = sorted(set(allowed) | ({'HEAD'} if 'GET' in allowed else set()))
+                resp.headers.append(('Allow', ', '.join(allow)))        # RFC 9110 (SECURITY>WEB-23 N3)
+                return resp
             return error_response(404)
         req.cookie = self._cookie(req.headers)
         # a background poll of the page (X-Poll: 1, only on GET) is no activity: an open tab nobody uses ends

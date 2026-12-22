@@ -234,8 +234,18 @@ class TestBasics(WebEnv):
         r = c.getresponse()
         r.read()
         self.assertEqual(r.status, 405)
+        self.assertEqual(r.getheader('Allow'), 'POST')                  # SECURITY>WEB-23 N3
         s = self.raw(b'PUT / HTTP/1.1\r\nHost: ' + self.host().encode() + b'\r\nContent-Length: 0\r\n\r\n')
         self.assertIn(b' 405 ', self.read_all(s).split(b'\r\n')[0])
+
+    def test_header_line_with_space_before_colon_refused(self):
+        """ SECURITY>WEB-23 N6: 'Forwarded : x' is no header for the parser, it and every line after it would
+        vanish unseen (also from the proxy header check) - 400 and a bad request report """
+        for line in (b'Forwarded : for=192.0.2.1', b'X-Real-IP\t: 192.0.2.1'):
+            s = self.raw(b'GET /api/health HTTP/1.1\r\nHost: ' + self.host().encode() + b'\r\n' + line +
+                         b'\r\nCookie: x=y\r\n\r\n')
+            self.assertIn(b' 400 ', self.read_all(s).split(b'\r\n')[0], line)
+        self.assertEqual([c[2]['reason'] for c in self.sec.reports('http_bad')], ['header', 'header'])
 
     def test_absolute_url_refused(self):
         s = self.raw(f'GET http://192.0.2.1/ HTTP/1.1\r\nHost: {self.host()}\r\n\r\n'.encode())
