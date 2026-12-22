@@ -804,3 +804,25 @@ class TestTrack(unittest.TestCase):
         self.assertIn("'/api/map/track?id=' + encodeURIComponent(id)", js)
         self.assertIn('drawTrack();', js)
         self.assertNotRegex(js, r'innerHTML|insertAdjacentHTML')
+
+
+class TestMarkersPage(unittest.TestCase):
+    """ APRS>WEB-8: a failed symbol fetch is tried once more (W1); with more than LABEL_MAX visible markers the
+    labels are hidden, the own one stays (W2) """
+    def read(self, *parts):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static',
+                               *parts), encoding='utf-8') as f:
+            return f.read()
+
+    def test_icon_retried_once(self):
+        js = self.read('bbs', 'map.js')
+        self.assertRegex(js, r"img\.addEventListener\('error', function retry\(\) \{\s*"
+                             r"img\.removeEventListener\('error', retry\);")       # once: the handler removes itself
+        self.assertIn('ICON_RETRY_MS', js)
+
+    def test_labels_hidden_when_crowded(self):
+        js = self.read('bbs', 'map.js')
+        css = self.read('common', 'app.css')
+        self.assertIn("layer.classList.toggle('nolbl', shown.length > LABEL_MAX)", js)
+        self.assertRegex(js, r'const LABEL_MAX = \d+;')
+        self.assertIn('.map-marks.nolbl .map-mark:not(.own) .lbl { display: none; }', css)

@@ -183,6 +183,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .map-mark .dot { width: 10px; height: 10px; margin: 7px; border-radius: 50%; background: var(--accent); }
 .map-mark .lbl { font-size: 12px; color: var(--fg); background: var(--bg); padding: 0 .2rem; border-radius: 3px;
   opacity: .85; }
+.map-marks.nolbl .map-mark:not(.own) .lbl { display: none; }
 .map-mark.own .lbl { font-weight: 700; color: var(--accent); }
 .map-info { position: absolute; right: .5rem; top: .5rem; max-width: 20rem; max-height: calc(100% - 1rem);
   overflow-y: auto; cursor: auto; user-select: text; background: var(--bg); padding: .6rem .8rem; gap: .3rem;
