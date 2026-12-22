@@ -18,14 +18,16 @@ class CompSimConn(l2sim.SimConn):
 
     def __init__(self, *args, **kw):
         super().__init__(*args, **kw)
-        self.comp = ConnComp(notice=lambda text: self._event(f'comp:{text}'), busy=self._comp_busy)
-        self._prp_remote = SimpleNamespace(prp_tx_buffer=SimpleNamespace(get_payload_fm_tx_buffer=self._read))
+        self.comp = ConnComp(notice=lambda text: self._event(f'comp:{text}'), busy=self._comp_busy,
+                             clock=lambda: l2sim.ax25Connection.time.time())    # the virtual clock of the Sim
+        self._prp_remote = SimpleNamespace(prp_tx_buffer=SimpleNamespace(get_payload_fm_tx_buffer=self._read),
+                                           is_tx_buffer=lambda: bool(self.tx_raw))
         self.comp.peer_offers(b'[PoPT-1.0-C$]')
         # as AX25Conn.__init__ builds it
         self._is_tx_buffer = lambda: (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
                                       (not self.comp.holding() and bool(self.tx_raw)))
         self.app_bind = None
-        self.tx_buf_rawData = None          # the PRP buffer of the real connection reads it; here _read
+        self.tx_buf_rawData = SimpleNamespace(is_empty=True)   # the data is in tx_raw (via _prp_remote here)
         self.rx_buf_rawData = bytearray()
         self.rx_buf_last_data = bytearray()
 
@@ -232,6 +234,23 @@ class TestHooks(unittest.TestCase):
             s.a.conn_disco()
             self.assertTrue(s.run_until(lambda: s.a.closed and s.b.closed, max_ticks=5000))
             self.assertTrue(bytes(s.b.rx_data).endswith(b'Bye\r'))
+
+    def test_quit_waits_for_held_text(self):
+        """ DEV-AX25: a quit path that goes to S4 when is_tx_buff_empty (CLI QUIT) must not drop the text
+            held while TOP waits; the peer never answers, after 60 s the text goes plain, then DISC """
+        with sim() as s:
+            s.a.comp.family_default = 'top'
+            self._connect(s)
+            s.b.comp = ConnComp(peer_allowed=lambda: False)     # B does not answer
+            s.a.comp.start()
+            s.a.tx_raw += b'73, bye\r'
+            s.run_until(lambda: False, max_ticks=s.tick + 30)
+            self.assertTrue(s.a.comp.holding())
+            self.assertFalse(s.a.is_tx_buff_empty)              # held text counts as data
+            self.assertTrue(s.run_until(lambda: s.a.is_tx_buff_empty, max_ticks=s.tick + 1000))
+            self.assertTrue(bytes(s.b.rx_data).endswith(b'73, bye\r'))
+            s.a.change_l3_state(4)                              # like cliMain._cron_s_quit
+            self.assertTrue(s.run_until(lambda: s.a.closed and s.b.closed, max_ticks=s.tick + 5000))
 
     def test_link_connection_untouched(self):
         with sim() as s:

@@ -164,6 +164,16 @@ connection calls it at three places:
 | `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after L3 and link/digi (a digi passes the frames on as they are), before pipe, FT, CLI and the QSO window |
 | `conn_disco` | `comp.stop(before_disconnect=True)` | with compression on, `//COMP 0` / `#HUF:NO#` (packed) goes out before the DISC; the connection already waits until its TX buffer is empty. An open `#HUF:ON#` is given up, the held text goes out plain. |
 
+While TOP waits, `_is_tx_buffer` says "nothing to send now", but `is_tx_buff_empty` counts the held text as
+data (DEV-AX25): a QUIT or another end of the connection waits for it. A received I frame is then not
+answered by an RR at once (the state table expects an I frame to carry N(R)); the peer polls after its T1.
+This lasts at most until the answer or the 60 s of the switch.
+
+A link reset (SABM on an established link, or our own after N2) leaves the COMP state, the TOP decoder and a
+started control line as they are: PoPT, like Linux, sends the unacknowledged frames again after the UA, so the
+byte stream goes on without a gap. A peer that drops them on a reset would bring TOP out of step; how SP, TOP
+and LinKT behave there is **(open)**, section 11.
+
 The frames from `pack()` go out unchanged; the connection does not cut or join them. A repetition (T1, REJ)
 sends the stored frame again and packs nothing anew. Notices (on, off, PACLEN lowered, errors) go to the QSO
 window and the logbook.
@@ -272,6 +282,7 @@ SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
 7. **(open, known gap)** A program that sends the control line in one frame together with plain text typed
    before it is not understood (3.1 frame rule): compression then stays off. No garbled text arises, only the
    gain is lost; the user can switch on with COMP. LinKT and TOP send the line alone.
-8. **(step 4)** The SID of the peer is not yet read for COMP (`peer_offers()` has no caller yet): until then SP
+8. **(open)** Link reset: whether SP, TOP and LinKT send their unacknowledged frames again after a reset (3.3).
+9. **(step 4)** The SID of the peer is not yet read for COMP (`peer_offers()` has no caller yet): until then SP
    is switched on from PoPT only with `force` (CLI `COMP ON`, GUI with a question), or after the peer's own
    `//COMP` line set `peer_can`. The GUI switch with its question comes with step 4 too.

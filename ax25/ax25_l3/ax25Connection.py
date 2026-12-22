@@ -2734,5 +2734,13 @@ class AX25Conn:
 
     @property
     def is_tx_buff_empty(self):
-        return not self.tx_buf_unACK and not self._is_tx_buffer()
+        """ nothing to send and nothing unacknowledged; user text held back by COMP (TOP waits for #HUF:1#) counts
+            as data (DEV-AX25): quit paths wait for it instead of dropping it """
+        return not self.tx_buf_unACK and not self._is_tx_buffer() and not self._comp_held()
+
+    def _comp_held(self) -> bool:
+        """ COMP holds user text back (_is_tx_buffer says 'nothing to send now') """
+        if self.comp is None or not self.comp.holding():
+            return False
+        return bool(self._prp_remote.is_tx_buffer() or not self.tx_buf_rawData.is_empty)
 

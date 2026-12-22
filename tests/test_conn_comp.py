@@ -92,7 +92,10 @@ class TestSp(unittest.TestCase):
     def test_broken_setting_is_fail_closed(self):
         b = Station()
         b.comp._peer_allowed = lambda: None.x
-        b.comp.rx(b'//COMP 1\r')
+        from ax25.ax25_comp import conn_comp
+        conn_comp.COMP_LOG_THROTTLE.reset()
+        with self.assertLogs('PoPT', 'ERROR'):
+            b.comp.rx(b'//COMP 1\r')
         self.assertIsNone(b.comp.active())
 
     def test_any_error_of_the_setting_is_fail_closed(self):
