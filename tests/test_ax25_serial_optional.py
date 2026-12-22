@@ -26,8 +26,8 @@ def _run_without_pyserial(code: str) -> subprocess.CompletedProcess:
 
 class TestWithoutPyserial(unittest.TestCase):
     def test_helper_loads(self):
-        # loaded by path: the package ax25.ax25_ports also loads ax25UI_Pipe, which still imports pyserial at the
-        # top (DEV-Core, F5 part 2) - this test covers the helper and the drivers' use of it
+        # loaded by path: covers the helper and the drivers' use of it on its own (the old pipe module that
+        # imported pyserial at the top is gone, R40 MUSS-3)
         res = _run_without_pyserial(
             "import importlib.util\n"
             "spec = importlib.util.spec_from_file_location('serial_opt', 'ax25/ax25_ports/serial_opt.py')\n"

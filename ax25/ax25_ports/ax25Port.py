@@ -173,8 +173,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         """ """
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
-        self.pipes              = {}            # old AX25Pipe objects: gone (SECURITY Härte R40 MUSS-3), always
-                                                # empty; kept for del_pipe and readers in core/pipe_manager
         self._ui_endpoints      = ()            # UI pipe endpoints (S3): a tuple, replaced under the lock
         self._ui_ep_lock        = threading.Lock()
         self.connections        = {}
@@ -2097,18 +2095,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             del self.dualPort_monitor_buf[:]
 
     ############################################################
-    # Pipe-Tool
-    def del_pipe(self, pipe):
-        if not pipe:
-            return False
-        if pipe.get_pipe_uid() in self.pipes.keys():
-            # self.port_handler.del_pipe_PH(pipe.uid)
-            self.pipes[pipe.get_pipe_uid()] = None
-            del self.pipes[pipe.get_pipe_uid()]
-            return True
-        return False
-
-    ############################################################
     # L3 Connection
     def build_new_connection(self,
                              own_call: str,
@@ -2197,8 +2183,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def del_connections(self, conn):
         self._popt_handler.connection_manager.del_link(conn.uid)
-        if conn.uid in self.pipes.keys():
-            del self.pipes[conn.uid]
         for conn_uid in list(self.connections.keys()):
             if conn == self.connections[conn_uid]:
                 del self.connections[conn_uid]
