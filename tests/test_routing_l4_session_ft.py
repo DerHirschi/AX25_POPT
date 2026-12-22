@@ -67,6 +67,47 @@ class TestProperties(unittest.TestCase):
         self.assertEqual(s.rx_frame_count, 0)
 
 
+class TestCircuitTakenOver(unittest.TestCase):
+    """Review DEV-Security: between the circuit's detach and on_netrom_disconnect a new circuit may take the
+    slot; the old session must not read its values."""
+
+    def test_foreign_circuit_reads_nothing_new(self):
+        peer = _peer(10)
+        cir = SimpleNamespace(unacked=2, last_peer=peer, rx_peer=None)
+        s = _session(cir)
+        cir.session = s
+        s.rx_frame_count
+        peer.conn.rx_frame_count = 14
+        self.assertEqual((s.l4_unacked, s.rx_frame_count), (2, 4))
+        cir.session = None                                  # detached: the slot is free
+        peer.conn.rx_frame_count = 50
+        self.assertEqual((s.l4_unacked, s.rx_frame_count), (0, 4))
+        cir.session = object()                              # a new circuit's session took it
+        cir.unacked = 7
+        self.assertEqual((s.l4_unacked, s.rx_frame_count), (0, 4))
+
+
+class TestInterlinksCapped(unittest.TestCase):
+    """Review DEV-Cleanup: the interlink pairs of the remote monitor are capped."""
+
+    def test_oldest_go_first(self):
+        from ax25.ax25_netrom.l4_session import INTERLINKS_MAX
+        s = object.__new__(NetRomL4Session)
+        s._interlinks = {}
+        s._prp_remote = mock.Mock()
+        patcher = mock.patch.object(NetRomL4Session, '_has_prp', new_callable=mock.PropertyMock, return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        for i in range(INTERLINKS_MAX):
+            s.remote_monitor_update_tx(dict(from_call_str=f'MD1A{i}', to_call_str='MD2BBB', pid_hex='0xcf'))
+        self.assertEqual(len(s._interlinks), INTERLINKS_MAX)
+        self.assertNotIn(('MD1A0', 'MD2BBB'), s._interlinks)
+        self.assertIn(('MD2BBB', f'MD1A{INTERLINKS_MAX - 1}'), s._interlinks)
+        s.remote_monitor_update_tx(dict(from_call_str=f'MD1A{INTERLINKS_MAX - 1}', to_call_str='MD2BBB',
+                                        pid_hex='0xf0'))
+        s._prp_remote.remote_monitor_update.assert_not_called()     # still hidden
+
+
 class TestReceiverSide(RoutingSimBase):
     def test_a_receiving_circuit_knows_its_neighbour(self):
         """The called side sends no INFO (no last_peer): rx_peer, the neighbour its frames come from."""

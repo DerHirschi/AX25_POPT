@@ -209,7 +209,8 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         if number is None or not low <= number <= high:
             add(Problem(ERROR, f'beacon {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
                                                                            value=beacon.get(key))))
-    beacon_ports = sorted({_int(p) for p in list(beacon.get('status_ports', []) or []) if _int(p) is not None})
+    beacon_ports = sorted({_int(p) for key in ('status_ports', 'metric_ports')
+                           for p in list(beacon.get(key, []) or []) if _int(p) is not None})
     for port_id in [p for p in beacon_ports if p in virtual_ports]:
         add(Problem(WARNING, 'beacon', 'rt_val_beacon_port_virtual', dict(port=port_id)))
 

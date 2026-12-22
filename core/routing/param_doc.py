@@ -1110,10 +1110,10 @@ DOC = {
     'beacon.status_interval': Doc(
         'beacon', ('Intervall', 'Interval'),
         ('Abstand der STATUS-Baken in Sekunden.', 'Interval of the STATUS beacons in seconds.'),
-        ('Gilt für alle Ports der Liste „Ports“. Die erste Bake geht ein Intervall nach dem Einschalten '
-         'hinaus.',
-         'Applies to all ports of the list "ports". The first beacon goes out one interval after switching '
-         'it on.'),
+        ('Gilt für alle Ports der Liste „Ports“. Die erste Bake geht wie bei TheNetNode gleich nach dem '
+         'Einschalten bzw. dem Start hinaus, danach im Takt.',
+         'Applies to all ports of the list "ports". As in TheNetNode the first beacon goes out right after '
+         'switching it on or the start, then at this interval.'),
         effect=(
             'Kleiner: mehr UI-Frames auf dem Kanal; je Bake ein Frame, bei vielen Nachbarn mehrere.',
             'Smaller: more UI frames on the channel; one frame per beacon, several with many neighbours.'),
@@ -1125,11 +1125,13 @@ DOC = {
         'beacon', ('Ports', 'Ports'),
         ('Funkports, auf denen die STATUS-Bake gesendet wird; leer = keine Bake.',
          'Radio ports that send the STATUS beacon; empty = no beacon.'),
-        ('Absender ist das Node-Rufzeichen, Ziel „STATUS“, ohne Digipeater, PID F0. Inhalt wie TheNetNode: '
+        ('Absender ist das Node-Rufzeichen, Ziel „STATUS“, ohne Digipeater, PID F0, wie TheNetNode als Kommando '
+         'mit gesetztem Poll-Bit. Inhalt wie TheNetNode: '
          'Links (AX.25-Verbindungen), Convers (Converse-Nutzer), Dest/Nodes, Buffers, Runtime und die Nachbarn '
          'vom Typ I, N+, N-, N und F als Rufzeichen:Laufzeit („--“ ohne Messung). „Buffers“ zählt in PoPT die '
          'L4-Verbindungen, weil es keinen Pufferspeicher wie in TheNetNode gibt. Über 256 Byte wird geteilt.',
-         'Sender is the node call, destination "STATUS", no digipeaters, PID F0. Contents like TheNetNode: '
+         'Sender is the node call, destination "STATUS", no digipeaters, PID F0, as in TheNetNode a command '
+         'with the poll bit set. Contents like TheNetNode: '
          'Links (AX.25 connections), Convers (converse users), Dest/Nodes, Buffers, Runtime and the neighbours '
          'of type I, N+, N-, N and F as call:transport time ("--" without a measurement). "Buffers" counts the '
          'L4 connections in PoPT, as there is no buffer pool like in TheNetNode. Above 256 bytes it is split.'),
@@ -1141,6 +1143,31 @@ DOC = {
             'Ab Werk leer. Nur die Ports eintragen, auf denen Nachbarn oder Auswerter die Bake erwarten.',
             'Empty by default. Enter only the ports where neighbours or monitoring tools expect the beacon.'),
         origin='TheNetNode BEACON <port> … metric 3', cli='', gui=_BEACON),
+    'beacon.metric_ports': Doc(
+        'beacon', ('METRIC-Bake', 'METRIC beacon'),
+        ('Funkports, auf denen nach jeder Laufzeitmessung (L3RTT) eines Nachbarn die METRIC-Bake gesendet wird; '
+         'leer = keine.',
+         'Radio ports that send the METRIC beacon after every transport time measurement (L3RTT) of a '
+         'neighbour; empty = none.'),
+        ('Wie TheNetNode: ein UI-Frame an „METRIC“, Absender, PID und Bits wie die STATUS-Bake. Erste Zeile: '
+         'Datum, Uhrzeit, Rufzeichen des Nachbarn und sein Port; zweite Zeile: L3RTT (diese Messung), L3SRTT '
+         '(Laufzeit für die Wege, in Klammern unsere und die vom Nachbarn gemeldete), L2SRTT (AX.25) in ms und '
+         'SUM. SUM nennt in PoPT die Bytes der L3-Frames über den Link (TheNetNode: Info-Bytes des L2-Links). '
+         'Für Auswerteskripte anderer Stationen.',
+         'As in TheNetNode: one UI frame to "METRIC", sender, PID and bits as the STATUS beacon. First line: '
+         'date, time, call of the neighbour and its port; second line: L3RTT (this measurement), L3SRTT '
+         '(transport time for the routes, in brackets ours and the one the neighbour told), L2SRTT (AX.25) in '
+         'ms and SUM. In PoPT SUM gives the bytes of the L3 frames over the link (TheNetNode: info bytes of the '
+         'L2 link). For monitoring scripts of other stations.'),
+        effect=(
+            'Je Nachbar und Messung ein UI-Frame je Port: alle 180 s, in den ersten Minuten eines neuen Links '
+            'alle 10 s.',
+            'One UI frame per neighbour, measurement and port: every 180 s, in the first minutes of a new link '
+            'every 10 s.'),
+        advice=(
+            'Ab Werk leer. Nur einschalten, wenn jemand die Werte auswertet.',
+            'Empty by default. Switch it on only if someone evaluates the values.'),
+        origin='TheNetNode BEACON <port> … metric 2', cli='', gui=_BEACON),
 
     # ---------------------------------------------------------------- diagnostics
     'debug.categories': Doc('debug', ('Ausführlich für', 'Detailed for'),
