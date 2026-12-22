@@ -397,7 +397,7 @@ class TestDataTransfer(unittest.TestCase):
     EXPECTED = {
         'clean':   (19, 13, 120),     # R41c: first data right after the UA (R41b: 203)
         'lost_i':  (11, 6, 101),      # R41b: REJ go back N (R41: 11, 8, 222); R41c 184 -> 101
-        'lost_rr': (5, 3, 98),        # R41c (R41b: 181)
+        'lost_rr': (5, 3, 98),        # R41c (R41b: 181); R42 random part of retry T1: unchanged
         'loss7':   (44, 32, 583),     # R41b (R41: 44, 41, 967); R41c 758 -> 583
     }
 

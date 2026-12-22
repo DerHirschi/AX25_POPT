@@ -201,6 +201,11 @@ Neu:
   - Wer anruft, sendet seine ersten Daten jetzt gleich nach dem UA (AX.25 2.2). Bisher wartete PoPT dafür das T1
     des SABM ab, außer bei Routing-Links: an 1200 Bd direkt etwa 7 s, über einen Digi bis 15 s Leerlauf nach dem
     UA (Messung mit Dire Wolf 22.12.). Die angerufene Seite sendete schon immer sofort.
+  - Muss PoPT nachfragen (Wiederholung), bekommt T1 einen zufälligen Zuschlag, einstellbar je Port („T1
+    Zufallszuschlag“, ab Werk 25 %, 0 = aus, bis 100 %). Der erste T1 bleibt unverändert. Zwei Stationen, die sich
+    nicht hören und über denselben Digi arbeiten, blieben sonst im Gleichschritt: Beide antworteten auf dieselbe
+    Wiederholung des Digis und stießen dort zusammen, auch mit ihren Abfragen. In der Simulation hingen so 21 von
+    32 Läufen, mit 25 % noch einer.
   - Portgruppen: Belegt eine Station den Kanal lange, wartet PoPT weiterhin auf das Echo der eigenen Frames.
     Bisher war die Verschiebung des Sendefensters nach 30 s Fremdträger aufgebraucht. Echos späterer Frames
     kamen dann nach dem Fenster an und gingen als neue Frames in die Verbindung.

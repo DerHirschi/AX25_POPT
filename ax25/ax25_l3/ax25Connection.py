@@ -3,7 +3,9 @@
     AX.25 PROT Packet Handling
 """
 import logging
+import random
 import time
+import zlib
 from collections import deque
 from collections.abc import Mapping
 from datetime import datetime
@@ -54,6 +56,23 @@ def t1_min_s(port_cfg) -> float:
     except (TypeError, ValueError):
         value = T1_MIN_MS_DEFAULT
     return min(max(value, low), high) / 1000
+
+# AX-HT1 (R42): random addition to the T1 of retries (n2 >= 1), port parameter parm_T1_jitter (percent of T1). Two
+# stations that do not hear each other (hidden behind a digi) and start at once otherwise stay in step: both answer
+# the same repeat of the digi at once and collide there, polls included (node e2e model: 5 of 8 seeds hung). AX.25
+# 2.2 leaves 'select T1 value' open; TNN randomises only the channel access and leaves hidden stations to DAMA.
+T1_JITTER_PCT_DEFAULT = 25     # node e2e model, 32 seeds, retries only: 0 % 11 get through, 25 % 31 (median 275 s)
+
+
+def t1_jitter(port_cfg) -> float:
+    """ parm_T1_jitter of a port config as a fraction 0..1, within PORT_LIMITS (a broken value: the factory value) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_jitter']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_jitter', T1_JITTER_PCT_DEFAULT)))
+    except (TypeError, ValueError):
+        value = T1_JITTER_PCT_DEFAULT
+    return min(max(value, low), high) / 100
 
 
 def _norm_call(call) -> str:
@@ -151,6 +170,7 @@ class AX25Conn:
         self._parm_T2           = int(self._port_cfg.get('parm_T2', 2888))  # T2 (Response Delay Timer) Default: 2888 / (parm_baud / 100)
         self._parm_T3           = self._port_cfg.get('parm_T3', 180)  # T3 (Inactive Link Timer)
         self._parm_T1_min       = t1_min_s(self._port_cfg)     # s, lower limit of T1 (R41)
+        self._parm_T1_jitter    = t1_jitter(self._port_cfg)    # fraction, random addition to T1 (AX-HT1, R42)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20
         self._parm_baud         = self._port_cfg.get('parm_baud', 1200)  # Baud for calculating Timer
         """ Config new Connection Address """
@@ -2211,9 +2231,15 @@ class AX25Conn:
         # T1 = 3 x SRTT, never below the port's lower limit (R41); from the 4th try on it grows with N2 as before
         base = max((srtt * 3) / 1000, self._t1_min_s())
         if n2 > 3:
-            self.t1 = float(base * (n2 + 4) / 3 + time.time())
+            dur = base * (n2 + 4) / 3
         else:
-            self.t1 = float(base + time.time())
+            dur = base
+        if n2 >= 1:
+            # AX-HT1 (R42, decision DEV-Plan-Protokoll): retries only (timer recovery, poll, busy poll); the first
+            # T1 stays as it was. On top of the floor (the factor is >= 1, the floor still holds); the EAX block
+            # below and the TX confirmation (_t1_dur) take the same value; RTT and Karn are not touched
+            dur *= 1.0 + self._t1_jitter_draw()
+        self.t1 = float(dur + time.time())
         self._t1_dur = self.t1 - time.time()
         self._t1_anchor = self._last_t1_frame()
         if self.tx_buf_unACK and self._eax_on_air():
@@ -2354,6 +2380,21 @@ class AX25Conn:
         if sample < 0:
             return
         self._srtt_end = sample if self._srtt_end is None else (7 * self._srtt_end + sample) / 8
+
+    def _t1_jitter_draw(self) -> float:
+        """ AX-HT1: random part of T1, 0 .. parm_T1_jitter. Deterministic per link (seeded from the call pair, which
+            differs between the two ends), so that simulations and tests repeat; links without __init__ (tests)
+            read _port_cfg """
+        jitter = self.__dict__.get('_parm_T1_jitter')
+        if jitter is None:
+            jitter = t1_jitter(getattr(self, '_port_cfg', None))
+        if jitter <= 0:
+            return 0.0
+        rng = self.__dict__.get('_t1_rng')
+        if rng is None:
+            seed = zlib.crc32(f"{getattr(self, 'my_call_str', '')}>{getattr(self, 'to_call_str', '')}".encode())
+            rng = self.__dict__['_t1_rng'] = random.Random(seed)
+        return rng.uniform(0.0, jitter)
 
     def _t1_min_s(self) -> float:
         """ lower limit of T1 in s (parm_T1_min of the port; links made without __init__, e.g. tests: from _port_cfg) """

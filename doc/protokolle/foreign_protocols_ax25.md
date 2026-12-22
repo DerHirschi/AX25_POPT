@@ -124,6 +124,19 @@ reset. Decision DEV-Koordination 22.12. Code: `ax25_L3_StateTab.py` `S2Aufbau._r
 `tests/test_ax25_r41c.py` (radio channel model, direct and via a repeater),
 `tests/test_node_conn_matrix_ctext_hold.py` `TestRoutingCallerFirstFrame`.
 
+**T1 jitter on retries (R42, AX-HT1).** The T1 of a retry (n2 >= 1: timer recovery, poll, busy poll) is
+T1 x (1 + U(0, J)), J = `parm_T1_jitter` / 100 (port parameter in percent, 0-100, factory 25, 0 = off). The first
+T1 (n2 0) is unchanged. The factor is applied on top of 3 x SRTT, the floor `parm_T1_min` and the retry growth, so
+the floor still holds; the EAX block stays a lower limit; the TX confirmation (rule 2 via `_t1_dur`, rule 6) uses the
+same value; RTT and Karn are not touched (the random part is no sample). Reason: two stations that do not hear each
+other (hidden behind a digi) and start at once stay in step without it: both count the same deterministic T1 from
+the same event (the digi's repeat) and collide at the digi, polls included (node e2e model, PoPT digi in L2 mode, 32
+seeds: 11 get through without it, 31 with 25 %, median 275 s). AX.25 2.2 leaves "select T1 value" open; nothing
+changes on the wire but the time. TNN randomises only the channel access (persistence, slot time). Source:
+`random.Random` per link, seeded with the CRC of the call pair (different at both ends; tests can set `_t1_rng`);
+the global generator is not used. Decision DEV-Plan-Protokoll (PLAN-PROTOKOLL>AX25-25). Code: `ax25Connection.py`
+`t1_jitter`, `AX25Conn._t1_jitter_draw`, `set_T1`. Tests: `tests/test_ax25_ht1.py`.
+
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);
 every frame would pass that digi twice. An incoming link with such a path is accepted (the peer chose it) with one
