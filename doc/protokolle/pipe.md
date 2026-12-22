@@ -2,8 +2,8 @@
 
 | | |
 |---|---|
-| Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **not yet merged, `feature/core` 1aa2995f**. Transition: in the integration R39 (b76196e6) UI pipes already use the new tool; the connected pipe still runs over the old `AX25Pipe` path until DEV-AX25 switches `set_pipe` to `attach_to_conn`. The merged old behaviour (3d20a0b5) is summed up in section 7 |
-| Version | no version on the wire – document 2026-12-22, code `feature/core` 1aa2995f (S6 in R39 as b76196e6) |
+| Status | draft, content DEV-Core (CORE>DOKU-1, CORE>DOKU-4, CORE>DOKU-5), text DEV-Doku. Describes the new pipe tool (P3b, stages S0–S6): **not yet merged, `feature/core` 1aa2995f**. In the integration R39 (b76196e6 + 0f1ad176 with the S6 hooks of DEV-AX25) UI and connected pipes both use the new tool; `set_pipe` delegates to `PipeManager.attach_to_conn`. The merged old behaviour (3d20a0b5) is summed up in section 7 |
+| Version | no version on the wire – document 2026-12-22, code `feature/core` 1aa2995f (S6 in R39 as b76196e6 + 0f1ad176; test base `feature/core` cfb2c6b9) |
 | Owner | DEV-Core |
 | Code | `core/pipe/` (`loop.py` `PipeLoop`, `buffers.py` `ByteQueue`, `runtime.py` `make_backend`/`UiPipe`/`ConnPipe`, `backends/{base,file_dev,tcp_server,tcp_client,serial_dev}.py`), `ax25/ax25_util/pipe_endpoint.py` (`ConnPipeEndpoint`, `UiPipeEndpoint`), `core/pipe_manager.py` (`PipeManager`, the only write path: `save`, `remove`, `start`, `stop`, `attach_to_conn`, `detach_from_conn`, `status`), `ax25/ax25_ports/ax25Port.py` (`add_ui_endpoint`, `_rx_ui_endpoints`, `_tx_ui_endpoints`), `ax25/ax25_l3/ax25Connection.py` (`set_pipe`, `set_app_bind`, `del_pipe_fm_conn`), `cfg/default_config.py` (`getNew_pipe_cfg`, `PIPE_TCP_DEFAULT_ADDR`). `ax25/ax25_util/ax25UI_Pipe.py` (`AX25Pipe`) is legacy |
 | Layer | AX.25 L2 on air (UI frames, or I frames of a normal connection); locally a file pair, a TCP socket (IPv4) or a serial device |
@@ -243,8 +243,8 @@ client left; tcp-client did not reconnect. Serial did not send `c_text`, and `fl
 input. Errors were sent on air as ` # Pipe Error: ...` on connected pipes. Full air data was dropped, not held
 back.
 
-**Transition:** in R39 (b76196e6) UI pipes run over the new tool; the connected pipe still uses `AX25Pipe`
-(old behaviour above) until DEV-AX25 switches `set_pipe` to `PipeManager.attach_to_conn`.
+**R39:** b76196e6 and 0f1ad176 (S6 hooks of DEV-AX25): UI and connected pipes use the new tool; `set_pipe`
+delegates to `PipeManager.attach_to_conn`.
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
