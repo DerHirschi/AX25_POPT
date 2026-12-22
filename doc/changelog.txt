@@ -2983,6 +2983,9 @@ Fixes:
 - Benachrichtigungen/Telegram: Gab der Hub eine Meldung nach 4 Versuchen auf, ließ eine spätere gleiche Meldung
   (z. B. derselbe Port fällt wieder aus) die Chats aus, die die aufgegebene schon hatten. Jetzt erreicht sie wieder
   alle Chats.
+- Benachrichtigungen: Texte, die von außen kommen (z. B. der Text einer Sysop-Glocke), gehen ohne Steuerzeichen,
+  ohne BiDi-Umkehrzeichen und ohne ungültige Zeichen an Telegram, PR-Mail und Popup. Vorher konnten etwa
+  ESC-Folgen in der PR-Mail landen, und Telegram lehnte Texte mit ungültigen Zeichen ab.
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie „Datenbank“) hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.

@@ -17,6 +17,7 @@ The worker thread (or process() in tests) does the rest:
 Tk-free, standard library only (Python >= 3.8).
 """
 import logging
+import re
 import threading
 import time
 from collections import deque
@@ -39,6 +40,20 @@ PORT_PROBE_S  = 10.0        # port watch interval
 PORT_GRACE_S  = 120.0       # a port that never ran: port_down after this time
 TICK_S        = 1.0
 MAX_TEXT      = 1000        # characters per message
+
+# Texts can come from the air or the network (e.g. the text of a sysop bell: any byte a remote station sends,
+# decoded with the user's encoding). Before a target gets them: no control characters (ESC sequences in a PR
+# mail read on a terminal, BEL, NUL), no BiDi overrides (a text that reads differently than it is), no lone
+# surrogates (Telegram refuses the JSON, Tk may fail). CR/CRLF become LF, a tab a blank (bug hunt N3).
+_CTRL_RE = re.compile('[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]')
+_SURROGATE_RE = re.compile('[\ud800-\udfff]')
+
+
+def clean_text(value) -> str:
+    text = str(value if value is not None else '')
+    text = text.replace('\r\n', '\n').replace('\r', '\n').replace('\t', ' ')
+    return _SURROGATE_RE.sub('\ufffd', _CTRL_RE.sub('', text))
+
 
 # External targets (Telegram, later BBS mail) never get a plain IP address (review R25 SOLL-1):
 # callers give an external detail with mask_host(), and as a second line of defence every IPv4/IPv6
@@ -160,8 +175,8 @@ class NotifyHub:
                 self._inbox.popleft()
                 self.dropped += 1
             ext = detail if detail_ext is None else detail_ext
-            self._inbox.append((category, str(text)[:MAX_TEXT], str(detail or '')[:MAX_TEXT], str(key),
-                                str(ext or '')[:MAX_TEXT]))
+            self._inbox.append((category, clean_text(text)[:MAX_TEXT], clean_text(detail or '')[:MAX_TEXT],
+                                str(key), clean_text(ext or '')[:MAX_TEXT]))
         self._wake.set()
         return True
 

@@ -142,6 +142,9 @@ There is no radio or network protocol of its own. A notification is text.
 
 - Inbox at most 500 events, per target at most 50 messages. On overflow the oldest goes (counter
   `dropped`, throttled WARNING per target).
+- Text, detail and external detail are cleaned on `publish()`: no control characters (C0 except line feed, DEL,
+  C1), no BiDi overrides or isolates, a lone surrogate becomes U+FFFD; CR and CRLF become LF, a tab a blank. They
+  may come from the air (sysop bell text) and go into PR mail, Telegram JSON and Tk.
 - 4 delivery attempts, then dropped (counter `failed`).
 - An error in a target never stops the hub. A broken periodic job never stops notifications.
 - A source that calls `publish()` never waits for a target.
