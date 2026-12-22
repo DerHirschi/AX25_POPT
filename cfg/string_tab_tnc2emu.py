@@ -1380,6 +1380,28 @@ _SETUP = {
         'порожньо = типові значення TF. Межі як у команд ESC.',
         'Comando TF y valor, p. ej. "T 30  W 10  @T3 30000". Vale tras cada arranque del puerto; '
         'vacío = valores TF por defecto. Límites como en los comandos ESC.'),
+    't2e_err_clash': (
+        'schon belegt von Port {}', 'already used by port {}', 'al in gebruik door poort {}',
+        'déjà utilisé par le port {}', 'už používá port {}', 'już używany przez port {}',
+        'já usado pela porta {}', 'già usato dalla porta {}', 'уже занят портом {}', 'вже зайнятий портом {}',
+        'ya usado por el puerto {}'),
+    't2e_err_pty_exists': (
+        '{} gibt es schon und ist kein Link – PoPT ersetzt die Datei nicht',
+        '{} already exists and is no link – PoPT does not replace the file',
+        '{} bestaat al en is geen link – PoPT vervangt het bestand niet',
+        '{} existe déjà et n’est pas un lien – PoPT ne remplace pas le fichier',
+        '{} už existuje a není odkaz – PoPT soubor nenahradí',
+        '{} już istnieje i nie jest dowiązaniem – PoPT nie zastąpi pliku',
+        '{} já existe e não é uma ligação – o PoPT não substitui o ficheiro',
+        '{} esiste già e non è un link – PoPT non sostituisce il file',
+        '{} уже существует и не является ссылкой – PoPT не заменяет файл',
+        '{} вже існує і не є посиланням – PoPT не замінює файл',
+        '{} ya existe y no es un enlace – PoPT no reemplaza el archivo'),
+    't2e_err_pty_folder': (
+        'Ordner für {} nicht beschreibbar', 'folder of {} not writable', 'map van {} niet beschrijfbaar',
+        'dossier de {} non inscriptible', 'složka pro {} není zapisovatelná', 'folder dla {} niezapisywalny',
+        'pasta de {} sem permissão de escrita', 'cartella di {} non scrivibile', 'папка для {} недоступна для записи',
+        'тека для {} недоступна для запису', 'carpeta de {} sin permiso de escritura'),
     't2e_err_tf': (
         'nicht übernommen: {}', 'not taken: {}', 'niet overgenomen: {}', 'non repris : {}', 'nepřevzato: {}',
         'nie przyjęto: {}', 'não aceite: {}', 'non accettato: {}', 'не принято: {}', 'не прийнято: {}',

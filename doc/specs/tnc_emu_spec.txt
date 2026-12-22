@@ -98,6 +98,16 @@ oder Ergänzungen gegenüber TF.
   Startwert ist (z. B. U), lehnt die GUI mit "nicht übernommen: ..." ab.
   Beim Laden einer Konfiguration (Import) fallen solche Werte still weg.
 
+  Belegt (E2): Die GUI lehnt beim Speichern ab, was ein anderer PoPT-Port
+  schon nutzt: denselben TCP-Port bei überlappender Adresse (Telnet,
+  TNC-EMU-TCP-SRV, anderer TNC2-EMU; 0.0.0.0 überlappt mit jeder Adresse),
+  denselben pty_link (anderer TNC2-EMU) oder dasselbe serielle Gerät
+  (KISSSER, anderer TNC2-EMU). Meldung "schon belegt von Port n: Name".
+  AXIP (UDP) und KISS-TCP-Clients hören nicht und zählen nicht.
+  pty_link (E3): Gibt es den Pfad schon und ist er kein Link, wird er beim
+  Start nicht ersetzt; ist der nächste vorhandene Ordner nicht beschreibbar,
+  entsteht kein Link. Beides meldet die GUI schon beim Speichern.
+
   Ab Werk gibt es keinen TNC2-EMU-Port. Die Typen TNC-EMU-TCP-SRV und
   TNC-EMU-TCP-CL (reines KISS) bleiben unverändert.
   Jeder Port nimmt genau EINEN Client an. Weitere Clients werden abgewiesen
