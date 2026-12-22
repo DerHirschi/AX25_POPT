@@ -54,7 +54,7 @@ ONLINE = 'online'
 CLOSING = 'closing'
 
 # correct credentials, but no session possible: access log only, no FailLock / security report
-NOT_A_LOGIN_FAIL = ('busy', 'no_node', 'wait')     # 'wait': no report, a stranger must not extend the wait
+NOT_A_LOGIN_FAIL = ('busy', 'no_node', 'wait', 'full')     # 'wait': no report, a stranger must not extend the wait
 MSG_WAIT = 'Too many failed logins, try again in {secs} s.'
 MSG_WAIT_LATER = 'Too many failed logins, try again later.'
 WAIT_SHOW_MAX = 60             # longer waits are shown without the number
@@ -658,6 +658,10 @@ class TelnetServer:
             self._after_login_step(session)
             return
         if ok and not self._port.reserve_call(call):
+            if not self._port.is_reserved(call):
+                # not busy: the user DB refused to hold the call (SOLL-1, fail closed)
+                self._finish_auth(session, False, 'full', now, MSG_BUSY)
+                return
             old = self._takeover_candidate(session, call, reason)
             if old is not None:
                 # KOORDINATION decision: same call, same IP, password checked -> the new login takes over;
