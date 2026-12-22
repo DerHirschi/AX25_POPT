@@ -320,6 +320,36 @@ class NetRomL4Session:
         return 0
 
     @property
+    def l4_unacked(self) -> int:
+        """FT-F2 over L4 (R42, DEV-FileTransfer): frames of the circuit sent and not yet acknowledged by the
+        partner's L4 (get_unACK_buff_len stays 0: nACK display and LocalConverse unchanged). 0 without circuit."""
+        try:
+            return max(0, int(getattr(self.circuit, 'unacked', 0) or 0))
+        except (TypeError, ValueError):
+            return 0
+
+    @property
+    def rx_frame_count(self) -> int:
+        """FT-F2 over L4 (R42, DEV-FileTransfer): frames heard on the L2 link under the circuit (AX25Conn
+        rx_frame_count of the neighbour the circuit uses: every I, S, U frame, also of other circuits), so a slow
+        but living link keeps a transfer alive. Only rises: on a new link (other way, reconnect) counting goes
+        on from that link's current value. Core thread; never raises."""
+        cir = self.circuit
+        peer = (getattr(cir, 'last_peer', None) or getattr(cir, 'rx_peer', None)) if cir is not None else None
+        conn = getattr(peer, 'conn', None)
+        total = getattr(self, '_rx_frames_total', 0)
+        if conn is None:
+            return total
+        try:
+            count = int(getattr(conn, 'rx_frame_count', 0) or 0)
+        except (TypeError, ValueError):
+            return total
+        if conn is getattr(self, '_rx_frames_conn', None) and count >= self._rx_frames_seen:
+            total += count - self._rx_frames_seen
+        self._rx_frames_conn, self._rx_frames_seen, self._rx_frames_total = conn, count, total
+        return total
+
+    @property
     def get_tx_buff(self):
         return self.tx_buf_rawData.buffer_get
 

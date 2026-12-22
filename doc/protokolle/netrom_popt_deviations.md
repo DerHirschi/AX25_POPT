@@ -5,9 +5,9 @@
 | Status | draft, content DEV-NetRom (NETROM>DOKU-6/-7), text DEV-Doku; reviewed by DEV-NetRom (NETROM>DOKU-7) |
 | Version | no own wire version; L3RTT software ident `POPT<minor>` (2.127.42: `POPT127`) – document 2026-12-21 (ai-dev round 26 incl. 33a92fd3, 2.127.42) |
 | Owner | DEV-NetRom |
-| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9) |
+| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10) |
 | Layer | NET/ROM L3/L4 and INP (RIF/RIP, L3RTT) over AX.25 (I frames PID 0xCF, UI NODES); NRR; IP (PID 0xCC) over NET/ROM and AX.25 |
-| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
+| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
 
 ## Kurzfassung (Deutsch)
 
@@ -243,6 +243,21 @@ PoPT (`l4.py` `_remember_gone`, `_gone_partner`, `rx_frame`):
 - Kept entries are bounded: at most 4 × 200; expired ones are dropped first, then the oldest, since late
   frames come for the newest circuits.
 
+### 3.10 L4 session: what the file transfer reads (FT-F2, R42)
+
+Not on the wire. A YAPP/AutoBin transfer over a circuit stops on its timer Tc unless it sees that the way is still
+busy or alive (DEV-FileTransfer, FT-F2). Over a slow neighbour one L4 frame needs up to ~120 s. `NetRomL4Session`
+offers two read properties (core thread, never raise, 0 without circuit):
+
+- `l4_unacked`: frames of the circuit sent and not yet acknowledged by the partner's L4 (`Circuit.unacked`).
+  `get_unACK_buff_len` stays 0, so the nACK display and the wait in LocalConverse do not change.
+- `rx_frame_count`: frames heard on the L2 link under the circuit, the public `AX25Conn.rx_frame_count` (every
+  I, S, U frame of the neighbour, also of other circuits) of the neighbour the circuit uses: `Circuit.last_peer`
+  (its last INFO went there), else `Circuit.rx_peer` (its last frame came from there; set on CONREQ and on every
+  frame of a known circuit). The value only rises: on another link (way change, reconnect) counting goes on from
+  that link's current value. Frames of other circuits keep it rising; the file transfer bounds that with its own
+  limit (at most 3 × Tc without transfer data).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -294,6 +309,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | `POPT127` (L3RTT ident) | 2.127.42 | state described here | TNN, XRouter, BPQ (see section 8) |
 | `POPT127` | R41 | 3.8: L4 back pressure and no repeat while waiting on L2 (NR-F1) | TNN, XRouter, BPQ: only fewer repeats |
 | `POPT127` | R41 | 3.9: DISREQ for a gone circuit to the kept partner address, else none (NR-F2) | TNN, XRouter, BPQ |
+| – | R42 | 3.10: L4 session read properties for the file transfer (FT-F2), not on the wire | – |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.

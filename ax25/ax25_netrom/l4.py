@@ -76,6 +76,7 @@ class Circuit:
         self.rtt = 0
         self.rttvs = 0
         self.last_peer = None       # PoPT (PRIO 64 A2): neighbour of the last INFO frame
+        self.rx_peer = None         # PoPT (FT-F2, R42): neighbour the last frame of this circuit came from
         self.sent_via = {}          # PoPT (PRIO 64 A2): seq -> neighbour of the frame's first send
         self.grace_at = None        # monotonic time of the last retry grace
         self.l2_mark = {}           # PoPT (NR-F1 b): seq -> [neighbour, its L3 enqueue count after the frame,
@@ -365,6 +366,7 @@ class NetRomL4:
                 if partner is not None:
                     self._to_l3(origin, codec.l4_header(partner[0], partner[1], 0, 0, codec.OP_DISCONNECT_REQUEST))
             return
+        cir.rx_peer = peer
         if opcode == codec.OP_CONNECT_ACK:
             if cir.state == LINK_SETUP:
                 if not choke and data:
@@ -477,6 +479,7 @@ class NetRomL4:
         cir.part_idx, cir.part_id = idx, cid
         cir.my_id = self._rand.randrange(256)
         cir.l3node = origin
+        cir.rx_peer = peer
         cir.local_call = local_call
         cir.window = min(window, self.p['t_window'])
         cir.tranoa = self.p['timeout']
