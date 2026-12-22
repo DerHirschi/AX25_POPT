@@ -28,7 +28,7 @@ class Rx(unittest.TestCase):
         self.pub = []
         self.bbs = BBS.__new__(BBS)
         self.bbs._logTag = 'BBS-Test: '
-        self.bbs._pms_cfg = dict(getNew_BBS_cfg(), user='MD1BBS')
+        self.bbs._pms_cfg = dict(getNew_BBS_cfg(), user='MD1BBS', auto_conn=True)   # A-F2 main switch on
         self.bbs._fwd_cfg = {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0)}
         self.bbs._fwd_connections = []
         self.bbs._fwd_ports = {0: {}}

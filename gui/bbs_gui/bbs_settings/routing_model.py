@@ -10,6 +10,12 @@ BBS settings, tab "Routing" (BS4): Tk-free model of the routing lists and switch
 - field_states(form)                -> {field: bool enabled}: PN lists greyed while pn_fwd is off, BL lists while
                                        bl_fwd is off
 - LIST_HINT                         -> {field: string_tab_key} of the line under each list ('empty = ...')
+- time windows (Block A, bbs/bbs_fwd_window.py): WINDOW_FIELDS conn_window / pn_window / bl_window, each
+  {'window_from': 'HH:MM', 'window_to': 'HH:MM', 'window_days': [0..6]}, empty from/to and no days = always.
+  windows_from_cfg(pms_cfg, call) reads them (not in form_from_cfg: a window without the fields compares equal);
+  check_window(win) -> (normalized, error key); collect takes form[key] if the form has it; window_text(win)
+  -> '22:00-06:00 MO,FR' or '' (always). The state for display: BBS.get_partner_states()[call]['window']
+  ({key: None open / epoch of the next opening}) and ['window_wait'] (epoch since mails wait, or None).
 - fwd_bl_group (TEXT_FIELDS)        -> bulletin group name of the partner (PRIO 58d), '' = none, read with
                                        bl_group_from_cfg; collect takes it if the form has it, a bad name is the
                                        error 'bbs_err_bl_group' and keeps the old value
@@ -23,6 +29,7 @@ import copy
 
 from bbs import bbs_bl_group as bl_group
 from bbs import bbs_cfg_check as chk
+from bbs import bbs_fwd_window as fwd_window
 
 PN_LISTS = ('pn_fwd_bbs_out', 'pn_fwd_not_bbs_out', 'pn_fwd_h_out', 'pn_fwd_not_h_out',
             'pn_fwd_call_out', 'pn_fwd_not_call_out')
@@ -30,6 +37,8 @@ BL_LISTS = ('bl_dist_out', 'bl_dist_not_out', 'bl_top_out', 'bl_top_not_out')
 LIST_FIELDS = PN_LISTS + BL_LISTS
 BOOL_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')
 TEXT_FIELDS = ('fwd_bl_group',)
+# Block A: not in FIELDS until DEV-Config has the factory values (FIELDS must be partner keys, test_bbs_routing_model)
+WINDOW_FIELDS = fwd_window.KEYS
 FIELDS = LIST_FIELDS + BOOL_FIELDS + TEXT_FIELDS
 _BOOL_DEFAULT = {'pn_fwd': True, 'bl_fwd': True, 'pn_prio': True, 'pn_fwd_auto_path': False, 'fwd_balance_pn': False}
 LIST_HINT = {f: ('bbs_hint_route_block' if '_not_' in f else 'bbs_hint_route_all') for f in LIST_FIELDS}
@@ -83,6 +92,13 @@ def collect(pms_cfg: dict, call: str, form: dict) -> tuple:
     for field in BOOL_FIELDS:
         if field in (form or {}):
             entry[field] = bool(form[field])
+    for field in WINDOW_FIELDS:
+        if field in (form or {}):
+            win, err = fwd_window.norm(form[field])
+            if err:
+                errors.append((f'{key}.{field}', err, window_text(form[field]) or str(form[field])))
+            else:
+                entry[field] = win
     if 'fwd_bl_group' in (form or {}):
         raw = str(form['fwd_bl_group'] or '').strip()
         name = bl_group.norm_name(raw)
@@ -119,4 +135,23 @@ def field_states(form: dict) -> dict:
     states['pn_fwd_auto_path'] = pn
     states['fwd_balance_pn'] = pn
     states['fwd_bl_group'] = bl
+    states['conn_window'] = True
+    states['pn_window'] = pn
+    states['bl_window'] = bl
     return states
+
+
+def windows_from_cfg(pms_cfg: dict, call: str) -> dict:
+    """ Block A: {conn_window/pn_window/bl_window: normalized window} of one partner, missing = always """
+    return fwd_window.partner_windows(_partners(pms_cfg).get(_key(call)) or {})
+
+
+def check_window(win) -> tuple:
+    return fwd_window.norm(win)
+
+
+def window_text(win) -> str:
+    try:
+        return fwd_window.text(win)
+    except (TypeError, AttributeError):
+        return ''

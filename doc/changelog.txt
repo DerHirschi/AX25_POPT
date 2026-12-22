@@ -1,6 +1,21 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS: Zeitfenster je Forward-Partner (Block A, Nutzerwunsch). Für jeden Partner gibt es drei Fenster im Format
+  des Zeitplaners: von/bis (HH:MM, auch über Mitternacht) und Wochentage. Ab Werk heißt das „immer“, es ändert
+  sich also nichts.
+  - Anruf-Fenster: Außerhalb ruft PoPT den Partner nicht automatisch an, weder über die Warteschlange noch über den
+    Forward-Zeitplan oder die MAIL-Bake. Warten auf das Fenster ist kein Verbindungsfehler und löst keine
+    Wiederholpause aus. „FWD jetzt“ des Sysops geht immer.
+  - PN- und Bulletin-Fenster: Außerhalb bietet PoPT diese Post nicht an, auch nicht, wenn der Partner selbst anruft.
+    Die Post bleibt in der Warteschlange. Ein anrufender Partner wird immer bedient.
+  - Wartet Post länger als 24 h auf ein Fenster, steht eine Warnung im BBS-Log.
+  Eingabe im Reiter Routing folgt (DEV-GUI).
+- BBS, ACHTUNG, Bedienung geändert: Der Schalter „Ausgehende Forward-Verbindungen“ (Allgemein) wirkt jetzt als
+  Hauptschalter für automatische Anrufe (Warteschlange, Zeitplan, MAIL-Bake). Bisher hatte er keine Wirkung. Damit
+  bestehende Boxen nicht plötzlich verstummen, setzt ein einmaliges Update den gespeicherten Wert auf „an“; danach
+  gilt, was der Sysop einstellt. Ist er aus, bedient die BBS Partner, die selbst anrufen, weiter, und „FWD jetzt“
+  geht weiter.
 - Security-Fenster: Rechtsklick-Menüs in den Tabellen (Ereignisse dieser IP bzw. dieses Dienstes, Sperre dieser IP zeigen, Regel zu einem Ereignis zeigen, Rufzeichen in der User-DB öffnen); maskierte Adressen bekommen keine Adress-Aktion (PRIO 67).
 - Digipeater, ACHTUNG, Funkverhalten geändert: Steht das eigene Digi-Call zweimal direkt hintereinander im Pfad
   („via MD2DIG,MD2DIG“, so baut TheNetNode seine Wege), setzt PoPT das H-Bit auf beiden Einträgen und sendet das
@@ -1804,6 +1819,8 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- BBS: Der Forward-Zeitplan eines Partners las einen Schalter, den es beim Partner nicht gibt („auto_conn“), und
+  lief deshalb auch bei „kein Connect“. Jetzt startet bei „kein Connect“ kein geplanter Anruf mehr.
 - GUI: Geschlossene Fenster werden jetzt nur noch im GUI-Thread aufgeräumt. Bisher konnte das in einem Port-Thread
   passieren; das konnte die Oberfläche hängen lassen oder PoPT beim Beenden abbrechen
   („Tcl_AsyncDelete … wrong thread“).
