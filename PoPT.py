@@ -47,8 +47,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true',
-                       help="--import-cfg, --add-station, --node, --node-link: only show what would change (the "
-                            "other tools have no trial run and refuse it)")
+                       help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: "
+                            "only show what would change (the other tools have no trial run and refuse it)")
     tools.add_argument('--local', action='store_true',
                        help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
@@ -59,8 +59,11 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--role', dest='pw_role', choices=('admin', 'operator', 'viewer'), default=None,
                        help="--set-password --for web: System-Web role of CALL (default: the role it has)")
     tools.add_argument('--clear', dest='pw_clear', action='store_true',
-                       help="--set-password CALL --for web --clear: remove role and System-Web password (asks)")
-    tools.add_argument('--yes', dest='pw_yes', action='store_true', help="--clear/--extproc without asking")
+                       help="--set-password CALL --for web|prp|telnet --clear: remove the password (web: and the "
+                            "role; telnet: access off); asks")
+    tools.add_argument('--yes', dest='pw_yes', action='store_true',
+                       help="--clear/--extproc and openings (--telnet-mode call, --block off, --remote-lock off) "
+                            "without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--add-station', metavar='CALL', default=None,
@@ -70,6 +73,13 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--set-level', nargs=2, metavar=('CALL', 'LEVEL'), default=None,
                        help="set the rights level of CALL; factory levels: " + _level_names()
                             + " (own levels of the rights tab too)")
+    # L-R1/L-R3 (DEV-Rechte, core/console_rights.py): take back access and lock remote control without GUI
+    tools.add_argument('--telnet-mode', nargs=2, metavar=('CALL', 'off|call|password'), default=None,
+                       help="Telnet access mode of CALL (password: needs a Telnet password) [--dry-run]")
+    tools.add_argument('--block', nargs=2, metavar=('CALL', 'on|off'), default=None,
+                       help="block CALL (no remote access, as in the rights tab; never an own call) [--dry-run]")
+    tools.add_argument('--remote-lock', choices=('on', 'off'), default=None,
+                       help="lock remote control for all connections (SYS/PRP login, sysop rights) [--dry-run]")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
                        help="add or change a BBS forward partner (AXIP: host and UDP port)")
     tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
@@ -141,13 +151,17 @@ TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_p
          ('add_port', '--add-port'), ('add_station', '--add-station'), ('set_level', '--set-level'),
          ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'), ('node', '--node'),
          ('node_link', '--node-link'),
+         ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
          ('notify_test', '--notify-test'))
 NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 # extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
-              ('pw_for', '--for', ('set_password',)), ('pw_yes', '--yes', ('set_password', 'extproc')),
-              ('station_ports', '--port', ('add_station',)), ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link')),
+              ('pw_for', '--for', ('set_password',)), ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block',
+                                                                        'remote_lock')),
+              ('station_ports', '--port', ('add_station',)),
+              ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
+                                        'remote_lock')),
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
@@ -186,6 +200,9 @@ def tool_option_error(args) -> str:
         if dest == 'dry_run' and tool:
             return f"--dry-run: {dict(TOOLS)[tool]} has no trial run (it would write), leave out --dry-run"
         return f"{opt} only goes with " + ' or '.join(dict(TOOLS)[owner] for owner in owners)
+    if getattr(args, 'pw_clear', False) and tool == 'set_password' and getattr(args, 'pw_for', None) is None:
+        # CORE>RECHTE-1 MUSS: a removal never depends on the default target (--for prp), name it
+        return '--clear needs --for web|prp|telnet'
     if _dw_options(args) and tool != 'extproc':
         return f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT"
     return ''
@@ -213,7 +230,7 @@ def has_console_tool(args):
                 or args.bbs_partner or args.add_station or args.web or args.web_port is not None
                 or args.web_host is not None or args.web_tls is not None
                 or args.extproc is not None or _dw_options(args)
-                or args.set_level or args.node or args.node_link
+                or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -228,9 +245,12 @@ def run_console_tools(args):
     if args.set_password:
         from core.console_access import run_clear_web, run_set_password
         if args.pw_clear:
-            if args.pw_for != 'web' or args.pw_role is not None:
-                print("--clear only goes with --for web (and without --role)")
+            if args.pw_for not in ('web', 'prp', 'telnet') or args.pw_role is not None:
+                print("--clear only goes with --for web|prp|telnet (and without --role)")
                 return 2
+            if args.pw_for != 'web':
+                from core.console_rights import run_clear_password
+                return run_clear_password(args.set_password, args.pw_for, yes=args.pw_yes)
             return run_clear_web(args.set_password, yes=args.pw_yes)
         return run_set_password(args.set_password, args.pw_for, from_stdin=args.password_stdin,
                                 role=args.pw_role)
@@ -245,6 +265,14 @@ def run_console_tools(args):
     if args.set_level:
         from core.console_access import run_set_level
         return run_set_level(*args.set_level)
+    if args.telnet_mode or args.block or args.remote_lock:
+        # L-R1/L-R3 (DEV-Rechte): local only, saved at once, the module audits each change
+        from core import console_rights
+        if args.telnet_mode:
+            return console_rights.run_telnet_mode(*args.telnet_mode, dry_run=args.dry_run, yes=args.pw_yes)
+        if args.block:
+            return console_rights.run_block(*args.block, dry_run=args.dry_run, yes=args.pw_yes)
+        return console_rights.run_remote_lock(args.remote_lock, dry_run=args.dry_run, yes=args.pw_yes)
     if args.bbs_partner:
         # H4 (DEV-BBS af05449a): local only, the module audits each change
         try:

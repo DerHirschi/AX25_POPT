@@ -50,6 +50,9 @@ class TestExtraOptionsAlone(unittest.TestCase):
         (['--export-cfg', 'x.json', '--replace'], '--replace only goes with --import-cfg'),
         (['--import-cfg', 'x.json', '--with-secrets'], '--with-secrets only goes with --export-cfg'),
         (['--add-port', 'AXIP,127.0.0.1,10093', '--port', '0'], '--port only goes with --add-station'),
+        # CORE>RECHTE-1: a removal names its target, never the default --for prp
+        (['--set-password', 'MD2XYZ', '--clear'], '--clear needs --for web|prp|telnet'),
+        (['--set-password', 'MD2XYZ', '--clear', '--yes'], '--clear needs --for web|prp|telnet'),
     )
 
     def test_refused_with_hint(self):
@@ -120,7 +123,8 @@ class TestHelp(unittest.TestCase):
     def test_texts(self):
         self.assertIn('--add-station: name of the new station', self.text)
         self.assertIn('with a console tool (e.g. --add-port) it only sets up', self.text)
-        self.assertIn('--import-cfg, --add-station, --node, --node-link: only show what would change', self.text)
+        self.assertIn('--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: only show '
+                      'what would change', self.text)
         self.assertIn('factory levels:', self.text)
         self.assertIn('admin', self.text.split('factory levels:')[1][:200])
         for line in ('exit codes:', '0 done', '1 --status-report', '2 error', '3 the core could not start'):

@@ -256,8 +256,12 @@ class TestOnlyLocal(unittest.TestCase):
     """ G: console_access is imported by PoPT.py alone (counter-check to the allow list of OnlyLocalTest) """
 
     def test_import_scan(self):
-        pattern = re.compile(r'^\s*(from\s+core(\.console_access|\s+import\s+[^\n]*\bconsole_access\b)|'
-                             r'import\s+core\.console_access|'
+        # console_access and console_rights (DEV-Rechte L-R1/L-R3, CORE>RECHTE-1): PoPT.py alone imports them;
+        # console_rights itself may use the helpers of console_access
+        allowed = {os.path.join('core', 'console_rights.py'): 'from core.console_access'}
+        pattern = re.compile(r'^\s*(from\s+core(\.console_(access|rights)|'
+                             r'\s+import\s+[^\n]*\bconsole_(access|rights)\b)|'
+                             r'import\s+core\.console_(access|rights)|'
                              r'(from|import)\s+bbs(\.bbs_console_partner|\s+import\s+[^\n]*\bbbs_console_partner\b))',
                              re.M)
         found = []
@@ -267,11 +271,18 @@ class TestOnlyLocal(unittest.TestCase):
                     if name.endswith('.py'):
                         path = os.path.join(folder, name)
                         with open(path, encoding='utf-8') as f:
-                            if pattern.search(f.read()):
-                                found.append(os.path.relpath(path, ROOT))
+                            text = f.read()
+                        rel = os.path.relpath(path, ROOT)
+                        hits = [m.group(0).strip() for m in pattern.finditer(text)]
+                        if rel in allowed:
+                            hits = [h for h in hits if not h.startswith(allowed[rel])]
+                        if hits:
+                            found.append(rel)
         self.assertEqual(found, [])
         with open(os.path.join(ROOT, 'PoPT.py'), encoding='utf-8') as f:
-            self.assertRegex(f.read(), r'from core\.console_access import')
+            popt = f.read()
+        self.assertRegex(popt, r'from core\.console_access import')
+        self.assertRegex(popt, r'from core import console_rights|from core\.console_rights import')
 
 
 class TestAuditFile(unittest.TestCase):
