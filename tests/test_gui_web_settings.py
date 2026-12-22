@@ -431,7 +431,7 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertIn(tab._get('remote_rights'), note)                  # the tab the user DB window shows
         self.assertNotIn('{}', note)
         self.assertIn(tab._sys_login_hint(), note)
-        self.assertIn(tab._get('web_sys_stage_a'), note)
+        self.assertEqual(tab._sys_stage_info.info_text, tab._get('web_sys_stage_a'))   # behind an ⓘ (GUI-2>WEB-2)
 
     def test_sys_stage_a_is_a_real_flag(self):
         """ KOORDINATION>WEB-17: sys_stage_a() followed a message text (always true); now service.SYS_STAGE_A -

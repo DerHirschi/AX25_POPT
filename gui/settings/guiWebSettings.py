@@ -13,6 +13,7 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cfg.web_cfg import AREAS
 from gui.gui_classes.guiCL_bind import trace_owned
+from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.common import Tooltip
 from gui.settings import web_model as wm
 from gui.settings.port_settings.common import show_state
@@ -25,6 +26,7 @@ WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (us
 FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_bulletins', 'map_tiles')
 APPLY_POLL_MS = 100              # check of the apply worker (WEB-8)
 SYS_NOTE_WRAP = 370              # px: System-Web note in the limits column (2/5 of the page at 1280x720)
+FIELD_PADY = 1                   # px above/below a field row (GUI-2>WEB-2: the other ttk themes need the height)
 ACC_ROWS = 9                     # accounts list: rows shown (the list scrolls, the page does not)
 ACC_STATES = ('full', 'limited', 'off')
 ACC_ERRORS = {'bad_call': 'web_acc_e_call', 'locked': 'web_acc_e_locked', 'busy': 'web_acc_e_busy',
@@ -52,15 +54,17 @@ class WebSettings(SettingsTab):
         self._acc_rows = {}             # tree item -> ('account' | 'open', call)
         self._acc_buttons = {}
         self._browse_buttons = {}       # (area, key) -> '…' button of a path field
-        self._sys_note = None           # System-Web: where the login is set up, stage A (A27/A29)
+        self._sys_note = None           # System-Web: where the login is set up (A27)
+        self._sys_stage_info = None     # System-Web: ⓘ what stage A means (A29)
         self._acc_win = None            # the open account dialog (one at a time)
 
+        # the foot first and at the bottom: never pushed out by a tall tab (GUI-2>WEB-2, the other ttk themes)
+        foot = ttk.Frame(self)
+        foot.pack(side='bottom', fill='x', padx=10, pady=(0, 4))
         areas = ttk.Notebook(self)
         areas.pack(fill='both', expand=True, padx=10, pady=(4, 2))     # user 22.12.: height for wider fonts
         for area in AREAS:
             areas.add(self._build_area(areas, area), text=f' {wm.area_title(area, self._lang)} ')
-        foot = ttk.Frame(self)
-        foot.pack(fill='x', padx=10, pady=(0, 6))
         ttk.Label(foot, text=self._get('web_restart_note'), wraplength=900, justify='left').pack(anchor='w')
         error_label = ttk.Label(foot, wraplength=900, justify='left')
         error_label.pack(anchor='w', pady=(4, 0))
@@ -93,9 +97,11 @@ class WebSettings(SettingsTab):
             self._inner_tabs[area] = inner
         page.columnconfigure(0, weight=3, uniform='web')
         page.columnconfigure(1, weight=2, uniform='web')
-        conn = ttk.LabelFrame(page, text=self._get('web_grp_conn'), padding=(10, 6))
+        # GUI-2>WEB-2: in classic/clam/alt the connection column was up to 45 px too high at +10 % fonts -
+        # less padding in the frames and the field rows (FIELD_PADY), the state lines closer
+        conn = ttk.LabelFrame(page, text=self._get('web_grp_conn'), padding=(10, 3))
         conn.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
-        limits = ttk.LabelFrame(page, text=self._get('web_grp_limits'), padding=(10, 6))
+        limits = ttk.LabelFrame(page, text=self._get('web_grp_limits'), padding=(10, 3))
         limits.grid(row=0, column=1, sticky='nsew')
         rows = {id(conn): 0, id(limits): 0, id(funcs): 0}
         for field in wm.fields(area):
@@ -106,20 +112,29 @@ class WebSettings(SettingsTab):
             else:
                 frame = conn
             rows[id(frame)] = self._build_field(frame, area, field, rows[id(frame)])
-        start = ttk.Label(conn, wraplength=WRAP, justify='left')
-        start.grid(row=rows[id(conn)], column=0, columnspan=3, sticky='w', pady=(8, 0))
+        # the two state lines in the shorter column (GUI-2>WEB-2, measured on ws/ws2/vps at +10 %): BBS-Web - the
+        # limits (about 100 px free, the connection column was the tallest); System-Web - the connection column
+        # (its limits column holds the stage A note)
+        state, wrap = (limits, SYS_NOTE_WRAP) if area == 'bbs' else (conn, WRAP)
+        start = ttk.Label(state, wraplength=wrap, justify='left')
+        start.grid(row=rows[id(state)], column=0, columnspan=3, sticky='w', pady=(4, 0))
         self._start_labels[area] = start
-        run = ttk.Label(conn, wraplength=WRAP, justify='left')     # what the server really does (WEB-7)
-        run.grid(row=rows[id(conn)] + 1, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        run = ttk.Label(state, wraplength=wrap, justify='left')     # what the server really does (WEB-7)
+        run.grid(row=rows[id(state)] + 1, column=0, columnspan=3, sticky='w', pady=(2, 0))
         self._run_labels[area] = run
         if area == 'sys':
-            # gap audit R42 A29/A27: where the login is set up, and what stage A means
-            # in the limits column: the connection column is the tallest of the page (fit rule)
-            note = ttk.Label(limits, wraplength=SYS_NOTE_WRAP, justify='left',
-                             text=self._sys_login_hint() + ('\n' + self._get('web_sys_stage_a')
-                                                                     if wm.sys_stage_a() else ''))
-            note.grid(row=rows[id(limits)], column=0, columnspan=3, sticky='w', pady=(10, 0))
+            # gap audit R42 A29/A27: where the login is set up, and what stage A means - in the limits column; the
+            # stage A text behind an ⓘ (GUI-2>WEB-2: as a paragraph it made the tab 7 px too high in classic FR;
+            # the greyed fields carry it as tooltip too)
+            box = ttk.Frame(limits)
+            box.grid(row=rows[id(limits)], column=0, columnspan=3, sticky='w', pady=(3, 0))
+            note = ttk.Label(box, wraplength=SYS_NOTE_WRAP - 24, justify='left', text=self._sys_login_hint())
+            note.pack(side='left', anchor='n')
             self._sys_note = note
+            self._sys_stage_info = None
+            if wm.sys_stage_a():
+                self._sys_stage_info = info_icon(box, self._get('web_sys_stage_a'))
+                self._sys_stage_info.pack(side='left', anchor='n', padx=(6, 0))
         return outer
 
     def _build_field(self, frame, area, field, row) -> int:
@@ -132,22 +147,22 @@ class WebSettings(SettingsTab):
             var = tk.BooleanVar(self, value=value)
             widget = ttk.Checkbutton(frame, text=label, variable=var,
                                      command=lambda a=area, k=key: self._on_bool(a, k))
-            widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=2)
+            widget.grid(row=row, column=0, columnspan=3, sticky='w', pady=FIELD_PADY)
         elif typ == 'choice':
-            ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=2)
+            ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=FIELD_PADY)
             var = tk.StringVar(self, value=value)
             names = wm.choice_names(field, self._lang)
             shown = tk.StringVar(self, value=dict(names).get(value, names[0][1]))
             widget = ttk.Combobox(frame, textvariable=shown, values=[n for _v, n in names], state='readonly',
                                   width=max(len(n) for _v, n in names) + 2)
-            widget.grid(row=row, column=1, columnspan=2, sticky='w', pady=2, padx=(6, 0))
+            widget.grid(row=row, column=1, columnspan=2, sticky='w', pady=FIELD_PADY, padx=(6, 0))
             widget.bind('<<ComboboxSelected>>',
                         lambda _e, a=area, f=field, v=var, sh=shown: self._on_choice(a, f, v, sh))
         else:
-            ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=2)
+            ttk.Label(frame, text=label + ':').grid(row=row, column=0, sticky='w', pady=FIELD_PADY)
             var = tk.StringVar(self, value=value)
             cell = ttk.Frame(frame)
-            cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=2, padx=(6, 0))
+            cell.grid(row=row, column=1, columnspan=2, sticky='we', pady=FIELD_PADY, padx=(6, 0))
             wide = typ in ('path', 'list', 'host')
             widget = ttk.Entry(cell, textvariable=var, width=ENTRY_WIDTH.get(typ, 22))
             widget.pack(side='left', fill='x' if wide else None, expand=wide)
@@ -283,17 +298,22 @@ class WebSettings(SettingsTab):
         self._acc_tree = tree
         buttons = ttk.Frame(frame)
         buttons.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
-        for name, key, command in (
-                ('full', 'web_acc_btn_full', lambda: self._acc_set_state('full')),
-                ('limited', 'web_acc_btn_limit', lambda: self._acc_set_state('limited')),
-                ('off', 'web_acc_btn_off', lambda: self._acc_set_state('off')),
-                ('reset', 'web_acc_btn_reset', self._acc_reset),
-                ('cancel', 'web_acc_btn_cancel', self._acc_cancel_open),
-                ('new', 'web_acc_btn_new', self._acc_dialog),
-                ('refresh', 'web_acc_btn_refresh', self._acc_refresh)):
-            button = ttk.Button(buttons, text=self._get(key), command=command)
-            button.pack(side='left', padx=(0, 4))
-            self._acc_buttons[name] = button
+        # two rows (GUI-2>WEB-1: in one row the seventh button was cut by up to 41 px in the classic and clam
+        # themes): the selected account above, the list below
+        for row, items in enumerate((
+                (('full', 'web_acc_btn_full', lambda: self._acc_set_state('full')),
+                 ('limited', 'web_acc_btn_limit', lambda: self._acc_set_state('limited')),
+                 ('off', 'web_acc_btn_off', lambda: self._acc_set_state('off')),
+                 ('reset', 'web_acc_btn_reset', self._acc_reset)),
+                (('cancel', 'web_acc_btn_cancel', self._acc_cancel_open),
+                 ('new', 'web_acc_btn_new', self._acc_dialog),
+                 ('refresh', 'web_acc_btn_refresh', self._acc_refresh)))):
+            line = ttk.Frame(buttons)
+            line.grid(row=row, column=0, sticky='w', pady=(0 if row == 0 else 4, 0))
+            for name, key, command in items:
+                button = ttk.Button(line, text=self._get(key), command=command)
+                button.pack(side='left', padx=(0, 4))
+                self._acc_buttons[name] = button
         self._acc_status = ttk.Label(frame, wraplength=WRAP + 360, justify='left')
         self._acc_status.grid(row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
         self._acc_buttons_state()
@@ -478,8 +498,8 @@ class WebSettings(SettingsTab):
                 (self._get('web_acc_level'), ttk.Combobox(body, textvariable=level, state='readonly', width=16,
                                                           values=[n for _s, n in names])))
         for i, (text, widget) in enumerate(rows, start=1):
-            ttk.Label(body, text=text + ':').grid(row=i, column=0, sticky='w', pady=2)
-            widget.grid(row=i, column=1, sticky='w', pady=2, padx=(6, 0))
+            ttk.Label(body, text=text + ':').grid(row=i, column=0, sticky='w', pady=FIELD_PADY)
+            widget.grid(row=i, column=1, sticky='w', pady=FIELD_PADY, padx=(6, 0))
         win_note.grid(row=len(rows) + 1, column=0, columnspan=2, sticky='w')
         buttons = ttk.Frame(body)
         buttons.grid(row=len(rows) + 2, column=0, columnspan=2, sticky='e', pady=(10, 0))
