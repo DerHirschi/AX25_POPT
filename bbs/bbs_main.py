@@ -954,6 +954,7 @@ class BBS:
     MB_RX_GROUP_S = 30
     MB_RX_GROUP_MAX_S = 120
     MB_RX_MAX_Q = 50
+    MB_RX_MAX_GROUPS = 20
 
     def on_ui_frame(self, port_id: int, frame_conf: dict) -> bool:
         """ Port thread, cheap: a UI frame to MAIL/MAILS with PID F0 is queued for main_cron.
@@ -965,6 +966,10 @@ class BBS:
                 return False
             item = (time.time(), int(port_id), str(frame_conf.get('from_call_str', '')).upper(),
                     bytes(frame_conf.get('payload', b''))[:256])
+            # M6: unknown senders are dropped here, before the queue, so a flood cannot push out real beacons
+            if self._pms_cfg.get('mail_beacon_rx_known_only', True) and \
+                    not self._mb_rx_sender_known(mail_beacon.base_call(item[2])):
+                return False
         except (TypeError, ValueError, AttributeError):
             return False
         with _REFUSED_LOCK:
@@ -990,8 +995,15 @@ class BBS:
             if groups is None:
                 groups = self._mb_rx_groups = {}
             for rx_time, port_id, sender, data in q:
-                grp = groups.setdefault((port_id, sender), [rx_time, b'', rx_time])
+                grp = groups.get((port_id, sender))
+                if grp is None:
+                    if len(groups) >= self.MB_RX_MAX_GROUPS:
+                        continue        # M6: bounded, also with mail_beacon_rx_known_only off
+                    grp = groups[(port_id, sender)] = [rx_time, b'', rx_time, set()]
                 grp[0] = rx_time
+                if data in grp[3]:
+                    continue            # M4: the same frame again (digipeated copy, second path), taken once
+                grp[3].add(data)
                 grp[1] = (grp[1] + data)[-2048:]
             self._mb_rx_q = []
             ready = [(key, grp[1]) for key, grp in groups.items()
@@ -1007,7 +1019,8 @@ class BBS:
         if trigger is None:
             return
         for partner in trigger.due(now):
-            # M2 (CONVERSE>BBS-5): the same checks as the normal forward start, at start time (not only at rx)
+            # M2 (CONVERSE>BBS-5): the same checks as the normal forward start, at start time (not only at rx).
+            # due() has used up the start also when a check refuses it: the next beacon plans a new one.
             reason = self._beacon_fwd_blocker(partner)
             if reason:
                 BBS_LOG.info(self._logTag + f'MAIL beacon of {partner}: no forward ({reason})')
@@ -1063,7 +1076,7 @@ class BBS:
             watch = getattr(self, '_mb_watch', None)
             if watch is None:
                 watch = self._mb_watch = mail_beacon.BeaconWatch()
-            for call in watch.on_beacon(base, calls, own):
+            for call in watch.on_beacon(base, calls, own, now):
                 self._note_beacon_mail(call, base)
         # forward start (F7): only a configured partner with fwd_on_beacon, when it lists one of our calls
         partner_cfg = (self._fwd_cfg or {}).get(base) or {}

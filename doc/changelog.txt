@@ -1790,6 +1790,16 @@ Fixes:
   wurde nur beim Empfang der Bake geprüft, der Start bis zu 10 min später umging diese Grenzen. Der Start setzt
   die Wartezeit wie ein normaler Forward, ein Fehlschlag zählt als Forward-Fehler. Hinweis: FBB nennt in seiner
   Bake nur Post für eigene Nutzer; der Anstoß hilft nur, wenn eines unserer Rufzeichen dort lokaler Empfänger ist.
+- BBS: Fremde MAIL-Baken:
+  - Der Hinweis „neue Mail“ kam bei langen FBB-Listen bei jedem Umlauf neu, weil FBB die Rufzeichen über mehrere
+    Baken verteilt. Jetzt gilt eine Mail erst als gelesen, wenn die Bake „None“ meldet oder 12 h lang unser
+    Rufzeichen nicht mehr nennt.
+  - Kommt dasselbe Frame zweimal an (direkt und über einen Digi, oder über zwei Wege), zählt es nur einmal. Vorher
+    konnten an der Nahtstelle Schein-Rufzeichen entstehen.
+  - Die Rufzeichenliste endet am ersten Wort, das kein Rufzeichen ist („73 de …“ zählt nicht mehr mit).
+    „E-Mail for“ gilt nicht mehr als Listenkopf.
+  - Frames von unbekannten Absendern werden sofort verworfen. Eine Flut füllt die Warteschlange nicht mehr, und
+    echte Baken gehen nicht mehr verloren.
 - BBS: MAIL-Bake wie FBB: „%0“ im Baken-Text schaltet die Bake ab (vorher wurden daraus 10 min), „$$“ ergibt „$“,
   neu sind $D (Datum JJMMTT), $H (Uhrzeit), $L (Nummer der neuesten Nachricht) und $V (BBS-Rufzeichen), Zeit in
   UTC. Andere unbekannte $-Variablen bleiben wie bei FBB stehen.

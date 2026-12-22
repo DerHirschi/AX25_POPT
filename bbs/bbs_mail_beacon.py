@@ -282,30 +282,55 @@ _LIST_HEADS = ('MESSAGES FOR', 'MAIL FOR')
 MIN_TRIGGER_GAP = 15 * 60           # user decision F7: at least 15 min per partner
 
 
+def _head_pos(upper: str) -> int:
+    """ Position after the first list head that starts a word (M5: not 'E-MAIL FOR'), -1 if none. """
+    best = -1
+    for head in _LIST_HEADS:
+        start = 0
+        while True:
+            found = upper.find(head, start)
+            if found == -1:
+                break
+            before = upper[found - 1] if found else ' '
+            if not (before.isalnum() or before in '-_/@.'):
+                if best == -1 or found + len(head) < best:
+                    best = found + len(head)
+                break
+            start = found + 1
+    return best
+
+
 def has_call_list(text: str) -> bool:
-    """ True if the text carries a call list head ('Messages for' / 'Mail for'). """
-    upper = (text or '').upper()
-    return any(head in upper for head in _LIST_HEADS)
+    """ True if the text carries a call list head ('Messages for' / 'Mail for') at the start of a word. """
+    return _head_pos((text or '').upper()) != -1
+
+
+def _call_word(word: str) -> str:
+    """ 'MD2ABC' / 'MD2ABC-5' -> base call, '' if the word is no call """
+    base, _, ssid = word.partition('-')
+    if ssid and not (ssid.isdigit() and int(ssid) <= 15):
+        return ''
+    if 3 <= len(base) <= 6 and base.isalnum() and any(c.isdigit() for c in base) \
+            and any(c.isalpha() for c in base):
+        return base
+    return ''
 
 
 def beacon_calls(text: str):
     """ Calls after 'Messages for' (FBB $Q, also over $W in the next line) or 'Mail for'.
-        -> sorted list, [] for ' None' or no list. Only words in call form are taken. """
+        -> sorted list, [] for ' None' or no list. M5: the list ends at the first word that is no call
+        ('73 de ...' after the list is not taken). """
     flat = ' '.join((text or '').replace('\r', '\n').split('\n'))
     upper = flat.upper()
-    pos = -1
-    for head in _LIST_HEADS:
-        found = upper.find(head)
-        if found != -1 and (pos == -1 or found < pos):
-            pos = found + len(head)
+    pos = _head_pos(upper)
     if pos == -1:
         return []
     calls = set()
     for word in upper[pos:].replace(':', ' ').replace(',', ' ').split():
-        call = word.split('-')[0]
-        if 3 <= len(call) <= 6 and call.isalnum() and any(c.isdigit() for c in call) \
-                and any(c.isalpha() for c in call):
-            calls.add(call)
+        call = _call_word(word.rstrip('.;'))
+        if not call:
+            break
+        calls.add(call)
     return sorted(calls)
 
 
@@ -344,15 +369,28 @@ class FwdTrigger:
 
 
 class BeaconWatch:
-    """ Note 'new mail for <call> at <bbs>' once per (bbs, call) until a beacon of that BBS no longer
-        lists the call (user decision F6: only own calls, only listed stations). """
-    def __init__(self):
-        self._listed = {}       # bbs -> set of own calls listed in its last beacon
+    """ Note 'new mail for <call> at <bbs>' once per (bbs, call) (user decision F6: only own calls, only listed
+        stations). M3: FBB rotates long lists (max_indic calls per beacon), so a beacon without our call does not
+        mean the mail is read. A call is forgotten only by a beacon with an empty list (' None') or when no
+        beacon of that BBS listed it for FORGET_AFTER_S. """
+    FORGET_AFTER_S = 12 * 3600
 
-    def on_beacon(self, bbs: str, listed_calls, own_calls):
+    def __init__(self):
+        self._listed = {}       # bbs -> {own call: time it was last listed}
+
+    def on_beacon(self, bbs: str, listed_calls, own_calls, now=None):
         """ -> own calls that are new in this beacon of `bbs` (to be noted now) """
+        import time as _time
+        now = _time.time() if now is None else now
         bbs = base_call(bbs)
-        mine = {base_call(c) for c in listed_calls} & {base_call(c) for c in own_calls if c}
-        new = sorted(mine - self._listed.get(bbs, set()))
-        self._listed[bbs] = mine
+        listed = {base_call(c) for c in listed_calls}
+        mine = listed & {base_call(c) for c in own_calls if c}
+        known = self._listed.get(bbs, {})
+        if not listed:
+            known = {}
+        known = {c: t for c, t in known.items() if now - t < self.FORGET_AFTER_S}
+        new = sorted(mine - set(known))
+        for call in mine:
+            known[call] = now
+        self._listed[bbs] = known
         return new
