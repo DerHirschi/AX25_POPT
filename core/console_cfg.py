@@ -29,6 +29,19 @@ from core.console_files import check_writable, FileWatch, write_private
 EXIT_OK    = 0
 EXIT_ERROR = 2
 YES = ('yes', 'ja')     # the answer that takes the local fields; anything else stops
+AUDIT_VALUE_MAX = 200   # characters of one audit detail value (core.security.audit_file.AUDIT_MAX_VALUE)
+
+
+def _audit_list(items, limit=AUDIT_VALUE_MAX) -> str:
+    """ 'a,b,c' cut to limit with '+n' for the rest """
+    out = ''
+    for index, item in enumerate(items):
+        rest = len(items) - index - 1
+        part = (',' if out else '') + str(item)
+        if len(out) + len(part) + (len(f',+{rest}') if rest else 0) > limit:
+            return out + (',' if out else '') + f'+{len(items) - index}'
+        out += part
+    return out
 
 
 def _is_tty(stream) -> bool:
@@ -44,14 +57,16 @@ def _audit_fnc():
     return audit_offline
 
 
-def _audit_local(user: str, sections: list, local: int, remote_cmds: bool, backup: bool, pipes='') -> bool:
+def _audit_local(user: str, sections: list, local: int, remote_cmds: bool, backup: bool, pipes='', fields=(),
+                 warn=()) -> bool:
     """ one audit line for a console import with local fields; never raises, never a value (pipes: only
-    'key:backend', never paths or addresses) """
+    'key:backend'; fields: the changed config paths without values; warn: the warning kinds,
+    SECURITY>CONFIG-22 C) """
     fnc = _audit_fnc()
     try:
         ok = bool(fnc('console', 'cfg_import_local', call=user, by='console', sections=','.join(sections)[:120],
-                      local=local, remote_cmds=bool(remote_cmds), backup=bool(backup), pipes=pipes)) if fnc \
-            else False
+                      local=local, remote_cmds=bool(remote_cmds), backup=bool(backup), pipes=pipes,
+                      fields=_audit_list(list(fields)), warn=','.join(sorted(set(warn))))) if fnc else False
     except Exception as ex:     # noqa: the audit never undoes the import
         ok = False
         logger.warning(f"Console-Cfg: audit line not written ({type(ex).__name__})")
@@ -111,6 +126,8 @@ def _print_preview(preview, out):
             out(f"    {change}")
         if len(changes) > 20:
             out(f"    ... {len(changes) - 20} more")
+        for line in info.get('weaker') or ():
+            out(f"WARNING (taken, check it): {line}")      # weaker security rules, node opened to unknown stations
 
 
 def _target_files(doc, names) -> list:
@@ -213,8 +230,15 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
         pipes = cfg.get_CFG_by_key('pipe_cfgs') if 'pipes' in result['sections'] else {}
         taken = ','.join('{}:{}'.format(key, (pipes.get(key) or {}).get('pipe_parm_backend'))
                          for key, _text in pipes_asked if key not in pipes_refused)
+        fields, warn = [], []
+        for info in preview.values():
+            fields += [path for path, _b, _a in info.get('local_changes') or ()
+                       if not any(path.startswith(f'pipe_cfgs.{key}.') for key in pipes_refused)]
+            if remote_cmds:
+                fields += [path for path, _b, _a in info.get('remote_cmd_changes') or ()]
+            warn += [kind for kind in info.get('warn_kinds') or () if kind != 'remote_cmds' or remote_cmds]
         if not _audit_local(_console_user(), result['sections'], n_local, remote_cmds, result.get('backup'),
-                            pipes=taken):
+                            pipes=taken, fields=fields, warn=warn):
             out("Note: the import is not in the audit archive (see log).")
     if result.get('backup'):
         out(f"Backup of the old configuration: {result['backup']}")

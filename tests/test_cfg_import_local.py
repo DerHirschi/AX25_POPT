@@ -171,6 +171,10 @@ class ConsoleLocal(_Base):
         (args, kw), = self.audit
         self.assertEqual(args[:2], ('console', 'cfg_import_local'))
         self.assertIs(kw['remote_cmds'], False)
+        self.assertIn('web.bbs.host', kw['fields'].split(','))                 # SOLL C: paths, no values
+        self.assertNotIn('prp_cfg.admin_run_cmd', kw['fields'])
+        self.assertTrue({'listener', 'program'} <= set(kw['warn'].split(',')), kw['warn'])
+        self.assertNotIn('remote_cmds', kw['warn'])
         self.assertNotIn(TEST_IP, repr(self.audit))                    # numbers only, never values
 
     def test_yes_yes_takes_remote_cmds(self):
@@ -185,6 +189,73 @@ class ConsoleLocal(_Base):
         self.assertEqual((rc, asked, self.audit), (C.EXIT_OK, [], []))
         self.assertNotEqual(self.cfg.get_web_cfg()['bbs']['host'], TEST_IP)
 
+
+
+
+class SecurityReview(_Base):
+    """ SECURITY>CONFIG-22 SOLL A-C and the glb_rights decision (KOORDINATION>CONFIG-49) """
+
+    def test_generic_warnings(self):
+        sec = self.cfg.get_CFG_by_key('security')
+        sec.update(protect_private=True, whitelist={}, trusted_proxies={})
+        self.cfg.set_security_cfg(sec)
+        doc = T.build_export(self.cfg, sections=['security', 'web', 'bbs'], strip_addresses=False)
+        doc['sections']['security']['security'].update(
+            protect_private=False, whitelist={'telnet': {'enabled': True, 'nets': ['192.0.2.0/24']}},
+            trusted_proxies={'web': ['192.0.2.1']})
+        doc['sections']['web']['web']['bbs']['behind_proxy'] = True
+        doc['sections']['bbs']['bbs_main'].update(passive_fwd=True, auto_conn=True)
+        bbs = self.cfg.get_BBS_cfg()
+        bbs['auto_conn'] = False
+        self.cfg.set_BBS_cfg(bbs)
+        preview = T.preview_import(self.cfg, doc, local=True)
+        warnings = [w for info in preview.values() for w in info['warnings']]
+        for line in ('Switched on: security.whitelist.telnet.enabled',
+                     'List widened: security.whitelist.telnet.nets (+1)',
+                     'List widened: security.trusted_proxies.web (+1)',
+                     'Protection off: security.protect_private', 'Switched on: web.bbs.behind_proxy',
+                     'Switched on: bbs_main.passive_fwd', 'Switched on: bbs_main.auto_conn'):
+            self.assertIn(line, warnings)
+        self.assertNotIn('Switched on: web.bbs.host', warnings)                  # an address is no switch
+        kinds = {k for info in preview.values() for k in info['warn_kinds']}
+        self.assertTrue({'trust', 'protection'} <= kinds, kinds)
+
+    def test_notify_target_and_urls_masked(self):
+        url = 'https://api.example.org/bot123456:FAKE-TOKEN/sendMessage'
+        self.assertEqual(T._show_value(('notify', 'targets', 'tg', 'api_url'), url), '***')
+        self.assertEqual(T._show_value(('notify', 'targets', 'tg', 'chat_ids'), ['1', '2']), '***')
+        self.assertEqual(T._show_value(('x', 'link'), url), '"https://api.example.org/..."')
+
+    def test_block_list_stays_local(self):
+        rights = self.cfg.get_CFG_by_key('glb_rights')
+        rights['block_list'] = ['MD9BAD']
+        self.cfg.set_CFG_by_key('glb_rights', rights)
+        doc = T.build_export(self.cfg, sections=['rights'])
+        doc['sections']['rights']['glb_rights']['block_list'] = []
+        result = T.apply_import(self.cfg, doc, backup=False)
+        self.assertEqual(self.cfg.get_CFG_by_key('glb_rights')['block_list'], ['MD9BAD'])
+        self.assertIn('glb_rights.block_list', result['kept_local'])
+
+    def test_default_level_opening_reported(self):
+        rights = self.cfg.get_CFG_by_key('glb_rights')
+        rights['default_level'] = 'guest'
+        self.cfg.set_CFG_by_key('glb_rights', rights)
+        doc = T.build_export(self.cfg, sections=['rights'])
+        doc['sections']['rights']['glb_rights']['default_level'] = 'basic'
+        preview = T.preview_import(self.cfg, doc, local=True)['rights']
+        self.assertIn(('glb_rights.default_level', 'guest', 'basic'), preview['local_changes'])
+        self.assertIn('Node opened: glb_rights.default_level: guest -> basic', preview['warnings'])
+        result = T.apply_import(self.cfg, doc, backup=False)                  # a normal import takes it ...
+        self.assertEqual(self.cfg.get_CFG_by_key('glb_rights')['default_level'], 'basic')
+        self.assertIn('glb_rights.default_level: guest -> basic', result['weaker'])   # ... and reports it
+        doc['sections']['rights']['glb_rights']['default_level'] = 'guest'      # closing: no report
+        self.assertEqual(T.apply_import(self.cfg, doc, backup=False)['weaker'], [])
+
+    def test_audit_list_cut(self):
+        self.assertEqual(C._audit_list(['a', 'b']), 'a,b')
+        cut = C._audit_list(['x' * 90, 'y' * 90, 'z' * 90, 'w'])
+        self.assertEqual(cut, 'x' * 90 + ',' + 'y' * 90 + ',+2')
+        self.assertLessEqual(len(cut), C.AUDIT_VALUE_MAX)
 
 
 def _pipe(**kw):

@@ -556,6 +556,9 @@ IMPORT_LOCAL_PATHS = {
     # TNC2-EMU symlink of the pty: a path on this computer, an import must not plant or move it
     # (SECURITY>CONFIG-11 NIT). Only this field: the other port fields move with an import (CONFIG>PRP-10).
     'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),
+    # rights block list (A23): the calls this sysop blocked; a foreign file neither empties nor fills it
+    # (SECURITY>CONFIG-22 question, decided KOORDINATION>CONFIG-49)
+    'glb_rights': (('block_list',),),
     # web listeners (SECURITY>CONFIG-19 SOLL W6): the address a listener binds to, the certificate paths on this
     # computer and the proxy/host trust are this host's own; a foreign file must not move or open them
     # (port too: firewall and port forwarding are local, SECURITY>CONFIG-20)
@@ -647,6 +650,27 @@ def _weaker_modes(key, old, new, rules_path, order, normalizer, weaker):
             if rank(before) is not None and rank(after) is not None and rank(after) < rank(before):
                 path = f'{base}.{rule_id}.mode' if service is None else f'{base}.{rule_id}.per_service.{service}.mode'
                 weaker.append(f'{path}: {before} -> {after}')
+
+
+# Rights of unknown stations (KOORDINATION>CONFIG-49): an import takes default_level, but a level above the
+# local one is an opening of the node, reported like a weaker security mode (and confirmed in a --local import).
+# Unknown (own) levels rank like 'extended': a change to them counts as an opening unless it is the same.
+RIGHT_LEVEL_RANK = {'guest': 0, 'telnet_guest': 0, 'minimal': 1, 'basic': 2, 'extended': 3, 'admin': 4}
+_RIGHTS_OPEN_SWITCHES = (('remote_access_allowed', True), ('login_required_for_extended', False))
+
+
+def _rights_openings(old, new) -> list:
+    """ 'glb_rights.<key>: local -> file' for each way the file opens the node to unknown stations """
+    old = old if isinstance(old, dict) else {}
+    new = new if isinstance(new, dict) else {}
+    out = []
+    before, after = old.get('default_level'), new.get('default_level')
+    if after != before and RIGHT_LEVEL_RANK.get(after, 3) > RIGHT_LEVEL_RANK.get(before, 0):
+        out.append(f'glb_rights.default_level: {before} -> {after}')
+    for key, open_value in _RIGHTS_OPEN_SWITCHES:
+        if key in new and new[key] is open_value and old.get(key) is not open_value:
+            out.append(f'glb_rights.{key}: {old.get(key)} -> {new[key]}')
+    return out
 
 
 def _merge_mcast_members(old, new):
@@ -1030,12 +1054,19 @@ REMOTE_CMD_PATHS = {
 LOCAL_VALUE_MAX = 80        # characters of a value shown in the local preview
 
 
+_MASKED_KEYS = frozenset(name for names in IMPORT_LOCAL_KEYS.values() for name in names)  # api_url, chat_ids
+_URL = re.compile(r'^([a-z][a-z0-9+.-]*://[^/?#]*)[/?#].*$', re.I)
+
+
 def _show_value(path, value) -> str:
-    """ a value for the local preview: secrets masked, long values cut """
+    """ a value for the local preview: secrets and notify targets masked (a Telegram api_url holds the bot
+    token, SECURITY>CONFIG-22 B), a URL only up to its host, long values cut """
     if value is _MISSING:
         return '-'
-    if any(_is_secret(part, None, None) for part in path):
+    if any(_is_secret(part, None, None) or part in _MASKED_KEYS for part in path):
         return '***' if not _is_empty_value(value) else "''"
+    if isinstance(value, str) and _URL.match(value):
+        value = _URL.sub(r'\1/...', value)
     text = json.dumps(encode_value(value), ensure_ascii=False, default=str)
     return text if len(text) <= LOCAL_VALUE_MAX else text[:LOCAL_VALUE_MAX - 3] + '...'
 
@@ -1074,33 +1105,123 @@ def _is_loopback(host) -> bool:
     return text in ('', 'localhost', '::1') or text.startswith('127.')
 
 
-def local_warnings(old: dict, new: dict) -> list:
-    """ Plain warnings for a console import with local fields (V1): a listener opens to the network, a
-    program starts by itself, the protection goes off. old/new: section payloads (_new_section). """
+# warning kinds (audit 'warn' of a --local import, SECURITY>CONFIG-22 C)
+WARN_LISTENER, WARN_PROGRAM, WARN_PROTECTION, WARN_REMOTE_CMDS, WARN_TRUST = (
+    'listener', 'program', 'protection', 'remote_cmds', 'trust')
+# paths whose list widening is a trust (networks, proxies, hosts, calls that may do more)
+_TRUST_LEAVES = frozenset(('whitelist', 'trusted_proxies', 'known', 'shared_ports', 'allowed_hosts',
+                           'web_bl_dist', 'ui_obj_bc_from', 'admin_run_cmd_whitelist', 'behind_proxy'))
+
+
+def _expand(node, path, prefix=()):
+    """ (concrete path, value) for path with '*' = every key of node at that level """
+    if not path:
+        yield prefix, node
+        return
+    head, rest = path[0], path[1:]
+    if not isinstance(node, dict):
+        return
+    for key in (list(node) if head == '*' else [head] if head in node else []):
+        yield from _expand(node[key], rest, prefix + (key,))
+
+
+def _node(root, path):
+    for part in path:
+        if isinstance(root, dict) and part in root:
+            root = root[part]
+        elif isinstance(root, dict) and str(part) in {str(k) for k in root}:
+            root = next(v for k, v in root.items() if str(k) == str(part))
+        else:
+            return _MISSING
+    return root
+
+
+def _generic_warnings(old: dict, new: dict) -> list:
+    """ SOLL A (SECURITY>CONFIG-22): on the local paths and never-on switches, a switch that goes on, a list
+    that gets new elements (and on the protection layer a switch that goes off or a list that gets shorter)
+    -> [(kind, text)]. Text modes count as switches only on IMPORT_NEVER_SWITCHED_ON paths ('off' = off). """
+    out, seen = [], set()
+    rules = [(key, paths, False) for key, paths in IMPORT_LOCAL_PATHS.items()] + \
+            [(key, paths, True) for key, paths in IMPORT_NEVER_SWITCHED_ON.items()]
+
+    def is_on(value, text_mode):
+        return value is True or (text_mode and isinstance(value, str) and _switch_is_on(value))
+
+    def compare(key, parts, before, after, text_mode):
+        name = '.'.join(str(p) for p in (key,) + parts)
+        if name in seen:
+            return
+        seen.add(name)
+        trust = any(str(part) in _TRUST_LEAVES for part in parts)
+        kind = WARN_TRUST if trust else WARN_PROTECTION
+        if isinstance(after, dict):
+            old_dict = before if isinstance(before, dict) else {}
+            for sub_key, value in after.items():
+                compare(key, parts + (sub_key,), old_dict.get(sub_key, _MISSING), value, text_mode)
+            if key == 'security':
+                for sub_key, value in old_dict.items():
+                    if sub_key not in after and not _is_empty_value(value):
+                        out.append((WARN_PROTECTION, f'Protection list shortened: {name}.{sub_key}'))
+        elif is_on(after, text_mode) and not is_on(before, text_mode):
+            out.append((kind, f'Switched on: {name}'))
+        elif isinstance(after, (list, tuple)):
+            old_items = list(before) if isinstance(before, (list, tuple)) else []
+            added = [item for item in after if item not in old_items]
+            removed = [item for item in old_items if item not in after]
+            if added:
+                out.append((WARN_TRUST if key == 'security' else kind, f'List widened: {name} (+{len(added)})'))
+            if removed and key == 'security':
+                out.append((WARN_PROTECTION, f'Protection list shortened: {name} (-{len(removed)})'))
+        elif key == 'security' and before is True and after is not True:
+            out.append((WARN_PROTECTION, f'Protection off: {name}'))
+
+    for key, paths, text_mode in rules:
+        if key not in new:
+            continue
+        for path in paths:
+            for concrete, after in _expand(new[key], path):
+                compare(key, concrete, _node(old.get(key), concrete), after, text_mode)
+    return out
+
+
+def local_warning_kinds(old: dict, new: dict) -> list:
+    """ [(kind, text)] of local_warnings """
     warnings = []
     web = new.get('web') if isinstance(new.get('web'), dict) else None
     for area in ('bbs', 'sys'):
         conf = web.get(area) if web and isinstance(web.get(area), dict) else None
         if conf and conf.get('enabled') is True and not _is_loopback(conf.get('host')):
-            warnings.append('Listener opens to the network: web {} {}:{}'.format(area, conf.get('host'),
-                                                                                conf.get('port')))
+            warnings.append((WARN_LISTENER, 'Listener opens to the network: web {} {}:{}'.format(
+                area, conf.get('host'), conf.get('port'))))
     srv = new.get('aprs_srv') if isinstance(new.get('aprs_srv'), dict) else None
     if srv and srv.get('on') is True and not _is_loopback(srv.get('bind')):
-        warnings.append('Listener opens to the network: aprs_srv {}'.format(srv.get('bind')))
+        warnings.append((WARN_LISTENER, 'Listener opens to the network: aprs_srv {}'.format(srv.get('bind'))))
     for item in new.get('ext_process') or ():
         if isinstance(item, dict) and item.get('autostart') is True:
-            warnings.append('Program will be started: {} ({})'.format(item.get('exe'), item.get('name')))
+            warnings.append((WARN_PROGRAM, 'Program will be started: {} ({})'.format(item.get('exe'),
+                                                                                     item.get('name'))))
     sec_old = old.get('security') if isinstance(old.get('security'), dict) else {}
     sec_new = new.get('security') if isinstance(new.get('security'), dict) else None
     if sec_new is not None:
         for switch in ('enabled', 'tx_block', 'auto_protect'):
             if sec_old.get(switch) is True and sec_new.get(switch) is not True:
-                warnings.append('Protection off: security.{}'.format(switch))
+                warnings.append((WARN_PROTECTION, 'Protection off: security.{}'.format(switch)))
     prp = new.get('prp_cfg') if isinstance(new.get('prp_cfg'), dict) else None
     if prp and prp.get('admin_run_cmd') is True:
-        warnings.append('Remote commands on: prp_cfg.admin_run_cmd (whitelist {})'.format(
-            _show_value(('admin_run_cmd_whitelist',), prp.get('admin_run_cmd_whitelist'))))
+        warnings.append((WARN_REMOTE_CMDS, 'Remote commands on: prp_cfg.admin_run_cmd (whitelist {})'.format(
+            _show_value(('admin_run_cmd_whitelist',), prp.get('admin_run_cmd_whitelist')))))
+    texts = {text for _kind, text in warnings}
+    warnings += [(kind, text) for kind, text in _generic_warnings(old, new) if text not in texts]
+    for line in _rights_openings(old.get('glb_rights'), new.get('glb_rights')):
+        warnings.append((WARN_PROTECTION, 'Node opened: ' + line))
     return warnings
+
+
+def local_warnings(old: dict, new: dict) -> list:
+    """ Plain warnings for a console import with local fields (V1): a listener opens to the network, a
+    program starts by itself, the protection goes off or gets weaker, a switch goes on, a trust list widens,
+    the node opens to unknown stations. old/new: section payloads (_new_section). """
+    return [text for _kind, text in local_warning_kinds(old, new)]
 
 
 def _path_problem(path, device=False) -> str:
@@ -1273,6 +1394,8 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=Non
         if key in new and key in payload:
             _weaker_modes(key, old.get(key), new[key], rules_path, order, normalizer,
                           weaker if weaker is not None else [])
+    if 'glb_rights' in new and 'glb_rights' in payload and weaker is not None:
+        weaker.extend(_rights_openings(old.get('glb_rights'), new['glb_rights']))
     for key, paths in (() if local else IMPORT_NEVER_SWITCHED_ON.items()):
         if key in new and key in payload:
             for path in paths:
@@ -1363,9 +1486,22 @@ def preview_import(cfg, doc, modes=None, sections=None, local=False, remote_cmds
             _o, no_cmds = _new_section(cfg, name, payload, mode, stripped, port_ids=port_ids, local=True)
             _o, with_cmds = _new_section(cfg, name, payload, mode, stripped, port_ids=port_ids, local=True,
                                          remote_cmds=True)
-            result[name].update(local_changes=_local_differences(plain, no_cmds),
+            kinds = local_warning_kinds(old, new)
+            seen = {text for _kind, text in kinds}
+            # what only the remote commands would add: shown before their own question, kind remote_cmds
+            kinds += [(WARN_REMOTE_CMDS, text) for _kind, text in local_warning_kinds(old, with_cmds)
+                      if text not in seen]
+            pipe_paths = pipe_path_warnings(new)
+            local_changes = _local_differences(plain, no_cmds)
+            # a node opening is taken by a normal import too (reported), at --local it is confirmed with the rest
+            for line in _rights_openings(old.get('glb_rights'), new.get('glb_rights')):
+                path, _sep, change = line.partition(': ')
+                before, _arrow, after = change.partition(' -> ')
+                local_changes.append((path, before, after))
+            result[name].update(local_changes=local_changes,
                                 remote_cmd_changes=_local_differences(no_cmds, with_cmds),
-                                warnings=local_warnings(old, new) + pipe_path_warnings(new),
+                                warnings=[text for _kind, text in kinds] + pipe_paths,
+                                warn_kinds=sorted({kind for kind, _text in kinds}),
                                 pipe_questions=pipe_questions(old, plain, new))
     return result
 
