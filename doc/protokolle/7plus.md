@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | Status | foreign-compatible – codec built (encode and decode), **not yet wired into the BBS** (detecting mails, storing files, reporting missing parts: later, DEV-BBS). `.err`/`.cor` files not built. Content DEV-FileTransfer, text DEV-Doku |
-| Version | format as written by 7plus 2.25 (header text `(7PLUS v2.2)`) – document 2026-12-22, code `feature/7plus` 4ba285f6 (base R40 `9bc1ecef`) – **not yet merged** |
+| Version | format as written by 7plus 2.25 (header text `(7PLUS v2.2)`) – document 2026-12-22, code `feature/7plus` 4ba285f6, grouping fix 9e28dda8 (base R40 `9bc1ecef`) – **not yet merged** |
 | Owner | DEV-FileTransfer |
 | Code | `fnc/sevenplus.py` (`encode()`, `decode_mails()`, `FileResult`, `r16()`, `safe_name()`, `dos_83()`) |
 | Layer | text inside mails (BBS messages); no link-layer part, no own PID or port. PoPT itself does not send or receive 7PLUS on a connection yet |
@@ -167,8 +167,12 @@ Default split 138 lines per part = 8556 bytes per part (the manual splits from 8
    and counted as bad; a second copy of a line number is ignored.
 6. The footer ends the part; its time stamp is taken only with a valid mini check (any hex length, cut to
    32 bits).
-7. Parts are grouped into files by **(8.3 name upper case, size, parts, LLL)**. Several copies of a part
-   (from several mails) complement each other line by line.
+7. Parts are grouped into files by **(8.3 name upper case, size, parts, LLL, footer time)** (since `9e28dda8`,
+   finding 7P-1). A part without a checked footer joins a file only if there is exactly one version (footer time)
+   of it; otherwise it forms its own incomplete file. With several versions the warning
+   `several versions of this file (other footer times); kept apart` is given. Several copies of a part (from
+   several mails) complement each other line by line. If two copies have the same line number with different
+   content, the error `part n: copies differ in lines [...]` is given and the file gets no `data`.
 8. Result per file (`FileResult`):
 
 | Field | Meaning |
@@ -239,14 +243,19 @@ merge copies, list missing parts and lines, join data only if complete.
 - Number of parts not matching size and LLL: error "parts announced".
 - Code line with failed check, a non-code character, an out-of-range group or a line number beyond the
   part: bad line, listed in `missing_lines` unless another copy supplies it.
-- Footer missing: warning only; the data is still delivered if complete.
+- Footer missing: warning only; the data is still delivered if complete (grouping of such a part: 3.2 step 7).
+- Two copies of a part with different content on the same line number: error `part n: copies differ in lines [...]`,
+  no `data`.
+- Several versions (other footer times): warning `several versions of this file (other footer times); kept apart`;
+  each version is its own file.
 - Decoded length differs from the header size: error, no `data`.
 - Text that contains no valid 7PLUS header: no result.
 
 ### 5.3 Differences to 7plus 2.25 (as far as known)
 
 - 7plus compares the header fields of parts > 1 with part 1 and rejects differences; PoPT instead groups by
-  (name, size, parts, LLL), so a differing part becomes a separate (incomplete) file.
+  (name, size, parts, LLL, footer time), so a differing part becomes a separate (incomplete) file; this also
+  holds for other footer times.
 - PoPT bounds the repair work (`max_repairs`); 7plus does not need to, it runs on local files.
 - PoPT takes the file name from the long-name line only after reducing it to a plain name (3.3).
 - PoPT reads the footer time with any hex length (a 64-bit 7plus build wrote 11 digits) and keeps 32 bits.
@@ -380,7 +389,7 @@ Subject: pic.jpg 1
 
 ## 10. References
 
-- Code: `fnc/sevenplus.py`; tests: `tests/test_sevenplus.py` (`feature/7plus` 4ba285f6).
+- Code: `fnc/sevenplus.py`; tests: `tests/test_sevenplus.py` (`feature/7plus` 4ba285f6, 9e28dda8).
 - 7PLUS manual v2.1, `doc-other/specs/7plus.txt`, section "7PLUS-Theorie" (character set, line types,
   limits). Not reproduced here.
 - Clean-room description of the check values: `DEV-FileTransfer/berichte/7PLUS_PRUEFSUMMEN_REINRAUM.md`
