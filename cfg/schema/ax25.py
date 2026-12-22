@@ -171,6 +171,16 @@ ENTRIES = [
                'Random addition to T1 in percent, drawn again for each T1 start. Two stations that do not hear each '
                'other (hidden behind a digi) otherwise stay in step: both answer the same repeat of the digi and '
                'collide there. Factory 30 %. 0 = off. 0 to 50.'), '%'),
+    _port_int('parm_T1_hold_total', 'ax25.timer', ('T1-Halt gesamt', 'T1 hold in total'),
+              ('Nur mit Sendebestätigung „PTT von Dire Wolf“: Liegt das eigene Frame noch beim TNC (z. B. weil ein '
+               'Dauerträger den Kanal belegt), hält PoPT T1 an. Hier steht, wie lange das je Verbindung insgesamt '
+               'geht, seit die Gegenstation zuletzt zu hören war. Danach läuft T1 wieder, und die Verbindung gibt '
+               'nach N2 Versuchen auf. Ab Werk 300 s. 0 = ohne Gesamtgrenze (je T1-Start höchstens 150 s). '
+               '0 bis 3600.',
+               'Only with TX confirmation "PTT of Dire Wolf": while our frame still waits at the TNC (e.g. a '
+               'permanent carrier blocks the channel), PoPT holds T1. This is how long that goes in total per link '
+               'since the peer was heard last. Then T1 runs again and the link gives up after N2 tries. Factory '
+               '300 s. 0 = no total limit (at most 150 s per T1 start). 0 to 3600.'), 's'),
     _port_int('parm_T2', 'ax25.timer', ('T2 (Antwortverzögerung)', 'T2 (response delay)'), (), 'ms'),
     _port_bool('parm_T2_auto', 'ax25.timer', ('T2 automatisch', 'T2 automatic'),
                ('T2 aus der Baudrate berechnen.', 'Compute T2 from the baud rate.')),
