@@ -241,6 +241,37 @@ SAVE_SOON_MAX = 1.0        # never later than this (KOORDINATION: rights changes
 SAVE_BATCH = 500           # save_data: entries per hold of the lock
 
 
+STALE_TEMP_AGE = 60         # seconds: a temp file of write_file_atomic this old belongs to no running save
+
+
+def remove_stale_temp_files(path: str = None, now: float = None) -> int:
+    """ Bug hunt pi1 (kill while saving): every save killed in the middle left its temp file of write_file_atomic
+        ('.UserDB.json.<random>.tmp', the whole user DB, 5-16 MB) in data/ for good. Removed at load; only files
+        older than STALE_TEMP_AGE, so a save running elsewhere keeps its file. Returns the number removed. """
+    path = path or CFG_user_db_json
+    directory, base = os.path.dirname(path) or '.', os.path.basename(path)
+    now = time.time() if now is None else now
+    removed = 0
+    try:
+        names = os.listdir(directory)
+    except OSError:
+        return 0
+    for name in names:
+        if not (name.startswith('.' + base + '.') and name.endswith('.tmp')):
+            continue
+        full = os.path.join(directory, name)
+        try:
+            if now - os.path.getmtime(full) < STALE_TEMP_AGE:
+                continue
+            os.remove(full)
+            removed += 1
+        except OSError as ex:
+            logger.warning(f"User-DB: stale temp file {name} not removed: {ex}")
+    if removed:
+        logger.info(f"User-DB: removed {removed} temp file(s) of interrupted saves")
+    return removed
+
+
 def save_soon(user_db):
     """ user_db.save_data_soon() of a real UserDB; stand-ins without it (tests, fakes) save at once as before """
     if callable(getattr(type(user_db), 'save_data_soon', None)):
@@ -500,6 +531,7 @@ class UserDB:
     def _load_db_file(self) -> dict:
         logger.info(f"User-DB: loading UserDB fm {CFG_user_db_json}")
         secure_userdb_files()
+        remove_stale_temp_files()
         try:
             with open(CFG_user_db_json, 'rb') as inp:
                 raw = inp.read()

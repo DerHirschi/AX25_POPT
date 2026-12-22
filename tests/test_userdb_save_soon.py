@@ -191,6 +191,27 @@ class RevokeSavesAtOnceTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIsNone(self.disk()['auth_password'])
 
 
+
+class StaleTempFilesTest(TmpDataDirMixin, unittest.TestCase):
+    """ bug hunt pi1: a save killed in the middle left '.UserDB.json.<random>.tmp' (the whole DB) for good """
+
+    def test_old_temp_files_go_at_load_new_ones_stay(self):
+        os.makedirs('data', exist_ok=True)
+        old = os.path.join('data', '.UserDB.json.abc123.tmp')
+        new = os.path.join('data', '.UserDB.json.def456.tmp')
+        other = os.path.join('data', '.MH.json.abc123.tmp')
+        for name in (old, new, other):
+            with open(name, 'w') as f:
+                f.write('{}')
+        past = time.time() - getattr(udbm, 'STALE_TEMP_AGE', 60) - 5
+        os.utime(old, (past, past))
+        os.utime(other, (past, past))
+        udbm.UserDB()                                       # load
+        self.assertFalse(os.path.exists(old))
+        self.assertTrue(os.path.exists(new))                # may belong to a save running now
+        self.assertTrue(os.path.exists(other))              # not ours
+
+
 REVOKE_SCRIPT = r'''
 import sys
 sys.path.insert(0, sys.argv[1])
