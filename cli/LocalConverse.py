@@ -175,12 +175,32 @@ class LocalConverse:
     def _ax25_for_sure(self, connection) -> bool:
         """ The strict twin of _on_air for the admin question (SECURITY>CONVERSE-14 NIT): _on_air takes an
         unclear way as 'on the air' (the safe side of the radio boundary); here unclear means 'not AX.25',
-        so only the SYS login gives admin rights. NET/ROM counts as AX.25. Allowed: the AX.25 radio port
-        types of cfg.port_kind.RADIO_PORT_TYPES without the meshes (MESHTASTIC, MESHCORE: a text bridge,
-        coordinator 22.12.); AXIP is AX.25 over the internet, its call as claimed as over Telnet. """
+        so only the SYS login gives admin rights. Allowed: the AX.25 radio port types of
+        cfg.port_kind.RADIO_PORT_TYPES without the meshes (MESHTASTIC, MESHCORE: a text bridge, coordinator
+        22.12.); AXIP is AX.25 over the internet, its call as claimed as over Telnet.
+        NET/ROM: the user call is what the origin node wrote into the CONREQ, it is only as good as the
+        neighbour that brought it - by call alone only when that neighbour is linked on such a radio port
+        (bug hunt 22.12.: a NET/ROM neighbour over AXIP, or one the routing engine does not know and files
+        under port 0, made any claimed call a converse admin). """
         if getattr(connection, 'net_label', '') == 'NET/ROM':
-            return True
-        port_id = getattr(connection, 'port_id', None)
+            return self._admin_port(self._netrom_neighbour_port(connection))
+        return self._admin_port(getattr(connection, 'port_id', None))
+
+    def _netrom_neighbour_port(self, connection):
+        """ port of the L3 neighbour of an incoming NET/ROM session, None when unclear """
+        try:
+            l3node = str(getattr(getattr(connection, 'circuit', None), 'l3node', '') or '')
+            if not l3node or self._port_handler is None:
+                return None
+            engine = self._port_handler.get_routing_engine()
+            with engine.db.lock:
+                _node, peer, _q = engine.db.iscall(l3node)
+            return getattr(peer, 'port_id', None) if peer is not None else None
+        except Exception:
+            return None             # no routing engine, no circuit: unclear
+
+    def _admin_port(self, port_id) -> bool:
+        """ port_id is a running AX.25 radio port (see _ax25_for_sure); unclear = False """
         if port_id is None or isinstance(port_id, bool) or not isinstance(port_id, int):
             return False
         try:

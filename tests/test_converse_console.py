@@ -297,7 +297,7 @@ class TestFacade(unittest.TestCase):
         lc._port_handler.get_port_by_index.side_effect = lambda i: ports.get(i)
         from cfg.popt_config import POPT_CFG
         POPT_CFG.get_port_CFG_fm_id.side_effect = lambda i: cfg.get(i)
-        cases = {'netrom': (NS(net_label='NET/ROM', port_id=None), True),
+        cases = {'netrom without circuit': (NS(net_label='NET/ROM', port_id=1), False),
                  'radio port': (NS(port_id=1), True),
                  'telnet port': (NS(port_id=2), False),
                  'no type in config': (NS(port_id=3), False),
@@ -316,6 +316,36 @@ class TestFacade(unittest.TestCase):
         POPT_CFG.get_port_CFG_fm_id.side_effect = RuntimeError('cfg')
         lc._port_handler.get_port_by_index.side_effect = lambda i: ports.get(i)
         self.assertFalse(lc._ax25_for_sure(NS(port_id=1)))
+
+    def test_netrom_admin_only_via_a_radio_neighbour(self):
+        """ Bug hunt 22.12.: the NET/ROM user call is written by the origin node. By call alone only when the
+        L3 neighbour of the circuit is linked on an AX.25 radio port; a neighbour over AXIP, an unknown
+        neighbour (the routing engine files it under port 0) or any error: only with SYS """
+        import threading
+        from types import SimpleNamespace as NS
+        lc = self.lc
+        cfg = {0: {'parm_PortTyp': 'KISSSER'}, 1: {'parm_PortTyp': 'KISSTCP'}, 6: {'parm_PortTyp': 'AXIP'}}
+        lc._port_handler = MagicMock()
+        lc._port_handler.get_port_by_index.side_effect = lambda i: NS() if i in cfg else None
+        from cfg.popt_config import POPT_CFG
+        POPT_CFG.get_port_CFG_fm_id.side_effect = lambda i: cfg.get(i)
+        peers = {'MD2NOD': NS(port_id=1), 'MD3NOD': NS(port_id=6)}
+        db = NS(lock=threading.RLock(), iscall=lambda call: (None, peers.get(call), 0))
+        lc._port_handler.get_routing_engine.return_value = NS(db=db)
+
+        def session(l3node, port_id=0):
+            return NS(net_label='NET/ROM', port_id=port_id, circuit=NS(l3node=l3node))
+        cases = {'radio neighbour': (session('MD2NOD'), True),
+                 'neighbour over AXIP': (session('MD3NOD', port_id=0), False),
+                 'unknown neighbour, port 0 fallback': (session('MD9XXX', port_id=0), False),
+                 'no l3node': (session(''), False),
+                 'no circuit': (NS(net_label='NET/ROM', port_id=0), False)}
+        for name, (conn, want) in cases.items():
+            self.assertIs(lc._ax25_for_sure(conn), want, name)
+        self.assertFalse(lc._may_admin(session('MD3NOD'), True, False))      # AXIP neighbour: no admin ...
+        self.assertTrue(lc._may_admin(session('MD3NOD'), True, True))        # ... unless SYS
+        lc._port_handler.get_routing_engine.side_effect = AttributeError('no engine yet')
+        self.assertFalse(lc._ax25_for_sure(session('MD2NOD')))
 
     def test_needs_sys_switch_lowers_logged_in_admins(self):
         lc = self.lc
