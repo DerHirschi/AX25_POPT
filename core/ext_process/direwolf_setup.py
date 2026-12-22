@@ -23,7 +23,8 @@ from core.ext_process import direwolf_conf as dwc
 
 EXE_NAMES = ('direwolf',)       # shutil.which adds .exe on Windows (PATHEXT)
 # what a beginner chooses in the wizard; everything else of the generated conf stays at its factory value
-WIZARD_GEN_KEYS = ('adevice', 'ptt_type', 'ptt_device', 'ptt_line', 'ptt_gpio')
+# Lückenprüfung L3: also modem, PTT inverted and DCD GPIO for the console (--extproc) and the wizard
+WIZARD_GEN_KEYS = ('adevice', 'ptt_type', 'ptt_device', 'ptt_line', 'ptt_gpio', 'ptt_invert', 'modem', 'dcd_gpio')
 
 
 def default_name(port_id) -> str:
@@ -72,9 +73,10 @@ def find_direwolf_exe(which=shutil.which, platform: str = None, which_in=shutil.
 
 
 def new_port_instance(port_cfg: dict, exe: str, autostart: bool = False, check_files: bool = True,
-                      **gen) -> Tuple[dict, List[str]]:
+                      restart: bool = True, **gen) -> Tuple[dict, List[str]]:
     """ -> (instance cfg, errors as text). gen: only WIZARD_GEN_KEYS (adevice, ptt_type 'none'|'serial'|'gpio'|
-        'cm108', ptt_device, ptt_line 'RTS'|'DTR', ptt_gpio). Errors = do not store; check_files=False skips the
+        'cm108', ptt_device, ptt_line 'RTS'|'DTR', ptt_gpio, ptt_invert, modem 300|1200|..., dcd_gpio -1|pin).
+        restart: start it again after a crash (factory: on). Errors = do not store; check_files=False skips the
         check that exe exists (tests, or a path the user still has to fix). """
     unknown = sorted(set(gen) - set(WIZARD_GEN_KEYS))
     if unknown:
@@ -89,6 +91,7 @@ def new_port_instance(port_cfg: dict, exe: str, autostart: bool = False, check_f
         gen=g,
         kiss_port=port_tcp(port_cfg),
         autostart=autostart is True,
+        restart=restart is not False,
     )
     errors, _warnings, _info = dw.check_instance_cfg(inst, check_files=check_files)
     return inst, errors

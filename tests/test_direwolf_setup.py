@@ -75,7 +75,7 @@ class TestNewPortInstance(unittest.TestCase):
         self.assertTrue(ds.new_port_instance(port_cfg(calls=()), self.exe)[1])    # no MYCALL
         self.assertEqual(ds.new_port_instance(port_cfg(), '/nowhere/direwolf', check_files=False)[1], [])
         with self.assertRaises(TypeError):
-            ds.new_port_instance(port_cfg(), self.exe, modem=9600)                # not a wizard field
+            ds.new_port_instance(port_cfg(), self.exe, arate=48000)              # not a wizard field
 
 
 class TestStore(unittest.TestCase):
@@ -114,6 +114,31 @@ class _Mgr:
         self.removed.append(name)
         self.names.discard(name)
         return True
+
+
+class TestNewPortInstanceL3(unittest.TestCase):
+    """ Lückenprüfung L3: modem, PTT inverted, DCD GPIO and restart after a crash without the GUI """
+    def test_values_taken(self):
+        inst, errors = ds.new_port_instance(port_cfg(), '/usr/bin/direwolf', check_files=False, restart=False,
+                                            modem=9600, ptt_type='serial', ptt_device='/dev/ttyUSB0',
+                                            ptt_invert=True, dcd_gpio=-1)
+        self.assertEqual(errors, [])
+        self.assertEqual(inst['gen']['modem'], 9600)
+        self.assertIs(inst['gen']['ptt_invert'], True)
+        self.assertIs(inst['restart'], False)
+        conf = dwc.build_conf(inst['gen'], inst['kiss_port'])
+        self.assertIn('MODEM 9600\n', conf)
+        self.assertIn('PTT /dev/ttyUSB0 -RTS\n', conf)
+
+    def test_factory_values(self):
+        inst, errors = ds.new_port_instance(port_cfg(), '/usr/bin/direwolf', check_files=False)
+        self.assertEqual(errors, [])
+        self.assertIs(inst['restart'], True)
+        self.assertEqual(inst['gen']['modem'], 1200)
+
+    def test_bad_modem_is_an_error(self):
+        _inst, errors = ds.new_port_instance(port_cfg(), '/usr/bin/direwolf', check_files=False, modem=1234)
+        self.assertTrue(any('modem' in e for e in errors), errors)
 
 
 class TestFindExeMacOS(unittest.TestCase):
