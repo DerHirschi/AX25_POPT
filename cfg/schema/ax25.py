@@ -127,6 +127,13 @@ ENTRIES = [
                 '(e.g. the MAIL beacon of a BBS) goes out again on port n, as in TNN. Never on the receiving port; the '
                 'path then shows the alias with the receiving port as SSID so that answers find the way back. Only '
                 'with routing. Others can send on port n with it.')),
+    _port_int('parm_frmr_resets_max', 'ax25.l2', ('Resets nach FRMR', 'Resets after FRMR'),
+              ('Antwortet die Gegenstation auf einer bestehenden Verbindung mit FRMR, setzt PoPT den Link zurück. '
+               'Kommt nach so vielen Resets ohne Fortschritt (kein Frame bestätigt oder angenommen) wieder ein FRMR, '
+               'gibt PoPT die Verbindung mit DISC auf. Ab Werk 3.',
+               'When the peer answers FRMR on an established link, PoPT resets the link. If FRMR comes again after '
+               'this many resets with no progress (no frame acknowledged or taken), PoPT gives the link up with '
+               'DISC. Default 3.')),
     _port_bool('parm_full_duplex', 'ax25.l2', ('Vollduplex (AXIP)', 'Full duplex (AXIP)'),
                ('Senden ohne auf das Ende des Empfangs zu warten. Nur für AXIP.',
                 'Send without waiting for reception to end. AXIP only.')),

@@ -940,21 +940,30 @@ class AX25Conn:
                     f"without, no XID to it again")
         return True
 
-    # FRMR again and again after our link resets (live TEST03 22.12.: ~1 reset per second until the path was cut):
-    # the 4th FRMR within FRMR_RESETS_S ends the link (DISC) instead of a 4th reset
+    # FRMR again and again after our link resets (live TEST03 22.12.: ~1 reset per second until the path was cut).
+    # AX-FRMR1 (Testwache): counted are link resets with no progress in between (as NR_ERROR_RESETS_MAX), not FRMR
+    # per minute - on a busy channel a reset cycle took over 20 s and 47 resets ran before a 60 s window caught it.
+    # Progress = one of our frames acknowledged or an I frame of the peer taken. Port key parm_frmr_resets_max.
     FRMR_RESETS_MAX = 3
-    FRMR_RESETS_S = 60.0
+
+    def frmr_resets_max(self) -> int:
+        try:
+            from ax25.ax25_ports.port_limits import PORT_LIMITS
+            low, high = PORT_LIMITS['parm_frmr_resets_max']
+            return min(high, max(low, int((self._port_cfg or {}).get('parm_frmr_resets_max', self.FRMR_RESETS_MAX))))
+        except (TypeError, ValueError, AttributeError, KeyError):
+            return self.FRMR_RESETS_MAX
 
     def frmr_reset_loop(self) -> bool:
-        """ FRMR on an established link: True - too many link resets after FRMR lately, give the link up """
-        now = time.time()
-        times = [t for t in self.__dict__.get('_frmr_resets', ()) if 0 <= now - t < self.FRMR_RESETS_S]
-        times.append(now)
-        self._frmr_resets = times
-        if len(times) <= self.FRMR_RESETS_MAX:
+        """ FRMR on an established link: True - already parm_frmr_resets_max link resets after FRMR with no
+            progress in between, give the link up """
+        resets = self.__dict__.get('_frmr_no_progress', 0)
+        limit = self.frmr_resets_max()
+        if resets < limit:
+            self._frmr_no_progress = resets + 1
             return False
-        logger.warning(f"Conn {self.uid}: FRMR from {self.to_call_str} again after {len(times) - 1} link resets in "
-                       f"{int(self.FRMR_RESETS_S)} s, link given up (DISC)")
+        logger.warning(f"Conn {self.uid}: FRMR from {self.to_call_str} again after {resets} link resets without "
+                       f"progress, link given up (DISC)")
         return True
 
     def link_reset_own(self, frmr_info=None, why: str = ''):
@@ -1198,6 +1207,7 @@ class AX25Conn:
             if self._port_cfg.get('parm_T2_learn', False):
                 self.__dict__.setdefault('_t2_rx_first', {})[self._ns] = time.monotonic()
             self.vr = self.seq_inc(self.vr)
+            self._frmr_no_progress = 0      # progress: an I frame of the peer taken (frmr_reset_loop)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
             if self.modulo == 128:
@@ -1455,6 +1465,7 @@ class AX25Conn:
                 break
             gone.append(self.tx_buf_unACK.pop(i))
             self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
+            self._frmr_no_progress = 0      # progress: FRMR resets before were no loop (frmr_reset_loop)
             # RTT
             self.RTT_Timer.rtt_rx(i)
             acked.append(i)

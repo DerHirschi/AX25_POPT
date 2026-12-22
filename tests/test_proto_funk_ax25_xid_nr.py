@@ -289,7 +289,6 @@ class TestFrmrLoopGuard(_Base):
                 t = r['sabm_t']
                 self.assertFalse(any(t[k + 3] - t[k] < 60.0 for k in range(len(t) - 3)), '4 resets in 60 s')
 
-    @unittest.expectedFailure       # AX-FRMR1 (Testwache 22.12.): the guard counts FRMR in 60 s, not progress
     def test_every_i_rejected_three_resets_on_a_busy_channel(self):
         """ KOORDINATION>TESTWACHE-13 'keine FRMR-Schleife': a peer that rejects every I frame - at most 3 link
             resets without an acknowledged frame in between, also when the channel is busy and a reset cycle takes

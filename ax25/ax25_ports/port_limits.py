@@ -26,6 +26,7 @@ PORT_LIMITS = dict(
     parm_T1_hold_total=(0, 3600),     # s, total T1 hold per link (TX confirmation rule 6, R42, factory 300, 0 = off)
     parm_T3=(0, 86400),               # s
     parm_N2=(1, 255),
+    parm_frmr_resets_max=(1, 20),     # own link resets after FRMR without progress, then DISC (AX-FRMR1, factory 3)
     parm_kiss_TXD=(0, 255),           # 10 ms units
     parm_kiss_Pers=(0, 255),
     parm_kiss_Slot=(0, 255),          # 10 ms units

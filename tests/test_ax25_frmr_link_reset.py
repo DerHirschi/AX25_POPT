@@ -183,17 +183,57 @@ class TestFrmrResetLoop(_Base):
             self.assertGreaterEqual(peer.frmr_sent, ax25Connection.AX25Conn.FRMR_RESETS_MAX + 1)
             self.assertTrue([w for w in self.warnings if 'link given up' in w])
 
-    def test_resets_far_apart_go_on(self):
+    def test_progress_in_between_goes_on(self):
+        """ AX-FRMR1: a frame acknowledged after the resets clears the count, a later FRMR is one reset again """
         with self._sim(xid=False) as sim:
             self._up(sim)
             self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5))
-            sim.a._frmr_resets = [sim.clock.time() - 61.0] * 3      # older than FRMR_RESETS_S
+            sim.a._frmr_no_progress = ax25Connection.AX25Conn.FRMR_RESETS_MAX      # as after 3 resets
+            first = _data(100, 2)
+            sim.a.tx_raw += first
+            self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data) == first and not sim.a.tx_buf_unACK,
+                                          max_ticks=30000))
+            self.assertEqual(sim.a.__dict__.get('_frmr_no_progress'), 0)
+            sim.b.rx_data.clear()
             _TnnFrameReject(sim, frmr_on_i=1)
             data = _data(300, 3)
             sim.a.tx_raw += data
             self.assertTrue(sim.run_until(lambda: bytes(sim.b.rx_data) == data and not sim.a.tx_buf_unACK,
                                           max_ticks=30000))
             self.assertNotIn('DISC+', sim.chan.mon('A'))
+
+
+class TestFrmrResetsWithoutProgress(unittest.TestCase):
+    """ AX-FRMR1 (TESTWACHE>AX25-15): resets are counted without progress, not per minute; limit per port """
+
+    def _conn(self, **port_cfg):
+        conn = ax25Connection.AX25Conn.__new__(ax25Connection.AX25Conn)
+        conn.uid, conn.to_call_str, conn._port_cfg = 'MD1AAA:MD2BBB', 'MD2BBB', dict(port_cfg)
+        return conn
+
+    def test_slow_resets_still_end_the_link(self):
+        """ a reset cycle of 100 s (busy channel): before, 4 FRMR never fell into 60 s and the loop ran on """
+        conn = self._conn()
+        clock = iter(range(0, 10000, 100))
+        with mock.patch.object(ax25Connection.time, 'time', side_effect=lambda: float(next(clock))), \
+                self.assertLogs('PoPT', 'WARNING'):
+            answers = [conn.frmr_reset_loop() for _ in range(4)]
+        self.assertEqual(answers, [False, False, False, True])
+
+    def test_port_limit(self):
+        for value, resets in ((1, 1), (5, 5), (0, 1), (99, 20), ('kaputt', 3), (None, 3)):
+            with self.subTest(value=value):
+                conn = self._conn(parm_frmr_resets_max=value)
+                with self.assertLogs('PoPT', 'WARNING'):
+                    answers = [conn.frmr_reset_loop() for _ in range(resets + 1)]
+                self.assertEqual(answers, [False] * resets + [True])
+
+    def test_factory_value_and_schema(self):
+        from cfg.default_config import getNew_port_cfg
+        from cfg import cfg_schema
+        self.assertEqual(getNew_port_cfg()['parm_frmr_resets_max'], ax25Connection.AX25Conn.FRMR_RESETS_MAX)
+        entry = cfg_schema.find('port_cfgs.0.parm_frmr_resets_max')
+        self.assertEqual((entry['type'], entry['range']), ('int', (1, 20)))
 
 
 class TestFrmrOnEstablishedLink(_Base):

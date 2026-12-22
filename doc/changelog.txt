@@ -127,8 +127,10 @@ Neu:
 - AX.25, ACHTUNG, Funkverhalten geändert: Das N(R) in I-Frames und RR/RNR/REJ ist jetzt der Stand beim Senden.
   Bisher galt der Stand beim Bauen des Frames; kamen bis zum Senden (T2, Sendefolge) Frames herein, ging hinter
   einem RR ein I-Frame mit kleinerem N(R) hinaus. TNN 1.79 lehnte das bei EAX.25 (Modulo 128) mit FRMR ab und PoPT
-  setzte den Link immer wieder zurück (Live-Test 22.12.). Bekommt PoPT nach seinen Link-Resets innerhalb von 60 s
-  zum vierten Mal FRMR, beendet es den Link (DISC), statt endlos neu aufzubauen.
+  setzte den Link immer wieder zurück (Live-Test 22.12.). Kommt nach drei eigenen Link-Resets ohne Fortschritt
+  dazwischen (kein eigener Frame bestätigt, kein Frame der Gegenstation angenommen) wieder FRMR, beendet PoPT den
+  Link (DISC), statt endlos neu aufzubauen. Die Zahl ist je Port einstellbar („Resets nach FRMR“, 1–20, ab Werk 3);
+  gezählt wird unabhängig von der Zeit, auch wenn ein Reset auf belegtem Kanal lange dauert.
 - AX.25, ACHTUNG, Funkverhalten geändert: Das eigene XID (Schalter „XID senden“, ab Werk aus) geht jetzt vor dem
   SABME, nie mehr nach dem UA auf dem bestehenden Link. TNN 1.79 ging durch das XID nach dem UA in seinen
   Fehlerzustand, die erste Eingabe nach dem Connect ging verloren und der Link wurde zurückgesetzt. Antwortet die

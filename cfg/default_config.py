@@ -112,6 +112,7 @@ def getNew_port_cfg():
         parm_ui_gateway = False,     # PRIO 9 L3 (2): UI via ROUTING-ALIAS-n sent again on port n (TNN gateway_ui)
         parm_T3 = 180 ,         # T3 sek (Inactive Link Timer) Default:180 Sek
         parm_N2 = 20,           # Max Try   Default 20
+        parm_frmr_resets_max = 3,   # AX-FRMR1: own link resets after FRMR with no progress in between, then DISC
         parm_baud = 1200,       # Baud for calculating Timer
         parm_full_duplex = False,       # Pseudo Full duplex Mode (Just for AXIP)
         parm_axip_Multicast = False,    # AXIP Multicast
