@@ -4,8 +4,10 @@ import threading
 import time
 import unittest
 from datetime import timedelta
+from unittest.mock import patch
 
 import cli  # noqa: F401  (import order: avoids circular imports)
+from ax25.ax25_util import ax25PortStatistic
 from ax25.ax25_util.ax25PortStatistic import PortStatistic
 
 from log_assert import assert_no_logs
@@ -53,6 +55,9 @@ class TestPortStatWriter(unittest.TestCase):
         self.stat.set_DB(self.db)
         for port_id in range(4):
             self.stat.add_frame(port_id, _frame())
+
+    def tearDown(self):
+        self.assertTrue(self.stat.stop_writer())
 
     def new_minute(self):
         self.stat._stat_minute -= timedelta(minutes=1)
@@ -104,6 +109,55 @@ class TestPortStatWriter(unittest.TestCase):
             stat.add_frame(0, _frame())
             stat.save()
         self.assertEqual(stat.pending_rows(), 0)
+
+
+def _writers():
+    return [t for t in threading.enumerate() if t.name == 'PortStat-Writer' and t.is_alive()]
+
+
+class TestWriterEndsWhenIdle(unittest.TestCase):
+    """ DEV-Core CORE-11: no writer thread per PortStatistic for ever """
+
+    def setUp(self):
+        patcher = patch.object(ax25PortStatistic, 'WRITER_IDLE_S', 0.1)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def wait_gone(self, stat, timeout=3.0):
+        end = time.monotonic() + timeout
+        while stat._writer is not None and time.monotonic() < end:
+            time.sleep(0.02)
+        return stat._writer is None
+
+    def test_writer_ends_and_restarts(self):
+        stat = PortStatistic()
+        db = SlowDB()
+        stat.set_DB(db)
+        stat.add_frame(0, _frame())
+        stat._stat_minute -= timedelta(minutes=1)
+        stat.add_frame(0, _frame())                      # minute change: row queued, writer started
+        self.assertIsNotNone(stat._writer)
+        self.assertTrue(self.wait_gone(stat))
+        self.assertEqual(stat.pending_rows(), 0)
+        self.assertEqual(len(db.rows), 1)
+        stat._stat_minute -= timedelta(minutes=1)
+        stat.add_frame(0, _frame())                      # next minute: a new writer
+        self.assertTrue(self.wait_gone(stat))
+        self.assertEqual(len(db.rows), 2)
+
+    def test_stop_writer(self):
+        stat = PortStatistic()
+        stat.set_DB(SlowDB())
+        stat._kick_writer()
+        self.assertTrue(stat.stop_writer())
+        self.assertIsNone(stat._writer)
+
+    def test_zz_no_writer_left(self):
+        # guard: the tests of this module leave no writer thread behind (TK-GC1 pattern)
+        end = time.monotonic() + 3.0
+        while _writers() and time.monotonic() < end:
+            time.sleep(0.05)
+        self.assertEqual(_writers(), [])
 
 
 if __name__ == '__main__':

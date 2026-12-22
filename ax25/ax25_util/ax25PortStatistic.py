@@ -26,7 +26,7 @@ from cfg.logger_config import logger
 BW_BUCKET_SEC = 10
 BW_BUCKETS = 60
 PENDING_MAX = 20000     # minute rows waiting for the database (one per port and minute); older ones are dropped
-WRITER_IDLE_S = 5.0     # the writer looks at the queue at least this often
+WRITER_IDLE_S = 5.0     # the writer ends after this long without work (started again on demand)
 BW_CLOCK_BACK = 3       # the clock stood this many buckets behind the history: it was set back (NTP step)
 
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
@@ -60,6 +60,7 @@ class PortStatistic:
         self._wake              = threading.Event()
         self._writer            = None
         self._dropped           = 0
+        self._kick_lock         = threading.Lock()      # writer start/end and its wake flag (no lost wake-up)
 
     def set_DB(self, sql_db):
         self._db = sql_db or None
@@ -206,20 +207,45 @@ class PortStatistic:
             self._dropped = 0
 
     def _kick_writer(self):
-        writer = self._writer
-        if writer is None or not writer.is_alive():
-            writer = self._writer = threading.Thread(target=self._writer_run, name='PortStat-Writer', daemon=True)
-            writer.start()
-        self._wake.set()
+        with self._kick_lock:
+            self._wake.set()
+            writer = self._writer
+            if writer is None or not writer.is_alive():
+                writer = self._writer = threading.Thread(target=self._writer_run, name='PortStat-Writer',
+                                                         daemon=True)
+                writer.start()
 
     def _writer_run(self):
+        """ Works while there is something to do; ends after WRITER_IDLE_S without work (DEV-Core CORE-11: no
+        thread per PortStatistic for ever), _kick_writer() starts it again. """
         while True:
-            self._wake.wait(WRITER_IDLE_S)
-            self._wake.clear()
+            with self._kick_lock:
+                if self._writer is not threading.current_thread():
+                    return                  # stop_writer() (or a newer writer took over)
+                self._wake.clear()
             try:
                 self.flush_pending()
             except Exception:   # never let the writer die: rows of later minutes still need it
                 logger.exception('PortStatistic: writer failed')
+            if self._wake.wait(WRITER_IDLE_S):
+                continue
+            with self._kick_lock:
+                if self._wake.is_set() or self._pending:
+                    continue
+                if self._writer is threading.current_thread():
+                    self._writer = None
+                return
+
+    def stop_writer(self, timeout: float = 2.0) -> bool:
+        """ Ends the writer after writing what is queued (tests, rebuild of the MH). True if no writer runs. """
+        self.flush_pending()
+        with self._kick_lock:
+            writer, self._writer = self._writer, None
+        if writer is None or writer is threading.current_thread():
+            return True
+        self._wake.set()
+        writer.join(timeout)
+        return not writer.is_alive()
 
     def flush_pending(self) -> int:
         """ Write all queued minute rows (any thread, one at a time); returns the number written.
