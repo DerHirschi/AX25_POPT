@@ -26,6 +26,18 @@ DIR_MODE = 0o700           # private mails: owner only (like B-0481)
 FILE_MODE = 0o600
 
 
+def _read_text(path: str) -> str:
+    """ index.json as text: UTF-8; an index written by an older PoPT on Windows (code page cp1252, P7) is read in
+    that code page instead of being thrown away - the next write stores it in UTF-8 """
+    with open(path, 'rb') as f:
+        raw = f.read()
+    try:
+        return raw.decode('utf-8')
+    except UnicodeDecodeError:
+        logger.warning(f'Box mail: {path} is no UTF-8 (older PoPT on Windows), read as cp1252')
+        return raw.decode('cp1252', errors='replace')
+
+
 def root_for(own_call: str) -> str:
     """ '' if the own call is no safe directory name: then nothing is stored """
     own = str(own_call or '').upper()
@@ -77,8 +89,7 @@ class BoxMailStore:
         rows = {}
         d = self._box_dir(name)
         try:
-            with open(os.path.join(d, 'index.json'), 'r', encoding='utf-8') as f:
-                data = json.load(f)
+            data = json.loads(_read_text(os.path.join(d, 'index.json')))
             for key, row in (data.get('rows') or {}).items():
                 key = str(key)
                 if key.isascii() and key.isdigit() and isinstance(row, dict):     # not '²' (int() would raise)
@@ -100,9 +111,10 @@ class BoxMailStore:
         if not self._ensure_dir(box):
             return
         data = {'version': INDEX_VERSION, 'rows': {str(k): v for k, v in sorted(rows.items())}}
-        write_file_atomic(os.path.join(d, 'index.json'),
-                          lambda f: f.write(json.dumps(data, ensure_ascii=False, indent=1)), binary=False,
-                          mode=FILE_MODE)
+        # bytes in UTF-8 (P7): in text mode Windows wrote the platform code page (cp1252), read back as UTF-8 that
+        # failed at the first umlaut and the index was lost
+        raw = json.dumps(data, ensure_ascii=False, indent=1).encode('utf-8')
+        write_file_atomic(os.path.join(d, 'index.json'), lambda f: f.write(raw), mode=FILE_MODE)
 
     def _ensure_dir(self, box: str) -> str:
         """ the box folder, owner only (makedirs gives only the last folder the mode). A new one may push out the
