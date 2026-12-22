@@ -253,7 +253,7 @@ class TestSuggestionRows(unittest.TestCase):
         self.assertEqual([(r['kind'], r['subject']) for r in rows],
                          [(h['kind'], h['subject']) for h in self.SUGS[:6]])
         self.assertEqual(rows[0]['info_args'], (50, 10, 25, 3, 'MD3BBS', 121, 'NET/ROM'))
-        self.assertEqual(rows[1]['info_args'][5:], ('-', 'MH'))
+        self.assertEqual((rows[1]['info_key'], rows[1]['info_args'][5:]), ('bbs_suggest_info_direct_nomed', ('MH',)))
         self.assertEqual(rows[0]['actions'], ('accept', 'decline', 'later'))
         self.assertNotIn('accept', rows[2]['actions'])
         self.assertNotIn('accept', rows[3]['actions'])

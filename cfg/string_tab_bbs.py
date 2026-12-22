@@ -374,6 +374,12 @@ _DE_EN = {
                                   '{0} of {1} connects failed'),
     'bbs_suggest_info_bad_both': ('{0} von {1} Angeboten waren Doppel, {2} von {3} Verbindungen gescheitert',
                                   '{0} of {1} offers were duplicates, {2} of {3} connects failed'),
+    'bbs_suggest_info_direct_nomed': ('{0} Mails an {1} Tagen ({2} %), {3} Hops über {4}, erreichbar über {5}',
+                                      '{0} mails on {1} days ({2} %), {3} hops via {4}, reachable via {5}'),
+    'bbs_warn_route_both': ('{} steht in beiden Listen: gesperrt gewinnt',
+                            '{} is in both lists: blocked wins'),
+    'bbs_hint_route_all': ('leer = alle', 'empty = all'),
+    'bbs_hint_route_block': ('leer = keine Sperre', 'empty = nothing blocked'),
 }
 
 _TR_BBS = {
@@ -1604,6 +1610,16 @@ _TR_BBS = {
                                   '{0} из {1} предложений были дубликатами, {2} из {3} соединений не удались',
                                   '{0} з {1} пропозицій були дублікатами, {2} з {3} з’єднань не вдалися',
                                   '{0} de {1} ofertas eran duplicadas, {2} de {3} conexiones fallaron'),
+    'bbs_suggest_info_direct_nomed': (
+        '{0} mails op {1} dagen ({2} %), {3} hops via {4}, bereikbaar via {5}',
+        '{0} mails sur {1} jours ({2} %), {3} hops via {4}, joignable via {5}',
+        '{0} mailů za {1} dní ({2} %), {3} hopů přes {4}, dosažitelné přes {5}',
+        '{0} maili w {1} dni ({2} %), {3} hopów przez {4}, osiągalny przez {5}',
+        '{0} mails em {1} dias ({2} %), {3} hops via {4}, alcançável via {5}',
+        '{0} mail in {1} giorni ({2} %), {3} hop via {4}, raggiungibile via {5}',
+        '{0} писем за {1} дн. ({2} %), {3} хопов через {4}, доступен через {5}',
+        '{0} листів за {1} дн. ({2} %), {3} хопів через {4}, доступний через {5}',
+        '{0} correos en {1} días ({2} %), {3} hops vía {4}, accesible vía {5}'),
 }
 
 
