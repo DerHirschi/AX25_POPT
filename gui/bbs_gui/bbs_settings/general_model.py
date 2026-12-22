@@ -11,19 +11,22 @@ import copy
 from bbs import bbs_cfg_check as chk
 
 PN_AUTO_PATH = (0, 1, 2)                    # off / most current / best (fewest hops)
-LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call', 'web_bl_dist')
-BOOL_FIELDS = ('enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode')
+LIST_FIELDS = ('local_dist', 'local_theme', 'block_bbs', 'block_call', 'web_bl_dist', 'fwdneg_block')
+# Lücken-Audit R42 B1/A12, A16, A18: FWDNEG switches and the guest SP had no setter (import only)
+BOOL_FIELDS = ('enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
+               'fwdneg_accept', 'fwdneg_send_path', 'guest_sp_sysop')
+BOOL_DEFAULTS = dict(fwdneg_send_path=True)         # default of a key an old config does not have (default_config)
 TEXT_FIELDS = ('user', 'sysop', 'regio')
 BALANCE_HOURS = (1, 168)                    # fwd_balance_fail_h (58d stage 2), default 6
 FIELDS = TEXT_FIELDS + BOOL_FIELDS + LIST_FIELDS + ('pn_auto_path', 'fwd_balance_fail_h')
 _LIST_CHECK = dict(local_dist=chk.check_word_list, local_theme=chk.check_word_list, web_bl_dist=chk.check_word_list,
-                   block_bbs=chk.check_call_list, block_call=chk.check_call_list)
+                   block_bbs=chk.check_call_list, block_call=chk.check_call_list, fwdneg_block=chk.check_call_list)
 
 
 def form_from_cfg(pms_cfg: dict) -> dict:
     pms = pms_cfg or {}
     form = {k: str(pms.get(k, '') or '') for k in TEXT_FIELDS}
-    form.update({k: bool(pms.get(k, False)) for k in BOOL_FIELDS})
+    form.update({k: bool(pms.get(k, BOOL_DEFAULTS.get(k, False))) for k in BOOL_FIELDS})
     form.update({k: ' '.join(str(x) for x in (pms.get(k) or [])) for k in LIST_FIELDS})
     form['pn_auto_path'] = str(pms.get('pn_auto_path', 1))
     form['fwd_balance_fail_h'] = str(pms.get('fwd_balance_fail_h', 6))

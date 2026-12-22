@@ -2102,6 +2102,9 @@ Fixes:
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
+- BBS: Die Schalter für die Forward-Aushandlung (annehmen, PATH senden, Sperrliste) und „Gäste dürfen dem Sysop
+  schreiben“ gingen nur über einen Konfig-Import. Das Einstellungsmodell kennt sie jetzt (die Felder im Reiter
+  Allgemein folgen). Die Aushandlung mit S&F-Passwort klappt jetzt auch mit einem Partner vom Typ SYS-BBS.
 - BBS-Bulletin-Gruppen: Die Warnung „Mitglied hat in 30 Tagen kein Bulletin von einem anderen Mitglied bekommen“
   erreichte niemanden. Jetzt prüft die BBS das täglich und schickt sie dem Sysop als PN (dieselbe erst nach
   einer Woche wieder).

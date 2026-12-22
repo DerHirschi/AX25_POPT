@@ -62,6 +62,13 @@ class TestEnv(unittest.TestCase):
         self.assertEqual(b.fwdneg_sf_password('MD3USR'), '')
         self.assertEqual(b.fwdneg_sf_password('MD9XX'), '')
 
+    def test_password_for_sys_bbs_too(self):
+        """ A17 (Lücken-Audit R42): 'SYS-BBS' entries keep their S&F password; other types still give none """
+        b = box(entries={A: SimpleNamespace(TYP='SYS-BBS', bbs_pw='x8'),
+                         'MD3NOD': SimpleNamespace(TYP='NODE', bbs_pw='z')})
+        self.assertEqual(b.fwdneg_sf_password(A), 'x8')
+        self.assertEqual(b.fwdneg_sf_password('MD3NOD'), '')
+
     def test_userdb_error_fails_closed(self):
         b = box()
 

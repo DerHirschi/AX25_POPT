@@ -851,7 +851,8 @@ class BBS:
             log_throttled(logger, logging.ERROR, ('bbs_fwdneg_pw', type(ex).__name__),
                           self._logTag + f'FWDNEG: UserDB not readable ({type(ex).__name__}), access fails')
             return ''
-        if not ent or str(getattr(ent, 'TYP', '') or '').upper() != 'BBS':
+        # A17 (Lücken-Audit R42): a 'SYS-BBS' entry has the S&F password too (the partner tab shows it as there)
+        if not ent or str(getattr(ent, 'TYP', '') or '').upper() not in ('BBS', 'SYS-BBS'):
             return ''
         return str(getattr(ent, 'bbs_pw', '') or '')
 

@@ -469,6 +469,27 @@ _DE_EN = {
     'bbs_lbl_fwdneg_block': (
         'Für die Aushandlung gesperrt',
         'Blocked for negotiation'),
+    'bbs_tip_fwdneg_send_path': (
+        'Die eigene Route (nur Rufzeichen) geht im Angebot an die andere Box. Aus: Die Box sieht nur deine BBS.',
+        'Your own route (calls only) goes to the other box in the offer. Off: the box only sees your BBS.'),
+    'bbs_tip_fwdneg_block': (
+        'Rufzeichen, mit denen die BBS nicht aushandelt (mit Leerzeichen oder Komma getrennt).',
+        'Calls the BBS does not negotiate with (separated by blanks or commas).'),
+    'bbs_fwdneg_no_bbs': (
+        'Die BBS läuft nicht: keine Aushandlung.',
+        'The BBS is not running: no negotiation.'),
+    'bbs_fwdneg_col_info': (
+        'Ausgehandelt',
+        'Negotiated'),
+    # Lücken-Audit R42 A18: guest SP to the sysop (help sp.txt), general tab
+    'bbs_lbl_guest_sp_sysop': (
+        'Gäste dürfen dem Sysop schreiben',
+        'Guests may write to the sysop'),
+    'bbs_tip_guest_sp_sysop': (
+        'Ein Gast ohne Anmeldung darf eine PN an den Sysop dieser Box schicken (nur lokal, wird nie geforwardet). '
+        'Ab Werk aus.',
+        'A guest without login may send one PN to the sysop of this box (local only, never forwarded). Off by '
+        'default.'),
     # PRIO 58d bulletin partner groups (routing tab field and confirm dialog, routing_model)
     'bbs_lbl_fwd_bl_group': ('Bulletin-Gruppe', 'Bulletin group'),
     'bbs_tip_fwd_bl_group': ('Name einer Gruppe gleichwertiger Partner (A–Z, 0–9, _ und -, bis 16 Zeichen), leer = '
@@ -2669,6 +2690,78 @@ _TR_BBS = {
         'Заблокированы для согласования',
         'Заблоковані для узгодження',
         'Bloqueados para negociación'),
+    # Lücken-Audit R42 A12/A16 (AI translated by DEV-BBS)
+    'bbs_tip_fwdneg_send_path': (
+        'De eigen route (alleen roepnamen) gaat in het aanbod naar de andere box. Uit: de box ziet alleen jouw BBS.',
+        'Votre propre route (indicatifs seulement) part dans l’offre vers l’autre box. Désactivé : la box ne voit '
+        'que votre BBS.',
+        'Vlastní trasa (jen značky) jde v nabídce do druhé schránky. Vypnuto: schránka vidí jen tvou BBS.',
+        'Własna trasa (tylko znaki) trafia w ofercie do drugiej skrzynki. Wyłączone: skrzynka widzi tylko twoją BBS.',
+        'A rota própria (só indicativos) vai na oferta para a outra caixa. Desligado: a caixa só vê a tua BBS.',
+        'Il proprio percorso (solo nominativi) va nell’offerta all’altra box. Spento: la box vede solo la tua BBS.',
+        'Свой маршрут (только позывные) уходит в предложении другому ящику. Выкл.: ящик видит только вашу BBS.',
+        'Власний маршрут (лише позивні) іде в пропозиції до іншої скриньки. Вимк.: скринька бачить лише вашу BBS.',
+        'La ruta propia (solo indicativos) va en la oferta al otro buzón. Apagado: el buzón solo ve tu BBS.'),
+    'bbs_tip_fwdneg_block': (
+        'Roepnamen waarmee de BBS niet onderhandelt (gescheiden door spaties of komma’s).',
+        'Indicatifs avec lesquels la BBS ne négocie pas (séparés par des espaces ou des virgules).',
+        'Značky, se kterými BBS nevyjednává (oddělené mezerami nebo čárkami).',
+        'Znaki, z którymi BBS nie negocjuje (oddzielone spacjami lub przecinkami).',
+        'Indicativos com que a BBS não negocia (separados por espaços ou vírgulas).',
+        'Nominativi con cui la BBS non negozia (separati da spazi o virgole).',
+        'Позывные, с которыми BBS не согласует (через пробел или запятую).',
+        'Позивні, з якими BBS не узгоджує (через пробіл або кому).',
+        'Indicativos con los que la BBS no negocia (separados por espacios o comas).'),
+    'bbs_fwdneg_no_bbs': (
+        'De BBS draait niet: geen onderhandeling.',
+        'La BBS ne tourne pas : pas de négociation.',
+        'BBS neběží: žádné vyjednávání.',
+        'BBS nie działa: brak negocjacji.',
+        'A BBS não está a correr: sem negociação.',
+        'La BBS non è in funzione: nessuna negoziazione.',
+        'BBS не работает: согласование невозможно.',
+        'BBS не працює: узгодження неможливе.',
+        'La BBS no está en marcha: sin negociación.'),
+    'bbs_fwdneg_col_info': (
+        'Onderhandeld',
+        'Négocié',
+        'Vyjednáno',
+        'Wynegocjowano',
+        'Negociado',
+        'Negoziato',
+        'Согласовано',
+        'Узгоджено',
+        'Negociado'),
+    # Lücken-Audit R42 A18 (AI translated by DEV-BBS)
+    'bbs_lbl_guest_sp_sysop': (
+        'Gasten mogen de sysop schrijven',
+        'Les invités peuvent écrire au sysop',
+        'Hosté smějí psát sysopovi',
+        'Goście mogą pisać do sysopa',
+        'Convidados podem escrever ao sysop',
+        'Gli ospiti possono scrivere al sysop',
+        'Гости могут писать сисопу',
+        'Гості можуть писати сисопу',
+        'Los invitados pueden escribir al sysop'),
+    'bbs_tip_guest_sp_sysop': (
+        'Een gast zonder aanmelding mag één PN naar de sysop van deze box sturen (alleen lokaal, nooit doorgestuurd). '
+        'Standaard uit.',
+        'Un invité sans connexion peut envoyer un PN au sysop de cette box (local uniquement, jamais transféré). '
+        'Désactivé par défaut.',
+        'Host bez přihlášení smí poslat jednu PN sysopovi této schránky (jen lokálně, nikdy nepřeposláno). '
+        'Ve výchozím stavu vypnuto.',
+        'Gość bez logowania może wysłać jedną PN do sysopa tej skrzynki (tylko lokalnie, nigdy nie przekazywana). '
+        'Domyślnie wyłączone.',
+        'Um convidado sem login pode enviar uma PN ao sysop desta caixa (só local, nunca reencaminhada). '
+        'Desligado por omissão.',
+        'Un ospite senza login può inviare una PN al sysop di questa box (solo locale, mai inoltrata). '
+        'Disattivato di fabbrica.',
+        'Гость без входа может отправить одно PN сисопу этого ящика (только локально, никогда не пересылается). '
+        'По умолчанию выключено.',
+        'Гість без входу може надіслати одне PN сисопу цієї скриньки (лише локально, ніколи не пересилається). '
+        'Типово вимкнено.',
+        'Un invitado sin inicio de sesión puede enviar un PN al sysop de este buzón (solo local, nunca reenviado). '
+        'Desactivado de fábrica.'),
     # PRIO 58d bulletin partner groups (AI translated by DEV-BBS)
     'bbs_lbl_fwd_bl_group': (
         'Bulletingroep',
