@@ -86,9 +86,17 @@ From `getNew_pipe_cfg()` (stored under `pipe_cfgs`, key `<port>-<own call>`):
 | `pipe_parm_c_text` | `''` | text sent on air at start (file) or when a client or device connects |
 | `pipe_be_send_at_init` | `''` | text sent to the back end when it connects (not on air) |
 | `pipe_be_flush_rx_at_init` | `False` | tcp-client, serial: drop the greeting / waiting input of the back end |
-| `pipe_be_reinit_conn` | not in the defaults; the settings store `False` | connected pipe: reconnect the back end instead of ending the link |
+| `pipe_be_reinit_conn` | `False` | connected pipe: reconnect the back end after a loss instead of ending the link (a real field since S8) |
+| `pipe_parm_line_mode` | `raw` | `raw` or `text`. With `text`, CR and CR LF from air go to the back end as LF, LF and CR LF from the back end go on air as CR; also for the C text of the file pipe (S8) |
+| `pipe_be_queue_kib` | 64 | buffer per direction and pipe in KiB, 4–1024 (S8) |
+| `pipe_parm_rx_max_kib` | 10240 | file back end: largest RX file in KiB, 1–1048576 (S9; schema field from DEV-Config to follow) |
 
-The buffer size is not a configuration key. Every pipe uses 64 KiB per direction (see 3.4).
+S8 keys: `feature/core` 3daf75a9; S9: 507560ae (not yet merged). Limits (`cfg/pipe_cfg.LIMITS`): PacLen 0–256 and
+MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1–3600 s, `pipe_parm_pipe_loop_timer`
+1–3600 s, `pipe_parm_address_str` at most 120 characters (`ADDRESS_STR_MAX`), `pipe_parm_c_text` and
+`pipe_be_send_at_init` at most 1024 each (`C_TEXT_MAX`, `SEND_AT_INIT_MAX`). Local only (never set remotely,
+`LOCAL_FIELDS`): paths, back end, `pipe_be_address`, `pipe_be_send_at_init`; `pipe_parm_own_call` and
+`pipe_parm_rx_max_kib` are ordered.
 
 ## 3. Procedures
 
@@ -146,8 +154,7 @@ The buffer size is not a configuration key. Every pipe uses 64 KiB per direction
 ### 3.4 Buffers and back-pressure
 
 - Each pipe has two buffers (`ByteQueue`): `to_backend` (air → back end) and `to_ax25` (back end → air).
-  Size 64 KiB each. The code clamps any size to 4 KiB–1 MiB. The size is deliberately no setting; whether it becomes one is
-  decided in the schema stage (S8+, DEV-Config).
+  Size `pipe_be_queue_kib` each, default 64 KiB, 4 KiB–1 MiB (S8; before S8 fixed 64 KiB).
 - The loop reads a back end only while `to_ax25` has room. A slow air side so slows the back end (TCP window,
   file read position, serial reader waits).
 - **Connected pipe:** when `to_backend` is full, or data waits in `rx_pending`, the pipe sets RNR. It clears
