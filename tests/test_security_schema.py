@@ -231,5 +231,19 @@ class TestMcastNoticeLimit(SchemaCase):
         self.assertEqual(model.detail_text(snap['events'][-1]['detail']), '7')
 
 
+class TestMcastMemberRate(SchemaCase):
+    def test_recorded_without_rule(self):
+        from core.security.rules import EVENT_KINDS
+        self.assertIn('mcast_member_rate', EVENT_KINDS)
+        for _ in range(50):
+            self.eng.report('mcast', IP_A, 'mcast_member_rate', 0, call='MD1ABC', dropped=37, limit=20)
+        snap = self.snap()
+        self.assertEqual(snap['status']['per_service']['lines'][('mcast', 0)]['events_1h'], 50)
+        self.assertEqual(snap['alerts'], [])
+        self.assertEqual(snap['bans'], [])
+        self.assertEqual(model.detail_text(snap['events'][-1]['detail']), 'MD1ABC 37')
+        self.assertNotIn('sec_kind_mcast_member_rate', model.kind_label('mcast_member_rate'))
+
+
 if __name__ == '__main__':
     unittest.main()

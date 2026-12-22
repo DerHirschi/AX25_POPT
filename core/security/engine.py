@@ -73,7 +73,8 @@ FAIL_KINDS = frozenset(('crc_error', 'decode_error', 'oversize', 'flood', 'proto
                         'login_fail_series',
                         'not_whitelisted', 'http_bad', 'slow_client'))
 # kinds that never feed a rule window
-NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked', 'mcast_notice_limit'))
+NO_RULE_KINDS = frozenset(('banned_hit', 'tx_blocked', 'manual', 'login_ok', 'call_blocked', 'mcast_notice_limit',
+                           'mcast_member_rate'))
 
 
 def hour_floor(ts: float) -> float:

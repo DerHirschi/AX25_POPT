@@ -15,6 +15,7 @@ Neu:
   ignoriert PoPT und leert sie beim Start einmal (WARNING im Log und Hinweis im PoPT-Fenster). Vorher hielt ein
   alter Proxy- oder Hostnamen-Wert das System-Web ganz an. Ein Hinweis nennt, wo der Login eingerichtet wird
   (User-DB › Remote Rechte › System-Web).
+- Security: neue Ereignisart "MCast-Mitglied über Ratenlimit" (ohne Regel, nur Beleg).
 - Security: verschwindet der Datenordner im Betrieb, legt das Sicherheitssystem ihn nicht neu an; Sperren, Hinweise, Fernsperre und Audit werden dann nicht gespeichert (Fehler im Log), statt in einem halben neuen data/ zu landen.
 - Security > Lage: the lists 'latest changes' and 'recent events' keep three rows at 1280x720 with 10 % wider fonts also in the themes clam, alt and classic (watch strip 88 px, to-do list 4 rows; GUI-2>SECURITY-16)
 - Ohne GUI: `--web sys|bbs on|off` nimmt jetzt auch `--web-host ADRESSE` und `--web-tls ZERTIFIKAT,SCHLÜSSEL`

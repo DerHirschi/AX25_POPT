@@ -22,6 +22,8 @@ Event kinds (reported by the IP services through SecurityAPI.report()):
     mcast_new_member, ip_change         MCast: new member registered, call heard from another IP
     mcast_notice_limit                  MCast: limit of member notices reached (detail suppressed=n; no rule -
                                         with spoofed senders a ban would hit others)
+    mcast_member_rate                   MCast: a member sent more than mcast_member_max_pps, the rest dropped
+                                        (detail call, dropped=n, limit=pps; no rule - spoofable sender IP)
     not_whitelisted                     TCP client rejected by the whitelist of the service
     cmd_unknown, cmd_denied             CLI command log (service 'cli'): unknown command / command that
                                         exists but is not allowed for the user (never the arguments)
@@ -46,7 +48,7 @@ ANY = '*'
 
 EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 'protocol_probe',
                'login_fail', 'login_ok', 'login_fail_series', 'mcast_new_member', 'mcast_notice_limit', 'ip_change',
-               'not_whitelisted', 'http_bad', 'slow_client',
+               'not_whitelisted', 'mcast_member_rate', 'http_bad', 'slow_client',
                'call_blocked', 'cmd_unknown', 'cmd_denied', 'banned_hit', 'tx_blocked', 'manual',
                'prp_ui_bad_tag',      # PRP over UI (DEV-PRP, PRIO 76): wrong signature, recorded only, no rule
                'call_not_allowed',    # R39: connect refused by the allow list of a port, recorded only, no rule
