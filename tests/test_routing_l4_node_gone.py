@@ -172,6 +172,15 @@ class TestNodeGone(NodeGoneBase):
         self.assertEqual(remote.state, DISCONNECTED)        # ended by A's DISREQ, not by retries
         self.assertEqual(remote.stats['retries'], 0)
 
+    def test_node_seen_when_the_circuit_is_made(self):
+        """Review DEV-Plan-Protokoll (NIT): a node lost within the first second of a new circuit counts as known."""
+        self.advance(15)
+        cir = self.a.l4.connect(FakeSession(), 'CCC', 'AAA-1')
+        self.assertTrue(cir.node_seen)
+        pump()
+        remote = self.c.l4.active()[0]
+        self.assertTrue(remote.node_seen)                   # incoming: AAA is in CCC's table
+
     def test_worker_second_runs_the_service(self):
         with mock.patch.object(self.a.l4, 'node_gone_service') as service:
             self.a._second_tick(1)

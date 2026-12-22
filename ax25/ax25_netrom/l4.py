@@ -371,6 +371,7 @@ class NetRomL4:
         cir.outgoing = True
         cir.created = time.time()
         cir.l3node = node.call
+        cir.node_seen = True        # R43: the node is in the table (iscall found it)
         cir.local_call = self.e.node_call
         cir.user_call = norm_call(user_call)
         cir.origin_node = self.e.node_call
@@ -524,6 +525,7 @@ class NetRomL4:
         cir.part_idx, cir.part_id = idx, cid
         cir.my_id = self._rand.randrange(256)
         cir.l3node = origin
+        cir.node_seen = self._node_known(origin)
         cir.rx_peer = peer
         cir.local_call = local_call
         cir.window = min(window, self.p['t_window'])
@@ -686,6 +688,10 @@ class NetRomL4:
             return int(self.p.get('l4_node_gone', L4_NODE_GONE))
         except (TypeError, ValueError, AttributeError):
             return L4_NODE_GONE     # foreign or broken params: the factory value
+
+    def _node_known(self, call: str) -> bool:
+        """R43: call is in the node table now (foreign engines without db.nodes: no)."""
+        return call in (getattr(getattr(self.e, 'db', None), 'nodes', None) or ())
 
     def node_gone_service(self):
         """PoPT (R43, doc/protokolle 3.12), once per second: a circuit whose node left the node table (link loss,
