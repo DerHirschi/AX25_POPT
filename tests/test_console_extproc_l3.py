@@ -79,6 +79,16 @@ class TestL3Build(Base):
         self.assertIs(cfg.ext[0]['restart'], False)
 
 
+class TestL3Audit(unittest.TestCase):
+    def test_restart_in_audit(self):
+        """ review SECURITY>DIREWOLF-5 NIT: restart is in the audit line next to autostart """
+        with mock.patch('core.security.audit_file.audit_offline', return_value=True) as audit:
+            self.assertTrue(cx._audit(dict(name='dw-port1', exe='/usr/bin/direwolf', conf_mode='popt',
+                                           autostart=False, restart=False), 1, True))
+        self.assertIs(audit.call_args[1]['restart'], False)
+        self.assertIs(audit.call_args[1]['autostart'], False)
+
+
 class TestL3Cli(unittest.TestCase):
     def test_options_only_with_extproc(self):
         import io

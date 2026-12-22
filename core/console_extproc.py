@@ -232,7 +232,7 @@ def _audit(inst: dict, port_id: int, new: bool) -> bool:
         return bool(audit_offline('ext_process', 'set', call=_console_user()[:12], by='console', name=inst['name'],
                                   port=port_id, program=os.path.realpath(inst['exe']),
                                   conf_mode=inst.get('conf_mode', ''), autostart=bool(inst.get('autostart')),
-                                  new=bool(new)))
+                                  restart=bool(inst.get('restart', True)), new=bool(new)))
     except Exception as ex:     # the audit never stops the change; the console tells the user
         log_throttled(logger, logging.WARNING, ('console_extproc', 'audit', type(ex).__name__),
                       f"Console-ExtProc: audit line not written ({type(ex).__name__})")
