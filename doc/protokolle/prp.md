@@ -495,7 +495,7 @@ the stream per link (port + from + to, per direction, only I frames with PID 0xF
 N(S) + content, missed frames are marked "incomplete", only the CRC makes a frame valid. A false header in plain
 text fails at the escape rule or the CRC at the latest; the bytes then appear as normal text.
 
-**Limit for unpacked F2 (LZHUF) payloads** (not yet merged, `feature/lzhuf-fix` b7795bb9, DEV-FileTransfer):
+**Limit for unpacked F2 (LZHUF) payloads** (`feature/lzhuf-fix` b7795bb9, DEV-FileTransfer; in R39):
 `fnc/lzhuf.py` `decode(data, max_out, max_s)` no longer trusts the 4-byte length field. It raises `LzhufError`
 if the announced length is larger than `max_out`, if the input ends before the length, or if decoding takes
 longer than `max_s`. It never returns more than the announced length.
