@@ -1370,14 +1370,19 @@ class AX25Conn:
         if self._nr == -1:  # Check if right Packet
             return
         acked = []
+        gone = []
         for i in list(self.tx_buf_unACK.keys()):
             if i == self._nr:
                 break
-            del self.tx_buf_unACK[i]
+            gone.append(self.tx_buf_unACK.pop(i))
             self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
             # RTT
             self.RTT_Timer.rtt_rx(i)
             acked.append(i)
+        if gone and self.tx_buf_2send:
+            # a repeat still waiting to go (REJ 0 queued 0..n, then REJ 2 / RR 2 came): acknowledged, it does not go -
+            # the peer would see N(S) < V(R), out of sequence, maybe another REJ (PLAN-PROTOKOLL>AX25-35 KANN)
+            self.tx_buf_2send = [f for f in self.tx_buf_2send if not any(f is pac for pac in gone)]
         # TX confirmation: one sample per acknowledgement, from the newest frame it covers (AX.25 2.2 takes one
         # round trip per ack; one per frame of a burst weighed the same answer k times, Plan-Protokoll KANN)
         for i in acked:
