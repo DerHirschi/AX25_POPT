@@ -1564,8 +1564,7 @@ STR_TABLE = {
         'Suporte de links',
         'Gestore link',
         'Держатель ссылок',
-        'Тримач посилань',
-        'Mantenedor de enlace'),
+        'Тримач посилань'),
 
     'right_level_editor': (
         'Rechte-Level-Editor',
@@ -1590,8 +1589,7 @@ STR_TABLE = {
         'Eliminar QSO',
         'Elimina QSO',
         'Удалить QSO',
-        'Видалити QSO',
-        'Borrar QSO'),
+        'Видалити QSO'),
 
     'tools': (
         'Tools',
@@ -3301,8 +3299,7 @@ STR_TABLE = {
         'Nova baliza',
         'Nuovo beacon',
         'Новый маяк',
-        'Новий маяк',
-        'Nueva baliza'),
+        'Новий маяк'),
 
     'last_packet': (
         'letztes Paket',
@@ -3386,8 +3383,7 @@ STR_TABLE = {
         'Dados',
         'Dati',
         'Данные',
-        'Дані',
-        'Datos'),
+        'Дані'),
 
     'multicast_warning': (
         'Vorsicht bei Nodenanbindungen wie TNN. Verlinkungen mehrerer Noden via Multicast kann zu Problemen führen!',

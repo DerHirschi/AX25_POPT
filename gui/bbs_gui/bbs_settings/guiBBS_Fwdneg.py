@@ -42,7 +42,7 @@ class BBSFwdnegDialog(tk.Toplevel):
         self._build(port_text)
         self.bind('<Escape>', lambda _e: self.close())
         if bbs is None:
-            show_state(self._msg, 'off', tr('bbs_fwdneg_not_started').format('BBS off'))
+            show_state(self._msg, 'off', tr('bbs_fwdneg_no_bbs'))
             self._lock(True)
         else:
             self._load()
@@ -91,7 +91,7 @@ class BBSFwdnegDialog(tk.Toplevel):
         drafts.rowconfigure(0, weight=1)
         tree = ttk.Treeview(drafts, columns=('call', 'info'), show='headings', selectmode='browse', height=5)
         tree.heading('call', text=self._tr('bbs_p_col_call'))
-        tree.heading('info', text='Info')
+        tree.heading('info', text=self._tr('bbs_fwdneg_col_info'))
         tree.column('call', width=90, minwidth=60, stretch=False)
         tree.column('info', width=440, minwidth=120, stretch=True)
         bar = ttk.Scrollbar(drafts, orient=tk.VERTICAL, command=tree.yview)
