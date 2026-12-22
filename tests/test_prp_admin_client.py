@@ -382,6 +382,20 @@ def test_monitor_helpers():
     assert tree_row({})[0] == 'RX'
 
 
+def test_monitor_tree_row_decodes_like_the_main_monitor():
+    """ fnc/mon_decode fall back chain (2535dd1e): CP437/Latin-1 text readable, binary as <BIN> """
+    from gui.prp.admin.tab_monitor import tree_row
+    latin = 'Grüße aus Köln'.encode('latin-1')
+    assert tree_row({'payload': latin})[9] == 'Grüße aus Köln'
+    art = '┌──┐ ░▒▓'.encode('cp437')
+    assert tree_row({'payload': art})[9] == '┌──┐ ░▒▓'
+    assert tree_row({'payload': 'Grüße'.encode('utf-8')}, 'UTF-8')[9] == 'Grüße'
+    binary = b'PK\x03\x04' + bytes(range(40))
+    assert tree_row({'payload': binary})[9] == f'<BIN> {len(binary)} Bytes'
+    assert tree_row({'payload': b'a\x00b\x00c'})[9].startswith('<BIN>')
+    # explicit choice is tried first, then the chain
+    assert tree_row({'payload': latin}, 'UTF-8')[9] == 'Grüße aus Köln'
+
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402
 
