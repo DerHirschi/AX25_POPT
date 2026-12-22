@@ -176,7 +176,9 @@ class GUI_PRP_Rights(ttk.Frame):
             return f"{self._getTabStr('rights_page_cmds')} {first}–{last}" if first != last else \
                 f"{self._getTabStr('rights_page_cmds')} {first}"
         title = self._getTabStr('rights_page_functions')
-        return f"{title} {n + 1}/{count}" if count > 1 else title
+        # 'Functions 2', not 'Functions 2/3' (GUI-121, user DB pages in the left column): the tab row of six pages
+        # was the widest part of the rights tab in FR/NL with +10 % fonts (vps)
+        return f"{title} {n + 1}" if count > 1 else title
 
     def _get_function_name(self, func_key):
         # function rights with a translated text (string_tab_rights 'func_right_<key>'), like the level editor
