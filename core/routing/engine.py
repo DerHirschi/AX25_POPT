@@ -17,6 +17,7 @@ import functools
 import logging
 import os
 import queue
+import secrets
 import threading
 import time
 from datetime import datetime
@@ -310,7 +311,13 @@ class RoutingEngine:
 
     @staticmethod
     def peer_ident(peer) -> int:
-        return id(peer) & 0xFFFFFFFFFFFF
+        """Number in our L3RTT frames to recognise the echo of this neighbour. A random value per neighbour,
+        not id(peer): that sent a memory address of the PoPT process over the air (S1 capture review)."""
+        ident = getattr(peer, 'rtt_ident', 0)
+        if not ident:
+            ident = secrets.randbits(47) | 1
+            peer.rtt_ident = ident
+        return ident
 
     def is_local_station(self, call: str) -> bool:
         return norm_call(call) in self._local_calls

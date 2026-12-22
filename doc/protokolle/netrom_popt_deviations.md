@@ -67,6 +67,13 @@ l3rtt-text = "L3RTT: " tic10 SP srtt SP rtt SP ident SP alias6 SP "LEVEL3_V2.1" 
   (`netrom_l3.py`). Without INP both `$M` and `$N` are left out.
 - TTL 2; the frame is padded with spaces up to the MTU, as in TNN.
 - Receive: the word after `LEVEL3_V2.1` is stored as the neighbour's software ident (`netrom_l3.py`).
+- `ident`: a random number per neighbour (47 bits), used only to recognise the echo of our own frame (from R42;
+  before, a memory address of the PoPT process was sent). TNN also puts a large number here.
+- Backed by the S1 capture against TNN 1.79 (22.12.2026, replay `tests/test_routing_l3rtt_tnn_replay.py`):
+  same text layout; after a link (re)start TNN sends a probe with 0 and the next one when the echo is back
+  (about 1 s); its first value is 3 x the measurement (`RTT_BETA` 3), then it decays by 7/8 per probe
+  (`RTT_ALPHA1/ALPHA2` 7/8: one constant measurement explains the whole quiet decay, 3/4 or 15/16 none);
+  on a quiet link TNN probes every 181 s (PoPT `L3_RTT_TIME` 180 s, plus its fast phase 3.1).
 
 ### 2.2 Other frames
 
@@ -423,6 +430,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
   `no_transit_with` would also block it, because it blocks links, not destinations.
 - Limit of both transit filters: a user who connects to PoPT and from there onwards is not transit.
 - Stations blocked in the UserDB are refused at L4.
+- The L3RTT `ident` (2.1) is random per neighbour, no memory address of the process goes on the air (from R42).
 - IP: TUN off by default; routes into the host network always masqueraded.
 
 ## 7. Versions
@@ -441,6 +449,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | – | R42 | 3.6: IP datagrams in one UI frame longer than `ip.limits.rx_max_info` (256) are dropped, like TNN | TNN: same; others: PoPT drops their longer IP UI frames as TNN does |
 | – | R42 | 3.6: IP over AX.25 fragmented to `ip.limits.ax25_mtu` (256), DF: ICMP 'fragmentation needed' (IP-RX1) | TNN, others: get fragments of at most 256 bytes; the end station reassembles |
 | – | R42 | 3.6: IP fragments to the own address are reassembled (IP-RX2); before, each one got ICMP 'protocol unreachable' | TNN, others: pings and datagrams over 256 bytes to PoPT are answered |
+| `POPT127` | R42 | 2.1: L3RTT `ident` random per neighbour instead of a memory address | TNN, XRouter, BPQ: echo the frame unchanged, nothing changes |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.

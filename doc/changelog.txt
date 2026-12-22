@@ -85,6 +85,10 @@ Neu:
   Fragment ein falsches ICMP „protocol unreachable“.
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Häkchen „Auto-Login: altes PoPT-Prompt (2.127.11)
   erlauben“ (User-DB-Fenster, Reiter Login, nur mit Auto-Login; ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
+- Routing/NET-ROM: Die Kennzahl im L3RTT-Rahmen ist jetzt eine Zufallszahl je Nachbar; vorher ging eine
+  Speicheradresse des PoPT-Prozesses mit hinaus. Für Nachbarn ändert sich nichts.
+- Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
+  (ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
   beantwortet genau ein altes Prompt "Enter password chars>" in den nächsten 30 Sekunden. Nur bei direkter
   Verbindung zu genau diesem Rufzeichen, nicht nach einem Rufzeichenwechsel und nicht, wenn schon getippt wurde.
   Klappt es nicht, steht ein Hinweis im Monitor.
