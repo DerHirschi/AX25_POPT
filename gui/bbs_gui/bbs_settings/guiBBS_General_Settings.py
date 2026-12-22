@@ -1,9 +1,9 @@
 """
 BBS settings, tab "General" (PRIO 68 BS2): view of gui/bbs_gui/bbs_settings/general_model.py (DEV-BBS).
 
-Groups in two columns, no scrolling at 1280x720 (user rule): Box (call, sysop, regio), Forward (switches,
-PN path), mail number (MID), "stays in the box" (local distributors and topics) and blocks (until BS5 moves
-them to Filter/Rules). The model checks; this tab only shows. Wrong values are listed by the window
+Groups in two columns, no scrolling at 1280x720 (user rule): Box (call, sysop, regio, guest PN to the sysop),
+Forward (switches with the FWDNEG ones, PN path), mail number (MID), "stays in the box" (local distributors and topics) and blocks (until BS5 moves
+them to Filter/Rules; with the FWDNEG block list). The model checks; this tab only shows. Wrong values are listed by the window
 (BBSSettingsMain), never dropped silently (BS0 F7). Setting the MID acts at once, so it is an action of its
 own with a question, greyed without a running BBS (BS0 F8).
 """
@@ -57,8 +57,10 @@ class BBSGeneralSettings(SettingsTab):
         row = 0
         for key in ('user', 'sysop', 'regio'):
             row = self._entry(box, key, form[key], row, width=ENTRY_WIDTH if key != 'regio' else 24)
+        self._check(box, 'guest_sp_sysop', form['guest_sp_sysop'], row)        # gap audit R42 A18
         row = 0
-        for key in ('enable_fwd', 'auto_conn', 'bin_mode'):
+        # FWDNEG (PRIO 58e, gap audit R42 B1/A12, A16): negotiation switches next to the forward switches
+        for key in ('enable_fwd', 'auto_conn', 'bin_mode', 'fwdneg_accept', 'fwdneg_send_path'):
             row = self._check(fwd, key, form[key], row)
         row = self._pn_auto_path(fwd, form['pn_auto_path'], row)
         self._hours(fwd, form.get('fwd_balance_fail_h', '6'), row)
@@ -68,6 +70,7 @@ class BBSGeneralSettings(SettingsTab):
         row = 0
         for key in ('block_bbs', 'block_call'):
             row = self._entry(block, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
+        self._entry(block, 'fwdneg_block', form['fwdneg_block'], row, width=LIST_WIDTH, above=True)
         row = self._entry(web, 'web_bl_dist', form.get('web_bl_dist', ''), 0, width=LIST_WIDTH, above=True)
         # coordination: say it plainly, an empty list means the web sends no bulletins
         ttk.Label(web, text=self._get('bbs_web_bl_dist_empty'), wraplength=360, justify='left') \
