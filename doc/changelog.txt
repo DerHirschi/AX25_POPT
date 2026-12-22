@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Netz-Inventur: APRS liefert jetzt mit. Stationen, die über Funk gehört wurden, kommen mit Port, Position,
+  Wetter- oder I-Gate-Kennung und den benutzten Digis (Wege) in die Inventur. APRS-IS kommt nur hinein, wenn der
+  APRS-IS-Filter das Gebiet begrenzt (Umkreis höchstens 1000 km, oder b/, p/, o/, s/, e/); ab Werk
+  (r/0/0/99999, weltweit) also nicht. Dazu höchstens 10 000 neue APRS-IS-Rufzeichen pro Tag; darüber wird nur
+  gezählt, mit einer Warnung pro Tag. APRS-IS löst nie einen Stations-Alarm aus. Es wird nur Empfangenes
+  gelesen, gesendet wird dabei nichts.
 - Nächtliche Datenbankpflege: Das Netz-Inventar wird jetzt aufgeräumt. Einmal pro Nacht, nach der
   Verbindungshistorie und vor dem Backup, werden alte Zeilen in kleinen Portionen gelöscht; die Fristen je Tabelle
   legt das Netz-Inventar fest. Das läuft auch bei ausgeschalteter Inventur (Altbestand) und auch unter MySQL.

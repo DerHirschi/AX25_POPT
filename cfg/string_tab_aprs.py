@@ -161,6 +161,28 @@ _APRS = {
         '(PARM/UNIT/EQNS/BITS) blijven bewaard. Kleinere waarden gelden direct na het opslaan.'),
     'aprs_msg_resend': ('Neu senden', 'Send again', 'Opnieuw verzenden'),
     # PRIO 32 M5: new message window
+    # APRS-IS filter and the network inventory (R41 S4, coordinator: APRS-IS as finding place in the call audit)
+    'aprs_ais_inv_ok': ('Netz-Inventar: Filter eng genug', 'Network inventory: filter narrow enough',
+                        'Netwerkinventaris: filter smal genoeg'),
+    'aprs_ais_inv_wide': ('Netz-Inventar: Filter zu weit', 'Network inventory: filter too wide',
+                          'Netwerkinventaris: filter te breed'),
+    'aprs_ais_inv_tip': (
+        'Stationen aus APRS-IS können als Fundort ins Netz-Inventar (Call-Audit: wo ein Call gesehen wurde). '
+        'Das geht nur mit einem engen Filter: Umkreis höchstens 1000 km (r/, f/, m/) oder eine Auswahl wie b/, '
+        'p/, o/, s/, e/. Mit einem weltweiten Filter wie r/0/0/99999 bleibt APRS-IS draußen. Ist der Filter eng, '
+        'empfiehlt sich der Schalter „Netz-Inventar: Quellen › APRS-IS“. Die Menge pro Tag ist dort einstellbar '
+        '(ab Werk höchstens 10 000 neue Rufzeichen). APRS-IS löst nie einen Stations-Alarm aus.',
+        'Stations from APRS-IS can go into the network inventory as a finding place (call audit: where a call was '
+        'seen). This needs a narrow filter: a range of at most 1000 km (r/, f/, m/) or a selection like b/, p/, '
+        'o/, s/, e/. With a worldwide filter like r/0/0/99999 APRS-IS stays out. With a narrow filter, switching '
+        'on "Network inventory: sources › APRS-IS" is recommended. The amount per day is set there (factory: '
+        'at most 10 000 new calls). APRS-IS never raises a station alarm.',
+        'Stations uit APRS-IS kunnen als vindplaats in de netwerkinventaris (call-audit: waar een call gezien '
+        'is). Dat kan alleen met een smal filter: straal hoogstens 1000 km (r/, f/, m/) of een selectie zoals '
+        'b/, p/, o/, s/, e/. Met een wereldwijd filter zoals r/0/0/99999 blijft APRS-IS buiten. Is het filter '
+        'smal, dan wordt de schakelaar "Netwerkinventaris: bronnen › APRS-IS" aanbevolen. De hoeveelheid per '
+        'dag is daar instelbaar (af fabriek hoogstens 10 000 nieuwe calls). APRS-IS geeft nooit een '
+        'stationsalarm.'),
     'aprs_mw_title': ('APRS-Nachrichten', 'APRS messages', 'APRS-berichten'),
     'aprs_mw_msgs': ('Nachrichten', 'Messages', 'Berichten'),
     'aprs_mw_bulletins': ('Bulletins', 'Bulletins', 'Bulletins'),
