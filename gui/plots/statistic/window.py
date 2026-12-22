@@ -145,7 +145,7 @@ class StatWindow(PoPTToplevel):
         menubar = tk.Menu(self, tearoff=False)
         data_menu = tk.Menu(menubar, tearoff=False)
         data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
-        menubar.add_cascade(label=s('data'), menu=data_menu, underline=0)
+        menubar.add_cascade(label=s('stat_menu_data'), menu=data_menu, underline=0)
         self.config(menu=menubar)
         # one ttk frame over the whole window: the paddings below show the theme background, not the
         # unthemed tk.Toplevel one (white stripes under awdark, KOORDINATION>STATISTIK-22)

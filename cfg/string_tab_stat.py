@@ -60,6 +60,8 @@ _DE_EN = {
     'stat_tb_save': ('Als Bild speichern', 'Save as image'),
     # areas and reasons (hub/providers)
     'stat_area_overview': ('Übersicht', 'Overview'),
+    # menu 'Data' of the statistics window (the shared key 'data' lacks CZ/PL/IT/RU/UA, Fehlerjagd 22.12.)
+    'stat_menu_data': ('Daten', 'Data'),
     'stat_area_ports': ('Ports', 'Ports'),
     'stat_not_available': ('nicht verfügbar', 'not available'),
     'stat_no_mh': ('keine MH-Daten', 'no MH data'),
@@ -102,6 +104,7 @@ for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', '
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP - filled by DEV-GUI
 _TR_STAT = {}
+_TR_STAT['stat_menu_data'] = ('Gegevens', 'Données', 'Data', 'Dane', 'Dados', 'Dati', 'Данные', 'Дані', 'Datos')
 
 # DEV-Multicast (M4): statistics provider 'mcast' (ax25/ax25_ports/mcast/stat_provider.py)
 # key: (DE, EN, NL); the other eight languages follow via DEV-GUI, until then English
