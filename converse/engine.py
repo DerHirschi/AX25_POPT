@@ -491,12 +491,14 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                 try:
                     user.sink(data)
                 except Exception as ex:
-                    logger.warning(f"Converse: output to {user.call} failed: {ex}")
+                    log_throttled(logger, logging.WARNING, ('converse-sink', str(user.call), type(ex).__name__),
+                                  f"Converse: output to {user.call} failed: {ex!r}")
             for closer, reason in closing:
                 try:
                     closer(reason)
                 except Exception as ex:
-                    logger.warning(f"Converse: closing a host link failed: {ex}")
+                    log_throttled(logger, logging.WARNING, ('converse-closer', type(ex).__name__),
+                                  f"Converse: closing a host link failed: {ex!r}")
             if overflow:
                 with self._lock:
                     for link in overflow:

@@ -190,7 +190,14 @@ class TcpNet:
                     if key.data == 'listen':
                         self._accept(key.fileobj)
                         continue
-                    self._io(key.data, key.fileobj, mask)
+                    try:
+                        self._io(key.data, key.fileobj, mask)
+                    except Exception as ex:
+                        # one broken link never ends the thread with every link and the server (R40 SOLL-4)
+                        log_throttled(logger, logging.ERROR, ('conv_tcp_io', type(ex).__name__),
+                                      f"Converse TCP: host link {getattr(key.data, 'name', '?')} failed: {ex!r}",
+                                      exc_info=True)
+                        self._drop(key.fileobj, key.data, 'error')
         except Exception as ex:
             logger.error(f"Converse TCP: network thread failed: {ex!r}", exc_info=True)
         finally:
@@ -551,6 +558,13 @@ class TcpHostLink:
             del self._tx[:sent]
         _count(self.ip, tx=sent)
 
+    def _tx_limit(self) -> int:
+        """ link_queue of the engine: the TCP queue must hold at least that much (R40 SOLL-3) """
+        try:
+            return int(self._converse.link_queue())
+        except Exception:
+            return 0            # older facade / test stub: TX_MAX alone
+
     @property
     def tx_pending(self) -> int:
         with self._lock:
@@ -566,7 +580,7 @@ class TcpHostLink:
         with self._lock:
             if self._ended or self.sock is None:
                 return False
-            if len(self._tx) + len(data) > TX_MAX:
+            if len(self._tx) + len(data) > max(TX_MAX, self._tx_limit()):
                 full = True
             else:
                 full = False

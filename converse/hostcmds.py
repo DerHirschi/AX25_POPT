@@ -43,6 +43,8 @@ TRACE_OUT_MAX = 2000    # trace lines waiting for the next delivery (window subs
 # link_queue // DUMP_PARTS bytes, only while the transport has room (Testwache 22.12.: in ONE
 # delivery it exceeded link_queue and dropped every new link from ~4000 memberships on)
 DUMP_PARTS    = 4
+LINK_SHARE    = (3, 4)  # share of remote_users_max/dests_max one link may fill (with other links up)
+MODE_NAMES_MAX = 16     # names of one MODE line (+o); more are ignored (hardening R40)
 PING_FIRST    = 60      # s after the handshake
 PING_NOREPLY  = 7300    # s without PONG: rtt reset, destinations unreachable
 
@@ -113,7 +115,8 @@ class ConverseHost:
                 try:
                     self._host_input(link, text)
                 except Exception as ex:
-                    logger.error(f"Converse: error in host line from {link.name}: {ex}", exc_info=True)
+                    log_throttled(logger, logging.ERROR, ('converse-host-line', link.link_id, type(ex).__name__),
+                                  f"Converse: error in host line from {link.name}: {ex!r}", exc_info=True)
                 finally:
                     self._net_actor = old
             alive = link_id in self._links
@@ -203,6 +206,10 @@ class ConverseHost:
         if not self._guard_line(link, line):
             return
         queue = int(self.limits['link_queue'])
+        if queue and not link.burst:
+            # first line of this delivery: what the transport still holds counts, so the transport
+            # queue (TCP TX_MAX) never takes more than about two pieces (SOLL-3)
+            link.burst = self._waiting(link)
         if link.backlog or (queue and link.burst + len(line) > self._part()):
             # the dump is still going out, or this delivery is full (a link that goes away sends all
             # its leave lines at once: SECURITY>CONVERSE-10 MUSS-1, cascade of 'queue overflow'):
@@ -245,6 +252,16 @@ class ConverseHost:
         """ Bytes per link and delivery: a piece of the dump, the most of live lines at once """
         return max(1024, int(self.limits['link_queue']) // DUMP_PARTS)
 
+    @staticmethod
+    def _waiting(link) -> int:
+        """ Bytes the transport of a link still has to send (0: unknown) """
+        try:
+            return max(0, int(link.pending())) if callable(link.pending) else 0
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('converse-pending', type(ex).__name__),
+                          f"Converse: send state of host link {link.name} not readable: {ex!r}")
+            return 0
+
     def _pump(self, link):
         """ Under the lock: the next piece of the backlog (dump) of a link, if the transport has room """
         if not link.backlog or self._links.get(link.link_id) is not link:
@@ -255,12 +272,7 @@ class ConverseHost:
             self.stats['dropped'] += 1
             self._link_drop(link, 'queue overflow')
             return
-        try:
-            waiting = int(link.pending()) if callable(link.pending) else 0
-        except Exception as ex:
-            log_throttled(logger, logging.WARNING, ('converse-pending', type(ex).__name__),
-                          f"Converse: send state of host link {link.name} not readable: {ex!r}")
-            waiting = 0
+        waiting = self._waiting(link)
         if waiting >= part:
             return                      # the transport is still busy: the next tick tries again
         sent = 0
@@ -353,11 +365,20 @@ class ConverseHost:
         return not (link.peer and any(o.link_id == d.link_id and o.peer == link.peer and o.host == host
                                       for o in self._links.values()))
 
+    def _share_ok(self, link, entries, key: str) -> bool:
+        """ One link may fill at most LINK_SHARE of a table while other host links are up, so one
+        partner cannot take all of it (hardening R40 SOLL-2) """
+        if len(self._host_links(link)) == 0:
+            return True
+        mine = sum(1 for x in entries if x.link_id == link.link_id)
+        return mine < max(1, int(self.limits[key]) * LINK_SHARE[0] // LINK_SHARE[1])
+
     def _dest_update(self, link, name: str, rtt: int, rev: str):
         """ TNN update_destinations() """
         d = self._dests.get(name)
         if d is None:
-            if len(self._dests) >= int(self.limits['dests_max']):
+            if len(self._dests) >= int(self.limits['dests_max']) or \
+                    not self._share_ok(link, self._dests.values(), 'dests_max'):
                 self.stats['dropped'] += 1
                 return
             d = Destination(name, link.link_id, rev)
@@ -605,7 +626,8 @@ class ConverseHost:
         if ru is None:
             if new < 0:
                 return                  # unknown user leaves: nothing to do here
-            if len(self._remote) >= int(self.limits['remote_users_max']):
+            if len(self._remote) >= int(self.limits['remote_users_max']) or \
+                    not self._share_ok(link, self._remote.values(), 'remote_users_max'):
                 self.stats['dropped'] += 1
                 return
             ru = RemoteUser(link.link_id, name, host, now)
@@ -786,15 +808,14 @@ class ConverseHost:
             return                      # TNN: unknown channel, nothing stored or forwarded
         old = set(ch.flags)
         sign = '+'
-        names = words[1:]
+        names = words[1:1 + MODE_NAMES_MAX]       # SOLL-1: ~1000 names gave ~1000 OPER lines per link
         for c in words[0].lower():
             if c in '+-':
                 sign = c
             elif c == 'o':
                 for name in names:
                     name = hp.cut_name(name.lower())
-                    self._set_chanop(name, number, sign == '+')
-                    if sign == '+':
+                    if self._set_chanop(name, number, sign == '+') and sign == '+':
                         # OPER only grants; a '-o' is not carried by the MODE line either (TNN)
                         self._lflood(hp.fmt('oper', link.host, number, name), exclude=link)
             elif c in 'sptiml':

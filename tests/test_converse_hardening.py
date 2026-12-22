@@ -76,5 +76,42 @@ class TestNetTimes(unittest.TestCase):
         self.assertTrue(User(e, 'MD5GX').ok)
 
 
+
+class TestSoll(unittest.TestCase):
+
+    def test_mode_with_many_names(self):
+        """ SOLL-1: few OPER lines, only for a change """
+        e, clk = engine()
+        out_b, _ = open_host(e, 'B', 'md3gx')
+        open_host(e, 'A', 'md2gx')
+        for i in range(20):
+            line(e, 'A', f'USER md{i}us md2gx {int(clk.t)} -1 5 ')
+        clk.t += 20
+        e.tick()
+        out_b.clear()
+        names = ' '.join(f'md{i}us' for i in range(1000))
+        line(e, 'A', f'MODE 5 +o {names}')
+        opers = re.findall(r'OPER md2gx 5 ', sent(out_b))
+        self.assertEqual(len(opers), 16)
+        out_b.clear()
+        line(e, 'A', f'MODE 5 +o md1us md2us')
+        self.assertEqual(re.findall(r'OPER ', sent(out_b)), [])
+
+    def test_one_link_cannot_fill_the_tables(self):
+        """ SOLL-2: with another link up, one link gets 3/4 of remote users and destinations """
+        e, clk = engine()
+        e.limits['remote_users_max'] = 40
+        e.limits['dests_max'] = 20
+        open_host(e, 'B', 'md3gx')
+        open_host(e, 'A', 'md2gx')
+        for i in range(60):
+            line(e, 'A', f'USER md{i}us md2gx {int(clk.t)} -1 0 ')
+            line(e, 'A', f'DEST md{i}dx 5 v1')
+        self.assertEqual(sum(1 for r in e._remote.values() if r.link_id == 'A'), 30)
+        self.assertEqual(sum(1 for d in e._dests.values() if d.link_id == 'A'), 15)
+        line(e, 'B', f'USER md9zz md3gx {int(clk.t)} -1 0 ')
+        self.assertTrue(any(r.link_id == 'B' for r in e._remote.values()))
+
+
 if __name__ == '__main__':
     unittest.main()
