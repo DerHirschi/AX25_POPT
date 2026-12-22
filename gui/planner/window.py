@@ -91,6 +91,57 @@ class _SuspendDialog(tk.Toplevel):
         return self.result
 
 
+class _OptionsDialog(tk.Toplevel):
+    """ B11 / A25 / U11: the planner options that had no setter (status bar field, skips in the history, history
+    file and its size, connect/command entries). Result: the options dict or None. """
+
+    def __init__(self, master, tr, options: dict):
+        super().__init__(master)
+        self.transient(master)
+        self.title(tr('pl_opt_title'))
+        self.resizable(False, False)
+        self.result = None
+        self._vars = {key: tk.BooleanVar(self, value=bool(options.get(key))) for key in m.OPTION_SWITCHES}
+        self._kb = tk.StringVar(self, value=str(options.get('history_file_max_kb', 256)))
+        body = ttk.Frame(self, padding=12)
+        body.pack(fill=tk.BOTH, expand=True)
+        for key in ('status_next', 'log_skips', 'history_file'):
+            ttk.Checkbutton(body, text=tr(f'pl_opt_{key}'), variable=self._vars[key]).pack(anchor=tk.W, pady=(0, 4))
+        row = ttk.Frame(body)
+        row.pack(anchor=tk.W, padx=(24, 0), pady=(0, 8))
+        ttk.Label(row, text=tr('pl_opt_history_kb')).pack(side=tk.LEFT)
+        self.kb_box = ttk.Spinbox(row, from_=m.OPTION_KB[0], to=m.OPTION_KB[1], increment=16, width=6,
+                                  textvariable=self._kb)
+        self.kb_box.pack(side=tk.LEFT, padx=(6, 0))
+        ttk.Separator(body).pack(fill=tk.X, pady=(0, 8))
+        ttk.Checkbutton(body, text='⚠ ' + tr('pl_opt_cmd_enabled'), variable=self._vars['cmd_enabled']).pack(
+            anchor=tk.W)
+        ttk.Label(body, text=tr('pl_opt_cmd_warn'), wraplength=380).pack(anchor=tk.W, padx=(24, 0), pady=(2, 0))
+        foot = ttk.Frame(body)
+        foot.pack(fill=tk.X, pady=(12, 0))
+        ttk.Button(foot, text=tr('OK'), command=self._ok).pack(side=tk.RIGHT)
+        ttk.Button(foot, text=tr('cancel'), command=self.destroy).pack(side=tk.RIGHT, padx=(0, 6))
+        self.protocol('WM_DELETE_WINDOW', self.destroy)
+        self.bind('<Escape>', lambda _e: self.destroy())
+
+    def values(self) -> dict:
+        out = {key: bool(var.get()) for key, var in self._vars.items()}
+        out['history_file_max_kb'] = self._kb.get()
+        return out
+
+    def _ok(self):
+        self.result = self.values()
+        self.destroy()
+
+    def ask(self):
+        try:
+            self.grab_set()
+        except tk.TclError:     # not viewable yet (window manager): modal without grab
+            pass
+        self.wait_window(self)
+        return self.result
+
+
 class PlannerWin(PoPTToplevel):
 
     def __init__(self, root_win):
@@ -161,6 +212,8 @@ class PlannerWin(PoPTToplevel):
         foot = ttk.Frame(self)
         foot.pack(fill=tk.X, padx=8, pady=8)
         ttk.Button(foot, text=tr('close'), command=self.destroy_win).pack(side=tk.RIGHT)
+        self.btn_options = ttk.Button(foot, text=tr('pl_btn_options'), command=self._on_options)
+        self.btn_options.pack(side=tk.LEFT)
 
         self._tags()
         self.refresh()
@@ -276,6 +329,21 @@ class PlannerWin(PoPTToplevel):
         except Exception as ex:     # noqa: BLE001 - shown, the window stays
             accepted, reason = False, f'exception: {ex!r}'
         self._note.set(m.command_note(accepted, reason, self.tr))
+        self.refresh()
+
+    def _on_options(self):
+        """ B11 / A25 / U11: local planner options; saved into planner_cfg and applied at once """
+        options = _OptionsDialog(self, self.tr, m.options_from_cfg(POPT_CFG.get_planner_cfg())).ask()
+        if options is None:
+            return
+        self.save_options(options)
+
+    def save_options(self, options: dict):
+        POPT_CFG.set_planner_cfg(m.cfg_with_options(POPT_CFG.get_planner_cfg(), options))
+        POPT_CFG.request_save()
+        tasker = getattr(self._ph, 'get_scheduled_tasker', lambda: None)() if self._ph is not None else None
+        if hasattr(tasker, 'apply_planner_cfg'):
+            tasker.apply_planner_cfg()          # planner, history file (loaded once per start) at once
         self.refresh()
 
     def _on_trigger(self):

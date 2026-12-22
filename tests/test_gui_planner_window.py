@@ -243,6 +243,33 @@ class TestPlannerWindow(unittest.TestCase):
         self.assertFalse(self.win.show_entry('beacon:9:MD9XXX>BEACON'))
         self.assertFalse(self.win.show_entry(''))
 
+    def test_w15_options_dialog_saves_and_applies(self):
+        """ B11 / A25 / U11: the options that had no setter; local, applied at once, fits in every language """
+        from gui.gui_classes import guiCL_fit
+        saved, applied = [], []
+        tasker = SimpleNamespace(get_planner=lambda: self.planner, apply_planner_cfg=lambda: applied.append(1))
+        self.win._ph = SimpleNamespace(get_scheduled_tasker=lambda: tasker)
+        with mock.patch.object(POPT_CFG, 'get_planner_cfg', lambda: {'history_max': 800}), \
+                mock.patch.object(POPT_CFG, 'set_planner_cfg', saved.append), \
+                mock.patch.object(POPT_CFG, 'request_save', lambda: True):
+            for lang in range(11):
+                with mock.patch.object(POPT_CFG, 'get_guiCFG_language', lambda lang=lang: lang):
+                    dlg = w._OptionsDialog(self.win, self.win.tr, {'history_file_max_kb': 256})
+                    self.tk_root.update_idletasks()
+                    rows = guiCL_fit.fit_report(dlg)
+                    self.assertEqual(rows, [], [guiCL_fit.fit_line(f'options {lang}', r) for r in rows])
+                    dlg.destroy()
+            dlg = w._OptionsDialog(self.win, self.win.tr, {})
+            dlg._vars['status_next'].set(True)
+            dlg._vars['cmd_enabled'].set(True)
+            dlg._kb.set('512')
+            self.win.save_options(dlg.values())
+            dlg.destroy()
+        self.assertEqual((saved[0]['status_next'], saved[0]['cmd_enabled'], saved[0]['history_file_max_kb'],
+                          saved[0]['history_max'], saved[0]['history_file']), (True, True, 512, 800, False))
+        self.assertEqual(applied, [1])
+        self.assertIsNotNone(self.win.btn_options.winfo_exists())
+
 
 def m_kinds():
     from schedule import plan_view as model

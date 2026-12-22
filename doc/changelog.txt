@@ -123,6 +123,10 @@ Neu:
   Rufzeichen und Port). Das geht nur lokal, nie über Funk, Telnet oder Web. Gilt nicht bei laufendem PoPT. Es
   gelten dieselben Prüfungen wie im Partner-Reiter; Platzhalter-, Broadcast- und Multicast-Adressen werden
   abgelehnt. Jede Änderung steht im Protokoll des Sicherheitszentrums.
+- Planer: Das Planer-Fenster hat einen Knopf „Optionen …“. Dort lassen sich einschalten: das Feld „Nächstes“ in der
+  Statusleiste, übersprungene Läufe im Verlauf, der Verlauf über einen Neustart (Datei, mit Größe) und das Ausführen
+  von Connect- und Befehlseinträgen. Das ging bisher nur per Import oder gar nicht. Ab Werk bleibt alles wie bisher;
+  die Optionen gelten sofort und lassen sich nur hier schalten, nie aus der Ferne.
 - Baken, ACHTUNG, geändertes Verhalten: Der Schalter „Bake“ im Hauptfenster schaltet jetzt auch die APRS-Baken
   (ein Schalter für alle eigenen Baken). Ist er aus, sendet auch keine APRS-Bake mehr; im Planer steht dann
   „Bakenschalter aus“. Ab Werk ist der Schalter an.
