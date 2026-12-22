@@ -1540,6 +1540,10 @@ Fixes:
   TCP-Server wartete ewig auf seine Adresse.
 - Betrieb ohne GUI: Der Zwischenspeicher für QSO-Texte hält je Verbindung höchstens 2048 Einträge. Bisher war er
   nur in Bytes begrenzt; viele kleine Einträge (ein Zeichen je Paket) brauchten so ein Vielfaches an Speicher.
+- Hauptfenster, Monitor: Der Text-Monitor bleibt immer sichtbar (mindestens 4 Zeilen, höchstens die halbe
+  Monitorhöhe). Vorher nahm beim Verkleinern des Fensters nur er ab: Mit einem neuen Profil auf einem
+  1280×720-Bildschirm war er 1 Pixel hoch und nur der Tabellen-Monitor zu sehen. Der Platz kommt jetzt vom
+  Tabellen-Monitor.
 - Hauptfenster, obere Statusleiste: VS/VR zeigt die Werte jetzt in dieser Reihenfolge (vorher standen V(R) und
   V(S) vertauscht). N2 wird über 10 Wiederholungen orange, wie vorgesehen; vorher blieb es gelb.
 - Hauptfenster, untere Statusleiste: Das Zustandsfeld („-------“) hat bei Digi-Link, Pipe oder ohne Verbindung

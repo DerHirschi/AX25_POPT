@@ -599,6 +599,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
                     self._mon_pw.sashpos(tree_sash, int(old * mon_h / old_h) if old_h > 0 else 200)
                 if getattr(self, 'dw_monitor', None) is not None:
                     self.dw_monitor.refit()     # R40: the folding pane takes its height from the text above
+                if getattr(self, '_mon_guard', None) is not None:
+                    self._mon_guard()           # user 22.12.: a saved layout does not hide the text monitor
 
     def _save_pw_pos(self):
         guiCfg = POPT_CFG.load_guiPARM_main()
@@ -682,6 +684,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         from gui.guiMain.frames import guiMain_DwMonitor
         self.dw_monitor = guiMain_DwMonitor.build(self, self._mon_pw, self.mon_txt, POPT_CFG.load_guiPARM_main(),
                                                   self._getTabStr)
+        # user 22.12.: the text monitor stays visible, the table monitor is the extra and gives way
+        from gui.guiMain.frames import mon_pane_guard
+        self._mon_guard = mon_pane_guard.install(self._mon_pw, self.mon_txt)
 
     # Text Tags
     def set_text_tags(self):
