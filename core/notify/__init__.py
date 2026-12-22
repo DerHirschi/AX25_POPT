@@ -127,4 +127,8 @@ def create_notify(popt_cfg, popt_core=None, security=None):
         engine.add_action_callback(hub.on_security_action)        # bans (once DEV-Security offers it)
     if engine is not None and hasattr(engine, 'add_own_call_callback'):
         engine.add_own_call_callback(hub.on_own_call)             # O2: own call from a foreign way
+    get_mh = getattr(popt_core, 'get_MH', None)
+    mh = get_mh() if callable(get_mh) else None
+    if mh is not None and hasattr(mh, 'add_station_alarm_listener'):
+        mh.add_station_alarm_listener(hub.on_station_alarm)       # R41 D7: successor of notify 'dx_alarm'
     return hub

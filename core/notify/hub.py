@@ -28,6 +28,7 @@ from core.notify.targets import make_target, mask_ips  # noqa: F401  (mask_ips: 
 from core.notify.texts import text as _text
 
 OWN_CALL_EVENTS = ('own_call_suspect', 'own_call_check')     # O2 (core/security), CATEGORIES
+STATION_ALARM_REASONS = ('new', 'back', 'rare', 'dx', 'unknown', 'list')   # core/station_alarm (R41), + 'more'
 
 INBOX_MAX     = 500         # events waiting for the worker
 OUTBOX_MAX    = 50          # messages waiting per target
@@ -193,6 +194,42 @@ class NotifyHub:
         detail = f"hop {hop}, path {path}"
         self.publish(category, _text(category, self._lang(), call=call, port=port, n=n), detail,
                      key=f'{category}/{call}/{path}')
+
+    def on_station_alarm(self, event: dict):
+        """ MH add_station_alarm_listener (R41 D7, doc/specs/station_alarm.txt section 5): one alarm or the
+            hourly 'more' of its flood brake. Runs in the tasker thread, maybe under the MH lock: publish() only
+            queues. Per-call limit and flood brake are applied by the alarm already. Reason and port go into the
+            text; call, distance and days only into the detail (sent only with 'details' on). """
+        if not isinstance(event, dict) or event.get('event') != 'station_alarm':
+            return
+        lang = self._lang()
+        reason = str(event.get('reason', ''))
+        if reason == 'more':
+            n = event.get('more')
+            n = n if isinstance(n, int) and not isinstance(n, bool) and n > 0 else 0
+            if n:
+                self.publish('station_alarm', _text('station_alarm_more', lang, n=n), '', key='station_alarm/more')
+            return
+        if reason not in STATION_ALARM_REASONS:
+            return
+        call = str(event.get('call', ''))[:12]
+        base = str(event.get('base', '') or call)[:12]
+        parts = [call]
+        port = event.get('port')
+        port = str(port)[:6] if isinstance(port, int) and not isinstance(port, bool) and port >= 0 else ''
+        km = event.get('km')
+        if isinstance(km, (int, float)) and not isinstance(km, bool) and km > 0:
+            parts.append(f'{km:.0f} km')
+        days = event.get('days')
+        if isinstance(days, int) and not isinstance(days, bool) and days > 0 and reason in ('back', 'rare'):
+            parts.append(f'{days} d')
+        pattern = str(event.get('pattern', '') or '')[:20]
+        if pattern:
+            parts.append(pattern)
+        why = _text('sa_' + reason, lang)
+        text = (_text('station_alarm_port', lang, reason=why, port=port) if port
+                else _text('station_alarm', lang, reason=why))
+        self.publish('station_alarm', text, ', '.join(parts), key=f'station_alarm/{base}')
 
     def status_text(self) -> str:
         """ Answer to /status (Telegram): the headless status line, own call first """
