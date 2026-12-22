@@ -23,6 +23,7 @@ PoPT on purpose: interval at least MIN_INTERVAL_MIN (review R17b), each call at 
 nothing sent for an empty list unless send_if_empty, text sent as Latin-1 (FBB sends the file's bytes).
 """
 import datetime
+import re
 import time
 
 DEFAULT_INTERVAL_MIN = 15
@@ -305,13 +306,16 @@ def has_call_list(text: str) -> bool:
     return _head_pos((text or '').upper()) != -1
 
 
+_CALL_WORD_RE = re.compile(r'^[A-Z0-9]{3,6}(-([0-9]|1[0-5]))?$')
+
+
 def _call_word(word: str) -> str:
-    """ 'MD2ABC' / 'MD2ABC-5' -> base call, '' if the word is no call """
-    base, _, ssid = word.partition('-')
-    if ssid and not (ssid.isdigit() and int(ssid) <= 15):
+    """ 'MD2ABC' / 'MD2ABC-5' -> base call, '' if the word is no call. ASCII only (SECURITY>BBS-25 S1: the
+        beacon is latin-1, '²'.isdigit() is True but int('²') raises). """
+    if not _CALL_WORD_RE.match(word or ''):
         return ''
-    if 3 <= len(base) <= 6 and base.isalnum() and any(c.isdigit() for c in base) \
-            and any(c.isalpha() for c in base):
+    base = word.split('-')[0]
+    if any(c.isdigit() for c in base) and any(c.isalpha() for c in base):
         return base
     return ''
 
@@ -374,9 +378,12 @@ class BeaconWatch:
         mean the mail is read. A call is forgotten only by a beacon with an empty list (' None') or when no
         beacon of that BBS listed it for FORGET_AFTER_S. """
     FORGET_AFTER_S = 12 * 3600
+    NOTE_GAP_S = 3600           # N1: at most one note per (bbs, call) and hour (faked empty lists in between)
+    MAX_BBS = 200               # S3: memory bound, also with mail_beacon_rx_known_only off
 
     def __init__(self):
-        self._listed = {}       # bbs -> {own call: time it was last listed}
+        self._listed = {}       # bbs -> {own call: time it was last listed}, never empty
+        self._noted = {}        # (bbs, call) -> time of the last note
 
     def on_beacon(self, bbs: str, listed_calls, own_calls, now=None):
         """ -> own calls that are new in this beacon of `bbs` (to be noted now) """
@@ -389,8 +396,23 @@ class BeaconWatch:
         if not listed:
             known = {}
         known = {c: t for c, t in known.items() if now - t < self.FORGET_AFTER_S}
-        new = sorted(mine - set(known))
+        new = sorted(c for c in mine - set(known) if now - self._noted.get((bbs, c), -self.NOTE_GAP_S)
+                     >= self.NOTE_GAP_S)
         for call in mine:
             known[call] = now
-        self._listed[bbs] = known
+        for call in new:
+            self._noted[(bbs, call)] = now
+        if known:
+            self._listed[bbs] = known
+        else:
+            self._listed.pop(bbs, None)
+        self._bound(now)
         return new
+
+    def _bound(self, now):
+        if len(self._listed) > self.MAX_BBS:        # drop the BBS listed longest ago
+            by_age = sorted(self._listed, key=lambda b: max(self._listed[b].values()))
+            for bbs in by_age[:len(self._listed) - self.MAX_BBS]:
+                del self._listed[bbs]
+        if len(self._noted) > self.MAX_BBS:
+            self._noted = {k: t for k, t in self._noted.items() if now - t < self.NOTE_GAP_S}
