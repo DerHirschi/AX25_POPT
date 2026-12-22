@@ -19,6 +19,7 @@ from cli.cli_commands.cli_cmd_comp import CliCmdComp
 from cli.cli_commands.cli_cmd_ft import CliCmdFt
 from cli.cli_commands.cli_cmd_diag import CliCmdDiag
 from cli.cli_commands.cli_cmd_sched import CliCmdSched
+from cli.cli_commands.cli_cmd_beacon import CliCmdBeacon
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.cli_main.login_pw import is_login_ok
 from cli.cli_main.login_profile import login_values
@@ -166,7 +167,7 @@ class DefaultCLI(object):
         CliCmd('RTT', 2, '_cmd_rtt', short_key='cmd_help_rtt', area='stat', deny=('MCAST',)),
     )
     CMDS_BELL = (
-        CliCmd('BELL', 2, '_cmd_bell', short_key='cmd_help_bell', area='general', log_args='none'),
+        CliCmd('BELL', 3, '_cmd_bell', short_key='cmd_help_bell', area='general', log_args='none'),
     )
     # Sysop login (handlers in BaycomLoginServer, see self._BaycomAuth_srv)
     CMDS_AUTH = (
@@ -203,6 +204,7 @@ class DefaultCLI(object):
         ('_ft_cmds',         CliCmdFt,           'CLI_CMDS'),       # FT (file transfers, sysop, DEV-FileTransfer)
         ('_diag_cmds',       CliCmdDiag,         'CLI_CMDS'),       # DEBUG DUMP AUDIT (sysop, PRIO 65 D3c/D2a, U8)
         ('_sched_cmds',      CliCmdSched,        'CLI_CMDS'),       # SCHED planner (sysop, SKIZZE_SCHEDULER 5.2)
+        ('_beacon_cmds',     CliCmdBeacon,       'CLI_CMDS'),       # BEACON like TNN (PRIO 9 E3)
     )
 
     def __init__(self, connection):

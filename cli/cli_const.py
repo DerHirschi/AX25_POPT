@@ -59,6 +59,7 @@ CLI_FUNCTION_RIGHTS = {
     # S5 CLI SCHED (DEV-Scheduler planner); texts exactly as in the rights editor (DEV-Rechte RECHTE>CLI-3)
     'sched_view':             'Zeitplaner: Aufgaben ansehen ohne SYS (sched_view)',
     'sched_admin':            'Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
+    'beacon_sysop':           'Baken setzen und ändern ohne SYS (beacon_sysop)',
 }
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
@@ -140,6 +141,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'BIRTHDAY',
                       'GEB',
                       'COMP',
+                      'BEACON',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -240,6 +242,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'COMP',
                      'STAT',
                      'CQ',
+                     'BEACON',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -445,4 +448,5 @@ CLI_RIGHTS_MIGRATION = (
     (11, 'no_login', ['COMP']),
     (12, 'no_login', ['STAT']),
     (13, 'no_login', ['CQ']),
+    (14, 'no_login', ['BEACON']),
 )
