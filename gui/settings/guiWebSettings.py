@@ -23,6 +23,10 @@ WRAP = 480                       # px: room for 10 % wider fonts at 1280x720 (us
 # wider fonts and the plain text warning shown (user 22.12., settings without scroll bars)
 FUNC_KEYS = ('reg_radio', 'reg_approve', 'aprs_map', 'converse', 'send', 'send_bulletins', 'map_tiles')
 APPLY_POLL_MS = 100              # check of the apply worker (WEB-8)
+ACC_ROWS = 9                     # accounts list: rows shown (the list scrolls, the page does not)
+ACC_STATES = ('full', 'limited', 'off')
+ACC_ERRORS = {'bad_call': 'web_acc_e_call', 'locked': 'web_acc_e_locked', 'busy': 'web_acc_e_busy',
+              'error': 'web_acc_e_db'}
 
 
 class WebSettings(SettingsTab):
@@ -39,7 +43,12 @@ class WebSettings(SettingsTab):
         self._apply_gen = 0             # newest save; an older apply result is not shown
         self._widgets = {area: {} for area in AREAS}
         self._tooltips = []
-        self._inner_tabs = {}           # area -> inner notebook (BBS web: connection, functions)
+        self._inner_tabs = {}           # area -> inner notebook (BBS web: connection, functions, accounts)
+        self._acc_tree = None           # gap audit A3/A4: BBS web accounts (web/sysop_accounts.py)
+        self._acc_info = None
+        self._acc_status = None
+        self._acc_rows = {}             # tree item -> ('account' | 'open', call)
+        self._acc_buttons = {}
 
         areas = ttk.Notebook(self)
         areas.pack(fill='both', expand=True, padx=10, pady=(4, 2))     # user 22.12.: height for wider fonts
@@ -71,6 +80,10 @@ class WebSettings(SettingsTab):
             funcs.columnconfigure(1, weight=1)
             inner.add(page, text=f' {self._get("web_grp_conn")} ')
             inner.add(funcs, text=f' {self._get("web_grp_funcs")} ')
+            if area == 'bbs':
+                accounts = ttk.Frame(inner, padding=(10, 8))
+                inner.add(accounts, text=f' {self._get("web_grp_accounts")} ')
+                self._build_accounts(accounts)
             self._inner_tabs[area] = inner
         page.columnconfigure(0, weight=3, uniform='web')
         page.columnconfigure(1, weight=2, uniform='web')
@@ -232,6 +245,232 @@ class WebSettings(SettingsTab):
         else:
             self._map_label.configure(text='')
             self._map_label.grid_remove()
+
+    # ------------------------------------------------------------------ accounts (gap audit R42 A3/A4)
+    def _build_accounts(self, frame):
+        """ BBS web accounts and open radio codes: approve, limit, switch off, remove, set up / new password.
+        Changes go at once (no Save), each through web/sysop_accounts in a worker thread (PBKDF2, user DB). """
+        frame.columnconfigure(0, weight=1)
+        frame.rowconfigure(1, weight=1)
+        self._acc_info = ttk.Label(frame, wraplength=WRAP + 360, justify='left')
+        self._acc_info.grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 6))
+        cols = ('call', 'state', 'pw')
+        tree = ttk.Treeview(frame, columns=cols, show='headings', height=ACC_ROWS, selectmode='browse')
+        for col, key, width in (('call', 'web_acc_col_call', 110), ('state', 'web_acc_col_state', 300),
+                                ('pw', 'web_acc_col_pw', 130)):
+            tree.heading(col, text=self._get(key), anchor='w')
+            tree.column(col, width=width, anchor='w', stretch=col == 'state')
+        tree.grid(row=1, column=0, sticky='nsew')
+        bar = ttk.Scrollbar(frame, orient='vertical', command=tree.yview)
+        bar.grid(row=1, column=1, sticky='ns')
+        tree.configure(yscrollcommand=bar.set)
+        tree.bind('<<TreeviewSelect>>', lambda _e: self._acc_buttons_state())
+        self._acc_tree = tree
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        for name, key, command in (
+                ('full', 'web_acc_btn_full', lambda: self._acc_set_state('full')),
+                ('limited', 'web_acc_btn_limit', lambda: self._acc_set_state('limited')),
+                ('off', 'web_acc_btn_off', lambda: self._acc_set_state('off')),
+                ('reset', 'web_acc_btn_reset', self._acc_reset),
+                ('cancel', 'web_acc_btn_cancel', self._acc_cancel_open),
+                ('new', 'web_acc_btn_new', self._acc_dialog),
+                ('refresh', 'web_acc_btn_refresh', self._acc_refresh)):
+            button = ttk.Button(buttons, text=self._get(key), command=command)
+            button.pack(side='left', padx=(0, 4))
+            self._acc_buttons[name] = button
+        self._acc_status = ttk.Label(frame, wraplength=WRAP + 360, justify='left')
+        self._acc_status.grid(row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self._acc_buttons_state()
+        self.after_idle(self._acc_refresh)
+
+    def _acc_selected(self):
+        """ -> ('account' | 'open', call) of the chosen row, or None """
+        if self._acc_tree is None:
+            return None
+        sel = self._acc_tree.selection()
+        return self._acc_rows.get(sel[0]) if sel else None
+
+    def _acc_buttons_state(self):
+        chosen = self._acc_selected()
+        kind = chosen[0] if chosen else ''
+        for name, button in self._acc_buttons.items():
+            if name in ACC_STATES or name == 'reset':
+                on = kind == 'account'
+            elif name == 'cancel':
+                on = kind == 'open'
+            else:
+                on = True
+            button.state(['!disabled'] if on else ['disabled'])
+
+    def _acc_bg(self, work, done):
+        """ work() in a worker thread (never Tk), done(result) in the Tk thread; an error is a result of None """
+        box = {}
+
+        def run():
+            try:
+                box['result'] = work()
+            except Exception:
+                box['result'] = None
+        worker = threading.Thread(target=run, name='WebAccounts', daemon=True)
+        worker.start()
+        self.after(APPLY_POLL_MS, self._acc_poll, worker, box, done)
+        return worker
+
+    def _acc_poll(self, worker, box, done):
+        try:
+            if not self.winfo_exists():
+                return
+            if worker.is_alive():
+                self.after(APPLY_POLL_MS, self._acc_poll, worker, box, done)
+                return
+        except tk.TclError:
+            return
+        done(box.get('result'))
+
+    @staticmethod
+    def _acc_module():
+        try:
+            from web import sysop_accounts
+        except ImportError:
+            return None
+        return sysop_accounts
+
+    def _acc_refresh(self):
+        mod = self._acc_module()
+        if mod is None or self._acc_tree is None:
+            return None
+        return self._acc_bg(mod.overview, self._acc_show)
+
+    def _acc_state_text(self, state: str) -> str:
+        return self._get('web_acc_' + state) if state in ACC_STATES else state
+
+    def _acc_show(self, view):
+        tree = self._acc_tree
+        try:
+            if tree is None or not tree.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        chosen = self._acc_selected()
+        tree.delete(*tree.get_children())
+        self._acc_rows = {}
+        view = view if isinstance(view, dict) else {}
+        for acc in view.get('accounts') or ():
+            state = self._acc_state_text(acc.get('state', ''))
+            if acc.get('blocked'):
+                state += ' · ' + self._get('web_acc_blocked')
+            item = tree.insert('', 'end', values=(acc.get('call', ''), state, acc.get('pw_set', '')))
+            self._acc_rows[item] = ('account', acc.get('call', ''))
+        for reg in view.get('open') or ():
+            item = tree.insert('', 'end', values=(reg.get('call', ''), self._get('web_acc_open').format(
+                reg.get('minutes', 0), reg.get('ip', '')), ''))
+            self._acc_rows[item] = ('open', reg.get('call', ''))
+        for item, row in self._acc_rows.items():
+            if row == chosen:
+                tree.selection_set(item)
+                break
+        self._acc_info.configure(text=self._get('web_acc_running' if view.get('running') else 'web_acc_stopped'))
+        if not self._acc_rows:
+            self._acc_status.configure(text=self._get('web_acc_none'))
+        self._acc_buttons_state()
+
+    def _acc_need(self, kind: str):
+        chosen = self._acc_selected()
+        if not chosen or chosen[0] != kind:
+            self._acc_status.configure(text=self._get('web_acc_select'))
+            return None
+        return chosen[1]
+
+    def _acc_done(self, call: str, result):
+        """ result: True / '' = done; False / None / error key = not changed. Then the list again. """
+        if result is True or result == '':
+            show_state(self._acc_status, 'up', self._get('web_acc_saved').format(call))
+        else:
+            if isinstance(result, str) and result.startswith('web_pw'):
+                why = self._get('web_acc_e_pw')
+            elif isinstance(result, str) and result in ACC_ERRORS:
+                why = self._get(ACC_ERRORS[result])
+            else:
+                why = self._get('web_acc_e_db')
+            show_state(self._acc_status, 'down', self._get('web_acc_failed').format(call, why))
+        self._acc_refresh()
+
+    def _acc_set_state(self, state: str):
+        mod, call = self._acc_module(), self._acc_need('account')
+        if mod is None or not call:
+            return None
+        return self._acc_bg(lambda: mod.set_state(call, state), lambda res: self._acc_done(call, res))
+
+    def _acc_reset(self, ask=True):
+        mod, call = self._acc_module(), self._acc_need('account')
+        if mod is None or not call:
+            return None
+        if ask:
+            try:
+                if not messagebox.askyesno(self._get('web_grp_accounts'), self._get('web_acc_reset_ask').format(call),
+                                           icon='warning', default='no', parent=self):
+                    return None
+            except tk.TclError:
+                return None
+        return self._acc_bg(lambda: mod.reset(call), lambda res: self._acc_done(call, res))
+
+    def _acc_cancel_open(self):
+        mod, call = self._acc_module(), self._acc_need('open')
+        if mod is None or not call:
+            return None
+        return self._acc_bg(lambda: mod.cancel_open(call), lambda res: self._acc_done(call, res))
+
+    def _acc_create(self, call: str, password: str, again: str, state: str):
+        """ -> worker or None; the two passwords must match (checked here, before any work) """
+        mod = self._acc_module()
+        call = (call or '').strip().upper()
+        if mod is None:
+            return None
+        if password != again:
+            show_state(self._acc_status, 'down', self._get('web_acc_mismatch'))
+            return None
+        return self._acc_bg(lambda: mod.create(call, password, state), lambda res: self._acc_done(call, res))
+
+    def _acc_dialog(self):
+        """ call (the chosen row as default), password twice, level; the password is never shown """
+        chosen = self._acc_selected()
+        try:
+            win = tk.Toplevel(self)
+        except tk.TclError:
+            return
+        win.title(self._get('web_acc_dlg_title'))
+        win.transient(self.winfo_toplevel())
+        win.resizable(False, False)
+        body = ttk.Frame(win, padding=12)
+        body.pack(fill='both', expand=True)
+        ttk.Label(body, text=self._get('web_acc_dlg_note'), wraplength=380, justify='left').grid(
+            row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
+        call_var = tk.StringVar(win, value=chosen[1] if chosen else '')
+        pw_var, again_var = tk.StringVar(win), tk.StringVar(win)
+        names = [(s, self._acc_state_text(s)) for s in ('full', 'limited')]
+        level = tk.StringVar(win, value=names[0][1])
+        rows = ((self._get('web_acc_col_call'), ttk.Entry(body, textvariable=call_var, width=14)),
+                (self._get('web_acc_pw'), ttk.Entry(body, textvariable=pw_var, show='•', width=30)),
+                (self._get('web_acc_pw2'), ttk.Entry(body, textvariable=again_var, show='•', width=30)),
+                (self._get('web_acc_level'), ttk.Combobox(body, textvariable=level, state='readonly', width=16,
+                                                          values=[n for _s, n in names])))
+        for i, (text, widget) in enumerate(rows, start=1):
+            ttk.Label(body, text=text + ':').grid(row=i, column=0, sticky='w', pady=2)
+            widget.grid(row=i, column=1, sticky='w', pady=2, padx=(6, 0))
+        buttons = ttk.Frame(body)
+        buttons.grid(row=len(rows) + 1, column=0, columnspan=2, sticky='e', pady=(10, 0))
+
+        def ok():
+            state = next((s for s, n in names if n == level.get()), 'full')
+            self._acc_create(call_var.get(), pw_var.get(), again_var.get(), state)
+            pw_var.set('')
+            again_var.set('')
+            win.destroy()
+        ttk.Button(buttons, text=self._get('web_acc_ok'), command=ok).pack(side='left', padx=(0, 4))
+        ttk.Button(buttons, text=self._get('web_acc_abort'), command=win.destroy).pack(side='left')
+        rows[0 if not chosen else 1][1].focus_set()
+        win.bind('<Escape>', lambda _e: win.destroy())
 
     # ------------------------------------------------------------------ running state (KOORDINATION>WEB-7)
     def _sys_unavailable(self):
