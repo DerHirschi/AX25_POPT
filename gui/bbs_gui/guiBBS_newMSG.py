@@ -374,11 +374,24 @@ class BBS_newMSG(tk.Toplevel):
         self._text.focus_set()
 
     def _btn_send_msg(self, event=None):
+        """ Cleanup hunt r42 (CLEANUP>BBS-12): a failed save or send is shown and the window stays open; the
+        draft is reused on the next click (no new draft per click); a failed CC is shown """
         if not self._save_msg():
+            messagebox.showerror(title=self._getTabStr('not_save_draft_hint1'),
+                                 message=self._getTabStr('not_save_draft_hint2'), parent=self)
             return
-        if self._send_msg():
-            self._send_msg_cc()
-            self._close()
+        sent = self._send_msg()
+        if sent is None:
+            return                      # the address check has said why already
+        if not sent:
+            messagebox.showerror(title=self._getTabStr('bbs_send_failed_title'),
+                                 message=self._getTabStr('bbs_send_failed'), parent=self)
+            return
+        if self._msg_data.get('cc_add', '') and not self._send_msg_cc():
+            messagebox.showwarning(title=self._getTabStr('bbs_send_failed_title'),
+                                   message=self._getTabStr('bbs_send_cc_failed').format(self._msg_data.get('cc_add')),
+                                   parent=self)
+        self._close()
 
     def _btn_save_msg(self, event=None):
         # self.lower()
@@ -467,6 +480,11 @@ class BBS_newMSG(tk.Toplevel):
             'message_type':  typ,
             'cc_add':        cc_add,
         })
+        # this window's own draft from an earlier click (send failed): update it
+        if getattr(self, '_draft_mid', None):
+            self._mid = self._draft_mid
+            self._msg_data['mid'] = self._draft_mid
+            return self._bbs_obj.update_msg(self._msg_data)
         # Entwurf Nachrichten
         if self._reply_msg.get('mid', ''):
             self._mid = self._reply_msg.get('mid')
@@ -477,6 +495,7 @@ class BBS_newMSG(tk.Toplevel):
         if not self._mid:
             BBS_LOG.error("PMS-newMSG: _mid")
             return False
+        self._draft_mid = self._mid         # the next click updates this draft, no new one (Cleanup hunt r42)
         return True
 
     def _send_msg_cc(self):
@@ -498,13 +517,14 @@ class BBS_newMSG(tk.Toplevel):
         if not self._mid:
             logger.error("PMS-newMSG: _mid")
             return False
-        return self._send_msg()
+        return bool(self._send_msg())
 
     def _send_msg(self):
+        """ True: queued for forward; False: not queued; None: the address check said why (warning shown) """
         if not self._mid:
             return False
         if not self._dest_call_check():
-            return False
+            return None
         home_bbs = self._home_bbs_var.get()
         if not home_bbs:
             return False
