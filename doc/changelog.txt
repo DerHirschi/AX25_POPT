@@ -16,6 +16,11 @@ Neu:
 - APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
   Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
   Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.
+- Statistik: Tage der Zeitumstellung werden richtig gezählt (im März doppelte Werte um 3 Uhr, im Oktober fehlte die
+  wiederholte Stunde); „24h“ sind auch an diesen Tagen 24 Stunden. Nach einem Neustart zeigen APRS, BBS, Logs usw.
+  wieder Stundenwerte statt ein, zwei Tagesbalken.
+- Statistik: TNC-Emulator und BBS zeigen keine leeren Verlaufsdiagramme mehr, solange diese Bereiche keine
+  Stundenzähler liefern.
 - Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
   MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
   ersten ganzen Tag nach dem Update.
