@@ -52,7 +52,7 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
   ```
   python3 -I tools/popt_dbtool.py --mysql-db popt_db_restore import ORDNER --apply
   ```
-  Danach den Datenbanknamen in der Konfiguration (Abschnitt `db_cfg`, siehe `doc/mysql_setup.txt`, Abschnitt 3) auf `popt_db_restore` stellen; das gilt nach einem Neustart. Ein Fehler
+  Danach unter Einstellungen › System › Datenbank, Reiter „Speicherort“, den Datenbanknamen auf `popt_db_restore` stellen (siehe `doc/mysql_setup.txt`, Abschnitt 3); das gilt nach einem Neustart. Ein Fehler
   macht den Import ganz rückgängig; die alte Datenbank bleibt unberührt, bis du sicher bist. Ein
   `mariadb-dump` geht weiterhin (siehe `doc/mysql_setup.txt`, Abschnitt 5).
 
@@ -65,13 +65,24 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
 1. PoPT in der gewünschten Version auf der VM installieren (eigener Benutzer, kein root).
 2. Ohne Bildschirm läuft PoPT mit `--nogui`. Die Ersteinrichtung geht auch ohne GUI:
    ```
-   python3 PoPT.py --nogui --setup --call MD1NOD --name ... --locator ... --qth ... --lang de
-   python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # SYS login: one field with PRP until N50
+   python3 PoPT.py --nogui --setup --call MD1NOD --cli NODE --name ... --locator ... --qth ... --lang de
+   python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # gilt auch für den SYS-Login
    ```
 3. Grundaufbau der neuen Instanz: **eine** Instanz mit mehreren eigenen Stationen:
-   - MD1NOD als Node (Routing),
+   - MD1NOD als Node (Routing), angelegt mit `--setup … --cli NODE`,
    - MD1BBS als Mailbox,
    - MD1NOD-10 als Converse-Station (Abschnitt 6).
+
+   Ohne GUI kommen die weiteren Stationen und Ports so dazu (PoPT gestoppt; jeder Aufruf erledigt ein
+   Werkzeug, die Änderungen gelten mit dem nächsten Start):
+   ```
+   python3 PoPT.py --add-port AXIP,0.0.0.0,10093
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 1 --dry-run   # erst ansehen
+   python3 PoPT.py --add-station MD1BBS --cli BOX --port 1
+   python3 PoPT.py --bbs-partner MD2BBS,1,192.0.2.10,10093             # Forward-Partner über AXIP
+   ```
+   Die Converse-Station (CLI-Typ CONV) legt `--add-station` nicht an (nur NODE, BOX, SYSOP): am PC
+   einrichten und per Export/Import übertragen, siehe Punkt 4.
 4. Zwei Wege, die Mailbox-Einstellungen mitzunehmen:
    - **Konfiguration exportieren/importieren** (Menü oder `--export-cfg` / `--import-cfg`). Sinnvoll sind
      die Bereiche `stations` (mit Stationstexten), `bbs` (Box-Einstellungen und Forward-Partner) und
@@ -91,6 +102,14 @@ Der Funkport hängt an Dire Wolf auf derselben VM. PoPT verbindet sich per KISS 
 **Weg A – PoPT verwaltet Dire Wolf** (Porttyp DIREWOLF): PoPT startet, überwacht und beendet Dire Wolf
 selbst. Unter „Konfiguration“ wahlweise eigene `direwolf.conf` oder „Von PoPT erzeugen“. Die erzeugte
 Datei enthält bereits `KISSPORT 0` vor dem KISS-Port von PoPT, sodass nur dieser eine Port offen ist.
+
+Ohne GUI geht Weg A mit einem KISS-TCP-Port und `--extproc` (PoPT gestoppt, direwolf muss installiert sein):
+```
+python3 PoPT.py --add-port KISSTCP,127.0.0.1,10093
+python3 PoPT.py --extproc 1 --dw-adevice plughw:1,0 --dw-ptt serial,/dev/ttyUSB0,RTS --dw-autostart
+```
+Ohne `--dw-conf` schreibt PoPT die `direwolf.conf` selbst; ohne `--dw-autostart` startet nichts Dire Wolf
+von selbst. Das Werkzeug fragt vor dem Speichern (`--yes` für Skripte).
 
 **Weg B – Dire Wolf als eigener Dienst**, PoPT-Port vom Typ KISS-TCP, Adresse `127.0.0.1`, Port `10093`.
 In der eigenen `direwolf.conf`:
@@ -241,7 +260,7 @@ Hinweise:
   aus der Datenbank. Beides muss zusammenpassen (gleiches Box-Rufzeichen MD1BBS).
 - Neue BIDs bleiben eindeutig; die Box prüft vor jeder Vergabe gegen alle bekannten BIDs.
 - Mit MySQL wird die Datenbank mit `popt_dbtool.py export` / `import` übertragen (oder mit den Mitteln
-  von MySQL); die neue Instanz zeigt dann über `db_cfg` auf diese Datenbank. Derselbe Weg zieht von SQLite
+  von MySQL); die neue Instanz zeigt dann über Einstellungen › System › Datenbank auf diese Datenbank. Derselbe Weg zieht von SQLite
   nach MySQL um und zurück (`import ORDNER --mode existing --apply`).
 
 ---

@@ -7,7 +7,9 @@ lesen). Es ist ab Werk aus und läuft nur auf dem Rechner der Station
 Zugang nur am Programm: User-DB, Basis-Rufzeichen des Sysops, Reiter
 „Remote Rechte“, Rahmen „System-Web (Sysop-Zugang)“: Rolle admin, operator
 oder viewer, dann „Passwort setzen …“ (10 bis 128 Zeichen, ohne das
-Rufzeichen, ein eigenes Passwort). Nie über Funk, Telnet oder Web.
+Rufzeichen, ein eigenes Passwort). Ohne GUI (PoPT gestoppt):
+PoPT.py --set-password <call> --for web --role admin (--clear entfernt
+Rolle und Passwort). Nie über Funk, Telnet oder Web.
 Anmeldung mit Rufzeichen und diesem Passwort. Ein neues Passwort oder eine
 neue Rolle beendet laufende Sitzungen. Ist die Fernsteuerung gesperrt,
 lehnt das System-Web jede Sysop-Anmeldung ab.
