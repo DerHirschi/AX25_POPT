@@ -1,8 +1,6 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
-- Benachrichtigungen: Neue Kategorie „Datenbank verloren“ (ab Werk an). Sie meldet, wenn SQLite oder MySQL im
-  Betrieb nicht mehr nutzbar ist; Wiederholungen je Datenbank werden wie bei „Port läuft nicht“ zusammengefasst.
 - CLI wie TNN für unbekannte Stationen (Stufe guest): TIME, STAT, TALK, CQ und BEACON gehen jetzt auch für Gäste,
   bestehende Konfigurationen bekommen sie einmalig dazu (vom Sysop entfernte Befehle bleiben entfernt). "S" ist
   STAT und öffnet nie mehr den SYS-Login; SYS geht ab SY.

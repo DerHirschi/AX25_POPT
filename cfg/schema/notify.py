@@ -41,11 +41,6 @@ CATEGORY_TEXTS = {
                    ('Ein Port ist ausgefallen oder nicht gestartet.', 'A port stopped or did not start.')),
     'port_up':    (('Port läuft wieder', 'Port running again'),
                    ('Ein ausgefallener Port läuft wieder.', 'A port that had stopped runs again.')),
-    'db_lost':    (('Datenbank verloren', 'Database lost'),
-                   ('Die Datenbank (SQLite oder MySQL) ist im Betrieb nicht mehr nutzbar, z. B. Platte voll, Datei '
-                    'gesperrt oder MySQL-Server weg. PoPT läuft weiter, speichert aber nichts mehr in der Datenbank.',
-                    'The database (SQLite or MySQL) can no longer be used while running, e.g. disk full, file locked '
-                    'or MySQL server gone. PoPT keeps running but stores nothing more in the database.')),
     'security':   (('Security', 'Security'),
                    ('Alarm oder Sperre der Security. IP-Adressen gehen nur maskiert hinaus.',
                     'Alert or ban of the security layer. IP addresses only leave the station masked.')),
