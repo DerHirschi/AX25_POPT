@@ -80,6 +80,7 @@ _DE_EN = {
     'ft_share_hint': ('In den Dateibereich freigeben: über die CLI mit FS RELEASE <call> <datei> (Sysop).',
                       'Release into the file area: in the CLI with FS RELEASE <call> <file> (sysop).'),
     'ft_upl_del_q': ('Upload {} von {} löschen?', 'Delete upload {} of {}?'),
+    'ft_upl_del_fail': ('Upload {} nicht gelöscht: {}', 'Upload {} not deleted: {}'),
     # ---------------------------------------------------------------- accept bar
     'ft_ask_title': ('Kanal {} · {} möchte eine Datei senden', 'Channel {} · {} wants to send a file'),
     'ft_ask_line': ('{} · {} Byte · {} · Gegenstelle {}', '{} · {} bytes · {} · station {}'),
@@ -198,6 +199,7 @@ _DE_EN = {
     'ft_rsn_size': ('Datei zu groß', 'file too large'),
     'ft_rsn_space': ('zu wenig Platz', 'not enough space'),
     'ft_rsn_store': ('Datei nicht speicherbar', 'cannot store the file'),
+    'ft_rsn_upl_changed': ('nicht mehr da oder verändert', 'gone or changed'),
     'ft_rsn_header': ('ungültiger Kopf', 'bad header'),
     'ft_rsn_batch': ('zu viele Dateien', 'too many files'),
     'ft_rsn_not_ready': ('nicht bereit', 'not ready'),

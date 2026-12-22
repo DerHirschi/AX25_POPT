@@ -2012,6 +2012,9 @@ Fixes:
 - Dateitransfer, AutoBIN senden: Bricht der Empfänger ab, nachdem die ganze Datei schon im Sendepuffer der
   Verbindung lag, hört PoPT jetzt auf. Bisher ging der Rest der Datei trotzdem hinaus und erschien beim Empfänger
   als Zeichensalat im QSO-Fenster.
+- Dateitransfer, Reiter „Freigaben“: Lässt sich ein Upload aus der Quarantäne nicht löschen, steht der Grund jetzt
+  unter dem Upload-Schalter („Upload … nicht gelöscht: nicht mehr da oder verändert“); bisher blieb die Zeile
+  ohne Hinweis stehen.
 - Dateitransfer: Lässt sich die Teildatei (.popt-part) nach dem Empfang nicht löschen (z. B. von einem Virenscanner
   unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
   fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …
