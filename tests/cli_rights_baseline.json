@@ -19,6 +19,7 @@
   "CHIST",
   "CHLIST",
   "CITY",
+  "COMP",
   "CONNECT",
   "CONV",
   "CONVERS",
@@ -179,7 +180,8 @@
   "BIRTHDAY",
   "GEB",
   "L",
-  "S"
+  "S",
+  "COMP"
  ],
  "CONV": [
   "L",
@@ -310,7 +312,8 @@
   "PERSONAL",
   "TEL",
   "BIRTHDAY",
-  "GEB"
+  "GEB",
+  "COMP"
  ],
  "ROUTING": [
   "NODES",
@@ -384,6 +387,7 @@
   "PERSONAL",
   "TEL",
   "BIRTHDAY",
-  "GEB"
+  "GEB",
+  "COMP"
  ]
 }

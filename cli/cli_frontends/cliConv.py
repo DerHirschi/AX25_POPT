@@ -1,6 +1,6 @@
 from cli.LocalConverse import LocalConverse
 from cfg.constant import CLI_TYP_SYSOP, CLI_TYP_CONVERSE
-from cli.cli_main.cliMain import DefaultCLI
+from cli.cli_main.cliMain import DefaultCLI, quit_connection
 from fnc.str_fnc import get_time_delta
 
 # Longest input line; a longer line without CR is passed on in parts (TNN: 2000)
@@ -196,10 +196,8 @@ class ConverseCLI(DefaultCLI):
             self.cli_state_crone()
 
     def _cron_s_quit(self):
-        """Beendet die Verbindung, wenn keine Daten mehr zu senden sind"""
-        if self._connection.is_tx_buff_empty:
-            if self._connection.l3_state_id not in [0, 1, 4]:
-                self._connection.change_l3_state(4)
+        """Ends the connection after its data (quit_connection, cliMain)"""
+        quit_connection(self._connection)
         return ''
 
 

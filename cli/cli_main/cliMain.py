@@ -15,6 +15,7 @@ from cli.cli_commands.cli_cmd_path import CliCmdPath
 from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_commands.cli_cmd_share import CliCmdShare
+from cli.cli_commands.cli_cmd_comp import CliCmdComp
 from cli.cli_commands.cli_cmd_ft import CliCmdFt
 from cli.cli_commands.cli_cmd_diag import CliCmdDiag
 from cli.cli_main.BaycomLogin import BaycomLogin
@@ -107,6 +108,19 @@ def clean_notice(text) -> str:
     return ' '.join(text.split())[:NOTICE_MAX_LEN]
 
 
+def quit_connection(conn):
+    """ QUIT: DISC after the data still queued. One way with every other disconnect (DEV-AX25, COMP):
+    request_conn_disco -> conn_disco also sends text COMP holds back (TOP waits for #HUF:1#) and the off line
+    (//COMP 0, #HUF:NO#) before the DISC; it waits for the TX buffer itself and runs only once (_await_disco).
+    The direct S4 change of before stays for a connection without request_conn_disco. """
+    request = getattr(conn, 'request_conn_disco', None)
+    if callable(request):
+        request('quit')
+        return
+    if conn.is_tx_buff_empty and conn.l3_state_id not in [0, 1, 4]:
+        conn.change_l3_state(4)
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -168,6 +182,7 @@ class DefaultCLI(object):
         ('',                 None,               'CMDS_BELL'),
         ('_infos_cmds',      CliCmdInfos,        'CLI_CMDS'),
         ('_share_cmds',      CliCmdShare,        'CLI_CMDS'),       # FS (file area, DEV-FileTransfer)
+        ('_comp_cmds',       CliCmdComp,         'CLI_CMDS'),       # COMP (online compression, DEV-FileTransfer)
         ('_user_db_cmds',    CliCmdUserDB,       'CLI_CMDS'),
         ('_cli_cfg_cmds',    CliCmdCliCFG,       'CLI_CMDS'),
         ('_help_cmds',       CliCmdHelp,         'CLI_CMDS'),
@@ -1764,8 +1779,5 @@ class DefaultCLI(object):
         return ''
 
     def _cron_s_quit(self):
-        # self._connection: AX25Conn
-        if self._connection.is_tx_buff_empty:
-            if self._connection.l3_state_id not in [0, 1, 4]:
-                self._connection.change_l3_state(4)
+        quit_connection(self._connection)
 

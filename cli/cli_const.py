@@ -124,6 +124,7 @@ CLI_DEF_CMD_SYSOP = ['QUIT',
                       'TEL',
                       'BIRTHDAY',
                       'GEB',
+                      'COMP',
                       ]
 
 CLI_DEF_CMD_NODE =['QUIT',
@@ -221,6 +222,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'TEL',
                      'BIRTHDAY',
                      'GEB',
+                     'COMP',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -301,6 +303,7 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'GEB',
                    'L',
                    'S',
+                   'COMP',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',
@@ -422,4 +425,5 @@ CLI_RIGHTS_MIGRATION = (
     (8, 'no_login', ['TIME', 'TALK']),
     (9, 'no_login', ['CITY', 'LOCATOR', 'SI', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB']),
     (10, 'no_login', ['L', 'S']),
+    (11, 'no_login', ['COMP']),
 )
