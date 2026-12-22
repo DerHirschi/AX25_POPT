@@ -1,3 +1,6 @@
+import re
+
+
 def reverse_uid(inp=''):
     inp = inp.split(':')
     addr, via = inp[:2], inp[2:]
@@ -69,31 +72,21 @@ def build_ax25uid(from_call_str,
 
     return ax25_uid
 
+# CALL[-SSID]: 2 to 6 of A-Z/0-9 (ASCII only, upper case as before), SSID 0-15 without a leading zero (Security
+# SOLL AX25-37: '-01' gave a second spelling of the same call)
+_AX25_CALL_RE = re.compile(r'([A-Z0-9]{2,6})(?:-(1[0-5]|[0-9]))?')
+
+
 def validate_ax25Call(call_str: str):
     """
+    a valid AX.25 call (calls like CQ or ID count). Never raises: two '-', a non ASCII letter or digit ('Ä', '²'),
+    a broken SSID or no str give False (CLI-143, KOORDINATION>AX25-41).
     :return: bool
     """
-    if not call_str:
+    if not isinstance(call_str, str):
         return False
-    if '-' in call_str:
-        call, ssid = call_str.split('-')
-    else:
-        call = call_str
-        ssid = '0'
-    # SSID
-    try:
-        ssid = int(ssid)
-    except ValueError:
-        return False
-    if ssid > 15 or ssid < 0:
-        return False
-    # CALL
-    if len(call) < 2 or len(call) > 6:    # Calls like CQ or ID
-        return False
-    for c in call:
-        if not any((c.isupper(), c.isdigit())):
-            return False
-    return True
+    return call_str.isascii() and _AX25_CALL_RE.fullmatch(call_str) is not None
+
 
 def is_digipeated_pre_digi(ax25_conf: dict, call: str):
     vias = ax25_conf.get('via_calls_str_c_bit', [])

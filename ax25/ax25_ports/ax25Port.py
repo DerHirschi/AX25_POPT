@@ -2418,6 +2418,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 frame.encode_ax25frame(digi=digi)
             except AX25EncodingERROR:
                 return False
+            except (UnicodeEncodeError, ValueError) as e:
+                # a call with non ASCII characters or a broken SSID (Security SOLL to validate_ax25Call): no frame,
+                # no exception into the beacon or CLI caller
+                logger.warning(f"Port {self.port_id}: UI frame to {dest_call!r} not sent, bad address: {e}")
+                return False
             self._unProto_buf.buffer_write(frame)
             sent = True
         return sent
