@@ -261,6 +261,17 @@ class TestRegistrations(unittest.TestCase):
             self.assertEqual(self.reg.start('MD1ABE', PW, True, '198.51.100.3')[0], register.REG_BUSY)
         self.assertEqual(len(self.reg._starts), before)
 
+    def test_refund_takes_back_exactly_its_own_start(self):
+        """ SECURITY>WEB-26 NIT: a busy start gives back its own entry, not the last one (another network's) """
+        mine = self.reg._global_start('198.51.100.0/24')
+        other = self.reg._global_start('203.0.113.0/24')                 # came in meanwhile
+        same = self.reg._global_start('198.51.100.0/24')                 # equal values, other start
+        self.reg._global_refund(mine)
+        self.assertEqual([list(e) for e in self.reg._starts], [other, same])
+        self.assertIs(self.reg._starts[1], same)
+        self.reg._global_refund(mine)                                    # twice: nothing more goes
+        self.assertEqual(len(self.reg._starts), 2)
+
     def test_foreign_start_never_blocks_the_owner(self):
         """ SECURITY>WEB-23 W3: a start for MD1ABC from a stranger leaves the owner's own start possible; both
         codes are open, the one typed on the radio counts and ends the other one """
