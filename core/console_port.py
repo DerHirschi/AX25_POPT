@@ -34,6 +34,9 @@ Every TCP listener (Telnet, TNC2EMU tcp) is also checked against the other TCP l
 (Telnet, TNC2 emulators, KISS TCP server, converse server, web, APRS server); a port that is busy on this computer
 right now or below 1024 (needs root) only gives a note (DEV-Telnet nits a-c).
 
+Every added port goes into the audit archive (SECURITY>PLAN-HEADLESS-13: a port opens access like --web): service
+'port', action 'port_add' with port number, type and transport/port numbers, never a path, device or address.
+
 No Tk dependency, stdlib only (Python >= 3.8).
 """
 from cfg.constant import MAX_PORTS, KISSDEVICES, CFG_data_path
@@ -63,6 +66,34 @@ AXIP_BAUD = 115200      # like the GUI: AXIP timers are calculated with 115200
 
 class PortSpecError(ValueError):
     pass
+
+
+AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
+
+
+def _audit_fnc():
+    """ DEV-Security's core.security.audit_file.audit_offline; None if missing """
+    try:
+        from core.security import audit_file
+    except ImportError:
+        return None
+    return getattr(audit_file, 'audit_offline', None)
+
+
+def _audit(port_id: int, typ: str, out, call: str = '', **detail) -> bool:
+    """ Never raises, never stops the change; False -> one note on the console. No paths, devices, addresses. """
+    fnc = _audit_fnc()
+    ok = False
+    try:
+        if fnc is not None:
+            ok = bool(fnc('port', 'port_add', call=call, by='console', port=port_id, typ=typ, **detail))
+    except Exception as ex:     # noqa: the audit never stops the change
+        logger.warning(f"Console-Port: audit line not written ({type(ex).__name__})")
+    if not ok:
+        if fnc is None:
+            logger.error(f"Console-Port: no audit archive (core.security.audit_file missing): port_add {port_id}")
+        out(AUDIT_NOT_WRITTEN)
+    return ok
 
 
 def free_port_id(port_cfgs: dict):
@@ -341,6 +372,15 @@ def add_tnc2emu(cfg, spec: str, out=print, setup=None) -> int:
         for note in tcp_port_notes('127.0.0.1', emu.get('tcp_port')):
             out(note)
     logger.info(f"Console-Port: port {res.port_id} added (TNC2-EMU, {emu.get('transport')})")
+    detail = dict(transport=emu.get('transport'))
+    if emu.get('transport') == 'tcp':
+        detail['tcp_port'] = emu.get('tcp_port')
+    if res.intern_ids:
+        detail['intern'] = list(res.intern_ids)
+    else:
+        detail['radio'] = radio
+    mycalls = res.cfg.get('parm_tnc2emu', {}).get('mycalls', [])
+    _audit(res.port_id, TNC2EMU, out, call=mycalls[0] if mycalls else '', **detail)
     return EXIT_OK
 
 
@@ -435,6 +475,9 @@ def add_port(cfg, spec: str, out=print) -> int:
     out(f"Port {port_id} added: {typ} {param1} {param2} '{new_cfg['parm_PortName']}', "
         f"stations {', '.join(stations)}")
     logger.info(f"Console-Port: port {port_id} added ({typ})")
+    detail = {'AXIP': dict(transport='udp', udp_port=param2), 'KISSTCP': dict(transport='tcp', tcp_port=param2),
+              'KISSSER': dict(transport='serial', baud=param2), TELNET: dict(transport='tcp', tcp_port=param2)}
+    _audit(port_id, typ, out, call=stations[0] if typ == TELNET else '', **detail.get(typ, {}))
     if typ == TELNET:
         if not _is_loopback(param1):
             out("note: Telnet is not encrypted (passwords in plain text) and this port is reachable from the "

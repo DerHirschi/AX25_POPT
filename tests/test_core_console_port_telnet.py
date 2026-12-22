@@ -52,7 +52,14 @@ class Base(unittest.TestCase):
     def setUp(self):
         watch = mock.Mock()
         watch.return_value.not_written.return_value = []
-        for p in (mock.patch.object(cp, 'FileWatch', watch), mock.patch.object(cp, 'check_writable', return_value='')):
+        self.audit = []
+
+        def spy(*a, **kw):
+            self.audit.append((a, kw))
+            return True
+        for p in (mock.patch.object(cp, 'FileWatch', watch), mock.patch.object(cp, 'check_writable', return_value=''),
+                  mock.patch.object(cp, '_audit_fnc', return_value=spy),
+                  mock.patch.object(cp, 'tcp_port_notes', return_value=[])):
             p.start()
             self.addCleanup(p.stop)
         self.out = []
@@ -99,6 +106,14 @@ class TestAdd(Base):
         self.assertFalse(port['parm_telnet']['guest_login'])
         self.assertIn('--set-password CALL --for telnet', self.text())
         self.assertNotIn('reachable from the network', self.text())
+        # SECURITY-13: audit without the address
+        self.assertEqual(self.audit, [(('port', 'port_add'), dict(call='MD1NOD', by='console', port=0, typ='TELNET',
+                                                                  transport='tcp', tcp_port=DEFAULT_TCP_PORT))])
+
+    def test_audit_failure_is_only_a_note(self):
+        with mock.patch.object(cp, '_audit_fnc', return_value=lambda *a, **kw: False):
+            self.assertEqual(self.add(FakeCfg(), 'TELNET'), 0, self.out)
+        self.assertIn(cp.AUDIT_NOT_WRITTEN, self.out)
 
     def test_open_bind_gives_a_note(self):
         cfg = FakeCfg()

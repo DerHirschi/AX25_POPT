@@ -130,8 +130,14 @@ class TestAddWithFakeCore(unittest.TestCase):
     def setUp(self):
         watch = mock.Mock()
         watch.return_value.not_written.return_value = []
+        self.audit = []
+
+        def spy(*a, **kw):
+            self.audit.append((a, kw))
+            return True
         for p in (mock.patch.object(cp, 'FileWatch', watch), mock.patch.object(cp, 'check_writable', return_value=''),
-                  mock.patch.object(cp, 'tcp_port_notes', return_value=[])):
+                  mock.patch.object(cp, 'tcp_port_notes', return_value=[]),
+                  mock.patch.object(cp, '_audit_fnc', return_value=spy)):
             p.start()
             self.addCleanup(p.stop)
         self.out = []
@@ -149,11 +155,13 @@ class TestAddWithFakeCore(unittest.TestCase):
         self.assertIn("Port 1 added: TNC2 emulator 'Emu', tcp 127.0.0.1:10095, radio port 0", self.out[0])
         self.assertIn('  station MD2ABC (CLI TNC) created', self.out)
         self.assertIn('note: tcp_port: t2e_note_tcp_port', self.out)
+        self.assertEqual(self.audit, [(('port', 'port_add'), dict(call='MD2ABC', by='console', port=1, typ='TNC2-EMU',
+                                                                  transport='tcp', tcp_port=10095, radio=0))])
 
     def test_core_errors_store_nothing(self):
         setup, store = FakeSetup(errors=[('radio_port', 't2e_err_radio', ())]), Store()
         self.assertEqual(self.add(store, setup), 2)
-        self.assertEqual(([dry for dry, _kw in setup.calls], store.saved), ([True], 0))
+        self.assertEqual(([dry for dry, _kw in setup.calls], store.saved, self.audit), ([True], 0, []))
         self.assertEqual(self.out, ['Port not added: radio_port: t2e_err_radio'])
 
     def test_clash_with_other_listener(self):
