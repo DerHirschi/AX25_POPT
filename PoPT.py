@@ -108,7 +108,10 @@ def parse_args(argv=None, nogui_default=None):
                     help="Dire Wolf for this KISSTCP port (asks; local only). Without --dw-conf PoPT writes the conf")
     dw.add_argument('--dw-exe', metavar='PATH', default='', help="--extproc: direwolf program (default: from PATH)")
     dw.add_argument('--dw-conf', metavar='FILE', default='', help="--extproc: own direwolf.conf instead")
-    dw.add_argument('--dw-adevice', metavar='DEV', default='', help="--extproc: sound card, e.g. plughw:1,0")
+    dw.add_argument('--dw-adevice', metavar='DEV', default='',
+                    help="--extproc: sound card, e.g. plughw:1,0 (list: --dw-list-devices)")
+    dw.add_argument('--dw-list-devices', action='store_true',
+                    help="list the sound cards for --dw-adevice ('arecord -l'; only reads, also while PoPT runs)")
     dw.add_argument('--dw-ptt', metavar='SPEC', default='',
                     help="--extproc: none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]")
     dw.add_argument('--dw-modem', metavar='BAUD', default='',
@@ -150,7 +153,7 @@ EXIT_CODES_HELP = """exit codes:
 # console tools: only one per call (audit R42 Z14). The notification options are one tool together.
 TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_password', '--set-password'),
          ('add_port', '--add-port'), ('add_station', '--add-station'), ('set_level', '--set-level'),
-         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'), ('node', '--node'),
+         ('bbs_partner', '--bbs-partner'), ('web', '--web'), ('extproc', '--extproc'), ('dw_list_devices', '--dw-list-devices'), ('node', '--node'),
          ('node_link', '--node-link'),
          ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
@@ -232,6 +235,7 @@ def has_console_tool(args):
                 or args.web_host is not None or args.web_tls is not None
                 or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
+                or args.dw_list_devices
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -381,6 +385,11 @@ def main(argv=None, nogui=None):
         print(text, file=sys.stderr)
         logger.error(text)
         return 2
+
+    if args.dw_list_devices:
+        # K14: only reads 'arecord -l', no data folder and no instance lock (also while PoPT runs)
+        from core.console_extproc import run_list_devices
+        return run_list_devices()
 
     # ========================================
     # Checking/Init Directory's

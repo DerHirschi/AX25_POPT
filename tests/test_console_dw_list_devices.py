@@ -1,0 +1,106 @@
+"""
+K14 (Pi node audit, R43, KOORDINATION 22.12.): '--dw-list-devices' lists the sound cards for --dw-adevice from
+'arecord -l' (DEV-Direwolf's list_audio_devices). Reads only: no audit, no data folder, no instance lock.
+"""
+import os
+import tempfile
+import unittest
+
+import cli  # noqa: F401  (import order)
+import core.console_extproc as ce
+from tests.test_core_console_access import MAIN, _run
+
+ARECORD_OUT = ("**** List of CAPTURE Hardware Devices ****\n"
+               "card 1: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]\n"
+               "  Subdevices: 1/1\n"
+               "card 2: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]\n")
+
+
+class TestUnits(unittest.TestCase):
+    def setUp(self):
+        self.out = []
+
+    def run_list(self, devices, error=''):
+        return ce.run_list_devices(out=self.out.append, lister=lambda: (devices, error))
+
+    def test_devices(self):
+        rc = self.run_list([('plughw:1,0', 'USB Audio CODEC - USB Audio (CODEC)'), ('plughw:2,0', 'PnP')])
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.out[0], 'Sound cards for --dw-adevice:')
+        self.assertEqual(self.out[1], '  plughw:1,0  USB Audio CODEC - USB Audio (CODEC)')
+        self.assertIn('--extproc PORT --dw-adevice plughw:1,0', self.out[-1])
+
+    def test_none(self):
+        self.assertEqual(self.run_list([]), 0)
+        self.assertIn('lists none', self.out[0])
+
+    def test_no_arecord(self):
+        self.assertEqual(self.run_list([], 'not_found'), 2)
+        self.assertEqual(self.out, [ce.LIST_NO_ARECORD])
+
+    def test_failed(self):
+        self.assertEqual(self.run_list([], 'failed'), 2)
+        self.assertIn('failed', self.out[0])
+
+    def test_default_lister_is_direwolfs(self):
+        from core.ext_process import direwolf_conf
+        calls = []
+        orig = direwolf_conf.list_audio_devices
+        direwolf_conf.list_audio_devices = lambda: calls.append(1) or ([], '')
+        try:
+            self.assertEqual(ce.run_list_devices(out=self.out.append), 0)
+        finally:
+            direwolf_conf.list_audio_devices = orig
+        self.assertEqual(calls, [1])
+
+
+class TestEndToEnd(unittest.TestCase):
+    """ PoPT.py in an empty folder with a fake arecord in PATH """
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = self._tmp.name
+        self.bin = os.path.join(self.dir, 'bin')
+        os.mkdir(self.bin)
+
+    def run_popt(self, *argv, arecord=True):
+        if arecord:
+            exe = os.path.join(self.bin, 'arecord')
+            with open(exe, 'w') as f:
+                # only shell builtins: PATH holds nothing but this folder
+                f.write("#!/bin/sh\n[ \"$1\" = -l ] || exit 1\nprintf '%s' '" + ARECORD_OUT + "'\n")
+            os.chmod(exe, 0o755)
+        env_path = os.environ.get('PATH', '')
+        os.environ['PATH'] = self.bin           # _run copies os.environ: only the fake (or nothing) in PATH
+        try:
+            return _run(MAIN, self.dir, list(argv))
+        finally:
+            os.environ['PATH'] = env_path
+
+    @unittest.skipUnless(os.name == 'posix', 'shell script as fake arecord')
+    def test_lists_while_popt_runs(self):
+        # a running PoPT holds the instance lock of the data folder: the list still works (it only reads)
+        from core.instance_lock import InstanceLock, LOCK_FILE
+        os.makedirs(os.path.join(self.dir, 'data'))
+        lock = InstanceLock(os.path.join(self.dir, 'data', LOCK_FILE))
+        self.assertTrue(lock.acquire(wait=0.0))
+        self.addCleanup(lock.release)
+        res = self.run_popt('--dw-list-devices')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn('plughw:1,0', res.stdout)
+        self.assertIn('plughw:2,0', res.stdout)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'data', 'popt_cfg.popt')))   # nothing set up
+        res = self.run_popt('--node', 'on')                     # a writing tool is refused next to it
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+
+    def test_no_arecord(self):
+        res = self.run_popt('--dw-list-devices', arecord=False)
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertIn('alsa-utils', res.stdout)
+
+    def test_one_tool_only(self):
+        for argv in (['--dw-list-devices', '--extproc', '0'], ['--dw-list-devices', '--dw-adevice', 'plughw:1,0'],
+                     ['--dw-list-devices', '--dry-run']):
+            with self.subTest(argv=argv):
+                res = self.run_popt(*argv)
+                self.assertEqual(res.returncode, 2, res.stdout + res.stderr)

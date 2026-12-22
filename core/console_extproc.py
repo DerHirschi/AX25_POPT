@@ -4,6 +4,7 @@ Managed Dire Wolf for a port without GUI (Lücken-Audit R42 H16, KOORDINATION>PL
     python3 PoPT.py --extproc 1                                   # Dire Wolf for KISSTCP port 1, conf by PoPT
     python3 PoPT.py --extproc 1 --dw-adevice plughw:1,0 --dw-ptt serial,/dev/ttyUSB0,RTS --dw-autostart
     python3 PoPT.py --extproc 1 --dw-exe /usr/local/bin/direwolf --dw-conf /home/pi/direwolf.conf
+    python3 PoPT.py --dw-list-devices                              # sound cards for --dw-adevice (reads only)
 
 The same instance the port wizard and the port settings make (core/ext_process/direwolf_setup, DEV-Direwolf):
 name dw-port<N>, PoPT writes the direwolf.conf (MYCALL and KISSPORT from the port) unless --dw-conf names an own
@@ -14,6 +15,10 @@ The ext_process section is local only (no PRP, no import): this console tool is 
 a program on this computer, so it asks first (terminal) or needs --yes. A console tool: runs instead of PoPT and
 exits; stop PoPT first. The change takes effect with the next start. Every change goes into the audit archive
 (audit_offline 'ext_process'/'set'). No Tk, stdlib only (Python >= 3.8).
+
+--dw-list-devices (gap K14 of the Pi node audit, R43, KOORDINATION 22.12.): the sound cards for --dw-adevice from
+'arecord -l' through DEV-Direwolf's direwolf_conf.list_audio_devices (no shell, timeout). It only reads: no audit,
+and it also runs next to a running PoPT (PoPT.py calls it before the instance lock).
 """
 import copy
 import ipaddress
@@ -98,6 +103,31 @@ def _gen_options(modem='', ptt_invert=False, dcd='') -> dict:
     if dcd != '' and dcd is not None:
         gen['dcd_gpio'] = parse_dcd(dcd)
     return gen
+
+
+LIST_NO_ARECORD = "arecord not found: install the package alsa-utils (PoPT installs nothing)"
+
+
+def run_list_devices(out=print, lister=None) -> int:
+    """ --dw-list-devices: 0 = listed (also none), 2 = arecord missing or failed """
+    if lister is None:
+        from core.ext_process.direwolf_conf import list_audio_devices as lister
+    devices, error = lister()
+    if error == 'not_found':
+        out(LIST_NO_ARECORD)
+        return EXIT_ERROR
+    if error:
+        out("Sound cards not listed: 'arecord -l' failed or took too long")
+        return EXIT_ERROR
+    if not devices:
+        out("No sound card for recording found ('arecord -l' lists none)")
+        return EXIT_OK
+    out('Sound cards for --dw-adevice:')
+    width = max(len(value) for value, _label in devices)
+    for value, label in devices:
+        out(f'  {value:<{width}}  {label}')
+    out(f'Example: python3 PoPT.py --extproc PORT --dw-adevice {devices[0][0]}')
+    return EXIT_OK
 
 
 def _is_local(host) -> bool:
