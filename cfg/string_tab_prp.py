@@ -2490,6 +2490,25 @@ STR_TABLE_PRP.update({
         'або не видалено (потім введіть усі ключі знову).',
         'PRP-UI: archivo de claves {} no legible. Los datagramas UI firmados están apagados hasta que el '
         'archivo se repare o se elimine (luego introduce de nuevo todas las claves).'),
+    # gap audit A8-A11: PRP over UI not usable before R43 (no service, objects off)
+    'prp_ui_r43': (
+        'Kommt mit R43: Noch nutzt kein Dienst PRP über UI, Objekte sind aus. Die Werte sind nur gespeichert.',
+        'Comes with R43: no service uses PRP over UI yet, objects are off. The values are only stored.',
+        'Komt met R43: nog geen dienst gebruikt PRP via UI, objecten staan uit. De waarden zijn alleen opgeslagen.',
+        'Arrive avec R43 : aucun service n\'utilise encore PRP via UI, les objets sont coupés. Les valeurs sont '
+        'seulement enregistrées.',
+        'Přijde s R43: PRP přes UI zatím nepoužívá žádná služba, objekty jsou vypnuté. Hodnoty jsou jen uložené.',
+        'Pojawi się w R43: żadna usługa nie używa jeszcze PRP przez UI, obiekty są wyłączone. Wartości są tylko '
+        'zapisane.',
+        'Chega com R43: nenhum serviço usa ainda PRP por UI, os objetos estão desligados. Os valores só estão '
+        'guardados.',
+        'Arriva con R43: nessun servizio usa ancora PRP via UI, gli oggetti sono spenti. I valori sono solo salvati.',
+        'Появится в R43: ни одна служба пока не использует PRP через UI, объекты выключены. Значения только '
+        'сохранены.',
+        'З\'явиться в R43: жодна служба ще не використовує PRP через UI, об\'єкти вимкнені. Значення лише '
+        'збережені.',
+        'Llega con R43: ningún servicio usa aún PRP por UI, los objetos están apagados. Los valores solo están '
+        'guardados.'),
     'prp_ui_saved': ('Schlüssel für {} gespeichert. An der Gegenstation denselben Schlüssel eintragen.',
                      'Key for {} saved. Enter the same key at the other station.',
                      'Sleutel voor {} opgeslagen. Voer dezelfde sleutel in op het andere station.',

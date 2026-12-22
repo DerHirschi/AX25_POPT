@@ -1,0 +1,76 @@
+"""
+Gap audit A8-A11 (KOORDINATION>PRP-39/-40): PRP over UI has no service yet (OPT 40) and objects (OPT 41/42)
+stay off until R43. The settings section must not offer switches that then drop every frame quietly: until R43
+every input is greyed out and the hint row says 'comes with R43'. Stored values are kept as they are.
+Needs DISPLAY (xvfb-run).
+"""
+import os
+import shutil
+import tempfile
+import tkinter as tk
+import unittest
+from tkinter import ttk
+from unittest import mock
+
+import cli  # noqa: F401  (import order, circular imports in PoPT)
+from cfg.string_tab import STR_TABLE
+from gui.settings import prp_ui_section
+from prp.prp_ui.ui_sig import UISigStore
+
+
+class TextTest(unittest.TestCase):
+    def test_all_languages(self):
+        texts = STR_TABLE['prp_ui_r43']
+        self.assertEqual(len(texts), 11)
+        self.assertTrue(all(texts))
+        self.assertTrue(all('R43' in t for t in texts))
+
+
+class SectionTest(unittest.TestCase):
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        self.addCleanup(self.root.destroy)
+        self.dir = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.dir)
+
+    def _section(self):
+        store = UISigStore(os.path.join(self.dir, 'keys.json'))
+        return prp_ui_section.PRPUISection(self.root, lambda k: STR_TABLE[k][0], own_calls=['MD1ABC'], store=store)
+
+    @staticmethod
+    def _inputs(widget):
+        out = []
+        for w in widget.winfo_children():
+            if isinstance(w, (ttk.Checkbutton, ttk.Entry, ttk.Button)):
+                out.append(w)
+            out.extend(SectionTest._inputs(w))
+        return out
+
+    def test_greyed_out_with_hint(self):
+        sec = self._section()
+        inputs = self._inputs(sec)
+        self.assertGreaterEqual(len(inputs), 8)         # switch, mode, own, peer, key, 3 buttons
+        self.assertTrue(all(w.instate(['disabled']) for w in inputs))
+        self.assertEqual(sec.hint.cget('text'), STR_TABLE['prp_ui_r43'][0])
+
+    def test_stored_values_kept(self):
+        sec = self._section()
+        sec.load({'ui_enabled': True, 'ui_mode': 'passive'})
+        cfg = {'ui_enabled': True, 'ui_mode': 'passive'}
+        sec.save_into(cfg)
+        self.assertEqual(cfg, {'ui_enabled': True, 'ui_mode': 'passive'})
+
+    def test_counter_check_available(self):
+        """ R43 switch: with AVAILABLE the inputs work and the normal hint is back """
+        with mock.patch.object(prp_ui_section, 'AVAILABLE', True):
+            sec = self._section()
+        self.assertFalse(any(w.instate(['disabled']) for w in self._inputs(sec) if not isinstance(w, ttk.Combobox)))
+        self.assertEqual(sec.hint.cget('text'), STR_TABLE['prp_ui_hint'][0])
+
+
+if __name__ == '__main__':
+    unittest.main()
