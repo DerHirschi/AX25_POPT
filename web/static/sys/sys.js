@@ -18,6 +18,8 @@
   const cache = {};
 
   function status(text) { $('status').textContent = text || ''; }
+  // browser hunt: a request the network lost - say so instead of an unhandled rejection ('Anmeldung …' stayed)
+  function offline() { status('Server nicht erreichbar.'); }
 
   // poll: the timer of the page - no activity for the idle timeout of the sysop session (hunt R42 W-H4)
   function api(method, path, body, poll) {
@@ -331,7 +333,7 @@
     shellOn(false);
     $('who').textContent = ''; $('role').textContent = '';
     status(text || '');
-    api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
+    api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; }).catch(function () { /* next login asks again */ });
   }
   function showApp(user, role) {
     shellOn(true);
@@ -343,10 +345,10 @@
     api('GET', '/api/session').then(function (r) {
       csrf = r.data.csrf || '';
       if (!r.data.user) { showLogin(); return; }
-      api('GET', '/api/me').then(function (m) {
+      return api('GET', '/api/me').then(function (m) {
         if (m.status === 200) { showApp(m.data.user, m.data.role); } else { showLogin(); }
       });
-    }).catch(function () { status('Server nicht erreichbar.'); });
+    }).catch(offline);
   }
 
   $('login').addEventListener('submit', function (ev) {
@@ -362,12 +364,12 @@
         status('Gerade viele Anmeldungen – bitte gleich noch einmal.');
       } else {
         status('Anmeldung fehlgeschlagen.');
-        api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
+        return api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
       }
-    });
+    }).catch(offline);
   });
   $('logout').addEventListener('click', function () {
-    api('POST', '/api/logout').then(function () { csrf = ''; showLogin(); });
+    api('POST', '/api/logout').then(function () { csrf = ''; showLogin(); }).catch(offline);
   });
   $('menu').addEventListener('click', function () { menu(!document.body.classList.contains('menu-open')); });
   document.querySelectorAll('[data-v]').forEach(function (b) {

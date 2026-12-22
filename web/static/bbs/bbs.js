@@ -22,6 +22,9 @@
     credit: 'Icons: APRS symbol set by OH7LZB and contributors, github.com/hessu/aprs-symbols (licenses per symbol)' };
 
   function status(text) { $('status').textContent = text || ''; }
+  // browser hunt: a request the network lost (server stopped, Wi-Fi gone) - say so instead of an unhandled
+  // rejection; 'Einen Moment …' never stays for good
+  function offline() { status('Server nicht erreichbar.'); }
 
   // poll: a background request of the page (count, converse, map) - no activity for the idle timeout (W-H4)
   function send(method, path, body, poll) {
@@ -146,7 +149,7 @@
       $('tab-C').hidden = !(m.status === 200 && m.data.converse === true);
       $('tab-M').hidden = !(m.status === 200 && m.data.aprs_map === true && window.PoptMap);
       restoreDraft();
-    });
+    }).catch(offline);
     if (!pollTimer) { pollTimer = setInterval(function () { refreshCount(true); }, 60000); }   // no push before C2
   }
 
@@ -154,7 +157,7 @@
     api('GET', '/api/session').then(function (r) {
       csrf = r.data.csrf || '';
       if (r.data.user) {
-        api('GET', '/api/me').then(function (m) {
+        return api('GET', '/api/me').then(function (m) {
           if (m.status === 200) { showApp(m.data.user, m.data.state); } else { showLogin(); }
         });
       } else {
@@ -176,13 +179,13 @@
         status('Gerade viele Anmeldungen – bitte gleich noch einmal.');
       } else {
         status('Anmeldung fehlgeschlagen.');
-        api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
+        return api('GET', '/api/session').then(function (s) { csrf = s.data.csrf || csrf; });
       }
     }).catch(function () { status('Server nicht erreichbar.'); });
   });
 
   $('logout').addEventListener('click', function () {
-    api('POST', '/api/logout').then(function () { csrf = ''; showLogin(true); start(); });
+    api('POST', '/api/logout').then(function () { csrf = ''; showLogin(true); start(); }).catch(offline);
   });
 
   // ------------------------------------------------------------------ account (W2)
@@ -238,7 +241,7 @@
       } else {
         status('Das hat nicht geklappt.');
       }
-    });
+    }).catch(offline);
   });
 
   $('pwbtn').addEventListener('click', function () { mark('pw'); view('pwform'); menu(false); status(''); $('pw-old').focus(); });
@@ -262,7 +265,7 @@
       } else {
         status('Das hat nicht geklappt.');
       }
-    });
+    }).catch(offline);
   });
 
   // ------------------------------------------------------------------ folders
@@ -272,7 +275,7 @@
       if (r.status !== 200) { return; }        // 429/503: keep the last count
       $('newcount').textContent = r.data.new ? String(r.data.new) : '';
       $('newcount').classList.toggle('new', !!r.data.new);
-    });
+    }).catch(function () { /* background poll: keep the last count, the next one tries again */ });
   }
 
   function mark(key) {      // highlight the current folder
@@ -314,7 +317,7 @@
         list.appendChild(b);
       });
       if (box === 'B') { mark('B:' + rubric); }
-    });
+    }).catch(function () { /* the list stays; the next login loads it */ });
   }
 
   // ------------------------------------------------------------------ list (pages of 50, newest first)
@@ -472,7 +475,7 @@
       if (r.status === 401) { showLogin(); return; }
       if (r.status !== 200) { status('Nachricht nicht verfügbar.'); return; }
       showMail(r.data);
-    });
+    }).catch(function () { if (gen === readGen) { offline(); } });
   }
 
   function showMail(m) {
@@ -549,7 +552,7 @@
       const rows = $('list').tBodies[0].rows;
       shown.forEach(function (m, i) { if (m === item && rows[i]) { rows[i].classList.remove('new'); } });
       refreshCount();
-    });
+    }).catch(function () { /* stays unread, marked on the next read */ });
   }
 
   function deleteCurrent() {
@@ -562,7 +565,7 @@
         refreshCount();
       } else if (r.status === 401) { showLogin(); }
       else { status(mailError(r.data.key, r.data.args) || 'Löschen hat nicht geklappt.'); }
-    });
+    }).catch(offline);
   }
 
   // ------------------------------------------------------------------ stage 3: write, answer
@@ -664,7 +667,7 @@
           el2.textContent = r.status === 429 ? '' : mailError(r.data.key, r.data.args);
           el2.className = 'wide route';
         }
-      });
+      }).catch(function () { $('c-route').textContent = ''; });
     }, 400);
   }
 
@@ -850,11 +853,12 @@
       } else {
         convLine(CONV_TEXT[r.data.key] || 'Betreten hat nicht geklappt.', 'sys');
       }
-    });
+    }).catch(offline);
   });
 
   $('conv-leave').addEventListener('click', function () {
-    api('POST', '/api/conv/leave').then(function () { convStop('Converse verlassen.'); });
+    // left here in any case: without the network the server ends the converse session itself (idle)
+    api('POST', '/api/conv/leave').catch(function () { return null; }).then(function () { convStop('Converse verlassen.'); });
   });
 
   $('conv-form').addEventListener('submit', function (ev) {
@@ -866,7 +870,7 @@
       else if (r.status === 429) { status('Zu schnell – bitte kurz warten.'); }
       else if (r.status === 400) { status('Höchstens 3 Zeilen auf einmal.'); }
       else { convStop('Verbindung verloren – neu verbinden.'); }
-    });
+    }).catch(offline);
   });
 
   showIcons();

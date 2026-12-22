@@ -1,10 +1,38 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """Webmail stage 1 (user order 21.12., sketch DEV-Web/berichte/SKIZZE_WEBMAIL.md): the page and its script fit
 together. No browser here - the layout was checked in the browser; these guard what breaks silently."""
+import os
 import re
 import unittest
 
 from web.static_files import load_area
+
+
+def _request_statements(js: str) -> list:
+    """ every statement that starts with api(/send( (not 'return ...'): (line, text up to its ';' at depth 0) """
+    out = []
+    for m in re.finditer(r"(?m)^[ \t]*(?:api|send)\('", js):
+        i = j = m.start()
+        depth, quote = 0, None
+        while j < len(js):
+            c = js[j]
+            if quote:
+                if c == '\\':
+                    j += 2
+                    continue
+                if c == quote:
+                    quote = None
+            elif c in '\'"`':
+                quote = c
+            elif c in '([{':
+                depth += 1
+            elif c in ')]}':
+                depth -= 1
+            elif c == ';' and depth == 0:
+                break
+            j += 1
+        out.append((js.count('\n', 0, i) + 1, js[i:j]))
+    return out
 
 
 class TestWebmailPage(unittest.TestCase):
@@ -85,6 +113,20 @@ class TestWebmailPage(unittest.TestCase):
         date column out - the list pane has one column that may shrink. """
         rule = re.search(r'\.list-pane\s*\{([^}]*)\}', self.css).group(1)
         self.assertIn('grid-template-columns: minmax(0, 1fr)', rule)
+
+    def test_every_request_handles_lost_network(self):
+        """ Browser hunt: with the server gone (stopped, Wi-Fi lost) requests without .catch gave unhandled
+        rejections, and 'Einen Moment …' / 'Anmeldung …' stayed for good. Every request statement of the three
+        pages ends in .catch, or returns its promise into a chain that has one. """
+        sys_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys',
+                                'sys.js')
+        with open(sys_path, encoding='utf-8') as f:
+            sys_js = f.read()
+        for name, js in (('bbs.js', self.js), ('map.js', self.map_js), ('sys.js', sys_js)):
+            found = _request_statements(js)
+            self.assertGreater(len(found), 1, name)
+            for line, text in found:
+                self.assertRegex(text, r'\)\.catch\((offline|function)', '%s:%d' % (name, line))
 
     def test_texts_only_as_text(self):
         """ Everything from the BBS came over radio: never innerHTML / insertAdjacentHTML / document.write. """
