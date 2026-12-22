@@ -10,7 +10,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from prp.prp_remote import PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 
 
-STATE_WRAP = 240        # px: beside the lights (~180 px) in the ~425 px side frame
+STATE_WRAP = 210        # px: beside the lights (~170-190 px) in the ~425 px side frame, room for wider fonts
 BTN_STYLE = 'PRPSide.TButton'
 
 
@@ -138,6 +138,7 @@ class PRP_ControlFrame(ttk.Frame):
         # state in words: the lights alone are only colour
         self._state_lbl = ttk.Label(self._top, text='', wraplength=STATE_WRAP, justify='left')
         self._state_lbl.pack(side='left', anchor='w', fill='x', expand=True)
+        self._state_tip = Tooltip(self._state_lbl, '')
 
         # compact buttons: the classic theme pads every button ~25 px per side (4 buttons: 525 px in French)
         ttk.Style(self).configure(BTN_STYLE, padding=(3, 1))
@@ -167,9 +168,11 @@ class PRP_ControlFrame(ttk.Frame):
                                     state='disabled')
         self._update_btn = ttk.Button(mon_f, text=tr('prpa_ctl_send_settings'),
                                       command=self._cmd_update_rem_states, state='disabled')
-        for col, btn in enumerate((self._start_btn, self._stop_btn, self._update_btn)):
+        # start and stop are never active together: one slot as login/logout (R43, GUI-2>PRP-6: RU/UA at +10 %)
+        for col, btn in ((0, self._start_btn), (0, self._stop_btn), (1, self._update_btn)):
             btn.configure(width=0, style=BTN_STYLE)
             btn.grid(row=0, column=col, padx=1, pady=1, sticky='ew')
+        self._stop_btn.grid_remove()
 
         self._admin_btn = ttk.Button(adm_f, text=tr('prpa_ctl_admin'), command=self._cmd_open_admin,
                                      state='disabled')
@@ -186,6 +189,9 @@ class PRP_ControlFrame(ttk.Frame):
             text = text + ', ' + ', '.join(self._getTabStr(k) for k in extra)
         if self._state_lbl.cget('text') != text:
             self._state_lbl.configure(text=text)
+            # the short 'no PRP' line has its full sentence (what to do) as tooltip; the others say it all
+            self._state_tip.set_text(self._getTabStr('prpa_ctl_st_none') if key == 'prpa_ctl_st_none_short'
+                                     else text)
 
     def _get_prp(self):
         conn = self._get_conn()
@@ -298,7 +304,7 @@ class PRP_ControlFrame(ttk.Frame):
     def refresh(self, sync_vars=False):
         prp = self._get_prp()
         if prp is None:
-            self._set_state_text('prpa_ctl_st_none')
+            self._set_state_text('prpa_ctl_st_none_short')    # full sentence: tooltip of the state text
             self._change_btn_states('rsp_stop')
             self._status_frame.set_icon_alarm_state('pending', False)
             self._status_frame.set_icon_alarm_state('handshake', False)
@@ -317,12 +323,13 @@ class PRP_ControlFrame(ttk.Frame):
         self._sync_login_slot()
 
     def _sync_login_slot(self):
-        """ show 'log out' while it is the usable one, else 'log in' (both disabled: 'log in') """
-        show, hide = ((self._logout_btn, self._login_btn) if str(self._logout_btn.cget('state')) == 'normal'
-                      else (self._login_btn, self._logout_btn))
-        if show.winfo_manager() != 'grid' or hide.winfo_manager():
-            hide.grid_remove()
-            show.grid()
+        """ one slot each for log in/log out and start/stop: the usable one is shown (both disabled: the
+        first) """
+        for first, second in ((self._login_btn, self._logout_btn), (self._start_btn, self._stop_btn)):
+            show, hide = (second, first) if str(second.cget('state')) == 'normal' else (first, second)
+            if show.winfo_manager() != 'grid' or hide.winfo_manager():
+                hide.grid_remove()
+                show.grid()
 
     def _change_btn_states_inner(self, opt=''):
         prp = self._get_prp()

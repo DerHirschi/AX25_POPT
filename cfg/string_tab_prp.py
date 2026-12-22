@@ -2298,6 +2298,14 @@ _P3A.update({
         'На этом канале нет станции PRP. Подключись к станции PoPT.',
         'На цьому каналі немає станції PRP. Підключися до станції PoPT.',
         'No hay estación PRP en este canal. Conéctate a una estación PoPT.'),
+    # R43 (GUI-2>PRP-6): the side page shows this short one, the full sentence above is its tooltip
+    'prpa_ctl_st_none_short': (
+        'Keine PRP-Station auf diesem Kanal.', 'No PRP station on this channel.',
+        'Geen PRP-station op dit kanaal.', 'Aucune station PRP sur ce canal.',
+        'Na tomto kanálu není stanice PRP.', 'Brak stacji PRP na tym kanale.',
+        'Nenhuma estação PRP neste canal.', 'Nessuna stazione PRP su questo canale.',
+        'На этом канале нет станции PRP.', 'На цьому каналі немає станції PRP.',
+        'No hay estación PRP en este canal.'),
     'prpa_ctl_st_hs_error': (
         'Handshake gescheitert. Versuche es mit „Handshake“ erneut.',
         'Handshake failed. Try again with “Handshake”.',

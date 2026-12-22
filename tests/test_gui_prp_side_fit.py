@@ -56,6 +56,21 @@ class _Base(unittest.TestCase):
 
 class TestFit(_Base):
     def test_fits_all_themes_and_languages(self):
+        self.assertEqual(self._over(), [], f'over {MAX_W}x{MAX_H}')
+
+    def test_fits_with_fonts_10_percent_wider(self):
+        """ R43 (GUI-2>PRP-6): +10 % was 1...25 px over (classic UA/RU, 'no PRP' on three lines) """
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            self.assertEqual(self._over(), [], f'over {MAX_W}x{MAX_H} at +10 %')
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+    def _over(self):
         over = []
         for theme in _themes(self.root):
             ttk.Style(self.root).theme_use(theme)
@@ -67,7 +82,7 @@ class TestFit(_Base):
                     if w > MAX_W or h > MAX_H:
                         over.append(f'{theme} lang {lang} {name}: {w}x{h}')
                     holder.destroy()
-        self.assertEqual(over, [], f'over {MAX_W}x{MAX_H}')
+        return over
 
     def test_old_layout_would_not_fit(self):
         """ Gegenprobe: the measure catches a page with the old rows (state text, 4 button rows, check, admin) """
@@ -112,6 +127,21 @@ class TestContent(_Base):
         self.assertEqual(c._login_btn.winfo_manager(), 'grid')
         self.assertEqual(c._logout_btn.winfo_manager(), '')
 
+    def test_monitor_slot_shows_the_usable_one(self):
+        prp = FakePRP(mon=False)
+        _h, c = self.build(prp)
+        self.assertEqual((c._start_btn.winfo_manager(), c._stop_btn.winfo_manager()), ('grid', ''))
+        prp.st['gui_rem_mon'] = True
+        c.refresh()
+        self.assertEqual((c._start_btn.winfo_manager(), c._stop_btn.winfo_manager()), ('', 'grid'))
+        self.assertEqual(str(c._stop_btn.cget('state')), 'normal')
+
+    def test_no_prp_short_line_full_sentence_as_tooltip(self):
+        from fnc.str_fnc import get_strTab
+        _h, c = self.build(None)
+        self.assertEqual(c._state_lbl.cget('text'), get_strTab('prpa_ctl_st_none_short', 0))
+        self.assertEqual(c._state_tip._text, get_strTab('prpa_ctl_st_none', 0))
+
     def test_no_prp_shows_login_disabled(self):
         _h, c = self.build(None)
         self.assertEqual(c._login_btn.winfo_manager(), 'grid')
@@ -119,11 +149,11 @@ class TestContent(_Base):
 
     def test_admin_tab_string_in_all_languages(self):
         from cfg import string_tab_prp
-        found = [d['prpa_ctl_tab_admin'] for d in vars(string_tab_prp).values()
-                 if isinstance(d, dict) and 'prpa_ctl_tab_admin' in d]
-        self.assertTrue(found)
-        self.assertEqual(len(found[0]), 11)
-        self.assertTrue(all(found[0]))
+        for key in ('prpa_ctl_tab_admin', 'prpa_ctl_st_none_short'):
+            found = [d[key] for d in vars(string_tab_prp).values() if isinstance(d, dict) and key in d]
+            self.assertTrue(found, key)
+            self.assertEqual(len(found[0]), 11, key)
+            self.assertTrue(all(found[0]), key)
 
 
 if __name__ == '__main__':
