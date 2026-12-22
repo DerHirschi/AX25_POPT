@@ -151,6 +151,8 @@ def check_gen(gen: dict, kiss_port, platform: str = None) -> List[str]:
             errors.append("gen.ptt_device: /dev/hidrawN or empty (automatic)")
     if not -1 <= g['dcd_gpio'] <= 999:
         errors.append("gen.dcd_gpio: -1 (off) or GPIO number 0-999")
+    elif g['dcd_gpio'] >= 0 and 'gpio' not in ptt_types(platform):
+        errors.append("gen.dcd_gpio: GPIO only on Linux, -1 (off) elsewhere")
     if g['ptt_type'] == 'gpio' and g['dcd_gpio'] == g['ptt_gpio']:
         errors.append("gen.dcd_gpio: same GPIO as PTT")
     for key in TIMING_KEYS:

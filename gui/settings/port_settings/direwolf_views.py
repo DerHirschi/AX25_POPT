@@ -220,7 +220,7 @@ class DirewolfView:
         # timing
         timing = ttk.Frame(frame)
         timing.grid(row=5, column=0, columnspan=3, sticky='w', pady=2)
-        for i, key in enumerate(TIMING_ROWS):
+        for i, key in enumerate(dm.timing_rows(TIMING_ROWS, self._form)):
             r, c = divmod(i, 2)
             ttk.Label(timing, text=self._get(f'dw_g_{key}') + ':').grid(row=r, column=c * 2, sticky='w', pady=1)
             ttk.Entry(timing, textvariable=self._gvar(frame, key), width=5

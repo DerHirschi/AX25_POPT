@@ -401,3 +401,10 @@ def buttons_enabled(snapshot) -> dict:
     return dict(start=state not in (em.STATE_STARTING, em.STATE_RUNNING, em.STATE_STOPPING),
                 stop=running or state in (em.STATE_CRASHED, em.STATE_FOREIGN),
                 restart=running or state in (em.STATE_CRASHED, em.STATE_GIVEN_UP, em.STATE_EXITED))
+
+
+def timing_rows(rows, form: dict) -> list:
+    """ Rows of the timing block: DCD GPIO only where GPIO exists (Linux, Lückenprüfung L2) - or when a value is
+        stored, so the check can report it and the user can clear it """
+    stored = str(form.get('g_dcd_gpio', -1)).strip() not in ('', '-1')
+    return [k for k in rows if k != 'dcd_gpio' or 'gpio' in dwc.ptt_types() or stored]

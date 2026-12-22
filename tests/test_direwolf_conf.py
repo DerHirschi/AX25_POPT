@@ -131,6 +131,22 @@ class TestCheck(unittest.TestCase):
             self.assertTrue(any('GPIO only on Linux' in e for e in errs), (platform, errs))
         self.assertEqual(dwc.check_gen(_gen(ptt_type='gpio', ptt_gpio=17), 10093, platform='linux'), [])
 
+    def test_dcd_gpio_linux_only(self):
+        """ Lückenprüfung L2: DCD GPIO like PTT GPIO only on Linux; -1 (off) everywhere """
+        self.assertEqual(dwc.check_gen(_gen(dcd_gpio=22), 10093, platform='linux'), [])
+        for platform in ('win32', 'darwin'):
+            errs = dwc.check_gen(_gen(dcd_gpio=22), 10093, platform=platform)
+            self.assertTrue(any('gen.dcd_gpio' in e and 'Linux' in e for e in errs), (platform, errs))
+            self.assertEqual(dwc.check_gen(_gen(dcd_gpio=-1), 10093, platform=platform), [])
+        from unittest import mock
+        from gui.settings.port_settings import direwolf_model as dm
+        rows = ('dwait', 'dcd_gpio')
+        with mock.patch.object(dwc.sys, 'platform', 'win32'), mock.patch.dict('sys.modules', {'fcntl': None}):
+            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}), ['dwait'])
+            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '22'}), list(rows))     # stored: shown, reported
+        with mock.patch.object(dwc.sys, 'platform', 'linux'):
+            self.assertEqual(dm.timing_rows(rows, {'g_dcd_gpio': '-1'}), list(rows))
+
     def test_windows_simulated(self):
         """ sys.platform patched (and no fcntl) at call time, as in the Windows exe """
         from unittest import mock
