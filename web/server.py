@@ -603,6 +603,9 @@ class WebListener:
         """ '' if the listener runs, else the reason it does not start (logged). """
         problem = start_problem(self.area, self.cfg, self.security.proxy_support, self.security.active,
                                 self.security.proxy_ready if self.cfg['behind_proxy'] else True)
+        if not problem and '/index.html' not in self.static:
+            # exe built without web/static (gap audit R42 P5): say it instead of 404 for every page
+            problem = 'web pages missing (web/static/%s not found - exe built without its data?)' % self.area
         if not problem and uses_tls(self.cfg):
             try:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)

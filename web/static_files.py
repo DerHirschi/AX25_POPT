@@ -9,8 +9,38 @@ import gzip
 import hashlib
 import os
 import re
+import sys
 
-STATIC_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
+
+def static_roots(module_file: str = __file__) -> list:
+    """ Where web/static may be, in this order (gap audit R42 P5, exe):
+        next to this module - from the source, and in a PyInstaller build (__file__ lies in sys._MEIPASS);
+        sys._MEIPASS/web/static - a bundle whose modules have no real __file__;
+        web/static next to the executable - a one-folder build (data next to PoPT.exe). """
+    roots = [os.path.join(os.path.dirname(os.path.abspath(module_file)), 'static')]
+    if getattr(sys, 'frozen', False):
+        meipass = getattr(sys, '_MEIPASS', None)
+        if meipass:
+            roots.append(os.path.join(meipass, 'web', 'static'))
+        roots.append(os.path.join(os.path.dirname(os.path.abspath(sys.executable)), 'web', 'static'))
+    seen = []
+    for root in roots:
+        if root not in seen:
+            seen.append(root)
+    return seen
+
+
+def find_static_root(module_file: str = __file__) -> str:
+    """ The first root that holds pages (a folder with an index.html); else the first one (the listener then
+        says the pages are missing instead of answering 404 without a word) """
+    roots = static_roots(module_file)
+    for root in roots:
+        if any(os.path.isfile(os.path.join(root, area, 'index.html')) for area in ('bbs', 'sys')):
+            return root
+    return roots[0]
+
+
+STATIC_ROOT = find_static_root()
 
 MIME = {
     '.html': 'text/html; charset=utf-8',
