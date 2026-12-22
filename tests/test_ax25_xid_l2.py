@@ -204,6 +204,8 @@ class TestOwnXid(unittest.TestCase):
             self.assertEqual(sim.chan.mon()[:4], ['XID+', 'XID+', 'SABME+', 'UA+'])
             self.assertEqual(sim.a.modulo, 128)
             self.assertEqual(sim.a.xid_peer['modulo'], 128)     # B's values, taken after the UA
+            # B answered on its S1 object, the SABME made a new one: it still has our values (B5 kept per call)
+            self.assertEqual(sim.b.xid_peer['modulo'], 128)
             self._data_goes(sim)
             self.assertEqual(sim.chan.mon('A').count('XID+'), 1)
 
@@ -302,6 +304,24 @@ class TestOwnXid(unittest.TestCase):
             sim.a.change_l3_state(2)                            # as DefaultStat._rx_FRMR does
             self.assertTrue(sim.run_until(lambda: sim.a.l3_state_id == 5 and not sim.a._own_link_reset))
             self.assertNotIn('XID+', sim.chan.mon('A')[n:])
+
+
+class TestXidSetupKept(unittest.TestCase):
+    """ B5, the answering side: values of an XID before the link wait per (port, call) for the SABME's link object """
+
+    def setUp(self):
+        eax_peers_clear()
+        self.addCleanup(eax_peers_clear)
+
+    def test_taken_once_and_only_while_fresh(self):
+        from ax25.ax25_l3.eax_config import XID_SETUP_KEEP_S, xid_setup_keep, xid_setup_take
+        xid_setup_keep(0, 'MD1AAA', (128, {'k_rx': 32}), 1000.0)
+        self.assertIsNone(xid_setup_take(1, 'MD1AAA', 1001.0))          # another port
+        self.assertIsNone(xid_setup_take(0, 'MD1AAB', 1001.0))          # another call
+        self.assertEqual(xid_setup_take(0, 'MD1AAA', 1001.0), (128, {'k_rx': 32}))
+        self.assertIsNone(xid_setup_take(0, 'MD1AAA', 1001.0))          # once
+        xid_setup_keep(0, 'MD1AAA', (128, {'k_rx': 32}), 1000.0)
+        self.assertIsNone(xid_setup_take(0, 'MD1AAA', 1000.0 + XID_SETUP_KEEP_S + 1))
 
 
 class TestXidDefault(unittest.TestCase):

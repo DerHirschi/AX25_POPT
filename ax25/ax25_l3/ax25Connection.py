@@ -23,7 +23,7 @@ from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
-                                     xid_answer_due)
+                                     xid_setup_keep, xid_setup_take, xid_answer_due)
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
@@ -834,6 +834,8 @@ class AX25Conn:
             return False
         modulo = 128 if peer.get('modulo') == 128 else 8
         self._xid_setup = (modulo, dict(peer))
+        # this S1 object ends after the answer; the link object of the SABME takes them (xid_setup_apply)
+        xid_setup_keep(getattr(self, 'port_id', None), str(self.to_call_str), self._xid_setup, time.time())
         self.send_XID(cmd=False, pf=pf, modulo=modulo)
         logger.debug(f"Conn {self.uid}: XID before the link from {self.to_call_str} answered (modulo {modulo})")
         return True
@@ -852,6 +854,8 @@ class AX25Conn:
         """ link up after an XID before it: its values count for a modulo-128 link; a modulo-8 link keeps its
             2.0 values as with an XID on the link (R22a) """
         pre = self.__dict__.pop('_xid_setup', None)
+        kept = xid_setup_take(getattr(self, 'port_id', None), str(self.to_call_str), time.time())
+        pre = pre or kept           # B5: the answering side's values came on an earlier link object
         if pre is not None and pre[0] == 128 and self.modulo == 128:
             self._xid_apply(pre[1])
 
