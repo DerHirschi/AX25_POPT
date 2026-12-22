@@ -197,7 +197,8 @@ class TestSend(Base):
     def test_needs_csrf_and_login(self):
         cookie, _csrf = self.who
         self.assertEqual(self.req('POST', '/api/mail/send', self.mail_body(), cookie)[0], 403)
-        self.assertEqual(self.req('POST', '/api/mail/send', self.mail_body())[0], 403)
+        # not logged in: 401 before the CSRF check (hunt R42 W-H1) - nothing sent either way
+        self.assertEqual(self.req('POST', '/api/mail/send', self.mail_body())[0], 401)
         self.assertEqual(self.bbs.sent, [])
 
 

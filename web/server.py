@@ -753,10 +753,18 @@ class WebListener:
         req.session = self.sessions.get(req.cookie) if req.cookie else None
         if req.method in ('POST', 'DELETE') and not self.origin_allowed(req.headers):
             return error_response(403, 'origin')
-        if route.csrf and (req.session is None or not req.session.check_csrf(req.headers.get('X-CSRF'))):
-            return error_response(403, 'csrf')
         if route.auth and (req.session is None or not req.session.user):
+            # not logged in (any more): 401 before the CSRF check - an ended session is no attack, and the page
+            # shows the login (hunt R42 W-H1). Nothing runs either way.
             return error_response(401)
+        if route.csrf and req.session is None and req.cookie:
+            # the cookie of a session that ended (idle, logout in another tab): the page fetches a new token
+            # and asks once more; not reported as http_bad (normal use, hunt R42 W-H1)
+            return json_response({'error': 403, 'key': 'session'}, 403)
+        if route.csrf and (req.session is None or not req.session.check_csrf(req.headers.get('X-CSRF'))):
+            resp = json_response({'error': 403, 'key': 'csrf'}, 403)
+            resp.reason = 'csrf'
+            return resp
         if route.auth and not self._session_still_valid(req):
             self.sessions.drop(req.cookie)
             return error_response(401)

@@ -309,6 +309,46 @@ class TestCsrfAndSession(WebEnv):
         self.assertEqual((r.status, json.loads(r.read())), (200, {'got': {'a': 1}}))
         self.assertEqual([c[2]['reason'] for c in self.sec.reports('http_bad')], ['csrf', 'csrf', 'csrf'])
 
+    def post(self, c, path, headers):
+        c.request('POST', path, body=b'{}', headers=dict({'Host': self.host(), 'Content-Type': 'application/json'},
+                                                         **headers))
+        r = c.getresponse()
+        return r.status, json.loads(r.read() or b'{}')
+
+    def test_ended_session_401_or_session_not_reported(self):
+        """ Hunt R42 W-H1: a POST with the cookie of a session that ended is no attack: an auth route says 401
+        (the page shows the login), any other 403 'session' (the page fetches a new token) - no http_bad. """
+        self.listener.app.route('POST', '/api/secret', lambda req: json_response({'ran': True}), auth=True)
+        c = self.conn()
+        cookie, csrf = self.session(c)
+        self.listener.sessions.drop(cookie.split('=', 1)[1])                  # idle, logout in another tab
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': csrf}), (401, {'error': 401}))
+        self.assertEqual(self.post(c, '/api/secret', {}), (401, {'error': 401}))
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie, 'X-CSRF': csrf}),
+                         (403, {'error': 403, 'key': 'session'}))
+        self.assertEqual(self.sec.reports('http_bad'), [])
+        # a live anonymous session on an auth route: 401 as well, the route never runs
+        cookie2, csrf2 = self.session(c)
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie2, 'X-CSRF': csrf2})[0], 401)
+        # a wrong token on a live session or no cookie at all: still 403 'csrf', reported
+        self.assertEqual(self.post(c, '/api/echo', {'Cookie': cookie2, 'X-CSRF': 'nope'}),
+                         (403, {'error': 403, 'key': 'csrf'}))
+        self.assertEqual(self.post(c, '/api/echo', {})[0], 403)
+        self.assertEqual([r[2]['reason'] for r in self.sec.reports('http_bad')], ['csrf', 'csrf'])
+
+    def test_logged_in_auth_route_still_needs_csrf(self):
+        self.listener.app.route('POST', '/api/secret', lambda req: json_response({'ran': True}), auth=True)
+        c = self.conn()
+        cookie, csrf = self.session(c)
+        sess = self.listener.sessions.get(cookie.split('=', 1)[1])
+        sess.user = 'MD1ABC'
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': 'nope'}),
+                         (403, {'error': 403, 'key': 'csrf'}))
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie}), (403, {'error': 403, 'key': 'csrf'}))
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': csrf}), (200, {'ran': True}))
+        self.assertEqual(self.post(c, '/api/secret', {'Cookie': cookie, 'X-CSRF': csrf,
+                                                      'Origin': 'http://attacker.example'})[0], 403)
+
     def test_origin_and_fetch_site(self):
         c = self.conn()
         cookie, csrf = self.session(c)
