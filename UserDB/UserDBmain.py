@@ -81,7 +81,7 @@ LOCAL_ONLY_FIELDS = frozenset((
 
 # R1 / N10 F7: fields anyone may see (free list, not a block list): (key, Client attribute, max length).
 # Personal fields belong to the base call (F6); the technical ones come from the exact entry.
-PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 8), ('zip', 'ZIP', 10),
+PUBLIC_PERSONAL_FIELDS = (('name', 'Name', 20), ('qth', 'QTH', 40), ('loc', 'LOC', 10), ('zip', 'ZIP', 10),
                           ('land', 'Land', 30), ('home_bbs', 'PRmail', 64), ('http', 'HTTP', 80))
 PUBLIC_TECH_FIELDS = (('typ', 'TYP', 15), ('software', 'Software', 30))
 # Only for the sysop, never passwords, hashes or PRP secrets

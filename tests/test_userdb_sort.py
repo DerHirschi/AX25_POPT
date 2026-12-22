@@ -110,5 +110,23 @@ class CleanUserFieldTest(unittest.TestCase):
         self.assertEqual({'Name', 'QTH', 'LOC', 'ZIP', 'Land', 'PRmail', 'HTTP', 'Email'}, set(SELF_SET_MAX))
 
 
+class LocatorTenCharsTest(TmpDataDirMixin, unittest.TestCase):
+    """ S11 (userdb_sync spec 2.3): Maidenhead locators with 4/6/8/10 characters are taken """
+
+    def test_sync_check_value_takes_ten(self):
+        from UserDB import userdb_meta
+        self.assertEqual('JO40AB12CD', userdb_meta.check_value('loc', 'jo40ab12cd'))
+        self.assertEqual('JO40AB12', userdb_meta.check_value('loc', 'JO40AB12'))
+        self.assertIsNone(userdb_meta.check_value('loc', 'JO40AB12CD34'))     # too long: refused, never cut
+        self.assertIsNone(userdb_meta.check_value('loc', 'JO40AB12C'))
+
+    def test_public_info_and_self_set_keep_ten(self):
+        from UserDB.UserDBmain import UserDB, clean_user_field
+        with open('data/UserDB.json', 'w') as file:
+            json.dump({'MD1ABC': _entry('MD1ABC', LOC='JO40AB12CD')}, file)
+        self.assertEqual('JO40AB12CD', UserDB().public_info('MD1ABC')['loc'])
+        self.assertEqual('JO40AB12CD', clean_user_field('LOC', 'JO40AB12CD'))
+
+
 if __name__ == '__main__':
     unittest.main()
