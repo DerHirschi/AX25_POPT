@@ -5,7 +5,8 @@ then run headless next to a second throw-away instance it links to over AXIP (lo
     A (the Pi node, MD1NOD):  --setup --cli NODE --add-port AXIP  ->  --add-port TELNET  ->  --node on
                               ->  --node-link add MD2NOD (INP over AXIP)  ->  --set-password MD2XYZ --for telnet
     B (the neighbour, MD2NOD): --setup --cli NODE --add-port AXIP  ->  --node on  ->  --node-link add MD1NOD
-    both --nogui  ->  Telnet login on A as MD2XYZ  ->  NODES shows B, L shows the link  ->  SIGTERM, rc 0
+    both --nogui  ->  Telnet login on A as MD2XYZ  ->  NODES shows B, ROUTES the link connected, L lists it
+    ->  restart of A (SIGTERM, start; B keeps running)  ->  the same again by itself  ->  SIGTERM, rc 0
 
 Not part of the normal run (no test_ prefix; starts PoPT twice for up to a few minutes). Start:
     suite.sh tests.e2e_pi_node          pi_suite.sh pi1 tests.e2e_pi_node
@@ -181,7 +182,35 @@ class TestPiNodeEndToEnd(unittest.TestCase):
         self.assertEqual(errors, [], name)
         self.assertRegex(text, r'Logbook: PoPT_[0-9.]+ beendet')
 
-    def test_pi_node(self):
+    def login(self, procs) -> TelnetUser:
+        user = self.wait_telnet(procs)
+        self.addCleanup(user.close)
+        user.read_until(r'Call:\s*$')
+        user.send(USER)
+        user.read_until(r'Password:\s*$')
+        user.send(USER_PW)
+        user.read_until(r'(?i)MD1NOD|PIA')           # logged in: the node answers
+        return user
+
+    def node_check(self, user, phase):
+        """ NODES shows B, ROUTES shows the link to B connected ('conn.'), L lists it; -> seconds it took """
+        t0 = time.monotonic()
+        end = t0 + NODES_WAIT_S
+        while True:
+            nodes = user.command('N', r'\S')
+            routes = user.command('R', r'\S')
+            if 'MD2NOD' in nodes and re.search(r'MD2NOD.*conn\.', routes):
+                break
+            self.assertLess(time.monotonic(), end, f'{phase}: after {NODES_WAIT_S} s\n{nodes}\n{routes}')
+            time.sleep(POLL_S)
+        took = time.monotonic() - t0
+        links = user.command('L', r'MD2NOD')
+        # for the report: what the user saw (no secrets: the password is not echoed)
+        print(f'\n=== {phase}: NODES and link after {took:.0f} s ===\n{nodes.strip()}\n{routes.strip()}'
+              f'\n{links.strip()}', file=sys.stderr)
+        return took
+
+    def test_pi_node_and_restart(self):
         self.setup_node(self.a, 'MD1NOD', 'PIA', self.axip_a, 'MD2NOD', self.axip_b)
         out = self.tool(self.a, '--add-port', f'TELNET,127.0.0.1,{self.telnet}')
         self.assertIn('Port 1 added', out)
@@ -189,34 +218,26 @@ class TestPiNodeEndToEnd(unittest.TestCase):
         self.tool(self.a, '--set-password', USER, '--for', 'telnet', '--password-stdin', stdin=USER_PW + '\n')
         self.setup_node(self.b, 'MD2NOD', 'PIB', self.axip_b, 'MD1NOD', self.axip_a)
 
-        procs = [self.start(self.a, 'a'), self.start(self.b, 'b')]
-        user = self.wait_telnet(procs)
-        self.addCleanup(user.close)
+        node_a, node_b = self.start(self.a, 'a'), self.start(self.b, 'b')
+        results = {}
         try:
-            user.read_until(r'Call:\s*$')
-            user.send(USER)
-            user.read_until(r'Password:\s*$')
-            user.send(USER_PW)
-            user.read_until(r'(?i)MD1NOD|PIA')           # logged in: the node answers
-            end = time.monotonic() + NODES_WAIT_S
-            while True:
-                nodes = user.command('N', r'\S')
-                if re.search(r'PIB\s*:\s*MD2NOD|MD2NOD', nodes):
-                    break
-                self.assertLess(time.monotonic(), end, f'NODES without MD2NOD after {NODES_WAIT_S} s:\n{nodes}')
-                time.sleep(POLL_S)
-            links = user.command('L', r'MD2NOD')
-            self.assertIn('MD2NOD', links)
-            # for the report: what the user saw (no secrets: the password is not echoed)
-            print(f'\n--- NODES after {NODES_WAIT_S - (end - time.monotonic()):.0f} s ---\n{nodes.strip()}'
-                  f'\n--- L ---\n{links.strip()}', file=sys.stderr)
-        finally:
+            user = self.login([node_a, node_b])
+            self.node_check(user, 'first start')
             user.close()
-            results = [self.stop(*p) for p in procs]
-        for (rc, text), name in zip(results, ('A', 'B')):
+            # restart of the Pi node (like systemctl restart): SIGTERM, start again; B keeps running
+            results['A first run'] = self.stop(*node_a)
+            node_a = self.start(self.a, 'a2')
+            user = self.login([node_a, node_b])
+            self.node_check(user, 'after the restart of A')
+            user.close()
+        finally:
+            for name, proc in (('A second run', node_a), ('B', node_b)):
+                if name not in results and proc[0].poll() is None:
+                    results[name] = self.stop(*proc)
+        self.assertEqual(set(results), {'A first run', 'A second run', 'B'})
+        for name, (rc, text) in results.items():
             self.assertEqual(rc, 0, f'{name}: {text[-3000:]}')
             self.check_log(text, name)
-
 
 if __name__ == '__main__':
     unittest.main()
