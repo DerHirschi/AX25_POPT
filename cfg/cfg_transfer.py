@@ -558,8 +558,9 @@ IMPORT_LOCAL_PATHS = {
     'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),
     # web listeners (SECURITY>CONFIG-19 SOLL W6): the address a listener binds to, the certificate paths on this
     # computer and the proxy/host trust are this host's own; a foreign file must not move or open them
+    # (port too: firewall and port forwarding are local, SECURITY>CONFIG-20)
     'web': tuple((area, key) for area in ('bbs', 'sys')
-                 for key in ('host', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')),
+                 for key in ('host', 'port', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
