@@ -54,6 +54,25 @@ class FwdMoveCases:
                 self.db._commit_query("DELETE FROM pms_fwd_q;")
         self.assertEqual(self.db.bbs_fwd_q_move('NOPE-MD2BBS', 'MD4BBS'), '')
 
+    def test_reserved_rows(self):
+        # BBS>DB-18: '$' = loaded into the BBS queue; moved only with reserved=True, then flag 'F' again
+        old = add_row(self.db, partner='MD2BBS', flag='$')
+        self.assertEqual(self.db.bbs_fwd_q_move(old, 'MD4BBS'), '')
+        self.assertEqual(list(rows(self.db)), [old])
+        self.assertEqual(self.db.bbs_fwd_q_move(old, 'MD4BBS', reserved=True), f'{BID}-MD4BBS')
+        new = rows(self.db)
+        self.assertEqual(list(new), [f'{BID}-MD4BBS'])
+        self.assertEqual(new[f'{BID}-MD4BBS']['flag'], 'F')
+        self.db._commit_query("DELETE FROM pms_fwd_q;")
+        for flag in ('S=', 'SW', 'S+', 'S-', 'H', 'DL'):
+            with self.subTest(flag=flag):
+                old = add_row(self.db, partner='MD2BBS', flag=flag)
+                self.assertEqual(self.db.bbs_fwd_q_move(old, 'MD4BBS', reserved=True), '')
+                self.assertEqual(rows(self.db)[old]['flag'], flag)
+                self.db._commit_query("DELETE FROM pms_fwd_q;")
+        old = add_row(self.db, partner='MD2BBS', flag='F')
+        self.assertEqual(self.db.bbs_fwd_q_move(old, 'MD4BBS', reserved=True), f'{BID}-MD4BBS')
+
     def test_target_exists_or_same_partner(self):
         old = add_row(self.db, partner='MD2BBS')
         there = add_row(self.db, partner='MD4BBS', flag='S+')        # the partner has the mail already
