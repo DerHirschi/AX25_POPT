@@ -36,6 +36,8 @@ def main():
     ap.add_argument('--kiss', action='store_true')
     ap.add_argument('--max-clients', type=int, default=3)
     ap.add_argument('--close-after', type=int, default=0)
+    ap.add_argument('--say', default='')                    # print this line once, --say-delay s after the start
+    ap.add_argument('--say-delay', type=float, default=0.0)
     a, rest = ap.parse_known_args()
 
     if a.ignore_term and hasattr(signal, 'SIGTERM'):
@@ -66,7 +68,11 @@ def main():
     if a.kiss and srv is not None:
         _kiss_loop(a, srv)
     t0 = time.monotonic()
+    said = not a.say
     while True:
+        if not said and time.monotonic() - t0 >= a.say_delay:
+            print(a.say, flush=True)
+            said = True
         if a.exit_after >= 0 and time.monotonic() - t0 >= a.exit_after:
             print('fake: exiting', flush=True)
             if srv is not None:

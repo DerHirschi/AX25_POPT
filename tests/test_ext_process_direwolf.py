@@ -93,6 +93,17 @@ class _Files(unittest.TestCase):
 
 
 class TestCheckCfg(_Files):
+    def test_name_with_trailing_newline(self):
+        errors = dw.check_instance_cfg(self.cfg(name='dw1\n'))[0]
+        self.assertTrue(any(e.startswith('name:') for e in errors), errors)
+
+    def test_own_conf_kissport_dire_wolf_rejects(self):
+        for port, bad in ((49151, False), (49152, True), (50000, True)):
+            with open(self.conf, 'w') as f:
+                f.write(f'MYCALL MD1ABC\nKISSPORT 0\nKISSPORT {port}\n')
+            errors = dw.check_instance_cfg(self.cfg())[0]
+            self.assertEqual(any(f'KISSPORT {port}' in e for e in errors), bad, (port, errors))
+
     def test_ok_with_warnings(self):
         errors, warnings, info = dw.check_instance_cfg(self.cfg())
         self.assertEqual(errors, [])
@@ -191,6 +202,9 @@ class TestSpec(_Files):
         self.assertEqual(spec.cwd, os.path.dirname(self.conf))
         self.assertTrue(spec.autostart)
         self.assertEqual(spec.profile, 'direwolf')
+        self.assertEqual(spec.need_files, (self.conf,))     # no start without the conf (default sound card)
+        self.assertEqual(spec.start_fail_lines,
+                         ('Some other application is probably already using port 10093.',))
 
     def test_spec_restart_params(self):
         spec = dw.build_spec(self.cfg(restart_backoff=[3, 9], restart_max=7, restart_window=120,

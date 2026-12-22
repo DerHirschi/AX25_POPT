@@ -1982,6 +1982,19 @@ Fixes:
   mit diesem Partner hing fest.
 - BBS-Zeitfenster: Eine schon zusammengestellte Forward-Liste wird beim Schließen des PN- oder Bulletin-Fensters
   geleert. Vorher wurden diese Mails noch angeboten, und es gab Anrufe ohne etwas zu senden.
+- Dire Wolf: Fehlt die direwolf.conf beim Start oder ist sie nicht lesbar, startet PoPT Dire Wolf nicht mehr
+  (Zustand „fehlgeschlagen“, Grund im Log, kein Neustart in Schleife). Dire Wolf 1.6 lief sonst mit seinen
+  Werkswerten weiter: Standard-Soundkarte, AGW-Port 8000 und KISS-Port 8001 offen für das ganze Netz.
+- Dire Wolf: Als KISS-Port nimmt Dire Wolf nur 1024 bis 49151. Bei einem höheren Port öffnete es still seinen
+  Port 8001 für das ganze Netz, und PoPT wartete vergeblich. PoPT lehnt solche Ports jetzt ab (erzeugte und
+  eigene direwolf.conf).
+- Dire Wolf: Ist der KISS-Port beim Start schon von einem anderen Programm belegt, lief Dire Wolf ohne KISS-Port
+  weiter und PoPT wartete endlos („startet“). PoPT beendet es jetzt und versucht es wie nach einem Absturz später
+  erneut.
+- Dire Wolf: Werte mit einem Zeilenumbruch am Ende (Soundkarte, Rufzeichen, PTT-Gerät, Name) gelten als ungültig.
+  Ein PTT-Gerät mit Zeilenumbruch schrieb RTS/DTR sonst in eine eigene Zeile der direwolf.conf.
+- Windows: Dire Wolf öffnet unter PoPT kein eigenes Konsolenfenster mehr. Wer es schloss, beendete Dire Wolf an
+  PoPT vorbei.
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.
