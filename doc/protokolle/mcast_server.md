@@ -107,7 +107,10 @@ Answers of `CH`: `You are now in Channel <nr> (<name>)`; errors `Error ! Channel
 
 - Without a parameter or with a non-number the CLI answers itself: `Error ! Invalid Channel !`
   (`MCastCLI._cmd_mcast_move_channel`).
-- Order of the checks: first private, then "not exists".
+- `CH` is for members only: a station that is in no channel gets `Error ! You are not registered.` and stays a
+  non-member (no UI notice). Joining goes through the registration (section 3.1: only via the MCast port,
+  `mcast_new_user_reg`). Before 95ccc5f9 a learned non-member could join any public channel with `CH`.
+- Order of the checks: first membership, then private, then "not exists".
 - `CH` into the own channel is allowed. The UI notices "left" and "entered" still go to the channel.
 
 ### 2.4 Station identification
