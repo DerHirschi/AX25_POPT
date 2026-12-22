@@ -295,8 +295,10 @@ Deliberate deviation: the answer to a header is delayed while the operator decid
 
 ## 9. Examples
 
-See 3.1. YAPP RI refused because the share area is off (`No server` when `share_enabled` or `share_yapp_ri` is
-off; `_serve_ri` sends NR with the reason):
+See 3.1. YAPP RI refused because the share area cannot be used (`No server`: `share_enabled` and `share_yapp_ri`
+are on, but the area is not available; `_serve_ri` sends NR with the reason). With `share_enabled` or
+`share_yapp_ri` off, PoPT does not take the RI as YAPP at all (`is_yapp_RI` is false): the bytes stay QSO/CLI
+text and nothing is answered (`test_ft_yapp_ri.test_off_stays_text`):
 
 ```
 MD1ABC <- MD2XYZ   RI  05 02 <len> "maps\area.gif"
