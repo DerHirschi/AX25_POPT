@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Meshtastic-Ports: Die gelernte Knotentabelle (Rufzeichen -> Mesh-Knoten, Hops, zuletzt
+  gehört) bleibt über einen Neustart erhalten, in data/mesh/nodes_<Port-Nr>.json. Einträge älter als 7 Tage fallen
+  weg. Gespeichert wird nur bei Änderungen, höchstens alle 10 Minuten und beim Beenden. Gehört die Datei zu einem
+  anderen Gerät oder einer anderen Verbindung, lernt der Port neu. Keine Positionen, Namen oder Nachrichten; die
+  Datei geht in keinen Export. Die Einträge dienen nur der Anzeige und geben keine Rechte.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie

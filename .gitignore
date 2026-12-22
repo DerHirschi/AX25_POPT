@@ -2,6 +2,7 @@ __pycache__/
 *.pyc
 *.pyo
 data/logs/
+data/mesh/
 data/userdata/
 data/awthemes-10.4.0/
 data/mh_data.popt
