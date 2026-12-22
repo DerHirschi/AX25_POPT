@@ -37,8 +37,6 @@ KNOWN = {   # U<n>: the S1 job that removes the entry
     'core/popt_core.py': {                                                              # U3
         'add_save_all_data_task': 1, 'remote_monitor_update_gui': 1,
         'prp_response_update': 1},
-    'ax25/ax25_ports/ax25Port.py': {'set_port_block_warning': 10},                      # U4
-    'ax25/ax25_l3/ax25Connection.py': {'add_LivePath_plot': 1, 'on_channel_status_change': 1},     # U4
     'cli/cli_main/cliMain.py': {'on_channel_status_change': 1},                         # U5
     'prp/prp_handshake_handler.py': {'init_popt_remote': 1},                            # U6
     'ax25aprs/aprs_station.py': {'get_ais_mon_gui': 1, 'pack_to_mon': 2, 'igate_tree_update': 1,

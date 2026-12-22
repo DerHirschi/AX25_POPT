@@ -64,8 +64,8 @@ class TestNewConnection(_Base):
         port.port_id = 3
         port.connections = {}
         port._block_incoming_conn = 0
-        port._popt_handler = SimpleNamespace(get_gui=lambda: SimpleNamespace(
-            set_port_block_warning=lambda: self.warned.append(1)))
+        port._popt_handler = SimpleNamespace(ui_events=SimpleNamespace(
+            publish=lambda kind, **_f: self.warned.append(1) if kind == 'port_block_hit' else None))
         port.send_DM_frame = lambda ax25_frame_cfg: self.dm.append(ax25_frame_cfg)
         port._routing_alias_target = lambda frame: ''
         port._is_tnc_station = lambda call: False
@@ -220,8 +220,8 @@ class TestRoutingWays(_Base):
                                       l4_target=mock.Mock(return_value='MD4DST'), l2_uplink_to_l4=mock.Mock())
         self.port = SimpleNamespace(
             _popt_handler=SimpleNamespace(get_routing_engine=lambda: self.engine,
-                                          get_gui=lambda: SimpleNamespace(
-                                              set_port_block_warning=lambda: self.warned.append(1))),
+                                          ui_events=SimpleNamespace(
+                                              publish=lambda kind, **_f: self.warned.append(1) if kind == 'port_block_hit' else None)),
             _digi_connections={}, connections={}, port_id=1, _block_incoming_conn=False, _logTag='test: ',
             send_DM_frame=lambda ax25_frame_cfg: self.dm.append(ax25_frame_cfg),
             _report_call_blocked=lambda frame, state: None)

@@ -3506,19 +3506,19 @@ class AX25Conn:
             self._reinit_cli()
             LOG_BOOK.info(fmt_logbook(int(self.ch_index), self.my_call_str, tmp_line, self.uid, int(self.port_id)))
             gui = self._popt_handler.get_gui()
-
             if hasattr(gui, 'add_LivePath_plot') and hasattr(gui, 'on_channel_status_change'):
                 # the reached call is spoken on the user channels 1-10 only, never on a service connection (forward
                 # task, BBS forward ...: KOORDINATION>CORE-54, conn_sound_ok); wait=False: interrupts the connect
-                # announcement instead of queueing behind it
+                # announcement instead of queueing behind it. As before only with a window (TODO)
                 announce = getattr(getattr(self._popt_handler, 'connection_manager', None), 'announce_call', None)
                 if callable(announce):
                     announce(self, str(self.to_call_str))
-
-                gui.add_LivePath_plot(node=str(self.to_call_str),
-                                      port_id=int(self.port_id),
-                                            ch_id=int(self.ch_index))
-                gui.on_channel_status_change()
+            # S1 U4 (CORE>AX25-35): live path and channel state as UI events, no call into the window
+            events = getattr(self._popt_handler, 'ui_events', None)
+            if events is not None:
+                events.publish('livepath', node=str(self.to_call_str), ch_id=int(self.ch_index),
+                               port_id=int(self.port_id), path=[])
+                events.publish('channel_changed', what='channel')
             # Maybe it's better to look at the whole string (include last frame)?
             return True
         return False

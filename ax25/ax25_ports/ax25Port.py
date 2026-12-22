@@ -635,9 +635,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         verdict = AX25Port._call_allowed(self, ax25_frame, 'sabm', station)
         if not verdict:
             return False
-        gui = self._popt_handler.get_gui()
-        if hasattr(gui, 'set_port_block_warning'):
-            gui.set_port_block_warning()
+        AX25Port._ui_block_hit(self)
         if verdict == 'reject':
             self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
         conn.set_T1(stop=True)
@@ -944,9 +942,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     return False
                 if reject and verdict == 'reject':
                     self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
-                gui = self._popt_handler.get_gui()
-                if hasattr(gui, 'set_port_block_warning'):
-                    gui.set_port_block_warning()
+                AX25Port._ui_block_hit(self)
                 return True
             state = 2
         if reject and state == 2:
@@ -954,9 +950,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
         else:
             LOG_BOOK.info(f"*** {what} ignored (Block List)! Port: {self.port_id}, Call: {call}")
-        gui = self._popt_handler.get_gui()
-        if hasattr(gui, 'set_port_block_warning'):
-            gui.set_port_block_warning()
+        AX25Port._ui_block_hit(self)
         return True
 
     def _call_allowed(self, ax25_frame, kind: str, station: str = '') -> str:
@@ -1178,18 +1172,15 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             alias_of = self._routing_alias_target(ax25_frame)
         if ax25_frame.to_call.call_str in POPT_CFG.get_stationCalls_fm_port(self.port_id) or alias_of:
             block_state, entry = AX25Port._block_match(self, ax25_frame)
-            gui = self._popt_handler.get_gui()
             if block_state in (1, 2):
                 AX25Port._report_block_hit(self, ax25_frame, block_state, entry)
             if block_state == 1:
                 LOG_BOOK.info(f"*** Connection ignored (Block List)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
-                if hasattr(gui, 'set_port_block_warning'):
-                    gui.set_port_block_warning()
+                AX25Port._ui_block_hit(self)
                 return True
             elif block_state == 2:
                 LOG_BOOK.info(f"*** Connection rejected (Block List)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
-                if hasattr(gui, 'set_port_block_warning'):
-                    gui.set_port_block_warning()
+                AX25Port._ui_block_hit(self)
                 self._refuse_new_conn(ax25_frame, digi_call)
                 return True
             uid = str(ax25_frame.addr_uid)
@@ -1202,8 +1193,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                            if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') in ('SABM', 'SABME')
                            else '')
                 if verdict:
-                    if hasattr(gui, 'set_port_block_warning'):
-                        gui.set_port_block_warning()
+                    AX25Port._ui_block_hit(self)
                     if verdict == 'reject':
                         self._refuse_new_conn(ax25_frame, digi_call)
                     return True
@@ -1263,14 +1253,12 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 elif self._block_incoming_conn == 1:    # Ignore incoming Conn
                     LOG_BOOK.info(
                         f"*** Connection ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
-                    if hasattr(gui, 'set_port_block_warning'):
-                        gui.set_port_block_warning()
+                    AX25Port._ui_block_hit(self)
                     return True
                 elif self._block_incoming_conn == 2:    # Reject incoming Conn
                     LOG_BOOK.info(
                         f"*** Connection rejected (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
-                    if hasattr(gui, 'set_port_block_warning'):
-                        gui.set_port_block_warning()
+                    AX25Port._ui_block_hit(self)
                     self._refuse_new_conn(ax25_frame, digi_call)
                     return True
         return False
@@ -1301,6 +1289,13 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                           f"Port {self.port_id}: call block patterns not checked: {ex!r}")
             return 0, ''
         return (state, str(entry or '')) if state in (1, 2) else (0, '')
+
+    def _ui_block_hit(self):
+        """ S1 U4 (CORE>AX25-35): the block warning of the window as a UI event; publish never blocks and never
+            raises, so it may come from the RX thread (before: the Tk window was called from here) """
+        events = getattr(getattr(self, '_popt_handler', None), 'ui_events', None)
+        if events is not None:
+            events.publish('port_block_hit', port_id=self.port_id)
 
     def _report_block_hit(self, ax25_frame, state: int, entry: str):
         """ a pattern hit counts at its pattern entry (detail pattern=..., SECURITY>AX25-26) """
@@ -1432,9 +1427,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         if self._block_incoming_conn:
                             LOG_BOOK.info(
                                 f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
-                            gui = self._popt_handler.get_gui()
-                            if hasattr(gui, 'set_port_block_warning'):
-                                gui.set_port_block_warning()
+                            AX25Port._ui_block_hit(self)
                             return True
                         tmp_cfg.update(dict(
                             rx_port=self,
@@ -1487,9 +1480,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                         if self._block_incoming_conn:
                             LOG_BOOK.info(
                                 f"*** DIGI ignored (Global)! Port: {self.port_id}, Call: {ax25_frame.from_call.call}")
-                            gui = self._popt_handler.get_gui()
-                            if hasattr(gui, 'set_port_block_warning'):
-                                gui.set_port_block_warning()
+                            AX25Port._ui_block_hit(self)
                             return True
                         logger.debug(self._logTag + f" S-Digi: tmp_cfg {tmp_cfg}")
                         logger.debug(self._logTag + f" S-Digi: digi_conn {self._digi_connections.keys()}")
