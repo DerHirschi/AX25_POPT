@@ -19,7 +19,7 @@ from gui.bbs_gui.bbs_settings import partner_model as pm
 from gui.settings.port_settings.common import show_state
 
 POLL_MS = 100
-DETAIL_WRAP = 640
+DETAIL_WRAP = 640                  # start value; then the window's width
 BTN_WRAP = 200
 BTN_STYLE = 'BBSWrap.TButton'      # long translations wrap inside the button, the row stays
 
@@ -100,6 +100,9 @@ class BBSSuggestDialog(tk.Toplevel):
         self._msg = ttk.Label(page, text='', wraplength=DETAIL_WRAP, justify=tk.LEFT)
         self._msg.grid(row=3, column=0, columnspan=2, sticky='w', pady=(4, 0))
         ttk.Style(self).configure(BTN_STYLE, wraplength=BTN_WRAP, justify=tk.CENTER)
+        # the texts wrap at the window's width, not at a fixed one (DEV-GUI NIT on BS2)
+        page.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(200, e.width - 24))
+                                            for lbl in (hint, self._detail, self._msg)])
         btns = ttk.Frame(page)
         btns.grid(row=4, column=0, columnspan=2, sticky='we', pady=(8, 0))
         self._btn = {}
