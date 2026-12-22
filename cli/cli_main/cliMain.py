@@ -177,7 +177,7 @@ class DefaultCLI(object):
         ('_security_cmds',   CliCmdSecurity,     'CLI_CMDS'),
         ('_CliMonitor',      CliCmdMonitor,      'CLI_CMDS'),
         ('_ft_cmds',         CliCmdFt,           'CLI_CMDS'),       # FT (file transfers, sysop, DEV-FileTransfer)
-        ('_diag_cmds',       CliCmdDiag,         'CLI_CMDS'),       # DEBUG DUMP (sysop, PRIO 65 D3c/D2a, DEV-Logs)
+        ('_diag_cmds',       CliCmdDiag,         'CLI_CMDS'),       # DEBUG DUMP AUDIT (sysop, PRIO 65 D3c/D2a, U8)
     )
 
     def __init__(self, connection):

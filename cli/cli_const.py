@@ -28,6 +28,7 @@ CLI_SYSOP_ONLY_CMDS = {
     'TEXT':    'station_text',              # station text variants (PRIO 52), right ex works for nobody
     'DEBUG':   '',                          # station debug (PRIO 65 D3c, DEV-Logs core)
     'DUMP':    '',                          # station dump (PRIO 65 D2a, DEV-Logs core)
+    'AUDIT':   '',                          # event list and log ring (U8, DEV-Statistik core)
     'DAMA':    '',                          # DAMA diagnosis, read only (PRIO 46, R40, DEV-Plan-Protokoll)
 }
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
