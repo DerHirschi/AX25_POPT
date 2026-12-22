@@ -7,9 +7,9 @@ CORE>STATISTIK-14). Tk-free, standard library only.
   0 = never. Factory 30 / 400 days.
 
 stat_roll_up MOVES the rows of a range in ONE transaction (insert into the level above + delete), so nothing is
-deleted that was not rolled up first. One local day per call keeps the write lock short; should_stop() is asked
-between two days (program end). Rows the roll-up leaves (port ids outside 0..MAX_PORTS-1, never shown) are
-deleted with stat_delete_older only after every day of the range was rolled up without an error. The run time
+deleted that was not rolled up first. Minutes go one hour, hours one local day per call: the write lock stays
+short (~20 ms for an hour of 6 ports); should_stop() is asked between two portions (program end). Rows the roll-up leaves (port ids outside 0..MAX_PORTS-1, never shown) are
+deleted with stat_delete_older only after every portion of the range was rolled up without an error. The run time
 table StatUptime (busy_pct gaps) is cut at the hour limit too: day buckets do not need it.
 The port provider reads all levels (S2b b, 2321e95d), so views and the month report stay complete.
 """
@@ -21,8 +21,10 @@ from cfg.logger_config import logger
 CFG_KEY = 'stat_compaction'             # POPT_CFG section (DEV-Config), local only
 DEFAULTS = {'minute_keep_days': 30, 'hour_keep_days': 400}
 KEEP_RANGE = (2, 3650)                  # 0 = never; else days in this range
-# (level written, level read, cfg key)
-STEPS = (('hour', 'minute', 'minute_keep_days'), ('day', 'hour', 'hour_keep_days'))
+# (level written, level read, cfg key, portion per stat_roll_up call): minutes go one hour at a time (lock ~20 ms
+# instead of ~420 ms for a day of 6 ports, DB>STATISTIK-12), hours one day at a time
+STEPS = (('hour', 'minute', 'minute_keep_days', timedelta(hours=1)),
+         ('day', 'hour', 'hour_keep_days', timedelta(days=1)))
 
 
 def compaction_cfg(raw) -> dict:
@@ -60,10 +62,10 @@ def _parse(text):
 def compact(db, cfg=None, now=None, should_stop=None) -> dict:
     """
     db: sql_db object with stat_roll_up / stat_oldest / stat_delete_older (DEV-DB); cfg None = read POPT_CFG.
-    Returns counters: days (chunks), hour_rows / day_rows written, minutes / hours moved, left_deleted,
+    Returns counters: chunks (roll-up calls), hour_rows / day_rows written, minutes / hours moved, left_deleted,
     uptime_cut, stopped. SQL errors propagate (the night job logs them); nothing is deleted after an error.
     """
-    res = {'days': 0, 'hour_rows': 0, 'day_rows': 0, 'minutes': 0, 'hours': 0, 'left_deleted': 0,
+    res = {'chunks': 0, 'hour_rows': 0, 'day_rows': 0, 'minutes': 0, 'hours': 0, 'left_deleted': 0,
            'uptime_cut': 0, 'stopped': False}
     needed = ('stat_roll_up', 'stat_oldest', 'stat_delete_older')
     if db is None or not all(callable(getattr(db, name, None)) for name in needed):
@@ -71,7 +73,7 @@ def compact(db, cfg=None, now=None, should_stop=None) -> dict:
     cfg = compaction_cfg(read_cfg() if cfg is None else cfg)
     now = now or datetime.now()
     t0 = time.monotonic()
-    for level, src, key in STEPS:
+    for level, src, key, step in STEPS:
         keep = cfg[key]
         if not keep:
             continue
@@ -79,18 +81,20 @@ def compact(db, cfg=None, now=None, should_stop=None) -> dict:
         oldest = db.stat_oldest(src)
         if not oldest:
             continue
-        day = _parse(oldest).date()
-        while _midnight(day) < cutoff:
+        first = _parse(oldest)
+        part = (first.replace(minute=0, second=0, microsecond=0) if step < timedelta(days=1)
+                else _midnight(first.date()))
+        while part < cutoff:
             if should_stop is not None and should_stop():
                 res['stopped'] = True
                 _log(res, t0)
                 return res
-            nxt = day + timedelta(days=1)
-            written, moved = db.stat_roll_up(level, _midnight(day), min(_midnight(nxt), cutoff))
-            res['days'] += 1
+            nxt = part + step
+            written, moved = db.stat_roll_up(level, part, min(nxt, cutoff))
+            res['chunks'] += 1
             res[f'{level}_rows'] += int(written or 0)
             res['minutes' if src == 'minute' else 'hours'] += int(moved or 0)
-            day = nxt
+            part = nxt
         res['left_deleted'] += int(db.stat_delete_older(src, cutoff) or 0)
         if level == 'day':
             cut = getattr(db, 'stat_uptime_delete_older', None)
@@ -104,5 +108,5 @@ def _log(res, t0):
     if res['minutes'] or res['hours'] or res['left_deleted'] or res['stopped']:
         logger.info(f"Statistics: compaction {res['minutes']} minute rows -> {res['hour_rows']} hour rows, "
                     f"{res['hours']} hour rows -> {res['day_rows']} day rows, {res['left_deleted']} left over "
-                    f"deleted, {res['days']} days in {time.monotonic() - t0:.1f} s"
+                    f"deleted, {res['chunks']} portions in {time.monotonic() - t0:.1f} s"
                     + (', stopped' if res['stopped'] else ''))

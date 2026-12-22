@@ -37,8 +37,8 @@ class TestCfg(unittest.TestCase):
         self.assertEqual(compaction_cfg({'minute_keep_days': 'x'})['minute_keep_days'], 30)
 
     def test_no_db_support(self):
-        self.assertFalse(compact(None)['days'])
-        self.assertFalse(compact(object())['days'])
+        self.assertFalse(compact(None)['chunks'])
+        self.assertFalse(compact(object())['chunks'])
 
 
 class TestCompact(unittest.TestCase):
@@ -59,7 +59,7 @@ class TestCompact(unittest.TestCase):
         cutoff = (datetime(NOW.year, NOW.month, NOW.day) - timedelta(days=30)).strftime('%Y-%m-%d %H:%M:%S')
         old_left = self.db._run("SELECT COUNT(*) FROM PortStatistic WHERE time < %s;", (cutoff,))[0][0]
         self.assertEqual(old_left, 0)
-        self.assertEqual(res['days'], 10)                                   # 40..31 days back (cutoff day stays)
+        self.assertEqual(res['chunks'], 10 * 24 - 10)                       # hours from 10:00 of day 40 to cutoff
         self.assertEqual(res['minutes'], 10 * 2 * 3 * 2)
         self.assertEqual(count(self.db, 'PortStatHour'), 10 * 2 * 2)        # hour x port
         self.assertEqual(total(self.db, 'PortStatistic') + total(self.db, 'PortStatHour'), before)
@@ -71,11 +71,11 @@ class TestCompact(unittest.TestCase):
         self.assertEqual(res['minutes'], 0)
         self.assertEqual(count(self.db, 'PortStatDay'), 5 * 2)              # 40..36 days back, 2 ports
         again = compact(self.db, {'minute_keep_days': 30, 'hour_keep_days': 35}, now=NOW)
-        self.assertEqual((again['minutes'], again['hours'], again['days']), (0, 0, 0))
+        self.assertEqual((again['minutes'], again['hours'], again['chunks']), (0, 0, 0))
 
     def test_zero_means_never(self):
         res = compact(self.db, {'minute_keep_days': 0, 'hour_keep_days': 0}, now=NOW)
-        self.assertEqual(res['days'], 0)
+        self.assertEqual(res['chunks'], 0)
         self.assertEqual(count(self.db, 'PortStatHour'), 0)
 
     def test_stop_between_days(self):
@@ -86,7 +86,7 @@ class TestCompact(unittest.TestCase):
             return len(calls) > 3
         res = compact(self.db, {'minute_keep_days': 30, 'hour_keep_days': 0}, now=NOW, should_stop=stop)
         self.assertTrue(res['stopped'])
-        self.assertEqual(res['days'], 3)
+        self.assertEqual(res['chunks'], 3)
         self.assertEqual(res['left_deleted'], 0)                            # left overs only after a full run
 
     def test_error_deletes_nothing_more(self):
@@ -103,13 +103,13 @@ class TestCompact(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 compact(self.db, {'minute_keep_days': 30, 'hour_keep_days': 0}, now=NOW)
         rm.assert_not_called()
-        self.assertEqual(count(self.db, 'PortStatHour'), 2 * 2)             # only the first day moved
+        self.assertEqual(count(self.db, 'PortStatHour'), 1 * 2)             # only the first hour moved
 
     def test_reads_its_cfg_when_none(self):
         cfg = mock.MagicMock()
         cfg.get_CFG_by_key.return_value = {'minute_keep_days': 0, 'hour_keep_days': 0}
         with mock.patch('cfg.popt_config.POPT_CFG', cfg):
-            self.assertEqual(compact(self.db, None, now=NOW)['days'], 0)
+            self.assertEqual(compact(self.db, None, now=NOW)['chunks'], 0)
         cfg.get_CFG_by_key.assert_called_with(compaction.CFG_KEY)
 
     def test_provider_totals_unchanged(self):

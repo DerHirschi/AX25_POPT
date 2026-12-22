@@ -202,9 +202,10 @@ Verdichtung (S2b a, core/statistics/compaction.compact): läuft im Nachtjob
 von DEV-Core (core/db_nightjob.py, eigener Thread, nach peer_params_purge,
 vor dem Backup). Minuten älter als minute_keep_days werden zu Stunden,
 Stunden älter als hour_keep_days zu Tagen (Werk 30/400, 0 = nie;
-POPT_CFG 'stat_compaction', lokal). Je Aufruf von stat_roll_up ein lokaler
-Tag (eine Transaktion, kurzer Schreib-Lock); should_stop() zwischen zwei
-Tagen. stat_roll_up verschiebt, also wird nichts gelöscht, was nicht
+POPT_CFG 'stat_compaction', lokal). Je Aufruf von stat_roll_up eine Stunde
+Minuten bzw. ein lokaler Tag Stunden (eine Transaktion; Schreib-Lock bei
+6 Ports etwa 20 ms statt 420 ms je Minuten-Tag, DB>STATISTIK-12);
+should_stop() zwischen zwei Häppchen. stat_roll_up verschiebt, also wird nichts gelöscht, was nicht
 verdichtet ist; Reste (Port-IDs außerhalb) erst nach einem fehlerfreien
 Durchlauf über stat_delete_older; StatUptime wird an der Stundengrenze
 gekürzt. SQL-Fehler gehen an den Nachtjob (der loggt), danach wird nichts
