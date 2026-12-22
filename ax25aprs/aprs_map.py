@@ -195,3 +195,28 @@ def aprs_map_snapshot(aprs_main, bbox=None, max_age_s=7200, limit=2000, now=None
     nodes, objects = aprs_main.map_rows()
     return build_snapshot(nodes, objects, own=own_station(aprs_main), bbox=bbox,
                           max_age_s=max_age_s, limit=limit, now=now)
+
+
+TRACK_IDS_MAX = 500
+
+
+def aprs_map_tracks(aprs_main, ids, max_age_s=None, now=None) -> dict:
+    """ APRS>WEB-3: tracks of the given stations/objects for the web map; read only.
+        -> {'enabled': bool, 'tracks': {id: [[ts, lat, lon], ...] oldest first}}
+        At most TRACK_IDS_MAX ids per call; unknown ids and ids without points are left out. Positions only:
+        no paths, comments or messages. max_age_s is capped by the configured age (aprs_track_age_min). """
+    store = getattr(aprs_main, 'tracks', None)
+    if store is None or not getattr(store, 'enabled', False):
+        return {'enabled': False, 'tracks': {}}
+    if isinstance(ids, str):
+        ids = [ids]
+    if max_age_s is not None:
+        max_age_s = _clamp(max_age_s, MAX_AGE_RANGE, MAX_AGE_RANGE[1])
+    tracks = {}
+    for ident in list(ids or ())[:TRACK_IDS_MAX]:
+        ident = str(ident)[:16]
+        points = store.track(ident, max_age_s=max_age_s, now=now)
+        if points:
+            tracks[ident] = [[int(ts), lat, lon] for ts, lat, lon in points]
+    return {'enabled': True, 'tracks': tracks}
+

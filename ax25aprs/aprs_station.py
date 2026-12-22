@@ -16,6 +16,7 @@ from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
 from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
+from .aprs_track import TrackStore, track_limits
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from .aprs_digi import APRSDigiPeater
@@ -66,6 +67,8 @@ class APRSmain(object):
         self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
         """ Telemetry (PRIO 37): receive only, reports in memory, definitions in the runtime store """
         self.telemetry          = TelemetryStore()
+        """ Tracks for the web map (APRS>WEB-3): in memory, bounded (aprs_track_*) """
+        self.tracks             = TrackStore(*track_limits(ais_cfg))
         self.telemetry.load_defs(get_runtime('aprs_telem_defs', {}) or {})
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
@@ -102,6 +105,7 @@ class APRSmain(object):
         now = time.time() if now is None else now
         if now >= self._runtime_sync_timer:
             self._runtime_sync_timer = now + APRS_RUNTIME_SYNC_INTERVAL
+            self.tracks.purge(now)
             for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime, self._save_telem_runtime):
                 try:
                     fnc()
@@ -155,6 +159,7 @@ class APRSmain(object):
         self._beacons_count_time = 0.0
         self.telemetry.set_limits()
         self._aprs_node_tab.set_limits()     # aprs_node_max (CORE>APRS-4)
+        self.tracks.set_limits(track_limits(POPT_CFG.get_CFG_aprs_ais()))
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self.ais_loc     = ais_cfg.get('ais_loc', '')
         if not self.ais_loc:
@@ -543,6 +548,7 @@ class APRSmain(object):
 
         # Node Tab
         self._aprs_node_tab.node_tab_process_rx(aprs_pack)
+        self._track_rx(aprs_pack)
         # Telemetry (receive only)
         self._telemetry_rx(aprs_pack)
         # APRS PN/BULLETIN MSG
@@ -764,6 +770,24 @@ class APRSmain(object):
     def map_rows(self):
         """ PRIO 66: (nodes, objects) copies for the web map, see ax25aprs/aprs_map.py """
         return self._aprs_node_tab.map_rows()
+
+    def _track_rx(self, aprs_pack: dict):
+        """ position of a station or object -> its track (received data only) """
+        if not self.tracks.enabled or 'latitude' not in aprs_pack:
+            return
+        ident = aprs_pack.get('object_name', '') if aprs_pack.get('format', '') == 'object' else aprs_pack.get('from', '')
+        rx_time = aprs_pack.get('rx_time')
+        ts = rx_time.timestamp() if hasattr(rx_time, 'timestamp') else time.time()
+        self.tracks.add(str(ident or '').strip(), ts, aprs_pack.get('latitude'), aprs_pack.get('longitude'))
+
+    def set_track_limits(self, limits: tuple):
+        """ settings tab: (points, age_s, max_ids), at once without reinit """
+        self.tracks.set_limits(limits)
+
+    def map_tracks(self, ids, max_age_s=None) -> dict:
+        """ APRS>WEB-3: read-only tracks for the web map (ax25aprs/aprs_map.aprs_map_tracks) """
+        from .aprs_map import aprs_map_tracks
+        return aprs_map_tracks(self, ids, max_age_s=max_age_s)
 
     def map_snapshot(self, bbox=None, max_age_s=7200, limit=2000) -> dict:
         """ PRIO 66: read-only snapshot for the web map (ax25aprs/aprs_map.aprs_map_snapshot) """

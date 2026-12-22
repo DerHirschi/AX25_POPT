@@ -416,6 +416,10 @@ def getNew_APRS_ais_cfg():
         'aprs_node_keep_days': 30,
         # most stations in the node table, the longest unheard go first (1000-200000, CORE>APRS-4)
         'aprs_node_max': 20000,
+        # tracks for the web map (APRS>WEB-3, in memory): points per station (0 = off), age, stations
+        'aprs_track_points': 20,
+        'aprs_track_age_min': 120,
+        'aprs_track_max': 5000,
         # WX packets in the SQL DB (table APRSwx): deleted n days after reception by the
         # nightly job (ax25aprs/aprs_wx.wx_purge_old); 0 = never (PRIO 23 F2)
         'aprs_wx_keep_days': 365,
