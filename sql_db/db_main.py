@@ -17,6 +17,7 @@ from sql_db.db_guestbook import GuestbookDBMixin
 from sql_db.db_index_build import IndexBuildMixin
 from sql_db.db_maint import sqlite_db_file
 from sql_db.db_net_inventory import NetInventoryDBMixin, net_group_indexes, net_tables
+from sql_db.db_size import DbSizeMixin
 from sql_db.db_statistic import SCHEMA_TABLES, StatisticDBMixin, stat_tables
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sql_str import SQL_BBS_OUT_MAIL_TAB_IS_EMPTY, SQL_GET_LAST_MSG_ID, SQL_BBS_TABLES, \
@@ -64,7 +65,7 @@ def db_settings() -> dict:
 
 
 class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
-                   AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, IndexBuildMixin):
+                   AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, DbSizeMixin, IndexBuildMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
