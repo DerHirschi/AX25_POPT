@@ -23,6 +23,7 @@ no confirmation for it in stage 1). Never blocks, never sends anything extra. No
 """
 import itertools
 import time
+from typing import Optional
 
 from cfg.logger_config import logger
 
@@ -139,6 +140,25 @@ class TxConfirmPortMixin:
             return 0.0      # no estimate: the tracker's base time limit still applies
 
     # ------------------------------------------------------------------ results
+    def is_frame_pending(self, frame_id) -> Optional[bool]:
+        """ R41 §7a (spec section 5 rule 6, PLAN-PROTOKOLL>TNC-3): does this frame still wait at the TNC?
+            Asked by the link when T1 runs out, for its T1 anchor (pull). Port thread, stored state only.
+            True:  the tracker is on and the frame waits (written, no '[kL]' line, not confirmed, not 'none')
+            False: the frame is not waiting (on air, confirmed, 'none', or an id the tracker does not hold)
+            None:  unknown - no tracker, tracker off, no id, tracker without waiting_ids()
+            Only True holds T1; False and None mean today's behaviour. """
+        tracker = self._txc
+        if tracker is None or frame_id is None or not getattr(tracker, 'enabled', False):
+            return None
+        waiting_ids = getattr(tracker, 'waiting_ids', None)
+        if not callable(waiting_ids):
+            return None
+        try:
+            return frame_id in waiting_ids()
+        except Exception as ex:
+            logger.debug(f"Port {self.port_id}: TX confirmation is_frame_pending: {ex!r}")
+            return None
+
     def _txc_deliver(self):
         """ port thread (port loop round): the tracker's results to the links """
         tracker = self._txc

@@ -226,5 +226,104 @@ class TestTxConfirmPort(unittest.TestCase):
         self.assertEqual(self.manager.listeners, [])
 
 
+
+def _waiting_ids(tracker):
+    """ the tracker's waiting_ids() as agreed with DEV-Direwolf (stand-in until tx_confirm.py has it) """
+    def waiting_ids():
+        with tracker._lock:
+            if not tracker.enabled:
+                return frozenset()
+            return frozenset(it.frame_id for it in tracker._pending if not it.on_air)
+    return waiting_ids
+
+
+class TestIsFramePending(unittest.TestCase):
+    """ R41 §7a: the link asks the port when T1 runs out (pull); only True holds T1 """
+    setUp = TestTxConfirmPort.setUp
+    write = TestTxConfirmPort.write
+
+    def start(self, manager=None, **kw):
+        port = TestTxConfirmPort.start(self, manager, **kw)
+        if port._txc is not None and not hasattr(port._txc, 'waiting_ids'):
+            port._txc.waiting_ids = _waiting_ids(port._txc)
+        return port
+
+    def test_waiting_then_on_air_then_confirmed(self):
+        port = self.start()
+        conn = FakeConn()
+        frame = fr(I0, conn)
+        self.write(port, frame)
+        fid = frame.tx_frame_id
+        self.assertIs(port.is_frame_pending(fid), True)            # at the TNC (busy channel)
+        self.manager.log('DCD 0 = 1')
+        self.assertIs(port.is_frame_pending(fid), True)
+        self.manager.log('DCD 0 = 0')
+        self.manager.log('PTT 0 = 1')
+        self.manager.log(LINES[I0])
+        self.assertIs(port.is_frame_pending(fid), False)           # on air
+        self.manager.log('PTT 0 = 0')
+        port._txc_deliver()
+        self.assertIs(port.is_frame_pending(fid), False)           # confirmed
+        self.assertEqual([c[2] for c in conn.calls], ['ptt'])
+
+    def test_none_ends_the_wait(self):
+        port = self.start()
+        frame = fr(I0, FakeConn())
+        self.write(port, frame)
+        with mock.patch.object(port._txc, '_clock', lambda: time.monotonic() + 200):
+            port._txc_deliver()
+        self.assertIs(port.is_frame_pending(frame.tx_frame_id), False)
+
+    def test_repeat_old_id_not_pending(self):
+        """ the link asks with the current id of its anchor; the old one of a repeat says nothing """
+        port = self.start()
+        frame = fr(I0, FakeConn())
+        self.write(port, frame)
+        old = frame.tx_frame_id
+        self.manager.log('PTT 0 = 1')
+        self.manager.log(LINES[I0])
+        self.write(port, frame)
+        self.assertIs(port.is_frame_pending(old), False)
+        self.assertIs(port.is_frame_pending(frame.tx_frame_id), True)
+
+    def test_unknown_cases_are_none(self):
+        port = self.start()
+        self.assertIsNone(port.is_frame_pending(None))
+        port._txc.enabled = False
+        self.assertIsNone(port.is_frame_pending(1))
+        port._txc.enabled = True
+        del port._txc.waiting_ids                                  # tracker without the method
+        if not hasattr(port._txc, 'waiting_ids'):
+            self.assertIsNone(port.is_frame_pending(1))
+        with self.subTest('restart'):
+            port._txc.waiting_ids = _waiting_ids(port._txc)
+            frame = fr(I0, FakeConn())
+            self.write(port, frame)
+            port._device_reopen()
+            self.assertIs(port.is_frame_pending(frame.tx_frame_id), False)
+
+    def test_port_without_tracker(self):
+        port = self.start(parm_tx_confirm='off')
+        self.assertIsNone(port.is_frame_pending(1))
+
+    def test_error_in_tracker_is_none(self):
+        port = self.start()
+        with mock.patch.object(port._txc, 'waiting_ids', side_effect=RuntimeError('x')):
+            self.assertIsNone(port.is_frame_pending(1))
+
+    def test_no_io(self):
+        """ only stored state: nothing is written to the TNC """
+        port = self.start()
+        self.write(port, fr(I0, FakeConn()))
+        end = time.monotonic() + 5                                  # the written frame has arrived
+        while time.monotonic() < end and I0[:7] not in self.tnc.data(0):
+            time.sleep(0.01)
+        before = self.tnc.data(0)
+        for _ in range(5):
+            port.is_frame_pending(1)
+        time.sleep(0.05)
+        self.assertEqual(self.tnc.data(0), before)
+
+
 if __name__ == '__main__':
     unittest.main()
