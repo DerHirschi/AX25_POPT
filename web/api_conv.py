@@ -38,6 +38,8 @@ class ConvApi:
         self._clock = clock
         self._said = {}             # handle -> [second, count]
         self._lock = threading.Lock()
+        cfg = getattr(listener, 'cfg', None) or {}
+        hub.set_wait_limits(cfg.get('max_conn', 16), cfg.get('max_conn_ip', 4))    # W-H11
         app = listener.app
         app.route('POST', '/api/conv/join', self.join, role=ROLE_BBS_USER)
         app.route('POST', '/api/conv/say', self.say, role=ROLE_BBS_USER)
@@ -119,7 +121,7 @@ class ConvApi:
         if handle is None:
             return json_response({'error': 409, 'key': 'not_joined'}, 409)
         after = _int(_query(req).get('after'))
-        lines, gone = self.hub.poll(handle, after)
+        lines, gone = self.hub.poll(handle, after, req.ip)
         nxt = lines[-1][0] if lines else after
         return json_response({'lines': [[n, t] for n, t in lines], 'next': nxt, 'gone': gone})
 

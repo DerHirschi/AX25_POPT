@@ -137,6 +137,44 @@ class TestHub(unittest.TestCase):
         off = ConvHub(lambda: None, self.accounts, self.sec)
         self.assertEqual(off.join('s3', 'MD2XYZ', '192.0.2.2'), JOIN_OFF)
 
+    def test_waiting_polls_leave_connections_free(self):
+        """ Hunt R42 W-H11: a waiting poll holds a connection - at most half of max_conn wait, and per IP two
+        less than max_conn_ip; the others answer at once (the page asks again after 2 s). """
+        hub = ConvHub(lambda: self.conv, self.accounts, self.sec, poll_wait=1.5)
+        self.addCleanup(hub.close_all)
+        hub.set_wait_limits(max_conn=4, max_conn_ip=3)
+        self.assertEqual((hub.max_wait, hub.max_wait_ip), (2, 1))
+        self.assertEqual(hub.join('s1', 'MD1ABC', '192.0.2.1'), JOIN_OK)
+        self.assertEqual(hub.join('s2', 'MD2XYZ', '192.0.2.2'), JOIN_OK)
+
+        def seen(handle):                               # the welcome lines: nothing new after them
+            lines, _ = hub.poll(handle, 0, '192.0.2.9')
+            return lines[-1][0] if lines else 0
+        a1, a2 = seen('s1'), seen('s2')
+        started = threading.Event()
+
+        def long_poll():
+            started.set()
+            hub.poll('s1', a1, '192.0.2.1')
+        t = threading.Thread(target=long_poll, daemon=True)
+        t.start()
+        started.wait(1)
+        time.sleep(0.2)
+        t0 = time.monotonic()
+        hub.poll('s1', a1, '192.0.2.1')                 # same IP: its one waiting slot is taken -> at once
+        self.assertLess(time.monotonic() - t0, 0.5)
+        t1 = time.monotonic()
+        hub.poll('s2', a2, '192.0.2.2')                 # other IP, second of 2 slots: waits
+        self.assertGreater(time.monotonic() - t1, 1.0)
+        t.join(3)
+        hub.set_wait_limits(max_conn=16, max_conn_ip=1)
+        self.assertEqual((hub.max_wait, hub.max_wait_ip), (8, 0))
+        t2 = time.monotonic()
+        hub.poll('s2', a2, '192.0.2.2')                 # one connection per IP: polls never wait
+        self.assertLess(time.monotonic() - t2, 0.5)
+        self.assertEqual(hub._waiting, 0)
+        self.assertEqual(hub._waiting_ip, {})
+
     def test_full(self):
         hub = ConvHub(lambda: self.conv, self.accounts, self.sec, max_users=1)
         self.addCleanup(hub.close_all)
