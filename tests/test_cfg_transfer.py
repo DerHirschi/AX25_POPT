@@ -1243,6 +1243,14 @@ class AutomationRulesImportTest(TmpDataDirMixin, unittest.TestCase):
             preview = T.preview_import(self.cfg, self.doc(gpio))
         self.assertEqual(len(preview['automation']['refused']), 1)
 
+    def test_refused_lines_are_short(self):
+        long_id = 'x' * 70
+        rule = self.rule(long_id, actions=[{'type': 'gpio_set', 'pin': 5, 'f' * 300: 1}])
+        with self.assertLogs(level='WARNING'):
+            preview = T.preview_import(self.cfg, self.doc(rule))
+        for line in preview['automation']['refused']:
+            self.assertLessEqual(len(line), len('automation_rules_cfg.rules.') + 40 + 2 + 120)
+
     def test_local_only(self):
         from cfg.schema import remote_write_refused
         self.assertTrue(remote_write_refused('automation_rules_cfg.rules'))

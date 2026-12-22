@@ -1073,7 +1073,9 @@ def _new_section(cfg, name, payload, mode, stripped_paths, kept=None, weaker=Non
             new[key], rejected = for_import(imported, old[key], port_ok=lambda p: p in ports,
                                             merge=(mode == MODE_MERGE))
             if refused is not None:
-                refused.extend(f'automation_rules_cfg.rules.{rid}: {why}' for rid, why in rejected)
+                # reasons may quote field names of the file: shortened for GUI and console
+                refused.extend(f'automation_rules_cfg.rules.{str(rid)[:40]}: {str(why)[:120]}'
+                               for rid, why in rejected)
             if taken is not None:
                 before = {r.get('id'): r for r in (old[key] or {}).get('rules', []) if isinstance(r, dict)}
                 taken.extend(r for r in new[key]['rules'] if before.get(r['id']) != r)
