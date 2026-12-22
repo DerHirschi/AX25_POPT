@@ -202,6 +202,32 @@ class TestS6ConnHooks(unittest.TestCase):
         conn.pipe = 'old'                               # the setter writes the old pipe
         self.assertEqual((conn.pipe, conn._pipe), ('old', 'old'))
 
+    def test_close_after_detach_keeps_the_link(self):
+        """ TESTWACHE>AX25-3 / CORE>AX25-21: the pipe was removed (link stays); a later close() (backend error,
+            port closed) must not send DISC; on_end stays once """
+        conn = self._conn()
+        conn._reinit_cli = lambda: None
+        discos = []
+        conn.request_conn_disco = discos.append
+        ends = _Ends()
+        ep = ConnPipeEndpoint(_channel(), len, ends)
+        ep.attach(conn)
+        AX25Conn.del_pipe_fm_conn(conn)
+        ep.close('backend error')
+        self.assertEqual((discos, ends), ([], ['detached: pipe removed']))
+        ep2 = ConnPipeEndpoint(_channel(), len, _Ends())       # without detach close() still ends the link
+        ep2.attach(conn)
+        ep2.close('backend error')
+        self.assertEqual(discos, ['pipe: backend error'])
+
+    def test_dx_mode_undone_by_the_binding(self):
+        """ CORE>AX25-20 SOLL-1: a pipe is not capped by the DX mode (X11); set_app_bind undoes it """
+        conn = self._conn()
+        undone = []
+        conn._dx_undo = lambda: undone.append(1)
+        self.assertTrue(ConnPipeEndpoint(_channel(), len, _Ends()).attach(conn))
+        self.assertEqual(undone, [1])
+
     def test_attach_refused_inline_returns_false(self):
         conn = self._conn()
         conn.set_app_bind = lambda binder: False
@@ -225,6 +251,10 @@ class TestS6ConnHooks(unittest.TestCase):
         conn._popt_handler.pipe_manager.attach_to_conn = lambda c, cfg: 1 / 0
         with self.assertLogs('PoPT', 'ERROR'):
             self.assertFalse(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
+        conn._popt_handler = SimpleNamespace()                  # no pipe manager: no old AX25Pipe any more
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertFalse(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
+        self.assertIsNone(conn._pipe)
 
     def test_remove_pipe_keeps_the_link(self):
         conn = self._conn()
@@ -326,9 +356,15 @@ class TestPortUiEndpoints(unittest.TestCase):
         self.assertTrue(port._rx_ui_endpoints(_ui_frame('MD2BBB', 'MD1AAA', ['MD3DIG*'], b'data')))
         self.assertEqual(ch.to_backend.get(), b'data')
         self.assertFalse(port._rx_ui_endpoints(_ui_frame('MD4CCC', 'MD1AAA', [])))
+        snapshot = port._ui_endpoints                       # a port round that started before the removal
         self.assertTrue(port.remove_ui_endpoint(ep))
         self.assertFalse(port.remove_ui_endpoint(ep))
         self.assertEqual(port._ui_endpoints, ())
+        ch.to_ax25.put(b'late')
+        sent = []
+        self.assertFalse(snapshot[0].matches(_ui_frame('MD2BBB', 'MD1AAA', ['MD3DIG*'], b'x')))
+        self.assertFalse(snapshot[0].tick(SimpleNamespace(send_UI_frame=lambda **kw: sent.append(kw) or True)))
+        self.assertEqual((sent, ch.to_ax25.get()), ([], b'late'))
 
     def test_a_failing_endpoint_does_not_break_the_port(self):
         port = self._port()

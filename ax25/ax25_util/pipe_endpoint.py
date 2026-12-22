@@ -58,6 +58,7 @@ class ConnPipeEndpoint:
         self._rx_pending = bytearray()
         self._conn = None
         self._closed = False
+        self._detached = False          # the pipe went, the link stays: close() must not end it
         self._rnr = False
         self.counters = dict(rx=0, tx=0, rx_dropped=0)
 
@@ -93,12 +94,14 @@ class ConnPipeEndpoint:
             to_ax25. on_end now. """
         self._closed = True
         conn = self._conn
-        if conn is not None:
+        if conn is not None and not self._detached:
             conn.request_conn_disco(f'pipe: {reason}' if reason else 'pipe')
         self._end(f'closed: {reason}' if reason else 'closed')
 
     def detach(self, conn, reason=''):
-        """ port thread: the pipe is removed, the link stays (del_pipe_fm_conn). RNR off, on_end once. """
+        """ port thread: the pipe is removed, the link stays (del_pipe_fm_conn). RNR off, on_end once; a later
+            close() (backend error, port closed) ends nothing more (TESTWACHE>AX25-3) """
+        self._detached = True
         self._closed = True
         if getattr(conn, 'app_bind', None) is self:
             if self._rnr:
@@ -216,6 +219,7 @@ class UiPipeEndpoint:
         self.max_pac_delay_s = max(0.0, float(max_pac_delay_s or 0.0))
         self._rx_max = max(1, int(rx_max))
         self._rx = []
+        self.closed = False             # removed from its port: a port round still on the old tuple does nothing
         self._next_tx = 0.0
         self.uid = build_ax25uid(from_call_str=self.own_call, to_call_str=self.dest, via_calls=self.via, dec=False)
         self.counters = dict(rx=0, tx=0, dropped=0)
@@ -223,10 +227,14 @@ class UiPipeEndpoint:
     def status(self) -> dict:
         return dict(self.counters, waiting=len(self._rx))
 
+    def close(self):
+        """ any thread (AX25Port.remove_ui_endpoint): no RX, no TX from now on """
+        self.closed = True
+
     # --- port thread
     def matches(self, ax25_frame) -> bool:
         """ reverse path of own_call > dest via ..., every digi repeated (the port asks only then, too) """
-        return bool(ax25_frame.is_digipeated) and ax25_frame.get_frame_conf().get('uid', '') == self.uid
+        return not self.closed and bool(ax25_frame.is_digipeated) and ax25_frame.get_frame_conf().get('uid', '') == self.uid
 
     def rx(self, payload: bytes):
         self.counters['rx'] += 1
@@ -241,6 +249,8 @@ class UiPipeEndpoint:
 
     def tick(self, port, now=None):
         """ port loop: queued RX to the backend; TX of at most maxframe frames per max_pac_delay_s """
+        if self.closed:
+            return False
         self._flush_rx()
         now = time.time() if now is None else now
         if now < self._next_tx:
