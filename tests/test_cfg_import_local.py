@@ -238,18 +238,44 @@ class SecurityReview(_Base):
 
     def test_default_level_opening_reported(self):
         rights = self.cfg.get_CFG_by_key('glb_rights')
-        rights['default_level'] = 'guest'
+        rights['default_level'] = 'minimal'
         self.cfg.set_CFG_by_key('glb_rights', rights)
         doc = T.build_export(self.cfg, sections=['rights'])
-        doc['sections']['rights']['glb_rights']['default_level'] = 'basic'
+        doc['sections']['rights']['glb_rights']['default_level'] = 'guest'
         preview = T.preview_import(self.cfg, doc, local=True)['rights']
-        self.assertIn(('glb_rights.default_level', 'guest', 'basic'), preview['local_changes'])
-        self.assertIn('Node opened: glb_rights.default_level: guest -> basic', preview['warnings'])
+        self.assertIn(('glb_rights.default_level', 'minimal', 'guest'), preview['local_changes'])
+        self.assertIn('Node opened: glb_rights.default_level: minimal -> guest', preview['warnings'])
         result = T.apply_import(self.cfg, doc, backup=False)                  # a normal import takes it ...
-        self.assertEqual(self.cfg.get_CFG_by_key('glb_rights')['default_level'], 'basic')
-        self.assertIn('glb_rights.default_level: guest -> basic', result['weaker'])   # ... and reports it
-        doc['sections']['rights']['glb_rights']['default_level'] = 'guest'      # closing: no report
+        self.assertEqual(self.cfg.get_CFG_by_key('glb_rights')['default_level'], 'guest')
+        self.assertIn('glb_rights.default_level: minimal -> guest', result['weaker'])   # ... and reports it
+        doc['sections']['rights']['glb_rights']['default_level'] = 'minimal'    # closing: no report
         self.assertEqual(T.apply_import(self.cfg, doc, backup=False)['weaker'], [])
+
+    def test_level_rank_follows_the_command_sets(self):
+        # SECURITY>CONFIG-23 MUSS: the rank must follow the commands without login of the factory table
+        from cfg.default_config import getNew_RightLevelTab
+        table = getNew_RightLevelTab()
+        order = sorted((lvl for lvl in T.RIGHT_LEVEL_RANK if lvl in table and lvl not in ('extended', 'admin')),
+                       key=T.RIGHT_LEVEL_RANK.get)
+        self.assertEqual(order, ['minimal', 'telnet_guest', 'guest', 'basic'])
+        for low, high in zip(order, order[1:]):
+            self.assertLessEqual(set(table[low]['no_login']), set(table[high]['no_login']), (low, high))
+            self.assertLess(T.RIGHT_LEVEL_RANK[low], T.RIGHT_LEVEL_RANK[high])
+
+    def test_minimal_to_guest_is_an_opening(self):
+        self.assertEqual(T._rights_openings({'default_level': 'minimal'}, {'default_level': 'guest'}),
+                         ['glb_rights.default_level: minimal -> guest'])
+        self.assertEqual(T._rights_openings({'default_level': 'guest'}, {'default_level': 'minimal'}), [])
+        self.assertTrue(T._rights_openings({'default_level': 'basic'}, {'default_level': 'own_level'}))
+
+    def test_converse_admins_stay_local(self):
+        paths = T.IMPORT_LOCAL_PATHS['converse']
+        self.assertIn(('admins',), paths)
+        self.assertIn(('chanops',), paths)
+        from cfg import cfg_schema
+        for entry in cfg_schema.SCHEMA:
+            if entry['path'].split('.')[:2] in (['converse', 'admins'], ['converse', 'chanops']):
+                self.assertFalse(entry['remote'], entry['path'])          # never written by PRP
 
     def test_audit_list_cut(self):
         self.assertEqual(C._audit_list(['a', 'b']), 'a,b')

@@ -654,8 +654,11 @@ def _weaker_modes(key, old, new, rules_path, order, normalizer, weaker):
 
 # Rights of unknown stations (KOORDINATION>CONFIG-49): an import takes default_level, but a level above the
 # local one is an opening of the node, reported like a weaker security mode (and confirmed in a --local import).
-# Unknown (own) levels rank like 'extended': a change to them counts as an opening unless it is the same.
-RIGHT_LEVEL_RANK = {'guest': 0, 'telnet_guest': 0, 'minimal': 1, 'basic': 2, 'extended': 3, 'admin': 4}
+# Rank by the commands without login (N54/U-1: 'minimal' is the old guest, 'guest' the TNN-like read-only level;
+# a guard test checks minimal <= telnet_guest <= guest <= basic in the factory table, SECURITY>CONFIG-23).
+# Unknown (own) levels rank like 'extended' after and 0 before: a change to one counts as an opening.
+RIGHT_LEVEL_RANK = {'minimal': 0, 'telnet_guest': 1, 'guest': 2, 'basic': 3, 'extended': 4, 'admin': 5}
+_RANK_UNKNOWN = RIGHT_LEVEL_RANK['extended']
 _RIGHTS_OPEN_SWITCHES = (('remote_access_allowed', True), ('login_required_for_extended', False))
 
 
@@ -665,7 +668,7 @@ def _rights_openings(old, new) -> list:
     new = new if isinstance(new, dict) else {}
     out = []
     before, after = old.get('default_level'), new.get('default_level')
-    if after != before and RIGHT_LEVEL_RANK.get(after, 3) > RIGHT_LEVEL_RANK.get(before, 0):
+    if after != before and RIGHT_LEVEL_RANK.get(after, _RANK_UNKNOWN) > RIGHT_LEVEL_RANK.get(before, 0):
         out.append(f'glb_rights.default_level: {before} -> {after}')
     for key, open_value in _RIGHTS_OPEN_SWITCHES:
         if key in new and new[key] is open_value and old.get(key) is not open_value:
