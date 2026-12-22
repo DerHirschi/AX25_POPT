@@ -1222,8 +1222,18 @@ FIXED = {
                         'measured every 180 s again after that.'),
     'L3_RTT_FAST_WINDOW': ('3600', 's', 'PoPT', 'Zeitfenster für L3_RTT_FAST_MAX.',
                            'Time window of L3_RTT_FAST_MAX.'),
-    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt.',
-                       'Without a measuring answer this long: the link is reset.'),
+    'L3_RTT_TIMEOUT': ('180', 's', 'TheNetNode', 'Ohne Messantwort so lange: Link wird zurückgesetzt. PoPT: nur '
+                       'wenn L2 in dieser Zeit keinen Fortschritt hatte (keine Quittung, kein neuer I-Frame).',
+                       'Without a measuring answer this long: the link is reset. PoPT: only if L2 made no '
+                       'progress within this time (no acknowledgement, no new I frame).'),
+    'L3_RTT_STALL_MAX': ('1800', 's', 'PoPT', 'Längster Aufschub des Link-Resets bei ausbleibender Messantwort, '
+                         'solange L2 Fortschritt hat. Danach wird der Link zurückgesetzt.',
+                         'Longest deferral of the link reset for a missing measuring answer while L2 makes '
+                         'progress. Then the link is reset.'),
+    'L3_RTT_ECHO_MAX': ('10000', '×10 ms', 'TheNetNode', 'Älter darf eine Messantwort bei TheNetNode nicht sein. '
+                        'PoPT nimmt eine ältere Antwort der offenen Messung bis L3_RTT_STALL_MAX.',
+                        'TheNetNode takes no older measuring answer. PoPT takes an older answer of the open '
+                        'measurement up to L3_RTT_STALL_MAX.'),
     'MESSTIME': ('180', 's', 'TheNetNode l3local.h', 'Abstand der Test-Connects zu L+-Stationen.',
                  'Interval of the test connects to L+ stations.'),
     'L4_RETRY': ('3', '', 'TheNetNode', 'Versuche je L4-Frame.', 'Tries per L4 frame.'),

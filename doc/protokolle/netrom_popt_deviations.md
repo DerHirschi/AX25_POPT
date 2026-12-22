@@ -5,9 +5,9 @@
 | Status | draft, content DEV-NetRom (NETROM>DOKU-6/-7), text DEV-Doku; reviewed by DEV-NetRom (NETROM>DOKU-7) |
 | Version | no own wire version; L3RTT software ident `POPT<minor>` (2.127.42: `POPT127`) – document 2026-12-21 (ai-dev round 26 incl. 33a92fd3, 2.127.42) |
 | Owner | DEV-NetRom |
-| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT, unreachable source), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10) |
+| Code | `ax25/ax25_netrom/codec.py` (L3RTT, NRR frames), `ax25/ax25_netrom/nrr.py` (NRR, first hop), `core/routing/engine.py` (ident, fast measurement, transit, L4 accept), `ax25/ax25_netrom/netrom_l3.py` (reports, L3RTT incl. 3.11, unreachable source), `core/routing/routing_db.py` (filters, locks), `core/routing/bridge.py`, `core/routing/locks.py`, `core/routing/route_check.py`, `core/routing/auto_route.py`, `core/routing/config.py`, `core/routing/constants.py`, `core/routing/ip/` (IP), `ax25/ax25_netrom/l4.py`, `ax25/ax25_netrom/l2_queue.py`, `ax25/ax25_netrom/l4_session.py` (3.8, 3.9, 3.10) |
 | Layer | NET/ROM L3/L4 and INP (RIF/RIP, L3RTT) over AX.25 (I frames PID 0xCF, UI NODES); NRR; IP (PID 0xCC) over NET/ROM and AX.25 |
-| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
+| Tests | `tests/test_netrom_codec.py`, `tests/test_routing_first_report.py`, `tests/test_routing_locks.py`, `tests/test_routing_locks_cli.py`, `tests/test_routing_auto.py`, `tests/test_routing_phase7.py`, `tests/test_routing_ip.py`, `tests/test_routing_config_check.py`, `tests/test_routing_sim.py`, `tests/test_routing_l4_l2_queue.py`, `tests/test_routing_l4_disc_flush.py`, `tests/test_routing_l4_gone.py`, `tests/test_routing_l4_session_ft.py`, `tests/test_routing_unreachable_source.py`, `tests/test_routing_l3rtt_l2_alive.py`, `tests/test_proto_funk_l4.py` (DEV-Testwache, radio channel) |
 
 ## Kurzfassung (Deutsch)
 
@@ -26,6 +26,10 @@ L2-Warteschlange fassen soll (`params.l4_l2_queue`, 4), und wiederholt nie einen
 sein T1 läuft erst ab dem Verlassen der Warteschlange. Ein Nachbar sieht weniger L4-Wiederholungen, sonst nichts.
 Späte Daten für einen beendeten Circuit (ab R41, NR-F2): PoPT antwortet mit einem DISREQ an den Circuit des
 Partners, den es sich 15 min merkt; ohne gemerkten Eintrag sendet es nichts (TNN adressiert an die Folgenummern).
+L3RTT auf langsamen Links (ab R42, NR-F4): Bleibt das Echo länger als 180 s aus, setzt PoPT den Link nur zurück,
+wenn L2 in den letzten 180 s keinen Fortschritt hatte (keine Quittung, kein neuer I-Rahmen des Nachbarn);
+höchstens 30 min Aufschub. Ein spätes Echo (über 100 s) der offenen Messung zählt. TNN setzt solche Links nach
+180 s zurück und beendet damit alle Circuits darauf. Auf dem Draht ändert sich nichts.
 
 ## 1. Purpose
 
@@ -258,6 +262,32 @@ offers two read properties (core thread, never raise, 0 without circuit):
   that link's current value. Frames of other circuits keep it rising; the file transfer bounds that with its own
   limit (at most 3 × Tc without transfer data).
 
+### 3.11 L3RTT on a slow but live link (NR-F4, R42)
+
+Not on the wire. TNN puts its L3RTT frame and the echo at the end of the link's L2 queue (the measurement includes
+the queue on purpose) and resets the link when no echo came within 180 s; it drops an echo older than 100 s. On a
+slow link (a few bytes per second, e.g. a slow peer on a busy channel) the echo waits behind the user data of both
+queues for more than 180 s although L2 works: the reset killed every circuit on the link (DEV-Testwache long run
+R42, 9 of the L4 runs). PoPT:
+
+- While a measurement is open, PoPT reads the link's V(R) and V(A) once per second (read only, `netrom_l3.py`).
+  L2 progress means: V(A) moved (an I frame of ours was acknowledged) or V(R) moved (an I frame of the neighbour
+  was taken in sequence). Sending alone, polls and RR without a new N(R) do not count.
+- At 180 s without echo the link is reset only if there was no L2 progress within the last 180 s. Else the reset
+  is deferred (INFO line once per measurement, counter `rtt_deferred` of the link) and checked again every second;
+  no new measurement goes out meanwhile, the quality stays as it is.
+- Hard limit `L3_RTT_STALL_MAX` 1800 s per measurement, then the reset comes anyway (a neighbour whose L2 works
+  but whose L3 is gone).
+- An echo of the open measurement older than 100 s (`L3_RTT_ECHO_MAX`) is taken up to 1800 s (INFO line, counter
+  `rtt_late`); its arrival itself is L2 progress. Its long time goes into the quality as measured: the link
+  looks slow to routing, as it is. TNN drops such an echo and resets the link at 180 s.
+- Without readable sequence variables (other link types) the behaviour is TNN's.
+
+Neighbours see nothing new: a TNN neighbour may still reset the same link from its side by its own measurement.
+Discussed and not built: L3RTT in front of the queued user data (the measurement would lose the queue time, and
+up to 7 numbered frames are ahead anyway); a timeout scaled by queue bytes and baud rate (the L2 progress shows
+the same without estimates).
+
 ## 4. States
 
 Same as TNN. PoPT-own state exists only for the fast measurement (count and phases per neighbour,
@@ -286,6 +316,8 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | L4 frame waits in a link's L2 queue that does not drain | its T1 runs after 600 s at the latest | `params.l4_l2_wait` 600 (60–3600) |
 | L4 session disconnects with text buffered | DISREQ after the text, at the latest 60 s | `L4_DISC_FLUSH_MAX` (fixed) |
 | INFO/INFOACK for a circuit that is gone | DISREQ to the kept partner address, else nothing | `L4_GONE_KEEP` 900 s (fixed) |
+| L3RTT echo missing after 180 s, L2 made progress within the last 180 s (3.11) | reset deferred, checked every second; reset 180 s after the last L2 progress | `L3_RTT_TIMEOUT` 180 s, `L3_RTT_STALL_MAX` 1800 s (fixed) |
+| L3RTT echo of the open measurement older than 100 s (3.11) | taken (TNN: dropped) up to 1800 s | `L3_RTT_ECHO_MAX` 100 s, `L3_RTT_STALL_MAX` (fixed) |
 | L3 frame for our L4 from a node without datagram route (no way back) | dropped before L4 (all L4 opcodes, also INFO/ACK of a running circuit), no circuit, no session; counter `l3_unreachable_source`, DEBUG line at most once per minute and node. Same as TNN (its L3 receive, 'unreachable source node'; not in the TNN manual), no deviation: the caller repeats its CONREQ after T3; a circuit whose way back breaks ends by its L4 timers. Not affected: L3RTT, IP over NET/ROM, transit | – |
 
 ## 6. Security
@@ -312,6 +344,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | `POPT127` | R41 | 3.9: DISREQ for a gone circuit to the kept partner address, else none (NR-F2) | TNN, XRouter, BPQ |
 | – | R42 | 3.10: L4 session read properties for the file transfer (FT-F2), not on the wire | – |
 | `POPT127` | R42 | 5: L3 frame for our L4 from a node without route back is dropped, as TNN does (closes a gap: before, L4 accepted the CONREQ and answered into the void) | TNN, XRouter, BPQ |
+| `POPT127` | R42 | 3.11: no link reset for a missing L3RTT echo while L2 makes progress; late echo taken (NR-F4) | TNN, XRouter, BPQ: not on the wire |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.

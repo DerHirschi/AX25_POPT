@@ -28,6 +28,13 @@ OBC_BRO = 60              # THENETMOD obcbro: lifetime of a N- neighbour after i
 ROUTE_TIMEOUT = OBC_INI if THENETMOD else 21   # minutes, timeout of unsecured routes
 L3_RTT_TIME = 180         # seconds between L3RTT measurements
 L3_RTT_TIMEOUT = 180      # seconds without RTT answer -> link reset
+# PoPT (NR-F4, not TNN): past L3_RTT_TIMEOUT the link is only reset if L2 made no progress (V(A) or V(R)
+# moved) within the last L3_RTT_TIMEOUT s. On a slow link the echo waits behind the user data in both L2
+# queues; TNN reset such a live link and killed its circuits. Hard limit for one measurement: L3_RTT_STALL_MAX.
+L3_RTT_STALL_MAX = 1800
+# TNN takes an echo only if it is younger than this (10 ms ticks); PoPT also takes an older one while L2
+# makes progress (NR-F4), up to L3_RTT_STALL_MAX
+L3_RTT_ECHO_MAX = 10000
 # PoPT (not TNN): the first measurements of a new or reset link come every L3_RTT_FAST_TIME s. The
 # smoothing starts at 3x the first value and only loses 1/8 per measurement; every 180 s a new
 # neighbour needed ~30 min until its time was below half the MaxTime of an INP neighbour, the

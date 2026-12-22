@@ -20,7 +20,7 @@ from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.constants import (
     INP, TNN, THENET, NETROM, LEARN, HORIZON, DIRTY, DEFAULT_LT, LEARNQUAL, L3_RTT_TIME,
-    L3_RTT_TIMEOUT, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
+    L3_RTT_TIMEOUT, L3_RTT_STALL_MAX, L3_RTT_ECHO_MAX, L3_RTT_FAST_TIME, DONT_CHANGE_QUAL, DG, VC, VC_FAR, HOST_MASK, rtt2qual, qual2rtt, is_netrom_class,
     LOCAL, LOCAL_M, THENETMOD, L4NOBAKE, OBC_INI, OBC_BRO, DEMAND_QUEUE_MAX,
 )
 
@@ -200,7 +200,17 @@ class NetRomL3:
             if THENETMOD and peer.on_demand:
                 continue        # l3rtt.c: THENET without permanent connect is not serviced
             if peer.rttstart:
-                if self.e.tic10() - peer.rttstart >= L3_RTT_TIMEOUT * 100:
+                tic = self.e.tic10()
+                self._watch_l2(peer, tic)
+                age = tic - peer.rttstart
+                if age >= L3_RTT_TIMEOUT * 100:
+                    if age < L3_RTT_STALL_MAX * 100 and self._l2_alive(peer, tic):
+                        if not getattr(peer, 'rtt_deferred', False):
+                            peer.rtt_deferred = True
+                            peer.stats['rtt_deferred'] = peer.stats.get('rtt_deferred', 0) + 1
+                            logger.info(f'NetRom L3: {peer.call} L3RTT echo overdue ({age // 100} s), '
+                                        f'link reset deferred: L2 still makes progress')
+                        continue
                     peer.last_error = 'L3RTT timeout'
                     peer.stats['timeouts'] += 1
                     self.db.log_change('rtt', f'{peer.call}: L3RTT timeout -> link reset')
@@ -210,6 +220,37 @@ class NetRomL3:
                 self._rtt_due(peer)
             else:
                 peer.rtt_time -= 1
+
+    @staticmethod
+    def _l2_mark(peer):
+        """(V(R), V(A)) of the neighbour's L2 link, read only; None if it cannot be read (fakes, no link).
+        V(A) is the oldest unacknowledged N(S), V(S) if all is acknowledged: sending alone does not move it."""
+        conn = getattr(peer, 'conn', None)
+        if conn is None:
+            return None
+        try:
+            vs = int(getattr(conn, 'vs'))
+            unack = getattr(conn, 'tx_buf_unACK', None) or {}
+            return int(getattr(conn, 'vr')), int(next(iter(unack), vs))
+        except Exception:
+            return None     # no sequence variables (fake link): no progress is seen, TNN behaviour
+
+    def _watch_l2(self, peer, tic: int):
+        """NR-F4: once per second while a measurement runs: note when the link's L2 last made progress
+        (an I frame of ours acknowledged or one of the neighbour's taken in sequence). Polls and RR without a
+        new N(R) do not count."""
+        mark = self._l2_mark(peer)
+        if mark is None:
+            return
+        if getattr(peer, 'rtt_l2_mark', None) is not None and mark != peer.rtt_l2_mark:
+            peer.rtt_l2_progress = tic
+        peer.rtt_l2_mark = mark
+
+    @staticmethod
+    def _l2_alive(peer, tic: int) -> bool:
+        """NR-F4: L2 made progress within the last L3_RTT_TIMEOUT s."""
+        last = getattr(peer, 'rtt_l2_progress', 0)
+        return bool(last) and tic - last < L3_RTT_TIMEOUT * 100
 
     def rtt_now(self, peer):
         """U-6a: link to a neighbour we called is up: measure at once instead of on the next second, so the
@@ -238,6 +279,9 @@ class NetRomL3:
             return
         tic = self.e.tic10()
         peer.rttstart = tic
+        peer.rtt_l2_mark = self._l2_mark(peer)
+        peer.rtt_l2_progress = 0
+        peer.rtt_deferred = False
         frame = codec.encode_l3rtt(
             origin=self.myid, tic10=tic, srtt=peer.quality, rtt=peer.my_quality,      # TNN: pp->quality, pp->my_quality
             ident=self.e.peer_ident(peer), alias=self.e.alias, version=self.e.version_str,
@@ -245,6 +289,20 @@ class NetRomL3:
         )
         if self._send_i(peer, frame):
             peer.stats['tx_rtt'] += 1
+
+    @staticmethod
+    def _echo_in_time(peer, age: int) -> bool:
+        """TNN takes our echo only if it is younger than 100 s, else the link is reset at 180 s. PoPT (NR-F4)
+        takes an older one up to L3_RTT_STALL_MAX: it belongs to the measurement still open (rttstart), so
+        the link was not reset, and its own arrival shows that L2 carries frames (it waited behind user data).
+        Else such a measurement could only end with the reset that the deferral holds back."""
+        if age < L3_RTT_ECHO_MAX:
+            return True
+        if age >= L3_RTT_STALL_MAX * 100:
+            return False
+        peer.stats['rtt_late'] = peer.stats.get('rtt_late', 0) + 1
+        logger.info(f'NetRom L3: {peer.call} late L3RTT echo taken ({age // 100} s)')
+        return True
 
     def rx_l3rtt_frame(self, peer, origin: str, ttl: int, payload: bytes):
         if payload[19] & codec.OP_MASK != codec.OP_INFO:
@@ -262,7 +320,7 @@ class NetRomL3:
         if origin == self.myid:     # our own frame came back
             tic = self.e.tic10()
             if (rtt['ident'] == self.e.peer_ident(peer) and tic > rtt['tic10']
-                    and peer.rttstart == rtt['tic10'] and tic - rtt['tic10'] < 10000):
+                    and peer.rttstart == rtt['tic10'] and self._echo_in_time(peer, tic - rtt['tic10'])):
                 measured = tic - rtt['tic10'] + 2
                 peer.last_rtt = measured
                 self.e.history.rtt(peer.call, measured)
