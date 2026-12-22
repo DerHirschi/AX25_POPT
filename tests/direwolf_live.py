@@ -176,7 +176,9 @@ class DireWolfNet:
         for its carrier detect, else it waits for a free channel forever). Two that send at once garble
         each other, like on a real channel.
         calls: one MYCALL per instance (MD<n>xxx); digi: indexes of instances that digipeat (path 'via
-        <their call>' or WIDE1-1). net.dw[i].kiss_port is the KISS TCP port of instance i. """
+        <their call>' or WIDE1-1): DIGIPEAT for UI (APRS) frames, CDIGIPEAT for connected mode frames
+        (SABM, I, RR ...; DIGIPEAT alone repeats no connected mode frame).
+        net.dw[i].kiss_port is the KISS TCP port of instance i. """
     STEP = BYTES_PER_S // 50            # 20 ms of audio
 
     def __init__(self, calls=('MD1DW', 'MD9DW'), digi=(), extra_conf: str = '', extra_args=()):
@@ -198,7 +200,8 @@ class DireWolfNet:
                 self._tx.append(bytearray())
                 # Dire Wolf opens its audio out (the FIFO) at start: the reader must be there first
                 self._start(self._read_tx, (i, fifo), f'dw-air-tx-{i}')
-                extra = extra_conf + ('DIGIPEAT 0 0 ^WIDE[12]-[12]$ ^NOALIAS$\n' if i in digi else '')
+                extra = extra_conf + ('DIGIPEAT 0 0 ^WIDE[12]-[12]$ ^NOALIAS$\nCDIGIPEAT 0 0\n'
+                                      if i in digi else '')
                 self.dw.append(DireWolfLive(audio_out='poptair', calls=[call], env=env, workdir=work,
                                             extra_conf=extra, extra_args=extra_args))
             self._start(self._mix, (), 'dw-air-mix')

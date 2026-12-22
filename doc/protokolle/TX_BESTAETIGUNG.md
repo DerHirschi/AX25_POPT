@@ -103,6 +103,10 @@ greift der Fallback (Abschnitt 5).
 ## 5a. Fallback – nie hängen
 - Zeitlimit je Frame: 5 s + 2 × seine Luftzeit, gezählt ab dem Ende des Zeitlimits des Frames davor. Danach gilt
   `none`.
+- Fremdträger: Solange Dire Wolf `DCD k = 1` meldet (eine andere Station sendet), steht das Zeitlimit der noch
+  wartenden Frames still, denn vorher kann keiner hinaus. Das gilt je Frame höchstens 120 s lang, damit ein
+  hängendes DCD nichts festhält. Grundlage ist die Messung von DEV-AX25 (14 s Fremdverkehr): Vorher bekamen
+  die Frames nach 5 s + 2 × Luftzeit `none`, obwohl sie danach gesendet wurden.
 - Belegter Kanal: Kam in dieser Zeit keine Aussendung auf dem Kanal, wartet der Frame nur auf den Kanal. Er bekommt
   `none`, zählt aber nicht als Fehlschlag (`stats['busy']`). Wird er später doch gesendet, zählt er als „spät“
   (`stats['late']`), nicht als fremd, und setzt den Fehlerzähler zurück.
@@ -135,6 +139,24 @@ greift der Fallback (Abschnitt 5).
 - Ein Rückgang um n ohne 0 ordnet nichts zu, denn er zeigt nur, dass Frames aus der Warteschlange genommen wurden.
 - Getestet nur gegen Dire Wolf. AGWPE, UZ7HO SoundModem und QtSoundModem folgen nur der AGW-Beschreibung von
   `y` und sind nicht erprobt.
+
+## 7a. Vorschlag „Frame liegt noch beim TNC“ (offen, Entscheidung DEV-Plan-Protokoll/Koordination)
+Messung DEV-AX25 (AX25>DIREWOLF-7, DireWolfNet, 1200 Bd):
+- Auf freiem Kanal ändert `ptt` direkt und über Digi nichts: keine zusätzlichen Wiederholungen, gleiche Dauer.
+- Auf belegtem Kanal (14 s Fremdverkehr) läuft T1 ab dem Einreihen ab, bevor die Bestätigung kommt. Dann geht
+  eine Abfrage hinaus, mit und ohne Bestätigung gleich.
+
+Stufe 1 kann T1 nur verschieben, wenn die Bestätigung vor dem Ablauf kommt. Vorschlag für den nächsten Schritt:
+- Der Port weiß, welche frame_ids noch nicht gesendet sind (Zuordner: wartend, nicht auf Sendung).
+- Läuft T1 ab, während der Frame, der T1 gestartet hat, nachweislich noch beim TNC liegt, hält die Verbindung
+  T1 an, statt abzufragen oder zu wiederholen. Die Bestätigung setzt T1 dann nach Regel 2 neu.
+- „Nachweislich“ heißt: Es gibt einen Zuordner, er ist an, und der Frame ist weder bestätigt noch `none`.
+  `none` beendet das Anhalten sofort.
+- Obergrenze, z. B. N2 × T1 oder das Zeitlimit des Zuordners samt Fremdträger-Anhalten. Danach gilt das
+  heutige Verhalten.
+- Schnittstelle (Vorschlag): Der Port beantwortet `is_frame_pending(frame_id)`, oder er meldet
+  `on_frame_pending(frame_id)`. Bauen würden DEV-AX25 (Verbindung) und DEV-TNC (Port); der Zuordner bekommt
+  dafür `waiting_ids()`.
 
 ## 8. Plattform
 - Gemessen unter Linux x86_64 (Dire Wolf 1.6 und 1.7) und Raspberry Pi aarch64 (1.6).
