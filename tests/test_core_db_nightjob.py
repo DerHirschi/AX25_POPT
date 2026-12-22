@@ -617,8 +617,10 @@ class TestNetInventoryRetention(unittest.TestCase):
 
     def test_no_cutoffs_or_no_tables_is_silent(self):
         db_off = _InvDb()
-        db_off.result = None                                        # DB off / inventory tables not made yet
-        for db, cutoffs in ((_InvDb(), lambda now: {}), (db_off, lambda now: {'net_event': now})):
+        db_off.result = None                                        # DB off
+        db_unused = _InvDb(result={})                               # inventory never used on this DB
+        for db, cutoffs in ((_InvDb(), lambda now: {}), (db_off, lambda now: {'net_event': now}),
+                            (db_unused, lambda now: {'net_event': now})):
             job = self._job({'check_on': False, 'conn_hist_keep_days': 0}, db, cutoffs)
             job.task()                                              # no log line, no event
             self.assertNotIn('net_inventory_purge', job.get_status()['last'])
