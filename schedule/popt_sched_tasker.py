@@ -297,6 +297,8 @@ class PoPTSchedule_Tasker:
             if not conf.get('dest_call', ''):
                 return 'no_dest'
         elif typ == TASK_TYP_APRS_BEACON:
+            if not POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+                return 'beacon_switch_off'          # GUI-103 (2): one switch for all own beacons, APRS included
             if not conf.get('be_enabled', False):
                 return 'disabled'
             if conf.get('be_from', 'NOCALL') == 'NOCALL':
@@ -427,6 +429,8 @@ class PoPTSchedule_Tasker:
                 self.insert_scheduler_Task(sched_cfg, beacon_cfg)
 
     def _start_aprs_BeaconTask(self, conf, sched_conf=None):
+        if not POPT_CFG.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+            return                                  # GUI-103 (2): the global beacon switch holds APRS beacons too
         if not conf.get('be_enabled', False):
             return
         if conf.get('be_from', 'NOCALL') == 'NOCALL':

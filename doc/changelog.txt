@@ -123,6 +123,9 @@ Neu:
   Rufzeichen und Port). Das geht nur lokal, nie über Funk, Telnet oder Web. Gilt nicht bei laufendem PoPT. Es
   gelten dieselben Prüfungen wie im Partner-Reiter; Platzhalter-, Broadcast- und Multicast-Adressen werden
   abgelehnt. Jede Änderung steht im Protokoll des Sicherheitszentrums.
+- Baken, ACHTUNG, geändertes Verhalten: Der Schalter „Bake“ im Hauptfenster schaltet jetzt auch die APRS-Baken
+  (ein Schalter für alle eigenen Baken). Ist er aus, sendet auch keine APRS-Bake mehr; im Planer steht dann
+  „Bakenschalter aus“. Ab Werk ist der Schalter an.
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine
