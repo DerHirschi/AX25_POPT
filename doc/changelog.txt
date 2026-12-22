@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Direwolf-Monitor im Hauptfenster: Startet PoPT über einen Port ein Programm wie Dire Wolf, erscheint zwischen
+  Text- und Tabellenmonitor eine schmale Leiste „≡ Dire Wolf“ mit dem Zustand (läuft, startet, abgestürzt …) und
+  den Warnungen und Fehlern seit dem letzten Start. Ein Klick auf die Leiste oder Ziehen am Trenner öffnet die
+  Ausgabe des Programms; ein erneuter Klick klappt sie wieder zu. Der Monitor zeigt nur an und steuert nichts
+  (Start und Stopp bleiben in den Port-Einstellungen). Reicht die Fensterhöhe nicht, bleibt er zu und die Leiste
+  sagt „zu wenig Platz“. Ohne einen solchen Port gibt es keine Leiste. Offen/zu und Höhe werden gespeichert.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
