@@ -2016,6 +2016,10 @@ Fixes:
 - Dateitransfer, Senden-Dialog: Ist die Verbindung weg, während der Dialog offen ist, meldet OK das jetzt
   („Die Verbindung besteht nicht mehr …“), und der Dialog bleibt mit seiner Dateiliste offen. Bisher schloss er sich
   ohne Hinweis, und nichts wurde gesendet.
+- Start: Lässt sich die Datenbank nicht öffnen (SQLite-Datei gesperrt oder beschädigt, MySQL-Server nicht
+  erreichbar), meldet PoPT das jetzt in der eingestellten Sprache: auf der Konsole, im Log und beim Start
+  mit GUI in einem Meldungsfenster. Exit-Code 3. Vorher endete PoPT ohne sichtbare Meldung, z. B. beim Start
+  über ein Desktop-Symbol oder die exe.
 - PoPT mit GUI: SIGTERM, SIGHUP und SIGINT (systemctl stop, Neustart des Rechners, Abmelden, Strg+C)
   beenden PoPT jetzt wie „Fenster schließen“, ohne Rückfrage: Daten werden gespeichert, Ports geschlossen.
   Bisher endete PoPT mit GUI sofort, und alles seit der letzten Sicherung ging verloren (z. B. eine

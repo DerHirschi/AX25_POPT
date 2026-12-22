@@ -211,6 +211,25 @@ def _show_gui_error(text):
         logger.debug(f"PoPT: no message box ({ex})")
 
 
+def _start_core(core_cls, gui, args):
+    """ The core, or None when its database cannot be opened (L1: before, only a CRITICAL line in the log; a
+    start from a desktop icon or the exe ended without a word). The message goes to the console, the log and,
+    with GUI, into a message box. """
+    import sqlite3
+    from sql_db.sql_Error import SQLConnectionError
+    try:
+        return core_cls(gui_app=gui, start_blocked=args.start_blocked)
+    except (SQLConnectionError, sqlite3.Error) as ex:
+        # sqlite3.Error: a damaged or locked file fails in the SQLite constructor already
+        from core.start_errors import db_start_error_text
+        text = db_start_error_text()
+        print(text, file=sys.stderr)
+        logger.critical(f"PoPT: database cannot be opened ({type(ex).__name__}: {ex}), PoPT does not start")
+        if gui:
+            _show_gui_error(text)
+        return None
+
+
 def _run_locked(args, gui, tool, first_setup):
     """ main() with the instance lock held. Returns the exit code """
     if tool:
@@ -244,7 +263,10 @@ def _run_locked(args, gui, tool, first_setup):
     shutdown = ShutdownRequest(tag='GUI' if gui else 'Headless')
     shutdown.install()
     logger.debug("PoPT: starting core")
-    popt_core = PoPTCore(gui_app=gui, start_blocked=args.start_blocked)
+    popt_core = _start_core(PoPTCore, gui, args)
+    if popt_core is None:
+        shutdown.done.set()
+        return 3
     logger.info(f"PoPT {VER}: core started")
     LOG_BOOK.info(f"PoPT_{VER} erfolgreich gestartet....")
 

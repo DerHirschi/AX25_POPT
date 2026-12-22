@@ -106,8 +106,7 @@ class PoPTCore(object):
             self._init_DB()
         except SQLConnectionError:
             logger.error("PH: Database Init Error !! Can't start PoPT !")
-            # print("Database Init Error !! Can't start PoPT !")
-            raise SQLConnectionError
+            raise                       # PoPT.py shows it (L1)
         # Statistics hub (core/statistics): providers load lazily, thread starts on first use
         self._statistics = StatisticsHub(self)
         ###########################
