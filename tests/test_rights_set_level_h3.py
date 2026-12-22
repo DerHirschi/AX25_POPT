@@ -114,6 +114,15 @@ class WizardOnlyLocalTest(unittest.TestCase):
         comes. """
     ALLOWED = ('gui/', 'core/wizard/', 'PoPT.py')
 
+    @staticmethod
+    def _only_checks(rel, text, pat):
+        """ Console tools (started by PoPT.py only) may use the pure address check
+            core.wizard.checks; access_wizard and everything else stays off limits. """
+        if not (rel.startswith('core/console_') and rel.endswith('.py')):
+            return False
+        lines = [m.group(0) for m in re.finditer(r'^.*(core\.wizard|core\s+import[^#\n]*\bwizard\b).*$', text, re.M)]
+        return bool(lines) and all(re.match(r'^\s*from\s+core\.wizard\.checks\s+import\s', l) for l in lines)
+
     def test_importers(self):
         pat = re.compile(r'^\s*(from\s+core\.wizard\b|from\s+core\s+import\s+[^#\n]*\bwizard\b|'
                          r'import\s+core\.wizard\b)', re.M)
@@ -126,8 +135,11 @@ class WizardOnlyLocalTest(unittest.TestCase):
                     continue
                 rel = (f if rel_d == '.' else rel_d + '/' + f)
                 with open(os.path.join(d, f), encoding='utf-8', errors='replace') as fh:
-                    if pat.search(fh.read()):
-                        found.append(rel)
+                    text = fh.read()
+                if self._only_checks(rel, text, pat):
+                    continue
+                if pat.search(text):
+                    found.append(rel)
         bad = [f for f in found if not f.startswith(self.ALLOWED)]
         self.assertEqual([], bad)
         remote = [f for f in found if f.startswith(('cli/', 'web/', 'prp/', 'mqtt/'))]
