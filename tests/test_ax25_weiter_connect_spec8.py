@@ -1,0 +1,78 @@
+"""
+Spec WEITER_CONNECT (spec/weiter-connect 19c79da9) section 8, PLAN-PROTOKOLL>AX25-47:
+8.1 MUSS: after a call change by a node's line the CLI starts in state 1, never the SYS auto login (state 6), see
+    test_ax25_fwd_connect_security_r43 (call_by_line, _reinit_cli); here once more on the switch itself.
+8.2 SOLL: the TNN 1.79 prefix 'ALIAS:CALL>' ('XX:MD6NOD> Connected to YY:MD4XXX') for answers and end answers;
+    a monitor line 'X>Y' stays none.
+8.3 SOLL: end answers of the TNN manual; 'LOOP DETECTED' is a warning only. Calls are free inventions (MD<n>xxx).
+"""
+import cli  # noqa: F401  (import order: avoids circular imports)
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from ax25.ax25_l3.ax25Connection import AX25Conn
+from ax25.ax25_l3.fwd_connect import fwd_state, is_end_answer, is_monitor_line, parse_answer
+from test_ax25_fwd_connect_r42 import _Base
+
+
+class TestPrefixGt(_Base):
+    def test_connected_with_gt(self):
+        self.send(b'C MD4XXX\r')
+        self.assertTrue(self.rx(b'NOD:MD6NOD> Connected to XX:MD4XXX\r'))
+        self.assertEqual(self.remote(), ('MD4XXX', 'XX'))
+
+    def test_reconnected_with_gt(self):
+        self.send(b'C MD4XXX\r')
+        self.assertTrue(self.rx(b'NOD:MD6NOD> Connected to MD4XXX\r'))
+        self.send(b'QUIT\r')
+        self.assertTrue(self.rx(b'NOD:MD6NOD> Reconnected to NOD:MD6NOD\r'))
+        self.assertEqual(self.remote(), ('MD6NOD', 'NOD'))
+
+    def test_parse(self):
+        self.assertEqual(parse_answer(b'XX:MD6NOD> Connected to YY:MD4XXX'), (False, 'MD4XXX', 'YY'))
+        self.assertIsNone(parse_answer(b'MD6NOD> Connected to MD4XXX'))       # '>' only in the colon form
+        self.assertIsNone(parse_answer(b'XX:MD6NOD>Connected to MD4XXX'))     # a space after '>'
+        self.assertTrue(is_monitor_line(b'MD3OTH>MD4OTH: *** connected to MD1SYS'))
+        self.assertIsNone(parse_answer(b'MD3OTH>MD4OTH: *** connected to MD1SYS'))
+
+
+class TestEndAnswers(_Base):
+    def test_end_answers_of_the_manual(self):
+        for line in (b'*** Node not available', b'*** Node not avilabile', b'XX:MD6NOD> Node busy',
+                     b'Link table full', b'*** Circuit table full', b'NOD:MD6NOD} Port not in use',
+                     b'XX:MD6NOD> Busy from MD4XXX', b'*** failure with MD4XXX'):
+            self.assertTrue(is_end_answer(line), line)
+
+    def test_end_answer_ends_the_wait(self):
+        self.send(b'C MD4XXX\r')
+        self.assertFalse(self.rx(b'XX:MD6NOD> Node busy\r'))
+        self.assertIsNone(fwd_state(self.conn).expect)
+        self.assertFalse(self.rx(b'*** connected to MD4XXX\r'))
+        self.assertEqual(self.remote(), ('MD6NOD', ''))
+
+    def test_loop_detected_is_a_warning(self):
+        self.assertFalse(is_end_answer(b'*** LOOP DETECTED'))
+        self.send(b'C MD4XXX\r')
+        self.assertFalse(self.rx(b'*** LOOP DETECTED\r'))
+        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+
+
+class TestNoAutoLoginAfterASwitch(_Base):
+    def test_switch_sets_call_by_line_and_the_cli_starts_in_state_1(self):
+        self.conn.call_by_alias = self.conn.call_by_reconnect = self.conn.call_by_line = False
+        cli_obj = mock.Mock()
+
+        def reinit():
+            stand_in = SimpleNamespace(cli_type=None, pipe=None, _init_cli=mock.Mock(), cli=cli_obj,
+                                       user_db_ent=SimpleNamespace(sys_pw_autologin=True), call_unproven=False,
+                                       call_by_line=self.conn.call_by_line)
+            AX25Conn._reinit_cli(stand_in)
+        self.conn._reinit_cli.side_effect = reinit
+        self.send(b'C MD4XXX\r')
+        self.assertTrue(self.rx(b'*** connected to MD4XXX\r'))
+        cli_obj.change_cli_state.assert_called_once_with(state=1)
+
+
+if __name__ == '__main__':
+    unittest.main()

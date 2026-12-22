@@ -1,6 +1,6 @@
 import datetime
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe
 from ax25aprs.aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID
@@ -158,16 +158,28 @@ class NewMessageWindow(tk.Toplevel):
                     aprs_str += f",{el}"
                 aprs_str += f"::{to_call.ljust(9)}:dummy"
                 aprs_pack = parse_aprs_fm_aprsframe(aprs_str)
-                if aprs_pack:
-                    aprs_pack['port_id'] = port_id
-                    aprs_pack['rx_time'] = datetime.datetime.now()
-                    #self._aprs_root.set_new_chat(aprs_pack)
-                    aprs_ais = self._aprs_root.get_aprs_ais()
-                    if hasattr(aprs_ais, 'send_pn_msg'):
-                        if 'addresse' in aprs_pack:
-                            aprs_pack['address'] = aprs_pack['addresse']
-                        aprs_ais.send_pn_msg(aprs_pack, msg, with_ack)
+                if not aprs_pack or not aprs_pack.get('addresse'):
+                    # Fehlerjagd r42: the window (and the typed text) stays, the user is told why; a call
+                    # longer than 9 characters parses as no message (no 'addresse'), a bad path as {}
+                    self._error('aprs_nm_err_addr')
+                    return
+                aprs_pack['port_id'] = port_id
+                aprs_pack['rx_time'] = datetime.datetime.now()
+                aprs_ais = self._aprs_root.get_aprs_ais()
+                if not hasattr(aprs_ais, 'send_pn_msg'):
+                    self._error('aprs_nm_err_send')
+                    return
+                if 'addresse' in aprs_pack:
+                    aprs_pack['address'] = aprs_pack['addresse']
+                if aprs_ais.send_pn_msg(aprs_pack, msg, with_ack) is False:
+                    # stored as 'unsent' in the conversation; the window stays for another try
+                    self._error('aprs_nm_err_send')
+                    return
                 self.destroy_win()
+
+    def _error(self, key: str):
+        logger.info(f"APRS new message: {key}")
+        messagebox.showwarning(self._getTabStr('aprs_nm_err_title'), self._getTabStr(key), parent=self)
 
     def destroy_win(self):
         self._aprs_root.new_msg_win = None

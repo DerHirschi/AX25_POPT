@@ -95,6 +95,9 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
     def _flow_poll(self, device):
         """ G4: flow control blocked - ask the server again how many frames still wait ('y') """
         if not self.tnc_protocol.y_query_due():
+            if self.tnc_protocol.server_hung:
+                # S6: held too long without an answer - the restart of the device port (no burst, frames kept)
+                raise AX25DeviceERROR('AGWPE server silent (flow control held too long)', self)
             return
         try:
             device.sendall(self.tnc_protocol.y_query())

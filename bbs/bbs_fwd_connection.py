@@ -5,7 +5,7 @@ import time
 from bbs.bbs_cfg_check import dead_conn_minutes
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
-    FWD_RESP_HLD, EOT, SOH, LF, STX
+    FWD_RESP_HLD, FWD_RESP_N_OK, EOT, SOH, LF, STX
 from bbs.bbs_hold import rule_reason
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
@@ -537,7 +537,13 @@ class BBSConnection:
         self._state = 21
         self._cleanup_and_disco()
 
-    def _get_lines_fm_rx_buff(self, data, cut_rx_buff=False):
+    def _get_lines_fm_rx_buff(self, data, cut_rx_buff=False, whole_line=False):
+        """ Lines of the RX buffer up to the one with `data`. whole_line (FBB keywords F> FF FQ FS **): only a
+            complete line (ended by CR) that starts with `data` counts, a leading LF (CR LF peer) is dropped.
+            Before, 'FF' anywhere matched: a fragmented proposal block with '#FFM' in an address, a call or a BID
+            ended the session (finding R42 BBS hunt). """
+        if whole_line:
+            return self._get_keyword_lines(data, cut_rx_buff)
         if type(data) is str:
             try:
                 data = data.encode('ASCII')
@@ -559,6 +565,21 @@ class BBSConnection:
             if cut_rx_buff:
                 self._rx_buff = bytes(self._rx_buff[cut_index:])
             return ret
+        return []
+
+    def _get_keyword_lines(self, data, cut_rx_buff: bool) -> list:
+        if isinstance(data, str):
+            data = data.encode('ASCII', 'ignore')
+        if not data or data not in self._rx_buff:
+            return []
+        lines = self._rx_buff.split(CR)
+        cut_index = 0
+        for i, line in enumerate(lines[:-1]):           # the last piece has no CR yet: not complete
+            cut_index += len(line) + len(CR)
+            if line.lstrip(b'\n').lstrip().startswith(data):
+                if cut_rx_buff:
+                    self._rx_buff = bytes(self._rx_buff[cut_index:])
+                return [el.lstrip(b'\n') for el in lines[:i + 1]]
         return []
 
     def _get_next_mail_fm_rx_buff(self, bin_mode=False):
@@ -827,18 +848,23 @@ class BBSConnection:
 
     def _wait_f_new_msg_header(self):
         # 3
-        rx_lines = self._get_lines_fm_rx_buff('F>', cut_rx_buff=True)
+        rx_lines = self._get_lines_fm_rx_buff('F>', cut_rx_buff=True, whole_line=True)
         if rx_lines:
             self._ack_out_msg()
+            if self.is_closed():
+                return                  # _ack_out_msg ended the session: no proposals taken, no FS sent
             ret = self._parse_header(rx_lines)
             fs_line = fs_answer(ret[0], b1=self._is_b1_mode())
             self._connection_tx(b'FS ' + fs_line.encode('ASCII', 'ignore') + b'\r')
+            self._count_opt('mail_rx_no', str(ret[0]).count(FWD_RESP_N_OK))     # own answers: R/E stay apart
             if ret[1]:
                 self._state = 4
             else:
                 self._state = 2
-        elif self._get_lines_fm_rx_buff('FF', cut_rx_buff=True):
+        elif self._get_lines_fm_rx_buff('FF', cut_rx_buff=True, whole_line=True):
             self._ack_out_msg()
+            if self.is_closed():
+                return
             if self._is_fwd_q():
                 tx = self._tx_msg_header + b'F>\r'
                 self._connection_tx(tx)
@@ -849,10 +875,10 @@ class BBSConnection:
                 # (state 11): one answer more, and a lost frame left the session hanging until the timeout.
                 BBS_LOG.info(self._logTag + 'FF received, nothing to send: FQ and disconnect')
                 self._close(send_fq=True)
-        elif self._get_lines_fm_rx_buff('FQ', cut_rx_buff=False):
+        elif self._get_lines_fm_rx_buff('FQ', cut_rx_buff=False, whole_line=True):
             self._state = 21
             self.end_conn()
-        elif self._get_lines_fm_rx_buff('**', cut_rx_buff=False):
+        elif self._get_lines_fm_rx_buff('**', cut_rx_buff=False, whole_line=True):
             self.e = True
             BBS_LOG.error(f"{self._dest_bbs_call} is sending Error: {self._rx_buff}")
             self._state = 21
@@ -910,7 +936,7 @@ class BBSConnection:
         E : There is an error in the line
         !offset or Aoffset : Yes, message accepted from (Offset)
         """
-        rx_bytes = self._get_lines_fm_rx_buff('FS', cut_rx_buff=True)
+        rx_bytes = self._get_lines_fm_rx_buff('FS', cut_rx_buff=True, whole_line=True)
         if not rx_bytes:
             return False
         fs_line = ''
@@ -974,24 +1000,29 @@ class BBSConnection:
             self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
             self._send_next_time.append(fwd_id)
             self._bbs.ack_next_fwd_q(fwd_id, 'SW')
+        # R42 BBS hunt: one answer per proposal as handled above ('!0' = '+', missing = '='). With the raw FS
+        # line a short or long answer made _ack_out_msg end the session at the partner's next F>/FF, and the
+        # mails it took were never acked 'S+'.
+        codes = ['+' if code == '!' and not offset else code for code, offset in tokens[:len(bids)]]
+        self._tx_fs_list = ''.join(codes + [FWD_RESP_LATER] * (len(bids) - len(codes)))
         self._tx_msg_header = b''
         self._state = 3
         return True
 
     def _wait_fq(self):
         # 11
-        if self._get_lines_fm_rx_buff('FF', cut_rx_buff=True):
+        if self._get_lines_fm_rx_buff('FF', cut_rx_buff=True, whole_line=True):
             # self._connection_tx(b'FQ\r')
             self.end_conn()
             return
-        if self._get_lines_fm_rx_buff('FQ', cut_rx_buff=True):
+        if self._get_lines_fm_rx_buff('FQ', cut_rx_buff=True, whole_line=True):
             self._state = 21
             self.end_conn()
             return
-        if self._get_lines_fm_rx_buff('F>', cut_rx_buff=False):
+        if self._get_lines_fm_rx_buff('F>', cut_rx_buff=False, whole_line=True):
             self._state = 3
             return
-        if self._get_lines_fm_rx_buff('**', cut_rx_buff=False):
+        if self._get_lines_fm_rx_buff('**', cut_rx_buff=False, whole_line=True):
             self.e = True
             BBS_LOG.error(f"{self._dest_bbs_call} is sending Error: {self._rx_buff}")
             self._state = 21
@@ -1214,6 +1245,8 @@ class BBSConnection:
         self._rx_msg_header = {}
         code = self._check_rx_proposal(msg, self._logTag + 'W0RLI-RX> ', text)
         self._connection_tx(w0rli.answer(code, self._feat_flag))
+        if code == FWD_RESP_N_OK:
+            self._count_opt('mail_rx_no')
         if code in (FWD_RESP_OK, FWD_RESP_HLD):
             if self._w_cr_end and self._rx_buff.startswith(LF):
                 self._rx_buff = self._rx_buff[1:]
@@ -1265,6 +1298,7 @@ class BBSConnection:
             self.end_conn()
             return
         BBS_LOG.info(self._logTag + f'Forward mode> {self._mode}')
+        self._count_opt('sessions_w0rli' if self._mode == w0rli.MODE_W0RLI else 'sessions_fbb')
         if self._mode == w0rli.MODE_W0RLI:
             if self._handshake:
                 # Called (slave): abbreviated prompt after the master's SID
@@ -1492,6 +1526,9 @@ class BBSConnection:
             self._keep_rx_error(msg, bid, f"parser error: {type(ex).__name__}")
         # _parse_msg removes the BID on success and on DB errors; make sure it is gone
         self._rx_msg_header.pop(bid, None)
+        # R42 BBS hunt: free the BID for later offers whatever the result. Kept after a failed store, every later
+        # offer of this mail (any partner) got '=' until restart; after a good store the DB check answers '-'.
+        self._bbs.delete_incoming_fwd_bid(bid)
 
     def _keep_rx_error(self, msg: bytes, bid: str, reason: str):
         subject = self._rx_msg_header.get(bid, {}).get('subject', b'') or b''
@@ -1557,22 +1594,21 @@ class BBSConnection:
             logger.debug(f"{k}: {v}")
         logger.debug('-----------------------------------------')
         #########################
-        # User DB
-        for stamp_ent in path_data:
-            bbs_address = stamp_ent.get('bbs_address', '')
-            if not bbs_address:
-                continue
-            self._userDB.set_PRmail_BBS_address(bbs_address)
-        self._userDB.set_PRmail_address(from_address)
+        # User DB (R42 hunt: side data only, an error here must not lose the mail)
+        try:
+            for stamp_ent in path_data:
+                bbs_address = stamp_ent.get('bbs_address', '')
+                if not bbs_address:
+                    continue
+                self._userDB.set_PRmail_BBS_address(bbs_address)
+            self._userDB.set_PRmail_address(from_address)
+        except Exception:
+            logger.exception(logTag + f"BID {bid}: user DB update failed, the mail is stored anyway")
         #########################
         # SQL
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
-        if res and hasattr(self._bbs, 'note_rx_bid'):
-            self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
-        if res and hasattr(self._bbs, 'note_rx_path'):
-            # PRIO 58c: network data (edges, way to us) from the R: lines
-            self._bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], self._dest_bbs_call,
-                                   self._rx_msg_header.get(bid, {}).get('message_type', ''))
+        if res:
+            self._after_rx_stored(bid, path_data, logTag)
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")
@@ -1582,8 +1618,33 @@ class BBSConnection:
             return
 
         # self._bbs.handle_incoming_fwd(self._rx_msg_header[k]['bid_mid'])
-        self._bbs.get_port_handler().api.set_pmsMailAlarm(True)
+        try:
+            self._bbs.get_port_handler().api.set_pmsMailAlarm(True)
+        except Exception:
+            logger.exception(logTag + f"BID {bid}: mail alarm failed, the mail is stored")
         del self._rx_msg_header[bid]
+
+    def _count_opt(self, stat_key: str, val: int = 1):
+        """ counting patch: optional statistic keys, never breaks the session """
+        if val <= 0 or not hasattr(self._bbs, 'count_opt_statistic'):
+            return
+        try:
+            self._bbs.count_opt_statistic(self._dest_bbs_call, stat_key, val)
+        except Exception:
+            logger.exception(self._logTag + f'statistic {stat_key}')
+
+    def _after_rx_stored(self, bid: str, path_data, logTag: str):
+        """ R42 hunt (review 4): the mail is in the DB. An error in these side notes was caught by _parse_msg_safe
+            as a parser error: counted mail_rx_error, raw text kept in rx_error and a sysop PN for a good mail. """
+        try:
+            if hasattr(self._bbs, 'note_rx_bid'):
+                self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
+            if hasattr(self._bbs, 'note_rx_path'):
+                # PRIO 58c: network data (edges, way to us) from the R: lines
+                self._bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], self._dest_bbs_call,
+                                       self._rx_msg_header.get(bid, {}).get('message_type', ''))
+        except Exception:
+            logger.exception(logTag + f"BID {bid}: stored, but the BID/path notes failed")
 
     ########################################################
     #

@@ -28,6 +28,7 @@ ROUTING UNBLOCK <destination> <neighbour>
 ROUTING AUTO shows the autorouting (TheNetNode L4AUTO): port modes,
 filters, automatic links and the last refused stations.
 @sysop
+ROUTING AUTO ON|OFF              main switch, port modes stay
 ROUTING AUTO PORT <n> <0..4>     mode of a port
 ROUTING AUTO KM <0..20000>       maximum distance
 ROUTING AUTO UNKNOWN ON|OFF      stations without locator

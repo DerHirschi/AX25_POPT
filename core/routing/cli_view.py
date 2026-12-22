@@ -107,8 +107,17 @@ def _putnod(node, options: int) -> str:
     return out
 
 
+def _call_key(call: str) -> tuple:
+    """Order of AX.25 addresses: base call padded to 6 with spaces, then the SSID as a number
+    ('DB0AZ' < 'DB0AZ-1' < 'DB0AZA', 'X-2' < 'X-10')."""
+    base, ssid = split_call(call)
+    return f'{base:<6}', ssid
+
+
 def _sorted_nodes(db):
-    return sorted(db.nodes.values(), key=lambda n: (n.alias or n.call).upper())
+    """NODES, DEST and 'R <call>' list the nodes by call, like TNN (TEST02/03 captures 22.12.,
+    handbook example of NODES); the alias does not count."""
+    return sorted(db.nodes.values(), key=lambda n: _call_key(n.call))
 
 
 def _mask_match(text: str, mask: str) -> bool:
@@ -150,7 +159,9 @@ def parse_nodes_filter(args: str) -> dict | None:
             on_call, word = True, word[1:]
         elif ':' in word:
             on_alias, word = True, word.split(':', 1)[0]
-        if '*' in word or '?' in word:
+        # handbook NODES <laufzeit> <name>: the name may be a call or an alias, '*' and '?' optional;
+        # ':name' / 'name:' limit it to the call / alias part. Only a bare name alone is one node.
+        if word and ('*' in word or '?' in word or on_call or on_alias or found):
             flt['mask'] = word.upper()
             flt['on_call'] = on_call or not on_alias
             flt['on_alias'] = on_alias or not on_call
@@ -177,10 +188,10 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
             if node.hidden and not show_all:
                 continue
             quality, best = db.find_best(node.call, options & OPTIONS_MASK)
-            if best is None:
-                continue
+            if best is None and not show_all:
+                continue        # 'N *', 'D *' and filters: a node without such a way shows '-/ -' (TNN 'D *')
             if flt is not None:
-                if flt['nbr'] and best.call != flt['nbr']:
+                if flt['nbr'] and (best is None or best.call != flt['nbr']):
                     continue
                 if flt['mask']:
                     ok = (flt['on_call'] and _mask_match(node.call.split('-')[0], flt['mask'])) or \
@@ -583,7 +594,7 @@ def show_auto(snap: dict) -> str:
     modes = ', '.join(f'P{p}={AUTO_MODE_TEXT.get(m, m)}' for p, m in sorted(ports.items())) or 'off'
     km = f"max {fmt_distance(cfg.get('max_km'), decimals=0)}" if cfg.get('max_km') else 'no distance limit'
     lines = [
-        f"Autorouting: {modes}",
+        f"Autorouting: {modes}" if cfg.get('enabled', True) else f"Autorouting: OFF (global switch; ports {modes})",
         f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
         f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link",
         f"C-Text:      held on auto ports, " + (', '.join(f'P{p}={v}s' for p, v in sorted(

@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 from cfg.popt_config import POPT_CFG
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
@@ -151,8 +151,13 @@ class APRSigateSettings(ttk.Frame):
             POPT_CFG.set_CFG_aprs_igate(new_cfg)
             return True
 
-        except Exception as ex:
-            logger.error(f"Fehler beim Speichern der I-Gate Config: {ex}")
+        except (tk.TclError, ValueError) as ex:
+            # Fehlerjagd r42: a typo in a number field kept the whole tab unsaved without a word; the
+            # outcome stays the same (nothing of this tab is saved), the user is told now
+            logger.warning(f"APRS settings I-Gate: not saved, invalid number: {ex}")
+            messagebox.showwarning(get_strTab('aprs_set_err_title', POPT_CFG.get_guiCFG_language()),
+                                   get_strTab('aprs_set_err_number', POPT_CFG.get_guiCFG_language())
+                                   .format('I-Gate'), parent=self)
             return False
 
     def destroy_win(self):

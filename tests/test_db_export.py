@@ -509,6 +509,28 @@ class TestRotation(ExportBase):
                                                         'popt_db_export_20261222-033000'])
 
 
+    def test_export_that_cannot_be_removed_is_a_warning(self):
+        """ CLEANUP>CORE-11 for the exports: the folder stays, reported with count and reason, level warn. """
+        first = self.export(now=datetime(2026, 12, 20, 3, 30))
+        real = shutil.rmtree
+
+        def rmtree(path, *a, **kw):
+            if path == first.file:
+                exc = PermissionError(13, 'Permission denied', path)
+                if 'onexc' in kw:
+                    kw['onexc'](os.unlink, path, exc)
+                else:
+                    kw['onerror'](os.unlink, path, (PermissionError, exc, None))
+                return
+            real(path, *a, **kw)
+        with mock.patch('sql_db.db_export.shutil.rmtree', side_effect=rmtree):
+            res = self.export(now=datetime(2026, 12, 22, 3, 30), keep_daily=1, keep_weekly=0)
+        self.assertTrue(res.ok, res)
+        self.assertEqual(res.details['removed'], [])
+        self.assertEqual((res.details['rotate_failed'], res.level), (1, 'warn'))
+        self.assertEqual(res.details['rotate_error'], os.path.basename(first.file) + ': Permission denied')
+        self.assertTrue(os.path.isdir(first.file))
+
 class TestMysqlMaintMixin(ExportBase):
 
     def test_sqlite_gives_none(self):

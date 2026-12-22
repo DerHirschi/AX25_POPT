@@ -4,6 +4,7 @@
 @see LANG, ENCODER
 With a number: long output stops after that many lines and waits:
   Return = next page, O = rest without stop, A = abort.
+In mail lists: Return = next page, R <nr> = read, A = abort.
 Without a number: page stop off.
 Example:
   OP 20

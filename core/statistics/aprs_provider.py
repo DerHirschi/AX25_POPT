@@ -34,7 +34,7 @@ RING_DECISION = 'dec:'      # + IGate / digi decision code (ax25aprs/aprs_decisi
 DEC_IGATE_RF_IS = 'ig_is_ok'    # heard on RF, gated to APRS-IS
 DEC_IGATE_IS_RF = 'ig_rf_ok'    # from APRS-IS, sent on RF
 DEC_DIGI = 'digi_ok'            # digipeated
-RING_MSG = 'msg:'               # + rx tx ack rej timeout resent: own messages (DEV-APRS 85510f84)
+RING_MSG = 'msg:'               # + rx tx ack rej timeout resent unsent: own messages (DEV-APRS 85510f84, b2d5025b)
 RING_BEACON_TX = 'bcn:tx'       # beacons sent, per beacon and port
 
 # metric id -> ring name (counter metrics)
@@ -52,11 +52,13 @@ COUNTERS = {
     'msg_rej': RING_MSG + 'rej',
     'msg_timeout': RING_MSG + 'timeout',
     'msg_resent': RING_MSG + 'resent',
+    'msg_unsent': RING_MSG + 'unsent',      # never went out (APRS>STATISTIK-19)
     'bcn_tx': RING_BEACON_TX,
 }
 CLI = {'rx_rf': 'RX RF', 'rx_is': 'RX IS', 'msg': 'Msg', 'igate_rf_is': 'IG RF>IS', 'igate_is_rf': 'IG IS>RF',
        'digi': 'Digi', 'dupes': 'Dupes', 'stations': 'Stations', 'msg_rx': 'Msg RX', 'msg_tx': 'Msg TX',
-       'msg_ack': 'Ack', 'msg_rej': 'Rej', 'msg_timeout': 'Timeout', 'msg_resent': 'Resent', 'bcn_tx': 'Beacons'}
+       'msg_ack': 'Ack', 'msg_rej': 'Rej', 'msg_timeout': 'Timeout', 'msg_resent': 'Resent', 'msg_unsent': 'Unsent',
+       'bcn_tx': 'Beacons'}
 
 
 class APRSTrafficProvider(StatProvider):
@@ -188,7 +190,7 @@ class APRSTrafficProvider(StatProvider):
             ]),
             ViewDef('messages', 'stat_v_aprs_messages', [
                 PanelDef('kpi', ['msg_tx', 'msg_rx', 'msg_open', 'msg_ack_rate']),
-                PanelDef('bar', ['msg_tx', 'msg_ack', 'msg_rej', 'msg_timeout', 'msg_resent']),
+                PanelDef('bar', ['msg_tx', 'msg_ack', 'msg_rej', 'msg_timeout', 'msg_resent', 'msg_unsent']),
                 PanelDef('timeseries', ['msg_rx']),
                 PanelDef('timeseries', ['bcn_tx']),
             ]),

@@ -30,11 +30,12 @@ STATUS = {
     'rej': ('⛔', 'aprs_side_st_rej'),
     'timeout': ('❌', 'aprs_side_st_timeout'),
     'noack': ('', 'aprs_side_st_noack'),
+    'unsent': ('⚠', 'aprs_side_st_unsent'),
     'read': ('', ''),
     'heard': ('', ''),
 }
 _OWN_STATE = {'queued': 'open', 'sent': 'open', 'resent': 'open', 'ack': 'ack', 'old': 'ack',
-              'rej': 'rej', 'timeout': 'timeout', 'noack': 'noack'}
+              'rej': 'rej', 'timeout': 'timeout', 'noack': 'noack', 'unsent': 'unsent'}
 
 
 class ReadMarks:

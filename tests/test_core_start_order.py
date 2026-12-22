@@ -2,6 +2,7 @@
 P0 - every late part reads as None from the first line on (no AttributeError for early askers),
 P1 - the routing engine is built before LocalConverse and the ports and started after the ports.
 The heavy parts are replaced by recorders; the order of the real __init__ is what is tested."""
+import threading
 import unittest
 from contextlib import ExitStack
 from unittest import mock
@@ -20,7 +21,10 @@ BUILDERS = ('SQL_Database', 'StatisticsHub', 'DbNightJob', 'MH', 'ThreadManager'
             'ConnectionManager', 'PipeManager', 'PoPTSchedule_Tasker', 'ax25Multicast', 'LocalConverse',
             'CliMonitorManager', 'RoutingEngine', 'create_security', 'install_security', 'create_notify',
             'install_notify', 'create_ext_process', 'start_port_relink', 'poptGPIO_main', 'SensorManager',
-            'default_sources', 'AutomationManager', 'PoPTCoreTasker', 'prune_old_logs', '_load_sound')
+            'default_sources', 'AutomationManager', 'PoPTCoreTasker', 'prune_old_logs', '_load_sound',
+            # starts a thread on the (mock) MH: unmocked it polled the MagicMock every second until the end of
+            # the run and let the cyclic GC free Tk objects of GUI tests in its thread (TK-GC1)
+            'start_conn_hist_worker')
 
 
 def _read(core, getter):
@@ -62,6 +66,17 @@ def _run_init(hooks=None, gui_app=False):
         stack.enter_context(mock.patch.object(popt_core.logger, 'info'))
         PoPTCore.__init__(core, gui_app=gui_app)
     return core, order
+
+
+class TestNoThreadLeft(unittest.TestCase):
+    """ TK-GC1: the mocked __init__ must not leave a thread of the core running after the test """
+
+    def test_init_starts_no_thread(self):
+        before = set(threading.enumerate())
+        for gui_app in (False, True):
+            _run_init(gui_app=gui_app)
+        left = [t.name for t in threading.enumerate() if t not in before and t.is_alive()]
+        self.assertEqual(left, [])
 
 
 class TestSlots(unittest.TestCase):

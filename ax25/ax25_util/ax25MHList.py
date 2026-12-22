@@ -27,7 +27,7 @@ from core.station_alarm import WINDOW as HEARD_DAYS, StationAlarm, days_set, mar
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.socket_fnc import check_ip_add_format
-from fnc.str_fnc import conv_time_for_sorting, conv_time_for_key
+from fnc.str_fnc import conv_time_for_key
 
 SHORT_MH_LEN = 40
 DX_HIST_MAX = 500           # DX alarm history entries kept (perma history and marked calls)
@@ -169,6 +169,16 @@ def get_dx_tx_alarm_his_pack(
 def _time_key(value) -> datetime:
     """ Sort key for last_seen; entries without a readable time are the oldest. """
     return value if isinstance(value, datetime) else datetime.min
+
+
+def _sort_num(value) -> float:
+    """ sort key of a number field; not a number sorts lowest """
+    if isinstance(value, bool):
+        return float(value)
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return float('-inf')
 
 
 def count_path(ent, key: str, when, keep: int = MH_PATHS_PER_CALL):
@@ -321,25 +331,52 @@ class MHList:
             with open(CFG_mh_data_file, 'rb') as inp:
                 mh_load = pickle.load(inp)
         except FileNotFoundError:
-            logger.info("MH: no MH file yet, starting empty")     # first start: expected
-        except EOFError:
-            logger.warning(f"MH: {CFG_mh_data_file} is empty or cut off. Creating new MH !")
-        except (pickle.UnpicklingError, AttributeError, ImportError) as e:
-            logger.error(f"MH: {CFG_mh_data_file} unreadable ({e!r}). Creating new MH !")
+            logger.info("MH: no MH file yet, starting empty")     # first start: expected (LOGS-4)
+        except EOFError as e:
+            if os.path.getsize(CFG_mh_data_file):
+                self._mh_file_broken(e)                 # cut off: broken, not missing
+            else:
+                logger.warning(f"MH: {CFG_mh_data_file} is empty. Creating new MH !")
+            mh_load = {}
+        except Exception as e:  # noqa: a damaged pickle raises nearly anything (UnicodeDecodeError, TypeError,
+            # ValueError, MemoryError, OverflowError ...); PoPT must start anyway
+            self._mh_file_broken(e)
+            mh_load = {}
+        if mh_load and not isinstance(mh_load, dict):
+            self._mh_file_broken(TypeError(type(mh_load).__name__))
             mh_load = {}
 
         if mh_load:
-            if type(list(mh_load.keys())[0]) is int:    # New (each Port own MH)
-                logger.info("MH: loading new MH")
-                self._load_MH_new(mh_load)
-            else:
-                # Load old MH List Format VER < '2.101.4'
-                logger.info("MH: loading old MH")
-                self._load_MH_old(mh_load)
+            try:
+                if type(list(mh_load.keys())[0]) is int:    # New (each Port own MH)
+                    logger.info("MH: loading new MH")
+                    self._load_MH_new(mh_load)
+                else:
+                    # Load old MH List Format VER < '2.101.4'
+                    logger.info("MH: loading old MH")
+                    self._load_MH_old(mh_load)
+            except Exception as e:      # noqa: content of a damaged file, see above
+                self._mh_file_broken(e)
+                self._MH_db = {}
         self._load_MH_update_ent()
         repaired = _repair_shared_containers(self._MH_db)
         if repaired:
             logger.warning(f"MH: {repaired} entries had shared route/destination data (old bug), rebuilt")
+
+    @staticmethod
+    def _mh_file_broken(err):
+        """ The MH file cannot be used: keep a copy (<file>.corrupt-<time>, never overwritten), start with an
+            empty MH. Without the copy the next save would write over the only remaining data. """
+        target = f"{CFG_mh_data_file}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"
+        n = 1
+        while os.path.exists(target):
+            target = f"{CFG_mh_data_file}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}-{n}"
+            n += 1
+        try:
+            shutil.copy2(CFG_mh_data_file, target)
+        except OSError as ex:
+            target = f'none ({ex!r})'
+        logger.error(f"MH: {CFG_mh_data_file} unreadable ({err!r}), copy: {target}. Creating new MH !")
 
     def _load_MH_old(self, mh_load):
         if not mh_load:
@@ -358,6 +395,9 @@ class MHList:
         if not mh_load:
             return
         for port in list(mh_load.keys()):
+            if not isinstance(port, int) or not isinstance(mh_load[port], dict):
+                logger.warning(f"MH: port {port!r} of {CFG_mh_data_file} has no usable entries, skipped")
+                continue
             if port not in self._MH_db.keys():
                 self._MH_db[port] = {}
             for call in list(mh_load[port].keys()):
@@ -1160,42 +1200,40 @@ class MHList:
             yield from list(port_db.values())
 
     def _init_short_MH(self):
-        temp = {}
-        for ent in self._iter_entries():
-            time_str = conv_time_for_sorting(ent.last_seen)
-            if time_str in temp:
-                time_str += '-1'
-            temp[time_str] = ent
-        for k in sorted(temp.keys(), reverse=True):
-            self._short_MH.appendleft(temp[k])
-            if len(self._short_MH) == SHORT_MH_LEN:
-                break
+        """ the SHORT_MH_LEN entries heard last, oldest first (equal times: all of them count) """
+        ents = sorted(self._iter_entries(), key=lambda e: _time_key(getattr(e, 'last_seen', None)))
+        self._short_MH.extend(ents[-SHORT_MH_LEN:])
 
     def get_mh_db_by_port(self, port: int):
         return self._MH_db.get(port, {})
 
     def get_sort_mh_entry(self, flag_str: str, reverse: bool):
+        """ {key: entry} ordered by flag_str; reverse False = descending (newest first for 'last').
+            Numbers sort as numbers (dist, pack, rej, port, axipfail), equal values by call; every entry is kept.
+            The keys are only unique labels ('<port>:<call>'). """
         key_fnc = {
-            'last': lambda e: conv_time_for_sorting(e.last_seen),
-            'first': lambda e: conv_time_for_sorting(e.first_seen),
-            'port': lambda e: str(e.port_id),
-            'call': lambda e: e.own_call,
-            'loc': lambda e: e.locator,
-            'dist': lambda e: str(e.distance),
-            'pack': lambda e: str(e.pac_n),
-            'rej': lambda e: str(e.rej_n),
-            'proto': lambda e: self.proto_label(e),
+            'last': lambda e: _time_key(e.last_seen),
+            'first': lambda e: _time_key(e.first_seen),
+            'port': lambda e: _sort_num(e.port_id),
+            'call': lambda e: str(e.own_call),
+            'loc': lambda e: str(e.locator),
+            'dist': lambda e: _sort_num(e.distance),
+            'pack': lambda e: _sort_num(e.pac_n),
+            'rej': lambda e: _sort_num(e.rej_n),
+            'proto': lambda e: str(self.proto_label(e)),
             'route': lambda e: str(e.route),
             'axip': lambda e: str(e.axip_add),
-            'axipfail': lambda e: str(e.axip_fail),
+            'axipfail': lambda e: _sort_num(e.axip_fail),
         }[flag_str]
-        temp = {}
-        for ent in self._iter_entries():
-            key = key_fnc(ent)
-            while key in temp:
-                key += '1'
-            temp[key] = ent
-        return {k: temp[k] for k in sorted(temp.keys(), reverse=not reverse)}
+        rows = sorted(((key_fnc(ent), str(getattr(ent, 'own_call', ''))), n, ent)
+                      for n, ent in enumerate(self._iter_entries()))
+        if not reverse:
+            rows.reverse()
+        out = {}
+        for _key, n, ent in rows:
+            label = f"{getattr(ent, 'port_id', '')}:{getattr(ent, 'own_call', '')}"
+            out[label if label not in out else f'{label}#{n}'] = ent
+        return out
 
     def get_AXIP_fm_DB_MH(self, call_str: str, param_fail=0):
         if not call_str:

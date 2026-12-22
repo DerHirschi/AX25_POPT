@@ -151,6 +151,15 @@ class BbsStatProvider(StatProvider):
         ]
 
     def views(self):
+        views = self._views()
+        if self._ring() is None:
+            # the BBS does not feed fwd_hourly yet (CLEANUP>STATISTIK-11): no history charts that stay empty
+            for view in views:
+                view.panels = [p for p in view.panels if p.type != 'timeseries']
+        return views
+
+    @staticmethod
+    def _views():
         return [
             ViewDef('mails', 'stat_v_bbs_mails', [
                 PanelDef('kpi', ['partners', 'queued', 'mails']),

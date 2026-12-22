@@ -41,8 +41,8 @@ def ax25_hw_call(hwaddr: bytes) -> str:
 
 
 def _base(call: str) -> str:
-    call = str(call or '').upper().strip()
-    return call[:-2] if call.endswith('-0') else call
+    """ the call without its SSID (spec foreign_protocols_ax25_kernel §2 L1, finding S4: 'compared without SSID') """
+    return str(call or '').upper().strip().split('-')[0]
 
 
 def raw_right_hint() -> str:
@@ -116,9 +116,11 @@ class AX25KernelDEV(DeviceReopenMixin, AX25Port):
             return
         if _base(call) in own:
             self._if_call_warned = call
-            logger.warning(f'Port {self.port_id}: interface {self._port_param[0]} has the call {call} of a PoPT '
-                           f'station. The kernel AX.25 stack answers frames to it as well (two answers on the '
-                           f'air). Give the interface another call in axports/kissattach.')
+            logger.warning(f'Port {self.port_id}: interface {self._port_param[0]} has the call {call}, the call of '
+                           f'a PoPT station (compared without SSID). The kernel AX.25 stack answers frames to its '
+                           f'call as well: with the same SSID two answers on the air, with another SSID one '
+                           f'station on the air under two programs. Give the interface another call in '
+                           f'axports/kissattach.')
 
 
     def _close_handle(self, final=True):

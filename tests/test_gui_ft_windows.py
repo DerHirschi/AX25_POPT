@@ -30,6 +30,24 @@ class TestFileSend(unittest.TestCase):
         self.assertEqual(queue_files(conn_a, made), 0)          # twice: queued once
         self.assertEqual(conn_a.ft_queue, made)
 
+    def test_link_gone_keeps_the_dialog(self):
+        """ CLEANUP>FILETRANSFER-3: the connection went while the dialog was open - a message, the dialog and its
+            files stay (before: it closed without a word) """
+        made, closed, shown = [], [], []
+        win = SimpleNamespace(conn=None, _files={'i1': ('a.txt', 10)}, FileOBJ=None, _msg='msg',
+                              _new_file_obj=lambda p: made.append(SimpleNamespace(e=False, ft_init=lambda: True))
+                              or made[-1],
+                              _getTabStr=lambda key: f'<{key}>', destroy_win=lambda: closed.append(1))
+        real = guiFileTX.show_state
+        guiFileTX.show_state = lambda label, state, text: shown.append((label, state, text))
+        try:
+            FileSend._ok_btn_cmd(win)
+        finally:
+            guiFileTX.show_state = real
+        self.assertEqual(closed, [])
+        self.assertEqual(shown, [('msg', 'down', '<ft_send_link_gone>')])
+        self.assertEqual(win._files, {'i1': ('a.txt', 10)})
+
     def test_broken_file_not_queued(self):
         conn = SimpleNamespace(ft_queue=[])
         self.assertEqual(queue_files(conn, [SimpleNamespace(e=True), None]), 0)

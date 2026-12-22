@@ -595,11 +595,12 @@ class APRSmain(object):
 
     ################################
     # TX
-    def send_it(self, pack):
+    def send_it(self, pack) -> bool:
+        """ Returns True if the packet was handed on (APRS-IS connection or port); the caller decides
+        what a failed send means for its message (Fehlerjagd r42: the result was dropped before) """
         if pack['port_id'] == APRS_INET_PORT_ID:
-            self._send_APRS_as_AIS(pack)
-        else:
-            self.send_APRS_as_UI(pack)
+            return self._send_APRS_as_AIS(pack)
+        return self.send_APRS_as_UI(pack)
 
     def send_APRS_as_UI(self, pack):
         """ Returns True if the port accepted the UI frame """
@@ -647,9 +648,12 @@ class APRSmain(object):
         # print(f"send_as_AIS : {pack}")
         msg = pack['raw_message_text']
         pack_str = f"{pack['from']}>{pack['to']},TCPIP*:{msg}"
-        #print(f" AIS OUT > {pack_str}")
-        self.ais_tx(pack_str)
-        logger.debug(f"APRS →IS: {pack_str}")
+        sent = self.ais_tx(pack_str)
+        if sent:
+            logger.debug(f"APRS →IS: {pack_str}")
+        else:
+            logger.debug(f"APRS →IS: not sent (no APRS-IS connection): {pack['from']}>{pack['to']}")
+        return bool(sent)
 
     ##########################
     # WX

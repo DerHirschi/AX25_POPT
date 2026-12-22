@@ -143,6 +143,13 @@ ADMIN_PENDING_TIMEOUT = 3600
 ADMIN_WIRE_OVERHEAD = 9
 
 
+def escape_reserve(window: int) -> int:
+    """ Bytes kept free in a part for the PRP escaping (0x8D/0x8F are doubled, spec 2.1): compressed or binary
+    data has about 1 in 128 such bytes. Without it ~94 % of the parts were 1-10 bytes too long for one L2 window
+    and every part cost an extra I frame with its own RR round trip (R42 bug hunt, pair test at PacLen 160 x 3) """
+    return int(window) // 64 + 8
+
+
 class AdminV2Result:
     """ Client: fertig zusammengesetzte v2-Antwort (statt JSON-Bytes) an den Callback """
     __slots__ = ('result', 'hash', 'wire')
@@ -575,7 +582,7 @@ class PRPAdminHandler:
             budget = int(self._prp_root.get_stream_frame_budget())
         except (AttributeError, TypeError, ValueError):
             budget = 256
-        return max(PART_MIN, budget - ADMIN_WIRE_OVERHEAD)
+        return max(PART_MIN, budget - ADMIN_WIRE_OVERHEAD - escape_reserve(budget))
 
     # ===================================================================
     # Client: Response empfangen

@@ -49,6 +49,7 @@ class _ClockCase(unittest.TestCase):
 
     def feed(self, port_id=0, **kw):
         self.stat.add_frame(port_id, frame(**kw))
+        self.stat.flush_pending()       # finished minutes are written by the writer thread (STATISTIK-42)
 
 
 class TestStruct(unittest.TestCase):

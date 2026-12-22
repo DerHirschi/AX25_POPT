@@ -209,9 +209,11 @@ class FacadeComparisonTest(LegacyComparisonTest):
     def test_facade_cli_rights(self):
         """ N60: exactly like before - also custom rights without their base 'minimal' (as is_cli_right was).
         Not compared: is_cli_right('prp_admin') - PRP admin is asked through is_function_allowed only (N54 rule
-        there); the old is_cli_right gave it through 'all' to every level, the facade only to 'admin'. """
+        there); the old is_cli_right gave it through 'all' to every level, the facade only to 'admin'.
+        Not compared either: a right unknown to core/rights ('XYZ') - refused since the Fehlerjagd R42 (fail closed,
+        test_userdb_rights.UnknownRightTest); no code asks such a name. """
         for call in CALLS:
-            for right in CLI_RIGHTS + ('NODES', 'QUIT', 'XYZ', 'SEC', 'cli_esc', 'gui_rem_mon'):
+            for right in CLI_RIGHTS + ('NODES', 'QUIT', 'SEC', 'cli_esc', 'gui_rem_mon'):
                 for is_auth in (False, True):
                     for level in ('', 'telnet_guest', 'basic'):
                         self.assertEqual(self.rm._legacy_is_cli_right(call, right, is_auth, level),

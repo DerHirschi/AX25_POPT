@@ -6,5 +6,6 @@ UDB          Anzahl der Einträge
 UDB MD1ABC   öffentliche Angaben dieses Eintrags (Name, QTH, Locator,
              Heimat-BBS, Typ, Software, Web); nie Adressen, E-Mail, Rechte
 UDB MD1*     Suche: höchstens 20 Rufzeichen und die Zahl der Treffer
+             (auch jedes Wort unter 3 Zeichen, z. B. UDB MD)
 Beispiel:
   UDB MD1ABC

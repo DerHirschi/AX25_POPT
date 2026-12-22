@@ -242,6 +242,12 @@ class TestPeriods(unittest.TestCase):
         self.assertEqual(auto_resolution(T, T + 365 * 86400), 'day')
         # minute data younger than the period start, hour data exists -> hour
         self.assertEqual(auto_resolution(T, T + 86400, {'minute': T + 3600, 'hour': T - 86400}), 'hour')
+        # in-memory ring younger than the period (same oldest hour for hour and day): hourly, not day bars
+        ring = {'minute': T + 86400, 'hour': T + 20 * 3600, 'day': T + 20 * 3600}
+        self.assertEqual(auto_resolution(T, T + 86400, ring), 'hour')
+        self.assertEqual(auto_resolution(T, T + 7 * 86400, ring), 'hour')
+        # hour data younger, day data older (compacted tables) -> day
+        self.assertEqual(auto_resolution(T, T + 7 * 86400, {'hour': T + 86400, 'day': T - 86400}), 'day')
 
     def test_buckets(self):
         self.assertEqual(len(bucket_starts(T, T + 3 * 3600, 'hour')), 3)

@@ -4,7 +4,7 @@ with 'ui_', which SET_CONFIG of the remote admin refuses). Unreadable or out-of-
 default or the nearest limit; never raises.
 """
 from prp.prp_ui.burst import MODES
-from prp.prp_ui.obj_frame import PSIZE_MIN, PSIZE_MAX, INDEX_SPACE, n_pieces, n_blocks, n_list_pieces
+from prp.prp_ui.obj_frame import PSIZE_MIN, PSIZE_MAX, INDEX_SPACE, L_MAX, n_pieces, n_blocks, n_list_pieces
 
 KIB = 1024
 MIB = 1024 * 1024
@@ -30,11 +30,13 @@ BC_PER_PORT     = 2
 
 
 def fit_obj_max(obj_max: int, psize: int) -> int:
-    """ largest size <= obj_max whose L + N stays inside the index space (C.11 ui_obj_psize) """
+    """ largest size <= obj_max whose L fits its 1 byte and L + N stays inside the index space (C.11
+    ui_obj_psize; KOORDINATION>PRP-34 S1: at PSIZE ~32-90 a large obj_max needed L > 255) """
     size = int(obj_max)
     while size > 0:
         n = n_pieces(size, psize)
-        if n_list_pieces(n_blocks(n), psize) + n <= INDEX_SPACE:
+        l_pieces = n_list_pieces(n_blocks(n), psize)
+        if l_pieces <= L_MAX and l_pieces + n <= INDEX_SPACE:
             return size
         size -= psize * 64
     return psize

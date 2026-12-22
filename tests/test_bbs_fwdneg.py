@@ -258,11 +258,23 @@ class TestInput(unittest.TestCase):
         self.assertEqual(out, ['NEG NO proto'])
 
     def test_missing_end_times_out(self):
+        """ spec 4/5.3 (S7): NEG END within 120 s from the block start (AUTH OK at T0), not from the last line """
         b = self.b_after_auth()
         b.feed('NEG HADDR MD1BBS.#AB.DEU.EU', T0 + 10)
-        self.assertEqual(b.tick(T0 + 10 + fn.STEP_S - 1), [])
-        self.assertEqual(b.tick(T0 + 10 + fn.STEP_S + 1), ['NEG NO timeout'])
+        b.feed('NEG PN 1', T0 + 100)
+        self.assertEqual(b.tick(T0 + fn.STEP_S - 1), [])
+        self.assertEqual(b.tick(T0 + fn.STEP_S + 1), ['NEG NO timeout'])
         self.assertIsNone(b.draft)
+
+    def test_block_limit_in_every_block(self):
+        """ spec 2.2 (S7b): 40 lines per block also in the summary block, unknown keywords count """
+        a = fn.NegA(B, offer_a(), ('AUTH', PW), now=T0)
+        a.greeting('[PoPTBOX-2.120.1-BFMH$]', T0)
+        a.state = fn.S_SUMMARY
+        out = []
+        for i in range(fn.BLOCK_MAX + 1):
+            out += a.feed(f'NEG X{i} 1', T0)
+        self.assertEqual(out, ['NEG NO proto'])
 
     def test_whole_negotiation_limit(self):
         b = self.b_after_auth()

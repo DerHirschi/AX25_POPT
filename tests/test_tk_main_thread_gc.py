@@ -9,6 +9,7 @@ import threading
 import tkinter as tk
 import unittest
 import weakref
+from unittest import mock
 
 import tk_main_thread_gc as tmg
 
@@ -55,6 +56,66 @@ class TestCycleFreedInMainThread(unittest.TestCase):
         self.assertEqual(freed, [])
         self.assertTrue(tmg.collect_if_tk_used())
         self.assertEqual(freed, [True])
+
+    def test_cycle_released_by_a_thread_later_is_freed_in_the_main_thread(self):
+        """ TK-GC1: a helper thread drops the last outside reference after the test; allocations in other threads
+        must not free it (automatic GC off), the next after_test() does, in the main thread """
+        gc.collect()
+        root = tk.Tk()
+        root.withdraw()
+
+        class Holder:
+            pass
+        holder = Holder()
+        holder.var = tk.StringVar(root, value='x')
+        holder.me = holder
+        freed = []
+        weakref.finalize(holder.var, lambda: freed.append(threading.current_thread() is threading.main_thread()))
+        box = [holder]
+        del holder
+        root.destroy()
+        del root
+        tmg.after_test()                                            # the test ends: still held by the thread
+        self.assertEqual(freed, [])
+
+        def worker():
+            box.clear()                                             # last outside reference dropped here
+            junk = [[i] for i in range(200000)]                     # would trigger the automatic GC here
+            for item in junk:
+                item.append(item)                                   # cycles: generation 0 overflows many times
+        t = threading.Thread(target=worker)
+        t.start()
+        t.join()
+        self.assertEqual(freed, [])                                 # not in the worker thread
+        tmg.after_test()
+        if not freed:
+            gc.collect()
+        self.assertEqual(freed, [True])
+
+
+class TestAutomaticGcOff(unittest.TestCase):
+    def test_off_and_due_generation_collected(self):
+        self.assertFalse(gc.isenabled())
+        gc.enable()                                                 # a test switched it on: switched off again
+        tmg._state['tk_used'] = False
+        with mock.patch.object(tmg, 'generation_due', return_value=0), \
+                mock.patch.object(tmg.gc, 'collect', wraps=gc.collect) as collect:
+            self.assertTrue(tmg.after_test())
+        collect.assert_called_once_with(0)
+        self.assertFalse(gc.isenabled())
+        with mock.patch.object(tmg, 'generation_due', return_value=None):
+            self.assertFalse(tmg.after_test())
+
+    def test_generation_due(self):
+        with mock.patch.object(tmg.gc, 'get_count', return_value=(800, 3, 1)), \
+                mock.patch.object(tmg.gc, 'get_threshold', return_value=(700, 10, 10)):
+            self.assertEqual(tmg.generation_due(), 0)
+        with mock.patch.object(tmg.gc, 'get_count', return_value=(800, 11, 11)), \
+                mock.patch.object(tmg.gc, 'get_threshold', return_value=(700, 10, 10)):
+            self.assertEqual(tmg.generation_due(), 2)
+        with mock.patch.object(tmg.gc, 'get_count', return_value=(5, 0, 0)), \
+                mock.patch.object(tmg.gc, 'get_threshold', return_value=(700, 10, 10)):
+            self.assertIsNone(tmg.generation_due())
 
 
 if __name__ == '__main__':

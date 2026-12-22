@@ -200,9 +200,10 @@ class CompLink:
         """ //COMP OFF, <F2>; before_disconnect: TOP #HUF:NO# (both sides off at once), SP //COMP 0 """
         if not (self.tx or self.rx or self.pending):
             return []
-        if self.pending == 'on' and not before_disconnect:
-            # the user gives our #HUF:ON# up: a peer that switched on (its #HUF:1# still on the way) unpacks what
-            # comes, so #HUF:NO# goes packed and switches it off; a peer that stayed off sees one short packed line
+        if self.pending == 'on':
+            # the user gives our #HUF:ON# up (COMP OFF or the disconnect, comp.md 3.2): a peer that switched on (its
+            # #HUF:1# still on the way) unpacks what comes, so #HUF:NO# goes packed and switches it off before the
+            # held text; a peer that stayed off sees one short packed line
             self._set(False, False)
             self.pending = ''
             self.slow = False
@@ -218,7 +219,7 @@ class CompLink:
             return [Out(_line(FAMILY_SP, '0'), packed)]
         if before_disconnect:
             self._set(False, False)
-            self.pending = ''                       # an open #HUF:ON# is given up: the held text goes plain
+            self.pending = ''
             return [Out(_line(FAMILY_TOP, 'NO'), packed)] if packed else []
         self.pending = 'off'
         self._since = self._clock()

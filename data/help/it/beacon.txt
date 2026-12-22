@@ -16,6 +16,8 @@ Le modifiche richiedono SYS o il diritto beacon_sysop. Nuovo beacon: BEACON
 <porta> <min> <dest> [via ...], poi PoPT chiede il testo (una riga, al
 massimo 79 caratteri semplici; vuoto annulla). Il mittente è il nominativo
 di stazione della porta. DEL chiede prima, DEL Y cancella.
+Limiti nella CLI: intervallo da 10 a 1440 minuti, al massimo 3 beacon per
+porta; beacon_sysop vale solo per un nominativo verificato.
 Esempi:
   BEACON 1 30 BEACON MD1DIG
   BEACON 2 OFF

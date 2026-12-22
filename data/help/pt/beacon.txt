@@ -16,6 +16,8 @@ Alterações precisam de SYS ou do direito beacon_sysop. Nova baliza: BEACON
 <porta> <min> <destino> [via ...], depois o PoPT pede o texto (uma linha, no
 máximo 79 caracteres simples; vazio cancela). O remetente é o indicativo da
 estação da porta. DEL pergunta primeiro, DEL Y apaga.
+Limites na CLI: intervalo de 10 a 1440 minutos, no máximo 3 balizas por
+porta; beacon_sysop só vale para um indicativo comprovado.
 Exemplos:
   BEACON 1 30 BEACON MD1DIG
   BEACON 2 OFF

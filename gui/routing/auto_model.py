@@ -9,7 +9,7 @@ from __future__ import annotations
 from core.routing.config import AUTO_LIMITS, AUTO_MODES, AUTO_SWITCHES
 
 MODE_TYPE = {1: 'N-', 2: 'I', 3: 'F', 4: 'N'}    # link dialog type for a port mode
-REASONS = ('too_far', 'unknown_distance', 'max_links', 'configured', 'mode', 'own')
+REASONS = ('too_far', 'unknown_distance', 'max_links', 'configured', 'mode', 'off', 'own')
 SOURCES = ('link', 'nodes')
 
 

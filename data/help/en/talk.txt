@@ -6,8 +6,8 @@
 With a text TALK sends one line to a station that is connected to this
 node now (see USER). Without SSID TALK only reaches the station if it is
 connected exactly once; otherwise give the call with SSID. CH does the same
-by channel number. If the station is busy (mail, file, login), the line
-arrives before its next prompt.
+by channel number. A line has at most 200 characters. If the station is busy
+(mail, file, login), the line arrives before its next prompt.
 Without a text a talk starts: every line goes to the station, its answers
 show up at once. End with /Q or Ctrl-Z; after 10 minutes without input or
 when the station leaves it ends by itself. For groups there is CONV.

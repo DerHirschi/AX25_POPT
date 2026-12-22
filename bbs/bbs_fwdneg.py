@@ -270,6 +270,7 @@ class _Neg:
         self.log_lines = []         # steps for the BBS log, never with answer or code
         self._start = now
         self._step = now
+        self._step_lines = 0        # lines within the current step (block), BLOCK_MAX at most (spec 2.2)
 
     @property
     def done(self) -> bool:
@@ -298,11 +299,19 @@ class _Neg:
             return []
         if not line_ok(line):
             return self._broken(line)
+        state = self.state
+        if state not in (S_CONNECT, S_HELLO):
+            self._step_lines += 1
+            if self._step_lines > BLOCK_MAX:    # spec 2.2: every block, unknown keywords count too (S7b)
+                return self._abort(R_PROTO)
         try:
             out = self._feed(line, now)
         except NegError as ex:
             return self._abort(ex.reason)
-        self._step = now
+        if self.state != state:
+            # spec 4/5.3 (S7): 120 s per step, a block timed from its start, not from its last line
+            self._step = now
+            self._step_lines = 0
         return out
 
     def _broken(self, line) -> list:

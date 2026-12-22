@@ -176,6 +176,23 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
         ent = self.db.get_entry('MD5ABC', add_new=False)
         self.assertEqual((ent.QTH, ent.Name, ent.ZIP), ('', 'Otto', '111'))
 
+    def test_clear_with_our_own_origin_refused(self):
+        """ a partner names our call as origin of a clear: never applied (it would clear even a self entry U) """
+        self.db.update('MD5ABC', {'name': 'Selbst', 'qth': 'Hier'}, 'U', ts=T0, create=True)
+        self.db.update('MD5ABC', {'zip': '111'}, 'A', ts=T0)
+        m = self.msg(self.rec('MD5ABC', uds1.Field('name', '', NOW, 'W', 0, 'MD1AAA'),
+                              uds1.Field('qth', '', NOW, 'I', 0, 'MD1AAA-5'),
+                              uds1.Field('zip', '', NOW, 'W', 0, 'MD1AAA'),
+                              uds1.Field('land', '', NOW, 'W', 0, 'MD1AAA')))
+        items = self.items(m)
+        self.assertEqual([merge.LOSE, merge.LOSE, merge.LOSE, merge.SAME], [it.action for it in items])
+        self.assertEqual(0, merge.apply(self.db, items))
+        ent = self.db.get_entry('MD5ABC', add_new=False)
+        self.assertEqual(('Selbst', 'Hier', '111'), (ent.Name, ent.QTH, ent.ZIP))
+        # the header sender itself claiming to be us gives the same origin
+        m2 = uds1.Message('DATA', 'MD1AAA', NOW, {}, (self.rec('MD5ABC', uds1.Field('name', '', NOW, 'W')),))
+        self.assertEqual([merge.LOSE], [it.action for it in self.items(m2)])
+
     def test_new_entry_limit(self):
         old = merge.MAX_NEW
         merge.MAX_NEW = 3

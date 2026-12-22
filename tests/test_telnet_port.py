@@ -76,6 +76,7 @@ class TestVirtualStation(unittest.TestCase):
 
     def test_dm_refused(self):
         self.vs.connect()
+        self.vs.take_rx_frames()        # the SABM went out: a DM now refuses it (before: answer to an older frame)
         self.vs.on_tx_frame(popt_frame('DM', pf=True))
         self.assertEqual(self.closed, ['refused'])
 
@@ -143,6 +144,7 @@ class TestVirtualStation(unittest.TestCase):
         self.assertEqual(self.closed, ['popt'])
         vs = VirtualStation(USER, NODE, on_closed=self.closed.append, clock=lambda: self.now[0])
         vs.connect()
+        vs.take_rx_frames()             # SABM out, then its UA
         vs.on_tx_frame(popt_frame('UA', pf=True))
         vs.disconnect()
         self.assertEqual(vs.state, DISCONNECTING)
@@ -1038,7 +1040,10 @@ class TestTelnetServer(unittest.TestCase):
         c = self.client()
         c.read_until(b'Call: ')
         c.send(b'MD1CAL\r\n')
-        self.assertIsNotNone(c.read_until(b'Already connected.'))
+        # no session holds the call (R42: a dropped one whose station still ends): the login waits for the
+        # release (TAKEOVER_WAIT_SEC), then busy. Online elsewhere -> at once: test_telnet_busy_no_attempt_r42
+        from ax25.ax25_ports.telnet.telnet_server import TAKEOVER_WAIT_SEC
+        self.assertIsNotNone(c.read_until(b'Already connected.', timeout=TAKEOVER_WAIT_SEC + 5))
         self.assertIn('login_fail:busy', self.kinds())
 
     def test_limits_per_ip_and_total(self):

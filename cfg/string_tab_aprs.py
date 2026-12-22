@@ -345,6 +345,32 @@ _APRS = {
                           'Opent het venster voor een nieuw APRS-bericht; pas daar wordt verzonden'),
     'aprs_side_empty': ('Keine APRS-Nachrichten', 'No APRS messages', 'Geen APRS-berichten'),
     'aprs_side_count': ('{} Nachrichten, {} neu', '{} messages, {} new', '{} berichten, {} nieuw'),
+    # Fehlerjagd r42: a message that did not go out (aprs_sms 'unsent', guiAPRSnewMSG)
+    'aprs_mw_tip_unsent': ('Nicht gesendet: keine APRS-IS-Verbindung bzw. Port nicht bereit',
+                          'Not sent: no APRS-IS connection or port not ready',
+                          'Niet verzonden: geen APRS-IS-verbinding of poort niet gereed'),
+    'aprs_side_st_unsent': ('nicht gesendet', 'not sent', 'niet verzonden'),
+    'aprs_nm_err_title': ('APRS-Nachricht', 'APRS message', 'APRS-bericht'),
+    'aprs_nm_err_addr': ('Empfänger oder Pfad ungültig (Rufzeichen höchstens 9 Zeichen). Nichts gesendet.',
+                        'Recipient or path invalid (call at most 9 characters). Nothing sent.',
+                        'Ontvanger of pad ongeldig (roepnaam hoogstens 9 tekens). Niets verzonden.'),
+    'aprs_nm_err_send': ('Nachricht nicht gesendet: keine APRS-IS-Verbindung bzw. Port nicht bereit.',
+                        'Message not sent: no APRS-IS connection or port not ready.',
+                        'Bericht niet verzonden: geen APRS-IS-verbinding of poort niet gereed.'),
+    'aprs_set_err_title': ('APRS-Einstellungen', 'APRS settings', 'APRS-instellingen'),
+    'aprs_set_err_number': ('Ungültige Zahl im Reiter „{}“. Dieser Reiter wurde nicht gespeichert.',
+                            'Invalid number in the tab "{}". This tab was not saved.',
+                            'Ongeldig getal in tabblad "{}". Dit tabblad is niet opgeslagen.'),
+    'aprs_set_err_pos': ('Breite/Länge „{}“ ist keine gültige Zahl (Dezimalpunkt, kein Komma). Gilt als 0; '
+                         'ist ein Locator eingetragen, wird die Position aus ihm genommen.',
+                         'Latitude/longitude "{}" is no valid number (decimal point, no comma). Taken as 0; '
+                         'with a locator the position is taken from it.',
+                         'Breedte/lengte "{}" is geen geldig getal (decimale punt, geen komma). Geldt als 0; '
+                         'met een locator wordt de positie daaruit genomen.'),
+    'aprs_set_err_port': ('Port „{}“ ist keine Zahl. Server und Port bleiben unverändert.',
+                          'Port "{}" is not a number. Server and port stay unchanged.',
+                          'Poort "{}" is geen getal. Server en poort blijven ongewijzigd.'),
+    'aprs_wx_csv_failed': ('CSV-Export fehlgeschlagen: {}', 'CSV export failed: {}', 'CSV-export mislukt: {}'),
     # PRIO 67 stage 2: row menus of the APRS tables (gui/aprs/aprs_row_actions.py); they only open windows
     'aprs_rm_show_map': ('Auf der Karte zeigen', 'Show on the map', 'Op de kaart tonen'),
     'aprs_rm_message_to': ('Nachricht an …', 'Message to …', 'Bericht aan …'),
@@ -449,6 +475,115 @@ _APRS = {
 # FR, CZ, PL, PT, IT, RU, UA, ESP of the message window (DEV-GUI GUI>APRS-20, 22.12.); keys without
 # an entry here get EN
 _APRS_8 = {
+    'aprs_wx_csv_failed': (
+        "Échec de l'export CSV : {}",
+        'Export CSV se nezdařil: {}',
+        'Eksport CSV nie powiódł się: {}',
+        'Falha na exportação CSV: {}',
+        'Esportazione CSV non riuscita: {}',
+        'Ошибка экспорта CSV: {}',
+        'Помилка експорту CSV: {}',
+        'Error en la exportación CSV: {}',
+    ),
+    # Fehlerjagd r42: APRS settings
+    'aprs_set_err_title': (
+        'Réglages APRS',
+        'Nastavení APRS',
+        'Ustawienia APRS',
+        'Configurações APRS',
+        'Impostazioni APRS',
+        'Настройки APRS',
+        'Налаштування APRS',
+        'Ajustes APRS',
+    ),
+    'aprs_set_err_number': (
+        "Nombre invalide dans l'onglet « {} ». Cet onglet n'a pas été enregistré.",
+        'Neplatné číslo v kartě „{}“. Karta nebyla uložena.',
+        'Nieprawidłowa liczba w zakładce „{}”. Zakładka nie została zapisana.',
+        'Número inválido no separador «{}». Este separador não foi guardado.',
+        'Numero non valido nella scheda «{}». La scheda non è stata salvata.',
+        'Неверное число во вкладке «{}». Вкладка не сохранена.',
+        'Неправильне число у вкладці «{}». Вкладку не збережено.',
+        'Número no válido en la pestaña «{}». No se guardó esta pestaña.',
+    ),
+    'aprs_set_err_pos': (
+        'Latitude/longitude « {} » invalide (point décimal, pas de virgule). Pris comme 0 ; avec '
+        'un locator, la position en est tirée.',
+        'Šířka/délka „{}“ není platné číslo (desetinná tečka, ne čárka). Bere se 0; s lokátorem se poloha vezme z něj.',
+        'Szerokość/długość „{}” nie jest poprawną liczbą (kropka, nie przecinek). Przyjęto 0; z '
+        'lokatorem pozycja pochodzi z niego.',
+        'Latitude/longitude «{}» não é um número válido (ponto decimal, sem vírgula). Conta como '
+        '0; com localizador a posição vem dele.',
+        'Latitudine/longitudine «{}» non è un numero valido (punto decimale, niente virgola). Vale '
+        '0; con un locatore la posizione è presa da esso.',
+        'Широта/долгота «{}» — неверное число (десятичная точка, не запятая). Считается 0; при '
+        'заданном локаторе позиция берётся из него.',
+        'Широта/довгота «{}» — неправильне число (десяткова крапка, не кома). Вважається 0; із '
+        'локатором позиція береться з нього.',
+        'Latitud/longitud «{}» no es un número válido (punto decimal, sin coma). Cuenta como 0; '
+        'con un localizador la posición se toma de él.',
+    ),
+    'aprs_set_err_port': (
+        "Le port « {} » n'est pas un nombre. Serveur et port inchangés.",
+        'Port „{}“ není číslo. Server a port zůstávají beze změny.',
+        'Port „{}” nie jest liczbą. Serwer i port bez zmian.',
+        'A porta «{}» não é um número. Servidor e porta ficam inalterados.',
+        'La porta «{}» non è un numero. Server e porta restano invariati.',
+        'Порт «{}» — не число. Сервер и порт не изменены.',
+        'Порт «{}» — не число. Сервер і порт не змінено.',
+        'El puerto «{}» no es un número. Servidor y puerto sin cambios.',
+    ),
+    # Fehlerjagd r42
+    'aprs_mw_tip_unsent': (
+        'Non envoyé : pas de connexion APRS-IS ou port pas prêt',
+        'Neodesláno: žádné spojení APRS-IS nebo port není připraven',
+        'Nie wysłano: brak połączenia APRS-IS lub port niegotowy',
+        'Não enviada: sem ligação APRS-IS ou porta não pronta',
+        'Non inviato: nessuna connessione APRS-IS o porta non pronta',
+        'Не отправлено: нет соединения APRS-IS или порт не готов',
+        "Не надіслано: немає з'єднання APRS-IS або порт не готовий",
+        'No enviado: sin conexión APRS-IS o puerto no listo',
+    ),
+    'aprs_side_st_unsent': (
+        'non envoyé',
+        'neodesláno',
+        'nie wysłano',
+        'não enviada',
+        'non inviato',
+        'не отправлено',
+        'не надіслано',
+        'no enviado',
+    ),
+    'aprs_nm_err_title': (
+        'Message APRS',
+        'Zpráva APRS',
+        'Wiadomość APRS',
+        'Mensagem APRS',
+        'Messaggio APRS',
+        'Сообщение APRS',
+        'Повідомлення APRS',
+        'Mensaje APRS',
+    ),
+    'aprs_nm_err_addr': (
+        "Destinataire ou chemin invalide (indicatif 9 caractères au plus). Rien n'a été envoyé.",
+        'Příjemce nebo cesta neplatná (značka nejvýše 9 znaků). Nic neodesláno.',
+        'Odbiorca lub ścieżka nieprawidłowa (znak najwyżej 9 znaków). Nic nie wysłano.',
+        'Destinatário ou caminho inválido (indicativo até 9 caracteres). Nada enviado.',
+        'Destinatario o percorso non valido (nominativo al massimo 9 caratteri). Nulla inviato.',
+        'Получатель или путь неверны (позывной не более 9 символов). Ничего не отправлено.',
+        'Одержувач або шлях неправильні (позивний не більше 9 символів). Нічого не надіслано.',
+        'Destinatario o ruta no válidos (indicativo de 9 caracteres como máximo). No se envió nada.',
+    ),
+    'aprs_nm_err_send': (
+        'Message non envoyé : pas de connexion APRS-IS ou port pas prêt.',
+        'Zpráva neodeslána: žádné spojení APRS-IS nebo port není připraven.',
+        'Wiadomość nie wysłana: brak połączenia APRS-IS lub port niegotowy.',
+        'Mensagem não enviada: sem ligação APRS-IS ou porta não pronta.',
+        'Messaggio non inviato: nessuna connessione APRS-IS o porta non pronta.',
+        'Сообщение не отправлено: нет соединения APRS-IS или порт не готов.',
+        "Повідомлення не надіслано: немає з'єднання APRS-IS або порт не готовий.",
+        'Mensaje no enviado: sin conexión APRS-IS o puerto no listo.',
+    ),
     # side tab 'APRS' (KOORDINATION>APRS-31)
     'aprs_side_tab': (
         'APRS',

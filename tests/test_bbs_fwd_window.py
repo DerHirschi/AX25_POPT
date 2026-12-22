@@ -109,6 +109,28 @@ class Box(unittest.TestCase):
         with p1, p2:
             return fnc(*args, **kw)
 
+    def test_stale_next_q_released_when_the_type_window_closes(self):
+        """ a next queue built while the PN window was open (call failed, next queue kept) must not offer the PN
+            after the window closed, also not to a partner that calls; its bytes go back """
+        q = self.bbs._fwd_BBS_q['MD2BBS']
+        self.cfg['pn_window'] = NIGHT
+        self.assertEqual(self.run_at(ts(21, 23), self.bbs._process_bbs_next_fwd_q, 'MD2BBS'), ['P1', 'B1'])
+        self.assertEqual(self.bbs._fwd_ports[0]['block_byte_c'], 20)
+        nq = self.run_at(ts(22, 12), self.bbs._process_bbs_next_fwd_q, 'MD2BBS')    # next day, window closed
+        self.assertEqual(nq, ['B1'])
+        self.assertEqual((q['bbs_fwd_q']['P1']['flag'], q['bbs_fwd_q']['B1']['flag']), ('F', '$'))
+        self.assertEqual(self.bbs._fwd_ports[0]['block_byte_c'], 10)
+        self.assertEqual(self.run_at(ts(22, 23), self.bbs._process_bbs_next_fwd_q, 'MD2BBS'), ['B1', 'P1'])
+
+    def test_stale_next_q_gives_no_call(self):
+        q = self.bbs._fwd_BBS_q['MD2BBS']
+        self.cfg['pn_window'] = NIGHT
+        q['bbs_fwd_q'].pop('B1')
+        self.run_at(ts(21, 23), self.bbs._process_bbs_next_fwd_q, 'MD2BBS')
+        self.assertEqual(q['bbs_fwd_next_q'], ['P1'])
+        self.run_at(ts(22, 12), self.bbs._check_new_port_task)                     # only the stale PN: no task
+        self.assertEqual(self.bbs._fwd_ports[0]['block_fwd_tasks'], [])
+
     def test_queue_no_call_outside_and_call_inside(self):
         self.cfg['conn_window'] = NIGHT
         self.run_at(ts(21, 12), self.bbs._check_new_port_task)
@@ -241,6 +263,34 @@ class Model(unittest.TestCase):
                 self.assertEqual(len(row), 11)
                 self.assertGreaterEqual(len(set(row[2:])), 7)
                 self.assertEqual({t.count('{}') for t in row}, {row[0].count('{}')})
+
+
+class NextQOverBlockLimit(unittest.TestCase):
+    """ TESTBBS>BBS-46 F2: a PN bigger than send_limit made the call, but the session offered nothing (only FF)
+        until the block timer was reset: the second look at the next queue saw the limit and returned [] """
+
+    at, run_at = Box.at, Box.run_at
+
+    def setUp(self):
+        Box.setUp(self)
+        del self.bbs._is_block_limit                         # the real one: send_limit 1 kB
+        self.bbs._fwd_port_cfg = {0: {'send_limit': 1}}
+        q = self.bbs._fwd_BBS_q['MD2BBS']['bbs_fwd_q']
+        q.pop('B1')
+        q['P1'].update(bytes_to_send=25_000, fwd_header='P MD3USR MD2BBS MD4ABC P1 25000', bin_mode=True)
+
+    def test_queued_mail_offered_in_the_session(self):
+        self.assertEqual(self.run_at(ts(21, 12), self.bbs._process_bbs_next_fwd_q, 'MD2BBS'), ['P1'])
+        self.assertTrue(self.bbs._is_block_limit(0))
+        hdr, bids = self.run_at(ts(21, 12), self.bbs.get_bbs_next_fwd_header_fm_next_q, 'MD2BBS', False)
+        self.assertEqual((hdr, bids), (b'FB P MD3USR MD2BBS MD4ABC P1 25000\r', ['P1']))
+
+    def test_nothing_new_over_the_limit(self):
+        q = self.bbs._fwd_BBS_q['MD2BBS']['bbs_fwd_q']
+        self.run_at(ts(21, 12), self.bbs._process_bbs_next_fwd_q, 'MD2BBS')
+        q['P2'] = dict(typ='P', flag='F', bytes_to_send=10)
+        self.assertEqual(self.run_at(ts(21, 12), self.bbs._process_bbs_next_fwd_q, 'MD2BBS'), ['P1'])
+        self.assertEqual(q['P2']['flag'], 'F')
 
 
 if __name__ == '__main__':

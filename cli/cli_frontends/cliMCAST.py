@@ -95,11 +95,26 @@ class MCastCLI(DefaultCLI):
             return 'CLI: Attribute Error Mcast-Server'
         return mcast_server.register_new_member(self._to_call_str, port_id=getattr(self._connection, 'port_id', None))
 
+    def _foreign_way(self, mcast_server) -> str:
+        """ '' if this connection comes over the MCast port from the station's own address, else the answer.
+            CH, CHINFO and SETAXIP act on the station of the connection: over L4, telnet, radio or another port the
+            call proves nothing (bug hunt 22.12.: SETAXIP showed any member's IP) """
+        check = getattr(mcast_server, 'is_own_connection', None)
+        conn = self._connection
+        if check is not None and check(self._to_call_str, getattr(conn, 'port_id', None),
+                                       getattr(conn, 'axip_add', None)):
+            return ''
+        logger.info(f"CLI: MCast command of {self._to_call_str} not over the MCast port from its address, refused")
+        return "\r # MCast: Only over the MCast AXIP port from your own address.\r"
+
     def _cmd_mcast_move_channel(self):
         mcast_server = self._port_handler.get_mcast_server()
         if not hasattr(mcast_server, 'move_channel'):
             logger.error("CLI: Attribute Error Mcast-Server. _cmd_mcast_move_channel()")
             return '\r # MCast: Attribute Error Mcast-Server\r'
+        refused = self._foreign_way(mcast_server)
+        if refused:
+            return refused
 
         if not self._parameter:
             return "\r # MCast: Error ! Invalid Channel !\r"
@@ -114,7 +129,9 @@ class MCastCLI(DefaultCLI):
         if not hasattr(mcast_server, 'get_channel_info_fm_member'):
             logger.error("CLI: Attribute Error Mcast-Server. _cmd_mcast_channel_info()")
             return '\r # MCast: Attribute Error Mcast-Server\r'
-        # if not self._parameter:
+        refused = self._foreign_way(mcast_server)
+        if refused:
+            return refused
         return mcast_server.get_channel_info_fm_member(member_call=str(self._to_call_str))
 
     def _cmd_mcast_channels(self):
@@ -132,6 +149,12 @@ class MCastCLI(DefaultCLI):
                         )):
             logger.error("CLI: Attribute Error Mcast-Server. _cmd_mcast_set_member_axip()")
             return '\r # MCast: Attribute Error Mcast-Server\r'
+        if not mcast_server.get_member_ip(self._to_call_str):
+            # e.g. connected via a radio port: no AXIP address known (B11)
+            return f"\r # MCast: No Address found for {self._to_call_str} !\r"
+        refused = self._foreign_way(mcast_server)
+        if refused:
+            return refused
         if not self._parameter:
             mcast_member_ip = mcast_server.get_member_ip(self._to_call_str)
             if len(mcast_member_ip) < 2:

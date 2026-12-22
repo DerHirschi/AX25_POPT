@@ -190,6 +190,7 @@ class TestPortStatistic(unittest.TestCase):
         stat.add_frame(1, _frame(flag='RR', raw_len=15, payload_len=0))
         stat._stat_minute -= timedelta(hours=1)       # same minute() one hour earlier
         stat.add_frame(1, _frame(flag='UI'))
+        stat.flush_pending()                          # the writer thread may not have run yet
         data = db.PortStat_insert_data.call_args[0][0]
         self.assertEqual((data['port_id'], data['N_pack'], data['n_I'], data['I'], data['DATA']),
                          (1, 2, 1, 30, 10))
@@ -227,6 +228,24 @@ class TestPortStatistic(unittest.TestCase):
         self.assertGreater(stat.get_bandwidth_all({0: 1200})[0], gen)
         stat.add_frame(0, _frame(raw_len=150, rx_time=datetime.fromtimestamp(now[0])))
         self.assertEqual(stat.get_bandwidth(0, baud=1200)[0], 10.0)
+
+    def test_bandwidth_after_clock_set_back(self):
+        """ Fehlerjagd 22.12.: after an NTP step back the history froze and all frames went into one bucket
+        (shown as 100 %) until the clock caught up again """
+        stat = PortStatistic()
+        t0 = datetime(2026, 1, 1, 12, 0, 5)
+        now = [t0.timestamp()]
+        stat._clock = lambda: now[0]
+        stat.add_frame(0, _frame(raw_len=150, rx_time=t0))
+        now[0] -= 3600                                                                  # clock set back 1 h
+        for sec in range(0, 60, 10):                                                    # one frame per bucket
+            now[0] += 10
+            stat.add_frame(0, _frame(raw_len=150, rx_time=datetime.fromtimestamp(now[0])))
+        bw = stat.get_bandwidth(0, baud=1200)
+        self.assertEqual(bw[:6], [10.0] * 6)                                            # newest first
+        self.assertLess(max(bw), 100.0)
+        now[0] += 30
+        self.assertEqual(stat.get_bandwidth(0, baud=1200)[:4], [0.0, 0.0, 0.0, 10.0])   # moves on again
 
     def test_byte_counters(self):
         stat = PortStatistic()

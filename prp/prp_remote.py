@@ -2,6 +2,9 @@
 (P)oPT (R)emote (P)rotocol
 """
 from UserDB.rights_manager import PRPRightsManager
+import logging
+
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from .prp_admin.prpAdmin_handler import PRPAdminHandler
 from .prp_auth_handler import PRPAuthHandler
@@ -33,6 +36,7 @@ class PRPremote:
 
         # == Connection
         self._connection   = connection
+        self._stream_warned = False
 
         # == PRP-Config
         try:
@@ -61,6 +65,7 @@ class PRPremote:
         self._prp_auth       = PRPAuthHandler(self)
         # == TX Buffer
         self._tx_buffer      = PrpTxBuffer()
+        self._tx_buffer.gate = self.stream_ok       # KOORDINATION>PRP-36: every PRP frame passes the BINARY gate
         # == RX Processor
         self._rx_processor   = PRP_RX_Processor(self)
         # == Transport Layer (L3, EXPERIMENTELL): auf AX.25-L2 aus (L2 sichert bereits, W8).
@@ -97,6 +102,26 @@ class PRPremote:
         if self._use_transporter():
             self._tx_scheduler = PRPTxScheduler(self)
 
+
+    def stream_ok(self) -> bool:
+        """ PRP needs an 8-bit transparent stream. A Telnet session gives one only with TRANSMIT-BINARY in both
+        directions (RFC 856, KOORDINATION>TELNET-23, telnet_login.md 2.2): without it no PRP is sent and an
+        incoming PRP frame is not answered (its bytes go to the CLI as text). Every other port: True. """
+        port = getattr(getattr(self, '_connection', None), 'own_port', None)
+        check = getattr(port, 'prp_transparent', None)
+        if not callable(check):
+            return True
+        try:
+            ok = bool(check(self._to_call_str))
+        except Exception as ex:
+            # called for every frame in and out, so a check that keeps failing must not flood the log
+            log_throttled(logger, logging.WARNING, ('prp_binary_check', str(getattr(self, '_uid', '?'))),
+                          f"PRP [{getattr(self, '_uid', '?')}]: Telnet BINARY check failed: {ex}")
+            ok = False          # fail closed: no PRP on a stream that may not be transparent
+        if not ok and not getattr(self, '_stream_warned', False):
+            self._stream_warned = True
+            logger.warning(f"PRP [{getattr(self, '_uid', '?')}]: Telnet session without BINARY: PRP not possible")
+        return ok
 
     @property
     def to_call_str(self):
@@ -305,6 +330,8 @@ class PRPremote:
 
     # == L3 TX
     def prp_tx_l3(self, l3_opt_id: int, l3_frame: bytes, prio=True):
+        if not self.stream_ok():
+            return False
         if not l3_frame:
             logger.error("PRP: prp_tx_l3 encode_l3_frame: no frame")
             return False
@@ -312,6 +339,8 @@ class PRPremote:
         return self._tx_buffer.write_to_buffer((l3_opt_id, l3_frame), prio=prio)
 
     def prp_tx_l3_ctrl(self, l3_opt_id: int, l3_frame: bytes, prio=True):
+        if not self.stream_ok():
+            return False
         if not l3_frame:
             logger.error("PRP: prp_tx_l3 encode_l3_frame: no frame")
             return False
@@ -321,6 +350,8 @@ class PRPremote:
     # == L4
     def prp_tx(self, opt_id: int, tx_flag: bool, data: bytes,
                prio=False, compress=True, send_uncompressed=True):
+        if not self.stream_ok():
+            return False
         frame = self._protocol.encode_frame(opt_id, tx_flag, data, compress, send_uncompressed)
         if not frame:
             if opt_id in PRP_TX_META_OPT_IDS:
@@ -335,7 +366,10 @@ class PRPremote:
         """
         Eingehende Daten vom AX25-Layer.
         Leitet einfach an den RX-Processor weiter.
+        Telnet ohne BINARY: kein PRP, die Bytes gehen unverändert an die CLI.
         """
+        if not self.stream_ok():
+            return data
         try:
             return self._rx_processor.process(data)
         except PrpDecodeError:
@@ -381,10 +415,14 @@ class PRPremote:
     # == OPT-ID 20 - Handshake
     def init_prp_handshake(self, remote_identy):
         """ Bekommt Station Identy Objekt von CLI """
+        if not self.stream_ok():
+            return
         self._handshake.init_from_cli(remote_identy)
 
     def manual_handshake(self, short_format=False):
         """Startet den PRP-Handshake manuell aus der GUI."""
+        if not self.stream_ok():
+            return False
         return self._handshake.initiate(short_format=short_format)
 
     @property

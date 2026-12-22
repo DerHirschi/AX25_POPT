@@ -77,6 +77,7 @@ class TelnetSession:
         self.login = login
         self.login_wait = 0.0          # set by the auth worker before a 'wait' result (brute force brake)
         self.takeover_until = 0.0      # a new login waiting for the old session of its call to end
+        self.takeover_mode = ''        # login mode to finish the wait with (a takeover: 'password')
         self.taken_over = False        # this session was ended by a new login of the same call
         self.decoder = decoder
         self.editor = LineEditor()
@@ -99,8 +100,13 @@ class TelnetSession:
 
     # ------------------------------------------------------------------ port thread
     def send(self, data: bytes):
-        """ PoPT text -> client (CR -> CR LF, IAC doubled). """
-        self.send_raw(encode_output(data))
+        """ PoPT text -> client (CR -> CR LF, IAC doubled; in binary mode only IAC doubled). """
+        self.send_raw(encode_output(data, binary=self.decoder.tx_binary))
+
+    @property
+    def binary(self) -> bool:
+        """ TRANSMIT-BINARY in both directions: the stream is 8-bit transparent (PRP, YAPP, ...). """
+        return bool(self.decoder.rx_binary and self.decoder.tx_binary)
 
     def send_raw(self, data: bytes):
         if not data:
@@ -361,6 +367,11 @@ class TelnetServer:
             if job is None:
                 return
             session, call, password = job
+            if getattr(session, 'state', LOGIN) != LOGIN:
+                # the client left (or the login was ended) while the job waited: its result would be dropped
+                # (_auth_result), so no password hash for it - connect, send a password, close in a loop
+                # must not queue unbounded checks of ~50 ms (seconds on a Pi) ahead of real logins (R42)
+                continue
             try:
                 # brute force brake (SECURITY>TELNET-5 T-a): before the password check, also for unknown calls
                 # (no hint that a call is unknown); calls without password (call access, guest) never wait
@@ -585,15 +596,27 @@ class TelnetServer:
                 self.access_log.log('rejected', self.port_id, session.ip, reason=f'probe:{proto}')
                 self._close(session, 'probe', notify_port=False)
                 return
-        clean, answer = session.decoder.feed(data)
+        parts, answer = session.decoder.feed_parts(data)
         session.send_raw(answer)
-        for line in session.editor.feed(clean):
-            if session.state == LOGIN:
-                session.send_raw(session.login.on_line(line, now))
-                self._after_login_step(session)
-            elif session.state == ONLINE:
-                session.input_added(len(line) + 1)
-                self._port.submit_input(session, line + b'\r')
+        for binary, clean in parts:
+            if binary and session.state == ONLINE:
+                # RFC 856: the bytes go unchanged into the link (no line editor, no CR/LF, NUL, BS/DEL rules)
+                rest = session.editor.pending
+                if rest:
+                    # a text line typed half before the switch goes first, as typed (no line end added)
+                    session.editor.clear()
+                    clean = rest + clean
+                if clean:
+                    session.input_added(len(clean))
+                    self._port.submit_input(session, clean)
+                continue
+            for line in session.editor.feed(clean):
+                if session.state == LOGIN:
+                    session.send_raw(session.login.on_line(line, now))
+                    self._after_login_step(session)
+                elif session.state == ONLINE:
+                    session.input_added(len(line) + 1)
+                    self._port.submit_input(session, line + b'\r')
 
     def _after_login_step(self, session):
         login = session.login
@@ -668,6 +691,12 @@ class TelnetServer:
                 # it waits in AUTH_WAIT until the port has ended the old session and the call is free
                 self._take_over(old, session, now)
                 return
+            if not self._call_held(session, call):
+                # the session of the call is gone already (the line dropped), only the port still ends its station
+                # and releases the call: wait for that like a takeover, no "Already connected." (R42 login soak)
+                session.takeover_until = now + TAKEOVER_WAIT_SEC
+                session.takeover_mode = reason      # call/guest stays call/guest (never 'password')
+                return
             self._finish_auth(session, False, 'busy', now, MSG_ALREADY)
             return
         self._finish_auth(session, ok, reason, now)
@@ -694,11 +723,23 @@ class TelnetServer:
                 return other
         return None
 
+    def _call_held(self, session, call: str) -> bool:
+        """ Another session holds the call: online with it, or a login waiting for it already. """
+        for other in self._sessions.values():
+            if other is session:
+                continue
+            if other.state == ONLINE and other.call == call:
+                return True
+            if other.state == LOGIN and other.takeover_until and other.login.call == call:
+                return True
+        return False
+
     def _take_over(self, old, session, now: float):
         old.taken_over = True
         old.send(f'\r{MSG_TAKEN_OVER}\r'.encode())
         self._port.submit_client_closed(old)          # the port ends the old station, then the call is free
         session.takeover_until = now + TAKEOVER_WAIT_SEC
+        session.takeover_mode = 'password'
         call = session.login.call
         # two clients reconnecting by themselves behind one address take turns: one log book line per call and
         # minute (SECURITY>TELNET-9 NIT-1); the audit keeps every takeover
@@ -717,7 +758,8 @@ class TelnetServer:
             return
         if self._port.reserve_call(session.login.call):
             session.takeover_until = 0.0
-            self._finish_auth(session, True, 'password', now)
+            # a takeover is a password login; a login waiting for a dropped session keeps its own mode
+            self._finish_auth(session, True, getattr(session, 'takeover_mode', '') or 'password', now)
         elif now >= session.takeover_until:
             session.takeover_until = 0.0
             self._finish_auth(session, False, 'busy', now, MSG_ALREADY)
@@ -731,6 +773,7 @@ class TelnetServer:
         login.pop_events()
         login.queued_lines = []
         session.queued_lines += session.editor.feed(b'')
+        session.decoder.allow_binary(True)        # RFC 856 from now on, never in the login dialog
         self.security.login_ok(session.ip, call)
         self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
         self._log_open(session, f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})',

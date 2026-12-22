@@ -8,6 +8,7 @@
     that the window empties in the Tk thread (after() timer), so no Tk call ever leaves the Tk thread.
 """
 import gc
+import os
 import queue
 import threading
 import tkinter as tk
@@ -121,6 +122,7 @@ class StatWindow(PoPTToplevel):
         self._pending = 0
         self._after_ids = []
         self._inbox = queue.SimpleQueue()   # (gen, request, result) from the hub thread
+        self._export_inbox = queue.SimpleQueue()    # (ok, path or error) from the CSV export thread
         self._poll_id = None
         self._traces = []                   # (variable, trace id), removed in destroy_win (B-0369)
         self._missed_refresh = False
@@ -145,7 +147,7 @@ class StatWindow(PoPTToplevel):
         menubar = tk.Menu(self, tearoff=False)
         data_menu = tk.Menu(menubar, tearoff=False)
         data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
-        menubar.add_cascade(label=s('data'), menu=data_menu, underline=0)
+        menubar.add_cascade(label=s('stat_menu_data'), menu=data_menu, underline=0)
         self.config(menu=menubar)
         # one ttk frame over the whole window: the paddings below show the theme background, not the
         # unthemed tk.Toplevel one (white stripes under awdark, KOORDINATION>STATISTIK-22)
@@ -346,7 +348,19 @@ class StatWindow(PoPTToplevel):
             except queue.Empty:
                 break
             self._on_result(gen, req, result)
+        self._export_results()
         self._poll_id = self.after(POLL_MS, self._poll)
+
+    def _export_results(self):
+        """ Tk thread: the outcome of a CSV export in the status line (CLEANUP>STATISTIK-12: a failed write
+        was only in the log) """
+        while True:
+            try:
+                ok, what = self._export_inbox.get_nowait()
+            except queue.Empty:
+                return
+            self._note = self._getTabStr('stat_export_done' if ok else 'stat_export_failed').format(what)
+            self._update_status()
 
     def _on_result(self, gen, req, result):
         if gen != self._gen or not self.winfo_exists():
@@ -655,12 +669,17 @@ class StatWindow(PoPTToplevel):
             return
         labels = {'__columns__': [tr(c) for c in audit.EXPORT_COLUMNS]}
 
+        inbox = self._export_inbox
+
         def job():
             try:
                 with open(path, 'w', newline='', encoding='utf-8') as file:
                     csv_export.write(file, table, labels=labels)
             except Exception as ex:   # noqa: BLE001 - report, the window stays usable
                 logger.error(f'Statistics window: CSV export of the events failed: {ex!r}')
+                inbox.put((False, getattr(ex, 'strerror', None) or type(ex).__name__))
+                return
+            inbox.put((True, os.path.basename(path)))
         threading.Thread(target=job, name='StatEventsCSV', daemon=True).start()
 
     def _show_audit(self):

@@ -113,6 +113,30 @@ class TestCheck(unittest.TestCase):
         errs = dwc.check_gen(gen, kiss)
         self.assertTrue(any(part in e for e in errs), (part, errs))
 
+    def test_trailing_newline_is_no_valid_value(self):
+        """ '$' of a Python regex also matches before a last '\\n': 'PTT /dev/ttyUSB0\\n DTR' would put DTR on a
+            line of its own and Dire Wolf keys RTS """
+        self.assertErr(_gen(adevice='plughw:1,0\n'), 'gen.adevice')
+        self.assertErr(_gen(mycall='MD1ABC\n'), 'gen.mycall')
+        self.assertErr(_gen(ptt_type='serial', ptt_device='/dev/ttyUSB0\n', ptt_line='DTR'), 'gen.ptt_device')
+        self.assertErr(_gen(ptt_type='serial', ptt_device='COM3\n'), 'gen.ptt_device')
+        self.assertErr(_gen(ptt_type='cm108', ptt_device='/dev/hidraw0\n'), 'gen.ptt_device')
+        self.assertEqual(dwc.check_gen(_gen(ptt_type='serial', ptt_device='COM12', ptt_line='DTR'), 10093), [])
+
+    def test_macos_serial_devices(self):
+        for dev in ('/dev/cu.usbserial-A1B2', '/dev/tty.usbserial-A1B2', '/dev/cu.SLAB_USBtoUART'):
+            self.assertEqual(dwc.check_gen(_gen(ptt_type='serial', ptt_device=dev), 10093), [], dev)
+        for dev in ('/dev/cu', '/dev/cu.a b', '/dev/sda', '/dev/cu/../sda'):
+            self.assertErr(_gen(ptt_type='serial', ptt_device=dev), 'gen.ptt_device')
+
+    def test_kiss_port_range_of_direwolf(self):
+        """ Dire Wolf 1.6 takes KISSPORT 1024..49151 only, anything else silently becomes 8001 (all
+            interfaces) and PoPT waits for its port in vain (measured on ws) """
+        self.assertEqual(dwc.check_gen(_gen(), 1024), [])
+        self.assertEqual(dwc.check_gen(_gen(), 49151), [])
+        for port in (1023, 49152, 50000, 65535):
+            self.assertErr(_gen(), 'kiss_port', kiss=port)
+
     def test_errors(self):
         self.assertErr(_gen(adevice='plughw:1,0\nDIGIPEAT 0 0 x'), 'gen.adevice')
         self.assertErr(_gen(adevice='a b'), 'gen.adevice')

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 from cfg import cfg_transfer as T
+from cfg import log_helpers
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 
@@ -33,6 +34,12 @@ class _Sec:
 
 
 class ImportSecurityTest(TmpDataDirMixin, unittest.TestCase):
+    def setUp(self):
+        super().setUp()
+        # the 'not taken' warning of automation/rules_store is throttled per rule id and process: each test sees its
+        # own (the tests passed only by the old first start WARNING of Main_CFG, now INFO, LOGS>CONFIG-11)
+        log_helpers._THROTTLE.reset()
+
     def _doc(self, sections, change=None):
         src = Main_CFG()
         if change:

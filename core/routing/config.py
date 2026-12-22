@@ -101,8 +101,9 @@ AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1
 # IP ports 3 s, radio up to 1200 Bd 15 s, faster radio 6 s (unknown baud rate: like slow radio).
 CTEXT_HOLD_IP, CTEXT_HOLD_SLOW, CTEXT_HOLD_FAST, CTEXT_HOLD_MAX = 3, 15, 6, 60
 IP_PORT_TYPES = ('AXIP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
+# enabled: global switch (GUI-103), off = no auto links on any port; the port modes stay stored.
 # lock_export / lock_transit: new auto links are locked against all other links
-AUTO_SWITCHES = dict(unknown=False, lock_export=False, lock_transit=False)
+AUTO_SWITCHES = dict(enabled=True, unknown=False, lock_export=False, lock_transit=False)
 
 # Ports without a radio (Telnet port, INTERN port pair): never routing links or autorouting there.
 # Same rule as gui/routing/port_model.py: port type in the config or the running port object.

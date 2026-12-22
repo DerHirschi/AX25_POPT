@@ -24,6 +24,7 @@ from collections import deque
 from ax25.ax25Error import AX25DecodingERROR, AX25EncodingERROR
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from cfg.logger_config import logger
+from cli.cli_const import CLI_MAX_FRAME_LINES
 
 MOD = 8
 WINDOW = 7
@@ -32,6 +33,9 @@ RETRY_SEC = 3.0          # SABM/DISC repetition
 ACK_TIMEOUT = 5.0        # unacknowledged I frames are sent again (go-back-N)
 MAX_RETRIES = 3
 MAX_PENDING = 64 * 1024  # user input waiting for the window (bytes)
+# the node CLI runs at most this many lines of one I frame (flood guard for radio users, PRIO 25) and drops the
+# rest: lines a telnet user pasted or typed ahead go into frames of at most this many lines (R42 soak)
+LINES_PER_FRAME = CLI_MAX_FRAME_LINES
 
 IDLE = 'idle'
 CONNECTING = 'connecting'
@@ -66,6 +70,9 @@ class VirtualStation:
         self._rx = deque()      # encoded frames for PoPT
         self._retries = 0
         self._retry_at = 0.0
+        # our SABM reached PoPT (taken by the port): an UA/DM before that answers an older frame of this call
+        # (the DISC of its last session, R42 soak), not our connect
+        self._sabm_out = False
         self.rx_bytes = 0       # user -> PoPT payload
         self.tx_bytes = 0       # PoPT -> user payload
 
@@ -98,6 +105,8 @@ class VirtualStation:
             self._put('RR', cmd=False, nr=self._vr)
         frames = list(self._rx)
         self._rx.clear()
+        if frames and self.state == CONNECTING:
+            self._sabm_out = True
         return frames
 
     def has_rx(self) -> bool:
@@ -149,8 +158,9 @@ class VirtualStation:
         if self.state != CONNECTED or self._peer_busy:
             return
         while self._pending and self.in_flight < WINDOW:
-            chunk = bytes(self._pending[:self._paclen])
-            del self._pending[:self._paclen]
+            size = self._chunk_size()
+            chunk = bytes(self._pending[:size])
+            del self._pending[:size]
             ns = self._vs
             self._unacked[ns] = chunk
             self._vs = (self._vs + 1) % MOD
@@ -159,6 +169,23 @@ class VirtualStation:
             self.rx_bytes += len(chunk)
             if len(self._unacked) == 1:
                 self._ack_time = self._clock()
+
+    def _chunk_size(self) -> int:
+        """ Bytes of the next I frame: up to PACLEN, ending after the LINES_PER_FRAME-th line end. The node CLI
+        runs the end of a frame without CR as a line of its own: a frame ends after the last whole line that
+        fits, only a line longer than PACLEN is cut (R42 soak). """
+        size = min(self._paclen, len(self._pending))
+        ends = 0
+        last_end = 0
+        for i in range(size):
+            if self._pending[i] in (0x0D, 0x0A):
+                ends += 1
+                last_end = i + 1
+                if ends >= LINES_PER_FRAME:
+                    return last_end
+        if size < len(self._pending) and last_end:
+            return last_end
+        return size
 
     def _resend_from(self, nr: int):
         """ Go-back-N from N(R). """
@@ -193,6 +220,11 @@ class VirtualStation:
             return
         ctl = frame.ctl_byte
         flag = ctl.flag
+        if self.state == CONNECTING and not self._sabm_out and flag in ('UA', 'DM'):
+            # PoPT has not seen our SABM yet: the answer to a frame of the call's last session (its DISC
+            # met no link -> DM). Taken as refusal it ended a new login ("Node refused the connection").
+            logger.debug(f'Telnet VS {self.user_call}: {flag} before our SABM ignored')
+            return
         if flag == 'UA':
             if self.state == CONNECTING:
                 self.state = CONNECTED

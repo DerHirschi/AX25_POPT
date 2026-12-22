@@ -314,7 +314,14 @@ class UserDB:
         self.db = {
             'ALL': default_client
         }
+        broken = [k for k, v in db_load.items() if v is None or isinstance(v, (str, bytes, list, tuple, int, float))]
+        if broken:
+            # a damaged file: such an entry has no data, it would become an entry called NOCALL
+            logger.warning(f"User-DB: {len(broken)} broken entr{'y' if len(broken) == 1 else 'ies'} dropped on load: "
+                           f"{', '.join(str(k) for k in broken[:20])}{' ...' if len(broken) > 20 else ''}")
         for k in list(db_load.keys()):
+            if k in broken:
+                continue
             client_obj = Client()
             if type(db_load[k]) is dict:
                 self.db[k] = set_obj_att_fm_dict(new_obj=client_obj, input_obj=db_load[k])
@@ -339,9 +346,26 @@ class UserDB:
             #if type(db_entry.last_conn) == str:
             #    db_entry.last_conn = str_to_datetime(db_entry.last_conn)
         self._rev = 0
-        self._migrate_meta(any(isinstance(v, dict) and 'meta' not in v for v in db_load.values()))
+        from_v1 = any(isinstance(v, dict) and 'meta' not in v for v in db_load.values())
+        if from_v1:
+            self._repair_never_connected()
+        self._migrate_meta(from_v1)
         self._apply_rights_task()
         logger.info("User-DB: Init complete")
+
+    def _repair_never_connected(self):
+        """ Upgrade from a v1 file (2.127.11 and older): their save wrote 'now' into last_conn of every entry
+            that never connected (U2), so a heard-only station showed the last save as its last connect. Both are
+            set together on a connect (ax25Connection), so Connects 0 with a last_conn means never connected. """
+        fixed = 0
+        for key, ent in self.db.items():
+            connects = getattr(ent, 'Connects', 0)
+            if key != 'ALL' and isinstance(ent.last_conn, str) and isinstance(connects, int) \
+                    and not isinstance(connects, bool) and connects == 0:
+                ent.last_conn = None
+                fixed += 1
+        if fixed:
+            logger.info(f"User-DB: last connect of {fixed} never connected entries cleared (old save, U2)")
 
     def _apply_rights_task(self):
         """ N54 (DEV-Rechte R2a): once after the config migration step 4 - known stations keep their rights.
@@ -495,7 +519,8 @@ class UserDB:
             return {}
         except ImportError:
             logger.error(
-                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} löschen und PoPT neu starten!")
+                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} umbenennen (z. B. in "
+                f"{CFG_user_db}.alt, nicht löschen) und PoPT neu starten!")
             raise
         except Exception as ex:
             logger.error(f"User-DB: Error while loading the old format {CFG_user_db}: {ex}")

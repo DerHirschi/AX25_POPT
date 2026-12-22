@@ -80,6 +80,18 @@ class TestForwarding(McastEnv):
         self.assertEqual(self.srv.get_member_ip(SERVER_CALL), ())
         self.assertEqual(self.reports, [])
 
+    def test_no_server_call_warns_only_with_a_multicast_port(self):
+        """ DEV-Logs LOGS>MULTICAST-1: without a MCAST station the server is inactive - normal (INFO) as long as no
+            port has multicast on; a WARNING only when a port sets itself as multicast port """
+        with LogCapture() as cap:
+            srv = self.make_server(mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, server_call=''), port=False)
+        self.assertEqual(cap.messages(logging.WARNING), [])
+        self.assertTrue(any('CLI type MCAST' in m for m in cap.messages(logging.INFO)))
+        with LogCapture() as cap:
+            srv.set_mcast_port(self.port)
+        self.assertTrue(any('CLI type MCAST' in m for m in cap.messages(logging.WARNING)))
+        self.assertFalse(srv.is_active())
+
     def test_no_port_no_forwarding(self):
         self.srv.del_mcast_port()
         self.rx(make_frame('MD1AAA', IP_A, 10093))
@@ -610,6 +622,40 @@ class TestRegistration(McastEnv):
         self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
 
 
+class TestStartFromUserDb(McastEnv):
+    """ spec 3.6: on start addresses from the user DB fill missing entries """
+
+    def user_db(self, entries):
+        return SimpleNamespace(get_AXIP=lambda call: entries.get(call, ('', 0)))
+
+    def test_member_without_entry_gets_the_user_db_address(self):
+        """ Bug hunt 22.12. (DEV-Plan-Protokoll KANN): a channel member without any mcast_axip_list entry was not
+            looked up and stayed without address """
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, channels={0: ['MD1AAA', 'MD2BBB']})
+        self.make_server(cfg, user_db=self.user_db({'MD2BBB': (IP_B, 10094)}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), (IP_B, 10094))
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
+
+    def test_host_name_is_kept_against_an_ip_of_the_user_db(self):
+        """ Bug hunt 22.12.: the start replaced a (fixed) host name by the IP of the user DB - inverted to the spec """
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': ('mcast-a.example', 10094)},
+                        mcast_fixed_add=['MD2BBB'])
+        self.make_server(cfg, user_db=self.user_db({'MD2BBB': (IP_B, 10094)}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), ('mcast-a.example', 10094))
+        self.assertTrue(self.srv.is_fixed('MD2BBB'))
+
+    def test_ip_is_replaced_by_the_host_name_of_the_user_db(self):
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093), 'MD2BBB': (IP_B, 10094)})
+        self.make_server(cfg, user_db=self.user_db({'MD2BBB': ('mcast-a.example', 10094)}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), ('mcast-a.example', 10094))
+
+    def test_member_unknown_to_the_user_db_stays_without_address(self):
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, channels={0: ['MD1AAA', 'MD2BBB']})
+        self.make_server(cfg, user_db=self.user_db({}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), ())
+
+
 class TestChannels(McastEnv):
     def setUp(self):
         cfg = three_members()
@@ -627,6 +673,14 @@ class TestChannels(McastEnv):
         self.assertIn('Private', self.srv.move_channel('MD1AAA', 2))
         self.assertIn('not exists', self.srv.move_channel('MD1AAA', 9))
         self.assertEqual(self.srv.get_member_channel('MD1AAA'), 0)
+
+    def test_user_input_writes_no_error_lines(self):
+        """ Bug hunt 22.12.: 'CH 99' of a member and CHINFO of a non-member wrote ERROR lines (user input) """
+        self.rx(make_frame('MD7XYZ', IP_D, 10099, to_call=SERVER_CALL))   # learned, not registered
+        with LogCapture() as cap:
+            self.assertIn('not exists', self.srv.move_channel('MD1AAA', 99))
+            self.assertIn('not in any channel', self.srv.get_channel_info_fm_member('MD7XYZ'))
+        self.assertEqual([r.getMessage() for r in cap.records if r.levelno >= logging.WARNING], [])
 
     def test_channel_list_and_info(self):
         text = self.srv.get_channels()

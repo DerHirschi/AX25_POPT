@@ -1,5 +1,6 @@
 import copy
 import functools
+import os
 import pickle
 import threading
 import time
@@ -8,14 +9,14 @@ from cfg.default_config import getNew_BBS_cfg, getNew_maniGUI_parm, \
     getNew_APRS_ais_cfg, getNew_MH_cfg, getNew_digi_cfg, getNew_station_cfg, getNew_port_cfg, getNew_mcast_cfg, \
     getNew_mcast_channel_cfg, getNew_1wire_cfg, getNew_gpio_cfg, getNew_fwdStatistic_cfg, getNew_globalRights, \
     getNew_RightLevelTab, getNew_APRS_IGate_cfg, getNew_APRS_DIGI_cfg, getNew_PRP_cfg, getNew_shutdown_cfg, \
-    getNew_APRS_srv_cfg
+    getNew_APRS_srv_cfg, getNew_BBS_FWD_cfg
 from core.routing.config import getNew_routing_cfg, normalize_routing_cfg
 from core.security.config import getNew_security_cfg, normalize_security_cfg, SECURITY_CLI_CMDS
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
-    CFG_SECRET_MODE, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, load_all_port_cfg_fm_file, \
-    save_all_port_cfg_to_file
+    CFG_SECRET_MODE, keep_bad_copy, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, \
+    load_all_port_cfg_fm_file, save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
@@ -48,6 +49,56 @@ STAT_OPTIONAL_KEYS = (STATION_TEXT_KEY, 'stat_parm_prompt', 'stat_parm_winstop')
 # Entries of conn_history kept in popt_cfg.popt; 0 = all. Autosave V2 S3 (history in the SQL DB)
 # keeps the newest 500 here for older PoPT versions.
 CONN_HIST_KEEP = 0
+
+
+def _typed_value(default, value):
+    """ (ok, value) of a stored station/port value against the type of its factory value: a value of a clearly
+    wrong type (broken file, foreign tool) is converted where the meaning is plain, else not ok. A factory value
+    None, or a type not listed, accepts anything. Bytes stay: older versions stored e.g. the KISS commands as
+    bytes, the code using them converts that format (ax25Kiss). """
+    if default is None or isinstance(value, (bytes, bytearray)):
+        return True, value
+    if isinstance(default, bool):
+        return (True, value) if isinstance(value, bool) or value in (0, 1) else (False, None)
+    if isinstance(default, (int, float)):
+        if isinstance(value, (int, float)):
+            return True, value
+        if isinstance(value, str):
+            try:
+                return True, type(default)(value.strip())
+            except ValueError:
+                return False, None
+        return False, None
+    if isinstance(default, (list, tuple)):
+        if isinstance(value, (list, tuple)):
+            return True, value
+        if isinstance(value, str):
+            return True, [value] if value.strip() else []
+        return False, None
+    if isinstance(default, dict):
+        return (True, value) if isinstance(value, dict) else (False, None)
+    if isinstance(default, str):
+        return (True, value) if isinstance(value, str) else (False, None)
+    return True, value
+
+
+def _typed_record(defaults: dict, stored: dict, what: str) -> dict:
+    """ defaults filled with the stored values; values of a wrong type converted or left at the factory value,
+    with one WARNING naming the keys (old configs hunt, KOORDINATION>CONFIG-37) """
+    replaced = []
+    for key, default in defaults.items():
+        if key not in stored:
+            continue
+        ok, value = _typed_value(default, stored[key])
+        if ok:
+            defaults[key] = value
+            if value is not stored[key] and value != stored[key]:
+                replaced.append('{}={!r}->{!r}'.format(key, stored[key], value))
+        else:
+            replaced.append('{}={!r}->factory'.format(key, stored[key]))
+    if replaced:
+        logger.warning('{}: values of a wrong type: {}'.format(what, ', '.join(replaced)[:500]))
+    return defaults
 
 
 def _valid_port_id(port_id) -> bool:
@@ -265,11 +316,53 @@ class Main_CFG:
         for cfg_key in OBSOLETE_KEYS:
             self._config.pop(cfg_key, None)
 
+    def _replace_wrong_type_CFGs(self):
+        """ A section whose factory value is a dict or a list but whose stored value is of another type (broken
+        file, foreign tool) gets the factory value, with a WARNING: merge_defaults keeps a value of the wrong type
+        when the factory value is empty ({} / []), and code using the section would fail later. """
+        for cfg_key in list(self._default_cfg_tab):
+            if cfg_key not in self._config:
+                continue
+            default = self.get_default_CFG_by_key(cfg_key)
+            if isinstance(default, dict):
+                ok = isinstance(self._config[cfg_key], dict)
+            elif isinstance(default, list):
+                ok = isinstance(self._config[cfg_key], (list, tuple))
+            else:
+                continue
+            if not ok:
+                logger.warning('Main CFG: section {} has the wrong type ({}), factory value used'.format(
+                    cfg_key, type(self._config[cfg_key]).__name__))
+                self._config[cfg_key] = default
+
+    def _update_BBS_partner_CFGs(self):
+        """ Forward partners (bbs_main.fwd_bbs_cfg {call: record}) get the keys of newer PoPT versions with
+        their factory values (merge_defaults fills only the top level of bbs_main); values of a wrong type as
+        for stations and ports; an entry that is no record is left out with a WARNING. Keys that are not in
+        the factory record (runtime flags of the BBS) stay. """
+        partners = self._config.get('bbs_main', {}).get('fwd_bbs_cfg')
+        if not isinstance(partners, dict):
+            if partners is not None:
+                logger.warning('BBS CFG: forward partners have the wrong type ({}), none kept'.format(
+                    type(partners).__name__))
+            self._config['bbs_main']['fwd_bbs_cfg'] = {}
+            return
+        for call, entry in list(partners.items()):
+            if not isinstance(entry, dict):
+                logger.warning('BBS CFG: forward partner {} is no record ({!r}), left out'.format(call, entry))
+                del partners[call]
+                continue
+            merged = dict(entry)
+            merged.update(_typed_record(getNew_BBS_FWD_cfg(), entry, 'BBS CFG partner {}'.format(call)))
+            partners[call] = merged
+
     def _update_old_CFGs(self):
         # TODO Clean Configs aprs-cfg etc.
+        self._replace_wrong_type_CFGs()
         for cfg_key, cfg in self._config.items():
             if cfg_key not in ['gui_channel_vars', 'routing', 'security']:
                 self._config[cfg_key] = merge_defaults(self.get_default_CFG_by_key(cfg_key), cfg)
+        self._update_BBS_partner_CFGs()
         self._normalize_routing_cfg()
         self._config['security'] = normalize_security_cfg(self._config.get('security', {}))
         self._config['log_cfg'] = apply_logging_cfg(self._config.get('log_cfg', {}))
@@ -509,10 +602,22 @@ class Main_CFG:
         logger.info(f'Main CFG: Load from {CFG_MAIN_data_file}')
         # print(f'Main CFG: Load from {self._config_filename}')
         config: dict = load_fm_pickle_file(CFG_MAIN_data_file)
+        if config and not isinstance(config, dict):
+            # a pickle of another kind (foreign tool, wrong file): keep a copy, go on with the factory values
+            logger.error('Main CFG: {} holds no config ({}), PoPT goes on with the factory values; copy: {}'.format(
+                CFG_data_path + CFG_MAIN_data_file, type(config).__name__,
+                keep_bad_copy(CFG_data_path + CFG_MAIN_data_file)))
+            config = None
         if config:
             self._config = dict(config)
         else:
-            logger.warning("Main CFG: MainConfig wasn't found. Generating new Default Configs !! ")
+            if os.path.exists(CFG_data_path + CFG_MAIN_data_file):
+                # empty or unreadable (reported by load_fm_pickle_file) or of another kind
+                logger.warning('Main CFG: {} holds no config, factory values used'.format(
+                    CFG_data_path + CFG_MAIN_data_file))
+            else:
+                # the expected first start (LOGS>CONFIG-11)
+                logger.info('Main CFG: no main config yet, defaults created (first start)')
             self._set_all_default_CFGs()
         """
         logger.debug('-----------------------------')
@@ -720,10 +825,13 @@ class Main_CFG:
     def _update_old_STAT_CFGs(self):
         new_stat_cfgs = {}
         for call, conf in self._config.get('stat_cfgs', {}).items():
-            new_conf = getNew_station_cfg()
-            new_keys = list(new_conf.keys())
-            for k in new_keys:
-                new_conf[k] = conf.get(k, new_conf.get(k, None))
+            if not isinstance(conf, dict):
+                logger.error('Station CFG {}: the file holds no station config ({}), station left out'.format(
+                    call, type(conf).__name__))
+                continue
+            new_conf = _typed_record(getNew_station_cfg(), conf, 'Station CFG {}'.format(call))
+            if not isinstance(conf.get('stat_parm_Call'), str) or not conf.get('stat_parm_Call'):
+                new_conf['stat_parm_Call'] = call       # the folder name is the call
             for k in STAT_OPTIONAL_KEYS:        # keys without a default: kept when set (PLAN-WIZARD>CONFIG-6)
                 if k in conf:
                     new_conf[k] = conf[k]
@@ -759,11 +867,11 @@ class Main_CFG:
     def _update_old_PORT_CFGs(self):
         new_port_cfgs = {}
         for port_id, conf in self._config.get('port_cfgs', {}).items():
-            new_conf = getNew_port_cfg()
-            new_keys = list(new_conf.keys())
-            for k in new_keys:
-                new_conf[k] = conf.get(k, new_conf.get(k, None))
-            new_port_cfgs[port_id] = new_conf
+            if not isinstance(conf, dict):
+                logger.error('Port CFG {}: the file holds no port config ({}), port left out'.format(
+                    port_id, type(conf).__name__))
+                continue
+            new_port_cfgs[port_id] = _typed_record(getNew_port_cfg(), conf, 'Port CFG {}'.format(port_id))
         self._config['port_cfgs'] = new_port_cfgs
 
         logger.debug(f"Port CFG: updated to current defaults{_key_list(new_port_cfgs)}")

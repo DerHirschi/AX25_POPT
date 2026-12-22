@@ -1,15 +1,16 @@
 """
-Telnet codec for the PoPT Telnet port (RFC 854 / 857 ECHO / 858 SUPPRESS-GO-AHEAD).
+Telnet codec for the PoPT Telnet port (RFC 854 / 856 BINARY / 857 ECHO / 858 SUPPRESS-GO-AHEAD).
 
 Pure functions and small state machines, no sockets, no PoPT imports.
 
 * TelnetDecoder  – removes IAC commands from the client stream and answers option requests
-                   (everything is refused except ECHO/SGA if the server offered them itself).
+                   (everything is refused except ECHO/SGA if the server offered them itself, and
+                   TRANSMIT-BINARY after the login: allow_binary()). feed_parts() tells binary from text.
                    Works for real telnet clients and for raw TCP clients (nc, scripts, agents)
                    that never send IAC.
 * LineEditor     – turns the cleaned byte stream into lines: CR LF, CR NUL, CR or LF end a line,
                    BS/DEL delete the last byte, the line length is limited.
-* encode_output  – PoPT/AX.25 text (CR line ends) -> telnet (CR LF, IAC doubled).
+* encode_output  – PoPT/AX.25 text (CR line ends) -> telnet (CR LF, IAC doubled); binary: IAC doubled only.
 """
 
 IAC = 255
@@ -29,6 +30,7 @@ DM = 242
 NOP = 241
 SE = 240
 
+OPT_BINARY = 0           # RFC 856 TRANSMIT-BINARY: 8-bit transparent data (PRP, YAPP, DIDADIT, COMP)
 OPT_ECHO = 1
 OPT_SGA = 3
 
@@ -69,6 +71,16 @@ class TelnetDecoder:
         # last answer per (direction, option) – answer each change only once (RFC 854 loop rule)
         self._answered = {}
         self.seen_iac = False           # client speaks telnet (not a raw TCP client)
+        # RFC 856, each direction on its own; only after the login (allow_binary), never in the login dialog
+        self.binary_allowed = False
+        self.rx_binary = False          # the client sends binary (it said WILL, we answered DO)
+        self.tx_binary = False          # we send binary (it said DO, we answered WILL)
+
+    def allow_binary(self, allow: bool = True):
+        """ Logged in: TRANSMIT-BINARY may be switched on from now on (KOORDINATION>TELNET-23). """
+        self.binary_allowed = bool(allow)
+        if not allow:
+            self.rx_binary = self.tx_binary = False
 
     def offer(self, opt: int, enable: bool):
         """ Remember a WILL/WONT the server sends, so the client's DO/DONT is not answered again. """
@@ -81,6 +93,14 @@ class TelnetDecoder:
 
     def feed(self, data: bytes):
         """ -> (clean data bytes, answer bytes for the client). Never raises. """
+        parts, answer = self.feed_parts(data)
+        return b''.join(part for _binary, part in parts), answer
+
+    def feed_parts(self, data: bytes):
+        """ -> ([(binary, clean bytes), ...], answer bytes). A new part starts where the client switches
+        TRANSMIT-BINARY (RFC 856: from the byte after the IAC WILL/WONT on). Never raises. """
+        parts = []
+        binary = self.rx_binary
         out = bytearray()
         answer = bytearray()
         for byte in bytes(data or b''):
@@ -107,6 +127,11 @@ class TelnetDecoder:
             elif state == _ST_OPT:
                 answer += self._negotiate(self._cmd, byte)
                 self._state = _ST_DATA
+                if self.rx_binary != binary:
+                    if out:
+                        parts.append((binary, bytes(out)))
+                        out = bytearray()
+                    binary = self.rx_binary
             elif state == _ST_SB:
                 self._sb_len += 1
                 if byte == IAC:
@@ -122,9 +147,22 @@ class TelnetDecoder:
                     self._state = _ST_SKIP_IAC
             else:   # _ST_SKIP_IAC
                 self._state = _ST_DATA if byte == SE else _ST_SKIP
-        return bytes(out), bytes(answer)
+        if out or not parts:
+            parts.append((binary, bytes(out)))
+        return parts, bytes(answer)
 
     def _negotiate(self, cmd: int, opt: int) -> bytes:
+        if opt == OPT_BINARY and self.binary_allowed:
+            if cmd in (DO, DONT):
+                key, reply = ('do', opt), (WILL if cmd == DO else WONT)
+                self.tx_binary = cmd == DO
+            else:
+                key, reply = ('will', opt), (DO if cmd == WILL else DONT)
+                self.rx_binary = cmd == WILL
+            if self._answered.get(key) == reply:
+                return b''
+            self._answered[key] = reply
+            return iac_cmd(reply, opt)
         if cmd in (DO, DONT):
             key = ('do', opt)
             reply = WILL if (cmd == DO and opt in self._offered) else WONT
@@ -180,11 +218,14 @@ class LineEditor:
         return lines
 
 
-def encode_output(data: bytes) -> bytes:
-    """ PoPT text (CR, LF or CR LF line ends) -> telnet stream (CR LF, IAC doubled). """
+def encode_output(data: bytes, binary: bool = False) -> bytes:
+    """ PoPT text (CR, LF or CR LF line ends) -> telnet stream (CR LF, IAC doubled).
+    binary (RFC 856, the client said DO BINARY): the bytes unchanged, only IAC doubled. """
     if not data:
         return b''
     data = bytes(data).replace(b'\xff', b'\xff\xff')
+    if binary:
+        return data
     data = data.replace(b'\r\n', b'\r').replace(b'\n', b'\r')
     return data.replace(b'\r', b'\r\n')
 

@@ -637,6 +637,11 @@ class PIDByte:
 
 RBIT_EAX  = 0x40    # SSID octet of the SOURCE: cleared = frame of a modulo-128 connection (PE1CHL, EXTENDED.txt)
 RBIT_DAMA = 0x20    # SSID octet of the SOURCE: cleared = sent by a DAMA master (PE1CHL, TNN)
+# whole frame (address with 8 digis, control, PID, info): TNC finding A2 (TNC>AX25-30). The info field may be longer
+# than our N1 of 256 (Dire Wolf and others allow up to 2048), so only this marks a frame as broken
+FRAME_INFO_MAX = 2048
+FRAME_MIN = 15                                  # destination, source, control
+FRAME_MAX = 7 * 10 + 2 + 1 + FRAME_INFO_MAX     # 10 addresses, control modulo 128, PID
 _KNOWN_PIDS  = frozenset(PIDByte().pac_types.keys())
 
 
@@ -1053,7 +1058,8 @@ class AX25Frame:
         """
         # the reason is kept in self._validate_err; decode/encode log or raise it once
         self._validate_err = ''
-        if 256 < len(self.data_bytes) < 15:
+        if not FRAME_MIN <= len(self.data_bytes) <= FRAME_MAX:
+            # before: '256 < len < 15', never true (TNC finding A2): any length went out and came in
             self._validate_err = f'length {len(self.data_bytes)}'
             return False
         if not self.from_call.validate():
