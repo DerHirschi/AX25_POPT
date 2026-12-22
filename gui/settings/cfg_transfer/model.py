@@ -100,6 +100,11 @@ def import_form(doc: dict) -> dict:
     )
 
 
+# sections whose choice changes the preview of other sections (cfg_transfer.preview_import sections=):
+# toggling one of them computes the rows again
+PREVIEW_DEPENDS_ON = ('ports',)
+
+
 def selected_sections(form: dict) -> list:
     return [name for name, on in form.get('selected', {}).items() if on]
 
@@ -125,7 +130,7 @@ def import_rows(cfg, doc: dict, form: dict, popt_handler=None) -> list:
     """ One row per section of the file: name, label key, mode, number of changes, restart, details.
     popt_handler: running parts first put their current state into the config (fetch_running). """
     fetch_running(popt_handler, doc.get('sections', {}))
-    preview = T.preview_import(cfg, doc, form.get('modes', {}))
+    preview = T.preview_import(cfg, doc, form.get('modes', {}), sections=selected_sections(form))
     rows = []
     for name, info in preview.items():
         changes = info['changes']

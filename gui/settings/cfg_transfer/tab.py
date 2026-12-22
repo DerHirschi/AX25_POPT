@@ -287,6 +287,10 @@ class ConfigTransferTab(ttk.Frame):
         if row is None:
             return
         self._import_form['selected'][row['name']] = bool(self._sel_var.get())
+        if row['name'] in model.PREVIEW_DEPENDS_ON:
+            # other sections depend on this choice (automation rules on ports of the same file)
+            self._refresh_rows(select=row['name'])
+            return
         self._tree.set(row['name'], 'sel', '☑' if self._sel_var.get() else '☐')
         self._update_import_btn()
 

@@ -1225,8 +1225,14 @@ class AutomationRulesImportTest(TmpDataDirMixin, unittest.TestCase):
         doc = T.loads_export(T.dumps_export(T.build_export(src, sections=['ports', 'automation'])))
         preview = T.preview_import(self.cfg, doc)
         self.assertEqual(preview['automation']['refused'], [])
+        # the preview follows the choice of sections (PLAN-AUTOMATION>CONFIG-9 KANN 1)
         with self.assertLogs(level='WARNING'):
-            result = T.apply_import(self.cfg, doc, sections=['automation'], backup=False)
+            preview = T.preview_import(self.cfg, doc, sections=['automation'])
+        self.assertEqual(len(preview['automation']['refused']), 1)
+        self.assertEqual(list(preview), ['ports', 'automation'])           # every section still shown
+        self.assertEqual(T.preview_import(self.cfg, doc, sections=['ports', 'automation'])['automation']
+                         ['refused'], [])
+        result = T.apply_import(self.cfg, doc, sections=['automation'], backup=False)   # log throttled: as above
         self.assertEqual([r.split(':')[0] for r in result['refused']], ['automation_rules_cfg.rules.sieben'])
         result = T.apply_import(self.cfg, doc, backup=False)
         self.assertEqual(result['refused'], [])

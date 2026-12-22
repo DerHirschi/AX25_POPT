@@ -1152,13 +1152,16 @@ def _check_modes(modes):
     return modes
 
 
-def preview_import(cfg, doc, modes=None) -> OrderedDict:
+def preview_import(cfg, doc, modes=None, sections=None) -> OrderedDict:
     """ Per section: mode, list of (kind, path) changes, whether a restart is needed and kept_local:
     paths of local fields (LOCAL_FIELDS, IMPORT_LOCAL_PATHS) the import does not take from the file, to
-    check locally; weaker: rule modes the file weakens (taken, to check locally). """
+    check locally; weaker: rule modes the file weakens (taken, to check locally).
+    Every section of the file is shown; sections = the ones chosen for the import (None = all): what one
+    section takes depends on that choice (automation rules: ports of the same file only if 'ports' is
+    imported too, R41 / PLAN-AUTOMATION>CONFIG-9), so the preview says what apply_import will do. """
     modes = _check_modes(modes)
     result = OrderedDict()
-    port_ids = _planned_port_ids(cfg, doc, list(doc['sections']))
+    port_ids = _planned_port_ids(cfg, doc, list(doc['sections']) if sections is None else list(sections))
     for name, payload in doc['sections'].items():
         mode = modes.get(name, MODE_MERGE)
         kept, weaker, refused = [], [], []
