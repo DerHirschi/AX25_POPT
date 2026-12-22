@@ -1652,6 +1652,8 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
+  bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
 - Connect-Dialog: Steht derselbe Digi zweimal im Pfad (z. B. „MD9DIG,MD9DIG“), sagt der Dialog das jetzt klar und
   bleibt offen, damit man den Pfad korrigieren kann. Ein solcher Pfad schickt jeden Rahmen doppelt über denselben
   Digi; der Kern lehnt ihn ab R41 ab. Bisher kam dafür „Busy. No free SSID available.“
