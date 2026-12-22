@@ -26,10 +26,15 @@ Neu:
   - Spec: doc/protokolle/TX_BESTAETIGUNG.md.
 - Online-Kompression im QSO: PoPT spricht SP (`//COMP`, wie WinGT, LinKT, MCuT) und TOP (`#HUF#`), je
   Verbindung eines davon. Einschalten im Terminal mit COMP ON [SP|TOP], ausschalten mit COMP OFF, COMP allein
-  zeigt den Stand. Eine Gegenstation darf die Kompression einschalten (ab Werk erlaubt, in den FT-Einstellungen
-  und je Station in der UserDB änderbar), ausschalten darf sie immer. Ist es nicht erlaubt, schickt PoPT bei SP
-  ein //COMP 0 zurück, damit die Gegenstation wieder ausschaltet; so erscheinen keine gepackten Bytes im
-  Terminal. Eine Station ohne Kompression bekommt kein gepacktes Byte. Bei TOP wartet PoPT nach COMP ON auf die Antwort der Gegenstation, über einen Digi auch
+  zeigt den Stand. Eine Gegenstation darf die Kompression einschalten, wenn sie COMP in ihrer SID angeboten hat
+  (ab Werk erlaubt, in den FT-Einstellungen änderbar) oder wenn sie in der UserDB auf „an“ steht; „aus“ sperrt
+  immer. ACHTUNG: Eine //COMP- oder #HUF#-Zeile allein genügt nicht mehr, sie kann aus fremdem Text stammen (ein
+  Bulletin auf einer BBS schaltete sonst COMP ein, die Sitzung war unbrauchbar). Ohne SID darf eine Station
+  einschalten, die in der UserDB den Typ SYSOP hat; für LinKT, WinGT und andere ohne Eintrag die Station einmal
+  in der UserDB auf „an“ stellen oder als SYSOP eintragen. Ausschalten darf die Gegenstation immer. Ist das
+  Einschalten nach einem Angebot nicht erlaubt, schickt PoPT bei SP ein //COMP 0 zurück, damit die
+  Gegenstation wieder ausschaltet; so erscheinen keine gepackten Bytes im Terminal. Steuerzeilen zählen nur
+  noch, wenn sie allein in ihrem Frame stehen (höchstens zwei Zeilenenden davor und danach). Eine Station ohne Kompression bekommt kein gepacktes Byte. Bei TOP wartet PoPT nach COMP ON auf die Antwort der Gegenstation, über einen Digi auch
   minutenlang; so lange steht im Terminal und in der GUI „wartet“, und der Text wird zurückgehalten. COMP OFF
   bricht das Warten ab. PoPT gibt nie von selbst auf: Eine schon eingeschaltete Gegenstation würde sonst
   Klartext als gepackt lesen und falsche Daten zeigen.

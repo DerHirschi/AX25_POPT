@@ -37,8 +37,8 @@ protection is the hardened decoder. Switching off by the peer ('//COMP 0', '//CO
 request is only noted (peer_can, error) for the GUI.
 
 Received control lines are evaluated after unpacking; a switch acts from the next frame on. Only a frame that
-is the control line itself counts (COMP-T1): the line starts at the start of a frame (CR/LF before it allowed)
-and nothing but CR/LF follows its end in that frame; it may run over several frames. A line quoted in a mail,
+is the control line itself counts (COMP-T1): the line starts at the start of a frame (at most EDGE_MAX CR/LF
+before it) and at most EDGE_MAX CR/LF follow its end in that frame (Security B1); it may run over several frames. A line quoted in a mail,
 a forward or after other text in the same frame never switches (LineScanner).
 """
 import re
@@ -56,13 +56,16 @@ STRAY_WINDOW = ASK_TIMEOUT  # s after a TOP collision in which a stray answer of
                             # digis and DAMA at 1200 Bd the answer may take more than 10 s)
 DECLINE_WINDOW = 300.0      # s after declining a '//COMP 1' in which strict SP frames of the peer are still unpacked
 LINE_MAX = 32               # longest control line we look for; longer lines are plain text
+EDGE_MAX = 2                # CR/LF before and after a control line in its frame (Security B1: a padding of CRs
+                            # in someone else's text must not make a quoted line a frame of its own)
 PACLEN_MAX = 255            # with compression on (LinKT cuts fixed pieces of 255)
 
 _SP_RE = re.compile(rb'//COMP[ \t]+(1|0|ON|OFF)', re.IGNORECASE)
 _TOP_RE = re.compile(rb'#HUF:(ON|OFF|NO|1|0)#')
 _STRAY = {'on': re.compile(rb'[\r\n]*#HUF:1#[\r\n]*'), 'off': re.compile(rb'[\r\n]*#HUF:0#[\r\n]*')}
 _CRLF_ONLY = re.compile(rb'[\r\n]{1,2}')
-_SID_RE = re.compile(rb'\[([A-Za-z0-9_.]+)-([^\]\s$-]*-)?([A-Za-z0-9]*)\$\]')
+_SID_RE = re.compile(rb'\[([A-Za-z0-9_.]+)-([^\]\s$-]*-)?([A-Za-z0-9]*)(\$?)\]')
+SP_NAMES = frozenset((b'SP', b'WINGT', b'LINKT', b'MCUT', b'POPT'))   # 'C' of a forward SID ('$') counts only with these
 
 
 class Out(NamedTuple):
@@ -71,15 +74,16 @@ class Out(NamedTuple):
 
 
 def sid_family(sid) -> str:
-    """ the family the peer offers in its SID ('' = none). SP family: flag C. TOP: flag H, but only with the name
-        TOP (in FBB SIDs H means hierarchical addresses). """
+    """ the family the peer offers in its SID ('' = none). SP family: flag C, in a SID with '$' (a box) only with a
+        name of SP_NAMES (PLAN-PROTOKOLL>FILETRANSFER-8: 'C' of other boxes means something else). TOP: flag H, but
+        only with the name TOP (in FBB SIDs H means hierarchical addresses). """
     if isinstance(sid, str):
         sid = sid.encode('latin-1', 'replace')
     m = _SID_RE.search(bytes(sid or b'')[:80])
     if not m:
         return ''
-    name, flags = m.group(1).upper(), m.group(3).upper()
-    if b'C' in flags:
+    name, flags, box = m.group(1).upper(), m.group(3).upper(), bool(m.group(4))
+    if b'C' in flags and (not box or name in SP_NAMES):
         return FAMILY_SP
     if b'H' in flags and name.startswith(b'TOP'):
         return FAMILY_TOP
@@ -99,8 +103,9 @@ def _line(family: str, word: str) -> bytes:
 
 
 class LineScanner:
-    """ the control line candidates of a received text stream: whole lines that are a frame of their own (CR/LF
-        around them allowed), also when they come split over frames. The buffer keeps at most LINE_MAX + 1 bytes. """
+    """ the control line candidates of a received text stream: whole lines that are a frame of their own, with at
+        most EDGE_MAX CR/LF before the line in its first frame and after it in its last frame (Security B1), also
+        when they come split over frames. The buffer keeps at most LINE_MAX + 1 bytes. """
 
     def __init__(self):
         self._buf = b''         # start of the current line (for lines split over frames)
@@ -115,16 +120,20 @@ class LineScanner:
         data = bytes(data)
         pos = 0
         before = False          # this frame had text of its own before the current line
+        lead = 0                # CR/LF of this frame before its first text
         for part in re.split(rb'(\r|\n)', data):
             pos += len(part)
             if part in (b'\r', b'\n'):
                 if self._buf:
-                    if self._ok and not data[pos:].strip(b'\r\n'):
+                    rest = data[pos:]           # after the CR/LF that ends the line
+                    if self._ok and not rest.strip(b'\r\n') and len(rest) < EDGE_MAX:
                         lines.append(self._buf)
                     self._buf = b''
+                elif not before:
+                    lead += 1
             elif part:
                 if not self._buf:
-                    self._ok = not before
+                    self._ok = not before and lead <= EDGE_MAX
                 before = True
                 self._buf = (self._buf + part)[:LINE_MAX + 1]
         return lines
@@ -140,6 +149,8 @@ class CompLink:
         self.family = family
         self.codec_ready = bool(codec_ready)
         self.allow_peer = bool(allow_peer)
+        self.answer_decline = True  # SP: answer a declined //COMP 1 with a packed //COMP 0 (ConnComp: only after an
+                                    # offer in the peer's SID, Security B1 condition 2)
         self.tx = False             # what we send goes through the codec
         self.rx = False             # what we receive goes through the codec
         self.pending = ''           # TOP: 'on' / 'off' while our switch waits for the answer
@@ -309,7 +320,8 @@ class CompLink:
 
     def _peer_may(self) -> bool:
         if not self.allow_peer:
-            self.error = 'the peer asks to switch compression; not allowed for this station'
+            self.error = ('the peer asks to switch compression on; not allowed for this station (allowed after an '
+                          'offer in its SID, or with COMP "on" for the station in the UserDB)')
             return False
         if not self.codec_ready:
             self.error = 'peer asks for compression, no codec'
@@ -327,9 +339,14 @@ class CompLink:
             return []                               # already on: nothing (also no answer to an answer)
         if not self._peer_may():
             if word == b'1' and self.codec_ready:
-                # the peer is on already (it switched with its line): '//COMP 0' packed switches it off again
+                # the peer may be on already (it switched with its line): its strict frames are unpacked for a while
+                # (PLAN-PROTOKOLL>FILETRANSFER-9, also without an answer); after an offer '//COMP 0' packed switches
+                # it off again, without one nothing is sent (Security B1 condition 2)
                 self._decline_until = self._clock() + DECLINE_WINDOW
-                return [Out(_line(FAMILY_SP, '0'), True)]
+                if self.answer_decline:
+                    return [Out(_line(FAMILY_SP, '0'), True)]
+                self.error = ('the peer switched compression on and sends packed; not allowed here: it must switch '
+                              'COMP off itself, or set COMP "on" for the station in the UserDB')
             return []
         if word == b'1':
             self._set(True, True)
@@ -359,10 +376,12 @@ class CompLink:
             return []
         if word == b'1':
             return []                                       # no #HUF:ON# of ours open: a late answer, ignored
+        if word == b'ON' and self.tx and self.rx:
+            return []                                       # already on: a plain #HUF:1# would be garbage (N1)
         if word in (b'OFF', b'NO') and (self.tx or self.rx):
             pass                                            # switching off by the peer always acts
-        elif not self.rx and not self._peer_may():
-            return []
+        elif (word == b'ON' or not self.rx) and not self._peer_may():
+            return []                                       # ON always needs allow_peer, also with RX on (B7)
         if word == b'ON':
             answer = [Out(_line(FAMILY_TOP, '1'), False)]   # answered uncompressed, then TX and RX on
             self._set(True, True)
