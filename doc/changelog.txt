@@ -1755,6 +1755,11 @@ Neu:
     stückweise (je 64 KiB), und ein Abbruch der Verbindung greift nach jedem Stück.
   - Fix: Ein abgebrochener Empfang, bei dem die Übernahme eines AutoBIN-Rests scheiterte, hielt seinen
     Speicherplatz bis zum Neustart reserviert („nicht genug Platz“ für spätere Übertragungen).
+    Speicher: Eine kleine, stark gepackte Datei kann PoPT nicht mehr mit vielen MiB belasten.
+  - PRP-Objekte über UI (Dateien) landen in data/prp_ui_in/<Rufzeichen>/, nach denselben Regeln wie andere
+    Empfänge: Namen werden bereinigt, nichts wird überschrieben, freier Platz und die Grenzen je Station
+    (ab Werk 20 MiB) und für den ganzen Ordner (200 MiB) werden geprüft. Unbestätigte Rundsendungen stehen im
+    Verlauf als „unverified“.
   - Ein abgebrochener AutoBIN-Empfang lässt sich per DIDADIT fortsetzen (gleiche Station, gleicher Name,
     gleiche Größe), wenn der AutoBIN-Sender Fortsetzen angeboten hatte. Die letzten Bytes kommen dabei neu
     (ab Werk 512, einstellbar), weil dort Reconnect-Text stehen kann. Der Sender prüft den Rest per MD5.
