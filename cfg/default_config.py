@@ -588,8 +588,10 @@ def getNew_maniGUI_parm():
         gui_parm_stat_bar_bottom_pad    = 0,
         #################
         # Main window (DEV-GUI, GUI>CONFIG-20): font of the text windows ('' = the first Unicode monospace font
-        # found), protocol details below the upper status bar open (window state, saved on close)
+        # found), extended upper status bar with protocol details (setting, GUI>CONFIG-23), the details open
+        # (window state, saved on close)
         gui_parm_text_font          = '',
+        gui_parm_ax25_details       = True,
         gui_parm_ax25_details_open  = False,
     )
 

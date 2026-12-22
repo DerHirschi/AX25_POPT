@@ -47,6 +47,10 @@ class MainWindowKeysTest(unittest.TestCase):
         gui = getNew_maniGUI_parm()
         self.assertEqual((gui['gui_parm_text_font'], gui['gui_parm_ax25_details_open']), ('', False))
         self.assertNotIn('gui_parm_qso_timestamp', gui)
+        # GUI>CONFIG-23: the extended status bar can be switched off - a setting, not window state
+        self.assertIs(gui['gui_parm_ax25_details'], True)
+        self.assertEqual(S.find('gui_main_parm.gui_parm_ax25_details')['type'], 'bool')
+        self.assertNotIn('gui_parm_ax25_details', RUNTIME_SUBKEYS['gui_main_parm'])
         font = S.find('gui_main_parm.gui_parm_text_font')
         self.assertEqual((font['type'], font['max_len'], font['remote']), ('str', 64, False))
         self.assertTrue(S.validate('gui_main_parm.gui_parm_text_font', 'DejaVu Sans Mono')[0])

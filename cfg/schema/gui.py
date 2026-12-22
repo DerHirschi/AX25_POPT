@@ -69,6 +69,10 @@ ENTRIES = [
        'For QSO, monitor and input. Empty = automatically a Unicode capable monospace font (DejaVu Sans Mono, '
        'Noto Sans Mono, Consolas, Courier: the first one there). Else the name of a font family.'),
       'str', max_len=64, owner=_OWNER),
+    _bool('gui_parm_ax25_details', 'gui', ('Protokoll-Details in der Statusleiste', 'Protocol details in the status bar'),
+          ('Obere Statusleiste mit Pfeil ▸ und aufklappbaren Protokoll-Details. Aus: die Leiste wie bisher. '
+           'Ab Werk an.',
+           'Upper status bar with arrow ▸ and protocol details to unfold. Off: the bar as before. Default on.')),
     P(_BASE + 'param_autosave', 'gui', ('Automatisch speichern', 'Autosave'),
       ('Abstand zwischen zwei automatischen Speicherungen der Konfiguration, 0 = aus.',
        'Interval between two automatic saves of the configuration, 0 = off.'),
