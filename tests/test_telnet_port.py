@@ -76,6 +76,7 @@ class TestVirtualStation(unittest.TestCase):
 
     def test_dm_refused(self):
         self.vs.connect()
+        self.vs.take_rx_frames()        # the SABM went out: a DM now refuses it (before: answer to an older frame)
         self.vs.on_tx_frame(popt_frame('DM', pf=True))
         self.assertEqual(self.closed, ['refused'])
 
@@ -143,6 +144,7 @@ class TestVirtualStation(unittest.TestCase):
         self.assertEqual(self.closed, ['popt'])
         vs = VirtualStation(USER, NODE, on_closed=self.closed.append, clock=lambda: self.now[0])
         vs.connect()
+        vs.take_rx_frames()             # SABM out, then its UA
         vs.on_tx_frame(popt_frame('UA', pf=True))
         vs.disconnect()
         self.assertEqual(vs.state, DISCONNECTING)
