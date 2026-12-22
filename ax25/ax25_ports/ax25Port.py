@@ -630,7 +630,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         conn = self.connections.get(uid)
         if conn is None:
             return False
-        if self._allow_late_check(conn, ax25_frame):
+        if AX25Port._allow_late_check(self, conn, ax25_frame):     # unbound: stand-in ports of tests
             return True
         conn.handle_rx(ax25_frame=ax25_frame)
         return True
