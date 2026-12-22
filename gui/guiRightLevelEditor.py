@@ -10,9 +10,9 @@ from cli.cli_const import CLI_DEF_CMD_ALL, CLI_DEF_CMD_CONV, CLI_FUNCTION_RIGHTS
 from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
 from gui.guiToplevelBase import PoPTToplevel
-from gui.gui_classes.guiCL_cmd_rights import CmdRights
+from gui.gui_classes.guiCL_cmd_rights import CmdRights, confirm_no_login
 from UserDB.rights_manager import level_edit_error
-from core.rights.legacy import level_notes, all_report
+from core.rights.legacy import level_notes, all_report, no_login_warn_rights
 
 
 # Groups of the list: the help areas of the CLI commands (CliCmd.area); PRP functions, function rights, converse
@@ -261,9 +261,29 @@ class RightLevelEditor(PoPTToplevel):
 
     def _on_rights_change(self, level_name: str, is_no_login: bool):
         if is_no_login:
+            self._check_no_login_write(level_name)
             self._update_dependency(level_name)
         else:
             self._save_level(level_name)
+
+    def _check_no_login_write(self, level_name: str):
+        """ F-RM1: a writing function right newly put into the list without login - ask once (per level and
+            right while the window is open); 'no' takes it out of the list again before saving """
+        box = self._no_login_vars.get(level_name)
+        if box is None:
+            return
+        known = getattr(self, '_no_login_ok', None)
+        if known is None:
+            known = self._no_login_ok = {}
+        if level_name not in known:     # what the level had before this change counts as asked
+            known[level_name] = set(no_login_warn_rights((self._levels.get(level_name) or {}).get('no_login')))
+        new = [right for right in no_login_warn_rights(box.get()) if right not in known[level_name]]
+        if not new:
+            return
+        if confirm_no_login(self, new, tr=self._getTabStr, get_text=self._row_text, ask=messagebox.askyesno):
+            known[level_name].update(new)
+        else:
+            box.set(box.get() - set(new))
 
     def _update_dependency(self, level_name: str, func: str = ''):
         """ allowed without login: not again with login (that box is cleared and disabled), then save """

@@ -6,8 +6,10 @@ from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.cli_const import CLI_DEF_CMD_ALL, CLI_FUNCTION_RIGHTS
+from core.rights.legacy import NO_LOGIN_WARN_RIGHTS, no_login_warn_rights
 from fnc.str_fnc import get_strTab
 from gui.UserDB.guiUserDB_telnet import TelnetAccessFrame
+from gui.gui_classes.guiCL_cmd_rights import confirm_no_login
 from prp.prp_const import PRP_FNC_TAB
 from UserDB.UserDBmain import USER_DB
 
@@ -40,6 +42,7 @@ class GUI_PRP_Rights(ttk.Frame):
         self._current_entry = None
         self._vars_wo = {}  # Für Checkboxes vars
         self._vars_w  = {}  # Für Checkboxes vars
+        self._no_login_ok = set()   # F-RM1 (DEV-Rechte): writing rights without login already asked or loaded
 
         self._create_widgets()
         self._load_current()
@@ -307,6 +310,9 @@ class GUI_PRP_Rights(ttk.Frame):
         allowed_w = set()
 
         allowed_wo.update(rights.get('no_login', []))
+        # F-RM1: what is ticked by loading is not asked again ('all' ticks every box)
+        loaded = NO_LOGIN_WARN_RIGHTS if 'all' in allowed_wo else no_login_warn_rights(list(allowed_wo))
+        self._no_login_ok = set(loaded)
         allowed_w.update(rights.get('with_login', []))
         for func, var in self._vars_wo.items():
             if func in allowed_wo or 'all' in allowed_wo:
@@ -432,7 +438,21 @@ class GUI_PRP_Rights(ttk.Frame):
             else:
                 self._vars_wo[func][1].configure(state='normal')
 
+    def _check_no_login_write(self):
+        """ F-RM1 (DEV-Rechte, decision DEV-Koordination): a writing function right newly ticked without login -
+            ask once; 'no' unticks it again """
+        ticked = [func for func, var in self._vars_wo.items() if var[0].get()]
+        new = [right for right in no_login_warn_rights(ticked) if right not in self._no_login_ok]
+        if not new:
+            return
+        if confirm_no_login(self, new, tr=self._getTabStr, get_text=self._get_function_name):
+            self._no_login_ok.update(new)
+            return
+        for right in new:
+            self._vars_wo[right][0].set(False)
+
     def _on_cmd_select_wo(self):
+        self._check_no_login_write()
         if self._level_var.get() != "Custom":
             self._level_var.set("Custom")
             self._notes_state = ('', '', {'no_login': [], 'with_login': []})     # R5': own custom rights now
@@ -444,6 +464,8 @@ class GUI_PRP_Rights(ttk.Frame):
                 self._vars_w[func][1].configure(state='disabled')
             else:
                 self._vars_w[func][1].configure(state='normal')
+        self._notes_state = ('', '', self._collect_custom())     # F-RM1: the note follows the ticks
+        self._update_notes()
 
     def on_entry_selected(self):
         self._load_current()
