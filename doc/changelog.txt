@@ -1,6 +1,16 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Web: Die Web-Konten lassen sich jetzt auch in der GUI verwalten: Einstellungen › Web › BBS-Web, Reiter
+  „Konten“. Die Liste zeigt alle Konten (voll, beschränkt, aus, gesperrt) und offene Funk-Codes. Knöpfe:
+  Freigeben, Beschränken, Ausschalten, Löschen …, Code verwerfen, Konto/Passwort … (Konto ohne Funk-Code, der
+  Inhaber bekommt eine PN), Aktualisieren. Änderungen gelten sofort, laufende Sitzungen des Kontos enden; die
+  GUI friert dabei nicht ein. Ein BBS-Web-Konto wird nie zum Sysop-Zugang. Bisher ging das nur mit WEBUSER.
+- System-Web Stufe A: läuft nur auf diesem Rechner (127.0.0.1) und zeigt nur an. TLS-Zertifikat, -Schlüssel,
+  „Hinter Reverse-Proxy“ und „Erlaubte Hostnamen“ sind ausgegraut; alte Werte darin aus früheren Versionen
+  ignoriert PoPT und leert sie beim Start einmal (WARNING im Log und Hinweis im PoPT-Fenster). Vorher hielt ein
+  alter Proxy- oder Hostnamen-Wert das System-Web ganz an. Ein Hinweis nennt, wo der Login eingerichtet wird
+  (User-DB › Remote Rechte › System-Web).
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen
