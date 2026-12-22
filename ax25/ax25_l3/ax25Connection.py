@@ -15,7 +15,6 @@ from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_P
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
-from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
 from ax25.ax25Error import AX25DecodingERROR
@@ -1526,33 +1525,17 @@ class AX25Conn:
         self.cli_type = CLI_TYP_PIPE
         if not pipe_cfg:
             pipe_cfg = POPT_CFG.get_pipe_CFG().get(f'{self.own_port.port_id}-{self.my_call_str}', getNew_pipe_cfg())
-        # S6: the pipe manager (DEV-Core) builds backend, channel and ConnPipeEndpoint and binds it (app binding)
+        # S6: the pipe manager (DEV-Core) builds backend, channel and ConnPipeEndpoint and binds it (app binding);
+        # PacLen/MaxFrame of the pipe and the DX mode (X11: set_app_bind) are done by the endpoint's attach
         attach = getattr(getattr(self._popt_handler, 'pipe_manager', None), 'attach_to_conn', None)
-        if attach is not None:
-            try:
-                return bool(attach(self, pipe_cfg))
-            except Exception as ex:
-                logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
-                return False
-        # old pipe until the pipe manager has attach_to_conn (S6)
+        if attach is None:
+            logger.error(f"Conn {self.uid}: no pipe manager, pipe not set")
+            return False
         try:
-            pipe = AX25Pipe(
-                connection=self,
-                pipe_cfg=pipe_cfg
-            )
+            return bool(attach(self, pipe_cfg))
         except Exception as ex:
             logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
             return False
-        self._dx_undo()     # DX mode: pipes are not capped (X11)
-        if pipe_cfg.get('pipe_parm_PacLen', 0):
-            self.parm_PacLen = pipe_cfg.get('pipe_parm_PacLen', self.parm_PacLen)
-        if pipe_cfg.get('pipe_parm_MaxFrame', 0):
-            self.parm_MaxFrame = pipe_cfg.get('pipe_parm_MaxFrame', self.parm_MaxFrame)
-        if not self.own_port.add_pipe(pipe=pipe):
-            logger.error("Conn: Port no Pipe")
-            return False
-        self._pipe      = pipe
-        return True
 
     ##########################################################
     # App binding (TNC2 emulator, DEV-TNC, B-0188/B-0191/B-0198)
