@@ -799,6 +799,9 @@ class APRSmain(object):
         mh = getattr(self._port_handler, 'get_MH', None)       # a property of the core (popt_core.get_MH)
         fn = getattr(mh, 'station_alarm_heard', None)
         if not callable(fn):
+            if mh is not None and not getattr(self, '_alarm_hook_missing_logged', False):
+                self._alarm_hook_missing_logged = True      # once per run: the hook is not silently void
+                logger.info("APRS: the MH has no station alarm hook (station_alarm_heard), no alarm for APRS-RF")
             return False
         return fn(call, 'aprs_rf', port_id=port, ts=ts, km=km if km and km > 0 else None, direct=direct)
 

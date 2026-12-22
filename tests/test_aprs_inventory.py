@@ -301,5 +301,99 @@ class TestStationAlarmWiring(unittest.TestCase):
         self.assertFalse(self._station(object())._station_alarm('MD1ABC', 'ARF', 1, T0, 10.0, True))
 
 
+def _core_with(mh):
+    """ the real core class: get_MH is its property, nothing else of the core is built """
+    from core.popt_core import PoPTCore
+    core = PoPTCore.__new__(PoPTCore)
+    core._mh = mh
+    return core
+
+
+def _station_on(core):
+    """ the real APRSmain receive side: its feed with its own alarm hook """
+    from ax25aprs.aprs_station import APRSmain
+    st = APRSmain.__new__(APRSmain)
+    st._port_handler = core
+    st._inv_feed = AprsInventoryFeed(clock=Clock())
+    st._inv_feed.set_alarm_hook(st._station_alarm)
+    return st
+
+
+class TestAlarmEndToEnd(unittest.TestCase):
+    """ coordinator R41: with a real MH object (no Mock of core or MH) the alarm arrives for APRS over radio and
+        never for APRS-IS - a getattr hook must not run into nothing unseen (the get_MH bug of 9d198792) """
+
+    def test_access_path_real_core_and_mh(self):
+        import inspect
+        from core.popt_core import PoPTCore
+        from ax25.ax25_util.ax25MHList import MHList
+        self.assertIsInstance(inspect.getattr_static(PoPTCore, 'get_MH'), property)
+        mh = MHList.__new__(MHList)                         # real MH object, not built further
+        seen = []
+        mh.station_alarm_heard = lambda *a, **kw: seen.append((a, kw)) or True     # probe on this instance only
+        st = _station_on(_core_with(mh))
+        with _limits():
+            st._inv_feed.set_sources({'ARF', 'AIS'})
+            st._inv_feed.set_ais_filter('b/MD*')
+            st._inv_feed.offer(_rf('MD5AAA', port='3', distance=200))
+            st._inv_feed.offer(_is('MD5BBB'))
+        self.assertEqual(seen, [(('MD5AAA', 'aprs_rf'), {'port_id': 3, 'ts': T0, 'km': 200.0, 'direct': True})])
+        self.assertEqual(st._inv_feed.counts['alarm_error'], 0)
+
+    def test_mh_without_hook_is_logged_once(self):
+        from ax25.ax25_util.ax25MHList import MHList
+        mh = MHList.__new__(MHList)
+        if hasattr(MHList, 'station_alarm_heard'):
+            self.skipTest('this MH has the hook (feature/statistik merged)')
+        st = _station_on(_core_with(mh))
+        with self.assertLogs('PoPT', 'INFO') as logs:
+            st._inv_feed.offer(_rf())
+            st._inv_feed.offer(_rf())
+        self.assertEqual(len([r for r in logs.records if 'no station alarm hook' in r.getMessage()]), 1)
+
+    def test_real_station_alarm(self):
+        """ runs once feature/statistik (454106ae, station_alarm_heard) is in: the real decision raises it """
+        import collections
+        import tempfile
+        import threading
+        import time as _time
+        from ax25.ax25_util import ax25MHList
+        if not hasattr(ax25MHList.MHList, 'station_alarm_heard'):
+            self.skipTest('MH without station_alarm_heard (before feature/statistik 454106ae)')
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        mh_cfg = {'parm_alarm_ports': [3], 'parm_new_call_alarm': True, 'parm_lastseen_alarm': 0}
+        popt_cfg = mock.MagicMock()
+        popt_cfg.get_CFG_MH.side_effect = lambda: dict(mh_cfg)
+        popt_cfg.set_CFG_MH.side_effect = lambda cfg: mh_cfg.update(cfg)
+        for name, value in (('USER_DB', mock.MagicMock()), ('LOG_BOOK', mock.MagicMock()),
+                            ('CFG_mh_data_file', tmp.name + '/mh.popt'), ('POPT_CFG', popt_cfg)):
+            p = mock.patch.object(ax25MHList, name, value, create=True)
+            p.start()
+            self.addCleanup(p.stop)
+        mh = ax25MHList.MHList.__new__(ax25MHList.MHList)   # as in tests/test_statistics_station_alarm.py
+        mh._MH_db = {}
+        mh._short_MH = collections.deque([], maxlen=40)
+        mh._lock = threading.Lock()
+        mh._session_start = _time.time()
+        mh._ssid_index = None
+        mh._own_bases = (_time.monotonic() + 10 ** 6, frozenset({'MD9OWN'}))
+        mh._port_handler = mock.MagicMock()
+        mh.dx_alarm_trigger = False
+        mh.last_dx_alarm = 0
+        mh._load_fm_cfg()
+        st = _station_on(_core_with(mh))
+        st._inv_feed._clock = _time.time
+        with _limits():
+            st._inv_feed.set_sources({'AIS'})
+            st._inv_feed.set_ais_filter('b/MD*')
+            st._inv_feed.offer(_is('MD5BBB'))
+            self.assertFalse(mh.dx_alarm_trigger)                     # APRS-IS: never
+            st._inv_feed.offer(_rf('MD5AAA', port='3'))
+        self.assertTrue(mh.dx_alarm_trigger)
+        hist = list(getattr(mh, 'dx_alarm_perma_hist', {}).values())
+        self.assertEqual([h.get('call_str') for h in hist], ['MD5AAA'])
+
+
 if __name__ == '__main__':
     unittest.main()
