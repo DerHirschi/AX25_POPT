@@ -355,6 +355,9 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self.update_qso_Vars()
         ############################
         self.monFrame.monitor_start_msg()
+        # L5: a user DB file that could not be read at start (empty DB, no saving) is shown, not only logged
+        from gui.UserDB.userdb_notice import show_startup_notice
+        show_startup_notice(self, self._popt_handler.get_userDB(), POPT_CFG.get_guiCFG_language())
         ############################
         self.Pacman.update_plot_f_ch()
         ##########################################

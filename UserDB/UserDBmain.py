@@ -1273,6 +1273,11 @@ class UserDB:
         return [k for _r, k in sorted(rows)]
 
     @property
+    def save_blocked(self) -> bool:
+        """ L5: the user DB file could not be read at start; nothing is saved until the next start """
+        return bool(self._save_blocked)
+
+    @property
     def current_rev(self) -> int:
         return self._rev
 

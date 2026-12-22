@@ -336,6 +336,47 @@ STR_TABLE_USERDB = {
         "nicht gesetzt", "not set", "niet ingesteld", "non défini", "nenastaveno", "nieustawione",
         "não definida", "non impostata", "не задан", "не задано", "no establecida",
     ),
+    'userdb_load_failed': (    # L5 (Lücken-Audit T2): {} = file name
+        "Benutzerdatenbank {} nicht lesbar: PoPT läuft mit leerer Datenbank, Speichern ist bis zum Neustart aus. "
+        "Datei prüfen (Rechte, Laufwerk) und PoPT neu starten.",
+        "User database {} not readable: PoPT runs with an empty database, saving is off until the next start. "
+        "Check the file (permissions, drive) and restart PoPT.",
+        "Gebruikersdatabase {} niet leesbaar: PoPT draait met een lege database, opslaan staat uit tot de volgende "
+        "start. Controleer het bestand (rechten, schijf) en start PoPT opnieuw.",
+        "Base d'utilisateurs {} illisible : PoPT fonctionne avec une base vide, l'enregistrement est désactivé "
+        "jusqu'au prochain démarrage. Vérifiez le fichier (droits, disque) et redémarrez PoPT.",
+        "Databáze uživatelů {} není čitelná: PoPT běží s prázdnou databází, ukládání je vypnuto do dalšího "
+        "spuštění. Zkontrolujte soubor (práva, disk) a restartujte PoPT.",
+        "Baza użytkowników {} nieczytelna: PoPT działa z pustą bazą, zapis jest wyłączony do następnego "
+        "uruchomienia. Sprawdź plik (uprawnienia, dysk) i uruchom PoPT ponownie.",
+        "Base de dados de utilizadores {} ilegível: o PoPT funciona com uma base vazia, a gravação fica desligada "
+        "até ao próximo arranque. Verifique o ficheiro (permissões, disco) e reinicie o PoPT.",
+        "Database utenti {} non leggibile: PoPT funziona con un database vuoto, il salvataggio è disattivato fino "
+        "al prossimo avvio. Controllare il file (permessi, disco) e riavviare PoPT.",
+        "База пользователей {} не читается: PoPT работает с пустой базой, сохранение отключено до следующего "
+        "запуска. Проверьте файл (права, диск) и перезапустите PoPT.",
+        "База користувачів {} не читається: PoPT працює з порожньою базою, збереження вимкнено до наступного "
+        "запуску. Перевірте файл (права, диск) і перезапустіть PoPT.",
+        "Base de datos de usuarios {} ilegible: PoPT funciona con una base vacía, el guardado está desactivado "
+        "hasta el próximo inicio. Compruebe el archivo (permisos, disco) y reinicie PoPT.",
+    ),
+    'userdb_save_off': (    # L5: hint in the user DB window and after Save/OK
+        "Nicht gespeichert: Die Benutzerdatenbank war beim Start nicht lesbar. Änderungen gehen beim Beenden "
+        "verloren.",
+        "Not saved: the user database could not be read at start. Changes are lost when PoPT ends.",
+        "Niet opgeslagen: de gebruikersdatabase was bij de start niet leesbaar. Wijzigingen gaan bij afsluiten "
+        "verloren.",
+        "Non enregistré : la base d'utilisateurs était illisible au démarrage. Les modifications seront perdues "
+        "à la fermeture.",
+        "Neuloženo: databáze uživatelů nebyla při spuštění čitelná. Změny se při ukončení ztratí.",
+        "Nie zapisano: baza użytkowników była przy starcie nieczytelna. Zmiany przepadną przy zamknięciu.",
+        "Não gravado: a base de dados de utilizadores estava ilegível no arranque. As alterações perdem-se ao "
+        "terminar.",
+        "Non salvato: il database utenti non era leggibile all'avvio. Le modifiche andranno perse alla chiusura.",
+        "Не сохранено: база пользователей при запуске не читалась. Изменения пропадут при завершении.",
+        "Не збережено: база користувачів під час запуску не читалася. Зміни буде втрачено під час завершення.",
+        "No guardado: la base de datos de usuarios no se pudo leer al iniciar. Los cambios se pierden al cerrar.",
+    ),
     'userdb_pw_state_clear': (
         "wird beim Speichern gelöscht", "will be deleted on save", "wordt bij opslaan gewist",
         "sera effacé à l'enregistrement", "bude smazáno při uložení", "zostanie usunięte przy zapisie",

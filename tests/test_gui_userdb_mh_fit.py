@@ -160,6 +160,12 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
         # language. Remove 'known' when the tab is rebuilt without the scroll row.
         self._fit('userdb', make, known='.!gui_prp_rights.')
 
+    def test_userdb_window_save_blocked(self):
+        """ L5: the hint 'not saved' at the top of the window fits as well """
+        from gui.UserDB.guiUserDB import UserDB
+        self.udb._save_blocked = True
+        self._fit('userdb_blocked', lambda: UserDB(self.rw), known='.!gui_prp_rights.')
+
     def test_mh_window(self):
         from gui.guiMH.guiMH import MHWin
         self._fit('mh', lambda: MHWin(self.rw))

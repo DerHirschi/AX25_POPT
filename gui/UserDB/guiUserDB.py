@@ -14,6 +14,7 @@ from gui.UserDB.guiNewEntry import GUINewUserEntry
 from gui.UserDB.guiUserDB_connHistory import GuiUserDbConnHistory
 from gui.UserDB.guiUserDB_prp import GUI_PRP_Options
 from gui.UserDB.guiUserDB_rights import GUI_PRP_Rights
+from gui.UserDB.userdb_notice import save_blocked
 from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
@@ -110,6 +111,10 @@ class UserDB(tk.Toplevel):
         ###############
         main_f          = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
+        if save_blocked(self._user_db):
+            # L5: the file could not be read at start - nothing here is saved until the next start
+            ttk.Label(main_f, text=self._getTabStr('userdb_save_off'), foreground='#c05000',
+                      wraplength=900).pack(fill='x', padx=10, pady=(5, 0))
 
         main_f_upper    = ttk.Frame(main_f)
         main_f_button   = ttk.Frame(main_f)
@@ -895,7 +900,9 @@ class UserDB(tk.Toplevel):
         self._draw_connection()
         #self._update_tree()
         self.current_ent = db_entry
-        if hasattr(self.current_ent, 'call_str'):
+        if save_blocked(self._user_db):
+            self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5: not 'saved'
+        elif hasattr(self.current_ent, 'call_str'):
             self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_hint').format(self.current_ent.call_str))
         if self.current_ent is None:
             return
@@ -1105,7 +1112,10 @@ class UserDB(tk.Toplevel):
     def _ok_btn_cmd(self):
         self._save_all()
         self._root_win.ConnStatusBar.update_station_info()
-        self._root_win.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
+        if save_blocked(self._user_db):
+            self._root_win.sysMsg_to_monitor(self._getTabStr('userdb_save_off'))      # L5
+        else:
+            self._root_win.sysMsg_to_monitor(lob_gen(POPT_CFG.get_guiCFG_language()))
         self.destroy_win()
 
     def _del_btn_cmd(self):
