@@ -54,5 +54,72 @@ class TestStationTextFolder(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
 
+
+class _Var:
+    def __init__(self, value):
+        self.value = value
+
+    def get(self):
+        return self.value
+
+    def set(self, value):
+        self.value = value
+
+
+class TestStationNumbers(unittest.TestCase):
+    """ Cleanup hunt r42 SOLL: errors keep the window open, nothing is taken; one bad field does not drop the other;
+        the old pipe configuration stays when the new one cannot be built """
+    def tab(self, **kw):
+        t = SimpleNamespace(_max_pac_var=_Var('3'), _len_pac_var=_Var('128'), _cli_select_var=_Var('x'),
+                            _loop_timer_var=_Var('10'), _max_pac_delay_var=_Var('30'), _backend_var=_Var('serial'),
+                            _baudrate_var=_Var('9600'), _addr_var=_Var(''))
+        for k, v in kw.items():
+            getattr(t, k).set(v)
+        return t
+
+    def test_input_errors(self):
+        check = gs.StatSetTab.input_errors
+        self.assertEqual(check(self.tab()), [])
+        self.assertEqual(check(self.tab(_max_pac_var='x')), ['Max-Pac'])
+        self.assertEqual(check(self.tab(_baudrate_var='fast')), [])                 # no pipe: not asked
+        pipe = gs.CLI_TYP_PIPE
+        self.assertEqual(check(self.tab(_cli_select_var=pipe, _baudrate_var='fast', _loop_timer_var='')),
+                         ['TX-File Check Timer', 'Baud'])
+        self.assertEqual(check(self.tab(_cli_select_var=pipe, _backend_var='tcp-client', _addr_var='192.0.2.1:abc')),
+                         ['Port'])
+
+    def test_errors_keep_the_window_open(self):
+        win = SimpleNamespace(_set_all_vars_to_cfg=lambda: False, _save_cfg_to_file=mock.Mock())
+        self.assertFalse(gs.StationSettingsWin.save_config(win))
+        self.assertEqual(win.errors, ['stat_settings'])
+        win._save_cfg_to_file.assert_not_called()
+
+    def test_number_check_shows_the_tab(self):
+        tab = SimpleNamespace(input_errors=lambda: ['Pac-Len'])
+        selected = []
+        win = SimpleNamespace(_tab_list=[tab], _tabControl=SimpleNamespace(select=selected.append),
+                              _getTabStr=lambda k: k + ' {}')
+        with mock.patch.object(gs.messagebox, 'showerror') as err:
+            self.assertFalse(gs.StationSettingsWin._number_vali(win))
+        self.assertEqual(selected, [0])
+        self.assertIn('Pac-Len', err.call_args[0][1])
+
+
+
+class TestPortErrors(unittest.TestCase):
+    def test_port_errors_keep_the_window_open(self):
+        from gui.settings import guiPortSettings as ps
+        bad = SimpleNamespace(set_vars_to_cfg=lambda: False, error_lines=lambda: ['TXD'])
+        good = SimpleNamespace(set_vars_to_cfg=lambda: True, need_reinit=lambda: False)
+        win = SimpleNamespace(_tab_list={0: bad, 1: good}, _lang=0, _need_GUI_reinit=False,
+                              _popt_handler=SimpleNamespace())
+        with mock.patch.object(ps.messagebox, 'showerror'):
+            ps.PortSettingsWin.save_config(win)
+        self.assertEqual(len(win.errors), 1)
+        win._tab_list = {1: good}
+        ps.PortSettingsWin.save_config(win)
+        self.assertEqual(win.errors, [])
+
+
 if __name__ == '__main__':
     unittest.main()

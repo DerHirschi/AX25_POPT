@@ -1,5 +1,6 @@
 import os
 import tkinter as tk
+from types import SimpleNamespace
 from tkinter import ttk, messagebox
 from tkinter import filedialog as fd
 from tkinter import scrolledtext  # noqa: F401  (loads tk.scrolledtext used below)
@@ -738,6 +739,25 @@ class StatSetTab:
         """ The prompt template is one line of at most 60 characters (or empty) """
         return cli_prompt.valid_prompt(self._prompt_var.get())
 
+    def input_errors(self) -> list:
+        """ the number fields that are no whole number (field label), checked before anything is taken (Cleanup
+        hunt r42: an error in one field threw away the other, or the old pipe configuration was gone already) """
+        fields = [('Max-Pac', self._max_pac_var), ('Pac-Len', self._len_pac_var)]
+        if self._cli_select_var.get() == CLI_TYP_PIPE:
+            fields += [('TX-File Check Timer', self._loop_timer_var), ('Max Pac Delay', self._max_pac_delay_var)]
+            backend = self._backend_var.get()
+            if backend == 'serial':
+                fields.append(('Baud', self._baudrate_var))
+            elif backend in ('tcp-server', 'tcp-client') and ':' in self._addr_var.get():
+                fields.append(('Port', SimpleNamespace(get=lambda: self._addr_var.get().strip().split(':', 1)[1])))
+        bad = []
+        for label, var in fields:
+            try:
+                int(str(var.get()).strip())
+            except (ValueError, tk.TclError):
+                bad.append(label)
+        return bad
+
     def set_vars_to_cfg(self):
         # CALL
         call = self.call_var.get().upper()
@@ -749,9 +769,10 @@ class StatSetTab:
         var_maxpac = self._new_station_setting.get('stat_parm_MaxFrame', 0)
         var_paclen = self._new_station_setting.get('stat_parm_PacLen', 0)
         try:
-            # MaxPac
             var_maxpac = int(self._max_pac_var.get())
-            # PacLen
+        except ValueError:
+            pass
+        try:
             var_paclen = int(self._len_pac_var.get())
         except ValueError:
             pass
@@ -761,8 +782,7 @@ class StatSetTab:
         if cli_key not in [CLI_TYP_PIPE]:
             POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
         else:
-            # PIPE
-            POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
+            # PIPE: the old configuration goes only when the new one is built (input_errors checked before)
             new_pipe_cfg = getNew_pipe_cfg()
             new_pipe_cfg['pipe_parm_own_call']  = call
             new_pipe_cfg['pipe_parm_pipe_tx']   = str(self._tx_filename_var.get())
@@ -808,6 +828,7 @@ class StatSetTab:
             new_pipe_cfg['pipe_be_reinit_conn']      = False
             #new_pipe_cfg['pipe_parm_txt_encoder']    = self._pipe_encoding_var.get()
 
+            POPT_CFG.del_pipe_CFG(f'{-1}-{old_call}')
             POPT_CFG.set_pipe_CFG(new_pipe_cfg)
 
         #######################################################
@@ -931,9 +952,20 @@ class StationSettingsWin(ttk.Frame):
                 return False
         return True
 
-    def _set_all_vars_to_cfg(self):
-        if not self._call_vali() or not self._text_vali():
-            return
+    def _number_vali(self):
+        """ no whole number in a number field: nothing is taken, the tab and the fields are shown """
+        for el in self._tab_list:
+            bad = el.input_errors()
+            if bad:
+                self._tabControl.select(self._tab_list.index(el))
+                messagebox.showerror(self._getTabStr('stat_num_err_title'),
+                                     self._getTabStr('stat_num_err').format(', '.join(bad)), parent=self)
+                return False
+        return True
+
+    def _set_all_vars_to_cfg(self) -> bool:
+        if not self._call_vali() or not self._text_vali() or not self._number_vali():
+            return False
         dbl_calls = []
         for el in self._tab_list:
             call = el.call_var.get().upper()
@@ -943,6 +975,7 @@ class StationSettingsWin(ttk.Frame):
                 dbl_calls.append(call)
             else:
                 el.call_var.set(getNew_station_cfg().get('stat_parm_Call', 'NOCALL'))
+        return True
 
     def _save_cfg_to_file(self):
         for conf in self._tab_list:
@@ -995,7 +1028,11 @@ class StationSettingsWin(ttk.Frame):
         return dict(POPT_CFG.get_stat_CFGs())
 
     def save_config(self):
-        self._set_all_vars_to_cfg()
+        """ errors: the settings window keeps OK from closing (K7); nothing is taken then (Cleanup hunt r42) """
+        self.errors = []
+        if not self._set_all_vars_to_cfg():
+            self.errors = ['stat_settings']
+            return False
         self._save_cfg_to_file()
         return self._old_cfg != self._get_config()
 
