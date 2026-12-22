@@ -70,6 +70,8 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         # facade: store_guard(cfg) -> (ok, text) stores the changed 'guard' settings (/ban, GUI) and
         # configures self.guard; None: changes only in memory (tests, no facade)
         self.guard_hook = None
+        # facade: audit(action, who, **detail) of a ban change into the security audit (SECURITY>CONVERSE-8)
+        self.audit_hook = None
         self._closed    = False
         self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0,
                            'loops': 0, 'net_held': 0}
@@ -196,7 +198,8 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                 self._pump(link)        # the next piece of a state dump
         self._flush()
 
-    def ban_set(self, kind: str, value, reason: str = '', minutes: int = 0, on: bool = True) -> tuple:
+    def ban_set(self, kind: str, value, reason: str = '', minutes: int = 0, on: bool = True,
+                who: str = '') -> tuple:
         """ Sets (on) or lifts a ban of the host network (S3). minutes 0 = no end. (ok, text);
         a barred call that is logged in here is logged out. """
         from cfg.converse_cfg import normalize_guard
@@ -230,6 +233,15 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                     self._as_actor(user, self._logout, user, 'barred')
         self._flush()
         logger.info(f"Converse: ban of {ban['kind']} {ban['value']} {'set' if on else 'lifted'}")
+        hook = self.audit_hook
+        if callable(hook):
+            try:
+                hook('conv_ban' if on else 'conv_unban', who, kind=ban['kind'], value=ban['value'],
+                     minutes=int(minutes or 0) if on else 0, reason=ban['reason'] if on else '')
+            except Exception as ex:
+                # the ban holds anyway; the audit is a record of it
+                log_throttled(logger, logging.WARNING, ('converse-ban-audit',),
+                              f"Converse: audit of the ban of {ban['kind']} {ban['value']} failed: {ex!r}")
         return True, ban['value']
 
     def guard_state(self) -> dict:

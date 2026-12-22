@@ -19,7 +19,7 @@ normalize_guard checks the values). Called under the engine lock only.
 import re
 from collections import deque
 
-from cfg.converse_cfg import guard_defaults, normalize_guard
+from cfg.converse_cfg import GUARD_REGEX_TEXT, guard_defaults, normalize_guard
 
 DROPS_MAX = 500         # entries of the drop record
 RATE_KEYS_MAX = 4000    # tracked hosts + users + channels; above, old windows are pruned
@@ -184,6 +184,8 @@ class Guard:
                 hit = len(text) > int(rule['value'])
             elif rule['kind'] == 'ctrl':
                 hit = _CTRL_RE.search(text) is not None
+            elif rule['kind'] == 'regex':
+                hit = rx.search(text[:GUARD_REGEX_TEXT]) is not None    # SECURITY>CONVERSE-8 SOLL-1
             else:
                 hit = rx.search(text) is not None
             if not hit:

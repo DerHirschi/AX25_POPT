@@ -728,7 +728,7 @@ class ConverseCommands:
                 reason = words[3] if len(words) > 3 else ''
             else:
                 reason = ' '.join(words[2:])
-        ok, text = self._ban_call(words[0].lower(), words[1], reason, minutes, True)
+        ok, text = self._ban_call(words[0].lower(), words[1], reason, minutes, True, who=user.call)
         if ok:
             end = f" for {minutes} min" if minutes else ''
             self._emit(user, f"*** Ban of {words[0].lower()} {text} set{end}.\r")
@@ -740,13 +740,13 @@ class ConverseCommands:
         if len(words) < 2 or words[0].lower() not in ('host', 'call', 'channel'):
             self._emit(user, "*** Usage: /unban host|call|channel <name>\r")
             return
-        ok, text = self._ban_call(words[0].lower(), words[1], '', 0, False)
+        ok, text = self._ban_call(words[0].lower(), words[1], '', 0, False, who=user.call)
         self._emit(user, f"*** Ban of {words[0].lower()} {text} lifted.\r" if ok
                    else f"*** No ban lifted ({text}).\r")
 
-    def _ban_call(self, kind, value, reason, minutes, on) -> tuple:
+    def _ban_call(self, kind, value, reason, minutes, on, who='') -> tuple:
         try:
-            return self.ban_set(kind, value, reason, minutes, on)
+            return self.ban_set(kind, value, reason, minutes, on, who=who)
         except Exception as ex:
             logger.warning(f"Converse: /ban failed: {ex}")
             return False, 'error'

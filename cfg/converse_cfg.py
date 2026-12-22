@@ -83,6 +83,7 @@ GUARD_BANS_MAX     = 500
 GUARD_FILTERS_MAX  = 100
 GUARD_PATTERN_LEN  = 200
 GUARD_REASON_LEN   = 80
+GUARD_REGEX_TEXT   = 1024       # a regex filter searches only this many characters of a text
 MAX_HOST_LINKS = 10         # TNN MAXCVSHOST
 LINK_MODES     = ('l2', 'l4', 'accept', 'tcp')
 FALLBACK_MODES = ('', 'l2', 'l4')
@@ -204,10 +205,51 @@ def _guard_filter(raw):
                 re.compile(value)
             except (re.error, RecursionError, OverflowError):
                 return None
+            if regex_risky(value):
+                return None
     return {'kind': kind, 'value': value,
             'dir': raw.get('dir') if raw.get('dir') in GUARD_FILTER_DIRS else 'both',
             'action': raw.get('action') if raw.get('action') in GUARD_ACTIONS else 'drop',
             'on': raw.get('on', True) is not False}
+
+
+def regex_risky(pattern: str) -> bool:
+    """ Classic catastrophic backtracking (SECURITY>CONVERSE-8 SOLL-1): an unbounded repeat (+ * {n,})
+    of something that holds an unbounded repeat itself - (a+)+, (.*)+, (\\w+\\s?)* - and back references.
+    Not complete, it catches the known forms; the filter only searches the first GUARD_REGEX_TEXT chars. """
+    try:
+        import re._parser as sre_parse          # Python >= 3.11
+    except ImportError:                         # Python 3.8 .. 3.10
+        import sre_parse
+    try:
+        tree = sre_parse.parse(pattern)
+    except Exception:
+        return True                             # not parsable here: refused, never compiled
+    unbounded = sre_parse.MAXREPEAT
+
+    def walk(items, in_repeat: bool) -> bool:
+        for op, av in items:
+            name = getattr(op, "name", str(op))
+            if name in ('GROUPREF', 'GROUPREF_EXISTS'):
+                return True
+            if name in ('MAX_REPEAT', 'MIN_REPEAT', 'POSSESSIVE_REPEAT'):
+                low, high, sub = av
+                open_end = high == unbounded
+                if open_end and in_repeat:
+                    return True
+                if walk(sub, in_repeat or open_end):
+                    return True
+            elif name == 'SUBPATTERN':
+                if walk(av[-1], in_repeat):
+                    return True
+            elif name == 'BRANCH':
+                if any(walk(branch, in_repeat) for branch in av[1]):
+                    return True
+            elif name in ('ASSERT', 'ASSERT_NOT'):
+                if walk(av[1], in_repeat):
+                    return True
+        return False
+    return walk(tree, False)
 
 
 def normalize_guard(raw) -> dict:

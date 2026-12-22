@@ -77,6 +77,7 @@ class LocalConverse:
         self._engine.help_provider = self._help_text
         self._engine.hostname_hook = self.set_hostname
         self._engine.guard_hook = self._store_guard
+        self._engine.audit_hook = self._ban_audit
         self._engine.restart_hook = self.restart_links
         self._engine.host_learned = self._host_learned
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
@@ -1035,9 +1036,17 @@ class LocalConverse:
             return True, ''
         return self._store(change)
 
-    def ban_set(self, kind: str, value, reason: str = '', minutes: int = 0, on: bool = True) -> tuple:
-        """ Sets or lifts a ban of the host network (S3); stored at once """
-        return self._engine.ban_set(kind, value, reason, minutes, on)
+    def ban_set(self, kind: str, value, reason: str = '', minutes: int = 0, on: bool = True,
+                who: str = '') -> tuple:
+        """ Sets or lifts a ban of the host network (S3); stored at once, into the security audit """
+        return self._engine.ban_set(kind, value, reason, minutes, on, who=who)
+
+    @staticmethod
+    def _ban_audit(action: str, who: str, **detail):
+        """ Engine hook: /ban, /unban into the security audit (SECURITY>CONVERSE-8 SOLL-3, C5) """
+        from core.security import get_security
+        detail['reason'] = str(detail.get('reason', ''))[:80]
+        get_security().audit('converse', action, call=str(who or ''), **detail)
 
     def guard_state(self) -> dict:
         """ Protection: settings, bans in force, counters and the drop record (no texts) """

@@ -294,6 +294,86 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(user.say('/b'), True)          # /b is still /beep for everyone
 
 
+class TestSecurityReview(unittest.TestCase):
+    """ SECURITY>CONVERSE-8: risky regex refused, regex sees a cut text, bans into the audit, guard stays
+    local on an import and is not remote settable """
+
+    def test_risky_regex_refused(self):
+        from cfg.converse_cfg import regex_risky
+        for bad in ('(a+)+', '(a*)*', '(.*)+', r'(\w+\s?)*', r'(a)\1', '(?P<x>a)(?P=x)', '(x{2,})*'):
+            self.assertTrue(regex_risky(bad), bad)
+            self.assertEqual(normalize_guard({'filters': [{'kind': 'regex', 'value': bad}]})['filters'], [], bad)
+        for good in (r'spam\d+', '(foo|bar)+', 'a+b*', '(ab){2,5}', r'(\d{1,3}\.){3}\d+'):
+            self.assertFalse(regex_risky(good), good)
+
+    def test_regex_sees_the_first_1024_characters(self):
+        e, clk = engine(filters=[{'kind': 'regex', 'value': 'needle', 'dir': 'all'},
+                                 {'kind': 'word', 'value': 'haystackend', 'dir': 'all', 'action': 'count'}])
+        local = User(e, 'MD1AA')
+        open_host(e, 'L0', 'md2gx')
+        line(e, 'L0', 'USER md2bb md2gx 0 -1 0')
+        local.out()
+        line(e, 'L0', 'CMSG md2bb 0 ' + 'x ' * 600 + 'needle haystackend')
+        self.assertIn('needle', local.out())            # past 1024 chars: the regex does not see it
+        self.assertEqual(e.guard_state()['hits'], {1: 1})   # the word filter sees the whole text
+        line(e, 'L0', 'CMSG md2bb 0 needle early')
+        self.assertNotIn('early', local.out())
+
+    def test_ban_changes_go_to_the_audit(self):
+        e, clk = engine()
+        calls = []
+        e.audit_hook = lambda action, who, **detail: calls.append((action, who, detail))
+        sysop = User(e, 'MD1SY-2', sysop=True)
+        sysop.say('/ban call md3aa 5 ' + 'r' * 120)
+        sysop.say('/unban call md3aa')
+        self.assertEqual(calls[0][:2], ('conv_ban', 'MD1SY-2'))
+        self.assertEqual((calls[0][2]['kind'], calls[0][2]['value'], calls[0][2]['minutes']), ('call', 'md3aa', 5))
+        self.assertEqual(len(calls[0][2]['reason']), 80)
+        self.assertEqual(calls[1][:2], ('conv_unban', 'MD1SY-2'))
+
+        def broken(*_a, **_k):
+            raise RuntimeError('audit down')
+        e.audit_hook = broken
+        self.assertTrue(e.ban_set('host', 'md4gx')[0])  # the ban holds anyway
+        self.assertIsNotNone(e.guard.banned('host', 'md4gx', clk()))
+
+    def test_facade_audit(self):
+        from cli.LocalConverse import LocalConverse
+
+        class Sec:
+            def __init__(self):
+                self.calls = []
+
+            def audit(self, service, action, call='', ip='', **detail):
+                self.calls.append((service, action, call, detail))
+        sec = Sec()
+        with patch('core.security.get_security', return_value=sec):
+            LocalConverse._ban_audit('conv_ban', 'MD1SY', kind='host', value='md3gx', minutes=0, reason='x' * 99)
+        self.assertEqual(sec.calls[0][:3], ('converse', 'conv_ban', 'MD1SY'))
+        self.assertEqual(len(sec.calls[0][3]['reason']), 80)
+
+    def test_guard_stays_local_on_import(self):
+        from cfg import cfg_transfer as T
+        old = {'rate_lines': 20, 'guard': {'bans': [{'kind': 'host', 'value': 'md3gx'}]}}
+        new = {'rate_lines': 30, 'guard': {'bans': [], 'filters': [{'kind': 'regex', 'value': '(a+)+'}]}}
+        kept = []
+        T._keep_local_paths('converse', old, new, T.IMPORT_LOCAL_PATHS['converse'], kept)
+        self.assertEqual((new['guard'], new['rate_lines'], kept),
+                         (old['guard'], 30, ['converse.guard']))
+
+    def test_guard_not_remote_settable(self):
+        from cfg.cfg_schema import check_remote_set
+        cur = normalize_converse_cfg({})
+        new = normalize_converse_cfg({})
+        new['guard'] = dict(new['guard'], filters=[{'kind': 'word', 'value': 'x', 'dir': 'all',
+                                                    'action': 'drop', 'on': True}])
+        for path, value, current in (('converse', new, cur), ('converse.guard', new['guard'], cur['guard']),
+                                     ('converse.guard.filters', new['guard']['filters'], [])):
+            allowed, refused, _errors = check_remote_set(path, value, current)
+            self.assertIsNone(allowed, path)
+            self.assertTrue(refused, path)
+
+
 class TestUnknownRecipient(unittest.TestCase):
 
     def test_umsg_to_nobody_is_logged_not_silent(self):
