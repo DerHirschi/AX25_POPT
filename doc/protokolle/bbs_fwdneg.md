@@ -50,7 +50,7 @@ im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, n
 - The start command is `FWDNEG <version>` (version 1: `FWDNEG 1`).
 - Every other line starts with `NEG `, then a keyword and values, separated by spaces.
 - Lists are separated by commas, without spaces.
-- A block has at most 40 lines. A block ends with `NEG END`.
+- A block has at most 40 lines. A block ends with `NEG END`. Lines with unknown keywords count towards the 40 lines.
 - Unknown keywords are ignored (for later versions).
 - Broken lines, more than 40 lines in a block, or a missing mandatory key end the negotiation with `NEG NO proto`.
 - Calls and H addresses must pass the rules of `bbs_charset.prop_addr_ok` (printable, at most 40 characters) and,
@@ -107,6 +107,10 @@ Every offer line is `NEG <key> <value>`.
   - `NEG SUMMARY A<B PN=… BL=… DIST=… TOPIC=… WINDOW=…` (what A takes from B)
   - `NEG SUMMARY B<A PN=… BL=… DIST=… TOPIC=… WINDOW=…` (what B takes from A)
 - Both lines use the same keys; an empty value means all / always.
+- Each side computes the summary itself. If the `NEG SUMMARY` of the other side differs from its own, this counts
+  as `NEG NO proto`, and no draft is made.
+- The summary has no `HADDR`. After `NEG ACCEPT`, A therefore does not learn the H address of B (see 3.3). Only a
+  counter offer (`NEG COUNTER`) carries the `HADDR` of B.
 
 ## 3. Procedures
 
@@ -133,12 +137,16 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
 ```
 
 - Version 1 allows at most one counter round.
+- In version 1, A always accepts a valid counter offer (`NEG ACCEPT`), because the sysop of A confirms the draft
+  anyway. `NEG NO` from A after `NEG COUNTER` only happens on form errors (`proto`).
 - Summary order: B sends its `NEG SUMMARY` block (two lines, `NEG END`) first, then A.
 
 ### 3.3 Result
 
 - Both sides put the result into a **draft** and send a PN to their own sysop.
 - Storing happens only by a click of the sysop of that side.
+- If B accepted the offer (`NEG ACCEPT`), the draft at A has an empty H address of B; the sysop of A fills it in
+  (2.5). After a counter offer the draft has the `HADDR` from it.
 - The draft appears in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept); section 10.2.
 
 ## 4. States
