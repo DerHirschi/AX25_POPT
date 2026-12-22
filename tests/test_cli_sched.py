@@ -48,6 +48,15 @@ class SchedBase(unittest.TestCase):
         self.pl.register(_Prov(clock, self.runs, cmd=True))
         self.pl.tick(NOW)               # this thread owns the planner: commands run at once
 
+    def set_brake(self, fnc):
+        """ a test brake; since 62f4f652 the planner wants peek/take (plan_brake.make_brake) """
+        try:
+            from schedule.plan_brake import make_brake
+        except ImportError:                 # planner before 62f4f652
+            self.pl._remote_brake = fnc
+            return
+        self.pl._remote_brake = make_brake(fnc, self.pl._clock)
+
     def cli(self, sysop=True, lang=LANG_EN, planner='real', rights=()):
         c, _sent = make_cli('NODE', lang=lang, sysop=sysop, call='MD2SYS')
         tasker = c._sched_cmds._popt_handler.get_scheduled_tasker.return_value
@@ -103,6 +112,32 @@ class TestRead(SchedBase):
         self.assertIn('DB backup', out)
         self.assertIn('error', out)
         self.assertIn('Nothing has run', self.run_cmd(c, 'H OK'))
+
+    def test_exception_text_only_with_sys(self):
+        """ SECURITY>CLI-12 S3: without SYS only the type name of an exception (no hosts, ports, paths) """
+        self.pl.report('job:db', P.ERROR, "exception: OSError(113, 'no route to host 192.0.2.7:10093')", ts=NOW - 60)
+        self.pl.tick(NOW)
+        user = self.cli(sysop=False, rights=('sched_view',))
+        for args in ('H', 'I job:db'):
+            self.assertNotIn('192.0.2.7', self.run_cmd(user, args), args)
+        self.assertIn('OSError', self.run_cmd(user, 'I job:db'))
+        self.assertIn('OSError(113', self.run_cmd(self.cli(), 'I job:db'))      # SYS sees the full text
+
+    def test_short_exception(self):
+        self.assertEqual(S.short_exception("exception: ValueError('x/y')"), 'exception: ValueError')
+        self.assertEqual(S.short_exception('exception: socket.gaierror(-2)'), 'exception: socket.gaierror')
+        self.assertEqual(S.short_exception('exception: (1, 2)'), 'exception')
+        self.assertEqual(S.short_exception('backup: busy'), 'backup: busy')
+
+    def test_broken_right_is_logged(self):
+        """ SECURITY>CLI-12 S2: fail closed, but not silent """
+        c = self.cli(sysop=False)
+
+        def broken(*_a, **_k):
+            raise RuntimeError('db')
+        c.sysop_right = broken
+        with self.assertLogs(S.logger, 'ERROR'):
+            self.assertIn('You lack the right sched_view.', self.run_cmd(c))
 
     def test_german(self):
         out = self.run_cmd(self.cli(lang=LANG_DE))
@@ -195,10 +230,54 @@ class TestTrigger(SchedBase):
         self.assertIn('Not run: display only', self.run_cmd(c, 'S 4'))
 
     def test_remote_brake_refuses(self):
-        self.pl._remote_brake = lambda eid, by: (False, 'send_brake', 60)
+        self.set_brake(lambda eid, by: (False, 'send_brake', 60))
         c = self.cli()
         self.run_cmd(c)
         self.assertIn('Not run: send brake', self.run_cmd(c, 'T 1 Y'))
+        self.assertEqual(self.runs, [])
+
+    def test_loop_is_braked_by_the_real_brake(self):
+        """ DEV-Koordination: a loop 'SCHED T 1 J' is braked (the planner's own RemoteBrake, 62f4f652) """
+        try:
+            from schedule.plan_brake import RemoteBrake
+        except ImportError:
+            self.skipTest('planner before 62f4f652')
+        self.pl._remote_brake = RemoteBrake(self.pl._clock)
+        c = self.cli(sysop=False, rights=('sched_view', 'sched_admin'))
+        c.call_unproven = lambda: False
+        self.run_cmd(c)
+        self.assertIn('Run: BEACON', self.run_cmd(c, 'T 1 Y'))
+        for _ in range(10):
+            out = self.run_cmd(c, 'T 1 Y')
+            self.assertIn('Not run: send brake', out)
+            self.assertIn('Possible again', out)
+        self.assertEqual(len(self.runs), 1)
+
+    def test_retry_time_shown(self):
+        self.set_brake(lambda eid, by: (False, 'send_brake', 600))
+        c = self.cli()
+        self.run_cmd(c)
+        out = self.run_cmd(c, 'T 1 Y')
+        self.assertIn('Not run: send brake', out)
+        self.assertIn('Possible again in 10 min.', out)
+        self.assertEqual(self.runs, [])
+
+    def test_no_brake_fail_closed(self):
+        """ SECURITY>CLI-12 M1: a planner without a send brake: T is refused, loop 'T 1 Y' sends nothing """
+        self.pl._remote_brake = None
+        c = self.cli()
+        self.run_cmd(c)
+        for _ in range(5):
+            self.assertIn('the planner has no send brake', self.run_cmd(c, 'T 1 Y'))
+        self.assertEqual(self.runs, [])
+        self.assertIn('SCHED T 1 Y', self.run_cmd(c, 'T 1'))       # the question still works
+
+    def test_no_call_fail_closed(self):
+        c = self.cli()
+        self.run_cmd(c)
+        c._sched_cmds._to_call_str = ''
+        c._to_call_str = ''
+        self.assertIn('no send brake', self.run_cmd(c, 'T 1 Y'))
         self.assertEqual(self.runs, [])
 
     def test_number_without_list(self):
@@ -224,6 +303,16 @@ class TestSuspend(SchedBase):
         self.assertIsNone(self.pl.entry('beacon:1')['suspended_until'])
         self.assertIn('BEACON is not suspended.', self.run_cmd(c, 'R 1'))
 
+    def test_cmd_entry_not_from_remote(self):
+        """ SECURITY>CLI-12 S1: S/R of a CMD entry without SYS refused in the CLI (the planner does it too) """
+        c = self.cli(sysop=False, rights=('sched_view', 'sched_admin'))
+        c.call_unproven = lambda: False
+        self.run_cmd(c)
+        self.assertIn('not allowed remotely', self.run_cmd(c, 'S 3'))
+        self.assertIsNone(self.pl.entry('cmd:1')['suspended_until'])
+        self.assertIn('not allowed remotely', self.run_cmd(c, 'R 3'))
+        self.assertIn('Suspended: BEACON', self.run_cmd(c, 'S 1'))      # other kinds as before
+
     def test_durations(self):
         self.assertEqual(S.suspend_until('2H', NOW), NOW + 7200)
         self.assertEqual(S.suspend_until('3d', NOW), NOW + 3 * 86400)
@@ -243,7 +332,7 @@ class TestTexts(unittest.TestCase):
     def test_every_language(self):
         from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT as T
         keys = [k for k in T if k.startswith('cli_sched_')]
-        self.assertEqual(len(keys), 13)
+        self.assertEqual(len(keys), 15)
         for k in keys:
             self.assertEqual(len(T[k]), 11, k)
             for i, text in enumerate(T[k]):

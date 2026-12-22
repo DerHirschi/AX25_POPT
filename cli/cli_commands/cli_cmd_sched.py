@@ -13,13 +13,17 @@ CLI command SCHED: the planner (schedule/planner.py, DEV-Scheduler) seen from th
 Rights (§5.4, DEV-Rechte): reading needs sysop_right('sched_view'), T/S/R sysop_right('sched_admin') and
 without the SYS login a proven call (RECHTE>CLI-4); both are given by the SYS login, ex works nobody else. Before SYS the command is hidden (CLI_SYSOP_ONLY_CMDS).
 A CLI session counts as remote for the planner (by='cli:<CALL>'): T asks check_remote_trigger first (send brake,
-gates), CMD entries are refused there. Rows and texts come from the pl_ texts
+gates), CMD entries are refused there. Fail closed (SECURITY>CLI-12 M1): without a send brake in the planner
+(Planner._remote_brake, DEV-Scheduler 62f4f652) or without a call T is refused; S/R of a CMD entry are refused
+here before the planner does (S1). Without the SYS login 'exception: ...' in H/I shows the type name only (S3). Rows and texts come from the pl_ texts
 of DEV-Scheduler (schedule/plan_view.py, the Tk-free model of the planner window; gui/ is never imported:
 gui/__init__.py loads matplotlib with TkAgg). Lines stay within 79 columns, 7-bit marks only.
 """
 import logging
+import re
 import time
 
+from cfg.log_helpers import log_throttled
 from cli.cli_help.registry import ACCESS_SYSOP, DENY_ALL, CliCmd
 from cli.cli_modulBase import CliModulBase
 from schedule import plan_view as m      # Tk-free model of the planner window (DEV-Scheduler)
@@ -42,6 +46,18 @@ KIND_NAMES = {'BAKE': 'BEACON', 'BEACON': 'BEACON', 'APRS': 'APRS-BEACON', 'FWD'
               'CMD': 'CMD', 'BEFEHL': 'CMD'}
 RESULT_NAMES = {'OK': 'ok', 'SKIP': 'skipped', 'ERR': 'error'}
 TOMORROW = ('MORGEN', 'TOMORROW')
+KIND_CMD = 'CMD'
+_EXC = re.compile(r'^(exception)\s*:\s*([A-Za-z_][A-Za-z0-9_.]{0,60})')
+_EXC_ANY = re.compile(r'(exception)\s*:\s*([A-Za-z_][A-Za-z0-9_.]{0,60})?.*$')
+
+
+def short_exception(reason) -> str:
+    """ 'exception: OSError(111, ...host...)' -> 'exception: OSError' (S3: no hosts, ports, paths) """
+    reason = str(reason or '')
+    hit = _EXC.match(reason)
+    if hit:
+        return f'{hit.group(1)}: {hit.group(2)}'
+    return 'exception' if reason.startswith('exception') else reason
 
 
 def _num(word: str, lo: int, hi: int):
@@ -122,7 +138,8 @@ class CliCmdSched(CliModulBase):
         try:
             return check(right) is True
         except Exception as ex:             # fail closed
-            logger.debug(f'{self._logTag}SCHED right {right}: {type(ex).__name__}')
+            log_throttled(logger, logging.ERROR, ('sched_right', right, type(ex).__name__),
+                          f'{self._logTag}SCHED right {right} not readable ({type(ex).__name__}), refused')
             return False
 
     def _admin(self) -> bool:
@@ -135,7 +152,8 @@ class CliCmdSched(CliModulBase):
                 return True
             return self._cliMain.call_unproven() is False
         except Exception as ex:
-            logger.debug(f'{self._logTag}SCHED admin check: {type(ex).__name__}')
+            log_throttled(logger, logging.ERROR, ('sched_admin', type(ex).__name__),
+                          f'{self._logTag}SCHED admin check failed ({type(ex).__name__}), refused')
             return False
 
     def _planner(self):
@@ -144,11 +162,41 @@ class CliCmdSched(CliModulBase):
             get = getattr(tasker, 'get_planner', None)
             return get() if callable(get) else None
         except Exception as ex:
-            logger.debug(f'{self._logTag}SCHED no planner: {type(ex).__name__}')
+            log_throttled(logger, logging.WARNING, ('sched_planner', type(ex).__name__),
+                          f'{self._logTag}SCHED: planner not reachable ({type(ex).__name__})')
             return None
 
+    def _call(self) -> str:
+        return str(self._to_call_str or '').strip().upper()
+
     def _by(self) -> str:
-        return 'cli:' + str(self._to_call_str or '').upper()
+        return 'cli:' + self._call()
+
+    def _is_sys(self) -> bool:
+        try:
+            return getattr(self._cliMain._BaycomAuth_srv, 'is_auth', False) is True
+        except Exception:
+            return False
+
+    def _records(self, recs):
+        """ history records for the output: without SYS 'exception: ...' only with the type name (S3) """
+        if self._is_sys():
+            return recs
+        out = []
+        for r in recs or []:
+            if str(r.get('reason') or '').startswith('exception'):
+                r = dict(r, reason=short_exception(r.get('reason')))
+            out.append(r)
+        return out
+
+    def _rule_text(self, e) -> str:
+        fnc = getattr(m, 'rule_text', None)         # DEV-Scheduler bf97938d: DE or EN by the session language
+        if callable(fnc):
+            try:
+                return fnc(e, self._cliMain.cli_lang) or ''
+            except Exception:
+                pass
+        return e.get('rule_text') or ''
 
     def _now(self, planner) -> float:
         clock = getattr(planner, '_clock', None)
@@ -184,6 +232,8 @@ class CliCmdSched(CliModulBase):
             return self._detail(planner, rest[0])
         if sub in ('T', 'S', 'R'):
             if not self._admin():
+                log_throttled(logger, logging.WARNING, ('sched_denied', self._call(), sub),
+                              f'{self._logTag}SCHED {sub} refused for {self._call() or "?"}: no {RIGHT_ADMIN}')
                 return self._msg('cli_sched_right', RIGHT_ADMIN)
             if sub == 'T' and len(rest) in (1, 2):
                 return self._trigger(planner, rest[0], rest[1].upper() if len(rest) == 2 else '')
@@ -226,7 +276,7 @@ class CliCmdSched(CliModulBase):
         lines = [' # ' + self._t('pl_history')]
         if not recs:
             return self._out(lines + [' ' + self._t('pl_empty_hist')])
-        for row in m.history_rows(recs, now, self._getTabStr_CLI):
+        for row in m.history_rows(self._records(recs), now, self._getTabStr_CLI):
             when, kind, title, result, reason = row['values']
             lines.append(f' {_cut(when, 15):<15} {_cut(kind, 10):<10} {_cut(title, 20):<20} '
                          f'{_cut(result, 11):<11} {reason}')
@@ -268,12 +318,14 @@ class CliCmdSched(CliModulBase):
         last = m.fmt_time(e.get('last_run'), now, seconds=True)
         if e.get('last_result'):
             last += '  ' + m.result_text(e.get('last_result'), tab)
+            if not self._is_sys():                  # S3: the result may carry 'exception: <repr>'
+                last = _EXC_ANY.sub(lambda h: h.group(1) + (': ' + h.group(2) if h.group(2) else ''), last)
         counts = ', '.join(f"{m.result_text(r, tab)} {e.get(k, 0)}" for r, k in
                            (('ok', 'run_count'), ('skipped', 'skip_count'), ('error', 'error_count')))
         rows = ((self._t('pl_col_title'), e.get('title') or e.get('eid')),
                 (self._t('pl_col_kind'), m.kind_text(e.get('kind', ''), tab)),
                 (self._t('pl_col_target'), target),
-                (self._t('pl_col_rule'), e.get('rule_text') or m.DASH),
+                (self._t('pl_col_rule'), self._rule_text(e) or m.DASH),
                 (self._t('cli_sched_next'), nxt),
                 (self._t('pl_col_state'), m.state_text(e, now, tab)),
                 (self._t('cli_sched_last'), last),
@@ -283,7 +335,7 @@ class CliCmdSched(CliModulBase):
         recent = e.get('recent') or []
         if recent:
             lines.append(' # ' + self._t('pl_history'))
-            for row in m.history_rows(recent[:RECENT], now, tab):
+            for row in m.history_rows(self._records(recent[:RECENT]), now, tab):
                 when, _kind, _title, result, reason = row['values']
                 lines.append(f'   {_cut(when, 15):<15} {_cut(result, 12):<12} {reason}')
         return self._out(lines)
@@ -292,9 +344,27 @@ class CliCmdSched(CliModulBase):
         eid = self._eid(word)
         return (eid, planner.entry(eid)) if eid is not None else (None, None)
 
-    def _refused(self, reason: str) -> str:
+    def _refused(self, reason: str, retry_s=None) -> str:
+        if not self._is_sys():
+            reason = short_exception(reason)
         text = m.reason_text(reason, self._getTabStr_CLI) or m.DASH
-        return self._out([' # ' + self._t('pl_cmd_refused').format(reason=text)])
+        lines = [' # ' + self._t('pl_cmd_refused').format(reason=text)]
+        try:
+            wait = int(retry_s) if retry_s is not None else 0
+        except (TypeError, ValueError):
+            wait = 0
+        if wait > 0:
+            lines.append(' # ' + self._t('cli_sched_retry', m.fmt_in(wait, self._getTabStr_CLI)))
+        return self._out(lines)
+
+    @staticmethod
+    def _has_brake(planner) -> bool:
+        """ the planner counts remote triggers (62f4f652: always); an older planner without one: no T """
+        return getattr(planner, '_remote_brake', None) is not None
+
+    def _remote_cmd(self, e) -> bool:
+        """ S/R of a CMD entry from a CLI session: refused (S1, the planner refuses it as well since 1b35257e) """
+        return str(e.get('kind') or '').upper() == KIND_CMD and not self._is_sys()
 
     def _trigger(self, planner, word: str, confirm: str) -> str:
         eid, e = self._row_entry(planner, word)
@@ -309,9 +379,13 @@ class CliCmdSched(CliModulBase):
         if not confirm:
             question = m.trigger_question(e, self._getTabStr_CLI).split('\n')
             return self._out([' ' + q for q in question if q.strip()] + [' # ' + self._t('cli_sched_confirm', word)])
-        ok, reason, _retry = planner.check_remote_trigger(eid, self._by())
+        if not self._call() or not self._has_brake(planner):    # fail closed (M1)
+            logger.warning(f'{self._logTag}SCHED T {eid} by {self._call() or "?"}: refused, no send brake')
+            return self._msg('cli_sched_no_brake')
+        ok, reason, retry = planner.check_remote_trigger(eid, self._by())
         if not ok:
-            return self._refused(reason)
+            logger.info(f'{self._logTag}SCHED T {eid} by {self._call()}: refused {reason}')
+            return self._refused(reason, retry)
         ok, reason = planner.trigger_now(eid, by=self._by())
         logger.info(f'{self._logTag}SCHED T {eid} by {self._to_call_str}: {ok} {reason}')
         if not ok:
@@ -328,6 +402,8 @@ class CliCmdSched(CliModulBase):
         until = suspend_until(duration, now)
         if until is False:
             return self._usage()
+        if self._remote_cmd(e):
+            return self._refused('remote_forbidden')
         if not m.can_suspend(e):
             return self._refused('observe_only' if e.get('mode') != 'run' else
                                  ('suspended' if e.get('suspended_until') is not None else 'disabled'))
@@ -342,6 +418,8 @@ class CliCmdSched(CliModulBase):
         eid, e = self._row_entry(planner, word)
         if e is None:
             return self._msg('cli_sched_nr', _cut(_clean(word), 20))
+        if self._remote_cmd(e):
+            return self._refused('remote_forbidden')
         if not m.can_resume(e):
             if e.get('mode') != 'run':
                 return self._refused('observe_only')
