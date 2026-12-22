@@ -339,19 +339,22 @@ class PortSetTab:
                 widget = ttk.Entry(frame, textvariable=p1, width=28 if kind in ('tcp', 'axip') else 18)
             widget.grid(row=0, column=1, sticky='w', padx=(6, 18), pady=3)
             widget.bind('<KeyRelease>', self.set_need_reinit)
+            # telnet: the group sits in half of the tab, the TCP port goes under the address (one row was up to
+            # 76 px too wide at 1280x720 in FR/CZ/PT/IT/RU/UA/ES, test_telnet_settings_fit_langs)
+            p2_row, p2_col = (1, 0) if kind == 'telnet' else (0, 2)
             if 'param2' in groups and p2_key:
-                ttk.Label(frame, text=self._label(p2_key)).grid(row=0, column=2, sticky='w', pady=3)
+                ttk.Label(frame, text=self._label(p2_key)).grid(row=p2_row, column=p2_col, sticky='w', pady=3)
                 p2 = self._var('param2', tk.StringVar, self._form['param2'])
                 entry = ttk.Entry(frame, textvariable=p2, width=8)
-                entry.grid(row=0, column=3, sticky='w', padx=(6, 0), pady=3)
+                entry.grid(row=p2_row, column=p2_col + 1, sticky='w', padx=(6, 0), pady=3)
                 entry.bind('<KeyRelease>', self.set_need_reinit)
             if kind == 'telnet':
                 self._bind_hint = ttk.Label(frame, wraplength=440, justify='left')
-                self._bind_hint.grid(row=1, column=0, columnspan=4, sticky='w', pady=(4, 0))
+                self._bind_hint.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 0))
                 trace_owned(frame, p1, 'write', lambda *_a: self._show_bind_hint())
                 self._show_bind_hint()
         extra = ttk.Frame(frame)
-        extra.grid(row=2, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        extra.grid(row=3, column=0, columnspan=4, sticky='w', pady=(4, 0))
         col = 0
         if 'mcast' in groups:
             enabled, checked = self._mcast_values()
@@ -875,6 +878,7 @@ class PortSetTab:
 
     def _build_telnet_access(self, parent):
         tn = self._form['telnet']
+        self._tn_flag_boxes = {}
         frame = ttk.LabelFrame(parent, text=self._get('tn_grp_access'), padding=(10, 6))
         frame.columnconfigure(1, weight=1)
         nodes = model.node_stations(self._all_stat_cfgs)
@@ -888,9 +892,17 @@ class PortSetTab:
             hint.grid(row=row, column=0, columnspan=2, sticky='w', pady=(0, 4))
             show_state(hint, 'down', self._get('tn_no_node'))
             row += 1
+        # the text wraps beside the box (a ttk.Checkbutton cannot wrap): up to 64 px too wide at 1280x720 in
+        # NL/FR/PT/IT/RU/ES (KOORDINATION 22.12., test_telnet_settings_fit_langs)
         for key in model.TELNET_FLAGS:
-            ttk.Checkbutton(frame, text=self._get(f'tn_{key}'), variable=self._var(f'tn_{key}', tk.BooleanVar, tn[key])
-                            ).grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+            line = ttk.Frame(frame)
+            line.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+            box = ttk.Checkbutton(line, variable=self._var(f'tn_{key}', tk.BooleanVar, tn[key]))
+            box.pack(side=tk.LEFT, anchor='n')
+            text = ttk.Label(line, text=self._get(f'tn_{key}'), wraplength=400, justify=tk.LEFT)
+            text.pack(side=tk.LEFT)
+            text.bind('<Button-1>', lambda _e, b=box: b.invoke())
+            self._tn_flag_boxes[key] = box
             row += 1
         return frame
 
