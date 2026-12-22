@@ -357,6 +357,7 @@ class TestNodeCliCommands(unittest.TestCase):
                                  ('ROUTING', 'ALIAS XYZ', 'Routing:'),
                                  ('ROUTING', 'AUTO UNKNOWN ON', 'Autorouting:'),
                                  ('ROUTING', 'AUTO PORT 0 2', 'Autorouting:'),
+                                 ('ROUTING', 'AUTO OFF', 'Autorouting:'),
                                  ('ROUTING', 'CHECK ON', ''),
                                  ('ROUTING', 'BLOCK TEST02 TEST01', ''),
                                  ('ROUTING', 'DEBUG ALL ON', 'Debug log'),
@@ -389,6 +390,17 @@ class TestNodeCliCommands(unittest.TestCase):
         for cmd, args in (('ROUTING', 'AUTO'), ('ROUTING', 'CHECK'), ('ROUTING', 'DEBUG'), ('ROUTING', 'LOG'),
                           ('PARMS', ''), ('L4PARMS', ''), ('ROUTES', 'TEST02')):
             self.assertNotIn('Sysop login', self._run(cli, cmd, args), f'{cmd} {args}')
+
+    def test_sysop_autoroute_switch(self):
+        eng = tnn_like_engine()
+        eng.admin = MagicMock()
+        cli = make_node_cli(sysop=True, engine=eng)
+        self.assertIn('Autorouting:', self._run(cli, 'ROUTING', 'AUTO OFF'))
+        eng.admin.auto_enable.assert_called_once_with(False, 'MD8TES')
+        self._run(cli, 'ROUTING', 'AUTO ON')
+        eng.admin.auto_enable.assert_called_with(True, 'MD8TES')
+        self.assertIn('ON|OFF | PORT', self._run(cli, 'ROUTING', 'AUTO OFF X'))
+        self.assertEqual(eng.admin.auto_enable.call_count, 2)
 
     def test_sysop_changes(self):
         eng = tnn_like_engine()
