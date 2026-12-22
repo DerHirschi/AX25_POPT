@@ -9,11 +9,13 @@ NET/ROM network layer (L3) for PoPT, modelled after TheNetNode-CB:
 
 All methods run in the routing worker thread.
 """
+import logging
 import time
 
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
 from ax25.ax25_netrom.l2_queue import count_l3_enqueue
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.constants import (
@@ -133,7 +135,8 @@ class NetRomL3:
                 self.e.rx_origin = ''
             return
         if dest == self.myid or self.e.is_local_station(dest):
-            self.e.l4.rx_frame(peer, origin, dest, payload)
+            if self._source_reachable(origin):
+                self.e.l4.rx_frame(peer, origin, dest, payload)
             return
         # transit
         options = (DG | VC | VC_FAR) if opcode == codec.OP_CONNECT_REQUEST else DG
@@ -143,7 +146,8 @@ class NetRomL3:
             return
         if best.options & (VC | VC_FAR) and not best.options & DG:
             # CONREQ to a local (VC) destination: handled by our L4 (downlink)
-            self.e.l4.rx_frame(peer, origin, dest, payload)
+            if self._source_reachable(origin):
+                self.e.l4.rx_frame(peer, origin, dest, payload)
             return
         if ttl == 0 or origin == self.myid or best is peer:
             self.e.stat('l3_dropped')
@@ -173,6 +177,18 @@ class NetRomL3:
         return False
 
     # ------------------------------------------------------------------
+    def _source_reachable(self, origin: str) -> bool:
+        """Like TNN: an L3 frame for our L4 goes there only if its source node has a datagram route; else
+        it is dropped ('unreachable source node'). Without the check our L4 accepted a CONREQ, built a session
+        and answered into the void (no route back), the caller hung (Plan-Protokoll, R42)."""
+        _node, best, _quality = self.db.iscall(origin, DG)
+        if best is not None:
+            return True
+        self.e.stat('l3_unreachable_source')
+        log_throttled(logger, logging.INFO, ('netrom_unreachable_source', origin),
+                      f'NetRom L3: frame from {origin} to our L4 dropped: unreachable source node (no route back)')
+        return False
+
     # L3RTT
     def l3rtt_service(self):
         """Called once per second (l3rtt_service)."""
