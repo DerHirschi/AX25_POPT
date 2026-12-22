@@ -256,10 +256,11 @@ class TelnetSecurity:
         """ Seconds this login attempt has to wait (SECURITY>TELNET-5 T-a): the security system's wait per call
         (LoginGuard) and per IP, the larger one. 0.0 = check the password now. Without security system 0.0: the
         own FailLock brakes (admit/login_fail). If a wait check raises (B-0318): 0.0 for this attempt, and the
-        own FailLock locks from now on for LOCAL_BRAKE_SEC - never "no brake". Security system switched off: 0.0,
-        the own FailLock brakes (MUSS-1). """
+        own FailLock locks from now on for LOCAL_BRAKE_SEC - never "no brake". Asked also while the system is
+        switched off: its login brake works in both states (SECURITY>TELNET-11, c076366a); the own FailLock then
+        locks as well (MUSS-1, harmless twice). """
         sec = self._sec()
-        if sec is None or not self._switched_on(sec):
+        if sec is None:
             return 0.0
         base = str(call or '').upper().split('-')[0]
         waits = [self._call('login_wait', SERVICE, base, fail=CALL_FAILED)]
@@ -271,7 +272,7 @@ class TelnetSecurity:
         """ Seconds a login from this address has to wait, the call left aside (MUSS-2: invalid calls count against
         the address too). Same rules as login_wait. """
         sec = self._sec()
-        if sec is None or not hasattr(sec, 'login_wait_ip') or not self._switched_on(sec):
+        if sec is None or not hasattr(sec, 'login_wait_ip'):
             return 0.0
         return self._max_wait([self._call('login_wait_ip', SERVICE, ip, fail=CALL_FAILED)])
 
