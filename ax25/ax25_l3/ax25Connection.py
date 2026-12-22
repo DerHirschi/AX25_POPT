@@ -196,8 +196,6 @@ class AX25Conn:
         """ File Transfer Stuff """
         self.ft_queue = []
         self.ft_obj   = None
-        """ Pipe-Tool: old AX25Pipe in _pipe; the new endpoint (S6) is the app binding. Read: self.pipe """
-        self._pipe    = None
         """ App binding (TNC2 emulator, DEV-TNC): on_rx(conn, data), on_event(conn, kind, info) """
         self.app_bind = None
         """ BBS Control """
@@ -327,17 +325,10 @@ class AX25Conn:
 
     @property
     def pipe(self):
-        """ the pipe of this connection for its readers (connection manager, routing, GUI): the old AX25Pipe or
-            the pipe endpoint bound as app binding (S6), else None. Inside this class: _pipe (old pipe only). """
-        old = self.__dict__.get('_pipe')
-        if old is not None:
-            return old
+        """ the pipe of this connection for its readers (connection manager, routing, GUI): the pipe endpoint
+            bound as app binding (S6), else None. The old AX25Pipe is gone (R40 MUSS-3). """
         bind = self.__dict__.get('app_bind')
         return bind if isinstance(bind, ConnPipeEndpoint) else None
-
-    @pipe.setter
-    def pipe(self, value):
-        self._pipe = value
 
     @property
     def l3_state_id(self):
@@ -1052,9 +1043,6 @@ class AX25Conn:
             self.LINK_rx_buff.buffer_write(data)
             self.exec_cli(data)
             return
-        """  Pipe-Tool """
-        if self._pipe_rx(data):
-            return
         """ BBS/PMS-FWD """
         if self._bbsFwd_rx(data):
             return
@@ -1567,24 +1555,7 @@ class AX25Conn:
         return True
 
     #############################
-    # Proto PIPE
-    def _pipe_rx(self, raw_data: b''):
-        pipe = self.pipe                    # the endpoint (S6) has neither: it gets the data as app binding
-        if not hasattr(pipe, 'handle_rx_rawdata') and \
-                not hasattr(pipe, 'is_error'):
-            return False
-
-        if pipe.is_error():
-            logger.error(f"Pipe Error ({self.uid}): Disconnecting fm {self.to_call_str}")
-            pipe_data = pipe.get_tx_data()
-            if pipe_data:
-                self.send_data(pipe_data)
-            self.conn_disco()
-            return True                     # conn_disco() removed the pipe (self._pipe is None now)
-        if pipe.handle_rx_rawdata(raw_data):
-            return True
-        return True
-
+    # Proto PIPE (the endpoint gets the data as app binding)
     def set_pipe(self, pipe_cfg=None):
         self.cli      = NoneCLI(self)
         self.cli_type = CLI_TYP_PIPE
@@ -1645,28 +1616,14 @@ class AX25Conn:
         if t3_s is not None:
             self._parm_T3 = max(1.0, float(t3_s))
 
-    def _del_pipe(self):
-        pipe = self._pipe
-        if pipe:
-            self.own_port.del_pipe(pipe)
-            if hasattr(pipe, 'close_pipe'):
-                pipe.close_pipe()
-            self._pipe = None
-            # self._reinit_cli()
-            return True
-        return False
-
     def del_pipe_fm_conn(self):
         """ pipe removed in the settings: the link stays, the CLI comes back (in the port thread) """
         self._port_job(self._del_pipe_now, (), key='del_pipe')
 
     def _del_pipe_now(self):
-        done = self._del_pipe()
         bind = self.app_bind
         if isinstance(bind, ConnPipeEndpoint):
             bind.detach(self, 'pipe removed')
-            done = True
-        if done:
             self._reinit_cli()
 
     ########################################
@@ -1980,12 +1937,10 @@ class AX25Conn:
         cron takes the connection to state 0 once the UA is out. Before (TESTBBS>AX25-12): the BBS forward end
         called this from end_connection() of the peer's DISC, state 1 -> 4 sent a DISC right after the UA. """
         if self.l3_state_id == 1:
-            self._del_pipe()
             self._bbsFwd_disc()
             self._await_disco = False
             return
         if self.l3_state_id:
-            self._del_pipe()
             self._bbsFwd_disc()  # TODO return "is_"self.bbs_connection
             self.set_T1(stop=True)
             # self.zustand_exec.tx(None)
@@ -2039,7 +1994,6 @@ class AX25Conn:
 
     def end_connection(self, reconn=True):
         logger.debug(f"end_connection: {self.uid}")
-        self._del_pipe()
         self._bbsFwd_disc()
         self.ft_queue = []
         if self.ft_obj:
