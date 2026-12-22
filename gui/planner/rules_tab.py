@@ -4,7 +4,8 @@ Rule editor: the tab 'Rules' of the planner window (gap audit R42 B2 / A19, DEV-
 List of the automation rules (own, imported, rejected at load) with New / Edit / On / Off / Delete. Everything
 goes through automation/rule_api.py (DEV-Plan-Automation); the forms are built from rule_api.fields(kind), the
 rows and form values come from schedule/rule_view.py (Tk-free, tested without Tk). An imported rule shows
-rule_api.confirm_text() before it is switched on (Security SOLL-1). Without rule_api the tab says so.
+rule_api.confirm_info() (trigger, source, ports, targets, texts, brake) before it is switched on (Security
+SOLL-1). Without rule_api the tab says so.
 Tk only in the Tk thread; the table has its own scroll bar, the frame never scrolls (GUI rule).
 """
 import tkinter as tk
@@ -33,15 +34,6 @@ def _label(field: dict) -> str:
     return str(field.get('key')) if text == key else text
 
 
-def _result(res) -> tuple:
-    """ rule_api answers: (ok, text) / (ok, [errors]) / bool / None (= ok) -> (ok, text) """
-    if isinstance(res, tuple) and res:
-        ok = bool(res[0])
-        rest = res[1] if len(res) > 1 else ''
-        return ok, '; '.join(map(str, rest)) if isinstance(rest, (list, tuple)) else str(rest or '')
-    return (res is None or bool(res)), ''
-
-
 class PartBox(ttk.Frame):
     """ one part of a rule (trigger, condition or action): type combobox, below it the fields of the type """
 
@@ -67,7 +59,7 @@ class PartBox(ttk.Frame):
         for child in self._form.winfo_children():
             child.destroy()
         kind = self._type.get()
-        self._fields = list(self._api.fields(kind) or []) if self._api is not None and kind else []
+        self._fields = self._api.fields(kind, self._part) if self._api is not None and kind else []
         texts = rv.form_from_part(self._fields, value if value and value.get('type') == kind else None)
         self._vars = {}
         for row, field in enumerate(self._fields):
@@ -189,9 +181,8 @@ class RuleDialog(tk.Toplevel):
     # ------------------------------------------------------------ actions list
     def _fill_actions(self):
         self.act_list.delete(0, tk.END)
-        describe = getattr(self._api, 'describe_part', None)
         for act in self._actions:
-            self.act_list.insert(tk.END, rv.part_text(act, describe))
+            self.act_list.insert(tk.END, rv.part_text(act))
 
     def _sel(self):
         sel = self.act_list.curselection()
@@ -245,8 +236,9 @@ class RuleDialog(tk.Toplevel):
         rule, problems = self.collect()
         warnings = []
         if not problems and self._api is not None:
-            errors, warnings = self._api.check(rule)
-            problems += [str(e) for e in errors or []]
+            res = self._api.check(rule) or {}
+            problems += [str(e) for e in res.get('errors') or []]
+            warnings = res.get('warnings') or []
         lines = ['⚠ ' + p for p in problems] + ['ℹ ' + str(w) for w in warnings or []]
         self._note.set('\n'.join(lines) if lines else '✔ ' + self._tr('rl_check_ok'))
         return not problems
@@ -315,8 +307,9 @@ class RulesTab(ttk.Frame):
             self.note.set('⚠ ' + self._tr('rl_no_api'))
             self._update_buttons()
             return
-        rejected = api.rejected() if hasattr(api, 'rejected') else []
-        rows = rv.rule_rows(api.list(), rejected, getattr(api, 'describe', None), self._tr)
+        lang = 'de' if POPT_CFG.get_guiCFG_language() == 0 else 'en'
+        rows = rv.rule_rows(api.list_rules(), api.rejected(),
+                            lambda r: api.describe(api.get_rule(r.get('id')) or r, lang), self._tr)
         for row in rows:
             self.tree.insert('', tk.END, iid=row['iid'], values=row['values'], tags=row['tags'])
             self._states[row['iid']] = row['tags'][0]
@@ -332,16 +325,16 @@ class RulesTab(ttk.Frame):
     def _update_buttons(self):
         api, rid = self.api(), self.selected()
         state = self._states.get(rid)
-        own = rid is not None and state != rv.STATE_REJECTED
+        own = rv.can_edit(state)
         for btn, ok in ((self.btn_new, api is not None),
                         (self.btn_edit, api is not None and own),
-                        (self.btn_on, api is not None and own and rv.can_switch_on(state)),
+                        (self.btn_on, api is not None and rv.can_switch_on(state)),
                         (self.btn_off, api is not None and state == rv.STATE_ON),
                         (self.btn_delete, api is not None and own)):
             btn.configure(state='normal' if ok else 'disabled')
 
     def _done(self, res):
-        ok, text = _result(res)
+        ok, text = rv.result(res)
         self.note.set(('✔ ' if ok else '⚠ ') + (text or self._tr('rl_done' if ok else 'rl_failed')))
         self.refresh()
         return ok
@@ -353,33 +346,37 @@ class RulesTab(ttk.Frame):
             return
         rule = RuleDialog(self, self._tr, api).ask()
         if rule:
-            self._done(api.new(rule))
+            self._done(api.add(rule, rv.WHO))
 
     def on_edit(self):
         api, rid = self.api(), self.selected()
-        if api is None or rid is None or self._states.get(rid) == rv.STATE_REJECTED:
+        if api is None or rid is None or not rv.can_edit(self._states.get(rid)):
             return
-        rule = RuleDialog(self, self._tr, api, api.get(rid)).ask()
+        rule = RuleDialog(self, self._tr, api, api.get_rule(rid)).ask()
         if rule:
-            self._done(api.update(rid, rule))
+            self._done(api.update(rid, rule, rv.WHO))
 
     def on_switch_on(self):
         api, rid = self.api(), self.selected()
         if api is None or rid is None:
             return
-        if rv.needs_confirm(self._states.get(rid)):
-            if not messagebox.askyesno(self._tr('rl_confirm_title'), str(api.confirm_text(rid)), parent=self):
+        info = api.confirm_info(rid) or {}
+        confirmed = False
+        if info.get('needed'):              # Security SOLL-1: what the imported rule does, before it runs
+            text = '\n'.join(rv.confirm_lines(info, self._tr))
+            if not messagebox.askyesno(self._tr('rl_confirm_title'), text, parent=self):
                 return
-        self._done(api.switch_on(rid))
+            confirmed = True
+        self._done(api.switch_on(rid, rv.WHO, confirmed=confirmed))
 
     def on_switch_off(self):
         api, rid = self.api(), self.selected()
         if api is not None and rid is not None:
-            self._done(api.switch_off(rid))
+            self._done(api.switch_off(rid, rv.WHO))
 
     def on_delete(self):
         api, rid = self.api(), self.selected()
         if api is None or rid is None:
             return
         if messagebox.askyesno(self._tr('rl_delete_title'), self._tr('rl_delete_q').format(name=rid), parent=self):
-            self._done(api.delete(rid))
+            self._done(api.delete(rid, rv.WHO))

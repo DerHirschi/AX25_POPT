@@ -1,10 +1,11 @@
 """
 View model of the rule editor in the planner window (gap audit R42 B2 / A19, DEV-Scheduler). Tk-free, Python 3.8.
 
-The rules belong to DEV-Plan-Automation: everything goes through automation/rule_api.py (list, get, check, new,
-update, delete, switch_on, switch_off, rejected, confirm_text, kinds, fields, describe). This module only turns
-that into rows and form values, so the editor holds no rule knowledge of its own. Without rule_api (an older
-build) api() is None and the tab says so.
+The rules belong to DEV-Plan-Automation: everything goes through automation/rule_api.py (PLAN-AUTOMATION>
+SCHEDULER-15/16): module functions kinds(), fields(kind, part), describe(rule, lang) and an object RuleApi with
+list_rules, get_rule, rejected, check, new_template, add, update, delete, switch_on(confirmed), switch_off and
+confirm_info; writes answer {ok, reason, rule_id}. This module only turns that into rows and form values, so the
+editor holds no rule knowledge of its own. Without rule_api (an older build) api() is None and the tab says so.
 
 Field description (rule_api.fields(kind)): dict(key, typ, required, choices=None, default=None, unit=None) with
 typ in FIELD_TYPES. The form shows every field as text (choice: a combobox, bool: a check box); value_of()
@@ -14,48 +15,97 @@ from typing import List, Optional, Tuple
 
 FIELD_TYPES = ('int', 'float', 'str', 'bool', 'hhmm', 'days', 'choice', 'ports', 'pin', 'call', 'text')
 PARTS = ('trigger', 'condition', 'action')
-STATE_ON, STATE_OFF, STATE_IMPORTED, STATE_REJECTED = 'on', 'off', 'imported', 'rejected'
+STATE_ON, STATE_OFF, STATE_IMPORTED, STATE_BUILTIN, STATE_REJECTED = 'on', 'off', 'imported', 'builtin', 'rejected'
+WHO = 'GUI'                         # audit name of the editor's writes
+
+
+class Api:
+    """ one face for the editor: the module functions and a RuleApi object of automation/rule_api.py """
+
+    def __init__(self, module, obj):
+        self.module, self.obj = module, obj
+
+    def kinds(self) -> dict:
+        return dict(self.module.kinds() or {})
+
+    def fields(self, kind: str, part: str) -> list:
+        return list(self.module.fields(kind, part) or [])
+
+    def describe(self, rule: dict, lang='de') -> str:
+        try:
+            return str(self.module.describe(rule, lang=lang))
+        except Exception:               # a describe error must not break the list
+            return ''
+
+    def __getattr__(self, name):        # list_rules, get_rule, rejected, check, add, update, ... of RuleApi
+        return getattr(self.obj, name)
 
 
 def api():
-    """ automation.rule_api or None (not built yet / older build) """
+    """ Api over automation.rule_api, or None (not built yet / older build / RuleApi() failed) """
     try:
         from automation import rule_api
-    except ImportError:
+        return Api(rule_api, rule_api.RuleApi())
+    except Exception:                   # ImportError or a broken setup: the tab shows 'interface missing'
         return None
-    return rule_api
+
+
+def result(res) -> Tuple[bool, str]:
+    """ {ok, reason, rule_id} of rule_api -> (ok, reason) """
+    if isinstance(res, dict):
+        return bool(res.get('ok')), str(res.get('reason') or '')
+    return bool(res), ''
 
 
 # ------------------------------------------------------------------ list
 def state_of(rule: dict) -> str:
+    if rule.get('builtin'):
+        return STATE_BUILTIN            # built-in GPIO alarm rule: look only
     if rule.get('enabled'):
         return STATE_ON
-    if str(rule.get('source') or 'local') != 'local':
-        return STATE_IMPORTED          # came in by import and was never switched on (confirm_text first)
+    if rule.get('imported'):
+        return STATE_IMPORTED           # came by import and was never switched on (confirm first)
     return STATE_OFF
 
 
 def rule_rows(rules: List[dict], rejected=None, describe=None, tab=lambda k: k) -> List[dict]:
-    """ rows for the rules table: iid = rule id, values (name, state, what), tags (state) """
+    """ rows for the rules table: iid = rule id, values (name, state, what), tags (state). describe(rule) gets
+    the entry of list_rules() """
     rows = []
     for rule in rules or []:
         state = state_of(rule)
         what = describe(rule) if callable(describe) else ''
         rows.append(dict(iid=str(rule.get('id')), tags=(state,),
                          values=(str(rule.get('name') or rule.get('id')), tab(f'rl_state_{state}'), str(what))))
-    for rid, reason in rejected or []:
+    for rej in rejected or []:
+        rid, reason = (rej.get('id'), rej.get('reason')) if isinstance(rej, dict) else tuple(rej)[:2]
         rows.append(dict(iid=f'rejected:{rid}', tags=(STATE_REJECTED,),
                          values=(str(rid), tab(f'rl_state_{STATE_REJECTED}'), str(reason))))
     return rows
+
+
+def can_edit(row_state: str) -> bool:
+    return row_state in (STATE_ON, STATE_OFF, STATE_IMPORTED)
 
 
 def can_switch_on(row_state: str) -> bool:
     return row_state in (STATE_OFF, STATE_IMPORTED)
 
 
-def needs_confirm(row_state: str) -> bool:
-    """ Security SOLL-1: an imported rule shows confirm_text before it is switched on """
-    return row_state == STATE_IMPORTED
+def confirm_lines(info: dict, tab=lambda k: k) -> List[str]:
+    """ Security SOLL-1: what an imported rule does, shown before it is switched on (confirm_info) """
+    if not info:
+        return []
+    brake = info.get('brake') or {}
+    out = []
+    for key in ('trigger', 'source', 'mqtt_radio_ok', 'ports', 'targets', 'texts'):
+        value = info.get(key)
+        if isinstance(value, (list, tuple)):
+            value = ', '.join(map(str, value)) or '–'
+        out.append(f"{tab('rl_ci_' + key)}: {value if value not in (None, '') else '–'}")
+    if brake:
+        out.append(f"{tab('rl_ci_brake')}: {brake.get('min_interval_s', '–')} s, {brake.get('max_per_hour', '–')}/h")
+    return out
 
 
 # ------------------------------------------------------------------ form values

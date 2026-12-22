@@ -38,15 +38,16 @@ class RulesTabTest(unittest.TestCase):
         return str(btn.cget('state'))
 
     def test_rt01_list_and_buttons(self):
-        self.assertEqual(self.tab.tree.get_children(), ('morning', 'imp1', 'rejected:bad1'))
+        self.assertEqual(self.tab.tree.get_children(), ('morning', 'imp1', 'gpio_alarm', 'rejected:bad1'))
         self.tab.tree.selection_set('morning')
         self.root.update()
         self.assertEqual([self.state(b) for b in (self.tab.btn_on, self.tab.btn_off, self.tab.btn_delete)],
                          ['disabled', 'normal', 'normal'])
-        self.tab.tree.selection_set('rejected:bad1')
-        self.root.update()
-        self.assertEqual([self.state(b) for b in (self.tab.btn_edit, self.tab.btn_on, self.tab.btn_delete)],
-                         ['disabled'] * 3)
+        for iid in ('rejected:bad1', 'gpio_alarm'):                    # rejected; built in: view only
+            self.tab.tree.selection_set(iid)
+            self.root.update()
+            self.assertEqual([self.state(b) for b in (self.tab.btn_edit, self.tab.btn_on, self.tab.btn_delete)],
+                             ['disabled'] * 3, iid)
 
     def test_rt02_imported_needs_confirm(self):
         """ Security SOLL-1: confirm_text before an imported rule is switched on; No switches nothing """
@@ -55,10 +56,11 @@ class RulesTabTest(unittest.TestCase):
         with mock.patch.object(rt.messagebox, 'askyesno', return_value=False) as ask:
             self.tab.on_switch_on()
         self.assertIn('cli GO', ask.call_args[0][1])
+        self.assertIn('MD1XXX', ask.call_args[0][1])
         self.assertEqual(self.api.calls, [])
         with mock.patch.object(rt.messagebox, 'askyesno', return_value=True):
             self.tab.on_switch_on()
-        self.assertEqual(self.api.calls, [('on', 'imp1')])
+        self.assertEqual(self.api.calls, [('on', 'imp1', 'GUI', True)])
         self.assertTrue(self.api.rules['imp1']['enabled'])
 
     def test_rt03_off_and_delete(self):
@@ -67,15 +69,15 @@ class RulesTabTest(unittest.TestCase):
         with mock.patch.object(rt.messagebox, 'askyesno', return_value=True):
             self.tab.tree.selection_set('morning')
             self.tab.on_delete()
-        self.assertEqual(self.api.calls, [('off', 'morning'), ('delete', 'morning')])
+        self.assertEqual(self.api.calls, [('off', 'morning', 'GUI'), ('delete', 'morning', 'GUI')])
         self.assertNotIn('morning', self.tab.tree.get_children())
 
     def test_rt04_dialog_collect_and_check(self):
-        dlg = rt.RuleDialog(self.tab, self.tr, self.api, self.api.get('morning'))
+        dlg = rt.RuleDialog(self.tab, self.tr, self.api, self.api.get_rule('morning'))
         rule, problems = dlg.collect()
         self.assertEqual(problems, [])
         self.assertEqual((rule['trigger'], rule['actions']), ({'type': 'time', 'at': '07:00'},
-                                                               [{'type': 'beacon', 'beacon_id': '1'}]))
+                                                               [{'type': 'beacon', 'beacon_id': '1:MD1XXX>BEACON'}]))
         self.assertTrue(dlg.check())
         self.assertIn('send brake', dlg._note.get())
         dlg.trigger._vars['at'].set('7')
@@ -93,7 +95,7 @@ class RulesTabTest(unittest.TestCase):
             return dlg.result
         with mock.patch.object(rt.RuleDialog, 'ask', fake_ask):
             self.tab.on_new()
-        self.assertEqual(self.api.calls, [('new', 'evening')])
+        self.assertEqual(self.api.calls, [('add', 'evening', 'GUI')])
         self.assertEqual(self.api.rules['evening']['trigger'], {'type': 'time', 'at': '19:30'})
         self.assertIn('evening', self.tab.tree.get_children())
 
@@ -108,7 +110,7 @@ class RulesTabTest(unittest.TestCase):
         from gui.gui_classes import guiCL_fit
         for lang in range(11):
             self.lang = lang
-            dlg = rt.RuleDialog(self.tab, self.tr, self.api, self.api.get('imp1'))
+            dlg = rt.RuleDialog(self.tab, self.tr, self.api, self.api.get_rule('imp1'))
             self.root.deiconify()                                    # a transient of a withdrawn master stays unmapped
             self.root.update()
             rows = guiCL_fit.fit_report(dlg)
