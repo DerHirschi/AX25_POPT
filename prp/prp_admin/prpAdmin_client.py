@@ -170,7 +170,10 @@ class PRPAdminClient:
             # Also for 'queued': the request may have left the TX buffer before the progress tick saw it
             # (R42 hunt). Still in the buffer, CANCEL follows it in the same queue and the server sends nothing
             # of that answer; a CANCEL for an answer already done costs the server only a log line.
-            remote = bool(self.remote_v2) and job.state in (JOB_QUEUED, JOB_SENT, JOB_RECEIVING)
+            # A part of this answer already came: the server is v2, also before its first answer is complete
+            # (R42 hunt: the first job after opening the window - a big log, a download - was not stoppable).
+            v2 = bool(self.remote_v2) or self._admin.part_progress(job.seq) is not None
+            remote = v2 and job.state in (JOB_QUEUED, JOB_SENT, JOB_RECEIVING)
             self._admin.cancel_request(job.seq, remote=remote)
         self._finish(job, JOB_CANCELLED)
         return True
@@ -317,7 +320,10 @@ class PRPAdminClient:
                     job.sent_at = job.activity = now
                 prog = self._admin.part_progress(job.seq) if job.seq is not None else None
                 if prog is not None:
-                    # v2-Antwort in Teilen: Fortschritt kennt der Handler
+                    # v2-Antwort in Teilen: Fortschritt kennt der Handler. Ein Teil kam: die Gegenstation kann v2
+                    # (CANCEL, Timeout-Abbruch), auch bevor ihre erste Antwort komplett ist
+                    if self.remote_v2 is None:
+                        self.remote_v2 = True
                     if prog[0] != job.rx_bytes:
                         job.activity = now
                     job.state = JOB_RECEIVING
