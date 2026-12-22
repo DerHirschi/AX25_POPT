@@ -113,6 +113,30 @@ _ROWS = {
         'Перевірте базу та перезапустіть PoPT.',
         'Base de datos perdida ({}): los mensajes BBS, los datos APRS y la estadística ya no se guardan. '
         'Compruebe la base de datos y reinicie PoPT.'),
+    # L13: MySQL is set, the driver is missing, PoPT runs on the SQLite file
+    'db_fallback_msg': (
+        'MySQL/MariaDB ist eingestellt, aber der Python-Treiber mysql-connector-python fehlt. PoPT nutzt deshalb '
+        'die lokale SQLite-Datei; diese Daten liegen getrennt von der MySQL-Datenbank.',
+        'MySQL/MariaDB is set, but the Python driver mysql-connector-python is missing. PoPT therefore uses the '
+        'local SQLite file; this data is kept apart from the MySQL database.',
+        'MySQL/MariaDB is ingesteld, maar de Python-driver mysql-connector-python ontbreekt. PoPT gebruikt daarom '
+        'het lokale SQLite-bestand; deze gegevens staan los van de MySQL-database.',
+        'MySQL/MariaDB est configuré, mais le pilote Python mysql-connector-python manque. PoPT utilise donc le '
+        'fichier SQLite local ; ces données sont séparées de la base MySQL.',
+        'Je nastaveno MySQL/MariaDB, ale chybí ovladač Pythonu mysql-connector-python. PoPT proto používá místní '
+        'soubor SQLite; tato data jsou oddělená od databáze MySQL.',
+        'Ustawiono MySQL/MariaDB, ale brakuje sterownika Pythona mysql-connector-python. PoPT używa więc lokalnego '
+        'pliku SQLite; te dane są oddzielone od bazy MySQL.',
+        'O MySQL/MariaDB está definido, mas falta o controlador Python mysql-connector-python. Por isso o PoPT usa '
+        'o ficheiro SQLite local; estes dados ficam separados da base de dados MySQL.',
+        'È impostato MySQL/MariaDB, ma manca il driver Python mysql-connector-python. PoPT usa quindi il file '
+        'SQLite locale; questi dati restano separati dal database MySQL.',
+        'Выбран MySQL/MariaDB, но драйвер Python mysql-connector-python не установлен. Поэтому PoPT использует '
+        'локальный файл SQLite; эти данные хранятся отдельно от базы MySQL.',
+        'Вибрано MySQL/MariaDB, але драйвер Python mysql-connector-python не встановлено. Тому PoPT використовує '
+        'локальний файл SQLite; ці дані зберігаються окремо від бази MySQL.',
+        'MySQL/MariaDB está configurado, pero falta el controlador de Python mysql-connector-python. Por eso PoPT '
+        'usa el archivo SQLite local; estos datos quedan separados de la base de datos MySQL.'),
 }
 
 

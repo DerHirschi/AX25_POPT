@@ -42,6 +42,7 @@ class DBBase:
     _lost_reason = ''
     _dropped = 0                          # calls answered with their default since then (data not stored/read)
     _state_listeners = ()
+    _fallback = ''                        # L13: why another backend than the configured one runs ('' = none)
 
     def _init_base(self):
         self._lock = threading.RLock()    # serialises all access to the shared connection
@@ -137,9 +138,12 @@ class DBBase:
     def db_state(self) -> dict:
         """ Any thread, no DB access: {'ok': bool, 'backend': 'sqlite'|'mysql', 'lost_since': epoch or None,
             'reason': str, 'dropped': calls answered without the database since the loss}.
-            ok is False also when the database could not be opened at start (lost_since None then). """
+            ok is False also when the database could not be opened at start (lost_since None then).
+            'fallback': 'mysql_connector_missing' when MySQL is set but its driver is missing and SQLite runs
+            instead (L13; text db_fallback_msg), else ''. """
         return {'ok': self.db is not None and not self.error, 'backend': 'mysql' if self.MYSQL else 'sqlite',
-                'lost_since': self._lost_since, 'reason': self._lost_reason, 'dropped': self._dropped}
+                'lost_since': self._lost_since, 'reason': self._lost_reason, 'dropped': self._dropped,
+                'fallback': self._fallback}
 
     def add_state_listener(self, callback):
         """ callback(db_state()) once when the connection is lost in operation. It runs in the thread that met the
