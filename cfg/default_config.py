@@ -174,6 +174,7 @@ def getNew_BBS_cfg():
         local_dist      = ['LOCAL', 'LOKAL', 'HOME'],   # Local Distributor - Default ['<OWN-BBS-CALL>']
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
+        fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
@@ -230,6 +231,7 @@ def getNew_BBS_FWD_cfg():
         l4_hint_sent    = False,    # sysop got the one-time note 'reachable over NET/ROM, fwd_in_l4 off' (BBS-42)
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
+        fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
