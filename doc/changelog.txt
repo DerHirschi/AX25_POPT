@@ -2070,6 +2070,11 @@ Fixes:
   es für den gezeigten Reiter. Im PMS-Reiter betrifft es nur die PNs an die eigenen Sysop-Rufzeichen.
 - BBS-Routing: Wartet Post länger als 24 h auf ihr Forward-Zeitfenster, steht das jetzt rot im Routing-Reiter
   des Partners (vorher nur englisch im BBS-Log).
+- Ohne GUI: PoPT.py --set-password CALL --for web --role admin|operator|viewer setzt jetzt Rolle und eigenes
+  Passwort für System-Web. Das geht denselben Weg wie das Rechte-Fenster der User-DB (Hash, Audit-Zeile auch
+  ohne laufendes PoPT). --clear entfernt Rolle und Passwort, nur mit --yes oder nach Rückfrage am Terminal.
+  --for sys wurde aus Optionen und Hilfe genommen: Es schlug immer fehl, solange PRP- und SYS-Passwort ein
+  Feld sind (N50); bis dahin gilt --for prp.
 - macOS: is_windows() hielt macOS für Windows ('darwin' enthält 'win'). Dadurch fehlte headless SIGHUP, und
   PoPT versuchte, den Windows-Konsolen-Handler zu setzen. Das Start-Log nennt jetzt das richtige System.
 - exe: Die fertige exe arbeitet jetzt immer in ihrem eigenen Ordner, egal von wo sie gestartet wird (vorher
