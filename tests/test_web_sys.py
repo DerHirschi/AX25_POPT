@@ -10,6 +10,7 @@ import contextlib
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from unittest import mock
 
 from web import register
 from web.api_sys import SysApi
@@ -413,6 +414,59 @@ class TestSysService(unittest.TestCase):
         with self.assertLogs('PoPT', level='WARNING'):
             self.assertIn('loopback host', svc.start()['sys'])
         self.assertNotIn('sys', svc.listeners)
+
+
+class TestSysRules(unittest.TestCase):
+    """ PLAN-AUTOMATION>WEB-1 W1 (stage A): automation rules view only - the list fields and the short text, never
+    action texts, targets or beacon keys; an error gives 'not available' (B-0318) """
+    SECRET = 'GEHEIMER-BAKENTEXT'
+
+    def api(self, rules, rejected=(), manager=None):
+        from automation.rule_api import RuleApi
+        cfg = SimpleNamespace(get_automation_rules_cfg=lambda: {'version': 1, 'rules': rules})
+        man = manager if manager is not None else SimpleNamespace(engine=None, rejected_rules=list(rejected))
+        return RuleApi(get_manager=lambda: man, cfg=cfg, security=SimpleNamespace(audit=lambda *a, **k: None))
+
+    def rule(self, rid='r1', **kw):
+        rule = {'id': rid, 'name': 'Morgenbake', 'enabled': True, 'source': 'local',
+                'trigger': {'type': 'time', 'at': '08:00'},
+                'actions': [{'type': 'sysop_msg', 'on': self.SECRET}, {'type': 'beacon', 'key': 'MD1ABC-' + self.SECRET}]}
+        rule.update(kw)
+        return rule
+
+    def test_list_without_texts(self):
+        api = self.api([self.rule(), self.rule('r2', name='<b>x</b>', imported=True)],
+                       rejected=[('r9', 'unknown trigger 192.0.2.7')])
+        data = SysFacade(rule_api=api).section('rules')
+        self.assertEqual([r['id'] for r in data['items']], ['r1', 'r2'])
+        first = data['items'][0]
+        self.assertEqual((first['name'], first['enabled'], first['trigger'], first['actions']),
+                         ('Morgenbake', True, 'time', ['sysop_msg', 'beacon']))
+        self.assertIn('08:00', first['text'])
+        self.assertFalse(data['items'][1]['enabled'])                  # imported: off until confirmed at the GUI
+        self.assertTrue(data['items'][1]['imported'])
+        self.assertNotIn(self.SECRET, json.dumps(data))                # counter-check: the rules hold it
+        self.assertEqual(data['rejected'][0]['id'], 'r9')
+        self.assertNotIn('192.0.2.7', data['rejected'][0]['reason'])   # addresses masked
+        with mock.patch('automation.rule_api.describe', side_effect=RuntimeError('x')), \
+                self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(SysFacade(rule_api=api).section('rules'))  # fail closed, never half data
+
+    def test_without_rule_core_not_available(self):
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertIsNone(SysFacade(popt_core=SimpleNamespace()).section('rules'))
+
+    def test_page_shows_rules_read_only(self):
+        root = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'sys')
+        with open(os.path.join(root, 'sys.js'), encoding='utf-8') as f:
+            js = f.read()
+        with open(os.path.join(root, 'index.html'), encoding='utf-8') as f:
+            html = f.read()
+        self.assertIn("'rules'", js.split('const VIEWS = ')[1].split(';')[0])
+        self.assertIn('rules: renderRules', js)
+        self.assertIn('data-v="rules"', html)
+        self.assertIn('id="rows-rules"', html)
+        self.assertNotRegex(js, r"api\('POST', '/api/rules")       # stage A: no switching
 
 
 class TestSysPage(unittest.TestCase):

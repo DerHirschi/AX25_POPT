@@ -26,7 +26,8 @@ LOG_TAIL_BYTES = 256 * 1024
 LOG_LINE_MAX = 400
 MH_HOUR = 3600
 BBS_STATES = ('connected', 'waiting', 'error', 'blocked', 'off', 'pms')
-SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'log')
+SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'log')
+RULE_ACTIONS_MAX = 10       # action types shown per rule
 
 
 def _ts(value):
@@ -65,8 +66,9 @@ class SysFacade:
     get_stat_timer); accounts: web.auth.UserDBAccounts (list_accounts); log_path: callable -> path of the main
     log file. Everything injectable for tests. """
 
-    def __init__(self, popt_core=None, accounts=None, log_path=None, port_cfg=None, clock=time.time):
+    def __init__(self, popt_core=None, accounts=None, log_path=None, port_cfg=None, clock=time.time, rule_api=None):
         self.core = popt_core
+        self._rule_api = rule_api       # tests; else automation.rule_api.RuleApi on core.get_automation
         self._acc_src = accounts
         self._log_path = log_path or _main_log_path
         self._port_cfg = port_cfg or _port_cfg
@@ -175,6 +177,32 @@ class SysFacade:
                          'last': _ts(item.get('last_ok')), 'next': _ts(item.get('next_try')),
                          'error': _mask_ips(_txt(item.get('last_err'), 80))})
         return {'items': rows}
+
+    def _rules(self):
+        """ Automation rules, view only (PLAN-AUTOMATION>WEB-1 W1, stage A): what the planner list shows - name,
+        on/off, imported, builtin, trigger and action types, radio, active, the short text and the rules the last
+        load refused. Never action texts, targets or beacon keys: only list_rules() and describe() of rule_api,
+        whose texts DEV-Plan-Automation keeps free of them (their test). """
+        from automation.rule_api import RuleApi, describe
+        api = self._rule_api
+        if api is None:
+            get_manager = getattr(self.core, 'get_automation', None) if self.core is not None else None
+            if not callable(get_manager):
+                raise LookupError('get_automation')
+            api = RuleApi(get_manager=get_manager)
+        rows = []
+        for rule in list(api.list_rules() or [])[:LIST_MAX]:
+            rows.append({
+                'id': _txt(rule.get('id'), 40), 'name': _txt(rule.get('name'), 60),
+                'enabled': rule.get('enabled') is True, 'imported': rule.get('imported') is True,
+                'builtin': rule.get('builtin') is True, 'radio': rule.get('radio') is True,
+                'active': rule.get('active') is True, 'trigger': _txt(rule.get('trigger'), 20),
+                'actions': [_txt(a, 20) for a in list(rule.get('actions') or [])[:RULE_ACTIONS_MAX]],
+                'text': _mask_ips(_txt(describe(api.get_rule(rule.get('id')), 'de'), 120)),
+            })
+        rejected = [{'id': _txt(r.get('id'), 40), 'reason': _mask_ips(_txt(r.get('reason'), 120))}
+                    for r in list(api.rejected() or [])[:LIST_MAX] if isinstance(r, dict)]
+        return {'items': rows, 'rejected': rejected}
 
     def _accounts_list(self) -> list:
         accounts = self._acc_src

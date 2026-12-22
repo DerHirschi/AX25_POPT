@@ -6,7 +6,7 @@
   const $ = function (id) { return document.getElementById(id); };
   const POLL_MS = 5000;
   const POLL_HIDDEN_MS = 30000;
-  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'log'];
+  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'log'];
   const NA = 'nicht verfügbar';
   let csrf = '';
   let current = 'overview';
@@ -244,6 +244,20 @@
     fill($('secev'), ok ? d.events.map(evRow) : null, 3, 'keine Ereignisse');
   }
 
+  // automation rules, view only (stage A): switching stays in the planner of the PoPT computer
+  function renderRules(d) {
+    const items = d && d.available ? d.items : null;
+    fill($('rows-rules'), items && items.map(function (r) {
+      const st = r.imported && !r.enabled ? ['importiert, aus', 'warn'] : r.enabled ? (r.active ? ['aktiv', ''] : ['an', '']) : ['aus', 'off'];
+      const kind = (r.builtin ? 'GPIO (eingebaut)' : 'eigene') + (r.radio ? ', sendet' : '');
+      return row([[r.name || r.id, 'm'], [pill(st[0], st[1]), ''], r.text, [kind, 'hide-s']]);
+    }), 4, 'keine Regeln');
+    const rej = d && d.available ? d.rejected : [];
+    $('rules-rej-card').hidden = !rej.length;
+    fill($('rows-rules-rej'), rej.map(function (r) { return row([[r.id, 'm'], r.reason]); }), 2, '');
+    if (items) { badge('n-rules', rej.length, 'warn'); }
+  }
+
   const LEVELS = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL'];
   function renderLog(d) {
     if (logPaused) { return; }
@@ -257,10 +271,10 @@
   }
 
   const RENDER = { overview: renderOverview, ports: renderPorts, conns: renderConns, mh: renderMh, bbs: renderBbs,
-    accounts: renderAccounts, security: renderSecurity, log: renderLog };
+    accounts: renderAccounts, security: renderSecurity, rules: renderRules, log: renderLog };
   // what one view needs (the overview also fills its mini lists)
   const NEEDS = { overview: ['overview', 'ports', 'conns'], ports: ['ports'], conns: ['conns'], mh: ['mh'], bbs: ['bbs'],
-    accounts: ['accounts'], security: ['security'], log: ['log'] };
+    accounts: ['accounts'], security: ['security'], rules: ['rules'], log: ['log'] };
 
   function load(poll) {
     if (busy) { return; }
