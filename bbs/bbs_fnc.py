@@ -250,6 +250,24 @@ def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
     return header.rstrip(CR + LF) + CR + LF + CR + LF + text
 
 
+BID_MAX = 12        # FBB / pms_fwd_q.BID VARCHAR(12)
+
+
+def fallback_bid(mid, bbs_call: str) -> str:
+    """ BID when the BID table gives none (DB>BBS-14): the old form <MID 6 digits><call> while it fits into 12;
+        a larger MID in base 36 (upper case) in the room the call leaves, so the BID never gets longer than 12 """
+    call = str(bbs_call or '').upper()[:BID_MAX - 1]
+    room = BID_MAX - len(call)
+    num = str(mid).rjust(6, '0')
+    if len(num) <= room:
+        return num + call
+    value, digits = int(mid), ''
+    while value:
+        value, rest = divmod(value, 36)
+        digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[rest] + digits
+    return digits[-room:].rjust(room, '0') + call
+
+
 def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
     """ new_bid(mid) -> own BID from the BID table (PRIO 58a); '' or None: the old decimal form """
     #print(f"build_fwd_msg_header - BID: {msg_struc.get('bid_mid', '')}")
@@ -274,7 +292,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
         old_path             = convert_sql_list(old_path)
     if not bid:
         bid = new_bid(msg_struc['mid']) if new_bid is not None else ''
-        msg_struc['bid_mid'] = bid or f"{str(msg_struc['mid']).rjust(6, '0')}{bbs_call}"
+        msg_struc['bid_mid'] = bid or fallback_bid(msg_struc['mid'], bbs_call)
         BBS_LOG.debug(f"No BID.. New BID: {msg_struc['bid_mid']}")
 
     utc = datetime.now(timezone.utc)
