@@ -240,6 +240,13 @@ Neu:
 - Converse: Admin allein per Rufzeichen über NET/ROM nur noch, wenn die Verbindung über einen Nachbar-Node auf
   einem AX.25-Funkport hereinkam (der Nachbar, von dem die Rahmen tatsächlich kommen, nicht der Weg zum
   angegebenen Ursprungs-Node); über einen AXIP-Nachbarn oder einen unbekannten Nachbarn nur mit SYS-Login.
+- Ohne GUI: `--get-cfg PFAD` zeigt eine Einstellung oder einen Teil der Konfiguration als JSON (Passwörter
+  maskiert), `--set-cfg PFAD WERT` ändert eine Einstellung, die sonst nur in der GUI oder per Import ginge, z. B.
+  `--set-cfg net_inventory.keep_link_d 365` oder `--set-cfg port_cfgs.0.parm_axip_watch on`. Der Wert wird wie in den
+  Einstellungen geprüft (Typ, Bereich, Auswahl; eine Liste als a,b,c oder JSON), die Ausgabe zeigt alt -> neu,
+  `--dry-run` schreibt nichts, jede Änderung steht im Security-Audit. Nicht möglich: Abschnitte, die nur am Rechner
+  eingestellt werden (Web, Schutzschicht, Rechte, Datenbank, GPIO, Programme …), Passwörter (`--set-password`),
+  Listener, Programme und Dateipfade. PoPT muss dafür gestoppt sein.
 - Automation: Eine Sysop-Meldung einer Regel erscheint höchstens einmal je 60 s (je Aktion einstellbar, „Gleiche
   Meldung höchstens alle“, 0 = jede Meldung). Unterdrückte Meldungen werden gezählt, die nächste zeigt „(+n)“.
   So füllt ein ständig wechselnder Auslöser (z. B. Verbindungen auf einem belebten Knoten) Monitor und Log nicht

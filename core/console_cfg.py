@@ -248,3 +248,221 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
     logger.info(f"Console-Cfg: imported {', '.join(result.get('sections', []))} from {filename}"
                 f" (backup {result.get('backup') or '-'})")
     return EXIT_OK
+
+
+# ---------------------------------------------------------------------------
+# --set-cfg PATH VALUE / --get-cfg PATH (R43, gap list LUECKEN_CONFIG_KANDIDAT, KOORDINATION>CONFIG-53)
+#
+#     python3 PoPT.py --get-cfg port_cfgs.0.parm_axip_watch            # value (or subtree) as JSON
+#     python3 PoPT.py --set-cfg net_inventory.keep_link_d 365 --dry-run   # shows old -> new, writes nothing
+#     python3 PoPT.py --set-cfg planner_cfg.catchup once
+#
+# Only one field with a schema entry (cfg/schema), outside the local only sections, not runtime, not a secret
+# (--set-password) and not a local field (listener, program, path: LOCAL_FIELDS). The value is read by the type of
+# the schema entry and checked like in the settings; a list as JSON ([...]) or comma separated.
+SAVE_WAIT_S = 10
+
+
+def _show(value) -> str:
+    import json
+    try:
+        return json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    except (TypeError, ValueError):
+        return repr(value)
+
+
+def _masked(value, path=()):
+    """ copy of value with every secret (schema SECRET_KEY on a dict key, or a secret schema entry) as MASK """
+    from cfg import cfg_schema
+    if isinstance(value, dict):
+        out = {}
+        for key, sub in value.items():
+            sub_path = path + (str(key),)
+            secret = (isinstance(key, str) and bool(cfg_schema.SECRET_KEY.search(key))) or \
+                cfg_schema.is_secret('.'.join(sub_path))
+            out[key] = cfg_schema.MASK if secret and sub not in ('', None) else _masked(sub, sub_path)
+        return out
+    if isinstance(value, (list, tuple)):
+        return [_masked(sub, path) for sub in value]
+    return value
+
+
+def _error_text(error) -> str:
+    """ (string key, params) of cfg_schema.validate in English """
+    from fnc.str_fnc import get_strTab
+    key, params = error
+    text = get_strTab(key, 1, warning=False)
+    try:
+        return text.format(*params)
+    except (IndexError, KeyError, ValueError):
+        return f"{key} {params}"
+
+
+def set_refused(path) -> str:
+    """ '' if --set-cfg may write path, else the reason (English) """
+    from cfg import cfg_schema
+    from cfg.schema import LOCAL_FIELDS, LOCAL_ONLY_SECTIONS, is_local_field, section_of
+    section = section_of(path)
+    if section in LOCAL_ONLY_SECTIONS:
+        return f"'{section}' is set in the GUI or with its own console tool (local only section)"
+    if any(is_local_field(part, LOCAL_FIELDS.get(section, ())) for part in str(path).split('.')[1:]):
+        return 'a local field (listener, program, file or device): set it in the GUI or with --import-cfg --local'
+    if cfg_schema.is_runtime_path(path):
+        return 'runtime data, PoPT sets it itself'
+    if cfg_schema.is_secret(path) or cfg_schema.SECRET_KEY.search(str(path).split('.')[-1]):
+        return 'a secret: use --set-password or the GUI (never on the command line)'
+    entry = cfg_schema.find(path)
+    if entry is None:
+        return 'no settings field (schema) with this path; --get-cfg shows the values'
+    if entry['secret']:
+        return 'a secret: use --set-password or the GUI (never on the command line)'
+    return ''
+
+
+def parse_value(entry: dict, text):
+    """ text of the command line -> value for cfg_schema.validate: by the type of the schema entry (a text field
+    stays text, also 'true' or '123'); a list as JSON list or comma separated ('' = empty list) """
+    import json
+    text = str(text)
+    if entry['type'] != 'list':
+        return text
+    stripped = text.strip()
+    if stripped.startswith('['):
+        try:
+            value = json.loads(stripped)
+        except ValueError as ex:
+            raise ValueError(f'not a JSON list: {ex}')
+        if not isinstance(value, list):
+            raise ValueError('not a JSON list')
+        return value
+    return [part.strip() for part in stripped.split(',') if part.strip()] if stripped else []
+
+
+def _section_value(cfg, top):
+    import copy
+    return copy.deepcopy(cfg.get_port_CFGs() if top == 'port_cfgs' else cfg.get_CFG_by_key(top))
+
+
+def _write_section(cfg, top: str, value, path_parts) -> list:
+    """ stores the changed section through its own setter (like the remote admin); returns the files to watch """
+    from cfg.constant import CFG_MAIN_data_file
+    if top == 'port_cfgs':
+        port_id = int(path_parts[1])
+        if not cfg.set_port_CFG_fm_id(port_id, value[port_id]):
+            raise ValueError('port configuration refused')
+        cfg.save_PORT_CFG_to_file()
+        return [f'{CFG_data_path}port{port_id}.popt']
+    setters = {'log_cfg': 'set_logging_cfg', 'rx_echo_cfg': 'set_rx_echo_cfg', 'converse': 'set_converse_cfg',
+               'cli_alias': 'set_cli_alias_cfg'}
+    if top in setters:
+        getattr(cfg, setters[top])(value)
+    else:
+        cfg.set_CFG_by_key(top, value)
+    cfg.save_MAIN_CFG_to_file()
+    return [CFG_data_path + CFG_MAIN_data_file]
+
+
+def _audit_set(user: str, path: str, old, new) -> bool:
+    fnc = _audit_fnc()
+    try:
+        ok = bool(fnc('console', 'cfg_set', call=user, by='console', path=str(path)[:AUDIT_VALUE_MAX],
+                      old=_show(old)[:AUDIT_VALUE_MAX], new=_show(new)[:AUDIT_VALUE_MAX])) if fnc else False
+    except Exception as ex:     # noqa: the audit never undoes the change
+        ok = False
+        logger.warning(f"Console-Cfg: audit line not written ({type(ex).__name__})")
+    if not ok:
+        logger.error(f"Console-Cfg: --set-cfg {path} not in the audit archive")
+    return ok
+
+
+def get_cfg(cfg, path, out=print) -> int:
+    """ --get-cfg PATH: value or subtree as JSON, secrets masked; rc 2 for an unknown path """
+    from cfg import cfg_schema
+    path = str(path or '').strip()
+    parts = [p for p in path.split('.')]
+    if not path or '' in parts:
+        out("--get-cfg: give a path like port_cfgs.0.parm_T1_hold_total")
+        return EXIT_ERROR
+    top = parts[0]
+    value = _section_value(cfg, top)
+    if value is None:
+        out(f"--get-cfg: unknown section '{top}'")
+        return EXIT_ERROR
+    found, value = cfg_schema.get_path({top: value}, path)
+    if not found:
+        out(f"--get-cfg: {path} not found")
+        return EXIT_ERROR
+    secret = cfg_schema.is_secret(path) or bool(cfg_schema.SECRET_KEY.search(parts[-1]))
+    shown = cfg_schema.MASK if secret and value not in ('', None) else _masked(value, tuple(parts))
+    entry = cfg_schema.find(path)
+    out(f"{path} = {_show(shown)}")
+    if entry is not None:
+        note = set_refused(path)
+        out(f"  {cfg_schema.label(path)} ({entry['type']}" +
+            (f", {entry['range'][0]}..{entry['range'][1]}" if entry.get('range') else '') + ')' +
+            (f" - not settable here: {note}" if note else ''))
+    return EXIT_OK
+
+
+def set_cfg(cfg, path, text, dry_run=False, out=print) -> int:
+    """ --set-cfg PATH VALUE [--dry-run]: one field, checked by the schema; shows 'path: old -> new' """
+    from cfg import cfg_schema
+    path = str(path or '').strip()
+    refused = set_refused(path) if path else 'give a path like port_cfgs.0.parm_T1_hold_total'
+    if refused:
+        out(f"--set-cfg {path}: not changed: {refused}")
+        return EXIT_ERROR
+    parts = path.split('.')
+    top = parts[0]
+    section = _section_value(cfg, top)
+    parent_found, parent = cfg_schema.get_path({top: section}, '.'.join(parts[:-1]))
+    if not parent_found or not isinstance(parent, dict):
+        out(f"--set-cfg {path}: not changed: {'.'.join(parts[:-1])} does not exist")
+        return EXIT_ERROR
+    entry = cfg_schema.find(path)
+    try:
+        value = parse_value(entry, text)
+    except ValueError as ex:
+        out(f"--set-cfg {path}: not changed: {ex}")
+        return EXIT_ERROR
+    ok, new, error = cfg_schema.validate(path, value)
+    if not ok:
+        out(f"--set-cfg {path}: not changed: {_error_text(error)}")
+        return EXIT_ERROR
+    leaf = cfg_schema._child_key(parent, parts[-1])
+    old = parent.get(leaf)
+    if isinstance(old, tuple) and isinstance(new, list):
+        new = tuple(new)
+    if old == new and leaf in parent:
+        out(f"{path}: {_show(old)} (unchanged, nothing written)")
+        return EXIT_OK
+    if dry_run:
+        out(f"Dry run: {path}: {_show(old)} -> {_show(new)}. Nothing changed.")
+        return EXIT_OK
+    error = check_writable()
+    if error:
+        out(f"--set-cfg {path}: not changed: {error}")
+        return EXIT_ERROR
+    parent[leaf] = new
+    if top == 'port_cfgs':
+        parts[1] = cfg_schema._child_key(section, parts[1])
+    from cfg.constant import CFG_MAIN_data_file
+    files = ([f'{CFG_data_path}port{parts[1]}.popt'] if top == 'port_cfgs'
+             else [CFG_data_path + CFG_MAIN_data_file])
+    watch = FileWatch(files)
+    try:
+        _write_section(cfg, top, section, parts)
+    except (ValueError, OSError, KeyError, TypeError) as ex:
+        out(f"--set-cfg {path}: not stored: {ex}")
+        logger.error(f"Console-Cfg: --set-cfg {path} not stored: {ex!r}")
+        return EXIT_ERROR
+    flushed = cfg.flush_saves(SAVE_WAIT_S)
+    missing = watch.not_written()
+    if missing or not flushed:
+        out(f"--set-cfg {path}: not written ({', '.join(missing) or 'save queue'}), see log")
+        return EXIT_ERROR
+    audited = _audit_set(_console_user(), path, old, new)
+    restart = ' - takes effect with the next PoPT start'
+    out(f"{path}: {_show(old)} -> {_show(new)}{restart}" + ('' if audited else ' (audit line not written, see log)'))
+    logger.info(f"Console-Cfg: --set-cfg {path} changed")
+    return EXIT_OK

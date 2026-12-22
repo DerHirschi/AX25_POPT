@@ -48,11 +48,18 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true',
                        help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, "
-                            "--converse-*: only show what would change (the other tools have no trial run and "
+                            "--converse-*, --set-cfg: only show what would change (the other tools have no trial run and "
                             "refuse it)")
     tools.add_argument('--local', action='store_true',
                        help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
+    tools.add_argument('--get-cfg', metavar='PATH', default=None,
+                       help="show one setting or a part of the configuration as JSON (secrets masked), "
+                            "e.g. port_cfgs.0.parm_T1_hold_total")
+    tools.add_argument('--set-cfg', nargs=2, metavar=('PATH', 'VALUE'), default=None,
+                       help="change one setting that has no field of its own here, checked like in the settings "
+                            "(not: local only sections, secrets, listeners, programs, paths); a list as JSON or "
+                            "a,b,c; shows old -> new")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
     tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default=None,
                        help="--set-password: PRP-Admin login (default), Telnet port login or System-Web login "
@@ -181,7 +188,7 @@ TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_p
          ('converse_host', '--converse-host'), ('converse_link', '--converse-link'),
          ('converse_listen', '--converse-listen'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
-         ('notify_test', '--notify-test'))
+         ('notify_test', '--notify-test'), ('get_cfg', '--get-cfg'), ('set_cfg', '--set-cfg'))
 NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 # extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
@@ -190,7 +197,8 @@ EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', 
                                      'converse_host', 'converse_listen')),
               ('station_ports', '--port', ('add_station',)),
               ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
-                                        'remote_lock', 'converse_host', 'converse_link', 'converse_listen')),
+                                        'remote_lock', 'converse_host', 'converse_link', 'converse_listen',
+                                        'set_cfg')),
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
@@ -215,7 +223,7 @@ def _level_names() -> str:
 def _given(args, dest) -> bool:
     value = getattr(args, dest, None)
     if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual',
-                'converse_bind', 'converse_port'):
+                'converse_bind', 'converse_port', 'get_cfg'):
         return value is not None
     return bool(value)
 
@@ -266,6 +274,7 @@ def has_console_tool(args):
                 or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
                 or args.dw_list_devices or args.converse_host or args.converse_link or args.converse_listen
+                or args.get_cfg is not None or args.set_cfg
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -277,6 +286,11 @@ def run_console_tools(args):
             return import_cfg(POPT_CFG, args.import_cfg, sections=args.sections, replace=args.replace,
                               dry_run=args.dry_run, local=args.local)
         return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
+    if args.get_cfg is not None or args.set_cfg:
+        from core.console_cfg import get_cfg, set_cfg
+        if args.set_cfg:
+            return set_cfg(POPT_CFG, args.set_cfg[0], args.set_cfg[1], dry_run=args.dry_run)
+        return get_cfg(POPT_CFG, args.get_cfg)
     if args.set_password:
         from core.console_access import run_clear_web, run_set_password
         if args.pw_clear:

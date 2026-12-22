@@ -38,7 +38,10 @@ class TestExtraOptionsAlone(unittest.TestCase):
         (['--for', 'web'], '--for only goes with --set-password'),
         (['--yes'], '--yes only goes with --set-password or --extproc'),
         (['--port', '0'], '--port only goes with --add-station'),
-        (['--dry-run'], '--dry-run only goes with --import-cfg or --add-station'),
+        (['--dry-run'], '--dry-run only goes with --import-cfg or --add-station or --node or --node-link or '
+                        '--telnet-mode or --block or --remote-lock or --converse-host or --converse-link or '
+                        '--converse-listen or --set-cfg'),
+        (['--get-cfg', 'mh_cfg', '--dry-run'], '--dry-run: --get-cfg has no trial run'),
         (['--sections', 'ports'], '--sections only goes with --export-cfg or --import-cfg'),
         (['--replace'], '--replace only goes with --import-cfg'),
         (['--with-secrets'], '--with-secrets only goes with --export-cfg'),
@@ -89,7 +92,8 @@ class TestOneToolPerCall(unittest.TestCase):
         for argv in (['--set-level', 'MD2XYZ', 'admin', '--web', 'sys', 'on'],
                      ['--export-cfg', 'x.json', '--import-cfg', 'y.json'],
                      ['--add-port', '', '--bbs-partner', 'MD2BBS,0'],
-                     ['--status-report', '--notify', 'on']):
+                     ['--status-report', '--notify', 'on'],
+                     ['--set-cfg', 'mh_cfg.parm_mh_max_entries', '5000', '--get-cfg', 'mh_cfg']):
             with self.subTest(argv=argv):
                 code, err = _refused(argv)
                 self.assertEqual(code, 2)
@@ -124,7 +128,9 @@ class TestHelp(unittest.TestCase):
         self.assertIn('--add-station: name of the new station', self.text)
         self.assertIn('with a console tool (e.g. --add-port) it only sets up', self.text)
         self.assertIn('--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, '
-                      '--converse-*: only show what would change', self.text)
+                      '--converse-*, --set-cfg: only show what would change', self.text)
+        self.assertIn('--set-cfg PATH VALUE', self.text)
+        self.assertIn('--get-cfg PATH', self.text)
         self.assertIn('factory levels:', self.text)
         self.assertIn('admin', self.text.split('factory levels:')[1][:200])
         for line in ('exit codes:', '0 done', '1 --status-report', '2 error', '3 the core could not start',
