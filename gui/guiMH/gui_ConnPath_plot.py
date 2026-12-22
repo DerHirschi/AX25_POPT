@@ -59,7 +59,7 @@ class ConnPathsPlot(ttk.Frame):
                                 text='Refresh',
                                 command=self._refresh_btn
                                 )
-        refresh_btn.pack(side=tk.LEFT, padx=10)
+        refresh_btn.pack(side=tk.LEFT, padx=4)
         self._style_opt = {
             'Circular': nx.circular_layout,
             'Planar': nx.planar_layout,
@@ -76,19 +76,19 @@ class ConnPathsPlot(ttk.Frame):
                                      *style_opt_keys,
                                      command=self._refresh_btn
                                      )
-        style_option.pack(side=tk.LEFT, padx=10)
+        style_option.pack(side=tk.LEFT, padx=4)
 
 
         show_hops_chk = ttk.Checkbutton(btn_frame,
                                        variable=self._show_dest_var,
                                        text='Show Dest',
                                        command=self._update_Graph)
-        show_hops_chk.pack(side=tk.LEFT, padx=10)
+        show_hops_chk.pack(side=tk.LEFT, padx=4)
         filter_beacon = ttk.Checkbutton(btn_frame,
                                        variable=self._filter_beacon_var,
                                        text='Filter Beacons',
                                        command=self._update_Graph)
-        filter_beacon.pack(side=tk.LEFT, padx=10)
+        filter_beacon.pack(side=tk.LEFT, padx=4)
         # Last seen
         last_seen_days = ttk.Spinbox(btn_frame,
                                      textvariable=self._last_seen_days_var,
@@ -97,14 +97,14 @@ class ConnPathsPlot(ttk.Frame):
                                      increment=5,
                                      width=4,
                                      command=self._refresh_btn)
-        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=10)
-        last_seen_days.pack(side=tk.LEFT, padx=10)
+        ttk.Label(btn_frame, text='Last seen(Days):').pack(side=tk.LEFT, padx=4)
+        last_seen_days.pack(side=tk.LEFT, padx=4)
 
         show_hops_chk = ttk.Checkbutton(btn_frame,
                                        variable=self._show_last_route_var,
                                        text='last Route',
                                        command=self._update_Graph)
-        show_hops_chk.pack(side=tk.LEFT, padx=10)
+        show_hops_chk.pack(side=tk.LEFT, padx=4)
 
         port = ttk.Spinbox(btn_frame,
                            textvariable=self._port,
@@ -113,8 +113,8 @@ class ConnPathsPlot(ttk.Frame):
                            increment=1,
                            width=4,
                            command=self._update_Graph)
-        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=10)
-        port.pack(side=tk.LEFT, padx=10)
+        ttk.Label(btn_frame, text='Port:').pack(side=tk.LEFT, padx=4)
+        port.pack(side=tk.LEFT, padx=4)
         #############################################################################
 
         g_frame = ttk.Frame(self)
