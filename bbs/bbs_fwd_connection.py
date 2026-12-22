@@ -1590,22 +1590,21 @@ class BBSConnection:
             logger.debug(f"{k}: {v}")
         logger.debug('-----------------------------------------')
         #########################
-        # User DB
-        for stamp_ent in path_data:
-            bbs_address = stamp_ent.get('bbs_address', '')
-            if not bbs_address:
-                continue
-            self._userDB.set_PRmail_BBS_address(bbs_address)
-        self._userDB.set_PRmail_address(from_address)
+        # User DB (R42 hunt: side data only, an error here must not lose the mail)
+        try:
+            for stamp_ent in path_data:
+                bbs_address = stamp_ent.get('bbs_address', '')
+                if not bbs_address:
+                    continue
+                self._userDB.set_PRmail_BBS_address(bbs_address)
+            self._userDB.set_PRmail_address(from_address)
+        except Exception:
+            logger.exception(logTag + f"BID {bid}: user DB update failed, the mail is stored anyway")
         #########################
         # SQL
         res = self._db.bbs_insert_msg_fm_fwd(dict(self._rx_msg_header[bid]))
-        if res and hasattr(self._bbs, 'note_rx_bid'):
-            self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
-        if res and hasattr(self._bbs, 'note_rx_path'):
-            # PRIO 58c: network data (edges, way to us) from the R: lines
-            self._bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], self._dest_bbs_call,
-                                   self._rx_msg_header.get(bid, {}).get('message_type', ''))
+        if res:
+            self._after_rx_stored(bid, path_data, logTag)
         # self._bbs.new_msg_alarm[str(self._rx_msg_header[_k]['typ'])] = True
         if not res:
             BBS_LOG.error(logTag + f"Nachricht BID: {bid} fm {from_address} konnte nicht in die DB geschrieben werden.")
@@ -1615,8 +1614,24 @@ class BBSConnection:
             return
 
         # self._bbs.handle_incoming_fwd(self._rx_msg_header[k]['bid_mid'])
-        self._bbs.get_port_handler().api.set_pmsMailAlarm(True)
+        try:
+            self._bbs.get_port_handler().api.set_pmsMailAlarm(True)
+        except Exception:
+            logger.exception(logTag + f"BID {bid}: mail alarm failed, the mail is stored")
         del self._rx_msg_header[bid]
+
+    def _after_rx_stored(self, bid: str, path_data, logTag: str):
+        """ R42 hunt (review 4): the mail is in the DB. An error in these side notes was caught by _parse_msg_safe
+            as a parser error: counted mail_rx_error, raw text kept in rx_error and a sysop PN for a good mail. """
+        try:
+            if hasattr(self._bbs, 'note_rx_bid'):
+                self._bbs.note_rx_bid(bid)      # PRIO 58a: the BID stays known after the mail is gone
+            if hasattr(self._bbs, 'note_rx_path'):
+                # PRIO 58c: network data (edges, way to us) from the R: lines
+                self._bbs.note_rx_path([e.get('path_str', '') for e in path_data or ()], self._dest_bbs_call,
+                                       self._rx_msg_header.get(bid, {}).get('message_type', ''))
+        except Exception:
+            logger.exception(logTag + f"BID {bid}: stored, but the BID/path notes failed")
 
     ########################################################
     #

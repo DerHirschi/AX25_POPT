@@ -138,5 +138,44 @@ class IncomingBidFreed(FlowEnv):
         box.bbs.delete_incoming_fwd_bid.assert_called_with('BL77')
 
 
+class StoredMailNoFalseError(IncomingBidFreed):
+    """ R42 hunt (review 4): an error after a good store (BID/path notes, mail alarm) or in the user DB update
+        is no parser error: no mail_rx_error, no rx_error copy and sysop PN, and the mail is stored """
+    test_failed_store_frees_the_bid = test_good_store_frees_the_bid = None
+
+    def run_with(self, where):
+        import logging
+        from unittest import mock
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        box = Box('MD2XR')
+        if where == 'notes':
+            box.bbs.note_rx_path.side_effect = RuntimeError('graph gone')
+        elif where == 'alarm':
+            box.bbs.get_port_handler.return_value.api.set_pmsMailAlarm.side_effect = RuntimeError('gui gone')
+        fb, cb = self.slave(box)
+        if where == 'userdb':
+            fb._userDB = mock.Mock()
+            fb._userDB.set_PRmail_address.side_effect = RuntimeError('user db gone')
+        with mock.patch.object(BBSConnection, '_keep_rx_error') as keep:
+            self.feed(fb, b'SB ALL @ WW < MD4XYZ $BL78\r')
+            self.assertEqual(take(cb), b'OK\r')
+            self.feed(fb, b'Titel\r\rText\r' + CNTRL_Z + b'\r')
+        keep.assert_not_called()
+        self.assertEqual([m['bid'] for m in box.stored], ['BL78'])
+        stats = [c[0][1] for c in box.bbs.set_bbs_statistic.call_args_list]
+        self.assertNotIn('mail_rx_error', stats)
+        self.assertIn('mail_bl_rx', stats)
+
+    def test_notes_fail(self):
+        self.run_with('notes')
+
+    def test_alarm_fails(self):
+        self.run_with('alarm')
+
+    def test_user_db_fails(self):
+        self.run_with('userdb')
+
+
 if __name__ == '__main__':
     unittest.main()
