@@ -9,6 +9,7 @@ symlink (parallel runs). Each instance has its own config in its own temp folder
 
 Use:  @unittest.skipUnless(HAS_DIREWOLF, NO_DIREWOLF)  and  dw = DireWolfLive(channels=2); addCleanup(dw.close)
 """
+import array
 import os
 import random
 import re
@@ -43,27 +44,29 @@ def free_kiss_port() -> int:
     raise RuntimeError('no free port for Dire Wolf')
 
 
-def make_conf(kiss_port: int, channels: int = 1, extra: str = '') -> str:
-    lines = ['# test Dire Wolf: no radio, no PTT, no beacon, no digipeater, no IGate',
-             'ADEVICE stdin null', f'ACHANNELS {channels}']
+def make_conf(kiss_port: int, channels: int = 1, extra: str = '', audio_out: str = 'null', calls=None) -> str:
+    lines = ['# test Dire Wolf: no radio, no PTT, no beacon, no IGate',
+             f'ADEVICE stdin {audio_out}', f'ACHANNELS {channels}']
     for ch in range(channels):
-        lines += [f'CHANNEL {ch}', f'MYCALL MD{ch + 1}DW', 'MODEM 1200']
+        call = calls[ch] if calls else f'MD{ch + 1}DW'
+        lines += [f'CHANNEL {ch}', f'MYCALL {call}', 'MODEM 1200']
     lines += ['AGWPORT 0', 'KISSPORT 0', f'KISSPORT {kiss_port}']
     return '\n'.join(lines) + '\n' + extra
 
 
 class DireWolfLive:
     def __init__(self, channels: int = 1, pty: bool = False, kiss_port: int = 0, extra_conf: str = '',
-                 timeout: float = 15.0):
+                 timeout: float = 15.0, audio_out: str = 'null', calls=None, env=None, workdir: str = ''):
         self.kiss_port = kiss_port or free_kiss_port()
-        self.dir = tempfile.mkdtemp(prefix='popt_dw_')
+        self._own_dir = not workdir
+        self.dir = workdir or tempfile.mkdtemp(prefix='popt_dw_')
         with open(os.path.join(self.dir, 'dw.conf'), 'w') as f:
-            f.write(make_conf(self.kiss_port, channels, extra_conf))
+            f.write(make_conf(self.kiss_port, channels, extra_conf, audio_out, calls))
         self.lines = []
         self._lock = threading.Lock()
         args = [DIREWOLF, '-c', 'dw.conf', '-t', '0'] + (['-p'] if pty else [])
         self.proc = subprocess.Popen(args, cwd=self.dir, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                     stderr=subprocess.STDOUT)
+                                     stderr=subprocess.STDOUT, env=env)
         self._th = threading.Thread(target=self._read, name='direwolf-live', daemon=True)
         self._th.start()
         self.pty = None
@@ -137,4 +140,122 @@ class DireWolfLive:
                 stream.close()
             except OSError:
                 pass        # already closed by the ended process: nothing left to free
+        if self._own_dir:
+            shutil.rmtree(self.dir, ignore_errors=True)
+
+
+ALSA_CONF = """# one test Dire Wolf's transmit audio: raw samples into a FIFO (ALSA file plugin), no sound card
+pcm.poptair {{
+    type file
+    slave.pcm "null"
+    file "{fifo}"
+    format "raw"
+}}
+"""
+SYSTEM_ALSA_CONF = '/usr/share/alsa/alsa.conf'
+BYTES_PER_S = 44100 * 2         # Dire Wolf default: 44100 samples/s, 16 bit, mono
+HAS_AIR = HAS_DIREWOLF and os.path.exists(SYSTEM_ALSA_CONF) and hasattr(os, 'mkfifo')
+NO_AIR = 'needs Dire Wolf, ALSA (alsa.conf) and FIFOs'
+
+
+class DireWolfNet:
+    """ Several Dire Wolf instances on one simulated radio channel ("air"), no sound card, no radio:
+        each instance writes its transmit audio through the ALSA file plugin into a FIFO; a mixer thread
+        gives every instance a continuous audio input (stdin) in real time (44100 samples/s, 20 ms steps):
+        the sum of what the others send, silence when nobody sends (Dire Wolf needs the running input
+        for its carrier detect, else it waits for a free channel forever). Two that send at once garble
+        each other, like on a real channel.
+        calls: one MYCALL per instance (MD<n>xxx); digi: indexes of instances that digipeat (path 'via
+        <their call>' or WIDE1-1). net.dw[i].kiss_port is the KISS TCP port of instance i. """
+    STEP = BYTES_PER_S // 50            # 20 ms of audio
+
+    def __init__(self, calls=('MD1DW', 'MD9DW'), digi=()):
+        self.dir = tempfile.mkdtemp(prefix='popt_dwnet_')
+        self.dw = []
+        self._tx = []                   # per instance: bytes it sent and the others did not hear yet
+        self._tx_lock = threading.Lock()
+        self._threads = []
+        self._closing = threading.Event()
+        try:
+            for i, call in enumerate(calls):
+                work = os.path.join(self.dir, f'dw{i}')
+                os.mkdir(work)
+                fifo = os.path.join(work, 'tx.raw')
+                os.mkfifo(fifo)
+                with open(os.path.join(work, 'asound.conf'), 'w') as f:
+                    f.write(ALSA_CONF.format(fifo=fifo))
+                env = dict(os.environ, ALSA_CONFIG_PATH=SYSTEM_ALSA_CONF + ':' + os.path.join(work, 'asound.conf'))
+                self._tx.append(bytearray())
+                # Dire Wolf opens its audio out (the FIFO) at start: the reader must be there first
+                self._start(self._read_tx, (i, fifo), f'dw-air-tx-{i}')
+                extra = 'DIGIPEAT 0 0 ^WIDE[12]-[12]$ ^NOALIAS$\n' if i in digi else ''
+                self.dw.append(DireWolfLive(audio_out='poptair', calls=[call], env=env, workdir=work,
+                                            extra_conf=extra))
+            self._start(self._mix, (), 'dw-air-mix')
+        except Exception:
+            self.close()
+            raise
+
+    def _start(self, target, args, name):
+        th = threading.Thread(target=target, args=args, name=name, daemon=True)
+        th.start()
+        self._threads.append(th)
+
+    def _read_tx(self, src: int, fifo: str):
+        try:
+            with open(fifo, 'rb', buffering=0) as f:
+                while not self._closing.is_set():
+                    data = f.read(self.STEP)
+                    if not data:
+                        return                     # Dire Wolf ended
+                    with self._tx_lock:
+                        self._tx[src] += data
+        except OSError:
+            return                                 # FIFO gone while closing
+
+    def _mix(self):
+        silence = bytes(self.STEP)
+        nxt = time.monotonic()
+        while not self._closing.is_set():
+            with self._tx_lock:
+                parts = []
+                for buf in self._tx:
+                    n = min(len(buf), self.STEP) & ~1
+                    parts.append(bytes(buf[:n]))
+                    del buf[:n]
+            for i, dw in enumerate(self.dw):
+                heard = [p for j, p in enumerate(parts) if j != i and p]
+                out = silence if not heard else self._sum(heard)
+                try:
+                    dw.proc.stdin.write(out)
+                    dw.proc.stdin.flush()
+                except (OSError, ValueError):
+                    continue                       # that instance is ending: the others go on
+            nxt += self.STEP / BYTES_PER_S
+            wait = nxt - time.monotonic()
+            if wait > 0:
+                time.sleep(wait)
+            else:
+                nxt = time.monotonic()             # fell behind (slow host): no catching up in a burst
+
+    def _sum(self, parts: list) -> bytes:
+        acc = array.array('h', bytes(self.STEP))
+        for part in parts:
+            samples = array.array('h', part)
+            for k, v in enumerate(samples):
+                acc[k] = max(-32768, min(32767, acc[k] + v))
+        return acc.tobytes()
+
+    def close(self):
+        self._closing.set()
+        for dw in self.dw:
+            dw.close()
+        for i in range(len(self._tx)):
+            # a reader still waiting in open() (its Dire Wolf never opened the FIFO): a writer ends that wait
+            try:
+                os.close(os.open(os.path.join(self.dir, f'dw{i}', 'tx.raw'), os.O_WRONLY | os.O_NONBLOCK))
+            except OSError:
+                pass        # no reader waiting (already done): nothing to wake
+        for th in self._threads:
+            th.join(2)
         shutil.rmtree(self.dir, ignore_errors=True)
