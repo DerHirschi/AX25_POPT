@@ -63,6 +63,23 @@ from fnc.str_fnc import format_number, find_eol, get_strTab
 
 _REFUSED_LOCK = threading.Lock()
 
+
+def _int_or(value, default: int) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return default
+
+
+def _fixed_axip(add):
+    """ a fixed AXIP address of the partner config: (host, port 1..65535), else None (FWDNEG side A) """
+    if not isinstance(add, (tuple, list)) or len(add) != 2:
+        return None
+    host, port = str(add[0] or '').strip(), _int_or(add[1], 0)
+    if not host or not 0 < port < 65536:
+        return None
+    return host, port
+
 class BBS:
     def __init__(self, port_handler):
         self._logTag        = "BBS-Main: "
@@ -858,6 +875,10 @@ class BBS:
         secret = str(code or '').strip().upper() if kind == 'CODE' else self.fwdneg_sf_password(call)
         if not secret:
             return False, 'no code' if kind == 'CODE' else 'no S&F password for this BBS'
+        target, why = self._fwdneg_target(call, port_id)
+        if target is None:
+            BBS_LOG.warning(self._logTag + f'FWDNEG: no connection to {call}: {why}')
+            return False, why
         shared = self._fwdneg_shared()
         with shared['lock']:
             running = shared.setdefault('a_running', set())
@@ -866,7 +887,8 @@ class BBS:
             running.add(call)
         try:
             conn, msg = self._port_handler.connection_manager.new_outgoing_connection(
-                dest_call=call, own_call=own, via_calls=[], port_id=port_id, exclusive=True)
+                dest_call=target['dest'], own_call=own, via_calls=[], port_id=target['port'],
+                axip_add=target['axip'], exclusive=True)
         except Exception as ex:
             conn, msg = False, f'{type(ex).__name__}'
         if not conn:
@@ -878,6 +900,33 @@ class BBS:
         conn.bbs_connection = FwdNegLink(self, conn, neg, log=lambda text: BBS_LOG.info(self._logTag + text))
         BBS_LOG.info(self._logTag + f'FWDNEG: connecting {call} (access by {kind.lower()})')
         return True, 'connecting'
+
+    def _fwdneg_target(self, call: str, port_id) -> tuple:
+        """ FWDNEG side A (Security MUSS): port and destination only from the partner config or a port the sysop
+            chose explicitly. Never the MH lookup (port -1), never AXIP without a fixed address from the partner
+            config (an MH/UserDB address could be planted). -> ({'port', 'dest', 'axip'} | None, reason) """
+        cfg = {}
+        for key, val in (self._fwd_cfg or {}).items():
+            if str(key or '').upper().split('-')[0] == call and isinstance(val, dict):
+                cfg = val
+                break
+        port = _int_or(port_id, -1)
+        if port < 0:
+            port = _int_or(cfg.get('port_id', -1), -1)
+        if port < 0:
+            return None, 'no port'
+        port_cfg = POPT_CFG.get_port_CFG_fm_id(port)
+        if not port_cfg:
+            return None, 'no port'
+        axip = ('', 0)
+        if str(port_cfg.get('parm_PortTyp', '') or '').upper() == 'AXIP':
+            axip = _fixed_axip(cfg.get('axip_add'))
+            if not axip:
+                return None, 'no AXIP address'
+        dest = str(cfg.get('dest_call', '') or '').upper()
+        if dest.split('-')[0] != call:
+            dest = call
+        return {'port': port, 'dest': dest, 'axip': axip}, ''
 
     def _fwdneg_a_release(self, call: str):
         shared = self._fwdneg_shared()

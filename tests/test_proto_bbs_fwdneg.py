@@ -528,9 +528,8 @@ class TestForeignBox(unittest.TestCase):
                 self.assertTrue(a.disconnect)
                 self.assertIsNone(a.draft)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FWD-F1): A in CONNECT without a PoPT SID has no step timeout:
-    # tick() 120 s after a foreign greeting leaves A waiting (disconnect False); spec 3.1/4: A disconnects without
-    # any command, 120 s per step. Today only the caller's no_sid() ends it
+    # TESTWACHE 22.12. (FWD-F1, fixed by DEV-BBS): A in CONNECT without a PoPT SID ends after one step (120 s)
+    # without any command (spec 3.1/4)
     def test_connect_step_timeout_without_sid(self):
         a = F.NegA(B_CALL, offer_a(), ('AUTH', SF_PW), T0)
         self.assertEqual(a.greeting('[FBB-7.00-AB1FHMR$]\r', T0), [])

@@ -132,8 +132,14 @@ class TestStart(unittest.TestCase):
         logging.disable(logging.CRITICAL)
         self.addCleanup(logging.disable, logging.NOTSET)
 
-    def box(self, entries=None, conn=None):
+    def box(self, entries=None, conn=None, fwd_cfg=None, ports=None):
+        """ fwd_cfg: partner configs (default: B on port 1); ports: port id -> port cfg (default 1 KISS, 2 AXIP) """
+        ports = {1: {'parm_PortTyp': 'KISSTCP'}, 2: {'parm_PortTyp': 'AXIP'}} if ports is None else ports
+        patcher = mock.patch('bbs.bbs_main.POPT_CFG')
+        self.addCleanup(patcher.stop)
+        patcher.start().get_port_CFG_fm_id.side_effect = lambda pid: dict(ports.get(pid, {}))
         b = BBS.__new__(BBS)
+        b._fwd_cfg = {B: {'port_id': 1, 'dest_call': B, 'axip_add': ('', 0)}} if fwd_cfg is None else fwd_cfg
         b._logTag = 't: '
         b._pms_cfg = {'user': A, 'regio': '#AB.DEU.EU'}
         b._own_bbs_address = 'MD1BBS.#AB.DEU.EU'
@@ -153,6 +159,50 @@ class TestStart(unittest.TestCase):
         self.assertEqual(b.fwdneg_start(B), (False, 'busy'))
         conn.bbs_connection.end_conn()
         self.assertEqual(b.fwdneg_start(B)[0], True)
+
+    def target(self, b, cm, *args):
+        """ start for B with a code -> (result, kwargs of new_outgoing_connection or None) """
+        res = b.fwdneg_start(B, 'CODE', 'ab12cd34', *args)
+        kw = cm.new_outgoing_connection.call_args[1] if cm.new_outgoing_connection.called else None
+        b._fwdneg_a_release(B)
+        cm.reset_mock()
+        return res, kw
+
+    def test_port_and_dest_from_partner_config(self):
+        b, cm = self.box(conn=Conn(), fwd_cfg={B + '-2': {'port_id': 1, 'dest_call': B + '-2'}})
+        res, kw = self.target(b, cm)
+        self.assertEqual(res, (True, 'connecting'))
+        self.assertEqual((kw['port_id'], kw['dest_call'], kw['axip_add']), (1, B + '-2', ('', 0)))
+        # a foreign dest_call in the partner config is not taken
+        b._fwd_cfg = {B: {'port_id': 1, 'dest_call': 'MD9XYZ'}}
+        self.assertEqual(self.target(b, cm)[1]['dest_call'], B)
+
+    def test_explicit_port_of_the_sysop(self):
+        b, cm = self.box(conn=Conn(), fwd_cfg={})            # no partner config
+        res, kw = self.target(b, cm, 1)
+        self.assertEqual((res, kw['port_id'], kw['dest_call']), ((True, 'connecting'), 1, B))
+        b._fwd_cfg = {B: {'port_id': 1}}
+        self.assertEqual(self.target(b, cm, 3)[0], (False, 'no port'))     # unknown port: no MH fallback
+
+    def test_never_mh_lookup(self):
+        """ Security MUSS: no partner config and no port -> no connect, never port -1 """
+        b, cm = self.box(conn=Conn(), fwd_cfg={})
+        self.assertEqual(self.target(b, cm), ((False, 'no port'), None))
+        b._fwd_cfg = {B: {'port_id': -1}}
+        self.assertEqual(self.target(b, cm), ((False, 'no port'), None))
+        self.assertEqual(self.target(b, cm, -1), ((False, 'no port'), None))
+        self.assertEqual(b._fwdneg_shared()['a_running'], set())
+
+    def test_axip_only_with_fixed_address(self):
+        add = ('192.0.2.7', 10093)
+        b, cm = self.box(conn=Conn(), fwd_cfg={B: {'port_id': 2, 'axip_add': add}})
+        res, kw = self.target(b, cm)
+        self.assertEqual((res, kw['port_id'], kw['axip_add']), ((True, 'connecting'), 2, add))
+        for bad in (('', 0), ('192.0.2.7', 0), ('  ', 10093), None, 'x', ('192.0.2.7', 70000)):
+            b._fwd_cfg = {B: {'port_id': 2, 'axip_add': bad}}
+            self.assertEqual(self.target(b, cm), ((False, 'no AXIP address'), None), bad)
+        b._fwd_cfg = {}
+        self.assertEqual(self.target(b, cm, 2), ((False, 'no AXIP address'), None))   # chosen AXIP port, no partner
 
     def test_no_secret(self):
         b, cm = self.box(conn=Conn())

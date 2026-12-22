@@ -43,6 +43,10 @@ im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, n
   happens only on a button press.
 - Via digipeaters: if the connection arrives at B with an AX.25 via list (digipeaters), B refuses (`NEG NO digi`).
 - Via nodes (NET/ROM, TNN): allowed.
+- Port and destination come only from the partner config of B at A (port, destination call, AXIP address), or
+  from a port the sysop chose explicitly for this start. A never takes them from the MH list or the user DB
+  (port -1 = MH lookup is refused), and never uses an AXIP port without a fixed address in the partner config.
+  No partner config and no port: no connection (`bbs_main._fwdneg_target`).
 
 ### 2.2 Lines
 
@@ -245,6 +249,10 @@ Only one of the two ways:
 
 - The negotiation sets no paths that bypass the R: path check or the heard marks (R37).
 - No encryption. The MD5 answer protects only the access.
+- Rest risk (MITM): whoever sits on the path (RF, AXIP, node) can read and change the offer, the counter offer and
+  the summary, though not the MD5 secret. Because the result is only a draft that sysop A and sysop B check and
+  store by hand (6.2), a changed field must get past both sysops. Fixed ports and addresses (2.1) keep A from being
+  diverted to a station that the MH list or the user DB only claims to be B.
 
 ## 7. Versions
 

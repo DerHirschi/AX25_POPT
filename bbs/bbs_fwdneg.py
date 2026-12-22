@@ -283,8 +283,10 @@ class _Neg:
 
     def tick(self, now: float) -> list:
         """ call regularly: 120 s per step, 10 minutes in all (spec 4) """
-        if self.done or self.state == S_CONNECT:
+        if self.done:
             return []
+        if self.state == S_CONNECT:         # no PoPT SID within a step: end without a word (spec 3.1, FWD-F1)
+            return self._abort(R_TIMEOUT, send=False) if now - self._step > STEP_S else []
         if now - self._step > STEP_S or now - self._start > TOTAL_S:
             return self._abort(R_TIMEOUT)
         return []
