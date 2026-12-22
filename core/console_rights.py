@@ -7,6 +7,11 @@ Revoke access and lock remote control without GUI (DEV-Rechte, rights gap check 
     python3 PoPT.py --block MD2XYZ on|off [--dry-run]                   # blocked flag of exactly this call
     python3 PoPT.py --remote-lock on|off [--dry-run]                    # remote control locked for all connections
 
+Openings (SECURITY>RECHTE-12 MUSS): --telnet-mode call, --telnet-mode password from off, --block off and
+--remote-lock off need a 'y' at the terminal or --yes, else rc 2 and nothing changes - the first steps of an
+attacker with a shell or of a wrongly copied script. Revocations go without a question (fast in an incident);
+--dry-run never asks.
+
 Before, a headless station could not take back a leaked login or lock remote control (rights tab and GUI switch
 only). The same setters as the GUI (UserDB/rights_manager, core/security/remote_lock); the console saves at once
 (not save_data_soon), checks that the file was written and appends an audit line with audit_offline (the engine
@@ -25,6 +30,22 @@ from fnc.ax25_fnc import validate_ax25Call
 
 ON_OFF = {'on': True, 'off': False}
 CLEAR_TARGETS = (TARGET_PRP, TARGET_TELNET)
+NOT_CONFIRMED = 'not confirmed, nothing changed'
+
+
+def confirm(question: str, yes=False, out=print, stdin=None, ask=input) -> bool:
+    """ True with --yes or a 'y' at the terminal; without a terminal and without --yes: False (scripts stop) """
+    if yes:
+        return True
+    stream = stdin or sys.stdin
+    if not (hasattr(stream, 'isatty') and stream.isatty()):
+        out("this opens access: without a terminal it needs --yes")
+        return False
+    try:
+        answer = ask(question + ' [y/N] ')
+    except (EOFError, KeyboardInterrupt):
+        answer = ''
+    return str(answer).strip().lower() in ('y', 'yes', 'j', 'ja')
 
 
 def _user_db(user_db):
@@ -106,11 +127,7 @@ def run_clear_password(call: str, target: str, yes=False, out=print, stdin=None,
         if not (hasattr(stream, 'isatty') and stream.isatty()):
             out("--clear without a terminal needs --yes")
             return EXIT_ERROR
-        try:
-            answer = ask(f"Remove the {what} password of {base}? [y/N] ")
-        except (EOFError, KeyboardInterrupt):
-            answer = ''
-        if str(answer).strip().lower() not in ('y', 'yes', 'j', 'ja'):
+        if not confirm(f"Remove the {what} password of {base}?", out=out, stdin=stream, ask=ask):
             out("Nothing changed")
             return EXIT_ERROR
     notes = []
@@ -128,10 +145,11 @@ def run_clear_password(call: str, target: str, yes=False, out=print, stdin=None,
 
 # ---------------------------------------------------------------- --telnet-mode
 
-def set_telnet_mode(call: str, mode: str, user_db=None, notes=None, dry_run=False) -> str:
+def set_telnet_mode(call: str, mode: str, user_db=None, notes=None, dry_run=False, ok_to_open=None) -> str:
     """ Telnet access mode of the base call: off / call / password ('password' needs a stored password).
-        '' = ok (dry_run: nothing written), else an error text. notes: what the console should say. """
-    from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_CALL, TN_ACCESS_MODES, TN_ACCESS_PASSWORD
+        '' = ok (dry_run: nothing written), else an error text. notes: what the console should say.
+        ok_to_open(question) -> bool: asked before an opening (call; password from off), refused -> nothing """
+    from ax25.ax25_ports.telnet.telnet_auth import TN_ACCESS_CALL, TN_ACCESS_MODES, TN_ACCESS_OFF, TN_ACCESS_PASSWORD
     mode = str(mode or '').strip().lower()
     if mode not in TN_ACCESS_MODES:
         return f"unknown Telnet mode '{mode}' ({'/'.join(TN_ACCESS_MODES)})"
@@ -151,15 +169,19 @@ def set_telnet_mode(call: str, mode: str, user_db=None, notes=None, dry_run=Fals
             notes.append('mode call: a Telnet login with this call needs no password')
     if dry_run or old.get('mode') == mode:
         return ''
+    opens = mode == TN_ACCESS_CALL or (mode == TN_ACCESS_PASSWORD and old.get('mode') == TN_ACCESS_OFF)
+    if opens and not (ok_to_open or (lambda _q: False))(f"Open the Telnet access of {base} (mode {mode})?"):
+        return NOT_CONFIRMED
     error = _write(user_db, lambda: rights.set_telnet_access(base, mode) or '')
     if not error:
         _audit('tn_mode_set', base, notes, service='rights', mode=mode, old=old.get('mode'))
     return error
 
 
-def run_telnet_mode(call: str, mode: str, dry_run=False, out=print) -> int:
+def run_telnet_mode(call: str, mode: str, dry_run=False, yes=False, out=print, stdin=None, ask=input) -> int:
     notes = []
-    error = set_telnet_mode(call, mode, notes=notes, dry_run=dry_run)
+    error = set_telnet_mode(call, mode, notes=notes, dry_run=dry_run,
+                            ok_to_open=lambda q: confirm(q, yes, out, stdin, ask))
     base = _clean_call(call).split('-')[0]
     if error:
         out(f"Telnet mode not set: {error}")
@@ -184,7 +206,7 @@ def _own_calls() -> set:
         return set()
 
 
-def set_block(call: str, on: bool, user_db=None, notes=None, dry_run=False, own_calls=None) -> str:
+def set_block(call: str, on: bool, user_db=None, notes=None, dry_run=False, own_calls=None, ok_to_open=None) -> str:
     """ Blocked flag ('no remote access') of exactly this call, as in the rights tab (an SSID entry apart from its
         base call; the base call's flag blocks all its SSIDs). Never an own call (the sysop would lock himself out
         of PRP and web, like the rights block list A23). '' = ok, else an error text. """
@@ -200,6 +222,9 @@ def set_block(call: str, on: bool, user_db=None, notes=None, dry_run=False, own_
     old = bool(getattr(entry, 'blocked', False)) if entry is not None else False
     if notes is not None and old == on:
         notes.append(f"{call} is {'blocked' if on else 'not blocked'} already")
+    if not dry_run and old != on and not on and \
+            not (ok_to_open or (lambda _q: False))(f"Unblock {call} (remote access again)?"):
+        return NOT_CONFIRMED
     if not dry_run and old != on:
         def change():
             ent = user_db.get_entry(call, add_new=True, with_ssid=True)
@@ -224,13 +249,14 @@ def set_block(call: str, on: bool, user_db=None, notes=None, dry_run=False, own_
     return ''
 
 
-def run_block(call: str, on_off: str, dry_run=False, out=print) -> int:
+def run_block(call: str, on_off: str, dry_run=False, yes=False, out=print, stdin=None, ask=input) -> int:
     on_off = str(on_off or '').strip().lower()
     if on_off not in ON_OFF:
         out("--block CALL on|off")
         return EXIT_ERROR
     notes = []
-    error = set_block(call, ON_OFF[on_off], notes=notes, dry_run=dry_run)
+    error = set_block(call, ON_OFF[on_off], notes=notes, dry_run=dry_run,
+                      ok_to_open=lambda q: confirm(q, yes, out, stdin, ask))
     call = _clean_call(call)
     if error:
         out(f"Block not changed: {error}")
@@ -247,7 +273,7 @@ def run_block(call: str, on_off: str, dry_run=False, out=print) -> int:
 
 # ---------------------------------------------------------------- --remote-lock
 
-def run_remote_lock(on_off: str, dry_run=False, out=print) -> int:
+def run_remote_lock(on_off: str, dry_run=False, yes=False, out=print, stdin=None, ask=input) -> int:
     """ Remote control for all connections locked / unlocked (the GUI switch of the group 'Dienste') """
     on_off = str(on_off or '').strip().lower()
     if on_off not in ON_OFF:
@@ -265,6 +291,10 @@ def run_remote_lock(on_off: str, dry_run=False, out=print) -> int:
     if bool(state.get('locked')) == on and not state.get('error'):
         out(f"Remote control is {'locked' if on else 'unlocked'} already")
         return EXIT_OK
+    if not on and not confirm("Unlock remote control for all connections (SYS/PRP login again)?", yes, out, stdin,
+                              ask):
+        out(f"Remote lock not changed: {NOT_CONFIRMED}")
+        return EXIT_ERROR
     if not remote_lock.set_remote_locked(on, by='console'):
         out("Remote lock NOT stored (see log) - after the start the old state applies")
         return EXIT_ERROR

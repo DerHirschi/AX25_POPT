@@ -1,4 +1,4 @@
-"""DEV-Rechte, rights gap check R42 L-R1/L-R3 (KOORDINATION 22.12.): take back access and lock remote control
+"""DEV-Rechte, rights gap check R42 L-R1/L-R3 (KOORDINATION 22.12., SECURITY>RECHTE-12: openings only with --yes): take back access and lock remote control
 without GUI - PoPT.py --set-password CALL --for prp|telnet --clear, --telnet-mode, --block, --remote-lock
 (core/console_rights.py). Saved at once, audited with audit_offline, own calls never blocked.
 
@@ -86,11 +86,16 @@ class HeadlessRevokeTest(unittest.TestCase):
         self._ok(res)
         self.assertIn('dry run', res.stdout)
         self.assertEqual(self.show()[0]['MD2XYZ']['tn_access'], 'off')      # dry run wrote nothing
-        res = self.main('--telnet-mode', 'MD2XYZ', 'call')
+        # SECURITY>RECHTE-12: an opening needs --yes (or a 'y' at a terminal): without, rc 2, nothing, no audit
+        self._refused(self.main('--telnet-mode', 'MD2XYZ', 'call'), 'needs --yes')
+        self._refused(self.main('--telnet-mode', 'MD2XYZ', 'password'), 'needs --yes')     # from off
+        self.assertEqual(self.show()[0]['MD2XYZ']['tn_access'], 'off')
+        self.assertEqual(len([a for a in self.audit() if a[1] == 'tn_mode_set']), 1)
+        res = self.main('--telnet-mode', 'MD2XYZ', 'call', '--yes')
         self._ok(res)
         self.assertIn('needs no password', res.stdout)
         self.assertEqual(self.show()[0]['MD2XYZ']['tn_access'], 'call')
-        self._ok(self.main('--telnet-mode', 'MD2XYZ', 'password'))           # the hash is still there
+        self._ok(self.main('--telnet-mode', 'MD2XYZ', 'password'))   # call -> password narrows: no question
         self._refused(self.main('--telnet-mode', 'MD2XYZ', 'open'), 'unknown Telnet mode')
         self._refused(self.main('--telnet-mode', 'MD3NEW', 'password'), 'no Telnet password')
         modes = [a for a in self.audit() if a[1] == 'tn_mode_set']
@@ -110,7 +115,9 @@ class HeadlessRevokeTest(unittest.TestCase):
         # never an own call (also not one of its SSIDs)
         self._refused(self.main('--block', 'MD1ABC-7', 'on'), 'own call')
         self.assertFalse(self.show()[0]['MD1ABC']['blocked'])
-        self._ok(self.main('--block', 'MD2XYZ', 'off'))
+        self._refused(self.main('--block', 'MD2XYZ', 'off'), 'needs --yes')        # an opening
+        self.assertTrue(self.show()[0]['MD2XYZ']['blocked'])
+        self._ok(self.main('--block', 'MD2XYZ', 'off', '--yes'))
         self.assertFalse(self.show()[0]['MD2XYZ']['blocked'])
         self._refused(self.main('--block', 'MD2XYZ', 'maybe'), '--block CALL on|off')
         self._refused(self.main('--block', 'NOT/A/CALL', 'on'), 'invalid call')
@@ -129,7 +136,11 @@ class HeadlessRevokeTest(unittest.TestCase):
         res = self.main('--remote-lock', 'on')
         self._ok(res)
         self.assertIn('already', res.stdout)
-        self._ok(self.main('--remote-lock', 'off'))
+        self._refused(self.main('--remote-lock', 'off'), 'needs --yes')            # an opening
+        self.assertTrue(self.show()[1])
+        self._ok(self.main('--remote-lock', 'off', '--dry-run'))                    # a dry run never asks
+        self.assertTrue(self.show()[1])
+        self._ok(self.main('--remote-lock', 'off', '--yes'))
         self.assertFalse(self.show()[1])
         actions = [a[1] for a in self.audit() if a[0] == 'security']
         self.assertEqual(actions, ['remote_lock_on', 'remote_lock_off'])
@@ -141,6 +152,25 @@ class HeadlessRevokeTest(unittest.TestCase):
         self._refused(self.main('--set-password', 'MD2XYZ', '--for', 'prp', '--clear', '--role', 'admin', '--yes'),
                       '--clear only goes with')
         self.assertTrue(self.show()[0]['MD2XYZ']['prp'])
+
+
+class ConfirmTest(unittest.TestCase):
+    """ the question before an opening: --yes, a 'y' at a terminal; never without a terminal """
+
+    def test_confirm(self):
+        import io
+        from core.console_rights import confirm
+
+        class _Tty(io.StringIO):
+            def isatty(self):
+                return True
+        out = []
+        self.assertTrue(confirm('q?', yes=True, out=out.append, stdin=io.StringIO()))
+        self.assertFalse(confirm('q?', out=out.append, stdin=io.StringIO(), ask=lambda q: 'y'))     # no terminal
+        self.assertIn('needs --yes', out[-1])
+        self.assertTrue(confirm('q?', out=out.append, stdin=_Tty(), ask=lambda q: 'j'))
+        self.assertFalse(confirm('q?', out=out.append, stdin=_Tty(), ask=lambda q: ''))
+        self.assertFalse(confirm('q?', out=out.append, stdin=_Tty(), ask=lambda q: (_ for _ in ()).throw(EOFError)))
 
 
 class LocalOnlyTest(unittest.TestCase):
