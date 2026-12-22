@@ -19,6 +19,7 @@ from cfg.popt_config import POPT_CFG
 from core.routing import engine as engine_mod
 from core.routing.engine import RoutingEngine
 import UserDB.UserDBmain as userdb_main
+from tests.log_assert import assert_no_logs
 
 NODE = 'MD1NOD'
 
@@ -92,7 +93,7 @@ class TestL4AllowList(unittest.TestCase):
     def test_no_own_log_line(self):
         """call_allowed writes the logbook line and the event itself"""
         self.sec.verdict = 'reject'
-        with self.assertNoLogs(engine_mod.logger, logging.DEBUG):
+        with assert_no_logs(self, engine_mod.logger, logging.DEBUG):
             self.conreq('MD9USR')
         self.assertTrue(self.refused())
 

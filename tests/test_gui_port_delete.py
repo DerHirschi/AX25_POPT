@@ -10,6 +10,7 @@ import os
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from tests.log_assert import assert_no_logs
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
@@ -54,7 +55,7 @@ class TestPortDelete(unittest.TestCase):
 
     def delete(self, win, pid):
         win._tabControl.select(win._tab_list[pid].tab)
-        with self.assertNoLogs('PoPT', level='ERROR') if hasattr(self, 'assertNoLogs') else _nothing():
+        with assert_no_logs(self, 'PoPT', level='ERROR'):
             win._del_port_btn_cmd()
 
     def test_new_unsaved_port_goes(self):
