@@ -39,7 +39,8 @@ SEC UNBAN <ip|netz>  Sperre aufheben
 SEC CALL <call|muster> I|R [port|*] [min] [grund]
                  Rufzeichen sperren (I = ignorieren, R = abweisen); Muster
                  mit * und ? (MD2*, *-15), eigene Calls nie. Ein Muster
-                 mit weniger als 3 festen Zeichen braucht ein ! (D*!)
+                 mit weniger als 3 festen Zeichen braucht ein ! (D*!).
+                 Ohne Minuten gilt die Sperre dauerhaft.
 SEC CALL <call|muster> - [port|*]  Rufzeichen-Sperre aufheben
 SEC ALLOW [port] Allowlist je Port für eingehende Connects anzeigen
 SEC ALLOW <port> ON|OFF   Port nimmt nur noch Calls der Liste an / offen

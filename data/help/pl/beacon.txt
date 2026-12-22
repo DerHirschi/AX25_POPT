@@ -16,8 +16,9 @@ Zmiany wymagają SYS albo prawa beacon_sysop. Nowy beacon: BEACON <port>
 <min> <cel> [via ...], potem PoPT pyta o tekst (jeden wiersz, najwyżej 79
 prostych znaków; pusty anuluje). Nadawcą jest znak stacji portu. DEL
 najpierw pyta, DEL Y usuwa.
-Ograniczenia w CLI: interwał od 10 do 1440 minut, najwyżej 3 beacony na
-port; beacon_sysop działa tylko dla potwierdzonego znaku.
+Ograniczenia w CLI: interwał od 10 do 1440 minut, także przy ON; najwyżej 3
+beacony z CLI na port. beacon_sysop działa tylko dla potwierdzonego znaku i
+tylko dla beaconów z CLI; te z GUI wymagają SYS.
 Przykłady:
   BEACON 1 30 BEACON MD1DIG
   BEACON 2 OFF

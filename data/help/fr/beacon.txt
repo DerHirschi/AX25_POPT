@@ -16,8 +16,10 @@ Les modifications demandent SYS ou le droit beacon_sysop. Nouvelle balise :
 BEACON <port> <min> <dest> [via ...], puis PoPT demande le texte (une ligne,
 au plus 79 caractères simples ; vide annule). L'expéditeur est l'indicatif
 de station du port. DEL demande d'abord, DEL Y supprime.
-Limites dans la CLI : intervalle de 10 à 1440 minutes, au plus 3 balises par
-port ; beacon_sysop ne vaut que pour un indicatif prouvé.
+Limites dans la CLI : intervalle de 10 à 1440 minutes, aussi avec ON ; au plus
+3 balises de la CLI par port. beacon_sysop ne vaut que pour un indicatif
+prouvé et seulement pour les balises de la CLI ; celles de la GUI demandent
+SYS.
 Exemples :
   BEACON 1 30 BEACON MD1DIG
   BEACON 2 OFF

@@ -39,7 +39,8 @@ SEC UNBAN <ip|net>  lift a ban
 SEC CALL <call|pattern> I|R [port|*] [min] [reason]
                  block a call (I = ignore, R = reject); pattern with * and ?
                  (MD2*, *-15), own calls are never hit. A pattern with
-                 fewer than 3 fixed characters needs a trailing ! (D*!)
+                 fewer than 3 fixed characters needs a trailing ! (D*!).
+                 Without minutes the block is permanent.
 SEC CALL <call|pattern> - [port|*]  unblock a call
 SEC ALLOW [port] show the allow lists per port for incoming connects
 SEC ALLOW <port> ON|OFF   port takes connects only from the list / open
