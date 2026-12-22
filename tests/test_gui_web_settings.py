@@ -392,8 +392,20 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.assertFalse(tab._browse_buttons[('bbs', 'tls_cert')].instate(['disabled']))
         self.assertFalse(tab._widgets['sys']['enabled'].instate(['disabled']))
         note = tab._sys_note.cget('text')
-        self.assertIn(tab._get('web_sys_login_hint'), note)
+        self.assertIn(tab._get('remote_rights'), note)                  # the tab the user DB window shows
+        self.assertNotIn('{}', note)
+        self.assertIn(tab._sys_login_hint(), note)
         self.assertIn(tab._get('web_sys_stage_a'), note)
+
+    def test_sys_stage_a_is_a_real_flag(self):
+        """ KOORDINATION>WEB-17: sys_stage_a() followed a message text (always true); now service.SYS_STAGE_A -
+        counter-check stage B """
+        from web import service
+        from unittest import mock
+        self.assertTrue(wm.sys_stage_a())
+        with mock.patch.object(service, 'SYS_STAGE_A', False):
+            self.assertFalse(wm.sys_stage_a())
+        self.assertEqual(wm.SYS_STAGE_A_FIXED, service.SYS_STAGE_A_IGNORED)
 
     def test_sys_switch_greyed_out_with_note_if_not_available(self):
         from unittest import mock

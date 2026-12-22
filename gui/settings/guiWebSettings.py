@@ -114,7 +114,7 @@ class WebSettings(SettingsTab):
             # gap audit R42 A29/A27: where the login is set up, and what stage A means
             # in the limits column: the connection column is the tallest of the page (fit rule)
             note = ttk.Label(limits, wraplength=SYS_NOTE_WRAP, justify='left',
-                             text=self._get('web_sys_login_hint') + ('\n' + self._get('web_sys_stage_a')
+                             text=self._sys_login_hint() + ('\n' + self._get('web_sys_stage_a')
                                                                      if wm.sys_stage_a() else ''))
             note.grid(row=rows[id(limits)], column=0, columnspan=3, sticky='w', pady=(10, 0))
             self._sys_note = note
@@ -495,6 +495,15 @@ class WebSettings(SettingsTab):
             widget.state(['disabled'])
             self._tooltips.append(Tooltip(widget, self._get('web_sys_w4')))
         show_state(self._start_labels['sys'], 'wait', self._get('web_sys_w4'))
+
+    def _sys_login_hint(self) -> str:
+        """ 'Set up the login: User database › Remote rights › System web (sysop access) (...)' - the path from
+        the names the user DB window shows, so it follows them in every language (KOORDINATION>WEB-17 NIT) """
+        from fnc.str_fnc import get_strTab
+        parts = [self._get('user_db'), self._get('remote_rights')]
+        title = get_strTab('sysweb_title', self._lang, warning=False)
+        parts.append(title if title != 'sysweb_title' else 'System-Web')
+        return self._get('web_sys_login_hint').format(' › '.join(parts))
 
     def _sys_stage_a(self):
         """ A29: TLS, proxy and allowed hosts do nothing while the System-Web is for this computer only """

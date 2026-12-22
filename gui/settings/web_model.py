@@ -227,18 +227,18 @@ def start_hint(form_area: dict):
 
 
 # ---------------------------------------------------------------------- running state (KOORDINATION>WEB-7)
-# System-Web stage A runs on this computer only (web/service.py SYS_LOOPBACK_ONLY): these fields have no effect
-# there and are greyed out with a note (gap audit R42 A29)
-SYS_STAGE_A_FIXED = ('tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')
+# System-Web stage A runs on this computer only (web/service.py SYS_STAGE_A): these fields have no effect
+# there and are greyed out with a note (gap audit R42 A29); the service ignores and clears old values
+SYS_STAGE_A_FIXED = ('tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts')    # = service.SYS_STAGE_A_IGNORED
 
 
 def sys_stage_a() -> bool:
     """ True while the System-Web is stage A: loopback only, read only, every role sees the same (A27/A29) """
     try:
-        from web.service import SYS_LOOPBACK_ONLY
+        from web.service import SYS_STAGE_A
     except ImportError:
         return False
-    return bool(SYS_LOOPBACK_ONLY)
+    return SYS_STAGE_A is True
 
 
 def sys_available() -> bool:

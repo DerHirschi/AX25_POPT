@@ -6,6 +6,7 @@ import json
 import os
 import re
 import tempfile
+import contextlib
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -444,6 +445,11 @@ if __name__ == '__main__':
     unittest.main()
 
 
+@contextlib.contextmanager
+def _nothing():
+    yield
+
+
 class TestSysNoProxy(unittest.TestCase):
     """ SECURITY>WEB-15 MUSS-1: stage A is for this computer only - a reverse proxy on this computer must not make
     it reachable from outside (behind_proxy, allowed_hosts, proxy headers). Each with the counter test. """
@@ -454,22 +460,41 @@ class TestSysNoProxy(unittest.TestCase):
     def start(self, **sys_cfg):
         cfg = dict(enabled=True, host=LOCAL)
         cfg.update(sys_cfg)
+        self.cleared = []
         svc = WebService(get_cfg=lambda: {'sys': cfg}, listener_factory=factory,
-                         sys_accounts=SysAccounts(user_db(), {'block_list': []}))
+                         sys_accounts=SysAccounts(user_db(), {'block_list': []}),
+                         clear_cfg=lambda area, values: (self.cleared.append((area, values)), cfg.update(values)))
         self.addCleanup(svc.stop)
         return svc, svc.start()['sys']
 
-    def test_behind_proxy_not_started(self):
-        with self.assertLogs('PoPT', level='WARNING'):
-            svc, problem = self.start(behind_proxy=True)
-        self.assertIn('no behind_proxy', problem)
-        self.assertNotIn('sys', svc.listeners)
+    def test_old_proxy_values_ignored_and_cleared(self):
+        """ KOORDINATION>WEB-17: behind_proxy / allowed_hosts / TLS are greyed out in stage A; old values no
+        longer keep the System-Web from starting (no way out in the GUI) - they are ignored (the listener never
+        sees them, proxy headers stay refused) and cleared once in the config, with a WARNING line """
+        for old in ({'behind_proxy': True}, {'allowed_hosts': ['sys.example.org']},
+                    {'tls_cert': '/x/c.pem', 'tls_key': '/x/k.pem'}):
+            with self.subTest(old=old):
+                with self.assertLogs('PoPT', level='WARNING') as logs:
+                    svc, problem = self.start(**old)
+                self.assertEqual(problem, '')
+                listener = svc.listeners['sys']
+                self.assertTrue(listener.refuse_proxy_headers)
+                for key in old:
+                    self.assertFalse(listener.cfg.get(key), key)
+                self.assertTrue(any('ignored and cleared' in ln and sorted(old)[0] in ln for ln in logs.output))
+                self.assertEqual(len(self.cleared), 1)
+                area, values = self.cleared[0]
+                self.assertEqual((area, values['behind_proxy'], values['allowed_hosts'], values['tls_cert']),
+                                 ('sys', False, [], ''))
+                svc.apply()                                             # same config: no second note, no restart
+                self.assertIs(svc.listeners.get('sys'), listener)
+                svc.stop()
 
-    def test_allowed_hosts_not_started(self):
-        with self.assertLogs('PoPT', level='WARNING'):
-            svc, problem = self.start(allowed_hosts=['sys.example.org'])
-        self.assertIn('no allowed_hosts', problem)
-        self.assertNotIn('sys', svc.listeners)
+    def test_counter_no_old_values_nothing_cleared(self):
+        with self.assertNoLogs('PoPT', level='WARNING') if hasattr(self, 'assertNoLogs') else _nothing():
+            svc, problem = self.start(behind_proxy=False, allowed_hosts=[], tls_cert='')
+        self.assertEqual(problem, '')
+        self.assertEqual(self.cleared, [])
 
     def test_counter_plain_loopback_runs(self):
         svc, problem = self.start(behind_proxy=False, allowed_hosts=[])

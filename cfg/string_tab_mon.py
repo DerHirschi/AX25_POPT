@@ -281,8 +281,8 @@ _DE_EN = {
     'web_grp_funcs': ('Funktionen der Webseite', 'Web page functions'),
     # gap audit R42 A27/A29: System-Web tab, where the login is set up and what stage A means
     'web_sys_login_hint': (
-        'Login einrichten: Benutzer-DB › Rechte › System-Web (Rolle und eigenes Passwort).',
-        'Set up the login: User DB › Rights › System web (role and own password).',
+        'Login einrichten: {} (Rolle und eigenes Passwort).',
+        'Set up the login: {} (role and own password).',
     ),
     'web_sys_stage_a': (
         'Stufe A: nur dieser Rechner (127.0.0.1) und nur lesen – alle Rollen sehen dasselbe. TLS, Proxy und erlaubte Hosts wirken erst ab Stufe B.',
@@ -1769,15 +1769,15 @@ _TR_MON = {
                       'Funkcje strony WWW', 'Funções da página web', 'Funzioni della pagina web',
                       'Функции веб-страницы', 'Функції веб-сторінки', 'Funciones de la página web'),
     'web_sys_login_hint': (
-        'Login instellen: gebruikers-DB › Rechten › System-web (rol en eigen wachtwoord).',
-        'Configurer la connexion : base utilisateurs › Droits › Web système (rôle et mot de passe propre).',
-        'Nastavení přihlášení: databáze uživatelů › Práva › Systémový web (role a vlastní heslo).',
-        'Ustawienie logowania: baza użytkowników › Uprawnienia › Web systemowy (rola i własne hasło).',
-        'Configurar o login: BD de utilizadores › Direitos › Web do sistema (função e senha própria).',
-        'Impostare l’accesso: DB utenti › Diritti › Web di sistema (ruolo e password propria).',
-        'Настройка входа: база пользователей › Права › Системный веб (роль и собственный пароль).',
-        'Налаштування входу: база користувачів › Права › Системний веб (роль і власний пароль).',
-        'Configurar el acceso: BD de usuarios › Derechos › Web del sistema (rol y contraseña propia).',
+        'Login instellen: {} (rol en eigen wachtwoord).',
+        'Configurer la connexion : {} (rôle et mot de passe propre).',
+        'Nastavení přihlášení: {} (role a vlastní heslo).',
+        'Ustawienie logowania: {} (rola i własne hasło).',
+        'Configurar o login: {} (função e senha própria).',
+        'Impostare l’accesso: {} (ruolo e password propria).',
+        'Настройка входа: {} (роль и собственный пароль).',
+        'Налаштування входу: {} (роль і власний пароль).',
+        'Configurar el acceso: {} (rol y contraseña propia).',
     ),
     'web_sys_stage_a': (
         'Fase A: alleen deze computer (127.0.0.1) en alleen lezen – elke rol ziet hetzelfde. TLS, proxy en toegestane hosts werken pas vanaf fase B.',

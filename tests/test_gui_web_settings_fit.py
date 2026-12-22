@@ -30,12 +30,22 @@ VIEW = {'running': True,
         'open': [{'call': 'MD9XYZ', 'minutes': 30, 'ip': '2001:db8:1234:5678::1'}]}
 
 
+# title of the System-Web frame in the user DB window (cfg/string_tab_rights.py, r42 after b31ce965): the login
+# hint names it; with it the hint gets longest, so the fit is measured with it even before the merge
+SYSWEB_TITLE = ('System-Web (Sysop-Zugang)', 'System web (sysop access)', 'Systeem-web (sysop-toegang)',
+                'Web système (accès sysop)', 'Systémový web (přístup sysopa)', 'Web systemowy (dostęp sysopa)',
+                'Web do sistema (acesso sysop)', 'Web di sistema (accesso sysop)', 'Системный веб (доступ сисопа)',
+                'Системний веб (доступ сисопа)', 'Web del sistema (acceso sysop)')
+
+
 class TestWebFits(PageFitTest):
     def setUp(self):
         super().setUp()
-        p = patch('web.sysop_accounts.overview', return_value={'accounts': [], 'open': [], 'running': False})
-        p.start()
-        self.addCleanup(p.stop)
+        from cfg.string_tab import STR_TABLE
+        for p in (patch('web.sysop_accounts.overview', return_value={'accounts': [], 'open': [], 'running': False}),
+                  patch.dict(STR_TABLE, {'sysweb_title': STR_TABLE.get('sysweb_title', SYSWEB_TITLE)})):
+            p.start()
+            self.addCleanup(p.stop)
 
     def test_fits(self):
         for lang in (0, 1):
