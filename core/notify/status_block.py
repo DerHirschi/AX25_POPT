@@ -73,6 +73,9 @@ def build_block(data: dict, now: float = None) -> str:
     for row in (data.get('ports') or [])[:MAX_PORTS]:
         out.append((f"port.{int(row['port'])}", _fields(row.get('type'), row.get('baud'), row.get('frames'),
                                                          float(row.get('load') or 0.0))))
+    for row in (data.get('ports') or [])[:MAX_PORTS]:
+        if row.get('tx') is not None:           # own TX share; left out when unknown (never 0 for 'no data')
+            out.append((f"tx.{int(row['port'])}", _val(float(row['tx']))))
     conn = data.get('conn')
     if conn is not None:
         out.append(('conn', _fields(conn[0], conn[1])))

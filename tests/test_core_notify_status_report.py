@@ -279,7 +279,7 @@ class TestCollect(unittest.TestCase):
         data = sr.collect(core, PERIOD, 'Hallo')
         self.assertEqual([p['port'] for p in data['ports']], [0, 2])           # radio only
         self.assertEqual(data['ports'][1], {'port': 2, 'type': 'KISSTCP', 'baud': 9600, 'frames': 102,
-                                            'load': 1.5})
+                                            'load': 1.5, 'tx': None})       # H2: no port_tx here
         self.assertEqual(data['conn'], (7, 3))
         self.assertEqual(data['bbs'], {'mails': 50.0, 'partners': 2.0, 'queued': 1.0})
         self.assertEqual(data['netrom']['nodes'], 17)

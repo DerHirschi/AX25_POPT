@@ -809,6 +809,11 @@ Neu:
 - Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
   MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
   ersten ganzen Tag nach dem Update.
+- Monatsbericht: Neue Zeile „Stationen gehört“ (Funkports, nur die Zahl) im Abschnitt Connects und Schlüssel
+  heard= im Maschinenblock. Kann die Statistik den Monat nicht abdecken, steht dort „keine Daten“ (nie 0), und
+  der Schlüssel fehlt.
+- Monatsbericht: Neue Spalte „TX %“ bei den Funkports (eigener Sendeanteil am Kanal im Monat) und Schlüssel
+  tx.<Port> im Maschinenblock. Ohne vollständige TX-Daten für den Monat steht „-“ (nie 0), und der Schlüssel fehlt.
 - Sicherheit: Automatische Sperren erreichen jetzt die Benachrichtigungen (vorher kam keine an). Fällt die
   DNS-Auflösung eines DynDNS-Partners kurz aus, bleibt seine letzte bekannte Adresse auf der Schutzliste.
 - Sicherheit: Neuer Kern für den Schalter „Remote zu“ (Hauptfenster, Reiter Global, Gruppe Betrieb; sperrt die
