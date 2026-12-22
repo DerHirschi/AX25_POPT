@@ -121,5 +121,25 @@ class TestPortErrors(unittest.TestCase):
         self.assertEqual(win.errors, [])
 
 
+
+class TestT2Field(unittest.TestCase):
+    def side(self, value, t2=1700):
+        var = _Var(value)
+        cfg = {'parm_T2': t2}
+        conn = SimpleNamespace(get_port_cfg=cfg, set_T2var=lambda v: cfg.update(parm_T2=min(max(v, 10), 5000)))
+        bells = []
+        root = SimpleNamespace(get_conn=lambda: conn, main_win=SimpleNamespace(bell=lambda: bells.append(1)))
+        return SimpleNamespace(_root_class=root, _t2_var=var), var, bells
+
+    def test_invalid_value_shows_the_one_in_use(self):
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        side, var, bells = self.side('abc')
+        SideTabbedFrame._set_t2(side, None)
+        self.assertEqual((var.get(), bells), ('1700', [1]))
+        side, var, bells = self.side('99999')                       # clamped by the connection: shown as used
+        SideTabbedFrame._set_t2(side, None)
+        self.assertEqual((var.get(), bells), ('5000', []))
+
+
 if __name__ == '__main__':
     unittest.main()

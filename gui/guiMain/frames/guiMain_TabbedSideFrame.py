@@ -850,7 +850,12 @@ class SideTabbedFrame:
             try:
                 conn.set_T2var(int(self._t2_var.get()))
             except ValueError:
-                pass
+                # no whole number: not silently ignored - the field shows the value in use again (Cleanup hunt r42)
+                self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', 500)))
+                self._root_class.main_win.bell()
+                return
+            # set_T2var keeps it within 10..5000 ms: the field shows what is used
+            self._t2_var.set(str(conn.get_port_cfg.get('parm_T2', self._t2_var.get())))
 
     def tasker(self):
         boxmail_tick(self._root_class)          # box mail: a finished 'R n' is kept also with the tab hidden
