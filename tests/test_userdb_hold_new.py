@@ -90,6 +90,23 @@ class HoldNewTest(TmpDataDirMixin, unittest.TestCase):
         self.assertNotIn('MD2GST', self.db.db)
         self.assertIsNone(self.db.get_entry(beacon_call(self), add_new=True))  # beacons: None as before
 
+    def test_no_trace_in_export_or_after_release(self):
+        """ KOORDINATION: no entry in DB/file/export, same fields as a new entry, release_new leaves nothing. """
+        self.assertTrue(self.db.hold_new('MD2GST'))
+        vol = self.db.get_entry('MD2GST')
+        real = self.db._build_client('MD2GST')                                 # what a new entry would be
+        self.assertEqual(set(vars(vol)) - {'volatile'}, set(vars(real)))
+        rows, _more, _rev = self.db.export_changes(0, 10000)                   # sync export (A3 S1)
+        self.assertNotIn('MD2GST', [r[0] for r in rows])
+        self.assertIsNone(self.db.public_info('MD2GST'))                       # USER / UDB <call>
+        self.db.release_new('MD2GST')
+        self.assertIsNone(self.db.get_entry('MD2GST', add_new=False))
+        self.assertNotIn('MD2GST', self.db.db)
+        self.db.save_data()
+        import cfg.constant as const
+        with open(const.CFG_user_db_json, encoding='utf-8') as f:
+            self.assertNotIn('MD2GST', f.read())
+
     def test_no_entry_is_none_not_false(self):
         """ ax25Connection._set_user_db_ent checks 'is None': a beacon call must not give False. """
         beacon = next(c for c in self.udb.MH_BEACON_FILTER if c not in self.db.db)    # 'ALL' exists at start
