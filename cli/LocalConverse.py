@@ -1127,6 +1127,42 @@ class LocalConverse:
         """ A sysop command of the window (topic, mode, invite, wall, ban, unban, say) as `who` """
         return self._engine.console(who, line)
 
+    def set_guard_rules(self, rates: dict = None, filters: list = None, who: str = '') -> tuple:
+        """ Converse window 'Protection' (Testwache A24): rate limits (rate_host, rate_user, rate_channel,
+        rate_window) and/or the text filters; bans stay as they are (/ban, ban_set). An invalid filter
+        refuses the whole change ('invalid filter <n>'); stored, active at once, audited """
+        from cfg.converse_cfg import normalize_guard, GUARD_RANGES, GUARD_FILTERS_MAX
+        cur = self._engine.guard_state()['cfg']
+        new = dict(cur)
+        changed = []
+        for key, value in (rates or {}).items():
+            if key not in GUARD_RANGES:
+                return False, f'unknown {key}'
+            low, high = GUARD_RANGES[key]
+            if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
+                return False, f'{key} {low}..{high}'
+            if new.get(key) != value:
+                new[key] = value
+                changed.append(f'{key}={value}')
+        if filters is not None:
+            filters = list(filters)
+            if len(filters) > GUARD_FILTERS_MAX:
+                return False, f'max {GUARD_FILTERS_MAX} filters'
+            for i, rule in enumerate(filters, 1):
+                if len(normalize_guard({'filters': [rule]})['filters']) != 1:
+                    return False, f'invalid filter {i}'
+            new['filters'] = normalize_guard({'filters': filters})['filters']
+            if new['filters'] != cur.get('filters'):
+                changed.append(f"filters={len(new['filters'])}")
+        if not changed:
+            return True, 'unchanged'
+        new = normalize_guard(new)
+        ok, text = self._store_guard(new)
+        if ok:
+            # the filter patterns are no user texts, but the audit keeps only what changed and the count
+            self._role_audit('conv_guard', who, change=' '.join(changed)[:200])
+        return ok, text or 'stored'
+
     def guard_state(self) -> dict:
         """ Protection: settings, bans in force, counters and the drop record (no texts) """
         return self._engine.guard_state()

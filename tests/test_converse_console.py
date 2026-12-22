@@ -193,6 +193,31 @@ class TestFacade(unittest.TestCase):
         self.assertEqual(self.lc.engine.admins, set())
         self.assertEqual(self.sec.audit.call_args_list[-1].args[1], 'admin_del')
 
+    def test_guard_rules_setter(self):
+        """ Testwache A24: rate limits and filters had no way in but a JSON import """
+        self.lc.ban_set('call', 'md9xyz', who='MD1SYS')
+        ok, _ = self.lc.set_guard_rules(rates={'rate_user': 25, 'rate_window': 20},
+                                        filters=[{'kind': 'word', 'value': 'spamwort'}], who='MD1SYS')
+        self.assertTrue(ok)
+        guard = self.store['cfg']['guard']
+        self.assertEqual((guard['rate_user'], guard['rate_window']), (25, 20))
+        self.assertEqual([f['value'] for f in guard['filters']], ['spamwort'])
+        self.assertEqual([b['value'] for b in guard['bans']], ['md9xyz'])        # bans kept
+        state = self.lc.guard_state()['cfg']
+        self.assertEqual((state['rate_user'], len(state['filters'])), (25, 1))  # active at once
+        self.assertEqual(self.sec.audit.call_args_list[-1].args[1], 'conv_guard')
+        # refused as a whole, nothing stored
+        for kw, why in (({'rates': {'rate_user': 5000}}, 'rate_user 0..2000'),
+                        ({'rates': {'rate_user': True}}, 'rate_user 0..2000'),
+                        ({'rates': {'nope': 1}}, 'unknown nope'),
+                        ({'filters': [{'kind': 'word', 'value': 'ok'}, {'kind': 'regex', 'value': '(a+)+'}]},
+                         'invalid filter 2')):
+            self.assertEqual(self.lc.set_guard_rules(who='MD1SYS', **kw), (False, why))
+        self.assertEqual(self.store['cfg']['guard']['rate_user'], 25)
+        self.assertEqual(self.lc.set_guard_rules(rates={'rate_user': 25}), (True, 'unchanged'))
+        self.assertTrue(self.lc.set_guard_rules(filters=[])[0])
+        self.assertEqual(self.store['cfg']['guard']['filters'], [])
+
     def test_kick_and_ping_unknown(self):
         self.assertEqual(self.lc.kick_user('md9zzz', who='MD1SYS'), (False, 'no such local user'))
         self.assertEqual(self.lc.ping_link('nope'), (False, 'no such partner'))
