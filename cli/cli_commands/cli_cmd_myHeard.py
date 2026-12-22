@@ -63,6 +63,12 @@ class CliCmdMyHeard(CliModulBase):
         super().__init__(cli_main=cli_main)
         self._mh = self._popt_handler.get_MH
 
+    def _port_ids(self) -> set:
+        try:
+            return {int(pid) for pid in self._popt_handler.get_all_port_ids()}
+        except (TypeError, ValueError, AttributeError):
+            return set()
+
     # ==============================
     # MH
     def _mh_filters(self):
@@ -81,7 +87,7 @@ class CliCmdMyHeard(CliModulBase):
         if filters[1]:
             return self.cmd_mhl(filters[0])
         pattern = filters[0]
-        last_port_id = len(self._popt_handler.get_all_port_ids())
+        port_ids = self._port_ids()
         all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
@@ -90,7 +96,7 @@ class CliCmdMyHeard(CliModulBase):
         ])
 
         parm = self._parameter[0]
-        if parm < last_port_id:
+        if parm in port_ids:      # a port id, not the number of ports (ports 0, 1, 5: MH 5 = port 5)
             port = self._parameter[0]
             if self._parameter[1] == -1:
                 parm = 20
@@ -138,7 +144,7 @@ class CliCmdMyHeard(CliModulBase):
             if filters is None:
                 return '\r # LMH [port] [n] [call*]\r'
             pattern = filters[0]
-        last_port_id = len(self._popt_handler.get_all_port_ids())
+        port_ids = self._port_ids()
         all_ports = not self._parameter     # no parameters: all ports (user decision 2026-12-19)
 
         self._decode_param(defaults=[
@@ -147,7 +153,7 @@ class CliCmdMyHeard(CliModulBase):
         ])
 
         parm = self._parameter[0]
-        if parm < last_port_id:
+        if parm in port_ids:      # a port id, not the number of ports (ports 0, 1, 5: MH 5 = port 5)
             port = self._parameter[0]
             if self._parameter[1] == -1:
                 parm = 10

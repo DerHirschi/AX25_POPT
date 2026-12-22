@@ -41,6 +41,8 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI MH und LMH: Eine Zahl ist ein Port, wenn es einen Port mit dieser Nummer gibt (vorher: wenn sie kleiner
+  als die Anzahl der Ports war; bei Ports 0, 1, 5 zeigte MH 5 nicht Port 5).
 - CLI-Kurzformen wie TNN: PO = PORT, CO = CONNECT, DE = DEST, RO = ROUTES (vorher „mehrdeutig“). Von mehreren
   Treffern gewinnt der Befehl, dessen Vorzugskürzel die Eingabe beginnt.
 - CLI C (Connect): Das Wort VIA (auch V, VI) wird nicht mehr als Digi „VIA“ in den Weg gesetzt. Ein ungültiges
