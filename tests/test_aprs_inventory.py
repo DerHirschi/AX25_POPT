@@ -277,9 +277,9 @@ class TestStationAlarmWiring(unittest.TestCase):
     """ APRSmain._station_alarm -> MH.station_alarm_heard (STATISTIK>APRS-15) """
     def _station(self, mh):
         from ax25aprs.aprs_station import APRSmain
-        class Core:             # like core/popt_core.py: get_MH is a property (STATISTIK>APRS-16)
-            @property
-            def get_MH(self):
+        class Core:             # like core/popt_core.py: get_mh() is the method for new code (R41)
+            @staticmethod
+            def get_mh():
                 return mh
         st = APRSmain.__new__(APRSmain)
         st._port_handler = Core()
@@ -302,7 +302,7 @@ class TestStationAlarmWiring(unittest.TestCase):
 
 
 def _core_with(mh):
-    """ the real core class: get_MH is its property, nothing else of the core is built """
+    """ the real core class with its get_mh(), nothing else of the core is built """
     from core.popt_core import PoPTCore
     core = PoPTCore.__new__(PoPTCore)
     core._mh = mh
@@ -327,7 +327,7 @@ class TestAlarmEndToEnd(unittest.TestCase):
         import inspect
         from core.popt_core import PoPTCore
         from ax25.ax25_util.ax25MHList import MHList
-        self.assertIsInstance(inspect.getattr_static(PoPTCore, 'get_MH'), property)
+        self.assertTrue(inspect.isfunction(inspect.getattr_static(PoPTCore, 'get_mh')))     # a method, R41
         mh = MHList.__new__(MHList)                         # real MH object, not built further
         seen = []
         mh.station_alarm_heard = lambda *a, **kw: seen.append((a, kw)) or True     # probe on this instance only
