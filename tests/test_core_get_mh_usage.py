@@ -27,6 +27,12 @@ STR_OK = {
     'prp/prp_admin/cfg_apply.py',               # _service(): attr() if callable(attr) else attr
     'gui/plots/statistic/window.py',            # getattr(PoPTCore, 'get_MH') -> the MH
     'core/notify/__init__.py',                  # create_notify takes property or method (7b9c49f5)
+    # the owners' fixes look up get_mh() first, else 'get_MH' as property or method:
+    'core/routing/link_manager.py',             # DEV-NetRom 216f516f, _mh_list()
+    'gui/dama/window.py',                       # DEV-GUI 83fe764c, mh_list()
+    'bbs/bbs_main.py',                          # DEV-BBS 12f0e3c2
+    'cli/cli_commands/cli_cmd_dama.py',         # DEV-CLI 7c534a8b
+    'web/sys_facade.py',                        # DEV-Web 91aed65c
 }
 KNOWN_WRONG = {                                 # file: (calls, strings), owner - remove once the fix is in
     'cli/cli_commands/cli_cmd_dama.py':  ((1, 0), 'DEV-CLI 7c534a8b'),     # self._popt_handler.get_MH()
@@ -90,7 +96,7 @@ class TestGetMhUsage(unittest.TestCase):
         bad = []
         for rel, (calls, strs) in sorted(self.uses.items()):
             if rel in KNOWN_WRONG:
-                continue
+                continue                        # test_known_wrong_not_more
             if calls and rel not in CALL_OK:
                 bad.append(f'{rel}: {calls}x .get_MH() - PoPTCore.get_MH is a property, use get_mh()')
             if strs and rel not in STR_OK:
@@ -102,7 +108,7 @@ class TestGetMhUsage(unittest.TestCase):
         more = []
         for rel, (want, owner) in sorted(KNOWN_WRONG.items()):
             have = tuple(self.uses.get(rel, (0, 0)))
-            if have[0] > want[0] or have[1] > want[1]:
+            if have[0] > want[0] or (have[1] > want[1] and rel not in STR_OK):
                 more.append(f'{rel} ({owner}): now {have}, listed {want} - new wrong use of get_MH')
         self.assertEqual(more, [])
 
