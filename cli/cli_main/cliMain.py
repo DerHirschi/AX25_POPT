@@ -107,6 +107,14 @@ def clean_notice(text) -> str:
     return ' '.join(text.split())[:NOTICE_MAX_LEN]
 
 
+# R41 3a: connection_manager.new_outgoing_connection answers (False, 'Error: Duplicate digi <call>') for a path with
+# a digi twice (DEV-Core 301281e1, CORE>CLI-4); the constant from there once it is in the base
+try:
+    from core.connection_manager import ERR_DUP_DIGI
+except ImportError:
+    ERR_DUP_DIGI = 'Error: Duplicate digi'
+
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -1123,6 +1131,11 @@ class DefaultCLI(object):
             via_params = self._parameter[1:-1] if port_tr else self._parameter[1:]
             vias = [call.upper() for call in via_params if validate_ax25Call(call.upper())]
 
+        # R41 3a: a path with a digi twice is refused by the port (DEV-AX25); say so instead of 'Busy'
+        dup = self._duplicate_digi(vias)
+        if dup:
+            return f"\r *** {self._getTabStr_CLI('cli_dup_digi').format(dup)}\r"
+
         self.cli_conn_cleanup()
 
         conn = self._port_handler.connection_manager.new_outgoing_connection(
@@ -1137,7 +1150,25 @@ class DefaultCLI(object):
         if conn[0]:
             self.change_cli_state(4)
             return conn[1]
+        reason = str(conn[1] or '')
+        if reason.startswith(ERR_DUP_DIGI):     # the check of the connection manager (DEV-Core), same refusal
+            call = reason[len(ERR_DUP_DIGI):].strip()
+            if validate_ax25Call(call.upper()):
+                return f"\r *** {self._getTabStr_CLI('cli_dup_digi').format(call.upper())}\r"
+            return f"\r *** {self._getTabStr_CLI('cli_dup_digi_any')}\r"
         return f'\r*** Link Busy: {conn[1]}\r'
+
+    def _duplicate_digi(self, vias) -> str:
+        """ R41 3a: the first digi twice in the path the port would send (our own station in front for a
+            connect on from this connection, AX25Port.outgoing_path), '' if none. Without the check of
+            DEV-AX25 (ax25/ax25_l2/ax25_path.py, older base) or on an error: '' (the port refuses itself). """
+        try:
+            from ax25.ax25_l2.ax25_path import duplicate_digi
+            from ax25.ax25_ports.ax25Port import AX25Port
+            return str(duplicate_digi(AX25Port.outgoing_path(self._connection, list(vias))) or '')
+        except Exception as ex:     # noqa: BLE001 - only the message is lost, the port still refuses
+            logger.debug(self._logTag + f"C: digi path check not possible ({type(ex).__name__})")
+            return ''
 
     # ---- local stations and command aliases (user decision N18, KOORDINATION>CLI-22)
     def _local_engine(self):

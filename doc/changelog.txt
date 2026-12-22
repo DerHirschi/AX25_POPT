@@ -23,6 +23,9 @@ Neu:
   zusammen, meldet fehlende Teile und Zeilen und repariert Zeilen mit einem falschen Zeichen. Er schreibt
   nichts, begrenzt Größe und Teilzahl und gibt Dateinamen nur ohne Pfad heraus. Die Anbindung an die BBS
   folgt.
+- CLI-Befehl C: Steht derselbe Digi zweimal im Weg (auch der eigene Knoten, über den man gerade weiter
+  connectet), sagt die CLI das jetzt in der Sprache des Nutzers („Pfad abgelehnt: Digi … steht doppelt im
+  Weg.“), statt „Link Busy“ zu melden. Der Connect wird dann gar nicht erst versucht.
 - TNC2-Emulator: neuer Start-Modus „TAPR (cmd:)“ für Programme, die einen TAPR-TNC-2 erwarten. Befehlsmodus mit
   „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
   MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
