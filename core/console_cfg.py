@@ -6,6 +6,13 @@ Main use: set up the station and its ports on a PC with GUI, export there
 
     python3 PoPT.py --import-cfg popt_export.json --dry-run     # show what would change
     python3 PoPT.py --import-cfg popt_export.json               # import (backup first)
+    python3 PoPT.py --import-cfg popt_export.json --local       # also the local fields, asks first (V1)
+
+--local (V1, headless gap report): the sysop at the console of this computer is the same as at the GUI, so the
+import may also set the fields a foreign file never sets (programs, listeners, protection, paths). Only at a
+terminal, every such field is shown (old -> new, secrets masked) with plain warnings, then one question; the
+remote commands (PRP RUN_COMMAND) get a question of their own. No --yes. web allow_plain never. Audit line
+through DEV-Security's audit_offline (PoPT is not running).
 
 Uses the Tk-free core cfg/cfg_transfer.py (DEV-Config). Both commands run instead of
 the start of PoPT and end the program: stop PoPT before an import, a running PoPT
@@ -21,6 +28,36 @@ from core.console_files import check_writable, FileWatch, write_private
 
 EXIT_OK    = 0
 EXIT_ERROR = 2
+YES = ('yes', 'ja')     # the answer that takes the local fields; anything else stops
+
+
+def _is_tty(stream) -> bool:
+    return hasattr(stream, 'isatty') and bool(stream.isatty())
+
+
+def _audit_fnc():
+    """ DEV-Security's core.security.audit_file.audit_offline; None where it is missing """
+    try:
+        from core.security.audit_file import audit_offline
+    except ImportError:
+        return None
+    return audit_offline
+
+
+def _audit_local(user: str, sections: list, local: int, remote_cmds: bool, backup: bool, pipes='') -> bool:
+    """ one audit line for a console import with local fields; never raises, never a value (pipes: only
+    'key:backend', never paths or addresses) """
+    fnc = _audit_fnc()
+    try:
+        ok = bool(fnc('console', 'cfg_import_local', call=user, by='console', sections=','.join(sections)[:120],
+                      local=local, remote_cmds=bool(remote_cmds), backup=bool(backup), pipes=pipes)) if fnc \
+            else False
+    except Exception as ex:     # noqa: the audit never undoes the import
+        ok = False
+        logger.warning(f"Console-Cfg: audit line not written ({type(ex).__name__})")
+    if not ok:
+        logger.error("Console-Cfg: import with local fields not in the audit archive")
+    return ok
 
 
 def _console_user() -> str:
@@ -89,7 +126,31 @@ def _target_files(doc, names) -> list:
     return files
 
 
-def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=print) -> int:
+def _show_local(preview, key, out) -> int:
+    count = 0
+    for name, info in preview.items():
+        for path, before, after in info.get(key) or ():
+            out(f"    {path}: {before} -> {after}")
+            count += 1
+    return count
+
+
+def _ask(ask, question) -> bool:
+    try:
+        return str(ask(question)).strip().lower() in YES
+    except (EOFError, KeyboardInterrupt):
+        return False
+
+
+def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=print, local=False, ask=input,
+               stdin=None) -> int:
+    if local and not dry_run:
+        import sys
+        if not _is_tty(sys.stdin if stdin is None else stdin):
+            out("Import failed: --local only at a terminal (it asks before every local field)")
+            logger.error("Console-Cfg: --local import refused, no terminal")
+            return EXIT_ERROR
+    remote_cmds = False
     try:
         names = parse_sections(sections)
         doc = load_export(filename)
@@ -100,19 +161,47 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
         use = names if names is not None else list(doc['sections'].keys())
         mode = MODE_REPLACE if replace else MODE_MERGE
         modes = {name: mode for name in use}
-        preview = preview_import(cfg, doc, modes=modes)
+        preview = preview_import(cfg, doc, modes=modes, sections=use, local=local)
         preview = type(preview)((n, preview[n]) for n in use if n in preview)
         _print_preview(preview, out)
         if doc.get('ignored'):
             out(f"Ignored (unknown sections): {', '.join(doc['ignored'])}")
+        n_local = n_cmds = 0
+        pipes_asked, pipes_refused = [], set()
+        if local:
+            out("Local fields from the file (a normal import keeps the local value):")
+            n_local = _show_local(preview, 'local_changes', out)
+            if not n_local:
+                out("    none")
+            for name, info in preview.items():
+                for line in info.get('warnings') or ():
+                    out(f"WARNING: {line}")
+            if any(info.get('remote_cmd_changes') for info in preview.values()):
+                out("Remote commands from the file (PRP RUN_COMMAND, asked separately):")
+                n_cmds = _show_local(preview, 'remote_cmd_changes', out)
+            pipes_asked = [q for info in preview.values() for q in info.get('pipe_questions') or ()]
+            for _key, text in pipes_asked:
+                out(f"ASKED SEPARATELY: {text}")
         if dry_run:
             out("Dry run: nothing written.")
             return EXIT_OK
+        if n_local and not _ask(ask, f"Take these {n_local} local field(s)? Type 'yes': "):
+            out("Stopped: nothing written.")
+            return EXIT_ERROR
+        if n_cmds:
+            remote_cmds = _ask(ask, "Take the remote commands too? Type 'yes': ")
+            if not remote_cmds:
+                out("Remote commands: the local values stay.")
+        for key, text in pipes_asked:
+            if not _ask(ask, f"{text}. Take it? Type 'yes': "):
+                pipes_refused.add(key)
+                out(f"Pipe {key}: the local values stay.")
         error = check_writable()
         if error:
             raise TransferError(error)
         watch = FileWatch(_target_files(doc, use))
-        result = apply_import(cfg, doc, modes=modes, sections=use, who='CONSOLE ' + _console_user())
+        result = apply_import(cfg, doc, modes=modes, sections=use, who='CONSOLE ' + _console_user(), local=local,
+                              remote_cmds=remote_cmds, pipes_refused=pipes_refused)
         not_written = watch.not_written() if result.get('sections') else []
         if not_written:
             raise TransferError('not written (see log): {}'.format(', '.join(not_written)))
@@ -120,6 +209,13 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
         out(f"Import failed: {ex}")
         logger.error(f"Console-Cfg: import failed: {ex}")
         return EXIT_ERROR
+    if local and result.get('sections'):
+        pipes = cfg.get_CFG_by_key('pipe_cfgs') if 'pipes' in result['sections'] else {}
+        taken = ','.join('{}:{}'.format(key, (pipes.get(key) or {}).get('pipe_parm_backend'))
+                         for key, _text in pipes_asked if key not in pipes_refused)
+        if not _audit_local(_console_user(), result['sections'], n_local, remote_cmds, result.get('backup'),
+                            pipes=taken):
+            out("Note: the import is not in the audit archive (see log).")
     if result.get('backup'):
         out(f"Backup of the old configuration: {result['backup']}")
     out(f"Imported: {', '.join(result.get('sections', []))}")

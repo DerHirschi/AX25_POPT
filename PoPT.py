@@ -49,6 +49,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--dry-run', action='store_true',
                        help="--import-cfg, --add-station: only show what would change (the other tools have no "
                             "trial run and refuse it)")
+    tools.add_argument('--local', action='store_true',
+                       help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
     tools.add_argument('--set-password', metavar='CALL', help="set the login password of CALL (asks, no echo)")
     tools.add_argument('--for', dest='pw_for', choices=('prp', 'telnet', 'web'), default=None,
@@ -100,6 +102,8 @@ def parse_args(argv=None, nogui_default=None):
                              "port/BBS/NET-ROM figures need the running PoPT: preview in the settings)")
     notify.add_argument('--month', metavar='YYYY-MM', help="--status-report: this month instead")
     args = parser.parse_args(argv)
+    if args.local and not args.import_cfg:
+        parser.error('--local needs --import-cfg')
     if args.month and not args.status_report:
         parser.error('--month needs --status-report')
     error = tool_option_error(args)
@@ -199,7 +203,7 @@ def run_console_tools(args):
         from core.console_cfg import export_cfg, import_cfg
         if args.import_cfg:
             return import_cfg(POPT_CFG, args.import_cfg, sections=args.sections, replace=args.replace,
-                              dry_run=args.dry_run)
+                              dry_run=args.dry_run, local=args.local)
         return export_cfg(POPT_CFG, args.export_cfg, sections=args.sections, with_secrets=args.with_secrets)
     if args.set_password:
         from core.console_access import run_clear_web, run_set_password
