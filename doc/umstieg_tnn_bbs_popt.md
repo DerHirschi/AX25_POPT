@@ -66,7 +66,8 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
 1. PoPT in der gewünschten Version auf der VM installieren (eigener Benutzer, kein root).
 2. Ohne Bildschirm läuft PoPT mit `--nogui`. Die Ersteinrichtung geht auch ohne GUI:
    ```
-   python3 PoPT.py --nogui --setup --call MD1NOD --cli NODE --name ... --locator ... --qth ... --lang de
+   python3 PoPT.py --setup --call MD1NOD --cli NODE --name ... --locator ... --qth ... --lang de \
+                   --add-port AXIP,0.0.0.0,10094                     # wird Port 0
    python3 PoPT.py --set-password MD1NOD --for prp --password-stdin    # gilt auch für den SYS-Login
    ```
 3. Grundaufbau der neuen Instanz: **eine** Instanz mit mehreren eigenen Stationen:
@@ -77,12 +78,13 @@ Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem n
    Ohne GUI kommen die weiteren Stationen und Ports so dazu (PoPT gestoppt; jeder Aufruf erledigt ein
    Werkzeug, die Änderungen gelten mit dem nächsten Start):
    ```
-   python3 PoPT.py --add-port AXIP,0.0.0.0,10094                        # wird Port 0
    python3 PoPT.py --add-station MD1BBS --cli BOX --port 0 --dry-run   # erst ansehen
    python3 PoPT.py --add-station MD1BBS --cli BOX --port 0
    python3 PoPT.py --bbs-partner MD2BBS,0,203.0.113.30,10094           # Forward-Partner über AXIP
    ```
-   Die Ports zählen ab 0: Der erste mit `--add-port` angelegte Port ist Port 0, der nächste Port 1.
+   Die Ports zählen ab 0: Der Port aus Schritt 2 ist Port 0, ein weiterer `--add-port` wird Port 1.
+   `--setup` mit einem Werkzeug wie `--add-port` richtet nur ein und endet; mit `--nogui` statt eines Werkzeugs
+   startet PoPT danach im Vordergrund.
    `--add-port` meldet die Nummer („Port 0 added …“).
    Die Converse-Station (CLI-Typ CONV) legt `--add-station` nicht an (nur NODE, BOX, SYSOP): am PC
    einrichten und per Export/Import übertragen, siehe Punkt 4.
