@@ -233,9 +233,15 @@ class PRPremote:
 
     def end_streams(self):
         """ Disconnect requested (conn_disco): end the subscriptions served on this link (remote monitor,
-        log stream) and drop the stream queue, so the DISC does not wait for stream data that keeps coming.
+        log stream), drop the admin answers not yet queued and the stream queue, so the DISC does not wait for stream data that keeps coming.
         User text (prio queue, CLI-ESC) is still sent. Final like close(). Never raises. """
         dropped = 0
+        try:
+            # admin answers in parts (v2) too: the server would queue the next part every task and the DISC
+            # waited for the whole rest (R42 hunt, L4 radio model: 7 parts, about 300 s at 1200 Bd)
+            self._prp_admin.abort_responses()
+        except Exception as ex:
+            logger.warning(f"PRP [{self._uid}]: dropping the admin answers failed: {ex!r}", exc_info=True)
         try:
             dropped = self._tx_buffer.drop_stream()
         except Exception as ex:
