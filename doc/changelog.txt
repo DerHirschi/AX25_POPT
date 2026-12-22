@@ -1729,11 +1729,15 @@ Fixes:
 - YAPP über einen Digi: Der Empfänger brach nach dem Zeitlimit (Tc, ab Werk 120 s) ab, obwohl der Link noch
   arbeitete und nur Wiederholungen nicht durchkamen; eine Teildatei blieb liegen. Solange die Gegenstation auf dem
   Link noch Rahmen schickt oder eigene Rahmen unbestätigt sind, läuft Tc jetzt nicht, höchstens dreimal Tc lang
-  ohne YAPP-Daten. Der Abbruchgrund steht im Ergebnis der Übertragung.
+  ohne YAPP-Daten; eigene Wiederholungen verlängern das nicht. Bestätigt die Gegenstation eigene Rahmen, zählt
+  das als Fortschritt. Nach eigenem Abbruch endet die Übertragung spätestens nach 30 s, auch wenn die
+  Gegenstation weiter sendet. Der Abbruchgrund steht im Ergebnis der Übertragung.
 - DIDADIT über einen Digi: Derselbe Abbruch wie bei YAPP traf auch DIDADIT. Mitten in einem Block brach der
   Empfänger nach dem Zeitlimit ab, die Datei blieb halb liegen (im Langlauf 4 von 36 Läufen bei 4096 von 6000
   Bytes). Auch hier läuft das Zeitlimit jetzt nicht, solange die Gegenstation auf dem Link noch Rahmen schickt
-  oder eigene Rahmen unbestätigt sind. Das gilt höchstens dreimal so lange wie das Zeitlimit ohne DIDADIT-Daten.
+  oder eigene Rahmen unbestätigt sind. Das gilt höchstens dreimal so lange wie das Zeitlimit ohne DIDADIT-Daten,
+  eigene Wiederholungen verlängern es nicht. Ohne Fortschritt (neue Dateibytes oder ein neuer Schritt) endet
+  die Übertragung nach zehnmal dem Zeitlimit, auch wenn die Gegenstation denselben Block immer wieder schickt.
 - Pipe-Werkzeug: Der Kern kennt das alte Pipe-Werkzeug (AX25Pipe, port.pipes) nicht mehr; alle Pipes laufen über
   den PipeManager mit seinen Grenzen. Gespeicherte Pipes alter Versionen startet der PipeManager wie bisher.
   Die alten Methodennamen pipeTool_task, pipeTool_init_by_port, close_pipes_by_port, close_all_pipes und
