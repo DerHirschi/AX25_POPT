@@ -75,7 +75,7 @@ SECTIONS = OrderedDict([
     ('gui',      ('gui_main_parm',)),
     ('general',  ('mh_cfg', 'log_cfg', 'unit_cfg', 'rx_echo_cfg', 'cli_alias', 'converse', 'ft_cfg',
                   'shutdown_cfg', 'guestbook', 'net_inventory', 'dx_mode_cfg', 'planner_cfg',
-                  'printer_cfg', 'stat_audit_export')),
+                  'printer_cfg', 'stat_audit_export', 'route_audit_cfg')),
     ('database', ('db_cfg', 'db_maint_cfg')),     # password only with secrets (SECRET_KEY)
 ])
 # Runtime data: one table for import, PRP and web in cfg/schema (CONFIG>PRP-12). RUNTIME_KEYS: the old name.
@@ -544,7 +544,12 @@ IMPORT_LOCAL_PATHS = {
     'bbs_main': (('web_bl_dist',),
                  # quick switch 'FWD active' (BBS>CONFIG-9, R41): the state of this BBS, a file neither pauses nor
                  # resumes its forward
-                 ('fwd_paused',)),
+                 ('fwd_paused',),
+                 # bulletin groups (58d, BBS>CONFIG-10): the confirmed group names and each partner's group are a
+                 # decision of this sysop; a foreign file neither confirms a group nor puts a partner into one
+                 ('fwd_bl_groups_ok',), ('fwd_bbs_cfg', '*', 'fwd_bl_group'),
+                 # FWDNEG (58e, BBS>CONFIG-11): the calls this sysop blocked for the negotiation
+                 ('fwdneg_block',)),
     # converse protection (bans, filters, regex patterns): this host's own; a foreign file must neither bring
     # nor lift them (SECURITY>CONVERSE-8 SOLL-2)
     'converse': (('guard',),),
@@ -693,7 +698,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     # guest_sp_sysop: a guest without login may write to the sysop - a decision of the sysop (BBS>CONFIG-4)
     # fwd_balance_pn: which partners take the private mail of this BBS is a decision of this sysop (58d, BBS>CONFIG-6)
     'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',),
-                 ('guest_sp_sysop',), ('fwd_bbs_cfg', '*', 'fwd_balance_pn')),
+                 ('guest_sp_sysop',), ('fwd_bbs_cfg', '*', 'fwd_balance_pn'),
+                 # FWDNEG (58e): accepting the negotiation is a decision of this sysop (BBS>CONFIG-11)
+                 ('fwdneg_accept',)),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)

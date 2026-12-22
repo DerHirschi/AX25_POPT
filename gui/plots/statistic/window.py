@@ -18,6 +18,8 @@ from cfg.logger_config import logger
 from core.statistics import audit, csv_export
 from gui.gui_classes.guiCL_bind import bind_class_owned
 from gui.guiToplevelBase import PoPTToplevel
+from gui.gui_classes.guiCL_row_menu import call_from_shown, open_station_monitor
+from gui.guiMain.mon_filter_model import only_call_config
 from gui.plots.statistic.model import (AUDIT, COMPARE_MODES, ENTITY_PANEL, FIXED_AREAS, OVERVIEW, PERIOD_NAMES,
                                        RESOLUTIONS, StatViewModel)
 from gui.plots.statistic.panels import AuditPanel, ChartPanel, EventsPanel, KpiTiles, TablePanel
@@ -425,7 +427,7 @@ class StatWindow(PoPTToplevel):
                 if col:
                     widen()
                     row, col = row + 1, 0
-                widget = TablePanel(grid, tables[refs[0]], tr)
+                widget = TablePanel(grid, tables[refs[0]], tr, call_actions=self._call_actions())
                 widget.grid(row=row, column=0, columnspan=2, sticky='nsew', padx=3, pady=3)
                 weights[row] = 1
                 row += 1
@@ -606,6 +608,22 @@ class StatWindow(PoPTToplevel):
         idx = self._kind_box.current()
         if 0 <= idx < len(self._kind_ids):
             self._call(self.model.set_event_filter, None, ..., None, self._kind_ids[idx])
+
+    def _call_actions(self) -> list:
+        """ PRIO 67 stage 2: row menu on call columns - monitor filter 'only this call' and the station monitor
+        (filter / show only, nothing sends, disconnects or deletes); none without the main window """
+        root = self._root_win
+        out = []
+        if hasattr(root, 'set_mon_filter') and getattr(root, 'mon_filter', None) is not None:
+            out.append(('rm_filter_call', self._filter_only_call))
+        if getattr(root, 'toplevel_manager', None) is not None:
+            out.append(('sm_menu', lambda call: open_station_monitor(root, call)))
+        return out
+
+    def _filter_only_call(self, call: str):
+        call = call_from_shown(str(call or '').strip().rstrip('*')).upper()
+        if call:
+            self._root_win.set_mon_filter(only_call_config(self._root_win.mon_filter.to_config(), call))
 
     def _audit_open(self, pid, ev):
         """ double click / row menu: the window of the area (Security Center, routing, file transfer),

@@ -7,6 +7,10 @@ PoPT security: persistence in data/security/ (outside the SQL database and the p
     actions_YYYY-MM.jsonl     bans, unbans, alerts (who/why) – the ban history
     audit_YYYY-MM.jsonl       audit channel (A5): what a user did in a service (web admin, logins ...)
 
+File modes (B-0481): the files hold IP addresses and the ban history - only the owner may read them. The
+directory is 0700, every file 0600, whatever the umask; secure_dir() corrects older ones at the start
+(no symlinks followed). Windows: nothing changed (its ACLs).
+
 The jsonl files are written by one writer thread (append, flushed every few seconds) and removed
 after `retention_days` (user decision 10: 360 days). Reading (load_range) is blocking file I/O:
 callers run it in a worker, never in the Tk thread or a port thread.
@@ -37,6 +41,56 @@ def month_key(ts: float) -> str:
     return time.strftime('%Y-%m', time.localtime(ts))
 
 
+DIR_MODE = 0o700
+FILE_MODE = 0o600
+_POSIX = os.name != 'nt'
+
+
+def _open_private(path: str, flags: int):
+    """ os.open with FILE_MODE for a new file, no symlink followed (O_NOFOLLOW where there is one) """
+    return os.open(path, flags | getattr(os, 'O_NOFOLLOW', 0), FILE_MODE)
+
+
+def make_private_dir(path: str):
+    """ os.makedirs with DIR_MODE; an existing directory is tightened (B-0481) """
+    os.makedirs(path, mode=DIR_MODE, exist_ok=True)
+    if _POSIX:
+        try:
+            st = os.lstat(path)
+            if not os.path.islink(path) and st.st_mode & 0o077:
+                os.chmod(path, DIR_MODE)
+        except OSError:
+            pass                                    # not ours: the files themselves stay 0600
+
+
+def secure_dir(path: str) -> int:
+    """ B-0481 at the start: the directory to 0700, its regular files (not symlinks) to 0600 when group or
+        others have a right. Returns how many were changed. Never raises. """
+    if not _POSIX or not path:
+        return 0
+    changed = 0
+    try:
+        if not os.path.isdir(path) or os.path.islink(path):
+            return 0
+        if os.lstat(path).st_mode & 0o077:
+            os.chmod(path, DIR_MODE)
+            changed += 1
+        for name in os.listdir(path):
+            full = os.path.join(path, name)
+            try:
+                st = os.lstat(full)
+                if (st.st_mode & 0o170000) == 0o100000 and st.st_mode & 0o077:     # regular file only
+                    os.chmod(full, FILE_MODE)
+                    changed += 1
+            except OSError:
+                continue
+    except OSError as ex:
+        log_throttled(logger, logging.ERROR, ('sec_store', 'modes'), f'Security: file modes of {path}: {ex}')
+    if changed:
+        logger.warning(f'Security: {changed} file(s) in {path} were readable by others, now owner only')
+    return changed
+
+
 # AP-10 S2: files that exist but could not be read at the start (rights, I/O). They are never overwritten
 # until the next start, else the next save would replace the intact bans with an empty list.
 _UNREADABLE = set()
@@ -46,7 +100,10 @@ def write_json_atomic(path: str, obj):
     if os.path.abspath(path) in _UNREADABLE:
         raise OSError(f'{path} could not be read at the start, not overwritten (fix the file rights, restart)')
     tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as file:
+    fd = _open_private(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC)
+    if _POSIX:
+        os.fchmod(fd, FILE_MODE)                    # an old .tmp keeps its mode with O_CREAT: set it
+    with os.fdopen(fd, 'w', encoding='utf-8') as file:
         json.dump(obj, file, ensure_ascii=False, separators=(',', ':'))
         file.flush()
         os.fsync(file.fileno())
@@ -95,7 +152,7 @@ class SecurityStore:
 
     def save_bans(self, data: dict) -> bool:
         try:
-            os.makedirs(self.path, exist_ok=True)
+            make_private_dir(self.path)
             write_json_atomic(self.bans_file, data)
             return True
         except OSError as ex:
@@ -170,9 +227,10 @@ class SecurityStore:
 
     def _flush(self, buffer: dict):
         try:
-            os.makedirs(self.path, exist_ok=True)
+            make_private_dir(self.path)
             for fname, lines in buffer.items():
-                with open(os.path.join(self.path, fname), 'a', encoding='utf-8') as file:
+                fd = _open_private(os.path.join(self.path, fname), os.O_WRONLY | os.O_CREAT | os.O_APPEND)
+                with os.fdopen(fd, 'a', encoding='utf-8') as file:
                     file.write('\n'.join(lines) + '\n')
                 self.written += len(lines)
         except OSError as ex:

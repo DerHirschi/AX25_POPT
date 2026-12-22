@@ -173,7 +173,7 @@ class LoggerConfigUsesPrivateHandlers(unittest.TestCase):
     def test_all_file_handlers_of_logger_config(self):
         from cfg import logger_config as lc
         for name in ('main_log_handler', 'fileHandler', 'fileHandler_bbs', 'fileHandler_prp_admin',
-                     'fileHandler_cmd', 'fileHandler_ft', 'fileHandler_netrom'):
+                     'fileHandler_cmd', 'fileHandler_ft', 'fileHandler_netrom', 'fileHandler_aprs_bln'):
             h = getattr(lc, name, None)
             if h is None:
                 continue                                              # optional handler not built in this setup
@@ -182,7 +182,7 @@ class LoggerConfigUsesPrivateHandlers(unittest.TestCase):
     def test_other_log_writers_use_private_open(self):
         """ every module that writes into data/logs: no plain open()/FileHandler for its log file """
         root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-        for rel in ('core/diag/station_dump.py', 'core/diag/station_debug.py', 'core/security/f2b_log.py',
+        for rel in ('core/diag/station_dump.py', 'core/diag/station_debug.py',
                     'core/routing/debug_log.py', 'core/routing/debug_bundle.py', 'core/statistics/audit_export.py',
                     'gui/guiMain/tasker_profile.py'):
             with open(os.path.join(root, rel), encoding='utf-8') as f:

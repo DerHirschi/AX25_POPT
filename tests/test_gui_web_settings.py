@@ -82,7 +82,8 @@ class TestCollect(unittest.TestCase):
 class TestChoice(unittest.TestCase):
     def test_parse_and_confirm(self):
         field = [f for f in wm.fields('bbs') if f['key'] == 'map_tiles'][0]
-        self.assertEqual([v for v, _n in wm.choice_names(field, DE)], ['off', 'cache', 'fetch', 'folder'])
+        self.assertEqual([v for v, _n in wm.choice_names(field, DE)],
+                         ['off', 'cache', 'fetch', 'folder', 'mbtiles'])
         cfg = getNew_web_cfg()
         form = wm.form_from_cfg(cfg)
         for given, want in (('cache', 'cache'), ('fetch', 'fetch'), ('bogus', 'off'), ('', 'off')):
@@ -93,6 +94,31 @@ class TestChoice(unittest.TestCase):
         self.assertTrue(wm.needs_choice_confirm('map_tiles', 'cache', 'fetch'))
         self.assertFalse(wm.needs_choice_confirm('map_tiles', 'fetch', 'fetch'))
         self.assertFalse(wm.needs_choice_confirm('map_tiles', 'off', 'cache'))
+
+
+class TestMapSourceHint(unittest.TestCase):
+    """ PRIO 66 O2: text under web.bbs.map_tiles, Tk-free; the state comes from core.map.tile_source. """
+    def hint(self, mode, info, lang=DE):
+        return wm.map_source_hint(mode, lang, info_fn=lambda _m: info)
+
+    def test_online_modes_no_hint(self):
+        for mode in ('off', 'cache', 'fetch', 'bogus'):
+            self.assertIsNone(self.hint(mode, {'exists': True, 'usable': True}), mode)
+
+    def test_states(self):
+        self.assertEqual(self.hint('mbtiles', {'exists': True, 'usable': True, 'zoom': (2, 14)}),
+                         ('up', 'Datei data/map_tiles_web.mbtiles gefunden, Zoom 2-14.'))
+        self.assertEqual(self.hint('mbtiles', {'exists': True, 'usable': True, 'zoom': None}, EN),
+                         ('up', 'file data/map_tiles_web.mbtiles found.'))
+        self.assertEqual(self.hint('mbtiles', {'exists': True, 'usable': False})[0], 'down')
+        self.assertEqual(self.hint('folder', {'exists': True, 'usable': False})[0], 'down')
+        self.assertEqual(self.hint('folder', {'exists': False})[0], 'wait')
+        self.assertEqual(self.hint('folder', None)[0], 'wait')
+
+    def test_info_throws_is_a_hint_only(self):
+        def broken(_mode):
+            raise OSError('x')
+        self.assertEqual(wm.map_source_hint('mbtiles', EN, info_fn=broken)[0], 'wait')
 
 
 class TestPlain(unittest.TestCase):
@@ -259,6 +285,29 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             self._pick('nachladen' if self.tab._lang == 0 else 'Fetch')
         self.assertTrue(self.tab.save_config())
         self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'fetch')
+
+    def test_map_source_hint_for_offline_modes(self):
+        """ PRIO 66 O2: under the choice, whether the offline source is there and its zoom levels. """
+        from gui.settings.port_settings.common import state_text
+        label = self.tab._map_label
+        self.assertEqual(label.grid_info(), {})                    # 'off': no hint
+        infos = {'mbtiles': {'exists': True, 'usable': True, 'zoom': (3, 11)}, 'folder': {'exists': False}}
+        with patch('core.map.tile_source.source_info', side_effect=lambda mode: infos[mode]) as info, \
+                patch('gui.settings.guiWebSettings.messagebox.askyesno') as ask:
+            self._pick('MBTiles')
+            self.assertIn('3-11', label.cget('text'))
+            self.assertEqual(label.cget('text'), state_text('up', wm.map_source_hint('mbtiles', self.tab._lang, info_fn=infos.get)[1]))
+            self.assertNotEqual(label.grid_info(), {})
+            self.tab._vars['bbs']['max_conn'].set('20')            # other input: not read again
+            self.assertEqual(info.call_count, 1)
+            self._pick('Ordner' if self.tab._lang == 0 else 'folder')
+            self.assertEqual(label.cget('text'), state_text('wait', wm.map_source_hint('folder', self.tab._lang, info_fn=infos.get)[1]))
+            self._pick('gespeichert' if self.tab._lang == 0 else 'Stored')
+        ask.assert_not_called()                                    # offline sources ask nothing
+        self.assertEqual(label.grid_info(), {})
+        self.assertEqual(label.cget('text'), '')
+        self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'cache')
 
     def test_sys_switch_usable_stage_a(self):
         widget = self.tab._widgets['sys']['enabled']

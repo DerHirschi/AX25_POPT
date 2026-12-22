@@ -43,6 +43,7 @@ from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
+from bbs import bbs_bl_group as bl_group
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
@@ -599,6 +600,19 @@ class BBS:
         return net_data.suggest(rows, list(self._fwd_cfg or {}), str(self._pms_cfg.get('user', '') or ''),
                                 reachable=self._net_reachable, nodes=nodes, statistics=stats, hints=hints, now=now)
 
+    def get_bl_group_warnings(self, now: float = None) -> list:
+        """ PRIO 58d: [(group, member), ...] - members of a confirmed bulletin group that in the last 30 days
+            never got a bulletin from another member (58c network data). Runs DB queries: off the Tk thread. """
+        active = bl_group.groups(self._fwd_cfg, self._pms_cfg)
+        db = self._net_db()
+        if not active or db is None:
+            return []
+        now = time.time() if now is None else now
+        with self._net_lock:
+            self._net.flush(db, now)
+        rows = db.bbs_net_edges_since(net_data.utc_day(now - bl_group.WINDOW_DAYS * 86400)) or []
+        return bl_group.check_groups(active, rows)
+
     def set_suggestion_state(self, kind: str, subject: str, state: str, text: str = '') -> bool:
         """ 'declined' -> quiet for 3 months; 'accepted' -> never again (the editor is only pre-filled) """
         db = self._net_db()
@@ -814,6 +828,8 @@ class BBS:
         now = time.time() if now is None else now
         for port_id, pcfg in active.items():
             interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
+            if not interval:
+                continue                    # '%0' in the beacon text: off like FBB (E6)
             if not timer.due(port_id, interval, now):
                 continue
             if self.is_port_quiet(port_id):
@@ -855,11 +871,13 @@ class BBS:
                 interval = mail_beacon.parse_beacon_file(pcfg.get('text') or mail_beacon.DEFAULT_TEMPLATE)['interval']
             except Exception:   # display only: the task itself logs a broken beacon text
                 interval = mail_beacon.DEFAULT_INTERVAL_MIN
+            off = interval == 0                 # '%0' (E6)
             interval = max(mail_beacon.MIN_INTERVAL_MIN, int(interval or mail_beacon.DEFAULT_INTERVAL_MIN))
             note = last.get(port_id)
             out.append(dict(eid=f'mailbeacon:{port_id}', title=f'MAIL-Bake Port {port_id}',
-                            next_due=timer.next_due(port_id) if timer is not None else None,
-                            rule_text=f'alle {interval} min', note='', enabled=True, port_ids=(port_id,),
+                            next_due=None if off or timer is None else timer.next_due(port_id),
+                            rule_text='aus (%0)' if off else f'alle {interval} min', note='', enabled=not off,
+                            port_ids=(port_id,),
                             last=[dict(note)] if note else []))
         return out
 
@@ -883,10 +901,16 @@ class BBS:
         user = str(self._pms_cfg.get('user', '') or '')
         regio = str(self._pms_cfg.get('regio', '') or '')
         try:
-            count = len(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + len(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
+            rows = list(self._db.bbs_get_pn_msg_Tab_for_GUI() or []) + list(self._db.bbs_get_bl_msg_Tab_for_GUI() or [])
         except Exception:
-            count = 0
-        return {'O': user, 'c': regio, 'N': count, 'E': f'PoPT {VER}',
+            rows = []
+        count, newest = len(rows), 0
+        for row in rows:                    # $L (E8): number of the newest message, first column MSGID
+            try:
+                newest = max(newest, int(row[0]))
+            except (TypeError, ValueError, IndexError):
+                continue
+        return {'O': user, 'V': user, 'c': regio, 'N': count, 'L': newest, 'E': f'PoPT {VER}',
                 '%O': str(self._pms_cfg.get('sysop', '') or user), '%R': f'{user}.{regio}' if regio else user}
 
     def send_mail_beacon(self, port_id: int, pcfg: dict) -> int:
@@ -924,8 +948,13 @@ class BBS:
         return sent
 
     # MAIL beacons of other boxes (user decisions F6/F7, BBS-15..17)
-    MB_RX_GROUP_S = 3           # s without a further frame of the sender: the beacon is complete
+    # M1 (CONVERSE>BBS-5): 3 s split a beacon at 1200 Bd, over a digi or with DAMA; frames without the head lost their
+    # calls. Now a beacon is complete after MB_RX_GROUP_S without a further frame of the sender, at the latest
+    # MB_RX_GROUP_MAX_S after its first frame.
+    MB_RX_GROUP_S = 30
+    MB_RX_GROUP_MAX_S = 120
     MB_RX_MAX_Q = 50
+    MB_RX_MAX_GROUPS = 20
 
     def on_ui_frame(self, port_id: int, frame_conf: dict) -> bool:
         """ Port thread, cheap: a UI frame to MAIL/MAILS with PID F0 is queued for main_cron.
@@ -937,6 +966,10 @@ class BBS:
                 return False
             item = (time.time(), int(port_id), str(frame_conf.get('from_call_str', '')).upper(),
                     bytes(frame_conf.get('payload', b''))[:256])
+            # M6: unknown senders are dropped here, before the queue, so a flood cannot push out real beacons
+            if self._pms_cfg.get('mail_beacon_rx_known_only', True) and \
+                    not self._mb_rx_sender_known(mail_beacon.base_call(item[2])):
+                return False
         except (TypeError, ValueError, AttributeError):
             return False
         with _REFUSED_LOCK:
@@ -962,11 +995,19 @@ class BBS:
             if groups is None:
                 groups = self._mb_rx_groups = {}
             for rx_time, port_id, sender, data in q:
-                grp = groups.setdefault((port_id, sender), [rx_time, b''])
+                grp = groups.get((port_id, sender))
+                if grp is None:
+                    if len(groups) >= self.MB_RX_MAX_GROUPS:
+                        continue        # M6: bounded, also with mail_beacon_rx_known_only off
+                    grp = groups[(port_id, sender)] = [rx_time, b'', rx_time, set()]
                 grp[0] = rx_time
+                if data in grp[3]:
+                    continue            # M4: the same frame again (digipeated copy, second path), taken once
+                grp[3].add(data)
                 grp[1] = (grp[1] + data)[-2048:]
             self._mb_rx_q = []
-            ready = [(key, grp[1]) for key, grp in groups.items() if now - grp[0] >= self.MB_RX_GROUP_S]
+            ready = [(key, grp[1]) for key, grp in groups.items()
+                     if now - grp[0] >= self.MB_RX_GROUP_S or now - grp[2] >= self.MB_RX_GROUP_MAX_S]
             for key, _data in ready:
                 del groups[key]
         for (port_id, sender), data in ready:
@@ -978,11 +1019,48 @@ class BBS:
         if trigger is None:
             return
         for partner in trigger.due(now):
-            if self._is_bbs_connected(partner) or self._is_bbs_connected(
-                    str((self._fwd_cfg.get(partner) or {}).get('dest_call', ''))):
+            # M2 (CONVERSE>BBS-5): the same checks as the normal forward start, at start time (not only at rx).
+            # due() has used up the start also when a check refuses it: the next beacon plans a new one.
+            reason = self._beacon_fwd_blocker(partner)
+            if reason:
+                BBS_LOG.info(self._logTag + f'MAIL beacon of {partner}: no forward ({reason})')
                 continue
             BBS_LOG.info(self._logTag + f'MAIL beacon of {partner}: forward started')
-            self.start_autoFwd(partner)
+            fwd_conn = self.start_autoFwd(partner)
+            self.set_bbs_timeout(partner)
+            if not fwd_conn:
+                self.note_fwd_error(partner, 'connect failed')
+
+    def _beacon_fwd_blocker(self, call: str) -> str:
+        """ '' if a forward started by a MAIL beacon may connect `call` now, else the reason. The checks of
+            _exec_fwdQ_task / _check_new_port_task: switch, PMS mode, stop/DX quiet, send limit, noConnect,
+            sysop block, retry timeout, running session, port connect limit; plus fwd_on_beacon still on. """
+        cfg = (self._fwd_cfg or {}).get(call) or {}
+        if not cfg:
+            return 'no partner'
+        if not cfg.get('fwd_on_beacon', False):
+            return 'forward on beacon off'
+        if not self.is_fwd_enabled():
+            return 'forward paused'
+        if not self._pms_cfg.get('enable_fwd', True):
+            return 'PMS mode'
+        port_id = cfg.get('port_id', -1)
+        if self.is_fwd_stopping(port_id):
+            return 'forward stopped on the port (DX / shutdown)'
+        if self._is_block_limit(port_id):
+            return 'port send limit'
+        if cfg.get('noConnect', False):
+            return 'no outgoing connect'
+        if self._st().is_blocked(call):
+            return 'blocked by the sysop'
+        if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
+            return 'waiting for the retry time'
+        if self._is_bbs_connected(call) or self._is_bbs_connected(str(cfg.get('dest_call', '') or '')):
+            return 'already connected'
+        limit = (self._fwd_port_cfg.get(port_id) or getNew_BBS_Port_cfg()).get('conn_limit', 1)
+        if len(self._get_port_connections(port_id)) >= limit:
+            return 'port connect limit'
+        return ''
 
     def _on_mail_beacon(self, port_id: int, sender: str, text: str, now: float):
         if not mail_beacon.has_call_list(text):
@@ -998,7 +1076,7 @@ class BBS:
             watch = getattr(self, '_mb_watch', None)
             if watch is None:
                 watch = self._mb_watch = mail_beacon.BeaconWatch()
-            for call in watch.on_beacon(base, calls, own):
+            for call in watch.on_beacon(base, calls, own, now):
                 self._note_beacon_mail(call, base)
         # forward start (F7): only a configured partner with fwd_on_beacon, when it lists one of our calls
         partner_cfg = (self._fwd_cfg or {}).get(base) or {}
@@ -2664,6 +2742,16 @@ class BBS:
         except (TypeError, ValueError):
             return 6.0
 
+    def _bl_group_apply(self, targets: list, path_list, log_tag: str = '') -> list:
+        """ PRIO 58d: bulletin partner groups (bbs/bbs_bl_group.py), nothing changes without a confirmed group """
+        active = bl_group.groups(self._fwd_cfg, self._pms_cfg)
+        if not active:
+            return targets
+        ret, notes = bl_group.reduce_targets(targets, path_list, active, self._pick_balanced)
+        for note in notes:
+            BBS_LOG.info(log_tag + 'BL ' + note)
+        return ret
+
     def _pick_balanced(self, cands: list) -> str:
         """ The fastest partner that is not down for fwd_balance_fail_h; unmeasured ones after measured ones,
             among equals the first (rule order) """
@@ -2929,10 +3017,11 @@ class BBS:
                     BBS_LOG.info(log_tag + f"Msg: {mid} - Rule - Topic-Check: {topic} forward to {fwd_bbs}.")
                     ret.append(fwd_bbs)
 
+        if ret:
+            no_route_msg = False
+        ret = self._bl_group_apply(ret, path_list, log_tag + f"Msg: {mid} - ")
         if not ret:
             BBS_LOG.info(log_tag + f"Msg: {mid} - No BBS to FWD found: {topic}@{distributor}")
-        else:
-            no_route_msg = False
         if no_route_msg:
             self.send_sysop_msg('NO ROUTE', "*** No BBS to FWD ***\r"
                                             f"Msg    : {mid}\r"

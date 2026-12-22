@@ -15,8 +15,8 @@ from cfg.popt_config import Main_CFG
 from cfg.schema import LOCAL_ONLY_SECTIONS
 from cfg_tmpdir import TmpDataDirMixin
 
-DEFAULTS = {'ports': [], 'auto_on_dx_alarm': False, 'tail_min': 10, 'max_min': 120, 'beacons_off': True,
-            'bbs_fwd_off': True, 'nodes_factor': 2, 'ft_pause': True, 'text_variant': 'dx', 'port_params': {}}
+DEFAULTS = {'ports': [], 'auto_on_dx_alarm': False, 'auto_reasons': ['dx'], 'tail_min': 10, 'max_min': 120,
+            'beacons_off': True, 'bbs_fwd_off': True, 'nodes_factor': 2, 'ft_pause': True, 'text_variant': 'dx', 'port_params': {}}
 
 
 class NormalizeTest(unittest.TestCase):

@@ -10,6 +10,9 @@ one tree per list and the 'add rule' window (BS0 F1/F2: rules lost or mixed up).
   into the window's config when the window saves (save_config) or before the partner tab changes the partner list
   (flush_routing); a form with errors stays, nothing is dropped.
 - Errors and the warning 'in both lists: blocked wins' (4.3) are shown while typing; warnings never block saving.
+- Bulletins (PRIO 58d): under the lists the partner's bulletin group (one entry field, greyed with bl_fwd off)
+  and the button 'Bulletin groups ...': a dialog with one tick per group; only ticked groups work
+  (fwd_bl_groups_ok, global). Model and texts: routing_model / bbs/bbs_bl_group.py (DEV-BBS).
 - Switched off personal mail or bulletins grey their lists (field_states). Forward off (PMS only): a hint, the
   fields stay editable (sketch).
 User rule: no main-frame scrolling at 1280x720; only the list and the text fields scroll.
@@ -45,6 +48,8 @@ class BBSRoutingSettings(SettingsTab):
         self._texts = {}                # list field -> tk.Text
         self._vars = {}                 # switch -> BooleanVar
         self._widgets = {}              # field -> widget (show_field, field_states)
+        self._entries = {}              # text field -> StringVar (fwd_bl_group, PRIO 58d)
+        self._groups_ok0 = self._groups_ok()
         self._tips = []
         self._loading = False
         self._build()
@@ -56,6 +61,9 @@ class BBSRoutingSettings(SettingsTab):
         partners = self._pms_cfg.get('fwd_bbs_cfg') or {}
         return {c: {f: copy.deepcopy(p.get(f)) for f in rm.FIELDS}
                 for c, p in partners.items() if isinstance(p, dict)}
+
+    def _groups_ok(self) -> list:
+        return list(self._pms_cfg.get(rm.bl_group.GROUPS_OK_KEY) or [])
 
     def _tip(self, widget, key):
         text = self._get(key)
@@ -135,6 +143,8 @@ class BBSRoutingSettings(SettingsTab):
             for n, field in enumerate(fields):
                 self._build_list_field(frame, r, n + 1, field)
             r += 1
+        if switch == 'bl_fwd':
+            self._build_bl_group(frame, r)
 
     def _build_list_field(self, frame, row, col, field):
         box = ttk.Frame(frame)
@@ -149,6 +159,79 @@ class BBSRoutingSettings(SettingsTab):
         text.bind('<<Paste>>', lambda _e: self.after_idle(self._changed))
         text.bind('<<Cut>>', lambda _e: self.after_idle(self._changed))
         self._texts[field], self._widgets[field] = text, text
+
+    def _build_bl_group(self, frame, row):
+        """ PRIO 58d: the partner's bulletin group and the button to the confirm dialog (BL group, no new row
+            in the higher PN group: the tab keeps its height) """
+        label = ttk.Label(frame, text=self._label('bbs_lbl_fwd_bl_group'), wraplength=ROW_WRAP, justify='left')
+        label.grid(row=row, column=0, sticky='w', padx=(0, 6), pady=(6, 0))
+        self._tip(label, 'bbs_tip_fwd_bl_group')
+        var = tk.StringVar(self)
+        entry = ttk.Entry(frame, textvariable=var, width=TEXT_WIDTH)
+        entry.grid(row=row, column=1, sticky='ew', padx=(0, 4), pady=(6, 0))
+        entry.bind('<KeyRelease>', lambda _e: self._changed())
+        self._tip(entry, 'bbs_tip_fwd_bl_group')
+        self._entries['fwd_bl_group'], self._widgets['fwd_bl_group'] = var, entry
+        btn = ttk.Button(frame, text=self._get('bbs_bl_group_confirm_title') + ' …', command=self._open_bl_groups)
+        # own row over all columns: in column 2 the long text widened both uniform columns (fit 1280x720)
+        btn.grid(row=row + 1, column=0, columnspan=3, sticky='w', pady=(4, 0))
+        self._bl_groups_btn = btn
+
+    # ------------------------------------------------------------------ bulletin groups (PRIO 58d)
+    def _preview_cfg(self) -> dict:
+        """ the config with every partner form that has no errors (unsaved group names count in the dialog) """
+        self._store()
+        cfg = self._pms_cfg
+        for call, form in self._forms.items():
+            new, errors = rm.collect(cfg, call, form)
+            if not errors:
+                cfg = new
+        return cfg
+
+    def _open_bl_groups(self):
+        old = getattr(self, '_bl_groups_win', None)
+        if old is not None and old.winfo_exists():      # one dialog only (DEV-BBS NIT)
+            old.lift()
+            return old
+        groups = rm.bl_groups(self._preview_cfg())
+        win = tk.Toplevel(self)
+        win.title(self._get('bbs_bl_group_confirm_title'))
+        win.transient(self.winfo_toplevel())
+        body = ttk.Frame(win, padding=10)
+        body.pack(fill=tk.BOTH, expand=True)
+        ttk.Label(body, text=self._get('bbs_bl_group_confirm_text'), wraplength=420, justify='left') \
+            .pack(anchor='w', pady=(0, 8))
+        ticks = {}
+        if not groups:
+            ttk.Label(body, text='—').pack(anchor='w')
+        for group in groups:
+            var = tk.BooleanVar(win, value=bool(group['confirmed']))
+            ticks[group['name']] = var
+            text = f"{group['name']}: {', '.join(group['members'])}"
+            ttk.Checkbutton(body, text=text, variable=var).pack(anchor='w')
+            if len(group['members']) < 2:
+                hint = ttk.Label(body, justify='left', wraplength=420)
+                show_state(hint, 'wait', self._get('bbs_bl_group_single').format(group['name']))
+                hint.pack(anchor='w', padx=(20, 0))
+        foot = ttk.Frame(body)
+        foot.pack(fill=tk.X, pady=(10, 0))
+
+        def ok():
+            self._confirm_bl_groups([name for name, var in ticks.items() if var.get()])
+            win.destroy()
+        ttk.Button(foot, text=self._get('cancel'), command=win.destroy).pack(side=tk.RIGHT)
+        ttk.Button(foot, text='OK', command=ok).pack(side=tk.RIGHT, padx=(0, 6))
+        self._bl_groups_win = win
+        try:
+            win.grab_set()              # modal to the settings window
+        except tk.TclError:
+            pass                        # not viewable yet (tests, slow window manager)
+        return win
+
+    def _confirm_bl_groups(self, names):
+        """ OK of the dialog: fwd_bl_groups_ok into the window's config (in place, like save_config) """
+        new = rm.confirm_bl_groups(self._pms_cfg, names)
+        self._pms_cfg[rm.bl_group.GROUPS_OK_KEY] = new[rm.bl_group.GROUPS_OK_KEY]
 
     # ------------------------------------------------------------------ list
     def _fill_list(self):
@@ -208,6 +291,12 @@ class BBSRoutingSettings(SettingsTab):
     def form_now(self) -> dict:
         form = {f: text.get('1.0', 'end-1c') for f, text in self._texts.items()}
         form.update({f: bool(var.get()) for f, var in self._vars.items()})
+        form.update({f: var.get() for f, var in self._entries.items()})
+        return form
+
+    def _form_from_cfg(self, call: str) -> dict:
+        form = rm.form_from_cfg(self._pms_cfg, call)
+        form['fwd_bl_group'] = rm.bl_group_from_cfg(self._pms_cfg, call)
         return form
 
     def _put(self, form: dict):
@@ -218,10 +307,12 @@ class BBSRoutingSettings(SettingsTab):
             text.edit_reset()
         for field, var in self._vars.items():
             var.set(bool(form.get(field, False)))
+        for field, var in self._entries.items():
+            var.set(str(form.get(field, '') or ''))
 
     def _load(self, call: str):
         self._call = call
-        self._form0 = rm.form_from_cfg(self._pms_cfg, call)
+        self._form0 = self._form_from_cfg(call)
         self._put(self._forms.get(call) or self._form0)
         self._call_label.configure(text=call)
         if self._pms_cfg.get('enable_fwd', True):
@@ -283,7 +374,7 @@ class BBSRoutingSettings(SettingsTab):
     # ------------------------------------------------------------------ SettingsTab
     def has_changes(self) -> bool:
         self._store()
-        return bool(self._forms) or self._routing_now() != self._base
+        return bool(self._forms) or self._routing_now() != self._base or self._groups_ok() != self._groups_ok0
 
     def save_config(self) -> bool:
         """ every partner form into the window's config; a form with errors stays and is not taken """
@@ -298,14 +389,15 @@ class BBSRoutingSettings(SettingsTab):
             self._pms_cfg.update(new)
             self._forms.pop(call)
         if self._call:
-            self._form0 = rm.form_from_cfg(self._pms_cfg, self._call)
+            self._form0 = self._form_from_cfg(self._call)
             if self._call not in self._forms:
                 self._put(self._form0)
             self._changed()
-        return bool(self._forms) or self._routing_now() != self._base
+        return bool(self._forms) or self._routing_now() != self._base or self._groups_ok() != self._groups_ok0
 
     def saved(self):
         self._base = self._routing_now()
+        self._groups_ok0 = self._groups_ok()
 
     def error_lines(self) -> list:
         return [error_line(err, self._lang) for err in self.errors]

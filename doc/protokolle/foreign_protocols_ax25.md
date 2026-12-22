@@ -186,8 +186,18 @@ marked as a known limit (DEV-Testwache). Modulo 128 (SABME, section 3) practical
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);
 every frame would pass that digi twice. An incoming link with such a path is accepted (the peer chose it) with one
-warning in the log. As digipeater PoPT repeats such a frame once per entry, as the path asks. Tests:
-`tests/test_ax25_path_dup_digi_r41.py`.
+warning in the log; the same digi only right after itself (the TNN pattern below) is logged at DEBUG. Tests: `tests/test_ax25_path_dup_digi_r41.py`.
+
+*Own call twice in a row (round 42, capture 22.12.).* TheNetNode puts its node call twice into the path of an
+onward link (`MD1NOD*,MD1NOD*`, both repeated; it is the sender, no digi repeated twice). PoPT answers over the
+reversed path with both entries (`MD1NOD,MD1NOD`): TNN finds its link by the address it would send itself
+(reversed, H toggled), a shortened path would not match. The MH stores the route as heard; `collapse_adjacent`
+gives the path to connect over (`MD1NOD`). As digipeater with its own call twice or more in a row PoPT sets H on
+all these entries at once and sends the frame once (before: H on the first one only - nobody repeated the second,
+the link never came up). A frame whose next entry to repeat is our call right after our own repeated entry
+(`MD2DIG*,MD2DIG`) is our own transmission heard back and is not repeated again (`repeated_by_us`). Our call twice
+but not in a row (`MD2DIG,MD4NXT,MD2DIG`) is repeated once per entry, as the path asks. Tests:
+`tests/test_ax25_dup_digi_node.py`.
 
 **Link reset (round 27), in detail:** on SABM or SABME on an existing link PoPT resets the link in every connected
 state. It sends UA, sets V(S) and V(R) to 0 and sets the modulus by the frame type (SABM: 8, SABME: 128). Then L2

@@ -17,6 +17,7 @@ from core.statistics import route_findings as rf
 from core.statistics.provider import ROUTE_COLUMNS
 
 OVERVIEW = 'overview'
+SUGGESTIONS = 'suggestions'             # R6: the suggestions of core/route_audit (not a provider)
 PERIODS = ('24h', '7d', '30d', '1y')
 ROUTES_TAB = 'routes'
 
@@ -24,7 +25,7 @@ ROUTES_TAB = 'routes'
 @dataclass
 class RouteRequest:
     """ hub.cached(kind, provider_id, callback, **args) """
-    kind: str                               # 'kpis' | 'routes' | 'route_detail' | 'table'
+    kind: str                               # 'kpis' | 'routes' | 'route_detail' | 'table' | 'suggestions'
     provider_id: str
     args: dict = field(default_factory=dict)
 
@@ -41,9 +42,13 @@ class RouteAuditModel:
         self.search = ''
         self.route_id = ''
         self.tab = ROUTES_TAB              # sub tab of the provider: 'routes' or one of its tables()
+        self.show_hidden = False           # suggestions: list the hidden ones too
+        self.suggestion_id = ''            # chosen suggestion
+        self._rev = 0                      # new suggestions request (cache key) after hide/unhide/open
+        self._force = False                # opening the suggestions: run the rules now (not throttled)
 
     def subscribe(self, fnc):
-        """ fnc(what): 'range' 'area' 'filter' 'route' 'tab' """
+        """ fnc(what): 'range' 'area' 'filter' 'route' 'tab' 'suggestion' """
         self._listeners.append(fnc)
 
     def _changed(self, what):
@@ -57,29 +62,50 @@ class RouteAuditModel:
 
     def nav(self) -> list:
         out = [{'id': OVERVIEW, 'title_key': 'ra_overview', 'available': True, 'reason': ''}]
+        provs = self.providers()
         out += [{'id': p['id'], 'title_key': p['title_key'], 'available': p['available'], 'reason': p['reason']}
-                for p in self.providers()]
+                for p in provs]
+        out.append({'id': SUGGESTIONS, 'title_key': 'ra_suggestions', 'available': True, 'reason': ''})
         return out
 
     def select(self, area: str) -> bool:
-        if area != OVERVIEW and not any(p['id'] == area and p['available'] for p in self.providers()):
+        if area not in (OVERVIEW, SUGGESTIONS) and not any(p['id'] == area and p['available']
+                                                           for p in self.providers()):
             return False
         if area == self.area:
             return True
-        self.area, self.route_id, self.tab = area, '', ROUTES_TAB
+        self.area, self.route_id, self.tab, self.suggestion_id = area, '', ROUTES_TAB, ''
+        if area == SUGGESTIONS:
+            self._force, self._rev = True, self._rev + 1
         self._changed('area')
         return True
 
+    # ---------------------------------------------------------------- suggestions (R6)
+    def set_show_hidden(self, on: bool):
+        if bool(on) != self.show_hidden:
+            self.show_hidden = bool(on)
+            self._changed('filter')
+
+    def select_suggestion(self, suggestion_id: str):
+        if suggestion_id != self.suggestion_id:
+            self.suggestion_id = suggestion_id or ''
+            self._changed('suggestion')
+
+    def suggestions_changed(self):
+        """ after hide/unhide: ask the engine again (new cache key, not forced: the rules did not change) """
+        self._rev += 1
+        self._changed('filter')
+
     def tables(self) -> list:
         """ further tables of the open provider (sub tabs besides 'routes'): [TableDef as dict] """
-        if self.area == OVERVIEW:
+        if self.area in (OVERVIEW, SUGGESTIONS):
             return []
         desc = self._hub.describe(self.area) or {}
         return [t for t in desc.get('tables', []) or [] if t.get('id') != ROUTES_TAB]
 
     def tabs(self) -> list:
         """ [(tab id, title key)]: the route table first, then the provider's other tables """
-        if self.area == OVERVIEW:
+        if self.area in (OVERVIEW, SUGGESTIONS):
             return []
         return [(ROUTES_TAB, 'ra_tab_routes')] + [(t['id'], t.get('title_key', t['id'])) for t in self.tables()]
 
@@ -130,8 +156,14 @@ class RouteAuditModel:
 
     def requests(self) -> List[RouteRequest]:
         rng = {'start': self.start, 'end': self.end}
-        if self.area == OVERVIEW:
-            return [RouteRequest('kpis', p['id'], dict(rng)) for p in self.providers() if p['available']]
+        if self.area in (OVERVIEW, SUGGESTIONS):
+            # the suggestions do not depend on the period (rules read their own window, route_audit_cfg)
+            sug = RouteRequest('suggestions', '', {'with_hidden': self.area == SUGGESTIONS and self.show_hidden,
+                                                   'force': self._force, 'rev': self._rev})
+            self._force = False
+            if self.area == SUGGESTIONS:
+                return [sug]
+            return [RouteRequest('kpis', p['id'], dict(rng)) for p in self.providers() if p['available']] + [sug]
         out = [RouteRequest('kpis', self.area, dict(rng)),
                RouteRequest('routes', self.area, dict(rng, filters=self.filters()))]
         if self.route_id:

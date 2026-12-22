@@ -20,6 +20,7 @@ from core.pipe_manager import PipeManager
 from core.port_manager import PortManager
 from core.qso_store import QsoStore
 from core.shutdown_steps import ShutdownCoordinator
+from core.conn_hist_worker import start_conn_hist_worker
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -39,6 +40,7 @@ from cfg.constant import MAX_PORTS, MON_BATCH_TO_PROCESS
 from sql_db.sql_Error import SQLConnectionError
 from prp.prp_mon_decoder import MON_DECODER
 from core.security import create_security, install as install_security, uninstall as uninstall_security
+from core.security.own_calls import popt_sessions as own_call_sessions
 from core.notify import create_notify, install as install_notify, uninstall as uninstall_notify
 from core.statistics.hub import StatisticsHub
 from automation.manager import AutomationManager
@@ -75,7 +77,7 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode',
+    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode', '_conn_hist_worker',
 )
 
 
@@ -135,6 +137,8 @@ class PoPTCore(object):
         # Init MH
         self._mh            = MH(self)
         self._mh.set_DB(self._db)
+        # connection history to the database in its own thread, not in the core tasker (LOGS>CORE-6 L1)
+        self._conn_hist_worker = start_conn_hist_worker(self._mh)
         #######################################################
         self._sound             = _load_sound(self._gui_app)
         self._thread_manager    = ThreadManager(self)   # Thread GC
@@ -157,6 +161,7 @@ class PoPTCore(object):
         logger.info("PH: Security Init")
         self._security = create_security(POPT_CFG, CFG_data_path + 'security', user_db=USER_DB)
         install_security(self._security)
+        self._security.own_calls.register_sessions(own_call_sessions(self))     # PRIO 61 A4 (DEV-Security)
         self._security.start()
         #######################################################
         # Notifications (core/notify, Headless S2): after security (alert callback), before the ports
@@ -305,6 +310,9 @@ class PoPTCore(object):
         self.is_running = False
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
         self._core_tasker.stop(timeout=5)
+        # before save_popt_data: its save_conn_hist does the last forced write itself
+        if self._conn_hist_worker is not None:
+            self._conn_hist_worker.stop(timeout=2.0)
         self._routing_engine.stop()
         self._statistics.stop(timeout=2.0)
         # close_sound_PH: True = was already closed, False = closing it now
@@ -442,6 +450,13 @@ class PoPTCore(object):
                     fnc(query)
                 except Exception as ex:
                     logger.error(f"PH: DX mode: {setter} failed: {ex!r}")
+        mh = getattr(self, '_mh', None)
+        if mh is not None and hasattr(mh, 'add_station_alarm_listener'):
+            try:
+                mh.add_station_alarm_listener(dx.on_station_alarm)      # X-H: auto start only for chosen reasons
+                dx.station_alarm_on = True
+            except Exception as ex:
+                logger.error(f"PH: DX mode: station alarm listener failed: {ex!r}")
         if dx.was_active:
             logger.info("PH: DX mode was on when PoPT ended; it stays off (switch it on again by hand)")
         return dx

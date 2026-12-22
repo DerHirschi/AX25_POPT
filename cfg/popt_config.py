@@ -14,7 +14,8 @@ from core.security.config import getNew_security_cfg, normalize_security_cfg, SE
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file, MAX_PORTS, DEF_TEXTSIZE, CLI_TYP_SYSOP, CLI_TYP_NO_CLI
 from cfg.cfg_fnc import load_fm_pickle_file, get_all_stat_CFGs, del_user_data, write_file_atomic, \
-    save_station_CFG_to_file, is_safe_call_dirname, load_all_port_cfg_fm_file, save_all_port_cfg_to_file
+    CFG_SECRET_MODE, secure_cfg_files, save_station_CFG_to_file, is_safe_call_dirname, load_all_port_cfg_fm_file, \
+    save_all_port_cfg_to_file
 from cfg.logger_config import logger, getNew_logging_cfg, apply_logging_cfg
 from cfg.units import getNew_unit_cfg, normalize_unit_cfg
 from cfg.converse_cfg import getNew_converse_cfg, normalize_converse_cfg
@@ -23,6 +24,7 @@ from cfg.printer_cfg import getNew_printer_cfg, normalize_printer_cfg
 from cfg.net_inventory_cfg import getNew_net_inventory_cfg, normalize_net_inventory_cfg
 from cfg.dx_mode_cfg import getNew_dx_mode_cfg, normalize_dx_mode_cfg
 from cfg.stat_audit_export_cfg import getNew_stat_audit_export_cfg
+from cfg.route_audit_cfg import getNew_route_audit_cfg
 from automation.rules_store import getNew_automation_rules_cfg, normalize_automation_rules_cfg
 from cfg.planner_cfg import getNew_planner_cfg, normalize_planner_cfg
 from cfg.aprs_srv_cfg import normalize_aprs_srv_cfg
@@ -127,6 +129,8 @@ class Main_CFG:
             'printer_cfg': getNew_printer_cfg,  # dot matrix/line printer, default off (cfg/printer_cfg.py, DEV-TNC)
             # audit export into a file, default off (cfg/stat_audit_export_cfg.py, DEV-Statistik U8)
             'stat_audit_export': getNew_stat_audit_export_cfg,
+            # route audit thresholds + hidden suggestions (cfg/route_audit_cfg.py, DEV-Statistik PRIO 73 R6)
+            'route_audit_cfg': getNew_route_audit_cfg,
             'ext_process': list,               # managed programs, e.g. Direwolf (cfg/ext_process_cfg.py, DEV-Direwolf)
             'ft_cfg': getNew_ft_cfg,            # file transfer reception (cfg/ft_cfg.py, DEV-FileTransfer)
             'db_cfg': getNew_db_cfg,           # database backend + login (cfg/db_cfg.py), restart needed
@@ -209,6 +213,7 @@ class Main_CFG:
             'prp_cfg': getNew_PRP_cfg,
         }
         """ Main CFGs """
+        secure_cfg_files(extra=[spec[0] for spec in RUNTIME_FILES.values()])     # B-0481: older files 664 -> 600
         self._load_CFG_fm_file()        # Other Configs
         migrate_main_cfg(self._config)  # schema check, backup, one-time migrations
         runtime_moved = self._init_runtime_files()  # runtime data in own files (Autosave V2)
@@ -543,7 +548,7 @@ class Main_CFG:
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return False
-            write_file_atomic(CFG_data_path + CFG_MAIN_data_file, lambda file: file.write(raw))
+            write_file_atomic(CFG_data_path + CFG_MAIN_data_file, lambda file: file.write(raw), mode=CFG_SECRET_MODE)
             self._saved_gen = gen
             return True
 
@@ -654,9 +659,9 @@ class Main_CFG:
             # (S0); an older state never replaces a newer synchronous save (G1, review R17)
             for store in list(self._runtime.values()):
                 if store.path == path:
-                    store.write_file(lambda: write_file_atomic(path, write), store.take_thread_gen())
+                    store.write_file(lambda: write_file_atomic(path, write, mode=CFG_SECRET_MODE), store.take_thread_gen())
                     return
-            write_file_atomic(path, write)
+            write_file_atomic(path, write, mode=CFG_SECRET_MODE)
             return
         t_start = time.monotonic()
         with self._save_lock:
@@ -664,7 +669,7 @@ class Main_CFG:
             if gen < self._saved_gen:
                 logger.debug(f"Main CFG: older state #{gen} not saved, #{self._saved_gen} is in the file")
                 return
-            write_file_atomic(path, write)
+            write_file_atomic(path, write, mode=CFG_SECRET_MODE)
             self._saved_gen = gen
         logger.info(f'Main CFG: Config saved to {CFG_MAIN_data_file} in the background '
                     f'({round((time.monotonic() - t_start) * 1000)} ms)')

@@ -45,9 +45,11 @@ class _Lzh2048(LZHUF_Comp):
     TB_SIZE = N + LZHUF_Comp.F - 1
 
 
-# -- unpackers: feed(data) -> list of pieces (each at most CHUNK), end() -> last piece; CompressError on damage.
-# A stream unpacker never hands out more than size + 1 bytes over all feeds (FT-C1, TESTWACHE: one rx block of a
-# zip bomb must not become many MiB): it stops there, the caller sees the excess, a further feed or end() raises.
+# -- unpackers: pieces(data) -> the pieces one by one (each at most CHUNK), feed(data) -> the same as a list,
+# end() -> last piece; CompressError on damage. A stream unpacker never hands out more than size + 1 bytes over all
+# feeds (FT-C1, TESTWACHE: one rx block of a zip bomb must not become many MiB): it stops there, the caller sees the
+# excess, a further feed or end() raises. pieces() unpacks the next piece only when the caller asks for it, so one
+# packed chunk is never held unpacked as a whole (DEV-Cleanup r42 SOLL-1: gzip up to about 1:1000).
 
 class _Bounded:
     def __init__(self, size: int):
@@ -65,10 +67,15 @@ class _Bounded:
         if self._over():
             raise CompressError('unpacked data larger than SIZE')
 
-    def _take(self, piece: bytes, out: list):
-        if piece:
-            self._total += len(piece)
-            out.append(piece)
+    def _take(self, piece: bytes) -> bytes:
+        self._total += len(piece)
+        return piece
+
+    def pieces(self, data: bytes):
+        raise NotImplementedError
+
+    def feed(self, data: bytes) -> list:
+        return list(self.pieces(data))
 
 
 class _ZlibUnpacker(_Bounded):
@@ -76,18 +83,18 @@ class _ZlibUnpacker(_Bounded):
         super().__init__(size)
         self._d = zlib.decompressobj(16 + zlib.MAX_WBITS)
 
-    def feed(self, data: bytes) -> list:
+    def pieces(self, data: bytes):
         self._check_open()
-        out = []
-        try:
-            while data and not self._over():
-                if self._d.eof:
-                    raise CompressError('data after the end of the gzip stream')
-                self._take(self._d.decompress(data, self._room()), out)
-                data = self._d.unconsumed_tail
-        except zlib.error as e:
-            raise CompressError(f'gzip data damaged: {e}') from e
-        return out
+        while data and not self._over():
+            if self._d.eof:
+                raise CompressError('data after the end of the gzip stream')
+            try:
+                piece = self._take(self._d.decompress(data, self._room()))
+            except zlib.error as e:
+                raise CompressError(f'gzip data damaged: {e}') from e
+            data = self._d.unconsumed_tail
+            if piece:
+                yield piece
 
     def end(self) -> bytes:
         self._check_open()
@@ -107,22 +114,22 @@ class _LzmaUnpacker(_Bounded):
         super().__init__(size)
         self._d = lzma.LZMADecompressor(format=lzma.FORMAT_XZ, memlimit=LZMA_MEMLIMIT)
 
-    def feed(self, data: bytes) -> list:
+    def pieces(self, data: bytes):
         self._check_open()
-        out = []
-        try:
-            while not self._over():
-                if self._d.eof:
-                    if data or self._d.unused_data:
-                        raise CompressError('data after the end of the LZMA stream')
-                    break
-                self._take(self._d.decompress(data, self._room()), out)
-                data = b''
-                if self._d.needs_input:
-                    break
-        except lzma.LZMAError as e:
-            raise CompressError(f'LZMA data damaged: {e}') from e
-        return out
+        while not self._over():
+            if self._d.eof:
+                if data or self._d.unused_data:
+                    raise CompressError('data after the end of the LZMA stream')
+                break
+            try:
+                piece = self._take(self._d.decompress(data, self._room()))
+            except lzma.LZMAError as e:
+                raise CompressError(f'LZMA data damaged: {e}') from e
+            data = b''
+            if piece:
+                yield piece
+            if self._d.needs_input:
+                break
 
     def end(self) -> bytes:
         self._check_open()
@@ -143,6 +150,9 @@ class _LzhUnpacker:
         if len(self._buf) > LZH_MAX + LZH_MAX // 8 + 16:
             raise CompressError('LZH stream too long')
         return []
+
+    def pieces(self, data: bytes):
+        return iter(self.feed(data))
 
     def end(self) -> bytes:
         buf = bytes(self._buf)

@@ -347,7 +347,22 @@ class Ax25RoutesProvider(RouteProvider):
         return sorted(out + alarms, key=lambda ev: ev.ts)
 
     def facts(self):
-        return {'kind': self.route_kind}
+        """ rules (R6, core/route_audit/rules.py): last_heard {call: epoch} = last time the MH heard a call
+        itself (any port, every SSID on its own); A3 adds the heard paths of the rows. Memory only. """
+        out = {'kind': self.route_kind, 'last_heard': {}}
+        mh = self._mh()
+        if mh is None:
+            return out
+        last = out['last_heard']
+        for port_db in list((getattr(mh, 'MH_db', None) or {}).values()):
+            for call, ent in list(port_db.items()):
+                seen = getattr(ent, 'last_seen', None)
+                if isinstance(seen, datetime):
+                    ts = seen.timestamp()
+                    key = str(call).replace('*', '')
+                    if ts > last.get(key, 0.0):
+                        last[key] = ts
+        return out
 
 
 def make(popt_core):

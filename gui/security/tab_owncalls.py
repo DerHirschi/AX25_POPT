@@ -13,6 +13,7 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 
 from gui.routing.common import SortableTree, Tooltip
+from gui.security import row_menus as rmenu
 from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import apply_tags, sec_palette
@@ -45,6 +46,7 @@ class OwnCallsTab(ttk.Frame):
         area_box.rowconfigure(0, weight=1)
         area_box.columnconfigure(0, weight=1)
         self._areas = _tree(area_box, [('area', tr('sec_oc_col_area'), 90), ('call', tr('sec_col_call'), 90)], 6)
+        self._areas.row_menu([rmenu.open_userdb(win, self._areas)])
         self._areas.grid(row=0, column=0, sticky='nsew')
         self._areas_empty = ttk.Label(area_box, text=tr('sec_oc_areas_empty'), wraplength=200, justify=tk.LEFT)
         # ---- right: observations of the last 7 days
@@ -58,6 +60,7 @@ class OwnCallsTab(ttk.Frame):
             ('n', tr('sec_oc_col_n'), 50, tk.E), ('last', tr('sec_oc_col_last'), 90)], 6)
         self._tree.grid(row=0, column=0, sticky='nsew')
         self._tree.tree.bind('<<TreeviewSelect>>', lambda _e: self._fill_form())
+        self._tree.row_menu([rmenu.open_userdb(win, self._tree)])
         self._seen_empty = ttk.Label(seen_box, text='', wraplength=560, justify=tk.LEFT)
         # ---- below: known devices (A8) and the form to add one
         known_box = ttk.LabelFrame(self, text=tr('sec_oc_known'), padding=4)
@@ -67,6 +70,7 @@ class OwnCallsTab(ttk.Frame):
             ('call', tr('sec_col_call'), 85), ('path', tr('sec_oc_col_path'), 200),
             ('until', tr('sec_oc_col_until'), 150), ('note', tr('sec_oc_col_note'), 200)], 4)
         self._known_tree.grid(row=0, column=0, rowspan=2, sticky='nsew')
+        self._known_tree.row_menu([rmenu.open_userdb(win, self._known_tree)])
         ttk.Button(known_box, text=tr('sec_oc_btn_remove'), command=self._remove).grid(
             row=2, column=0, sticky='w', pady=(4, 0))
         form = ttk.Frame(known_box, padding=(10, 0, 0, 0))

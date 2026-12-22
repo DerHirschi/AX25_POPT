@@ -25,6 +25,8 @@ Event kinds (reported by the IP services through SecurityAPI.report()):
     not_whitelisted                     TCP client rejected by the whitelist of the service
     cmd_unknown, cmd_denied             CLI command log (service 'cli'): unknown command / command that
                                         exists but is not allowed for the user (never the arguments)
+    own_call_foreign                    an own call heard from a foreign path (O2 notice; once per notice, never a
+                                        rule: a ban does not help, the sender is mostly not ours to block)
     call_blocked                        the call block list (POPT_CFG 'block_list') ignored/rejected a
                                         connect or digi frame (service 'ax25'; ip only via AXIP)
     banned_hit                          a banned IP keeps trying (statistics only, never a rule)
@@ -47,7 +49,8 @@ EVENT_KINDS = ('crc_error', 'decode_error', 'oversize', 'flood', 'tcp_connect', 
                'not_whitelisted', 'http_bad', 'slow_client',
                'call_blocked', 'cmd_unknown', 'cmd_denied', 'banned_hit', 'tx_blocked', 'manual',
                'prp_ui_bad_tag',      # PRP over UI (DEV-PRP, PRIO 76): wrong signature, recorded only, no rule
-               'call_not_allowed')    # R39: connect refused by the allow list of a port, recorded only, no rule
+               'call_not_allowed',    # R39: connect refused by the allow list of a port, recorded only, no rule
+               'own_call_foreign')    # PRIO 61: an O2 notice 'own call from a foreign path', recorded only, no rule
 
 # Services known to the GUI/CLI. Others may register (DEV-Telnet: 'telnet', DEV-BBS: 'smtp' ...).
 KNOWN_SERVICES = ('ax25', 'axip', 'mcast', 'tnc_emu', 'pipe', 'telnet', 'sys_login', 'prp', 'cli',

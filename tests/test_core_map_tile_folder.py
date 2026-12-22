@@ -73,6 +73,22 @@ class TestTileFolder(unittest.TestCase):
         self.assertIsNone(folder.get(1, 1, 1))
         self.assertEqual(folder.attribution(), '')
 
+    def test_zoom_range_from_folder_names(self):
+        """ PRIO 66 O3: (min, max) of the zoom folders; other names, files and big numbers ignored. """
+        self.assertEqual(self.folder.zoom_range(), (5, 5))
+        for name in ('12', '3', 'x', '99', '007', '1\n', '٣'):
+            try:
+                os.makedirs(os.path.join(self.root, name))
+            except OSError:
+                pass                                    # a name the file system does not take
+        with open(os.path.join(self.root, '2'), 'wb') as f:
+            f.write(b'file')
+        self.assertEqual(self.folder.zoom_range(), (3, 12))
+        self.assertIsNone(TileFolder(os.path.join(self.tmp.name, 'nope')).zoom_range())
+        empty = os.path.join(self.tmp.name, 'empty')
+        os.makedirs(empty)
+        self.assertIsNone(TileFolder(empty).zoom_range())
+
     def test_default_root_under_data(self):
         self.assertTrue(default_root().replace('\\', '/').endswith('data/map_tiles_web'))
 

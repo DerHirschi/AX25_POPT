@@ -15,11 +15,25 @@ module serializes the writes; called from the security worker only).
 import logging
 import os
 import time
-from cfg.log_files import PrivateRotatingFileHandler
+from logging.handlers import RotatingFileHandler
 
 from cfg.constant import CFG_logging_path
 
 LOG_NAME = 'PoPT.security.f2b'
+FILE_MODE = 0o600           # B-0481: the log names IP addresses - owner only (fail2ban reads it as root)
+
+
+class _PrivateRotatingHandler(RotatingFileHandler):
+    """ every opened file (also after a rollover) 0600, whatever the umask; Windows unchanged """
+
+    def _open(self):
+        stream = super()._open()
+        if os.name != 'nt':
+            try:
+                os.chmod(self.baseFilename, FILE_MODE)
+            except OSError:
+                pass                                # not ours: the system log rights stay
+        return stream
 
 
 class F2BLog:
@@ -35,10 +49,11 @@ class F2BLog:
         if enabled and self._logger is None:
             try:
                 os.makedirs(os.path.dirname(self._path) or '.', exist_ok=True)
-                handler = PrivateRotatingFileHandler(self._path, maxBytes=5 * 1024 * 1024, backupCount=3,
+                handler = _PrivateRotatingHandler(self._path, maxBytes=5 * 1024 * 1024, backupCount=3,
                                               encoding='utf-8')
             except OSError:
                 return
+            self._secure_old()
             handler.setFormatter(logging.Formatter('%(asctime)s PoPT-Security: %(message)s',
                                                    datefmt='%Y-%m-%d %H:%M:%S'))
             log = logging.getLogger(LOG_NAME)
@@ -51,6 +66,24 @@ class F2BLog:
                 handler.close()
                 self._logger.removeHandler(handler)
             self._logger = None
+
+    def _secure_old(self):
+        """ B-0481: rotated files written before (security.log.1 ...) to 0600; no symlinks followed """
+        if os.name == 'nt':
+            return
+        directory, base = os.path.split(self._path)
+        try:
+            names = [n for n in os.listdir(directory or '.') if n == base or n.startswith(base + '.')]
+        except OSError:
+            return
+        for name in names:
+            full = os.path.join(directory, name)
+            try:
+                st = os.lstat(full)
+                if (st.st_mode & 0o170000) == 0o100000 and st.st_mode & 0o077:
+                    os.chmod(full, FILE_MODE)
+            except OSError:
+                continue
 
     def fail(self, ip: str, service: str, kind: str, port_id=-1):
         if self._logger is not None:

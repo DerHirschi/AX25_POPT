@@ -102,6 +102,16 @@ class TestL4AckQueue(RoutingSimBase):
         self.assertEqual(len(self._acks()), 2)
         self.assertEqual(self._held(), 0)
 
+    def test_only_held_over_the_same_neighbour(self):
+        """Review DEV-Plan-Protokoll: after a change of the route the new ack goes out on the new way."""
+        self.cir.vr = 5
+        self.a.l4._sndack(self.cir)
+        peer, count, nr, choke = self.cir.ack_mark
+        self.cir.ack_mark = (object(), count, nr, choke)    # the last ack went over another neighbour
+        self.a.l4._sndack(self.cir)
+        self.assertEqual(len(self._acks()), 2)
+        self.assertEqual(self._held(), 0)
+
     def test_info_frames_are_not_held(self):
         self.cir.vr = 5
         self.a.l4._sndack(self.cir)

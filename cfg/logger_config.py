@@ -92,11 +92,12 @@ def normalize_logging_cfg(cfg) -> dict:
 
 
 class _MainLogFilter(logging.Filter):
-    """ Main log: the log book, the CLI command log and the FT protocol log have own files; BBS and PRP admin only
+    """ Main log: the log book, the CLI command log, the FT protocol log and the APRS bulletin log have own files;
+    BBS and PRP admin only
     from WARNING on (their complete logs have own files). A filter on the file handler, not propagate=False: the PRP
     log stream hangs at the root logger and needs these records. """
     def filter(self, record):
-        if record.name in ('Logbook', 'CmdLog', 'FileTransfer'):
+        if record.name in ('Logbook', 'CmdLog', 'FileTransfer', 'APRSBulletins'):
             return False
         if record.name in ('BBS', 'PRP-Admin'):
             return record.levelno >= logging.WARNING
@@ -340,6 +341,20 @@ if not FT_LOG.handlers:
                                                   datefmt=LOG_DATEFMT))
     FT_LOG.setLevel(logging.INFO)
     FT_LOG.addHandler(fileHandler_ft)
+
+###########################################
+# APRS bulletin log (PRIO 32 E9, APRS 1.0.1 ch. 14 'Logging'): replaced and expired lines of the bulletin board,
+# written by ax25aprs/aprs_sms.py through log_helpers.safe_text (agreed with DEV-Logs, LOGS>APRS-1). Not in the
+# main log (_MainLogFilter); delay=True: no file until a line is written. No switch: a few lines a day.
+APRS_BLN_LOG = logging.getLogger('APRSBulletins')
+if not APRS_BLN_LOG.handlers:
+    fileHandler_aprs_bln = PrivateRotatingFileHandler(
+        f'{CFG_logging_path}aprs_bulletins{dt_str}.log', mode='a', maxBytes=1024 * 1024, backupCount=3,
+        encoding='utf-8', delay=True)
+    fileHandler_aprs_bln.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
+                                                        datefmt=LOG_DATEFMT))
+    APRS_BLN_LOG.setLevel(logging.INFO)
+    APRS_BLN_LOG.addHandler(fileHandler_aprs_bln)
 
 ###########################################
 # NetRom Traffic Log #

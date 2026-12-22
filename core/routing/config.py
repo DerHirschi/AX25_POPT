@@ -25,10 +25,17 @@ import copy
 from cfg.constant import CLI_TYP_NODE
 from core.routing.bridge import getNew_bridge_cfg, normalize_bridge_cfg
 from core.routing.debug_log import getNew_debug_cfg, normalize_debug_cfg
-from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import DEFAULT_PARAMS, PARAM_LIMITS, PARAM_ZERO_OR_MIN, CODE_TYPES, LOCAL, LOCAL_M
+from core.routing.constants import LINK_PAUSE_IP, LINK_PAUSE_RADIO
 from core.routing.ip.ip_config import getNew_ip_cfg, normalize_ip_cfg
 
 CFG_VERSION = 2
+# Revision of the params defaults. A config saved before a revision gets that revision's change once (the params are
+# saved in full, so a default the sysop never touched is a saved value too):
+#   1 (R42, dead interlink): the old defaults link_pause_max 1800 -> 0 (by the port type), link_sabm 5 -> 3; any
+#     other value was set by the sysop and stays.
+PARAMS_REV = 1
+PARAMS_REV_CHANGES = {1: dict(link_pause_max=(1800, 0), link_sabm=(5, 3))}
 LINK_TYPES = ('L', 'L+', 'N-', 'N', 'N+', 'I', 'F')
 LOCAL_LINK_TYPES = ('L', 'L+')
 
@@ -40,6 +47,7 @@ def getNew_routing_cfg() -> dict:
         node_call='',
         alias='',
         params=dict(DEFAULT_PARAMS),
+        params_rev=PARAMS_REV,
         links=[],
         local=[],
         bridge=getNew_bridge_cfg(),
@@ -53,13 +61,15 @@ def getNew_routing_cfg() -> dict:
 
 
 # ---- status beacon (TNN BEACON_STATUS, PAR Statusbake; core/routing/status_beacon.py) -----------
-# (default, low, high); status_ports: radio ports that send it, empty = off (TNN: BEACON metric 3)
+# (default, low, high); status_ports: radio ports that send it, empty = off (TNN: BEACON metric 3);
+# metric_ports: radio ports that send the METRIC beacon per L3RTT measurement (TNN: BEACON metric 2)
 BEACON_LIMITS = dict(status_interval=(300, 300, 3600))
+BEACON_PORT_KEYS = ('status_ports', 'metric_ports')
 
 
 def getNew_beacon_cfg() -> dict:
     cfg = {key: value[0] for key, value in BEACON_LIMITS.items()}
-    cfg.update(status_ports=[])
+    cfg.update({key: [] for key in BEACON_PORT_KEYS})
     return cfg
 
 
@@ -68,12 +78,13 @@ def normalize_beacon_cfg(beacon) -> dict:
     result = getNew_beacon_cfg()
     for key, (default, low, high) in BEACON_LIMITS.items():
         result[key] = max(low, min(high, _int(beacon.get(key, default), default)))
-    ports = []
-    for port_id in list(beacon.get('status_ports', []) or []):
-        port_id = _int(port_id, -1)
-        if port_id >= 0 and port_id not in ports:
-            ports.append(port_id)
-    result['status_ports'] = sorted(ports)
+    for key in BEACON_PORT_KEYS:
+        ports = []
+        for port_id in list(beacon.get(key, []) or []):
+            port_id = _int(port_id, -1)
+            if port_id >= 0 and port_id not in ports:
+                ports.append(port_id)
+        result[key] = sorted(ports)
     return result
 
 
@@ -128,6 +139,12 @@ def ctext_hold_default(port_cfg) -> int:
         return CTEXT_HOLD_IP
     baud = _int(port_cfg.get('parm_baud', 0), 0)
     return CTEXT_HOLD_FAST if baud > 1200 else CTEXT_HOLD_SLOW
+
+
+def link_pause_default(port_typ) -> int:
+    """Longest pause between tries to a dead neighbour when params link_pause_max is 0: IP ports (no channel
+    time) LINK_PAUSE_IP, every other port (radio, unknown) LINK_PAUSE_RADIO."""
+    return LINK_PAUSE_IP if str(port_typ or '').upper() in IP_PORT_TYPES else LINK_PAUSE_RADIO
 
 
 def normalize_auto_cfg(auto) -> dict:
@@ -267,7 +284,21 @@ def normalize_params(params: dict) -> dict:
             continue
         low, high = PARAM_LIMITS.get(key, (0, 1 << 30))
         result[key] = max(low, min(high, _int(value, result[key])))
+        if key in PARAM_ZERO_OR_MIN and result[key]:
+            result[key] = max(PARAM_ZERO_OR_MIN[key], result[key])
     return result
+
+
+def migrate_params(params, rev) -> dict:
+    """The old defaults of every revision after `rev` become the new ones (PARAMS_REV_CHANGES); other values stay."""
+    params = dict(params or {}) if isinstance(params, dict) else {}
+    for number in sorted(PARAMS_REV_CHANGES):
+        if number <= rev:
+            continue
+        for key, (old, new) in PARAMS_REV_CHANGES[number].items():
+            if key in params and _int(params[key], None) == old:
+                params[key] = new
+    return params
 
 
 def _migrate_v1(old: dict) -> dict:
@@ -301,7 +332,8 @@ def normalize_routing_cfg(routing) -> dict:
     result['enabled'] = bool(routing.get('enabled', False))
     result['node_call'] = _norm_call(routing.get('node_call', ''))
     result['alias'] = str(routing.get('alias', '') or '').strip().upper()[:6]
-    result['params'] = normalize_params(routing.get('params', {}))
+    result['params'] = normalize_params(migrate_params(routing.get('params', {}),
+                                                       _int(routing.get('params_rev', 0), 0)))
     result['bridge'] = normalize_bridge_cfg(routing.get('bridge', {}))
     seen = set()
     for entry in list(routing.get('links', []) or []):

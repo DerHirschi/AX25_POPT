@@ -10,6 +10,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from classes.CLbuffers import ListBuffer
 from gui.guiMain import tasker_profile
+from gui.guiMain.tk_gc import MainThreadGC
 from gui import guiNotifyPopup
 from sound.popt_sound import SOUND
 
@@ -31,6 +32,9 @@ class GuiTasker:
         # GC
         self._thread_gc = ListBuffer()  # Thread Garbage colletor
         self._win_gc    = ListBuffer()  # ttk.Frame GC
+        # PRIO 28: cyclic GC only here in the Tk thread (Tk objects must not be freed in a port thread);
+        # switched on by the main window (start_tk_gc), not here: tests build taskers too
+        self._tk_gc     = MainThreadGC()
         # ================================
         # GUI PARAM
         # self._parm_rx_beep_cooldown             = 2  # s
@@ -52,6 +56,7 @@ class GuiTasker:
         # ================================
         # 0.25 Sec Flip
         self._flip025 = True
+        self._core_t_delta = 0.0    # s the core task took in this round (LOGS>GUI-8: no second overload warning)
         # opt-in profiling of slow loops (POPT_GUI_PROFILE, KOORDINATION>GUI-88)
         self._profiler = tasker_profile.make(CFG_logging_path, GUI_TASKER_TIME_D_UNTIL_BURN)
         # ================================
@@ -96,7 +101,9 @@ class GuiTasker:
     def _tasker_loop(self):
         """ one round; returns the delay until the next one, None when quitting is done """
         timer_overall    = time.time()
+        self._core_t_delta = 0.0
         self._guarded('win_gc', self._win_gc_tasker)
+        self._guarded('tk_gc', self._tk_gc_tick)
         if self.quit:
             if self._tasker_quit():
                 return None                         # tasker() stops the profiler
@@ -122,8 +129,14 @@ class GuiTasker:
         if self._profiler is not None:
             self._profiler.stop(t_delta)
         if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
-            log_throttled(logger, logging.WARNING, 'gui_tasker_overload',
-                          self._logTag + f"overload, loop took {round(t_delta, 2)} s")
+            # LOGS>GUI-8: a WARNING only for an overload of the GUI itself; the core part alone over the limit
+            # is the core tasker's warning already
+            # (own throttle key per level: a DEBUG line must not swallow a real GUI overload, LOGS>GUI-9)
+            if getattr(self, '_core_t_delta', 0.0) > GUI_TASKER_TIME_D_UNTIL_BURN:
+                level, key = logging.DEBUG, 'gui_tasker_overload_core'
+            else:
+                level, key = logging.WARNING, 'gui_tasker_overload'
+            log_throttled(logger, level, key, self._logTag + f"overload, loop took {round(t_delta, 2)} s")
             return GUI_TASKER_BURN_DELAY
         return GUI_TASKER_NOT_BURN_DELAY
 
@@ -151,6 +164,9 @@ class GuiTasker:
             logger.info(self._logTag + 'Closing GUI: Done')
         except Exception as ex:
             logger.warning(self._logTag + f"closing GUI: destroy failed: {ex!r}")
+        tk_gc = getattr(self, '_tk_gc', None)
+        if tk_gc is not None:
+            tk_gc.release()         # the Tk objects of the GUI are freed here, in the Tk thread
         return True
 
 
@@ -190,8 +206,10 @@ class GuiTasker:
             timer = time.time()
             self._guarded('popt_core_task', self._popt_handler.popt_core_task)   # a GUI error never stops the core
             t_delta = time.time() - timer
+            self._core_t_delta = t_delta
             if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
-                log_throttled(logger, logging.WARNING, 'ph_tasker_overload',
+                # LOGS>GUI-8 (U3 r40): the core tasker already warns about this round itself
+                log_throttled(logger, logging.DEBUG, 'ph_tasker_overload',
                               f"PH-Tasker: overload, core task took {round(t_delta, 2)} s")
 
         """ Toplevel Win Tasker """
@@ -233,6 +251,8 @@ class GuiTasker:
         if time.time() > self._non_non_prio_task_timer:
             #####################
             self.add_tasker_q(self._gui_root.ConnStatusBar.update_stat_info_conn_timer)
+            if hasattr(self._gui_root.ConnStatusBar, 'update_next'):
+                self.add_tasker_q(self._gui_root.ConnStatusBar.update_next)      # PRIO 69 S4e
             self.add_tasker_q(self._gui_root.update_ft_info)
             self.add_tasker_q(self._check_port_blocking_task)
             self.add_tasker_q(self._gui_root.chBtn_frame.tasker)
@@ -288,6 +308,14 @@ class GuiTasker:
             self._tasker_q.buffer_write(
                 (fnc, arg)
             )
+
+    def start_tk_gc(self) -> bool:
+        """ PRIO 28 (main window, in the Tk thread): cyclic GC from now on only in this loop (gui/guiMain/tk_gc.py) """
+        return self._tk_gc.install()
+
+    def _tk_gc_tick(self):
+        tk_gc = getattr(self, '_tk_gc', None)
+        return tk_gc.tick() if tk_gc is not None else False
 
     def add_thread_gc(self, thread: threading.Thread):
         self._thread_gc.buffer_write(thread)

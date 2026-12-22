@@ -124,6 +124,11 @@ class NewMessageWindow(tk.Toplevel):
         button.pack(fill='y')
         self.bind('<Return>', self._send_message)
 
+    def set_recipient(self, call: str):
+        """ PRIO 67 stage 2 'Message to …': fill in the recipient; sending stays the user's button """
+        self._to_call_var.set(str(call or '').upper())
+        self.lift()
+
     def _on_key_release_inp_txt(self, event=None):
         ind = str(int(float(self._msg_entry.index(tk.INSERT)))) + '.0'
         old_text = self._msg_entry.get(ind,  self._msg_entry.index(tk.INSERT))

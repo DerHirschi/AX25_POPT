@@ -23,16 +23,25 @@ control line, in its own frames: packed while our TX is on or when we switch off
 after it), plain when the peer switched our TX off.
 """
 import logging
+import re
+import time
 from collections import deque
 
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 
-from ax25.ax25_comp.comp_link import CompLink, FAMILY_SP, FAMILIES, limit_paclen
+from ax25.ax25_comp.comp_link import CompLink, FAMILY_SP, FAMILIES, limit_paclen, sid_family
 from ax25.ax25_comp.huff_comp import SP_MAX, TOP_PACLEN_MIN
 
 PEER_ON, PEER_OFF, PEER_GLOBAL = 'on', 'off', ''
+_SID_LINE = re.compile(rb'\[[^\[\]\r\n]+\]')   # a line that is only a SID: '[' ... ']' (bbs_forward.md 2.3)
+PEER_OFFER = 'offer'                # policy: allowed when the peer offered COMP in the SID of this connection
+PEER_PERSON = 'person'              # policy: a station of an explicit person type, allowed without a SID offer
+PERSON_TYPES = frozenset(('SYSOP',))    # UserDB TYP of a station run by a person (cfg.constant.STATION_TYPS)
 COMP_LOG_THROTTLE = Throttle()      # errors reading the settings, per place and kind
+OUT_MAX = 8                         # control lines waiting to be sent (PLAN-PROTOKOLL>FILETRANSFER-7, Security B2)
+SID_LINE_MAX = 80                   # a SID line is short; the first line is read up to this
+NOTICE_GAP = 5.0                    # s: at most one state notice per connection; flapping is told once (Security B3)
 FILL_MAX = SP_MAX                   # plain bytes per unit / frame when filling (SP and TOP: 255)
 
 
@@ -56,9 +65,28 @@ def _log_error(where: str, ex: Exception):
                   f'COMP: settings not readable ({where}): {type(ex).__name__}: {ex}', throttle=COMP_LOG_THROTTLE)
 
 
-def station_allows(user_db_ent) -> bool:
-    """ allow_peer() with the current settings, for one connection """
-    return allow_peer(_ft_cfg(), user_db_ent)
+def peer_policy(cfg: dict, user_db_ent=None) -> str:
+    """ when may the peer switch compression on (Security review R42 B1, DEV-Koordination): PEER_ON (the station
+        is set to 'on' in the UserDB: always), PEER_OFF (set to 'off', or the global setting off: never), PEER_OFFER
+        (the global setting on: only after an offer in the peer's SID on this connection), PEER_PERSON (the global
+        setting on and the station has an explicit person type in the UserDB, TYP SYSOP: its text is its own, a
+        LinKT user keeps COMP without a UserDB setting; DEV-Koordination, SECURITY>FILETRANSFER-13). Empty, unknown
+        or other types and stations not in the UserDB count as 'not a person': BBS, nodes and digis pass someone
+        else's text. A //COMP or #HUF# line of the peer is no offer: it may come from such a text. """
+    value = getattr(user_db_ent, 'comp_peer', PEER_GLOBAL) if user_db_ent is not None else PEER_GLOBAL
+    if value == PEER_ON:
+        return PEER_ON
+    if value == PEER_OFF:
+        return PEER_OFF
+    if not bool((cfg or {}).get('comp_allow_peer', True)):
+        return PEER_OFF
+    typ = str(getattr(user_db_ent, 'TYP', '') or '').strip().upper() if user_db_ent is not None else ''
+    return PEER_PERSON if typ in PERSON_TYPES else PEER_OFFER
+
+
+def station_allows(user_db_ent) -> str:
+    """ peer_policy() with the current settings, for one connection (ConnComp peer_allowed) """
+    return peer_policy(_ft_cfg(), user_db_ent)
 
 
 def default_family() -> str:
@@ -75,22 +103,31 @@ class ConnComp:
     """ compression of one connection """
 
     def __init__(self, peer_allowed=lambda: True, notice=lambda text: None, family_default: str = FAMILY_SP,
-                 clock=None, busy=lambda: False):
+                 clock=None, busy=lambda: False, outgoing=lambda: False):
         """ peer_allowed: called when a peer request comes (settings may change during the connection);
-            notice: one line for the user (QSO window / log); busy: pipe, BBS forward or FT on the connection """
+            notice: one line for the user (QSO window / log); busy: pipe, BBS forward or FT on the connection;
+            outgoing: we called (the SID is then read only before our first text) """
         self._peer_allowed = peer_allowed
         self._busy = busy
+        self._outgoing = outgoing
         self._notice = notice
         self.family_default = family_default if family_default in FAMILIES else FAMILY_SP
         kw = {} if clock is None else {'clock': clock}
+        self._clock = clock or time.monotonic
         self.links = {f: CompLink(f, **kw) for f in FAMILIES}
-        self._out = deque()             # (family, Out) control lines to send, before any user data
+        self._out = deque()             # (family, Out) control lines to send, before any user data (at most OUT_MAX)
+        self.out_dropped = 0            # control lines not queued: the same one waits already, or the queue was full
         self._carry = bytearray()       # user text read while TX was on, not yet sent (COMP-FILL)
         self._carry_family = ''
         self._carry_packed = False      # we switched off ourselves: the carry still goes packed, then the off line
         self._mid_line = False          # the user text sent last did not end with CR/LF
         self._paclen_told = False
         self._was = ''
+        self._told_at = None            # time of the last state notice
+        self._changes = 0               # state changes since the last notice (flapping peer)
+        self._seen = ''
+        self._offered = set()           # families the peer offered in its SID on this connection (Security B1)
+        self._head = bytearray()        # the peer's first line until it is complete (None: read)
 
     # -- state
     def active(self):
@@ -137,9 +174,30 @@ class ConnComp:
         self._tell()
         return ''
 
-    def peer_offers(self, sid):
+    def peer_offers(self, sid) -> bool:
+        """ the SID of the peer on this connection: an offer of COMP lets it switch on (policy PEER_OFFER) """
+        family = sid_family(sid)
+        if family:
+            self._offered.add(family)
         for link in self.links.values():
             link.peer_offers(sid)
+        return bool(family)
+
+    def _first_line(self, data: bytes):
+        """ only the first complete line the peer sends on this connection is read for a SID, and only when it is a
+            SID on its own (PLAN-PROTOKOLL>FILETRANSFER-8): its first input when it called us, the first line of its
+            greeting when we called. Never again later: a SID in a bulletin or a forwarded text offers nothing. """
+        self._head += data
+        head = bytes(self._head).lstrip(b'\r\n')
+        cut = min((i for i in (head.find(b'\r'), head.find(b'\n')) if i >= 0), default=-1)
+        if cut < 0:
+            if len(head) > SID_LINE_MAX:
+                self._head = None               # a long first line: no SID
+            return
+        self._head = None
+        line = head[:cut].strip(b' ')
+        if len(line) <= SID_LINE_MAX and _SID_LINE.fullmatch(line):
+            self.peer_offers(line)
 
     # -- the three hooks
     def tx_waiting(self) -> bool:
@@ -150,7 +208,8 @@ class ConnComp:
         return len(self._carry) + sum(len(out.text) for _family, out in self._out)
 
     def clear(self):
-        """ the TX buffer of the connection is cleared: the carried user text goes with it """
+        """ the TX buffer of the connection is cleared: the carried user text goes with it. Control lines stay: the
+            state has switched already, without its line the peer would stay on (or off) against us """
         self._carry = bytearray()
         self._carry_packed = False
 
@@ -203,7 +262,17 @@ class ConnComp:
         """ user text that goes out now: remember whether it ended inside a line """
         if text:
             self._mid_line = text[-1:] not in (b'\r', b'\n')
+            if self._head is not None and self._we_called():
+                self._head = None           # we called and sent first: the peer's next line may answer our text
         return text
+
+    def _we_called(self) -> bool:
+        try:
+            return bool(self._outgoing())
+        except Exception as e:      # fail-closed: unknown direction counts as 'we called'
+            log_throttled(logger, logging.WARNING, ('comp', 'outgoing', type(e).__name__),
+                          f"COMP: connection direction unknown ({e})", throttle=COMP_LOG_THROTTLE)
+            return True
 
     def _send_carry(self, paclen: int, read_plain) -> bytearray:
         """ the next frame of the carry, before any control line (PLAN-PROTOKOLL>FILETRANSFER-5 (b), SOLL 1) """
@@ -227,8 +296,13 @@ class ConnComp:
         data = bytes(data)
         act = self.active() or next((x for x in self.links.values() if x.declining()), None)
         busy = self._is_busy()
+        if self._head is not None:
+            if busy or act is not None:
+                self._head = None               # a pipe, forward or FT first, or switched by us: no SID read
+            else:
+                self._first_line(data)
         if act is not None:
-            act.allow_peer = not busy and self._allowed()  # switching off still acts
+            self._permit(act, busy)                     # switching off still acts
             text, answers = act.receive(data)
             self._queue(act.family, answers)
         elif busy:
@@ -237,13 +311,13 @@ class ConnComp:
                 link.reset_lines()
         else:
             text = data
-            allowed = None
+            policy = None
             for link in self.links.values():
                 if self.active() is not None:
                     break                           # one family switched on: the other one stays off
-                if allowed is None:
-                    allowed = self._allowed()
-                link.allow_peer = allowed
+                if policy is None:
+                    policy = self._policy()
+                self._permit(link, False, policy)
                 self._queue(link.family, link.feed(text))
         self._tell()
         return text
@@ -256,16 +330,47 @@ class ConnComp:
             _log_error('busy', ex)
             return True
 
-    def _allowed(self) -> bool:
+    def _policy(self):
         try:
-            return bool(self._peer_allowed())
+            return self._peer_allowed()
         except Exception as ex:     # a broken setting or UserDB: fail-closed, the frame still goes on (B-0318)
             _log_error('allow_peer', ex)
-            return False
+            return PEER_OFF
+
+    def _permit(self, link, busy: bool, policy=None):
+        """ allow_peer and answer_decline of a link for the frame now. policy: PEER_ON / PEER_OFF / PEER_OFFER, or a
+            bool of an older caller (True = may switch) """
+        policy = self._policy() if policy is None else policy
+        offered = link.family in self._offered
+        if policy is True or policy in (PEER_ON, PEER_PERSON):
+            allowed = True
+        elif policy == PEER_OFFER:
+            allowed = offered
+        else:
+            allowed = False
+        link.allow_peer = bool(allowed) and not busy
+        link.answer_decline = offered or policy is True or policy in (PEER_ON, PEER_PERSON)
 
     def _queue(self, family: str, outs):
+        """ control lines to send: the same line is not queued twice while it waits (one answer tells the peer
+            the same); at most OUT_MAX, then the oldest of the same family gives way, else the line is dropped """
         for out in outs:
-            self._out.append((family, out))
+            item = (family, out)
+            if item in self._out:
+                self._dropped(item, 'the same line waits already')
+                continue
+            if len(self._out) >= OUT_MAX:
+                old = next((x for x in self._out if x[0] == family), None)
+                if old is None:
+                    self._dropped(item, 'queue full')
+                    continue
+                self._out.remove(old)
+                self._dropped(old, 'queue full, replaced by a newer line')
+            self._out.append(item)
+
+    def _dropped(self, item, why: str):
+        self.out_dropped += 1
+        logger.debug(f'COMP: control line {item[1].text!r} ({item[0]}) not sent: {why} ({self.out_dropped})')
 
     def _tell(self):
         """ one notice when the state changes (on / off / error) """
@@ -276,9 +381,19 @@ class ConnComp:
         err = next((x.error for x in self.links.values() if x.error), '')
         if err:
             now = f'err:{err}'
+        if now != self._seen:
+            self._seen = now
+            self._changes += 1
         if now == self._was:
             return
+        t = self._clock()
+        if self._told_at is not None and t - self._told_at < NOTICE_GAP:
+            return                                  # told with the next call after the gap (holding() polls)
+        self._told_at = t
+        changes, self._changes = self._changes, 0
         self._was = now
+        if changes > 1:
+            self._notice(f'COMP: {changes} switches within {NOTICE_GAP:.0f} s')
         if err:
             self._notice(f'COMP: {err}')
         elif act is None:

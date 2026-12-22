@@ -65,5 +65,17 @@ class TestPlanStatus(unittest.TestCase):
         self.assertEqual(_bbs(text='%1\rMAIL\r').plan_status()[0]['rule_text'], 'alle 10 min')
 
 
+class TestPercentZero(unittest.TestCase):
+    """ E6 (CONVERSE>BBS-5): '%0' in the beacon text switches the beacon off like FBB """
+
+    def test_off_in_task_and_plan(self):
+        b = _bbs(text='%0\rMAIL\r$Q\r')
+        for now in (1000.0, 1000.0 + 3600, 1000.0 + 7200):
+            b._mail_beacon_task(now=now)
+        b.send_mail_beacon.assert_not_called()
+        (entry,) = b.plan_status()
+        self.assertEqual((entry['rule_text'], entry['enabled'], entry['next_due']), ('aus (%0)', False, None))
+
+
 if __name__ == '__main__':
     unittest.main()

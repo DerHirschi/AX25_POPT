@@ -5,7 +5,10 @@ from cfg.constant import COLOR_MAP, FONT_STAT_BAR, STATION_TYPS, STAT_BAR_TXT_CL
     ENCODINGS, CLI_TYP_DIGI, CLI_TYP_PIPE
 from cfg.logger_config import logger
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
-from fnc.str_fnc import get_time_delta
+from fnc.str_fnc import get_time_delta, get_strTab
+from cfg.popt_config import POPT_CFG
+from gui.guiMain.frames import status_next as sn
+from gui.gui_classes.guiCL_tooltip import Tooltip
 
 
 class ConnStatusBar(ttk.Frame):
@@ -28,6 +31,9 @@ class ConnStatusBar(ttk.Frame):
         self._stat_info_timer_var       = tk.StringVar(self)
         self._stat_info_encoding_var    = gui_root_cl.stat_info_encoding_var
         self._stat_info_status_var      = tk.StringVar(self)
+        self._next_var                  = tk.StringVar(self)     # PRIO 69 S4e 'Next: …' (off by default)
+        self._next_full                 = ''
+        self._next_eid                  = None
 
         # ================================
         self._init_frame()
@@ -75,6 +81,13 @@ class ConnStatusBar(ttk.Frame):
         stat_f.pack(side='left', expand=False, anchor="center")
         time_f.pack(side='left', expand=False, anchor="center", padx=7)
         enc_f.pack( side='left', expand=False, anchor="center", fill='x')
+        # PRIO 69 S4e: 'Next: …' of the planner, right of the encoding; packed only while switched on
+        self._next_f = ttk.Frame(self)
+        self.next_label = ttk.Label(self._next_f, textvariable=self._next_var, cursor='hand2',
+                                    font=(FONT_STAT_BAR, STAT_BAR_SIZE))
+        self.next_label.pack(fill='x', padx=(6, 2))
+        self.next_label.bind('<Button-1>', self._open_next)
+        self._next_tip = Tooltip(self.next_label, lambda: self._next_full)
 
         fg, bg = self._get_colorMap()
 
@@ -191,6 +204,29 @@ class ConnStatusBar(ttk.Frame):
             highlightthickness=0,
         )
         txt_encoding_ent.pack(fill='x', expand=False)
+
+    # ================================
+    def update_next(self):
+        """ 1-s tasker (Tk thread): the planner's next run; the widget changes only when the text changes """
+        lang = POPT_CFG.get_guiCFG_language()
+        shown, full, eid = sn.next_text(self._popt_handler, POPT_CFG.get_planner_cfg(),
+                                        lambda key: get_strTab(key, lang))
+        self._next_full, self._next_eid = full, eid
+        if shown != self._next_var.get():
+            self._next_var.set(shown)
+        packed = bool(self._next_f.winfo_manager())
+        if shown and not packed:
+            self._next_f.pack(side='left', expand=False, anchor='center')
+        elif not shown and packed:
+            self._next_f.pack_forget()
+
+    def _open_next(self, _event=None):
+        """ click: planner window, at the entry if there is one (DEV-Scheduler show_entry) """
+        self._toplevelMng.open_window('planner')
+        win = getattr(self._toplevelMng, 'planner_win', None)
+        show = getattr(win, 'show_entry', None)
+        if self._next_eid and callable(show):
+            show(self._next_eid)
 
     # ================================
     def update_station_info(self):

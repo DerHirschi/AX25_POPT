@@ -19,7 +19,7 @@ from ax25.ax25_netrom.codec import is_valid_call
 from core.routing.config import CTEXT_HOLD_MAX
 from core.routing.config import LINK_TYPES, LOCAL_LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, BEACON_LIMITS, \
     norm_alias
-from core.routing.constants import PARAM_LIMITS
+from core.routing.constants import PARAM_LIMITS, PARAM_ZERO_OR_MIN
 from core.routing.ip.ip_codec import ip2int, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE
 
@@ -151,9 +151,10 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
             continue
         low, high = PARAM_LIMITS[key]
         number = _int(value)
-        if number is None or not low <= number <= high:
-            add(Problem(ERROR, f'param {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
-                                                                          value=value)))
+        floor = PARAM_ZERO_OR_MIN.get(key, 0)
+        if number is None or not low <= number <= high or 0 < number < floor:
+            add(Problem(ERROR, f'param {key}', 'rt_val_param_range',
+                        dict(name=key, low=f'{low}, {floor}' if floor else low, high=high, value=value)))
 
     # ---- route check (Phase 7) -------------------------------------------------
     check = draft.get('check', {}) if isinstance(draft.get('check'), dict) else {}
@@ -209,7 +210,8 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         if number is None or not low <= number <= high:
             add(Problem(ERROR, f'beacon {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
                                                                            value=beacon.get(key))))
-    beacon_ports = sorted({_int(p) for p in list(beacon.get('status_ports', []) or []) if _int(p) is not None})
+    beacon_ports = sorted({_int(p) for key in ('status_ports', 'metric_ports')
+                           for p in list(beacon.get(key, []) or []) if _int(p) is not None})
     for port_id in [p for p in beacon_ports if p in virtual_ports]:
         add(Problem(WARNING, 'beacon', 'rt_val_beacon_port_virtual', dict(port=port_id)))
 
@@ -302,7 +304,7 @@ def diff_configs(old: dict, new: dict, prefix: str = '') -> list[str]:
     result = []
     if isinstance(old, dict) and isinstance(new, dict):
         for key in sorted(set(old) | set(new), key=str):
-            if key in ('cli_rights', 'version'):
+            if key in ('cli_rights', 'version', 'params_rev'):
                 continue
             result += diff_configs(old.get(key), new.get(key), f'{prefix}.{key}' if prefix else str(key))
         return result

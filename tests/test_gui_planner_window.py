@@ -70,6 +70,10 @@ class TestPlannerWindow(unittest.TestCase):
             pass
         self.tk_root.destroy()
 
+    def show_system(self):
+        self.win._show_system.set(True)
+        self.win.refresh()
+
     def select(self, eid):
         self.win.up_tree.selection_set(eid)
         self.win.update_idletasks()
@@ -81,7 +85,10 @@ class TestPlannerWindow(unittest.TestCase):
     def test_w01_rows_and_manager(self):
         self.assertIs(self.manager.planner_win, self.win)
         iids = self.win.up_tree.get_children()
-        self.assertEqual(set(iids), {'beacon:1:MD1XXX>BEACON', 'fwd:MD2BBS', 'job:db_nightjob'})
+        self.assertEqual(set(iids), {'beacon:1:MD1XXX>BEACON', 'fwd:MD2BBS'})   # §9.5: system jobs hidden
+        self.show_system()
+        self.assertEqual(set(self.win.up_tree.get_children()),
+                         {'beacon:1:MD1XXX>BEACON', 'fwd:MD2BBS', 'job:db_nightjob'})
         beacon = self.win.up_tree.item('beacon:1:MD1XXX>BEACON', 'values')
         self.assertEqual((beacon[1], beacon[2], beacon[4], beacon[6]), ('in 10 min', 'Beacon', 'BEACON / P1', 'active'))
         self.assertEqual(self.win.up_tree.item('job:db_nightjob', 'values')[6], 'display only')
@@ -93,6 +100,7 @@ class TestPlannerWindow(unittest.TestCase):
         self.select('beacon:1:MD1XXX>BEACON')
         self.assertFalse(self.disabled(self.win.btn_trigger) or self.disabled(self.win.btn_suspend))
         self.assertTrue(self.disabled(self.win.btn_resume))
+        self.show_system()
         self.select('job:db_nightjob')
         self.assertTrue(self.disabled(self.win.btn_trigger) and self.disabled(self.win.btn_suspend))
 
@@ -131,6 +139,7 @@ class TestPlannerWindow(unittest.TestCase):
     def test_w05_history_filter(self):
         self.planner.report('job:db_nightjob', P.ERROR, 'backup: disk full', ts=T0 - 10)
         self.planner.report('job:db_nightjob', P.OK, '', ts=T0 - 5)
+        self.show_system()
         self.win.refresh()
         self.assertEqual(len(self.win.hist_tree.get_children()), 2)
         self.win._filter.set(P.ERROR)
@@ -170,10 +179,74 @@ class TestPlannerWindow(unittest.TestCase):
         from gui.gui_classes import guiCL_fit
         for i in range(30):
             self.planner.report('job:db_nightjob', P.ERROR, 'backup: ' + 'x' * 120, ts=T0 - i)
+        self.win._show_system.set(True)
         self.win.refresh()
         self.win.deiconify()
         rows = guiCL_fit.fit_report(self.win)
         self.assertEqual(rows, [], [guiCL_fit.fit_line('planner', r) for r in rows])
+
+    # ------------------------------------------------------------ S4d
+    def test_w10_kind_filter(self):
+        self.win._kind.set(self.win._kind_texts[m_kinds().index('FWD')])
+        self.win.refresh()
+        self.assertEqual(self.win.up_tree.get_children(), ('fwd:MD2BBS',))
+        self.assertEqual(self.win.kind(), 'FWD')
+
+    def test_w11_not_running_hint_and_grey_buttons(self):
+        self.select('beacon:1:MD1XXX>BEACON')
+        self.assertFalse(self.win.not_running.winfo_manager())
+        with mock.patch.object(self.planner, 'is_ticking', return_value=False):
+            self.win.refresh()
+            self.assertTrue(self.win.not_running.winfo_manager())
+            self.assertTrue(self.disabled(self.win.btn_trigger) and self.disabled(self.win.btn_suspend))
+        self.win.refresh()
+        self.assertFalse(self.win.not_running.winfo_manager())
+        self.assertFalse(self.disabled(self.win.btn_trigger))
+
+    def test_w12_settings_of_the_source(self):
+        opened, shown = [], []
+
+        class BBSSettingsMain:
+            def show_tab(self, key):
+                shown.append(key)
+                return True
+
+        class SettingsMain(BBSSettingsMain):
+            pass
+        self.manager.open_settings_window = opened.append
+        self.manager.get_settings_windows = lambda: [SettingsMain(), BBSSettingsMain()]
+        self.select('fwd:MD2BBS')
+        self.assertFalse(self.disabled(self.win.btn_settings))
+        self.win._on_settings()
+        self.assertEqual((opened, shown), (['pms_all_sett'], ['fwd_settings']))   # the BBS window, not the first
+        self.show_system()
+        self.select('job:db_nightjob')
+        self.assertTrue(self.disabled(self.win.btn_settings))                      # a job has no dialog
+
+    def test_w13_clear_view_only(self):
+        self.planner.report('job:db_nightjob', P.OK, '', ts=T0 - 5)
+        self.show_system()
+        self.assertEqual(len(self.win.hist_tree.get_children()), 1)
+        self.win._on_clear_history()
+        self.assertEqual(self.win.hist_tree.get_children(), ())
+        self.assertEqual(len(self.planner.history(10)), 1)                         # the planner keeps it
+        self.planner.report('job:db_nightjob', P.ERROR, 'late', ts=T0 + 5)
+        self.win.refresh()
+        self.assertEqual(len(self.win.hist_tree.get_children()), 1)
+
+    def test_w14_show_entry(self):
+        self.win._kind.set(self.win._kind_texts[m_kinds().index('FWD')])
+        self.win.refresh()
+        self.assertTrue(self.win.show_entry('job:db_nightjob'))                # filter off, system jobs on
+        self.assertEqual(self.win.up_tree.selection(), ('job:db_nightjob',))
+        self.assertTrue(self.win._show_system.get())
+        self.assertFalse(self.win.show_entry('beacon:9:MD9XXX>BEACON'))
+        self.assertFalse(self.win.show_entry(''))
+
+
+def m_kinds():
+    from schedule import plan_view as model
+    return model.KIND_FILTERS
 
 
 if __name__ == '__main__':

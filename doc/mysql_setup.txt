@@ -1,20 +1,47 @@
+PoPT with MySQL / MariaDB instead of SQLite
+==========================================================================
+
+1. Python driver
+-------------------------------------------------------------------------
 pip uninstall mysql-connector-python
 pip uninstall mysql-connector
 pip install mysql-connector-python
+
+2. Database and user (in the mysql / mariadb client)
 -------------------------------------------------------------------------
-mysql:
 CREATE DATABASE IF NOT EXISTS popt_db;
 CREATE USER 'popt'@'localhost' IDENTIFIED BY '<YOUR_PASSWORD>';
 GRANT ALL PRIVILEGES ON popt_db.* TO 'popt'@'localhost';
 FLUSH PRIVILEGES;
-# Reset/Set MID/BID in DB popt_db
-ALTER TABLE pms_out_msg AUTO_INCREMENT = 350;
 
+3. Access in PoPT
 -------------------------------------------------------------------------
-Change in constants.py:
-MYSQL = True # MYSQL/SQLITE
-optional:
-MYSQL_USER = 'popt'
-MYSQL_PASS = '<YOUR_PASSWORD>'
-MYSQL_HOST = '127.0.0.1'
-MYSQL_DB = 'popt_db'
+Backend, server, database name, user and password are set in the settings
+under "Database" (section db_cfg of the configuration), not in constants.py
+any more.
+
+4. BID counter (only if you really need it)
+-------------------------------------------------------------------------
+# Sets the counter for MID/BID of the own BBS in popt_db:
+ALTER TABLE pms_out_msg AUTO_INCREMENT = 350;
+WARNING: a value that is too small hands out BIDs that were already used.
+Other BBS then drop these mails as duplicates. Only set a value above the
+highest BID this box has ever sent.
+
+5. Backup
+-------------------------------------------------------------------------
+The nightly backup and check of PoPT (and tools/popt_dbtool.py) only work
+with SQLite so far. With MySQL/MariaDB the night job says once in the log
+that it does not back up; cleaning up old entries still runs.
+Back up the database yourself, e.g. every night:
+  mariadb-dump --single-transaction --routines popt_db | gzip > popt_db_$(date +%F).sql.gz
+(with MySQL the program is called mysqldump). --single-transaction backs up
+while PoPT runs, without locks, as long as all tables are InnoDB (default).
+Do not put the password on the command line; put it into ~/.my.cnf
+(section [client], mode 600).
+Restore with PoPT stopped, into a new, empty database:
+  mariadb -e "CREATE DATABASE popt_db_restore"
+  gunzip < popt_db_DATE.sql.gz | mariadb popt_db_restore
+Then give the PoPT user rights on it (GRANT as in section 2) and set the
+database name in the settings under "Database" to popt_db_restore. The old
+database stays untouched until you are sure.

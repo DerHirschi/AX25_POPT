@@ -96,7 +96,8 @@ class TestWakeAndTick(unittest.TestCase):
 
     @staticmethod
     def _dup_warnings(log):
-        return [c for c in log.call_args_list if c.args[2] == ('core_tasker_dup', '_routing_task')]
+        # L2 (R42): inside a round one summary line 'core_tasker_dup' that names the tasks
+        return [c for c in log.call_args_list if c.args[2] == 'core_tasker_dup' and '_routing_task' in c.args[3]]
 
     def test_wake_with_tick_due_runs_once_without_warning(self):
         handler = _Handler()

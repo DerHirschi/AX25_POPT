@@ -10,6 +10,7 @@ from tkinter import messagebox, ttk, simpledialog
 
 from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
+from gui.security import row_menus as rmenu
 from gui.security.model import tr
 from gui.security.widgets import DetailText, danger_frame, apply_tags
 from gui.security.tab_allow import PortAllowPage
@@ -59,6 +60,7 @@ class BansTab(ttk.Frame):
             ('source', tr('sec_col_source'), 80),
         ])
         self._tree.pack(fill=tk.BOTH, expand=True)
+        self._tree.row_menu([rmenu.events_of_ip(win, self._tree, 'target')])
         self._tree.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
         self._empty = ttk.Label(left, text=tr('sec_no_bans'), wraplength=520, justify=tk.LEFT)
         # new ban (below the list: fits small screens)
@@ -228,6 +230,7 @@ class CallsTab(ttk.Frame):
             ('reason', tr('sec_col_reason'), 200),
         ])
         self._tree.pack(fill=tk.BOTH, expand=True)
+        self._tree.row_menu([rmenu.open_userdb(win, self._tree)])
         self._tree.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
         self._empty = ttk.Label(left, text=tr('sec_no_calls'), wraplength=520, justify=tk.LEFT)
         form = ttk.LabelFrame(left, text=tr('sec_new_call'), padding=6)
@@ -269,6 +272,7 @@ class CallsTab(ttk.Frame):
                                     ('fails', tr('sec_col_fails'), 50, tk.E), ('left', tr('sec_col_left'), 60, tk.E)],
                             height=4)
         self._waits.pack(fill=tk.X)
+        self._waits.row_menu([rmenu.open_userdb(win, self._waits), rmenu.events_of_service(win, self._waits)])
         self._waits_empty = ttk.Label(waits, text=tr('sec_no_login_waits'), wraplength=300, justify=tk.LEFT)
         ttk.Button(waits, text=tr('sec_btn_login_unlock'), command=self._login_unlock).pack(anchor='e', pady=(4, 0))
         danger = danger_frame(right, tr('sec_danger'))
@@ -450,10 +454,10 @@ class EventsTab(ttk.Frame):
         ], height=20)
         self._tree.pack(fill=tk.BOTH, expand=True)
         self._tree.tree.bind('<Double-1>', lambda _e: self._filter_ip())
-        self._tree.context_menu([
-            (tr('sec_menu_filter_ip'), lambda _iid: self._filter_ip()),
-            (tr('sec_menu_ban_ip'), lambda _iid: self._ban_ip()),
-        ])
+        self._tree.row_menu([('action', tr('sec_menu_filter_ip'), lambda _iid: self._filter_ip(), rmenu.has_host),
+                             rmenu.show_ban(win, self._tree),
+                             ('action', tr('sec_menu_ban_ip'), lambda _iid: self._ban_ip(), rmenu.has_host),
+                             rmenu.events_of_service(win, self._tree), rmenu.rule_of_event(win, self._tree)])
 
     def prefill(self, search: str = '', service=None, **_kw):
         self._search.set(search)
@@ -504,15 +508,15 @@ class EventsTab(ttk.Frame):
     def _filter_ip(self):
         iid = self._tree.selected()
         if iid:
-            ip = self._tree.tree.set(iid, 'ip')
-            if ip and ip != '–':
+            ip = rmenu.host_of(self._tree.tree.set(iid, 'ip'))
+            if ip:
                 self._search.set(ip)
 
     def _ban_ip(self):
         iid = self._tree.selected()
         if iid:
-            ip = self._tree.tree.set(iid, 'ip')
-            if ip and ip != '–':
+            ip = rmenu.host_of(self._tree.tree.set(iid, 'ip'))
+            if ip:
                 kind = self._tree.tree.set(iid, 'kind')
                 self._win.show('bans', target=ip, reason=kind.split(' ', 1)[-1])
 
@@ -554,6 +558,7 @@ class AuditTab(ttk.Frame):
             ('ip', tr('sec_col_ip'), 130), ('detail', tr('sec_col_detail'), 420),
         ], height=20)
         self._tree.pack(fill=tk.BOTH, expand=True)
+        self._tree.row_menu([rmenu.open_userdb(win, self._tree), rmenu.events_of_ip(win, self._tree)])
 
     def update_snapshot(self, snap: dict):
         self._snap = snap
@@ -665,6 +670,7 @@ class NoticesTab(ttk.Frame):
         self._tree.pack(fill=tk.BOTH, expand=True)
         self._tree.tree.configure(selectmode='extended')
         self._tree.tree.bind('<Double-1>', lambda _e: self._cause())
+        self._tree.row_menu([('action', tr('sec_btn_ntc_cause'), lambda _iid: self._cause())])
         self._tree.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_fix())
         self._snap = {}
 

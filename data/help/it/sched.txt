@@ -1,0 +1,27 @@
+# Aiuto CLI PoPT (sched, it) - righe <= 79 caratteri, vedi data/help/README.txt
+@short Pianificatore: prossime esecuzioni, cronologia, esegui, sospendi
+@syntax SCHED
+@syntax SCHED N [<n>] [<tipo>]
+@syntax SCHED H [<n>] [<tipo>] [OK|SKIP|ERR]
+@syntax SCHED I <NR>
+@syntax SCHED T <NR> [J|N]
+@syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
+@syntax SCHED R <NR>
+@see AUDIT
+Mostra le attività del pianificatore: beacon, beacon APRS, forward,
+AutoMail, regole e attività. La stessa lista della finestra Pianificatore.
+SCHED mostra le prossime 10 esecuzioni con un numero. SCHED N ne mostra n
+(al massimo 50), SCHED H la cronologia, la più recente prima (al massimo
+100). Tipo: BAKE, APRS, FWD, MAIL, REGEL, JOB, MBAKE o CMD.
+SCHED I <nr> mostra una voce con piano, stato e ultime esecuzioni.
+Il numero viene dall'ultima lista di SCHED o SCHED N.
+SCHED T <nr> esegue subito. Trasmette in aria, perciò prima c'è una
+domanda; solo SCHED T <nr> J esegue. Freno di trasmissione e blocchi
+valgono anche qui.
+SCHED S <nr> sospende: senza durata fino a nuovo ordine, altrimenti da 1H
+a 168H, da 1D a 30D o TOMORROW (fino a mezzanotte). SCHED R <nr> riprende.
+La sospensione dura fino al riavvio di PoPT.
+Leggere richiede il diritto sched_view, T, S e R il diritto sched_admin.
+Dopo il login SYS funzionano entrambi.
+Esempio:
+  SCHED H 20 BAKE ERR

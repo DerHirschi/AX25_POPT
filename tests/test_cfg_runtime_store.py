@@ -224,9 +224,9 @@ class MoveKeysTest(TmpDataDirMixin, unittest.TestCase):
         order = []
         real = runtime_store.write_file_atomic
 
-        def spy(path, fn):
+        def spy(path, fn, **kw):
             order.append(('write', 'aprs_node_tab' in config))   # keys still in the main config
-            return real(path, fn)
+            return real(path, fn, **kw)
 
         with mock.patch.object(runtime_store, 'write_file_atomic', spy):
             with self.assertLogs('PoPT', 'INFO') as logs:
