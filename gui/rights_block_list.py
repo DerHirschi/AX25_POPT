@@ -7,9 +7,13 @@ Security > Calls (POPT_CFG['block_list'], connects per port) - both name the oth
 Rules (SECURITY>GUI-2-9): set locally only (this field), never the own calls (the sysop would lock himself out of
 PRP and web), every change into the security audit (calls only).
 """
+import logging
 import re
 
+from cfg.log_helpers import log_throttled
 from core.wizard.checks import is_valid_call
+
+logger = logging.getLogger(__name__)
 
 _SPLIT = re.compile(r'[\s,;]+')
 
@@ -56,5 +60,6 @@ def audit_change(added, removed, security=None):
             from core.security import get_security
             security = get_security()
         security.audit('rights', 'block_list_set', added=list(added), removed=list(removed))
-    except Exception:       # noqa: BLE001 - the audit must never stop the editor
-        pass
+    except Exception as ex:     # noqa: BLE001 - the audit must never stop the editor; its loss goes to the log
+        log_throttled(logger, logging.WARNING, ('rights_block_list', 'audit', type(ex).__name__),
+                      f'Rights block list: change saved, security audit failed: {ex!r}')

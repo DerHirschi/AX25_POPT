@@ -35,7 +35,9 @@ class TestModel(unittest.TestCase):
         sec.audit.reset_mock()
         rbl.audit_change([], [], security=sec)
         sec.audit.assert_not_called()
-        rbl.audit_change(['MD4GHI'], [], security=mock.Mock(audit=mock.Mock(side_effect=RuntimeError)))
+        with self.assertLogs('gui.rights_block_list', 'WARNING') as logs:      # never raises, but logged
+            rbl.audit_change(['MD4GHI'], [], security=mock.Mock(audit=mock.Mock(side_effect=RuntimeError('x'))))
+        self.assertIn('audit failed', logs.output[0])
 
     def test_counter_check_the_list_blocks(self):
         """ Gegenprobe: what the field saves blocks the station (blocked_reason), the emptied field no more """
