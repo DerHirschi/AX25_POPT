@@ -21,11 +21,13 @@ RECEIVERS_MAX = 64              # broadcast: receivers whose last GAPS the sende
 COMP_GAIN = 0.9                 # compress only when it saves at least 10 %
 
 S_ANN, S_ROUND, S_QRY, S_END = 'ann', 'round', 'qry', 'end'
+STALE_RESENDS = 2       # broadcast: old gaps of a silent receiver go out again at most this often (C.5 point 5)
 
 
 class TxObj:
     __slots__ = ('own', 'peer', 'port_id', 'vias', 'ann', 'data', 'blist', 'state', 'round', 'tries', 'due',
-                 'wanted', 'gaps', 'resent', 'on_done', 'outs', 'result', 'heard_gaps', 'pending', 'ctl', 'wait', 'receivers', 'heard_rx', 'prounds')
+                 'wanted', 'gaps', 'resent', 'on_done', 'outs', 'result', 'heard_gaps', 'pending', 'ctl', 'wait', 'receivers', 'heard_rx', 'prounds',
+                 'rx_round', 'sent_in')
 
     @property
     def broadcast(self) -> bool:
@@ -105,6 +107,8 @@ class ObjSender:
         t.receivers = {}                # broadcast: call -> wanted indexes of its last GAPS (empty: complete,
                                         # None: only heard in round 0, its wants went out in round 1)
         t.heard_rx = set()              # broadcast: receivers heard in this round
+        t.rx_round = {}                 # broadcast: call -> ROUND of its last GAPS
+        t.sent_in = {}                  # index -> rounds the piece went out in (PRP-C4)
         t.prounds = 0                   # rounds with pieces (rounds_max); QRY-only rounds do not count
         t.gaps = {}
         t.heard_gaps = False
@@ -174,6 +178,7 @@ class ObjSender:
                 t.pending.insert(0, index)
                 return
             t.outs.append(out)
+            t.sent_in.setdefault(index, []).append(t.round)
 
     def _send_qry(self, t):
         t.state = S_QRY
@@ -210,6 +215,16 @@ class ObjSender:
             if not t.broadcast and directed and sender == t.peer and gaps.have == of.HAVE_ALL:
                 self._end(t, of.DONE_OK)    # signed and fresh: complete is complete, whatever round it names
                 continue
+            if t.broadcast and not directed and gaps.round == 0 and t.state != S_ANN and sender not in t.receivers:
+                # C.5 point 5 (PRP-C4 b, spec bc918fbb): the answer of a late receiver to a later ANN. Remembered as
+                # 'heard only in round 0' (no DONE ok while it is open), its gaps go into the next round
+                if len(t.receivers) < RECEIVERS_MAX:
+                    t.receivers[sender] = frozenset() if gaps.have == of.HAVE_ALL else None
+                    t.rx_round[sender] = 0
+                    if gaps.have != of.HAVE_ALL:
+                        limit = t.ann.l + t.ann.n
+                        t.wanted |= {i for i in gaps.indexes() if i < limit}
+                continue
             if t.state == S_ROUND or gaps.round != (0 if t.state == S_ANN else t.round):
                 continue
             limit = t.ann.l + t.ann.n
@@ -220,6 +235,7 @@ class ObjSender:
                     if len(t.receivers) < RECEIVERS_MAX or sender in t.receivers:
                         t.receivers[sender] = frozenset() if gaps.have == of.HAVE_ALL else \
                             (None if gaps.round == 0 else frozenset(idx))
+                        t.rx_round[sender] = gaps.round
                         t.heard_rx.add(sender)
                     if gaps.have != of.HAVE_ALL:
                         t.wanted |= idx
@@ -278,11 +294,24 @@ class ObjSender:
                 if t.broadcast:
                     # a receiver not heard in this round keeps the pieces of its last GAPS: its answer may have
                     # collided (hidden stations) or been lost (TESTWACHE>PRP-6, C.5 point 6)
+                    # PRP-C4: at most STALE_RESENDS times since that GAPS. With NAK suppression (C.7.5) a receiver
+                    # that got the pieces is silent on purpose; resending its old gaps for ever ran to rounds_max
+                    # and ended 'given up' although every receiver was complete (TESTWACHE>PRP-7).
+                    # Before 'DONE ok' with such gaps left out, one QRY without pieces: a receiver still missing them
+                    # answers (nothing covers its gaps), a complete one stays silent.
+                    capped = False
                     for call, want in t.receivers.items():
                         if call not in t.heard_rx and want:
-                            t.wanted |= want
+                            asked = t.rx_round.get(call, 0)
+                            still = {i for i in want
+                                     if sum(1 for r in t.sent_in.get(i, ()) if r > asked) < STALE_RESENDS}
+                            t.wanted |= still
+                            capped = capped or len(still) < len(want)
                     if t.wanted:
                         self._start_round(t)
+                    elif capped and t.tries < 2 and t.round < 255:
+                        t.round += 1            # the check: QRY only, does not count against rounds_max
+                        self._send_qry(t)
                     elif all(want is not None for want in t.receivers.values()):
                         self._end(t, of.DONE_OK)
                     elif t.tries < QRY_TRIES and t.round < 255:

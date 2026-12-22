@@ -385,7 +385,11 @@ class ObjReceiver:
                 # C.9: the current round or the next one; at most one GAPS per round and one per half gap time
                 if o.entry.complete and o.all_sent >= ALL_REPEATS:
                     continue            # said twice: the sender knows (keeps the channel free for the others)
-                if rnd not in (o.round, o.round + 1) or o.gaps_at is not None and \
+                # C.9 (PRP-C4 b, spec bc918fbb): a receiver that has not sent a GAPS with ROUND > 0 yet (joined late,
+                # heard a later ANN) takes the ROUND of the next QRY it hears, also a later one; then again only the
+                # current round or the next. A forged far QRY moves only this receiver's first step.
+                late = not any(r > 0 for r in o.gaps_sent) and rnd > o.round
+                if not late and rnd not in (o.round, o.round + 1) or o.gaps_at is not None and \
                         now - o.gaps_at < self._ctx.gap_wait(True) / 2:
                     continue
                 o.round = rnd
