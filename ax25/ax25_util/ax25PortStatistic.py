@@ -21,6 +21,7 @@ from cfg.logger_config import logger
 
 BW_BUCKET_SEC = 10
 BW_BUCKETS = 60
+BW_CLOCK_BACK = 3       # the clock stood this many buckets behind the history: it was set back (NTP step)
 
 FRAME_TYPES = ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR')
 
@@ -94,6 +95,7 @@ class PortStatistic:
         bucket = int(rx_time.timestamp() // BW_BUCKET_SEC)
         if port_id not in self._bandwidth:
             self._bandwidth[port_id] = deque([0] * BW_BUCKETS, maxlen=BW_BUCKETS)
+        self._clock_back_bw()
         self._advance_bw(bucket)
         # frames from an older bucket (clock jump, delayed RX) count to the current one
         self._bandwidth[port_id][-1] += len(ax_frame.get('ax25_raw', b''))
@@ -110,10 +112,23 @@ class PortStatistic:
             self._bw_bucket = bucket
             self._bw_gen += 1
 
+    def _clock_back_bw(self):
+        """ (lock held) the wall clock was set back: continue the history from the new time with a fresh
+        bucket (before, every frame went into one bucket until the clock caught up again - shown as 100 %) """
+        if self._bw_bucket is None:
+            return
+        now_bucket = int(self._clock() // BW_BUCKET_SEC)
+        if now_bucket < self._bw_bucket - BW_CLOCK_BACK:
+            for history in self._bandwidth.values():
+                history.append(0)
+            self._bw_bucket = now_bucket
+            self._bw_gen += 1
+
     def _bw_raw(self, port_id) -> list:
         """ (lock held) bytes per bucket, oldest first, up to now: without traffic the buckets move on as
         well (the plot showed the last load for ever, PRIO 30 B1) """
         if self._bw_bucket is not None:
+            self._clock_back_bw()
             self._advance_bw(int(self._clock() // BW_BUCKET_SEC))
         history = self._bandwidth.get(port_id)
         raw = list(history)[-BW_BUCKETS:] if history is not None else []
