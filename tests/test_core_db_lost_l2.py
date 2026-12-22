@@ -91,6 +91,24 @@ class TestDbLost(unittest.TestCase):
         core = _core(db=db)
         self.assertTrue(core.get_db_state()['ok'])
 
+    def test_fallback_once_after_start(self):
+        # L13 (R43): db_state()['fallback'] -> one system line, never again; no fallback -> nothing
+        core = _core()
+        core._db.db_state = lambda: dict(STATE, ok=True, fallback='mysql_connector_missing')
+        core._db_fallback_shown = False
+        with self.assertLogs(popt_core.logger, 'WARNING'):
+            core.db_state_task()
+        core.db_state_task()
+        core.api.sysmsg_to_gui.assert_called_once()
+        self.assertNotIn('{', core.api.sysmsg_to_gui.call_args[0][0])
+        quiet = _core()
+        quiet._db.db_state = lambda: dict(STATE, ok=True)
+        quiet._db_fallback_shown = False
+        quiet.db_state_task()
+        quiet.api.sysmsg_to_gui.assert_not_called()
+        for lang in range(11):
+            self.assertTrue(popt_core.db_fallback_text(lang))
+
     def test_tasker_runs_it_every_second(self):
         from core.core_tasker import PoPTCoreTasker as CoreTasker
         tasker = CoreTasker.__new__(CoreTasker)

@@ -110,6 +110,15 @@ def db_lost_text(state, lang_index=1) -> str:
     return text.format(reason)
 
 
+def db_fallback_text(lang_index=1) -> str:
+    """ L13: MySQL is set, its driver is missing, SQLite runs (DEV-DB string key db_fallback_msg) """
+    from fnc.str_fnc import get_strTab
+    text = get_strTab('db_fallback_msg', lang_index, warning=False)
+    if not text or text == 'db_fallback_msg':
+        text = 'MySQL is set but its driver is missing: PoPT uses the local SQLite database.'
+    return text
+
+
 class PoPTCore(object):
     _mon_listeners = ()     # fnc(ax25frame_conf): app monitors (TNC2-EMU, DEV-TNC); replaced, never changed in place
     _mon_listeners_lock = threading.Lock()      # add/remove only; update_monitor reads the tuple without lock
@@ -166,6 +175,8 @@ class PoPTCore(object):
         add_listener = getattr(self._db, 'add_state_listener', None)
         if callable(add_listener):
             add_listener(self._db_lost_q.put)
+        # L13 (DB>CORE-18, R43): MySQL set but its driver missing -> SQLite runs; say so once after the start
+        self._db_fallback_shown = False
         # Statistics hub (core/statistics): providers load lazily, thread starts on first use
         self._statistics = StatisticsHub(self)
         ###########################
@@ -932,6 +943,16 @@ class PoPTCore(object):
     def db_state_task(self):
         """ Core tasker (1 s), L2: a database lost in operation -> system line in the monitor, notification
             'database'/'db_lost' (category of DEV-Plan-Headless; a hub without it drops it) and one ERROR line """
+        if not getattr(self, '_db_fallback_shown', True):
+            self._db_fallback_shown = True
+            fallback = (self.get_db_state() or {}).get('fallback')
+            if fallback:
+                text = db_fallback_text(POPT_CFG.get_guiCFG_language())
+                logger.warning(f"PH: {text} ({fallback})")
+                try:
+                    self.api.sysmsg_to_gui(text)
+                except Exception as ex:
+                    logger.debug(f"PH: db fallback sysmsg: {ex!r}")
         q = getattr(self, '_db_lost_q', None)
         while q is not None:
             try:
