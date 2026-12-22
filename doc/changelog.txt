@@ -33,6 +33,10 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI C (Connect): Das Wort VIA (auch V, VI) wird nicht mehr als Digi „VIA“ in den Weg gesetzt. Ein ungültiges
+  Digi-Wort wird abgelehnt statt still weggelassen; vorher wurde dann ohne den Digi direkt connectet. Höchstens 8
+  Digis mit diesem Knoten, Digis auch mit Komma getrennt, der Port auch per Namen. Ein Rufzeichen wie MD3-XY-1
+  bringt die CLI nicht mehr zum Absturz, und Umlaute im Rufzeichen werden abgelehnt.
 - CLI-Befehl DXMODE (Sysop): DXMODE zeigt, ob der DX-Modus an ist, auf welchen Ports, seit wann und wie lange
   noch. DXMODE ON [Port …] [nM] schaltet ihn ein (höchstens n Minuten), DXMODE OFF aus. Hilfe de/en.
 - CLI-Befehl PIPE (Sysop, nur lesen): Zustand aller Pipes mit Port, Art, Backend, Zustand, Bytes in beide
