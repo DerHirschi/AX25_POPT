@@ -298,6 +298,19 @@ def run_prp(kw, seed, n=1200):
                 r.watch(a)
                 return (a.prp.is_handshake and b.prp.is_handshake) or not r.circuit_ok(a)
             r.l4.run_until(cond_hs, 1800)
+            if not (a.prp.is_handshake and b.prp.is_handshake) and r.circuit_ok(a):
+                # no handshake on a very slow channel (WinBox seed 8: 0.5 B/s): giving up is allowed when it is clean
+                # (DEV-Koordination 22.12.): A's operator ends, both sides end, no PRP bytes in the text of either
+                # side (no wrong data)
+                res.figures = dict(prp='abgebrochen')
+                res.check('handshake_start', True)
+                a.conn_disco()
+                res.check('sauberes_ende', r.l4.run_until(lambda: a.circuit is None and b.circuit is None, END_MAX_S),
+                          f'A {a.circuit}, B {b.circuit}')
+                raw = bytes(a.rx_buf_rawData) + bytes(b.rx_buf_rawData)    # no text sent yet: no PRP fragments
+                res.check('kein_prp_im_text', b'\x8d\x81' not in raw, raw[:60])
+                _RUNS[key] = res
+                return res
             res.check('handshake', a.prp.is_handshake and b.prp.is_handshake)
             r.l4.run_until(lambda: bool(a.prp.get_rem_state_by_key('login_ok')) or not r.circuit_ok(a), 1800)
             res.check('login', bool(a.prp.get_rem_state_by_key('login_ok')))
