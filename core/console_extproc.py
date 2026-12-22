@@ -1,0 +1,233 @@
+"""
+Managed Dire Wolf for a port without GUI (Lücken-Audit R42 H16, KOORDINATION>PLAN-HEADLESS-18 V3).
+
+    python3 PoPT.py --extproc 1                                   # Dire Wolf for KISSTCP port 1, conf by PoPT
+    python3 PoPT.py --extproc 1 --dw-adevice plughw:1,0 --dw-ptt serial,/dev/ttyUSB0,RTS --dw-autostart
+    python3 PoPT.py --extproc 1 --dw-exe /usr/local/bin/direwolf --dw-conf /home/pi/direwolf.conf
+
+The same instance the port wizard and the port settings make (core/ext_process/direwolf_setup, DEV-Direwolf):
+name dw-port<N>, PoPT writes the direwolf.conf (MYCALL and KISSPORT from the port) unless --dw-conf names an own
+one. The port is linked to it (parm_ext_instance) and, like in the GUI, bound to 127.0.0.1: Dire Wolf runs on this
+computer. Without --dw-exe the program is looked up in PATH, never installed.
+
+The ext_process section is local only (no PRP, no import): this console tool is the way without the GUI. It starts
+a program on this computer, so it asks first (terminal) or needs --yes. A console tool: runs instead of PoPT and
+exits; stop PoPT first. The change takes effect with the next start. Every change goes into the audit archive
+(audit_offline 'ext_process'/'set'). No Tk, stdlib only (Python >= 3.8).
+"""
+import copy
+import ipaddress
+import logging
+import os
+import sys
+
+from cfg.constant import CFG_data_path, CFG_MAIN_data_file
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
+from core.console_files import check_writable, FileWatch
+
+EXIT_OK = 0
+EXIT_ERROR = 2
+
+PORT_TYPE = 'KISSTCP'
+LOCAL_HOST = '127.0.0.1'
+PTT_HELP = "none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]"
+
+
+class ExtprocSpecError(ValueError):
+    pass
+
+
+def parse_ptt(spec) -> dict:
+    """ '--dw-ptt' value -> gen keys of direwolf_setup.WIZARD_GEN_KEYS. Raises ExtprocSpecError """
+    parts = [p.strip() for p in str(spec or 'none').split(',')]
+    kind = parts[0].lower()
+    if kind == 'none' and len(parts) == 1:
+        return dict(ptt_type='none')
+    if kind == 'serial' and len(parts) in (2, 3) and parts[1]:
+        line = parts[2].upper() if len(parts) == 3 else 'RTS'
+        if line not in ('RTS', 'DTR'):
+            raise ExtprocSpecError(f"PTT line '{parts[2]}' is not RTS or DTR")
+        return dict(ptt_type='serial', ptt_device=parts[1], ptt_line=line)
+    if kind == 'gpio' and len(parts) == 2:
+        try:
+            pin = int(parts[1])
+        except ValueError:
+            raise ExtprocSpecError(f"GPIO pin '{parts[1]}' is not a number")
+        return dict(ptt_type='gpio', ptt_gpio=pin)
+    if kind == 'cm108' and len(parts) in (1, 2):
+        return dict(ptt_type='cm108', ptt_device=parts[1] if len(parts) == 2 else '')
+    raise ExtprocSpecError(f"PTT '{spec}': expected {PTT_HELP}")
+
+
+def _is_local(host) -> bool:
+    host = str(host or '').strip().strip('[]')
+    if host.lower() == 'localhost':
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:
+        return False
+
+
+def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, which=None):
+    """ -> (instance cfg, new port cfg, notes [str]). Raises ExtprocSpecError with the reason.
+        Nothing is stored. which: lookup of the program (tests). """
+    from core.ext_process import direwolf as dw
+    from core.ext_process import direwolf_conf as dwc
+    from core.ext_process import direwolf_setup as ds
+    try:
+        port_id = int(str(port_id).strip())
+    except ValueError:
+        raise ExtprocSpecError(f"port '{port_id}' is not a number")
+    port_cfgs = cfg.get_port_CFGs()
+    if port_id not in port_cfgs:
+        known = ', '.join(str(p) for p in sorted(port_cfgs)) or 'none'
+        raise ExtprocSpecError(f"port {port_id} does not exist (ports: {known}); add it with "
+                               f"--add-port {PORT_TYPE},{LOCAL_HOST},8001")
+    port_cfg = copy.deepcopy(port_cfgs[port_id])
+    if port_cfg.get('parm_PortTyp') != PORT_TYPE:
+        raise ExtprocSpecError(f"port {port_id} is {port_cfg.get('parm_PortTyp')}, Dire Wolf needs a {PORT_TYPE} port")
+    notes = []
+    host, tcp = (tuple(port_cfg.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0))[:2]
+    if not _is_local(host):         # like the port settings: PoPT starts Dire Wolf here, so the port talks to here
+        port_cfg['parm_PortParm'] = (LOCAL_HOST, tcp)
+        notes.append(f"port {port_id}: KISS host {host or '(empty)'} -> {LOCAL_HOST} (Dire Wolf runs on this computer)")
+    if exe:
+        exe = os.path.abspath(os.path.expanduser(str(exe).strip()))
+    else:
+        exe = ds.find_direwolf_exe(which) if which is not None else ds.find_direwolf_exe()
+        if not exe:
+            raise ExtprocSpecError("direwolf not found in PATH: give it with --dw-exe PATH (PoPT installs nothing)")
+    if conf:
+        if adevice or ptt:
+            raise ExtprocSpecError("--dw-adevice/--dw-ptt only go without --dw-conf (an own direwolf.conf has them)")
+        inst = dw.new_instance_cfg(name=ds.default_name(port_id), exe=exe,
+                                   conf=os.path.abspath(os.path.expanduser(str(conf).strip())),
+                                   conf_mode=dwc.CONF_MODE_OWN, kiss_port=ds.port_tcp(port_cfg),
+                                   autostart=autostart is True)
+        errors, warnings, _info = dw.check_instance_cfg(inst)
+    else:
+        gen = parse_ptt(ptt) if ptt else dict(ptt_type='none')
+        gen['adevice'] = str(adevice).strip() if adevice else dwc.GEN_DEFAULTS['adevice']
+        if not ds.port_mycall(port_cfg):
+            raise ExtprocSpecError(f"port {port_id} has no station call (MYCALL of the direwolf.conf)")
+        inst, errors = ds.new_port_instance(port_cfg, exe, autostart=autostart is True, **gen)
+        warnings = dw.check_instance_cfg(inst)[1] if not errors else []
+    if errors:
+        raise ExtprocSpecError('; '.join(errors))
+    notes += list(warnings)
+    port_cfg['parm_ext_instance'] = inst['name']
+    port_cfg['parm_kiss_is_on'] = True
+    return inst, port_cfg, notes
+
+
+def describe(inst: dict, port_id: int) -> list:
+    """ lines shown before the question """
+    from core.ext_process import direwolf_conf as dwc
+    lines = [f"Dire Wolf '{inst['name']}' for port {port_id}:",
+             f"  program    {inst['exe']}"]
+    if inst.get('conf_mode') == dwc.CONF_MODE_POPT:
+        gen = inst.get('gen') or {}
+        ptt = gen.get('ptt_type', 'none')
+        if ptt == 'serial':
+            ptt += f" {gen.get('ptt_device', '')} {gen.get('ptt_line', '')}"
+        elif ptt == 'gpio':
+            ptt += f" {gen.get('ptt_gpio', '')}"
+        elif ptt == 'cm108':
+            ptt += f" {gen.get('ptt_device', '') or '(auto)'}"
+        lines += [f"  conf       written by PoPT (MYCALL {gen.get('mycall', '')}, KISSPORT {inst.get('kiss_port')})",
+                  f"  sound card {gen.get('adevice', '')}",
+                  f"  PTT        {ptt}"]
+    else:
+        lines.append(f"  conf       {inst.get('conf', '')} (own file)")
+    lines.append(f"  autostart  {'yes (starts with PoPT)' if inst.get('autostart') else 'no (starts with the port)'}")
+    return lines
+
+
+def _ask_yes(ask, out) -> bool:
+    try:
+        answer = ask("PoPT will start this program on this computer. Store it? [y/N] ")
+    except EOFError:
+        return False
+    return str(answer or '').strip().lower() in ('y', 'yes', 'j', 'ja')
+
+
+def _console_user() -> str:
+    try:
+        import getpass
+        return getpass.getuser()
+    except Exception:       # no user database (container) or no environment: the audit keeps 'console' only
+        return ''
+
+
+def _audit(inst: dict, port_id: int, new: bool) -> bool:
+    """ audit line of the change (PoPT not running: audit_offline). Never raises; False = not written. """
+    try:
+        from core.security.audit_file import audit_offline
+        return bool(audit_offline('ext_process', 'set', call=_console_user()[:12], by='console', name=inst['name'],
+                                  port=port_id, program=os.path.basename(inst['exe']),
+                                  conf_mode=inst.get('conf_mode', ''), autostart=bool(inst.get('autostart')),
+                                  new=bool(new)))
+    except Exception as ex:     # the audit never stops the change; the console tells the user
+        log_throttled(logger, logging.WARNING, ('console_extproc', 'audit', type(ex).__name__),
+                      f"Console-ExtProc: audit line not written ({type(ex).__name__})")
+        return False
+
+
+def store(cfg, inst: dict, port_id: int, port_cfg: dict, out=print) -> int:
+    from core.ext_process import direwolf_setup as ds
+    error = check_writable()
+    if error:
+        out(f"Dire Wolf not set: {error}")
+        return EXIT_ERROR
+    old_list = copy.deepcopy(cfg.get_ext_process_cfg() or [])
+    old_port = copy.deepcopy(cfg.get_port_CFGs()[port_id])
+    new = not any(i.get('name') == inst['name'] for i in old_list)
+    main_file = CFG_data_path + CFG_MAIN_data_file
+    port_file = f'{CFG_data_path}port{port_id}.popt'
+    watch = FileWatch([main_file, port_file])
+    ds.store_port_instance(cfg, inst)
+    if not cfg.set_port_CFG_fm_id(port_id, port_cfg):
+        cfg.set_ext_process_cfg(old_list)
+        out("Dire Wolf not set: port configuration refused")
+        return EXIT_ERROR
+    cfg.save_MAIN_CFG_to_file()
+    cfg.save_PORT_CFG_to_file()
+    if watch.not_written():
+        cfg.set_ext_process_cfg(old_list)
+        cfg.set_port_CFG_fm_id(port_id, old_port)
+        out(f"Dire Wolf not set: {', '.join(watch.not_written())} not written (see log)")
+        logger.error("Console-ExtProc: config files not written")
+        return EXIT_ERROR
+    if not _audit(inst, port_id, new):
+        out("Note: the audit line of this change could not be written (see log).")
+    out(f"Dire Wolf '{inst['name']}' {'added' if new else 'changed'} for port {port_id}. "
+        f"It takes effect with the next start of PoPT.")
+    logger.info(f"Console-ExtProc: instance {inst['name']} {'added' if new else 'changed'} (port {port_id})")
+    return EXIT_OK
+
+
+def run_extproc(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, yes=False, out=print,
+                stdin=None, ask=input, which=None) -> int:
+    """ entry for PoPT.py --extproc PORT """
+    try:
+        inst, port_cfg, notes = build(cfg, port_id, exe=exe, conf=conf, adevice=adevice, ptt=ptt,
+                                      autostart=autostart, which=which)
+    except ExtprocSpecError as ex:
+        out(f"Dire Wolf not set: {ex}")
+        return EXIT_ERROR
+    port_id = int(str(port_id).strip())
+    for line in describe(inst, port_id):
+        out(line)
+    for note in notes:
+        out(f"Note: {note}")
+    if not yes:
+        stream = stdin if stdin is not None else sys.stdin
+        if not (hasattr(stream, 'isatty') and stream.isatty()):
+            out("Dire Wolf not set: no terminal to ask; give --yes to store it without asking")
+            return EXIT_ERROR
+        if not _ask_yes(ask, out):
+            out("Dire Wolf not set (not confirmed)")
+            return EXIT_ERROR
+    return store(cfg, inst, port_id, port_cfg, out=out)

@@ -15,6 +15,12 @@ Neu:
   (ohne Angabe wie bisher SYSOP). Neues Konsolenwerkzeug "--add-station CALL --cli NODE|BOX|SYSOP [--name N]
   [--port ID[,ID]] [--dry-run]" legt eine weitere Station an und hängt sie an vorhandene Ports. Eine vorhandene
   Station wird nie geändert; jede Anlage steht im Sicherheits-Audit. Nur lokal, PoPT vorher beenden.
+- Ohne GUI: Neues Konsolenwerkzeug `--extproc PORT` richtet Dire Wolf für einen KISSTCP-Port ein, so wie der
+  Port-Assistent: PoPT schreibt die direwolf.conf (MYCALL und KISSPORT vom Port), Soundkarte mit `--dw-adevice`,
+  PTT mit `--dw-ptt none|serial,GERÄT[,RTS|DTR]|gpio,PIN|cm108[,GERÄT]`, oder eine eigene Datei mit `--dw-conf`.
+  Das Programm kommt aus PATH oder von `--dw-exe`; `--dw-autostart` startet es mit PoPT statt mit dem Port. Weil
+  PoPT damit ein Programm startet, fragt das Werkzeug vorher nach (ohne Terminal nur mit `--yes`). Jede Änderung
+  steht im Audit. Wirkt beim nächsten Start.
 - CLI wie TNN für unbekannte Stationen (Stufe guest): TIME, STAT, TALK, CQ und BEACON gehen jetzt auch für Gäste,
   bestehende Konfigurationen bekommen sie einmalig dazu (vom Sysop entfernte Befehle bleiben entfernt). "S" ist
   STAT und öffnet nie mehr den SYS-Login; SYS geht ab SY.

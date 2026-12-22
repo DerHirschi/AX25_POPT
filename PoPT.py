@@ -53,7 +53,7 @@ def parse_args(argv=None, nogui_default=None):
                        help="--set-password --for web: System-Web role of CALL (default: the role it has)")
     tools.add_argument('--clear', dest='pw_clear', action='store_true',
                        help="--set-password CALL --for web --clear: remove role and System-Web password (asks)")
-    tools.add_argument('--yes', dest='pw_yes', action='store_true', help="--clear without asking")
+    tools.add_argument('--yes', dest='pw_yes', action='store_true', help="--clear/--extproc without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--add-station', metavar='CALL', default=None,
@@ -68,6 +68,15 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
+    dw = parser.add_argument_group('Dire Wolf started by PoPT (run instead of PoPT and exit; stop PoPT first)')
+    dw.add_argument('--extproc', metavar='PORT', default=None,
+                    help="Dire Wolf for this KISSTCP port (asks; local only). Without --dw-conf PoPT writes the conf")
+    dw.add_argument('--dw-exe', metavar='PATH', default='', help="--extproc: direwolf program (default: from PATH)")
+    dw.add_argument('--dw-conf', metavar='FILE', default='', help="--extproc: own direwolf.conf instead")
+    dw.add_argument('--dw-adevice', metavar='DEV', default='', help="--extproc: sound card, e.g. plughw:1,0")
+    dw.add_argument('--dw-ptt', metavar='SPEC', default='',
+                    help="--extproc: none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]")
+    dw.add_argument('--dw-autostart', action='store_true', help="--extproc: start it with PoPT, not with the port")
     notify = parser.add_argument_group('notifications (run instead of PoPT and exit; stop PoPT first)')
     notify.add_argument('--notify-telegram', metavar='CHAT_ID[,ID]',
                         help="set up Telegram for these chats (asks for the bot token, no echo) and switch on")
@@ -94,9 +103,15 @@ def setup_opts_lost(args, gui: bool, tool: bool) -> list:
     return ['--' + opt for opt in SETUP_OPTS if getattr(args, opt, None)]
 
 
+def _dw_options(args) -> list:
+    """ --dw-* options given (they only go with --extproc) """
+    return [opt for opt in ('dw_exe', 'dw_conf', 'dw_adevice', 'dw_ptt', 'dw_autostart') if getattr(args, opt, None)]
+
+
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
                 or args.bbs_partner or args.add_station or args.web or args.web_port is not None
+                or args.extproc is not None or _dw_options(args)
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -138,6 +153,13 @@ def run_console_tools(args):
         return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port)
     if args.web_port is not None:
         print("--web-port only goes with --web sys|bbs on|off")
+        return 2
+    if args.extproc is not None:
+        from core.console_extproc import run_extproc
+        return run_extproc(POPT_CFG, args.extproc, exe=args.dw_exe, conf=args.dw_conf, adevice=args.dw_adevice,
+                           ptt=args.dw_ptt, autostart=args.dw_autostart, yes=args.pw_yes)
+    if _dw_options(args):
+        print(f"--{_dw_options(args)[0].replace('_', '-')} only goes with --extproc PORT")
         return 2
     if args.status_report:
         from core import console_notify
