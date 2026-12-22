@@ -222,6 +222,23 @@ class PlannerWin(PoPTToplevel):
         elif not empty and packed:
             label.pack_forget()
 
+    def show_entry(self, eid: str) -> bool:
+        """ S4e: select and show the entry eid (status bar click); clears a kind filter or shows system jobs
+        if they hide it. False if the planner has no such entry. """
+        if not eid:
+            return False
+        if eid not in self._entries:
+            self._kind.set(self._kind_texts[0])
+            if m.is_system({'eid': eid}):
+                self._show_system.set(True)
+            self.refresh()
+        if eid not in self._entries:
+            return False
+        self.up_tree.selection_set(eid)
+        self.up_tree.see(eid)
+        self._update_buttons()
+        return True
+
     def selected(self):
         sel = self.up_tree.selection()
         return self._entries.get(sel[0]) if sel else None

@@ -234,6 +234,15 @@ class TestPlannerWindow(unittest.TestCase):
         self.win.refresh()
         self.assertEqual(len(self.win.hist_tree.get_children()), 1)
 
+    def test_w14_show_entry(self):
+        self.win._kind.set(self.win._kind_texts[m_kinds().index('FWD')])
+        self.win.refresh()
+        self.assertTrue(self.win.show_entry('job:db_nightjob'))                # filter off, system jobs on
+        self.assertEqual(self.win.up_tree.selection(), ('job:db_nightjob',))
+        self.assertTrue(self.win._show_system.get())
+        self.assertFalse(self.win.show_entry('beacon:9:MD9XXX>BEACON'))
+        self.assertFalse(self.win.show_entry(''))
+
 
 def m_kinds():
     from schedule import plan_view as model
