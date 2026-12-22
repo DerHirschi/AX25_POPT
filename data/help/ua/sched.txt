@@ -7,6 +7,7 @@
 @syntax SCHED T <NR> [J|N]
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
+@syntax SCHED PAUSE|RESUME
 @see AUDIT
 Показує завдання планувальника: маяки, маяки APRS, forward, AutoMail,
 правила й задачі. Той самий список, що у вікні «Планувальник» GUI.
@@ -22,5 +23,7 @@ SCHED S <№> ставить на паузу: без строку до скас�
 Пауза діє до перезапуску PoPT.
 Читання потребує права sched_view, T, S і R права sched_admin.
 Після входу SYS доступне і те, і те.
+SCHED PAUSE зупиняє надсилання всього планувальника (право sched_admin).
+SCHED RESUME відновлює його; перезапуск теж знімає паузу.
 Приклад:
   SCHED H 20 BAKE ERR

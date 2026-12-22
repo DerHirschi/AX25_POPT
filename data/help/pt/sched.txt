@@ -7,6 +7,7 @@
 @syntax SCHED T <NR> [J|N]
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
+@syntax SCHED PAUSE|RESUME
 @see AUDIT
 Mostra as tarefas do planeador: balizas, balizas APRS, forward, AutoMail,
 regras e tarefas. A mesma lista da janela Planeador na GUI.
@@ -23,5 +24,7 @@ SCHED S <nr> suspende: sem duração até nova ordem, senão 1H a 168H, 1D a
 A suspensão dura até o PoPT reiniciar.
 Ler precisa do direito sched_view, T, S e R do direito sched_admin.
 Depois do login SYS funcionam ambos.
+SCHED PAUSE para o envio de todo o planeador (direito sched_admin).
+SCHED RESUME retoma-o; reiniciar também termina a pausa.
 Exemplo:
   SCHED H 20 BAKE ERR

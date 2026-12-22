@@ -245,6 +245,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'STAT',
                      'CQ',
                      'BEACON',
+                     'PARAMETER',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -410,7 +411,7 @@ CLI_GUEST_CMDS = [
     # beacons and CQ limits: cli_cmd_beacon / cli_cmd_tnn, 7b70aa60)
     'TIME', 'STAT', 'TALK', 'CQ', 'BEACON',
     # routing and IP display (no PING: it sends)
-    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT', 'KERNELIF',
     # connect (not C!), converse, channels, monitor
     'CONNECT', 'CONV', 'CONVERS', 'L', 'H', 'U', 'ALIAS', 'BELL', 'CH', 'MONITOR', 'CHLIST', 'CHINFO', 'AMSGS',
@@ -430,7 +431,7 @@ CLI_GUEST_CMDS = [
 CLI_TELNET_GUEST_CMDS = [
     'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
     'INFO', 'LINFO', 'NEWS', 'PORT', 'PSTAT', 'BWSTAT', 'MH', 'LMH', 'DXLIST', 'WX',
-    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'L4PARMS', 'L3MHEARD', 'ROUTING',
+    'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
 ]
 
@@ -456,4 +457,5 @@ CLI_RIGHTS_MIGRATION = (
     (14, 'no_login', ['BEACON']),
     # level 'guest' (Audit T1): optional 4th element = the levels (cfg/popt_config.py, DEV-Config 0e21617c)
     (15, 'no_login', ['TIME', 'STAT', 'TALK', 'CQ', 'BEACON'], ('guest',)),
+    (16, 'no_login', ['PARAMETER']),   # DEV-CLI d71221bc (was 15, renumbered after T1 at merge)
 )

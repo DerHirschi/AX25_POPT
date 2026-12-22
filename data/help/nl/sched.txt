@@ -7,6 +7,7 @@
 @syntax SCHED T <NR> [J|N]
 @syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
 @syntax SCHED R <NR>
+@syntax SCHED PAUSE|RESUME
 @see AUDIT
 Toont de taken van de planner: bakens, APRS-bakens, forward, AutoMail,
 regels en taken. Dezelfde lijst als in het GUI-venster Planner.
@@ -22,5 +23,7 @@ SCHED S <nr> pauzeert: zonder duur tot nader order, anders 1H tot 168H,
 Pauzeren geldt tot PoPT opnieuw start.
 Lezen vraagt het recht sched_view, T, S en R het recht sched_admin.
 Na de SYS-login werkt beide.
+SCHED PAUSE stopt het zenden van de hele planner (recht sched_admin).
+SCHED RESUME laat hem verder lopen; een herstart beëindigt de pauze ook.
 Voorbeeld:
   SCHED H 20 BAKE ERR

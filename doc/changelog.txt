@@ -122,6 +122,8 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI SCHED zeigt in der ersten Zeile, wenn der ganze Planer angehalten ist. SCHED PAUSE (Recht sched_admin)
+  hält das Senden des Planers an, SCHED RESUME lässt ihn weiterlaufen; beides steht im Sicherheits-Audit.
 - CLI wie TNN: CON ist CONNECT (CONV ab 4 Buchstaben). BYE gilt erst ab BY, ein einzelnes B trennt nicht mehr
   (häufiger Tippfehler bei BE...). Der Node antwortet auf einen unbekannten Befehl mit „Ungültiger Befehl.
   Versuche HELP.“ wie TNN; eine eigene Datei <Call>.utx geht weiter vor.

@@ -332,7 +332,7 @@ class TestTexts(unittest.TestCase):
     def test_every_language(self):
         from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT as T
         keys = [k for k in T if k.startswith('cli_sched_')]
-        self.assertEqual(len(keys), 15)
+        self.assertEqual(len(keys), 21)
         for k in keys:
             self.assertEqual(len(T[k]), 11, k)
             for i, text in enumerate(T[k]):
@@ -346,7 +346,7 @@ class TestTexts(unittest.TestCase):
             with open(os.path.join(base, lang, 'sched.txt'), encoding='utf-8') as f:
                 lines = f.read().split('\n')
             self.assertTrue(all(len(x) <= 79 for x in lines), lang)
-            self.assertEqual(sum(1 for x in lines if x.startswith('@syntax')), 7, lang)
+            self.assertEqual(sum(1 for x in lines if x.startswith('@syntax')), 8, lang)    # + PAUSE|RESUME (B5)
 
 
 class TestNoTk(unittest.TestCase):
@@ -358,6 +358,132 @@ class TestNoTk(unittest.TestCase):
         out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=120)
         self.assertEqual(out.returncode, 0, out.stderr[-500:])
         self.assertEqual(out.stdout.strip(), '')
+
+
+
+class PausePlanner:
+    """ the B5 surface of schedule/planner.Planner (2272b691) on top of the real planner """
+    def __init__(self, real, forbid_cli=True):
+        self.real, self.forbid_cli, self.by, self.calls = real, forbid_cli, None, []
+
+    def __getattr__(self, name):
+        return getattr(self.real, name)
+
+    def pause_all(self, by='gui'):
+        self.calls.append(('pause', by))
+        if self.forbid_cli and by.startswith('cli:'):
+            return False, 'remote_forbidden'
+        self.by = by
+        return True, ''
+
+    def resume_all(self, by='gui'):
+        self.calls.append(('resume', by))
+        if self.forbid_cli and by.startswith('cli:'):
+            return False, 'remote_forbidden'
+        self.by = None
+        return True, ''
+
+    def is_paused_all(self):
+        return self.by is not None
+
+    def paused_by(self):
+        return self.by
+
+
+class TestPauseAll(SchedBase):
+    """ B5 (SCHEDULER>CLI-9): SCHED PAUSE / SCHED RESUME and the head line while paused """
+    def test_list_shows_the_pause(self):
+        pp = PausePlanner(self.pl)
+        c = self.cli(planner=pp)
+        self.assertNotIn('Planner paused', self.run_cmd(c))
+        pp.by = 'gui'
+        self.assertIn('Planner paused (by gui).', self.run_cmd(c))
+
+    def test_core_refuses_from_the_cli(self):
+        pp = PausePlanner(self.pl)
+        c = self.cli(planner=pp)
+        self.assertIn('Only at the station (GUI) or by restarting PoPT.', self.run_cmd(c, 'PAUSE'))
+        self.assertFalse(pp.is_paused_all())
+        self.assertEqual(pp.calls, [('pause', 'cli:MD2SYS')])
+
+    def test_pause_and_resume_when_the_core_allows(self):
+        pp = PausePlanner(self.pl, forbid_cli=False)
+        c = self.cli(planner=pp)
+        self.assertIn('nothing starts until SCHED RESUME', self.run_cmd(c, 'PAUSE'))
+        self.assertTrue(pp.is_paused_all())
+        self.assertIn('Planner paused (by cli:MD2SYS).', self.run_cmd(c))
+        self.assertIn('Planner runs again.', self.run_cmd(c, 'RESUME'))
+        self.assertFalse(pp.is_paused_all())                    # counter-check
+
+    def test_audit_for_pause_and_resume(self):
+        """ SECURITY>SCHEDULER-3: get_security().audit('scheduler', 'pause'|'resume', call=CALL) """
+        from unittest.mock import MagicMock, patch
+        pp = PausePlanner(self.pl, forbid_cli=False)
+        c = self.cli(planner=pp)
+        sec = MagicMock()
+        with patch('core.security.get_security', return_value=sec):
+            self.run_cmd(c, 'PAUSE')
+            self.run_cmd(c, 'RESUME')
+        self.assertEqual([x.args for x in sec.audit.call_args_list], [('scheduler', 'pause'), ('scheduler', 'resume')])
+        self.assertEqual(sec.audit.call_args.kwargs, {'call': 'MD2SYS'})
+        sec.reset_mock()
+        pp.forbid_cli = True
+        with patch('core.security.get_security', return_value=sec):
+            self.run_cmd(c, 'RESUME')                           # refused by the core: no audit
+        sec.audit.assert_not_called()
+
+    def test_remote_lock_no_resume(self):
+        """ Security condition 1: remote lock on (sysop_right False) or a failing check -> nothing changes """
+        pp = PausePlanner(self.pl, forbid_cli=False)
+        pp.by = 'gui'
+        c = self.cli(planner=pp)
+        c.sysop_right = lambda right=None, *a, **k: right != 'sched_admin'   # reading stays, admin locked
+        self.assertIn('You lack the right sched_admin', self.run_cmd(c, 'RESUME'))
+
+        def boom(right=None, *a, **k):
+            if right == 'sched_admin':
+                raise RuntimeError('x')
+            return True
+        c.sysop_right = boom
+        self.assertIn('You lack the right sched_admin', self.run_cmd(c, 'RESUME'))
+        self.assertEqual(pp.calls, [])
+        self.assertTrue(pp.is_paused_all())
+
+    def test_needs_the_admin_right(self):
+        pp = PausePlanner(self.pl, forbid_cli=False)
+        c = self.cli(sysop=False, planner=pp, rights=('sched_view',))
+        self.assertIn('You lack the right sched_admin', self.run_cmd(c, 'PAUSE'))
+        self.assertEqual(pp.calls, [])
+
+    def test_real_planner(self):
+        """ the real planner: RESUME from the CLI is always refused; PAUSE from the CLI since 74cbf5d1 """
+        if not hasattr(self.pl, 'pause_all'):
+            self.skipTest('planner without pause_all')
+        c = self.cli()
+        out = self.run_cmd(c, 'PAUSE')
+        if self.pl.is_paused_all():
+            self.assertIn('nothing starts until SCHED RESUME', out)
+            self.assertIn('Planner paused (by cli:MD2SYS).', self.run_cmd(c))
+        else:
+            self.assertIn('Only at the station (GUI) or by restarting PoPT.', out)
+        out = self.run_cmd(c, 'RESUME')                          # allowed since 1c262942
+        self.assertTrue('Planner runs again.' in out or 'Only at the station (GUI)' in out, out)
+        self.pl.resume_all(by='gui')
+        self.assertFalse(self.pl.is_paused_all())
+
+    def test_old_core_without_pause(self):
+        class Old:
+            def __init__(self, real):
+                self.real = real
+
+            def __getattr__(self, name):
+                if name in ('pause_all', 'resume_all', 'is_paused_all', 'paused_by'):
+                    raise AttributeError(name)
+                return getattr(self.real, name)
+        c = self.cli(planner=Old(self.pl))
+        self.assertIn('This planner cannot pause.', self.run_cmd(c, 'PAUSE'))
+        self.assertNotIn('Planner paused', self.run_cmd(c))
+        self.assertIn('SCHED [N|H]', self.run_cmd(c, 'PAUSE 1'))     # with a number: usage
 
 
 if __name__ == '__main__':

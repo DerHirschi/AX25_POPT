@@ -24,6 +24,18 @@ class TestTnnB(unittest.TestCase):
         self.assertEqual(resolve(c, 'BYE'), 'BYE')
         self.assertEqual(resolve(c, 'Q'), 'QUIT')
 
+    def test_parameter_is_parms(self):
+        """ H2: PARA/PARAMETER like TNN reach PARMS; PA and PAR stay PARMS, P stays PORT """
+        c, _ = make_cli('NODE')
+        for word in ('PARA', 'PARAM', 'PARAMETER', 'PA', 'PAR', 'PARMS'):
+            self.assertIn(resolve(c, word), ('PARMS', 'PARAMETER'), word)
+        meta = make_cli('NODE')[0].cmd_meta
+        self.assertEqual(meta['PARAMETER'].handler, meta['PARMS'].handler)
+        self.assertTrue(meta['PARAMETER'].hidden)
+        self.assertEqual(resolve(c, 'P'), 'PORT')
+        c.get_allowed_cmds = lambda: [x for x in c._command_set if x not in ('PARMS', 'PARAMETER')]
+        self.assertNotIn(resolve(c, 'PARA'), ('PARMS', 'PARAMETER'))        # counter-check: no PARMS, no PARAMETER
+
     def test_unknown_text_like_tnn_in_the_node(self):
         with mock.patch('cli.cli_main.cliMain.DefaultCLI.load_fm_file', return_value=''):
             c, _ = make_cli('NODE')

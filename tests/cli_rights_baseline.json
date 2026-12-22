@@ -70,6 +70,7 @@
   "NEWS",
   "NODES",
   "OP",
+  "PARAMETER",
   "PARMS",
   "PATH",
   "PERSONAL",
@@ -319,7 +320,8 @@
   "COMP",
   "STAT",
   "CQ",
-  "BEACON"
+  "BEACON",
+  "PARAMETER"
  ],
  "ROUTING": [
   "NODES",
