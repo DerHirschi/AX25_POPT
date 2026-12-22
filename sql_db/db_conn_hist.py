@@ -35,6 +35,8 @@ _IMPORT_ROWS_PER_STATEMENT = 50
 CONN_HIST_KEEP_DAYS = 365       # factory retention in days; 0 = keep for ever
 CONN_HIST_KEEP_DAYS_MAX = 36500
 CONN_HIST_DELETE_BATCH = 1000   # rows per delete window (one short lock each)
+CONN_HIST_OK_SECONDS = 30       # route audit: a connection counts as ok above this duration (with data)
+CONN_HIST_ROUTE_LIMIT = 10000   # rows of conn_hist_route_stats at most
 
 
 def _time_text(value):
@@ -209,6 +211,50 @@ class ConnHistDBMixin:
         query = (f"SELECT ID,{','.join(_COL_NAMES)} FROM ConnHistory "
                  f"{'WHERE ' + ' AND '.join(where) + ' ' if where else ''}ORDER BY time DESC, ID DESC LIMIT %s;")
         return [conn_hist_from_row(r) for r in (self._send_query_bin(query, tuple(args)) or [])]
+
+    def conn_hist_route_stats(self, since, until, port_id=None, call=None, limit=CONN_HIST_ROUTE_LIMIT) -> list:
+        """
+        Route audit (E5, DB>STATISTIK-5): connections per way in since <= time < until (datetime or time text),
+        grouped by (from_call, own_call, port_id, via). Optional filters port_id and call (exact from_call,
+        upper-cased). One row is written at the connect (disco 0) and one at the disconnect (disco 1, with
+        duration and bytes); so:
+          connects  rows with disco 0          discos  rows with disco 1
+          ok        disconnects with duration_s > 30 and data (rx + tx bytes > 0)  - rule of DEV-Statistik
+          sum_duration_s, rx_bytes, tx_bytes   sums over the disconnect rows
+          first, last                          time text of the oldest / newest row of the way
+        via stays the stored text 'D1,D2' ('' = direct); splitting it is up to the caller.
+        Returns a list of dicts, most connects first, at most `limit`; [] if the DB is off. Index: time (or
+        port_id / from_call with time). Unreadable time: ValueError.
+        """
+        where, args = [], [CONN_HIST_OK_SECONDS]         # the ok threshold is the first placeholder
+        for value, op in ((since, '>='), (until, '<')):
+            text = _time_text(value)
+            if text is None:
+                raise ValueError(f"ConnHistory: unreadable time {value!r}")
+            where.append(f'time {op} %s')
+            args.append(text)
+        if port_id is not None:
+            where.append('port_id = %s')
+            args.append(int(port_id))
+        if call:
+            where.append('from_call = %s')
+            args.append(str(call).strip().upper())
+        args.append(int(limit))
+        query = ("SELECT from_call, own_call, port_id, via, "
+                 "SUM(CASE WHEN disco = 0 THEN 1 ELSE 0 END), SUM(CASE WHEN disco = 1 THEN 1 ELSE 0 END), "
+                 "SUM(CASE WHEN disco = 1 AND duration_s > %s AND rx_bytes_n + tx_bytes_n > 0 THEN 1 ELSE 0 END), "
+                 "SUM(CASE WHEN disco = 1 THEN duration_s ELSE 0 END), "
+                 "SUM(CASE WHEN disco = 1 THEN rx_bytes_n ELSE 0 END), "
+                 "SUM(CASE WHEN disco = 1 THEN tx_bytes_n ELSE 0 END), MIN(time), MAX(time) "
+                 f"FROM ConnHistory WHERE {' AND '.join(where)} "
+                 "GROUP BY from_call, own_call, port_id, via "
+                 "ORDER BY 5 DESC, from_call, own_call, port_id, via LIMIT %s;")
+        out = []
+        for r in self._send_query_bin(query, tuple(args)) or []:
+            out.append(dict(from_call=r[0], own_call=r[1], port_id=int(r[2]), via=r[3] or '', connects=int(r[4] or 0),
+                            discos=int(r[5] or 0), ok=int(r[6] or 0), sum_duration_s=float(r[7] or 0),
+                            rx_bytes=int(r[8] or 0), tx_bytes=int(r[9] or 0), first=r[10], last=r[11]))
+        return out
 
     def conn_hist_count(self) -> int:
         ret = self._send_query("SELECT COUNT(*) FROM ConnHistory;")

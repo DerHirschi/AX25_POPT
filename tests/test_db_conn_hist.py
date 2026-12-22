@@ -320,6 +320,85 @@ class TestConnHistRetention(unittest.TestCase):
             self.assertEqual(conn_hist_keep_days(raw), days, raw)
 
 
+class RouteStatsCases:
+    """ E5 conn_hist_route_stats (DB>STATISTIK-5); also live on MySQL (test_db_mysql_live). self.db: empty table. """
+
+    def fill(self):
+        rows = []
+        for n in range(6):                                  # MD1ABC via MD2DIG: 6 connects, 4 ok
+            rows.append(entry(10 * n, disco=False))
+            short = n >= 4                                  # 2 disconnects of 10 s: not ok
+            rows.append(dict(entry(10 * n + 1), duration=timedelta(seconds=10 if short else 90)))
+        rows.append(entry(100, disco=False, via=()))        # MD1ABC direct: 1 connect, no disconnect yet
+        rows.append(entry(200, disco=False, via=('MD2DIG', 'MD3DIG')))  # two digis
+        rows.append(dict(entry(201, via=('MD2DIG', 'MD3DIG')), tx_bytes_n=0, rx_bytes_n=0))   # no data: not ok
+        rows.append(entry(300, call='MD5XYZ', port_id=2, disco=False))
+        rows.append(entry(301, call='MD5XYZ', port_id=2))
+        rows.append(entry(5000, disco=False))               # outside the time window below
+        self.assertEqual(self.db.conn_hist_import(rows), len(rows))
+
+    def test_route_stats(self):
+        self.fill()
+        until = T0 + timedelta(seconds=1000)
+        got = self.db.conn_hist_route_stats(T0, until)
+        self.assertEqual([(r['from_call'], r['port_id'], r['via'], r['connects'], r['discos'], r['ok']) for r in got],
+                         [('MD1ABC', 1, 'MD2DIG', 6, 6, 4), ('MD1ABC', 1, '', 1, 0, 0),
+                          ('MD1ABC', 1, 'MD2DIG,MD3DIG', 1, 1, 0), ('MD5XYZ', 2, 'MD2DIG', 1, 1, 1)])
+        first = got[0]
+        self.assertEqual(first['own_call'], 'MD9OWN')
+        self.assertAlmostEqual(first['sum_duration_s'], 4 * 90 + 2 * 10)
+        self.assertEqual(first['tx_bytes'], sum(100 + 10 * n + 1 for n in range(6)))   # disconnect rows only
+        self.assertEqual(first['rx_bytes'], sum(200 + 10 * n + 1 for n in range(6)))
+        self.assertEqual((first['first'][:19], first['last'][:19]), ('2026-12-20 10:00:00', '2026-12-20 10:00:51'))
+        self.assertEqual(self.db.conn_hist_route_stats(until, until + timedelta(days=1))[0]['connects'], 1)
+        self.assertTrue(lock_is_free(self.db))
+
+    def test_route_stats_filters_and_limit(self):
+        self.fill()
+        until = T0 + timedelta(days=1)
+        self.assertEqual({r['from_call'] for r in self.db.conn_hist_route_stats(T0, until, port_id=2)}, {'MD5XYZ'})
+        got = self.db.conn_hist_route_stats(T0.strftime('%Y-%m-%d %H:%M:%S'), until, call='md1abc')
+        self.assertEqual({r['from_call'] for r in got}, {'MD1ABC'})
+        self.assertEqual(len(self.db.conn_hist_route_stats(T0, until, limit=2)), 2)
+        self.assertEqual(self.db.conn_hist_route_stats(T0, until, call="X' OR 1=1 --"), [])
+        with self.assertRaises(ValueError):
+            self.db.conn_hist_route_stats('yesterday', until)
+
+
+class TestRouteStatsSQLite(RouteStatsCases, unittest.TestCase):
+
+    def setUp(self):
+        self.db = make_memory_db(with_data=False)
+
+    def test_index_used(self):
+        # E5: no new index needed, the query never scans the whole table
+        conn = self.db.db.conn
+        base = ("SELECT from_call, COUNT(*) FROM ConnHistory WHERE time >= ? AND time < ? {} "
+                "GROUP BY from_call, own_call, port_id, via")
+        # the planner picks one of the indexes (all lead with time or with the filter column, the UNIQUE key starts
+        # with time) - never a full scan; wording differs per SQLite version (3.31: 'SEARCH TABLE')
+        idx = ('idx_connhist_time', 'idx_connhist_port', 'idx_connhist_call', 'sqlite_autoindex_ConnHistory')
+        for extra in ('', 'AND port_id = 1', "AND from_call = 'MD1ABC'"):
+            plan = ' '.join(str(r[-1]) for r in conn.execute('EXPLAIN QUERY PLAN ' + base.format(extra), ('a', 'b')))
+            self.assertTrue(any('INDEX ' + i in plan for i in idx), plan)
+            self.assertNotRegex(plan, r'SCAN (TABLE )?ConnHistory', plan)
+
+    def test_db_off(self):
+        self.db.db = None
+        self.assertEqual(self.db.conn_hist_route_stats(T0, T0 + timedelta(days=1)), [])
+
+
+class TestConnHistMySql(unittest.TestCase):
+
+    def test_route_stats_placeholders(self):
+        db, fake = make_mysql_db(self, result=[])
+        self.assertEqual(db.conn_hist_route_stats(T0, T0 + timedelta(days=1), port_id=1, call='MD1ABC'), [])
+        query, data = [(q, d) for q, d in fake.queries if 'GROUP BY' in q][0]
+        self.assertNotIn('MD1ABC', query)
+        self.assertEqual(query.count('%s'), len(data))
+        self.assertEqual((data[0], data[-2], data[-1]), (30, 'MD1ABC', 10000))
+
+
 class TestConnHistMySql(unittest.TestCase):
 
     def test_placeholders_and_dialect(self):
