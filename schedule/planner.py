@@ -63,6 +63,7 @@ REASON_GATE = 'gate'
 REASON_EXCEPTION = 'exception'
 
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
+_ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
 LOCAL_ORIGINS = (None, '', 'local')
 QUEUE_MAX = 500                     # commands waiting for the next tick; more are refused
 
@@ -660,6 +661,9 @@ class Planner:
                    port_ids=entry.port_ids, trigger=trigger, result=result, reason=reason,
                    duration_ms=round(duration_ms, 1), late_s=round(max(0.0, late), 3))
         with self._lock:
+            # a run held by the window, a pause or a suspension is recorded once per row of such skips: a 1-min
+            # beacon outside its window pushed every real record out of the history within hours (hunt R42)
+            repeat = result == SKIPPED and reason in _ROW_REASONS and entry.last_result == f'{result}: {reason}'
             if result == OK:
                 entry.run_count += 1
             elif result == SKIPPED:
@@ -672,7 +676,7 @@ class Planner:
             st = self._stats.setdefault(entry.kind, {OK: 0, SKIPPED: 0, ERROR: 0})
             st[result] = st.get(result, 0) + 1
             self._late_max = max(self._late_max, rec['late_s'])
-            if result != SKIPPED or self._cfg['log_skips']:
+            if result != SKIPPED or (self._cfg['log_skips'] and not repeat):
                 self._history.append(rec)
             self._changed()
             listeners = list(self._listeners)
