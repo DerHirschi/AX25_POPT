@@ -85,6 +85,11 @@ Neu:
 - Monatsbericht: Neue Zeile „Stationen gehört“ (Funkports, nur die Zahl) im Abschnitt Connects und Schlüssel
   heard= im Maschinenblock. Kann die Statistik den Monat nicht abdecken, steht dort „keine Daten“ (nie 0), und
   der Schlüssel fehlt.
+- BBS ohne GUI: Ein Forward-Partner samt AXIP-Adresse lässt sich jetzt an der Konsole einrichten, z. B.
+  „--bbs-partner MD2BBS,0,192.0.2.10,10093“ (Rufzeichen, Port, Host, UDP-Port; auf einem Funkport nur
+  Rufzeichen und Port). Das geht nur lokal, nie über Funk, Telnet oder Web. Gilt nicht bei laufendem PoPT. Es
+  gelten dieselben Prüfungen wie im Partner-Reiter; Platzhalter-, Broadcast- und Multicast-Adressen werden
+  abgelehnt. Jede Änderung steht im Protokoll des Sicherheitszentrums.
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine
