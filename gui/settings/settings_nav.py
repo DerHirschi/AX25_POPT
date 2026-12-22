@@ -97,6 +97,115 @@ def _item_layout(style):
         pass                    # theme without that layout: the rows keep the indicator room
 
 
+def fit_nav(nav, rows):
+    """ one look for every navigation column: row height from the fonts, no indicator room, one width for all
+    rows (widest text), height = number of rows. rows [(is_group, text)] """
+    import tkinter.font as tkfont
+    try:
+        font = tkfont.nametofont(ttk.Style(nav).lookup('Treeview', 'font') or 'TkDefaultFont')
+    except tk.TclError:
+        font = tkfont.nametofont('TkDefaultFont')
+    line = max(font.metrics('linespace'), tkfont.nametofont(GROUP_FONT).metrics('linespace'))
+    style = ttk.Style(nav)
+    style.configure('SettingsNav.Treeview', rowheight=line + 6)       # wider fonts: rows grow
+    _item_layout(style)
+    width = nav_width(rows, font)
+    nav.column('#0', width=width, minwidth=width, stretch=False)
+    nav.configure(height=max(1, len(rows)))
+
+
+class NavNotebook(ttk.Frame):
+    """ KOORDINATION>GUI-120 (user 22.12.): the PMS/BBS and APRS settings windows had a ttk.Notebook with
+    tabposition='wn' - side tabs of different widths, ragged. This is the same left column as the settings window
+    (PageStack) without groups, with the part of the ttk.Notebook API those windows and their tests use:
+        add(page, text=)            pages are built by the caller with .area as master (all at once, as before)
+        select()                    path name of the shown page ('' none) - nametowidget(select()) works
+        select(page | index)        show it; <<NotebookTabChanged>> on this widget as before
+        tabs(), index(page|'end'), tab(page, 'text')
+    """
+
+    FIT_TABS = True                       # guiCL_fit.each_tab walks it like a notebook
+
+    def __init__(self, master, **kw):
+        super().__init__(master, **kw)
+        self._pages = []                  # [(page, text)] in add order
+        self._current = None
+        self.columnconfigure(1, weight=1)
+        self.rowconfigure(0, weight=1)
+        self._nav = ttk.Treeview(self, show='tree', selectmode='browse', style='SettingsNav.Treeview')
+        self._nav.grid(row=0, column=0, sticky='ns', padx=(0, 8))
+        self._nav.bind('<<TreeviewSelect>>', self._nav_selected)
+        self.area = ttk.Frame(self)
+        self.area.grid(row=0, column=1, sticky='nsew')
+        self.area.columnconfigure(0, weight=1)
+        self.area.rowconfigure(0, weight=1)
+
+    def add(self, page, text: str = ''):
+        text = str(text).strip()
+        self._pages.append((page, text))
+        self._nav.insert('', tk.END, iid=str(page), text=PAGE_PREFIX + text)
+        fit_nav(self._nav, [(False, t) for _p, t in self._pages])
+        if self._current is None:
+            self._show(page)
+            self._nav.selection_set(str(page))
+            self._nav.focus(str(page))
+
+    def _page_of(self, tab_id):
+        if isinstance(tab_id, int):
+            return self._pages[tab_id][0] if 0 <= tab_id < len(self._pages) else None
+        for page, _text in self._pages:
+            if page is tab_id or str(page) == str(tab_id):
+                return page
+        return None
+
+    def tabs(self) -> tuple:
+        return tuple(str(page) for page, _t in self._pages)
+
+    def index(self, tab_id) -> int:
+        if tab_id == 'end':
+            return len(self._pages)
+        page = self._page_of(tab_id)
+        if page is None:
+            raise tk.TclError(f'no page {tab_id!r}')
+        return [p for p, _t in self._pages].index(page)
+
+    def tab(self, tab_id, option=None, **kw):
+        text = self._pages[self.index(tab_id)][1]
+        if option == 'text':
+            return text
+        if option == 'state':
+            return 'normal'
+        return dict(text=text, state='normal')
+
+    def select(self, tab_id=None):
+        if tab_id is None:
+            return '' if self._current is None else str(self._current)
+        page = self._page_of(tab_id)
+        if page is None:
+            raise tk.TclError(f'no page {tab_id!r}')
+        if tuple(self._nav.selection()) != (str(page),):
+            self._nav.selection_set(str(page))        # -> _nav_selected -> _show
+        self._nav.focus(str(page))
+        self._nav.see(str(page))
+        self._show(page)
+        return None
+
+    def _nav_selected(self, _event=None):
+        sel = self._nav.selection()
+        page = self._page_of(sel[0]) if sel else None
+        if page is not None:
+            self._show(page)
+
+    def _show(self, page):
+        if page is self._current:
+            return
+        for shown in list(self.area.grid_slaves()):
+            shown.grid_remove()
+        page.grid(row=0, column=0, sticky='nsew')
+        self._current = page
+        self.event_generate('<<NotebookTabChanged>>')
+
+
 class PageStack(ttk.Frame):
     """ navigation column + page area. add_page() registers a page; it is built when first selected. """
 
@@ -144,18 +253,7 @@ class PageStack(ttk.Frame):
         self._fit_width(rows)
 
     def _fit_width(self, rows):
-        import tkinter.font as tkfont
-        try:
-            font = tkfont.nametofont(ttk.Style(self).lookup('Treeview', 'font') or 'TkDefaultFont')
-        except tk.TclError:
-            font = tkfont.nametofont('TkDefaultFont')
-        line = max(font.metrics('linespace'), tkfont.nametofont(GROUP_FONT).metrics('linespace'))
-        style = ttk.Style(self)
-        style.configure('SettingsNav.Treeview', rowheight=line + 6)       # wider fonts: rows grow
-        _item_layout(style)
-        width = nav_width(rows, font)
-        self._nav.column('#0', width=width, minwidth=width, stretch=False)
-        self._nav.configure(height=max(1, len(rows)))
+        fit_nav(self._nav, rows)
 
     def names(self) -> list:
         return list(self._order)

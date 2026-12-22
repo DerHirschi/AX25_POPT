@@ -150,8 +150,8 @@ def _notebooks(widget):
     for child in _children(widget):
         if not _mapped(child):
             continue
-        if isinstance(child, ttk.Notebook):
-            yield child
+        if isinstance(child, ttk.Notebook) or getattr(child, 'FIT_TABS', False):
+            yield child                 # FIT_TABS: settings_nav.NavNotebook (left column, notebook API)
         else:
             yield from _notebooks(child)
 
