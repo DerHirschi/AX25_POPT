@@ -76,6 +76,7 @@ class SideTabbedFrame:
         self._autoscroll_var = tk.BooleanVar(frame, value=self._root_class.get_ch_var().autoscroll)
         self._ansi_var       = tk.BooleanVar(frame, value=False)        # G8, per channel (was in the status bar)
         self._ts_var         = tk.BooleanVar(frame, value=False)        # time stamps, per channel (idem)
+        self._rx_beep_var    = tk.BooleanVar(frame, value=False)        # RX-BEEP, per channel (idem, GUI-102)
         self._cliRemote_var  = tk.BooleanVar(frame, value=True)
         # RTT
         self._rtt_worst_var = tk.StringVar(frame)
@@ -239,6 +240,9 @@ class SideTabbedFrame:
         self._ts_box = ttk.Checkbutton(tab1_kanal, text=self._getTabStr('gtab_ts'), variable=self._ts_var,
                                        command=self._chk_timestamp)
         self._ts_box.place(x=150, y=225)
+        self._rx_beep_box = ttk.Checkbutton(tab1_kanal, text='RX-BEEP', variable=self._rx_beep_var,
+                                            command=self._chk_rx_beep)
+        self._rx_beep_box.place(x=150, y=250)
 
         # Remote /CLI Remote
         parm_y = 250
@@ -1266,18 +1270,28 @@ class SideTabbedFrame:
         self._root_class.get_ch_var().t2speech = bool(self._t2speech_var.get())
 
     def show_channel_checks(self):
-        """ channel change / start: ANSI and time from the channel's options (ChVars); off on channel 0 """
+        """ channel change / start: RX-BEEP, ANSI and time from the channel's options (ChVars); off on channel 0 """
         on = bool(self._root_class.channel_index)
         ch_vars = self._root_class.get_ch_var()
         ansi = on and bool(getattr(ch_vars, 'ansi_opt', False))
         stamp = on and bool(getattr(ch_vars, 'timestamp_opt', False))
-        changed = (self._ansi_var.get(), self._ts_var.get()) != (ansi, stamp)
+        beep = on and bool(getattr(ch_vars, 'rx_beep_opt', False))
+        changed = (self._ansi_var.get(), self._ts_var.get(), self._rx_beep_var.get()) != (ansi, stamp, beep)
         self._ansi_var.set(ansi)
         self._ts_var.set(stamp)
-        for box in (getattr(self, '_ansi_box', None), getattr(self, '_ts_box', None)):
+        self._rx_beep_var.set(beep)
+        for box in (getattr(self, '_ansi_box', None), getattr(self, '_ts_box', None),
+                    getattr(self, '_rx_beep_box', None)):
             if box is not None:
                 box.state(['!disabled'] if on else ['disabled'])
         return changed
+
+    def _chk_rx_beep(self):
+        """ a beep on RX of this channel (not on the monitor channel 0) """
+        if not self._root_class.channel_index:
+            self._rx_beep_var.set(False)
+            return
+        self._root_class.get_ch_var().rx_beep_opt = bool(self._rx_beep_var.get())
 
     def _chk_ansi(self):
         if not self._root_class.channel_index:

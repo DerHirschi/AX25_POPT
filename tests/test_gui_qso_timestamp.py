@@ -59,7 +59,7 @@ class TestCheckbox(_Base):
         super().setUp()
         from tkinter import ttk
         from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
-        self.ch_var = SimpleNamespace(timestamp_opt=False, ansi_opt=False)
+        self.ch_var = SimpleNamespace(timestamp_opt=False, ansi_opt=False, rx_beep_opt=False)
         self.gui.channel_index = 1
         self.gui.get_ch_var = lambda ch_index=None: self.ch_var
         self.resets = []
@@ -67,6 +67,8 @@ class TestCheckbox(_Base):
         side = SideTabbedFrame.__new__(SideTabbedFrame)
         side._root_class = self.gui
         side._ansi_var, side._ts_var = tk.BooleanVar(self.root), tk.BooleanVar(self.root)
+        side._rx_beep_var = tk.BooleanVar(self.root)
+        side._rx_beep_box = ttk.Checkbutton(self.root, variable=side._rx_beep_var, command=side._chk_rx_beep)
         side._ansi_box = ttk.Checkbutton(self.root, variable=side._ansi_var, command=side._chk_ansi)
         side._ts_box = ttk.Checkbutton(self.root, variable=side._ts_var, command=side._chk_timestamp)
         self.side = side
@@ -82,6 +84,9 @@ class TestCheckbox(_Base):
         self.side._chk_ansi()
         self.assertTrue(self.ch_var.ansi_opt)
         self.assertEqual(self.resets, [1])
+        self.side._rx_beep_var.set(True)
+        self.side._chk_rx_beep()
+        self.assertTrue(self.ch_var.rx_beep_opt)
 
     def test_not_on_the_monitor_channel(self):
         self.gui.channel_index = 0
@@ -89,13 +94,18 @@ class TestCheckbox(_Base):
         self.side._chk_timestamp()
         self.assertFalse(self.side._ts_var.get())
         self.assertFalse(self.ch_var.timestamp_opt)
+        self.side._rx_beep_var.set(True)
+        self.side._chk_rx_beep()
+        self.assertFalse(self.ch_var.rx_beep_opt)
         self.side.show_channel_checks()
         self.assertIn('disabled', self.side._ansi_box.state())
+        self.assertIn('disabled', self.side._rx_beep_box.state())
 
     def test_channel_change_shows_the_channel(self):
-        self.ch_var.timestamp_opt, self.ch_var.ansi_opt = True, False
+        self.ch_var.timestamp_opt, self.ch_var.ansi_opt, self.ch_var.rx_beep_opt = True, False, True
         self.assertTrue(self.side.show_channel_checks())
-        self.assertEqual((self.side._ts_var.get(), self.side._ansi_var.get()), (True, False))
+        self.assertEqual((self.side._ts_var.get(), self.side._ansi_var.get(), self.side._rx_beep_var.get()),
+                         (True, False, True))
         self.assertNotIn('disabled', self.side._ts_box.state())
         self.assertFalse(self.side.show_channel_checks())          # nothing changed
 
@@ -104,6 +114,7 @@ class TestCheckbox(_Base):
         src = inspect.getsource(m)
         self.assertIn("self._ts_box = ttk.Checkbutton(tab1_kanal", src)
         self.assertIn("self._ansi_box = ttk.Checkbutton(tab1_kanal", src)
+        self.assertIn("self._rx_beep_box = ttk.Checkbutton(tab1_kanal", src)
 
 
 class TestQsoUsesIt(unittest.TestCase):

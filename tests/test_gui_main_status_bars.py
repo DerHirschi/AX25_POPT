@@ -86,34 +86,19 @@ class TestUpperBar(_Base):
 
 
 class TestChannelChecks(_Base):
-    """ user 22.12. ~17:00: RX-BEEP shows its state - tick and green - also after a channel change and a restart
-        (show_channel_checks from update_qso_Vars); ANSI and time moved to the channel tab (KOORDINATION>GUI-100) """
-    def setUp(self):
-        super().setUp()
-        self.ch = SimpleNamespace(rx_beep_opt=False, ansi_opt=False, timestamp_opt=False)
-        self.gui.get_ch_var = lambda ch_index=None: self.ch
+    """ user 22.12. (KOORDINATION>GUI-100 / GUI-102): RX-BEEP, ANSI and time moved to the side frame's channel tab;
+        the status bar shows values only """
+    def test_no_switches_in_the_bar(self):
+        self.gui.get_ch_var = lambda ch_index=None: SimpleNamespace(rx_beep_opt=False)
         self.gui.qso_frame = None
-        self.bar = AX25StatusFrame(self.gui, self.root)
-        self.bg = self.bar._get_colorMap()[1]
-
-    def test_tick_visible(self):
-        """ the indicator takes the bar colour, not Tk's default white select colour """
-        self.assertEqual(str(self.bar.rx_beep_box.cget('selectcolor')), str(self.bar.rx_beep_box.cget('bg')))
-
-    def test_show_channel_checks(self):
-        self.bar.show_channel_checks(rx_beep=True)
-        self.assertEqual((self.bar.rx_beep_var.get(), self.bar.rx_beep_box.cget('bg')), (1, 'green'))
-        self.bar.show_channel_checks(rx_beep=False)
-        self.assertEqual((self.bar.rx_beep_var.get(), self.bar.rx_beep_box.cget('bg')), (0, self.bg))
-
-    def test_click_colours_and_stores(self):
-        self.bar.rx_beep_var.set(1)
-        self.bar._chk_rx_beep()
-        self.assertTrue(self.ch.rx_beep_opt)
-        self.assertEqual(self.bar.rx_beep_box.cget('bg'), 'green')
-
-    def test_ansi_and_time_left_the_bar(self):
-        self.assertFalse(hasattr(self.bar, 'ansi_box') or hasattr(self.bar, 'ts_box'))
+        bar = AX25StatusFrame(self.gui, self.root)
+        for name in ('rx_beep_box', 'ansi_box', 'ts_box', 'show_channel_checks'):
+            self.assertFalse(hasattr(bar, name), name)
+        stack = [bar]
+        while stack:
+            widget = stack.pop()
+            self.assertNotIsInstance(widget, tk.Checkbutton)
+            stack.extend(widget.winfo_children())
 
 
 class TestLowerBarClick(_Base):

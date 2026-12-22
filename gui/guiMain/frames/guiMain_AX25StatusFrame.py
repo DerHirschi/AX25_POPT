@@ -36,7 +36,6 @@ class AX25StatusFrame(ttk.Frame):
         self._status_t2_var     = tk.StringVar(self)
         self._status_rtt_var    = tk.StringVar(self)
         self._status_t3_var     = tk.StringVar(self)
-        self.rx_beep_var        = tk.IntVar(self)
         # ================================
         # user 22.12.: protocol details fold out under the bar (closed by default, remembered)
         gui_parm = POPT_CFG.load_guiPARM_main()
@@ -129,7 +128,6 @@ class AX25StatusFrame(ttk.Frame):
         t2_f        = ttk.Frame(statusBa_frame, width=20)
         rtt_f       = ttk.Frame(statusBa_frame, width=20)
         t3_f        = ttk.Frame(statusBa_frame, width=20)
-        rx_beep_f   = ttk.Frame(statusBa_frame, width=50)
         # ts_f        = ttk.Frame(self, width=20)
 
         name_f.pack(side='left', expand=True)
@@ -141,7 +139,6 @@ class AX25StatusFrame(ttk.Frame):
         t2_f.pack(  side='left', expand=True)
         rtt_f.pack( side='left', expand=True)
         t3_f.pack(  side='left', expand=True)
-        rx_beep_f.pack(side='left', expand=False)
         # ts_f.pack(  side='left', expand=False)
 
         fg, bg = self._get_colorMap()
@@ -214,29 +211,8 @@ class AX25StatusFrame(ttk.Frame):
                  bg=bg,
                  foreground=fg
                  ).pack(side='left', anchor='w')
-        # Checkbox RX-BEEP
-        self.rx_beep_box = tk.Checkbutton(rx_beep_f,
-                                          text="RX-BEEP",
-                                          bg=bg,
-                                          font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                          activebackground=bg,
-                                          background=bg,
-                                          borderwidth=0,
-                                          onvalue=1, offvalue=0,
-                                          foreground=fg,
-                                          variable=self.rx_beep_var,
-                                          command=self._chk_rx_beep,
-
-                                          border=False,
-                                          relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                                          highlightthickness=0,
-                                          )
-        self.rx_beep_box.pack(side='left', anchor='w')
-        # ANSI and time stamps (per channel) are in the side frame's channel tab now (user 22.12., KOORDINATION>GUI-100)
-        # user 22.12.: the tick was missing (indicator in the bar colour on the default white select colour):
-        # the indicator box takes the bar colour, the tick the text colour; on = green like RX-BEEP
-        for box in self._check_boxes():
-            box.configure(selectcolor=bg)
+        # RX-BEEP, ANSI and time stamps (per channel) are in the side frame's channel tab now: the bar shows values
+        # only (user 22.12., KOORDINATION>GUI-100 / GUI-102)
 
     # ===========================================
     def update_status_bar(self):
@@ -337,23 +313,3 @@ class AX25StatusFrame(ttk.Frame):
                 ret = True
         return ret
 
-    # ===========================================
-    def _check_boxes(self) -> tuple:
-        return (self.rx_beep_box,)
-
-    def _paint_check(self, box, on: bool):
-        """ RX-BEEP: ticked and green when on, the bar colour when off """
-        bg = 'green' if on else self._get_colorMap()[1]
-        if box.cget('bg') != bg:
-            box.configure(bg=bg, activebackground=bg, background=bg, selectcolor=bg)
-
-    def show_channel_checks(self, rx_beep: bool):
-        """ channel change / start: tick and colour from the channel's option (ChVars) """
-        self.rx_beep_var.set(1 if rx_beep else 0)
-        self._paint_check(self.rx_beep_box, bool(rx_beep))
-
-    # ===========================================
-    def _chk_rx_beep(self):
-        rx_beep_check = self.rx_beep_var.get()
-        self._paint_check(self.rx_beep_box, bool(rx_beep_check))
-        self._gui_root.get_ch_var().rx_beep_opt = rx_beep_check
