@@ -16,6 +16,7 @@ from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
+from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set
@@ -187,8 +188,8 @@ class AX25Conn:
         """ File Transfer Stuff """
         self.ft_queue = []
         self.ft_obj   = None
-        """ Pipe-Tool """
-        self.pipe     = None
+        """ Pipe-Tool: old AX25Pipe in _pipe; the new endpoint (S6) is the app binding. Read: self.pipe """
+        self._pipe    = None
         """ App binding (TNC2 emulator, DEV-TNC): on_rx(conn, data), on_event(conn, kind, info) """
         self.app_bind = None
         """ BBS Control """
@@ -308,6 +309,20 @@ class AX25Conn:
             self._app_ev_ended = True
             self._emit_event('disconnected', {'dir': 'to' if old == 4 else 'fm',
                                               'reason': str(getattr(self, 'l2_end_reason', '') or '')})
+
+    @property
+    def pipe(self):
+        """ the pipe of this connection for its readers (connection manager, routing, GUI): the old AX25Pipe or
+            the pipe endpoint bound as app binding (S6), else None. Inside this class: _pipe (old pipe only). """
+        old = self.__dict__.get('_pipe')
+        if old is not None:
+            return old
+        bind = self.__dict__.get('app_bind')
+        return bind if isinstance(bind, ConnPipeEndpoint) else None
+
+    @pipe.setter
+    def pipe(self, value):
+        self._pipe = value
 
     @property
     def l3_state_id(self):
@@ -1371,18 +1386,19 @@ class AX25Conn:
     #############################
     # Proto PIPE
     def _pipe_rx(self, raw_data: b''):
-        if not hasattr(self.pipe, 'handle_rx_rawdata') and \
-                not hasattr(self.pipe, 'is_error'):
+        pipe = self.pipe                    # the endpoint (S6) has neither: it gets the data as app binding
+        if not hasattr(pipe, 'handle_rx_rawdata') and \
+                not hasattr(pipe, 'is_error'):
             return False
 
-        if self.pipe.is_error():
+        if pipe.is_error():
             logger.error(f"Pipe Error ({self.uid}): Disconnecting fm {self.to_call_str}")
-            pipe_data = self.pipe.get_tx_data()
+            pipe_data = pipe.get_tx_data()
             if pipe_data:
                 self.send_data(pipe_data)
             self.conn_disco()
-            return True                     # conn_disco() removed the pipe (self.pipe is None now)
-        if self.pipe.handle_rx_rawdata(raw_data):
+            return True                     # conn_disco() removed the pipe (self._pipe is None now)
+        if pipe.handle_rx_rawdata(raw_data):
             return True
         return True
 
@@ -1391,7 +1407,15 @@ class AX25Conn:
         self.cli_type = CLI_TYP_PIPE
         if not pipe_cfg:
             pipe_cfg = POPT_CFG.get_pipe_CFG().get(f'{self.own_port.port_id}-{self.my_call_str}', getNew_pipe_cfg())
-        # print(f"Set Pipe: {pipe_cfg}")
+        # S6: the pipe manager (DEV-Core) builds backend, channel and ConnPipeEndpoint and binds it (app binding)
+        attach = getattr(getattr(self._popt_handler, 'pipe_manager', None), 'attach_to_conn', None)
+        if attach is not None:
+            try:
+                return bool(attach(self, pipe_cfg))
+            except Exception as ex:
+                logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
+                return False
+        # old pipe until the pipe manager has attach_to_conn (S6)
         try:
             pipe = AX25Pipe(
                 connection=self,
@@ -1408,7 +1432,7 @@ class AX25Conn:
         if not self.own_port.add_pipe(pipe=pipe):
             logger.error("Conn: Port no Pipe")
             return False
-        self.pipe       = pipe
+        self._pipe      = pipe
         return True
 
     ##########################################################
@@ -1455,17 +1479,27 @@ class AX25Conn:
             self._parm_T3 = max(1.0, float(t3_s))
 
     def _del_pipe(self):
-        if self.pipe:
-            self.own_port.del_pipe(self.pipe)
-            if hasattr(self.pipe, 'close_pipe'):
-                self.pipe.close_pipe()
-            self.pipe = None
+        pipe = self._pipe
+        if pipe:
+            self.own_port.del_pipe(pipe)
+            if hasattr(pipe, 'close_pipe'):
+                pipe.close_pipe()
+            self._pipe = None
             # self._reinit_cli()
             return True
         return False
 
     def del_pipe_fm_conn(self):
-        if self._del_pipe():
+        """ pipe removed in the settings: the link stays, the CLI comes back (in the port thread) """
+        self._port_job(self._del_pipe_now, (), key='del_pipe')
+
+    def _del_pipe_now(self):
+        done = self._del_pipe()
+        bind = self.app_bind
+        if isinstance(bind, ConnPipeEndpoint):
+            bind.detach(self, 'pipe removed')
+            done = True
+        if done:
             self._reinit_cli()
 
     ########################################
