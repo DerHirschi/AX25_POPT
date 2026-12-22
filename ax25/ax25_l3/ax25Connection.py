@@ -158,6 +158,7 @@ class AX25Conn:
     # TX confirmation (R41, doc/protokolle/TX_BESTAETIGUNG.md section 5): class defaults for subclasses without __init__
     _t1_anchor = None       # the queued frame (I, or command with P) that started T1 last; its confirmation moves T1
     _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
+    _t1_jit = 1.0           # factor 1 + the random part of the last set_T1 (AX-HT1), also for T1 from the TX end
     _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
     _t1_hold_since = None   # rule 6: time of the first hold of this T1 start (None: not held)
     _t1_hold_last = None    # rule 6: time of the last hold of this T1 start
@@ -2367,7 +2368,8 @@ class AX25Conn:
         # AX-HT1 (R42, decision DEV-Plan-Protokoll): every T1 start; on top of the floor (the factor is >= 1, the
         # floor still holds); the EAX block below and the TX confirmation (_t1_dur) take the same value; RTT and Karn
         # are not touched
-        dur *= 1.0 + self._t1_jitter_draw()
+        self._t1_jit = 1.0 + self._t1_jitter_draw()
+        dur *= self._t1_jit
         self.t1 = float(dur + time.time())
         self._t1_dur = self.t1 - time.time()
         self._t1_anchor = self._last_t1_frame()
@@ -2485,14 +2487,18 @@ class AX25Conn:
 
     def _t1_from_end_s(self) -> float:
         """ T1 counted from the end of our transmission: 3 x the smoothed answer time, the retry growth of set_T1, never
-            below the floor; before the first sample the duration set_T1 computed (the estimate of today) """
+            below the floor; before the first sample the duration set_T1 computed (the estimate of today). The random
+            part of this T1 start (AX-HT1) also with a sample: the same factor set_T1 drew (spec finding S5,
+            TX_BESTAETIGUNG rule 2): without it two hidden stations with 'ptt' counted the same T1 from their end of
+            transmission again """
         floor = self._t1_min_s()
         if self._srtt_end is None:
             return max(float(self._t1_dur), floor)
         base = max(3 * self._srtt_end, floor)
         n2 = int(self.n2)
         grown = base * (n2 + 4) / 3 if n2 > 3 else base
-        return min(grown, max(self._t1_max_s(), base))     # R42 c2: the same limit as set_T1
+        dur = min(grown, max(self._t1_max_s(), base))       # R42 c2: the same limit as set_T1
+        return dur * max(1.0, float(self._t1_jit))
 
     def _tx_end_at(self) -> dict:
         return self.__dict__.setdefault('_tx_end', {})       # N(S) -> confirmed end of transmission (time.time())

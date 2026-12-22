@@ -1,6 +1,14 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- AX.25, ACHTUNG, Funkverhalten geändert: Mit TX-Bestätigung „ptt“ (ab Werk bei neuen KISS-Ports) bekommt T1 ab
+  Sendeende jetzt auch nach der ersten Messung den Zufallsanteil (parm_T1_jitter). Bisher lief T1 dann wieder
+  genau 3 × gemessene Antwortzeit, und zwei Stationen, die sich nicht hören, wiederholten im Gleichtakt.
+- AGWPE mit Flusskontrolle: Schweigt ein Server, der vorher auf „y“ geantwortet hat, hält PoPT die Frames
+  höchstens 60 s fest und baut dann die Verbindung zum Server neu auf (bisher ohne Grenze). Die Frames bleiben in
+  PoPT, es gibt keinen Schwall.
+- AX.25-Kernel-Port: Die Warnung, dass die Schnittstelle das Rufzeichen einer PoPT-Station trägt, kommt jetzt
+  auch bei anderer SSID (z. B. Schnittstelle MD1ABC-2 neben Station MD1ABC).
 - Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
   MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
   ersten ganzen Tag nach dem Update.
