@@ -182,6 +182,10 @@ class PoPTSchedule:
                            + timedelta(minutes=1)).timestamp()
             if next_min_ts > earliest:
                 earliest = next_min_ts
+        elif not self._min_en and self._date_matches(datetime.fromtimestamp(now_t)):
+            # F2 limit: started inside an open window (hours / days, no minute raster): now + interval as before.
+            # Else every restart would send at once and all such beacons together (a burst at the start).
+            earliest = now_t + max(rep_min * 60, 0)
         else:
             # F2 (hunt R42, decision KOORDINATION>SCHEDULER-11, like cron): the first run after a start or a
             # change is the next matching date; the interval counts from that run on. Before, it came after
@@ -222,6 +226,16 @@ class PoPTSchedule:
             dt += timedelta(minutes=1)
 
         self._no_date(f'none within {SEARCH_YEARS} years')
+
+    def _date_matches(self, dt) -> bool:
+        """ dt meets the month / day / weekday / hour conditions (not the minutes) """
+        if self._month_en and not self.conf['month'].get(dt.month, False):
+            return False
+        if self._month_day_en and not self.conf['month_day'].get(dt.day, False):
+            return False
+        if self._weekDay_en and not self.conf['week_days'].get(get_weekDay_fm_dt(dt.weekday()), False):
+            return False
+        return not (self._hour_en and not self.conf['hours'].get(dt.hour, False))
 
     # Steps of the calendar search: local wall time, like the former 'dt += 1 minute'
     @staticmethod

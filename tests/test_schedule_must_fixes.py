@@ -37,6 +37,14 @@ def ref_wall_ts(cand: datetime) -> float:
         probe = probe.replace(second=0) + timedelta(minutes=1)
 
 
+def ref_in_window(sched, dt) -> bool:
+    c = sched.conf
+    return not ((sched._month_en and not c['month'].get(dt.month, False))
+                or (sched._month_day_en and not c['month_day'].get(dt.day, False))
+                or (sched._weekDay_en and not c['week_days'].get(get_weekDay_fm_dt(dt.weekday()), False))
+                or (sched._hour_en and not c['hours'].get(dt.hour, False)))
+
+
 def old_next_run(sched: PoPTSchedule, now_t: float, initial=True):
     """ reference: the calendar part of _calc_next_run before the fix (minute by minute). Since the bug hunt R42
     (KOORDINATION>SCHEDULER-11) with two decided changes: F2, the first run is the next matching date (no
@@ -48,6 +56,8 @@ def old_next_run(sched: PoPTSchedule, now_t: float, initial=True):
         next_min_ts = (datetime.fromtimestamp(sched._last_trigger)
                        .replace(second=0, microsecond=0) + timedelta(minutes=1)).timestamp()
         earliest = max(earliest, next_min_ts)
+    elif initial and not sched._min_en and ref_in_window(sched, datetime.fromtimestamp(now_t)):
+        earliest = now_t + max(rep_min * 60, 0)                 # F2 limit: inside an open window as before
     else:
         earliest = now_t
     dt = datetime.fromtimestamp(earliest).replace(second=0, microsecond=0)

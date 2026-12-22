@@ -64,6 +64,17 @@ class F2F4Test(unittest.TestCase):
         s = make(new_cfg(intervall=30), ts(2027, 1, 12, 10, 5))
         self.assertEqual(hm(s._next_run), '12.01. 10:35')
 
+    def test_f2_no_burst_inside_an_open_window(self):
+        """ F2 limit: a restart inside an open hour window (no minute raster) keeps now + interval, else every
+        restart sends at once; outside the window the first run is the window's start (counter-check) """
+        hours = {h: True for h in range(8, 21)}
+        s = make(new_cfg(intervall=120, hours=hours), ts(2027, 1, 12, 8, 5))
+        self.assertEqual(hm(s._next_run), '12.01. 10:05')
+        s = make(new_cfg(intervall=120, hours=hours), ts(2027, 1, 12, 21, 5))
+        self.assertEqual(hm(s._next_run), '13.01. 08:00')
+        s = make(new_cfg(intervall=60, minutes={0: True}, hours=hours), ts(2027, 1, 12, 8, 5))
+        self.assertEqual(hm(s._next_run), '12.01. 09:00')                       # minute raster: next slot
+
     def test_f4_gap_runs_right_after(self):
         self.assertEqual(hm(wall_ts(datetime(2027, 3, 28, 2, 30, 7))), '28.03. 03:00')
         self.assertEqual(datetime.fromtimestamp(wall_ts(datetime(2027, 3, 28, 2, 30, 7))).second, 7)

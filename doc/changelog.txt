@@ -2344,7 +2344,8 @@ Fixes:
 - Planer, ACHTUNG, Sendezeiten geändert: Ein Plan mit Zeitbedingung (Minuten, Stunden, Tage) und Intervall lief
   nach einem Neustart oder nach dem Speichern erst nach Ablauf des Intervalls. „Alle 60 min zu :00“, gestartet um
   10:05, kam erst um 12:00. Jetzt kommt der erste Lauf zum nächsten passenden Termin (11:00), das Intervall zählt ab
-  da. Pläne nur mit Intervall bleiben, wie sie sind.
+  da. Pläne nur mit Intervall bleiben, wie sie sind, ebenso ein Start mitten in einem offenen Stundenfenster ohne
+  Minutenangabe (dann wie bisher jetzt + Intervall, damit nicht jeder Neustart sofort alle Baken sendet).
 - Planer, ACHTUNG: Eine Uhrzeit, die es am Tag der Umstellung auf Sommerzeit nicht gibt (02:30), läuft jetzt einmal
   gleich nach der Lücke um 03:00, wie bei cron und den Automationsregeln. Bisher kam eine Bake erst um 03:30, und
   eine Planer-Regel fiel an dem Tag ganz aus. In der doppelten Stunde im Herbst läuft so ein Termin weiter nur einmal.
