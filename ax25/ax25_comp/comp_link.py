@@ -8,6 +8,9 @@ SP (SP, WinGT, LinKT, MCuT), one flag for both directions:
          force=True (the user decides; DEV-Plan-Protokoll MUSS 2).
     off: send '//COMP 0' still packed, then both off; receiving '//COMP 0' switches off.
     Before a disconnect with compression on, '//COMP 0' (packed) goes out first.
+    declined: a '//COMP 1' of a peer this station does not allow (allow_peer off): the peer has switched
+         both directions on already (SP has no answer), so '//COMP 0' goes back packed and switches it off again;
+         until then, at most DECLINE_WINDOW s, frames that pass the strict check are unpacked, all else is plain.
 TOP, TX and RX apart; the lines <CR>#HUF:..#<CR> may come split over frames:
     #HUF:ON#  sent plain; the peer: TX and RX on, answers #HUF:1# (plain). Our TX waits for that answer: until
               then the connection holds the user text back (a peer without TOP sees no packed byte, MUSS 2).
@@ -51,6 +54,7 @@ FAMILIES = (FAMILY_SP, FAMILY_TOP)
 ASK_TIMEOUT = 60.0          # s without #HUF:1#: a notice that the answer is slow; the switch keeps waiting
 STRAY_WINDOW = ASK_TIMEOUT  # s after a TOP collision in which a stray answer of the peer is dropped (B2: over
                             # digis and DAMA at 1200 Bd the answer may take more than 10 s)
+DECLINE_WINDOW = 300.0      # s after declining a '//COMP 1' in which strict SP frames of the peer are still unpacked
 LINE_MAX = 32               # longest control line we look for; longer lines are plain text
 PACLEN_MAX = 255            # with compression on (LinKT cuts fixed pieces of 255)
 
@@ -145,6 +149,7 @@ class CompLink:
         self.tx_raw = self.tx_comp = self.rx_raw = self.rx_comp = 0
         self._since = 0.0
         self._stray = None          # TOP after a collision: ('on'|'off', until)
+        self._decline_until = 0.0   # SP: we declined the peer's '//COMP 1', strict frames are still unpacked
         self._clock = clock
         self._lines = LineScanner()
         self._decoder = huff_comp.TopDecoder()
@@ -246,7 +251,7 @@ class CompLink:
         frame = bytes(frame)
         if self._stray_line(frame):
             return b'', []
-        if self.rx:
+        if self.rx or self.declining():
             if self.family == FAMILY_SP:
                 text = huff_comp.sp_unpack(frame)
                 text = frame if text is None else text
@@ -256,6 +261,15 @@ class CompLink:
         else:
             text = frame
         return text, self.feed(text)
+
+    def declining(self) -> bool:
+        """ SP: we declined the peer's '//COMP 1' lately; its strict frames are still unpacked """
+        if not self._decline_until:
+            return False
+        if self._clock() > self._decline_until:
+            self._decline_until = 0.0
+            return False
+        return True
 
     def _stray_line(self, frame: bytes) -> bool:
         """ TOP after a collision (DEV-Koordination COMP-H1, DEV-Plan-Protokoll B1-B4): a peer that answers anyway
@@ -312,6 +326,10 @@ class CompLink:
         if self.tx and self.rx:
             return []                               # already on: nothing (also no answer to an answer)
         if not self._peer_may():
+            if word == b'1' and self.codec_ready:
+                # the peer is on already (it switched with its line): '//COMP 0' packed switches it off again
+                self._decline_until = self._clock() + DECLINE_WINDOW
+                return [Out(_line(FAMILY_SP, '0'), True)]
             return []
         if word == b'1':
             self._set(True, True)
@@ -397,12 +415,13 @@ class CompLink:
         return 'off'
 
     def snapshot(self) -> dict:
-        """ comp_snapshot() of berichte/COMP_ANALYSE.md: plain values, safe to read from the GUI thread """
+        """ comp_snapshot() of berichte/COMP_ANALYSE.md: plain values, safe to read from the GUI thread;
+            slow: TOP 'ask' waits longer than ASK_TIMEOUT for #HUF:1# (DEV-GUI shows '>60 s', R42) """
         raw = self.tx_raw + self.rx_raw
         comp = self.tx_comp + self.rx_comp
         saved = round(100 * (raw - comp) / raw) if raw else 0
         return {'state': self.state(), 'family': self.family, 'peer_can': self.peer_can, 'error': self.error,
-                'saved_pct': saved, 'tx_raw': self.tx_raw, 'tx_comp': self.tx_comp,
+                'slow': bool(self.slow and self.pending == 'on'), 'saved_pct': saved, 'tx_raw': self.tx_raw, 'tx_comp': self.tx_comp,
                 'rx_raw': self.rx_raw, 'rx_comp': self.rx_comp}
 
 
