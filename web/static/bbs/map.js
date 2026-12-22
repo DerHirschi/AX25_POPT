@@ -27,6 +27,8 @@
   let meta = null;            // { enabled, max_age_min, truncated, tiles, attribution } of the last answer
   const tiles = new Map();    // 'z/x/y' -> { img, ok, failed }
   let tileFrame = 0;
+  let track = null;           // { id, points: [[ts, lat, lon], ...] } of the station in the info box (DEV-APRS map_track)
+  let trackLine = null;       // the 'Spur: ...' line of the info box
 
   const $ = function (id) { return document.getElementById(id); };
 
@@ -203,6 +205,54 @@
     }
   }
 
+  // ------------------------------------------------------------------ track of the selected station
+  function drawTrack() {
+    if (!track || track.points.length < 2) { return; }
+    const g = $('map-canvas').getContext('2d');
+    const color = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#0b5cad';
+    g.save();
+    g.lineJoin = 'round';
+    g.lineCap = 'round';
+    g.beginPath();
+    track.points.forEach(function (p, i) {
+      const s = screen(Number(p[1]), Number(p[2]));
+      if (i) { g.lineTo(s.x, s.y); } else { g.moveTo(s.x, s.y); }
+    });
+    g.lineWidth = 6;                    // dark halo: visible on light tiles and on the grid alike
+    g.strokeStyle = 'rgba(0, 0, 0, 0.55)';
+    g.stroke();
+    g.lineWidth = 3;
+    g.strokeStyle = color;
+    g.stroke();
+    g.fillStyle = color;
+    track.points.forEach(function (p) {
+      const s = screen(Number(p[1]), Number(p[2]));
+      g.beginPath(); g.arc(s.x, s.y, 2.5, 0, 2 * Math.PI); g.fill();
+    });
+    g.restore();
+  }
+
+  function loadTrack(id) {
+    if (!meta || !meta.tracks) { return; }
+    api('GET', '/api/map/track?id=' + encodeURIComponent(id)).then(function (r) {
+      const box = $('map-info');
+      if (box.hidden || box.getAttribute('data-id') !== id) { return; }     // another station meanwhile
+      const pts = r.status === 200 && Array.isArray(r.data.points) ? r.data.points : [];
+      track = { id: id, points: pts };
+      const line = trackLine;
+      if (line) {
+        line.textContent = pts.length > 1 ? 'Spur: ' + pts.length + ' Punkte, der erste ' + ago(pts[0][0])
+          + (r.data.truncated ? ' (gekürzt)' : '') : (r.status === 200 ? 'Keine Spur gespeichert.' : '');
+      }
+      redraw();
+    }).catch(function () { /* the map stays as it is */ });
+  }
+
+  function clearTrack() {
+    track = null;
+    redraw();
+  }
+
   // ------------------------------------------------------------------ markers
   function ago(last) {
     if (!last) { return ''; }
@@ -291,16 +341,25 @@
     });
     box.appendChild(dl);
     if (it.comment) { box.appendChild(el('p', it.comment, 'comment')); }
+    trackLine = null;
+    if (meta && meta.tracks) {
+      trackLine = el('p', 'Spur wird geladen …', 'mute');
+      box.appendChild(trackLine);
+    }
     const close = el('button', 'Schließen', 'link');
     close.type = 'button';
-    close.addEventListener('click', function () { box.hidden = true; });
+    close.addEventListener('click', function () { box.hidden = true; box.removeAttribute('data-id'); clearTrack(); });
     box.appendChild(close);
+    box.setAttribute('data-id', it.id);
     box.hidden = false;
+    if (!track || track.id !== it.id) { track = null; redraw(); }
+    loadTrack(it.id);
   }
 
   function redraw() {
     if (!shown || !view) { return; }
     drawGrid();
+    drawTrack();
     const n = drawMarkers();
     $('map-zoom').textContent = 'Zoom ' + view.z;
     if (meta) {
@@ -324,7 +383,8 @@
       const d = r.data;
       data = { items: Array.isArray(d.items) ? d.items : [], own: d.own || null };
       meta = { enabled: d.enabled, max_age_min: d.max_age_min, truncated: d.truncated === true,
-        tiles: ['cache', 'fetch', 'folder'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '' };
+        tiles: ['cache', 'fetch', 'folder'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '',
+        tracks: d.tracks === true };
       $('map-attr').textContent = meta.attribution;
       $('map-attr').hidden = !meta.attribution;
       $('map-hint').textContent = meta.tiles === 'fetch'
@@ -336,6 +396,7 @@
         : 'Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der Browser fragt keinen fremden Server.';
       if (!view) { firstView(); }
       redraw();
+      if (track && !$('map-info').hidden) { loadTrack(track.id); }        // the track grows with the station
     }).catch(function () { busy = false; say('Server nicht erreichbar.'); });
   }
 
@@ -410,6 +471,7 @@
     },
     hide: function () {
       shown = false;
+      track = null;
       if (timer) { clearInterval(timer); timer = null; }
     },
     // for the tests of the page logic (no DOM needed)

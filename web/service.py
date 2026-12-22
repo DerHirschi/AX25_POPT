@@ -139,13 +139,20 @@ class WebService:
         from web.api_map import install_map_api
         core = self.popt_core
 
-        def snapshot(bbox, max_age_s, limit):
+        def aprs():
             get_ais = getattr(core, 'get_aprs_ais', None) if core is not None else None
-            ais = get_ais() if callable(get_ais) else None
-            fn = getattr(ais, 'map_snapshot', None)
+            return get_ais() if callable(get_ais) else None
+
+        def snapshot(bbox, max_age_s, limit):
+            fn = getattr(aprs(), 'map_snapshot', None)
             return fn(bbox=bbox, max_age_s=max_age_s, limit=limit) if callable(fn) else None
+
+        def track(ident, max_age_s, max_points):
+            # DEV-APRS map_track (WEB>APRS-6, 3151bf4b): {'call', 'points': [(ts, lat, lon)], 'truncated'}
+            fn = getattr(aprs(), 'map_track', None)
+            return fn(ident, max_age_s=max_age_s, max_points=max_points) if callable(fn) else None
         install_map_api(listener, snapshot, listener.cfg.get('map_max_age_min', 120),
-                        tiles=listener.cfg.get('map_tiles', 'off'))
+                        tiles=listener.cfg.get('map_tiles', 'off'), get_track=track)
         api.aprs_map = True
         logger.info('Web bbs: APRS map on')
 

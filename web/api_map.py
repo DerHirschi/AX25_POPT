@@ -63,6 +63,9 @@ FETCH_BURST = 4
 FETCH_PARALLEL = 2              # requests to the tile server at once; more -> 404 at once
 FETCH_DAY_MAX = 1000            # tiles fetched per day for the whole server: never bulk downloading (OSM policy)
 TILE_ZMAX = 18
+TRACK_POINTS = 200               # points of one track (DEV-APRS map_track: 1..200, newest kept)
+TRACK_RATE = 1.0                # track requests per second and session (refill)
+TRACK_BURST = 5
 TILE_MAX_BYTES = 512 * 1024
 TILE_CACHE = 'private, max-age=604800'
 TILE_RATE = 30.0                # tiles per second and session (refill)
@@ -192,12 +195,14 @@ def _default_folder():
 
 class MapApi:
     def __init__(self, listener, get_snapshot, max_age_min: int = 120, icons=None, clock=time.monotonic,
-                 tiles: str = 'off', get_cache=_default_cache, get_folder=_default_folder):
+                 tiles: str = 'off', get_cache=_default_cache, get_folder=_default_folder, get_track=None):
         """ get_snapshot: callable(bbox, max_age_s, limit) -> dict (DEV-APRS contract) or None when APRS
         is not there (yet). tiles: TILE_MODES (web.bbs.map_tiles); get_cache: -> TileDiskCache; get_folder: ->
-        TileFolder ('folder': tiles the sysop put into data/map_tiles_web, never a request to any host). """
+        TileFolder ('folder': tiles the sysop put into data/map_tiles_web, never a request to any host).
+        get_track: callable(id, max_age_s, max_points) -> dict (DEV-APRS map_track, WEB>APRS-6) or None = no tracks. """
         self.listener = listener
         self._get_snapshot = get_snapshot
+        self._get_track = get_track
         self.max_age_min = int(max_age_min)
         self.tiles = tiles if tiles in TILE_MODES else 'off'
         self._get_cache = get_cache
@@ -227,6 +232,8 @@ class MapApi:
         app.route('GET', '/api/map/icon', self.icon, role=ROLE_BBS_USER)
         if self.tiles != 'off':
             app.route('GET', '/api/map/tile', self.tile, role=ROLE_BBS_USER)
+        if get_track is not None:
+            app.route('GET', '/api/map/track', self.track, role=ROLE_BBS_USER)
 
     # ------------------------------------------------------------------ data
     def _snapshot(self) -> dict:
@@ -263,7 +270,7 @@ class MapApi:
         return json_response({'enabled': data['enabled'], 'own': data['own'], 'items': items[:ITEMS_MAX],
                               'truncated': data['truncated'] or len(items) > ITEMS_MAX,
                               'max_age_min': self.max_age_min, 'tiles': self.tiles, 'tile_zmax': TILE_ZMAX,
-                              'attribution': self.attribution})
+                              'attribution': self.attribution, 'tracks': self._get_track is not None})
 
     def icon(self, req):
         name = _query(req).get('f', '')
@@ -274,17 +281,48 @@ class MapApi:
 
 
     # ------------------------------------------------------------------ tiles (K2)
-    def _tile_allowed(self, sess) -> bool:
-        """ Token bucket per session: TILE_BURST at once, TILE_RATE per second. """
+    def track(self, req):
+        """ Track of one station/object that is on the map now (only ids of the current snapshot: no probing of
+        other calls), points cleaned and limited, oldest first. Not available -> 503, like the items. """
+        ident = clean_text(_query(req).get('id'), ID_MAX)
+        if not ident:
+            return error_response(400, 'id')
+        if not self._bucket(req.session, 'map_track', TRACK_RATE, TRACK_BURST):
+            return error_response(429)
+        try:
+            known = any(i['id'] == ident for i in self._snapshot()['items'])
+            raw = self._get_track(ident, self.max_age_min * 60, TRACK_POINTS) if known else None
+        except Exception as ex:     # noqa: BLE001 - fail closed: no partial or foreign data
+            log_throttled(logger, logging.ERROR, ('web_map', 'track', ex.__class__.__name__),
+                          f'Web map: APRS track not available ({ex.__class__.__name__})')
+            return error_response(503, 'map_unavailable')
+        if not known:
+            return error_response(404)
+        raw = raw if isinstance(raw, dict) else {}
+        points = []
+        for p in list(raw.get('points') or ())[-TRACK_POINTS:]:
+            if not isinstance(p, (list, tuple)) or len(p) != 3:
+                continue
+            ts, lat, lon = _num(p[0], 0), _num(p[1], -90, 90), _num(p[2], -180, 180)
+            if ts is not None and lat is not None and lon is not None and not (lat == 0 and lon == 0):
+                points.append([int(ts), lat, lon])
+        return json_response({'id': ident, 'points': points, 'truncated': raw.get('truncated') is True})
+
+    def _bucket(self, sess, key: str, rate: float, burst: int) -> bool:
+        """ Token bucket per session: burst at once, rate per second. """
         now = self._clock()
         with self._lock:
-            tokens, last = sess.data.get('map_tiles', (float(TILE_BURST), now))
-            tokens = min(float(TILE_BURST), tokens + (now - last) * TILE_RATE)
+            tokens, last = sess.data.get(key, (float(burst), now))
+            tokens = min(float(burst), tokens + (now - last) * rate)
             if tokens < 1:
-                sess.data['map_tiles'] = (tokens, now)
+                sess.data[key] = (tokens, now)
                 return False
-            sess.data['map_tiles'] = (tokens - 1, now)
+            sess.data[key] = (tokens - 1, now)
             return True
+
+    def _tile_allowed(self, sess) -> bool:
+        """ Token bucket per session: TILE_BURST at once, TILE_RATE per second. """
+        return self._bucket(sess, 'map_tiles', TILE_RATE, TILE_BURST)
 
     def tile(self, req):
         query = _query(req)
@@ -355,5 +393,6 @@ def _int_or_none(value):
     return int(value) if value.isascii() and value.isdigit() and len(value) <= 6 else None
 
 
-def install_map_api(listener, get_snapshot, max_age_min: int = 120, icons=None, tiles: str = 'off') -> MapApi:
-    return MapApi(listener, get_snapshot, max_age_min, icons, tiles=tiles)
+def install_map_api(listener, get_snapshot, max_age_min: int = 120, icons=None, tiles: str = 'off',
+                    get_track=None) -> MapApi:
+    return MapApi(listener, get_snapshot, max_age_min, icons, tiles=tiles, get_track=get_track)

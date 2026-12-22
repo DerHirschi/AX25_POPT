@@ -622,3 +622,81 @@ class TestKindFilter(unittest.TestCase):
         self.assertIn("$('map-kind').value", js)
         self.assertIn("it.kind === 'item' ? 'object' : it.kind", js)
         self.assertIn("$('map-kind').addEventListener('change', redraw)", js)
+
+
+class TestTrack(unittest.TestCase):
+    """ Tracks (user: 'Tracks ja', DEV-APRS map_track 3151bf4b): only ids on the map, points cleaned, fail closed. """
+    def make(self, get_track=None, items=None):
+        self.routes = []
+        self.calls = []
+        snap = {'enabled': True, 'own': None, 'items': items if items is not None else [raw(), raw(id='FIELDDAY', kind='object')]}
+
+        def track(ident, max_age_s, max_points):
+            self.calls.append((ident, max_age_s, max_points))
+            return {'call': ident, 'points': [(100, 52.0, 13.0), (200, 52.1, 13.1)], 'truncated': False}
+        listener = SimpleNamespace(app=SimpleNamespace(route=lambda m, p, fn, **k: self.routes.append(p)))
+        return api_map.MapApi(listener, lambda *a: snap, max_age_min=60, icons=ICONS,
+                              get_track=get_track if get_track is not None else track)
+
+    def req(self, api, ident, sess=None):
+        return api.track(SimpleNamespace(query='id=' + ident, session=sess or SimpleNamespace(data={})))
+
+    def test_track_of_a_station_on_the_map(self):
+        api = self.make()
+        self.assertIn('/api/map/track', self.routes)
+        resp = self.req(api, 'MD1ABC-9')
+        self.assertEqual(resp.status, 200)
+        self.assertEqual(json.loads(resp.body), {'id': 'MD1ABC-9', 'points': [[100, 52.0, 13.0], [200, 52.1, 13.1]],
+                                                 'truncated': False})
+        self.assertEqual(self.calls, [('MD1ABC-9', 3600, api_map.TRACK_POINTS)])
+        self.assertEqual(self.req(api, 'FIELDDAY').status, 200)              # objects by name
+
+    def test_only_ids_on_the_map(self):
+        api = self.make()
+        self.assertEqual(self.req(api, 'MD9XYZ').status, 404)               # no probing of other calls
+        self.assertEqual(self.req(api, '').status, 400)
+        self.assertEqual(self.calls, [])
+
+    def test_points_cleaned_and_limited(self):
+        pts = [(1, 52.0, 13.0), ('x', 1, 2), (2, 95.0, 13.0), (3, 0, 0), (4, 52.0), [5, 52.2, 13.2]] + \
+              [(10 + i, 50.0, 10.0) for i in range(300)]
+        api = self.make(lambda *a: {'points': pts, 'truncated': True})
+        body = json.loads(self.req(api, 'MD1ABC-9').body)
+        self.assertEqual(len(body['points']), api_map.TRACK_POINTS)
+        self.assertTrue(body['truncated'])
+        api = self.make(lambda *a: {'points': pts[:6]})
+        self.assertEqual(json.loads(self.req(api, 'MD1ABC-9').body)['points'], [[1, 52.0, 13.0], [5, 52.2, 13.2]])
+        api = self.make(lambda *a: None)                                    # tracks off on the APRS side
+        self.assertEqual(json.loads(self.req(api, 'MD1ABC-9').body)['points'], [])
+
+    def test_track_throws_fail_closed(self):
+        """ B-0318: a throwing APRS side -> 503, one ERROR line without the call. """
+        def boom(*a):
+            raise RuntimeError('MD1ABC-9')
+        api = self.make(boom)
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            self.assertEqual(self.req(api, 'MD1ABC-9').status, 503)
+        self.assertNotIn('MD1ABC', '\n'.join(logs.output))
+
+    def test_rate_per_session(self):
+        api = self.make()
+        sess = SimpleNamespace(data={})
+        codes = [self.req(api, 'MD1ABC-9', sess).status for _ in range(api_map.TRACK_BURST + 2)]
+        self.assertEqual(codes.count(429), 2)
+
+    def test_without_tracks_no_route_and_flag_off(self):
+        self.routes = []
+        listener = SimpleNamespace(app=SimpleNamespace(route=lambda m, p, fn, **k: self.routes.append(p)))
+        api = api_map.MapApi(listener, lambda *a: {'items': []}, icons=ICONS)
+        self.assertNotIn('/api/map/track', self.routes)
+        resp = api.items(SimpleNamespace(query='', session=SimpleNamespace(data={'map_seen': True}, user='MD3USR'),
+                                         ip='127.0.0.1'))
+        self.assertFalse(json.loads(resp.body)['tracks'])
+
+    def test_page_draws_the_track(self):
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'web', 'static', 'bbs',
+                               'map.js'), encoding='utf-8') as f:
+            js = f.read()
+        self.assertIn("'/api/map/track?id=' + encodeURIComponent(id)", js)
+        self.assertIn('drawTrack();', js)
+        self.assertNotRegex(js, r'innerHTML|insertAdjacentHTML')
