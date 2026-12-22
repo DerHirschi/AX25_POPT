@@ -413,6 +413,18 @@ class AutomationManager:
         log_throttled(logger, logging.WARNING, ('radio_skip', rule['id'], text),
                       LOG_TAG + f"rule {rule['id']!r}: {text}", throttle=self._throttle)
 
+    def _dx_quiet(self, port_ids) -> set:
+        """ ports on which the DX mode holds beacons back (dx.beacons_quiet, like the scheduler). A broken
+        DX mode must not stop the rules: then nothing is held back (logged). """
+        try:
+            dx = self._dx()
+            quiet = getattr(dx, 'beacons_quiet', None) if dx is not None else None
+            return {p for p in port_ids if quiet(p) is True} if callable(quiet) else set()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_dx_quiet', LOG_TAG + f"DX mode query: {ex!r}",
+                          throttle=self._throttle)
+            return set()
+
     def _exec_beacon(self, act, event, rule):
         if event != 'on':
             return
@@ -426,6 +438,8 @@ class AutomationManager:
         if not conf.get('is_enabled', False) or conf.get('own_call', 'NOCALL') == 'NOCALL' \
                 or not conf.get('dest_call', ''):
             return self._skip(rule, f"beacon {want} is disabled or incomplete")
+        if self._dx_quiet([conf.get('port_id', 0)]):
+            return self._skip(rule, f"beacon {want}: DX mode on port {conf.get('port_id', 0)}")
         from schedule.tasks.BeaconTask import BeaconTask
         BeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
         logger.info(LOG_TAG + f"rule {rule['id']!r}: beacon {want} sent")
@@ -433,15 +447,24 @@ class AutomationManager:
     def _exec_aprs_beacon(self, act, event, rule):
         if event != 'on':
             return
+        cfg = self._get_cfg()
+        if not cfg.get_guiPARM_main_param_by_key('gui_cfg_beacon'):
+            return self._skip(rule, 'beacons are switched off')      # one switch for all own beacons (GUI-103)
         call = str(act.get('from_call', '')).upper()
-        conf = dict(self._get_cfg().get_APRS_beacon_cfg() or {}).get(call)
+        conf = dict(cfg.get_APRS_beacon_cfg() or {}).get(call)
         if conf is None:
             return self._skip(rule, f"APRS beacon {call} not found")
         if not conf.get('be_enabled', False) or conf.get('be_from', 'NOCALL') == 'NOCALL' \
                 or not conf.get('be_ports', []):
             return self._skip(rule, f"APRS beacon {call} is disabled or incomplete")
+        conf = copy.deepcopy(conf)
+        quiet = self._dx_quiet(conf['be_ports'])
+        if quiet:
+            conf['be_ports'] = [p for p in conf['be_ports'] if p not in quiet]
+            if not conf['be_ports']:
+                return self._skip(rule, f"APRS beacon {call}: DX mode on port(s) {', '.join(map(str, sorted(quiet)))}")
         from schedule.tasks.APRSbeaconTask import APRSbeaconTask
-        APRSbeaconTask(self._get_ph(), copy.deepcopy(conf)).send_it()
+        APRSbeaconTask(self._get_ph(), conf).send_it()
         logger.info(LOG_TAG + f"rule {rule['id']!r}: APRS beacon {call} sent")
 
     def _exec_automail(self, act, event, rule):

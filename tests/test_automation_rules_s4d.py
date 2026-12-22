@@ -73,10 +73,12 @@ class RadioBase(unittest.TestCase):
         self.cfg = FakeCfg()
         self.ph = PH()
         self.sent = []
+        self.aprs_ports = []
         p1 = mock.patch('schedule.tasks.BeaconTask.BeaconTask.send_it',
                         autospec=True, side_effect=lambda task: self.sent.append(('beacon', task._conf['dest_call'])))
         p2 = mock.patch('schedule.tasks.APRSbeaconTask.APRSbeaconTask.send_it',
-                        autospec=True, side_effect=lambda task: self.sent.append(('aprs', 'x')))
+                        autospec=True, side_effect=lambda task: (self.sent.append(('aprs', 'x')),
+                                                                 self.aprs_ports.append(list(task._conf['be_ports']))))
         for p in (p1, p2):
             p.start()
             self.addCleanup(p.stop)
@@ -135,6 +137,60 @@ class BeaconTest(RadioBase):
         self.make([r])
         self.mgr._exec_beacon(r['actions'][0], 'off', r)
         self.assertEqual(self.sent, [])
+
+
+class DxQuietAndSwitchTest(RadioBase):
+    """ bug hunt R42: rule beacons keep the DX mode quiet ports and the one beacon switch (GUI-103) """
+
+    def dx(self, quiet):
+        self.ph.get_dx_mode = lambda: mock.Mock(beacons_quiet=lambda port: port in quiet)
+
+    def test_beacon_on_quiet_port(self):
+        self.dx({0})
+        self.make([rule('b', [{'type': 'beacon', 'beacon_id': '0:MD1XXX>BEACON'}])])
+        with self.assertLogs(logger, level='WARNING') as logs:
+            self.fire()
+        self.assertEqual(self.sent, [])
+        self.assertIn('DX mode on port 0', '\n'.join(logs.output))
+
+    def test_beacon_other_port(self):
+        self.dx({1})
+        self.make([rule('b', [{'type': 'beacon', 'beacon_id': '0:MD1XXX>BEACON'}])])
+        self.fire()
+        self.assertEqual(self.sent, [('beacon', 'BEACON')])
+
+    def test_aprs_only_free_ports(self):
+        self.cfg.aprs['MD2XXX']['be_ports'] = [0, 1]
+        self.dx({0})
+        self.make([rule('a', [{'type': 'aprs_beacon', 'from_call': 'MD2XXX'}])])
+        self.fire()
+        self.assertEqual(self.aprs_ports, [[1]])
+        self.assertEqual(self.cfg.aprs['MD2XXX']['be_ports'], [0, 1])      # the config stays
+
+    def test_aprs_all_quiet(self):
+        self.dx({0})
+        self.make([rule('a', [{'type': 'aprs_beacon', 'from_call': 'MD2XXX'}])])
+        with self.assertLogs(logger, level='WARNING') as logs:
+            self.fire()
+        self.assertEqual(self.sent, [])
+        self.assertIn('DX mode on port(s) 0', '\n'.join(logs.output))
+
+    def test_broken_dx_mode_sends(self):
+        def broken(port):
+            raise RuntimeError('dx kaputt')
+        self.ph.get_dx_mode = lambda: mock.Mock(beacons_quiet=broken)
+        self.make([rule('b', [{'type': 'beacon', 'beacon_id': '0:MD1XXX>BEACON'}])])
+        with self.assertLogs(logger, level='ERROR'):
+            self.fire()
+        self.assertEqual(self.sent, [('beacon', 'BEACON')])
+
+    def test_aprs_switch_off(self):
+        self.cfg.beacon_on = False
+        self.make([rule('a', [{'type': 'aprs_beacon', 'from_call': 'MD2XXX'}])])
+        with self.assertLogs(logger, level='WARNING') as logs:
+            self.fire()
+        self.assertEqual(self.sent, [])
+        self.assertIn('switched off', '\n'.join(logs.output))
 
 
 class AprsAndMailTest(RadioBase):
