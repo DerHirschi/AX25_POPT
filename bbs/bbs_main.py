@@ -3739,6 +3739,17 @@ class BBS:
         self._status_snap = snap
         return snap
 
+    def note_fwd_offset(self, fwd_id: str) -> int:
+        """ R42 BBS hunt: counts the '!offset' answers (resume not negotiated) per forward entry; at
+            BBSConnection.FWD_OFFSET_MAX the entry is given up and its count starts again """
+        counts = self.__dict__.setdefault('_fwd_offset_c', {})
+        count = counts.get(fwd_id, 0) + 1
+        if count >= BBSConnection.FWD_OFFSET_MAX:
+            counts.pop(fwd_id, None)
+        else:
+            counts[fwd_id] = count
+        return count
+
     def fwd_now(self, bbs_call: str) -> bool:
         """ Sysop: forward to this partner now (also while blocked or waiting for the timeout) """
         if bbs_call not in self._fwd_cfg:

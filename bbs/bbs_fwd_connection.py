@@ -934,6 +934,27 @@ class BBSConnection:
             #    logger.debug(f"state: {self._state}")
             #    logger.debug(f"next_mail: {next_mail}")
 
+    FWD_OFFSET_MAX = 3      # '!offset' answers for one mail before it is given up ('EO')
+
+    def _offset_given_up(self, bid: str, fwd_id: str) -> bool:
+        """ R42 BBS hunt: a partner that asks for a resume although B1 was not negotiated got the whole block back
+            as 'later', every session, with no limit: no mail to it went any more. After FWD_OFFSET_MAX such
+            answers the mail is given up ('EO', sysop PN, can be sent again by hand); the others go on. """
+        try:
+            count = int(self._bbs.note_fwd_offset(fwd_id))
+        except (AttributeError, TypeError, ValueError):
+            return False
+        if count < self.FWD_OFFSET_MAX:
+            return False
+        BBS_LOG.error(self._logTag + f"{bid}: {self._dest_bbs_call} asked {count}x to resume at an offset, "
+                                     f"resume not negotiated: given up (EO)")
+        self._bbs.ack_next_fwd_q(fwd_id, 'EO')
+        self._bbs.send_sysop_msg(topic='ERROR MAIL',
+                                 msg=f'MSG: {bid}\rFWD-ID: {fwd_id}\r{self._dest_bbs_call} asked {count} times to '
+                                     f'resume this mail at an offset (resume is not negotiated). '
+                                     f'Not offered again (EO); send it again by hand if needed.')
+        return True
+
     def _wait_f_accept_msg(self):
         # 5
         """
@@ -962,8 +983,11 @@ class BBSConnection:
             # B0.7/F5: resume was not negotiated (no B1). Sending any mail of this block would let
             # the partner take it as the rest of the '!' mail: send nothing, retry all next time.
             BBS_LOG.warning(self._logTag + f"FS with offset, resume not supported, ending session: {fs_line}")
+            offset_bids = {bids[i] for i, (code, offset) in enumerate(tokens[:len(bids)]) if code == '!' and offset}
             for bid in bids:
                 fwd_id = self._get_fwd_id(bid)
+                if bid in offset_bids and self._offset_given_up(bid, fwd_id):
+                    continue
                 self._db.bbs_outMsg_wait_by_FWD_ID(fwd_id)
                 # BBS-11: released to 'S=' again when the session ends (like FWD_LATER)
                 self._send_next_time.append(fwd_id)
