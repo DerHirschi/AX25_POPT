@@ -148,28 +148,54 @@ class TestWindow(_Tab):
         dlg.close()
 
 
+FIT_THEMES = ('default', 'clam', 'alt', 'classic')     # built in (awthemes need data/)
+
+
 class TestFit(unittest.TestCase):
     """ user rule: no main-frame scrolling at 1280x720 and 1536x810, all languages (guiCL_fit) """
     def setUp(self):
         self.root = _tk_root()
         self.addCleanup(self.root.destroy)
 
-    def test_dialog_fits_all_languages(self):
+    def _misfits(self):
         from gui.bbs_gui.bbs_settings.guiBBS_Fwdneg import BBSFwdnegDialog
         from gui.gui_classes.guiCL_fit import fit_report
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
         bad = []
-        for lang in sorted(LANG_IND.values()):
-            holder = ttk.Frame(self.root)
-            holder.fwdneg_closed = lambda: None
-            dlg = BBSFwdnegDialog(holder, None, lambda k, _l=lang: get_strTab(k, _l, warning=False),
-                                  {'0 Port-0': '0', '1 Port-1': '1'}, '0 Port-0')
-            dlg._loaded([dict(DRAFT, call=f'MD{n}NEW') for n in range(2, 10)])     # more rows than fit
-            _shown(dlg)
-            bad += [dict(r, lang=lang) for r in fit_report(dlg)]
-            dlg.destroy()
-            holder.destroy()
+        try:
+            for theme in [t for t in FIT_THEMES if t in style.theme_names()]:
+                style.theme_use(theme)
+                for lang in sorted(LANG_IND.values()):
+                    holder = ttk.Frame(self.root)
+                    holder.fwdneg_closed = lambda: None
+                    dlg = BBSFwdnegDialog(holder, None, lambda k, _l=lang: get_strTab(k, _l, warning=False),
+                                          {'0 Port-0': '0', '1 Port-1': '1'}, '0 Port-0')
+                    dlg._loaded([dict(DRAFT, call=f'MD{n}NEW') for n in range(2, 10)])     # more rows than fit
+                    _shown(dlg)
+                    bad += [dict(r, theme=theme, lang=lang) for r in fit_report(dlg)]
+                    dlg.destroy()
+                    holder.destroy()
+        finally:
+            style.theme_use(theme0)
+        return bad
+
+    def test_dialog_fits_all_languages_and_themes(self):
+        """ GUI-2>GUI-24: every built-in theme, not only default """
+        bad = self._misfits()
         self.assertEqual(bad, [], bad)
 
+    def test_dialog_fits_with_ten_percent_wider_fonts(self):
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            bad = self._misfits()
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+        self.assertEqual(bad, [], bad)
 
 if __name__ == '__main__':
     unittest.main()
