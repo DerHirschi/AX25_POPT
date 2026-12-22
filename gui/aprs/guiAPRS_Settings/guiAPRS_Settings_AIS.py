@@ -6,6 +6,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import coordinates_to_locator, locator_to_coordinates
 from fnc.str_fnc import get_strTab
 from ax25aprs.aprs_inventory import is_filter_limited
+from ax25aprs.aprs_station import ais_config_problem
 from gui.gui_classes.guiCL_info import info_icon
 
 
@@ -154,6 +155,13 @@ class APRSaisSettings(ttk.Frame):
             self._warn('aprs_set_err_pos', ', '.join(bad_pos))
         if not _is_int(self._ais_port_var.get()):
             self._warn('aprs_set_err_port', self._ais_port_var.get())
+        elif self._ais_run_var.get():
+            # L20: switched on, but it could never log in - say so now, not only in the log
+            missing = ais_config_problem(self._ais_call_var.get(), self._ais_pass_var.get(),
+                                         (self._ais_host_var.get(), int(self._ais_port_var.get())))
+            if missing:
+                self._warn('aprs_ais_cfg_err', get_strTab(f'aprs_ais_cfg_err_{missing}',
+                                                          POPT_CFG.get_guiCFG_language()))
         try:
             lon = float(self._ais_lon_var.get())
         except ValueError:

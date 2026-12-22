@@ -779,6 +779,9 @@ Neu:
   als „nicht gesendet“ (⚠) im Nachrichtenfenster und im Seitenreiter statt als gesendet bzw. „ohne Ack“. Sie lässt
   sich dort neu senden. Wann und wie oft PoPT sendet, bleibt unverändert. Das Fenster „Neue Nachricht“ bleibt bei
   ungültigem Empfänger/Pfad oder wenn nichts gesendet wurde offen und sagt warum, statt den Text zu verwerfen.
+- APRS-IS: Ist APRS-IS eingeschaltet, fehlen aber Rufzeichen, Passcode, Server oder Port, steht das jetzt im
+  Monitor (höchstens einmal je Stunde) und in der Statistik-Zeitleiste; bisher verband PoPT einfach nie und nur
+  das Log wusste warum. Beim Speichern im Reiter APRS-IS kommt dazu ein Hinweis. Gespeichert wird wie bisher.
 - APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
   Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
   Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.

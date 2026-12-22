@@ -21,6 +21,7 @@ from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
 from .aprs_track import TrackStore, track_limits
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
+from fnc.str_fnc import get_strTab
 from .aprs_digi import APRSDigiPeater
 from .aprs_igate import APRSiGate
 from .aprs_inventory import AprsInventoryFeed
@@ -34,7 +35,19 @@ from .aprs_wx import APRSwx
 
 AIS_EVENTS_MAX = 200
 AIS_LOG_THROTTLE_SEC = 600.0     # same APRS-IS warning/error line at most every 10 min
-AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog')
+AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog', 'ais_config_error')
+AIS_CFG_NOTICE_SEC = 3600.0     # L20: the same APRS-IS settings problem at most once per hour in the monitor
+
+
+def ais_config_problem(call, passwd, host) -> str:
+    """ L20: '' if the APRS-IS settings are complete, else what is missing: 'call' | 'pass' | 'host' """
+    if not call:
+        return 'call'
+    if not passwd:
+        return 'pass'
+    if not host or not host[0] or not host[1]:
+        return 'host'
+    return ''
 
 
 class APRSmain(object):
@@ -70,6 +83,7 @@ class APRSmain(object):
         # PRIO 71 A4: APRS-IS connection history for the statistics timeline (time and kind only, no host)
         self._ais_events        = deque(maxlen=AIS_EVENTS_MAX)
         self._ais_events_lock   = threading.Lock()
+        self._ais_cfg_notice    = Throttle(AIS_CFG_NOTICE_SEC)     # L20
         self._digi.decisions.listener   = lambda code: self.mon_stats.add_decision('digi', code)
         self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
         """ Telemetry (PRIO 37): receive only, reports in memory, definitions in the runtime store """
@@ -210,6 +224,7 @@ class APRSmain(object):
         ais_filter = ais_cfg.get('ais_filter', 'r/0/0/99999')
         if not all((ais_call, ais_pass, ais_host[0])):
             logger.error("APRS-IS: Config Error.")
+            self._ais_config_error(ais_config_problem(ais_call, ais_pass, ais_host))
             return False
         logger.info("APRS-IS: connecting to server")
         logger.debug(f"APRS-IS: server {mask_host(ais_host[0])} port {ais_host[1]}")
@@ -219,14 +234,17 @@ class APRSmain(object):
             return False
         if not ais_call:
             logger.error("APRS-IS: Connecting to APRS-Server failed! No APRS-Call set !")
+            self._ais_config_error('call')
             self._ais_active = False
             return False
         if ais_host == ('', 0):
             logger.error("APRS-IS: Connecting to APRS-Server failed! No Server Address !")
+            self._ais_config_error('host')
             self._ais_active = False
             return False
         if not ais_host[0] or not ais_host[1]:
             logger.error("APRS-IS: Connecting to APRS-Server failed! No Server Address !")
+            self._ais_config_error('host')
             self._ais_active = False
             return False
         self._ais = APRS_IS(callsign=ais_call,
@@ -447,6 +465,21 @@ class APRSmain(object):
         """ PRIO 71 A4: one entry of the APRS-IS connection history (memory only, bounded) """
         with self._ais_events_lock:
             self._ais_events.append((time.time(), kind))
+
+    def _ais_config_error(self, reason: str):
+        """ L20: APRS-IS is switched on, but the settings cannot log in. Until now only the log said so and
+        PoPT never connected. Now a line in the monitor and in the connection history, at most once per hour
+        for the same reason (the watchdog tries again every minute). Never raises. """
+        allowed, _suppressed = self._ais_cfg_notice.allow(reason or 'cfg')
+        if not allowed:
+            return
+        self._ais_event('ais_config_error')
+        try:
+            lang = POPT_CFG.get_guiCFG_language()
+            what = get_strTab(f'aprs_ais_cfg_err_{reason}', lang) if reason else '?'
+            self._ui_publish('sysmsg', text=get_strTab('aprs_ais_cfg_err', lang).format(what), target='monitor')
+        except Exception as ex:
+            logger.debug(f"APRS-IS: config notice failed: {ex!r}")
 
     def ais_events(self) -> list:
         """ copy of the APRS-IS connection history [(epoch, kind)], oldest first; kinds: AIS_EVENT_KINDS """

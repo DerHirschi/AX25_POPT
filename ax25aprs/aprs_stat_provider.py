@@ -320,7 +320,7 @@ class APRSStatProvider(StatProvider):
 
 
 AIS_EVENT_SEVERITY = {'ais_up': 'info', 'ais_lost': 'warn', 'ais_login_fail': 'warn',
-                      'ais_connect_fail': 'warn', 'ais_watchdog': 'warn'}
+                      'ais_connect_fail': 'warn', 'ais_watchdog': 'warn', 'ais_config_error': 'warn'}
 
 
 def make(popt_core):
