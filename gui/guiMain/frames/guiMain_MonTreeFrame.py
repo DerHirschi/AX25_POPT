@@ -7,9 +7,19 @@ from cfg.constant import PARAM_MAX_MON_TREE_ITEMS, MON_BATCH_TO_PROCESS
 from cfg.logger_config import logger
 from ax25.ax25_util.ax25monitor import eax_mon_view
 from cfg.popt_config import POPT_CFG
+from fnc.mon_decode import payload_text
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMain.mon_filter_model import only_call_config
+
+
+def mon_encoding_of(gui_root) -> str:
+    """ the encoding chosen for the text monitor (Auto when not there) """
+    var = getattr(gui_root, 'setting_mon_encoding', None)
+    try:
+        return str(var.get()) if var is not None else 'Auto'
+    except (AttributeError, tk.TclError):
+        return 'Auto'
 
 
 class MonitorTreeFrame(ttk.Frame):
@@ -184,7 +194,8 @@ class MonitorTreeFrame(ttk.Frame):
             cmd_pl = f"{'+' if ax25pack_conf.get('ctl_cmd', False) else '-'}"
             cmd_pl += f"/{'+' if ax25pack_conf.get('ctl_pf', False) else '-'}"
             pay_size = len(ax25pack_conf.get('payload', b''))
-            payload = ax25pack_conf.get('payload', b'').decode('UTF-8', 'ignore')
+            # same encoding and fall back chain as the text monitor (user report 22.12.), fnc/mon_decode.py
+            payload, _enc = payload_text(ax25pack_conf.get('payload', b''), mon_encoding_of(getattr(self, '_gui_root', None)))
             payload = tk_filter_bad_chars(payload)
             payload = payload.replace('\n', ' ')
             from_dist = user_db.get_distance(ax25pack_conf.get('from_call_str', -1))
