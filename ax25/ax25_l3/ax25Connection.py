@@ -1216,6 +1216,7 @@ class AX25Conn:
     def _del_unACK_buf(self):
         if self._nr == -1:  # Check if right Packet
             return
+        acked = []
         for i in list(self.tx_buf_unACK.keys()):
             if i == self._nr:
                 break
@@ -1223,7 +1224,11 @@ class AX25Conn:
             self._nr_err_resets = 0         # progress: an N(R) error before was a single one (_nr_error)
             # RTT
             self.RTT_Timer.rtt_rx(i)
-            self._end_sample(i)
+            acked.append(i)
+        # TX confirmation: one sample per acknowledgement, from the newest frame it covers (AX.25 2.2 takes one
+        # round trip per ack; one per frame of a burst weighed the same answer k times, Plan-Protokoll KANN)
+        for i in acked:
+            self._end_sample(i, sample=i == acked[-1])
 
     def resend_SREJ(self, pf: bool):
         """ SREJ N(R): repeat only frame N(R). With P/F = 1 it also acknowledges up to N(R) - 1, with 0 nothing
@@ -2237,8 +2242,19 @@ class AX25Conn:
         self._tx_end_at().pop(ns, None)
         self._karn_ns().add(ns)
 
-    def _end_sample(self, ns):
-        """ frame ns is acknowledged now: a sample of the answer time from its end of transmission """
+    def _poll_no_sample(self):
+        """ we poll (command with P): an acknowledgement that comes after it measures our wait for T1, not the
+            answer time - no sample from the frames open now (AX.25 2.2 'select T1 value': SRT only with RC = 0;
+            Plan-Protokoll SOLL to the TX confirmation). Unlike Karn the frames are not marked: they were not
+            repeated """
+        ends = self.__dict__.get('_tx_end')
+        if ends:
+            for ns in list(self.tx_buf_unACK):
+                ends.pop(ns, None)
+
+    def _end_sample(self, ns, sample=True):
+        """ frame ns is acknowledged now: a sample of the answer time from its end of transmission (sample False:
+            only forget it) """
         karn = self.__dict__.get('_karn_end')
         if karn:
             karn.discard(ns)
@@ -2246,7 +2262,7 @@ class AX25Conn:
         if not ends:
             return
         t_end = ends.pop(ns, None)
-        if t_end is None:
+        if t_end is None or not sample:
             return
         sample = time.time() - t_end
         if sample < 0:
@@ -2512,6 +2528,8 @@ class AX25Conn:
         new_axFrame.ctl_byte.pf = bool(pf_bit)  # Poll/Final Bit / True if REJ is received
         new_axFrame.ctl_byte.nr = self.vr  # Receive PAC Counter
         new_axFrame.ctl_byte.RRcByte()
+        if cmd_bit and pf_bit:
+            self._poll_no_sample()
         if not self.REJ_is_set:
             self.tx_buf_ctl = [new_axFrame]
         elif pf_bit and not self._final_on_pending_rej(cmd_bit):
@@ -2549,6 +2567,8 @@ class AX25Conn:
         new_axFrame.ctl_byte.pf = bool(pf_bit)  # Poll/Final Bit / True if REJ is received
         new_axFrame.ctl_byte.nr = self.vr  # Receive PAC Counter
         new_axFrame.ctl_byte.RNRcByte()
+        if cmd_bit and pf_bit:
+            self._poll_no_sample()
         self.tx_buf_ctl = [new_axFrame]
         self._final_now(pf_bit, cmd_bit)
         # ??? if not self.REJ_is_set:

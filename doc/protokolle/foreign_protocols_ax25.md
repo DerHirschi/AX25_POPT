@@ -74,8 +74,9 @@ answering every repeated I frame with REJ.
 `doc/protokolle/TX_BESTAETIGUNG.md`): `AX25Conn.on_frame_transmitted(frame_id, t_end, source)`, once per written frame
 (`frame.tx_frame_id`, set by the port; the port marks each frame of a link with `frame.tx_conn`). `source` 'ptt':
 `t_end` is the real end of transmission (time.time() base). Then T1 counts from there: t_end + 3 x the smoothed
-answer time measured from the end of transmission (Karn: no sample from a frame sent more than once; before the
-first sample the duration set_T1 computed), with the retry growth of set_T1, never below `parm_T1_min` or the EAX
+answer time measured from the end of transmission (Karn: no sample from a frame sent more than once; no sample
+from an acknowledgement after our poll, as AX.25 2.2 takes SRT only with RC = 0; one sample per acknowledgement,
+from the newest frame it covers; before the first sample the duration set_T1 computed), with the retry growth of set_T1, never below `parm_T1_min` or the EAX
 block. Only the frame that started T1 last (the newest queued I frame or command with P) moves it, only while T1
 runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Off by default (`parm_tx_confirm`
 'off', port side); radio behaviour changes only when a port switches it on. Tests: `tests/test_ax25_tx_confirm_r41.py`.
