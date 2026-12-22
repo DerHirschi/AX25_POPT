@@ -3,10 +3,12 @@ File transfer GUI texts (DEV-FileTransfer S6: FT manager, send dialog, accept ba
 cfg/string_tab.STR_TABLE.
 
 Prefix: ft_. Order like STR_TABLE: DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP (index 10).
-DE/EN written by hand; the other nine languages fall back to the English text until translated.
+DE/EN written by hand in _DE_EN; the other nine languages are in cfg/string_tab_ft_tr.py (F5.2, translated by
+AI agents, placeholders and technical terms kept). A key missing there falls back to English.
 State words carry their symbol (colour is never the only signal, DEV-GUI); '‖' for pause (DEV-GUI:
 U+23F8 is missing in several standard fonts).
 """
+from cfg.string_tab_ft_tr import _TR_FT
 
 _DE_EN = {
     # ---------------------------------------------------------------- manager
@@ -220,7 +222,7 @@ _DE_EN = {
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
-        table[key] = (de, en) + (en,) * 9
+        table[key] = (de, en) + tuple(_TR_FT.get(key, (en,) * 9))
     return table
 
 

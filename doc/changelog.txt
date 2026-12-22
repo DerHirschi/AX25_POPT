@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Dateiübertragung in allen Sprachen: FT-Manager, Sendedialog, Annahme-Rückfrage, Einstellungen „Dateiübertragung“
+  und der CLI-Befehl FT gibt es jetzt auch auf Niederländisch, Französisch, Tschechisch, Polnisch, Portugiesisch,
+  Italienisch, Russisch, Ukrainisch und Spanisch. Bisher standen dort englische Texte. Der Befehl FT gibt
+  Buchstaben aller Schriften aus (etwa Kyrillisch); wie bei jedem Befehl stellt die CLI sie in der Kodierung der
+  Gegenstelle dar.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie

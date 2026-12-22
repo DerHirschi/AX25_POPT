@@ -32,6 +32,11 @@ class TestClean(unittest.TestCase):
         self.assertEqual(ft_text.clean('Grüße 😀 ☢'), 'Grüße ? ?')
         self.assertEqual(ft_text.clean(None), '')
 
+    def test_other_scripts_stay(self):
+        """ F5.2: translated texts (Cyrillic, Czech, Polish) stay; wide characters, emoji, marks do not """
+        self.assertEqual(ft_text.clean('Передача ↓ zpráva łódź'), 'Передача  zpráva łódź')
+        self.assertEqual(ft_text.clean('文件 ☺ e\u0301 \u202ex'), '?? ? e? ?x')
+
     def test_cut(self):
         self.assertEqual(ft_text.clean('abcdefgh', 5), 'abcd~')
         self.assertEqual(ft_text.clean('abcde', 5), 'abcde')
