@@ -115,6 +115,14 @@ def _is_loopback(host: str) -> bool:
     return is_loopback(host)
 
 
+def _is_loopback_ip(host) -> bool:
+    """ a loopback IP address ('127.0.0.1', '::1', '[::1]'), never a name """
+    try:
+        return ipaddress.ip_address(str(host or '').strip().strip('[]').split('%', 1)[0]).is_loopback
+    except ValueError:
+        return False
+
+
 def _sys_stage_a() -> bool:
     try:
         from web.service import SYS_STAGE_A
@@ -236,7 +244,9 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
             out(error + ', nothing changed')
             return EXIT_ERROR
     if which == 'sys' and _sys_stage_a():
-        if host is not None and not _is_loopback(host):
+        # only a loopback IP literal, like web.service at the start: 'localhost' resolves through the hosts file,
+        # the service refuses it - stored here, System-Web would then not start (bug hunt 22.12.)
+        if host is not None and not _is_loopback_ip(host):
             out("--web-host: System-Web stage A runs on this computer only: give a loopback address "
                 "(127.0.0.1, ::1), nothing changed")
             return EXIT_ERROR

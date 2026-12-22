@@ -131,6 +131,23 @@ class TestUnits(unittest.TestCase):
             self.assertEqual(self.run_web(cfg, 'sys', 'on', host='[::1]'), 0)
             self.assertEqual(cfg.web['sys']['host'], '::1')
 
+    def test_sys_stage_a_same_loopback_rule_as_the_web_server(self):
+        """ bug hunt 22.12.: the console took 'localhost' for stage A and stored it, web.service refuses it at the
+        start (only a loopback IP literal: the name resolves through the hosts file) - System-Web stayed off.
+        Every host the console accepts for stage A must start, every other is refused before it is stored. """
+        from web import service
+        with mock.patch.object(cw, '_sys_stage_a', return_value=True):
+            for host in ('localhost', 'LocalHost', '0.0.0.0', '::', '::ffff:0.0.0.0', '127.0.0.1.nip.io'):
+                cfg = FakeCfg()
+                with self.subTest(host=host):
+                    self.assertEqual(self.run_web(cfg, 'sys', 'on', host=host), 2, self.out)
+                    self.assertEqual(cfg.stored, [])
+            for host in ('127.0.0.1', '127.0.0.2', '::1', '[::1]'):
+                cfg = FakeCfg()
+                with self.subTest(host=host):
+                    self.assertEqual(self.run_web(cfg, 'sys', 'on', host=host), 0, self.out)
+                    self.assertTrue(service._is_loopback(cfg.web['sys']['host']), host)      # the server starts it
+
     def test_behind_proxy_noted(self):
         cfg = FakeCfg()
         cfg.web['bbs']['behind_proxy'] = True
