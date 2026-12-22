@@ -26,5 +26,7 @@ Leer requiere el derecho sched_view, T, S y R el derecho sched_admin.
 Tras el login SYS funcionan ambos.
 SCHED PAUSE detiene el envío de todo el planificador (derecho sched_admin).
 SCHED RESUME lo reanuda; reiniciar también termina la pausa.
+Horario de verano: una hora que el cambio salta (02:30) se ejecuta una vez a
+las 03:00. En la hora doble de otoño se ejecuta solo una vez.
 Ejemplo:
   SCHED H 20 BAKE ERR

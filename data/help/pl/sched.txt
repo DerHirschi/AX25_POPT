@@ -26,5 +26,7 @@ Odczyt wymaga prawa sched_view, T, S i R prawa sched_admin.
 Po logowaniu SYS działa jedno i drugie.
 SCHED PAUSE wstrzymuje nadawanie całego planera (prawo sched_admin).
 SCHED RESUME go wznawia; restart też kończy pauzę.
+Czas letni: godzina, której przy zmianie nie ma (02:30), wykona się raz o
+03:00. W podwójnej godzinie jesienią wykona się tylko raz.
 Przykład:
   SCHED H 20 BAKE ERR

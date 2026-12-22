@@ -29,5 +29,7 @@ weiterlaufen (Recht sched_admin; ein Neustart beendet die Pause auch). Ist
 er angehalten, zeigt SCHED es in der ersten Zeile.
 Lesen braucht das Recht sched_view, T, S und R das Recht sched_admin.
 Nach dem SYS-Login geht beides.
+Sommerzeit: Eine Uhrzeit, die es beim Umstellen nicht gibt (02:30), läuft
+einmal um 03:00. In der doppelten Stunde im Herbst läuft sie nur einmal.
 Beispiel:
   SCHED H 20 BAKE ERR

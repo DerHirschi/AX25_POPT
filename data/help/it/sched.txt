@@ -26,5 +26,7 @@ Leggere richiede il diritto sched_view, T, S e R il diritto sched_admin.
 Dopo il login SYS funzionano entrambi.
 SCHED PAUSE ferma l'invio di tutto il pianificatore (diritto sched_admin).
 SCHED RESUME lo fa ripartire; anche un riavvio termina la pausa.
+Ora legale: un orario saltato dal cambio (02:30) parte una volta alle 03:00.
+Nell'ora doppia in autunno parte solo una volta.
 Esempio:
   SCHED H 20 BAKE ERR

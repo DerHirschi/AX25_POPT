@@ -29,5 +29,7 @@ run again (right sched_admin; a restart ends the pause too). While it is
 held, SCHED shows it in its first line.
 Reading needs the right sched_view, T, S and R the right sched_admin.
 After the SYS login both work.
+Summer time: a time that the change skips (02:30) runs once at 03:00. In the
+doubled hour in autumn it runs only once.
 Example:
   SCHED H 20 BAKE ERR

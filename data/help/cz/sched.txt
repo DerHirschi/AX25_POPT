@@ -25,5 +25,7 @@ Pozastavení platí do restartu PoPT.
 Po přihlášení SYS funguje obojí.
 SCHED PAUSE zastaví vysílání celého plánovače (právo sched_admin).
 SCHED RESUME ho znovu spustí; pauzu ukončí i restart.
+Letní čas: čas, který při změně neexistuje (02:30), proběhne jednou v 03:00.
+Ve zdvojené hodině na podzim proběhne jen jednou.
 Příklad:
   SCHED H 20 BAKE ERR
