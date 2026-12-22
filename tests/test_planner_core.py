@@ -312,7 +312,8 @@ class CommandTest(_Base):
         self.pl.suspend('a', until=T0 + 1300)
         self.run_until(T0 + 1250)
         self.assertEqual(self.prov.calls, [])
-        self.assertEqual([r['reason'] for r in self.pl.history()], [P.REASON_SUSPENDED, P.REASON_SUSPENDED])
+        self.assertEqual([r['reason'] for r in self.pl.history()], [P.REASON_SUSPENDED])   # once per row (R42)
+        self.assertEqual(self.pl.entry('a')['skip_count'], 2)
         self.assertEqual(self.pl.upcoming(kinds=[P.KIND_BEACON]), [])
         self.run_until(T0 + 1900)
         self.assertEqual(len(self.prov.calls), 1)                 # runs on its plan again, no catch-up

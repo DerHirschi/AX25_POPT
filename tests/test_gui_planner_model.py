@@ -234,6 +234,19 @@ class RuleLangTest(unittest.TestCase):
         self.assertEqual(M.rule_text(dict(rule_text='täglich 03:30'), 3), 'täglich 03:30')
 
 
+class OptionsTest(unittest.TestCase):
+    def test_g26_options_round_trip(self):
+        """ B11 / A25 / U11: the dialog's options into planner_cfg; other keys stay, bad sizes keep the old one """
+        opts = M.options_from_cfg({'status_next': True, 'history_file_max_kb': 99999})
+        self.assertEqual(opts, {'status_next': True, 'log_skips': True, 'history_file': False, 'cmd_enabled': False,
+                                'history_file_max_kb': 4096})
+        cfg = M.cfg_with_options({'history_max': 900, 'gate_advances': True},
+                                 dict(opts, cmd_enabled=True, history_file_max_kb='abc'))
+        self.assertEqual((cfg['history_max'], cfg['gate_advances'], cfg['cmd_enabled'], cfg['history_file_max_kb']),
+                         (900, True, True, 256))
+        self.assertEqual(M.cfg_with_options({}, {'history_file_max_kb': 1})['history_file_max_kb'], 16)
+
+
 class FilterTest(unittest.TestCase):
     """ S4d: kind filter, system jobs, source dialog, 'clear view' """
     E = [dict(eid='beacon:1:MD1XXX>BEACON', kind='BEACON'), dict(eid='job:autosave', kind='JOB'),

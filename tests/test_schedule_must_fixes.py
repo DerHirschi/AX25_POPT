@@ -26,8 +26,21 @@ def ts(*args):
     return datetime(*args).timestamp()
 
 
+def ref_wall_ts(cand: datetime) -> float:
+    """ reference of F4 (hunt R42, KOORDINATION>SCHEDULER-11): a wall time in the summer time gap is due at the
+    first minute after the gap that exists (minute by minute, independent of popt_sched.wall_ts) """
+    probe = cand
+    while True:
+        back = datetime.fromtimestamp(probe.timestamp())
+        if (back.hour, back.minute) == (probe.hour, probe.minute):
+            return probe.timestamp() if probe is cand else probe.replace(second=0).timestamp() + cand.second
+        probe = probe.replace(second=0) + timedelta(minutes=1)
+
+
 def old_next_run(sched: PoPTSchedule, now_t: float, initial=True):
-    """ reference: the calendar part of _calc_next_run before the fix (minute by minute) """
+    """ reference: the calendar part of _calc_next_run before the fix (minute by minute). Since the bug hunt R42
+    (KOORDINATION>SCHEDULER-11) with two decided changes: F2, the first run is the next matching date (no
+    'now + interval' first); F4, a time in the summer time gap is due right after the gap (ref_wall_ts). """
     rep_min = sched.conf.get('repeat_min', 0)
     target_sec = sched.conf.get('move', 0) + 1
     if sched._last_trigger > 0.0:
@@ -35,8 +48,6 @@ def old_next_run(sched: PoPTSchedule, now_t: float, initial=True):
         next_min_ts = (datetime.fromtimestamp(sched._last_trigger)
                        .replace(second=0, microsecond=0) + timedelta(minutes=1)).timestamp()
         earliest = max(earliest, next_min_ts)
-    elif initial:
-        earliest = now_t + max(rep_min * 60, 0)
     else:
         earliest = now_t
     dt = datetime.fromtimestamp(earliest).replace(second=0, microsecond=0)
@@ -56,9 +67,9 @@ def old_next_run(sched: PoPTSchedule, now_t: float, initial=True):
         if sched._min_en and not sched.conf['minutes'].get(dt.minute, False):
             dt += timedelta(minutes=1)
             continue
-        cand = dt.replace(second=target_sec)
-        if cand.timestamp() >= earliest:
-            return cand.timestamp()
+        cand_ts = ref_wall_ts(dt.replace(second=target_sec))
+        if cand_ts >= earliest:
+            return cand_ts
         dt += timedelta(minutes=1)
     return float('inf')
 

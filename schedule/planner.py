@@ -63,7 +63,9 @@ REASON_GATE = 'gate'
 REASON_EXCEPTION = 'exception'
 
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
+_ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
 LOCAL_ORIGINS = (None, '', 'local')
+RESUME_LOCAL = ('gui', 'local')         # resume_all: these and 'cli:<CALL>' after SYS (SECURITY>SCHEDULER-3)
 QUEUE_MAX = 500                     # commands waiting for the next tick; more are refused
 
 
@@ -460,10 +462,9 @@ class Planner:
     def pause_all(self, by: str = 'gui'):
         """ hold every run entry (beacons, APRS beacons, forward, AutoMail, commands): due runs are used up and
         recorded SKIPPED 'paused', manual and remote triggers are refused. Observe entries (rules, system jobs) run
-        on their own and are not touched. Runtime only: a restart ends the pause. Local only (a remote caller is
-        refused, the switch is the sysop's). Any thread; takes effect at the next tick. """
-        if is_remote(by):
-            return False, REASON_REMOTE_FORBIDDEN
+        on their own and are not touched. Runtime only: a restart ends the pause. A remote caller may pause (it only
+        stops sending; CLI SCHED PAUSE needs SYS, CLI>SCHEDULER-10) but not resume. Any thread; takes effect at the
+        next tick. """
         with self._lock:
             if self._paused_by is None:
                 self._paused_by = str(by or 'gui')
@@ -472,7 +473,11 @@ class Planner:
         return True, ''
 
     def resume_all(self, by: str = 'gui'):
-        if is_remote(by):
+        """ only what the pause held goes on (suspended entries stay so; the held runs were used up, no catch-up
+        burst). Remote: only CLI after SYS ('cli:<CALL>', SECURITY>SCHEDULER-3); PRP, MQTT, web and other
+        origins stay refused. The CLI checks sysop_right before it calls this. """
+        by_s = str(by or '')
+        if by_s not in RESUME_LOCAL and not by_s.startswith('cli:'):      # fail closed: unknown origins refused
             return False, REASON_REMOTE_FORBIDDEN
         with self._lock:
             if self._paused_by is not None:
@@ -539,6 +544,9 @@ class Planner:
         if getattr(rule, 'self_polled', False):
             self._tick_self_polled(entry, now)
             return
+        check = getattr(rule, 'check_clock', None)
+        if check is not None:
+            check()                                     # hunt R42: clock jump back (NTP) recalculates the plan
         due_at = rule.next_due()
         if due_at is None or now < due_at:
             return
@@ -660,6 +668,9 @@ class Planner:
                    port_ids=entry.port_ids, trigger=trigger, result=result, reason=reason,
                    duration_ms=round(duration_ms, 1), late_s=round(max(0.0, late), 3))
         with self._lock:
+            # a run held by the window, a pause or a suspension is recorded once per row of such skips: a 1-min
+            # beacon outside its window pushed every real record out of the history within hours (hunt R42)
+            repeat = result == SKIPPED and reason in _ROW_REASONS and entry.last_result == f'{result}: {reason}'
             if result == OK:
                 entry.run_count += 1
             elif result == SKIPPED:
@@ -672,10 +683,11 @@ class Planner:
             st = self._stats.setdefault(entry.kind, {OK: 0, SKIPPED: 0, ERROR: 0})
             st[result] = st.get(result, 0) + 1
             self._late_max = max(self._late_max, rec['late_s'])
-            if result != SKIPPED or self._cfg['log_skips']:
+            kept = result != SKIPPED or (self._cfg['log_skips'] and not repeat)
+            if kept:
                 self._history.append(rec)
             self._changed()
-            listeners = list(self._listeners)
+            listeners = list(self._listeners) if kept else []     # the history file holds what the history holds
         if result == ERROR and entry.mode == MODE_RUN and not str(reason).startswith(REASON_EXCEPTION):
             # an error answer without an exception (that path logs itself) was only in the history (log audit R39);
             # observe entries report through report(), their sources log their own errors (SCHEDULER>LOGS-1)

@@ -38,6 +38,7 @@ ERRORS = {
     'typ': 'type must be Text, File or MH',
     'text_empty': 'a Text beacon needs a text',
     'text_long': f'text longer than {MAX_TEXT_BYTES} bytes (UTF-8)',
+    'file': 'a File beacon needs a file in data/beacon (L6)',
     'nr': 'no beacon with this number',
     'origin_max': 'this caller already has the most beacons allowed on this port',
 }
@@ -114,6 +115,10 @@ def check(beacon: dict, port_ids: Optional[Iterable] = None) -> List[str]:
         errs.append('text_empty')
     if len(text.encode('utf-8')) > MAX_TEXT_BYTES:
         errs.append('text_long')
+    if b.get('typ') == 'File':
+        from schedule.tasks.BeaconTask import resolve_beacon_file     # late, see normalize
+        if resolve_beacon_file(b.get('text_filename', ''))[0] is None:
+            errs.append('file')
     return errs
 
 

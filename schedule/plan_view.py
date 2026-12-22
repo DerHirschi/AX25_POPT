@@ -15,8 +15,9 @@ from schedule.planner import ERROR, MODE_RUN, OK, SKIPPED
 KINDS = ('BEACON', 'APRS-BEACON', 'FWD', 'MAIL', 'RULE', 'JOB', 'MAIL-BEACON', 'CMD')
 RESULTS = (OK, SKIPPED, ERROR)
 # reason codes with a text (pl_rs_<code>); others are shown as they are
-REASONS = ('window', 'suspended', 'paused', 'disabled', 'beacon_switch_off', 'nocall', 'no_dest', 'no_ports',
-           'max_conn', 'fwd_running', 'conn_not_started', 'no_bbs', 'empty_mail', 'store', 'dx_mode', 'send_brake', 'not_sent', 'gate',
+REASONS = ('window', 'suspended', 'paused', 'bad_file', 'disabled', 'beacon_switch_off', 'nocall', 'no_dest',
+           'no_ports', 'max_conn', 'fwd_running', 'conn_not_started', 'no_bbs', 'empty_mail', 'store', 'dx_mode',
+           'send_brake', 'not_sent', 'gate',
            'exception', 'observe_only', 'unknown_entry', 'not_running', 'cmd_disabled', 'remote_forbidden',
            'queued', 'no_executor')
 SUSPEND_CHOICES = ('1h', 'tomorrow', 'inf')
@@ -121,6 +122,33 @@ def state_text(entry: dict, now: float, tab) -> str:
     if entry.get('mode') != MODE_RUN:
         return tab('pl_st_observe')
     return tab('pl_st_active')
+
+
+OPTION_SWITCHES = ('status_next', 'log_skips', 'history_file', 'cmd_enabled')     # B11 / A25 / U11
+OPTION_KB = (16, 4096)
+
+
+def options_from_cfg(cfg: dict) -> dict:
+    """ the planner options the GUI shows (local only: cmd_enabled and history_file are never set remotely) """
+    from cfg.planner_cfg import normalize_planner_cfg
+    cfg = normalize_planner_cfg(cfg)
+    out = {key: bool(cfg[key]) for key in OPTION_SWITCHES}
+    out['history_file_max_kb'] = int(cfg['history_file_max_kb'])
+    return out
+
+
+def cfg_with_options(cfg: dict, options: dict) -> dict:
+    """ planner_cfg with the options of the dialog; other keys as they are. A bad size keeps the old one. """
+    from cfg.planner_cfg import normalize_planner_cfg
+    out = normalize_planner_cfg(cfg)
+    for key in OPTION_SWITCHES:
+        if key in options:
+            out[key] = bool(options[key])
+    try:
+        out['history_file_max_kb'] = max(OPTION_KB[0], min(OPTION_KB[1], int(options.get('history_file_max_kb'))))
+    except (TypeError, ValueError):
+        pass
+    return normalize_planner_cfg(out)
 
 
 def rule_text(entry: dict, lang=0) -> str:

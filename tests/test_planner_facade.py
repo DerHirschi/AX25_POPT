@@ -153,7 +153,7 @@ class FacadeTest(BerlinTZ):
         rec.tasker.planner.suspend('beacon:1:MD1XXX>BEACON', until=rec.clock.t + 1250)
         rec.run(1300)
         self.assertEqual(rec.log, [])
-        self.assertEqual([r['reason'] for r in rec.tasker.planner.history(5)], [P.REASON_SUSPENDED] * 2)
+        self.assertEqual([r['reason'] for r in rec.tasker.planner.history(5)], [P.REASON_SUSPENDED])   # once per row
         rec.run(600)
         self.assertEqual([self.fmt(t)[11:19] for t, _, _ in rec.log], ['10:30:01'])   # on the old grid
 

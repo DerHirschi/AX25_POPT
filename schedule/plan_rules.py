@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from automation.rules import in_window, parse_hhmm
-from schedule.popt_sched import PoPTSchedule
+from schedule.popt_sched import PoPTSchedule, wall_ts
 
 KIND_DUE, KIND_IMPOSSIBLE, KIND_EVENT = 'due', 'impossible', 'event'
 _WD_DE = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
@@ -57,7 +57,12 @@ class CalendarRule:
     def next_kind(self) -> str:
         return KIND_DUE if self.next_due() is not None else KIND_IMPOSSIBLE
 
+    def check_clock(self) -> bool:
+        """ owner thread (planner tick): a clock jump back recalculates the plan (hunt R42) """
+        return self._sched.check_clock_back()
+
     def poll(self, now=None):
+        self._sched.check_clock_back()              # hunt R42: a clock jump back must not silence the plan
         if self.next_due() is None or self._clock() < self._sched._next_run:
             return None
         return bool(self._sched.is_schedule())
@@ -134,8 +139,9 @@ class IntervalRule:
 
 class DailyRule:
     """ 'at HH:MM on these days' (0 = Monday; empty = every day), local time, like the RuleEngine
-    trigger 'time'. A time that does not exist on a DST day (spring, 02:30) is skipped that day,
-    a time that comes twice (autumn) counts once (the first). catchup_s: how long after a missed date
+    trigger 'time'. A time that does not exist on a DST day (spring, 02:30) is due at the first valid
+    minute after the gap (03:00, F4 hunt R42, like the automation and cron); a time that comes twice
+    (autumn) counts once (the first). catchup_s: how long after a missed date
     the source still runs it (the rule's own business; None = planner default, off). """
 
     def __init__(self, at: str, days=None, clock=None, catchup_s=None):
@@ -156,11 +162,7 @@ class DailyRule:
             d = day + timedelta(days=i)
             if self.days and d.weekday() not in self.days:
                 continue
-            cand = datetime(d.year, d.month, d.day, h, m)
-            ts = cand.timestamp()
-            back = datetime.fromtimestamp(ts)
-            if (back.hour, back.minute) != (h, m):
-                continue                            # does not exist today (DST gap)
+            ts = wall_ts(datetime(d.year, d.month, d.day, h, m))     # DST gap: first valid minute after it
             if ts > t:
                 return ts
         return None
