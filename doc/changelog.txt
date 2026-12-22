@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Einstellungen, Reiter Partner: Knopf „Partner vorschlagen…“. Er zeigt, welche Boxen sich nach der Post
+  der letzten 30 Tage als Forward-Partner anbieten, welche Region nur über einen Partner kommt und welcher
+  Partner oft Doppel liefert oder nicht erreichbar ist. „Als Partner anlegen…“ füllt nur den Partner-Editor
+  vor; gespeichert wird erst mit OK/Speichern, eine Verbindung wird nicht aufgebaut. „Ablehnen“ blendet einen
+  Vorschlag für 3 Monate aus, „Liegen lassen“ ändert nichts.
 - Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
   wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
   Log. Mit Datenbank ändert sich nichts.
