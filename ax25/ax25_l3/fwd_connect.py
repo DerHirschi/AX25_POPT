@@ -60,7 +60,7 @@ _ANSWER = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)(?P<again>re)?connec
 # 'LOOP DETECTED' is only a warning of TNN and ends nothing
 _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:busy\s+from|failure\s+with|link\s+failure|no\s+route'
                   rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
-                  rb'|circuit\s+table\s+full|port\s+not\s+in\s+use)', re.I)
+                  rb'|circuit\s+table\s+full|port\s+not\s+in\s+use)\b', re.I)
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)

@@ -191,7 +191,7 @@ class TestReconnected(_Base):
         self.assertEqual(self.remote(), ('MD4XXX', 'NOD4'))
         self.send(b'quit\r')
         self.assertTrue(self.rx(b'NOD:MD6NOD} Reconnected to NOD:MD6NOD\r'))
-        self.assertEqual(self.remote(), ('MD6NOD', 'NOD'))
+        self.assertEqual(self.remote(), ('MD6NOD', ''))   # the stored hop had no alias (PP AX25-50)
         self.assertEqual(fwd_state(self.conn).hops, [])
 
     def test_reconnected_to_no_earlier_hop_ignored(self):

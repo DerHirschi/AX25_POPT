@@ -3066,7 +3066,7 @@ class AX25Conn:
                 if hop is None:
                     logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} is not the hop below on this link")
                     continue
-                call, alias = hop[0], hop[1] or alias   # MUSS AX25-36: the stored hop, never the answer's call
+                call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
                 fwd.expect_back = 0.0
                 unproven = bool(hop[2]) if len(hop) > 2 else False
                 reconnect = True

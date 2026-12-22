@@ -27,7 +27,7 @@ class TestPrefixGt(_Base):
         self.assertTrue(self.rx(b'NOD:MD6NOD> Connected to MD4XXX\r'))
         self.send(b'QUIT\r')
         self.assertTrue(self.rx(b'NOD:MD6NOD> Reconnected to NOD:MD6NOD\r'))
-        self.assertEqual(self.remote(), ('MD6NOD', 'NOD'))
+        self.assertEqual(self.remote(), ('MD6NOD', ''))   # the stored hop had no alias (PP AX25-50)
 
     def test_parse(self):
         self.assertEqual(parse_answer(b'XX:MD6NOD> Connected to YY:MD4XXX'), (False, 'MD4XXX', 'YY'))
@@ -50,6 +50,11 @@ class TestEndAnswers(_Base):
         self.assertIsNone(fwd_state(self.conn).expect)
         self.assertFalse(self.rx(b'*** connected to MD4XXX\r'))
         self.assertEqual(self.remote(), ('MD6NOD', ''))
+
+    def test_end_answers_end_at_a_word_end(self):        # PP AX25-50 NIT
+        for line in (b'*** Node busyness', b'*** No routes here', b'XX:MD6NOD> port not in user list'):
+            self.assertFalse(is_end_answer(line), line)
+        self.assertTrue(is_end_answer(b'*** no route'))
 
     def test_loop_detected_is_a_warning(self):
         self.assertFalse(is_end_answer(b'*** LOOP DETECTED'))
