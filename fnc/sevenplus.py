@@ -388,34 +388,47 @@ def _split_parts(raw: bytes, limits: dict, budget: _Budget) -> list:
 def decode_mails(texts, max_size: int = MAX_FILE_SIZE, max_parts: int = MAX_PARTS, max_files: int = 256,
                  max_repairs: int = MAX_REPAIRS) -> list:
     """ list of mail texts (str or bytes, in any order, with any other text around) -> list of FileResult,
-        one per file (8.3 name, size, part count, lines per part). Writes nothing.
-        Lines of the same part from several mails complement each other; missing parts and lines are listed. """
+        one per file (8.3 name, size, part count, lines per part, footer time). Writes nothing.
+        Lines of the same part from several mails complement each other; missing parts and lines are listed.
+        Two versions of a file (same name and size, other footer time) are never mixed (Testwache 7P-1). """
     limits = {'max_size': min(int(max_size), MAX_FILE_SIZE), 'max_parts': min(int(max_parts), MAX_PARTS)}
     budget = _Budget(int(max_repairs))
-    groups = {}
-    order = []
+    parts = []
     for text in texts:
         raw = _to_bytes(text)
-        if raw is None:
-            continue
-        for part in _split_parts(raw, limits, budget):
-            key = (part.name.upper(), part.size, part.total, part.block)
-            if key not in groups:
-                if len(groups) >= max_files:
-                    continue
-                groups[key] = {}
-                order.append(key)
-            groups[key].setdefault(part.number, []).append(part)
-    return [_result(key, groups[key], limits) for key in order]
+        if raw is not None:
+            parts.extend(_split_parts(raw, limits, budget))
+    times = {}                                  # file key -> footer times seen
+    for part in parts:
+        if part.timestamp is not None:
+            times.setdefault((part.name.upper(), part.size, part.total, part.block), set()).add(part.timestamp)
+    groups = {}
+    order = []
+    for part in parts:
+        base = (part.name.upper(), part.size, part.total, part.block)
+        stamp = part.timestamp
+        if stamp is None and len(times.get(base, ())) == 1:
+            stamp = next(iter(times[base]))     # part without a (checked) footer: the only version there is
+        key = base + (stamp,)
+        if key not in groups:
+            if len(groups) >= max_files:
+                continue
+            groups[key] = {}
+            order.append(key)
+        groups[key].setdefault(part.number, []).append(part)
+    return [_result(key, groups[key], limits, len(times.get(key[:4], ())) > 1) for key in order]
 
 
-def _result(key, found: dict, limits: dict) -> FileResult:
-    name, size, total, block = key
+def _result(key, found: dict, limits: dict, versions: bool) -> FileResult:
+    name, size, total, block, _stamp = key
     long_name = next((c.long_name for n in sorted(found) for c in found[n] if c.long_name), None)
     long_name = safe_name(long_name) if long_name else 'unnamed'
-    res = FileResult(name=long_name if long_name != 'unnamed' else safe_name(name), name83=safe_name(name), size=size, parts_total=total,
-                     parts_found=sorted(found), missing_lines={}, complete=False, verified=False,
+    res = FileResult(name=long_name if long_name != 'unnamed' else safe_name(name), name83=safe_name(name),
+                     size=size, parts_total=total, parts_found=sorted(found), missing_lines={}, complete=False,
+                     verified=False,
                      missing=[n for n in range(1, min(total, limits['max_parts']) + 1) if n not in found])
+    if versions:
+        res.warnings.append('several versions of this file (other footer times); kept apart')
     need = -(-size // (block * LINE_BYTES)) if block and size > 0 else 0
     if need and total != need:
         res.errors.append(f'{total} parts announced, size {size} with {block} lines per part needs {need}')
@@ -427,9 +440,14 @@ def _result(key, found: dict, limits: dict) -> FileResult:
             res.errors.extend(dict.fromkeys(errors))
             continue
         lines = {}
+        clash = set()
         for c in copies:                    # several copies of a part complement each other
             for i, d in c.lines.items():
-                lines.setdefault(i, d)
+                if lines.setdefault(i, d) != d:
+                    clash.add(i)
+        if clash:                           # same line number, other content: never mix two versions
+            res.errors.append(f'part {n}: copies differ in lines {sorted(clash)[:10]}')
+            continue
         res.repaired += sum(c.repaired for c in copies)
         if not any(c.stop for c in copies):
             res.warnings.append(f'part {n}: stop_7+ line missing')

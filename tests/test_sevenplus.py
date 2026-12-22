@@ -311,6 +311,37 @@ class TestBroken(unittest.TestCase):
         r = sp.decode_mails([_head(total=9, size=100, block=0x10)])[0]
         self.assertTrue(any('parts announced' in e for e in r.errors), r.errors)
 
+    def test_two_versions_not_mixed(self):
+        """ Testwache 7P-1: same 8.3 name, size and split, other content and footer time """
+        a, b = _data(1240, 31), _data(1240, 32)
+        la = _lines(sp.encode(a, 'V.BIN', timestamp=0x100)[0])
+        lb = _lines(sp.encode(b, 'V.BIN', timestamp=0x200)[0])
+        mixed = [la[0]] + la[1:11] + [la[-1]]
+        mixed_b = [lb[0]] + lb[11:21] + [lb[-1]]
+        res = sp.decode_mails([_join(mixed), _join(mixed_b)])
+        self.assertEqual(len(res), 2)
+        for r in res:
+            self.assertFalse(r.complete)
+            self.assertIsNone(r.data)
+            self.assertIn('several versions of this file (other footer times); kept apart', r.warnings)
+        res = {r.timestamp: r for r in sp.decode_mails([_join(la), _join(lb)])}
+        self.assertEqual((res[0x100].data, res[0x200].data), (a, b))
+
+    def test_part_without_footer_joins_the_only_version(self):
+        la = _lines(sp.encode(self.data, 'F.ZIP', part_lines=10, timestamp=7)[0])
+        r = sp.decode_mails([_join(la[:-1])] + sp.encode(self.data, 'F.ZIP', part_lines=10, timestamp=7)[1:])
+        self.assertEqual(len(r), 1)
+        self.assertEqual(r[0].data, self.data)
+
+    def test_conflicting_copies_of_a_line(self):
+        """ same footer time, but a line number with other content: error, no data """
+        a = _lines(self.parts[0])
+        b = list(a)
+        b[3] = sp.code_line(b'other', 2)
+        r = sp.decode_mails([_join(a), _join(b)] + self.parts[1:])[0]
+        self.assertIsNone(r.data)
+        self.assertIn('part 1: copies differ in lines [2]', r.errors)
+
     def test_no_7plus(self):
         self.assertEqual(sp.decode_mails(['hello', b'', b' go_7+. nonsense', b'\xff' * 1000]), [])
 
