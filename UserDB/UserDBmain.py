@@ -228,6 +228,27 @@ class Client(object):
             setattr(self, name, list(getattr(Client, name)))
         self.meta = {}
 
+_CLASS_NAMES = {}
+
+
+def _entry_snapshot(ent) -> dict:
+    """ save_data: what cfg_fnc.convert_obj_to_dict gives (attributes without '__', not callable, sorted), without
+    dir() per entry (most of the lock time at 5 000 entries, KOORDINATION>USERDB-30); lists and dicts one level
+    deeper are copied, so json.dumps can run outside the lock (writers replace or append to them: routes, meta,
+    rights; update() puts new meta lists). """
+    cls = type(ent)
+    names = _CLASS_NAMES.get(cls)
+    if names is None:
+        names = _CLASS_NAMES[cls] = frozenset(n for n in dir(cls) if '__' not in n)
+    out = {}
+    for name in sorted(names.union(n for n in ent.__dict__ if '__' not in n)):
+        value = getattr(ent, name)
+        if callable(value):
+            continue
+        out[name] = dict(value) if isinstance(value, dict) else list(value) if isinstance(value, list) else value
+    return out
+
+
 def _locked(method):
     """ U5: runs the method under UserDB._lock. Port threads, the core tasker, PRP and the GUI
     add, delete and iterate entries at the same time; without the lock save_data() could fail with
@@ -1324,7 +1345,8 @@ class UserDB:
             return
         try:
             with self._save_lock:
-                # U5: snapshot (as JSON text) under the lock, the slow write outside of it
+                # U5: snapshot under the lock; json.dumps and the write outside of it (KOORDINATION>USERDB-30:
+                # dumps under the lock held port threads and the GUI 0.7 s at 5 000 entries, every autosave)
                 with self._lock:
                     ts = udb_meta.now()
                     for k, db_entry in self.db.items():
@@ -1333,7 +1355,13 @@ class UserDB:
                         # U2: None = never connected; conv_time_DE_str(None) would store "now"
                         if db_entry.last_conn is not None and type(db_entry.last_conn) != str:
                             db_entry.last_conn = conv_time_DE_str(db_entry.last_conn)
-                    data = json.dumps(cleanup_obj_dict(self.db))
+                    snapshot = {k: _entry_snapshot(e) for k, e in self.db.items()}
+                try:
+                    data = json.dumps(snapshot)
+                except (RuntimeError, ValueError):
+                    # a value deeper than the snapshot copies changed while dumping: once more, under the lock
+                    with self._lock:
+                        data = json.dumps(cleanup_obj_dict(self.db))
                 # atomic: a failing dump no longer truncates the user DB file
                 write_file_atomic(CFG_user_db_json, lambda savefile: savefile.write(data), binary=False,
                                   mode=SECRET_FILE_MODE)
