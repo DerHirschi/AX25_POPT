@@ -15,7 +15,7 @@ import os
 import sys
 import unittest
 
-from cli_fake import CLI_TYPES, make_cli, resolve, allowed_full, allowed_basic
+from cli_fake import CLI_TYPES, make_cli, resolve, allowed_basic
 
 GOLDEN = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cli_help_baseline.json')
 
@@ -95,7 +95,7 @@ class TestCliBaseline(unittest.TestCase):
         node = self.now['NODE']['resolve_full']
         for text, cmd in (('C', 'CONNECT'), ('N', 'NODES'), ('NA', 'NAME'), ('R', 'ROUTES'), ('L', 'LINKS'),
                           ('PA', 'PARMS'), ('PAT', 'PATH'), ('P', 'PORT'), ('Q', 'QUIT'), ('H', 'HELP'),
-                          ('?', '?'), ('T', 'TNLOG'), ('MH', 'MH')):
+                          ('?', '?'), ('T', 'TALK'), ('TN', 'TNLOG'), ('S', 'STAT'), ('MH', 'MH')):
             self.assertEqual(node[text], cmd, text)
 
 
