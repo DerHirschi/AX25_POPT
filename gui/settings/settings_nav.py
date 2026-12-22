@@ -33,6 +33,7 @@ NAV_WIDTH_MIN = 150                   # px, column width = widest row (all rows 
 NAV_PAD = 16                          # px beside the widest text (the rows have no indicator, see _item_layout)
 GROUP_PREFIX = ' '                    # themes without item padding (default/alt/clam): text off the border
 PAGE_PREFIX = '    '                  # a page row is indented under its group (one level, no tree lines)
+FLAT_PREFIX = ' '                     # NavNotebook: no groups, so no indent (GUI-121: width for the pages)
 GROUP_FONT = 'TkHeadingFont'          # group rows: bold heading, they only lead to their first page
 
 # KOORDINATION 22.12. (user rule 'no scroll in windows'): no page sits in a scroll frame any more; every page
@@ -44,11 +45,11 @@ def group_text(group: str, lang: int) -> str:
     return get_strTab(f'settings_grp_{group}', lang)
 
 
-def nav_width(rows, font) -> int:
+def nav_width(rows, font, page_prefix: str = PAGE_PREFIX) -> int:
     """ px of the column for rows [(is_group, text)]: widest text + NAV_PAD, at least NAV_WIDTH_MIN """
     import tkinter.font as tkfont
     group_font = tkfont.nametofont(GROUP_FONT)
-    widest = max([(group_font if is_group else font).measure((GROUP_PREFIX if is_group else PAGE_PREFIX) + text)
+    widest = max([(group_font if is_group else font).measure((GROUP_PREFIX if is_group else page_prefix) + text)
                   for is_group, text in rows] or [0])
     return max(NAV_WIDTH_MIN, widest + NAV_PAD)
 
@@ -97,7 +98,7 @@ def _item_layout(style):
         pass                    # theme without that layout: the rows keep the indicator room
 
 
-def fit_nav(nav, rows):
+def fit_nav(nav, rows, page_prefix: str = PAGE_PREFIX):
     """ one look for every navigation column: row height from the fonts, no indicator room, one width for all
     rows (widest text), height = number of rows. rows [(is_group, text)] """
     import tkinter.font as tkfont
@@ -109,7 +110,7 @@ def fit_nav(nav, rows):
     style = ttk.Style(nav)
     style.configure('SettingsNav.Treeview', rowheight=line + 6)       # wider fonts: rows grow
     _item_layout(style)
-    width = nav_width(rows, font)
+    width = nav_width(rows, font, page_prefix)
     nav.column('#0', width=width, minwidth=width, stretch=False)
     nav.configure(height=max(1, len(rows)))
 
@@ -147,7 +148,7 @@ class NavNotebook(ttk.Frame):
         elif page.winfo_manager() == 'grid':
             page.grid_forget()
         self._pages.append((page, text))
-        self._nav.insert('', tk.END, iid=str(page), text=PAGE_PREFIX + text)
+        self._nav.insert('', tk.END, iid=str(page), text=FLAT_PREFIX + text)
         self._fit()
         if self._current is None:
             self._show(page)
@@ -155,7 +156,7 @@ class NavNotebook(ttk.Frame):
             self._nav.focus(str(page))
 
     def _fit(self):
-        fit_nav(self._nav, [(False, t) for _p, t in self._pages])
+        fit_nav(self._nav, [(False, t) for _p, t in self._pages], FLAT_PREFIX)
 
     def forget(self, tab_id):
         """ take the page out of the column (not destroyed, like ttk.Notebook.forget); the shown page goes to
@@ -200,7 +201,7 @@ class NavNotebook(ttk.Frame):
         if 'text' in kw:                                # rename (port settings: the port's name changed)
             page = self._pages[i][0]
             self._pages[i] = (page, str(kw['text']).strip())
-            self._nav.item(str(page), text=PAGE_PREFIX + self._pages[i][1])
+            self._nav.item(str(page), text=FLAT_PREFIX + self._pages[i][1])
             self._fit()
             return None
         text = self._pages[i][1]

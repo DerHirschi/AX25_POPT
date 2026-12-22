@@ -76,7 +76,7 @@ class TestNavNotebook(unittest.TestCase):
         nav = self.nb._nav
         width = int(nav.column('#0', 'width'))
         font = tkfont.nametofont(ttk.Style(nav).lookup('Treeview', 'font') or 'TkDefaultFont')
-        self.assertGreaterEqual(width, font.measure('    A much longer page title'))
+        self.assertGreaterEqual(width, font.measure(' A much longer page title'))
         self.assertEqual(int(nav.cget('height')), 3)
 
     def test_forget_rename_current(self):
