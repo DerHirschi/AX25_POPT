@@ -3058,16 +3058,13 @@ class AX25Conn:
             again, call, alias = answer
             tmp_line = line.decode('ASCII', 'ignore').strip()
             if again:
-                if not fwd.expecting_back(now):
-                    # KOORDINATION>AX25-44: no leave command of ours before it (or the hop ended by itself)
-                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, no leave command of ours before it")
-                    continue
+                # KOORDINATION>AX25-46, PP AX25-50: any hop below, also without our leave command (the remote side
+                # ended by itself)
                 hop = fwd.back_to(call, alias)
                 if hop is None:
-                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} is not the hop below on this link")
+                    logger.debug(f"Conn {uid}: '{tmp_line}' ignored, {call} was no hop below on this link")
                     continue
                 call, alias = hop[0], hop[1]   # MUSS AX25-36, PP AX25-50: the stored hop and its alias
-                fwd.expect_back = 0.0
                 unproven = bool(hop[2]) if len(hop) > 2 else False
                 reconnect = True
             else:
@@ -3085,16 +3082,20 @@ class AX25Conn:
                                  getattr(self, 'call_by_alias', False) is True))
                 fwd.expect = None
             call = norm_call(call)                  # SOLL 4: 'MD6NOD-0' is MD6NOD (user DB, logbook)
+            old_call = self.to_call_str
             self.to_call_str = call
             self._to_call_alias = alias
             self.call_by_alias = unproven       # before the user DB entry and the CLI (R43)
             self.call_by_reconnect = reconnect
             self.call_by_line = True
-            if unproven:
+            if reconnect:
+                # Security AX25-39 NIT: old and new call, so a wrong assignment can be followed in the log
+                log_throttled(logger, logging.INFO, ('fwd_reconnect', uid),
+                              f"Conn {uid}: {old_call} -> back to {call} on the node's 'reconnected to', unproven "
+                              f"(no SYS auto login)")
+            elif unproven:
                 logger.info(f"Conn {uid}: {call} taken from the node's answer to an alias, unproven for CLI rights "
                             f"and the user DB type")
-            elif reconnect:
-                logger.info(f"Conn {uid}: back to {call} on the node's 'reconnected to', unproven (no SYS auto login)")
             self.tx_byte_count  = 0
             self.rx_byte_count  = 0
             self.rx_buf_rawData = bytearray()
