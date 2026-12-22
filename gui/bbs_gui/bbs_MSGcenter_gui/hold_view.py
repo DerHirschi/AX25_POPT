@@ -130,6 +130,15 @@ def result_text(get, action: str, asked: list, changed: list) -> str:
     return text
 
 
+def action_text(get, action: str) -> str:
+    """ log action -> text; 'hold' (the mail was held) and unknown actions keep their name """
+    if not action:
+        return ''
+    key = f'bbs_hold_gui_act_{action}'
+    text = get(key)
+    return action if text == key else text
+
+
 def body_text(body, enc: str = 'UTF-8') -> str:
     """ cleaned body bytes of BBSHold.view() -> text for the Text widget (CR, CRLF -> LF) """
     if isinstance(body, str):
@@ -164,7 +173,7 @@ class HoldLogWin(tk.Toplevel):
             action = row.get('action', '')
             self.tree.insert('', tk.END, values=(
                 fmt_ts(row.get('ts')), row.get('bid', ''),
-                get(f'bbs_hold_gui_act_{action}') if action else '',
+                action_text(get, action),
                 reason_text(get, row.get('reason', ''), row.get('reason_arg', '')),
                 row.get('by', ''), row.get('via', '')))
         ttk.Button(self, text='OK', command=self.destroy).pack(side=tk.BOTTOM, pady=5)

@@ -153,6 +153,12 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(result_text(self.get, 'release', ['a', 'b', 'c'], ['a']),
                          'freigegeben: 1 · 2 nicht geändert')
 
+    def test_log_action_hold_keeps_its_name(self):
+        from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import action_text
+        self.assertEqual(action_text(self.get, 'release'), 'freigegeben')
+        self.assertEqual(action_text(self.get, 'hold'), 'hold')
+        self.assertEqual(action_text(self.get, ''), '')
+
     def test_body_and_time(self):
         from gui.bbs_gui.bbs_MSGcenter_gui.hold_view import body_text, fmt_ts
         self.assertEqual(body_text(b'a\r\nb\rc'), 'a\nb\nc')
