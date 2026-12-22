@@ -15,7 +15,7 @@ from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_P
 from classes.CLbuffers import ByteArrayBuffer, ListBuffer
 from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
-from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
+from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set
@@ -190,8 +190,8 @@ class AX25Conn:
         """ File Transfer Stuff """
         self.ft_queue = []
         self.ft_obj   = None
-        """ Pipe-Tool """
-        self.pipe     = None
+        """ Pipe-Tool: old AX25Pipe in _pipe; the new endpoint (S6) is the app binding. Read: self.pipe """
+        self._pipe    = None
         """ App binding (TNC2 emulator, DEV-TNC): on_rx(conn, data), on_event(conn, kind, info) """
         self.app_bind = None
         """ BBS Control """
@@ -275,6 +275,8 @@ class AX25Conn:
         # 'connected' from a later state change (review R20a)
         first_up = new >= 5 and not getattr(self, '_l2_was_up', False)
         if new >= 5:
+            if old < 5:
+                self._nr_bad = None         # link up (again): no N(R) error count from before (KANN 3)
             self._l2_was_up = True
             if self.__dict__.get('_n2_after_setup') is not None:     # B1: the port's N2 once the link is up
                 self.parm_N2, self._n2_after_setup = self._n2_after_setup, None
@@ -313,6 +315,20 @@ class AX25Conn:
             self._app_ev_ended = True
             self._emit_event('disconnected', {'dir': 'to' if old == 4 else 'fm',
                                               'reason': str(getattr(self, 'l2_end_reason', '') or '')})
+
+    @property
+    def pipe(self):
+        """ the pipe of this connection for its readers (connection manager, routing, GUI): the old AX25Pipe or
+            the pipe endpoint bound as app binding (S6), else None. Inside this class: _pipe (old pipe only). """
+        old = self.__dict__.get('_pipe')
+        if old is not None:
+            return old
+        bind = self.__dict__.get('app_bind')
+        return bind if isinstance(bind, ConnPipeEndpoint) else None
+
+    @pipe.setter
+    def pipe(self, value):
+        self._pipe = value
 
     @property
     def l3_state_id(self):
@@ -716,6 +732,7 @@ class AX25Conn:
         self.tx_buf_unACK = {}
         self.vs = self.vr = 0
         self._nr = -1
+        self._nr_bad = None                 # a fresh count after the reset (PLAN-PROTOKOLL>AX25-13 KANN 3)
         self.__dict__.pop('_reseq', None)
         self.__dict__.pop('_k_peer', None)
         self._xid_due = self._xid_pending = False
@@ -970,6 +987,8 @@ class AX25Conn:
             return
         if self.__dict__.get('_ctext_hold_until') is not None:
             self._ctext_first_i(int(self._rx_pid))      # U-6: the first I-frame decides about the held text
+            if self.__dict__.get('_ctext_hold_until') is not None:
+                return      # PID 0x08 (L3 segment) while held: no user input, not to the CLI (SOLL 1b)
         """ Routing Interlink (NET/ROM, INP, FlexNet) """
         if self.l3_link is None and self.is_incoming_conn and int(self._rx_pid) in (0xCF, 0xCE):
             if self._claim_auto_link(int(self._rx_pid), bytes(data)) is False:
@@ -1325,7 +1344,10 @@ class AX25Conn:
 
     def _ctext_first_i(self, pid: int):
         """ first I-frame while the text is held: a node (PID 0xCF/0xCE, claimed or refused) gets no text, a
-            person gets it now, before its input """
+            person gets it now, before its input. PID 0x08 (segment of an L3 frame, TNN pid8frag) is no user input:
+            still held, the next frame or the hold time decides (PLAN-PROTOKOLL>AX25-13 SOLL 1) """
+        if pid == 0x08:
+            return
         self._ctext_hold_until = None
         if pid not in (0xCF, 0xCE):
             self.exec_cli()
@@ -1490,18 +1512,19 @@ class AX25Conn:
     #############################
     # Proto PIPE
     def _pipe_rx(self, raw_data: b''):
-        if not hasattr(self.pipe, 'handle_rx_rawdata') and \
-                not hasattr(self.pipe, 'is_error'):
+        pipe = self.pipe                    # the endpoint (S6) has neither: it gets the data as app binding
+        if not hasattr(pipe, 'handle_rx_rawdata') and \
+                not hasattr(pipe, 'is_error'):
             return False
 
-        if self.pipe.is_error():
+        if pipe.is_error():
             logger.error(f"Pipe Error ({self.uid}): Disconnecting fm {self.to_call_str}")
-            pipe_data = self.pipe.get_tx_data()
+            pipe_data = pipe.get_tx_data()
             if pipe_data:
                 self.send_data(pipe_data)
             self.conn_disco()
-            return True                     # conn_disco() removed the pipe (self.pipe is None now)
-        if self.pipe.handle_rx_rawdata(raw_data):
+            return True                     # conn_disco() removed the pipe (self._pipe is None now)
+        if pipe.handle_rx_rawdata(raw_data):
             return True
         return True
 
@@ -1510,25 +1533,17 @@ class AX25Conn:
         self.cli_type = CLI_TYP_PIPE
         if not pipe_cfg:
             pipe_cfg = POPT_CFG.get_pipe_CFG().get(f'{self.own_port.port_id}-{self.my_call_str}', getNew_pipe_cfg())
-        # print(f"Set Pipe: {pipe_cfg}")
+        # S6: the pipe manager (DEV-Core) builds backend, channel and ConnPipeEndpoint and binds it (app binding);
+        # PacLen/MaxFrame of the pipe and the DX mode (X11: set_app_bind) are done by the endpoint's attach
+        attach = getattr(getattr(self._popt_handler, 'pipe_manager', None), 'attach_to_conn', None)
+        if attach is None:
+            logger.error(f"Conn {self.uid}: no pipe manager, pipe not set")
+            return False
         try:
-            pipe = AX25Pipe(
-                connection=self,
-                pipe_cfg=pipe_cfg
-            )
+            return bool(attach(self, pipe_cfg))
         except Exception as ex:
             logger.error(f"Conn {self.uid}: set_pipe failed: {ex!r}", exc_info=True)
             return False
-        self._dx_undo()     # DX mode: pipes are not capped (X11)
-        if pipe_cfg.get('pipe_parm_PacLen', 0):
-            self.parm_PacLen = pipe_cfg.get('pipe_parm_PacLen', self.parm_PacLen)
-        if pipe_cfg.get('pipe_parm_MaxFrame', 0):
-            self.parm_MaxFrame = pipe_cfg.get('pipe_parm_MaxFrame', self.parm_MaxFrame)
-        if not self.own_port.add_pipe(pipe=pipe):
-            logger.error("Conn: Port no Pipe")
-            return False
-        self.pipe       = pipe
-        return True
 
     ##########################################################
     # App binding (TNC2 emulator, DEV-TNC, B-0188/B-0191/B-0198)
@@ -1574,17 +1589,27 @@ class AX25Conn:
             self._parm_T3 = max(1.0, float(t3_s))
 
     def _del_pipe(self):
-        if self.pipe:
-            self.own_port.del_pipe(self.pipe)
-            if hasattr(self.pipe, 'close_pipe'):
-                self.pipe.close_pipe()
-            self.pipe = None
+        pipe = self._pipe
+        if pipe:
+            self.own_port.del_pipe(pipe)
+            if hasattr(pipe, 'close_pipe'):
+                pipe.close_pipe()
+            self._pipe = None
             # self._reinit_cli()
             return True
         return False
 
     def del_pipe_fm_conn(self):
-        if self._del_pipe():
+        """ pipe removed in the settings: the link stays, the CLI comes back (in the port thread) """
+        self._port_job(self._del_pipe_now, (), key='del_pipe')
+
+    def _del_pipe_now(self):
+        done = self._del_pipe()
+        bind = self.app_bind
+        if isinstance(bind, ConnPipeEndpoint):
+            bind.detach(self, 'pipe removed')
+            done = True
+        if done:
             self._reinit_cli()
 
     ########################################
@@ -1761,13 +1786,15 @@ class AX25Conn:
         """ MX-2 (KOORDINATION: at the node what TNN does): back at the node the user reads ALIAS:NODECALL, as TNN
             (recmsg) and PoPT's L4 path (NetRomL4Session._node_str) say it. Only when the user's station is the
             node call and the routing engine has an alias; otherwise the station call as before. """
+        from ax25.ax25_netrom.codec import norm_call
         call = str(link.my_call_str)
         handler = getattr(link, '_popt_handler', None) or getattr(getattr(link, 'own_port', None), 'popt_handler', None)
         try:
             get_engine = getattr(handler, 'get_routing_engine', None)
             engine = get_engine() if get_engine else None
             alias, node = getattr(engine, 'alias', ''), getattr(engine, 'node_call', '')
-            if isinstance(alias, str) and alias and isinstance(node, str) and node == call:
+            # compared as engine.ctext_hold does: upper case, '-0' = no SSID (PLAN-PROTOKOLL>AX25-13 SOLL 2)
+            if isinstance(alias, str) and alias and isinstance(node, str) and node and norm_call(node) == norm_call(call):
                 return f'{alias}:{node}'
         except Exception as ex:
             logger.error(f"Reconnect to {call}: routing engine error: {ex}")
@@ -1937,6 +1964,9 @@ class AX25Conn:
         if not self.rx_tx_buf_guiData.is_empty and not getattr(self, 'cleanup_force', False):
             #logger.debug(f'NO CLeanup: {self.uid}: rx_tx_buf_guiData')
             return
+        if self.__dict__.get('_cleaned_up'):
+            return      # done once already (B-0430: S0 and the port cron in the same round gave two log lines)
+        self._cleaned_up = True
         self._link_cleanup()
         self._bbsFwd_disc()
         self._l3_link_event(up=False)
@@ -1947,7 +1977,7 @@ class AX25Conn:
             except Exception as ex:
                 logger.error(f"conn_cleanup {self.uid}: PRP close failed: {ex!r}", exc_info=True)
         self.own_port.del_connections(conn=self)
-        self._popt_handler.connection_manager.end_connection(self)   # Doppelt ..
+        self._popt_handler.connection_manager.end_connection(self)   # once per link (_cleaned_up)
         # TODO def is_conn_cleanup(self) -> return"
 
     def end_connection(self, reconn=True):
@@ -2341,6 +2371,7 @@ class AX25Conn:
             self.set_modulo(modulo)
         self.vs = self.vr = 0
         self._nr = -1
+        self._nr_bad = None                 # a fresh N(R) error count (KANN 3)
         # what the old link left: frames kept out of order (P3g) would be delivered with their old N(S) as
         # new data once V(R) reaches it, an XID window of the old link does not count (P4). set_modulo drops
         # both only on a modulus change, SABME on a modulo-128 link keeps it (review DEV-Plan-Protokoll)

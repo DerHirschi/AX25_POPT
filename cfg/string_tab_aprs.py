@@ -270,6 +270,16 @@ _APRS = {
         'Takes effect at once when saved.',
         'Zijn het er meer, dan vallen de langst niet gehoorde stations weg; eigen roepnamen blijven. '
         'Geldt direct bij opslaan.'),
+    # APRS>WEB-3: tracks for the web map (settings tab 'Monitor')
+    'aprs_set_tracks': ('Tracks (Web-Karte)', 'Tracks (web map)', 'Tracks (webkaart)'),
+    'aprs_set_tracks_points': ('Punkte', 'Points', 'Punten'),
+    'aprs_set_tracks_age': ('Minuten', 'Minutes', 'Minuten'),
+    'aprs_set_tracks_max': ('Stationen', 'Stations', 'Stations'),
+    'aprs_set_tracks_note': (
+        'Letzte Positionen je Station, nur im Speicher. 0 Punkte = aus. Ein neuer Punkt nur bei neuer Position.',
+        'Last positions per station, in memory only. 0 points = off. A new point only for a new position.',
+        'Laatste posities per station, alleen in het geheugen. 0 punten = uit. Een nieuw punt alleen bij een '
+        'nieuwe positie.'),
     # PRIO 74: built-in APRS server (settings tab 'Server', security notice)
     'aprs_srv_settings': ('Server', 'Server', 'Server'),
     'aprs_srv_frame': ('Eingebauter APRS-Server (nur lesen)', 'Built-in APRS server (read only)',

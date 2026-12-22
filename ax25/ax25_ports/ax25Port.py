@@ -525,6 +525,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         with self._ui_ep_lock:
             left = tuple(old for old in self._ui_endpoints if old is not ep)
             done, self._ui_endpoints = len(left) != len(self._ui_endpoints), left
+        close = getattr(ep, 'close', None)
+        if done and close is not None:
+            close()                         # a port round still walking the old tuple leaves it alone
         return done
 
     def _rx_ui_endpoints(self, ax25_frame) -> bool:
@@ -534,7 +537,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     ep.rx(ax25_frame.payload)
                     return True
             except Exception as ex:
-                logger.error(f"Port {self.port_id}: UI pipe endpoint RX failed: {ex!r}")
+                log_throttled(logger, logging.ERROR, ('ui_ep_rx', self.port_id, getattr(ep, 'uid', '?')),
+                              f"Port {self.port_id}: UI pipe endpoint RX failed: {ex!r}")
         return False
 
     def _tx_ui_endpoints(self) -> bool:
@@ -543,7 +547,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             try:
                 sent = ep.tick(self) or sent
             except Exception as ex:
-                logger.error(f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
+                log_throttled(logger, logging.ERROR, ('ui_ep_tx', self.port_id, getattr(ep, 'uid', '?')),
+                              f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
         return sent
 
     def _rx_pipe_handler(self, ax25_frame):
@@ -622,10 +627,35 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     def _rx_conn_handler(self, ax25_frame):
         uid = str(ax25_frame.addr_uid)
-        if uid in self.connections.keys():
-            self.connections[uid].handle_rx(ax25_frame=ax25_frame)
+        conn = self.connections.get(uid)
+        if conn is None:
+            return False
+        if AX25Port._allow_late_check(self, conn, ax25_frame):     # unbound: stand-in ports of tests
             return True
-        return False
+        conn.handle_rx(ax25_frame=ax25_frame)
+        return True
+
+    def _allow_late_check(self, conn, ax25_frame) -> bool:
+        """ SECURITY>AX25-15: a link object made by another first frame (XID, RR, I of no link) was not asked
+        for; its first SABM/SABME asks the allowlist now, as a new connection would. Refused: DM ('reject') or
+        nothing ('ignore'), the object ends (state 0, cleaned up by its cron). True: the frame is handled. """
+        station = getattr(conn, '_allow_station', None)
+        if not isinstance(station, str):
+            return False
+        if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', '') not in ('SABM', 'SABME'):
+            return False
+        conn._allow_station = None
+        verdict = AX25Port._call_allowed(self, ax25_frame, 'sabm', station)
+        if not verdict:
+            return False
+        gui = self._popt_handler.get_gui()
+        if hasattr(gui, 'set_port_block_warning'):
+            gui.set_port_block_warning()
+        if verdict == 'reject':
+            self.send_DM_frame(ax25_frame_cfg=ax25_frame.get_frame_conf())
+        conn.set_T1(stop=True)
+        conn.change_l3_state(0)
+        return True
 
     def _routing_alias_target(self, ax25_frame) -> str:
         """ Node call if the frame is addressed to the routing alias (any SSID, TNN istome()).
@@ -1083,9 +1113,13 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 return True
             uid = str(ax25_frame.addr_uid)
             if uid not in self.connections.keys():
-                # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, new links
-                # only (a running link stays when the list is switched on); log book and event by call_allowed
-                verdict = AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
+                # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, connects
+                # (SABM/SABME) of new links only (a running link stays when the list is switched on); log book and
+                # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: S1 answers
+                # or ignores them as before (KOORDINATION B2: a peer sends XID without end - no DM, no event each)
+                verdict = (AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
+                           if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') in ('SABM', 'SABME')
+                           else '')
                 if verdict:
                     if hasattr(gui, 'set_port_block_warning'):
                         gui.set_port_block_warning()
@@ -1127,6 +1161,9 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     if digi_call:
                         # connect arrived via our node call (FlexNet): replies carry it as repeated
                         self.connections[uid].digi_call = digi_call
+                    if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') not in ('SABM', 'SABME'):
+                        # not asked yet: its first SABM asks (_allow_late_check, SECURITY>AX25-15)
+                        self.connections[uid]._allow_station = alias_of or ax25_frame.to_call.call_str
                     return True
                 elif self._block_incoming_conn == 1:    # Ignore incoming Conn
                     LOG_BOOK.info(

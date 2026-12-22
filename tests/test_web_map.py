@@ -377,6 +377,69 @@ class FakeCache:
         return PNG
 
 
+class TestFolder(unittest.TestCase):
+    """ 'folder': tiles the sysop put into data/map_tiles_web - never the disk cache, never a request. """
+    def make(self, folder=None, get_folder=None):
+        self.cache = FakeCache({(5, 1, 1): JPG})
+        self.folder = folder or SimpleNamespace(get=lambda z, x, y: PNG if (z, x, y) == (6, 3, 4) else None,
+                                                attribution=lambda: 'Kacheln: Beispiel-Mitwirkende', exists=lambda: True)
+        return api_map.MapApi(SimpleNamespace(app=SimpleNamespace(route=lambda *a, **k: None)), lambda *a: None,
+                              icons=ICONS, tiles='folder', get_cache=lambda: self.cache,
+                              get_folder=get_folder or (lambda: self.folder))
+
+    def req(self, api, z, x, y):
+        return api.tile(SimpleNamespace(query=f'z={z}&x={x}&y={y}', session=SimpleNamespace(data={})))
+
+    def test_tiles_from_the_folder_only(self):
+        api = self.make()
+        resp = self.req(api, 6, 3, 4)
+        self.assertEqual((resp.status, resp.body, resp.ctype), (200, PNG, 'image/png'))
+        self.assertEqual(self.req(api, 5, 1, 1).status, 404)               # the disk cache is not asked
+        self.assertEqual(self.req(api, 7, 3, 4).status, 404)
+        self.assertEqual(self.cache.gets, [])
+        self.assertEqual(api.attribution, 'Kacheln: Beispiel-Mitwirkende')
+
+    def test_bad_file_content_is_missing(self):
+        api = self.make(SimpleNamespace(get=lambda z, x, y: b'GIF89a', attribution=lambda: '', exists=lambda: True))
+        self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+        self.assertEqual(api.attribution, '')
+
+    def test_folder_broken_means_grid(self):
+        def broken():
+            raise OSError('x')
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            api = self.make(get_folder=broken)
+        self.assertIn('tile folder not usable', '\n'.join(logs.output))
+        self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+
+    def test_folder_read_throws_refuses(self):
+        def get(z, x, y):
+            raise RuntimeError('disk')
+        api = self.make(SimpleNamespace(get=get, attribution=lambda: '', exists=lambda: True))
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertEqual(self.req(api, 6, 3, 4).status, 404)
+
+    def test_real_folder(self):
+        import os
+        from core.map.tile_folder import TileFolder
+        root = tempfile.mkdtemp()
+        self.addCleanup(__import__('shutil').rmtree, root, True)
+        os.makedirs(os.path.join(root, '6', '3'))
+        with open(os.path.join(root, '6', '3', '4.png'), 'wb') as f:
+            f.write(PNG)
+        api = self.make(TileFolder(root))
+        self.assertEqual(self.req(api, 6, 3, 4).body, PNG)
+        self.assertEqual(api.attribution, '')
+
+    def test_choice_in_config_and_schema(self):
+        from cfg.web_cfg import CHOICES
+        from cfg.schema.web import ENTRIES
+        self.assertIn('folder', CHOICES['map_tiles'])
+        entry = [e for e in ENTRIES if e['path'] == 'web.bbs.map_tiles'][0]
+        self.assertIn('folder', [c[0] for c in entry['choices']])
+        self.assertIn('folder', api_map.TILE_MODES)
+
+
 class TestFetch(unittest.TestCase):
     """ K3 'fetch': PoPT (never the browser) fetches missing tiles, server-wide rate, 2 at once, z <= 16. """
     def make(self, tiles='fetch', cache=None):
@@ -398,6 +461,29 @@ class TestFetch(unittest.TestCase):
         self.assertEqual(self.cache.gets, [(api_map.TILE_TEMPLATE, 6, 3, 4, USER_AGENT)])
         self.assertEqual(self.req(api, 5, 1, 1).status, 200)                    # stored: no request
         self.assertEqual(len(self.cache.gets), 1)
+
+    def test_user_agent_names_the_project_and_a_contact(self):
+        """ OSM Tile Usage Policy: application and contact (public project address from the README). """
+        from core.map.tile_disk_cache import USER_AGENT
+        self.assertTrue(USER_AGENT.startswith('PoPT/'))
+        self.assertIn('https://github.com/DerHirschi/AX25_POPT', USER_AGENT)
+        self.assertIn('contact: ', USER_AGENT)
+
+    def test_day_limit(self):
+        from unittest import mock
+        api = self.make()
+        with mock.patch.object(api_map, 'FETCH_DAY_MAX', 3), mock.patch.object(api_map, 'FETCH_RATE', 1000.0), \
+                mock.patch.object(api_map, 'log_throttled') as log:
+            codes = []
+            for x in range(5):
+                self.clock[0] += 1
+                codes.append(self.req(api, 8, x, 9).status)
+            self.assertEqual(codes, [200, 200, 200, 404, 404])
+            self.assertEqual(len(self.cache.gets), 3)
+            self.assertIn('no more until tomorrow', log.call_args[0][3])
+            api._fetch_day[0] -= 1                                              # next day
+            self.clock[0] += 1
+            self.assertEqual(self.req(api, 8, 7, 9).status, 200)
 
     def test_gui_map_uses_the_same_user_agent(self):
         from core.map.tile_disk_cache import USER_AGENT
@@ -503,7 +589,7 @@ class TestMapSwitch(unittest.TestCase):
     def test_schema_entry(self):
         from cfg.schema.web import ENTRIES
         entry = [e for e in ENTRIES if e['path'] == 'web.bbs.map_tiles'][0]
-        self.assertEqual([c[0] for c in entry['choices']], ['off', 'cache', 'fetch'])
+        self.assertEqual([c[0] for c in entry['choices']], ['off', 'cache', 'fetch', 'folder'])
         self.assertFalse(entry['remote'])
 
     def test_range_clamped(self):
@@ -518,3 +604,21 @@ class TestMapSwitch(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestKindFilter(unittest.TestCase):
+    """ Filter by kind on the page (Koordination 22.12.: 'Filter nach Art im Web ja'), from kind of map_snapshot. """
+    def test_select_and_filter(self):
+        import os
+        import re
+        base = os.path.join(os.path.dirname(__file__), '..', 'web', 'static', 'bbs')
+        with open(os.path.join(base, 'index.html'), encoding='utf-8') as f:
+            html = f.read()
+        with open(os.path.join(base, 'map.js'), encoding='utf-8') as f:
+            js = f.read()
+        sel = re.search(r'<select id="map-kind"[^>]*>(.*?)</select>', html, re.S)
+        self.assertIsNotNone(sel)
+        self.assertEqual(re.findall(r'value="([a-z]*)"', sel.group(1)), ['', 'station', 'wx', 'object'])
+        self.assertIn("$('map-kind').value", js)
+        self.assertIn("it.kind === 'item' ? 'object' : it.kind", js)
+        self.assertIn("$('map-kind').addEventListener('change', redraw)", js)

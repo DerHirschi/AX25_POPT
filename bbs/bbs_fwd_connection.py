@@ -576,18 +576,23 @@ class BBSConnection:
         if not self._claim_close():
             return
 
-        if getattr(self, '_mode', '') == w0rli.MODE_W0RLI and self._state != 20:
-            # W0RLI has no abort line: just leave. Mail not acked stays in the queue.
-            self._bbs.set_error(self._dest_bbs_call)
-        elif self._state in [0, 1, 2, 3, 5, 20]:
-            self._send_abort()
-            self._bbs.set_error(self._dest_bbs_call)
-        elif self._state == 4:
-            self._bbs.set_error(self._dest_bbs_call)
-            self._send_checksum_error()
-        elif self._state == 11:
-            """ F*** OpenBCM 1.08-6-g5b69 """
-            self._connection_tx(b'FQ\r')
+        # the partner may already be gone (DEV-TestBBS 22.12.: OpenBCM ends on EMSGSIZE): a parting line
+        # that cannot be sent must not keep the session and its reserved mails from being cleaned up
+        try:
+            if getattr(self, '_mode', '') == w0rli.MODE_W0RLI and self._state != 20:
+                # W0RLI has no abort line: just leave. Mail not acked stays in the queue.
+                self._bbs.set_error(self._dest_bbs_call)
+            elif self._state in [0, 1, 2, 3, 5, 20]:
+                self._bbs.set_error(self._dest_bbs_call)
+                self._send_abort()
+            elif self._state == 4:
+                self._bbs.set_error(self._dest_bbs_call)
+                self._send_checksum_error()
+            elif self._state == 11:
+                """ F*** OpenBCM 1.08-6-g5b69 """
+                self._connection_tx(b'FQ\r')
+        except Exception as ex:
+            BBS_LOG.warning(self._logTag + f'End-Conn: parting line not sent (state {self._state}): {ex!r}')
 
         self._cleanup_and_disco()
 

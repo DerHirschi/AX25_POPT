@@ -77,8 +77,14 @@ class TestCtextHold(unittest.TestCase):
         self.assertEqual(normalize_auto_cfg({'ctext_hold': {1: 999}})['ctext_hold'], {1: CTEXT_HOLD_MAX})
         self.assertEqual(normalize_auto_cfg({'ctext_hold': {1: -5, 'x': 3, '2': '4'}})['ctext_hold'], {2: 4})
         self.assertEqual(normalize_auto_cfg({})['ctext_hold'], {})
-        # the single value of U-6 (before the per-port table) is dropped: the ports decide
-        self.assertEqual(normalize_auto_cfg({'ctext_hold': 3})['ctext_hold'], {})
+        # a single value (U-6, scripts, tests) counts for every auto routing port; 0 = off at once
+        self.assertEqual(normalize_auto_cfg({'ports': {1: 2, 4: 4}, 'ctext_hold': 6})['ctext_hold'], {1: 6, 4: 6})
+        self.assertEqual(normalize_auto_cfg({'ports': {1: 2}, 'ctext_hold': 0})['ctext_hold'], {1: 0})
+        self.assertEqual(normalize_auto_cfg({'ports': {1: 2}, 'ctext_hold': 'x'})['ctext_hold'], {})
+        self.e.auto.configure({'ports': {1: 2}, 'ctext_hold': 0})
+        self.assertEqual(self.e.ctext_hold(conn()), 0.0)
+        self.e.auto.configure({'ports': {1: 2}, 'ctext_hold': 6})
+        self.assertEqual(self.e.ctext_hold(conn()), 6.0)
 
     def test_validation_and_admin(self):
         from core.routing.config_check import validate

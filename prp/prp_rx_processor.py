@@ -2,6 +2,7 @@
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr
 from cfg.logger_config import logger
 from prp.prp_const import PRP_FLAG, PRP_ABORT_FRAME, PRP_FEND
+from prp.prp_errors import PrpDecodeError
 from prp.prp_dec_fnc import unpack_6bit_int_and_bool
 
 
@@ -132,7 +133,7 @@ class PRP_RX_Processor:
                     self._next_pack_meta = None
                     i = frame_end
                     continue
-                except EncodingWarning:
+                except PrpDecodeError:
                     # R1: CRC falsch -> kein PRP-Frame. Das Flag-Byte ist Text, ab dem nächsten Byte
                     # weitersuchen (vorher ging der ganze Block samt Klartext und Folge-Frames verloren).
                     logger.debug(f"PRP: CRC-Fehler, Resync ab Byte {i + 1}: {bytearray2hexstr(data[i:frame_end])}")

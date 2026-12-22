@@ -23,11 +23,12 @@ from functools import partial
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from cfg.pipe_cfg import BACKENDS        # one source with the schema (S8)
 from cfg.popt_config import POPT_CFG
-from core.pipe.loop import PipeLoop
-from core.pipe.runtime import ConnPipe, UiPipe, file_c_text, make_backend
+from core.pipe.loop import Channel, PipeLoop
+from core.pipe.runtime import ConnPipe, UiPipe, clamped, file_c_text, line_mode, loopback_client, make_backend, \
+    queue_limit
 
-BACKENDS = ('file', 'serial', 'tcp-server', 'tcp-client')
 MAX_PORT_ID = 9         # cfg.constant.MAX_PORTS - 1 (read at run time where possible)
 STOP_WAIT_S = 0.5       # stop/replace of a UI pipe waits at most this long for the loop to close its backend
 
@@ -143,6 +144,15 @@ class PipeManager:
                 errs.append(('pipe_be_address', 'pipe_err_addr', ()))
         return errs
 
+    @staticmethod
+    def warnings(cfg: dict) -> list:
+        """ [(field, str_key, args)]: allowed, but the GUI shows it loudly (SECURITY>CORE-3 SOLL-4) """
+        cfg = cfg if isinstance(cfg, dict) else {}
+        out = []
+        if loopback_client(cfg):
+            out.append(('pipe_be_address', 'pipe_warn_loopback', ()))
+        return out
+
     def save(self, cfg: dict, old_key: str = '') -> tuple:
         """ (key, errors). All or nothing: check, then config and run time together.
             'ui' pipes are (re)started; a failed start keeps the old config and starts the old pipe again.
@@ -217,32 +227,50 @@ class PipeManager:
             port_id = int(getattr(getattr(conn, 'own_port', None), 'port_id', -1))
             backend = make_backend(cfg, port_id=port_id, reconnect=reconnect)
             loop = self._get_loop()
-            channel = loop.add(backend, name=f'{key} {getattr(conn, "uid", "")}')
+            # built now, opened later: the loop gets it in _start_conn_pipes() once the link is accepted
+            channel = Channel(backend, queue_limit(cfg), f'{key} {getattr(conn, "uid", "")}', line_mode(cfg))
         except Exception as ex:
             logger.error(f"Pipe-Manager: pipe on connection {getattr(conn, 'uid', '?')} not built: {ex!r}")
             self._last_error[key] = f'not built: {ex!r}'[:200]
             return False
         token = object()
         endpoint = ConnPipeEndpoint(channel, partial(loop.put, channel), partial(self._on_conn_end, token),
-                                    paclen=int(cfg.get('pipe_parm_PacLen', 0) or 0),
-                                    maxframe=int(cfg.get('pipe_parm_MaxFrame', 0) or 0))
+                                    paclen=clamped(cfg, 'pipe_parm_PacLen', 0),
+                                    maxframe=clamped(cfg, 'pipe_parm_MaxFrame', 0))
         file_c_text(cfg, channel)
         with self._lock:
             self._conns[token] = ConnPipe(key, cfg, channel, endpoint, conn)
         ok = endpoint.attach(conn)
         if ok:
             logger.info(f"Pipe-Manager: pipe {key} on connection {getattr(conn, 'uid', '?')}")
+            self._start_conn_pipes()        # set on a running link: its backend starts at once
         return bool(ok)
 
-    def detach_from_conn(self, conn) -> bool:
-        """ end the pipe of a connection: DISC after the queued data (new path) or the old pipe object """
+    def _start_conn_pipes(self):
+        """ SECURITY>CORE-3 MUSS-1: a backend of a connected pipe opens only when its link is accepted. The
+            connection object (and its pipe binding) comes with any first frame (XID, RR, I); the allowlist asks
+            at the SABM. Until then nothing reaches the TCP service or the device. """
         with self._lock:
-            found = [cp for cp in self._conns.values() if cp.conn_uid == str(getattr(conn, 'uid', '') or '')]
-        for cp in found:
-            cp.closing = True
-            cp.endpoint.close('detached')
-        if found:
-            return True
+            waiting = [cp for cp in self._conns.values() if not cp.started and not cp.closing]
+        for cp in waiting:
+            if not cp.link_up():
+                continue
+            with self._lock:
+                if cp.started or cp.closing:
+                    continue
+                cp.started = True
+            try:
+                self._get_loop().add_channel(cp.channel)
+            except Exception as ex:
+                logger.error(f"Pipe-Manager: backend of pipe {cp.key} not started: {ex!r}")
+                self._last_error[cp.key] = f'not started: {ex!r}'[:200]
+                cp.closing = True
+                cp.endpoint.close('backend not started')
+
+    @staticmethod
+    def detach_from_conn(conn) -> bool:
+        """ pipe away, the link stays and gets its CLI back (as the old pipe). conn.del_pipe_fm_conn runs in the
+            port thread: endpoint -> ConnPipeEndpoint.detach -> on_end('detached: ...') -> task() cleans up """
         if getattr(conn, 'pipe', None) is None:
             return False
         try:
@@ -254,6 +282,9 @@ class PipeManager:
 
     def _on_conn_end(self, token, reason: str):
         """ on_end of a ConnPipeEndpoint: any thread (port thread), never blocks; task() cleans up """
+        cp = self._conns.get(token)     # no lock: a single dict lookup, the port thread must not wait here
+        if cp is not None:
+            cp.closing = True           # ended (e.g. detached): no close()/DISC from task/close_port/close_all
         self._ended.append((token, str(reason)))
 
     def _get_loop(self):
@@ -290,7 +321,8 @@ class PipeManager:
         if new:
             try:
                 loop = self._get_loop()
-                channel = loop.add(make_backend(cfg, port_id=port_id, reconnect=True), name=key)
+                channel = loop.add(make_backend(cfg, port_id=port_id, reconnect=True), limit=queue_limit(cfg),
+                                   name=key, line_mode=line_mode(cfg))
             except Exception as ex:
                 logger.error(f"Pipe-Manager: UI pipe {key} not built: {ex!r}")
                 self._last_error[key] = f'not built: {ex!r}'[:200]
@@ -392,6 +424,8 @@ class PipeManager:
                     ui.loop.remove(ui.channel, wait_s=STOP_WAIT_S)
             conns = [cp for cp in self._conns.values() if cp.port_id == port_id]
         for cp in conns:
+            if cp.closing:              # already ended or closing (a detached pipe keeps its link)
+                continue
             cp.closing = True
             cp.endpoint.close('port closed')
         port = self._popt_handler.get_port_by_index(port_id)
@@ -420,6 +454,9 @@ class PipeManager:
                 except Exception as ex:     # one broken port must not keep the others open at PoPT exit
                     logger.error(f"Pipe-Manager: removing UI pipe {ui.key} failed: {ex!r}")
         for cp in conns:
+            if cp.closing:
+                continue
+            cp.closing = True
             try:
                 cp.endpoint.close('PoPT end')
             except Exception as ex:
@@ -512,6 +549,7 @@ class PipeManager:
                 self._last_error[cp.key] = reason[:200]
             if loop is not None:
                 loop.remove(cp.channel, wait_s=0)       # the loop closes the backend; nothing waits here
+        self._start_conn_pipes()
         with self._lock:
             conns = list(self._conns.values())
         for cp in conns:

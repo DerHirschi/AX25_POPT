@@ -40,6 +40,9 @@ class SecCliEnv(unittest.TestCase):
         self.eng.protect.replace([IP_P])
         self.eng._running = True
         install(SecurityAPI(self.eng, SecurityAdmin(self.eng)))
+        typ = patch('core.security.port_allow.port_type', return_value='KISSTCP')     # configured radio ports
+        typ.start()
+        self.addCleanup(typ.stop)
 
     def set_block(self, cfg):
         self.cfg = cfg
@@ -252,6 +255,18 @@ class TestSecAllow(SecCliEnv):
         self.assertEqual(self.eng.call_allowed(1, 'MD9XYZ'), '')
         actions = [a.get('action') for a in self.eng._audit]
         self.assertIn('sec_port_allow', actions)
+
+    def test_allow_telnet_port_refused(self):
+        """ TestBBS point 8: SEC ALLOW on a Telnet port gives an error and stays off """
+        node = make_node_cli(sysop=True)
+        with patch('core.security.port_allow.port_type', side_effect=lambda pid: 'TELNET' if pid == 2 else ''):
+            out = self.run_sec(node, 'ALLOW 2 ON')
+        self.assertIn('Error', out)
+        self.assertIn('TELNET', out)
+        self.assertEqual(self.eng.call_allowed(2, 'MD9XYZ'), '')
+        with patch('core.security.port_allow.port_type', return_value=''):
+            out = self.run_sec(node, 'ALLOW 7 ON')
+        self.assertIn('no such port', out)
 
     def test_allow_usage_and_rights(self):
         node = make_node_cli(sysop=True)

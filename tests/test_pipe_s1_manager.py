@@ -42,8 +42,10 @@ class _Loop:
         self.channels = []
         self.stopped = False
 
-    def add(self, backend, limit=None, name=''):
-        ch = Channel(backend, name=name)
+    def add(self, backend, limit=64 * 1024, name='', line_mode='raw'):
+        return self.add_channel(Channel(backend, limit, name=name, line_mode=line_mode))
+
+    def add_channel(self, ch):
         self.channels.append(ch)
         return ch
 
@@ -314,6 +316,17 @@ class _Conn:
     def request_conn_disco(self, reason=''):
         self.disco.append(reason)
 
+    @property
+    def pipe(self):
+        return self.app_bind
+
+    @pipe.setter
+    def pipe(self, value):
+        pass
+
+    def del_pipe_fm_conn(self):
+        self.app_bind.detach(self, 'pipe removed')
+
 
 class TestConnection(_Base):
     def proto(self, **kw):
@@ -334,10 +347,21 @@ class TestConnection(_Base):
         self.mgr.attach_to_conn(conn, self.proto())
         backend = self.backends()[0]
         self.assertTrue(self.mgr.detach_from_conn(conn))
-        self.assertEqual(conn.disco, ['pipe: detached'])
+        self.assertEqual((conn.disco, conn.app_bind), ([], None))   # link stays, binding free
         self.mgr.task()                                         # on_end came: channel away
         self.assertEqual((self.backends(), backend.closed), ([], 1))
         self.assertEqual(self.mgr.status('-1-MD1ABC-5')['state'], 'off')
+
+    def test_detached_pipe_is_not_closed_before_task(self):
+        # TESTWACHE>CORE-1: detach, then backend error / port close / exit before task() saw the on_end
+        conn = _Conn(self.ports[1])
+        self.mgr.attach_to_conn(conn, self.proto())
+        self.assertTrue(self.mgr.detach_from_conn(conn))
+        self.backends()[0]._set_state('error', 'server gone')
+        self.mgr.task()
+        self.mgr.close_port(1)
+        self.mgr.close_all()
+        self.assertEqual(conn.disco, [])                        # the link stays
 
     def test_backend_error_ends_link(self):
         conn = _Conn(self.ports[1])

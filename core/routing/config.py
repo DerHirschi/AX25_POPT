@@ -85,7 +85,8 @@ AUTO_MODES = (0, 1, 2, 3, 4)
 # (default, low, high)
 AUTO_LIMITS = dict(max_km=(0, 0, 20000), max_links=(10, 1, 100), idle_min=(30, 1, 1440))
 # U-6/U-6a: C-Text held back after a connect to the node call on auto routing ports, seconds per port
-# (routing['auto']['ctext_hold'] = {port_id: s}, 0 = off). Without an entry the port decides:
+# (routing['auto']['ctext_hold'] = {port_id: s}, 0 = off; a single value counts for every auto routing
+# port of the block). Without an entry the port decides:
 # IP ports 3 s, radio up to 1200 Bd 15 s, faster radio 6 s (unknown baud rate: like slow radio).
 CTEXT_HOLD_IP, CTEXT_HOLD_SLOW, CTEXT_HOLD_FAST, CTEXT_HOLD_MAX = 3, 15, 6, 60
 IP_PORT_TYPES = ('AXIP', 'TNC-EMU-TCP-SRV', 'TNC-EMU-TCP-CL')
@@ -141,7 +142,11 @@ def normalize_auto_cfg(auto) -> dict:
         port_id, mode = _int(port_id, -1), _int(mode, 0)
         if port_id >= 0 and mode in AUTO_MODES and mode:
             result['ports'][port_id] = mode
-    holds = auto.get('ctext_hold', {}) if isinstance(auto.get('ctext_hold'), dict) else {}
+    holds = auto.get('ctext_hold', {})
+    if not isinstance(holds, dict):
+        # a single value (U-6, scripts, tests): the same time for every auto routing port; 0 = off
+        single = _int(holds, -1)
+        holds = {port_id: single for port_id in result['ports']} if single >= 0 else {}
     for port_id, secs in holds.items():
         port_id, secs = _int(port_id, -1), _int(secs, -1)
         if port_id >= 0 and secs >= 0:

@@ -1,6 +1,15 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
+  (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
+  'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
+  bisher). Alle Zahlenwerte einer Pipe werden auf die Grenzen des Einstellungsschemas begrenzt.
+- Pipe-Tool, Sicherheit: Eine verbundene Pipe öffnet ihre Gegenstelle (TCP-Verbindung, Gerät) erst, wenn die
+  Verbindung angenommen ist, also nach der Allowlist des Ports. Ein XID oder ein anderes Erstpaket eines fremden
+  Rufzeichens öffnet nichts mehr. Die Empfangsdatei einer Datei-Pipe wächst höchstens auf 10 MiB; ist sie voll, steht
+  die Pipe auf Fehler, bis das andere Programm die Datei geleert hat. Ein TCP-Client auf 127.0.0.1 gibt eine laute
+  Warnung: Der Dienst dort sieht jeden Anrufer als lokalen Nutzer.
 - Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
   wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
   Log. Mit Datenbank ändert sich nichts.
@@ -53,6 +62,8 @@ Neu:
   neue Verbindungen höchstens diese Werte, auch im EAX.25-Fenster. Kleinere eigene Werte (Station, Benutzer) bleiben.
   Laufende Verbindungen behalten ihre Werte; Pipes und der TNC2-Emulator sind ausgenommen.
   ACHTUNG, Funkverhalten geändert (nur bei eingeschaltetem DX-Modus).
+- Security: SEC ALLOW <port> ON wird auf einem TELNET-Port jetzt auch im Kern abgelehnt (vorher nur in der GUI); Fund DEV-TestBBS.
+- Security: SEC ALLOW <port> ON wird auf einem TELNET-Port jetzt auch im Kern abgelehnt (vorher nur in der GUI), ebenso auf einer Port-Nummer ohne eingerichteten Port ('no such port', wie BPQ); Funde DEV-TestBBS.
 - Sicherheit, eigene Calls von fremden Stationen: Neben dem Messen gibt es jetzt Hinweise im Security Center
   (Regeln › System, ab Werk aus; wer das Messen an hatte, bekommt sie mit an). Je Call und Weg kommt ein
   Hinweis mit Port, Weg und Anzahl: „Verdacht“ beim genauen eigenen Call, „prüfen“ bei einer fremden SSID.
@@ -76,6 +87,23 @@ Neu:
   APRS-Nachrichten dieses Rufzeichens mehr (Hinweis im C-Text, AMSGS, ACHAT); ACLEAR löscht sie nicht.
   An der Box durchläuft er die Neuanmeldung nicht mehr, sie hätte Name, QTH, Locator und Heimat-BBS
   (Postweg) des behaupteten Rufzeichens gesetzt; sie bleibt für den echten Nutzer offen.
+- Drucker (Stufe 1, für alte Nadel- und Zeilendrucker): neue Seite „Drucker“ in den Einstellungen mit den
+  Reitern Ziel, Format und Mitdrucken. Ab Werk reiner Text mit CR LF und Seitenvorschub, das läuft auf praktisch
+  jedem Drucker.
+  - Ziele: Gerät (Parallel oder USB-Adapter: /dev/lp0, /dev/usb/lp0, unter Windows LPT1 oder \\Rechner\Drucker),
+    serielle Schnittstelle (Baudrate, Datenbits, Parität, Stoppbits, Handshake RTS/CTS, DSR/DTR oder XON/XOFF),
+    Druckdienst lpr/lp (roh) oder Datei.
+  - Format: Spalten und Zeilen je Seite frei (Vorgaben 80/136 und 66/70/72), Ränder links, oben und unten,
+    Zeilenende CR LF, LF oder CR, Seitenvorschub je Seite, am Ende oder nie, wahlweise Kopfzeile mit Titel,
+    Datum und Seite.
+  - Zeichensatz: CP437, CP850, ASCII mit Umlaut-Ersatz (ä → ae) oder deutsch nach ISO 646 (mit ESC/P per ESC R 2).
+  - Steuerung: keine, Epson ESC/P, IBM Proprinter oder eigene Folgen vor und nach dem Druck (z. B. <ESC>@ oder
+    1B 40).
+  - Knopf „Testseite“ (Spaltenlineal, Zeichensatz, Umlaute, Einstellungen) prüft das Ziel, auch vor dem Einschalten.
+  - Empfangene Steuerzeichen (ESC, Klingel, Seitenvorschub …) erreichen den Drucker nie.
+  - Meldungen: Papier leer, offline, keine Berechtigung (Gruppe lp bzw. dialout), Gerät fehlt, Zeit abgelaufen.
+  - Die Einstellungen sind lokal: Ein Export enthält keine Pfade und keine eigenen Steuerfolgen, ein Import
+    schaltet Drucker und Mitdrucken nie ein. Mitdrucken kommt mit einer späteren Version.
 - DAMA-Diagnose (neu, Menü Netz › DAMA-Diagnose): zeigt je Port, was der DAMA-Slave und der DAMA-Master gerade tun.
   Nur zum Ansehen, aktualisiert alle 2 s.
   - Slave: aktiver Master, seit wann, wann er als verloren gilt, empfangene Polls, zurückgehaltene Rahmen. Dazu alle
@@ -233,6 +261,18 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Fehler behoben: Bei 'SP CALL@BBS' (Box und Webmail) hat eine für CALL gelernte Heimat-BBS das
+  ausdrücklich angegebene @BBS überstimmt; die Mail ging an die falsche Box. Jetzt gilt das angegebene @BBS
+  immer, die gelernte Heimat-BBS nur ohne @ (wie bei FBB und OpenBCM). 'Lokale Nachricht' erscheint nur
+  noch, wenn die Mail wirklich hier bleibt, sonst 'Routing: …'.
+- BBS: Netzdaten (58c): Beim ersten Start liest PoPT die Laufwege (R:-Zeilen) der schon gespeicherten Mails
+  einmal im Hintergrund ein, seitenweise und nach einem Neustart fortgesetzt. Gibt es Partnervorschläge,
+  bekommt der Sysop einmal im Monat eine lokale PN damit (nie weitergeleitet). Es wird nichts geändert
+  und keine Verbindung aufgebaut.
+- BBS: Bricht eine Partner-Box den Forward mitten in der Sitzung ab (z. B. eine OpenBCM, die an einer zu
+  langen Antwort scheitert), räumt PoPT die Sitzung jetzt auch dann auf, wenn die Abschlusszeile nicht
+  mehr gesendet werden kann. Nicht bestätigte Mails bleiben in der Forward-Warteschlange und gehen beim
+  nächsten Lauf raus.
 - BBS: Sicherheit: Ein Telnet-Gast ohne Login kann an der Box keine Nachricht mehr anlegen (S, SP, SB, SR);
   er bekommt 'Login first', wie bei FBB. Einzige Ausnahme, ab Werk aus (Schalter guest_sp_sysop): eine
   persönliche Nachricht an den Sysop dieser Box, nur lokal, mit '[unverified]' vor dem Betreff.
@@ -1287,6 +1327,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Assistenten: Das PoPT-Logo im Assistentenfenster gehört jetzt zum Fenster selbst. Vorher konnte es nach einem
+  Fehler in einem anderen Fenster mit „image pyimage… doesn't exist“ ausfallen; dann zeichnet der Assistent sein
+  eigenes Symbol. get_image() nimmt dafür optional das Fenster (master) an.
 - Knoten: Endet eine Weiterverbindung über AX.25, meldet PoPT jetzt „*** Reconnected to ALIAS:KNOTENCALL“ wie
   TheNetNode und wie schon der NET/ROM-Weg. Vorher stand dort nur das Rufzeichen. Das gilt, wenn der Nutzer mit dem
   Knotenrufzeichen verbunden ist und ein Alias eingestellt ist; sonst bleibt es beim Rufzeichen der Station.
@@ -1854,6 +1897,10 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- APRS-Tracks für die Web-Karte: PoPT merkt sich je Station und Objekt die letzten Positionen, nur im
+  Speicher. Ab Werk sind es 20 Punkte über 2 Stunden für höchstens 5.000 Stationen. Ein neuer Punkt
+  entsteht nur, wenn sich die Position ändert. Einstellbar im APRS-Einstellungsreiter „Monitor“; 0 Punkte
+  schaltet die Tracks aus. Die Web-Karte holt die Tracks über eine reine Leseabfrage. Gesendet wird nichts.
 - APRS-Stationsliste: Neu ist eine Höchstzahl, ab Werk 20.000 Stationen. Wird sie überschritten, fallen die
   am längsten nicht gehörten Stationen weg; eigene Rufzeichen bleiben. Bisher wuchs die Liste mit dem
   weltweiten APRS-IS-Filter bis zu 30 Tage lang ohne Grenze. Einstellbar sind Höchstzahl (1.000–200.000)

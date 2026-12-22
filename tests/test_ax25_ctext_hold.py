@@ -50,6 +50,38 @@ class TestHoldPoint(unittest.TestCase):
         self._run('test_disc_within_the_hold_time_no_text')
 
 
+class TestFirstFrame(unittest.TestCase):
+    """ PLAN-PROTOKOLL>AX25-13 SOLL 1: which first I-frame ends the hold """
+
+    def _conn(self):
+        conn = SimpleNamespace(_ctext_hold_until=1e12, calls=[])
+        conn.exec_cli = lambda inp=b'': conn.calls.append(inp) or True
+        return conn
+
+    def test_segment_keeps_holding(self):
+        conn = self._conn()
+        AX25Conn._ctext_first_i(conn, 0x08)                 # segment of an L3 frame: no user input
+        self.assertEqual((conn._ctext_hold_until, conn.calls), (1e12, []))
+        AX25Conn._ctext_first_i(conn, 0xCF)                 # the frame is a node's: no text
+        self.assertEqual((conn._ctext_hold_until, conn.calls), (None, []))
+
+    def test_segment_does_not_reach_the_cli(self):
+        """ PLAN-PROTOKOLL>AX25-14 SOLL 1b: the 0x08 segment itself is no input while the text is held """
+        conn = AX25Conn.__new__(AX25Conn)
+        conn.__dict__.update(rx_byte_count=0, rx_pack_count=0, app_bind=None, _ctext_hold_until=1e12,
+                             _rx_pid=0x08, calls=[])
+        conn.exec_cli = lambda inp=b'': conn.calls.append(inp) or True
+        AX25Conn._process_recv_data(conn, bytearray(b'\x01\x02segment'))
+        self.assertEqual((conn._ctext_hold_until, conn.calls, conn.rx_pack_count), (1e12, [], 1))
+
+    def test_person_and_node(self):
+        for pid, calls in ((0xF0, [b'']), (0xCF, []), (0xCE, [])):
+            with self.subTest(pid=hex(pid)):
+                conn = self._conn()
+                AX25Conn._ctext_first_i(conn, pid)
+                self.assertEqual((conn._ctext_hold_until, conn.calls), (None, calls))
+
+
 class TestHoldSeconds(unittest.TestCase):
     """ start_cli without a usable engine: at once, as before """
 
