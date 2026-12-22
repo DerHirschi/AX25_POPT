@@ -1,6 +1,7 @@
 """
-Decision Koordination 22.12. (R42 bug hunt b): the send brake survives a restart of PoPT, for every
-trigger (not only 'time').
+Decisions Koordination 22.12. (R42 bug hunt b/c):
+  b) the send brake survives a restart of PoPT, for every trigger (not only 'time');
+  c) a rule that only got a new name (or description) is no change: no 'off', no second 'on'.
 Fakes only, no PoPT start.
 """
 import json
@@ -11,7 +12,7 @@ import unittest
 from datetime import datetime
 
 from automation.manager import BRAKE_STATE_FILE, AutomationManager
-from automation.rules import SendBrake
+from automation.rules import RuleEngine, SendBrake
 from automation.sensors import SensorStore
 
 
@@ -26,6 +27,13 @@ class Clock:
 def radio_rule(rid='b', trigger=None, **kw):
     out = {'id': rid, 'trigger': trigger or {'type': 'cli', 'command': 'GO'},
            'actions': [{'type': 'beacon', 'beacon_id': '0:MD1ABC>BEACON'}]}
+    out.update(kw)
+    return out
+
+
+def var_rule(rid='v', **kw):
+    out = {'id': rid, 'name': 'Alt', 'trigger': {'type': 'cli', 'command': 'GO'},
+           'actions': [{'type': 'var', 'name': 'tv', 'on': 'ja', 'off': 'nein'}]}
     out.update(kw)
     return out
 
@@ -153,6 +161,32 @@ class ManagerRestartTest(unittest.TestCase):
         man.engine.fire('cli', 'GO')
         man.tick()
         self.assertEqual(self.sent, ['b'])
+
+
+class NameOnlyTest(unittest.TestCase):
+    """ c) a new name is no change of the rule """
+
+    def setUp(self):
+        self.calls = []
+        self.eng = RuleEngine([var_rule(trigger={'type': 'alarm', 'alarm': 'sysop'})],
+                              executors={'var': lambda a, e, r: self.calls.append((r['id'], e, r.get('name')))})
+        self.eng.facts.alarms = lambda name: name == 'sysop'
+        self.eng.tick()
+        self.assertEqual(self.calls, [('v', 'on', 'Alt')])
+
+    def test_new_name_no_off_on(self):
+        self.eng.set_rules([var_rule(trigger={'type': 'alarm', 'alarm': 'sysop'}, name='Neu',
+                                     description='nur Text')])
+        self.eng.tick()
+        self.assertEqual(self.calls, [('v', 'on', 'Alt')])
+        self.assertTrue(self.eng.is_active('v'))
+        self.assertEqual(self.eng.rules()[0]['name'], 'Neu')    # the new name is taken
+
+    def test_counter_check_real_change_does_off_on(self):
+        self.eng.set_rules([var_rule(trigger={'type': 'alarm', 'alarm': 'sysop'},
+                                     actions=[{'type': 'var', 'name': 'tv', 'on': 'JA', 'off': 'nein'}])])
+        self.eng.tick()
+        self.assertEqual([c[:2] for c in self.calls], [('v', 'on'), ('v', 'off'), ('v', 'on')])
 
 
 if __name__ == '__main__':

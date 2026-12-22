@@ -286,6 +286,17 @@ def _num(value, default, low, high):
     return min(max(value, low), high)
 
 
+_NAME_ONLY = ('name', 'description')       # texts for people: changing them changes nothing a rule does
+
+
+def _same_work(new, old) -> bool:
+    """ True when two versions of a rule do the same (they differ in name/description at most) """
+    if new is None or old is None:
+        return False
+    return {k: v for k, v in new.items() if k not in _NAME_ONLY} == \
+        {k: v for k, v in old.items() if k not in _NAME_ONLY}
+
+
 def brake_limits(rule: dict) -> tuple:
     """ (interval s, sends per hour) of a rule, clamped to the hard limits """
     brake = rule.get('brake') or {}
@@ -458,10 +469,12 @@ class RuleEngine:
         old = {r['id']: r for r in self._rules}
         for rid, rule in old.items():
             st = self._state.get(rid)
-            if st is not None and st.active and keep.get(rid) != rule:
+            if st is not None and st.active and not _same_work(keep.get(rid), rule):
                 self._run(rule, 'off')
-        # unchanged rules keep their state (edge level, hysteresis, active), changed ones start new
-        self._state = {rid: st for rid, st in self._state.items() if rid in keep and keep[rid] == old.get(rid)}
+        # unchanged rules keep their state (edge level, hysteresis, active), changed ones start new; a new name
+        # alone is no change (decision Koordination 22.12. c: no 'off' and no second 'on')
+        self._state = {rid: st for rid, st in self._state.items()
+                       if rid in keep and _same_work(keep[rid], old.get(rid))}
         self._rules = list(keep.values())
 
     def rules(self) -> list:
