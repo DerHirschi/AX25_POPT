@@ -11,22 +11,18 @@ is already a PoPT station of another CLI type is an error (no second L2 on the s
 """
 from ax25.ax25_ports.tnc_emu.config import (
     normalize_tnc2emu_cfg, TRANSPORTS, START_MODES, RADIO_PARAMS, KISS_MODES, CHANNELS_MIN, CHANNELS_MAX,
-    CALL_MAX, SER_BAUDS, PORT_TYPE, NOT_RADIO_TYPES, tf_default_value,
+    CALL_MAX, SER_BAUDS, NOT_RADIO_TYPES, tf_default_value,
 )
 from ax25.ax25_ports.tnc_emu.commands import TF_DEFAULTS
 from ax25.ax25_ports.tnc_emu.transport import LOCAL_BINDS, parse_ser_format, norm_bind, pty_available
-import os
-
-from cfg.constant import CLI_TYP_TNC
-
+from ax25.ax25_ports.tnc_emu.setup import (  # noqa: F401  (moved to the core for console and wizard, R43 E5/E6)
+    INTERN_RADIO, INTERN_TYPE, INTERN_CALL, INTERN_BAUD, clash_errors, pty_link_problem, plan_mycalls,
+    tnc_station_cfg, apply_mycalls, plan_intern_pair, intern_pair_cfgs, create_intern_pair, port_label,
+)
 TCP_PORT_RANGE = (1, 65535)
 RESYNC_RANGE = (0, 3600)
 
-INTERN_RADIO = -2                   # form/parm value 'internal (no radio)' until the pair exists (T11)
 INTERN_PREFIX = 'INTERN: '
-INTERN_TYPE = 'INTERN'
-INTERN_CALL = 'TNC2'                # default client call behind the internal pair
-INTERN_BAUD = 19200                 # L2 timers of the pair (memory link): 1200 delayed the first data ~10 s
 
 FORM_TEXT = ('transport', 'tcp_bind', 'tcp_port', 'pty_link', 'ser_dev', 'ser_baud', 'ser_format',
              'radio_port', 'channels', 'mycalls', 'start_mode', 'radio_params', 'kiss_mode', 'resync_timeout',
@@ -94,80 +90,6 @@ def parse_tf_text(text, channels=CHANNELS_MAX):
             values[key] = checked
         pos += 2
     return values, bad
-
-
-# ------------------------------------------------------------------ clashes with other ports (E2)
-WILD_BINDS = ('', '0.0.0.0', '::')
-TCP_SERVER_TYPES = ('TELNET', 'TNC-EMU-TCP-SRV')     # other PoPT ports that listen on (bind, TCP port)
-SERIAL_TYPES = ('KISSSER',)                          # other PoPT ports that open parm_PortParm[0]
-
-
-def _port_parm(cfg: dict) -> tuple:
-    return tuple(cfg.get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
-
-
-def _binds_overlap(a, b) -> bool:
-    a, b = str(a or '').strip(), str(b or '').strip()
-    return a == b or a in WILD_BINDS or b in WILD_BINDS
-
-
-def _same_path(a, b) -> bool:
-    a, b = str(a or '').strip(), str(b or '').strip()
-    if not a or not b:
-        return False
-    return os.path.normpath(a) == os.path.normpath(b) or os.path.realpath(a) == os.path.realpath(b)
-
-
-def clash_errors(cfg: dict, port_cfgs: dict, own_id: int = -1) -> list:
-    """ Another port already uses what this emulator wants (E2): TCP port (Telnet, KISS TCP server, other
-    emulator), PTY link (other emulator) or serial device (KISS serial port, other emulator).
-    [(field, text key, (port label,))] """
-    errors = []
-    transport = cfg.get('transport')
-    for port_id in sorted(port_cfgs or {}):
-        other = port_cfgs[port_id] or {}
-        if port_id == own_id or not other:
-            continue
-        typ = other.get('parm_PortTyp', '')
-        parm = _port_parm(other)
-        emu = normalize_tnc2emu_cfg(other.get('parm_tnc2emu')) if typ == PORT_TYPE else None
-        label = radio_port_choice(port_id, other)
-        if transport == 'tcp':
-            listen = None
-            if typ in TCP_SERVER_TYPES:
-                listen = (parm[0], _int(parm[1]))
-            elif emu and emu['transport'] == 'tcp':
-                listen = (emu['tcp_bind'], emu['tcp_port'])
-            if listen and listen[1] == cfg.get('tcp_port') and _binds_overlap(listen[0], cfg.get('tcp_bind')):
-                errors.append(('tcp_port', 't2e_err_clash', (label,)))
-        elif transport == 'pty' and emu and emu['transport'] == 'pty':
-            if _same_path(emu['pty_link'], cfg.get('pty_link')):
-                errors.append(('pty_link', 't2e_err_clash', (label,)))
-        elif transport == 'serial':
-            device = parm[0] if typ in SERIAL_TYPES else (emu['ser_dev'] if emu and emu['transport'] == 'serial'
-                                                         else '')
-            if _same_path(device, cfg.get('ser_dev')):
-                errors.append(('ser_dev', 't2e_err_clash', (label,)))
-    return errors
-
-
-def pty_link_problem(link: str):
-    """ E3: what would keep the PTY transport from making the link (transport.PtyTransport._make_link)?
-    Text key or None. An existing link is replaced at start; missing folders are created. """
-    link = str(link or '').strip()
-    if not link:
-        return None
-    if os.path.lexists(link) and not os.path.islink(link):
-        return 't2e_err_pty_exists'
-    folder = os.path.dirname(os.path.abspath(link))
-    while folder and not os.path.exists(folder):
-        parent = os.path.dirname(folder)
-        if parent == folder:
-            break
-        folder = parent
-    if not os.path.isdir(folder) or not os.access(folder, os.W_OK | os.X_OK):
-        return 't2e_err_pty_folder'
-    return None
 
 
 def _saved_port_cfgs() -> dict:
@@ -359,96 +281,6 @@ def radio_error_key(radio_choices) -> str:
 
 
 # ------------------------------------------------------------------ callsigns -> PoPT stations
-def plan_mycalls(mycalls, stat_cfgs: dict, radio_station_calls=()):
-    """ -> (stations to create [call], StationCalls of the radio port, errors [(field, key, args)]).
-    A call that is a station of another CLI type is refused (no second L2 on the same call). """
-    errors = []
-    create = []
-    radio_calls = list(radio_station_calls or [])
-    for call in mycalls:
-        stat = (stat_cfgs or {}).get(call)
-        if stat is None:
-            create.append(call)
-        elif stat.get('stat_parm_cli', '') != CLI_TYP_TNC:
-            errors.append(('mycalls', 't2e_err_call_used', (call, stat.get('stat_parm_cli', ''))))
-            continue
-        if call not in radio_calls:
-            radio_calls.append(call)
-    return create, radio_calls, errors
-
-
-def tnc_station_cfg(call: str, base: dict) -> dict:
-    """ base: getNew_station_cfg() """
-    cfg = dict(base)
-    cfg.update(stat_parm_Call=call, stat_parm_Name='TNC2-EMU', stat_parm_cli=CLI_TYP_TNC)
-    return cfg
-
-
-def apply_mycalls(store, parm: dict, new_station_cfg, dry_run: bool = False) -> list:
-    """ Creates the missing TNC stations and puts the calls on the radio port (store: POPT_CFG).
-    dry_run: only the errors (before the port is saved). Calls removed from mycalls keep their stations
-    (they may carry user settings); the user deletes them in the station settings. """
-    radio = parm.get('radio_port', -1)
-    if radio == INTERN_RADIO:
-        # T11: the pair is created by create_intern_pair() before the real run; here only the check
-        if not dry_run:
-            return [('radio_port', 't2e_err_radio', ())]
-        if plan_intern_pair(store.get_port_CFGs()) is None:
-            return [('radio_port', 't2e_err_no_free_port', ())]
-        return plan_mycalls(parm.get('mycalls', []), store.get_stat_CFGs())[2]
-    radio_cfg = store.get_port_CFG_fm_id(radio) if radio is not None and radio >= 0 else {}
-    if not radio_cfg:
-        return [('radio_port', 't2e_err_radio', ())]
-    create, radio_calls, errors = plan_mycalls(parm.get('mycalls', []), store.get_stat_CFGs(),
-                                               radio_cfg.get('parm_StationCalls', []))
-    if errors or dry_run:
-        return errors
-    for call in create:
-        store.set_stat_CFG_fm_conf(tnc_station_cfg(call, new_station_cfg()))
-    if radio_calls != list(radio_cfg.get('parm_StationCalls', [])):
-        radio_cfg = dict(radio_cfg)
-        radio_cfg['parm_StationCalls'] = radio_calls
-        store.set_port_CFG_fm_id(radio, radio_cfg)
-    return []
-
-
-# ------------------------------------------------------------------ T11: internal port pair
-def plan_intern_pair(port_cfgs: dict, max_ports: int = None):
-    """ Two free port numbers (A = PoPT side, B = radio port of the emulator), or None """
-    if max_ports is None:
-        from cfg.constant import MAX_PORTS as max_ports
-    free = [port_id for port_id in range(max_ports) if port_id not in (port_cfgs or {})]
-    return (free[0], free[1]) if len(free) >= 2 else None
-
-
-def intern_pair_cfgs(ids, emu_id: int, new_port_cfg, stat_cfgs: dict, names=('', '')) -> dict:
-    """ {port_id: config} of a new INTERN pair. A carries the PoPT stations (not the TNC ones),
-    B gets the client calls later (apply_mycalls). new_port_cfg: getNew_port_cfg """
-    a_id, b_id = ids
-    popt_calls = [call for call, cfg in sorted((stat_cfgs or {}).items())
-                  if (cfg or {}).get('stat_parm_cli', '') != CLI_TYP_TNC]
-    out = {}
-    for port_id, peer, name, calls in ((a_id, b_id, names[0], popt_calls), (b_id, a_id, names[1], [])):
-        cfg = dict(new_port_cfg())
-        cfg.update(parm_PortNr=port_id, parm_PortTyp=INTERN_TYPE, parm_PortName=name or f'TNC {emu_id} intern',
-                   parm_PortParm=('', 0), parm_intern_peer=peer, parm_StationCalls=list(calls),
-                   parm_kiss_is_on=False, parm_baud=INTERN_BAUD)
-        out[port_id] = cfg
-    return out
-
-
-def create_intern_pair(store, parm: dict, emu_id: int, new_port_cfg, names=('', '')):
-    """ Saves a new INTERN pair and makes B the radio port of parm (parm_tnc2emu, changed in place).
-    -> (a_id, b_id) or None when there are no two free port numbers. """
-    ids = plan_intern_pair(store.get_port_CFGs())
-    if ids is None:
-        return None
-    for port_id, cfg in intern_pair_cfgs(ids, emu_id, new_port_cfg, store.get_stat_CFGs(), names).items():
-        store.set_port_CFG_fm_id(port_id, cfg)
-    parm['radio_port'] = ids[1]
-    return ids
-
-
 def match_choice(text, choices) -> str:
     """ Saved radio port '3' -> the choice '3: name' of the list (names can change). """
     port_id = parse_radio_choice(text)

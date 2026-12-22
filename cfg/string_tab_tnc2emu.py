@@ -1675,6 +1675,57 @@ for _key, _texts in _GAPS.items():
     _TR_TNC2EMU[_key] = _texts[2:]
 
 
+# R43 E5/E6: setup without the GUI (ax25/ax25_ports/tnc_emu/setup.py) - notes and errors for console and wizard
+_SETUP_CORE = {
+    't2e_note_tcp_port': (
+        'kein TCP-Port angegeben: PoPT nimmt {} (frei)', 'no TCP port given: PoPT takes {} (free)',
+        'geen TCP-poort opgegeven: PoPT neemt {} (vrij)', 'aucun port TCP indiqué : PoPT prend {} (libre)',
+        'TCP port nezadán: PoPT použije {} (volný)', 'nie podano portu TCP: PoPT bierze {} (wolny)',
+        'nenhuma porta TCP indicada: o PoPT usa {} (livre)', 'nessuna porta TCP indicata: PoPT usa {} (libera)',
+        'TCP-порт не указан: PoPT берёт {} (свободен)', 'TCP-порт не вказано: PoPT бере {} (вільний)',
+        'no se indicó puerto TCP: PoPT usa {} (libre)'),
+    't2e_note_pty_nolink': (
+        'kein Link-Pfad: Das Gerät (/dev/pts/N) zeigt PoPT nach dem Start; es kann sich bei jedem Start ändern',
+        'no link path: PoPT shows the device (/dev/pts/N) after the start; it may change with every start',
+        'geen linkpad: PoPT toont het apparaat (/dev/pts/N) na de start; het kan bij elke start veranderen',
+        'pas de chemin de lien : PoPT affiche le périphérique (/dev/pts/N) après le démarrage ; il peut changer',
+        'bez cesty odkazu: zařízení (/dev/pts/N) PoPT ukáže po startu; může se při každém startu změnit',
+        'brak ścieżki dowiązania: urządzenie (/dev/pts/N) PoPT pokaże po starcie; może się zmieniać',
+        'sem caminho de ligação: o PoPT mostra o dispositivo (/dev/pts/N) após o arranque; pode mudar',
+        'nessun percorso link: PoPT mostra il dispositivo (/dev/pts/N) dopo l’avvio; può cambiare',
+        'нет пути ссылки: PoPT покажет устройство (/dev/pts/N) после запуска; оно может меняться',
+        'немає шляху посилання: PoPT покаже пристрій (/dev/pts/N) після запуску; він може змінюватися',
+        'sin ruta de enlace: PoPT muestra el dispositivo (/dev/pts/N) tras el arranque; puede cambiar'),
+    't2e_note_intern': (
+        'intern: ohne Funk, PoPT legt ein INTERN-Portpaar an (Client und PoPT im selben Rechner)',
+        'intern: no radio, PoPT creates an INTERN port pair (client and PoPT on the same computer)',
+        'intern: zonder radio, PoPT maakt een INTERN-poortpaar (client en PoPT op dezelfde computer)',
+        'interne : sans radio, PoPT crée une paire de ports INTERN (client et PoPT sur le même ordinateur)',
+        'interní: bez rádia, PoPT založí pár portů INTERN (klient a PoPT na stejném počítači)',
+        'wewnętrzny: bez radia, PoPT tworzy parę portów INTERN (klient i PoPT na tym samym komputerze)',
+        'interno: sem rádio, o PoPT cria um par de portas INTERN (cliente e PoPT no mesmo computador)',
+        'interno: senza radio, PoPT crea una coppia di porte INTERN (client e PoPT sullo stesso computer)',
+        'внутренний: без радио, PoPT создаёт пару портов INTERN (клиент и PoPT на одном компьютере)',
+        'внутрішній: без радіо, PoPT створює пару портів INTERN (клієнт і PoPT на одному комп’ютері)',
+        'interno: sin radio, PoPT crea un par de puertos INTERN (cliente y PoPT en el mismo ordenador)'),
+    't2e_err_transport': (
+        'unbekannte Verbindung, erlaubt: {}', 'unknown connection, allowed: {}', 'onbekende verbinding, toegestaan: {}',
+        'connexion inconnue, autorisé : {}', 'neznámé spojení, povoleno: {}', 'nieznane połączenie, dozwolone: {}',
+        'ligação desconhecida, permitido: {}', 'connessione sconosciuta, ammesso: {}',
+        'неизвестное соединение, разрешено: {}', 'невідоме з’єднання, дозволено: {}',
+        'conexión desconocida, permitido: {}'),
+    't2e_err_start_mode': (
+        'unbekannter Startmodus, erlaubt: {}', 'unknown start mode, allowed: {}', 'onbekende startmodus, toegestaan: {}',
+        'mode de démarrage inconnu, autorisé : {}', 'neznámý režim startu, povoleno: {}',
+        'nieznany tryb startu, dozwolone: {}', 'modo de arranque desconhecido, permitido: {}',
+        'modalità di avvio sconosciuta, ammesso: {}', 'неизвестный режим запуска, разрешено: {}',
+        'невідомий режим запуску, дозволено: {}', 'modo de arranque desconocido, permitido: {}'),
+}
+for _key, _texts in _SETUP_CORE.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
+
 def _build() -> dict:
     table = {}
     for key, (de, en) in _DE_EN.items():
