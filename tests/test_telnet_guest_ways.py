@@ -104,8 +104,8 @@ class TestGuestFileReceive(unittest.TestCase):
         conn.to_call_str_add = CLAIMED
         self.assertEqual(peer_calls(conn)[0], CLAIMED)
 
-    @unittest.expectedFailure
-    def test_g2_guest_call_is_not_trusted_for_file_rx(self):     # DEV-FileTransfer
+    # G2 fixed by DEV-FileTransfer (feature/ft-telnet-guest): ft_rx_guard.is_guest, no trusted call for a guest
+    def test_g2_guest_call_is_not_trusted_for_file_rx(self):
         from ax25.ax25_ft.ft_rx_guard import peer_calls, decide_rx
         trusted, calls = peer_calls(self.guest_conn())
         cfg = {'rx_enabled': True, 'rx_policy': 'known', 'rx_allow_calls': [CLAIMED]}
