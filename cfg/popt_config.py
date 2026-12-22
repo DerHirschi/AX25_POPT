@@ -38,7 +38,8 @@ from cfg.web_cfg import AREAS as WEB_AREAS, RANGES as WEB_RANGES, getNew_web_cfg
 from cfg.notify_cfg import getNew_notify_cfg, normalize_notify_cfg
 from cfg.rx_echo_cfg import getNew_rx_echo_cfg, normalize_rx_echo_cfg, links_from_cfg, cfg_from_links
 from cfg.cfg_writer import BackgroundFileWriter
-from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, OBSOLETE_KEYS, migrate_main_cfg, merge_defaults
+from cfg.cfg_migrate import CFG_SCHEMA, SCHEMA_KEY, STEPS_KEY, OBSOLETE_KEYS, all_steps, migrate_main_cfg, \
+    merge_defaults
 from cfg.cfg_backup import make_backup
 from cfg.runtime_store import RUNTIME_FILES, RuntimeFile, move_keys
 
@@ -164,6 +165,7 @@ class Main_CFG:
         self._default_cfg_tab = {
             ##########################
             SCHEMA_KEY: CFG_SCHEMA,             # file layout version (cfg/cfg_migrate.py)
+            STEPS_KEY: all_steps,               # migration steps that ran on the file (U-5)
             'first_setup': False,
             ##########################
             # Logging

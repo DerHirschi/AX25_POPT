@@ -28,6 +28,43 @@ class AutoConn(unittest.TestCase):
         M.migrate_main_cfg(old, backup=False)
         self.assertIs(old['bbs_main']['auto_conn'], False)
 
+    def test_downgrade_upgrade_keeps_sysop_value(self):
+        # U-5 (gap audit R42 part 6): an older PoPT writes its own schema number (4) but keeps the unknown step
+        # list; the next upgrade must not switch auto_conn on again
+        cfg = {M.SCHEMA_KEY: 4, 'bbs_main': {'auto_conn': False}}
+        M.migrate_main_cfg(cfg, backup=False)
+        self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5])
+        cfg['bbs_main']['auto_conn'] = False                # the sysop switches it off
+        cfg[M.SCHEMA_KEY] = 4                               # downgrade: the old version saves schema 4
+        M.migrate_main_cfg(cfg, backup=False)               # upgrade again
+        self.assertIs(cfg['bbs_main']['auto_conn'], False)
+        self.assertEqual(cfg[M.SCHEMA_KEY], M.CFG_SCHEMA)
+
+    def test_step_list_of_a_newer_version_kept(self):
+        cfg = {M.SCHEMA_KEY: 4, M.STEPS_KEY: [1, 2, 3, 4, 5, 6, 'x', True], 'bbs_main': {'auto_conn': False}}
+        M.migrate_main_cfg(cfg, backup=False)
+        self.assertIs(cfg['bbs_main']['auto_conn'], False)
+        self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5, 6])
+
+    def test_file_without_list_counts_its_schema(self):
+        cfg = {M.SCHEMA_KEY: 5, 'bbs_main': {'auto_conn': False}}  # written by a version before the list
+        M.migrate_main_cfg(cfg, backup=False)
+        self.assertIs(cfg['bbs_main']['auto_conn'], False)
+        self.assertEqual(cfg[M.STEPS_KEY], [1, 2, 3, 4, 5])
+
+    def test_file_without_schema_ignores_a_list(self):
+        cfg = {M.STEPS_KEY: [1, 2, 3, 4, 5], 'bbs_main': {'auto_conn': False}}   # no schema: migrated from start
+        M.migrate_main_cfg(cfg, backup=False)
+        self.assertIs(cfg['bbs_main']['auto_conn'], True)
+
+    def test_failed_step_not_listed(self):
+        cfg = {M.SCHEMA_KEY: 1, 'dualPort_cfg': {0: 'broken'}}
+        from unittest import mock
+        with mock.patch.object(M, '_STEPS', ((2, lambda c: False),) + M._STEPS[2:]):
+            M.migrate_main_cfg(cfg, backup=False)
+        self.assertNotIn(2, cfg[M.STEPS_KEY])
+        self.assertEqual(cfg[M.SCHEMA_KEY], 1)
+
     def test_migration_without_bbs(self):
         cfg = {M.SCHEMA_KEY: 4}
         M.migrate_main_cfg(cfg, backup=False)

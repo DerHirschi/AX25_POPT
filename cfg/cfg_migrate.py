@@ -5,20 +5,25 @@ The file carries 'cfg_schema' (int; files of older PoPT versions have none = 0).
 On load (Main_CFG.__init__):
     migrate_main_cfg(config)    before the defaults are filled in:
         - schema differs from CFG_SCHEMA -> copy of the config files to data/backup/ first
-        - migration steps up to CFG_SCHEMA (each step is idempotent)
+        - migration steps up to CFG_SCHEMA, each at most once: the file lists the steps that ran
+          (STEPS_KEY). A downgrade lowers 'cfg_schema' (an older version writes its own number) but
+          keeps the unknown list, so a new upgrade does not run a step again and does not undo what
+          the sysop set after it (U-5: bbs_main.auto_conn=False stays). A file without the list
+          counts every step up to its schema as done.
         - a file of a newer PoPT (schema > CFG_SCHEMA) is kept as it is: unknown keys
-          stay in the file, the newer version runs its steps again after an upgrade
+          stay in the file
     merge_defaults(default, value)   per config key: missing keys get their default,
         nested records (dicts with str keys) are merged recursively, unknown keys stay
 
 Rules for a new step: raise CFG_SCHEMA, add a function to _STEPS, never rely on keys
-added by a later step, keep it idempotent (a downgrade + upgrade runs it twice).
+added by a later step, keep it idempotent (a very old version may drop the step list).
 """
 from cfg.cfg_backup import make_backup
 from cfg.logger_config import logger
 
 CFG_SCHEMA = 5
 SCHEMA_KEY = 'cfg_schema'
+STEPS_KEY = 'cfg_steps_done'    # numbers of the migration steps that ran on this file (U-5)
 # Top keys that older PoPT versions used and that are dropped on load.
 # Every other key that this version does not know is kept (downgrade safety, B8).
 OBSOLETE_KEYS = ('pms_main', 'pms_home_bbs', 'pipe_cfg')
@@ -166,6 +171,23 @@ _STEPS = (
 )
 
 
+def all_steps() -> list:
+    """ the step list of a new config (every step of this version) """
+    return [schema for schema, _step in _STEPS]
+
+
+def steps_done(config: dict, old: int) -> set:
+    """ Steps that ran on this file: its list (numbers of a newer version stay) and, for a file of a
+    version before the list, every step up to its schema. A file without schema (PoPT before the schema,
+    or a damaged one) is migrated from the start; a list in it does not count. """
+    stored = config.get(STEPS_KEY)
+    done = set()
+    if old > 0 and isinstance(stored, (list, tuple)):
+        done = {n for n in stored if isinstance(n, int) and not isinstance(n, bool) and n > 0}
+    done.update(schema for schema, _step in _STEPS if schema <= old)
+    return done
+
+
 def migrate_main_cfg(config: dict, backup=True) -> dict:
     """
     Migrates the loaded main config in place and sets its schema to CFG_SCHEMA.
@@ -180,12 +202,18 @@ def migrate_main_cfg(config: dict, backup=True) -> dict:
     if old > CFG_SCHEMA:
         logger.warning('Main CFG: config file of a newer PoPT version (schema {} > {}); '
                        'unknown settings are kept'.format(old, CFG_SCHEMA))
+    done = steps_done(config, old)
     reached = CFG_SCHEMA
     for schema, step in _STEPS:
-        if old < schema and step(config) is False:
+        if schema in done:
+            continue
+        if step(config) is False:
             # step failed: the file keeps the schema before it, the step runs again next start
             reached = min(reached, schema - 1)
+        else:
+            done.add(schema)
     config[SCHEMA_KEY] = reached
+    config[STEPS_KEY] = sorted(done)
     return dict(old=old, backup=backup_dir)
 
 

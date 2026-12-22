@@ -48,6 +48,7 @@ def old_version_file():
     data['port_cfgs'] = {}
     data['dualPort_cfg'] = dict(OLD_DUAL)
     data[SCHEMA_KEY] = 1
+    data.pop('cfg_steps_done', None)        # PoPT before the step list (U-5) had none
     write_main_file(data)
 
 
