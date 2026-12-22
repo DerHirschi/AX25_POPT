@@ -66,6 +66,17 @@ class CliCmdRule(CliModulBase):
             return None
         return RuleApi(get_manager=get_manager)
 
+    def _audit(self, command: str, rules: list):
+        """ SECURITY>CLI-28: RULE FIRE can send on the air - into the security audit like SCHED PAUSE;
+            ids and command only, never texts; never raises """
+        try:
+            from core.security import get_security
+            get_security().audit('automation', 'rule_fire', call=str(self._to_call_str or '').upper(),
+                                 command=command.upper(), rules=','.join(rules))
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('cli_rule_audit', type(ex).__name__),
+                          f'{self._logTag}RULE FIRE audit: {type(ex).__name__}')
+
     # ------------------------------------------------------------ command
     def cmd_rule(self):
         if not self._sysop_ok():
@@ -81,7 +92,8 @@ class CliCmdRule(CliModulBase):
         return self._msg('cli_rule_usage')
 
     def _cli_rules(self, api) -> list:
-        """ [(command, id, name, radio)] of the switched-on own rules with a 'cli' trigger """
+        """ [(command, id, name, radio)] of the switched-on own rules with a 'cli' trigger; an imported rule
+            never fires from outside and is left out (RuleApi summary: enabled is False for it) """
         out = []
         for summary in api.list_rules():
             if summary.get('builtin') or not summary.get('enabled') or summary.get('trigger') != 'cli':
@@ -114,6 +126,7 @@ class CliCmdRule(CliModulBase):
                           f'{self._logTag}RULE FIRE: {type(ex).__name__}')
             return self._msg('cli_rule_none')
         if res.get('ok'):
+            self._audit(command, list(res.get('rules') or []))
             logger.info(f'{self._logTag}RULE FIRE {command.upper()} by {self._to_call_str}: '
                         f'{", ".join(res.get("rules") or [])}')
             return self._msg('cli_rule_fired', command.upper(), len(res.get('rules') or []))

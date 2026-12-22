@@ -75,10 +75,24 @@ class TestRule(Base):
             self.assertLessEqual(len(line), 79)
 
     def test_fire_runs_in_next_tick(self):
-        out = self.run_cmd(self.cli(), 'FIRE go')
+        audit = []
+        sec = SimpleNamespace(audit=lambda service, action, call='', **kw: audit.append((service, action, call, kw)))
+        with mock.patch('core.security.get_security', return_value=sec):
+            out = self.run_cmd(self.cli(), 'FIRE go')
+            self.assertIn('Not fired', self.run_cmd(self.cli(), 'FIRE NOPE'))      # refused: no audit
         self.assertIn('GO fired: 1 rule(s)', out)
         self.man.engine.tick()
         self.assertEqual(self.seen, ['a'])
+        self.assertEqual(audit, [('automation', 'rule_fire', 'MD2SYS', {'command': 'GO', 'rules': 'a'})])
+
+    def test_audit_failure_does_not_stop_the_fire(self):
+        with mock.patch('core.security.get_security', side_effect=RuntimeError('gone')):
+            self.assertIn('GO fired', self.run_cmd(self.cli(), 'FIRE GO'))
+
+    def test_imported_rule_not_listed(self):
+        self.rules.append(rule('imp', 'IMPO', imported=True))
+        self.man.engine = RuleEngine(list(self.rules))
+        self.assertNotIn('IMPO', self.run_cmd(self.cli()))
 
     def test_fire_unknown_and_bad(self):
         self.assertIn('Not fired: no switched-on rule', self.run_cmd(self.cli(), 'FIRE NOPE'))
