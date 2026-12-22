@@ -22,6 +22,8 @@ inzwischen neue persönliche Mail eingegangen ist.
 @sysop
 ALIAS + <alias> <befehlszeile>   Alias für diesen CLI-Typ setzen
 ALIAS - <alias>                  Alias löschen
+ALIAS <alias> <befehlszeile> und ALIAS <alias> (ohne + und -) tun dasselbe
+wie bei TNN. Ein Nutzer bekommt bei ALIAS <wort> die Liste.
 '# <alias>: command X wins': der Name gehört schon zum Befehl X.
 '# Warning: M no longer abbreviates ...': der Alias ersetzt diese
 Abkürzung; die Befehle gehen weiter mit längerer Eingabe.

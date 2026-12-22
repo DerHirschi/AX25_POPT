@@ -106,6 +106,24 @@ class TestAliasCli(unittest.TestCase):
         run(c, 'ALIAS - XY')
         self.assertEqual(POPT_CFG.request_save.call_count, 2)
 
+    def test_tnn_syntax_without_plus_minus(self):
+        """ Audit T11, handbook 1.79mh05: ALIAS <name> <command> sets, ALIAS <name> removes (sysop) """
+        c, _ = self.cli('NODE', sysop=True)
+        self.assertIn('FUNKRUF = C MD2BOX', run(c, 'ALIAS funkruf C MD2BOX'))
+        self.assertEqual(self.cfg['NODE']['FUNKRUF'], 'C MD2BOX')
+        self.assertIn('removed', run(c, 'ALIAS funkruf'))
+        self.assertNotIn('FUNKRUF', self.cfg['NODE'])
+        self.assertIn('no alias', run(c, 'ALIAS funkruf'))            # TNN: complaint, nothing else
+        self.assertIn('command MH wins', run(c, 'ALIAS MH ECHO x'))
+        self.assertEqual(self.cfg['NODE']['M'], 'MH')
+
+    def test_tnn_syntax_user(self):
+        c, _ = self.cli('NODE')
+        self.assertIn('SYS', run(c, 'ALIAS XY MH').upper())             # setting stays sysop only
+        self.assertNotIn('XY', self.cfg['NODE'])
+        self.assertEqual(run(c, 'ALIAS BBS'), run(c, 'ALIAS'))            # one word: the list, nothing removed
+        self.assertIn('BBS', self.cfg['NODE'])
+
     def test_alias_runs_expansion_with_extra_words(self):
         c, _ = self.cli('NODE')
         out = run(c, 'HI there')

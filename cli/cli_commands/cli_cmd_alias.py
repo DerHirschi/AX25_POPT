@@ -3,6 +3,8 @@
   ALIAS                      list (short: the outer radio link may be weak)
   ALIAS + <alias> <cmd line> sysop: add / change an alias of this CLI type
   ALIAS - <alias>            sysop: remove it
+  ALIAS <alias> <cmd line>   sysop, TNN syntax (handbook 1.79mh05): like +
+  ALIAS <alias>              sysop, TNN syntax: like - (a user gets the list)
 """
 from cfg.constant import CLI_TYP_NO_CLI
 from cfg.logger_config import logger
@@ -41,6 +43,13 @@ class CliCmdAlias(CliModulBase):
             if not self._is_sysop():
                 return self.SYSOP_REQUIRED
             return self._change(words[0], words[1:])
+        # TNN syntax without +/- (Audit T11): 'ALIAS <name> <command>' sets, 'ALIAS <name>' removes
+        if len(words) > 1:
+            if not self._is_sysop():
+                return self.SYSOP_REQUIRED
+            return self._change('+', words)
+        if words and self._is_sysop():
+            return self._change('-', words)
         return self._list()
 
     # ---- list ------------------------------------------------------------
