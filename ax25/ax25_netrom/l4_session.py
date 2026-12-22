@@ -762,8 +762,8 @@ class NetRomL4Session:
         if hasattr(self.cli, 'cli_conn_cleanup'):
             try:
                 self.cli.cli_conn_cleanup()
-            except Exception:
-                pass
+            except Exception as ex:
+                logger.error(f'NetRomL4Session: CLI cleanup failed: {ex}', exc_info=True)
         prp_close = getattr(getattr(self, '_prp_remote', None), 'close', None)
         if callable(prp_close):
             try:
