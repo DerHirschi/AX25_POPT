@@ -269,6 +269,32 @@ class TestMHHook(unittest.TestCase):
         self.assertFalse(self.mh.station_alarm_heard('MD5BBB', 'aprs_is', port_id=3))
 
     @unittest.skipUnless(sa.CallPatterns, 'needs core/call_pattern.py')
+    def test_event_to_listeners(self):
+        got = []
+        bad = MagicMock(side_effect=RuntimeError('subscriber bug'))
+        self.mh.add_station_alarm_listener(bad)
+        self.mh.add_station_alarm_listener(got.append)
+        self.mh.add_station_alarm_listener(got.append)                  # once
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.mh.station_alarm_heard('MD5AAA-9', 'aprs_rf', port_id=2, ts=T0, km=321.5)
+        self.assertEqual(len(got), 1)
+        ev = got[0]
+        self.assertEqual(sorted(ev), sorted(sa.EVENT_FIELDS))
+        self.assertEqual((ev['event'], ev['call'], ev['base'], ev['reason'], ev['port'], ev['source'], ev['km'],
+                          ev['pattern']),
+                         ('station_alarm', 'MD5AAA-9', 'MD5AAA', 'dx', 2, 'aprs_rf', 321.5, 'MD5*'))
+        self.mh.remove_station_alarm_listener(got.append)
+        self.mh.remove_station_alarm_listener(bad)
+        self.mh.station_alarm_heard('MD5BBB', 'aprs_rf', port_id=2, ts=T0)
+        self.assertEqual(len(got), 1)
+
+    def test_event_reason_names(self):
+        ev = sa.station_alarm_event(call='md1aaa', reason='back', port=-1, km=-1, bearing=370, days=40)
+        self.assertEqual((ev['call'], ev['port'], ev['km'], ev['bearing'], ev['days']), ('MD1AAA', None, None,
+                                                                                      10.0, 40))
+        self.assertEqual(self.mhl.REASON_EVENT, {'lastseen': 'back', 'dist': 'dx'})
+
+    @unittest.skipUnless(sa.CallPatterns, 'needs core/call_pattern.py')
     def test_set_alarm_cfg_lists(self):
         self.assertTrue(self.mh.set_alarm_cfg({'alarm_black': ['md6* '], 'parm_rare_days': 3}))
         self.assertEqual(self.mh_cfg['alarm_black'], ['MD6*'])

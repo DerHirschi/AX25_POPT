@@ -23,7 +23,7 @@ from datetime import datetime
 from UserDB.UserDBmain import USER_DB
 from cfg.cfg_fnc import cleanup_obj_dict, set_obj_att, set_obj_att_fm_dict, write_file_atomic
 from cfg.constant import CFG_mh_data_file, CLI_TYP_DIGI, MAX_PORTS
-from core.station_alarm import StationAlarm, base_of
+from core.station_alarm import StationAlarm, station_alarm_event
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from fnc.socket_fnc import check_ip_add_format
@@ -91,6 +91,8 @@ ALARM_LISTS = ('alarm_white', 'alarm_black')
 # reasons as stored in the alarm history (CLI/GUI read 'new', 'lastseen', 'dist' since R9)
 REASON_STORED = {'back': 'lastseen', 'dx': 'dist'}
 ALARM_STATE_SUFFIX = '.alarm'       # day masks of the station alarm, next to the MH file
+# reasons in the station alarm event: the core names
+REASON_EVENT = {v: k for k, v in REASON_STORED.items()}
 LASTSEEN_V2 = 30                    # user decision Q9: 'back again' goes to 30 days once, with a note
 
 
@@ -551,6 +553,7 @@ class MHList:
         sa.note_running()
         more = sa.take_more()
         if more is not None:
+            self._emit_station_alarm(station_alarm_event(reason='more', more=more.more, ts=more.ts))
             LOG_BOOK.info(f'STATION-ALARM: +{int(more.more)} more alarms held back by the flood brake '
                           f'(limit {int(sa.cfg["flood_h"])}/h)')
         minutes = int(self.parm_alarm_auto_reset_min or 0)
@@ -637,10 +640,30 @@ class MHList:
         self._raise_station_alarm(dec)
         return True
 
+    # Station alarm event (fixed interface, doc/specs/station_alarm.txt section 5): notify (DEV-Core) and
+    # automation (DEV-Plan-Automation) subscribe here instead of polling the history.
+    def add_station_alarm_listener(self, listener):
+        """ listener(event: dict) is called for every alarm and once per flood brake summary. It runs in the
+        thread that raised the alarm (tasker, MH lock may be held): keep it short, hand work to a queue. """
+        listeners = list(getattr(self, '_alarm_listeners', None) or [])
+        if listener not in listeners:
+            listeners.append(listener)
+        self._alarm_listeners = listeners          # new list: a running emit keeps its own
+
+    def remove_station_alarm_listener(self, listener):
+        self._alarm_listeners = [fn for fn in (getattr(self, '_alarm_listeners', None) or []) if fn != listener]
+
+    def _emit_station_alarm(self, event: dict):
+        for listener in list(getattr(self, '_alarm_listeners', None) or []):
+            try:
+                listener(dict(event))
+            except Exception:                       # one bad subscriber must not stop the alarm
+                logger.exception('MH: station alarm listener failed')
+
     def _raise_station_alarm(self, dec):
         """ alarm without an MH entry (APRS-RF): history entry and the alarm state """
         ent = SimpleNamespace(port_id=dec.port_id if dec.port_id is not None else -1, own_call=dec.call,
-                              route=[], locator='', distance=int(dec.km or 0))
+                              route=[], locator='', distance=float(dec.km or 0))
         self._set_dx_alarm(ent=ent, reason=REASON_STORED.get(dec.reason, dec.reason), unseen_days=dec.days,
                            force=True, pattern=dec.pattern, typ=str(dec.source).upper())
 
@@ -660,6 +683,10 @@ class MHList:
             self._dx_alarm_hist.append(ent.own_call)
             del self._dx_alarm_hist[:-DX_HIST_MAX]
             self._add_dx_alarm_hist(ent=ent, reason=reason, unseen_days=unseen_days, pattern=pattern, typ=typ)
+            self._emit_station_alarm(station_alarm_event(
+                call=ent.own_call, reason=REASON_EVENT.get(reason, reason), port=port_id,
+                source='ax25' if typ == 'MHEARD' else str(typ).lower(), km=ent.distance, locator=ent.locator,
+                path=list(ent.route or []), days=unseen_days, pattern=pattern, ts=now))
             # flood brake: always when the alarm was off, else at most every DX_NOTIFY_MIN_SEC
             if not was_on or now - getattr(self, '_dx_notified', 0.0) >= DX_NOTIFY_MIN_SEC:
                 self._dx_notified = now

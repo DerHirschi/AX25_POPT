@@ -110,6 +110,41 @@ class Decision:
     extra: dict = field(default_factory=dict)
 
 
+EVENT_NAME = 'station_alarm'
+EVENT_FIELDS = ('event', 'ts', 'call', 'base', 'reason', 'port', 'source', 'km', 'bearing', 'locator', 'path',
+                'days', 'pattern', 'more')
+
+
+def station_alarm_event(call='', reason='', port=None, source='', km=None, bearing=None, locator='', path=(),
+                        days=0, pattern='', more=0, ts=None) -> dict:
+    """ the fixed event of one station alarm (doc/specs/station_alarm.txt section 5): always every key of
+    EVENT_FIELDS, plain types only (str, int, float, None, list of str) """
+    try:
+        km = float(km) if km is not None and float(km) > 0 else None
+    except (TypeError, ValueError):
+        km = None
+    try:
+        bearing = float(bearing) % 360.0 if bearing is not None else None
+    except (TypeError, ValueError):
+        bearing = None
+    return {
+        'event': EVENT_NAME,
+        'ts': float(time.time() if ts is None else ts),
+        'call': str(call or '').upper(),
+        'base': base_of(call),
+        'reason': str(reason or ''),
+        'port': int(port) if isinstance(port, int) and port >= 0 else None,
+        'source': str(source or ''),
+        'km': km,
+        'bearing': bearing,
+        'locator': str(locator or ''),
+        'path': [str(p) for p in (path or ())],
+        'days': int(days or 0),
+        'pattern': str(pattern or ''),
+        'more': int(more or 0),
+    }
+
+
 def base_of(call: str) -> str:
     return str(call or '').split('-')[0].strip().upper()
 
