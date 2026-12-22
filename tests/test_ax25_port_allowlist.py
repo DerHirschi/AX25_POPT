@@ -138,6 +138,48 @@ class TestNewConnection(_Base):
         made.assert_not_called()
         self.assertEqual(len(self.dm), 1)
 
+    def _first_then_sabm(self, user, first):
+        """ first frame of no link, then SABM of the same address through the normal RX order """
+        port = self._port()
+        conn = SimpleNamespace(digi_call='', rx=[], states=[], t1_stop=[])
+        conn.handle_rx = lambda ax25_frame: conn.rx.append(ax25_frame.ctl_byte.flag)
+        conn.change_l3_state = conn.states.append
+        conn.set_T1 = lambda stop=False: conn.t1_stop.append(stop)
+        made = mock.Mock(return_value=conn)
+        with mock.patch.object(ax25Port, 'POPT_CFG') as cfg, mock.patch.object(ax25Port, 'AX25Conn', made):
+            cfg.get_stationCalls_fm_port.return_value = ['MD2STA']
+            cfg.get_block_list_by_id.return_value = {}
+            for frame in (_frame(user, flag=first), _frame(user, flag='SABM')):
+                if not port._rx_conn_handler(frame):
+                    port._rx_new_conn_handler(frame)
+        return port, conn, made
+
+    def test_first_frame_before_sabm_does_not_pass_the_list(self):
+        """ SECURITY>AX25-15 (MUSS): RR/XID/I without P first, then SABM: the list is asked at the SABM; a call
+            not on it gets DM and no link (state 0, the object is cleaned up), the SABM does not reach S1 """
+        self.sec.answers['MD9USR'] = 'reject'
+        for first in ('RR', 'XID', 'I'):
+            with self.subTest(first=first):
+                self.dm.clear()
+                self.sec.asked.clear()
+                port, conn, made = self._first_then_sabm('MD9USR', first)
+                made.assert_called_once()
+                self.assertEqual(self.sec.asked, [(3, 'MD9USR', 'sabm', 'MD2STA')])
+                self.assertEqual(len(self.dm), 1)
+                self.assertEqual((conn.rx, conn.states, conn.t1_stop), ([], [0], [True]))
+        self.sec.answers['MD9USR'] = 'ignore'
+        self.dm.clear()
+        port, conn, made = self._first_then_sabm('MD9USR', 'RR')
+        self.assertEqual((self.dm, conn.rx, conn.states), ([], [], [0]))
+
+    def test_listed_call_xid_then_sabm_connects(self):
+        port, conn, made = self._first_then_sabm('MD8OK', 'XID')
+        self.assertEqual(self.sec.asked, [(3, 'MD8OK', 'sabm', 'MD2STA')])
+        self.assertEqual((self.dm, conn.rx, conn.states), ([], ['SABM'], []))
+        self.assertIsNone(conn._allow_station)                  # asked once: a later SABM (link reset) is not
+        port._rx_conn_handler(_frame('MD8OK', flag='SABM'))
+        self.assertEqual((len(self.sec.asked), conn.rx), (1, ['SABM', 'SABM']))
+
     def test_alias_target_is_the_station(self):
         port = self._port()
         port._routing_alias_target = lambda frame: 'MD2STA-1'
