@@ -874,8 +874,29 @@ class DefaultCLI(object):
                     txt_enc = str(STATION_ID_ENCODING_REV[self._user_db_ent.Encoding])
                 except KeyError:
                     logger.error(f"KeyERROR STATION_ID_ENCODING_REV (constant.py): {self._user_db_ent.Encoding}")
-        flag = txt_enc + didadit + unknown
+        comp = 'C' if self._comp_offer_ok() else ''     # 'C': we take //COMP from this station (comp.md 7)
+        flag = txt_enc + didadit + comp + unknown       # order D, C, ? (cli_station_ident_login.md 2.1)
         return '{' + f"{self.sw_id}-{VER}-{flag}" + '}'
+
+    COMP_OFFER_SW_IDS = ('PoPT', 'PoPTNode', 'PoPT-Conv')    # never PoPTMCast (no QSO partner for COMP)
+
+    def _comp_offer_ok(self) -> bool:
+        """ 'C' only if this station may switch COMP on (UserDB comp_peer, else ft_cfg comp_allow_peer:
+            conn_comp.station_allows); import here, fail closed: no 'C' on any error """
+        if self.sw_id not in self.COMP_OFFER_SW_IDS:
+            return False
+        try:
+            from ax25.ax25_comp import conn_comp     # offers_comp: DEV-FileTransfer 2f9ed1fc, else station_allows
+            offers = getattr(conn_comp, 'offers_comp', None)
+            if callable(offers):
+                return offers(self._user_db_ent) is True
+            policy = conn_comp.station_allows(self._user_db_ent)     # r42: 'on'/'off'/'offer'/'person'
+            if isinstance(policy, bool):
+                return policy
+            return isinstance(policy, str) and policy != '' and policy != getattr(conn_comp, 'PEER_OFF', 'off')
+        except Exception as e:
+            logger.debug(f'{self._logTag}COMP offer not readable: {type(e).__name__}')
+            return False
 
     @staticmethod
     def _didadit_rx_ok() -> bool:

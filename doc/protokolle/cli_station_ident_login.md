@@ -40,13 +40,14 @@ output rules. The SYS procedure follows BayCom/TNN/OpenBCM/FBB conventions (desc
 ident   = "{" sw-id "-" version "-" flags "}" CR
 sw-id   = "PoPT" / "PoPTNode" / "PoPTMCast" / "PoPT-Conv"
 version = 1*(DIGIT / ".")                 ; PoPT VER, e.g. 2.127.41
-flags   = enc-digit [ "D" ] [ "?" ]
+flags   = enc-digit [ "D" ] [ "C" ] [ "?" ]
 ```
 
 | Flag | Meaning |
 |---|---|
 | digit | charset PoPT uses towards this station: 0 CP437, 1 ASCII, 3 Latin-1, 4 UTF-8 (default), 5 KOI8-R, 6 KOI8-U |
 | `D` | PoPT accepts DIDADIT files (only in `{…}`, never in a BBS SID) |
+| `C` | PoPT takes `//COMP` from this station (its own setting `comp_peer` in the user DB, else the global `comp_allow_peer`; see `comp.md` §7). Only in `{…}` and only from `PoPT`, `PoPTNode` and `PoPT-Conv`, never in a BBS SID and never from `PoPTMCast`. The offer is one-way: the called station sends it, the caller reads it. A `C` in a foreign `{…}` never counts |
 | `?` | PoPT does not know the peer (no name in the user DB) |
 
 | SW-ID | Sent by |
@@ -59,7 +60,9 @@ flags   = enc-digit [ "D" ] [ "?" ]
 
 Detection of a foreign identification (`cli/cliStationIdent.py`): a line in `{…}` with at least three parts
 separated by `-` and a known SW-ID is a node or user station; it is a node if the SW-ID is a node name or
-contains `NODE`. A line in `[…]` is a BBS SID.
+contains `NODE`. A line in `[…]` is a BBS SID. Inside `{…}` the flags are the last field and the version the one
+before; the SW-ID is the rest and may itself hold a `-` (`PoPT-Conv`). Flags are read as a set, so a reader
+that does not know `C` still reads charset, `D` and `?` of `{PoPT-2.127-4DC?}` right.
 
 ### 2.2 Input lines
 
@@ -187,6 +190,7 @@ Client side: idle → command sent → question seen (prompt matches) → answer
 
 | PoPT | Change |
 |---|---|
+| 2.127.x (R42) | `C` flag (COMP offer); SW-ID with `-` (`PoPT-Conv`) read from the right |
 | 2.127.x | `D` and `?` flags; charset digit table; node multi-line frames (round 25); BPQ prompt `}` (round 25); rewrite instead of drop for missing characters |
 
 The identification has no own version field; the PoPT version in it is the reference.
