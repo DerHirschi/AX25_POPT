@@ -26,7 +26,7 @@ from gui.gui_classes.guiCL_row_menu import RowMenu
 from gui.gui_classes.guiCL_tooltip import attach_texts
 from gui.settings.port_settings.common import STATE_SYMBOL, show_state
 from gui.settings.settings_base import SettingsTab
-from schedule.guiPoPT_Scheduler import PoPT_Set_Scheduler
+from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
 
 REFRESH_MS = 2000

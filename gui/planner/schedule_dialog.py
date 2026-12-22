@@ -1,3 +1,11 @@
+"""
+Schedule dialog of beacons, APRS beacons, BBS forward and AutoMail (PRIO 69 S4c: moved from
+schedule/guiPoPT_Scheduler.py, the core package stays Tk-free, sketch S-15). Under the interval a preview
+of the next 5 runs, computed by the same PoPTSchedule the planner uses (gui/planner/model.preview_runs), so
+30.02. or offset 59 show at once what they do.
+"""
+import copy
+import time
 import tkinter as tk
 from tkinter import ttk
 
@@ -6,6 +14,7 @@ from cfg.logger_config import logger
 from schedule.popt_sched import getNew_schedule_config
 from fnc.str_fnc import get_strTab
 from cfg.popt_config import POPT_CFG
+from gui.planner import model as pm
 
 
 class PoPT_Set_Scheduler(tk.Toplevel):
@@ -47,6 +56,8 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self._min_sel = {}
         self._interval_var = tk.StringVar(self, value='0')
         self._offset_var = tk.StringVar(self, value='0')
+        self._preview_var = tk.StringVar(self, value='')
+        self._preview_job = None
         if not self.schedule_config:
             self.schedule_config = getNew_schedule_config()
         if not sel_frames:
@@ -94,6 +105,12 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         btn_frame.pack(side=tk.BOTTOM, fill=tk.X, expand=False)
         self._init_interval_frame(intervall_frame)
         self._init_btn_frame(btn_frame)
+        preview_frame = ttk.Frame(l_frame, borderwidth=5)
+        preview_frame.pack(side=tk.TOP, fill=tk.X, expand=False, pady=(12, 0))
+        ttk.Label(preview_frame, text=get_strTab('pl_sd_preview', self._lang)).pack(side=tk.TOP, anchor='w')
+        self.preview_label = ttk.Label(preview_frame, textvariable=self._preview_var, font='TkFixedFont',
+                                       justify=tk.LEFT, wraplength=260)
+        self.preview_label.pack(side=tk.TOP, anchor='w', pady=(4, 0))
 
         # RIGHT
 
@@ -157,6 +174,22 @@ class PoPT_Set_Scheduler(tk.Toplevel):
 
         self._set_vars_fm_conf()
         self._state_min_frame()
+        for var in [self._interval_var, self._offset_var] + [v for d in self._select_vars.values() for v in d.values()]:
+            var.trace_add('write', lambda *_a: self._preview_later())
+        self.update_preview()
+
+    # ------------------------------------------------------------ preview (S4c)
+    def _preview_later(self):
+        """ one recalculation after a burst of changes ('reset' clears dozens of boxes) """
+        if self._preview_job is None:
+            self._preview_job = self.after(150, self.update_preview)
+
+    def update_preview(self):
+        self._preview_job = None
+        now = time.time()
+        conf = self._conf_from_vars()
+        self._preview_var.set('\n'.join(pm.preview_lines(pm.preview_runs(conf, now), now,
+                                                         lambda k: get_strTab(k, self._lang))))
 
     def _init_interval_frame(self, frame: ttk.Frame):
         ttk.Label(frame, text=get_strTab('intervall', self._lang)).pack(side=tk.TOP, fill=tk.X, expand=True)
@@ -234,20 +267,26 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self._interval_var.set(value=self.schedule_config["repeat_min"])
         self._offset_var.set(value=self.schedule_config["move"])
 
-    def _set_vars_to_conf(self):
+    def _conf_from_vars(self) -> dict:
+        """ the plan as the boxes show it now (a copy; the caller's config changes only with OK) """
+        conf = copy.deepcopy(self.schedule_config)
         for k in self._select_vars.keys():
             for kk in list(self._select_vars.get(k, {}).keys()):
-                if not self.schedule_config.get(k, None):
-                    self.schedule_config[k] = {}
-                self.schedule_config[k][kk] = bool(self._select_vars[k][kk].get())
+                if not conf.get(k, None):
+                    conf[k] = {}
+                conf[k][kk] = bool(self._select_vars[k][kk].get())
         try:
-            self.schedule_config["repeat_min"] = int(float(self._interval_var.get()))
+            conf["repeat_min"] = int(float(self._interval_var.get()))
         except ValueError:
-            self.schedule_config["repeat_min"] = 0
+            conf["repeat_min"] = 0
         try:
-            self.schedule_config["move"] = int(float(self._offset_var.get()))
+            conf["move"] = int(float(self._offset_var.get()))
         except ValueError:
-            self.schedule_config["move"] = 0
+            conf["move"] = 0
+        return conf
+
+    def _set_vars_to_conf(self):
+        self.schedule_config.update(self._conf_from_vars())
         self._root_win.schedule_config = dict(self.schedule_config)
 
     def _state_min_frame(self, event=None):
@@ -286,6 +325,12 @@ class PoPT_Set_Scheduler(tk.Toplevel):
         self._close()
 
     def _close(self):
+        if self._preview_job is not None:
+            try:
+                self.after_cancel(self._preview_job)
+            except tk.TclError:     # window already gone: nothing left to cancel
+                pass
+            self._preview_job = None
         self._root_win.schedule_win = None
         self.destroy()
 
