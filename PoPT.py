@@ -60,6 +60,8 @@ def parse_args(argv=None, nogui_default=None):
                        help="add a station with --cli NODE|BOX|SYSOP [--name N] [--port ID[,ID]] [--dry-run]")
     tools.add_argument('--port', dest='station_ports', metavar='ID[,ID]', default='',
                        help="--add-station: the station answers on these existing ports")
+    tools.add_argument('--set-level', nargs=2, metavar=('CALL', 'LEVEL'), default=None,
+                       help="set the rights level of CALL (levels of the user DB, e.g. admin)")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
                        help="add or change a BBS forward partner (AXIP: host and UDP port)")
     tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
@@ -112,6 +114,7 @@ def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
                 or args.bbs_partner or args.add_station or args.web or args.web_port is not None
                 or args.extproc is not None or _dw_options(args)
+                or args.set_level
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -140,6 +143,9 @@ def run_console_tools(args):
         from core.console_station import run_add_station
         return run_add_station(POPT_CFG, args.add_station, cli=args.cli, name=args.name or '',
                                ports=args.station_ports, dry_run=args.dry_run)
+    if args.set_level:
+        from core.console_access import run_set_level
+        return run_set_level(*args.set_level)
     if args.bbs_partner:
         # H4 (DEV-BBS af05449a): local only, the module audits each change
         try:

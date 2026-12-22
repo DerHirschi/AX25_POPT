@@ -162,6 +162,69 @@ class TestBbsPartnerOption(unittest.TestCase):
         run.assert_called_once_with(PoPT.POPT_CFG, 'MD2BBS,0,192.0.2.10,10093')
 
 
+class TestSetLevel(unittest.TestCase):
+    """ H3: --set-level CALL LEVEL through DEV-UserDB's set_rights_level / known_rights_levels """
+
+    def setUp(self):
+        _watch = mock.Mock()
+        _watch.return_value.not_written.return_value = []
+        for p in (mock.patch.object(ca, 'FileWatch', _watch), mock.patch.object(ca, 'check_writable', return_value='')):
+            p.start()
+            self.addCleanup(p.stop)
+        self.db = mock.Mock(_save_blocked=False)
+        self.audit = []
+
+        def spy(*a, **kw):
+            self.audit.append((a, kw))
+            return True
+        p = mock.patch.object(ca, '_audit_fnc', return_value=spy)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def _rm(self, setter_result=''):
+        known = mock.Mock(return_value=('guest', 'user', 'admin'))
+        setter = mock.Mock(return_value=setter_result)
+        return (mock.patch('UserDB.rights_manager.known_rights_levels', known, create=True),
+                mock.patch('UserDB.rights_manager.set_rights_level', setter, create=True), setter)
+
+    def test_sets_and_audits(self):
+        pk, ps, setter = self._rm()
+        with pk, ps:
+            self.assertEqual(ca.set_level('MD2XYZ-7', 'admin', user_db=self.db), '')
+        setter.assert_called_once_with('MD2XYZ', 'admin', user_db=self.db)
+        (args, kw), = self.audit
+        self.assertEqual(args[:2], ('rights', 'level_set'))
+        self.assertEqual((kw['call'], kw['level'], kw['by']), ('MD2XYZ', 'admin', 'console'))
+
+    def test_unknown_level_lists_known(self):
+        pk, ps, setter = self._rm()
+        with pk, ps:
+            error = ca.set_level('MD2XYZ', 'root', user_db=self.db)
+        self.assertIn('guest/user/admin', error)
+        setter.assert_not_called()
+        self.assertEqual(self.audit, [])
+
+    def test_setter_error_no_audit(self):
+        pk, ps, _setter = self._rm('level_err_call')
+        with pk, ps:
+            self.assertIn('not in the user DB', ca.set_level('MD2XYZ', 'user', user_db=self.db))
+        self.assertEqual(self.audit, [])
+
+    def test_without_userdb_setter_rc2(self):
+        from UserDB import rights_manager
+        if hasattr(rights_manager, 'set_rights_level'):
+            self.skipTest('DEV-UserDB setter merged')
+        out = []
+        self.assertEqual(ca.run_set_level('MD2XYZ', 'admin', out=out.append), ca.EXIT_ERROR)
+        self.assertIn('not available', out[0])
+
+    def test_args(self):
+        import PoPT
+        args = PoPT.parse_args(['--set-level', 'MD2XYZ', 'admin'])
+        self.assertEqual(args.set_level, ['MD2XYZ', 'admin'])
+        self.assertTrue(PoPT.has_console_tool(args))
+
+
 class TestOnlyLocal(unittest.TestCase):
     """ G: console_access is imported by PoPT.py alone (counter-check to the allow list of OnlyLocalTest) """
 

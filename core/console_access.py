@@ -158,19 +158,19 @@ def _audit_fnc():
     return audit_offline
 
 
-def _audit(action: str, call: str, notes=None, **detail) -> bool:
+def _audit(action: str, call: str, notes=None, service='web_sys', **detail) -> bool:
     """ E (SECURITY>CORE-14/15): PoPT is not running, so the engine's audit (NullSecurity) drops the line that
     rights_manager writes; audit_offline appends it to the audit archive. Never raises, never a secret. False ->
     one note for the console; the change itself stays. """
     fnc = _audit_fnc()
     try:
-        ok = bool(fnc('web_sys', action, call=call, by='console', **detail)) if fnc is not None else False
+        ok = bool(fnc(service, action, call=call, by='console', **detail)) if fnc is not None else False
     except Exception as ex:     # noqa: the audit never stops the change (like rights_manager)
         ok = False
         logger.warning(f"Console-Access: audit line not written ({type(ex).__name__})")
     if not ok:
         if fnc is None:
-            logger.error(f"Console-Access: no audit archive (core.security.audit_file missing): web_sys/{action}"
+            logger.error(f"Console-Access: no audit archive (core.security.audit_file missing): {service}/{action}"
                          f" {call}")
         if notes is not None and AUDIT_NOT_WRITTEN not in notes:
             notes.append(AUDIT_NOT_WRITTEN)
@@ -233,6 +233,62 @@ def clear_web_access(call: str, user_db=None, notes=None) -> str:
     _audit('gui_role_set', base_call, notes, role='-')
     _audit('gui_pw_removed', base_call, notes, role='-')
     return ''
+
+
+LEVEL_ERRORS = {
+    'level_err_call':    'call not in the user DB',
+    'level_err_unknown': 'unknown level',
+}
+
+
+def set_level(call: str, level: str, user_db=None, notes=None) -> str:
+    """ H3: rights level of the base call through rights_manager.set_rights_level (DEV-UserDB; the same setter
+        the user DB window uses), audit 'rights'/'level_set'. Only levels the rights_manager knows (whitelist).
+        '' = ok, else an error text """
+    from UserDB import rights_manager
+    setter = getattr(rights_manager, 'set_rights_level', None)
+    known = getattr(rights_manager, 'known_rights_levels', None)
+    if not callable(setter) or not callable(known):
+        return '--set-level is not available in this build (user DB without set_rights_level)'
+    call = _clean_call(call)
+    if not validate_ax25Call(call):
+        return f"invalid call '{call}'"
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    if getattr(user_db, '_save_blocked', False):
+        return 'the user DB could not be read at start, it is not overwritten (see log)'
+    levels = tuple(known(user_db=user_db))
+    level = str(level or '').strip()
+    if level not in levels:
+        return f"unknown level '{level}' ({'/'.join(levels)})"
+    base_call = call.split('-')[0]
+    error = check_writable(os.path.dirname(CFG_user_db_json) or '.')
+    if error:
+        return error
+    watch = FileWatch([CFG_user_db_json])
+    error = setter(base_call, level, user_db=user_db)
+    if error:
+        return f'level: {LEVEL_ERRORS.get(error, error)}'
+    if watch.not_written():
+        return f'{CFG_user_db_json} not written (see log)'
+    _audit('level_set', base_call, notes, service='rights', level=level)
+    return ''
+
+
+def run_set_level(call: str, level: str, out=print) -> int:
+    notes = []
+    error = set_level(call, level, notes=notes)
+    base = _clean_call(call).split('-')[0]
+    if error:
+        out(f"Level not set: {error}")
+        logger.error(f"Console-Access: rights level of {base} not set: {error}")
+        return EXIT_ERROR
+    out(f"Rights level of {base}: {level}")
+    logger.info(f"Console-Access: rights level of {base}: {level} (console)")
+    for note in notes:
+        out(f"Warning: {note}")
+    return EXIT_OK
 
 
 def run_clear_web(call: str, yes=False, out=print, stdin=None, ask=input) -> int:
