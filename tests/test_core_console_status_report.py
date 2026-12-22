@@ -117,6 +117,15 @@ class TestPoPTArgs(unittest.TestCase):
         self.assertTrue(PoPT.has_console_tool(args))
         self.assertFalse(PoPT.has_console_tool(PoPT.parse_args([])))
 
+    def test_month_without_status_report_is_an_error(self):
+        import contextlib
+        import io
+        import PoPT
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as ctx:
+            PoPT.parse_args(['--month', '2026-11'])
+        self.assertEqual(ctx.exception.code, 2)
+        self.assertIn('--month needs --status-report', err.getvalue())
+
     def test_dispatch(self):
         import PoPT
         args = PoPT.parse_args(['--status-report', '--month', '2026-10'])

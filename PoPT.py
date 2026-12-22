@@ -54,7 +54,10 @@ def parse_args(argv=None, nogui_default=None):
                         help="print the monthly report of the previous month to stdout (sends nothing; the "
                              "port/BBS/NET-ROM figures need the running PoPT: preview in the settings)")
     notify.add_argument('--month', metavar='YYYY-MM', help="--status-report: this month instead")
-    return parser.parse_args(argv)
+    args = parser.parse_args(argv)
+    if args.month and not args.status_report:
+        parser.error('--month needs --status-report')
+    return args
 
 
 def has_console_tool(args):
