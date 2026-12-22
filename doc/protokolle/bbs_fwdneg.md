@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | **draft – not built yet; reviewed by DEV-BBS 2026-12-22.** Spec first, by the protocol rule: code follows only after this spec and the tests of DEV-Testwache. Places marked **(open)** are not decided yet (only section 10.2). Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
+| Status | **draft – not built yet; reviewed by DEV-BBS 2026-12-22.** Spec first, by the protocol rule: code follows only after this spec and the tests of DEV-Testwache. Section 10.2 was decided by the coordination on 2026-12-22 (easy to change). Content DEV-BBS (BBS>DOKU-10), text DEV-Doku |
 | Version | protocol version 1 (`FWDNEG 1`) – document 2026-12-22, code base R39 (integration/2026-12-21-r39, f9087a03) |
 | Owner | DEV-BBS |
 | Code | none yet. Planned: `bbs/bbs_fwdneg.py` (line parser and state machine, no Tk, no network); side B in `cli/cli_frontends/cliBOX.py`, side A in `bbs/bbs_main.py` |
@@ -21,8 +21,8 @@ entscheidet ohne Sysop-Dialog nach eigenen Einstellungen: annehmen, genau ein Ge
 zwei Zusammenfassungszeilen (`A<B`, `B<A`), B zuerst. Am Ende hat jede Seite nur einen **Entwurf** für ihren
 Partnerdialog; gespeichert wird erst mit dem Klick des jeweiligen Sysops. Ab Werk nimmt B keine Aushandlung an.
 Fremde Boxen (FBB, OpenBCM, BPQ) sehen nur einen unbekannten Befehl; am FBB-Forward ändert sich nichts. Über
-Digipeater wird abgelehnt, über Nodes ist es erlaubt. Noch kein Code (geplant: `bbs/bbs_fwdneg.py`). Offen sind nur
-der Platz des Entwurfs in der GUI und ob `PATH` im Angebot bleibt.
+Digipeater wird abgelehnt, über Nodes ist es erlaubt. Noch kein Code (geplant: `bbs/bbs_fwdneg.py`). Der Entwurf erscheint
+im Partner-Reiter als vorbefüllter Dialog (wie 58c); `PATH` steht im Angebot, nur Rufzeichen, mit Schalter (ab Werk an).
 
 ## 1. Purpose
 
@@ -82,7 +82,7 @@ Every offer line is `NEG <key> <value>`.
 | Key | Value | Meaning |
 |---|---|---|
 | `HADDR` | H address of A, e.g. `MD1BBS.#AB.DEU.EU` | home address |
-| `PATH` | path as a list of calls, e.g. `MD7NOD,MD3BBS` | how B reaches A; **no IP addresses, no host names** (see open question 2 in section 10) |
+| `PATH` | path as a list of calls, e.g. `MD7NOD,MD3BBS` | how B reaches A; **calls only, no IP addresses, no host names**; sent only while the switch "send PATH" is on (default on; section 10.2) |
 | `BIN` | `B`, `B1`, `B2` (list) | binary capabilities |
 | `PN` | `yes`/`no` | exchange private mail |
 | `BL` | `yes`/`no` | exchange bulletins |
@@ -139,7 +139,7 @@ A: NEG SUMMARY A<B …, NEG SUMMARY B<A …, NEG END, then A disconnects
 
 - Both sides put the result into a **draft** and send a PN to their own sysop.
 - Storing happens only by a click of the sysop of that side.
-- Where the draft appears in the GUI: see open question 1 in section 10.
+- The draft appears in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept); section 10.2.
 
 ## 4. States
 
@@ -335,11 +335,10 @@ Foreign box (no `[PoPTBOX-…$]` in the greeting): A sends nothing and disconnec
 - `INDEX.md` (protocol index)
 - `DEV-BBS/berichte/SKIZZE_PRIO58_AUTO_MODUS.md` §7 and `SPEC_INHALT_FWDNEG.md` (planning, not in the repository)
 
-### 10.2 Open questions (decision by coordination / user)
+### 10.2 Former open questions (decided by the coordination, 2026-12-22)
 
-1. **(open)** Where does the draft land in the GUI: in the partner tab (BS3) as a pre-filled dialog, like 58c
-   "Annehmen" (accept)?
-2. **(open)** Should the path (`PATH`) be in the offer, or is that too much network information for the other side?
-   (Ports are not in version 1 anyway, see 2.4.)
+1. **Decided:** the draft lands in the partner tab (BS3) as a pre-filled dialog, like 58c "Annehmen" (accept).
+2. **Decided:** `PATH` is in the offer, calls only, no IP addresses or host names. A switch turns it off; default
+   on. Without it the offer has no `PATH` line. (Ports are not in version 1, see 2.4.)
 
-All other points were decided by DEV-BBS on 2026-12-22.
+All other points were decided by DEV-BBS on 2026-12-22. The coordination marks both decisions as easy to change.
