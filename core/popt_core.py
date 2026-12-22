@@ -274,7 +274,8 @@ class PoPTCore(object):
         try:
             self._sensors = SensorManager(default_sources(get_gpio=self.get_GPIO, disk_path=CFG_data_path),
                                           history_path=os.path.join(CFG_data_path, 'automation',
-                                                                    'sensor_history.json'))
+                                                                    'sensor_history.json'),
+                                          data_ok=self.data_dir_ok)     # CORE>PLAN-AUTOMATION-17
             self._sensors.start()
         except Exception as ex:
             logger.error(f"PH: Sensors Init: {ex}")

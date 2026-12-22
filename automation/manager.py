@@ -32,6 +32,7 @@ from automation.gpio_actions import GpioFollowExecutor, rules_from_gpio_cfg
 from automation.plan_provider import RuleProvider
 from automation.rules import SYSMSG_HOLD_DEFAULT, SYSMSG_HOLD_MAX, Facts, RuleEngine
 from automation.rules_store import load_rules_cfg
+from automation.sensor_history import subfolder_ready
 from automation.sensors import STORE, TEXT
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
@@ -214,6 +215,19 @@ class AutomationManager:
             logger.warning(LOG_TAG + f"{what} not read: {ex!r}")
             return {}
 
+    def _data_ok(self) -> bool:
+        """ the core's check that the data folder is still the one PoPT started with (PoPTCore.data_dir_ok,
+        CORE>PLAN-AUTOMATION-17); True without that check (tests, older core); an error counts as 'gone' """
+        check = getattr(self._get_ph(), 'data_dir_ok', None)
+        if not callable(check):
+            return True
+        try:
+            return check() is True
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_data_ok', LOG_TAG + f"data folder check: {ex!r}",
+                          throttle=self._throttle)
+            return False
+
     def _read_time_done(self) -> dict:
         return self._read_json(TIME_STATE_FILE, 'time state')
 
@@ -222,9 +236,14 @@ class AutomationManager:
         path = self._state_path(name)
         if path is None:
             return
+        if not self._data_ok():
+            log_throttled(logger, logging.WARNING, 'automation_data_gone',
+                          LOG_TAG + f"data folder gone or replaced - {what} not written", throttle=self._throttle)
+            return
         tmp = None
         try:
-            os.makedirs(os.path.dirname(path), exist_ok=True)
+            if not subfolder_ready(os.path.dirname(path)):     # never makes the data folder itself
+                raise FileNotFoundError(f"{os.path.dirname(os.path.dirname(path))} is gone")
             fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.state_')
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(data, f)

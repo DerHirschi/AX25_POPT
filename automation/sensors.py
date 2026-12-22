@@ -472,11 +472,12 @@ class SensorManager:
     TICK = 0.5
 
     def __init__(self, sources, store: SensorStore = None, clock=time.monotonic, history=None,
-                 history_path: str = None, save_every=None):
+                 history_path: str = None, save_every=None, data_ok=None):
         """ history: SensorHistory for the statistics provider 'sensors' (S3b), None = HISTORY;
         history_path: JSON file, loaded at start(), saved in the autosave interval of the core
         (save_every() -> seconds, default: GUI parameter 'param_autosave' in minutes) and at stop(),
-        in this thread (not the GUI thread); None = memory only """
+        in this thread (not the GUI thread); None = memory only. data_ok() -> bool: the core's check that the
+        data folder is still the one PoPT started with (PoPTCore.data_dir_ok); False: nothing is saved """
         self._sources = list(sources)
         self.store = store or STORE
         self._clock = clock
@@ -486,6 +487,7 @@ class SensorManager:
         self.history = history
         self._history_path = history_path
         self._save_every = save_every or _autosave_seconds
+        self._data_ok = data_ok
         self._next_save = None
         self._throttle = Throttle()     # own counter (hint DEV-Core): no effect on other modules' logs
         self._due = {}
@@ -530,7 +532,23 @@ class SensorManager:
             return
         if now >= self._next_save:
             self._next_save = now + self._save_every()
-            self.history.save(self._history_path)
+            self._save()
+
+    def _save(self):
+        """ not when the data folder is gone or was replaced while PoPT ran (bug hunt R42, CORE>PLAN-AUTOMATION-17):
+        a new, half data folder would be left behind. A failing check counts as 'gone' (fail closed). """
+        if self._data_ok is not None:
+            try:
+                ok = self._data_ok() is True
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('sensors', 'data_ok'), f"Sensors: data folder check: {ex!r}",
+                              throttle=self._throttle)
+                ok = False
+            if not ok:
+                log_throttled(logger, logging.WARNING, ('sensors', 'data_gone'),
+                              "Sensors: data folder gone or replaced - history not saved", throttle=self._throttle)
+                return False
+        return self.history.save(self._history_path)
 
     def _run(self):
         while not self._stop.is_set():
@@ -557,7 +575,7 @@ class SensorManager:
             self._thread.join(timeout)
             self._thread = None
         if self._history_path:
-            self.history.save(self._history_path)
+            self._save()
 
     def is_running(self) -> bool:
         return self._thread is not None and self._thread.is_alive()

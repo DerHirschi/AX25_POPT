@@ -173,11 +173,14 @@ class SensorHistory:
     def save(self, path: str) -> bool:
         """ atomic: own temp file (mkstemp, so the autosave and the save at stop never share one) +
         os.replace. On a full disk the old file stays as it was and no half temp file is left behind
-        (bug hunt R42). """
+        (bug hunt R42). The folder of path is made only below an existing one, never the data folder itself.
+        """
         tmp = None
         try:
             folder = os.path.dirname(path) or '.'
-            os.makedirs(folder, exist_ok=True)
+            if not subfolder_ready(folder):
+                logger.error(f"Sensors: history not saved: {os.path.dirname(folder) or '.'} is gone")
+                return False
             fd, tmp = tempfile.mkstemp(dir=folder, prefix='.sensor_history_')
             with os.fdopen(fd, 'w', encoding='utf-8') as f:
                 json.dump(self.to_dict(), f, separators=(',', ':'))
@@ -204,6 +207,21 @@ class SensorHistory:
         except (OSError, ValueError, TypeError, AttributeError) as ex:
             logger.warning(f"Sensors: history file ignored ({ex})")
             return False
+
+
+def subfolder_ready(folder: str) -> bool:
+    """ folder exists, or is made when its parent (the data folder) exists. Never makes the parent: when the data
+    folder was removed or renamed while PoPT ran, a new half one would be left behind (bug hunt R42, DEV-Core
+    CORE>PLAN-AUTOMATION-17, diag F). """
+    if os.path.isdir(folder):
+        return True
+    if not os.path.isdir(os.path.dirname(os.path.abspath(folder))):
+        return False
+    try:
+        os.mkdir(folder)
+    except FileExistsError:
+        pass                # made by another thread meanwhile: fine, checked below
+    return os.path.isdir(folder)
 
 
 HISTORY = SensorHistory()
