@@ -311,6 +311,9 @@ Neu:
   „not allowed“. Neuer Schritt „Sysop-Stufe“: Er setzt dem eigenen Rufzeichen (ohne SSID) die Stufe admin
   (Vorgabe, außer es hat schon admin oder eigene Rechte). Nach der Anmeldung gehen damit alle Befehle, auch SEC
   und PRP-Admin. Ohne Anmeldung gilt admin wie basic.
+- Behoben: Assistenten mit Funk-Haken (Bake, I-Gate, Port starten, Forward-Connect …): Wer den Haken in der
+  Übersicht setzte, dann zurückging und etwas änderte, hatte den Haken danach noch gesetzt. Er galt aber für die
+  alten Werte. Jetzt nimmt jede Änderung alle Funk-Haken zurück, und man setzt sie in der Übersicht neu.
 - Behoben (Linux): Rechtsklick-Menüs schließen wieder, wenn man daneben klickt, ohne etwas zu wählen.
   Vorher blieben sie offen, bis ein Eintrag gewählt war. Unter Windows und macOS ändert sich nichts.
 - Behoben (Linux/Xfce): Die ausgeblendete Menüleiste erschien nach dem Einschalten (Rechtsklick > Menüleiste oder
