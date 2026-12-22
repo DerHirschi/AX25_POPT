@@ -1058,7 +1058,9 @@ class BBS:
 
     def _mail_beacon_calls(self) -> list:
         rows = self._db.bbs_get_pn_msg_Tab_for_GUI() or []
-        cand = sorted({mail_beacon.base_call(r[4]) for r in rows if len(r) > 9 and int(r[8] or 0) == 1})
+        # M7: the rx time query matches to_call exactly, so ask for the stored calls (with SSID) as well
+        unread = [str(r[4] or '').upper().strip() for r in rows if len(r) > 9 and int(r[8] or 0) == 1]
+        cand = sorted({c for c in unread if c} | {mail_beacon.base_call(c) for c in unread if c})
         rx_by_bid = {}
         if cand:
             for row in self._db.bbs_get_pn_msg_Tab_for_PMS(pms_user=cand) or []:
