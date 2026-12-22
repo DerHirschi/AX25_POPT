@@ -665,6 +665,47 @@ class TestRealFakeProgram(unittest.TestCase):
         # the grandchild (the real 'direwolf' behind a start script) must be gone too
         self.assertTrue(_wait(lambda: not tcp_alive(port), timeout=5))
 
+    def test_start_fail_line_ends_a_useless_start(self):
+        """ Dire Wolf with its KISS port taken runs on without it (measured): the line ends the start,
+            it counts as a crash (restart with backoff); the text inside another line does nothing """
+        port = _free_port()
+        busy = f'Some other application is probably already using port {port}.'
+        inst = self._add('busy', '--say', busy, '--say-delay', '0.3', ready_port=port, ready_timeout=10,
+                         restart_backoff=[60], start_fail_lines=(busy,))
+        inst.start()
+        self.mgr.start_supervisor(interval=0.05)
+        try:
+            self.assertTrue(_wait(lambda: inst.state == m.STATE_CRASHED, timeout=10), inst.state)
+        finally:
+            self.mgr.stop_supervisor()
+        self.assertEqual(inst.snapshot()['last_error'], busy)
+        self.assertTrue(any('start failed' in line for line in inst.get_log()))
+        inst.stop(timeout=3)
+
+        quoted = self._add('quoted', '--say', '[0.3] MD1XX>APDW16:' + busy, '--say-delay', '0.3',
+                           ready_port=port, ready_timeout=10, start_fail_lines=(busy,))
+        quoted.start()
+        self.assertTrue(_wait(lambda: any(busy in line for line in quoted.get_log())))
+        time.sleep(0.3)
+        quoted.tick()
+        self.assertEqual(quoted.state, m.STATE_STARTING)
+        quoted.stop(timeout=3)
+
+    def test_start_fail_line_when_running_does_nothing(self):
+        for attempt in range(3):
+            port = _free_port()
+            busy = f'Some other application is probably already using port {port}.'
+            inst = self._add(f'run{attempt}', '--port', str(port), '--say', busy, '--say-delay', '0.5',
+                             ready_port=port, ready_timeout=10, start_fail_lines=(busy,))
+            inst.start()
+            if self.mgr.wait_ready(f'run{attempt}', 10) and inst.state == m.STATE_RUNNING:
+                break
+            inst.stop(timeout=3)
+        self.assertTrue(_wait(lambda: any(line == busy for line in inst.get_log())))
+        time.sleep(0.3)
+        inst.tick()
+        self.assertEqual(inst.state, m.STATE_RUNNING)
+
     def test_missing_program(self):
         inst = self.mgr.add_instance(ExtProcessSpec(
             name='missing', argv=[os.path.join(os.path.dirname(FAKE), 'no_such_program_xyz')]))

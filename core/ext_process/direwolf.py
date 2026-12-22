@@ -47,6 +47,10 @@ PROFILE = 'direwolf'
 
 DW_DEFAULT_KISSPORT = 8001
 DW_DEFAULT_AGWPORT  = 8000
+# Dire Wolf 1.6 (measured on pi1): KISS port taken by another program -> 'Bind failed with error: 98', then this
+# line with the port, and it runs on without a KISS port; PoPT would wait for ever. With the port in it a busy
+# AGW port of an own conf does not count. Only checked while starting (whole line start).
+DW_PORT_BUSY_LINE = 'Some other application is probably already using port {port}.'
 DW_BASE_ARGS        = ['-t', '0']      # no ANSI colours in the log
 # instance switch 'tx_confirm': transmitter on/off lines ('PTT 0 = 1/0') and the frames of each transmission in
 # the log, the source of the TX confirmation (R41, core/ext_process/tx_confirm.py, doc/protokolle/TX_BESTAETIGUNG.md).
@@ -317,13 +321,14 @@ def resolve_kiss_port(cfg: dict, info: Optional[DirewolfConfInfo]) -> Optional[i
 def build_spec(cfg: dict, info: Optional[DirewolfConfInfo] = None) -> ExtProcessSpec:
     """ ExtProcessSpec for the manager. Call check_instance_cfg() first. """
     conf = cfg['conf']
+    port = resolve_kiss_port(cfg, info)
     return ExtProcessSpec(
         name=cfg['name'],
         argv=build_argv(cfg),
         profile=PROFILE,
         cwd=os.path.dirname(conf) or None,
         ready_host='127.0.0.1',
-        ready_port=resolve_kiss_port(cfg, info),
+        ready_port=port,
         ready_timeout=float(cfg.get('ready_timeout', READY_TIMEOUT)),
         autostart=bool(cfg.get('autostart', False)),
         restart=bool(cfg.get('restart', True)),
@@ -333,4 +338,5 @@ def build_spec(cfg: dict, info: Optional[DirewolfConfInfo] = None) -> ExtProcess
         stop_timeout=cfg.get('stop_timeout', STOP_TIMEOUT),
         conf_key=cfg.get('_conf_key', ''),
         need_files=(conf,),         # without it Dire Wolf starts with its defaults (default sound card)
+        start_fail_lines=(DW_PORT_BUSY_LINE.format(port=port),) if port else (),
     )

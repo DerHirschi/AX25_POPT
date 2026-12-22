@@ -203,6 +203,8 @@ class TestSpec(_Files):
         self.assertTrue(spec.autostart)
         self.assertEqual(spec.profile, 'direwolf')
         self.assertEqual(spec.need_files, (self.conf,))     # no start without the conf (default sound card)
+        self.assertEqual(spec.start_fail_lines,
+                         ('Some other application is probably already using port 10093.',))
 
     def test_spec_restart_params(self):
         spec = dw.build_spec(self.cfg(restart_backoff=[3, 9], restart_max=7, restart_window=120,

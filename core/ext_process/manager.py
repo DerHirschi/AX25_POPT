@@ -225,6 +225,7 @@ class ExtProcessSpec:
                  stop_timeout: float = STOP_TIMEOUT,
                  conf_key: str = '',
                  need_files=(),
+                 start_fail_lines=(),
                  ):
         if not name or not isinstance(name, str):
             raise ValueError("ExtProcessSpec: name missing")
@@ -244,6 +245,10 @@ class ExtProcessSpec:
         # files the program needs: checked before every start (a Dire Wolf without its conf runs with its own
         # defaults: default sound card, AGW 8000 and KISS 8001 on all interfaces - measured with 1.6)
         self.need_files    = tuple(str(f) for f in (need_files or ()))
+        # start of an output line that means 'this start failed, the program runs on uselessly' (e.g. Dire
+        # Wolf without its KISS port). Only while starting, only whole line starts: the program is ended and
+        # counts as crashed (restart with backoff)
+        self.start_fail_lines = tuple(str(t) for t in (start_fail_lines or ()) if t)
         (self.restart_backoff, self.restart_max,
          self.restart_window, self.stop_timeout) = check_restart_params(restart_backoff, restart_max,
                                                                         restart_window, stop_timeout)
@@ -253,7 +258,7 @@ class ExtProcessSpec:
         return (self.name, tuple(self.argv), self.profile, self.cwd, self.ready_host, self.ready_port,
                 self.ready_timeout, self.autostart, self.restart, tuple(sorted((self.env or {}).items())),
                 self.restart_backoff, self.restart_max, self.restart_window, self.stop_timeout, self.conf_key,
-                self.need_files)
+                self.need_files, self.start_fail_lines)
 
 
 def line_level(line: str) -> str:
@@ -787,6 +792,8 @@ class ExtProcessInstance:
                 rest = not raw.endswith(b'\n')
                 line = raw.decode('utf-8', errors='replace').rstrip('\r\n')
                 self._add_log(line, gen)
+                if self.spec.start_fail_lines:
+                    self._check_start_fail(proc, gen, line)
         except (OSError, ValueError):
             pass
         finally:
@@ -794,6 +801,22 @@ class ExtProcessInstance:
                 stream.close()
             except OSError:
                 pass
+
+    def _check_start_fail(self, proc, gen, line: str):
+        """ A start failure line while starting: end this process; tick() then sees a crash """
+        if not line.startswith(self.spec.start_fail_lines):
+            return
+        with self._lock:
+            if self._state != STATE_STARTING or self._proc is not proc or not self._own \
+                    or (gen is not None and gen != self._gen) or proc.poll() is not None:
+                return
+            logger.error(f"ExtProc {self.name}: start failed ({line}) - ending the program")
+            self._add_log(f"[PoPT] start failed: {line} - program ended")
+            self._last_error = line
+            try:
+                _signal_group(proc, kill=False)
+            except OSError as ex:
+                logger.error(f"ExtProc {self.name}: terminate failed: {ex}")
 
     def _wait_reader(self, timeout: float):
         th = self._reader
