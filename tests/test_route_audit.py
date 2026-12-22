@@ -154,10 +154,11 @@ class TestModel(unittest.TestCase):
         return vm, changes
 
     def test_nav_requests_filters(self):
-        from gui.route_audit.model import OVERVIEW
+        from gui.route_audit.model import OVERVIEW, SUGGESTIONS
         vm, changes = self.model()
-        self.assertEqual([a['id'] for a in vm.nav()], [OVERVIEW, 'ax25_routes'])
-        self.assertEqual([(r.kind, r.provider_id) for r in vm.requests()], [('kpis', 'ax25_routes')])
+        self.assertEqual([a['id'] for a in vm.nav()], [OVERVIEW, 'ax25_routes', SUGGESTIONS])
+        self.assertEqual([(r.kind, r.provider_id) for r in vm.requests()],
+                         [('kpis', 'ax25_routes'), ('suggestions', '')])
         self.assertTrue(vm.select('ax25_routes'))
         self.assertFalse(vm.select('nothing'))
         vm.set_filter('1', 'MD1')
@@ -185,6 +186,25 @@ class TestModel(unittest.TestCase):
         self.assertNotIn('192.0.2.7', repr(named))
         self.assertEqual(named[0][3:], [1.0, None, 2, 1, 50.0, ''])
 
+    def test_suggestions_area(self):
+        from gui.route_audit.model import SUGGESTIONS
+        vm, changes = self.model()
+        self.assertTrue(vm.select(SUGGESTIONS))
+        first = vm.requests()
+        self.assertEqual([(r.kind, r.args['force'], r.args['with_hidden']) for r in first],
+                         [('suggestions', True, False)])
+        again = vm.requests()[0]
+        self.assertFalse(again.args['force'])                       # forced once, on opening
+        self.assertEqual(again.args['rev'], first[0].args['rev'])
+        vm.set_show_hidden(True)
+        vm.suggestions_changed()
+        last = vm.requests()[0]
+        self.assertTrue(last.args['with_hidden'])
+        self.assertGreater(last.args['rev'], first[0].args['rev'])  # new cache key after hide/unhide
+        vm.select_suggestion('A1|ax25|MD1AAA|P1')
+        self.assertEqual(vm.tabs(), [])
+        self.assertEqual(changes, ['area', 'filter', 'filter', 'suggestion'])
+
 
 class TestTexts(unittest.TestCase):
     def test_route_audit_texts(self):
@@ -192,7 +212,7 @@ class TestTexts(unittest.TestCase):
         from cfg.string_tab_stat import STR_TABLE_STAT
         src = ''
         for path in ('gui/route_audit/window.py', 'core/statistics/ax25_routes_provider.py',
-                     'gui/route_audit/model.py'):
+                     'gui/route_audit/model.py', 'core/route_audit/rules.py'):
             with open(path, encoding='utf-8') as file:
                 src += file.read()
         keys = set(re.findall(r"'(ra_[a-z0-9_]+)'", src))
