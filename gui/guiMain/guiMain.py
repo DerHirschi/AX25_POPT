@@ -1242,3 +1242,7 @@ class PoPT_GUI_Main(GuiAlarmMixin):
     def get_MH(self):
         return self._mh
 
+    def get_mh(self):
+        """ same as get_MH(): one name on both roots (DEV-Core 22.12.: PoPTCore.get_mh()) """
+        return self._mh
+
