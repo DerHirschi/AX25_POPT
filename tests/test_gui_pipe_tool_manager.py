@@ -160,6 +160,15 @@ class TestPipeToolThroughManager(unittest.TestCase):
         self.assertEqual(self.gui.status_updates, 0)
         win.destroy_win()
 
+    def test_the_message_names_the_tabs_already_applied(self):
+        win = self._win({'1-MD1ABC': _cfg(), '1-MD1DEF': _cfg('MD1DEF')})
+        win.tab_list[1].call_var.set('')
+        win._ok_btn_cmd()
+        self.assertEqual(len(self.manager.saved), 1)
+        text = self.msg.showerror.call_args[0][1]
+        self.assertIn('schon übernommen: 0', text)
+        win.destroy_win()
+
     def test_a_number_field_with_text_is_a_problem_not_a_crash(self):
         win = self._win({'1-MD1ABC': _cfg()})
         win.tab_list[0].pac_len_var.set('abc')
