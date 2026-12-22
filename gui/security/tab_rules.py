@@ -50,11 +50,12 @@ class RulesTab(ttk.Frame):
             page = ttk.Frame(self._sub, padding=8)
             self._sub.add(page, text=tr(f'sec_rules_sub_{key}'))
             self._pages[key] = page
-        # page 1: rules and ban time side by side
+        # page 1: rules, ban time below them (R42 DEV-GUI-2: side by side the page was 36-109 px too wide at
+        # 1280x720 in FR/RU/UA, +10 % fonts; SECURITY>GUI-2-3)
         left = ttk.Frame(self._pages['rules'])
-        left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+        left.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
         ban_col = ttk.Frame(self._pages['rules'])
-        ban_col.pack(side=tk.LEFT, fill=tk.Y)
+        ban_col.pack(side=tk.TOP, fill=tk.X, pady=(8, 0))
         # page 2: protection list | whitelist and proxies
         right = ttk.Frame(self._pages['protect'])
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
@@ -67,7 +68,7 @@ class RulesTab(ttk.Frame):
         self._rules = SortableTree(left, [
             ('rule', tr('sec_col_rule'), 200), ('mode', tr('sec_col_mode'), 110),
             ('limit', tr('sec_col_limit'), 170),
-        ], height=9, translate=False)
+        ], height=7, translate=False)      # 9 -> 7 for the ban time below (R42, SECURITY>GUI-2-3)
         apply_tags(self._rules.tree, self)
         self._rules.pack(fill=tk.X)
         self._rules.tree.bind('<<TreeviewSelect>>', lambda _e: self._rule_selected())
