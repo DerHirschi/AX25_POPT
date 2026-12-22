@@ -121,6 +121,7 @@ def create_notify(popt_cfg, popt_core=None, security=None):
         from core.notify.uptime import UptimeJournal
         journal = UptimeJournal()
         hub.add_job(journal)
+        hub.restart_down_s = journal.unclean_outage()               # R42 H1: start message after a crash
         job = status_report.StatusReportJob(popt_cfg.get_notify_cfg, popt_core,
                                             get_bbs if callable(get_bbs) else None, journal=journal)
         status_report.set_current_job(job)
