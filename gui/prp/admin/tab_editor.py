@@ -456,13 +456,19 @@ class EditorTab(TabBase):
         self._mask_btn.configure(state='normal' if has_mask else 'disabled')
         value = self._get_path_value(path)
         self._rows_left = MAX_ROWS
+        start = 0
+        if self.mode == MODE_CONFIG and self._current == 'routing':
+            # U1: locked for PRP-Admin, but the node CLI sets all of it - say where
+            ttk.Label(self._form, text=tr('prpa_ed_routing_cli'), style='PRPQuiet.TLabel', wraplength=520,
+                      justify='left').grid(row=0, column=0, columnspan=4, sticky='w', pady=(0, 10))
+            start = 1
         if isinstance(value, dict):
-            row = self._build_rows(value, path, 0, 0)
+            row = self._build_rows(value, path, 0, start)
             if self._rows_left <= 0:
                 ttk.Label(self._form, text=tr('prpa_ed_rows_cut'), style='PRPQuiet.TLabel').grid(
                     row=row, column=0, columnspan=2, sticky='w', pady=(12, 0))
         else:
-            self._build_row(path.split('.')[-1], value, path.rsplit('.', 1)[0] if '.' in path else '', 0, 0)
+            self._build_row(path.split('.')[-1], value, path.rsplit('.', 1)[0] if '.' in path else '', 0, start)
         self._form.columnconfigure(1, weight=1)
         self._form.columnconfigure(3, weight=0)
         self._add_wheel(self._form)

@@ -349,6 +349,12 @@ STR_TABLE_PRP.update({
     # PRIO 17 P1a: remote config editor with the labels of the schema
     'prpa_ed_expert': _L('Weitere (Expertenansicht)', 'Further settings (expert view)'),
     'prpa_ed_lock_local': _L('Nur an der Station selbst einstellbar (Dateien, Geräte, Netz, Rechte).', 'Can only be set at the station itself (files, devices, network, rights).'),
+    # U1 (gap list, KOORDINATION 22.12.): routing is local only for PRP-Admin, but fully settable through the
+    # node CLI over the connection
+    'prpa_ed_routing_cli': _L('Routing (Links, Parameter, Sperren) änderst du aus der Ferne über die Knoten-CLI: '
+                              'im Verbindungsfenster mit SYS-Login, z. B. L +/-, PA, L4, ROUTING.',
+                              'Change routing (links, parameters, blocks) remotely through the node CLI: '
+                              'in the connection window with SYS login, e.g. L +/-, PA, L4, ROUTING.'),
     'prpa_ed_lock_runtime': _L('Laufzeitdaten, keine Einstellung.', 'Runtime data, not a setting.'),
     'prpa_ed_lock_allowlist': _L('Aus der Ferne nicht freigegeben.', 'Not released for remote changes.'),
     'prpa_ed_lock_list': _L('Hier lässt sich nur die ganze Liste setzen.', 'Only the whole list can be set here.'),
@@ -913,6 +919,24 @@ _TR_PRPA = {
 }
 
 _TR_PRPA.update({
+    'prpa_ed_routing_cli': ('Routing (links, parameters, blokkades) wijzig je op afstand via de node-CLI: in het '
+                            'verbindingsvenster met SYS-login, bijv. L +/-, PA, L4, ROUTING.',
+                            'Modifie le routage (liens, paramètres, blocages) à distance via la CLI du nœud : dans '
+                            'la fenêtre de connexion avec connexion SYS, p. ex. L +/-, PA, L4, ROUTING.',
+                            'Směrování (linky, parametry, blokace) měníš na dálku přes CLI uzlu: v okně spojení s '
+                            'přihlášením SYS, např. L +/-, PA, L4, ROUTING.',
+                            'Routing (łącza, parametry, blokady) zmieniasz zdalnie przez CLI węzła: w oknie '
+                            'połączenia z logowaniem SYS, np. L +/-, PA, L4, ROUTING.',
+                            'Altera o encaminhamento (ligações, parâmetros, bloqueios) remotamente pela CLI do nó: '
+                            'na janela da ligação com login SYS, p. ex. L +/-, PA, L4, ROUTING.',
+                            'Il routing (collegamenti, parametri, blocchi) si cambia da remoto con la CLI del nodo: '
+                            'nella finestra di connessione con login SYS, ad es. L +/-, PA, L4, ROUTING.',
+                            'Маршрутизацию (линки, параметры, блокировки) меняй удалённо через CLI узла: в окне '
+                            'соединения со входом SYS, напр. L +/-, PA, L4, ROUTING.',
+                            'Маршрутизацію (лінки, параметри, блокування) змінюй віддалено через CLI вузла: у вікні '
+                            "з'єднання з входом SYS, напр. L +/-, PA, L4, ROUTING.",
+                            'Cambia el enrutamiento (enlaces, parámetros, bloqueos) a distancia con la CLI del nodo:'
+                            ' en la ventana de conexión con inicio SYS, p. ej. L +/-, PA, L4, ROUTING.'),
     'prpa_old_title': ('Tegenstation kent geen beheer op afstand (oude versie)',
                        "La station distante n'a pas d'administration à distance (ancienne version)",
                        'Protistanice neumí vzdálenou správu (stará verze)',
