@@ -388,6 +388,17 @@ Neu:
   einer Node als Farbwechsel in ihrer Gruppe auf. Alternativwege zeigt das Schema nur für ein gewähltes Ziel;
   ein gewählter Link zeigt statt eines Fächers „+n Alternativen“. Beim Zoomen stehen Namen nur, wo sie frei
   sind. Farben, Marken, Filter und Bedienung bleiben.
+- Routing: Kommen noch Daten für eine Verbindung über das Netz (Circuit), die PoPT schon beendet hat, geht das
+  Trennsignal (DISREQ) jetzt an die richtige Verbindung der Gegenstelle, die damit sofort endet. Vorher war es
+  wie bei TheNetNode falsch adressiert; die Gegenstelle blieb offen, bis ihre Wiederholungen aufgaben oder bis zu
+  einer Stunde. Für unbekannte Verbindungen sendet PoPT kein Trennsignal mehr.
+- Routing: Verbindungen über das Netz (Circuits) laufen jetzt auch über langsame Funk-Links (1200 Bd) stabil.
+  Vorher gab ein Circuit sein ganzes Fenster auf einmal an den Link und wiederholte Rahmen, die dort noch auf
+  das Senden warteten; nach drei Versuchen brach er ab, schon auf ungestörtem Kanal (größere Texte, Forward,
+  Dateien). Jetzt gibt er nur so viele Rahmen an den Link, wie dessen Warteschlange fassen soll (neuer Parameter
+  „L4: max. Rahmen in L2-Warteschlange“, ab Werk 4, 0 = aus), und wiederholt nie einen Rahmen, der noch wartet.
+  Neuer Parameter „L4: Start-SRTT“ (ab Werk 1000 wie bisher) für die Laufzeit, mit der ein neuer Circuit
+  rechnet.
 - Routing: Trennt eine Verbindung über das Netz (Circuit) direkt nach dem letzten Text, geht dieser Text
   jetzt noch hinaus. Vorher ging er verloren, z. B. das „FQ“ einer BBS am Ende eines Forwards oder der
   Abschiedstext eines Nutzers; die Gegenstelle sah nur das Trennen. Kann der Circuit den Text 60 s lang

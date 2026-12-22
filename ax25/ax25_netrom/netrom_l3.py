@@ -13,6 +13,7 @@ import time
 
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
+from ax25.ax25_netrom.l2_queue import count_l3_enqueue
 from cfg.logger_config import logger
 from core.routing.debug_log import get as get_debug_log
 from core.routing.constants import (
@@ -53,7 +54,7 @@ class NetRomL3:
                 return True
             return False
         peer.l3_activity = time.time()
-        conn.send_l3_frame(frame, 0xCF)
+        count_l3_enqueue(peer, conn, lambda: conn.send_l3_frame(frame, 0xCF))
         peer.stats['tx_frames'] += 1
         peer.stats['tx_bytes'] += len(frame)
         self.e.trace('TX', peer, frame)
