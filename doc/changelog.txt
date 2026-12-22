@@ -60,6 +60,18 @@ Neu:
   fragt das Werkzeug vorher nach (ohne Terminal nur mit `--yes`; `--yes` überspringt nur die Frage, keine Prüfung).
   Jede Änderung steht mit dem vollen Pfad des Programms im Audit. Wirkt beim
   nächsten Start.
+- Einstellungen: Neue Seite „Netz-Inventar“. Dort lässt sich das Netz-Inventar (Stationen, Wege und Positionen,
+  die PoPT aus NET/ROM, MH-Liste, APRS, BBS und eigenen Verbindungen lernt) einschalten und je Quelle wählen.
+  Vorher ließ es sich nie einschalten. Speichern startet oder stoppt das Sammeln sofort, ohne Neustart; die Seite
+  zeigt, ob es läuft. Ab Werk bleibt es aus, ohne Datenbank wird nichts gesammelt.
+- User-DB: Ist die Datei UserDB.json beim Start nicht lesbar, läuft PoPT mit leerer User-DB und speichert sie bis
+  zum Neustart nicht. Das stand bisher nur im Log. Jetzt gibt es nach dem Start eine Monitorzeile und ein
+  Hinweisfenster, im User-DB-Fenster steht oben ein Hinweis, und Speichern/OK melden „nicht gespeichert“.
+- User-DB-Übersicht: neues Filterfeld (Call, Name, QTH, Locator, filtert beim Tippen). Die Karte zeigt höchstens
+  1000 Stationen, die zuletzt verbundenen zuerst (im Fenster einstellbar), und sagt „n von m gezeigt“, wenn sie
+  kürzt. Mit sehr vielen Einträgen öffnen und reagieren User-DB- und MH-Fenster deutlich schneller.
+- User-DB-Fenster, Reiter Login: neues Häkchen „Auto-Login: altes PoPT-Prompt (2.127.11) erlauben“ je Station,
+  nur aktiv mit Auto-Login.
 - CLI wie TNN für unbekannte Stationen (Stufe guest): TIME, STAT, TALK, CQ und BEACON gehen jetzt auch für Gäste,
   bestehende Konfigurationen bekommen sie einmalig dazu (vom Sysop entfernte Befehle bleiben entfernt). "S" ist
   STAT und öffnet nie mehr den SYS-Login; SYS geht ab SY.
