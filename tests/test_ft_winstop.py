@@ -189,6 +189,36 @@ class TestCompressTypes(unittest.TestCase):
         self.assertEqual(fc.choose(offers, ['gzip'], 400), '')        # not smaller than the file
         self.assertEqual(fc.choose(offers, [], 1000), '')
 
+    def test_unpack_bounded_per_feed(self):
+        """ FT-C1 (TESTWACHE): one rx block of a bomb never hands out more than SIZE + 1; then feed/end refuse """
+        import gzip
+        types = ['gzip'] + (['LZMA'] if 'LZMA' in fc.TYPES else [])
+        for name in types:
+            with self.subTest(name):
+                bomb = fc.TYPES[name][0](b'\0' * (4 << 20))
+                u = fc.unpacker(name, 4096)
+                self.assertEqual(sum(len(p) for p in u.feed(bomb)), 4097)
+                with self.assertRaises(fc.CompressError):
+                    u.feed(b'x')
+                with self.assertRaises(fc.CompressError):
+                    u.end()
+        raw = bytes(range(256)) * 300                   # exactly SIZE, fed in small pieces: still fine
+        for name in types:
+            with self.subTest(name + ' exact'):
+                packed = fc.TYPES[name][0](raw)
+                u = fc.unpacker(name, len(raw))
+                out = b''.join(b''.join(u.feed(packed[i:i + 97])) for i in range(0, len(packed), 97))
+                self.assertEqual(out + u.end(), raw)
+        u = fc.unpacker('gzip', 10)                     # one byte too many: handed out, then end() refuses
+        self.assertEqual(sum(len(p) for p in u.feed(gzip.compress(b'y' * 11))), 11)
+        with self.assertRaises(fc.CompressError):
+            u.end()
+
+    def test_offer_length_ascii_digits_only(self):
+        """ FT-C2 (TESTWACHE) """
+        self.assertEqual(fc.parse_offers('gzip,\u0661\u0662\u0663,LZH,\u00b2'), {})
+        self.assertEqual(fc.parse_offers('gzip,123'), {'gzip': 123})
+
     def test_cfg_default_gzip_only(self):
         self.assertEqual(normalize_ft_cfg({})['didadit_compress_types'], ['gzip'])
         self.assertEqual(normalize_ft_cfg(dict(didadit_compress_types=['LZMA', 'PPMd', 'gzip']))

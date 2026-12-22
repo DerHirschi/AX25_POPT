@@ -44,52 +44,79 @@ class _Lzh2048(LZHUF_Comp):
     TB_SIZE = N + LZHUF_Comp.F - 1
 
 
-# -- unpackers: feed(data) -> list of pieces (each at most CHUNK), end() -> last piece; CompressError on damage
+# -- unpackers: feed(data) -> list of pieces (each at most CHUNK), end() -> last piece; CompressError on damage.
+# A stream unpacker never hands out more than size + 1 bytes over all feeds (FT-C1, TESTWACHE: one rx block of a
+# zip bomb must not become many MiB): it stops there, the caller sees the excess, a further feed or end() raises.
 
-class _ZlibUnpacker:
-    def __init__(self):
+class _Bounded:
+    def __init__(self, size: int):
+        self._size = max(0, int(size))
+        self._total = 0
+
+    def _room(self) -> int:
+        """ max_length for the next piece: up to one byte over size (so that the caller sees the excess), >= 1 """
+        return max(1, min(CHUNK, self._size - self._total + 1))
+
+    def _over(self) -> bool:
+        return self._total > self._size
+
+    def _check_open(self):
+        if self._over():
+            raise CompressError('unpacked data larger than SIZE')
+
+    def _take(self, piece: bytes, out: list):
+        if piece:
+            self._total += len(piece)
+            out.append(piece)
+
+
+class _ZlibUnpacker(_Bounded):
+    def __init__(self, size: int):
+        super().__init__(size)
         self._d = zlib.decompressobj(16 + zlib.MAX_WBITS)
 
     def feed(self, data: bytes) -> list:
+        self._check_open()
         out = []
         try:
-            while data:
+            while data and not self._over():
                 if self._d.eof:
                     raise CompressError('data after the end of the gzip stream')
-                piece = self._d.decompress(data, CHUNK)
-                if piece:
-                    out.append(piece)
+                self._take(self._d.decompress(data, self._room()), out)
                 data = self._d.unconsumed_tail
         except zlib.error as e:
             raise CompressError(f'gzip data damaged: {e}') from e
         return out
 
     def end(self) -> bytes:
+        self._check_open()
         try:
-            tail = self._d.flush()
+            tail = self._d.flush(self._room())
         except zlib.error as e:
             raise CompressError(f'gzip data damaged: {e}') from e
         if not self._d.eof or self._d.unused_data:
             raise CompressError('gzip stream incomplete')
+        self._total += len(tail)
+        self._check_open()
         return tail
 
 
-class _LzmaUnpacker:
-    def __init__(self):
+class _LzmaUnpacker(_Bounded):
+    def __init__(self, size: int):
+        super().__init__(size)
         self._d = lzma.LZMADecompressor(format=lzma.FORMAT_XZ)
 
     def feed(self, data: bytes) -> list:
+        self._check_open()
         out = []
         try:
-            while True:
+            while not self._over():
                 if self._d.eof:
                     if data or self._d.unused_data:
                         raise CompressError('data after the end of the LZMA stream')
                     break
-                piece = self._d.decompress(data, CHUNK)
+                self._take(self._d.decompress(data, self._room()), out)
                 data = b''
-                if piece:
-                    out.append(piece)
                 if self._d.needs_input:
                     break
         except lzma.LZMAError as e:
@@ -97,6 +124,7 @@ class _LzmaUnpacker:
         return out
 
     def end(self) -> bytes:
+        self._check_open()
         if not self._d.eof or self._d.unused_data:
             raise CompressError('LZMA stream incomplete')
         return b''
@@ -143,11 +171,11 @@ def _pack_lzma(raw: bytes):
 
 # name -> (packer, unpacker factory(size), confirmed by spec and peer)
 TYPES = {
-    'gzip': (_pack_gzip, lambda size: _ZlibUnpacker(), True),
+    'gzip': (_pack_gzip, lambda size: _ZlibUnpacker(size), True),
     'LZH': (_pack_lzh, lambda size: _LzhUnpacker(size) if size <= LZH_MAX else None, False),
 }
 if lzma is not None:
-    TYPES['LZMA'] = (_pack_lzma, lambda size: _LzmaUnpacker(), False)
+    TYPES['LZMA'] = (_pack_lzma, lambda size: _LzmaUnpacker(size), False)
 DEFAULT_TYPES = ('gzip',)
 KNOWN_NAMES = ('gzip', 'LZH', 'LZMA')       # the settings may name these (LZMA only where lzma is built in)
 
@@ -194,7 +222,7 @@ def parse_offers(value: str, max_pairs: int = 8) -> dict:
     for i in range(0, len(parts) - 1, 2):
         name = canonical(parts[i])
         length = parts[i + 1]
-        if name and length.isdigit() and len(length) <= 10:
+        if name and length.isascii() and length.isdigit() and len(length) <= 10:     # FT-C2: '²', '١٢٣'
             offers[name] = int(length)
     return offers
 

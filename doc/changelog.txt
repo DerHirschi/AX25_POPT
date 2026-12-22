@@ -1284,7 +1284,8 @@ Neu:
   - DIDADIT: Weitere Kompressionsarten sind vorbereitet: LZH (FBB-LZHUF, Dateien bis 512 KiB) und LZMA. Ab Werk
     bleibt nur gzip an, weil die Kennungen von WinSTOP noch nicht anhand eines Mitschnitts geprüft sind. Bietet
     der Sender mehrere Arten an, nimmt PoPT die kleinste, die es kennt. Unbekannte Arten wie PPMd werden
-    übergangen.
+    übergangen. Beim Entpacken entsteht nie mehr als die angekündigte Dateigröße, auch nicht kurzzeitig im
+    Speicher: Eine kleine, stark gepackte Datei kann PoPT nicht mehr mit vielen MiB belasten.
   - Ein abgebrochener AutoBIN-Empfang lässt sich per DIDADIT fortsetzen (gleiche Station, gleicher Name,
     gleiche Größe), wenn der AutoBIN-Sender Fortsetzen angeboten hatte. Die letzten Bytes kommen dabei neu
     (ab Werk 512, einstellbar), weil dort Reconnect-Text stehen kann. Der Sender prüft den Rest per MD5.
