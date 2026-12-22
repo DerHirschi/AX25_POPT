@@ -324,7 +324,23 @@ class TestSysFacade(unittest.TestCase):
         self.assertEqual(len(items), LOG_LINES)
         self.assertTrue(items[-1]['text'].endswith(f'line {LOG_LINES + 49}'))
 
-    def test_bbs_forward_not_available_yet(self):
+    def test_bbs_partner_states(self):
+        self.core.get_bbs = lambda: SimpleNamespace(get_partner_states=lambda: {
+            'MD7NOD': {'state': 'connected', 'queued_pn': 2, 'queued_bl': 1, 'last_ok': self.now - 60,
+                       'next_try': None, 'last_err': ''},
+            'MD8FAR': {'state': 'error', 'queued_pn': 4, 'queued_bl': 0, 'last_ok': None,
+                       'next_try': self.now + 300, 'last_err': 'refused by 192.0.2.9'},
+            'MD9ODD': {'state': '<b>x</b>'}})
+        rows = self.f.section('bbs')['items']
+        self.assertEqual([(r['bbs'], r['state'], r['waiting']) for r in rows],
+                         [('MD7NOD', 'connected', 3), ('MD8FAR', 'error', 4), ('MD9ODD', '', 0)])
+        self.assertNotIn('192.0.2.9', rows[1]['error'])
+        o = self.f.section('overview')
+        self.assertEqual((o['forward_waiting'], o['forward_errors']), (7, 1))
+
+    def test_bbs_missing_not_available(self):
+        self.assertIsNone(self.f.section('bbs'))                    # BBS object without get_partner_states
+        self.core.get_bbs = lambda: None                            # no BBS at all
         self.assertIsNone(self.f.section('bbs'))
 
     def test_overview(self):

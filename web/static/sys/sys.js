@@ -120,6 +120,8 @@
     t.classList.remove('warn', 'bad');
     if (cls) { t.classList.add(cls); }
   }
+  const BBS_STATE = { connected: ['verbunden', ''], waiting: ['wartet', ''], error: ['Störung', 'bad'],
+    blocked: ['gesperrt', 'warn'], off: ['aus', 'off'], pms: ['PMS', 'off'] };
   const STATE_TEXT = { pending: ['wartet auf Funk', 'warn'], limited: ['nur lesen', 'warn'], full: ['voll', ''], off: ['aus', 'off'] };
 
   // ------------------------------------------------------------------ views
@@ -131,7 +133,7 @@
     $('s-conns').textContent = ok ? 'Threads ' + d.threads + (d.rss_mb ? ' · ' + d.rss_mb + ' MB' : '') : '';
     $('t-mh').textContent = ok && d.mh_1h !== null ? d.mh_1h : '–';
     $('t-bbs').textContent = ok && d.forward_waiting !== null ? d.forward_waiting : '–';
-    $('s-bbs').textContent = ok && d.forward_waiting !== null ? 'wartend · ' + d.forward_errors + ' Fehler' : NA;
+    $('s-bbs').textContent = ok && d.forward_waiting !== null ? 'wartend · ' + d.forward_errors + ' mit Störung' : NA;
     tileState('tile-bbs', ok && d.forward_errors ? 'warn' : '');
     $('t-acc').textContent = ok && d.accounts_waiting !== null ? d.accounts_waiting : '–';
     tileState('tile-acc', ok && d.accounts_waiting ? 'warn' : '');
@@ -198,8 +200,10 @@
   function renderBbs(d) {
     const items = d && d.available ? d.items : null;
     fill($('rows-bbs'), items && items.map(function (b) {
-      return row([[b.bbs, 'm'], [b.waiting, 'num'], [b.errors, 'num'], clock(b.last)]);
-    }), 4, 'nichts in der Warteschlange');
+      const st = BBS_STATE[b.state] || [b.state || '?', 'off'];
+      return row([[b.bbs, 'm'], [pill(st[0], st[1]), ''], [b.waiting, 'num'], clock(b.last), [clock(b.next), 'hide-s'],
+        [b.error || '', 'hide-s']]);
+    }), 6, 'keine Forward-Partner');
     if (items) { badge('n-bbs', items.reduce(function (s, b) { return s + b.waiting; }, 0), 'warn'); }
   }
 

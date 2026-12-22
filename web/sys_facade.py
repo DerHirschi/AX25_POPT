@@ -25,6 +25,7 @@ LOG_LINES = 500             # lines of the log tail
 LOG_TAIL_BYTES = 256 * 1024
 LOG_LINE_MAX = 400
 MH_HOUR = 3600
+BBS_STATES = ('connected', 'waiting', 'error', 'blocked', 'off', 'pms')
 SECTIONS = ('overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'log')
 
 
@@ -152,16 +153,21 @@ class SysFacade:
         return {'items': rows[:LIST_MAX], 'total': len(rows)}
 
     def _bbs(self):
-        """ Forward queue per neighbour BBS: the read function of DEV-BBS is still missing -> not available. """
+        """ Forward partners from bbs.get_partner_states() (DEV-BBS BBS>WEB-9: memory only, never blocks).
+        No BBS (get_bbs() None) or no such function -> not available. """
         bbs = self._get('get_bbs')
-        fn = getattr(bbs, 'web_forward_status', None)
+        fn = getattr(bbs, 'get_partner_states', None) if bbs is not None else None
         if not callable(fn):
-            raise LookupError('forward status')
+            raise LookupError('partner states')
         raw = fn() or {}
         rows = []
-        for item in list(raw.get('items') or [])[:LIST_MAX]:
-            rows.append({'bbs': _txt(item.get('bbs'), 40), 'waiting': _num(item.get('waiting')),
-                         'errors': _num(item.get('errors')), 'last': _ts(item.get('last'))})
+        for call in sorted(raw)[:LIST_MAX]:
+            item = raw[call] if isinstance(raw[call], dict) else {}
+            state = str(item.get('state', '') or '')
+            rows.append({'bbs': _txt(call, 12), 'state': state if state in BBS_STATES else '',
+                         'waiting': _num(item.get('queued_pn')) + _num(item.get('queued_bl')),
+                         'last': _ts(item.get('last_ok')), 'next': _ts(item.get('next_try')),
+                         'error': _mask_ips(_txt(item.get('last_err'), 80))})
         return {'items': rows}
 
     def _accounts_list(self) -> list:
@@ -248,7 +254,7 @@ class SysFacade:
             len([a for a in accounts['items'] if a['state'] in ('pending', 'limited')]),
             'bans': None if sec is None else sec['bans'],
             'forward_waiting': None if bbs is None else sum(r['waiting'] for r in bbs['items']),
-            'forward_errors': None if bbs is None else sum(r['errors'] for r in bbs['items']),
+            'forward_errors': None if bbs is None else len([r for r in bbs['items'] if r['state'] == 'error']),
             'events': [] if sec is None else sec['events'][:10],
         }
 
