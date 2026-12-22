@@ -22,6 +22,7 @@ import struct
 import tempfile
 import threading
 import time
+import tracemalloc
 import unittest
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
@@ -42,6 +43,8 @@ PORT_ID = 6
 ANSWER_TIMEOUT = 30.0          # an answer later than this is a hang
 FLOOD_TIMEOUT = 180.0          # after 10..40 commands at once: the answers of all before the last one
 WATCHDOG_MAX = 10.0            # the port loop may not stand still longer
+TRACE = os.environ.get('SOAK_TRACE', '1') != '0'     # tracemalloc: growth by code line, warm-up -> end
+TRACE_TOP = 25
 LINE_SPECIAL = {0x00, 0x08, 0x0A, 0x0D, 0x7F, 0xFF}     # bytes the line editor/decoder does not pass through
 
 
@@ -327,7 +330,8 @@ class TestTelnetSoak(unittest.TestCase):
             c.send(rnd.choice(self.prp) + rnd.choice((b'', b'\r\n')))
         if rnd.random() < 0.5:                           # broken frame and binary noise
             frame = rnd.choice(self.prp)
-            c.send(frame[:rnd.randint(1, len(frame) - 1)])
+            # cut after the 5 byte head: a cut head would take its length from the noise (up to 64 KB, by design)
+            c.send(frame[:rnd.randint(6, len(frame) - 1)])
             # binary noise without 8D/8F: a random 8D 81 would be a new frame head with any length up to 64 KB
             noise = [b for b in range(0x80, 0xFF) if b not in (0x8D, 0x8F)]
             c.send(bytes(rnd.choice(noise) for _ in range(rnd.randint(1, 300))) + b'\r\n')
@@ -396,6 +400,22 @@ class TestTelnetSoak(unittest.TestCase):
         self.pause.clear()
         return rss_mb()
 
+    @staticmethod
+    def snapshot():
+        import gc
+        gc.collect()
+        return tracemalloc.take_snapshot().filter_traces((tracemalloc.Filter(False, tracemalloc.__file__),
+                                                         tracemalloc.Filter(False, __file__)))
+
+    @staticmethod
+    def report_growth(before, after):
+        stats = after.compare_to(before, 'lineno')
+        total = sum(st.size_diff for st in stats)
+        log(f'tracemalloc growth from the first quiet point to the end: {total / 1e6:.2f} MB')
+        for st in stats[:TRACE_TOP]:
+            frame = st.traceback[0]
+            log(f'  {st.size_diff / 1e3:+9.1f} kB {st.count_diff:+7d} blocks  {frame.filename}:{frame.lineno}')
+
     def test_soak(self):
         workers = [threading.Thread(target=self.worker, args=(n,), daemon=True, name=f'soak_client_{n}')
                    for n in range(WORKERS)]
@@ -404,6 +424,10 @@ class TestTelnetSoak(unittest.TestCase):
         time.sleep(2)
         rss = [self.quiet_point('warm-up', None, None)]
         base_threads, base_fds = self.base
+        if TRACE:
+            tracemalloc.start(1)
+            self.addCleanup(tracemalloc.stop)
+            snap0 = None
         log(f'soak {MINUTES} min, {WORKERS} clients, quiet point every {QUIET_EVERY:.0f} s, PRP frames {len(self.prp)}')
         end = time.time() + MINUTES * 60
         next_quiet = time.time() + QUIET_EVERY
@@ -427,11 +451,15 @@ class TestTelnetSoak(unittest.TestCase):
             if time.time() >= next_quiet:
                 next_quiet = time.time() + QUIET_EVERY
                 rss.append(self.quiet_point(f'quiet {len(rss)}', base_threads, base_fds))
+                if TRACE and snap0 is None:
+                    snap0 = self.snapshot()     # first quiet point after warm-up: caches filled
         self.stop.set()
         for w in workers:
             w.join(ANSWER_TIMEOUT * 3)
         self.assertFalse([w.name for w in workers if w.is_alive()], 'clients hang')
         rss.append(self.quiet_point('end', base_threads - WORKERS, base_fds))
+        if TRACE and snap0 is not None:
+            self.report_growth(snap0, self.snapshot())
         log('stats', self.stats)
         log('longest times (s)', {k: round(v, 1) for k, v in self.times.items()})
         log(f'rss at the quiet points (MB): {[round(r, 1) for r in rss]}; watchdog max {watchdog_max:.2f} s')
