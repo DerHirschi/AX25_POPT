@@ -34,6 +34,7 @@ from gui.routing.common import SortableTree, palette
 
 POLL_MS = 100
 REFRESH_MS = 60000
+ROWS_SHOWN = 2000                   # most rows a Tk table of this window gets (newest first; bug hunt many stations)
 REFRESH_LOG = Throttle(900.0)       # a lasting refresh fault: one log line per 15 min, not one per refresh
 TIME_FMT = '%d.%m.%Y %H:%M'
 COL = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
@@ -364,7 +365,8 @@ class RouteAuditWindow(PoPTToplevel):
         elif self.model is not None and self.model.area == SUGGESTIONS:
             text = f"{s('ra_k_suggestions')}: {len((self._sug or {}).get('open') or [])}"
         else:
-            text = s('ra_status').format(len(self._rows))
+            text = (s('ra_status_cut').format(ROWS_SHOWN, len(self._rows)) if len(self._rows) > ROWS_SHOWN
+                    else s('ra_status').format(len(self._rows)))
         self._status.configure(text=text)
 
     # ================================================================ drawing
@@ -515,14 +517,17 @@ class RouteAuditWindow(PoPTToplevel):
                     else:
                         cells.append(value)
                 rows.append((idx, cells, ()))
-        self._other.set_rows(rows)
+        self._other.set_rows(rows[:ROWS_SHOWN])
 
     def _show_routes(self, table):
         s = self._getTabStr
         self._rows = list(getattr(table, 'rows', None) or [])
         direct = s('ra_direct')
         rows = []
-        for idx, (row, (hops, assumed)) in enumerate(zip(self._rows, route_hops(self._rows))):
+        # rows come newest first: the Tk table gets at most ROWS_SHOWN (60 000 stations were 237 000 routes - the
+        # window hung minutes inserting them); export and the hop states still see every route
+        shown = list(zip(self._rows, route_hops(self._rows)))[:ROWS_SHOWN]
+        for idx, (row, (hops, assumed)) in enumerate(shown):
             quality = row[COL['quality']]
             tag = ()
             if row[COL['connects']] and quality is not None:

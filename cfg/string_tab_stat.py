@@ -1275,6 +1275,20 @@ _ROUTE_AUDIT = {
         '{} маршрутів',
         '{} rutas',
     ),
+    # bug hunt many stations: the table shows the newest ROWS_SHOWN routes (Tk table), search/port narrows it
+    'ra_status_cut': (
+        'Neueste {} von {} Wegen angezeigt – Suche oder Port grenzt ein',
+        'Newest {} of {} routes shown – search or port narrows it',
+        'Nieuwste {} van {} routes getoond – zoeken of poort beperkt',
+        '{} routes les plus récentes sur {} affichées – recherche ou port pour filtrer',
+        'Zobrazeno nejnovějších {} z {} tras – hledání nebo port zúží výběr',
+        'Pokazano najnowsze {} z {} tras – wyszukiwanie lub port zawęża',
+        'Mostradas as {} rotas mais recentes de {} – pesquisa ou porta filtra',
+        'Mostrate le {} rotte più recenti su {} – ricerca o porta restringe',
+        'Показаны новейшие {} из {} маршрутов – поиск или порт сужает выбор',
+        'Показано найновіші {} з {} маршрутів – пошук або порт звужує вибір',
+        'Mostradas las {} rutas más recientes de {} – búsqueda o puerto filtra',
+    ),
     'ra_k_routes': (
         'Wege',
         'Routes',

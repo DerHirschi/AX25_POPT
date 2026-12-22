@@ -271,5 +271,53 @@ class TestRouteAuditFindings(TestRouteAuditWindow):
                     self.assertLessEqual(body.winfo_reqheight(), body.winfo_height())
 
 
+
+class TestManyRoutes(unittest.TestCase):
+    """ Bug hunt many stations (pi1: 60 000 stations = 237 000 routes): the window put every route into the Tk
+    table and hung for minutes. Now the newest ROWS_SHOWN; the status says so; export keeps every route. """
+
+    def setUp(self):
+        from datetime import timedelta
+        from tests.test_route_audit import NOW, ent
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.withdraw()
+        mh = FakeMH()
+        mh.MH_db = {1: {f'MD1{i:03d}': ent(f'MD1{i:03d}', [], [[]], NOW - timedelta(minutes=i)) for i in range(30)}}
+        mh.hist = []
+        self.hub = StatisticsHub(None, factories=())
+        self.hub.register(provider(mh))
+        core = SimpleNamespace(get_statistics=lambda: self.hub)
+        root_win = SimpleNamespace(main_win=self.root, toplevel_manager=SimpleNamespace(), get_PH_mainGUI=lambda: core)
+        self.patch = mock.patch('gui.route_audit.window.ROWS_SHOWN', 10)
+        self.patch.start()
+        from gui.route_audit.window import RouteAuditWindow
+        self.win = RouteAuditWindow(root_win)
+
+    def tearDown(self):
+        if hasattr(self, 'win'):
+            self.patch.stop()
+            self.win.destroy_win()
+            self.hub.stop(timeout=2.0)
+            self.root.destroy()
+
+    def test_newest_rows_only(self):
+        self.win._nav.selection_set('ax25_routes')
+        self.root.update()
+        end = time.monotonic() + 8.0
+        while time.monotonic() < end and not (self.win._pending == 0 and self.win._rows):
+            self.root.update()
+            time.sleep(0.02)
+        tree = self.win._table.tree
+        self.assertEqual(len(self.win._rows), 30)                       # every route for export/hops
+        self.assertEqual(len(tree.get_children()), 10)
+        targets = [tree.item(i, 'values')[0] for i in tree.get_children()]
+        self.assertEqual(targets[0], 'MD1000')                          # newest first
+        self.assertNotIn('MD1029', targets)
+        self.assertEqual(self.win._status.cget('text'), self.win._getTabStr('ra_status_cut').format(10, 30))
+
+
 if __name__ == '__main__':
     unittest.main()
