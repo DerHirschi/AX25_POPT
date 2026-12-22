@@ -496,7 +496,9 @@ class NetRomL4Session:
         """ User/CLI wants to disconnect: DISREQ is sent by the L4 after the TX queue is empty """
         if self._disconnected or getattr(self, 'end_pending', False):
             return                          # circuit gone, the end is queued for the core thread
-        end_streams = getattr(self._prp_remote, 'end_streams', None) if self._has_prp else None
+        # getattr: sessions built without __init__ (tests, D6 fakes) have no PRP
+        prp = None if getattr(self, 'is_link', False) else getattr(self, '_prp_remote', None)
+        end_streams = getattr(prp, 'end_streams', None)
         if callable(end_streams):
             # like L2: monitor/log stream subscriptions end, their queue is dropped (never raises)
             end_streams()
