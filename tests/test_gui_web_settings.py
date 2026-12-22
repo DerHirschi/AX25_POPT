@@ -82,7 +82,7 @@ class TestCollect(unittest.TestCase):
 class TestChoice(unittest.TestCase):
     def test_parse_and_confirm(self):
         field = [f for f in wm.fields('bbs') if f['key'] == 'map_tiles'][0]
-        self.assertEqual([v for v, _n in wm.choice_names(field, DE)], ['off', 'cache', 'fetch'])
+        self.assertEqual([v for v, _n in wm.choice_names(field, DE)], ['off', 'cache', 'fetch', 'folder'])
         cfg = getNew_web_cfg()
         form = wm.form_from_cfg(cfg)
         for given, want in (('cache', 'cache'), ('fetch', 'fetch'), ('bogus', 'off'), ('', 'off')):

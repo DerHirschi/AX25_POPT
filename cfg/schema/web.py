@@ -126,16 +126,21 @@ def _entries():
                  owner='DEV-Web'))
     names = {'off': ('Aus (nur Gitter)', 'Off (grid only)'),
              'cache': ('Nur gespeicherte Kacheln', 'Stored tiles only'),
-             'fetch': ('Fehlende Kacheln nachladen', 'Fetch missing tiles')}
+             'fetch': ('Fehlende Kacheln nachladen', 'Fetch missing tiles'),
+             'folder': ('Kacheln aus eigenem Ordner', 'Tiles from own folder')}
     ret.append(P('web.bbs.map_tiles', group='web.bbs', label=('Karte: Hintergrund', 'Map: background'),
                  help=('Aus: nur das Maidenhead-Gitter. Nur gespeicherte: Kacheln, die die Karte der GUI schon geladen '
                        'hat; der Browser fragt keinen fremden Server, es wird nichts nachgeladen. Nachladen: fehlende '
                        'Kacheln holt der PoPT-Rechner beim Kachelserver der GUI-Karte (OpenStreetMap); der Server sieht '
-                       'dann die IP dieses Rechners und welche Gegend angesehen wird. Nur nach Rückfrage.',
+                       'dann die IP dieses Rechners und welche Gegend angesehen wird. Nur nach Rückfrage. Eigener Ordner: '
+                       'Kacheln, die du selbst nach data/map_tiles_web/<z>/<x>/<y>.png legst; PoPT lädt nichts. Die '
+                       'Quellenangabe kommt aus ATTRIBUTION.txt in diesem Ordner.',
                        'Off: Maidenhead grid only. Stored tiles: tiles the GUI map already loaded; the browser asks no '
                        'other server, nothing is fetched. Fetch: the PoPT computer fetches missing tiles from the tile '
                        'server of the GUI map (OpenStreetMap); that server then sees the IP of this computer and which '
-                       'area is looked at. Only after a confirmation.'),
+                       'area is looked at. Only after a confirmation. Own folder: tiles you put into '
+                       'data/map_tiles_web/<z>/<x>/<y>.png yourself; PoPT downloads nothing. The attribution comes from '
+                       'ATTRIBUTION.txt in that folder.'),
                  type='choice', choices=tuple((v, names[v]) for v in CHOICES['map_tiles']), remote=False,
                  restart=True, owner='DEV-Web'))
     return ret
