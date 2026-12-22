@@ -68,6 +68,14 @@ def _link_types() -> tuple:
     return tuple(t for t in LINK_TYPES if t not in LOCAL_LINK_TYPES)
 
 
+def own_calls(cfg, routing: dict) -> set:
+    """ the node call and every own station call, exact SSID (SECURITY>PLAN-HEADLESS-8: never a link to them) """
+    calls = {_norm_call(call) for call in dict(cfg.get_stat_CFGs())}
+    calls.add(_norm_call(routing.get('node_call', '')))
+    calls.discard('')
+    return calls
+
+
 def check_host(host) -> str:
     """ '' if host may be the AXIP address of a neighbour (one host: IP or host name), else the reason """
     host = str(host or '').strip()
@@ -221,6 +229,10 @@ def run_node(cfg, switch: str, call=None, alias=None, dry_run=False, out=print) 
         if not clean or clean != str(alias).strip().upper():
             out(f"--node-alias '{alias}': up to 6 characters A-Z, 0-9, - or _; nothing changed")
             return EXIT_ERROR
+        link_calls = {_norm_call(lk.get('call')) for lk in new.get('links', [])}
+        if clean in link_calls:
+            out(f"--node-alias '{clean}' is the call of a link; nothing changed")
+            return EXIT_ERROR
         new['alias'] = clean
     nodes = rc.get_node_stations(cfg)
     if call is not None:
@@ -300,6 +312,13 @@ def run_node_link(cfg, action: str, spec: str, qual=None, dry_run=False, out=pri
             f"{(port_cfg or {}).get('parm_PortTyp') or 'no AXIP port'}); nothing changed")
         return EXIT_ERROR
     old = rc.normalize_routing_cfg(cfg.get_routing_cfg())
+    if action == 'add' and link['call'] in own_calls(cfg, old):
+        # a link to itself loops, and over AXIP it ties the own call to a foreign address (SECURITY>PLAN-HEADLESS-8)
+        out(f"--node-link: {link['call']} is an own call (node or station), not a neighbour; nothing changed")
+        return EXIT_ERROR
+    if action == 'add' and link['call'] == _norm_call(old.get('alias', '')):
+        out(f"--node-link: {link['call']} is the node alias; nothing changed")
+        return EXIT_ERROR
     new = rc.copy_cfg(old)
     links = new.setdefault('links', [])
     key = (link['call'], link['port_id'])

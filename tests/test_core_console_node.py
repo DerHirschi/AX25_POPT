@@ -251,6 +251,25 @@ class TestLink(Base):
     def test_unknown_action(self):
         self.assertEqual(self.link(FakeCfg(), 'set', 'MD2NOD,0'), 2)
 
+    def test_own_calls_never_a_link(self):
+        # SECURITY>PLAN-HEADLESS-8: node call, own stations (exact SSID), node alias
+        cfg = FakeCfg(routing=dict(enabled=True, node_call='MD1NOD', alias='PINODE'))
+        cfg.stations['MD1ABC-7'] = {'stat_parm_cli': CLI_TYP_SYSOP}
+        for spec in ('MD1NOD,0', 'md1nod-0,0', 'MD1ABC,0', 'MD1ABC-7,1,N,192.0.2.10,10093', 'PINODE,0'):
+            with self.subTest(spec=spec):
+                self.out.clear()
+                self.assertEqual(self.link(cfg, 'add', spec), 2)
+                self.assertIn('nothing changed', self.text())
+        self.assertEqual((cfg.stored, self.audit), ([], []))
+        self.assertEqual(self.link(cfg, 'add', 'MD1ABC-8,0'), 0, self.out)        # other SSID: a neighbour
+        self.assertEqual(self.link(cfg, 'add', 'MD1NOD-1,0'), 0, self.out)
+
+    def test_alias_not_a_link_call(self):
+        cfg = FakeCfg(routing=dict(links=[dict(call='MD2NOD', port_id=0)]))
+        self.assertEqual(self.node(cfg, 'on', alias='MD2NOD'), 2)
+        self.assertIn('is the call of a link', self.text())
+        self.assertEqual(cfg.stored, [])
+
 
 class TestAudit(unittest.TestCase):
     def test_audit_missing_gives_a_note(self):
