@@ -119,6 +119,10 @@ There is no radio or network protocol of its own. A notification is text.
    - Then the message is dropped, with a throttled WARNING in the log.
    - While a target reports a problem (e.g. BBS not running), nothing is sent and no attempt is counted.
      The message waits in the queue.
+   - A target may say "not now" (rate limit, service not reachable, token refused): the message waits for the
+     time the target names (1 s to 1 h) and no attempt is counted. A long outage is bounded by the queue.
+   - A target may say "refused for good" (e.g. Telegram does not take this text): the message is dropped at once
+     with a throttled WARNING, without the 3 further attempts.
 5. **Stop.** PoPT publishes `station` (stopped), flushes open groups and empties the queues once without
    throttling, for at most about 3 s.
 - **Port watch:** every 10 s the hub reads the state of the configured ports. A port that stops gives
@@ -137,7 +141,7 @@ There is no radio or network protocol of its own. A notification is text.
 ## 5. Errors, edge cases, limits
 
 - Inbox at most 500 events, per target at most 50 messages. On overflow the oldest goes (counter
-  `dropped`).
+  `dropped`, throttled WARNING per target).
 - 4 delivery attempts, then dropped (counter `failed`).
 - An error in a target never stops the hub. A broken periodic job never stops notifications.
 - A source that calls `publish()` never waits for a target.

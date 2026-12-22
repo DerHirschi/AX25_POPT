@@ -61,9 +61,19 @@ The whole section is local only: neither PRP remote maintenance nor the web inte
 
 ## 3. Limits and PoPT behaviour
 
-- **Rate:** at least 1 s between two messages to Telegram. Equal events are merged within `window_s`. Failures
-  are retried with a growing pause, at most 4 attempts; then the message is dropped with a throttled WARNING. If
-  one chat fails, the other chats do not get the message twice.
+- **Rate:** at least 1 s between two messages to Telegram, 3 s if a group chat (negative ID) is configured
+  (Telegram allows about 20 messages a minute there). Equal events are merged within `window_s`. If one chat
+  fails, the other chats do not get the message twice.
+- **Errors by kind** (`TelegramError` carries the HTTP/API code):
+  - 429 Too Many Requests: wait `retry_after` seconds; the message is kept, no attempt counted.
+  - Telegram not reachable (no answer, 5xx): wait 30, 60, 120, then 300 s; the message is kept, no attempt
+    counted. One WARNING at the start, one INFO when it works again.
+  - 401/404 (token refused): the target reports the problem for 10 min, messages wait; one WARNING.
+  - 403 or 400 "chat not found" (bot blocked, removed from the group, wrong ID): that chat is left out for 1 h, the
+    other chats get the message; a throttled WARNING with the masked chat ID. If every chat refuses, the target
+    reports the problem and messages wait.
+  - other 400 (Telegram refuses the text): the message is dropped at once.
+  - anything else: up to 4 attempts with a growing pause, then dropped with a throttled WARNING.
 - **Long polling:** timeout 25 s, HTTP time limit 10 s plus 25 s. On network or API errors PoPT pauses 5, 15, 30,
   60, 120 and 300 s, then stays at 300 s; after the first successful poll the pause is 5 s again. The thread never
   ends because of an error. If a server answers an empty list at once, PoPT waits 1 s (no busy loop).
@@ -84,7 +94,7 @@ The whole section is local only: neither PRP remote maintenance nor the web inte
 | `api_url` only Telegram or loopback, no redirect | tested |
 | Settings tab: token never visible, test button, confirmation for details | tested (virtual display) |
 | **Real Telegram service** (create bot, message arrives, `/status` answers, group with negative ID) | **not tested** |
-| Telegram throttling (429 with `retry_after`) | treated as a general error and retried after the hub pause; `retry_after` is not evaluated |
+| Error kinds 429 with `retry_after`, 5xx, no answer, 401, 403, 400 chat not found, 400 other (fake Bot API) | tested |
 
 ## 5. Amateur radio note
 

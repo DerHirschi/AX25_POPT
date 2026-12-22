@@ -24,7 +24,7 @@ from collections import deque
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger
 from cfg.notify_cfg import normalize_notify_cfg, target_wants, target_details
-from core.notify.targets import make_target, mask_ips  # noqa: F401  (mask_ips: public here as well)
+from core.notify.targets import TargetBusy, TargetRejected, make_target, mask_ips  # noqa: F401  (mask_ips: public)
 from core.notify.texts import text as _text
 
 OWN_CALL_EVENTS = ('own_call_suspect', 'own_call_check')     # O2 (core/security), CATEGORIES
@@ -34,6 +34,7 @@ INBOX_MAX     = 500         # events waiting for the worker
 OUTBOX_MAX    = 50          # messages waiting per target
 MAX_TRIES     = 4           # delivery attempts per message
 RETRY_BASE_S  = 30.0        # backoff: 30, 60, 120 s
+BUSY_WAIT_S   = (1.0, 3600.0)   # bounds of a wait a target asks for (TargetBusy)
 PORT_PROBE_S  = 10.0        # port watch interval
 PORT_GRACE_S  = 120.0       # a port that never ran: port_down after this time
 TICK_S        = 1.0
@@ -409,6 +410,9 @@ class NotifyHub:
         if len(box) >= OUTBOX_MAX:
             self._given_up(name, box.popleft())
             self.dropped += 1
+            log_throttled(logger, logging.WARNING, ('notify', 'outbox_full', name),
+                          f"Notify: target {name}: {OUTBOX_MAX} messages waiting, the oldest dropped "
+                          f"({self.dropped} in all)")
         box.append(_Out(body[:MAX_TEXT]))
 
     def _sync_targets(self, cfg):
@@ -466,6 +470,21 @@ class NotifyHub:
         out = box[0]
         try:
             ok = bool(target.send(out.text))
+        except TargetBusy as ex:
+            # the service can't take it now (rate limit, outage): keep it, no attempt used up
+            wait = min(max(ex.wait, BUSY_WAIT_S[0]), BUSY_WAIT_S[1])
+            self._next_send[name] = now + wait
+            log_throttled(logger, logging.INFO, ('notify', 'busy', name),
+                          f"Notify: target {name}: {ex.reason}, {len(box)} waiting, next try in {int(wait)} s")
+            return False
+        except TargetRejected as ex:
+            # refused for good: retrying the same text gives the same answer
+            self._given_up(name, box.popleft(), target)
+            self.failed += 1
+            self._next_send[name] = now + target.min_gap_s
+            log_throttled(logger, logging.WARNING, ('notify', 'rejected', name),
+                          f"Notify: target {name}: message refused ({ex.reason}), dropped ({self.failed} in all)")
+            return False
         except Exception as ex:
             logger.debug(f"Notify: {name}: {ex!r}")
             ok = False

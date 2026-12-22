@@ -34,6 +34,9 @@ class FakeBotAPI:
         self.sent = []
         self.updates = []
         self.fail_chats = set()
+        self.fail_code = 409            # an error the target only counts as one attempt (N1: 429/5xx/403 differ)
+        self.fail_desc = 'Conflict'
+        self.fail_params = None
         self.paths = []
         api = self
 
@@ -50,7 +53,10 @@ class FakeBotAPI:
                 method = self.path.rsplit('/', 1)[-1]
                 if method == 'sendMessage':
                     if params.get('chat_id') in api.fail_chats:
-                        return self._answer(429, {'ok': False, 'description': 'Too Many Requests'})
+                        answer = {'ok': False, 'error_code': api.fail_code, 'description': api.fail_desc}
+                        if api.fail_params is not None:
+                            answer['parameters'] = api.fail_params
+                        return self._answer(api.fail_code, answer)
                     api.sent.append((params['chat_id'], params['text']))
                     return self._answer(200, {'ok': True, 'result': {'message_id': len(api.sent)}})
                 if method == 'redirect':
@@ -143,7 +149,7 @@ class TestTarget(_Case):
         with self.assertLogs('PoPT', 'DEBUG') as logs:
             self.assertFalse(target.send('alarm'))
         self.assertNotIn(TOKEN, '\n'.join(logs.output))
-        self.assertIn('HTTP 429', '\n'.join(logs.output))
+        self.assertIn('HTTP 409', '\n'.join(logs.output))
         self.assertFalse([x for x in logs.output if x.startswith('WARNING')])  # one try: DEBUG only (N2)
         self.fake.fail_chats = set()
         self.assertTrue(target.send('alarm'))
