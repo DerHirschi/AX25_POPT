@@ -12,6 +12,9 @@ from prp.prp_const import PRP_FNC_TAB
 from UserDB.UserDBmain import USER_DB
 
 
+# PRP admin and what hangs on it: only for the level 'admin' or own rights (N54, _prp_admin_allowed)
+PRP_ADMIN_ONLY = ('prp_admin', 'prp_log_dl')
+
 class GUI_PRP_Rights(ttk.Frame):
     """
     Tab für PRP-Rechte im UserDB-Notebook.
@@ -292,7 +295,7 @@ class GUI_PRP_Rights(ttk.Frame):
             return
 
         level_rights = POPT_CFG.right_level_tab[level]
-        self._set_cmd_vars(level_rights)
+        self._set_cmd_vars(level_rights, level=level)
 
     def _keep_hidden(self, rights) -> None:
         """ Custom rights of the entry: remember what has no check box (commands of other modules), so
@@ -301,17 +304,24 @@ class GUI_PRP_Rights(ttk.Frame):
         self._hidden_custom = {key: [f for f in rights.get(key, []) if f not in self._vars_wo and f != 'all']
                                for key in ('no_login', 'with_login')}
 
-    def _set_cmd_vars(self, rights: dict):
+    def _set_cmd_vars(self, rights: dict, level: str = None):
         """ Ticks the boxes exactly as N54 grants the lists (core.rights.legacy._lists): 'all' without login is
             only the no_login list of the level 'basic', everything else of it counts after the login.
             Ticking every box for it made the first click store all function rights without login as Custom
-            (RECHTE>USERDB-2). """
+            (RECHTE>USERDB-2).
+            level: the level shown (None = own rights, Custom). PRP admin and its log download come only with the
+            level 'admin' or own rights (rights_manager._prp_admin_allowed) - never through another level, so
+            'extended' with 'all' after the login no longer ticks them (RECHTE>USERDB-3). """
+        from UserDB.rights_manager import PRP_ADMIN_LEVEL
+        never = set() if level is None or level == PRP_ADMIN_LEVEL else set(PRP_ADMIN_ONLY)
         allowed_wo = set(rights.get('no_login', []) or [])
         allowed_w = set(rights.get('with_login', []) or [])
         all_w = 'all' in allowed_w or 'all' in allowed_wo
         if 'all' in allowed_wo:
             basic = POPT_CFG.right_level_tab.get('basic', {}) if isinstance(POPT_CFG.right_level_tab, dict) else {}
             allowed_wo = (allowed_wo - {'all'}) | {f for f in (basic or {}).get('no_login', []) or [] if f != 'all'}
+        allowed_wo -= never
+        allowed_w -= never
         for func, var in self._vars_wo.items():
             if func in allowed_wo:
                 var[0].set(True)
@@ -320,7 +330,7 @@ class GUI_PRP_Rights(ttk.Frame):
             else:
                 var[0].set(False)
                 self._vars_w[func][1].configure(state='normal')
-                if func in allowed_w or all_w:
+                if func in allowed_w or (all_w and func not in never):
                     self._vars_w[func][0].set(True)
                     var[1].configure(state='disabled')
                 else:

@@ -109,6 +109,29 @@ class RightsTabTest(unittest.TestCase):
         self.assertFalse(set(self.base.rights['no_login']) & set(CLI_FUNCTION_RIGHTS))
         self.assertTrue(set(self.base.rights['no_login']) <= basic | {'all'})
 
+    def test_prp_admin_only_with_level_admin_or_own_rights(self):
+        """ RECHTE>USERDB-3: 'extended' has 'all' after the login, but PRP admin needs the level 'admin'
+        (_prp_admin_allowed). The boxes must not show it, else one click (-> Custom) stores prp_admin. """
+        import gui.UserDB.guiUserDB_rights as tab_mod
+        prp = [f for f in tab_mod.PRP_ADMIN_ONLY if f in self.tab._vars_w]
+        self.assertIn('prp_admin', prp)
+        self.base.rights = 'extended'
+        self.load(self.base)
+        for f in prp:
+            with self.subTest(right=f):
+                self.assertFalse(self.tab._vars_w[f][0].get())
+                self.assertFalse(self.tab._vars_wo[f][0].get())
+        self.assertTrue(self.tab._vars_w['cli_esc'][0].get() or self.tab._vars_wo['cli_esc'][0].get())
+        self.tab._level_var.set('Custom')
+        self.tab.save()
+        self.assertFalse(set(prp) & set(self.base.rights['with_login'] + self.base.rights['no_login']))
+        self.base.rights = 'admin'                                 # the level 'admin': shown after the login
+        self.load(self.base)
+        self.assertTrue(self.tab._vars_w['prp_admin'][0].get())
+        self.base.rights = {'no_login': [], 'with_login': ['all']}  # own rights with 'all': PRP admin counts
+        self.load(self.base)
+        self.assertTrue(self.tab._vars_w['prp_admin'][0].get())
+
     def test_level_chosen_drops_hidden_custom_names(self):
         self.base.rights = {'no_login': ['QUIT'], 'with_login': ['XYZOTHER']}
         self.load(self.base)
