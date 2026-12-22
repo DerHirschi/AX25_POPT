@@ -46,6 +46,18 @@ class SkipRowTest(_Base):
         self.run_until(T0 + 5 * 60)
         self.assertGreaterEqual([r['reason'] for r in self.pl.history(eid='a')].count('nocall'), 4)
 
+    def test_sr04_listener_gets_what_the_history_keeps(self):
+        """ the history file (listener) must not get the repeats either: they came back after a restart """
+        got = []
+        self.pl.add_listener(got.append)
+        self.prov.add('a', plan=new_cfg(intervall=1))
+        self.pl.register(self.prov)
+        self.pl.tick()
+        self.assertEqual(self.pl.suspend('a'), (True, ''))
+        self.run_until(T0 + 5 * 60)
+        self.assertEqual([r['reason'] for r in got], [P.REASON_SUSPENDED])
+        self.assertGreaterEqual(self.pl.entry('a')['skip_count'], 4)             # counted every time
+
 
 if __name__ == '__main__':
     unittest.main()

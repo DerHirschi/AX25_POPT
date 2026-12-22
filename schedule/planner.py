@@ -676,10 +676,11 @@ class Planner:
             st = self._stats.setdefault(entry.kind, {OK: 0, SKIPPED: 0, ERROR: 0})
             st[result] = st.get(result, 0) + 1
             self._late_max = max(self._late_max, rec['late_s'])
-            if result != SKIPPED or (self._cfg['log_skips'] and not repeat):
+            kept = result != SKIPPED or (self._cfg['log_skips'] and not repeat)
+            if kept:
                 self._history.append(rec)
             self._changed()
-            listeners = list(self._listeners)
+            listeners = list(self._listeners) if kept else []     # the history file holds what the history holds
         if result == ERROR and entry.mode == MODE_RUN and not str(reason).startswith(REASON_EXCEPTION):
             # an error answer without an exception (that path logs itself) was only in the history (log audit R39);
             # observe entries report through report(), their sources log their own errors (SCHEDULER>LOGS-1)
