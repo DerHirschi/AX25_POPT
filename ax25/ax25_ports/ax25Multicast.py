@@ -181,26 +181,22 @@ class ax25Multicast:
                         + (f": {', '.join(str(m) for m in members)}" if members else ''))
             for member_call in members:
                 self._mcast_member_timeout[str(member_call)] = init_to
-                if member_call in self._mcast_member_add_list:
-                    # Updating AXIP Address from UserDB
-                    if hasattr(user_db, 'get_AXIP'):
-                        user_db_add: tuple = tuple(user_db.get_AXIP(member_call))
-                        if not user_db_add:
-                            continue
-                        if not user_db_add[0]:
-                            continue
-                        mcast_add = self._mcast_member_add_list.get(member_call, ())
-                        if not mcast_add:
-                            self._update_member_ip_list(member_call, user_db_add)
-                            continue
-                        if not mcast_add[0]:
-                            self._update_member_ip_list(member_call, user_db_add)
-                            continue
-                        if user_db_add == mcast_add:
-                            continue
-                        if all((not check_ip_add_format(mcast_add[0]),
-                                check_ip_add_format(user_db_add[0]))):
-                            self._update_member_ip_list(member_call, user_db_add)
+                # address from the UserDB: fills a missing entry too (spec 3.6; before, only members that already
+                # had an entry in mcast_axip_list were looked up)
+                if not hasattr(user_db, 'get_AXIP'):
+                    continue
+                user_db_add: tuple = tuple(user_db.get_AXIP(member_call) or ())
+                if len(user_db_add) < 2 or not user_db_add[0]:
+                    continue
+                mcast_add = self._mcast_member_add_list.get(member_call, ())
+                if not mcast_add or not mcast_add[0]:
+                    self._update_member_ip_list(member_call, user_db_add)
+                    continue
+                if user_db_add == mcast_add:
+                    continue
+                if all((not check_ip_add_format(mcast_add[0]),
+                        check_ip_add_format(user_db_add[0]))):
+                    self._update_member_ip_list(member_call, user_db_add)
 
         logger.debug('MCast: member addresses: ' + ', '.join(
             f'{member_call}>{_fmt_add(member_add)}' for member_call, member_add in self._mcast_member_add_list.items()))

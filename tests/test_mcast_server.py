@@ -622,6 +622,27 @@ class TestRegistration(McastEnv):
         self.assertIsNone(self.srv.get_member_channel('MD7XYZ'))
 
 
+class TestStartFromUserDb(McastEnv):
+    """ spec 3.6: on start addresses from the user DB fill missing entries """
+
+    def user_db(self, entries):
+        return SimpleNamespace(get_AXIP=lambda call: entries.get(call, ('', 0)))
+
+    def test_member_without_entry_gets_the_user_db_address(self):
+        """ Bug hunt 22.12. (DEV-Plan-Protokoll KANN): a channel member without any mcast_axip_list entry was not
+            looked up and stayed without address """
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, channels={0: ['MD1AAA', 'MD2BBB']})
+        self.make_server(cfg, user_db=self.user_db({'MD2BBB': (IP_B, 10094)}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), (IP_B, 10094))
+        self.rx(make_frame('MD1AAA', IP_A, 10093))
+        self.assertEqual(self.port.tx_targets(), [(IP_B, 10094)])
+
+    def test_member_unknown_to_the_user_db_stays_without_address(self):
+        cfg = mcast_cfg(members={'MD1AAA': (IP_A, 10093)}, channels={0: ['MD1AAA', 'MD2BBB']})
+        self.make_server(cfg, user_db=self.user_db({}))
+        self.assertEqual(self.srv.get_member_ip('MD2BBB'), ())
+
+
 class TestChannels(McastEnv):
     def setUp(self):
         cfg = three_members()
