@@ -247,9 +247,162 @@ class HubTest(unittest.TestCase):
         self.assertFalse(hub.rx(0, self._conf(A, B, info)))
 
     def test_sign_error_request_refused(self):
+        """ C.3.1: signed on release; a disk error there ends the request with on_done(False), nothing sent """
         self.a._store.sign = mock.Mock(side_effect=OSError('disk'))
-        self.assertFalse(self._request())
+        self.assertTrue(self._request())
+        self.a.process()
+        self.assertEqual(self.air, [])
+        self.assertEqual(self.done, [(False, None)])
         self.assertFalse(self.a.busy(B))
+
+    def test_no_key_request_refused(self):
+        self.assertFalse(self.a.request(A, 'MD9QQQ', 0, 1, b'x', lambda ok, ans: None))
+
+    # ---------------------------------------------------------------- appendix C.3.1 / B.4 point 7 / B.5
+    def _out_of(self, name):
+        return [dgram.decode(f[5]) for f in self.air if f[0] == name]
+
+    def test_request_repeat_takes_new_counter(self):
+        """ T17a: every send of a request has its own counter and tag, same request id and data """
+        self.b.unregister_service(1)
+        self._request()
+        sent = []
+        for _ in range(12):
+            self.a.process()
+            sent += [f for f in self.air if f[0] == 'a']
+            self.air.clear()
+            self.clock.now += 60.0
+        dgs = [dgram.decode(f[5]) for f in sent]
+        self.assertEqual(len(dgs), 1 + hub_mod.RETRY_MAX)
+        self.assertEqual(len({d.counter for d in dgs}), len(dgs))
+        self.assertEqual({(d.req_id, d.data) for d in dgs}, {(0, b'17=1')})
+
+    def test_lost_answer_repeat_new_counter_not_executed(self):
+        """ T17b: answer lost, repeat with a new counter -> stored answer again, service runs once """
+        self._request()
+        self.a.process()
+        first = self.air.pop(0)
+        self.b.rx(0, self._conf(A, B, first[5]))
+        self.b.process()
+        ans1 = self._out_of('b')
+        self.air.clear()
+        self.a.process()                                 # repeat timer set
+        self.clock.now += 60.0
+        self.a.process()                                 # repeat with a new counter
+        rep = self.air.pop(0)
+        self.assertNotEqual(dgram.decode(rep[5]).counter, dgram.decode(first[5]).counter)
+        self.clock.now += 10.0
+        self.b.rx(0, self._conf(A, B, rep[5]))
+        self.b.process()
+        ans2 = self._out_of('b')
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(ans2[0].req_counter, dgram.decode(rep[5]).counter)
+        self.assertGreater(ans2[0].counter, ans1[0].counter)          # T17g: new answer counter
+        self.a.rx(0, self._conf(B, A, [f for f in self.air if f[0] == 'b'][0][5]))
+        self.a.process()
+        self.assertEqual(self.done, [(True, b'state:17=1')])
+
+    def test_answer_to_first_send_still_counts(self):
+        """ an answer carrying the counter of an earlier send of the open request is taken """
+        self._request()
+        self.a.process()
+        first = self.air.pop(0)
+        self.b.rx(0, self._conf(A, B, first[5]))
+        self.b.process()
+        late = [f for f in self.air if f[0] == 'b'][0]
+        self.air.clear()
+        self.a.process()
+        self.clock.now += 60.0
+        self.a.process()                                 # repeat already out
+        self.assertEqual(len(self.air), 1)
+        self.air.clear()
+        self.a.rx(0, self._conf(B, A, late[5]))
+        self.a.process()
+        self.assertEqual(self.done, [(True, b'state:17=1')])
+
+    def test_same_req_id_other_data_is_new(self):
+        """ B.4.7: same REQ_ID with other DATA is a new request """
+        store = self.a._store
+        for data in (b'17=1', b'17=0'):
+            ctr, tag = store.sign(A, B, 1, 5, data)
+            self.b.rx(0, self._conf(A, B, dgram.encode(dgram.Datagram(1, 5, ctr, data, tag))))
+            self.b.process()
+            self.clock.now += 10.0
+        self.assertEqual(self.calls, [(A, b'17=1'), (A, b'17=0')])
+
+    def test_limits_shared_by_both_matches(self):
+        """ T17e: alternating new-counter repeats and old-style replays: at most RETRY_MAX answers again """
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()                                 # executed, answer 1
+        store = self.a._store
+        for i in range(10):
+            self.clock.now += hub_mod.RETRY_BASE_S
+            if i % 2:
+                self.b.rx(0, self._conf(A, B, info))     # old-style
+            else:
+                ctr, tag = store.sign(A, B, 1, 0, b'17=1')
+                self.b.rx(0, self._conf(A, B, dgram.encode(dgram.Datagram(1, 0, ctr, b'17=1', tag))))
+            self.b.process()
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(len(self._out_of('b')), 1 + hub_mod.RETRY_MAX)
+
+    def test_replay_after_ttl_not_answered(self):
+        """ T17f: a recorded request played back after DUP_TTL_S: no answer, service not run """
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.air.clear()
+        self.clock.now += hub_mod.DUP_TTL_S + 1
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.assertEqual(self.air, [])
+        self.assertEqual(len(self.calls), 1)
+
+    def test_new_request_after_ttl_runs_again(self):
+        """ after DUP_TTL_S a repeat with a new counter is a new request (valid tag, new counter) """
+        info = self._recorded_request()
+        self.b.rx(0, self._conf(A, B, info))
+        self.b.process()
+        self.clock.now += hub_mod.DUP_TTL_S + 1
+        ctr, tag = self.a._store.sign(A, B, 1, 0, b'17=1')
+        self.b.rx(0, self._conf(A, B, dgram.encode(dgram.Datagram(1, 0, ctr, b'17=1', tag))))
+        self.b.process()
+        self.assertEqual(len(self.calls), 2)
+
+    def test_answers_again_never_same_bytes(self):
+        """ T17g: every answer sent again is signed anew: no two answer frames alike """
+        info = self._recorded_request()
+        for _ in range(6):
+            self.b.rx(0, self._conf(A, B, info))
+            self.b.process()
+            self.clock.now += hub_mod.RETRY_BASE_S
+        frames = [f[5] for f in self.air if f[0] == 'b']
+        self.assertEqual(len(frames), 1 + hub_mod.RETRY_MAX)
+        self.assertEqual(len(set(frames)), len(frames))
+        ctrs = [dgram.decode(f).counter for f in frames]
+        self.assertEqual(ctrs, sorted(set(ctrs)))
+
+    def test_counter_order_on_air(self):
+        """ C.3.1: signed on release, so frames of one direction leave in counter order (prio answers first) """
+        self.a.register_service(1, 'GPIO', self._service)
+        self.b.request(B, A, 0, 1, b'q', lambda ok, ans: None)
+        self._request()                                  # a: request queued (not prio)
+        self.b.process()
+        self.a.rx(0, self._conf(B, A, self.air.pop(0)[5]))
+        self.a.process()                                 # a: answer (prio) and request in one burst
+        ctrs = [d.counter for d in self._out_of('a')]
+        self.assertEqual(len(ctrs), 2)
+        self.assertEqual(ctrs, sorted(ctrs))
+
+    def test_answer_sign_error_logged_not_sent(self):
+        info = self._recorded_request()
+        self.b._store.sign = mock.Mock(side_effect=OSError('disk'))
+        with mock.patch('prp.prp_ui.burst.log_throttled') as log:
+            self.b.rx(0, self._conf(A, B, info))
+            self.b.process()
+        self.assertEqual(self._out_of('b'), [])
+        self.assertTrue(log.called)
 
     def test_other_pid_or_text_ignored(self):
         self.assertFalse(self.b.rx(0, dict(self._conf(A, B, b'hallo'))))

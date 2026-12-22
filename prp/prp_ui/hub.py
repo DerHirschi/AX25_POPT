@@ -3,12 +3,17 @@ PRIO 76 U3: PRP datagram hub - request/answer over UI frames without a connectio
 DEV-Plan-Automation). Tk-free; one hub per core, its own worker thread (never the port thread).
 
 Receive (port thread, rx()): only cheap tests, then a bounded queue. Hub thread (process()):
-  decode -> datagram of a pair with a key (else dropped quietly) -> duplicate of a request already answered?
-  then the stored answer again (no second execution) -> signature and counter (ui_sig, counter on disk before
-  anything is carried out) -> service handler -> answer signed with the request counter -> burst planner.
-Client (request()): stop-and-wait, at most one open request per peer; a repeat sends the very same frame
-(same counter and tag) after T = 6 s + 4 s per digi + 2 x airtime, doubled with a random part, at most
-RETRY_MAX repeats, each only when the burst planner finds the channel quiet.
+  decode -> datagram of a pair with a key (else dropped quietly) -> old-style repeat of a request already
+  answered (same counter and tag)? then the stored answer again -> signature and counter (ui_sig, counter on disk
+  before anything is carried out) -> repeat by (service, request id, data)? then the stored answer again (no
+  second execution) -> service handler -> answer -> burst planner.
+Counters (spec appendix C.3.1, B.4 point 7, B.5): a frame is signed when the burst planner releases it, not when
+it is queued, so frames of one pair and direction leave in counter order whatever the planner's priority order.
+Every release takes a new counter and tag, repeats of requests and answers sent again included; an answer
+carries REQ_COUNTER = the counter of the request send it answers.
+Client (request()): stop-and-wait, at most one open request per peer; a repeat (same request id and data, new
+counter) after T = 6 s + 4 s per digi + 2 x airtime, doubled with a random part, at most RETRY_MAX repeats,
+each only when the burst planner finds the channel quiet. An answer to any send of the open request counts.
 
 Admission (SECURITY>PRP-23): off from the factory (prp_cfg 'ui_enabled'), and a frame is looked at only when
 a service is registered for it and a key exists for the pair; anything else is dropped without an answer and
@@ -33,6 +38,7 @@ DUP_CACHE      = 16             # answered requests kept per peer (repeat -> sam
 # request played back by a stranger must not make the station send without end (SECURITY>PRP-24 SOLL-A)
 RETRY_MAX      = 3
 RETRY_BASE_S   = 6.0
+DUP_TTL_S      = 180.0          # a cache entry answers repeats this long (SECURITY>PRP-41: 3 repeats over 2 digis)
 RETRY_DIGI_S   = 4.0
 BAUD_DEFAULT   = 1200
 AX25_UI_HEAD   = 20             # address, ctl, pid, flags, fcs (no digi)
@@ -44,22 +50,30 @@ def airtime_s(info_len: int, digis: int = 0, baud: int = BAUD_DEFAULT) -> float:
 
 
 class _Out:
-    """ one UI frame waiting in a burst planner """
-    __slots__ = ('own', 'peer', 'vias', 'info')
+    """ one UI frame waiting in a burst planner. build() -> info signs it on release (new counter each time);
+    est_len is the expected info length for the air time estimate before it is built. """
+    __slots__ = ('own', 'peer', 'vias', 'info', 'build', 'est_len')
 
-    def __init__(self, own, peer, vias, info):
-        self.own, self.peer, self.vias, self.info = own, peer, tuple(vias), bytes(info)
+    def __init__(self, own, peer, vias, info=None, build=None, est_len=0):
+        self.own, self.peer, self.vias = own, peer, tuple(vias)
+        self.info = None if info is None else bytes(info)
+        self.build = build
+        self.est_len = int(est_len) if info is None else len(self.info)
 
 
 class _Answered:
-    __slots__ = ('out', 'repeats', 'last')
+    """ an answered request (B.4 point 7): found again by (service, request id, data) with a valid tag and a new
+    counter, or old-style by the counter and tag of a send seen before. Limits count for both together. """
+    __slots__ = ('service', 'req_id', 'data', 'answer', 'vias', 'seen', 'created', 'repeats', 'last')
 
-    def __init__(self, out, now):
-        self.out, self.repeats, self.last = out, 0, now
+    def __init__(self, service, req_id, data, answer, vias, counter, tag, now):
+        self.service, self.req_id, self.data, self.answer, self.vias = service, req_id, data, answer, vias
+        self.seen = {(counter, tag)}
+        self.created, self.repeats, self.last = now, 0, now
 
 
 class _Pending:
-    __slots__ = ('own', 'peer', 'port_id', 'vias', 'service', 'req_id', 'counter', 'out', 'on_done',
+    __slots__ = ('own', 'peer', 'port_id', 'vias', 'service', 'req_id', 'data', 'counters', 'out', 'on_done',
                  'due', 'tries', 'wait')
 
 
@@ -83,7 +97,8 @@ class PRPDatagramHub:
         self._rx = deque()
         self._planners = {}                     # port id -> BurstPlanner
         self._pending = {}                      # peer -> _Pending
-        self._answered = {}                     # peer -> OrderedDict((service, id, counter, tag) -> _Answered)
+        self._answered = {}                     # peer -> OrderedDict(n -> _Answered), oldest first
+        self._answered_n = 0
         self._req_ids = {}                      # peer -> next request id
         self._thread = None
         self._stop = threading.Event()
@@ -140,10 +155,12 @@ class PRPDatagramHub:
         planner = self._planners.get(port_id)
         if planner is None:
             def send(out, _port=port_id):
-                self._send_ui(_port, out.own, out.peer, out.vias, out.info)
+                # signed now, on release (C.3.1): an error raises, the planner logs it and drops the frame
+                info = out.build() if out.build is not None else out.info
+                self._send_ui(_port, out.own, out.peer, out.vias, info)
             planner = BurstPlanner(lambda _port=port_id: self._quiet_for(_port), send, cfg=self._safe_cfg(),
                                    clock=self._clock, name=f'port {port_id}',
-                                   airtime=lambda out, _port=port_id: airtime_s(len(out.info), len(out.vias),
+                                   airtime=lambda out, _port=port_id: airtime_s(out.est_len, len(out.vias),
                                                                                 self._baud(_port)))
             self._planners[port_id] = planner
         return planner
@@ -160,35 +177,54 @@ class PRPDatagramHub:
     # ------------------------------------------------------------------ client
     def request(self, own, peer, port_id, service: int, data: bytes, on_done, vias=()) -> bool:
         """ send a signed request; on_done(ok: bool, answer_data: bytes or None) later from the hub thread.
-        False at once: off, busy (one open request per peer), no key, or the counter could not be stored. """
+        False at once: off, busy (one open request per peer), no key, data too long. The frame is signed when
+        it is released (C.3.1); if that fails (disk), on_done(False, None) follows. """
         own, peer = norm_call(own), norm_call(peer)
         vias = tuple(norm_call(c) for c in vias)
+        data = bytes(data or b'')
         if not self._is_on():
             return False
         with self._lock:
             if peer in self._pending:
                 return False
+            try:
+                usable = self._store.has_key(own, peer)
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, ('prp_ui_key', type(ex).__name__),
+                              f"PRP-UI: key for {peer} not readable ({type(ex).__name__})")
+                usable = False
+            if not usable or len(data) > dgram.DATA_MAX:
+                return False
             req_id = self._req_ids.get(peer, 0)
             self._req_ids[peer] = (req_id + 1) & 0xFF
-            try:
-                counter, tag = self._store.sign(own, peer, service, req_id, data)
-                info = dgram.encode(dgram.Datagram(service, req_id, counter, data, tag))
-            except Exception as ex:
-                log_throttled(logger, logging.WARNING, ('prp_ui_sign', type(ex).__name__),
-                              f"PRP-UI: request to {peer} not sent ({type(ex).__name__})")
-                return False
             p = _Pending()
-            p.own, p.peer, p.port_id, p.vias, p.service, p.req_id, p.counter = own, peer, port_id, vias, \
-                int(service) & 0xFF, req_id, counter
-            p.out, p.on_done, p.tries = _Out(own, peer, vias, info), on_done, 0
-            p.wait = RETRY_BASE_S + RETRY_DIGI_S * len(vias) + 2 * airtime_s(len(info), len(vias),
-                                                                             self._baud(port_id))
+            p.own, p.peer, p.port_id, p.vias, p.service, p.req_id, p.data = own, peer, port_id, vias, \
+                int(service) & 0xFF, req_id, data
+            p.counters = []
+            est = dgram.est_len(len(data), answer=False)
+            p.out = _Out(own, peer, vias, build=lambda _p=p: self._build_request(_p), est_len=est)
+            p.on_done, p.tries = on_done, 0
+            p.wait = RETRY_BASE_S + RETRY_DIGI_S * len(vias) + 2 * airtime_s(est, len(vias), self._baud(port_id))
             p.due = None                    # set once the frame left the planner
             self._pending[peer] = p
             if not self._planner(port_id).put(p.out, prio=False):
                 self._pending.pop(peer, None)
                 return False
             return True
+
+    def _build_request(self, p) -> bytes:
+        """ planner release: sign this send of the request with the next counter """
+        try:
+            counter, tag = self._store.sign(p.own, p.peer, p.service, p.req_id, p.data)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('prp_ui_sign', type(ex).__name__),
+                          f"PRP-UI: request to {p.peer} not sent ({type(ex).__name__})")
+            with self._lock:
+                if self._pending.get(p.peer) is p:
+                    self._finish(p, False)
+            raise
+        p.counters.append(counter)
+        return dgram.encode(dgram.Datagram(p.service, p.req_id, counter, p.data, tag))
 
     def busy(self, peer) -> bool:
         with self._lock:
@@ -270,26 +306,58 @@ class PRPDatagramHub:
         else:
             self._handle_request(port_id, peer, own, vias, dg, ip)
 
+    def _cache(self, peer):
+        """ the answered requests of peer, entries older than DUP_TTL_S removed """
+        cache = self._answered.setdefault(peer, OrderedDict())
+        now = self._clock()
+        for n in [n for n, e in cache.items() if now - e.created >= DUP_TTL_S]:
+            del cache[n]
+        return cache
+
+    def _answer_again(self, port_id, own, peer, entry, req_counter) -> None:
+        """ a repeat: the stored answer, signed anew on release with req_counter; limits for both kinds of repeat
+        together (SECURITY>PRP-24 SOLL-A, SECURITY>PRP-41) """
+        now = self._clock()
+        if entry.repeats >= RETRY_MAX or now - entry.last < RETRY_BASE_S:
+            log_throttled(logger, logging.INFO, ('prp_ui_repeat_drop', peer),
+                          f"PRP-UI: repeated request from {peer} not answered again (limit)")
+            return
+        entry.repeats += 1
+        entry.last = now
+        self._queue_answer(port_id, own, peer, entry, req_counter)
+
+    def _queue_answer(self, port_id, own, peer, entry, req_counter):
+        def build():
+            counter, tag = self._store.sign(own, peer, entry.service, entry.req_id, entry.answer,
+                                            req_counter=req_counter)
+            return dgram.encode(dgram.Datagram(entry.service, entry.req_id, counter, entry.answer, tag,
+                                               answer=True, req_counter=req_counter))
+        out = _Out(own, peer, tuple(reversed(entry.vias)), build=build,
+                   est_len=dgram.est_len(len(entry.answer), answer=True))
+        if not self._planner(port_id).put(out, prio=True):
+            log_throttled(logger, logging.WARNING, ('prp_ui_queue_full', port_id),
+                          f"PRP-UI: port {port_id}: send queue full, answer to {peer} dropped")
+
     def _handle_request(self, port_id, peer, own, vias, dg, ip):
         with self._lock:
             service = self._services.get(dg.service)
             if service is None:
                 return
-            cache = self._answered.setdefault(peer, OrderedDict())
-            key = (dg.service, dg.req_id, dg.counter, dg.tag)
-            old = cache.get(key)
-            if old is not None:                 # repeat: the same answer, not executed again (limited, SOLL-A)
-                now = self._clock()
-                if old.repeats >= RETRY_MAX or now - old.last < RETRY_BASE_S:
-                    log_throttled(logger, logging.INFO, ('prp_ui_repeat_drop', peer),
-                                  f"PRP-UI: repeated request from {peer} not answered again (limit)")
+            cache = self._cache(peer)
+            for entry in cache.values():
+                if (dg.counter, dg.tag) in entry.seen and entry.service == dg.service and entry.req_id == dg.req_id:
+                    # old-style repeat (same counter and tag, senders without C.3.1): no counter check
+                    self._answer_again(port_id, own, peer, entry, dg.counter)
                     return
-                old.repeats += 1
-                old.last = now
-                self._planner(port_id).put(old.out, prio=True)
-                return
         if not self._store.verify(peer, own, dg.service, dg.req_id, dg.counter, dg.data, dg.tag, ip=ip or None):
             return
+        with self._lock:
+            cache = self._cache(peer)
+            for entry in cache.values():
+                if (entry.service, entry.req_id, entry.data) == (dg.service, dg.req_id, dg.data):
+                    entry.seen.add((dg.counter, dg.tag))      # repeat with a new counter (C.3.1)
+                    self._answer_again(port_id, own, peer, entry, dg.counter)
+                    return
         name, handler = service
         try:
             answer = bytes(handler(peer, dg.data) or b'')
@@ -301,24 +369,24 @@ class PRPDatagramHub:
             log_throttled(logger, logging.WARNING, ('prp_ui_answer_len', name),
                           f"PRP-UI: answer of service {name} too long ({len(answer)}), not sent")
             return
-        counter, tag = self._store.sign(own, peer, dg.service, dg.req_id, answer, req_counter=dg.counter)
-        info = dgram.encode(dgram.Datagram(dg.service, dg.req_id, counter, answer, tag, answer=True,
-                                           req_counter=dg.counter))
-        out = _Out(own, peer, tuple(reversed(vias)), info)
         with self._lock:
-            cache[key] = _Answered(out, self._clock())
+            entry = _Answered(dg.service, dg.req_id, dg.data, answer, tuple(vias), dg.counter, dg.tag,
+                              self._clock())
+            cache = self._cache(peer)
+            self._answered_n += 1
+            cache[self._answered_n] = entry
             while len(cache) > DUP_CACHE:
                 cache.popitem(last=False)
-            self._planner(port_id).put(out, prio=True)
+            self._queue_answer(port_id, own, peer, entry, dg.counter)
 
     def _handle_answer(self, peer, own, dg, ip):
         with self._lock:
             p = self._pending.get(peer)
             if p is None or p.own != own or p.service != dg.service or p.req_id != dg.req_id \
-                    or dg.req_counter != p.counter:
-                return                          # late or foreign answer
+                    or dg.req_counter not in p.counters:
+                return                          # late or foreign answer (any send of the open request counts)
         if not self._store.verify(peer, own, dg.service, dg.req_id, dg.counter, dg.data, dg.tag,
-                                  req_counter=p.counter, ip=ip or None):
+                                  req_counter=dg.req_counter, ip=ip or None):
             return
         with self._lock:
             if self._pending.get(peer) is p:
