@@ -195,5 +195,71 @@ class RxM1M2(Rx):
         self.bbs.note_fwd_error.assert_called_once_with('MD2BBS', 'connect failed')
 
 
+class RxM3M6(Rx):
+    """ CONVERSE>BBS-5 M3-M6 (and CONVERSE>BBS-6): rotation, duplicate frames, parser end, flood """
+    test_note_once_for_own_call = test_split_over_two_frames = test_unknown_sender_ignored = None
+    test_switch_known_only_off = test_not_a_beacon = test_rx_switch_off = test_queue_limit = None
+    test_no_forward_by_default = test_forward_with_delay_and_gap = None
+    test_forward_only_if_we_are_listed_and_not_running = test_listed_station_is_no_forward_partner = None
+
+    def notes(self):
+        return [n[1] for n in self.bbs.get_beacon_notes()]
+
+    def test_m3_rotation_does_not_repeat_the_note(self):
+        other = b'Messages for\r MD5AAA MD6BBB\r'          # FBB rotation: a beacon without our call
+        self.rx(frame(), now=100.0)
+        self.rx(frame(other), now=2000.0)
+        self.rx(frame(), now=4000.0)
+        self.assertEqual(self.notes(), ['MD1BBS', 'MD3USR'])
+        self.rx(frame(b'Messages for\r None\r'), now=6000.0)   # list empty: all read
+        self.rx(frame(), now=8000.0)
+        self.assertEqual(self.notes(), ['MD1BBS', 'MD3USR'] * 2)
+
+    def test_m3_forgotten_after_a_long_time(self):
+        other = b'Messages for\r MD5AAA\r'
+        self.rx(frame(), now=100.0)
+        self.rx(frame(other), now=100.0 + mb.BeaconWatch.FORGET_AFTER_S + 60)
+        self.rx(frame(), now=100.0 + mb.BeaconWatch.FORGET_AFTER_S + 4000)
+        self.assertEqual(len(self.notes()), 4)
+
+    def test_m4_digipeated_copy_taken_once(self):
+        head, tail = FBB[:FBB.index(b' MD3USR')], b' MD3USR MD4ABC\r'
+        # original and digipeated copy of both frames: without M4 the seam gives 'MD4ABC\r MD3USR' twice
+        # and the cut copy of the head in the middle
+        self.rx(frame(head), frame(head), frame(tail), frame(tail))
+        self.assertEqual(self.notes(), ['MD3USR', 'MD4ABC'])
+        self.assertEqual(self.bbs._mb_rx_groups, {})
+
+    def test_m4_copy_does_not_insert_text(self):
+        with patch.object(self.bbs, '_on_mail_beacon') as seen:
+            self.rx(frame(b'Messages for MD3'), frame(b'Messages for MD3'), frame(b'USR\r'))
+        self.assertEqual(seen.call_args[0][2], 'Messages for MD3USR\r')
+
+    def test_m5_list_ends_at_first_other_word(self):
+        self.assertEqual(mb.beacon_calls('Messages for MD3USR MD4ABC-2\r73 de MD9XYZ'), ['MD3USR', 'MD4ABC'])
+        self.assertEqual(mb.beacon_calls('Mail for: MD3USR, MD4ABC. Info MD9XYZ'), ['MD3USR', 'MD4ABC'])
+        self.assertEqual(mb.beacon_calls('Messages for MD3USR-99'), [])
+
+    def test_m5_head_only_at_word_start(self):
+        for text in ('Send E-MAIL FOR MD3USR', 'see xMAIL FOR MD3USR', 'MAILS/MAIL FOR MD3USR'):
+            with self.subTest(text=text):
+                self.assertFalse(mb.has_call_list(text))
+                self.assertEqual(mb.beacon_calls(text), [])
+        self.assertEqual(mb.beacon_calls('E-mail for x. Mail for MD3USR'), ['MD3USR'])
+
+    def test_m6_flood_of_unknown_senders_does_not_fill_the_queue(self):
+        for n in range(BBS.MB_RX_MAX_Q + 10):
+            self.assertFalse(self.bbs.on_ui_frame(1, frame(frm=f'MD9E{n:02d}')))
+        self.assertTrue(self.bbs.on_ui_frame(1, frame()))                   # the real beacon still fits
+        self.assertEqual(len(self.bbs._mb_rx_q), 1)
+
+    def test_m6_groups_bounded_without_whitelist(self):
+        self.bbs._pms_cfg['mail_beacon_rx_known_only'] = False
+        for n in range(BBS.MB_RX_MAX_GROUPS + 15):
+            self.bbs.on_ui_frame(1, frame(frm=f'MD9E{n:02d}'))
+            self.bbs._mail_beacon_rx_task(now=0.0)          # not ready yet: groups stay open
+        self.assertEqual(len(self.bbs._mb_rx_groups), BBS.MB_RX_MAX_GROUPS)
+
+
 if __name__ == '__main__':
     unittest.main()
