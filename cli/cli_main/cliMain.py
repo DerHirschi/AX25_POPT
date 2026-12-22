@@ -1,5 +1,6 @@
 import logging
 import threading
+import time
 from cli.cli_send import send_cli
 from cli.cli_commands.cli_cmd_tnn import TALK_MAX
 from collections import deque
@@ -24,6 +25,7 @@ from cli.cli_commands.cli_cmd_sched import CliCmdSched
 from cli.cli_commands.cli_cmd_beacon import CliCmdBeacon
 from cli.cli_commands.cli_cmd_dxmode import CliCmdDxPipe
 from cli.cli_main.BaycomLogin import BaycomLogin
+from cli.cli_main import login_pw as lp
 from cli.cli_main.login_pw import is_login_ok
 from cli.cli_main.login_profile import login_values
 from cli.StringVARS import replace_StringVARS
@@ -99,6 +101,11 @@ def _norm_call(call) -> str:
 
 BLOCKED_TEXT = '\r # No access\r'
 SYSOP_RIGHT_LOG_THROTTLE = Throttle()      # R6: failed sysop right checks, per right and error type
+# U-2 (SECURITY>CLI-25/26): auto login to an old PoPT 2.127.11 ('Enter password chars>' without call)
+LEGACY_AUTO_SEND_S = 60         # our own SYS only this soon after the connect and before any user text
+LEGACY_AUTO_WINDOW_S = 30       # the one old prompt must come this soon after our SYS
+LEGACY_AUTO_WAIT_BLOCKS = 20    # input blocks (C-text of the partner) before the prompt, within the window
+LEGACY_AUTO_NOTE_THROTTLE = Throttle(interval=600)  # monitor note on failure, per partner
 VIA_WORDS = ('V', 'VI', 'VIA')     # C <call> [via] <digi> ...: the word is optional and abbreviable (TNN)
 MAX_PATH_DIGIS = 8                 # AX.25: at most 8 digis, our own station in front of a link included
 
@@ -303,6 +310,7 @@ class DefaultCLI(object):
         self._alias_running     = False     # command alias is being run (no alias chains)
 
         self._sys_login         = None
+        self._legacy_auto_until = None     # U-2: end of the window for the one old PoPT prompt
         self.sysop_priv         = False     # Priv an Gegenstation
 
         self.rtt_active         = False
@@ -885,8 +893,81 @@ class DefaultCLI(object):
             expected_call=self._to_call_str,
         )
         self._sys_login.attempts = 1
+        self._legacy_auto_until = None
+        if self._legacy_auto_login_ok():
+            # U-2: our own login command once, then exactly one old PoPT prompt within the window
+            self._sys_login = BaycomLogin(
+                sys_pw_parm=self._user_db_ent.sys_pw_parm,
+                sys_pw=self._user_db_ent.sys_pw,
+                login_cmd=str(self._user_db_ent.sys_pw_parm[-1] or '').strip() or 'SYS',
+                pw_type=lp.PW_TYPE_BAYCOM,
+                expected_call=self._to_call_str,
+                legacy_prompt=True,
+            )
+            self._sys_login.attempts = 1
+            self._legacy_auto_until = time.monotonic() + LEGACY_AUTO_WINDOW_S
+            cmd = self._sys_login.start().encode('ASCII', 'ignore')
+            self._legacy_auto_tx = len(cmd)
+            send_cli(self._connection, cmd)
+            logger.info(f'{self._logTag}Auto login: own login command sent (old PoPT prompt allowed)')
         self.change_cli_state(6)
         return True
+
+    def _legacy_auto_login_ok(self) -> bool:
+        """ U-2 (SECURITY>CLI-25/26): the old PoPT prompt only with the switch of this entry (SSID exact),
+            on our own direct connection to exactly that call, no call change by a node line, no hop,
+            within LEGACY_AUTO_SEND_S after the connect and before any user text. Fail closed. """
+        try:
+            ent = self._user_db_ent
+            if getattr(ent, 'sys_pw_legacy_popt', False) is not True:
+                return False
+            if lp.norm_pw_type(getattr(ent, 'sys_pw_type', 'BAYCOM'), lp.PW_TYPE_BAYCOM) != lp.PW_TYPE_BAYCOM:
+                return False
+            if not getattr(ent, 'sys_pw', ''):
+                return False
+            conn = self._connection
+            if not self._auto_login_allowed():
+                return False
+            for attr in ('call_by_line', 'call_by_reconnect', 'call_by_alias'):
+                if getattr(conn, attr, False) is not False:
+                    return False
+            fwd = getattr(conn, '_fwd_connect', None)        # never fwd_state(conn): that creates it
+            if fwd is not None and getattr(fwd, 'hops', None):
+                return False
+            wanted = getattr(conn, 'requested_call', None)
+            if not isinstance(wanted, str) or _norm_call(wanted) != _norm_call(self._to_call_str):
+                return False
+            if _norm_call(getattr(ent, 'call_str', '')) != _norm_call(self._to_call_str):
+                return False
+            if int(getattr(conn, 'tx_byte_count', 0) or 0) != 0:
+                return False
+            started = getattr(conn, 'time_start', None)
+            if not isinstance(started, datetime):
+                return False
+            return 0 <= (datetime.now() - started).total_seconds() <= LEGACY_AUTO_SEND_S
+        except Exception as ex:
+            logger.debug(f'{self._logTag}Auto login (old prompt): check failed ({type(ex).__name__})')
+            return False
+
+    def _legacy_user_sent(self) -> bool:
+        """ U-2: more sent on this connection than our own login command = user text (fail closed) """
+        try:
+            return int(getattr(self._connection, 'tx_byte_count', 0) or 0) > getattr(self, '_legacy_auto_tx', 0)
+        except Exception:               # noqa: BLE001 - unreadable counter: treat as user text
+            return True
+
+    def _legacy_auto_failed(self):
+        """ U-2: throttled monitor note with partner and switch name; never the password or characters """
+        call = str(self._to_call_str or '?')
+        if not LEGACY_AUTO_NOTE_THROTTLE.allow(call):
+            return
+        try:
+            api = getattr(self._port_handler, 'api', None)
+            fnc = getattr(api, 'sysmsg_to_gui', None)
+            if callable(fnc):
+                fnc(f'Auto login to {call} failed (old PoPT prompt 2.127.11 allowed)')
+        except Exception as ex:
+            logger.debug(f'{self._logTag}Auto login note: {type(ex).__name__}')
 
     def _auto_login_allowed(self) -> bool:
         """ Auto login only on our own outgoing connection (r18 _is_outgoing) to the call the user
@@ -1847,6 +1928,17 @@ class DefaultCLI(object):
             # print(1)
             self.change_cli_state(1)
             return ""
+        legacy_until = getattr(self, '_legacy_auto_until', None)
+        if legacy_until is not None and (time.monotonic() > legacy_until or self._legacy_user_sent()):
+            # U-2: the old prompt came too late (or never), or the user sent text meanwhile (the partner may
+            # be another station now): no answer, no new try on this connection
+            self._sys_login = None
+            self._legacy_auto_until = None
+            logger.warning(self._logTag + "Priv: Failed ! (old PoPT prompt: none in time)")
+            self._legacy_auto_failed()
+            self._gui_channel_status_change()
+            self.change_cli_state(1)
+            return ''
 
         inp = self._raw_input.decode(self._encoding[0], 'ignore')
         if 'OK\r' in inp or is_login_ok(inp, self._to_call_str, login_values()['ok_text']):  # BPQ
@@ -1861,11 +1953,15 @@ class DefaultCLI(object):
         res = self._sys_login.step(inp)
         if not res:
 
-            if self._sys_login.fail_counter >= BaycomLogin.MAX_WAIT_BLOCKS:
+            limit = BaycomLogin.MAX_WAIT_BLOCKS if legacy_until is None else LEGACY_AUTO_WAIT_BLOCKS
+            if self._sys_login.fail_counter >= limit:
                 del self._sys_login
                 self._sys_login = None
                 # print("Priv: Failed !")
                 logger.warning(self._logTag + "Priv: Failed !")
+                if legacy_until is not None:
+                    self._legacy_auto_until = None
+                    self._legacy_auto_failed()
                 self._gui_channel_status_change()
 
                 self.change_cli_state(1)

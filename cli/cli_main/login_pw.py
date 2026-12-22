@@ -156,7 +156,7 @@ def parse_login_prompt(text: str, expected_call=None, legacy_ok=True) -> dict:
             return ret
         rest = rest.lstrip('\x00')
         match = re.fullmatch(r'\s*(\d{1,3}(?:[ \t]+\d{1,3}){4})?[ \t]*(?:\[(\d{10})\])?[ \t]*', rest)
-        if not match:
+        if not match or (legacy and match.group(2)):     # old PoPT: exactly 5 numbers, nothing else (U-2)
             return ret
         if match.group(1):
             ret['baycom'] = [int(num) for num in match.group(1).split()]
