@@ -88,8 +88,8 @@ impossible.
    just dropped (the REJ repeat; the P bit does not count, a repeat after T1 carries it), the dropped frame was new
    data. The filter is then off for that address for **six windows** (counter `repeating`). A different frame keeps
    it on.
-3d. After our own REJ (states S6, S14–S16) nothing is dropped: the frame is the repeat we asked for (Testwache
-   AX-DUPE1: after a loss the peer repeats with unchanged N(R), byte-equal to a frame of the round before).
+3d. No exception after our own REJ (states S6, S14–S16): a late copy with N(S) = V(R) is the very danger there too
+   (Testwache AX-DUPE4: with such an exception 13 of 24 runs took wrong data; KOORDINATION>AX25-58).
 4. An I frame with the **P bit** set is never filtered: the peer polls and waits for an answer. The port does not
    know the modulo of the link: P is bit 4 of the control octet (modulo 8); unless the source SSID shows both
    reserved bits set (plain modulo 8), bit 0 of the second control octet (modulo 128) counts as P too. When in
@@ -116,7 +116,8 @@ impossible.
   - 120 zero blocks, no loss: 301 instead of 271 steps (+11 %, 2 drops). Without rule 3c four times as long,
     without 3b six times (T1 polls).
   - 150 frames, 5 % loss per frame, 20 seeds, no IP copies: text lines exactly as fast as without filter (1 drop in
-    20 runs); zero blocks +12 % (with one window off in rule 3c: +37 %; without rule 3d: up to 2.3 times).
+    20 runs); zero blocks +12 % (with one window off in rule 3c: +37 %). The simulation sets N(R) at transmission
+    like the real port; without that, stale REJ made it up to 2.3 times.
 - A peer that really resets the link (SABM) within the window after setting it up waits one T1 longer (rule 7).
 - While the filter is off for a peer (rule 3c, one minute at 10 s), a late copy from that peer is not caught. A peer that sends the
   same bytes as new data is exactly the case where a copy and the new frame cannot be told apart.
@@ -124,7 +125,7 @@ impossible.
 **Tests.** Copies 0.1 s and 3 s late of a taken frame are dropped (modulo 8 wrap at 9600 Bd); only one copy per
 entry; a copy after the window is passed on; a copy from another address or UDP port is passed on; a frame not taken
 (out of sequence) is not remembered, so its REJ repeat is taken; own RNR and RR, data complete; a copy the link
-would not take now passes and keeps the entry, so a second copy after the wrap is dropped (AX-DUPE3); nothing is dropped after our own REJ; 5 % loss without IP copies costs nothing with text
+would not take now passes and keeps the entry, so a second copy after the wrap is dropped (AX-DUPE3); a late copy with N(S) = V(R) in S6 is dropped (AX-DUPE4); 5 % loss without IP copies costs nothing with text
 lines and stays below +30 % with zero blocks; a late SABM copy does not reset a running link; a link that is gone drops the copy; repeating content turns the filter off for that address
 for one window only; a modulo-8 zero-block transfer in one direction runs complete without T1 poll, at most one REJ
 per drop, less than 30 % slower; without the filter (0) the late copy after the wrap is taken as data (the danger); P = 1 and UI/S/U frames are never filtered; 0 = off;

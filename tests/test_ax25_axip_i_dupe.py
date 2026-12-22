@@ -323,6 +323,28 @@ class TestLinks(unittest.TestCase):
             self.assertEqual(bytes(sim.b.rx_data), first + second + more)
             self.assertEqual(sim.port.axip_rx_counters()['i_dupes'], 1)
 
+    def test_late_copy_in_rej_state_dropped(self):
+        """ AX-DUPE4 (Testwache): B has sent REJ (S6) and a late copy with N(S) = V(R) comes: dropped, the data
+        stays right (the former exception for the REJ states let it through) """
+        with AxipSim(window=10, maxframe=7, paclen=64) as sim:
+            sim.connect(self)
+            first = _lines(8)
+            sim.a.tx_raw += first
+            self.assertTrue(sim.run_until(lambda: len(sim.b.rx_data) == len(first) and not sim.a.tx_buf_unACK))
+            self.assertEqual(sim.b.vr, 0)
+            sim.inject(sim.i_to_b[3])                   # N(S) 3, V(R) 0: out of sequence -> REJ, S6
+            sim.step()
+            self.assertEqual(sim.b.l3_state_id, 6)
+            sim.inject(sim.i_to_b[0])                   # N(S) 0 = V(R) 0 while in S6
+            sim.step()
+            more = _lines(3, start=8)
+            sim.a.tx_raw += more
+            self.assertTrue(sim.run_until(lambda: not sim.a.tx_raw and not sim.a.tx_buf_unACK))
+            for _n in range(30):
+                sim.step()
+            self.assertEqual(bytes(sim.b.rx_data), first + more)
+            self.assertEqual(sim.port.axip_rx_counters()['i_dupes'], 1)
+
     def test_late_sabm_copy(self):
         """ AX-DUPE2: a SABM copy 3 s late while data flows: with the filter the link runs on and the data is
         right, without it the link is reset and data comes twice """

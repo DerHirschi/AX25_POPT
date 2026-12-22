@@ -129,7 +129,6 @@ TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer wa
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
-_REJ_STATES  = (6, 14, 15, 16)     # our REJ is out (S6, S14-S16): R43 AX-DUPE1
 
 
 
@@ -1237,11 +1236,10 @@ class AX25Conn:
         would take as new now (N(S) = V(R)) is dangerous; any other the link ignores itself (out of sequence), so it
         passes. A dropped one may have been real new data with the same bytes (modulo 8, zero blocks): in S5 the link
         answers with REJ, so the peer repeats at once instead of after T1 (PP AX25-58) """
-        state = getattr(self._l3_state_exec, 'stat_index', 0)
-        if state < 5 or getattr(self, 'closed', False):
+        # no exception after our own REJ (AX-DUPE4, KOORDINATION>AX25-58): a late copy with N(S) = V(R) in S6 is the
+        # very danger, Testwache 13/24 runs wrong data with it
+        if getattr(self._l3_state_exec, 'stat_index', 0) < 5 or getattr(self, 'closed', False):
             return False
-        if state in _REJ_STATES:
-            return False                # after our own REJ this is the repeat we asked for (AX-DUPE1, KOORD AX25-54)
         frame = self._frame_for_modulo(ax25_frame)
         if frame is None or frame.ctl_byte.flag != 'I' or int(frame.ctl_byte.ns) != int(self.vr):
             return False
