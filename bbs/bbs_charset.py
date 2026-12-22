@@ -27,6 +27,25 @@ def subject_to_bytes(subject) -> bytes:
     return str(subject or '').encode('latin-1', 'replace')
 
 
+PROP_ADDR_MAX = 40          # as bbs_submit.ADDRESS_MAX (what a local user may type)
+
+
+def prop_addr_ok(value, empty=False) -> bool:
+    """ Address field of a partner's proposal (sender, receiver, BBS): printable ASCII without space, at most
+        PROP_ADDR_MAX (TESTWACHE>BBS-3: control bytes would reach the L/LL list of every user and our own
+        proposals). Looser than the local rules on purpose: foreign boxes may use other call forms. """
+    value = str(value or '')
+    if not value:
+        return empty
+    return len(value) <= PROP_ADDR_MAX and all('!' <= ch <= '~' for ch in value)
+
+
+def display_addr(value) -> str:
+    """ Stored address field (call, BBS) for a list: everything but printable ASCII becomes '?' (old rows from
+        before prop_addr_ok, TESTWACHE>BBS-3) """
+    return ''.join(ch if ' ' <= ch <= '~' else '?' for ch in str(value if value is not None else ''))
+
+
 def display_text(value) -> str:
     """ Stored subject (or raw bytes) -> text for the user. """
     if isinstance(value, str):

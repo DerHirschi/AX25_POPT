@@ -1,10 +1,12 @@
+import logging
 import re
 from datetime import datetime, timezone
 
 from bbs.bbs_constant import GET_MSG_STRUC, STAMP, MSG_ID, STAMP_BID, STAMP_MSG_NUM, CR, MSG_H_TO, SP, MSG_H_FROM, \
     SOH, NUL, EOT, STX, MSG_XH_INFO, LF, MSG_HEADER_ALL
-from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN
+from bbs.bbs_charset import subject_to_bytes, SUBJECT_MAX_BIN, prop_addr_ok
 from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
 from fnc.lzhuf import LZHUF_Comp, LzhufError, MAX_OUT_MAIL, MAX_S_MAIL
@@ -166,6 +168,10 @@ def prefer_head_value(head_value: str, proposal_value: str) -> str:
     return proposal_value
 
 
+def _bad_header(text: str, header):
+    log_throttled(logger, logging.ERROR, ('bbs_fnc', 'fwd_header'), f"{text}: {str(header)[:80]!r}")
+
+
 def parse_forward_header(header):
     # FB P MD2BBS MD2SAW MD2SAW 18243-MD2BBS 502
     # FB P MD2BBS MD2SAW MD2SAW 18245-MD2BBS 502
@@ -177,16 +183,19 @@ def parse_forward_header(header):
     bin_mode = False
     if len(hdr) < 7:
         # B0.12/F9: a short line must give None, not an IndexError for the whole block
-        logger.error(f"Header len < 7: {header}")
+        _bad_header("Header len < 7", header)
         return None
     if len(hdr) > 8:
-        logger.error(f"Header len > 8: {header}")
+        _bad_header("Header len > 8", header)
         return None
     if hdr[0] not in ['FB', 'FA']:
-        logger.error(f"Header Start not FA or FB: {header}")
+        _bad_header("Header Start not FA or FB", header)
         return None
     if hdr[1] not in ['P', 'B']:
-        logger.error(f"Header Msg-Typ not P or B: {header}")
+        _bad_header("Header Msg-Typ not P or B", header)
+        return None
+    if not all(prop_addr_ok(field) for field in hdr[2:5]):
+        _bad_header("Header address field refused", header)
         return None
     if hdr[0] == 'FA':
         bin_mode = True
@@ -241,6 +250,24 @@ def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
     return header.rstrip(CR + LF) + CR + LF + CR + LF + text
 
 
+BID_MAX = 12        # FBB / pms_fwd_q.BID VARCHAR(12)
+
+
+def fallback_bid(mid, bbs_call: str) -> str:
+    """ BID when the BID table gives none (DB>BBS-14): the old form <MID 6 digits><call> while it fits into 12;
+        a larger MID in base 36 (upper case) in the room the call leaves, so the BID never gets longer than 12 """
+    call = str(bbs_call or '').upper()[:BID_MAX - 1]
+    room = BID_MAX - len(call)
+    num = str(mid).rjust(6, '0')
+    if len(num) <= room:
+        return num + call
+    value, digits = int(mid), ''
+    while value:
+        value, rest = divmod(value, 36)
+        digits = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ'[rest] + digits
+    return digits[-room:].rjust(room, '0') + call
+
+
 def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
     """ new_bid(mid) -> own BID from the BID table (PRIO 58a); '' or None: the old decimal form """
     #print(f"build_fwd_msg_header - BID: {msg_struc.get('bid_mid', '')}")
@@ -265,7 +292,7 @@ def build_msg_header(msg_struc: dict, fwd_bbs_address: str, new_bid=None):
         old_path             = convert_sql_list(old_path)
     if not bid:
         bid = new_bid(msg_struc['mid']) if new_bid is not None else ''
-        msg_struc['bid_mid'] = bid or f"{str(msg_struc['mid']).rjust(6, '0')}{bbs_call}"
+        msg_struc['bid_mid'] = bid or fallback_bid(msg_struc['mid'], bbs_call)
         BBS_LOG.debug(f"No BID.. New BID: {msg_struc['bid_mid']}")
 
     utc = datetime.now(timezone.utc)

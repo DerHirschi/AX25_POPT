@@ -374,6 +374,40 @@ _DE_EN = {
                                   '{0} of {1} connects failed'),
     'bbs_suggest_info_bad_both': ('{0} von {1} Angeboten waren Doppel, {2} von {3} Verbindungen gescheitert',
                                   '{0} of {1} offers were duplicates, {2} of {3} connects failed'),
+    'bbs_suggest_info_direct_nomed': ('{0} Mails an {1} Tagen ({2} %), {3} Hops über {4}, erreichbar über {5}',
+                                      '{0} mails on {1} days ({2} %), {3} hops via {4}, reachable via {5}'),
+    'bbs_warn_route_both': ('{} steht in beiden Listen: gesperrt gewinnt',
+                            '{} is in both lists: blocked wins'),
+    'bbs_hint_route_all': ('leer = alle', 'empty = all'),
+    'bbs_hint_route_block': ('leer = keine Sperre', 'empty = nothing blocked'),
+    'bbs_grp_route_pn': ('Persönliche Nachrichten (PN)', 'Personal mail (P)'),
+    'bbs_grp_route_bl': ('Bulletins', 'Bulletins'),
+    'bbs_route_col_allow': ('Weiterleiten', 'Forward'),
+    'bbs_route_col_block': ('Sperren', 'Block'),
+    'bbs_route_row_bbs': ('Boxen dahinter', 'BBS behind it'),
+    'bbs_route_row_h': ('H-Routing', 'H routing'),
+    'bbs_route_row_call': ('Rufzeichen', 'Calls'),
+    'bbs_route_row_dist': ('Verteiler', 'Distributors'),
+    'bbs_route_row_top': ('Rubriken', 'Topics'),
+    'bbs_lbl_pn_fwd': ('PN an diesen Partner weiterleiten', 'Forward personal mail to this partner'),
+    'bbs_lbl_bl_fwd': ('Bulletins an diesen Partner weiterleiten', 'Forward bulletins to this partner'),
+    'bbs_lbl_pn_prio': ('PN vor Bulletins', 'Personal mail before bulletins'),
+    'bbs_lbl_pn_fwd_auto_path': ('Gelernte Wege über diesen Partner nutzen', 'Use learned routes via this partner'),
+    'bbs_route_pms_hint': ('Forward ist aus (nur PMS): Diese Einstellungen wirken erst, wenn er an ist.',
+        'Forwarding is off (PMS only): these settings take effect once it is on.'),
+    'bbs_tip_route_bbs': ('Boxen, die hinter diesem Partner liegen, z. B. MD3BBS MD4BBS',
+        'BBS behind this partner, e.g. MD3BBS MD4BBS'),
+    'bbs_tip_route_h': ('Teile der H-Adresse, z. B. #HH BAY #SAW.SAA DEU',
+        'Parts of the H address, e.g. #HH BAY #SAW.SAA DEU'),
+    'bbs_tip_route_call': ('Rufzeichen der Empfänger, z. B. MD5ABC', 'Calls of the receivers, e.g. MD5ABC'),
+    'bbs_tip_route_dist': ('Verteiler der Bulletins, z. B. EU WW', 'Bulletin distributors, e.g. EU WW'),
+    'bbs_tip_route_top': ('Rubriken der Bulletins, z. B. PR POPT', 'Bulletin topics, e.g. PR POPT'),
+    'bbs_tip_pn_fwd_auto_path': ('PN an Boxen, die laut empfangenen R:-Zeilen über diesen Partner erreichbar sind, '
+                                 'gehen an ihn, wenn keine Regel passt (AutoPath in den allgemeinen Einstellungen).',
+                                 'Personal mail to BBS reachable via this partner by received R: lines goes to it '
+                                 'when no rule fits (AutoPath in the general settings).'),
+    'bbs_route_none': ('Noch kein Partner. Partner legst du im Reiter „Partner“ an.',
+        'No partner yet. Partners are added in the “Partner” tab.'),
 }
 
 _TR_BBS = {
@@ -1604,6 +1638,16 @@ _TR_BBS = {
                                   '{0} из {1} предложений были дубликатами, {2} из {3} соединений не удались',
                                   '{0} з {1} пропозицій були дублікатами, {2} з {3} з’єднань не вдалися',
                                   '{0} de {1} ofertas eran duplicadas, {2} de {3} conexiones fallaron'),
+    'bbs_suggest_info_direct_nomed': (
+        '{0} mails op {1} dagen ({2} %), {3} hops via {4}, bereikbaar via {5}',
+        '{0} mails sur {1} jours ({2} %), {3} hops via {4}, joignable via {5}',
+        '{0} mailů za {1} dní ({2} %), {3} hopů přes {4}, dosažitelné přes {5}',
+        '{0} maili w {1} dni ({2} %), {3} hopów przez {4}, osiągalny przez {5}',
+        '{0} mails em {1} dias ({2} %), {3} hops via {4}, alcançável via {5}',
+        '{0} mail in {1} giorni ({2} %), {3} hop via {4}, raggiungibile via {5}',
+        '{0} писем за {1} дн. ({2} %), {3} хопов через {4}, доступен через {5}',
+        '{0} листів за {1} дн. ({2} %), {3} хопів через {4}, доступний через {5}',
+        '{0} correos en {1} días ({2} %), {3} hops vía {4}, accesible vía {5}'),
 }
 
 

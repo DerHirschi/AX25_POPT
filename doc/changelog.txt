@@ -294,6 +294,18 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Fehler behoben: Gab die BID-Tabelle keine BID her, entstand ab Nachricht 1 000 000 eine 13-stellige BID
+  (FBB und MySQL erlauben 12). Jetzt bleibt sie bei höchstens 12 Zeichen.
+- BBS: Geschwindigkeit je Forward-Partner. Aus den letzten 20 Forward-Sitzungen errechnet PoPT den Median in
+  Byte/s (nur sauber beendete Sitzungen ab 2 KB und 1 s) und zählt die Abbrüche. FWDINFO STATUS <Rufzeichen>
+  zeigt beides in einer eigenen Zeile. Die Werte stehen nur im Speicher und beginnen nach einem Neustart neu.
+- BBS, Sicherheit: Forward-Vorschläge eines Partners (FBB FA/FB und W0RLI SP/SB) mit Steuerzeichen,
+  Nicht-ASCII oder mehr als 40 Zeichen in Absender, Empfänger oder Ziel-BBS werden abgelehnt (FBB „-“,
+  W0RLI „NO“). Vorher konnten solche Zeichen in die Mailliste (L/LL) jedes Benutzers gelangen. Alte Einträge
+  zeigt die Liste mit „?“ an. Kaputte Vorschlagszeilen fluten das Log nicht mehr.
+- BBS: Fehler behoben: Kamen Titel, Text und /EX in einem Paket (z. B. von einem Programm oder schnellem
+  Einfügen), blieb die Mail liegen, bis der Benutzer noch etwas eingab. Jetzt wird sie sofort gespeichert und
+  bestätigt.
 - BBS: Fehler behoben: Bei 'SP CALL@BBS' (Box und Webmail) hat eine für CALL gelernte Heimat-BBS das
   ausdrücklich angegebene @BBS überstimmt; die Mail ging an die falsche Box. Jetzt gilt das angegebene @BBS
   immer, die gelernte Heimat-BBS nur ohne @ (wie bei FBB und OpenBCM). 'Lokale Nachricht' erscheint nur
@@ -375,6 +387,10 @@ Neu:
     gespart, nicht der Forward.
   - Beide Stationen der mitgehörten Sitzung haben die Mail schon: Sie wird keiner von beiden angeboten.
   - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
+  - Auch der einfache Text-Forward ohne FBB-Vorschläge (W0RLI/MBL: „SP/SB … $BID“, Antwort OK/NO, Text bis
+    Strg-Z oder /EX) wird mitgehört, wenn beide Stationen eine Kennung ([…$]) ohne das FBB-Paar „F“ gesendet
+    haben. Ein Benutzer, der „SP“ von Hand tippt, sendet keine Kennung; davon wird nichts übernommen. Diese
+    Mails haben keine Prüfsumme und werden immer gehalten. Texte über 250 KB werden verworfen.
 - Routing: Vorschau für den Umzug von TheNetNode. Eine TNN-Startdatei (TNN179.TNB) wird gelesen und auf die
   Routing-Konfiguration abgebildet: Links, PARMS/L4PARMS, STATUS-Bake, L4AUTO je Port, eigene IP und lokale Hosts.
   Alles andere (Ports, Text-Baken, Converse, Sperren, Passwort) steht in einer Liste zum Übernehmen von Hand; das
