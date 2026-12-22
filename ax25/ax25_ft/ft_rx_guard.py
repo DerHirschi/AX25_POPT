@@ -480,16 +480,17 @@ class RxFile:
             logger.warning(f"FT-RX: cannot truncate {self.part_path!r}: {e}")
 
     def close(self):
-        """ stop without renaming ('.popt-part' stays) """
+        """ stop without renaming ('.popt-part' stays). The reservation always goes, also when the file is
+            closed already (a failed adopt() leaves _fh None: DEV-Cleanup r42 SOLL-2) """
         if self._fh is not None:
             try:
                 self._fh.close()
-            except OSError:
-                pass
+            except OSError as e:
+                logger.debug(f"FT-RX: closing {self.part_path!r}: {e}")
             self._fh = None
-            with _active_lock:
-                _active_parts.discard(self.part_path)
-                _open_rx.discard(self)
+        with _active_lock:
+            _active_parts.discard(self.part_path)
+            _open_rx.discard(self)
 
     def _rename(self, final: str) -> bool:
         """ '.part' -> final without replacing anything; False if final is taken """
