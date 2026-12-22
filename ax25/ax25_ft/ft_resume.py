@@ -149,6 +149,10 @@ class ResumableRxFile(guard.RxFile):
             os.replace(tmp, self.meta_path)
         except (OSError, ValueError) as e:
             logger.warning(f"FT-RX: cannot write {self.meta_path!r}: {e}")
+            try:
+                os.unlink(tmp)              # no .json.tmp left behind (DEV-Cleanup r42 NIT)
+            except OSError as e2:
+                logger.debug(f"FT-RX: {tmp!r} not removed: {e2}")
 
     def _unlink(self, path: str):
         try:
