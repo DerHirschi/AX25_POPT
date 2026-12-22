@@ -16,6 +16,7 @@ from converse import hostproto as hp
 from converse import texts
 from converse.channel import Channel
 from converse.commands import ConverseCommands
+from converse.guard import Guard
 from converse.hostcmds import ConverseHost, HOST_LIMITS, SenderView
 from converse.hostlink import HostLink, RemoteUser
 from converse.session import LocalUser
@@ -64,6 +65,13 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self.host_learned = None
         # callable(arg, user) -> str: /help from help files (LocalConverse); '' or None: built-in list
         self.help_provider = None
+        # protection of the host network (PRIO 56 S3): rates, bans, filters, drop record
+        self.guard      = Guard()
+        # facade: store_guard(cfg) -> (ok, text) stores the changed 'guard' settings (/ban, GUI) and
+        # configures self.guard; None: changes only in memory (tests, no facade)
+        self.guard_hook = None
+        # facade: audit(action, who, **detail) of a ban change into the security audit (SECURITY>CONVERSE-8)
+        self.audit_hook = None
         self._closed    = False
         self.stats      = {'logins': 0, 'logouts': 0, 'msgs': 0, 'privmsgs': 0, 'dropped': 0, 'rejected': 0,
                            'loops': 0, 'net_held': 0}
@@ -91,7 +99,11 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             if handle in self._users:
                 self._logout(self._users[handle], '/quit')
             remote = self._remote_find(name)
-            if self.find_login(name) is not None:
+            if self.guard.banned('call', name, self._clock()) is not None:
+                self.stats['rejected'] += 1
+                self._emit_raw(sink, encoding, '*** none login possible!\r'
+                                                f'*** {name} is barred from this convers.\r')
+            elif self.find_login(name) is not None:
                 # TNN: one login per name in the whole network (CONV_CHECK_USER).
                 # Login names only: a nick must never lock out a station
                 self.stats['rejected'] += 1
@@ -117,7 +129,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                 self._as_actor(user, self._login, user, channel)
         self._flush()
         if user is None:
-            logger.info(f"Converse: login of {call} refused, already logged in")
+            logger.info(f"Converse: login of {call} refused (already logged in or barred)")
             return False
         logger.info(f"Converse: {call} logged in, channel {user.channel}")
         return True
@@ -185,6 +197,59 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             for link in list(self._links.values()):
                 self._pump(link)        # the next piece of a state dump
         self._flush()
+
+    def ban_set(self, kind: str, value, reason: str = '', minutes: int = 0, on: bool = True,
+                who: str = '') -> tuple:
+        """ Sets (on) or lifts a ban of the host network (S3). minutes 0 = no end. (ok, text);
+        a barred call that is logged in here is logged out. """
+        from cfg.converse_cfg import normalize_guard
+        with self._lock:
+            now = self._clock()
+            item = {'kind': kind, 'value': value, 'reason': reason,
+                    'until': now + int(minutes) * 60 if minutes and int(minutes) > 0 else 0}
+            probe = normalize_guard({'bans': [item]})['bans']
+            if not probe:
+                return False, 'invalid'
+            ban = probe[0]
+            key = (ban['kind'], ban['value'])
+            bans = [b for b in self.guard.cfg['bans']
+                    if (b['kind'], b['value']) != key and (not b.get('until') or b['until'] > now)]
+            if on:
+                bans.append(ban)
+            elif len(bans) == len([b for b in self.guard.cfg['bans'] if not b.get('until') or b['until'] > now]):
+                return False, 'unknown'
+            new = dict(self.guard.cfg, bans=bans)
+            hook = self.guard_hook
+            if callable(hook):
+                ok, text = hook(new)        # lock order engine -> facade, like /hostname
+                if not ok:
+                    return False, text or 'not stored'
+            else:
+                self.guard.configure(new)
+            if on and ban['kind'] == 'call':
+                user = self.find_login(ban['value'])
+                if user is not None:
+                    self._emit(user, "*** You are barred from this convers.\r")
+                    self._as_actor(user, self._logout, user, 'barred')
+        self._flush()
+        logger.info(f"Converse: ban of {ban['kind']} {ban['value']} {'set' if on else 'lifted'}")
+        hook = self.audit_hook
+        if callable(hook):
+            try:
+                hook('conv_ban' if on else 'conv_unban', who, kind=ban['kind'], value=ban['value'],
+                     minutes=int(minutes or 0) if on else 0, reason=ban['reason'] if on else '')
+            except Exception as ex:
+                # the ban holds anyway; the audit is a record of it
+                log_throttled(logger, logging.WARNING, ('converse-ban-audit',),
+                              f"Converse: audit of the ban of {ban['kind']} {ban['value']} failed: {ex!r}")
+        return True, ban['value']
+
+    def guard_state(self) -> dict:
+        """ Protection for GUI and diagnosis (S3): settings, bans in force, counters, drop record """
+        with self._lock:
+            now = self._clock()
+            return {'cfg': dict(self.guard.cfg), 'bans': self.guard.bans(now), 'counts': dict(self.guard.counts),
+                    'hits': dict(self.guard.hits), 'drops': self.guard.drops()}
 
     def shutdown(self, reason: str = 'shutdown'):
         """ Logs every user out; no new logins afterwards """

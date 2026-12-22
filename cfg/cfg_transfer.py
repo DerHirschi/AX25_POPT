@@ -537,6 +537,9 @@ IMPORT_LOCAL_PATHS = {
     # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
     # file (CONFIG>BBS-3)
     'bbs_main': (('web_bl_dist',),),
+    # converse protection (bans, filters, regex patterns): this host's own; a foreign file must neither bring
+    # nor lift them (SECURITY>CONVERSE-8 SOLL-2)
+    'converse': (('guard',),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
