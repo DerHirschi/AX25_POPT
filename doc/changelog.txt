@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sysop-Befehle DEBUG und DUMP (nur nach dem SYS-Login), für die Auswertung von Live-Tests:
+  DEBUG <call> ON [Minuten] schreibt für höchstens 4 Stationen und höchstens 60 Minuten mit, warum PoPT auf
+  deren Verbindungen etwas tut (T1, N2, REJ, Wiederholungen, Fenster ...), nach data/logs/station_debug.log;
+  DEBUG <call> OFF schaltet ab, DEBUG allein zeigt, was läuft. DUMP [call] zeigt eine Momentaufnahme aller
+  Ports und Verbindungen bzw. der Verbindungen eines Rufzeichens. Beides nur Zahlen und Zustände, nie Text.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie

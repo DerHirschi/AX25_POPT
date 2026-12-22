@@ -16,6 +16,7 @@ from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_commands.cli_cmd_share import CliCmdShare
 from cli.cli_commands.cli_cmd_ft import CliCmdFt
+from cli.cli_commands.cli_cmd_diag import CliCmdDiag
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.cli_main.login_pw import is_login_ok
 from cli.cli_main.login_profile import login_values
@@ -176,6 +177,7 @@ class DefaultCLI(object):
         ('_security_cmds',   CliCmdSecurity,     'CLI_CMDS'),
         ('_CliMonitor',      CliCmdMonitor,      'CLI_CMDS'),
         ('_ft_cmds',         CliCmdFt,           'CLI_CMDS'),       # FT (file transfers, sysop, DEV-FileTransfer)
+        ('_diag_cmds',       CliCmdDiag,         'CLI_CMDS'),       # DEBUG DUMP (sysop, PRIO 65 D3c/D2a, DEV-Logs)
     )
 
     def __init__(self, connection):
@@ -1471,6 +1473,7 @@ class DefaultCLI(object):
         tnn = getattr(self, '_tnn_cmds', None)          # NODE: TALK mode timeout
         if tnn is not None:
             tnn.cron()
+        self._diag_cmds.cron()                          # DUMP: the table when it is ready
         self._flush_notices()
 
     ########################################################
@@ -1536,6 +1539,8 @@ class DefaultCLI(object):
         self._game_cmds.cleanup()
         # ====== File area (FS)
         self._share_cmds.cleanup()
+        # ====== DUMP still running: not sent
+        self._diag_cmds.cleanup()
 
     ########################################################
     # States

@@ -1,0 +1,16 @@
+# PoPT CLI help (debug, en) - lines <= 79 characters, see data/help/README.txt
+@short Station debug (sysop)
+@syntax DEBUG
+@syntax DEBUG <call> ON [<minutes>]
+@syntax DEBUG <call> OFF
+@see DUMP
+For live tests: records why PoPT does what it does on the links of a station
+(state changes, T1, N2, resends, REJ/SREJ, sequence errors, full window, T2,
+I frames with their length). Only numbers and states, never the text.
+The lines go to data/logs/station_debug.log, not to the CLI.
+DEBUG alone shows the stations that are on and their minutes left.
+At most 4 stations, at most 60 minutes (default), then it goes off by
+itself. A restart switches everything off. A call without SSID means every
+SSID of it. Only after the SYS login.
+Example:
+  DEBUG MD1ABC ON 15
