@@ -93,6 +93,18 @@ block. Only the frame that started T1 last (the newest queued I frame or command
 runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Off by default (`parm_tx_confirm`
 'off', port side); radio behaviour changes only when a port switches it on. Tests: `tests/test_ax25_tx_confirm_r41.py`.
 
+**T1 held while the frame waits at the TNC (round 42, TX_BESTAETIGUNG.md section 5 rule 6).** When T1 runs out
+(`DefaultStat.cron`, before `_t1_fail`) the link asks the port once: `port.is_frame_pending(frame_id)` for its T1
+anchor (pull, no polling of its own). True - the frame provably still waits at the TNC (written, not on the air):
+T1 again 1 s later (`TX_HOLD_STEP_S`), nothing else (no RC + 1, no poll, no state change; n2, RTT and Karn
+untouched). False, None, an error or a port without the method: today's behaviour. Only in the data phase (S5 and
+up), only for the anchor, at most 150 s per T1 start (`TX_HOLD_MAX_S`; the tracker's own limit gives 'none'
+before). The 'ptt' confirmation ends the hold (T1 from the end of transmission), 'none' ends it at the next check.
+No switch of its own: the port has a tracker only with `parm_tx_confirm` 'ptt', so it is off by default.
+AX.25 2.2 has no such hold; T1 there counts from handing the frame to the physical layer, which a KISS TNC with its
+own queue does not report. Code: `ax25Connection.py` `AX25Conn.t1_hold`, `ax25_L3_StateTab.py`
+`DefaultStat._t1_held`. Tests: `tests/test_ax25_tx_confirm_r41.py` `TestHoldWhileAtTheTnc`.
+
 **Unexpected UA and SABM collision (round 41b).** A UA in the data phase (S5-S16) is ignored (logged at INFO),
 as Linux does. This is a deviation: AX.25 2.0 (2.4.6) and the 2.2 SDL (DL-ERROR C, then "establish data link") set
 the link up again. PoPT does not, because copies of a UA are real on AXIP: up to round 41 a late UA copy made PoPT
