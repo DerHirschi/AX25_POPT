@@ -10,6 +10,7 @@ from cfg.logger_config import PRP_ADMIN_LOG
 from cfg.popt_config import POPT_CFG
 from cfg.constant import CFG_data_path, CFG_usertxt_path
 from fnc.ax25_fnc import validate_ax25Call
+from ax25aprs import aprs_runtime
 import cfg.schema as cfg_schema_areas
 from cfg import cfg_schema
 from cfg.schema import LOCAL_FIELDS, LOCAL_ONLY_SECTIONS, remote_write_refused
@@ -756,6 +757,16 @@ class AdminConfigModule(PRPAdminModuleBase):
         if key not in _RESETTABLE_KEYS:
             return json.dumps({"status": "error",
                                "reason": f"'{key}' kann nicht zurückgesetzt werden (kein Laufzeitdatensatz)"}).encode('utf-8')
+        if key == 'aprs_node_tab':
+            # Gap audit B12: since autosave V2 the node and IGate tables live in the APRS runtime store, not in
+            # POPT_CFG; emptied in place there (the running node tab holds these objects), the store saves itself
+            try:
+                dropped = aprs_runtime.reset_node_tabs()
+            except Exception as ex:     # fail closed: report the error, never 'ok'
+                log_throttled(logger, logging.WARNING, ('prp_admin_reset', key),
+                              f"PRP Admin: reset {key} failed: {ex!r}")
+                return json.dumps({"status": "error", "reason": f"reset fehlgeschlagen: {ex}"}).encode('utf-8')
+            return json.dumps({"status": "ok", "reset": key, "dropped": dropped}).encode('utf-8')
         POPT_CFG._config[key] = POPT_CFG.get_default_CFG_by_key(key)
         POPT_CFG.save_MAIN_CFG_to_file()
         return json.dumps({"status": "ok", "reset": key}).encode('utf-8')
