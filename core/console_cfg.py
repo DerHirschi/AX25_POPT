@@ -20,6 +20,8 @@ would write its own configuration back.
 
 No Tk dependency, stdlib only (Python >= 3.8).
 """
+import re
+
 from cfg.cfg_transfer import (SECTIONS, MODE_MERGE, MODE_REPLACE, TransferError, build_export, dumps_export,
                               load_export, preview_import, apply_import)
 from cfg.constant import VER, CFG_data_path, CFG_MAIN_data_file
@@ -262,7 +264,7 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
 # the schema entry and checked like in the settings; a list as JSON ([...]) or comma separated.
 SAVE_WAIT_S = 10
 VALUE_MAX = 4096        # characters of a --set-cfg value (SECURITY>CONFIG-26 SOLL 6)
-_PATH_PART = __import__('re').compile(r'^[A-Za-z0-9_-]+$')     # one part of a path: key, port id or call (SOLL 5)
+_PATH_PART = re.compile(r'^[A-Za-z0-9_-]+$')     # one part of a path: key, port id or call (SOLL 5)
 
 
 def _show(value) -> str:
