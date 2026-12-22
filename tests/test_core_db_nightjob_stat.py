@@ -1,0 +1,115 @@
+"""
+S2b (R43): the night job runs DEV-Statistik's port statistics roll-up (core.statistics.compaction.compact) once
+per night after the peer_params retention and before the backup, also on MySQL, with should_stop = the job's stop
+request. Without the module, with the DB off or an old DB (empty counters) it is skipped without a line.
+"""
+import unittest
+
+from core import db_nightjob as nj
+from tests.log_assert import assert_no_logs
+from tests.test_core_db_nightjob import SUNDAY_0331, _Clock, _Jobs, _Now
+from tests.test_core_db_nightjob_peer import _PeerDb
+
+
+class _Compact:
+    def __init__(self, db, result=None):
+        self.db, self.calls = db, []
+        self.result = {'chunks': 2, 'minutes': 120, 'hours': 7, 'stopped': False} if result is None else result
+
+    def __call__(self, db, should_stop):
+        self.calls.append((db, should_stop))
+        self.db.order.append('stat')
+        if isinstance(self.result, Exception):
+            raise self.result
+        return self.result
+
+
+class TestStatCompaction(unittest.TestCase):
+
+    def _job(self, cfg, db, compact, jobs=None, mysql=False):
+        clock = _Clock()
+        job = nj.DbNightJob(get_cfg=lambda: cfg, jobs=jobs, is_mysql=mysql, now_fn=_Now(SUNDAY_0331), clock=clock,
+                            run_async=False, get_db=lambda: db, wx_purge=False, conn_purge=False,
+                            inv_cutoffs=False, stat_compact=compact)
+        clock.t = nj.STARTUP_GRACE_S + 1
+        return job
+
+    def _order_jobs(self, db):
+        class _OrderJobs(_Jobs):
+            def backup(self, cfg, now, should_stop):
+                db.order.append('backup')
+                return _Jobs.backup(self, cfg, now, should_stop)
+        return _OrderJobs()
+
+    def test_after_peer_before_backup_once_per_night(self):
+        db = _PeerDb()
+        compact = _Compact(db)
+        job = self._job({'backup_on': True, 'check_on': False}, db, compact, jobs=self._order_jobs(db))
+        with self.assertLogs(nj.logger, 'INFO') as cm:
+            job.task()
+        job.task()
+        self.assertEqual(db.order, ['hold', 'peer', 'stat', 'backup'])
+        self.assertEqual(len(compact.calls), 1)
+        self.assertIs(compact.calls[0][0], db)
+        self.assertIn('Port statistics roll-up: 127 rows rolled up', '\n'.join(cm.output))
+        self.assertTrue(job.get_status()['last']['stat_compaction']['ok'])
+
+    def test_should_stop_is_the_job_stop(self):
+        db = _PeerDb()
+        seen = {}
+
+        def compact(db_, should_stop):
+            seen['before'] = should_stop()
+            job._stop.set()
+            seen['after'] = should_stop()
+            db_.order.append('stat')
+            return {'minutes': 5, 'hours': 0, 'stopped': True}
+        job = self._job({'backup_on': True, 'check_on': False}, db, compact, jobs=self._order_jobs(db))
+        with self.assertLogs(nj.logger, 'INFO') as cm:
+            job.task()
+        self.assertEqual(seen, {'before': False, 'after': True})
+        self.assertIn('(stopped, rest next night)', '\n'.join(cm.output))
+        self.assertNotIn('backup', db.order)          # stop request: nothing after the roll-up
+
+    def test_old_db_db_off_or_no_module_silent(self):
+        cfg = {'check_on': False, 'conn_hist_keep_days': 0, 'bbs_hold_log_keep_days': 0}
+        for name, db, compact in (('empty counters', _PeerDb(peer=None), {}),
+                                  ('db off', None, {'minutes': 1}),
+                                  ('no module', _PeerDb(peer=None), False)):
+            with self.subTest(name):
+                fnc = compact if compact is False else _Compact(db or _PeerDb(), compact)
+                job = self._job(cfg, db, fnc)
+                with assert_no_logs(self, nj.logger, 'INFO'):
+                    job.task()
+                self.assertNotIn('stat_compaction', job.get_status()['last'])
+
+    def test_error_is_alarm_and_backup_still_runs(self):
+        db = _PeerDb()
+        jobs = _Jobs()
+        job = self._job({'backup_on': True, 'check_on': False}, db, _Compact(db, RuntimeError('locked')), jobs=jobs)
+        with self.assertLogs(nj.logger, 'INFO'):
+            job.task()
+        self.assertEqual(job.get_status()['last']['stat_compaction']['level'], nj.LEVEL_ALARM)
+        self.assertEqual(len(jobs.backups), 1)
+
+    def test_runs_on_mysql(self):
+        db = _PeerDb()
+        compact = _Compact(db)
+        with self.assertLogs(nj.logger, 'INFO'):
+            self._job({'check_on': False}, db, compact, mysql=True).task()
+        self.assertEqual(len(compact.calls), 1)
+
+    def test_default_loader(self):
+        # counter-check: the default looks the module up once; missing (before R43 merge) = False, no error
+        job = nj.DbNightJob(get_cfg=lambda: {}, run_async=False, get_db=lambda: None)
+        try:
+            import core.statistics.compaction as mod      # noqa: F401
+            have = True
+        except ImportError:
+            have = False
+        self.assertEqual(job._load_stat(), have)
+        self.assertEqual(job._load_stat(), have)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -29,6 +29,10 @@ Peer station parameters retention (AX25_GEGENSTATION_PARAMETER.md spec 7, KOORDI
 after the network inventory and before the backup, also on MySQL; DEV-DB's peer_params_purge deletes rows not
 seen for PEER_PARAMS_KEEP_DAYS (365). No setting of its own; a DB without the method (before DEV-DB R43) or
 switched off is skipped silently.
+Port statistics roll-up (S2b, R43): every night after the peer parameter retention and before the backup (the
+copy gets smaller), also on MySQL; DEV-Statistik's core.statistics.compaction.compact(db, should_stop=...) rolls
+old minute rows up into hours and days in short chunks (keep times from 'stat_compaction'). A stop request
+works between chunks. Without the module, with the DB off or an old DB it is skipped without a line.
 
 Days/weeks already done are remembered in memory; the backup day also from the newest backup file, so
 a restart on the same day does not copy the database again. PoPT off in the window of the check
@@ -209,13 +213,16 @@ class _CountResult:
     """ Result of a retention run for _call (same shape as db_maint.MaintResult) """
     ok, reason, level = True, '', LEVEL_INFO
 
-    def __init__(self, count, secs, label='APRS-WX retention'):
+    def __init__(self, count, secs, label='APRS-WX retention', verb='deleted', stopped=False):
         self.count = int(count or 0)
         self.secs = secs
         self.label = label
+        self.verb = verb
+        self.stopped = bool(stopped)
 
     def line(self):
-        return f"{self.label}: {self.count} rows deleted in {self.secs:.1f} s"
+        return (f"{self.label}: {self.count} rows {self.verb} in {self.secs:.1f} s"
+                f"{' (stopped, rest next night)' if self.stopped else ''}")
 
 
 class _InvResult:
@@ -255,7 +262,7 @@ class _NightJobShutdownStep(ShutdownStep):
 class DbNightJob:
     def __init__(self, get_cfg=None, jobs=None, is_mysql=False,
                  now_fn=datetime.now, clock=time.monotonic, run_async=True,
-                 get_db=None, wx_purge=None, conn_purge=None, inv_cutoffs=None):
+                 get_db=None, wx_purge=None, conn_purge=None, inv_cutoffs=None, stat_compact=None):
         """
         get_cfg:  callable -> dict (default: POPT_CFG.get_CFG_by_key('db_maint_cfg'))
         jobs:     object with db_path/backup_dir/last_backup_date/backup/check (default: db_maint adapter)
@@ -265,6 +272,8 @@ class DbNightJob:
                   (default: sql_db.db_conn_hist.conn_hist_purge_old(get_db(), ...))
         inv_cutoffs: callable(now_epoch) -> {table: epoch} for get_db().net_inventory_purge
                   (default: core.net_inventory.retention.purge_cutoffs with the 'net_inventory' config)
+        stat_compact: callable(db, should_stop) -> counter dict (default: core.statistics.compaction.compact;
+                  False = not available)
         run_async False: run in the calling thread (tests)
         """
         self._get_cfg   = get_cfg or self._cfg_from_popt
@@ -289,6 +298,8 @@ class DbNightJob:
         self._inv_cutoffs = inv_cutoffs     # callable, False = not available
         self._inv_day    = None     # day of the last network inventory retention run
         self._peer_day   = None     # day of the last peer params retention run (R43)
+        self._stat_compact = stat_compact   # callable, False = not available (S2b)
+        self._stat_day   = None     # day of the last port statistics roll-up (R43, S2b)
         self._wal_day    = None     # day of the last WAL truncation (SQLite)
         self._epoch      = time.time
         self._current    = ''       # label of the running action (shutdown progress)
@@ -352,13 +363,15 @@ class DbNightJob:
         do_hold = (self._hold_day != today and cfg['bbs_hold_log_keep_days'] > 0 and self._get_db is not None)
         do_inv = (self._inv_day != today and cfg['net_inventory_purge_on'] and self._load_inv())
         do_peer = self._peer_day != today and self._peer_purge_possible()
+        do_stat = self._stat_day != today and self._get_db is not None and self._load_stat()
         do_backup = do_check = False
         if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
             do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
             do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
                         and self._check_week != week)
         do_wal = self._wal_day != today and self._wal_possible()
-        if not (do_purge or do_conn or do_hold or do_inv or do_peer or do_backup or do_check or do_wal):
+        if not (do_purge or do_conn or do_hold or do_inv or do_peer or do_stat or do_backup or do_check
+                or do_wal):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
@@ -371,13 +384,15 @@ class DbNightJob:
             self._inv_day = today
         if do_peer:
             self._peer_day = today
+        if do_stat:
+            self._stat_day = today
         if do_backup:
             self._backup_day = today
         if do_check:
             self._check_week = week
         if do_wal:
             self._wal_day = today
-        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal, do_peer)
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold, do_wal, do_peer, do_stat)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -480,7 +495,7 @@ class DbNightJob:
         return self._backup_day != today
 
     def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False, do_hold=False,
-             do_wal=False, do_peer=False):
+             do_wal=False, do_peer=False, do_stat=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
@@ -497,6 +512,10 @@ class DbNightJob:
             if do_peer and not self._stop.is_set():
                 self._current = 'PeerParams'
                 self._call('peer_params_purge', self._run_peer_purge)
+            if do_stat and not self._stop.is_set():
+                # after peer_params, before backup/check: the copy gets smaller (S2b)
+                self._current = 'PortStat'
+                self._call('stat_compaction', self._run_stat_compaction)
             if do_backup and not self._stop.is_set():
                 self._current = 'DB-Backup'
                 self._call('backup', lambda: self._jobs.backup(cfg, now, self._stop.is_set))
@@ -556,6 +575,30 @@ class DbNightJob:
         if count is None:
             return None
         return _CountResult(count, self._clock() - t0, label='Peer params retention')
+
+    def _load_stat(self) -> bool:
+        """ S2b: DEV-Statistik's compaction; missing module (before R43) = never, without a line """
+        if self._stat_compact is None:
+            try:
+                from core.statistics.compaction import compact
+            except ImportError:
+                compact = False
+            self._stat_compact = (lambda db, should_stop: compact(db, should_stop=should_stop)) if compact else False
+        return bool(self._stat_compact)
+
+    def _run_stat_compaction(self):
+        """ -> _CountResult (rows moved = minutes + hours), or None when the DB is off or the DB layer has no
+        roll-up yet (empty counters) """
+        t0 = self._clock()
+        db = self._get_db() if self._get_db is not None else None
+        if db is None:
+            return None
+        res = self._stat_compact(db, self._stop.is_set)
+        if not res:
+            return None
+        count = int(res.get('minutes', 0) or 0) + int(res.get('hours', 0) or 0)
+        return _CountResult(count, self._clock() - t0, label='Port statistics roll-up', verb='rolled up',
+                            stopped=res.get('stopped'))
 
     def _run_inv_purge(self):
         """ -> _InvResult, or None when there is nothing to do (no cutoffs, DB off, tables not made yet) """
