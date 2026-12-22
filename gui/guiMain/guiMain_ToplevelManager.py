@@ -31,6 +31,7 @@ from gui.routing.routing_window import RoutingWindow
 from gui.plots.guiBBS_fwdPath_Plot import FwdGraph
 from gui.plots.statistic.window import StatWindow
 from gui.route_audit.window import RouteAuditWindow
+from gui.planner.window import PlannerWin
 from gui.guiMain.guiMain_MonFilterWin import MonFilterWin
 from gui.guiMain.guiMain_QsoExportWin import QsoExportWin
 from gui.prp.admin.admin_window import PRPAdminWindow as PRP_AdminGUI
@@ -86,6 +87,7 @@ class ToplevelManager:
         self.wx_window              = None
         self.port_stat_win          = None
         self.route_audit_win        = None      # PRIO 73 route audit (gui/route_audit)
+        self.planner_win            = None      # PRIO 69 S4 planner window (gui/planner)
         self.mon_filter_win         = None   # G4 monitor filter dialog
         self.qso_export_win         = None   # G8b QSO export dialog
         self.locator_calc_window    = None
@@ -235,6 +237,8 @@ class ToplevelManager:
         if hasattr(self.BBS_fwd_q_list, 'tasker'):
             # TODO 2 Sec Tasker
             self.BBS_fwd_q_list.tasker()
+        if hasattr(self.planner_win, 'tasker'):         # PRIO 69 S4: only on a new planner state / gui_refresh_s
+            self.planner_win.tasker()
         # APRS SMS
         #self.update_aprs_spooler_task()
 
@@ -343,6 +347,7 @@ class ToplevelManager:
             'PortStat': (self.port_stat_win, lambda root: StatWindow(root, manager_attr='port_stat_win')),
             'route_audit': (self.route_audit_win,
                             lambda root: RouteAuditWindow(root, manager_attr='route_audit_win')),
+            'planner': (self.planner_win, PlannerWin),
             'fwdPath': (self.fwd_Path_plot_win, FwdGraph),
             'dualPort_monitor': (self.dualPortMon_win, DualPort_Monitor),
             'prp_admin': (self.prp_admin_win, PRP_AdminGUI),
@@ -501,6 +506,7 @@ class ToplevelManager:
             self.wx_window,
             self.port_stat_win,
             self.route_audit_win,
+            self.planner_win,
             self.userdb_win,
             self.userDB_tree_win,
             self.aprs_mon_win,
