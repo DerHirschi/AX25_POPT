@@ -7,8 +7,12 @@ Ctrl+Shift+M: menu bar on/off as well (GUI-32: Xfce's window manager takes Ctrl+
 Both are also in the menu "Settings" and are stored in gui_main_parm (gui_cfg_fullscreen, gui_cfg_menubar).
 With the menu bar hidden, Ctrl+F11 or the right-click menus of input, QSO and monitor (GUI-31) bring it back;
 all other keys keep working. Hiding it shows a hint once (notify, e.g. a system line in the monitor).
+User report 2.127.58 (Linux/Xfce): a menu bar set again only showed at the next change of the window geometry.
+On X11 showing it now nudges the window height by one pixel and back (_relayout).
 """
 import tkinter as tk
+
+from cfg.logger_config import logger
 
 KEY_FULLSCREEN = '<F11>'
 KEY_MENUBAR    = '<Control-F11>'
@@ -57,12 +61,41 @@ class ViewMode:
             on = True
         try:
             self._win.config(menu=menubar if on else '')
-        except tk.TclError:
+        except tk.TclError as ex:
+            logger.warning(f'View mode: menu bar {"on" if on else "off"} failed: {ex}')
+            self.menubar_var.set(self._menubar_shown)       # a menu checkbutton flipped it already
             return
         self.menubar_var.set(on)
         was_shown, self._menubar_shown = self._menubar_shown, on
         if was_shown and not on and self._notify is not None:
             self._notify()
+        if on and not was_shown:
+            self._relayout()
+
+    def _relayout(self):
+        """User report 2.127.58: under Xfce Tk only lays out a menu bar set again when the window geometry changes.
+        Nudge the height by one pixel and back (size only, the window does not move). Not in full screen or
+        maximized (that would leave those states), not on Windows/macOS (not needed there)."""
+        win = self._win
+        try:
+            if win.tk.call('tk', 'windowingsystem') != 'x11' or self.fullscreen_var.get():
+                return
+            if win.wm_state() == 'zoomed' or str(win.attributes('-zoomed')) in ('1', 'true'):
+                return
+            win.update_idletasks()
+            width, height = win.winfo_width(), win.winfo_height()
+            if width < 2 or height < 2:
+                return                                  # not mapped yet: the first layout does it
+            win.geometry(f'{width}x{height + 1}')
+            win.after(30, lambda: self._restore_size(width, height))
+        except tk.TclError as ex:
+            logger.warning(f'View mode: menu bar layout: {ex}')
+
+    def _restore_size(self, width: int, height: int):
+        try:
+            self._win.geometry(f'{width}x{height}')
+        except tk.TclError:
+            pass                                        # window closed meanwhile
 
     def apply_menu_vars(self):
         """Menu checkbuttons changed the vars: apply them."""
