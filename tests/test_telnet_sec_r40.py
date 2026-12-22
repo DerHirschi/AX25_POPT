@@ -8,17 +8,24 @@ MUSS-2: failed logins of all kinds go to the log book once per address and minut
         internet speed); logins without password as well. Invalid calls count against the address wait.
 SOLL-2: a FailLock lock also ends the open sessions of that address.
 SOLL-3: IPv6 counts per /64.
+SOLL-1: while a call is reserved on the port (login to end of the station) the user DB stores no entry for it
+        (UserDB.hold_new on the base call, all SSIDs): the connection gets a volatile entry (SECURITY>TELNET-14),
+        the real CLI works; an existing entry works as before; hold refused -> login refused with 'Too many
+        connections' (fail closed), no login failure.
 
 Example values only: calls MD..., IPs RFC 5737 / RFC 3849 (the clients themselves are 127.0.0.1).
 """
 import time
 import unittest
+from unittest import mock
 
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from cfg import log_helpers
 from ax25.ax25_ports.telnet.security_hook import TelnetSecurity, fallback_probe, ip_group
 from tests.test_telnet_bruteforce import WaitSecurity, Clock
 from tests.test_telnet_security_matrix import _MatrixCase, LOOP
+from tests import test_telnet_port as tp
+from tests.test_telnet_port import FakeSession, USER, NODE
 
 IP = '192.0.2.41'
 BAD_CALL = 'MD1Ä'.encode()
@@ -167,6 +174,89 @@ class TestServer(_MatrixCase):
         self.assertNotIn('127.0.0.1', ' '.join(m for m in lines if 'logged in' in m))   # masked
         self.assertTrue(self.wait(lambda: len([e for e in self.log.recent(0)
                                                if (e.get('d') or {}).get('reason') == 'bad_call']) == 10))
+
+
+class TestGuestHold(unittest.TestCase):
+    """ SOLL-1 on the real port and the real UserDB (helpers of TestTelnetPort, its tests are not run again). """
+    GUEST = 'MD9GST-3'
+    PORT_ID = tp.TestTelnetPort.PORT_ID
+    run_port = tp.TestTelnetPort.run_port
+    run_port_until = tp.TestTelnetPort.run_port_until
+    login = tp.TestTelnetPort.login
+
+    def setUp(self):
+        tp.TestTelnetPort.setUp(self)
+        self.db = self.port.popt_handler.userDB
+
+    def end(self, session):
+        self.port.submit_client_closed(session)
+        self.assertTrue(self.run_port_until(lambda: not self.port._stations and not self.port.connections))
+
+    def test_guest_leaves_no_entry(self):
+        self.assertIsNone(self.db.get_entry(self.GUEST, add_new=False))
+        session = self.login(call=self.GUEST, mode='guest')
+        self.assertIn(f'{self.GUEST}:{NODE}', self.port.connections)
+        self.port.submit_input(session, b'?\r')
+        self.run_port()
+        self.assertIn(b'ROUTES', bytes(session.out))                  # the guest works as before
+        conn_entry = self.port.connections[f'{self.GUEST}:{NODE}'].user_db_ent
+        self.assertTrue(getattr(conn_entry, 'volatile', False))       # an object for the CLI, never stored
+        for call in (self.GUEST, 'MD9GST', 'MD9GST-7'):               # base call held: every SSID
+            self.assertIsNone(self.db.get_entry(call, add_new=False), call)
+            self.assertTrue(getattr(self.db.get_entry(call, add_new=True), 'volatile', False), call)
+        self.assertNotIn('MD9GST', self.db.db)
+        self.assertNotIn(self.GUEST, self.db.db)
+        self.end(session)
+        self.assertFalse(self.port.is_reserved(self.GUEST))
+        self.assertIsNone(self.db.get_entry(self.GUEST, add_new=False))
+        entry = self.db.get_entry('MD9GST-7', add_new=True)               # released: a real entry again
+        self.assertFalse(getattr(entry, 'volatile', False))
+
+    def test_existing_entry_used_as_before(self):
+        entry = self.db.get_entry(USER, add_new=True)
+        session = self.login(call=USER, mode='password')
+        self.assertIs(self.db.get_entry(USER, add_new=True), entry)
+        self.end(session)
+
+    def test_hold_refused_or_raising_refuses_the_login(self):
+        with mock.patch.object(self.db, 'hold_new', return_value=False), self.assertLogs('PoPT', level='WARNING'):
+            self.assertFalse(self.port.reserve_call(self.GUEST))
+        self.assertFalse(self.port.is_reserved(self.GUEST))
+        log_helpers._THROTTLE.reset()
+        with mock.patch.object(self.db, 'hold_new', side_effect=RuntimeError('broken')), \
+                self.assertLogs('PoPT', level='ERROR'):
+            self.assertFalse(self.port.reserve_call(self.GUEST))
+        self.assertFalse(self.port.is_reserved(self.GUEST))
+
+    def test_release_exactly_once(self):
+        with mock.patch.object(self.db, 'release_new', wraps=self.db.release_new) as release:
+            self.assertTrue(self.port.reserve_call(self.GUEST))
+            self.assertFalse(self.port.reserve_call(self.GUEST))       # busy: no second hold
+            self.port.release_call(self.GUEST)
+            self.port.release_call(self.GUEST)
+        release.assert_called_once_with('MD9GST')
+        self.assertFalse(getattr(self.db.get_entry(self.GUEST, add_new=True), 'volatile', False))
+        self.assertTrue([key for key in self.db.db if key.startswith('MD9GST')])     # released: a real entry
+
+    def test_refused_own_call_releases(self):
+        session = FakeSession(NODE)
+        session.mode = 'guest'
+        self.assertTrue(self.port.reserve_call(NODE))
+        self.port.submit_session(session)
+        self.run_port()
+        self.assertEqual(session.end_by, 'refused')
+        self.assertFalse(self.db._is_held(NODE.split('-')[0]))
+
+
+class TestServerHoldRefused(_MatrixCase):
+    def test_full_user_db_refuses_without_login_failure(self):
+        self.start(with_security=False)
+        self.port.reserve_call = lambda call: False                   # the user DB holds no more calls
+        c = self.login_call('MD1CAL')
+        self.assertIsNotNone(c.read_until(b'Too many connections, try again later.', timeout=5))
+        self.assertIsNotNone(c.read_until(b'Call: ', timeout=5))
+        self.assertFalse(self.port.sessions)
+        self.assertEqual(self.server.security.faillock._fails, {})    # no login failure counted
 
 
 if __name__ == '__main__':

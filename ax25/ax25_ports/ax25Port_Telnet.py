@@ -14,6 +14,7 @@ The server talks to the port only through submit_*() (a queue) and reserve_call(
 Nothing is ever sent "on air": UI frames, beacons, NODES broadcasts and frames for unknown calls
 are dropped in _tx_device(). Outgoing connections over this port are refused.
 """
+import logging
 import queue
 import threading
 import time
@@ -25,6 +26,7 @@ from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAM
 from ax25.ax25_ports.telnet.own_calls import own_call
 from ax25.ax25_ports.telnet.virtual_l2 import VirtualStation, CLOSED
 from cfg.constant import CLI_TYP_NODE
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.popt_config import POPT_CFG
 from UserDB.rights_manager import TELNET_GUEST_LEVEL
@@ -218,16 +220,61 @@ class TelnetPort(AX25Port):
 
     # ------------------------------------------------------------------ server API (any thread)
     def reserve_call(self, call: str) -> bool:
-        """ False if the call is already logged in on this port (decision 5). """
+        """ False if the call is already logged in on this port (decision 5) - or if the user DB refuses to hold
+        it (is_reserved() tells the two apart). While a call is reserved the user DB creates no entry for it
+        (SECURITY>TELNET-10 SOLL-1, USERDB>TELNET-1..4): a guest in internet speed must not leave a permanent
+        entry per invented call. Held is the base call, which covers every SSID; an existing entry is used and
+        updated as before. """
         with self._reserved_lock:
             if call in self._reserved:
+                return False
+            if not self._hold_new(call):
                 return False
             self._reserved.add(call)
             return True
 
-    def release_call(self, call: str):
+    def is_reserved(self, call: str) -> bool:
         with self._reserved_lock:
+            return call in self._reserved
+
+    def release_call(self, call: str):
+        """ Exactly once per reservation: a call that is not reserved (any more) releases nothing. """
+        with self._reserved_lock:
+            if call not in self._reserved:
+                return
             self._reserved.discard(call)
+            self._release_new(call)
+
+    def _user_db(self):
+        user_db = getattr(getattr(self, '_popt_handler', None), 'userDB', None)
+        return user_db if hasattr(user_db, 'hold_new') else None
+
+    def _hold_new(self, call: str) -> bool:
+        """ Lock held. False (refuse the login, fail closed) if the user DB says no or raises. """
+        user_db = self._user_db()
+        if user_db is None:
+            return True                 # no user DB on this setup: nothing that could create an entry
+        try:
+            ok = user_db.hold_new(str(call).split('-')[0]) is True
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('telnet_hold_new', self.port_id, type(ex).__name__),
+                          f'Port {self.port_id}: Telnet: user DB hold failed, login refused: {ex!r}')
+            return False
+        if not ok:
+            log_throttled(logger, logging.WARNING, ('telnet_hold_new_full', self.port_id),
+                          f'Port {self.port_id}: Telnet: user DB holds no more calls, login refused')
+        return ok
+
+    def _release_new(self, call: str):
+        user_db = self._user_db()
+        if user_db is None:
+            return
+        try:
+            user_db.release_new(str(call).split('-')[0])
+        except Exception as ex:
+            # the hold falls away after HOLD_NEW_TTL at the latest; until then no entry is created (safe side)
+            log_throttled(logger, logging.ERROR, ('telnet_release_new', self.port_id, type(ex).__name__),
+                          f'Port {self.port_id}: Telnet: user DB release failed: {ex!r}')
 
     def session_count(self) -> int:
         return len(self._stations)
