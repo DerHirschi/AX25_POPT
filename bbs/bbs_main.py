@@ -2315,7 +2315,8 @@ class BBS:
             self._fwd_connections.remove(bbs_conn)
             self._update_fwd_alarm()
             try:
-                self._st().session_end(bbs_conn.get_dest_bbs_call(), getattr(bbs_conn, '_created', 0.0))
+                self._st().session_end(bbs_conn.get_dest_bbs_call(), getattr(bbs_conn, '_created', 0.0),
+                                       rx=getattr(bbs_conn, '_rx_total', 0), tx=getattr(bbs_conn, '_tx_total', 0))
             except Exception as ex:
                 logger.debug(logTag + f'status: {ex!r}')
             try:
@@ -3391,6 +3392,11 @@ class BBS:
             return True, [], bool(self._fwd_connections)
 
     PARTNER_STATE = {ST_ERROR: 'error', ST_BLOCKED: 'blocked', ST_OFF: 'pms'}
+
+    def get_partner_speeds(self) -> dict:
+        """ PRIO 58d: {call: dict(bps, measured, runs, aborts)} of the last forward sessions; memory only, any
+            thread (statistics, status view) """
+        return self._st().speeds()
 
     def get_partner_states(self) -> dict:
         """ {call: dict(state, mode, next_try, last_ok, last_err, queued_pn, queued_bl)} for the partner tab, any

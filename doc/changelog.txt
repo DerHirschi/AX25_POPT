@@ -261,6 +261,9 @@ Neu:
   Digi-Alias, bleibt er bei diesem Digi. Die Routing-Prüfung warnt außerdem, wenn auf einem Port Links stehen,
   die Node-Station dort aber nicht eingetragen ist: Connects an Node-Rufzeichen und Alias kommen dann auf diesem
   Port nicht an.
+- BBS: Geschwindigkeit je Forward-Partner. Aus den letzten 20 Forward-Sitzungen errechnet PoPT den Median in
+  Byte/s (nur sauber beendete Sitzungen ab 2 KB und 1 s) und zählt die Abbrüche. FWDINFO STATUS <Rufzeichen>
+  zeigt beides in einer eigenen Zeile. Die Werte stehen nur im Speicher und beginnen nach einem Neustart neu.
 - BBS, Sicherheit: Forward-Vorschläge eines Partners (FBB FA/FB und W0RLI SP/SB) mit Steuerzeichen,
   Nicht-ASCII oder mehr als 40 Zeichen in Absender, Empfänger oder Ziel-BBS werden abgelehnt (FBB „-“,
   W0RLI „NO“). Vorher konnten solche Zeichen in die Mailliste (L/LL) jedes Benutzers gelangen. Alte Einträge
