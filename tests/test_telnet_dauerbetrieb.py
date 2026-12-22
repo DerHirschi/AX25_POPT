@@ -42,6 +42,20 @@ def wait_until(cond, timeout=10.0) -> bool:
     return bool(cond())
 
 
+def isolate_throttled_logs(test: unittest.TestCase):
+    """ For assertLogs on a log_throttled line, deterministic whatever ran before in this process: an own
+    throttle for the whole test (no key of an earlier test or of a thread still running) and logging switched
+    on (a test that left logging.disable behind). """
+    import logging
+    from cfg import log_helpers
+    patcher = unittest.mock.patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle())
+    patcher.start()
+    test.addCleanup(patcher.stop)
+    disabled = logging.root.manager.disable
+    logging.disable(logging.NOTSET)
+    test.addCleanup(logging.disable, disabled)
+
+
 class _Stack(unittest.TestCase):
     def setUp(self):
         from ax25.ax25_ports.ax25Port_Telnet import TelnetPort
@@ -207,8 +221,7 @@ class TestServerLoopErrors(_Stack):
     """ CLEANUP>TELNET-1 L1: an error outside a session never leaves the port without a server. """
 
     def setUp(self):
-        from cfg import log_helpers
-        log_helpers._THROTTLE.reset()
+        isolate_throttled_logs(self)
         super().setUp()
 
     def test_single_error_server_goes_on(self):
@@ -378,6 +391,7 @@ class TestAccessLogWriter(unittest.TestCase):
     """ CLEANUP>TELNET-1 L2: an entry json cannot write never ends the writer or costs other entries. """
 
     def setUp(self):
+        isolate_throttled_logs(self)
         self.dir = tempfile.mkdtemp(prefix='popt_tn_alog_')
         self.log = TelnetAccessLog(self.dir)
 
