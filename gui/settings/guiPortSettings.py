@@ -147,6 +147,8 @@ class PortSettingsWin(ttk.Frame):
 
     def _update_port_row(self):
         self._row_job = None
+        if getattr(self, '_probe', None) is None:
+            return                      # window not built (stand-ins in tests build only the notebook)
         try:
             fit = self.tabs_fit()
         except tk.TclError:
