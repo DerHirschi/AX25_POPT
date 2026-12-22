@@ -420,10 +420,26 @@ class UserDB:
                 logger.info(f"User-DB: N54 rights {kind}: {', '.join(calls)}")
         self.save_data()
         self._write_rights_report(task, report)
+        self._rights_notice(task, glb.get('default_level', ''))
         new_glb = dict(glb)
         new_glb.pop(N54_USERDB_TASK, None)
         POPT_CFG.set_global_rights(new_glb)
         POPT_CFG.request_save()         # background writer, created on the first call (R28 S1, USERDB>CONFIG-1)
+
+    @staticmethod
+    def _rights_notice(task: dict, new_default: str):
+        """ U-3 (Lücken-Audit R42 Teil 6, KOORDINATION>RECHTE-22): the N54 rights change after the upgrade as a
+        notice in the monitor, not only in the log (DEV-Rechte). U-1: a closed node (old default 'guest') says
+        that it stays closed. Never breaks the load. """
+        try:
+            from cfg import cfg_notices
+            old_default = str(task.get('old_default_level', '') or '?')
+            report = os.path.join(CFG_data_path, 'rights_n54_report.txt')
+            cfg_notices.add('rights_note_n54_upgrade', old_default, new_default or '?', report)
+            if old_default == 'guest' and new_default == 'minimal':
+                cfg_notices.add('rights_note_n54_closed')
+        except Exception as ex:
+            logger.warning(f"User-DB: N54 rights notice not shown: {ex!r}")
 
     @staticmethod
     def _write_rights_report(task: dict, report: dict):

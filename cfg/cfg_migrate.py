@@ -99,7 +99,7 @@ def _step_4_rights_n54(config: dict):
     only after the login, PRP admin only for 'admin'. Known stations keep their rights (R2a-3).
     Here only the config tables; the entries of the user DB are done by the UserDB on load (task key).
     Idempotent: a second run finds 'guest' as default and the new tables and changes nothing. """
-    from cli.cli_const import CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS
+    from cli.cli_const import CLI_GUEST_CMDS, CLI_TELNET_GUEST_CMDS, CLI_MINIMAL_CMDS
     glb = config.get('glb_rights')
     if not isinstance(glb, dict):
         # a file without rights settings: its stations had the old factory default 'basic'
@@ -115,18 +115,26 @@ def _step_4_rights_n54(config: dict):
         guest_replaced = True
     elif isinstance(guest, dict):
         logger.info('Main CFG: N54: rights level guest was changed by the sysop - kept as it is')
+    # the old factory 'guest' (quit/help) was in force: replaced now, or no table stored at all
+    old_guest = guest_replaced or levels is None
     old_default = glb.get('default_level', 'basic')
     if old_default == 'basic':
         glb['default_level'] = 'guest'
         freeze = 'basic'                    # known stations without own rights keep 'basic'
-    elif old_default == 'guest' and guest_replaced:
+    elif old_default == 'guest' and old_guest:
+        # U-1 (Lücken-Audit R42 Teil 6, KOORDINATION>RECHTE-22): a node the sysop closed (default 'guest' = quit/help)
+        # stays closed - unknown stations get 'minimal', not the new, much bigger 'guest' table
+        glb['default_level'] = 'minimal'
         freeze = 'minimal'                  # they had the old guest commands, they keep them
+        logger.warning("Main CFG: N54: default level was 'guest' (only quit/help) - now 'minimal', so the node "
+                       "stays closed for unknown stations; the new 'guest' level (read-only node commands) "
+                       "is there to choose in the rights editor")
     # the old rights manager wrote 'prp_admin' into with_login of every level on each start: a table with it
     # comes from the time of the automatic PRP admin grant (a new config never has it)
     auto_grant_era = False
     if levels is not None:
         if not isinstance(levels.get('minimal'), dict):
-            levels['minimal'] = {'no_login': list(_OLD_GUEST), 'with_login': []}
+            levels['minimal'] = {'no_login': list(CLI_MINIMAL_CMDS), 'with_login': []}   # old guest + TIME/STAT
         if not isinstance(levels.get('telnet_guest'), dict):
             # R-M2: the anonymous telnet guest had the fixed level 'guest' (L3), now a level of its own
             levels['telnet_guest'] = {'no_login': list(CLI_TELNET_GUEST_CMDS), 'with_login': []}
@@ -141,8 +149,8 @@ def _step_4_rights_n54(config: dict):
     else:
         auto_grant_era = True               # an old file without a rights table: the grant was active too
     keep_prp = auto_grant_era
-    if freeze or guest_replaced or keep_prp:
-        glb[N54_USERDB_TASK] = dict(freeze_level=freeze, guest_to_minimal=guest_replaced,
+    if freeze or old_guest or keep_prp:
+        glb[N54_USERDB_TASK] = dict(freeze_level=freeze, guest_to_minimal=old_guest,
                                     prp_users_keep_admin=keep_prp, old_default_level=old_default)
     logger.info('Main CFG: N54 rights: default level {} -> {}, task for the user DB: {}'.format(
         old_default, glb.get('default_level'), glb.get(N54_USERDB_TASK)))

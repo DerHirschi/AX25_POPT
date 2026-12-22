@@ -10,6 +10,9 @@ CLI_DEF_CMD_ALL = ['?', 'ATR', 'AXIP', 'BELL', 'BWSTAT', 'BYE', 'C!', 'CH', 'CHI
                    'PRMAIL', 'PSTAT', 'QTH', 'QUIT', 'R', 'RTT', 'SB', 'SETAXIP', 'SP', 'SR', 'UMLAUT', 'USER', 'VERSION', 'WEB', 'WX', 'ZIP']
 """
 CLI_DEF_CMD_BASIC = ['QUIT', 'BYE', 'HELP', '?', 'Q']
+# Level 'minimal' (restricted stations, the old 'guest'): quit/help plus TIME and STAT, which TNN gives to
+# everybody (KOORDINATION>RECHTE-22 T1; no TALK/CQ/BEACON - they send). DEV-Rechte.
+CLI_MINIMAL_CMDS = CLI_DEF_CMD_BASIC + ['TIME', 'STAT']
 
 # Routing commands of the NODE CLI (cli_cmd_routing.py, TNN syntax). Display for every
 # user level from 'basic' up, changes inside the commands need the SYS login.

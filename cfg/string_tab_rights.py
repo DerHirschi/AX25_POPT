@@ -221,6 +221,15 @@ _DE_EN = {
         'Zugang & Passwörter',
         'Access & passwords',
     ),
+    # ------------------------------------------------------------ upgrade notices N54 (KOORDINATION>RECHTE-22 U-1/U-3)
+    'rights_note_n54_upgrade': (
+        'Rechte nach dem Update (N54): Standardstufe für unbekannte Stationen {} → {}. Bekannte Stationen behalten ihre Rechte. Admin-Rechte und PRP-Admin gelten erst nach dem Login. Was sich je Rufzeichen geändert hat: {}. Bitte im Rechte-Editor prüfen.',
+        'Rights after the update (N54): default level for unknown stations {} → {}. Known stations keep their rights. Admin rights and PRP admin count only after the login. What changed per call: {}. Please check in the rights editor.',
+    ),
+    'rights_note_n54_closed': (
+        "Dein Knoten war für Unbekannte zu (Standard 'guest' = nur QUIT/HELP) und bleibt zu: Standardstufe jetzt 'minimal'. Die neue Stufe 'guest' (lesende Knotenbefehle wie bei TNN) kannst du im Rechte-Editor wählen.",
+        "Your node was closed for unknown stations (default 'guest' = only QUIT/HELP) and stays closed: default level now 'minimal'. The new level 'guest' (read-only node commands like TNN) can be chosen in the rights editor.",
+    ),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -842,6 +851,29 @@ _TR_RIGHTS = {
         'Доступ и пароли',
         'Доступ і паролі',
         'Acceso y contraseñas',
+    ),
+    # ------------------------------------------------------------ upgrade notices N54 (KOORDINATION>RECHTE-22 U-1/U-3)
+    'rights_note_n54_upgrade': (
+        'Rechten na de update (N54): standaardniveau voor onbekende stations {} → {}. Bekende stations houden hun rechten. Adminrechten en PRP-admin gelden pas na het inloggen. Wat per call is veranderd: {}. Controleer het in de rechten-editor.',
+        "Droits après la mise à jour (N54) : niveau par défaut des stations inconnues {} → {}. Les stations connues gardent leurs droits. Les droits admin et l'admin PRP ne valent qu'après la connexion. Ce qui a changé par indicatif : {}. Vérifiez dans l'éditeur de droits.",
+        'Práva po aktualizaci (N54): výchozí úroveň pro neznámé stanice {} → {}. Známé stanice si práva ponechají. Práva admina a PRP admin platí až po přihlášení. Co se změnilo u jednotlivých značek: {}. Zkontrolujte v editoru práv.',
+        'Uprawnienia po aktualizacji (N54): poziom domyślny dla nieznanych stacji {} → {}. Znane stacje zachowują uprawnienia. Uprawnienia admina i PRP-admin działają dopiero po zalogowaniu. Co zmieniło się dla poszczególnych znaków: {}. Sprawdź w edytorze uprawnień.',
+        'Direitos após a atualização (N54): nível padrão para estações desconhecidas {} → {}. Estações conhecidas mantêm os seus direitos. Direitos de admin e admin PRP só valem após o login. O que mudou por indicativo: {}. Verifique no editor de direitos.',
+        "Diritti dopo l'aggiornamento (N54): livello predefinito per stazioni sconosciute {} → {}. Le stazioni note mantengono i loro diritti. I diritti admin e l'admin PRP valgono solo dopo il login. Cosa è cambiato per nominativo: {}. Verificare nell'editor dei diritti.",
+        'Права после обновления (N54): уровень по умолчанию для неизвестных станций {} → {}. Известные станции сохраняют свои права. Права администратора и PRP-админ действуют только после входа. Что изменилось по позывным: {}. Проверьте в редакторе прав.',
+        'Права після оновлення (N54): рівень за замовчуванням для невідомих станцій {} → {}. Відомі станції зберігають свої права. Права адміністратора та PRP-адмін діють лише після входу. Що змінилося за позивними: {}. Перевірте в редакторі прав.',
+        'Derechos tras la actualización (N54): nivel por defecto para estaciones desconocidas {} → {}. Las estaciones conocidas conservan sus derechos. Los derechos de admin y el admin PRP solo valen tras el login. Qué cambió por indicativo: {}. Revíselo en el editor de derechos.',
+    ),
+    'rights_note_n54_closed': (
+        "Je node was gesloten voor onbekenden (standaard 'guest' = alleen QUIT/HELP) en blijft gesloten: standaardniveau nu 'minimal'. Het nieuwe niveau 'guest' (alleen-lezen node-commando's zoals TNN) kun je kiezen in de rechten-editor.",
+        "Votre nœud était fermé aux inconnus (défaut 'guest' = seulement QUIT/HELP) et reste fermé : niveau par défaut maintenant 'minimal'. Le nouveau niveau 'guest' (commandes de nœud en lecture comme TNN) peut être choisi dans l'éditeur de droits.",
+        "Tvůj uzel byl pro neznámé zavřený (výchozí 'guest' = jen QUIT/HELP) a zůstává zavřený: výchozí úroveň je nyní 'minimal'. Novou úroveň 'guest' (příkazy uzlu jen pro čtení jako u TNN) lze zvolit v editoru práv.",
+        "Twój węzeł był zamknięty dla nieznanych (domyślnie 'guest' = tylko QUIT/HELP) i pozostaje zamknięty: poziom domyślny to teraz 'minimal'. Nowy poziom 'guest' (polecenia węzła tylko do odczytu jak w TNN) można wybrać w edytorze uprawnień.",
+        "O seu nó estava fechado para desconhecidos (padrão 'guest' = só QUIT/HELP) e continua fechado: nível padrão agora 'minimal'. O novo nível 'guest' (comandos de nó só de leitura como no TNN) pode ser escolhido no editor de direitos.",
+        "Il tuo nodo era chiuso agli sconosciuti (predefinito 'guest' = solo QUIT/HELP) e resta chiuso: livello predefinito ora 'minimal'. Il nuovo livello 'guest' (comandi del nodo in sola lettura come TNN) si può scegliere nell'editor dei diritti.",
+        "Ваш узел был закрыт для неизвестных (по умолчанию 'guest' = только QUIT/HELP) и остаётся закрытым: уровень по умолчанию теперь 'minimal'. Новый уровень 'guest' (команды узла только для чтения, как в TNN) можно выбрать в редакторе прав.",
+        "Ваш вузол був закритий для невідомих (за замовчуванням 'guest' = лише QUIT/HELP) і залишається закритим: рівень за замовчуванням тепер 'minimal'. Новий рівень 'guest' (команди вузла лише для читання, як у TNN) можна вибрати в редакторі прав.",
+        "Tu nodo estaba cerrado para desconocidos (por defecto 'guest' = solo QUIT/HELP) y sigue cerrado: nivel por defecto ahora 'minimal'. El nuevo nivel 'guest' (comandos de nodo de solo lectura como en TNN) se puede elegir en el editor de derechos.",
     ),
 }
 

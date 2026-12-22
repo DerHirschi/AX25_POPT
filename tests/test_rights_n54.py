@@ -232,11 +232,13 @@ class N54FactoryValuesTest(RightsCase):
         self.assertEqual(len(CLI_GUEST_CMDS), len(set(CLI_GUEST_CMDS)))
 
     def test_minimal_is_the_old_guest(self):
-        from cli.cli_const import CLI_DEF_CMD_BASIC
-        self.assertEqual(self.levels['minimal']['no_login'], CLI_DEF_CMD_BASIC)
-        self.assertIsNot(self.levels['minimal']['no_login'], CLI_DEF_CMD_BASIC)
+        # the old guest (quit/help) + TIME and STAT, which TNN gives to everybody (KOORDINATION>RECHTE-22 T1)
+        from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_MINIMAL_CMDS
+        self.assertEqual(CLI_MINIMAL_CMDS, CLI_DEF_CMD_BASIC + ['TIME', 'STAT'])
+        self.assertEqual(self.levels['minimal']['no_login'], CLI_MINIMAL_CMDS)
+        self.assertIsNot(self.levels['minimal']['no_login'], CLI_MINIMAL_CMDS)
         rm = self.manager({'MD1BOT': entry(rights='minimal')})
-        self.assertEqual(self.cmds(rm, 'MD1BOT'), {'QUIT', 'BYE', 'HELP', '?'})
+        self.assertEqual(self.cmds(rm, 'MD1BOT'), {'QUIT', 'BYE', 'HELP', '?', 'TIME', 'STAT'})
 
     def test_custom_rights_gain_nothing_from_the_new_guest(self):
         custom = {'no_login': ['MH'], 'with_login': [], 'cli_rights': 2}
@@ -244,7 +246,8 @@ class N54FactoryValuesTest(RightsCase):
             if drop_minimal:
                 self.levels.pop('minimal')
             rm = self.manager({'MD3ABC': entry(rights=custom)})
-            self.assertEqual(self.cmds(rm, 'MD3ABC'), {'MH', 'QUIT', 'BYE', 'HELP', '?'}, drop_minimal)
+            base = {'QUIT', 'BYE', 'HELP', '?'} | (set() if drop_minimal else {'TIME', 'STAT'})   # minimal
+            self.assertEqual(self.cmds(rm, 'MD3ABC'), {'MH'} | base, drop_minimal)
 
     def test_basic_has_no_prp_admin(self):
         self.assertNotIn('prp_admin', getNew_RightLevelTab()['basic']['with_login'])
@@ -285,8 +288,9 @@ class TelnetGuestLevelTest(RightsCase):
         """ a config without the level (or a level deleted by hand) must not gain the guest list """
         self.levels.pop('telnet_guest')
         rm = self.manager({'MD1OLD': entry(rights='gone')})
-        self.assertEqual(self.telnet_cmds(rm, 'MD9NEW'), {'QUIT', 'BYE', 'HELP', '?'})
-        self.assertEqual(self.cmds(rm, 'MD1OLD'), {'QUIT', 'BYE', 'HELP', '?'})
+        minimal = {'QUIT', 'BYE', 'HELP', '?', 'TIME', 'STAT'}
+        self.assertEqual(self.telnet_cmds(rm, 'MD9NEW'), minimal)
+        self.assertEqual(self.cmds(rm, 'MD1OLD'), minimal)
 
     def test_protected_in_the_editor(self):
         from UserDB.rights_manager import level_edit_error
