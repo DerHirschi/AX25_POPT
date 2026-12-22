@@ -1,5 +1,6 @@
 """
-PRIO 53 X-G2: rule action dx_mode (start/stop) and condition 'DX mode active' (automation/rules.py,
+PRIO 53 X-G2: rule action dx_mode (start/stop) and condition 'DX mode active'; X-G3: trigger dx_mode from the
+DX mode events (add_dx_mode_listener) (automation/rules.py,
 automation/manager.py, automation/rules_store.py). The DX mode itself is core/dx_mode.py (DEV-Core).
 """
 import unittest
@@ -24,6 +25,18 @@ class FakeDx:
 
     def __init__(self):
         self.ports, self.by, self.calls = frozenset(), '', []
+        self.listeners = []
+
+    def add_dx_mode_listener(self, fnc):
+        if fnc not in self.listeners:
+            self.listeners.append(fnc)
+
+    def remove_dx_mode_listener(self, fnc):
+        self.listeners = [f for f in self.listeners if f != fnc]
+
+    def emit(self, on, by, ports):
+        for fnc in self.listeners:
+            fnc({'event': 'dx_mode', 'on': on, 'by': by, 'ports': list(ports)})
 
     def start(self, ports=None, by='hand', max_min=None):
         self.calls.append(('start', ports, by, max_min))
@@ -190,10 +203,80 @@ class TestCondition(Base):
         self.assertFalse(self.run_cond(None, {'type': 'dx_mode', 'active': True}))
 
 
+class TestTrigger(Base):
+    VAR = [{'type': 'var', 'name': 'dxv', 'on': 'ja'}]
+
+    def man_with(self, dx, trig, actions=None):
+        man = self.make(dx, rule(trigger=dict(type='dx_mode', **trig), actions=actions or self.VAR))
+        man.tick()                                  # subscribes the listener
+        return man
+
+    def fired(self, man, dx, on=True, by='hand', ports=(1,)):
+        self.store.set('dxv', 'nein', 'text', 'rules')
+        dx.emit(on, by, ports)
+        man.tick()
+        return self.store.value('dxv') == 'ja'
+
+    def test_on_and_off(self):
+        dx = FakeDx()
+        man = self.man_with(dx, {})
+        self.assertEqual(len(dx.listeners), 1)
+        self.assertTrue(self.fired(man, dx, on=True))
+        self.assertFalse(self.fired(man, dx, on=False))
+        man = self.man_with(dx, {'on': False})
+        self.assertTrue(self.fired(man, dx, on=False))
+
+    def test_by_and_port(self):
+        dx = FakeDx()
+        man = self.man_with(dx, {'by': 'dx_alarm', 'port': 2})
+        self.assertFalse(self.fired(man, dx, by='hand', ports=[2]))
+        self.assertFalse(self.fired(man, dx, by='dx_alarm', ports=[1]))
+        self.assertTrue(self.fired(man, dx, by='dx_alarm', ports=[1, 2]))
+        man = self.man_with(dx, {'by': 'cli'})
+        self.assertTrue(self.fired(man, dx, by='cli:MD1ABC'))
+
+    def test_event_trigger_once(self):
+        dx = FakeDx()
+        man = self.man_with(dx, {})
+        self.assertTrue(self.fired(man, dx))
+        self.store.set('dxv', 'nein', 'text', 'rules')
+        man.tick()
+        self.assertEqual(self.store.value('dxv'), 'nein')
+
+    def test_no_dx_action_in_a_dx_triggered_rule(self):
+        bad = rule(trigger={'type': 'dx_mode'}, actions=[{'type': 'dx_mode', 'on': False}])
+        self.assertIn('no loops', ' '.join(R.validate_rule(bad)[0]))
+
+    def test_own_switching_never_triggers(self):
+        self.assertFalse(R.RuleEngine._dx_match({}, 'r', {'on': True, 'by': 'rule:r', 'ports': [1]}))
+        self.assertTrue(R.RuleEngine._dx_match({}, 'r', {'on': True, 'by': 'rule:other', 'ports': [1]}))
+
+    def test_schema(self):
+        good = rule(trigger={'type': 'dx_mode', 'on': True, 'by': 'rule', 'port': 1}, actions=self.VAR)
+        self.assertEqual(rs.check_rule(good, port_ok=lambda p: True), [])
+        self.assertTrue(rs.check_rule(rule(trigger={'type': 'dx_mode', 'active': True}, actions=self.VAR)))
+        self.assertTrue(rs.check_rule(rule(trigger={'type': 'dx_mode', 'by': 'bot'}, actions=self.VAR)))
+        self.assertEqual(rs.check_rule(good, port_ok=lambda p: False), ['DX mode: port 1 does not exist here'])
+
+    def test_listener_removed_on_stop(self):
+        dx = FakeDx()
+        man = self.man_with(dx, {})
+        man.stop()
+        self.assertEqual(dx.listeners, [])
+
+    def test_queue_is_bounded(self):
+        dx = FakeDx()
+        man = self.man_with(dx, {})
+        for _ in range(100):
+            dx.emit(True, 'hand', [1])
+        self.assertEqual(len(man._dx_queue), 32)
+
+
 class TestCoreInterface(unittest.TestCase):
     def test_dx_mode_has_what_the_rules_use(self):
         from core.dx_mode import DxMode
-        for name in ('start', 'stop', 'status', 'active_ports', 'is_active'):
+        for name in ('start', 'stop', 'status', 'active_ports', 'is_active', 'add_dx_mode_listener',
+                     'remove_dx_mode_listener'):
             self.assertTrue(callable(getattr(DxMode, name, None)), name)
 
 

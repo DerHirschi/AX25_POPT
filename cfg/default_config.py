@@ -810,6 +810,10 @@ def getNew_PRP_cfg():
         admin_run_cmd_whitelist=[], # Erlaubte Befehle (erstes Wort). Leer + aktiv = alle
         ui_enabled=False,           # PRIO 76: PRP datagrams over UI frames (off; local only, keys per pair)
         ui_mode='normal',           # burst planner: passive / normal / aggressive (prp/prp_ui/burst.py)
+        ui_obj_enabled=False,       # spec appendix C: objects over UI frames (off; local only)
+        ui_obj_passive=False,       # collect pieces of others' transfers (C.10)
+        ui_obj_mode='passive',      # burst planner mode for object pieces (D3)
+        ui_obj_bc_from=[],          # broadcast senders accepted (calls without SSID)
     )
 
 def getNew_RightLevelTab():

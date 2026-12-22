@@ -1094,6 +1094,9 @@ PRP frame; compression is per object, C.6). Two new OPT-IDs (free so far, see 2.
 | 41 | 0 | `PIECE` | sender | receiver (directed) or `PRPDAT` (broadcast) |
 | 42 | 0/1 | `OCTL` control: `ANN`, `QRY`, `GAPS`, `DONE`, `CANCEL` | both | the other side or `PRPDAT` |
 
+F1 of OPT 42 = 1 when the receiving side of the object sends it (`GAPS`, its `DONE`/`CANCEL`), else 0. Only for the
+monitor: not in the tag, never used for a decision.
+
 **The destination decides how a frame is read** (KANN 7): destination `PRPDAT` (SSID 0) = broadcast, COUNTER 0, no
 TAG. Any other destination = directed, TAG required. A directed frame without a valid tag is dropped; it is never
 read as a broadcast. Frames to other SSIDs of `PRPDAT` are ignored.
@@ -1115,13 +1118,18 @@ BODY of OPT 42 `OCTL` (after unescaping):
 |---|---|---|---|
 | 1 | `ANN` announce | `SIZE` (4, BE, transferred bytes) · `PSIZE` (1, 32–200) · `ORIG` (4, BE, size after decompression) · `COMP` (1: 0 none, 1 LZHUF) · `HASH` (32) · `BLHASH` (32) · `L` (1: BLIST pieces, 0 = BLIST inline) · [`BLIST` inline, `NB` × 8, only if `L` = 0] · `MTIME` (4, BE, Unix time of the file, 0 = unknown) · `KIND` (1: 1 file, 2 service answer) · `NAME` (0–64, UTF-8, file name without path) | sender → |
 | 2 | `QRY` ask for gaps | `ROUND` (1) | sender → |
-| 3 | `GAPS` gap list | `ROUND` (1) · `HAVE` (1: 0 nothing, 1 some, 2 complete) · `K` (1) · `K` × (`START` 2, `LEN` 2, BE) | receiver → |
+| 3 | `GAPS` gap list | `ROUND` (1; 0 = answer to an `ANN`) · `HAVE` (1: 0 nothing, 1 some, 2 complete) · `K` (1) · `K` × (`START` 2, `LEN` 2, BE) | receiver → |
 | 4 | `DONE` end | `RESULT` (1: 0 ok, 1 given up, 2 refused) | sender → / receiver → |
 | 5 | `CANCEL` | `REASON` (1) | both |
 
 - `GAPS` lists missing indexes (C.2 index space) as ranges, at most 40 ranges per frame (160 byte). More gaps: the
   40 lowest ranges; the rest follows in the next round. `HAVE` = 2 and `K` = 0 means complete.
-- Directed: TAG as in B.3 with the same pair key; the tag covers `FROM > TO | OPT | TYPE | OID | COUNTER | FIELDS`.
+- Directed: TAG with the same pair key as B.3, own label (a signed `OCTL` is never a valid OPT 40 tag and back):
+
+      TAG = HMAC-SHA256(K, "PRP-UI-OBJ|v1|" + FROM + ">" + TO + "|" + OPT (1) + TYPE (1) + OID (8) + COUNTER (4)
+                           + FIELDS)[0:6]
+
+  FROM, TO as in B.3. A broadcast `OCTL` (to `PRPDAT`) has COUNTER 0 and no TAG.
   One counter space per pair and direction for OPT 40 and 42 (C.3.1). `PIECE` frames are not signed; BLHASH and
   HASH in the signed `ANN` bind every block (C.8).
 - Over digipeaters as in B.4 point 2: only the copy after the last digi.
@@ -1177,16 +1185,27 @@ BODY of OPT 42 `OCTL` (after unescaping):
 2. **Announce**: `ANN` (directed: signed). Wait for an early `GAPS` up to `ann_wait` (default 2 × retry time of
    B.5). A receiver that already has checked blocks answers with them missing only; a receiver that has the object
    complete answers `HAVE` = 2, and the transfer ends at once with `DONE ok` (nothing sent). No answer: send
-   everything (directed: after 3 `ANN` without answer → given up, the caller is told).
+   everything (directed: after 3 `ANN` without answer → given up, the caller is told). Every wait of the sender
+   (`ann_wait`, `gap_wait`) starts when the planner has **sent** the frame, not when it was queued: a frame may
+   wait for the quiet time (B.6). Directed: a signed `GAPS` with `HAVE` = 2 of the receiver ends the transfer with
+   `DONE ok` in every state and for every ROUND.
 3. **Round r** (r = 1, 2, …, at most `rounds_max`, default 6): put the wanted pieces in index order into the burst
-   planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first).
+   planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first), a few at a
+   time (at most `FEED` = 14 waiting per port, `prp/prp_ui/obj_send.py`), so datagrams always find room in the queue.
    The last piece of the round carries FLAGS bit 0.
 4. **Ask**: when the planner has sent the last piece, `QRY` with ROUND r. Wait for `GAPS` up to `gap_wait`
-   (default 2 × retry time of B.5, at least 20 s; broadcast `bc_gap_wait`, default 60 s).
+   (default 2 × retry time of B.5, at least 20 s and at least 2 × the quiet time of the mode (B.6, the longer of
+   `mode` and `ui_obj_mode`); broadcast `bc_gap_wait`, default 60 s, at least 2 × quiet time + `bc_nak_spread`):
+   the answer waits for a quiet channel too.
 5. **Evaluate**:
    - directed: the signed `GAPS` of the receiver are the wanted pieces of round r+1; `HAVE` = 2 → `DONE ok`;
    - broadcast: the union of the `GAPS` heard for this OID **and this round** (C.9) is the wanted set of round r+1,
-     cut to the resend budget `bc_resend_max`; no `GAPS` → end (`DONE ok` to `PRPDAT`);
+     plus, for every receiver that answered an earlier `QRY` but not this one, the gaps of its last `GAPS` (its
+     answer may have collided at the sender: receivers that do not hear each other); cut to the resend budget
+     `bc_resend_max`. The sender remembers the last `GAPS` of at most 64 receivers (by source call). Nothing wanted
+     and every receiver known complete or with an answer to a `QRY` → end (`DONE ok` to `PRPDAT`); a receiver heard
+     only in round 0 and not since → `QRY` again as the next round without pieces (at most 3 times, then `DONE given
+     up`; rounds without pieces do not count against `rounds_max`);
    - no answer at all (directed): `QRY` again up to 3 times (times of B.5); then `DONE given up`.
 6. **Rounds** end with `DONE ok` or after `rounds_max` with `DONE given up` (the receiver keeps its checked blocks:
    a later transfer of the same HASH continues there).
@@ -1214,16 +1233,32 @@ same time; a round never sends a piece twice.
    - `SIZE` ≤ `obj_max`, `ORIG` ≤ `obj_max`, `PSIZE` 32–200, `N` = ceil(`SIZE` / `PSIZE`), `NB` = ceil(`N`/32),
      `L` matches C.3.2, `L` + `N` ≤ 65 536 (INDEX is 2 byte), inline BLIST length = `NB` × 8 and SHA-256 = BLHASH;
    - free space in the piece store (C.10) and at most `obj_open_max` (default 4) open objects per sender.
-2. Answer the `ANN` with `GAPS` (directed always; broadcast only if the object is wanted, C.9). Only blocks that
-   are **checked against this ANN's BLHASH** count as present (C.10); everything else is a gap.
+2. Answer the `ANN` with `GAPS` (directed always; broadcast only if the object is wanted, C.9), `ROUND` 0. Only
+   blocks that are **checked against this ANN's BLHASH** count as present (C.10, `HAVE`). An object this station
+   has already received and handed over (the last 256 HASHes, kept in the store, `handed.json`) is answered on a
+   directed `ANN` at once with `GAPS HAVE=2`, ROUND 0 (C.12 T7), also when it came from another sender (same HASH =
+   same bytes; that sender learns the station has it, the user sees no second hand-over). A piece that is held as a
+   candidate of the running transfer (C.8) is not asked for again while its block is not whole yet; it still
+   never counts as present; after a failed block check (C.8) its pieces are gaps again. Everything else is a gap.
 3. Take `PIECE` frames whose OID4 matches an open object of this sender and whose INDEX < `L` + `N`. A piece of
    wrong length is dropped and counted. **Duplicates with other data**: keep up to 2 candidates per index (C.8).
+   Broadcast: a `PIECE` of a sender in the allow list whose `ANN` was not heard (lost) is held in memory (at most
+   4 objects and 256 pieces each, until `obj_idle_s`); when the `ANN` comes (it is repeated before every round,
+   C.5 point 7) the held pieces are taken as if they had just arrived, checked against that `ANN`. Nothing is
+   stored or counted before. Broadcast: the receiver's round follows the pieces (a piece of the next round makes
+   it the current round), so its `GAPS` name the round the sender asks for; at most up to the round of the last
+   `QRY` heard + 1 or the round the last `ANN` opened (pieces are unsigned: forged ones cannot push the round away).
 4. When a block (or the BLIST) is complete: check it (C.8). Checked blocks are final; a failed block is dropped
    and its pieces are gaps again.
-5. On `QRY` for the current or the next round (C.9) and after a round when FLAGS bit 0 was seen but no `QRY`
-   came within `gap_wait`: send `GAPS`, at most **once per OID and round**. Broadcast with **NAK suppression**
-   (as PACSAT): wait a random 0–`bc_nak_spread` s (default 20 s); if meanwhile a `GAPS` of another station for the
-   same OID and round covers all own gaps, send nothing.
+5. On `QRY` for the current or the next round (C.9) and after a round when FLAGS bit 0 was seen (broadcast: any
+   piece of the round, the flagged one may be lost) but no `QRY` came within half `gap_wait`: send `GAPS`, at most
+   **once per OID and round** (broadcast also at most once per half `gap_wait`). Broadcast with **NAK
+   suppression** (as PACSAT): wait the quiet time of the mode (B.6) plus a random 0–`bc_nak_spread` s (default
+   20 s; the spread starts after the quiet time, else receivers that do not hear each other all send at its end);
+   if meanwhile a `GAPS` of another station for the same OID and round covers all own gaps, send nothing. A
+   complete broadcast receiver answers a `QRY` with `HAVE` = 2 at most twice. Broadcast `GAPS` carry the station's
+   own call of the port as source (`PRPDAT` is only a destination); without an own call nothing is sent (log
+   line).
 6. **Gap beacon**: an incomplete object for which nothing was heard for `gap_beacon_s` (default 300 s, only while
    the object is open, at most 6 times) gets one `GAPS` without being asked.
 7. **Complete**: all blocks checked → SHA-256 over the bytes = HASH (a mismatch here is only possible with a
@@ -1242,6 +1277,8 @@ same time; a round never sends a piece twice.
   A block is checked against all combinations of its candidates, at most 8 (3 indexes with 2 candidates);
   the matching combination wins, the others are dropped. More candidates than that: block dropped, requested again.
 - Candidates and unchecked pieces never count as present (C.7 point 2, C.10).
+- Broadcast `GAPS` are unsigned: a third station can report gaps for invented receivers; this costs at most
+  `bc_resend_max` pieces and 3 rounds without pieces (C.5 point 5, C.9).
 - Broadcast: BLHASH comes from an unsigned `ANN`; trust is the allow list (C.9). A broadcast object stays
   "unverified" (C.9) even when all blocks match.
 
@@ -1251,6 +1288,11 @@ same time; a round never sends a piece twice.
   allow list `ui_obj_bc_from` (calls without SSID; default empty = no broadcast reception; passive listeners use
   the same list). Group key: not in v1 (D2).
 - A received broadcast object is marked **unverified** in every display, with the sender call as heard.
+- A passively heard object (C.10) becomes a broadcast object when an `ANN` of a sender in the allow list for the
+  same HASH arrives, and a directed object with a signed `ANN`. The trusted `ANN` then replaces the heard one in every
+  value (SIZE, PSIZE, L, BLHASH); held candidates of another layout are dropped. A heard `ANN` never locks or
+  shapes a later trusted transfer.
+- A `QRY` counts only for an object of its own kind: an unsigned `QRY` never moves the round of a directed object.
 - A broadcast receiver sends `GAPS` only for objects the user marked as wanted (or by rule: all from the allow
   list, `ui_obj_bc_auto`, default off). Listeners never send.
 - **Limits against forged broadcast control** (all unsigned):
@@ -1296,6 +1338,10 @@ same time; a round never sends a piece twice.
 
 ### C.11 Parameters (configuration `prp_cfg`, local only like all `ui_*` settings)
 
+All keys start with `ui_`, so the remote admin can never set them (SET_CONFIG refuses `ui_*`). In the text of
+this appendix the short names are used (`obj_max` = `ui_obj_max`, `bc_resend_max` = `ui_obj_bc_resend` × (`L` + `N`), …).
+A configuration file never switches `ui_obj_enabled` or `ui_obj_passive` on (like `ui_enabled`).
+
 | Key | Default | Limits | Meaning |
 |---|---|---|---|
 | `ui_obj_enabled` | `false` | bool | send and receive objects |
@@ -1303,15 +1349,15 @@ same time; a round never sends a piece twice.
 | `ui_obj_passive` | `false` | bool | collect pieces passively (C.10) |
 | `ui_obj_bc_from` | `[]` | ≤ 50 calls | broadcast senders accepted |
 | `ui_obj_bc_auto` | `false` | bool | want every broadcast object of the allow list |
-| `obj_max` | 1 MiB | 1 KiB – 8 MiB | object size |
-| `obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
-| `obj_in_max` | 200 MiB | 1 MiB – 10 GiB | received files in `data/prp_ui_in/` (C.10) |
-| `obj_in_max_sender` | 20 MiB | 1 MiB – `obj_in_max` | received files per sender |
-| `obj_psize` | 200 | 32 – 200 | piece size sent (D4); with `obj_max` it must keep `L` + `N` ≤ 65 536: checked on saving, else `obj_max` is cut to fit (e.g. `PSIZE` 32 → ≈ 2 MiB) |
-| `rounds_max` | 6 | 1 – 10 | rounds of the sender |
-| `bc_resend_max` | 1 × (`L`+`N`) | 0 – 3 × (`L`+`N`) | pieces resent per broadcast object after round 1 |
-| `gap_beacon_s` | 300 | 120 – 3600 | gap beacon |
-| `obj_idle_s` | 86 400 | 600 – 7 × 86 400 | open object without frames |
+| `ui_obj_max` | 1 MiB | 1 KiB – 8 MiB | object size |
+| `ui_obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
+| `ui_obj_in_max` | 200 MiB | 1 MiB – 10 GiB | received files in `data/prp_ui_in/` (C.10) |
+| `ui_obj_in_max_sender` | 20 MiB | 1 MiB – `obj_in_max` | received files per sender |
+| `ui_obj_psize` | 200 | 32 – 200 | piece size sent (D4); with `obj_max` it must keep `L` + `N` ≤ 65 536: checked on saving, else `obj_max` is cut to fit (e.g. `PSIZE` 32 → ≈ 2 MiB) |
+| `ui_obj_rounds_max` | 6 | 1 – 10 | rounds of the sender |
+| `ui_obj_bc_resend` | 1.0 | 0 – 3.0 | pieces resent per broadcast object after round 1 |
+| `ui_obj_gap_beacon_s` | 300 | 120 – 3600 | gap beacon |
+| `ui_obj_idle_s` | 86 400 | 600 – 7 × 86 400 | open object without frames |
 
 Channel, bursts and rates: B.6 (quiet time, burst, frames per minute, hard limits). Objects get at most half of
 the frames per minute of a port while datagrams wait.

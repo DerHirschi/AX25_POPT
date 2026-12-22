@@ -19,6 +19,8 @@ und liefert pro AX.25-Frame eine kleine Beschreibung, die die Monitor-Formatter 
                  {'k': 'dgram', opt, answer, service, req_id, counter, req_counter, data, len}
                                                                      PRP-Datagramm im UI-Frame (OPT 40, PRIO 76)
                  {'k': 'dgram_bad', opt, why}                        sieht aus wie OPT 40, ist aber kaputt
+                 {'k': 'obj', opt, text}                             Objekt-Frame (OPT 41/42, Anhang C)
+                 {'k': 'obj_bad', opt, why}                          sieht aus wie OPT 41/42, ist aber kaputt
         'rest':  bytes, Daten außerhalb von PRP-Frames (normaler Text) - oder b''
     }
 
@@ -173,8 +175,20 @@ class PRPMonDecoder:
         """ PRP over UI (OPT 40): one datagram = one UI frame, no link state. Everyone can read it (header and
         data are plain, the tag only proves the origin). """
         from prp.prp_ui.frame import PRP_OPT_UI_DGRAM, decode, is_ui_dgram
+        from prp.prp_ui import obj_frame
         payload = bytes(src.get('payload') or b'')
-        if src.get('pid_hex') != '0xf0' or not is_ui_dgram(payload):
+        if src.get('pid_hex') != '0xf0':
+            return None
+        if obj_frame.is_obj_frame(payload):
+            opt = obj_frame.frame_opt(payload)
+            try:
+                item = {'k': 'obj', 'opt': opt, 'text': obj_monitor_text(payload, src.get('to_call_str'))}
+            except ValueError as ex:
+                item = {'k': 'obj_bad', 'opt': opt, 'why': str(ex)}
+            res = {'dup': False, 'items': [item], 'rest': b''}
+            conf['prp_mon'] = res
+            return res
+        if not is_ui_dgram(payload):
             return None
         try:
             dg = decode(payload)
@@ -508,6 +522,10 @@ def _item_line(it):
                 f"{it['len']} B, signed")
     if k == 'dgram_bad':
         return f"[PRP-UI] not a valid datagram ({it['why']})"
+    if k == 'obj':
+        return it['text']
+    if k == 'obj_bad':
+        return f"[PRP-UI] not a valid object frame ({it['why']})"
     info = it.get('info') or {}
     line = f"{tag} {_size_text(it)}"
     if it.get('parts', 1) > 1:
@@ -579,3 +597,33 @@ def render_prp_mon(prp_mon: dict, mode: str, more_follows: bool, width: int):
             elif rest or more_follows:
                 out += "└──┐\n"
     return out, rest
+
+
+def obj_monitor_text(info, to_call) -> str:
+    """ spec appendix C.14: one line for an object frame (OPT 41/42); ValueError when it does not decode """
+    from prp.prp_ui import obj_frame as of
+    to = str(to_call or '').strip().upper()
+    broadcast = to == of.BC_CALL
+    if of.frame_opt(info) == of.OPT_PIECE:
+        p = of.decode_piece(info)
+        return f"[PRP-UI] PIECE {p.oid4.hex()} #{p.index} r{p.round}" + (' (last)' if p.last else '')
+    o = of.decode_octl(info, signed=not broadcast)
+    oid = o.oid[:4].hex()
+    sign = '→ PRPDAT, unsigned' if broadcast else 'signed'
+    if o.typ == of.T_ANN:
+        a = o.value
+        comp = f", LZHUF {int(100 * a.size / a.orig) if a.orig else 0} %" if a.comp == of.COMP_LZHUF else ''
+        return (f"[PRP-UI] ANN obj {oid}…, {a.orig} B → {a.n} × {a.psize} B, {a.nb} blocks{comp}, "
+                f"{a.name!r}, {sign}")
+    if o.typ == of.T_QRY:
+        return f"[PRP-UI] QRY {oid} r{o.value}, {sign}"
+    if o.typ == of.T_GAPS:
+        g = o.value
+        if g.have == of.HAVE_ALL:
+            return f"[PRP-UI] GAPS {oid} r{g.round}: complete, {sign}"
+        missing = sum(length for _s, length in g.ranges)
+        return f"[PRP-UI] GAPS {oid} r{g.round}: {len(g.ranges)} ranges, {missing} pieces missing, {sign}"
+    if o.typ == of.T_DONE:
+        result = {of.DONE_OK: 'ok', of.DONE_GIVEN_UP: 'given up', of.DONE_REFUSED: 'refused'}.get(o.value)
+        return f"[PRP-UI] DONE {oid} {result}, {sign}"
+    return f"[PRP-UI] CANCEL {oid} reason {o.value}, {sign}"

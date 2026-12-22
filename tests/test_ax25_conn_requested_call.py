@@ -4,12 +4,14 @@ AX25Conn.requested_call: the destination our side chose when it built an outgoin
 Calls are free inventions (MD<n>xxx).
 """
 import cli  # noqa: F401  (import order: avoids circular imports)
+import time
 import unittest
 from unittest import mock
 
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection
 from ax25.ax25_l3.ax25Connection import AX25Conn
+from ax25.ax25_l3.fwd_connect import fwd_state
 from test_security_connected_to import make_conn
 
 
@@ -49,6 +51,7 @@ class TestRequestedCall(unittest.TestCase):
     def test_node_line_changes_to_call_not_requested_call(self):
         conn = make_conn(incoming=False, to_call='MD5NOD')
         conn._requested_call = 'MD5NOD'
+        fwd_state(conn).note_tx(b'C MD1SYS\r', time.time())       # our connect command (KOORDINATION>AX25-34)
         self.assertTrue(conn._set_dest_call_fm_data_inp(b'*** connected to SYS:MD1SYS\r'))
         self.assertEqual(conn.to_call_str, 'MD1SYS')                  # the node said so ...
         self.assertEqual(conn.requested_call, 'MD5NOD')               # ... but we asked for the node

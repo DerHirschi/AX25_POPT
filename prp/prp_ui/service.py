@@ -9,6 +9,10 @@ Pair keys: data/prp_ui_keys.json (prp/prp_ui/ui_sig.py), entered locally only.
 
 Port side: AX25Port._rx_UI_handler hands every UI frame to ui_rx(); it returns at once unless the frame is
 a PRP datagram and the hub is on.
+
+Objects (spec appendix C): 'ui_obj_enabled' (off from the factory) and the other ui_obj_* keys (obj_cfg.py);
+piece store data/prp_ui_obj/; complete files go to the hand-over function of DEV-FileTransfer when it is there
+(ax25/ax25_ft/ft_handover.py handover()), else they stay in the piece store.
 """
 import logging
 import os
@@ -19,6 +23,8 @@ from cfg.constant import CFG_data_path
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from prp.prp_ui.hub import PRPDatagramHub, BAUD_DEFAULT
+from prp.prp_ui.obj_cfg import obj_cfg
+from prp.prp_ui.obj_store import ObjStore, DIR_NAME
 from prp.prp_ui.ui_sig import UISigStore, FILE_NAME
 
 _HUBS = weakref.WeakKeyDictionary()     # core -> hub
@@ -34,6 +40,19 @@ def _prp_cfg() -> dict:
 
 def ui_enabled() -> bool:
     return _prp_cfg().get('ui_enabled', False) is True
+
+
+def ui_obj_enabled() -> bool:
+    return _prp_cfg().get('ui_obj_enabled', False) is True
+
+
+def _file_handover():
+    """ DEV-FileTransfer's hand-over (C.10), or None while it is not built """
+    try:
+        from ax25.ax25_ft.ft_handover import handover
+    except ImportError:
+        return None
+    return handover
 
 
 def burst_cfg() -> dict:
@@ -78,12 +97,20 @@ def _make_hub(core) -> PRPDatagramHub:
         except (TypeError, ValueError, AttributeError):
             return BAUD_DEFAULT
 
+    def port_call(port_id):
+        from cfg.popt_config import POPT_CFG
+        calls = POPT_CFG.get_stationCalls_fm_port(port_id)
+        return calls[0] if calls else ''
+
     def own_calls():
         from ax25.ax25_ports.telnet.own_calls import own_station_calls
         return own_station_calls()
 
+    budget = lambda: obj_cfg(_prp_cfg())['ui_obj_store_max']     # noqa: E731
     return PRPDatagramHub(get_store(), send_ui, quiet_for, enabled=ui_enabled, cfg=burst_cfg, baud=baud,
-                          own_calls=own_calls)
+                          own_calls=own_calls, obj_cfg=_prp_cfg,
+                          obj_store=ObjStore(os.path.join(CFG_data_path, DIR_NAME), budget=budget),
+                          handover=_file_handover(), port_call=port_call)
 
 
 def get_hub(core, create=True):
@@ -118,7 +145,7 @@ def stop_hub(core):
 def ui_rx(core, port_id, conf: dict) -> bool:
     """ port thread, every UI frame: True when the hub took it. Off: no hub is even created. """
     try:
-        if not ui_enabled():
+        if not ui_enabled() and not ui_obj_enabled():
             return False
         hub = get_hub(core)
         return bool(hub is not None and hub.rx(port_id, conf))
