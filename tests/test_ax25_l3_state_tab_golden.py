@@ -55,6 +55,7 @@ class RecordingConn:
         self.tx_buf_unACK = {0: 'frame'} if unack else {}
         self.is_tx_buff_empty = tx_empty
         self.l2_end_reason = ''
+        self.rx_frame_count = 0     # like AX25Conn (FT-F2): frames of the peer; R42 c1 notes it at a recovery
         self.to_call_str = 'MD1ABC'
         self.app_bind = None        # like AX25Conn without an app binding (TNC2 emulator)
         self._own_link_reset = False    # like AX25Conn: no own link reset after FRMR running (21.12.)
@@ -82,6 +83,10 @@ class RecordingConn:
     def process_I_frame(self):
         self.calls.append(['process_I_frame'])
         return self._i_ok
+
+    def t1_hold(self):
+        """ like AX25Conn without a frame waiting at the TNC (TX confirmation rule 6, R42): T1 is not held """
+        return False
 
     def xid_setup_answer_due(self):
         """ B5 throttle (SOLL 1): due, so that the snapshot shows the answer itself """

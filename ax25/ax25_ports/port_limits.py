@@ -21,6 +21,8 @@ PORT_LIMITS = dict(
     parm_baud=(50, 1000000),          # baud for the timer estimate
     parm_T2=(0, 60000),               # ms
     parm_T1_min=(500, 30000),         # ms, lower limit of T1 (R41, factory 3000 = the initial T1 of AX.25 2.2)
+    parm_T1_max=(5000, 300000),       # ms, upper limit of the grown T1 (R42 c2, factory 30000)
+    parm_T1_jitter=(0, 50),           # percent, random addition to T1 (AX-HT1, R42, factory 30)
     parm_T3=(0, 86400),               # s
     parm_N2=(1, 255),
     parm_kiss_TXD=(0, 255),           # 10 ms units

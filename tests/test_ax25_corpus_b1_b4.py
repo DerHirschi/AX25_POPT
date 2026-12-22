@@ -104,6 +104,7 @@ class TestB1DeadNeighbour(unittest.TestCase):
         """ the AXIP default N2 20: 20 SABM, T1 never shorter than before, then DISC and the link is gone. TNN in
         the corpus: 3 SABM within 1.3 s, again every 2 min, for the whole hour """
         with Sim(with_b=False, n2=20, baud=115200) as sim:
+            sim.a._parm_T1_jitter = 0.0     # the growth of T1 exactly (R42 random part: tests/test_ax25_ht1.py)
             self.assertTrue(sim.run_until(lambda: sim.a.closed, max_ticks=100000))
             t = [tick * TICK for tick, src, mon, _d in sim.chan.log if src == 'A' and mon.startswith('SABM')]
             self.assertEqual(len(t), 20)

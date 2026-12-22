@@ -193,6 +193,24 @@ Neu:
     gemeldet wird. Bisher gingen beim ersten Ablauf alle offenen I-Frames neu hinaus, dann viermal eines, erst
     danach kam die Abfrage. Gegenstellen, die erst auf Abfrage bestätigen (z. B. eine WinBox im Mitschnitt),
     beantworteten jede Kopie mit REJ. Auf 1200 Bd über Digis spart das pro Runde bis zu einige hundert Byte.
+    Ab der zweiten Nachfrage schickt PoPT statt RR mit P das älteste offene I-Frame mit P: Es ist zugleich
+    Nachfrage und Wiederholung (wie AX.25 2.0). Über einen verlustreichen Digi spart das je Runde zwei Aussendungen;
+    YAPP über den Digi hatte zuvor Lücken bis 120 s.
+  - Antwortet die Gegenstation während der Nachfragen überhaupt nicht mehr, gibt PoPT nach N2 Nachfragen auf
+    (DISC und Meldung „Link to … lost“) statt den Link mit weiteren N2 SABM neu aufzubauen. Den Neuaufbau gibt
+    es nur noch, wenn die Gegenstation lebt, aber nicht mit F antwortet. Ein Ausfall wird so doppelt so schnell
+    erkannt.
+  - T1 wächst bei wiederholten Nachfragen höchstens bis „T1 höchstens“ (neu je Port, ab Werk 30000 ms, 5000
+    bis 300000), nie unter die gemessene Antwortzeit der Verbindung. Bisher wuchs T1 ohne Grenze (über einen
+    1200-Bd-Digi über eine Minute zwischen zwei Nachfragen). Mit N2 20 gibt PoPT eine stumme Gegenstation über
+    einen 1200-Bd-Digi nach etwa 9 statt 19 bis 38 Minuten auf.
+  - Bestätigt eine verspätete Quittung I-Frames, die PoPT noch gar nicht gesendet hat, wird sie verworfen.
+    Bekannte Grenze: Kommt eine Quittung später als ein ganzer Umlauf der Folgenummern (8 Frames), ist sie mit
+    Modulo 8 nicht als alt zu erkennen. Im Störungstest (15 % doppelte, bis 12 Takte verzögerte Frames) liefern
+    so 6 von 600 Fällen falsche Daten (R41: 2). Modulo 128 (SABME) beseitigt das praktisch.
+  - Managed-Digi: Die Weiterverbindung versucht höchstens halb so viele SABM wie N2 (mindestens 3). So gibt der
+    Digi vor dem Anrufer auf, und dessen DM erreicht den Anrufer wieder. Mit dem neuen „T1 höchstens“ hätte
+    sonst der Anrufer zuerst aufgegeben.
   - Bestätigt ein RR nur einen Teil der offenen I-Frames, wartet PoPT für den Rest auf T1 und fragt dann nach.
     Bisher sandte PoPT den Rest sofort noch einmal (im TestBBS-Mitschnitt 67 ms nach dem RR).
   - REJ: PoPT sendet alle offenen I-Frames ab der gemeldeten Nummer neu (AX.25 2.0/2.2), nicht mehr nur eines.
@@ -209,6 +227,11 @@ Neu:
   - Wer anruft, sendet seine ersten Daten jetzt gleich nach dem UA (AX.25 2.2). Bisher wartete PoPT dafür das T1
     des SABM ab, außer bei Routing-Links: an 1200 Bd direkt etwa 7 s, über einen Digi bis 15 s Leerlauf nach dem
     UA (Messung mit Dire Wolf 22.12.). Die angerufene Seite sendete schon immer sofort.
+  - T1 bekommt einen zufälligen Zuschlag, einstellbar je Port („T1 Zufallszuschlag“, ab Werk 30 %, 0 = aus, bis
+    50 %). Zwei Stationen, die sich nicht hören und über denselben Digi arbeiten, blieben sonst im Gleichschritt:
+    Beide antworteten auf dieselbe Wiederholung des Digis und stießen dort zusammen, auch mit ihren Abfragen. In der
+    Simulation hingen so 21 von 32 Läufen; mit 30 % kommen alle durch. Auf freiem Kanal läuft T1 nicht ab, der
+    Zuschlag kostet also nur nach einem Verlust Zeit (im Mittel 15 % eines T1).
   - Portgruppen: Belegt eine Station den Kanal lange, wartet PoPT weiterhin auf das Echo der eigenen Frames.
     Bisher war die Verschiebung des Sendefensters nach 30 s Fremdträger aufgebraucht. Echos späterer Frames
     kamen dann nach dem Fenster an und gingen als neue Frames in die Verbindung.

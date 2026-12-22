@@ -207,7 +207,9 @@ class DefaultStat(object):
             self._n2_fail()
         else:
             t1 = self._ax25conn.t1
-            if time.time() > t1:
+            if time.time() > t1 and t1 and self._t1_held():
+                pass                                # TX confirmation rule 6: the T1 anchor is still at the TNC
+            elif time.time() > t1:
                 diag = self._ax25conn.__dict__.get('diag')
                 if diag is None:
                     self._t1_fail()
@@ -222,6 +224,10 @@ class DefaultStat(object):
         if self.stat_index == 0:
             self.cleanup()
         """
+
+    def _t1_held(self) -> bool:
+        hold = getattr(self._ax25conn, 't1_hold', None)     # light test doubles have none
+        return bool(callable(hold) and hold() is True)
 
     def _diag_t1(self, diag, t1):
         """ D3b: T1 ran out (t1 0 = stopped: _t1_fail is called every tick then, no event) """
@@ -284,7 +290,16 @@ class DefaultStat(object):
             R41b (AX-D3): as the reset after FRMR (link_reset_own): unacknowledged frames go out again as new ones
             after the UA, the user's data stays, no new session. Before: SABM, S2, and the UA went through
             S2 _accept, which cleared the send buffer. """
-        self._ax25conn.link_reset_own(why=f'no final after {int(self._ax25conn.n2)} polls from')
+        conn = self._ax25conn
+        start = conn.__dict__.get('_recovery_rx')
+        if start is not None and getattr(conn, 'rx_frame_count', None) == start:
+            # R42 c1 (decision DEV-Plan-Protokoll AX25-28, a PoPT deviation from 2.2 'establish data link'): not one
+            # frame of the peer since the recovery began - it is gone, a second N2 round with SABM only doubles the
+            # time. Give up as up to R41 (DISC). A peer that answered without F (AX-D3) gets the reset below
+            conn.handle_link_lost()
+            self.S1_end_connection(reconn=False)
+            return
+        conn.link_reset_own(why=f'no final after {int(conn.n2)} polls from')
         self._change_state(2)
 
     def _busy_poll(self, final_state: int, rnr: bool):
@@ -299,6 +314,7 @@ class DefaultStat(object):
             conn.send_RNR(pf_bit=True, cmd_bit=True)
         else:
             conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._recovery_begins()
         conn.n2 += 1
         conn.set_T1()
         self._change_state(final_state)
@@ -318,10 +334,18 @@ class DefaultStat(object):
             conn.send_RNR(pf_bit=True, cmd_bit=True)
         else:
             conn.send_RR(pf_bit=True, cmd_bit=True)
+        self._recovery_begins()
         conn.n2 += 1
         conn.set_T1()
         self._change_state(final_state)
         return True
+
+    def _recovery_begins(self):
+        """ R42 c1: the first poll of a timer recovery (RC 0 -> 1) notes the peer's frame count; _n2_reset tells by it
+            whether the peer sent anything since """
+        conn = self._ax25conn
+        if not conn.n2:
+            conn._recovery_rx = getattr(conn, 'rx_frame_count', None)
 
 class S1Frei(DefaultStat):  # INIT RX
     """
@@ -906,9 +930,15 @@ class S7WaitForFinal(DefaultStat):
         pass
 
     def _t1_fail(self):
-        self._ax25conn.send_RR(pf_bit=True, cmd_bit=True)
-        self._ax25conn.n2 += 1
-        self._ax25conn.set_T1()
+        """ T1 ran out again while our poll is open (n2 >= 1). R42 (decision DEV-Plan-Protokoll, AX25-26 b): the
+            oldest open I frame with P = 1 is the enquiry now (AX.25 2.0), RR P only when nothing is open or T1
+            is stopped (no expiry of its own). The first enquiry (S5 -> S7) stays RR P (2.2 'transmit enquiry':
+            saves air time when only the acknowledgement was lost). Not in S11 - S13 (own or peer busy). """
+        conn = self._ax25conn
+        if not (conn.t1 and conn.send_I_poll()):
+            conn.send_RR(pf_bit=True, cmd_bit=True)
+        conn.n2 += 1
+        conn.set_T1()
 
     def _t3_fail(self):
         pass

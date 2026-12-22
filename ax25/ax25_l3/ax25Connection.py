@@ -3,7 +3,9 @@
     AX.25 PROT Packet Handling
 """
 import logging
+import random
 import time
+import zlib
 from collections import deque
 from collections.abc import Mapping
 from datetime import datetime
@@ -55,6 +57,39 @@ def t1_min_s(port_cfg) -> float:
         value = T1_MIN_MS_DEFAULT
     return min(max(value, low), high) / 1000
 
+# R42 (c2, decision DEV-Plan-Protokoll AX25-28): upper limit of the grown T1, port parameter parm_T1_max (ms). AX.25
+# 2.2 grows T1 without a limit (2^(RC+1) x SRT); the limit is PoPT's choice: a dead peer is found in reasonable time
+# and a link in timer recovery does not wait minutes between two polls (YAPP over a digi: gaps up to 120 s).
+T1_MAX_MS_DEFAULT = 30000
+
+
+def t1_max_s(port_cfg) -> float:
+    """ parm_T1_max of a port config in seconds, within PORT_LIMITS (a broken value: the factory value) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_max']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_max', T1_MAX_MS_DEFAULT)))
+    except (TypeError, ValueError):
+        value = T1_MAX_MS_DEFAULT
+    return min(max(value, low), high) / 1000
+
+# AX-HT1 (R42): random addition to T1, port parameter parm_T1_jitter (percent of T1). Two stations that do not hear
+# each other (hidden behind a digi) and start at once otherwise stay in step: both answer the same repeat of the digi
+# at once and collide there, polls included (node e2e model: 5 of 8 seeds hung). Not in AX.25 2.2 (T1 = 2 x SRT);
+# TNN randomises only the channel access (persistence) and leaves hidden stations to DAMA.
+T1_JITTER_PCT_DEFAULT = 30     # node e2e model, 32 seeds: 0 % 11/32 free, 25 % all (max 347 s), 30 % all (max 177 s)
+
+
+def t1_jitter(port_cfg) -> float:
+    """ parm_T1_jitter of a port config as a fraction 0..0.5, within PORT_LIMITS (a broken value: the factory value) """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_jitter']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_jitter', T1_JITTER_PCT_DEFAULT)))
+    except (TypeError, ValueError):
+        value = T1_JITTER_PCT_DEFAULT
+    return min(max(value, low), high) / 100
+
 
 def _norm_call(call) -> str:
     """ 'md2bbb-0 ' -> 'MD2BBB' (compare calls: case and SSID 0 do not count) """
@@ -69,6 +104,8 @@ NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an 
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its final (TX confirmation: no samples)
+TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
+TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -102,6 +139,7 @@ class AX25Conn:
     _t1_anchor = None       # the queued frame (I, or command with P) that started T1 last; its confirmation moves T1
     _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
     _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
+    _t1_hold_since = None   # rule 6: time of the first hold of this T1 start (None: not held)
     # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
     # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
     # 'if self.diag is not None' and reads values only: with it off the frames stay bit for bit as before.
@@ -148,6 +186,8 @@ class AX25Conn:
         self._parm_T2           = int(self._port_cfg.get('parm_T2', 2888))  # T2 (Response Delay Timer) Default: 2888 / (parm_baud / 100)
         self._parm_T3           = self._port_cfg.get('parm_T3', 180)  # T3 (Inactive Link Timer)
         self._parm_T1_min       = t1_min_s(self._port_cfg)     # s, lower limit of T1 (R41)
+        self._parm_T1_max       = t1_max_s(self._port_cfg)     # s, upper limit of the grown T1 (R42 c2)
+        self._parm_T1_jitter    = t1_jitter(self._port_cfg)    # fraction, random addition to T1 (AX-HT1, R42)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20
         self._parm_baud         = self._port_cfg.get('parm_baud', 1200)  # Baud for calculating Timer
         """ Config new Connection Address """
@@ -969,14 +1009,17 @@ class AX25Conn:
         if getattr(self, 'tx_buf_unACK', None) is None or getattr(self, 'vs', None) is None:
             return False                    # a stand-in without the send state (tests)
         nr = int(ctl.nr)
-        if nr < 0 or nr == int(self.vs) or nr in self.tx_buf_unACK:
+        unsent = AX25Conn._acks_unsent(self, nr)
+        if not unsent and (nr < 0 or nr == int(self.vs) or nr in self.tx_buf_unACK):
             self._nr_bad = None
             return False
         now = time.time()
         first, count = self.__dict__.get('_nr_bad') or (now, 0)
         self._nr_bad = first, count + 1
         if count + 1 < NR_ERROR_IN_ROW or now - first < NR_ERROR_HOLD_S:
-            return False                    # maybe a late copy: ignored as before
+            # maybe a late copy: ignored as before. R42: one that would acknowledge a frame not sent yet is
+            # dropped (it must not acknowledge anything)
+            return unsent
         self._nr_bad = None
         va = next(iter(self.tx_buf_unACK), self.vs)
         what = f'invalid N(R) {nr} in {ctl.flag} (V(A) {va}, V(S) {self.vs}) from'
@@ -991,6 +1034,25 @@ class AX25Conn:
         self.link_reset_own(why=what)
         self._l3_state_exec._change_state(2)
         return True
+
+    def _acks_unsent(self, nr) -> bool:
+        """ R42 (decision DEV-Plan-Protokoll AX25-28): would N(R) acknowledge an I frame that has not gone out yet?
+            AX.25 2.2: N(R) is valid only in V(A)..V(S), V(S) counting the frames sent. PoPT counts V(S) when it
+            builds a frame, so an N(R) over frames still waiting in tx_buf_2send looked valid - a REJ from the last
+            round of the sequence numbers (modulo 8, a late copy) acknowledged five frames that never went out,
+            the data came twice after the later reset (test_proto_ax25_disturb, case 2). Such an N(R) is an
+            invalid one (_nr_error). A frame counts as sent once it left tx_buf_2send (to the port). """
+        unack = getattr(self, 'tx_buf_unACK', None)
+        queued = getattr(self, 'tx_buf_2send', None)
+        if not unack or not queued or nr is None or nr < 0:
+            return False
+        waiting = {id(frame) for frame in queued}
+        for ns, pac in unack.items():           # sending order from V(A)
+            if ns == nr:
+                return False                    # frames from N(R) on are not acknowledged
+            if id(pac) in waiting and getattr(pac, '_never_sent', False):
+                return True
+        return False
 
     def process_I_frame(self):
         self._t2_learn_check()
@@ -1283,7 +1345,10 @@ class AX25Conn:
         if pac is None:
             return
         pac.ctl_byte.nr = self.vr
+        pac.ctl_byte.pf = False                 # R42: it may have gone as our poll (send_I_poll) before
+        pac.ctl_byte.IcByte()                   # monitor text without P
         if pac not in self.tx_buf_2send:
+            pac._never_sent = False             # it went out before (_acks_unsent)
             self.tx_buf_2send.append(pac)
         if self.diag is not None:
             self.diag.event('resend', count=1, ns_from=int(self._nr), ns_to=int(self._nr), why='srej')
@@ -1302,6 +1367,10 @@ class AX25Conn:
         for i in range(min(max_pac, len(index_list))):
             pac = self.tx_buf_unACK[index_list[i]]
             pac.ctl_byte.nr = self.vr
+            pac.ctl_byte.pf = False             # R42: it may have gone as our poll (send_I_poll) before
+            pac.ctl_byte.IcByte()               # monitor text without P
+            if not any(frame is pac for frame in self.tx_buf_2send):
+                pac._never_sent = False         # it went out before (_acks_unsent)
             self.tx_buf_2send.append(pac)
             self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
         if self.diag is not None:
@@ -2200,6 +2269,7 @@ class AX25Conn:
 
     # ====== Mr.T
     def set_T1(self, stop=False):
+        self._t1_hold_since = None
         if stop:
             self.n2 = 0
             self.t1 = 0
@@ -2211,9 +2281,17 @@ class AX25Conn:
         # T1 = 3 x SRTT, never below the port's lower limit (R41); from the 4th try on it grows with N2 as before
         base = max((srtt * 3) / 1000, self._t1_min_s())
         if n2 > 3:
-            self.t1 = float(base * (n2 + 4) / 3 + time.time())
+            dur = base * (n2 + 4) / 3
         else:
-            self.t1 = float(base + time.time())
+            dur = base
+        # R42 c2: the growth stops at parm_T1_max, never below the base (a slow link keeps its answer time); then the
+        # random part, then the EAX block
+        dur = min(dur, max(self._t1_max_s(), base))
+        # AX-HT1 (R42, decision DEV-Plan-Protokoll): every T1 start; on top of the floor (the factor is >= 1, the
+        # floor still holds); the EAX block below and the TX confirmation (_t1_dur) take the same value; RTT and Karn
+        # are not touched
+        dur *= 1.0 + self._t1_jitter_draw()
+        self.t1 = float(dur + time.time())
         self._t1_dur = self.t1 - time.time()
         self._t1_anchor = self._last_t1_frame()
         if self.tx_buf_unACK and self._eax_on_air():
@@ -2228,6 +2306,39 @@ class AX25Conn:
         """
 
     # ====== TX confirmation (R41 stage 1, doc/protokolle/TX_BESTAETIGUNG.md sections 4/5)
+    def t1_hold(self) -> bool:
+        """ T1 ran out (DefaultStat.cron, before _t1_fail). Section 5 rule 6 (decision DEV-Plan-Protokoll 22.12.):
+            while the T1 anchor - the frame that started T1 last - still waits at the TNC (port.is_frame_pending,
+            pull), T1 is set again TX_HOLD_STEP_S later and nothing else happens (no RC + 1, no poll, no state
+            change; n2, RTT and Karn untouched). True: held, the state's _t1_fail is not called.
+            Today's behaviour (False) without anchor or tx_frame_id, outside the data phase, when the port has no
+            is_frame_pending or answers False/None (on the air, confirmed, 'none', tracker off - the port has a
+            tracker only with parm_tx_confirm 'ptt', so the default is off), and after TX_HOLD_MAX_S per T1 start.
+            The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
+        anchor = self._t1_anchor
+        if anchor is None or not self.t1 or self.l3_state_id < 5:
+            return False
+        frame_id = getattr(anchor, 'tx_frame_id', None)
+        pending = getattr(self.own_port, 'is_frame_pending', None)
+        if frame_id is None or not callable(pending):
+            return False
+        try:
+            waiting = pending(frame_id)
+        except Exception:       # port thread state, any error there: today's behaviour (T1 runs out)
+            return False
+        if waiting is not True:
+            return False
+        now = time.time()
+        since = self._t1_hold_since
+        if since is None:
+            self._t1_hold_since = since = now
+        elif now - since >= TX_HOLD_MAX_S:
+            return False
+        self.t1 = now + TX_HOLD_STEP_S
+        if self.diag is not None:
+            self.diag.event('t1_hold', held_s=round(now - since, 3), frame_id=frame_id)
+        return True
+
     def _last_t1_frame(self):
         """ the frame that starts T1 now: the newest queued I frame or command with P (set_T1 follows its queueing).
             None when nothing of that kind waits (T1 restarted without a frame of its own): no confirmation moves it """
@@ -2281,7 +2392,8 @@ class AX25Conn:
             return max(float(self._t1_dur), floor)
         base = max(3 * self._srtt_end, floor)
         n2 = int(self.n2)
-        return base * (n2 + 4) / 3 if n2 > 3 else base
+        grown = base * (n2 + 4) / 3 if n2 > 3 else base
+        return min(grown, max(self._t1_max_s(), base))     # R42 c2: the same limit as set_T1
 
     def _tx_end_at(self) -> dict:
         return self.__dict__.setdefault('_tx_end', {})       # N(S) -> confirmed end of transmission (time.time())
@@ -2322,6 +2434,28 @@ class AX25Conn:
             return
         self._srtt_end = sample if self._srtt_end is None else (7 * self._srtt_end + sample) / 8
 
+    def _t1_jitter_draw(self) -> float:
+        """ AX-HT1: random part of T1, 0 .. parm_T1_jitter. Deterministic per link (seeded from the call pair, which
+            differs between the two ends), so that simulations and tests repeat; links without __init__ (tests)
+            read _port_cfg """
+        jitter = self.__dict__.get('_parm_T1_jitter')
+        if jitter is None:
+            jitter = t1_jitter(getattr(self, '_port_cfg', None))
+        if jitter <= 0:
+            return 0.0
+        rng = self.__dict__.get('_t1_rng')
+        if rng is None:
+            seed = zlib.crc32(f"{getattr(self, 'my_call_str', '')}>{getattr(self, 'to_call_str', '')}".encode())
+            rng = self.__dict__['_t1_rng'] = random.Random(seed)
+        return rng.uniform(0.0, jitter)
+
+    def _t1_max_s(self) -> float:
+        """ upper limit of the grown T1 in s (parm_T1_max of the port; links made without __init__: from _port_cfg) """
+        value = self.__dict__.get('_parm_T1_max')
+        if value is None:
+            value = t1_max_s(getattr(self, '_port_cfg', None))
+        return float(value)
+
     def _t1_min_s(self) -> float:
         """ lower limit of T1 in s (parm_T1_min of the port; links made without __init__, e.g. tests: from _port_cfg) """
         value = self.__dict__.get('_parm_T1_min')
@@ -2360,6 +2494,19 @@ class AX25Conn:
             self.t3 = float(self._parm_T3 + time.time())
 
     # ====== N2 Fail-Handling
+    def handle_link_lost(self):
+        """ R42 c1 (decision DEV-Plan-Protokoll AX25-28): N2 polls in timer recovery and not one frame of the peer
+            since the recovery began - it is gone. Give up as up to R41: one DISC, a message to the user and the
+            link; no link reset with another N2 round of SABM (doubled the time, DEV-Converse: 500 s instead of
+            250 s). """
+        self.l2_end_reason = 'failed'
+        text = f'\n*** Link to {self.to_call_str} lost (no answer to {int(self.n2)} polls) > Port {self.own_port.port_id}\n'
+        logger.info(f"Conn {self.uid}: no frame of {self.to_call_str} during timer recovery, {int(self.n2)} polls - "
+                    f"link given up (DISC)")
+        self.send_to_link(text.encode('ASCII', 'ignore'))
+        self.send_sys_Msg_to_gui(text)
+        self.send_DISC_ctlBuf()
+
     def handle_N2_fail(self):
         self.l2_end_reason = 'failed'
         to_qso_win = f'\n*** Failed to connect to {self.to_call_str} > ' \
@@ -2520,6 +2667,7 @@ class AX25Conn:
         new_axFrame.payload = bytes(data)       # Put payload into AX25-Frame
         data_len            = len(data)         # Keep data length for RTT
         #####################################################################
+        new_axFrame._never_sent = True                # until it leaves tx_buf_2send (_acks_unsent, R42)
         self.tx_buf_unACK[int(self.vs)] = new_axFrame # Keep Packet until ACK/RR
         self.tx_buf_2send.append(new_axFrame)         # ax25 Frame Buffer
         if self.diag is not None:
@@ -2574,6 +2722,30 @@ class AX25Conn:
         new_axFrame = self._get_new_ax25frame()
         new_axFrame.ctl_byte.SABMEcByte()
         self.tx_buf_2send.append(new_axFrame)
+
+    def send_I_poll(self) -> bool:
+        """ R42 (decision DEV-Plan-Protokoll, PLAN-PROTOKOLL>AX25-26 b): timer recovery after the first enquiry -
+            the oldest open I frame (V(A)) goes again with P = 1 and is the enquiry itself (AX.25 2.0: a repeat
+            with the poll bit as the query). On long lossy paths (digi) this saves the round 'poll, final, I': with
+            RR P the frame went only after the final, three good transmissions per repeat (Testwache: YAPP over
+            the digi, gaps up to 120 s). The peer answers with RR F (or REJ F); that is our final. No sample from
+            the open frames (poll), Karn for the repeated one. False: nothing open (the caller sends RR P). """
+        if not self.tx_buf_unACK:
+            return False
+        ns = next(iter(self.tx_buf_unACK))      # V(A): the dict keeps the sending order (as resend_unACK_buf)
+        pac = self.tx_buf_unACK[ns]
+        pac.ctl_byte.nr = self.vr
+        pac.ctl_byte.pf = True
+        pac.ctl_byte.IcByte()                   # command, mon_str with P
+        self._poll_no_sample()
+        self._karn_discard(ns)
+        if not any(frame is pac for frame in self.tx_buf_2send):
+            pac._never_sent = False             # it went out before (_acks_unsent)
+            self.tx_buf_2send.append(pac)
+        if self.diag is not None:
+            self.diag.event('resend', count=1, ns_from=int(ns), ns_to=int(ns),
+                            why=self.__dict__.get('_diag_why', '') or 'poll')
+        return True
 
     def send_RR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()

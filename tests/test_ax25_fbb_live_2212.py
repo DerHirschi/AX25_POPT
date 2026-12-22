@@ -64,6 +64,7 @@ class _Link:
         c.own_port = SimpleNamespace(port_id=0, port_typ=port_typ)
         c.via_calls = [f'MD9DG{i}' for i in range(vias)]
         c._parm_Kiss_TXD, c._parm_Kiss_Tail = txd, tail
+        c._port_cfg['parm_T1_jitter'] = 0      # the replay times T1 exactly (R42 random part: tests/test_ax25_ht1.py)
         c._port_cfg.update(port_cfg)
         c.calc_irtt()
         c.set_T1()
@@ -217,9 +218,12 @@ class TestPollInsteadOfCopies(unittest.TestCase):
         link = self._three_out(parm_T1_min=1000)
         link.c.parm_N2 = 4
         link.run(60)
-        self.assertEqual(len(link.sent('I')), 3)
-        self.assertEqual(len(link.sent('RR')), 4 + 1)         # n2 > N2 ends it, as every retry count of PoPT
-        self.assertTrue(all(o[4] and o[5] for o in link.sent('RR')))
+        # n2 > N2 ends it, as every retry count of PoPT. R42 (Plan-Protokoll AX25-26 b): the first poll is RR P, the
+        # further ones the oldest open I frame with P
+        self.assertEqual(len(link.sent('RR')), 1)
+        self.assertEqual(len(link.sent('I')), 3 + 4)
+        self.assertEqual([o[2] for o in link.sent('I')[3:]], [0] * 4)
+        self.assertTrue(all(o[4] and o[5] for o in link.sent('RR') + link.sent('I')[3:]))
 
     def test_busy_polls_with_rnr(self):
         link = self._three_out()

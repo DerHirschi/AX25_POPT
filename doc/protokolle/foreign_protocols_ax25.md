@@ -60,6 +60,16 @@ answering every repeated I frame with REJ.
   tries the link is reset (SABM) as before. PoPT polls at most N2 + 1 times (2.2: N2), as every retry count of
   PoPT ends at n2 > N2. Up to round 40 PoPT sent all outstanding I frames again at the first
   expiry, then one at a time four times, and polled only after that. REJ and SREJ are handled as before.
+- *The second poll is the oldest I frame (round 42, decision DEV-Plan-Protokoll AX25-26 b).* The first expiry
+  (S5 / S8 -> S7 / S11) polls with RR P (RNR P while busy), as 2.2 "transmit enquiry": it costs little air time
+  when only the acknowledgement got lost. Every further expiry in S7 sends the oldest open I frame (V(A)) again
+  with P = 1 instead of RR P; the frame is the enquiry itself (AX.25 2.0: a repeat with the poll bit as the
+  query). It counts like RR P (RC + 1), starts T1 (it is the T1 anchor, rules 2 and 6 of the TX confirmation),
+  gives no RTT sample (poll; Karn for the frame). The peer answers with RR F (REJ F with a wrong N(S)); that is
+  the final. Frames sent again after the final go without P. Not in S11 - S13: busy ourselves we poll with
+  RNR P, a busy peer gets no I frame. Nothing open or T1 stopped: RR P as before. Reason: on a lossy path (a
+  digi) 'poll, final, I' needs three good transmissions per repeat; YAPP over the digi saw gaps of up to 120 s
+  (Testwache, radio model). N2 and the link reset stay as they were.
 - *Partial acknowledgement and REJ (round 41b, AX.25 2.2).* An RR stops T1 only when nothing is left
   unacknowledged; an N(R) that acknowledges part of the frames restarts T1, the rest waits for T1 and its poll.
   Up to round 41 every RR stopped T1 and the next cron sent all open frames again at once (Testwache AX-D2; a
@@ -75,6 +85,25 @@ answering every repeated I frame with REJ.
 - *N2 polls without a final* end in a link reset (SABM) that keeps the data: open frames go out again as new
   ones from N(S) 0 after the UA, the user's send buffer stays, no new session (as the reset after FRMR). Up to
   round 41 the UA went through the connect path, which cleared the send buffer (AX-D3).
+- *Silent peer: give up after one round (round 42 c1, decision DEV-Plan-Protokoll AX25-28; a PoPT deviation from
+  2.2).* The link reset above follows only when the peer sent at least one frame on this link since the
+  recovery began (the first poll notes `rx_frame_count`): it lives but answers without F (AX-D3). Not one frame
+  of it: PoPT gives up as up to round 41 - one DISC, a message to the user and the link, no second N2 round
+  with SABM. 2.2 says 'establish data link' after N2; against a silent station that only doubles the time until
+  the user learns the link is gone (DEV-Converse: 500 s instead of 250 s with N2 20).
+- *Upper limit of T1 (round 42 c2, decision DEV-Plan-Protokoll AX25-28).* From the 4th try T1 grows to
+  T1 x (n2 + 4) / 3; the growth stops at `parm_T1_max` (port parameter, ms, 5000-300000, factory 30000), never
+  below the base (3 x SRTT, at least `parm_T1_min`): a slow link is not pushed under its answer time. Order:
+  base, growth, limit, random part (AX-HT1), EAX block. The T1 counted from the end of transmission (TX
+  confirmation) has the same limit. 2.2 grows without a limit (2^(RC+1) x SRT); the limit is PoPT's choice. With
+  c1 and N2 20 a silent peer behind a 1200 Bd digi is given up after about 560 s instead of 1145 / 2291 s.
+- *N(R) over frames not sent yet (round 42, decision DEV-Plan-Protokoll AX25-28).* 2.2: N(R) is valid in
+  V(A)..V(S), V(S) counting frames sent. PoPT counts V(S) when it builds a frame; an N(R) that would acknowledge
+  an I frame still waiting in `tx_buf_2send` (not handed to the port yet) is an invalid N(R): it goes the
+  `_nr_error` way (a single one is dropped and acknowledges nothing; NR_ERROR_IN_ROW over NR_ERROR_HOLD_S: link
+  reset). Seen in the disturbance fuzz: a late REJ of the last round of the sequence numbers acknowledged frames
+  that never went out. A frame already on the air is not covered (modulo 8 cannot tell a late copy from a
+  fresh N(R) there).
 - *T1 and T3 in the same tick.* When T1 has just polled and changed the state, the T3 check of that tick is left
   out: one poll, not two (up to round 40 also in S6 and S14–S16).
 - Code: `ax25Connection.py` `AX25Conn.set_T1`, `t1_min_s`; `ax25_L3_StateTab.py` `DefaultStat._t1_recovery`
@@ -92,6 +121,18 @@ from the newest frame it covers; before the first sample the duration set_T1 com
 block. Only the frame that started T1 last (the newest queued I frame or command with P) moves it, only while T1
 runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Off by default (`parm_tx_confirm`
 'off', port side); radio behaviour changes only when a port switches it on. Tests: `tests/test_ax25_tx_confirm_r41.py`.
+
+**T1 held while the frame waits at the TNC (round 42, TX_BESTAETIGUNG.md section 5 rule 6).** When T1 runs out
+(`DefaultStat.cron`, before `_t1_fail`) the link asks the port once: `port.is_frame_pending(frame_id)` for its T1
+anchor (pull, no polling of its own). True - the frame provably still waits at the TNC (written, not on the air):
+T1 again 1 s later (`TX_HOLD_STEP_S`), nothing else (no RC + 1, no poll, no state change; n2, RTT and Karn
+untouched). False, None, an error or a port without the method: today's behaviour. Only in the data phase (S5 and
+up), only for the anchor, at most 150 s per T1 start (`TX_HOLD_MAX_S`; the tracker's own limit gives 'none'
+before). The 'ptt' confirmation ends the hold (T1 from the end of transmission), 'none' ends it at the next check.
+No switch of its own: the port has a tracker only with `parm_tx_confirm` 'ptt', so it is off by default.
+AX.25 2.2 has no such hold; T1 there counts from handing the frame to the physical layer, which a KISS TNC with its
+own queue does not report. Code: `ax25Connection.py` `AX25Conn.t1_hold`, `ax25_L3_StateTab.py`
+`DefaultStat._t1_held`. Tests: `tests/test_ax25_tx_confirm_r41.py` `TestHoldWhileAtTheTnc`.
 
 **Unexpected UA and SABM collision (round 41b).** A UA in the data phase (S5-S16) is ignored (logged at INFO),
 as Linux does. This is a deviation: AX.25 2.0 (2.4.6) and the 2.2 SDL (DL-ERROR C, then "establish data link") set
@@ -111,6 +152,37 @@ routing link stopped T1 (U-6a); every other caller waited in S5 for T1 of the SA
 reset. Decision DEV-Koordination 22.12. Code: `ax25_L3_StateTab.py` `S2Aufbau._rx_UA`. Tests:
 `tests/test_ax25_r41c.py` (radio channel model, direct and via a repeater),
 `tests/test_node_conn_matrix_ctext_hold.py` `TestRoutingCallerFirstFrame`.
+
+**T1 jitter (R42, AX-HT1).** Every T1 start (the first one and every retry) is T1 x (1 + U(0, J)),
+J = `parm_T1_jitter` / 100 (port parameter in percent, 0-50, factory 30, 0 = off). The factor is applied on top of
+3 x SRTT, the floor `parm_T1_min` and the retry growth, so the floor still holds; the EAX block stays a lower limit;
+the TX confirmation (rule 2 via `_t1_dur`, rule 6) uses the same value; RTT and Karn are not touched (the random part
+is no sample). On a free channel T1 does not run out, so the addition only costs time when there is a loss (on
+average +15 % of one T1). Reason: two stations that do not hear each other (hidden behind a digi) and start at once
+stay in step without it: both count the same deterministic T1 from the same event (the digi's repeat) and collide at
+the digi, polls included. After every final n2 is 0 again, so a jitter on retries only lets each round start in step
+again (node e2e model, PoPT digi in L2 mode, 32 seeds: 11 get through without it; retries only 25 %: 31, median
+275 s; every start 30 %: 32, median 76 s, max 177 s). AX.25 2.2 gives T1 = 2 x SRT; the random part is PoPT's own
+choice of the time value, nothing changes on the wire but the moment. TNN randomises only the channel access
+(persistence, slot time). Source: `random.Random` per link, seeded with the CRC of the call pair (different at both
+ends; tests can set `_t1_rng`); the global generator is not used. Decision DEV-Plan-Protokoll (PLAN-PROTOKOLL>AX25-26).
+Code: `ax25Connection.py` `t1_jitter`, `AX25Conn._t1_jitter_draw`, `set_T1`. Tests: `tests/test_ax25_ht1.py`.
+
+**Managed digi: the onward setup gives up first (round 42, decision DEV-Plan-Protokoll AX25-29).** The managed
+digi sets up its onward link with at most max(3, N2 // 2) SABM; the port's N2 comes back once the link is up
+(like B1 `link_max_sabm` for routing links). PoPT's choice: the digi has to give up before a caller with the same
+N2, or its DM to the caller (S10, `digi_dm_on_fail`) never arrives. Up to round 41 it came only because the
+caller's SABM gaps grew past `last_rx_fail_sec` (60 s); with `parm_T1_max` they stay under it, both sides ran
+the full N2 and the caller ended first. Code: `ax25Digi.py` `_limit_setup_n2`. Test:
+`tests/test_ax25_digi_sim.py` `test_digi_gives_up_before_the_caller`.
+
+**Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
+later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot
+tell, under 2.0 as under 2.2, and no L2 rule helps reliably. The disturbance fuzz (`test_proto_ax25_disturb`
+`test_everything_at_once`: AXIP, 15 % duplicates, delay 1-12 ticks, 10 % loss) gets wrong data in a few cases:
+in 600 cases 2 on round 41, 1 with round 42 without the I-frame poll, 6 with it (more frames with P in flight);
+also a late duplicate SABM in the data phase is a legitimate reset of the peer under 2.2 (case 72). The case is
+marked as a known limit (DEV-Testwache). Modulo 128 (SABME, section 3) practically removes this class.
 
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);

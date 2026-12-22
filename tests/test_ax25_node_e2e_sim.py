@@ -44,11 +44,9 @@ class TestDigiL2(_Base):
             self.assertTrue(sim.run_until(lambda: sim.a_up() and sim.c_up(), max_s=60))
             self.assertEqual(sim.c_seen_path, (CALL_A, [STATION]))
             self.assertEqual((sim.d_conns(), sim.digi_entries()), ([], 0))
-            # C starts 10 s later: A and C do not hear each other; started in the same moment they stay in step
-            # (both answer the same repeat of D at once and collide at D, polls included) - known since R41c
-            # (before the caller waited for T1 of the SABM and they started apart); the same on f56bc296 when both
-            # start in step during the link. Finding AX-HT1, open
-            self._data_both_ways(sim, c_after_s=10.0)
+            # A and C do not hear each other and start in the same moment: without the random part of T1 they stayed
+            # in step (AX-HT1, R42; R41c started C 10 s later here)
+            self._data_both_ways(sim)
             self._clean_end(sim)
             self._no_errors(sim)
 
