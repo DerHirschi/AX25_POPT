@@ -29,6 +29,22 @@ class TestArgv(unittest.TestCase):
         self.assertEqual(argv, ['/usr/bin/python3', os.path.abspath('PoPT.py'), '--nogui'])
         PoPT.parse_args(argv[2:])
 
+    def test_only_run_options_come_back(self):
+        """ bug hunt 22.12.: the new start got the whole old command line - '--setup --call ...' ran the console
+        setup again (overwrote station data changed since, or waited at the terminal: PoPT never came back) """
+        old = ['PoPT.py', '--nogui', '--setup', '--call', 'MD1ABC', '--name', 'X', '--lang', 'DE', '--qth=Y',
+               '--start', '--heart', '5', '--cli', 'TNN']
+        argv = restart.restart_argv(frozen=False, executable='/usr/bin/python3', argv=old)
+        self.assertEqual(argv[2:], ['--nogui', '--start-blocked', '--heartbeat', '5'])
+        self.assertEqual(restart.run_options(['--heartbeat=0', '--nogui=1', '--', '-x', 'MD1ABC']),
+                         ['--heartbeat=0'])
+        # what comes back parses to the same run settings, and no setup
+        args = PoPT.parse_args(argv[2:])
+        self.assertEqual((args.nogui, args.start_blocked, args.heartbeat, args.setup, args.call),
+                         (True, True, 5, False, None))
+        for opt in restart.RESTART_KEEP:                      # still options of PoPT.py
+            PoPT.parse_args([opt] + ['1'] * restart.RESTART_KEEP[opt])
+
     def test_service(self):
         self.assertTrue(restart.under_service({'INVOCATION_ID': 'abc'}))
         self.assertFalse(restart.under_service({}))

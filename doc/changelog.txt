@@ -1,6 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Neustart: PoPT startet nur mit --nogui, --start-blocked und --heartbeat neu; --setup --call ... lief vorher bei jedem Neustart erneut (überschrieb Stationsdaten oder wartete am Terminal).
 - Beenden und Neustart, ACHTUNG, Funkverhalten geändert: Beim Beenden trennt PoPT eingehende AX.25-Verbindungen
   wieder sauber mit DISC und wartet auf das UA der Gegenstation. Bisher fand der Port solche Verbindungen beim
   Beenden nicht, jedes Beenden mit offener eingehender Verbindung dauerte 10 s länger, und die Gegenstation bekam

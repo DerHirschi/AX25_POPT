@@ -24,11 +24,42 @@ def under_service(env=None) -> bool:
     return bool(env.get('INVOCATION_ID'))
 
 
+# options of a running PoPT that the new start keeps (name -> number of values). Everything else is left out
+# (bug hunt 22.12.): --setup --call ... ran the console setup again on every restart - it overwrote the station
+# data changed since (also by remote admin) or waited at the terminal for input, and PoPT never came back.
+# Console tools never reach a running PoPT, so nothing of theirs is lost.
+RESTART_KEEP = {'--nogui': 0, '--start-blocked': 0, '--heartbeat': 1}
+
+
+def run_options(args) -> list:
+    """ the options of RESTART_KEEP from a command line (argparse abbreviations written out), in their order """
+    args, kept, i = list(args), [], 0
+    while i < len(args):
+        token = str(args[i])
+        name, eq, value = token.partition('=')
+        names = [opt for opt in RESTART_KEEP if len(name) > 2 and opt.startswith(name)] \
+            if name.startswith('--') else []
+        i += 1
+        if len(names) != 1:
+            continue
+        opt = names[0]
+        if not RESTART_KEEP[opt]:
+            if not eq:
+                kept.append(opt)
+        elif eq:
+            kept.append(f'{opt}={value}')
+        elif i < len(args):
+            kept += [opt, str(args[i])]
+            i += 1
+    return kept
+
+
 def restart_argv(frozen=None, executable=None, argv=None) -> list:
-    """ command line for the new start: the same program, the same options """
+    """ command line for the new start: the same program, its run options (RESTART_KEEP) only """
     frozen = getattr(sys, 'frozen', False) if frozen is None else frozen
     executable = executable or sys.executable
     argv = list(sys.argv if argv is None else argv)
+    argv = argv[:1] + run_options(argv[1:])
     if frozen:
         return [executable] + argv[1:]
     script = os.path.abspath(argv[0]) if argv and argv[0] else ''
