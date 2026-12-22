@@ -302,21 +302,25 @@ class GUI_PRP_Rights(ttk.Frame):
                                for key in ('no_login', 'with_login')}
 
     def _set_cmd_vars(self, rights: dict):
-        # Custom-Rechte
-        allowed_wo = set()
-        allowed_w = set()
-
-        allowed_wo.update(rights.get('no_login', []))
-        allowed_w.update(rights.get('with_login', []))
+        """ Ticks the boxes exactly as N54 grants the lists (core.rights.legacy._lists): 'all' without login is
+            only the no_login list of the level 'basic', everything else of it counts after the login.
+            Ticking every box for it made the first click store all function rights without login as Custom
+            (RECHTE>USERDB-2). """
+        allowed_wo = set(rights.get('no_login', []) or [])
+        allowed_w = set(rights.get('with_login', []) or [])
+        all_w = 'all' in allowed_w or 'all' in allowed_wo
+        if 'all' in allowed_wo:
+            basic = POPT_CFG.right_level_tab.get('basic', {}) if isinstance(POPT_CFG.right_level_tab, dict) else {}
+            allowed_wo = (allowed_wo - {'all'}) | {f for f in (basic or {}).get('no_login', []) or [] if f != 'all'}
         for func, var in self._vars_wo.items():
-            if func in allowed_wo or 'all' in allowed_wo:
+            if func in allowed_wo:
                 var[0].set(True)
                 var[1].configure(state='normal')
                 self._vars_w[func][1].configure(state='disabled')
             else:
                 var[0].set(False)
                 self._vars_w[func][1].configure(state='normal')
-                if func in allowed_w or 'all' in allowed_w:
+                if func in allowed_w or all_w:
                     self._vars_w[func][0].set(True)
                     var[1].configure(state='disabled')
                 else:

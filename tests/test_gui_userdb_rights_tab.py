@@ -90,6 +90,25 @@ class RightsTabTest(unittest.TestCase):
         self.assertIn('mesh_console', self.base.rights['no_login'])
         self.assertEqual(set(self.base.rights['with_login']), {'routing_sysop', 'XYZOTHER'})
 
+    def test_all_without_login_ticks_only_basic(self):
+        """ RECHTE>USERDB-2: 'admin' has 'all' without login; N54 gives without login only the no_login list of
+        'basic'. The boxes show that, so a click (-> Custom) no longer stores every function right without login. """
+        from cfg.popt_config import POPT_CFG
+        from cli.cli_const import CLI_FUNCTION_RIGHTS
+        basic = {f for f in POPT_CFG.right_level_tab['basic']['no_login'] if f != 'all'}
+        self.assertIn('all', POPT_CFG.right_level_tab['admin']['no_login'])
+        self.load(self.base)                                       # level 'admin'
+        ticked_wo = {f for f, v in self.tab._vars_wo.items() if v[0].get()}
+        self.assertEqual(ticked_wo, basic & set(self.tab._vars_wo))
+        for right in CLI_FUNCTION_RIGHTS:
+            with self.subTest(right=right):
+                self.assertFalse(self.tab._vars_wo[right][0].get())
+                self.assertTrue(self.tab._vars_w[right][0].get())   # after the login 'all' = everything
+        self.tab._level_var.set('Custom')                          # what the first click does
+        self.tab.save()
+        self.assertFalse(set(self.base.rights['no_login']) & set(CLI_FUNCTION_RIGHTS))
+        self.assertTrue(set(self.base.rights['no_login']) <= basic | {'all'})
+
     def test_level_chosen_drops_hidden_custom_names(self):
         self.base.rights = {'no_login': ['QUIT'], 'with_login': ['XYZOTHER']}
         self.load(self.base)
