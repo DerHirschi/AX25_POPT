@@ -1200,8 +1200,13 @@ BODY of OPT 42 `OCTL` (after unescaping):
 5. **Evaluate**:
    - directed: the signed `GAPS` of the receiver are the wanted pieces of round r+1; `HAVE` = 2 → `DONE ok`;
    - broadcast: the union of the `GAPS` heard for this OID **and this round** (C.9) is the wanted set of round r+1,
-     plus, for every receiver that answered an earlier `QRY` but not this one, the gaps of its last `GAPS` (its
-     answer may have collided at the sender: receivers that do not hear each other); cut to the resend budget
+     plus, for every receiver that answered an earlier `QRY` but not this one, the gaps of its last `GAPS` that
+     went out again at most twice (2 rounds) since that `GAPS` (its answer may have collided at the sender:
+     receivers that do not hear each other; a receiver whose gaps were covered by another `GAPS` stays silent on
+     purpose, C.7.5). When gaps were left out for that reason and nothing else is wanted: one more `QRY` as the
+     next round without pieces before `DONE ok`; a receiver still missing pieces answers it (nothing covers its
+     gaps). That `QRY` does not count against `rounds_max` (PRP-C4, measured in the radio model 2026-12-22);
+     cut to the resend budget
      `bc_resend_max`. The sender remembers the last `GAPS` of at most 64 receivers (by source call). Nothing wanted
      and every receiver known complete or with an answer to a `QRY` → end (`DONE ok` to `PRPDAT`); a receiver heard
      only in round 0 and not since → `QRY` again as the next round without pieces (at most 3 times, then `DONE given
