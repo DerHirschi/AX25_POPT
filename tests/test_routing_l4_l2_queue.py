@@ -166,7 +166,7 @@ class TestSlowLink(RoutingSimBase):
 
     def test_link_that_does_not_drain_fails_the_circuit(self):
         """Review DEV-Plan-Protokoll: the link stays up but never drains (RNR, DAMA without poll). The frame
-        waits at most L4_L2_WAIT_MAX, then T1 runs as in TNN: the circuit fails, not after the 3600 s timeout."""
+        waits at most params l4_l2_wait, then T1 runs as in TNN: the circuit fails, not after the 3600 s timeout."""
         cir, slow = self._circuit(l4_l2_queue=0)
         session = cir.session
         self.a.l4.queue_user_data(cir, b'v' * 30)
@@ -182,6 +182,18 @@ class TestSlowLink(RoutingSimBase):
         self.a.dispatch_sessions()
         self.assertEqual(session.state, 'disc:failure')     # long before the 3600 s no-activity timeout
         self.assertLess(limit + L4_RETRY * 2 * self.a.l4._t1(cir, 2), 1200)
+
+    def test_wait_limit_is_a_parameter(self):
+        cir, slow = self._circuit(l4_l2_queue=0, l4_l2_wait=200)
+        self.a.l4.queue_user_data(cir, b'w' * 30)
+        self.a.l4.fast_service()
+        limit = max(200, L4_RETRY * self.a.l4._t1(cir, 0))
+        self.advance(limit - 3)
+        self.assertEqual(cir.stats['retries'], 0)
+        with self.assertLogs(level='WARNING'):
+            self.advance(5)
+        self.advance(self.a.l4._t1(cir, 0) + 2)
+        self.assertGreater(cir.stats['retries'], 0)
 
     def test_circuits_on_one_link_take_turns(self):
         """Review DEV-Plan-Protokoll: a circuit with a lot of data does not keep a dialogue circuit out."""
@@ -207,6 +219,8 @@ class TestParams(unittest.TestCase):
         self.assertEqual(PARAM_LIMITS['l4_irtt'], (100, 10000))
         self.assertEqual(DEFAULT_PARAMS['l4_l2_queue'], 4)
         self.assertEqual(PARAM_LIMITS['l4_l2_queue'], (0, 50))
+        self.assertEqual(DEFAULT_PARAMS['l4_l2_wait'], L4_L2_WAIT_MAX)
+        self.assertEqual(PARAM_LIMITS['l4_l2_wait'], (60, 3600))
 
     def test_l2_queue_query_never_raises(self):
         for conn in (None, SimpleNamespace(), SimpleNamespace(l3_tx_queue_len=None),

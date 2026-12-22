@@ -80,7 +80,7 @@ class Circuit:
         self.grace_at = None        # monotonic time of the last retry grace
         self.l2_mark = {}           # PoPT (NR-F1 b): seq -> [neighbour, its L3 enqueue count after the frame,
                                     #                        seconds waited]
-        self.l2_capped = set()      # PoPT (NR-F1): seqs that hit L4_L2_WAIT_MAX: their repeats run T1 at once
+        self.l2_capped = set()      # PoPT (NR-F1): seqs that hit params l4_l2_wait: their repeats run T1 at once
 
     @property
     def numtx(self) -> int:
@@ -145,7 +145,7 @@ class NetRomL4:
         neighbour it went to. The queue is FIFO: the frame has left it once at least as many L3 frames went into
         it after this one as it holds now (peer.l3_enq counts them, netrom_l3/flexnet_l3). Once left, the mark is
         gone for good. Upper limit (review DEV-Plan-Protokoll): a link that keeps up but does not drain (RNR,
-        a DAMA master that does not poll) holds a frame at most L4_L2_WAIT_MAX (at least L4_RETRY x T1), then its
+        a DAMA master that does not poll) holds a frame at most params l4_l2_wait (at least L4_RETRY x T1), then its
         T1 runs as in TNN."""
         mark = cir.l2_mark.get(seq)
         if mark is None:
@@ -153,7 +153,7 @@ class NetRomL4:
         peer, count = mark[0], mark[1]
         if getattr(peer, 'l3_enq', 0) - count < self.l2_queue(peer):
             mark[2] += 1
-            if mark[2] <= max(L4_L2_WAIT_MAX, L4_RETRY * self._t1(cir, 0)):
+            if mark[2] <= max(self.p.get('l4_l2_wait', L4_L2_WAIT_MAX), L4_RETRY * self._t1(cir, 0)):
                 return True
             cir.l2_capped.add(seq)
             logger.warning(f'NetRom L4: circuit {cir.index} frame {seq} waited {mark[2] - 1} s in the L2 queue '
