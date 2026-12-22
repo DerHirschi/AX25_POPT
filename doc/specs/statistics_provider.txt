@@ -198,6 +198,17 @@ Minute: nur Minuten; Stunde: Minuten + Stunden; Tag, Tabellen und KPIs:
 alle drei. Eine Stundenzeile wird nicht auf Minuten verteilt, eine Tageszeile
 nicht auf Stunden; solche Eimer bleiben leer (Abdeckung 0). Ohne stat_rows
 (ältere DB) nur Minuten; ein Lesefehler einer Ebene lässt die übrigen stehen.
+Verdichtung (S2b a, core/statistics/compaction.compact): läuft im Nachtjob
+von DEV-Core (core/db_nightjob.py, eigener Thread, nach peer_params_purge,
+vor dem Backup). Minuten älter als minute_keep_days werden zu Stunden,
+Stunden älter als hour_keep_days zu Tagen (Werk 30/400, 0 = nie;
+POPT_CFG 'stat_compaction', lokal). Je Aufruf von stat_roll_up ein lokaler
+Tag (eine Transaktion, kurzer Schreib-Lock); should_stop() zwischen zwei
+Tagen. stat_roll_up verschiebt, also wird nichts gelöscht, was nicht
+verdichtet ist; Reste (Port-IDs außerhalb) erst nach einem fehlerfreien
+Durchlauf über stat_delete_older; StatUptime wird an der Stundengrenze
+gekürzt. SQL-Fehler gehen an den Nachtjob (der loggt), danach wird nichts
+mehr gelöscht.
 Tabelle port_tx (öffentlich, S2c/H2, noch in keiner Ansicht): je Funkport
 Port, TX-Frames, TX-Bytes und tx_pct = TX-Bytes / (Baud/8 × Sekunden) in %.
 Quelle: das eigene Senden je Minute (ax25Port.tx_out -> count_port_bytes ->

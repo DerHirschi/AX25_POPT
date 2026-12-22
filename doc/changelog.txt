@@ -448,6 +448,8 @@ Neu:
   (Knopf „Datei-Export …“; vorher nur per Hand in der Konfiguration).
 - Statistik: Passen die Kennzahl-Kacheln der Übersicht nicht ins Fenster (alle Bereiche, große Schrift, andere
   Themes), zeigt die Übersicht sie als Liste. Statuszeilen von Statistik- und Routen-Audit-Fenster bleiben sichtbar.
+- Statistik: Der Nachtjob verdichtet alte Port-Statistik (Minuten älter als 30 Tage zu Stunden, Stunden älter als
+  400 Tage zu Tagen); die Datenbank wächst nicht mehr ohne Ende, Verlauf und Monatsbericht bleiben vollständig.
 - Statistik: Verlauf, Tabellen und Kennzahlen lesen auch verdichtete Stunden- und Tageswerte (Vorbereitung für das
   Aufräumen alter Minutenwerte).
 - Statistik: Die Kanalbelegung zeigt eine Lücke statt 0 %, wenn PoPT in der Zeit nicht lief (Laufzeit wird jetzt
