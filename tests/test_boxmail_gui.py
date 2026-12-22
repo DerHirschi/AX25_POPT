@@ -204,6 +204,16 @@ class TestView(_Base):
             self.view._delete()
         self.assertEqual(store.read_msg('MD1BBS', 5), '')
 
+    def test_hint_while_nothing_seen(self):
+        """ KOORDINATION>GUI-97: connected to a box, no list yet -> the tab says what to do, not '0 entries' """
+        self.conns[1] = self.conn
+        self._tick()
+        self.assertIn('MD1BBS', self.view._state.cget('text'))
+        self.assertIn('L, LM', self.view._state.cget('text'))
+        hook.feed(self.root_ns, self.conn, 'RX', popt_list(ROWS).encode('CP437'))
+        self._tick()
+        self.assertEqual(self.view._state.cget('text'), TR('bxm_count').format(3))
+
     def test_fits_side_width(self):
         """ side tab width (Monitor pages are 300 px): the main frame does not scroll, only the table """
         self.tk.deiconify()

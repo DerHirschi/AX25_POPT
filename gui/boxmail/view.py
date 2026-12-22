@@ -148,6 +148,8 @@ class BoxMailView(ttk.Frame):
             self._tree.selection_set(str(sel))
         if not self._box[1]:
             self._state.configure(text=self._tr('bxm_empty'))
+        elif not self._rows():                  # connected, nothing seen yet: say what to do (KOORDINATION>GUI-97)
+            self._state.configure(text=self._tr('bxm_none_yet').format(self._box[1]))
         else:
             self._state.configure(text=self._tr('bxm_count').format(len(rows)))
         self._update_buttons()
