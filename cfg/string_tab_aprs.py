@@ -325,7 +325,6 @@ _APRS = {
     'aprs_mon_m_copy_raw': ('RAW kopieren', 'Copy RAW', 'RAW kopiëren'),
     'aprs_mon_m_filter_call': ('Filter auf diese Station', 'Filter on this station', 'Filter op dit station'),
     # side tab 'APRS' (KOORDINATION>APRS-31, ax25aprs/aprs_msg_side.py, gui/aprs/aprs_side_view.py)
-    'aprs_side_tab': ('APRS', 'APRS', 'APRS'),
     'aprs_side_tab_tip': ('APRS-Nachrichten', 'APRS messages', 'APRS-berichten'),
     'aprs_side_col_time': ('Zeit', 'Time', 'Tijd'),
     'aprs_side_col_from': ('Von', 'From', 'Van'),
@@ -634,16 +633,6 @@ _APRS_8 = {
         'Mensaje no enviado: sin conexión APRS-IS o puerto no listo.',
     ),
     # side tab 'APRS' (KOORDINATION>APRS-31)
-    'aprs_side_tab': (
-        'APRS',
-        'APRS',
-        'APRS',
-        'APRS',
-        'APRS',
-        'APRS',
-        'APRS',
-        'APRS',
-    ),
     'aprs_side_tab_tip': (
         'Messages APRS',
         'APRS zprávy',
