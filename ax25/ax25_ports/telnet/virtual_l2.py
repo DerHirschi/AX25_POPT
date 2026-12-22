@@ -166,14 +166,20 @@ class VirtualStation:
                 self._ack_time = self._clock()
 
     def _chunk_size(self) -> int:
-        """ Bytes of the next I frame: up to PACLEN, ending after the LINES_PER_FRAME-th line end. """
+        """ Bytes of the next I frame: up to PACLEN, ending after the LINES_PER_FRAME-th line end. The node CLI
+        runs the end of a frame without CR as a line of its own: a frame ends after the last whole line that
+        fits, only a line longer than PACLEN is cut (R42 soak). """
         size = min(self._paclen, len(self._pending))
         ends = 0
+        last_end = 0
         for i in range(size):
             if self._pending[i] in (0x0D, 0x0A):
                 ends += 1
+                last_end = i + 1
                 if ends >= LINES_PER_FRAME:
-                    return i + 1
+                    return last_end
+        if size < len(self._pending) and last_end:
+            return last_end
         return size
 
     def _resend_from(self, nr: int):

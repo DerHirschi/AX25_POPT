@@ -43,6 +43,31 @@ class TestVirtualStationFrames(unittest.TestCase):
         self.assertEqual(b''.join(sent), data)
         self.assertEqual([len(p) for p in sent], [PACLEN, PACLEN, 600 + 1 - 2 * PACLEN])
 
+    def test_old_packing_cuts_a_line(self):
+        """ counter-check: cut at PACLEN only, the command after a long line is split over two frames """
+        sent = []
+        data = b'L' * 250 + b'\rECHO end\r'
+        for i in range(0, len(data), PACLEN):
+            sent.append(data[i:i + PACLEN])
+        self.assertFalse(sent[0].endswith(b'\r'))
+        self.assertTrue(self.frames(data)[0].endswith(b'\r'))
+
+    def test_line_never_cut_at_a_frame_end(self):
+        """ a frame ends after the last whole line that fits: no command split over two frames """
+        lines = [b'X' * n + b'\r' for n in (100, 120, 90, 30, 200, 5, 250, 60)]
+        data = b''.join(lines) + b'ECHO end\r'
+        sent = self.frames(data)
+        self.assertEqual(b''.join(sent), data)
+        self.assertTrue(all(p.endswith(b'\r') for p in sent), [p[-5:] for p in sent])
+        self.assertTrue(all(len(p) <= PACLEN for p in sent))
+
+    def test_long_line_cut_then_next_line_whole(self):
+        data = b'L' * 700 + b'\rECHO end\r'
+        sent = self.frames(data)
+        self.assertEqual(b''.join(sent), data)
+        self.assertTrue(sent[-1].endswith(b'\rECHO end\r'), sent[-1][-20:])     # the command whole in one frame
+        self.assertEqual([len(p) for p in sent[:-1]], [PACLEN, PACLEN])
+
     def test_few_lines_one_frame(self):
         self.assertEqual(self.frames(b'MH\r?\r'), [b'MH\r?\r'])
 
@@ -58,6 +83,18 @@ class TestVirtualStationFrames(unittest.TestCase):
 
 
 class TestPasteOverTelnet(soak._Stack):
+    def test_command_after_long_line_answered(self):
+        c = self.login(soak.USERS[1])
+        try:
+            for n, size in enumerate((300, 500, 700, 1100, 2000, 3061)):
+                c.send(b'H' * size + b'\r\n' + b'ECHO mark%d\r\n' % n)
+                self.assertIsNotNone(c.read_until(b'mark%d' % n, timeout=15), (size, c.buf[-200:]))
+        finally:
+            c.send(b'BYE\r\n')
+            c.closed(5)
+            c.close()
+        self.assert_all_gone()
+
     def test_pasted_lines_all_answered(self):
         c = self.login(soak.USERS[0])
         try:
