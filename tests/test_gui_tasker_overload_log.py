@@ -51,6 +51,19 @@ class TestOverloadLog(unittest.TestCase):
         self.assertTrue(any(m.startswith('PH-Tasker: overload') for _l, m in lines))
         self.assertTrue(any(m.startswith('GUI-Tasker: overload') for _l, m in lines))
 
+    def test_gui_overload_after_core_stall_in_the_same_minute(self):
+        """ LOGS>GUI-9: the DEBUG line of a core stall has its own throttle key - a real GUI overload right after
+        it is still a WARNING """
+        overload_lines(make_tasker(core_s=SLOW))
+        tasker = make_tasker(window_s=SLOW)
+        logger = logging.getLogger('PoPT')
+        with mock.patch.object(logger, 'isEnabledFor', return_value=True), \
+                self.assertLogs('PoPT', level='DEBUG') as logs:
+            logger.debug('start')
+            tasker.tasker()
+        self.assertIn(('WARNING', True), [(r.levelname, r.getMessage().startswith('GUI-Tasker: overload'))
+                                          for r in logs.records])
+
     def test_gui_own_overload_stays_warning(self):
         lines = overload_lines(make_tasker(window_s=SLOW))
         self.assertEqual([lvl for lvl, m in lines if m.startswith('GUI-Tasker: overload')], ['WARNING'], lines)

@@ -126,10 +126,12 @@ class GuiTasker:
         if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
             # LOGS>GUI-8: a WARNING only for an overload of the GUI itself; the core part alone over the limit
             # is the core tasker's warning already
-            level = logging.DEBUG if getattr(self, '_core_t_delta', 0.0) > GUI_TASKER_TIME_D_UNTIL_BURN \
-                else logging.WARNING
-            log_throttled(logger, level, 'gui_tasker_overload',
-                          self._logTag + f"overload, loop took {round(t_delta, 2)} s")
+            # (own throttle key per level: a DEBUG line must not swallow a real GUI overload, LOGS>GUI-9)
+            if getattr(self, '_core_t_delta', 0.0) > GUI_TASKER_TIME_D_UNTIL_BURN:
+                level, key = logging.DEBUG, 'gui_tasker_overload_core'
+            else:
+                level, key = logging.WARNING, 'gui_tasker_overload'
+            log_throttled(logger, level, key, self._logTag + f"overload, loop took {round(t_delta, 2)} s")
             return GUI_TASKER_BURN_DELAY
         return GUI_TASKER_NOT_BURN_DELAY
 
