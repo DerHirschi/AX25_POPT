@@ -277,10 +277,12 @@ class TestStationAlarmWiring(unittest.TestCase):
     """ APRSmain._station_alarm -> MH.station_alarm_heard (STATISTIK>APRS-15) """
     def _station(self, mh):
         from ax25aprs.aprs_station import APRSmain
-        handler = mock.Mock(spec=['get_MH'])
-        handler.get_MH.return_value = mh
+        class Core:             # like core/popt_core.py: get_MH is a property (STATISTIK>APRS-16)
+            @property
+            def get_MH(self):
+                return mh
         st = APRSmain.__new__(APRSmain)
-        st._port_handler = handler
+        st._port_handler = Core()
         return st
 
     def test_calls_mh(self):
