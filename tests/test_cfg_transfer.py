@@ -523,6 +523,17 @@ class SecurityImportTest(unittest.TestCase):
             self.assertEqual((new.get('web_bl_dist'), new['local_dist'], kept),
                              (local, ['LOKAL'], ['bbs_main.web_bl_dist']), local)
 
+    def test_fwd_paused_stays_local(self):
+        # BBS>CONFIG-9: the quick switch 'FWD active' is the state of this BBS; default off
+        from cfg.default_config import getNew_BBS_cfg
+        self.assertIs(getNew_BBS_cfg()['fwd_paused'], False)
+        for local, file_value in ((False, True), (True, False)):
+            old = {'user': 'MD1BBS', 'fwd_paused': local}
+            new = {'user': 'MD2BBS', 'fwd_paused': file_value}
+            kept = []
+            T._keep_local_paths('bbs_main', old, new, T.IMPORT_LOCAL_PATHS['bbs_main'], kept)
+            self.assertEqual((new['fwd_paused'], new['user'], kept), (local, 'MD2BBS', ['bbs_main.fwd_paused']))
+
     def weaker(self, old, new):
         weaker = []
         rules_path, order, normalizer = T.IMPORT_WEAKER_MODES['security']

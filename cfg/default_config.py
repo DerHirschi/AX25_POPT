@@ -166,6 +166,7 @@ def getNew_BBS_cfg():
         home_bbs        = [],           # Used by GUI (newMSG)
         bin_mode        = True,         # Binary Mails (compressed)
         enable_fwd      = True,         # False = PMS-Mode (No Forwarding)
+        fwd_paused      = False,        # quick switch FWD active (no new outgoing forward), not the PMS mode (R41)
         single_auto_conn= True,         # TODO: delete .. We have port_conn_limit Only one outgoing connection at a time
         auto_conn       = False,        # Allow Outgoing Connects
         # Path/Routing

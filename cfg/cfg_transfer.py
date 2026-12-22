@@ -541,7 +541,10 @@ IMPORT_LOCAL_PATHS = {
     'prp_cfg': (('admin_run_cmd_whitelist',),),
     # web bulletin distributors (webmail, DEV-Security M2): a permission of the sysop, never widened by a foreign
     # file (CONFIG>BBS-3)
-    'bbs_main': (('web_bl_dist',),),
+    'bbs_main': (('web_bl_dist',),
+                 # quick switch 'FWD active' (BBS>CONFIG-9, R41): the state of this BBS, a file neither pauses nor
+                 # resumes its forward
+                 ('fwd_paused',)),
     # converse protection (bans, filters, regex patterns): this host's own; a foreign file must neither bring
     # nor lift them (SECURITY>CONVERSE-8 SOLL-2)
     'converse': (('guard',),),
