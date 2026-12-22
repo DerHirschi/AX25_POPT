@@ -60,7 +60,9 @@ def _resolve(host: str):
     import socket
     try:
         ips = frozenset(info[4][0] for info in socket.getaddrinfo(host, None))
-    except (OSError, UnicodeError):
+    except Exception:       # OSError/UnicodeError, ValueError (NUL in the name), a broken resolver: a failed lookup
+        # before only OSError/UnicodeError: anything else ended the thread with a CRITICAL and left the host in
+        # _dns_pending for good - never looked up again until the restart (logscan r42)
         ips = None
     now = time.time()
     warn = False
