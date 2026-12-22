@@ -918,17 +918,6 @@ STR_TABLE = {
         'Назад',
         'Назад'),
 
-    'delete_selected': (
-        'Auswahl löschen',
-        'Delete selection',
-        'Selectie verwijderen',
-        'Supprimer la sélection',
-        'Smazat výběr',
-        'Usuń zaznaczone',
-        'Eliminar seleção',
-        'Elimina selezione',
-        'Удалить выбранное',
-        'Видалити вибране'),
 
     'add': (
         'Hinzufügen',
@@ -3421,17 +3410,6 @@ STR_TABLE = {
         'База пользователей',
         'База користувачів'),
 
-    'show_in_userDB': (
-        'In User-DB zeigen',
-        'Show in User-DB',
-        'Weergeven in Gebruikersdatabase',
-        'Afficher dans la base de données utilisateur',
-        '',
-        '',
-        'Mostrar na Database de utilizador',
-        '',
-        '',
-        ''),
     # CLI
     'cmd_help_bell': (
         'Sysop Rufen',
@@ -6120,18 +6098,6 @@ STR_TABLE = {
         'Повністю заборонити віддалений доступ (blocked)',
     ),
 
-    'individual_rights': (
-        'Individuelle Rechte',
-        'Individual Rights',
-        'Individuele Rechten',
-        'Droits individuels',
-        'Individuální práva',
-        'Prawa indywidualne',
-        'Direitos Individuais',
-        'Diritti Individuali',
-        'Индивидуальные права',
-        'Індивідуальні права',
-    ),
 
     'password_for_prp_login': (
         'Zugangspasswort (für PRP-Login)',
