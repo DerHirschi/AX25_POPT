@@ -10,12 +10,12 @@ from bbs import bbs_cfg_check as chk
 from fnc.str_fnc import get_strTab
 
 GENERAL_FIELDS = ('user', 'sysop', 'regio', 'enable_fwd', 'auto_conn', 'single_auto_conn', 'bin_mode',
-                  'pn_auto_path', 'local_dist', 'local_theme', 'block_bbs', 'block_call')
+                  'pn_auto_path', 'local_dist', 'local_theme', 'block_bbs', 'block_call', 'fwd_balance_fail_h')
 # label keys of fields; a field without one is shown by its name
 LABEL_KEY = {
     'user': 'bbs_lbl_user', 'sysop': 'bbs_lbl_sysop', 'regio': 'bbs_lbl_regio',
     'enable_fwd': 'bbs_lbl_enable_fwd', 'auto_conn': 'bbs_lbl_auto_conn', 'bin_mode': 'bbs_lbl_bin_mode',
-    'pn_auto_path': 'bbs_lbl_pn_auto_path',
+    'pn_auto_path': 'bbs_lbl_pn_auto_path', 'fwd_balance_fail_h': 'bbs_lbl_fwd_balance_fail_h',
     'local_dist': 'bbs_sett_local_dist', 'local_theme': 'bbs_sett_local_theme',
     'block_bbs': 'bbs_sett_block_bbs', 'block_call': 'bbs_sett_block_call',
     'web_bl_dist': 'bbs_lbl_web_bl_dist',
@@ -28,7 +28,7 @@ LABEL_KEY = {
     'fwd_on_beacon': 'bbs_fwd_on_beacon', 'pn_fwd_alter_path': 'bbs_lbl_pn_fwd_alter_path',
     # routing switches (BS4)
     'pn_fwd': 'bbs_lbl_pn_fwd', 'bl_fwd': 'bbs_lbl_bl_fwd', 'pn_prio': 'bbs_lbl_pn_prio',
-    'pn_fwd_auto_path': 'bbs_lbl_pn_fwd_auto_path',
+    'pn_fwd_auto_path': 'bbs_lbl_pn_fwd_auto_path', 'fwd_balance_pn': 'bbs_lbl_fwd_balance_pn',
 }
 # BS4 routing tab: per group (title, main switch, rows (row label, forward list, block list), more switches).
 # The tab builds its grid from it; a list field is named 'group · row · column' in error lines.
@@ -36,7 +36,7 @@ ROUTE_LAYOUT = (
     ('bbs_grp_route_pn', 'pn_fwd', (('bbs_route_row_bbs', 'pn_fwd_bbs_out', 'pn_fwd_not_bbs_out'),
                                     ('bbs_route_row_h', 'pn_fwd_h_out', 'pn_fwd_not_h_out'),
                                     ('bbs_route_row_call', 'pn_fwd_call_out', 'pn_fwd_not_call_out')),
-     ('pn_prio', 'pn_fwd_auto_path')),
+     ('pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')),
     ('bbs_grp_route_bl', 'bl_fwd', (('bbs_route_row_dist', 'bl_dist_out', 'bl_dist_not_out'),
                                     ('bbs_route_row_top', 'bl_top_out', 'bl_top_not_out')),
      ()),
@@ -44,7 +44,7 @@ ROUTE_LAYOUT = (
 ROUTE_COLS = ('bbs_route_col_allow', 'bbs_route_col_block')
 ROUTE_LABEL = {field: (group, row, ROUTE_COLS[n])
                for group, _sw, rows, _more in ROUTE_LAYOUT for row, *fields in rows for n, field in enumerate(fields)}
-ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path')
+ROUTING_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')
 PARTNER_TAB_FIELDS = ('pn_fwd_alter_path',)        # a routing switch shown in the partner editor (BS3)
 MAX_LINES = 8                       # more errors: the first ones and '+n'
 

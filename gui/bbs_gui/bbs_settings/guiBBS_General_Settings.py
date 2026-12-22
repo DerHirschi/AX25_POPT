@@ -60,7 +60,9 @@ class BBSGeneralSettings(SettingsTab):
         row = 0
         for key in ('enable_fwd', 'auto_conn', 'bin_mode'):
             row = self._check(fwd, key, form[key], row)
-        self._pn_auto_path(fwd, form['pn_auto_path'], row)
+        row = self._pn_auto_path(fwd, form['pn_auto_path'], row)
+        # 58d stage 2 (DEV-BBS): hours a partner may be down before its personal mail moves on (1-168, default 6)
+        self._entry(fwd, 'fwd_balance_fail_h', form.get('fwd_balance_fail_h', '6'), row, width=5)
         row = 0
         for key in ('local_dist', 'local_theme'):
             row = self._entry(local, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
