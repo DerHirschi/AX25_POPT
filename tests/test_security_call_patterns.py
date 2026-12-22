@@ -155,6 +155,12 @@ class TestPatterns(Env):
         self.assertTrue(log.called)
 
 
+class TestApi(unittest.TestCase):
+    def test_null_and_api(self):
+        from core.security.api import NullSecurity
+        self.assertEqual(NullSecurity().call_match(0, 'MD2ABC'), (0, ''))
+
+
 class TestSpeed(Env):
     def test_without_patterns_no_rebuild_work_per_frame(self):
         """ no pattern on the port: exact lookup, the own-call providers are read at most once per REBUILD_SEC """
