@@ -429,8 +429,8 @@ class _Base(unittest.TestCase):
                     yield hoeren, fremd, seed
 
 
-# long run seeds pinned by a finding (r41 204fffb3), tested in their own expectedFailure test
-BBS_F1_SEEDS = (4, 5, 11)       # FBB forward through the digi, 5 + 3 mails
+# long run seeds of a fixed finding, kept as a guard that runs in the short mode too
+BBS_F1_SEEDS = (4, 5, 11)       # FBB forward through the digi, 5 + 3 mails (BBS-F1, fixed 1a8a8498)
 
 
 class TestTextQso(_Base):
@@ -488,13 +488,13 @@ class TestFileTransfer(_Base):
 
 class TestBbsForward(_Base):
     def test_fbb_several_mails_both_ways_fq_arrives(self):
-        for v in self.each(known=[('digi', 'zeitplan', x) for x in BBS_F1_SEEDS] if LANG else ()):
+        for v in self.each():
             with self.subTest(' '.join(map(str, v))):
                 self.assertRun(run_fwd(*v, mails_a=5 if LANG else 3, mails_b=3 if LANG else 2))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (BBS-F1): A's dead connection timeout (t_o_dead_conn, 5 min)
-    # runs from handing its mails to L2; on the digi they are still on the way after 5 min, A ends the forward
-    # while B's proposals are in flight (no FQ, B's mails lost, set_error). Green with 30 min (r41 204fffb3).
+    # BBS-F1 (TESTWACHE 22.12., fixed by DEV-BBS 1a8a8498, R42): A's dead connection timeout (t_o_dead_conn, 5 min)
+    # ran from handing its mails to L2; on the digi they were still on the way after 5 min, A ended the forward
+    # while B's proposals were in flight (no FQ, B's mails lost). Now the timer restarts while A's L2 backlog shrinks.
     def test_fbb_over_the_digi_ends_by_protocol(self):
         for seed in BBS_F1_SEEDS:
             with self.subTest(seed=seed):
