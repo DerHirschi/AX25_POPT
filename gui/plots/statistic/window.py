@@ -147,6 +147,8 @@ class StatWindow(PoPTToplevel):
         s = self._getTabStr
         menubar = tk.Menu(self, tearoff=False)
         data_menu = tk.Menu(menubar, tearoff=False)
+        data_menu.add_command(label=s('stat_ret_menu'), command=self._retention)      # S2b: night job compaction
+        data_menu.add_separator()
         data_menu.add_command(label=s('del_all'), command=self._reset_port_stat)
         menubar.add_cascade(label=s('stat_menu_data'), menu=data_menu, underline=0)
         self.config(menu=menubar)
@@ -678,6 +680,17 @@ class StatWindow(PoPTToplevel):
         area = next((a for a in self.model.nav() if a['id'] == pid), None)
         if area and area['available'] and area['views']:
             self._call(self.model.select, pid)
+
+    def _retention(self):
+        """ retention of the port statistic (S2b, POPT_CFG 'stat_compaction') """
+        from cfg.popt_config import POPT_CFG
+        from gui.plots.statistic.retention_dlg import RetentionDialog
+        dlg = getattr(self, '_ret_dlg', None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return dlg
+        self._ret_dlg = RetentionDialog(self, self._getTabStr, POPT_CFG)
+        return self._ret_dlg
 
     def _audit_file_export(self):
         """ settings of the running audit export (B9); saving restarts the export through the hub """

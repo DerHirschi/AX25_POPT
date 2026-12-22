@@ -26,7 +26,7 @@ STEPS = (('hour', 'minute', 'minute_keep_days'), ('day', 'hour', 'hour_keep_days
 
 
 def compaction_cfg(raw) -> dict:
-    """ settings over the factory values; a bad value -> factory value """
+    """ settings over the factory values; unreadable -> factory value, 1 -> 2, above 3650 -> 3650 """
     cfg = dict(DEFAULTS)
     if isinstance(raw, dict):
         for key in DEFAULTS:
@@ -34,8 +34,8 @@ def compaction_cfg(raw) -> dict:
                 val = int(raw.get(key, cfg[key]))
             except (TypeError, ValueError):
                 continue
-            if val == 0 or KEEP_RANGE[0] <= val <= KEEP_RANGE[1]:
-                cfg[key] = val
+            # like cfg/stat_compaction_cfg.normalize (DEV-Config e916ff42): 0 = never, else clamped
+            cfg[key] = 0 if val <= 0 else min(KEEP_RANGE[1], max(KEEP_RANGE[0], val))
     return cfg
 
 

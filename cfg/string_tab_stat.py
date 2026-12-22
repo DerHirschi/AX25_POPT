@@ -1011,6 +1011,44 @@ for _key, _texts in _DB_STATE.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# S2b: retention of the port statistic (night job compaction) - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_RETENTION = {
+    'stat_ret_menu': ('Aufbewahrung …', 'Retention …', 'Bewaartermijn …', 'Conservation …', 'Uchovávání …',
+                      'Przechowywanie …', 'Retenção …', 'Conservazione …', 'Хранение …', 'Зберігання …',
+                      'Conservación …'),
+    'stat_ret_title': ('Aufbewahrung der Port-Statistik', 'Retention of the port statistics',
+                       'Bewaartermijn poortstatistiek', 'Conservation des statistiques de port',
+                       'Uchovávání statistiky portů', 'Przechowywanie statystyk portów',
+                       'Retenção das estatísticas de porta', 'Conservazione statistiche porte',
+                       'Хранение статистики портов', 'Зберігання статистики портів',
+                       'Conservación de estadísticas de puerto'),
+    'stat_ret_minutes': ('Minutenwerte zu Stunden nach (Tage)', 'Minute values to hours after (days)',
+                         'Minuutwaarden naar uren na (dagen)', 'Minutes en heures après (jours)',
+                         'Minutové hodnoty na hodiny po (dnech)', 'Minuty na godziny po (dniach)',
+                         'Minutos para horas após (dias)', 'Minuti in ore dopo (giorni)',
+                         'Минуты в часы через (дней)', 'Хвилини в години через (днів)',
+                         'Minutos a horas tras (días)'),
+    'stat_ret_hours': ('Stundenwerte zu Tagen nach (Tage)', 'Hour values to days after (days)',
+                       'Uurwaarden naar dagen na (dagen)', 'Heures en jours après (jours)',
+                       'Hodinové hodnoty na dny po (dnech)', 'Godziny na dni po (dniach)',
+                       'Horas para dias após (dias)', 'Ore in giorni dopo (giorni)',
+                       'Часы в дни через (дней)', 'Години в дні через (днів)', 'Horas a días tras (días)'),
+    'stat_ret_hint': ('0 = nie verdichten. Läuft nachts; Summen bleiben gleich.',
+                      '0 = never compact. Runs at night; totals stay the same.',
+                      '0 = nooit comprimeren. Draait \'s nachts; totalen blijven gelijk.',
+                      '0 = jamais. S’exécute la nuit ; les totaux restent identiques.',
+                      '0 = nikdy. Běží v noci; součty zůstávají stejné.',
+                      '0 = nigdy. Działa w nocy; sumy pozostają takie same.',
+                      '0 = nunca. Corre à noite; os totais mantêm-se.',
+                      '0 = mai. Gira di notte; i totali restano uguali.',
+                      '0 = никогда. Работает ночью; суммы не меняются.',
+                      '0 = ніколи. Працює вночі; суми не змінюються.',
+                      '0 = nunca. Se ejecuta de noche; los totales no cambian.'),
+}
+for _key, _texts in _RETENTION.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # U5 (gap audit R42): station alarm R41 S3 in the MH window - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _STATION_ALARM = {
     'sta_title': ('Stations-Alarm:', 'Station alarm:', 'Stationsalarm:', 'Alarme station :', 'Alarm stanice:',

@@ -32,7 +32,8 @@ class TestCfg(unittest.TestCase):
     def test_values(self):
         self.assertEqual(compaction_cfg(None), {'minute_keep_days': 30, 'hour_keep_days': 400})
         self.assertEqual(compaction_cfg({'minute_keep_days': 0, 'hour_keep_days': 1})['minute_keep_days'], 0)
-        self.assertEqual(compaction_cfg({'hour_keep_days': 1})['hour_keep_days'], 400)       # out of range
+        self.assertEqual(compaction_cfg({'hour_keep_days': 1})['hour_keep_days'], 2)         # clamped like DEV-Config
+        self.assertEqual(compaction_cfg({'hour_keep_days': 99999})['hour_keep_days'], 3650)
         self.assertEqual(compaction_cfg({'minute_keep_days': 'x'})['minute_keep_days'], 30)
 
     def test_no_db_support(self):
