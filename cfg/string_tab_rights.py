@@ -72,12 +72,23 @@ _DE_EN = {
     'rights_group_function': ('Sysop-Rechte ohne SYS', 'Sysop rights without SYS'),
     # ------------------------------------------------------------ function rights shown in the editor (R41, BBS)
     # 'func_right_' + key of cli_const.CLI_FUNCTION_RIGHTS; a key without a text here shows the German text there
+    'func_right_routing_sysop': ('Routing ändern ohne SYS (routing_sysop)', 'Change routing without SYS (routing_sysop)'),
+    'func_right_security_sysop': ('Security ohne SYS: ansehen, sperren und entsperren (security_sysop)',
+                                  'Security without SYS: view, block and unblock (security_sysop)'),
+    'func_right_mesh_console': ('Mesh-Konsole ohne SYS (mesh_console)', 'Mesh console without SYS (mesh_console)'),
+    'func_right_file_sysop': ('Dateibereich: Uploads freigeben (file_sysop)', 'File area: release uploads (file_sysop)'),
+    'func_right_station_text': ('Stationstext-Varianten umschalten ohne SYS (station_text)',
+                                'Switch station text variants without SYS (station_text)'),
     'func_right_bbs_hold_view': ('BBS: gehaltene Mails ansehen ohne SYS (bbs_hold_view)',
                                  'BBS: view held mails without SYS (bbs_hold_view)'),
     'func_right_bbs_hold_release': ('BBS: gehaltene Mails freigeben ohne SYS (bbs_hold_release)',
                                     'BBS: release held mails without SYS (bbs_hold_release)'),
     'func_right_bbs_hold_discard': ('BBS: gehaltene Mails verwerfen ohne SYS (bbs_hold_discard)',
                                     'BBS: discard held mails without SYS (bbs_hold_discard)'),
+    'func_right_sched_view': ('Zeitplaner: Aufgaben ansehen ohne SYS (sched_view)',
+                              'Scheduler: view tasks without SYS (sched_view)'),
+    'func_right_sched_admin': ('Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
+                               'Scheduler: trigger, pause and resume without SYS (sched_admin)'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -277,6 +288,44 @@ _TR_RIGHTS = {
     'rights_group_function': ('Sysop-rechten zonder SYS', 'Droits sysop sans SYS', 'Práva sysopa bez SYS',
                               'Prawa sysopa bez SYS', 'Direitos de sysop sem SYS', 'Diritti sysop senza SYS',
                               'Права сисопа без SYS', 'Права сисопа без SYS', 'Derechos de sysop sin SYS'),
+    'func_right_routing_sysop': (
+        'Routing wijzigen zonder SYS (routing_sysop)', 'Modifier le routage sans SYS (routing_sysop)',
+        'Měnit směrování bez SYS (routing_sysop)', 'Zmieniać routing bez SYS (routing_sysop)',
+        'Alterar o encaminhamento sem SYS (routing_sysop)', 'Modificare il routing senza SYS (routing_sysop)',
+        'Изменять маршрутизацию без SYS (routing_sysop)', 'Змінювати маршрутизацію без SYS (routing_sysop)',
+        'Cambiar el enrutamiento sin SYS (routing_sysop)'),
+    'func_right_security_sysop': (
+        'Beveiliging zonder SYS: bekijken, blokkeren en deblokkeren (security_sysop)',
+        'Sécurité sans SYS : voir, bloquer et débloquer (security_sysop)',
+        'Zabezpečení bez SYS: zobrazit, blokovat a odblokovat (security_sysop)',
+        'Bezpieczeństwo bez SYS: przeglądać, blokować i odblokowywać (security_sysop)',
+        'Segurança sem SYS: ver, bloquear e desbloquear (security_sysop)',
+        'Sicurezza senza SYS: vedere, bloccare e sbloccare (security_sysop)',
+        'Безопасность без SYS: просмотр, блокировка и разблокировка (security_sysop)',
+        'Безпека без SYS: перегляд, блокування і розблокування (security_sysop)',
+        'Seguridad sin SYS: ver, bloquear y desbloquear (security_sysop)'),
+    'func_right_mesh_console': (
+        'Mesh-console zonder SYS (mesh_console)', 'Console mesh sans SYS (mesh_console)',
+        'Mesh konzole bez SYS (mesh_console)', 'Konsola mesh bez SYS (mesh_console)',
+        'Consola mesh sem SYS (mesh_console)', 'Console mesh senza SYS (mesh_console)',
+        'Mesh-консоль без SYS (mesh_console)', 'Mesh-консоль без SYS (mesh_console)',
+        'Consola mesh sin SYS (mesh_console)'),
+    'func_right_file_sysop': (
+        'Bestandsgebied: uploads vrijgeven (file_sysop)', 'Zone de fichiers : libérer les envois (file_sysop)',
+        'Oblast souborů: uvolnit nahrané soubory (file_sysop)', 'Obszar plików: zwalniać przesłane pliki (file_sysop)',
+        'Área de ficheiros: libertar envios (file_sysop)', 'Area file: rilasciare i caricamenti (file_sysop)',
+        'Файловая область: выпуск загрузок (file_sysop)', 'Файлова область: випуск завантажень (file_sysop)',
+        'Área de archivos: liberar subidas (file_sysop)'),
+    'func_right_station_text': (
+        'Stationstekstvarianten omschakelen zonder SYS (station_text)',
+        'Changer les variantes du texte de station sans SYS (station_text)',
+        'Přepínat varianty textu stanice bez SYS (station_text)',
+        'Przełączać warianty tekstu stacji bez SYS (station_text)',
+        'Alternar variantes do texto da estação sem SYS (station_text)',
+        'Cambiare le varianti del testo di stazione senza SYS (station_text)',
+        'Переключать варианты текста станции без SYS (station_text)',
+        'Перемикати варіанти тексту станції без SYS (station_text)',
+        'Cambiar las variantes del texto de estación sin SYS (station_text)'),
     'func_right_bbs_hold_view': (
         'BBS: vastgehouden mails bekijken zonder SYS (bbs_hold_view)',
         'BBS : voir les mails retenus sans SYS (bbs_hold_view)',
@@ -307,6 +356,22 @@ _TR_RIGHTS = {
         'BBS: удаление задержанных писем без SYS (bbs_hold_discard)',
         'BBS: видалення затриманих листів без SYS (bbs_hold_discard)',
         'BBS: descartar correos retenidos sin SYS (bbs_hold_discard)'),
+    'func_right_sched_view': (
+        'Planner: taken bekijken zonder SYS (sched_view)', 'Planificateur : voir les tâches sans SYS (sched_view)',
+        'Plánovač: zobrazit úlohy bez SYS (sched_view)', 'Harmonogram: przeglądać zadania bez SYS (sched_view)',
+        'Agendador: ver tarefas sem SYS (sched_view)', 'Pianificatore: vedere le attività senza SYS (sched_view)',
+        'Планировщик: просмотр задач без SYS (sched_view)', 'Планувальник: перегляд завдань без SYS (sched_view)',
+        'Planificador: ver tareas sin SYS (sched_view)'),
+    'func_right_sched_admin': (
+        'Planner: starten, pauzeren en hervatten zonder SYS (sched_admin)',
+        'Planificateur : déclencher, suspendre et reprendre sans SYS (sched_admin)',
+        'Plánovač: spustit, pozastavit a obnovit bez SYS (sched_admin)',
+        'Harmonogram: uruchamiać, wstrzymywać i wznawiać bez SYS (sched_admin)',
+        'Agendador: disparar, suspender e retomar sem SYS (sched_admin)',
+        'Pianificatore: avviare, sospendere e riprendere senza SYS (sched_admin)',
+        'Планировщик: запуск, приостановка и возобновление без SYS (sched_admin)',
+        'Планувальник: запуск, призупинення і відновлення без SYS (sched_admin)',
+        'Planificador: disparar, suspender y reanudar sin SYS (sched_admin)'),
 }
 
 
