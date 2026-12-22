@@ -98,6 +98,51 @@ class SetCfg(_Base):
                 self.assertIn(hint, self.lines[0])
         self.assertEqual(self.audit, [])
 
+    def test_strict_path_and_value(self):
+        # SECURITY>CONFIG-26 SOLL 5/6
+        for path, value, hint in (('net_inventory..keep_link_d', '1', 'a path is'),
+                                  ('net_inventory.keep link', '1', 'a path is'),
+                                  ('net_inventory', '1', 'a path is'),
+                                  ('port_cfgs.0.parm_no_such_key', '1', ''),
+                                  ('aprs_ais.aprs_msg_path', 'WIDE1-1\nX', 'control characters'),
+                                  ('aprs_ais.aprs_msg_path', 'W' * 5000, 'longer than 4096')):
+            with self.subTest(path=path):
+                self.assertEqual(self.set(path, value), C.EXIT_ERROR, self.lines)
+                self.assertIn(hint, self.lines[0])
+        self.assertEqual(self.audit, [])
+
+    def test_no_new_entries(self):
+        net = self.cfg.get_CFG_by_key('net_inventory')
+        del net['keep_link_d']
+        self.cfg.set_CFG_by_key('net_inventory', net)
+        self.assertEqual(self.set('net_inventory.keep_link_d', '3'), C.EXIT_ERROR)
+        self.assertIn('only existing settings', self.lines[0])
+        self.assertNotIn('keep_link_d', self.cfg.get_CFG_by_key('net_inventory'))
+
+    def test_opening_warns_and_is_in_the_audit(self):
+        # SECURITY>CONFIG-26 MUSS 2: a guest switch going on (and the dry run writes no audit, MUSS 3)
+        self.assertEqual(self.set('bbs_main.guest_sp_sysop', 'off'), C.EXIT_OK, self.lines)
+        self.audit.clear()
+        self.assertEqual(self.set('bbs_main.guest_sp_sysop', 'on', dry_run=True), C.EXIT_OK)
+        self.assertIn('WARNING: Switched on: bbs_main.guest_sp_sysop', self.lines)
+        self.assertEqual(self.audit, [])
+        self.assertEqual(self.set('bbs_main.guest_sp_sysop', 'on'), C.EXIT_OK)
+        self.assertIn('WARNING: Switched on: bbs_main.guest_sp_sysop', self.lines)
+        (_args, kw), = self.audit
+        self.assertEqual(kw['opening'], 1)
+        self.audit.clear()
+        self.assertEqual(self.set('net_inventory.keep_link_d', '11'), C.EXIT_OK)
+        self.assertEqual(self.audit[0][1]['opening'], 0)
+
+    def test_block_list_shortened_warns(self):
+        bbs = self.cfg.get_CFG_by_key('bbs_main')
+        bbs['fwdneg_block'] = ['MD2BBS', 'MD3BBS']
+        self.cfg.set_CFG_by_key('bbs_main', bbs)
+        self.assertEqual(self.set('bbs_main.fwdneg_block', 'MD2BBS', dry_run=True), C.EXIT_OK, self.lines)
+        self.assertIn('WARNING: Protection list shortened: bbs_main.fwdneg_block (-1)', self.lines)
+        self.assertEqual(self.set('bbs_main.fwdneg_block', 'MD2BBS,MD3BBS,MD4BBS', dry_run=True), C.EXIT_OK)
+        self.assertFalse([line for line in self.lines if line.startswith('WARNING')], self.lines)
+
     def test_text_field_stays_text(self):
         # CLI>CONFIG-14 point 5: the type comes from the schema, not from the look of the value
         self.assertEqual(self.set('aprs_ais.aprs_msg_path', 'WIDE1-1'), C.EXIT_OK, self.lines)
@@ -138,6 +183,11 @@ class GetCfg(_Base):
         self.assertEqual(self.get('port_cfgs.0.parm_axip_watch'), C.EXIT_OK)
         self.assertTrue(self.lines[0].startswith('port_cfgs.0.parm_axip_watch = '), self.lines)
         self.assertIn('(bool', self.lines[1])
+
+    def test_secrets_masked_in_lists(self):
+        # SECURITY>CONFIG-26 MUSS 4: also in lists of dicts below a subtree
+        self.assertEqual(C._masked({'a': [{'password': 'x1', 'n': 1}], 'token': 'y2', 'empty_pass': ''}),
+                         {'a': [{'password': '***', 'n': 1}], 'token': '***', 'empty_pass': ''})
 
     def test_secrets_masked(self):
         aprs = self.cfg.get_CFG_by_key('aprs_ais')

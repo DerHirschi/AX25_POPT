@@ -261,6 +261,8 @@ def import_cfg(cfg, filename, sections=None, replace=False, dry_run=False, out=p
 # (--set-password) and not a local field (listener, program, path: LOCAL_FIELDS). The value is read by the type of
 # the schema entry and checked like in the settings; a list as JSON ([...]) or comma separated.
 SAVE_WAIT_S = 10
+VALUE_MAX = 4096        # characters of a --set-cfg value (SECURITY>CONFIG-26 SOLL 6)
+_PATH_PART = __import__('re').compile(r'^[A-Za-z0-9_-]+$')     # one part of a path: key, port id or call (SOLL 5)
 
 
 def _show(value) -> str:
@@ -302,6 +304,9 @@ def set_refused(path) -> str:
     """ '' if --set-cfg may write path, else the reason (English) """
     from cfg import cfg_schema
     from cfg.schema import LOCAL_FIELDS, LOCAL_ONLY_SECTIONS, is_local_field, section_of
+    parts = str(path).split('.')
+    if len(parts) < 2 or not all(_PATH_PART.match(part) for part in parts):
+        return 'a path is key.key... (letters, digits, _ and -), like port_cfgs.0.parm_T1_hold_total'
     section = section_of(path)
     if section in LOCAL_ONLY_SECTIONS:
         return f"'{section}' is set in the GUI or with its own console tool (local only section)"
@@ -362,11 +367,30 @@ def _write_section(cfg, top: str, value, path_parts) -> list:
     return [CFG_data_path + CFG_MAIN_data_file]
 
 
-def _audit_set(user: str, path: str, old, new) -> bool:
+def opening_warnings(top: str, old_section, new_section, path: str, old, new) -> list:
+    """ SECURITY>CONFIG-26 MUSS 2: plain warnings when the change opens something (the import warnings of V1:
+    switches and trust lists of IMPORT_LOCAL_PATHS/IMPORT_NEVER_SWITCHED_ON, node opened ...), plus an allow_* or
+    guest switch that goes on and a block list that gets shorter """
+    from cfg.cfg_transfer import local_warning_kinds
+    leaf = str(path).split('.')[-1]
+    blocking = 'block' in leaf.lower()
+    warnings = [text for _kind, text in local_warning_kinds({top: old_section}, {top: new_section})
+                if not (blocking and text.startswith('List widened'))]
+    if new is True and old is not True and (leaf.startswith('allow') or 'guest' in leaf.lower()):
+        warnings.append(f'Switched on: {path}')
+    if blocking and isinstance(new, (list, tuple)) and isinstance(old, (list, tuple)):
+        removed = [item for item in old if item not in new]
+        if removed:
+            warnings.append(f'Protection list shortened: {path} (-{len(removed)})')
+    return list(dict.fromkeys(warnings))
+
+
+def _audit_set(user: str, path: str, old, new, opening=False) -> bool:
     fnc = _audit_fnc()
     try:
         ok = bool(fnc('console', 'cfg_set', call=user, by='console', path=str(path)[:AUDIT_VALUE_MAX],
-                      old=_show(old)[:AUDIT_VALUE_MAX], new=_show(new)[:AUDIT_VALUE_MAX])) if fnc else False
+                      old=_show(old)[:AUDIT_VALUE_MAX], new=_show(new)[:AUDIT_VALUE_MAX],
+                      opening=1 if opening else 0)) if fnc else False
     except Exception as ex:     # noqa: the audit never undoes the change
         ok = False
         logger.warning(f"Console-Cfg: audit line not written ({type(ex).__name__})")
@@ -379,8 +403,8 @@ def get_cfg(cfg, path, out=print) -> int:
     """ --get-cfg PATH: value or subtree as JSON, secrets masked; rc 2 for an unknown path """
     from cfg import cfg_schema
     path = str(path or '').strip()
-    parts = [p for p in path.split('.')]
-    if not path or '' in parts:
+    parts = path.split('.')
+    if not path or not all(_PATH_PART.match(part) for part in parts):
         out("--get-cfg: give a path like port_cfgs.0.parm_T1_hold_total")
         return EXIT_ERROR
     top = parts[0]
@@ -408,42 +432,55 @@ def set_cfg(cfg, path, text, dry_run=False, out=print) -> int:
     """ --set-cfg PATH VALUE [--dry-run]: one field, checked by the schema; shows 'path: old -> new' """
     from cfg import cfg_schema
     path = str(path or '').strip()
+
+    def refuse(reason):
+        out(f"--set-cfg {path}: not changed: {reason}")
+        logger.warning(f"Console-Cfg: --set-cfg {path[:120]} refused: {reason}")
+        return EXIT_ERROR
+
     refused = set_refused(path) if path else 'give a path like port_cfgs.0.parm_T1_hold_total'
     if refused:
-        out(f"--set-cfg {path}: not changed: {refused}")
-        return EXIT_ERROR
+        return refuse(refused)
+    text = str(text)
+    if len(text) > VALUE_MAX:
+        return refuse(f'value longer than {VALUE_MAX} characters')
+    if any(ord(char) < 32 or ord(char) == 127 for char in text):
+        return refuse('control characters in the value')
     parts = path.split('.')
     top = parts[0]
     section = _section_value(cfg, top)
     parent_found, parent = cfg_schema.get_path({top: section}, '.'.join(parts[:-1]))
     if not parent_found or not isinstance(parent, dict):
-        out(f"--set-cfg {path}: not changed: {'.'.join(parts[:-1])} does not exist")
-        return EXIT_ERROR
+        return refuse(f"{'.'.join(parts[:-1])} does not exist")
+    leaf = cfg_schema._child_key(parent, parts[-1])
+    if leaf not in parent:
+        return refuse(f"{path} does not exist here (only existing settings are changed)")
     entry = cfg_schema.find(path)
     try:
         value = parse_value(entry, text)
     except ValueError as ex:
-        out(f"--set-cfg {path}: not changed: {ex}")
-        return EXIT_ERROR
+        return refuse(str(ex))
     ok, new, error = cfg_schema.validate(path, value)
     if not ok:
-        out(f"--set-cfg {path}: not changed: {_error_text(error)}")
-        return EXIT_ERROR
-    leaf = cfg_schema._child_key(parent, parts[-1])
+        return refuse(_error_text(error))
     old = parent.get(leaf)
     if isinstance(old, tuple) and isinstance(new, list):
         new = tuple(new)
-    if old == new and leaf in parent:
+    if old == new:
         out(f"{path}: {_show(old)} (unchanged, nothing written)")
         return EXIT_OK
+    import copy
+    old_section = copy.deepcopy(section)
+    parent[leaf] = new
+    warnings = opening_warnings(top, old_section, section, path, old, new)
+    for line in warnings:
+        out(f"WARNING: {line}")
     if dry_run:
         out(f"Dry run: {path}: {_show(old)} -> {_show(new)}. Nothing changed.")
         return EXIT_OK
     error = check_writable()
     if error:
-        out(f"--set-cfg {path}: not changed: {error}")
-        return EXIT_ERROR
-    parent[leaf] = new
+        return refuse(error)
     if top == 'port_cfgs':
         parts[1] = cfg_schema._child_key(section, parts[1])
     from cfg.constant import CFG_MAIN_data_file
@@ -460,8 +497,9 @@ def set_cfg(cfg, path, text, dry_run=False, out=print) -> int:
     missing = watch.not_written()
     if missing or not flushed:
         out(f"--set-cfg {path}: not written ({', '.join(missing) or 'save queue'}), see log")
+        logger.error(f"Console-Cfg: --set-cfg {path} not written: {', '.join(missing) or 'save queue'}")
         return EXIT_ERROR
-    audited = _audit_set(_console_user(), path, old, new)
+    audited = _audit_set(_console_user(), path, old, new, opening=bool(warnings))
     restart = ' - takes effect with the next PoPT start'
     out(f"{path}: {_show(old)} -> {_show(new)}{restart}" + ('' if audited else ' (audit line not written, see log)'))
     logger.info(f"Console-Cfg: --set-cfg {path} changed")
