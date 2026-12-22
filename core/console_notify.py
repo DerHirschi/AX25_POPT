@@ -5,6 +5,7 @@ Notifications without GUI (Headless S6): set up Telegram, switch on/off, send a 
     python3 PoPT.py --notify-telegram 123,456 --password-stdin   # token from the first stdin line
     python3 PoPT.py --notify on|off                      # master switch
     python3 PoPT.py --notify-test                        # test message to every enabled target
+    python3 PoPT.py --status-report [--month 2026-11]    # monthly report on stdout, nothing is sent
 
 The bot token is a secret: never on the command line or in the environment, never in the
 log. It is stored in the main config (data/popt_cfg.popt) under the key 'token', which an
@@ -130,4 +131,56 @@ def run_notify_test(cfg, out=print, wait_s=TEST_WAIT_S, hub_factory=None) -> int
         out(f"Test: {st['sent']} of {len(targets)} target(s) reached; see the log (targets: {', '.join(targets)})")
         return EXIT_ERROR
     out(f"Test sent to: {', '.join(targets)}")
+    return EXIT_OK
+
+
+# ---------------------------------------------------------------- monthly report (PRIO 54 B3, round 40)
+EXIT_USAGE = 1
+
+
+def parse_month(text):
+    """ 'YYYY-MM' -> (year, month), or None if not valid """
+    import re
+    m = re.fullmatch(r'\s*(\d{4})-(\d{1,2})\s*', str(text or ''))
+    if not m or not 1 <= int(m.group(2)) <= 12 or int(m.group(1)) < 2000:
+        return None
+    return int(m.group(1)), int(m.group(2))
+
+
+def run_status_report(cfg, month=None, out=print, err=None, now=None, journal=None) -> int:
+    """ The monthly report (previous month, or month 'YYYY-MM') on stdout. Nothing is sent or stored: the
+    config and the uptime journal are only read. Like every console tool it runs while PoPT is stopped (the
+    instance lock in PoPT.py), so the statistics of the core (ports, connections, BBS, NET/ROM, routes)
+    are not there: those sections say 'no data', and the machine readable block is left out (it would
+    report a station without ports). The preview in the settings tab shows the full report. """
+    from datetime import datetime
+    from core.notify import status_report as sr
+    from core.notify.uptime import UptimeJournal
+    err = err or (lambda text: print(text, file=sys.stderr))
+    now = time.time() if now is None else now
+    if month:
+        period = parse_month(month)
+        if period is None:
+            err(f"--month: expected YYYY-MM, got {month!r}")
+            return EXIT_USAGE
+        if sr.month_range(*period)[0] > now:
+            err(f"--month: {month} has not begun yet")
+            return EXIT_USAGE
+    else:
+        period = sr.prev_month(datetime.fromtimestamp(now))
+    try:
+        rep_cfg = sr.normalize_report_cfg((cfg.get_notify_cfg() or {}).get('status_report'))
+    except Exception as ex:                 # unreadable section: defaults (report off, no note)
+        logger.warning(f"Status report: config not readable: {ex!r}")
+        rep_cfg = sr.normalize_report_cfg(None)
+    journal = UptimeJournal() if journal is None else journal
+    data = sr.collect(None, period, rep_cfg['note'], journal, now)
+    data['dist'] = rep_cfg['dist']
+    data['state'] = None                    # PoPT is stopped: 'BBS off' now would say nothing of the month
+    subject, text = sr.render(data, sr.report_lang(), block=False, now=now)
+    out(subject)
+    out('')
+    out(text.rstrip('\n'))
+    err("Nothing was sent. Port, connection, BBS and NET/ROM figures need the running PoPT: "
+        "Settings > Notifications > Monthly report > Preview.")
     return EXIT_OK

@@ -50,12 +50,16 @@ def parse_args(argv=None, nogui_default=None):
                         help="set up Telegram for these chats (asks for the bot token, no echo) and switch on")
     notify.add_argument('--notify', choices=('on', 'off'), help="switch notifications on or off")
     notify.add_argument('--notify-test', action='store_true', help="send a test message to every enabled target")
+    notify.add_argument('--status-report', action='store_true',
+                        help="print the monthly report of the previous month to stdout (sends nothing; the "
+                             "port/BBS/NET-ROM figures need the running PoPT: preview in the settings)")
+    notify.add_argument('--month', metavar='YYYY-MM', help="--status-report: this month instead")
     return parser.parse_args(argv)
 
 
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
-                or args.notify_telegram or args.notify or args.notify_test)
+                or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
 def run_console_tools(args):
@@ -72,6 +76,9 @@ def run_console_tools(args):
     if args.add_port is not None:
         from core.console_port import run_add_port
         return run_add_port(POPT_CFG, args.add_port)
+    if args.status_report:
+        from core import console_notify
+        return console_notify.run_status_report(POPT_CFG, args.month)
     if args.notify_telegram or args.notify or args.notify_test:
         from core import console_notify
         rc = 0
