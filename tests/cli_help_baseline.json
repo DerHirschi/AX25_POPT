@@ -2749,7 +2749,7 @@
    "AXI": "AXIP",
    "AXIP": "AXIP",
    "AXIPX": "\r # Invalid command. Try HELP.\r",
-   "B": "\r # The system does not know this command !\r # BYE BWSTAT BELL BEACON ?\r",
+   "B": "BYE",
    "BE": "BEACON",
    "BEA": "BEACON",
    "BEAC": "BEACON",
@@ -3200,7 +3200,7 @@
    "AXI": "AXIP",
    "AXIP": "AXIP",
    "AXIPX": "\r # Invalid command. Try HELP.\r",
-   "B": "\r # The system does not know this command !\r # BYE BWSTAT BELL BEACON ?\r",
+   "B": "BYE",
    "BE": "BEACON",
    "BEA": "BEACON",
    "BEAC": "BEACON",
@@ -3622,7 +3622,7 @@
    ],
    [
     "BYE",
-    3,
+    1,
     true,
     "Bye"
    ],

@@ -1,6 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Automation: Die Sendebremse der Regeln gilt jetzt auch über einen Neustart von PoPT, für jeden Auslöser.
   Ist der Port einer Bake ausgefallen, sendet die Regel nicht und PoPT sendet nicht nach. Im Monitor und über
   die Benachrichtigung (Kategorie „Port läuft nicht“) kommt je Regel höchstens alle 15 Minuten „nicht

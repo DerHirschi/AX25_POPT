@@ -1,0 +1,6 @@
+# Nápověda PoPT CLI (bye, cz) - řádky <= 79 znaků, viz data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short Nashle: ukončit spojení (jako QUIT)
+@syntax BYE
+@see QUIT
+Jako QUIT. Stačí B, na uzlu i ve schránce (jako u TNN, FBB, BPQ).

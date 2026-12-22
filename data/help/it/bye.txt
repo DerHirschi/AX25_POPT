@@ -1,0 +1,6 @@
+# Aiuto CLI PoPT (bye, it) - righe <= 79 caratteri, vedi data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short Ciao: chiudere il collegamento (come QUIT)
+@syntax BYE
+@see QUIT
+Come QUIT. Basta B, sul nodo e nella casella (come in TNN, FBB, BPQ).

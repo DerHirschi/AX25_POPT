@@ -2,4 +2,5 @@
 @short Bye: disconnect from this station (same as QUIT)
 @syntax BYE
 @see QUIT
-Same as QUIT.
+Same as QUIT. B is enough, at the node and in the mail box (as in TNN,
+FBB, BPQ).

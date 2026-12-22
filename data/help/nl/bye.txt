@@ -1,0 +1,7 @@
+# PoPT CLI-hulp (bye, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short Doei: verbinding verbreken (zoals QUIT)
+@syntax BYE
+@see QUIT
+Zoals QUIT. B is genoeg, op de node en in de mailbox (zoals bij TNN,
+FBB, BPQ).

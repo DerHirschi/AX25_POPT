@@ -1,6 +1,6 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """
-TNN B points decided by the coordination: CON = CONNECT (C7), BYE from 3 letters (C12),
+TNN B points decided by the coordination: CON = CONNECT (C7), 'B' = BYE (C12 revised: TNN capture 22.12.),
 'Invalid command. Try HELP.' for an unknown command in the node CLI (C10).
 """
 import unittest
@@ -16,22 +16,21 @@ class TestTnnB(unittest.TestCase):
         self.assertEqual(resolve(c, 'CONV'), 'CONV')
         self.assertEqual(resolve(c, 'CONVE'), 'CONVERS')
 
-    def test_bye_from_three_letters(self):
+    def test_b_is_bye_in_the_node(self):
+        """ TNN logs out on 'B' (TEST03 capture 22.12.); BWSTAT and BELL keep their longer forms """
         c, _ = make_cli('NODE')
-        self.assertNotEqual(resolve(c, 'B'), 'BYE')          # a lone B: the list, no disconnect
-        self.assertIn('BYE', resolve(c, 'B'))
+        self.assertEqual(resolve(c, 'B'), 'BYE')
         self.assertEqual(resolve(c, 'BY'), 'BYE')
+        self.assertEqual(resolve(c, 'BW'), 'BWSTAT')
+        self.assertEqual(resolve(c, 'BE'), 'BEACON')
         self.assertEqual(resolve(c, 'BYE'), 'BYE')
         self.assertEqual(resolve(c, 'Q'), 'QUIT')
 
     def test_b_is_bye_in_the_box(self):
-        """ BBS>CLI-24: FBB/BCM habit 'B' = BYE in the BOX (and MCAST); the node keeps BY (C12) """
+        """ BBS>CLI-24: FBB/BCM habit 'B' = BYE in the BOX (and MCAST) """
         for typ in ('BOX', 'MCAST'):
             c, _ = make_cli(typ)
             self.assertEqual(resolve(c, 'B'), 'BYE', typ)
-        c, _ = make_cli('NODE')
-        self.assertNotEqual(resolve(c, 'B'), 'BYE')                # counter-check
-        self.assertEqual(resolve(c, 'BY'), 'BYE')
 
     def test_parameter_is_parms(self):
         """ H2: PARA/PARAMETER like TNN reach PARMS; PA and PAR stay PARMS, P stays PORT """

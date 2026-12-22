@@ -1,0 +1,6 @@
+# Ayuda CLI PoPT (bye, esp) - líneas <= 79, ver data/help/README.txt
+# AI-generated translation of en/bye.txt (README.md, Supported languages)
+@short Adiós: cortar la conexión (como QUIT)
+@syntax BYE
+@see QUIT
+Como QUIT. Basta B, en el nodo y en el buzón (como en TNN, FBB, BPQ).
