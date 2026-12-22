@@ -1207,14 +1207,13 @@ BODY of OPT 42 `OCTL` (after unescaping):
      receivers that do not hear each other; a receiver whose gaps were covered by another `GAPS` stays silent on
      purpose, C.7.5). When gaps were left out for that reason and nothing else is wanted: one more `QRY` as the
      next round without pieces before `DONE ok`; a receiver still missing pieces answers it (nothing covers its
-     gaps). That `QRY` does not count against `rounds_max` (PRP-C4, measured in the radio model 2026-12-22);
+     gaps). That `QRY` does not count against `rounds_max` (PRP-C4, measured in the radio model 2026-12-22).
      A `GAPS` with ROUND 0 of a receiver not known yet, heard in a later round (it answers a repeated `ANN`, step 7),
      is not dropped: the sender notes it as "heard only in round 0" (like after the first `ANN`, at most the 64
      remembered receivers) and its gaps go into the wanted set of the next round; the rule below then holds (no
      `DONE ok` while such a receiver is open). Known limit: a forged `GAPS` ROUND 0 under an unknown call can make a
-     broadcast end with `DONE given up` (as in round 0 before; broadcast is unsigned, C.9);
-     cut to the resend budget
-     `bc_resend_max`. The sender remembers the last `GAPS` of at most 64 receivers (by source call). Nothing wanted
+     broadcast end with `DONE given up` (as in round 0 before; broadcast is unsigned, C.9).
+     The wanted set is cut to the resend budget `bc_resend_max`. The sender remembers the last `GAPS` of at most 64 receivers (by source call). Nothing wanted
      and every receiver known complete or with an answer to a `QRY` → end (`DONE ok` to `PRPDAT`); a receiver heard
      only in round 0 and not since → `QRY` again as the next round without pieces (at most 3 times, then `DONE given
      up`; rounds without pieces do not count against `rounds_max`);
