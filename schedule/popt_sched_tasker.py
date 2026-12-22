@@ -9,6 +9,7 @@ from cfg.popt_config import POPT_CFG
 from schedule.tasks.APRSbeaconTask import APRSbeaconTask
 from schedule.tasks.AutoConnTask import AutoConnTask
 from schedule import plan_ids
+from schedule.plan_history_file import HistoryFile
 from schedule.plan_observe import ObserveProvider, nightjob_status, source_status
 from schedule.plan_rules import CalendarRule
 from schedule.planner import (Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED, ERROR,
@@ -76,6 +77,9 @@ class PoPTSchedule_Tasker:
         self._eids              = {}      # id(queue task) -> eid, from the last sync
         self._synced            = None
         self.planner            = Planner(clock=lambda: time.time())
+        self._history_file      = HistoryFile()                 # S1b, off by default
+        self._history_loaded    = False
+        self.planner.add_listener(self._history_record)
         self.apply_planner_cfg()
         self.planner.register(_QueueProvider(self))
         self._observe = [ObserveProvider(src, fnc) for src, fnc in self._observe_sources()]   # S3
@@ -104,6 +108,28 @@ class PoPTSchedule_Tasker:
     def get_planner(self):
         return self.planner
 
+    # S1b: history over a restart (planner_cfg history_file, local only)
+    def _apply_history_file(self):
+        cfg = self.planner.cfg()
+        self._history_file.configure(cfg['history_file'], cfg['history_file_max_kb'])
+        if cfg['history_file'] and not self._history_loaded:
+            self._history_loaded = True             # once per start, the file is older than this run
+            self.planner.load_history(self._history_file.load(cfg['history_max']))
+
+    def _history_record(self, rec):
+        if rec.get('result') == SKIPPED and not self.planner.cfg()['log_skips']:
+            return                                  # the file holds what the history holds
+        self._history_file.add(rec)
+
+    def save_history(self) -> int:
+        """ with the autosave and at exit (popt_core.save_popt_data): writes the buffered records; never in
+        the scheduler round """
+        try:
+            return self._history_file.flush()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'sched_history_save', f"Sched-Tasker: history file: {ex!r}")
+            return 0
+
     def apply_planner_cfg(self):
         """ planner_cfg from POPT_CFG (DEV-Config fa31658e: get_planner_cfg); a config without it: the
         planner's own defaults. Called at start and with the beacon reinit (settings saved). """
@@ -112,6 +138,7 @@ class PoPTSchedule_Tasker:
             cfg = getter() if callable(getter) else None
             if isinstance(cfg, dict):
                 self.planner.set_cfg(cfg)
+            self._apply_history_file()
         except Exception as ex:             # the scheduler must run with defaults
             log_throttled(logger, logging.ERROR, 'sched_planner_cfg', f"Sched-Tasker: planner_cfg: {ex!r}")
 
