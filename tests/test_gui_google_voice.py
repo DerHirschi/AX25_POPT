@@ -66,8 +66,11 @@ class TestGoogleVoice(unittest.TestCase):
         self.assertEqual(sound.engine, ENGINE_LOCAL)
 
     def test_without_gtts_the_box_falls_back(self):
-        g, _ask = self.run_switch(True, True, _Sound(available=False))
+        with mock.patch.object(gm.messagebox, 'showinfo') as info:
+            g, ask = self.run_switch(True, True, _Sound(available=False))
         self.assertFalse(g.setting_sprech_gtts.get())
+        ask.assert_not_called()                                     # no privacy question for nothing
+        self.assertEqual(info.call_args.args[1], 'sprech_gtts_missing')     # gap audit R42 K: says why
 
     def test_saved_only_with_gtts(self):
         from tests.test_gui_mon_filter_gui import _GuiStub

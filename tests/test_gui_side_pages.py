@@ -5,6 +5,7 @@ sound and display). Tk part: xvfb-run -a. """
 import os
 import inspect
 import tkinter as tk
+from tkinter import ttk
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -155,6 +156,18 @@ class TestShowHide(unittest.TestCase):
         self.side.show_page('mh', True)
         self.assertEqual(self.shown(), [sp.GROUP_SHORT.get(i) or sp.SHORT[i] for i in sp.main_row(sp.PAGES[:-1])])
 
+    def test_status_bars_in_the_tab_menu(self):
+        """ the bars moved from the Global tab to the right-click menu of the tab row (GUI-103) """
+        bv = lambda: tk.BooleanVar(self.root)       # noqa: E731
+        self.side._root_class = SimpleNamespace(setting_stat_bar_top=bv(), setting_stat_bar_bottom=bv(),
+                                                setting_ax25_details=bv(), apply_status_bars=lambda: None,
+                                                apply_ax25_details=lambda: None)
+        menu = tk.Menu(self.root, tearoff=False)
+        bars = self.side._add_bars_menu(menu)
+        self.assertEqual([bars.entrycget(i, 'label') for i in range(bars.index('end') + 1)],
+                         ['sbar_top', 'sbar_bottom', 'gtab_ax25d_switch'])
+        self.assertEqual(menu.entrycget('end', 'label'), 'gtab_glb_bars')
+
     def test_aprs_alarm_off_while_shown(self):
         calls = []
         self.side._aprs_msgs = SimpleNamespace(tasker=lambda: False)
@@ -246,6 +259,7 @@ class TestGlobalTab(unittest.TestCase):
         r = self.root
         self.blocked = []
         self.bbs = _Bbs(True)
+        self.frozen = []
         bv = lambda v=False: tk.BooleanVar(r, value=v)      # noqa: E731
         self.main = SimpleNamespace(
             setting_bake=bv(), setting_tracer=bv(), setting_auto_tracer=bv(), setting_dx_alarm=bv(True),
@@ -255,6 +269,7 @@ class TestGlobalTab(unittest.TestCase):
             get_tracer=lambda: False, set_dx_alarm=lambda: None, set_noty_bell_active=lambda: None,
             set_google_voice=lambda: None, apply_status_bars=lambda: None, apply_ax25_details=lambda: None,
             set_port_blocking=self.blocked.append,
+            setting_mon_freeze=bv(), mon_freeze=None, set_mon_frozen=self.frozen.append,
             get_PH_mainGUI=lambda: SimpleNamespace(
                 port_manager=SimpleNamespace(get_glb_port_blocking=lambda: self.blocked[-1] if self.blocked else 0)),
         )
@@ -271,10 +286,94 @@ class TestGlobalTab(unittest.TestCase):
         self.root.destroy()
 
     def test_three_groups_side_by_side_four_rows_at_most(self):
+        """ user 22.12. (GUI-103): the four service switches share the three groups (a fourth group did not fit);
+            RX echo and the bars left the tab """
         groups = self.tab.frame.grid_slaves(row=0)
         self.assertEqual(len(groups), 3)
         for group in groups:
             self.assertLessEqual(len(group.pack_slaves()), 4)
+        texts = [w.cget('text') for g in groups for row in g.pack_slaves() for w in row.winfo_children()
+                 if isinstance(w, ttk.Checkbutton)]
+        self.assertNotIn('RX-Echo', texts)
+        for key in ('gtab_glb_monp', 'gtab_glb_sched', 'gtab_glb_route', 'gtab_glb_rlock', 'Auto', 'Bell'):
+            self.assertIn(key, texts)
+        self.assertFalse(hasattr(self.tab, 'bars_menu'))
+
+    def test_planner_pause_uses_the_planner_api(self):
+        """ DEV-Scheduler S4d: get_scheduled_tasker().get_planner().pause_all/resume_all -> (ok, reason) """
+        calls = []
+        pl = SimpleNamespace(paused=False, is_paused_all=lambda: pl.paused)
+
+        def switch(on):
+            def fnc(by):
+                calls.append((on, by))
+                pl.paused = on
+                return True, ''
+            return fnc
+        pl.pause_all, pl.resume_all = switch(True), switch(False)
+        ph = self.main.get_PH_mainGUI()
+        ph.get_scheduled_tasker = lambda: SimpleNamespace(get_planner=lambda: pl)
+        self.main.get_PH_mainGUI = lambda: ph
+        with mock.patch.object(sg, 'dx_of', return_value=None):
+            self.tab.sync()
+            self.assertNotIn('disabled', self.tab.svc_boxes['sched'].state())
+            self.tab.svc_vars['sched'].set(True)
+            self.tab._on_service('sched')
+        self.assertEqual(calls, [(True, 'gui')])
+        self.assertEqual(self.tab.svc_boxes['sched'].cget('style'), sg.ALERT_STYLE)        # brake on: red
+        pl.pause_all = lambda by: (False, 'remote_forbidden')
+        self.assertEqual(sg.set_service(self.main, 'sched', True), 'remote_forbidden')
+
+    def test_planner_missing_disables_the_switch(self):
+        self.assertIsNone(sg.service_state(self.main, 'sched'))     # the fake core has no scheduled tasker
+        self.assertIn('disabled', self.tab.svc_boxes['sched'].state())
+        self.assertEqual(sg.set_service(self.main, 'sched', True), 'n/a')
+
+    def test_autoroute_waits_for_the_netrom_api(self):
+        engine = SimpleNamespace()
+        ph = self.main.get_PH_mainGUI()
+        ph.get_routing_engine = lambda: engine
+        self.main.get_PH_mainGUI = lambda: ph
+        self.assertIsNone(sg.service_state(self.main, 'route'))     # DEV-NetRom 289d8b36 not merged
+        engine.on = True
+        engine.autoroute_on = lambda: engine.on
+        engine.set_autoroute = lambda on, by: setattr(engine, 'on', on)
+        self.assertTrue(sg.service_state(self.main, 'route'))
+        self.assertEqual(sg.set_service(self.main, 'route', False), '')
+        self.assertFalse(engine.on)
+
+    def test_autoroute_api_is_in_the_engine(self):
+        """ gap audit R42 U1: 289d8b36 is in r42 - the switch must find the real engine API (else it stays grey) """
+        import inspect
+        from core.routing import engine as eng_mod
+        cls = [c for _n, c in inspect.getmembers(eng_mod, inspect.isclass) if hasattr(c, 'set_autoroute')]
+        self.assertTrue(cls)
+        self.assertTrue(callable(getattr(cls[0], 'autoroute_on', None)))
+        self.assertIn('by', inspect.signature(cls[0].set_autoroute).parameters)
+
+    def test_remote_lock_uses_the_security_api(self):
+        rl = mock.Mock(is_remote_locked=mock.Mock(return_value=False), set_remote_locked=mock.Mock(return_value=True),
+                       lock_state=mock.Mock(return_value={'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': ''}))
+        with mock.patch.object(sg, 'remote_lock', rl):
+            self.assertFalse(sg.service_state(self.main, 'rlock'))
+            self.assertEqual(sg.set_service(self.main, 'rlock', True), '')
+            rl.set_remote_locked.assert_called_once_with(True, by='gui')
+            self.assertIn('gtab_glb_rlock_since', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
+            rl.set_remote_locked.return_value = False           # applies, but not stored: shown as an error
+            rl.lock_state.return_value = {'locked': True, 'by': 'gui', 'since': 1.0e9, 'error': 'not saved (OSError)'}
+            self.assertEqual(sg.set_service(self.main, 'rlock', True), 'not saved (OSError)')
+            reported = []
+            self.main.sysMsg_to_monitor = reported.append
+            self.tab.svc_vars['rlock'].set(True)
+            with mock.patch.object(sg, 'dx_of', return_value=None):
+                self.tab._on_service('rlock')
+            self.assertEqual(reported, ['gtab_glb_svc_failed'])
+            self.assertIn('gtab_glb_rlock_err', self.tab._svc_tip('rlock', 'gtab_glb_rlock_tip'))
+
+    def test_monitor_pause_switch(self):
+        self.main.setting_mon_freeze.set(True)
+        self.tab._on_mon_pause()
+        self.assertEqual(self.frozen, [True])
 
     def test_fwd_switch(self):
         self.assertTrue(self.tab.fwd_var.get())
@@ -317,23 +416,33 @@ class TestGlobalTab(unittest.TestCase):
         self.assertEqual(opened, ['dx_mode'])
         self.assertFalse(self.tab.dx_var.get())
 
-    def test_bars_menu_has_the_three_bars(self):
-        labels = [self.tab.bars_menu.entrycget(i, 'label') for i in range(self.tab.bars_menu.index('end') + 1)]
-        self.assertEqual(labels, ['sbar_top', 'sbar_bottom', 'gtab_ax25d_switch'])
-
     def test_fits_in_every_language(self):
-        """ ~150 px high, ~425 px wide at 1280x720: no group may be cut, in no language """
+        """ ~130 px high, ~425 px wide at 1280x720: no group may be cut, in no language, no theme, +10 % fonts """
+        from tkinter import font
         from fnc.str_fnc import get_strTab
         self.root.deiconify()
-        for lang in range(11):
-            self.side._getTabStr = lambda k, lang=lang: get_strTab(k, lang)
-            frame = tk.Frame(self.root)
-            with mock.patch.object(sg, 'dx_of', return_value=None):
-                tab = sg.GlobalTab(frame, self.side, self.main)
-            self.root.update()
-            self.assertLessEqual(tab.frame.winfo_reqheight(), 130, f'language {lang}')
-            self.assertLessEqual(tab.frame.winfo_reqwidth(), 425, f'language {lang}')
-            frame.destroy()
+        bad = {}
+        fonts = [font.nametofont(n) for n in ('TkDefaultFont', 'TkTextFont', 'TkHeadingFont')]
+        sizes = [f.cget('size') for f in fonts]
+        for theme in _themes(self.root):
+            ttk.Style(self.root).theme_use(theme)
+            for scale in (1.0, 1.1):
+                for f, size in zip(fonts, sizes):
+                    f.configure(size=int(round(size * scale)))
+                for lang in range(11):
+                    self.side._getTabStr = lambda k, lang=lang: get_strTab(k, lang)
+                    frame = tk.Frame(self.root)
+                    with mock.patch.object(sg, 'dx_of', return_value=None):
+                        tab = sg.GlobalTab(frame, self.side, self.main)
+                    self.root.update()
+                    w, h = tab.frame.winfo_reqwidth(), tab.frame.winfo_reqheight()
+                    if w > 425 or h > 130:
+                        bad[f'{theme} x{scale} lang {lang}'] = (w, h)
+                    frame.destroy()
+            for f, size in zip(fonts, sizes):
+                f.configure(size=size)
+        if bad:
+            self.fail(repr(bad))
 
 
 class TestSideFrameUsesIt(unittest.TestCase):

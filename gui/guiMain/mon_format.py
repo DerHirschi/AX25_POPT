@@ -12,6 +12,8 @@
     Port colours per port: port_tag_options(port_cfg) -> (tx options, rx options) for Text.tag_config().
 """
 from ax25.ax25_util.ax25monitor import monitor_frame_inp
+from ax25aprs.aprs_dec import parse_aprs_fm_ax25frame
+from ax25aprs.aprs_symbol import symbol_of
 from cfg.constant import DEF_PORT_MON_TX_COL, DEF_PORT_MON_BG_COL, DEF_PORT_MON_RX_COL
 from fnc.str_fnc import tk_filter_bad_chars
 from gui.guiMain.mon_color_model import tag_name
@@ -36,9 +38,20 @@ def frame_tag(frame: dict) -> str:
     return f"tx{port_id}" if frame.get('tx', False) else f"rx{port_id}"
 
 
-def format_batch(frames, mon_conf: dict, colors=None) -> tuple:
+def aprs_symbol_key(frame: dict):
+    """ APRS symbol (table, code) of a UI frame, or None (DEV-APRS: symbol_of on the decoded packet) """
+    if frame.get('ctl_flag') != 'UI':
+        return None
+    try:
+        return symbol_of(parse_aprs_fm_ax25frame(frame))
+    except Exception:       # noqa: BLE001 - a broken packet only means no symbol
+        return None
+
+
+def format_batch(frames, mon_conf: dict, colors=None, starts=None) -> tuple:
     """ (text, [(tag, start, end)]): the monitor lines of frames (already cleaned for Tk) and their tags as
-    character offsets into the text. colors: active MonitorColors or None (G6b category colours) """
+    character offsets into the text. colors: active MonitorColors or None (G6b category colours).
+    starts: a list that gets the start offset of every frame (APRS symbols in the text monitor) """
     parts = []
     spans = []
     pos = 0
@@ -49,6 +62,8 @@ def format_batch(frames, mon_conf: dict, colors=None) -> tuple:
         var = tk_filter_bad_chars(monitor_frame_inp(frame, conf))
         end = pos + len(var)
         spans.append((frame_tag(frame), pos, end))
+        if starts is not None:
+            starts.append(pos)
         if colors is not None:
             cat = colors.category(frame)
             if cat:
