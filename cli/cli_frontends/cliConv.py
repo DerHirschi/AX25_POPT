@@ -91,8 +91,12 @@ class ConverseCLI(DefaultCLI):
 
     def _call_proven(self) -> bool:
         """ May the converse admin list apply to this call (SECURITY>CONVERSE-12 MUSS 1)? Not for a telnet
-        guest (call only claimed) nor a call taken from an alias or a reconnect line. Fail closed. """
+        guest (call only claimed) nor a call taken from an alias, a reconnect or a 'connected to' line
+        (call_by_line; SECURITY>CONVERSE-13 NIT: also checked here, should such a way ever lead into the
+        converse). Fail closed. """
         try:
+            if getattr(self._connection, 'call_by_line', False) is True:
+                return False
             return self.is_unproven_guest() is False and self.conn_call_unproven() is False
         except Exception:
             return False        # fail closed: a check that breaks gives no admin rights

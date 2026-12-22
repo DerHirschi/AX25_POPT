@@ -269,6 +269,12 @@ class TestFrontend(_Base):
         self.assertFalse(a._call_proven())
         with patch.object(DefaultCLI, 'is_unproven_guest', side_effect=RuntimeError('x')):
             self.assertFalse(a._call_proven())                 # fail closed
+        alias.call_unproven = False
+        alias.call_by_line = True                              # call from a 'connected to' line
+        self.assertFalse(a._call_proven())
+        alias.call_by_line = False
+        self.assertTrue(a._call_proven())
+        alias.call_unproven = True
         with patch.object(type(self.lc), '_on_air', return_value=False):   # Telnet user with account, no SYS
             make_conv_cli(self.lc, 10, 'MD8HHH')
         self.assertTrue(self.lc.bridge_login('w1', 'MD6FFF', lambda _d: None, bridge='web'))
