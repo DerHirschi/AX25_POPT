@@ -147,6 +147,12 @@ class VirtualStation:
         self._pump()
         return True
 
+    def input_room(self) -> int:
+        """ Bytes send_data takes now; -1 when the link takes no input any more (ending or closed). """
+        if self.state in (DISCONNECTING, CLOSED):
+            return -1
+        return max(0, MAX_PENDING - len(self._pending))
+
     def send_line(self, line: bytes) -> bool:
         return self.send_data(bytes(line) + b'\r')
 
