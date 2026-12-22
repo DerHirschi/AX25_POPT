@@ -1390,7 +1390,9 @@ class AX25Conn:
             pac.ctl_byte.IcByte()               # monitor text without P
             if not any(frame is pac for frame in self.tx_buf_2send):
                 pac._never_sent = False         # it went out before (_acks_unsent)
-            self.tx_buf_2send.append(pac)
+                # AX-D4 (Testwache, R42): a second REJ (or a copy of the first) before we sent: the frames already
+                # wait for the repeat - once is enough, not twice in the same burst
+                self.tx_buf_2send.append(pac)
             self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
         if self.diag is not None:
             count = min(max_pac, len(index_list))
