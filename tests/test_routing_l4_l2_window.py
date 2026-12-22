@@ -156,6 +156,24 @@ class TestL4InTheL2Window(RoutingSimBase):
         self.assertEqual(L4_L2_PROGRESS, 120)
 
 
+class TestL2SeqMarkIdentity(unittest.TestCase):
+    """Review DEV-Plan-Protokoll: the link is the connection object itself, not its id()."""
+
+    def test_mark_holds_the_link(self):
+        conn = SimpleNamespace(vs=3, vr=2, l3_state_id=5, tx_buf_unACK={1: b'x'})
+        mark = l2_seq_mark(SimpleNamespace(conn=conn))
+        self.assertIs(mark[0], conn)
+        self.assertEqual(mark[1:], (2, 1))
+
+    def test_other_link_with_same_numbers_is_no_progress(self):
+        peer = SimpleNamespace(conn=SimpleNamespace(vs=3, vr=2, l3_state_id=5, tx_buf_unACK={}))
+        self.assertEqual(l2_progress(peer, 100), 0)
+        peer.conn = SimpleNamespace(vs=4, vr=2, l3_state_id=5, tx_buf_unACK={})
+        self.assertEqual(l2_progress(peer, 200), 0)         # new link: new base
+        peer.conn.vr = 3
+        self.assertEqual(l2_progress(peer, 300), 300)
+
+
 class TestL2Progress(unittest.TestCase):
     def _peer(self, **conn):
         base = dict(vs=0, vr=0, tx_buf_unACK={}, l3_state_id=5)

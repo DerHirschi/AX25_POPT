@@ -185,7 +185,8 @@ class NetRomL3:
         if best is not None:
             return True
         self.e.stat('l3_unreachable_source')
-        log_throttled(logger, logging.DEBUG, ('netrom_unreachable_source', origin),
+        # one fixed key: forged origins must not fill the shared throttle table (review DEV-Cleanup)
+        log_throttled(logger, logging.DEBUG, ('netrom_unreachable_source',),
                       f'NetRom L3: frame from {origin} to our L4 dropped: unreachable source node (no route back)')
         return False
 
@@ -228,7 +229,7 @@ class NetRomL3:
 
     @staticmethod
     def _l2_mark(peer):
-        """(link id, V(R), V(A)) of the link in the data state, None if not readable (l2_queue.l2_seq_mark)."""
+        """(link, V(R), V(A)) of the link in the data state, None if not readable (l2_queue.l2_seq_mark)."""
         return l2_seq_mark(peer)
 
     def _watch_l2(self, peer, tic: int):
@@ -238,10 +239,12 @@ class NetRomL3:
         mark = self._l2_mark(peer)
         old = getattr(peer, 'rtt_l2_mark', None)
         peer.rtt_l2_mark = mark
-        if mark is None or old is None or mark == old:
+        if mark is None or old is None:
             return
-        if mark[0] != old[0]:
+        if mark[0] is not old[0]:
             return      # another L2 connection: new base, no progress
+        if mark[1:] == old[1:]:
+            return
         # an L2 reset of the running link (SABM/UA, both back to 0) ends the measurement through the engine's
         # link reset (rttstart 0, new base); (0, 0) itself is no sign of it: V(A) wraps to 0 every 8 frames
         peer.rtt_l2_progress = tic

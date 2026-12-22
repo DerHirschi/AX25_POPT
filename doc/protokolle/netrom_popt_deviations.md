@@ -231,8 +231,9 @@ out while the frames still waited in the L2 queue; the repeats queued up behind 
   the frame the mark is gone: the end-to-end part (the far L4's acknowledgement) runs on T1 as in TNN.
 - (e) NR-F6 (R42), no second equal INFOACK while the last one waits: a circuit remembers its last INFOACK (the
   neighbour, the count after it as in (b), N(R), choke flag; `Circuit.ack_mark`). It queues no further INFOACK
-  with the same N(R) and choke flag while that one still waits unnumbered in the L2 queue: it would say the same
-  and only lengthen the queue (`l4.py` `_sndack`, `_ack_queued`, counter `l4_ack_held`). A new N(R), another
+  with the same N(R) and choke flag while that one still waits unnumbered in the L2 queue of the neighbour the
+  new one would take (after a route change it goes out on the new way): it would say the same and only lengthen
+  the queue (`l4.py` `_sndack`, `_ack_queued`, counter `l4_ack_held`). A new N(R), another
   choke flag or a NAK always goes out; INFO frames (with their piggybacked N(R)) are not touched. TNN sends an
   INFOACK for every repeat of the partner: on a slow link with REJ they piled up for minutes in front of the
   newer ones and the partner's T1 ran out for frames that had long arrived (DEV-Testwache long run R42, after

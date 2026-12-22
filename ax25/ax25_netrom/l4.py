@@ -281,11 +281,15 @@ class NetRomL4:
         into the queue after it than it holds now). A second one would say the same and only lengthen the queue:
         on a slow link every repeat of the partner caused one more INFOACK, they piled up for minutes in front of
         the newer ones and the partner's T1 ran out for frames that had long arrived. A new N(R), another choke
-        flag or a NAK always goes out."""
+        flag or a NAK always goes out. Only over the same neighbour (review DEV-Plan-Protokoll): after a change of
+        the route the new ack goes out on the new way."""
         mark = cir.ack_mark
         if mark is None or mark[2] != nr or mark[3] != choke:
             return False
-        return getattr(mark[0], 'l3_enq', 0) - mark[1] < self.l2_queue(mark[0])
+        _node, peer, _q = self.e.db.iscall(cir.l3node, DG, cir.port_ok)
+        if peer is not mark[0]:
+            return False
+        return getattr(peer, 'l3_enq', 0) - mark[1] < self.l2_queue(peer)
 
     def _sndfrm(self, cir: Circuit, item: list):
         """sndfrm(): item = [data, more, seq, time_left, tries]"""
