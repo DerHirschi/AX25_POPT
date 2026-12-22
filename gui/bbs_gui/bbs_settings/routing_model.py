@@ -22,9 +22,9 @@ PN_LISTS = ('pn_fwd_bbs_out', 'pn_fwd_not_bbs_out', 'pn_fwd_h_out', 'pn_fwd_not_
             'pn_fwd_call_out', 'pn_fwd_not_call_out')
 BL_LISTS = ('bl_dist_out', 'bl_dist_not_out', 'bl_top_out', 'bl_top_not_out')
 LIST_FIELDS = PN_LISTS + BL_LISTS
-BOOL_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path')
+BOOL_FIELDS = ('pn_fwd', 'bl_fwd', 'pn_prio', 'pn_fwd_auto_path', 'fwd_balance_pn')
 FIELDS = LIST_FIELDS + BOOL_FIELDS
-_BOOL_DEFAULT = {'pn_fwd': True, 'bl_fwd': True, 'pn_prio': True, 'pn_fwd_auto_path': False}
+_BOOL_DEFAULT = {'pn_fwd': True, 'bl_fwd': True, 'pn_prio': True, 'pn_fwd_auto_path': False, 'fwd_balance_pn': False}
 LIST_HINT = {f: ('bbs_hint_route_block' if '_not_' in f else 'bbs_hint_route_all') for f in LIST_FIELDS}
 
 
@@ -87,4 +87,5 @@ def field_states(form: dict) -> dict:
     states.update({f: bl for f in BL_LISTS})
     states['pn_prio'] = pn
     states['pn_fwd_auto_path'] = pn
+    states['fwd_balance_pn'] = pn
     return states

@@ -263,6 +263,11 @@ Neu:
   Port nicht an.
 - BBS: Fehler behoben: Gab die BID-Tabelle keine BID her, entstand ab Nachricht 1 000 000 eine 13-stellige BID
   (FBB und MySQL erlauben 12). Jetzt bleibt sie bei höchstens 12 Zeichen.
+- BBS: PN-Verteilung (ab Werk aus). Je Forward-Partner gibt es den Schalter „An der PN-Verteilung teilnehmen“.
+  Passen mehrere teilnehmende Partner für eine persönliche Nachricht, geht sie an den schnellsten, der nicht
+  ausgefallen ist. Ausgefallen heißt: so viele Stunden ohne erfolgreiche Sitzung, wie unter „Partner gilt als
+  ausgefallen nach (h)“ steht (1–168, ab Werk 6). Ein direkter Partner (die Ziel-BBS selbst) hat immer Vorrang.
+  Ein Import schaltet den Schalter nie ein.
 - BBS: Geschwindigkeit je Forward-Partner. Aus den letzten 20 Forward-Sitzungen errechnet PoPT den Median in
   Byte/s (nur sauber beendete Sitzungen ab 2 KB und 1 s) und zählt die Abbrüche. FWDINFO STATUS <Rufzeichen>
   zeigt beides in einer eigenen Zeile. Die Werte stehen nur im Speicher und beginnen nach einem Neustart neu.
