@@ -11,11 +11,38 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import get_strTab
 from gui.guiMsgBoxes import AskMsg
+from gui.gui_classes.guiCL_tooltip import TabTip
 from cfg.cfg_fnc import del_port_data
 from gui.settings.port_settings.tab import PortSetTab
 from core.ext_process.direwolf_setup import release_port_instance
 
 __all__ = ['PortSetTab', 'PortSettingsWin']
+
+
+
+TAB_NAME_MAX = 8                     # characters of the port name on its tab (A2: 7-8 ports in one row)
+NO_TABS_STYLE = 'PortNoTabs.TNotebook'      # notebook without its tab row (the port choice is shown instead)
+
+
+def _name_type(cfg):
+    cfg = cfg or {}
+    return str(cfg.get('parm_PortName') or '').strip(), str(cfg.get('parm_PortTyp') or '').strip()
+
+
+def port_tab_text(port_id, cfg: dict, down: bool = False) -> str:
+    """ KOORDINATION>GUI-121 A2 (user 22.12.): 'number · name' instead of 'Port n'; the name at most TAB_NAME_MAX
+    characters (…). ' (!)': the port is not there or its device does not run. Full text: port_full_text. """
+    name, _typ = _name_type(cfg)
+    if len(name) > TAB_NAME_MAX:
+        name = name[:TAB_NAME_MAX - 1] + '…'
+    text = ' · '.join(part for part in (str(port_id), name) if part)
+    return text + ' (!)' if down else text
+
+
+def port_full_text(port_id, cfg: dict, down: bool = False) -> str:
+    """ 'number · name · type' - tooltip of the tab and line of the port choice """
+    text = ' · '.join(part for part in (str(port_id),) + _name_type(cfg) if part)
+    return text + ' (!)' if down else text
 
 
 class PortSettingsWin(ttk.Frame):
@@ -57,21 +84,99 @@ class PortSettingsWin(ttk.Frame):
         # Root Tab (height/width: requested size only)
         self._tabControl = ttk.Notebook(self, height=win_height - 140, width=win_width - 40)
         self._tabControl.grid(row=1, column=0, sticky='nsew', padx=20, pady=(0, 10))
+        # GUI-121 (KOORDINATION): a node can have 20 ports - no tab is ever cut off. When the tabs do not fit the
+        # row, the row goes and a port choice ('number · name · type') stands between New and Delete. A probe
+        # notebook (never shown) with the same texts measures the row in the current theme and fonts.
+        ttk.Style(self).layout(f'{NO_TABS_STYLE}.Tab', [])
+        self._full_text = {}                # tab path -> 'number · name · type (!)'
+        self._tabs_shown = True
+        self._row_job = None
+        self._probe = ttk.Notebook(self)
+        self._pick_var = tk.StringVar(self)
+        self._pick = ttk.Combobox(self, textvariable=self._pick_var, state='readonly', width=40)
+        self._pick.bind('<<ComboboxSelected>>', self._picked)
+        self._tabControl.bind('<<NotebookTabChanged>>', lambda _e: self._sync_pick(), add='+')
+        self.bind('<Configure>', lambda _e: self._schedule_row(), add='+')
+        TabTip(self._tabControl, lambda page: self._full_text.get(str(page), ''))
         # Tab Vars
         self._tab_list: {int: ttk.Frame} = {}
         # Tab Frames ( Port Settings )
-        all_ports = self._popt_handler.port_manager.get_all_ports_f_cfg()
         all_port_cfgs = POPT_CFG.get_port_CFGs()
         for port_id, port_cfg in all_port_cfgs.items():
             # new_settings = POPT_CFG.get_port_CFG_fm_id(port_id=port_id)
             tab = PortSetTab(self, port_cfg, self._tabControl, port_id)
             self._tab_list[port_id] = tab
-            port_lable_text = 'Port {}'.format(port_id)
-            if port_id not in all_ports:
-                port_lable_text += ' (!)'
-            elif not all_ports[port_id].device_is_running:
-                port_lable_text += ' (!)'
-            self._tabControl.add(tab.tab, text=port_lable_text)
+            down = self._port_down(port_id)
+            self._tabControl.add(tab.tab, text=port_tab_text(port_id, port_cfg, down))
+            self._full_text[str(tab.tab)] = port_full_text(port_id, port_cfg, down)
+        self._update_port_row()
+
+    def _port_down(self, port_id) -> bool:
+        """ '(!)' on the tab: the port is not there or its device does not run """
+        port = self._popt_handler.port_manager.get_all_ports_f_cfg().get(port_id)
+        return port is None or not port.device_is_running
+
+    def _retitle_tabs(self):
+        """ KOORDINATION>GUI-121: name or type changed on save - the tab says it at once """
+        for port_id, tab in self._tab_list.items():
+            down = self._port_down(port_id)
+            try:
+                self._tabControl.tab(tab.tab, text=port_tab_text(port_id, tab.port_setting, down))
+            except tk.TclError:
+                continue                # the tab went away meanwhile (window closing)
+            self._full_text[str(tab.tab)] = port_full_text(port_id, tab.port_setting, down)
+        self._update_port_row()
+
+    # ------------------------------------------------------------ tab row or port choice (GUI-121)
+    def _schedule_row(self):
+        if self._row_job is None:
+            self._row_job = self.after_idle(self._update_port_row)
+
+    def tabs_fit(self) -> bool:
+        """ the tab texts fit the row of the notebook as it is now (probe in the current theme and fonts) """
+        probe, nb = self._probe, self._tabControl
+        for old in probe.tabs():
+            probe.nametowidget(old).destroy()
+        for tab_id in nb.tabs():
+            probe.add(ttk.Frame(probe, width=1, height=1), text=nb.tab(tab_id, 'text'))
+        probe.update_idletasks()
+        room = nb.winfo_width()
+        if room <= 1:
+            room = int(nb.cget('width'))        # not laid out yet: the requested size
+        return probe.winfo_reqwidth() <= room
+
+    def _update_port_row(self):
+        self._row_job = None
+        try:
+            fit = self.tabs_fit()
+        except tk.TclError:
+            return                      # window closing
+        if fit != self._tabs_shown:
+            self._tabs_shown = fit
+            self._tabControl.configure(style='TNotebook' if fit else NO_TABS_STYLE)
+            if fit:
+                self._pick.grid_remove()
+            else:
+                self._pick.grid(row=0, column=0, pady=(10, 6))
+        self._pick.configure(values=[self._full_text.get(t, '') for t in self._tabControl.tabs()])
+        self._sync_pick()
+
+    def _sync_pick(self):
+        try:
+            current = self._tabControl.select()
+        except tk.TclError:
+            return
+        self._pick_var.set(self._full_text.get(str(current), ''))
+
+    def _picked(self, _event=None):
+        index = self._pick.current()
+        tabs = self._tabControl.tabs()
+        if 0 <= index < len(tabs):
+            self._tabControl.select(tabs[index])
+
+    def ports_shown_as(self) -> str:
+        """ 'tabs' or 'choice' (tests, smoke) """
+        return 'tabs' if self._tabs_shown else 'choice'
 
     def switch_mcast_chb(self, disable: bool, port_nr: int):
         for port_id, tab in self._tab_list.items():
@@ -86,9 +191,11 @@ class PortSettingsWin(ttk.Frame):
         new_prtcfg['parm_PortNr'] = int(prt_id)
         tab = PortSetTab(self, new_prtcfg , self._tabControl, -1)
         tab.set_need_reinit()
-        self._tabControl.add(tab.tab, text=f'Port {prt_id}')
+        self._tabControl.add(tab.tab, text=port_tab_text(prt_id, new_prtcfg, False))
+        self._full_text[str(tab.tab)] = port_full_text(prt_id, new_prtcfg, False)
         self._tabControl.select(tab.tab)        # the new tab (by index it was another one if ids have gaps)
         self._tab_list[prt_id] = tab
+        self._update_port_row()                 # GUI-121: in the row or the choice at once
 
     def _del_port_btn_cmd(self):
         msg = AskMsg(titel=get_strTab('losche_Port',self._lang), message=get_strTab('losche_Port_msg', self._lang), parent_win=self)
@@ -108,6 +215,7 @@ class PortSettingsWin(ttk.Frame):
                     # only its tab goes (this ended in "could not be deleted" and the tab stayed)
                     del self._tab_list[ind]
                     self._tabControl.forget(tab_ind)
+                    self._update_port_row()
                     return
                 dw_name = (POPT_CFG.get_port_CFG_fm_id(ind) or {}).get('parm_ext_instance') or ''
                 del_port_data(ind)
@@ -120,6 +228,7 @@ class PortSettingsWin(ttk.Frame):
                         release_port_instance(POPT_CFG, dw_name, get() if callable(get) else None, background=True)
                     del self._tab_list[ind]
                     self._tabControl.forget(tab_ind)
+                    self._update_port_row()
                     messagebox.showinfo(get_strTab('Port_gelöscht', self._lang), get_strTab('Port_gelöscht_msg', self._lang), parent=self)
                     #self._main_class.sysMsg_to_monitor('Info: Port erfolgreich gelöscht.')
                     self._need_GUI_reinit = True    # Reinit SettingsGUI Tabs
@@ -176,5 +285,6 @@ class PortSettingsWin(ttk.Frame):
             messagebox.showerror(get_strTab('pset_err_title', self._lang),
                                  '\n'.join(error_lines + ['', get_strTab('pset_err_hint', self._lang)]),
                                  parent=self)
+        self._retitle_tabs()
         # True: caller (_save_cfg) redraws text tags, port names and the settings tabs
         return bool(self._need_GUI_reinit or need_refresh)
