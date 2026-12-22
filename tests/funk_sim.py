@@ -616,4 +616,18 @@ class FunkSim:
                     sendezeit_je_nutzbyte_ms=round(air / payload_bytes * 1000, 2) if payload_bytes else 0.0,
                     i_rahmen=len(ia) + len(ib), wiederholungen=rep, winbox_rej=self.winbox_rejs,
                     vor_t1=sum('T1 lower bound' in e for e in early), ohne_poll=sum('without poll' in e for e in early),
-                    fremd=self.foreign.sent if self.foreign else 0, **self.medium.stats)
+                    fremd=self.foreign.sent if self.foreign else 0, link_reset_l2=self.link_resets(),
+                    **self.medium.stats)
+
+    def link_resets(self):
+        """ SABM sent by A or B after the link was up once (UA received): a reset of the running link (AX-D3) """
+        n = 0
+        for st in (self.a, self.b):
+            ev = sorted([(t, 0, c) for t, c in st.dlog] + [(t, 1, c) for t, c in st.slog], key=lambda x: (x[0], x[1]))
+            up = False
+            for _t, sent, c in ev:
+                if not sent and c['ctl_flag'] == 'UA':
+                    up = True
+                elif sent and up and c['ctl_flag'] == 'SABM':
+                    n += 1
+        return n

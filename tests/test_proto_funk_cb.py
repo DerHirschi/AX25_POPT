@@ -477,6 +477,24 @@ class TestCliSession(_Base):
                 self.assertRun(run_cli(*v))
 
 
+class TestLinkResetSlowPeer(unittest.TestCase):
+    """ The slow peer (answer delay of the WinBox in the recording, up to 32 s) gets A's SABM twice (A's T1 runs
+        out first) and answers both with UA. The second UA meets A connected: A resets the running link with a new
+        SABM, and the reset loses or doubles I frames (seed 6: 128 byte of the help text missing; seed 9: one frame
+        twice; FBB: the forward breaks off, nothing stored). Fixed seeds of the long run that show it. """
+
+    CASES = (('cli', 'alle', 'zeitplan', 6), ('cli', 'versteckt', 'zeitplan', 9), ('fwd', 'alle', 'zeitplan', 6))
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (AX-D3): unexpected UA -> SABM, the reset loses / doubles data
+    def test_double_sabm_to_a_slow_peer_loses_nothing(self):
+        for kind, hoeren, fremd, seed in self.CASES:
+            with self.subTest(f'{kind} {hoeren} {fremd} {seed}'):
+                res = run_cli(hoeren, fremd, seed) if kind == 'cli' else run_fwd(hoeren, fremd, seed)
+                bad = {k: v[1] for k, v in res.ok.items() if not v[0]}
+                self.assertEqual(bad, {}, res.figures)
+                self.assertEqual(res.figures.get('link_reset_l2'), 0, 'the running link was reset (SABM)')
+
+
 class TestRepeatRules(unittest.TestCase):
     """ over every run of this module (the runs are cached; alone this runs the text QSO) """
 
