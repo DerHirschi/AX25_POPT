@@ -189,6 +189,10 @@ class BBSRoutingSettings(SettingsTab):
         return cfg
 
     def _open_bl_groups(self):
+        old = getattr(self, '_bl_groups_win', None)
+        if old is not None and old.winfo_exists():      # one dialog only (DEV-BBS NIT)
+            old.lift()
+            return old
         groups = rm.bl_groups(self._preview_cfg())
         win = tk.Toplevel(self)
         win.title(self._get('bbs_bl_group_confirm_title'))
@@ -218,6 +222,10 @@ class BBSRoutingSettings(SettingsTab):
         ttk.Button(foot, text=self._get('cancel'), command=win.destroy).pack(side=tk.RIGHT)
         ttk.Button(foot, text='OK', command=ok).pack(side=tk.RIGHT, padx=(0, 6))
         self._bl_groups_win = win
+        try:
+            win.grab_set()              # modal to the settings window
+        except tk.TclError:
+            pass                        # not viewable yet (tests, slow window manager)
         return win
 
     def _confirm_bl_groups(self, names):

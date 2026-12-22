@@ -82,6 +82,15 @@ class TestBlGroup(unittest.TestCase):
         self.tab.saved()
         self.assertFalse(self.tab.has_changes())
 
+    def test_only_one_dialog(self):
+        win = self.tab._open_bl_groups()
+        self.addCleanup(lambda: win.winfo_exists() and win.destroy())
+        self.assertIs(self.tab._open_bl_groups(), win)
+        win.destroy()
+        again = self.tab._open_bl_groups()
+        self.addCleanup(lambda: again.winfo_exists() and again.destroy())
+        self.assertIsNot(again, win)
+
     def test_dialog_counts_unsaved_group(self):
         self.group_var().set('OST')
         self.tab._changed()
