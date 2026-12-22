@@ -25,6 +25,11 @@ Anmeldung; der passive BBS-Forward liest auf dem MCast-Port mit (sendet nie); ei
 unter der Zustandssperre des Servers; der AXIP-Port beobachtet tote Gegenstellen und öffnet bei ICMP-Fehlern nicht
 neu; der C-Text der MCast-Station folgt der Regel von NODE und BOX.
 
+Stand 22.12. abends (Entscheidung A der Koordination): Je Mitglied verteilt der Server höchstens
+`mcast_member_max_pps` Frames pro Sekunde (ab Werk 20, 0 = aus), der Rest wird verworfen und gemeldet. Das ist die
+einzige Änderung der Weiterleitung. Alle Grenzwerte haben jetzt ein Feld in den MCast-Einstellungen. Abschnitt 5.2
+beschreibt die Grenzen des Duplikatfilters und von AX.25 Modulo 8 bei verspäteten Duplikaten.
+
 ## 1. Purpose
 
 The server gives AXIP stations a shared "frequency" on the internet: every AX.25 frame a member sends is copied to
@@ -217,6 +222,7 @@ For every frame received over AXIP (`ax25Port._process_rx_buf`):
      covers for example the connect to the server.
    - Duplicate within the window (section 5): dropped.
    - A member with a fixed address sent from another IP: dropped (section 6).
+   - A member over its rate limit (`mcast_member_max_pps`, section 5): dropped.
    - Source is a member: one copy goes to each **distinct** address of the members of its channel. Skipped are
      members without a valid address (time limit) and the source address itself; a host name is resolved for this.
    - Source is not a member but a candidate: it gets the registration notice (UI, section 2.2), within the limits of
@@ -306,9 +312,10 @@ Config `POPT_CFG['mcast_cfg']` unless a port parameter is named.
 |---|---|---|---|
 | member no longer sends | "last heard" older than limit | gets no copies and no UI, stays member | 60 min, 1–10080, `mcast_member_timeout` |
 | grace period after start | – | all members count as heard for this time | 5 min, 0–1440, `mcast_member_init_timeout` |
-| duplicate / loop (two servers know the same member) | same frame bytes (BLAKE2b hash, 16 bytes) within the window | not forwarded, address not moved; DEBUG log throttled | 2 s, 0 = off, port parameter `parm_Multicast_anti_spam` (no GUI field yet); at most 4096 entries (`DUP_MAX`) |
+| duplicate / loop (two servers know the same member) | same frame bytes (BLAKE2b hash, 16 bytes) within the window | not forwarded, address not moved; DEBUG log throttled | 2 s, 0–60, 0 = off, port parameter `parm_Multicast_anti_spam` of the MCast port (field on the MCast tab); at most 4096 entries (`DUP_MAX`) |
 | registration notice to non-members | `WelcomeLimiter` per (call, IP) | at most 1 notice per cooldown | 10 min, 0–1440 (0 = on every frame), `mcast_welcome_cooldown` |
 | flood of non-members / forged sources | global limit per minute | further notices suppressed; security event `mcast_notice_limit` at most 1 per minute, WARNING | 20/min, 0–1000 (0 = off), `mcast_welcome_max_per_min` |
+| one member sends too fast (flood) | token bucket per base call (all SSIDs share it), burst one second | frames above the limit are dropped, not forwarded; security event `mcast_member_rate` (call, dropped, limit, no rule) and a WARNING without IP, plus a monitor line: at most once per call in 10 min. Duplicates are filtered before and do not count | 20/s, 0–1000 (0 = off), `mcast_member_max_pps` |
 | many learned non-members | count / age | oldest forgotten | 256 entries, 24 h (`LEARNED_MAX`, `LEARNED_MAX_AGE`, fixed) |
 | cooldown memory | count | trimmed | 1024 (call, IP) (fixed) |
 | host name of a member | resolved through a cache, never under the server lock | hit kept 300 s, failure 60 s; at most 512 names | fixed (`mcast/hosts.py`) |
@@ -347,6 +354,21 @@ AXIP port).
 **Bind check:** the periodic check that the bound address still belongs to this host (every 30 s) checks only a
 literal IP address.
 
+### 5.2 Limits of the duplicate filter and of AX.25 modulo 8
+
+The duplicate filter compares the frame bytes within the window (default 2 s). Two cases it cannot solve:
+
+- **Legitimate identical repeats (C, kept by decision of the coordination 22.12.):** a station that repeats an I
+  frame within the window with the same bytes (REJ, go-back-N) loses this repeat at the server. The connection
+  recovers with the next T1. The window is a trade-off: shorter lets more network duplicates through, longer loses
+  more repeats.
+- **Late duplicates and AX.25 modulo 8 (B):** the network (not the server) may deliver a copy of an I frame 1–3 s
+  late. If the sequence numbers 0–7 have wrapped meanwhile, the receiver takes the late copy for a new frame and the
+  data gets wrong (seen in the soak test: 6272 instead of 6000 bytes). This is a limit of AX.25 modulo 8 and applies
+  to AXIP in general; the server catches only duplicates on the way to it within the window. Copies that are late by
+  up to about 0.5 s are harmless. Remedy for long connections over MCast: modulo 128 (extended AX.25, SABME/EAX) if
+  both sides support it. The user help says so (`HELP MCAST`). DEV-AX25 is informed.
+
 ## 6. Security
 
 - **No authentication.** A member is whoever is in the channel, recognised by the call in the source field. Whoever
@@ -359,9 +381,11 @@ literal IP address.
 - **Registration only over AXIP and the MCast port.** The remote access right of the rights management applies;
   without it the station is disconnected. With `mcast_new_user_reg=False` only the sysop registers members.
 - **Blocked IPs** (security) are neither received nor served (`allow`, `allow_tx`).
-- **Flood protection:** cooldown and upper limit for notices (section 5). Learned addresses of non-members are kept in
+- **Flood protection:** cooldown and upper limit for notices, and a rate limit per member against a member that
+  floods its channel (section 5). Learned addresses of non-members are kept in
   memory only and are limited.
-- **Security events** (service `mcast`): `mcast_new_member`, `ip_change`, `mcast_notice_limit`. The rule for new
+- **Security events** (service `mcast`): `mcast_new_member`, `ip_change`, `mcast_notice_limit`, `mcast_member_rate`
+  (the last two never feed a rule: with forged senders a ban would hit others). The rule for new
   members is off by default. In the system schema the service `mcast` shows the port as -1.
 - **Clear text:** everything is unencrypted (AXIP). When forwarded to radio, the amateur radio rules apply.
 - **Remote admin (PRP):** a remote SET of `mcast_cfg` is allowed except for the local fields `mcast_axip_list`
@@ -386,6 +410,7 @@ literal IP address.
 | 1 | up to 2.110 | MCast server: channels, registration by connect, `CH`/`CHLIST`/`CHINFO`/`SETAXIP`, time limit | AXIP in general |
 | 1 (behaviour) | 2.127.26 (M1–M3) | duplicate/loop filter, fixed addresses against redirection, notice only to candidates with cooldown and upper limit, learned addresses in memory only, host name cache, channel option `ch_rx_feed`, server call from the station of CLI type MCAST, registration only over the MCast port | wire format unchanged |
 | 1 (behaviour) | 2.127.3x (M4) | state for system schema / statistics (`mcast_snapshot`) | no wire change |
+| 1 (behaviour) | R42 (22.12.) | rate limit per member (`mcast_member_max_pps`, default 20/s): frames above it are dropped; CH/CHINFO/SETAXIP only over the MCast port from the own address; every limit has a field in the MCast settings | wire format unchanged |
 | 1 (behaviour) | 2.127.4x–5x | allowlist per port also for registration (R39); passive BBS forward listens on the server's AXIP port (R37); remote SET of `mcast_cfg` under the server state lock; AXIP transport: peer watch, ICMP never reopens, cached host names, device restart after socket error, bind check by IP only; MCast C text rule like NODE/BOX (U2); stale mark in the system schema | wire format unchanged |
 
 The wire format is plain AXIP; there is no version negotiation. Older PoPT participants and foreign AXIP software
@@ -478,16 +503,17 @@ Defaults: `cfg/default_config.py` (`getNew_mcast_cfg`, `getNew_mcast_channel_cfg
 | `mcast_server_call` | '' | derived | set at start from the station of CLI type MCAST, not configurable | – |
 | `mcast_ch_conf` | {0: Lobby} | – | channels | MCast tab, one sub-tab per channel |
 | `mcast_axip_list` | {} | – | call → (host/IP, port) | MCast tab |
-| `mcast_default_ch` | 0 | channel ID | channel for new members | MCast tab |
+| `mcast_default_ch` | 0 | channel ID | channel for new members | shown, not settable locally (import/PRP; open gap 22.12.) |
 | `mcast_new_user_reg` | True | bool | registration by connect allowed | MCast tab |
 | `mcast_member_timeout` | 60 | 1–10080 min | see section 5 | MCast tab |
 | `mcast_member_init_timeout` | 5 | 0–1440 min | see section 5 | MCast tab |
 | `mcast_fixed_add` | [] | – | calls with fixed address | indirect (set address) |
 | `mcast_welcome_cooldown` | 10 | 0–1440 min | see section 5 | MCast tab "Notice Cooldown" |
-| `mcast_welcome_max_per_min` | 20 | 0–1000 | see section 5 | – |
-| `mcast_welcome_text` | '' | max. 256 characters | notice text, '' = default DE/EN | – |
+| `mcast_welcome_max_per_min` | 20 | 0–1000 | see section 5 | MCast tab "Notices max/min" |
+| `mcast_member_max_pps` | 20 | 0–1000 /s | rate limit per member, see section 5 | MCast tab "Member max frames/s" |
+| `mcast_welcome_text` | '' | max. 256 bytes | notice text, '' = default DE/EN | MCast tab "Notice text" |
 | port: `parm_axip_Multicast` | False | bool | this AXIP port serves the server (exactly one) | port settings |
-| port: `parm_Multicast_anti_spam` | 2 | s, 0 = off | duplicate window | – |
+| port: `parm_Multicast_anti_spam` | 2 | 0–60 s, 0 = off | duplicate window (section 5.2) | MCast tab "Duplicate window s" (port page keeps the live value) |
 | port: `parm_axip_watch` | True | bool | watch for unreachable peers (section 5.1) | port settings |
 | `security.port_allow["<port_id>"]` | `on` False | `action` reject/ignore, `calls`, `stations` | allowlist per port; also for registration (section 3.1); local only | security settings |
 
