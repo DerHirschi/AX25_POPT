@@ -78,6 +78,12 @@ def comp_text(snap, tr) -> str:
     if state == 'on':
         pct = snap.get('saved_pct')
         return tr('gtab_ax25d_on') + (f' {pct} %' if pct not in (None, '') else '')
+    if state in ('tx', 'rx'):
+        return f"{tr('gtab_ax25d_on')} {state.upper()}"       # one direction only
+    if state == 'ask':
+        return tr('gtab_ax25d_comp_wait')       # TOP request: may wait minutes since feature/comp-ask-wait
+    if state == 'err':
+        return tr('gtab_ax25d_comp_err')
     return str(state)
 
 
