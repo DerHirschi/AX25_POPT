@@ -17,6 +17,7 @@ from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr
+from ax25.ax25_ports.port_limits import KISS_DEFAULTS
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
                                      xid_answer_due)
@@ -115,7 +116,6 @@ class AX25Conn:
         #self._parm_Kiss_TXD     = 0
         #self._parm_Kiss_Tail    = 0
         #if self.own_port.tnc_protocol.is_enabled:
-        from ax25.ax25_ports.port_limits import KISS_DEFAULTS
         self._parm_Kiss_TXD     = self._port_cfg.get('parm_kiss_TXD', KISS_DEFAULTS['parm_kiss_TXD'])
         self._parm_Kiss_Tail    = self._port_cfg.get('parm_kiss_Tail', KISS_DEFAULTS['parm_kiss_Tail'])
         self._parm_T2           = int(self._port_cfg.get('parm_T2', 2888))  # T2 (Response Delay Timer) Default: 2888 / (parm_baud / 100)
