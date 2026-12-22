@@ -205,7 +205,9 @@ class RuleApi:
             return False
 
     @staticmethod
-    def _summary(rule, builtin=False, active=False) -> dict:
+    def _summary(rule, builtin=False, active=False, rejected='') -> dict:
+        """ rejected: why the rule core does not run this stored rule ('' = it is loaded). 'enabled' is what is
+        stored; a rejected rule never runs, whatever 'enabled' says, until it is fixed or deleted """
         return {
             'id': str(rule.get('id', '')),
             'name': str(rule.get('name', '') or ''),
@@ -217,11 +219,24 @@ class RuleApi:
             'radio': is_radio_rule(rule),
             'active': bool(active),
             'fp': fingerprint(rule),
+            'rejected': str(rejected or ''),
         }
 
     def list_rules(self) -> list:
-        """ own rules (stored, in order), then the builtin GPIO rules (view only) """
-        out = [self._summary(r, active=self._active(r.get('id'))) for r in self._stored()]
+        """ own rules (stored, in order), then the builtin GPIO rules (view only). A stored rule the rule core
+        refused (a port that is gone, ...) carries the reason in 'rejected' and is listed once (review of the
+        rule editor R42: it showed as 'on' and a second time as rejected) """
+        refused = {}
+        for item in self.rejected():
+            refused.setdefault(item['id'], item['reason'])
+        port_ok = self._port_ok()
+        out = []
+        for rule in self._stored():
+            rid = rule.get('id')
+            why = refused.get(rid)
+            if why is None:                     # not (yet) loaded by the core: the same checks as the core
+                why = '; '.join(rs.check_rule(rule, port_ok=port_ok))
+            out.append(self._summary(rule, active=self._active(rid), rejected=why))
         out += [self._summary(r, builtin=True, active=self._active(r.get('id'))) for r in self._builtin()]
         return out
 

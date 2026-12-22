@@ -364,5 +364,31 @@ class WebW2Test(Base):
         self.assertEqual(errors, [])
 
 
+class RejectedInListTest(Base):
+    """ review of the rule editor (R42): a stored rule the core refused is listed once, with the reason """
+
+    def test_port_gone(self):
+        api = self.make([rule('a'), beacon_rule('p', port=7)])
+        self.man.rejected_rules = [('p', 'action 1: port 7 does not exist here')]
+        rows = {r['id']: r for r in api.list_rules()}
+        self.assertEqual(len(api.list_rules()), 2)
+        self.assertEqual(rows['p']['rejected'], 'action 1: port 7 does not exist here')
+        self.assertEqual(rows['a']['rejected'], '')                     # counter check
+
+    def test_without_core_the_same_checks(self):
+        cfg = FakeCfg([beacon_rule('p', port=7)])
+        api = RuleApi(get_manager=lambda: None, cfg=cfg, security=FakeSecurity())
+        self.assertIn('port 7 does not exist here', api.list_rules()[0]['rejected'])
+        cfg.ports[7] = {}
+        self.assertEqual(api.list_rules()[0]['rejected'], '')
+
+    def test_a_fixed_rule_is_listed_fine(self):
+        api = self.make([beacon_rule('p', port=7)])
+        self.man.rejected_rules = []
+        self.assertIn('port 7', api.list_rules()[0]['rejected'])        # core not reloaded yet: own check
+        self.assertTrue(api.update('p', beacon_rule('p', port=0), 'GUI')['ok'])
+        self.assertEqual(api.list_rules()[0]['rejected'], '')
+
+
 if __name__ == '__main__':
     unittest.main()
