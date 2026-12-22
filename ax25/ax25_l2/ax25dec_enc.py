@@ -4,9 +4,11 @@
     TODO: Cleanup/optimising
 """
 import copy
+import logging
 import datetime
 
 from ax25.ax25Error import AX25EncodingERROR, AX25DecodingERROR, logger
+from cfg.log_helpers import log_throttled
 from ax25.ax25_netrom.ax25NetRom import NetRom_decode_UI, NetRomDecodingERROR, NetRom_decode_I
 from fnc.ax25_fnc import get_call_str, call_tuple_fm_call_str, reverse_uid
 
@@ -946,8 +948,10 @@ class AX25Frame:
         if self.ctl_byte.flag == 'I':
             try:
                 self._netrom_cfg = NetRom_decode_I(ax25_payload=self.payload)
+            except NetRomDecodingERROR as e:
+                e.log()
             except Exception as e:
-                NetRomDecodingERROR(ax25_frame_conf=self.get_frame_conf(), e_text=f"{e}")
+                self._netrom_decode_failed('I', e)
             return
         if self.ctl_byte.flag == 'UI':
             try:
@@ -960,8 +964,19 @@ class AX25Frame:
             except NetRomDecodingERROR:
                 return
             except Exception as e:
-                NetRomDecodingERROR(ax25_frame_conf=self.get_frame_conf(), e_text=f"{e}")
+                self._netrom_decode_failed('UI', e)
             return
+
+    def _netrom_decode_failed(self, kind: str, ex: Exception):
+        """ An unexpected error in the NET/ROM decoder (not a NetRomDecodingERROR): the frame is still shown
+            as binary, but the error must be visible (it was built and dropped before, i.e. silently lost). """
+        try:
+            call = self.from_call.call_str
+        except AttributeError:
+            call = '?'
+        log_throttled(logger, logging.WARNING, ('netrom_decode', kind, type(ex).__name__),
+                      f'NET/ROM decode ({kind}) failed fm={call} len={len(self.payload or b"")}: {ex!r}',
+                      exc_info=True)
 
     def encode_ax25frame(self, digi=False):
         # print(f'encode >>>>>> {self.digi_call}')
