@@ -60,6 +60,21 @@ class MainWindowKeysTest(unittest.TestCase):
         self.assertIn('gui_parm_ax25_details_open', RUNTIME_SUBKEYS['gui_main_parm'])
         self.assertTrue(S.is_runtime_path('gui_main_parm.gui_parm_ax25_details_open'))
 
+    def test_settings_page(self):
+        # DEV-Koordination for DEV-GUI-2 (R41): last shown settings page, window state over a restart
+        from cfg.schema import RUNTIME_SUBKEYS
+        from cfg.settings_page import page_to_store, settings_page
+        self.assertEqual(getNew_maniGUI_parm()['gui_parm_settings_page'], '')
+        self.assertIn('gui_parm_settings_page', RUNTIME_SUBKEYS['gui_main_parm'])
+        self.assertIsNone(S.find('gui_main_parm.gui_parm_settings_page'))
+        self.assertFalse(S.remote_writable('gui_main_parm.gui_parm_settings_page'))
+        pages = ['general', 'ports', 'transfer']
+        self.assertEqual(settings_page('ports', pages), 'ports')
+        for stored in ('', 'gone', None, 7, ['ports']):              # factory value or unknown: the first page
+            self.assertEqual(settings_page(stored, pages), 'general', stored)
+        self.assertEqual(settings_page('ports', []), '')
+        self.assertEqual((page_to_store('ports'), page_to_store(None), page_to_store('x' * 65)), ('ports', '', ''))
+
 
 class BoxmailNotExportedTest(TmpDataDirMixin, unittest.TestCase):
     def test_export_leaves_boxmail_out(self):
