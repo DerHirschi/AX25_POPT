@@ -84,9 +84,42 @@ class TestHelpers(unittest.TestCase):
         self.assertEqual(parse_path('WIDE1-1 qAR MD7IG,TCPIP*'), ['WIDE1-1'])
         self.assertEqual(len(parse_path(','.join(['WIDE1-1'] * 20))), 8)
 
+    def test_bulletin_parts_and_groups(self):
+        from ax25aprs.aprs_msg_store import bln_groups, bulletin_parts, bulletin_wanted
+        self.assertEqual(bulletin_parts('BLN3WX'), ('3', 'WX'))
+        self.assertEqual(bulletin_parts('BLNA'), ('A', ''))
+        self.assertEqual(bulletin_parts('3WX'), ('3', 'WX'))
+        self.assertEqual(bulletin_parts(None), ('', ''))
+        self.assertEqual(bln_groups({'aprs_bln_groups': ['wx', ' club ', 'TOOLONG', 'a/b', 7]}), {'WX', 'CLUB', '7'})
+        self.assertEqual(bln_groups({'aprs_bln_groups': 'wx, club'}), {'WX', 'CLUB'})
+        self.assertEqual(bln_groups({'aprs_bln_groups': None}), frozenset())
+        self.assertEqual(bln_groups(['no dict']), frozenset())
+        self.assertTrue(bulletin_wanted({'bln_id': 'BLN3WX'}, frozenset()))
+        self.assertTrue(bulletin_wanted({'bln_id': 'BLN1'}, {'WX'}))
+        self.assertFalse(bulletin_wanted({'bln_id': 'BLN4CLUB'}, {'WX'}))
+
+    def test_schema_entries(self):
+        """ CONFIG>APRS-11: the four bulletin keys are in the settings schema, not remote """
+        from cfg import cfg_schema
+        from cfg.default_config import getNew_APRS_ais_cfg
+        keys = ('aprs_bln_alarm', 'aprs_bln_realarm_min', 'aprs_bln_alarm_is', 'aprs_bln_groups')
+        cfg = getNew_APRS_ais_cfg()
+        for key in keys:
+            entry = cfg_schema.find(f'aprs_ais.{key}')
+            self.assertIsNotNone(entry, key)
+            self.assertFalse(entry['remote'])
+            self.assertTrue(cfg_schema.validate(f'aprs_ais.{key}', cfg[key])[0], key)
+        self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_realarm_min', -1)[0])
+        self.assertTrue(cfg_schema.validate('aprs_ais.aprs_bln_groups', ['WX', 'CLUB'])[0])
+        self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_groups', [f'G{n}' for n in range(21)])[0])
+
     def test_defaults_in_config(self):
+        from ax25aprs.aprs_msg_store import bln_alarm_params, bln_groups
         from cfg.default_config import getNew_APRS_ais_cfg
         cfg = getNew_APRS_ais_cfg()
+        self.assertEqual(bln_alarm_params(cfg), (True, 300, False))
+        self.assertEqual(bln_groups(cfg), frozenset())
+        self.assertEqual(bln_alarm_params({'aprs_bln_alarm': 'x', 'aprs_bln_realarm_min': -2}), (True, 0, False))
         self.assertEqual(store_limits(cfg), (90, 5000, 7))
         self.assertEqual(retry_params(cfg), (30, 480, 6))
         self.assertEqual(msg_default_path(0, cfg), ['WIDE1-1', 'WIDE2-1'])
@@ -95,6 +128,10 @@ class TestHelpers(unittest.TestCase):
 class _GUI:
     def __init__(self):
         self.packs = []
+        self.resounds = 0
+
+    def set_aprsMail_alarm(self):
+        self.resounds += 1
 
     def update_aprs_msg_win(self, pack):
         self.packs.append(pack)
@@ -142,6 +179,101 @@ class TestReceive(unittest.TestCase):
         self.assertEqual([(b['from'], b['message_text']) for b in self.pool('bulletin')],
                          [('MD1AAA', 'neu'), ('MD2BBB', 'anders')])
         self.assertEqual(len(self.gui.packs), 3)                        # the repeat is not shown again
+
+    # R42 §5.1 E6/E7: bulletin alarm, re-sound until read, groups
+    def mail_alarms(self):
+        return [a for a in self.handler.api.alarms if a == ('mail', True)]
+
+    def test_new_and_replaced_line_alarm_repeat_does_not(self):
+        self.rx(':BLN1     :Netz heute 20 Uhr')
+        self.rx(':BLN1     :Netz heute 20 Uhr')            # the redundant repeat of the spec
+        self.assertEqual(len(self.mail_alarms()), 1)
+        self.rx(':BLN1     :Netz heute 21 Uhr')            # replacement line
+        self.assertEqual(len(self.mail_alarms()), 2)
+        self.assertEqual(self.sms.bulletin_unread_count(), 1)
+
+    def test_resound_until_read(self):
+        import time as _time
+        self.rx(':BLNA     :Treffen Samstag')
+        t = _time.time()
+        self.sms._bulletin_realarm(t + 60)                  # not yet due (5 min)
+        self.assertEqual(self.gui.resounds, 0)
+        self.sms._bulletin_realarm(t + 301)
+        self.assertEqual(self.gui.resounds, 1)
+        self.sms._bulletin_realarm(t + 302)                 # next one 5 min later
+        self.assertEqual(self.gui.resounds, 1)
+        self.assertEqual(self.main.bulletins_mark_read(), 1)
+        self.sms._bulletin_realarm(t + 10 ** 6)
+        self.assertEqual(self.gui.resounds, 1)
+        self.assertEqual(self.main.bulletin_unread_count(), 0)
+        self.assertEqual(len(self.mail_alarms()), 1)        # the re-sound is no new notification
+
+    def test_alarm_switch_and_once(self):
+        import time as _time
+        self.store.ais['aprs_bln_alarm'] = False
+        self.rx(':BLN1     :aus')
+        self.assertEqual(self.mail_alarms(), [])
+        self.assertEqual(self.sms.bulletin_unread_count(), 1)          # still shown as unread
+        self.store.ais.update(aprs_bln_alarm=True, aprs_bln_realarm_min=0)
+        self.rx(':BLN2     :einmal')
+        self.assertEqual(len(self.mail_alarms()), 1)
+        self.sms._bulletin_realarm(_time.time() + 10 ** 6)
+        self.assertEqual(self.gui.resounds, 0)
+
+    def test_own_line_never_alarms(self):
+        own = self.store.stations[0]
+        self.rx(':BLN1     :eigenes Bulletin', from_call=own)
+        self.assertEqual(self.mail_alarms(), [])
+        self.assertEqual(self.sms.bulletin_unread_count(), 0)
+
+    def test_groups_filter_alarm_but_store_all(self):
+        self.store.ais['aprs_bln_groups'] = ['wx', 'TOOLONGX', 'a-b']
+        self.rx(':BLN3WX   :Sturm')
+        self.rx(':BLN4CLUB :Grillen')
+        self.rx(':BLNB     :Ankuendigung')                  # announcements always
+        self.assertEqual([b['bln_id'] for b in self.pool('bulletin')], ['BLN3WX', 'BLN4CLUB', 'BLNB'])
+        self.assertEqual([b['bln_id'] for b in self.pool('bulletin') if b['unread']], ['BLN3WX', 'BLNB'])
+        self.assertEqual(len(self.mail_alarms()), 2)
+
+    def test_is_line_no_alarm_unless_switched_on(self):
+        from ax25aprs.aprs_constant import APRS_INET_PORT_ID
+        def is_rx(text, call):
+            pack = aprslib.parse(f'{call}>APRS,TCPIP*,qAC,MD9SRV:{text}')
+            pack['port_id'], pack['rx_time'] = APRS_INET_PORT_ID, datetime.now()
+            self.main._aprs_process_rx(pack)
+        is_rx(':BLN1     :ueber IS', 'MD5AAA')
+        self.assertEqual(self.mail_alarms(), [])
+        self.assertEqual(self.sms.bulletin_unread_count(), 1)
+        self.store.ais['aprs_bln_alarm_is'] = True
+        is_rx(':BLN2     :ueber IS', 'MD5AAA')
+        self.assertEqual(len(self.mail_alarms()), 1)
+
+    # E9: replaced and expired lines go to the bulletin log
+    def test_replaced_and_expired_lines_logged(self):
+        with self.assertLogs('APRSBulletins', 'INFO') as logs:
+            self.rx(':BLN1     :alt')
+            self.rx(':BLN1     :alt')                       # same line: nothing logged
+            self.rx(':BLN1     :neu')
+            self.rx(':BLN3WX   :Sturm')
+            for b in self.pool('bulletin'):
+                if b['bln_id'] == 'BLN3WX':
+                    b['rx_time'] = datetime.now() - timedelta(days=30)
+            self.sms._prune_pool()
+        lines = [r.getMessage() for r in logs.records]
+        self.assertEqual(len(lines), 2)
+        self.assertTrue(lines[0].startswith('replaced · MD1AAA · BLN1 · port 0 · last '), lines[0])
+        self.assertTrue(lines[0].endswith(' · alt'))
+        self.assertTrue(lines[1].startswith('expired · MD1AAA · BLN3WX · '), lines[1])
+        self.assertEqual([b['message_text'] for b in self.pool('bulletin')], ['neu'])
+
+    def test_bulletin_log_line_is_clean(self):
+        from ax25aprs.aprs_msg_store import bulletin_log_line
+        line = bulletin_log_line('replaced', {'from': 'MD1AAA\r\n', 'bln_id': 'BLN1', 'port_id': 0,
+                                              'message_text': 'x\r\n2026-12-22 14:00:00.000 ERROR    fake' + 'y' * 99})
+        self.assertNotIn('\n', line)
+        self.assertNotIn('\r', line)
+        self.assertLessEqual(len(line.split(' · ')[-1]), 67)
+        self.assertIn('MD1AAA??', line)
 
     # E2
     def test_rej_is_not_ack(self):

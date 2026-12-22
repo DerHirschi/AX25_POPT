@@ -186,6 +186,11 @@ class ToplevelManager:
             task = self.aprs_mon_win.tasker()
             tasker_ret = task or tasker_ret
 
+        # APRS message window: MapView tiles (GUI>APRS-22)
+        if hasattr(self.aprs_pn_msg_win, 'tasker'):
+            task = self.aprs_pn_msg_win.tasker()
+            tasker_ret = task or tasker_ret
+
         if hasattr(self.mh_window, 'tasker'):
             task = self.mh_window.tasker()
             tasker_ret = task or tasker_ret

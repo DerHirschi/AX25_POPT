@@ -8,6 +8,7 @@ from datetime import datetime
 from ax25aprs.aprs_dec import parse_aprs_fm_aprsframe, is_cq_call
 from ax25aprs.aprs_constant import APRS_SW_ID
 from ax25aprs.aprs_msg_store import BULLETIN_FORMATS, MSG_FINAL_STATES, bulletin_id, can_resend, clean_tx_path, \
+    INET_PORT_IDS, bln_alarm_params, bln_groups, bulletin_wanted, log_bulletin, \
     msg_default_path, prune, reply_ack_field, reply_ack_on, retry_interval, retry_params, split_msg_no, store_limits, upsert_bulletin
 from ax25aprs.aprs_runtime import get_runtime, put_if_changed
 from cfg.logger_config import logger
@@ -29,6 +30,7 @@ class APRSsms:
         self._pool_lock         = threading.RLock()
         self._rx_lock           = threading.Lock()
         self._prune_time        = 0.0
+        self._bln_realarm_at    = 0.0     # E6: next re-sound of an unread bulletin line, 0 = none
         self._spooler_buffer    = {}
         # Q4: (own call, station) -> newest message number received from a station that uses reply-acks
         self._reply_ack_peers   = {}
@@ -108,14 +110,24 @@ class APRSsms:
         msg_days, msg_max, bln_days = store_limits()
         with self._pool_lock:
             self.aprs_msg_pool['message'] = prune(self.aprs_msg_pool['message'], msg_days, msg_max)
-            self.aprs_msg_pool['bulletin'] = prune(self.aprs_msg_pool['bulletin'], bln_days)
+            old = self.aprs_msg_pool['bulletin']
+            self.aprs_msg_pool['bulletin'] = prune(old, bln_days)
+            kept = {id(b) for b in self.aprs_msg_pool['bulletin']}
+            gone = [b for b in old if id(b) not in kept]
+        for line in gone:
+            log_bulletin('expired', line)
 
     def _bulletin_rx(self, pack: dict) -> str:
         """ E5: one line per sender + bulletin id; -> 'new' | 'changed' | 'same' """
         with self._pool_lock:
-            new, status = upsert_bulletin(self.aprs_msg_pool['bulletin'], pack)
+            old = self.aprs_msg_pool['bulletin']
+            new, status = upsert_bulletin(old, pack)
             if status != 'same':
                 self.aprs_msg_pool['bulletin'] = new
+            kept = {id(b) for b in new}
+            replaced = [b for b in old if id(b) not in kept]
+        for line in replaced:
+            log_bulletin('replaced', line)         # E9: the old line goes to the bulletin log
         return status
 
     # ====================
@@ -216,6 +228,7 @@ class APRSsms:
             self._flush_spooler_buff()
             self._del_spooler_tr = False
         self._spooler_task()
+        self._bulletin_realarm(now)
 
     # ====================
     def aprs_sms_rx(self, aprs_pack: dict):
@@ -277,7 +290,10 @@ class APRSsms:
             else:
                 # E1: bulletin, announcement (BLNA-Z), group bulletin (BLNnGROUP)
                 aprs_pack['bln_id'] = bulletin_id(aprs_pack)
+                own = str(aprs_pack.get('from', '')).upper() in POPT_CFG.get_stat_CFG_keys()
+                aprs_pack['unread'] = not own and bulletin_wanted(aprs_pack, bln_groups())   # E6/E7
                 if self._bulletin_rx(aprs_pack) != 'same':
+                    self._bulletin_alarm(aprs_pack)
                     self._aprs_msg_sys_new_bn(aprs_pack)
         elif 'response' in aprs_pack:
             self._handle_response(pack=aprs_pack)
@@ -596,6 +612,52 @@ class APRSsms:
     def del_pn_msg_pool(self):
         with self._pool_lock:
             self.aprs_msg_pool['message'] = []
+
+    # ====================
+    # E6 (R42 §5.1, spec ch. 14 'Alerts'): a new or replaced line alarms and is re-sounded until it is read
+    def _bulletin_alarm(self, pack: dict, now: float = None):
+        if not pack.get('unread'):
+            return              # own line, same text or a group not wanted (E7)
+        on, interval, on_is = bln_alarm_params()
+        if not on or self._port_handler is None:
+            return
+        if str(pack.get('port_id', '')) in INET_PORT_IDS and not on_is:
+            return              # heard over APRS-IS: shown as unread, no alarm unless switched on
+        pack['bln_alarm'] = True
+        api = getattr(self._port_handler, 'api', None)
+        if hasattr(api, 'set_aprsMailAlarm_PH'):
+            api.set_aprsMailAlarm_PH(True)
+        self._bln_realarm_at = ((time.time() if now is None else now) + interval) if interval else 0.0
+
+    def _bulletin_realarm(self, now: float):
+        """ tasker: sound again (GUI only: no new notification, no automation event) while a line is unread """
+        if not self._bln_realarm_at or now < self._bln_realarm_at:
+            return
+        on, interval, _on_is = bln_alarm_params()
+        if not on or not interval or not self.bulletin_unread_count(alarmed=True):
+            self._bln_realarm_at = 0.0
+            return
+        self._bln_realarm_at = now + interval
+        gui = self._port_handler.get_gui() if self._port_handler is not None else None
+        if hasattr(gui, 'set_aprsMail_alarm'):
+            gui.set_aprsMail_alarm()
+
+    def bulletin_unread_count(self, alarmed: bool = False) -> int:
+        """ unread lines; alarmed: only those that raised the alarm """
+        with self._pool_lock:
+            return sum(1 for b in self.aprs_msg_pool['bulletin']
+                       if b.get('unread') and (not alarmed or b.get('bln_alarm')))
+
+    def bulletins_mark_read(self) -> int:
+        """ the user saw the board: no line is unread, the re-sound stops; -> lines marked """
+        n = 0
+        with self._pool_lock:
+            for b in self.aprs_msg_pool['bulletin']:
+                if b.get('unread'):
+                    b['unread'] = False
+                    n += 1
+        self._bln_realarm_at = 0.0
+        return n
 
     def del_bl_msg_pool(self):
         with self._pool_lock:
