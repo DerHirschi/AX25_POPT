@@ -130,6 +130,7 @@ OPTION_SWITCHES = ('status_next', 'log_skips', 'history_file', 'cmd_enabled')   
 OPTION_KB = (16, 4096)
 OPTION_CATCHUP_MIN = (1, 1440)
 OPTION_HISTORY_MAX = (50, 5000)
+OPTION_SPREAD_S = (0, 300)
 
 
 def options_from_cfg(cfg: dict) -> dict:
@@ -141,6 +142,7 @@ def options_from_cfg(cfg: dict) -> dict:
     out['catchup'] = cfg['catchup'] == 'once'                       # L5
     out['catchup_max_min'] = int(cfg['catchup_max_min'])
     out['history_max'] = int(cfg['history_max'])                   # R43 gap audit
+    out['burst_spread_s'] = int(cfg['burst_spread_s'])             # R43 F6
     return out
 
 
@@ -164,6 +166,10 @@ def cfg_with_options(cfg: dict, options: dict) -> dict:
         pass                                                        # a bad number keeps the old one
     try:
         out['history_max'] = max(OPTION_HISTORY_MAX[0], min(OPTION_HISTORY_MAX[1], int(options.get('history_max'))))
+    except (TypeError, ValueError):
+        pass                                                        # a bad number keeps the old one
+    try:
+        out['burst_spread_s'] = max(OPTION_SPREAD_S[0], min(OPTION_SPREAD_S[1], int(options.get('burst_spread_s'))))
     except (TypeError, ValueError):
         pass                                                        # a bad number keeps the old one
     return normalize_planner_cfg(out)

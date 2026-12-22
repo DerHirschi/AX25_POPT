@@ -15,6 +15,10 @@ Neu:
   Konfigurationsdatei einstellen. Die Änderung gilt sofort.
 - Planer: Die Einstellungen „Feste Intervall-Raster“ (interval_grid) und „Suchgrenze Kalender“ (max_search_years)
   sind entfernt. Sie hatten nie eine Wirkung. Gespeicherte Werte werden beim Laden still verworfen.
+- Planer, Optionen: Neu „Geplante Funk-Aussendungen je Port mindestens … s auseinander“ (0–300 s, ab Werk 0 = aus,
+  dann alles wie bisher). Sind Bake, APRS-Bake oder Forward auf demselben Port zur selben Zeit fällig, wartet die
+  zweite so lange und kollidiert nicht mit der ersten. Andere Ports warten nicht, ein Auslösen von Hand auch nicht.
+  Im Verlauf steht die Wartezeit als Verspätung.
 - Planer, Reiter „Regeln“: Eine Regel mit MQTT-Auslöser kann jetzt im Editor „MQTT darf funken“ bekommen. Das ging
   bisher nur per Import. Beim Einschalten warnt der Editor, dass dann jeder mit Schreibrecht auf den Broker senden
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.

@@ -217,6 +217,7 @@ class Planner:
         self._catchup_last = -CATCHUP_SPREAD_MIN_S * 1e6    # run time of the last catchup (spread)
         self.on_catchup = None                              # callable(title, missed_ts): the monitor line
         self._last_tick = None                              # (wall, monotonic) of the last tick: clock jumps
+        self._port_last = {}                                # F6: port id -> monotonic time of the last planned send
 
     # ------------------------------------------------------------------ config
     def set_cfg(self, cfg):
@@ -582,6 +583,8 @@ class Planner:
                     self._record(entry, now, REASON_SCHEDULE, SKIPPED, reason)
                 return
             entry.blocked_due = None
+            if self._spread_wait(entry):
+                return                                  # F6: stays due until the port's gap has passed
             res = rule.poll(now)
             if res is None:
                 return
@@ -694,6 +697,8 @@ class Planner:
             if due_at is not None and now >= due_at and entry.rule.poll(now) is not None:   # used up, skipped
                 self._record(entry, now, REASON_SCHEDULE, SKIPPED, held)
             return
+        if due_at is not None and now >= due_at and self._spread_wait(entry):
+            return                                      # F6: the port sent a planned run just now; stays due
         start = time.monotonic()
         try:
             res = entry.action(entry.spec, REASON_SCHEDULE)
@@ -708,6 +713,8 @@ class Planner:
         result, reason = (res[0], str(res[1] if len(res) > 1 else '')) if isinstance(res, tuple) else (OK, '')
         if result not in (OK, SKIPPED, ERROR):
             result = OK
+        if result == OK:
+            self._spread_note(entry)
         if result == SKIPPED and reason != REASON_WINDOW and entry.rule.next_due() == due_at:
             if entry.blocked_due == due_at:              # still gated, same due date: recorded already
                 return
@@ -716,6 +723,21 @@ class Planner:
             entry.blocked_due = None
         late = (now - due_at) if due_at is not None else 0.0
         self._record(entry, now, REASON_SCHEDULE, result, reason, (time.monotonic() - start) * 1000.0, late)
+
+    def _spread_wait(self, entry: _Entry) -> bool:
+        """ F6 (burst_spread_s, R43): radio entries due at the same time are spread per port; one that would
+        send on a port that sent a planned run less than burst_spread_s ago waits (stays due). 0 = off. """
+        gap = self._cfg['burst_spread_s']
+        if gap <= 0 or not entry.port_ids:
+            return False
+        mono = self._mono()
+        return any(mono - self._port_last[p] < gap for p in entry.port_ids if p in self._port_last)
+
+    def _spread_note(self, entry: _Entry):
+        if entry.port_ids:
+            mono = self._mono()
+            for p in entry.port_ids:
+                self._port_last[p] = mono
 
     def _gate(self, entry: _Entry):
         if not entry.enabled:
@@ -749,6 +771,8 @@ class Planner:
             result = res[0] if res[0] in (OK, SKIPPED, ERROR) else OK
             reason = str(res[1]) if len(res) > 1 else ''
         self._record(entry, now, trigger, result, reason, (time.monotonic() - start) * 1000.0, late)
+        if result == OK:
+            self._spread_note(entry)                    # F6: also a run by hand or a catchup used the port
         return result == OK, reason
 
     # ------------------------------------------------------------------ history

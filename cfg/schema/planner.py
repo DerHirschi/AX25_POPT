@@ -23,7 +23,7 @@ _K = 'planner_cfg.'
 # switches the planner does not use yet (SCHEDULER>CONFIG-2/-3): CMD (F9). Remove a key here when its stage is
 # merged. R43 gap audit: gate_advances acts only on planner-polled entries (all tasks today are polled by the
 # tasker); gui_refresh_s has no reader. interval_grid and max_search_years are gone (no reader, KOORDINATION).
-NOT_YET = frozenset(('gate_advances', 'burst_spread_s',      # catchup(_max_min): L5, R43
+NOT_YET = frozenset(('gate_advances',                        # catchup(_max_min): L5, R43; burst_spread_s: F6, R43
                      'cmd_enabled',                          # history_file(_max_kb): S1b in R39 (SCHEDULER>CONFIG-5)
                      'gui_refresh_s'))
 _NOT_YET_TEXT = (' Noch ohne Wirkung (kommt später).', ' No effect yet (comes later).')
@@ -67,9 +67,10 @@ ENTRIES = [
          ('So spät darf ein verpasster Lauf noch nachgeholt werden.', 'A missed run is caught up only this late.'),
          unit='min'),
     _num('burst_spread_s', 'planner', ('Funk-Einträge verteilen', 'Spread radio entries'),
-         ('Fallen mehrere Funk-Einträge auf denselben Zeitpunkt, werden sie über so viele Sekunden verteilt. '
-          '0 = aus.',
-          'Radio entries due at the same time are spread over this many seconds. 0 = off.'),
+         ('Geplante Funk-Aussendungen auf demselben Port kommen mindestens so viele Sekunden auseinander; '
+          'ein Eintrag wartet so lange. 0 = aus.',
+          'Planned radio sends on the same port come at least this many seconds apart; an entry waits that long. '
+          '0 = off.'),
          unit='s'),
     _num('gui_refresh_s', 'planner', ('Fenster auffrischen', 'Window refresh'),
          ('So oft frischt das Planer-Fenster seine Anzeige auf.', 'How often the planner window refreshes.'),

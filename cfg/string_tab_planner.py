@@ -522,6 +522,17 @@ _ROWS = (
      'Cronologia in memoria:', 'История в памяти:', 'Історія в пам’яті:', 'Historial en memoria:'),
     ('pl_opt_history_max_unit', 'Einträge', 'records', 'items', 'entrées', 'záznamů', 'wpisów', 'registos', 'voci',
      'записей', 'записів', 'entradas'),
+    # R43 F6: burst_spread_s
+    ('pl_opt_spread', 'Geplante Funk-Aussendungen je Port mindestens', 'Planned radio sends per port at least',
+     'Geplande radio-uitzendingen per poort minstens', 'Émissions radio planifiées par port au moins',
+     'Plánovaná vysílání na port nejméně', 'Planowane nadawania na port co najmniej',
+     'Emissões de rádio planeadas por porta pelo menos', 'Trasmissioni radio pianificate per porta almeno',
+     'Плановые передачи на порт с интервалом не менее', 'Планові передачі на порт з інтервалом не менше',
+     'Emisiones de radio planificadas por puerto al menos'),
+    ('pl_opt_spread_unit', 's auseinander (0 = aus)', 's apart (0 = off)', 's uit elkaar (0 = uit)',
+     's d’écart (0 = désactivé)', 's od sebe (0 = vyp.)', 's odstępu (0 = wył.)', 's de intervalo (0 = desligado)',
+     's di distanza (0 = spento)', 'с (0 = выкл.)', 'с (0 = вимк.)',
+     's de separación (0 = desactivado)'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

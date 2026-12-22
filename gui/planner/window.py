@@ -139,6 +139,15 @@ class _OptionsDialog(tk.Toplevel):
         ttk.Label(crow, text=tr('pl_opt_catchup_min')).pack(side=tk.LEFT)
         self._vars['history_file'].trace_add('write', lambda *_a: self._update_catchup())
         self._update_catchup()
+        # R43 F6: planned radio sends per port at least burst_spread_s apart
+        self._spread = tk.StringVar(self, value=str(options.get('burst_spread_s', 0)))
+        srow = ttk.Frame(body)
+        srow.pack(anchor=tk.W, pady=(0, 8))
+        ttk.Label(srow, text=tr('pl_opt_spread')).pack(side=tk.LEFT)
+        self.spread_box = ttk.Spinbox(srow, from_=m.OPTION_SPREAD_S[0], to=m.OPTION_SPREAD_S[1], increment=10,
+                                      width=5, textvariable=self._spread)
+        self.spread_box.pack(side=tk.LEFT, padx=(6, 4))
+        ttk.Label(srow, text=tr('pl_opt_spread_unit')).pack(side=tk.LEFT)
         ttk.Separator(body).pack(fill=tk.X, pady=(0, 8))
         ttk.Checkbutton(body, text='⚠ ' + tr('pl_opt_cmd_enabled'), variable=self._vars['cmd_enabled']).pack(
             anchor=tk.W)
@@ -162,6 +171,7 @@ class _OptionsDialog(tk.Toplevel):
         out['catchup'] = bool(self._catchup.get())
         out['catchup_max_min'] = self._catchup_min.get()
         out['history_max'] = self._hmax.get()
+        out['burst_spread_s'] = self._spread.get()
         return out
 
     def _ok(self):
