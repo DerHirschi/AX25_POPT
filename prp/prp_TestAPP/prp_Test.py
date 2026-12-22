@@ -36,13 +36,10 @@ def beep_alarm():
 
 
 # Mocks
-class PseudoGUI:
-    def init_popt_remote(self, var1): pass
-
 class PseudoPortHandler:
+    ui_events = None        # S1: no user interface events in the test app
     def handle_prp_response(self, var1, var2):
         logger.info(f"Mock: handle_prp_response({var1}, {var2})")
-    def get_gui(self): return PseudoGUI()
     def get_config_value(self): return None
     def handle_remote_monitor_rx(self, var1, var2): pass
 

@@ -32,7 +32,6 @@ class PRPremote:
                  transport_adapter=None):
         # == Port Handler
         self._port_handler = port_handler
-        self._get_gui      = lambda : self._port_handler.get_gui()
 
         # == Connection
         self._connection   = connection
@@ -148,8 +147,10 @@ class PRPremote:
         return self._connection.cli
 
     @property
-    def gui(self):
-        return self._get_gui()
+    def ui_events(self):
+        """ S1 (CORE>PRP-2/-3): the core's UI event bus (core/ui_port) or None (no core, tests); PRP never calls
+        the GUI directly """
+        return getattr(self._port_handler, 'ui_events', None)
 
     # ==== Rechte
     @property

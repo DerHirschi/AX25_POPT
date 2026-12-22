@@ -37,7 +37,6 @@ KNOWN = {   # U<n>: the S1 job that removes the entry
     'core/popt_core.py': {                                                              # U3
         'add_save_all_data_task': 1, 'remote_monitor_update_gui': 1,
         'prp_response_update': 1},
-    'prp/prp_handshake_handler.py': {'init_popt_remote': 1},                            # U6
     'ax25aprs/aprs_station.py': {'get_ais_mon_gui': 1, 'pack_to_mon': 2, 'igate_tree_update': 1,
                                  'digi_tree_update': 1},  # U7
     'ax25aprs/aprs_node_tab.py': {'get_ais_mon_gui': 1, 'update_node_tab': 1, 'update_igate_tab': 1},                                # U7
