@@ -957,6 +957,57 @@ class TestFtF1(_Base):
         eng.feed(b'')                                       # no growth
         self.assertEqual(eng._idle, 50.0)
 
+    def _stuck_in_block(self, lb, clock, n, heard=False, unacked=0):
+        """ n s with no byte of the block in progress; heard: a frame of the peer's L2 every second """
+        lb.rx.get_unACK_buff_len = unacked
+        out = b''
+        for _ in range(n):
+            clock.t += 1
+            if heard:
+                lb.rx.rx_frame_count = getattr(lb.rx, 'rx_frame_count', 0) + 1
+            out += self.pump(lb, 1)
+        return [t for t, _m, _d in blocks(out)]
+
+    def _in_block(self, lb, data):
+        lb.inject_rx(b'\r#DIDADIT#\r' + self.info(data))
+        self.pump(lb)
+        blk = dd.build_block(dd.DATA, dd.pack_data(0, data), hashlib.md5(data).digest())
+        lb.inject_rx(blk[:300])                             # the block has started, the rest is on the way
+        self.pump(lb)
+
+    def test_peer_l2_frames_hold_the_timer(self):
+        """ FT-F2 for DIDADIT (Testwache long run r41, digi seeds 8/10/11): over the lossy digi no I frame for up
+            to ~120 s while the sender's L2 polls and repeats; the receiver ended in RECV, 4096 of 6000 byte """
+        data = TEXT[:2000]
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            self._in_block(lb, data)
+            self.assertEqual(self._stuck_in_block(lb, clock, 80, heard=True), [])
+            self.assertIn(dd.START, self._stuck_in_block(lb, clock, 40))       # quiet link: repeated as before
+            lb.rx.ft_obj.ft_abort()
+
+    def test_l2_frames_hold_the_timer_at_most_heard_max(self):
+        data = TEXT[:2000]
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            self._in_block(lb, data)
+            cap = 30 * dd.HEARD_MAX
+            self.assertEqual(self._stuck_in_block(lb, clock, cap - 5, heard=True), [])
+            self.assertIn(dd.START, self._stuck_in_block(lb, clock, 45, heard=True))
+            lb.rx.ft_obj.ft_abort()
+
+    def test_own_unacked_frames_hold_the_timer(self):
+        data = TEXT[:2000]
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            self._in_block(lb, data)
+            self.assertEqual(self._stuck_in_block(lb, clock, 80, unacked=1), [])
+            self.assertIn(dd.START, self._stuck_in_block(lb, clock, 40))
+            lb.rx.ft_obj.ft_abort()
+
     def test_parser_pending_needs_the_type(self):
         p = dd.BlockParser()
         p.feed(dd.build_block(dd.START, b'OFFSET=0\r') + b'73 de MD2RX')     # text after the closing FEND
