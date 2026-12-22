@@ -22,6 +22,7 @@ from schedule.tasks.BeaconTask import BeaconTask
 # each one alone, and keeps the history, the reasons of skipped runs (S-08) and the next dates for GUI/CLI.
 PLANNER_SOURCE = 'scheduler'
 REASON_DX_MODE = 'dx_mode'
+REASON_NO_PORTS = 'no_ports'      # hunt R42: the beacon's port is gone (deleted, not started)
 _KINDS = {TASK_TYP_BEACON: KIND_BEACON, TASK_TYP_APRS_BEACON: KIND_APRS, TASK_TYP_FWD: KIND_FWD, TASK_TYP_MAIL: KIND_MAIL}
 
 
@@ -249,8 +250,8 @@ class PoPTSchedule_Tasker:
         return OK, ''
 
     def _manual_result(self, typ, res, gate_reason):
-        if res == REASON_DX_MODE:
-            return SKIPPED, REASON_DX_MODE
+        if res in (REASON_DX_MODE, REASON_NO_PORTS):
+            return SKIPPED, res
         if gate_reason != 'gate':
             return SKIPPED, gate_reason
         if typ == TASK_TYP_FWD and res is None:
@@ -269,8 +270,8 @@ class PoPTSchedule_Tasker:
             return None
         before = getattr(sched, '_next_run', None)
         res = task_fnc(conf, sched)
-        if res == REASON_DX_MODE:
-            return SKIPPED, REASON_DX_MODE
+        if res in (REASON_DX_MODE, REASON_NO_PORTS):
+            return SKIPPED, res
         after = getattr(sched, '_next_run', None)
         if not isinstance(before, (int, float)):
             return None                                     # a plan without dates (tests): nothing to tell
@@ -316,6 +317,16 @@ class PoPTSchedule_Tasker:
 
     ####################################
     # DX mode (PRIO 53, E2, planung/AUTOMATION/SKIZZE_DXMODUS.md version 2)
+    def _known_port_ids(self):
+        """ ids of the ports that run now (core.get_all_port_ids), None if this core cannot tell (tests) """
+        try:
+            ids = getattr(self._port_handler, 'get_all_port_ids', None)
+            ids = ids() if callable(ids) else None
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'sched_port_ids', f"Sched-Tasker: port ids: {ex!r}")
+            return None
+        return set(ids) if isinstance(ids, (list, tuple, set, dict)) else None
+
     def _dx_blocked(self, port_ids) -> set:
         """ the ports of port_ids on which the DX mode holds beacons back: dx.beacons_quiet(port) (DEV-Core
         b761daf2: set only with dx_mode_cfg beacons_off); an older core without it: is_active(port) and
@@ -412,6 +423,9 @@ class PoPTSchedule_Tasker:
             logger.debug(f"Sched-Tasker: beacon {conf.get('own_call')}>{conf.get('dest_call')} "
                          f"port {conf.get('port_id')} skipped (DX mode)")
             return REASON_DX_MODE
+        known = self._known_port_ids()
+        if known is not None and conf.get('port_id') not in known:
+            return REASON_NO_PORTS      # before: send_UI dropped it without a word and the history said OK
         beacon = BeaconTask(self._port_handler, conf)
         beacon.send_it()
 
@@ -447,6 +461,12 @@ class PoPTSchedule_Tasker:
             if not ports:
                 logger.debug(f"Sched-Tasker: APRS beacon {conf.get('be_from')} skipped (DX mode)")
                 return REASON_DX_MODE
+            conf = dict(conf, be_ports=ports)
+        known = self._known_port_ids()
+        if known is not None:
+            ports = [p for p in conf.get('be_ports', []) if p in known]
+            if not ports:
+                return REASON_NO_PORTS
             conf = dict(conf, be_ports=ports)
         beacon = APRSbeaconTask(self._port_handler, conf)
         beacon.send_it()

@@ -2288,6 +2288,9 @@ Fixes:
 - Planer: Sprang die Uhr zurück (Zeitabgleich per NTP, Raspberry Pi ohne Uhr, von Hand gestellt), schwieg eine
   Bake so lange, wie der Sprung war; bei einem Tag zurück also einen ganzen Tag. Bei einem Sprung von mehr als
   2 Minuten zurück wird der nächste Lauf jetzt neu berechnet, wie nach einem Neustart; im Log steht ein Hinweis.
+- Planer: Eine Bake oder APRS-Bake, deren Port gelöscht oder nicht gestartet ist, stand im Verlauf als „OK“, obwohl
+  nichts gesendet wurde. Jetzt steht dort „übersprungen: kein Port“. Eine APRS-Bake sendet weiter auf ihren
+  übrigen Ports.
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.
