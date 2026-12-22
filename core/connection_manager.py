@@ -18,11 +18,27 @@ def _next_free_ch(used, start: int) -> int:
     return ch
 
 
+try:
+    from ax25.ax25_l2.ax25_path import duplicate_digi          # DEV-AX25 (R41 3a), the one rule for both
+except ImportError:                                            # tree without it: the same rule here
+    def duplicate_digi(via_calls) -> str:
+        seen = set()
+        for via in via_calls or ():
+            call = str(getattr(via, 'call_str', via) or '').strip().upper().rstrip('*')
+            call = call[:-2] if call.endswith('-0') else call
+            if call and call in seen:
+                return call
+            seen.add(call)
+        return ''
+
+ERR_DUP_DIGI = 'Error: Duplicate digi'      # new_outgoing_connection: f'{ERR_DUP_DIGI} <call>' (startswith)
+
+
 def route_has_repeat(route) -> bool:
-    """ True if the same call with SSID is twice in a digi path (e.g. A, B, A). Such a path once used is
-        heard back and saved by the MH (ax25MHList all_routes), so it would be chosen again and again. """
-    calls = [str(c).strip().upper() for c in (route or [])]
-    return len(set(calls)) != len(calls)
+    """ True if the same call with SSID is twice in a digi path (e.g. A, B, A; SSID 0 = none, case and a
+        trailing '*' do not count). Such a path once used is heard back and saved by the MH (ax25MHList
+        all_routes), so it would be chosen again and again. """
+    return bool(duplicate_digi(route))
 
 
 def mh_auto_route(mh_entry) -> list:
@@ -328,6 +344,16 @@ class ConnectionManager:
                 return False, f'Error: No AXIP Address - PORT-ID: {port_id}'
             if not axip_add[0]:
                 return False, f'Error: No AXIP Address - PORT-ID: {port_id}'
+        # a digi twice (given via_calls, or the link digi in front): clear answer instead of 'Busy'.
+        # build_new_connection (DEV-AX25, 3a) refuses it as well, as the last guard
+        port = self._popt_handler.port_manager.ax25_ports[port_id]
+        out_path = getattr(port, 'outgoing_path', None)
+        try:
+            dup = duplicate_digi(out_path(link_conn, via_calls) if callable(out_path) else via_calls)
+        except Exception:
+            dup = duplicate_digi(via_calls)
+        if dup:
+            return False, f'{ERR_DUP_DIGI} {dup}'
         connection = self._popt_handler.port_manager.ax25_ports[port_id].build_new_connection(own_call=own_call,
                                                                    dest_call=dest_call,
                                                                    via_calls=via_calls,

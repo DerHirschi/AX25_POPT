@@ -5,7 +5,7 @@ import unittest
 from types import SimpleNamespace
 from unittest import mock
 
-from core.connection_manager import ConnectionManager, mh_auto_route, route_has_repeat
+from core.connection_manager import ERR_DUP_DIGI, ConnectionManager, mh_auto_route, route_has_repeat
 
 
 def _ent(route, all_routes):
@@ -20,6 +20,7 @@ class TestRouteHasRepeat(unittest.TestCase):
         self.assertFalse(route_has_repeat(['MD1AAA', 'MD1AAA-1']))        # other SSID: another digi
         self.assertTrue(route_has_repeat(['MD1AAA', 'MD2BBB', 'MD1AAA']))
         self.assertTrue(route_has_repeat(['MD1AAA-2', 'md1aaa-2 ']))
+        self.assertTrue(route_has_repeat(['MD1AAA-0', 'MD2BBB', 'MD1AAA*']))   # SSID 0 = none, '*' ignored
 
 
 class TestMhAutoRoute(unittest.TestCase):
@@ -49,8 +50,8 @@ class TestMhAutoRoute(unittest.TestCase):
 
 class TestNewOutgoingConnection(unittest.TestCase):
     """ the wiring: new_outgoing_connection gives build_new_connection the reversed clean route """
-    def _run(self, ent, **kw):
-        port = SimpleNamespace(dualPort_primaryPort=None, port_typ='KISS', build_new_connection=mock.Mock(
+    def _run(self, ent, port=None, ret=None, **kw):
+        port = port or SimpleNamespace(dualPort_primaryPort=None, port_typ='KISS', build_new_connection=mock.Mock(
             return_value=None))
         mh = SimpleNamespace(mh_get_data_fm_call=lambda call, port_id: ent,
                              get_AXIP_fm_DB_MH=lambda call: ('', 0))
@@ -59,8 +60,11 @@ class TestNewOutgoingConnection(unittest.TestCase):
         cm._popt_handler = SimpleNamespace(port_manager=SimpleNamespace(ax25_ports={0: port}))
         with mock.patch('core.connection_manager.USER_DB') as udb:
             udb.get_AXIP.return_value = ('', 0)
-            cm.new_outgoing_connection('MD9DST', 'MD1OWN', **kw)
-        return port.build_new_connection.call_args.kwargs['via_calls']
+            res = cm.new_outgoing_connection('MD9DST', 'MD1OWN', **kw)
+        if ret is not None:
+            ret.append(res)
+        call = port.build_new_connection.call_args
+        return call.kwargs['via_calls'] if call else None
 
     def test_loop_route_not_used(self):
         loop = ['MD1AAA', 'MD2BBB', 'MD1AAA']
@@ -70,6 +74,24 @@ class TestNewOutgoingConnection(unittest.TestCase):
     def test_given_via_calls_stay(self):
         ent = SimpleNamespace(route=['MD1AAA'], all_routes=[['MD1AAA']], port_id=0)
         self.assertEqual(self._run(ent, via_calls=['MD5EEE']), ['MD5EEE'])
+
+
+    def test_given_repeat_refused_clearly(self):
+        ent = SimpleNamespace(route=[], all_routes=[[]], port_id=0)
+        ret = []
+        self.assertIsNone(self._run(ent, ret=ret, via_calls=['MD1AAA', 'MD2BBB', 'MD1AAA-0']))
+        self.assertEqual(ret, [(False, f'{ERR_DUP_DIGI} MD1AAA')])
+
+    def test_link_digi_in_front_counts(self):
+        """ AX25Port.outgoing_path (DEV-AX25) puts the link digi in front; a via with it is a repeat """
+        port = SimpleNamespace(dualPort_primaryPort=None, port_typ='KISS',
+                               build_new_connection=mock.Mock(return_value=None),
+                               outgoing_path=lambda link, via: ['MD1OWN-1'] + list(via))
+        ent = SimpleNamespace(route=[], all_routes=[[]], port_id=0)
+        ret = []
+        self.assertIsNone(self._run(ent, port=port, ret=ret, via_calls=['MD1OWN-1']))
+        self.assertEqual(ret[0][0], False)
+        self.assertTrue(ret[0][1].startswith(ERR_DUP_DIGI))
 
 
 if __name__ == '__main__':
