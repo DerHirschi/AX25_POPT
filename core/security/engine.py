@@ -37,7 +37,7 @@ from core.security.own_calls import OwnCallGuard
 from core.security.port_allow import PortAllow
 from core.security import setup_check
 from core.security.rules import build_rules, rules_for
-from core.security.store import SecurityStore, write_json_atomic, read_json
+from core.security.store import SecurityStore, write_json_atomic, read_json, make_private_dir, secure_dir
 from core.security.traffic import TrafficMonitor
 
 LIVE_EVENTS = 2000          # events kept in memory for GUI/CLI
@@ -767,6 +767,19 @@ class SecurityEngine:
             except Exception as ex:
                 logger.debug(f'Security: alert callback: {ex}')
 
+    def _own_call_report(self, ntc: dict):
+        """ PRIO 61: the hint as a security event (events tab, archive, statistics). Once per hint, so the hint's
+            throttle holds (at most daily per call|path). No IP: the path is masked already (AXIP host), and no
+            rule can ban on it. """
+        try:
+            args = ntc['args']
+            self.report('ax25', '', 'own_call_foreign', int(args.get('port', -1)), call=str(args.get('call', '')),
+                        path=str(args.get('path', '')), level=str(args.get('level', '')), n=int(args.get('n', 0)),
+                        exact=ntc.get('kind') == 'foreign_use')
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('sec_own_call_report', type(ex).__name__),
+                          f'Security: own call event not recorded: {ex!r}')
+
     def _own_call_event(self, ntc: dict, nid: int):
         """ O2: the notification center decides (its categories, off by default) how it goes further """
         if not self._own_call_callbacks:
@@ -840,9 +853,10 @@ class SecurityEngine:
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
         self.own_calls.tick(now)
-        for ntc in self.own_calls.take_notices():       # O2: hints only - no security event, no ban
+        for ntc in self.own_calls.take_notices():       # O2: a hint and one event per hint (PRIO 61), no ban
             nid = self.notice('own_call', ntc['kind'], text_key=ntc['text_key'], args=ntc['args'],
                               severity=ntc['severity'], ref=ntc['ref'], key=ntc['key'])
+            self._own_call_report(ntc)
             self._own_call_event(ntc, nid)
         if self._first_tick is None:
             self._first_tick = now
@@ -892,7 +906,7 @@ class SecurityEngine:
             self.notices.prune()
         if self.notices.dirty or force:
             try:
-                os.makedirs(self.store.path, exist_ok=True)
+                make_private_dir(self.store.path)
                 write_json_atomic(os.path.join(self.store.path, 'notices.json'), self.notices.to_dict())
                 self.notices.dirty = False
             except OSError as ex:
@@ -906,7 +920,7 @@ class SecurityEngine:
                 self._load_own_calls()
             if own.dirty or force:
                 try:
-                    os.makedirs(self.store.path, exist_ok=True)
+                    make_private_dir(self.store.path)
                     own.dirty = False
                     write_json_atomic(os.path.join(self.store.path, OWN_CALL_FILE), own.to_dict())
                 except OSError as ex:
@@ -917,7 +931,7 @@ class SecurityEngine:
                 self._last_save = now
         if self.calls.dirty or force:
             try:
-                os.makedirs(self.store.path, exist_ok=True)
+                make_private_dir(self.store.path)
                 write_json_atomic(os.path.join(self.store.path, 'call_bans.json'), self.calls.meta_to_dict())
             except OSError as ex:
                 self.errors += 1
@@ -926,6 +940,7 @@ class SecurityEngine:
             self._last_save = now
 
     def _load(self):
+        secure_dir(self.store.path)                 # B-0481: files written before with the umask
         self.bans.load_dict(self.store.load_bans())
         self.calls.load_meta(read_json(os.path.join(self.store.path, 'call_bans.json'), {}) or {})
         self.notices.load_dict(read_json(os.path.join(self.store.path, 'notices.json'), {}) or {})

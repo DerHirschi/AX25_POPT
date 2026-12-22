@@ -265,7 +265,9 @@ Grundregeln
       Hinweis (key own_call|<call>|<path>, ref owncall:<call>|<path>), wenn im
       Fenster count_window_s (600) MIN_COUNT Treffer kommen: direct 2, digi 2,
       connect 1. Danach höchstens einmal am Tag. Schwach (shared_ports) nie.
-      Kein Popup, kein PN, kein Ereignis, keine Sperre. Die Haken stellen nur
+      Je Hinweis ein Ereignis 'own_call_foreign' (Dienst ax25, ohne IP; Detail
+      call, path, level, n, exact; Gruppe 'calls'; nur zählen, keine Regel,
+      PRIO 61). Kein Popup, kein PN, keine Sperre. Die Haken stellen nur
       in eine Warteschlange, der Engine-Tick schreibt die Hinweise.
       Ein-Klick „bekanntes Gerät“: admin.own_call_known(call, path='', hours=0,
       note, who) -> A8-Eintrag, offene Hinweise dazu erledigt, Audit
