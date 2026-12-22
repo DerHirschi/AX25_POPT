@@ -220,12 +220,33 @@ class TestRegistrations(unittest.TestCase):
             self.start('MD1AB%d' % i, ip='2001:db8:5:6::%x' % (i + 1))
         self.assertEqual(self.reg.start('MD1ABC', PW, True, '2001:db8:5:6::99')[0], REG_WAIT)
         self.clock.t += register.START_MAX + 1
+        nets = ('192.0.2.%d', '198.51.100.%d', '203.0.113.%d')       # START_NET each (W-24 S2)
         for i in range(register.START_GLOBAL):                     # the first starts left the window
-            self.start('MD2X%02d' % i, ip='198.51.100.%d' % (i + 1))
+            self.start('MD2X%02d' % i, ip=nets[i % 3] % (i + 10))
         self.assertEqual(self.reg.start('MD1ABC', PW, True, '203.0.113.7')[0], REG_WAIT)
         self.assertEqual(self.sec.fails[-1], ('203.0.113.7', 'MD1ABC', 'register_wait'))
         self.clock.t += register.START_GLOBAL_S + 1
         self.start('MD1ABC', ip='203.0.113.7')
+
+    def test_one_network_gets_a_third_of_the_quota(self):
+        """ SECURITY>WEB-24 S2: one /48 (many /64 with free starts each) or /24 uses at most START_NET of the
+        global quota; other networks still start (counter-check). Logged once, audited; REG_BUSY is no start. """
+        from web.register import START_NET
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            for i in range(START_NET):
+                self.start('MD3X%02d' % i, ip='2001:db8:7:%x::1' % i)
+            self.assertEqual(self.reg.start('MD1ABC', PW, True, '2001:db8:7:ff::1')[0], REG_WAIT)
+            self.assertEqual(self.reg.start('MD1ABC', PW, True, '2001:db8:7:fe::1')[0], REG_WAIT)
+        self.assertEqual(len([ln for ln in logs.output if 'registration starts full' in ln]), 1)
+        self.assertIn('web_register_quota', self.sec.actions())
+        self.start('MD1ABC', ip='2001:db8:8::1')                       # another /48
+        self.start('MD1ABD', ip='192.0.2.10')
+        # busy (no PBKDF2 slot): not counted
+        before = len(self.reg._starts)
+        with mock.patch.object(self.reg, '_slots') as slots:
+            slots.acquire.return_value = False
+            self.assertEqual(self.reg.start('MD1ABE', PW, True, '198.51.100.3')[0], register.REG_BUSY)
+        self.assertEqual(len(self.reg._starts), before)
 
     def test_foreign_start_never_blocks_the_owner(self):
         """ SECURITY>WEB-23 W3: a start for MD1ABC from a stranger leaves the owner's own start possible; both

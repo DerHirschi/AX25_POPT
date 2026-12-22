@@ -38,7 +38,7 @@ from datetime import datetime
 
 from cfg.logger_config import logger
 
-from web.session import ip_group
+from web.session import ip_group, net_group
 from web.auth import (LoginBackoff, STATE_FULL, STATE_LIMITED, STATE_OFF, base_call, check_web_password,
                       hash_web_password, verify_web_password)
 
@@ -55,6 +55,8 @@ CODE_WAIT_BASE = 60.0       # wrong WEBCODEs past MAX_CODE_TRIES: the call waits
 CODE_WAIT_MAX = CODE_TTL    # ... up to the lifetime of a code
 START_GLOBAL = 30           # registration starts of all clients per START_GLOBAL_S (each one a PBKDF2 hash):
 START_GLOBAL_S = 10 * 60.0  # many /64 or addresses must not keep the hash slots of the login busy (W-23 W2)
+START_NET = START_GLOBAL // 3   # share of one network (IPv4 /24, IPv6 /48) in it: one /48 holds many /64
+#                                 with free starts each, it must not use up the quota of all (SECURITY>WEB-24 S2)
 # open registrations of one call, one per client. A stranger's start never pushes another client's out
 # (SECURITY>WEB-24 W3: with 4 /64 an attacker pushed the owner's out unnoticed): the bound is what the global
 # start rate lets open within a code lifetime, so in practice no call reaches it; at the bound a start waits.
@@ -137,7 +139,8 @@ class Registrations:
         # is the owner's way to throw the thief out, the thief must not make him wait. Without the password the
         # thief gets no new sessions, so the guessing stays capped. Own counter, never the login of the owner.
         self.pw_backoff = LoginBackoff(clock=clock)
-        self._starts = deque()          # times of the last registration starts of all clients (W2)
+        self._starts = deque()          # (time, network) of the last registration starts of all clients (W2, S2)
+        self._full_logged = {}          # 'all' / 'net' -> time of the last 'quota full' line (once per window)
         self.code_wait = LoginBackoff(free=MAX_CODE_TRIES, base=CODE_WAIT_BASE, maximum=CODE_WAIT_MAX, clock=clock)
 
     # ------------------------------------------------------------------ browser side
@@ -154,10 +157,11 @@ class Registrations:
         if err:
             return err, err, '', 0
         group = ip_group(ip)            # IPv6 per /64 (SECURITY>WEB-23 W2)
-        if self.ip_limit.wait(group) > 0 or not self._global_start():
+        if self.ip_limit.wait(group) > 0 or not self._global_start(net_group(ip)):
             self.security.login_fail(ip, call, 'register_wait')
             return REG_WAIT, '', '', 0
         if not self._slots.acquire(timeout=self._wait_slot):
+            self._global_refund()       # busy is no start (W-24 S2)
             return REG_BUSY, '', '', 0
         try:
             pw_hash = hash_web_password(password)
@@ -183,17 +187,31 @@ class Registrations:
         self.security.audit('web_register', call, ip, open=len(regs))
         return REG_OK, '', code, int(CODE_TTL)
 
-    def _global_start(self) -> bool:
-        """ One more start of all clients allowed? Counts it if so (sliding window START_GLOBAL_S) """
+    def _global_start(self, net: str) -> bool:
+        """ One more start allowed - of all clients (START_GLOBAL) and of this network (START_NET)? Counts it if
+        so (sliding window START_GLOBAL_S). A full quota is logged once per window. """
         now = self._clock()
         with self._lock:
             starts = self._starts
-            while starts and now - starts[0] > START_GLOBAL_S:
+            while starts and now - starts[0][0] > START_GLOBAL_S:
                 starts.popleft()
-            if len(starts) >= START_GLOBAL:
+            full = 'all' if len(starts) >= START_GLOBAL else ''
+            if not full and sum(1 for _t, n in starts if n == net) >= START_NET:
+                full = 'net'
+            if full:
+                if now - self._full_logged.get(full, -START_GLOBAL_S - 1) > START_GLOBAL_S:
+                    self._full_logged[full] = now
+                    logger.warning(f'Web: registration starts full ({"all clients" if full == "all" else net}'
+                                   f' within {int(START_GLOBAL_S // 60)} min) - further starts wait')
+                    self.security.audit('web_register_quota', '', '', scope=full)
                 return False
-            starts.append(now)
+            starts.append((now, net))
             return True
+
+    def _global_refund(self):
+        with self._lock:
+            if self._starts:
+                self._starts.pop()
 
     def cancel(self, call_raw) -> bool:
         with self._lock:
