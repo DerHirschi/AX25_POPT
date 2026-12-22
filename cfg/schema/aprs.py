@@ -12,6 +12,7 @@ except ImportError:                     # pragma: no cover - branch without the 
     BLN_GROUP_MAX = 5
 
 REALARM_MAX_MIN = 1440
+GROUPS_MAX = 20                 # list entries (the schema limits the count; names over BLN_GROUP_MAX are ignored)
 
 GROUPS = {
     'aprs.bulletins': ('APRS: Bulletins', 'APRS: Bulletins'),
@@ -36,8 +37,10 @@ ENTRIES = [
        'Lines from the APRS-IS are always stored and shown as unread; the alarm only with this switch '
        '(a wide filter brings many bulletins).'), 'bool', owner=_OWNER),
     P('aprs_ais.aprs_bln_groups', _G, ('Bulletin-Gruppen', 'Bulletin groups'),
-      ('Gruppen-Bulletins (BLNnGRUPPE), die gemeldet werden. Leer = alle. Gespeichert wird immer alles; '
-       'allgemeine Bulletins und Ankündigungen immer.',
-       'Group bulletins (BLNnGROUP) that are reported. Empty = all. Everything is stored; general bulletins '
-       'and announcements always.'), 'list', item_type='str', max_len=BLN_GROUP_MAX, owner=_OWNER),
+      (f'Gruppen-Bulletins (BLNnGRUPPE), die gemeldet werden, höchstens {GROUPS_MAX}. Leer = alle. Namen mit '
+       f'mehr als {BLN_GROUP_MAX} Zeichen gelten nicht. Gespeichert wird immer alles; allgemeine Bulletins und '
+       'Ankündigungen immer.',
+       f'Group bulletins (BLNnGROUP) that are reported, at most {GROUPS_MAX}. Empty = all. Names longer than '
+       f'{BLN_GROUP_MAX} characters do not count. Everything is stored; general bulletins and announcements '
+       'always.'), 'list', item_type='str', max_len=GROUPS_MAX, owner=_OWNER),
 ]

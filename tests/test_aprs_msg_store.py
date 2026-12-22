@@ -111,7 +111,7 @@ class TestHelpers(unittest.TestCase):
             self.assertTrue(cfg_schema.validate(f'aprs_ais.{key}', cfg[key])[0], key)
         self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_realarm_min', -1)[0])
         self.assertTrue(cfg_schema.validate('aprs_ais.aprs_bln_groups', ['WX', 'CLUB'])[0])
-        self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_groups', ['TOOLONG'])[0])
+        self.assertFalse(cfg_schema.validate('aprs_ais.aprs_bln_groups', [f'G{n}' for n in range(21)])[0])
 
     def test_defaults_in_config(self):
         from ax25aprs.aprs_msg_store import bln_alarm_params, bln_groups
