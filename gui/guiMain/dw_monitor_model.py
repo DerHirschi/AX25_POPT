@@ -54,6 +54,26 @@ CFG_KEY = 'gui_parm_dwmon_instance'
 CFG_LINES = 'gui_parm_dwmon_lines'
 
 
+# texts of the model; the view passes a lookup into the string table (keys dwmon_*, cfg/string_tab_direwolf.py),
+# these English texts are the fallback (tests, no string table)
+TEXTS = {
+    'dwmon_skipped': '\u2026 {} lines skipped',
+    'dwmon_unknown': 'instance not found',
+    'dwmon_foreign': 'instance runs outside PoPT - no output',
+    'dwmon_start': 'start {} \u00b7 {}',
+    'dwmon_restart_in': 'restart in {} s',
+    'dwmon_st_stopped': 'stopped',
+    'dwmon_st_starting': 'starting',
+    'dwmon_st_running': 'running',
+    'dwmon_st_stopping': 'stopping',
+    'dwmon_st_exited': 'ended',
+    'dwmon_st_crashed': 'crashed',
+    'dwmon_st_given_up': 'given up',
+    'dwmon_st_foreign': 'foreign',
+    'dwmon_st_failed': 'failed',
+}
+
+
 class Choice(NamedTuple):
     key: str            # instance name
     label: str          # 'P3 DW-2m' or 'dw1: P3, P4'
@@ -131,12 +151,31 @@ def fmt_uptime(seconds: float) -> str:
 
 
 class DwMonitorModel:
-    def __init__(self, max_lines: int = LINES_DEFAULT, clock: Callable[[], float] = time.time):
+    def __init__(self, max_lines: int = LINES_DEFAULT, clock: Callable[[], float] = time.time,
+                 text: Optional[Callable[[str], str]] = None):
         self.max_lines = clamp_lines(max_lines)
+        self._text = text
         self._clock = clock
         self.key = ''
         self.paused = False
         self._reset_view()
+
+    def tr(self, key: str, *args) -> str:
+        """ text of key (string table if given, else TEXTS), formatted with args """
+        raw = ''
+        if self._text is not None:
+            try:
+                raw = self._text(key) or ''
+            except Exception:   # missing key / language in the string table: the English fallback below
+                raw = ''
+        raw = raw or TEXTS.get(key, key)
+        try:
+            return raw.format(*args) if args else raw
+        except (IndexError, KeyError, ValueError):
+            return TEXTS.get(key, key).format(*args) if args else raw
+
+    def state_text(self, state: Optional[str]) -> str:
+        return self.tr(f"dwmon_st_{state or STATE_STOPPED}")
 
     # == state of the view
     def _reset_view(self):
@@ -173,10 +212,10 @@ class DwMonitorModel:
             return []
         sl = manager.get_log_since(self.key, self._seq, FETCH_MAX)
         if sl is None:
-            return self._note('instance not found')
+            return self._note(self.tr('dwmon_unknown'))
         out: List[MonLine] = []
         if sl.skipped:
-            out.append(MonLine(KIND_SKIPPED, LEVEL_POPT, f"… {sl.skipped} lines skipped"))
+            out.append(MonLine(KIND_SKIPPED, LEVEL_POPT, self.tr('dwmon_skipped', sl.skipped)))
         for e in sl.entries:
             if e.level == LEVEL_POPT and e.text.startswith(POPT_START):
                 out.append(self._start_line(e.gen))
@@ -184,7 +223,7 @@ class DwMonitorModel:
         self._seq = sl.next_seq
         if not out and snapshot is not None and snapshot.get('state') == STATE_FOREIGN and not self._noted \
                 and self.shown == 0:
-            return self._note('instance runs outside PoPT - no output')
+            return self._note(self.tr('dwmon_foreign'))
         return self._count(out)
 
     def _note(self, text: str) -> List[MonLine]:
@@ -196,7 +235,7 @@ class DwMonitorModel:
     def _start_line(self, gen: int) -> MonLine:
         self.warn = self.err = 0
         stamp = time.strftime('%H:%M:%S', time.localtime(self._clock()))
-        return MonLine(KIND_START, LEVEL_POPT, f"{SEP} start {gen} · {stamp} {SEP}")
+        return MonLine(KIND_START, LEVEL_POPT, f"{SEP} {self.tr('dwmon_start', gen, stamp)} {SEP}")
 
     def _line(self, e) -> MonLine:
         if e.level == LEVEL_POPT and e.text.startswith(POPT_END):
@@ -238,13 +277,13 @@ class DwMonitorModel:
     def header(self, snapshot: Optional[dict]) -> List[HeaderItem]:
         snap = snapshot or {}
         state = snap.get('state', STATE_STOPPED)
-        items = [HeaderItem('dot', dot_of(state), 0), HeaderItem('state', state, 3)]
+        items = [HeaderItem('dot', dot_of(state), 0), HeaderItem('state', self.state_text(state), 3)]
         if snap.get('pid'):
             items.append(HeaderItem('pid', f"PID {snap['pid']}", 2))
         if state in (STATE_RUNNING, STATE_STARTING) and snap.get('uptime'):
             items.append(HeaderItem('uptime', fmt_uptime(snap['uptime']), 1))
         if state == STATE_CRASHED and snap.get('next_restart_in') is not None:
-            items.append(HeaderItem('restart', f"restart in {int(snap['next_restart_in'])} s", 1))
+            items.append(HeaderItem('restart', self.tr('dwmon_restart_in', int(snap['next_restart_in'])), 1))
         if self.warn or self.err:
             items.append(HeaderItem('problems', f"✖{self.err} ⚠{self.warn}", 0))
         return items
@@ -254,7 +293,7 @@ class DwMonitorModel:
         """ Short state line for the grip: '<choice> <state>' plus the problem counters, e.g. 'P3 DW-2m running
             \u27161 \u26a02'. The colour key is dot_of(snapshot state). """
         snap = snapshot or {}
-        parts = [p for p in (label, snap.get('state', '')) if p]
+        parts = [p for p in (label, self.state_text(snap['state']) if snap.get('state') else '') if p]
         if self.err or self.warn:
             parts.append(f"\u2716{self.err} \u26a0{self.warn}")
         return ' '.join(parts)
