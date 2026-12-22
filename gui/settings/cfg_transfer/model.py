@@ -159,6 +159,7 @@ def kept_local_text(kept, limit=MAX_DETAIL_LINES) -> str:
 # (else it writes its old copy back at shutdown: MULTICAST>CONFIG-6).
 RUNNING_RELOAD = {
     'mcast': ('get_mcast_server', 'reinit_mcast_cfgs', 'mcast_save_cfgs'),
+    'automation': ('get_automation', 'reload_rules', None),     # rules are loaded again; nothing to save
 }
 
 
@@ -170,7 +171,7 @@ def fetch_running(popt_handler, names) -> list:
         return fetched
     for name in names:
         getter, _reload, save = RUNNING_RELOAD.get(name, (None, None, None))
-        if getter is None:
+        if getter is None or save is None:
             continue
         try:
             part = getattr(popt_handler, getter)()

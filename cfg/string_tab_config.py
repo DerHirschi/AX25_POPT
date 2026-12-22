@@ -84,6 +84,7 @@ _DE_EN = {
     'cfg_sec_security': ('Sicherheit', 'Security'),
     'cfg_sec_rights': ('Rechte/PRP', 'Rights/PRP'),
     'cfg_sec_gpio': ('GPIO/1-Wire', 'GPIO/1-Wire'),
+    'cfg_sec_automation': ('Automationsregeln', 'Automation rules'),
     'cfg_sec_extproc': ('Externe Programme (Direwolf)', 'External programs (Direwolf)'),
     'cfg_sec_gui': ('Oberfläche', 'User interface'),
     'cfg_sec_general': ('Allgemein', 'General'),
