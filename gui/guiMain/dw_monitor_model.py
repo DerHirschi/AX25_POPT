@@ -48,11 +48,10 @@ _DOTS = {STATE_RUNNING: DOT_OK, STATE_STARTING: DOT_WAIT, STATE_STOPPING: DOT_WA
          STATE_CRASHED: DOT_BAD, STATE_GIVEN_UP: DOT_BAD, STATE_FAILED: DOT_BAD,
          STATE_STOPPED: DOT_OFF, STATE_EXITED: DOT_OFF, STATE_FOREIGN: DOT_OFF}
 
-# keys in the gui config block of the main window (POPT_CFG.load_guiPARM_main / save_guiPARM_main)
-CFG_OPEN = 'dwmon_open'
-CFG_HEIGHT = 'dwmon_height'
-CFG_KEY = 'dwmon_instance'
-CFG_LINES = 'dwmon_lines'
+# keys in the gui config block of the main window (own prefix, GUI>DIREWOLF-5). Open/closed and the height belong
+# to the pane (guiCL_pane.FoldPane, DEV-GUI); this model keeps the chosen instance and the display limit only.
+CFG_KEY = 'gui_parm_dwmon_instance'
+CFG_LINES = 'gui_parm_dwmon_lines'
 
 
 class Choice(NamedTuple):
@@ -250,19 +249,24 @@ class DwMonitorModel:
             items.append(HeaderItem('problems', f"✖{self.err} ⚠{self.warn}", 0))
         return items
 
+    # == grip of the closed pane (FoldPane.set_info, the pane shortens it)
+    def grip_text(self, label: str, snapshot: Optional[dict]) -> str:
+        """ Short state line for the grip: '<choice> <state>' plus the problem counters, e.g. 'P3 DW-2m running
+            \u27161 \u26a02'. The colour key is dot_of(snapshot state). """
+        snap = snapshot or {}
+        parts = [p for p in (label, snap.get('state', '')) if p]
+        if self.err or self.warn:
+            parts.append(f"\u2716{self.err} \u26a0{self.warn}")
+        return ' '.join(parts)
+
     # == saved state (gui config block of the main window)
-    def load(self, gui_cfg: Optional[dict]) -> dict:
+    def load(self, gui_cfg: Optional[dict]) -> str:
+        """ Display limit from the config; returns the instance chosen last ('' = none) for default_choice() """
         cfg = gui_cfg if isinstance(gui_cfg, dict) else {}
         self.set_max_lines(cfg.get(CFG_LINES, LINES_DEFAULT))
-        try:
-            height = max(0, int(cfg.get(CFG_HEIGHT, 0)))
-        except (TypeError, ValueError):
-            height = 0
-        return dict(open=bool(cfg.get(CFG_OPEN, False)), height=height, key=str(cfg.get(CFG_KEY, '') or ''))
+        return str(cfg.get(CFG_KEY, '') or '')
 
-    def save(self, gui_cfg: dict, is_open: bool, height: int) -> dict:
-        gui_cfg[CFG_OPEN] = bool(is_open)
-        gui_cfg[CFG_HEIGHT] = max(0, int(height))
+    def save(self, gui_cfg: dict) -> dict:
         gui_cfg[CFG_KEY] = self.key
         gui_cfg[CFG_LINES] = self.max_lines
         return gui_cfg

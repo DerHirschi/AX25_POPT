@@ -208,13 +208,19 @@ class TestHeader(unittest.TestCase):
 class TestSavedState(unittest.TestCase):
     def test_load_save(self):
         mod = _model()
-        st = mod.load({dm.CFG_OPEN: True, dm.CFG_HEIGHT: '120', dm.CFG_KEY: 'dw1', dm.CFG_LINES: 3000})
-        self.assertEqual(st, dict(open=True, height=120, key='dw1'))
+        self.assertEqual(mod.load({dm.CFG_KEY: 'dw1', dm.CFG_LINES: 3000}), 'dw1')
         self.assertEqual(mod.max_lines, 3000)
-        self.assertEqual(mod.load(None), dict(open=False, height=0, key=''))
+        self.assertEqual(mod.load(None), '')
+        self.assertEqual(mod.max_lines, dm.LINES_DEFAULT)
         mod.select('dw2')
-        cfg = mod.save({}, True, 90)
-        self.assertEqual(cfg, {dm.CFG_OPEN: True, dm.CFG_HEIGHT: 90, dm.CFG_KEY: 'dw2', dm.CFG_LINES: 1000})
+        self.assertEqual(mod.save({}), {'gui_parm_dwmon_instance': 'dw2', 'gui_parm_dwmon_lines': 1000})
+
+    def test_grip_text(self):
+        mod = _model()
+        self.assertEqual(mod.grip_text('P3 DW-2m', dict(state=m.STATE_RUNNING)), 'P3 DW-2m running')
+        mod.err, mod.warn = 1, 2
+        self.assertEqual(mod.grip_text('P3 DW-2m', None), 'P3 DW-2m \u27161 \u26a02')
+        self.assertEqual(_model().grip_text('', None), '')
 
 
 class TestCoreLines(unittest.TestCase):
