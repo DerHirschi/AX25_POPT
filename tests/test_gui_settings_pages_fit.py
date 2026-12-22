@@ -19,8 +19,9 @@ OWN_TEST = {
     'port': 'test_gui_port_settings_scroll',
     'web_settings': 'test_gui_web_settings_fit',
     'stat_settings': 'test_gui_station_settings_fit',
+    'converse_settings': 'test_gui_converse_settings_fit',
 }
-PENDING = {'converse_settings', 'notify_settings'}
+PENDING = {'notify_settings'}
 
 
 def window_pages() -> dict:

@@ -549,6 +549,7 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
             tab._e_port.set('Port 0: AXIP')
             tab._e_active.set(True)
             tab.set_from_editor()
+        tab._inner.select(1)            # user 22.12.: the partner list is on the inner tab 'Partner'
         self.root.update()
         self.assertTrue(tab._master_warn.cget('text'))
         visible = [iid for iid in tab._tree.get_children() if tab._tree.bbox(iid)]
