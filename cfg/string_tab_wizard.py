@@ -1333,19 +1333,22 @@ _DE_EN_NL = {
     'wz_ch_bb_regio': ('H-Adresse', 'Hierarchical address', 'H-adres'),
     'wz_ch_bb_address': ('Adresse der Mailbox', 'Address of the mailbox', 'Adres van de mailbox'),
     'wz_ch_bb_ports': ('Ports', 'Ports', 'Poorten'),
-    'wz_ch_bb_auto_conn_off': ('Forward-Verbindungen aufbauen', 'Make forward connects', 'Forwardverbindingen opbouwen'),
+    'wz_ch_bb_auto_conn_off': ('Automatische Forward-Anrufe', 'Automatic forward calls', 'Automatische forward-oproepen'),
     'wz_note_bb_radio': ('Die Mailbox antwortet nur, wenn jemand sie connectet; von selbst sendet sie nichts.',
                          'The mailbox only answers when someone connects to it; it sends nothing by itself.',
                          'De mailbox antwoordt alleen als iemand haar connect; uit zichzelf zendt ze niets.'),
     'wz_note_bb_no_partner': ('Noch kein Forward-Partner: danach mit „Forward-Partner einrichten“ weiter.',
                               'No forward partner yet: continue with "add forward partners" afterwards.',
                               'Nog geen forwardpartner: ga daarna verder met "forwardpartners instellen".'),
-    'wz_note_bb_auto_conn': ('Es gibt schon Partner. Damit sie nicht sofort angewählt werden, schaltet der Assistent '
-                             'die Forward-Verbindungen aus; einschalten in den BBS-Einstellungen.',
-                             'There are partners already. So that they are not dialled at once, the assistant '
-                             'switches forward connects off; switch them on in the BBS settings.',
-                             'Er zijn al partners. Zodat ze niet meteen gebeld worden, schakelt de assistent de '
-                             'forwardverbindingen uit; inschakelen in de BBS-instellingen.'),
+    'wz_note_bb_auto_conn': ('Diese Partner würden sofort angerufen: {}. Darum schaltet der Assistent die automatischen '
+                             'Forward-Anrufe aus; einschalten in den BBS-Einstellungen. Ankommender Forward und „FWD '
+                             'jetzt“ gehen weiter.',
+                             'These partners would be called at once: {}. So the assistant switches the automatic '
+                             'forward calls off; switch them on in the BBS settings. Incoming forward and "FWD now" '
+                             'still work.',
+                             'Deze partners zouden meteen gebeld worden: {}. Daarom schakelt de assistent de '
+                             'automatische forward-oproepen uit; inschakelen in de BBS-instellingen. Inkomende forward '
+                             'en "FWD nu" werken nog.'),
     'wz_note_bb_login': ('Nutzer können sich selbst ein Login-Passwort setzen: in der Mailbox mit A PW.',
                          'Users can set a login password themselves: in the mailbox with A PW.',
                          'Gebruikers kunnen zelf een loginwachtwoord instellen: in de mailbox met A PW.'),
@@ -1361,11 +1364,15 @@ _DE_EN_NL = {
     'wz_res_bb_pending': ('Ein Forward läuft gerade: die Mailbox übernimmt die Einstellungen danach.',
                           'A forward is running: the mailbox takes the settings after it.',
                           'Er loopt een forward: de mailbox neemt de instellingen daarna over.'),
-    'wz_res_bb_auto_conn_off': ('Forward-Verbindungen sind aus. Einschalten: BBS-Einstellungen.',
-                                'Forward connects are off. To switch them on: BBS settings.',
-                                'Forwardverbindingen staan uit. Inschakelen: BBS-instellingen.'),
-    'wz_res_bb_auto_conn_on': ('Forward-Verbindungen sind an (wie bisher).', 'Forward connects are on (as before).',
-                               'Forwardverbindingen staan aan (zoals voorheen).'),
+    'wz_res_bb_auto_conn_off': ('Automatische Forward-Anrufe sind aus. Einschalten: BBS-Einstellungen.',
+                                'Automatic forward calls are off. To switch them on: BBS settings.',
+                                'Automatische forward-oproepen staan uit. Inschakelen: BBS-instellingen.'),
+    'wz_res_bb_auto_conn_on': ('Automatische Forward-Anrufe sind an; jeder Partner ruft nur an, wenn es bei ihm '
+                               'eingeschaltet ist.',
+                               'Automatic forward calls are on; a partner is only called when that is switched on '
+                               'for it.',
+                               'Automatische forward-oproepen staan aan; een partner wordt alleen gebeld als dat voor '
+                               'hem aan staat.'),
     'wz_err_bb_is_box': ('{} ist schon eine Mailbox-Station: bitte oben auswählen.',
                          '{} already is a mailbox station: please choose it above.',
                          '{} is al een mailbox-station: kies het hierboven.'),
@@ -1529,9 +1536,9 @@ _DE_EN_NL = {
     'wz_fw_what_info': ('Eine Auswahl nach Verteiler, Rubrik oder H-Adresse machst du in den BBS-Einstellungen.',
                         'A choice by distributor, topic or H address is made in the BBS settings.',
                         'Een keuze op verdeler, rubriek of H-adres maak je in de BBS-instellingen.'),
-    'wz_fw_connect': ('PoPT ruft den Partner alle 30 Minuten an (Forward auf Funk)',
-                      'PoPT calls the partner every 30 minutes (forward on air)',
-                      'PoPT belt de partner elke 30 minuten (forward via de radio)'),
+    'wz_fw_connect': ('PoPT ruft den Partner an: bei neuer Post und alle 30 Minuten (Forward auf Funk)',
+                      'PoPT calls the partner: on new mail and every 30 minutes (forward on air)',
+                      'PoPT belt de partner: bij nieuwe post en elke 30 minuten (forward via de radio)'),
     'wz_err_fw_no_bbs': ('Die Mailbox ist noch nicht eingerichtet. Erst den Mailbox-Assistenten ausführen.',
                          'The mailbox is not set up yet. Run the mailbox assistant first.',
                          'De mailbox is nog niet ingericht. Voer eerst de mailbox-assistent uit.'),
@@ -1548,14 +1555,15 @@ _DE_EN_NL = {
     'wz_ch_fw_mode': ('Protokoll', 'Protocol', 'Protocol'),
     'wz_ch_fw_pn': ('Persönliche Nachrichten', 'Private mail', 'Persoonlijke berichten'),
     'wz_ch_fw_bl': ('Bulletins', 'Bulletins', 'Bulletins'),
-    'wz_ch_fw_connect': ('PoPT ruft an (alle {} min)', 'PoPT calls (every {} min)', 'PoPT belt (elke {} min)'),
+    'wz_ch_fw_connect': ('PoPT ruft an (bei Post, alle {} min)', 'PoPT calls (on mail, every {} min)',
+                         'PoPT belt (bij post, elke {} min)'),
     'wz_note_fw_radio': (
         'Forward ist ein Connect auf Funk. Ohne den Haken ruft PoPT den Partner nie von selbst an; er kann dir '
-        'aber Nachrichten bringen. Mit dem Haken ruft PoPT ihn alle {} Minuten an.',
+        'aber Nachrichten bringen. Mit dem Haken ruft PoPT ihn an, sobald Post für ihn wartet, und alle {} Minuten.',
         'A forward is a connect on air. Without the tick PoPT never calls the partner by itself; the partner can '
-        'still bring you messages. With the tick PoPT calls it every {} minutes.',
+        'still bring you messages. With the tick PoPT calls it when mail waits for it and every {} minutes.',
         'Forward is een connect via de radio. Zonder het vinkje belt PoPT de partner nooit vanzelf; die kan je wel '
-        'berichten brengen. Met het vinkje belt PoPT hem elke {} minuten.'),
+        'berichten brengen. Met het vinkje belt PoPT hem zodra er post voor hem wacht en elke {} minuten.'),
     'wz_note_fw_pms': ('Die Mailbox läuft als PMS ohne Forward. Umschalten im Mailbox-Assistenten.',
                        'The mailbox runs as a PMS without forward. Switch it in the mailbox assistant.',
                        'De mailbox draait als PMS zonder forward. Omschakelen in de mailbox-assistent.'),
@@ -1563,8 +1571,15 @@ _DE_EN_NL = {
                         'Schedule, connect script, S&F password and routing lists: BBS settings, partners.',
                         'Schema, connect-script, S&F-wachtwoord en routeringslijsten: BBS-instellingen, partners.'),
     'wz_res_fw_saved': ('Forward-Partner {} gespeichert', 'Forward partner {} saved', 'Forward-partner {} opgeslagen'),
-    'wz_res_fw_connect_on': ('PoPT ruft den Partner alle {} Minuten an.', 'PoPT calls the partner every {} minutes.',
-                             'PoPT belt de partner elke {} minuten.'),
+    'wz_res_fw_connect_on': ('PoPT ruft den Partner bei neuer Post und alle {} Minuten an.',
+                             'PoPT calls the partner on new mail and every {} minutes.',
+                             'PoPT belt de partner bij nieuwe post en elke {} minuten.'),
+    'wz_note_fw_auto_conn_off': ('Die automatischen Forward-Anrufe sind in den BBS-Einstellungen aus: auch mit dem Haken '
+                                 'ruft PoPT erst an, wenn du sie dort einschaltest.',
+                                 'Automatic forward calls are off in the BBS settings: even with the tick PoPT only '
+                                 'calls once you switch them on there.',
+                                 'Automatische forward-oproepen staan uit in de BBS-instellingen: ook met het vinkje '
+                                 'belt PoPT pas als je ze daar inschakelt.'),
     'wz_res_fw_connect_off': ('PoPT ruft den Partner nicht von selbst an (einschalten: BBS-Einstellungen).',
                               'PoPT does not call the partner by itself (switch on: BBS settings).',
                               'PoPT belt de partner niet vanzelf (inschakelen: BBS-instellingen).'),

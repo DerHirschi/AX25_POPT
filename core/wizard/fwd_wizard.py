@@ -7,9 +7,11 @@ what goes over this partner (private mail, bulletins all/none) -> preview. The m
 first (W9); routing lists, connect script, S&F password and timeouts stay in the BBS settings.
 
 Radio rule: a forward is a connect on air. The new partner never calls out by itself: noConnect on and no
-scheduled forward, unless the user ticks 'PoPT calls the partner every 30 min' in the preview (a sends-field,
-never on by default). Without the tick the partner can forward to us (incoming), and the sysop starts an
-outgoing forward by hand or switches it on in the BBS settings later.
+scheduled forward, unless the user ticks 'PoPT calls the partner' in the preview (a sends-field, never on by
+default): then noConnect is off (the BBS calls when mail waits, DEV-BBS BBS-8) and reverseFWD adds a call every
+30 min. Without the tick the partner can forward to us (incoming), and the sysop starts an outgoing forward by hand
+('FWD now') or switches it on in the BBS settings later. auto_conn (main switch of the automatic calls) is not
+touched; when it is off, the preview says so.
 
 Save: like W9 (BS1b) - read-modify-write of the BBS config with only the new partner added, then BBS.apply_cfg of
 the running BBS or bbs_cfg_check.apply_offline. The checks are the ones of the BBS settings
@@ -232,6 +234,8 @@ def notes(state: dict, bbs_cfg: dict = None, settings_open=None) -> list:
     ret = [Note('wz_note_fw_radio', (SCHEDULE_MIN,), icon='info', radio=True)]
     if not bbs_cfg.get('enable_fwd', True):
         ret.append(Note('wz_note_fw_pms', icon='warn'))
+    elif state.get('connect') and not bbs_cfg.get('auto_conn', True):
+        ret.append(Note('wz_note_fw_auto_conn_off', icon='info', radio=True))
     ret.append(Note('wz_note_fw_more', icon='info'))
     if callable(settings_open) and settings_open():
         ret.append(Note('wz_note_rn_settings_open', icon='warn'))

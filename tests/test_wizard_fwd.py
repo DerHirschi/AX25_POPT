@@ -179,6 +179,18 @@ class TestRadioRule(unittest.TestCase):
         from fnc.str_fnc import get_strTab
         self.assertIn(str(fwd_wizard.SCHEDULE_MIN), get_strTab('wz_fw_connect', 0))
 
+    def test_main_switch_off_note(self):
+        # auto_conn (main switch of the automatic calls, R42 Block A) is never touched; off -> said with the tick
+        for auto_conn, tick, shown in ((False, True, True), (False, False, False), (True, True, False)):
+            run = _walk(PARTNER, bbs=_bbs_cfg(auto_conn=auto_conn))
+            if tick:
+                run.set_sends('connect', True)
+            self.assertEqual('wz_note_fw_auto_conn_off' in [n.text_key for n in run.notes()], shown, (auto_conn, tick))
+            cfg = _FakeCfg(_bbs_cfg(auto_conn=auto_conn))
+            run.ctx = {'cfg': cfg, 'bbs': None, 'backup': None}
+            run.finish()
+            self.assertEqual(cfg.bbs['auto_conn'], auto_conn)
+
     def test_pms_note(self):
         run = _walk(PARTNER, bbs=_bbs_cfg(enable_fwd=False))
         self.assertIn('wz_note_fw_pms', [n.text_key for n in run.notes()])
@@ -254,7 +266,8 @@ class TestApply(unittest.TestCase):
         run.ctx = {'cfg': _FakeCfg(), 'bbs': None, 'backup': None}
         run.finish()
         keys |= {r.text_key for r in run.results}
-        keys |= {'wz_err_fw_no_bbs', 'wz_err_fw_own', 'wz_err_fw_exists', 'wz_err_fw_regio_needed', 'wz_res_fw_connect_on'}
+        keys |= {'wz_err_fw_no_bbs', 'wz_err_fw_own', 'wz_err_fw_exists', 'wz_err_fw_regio_needed', 'wz_res_fw_connect_on',
+                 'wz_note_fw_auto_conn_off'}
         from fnc.str_fnc import get_strTab
         for key in sorted(k for k in keys if k):
             self.assertTrue(key in _DE_EN_NL or get_strTab(key, 0, warning=False) != key, key)
