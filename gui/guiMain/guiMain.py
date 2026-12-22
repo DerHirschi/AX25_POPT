@@ -805,11 +805,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         ch_vars.rx_beep_tr  = False
 
         # self.main_class: gui.guiMainNew.TkMainWin
-        # user 22.12.: tick + green for RX-BEEP, ANSI and time alike (channel change and start)
-        on = bool(self.channel_index)
-        self.AX25StatusBar.show_channel_checks(rx_beep=on and bool(ch_vars.rx_beep_opt),
-                                               ansi=on and bool(getattr(ch_vars, 'ansi_opt', False)),
-                                               timestamp=on and bool(ch_vars.timestamp_opt))
+        # user 22.12.: tick + green for RX-BEEP (channel change and start); ANSI and time are in the channel tab
+        self.AX25StatusBar.show_channel_checks(rx_beep=bool(self.channel_index) and bool(ch_vars.rx_beep_opt))
+        for side in (getattr(self, 'tabbed_sideFrame', None), getattr(self, 'tabbed_sideFrame2', None)):
+            if hasattr(side, 'show_channel_checks'):
+                side.show_channel_checks()
 
     def sysMsg_to_qso(self, data: str, ch_index):
         self._GuiTasker.add_tasker_q(self.qso_frame.sysMsg_to_qso_task, (data, ch_index))

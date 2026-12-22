@@ -73,6 +73,8 @@ class SideTabbedFrame:
         self._rnr_var        = tk.BooleanVar(frame)
         self._t2speech_var   = tk.BooleanVar(frame, value=self._root_class.get_ch_var().t2speech)
         self._autoscroll_var = tk.BooleanVar(frame, value=self._root_class.get_ch_var().autoscroll)
+        self._ansi_var       = tk.BooleanVar(frame, value=False)        # G8, per channel (was in the status bar)
+        self._ts_var         = tk.BooleanVar(frame, value=False)        # time stamps, per channel (idem)
         self._cliRemote_var  = tk.BooleanVar(frame, value=True)
         # RTT
         self._rtt_worst_var = tk.StringVar(frame)
@@ -226,6 +228,13 @@ class SideTabbedFrame:
                                           command=self._chk_autoscroll
                                           )
         autoscroll.place(x=10, y=parm_y)
+        # ANSI colours and time stamps of this channel (user 22.12., KOORDINATION>GUI-100: from the status bar here,
+        # the state is the tick); not on the monitor channel 0
+        self._ansi_box = ttk.Checkbutton(tab1_kanal, text='ANSI', variable=self._ansi_var, command=self._chk_ansi)
+        self._ansi_box.place(x=150, y=200)
+        self._ts_box = ttk.Checkbutton(tab1_kanal, text=self._getTabStr('gtab_ts'), variable=self._ts_var,
+                                       command=self._chk_timestamp)
+        self._ts_box.place(x=150, y=225)
 
         # Remote /CLI Remote
         parm_y = 250
@@ -1222,6 +1231,8 @@ class SideTabbedFrame:
         if self._t2speech_var.get() != self._root_class.get_ch_var().t2speech:
             self._t2speech_var.set(self._root_class.get_ch_var().t2speech)
             ret = True
+        if self.show_channel_checks():      # the other side frame may have switched them
+            ret = True
         return ret
         # self._update_ch_echo()
 
@@ -1239,6 +1250,40 @@ class SideTabbedFrame:
 
     def _chk_t2speech(self):
         self._root_class.get_ch_var().t2speech = bool(self._t2speech_var.get())
+
+    def show_channel_checks(self):
+        """ channel change / start: ANSI and time from the channel's options (ChVars); off on channel 0 """
+        on = bool(self._root_class.channel_index)
+        ch_vars = self._root_class.get_ch_var()
+        ansi = on and bool(getattr(ch_vars, 'ansi_opt', False))
+        stamp = on and bool(getattr(ch_vars, 'timestamp_opt', False))
+        changed = (self._ansi_var.get(), self._ts_var.get()) != (ansi, stamp)
+        self._ansi_var.set(ansi)
+        self._ts_var.set(stamp)
+        for box in (getattr(self, '_ansi_box', None), getattr(self, '_ts_box', None)):
+            if box is not None:
+                box.state(['!disabled'] if on else ['disabled'])
+        return changed
+
+    def _chk_ansi(self):
+        if not self._root_class.channel_index:
+            self._ansi_var.set(False)
+            return
+        self._root_class.get_ch_var().ansi_opt = bool(self._ansi_var.get())
+        qso_frame = getattr(self._root_class, 'qso_frame', None)
+        if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
+            qso_frame.reset_ansi(self._root_class.channel_index)       # no half sequence from before
+
+    def _chk_timestamp(self):
+        """ time stamps before the QSO lines of this channel (not on the monitor channel 0) """
+        if not self._root_class.channel_index:
+            self._ts_var.set(False)
+            return
+        ch_vars = self._root_class.get_ch_var()
+        ch_vars.timestamp_opt = bool(self._ts_var.get())
+        qso_frame = getattr(self._root_class, 'qso_frame', None)
+        if ch_vars.timestamp_opt and qso_frame is not None and hasattr(qso_frame, 'stamper'):
+            qso_frame.stamper.reset(self._root_class.channel_index)
 
     def _chk_autoscroll(self):
         self._root_class.get_ch_var().autoscroll = bool(self._autoscroll_var.get())

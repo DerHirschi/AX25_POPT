@@ -37,8 +37,6 @@ class AX25StatusFrame(ttk.Frame):
         self._status_rtt_var    = tk.StringVar(self)
         self._status_t3_var     = tk.StringVar(self)
         self.rx_beep_var        = tk.IntVar(self)
-        self.ts_box_var         = tk.IntVar(self)
-        self.ansi_var           = tk.IntVar(self)       # G8
         # ================================
         # user 22.12.: protocol details fold out under the bar (closed by default, remembered)
         gui_parm = POPT_CFG.load_guiPARM_main()
@@ -234,40 +232,7 @@ class AX25StatusFrame(ttk.Frame):
                                           highlightthickness=0,
                                           )
         self.rx_beep_box.pack(side='left', anchor='w')
-        # Checkbox ANSI colours (G8, per channel)
-        self.ansi_box = tk.Checkbutton(rx_beep_f,
-                                       text="ANSI",
-                                       bg=bg,
-                                       font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                       activebackground=bg,
-                                       background=bg,
-                                       borderwidth=0,
-                                       onvalue=1, offvalue=0,
-                                       foreground=fg,
-                                       variable=self.ansi_var,
-                                       command=self._chk_ansi,
-                                       border=False,
-                                       relief="flat",
-                                       highlightthickness=0,
-                                       )
-        self.ansi_box.pack(side='left', anchor='w')
-        # Checkbox time stamps in the QSO window (per channel; the dead 'T-S' box of before, sketch 22.12.)
-        self.ts_box = tk.Checkbutton(rx_beep_f,
-                                     text=get_strTab('gtab_ts', POPT_CFG.get_guiCFG_language()),
-                                     bg=bg,
-                                     font=(FONT_STAT_BAR, STAT_BAR_SIZE),
-                                     activebackground=bg,
-                                     background=bg,
-                                     borderwidth=0,
-                                     onvalue=1, offvalue=0,
-                                     foreground=fg,
-                                     variable=self.ts_box_var,
-                                     command=self._chk_timestamp,
-                                     border=False,
-                                     relief="flat",
-                                     highlightthickness=0,
-                                     )
-        self.ts_box.pack(side='left', anchor='w')
+        # ANSI and time stamps (per channel) are in the side frame's channel tab now (user 22.12., KOORDINATION>GUI-100)
         # user 22.12.: the tick was missing (indicator in the bar colour on the default white select colour):
         # the indicator box takes the bar colour, the tick the text colour; on = green like RX-BEEP
         for box in self._check_boxes():
@@ -374,47 +339,18 @@ class AX25StatusFrame(ttk.Frame):
 
     # ===========================================
     def _check_boxes(self) -> tuple:
-        return self.rx_beep_box, self.ansi_box, self.ts_box
+        return (self.rx_beep_box,)
 
     def _paint_check(self, box, on: bool):
-        """ one look for the three channel switches: ticked and green when on, the bar colour when off """
+        """ RX-BEEP: ticked and green when on, the bar colour when off """
         bg = 'green' if on else self._get_colorMap()[1]
         if box.cget('bg') != bg:
             box.configure(bg=bg, activebackground=bg, background=bg, selectcolor=bg)
 
-    def show_channel_checks(self, rx_beep: bool, ansi: bool, timestamp: bool):
-        """ channel change / start: ticks and colours from the channel's options (ChVars) """
-        for var, box, on in ((self.rx_beep_var, self.rx_beep_box, rx_beep), (self.ansi_var, self.ansi_box, ansi),
-                             (self.ts_box_var, self.ts_box, timestamp)):
-            var.set(1 if on else 0)
-            self._paint_check(box, bool(on))
-
-    # ===========================================
-    def _chk_ansi(self):
-        ch_vars = self._gui_root.get_ch_var()
-        if not self._gui_root.channel_index:
-            self.ansi_var.set(0)
-            self._paint_check(self.ansi_box, False)
-            return
-        ch_vars.ansi_opt = bool(self.ansi_var.get())
-        self._paint_check(self.ansi_box, ch_vars.ansi_opt)
-        qso_frame = getattr(self._gui_root, 'qso_frame', None)
-        if qso_frame is not None and hasattr(qso_frame, 'reset_ansi'):
-            qso_frame.reset_ansi(self._gui_root.channel_index)       # no half sequence from before
-
-    # ===========================================
-    def _chk_timestamp(self):
-        """ time stamps before the QSO lines of this channel (not on the monitor channel 0) """
-        ch_vars = self._gui_root.get_ch_var()
-        if not self._gui_root.channel_index:
-            self.ts_box_var.set(0)
-            self._paint_check(self.ts_box, False)
-            return
-        ch_vars.timestamp_opt = bool(self.ts_box_var.get())
-        self._paint_check(self.ts_box, ch_vars.timestamp_opt)
-        qso_frame = getattr(self._gui_root, 'qso_frame', None)
-        if ch_vars.timestamp_opt and qso_frame is not None and hasattr(qso_frame, 'stamper'):
-            qso_frame.stamper.reset(self._gui_root.channel_index)
+    def show_channel_checks(self, rx_beep: bool):
+        """ channel change / start: tick and colour from the channel's option (ChVars) """
+        self.rx_beep_var.set(1 if rx_beep else 0)
+        self._paint_check(self.rx_beep_box, bool(rx_beep))
 
     # ===========================================
     def _chk_rx_beep(self):
