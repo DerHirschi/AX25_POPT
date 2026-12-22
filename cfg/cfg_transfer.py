@@ -544,7 +544,10 @@ IMPORT_LOCAL_PATHS = {
     'bbs_main': (('web_bl_dist',),
                  # quick switch 'FWD active' (BBS>CONFIG-9, R41): the state of this BBS, a file neither pauses nor
                  # resumes its forward
-                 ('fwd_paused',)),
+                 ('fwd_paused',),
+                 # bulletin groups (58d, BBS>CONFIG-10): the confirmed group names and each partner's group are a
+                 # decision of this sysop; a foreign file neither confirms a group nor puts a partner into one
+                 ('fwd_bl_groups_ok',), ('fwd_bbs_cfg', '*', 'fwd_bl_group')),
     # converse protection (bans, filters, regex patterns): this host's own; a foreign file must neither bring
     # nor lift them (SECURITY>CONVERSE-8 SOLL-2)
     'converse': (('guard',),),

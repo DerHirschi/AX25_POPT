@@ -187,6 +187,7 @@ def getNew_BBS_cfg():
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
+        fwd_bl_groups_ok = [],          # bulletin groups (58d) confirmed by this sysop; only these take effect
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
@@ -244,6 +245,7 @@ def getNew_BBS_FWD_cfg():
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
         fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
+        fwd_bl_group    = '',       # bulletin group of this partner (58d), '' = none; name A-Z0-9_- up to 16 chars
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -604,6 +606,9 @@ def getNew_maniGUI_parm():
         gui_parm_text_font          = '',
         gui_parm_ax25_details       = True,
         gui_parm_ax25_details_open  = False,
+        # settings window (DEV-GUI-2, R41): the page shown last, kept over a restart (window state; '' = the
+        # first page, an unknown name too: cfg/settings_page.py)
+        gui_parm_settings_page      = '',
     )
 
 
