@@ -151,11 +151,14 @@ fallback applies (section 5).
    - Total cap per connection (R42, decision DEV-Plan-Protokoll PLAN-PROTOKOLL>AX25-37 b, built by DEV-AX25 in
      409b2726): the held time is summed per connection since the other station was last heard (any frame of
      the other station for this link; an acknowledgement that moves V(A) comes in such a frame). From
-     `TX_HOLD_TOTAL_S` = 300 s (2 × `TX_HOLD_MAX_S`) on, `t1_hold` holds no more until the other station is
+     300 s (2 × `TX_HOLD_MAX_S`, see below) on, `t1_hold` holds no more until the other station is
      heard again: T1 runs, N2 counts. The cap per T1 start stays. One INFO log line per connection when the
      total cap applies. With a permanent carrier and a silent other station the connection gives up with N2 20
-     after about 590 s (before: about 3440 s). Whether the 300 s become a port parameter
-     (`parm_T1_hold_total`) is decided by the coordination (open).
+     after about 590 s (before: about 3440 s).
+   - The 300 s are the port parameter `parm_T1_hold_total` (decision coordination, DEV-AX25 2df0efb5): seconds,
+     range 0–3600 (`PORT_LIMITS`), factory value 300 (`getNew_port_cfg`); old ports get 300 on loading.
+     0 = no total cap, only the 150 s per T1 start as before. Schema `ax25.timer`: „T1-Halt gesamt“ /
+     "T1 hold in total". The INFO log line names `parm_T1_hold_total`.
    - The matcher is unchanged by this: its time limit standing still during DCD is uncritical with the total
      cap on the connection side.
    - n2, RTT and Karn stay unchanged while holding.
