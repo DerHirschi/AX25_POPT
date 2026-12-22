@@ -975,15 +975,19 @@ ordinary PRP frame (section 2), never compressed:
 6. A wrong tag: security notice `prp_ui_bad_tag` (warn, `call:<base call>`), over AXIP also
    `report('axip', ip, 'prp_ui_bad_tag')` (group login, no ban). After 5 wrong tags in 10 min only the log and
    the notice pause for 30 min; valid tags are still accepted.
-7. A request seen again (same SERVICE, REQ_ID, COUNTER, TAG, cache of 16 per peer) gets the stored answer
-   again, without running the service, at most 3 times and at least 6 s apart; further repeats are dropped.
+7. A request seen again gets the stored answer again, without running the service, at most 3 times and at least
+   6 s apart; further repeats are dropped. "Seen again" (appendix C, C.3.1): valid tag, counter above the last
+   one (point 5 as always), and the same SERVICE, REQ_ID and DATA as a request in the cache (16 per peer). Same
+   REQ_ID with other DATA is a new request. The stored answer is signed again on release with a new counter and
+   REQ_COUNTER = the counter of the repeat. (Before appendix C: same SERVICE, REQ_ID, COUNTER, TAG.)
 
 ### B.5 Send
 
 - Request: the burst planner queues it; the counter is taken and written to disk when the planner releases the
   frame for sending (C.3.1; before appendix C: when it was queued).
 - Repeat when no answer: after 6 s + 4 s per digi + 2 × air time, doubled each time, plus up to 25 % random,
-  at most 3 repeats; then the caller is told "no answer".
+  at most 3 repeats; then the caller is told "no answer". A repeat keeps REQ_ID and DATA and gets a new counter
+  and tag on release (C.3.1); an answer counts if its REQ_COUNTER is the counter of any send of this request.
 - Answer: signed with a new counter of its own and the request counter, back over the reversed digi path,
   with priority.
 - If signing the answer fails (disk full), the service has run but no answer goes out; the sender's repeat is
@@ -1030,7 +1034,7 @@ The handler runs in the hub thread and checks its own rights per call (for GPIO 
 |---|---|
 | Status | **draft 2 for review** (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`); draft 1 `c11c8e1a` not accepted (PLAN-PROTOKOLL>PRP-3: MUSS 1 counter order, MUSS 2 unsigned pieces, SOLL 3–6, KANN 7 – all taken in). Nothing of it is built. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No code before release. No OTA update (user 21.12.). |
 | Builds on | appendix B (keys, tag, counters, channel rules, burst planner, hub), section 2 (PRP frame) |
-| Changes B | B.5 send side only (counter at release, C.3.1); nothing on the wire |
+| Changes B | B.5 send side (counter at release, also for repeats) and B.4 point 7 receive side (repeat known by SERVICE, REQ_ID, DATA), C.3.1; nothing on the wire. DEV-Security asked (B was accepted by SECURITY>PRP-23/-24) |
 | Planned code | `prp/prp_ui/obj_frame.py` (format), `prp/prp_ui/obj_send.py`, `prp/prp_ui/obj_recv.py`, `prp/prp_ui/obj_store.py` (piece store), hub hooks; monitor `prp/prp_mon_decoder.py`. Display and acceptance in the file transfer manager: DEV-FileTransfer (C.10) |
 | Decisions | D1 decided (Koordination 22.12., from the user's PRIO 76 "passive file transfer"): PoPT ↔ PoPT files go this way, PACSAT only for later interop. D2–D5 taken by DEV-Plan-Protokoll as recommended (C.13) |
 
@@ -1120,12 +1124,17 @@ BODY of OPT 42 `OCTL` (after unescaping):
    pair and direction therefore leave in counter order, whatever the priority order in the planner.
 2. Every release of an `OCTL`, also a repeat (`ANN` per round, `QRY`, `GAPS` beacon), gets a **new counter and a
    new tag**. The request cache of B.4 point 7 is for OPT 40 only.
-3. A stored OPT 40 answer that is sent again (B.4 point 7) gets a new counter and tag on release; REQ_COUNTER still
-   binds it to the request.
-4. An OPT 40 request repeat keeps its counter (the server's request cache needs it). So that no newer counter of the
-   same pair and direction overtakes it, the planner releases **no `OCTL` to a peer while an OPT 40 request to this
-   peer is open** (stop-and-wait, B.2); objects wait at most until the request is answered or given up.
+3. **No exception**: an OPT 40 request repeat also gets a new counter and tag on release; it keeps REQ_ID and
+   DATA. The server recognises it by (SERVICE, REQ_ID, DATA) in its request cache (B.4 point 7, receive side
+   changed) and sends the stored answer again, signed anew with a new counter and REQ_COUNTER = the counter of the
+   repeat; the service does not run twice. The requester takes an answer whose REQ_COUNTER is the counter of any
+   send of its open request (at most 4).
+4. So every release takes the next counter, and frames of one pair and direction leave in counter order, also
+   when both stations ask at the same time (answers have priority) and with OCTL frames in between. No send is
+   held back for counter reasons. Protection against replays stays the strictly rising counter (B.4 point 5); the
+   cache only prevents running a service twice.
 5. The receiver stays as in B.4: strictly rising counter per direction.
+6. Agreed with DEV-Security for the change of B.4 point 7 (receive side): see the status line of this appendix.
 
 #### C.3.2 Block hash list
 
@@ -1161,7 +1170,7 @@ BODY of OPT 42 `OCTL` (after unescaping):
    complete answers `HAVE` = 2, and the transfer ends at once with `DONE ok` (nothing sent). No answer: send
    everything (directed: after 3 `ANN` without answer → given up, the caller is told).
 3. **Round r** (r = 1, 2, …, at most `rounds_max`, default 6): put the wanted pieces in index order into the burst
-   planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first; C.3.1 point 4).
+   planner of the port (B.6, lowest priority: datagrams of appendix B and connected traffic first).
    The last piece of the round carries FLAGS bit 0.
 4. **Ask**: when the planner has sent the last piece, `QRY` with ROUND r. Wait for `GAPS` up to `gap_wait`
    (default 2 × retry time of B.5, at least 20 s; broadcast `bc_gap_wait`, default 60 s).
@@ -1289,7 +1298,7 @@ same time; a round never sends a piece twice.
 | `obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
 | `obj_in_max` | 200 MiB | 1 MiB – 10 GiB | received files in `data/prp_ui_in/` (C.10) |
 | `obj_in_max_sender` | 20 MiB | 1 MiB – `obj_in_max` | received files per sender |
-| `obj_psize` | 200 | 32 – 200 | piece size sent (D4) |
+| `obj_psize` | 200 | 32 – 200 | piece size sent (D4); with `obj_max` it must keep `L` + `N` ≤ 65 536: checked on saving, else `obj_max` is cut to fit (e.g. `PSIZE` 32 → ≈ 2 MiB) |
 | `rounds_max` | 6 | 1 – 10 | rounds of the sender |
 | `bc_resend_max` | 1 × (`L`+`N`) | 0 – 3 × (`L`+`N`) | pieces resent per broadcast object after round 1 |
 | `gap_beacon_s` | 300 | 120 – 3600 | gap beacon |
@@ -1325,7 +1334,10 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 | T14 | connected traffic (AX.25 link with CLI text) on the same port during a transfer | the link's frames are never held by object frames |
 | T15 | digi variant (`digi`) | only the copy after the last digi counts; complete |
 | T16 | monitor decoder | lines for `ANN`, `PIECE`, `QRY`, `GAPS`, `DONE` as in C.14 |
-| T17 | counter order: OPT 40 request and `OCTL` to the same peer queued together, also with repeats | both arrive, none dropped as old; no `OCTL` released while the request is open |
+| T17 | counter order: OPT 40 request, OPT 40 answer and `OCTL` to the same peer queued together, also with repeats | all arrive, none dropped as old |
+| T17a | both stations ask at the same time; A's first request is lost, B's request is answered by A (newer counter) | A's repeat (new counter) is accepted, the service runs exactly once |
+| T17b | A's request arrives, B's answer is lost; A repeats | B sends the stored answer, new counter, REQ_COUNTER = counter of the repeat; A takes it; service ran once |
+| T17c | same REQ_ID with other DATA | treated as a new request |
 | T18 | OID collision: two objects with equal OID, different HASH | treated as two objects; no piece of one counts for the other |
 | T19 | forged broadcast `GAPS` (all pieces, every round) | resends stop at `bc_resend_max`, log line, `DONE given up` |
 | T20 | forged `QRY` to `PRPDAT` with old / far ROUND, and repeated | ignored, or at most one `GAPS` per OID and round |
@@ -1354,7 +1366,9 @@ profile `funk_cb_2212` where stated. Each line is one test; "pass" is what must 
 
 - PoPT without appendix C sees OPT 41/42 as unknown OPT in a UI frame: not handled, shown as UI text (only OPT 40 is
   taken by the hub). No version gate needed.
-- Appendix B is unchanged on the wire. On the send side B.5 changes (counter at release, C.3.1); a station with the
-  old B.5 and one with the new one work together, because both send strictly rising counters per pair.
+- Appendix B is unchanged on the wire. B.5 (send) and B.4 point 7 (receive) change (C.3.1). Mixed versions work:
+  a new sender's repeat at an old receiver counts as a new request (the service may run twice – B.5 already asks
+  for absolute commands); an old sender's repeat with its old counter is treated as before (cache hit if the
+  original arrived, else refused as old).
 - Foreign software sees UI frames with PID F0 to the station or to `PRPDAT`: binary text in their monitor, as
   with OPT 40 today.
