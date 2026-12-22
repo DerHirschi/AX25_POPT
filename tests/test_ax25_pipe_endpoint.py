@@ -202,6 +202,24 @@ class TestS6ConnHooks(unittest.TestCase):
         conn.pipe = 'old'                               # the setter writes the old pipe
         self.assertEqual((conn.pipe, conn._pipe), ('old', 'old'))
 
+    def test_close_after_detach_keeps_the_link(self):
+        """ TESTWACHE>AX25-3 / CORE>AX25-21: the pipe was removed (link stays); a later close() (backend error,
+            port closed) must not send DISC; on_end stays once """
+        conn = self._conn()
+        conn._reinit_cli = lambda: None
+        discos = []
+        conn.request_conn_disco = discos.append
+        ends = _Ends()
+        ep = ConnPipeEndpoint(_channel(), len, ends)
+        ep.attach(conn)
+        AX25Conn.del_pipe_fm_conn(conn)
+        ep.close('backend error')
+        self.assertEqual((discos, ends), ([], ['detached: pipe removed']))
+        ep2 = ConnPipeEndpoint(_channel(), len, _Ends())       # without detach close() still ends the link
+        ep2.attach(conn)
+        ep2.close('backend error')
+        self.assertEqual(discos, ['pipe: backend error'])
+
     def test_dx_mode_undone_by_the_binding(self):
         """ CORE>AX25-20 SOLL-1: a pipe is not capped by the DX mode (X11); set_app_bind undoes it """
         conn = self._conn()
@@ -233,6 +251,10 @@ class TestS6ConnHooks(unittest.TestCase):
         conn._popt_handler.pipe_manager.attach_to_conn = lambda c, cfg: 1 / 0
         with self.assertLogs('PoPT', 'ERROR'):
             self.assertFalse(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
+        conn._popt_handler = SimpleNamespace()                  # no pipe manager: no old AX25Pipe any more
+        with self.assertLogs('PoPT', 'ERROR'):
+            self.assertFalse(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
+        self.assertIsNone(conn._pipe)
 
     def test_remove_pipe_keeps_the_link(self):
         conn = self._conn()

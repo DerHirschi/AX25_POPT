@@ -58,6 +58,7 @@ class ConnPipeEndpoint:
         self._rx_pending = bytearray()
         self._conn = None
         self._closed = False
+        self._detached = False          # the pipe went, the link stays: close() must not end it
         self._rnr = False
         self.counters = dict(rx=0, tx=0, rx_dropped=0)
 
@@ -93,12 +94,14 @@ class ConnPipeEndpoint:
             to_ax25. on_end now. """
         self._closed = True
         conn = self._conn
-        if conn is not None:
+        if conn is not None and not self._detached:
             conn.request_conn_disco(f'pipe: {reason}' if reason else 'pipe')
         self._end(f'closed: {reason}' if reason else 'closed')
 
     def detach(self, conn, reason=''):
-        """ port thread: the pipe is removed, the link stays (del_pipe_fm_conn). RNR off, on_end once. """
+        """ port thread: the pipe is removed, the link stays (del_pipe_fm_conn). RNR off, on_end once; a later
+            close() (backend error, port closed) ends nothing more (TESTWACHE>AX25-3) """
+        self._detached = True
         self._closed = True
         if getattr(conn, 'app_bind', None) is self:
             if self._rnr:
