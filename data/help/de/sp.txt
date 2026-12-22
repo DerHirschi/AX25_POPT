@@ -11,5 +11,7 @@ Ohne @ gilt die fuer <call> gelernte Heimat-BBS; gibt es keine, bleibt
 die Nachricht in dieser Mailbox.
 Danach fragt PoPT nach dem Titel (leerer Titel bricht ab) und dem Text.
 Den Text mit /EX oder Strg-Z in einer eigenen Zeile beenden.
+Ein Telnet-Gast ohne Login darf nicht senden (nur ein SP an den Sysop
+dieser Box, wenn der Sysop das erlaubt).
 Beispiel:
   SP MD1ABC@MD1NOD.#EX.DEU.EU

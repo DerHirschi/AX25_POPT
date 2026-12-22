@@ -4,5 +4,7 @@
 @see UDB, USER
 Without value: shows the stored value. With value: stores it in the user
 database of this station. Only the first word is stored.
+A Telnet guest without login stores nothing (the user database stays
+unchanged).
 Example:
   QTH Musterstadt

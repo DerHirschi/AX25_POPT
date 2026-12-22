@@ -4,6 +4,7 @@
 @see SP, R
 Sends a personal reply to the sender of message <number> (bulletin or one
 of your personal messages). The title is "Re: <title>"; PoPT asks for the
-text only (end with /EX or Ctrl-Z).
+text only (end with /EX or Ctrl-Z). A Telnet guest without login may not
+reply.
 Example:
   SR 42

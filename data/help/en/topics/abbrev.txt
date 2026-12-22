@@ -1,6 +1,14 @@
 @short Abbreviating commands
 Every command can be abbreviated as long as it stays unique among the
 commands you may use. Some commands have a fixed short form that wins over
-others, shown in brackets: CONNECT (C) - 'C' is always CONNECT.
-If an abbreviation fits several commands, PoPT lists them.
+others, shown in brackets, e.g. CONNECT (C). If an abbreviation fits
+several commands, PoPT lists them.
+Fixed short forms at the node (like TNN):
+  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
+  R  ROUTES   S  STAT      T  TALK      U  USER
+  BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
+  S P / S E / S L / S I = PSTAT / CSTAT / BWSTAT / IPSTAT
+In the mail box: L list, R read, S send, K kill, A ALTER (there is no
+CONNECT there).
 The help shows the short form: ? <command> or HELP <command>.

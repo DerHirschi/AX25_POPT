@@ -4,6 +4,7 @@
 @syntax GUEST DEL <Nr>
 @see SHOUT
 Zeigt die neuesten n Einträge des Gästebuchs (ab Werk 10, höchstens 50),
-den neuesten zuerst, mit Nummer, Datum, Rufzeichen und Text.
+den neuesten zuerst, mit Nummer, Datum, Rufzeichen und Text. Das Gästebuch
+ist ab Werk aus; der Sysop schaltet es ein.
 @sysop
 GUEST DEL <Nr> löscht einen Eintrag (nur nach dem Sysop-Login SYS).
