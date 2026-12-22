@@ -94,7 +94,13 @@ class IpRouter:
     # ------------------------------------------------------------------ local delivery
     def _local(self, header: c.IpHeader, payload: bytes):
         svc = self.svc
-        if header.protocol == c.ICMP_PTCL and not header.is_fragment:
+        if header.is_fragment:
+            # IP-RX2: fragments never reach the protocol switch on their own (RFC 791, RFC 1122 3.2.2)
+            whole = svc.reasm.add(header, payload)
+            if whole is None:
+                return
+            header, payload = whole
+        if header.protocol == c.ICMP_PTCL:
             svc.count('ipInDelivers')
             self.icmp_input(header, payload)
             return

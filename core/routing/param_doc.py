@@ -1118,6 +1118,21 @@ DOC = {
             'Vorgabe 256 beibehalten; nur erhöhen, wenn alle Gegenstellen auf dem Port längere Frames annehmen.',
             'Keep the default 256; raise it only if every peer on the port takes longer frames.'),
         gui=_IP),
+    'ip.limits.reasm_timeout': Doc('ip', ('Wartezeit IP-Fragmente', 'IP fragment wait'),
+                                   ('So lange wartet ein Fragment an die eigene Adresse auf die übrigen Teile.',
+                                    'How long a fragment to the own address waits for the other parts.'),
+                                   ('PoPT setzt Datagramme an die eigene Adresse zusammen (RFC 791). Fehlt nach '
+                                    'dieser Zeit noch ein Teil, wird alles verworfen; war das erste Fragment da, '
+                                    'geht ICMP „time exceeded“ (Code 1) zurück. Ein Datagramm hat höchstens '
+                                    '65535 Byte, alle Puffer zusammen höchstens 256 KiB. Steht in IPSTAT als '
+                                    'ipReasmTimeout.',
+                                    'PoPT reassembles datagrams to the own address (RFC 791). If a part is still '
+                                    'missing after this time, all is dropped; if the first fragment was there, ICMP '
+                                    '"time exceeded" (code 1) goes back. A datagram has 65535 bytes at most, all '
+                                    'buffers together 256 KiB at most. Shown in IPSTAT as ipReasmTimeout.'),
+        advice=('Vorgabe 30 s beibehalten; auf langsamen Wegen mit vielen Fragmenten länger.',
+                'Keep the default 30 s; longer on slow paths with many fragments.'),
+        gui=_IP),
     'ip.ports.*.ip': Doc('ip', ('IP auf dem Port', 'IP on the port'), ('IP-Datagramme auf diesem Port zulassen.',
                                                                       'Allow IP datagrams on this port.'),
                          ('Vorgabe an.', 'Default on.'),

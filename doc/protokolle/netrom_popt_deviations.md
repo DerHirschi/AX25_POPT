@@ -169,7 +169,7 @@ Only where PoPT differs from TNN.
 
 Keys (`core/routing/ip/ip_config.py`): `ip.my_ip`, `my_bits`, `routes` (with `dynamic`, like TNN RTDYNAMIC),
 `arp`, `kernel` (TUN, off by default), `ports`, `no_ip_links`, `limits` (`arp_per_min` 1, `icmp_per_sec` 1,
-`netrom_queue` 16, `rx_max_info` 256, `ax25_mtu` 256). `params.autoipr` is 3.
+`netrom_queue` 16, `rx_max_info` 256, `ax25_mtu` 256, `reasm_timeout` 30). `params.autoipr` is 3.
 
 Local only (not visible):
 - Several stations report the same network: the first keeps route or ARP entry, the others wait and take over
@@ -187,6 +187,7 @@ Visible:
 | ICMP errors | limited to `icmp_per_sec` | – | `ip_service.py` |
 | Longest IP UI frame | `rx_max_info` 256, settable (0 = no limit); datagrams reassembled on interlinks are not limited | 256, fixed (manual, (ARP)) | `ip_ax25.py` |
 | IP datagram longer than the AX.25 MTU | fragmented to `ax25_mtu` 256 (RFC 791, 0 = one frame as before; options after the first fragment only with the copy bit, also on NET/ROM); with DF ICMP 'fragmentation needed' with the MTU | fragments on NET/ROM (manual, (ARP)); on AX.25 not described | `ip_router.py`, `ip_service.py` |
+| IP fragments to the own address | reassembled (RFC 791, one buffer per src/dst/protocol/ident); `reasm_timeout` 30 s, then dropped and ICMP time exceeded (code 1) if fragment 0 was there; 65535 bytes per datagram, 256 KiB in all; no ICMP error for a single fragment (RFC 1122 3.2.2) | not described in the manual; `STAT I` shows ipReasmTimeout 30 | `ip_reasm.py` |
 | IP over NET/ROM | queue over `netrom_queue`: dropped | – | `ip_netrom.py` |
 | AX.25 VC mode (ARP entry `VC`) | not built; such entries are sent as UI datagrams and counted (`ax25_vc_as_dg`). Not usable on DAMA ports, where the TNN manual requires VC. Planned after the switch (sketch S3) | AX.25 connection as IP link | `ip_ax25.py` |
 | Dynamic addresses for users (`IPR +`, `ARP +`) | not built; only the `D` flag of a route exists, users get "sysop only". Planned after the switch (sketch S4) | user gets an address from the dynamic range of the port (1 h after last use) and switches the connection to IP | `cli_cmd_ip.py` |
@@ -394,6 +395,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | ICMP errors | limited | `ip.limits.icmp_per_sec` 1 |
 | IP datagram in one UI frame longer than the limit | dropped, counter `ax25_rx_too_long` | `ip.limits.rx_max_info` 256 (0–4096, 0 = off) |
 | IP datagram longer than the AX.25 MTU | fragmented; DF: ICMP 'fragmentation needed', counter `ipFragFails` | `ip.limits.ax25_mtu` 256 (0–4096, 0 = off, min. 68) |
+| Fragments to the own address | reassembled; missing parts: dropped after the time, counter `ipReasmFails` | `ip.limits.reasm_timeout` 30 (5–255 s) |
 | blocked caller (UserDB) | CONACK with choke | – |
 | frames from a refused auto station to the node call | dropped | – |
 | L2 queue of the next hop full | circuit holds new frames in the L4 | `params.l4_l2_queue` 4 (0–50, 0 = off) |
@@ -438,6 +440,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | – | R42 | 3.12: circuits to a node gone from the node list end after `params.l4_node_gone` (60 s), DiscReq at once | TNN, XRouter, BPQ: not on the wire |
 | – | R42 | 3.6: IP datagrams in one UI frame longer than `ip.limits.rx_max_info` (256) are dropped, like TNN | TNN: same; others: PoPT drops their longer IP UI frames as TNN does |
 | – | R42 | 3.6: IP over AX.25 fragmented to `ip.limits.ax25_mtu` (256), DF: ICMP 'fragmentation needed' (IP-RX1) | TNN, others: get fragments of at most 256 bytes; the end station reassembles |
+| – | R42 | 3.6: IP fragments to the own address are reassembled (IP-RX2); before, each one got ICMP 'protocol unreachable' | TNN, others: pings and datagrams over 256 bytes to PoPT are answered |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.

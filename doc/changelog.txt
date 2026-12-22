@@ -61,6 +61,9 @@ Neu:
 - Routing/IP: Längere IP-Datagramme sendet PoPT auf AX.25-Ports jetzt in Fragmenten zu höchstens 256 Byte (RFC 791),
   damit PoPT- und TNN-Gegenstellen sie annehmen; ist „nicht fragmentieren“ gesetzt, geht ICMP „fragmentation
   needed“ an den Absender. Einstellbar unter Routing › Konfiguration › IP › Grenzen (IP-MTU auf AX.25, 0 = ungeteilt).
+- Routing/IP: PoPT setzt IP-Fragmente an die eigene Adresse wieder zusammen; ein Ping über 256 Byte wird jetzt
+  beantwortet. Fehlt nach 30 s (einstellbar) noch ein Teil, wird das Datagramm verworfen. Vorher bekam jedes
+  Fragment ein falsches ICMP „protocol unreachable“.
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
   (ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
   beantwortet genau ein altes Prompt "Enter password chars>" in den nächsten 30 Sekunden. Nur bei direkter

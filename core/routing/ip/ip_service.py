@@ -16,6 +16,7 @@ from core.routing.ip.ip_config import DEFAULT_LIMITS, AX25_MTU_MIN, normalize_ip
 from core.routing.ip.ip_inp import IpInpBinding
 from core.routing.ip.ip_kernel import KernelTun
 from core.routing.ip.ip_netrom import NetromIpIface
+from core.routing.ip.ip_reasm import Reassembly
 from core.routing.ip.ip_ping import PingService
 from core.routing.ip.ip_router import IpRouter
 from core.routing.ip.ip_tables import ArpTable, IpRouteTable, NETROM, KERNEL
@@ -49,6 +50,7 @@ class IpService:
         self.netrom = NetromIpIface(self)
         self.ax25 = Ax25IpIface(self)
         self.ping = PingService(self)
+        self.reasm = Reassembly(self)
         self.kernel = None
         self._icmp_window = (0, 0)       # (second, count)
 
@@ -63,6 +65,7 @@ class IpService:
         """Engine.load_config() (worker or start, db.lock held)."""
         old_ip, old_bits = self.my_ip, self.my_bits
         self.cfg = normalize_ip_cfg(routing.get('ip', {}))
+        self.mib['ipReasmTimeout'] = self.limit('reasm_timeout')
         self.my_ip = c.ip2int(self.cfg['my_ip']) if self.cfg['my_ip'] else 0
         self.my_bits = self.cfg['my_bits'] if self.my_ip else 0
         # static entries are rebuilt from the config, automatic ones stay
@@ -102,6 +105,7 @@ class IpService:
             self.routes.add(c.ip2int(kcfg['ip']), kcfg['bits'], 0, KERNEL)
 
     def stop(self):
+        self.reasm.clear()
         if self.kernel is not None:
             self.kernel.stop()
             self.kernel = None
@@ -188,6 +192,7 @@ class IpService:
 
     # ------------------------------------------------------------------ timers
     def minute_tick(self):
+        self.reasm.expire()             # buffers also expire on the next fragment
         for entry in self.arp.minute_tick():
             # arpsrv(): with the entry its automatic /32 route goes
             self.routes.drop(entry.dest, 32, automatic=True)
