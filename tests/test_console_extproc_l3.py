@@ -25,6 +25,15 @@ class TestL3Build(Base):
         self.assertIn('serial /dev/ttyUSB0 DTR inverted', lines)
         self.assertIn('restart    no', lines)
 
+    def test_describe_ptt_forms(self):
+        """ review PLAN-HEADLESS>DIREWOLF-6: cm108 keeps its device, 'inverted' only for serial/gpio """
+        for gen, text in ((dict(ptt_type='cm108', ptt_device='', ptt_invert=True), 'cm108 (auto)\n'),
+                          (dict(ptt_type='gpio', ptt_gpio=17, ptt_invert=True), 'gpio 17 inverted\n'),
+                          (dict(ptt_type='none', ptt_invert=True), 'none\n')):
+            inst = dict(name='dw-port1', exe=self.exe, conf_mode=dwc.CONF_MODE_POPT, kiss_port=10094,
+                        gen=dict(dwc.new_gen(mycall='MD1ABC'), **gen))
+            self.assertIn('  PTT        ' + text, '\n'.join(cx.describe(inst, 1)) + '\n')
+
     def test_factory_values(self):
         inst, _port, _notes = cx.build(FakeCfg(), 1, exe=self.exe)
         self.assertEqual(inst['gen']['modem'], 1200)

@@ -190,10 +190,10 @@ def describe(inst: dict, port_id: int) -> list:
             ptt += f" {gen.get('ptt_device', '')} {gen.get('ptt_line', '')}"
         elif ptt == 'gpio':
             ptt += f" {gen.get('ptt_gpio', '')}"
-        if ptt.split()[0] in ('serial', 'gpio') and gen.get('ptt_invert'):
-            ptt += ' inverted'
         elif ptt == 'cm108':
             ptt += f" {gen.get('ptt_device', '') or '(auto)'}"
+        if gen.get('ptt_type') in ('serial', 'gpio') and gen.get('ptt_invert'):
+            ptt += ' inverted'
         lines += [f"  conf       written by PoPT (MYCALL {gen.get('mycall', '')}, KISSPORT {inst.get('kiss_port')})",
                   f"  sound card {gen.get('adevice', '')}",
                   f"  modem      {gen.get('modem', '')} Bd",
