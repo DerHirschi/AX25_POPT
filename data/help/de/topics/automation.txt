@@ -1,6 +1,6 @@
 # PoPT CLI-Hilfe (automation, de) - Zeilen <= 79, siehe data/help/README.txt
 @short Automation: eigene Regeln, Sendebremse und Meldungen
-@see SCHED, BEACON, SYS
+@see RULE, SCHED, BEACON, SYS
 @sysop
 Regeln verbinden einen Auslöser (Uhrzeit, Zeitfenster, GPIO, Alarm, Sensor,
 DX-Modus, CLI, MQTT) mit Aktionen (GPIO, Variable, Sysop-Meldung, Bake,
@@ -13,6 +13,9 @@ Ist der Port einer Bake ausgefallen, sendet PoPT nicht nach. Der Monitor
 und die Benachrichtigung (Kategorie „Port läuft nicht“) melden je Regel
 höchstens alle 15 Minuten: nicht gesendet, Port down. Der Planer zeigt
 „nicht gesendet“. Die Sendebremse zählt den Versuch nicht.
+Regeln mit dem Auslöser CLI löst der Sysop nach SYS mit RULE FIRE <Befehl>
+aus (Liste: RULE). Importierte Regeln laufen nie, bis sie am PoPT-Rechner
+eingeschaltet sind, auch nicht über RULE FIRE.
 Regeln aus einer fremden Konfiguration kommen ausgeschaltet und als
 „importiert“ markiert, Regeln mit GPIO-Aktion nie. Eingeschaltet werden sie
 nur am PoPT-Rechner, nachdem PoPT gezeigt hat, was sie senden.

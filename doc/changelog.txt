@@ -8,7 +8,8 @@ Neu:
   nicht bei ausgeschalteten Baken oder ruhigem DX-Modus. Eine fehlerhafte oder absichtlich verbogene Regel wird
   mit Grund abgelehnt, die übrigen Regeln und die GPIO-Alarmregeln laufen weiter. Nur ein neuer Name startet
   eine Regel nicht mehr neu. Uhrzeit-Regeln in der Lücke beim Wechsel auf Sommerzeit laufen einmal um 03:00.
-  Neues Hilfethema für Sysops: HELP AUTOMATION.
+  Importierte Regeln laufen nie, bis sie am PoPT-Rechner eingeschaltet sind, auch nicht über RULE FIRE.
+  Neues Hilfethema für Sysops: HELP AUTOMATION (mit RULE FIRE).
 - CLI (NODE, BOX): Ein Befehl mit Leerzeichen oder Tab davor (" MH") lief nicht – es kam nur der Prompt.
   Jetzt wie bei TNN: Leerraum vor dem Befehl zählt nicht.
 - Statistik: Ansichten über lange Zeiträume (Monat, Jahr) rechnen deutlich schneller. Mit einem Jahr Minutenwerten
