@@ -1,6 +1,7 @@
 """
 K14 (Pi node audit, R43, KOORDINATION 22.12.): '--dw-list-devices' lists the sound cards for --dw-adevice from
-'arecord -l' and the playback devices from 'aplay -l' (DEV-Direwolf's list_audio_devices). Reads only: no audit, no data folder, no instance lock.
+'arecord -l' and the playback devices from 'aplay -l' (DEV-Direwolf's
+list_audio_devices). Reads only: no audit, no data folder, no instance lock.
 """
 import os
 import tempfile
@@ -43,9 +44,16 @@ class TestUnits(unittest.TestCase):
         self.assertIn('Playback (transmit)', self.out[3])
         self.assertIn('--extproc PORT --dw-adevice plughw:1,0', self.out[-1])     # same card: no pair
 
-    def test_playback_on_another_card(self):
+    def test_pi_headphones_first_no_pair(self):
+        # DIREWOLF-7: aplay lists card 0 (bcm2835 headphones) before the USB card 1: no pair is suggested
+        self.assertEqual(self.run_list([CODEC], playback=[('plughw:0,0', 'bcm2835'), ('plughw:1,0', 'USB')]), 0)
+        self.assertIn('--extproc PORT --dw-adevice plughw:1,0', self.out[-1])
+        self.assertFalse(any('plughw:X,Y' in line or 'plughw:1,0 plughw:0,0' in line for line in self.out))
+
+    def test_capture_card_without_playback_gets_placeholder(self):
         self.assertEqual(self.run_list([CODEC], playback=[('plughw:0,0', 'HDA')]), 0)
-        self.assertIn("--dw-adevice 'plughw:1,0 plughw:0,0'", self.out[-1])
+        self.assertIn("--dw-adevice 'plughw:1,0 plughw:X,Y'", self.out[-1])
+        self.assertFalse(any('plughw:1,0 plughw:0,0' in line for line in self.out))
 
     def test_playback_missing_is_only_a_note(self):
         for play_error in ('not_found', 'failed'):
@@ -123,7 +131,7 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('plughw:1,0', res.stdout)
         self.assertIn('plughw:2,0', res.stdout)
-        self.assertIn("--dw-adevice 'plughw:1,0 plughw:0,0'", res.stdout)
+        self.assertIn("--dw-adevice 'plughw:1,0 plughw:X,Y'", res.stdout)     # card 1 has no playback device
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'data', 'popt_cfg.popt')))   # nothing set up
         res = self.run_popt('--node', 'on')                     # a writing tool is refused next to it
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)

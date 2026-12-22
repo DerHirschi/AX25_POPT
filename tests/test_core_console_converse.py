@@ -96,6 +96,16 @@ class TestHost(Base):
         self.assertEqual(self.host(cfg, 'off'), 0)
         self.assertFalse(cfg.converse['host_enabled'])
 
+    def test_on_with_open_server_gives_note(self):
+        # SECURITY-10: the switch also starts a TCP server set up before on an open address
+        cfg = FakeCfg(converse={'tcp_listen': True, 'tcp_bind': '0.0.0.0'})
+        self.assertEqual(self.host(cfg, 'on'), 0, self.out)
+        self.assertIn(cv.NOTE_OPEN_BIND, self.out)
+        self.out.clear()
+        cfg = FakeCfg(converse={'tcp_listen': True})                       # 127.0.0.1: no note
+        self.assertEqual(self.host(cfg, 'on'), 0, self.out)
+        self.assertNotIn(cv.NOTE_OPEN_BIND, self.out)
+
     def test_dry_run_and_bad_switch(self):
         cfg = FakeCfg()
         self.assertEqual(self.host(cfg, 'on', dry_run=True), 0)

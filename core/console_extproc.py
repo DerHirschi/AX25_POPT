@@ -143,9 +143,20 @@ def run_list_devices(out=print, lister=None) -> int:
         out('Playback (transmit) - only needed when it is another card: second value')
         _device_lines(playback, out)
     out(f'Example: python3 PoPT.py --extproc PORT --dw-adevice {devices[0][0]}')
-    if playback and playback[0][0] != devices[0][0]:
-        out(f"         receive and transmit apart: --dw-adevice '{devices[0][0]} {playback[0][0]}'")
+    # never guess a pair (DIREWOLF-7): a Pi lists its headphone card 0 first, the radio card only later; the
+    # pair hint only comes when the capture card has no playback device at all, and then with a placeholder
+    card = _card(devices[0][0])
+    if playback and card is not None and all(_card(value) != card for value, _label in playback):
+        out(f"         card {card} has no playback device: give both, --dw-adevice '{devices[0][0]} plughw:X,Y' "
+            f"(X,Y from the playback list)")
     return EXIT_OK
+
+
+def _card(value):
+    """ card number of 'plughw:C,D', else None """
+    head, _sep, rest = str(value).partition(':')
+    card = rest.split(',')[0]
+    return card if head == 'plughw' and card.isdigit() else None
 
 
 def _is_local(host) -> bool:

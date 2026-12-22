@@ -244,6 +244,9 @@ def run_host(cfg, switch: str, dry_run=False, out=print) -> int:
     logger.info(f'Console-Converse: host links {switch}')
     _audit('host_on' if new['host_enabled'] else 'host_off', out)
     out(f'Converse host links {switch} - takes effect with the next PoPT start')
+    if new['host_enabled'] and new['tcp_listen'] and not _is_loopback(new['tcp_bind']):
+        # the switch also starts the TCP server set up before (SECURITY>PLAN-HEADLESS-10 SOLL)
+        out(NOTE_OPEN_BIND)
     if new['host_enabled'] and not any(link.get('enabled') for link in new['host_links']):
         out(f'note: no host link yet: --converse-link add {LINK_HELP}')
     return EXIT_OK
