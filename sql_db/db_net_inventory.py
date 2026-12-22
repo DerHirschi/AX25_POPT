@@ -162,6 +162,15 @@ class NetInventoryDBMixin:
     _net_ready = False
     _net_warned = None
 
+    def _net_in_use(self) -> bool:
+        """ The inventory was used on this DB (marker popt_schema 'net_inventory' set); creates nothing. """
+        if self._net_ready:
+            return True
+        tables = {str(t).lower() for t in (self._call_backend(lambda db: db.get_all_tables()) or ())}
+        if 'popt_schema' not in tables:
+            return False
+        return self.schema_marker_get('net_inventory') is not None
+
     def _net_tables(self) -> bool:
         if not self._net_ready:
             if self.db is None:
@@ -431,11 +440,17 @@ class NetInventoryDBMixin:
     def net_inventory_purge(self, cutoffs: dict, should_stop=None, chunk=NET_PURGE_CHUNK, pause=0.05) -> dict:
         """ Night job: deletes rows older than cutoffs[table] (epoch; day tables by UTC day) in portions of
             `chunk` rows, each portion its own transaction; should_stop() is checked between portions.
-            net_station keeps pinned rows. Dependent tables first. Returns {table: rows deleted}, None if off.
+            net_station keeps pinned rows. Dependent tables first. Returns {table: rows deleted}, None if off;
+            {} without creating anything if the inventory was never used on this DB (CORE>DB-5: the night job runs
+            also with the inventory switched off).
             Compaction to months comes with the night job (round 3). """
         unknown = set(cutoffs or {}) - set(_PURGE_COL)
         if unknown:
             raise ValueError(f"net_inventory_purge: unknown tables {sorted(unknown)}")
+        if self.db is None:
+            return None
+        if not self._net_in_use():
+            return {}               # inventory never used: nothing to delete, and no empty tables created at night
         if not self._net_tables():
             return None
         out = {}
