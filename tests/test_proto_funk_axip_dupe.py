@@ -43,10 +43,10 @@ def _text(n, seed):
 class AxipSim(FunkSim):
     """ FunkSim with an IP path between A and B: copies of datagrams, the port filter in front of each link """
 
-    def __init__(self, seed, window_s, dup_p=0.0, dup_delay=(0.1, 3.0), **kw):
+    def __init__(self, seed, window_s, dup_p=0.0, dup_delay=(0.1, 3.0), dup_i_only=True, **kw):
         super().__init__(seed=seed, fremd=None, peer='popt', kiss=AXIP_KISS, **kw)
         self.window_s = window_s
-        self.dup_p, self.dup_delay = dup_p, dup_delay
+        self.dup_p, self.dup_delay, self.dup_i_only = dup_p, dup_delay, dup_i_only
         self.dup_rng = random.Random(seed * 31337 + 5)
         self.pending = []               # (due, station name, raw)
         self.filters = {n: AxipIDupeFilter() for n in ('A', 'B')} if AxipIDupeFilter else {}
@@ -58,7 +58,8 @@ class AxipSim(FunkSim):
     def _ip_rx(self, name, st, raw, copy):
         if copy:
             self.stats['copies_in'] += 1
-        elif self.dup_p and self.dup_rng.random() < self.dup_p:
+        elif self.dup_p and self.dup_rng.random() < self.dup_p and not (
+                self.dup_i_only and (len(raw) < 15 or raw[14] & 0x01)):
             self.pending.append((self.clock.now + self.dup_rng.uniform(*self.dup_delay), name, raw))
             self.stats['copies_made'] += 1
         filt = self.filters.get(name)
@@ -87,14 +88,19 @@ class AxipSim(FunkSim):
         super().step()
 
 
-def run(seed, window_s, dup_p=0.0, loss=0.0, n=20000, maxframe=7, mod128=False, max_s=1800.0):
+def run(seed, window_s, dup_p=0.0, loss=0.0, n=20000, maxframe=7, mod128=False, max_s=1800.0, dup_i_only=True,
+        sabm_copy_at=None):
     eax_peers_clear()
-    with AxipSim(seed, window_s, dup_p=dup_p, rauschen=loss, baud=9600, maxframe=maxframe, paclen=128) as s:
+    with AxipSim(seed, window_s, dup_p=dup_p, rauschen=loss, baud=9600, maxframe=maxframe, paclen=128,
+                 dup_i_only=dup_i_only) as s:
         if mod128:
             s.a.conn._port_cfg['parm_eax_mode'] = 'try'
             s.b.renew = True                # B takes the SABME (as the port, S1)
         assert s.connect(), 'no link'
         a, b = s.a.conn, s.b.conn
+        if sabm_copy_at is not None:        # the late IP copy of A's SABM(E), sabm_copy_at s after it went out
+            first = next(tx for tx in s.medium.log if tx.sender == 'A' and (tx.raw[14] & 0xEF) in (0x2F, 0x6F))
+            s.pending.append((first.start + sabm_copy_at, 'B', first.raw))
         data = _text(n, seed)
         t0 = s.clock.now
         a.send_data(data)
@@ -127,6 +133,23 @@ class TestLateCopies(unittest.TestCase):
                 res = run(seed, 10, dup_p=0.2, mod128=True)
                 self.assertEqual(res['modulo'], 128)
                 self.assertTrue(res['same'], res)
+
+
+@unittest.skipIf(AxipIDupeFilter is None, 'needs 9c0dee98 (axip_dupe)')
+class TestLateUFrameCopy(unittest.TestCase):
+    """ AX-DUPE2 (Testwache 22.12.): the copies above are of I frames only. A late copy of the SABM that started
+        the link (rule 2: U frames are never filtered) reaches B while data flows: B resets the link (AX.25: SABM
+        in the connected state), A goes on - the data at B is wrong (seed 6 of the long set: octets of 9 lines
+        earlier again). Decision of DEV-AX25: e.g. a SABM(E) equal to the one that made the running link, within
+        the window. """
+
+    @unittest.expectedFailure       # AX-DUPE2
+    def test_late_sabm_copy_keeps_the_data(self):
+        for seed in SEEDS[:2]:
+            for mod128 in (False, True):
+                with self.subTest(seed=seed, mod128=mod128):
+                    res = run(seed, 10, sabm_copy_at=3.0, mod128=mod128)
+                    self.assertTrue(res['same'], res)
 
 
 @unittest.skipIf(AxipIDupeFilter is None, 'needs 9c0dee98 (axip_dupe)')
