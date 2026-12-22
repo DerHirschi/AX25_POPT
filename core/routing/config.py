@@ -397,6 +397,22 @@ def get_node_stations(popt_cfg) -> list[str]:
     return sorted(result)
 
 
+def get_own_calls(popt_cfg) -> list[str]:
+    """Every call of this PoPT: station configs and the station calls of all ports (exact SSID).
+    For config_check.validate(own_calls=...): a link to one of them is refused."""
+    result = set()
+    try:
+        result.update(_norm_call(call) for call in dict(popt_cfg.get_stat_CFGs() or {}))
+    except Exception:
+        pass        # no station config (tests, early start): the port calls and the node call still count
+    try:
+        result.update(_norm_call(call) for call in (popt_cfg.get_all_stationCalls() or []))
+    except Exception:
+        pass        # no port config: the station calls and the node call still count
+    result.discard('')
+    return sorted(result)
+
+
 def resolve_node_call(popt_cfg, routing: dict) -> str:
     """Configured node call if it is a NODE station; else the only NODE station; else ''."""
     nodes = get_node_stations(popt_cfg)

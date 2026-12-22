@@ -88,17 +88,25 @@ class RoutingAdmin:
         return POPT_CFG
 
     @staticmethod
-    def check_new_errors(before: dict, after: dict):
+    def check_new_errors(before: dict, after: dict, own_calls=None):
         """CLI changes: the same checks as the GUI (config_check.validate). Only errors the
         change introduces are refused, existing ones do not block other changes."""
         from core.routing.config_check import validate, ERROR
         from fnc.str_fnc import get_strTab
-        old = {(p.where, p.key) for p in validate(before) if p.level == ERROR}
-        new = [p for p in validate(after) if p.level == ERROR and (p.where, p.key) not in old]
+        old = {(p.where, p.key) for p in validate(before, own_calls=own_calls) if p.level == ERROR}
+        new = [p for p in validate(after, own_calls=own_calls) if p.level == ERROR and (p.where, p.key) not in old]
         if new:
             # CLI answers are English (TNN style): column 1 of the string table
             raise AdminError('; '.join(f'{p.where}: {p.text(lambda k: get_strTab(k, 1, warning=False))}'
                                        for p in new))
+
+    def _own_calls(self):
+        """All own calls for validate(); None (only the node call is checked) if the config is not there."""
+        try:
+            from core.routing.config import get_own_calls
+            return get_own_calls(self._cfg())
+        except Exception:
+            return None     # config not readable: validate() still checks the node call
 
     def _save(self, popt_cfg):
         """Write the main config. In the routing worker (CLI over NET/ROM) the write goes to the
@@ -119,7 +127,7 @@ class RoutingAdmin:
             routing = popt_cfg.get_routing_cfg()
             before = copy.deepcopy(routing)
             result = fnc(routing)
-            self.check_new_errors(before, routing)
+            self.check_new_errors(before, routing, own_calls=self._own_calls())
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
         self.e.reload_config(wait=self.RELOAD_WAIT)
@@ -135,7 +143,7 @@ class RoutingAdmin:
         from core.routing.config import normalize_routing_cfg
         from core.routing.config_check import validate, has_errors, diff_configs, merge_configs
         problems = validate(draft, ports=ports, node_stations=node_stations,
-                            virtual_ports=getattr(self.e, 'virtual_ports', None))
+                            virtual_ports=getattr(self.e, 'virtual_ports', None), own_calls=self._own_calls())
         if has_errors(problems):
             raise AdminValidationError(problems)
         new = normalize_routing_cfg(draft)
@@ -326,7 +334,7 @@ class RoutingAdmin:
             routing = popt_cfg.get_routing_cfg()
             before = copy.deepcopy(routing)
             result = fnc(routing)
-            self.check_new_errors(before, routing)
+            self.check_new_errors(before, routing, own_calls=self._own_calls())
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)
             routing = popt_cfg.get_routing_cfg()
@@ -352,7 +360,7 @@ class RoutingAdmin:
             check = normalize_check_cfg(routing.get('check', {}))
             result = fnc(check)
             routing['check'] = check
-            self.check_new_errors(before, routing)
+            self.check_new_errors(before, routing, own_calls=self._own_calls())
             routing['check'] = normalize_check_cfg(check)
             popt_cfg.set_routing_cfg(routing)
             self._save(popt_cfg)

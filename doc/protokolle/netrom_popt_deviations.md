@@ -431,6 +431,9 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 - Limit of both transit filters: a user who connects to PoPT and from there onwards is not transit.
 - Stations blocked in the UserDB are refused at L4.
 - The L3RTT `ident` (2.1) is random per neighbour, no memory address of the process goes on the air (from R42).
+- A link to one of our own calls (node call, any station or port call with exact SSID) or to the own alias is a
+  config error (`config_check.validate`, GUI, CLI `LINKS +`, console): it would make a loop, and over AXIP it
+  would bind our call to a foreign address (from R42).
 - IP: TUN off by default; routes into the host network always masqueraded.
 
 ## 7. Versions

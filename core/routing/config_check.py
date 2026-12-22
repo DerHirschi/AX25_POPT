@@ -62,13 +62,16 @@ def _ip(text):
 
 
 def validate(draft: dict, ports=None, node_stations=None, platform: str | None = None,
-             node_ports=None, own_locator: str | None = None, virtual_ports=None) -> list[Problem]:
+             node_ports=None, own_locator: str | None = None, virtual_ports=None,
+             own_calls=None) -> list[Problem]:
     """draft: routing config as the GUI holds it. ports: existing port ids (None = not checked).
     virtual_ports: ids of ports without radio (Telnet, config.virtual_port_ids(); None = not
     checked): a link there is an error, an autorouting mode there is ignored by the engine.
     node_stations: PoPT stations with CLI NODE (None = not checked).
     node_ports: ports of the node call, own_locator: locator of the station settings
-    (autorouting warnings; None = not checked)."""
+    (autorouting warnings; None = not checked).
+    own_calls: all calls of this PoPT (stations and port calls, config.get_own_calls(); None = only the node
+    call is checked): a link to one of them is an error (loop; over AXIP our call bound to a foreign address)."""
     problems = []
     add = problems.append
     virtual_ports = set(virtual_ports or ())
@@ -88,6 +91,10 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
     # ---- links ----------------------------------------------------------------
     links = [lk for lk in list(draft.get('links', []) or []) if isinstance(lk, dict)]
     link_calls = {_norm_call(lk.get('call')) for lk in links}
+    own = {_norm_call(c) for c in (own_calls or ()) if str(c or '').strip()}
+    if node_call:
+        own.add(node_call)
+    own_alias = alias.lstrip('#')
     seen = set()
     for link in links:
         call = _norm_call(link.get('call'))
@@ -95,6 +102,10 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         where = f'link {call or "?"}/{port}'
         if not call or not is_valid_call(call):
             add(Problem(ERROR, where, 'rt_val_link_call', dict(call=call)))
+        if call and call in own:
+            add(Problem(ERROR, where, 'rt_val_link_own_call', dict(call=call)))
+        elif call and own_alias and call == own_alias:
+            add(Problem(ERROR, where, 'rt_val_link_own_alias', dict(call=call)))
         if str(link.get('typ', '')).upper() not in LINK_TYPES:
             add(Problem(ERROR, where, 'rt_val_link_type', dict(typ=link.get('typ', ''))))
         if port is None or port < 0:

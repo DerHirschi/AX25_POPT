@@ -13,7 +13,7 @@ from tkinter import ttk, messagebox, simpledialog
 
 from cfg.popt_config import POPT_CFG
 from core.routing.bridge import CLASSES
-from core.routing.config import get_node_stations, resolve_node_call, normalize_routing_cfg, norm_alias, \
+from core.routing.config import get_node_stations, get_own_calls, resolve_node_call, normalize_routing_cfg, norm_alias, \
     LOCAL_LINK_TYPES, AUTO_LIMITS, BEACON_LIMITS, get_station_ports, normalize_auto_cfg, getNew_link_cfg, \
     normalize_beacon_cfg
 from core.routing.config import CTEXT_HOLD_MAX, ctext_hold_default
@@ -720,7 +720,7 @@ class ConfigTab(ttk.Frame):
         draft = self._collect()
         problems = validate(draft, ports=set(port_choices(self._win.popt)), node_stations=get_node_stations(POPT_CFG),
                             node_ports=get_station_ports(POPT_CFG, draft.get('node_call', '')),
-                            own_locator=POPT_CFG.get_guiCFG_locator())
+                            own_locator=POPT_CFG.get_guiCFG_locator(), own_calls=get_own_calls(POPT_CFG))
         text = self._check
         text.configure(state=tk.NORMAL)
         text.delete('1.0', tk.END)
