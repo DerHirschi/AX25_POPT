@@ -173,7 +173,7 @@ class TestDisconnectAfterBufferedText(unittest.TestCase):
         """Older PRP without has_user_tx/end_streams: as before."""
         eng, s = _session(real_prp=True)
         for name in ('has_user_tx', 'end_streams'):
-            if hasattr(type(s._prp_remote), name):
+            if hasattr(s._prp_remote, name):
                 self.skipTest('PRP already has the new API')
         s.conn_disco()
         self.assertEqual(eng.events, [('disc', None)])
