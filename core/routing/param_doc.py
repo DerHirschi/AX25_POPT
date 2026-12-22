@@ -75,8 +75,13 @@ GROUPS = {
               'PoPT watches per destination and neighbour whether the way works and can lock dead ways. Active '
               'checks send NRR frames and are therefore limited; out of the box only watching is on.'),
     'ip': ('IP über NET/ROM und AX.25', 'IP over NET/ROM and AX.25',
-           'Eigene IP-Adresse, Routen und ARP wie bei TheNetNode, dazu optional ein TUN-Gerät zum Rechner.',
-           'Own IP address, routes and ARP like TheNetNode, optionally a TUN device to the host.'),
+           'Eigene IP-Adresse, Routen und ARP wie bei TheNetNode, dazu optional ein TUN-Gerät zum Rechner. '
+           'TNN 1.79 setzt zerlegte IP-Pakete nicht wieder zusammen. Auf Wegen zu TNN-Knoten deshalb eine MTU von '
+           'höchstens 236 Byte einstellen (am TUN-Gerät des Rechners: ip link set popt0 mtu 236), damit kein Paket '
+           'zerlegt werden muss.',
+           'Own IP address, routes and ARP like TheNetNode, optionally a TUN device to the host. TNN 1.79 does not '
+           'put fragmented IP packets back together. On paths to TNN nodes therefore set an MTU of at most 236 bytes '
+           '(on the TUN device of the host: ip link set popt0 mtu 236), so that no packet has to be fragmented.'),
     'beacon': ('Status-Bake', 'Status beacon',
                'Die STATUS-Bake wie bei TheNetNode: Zahl der Verbindungen, Converse-Nutzer und Ziele, Laufzeit '
                'und die Nachbarn mit ihrer Laufzeit, als UI-Frame an „STATUS“.',
