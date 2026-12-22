@@ -4,6 +4,7 @@
 @syntax DXMODE [STATUS]
 @syntax DXMODE ON [port ...] [nM]
 @syntax DXMODE OFF
+@syntax DXMODE AUTO [ON | OFF | dx,new,...]
 @see DXLIST, BEACON, PIPE
 Režim DX uvolní kanál, když přijde DX: majáky a forward BBS se pozastaví,
 NODES méně často, přenosy souborů čekají (podle nastavení). Potom se vrátí
@@ -11,6 +12,8 @@ předchozí stav.
 Bez portu platí nastavené porty nebo port posledního DX alarmu. nM = nejvýše
 n minut (5 až 480). Je-li již zapnutý, ON jen přidá porty; konec zůstává.
 Jen po SYS.
+AUTO ON/OFF: DX alarm zapne režim sám, nebo ne. AUTO s důvody
+(dx,new,back,rare,unknown,list) vybere, které alarmy platí.
 Příklady:
   DXMODE ON 1 90M
   DXMODE OFF

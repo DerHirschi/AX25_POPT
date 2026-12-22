@@ -5,6 +5,8 @@ Sysop commands DXMODE (PRIO 53 X-G1) and PIPE (PRIO 60 D2, S11); sketch DEV-Core
     DXMODE ON [port ...] [<n>M]       switch on: ports (none = the configured ports or the port of the DX alarm),
                                       <n>M = at most n minutes (DX_MIN_MIN..DX_MIN_MAX, like dx_mode_cfg max_min)
     DXMODE OFF                        switch off
+    DXMODE AUTO [ON | OFF | reasons]  B8 (CORE>CLI-8): automatic start with a station alarm (dx_mode_cfg
+                                      auto_on_dx_alarm / auto_reasons, local only) via DxMode.set_cfg
     PIPE                              state of all pipes (core/pipe_manager.PipeManager.status()), read only
 
 Both only after SYS (CLI_SYSOP_ONLY_CMDS, ACCESS_SYSOP, deny ALL); the handlers check the SYS login once more
@@ -15,6 +17,7 @@ import logging
 import re
 import time
 
+from cfg.dx_mode_cfg import AUTO_REASONS
 from cli.cli_help.registry import ACCESS_SYSOP, DENY_ALL, CliCmd
 from cli.cli_modulBase import CliModulBase
 
@@ -76,7 +79,8 @@ def dx_args(words):
 
 class CliCmdDxPipe(CliModulBase):
     CLI_CMDS = (
-        CliCmd('DXMODE', 3, 'cmd_dxmode', short='DX mode (Sysop) [ON [port..] [nM] | OFF | STATUS]', area='sysop',
+        CliCmd('DXMODE', 3, 'cmd_dxmode', short='DX mode (Sysop) [ON [port..] [nM] | OFF | AUTO | STATUS]',
+               area='sysop',
                access=ACCESS_SYSOP, deny=(DENY_ALL,)),            # 3: 'DX' stays DXLIST
         CliCmd('PIPE', 3, 'cmd_pipe', short='Pipes: state (Sysop, read only)', area='sysop',
                access=ACCESS_SYSOP, deny=(DENY_ALL,)),            # 3: 'PI' stays PING
@@ -120,16 +124,50 @@ class CliCmdDxPipe(CliModulBase):
             logger.warning(f'{self._logTag}DXMODE: no DX mode ({type(ex).__name__})')
             return None
 
+    def _auto_line(self, st: dict) -> str:
+        """ B8: ' # Auto start ...: on (dx, new)\r', '' for a core without it """
+        if 'auto' not in st:
+            return ''
+        reasons = ', '.join(str(r) for r in (st.get('auto_reasons') or ())) or '-'
+        key = 'cli_dx_auto_on' if st.get('auto') is True else 'cli_dx_auto_off'
+        return ' # ' + _cut(self._t(key, reasons), WIDTH - 3) + '\r'
+
+    def _dx_auto(self, dx, words: list) -> str:
+        """ DXMODE AUTO [ON | OFF | reasons] (B8): only the two auto keys, through the core setter """
+        usage = self._msg('cli_dx_auto_usage', ','.join(AUTO_REASONS))
+        if not words:
+            return '\r' + self._auto_line(dx.status()) if 'auto' in dx.status() else self._msg('cli_dx_auto_none')
+        set_cfg = getattr(dx, 'set_cfg', None)
+        if not callable(set_cfg):
+            return self._msg('cli_dx_auto_none')
+        arg = words[0].upper()
+        if len(words) == 1 and arg in ('ON', 'AN', 'OFF', 'AUS'):
+            changes = {'auto_on_dx_alarm': arg in ('ON', 'AN')}
+        else:
+            reasons = [r for w in words for r in w.lower().split(',') if r]
+            if not reasons or any(r not in AUTO_REASONS for r in reasons):
+                return usage
+            changes = {'auto_reasons': sorted(set(reasons))}
+        try:
+            result = set_cfg(changes, by='cli:' + self._call())
+        except Exception as ex:
+            logger.warning(f'{self._logTag}DXMODE AUTO: not set ({type(ex).__name__})')
+            return self._msg('cli_dx_auto_none')
+        if result is None:
+            return self._msg('cli_dx_none')
+        logger.info(f'{self._logTag}DXMODE AUTO {changes} by {self._call()}')
+        return '\r' + self._auto_line(dx.status())
+
     def _dx_status(self, dx) -> str:
         st = dx.status()
         ports = st.get('ports') or []
         if not ports:
-            return self._msg('cli_dx_off_state')
+            return self._msg('cli_dx_off_state') + self._auto_line(st)
         left = int(st.get('left_s') or 0)
         lines = [' # ' + _cut(self._t('cli_dx_on_state', ', '.join(map(str, ports))), WIDTH - 3),
                  ' ' + _cut(self._t('cli_dx_detail', _cut(st.get('by'), 20), _hm(st.get('since')),
                                     _hm(st.get('until')), (left + 59) // 60 if left else '-'), WIDTH - 1)]
-        return '\r' + ''.join(line + '\r' for line in lines)
+        return '\r' + ''.join(line + '\r' for line in lines) + self._auto_line(st)
 
     def cmd_dxmode(self):
         if not self._is_sys():
@@ -146,6 +184,8 @@ class CliCmdDxPipe(CliModulBase):
             stopped = dx.stop(by=by)
             logger.info(f'{self._logTag}DXMODE OFF by {self._call()}: {stopped}')
             return self._msg('cli_dx_stopped') if stopped else self._msg('cli_dx_off_state')
+        if sub == 'AUTO':
+            return self._dx_auto(dx, words[1:])
         if sub in ('ON', 'AN'):
             args = dx_args(words[1:])
             if args is None:

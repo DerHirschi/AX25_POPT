@@ -4,6 +4,7 @@
 @syntax DXMODE [STATUS]
 @syntax DXMODE ON [porta ...] [nM]
 @syntax DXMODE OFF
+@syntax DXMODE AUTO [ON | OFF | dx,new,...]
 @see DXLIST, BEACON, PIPE
 Il modo DX libera il canale quando arriva il DX: beacon e forward BBS in
 pausa, NODES meno spesso, trasferimenti di file in attesa (come impostato).
@@ -11,6 +12,8 @@ Dopo torna lo stato precedente.
 Senza porta valgono le porte impostate o la porta dell'ultimo allarme DX. nM
 = al massimo n minuti (da 5 a 480). Se è già attivo, ON aggiunge solo porte;
 la fine resta. Solo dopo SYS.
+AUTO ON/OFF: un allarme DX attiva la modalità da solo, oppure no. AUTO con
+motivi (dx,new,back,rare,unknown,list) sceglie gli allarmi validi.
 Esempi:
   DXMODE ON 1 90M
   DXMODE OFF

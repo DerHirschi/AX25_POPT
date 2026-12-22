@@ -1230,7 +1230,7 @@
     "DXMODE",
     3,
     false,
-    "DX mode (Sysop) [ON [port..] [nM] | OFF | STATUS]"
+    "DX mode (Sysop) [ON [port..] [nM] | OFF | AUTO | STATUS]"
    ],
    [
     "PIPE",
@@ -2554,7 +2554,7 @@
     "DXMODE",
     3,
     false,
-    "DX mode (Sysop) [ON [port..] [nM] | OFF | STATUS]"
+    "DX mode (Sysop) [ON [port..] [nM] | OFF | AUTO | STATUS]"
    ],
    [
     "PIPE",
@@ -3974,7 +3974,7 @@
     "DXMODE",
     3,
     false,
-    "DX mode (Sysop) [ON [port..] [nM] | OFF | STATUS]"
+    "DX mode (Sysop) [ON [port..] [nM] | OFF | AUTO | STATUS]"
    ],
    [
     "PIPE",
@@ -5237,7 +5237,7 @@
     "DXMODE",
     3,
     false,
-    "DX mode (Sysop) [ON [port..] [nM] | OFF | STATUS]"
+    "DX mode (Sysop) [ON [port..] [nM] | OFF | AUTO | STATUS]"
    ],
    [
     "PIPE",

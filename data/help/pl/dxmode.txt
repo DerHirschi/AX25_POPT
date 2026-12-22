@@ -4,6 +4,7 @@
 @syntax DXMODE [STATUS]
 @syntax DXMODE ON [port ...] [nM]
 @syntax DXMODE OFF
+@syntax DXMODE AUTO [ON | OFF | dx,new,...]
 @see DXLIST, BEACON, PIPE
 Tryb DX zwalnia kanał, gdy pojawia się DX: beacony i forward BBS robią
 przerwę, NODES rzadziej, transfery plików czekają (wg ustawień). Potem wraca
@@ -11,6 +12,8 @@ poprzedni stan.
 Bez portu działają ustawione porty albo port ostatniego alarmu DX. nM =
 najwyżej n minut (5 do 480). Jeśli już jest włączony, ON tylko dodaje porty;
 koniec zostaje. Tylko po SYS.
+AUTO ON/OFF: alarm DX sam włącza tryb albo nie. AUTO z powodami
+(dx,new,back,rare,unknown,list) wybiera, które alarmy się liczą.
 Przykłady:
   DXMODE ON 1 90M
   DXMODE OFF

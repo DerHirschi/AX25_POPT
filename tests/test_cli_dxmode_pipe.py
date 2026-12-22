@@ -142,12 +142,78 @@ class TestTexts(unittest.TestCase):
     def test_every_language(self):
         from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT as S
         keys = [k for k in S if k.startswith(('cli_dx_', 'cli_pipe_'))]
-        self.assertEqual(len(keys), 12)
+        self.assertEqual(len(keys), 16)
         for k in keys:
             self.assertEqual(len(S[k]), 11, k)
             for i, text in enumerate(S[k]):
                 self.assertEqual(text.count('{'), S[k][1].count('{'), (k, i))
                 self.assertLessEqual(len(text), 76, (k, i))
+
+
+
+class FakeAutoDx:
+    """ the B8 surface of core/dx_mode.DxMode (5acf2401): set_cfg + status()['auto'/'auto_reasons'] """
+    def __init__(self):
+        self.cfg = {'auto_on_dx_alarm': False, 'auto_reasons': ['dx']}
+        self.calls = []
+
+    def status(self):
+        return {'ports': [], 'auto': self.cfg['auto_on_dx_alarm'], 'auto_reasons': sorted(self.cfg['auto_reasons'])}
+
+    def set_cfg(self, changes, by='hand', save=True):
+        self.calls.append((dict(changes), by))
+        self.cfg.update(changes)
+        return dict(self.cfg)
+
+
+class TestDxAuto(Base):
+    """ B8 (CORE>CLI-8): DXMODE AUTO ON|OFF|reasons through DxMode.set_cfg, shown with DXMODE """
+    def setUp(self):
+        super().setUp()
+        self.dx = FakeAutoDx()
+
+    def test_on_then_off(self):
+        c = self.cli()
+        self.assertIn('Auto start on DX alarm: off (dx).', self.run_cmd(c, 'cmd_dxmode'))
+        self.assertIn('Auto start on DX alarm: on (dx).', self.run_cmd(c, 'cmd_dxmode', 'AUTO ON'))
+        self.assertTrue(self.dx.cfg['auto_on_dx_alarm'])
+        self.assertIn('Auto start on DX alarm: off (dx).', self.run_cmd(c, 'cmd_dxmode', 'AUTO OFF'))
+        self.assertFalse(self.dx.cfg['auto_on_dx_alarm'])          # counter-check: really off again
+        self.assertEqual([by for _ch, by in self.dx.calls], ['cli:MD2SYS', 'cli:MD2SYS'])
+
+    def test_reasons(self):
+        c = self.cli()
+        out = self.run_cmd(c, 'cmd_dxmode', 'AUTO new,DX rare')
+        self.assertIn('(dx, new, rare)', out)
+        self.assertEqual(self.dx.calls[-1][0], {'auto_reasons': ['dx', 'new', 'rare']})
+
+    def test_bad_reason_changes_nothing(self):
+        c = self.cli()
+        for args in ('AUTO more', 'AUTO dx,flood', 'AUTO ON OFF', 'AUTO ,'):
+            self.assertIn('DXMODE AUTO [ON | OFF | reasons]', self.run_cmd(c, 'cmd_dxmode', args), args)
+        self.assertEqual(self.dx.calls, [])
+
+    def test_sys_only(self):
+        c = self.cli(sysop=False)
+        out = self.run_cmd(c, 'cmd_dxmode', 'AUTO ON')
+        self.assertNotIn('Auto start', out)
+        self.assertEqual(self.dx.calls, [])
+
+    def test_core_without_setter(self):
+        """ r42 without 5acf2401: no setter, no 'auto' in status - nothing breaks """
+        self.dx = SimpleNamespace(status=lambda: {'ports': []})
+        c = self.cli()
+        self.assertIn('cannot set the auto start', self.run_cmd(c, 'cmd_dxmode', 'AUTO ON'))
+        self.assertIn('cannot set the auto start', self.run_cmd(c, 'cmd_dxmode', 'AUTO'))
+        out = self.run_cmd(c, 'cmd_dxmode')
+        self.assertIn('DX mode: off.', out)
+        self.assertNotIn('Auto', out)
+
+    def test_setter_error_is_caught(self):
+        def broken(changes, by='hand', save=True):
+            raise OSError('disk')
+        self.dx.set_cfg = broken
+        self.assertIn('cannot set the auto start', self.run_cmd(self.cli(), 'cmd_dxmode', 'AUTO ON'))
 
 
 if __name__ == '__main__':
