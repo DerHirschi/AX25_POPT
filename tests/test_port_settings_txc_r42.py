@@ -165,6 +165,13 @@ class TestTxConfirmModel(_Files):
                     self.assertIs(saved[-1][0]['tx_confirm'], ticked)
                     self.assertEqual(changed, stored != ticked)
 
+    def test_new_port_type_defaults(self):
+        """ DEV-AX25 294445e7: a new KISS / Dire Wolf port gets 'ptt' when the type is chosen, AXIP 'off' """
+        cfg = model.apply_type_defaults(getNew_port_cfg(), 'DIREWOLF')
+        self.assertEqual(model.tx_confirm_of(cfg), 'ptt')
+        model.apply_type_defaults(cfg, 'AXIP')
+        self.assertEqual(model.tx_confirm_of(cfg), 'off')
+
     def test_texts_in_all_languages(self):
         keys = [k for k in STR_TABLE_DIREWOLF if k.startswith('dw_txc')]
         self.assertEqual(len(keys), 8)
@@ -213,6 +220,7 @@ class TestTxConfirmTab(_Files):
         popt.get_ext_process.return_value = self.mgr
         popt.get_mcast_server.return_value.get_mcast_port.return_value = None
         main = SimpleNamespace(get_popt_handler=lambda: popt, style_name='default', switch_mcast_chb=lambda *a: None)
+        self.main = main
         from tkinter import ttk
         from gui.settings.guiPortSettings import PortSetTab
         self.nb = ttk.Notebook(self.root)
@@ -267,6 +275,20 @@ class TestTxConfirmTab(_Files):
         self.make(parm_tx_confirm='queue_calc')
         self.assertIn(self.tab._get('dw_txc_queue_calc'), self.names())
         self.assertEqual(self.view._txc_var.get(), self.tab._get('dw_txc_queue_calc'))
+
+    def test_new_port_shows_ptt(self):
+        """ a new port (id < 0) chosen as Dire Wolf port: the selection shows the type default 'ptt' """
+        self.make()
+        from gui.settings.guiPortSettings import PortSetTab
+        new_cfg = getNew_port_cfg()
+        new_cfg.update(parm_PortNr=-1, parm_PortName='NEU')
+        tab = PortSetTab(self.main, new_cfg, self.nb, -1)
+        self.nb.add(tab.tab, text='new')
+        tab._type_var.set('DIREWOLF')
+        tab._on_type_change()
+        self.assertEqual(tab._dw_view._txc_var.get(), tab._get('dw_txc_ptt'))
+        self.assertEqual(new_cfg['parm_tx_confirm'], 'ptt')
+        tab.destroy_win()
 
     def test_t1_fields_saved(self):
         self.make()

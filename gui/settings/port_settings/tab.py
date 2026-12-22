@@ -115,7 +115,7 @@ class PortSetTab:
         self._form = model.form_from_cfg(self.port_setting, _platform(), self._station_keys,
                                          station_list=self._dual_primary is None)
         if self._is_new and not self._remote:
-            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
+            self._type_defaults()
 
         self.tab = ttk.Frame(tabclt, padding=(10, 6))
         self.tab.columnconfigure(0, weight=1)
@@ -1036,10 +1036,16 @@ class PortSetTab:
         if 'dev_backoff' in self._vars:
             device['dev_backoff'] = self._vars['dev_backoff'].get()
 
+    def _type_defaults(self):
+        """ U2c B3: a NEW port takes the factory values of the chosen type; R42 B-0141: the TX confirmation of
+        the Dire Wolf view shows them (a new KISS port gets 'ptt', AXIP 'off', DEV-AX25 294445e7) """
+        model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))
+        self._form['direwolf']['port_tx_confirm'] = model.tx_confirm_of(self.port_setting)
+
     def _on_type_change(self, _event=None):
         self._sync_form()
         if self._is_new and not self._remote:
-            model.apply_type_defaults(self.port_setting, self._form.get('choice', ''))     # U2c B3
+            self._type_defaults()
         kind = self._kind()
         param1, param2 = model.connection_values(kind, self.port_setting, _platform())
         if param1 is not None:

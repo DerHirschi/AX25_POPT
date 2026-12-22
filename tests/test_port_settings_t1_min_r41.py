@@ -84,7 +84,16 @@ class TestT1MinWindow(_Tk):
         entry = [w for w in self._walk(top) if w.winfo_class() == 'TEntry'
                  and str(w.cget('textvariable')) == str(tab._vars['t1_min'])]
         self.assertEqual(len(entry), 1)
-        self.assertEqual(int(entry[0].grid_info()['row']), 2)
+        # R42: field, unit and ⓘ in one cell of the AX.25 grid, T1 at most next to it (row 2), random addition below
+        cell = entry[0].master
+        self.assertEqual(int(cell.grid_info()['row']), 2)
+        rows = {}
+        for name in ('t1_max', 't1_jitter'):
+            found = [w for w in self._walk(top) if w.winfo_class() == 'TEntry'
+                     and str(w.cget('textvariable')) == str(tab._vars[name])]
+            self.assertEqual(len(found), 1, name)
+            rows[name] = int(found[0].master.grid_info()['row'])
+        self.assertEqual(rows, dict(t1_max=2, t1_jitter=3))
         tab._vars['t1_min'].set('100')
         tab._sync_form()
         tab.errors = [('t1_min', 'tn_err_range', (500, 30000))]
