@@ -334,6 +334,15 @@ SP has one flag for both directions. A switch acts from the next frame on.
   text: `ConnComp(outgoing=...)`, an unknown direction counts as "we called"). Never again later
   (no SID in a bulletin, a forwarded text or a later line); not when a pipe, a forward or a file transfer runs
   first. The offer holds for this connection (`ConnComp`), a new connection starts without it.
+- Second form (R42, PLAN-PROTOKOLL>FILETRANSFER-10): the station ID of PoPT itself,
+  `"{" PoPT-name "-" version "-" flags "}"` (cli_station_ident_login.md 2.1, flags = enc-digit [`D`] [`C`] [`?`]).
+  PoPT-name is exactly `PoPT`, `PoPTNode` or `PoPT-Conv`; the flags are the last field, the version the one
+  before, the name the rest (`PoPT-Conv` holds a '-'). `C` there offers the SP family. `C` in the `{…}` ID of
+  other software (WinSTOP, TOP, HSGT, Paxon, PoPTMCast, ...) never counts. PoPT sends `C` in its ID only when
+  this station may switch on after the offer (`conn_comp.offers_comp`: not with UserDB `off` or the global
+  setting off); never in the BBS SID `[PoPTBOX-…$]`.
+- The offer is one-way: from the called station (its greeting). A PoPT terminal that calls sends no ID and offers
+  nothing; the called station allows the caller only with the person type or `on` (an ID of the caller: R43).
 
 ## 8. Compatibility and tested peers
 
@@ -342,6 +351,9 @@ SP has one flag for both directions. A switch acts from the next frame on.
   compression (B1/B2 forward) is something else.
 - Tested peers: **no real peer tested yet** (SP, WinGT, LinKT, MCuT, TOP); test vectors and the clean-room
   oracle only.
+- Not checked: whether WinSTOP, TOP, HSGT or Paxon read the flag `C` of our `{PoPT-…}` ID as something of their
+  own (their `{…}` flags are not documented here). No risk expected: the ID names PoPT, and a program reads flags
+  of names it knows. FBB, BCM and BPQ take only `[ … $]` as a SID (bbs_forward.md 2.3).
 
 ## 9. Monitor
 
@@ -391,6 +403,6 @@ SP `eeee` → `03 49 20`, TOP `eee` → `49 55 62`.
    before it is not understood (3.1 frame rule): compression then stays off. No garbled text arises, only the
    gain is lost; the user can switch on with COMP. LinKT and TOP send the line alone.
 8. **(open)** Link reset: whether SP, TOP and LinKT send their unacknowledged frames again after a reset (3.3).
-9. **(settled R42)** The SID of the peer is read from its first line (7). PoPT itself does not announce COMP in a
-   SID yet: between two PoPT stations the peer switches on only with UserDB `on`. Open: announce `C` in a
-   PoPT SID line at the start of a QSO (with DEV-CLI). The GUI switch with its question comes with step 4.
+9. **(settled R42)** The SID of the peer is read from its first line (7). PoPT announces COMP with `C` in its
+   station ID `{PoPT-…}` (7, second form; the flag is set by DEV-CLI). The offer is one-way, from the called
+   station; an ID of the caller is a topic for R43. The GUI switch with its question comes with step 4.
