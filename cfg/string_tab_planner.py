@@ -223,6 +223,17 @@ _ROWS = (
      'Nada foi executado desde o arranque.', "Dall'avvio non è ancora stato eseguito nulla.",
      'С момента запуска ещё ничего не выполнялось.', 'З моменту запуску ще нічого не виконувалося.',
      'Desde el inicio aún no se ha ejecutado nada.'),
+    # schedule dialog (S4c, gui/planner/schedule_dialog.py): preview of the next runs
+    ('pl_sd_preview', 'Vorschau: nächste Termine', 'Preview: next runs', 'Voorbeeld: volgende keren',
+     'Aperçu : prochaines exécutions', 'Náhled: další spuštění', 'Podgląd: następne uruchomienia',
+     'Pré-visualização: próximas execuções', 'Anteprima: prossime esecuzioni', 'Предпросмотр: следующие запуски',
+     'Попередній перегляд: наступні запуски', 'Vista previa: próximas ejecuciones'),
+    ('pl_sd_never', 'Kein Termin möglich – so läuft die Aufgabe nie.', 'No date possible – the task never runs.',
+     'Geen datum mogelijk – de taak wordt nooit uitgevoerd.', "Aucune date possible – la tâche ne s'exécute jamais.",
+     'Žádný termín není možný – úloha se nikdy nespustí.', 'Brak możliwego terminu – zadanie nigdy się nie uruchomi.',
+     'Nenhuma data possível – a tarefa nunca é executada.', "Nessuna data possibile – l'attività non viene mai eseguita.",
+     'Нет возможной даты – задание никогда не выполнится.', 'Немає можливої дати – завдання ніколи не виконається.',
+     'Ninguna fecha posible: la tarea nunca se ejecuta.'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

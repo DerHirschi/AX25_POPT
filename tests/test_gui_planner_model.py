@@ -8,6 +8,7 @@ from datetime import datetime
 
 from cfg.string_tab_planner import STR_TABLE_PLANNER
 from gui.planner import model as M
+from tests.log_assert import assert_no_logs
 from schedule import planner as P
 
 
@@ -161,6 +162,38 @@ class ButtonsTest(unittest.TestCase):
         up = M.upcoming_rows(pl.upcoming(10, include_disabled=True, now=NOW), NOW, tab_en)
         self.assertEqual(up[0]['values'][2], 'Job')
         self.assertEqual(M.history_rows(pl.history(10), NOW, tab_en)[0]['values'][3], 'ok')
+
+
+class PreviewTest(unittest.TestCase):
+    """ S4c: schedule dialog preview, the same PoPTSchedule as the planner (local wall time) """
+    NOW = datetime(2026, 12, 22, 2, 0, 10).timestamp()
+
+    def conf(self, **kw):
+        from schedule.popt_sched import getNew_schedule_config
+        c = getNew_schedule_config()
+        c.update(kw)
+        return c
+
+    def test_g14_daily_plan_five_days(self):
+        runs = M.preview_runs(self.conf(hours={3: True}, minutes={0: True}, move=0), self.NOW)
+        self.assertEqual([datetime.fromtimestamp(t).strftime('%d. %H:%M:%S') for t in runs],
+                         ['22. 03:00:01', '23. 03:00:01', '24. 03:00:01', '25. 03:00:01', '26. 03:00:01'])
+        lines = M.preview_lines(runs, self.NOW, tab_en)
+        self.assertEqual(lines[0], '2026-12-22 03:00:01  (in 59 min)')
+
+    def test_g15_offset_59_and_interval(self):
+        runs = M.preview_runs(self.conf(hours={3: True}, minutes={0: True}, move=59), self.NOW, n=1)
+        self.assertEqual(datetime.fromtimestamp(runs[0]).second, 59)        # S-03: :59, not switched off
+        runs = M.preview_runs(self.conf(repeat_min=30), self.NOW, n=3)
+        self.assertEqual([round(b - a) for a, b in zip(runs, runs[1:])], [1800, 1800])
+
+    def test_g16_never(self):
+        from schedule.popt_sched import logger
+        with assert_no_logs(self, logger, 'WARNING'):
+            runs = M.preview_runs(self.conf(month={2: True}, month_day={30: True}), self.NOW)
+        self.assertEqual(runs, [])
+        self.assertEqual(M.preview_runs(self.conf(), self.NOW), [])          # nothing selected, no interval
+        self.assertEqual(M.preview_lines([], self.NOW, tab_de), ['Kein Termin möglich – so läuft die Aufgabe nie.'])
 
 
 if __name__ == '__main__':

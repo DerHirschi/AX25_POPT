@@ -178,3 +178,36 @@ def command_note(accepted: bool, reason: str, tab) -> str:
     if accepted:
         return tab('pl_cmd_queued') if reason == 'queued' else ''
     return tab('pl_cmd_refused').format(reason=reason_text(reason, tab) or DASH)
+
+
+# ------------------------------------------------------------ schedule dialog (S4c): preview of the next runs
+PREVIEW_N = 5
+
+
+def preview_runs(conf: dict, now: Optional[float] = None, n: int = PREVIEW_N) -> List[float]:
+    """ the next n run times of a calendar plan (the same PoPTSchedule the planner uses, CalendarRule), on a
+    stepped clock from now; [] if the plan never runs (no selection, 30.02., ...). Tk-free, a few ms. """
+    from schedule.popt_sched import PoPTSchedule
+
+    class _Quiet(PoPTSchedule):
+        def _no_date(self, why):            # the preview shows 'never': no log warning on every click
+            self._next_run = float('inf')
+
+    t = [time.time() if now is None else now]
+    sched = _Quiet(dict(conf or {}), clock=lambda: t[0])
+    runs = []
+    while len(runs) < n:
+        nxt = sched._next_run
+        if not nxt or nxt <= 0 or nxt == float('inf') or (runs and nxt <= runs[-1]):
+            break
+        runs.append(nxt)
+        t[0] = nxt
+        sched.is_schedule()                 # due now: computes the run after it
+    return runs
+
+
+def preview_lines(runs: List[float], now: float, tab) -> List[str]:
+    """ 'YYYY-MM-DD HH:MM:SS  (in 2 h 5)' per run, or the 'never' text """
+    if not runs:
+        return [tab('pl_sd_never')]
+    return [f"{datetime.fromtimestamp(ts).strftime('%Y-%m-%d %H:%M:%S')}  ({fmt_in(ts - now, tab)})" for ts in runs]
