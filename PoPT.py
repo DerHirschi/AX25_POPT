@@ -78,7 +78,7 @@ def parse_args(argv=None, nogui_default=None):
     dw.add_argument('--dw-adevice', metavar='DEV', default='', help="--extproc: sound card, e.g. plughw:1,0")
     dw.add_argument('--dw-ptt', metavar='SPEC', default='',
                     help="--extproc: none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]")
-    dw.add_argument('--dw-autostart', action='store_true', help="--extproc: start it with PoPT, not with the port")
+    dw.add_argument('--dw-autostart', action='store_true', help="--extproc: start it with PoPT (without it nothing starts Dire Wolf on its own)")
     notify = parser.add_argument_group('notifications (run instead of PoPT and exit; stop PoPT first)')
     notify.add_argument('--notify-telegram', metavar='CHAT_ID[,ID]',
                         help="set up Telegram for these chats (asks for the bot token, no echo) and switch on")

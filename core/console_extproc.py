@@ -84,7 +84,7 @@ def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, wh
     if port_id not in port_cfgs:
         known = ', '.join(str(p) for p in sorted(port_cfgs)) or 'none'
         raise ExtprocSpecError(f"port {port_id} does not exist (ports: {known}); add it with "
-                               f"--add-port {PORT_TYPE},{LOCAL_HOST},8001")
+                               f"--add-port {PORT_TYPE},{LOCAL_HOST},10094 (a free port 1024-49151)")
     port_cfg = copy.deepcopy(port_cfgs[port_id])
     if port_cfg.get('parm_PortTyp') != PORT_TYPE:
         raise ExtprocSpecError(f"port {port_id} is {port_cfg.get('parm_PortTyp')}, Dire Wolf needs a {PORT_TYPE} port")
@@ -106,7 +106,12 @@ def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, wh
                                    conf=os.path.abspath(os.path.expanduser(str(conf).strip())),
                                    conf_mode=dwc.CONF_MODE_OWN, kiss_port=ds.port_tcp(port_cfg),
                                    autostart=autostart is True)
-        errors, warnings, _info = dw.check_instance_cfg(inst)
+        errors, warnings, info = dw.check_instance_cfg(inst)
+        if not errors and info is not None and info.kiss_port != inst['kiss_port']:
+            # PoPT waits for the port's TCP port; Dire Wolf would open another one (or none): never runs
+            errors.append(f"KISSPORT of the direwolf.conf is {info.kiss_port if info.kiss_port else 'off'}, "
+                          f"port {port_id} uses {inst['kiss_port']}: they must be the same")
+            warnings = [w for w in warnings if 'differs from KISSPORT' not in w]
     else:
         gen = parse_ptt(ptt) if ptt else dict(ptt_type='none')
         gen['adevice'] = str(adevice).strip() if adevice else dwc.GEN_DEFAULTS['adevice']
@@ -117,6 +122,9 @@ def build(cfg, port_id, exe='', conf='', adevice='', ptt='', autostart=False, wh
     if errors:
         raise ExtprocSpecError('; '.join(errors))
     notes += list(warnings)
+    if not inst.get('autostart'):
+        notes.append(f"without --dw-autostart nothing starts Dire Wolf on its own: port {port_id} stays down until "
+                     f"it is started by hand (port settings) or by a sysop remotely")
     port_cfg['parm_ext_instance'] = inst['name']
     port_cfg['parm_kiss_is_on'] = True
     return inst, port_cfg, notes
@@ -141,13 +149,13 @@ def describe(inst: dict, port_id: int) -> list:
                   f"  PTT        {ptt}"]
     else:
         lines.append(f"  conf       {inst.get('conf', '')} (own file)")
-    lines.append(f"  autostart  {'yes (starts with PoPT)' if inst.get('autostart') else 'no (starts with the port)'}")
+    lines.append(f"  autostart  {'yes (starts with PoPT)' if inst.get('autostart') else 'no (nothing starts it on its own)'}")
     return lines
 
 
 def _ask_yes(ask, out) -> bool:
     try:
-        answer = ask("PoPT will start this program on this computer. Store it? [y/N] ")
+        answer = ask("PoPT may start this program on this computer. Store it? [y/N] ")
     except EOFError:
         return False
     return str(answer or '').strip().lower() in ('y', 'yes', 'j', 'ja')

@@ -132,13 +132,15 @@ class TestBuild(Base):
         self.assertEqual((inst['gen']['mycall'], inst['gen']['adevice'], inst['gen']['ptt_type']),
                          ('MD1ABC', 'plughw:2,0', 'serial'))
         self.assertEqual(port_cfg['parm_ext_instance'], 'dw-port1')
-        self.assertEqual(notes, [])
+        self.assertEqual(len(notes), 1)                     # DIREWOLF>PLAN-HEADLESS-1: no autostart = never runs
+        self.assertIn('without --dw-autostart nothing starts Dire Wolf', notes[0])
         self.assertEqual(cfg.ports[1]['parm_ext_instance'], '')         # nothing stored yet
         self.assertEqual(cfg.ext, [])
 
     def test_defaults_and_autostart(self):
-        inst = cx.build(FakeCfg(), 1, exe=self.exe, autostart=True)[0]
+        inst, _port_cfg, notes = cx.build(FakeCfg(), 1, exe=self.exe, autostart=True)
         self.assertTrue(inst['autostart'])
+        self.assertEqual(notes, [])
         self.assertEqual(inst['gen']['adevice'], dwc.GEN_DEFAULTS['adevice'])
         self.assertEqual(inst['gen']['ptt_type'], 'none')
 
@@ -160,6 +162,14 @@ class TestBuild(Base):
         self.assertEqual((inst['conf_mode'], inst['conf']), (dwc.CONF_MODE_OWN, conf))
         with self.assertRaisesRegex(cx.ExtprocSpecError, 'only go without --dw-conf'):
             cx.build(FakeCfg(), 1, exe=self.exe, conf=conf, ptt='none')
+
+    def test_own_conf_with_another_kissport(self):
+        """ DIREWOLF>PLAN-HEADLESS-1 (b): PoPT waits for the port's TCP port - a mismatch is an error here """
+        for text, shown in ((f'KISSPORT {KISS_TCP + 1}\n', str(KISS_TCP + 1)), ('MYCALL MD1ABC\n', '8001'),
+                            ('KISSPORT 0\n', 'off')):
+            conf = self._file('dw.conf', text)
+            with self.subTest(text=text), self.assertRaisesRegex(cx.ExtprocSpecError, f'KISSPORT .* is {shown}'):
+                cx.build(FakeCfg(), 1, exe=self.exe, conf=conf)
 
     def test_foreign_host_becomes_local(self):
         inst, port_cfg, notes = cx.build(FakeCfg({1: _port(host='192.0.2.10')}), 1, exe=self.exe)
@@ -212,7 +222,7 @@ class TestRun(Base):
         for answer, rc in (('n', cx.EXIT_ERROR), ('', cx.EXIT_ERROR), ('y', cx.EXIT_OK)):
             cfg = FakeCfg()
             with self.subTest(answer=answer):
-                self.assertEqual(self.run_tool(cfg, stdin=_Tty(), ask=lambda _q: answer), rc)
+                self.assertEqual(self.run_tool(cfg, stdin=_Tty(), ask=lambda _q: answer, autostart=True), rc)
                 self.assertEqual(bool(cfg.ext), rc == cx.EXIT_OK)
 
     def test_no_terminal_without_yes(self):
