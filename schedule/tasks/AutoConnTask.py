@@ -165,6 +165,13 @@ class AutoConnTask:
                 if not self._conn_script_w_state:
                     cmd += '\r'
                     cmd = cmd.encode('UTF-8', 'ignore')
+                    if dest_call:
+                        # AX25-34: the node's 'connected to' line counts only when expected. A step without 'C'
+                        # (a bare alias like 'BOX') announces its target here; a 'C <call>' line is noted by
+                        # send_data itself and then wins.
+                        expect = getattr(self._connection, 'expect_onward_connect', None)
+                        if callable(expect):
+                            expect(dest_call)
                     self._connection.send_data(cmd)
                     self._conn_script_w_state        = True
                     self._conn_script_to             = time.time() + self._conn_script_to_param
