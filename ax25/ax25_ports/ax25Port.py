@@ -2565,7 +2565,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 # the exceptions do not log themselves any more: one line here; when the port is
                 # being closed (loop flag already off) the device error is expected -> DEBUG
                 if self._loop_is_running:
-                    logger.error(f"Port {self.port_id}: port loop stopped: {ex}")
                     self._note_device_lost(ex, 'RX')
                 else:
                     logger.debug(f"Port {self.port_id}: port loop ended while closing: {ex}")
@@ -2592,7 +2591,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     active = bool(self._tx_handler()) or active
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                     if self._loop_is_running:
-                        logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
                         self._note_device_lost(ex, 'TX')
                     break
                 except Exception as ex:
@@ -2603,7 +2601,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                     active = bool(self._tx_bypass_rx_wait()) or active
                 except (AX25DeviceERROR, AX25DeviceFAIL) as ex:
                     if self._loop_is_running:
-                        logger.error(f"Port {self.port_id}: port loop stopped (TX): {ex}")
                         self._note_device_lost(ex, 'TX')
                     break
                 except Exception as ex:
@@ -2626,6 +2623,11 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     def _note_device_lost(self, ex, where: str):
         """ device error in RX or TX: the port loop ends; a restart follows when wanted (not after
             LOOP_ERROR_MAX unexpected errors: that is no device loss) """
+        # R40 (DIREWOLF>TNC-8 SOLL): with a device restart the loss is no error of its own - the restart logs
+        # 'device lost' (WARNING) and 'device back' (INFO); ERROR only when the port stays off
+        level = logging.DEBUG if self._reconnect_enabled() and not self._close_requested() else logging.ERROR
+        suffix = '' if where == 'RX' else f' ({where})'
+        logger.log(level, f"Port {self.port_id}: port loop stopped{suffix}: {ex}")
         detail = getattr(ex, 'error', None) if isinstance(ex, AX25DeviceERROR) else None
         detail = detail if detail is not None else (str(ex) or repr(ex))
         self.device_error = f"{where}: {detail}"
