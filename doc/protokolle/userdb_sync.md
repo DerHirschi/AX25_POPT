@@ -203,9 +203,19 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
    reach the same result).
 4. Foreign sources are lowered to the partner's **rank cap** (default `W`; file `C`; a file without known origin
    `I`). A foreign `M` never becomes a local `M`.
-5. An empty value clears only a value of the same origin.
+5. An empty value clears only a value of the same origin. A clearing whose origin is the own station is never
+   applied from outside (fix f63a0aa0): only we clear our own values.
+5a. **Clearing travels (tombstone, decision DEV-Plan-Protokoll 2026-12-22):** when a field is cleared here (sysop
+   `M` or the station itself `U`), it keeps its meta with an empty value: source, time of the clearing, origin =
+   own call. `export_changes` sends it like any field, value empty. Receivers apply it by rule 5 (only a value of
+   that origin) and the rank rules; they keep the tombstone and pass it on. A tombstone is dropped 180 days
+   after its time; until then it beats an older value of the same origin, so a cleared value does not come back
+   with the next sync. Old stations that do not send tombstones keep working (they only never clear).
 6. The home BBS of a local user never changes directly; it goes into the check list.
-7. Times more than one day in the future are set to "now". Times before 2020-01-01 00:00 UTC (1577836800,
+7. Times more than 10 minutes in the future are set to "now" when taken over (decision DEV-Plan-Protokoll
+   2026-12-22; before: one day). A future time would otherwise block every real newer value, a `U` for up to a
+   day across the net (rule 2); a station that sends local time as UTC is hours ahead. The stored and passed-on
+   time is the corrected one. Times before 2020-01-01 00:00 UTC (1577836800,
    `merge.MIN_TS`) are set to that value when taken over; the codec itself passes every time on.
 
 ### 5.3 Error cases
