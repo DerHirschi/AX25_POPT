@@ -227,7 +227,7 @@ Neu:
   `--converse-link add NAME,CALL,l2|l4|accept[,PORT]` bzw. `add NAME,[CALL],tcp,HOST,TCP-PORT[,PORT]` und
   `--converse-link del NAME` pflegen die Partner (dazu `--converse-via`, `--converse-fallback l2|l4`,
   `--converse-to-radio`). `--converse-listen on|off` mit `--converse-bind`/`--converse-port` schaltet den
-  TCP-Server für Hostlinks (Standard 127.0.0.1:3600, Hinweis bei offener Adresse). Jeder Befehl kennt
+  TCP-Server für Hostlinks (Standard 127.0.0.1:3600; eine offene Adresse fragt nach oder braucht `--yes`). Jeder Befehl kennt
   `--dry-run`; ein Link auf einen eigenen Call wird abgelehnt. Gilt mit dem nächsten Start, PoPT gestoppt.
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen

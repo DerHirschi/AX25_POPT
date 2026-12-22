@@ -83,6 +83,16 @@ class Base(unittest.TestCase):
         return cv.run_listen(cfg, *a, out=self.out.append, **kw)
 
 
+class Tty:
+    def isatty(self):
+        return True
+
+
+class NoTty:
+    def isatty(self):
+        return False
+
+
 class TestHost(Base):
     def test_on_off(self):
         cfg = FakeCfg()
@@ -96,15 +106,32 @@ class TestHost(Base):
         self.assertEqual(self.host(cfg, 'off'), 0)
         self.assertFalse(cfg.converse['host_enabled'])
 
-    def test_on_with_open_server_gives_note(self):
-        # SECURITY-10: the switch also starts a TCP server set up before on an open address
+    def test_on_with_open_server_asks(self):
+        # SECURITY-10/-11: the switch also starts a TCP server set up before on an open address
         cfg = FakeCfg(converse={'tcp_listen': True, 'tcp_bind': '0.0.0.0'})
-        self.assertEqual(self.host(cfg, 'on'), 0, self.out)
-        self.assertIn(cv.NOTE_OPEN_BIND, self.out)
+        self.assertEqual(self.host(cfg, 'on', stdin=NoTty()), 2, self.out)          # no terminal, no --yes
+        self.assertIn(cv.NO_TERMINAL, self.out)
+        self.assertEqual((cfg.stored, self.audit), ([], []))
+        self.assertEqual(self.host(cfg, 'on', stdin=Tty(), ask=lambda q: 'n'), 2)
+        self.assertIn(cv.NOT_CONFIRMED, self.out)
+        self.assertEqual(cfg.stored, [])
+        self.assertEqual(self.host(cfg, 'on', stdin=Tty(), ask=lambda q: 'y'), 0, self.out)
+        self.assertTrue(cfg.converse['host_enabled'])
         self.out.clear()
-        cfg = FakeCfg(converse={'tcp_listen': True})                       # 127.0.0.1: no note
-        self.assertEqual(self.host(cfg, 'on'), 0, self.out)
-        self.assertNotIn(cv.NOTE_OPEN_BIND, self.out)
+        cfg = FakeCfg(converse={'tcp_listen': True, 'tcp_bind': '0.0.0.0'})
+        self.assertEqual(self.host(cfg, 'on', yes=True, stdin=NoTty()), 0, self.out)
+        self.assertIn(cv.NOTE_OPEN_BIND, self.out)
+        self.assertEqual(self.host(cfg, 'off', stdin=NoTty()), 0, self.out)          # switching off never asks
+
+    def test_on_counter_checks_without_question(self):
+        for conv in ({'tcp_listen': True}, {'tcp_listen': False, 'tcp_bind': '0.0.0.0'}):    # loopback / no server
+            with self.subTest(conv=conv):
+                self.out.clear()
+                cfg = FakeCfg(converse=conv)
+                self.assertEqual(self.host(cfg, 'on', stdin=NoTty()), 0, self.out)
+                self.assertNotIn(cv.NOTE_OPEN_BIND, self.out)
+        cfg = FakeCfg(converse={'tcp_listen': True, 'tcp_bind': '0.0.0.0'})
+        self.assertEqual(self.host(cfg, 'on', dry_run=True, stdin=NoTty()), 0, self.out)   # dry run never asks
 
     def test_dry_run_and_bad_switch(self):
         cfg = FakeCfg()
@@ -216,11 +243,27 @@ class TestListen(Base):
         self.assertEqual(self.audit, [(('converse', 'listen_on'), dict(call='', by='console', host='127.0.0.1',
                                                                        port=ccfg.TCP_PORT_DEFAULT))])
 
-    def test_open_bind_gives_notes(self):
+    def test_open_bind_needs_yes(self):
         cfg = FakeCfg()
-        self.assertEqual(self.listen(cfg, 'on', bind='0.0.0.0', port=10093), 0, self.out)
+        self.assertEqual(self.listen(cfg, 'on', bind='0.0.0.0', port=10093, stdin=NoTty()), 2, self.out)
+        self.assertIn(cv.NO_TERMINAL, self.out)
+        self.assertEqual((cfg.stored, self.audit), ([], []))
+        self.assertEqual(self.listen(cfg, 'on', bind='0.0.0.0', port=10093, stdin=Tty(), ask=lambda q: ''), 2)
+        self.assertEqual(cfg.stored, [])
+        self.assertEqual(self.listen(cfg, 'on', bind='0.0.0.0', port=10093, yes=True, stdin=NoTty()), 0, self.out)
         self.assertIn(cv.NOTE_OPEN_BIND, self.out)
         self.assertIn('--converse-host on', self.text())
+        self.assertEqual(self.listen(cfg, 'on', port=10094, stdin=NoTty()), 2)          # open: new port asks too
+        self.assertEqual(self.listen(cfg, 'on', port=10094, stdin=Tty(), ask=lambda q: 'ja'), 0, self.out)
+        self.assertEqual(cfg.converse['tcp_listen_port'], 10094)
+
+    def test_closing_never_asks(self):
+        cfg = FakeCfg(converse={'tcp_listen': True, 'tcp_bind': '0.0.0.0'})
+        self.assertEqual(self.listen(cfg, 'on', bind='127.0.0.1', stdin=NoTty()), 0, self.out)   # to loopback
+        self.assertEqual(cfg.converse['tcp_bind'], '127.0.0.1')
+        cfg = FakeCfg(converse={'tcp_listen': True, 'tcp_bind': '0.0.0.0'})
+        self.assertEqual(self.listen(cfg, 'off', stdin=NoTty()), 0, self.out)
+        self.assertEqual(self.listen(FakeCfg(), 'on', bind='0.0.0.0', dry_run=True, stdin=NoTty()), 0, self.out)
 
     def test_refused(self):
         cfg = FakeCfg()
@@ -274,12 +317,20 @@ class TestEndToEnd(unittest.TestCase):
         self.assertEqual(len(self.show()['links']), 2)
         res = self.popt('--converse-link', 'add', 'self,MD1NOD,l4')
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        # open bind: stdin is a pipe here, so only with --yes (SECURITY>PLAN-HEADLESS-11)
+        res = self.popt('--converse-listen', 'on', '--converse-bind', '0.0.0.0')
+        self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
+        self.assertEqual(self.show()['bind'], '127.0.0.1')
+        res = self.popt('--converse-listen', 'on', '--converse-bind', '0.0.0.0', '--yes')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertEqual(self.show()['bind'], '0.0.0.0')
 
     def test_options_only_with_their_tool(self):
         for argv in (['--converse-via', 'MD5DIG'], ['--converse-bind', '127.0.0.1'], ['--converse-port', '10093'],
                      ['--converse-to-radio'], ['--converse-host', 'on', '--converse-port', '10093'],
                      ['--converse-listen', 'on', '--converse-via', 'MD5DIG'],
-                     ['--converse-host', 'on', '--converse-listen', 'on']):
+                     ['--converse-host', 'on', '--converse-listen', 'on'],
+                     ['--converse-link', 'add', 'md3nod,MD3NOD,l4', '--yes']):
             with self.subTest(argv=argv):
                 res = self.popt(*argv)
                 self.assertEqual(res.returncode, 2, res.stdout + res.stderr)

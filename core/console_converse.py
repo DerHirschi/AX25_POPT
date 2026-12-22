@@ -16,8 +16,9 @@ Entries are built and checked with cfg/converse_cfg.normalize_host_link (an entr
 the reason, never dropped silently); at most MAX_HOST_LINKS, names unique (add with a known name updates it).
 Never a link to an own call (node call, own stations, the converse station; SECURITY>PLAN-HEADLESS-8), no
 wildcard, multicast or broadcast address for a TCP partner. The TCP server (--converse-listen) follows the rules
-of --web-host: 127.0.0.1 by default, a note for an open bind, no TCP port that another listener of the
-configuration uses.
+of --web-host: 127.0.0.1 by default, no TCP port that another listener of the configuration uses. A change that
+opens the server to the network (--converse-listen with a non-loopback bind, or --converse-host on with such a
+listener set up) asks at the terminal or needs --yes (SECURITY>PLAN-HEADLESS-11); --dry-run never asks.
 
 Interface of the console tools (CORE>WEB-7): runs instead of PoPT under the instance lock, local only (imported
 by PoPT.py alone), check_writable/FileWatch, stored through POPT_CFG.set_converse_cfg and the main config file
@@ -25,6 +26,7 @@ by PoPT.py alone), check_writable/FileWatch, stored through POPT_CFG.set_convers
 a partner never, the own bind address of the server like --web-host. No Tk, stdlib only (Python >= 3.8).
 """
 import ipaddress
+import sys
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.logger_config import logger
@@ -42,6 +44,8 @@ LINK_HELP = 'NAME,CALL,MODE[,PORT] (MODE l2|l4|accept) or NAME,[CALL],tcp,HOST,T
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
 NOTE_OPEN_BIND = ("note: the converse TCP server is reachable from the network: host links are not encrypted; "
                   "it accepts only configured partners from their address")
+NOT_CONFIRMED = 'not confirmed, nothing changed'
+NO_TERMINAL = 'this opens the converse TCP server to the network: without a terminal it needs --yes; nothing changed'
 NOTE_TO_RADIO = "note: --converse-to-radio: lines of this internet partner go to radio links and radio users"
 
 
@@ -193,6 +197,36 @@ def _audit(action: str, out, call: str = '', **detail) -> bool:
     return ok
 
 
+def _opens_network(old: dict, new: dict) -> bool:
+    """ the change leaves a TCP server that runs (host links and listener on) or is switched on, on a
+        non-loopback address, and that was not so before (SECURITY>PLAN-HEADLESS-11) """
+    def open_server(c, need_host):
+        return bool(c['tcp_listen'] and (c['host_enabled'] or not need_host) and not _is_loopback(c['tcp_bind']))
+    if open_server(new, need_host=False) and (new['tcp_listen'], new['tcp_bind'], new['tcp_listen_port']) != \
+            (old['tcp_listen'], old['tcp_bind'], old['tcp_listen_port']):
+        return True                                     # --converse-listen on / other bind or port
+    return open_server(new, need_host=True) and not open_server(old, need_host=True)   # --converse-host on
+
+
+def _confirmed(old, new, yes, out, stdin, ask) -> bool:
+    """ True unless the change opens the server to the network and nobody said yes (terminal or --yes) """
+    if yes or not _opens_network(old, new):
+        return True
+    out(NOTE_OPEN_BIND)
+    stream = stdin if stdin is not None else sys.stdin
+    if not (hasattr(stream, 'isatty') and stream.isatty()):
+        out(NO_TERMINAL)
+        return False
+    try:
+        answer = ask(f"Open the converse TCP server on {new['tcp_bind']}:{new['tcp_listen_port']}? [y/N] ")
+    except (EOFError, KeyboardInterrupt):
+        answer = ''
+    if str(answer).strip().lower() in ('y', 'yes', 'j', 'ja'):
+        return True
+    out(NOT_CONFIRMED)
+    return False
+
+
 def _changes(old: dict, new: dict) -> list:
     keys = sorted(k for k in set(old) | set(new) if old.get(k) != new.get(k))
     return [f'  changes: converse.{key}' for key in keys]
@@ -229,7 +263,7 @@ def _finish(cfg, old, new, dry_run, out, what, text) -> int:
 
 
 # ---- --converse-host on|off ----------------------------------------------------------------------------------
-def run_host(cfg, switch: str, dry_run=False, out=print) -> int:
+def run_host(cfg, switch: str, dry_run=False, yes=False, out=print, stdin=None, ask=input) -> int:
     if switch not in SWITCHES:
         out(f"--converse-host: unknown switch '{switch}' ({'/'.join(SWITCHES)})")
         return EXIT_ERROR
@@ -238,14 +272,16 @@ def run_host(cfg, switch: str, dry_run=False, out=print) -> int:
     text = f'converse host links {switch}'
     if new == old or dry_run:
         return _finish(cfg, old, new, dry_run, out, '--converse-host', text)
+    if not _confirmed(old, new, yes, out, stdin, ask):
+        return EXIT_ERROR
     rc = _finish(cfg, old, new, dry_run, out, '--converse-host', text)
     if rc:
         return rc
     logger.info(f'Console-Converse: host links {switch}')
     _audit('host_on' if new['host_enabled'] else 'host_off', out)
     out(f'Converse host links {switch} - takes effect with the next PoPT start')
-    if new['host_enabled'] and new['tcp_listen'] and not _is_loopback(new['tcp_bind']):
-        # the switch also starts the TCP server set up before (SECURITY>PLAN-HEADLESS-10 SOLL)
+    if new['host_enabled'] and new['tcp_listen'] and not _is_loopback(new['tcp_bind']) and yes:
+        # the switch also starts the TCP server set up before (SECURITY>PLAN-HEADLESS-10 SOLL); asked: shown there
         out(NOTE_OPEN_BIND)
     if new['host_enabled'] and not any(link.get('enabled') for link in new['host_links']):
         out(f'note: no host link yet: --converse-link add {LINK_HELP}')
@@ -331,7 +367,8 @@ def run_link(cfg, action: str, spec: str, via=None, fallback=None, to_radio=Fals
 
 
 # ---- --converse-listen on|off --------------------------------------------------------------------------------
-def run_listen(cfg, switch: str, bind=None, port=None, dry_run=False, out=print) -> int:
+def run_listen(cfg, switch: str, bind=None, port=None, dry_run=False, yes=False, out=print, stdin=None,
+               ask=input) -> int:
     cc = _cc()
     if switch not in SWITCHES:
         out(f"--converse-listen: unknown switch '{switch}' ({'/'.join(SWITCHES)})")
@@ -358,6 +395,8 @@ def run_listen(cfg, switch: str, bind=None, port=None, dry_run=False, out=print)
     text = f"converse TCP server {switch} ({new['tcp_bind']}:{new['tcp_listen_port']})"
     if new == old or dry_run:
         return _finish(cfg, old, new, dry_run, out, '--converse-listen', text)
+    if not _confirmed(old, new, yes, out, stdin, ask):
+        return EXIT_ERROR
     rc = _finish(cfg, old, new, dry_run, out, '--converse-listen', text)
     if rc:
         return rc
@@ -366,8 +405,8 @@ def run_listen(cfg, switch: str, bind=None, port=None, dry_run=False, out=print)
            port=new['tcp_listen_port'])
     out(f'Converse {text} - takes effect with the next PoPT start')
     if new['tcp_listen']:
-        if not _is_loopback(new['tcp_bind']):
-            out(NOTE_OPEN_BIND)
+        if not _is_loopback(new['tcp_bind']) and yes:
+            out(NOTE_OPEN_BIND)                         # without --yes it came with the question
         if not new['host_enabled']:
             out('note: the server runs only with the host links on: --converse-host on')
         if not any(link['mode'] == 'tcp' or link.get('addr') for link in new['host_links']):

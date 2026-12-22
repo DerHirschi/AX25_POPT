@@ -63,8 +63,8 @@ def parse_args(argv=None, nogui_default=None):
                        help="--set-password CALL --for web|prp|telnet --clear: remove the password (web: and the "
                             "role; telnet: access off); asks")
     tools.add_argument('--yes', dest='pw_yes', action='store_true',
-                       help="--clear/--extproc and openings (--telnet-mode call, --block off, --remote-lock off) "
-                            "without asking")
+                       help="--clear/--extproc and openings (--telnet-mode call, --block off, --remote-lock off, "
+                            "--converse-listen/--converse-host with an open bind) without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--add-station', metavar='CALL', default=None,
@@ -183,7 +183,8 @@ NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 # extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
               ('pw_for', '--for', ('set_password',)),
-              ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock')),
+              ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock',
+                                     'converse_host', 'converse_listen')),
               ('station_ports', '--port', ('add_station',)),
               ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
                                         'remote_lock', 'converse_host', 'converse_link', 'converse_listen')),
@@ -331,13 +332,13 @@ def run_console_tools(args):
         # K2 (Pi node audit, R43): local only, the module checks and audits
         from core import console_converse as cc
         if args.converse_host:
-            return cc.run_host(POPT_CFG, args.converse_host, dry_run=args.dry_run)
+            return cc.run_host(POPT_CFG, args.converse_host, dry_run=args.dry_run, yes=args.pw_yes)
         if args.converse_link:
             return cc.run_link(POPT_CFG, args.converse_link[0], args.converse_link[1], via=args.converse_via,
                                fallback=args.converse_fallback, to_radio=args.converse_to_radio,
                                dry_run=args.dry_run)
         return cc.run_listen(POPT_CFG, args.converse_listen, bind=args.converse_bind, port=args.converse_port,
-                             dry_run=args.dry_run)
+                             dry_run=args.dry_run, yes=args.pw_yes)
     if args.extproc is not None:
         from core.console_extproc import run_extproc
         return run_extproc(POPT_CFG, args.extproc, exe=args.dw_exe, conf=args.dw_conf, adevice=args.dw_adevice,
