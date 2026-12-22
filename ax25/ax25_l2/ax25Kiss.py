@@ -82,6 +82,17 @@ KISS_PERS_K = b'\xC0\x02'
 KISS_SLOT_K = b'\xC0\x03'
 KISS_TAIL_K = b'\xC0\x04'
 KISS_DUPL_K = b'\xC0\x05'
+# R42 U2c: the command prompt a KISS TNC answers to text outside a frame (Dire Wolf on KISS TCP answers the TNC init
+# string with it, on each connect). Known and harmless: DEBUG, not 'no KISS frame'
+TNC_TEXT_PROMPT = b'cmd:'
+
+
+def is_text_prompt(inp) -> bool:
+    """ only the TNC command prompt ('cmd:') and line ends: the answer to an init string, nothing else """
+    data = bytes(inp or b'')
+    return TNC_TEXT_PROMPT in data and not data.replace(TNC_TEXT_PROMPT, b'').strip(b'\r\n \x00')
+
+
 ##############################################
 # Linux ax25Kernel-DEV Data Frame CH 0
 AX25KERNEL_DATA_FRAME_0     = lambda inp: DATA_FRAME_0 + inp
@@ -291,6 +302,9 @@ class Kiss:
             return inp
         if inp.startswith(FEND + DATA_FRAME_0):
             return False
+        if not inp.startswith(FEND) and is_text_prompt(inp):
+            logger.debug(f"Kiss: TNC command prompt ignored > {bytes(inp[:80])}")
+            return True
         if not inp.startswith(FEND) and len(inp) > 3:
             # U2c B2: one WARNING per minute (a talking TNC or a wrong device sends a lot), bytes only at DEBUG
             log_throttled(logger, logging.WARNING, ('kiss_no_frame', id(self)),

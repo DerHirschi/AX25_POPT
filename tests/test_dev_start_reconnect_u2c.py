@@ -373,10 +373,10 @@ class TestLogs(unittest.TestCase):
         kiss = Kiss({'parm_kiss_is_on': True})
         with mock.patch.object(kiss_mod, 'logger') as log:
             for _ in range(20):
-                self.assertTrue(kiss.unknown_kiss_frame(b'\r\ncmd:'))
+                self.assertTrue(kiss.unknown_kiss_frame(b'\r\nTNC2 ready\r\n'))   # R42: 'cmd:' alone is DEBUG
         warnings = [c for c in log.log.call_args_list if c.args[0] == logging.WARNING]
         self.assertEqual(len(warnings), 1)
-        self.assertNotIn('cmd:', warnings[0].args[1])
+        self.assertNotIn('ready', warnings[0].args[1])
         log.warning.assert_not_called()
         self.assertEqual(log.debug.call_count, 20)
 
