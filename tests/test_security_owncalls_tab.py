@@ -204,20 +204,53 @@ class TestOwnCallsWindow(base.TestWindow):
         self.assertEqual(self.eng.cfg['own_call_guard']['known'], [])
 
     def test_tab_does_not_scroll(self):
+        """ 1280x720 and 1536x810, German and English, normal and 10 % wider fonts (DejaVu on Debian/Pi) """
         try:
             from gui.gui_classes import guiCL_fit as fit
         except ImportError:
             self.skipTest('guiCL_fit not in this base yet (feature/gui)')
+        import tkinter.font as tkfont
+        from gui.security.security_window import SecurityWindow
         oc = self._guard()
         for i in range(30):                                     # full lists
             oc.rx(frame(f'MD2SAW-{i % 16}', via=[f'MD{i % 9}DIG'], hbits=1), 3, 'KISSTCP')
-        tab = self._tab()
-        self.assertTrue(self.wait(lambda: len(tab._tree.tree.get_children('')) > 5))
-        top = self.win._window
-        for size in ('1280x720', '1536x810'):
-            top.geometry(size)
-            top.update()
-            self.assertEqual(fit.overflow(top), [], size)
+        self.sec.admin.own_call_known('MD2SAW-1', 'p3|MD1DIG', 168, 'second digi', who='test')
+        sizes = {}
+        for name in fit.NAMED_FONTS:                            # put the font sizes back after the test
+            try:
+                font = tkfont.Font(root=self.root, name=name, exists=True)
+            except self.tk.TclError:
+                continue
+            sizes[name] = font.cget('size')
+        main = self.win
+        try:
+            self._fit_all(fit, tkfont, sizes, SecurityWindow)
+        finally:
+            for name, size in sizes.items():                    # the next tests see the normal fonts
+                tkfont.Font(root=self.root, name=name, exists=True).configure(size=size)
+            self.win = main
+            self.groot.toplevel_manager.security_win = main
+
+    def _fit_all(self, fit, tkfont, sizes, SecurityWindow):
+        for lang in (0, 1):
+            for factor in (1.0, 1.1):
+                for name, size in sizes.items():
+                    tkfont.Font(root=self.root, name=name, exists=True).configure(size=size)
+                fit.scale_fonts(self.root, factor)
+                with mock.patch('gui.security.model.POPT_CFG.get_guiCFG_language', return_value=lang):
+                    win = self.win = SecurityWindow(self.groot, security=self.sec)     # wait() drives self.win
+                    try:
+                        win.show('owncalls')
+                        tab = win.tabs['owncalls']
+                        self.assertTrue(self.wait(lambda: len(tab._tree.tree.get_children('')) > 5))
+                        top = win._window
+                        for size in ('1280x720', '1536x810'):
+                            top.geometry(size)
+                            top.update()
+                            self.assertEqual(fit.overflow(top), [], (lang, factor, size))
+                    finally:
+                        win.close()
+                        self.wait(lambda: win.is_destroyed)
 
 
 for _name in [n for n in dir(base.TestWindow) if n.startswith('test_')]:

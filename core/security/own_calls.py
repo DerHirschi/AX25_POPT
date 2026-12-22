@@ -31,8 +31,8 @@ Own calls come from providers: register(area, fnc) with fnc() -> iterable of cal
 They are read in the worker (refresh), never in a port thread.
 """
 import hashlib
-import re
 import logging
+import re
 import threading
 from collections import OrderedDict
 
