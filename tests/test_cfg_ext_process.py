@@ -81,12 +81,14 @@ class ExtProcessCfgTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual([(i['autostart'], i['restart']) for i in got], [(False, True), (False, False)])  # default: no autostart, restart on
 
     def test_tx_confirm_switch(self):
-        """ R41: factory off, only a real bool switches it on """
+        """ R41: only a real bool switches it on. R42: a stored instance without the key (from before R41) stays
+            off - only a NEW instance gets it on (direwolf.new_instance_cfg) """
         cfg = Main_CFG()
+        old = {k: v for k, v in DW.items() if k != 'tx_confirm'}
         cfg.set_ext_process_cfg([dict(DW), dict(DW, name='dw2', tx_confirm='True'),
-                                 dict(DW, name='dw3', tx_confirm=True)])
+                                 dict(DW, name='dw3', tx_confirm=True), dict(old, name='dw4')])
         got = {i['name']: i['tx_confirm'] for i in cfg.get_ext_process_cfg()}
-        self.assertEqual(got, {'dw1': False, 'dw2': False, 'dw3': True})
+        self.assertEqual(got, {'dw1': False, 'dw2': False, 'dw3': True, 'dw4': False})
 
     def test_import_switches_autostart_off(self):
         # CONFIG>DIREWOLF-2 S2: imported paths are checked before anything starts

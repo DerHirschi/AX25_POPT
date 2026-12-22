@@ -105,6 +105,7 @@ def dw_form(inst_cfg: dict) -> dict:
         restart_max=_fmt_num(cfg['restart_max']),
         restart_window=_fmt_num(cfg['restart_window']),
         stop_timeout=_fmt_num(cfg['stop_timeout']),
+        tx_confirm=cfg.get('tx_confirm') is True,    # no widget (yet): carried through, so a save keeps it
         **gen_form(cfg),
     )
 
@@ -228,6 +229,8 @@ def instance_from_form(form: dict, port_cfg=None):
                 break
             waits.append(val)
     inst['restart_backoff'] = waits
+    if isinstance(form.get('tx_confirm'), bool):
+        inst['tx_confirm'] = form['tx_confirm']
     mode = form.get('conf_mode', dwc.CONF_MODE_OWN)
     inst['conf_mode'] = mode if mode in dwc.CONF_MODES else dwc.CONF_MODE_OWN
     inst['gen'], gen_errors = gen_from_form(form, port_cfg, inst['conf_mode'] == dwc.CONF_MODE_POPT)
@@ -288,6 +291,9 @@ def save_instance(form: dict, cfg=None, port_cfg=None) -> bool:
     if errors:
         return False
     old_list = cfg.get_ext_process_cfg()
+    old = find_instance(inst['name'], old_list)
+    if old is not None and not isinstance((form.get('direwolf') or {}).get('tx_confirm'), bool):
+        inst['tx_confirm'] = old.get('tx_confirm') is True     # R42: a stored instance keeps its switch
     new_list = merge_instance(old_list, inst)
     cfg.set_ext_process_cfg(new_list)
     stored = find_instance(inst['name'], cfg.get_ext_process_cfg())
