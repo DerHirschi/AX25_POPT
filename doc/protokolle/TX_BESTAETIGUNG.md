@@ -157,7 +157,9 @@ fallback applies (section 5).
      after about 590 s (before: about 3440 s).
    - The 300 s are the port parameter `parm_T1_hold_total` (decision coordination, DEV-AX25 2df0efb5): seconds,
      range 0–3600 (`PORT_LIMITS`), factory value 300 (`getNew_port_cfg`); old ports get 300 on loading.
-     0 = no total cap, only the 150 s per T1 start as before. Schema `ax25.timer`: „T1-Halt gesamt“ /
+     0 = no total cap, only the 150 s per T1 start (`TX_HOLD_MAX_S`) as before R42: with a permanent carrier
+     and a silent other station the connection then gives up only after up to N2 × 150 s (N2 20: about
+     50 min). That is an explicit choice of the sysop; the factory value is 300 s. Schema `ax25.timer`: „T1-Halt gesamt“ /
      "T1 hold in total". The INFO log line names `parm_T1_hold_total`.
    - The matcher is unchanged by this: its time limit standing still during DCD is uncritical with the total
      cap on the connection side.
