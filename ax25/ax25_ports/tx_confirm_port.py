@@ -141,20 +141,21 @@ class TxConfirmPortMixin:
 
     # ------------------------------------------------------------------ results
     def is_frame_pending(self, frame_id) -> Optional[bool]:
-        """ R41 §7a (spec section 5 rule 6, PLAN-PROTOKOLL>TNC-3): does this frame still wait at the TNC?
-            Asked by the link when T1 runs out, for its T1 anchor (pull). Port thread, stored state only.
-            True:  the tracker is on and the frame waits (written, no '[kL]' line, not confirmed, not 'none')
-            False: the frame is not waiting (on air, confirmed, 'none', or an id the tracker does not hold)
-            None:  unknown - no tracker, tracker off, no id, tracker without waiting_ids()
+        """ R41 §7a (spec section 4a and section 5 rule 6, PLAN-PROTOKOLL>TNC-3): does this frame still wait
+            at the TNC? Asked by the link when T1 runs out, for its T1 anchor (pull). Port thread, stored state
+            only, nothing is sent. The answer is the tracker's is_waiting() (DEV-Direwolf):
+            True:  written, no '[kL]' line yet - still at the TNC
+            False: on the air, end not yet confirmed
+            None:  not known - confirmed, 'none', never expected, tracker off, no tracker, no id, error
             Only True holds T1; False and None mean today's behaviour. """
         tracker = self._txc
-        if tracker is None or frame_id is None or not getattr(tracker, 'enabled', False):
+        if tracker is None or frame_id is None:
             return None
-        waiting_ids = getattr(tracker, 'waiting_ids', None)
-        if not callable(waiting_ids):
+        is_waiting = getattr(tracker, 'is_waiting', None)
+        if not callable(is_waiting):
             return None
         try:
-            return frame_id in waiting_ids()
+            return is_waiting(frame_id)
         except Exception as ex:
             logger.debug(f"Port {self.port_id}: TX confirmation is_frame_pending: {ex!r}")
             return None

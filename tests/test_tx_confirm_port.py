@@ -248,7 +248,7 @@ class TestIsFramePending(unittest.TestCase):
         self.assertIs(port.is_frame_pending(fid), False)           # on air
         self.manager.log('PTT 0 = 0')
         port._txc_deliver()
-        self.assertIs(port.is_frame_pending(fid), False)           # confirmed
+        self.assertIsNone(port.is_frame_pending(fid))              # confirmed: not known any more
         self.assertEqual([c[2] for c in conn.calls], ['ptt'])
 
     def test_none_ends_the_wait(self):
@@ -257,7 +257,7 @@ class TestIsFramePending(unittest.TestCase):
         self.write(port, frame)
         with mock.patch.object(port._txc, '_clock', lambda: time.monotonic() + 200):
             port._txc_deliver()
-        self.assertIs(port.is_frame_pending(frame.tx_frame_id), False)
+        self.assertIsNone(port.is_frame_pending(frame.tx_frame_id))
 
     def test_repeat_old_id_not_pending(self):
         """ the link asks with the current id of its anchor; the old one of a repeat says nothing """
@@ -268,7 +268,7 @@ class TestIsFramePending(unittest.TestCase):
         self.manager.log('PTT 0 = 1')
         self.manager.log(LINES[I0])
         self.write(port, frame)
-        self.assertIs(port.is_frame_pending(old), False)
+        self.assertIs(port.is_frame_pending(old), False)              # the first write is on the air
         self.assertIs(port.is_frame_pending(frame.tx_frame_id), True)
 
     def test_unknown_cases_are_none(self):
@@ -277,13 +277,13 @@ class TestIsFramePending(unittest.TestCase):
         port._txc.enabled = False
         self.assertIsNone(port.is_frame_pending(1))
         port._txc.enabled = True
-        with mock.patch.object(port, '_txc', SimpleNamespace(enabled=True)):     # tracker without waiting_ids()
+        with mock.patch.object(port, '_txc', SimpleNamespace(enabled=True)):     # tracker without is_waiting()
             self.assertIsNone(port.is_frame_pending(1))
         with self.subTest('restart'):
             frame = fr(I0, FakeConn())
             self.write(port, frame)
             port._device_reopen()
-            self.assertIs(port.is_frame_pending(frame.tx_frame_id), False)
+            self.assertIsNone(port.is_frame_pending(frame.tx_frame_id))
 
     def test_port_without_tracker(self):
         port = self.start(parm_tx_confirm='off')
@@ -291,7 +291,7 @@ class TestIsFramePending(unittest.TestCase):
 
     def test_error_in_tracker_is_none(self):
         port = self.start()
-        with mock.patch.object(port._txc, 'waiting_ids', side_effect=RuntimeError('x')):
+        with mock.patch.object(port._txc, 'is_waiting', side_effect=RuntimeError('x')):
             self.assertIsNone(port.is_frame_pending(1))
 
     def test_no_io(self):
