@@ -33,6 +33,22 @@ def get_crc(data: b'', crc: int = 0):
 
 ###################################################################
 # SMACK CRC (CRC16-CCITT)
+def _init_ccitt_tab():
+    """ CRC-16/CCITT-FALSE (poly 0x1021, MSB first) for every byte value: 8x faster than bit by bit
+        (PRP frames before the login, SECURITY>PRP-38) """
+    tab = []
+    for n in range(256):
+        crc = n << 8
+        for _ in range(8):
+            crc = ((crc << 1) ^ 0x1021) if crc & 0x8000 else (crc << 1)
+            crc &= 0xFFFF
+        tab.append(crc)
+    return tuple(tab)
+
+
+_CCITT_TAB = _init_ccitt_tab()
+
+
 def crc16_ccitt(data: bytes):
     """SMACK CRC wie in The Firmware 2.42"""
     """
@@ -42,12 +58,7 @@ def crc16_ccitt(data: bytes):
     "SMACK (TF 2.42, TNC3S)" , 0x1021        ,0xFFFF,No/No       ,0x0000,Nein
     """
     crc = 0xFFFF
+    tab = _CCITT_TAB
     for byte in data:
-        crc ^= (byte << 8)
-        for _ in range(8):
-            if crc & 0x8000:
-                crc = (crc << 1) ^ 0x1021
-            else:
-                crc <<= 1
-            crc &= 0xFFFF
+        crc = ((crc << 8) & 0xFFFF) ^ tab[((crc >> 8) ^ byte) & 0xFF]
     return crc.to_bytes(2, 'little')  # Little-Endian! (wie TF sendet)
