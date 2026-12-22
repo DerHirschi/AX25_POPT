@@ -5,7 +5,7 @@ clear message before anything is set up; with --nogui or a console tool everythi
 """
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from unittest import mock
 
 import cli  # noqa: F401  (import order)
@@ -45,7 +45,7 @@ class TestMainStops(unittest.TestCase):
         with mock.patch.object(PoPT, 'GUI', True), \
                 mock.patch.object(PoPT, 'init_dir_struct', side_effect=AssertionError('set up')), \
                 mock.patch.object(PoPT, '_log_start'), \
-                redirect_stdout(out), self.assertLogs(PoPT.logger, 'ERROR') as cm:
+                redirect_stderr(out), self.assertLogs(PoPT.logger, 'ERROR') as cm:
             rc = PoPT.main(['--setup', '--call', 'MD1ABC', '--name', 'Max'], nogui=False)
         self.assertEqual(rc, 2)
         self.assertIn('--setup --call --name only work for the setup without GUI: add --nogui', out.getvalue())

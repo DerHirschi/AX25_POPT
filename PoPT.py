@@ -163,7 +163,7 @@ def main(argv=None, nogui=None):
         # stop before anything is set up: the values would be dropped without a word
         text = (f"PoPT: {' '.join(lost)} only work for the setup without GUI: add --nogui "
                 f"(or a console tool such as --add-port). Nothing started.")
-        print(text)
+        print(text, file=sys.stderr)
         logger.error(text)
         return 2
 
