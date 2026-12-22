@@ -167,8 +167,12 @@ MaxFrame 0–7 (0 = value of the port), `pipe_parm_pid` 0–255, MaxPacDelay 1�
 - **file:** at every poll the TX file is renamed to `<tx>.popt-tx` (atomic) and sent from there as far as the
   buffer has room. The work file is deleted when it is sent. A new TX file is taken only after that. A missing
   TX file means nothing to send; it is not an error. A work file left after a crash or stop is sent again
-  from its start at the next start (no loss, but parts may go out twice). The RX file is created only in an
-  existing folder; no folders are made. Write errors set state `error`; the back end retries at the next
+  from its start at the next start (no loss, but parts may go out twice). Paths (rule S9, `core/pipe/paths.py`): every pipe has
+  its folder `data/pipe/<port>-<own call>/`. A relative TX/RX name lies in that folder; the folder is made (0700),
+  new RX files get 0600. Anything else under `data/` (configuration, user DB, security …), `..`, NUL or a symlink
+  out of the folder is refused (state `error`). An absolute path outside `data/`, or a relative one whose file
+  exists outside `data/`, is still used as an old setting, with a WARNING once per pipe and start. Files are
+  opened with `O_NOFOLLOW` where the system has it. Write errors set state `error`; the back end retries at the next
   poll or write. The RX file grows to at most `pipe_parm_rx_max_kib` (default 10 MiB). When it is full: state
   `error` 'RX file full'; a connected pipe disconnects, a UI pipe drops and counts. When the other program
   empties the file, the pipe goes on (security review S9, `feature/core` 507560ae).
@@ -233,8 +237,9 @@ as before. Fixed in the pipe manager (`feature/core` 2a651473) and in `pipe_endp
 
 - **No login, no encryption.** Whoever can write to the back end sends on air with the own callsign.
   Protection comes only from binding to loopback and from `core/security`.
-- The TCP server listens on `127.0.0.1` by default. Any other address gives a log warning and a Security
-  Center notice (SECURITY-57). Use loopback or an allow list.
+- The TCP server listens on `127.0.0.1` by default. On any other address it starts only with an active security
+  whitelist for the service `pipe` (SECURITY>CORE-5); without one it does not listen (state `error`, log
+  warning, Security Center notice SECURITY-57). If the whitelist is switched off later, new clients are refused.
 - `core/security` service `pipe`: ban and allow lists, connection flood, foreign-protocol check of the first
   data, counters, send brake. A refused or banned client is closed; the server keeps listening. If security
   fails, the client is refused.
