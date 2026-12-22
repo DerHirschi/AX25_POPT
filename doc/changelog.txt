@@ -1333,6 +1333,10 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Hauptfenster, Monitor: Der Text-Monitor bleibt immer sichtbar (mindestens 4 Zeilen, höchstens die halbe
+  Monitorhöhe). Vorher nahm beim Verkleinern des Fensters nur er ab: Mit einem neuen Profil auf einem
+  1280×720-Bildschirm war er 1 Pixel hoch und nur der Tabellen-Monitor zu sehen. Der Platz kommt jetzt vom
+  Tabellen-Monitor.
 - Hauptfenster, obere Statusleiste: VS/VR zeigt die Werte jetzt in dieser Reihenfolge (vorher standen V(R) und
   V(S) vertauscht). N2 wird über 10 Wiederholungen orange, wie vorgesehen; vorher blieb es gelb.
 - Hauptfenster, untere Statusleiste: Das Zustandsfeld („-------“) hat bei Digi-Link, Pipe oder ohne Verbindung
