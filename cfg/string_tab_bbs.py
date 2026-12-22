@@ -408,6 +408,17 @@ _DE_EN = {
                                  'when no rule fits (AutoPath in the general settings).'),
     'bbs_route_none': ('Noch kein Partner. Partner legst du im Reiter „Partner“ an.',
         'No partner yet. Partners are added in the “Partner” tab.'),
+    'bbs_lbl_fwd_balance_pn': ('An der PN-Verteilung teilnehmen (schnellster Partner)',
+                               'Take part in mail balancing (fastest partner)'),
+    'bbs_tip_fwd_balance_pn': ('Passen mehrere teilnehmende Partner, geht die PN an den schnellsten, der nicht '
+                               'ausgefallen ist. Ab Werk aus.',
+                               'If several taking part partners fit, the personal mail goes to the fastest one '
+                               'that is not down. Off by default.'),
+    'bbs_lbl_fwd_balance_fail_h': ('Partner gilt als ausgefallen nach (h)', 'Partner counts as down after (h)'),
+    'bbs_tip_fwd_balance_fail_h': ('Stunden ohne erfolgreiche Forward-Sitzung, 1 bis 168, ab Werk 6. Danach nimmt '
+                                   'die PN-Verteilung einen anderen Partner.',
+                                   'Hours without a clean forward session, 1 to 168, default 6. The mail balancing '
+                                   'then takes another partner.'),
 }
 
 _TR_BBS = {

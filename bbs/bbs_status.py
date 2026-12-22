@@ -62,6 +62,7 @@ class BBSStatus:
         self._counts = {'new': None, 'hold': None}
         self._runs = {}             # partner -> deque of ok (bool), last SPEED_SESSIONS sessions
         self._rates = {}            # partner -> deque of bytes/s of the clean sessions with enough data
+        self._fail_since = {}       # partner -> first error after its last clean session (58d: down time)
 
     # ---- fed by the BBS -------------------------------------------------------------------------------------
     def event(self, kind: str, partner: str = '', text: str = '', severity: str = 'info', now=None):
@@ -74,6 +75,7 @@ class BBSStatus:
         now = time.time() if now is None else now
         with self._lock:
             self._last_error[str(partner)] = (now, short_reason(text))
+            self._fail_since.setdefault(str(partner), now)
         self.event('error', partner, text, 'warn', now)
 
     def session_end(self, partner: str, started: float, now=None, rx: int = 0, tx: int = 0):
@@ -86,6 +88,8 @@ class BBSStatus:
             ok = not (err and err[0] >= started)
             self._last[partner] = (now, ok, '' if ok else err[1])
             self._runs.setdefault(partner, deque(maxlen=SPEED_SESSIONS)).append(ok)
+            if ok:
+                self._fail_since.pop(partner, None)
             size, dur = int(rx or 0) + int(tx or 0), now - float(started or 0)
             if ok and size >= SPEED_MIN_BYTES and SPEED_MIN_S <= dur:
                 self._rates.setdefault(partner, deque(maxlen=SPEED_SESSIONS)).append(size / dur)
@@ -101,6 +105,13 @@ class BBSStatus:
             mid = len(rates) // 2
             bps = int(round(rates[mid] if len(rates) % 2 else (rates[mid - 1] + rates[mid]) / 2))
         return {'bps': bps, 'measured': len(rates), 'runs': len(runs), 'aborts': runs.count(False)}
+
+    def is_down(self, partner: str, hours: float, now=None) -> bool:
+        """ 58d: errors only, no clean session, for at least 'hours' (memory: starts again after a restart) """
+        now = time.time() if now is None else now
+        with self._lock:
+            since = self._fail_since.get(str(partner))
+        return since is not None and now - since >= float(hours) * 3600
 
     def speeds(self) -> dict:
         with self._lock:
