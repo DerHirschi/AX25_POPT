@@ -1,6 +1,12 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- APRS: Rechtsklick in den Tabellen IGate-Status, IGate-Monitor, DIGI-Monitor und im Nachrichtenfenster
+  (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
+  „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
+  dem Knopf. „Auf der Karte zeigen“ ist grau, solange die Position der Station unbekannt ist.
+- Behoben: Die Karte im APRS-Nachrichtenfenster startet ohne eigene APRS-Position beim eigenen Locator statt
+  bei 0°/0° im Meer.
 - Security-Fenster: Rechtsklick-Menüs in den Tabellen (Ereignisse dieser IP bzw. dieses Dienstes, Sperre dieser IP zeigen, Regel zu einem Ereignis zeigen, Rufzeichen in der User-DB öffnen); maskierte Adressen bekommen keine Adress-Aktion (PRIO 67).
 - Digipeater, ACHTUNG, Funkverhalten geändert: Steht das eigene Digi-Call zweimal direkt hintereinander im Pfad
   („via MD2DIG,MD2DIG“, so baut TheNetNode seine Wege), setzt PoPT das H-Bit auf beiden Einträgen und sendet das
