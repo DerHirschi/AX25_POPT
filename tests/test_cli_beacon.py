@@ -52,8 +52,8 @@ class BeaconBase(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
 
-    def cli(self, sysop=False, rights=(), unproven=False):
-        c, _ = make_cli('NODE', sysop=sysop, call='MD2ABC')
+    def cli(self, sysop=False, rights=(), unproven=False, call='MD2ABC'):
+        c, _ = make_cli('NODE', sysop=sysop, call=call)
         mod = c._beacon_cmds
         mod._popt_handler = MagicMock()
         mod._popt_handler.get_all_port_ids.return_value = [0, 1, 2]
@@ -210,6 +210,16 @@ class TestWrite(BeaconBase):
         self.assertEqual({b.get('origin') for b in self.cfg.beacons[3:]}, {'cli:MD2ABC'})
         self.assertIn('set up', self.new(c, '0 30 MD3INF'))            # another port: free
         self.assertIsNone(self.cfg.beacons[0].get('origin'))           # GUI beacons do not count
+
+    def test_limit_counts_every_cli_caller(self):
+        """ KOORDINATION>CLI-65: 3 per port over all CLI callers (beacon_api origin_prefix 'cli:') """
+        for i, call in enumerate(('MD2ABC', 'MD3ABC', 'MD4ABC')):
+            self.assertIn('set up', self.new(self.cli(rights=('beacon_sysop',), call=call), '2 30 MD3INF'), i)
+        other = self.cli(rights=('beacon_sysop',), call='MD5ABC')
+        self.assertIn('Already 3 beacons from the CLI on port 2', self.run_cmd(other, '2 30 MD3INF'))
+        self.assertEqual(sorted(b.get('origin') for b in self.cfg.beacons[3:]),
+                         ['cli:MD2ABC', 'cli:MD3ABC', 'cli:MD4ABC'])
+        self.assertEqual(api.count_origin(port_id=2, prefix='cli:'), 3)
 
     def test_limit_checked_again_at_the_text(self):
         """ two sessions: both asked for the text, only as many as allowed are set up """
