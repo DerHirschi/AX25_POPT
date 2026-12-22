@@ -209,7 +209,6 @@ class TestBroadcastOnAir(_Base):
                     per = Counter((n, o.value.round) for n in 'BCD' for _f, o, _i in octls_of(net, n, of.T_GAPS))
                     self.assertLessEqual(max(per.values()), 1, per)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (PRP-C4): A keeps gaps a receiver has since reported closed
     # (GAPS HAVE 2 []), sends the same piece every round, runs to rounds_max and reports DONE given up although B, C, D
     # are complete (hearing each other seeds 1, 2; hidden seed 6: piece 32 from C's GAPS r2 again in r3..r6). A late
     # receiver (hidden seed 18: D hears the third ANN only, GAPS r0 and r2 while A asks r3) is left out and A ends
