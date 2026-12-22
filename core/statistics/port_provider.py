@@ -42,6 +42,12 @@ def _row_dt(value):
     return datetime.strptime(str(value)[:19], SQL_TIME_FORMAT)
 
 
+# summed columns as (name, row index), once (was set(_COUNTERS.values()) per row)
+_SUM_COLS = tuple((name, COL[name]) for name in sorted(set(_COUNTERS.values())))
+# a database time text 'YYYY-MM-DD HH:MM:SS' decides its bucket by this prefix: one parse per bucket, not per row
+_BUCKET_PREFIX = {'minute': 16, 'hour': 13, 'day': 10}
+
+
 class PortStatProvider(StatProvider):
     id = 'ports'
     title_key = 'stat_area_ports'
@@ -166,20 +172,35 @@ class PortStatProvider(StatProvider):
             return [int(e) for e in entity_ids]
         return sorted(int(p) for p in (self._get_ports() or {}).keys())
 
-    def _aggregate(self, rows, resolution):
-        """ {bucket start: {column: sum, '_minutes': rows}} """
+    @staticmethod
+    def _aggregate(rows, resolution):
+        """ {bucket start: {column: sum, '_minutes': rows}}. A year of minutes of one port is 525 600 rows: the
+        bucket of a time text is computed once per prefix (hour/day), not parsed per row (strptime was half of
+        the time; a year view did not finish on a Pi) """
         out = {}
+        by_prefix = {}
+        cut = _BUCKET_PREFIX.get(resolution)
+        time_idx = COL['time']
         for row in rows:
-            try:
-                bucket = bucket_of(_row_dt(row[COL['time']]), resolution)
-            except (TypeError, ValueError):
-                continue
-            acc = out.get(bucket)
+            value = row[time_idx]
+            key = value[:cut] if cut and isinstance(value, str) and len(value) >= 19 else None
+            acc = by_prefix.get(key) if key is not None else None
             if acc is None:
-                acc = out[bucket] = {'_minutes': 0}
+                try:
+                    bucket = bucket_of(_row_dt(value), resolution)
+                except (TypeError, ValueError):
+                    continue
+                acc = out.get(bucket)
+                if acc is None:
+                    acc = out[bucket] = dict.fromkeys((name for name, _idx in _SUM_COLS), 0)
+                    acc['_minutes'] = 0
+                if key is not None:
+                    by_prefix[key] = acc
             acc['_minutes'] += 1
-            for col_name in set(_COUNTERS.values()):
-                acc[col_name] = acc.get(col_name, 0) + (row[COL[col_name]] or 0)
+            for name, idx in _SUM_COLS:
+                val = row[idx]
+                if val:
+                    acc[name] += val
         return out
 
     def series(self, query):
