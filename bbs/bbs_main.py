@@ -1223,6 +1223,7 @@ class BBS:
             self.set_bbs_timeout(partner)
             if not fwd_conn:
                 self.note_fwd_error(partner, 'connect failed')
+                self.count_opt_statistic(partner, 'connect_fail')
 
     def _beacon_fwd_blocker(self, call: str) -> str:
         """ '' if a forward started by a MAIL beacon may connect `call` now, else the reason. The checks of
@@ -2373,6 +2374,8 @@ class BBS:
             elif typ == 'P':
                 self.set_bbs_statistic(bbs_call, 'mail_pn_tx', 1)
         # Mail Counter by Flag
+        if flag == 'S-':
+            self.count_opt_statistic(bbs_call, 'mail_tx_no')       # partner has it already
         if flag == 'H':
             self.set_bbs_statistic(bbs_call, 'mail_tx_hold', 1)
         elif flag == 'R':
@@ -2605,6 +2608,7 @@ class BBS:
                 if not fwd_conn:
                     bbs_fwd_error_c += 1
                     self.note_fwd_error(to_bbs_call, 'connect failed')
+                    self.count_opt_statistic(to_bbs_call, 'connect_fail')
                     BBS_LOG.error(log_tag + f"fwd_conn Error: {to_bbs_call}")
                     continue
                 BBS_LOG.info(log_tag + f"Next Fwd to: {to_bbs_call}")
@@ -4146,6 +4150,15 @@ class BBS:
                 hourly.add(f'{stat_key}:{bbs_call}', int(val))
             except (TypeError, ValueError) as ex:
                 BBS_LOG.error(f'BBS-Statistic hourly ({bbs_call}, {stat_key}): {ex!r}')
+
+    # counting patch (KOORDINATION>BBS-52, DEV-Config CONFIG-39): keys a config before 7ebed756 does not have
+    OPT_STAT_KEYS = ('mail_rx_no', 'mail_tx_no', 'connect_fail', 'sessions_fbb', 'sessions_w0rli')
+
+    def count_opt_statistic(self, bbs_call: str, stat_key: str, val: int = 1):
+        """ like set_bbs_statistic for the optional keys: silent while the stored statistic lacks the key """
+        if stat_key not in self._fwd_BBS_q.get(bbs_call, {}).get('bbs_fwd_statistic', {}):
+            return
+        self.set_bbs_statistic(bbs_call, stat_key, val)
 
     def _save_bbs_statistic(self):
         for bbs_call, fwd_BBS_q in self._fwd_BBS_q.items():

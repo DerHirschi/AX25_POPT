@@ -5,7 +5,7 @@ import time
 from bbs.bbs_cfg_check import dead_conn_minutes
 from bbs.bbs_constant import FWD_RESP_REJ, FWD_RESP_LATER, FWD_RESP_OK, FWD_RESP_ERR, FWD_ERR_OFFSET, \
     FWD_ERR, FWD_REJ, FWD_HLD, FWD_LATER, FWD_N_OK, FWD_OK, CR, MSG_H_FROM, MSG_H_TO, STAMP, MSG_HEADER_ALL, \
-    FWD_RESP_HLD, EOT, SOH, LF, STX
+    FWD_RESP_HLD, FWD_RESP_N_OK, EOT, SOH, LF, STX
 from bbs.bbs_hold import rule_reason
 from bbs.bbs_charset import subject_from_bytes
 from bbs.bbs_rx_error_store import save_rx_error
@@ -856,6 +856,7 @@ class BBSConnection:
             ret = self._parse_header(rx_lines)
             fs_line = fs_answer(ret[0], b1=self._is_b1_mode())
             self._connection_tx(b'FS ' + fs_line.encode('ASCII', 'ignore') + b'\r')
+            self._count_opt('mail_rx_no', str(ret[0]).count(FWD_RESP_N_OK))     # own answers: R/E stay apart
             if ret[1]:
                 self._state = 4
             else:
@@ -1244,6 +1245,8 @@ class BBSConnection:
         self._rx_msg_header = {}
         code = self._check_rx_proposal(msg, self._logTag + 'W0RLI-RX> ', text)
         self._connection_tx(w0rli.answer(code, self._feat_flag))
+        if code == FWD_RESP_N_OK:
+            self._count_opt('mail_rx_no')
         if code in (FWD_RESP_OK, FWD_RESP_HLD):
             if self._w_cr_end and self._rx_buff.startswith(LF):
                 self._rx_buff = self._rx_buff[1:]
@@ -1295,6 +1298,7 @@ class BBSConnection:
             self.end_conn()
             return
         BBS_LOG.info(self._logTag + f'Forward mode> {self._mode}')
+        self._count_opt('sessions_w0rli' if self._mode == w0rli.MODE_W0RLI else 'sessions_fbb')
         if self._mode == w0rli.MODE_W0RLI:
             if self._handshake:
                 # Called (slave): abbreviated prompt after the master's SID
@@ -1619,6 +1623,15 @@ class BBSConnection:
         except Exception:
             logger.exception(logTag + f"BID {bid}: mail alarm failed, the mail is stored")
         del self._rx_msg_header[bid]
+
+    def _count_opt(self, stat_key: str, val: int = 1):
+        """ counting patch: optional statistic keys, never breaks the session """
+        if val <= 0 or not hasattr(self._bbs, 'count_opt_statistic'):
+            return
+        try:
+            self._bbs.count_opt_statistic(self._dest_bbs_call, stat_key, val)
+        except Exception:
+            logger.exception(self._logTag + f'statistic {stat_key}')
 
     def _after_rx_stored(self, bid: str, path_data, logTag: str):
         """ R42 hunt (review 4): the mail is in the DB. An error in these side notes was caught by _parse_msg_safe

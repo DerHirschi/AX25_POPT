@@ -177,5 +177,62 @@ class StoredMailNoFalseError(IncomingBidFreed):
         self.run_with('userdb')
 
 
+class OptionalCounters(FsCount):
+    """ KOORDINATION>BBS-52 counting patch (keys of DEV-Config CONFIG-39): FBB session, own '-' answers """
+    test_short_fs = test_long_fs = test_fs_bang_zero = test_no_proposals_taken_after_a_failed_ack = None
+
+    def counted(self, box, key):
+        return sum(c[0][2] for c in box.bbs.count_opt_statistic.call_args_list if c[0][1] == key)
+
+    def test_session_and_rx_no(self):
+        box = Box('MD2BBS', mails=[('P', 'MD3USR', 'MD2BBS', 'MD4ABC', '21_MD1BBS')], have=('12_MD2BBS',))
+        fwd, conn = self.master(box)
+        self.feed(fwd, GREETING)
+        take(conn)
+        self.assertEqual(self.counted(box, 'sessions_fbb'), 1)
+        self.assertEqual(self.counted(box, 'sessions_w0rli'), 0)
+        self.feed(fwd, b'FS +\r')
+        take(conn)
+        self.feed(fwd, FB1 + b'F> 00\r')
+        self.assertTrue(take(conn).startswith(b'FS -'))
+        self.assertEqual(self.counted(box, 'mail_rx_no'), 1)
+
+    def test_reject_is_no_rx_no(self):
+        box = Box('MD2BBS', mails=[('P', 'MD3USR', 'MD2BBS', 'MD4ABC', '21_MD1BBS')])
+        box.bbs.check_reject_tab.return_value = 'R'
+        fwd, conn = self.master(box)
+        self.feed(fwd, GREETING)
+        take(conn)
+        self.feed(fwd, b'FS +\r')
+        take(conn)
+        self.feed(fwd, FB1 + b'F> 00\r')
+        self.assertTrue(take(conn).startswith(b'FS -'))             # R is sent as '-' without B1
+        self.assertEqual(self.counted(box, 'mail_rx_no'), 0)
+
+
+class OptionalCountersMain(unittest.TestCase):
+    """ bbs_main: silent while the stored statistic lacks a key (config before DEV-Config 7ebed756) """
+
+    def box(self, stat):
+        from bbs import bbs_main
+        box = bbs_main.BBS.__new__(bbs_main.BBS)
+        box._logTag = 't: '
+        box._fwd_BBS_q = {'MD2BBS': {'bbs_fwd_statistic': dict(stat), 'bbs_fwd_byte_c': 0,
+                                     'bbs_fwd_q': {'7_MD4BBS': {'flag': 'S-', 'typ': 'P'}}}}
+        return box
+
+    def test_silent_without_key(self):
+        from log_assert import assert_no_logs
+        box = self.box({'mail_pn_tx': 0})
+        with assert_no_logs(self, level='ERROR'):
+            box.count_opt_statistic('MD2BBS', 'mail_tx_no')
+        self.assertNotIn('mail_tx_no', box._fwd_BBS_q['MD2BBS']['bbs_fwd_statistic'])
+
+    def test_tx_no_counted_on_s_minus(self):
+        box = self.box({'mail_tx_no': 0})
+        self.assertTrue(box._set_bbs_byte_c('MD2BBS', '7_MD4BBS'))
+        self.assertEqual(box._fwd_BBS_q['MD2BBS']['bbs_fwd_statistic']['mail_tx_no'], 1)
+
+
 if __name__ == '__main__':
     unittest.main()
