@@ -796,7 +796,8 @@ class APRSmain(object):
             packet: without station_alarm_heard (older MH) nothing happens. APRS-IS never comes here. """
         if src != 'ARF':
             return False
-        mh = getattr(self._port_handler, 'get_MH', None)       # a property of the core (popt_core.get_MH)
+        get = getattr(self._port_handler, 'get_mh', None)     # the one form for new code (R41, PoPTCore.get_mh)
+        mh = get() if callable(get) else None
         fn = getattr(mh, 'station_alarm_heard', None)
         if not callable(fn):
             if mh is not None and not getattr(self, '_alarm_hook_missing_logged', False):
