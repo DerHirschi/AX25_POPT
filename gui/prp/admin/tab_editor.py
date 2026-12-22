@@ -33,6 +33,7 @@ from .common import TabBase
 from .port_mask import PortMaskDialog, port_item_of
 from .section_mask import SectionMaskDialog, area_of, sections_of, list_tops, moved_paths
 from .theme import tr, palette, theme_bg, fmt_duration
+from . import row_menu as rmenu
 
 MODE_CONFIG = 'config'
 MODE_USERDB = 'userdb'
@@ -202,6 +203,7 @@ class EditorTab(TabBase):
         sb.grid(row=2, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=sb.set)
         self._tree.bind('<<TreeviewSelect>>', self._on_select)
+        rmenu.attach(self._tree, [rmenu.show_entry(self._tree, 'prpa_rm_open_editor'), rmenu.name_entry(self._tree)])
 
         # == Rechts: Kopf + Formular
         top = ttk.Frame(self)
@@ -966,6 +968,7 @@ class EditorTab(TabBase):
             tree.insert('', 'end', iid=str(i), text=r['label'],
                         values=(r['before'], r['after'], tr(_FLAG_TEXT[r['flag']])), tags=(r['flag'],))
         tree.grid(row=1, column=0, sticky='nsew')
+        rmenu.attach(tree, [rmenu.name_entry(tree, 'prpa_rm_copy_field')])
         sb = ttk.Scrollbar(frame, orient=tk.VERTICAL, command=tree.yview)
         sb.grid(row=1, column=1, sticky='ns')
         tree.configure(yscrollcommand=sb.set)

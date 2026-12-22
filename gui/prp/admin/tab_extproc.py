@@ -12,6 +12,7 @@ from tkinter import ttk
 
 from .common import TabBase, confirm_by_call, wrap_to_width
 from .theme import tr, fmt_duration
+from . import row_menu as rmenu
 
 CK_EXTPROC = ('extproc',)
 
@@ -137,6 +138,7 @@ class ExtProcTab(TabBase):
         sb.grid(row=0, column=1, sticky='ns')
         self._tree.configure(yscrollcommand=sb.set)
         self._tree.bind('<<TreeviewSelect>>', lambda e: self._on_select())
+        rmenu.attach(self._tree, [rmenu.show_entry(self._tree, 'prpa_rm_show_program'), rmenu.name_entry(self._tree)])
         self._note = ttk.Label(list_f, style='PRPQuiet.TLabel', justify='left')
         self._note.grid(row=1, column=0, columnspan=2, sticky='ew', pady=(4, 0))
         wrap_to_width(self._note)
