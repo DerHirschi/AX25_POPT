@@ -37,8 +37,71 @@ PAUSE_DX = 'dx'                 # pause of the DX mode (PRIO 53): its end resume
 PAUSE_ORIGINS = (PAUSE_USER, PAUSE_DX)
 
 
-DD_DRAIN_HOLD_MAX = 10      # DIDADIT discarding: an unacknowledged ABORT block holds it for at most this many quiet
-                            # times (bin_abort_drain_s), then the quiet time runs anyway (a link that never moves)
+def _qso_note(conn, key: str, *args):
+    """ one line in the QSO window of the link (and the logbook), in the GUI language """
+    note = getattr(conn, 'send_sys_Msg_to_gui', None)
+    if note is None:
+        return                      # no QSO window for this link (e.g. an L4 session without GUI channel)
+    from cfg.popt_config import POPT_CFG
+    note(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
+
+
+def _discard_note(conn, count: int, prefix: str):
+    """ end of a discarding: one line in the log and one in the QSO window, with the bytes discarded """
+    if not count:
+        return
+    logger.info(f"{prefix} rest of the aborted file discarded: {count} bytes")
+    _qso_note(conn, 'ft_drain_note', count)
+
+
+def _ends_discard(frame: bytes) -> bool:
+    """ the peer writes text again or starts a new transfer (#BIN#, #DIDADIT#, a frame that starts with YAPP SI;
+        SI anywhere in a frame would be in every 500th frame of binary data): no block rest """
+    return (_is_text_frame(frame) or frame.startswith(FT_RX_HEADERS[1])
+            or any(mark in frame for mark in (FT_RX_HEADERS[0], FT_RX_HEADERS[2])))
+
+
+class SessionDiscard:
+    """
+    State of a link after an aborted DIDADIT reception (FT-QSO1, Koordination R42): the blocks the peer still sends
+    until our ABORT block reaches it are discarded, not shown as QSO text - until the peer writes text, a transfer
+    starts or the link ends (the object goes with the connection). Not timed: on a bad link the rest comes one
+    frame in 20-55 s (Testwache funk sim seed 9). The connection asks ft_discard_rx() before its FT header lookup.
+    """
+
+    def __init__(self, conn, count: int = 0, prefix: str = ''):
+        self.conn = conn
+        self.count = int(count or 0)
+        self.prefix = prefix
+
+    def rx(self, frame: bytes) -> bytes:
+        if _ends_discard(frame):
+            self.end()
+            return frame
+        self.count += len(frame)
+        return b''
+
+    def end(self):
+        if getattr(self.conn, 'ft_discard', None) is self:
+            self.conn.ft_discard = None
+        _discard_note(self.conn, self.count, self.prefix)
+        self.count = 0
+
+
+def ft_discard_rx(conn, data: bytes) -> bytes:
+    """
+    RX path of a connection, before its FT header lookup: the frame, or b'' when it is a block rest of an aborted
+    DIDADIT reception (SessionDiscard). A transfer that runs (ft_obj not done, e.g. our own new one) ends the
+    discarding.
+    """
+    disc = getattr(conn, 'ft_discard', None)
+    if disc is None or not data:
+        return data
+    ft = getattr(conn, 'ft_obj', None)
+    if ft is not None and not getattr(ft, 'done', False):
+        disc.end()
+        return data
+    return disc.rx(bytes(data))     # also while the aborted transfer is done but not taken away yet
 
 
 def _is_text_frame(frame: bytes) -> bool:
@@ -249,7 +312,6 @@ class FileTransport(object):
         self.tx_unsent = None       # TX: bytes not on the link yet when an abort flushed the buffers (tx_done_bytes)
         self.rx_drain_left = 0      # RX #BIN# after our own abort: announced bytes still to discard (_start_rx_drain)
         self.rx_drain_dd = False    # RX DIDADIT after our own abort: blocks still on the way are discarded (_drain)
-        self._drain_start = 0.0
         self.rx_drained = 0         # RX #BIN#/DIDADIT: bytes discarded after our own abort
         self._drain_at = 0.0        # last discarded frame (or the abort): the quiet time counts from here
         self._drain_quiet = 0       # ft_cfg bin_abort_drain_s at the abort
@@ -591,15 +653,13 @@ class FileTransport(object):
     def ft_mode_wait_for_end(self):
         if self.connection is not None and (self.tx_chat or self._chat_sent):
             return                  # #BIN# chat of the operator still to go (_chat_tx)
-        if self.rx_drain_left or self.rx_drain_dd:
-            now = _now()
-            if (self.rx_drain_dd and _link_busy(self.connection)
-                    and now - self._drain_start < self._drain_quiet * DD_DRAIN_HOLD_MAX):
-                self._drain_at = now    # our ABORT block is not acknowledged: the peer can not have stopped yet
-            if now - self._drain_at < self._drain_quiet:
+        if self.rx_drain_left:
+            if _now() - self._drain_at < self._drain_quiet:
                 return              # the rest of the aborted file may still come (_drain)
             self._end_drain()
         if self.ft_can_stop():
+            if self.rx_drain_dd:
+                self._discard_on()  # DIDADIT: the link discards on, the transfer ends now
             self.ft_end()
 
     def ft_start(self):
@@ -731,10 +791,11 @@ class FileTransport(object):
         announced length anyway. Discard at most that rest (_drain) instead of showing binary data as QSO text
         and looking for headers in it. Ends at 'BIN-TX OK', after the rest or bin_abort_drain_s without data.
         Not after an abort of the peer (it stopped) and not with ft_cfg bin_abort_drain_s 0.
-        DIDADIT: the blocks already on the way (L2 buffers of the nodes, live r42: 2.5 KB over two TNN) are
-        discarded up to the first text frame of the peer or the same quiet time (_is_text_frame). Also after our
-        engine gave up (timeout, FT-QSO1): the peer goes on until our ABORT block reaches it, so the quiet time
-        does not run while that block is not acknowledged (ft_mode_wait_for_end, at most DD_DRAIN_HOLD_MAX times).
+        DIDADIT: the blocks already on the way (L2 buffers of the nodes, live r42: 2.5 KB over two TNN; after our
+        engine gave up on a bad link, FT-QSO1: one frame every 20-55 s until our ABORT block reaches the peer) are
+        discarded, not timed (Koordination R42): up to the first text frame of the peer, the start of a new
+        transfer or the end of the link - first here (_drain), after the end of the transfer by the link
+        (SessionDiscard, ft_discard_rx).
         """
         if self.dir != 'RX' or self.rx_peer_abort:
             return
@@ -742,8 +803,6 @@ class FileTransport(object):
         if self.param_protocol == FT_MODES[5]:
             if quiet > 0:
                 self.rx_drain_dd = True
-                self._drain_quiet = quiet
-                self._drain_at = self._drain_start = _now()
             return
         if self.param_protocol not in (FT_MODES[1], FT_MODES[2]):
             return
@@ -758,11 +817,10 @@ class FileTransport(object):
     def _drain(self, frame: bytes) -> bytes:
         """ discards up to rx_drain_left bytes of the aborted file; returns the rest of the frame (QSO text) """
         if self.rx_drain_dd:
-            if _is_text_frame(frame):
-                self._end_drain()   # the peer writes again: the blocks are through
+            if _ends_discard(frame):
+                self._end_drain()   # the peer writes again or starts a new transfer: the blocks are through
                 return frame
             self.rx_drained += len(frame)
-            self._drain_at = _now()
             return b''
         if frame.lstrip(b'\r').startswith(b'BIN-TX OK'):
             self._end_drain()       # the closing line of the sender: it is done, the line is QSO text
@@ -779,10 +837,14 @@ class FileTransport(object):
         """ end of the discarding: one line in the log and one in the QSO window, with the bytes discarded """
         self.rx_drain_left = 0
         self.rx_drain_dd = False
-        if not self.rx_drained:
-            return
-        logger.info(f"{self.log_prefix()} rest of the aborted file discarded: {self.rx_drained} bytes")
-        self._qso_note('ft_drain_note', self.rx_drained)
+        _discard_note(self.connection, self.rx_drained, self.log_prefix())
+
+    def _discard_on(self):
+        """ DIDADIT RX aborted, the transfer ends: the link discards on (SessionDiscard), with the count so far """
+        self.rx_drain_dd = False
+        conn = self.connection
+        if conn is not None:
+            conn.ft_discard = SessionDiscard(conn, self.rx_drained, self.log_prefix())
 
     def _tx_abort_note(self):
         """
@@ -800,11 +862,7 @@ class FileTransport(object):
 
     def _qso_note(self, key: str, *args):
         """ one line in the QSO window of the link (and the logbook), in the GUI language """
-        note = getattr(self.connection, 'send_sys_Msg_to_gui', None)
-        if note is None:
-            return                  # no QSO window for this link (e.g. an L4 session without GUI channel)
-        from cfg.popt_config import POPT_CFG
-        note(get_strTab(key, POPT_CFG.get_guiCFG_language()).format(*args))
+        _qso_note(self.connection, key, *args)
 
     def ft_pause(self):
         """ toggle of the operator (GUI button, CLI FT P): True = paused now """

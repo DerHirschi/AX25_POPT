@@ -32,7 +32,7 @@ from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
 from prp import PRPremote
-from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup
+from ax25.ax25_ft.ax25FileTransfer import FileTransport, ft_rx_header_lookup, ft_discard_rx
 from ax25.ax25_comp.conn_comp import ConnComp, default_family as comp_default_family, station_allows
 from fnc.loc_fnc import locator_distance
 
@@ -306,6 +306,7 @@ class AX25Conn:
         """ File Transfer Stuff """
         self.ft_queue = []
         self.ft_obj   = None
+        self.ft_discard = None      # block rests of an aborted DIDADIT reception (FT-QSO1, ft_discard_rx)
         """ App binding (TNC2 emulator, DEV-TNC): on_rx(conn, data), on_event(conn, kind, info) """
         self.app_bind = None
         """ BBS Control """
@@ -1309,6 +1310,11 @@ class AX25Conn:
             self._fwd_rx_gap()
             return
         """ FT """
+        data = ft_discard_rx(self, data)    # FT-QSO1: block rests of an aborted DIDADIT reception
+        if not data:
+            self.rx_buf_last_data = bytearray()
+            self._fwd_rx_gap()
+            return
         self._ft_check_incoming_ft(data)
         if self._ft_handle_rx(data):
             self.rx_buf_last_data = bytearray()
@@ -2344,6 +2350,7 @@ class AX25Conn:
         logger.debug(f"end_connection: {self.uid}")
         self._bbsFwd_disc()
         self.ft_queue = []
+        self.ft_discard = None
         if self.ft_obj:
             self.ft_obj.ft_abort()
         self.ft_obj = None

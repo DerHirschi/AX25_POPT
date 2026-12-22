@@ -2356,11 +2356,10 @@ Fixes:
   gesendet. Jetzt steht dort, was tatsächlich hinausging.
 - Einstellungen › Dateiübertragung: Im Theme „alt“ war mit größerer Schrift die Fußzeile unten abgeschnitten; die
   Feldzeilen stehen jetzt etwas enger.
-- Dateitransfer DIDADIT, Empfang selbst abgebrochen: Blöcke, die schon unterwegs waren, erschienen danach als
-  Binärsalat im QSO. Sie werden jetzt bis zum ersten Text der Gegenstation (oder Ruhezeit „Rest nach Abbruch
-  verwerfen“) verworfen, eine QSO-Zeile nennt die Menge.
-  Ebenso, wenn der Empfang wegen Zeitüberschreitung aufgibt: Die Gegenstation sendet dann weiter, bis
-  der Abbruch bei ihr ankommt (schlechte Strecke).
+- Dateitransfer DIDADIT, Empfang abgebrochen (selbst oder wegen Zeitüberschreitung): Blöcke, die noch unterwegs
+  waren, erschienen danach als Binärsalat im QSO – auf schlechter Strecke noch minutenlang. Sie werden jetzt für
+  die Verbindung verworfen, ohne Zeitgrenze, bis die Gegenstation wieder Text schreibt, eine neue Übertragung
+  beginnt oder getrennt wird; eine QSO-Zeile nennt die Menge.
 - Dateitransfer, AutoBIN-Senden selbst abgebrochen: Im QSO steht jetzt, wie viele Byte nicht gesendet wurden.
   Eine FBB (BPUT) kennt den Abbruch nicht und wartet weiter auf diese Byte – alles danach Getippte landet in der
   Datei; dann hilft nur Trennen. Der Hinweis sagt das.

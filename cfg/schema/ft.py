@@ -132,10 +132,11 @@ _ALL = [
     P('ft_cfg.bin_abort_drain_s', 'ft.proto', ('#BIN#/DIDADIT: Rest nach Abbruch verwerfen', '#BIN#/DIDADIT: discard rest after abort'),
       ('Nach eigenem Abbruch eines AutoBIN-Empfangs sendet manche Gegenstelle (FBB) den Rest trotzdem. Diesen Rest '
        '(höchstens die angekündigten Bytes) verwerfen statt im QSO anzeigen, bis „BIN-TX OK“ oder so lange Ruhe. '
-       'DIDADIT: Blöcke, die schon unterwegs waren, bis zum ersten Text der Gegenstelle oder so lange Ruhe. 0 = aus.',
+       'DIDADIT: Blöcke, die noch unterwegs sind, ohne Zeitgrenze bis Text der Gegenstelle, neue Übertragung oder '
+       'Trennen. 0 = aus.',
        'After our own abort of an AutoBIN reception some peers (FBB) send the rest anyway. Discard it (at most the '
        'announced bytes) instead of showing it in the QSO, until “BIN-TX OK” or this long without data. DIDADIT: '
-       'blocks already on the way, up to the first text of the peer or this long without data. 0 = off.'),
+       'blocks still on the way, not timed, up to text of the peer, a new transfer or the disconnect. 0 = off.'),
       'int', range=_RANGES['bin_abort_drain_s'], unit='s', owner=_OWNER),
     P('ft_cfg.yappc', 'ft.proto', ('YAPP: YappC', 'YAPP: YappC'),
       ('Als Empfänger YappC anbieten (Prüfsumme je Datenpaket).',
