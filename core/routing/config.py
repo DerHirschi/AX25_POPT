@@ -324,10 +324,27 @@ def _migrate_v1(old: dict) -> dict:
     return new
 
 
+_V2_KEYS = ('node_call', 'alias', 'links', 'local', 'params', 'ip', 'bridge')
+
+
+def _needs_v1_migration(routing: dict) -> bool:
+    """ Only the WIP schema (routing['netrom'], no v2 keys) is migrated. A v2 config that lost its 'version'
+    (damaged or hand-edited popt_cfg.popt, Config bug hunt R42) was taken for v1 before and lost node_call,
+    alias and every link without a word; now it stays v2 and a warning says so. """
+    if 'version' in routing:
+        return _int(routing.get('version', 1)) < CFG_VERSION
+    if any(key in routing for key in _V2_KEYS):
+        import logging
+        logging.getLogger('PoPT').warning("Routing config: 'version' missing, taken as current (v%d), "
+                                          "nothing migrated", CFG_VERSION)
+        return False
+    return isinstance(routing.get('netrom'), dict)
+
+
 def normalize_routing_cfg(routing) -> dict:
     if not isinstance(routing, dict) or not routing:
         return getNew_routing_cfg()
-    if _int(routing.get('version', 1)) < CFG_VERSION:
+    if _needs_v1_migration(routing):
         routing = _migrate_v1(routing)
     result = getNew_routing_cfg()
     result['enabled'] = bool(routing.get('enabled', False))
