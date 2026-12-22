@@ -129,7 +129,9 @@ class TestCounterChecks(Base):
         c._legacy_auto_until = time.monotonic() - 1
         self.assertEqual(self.feed(c, PROMPT), '')
         self.assertIsNone(c._sys_login)
-        self.assertEqual(self.notes, ['Auto login to MD3NOD failed (old PoPT prompt 2.127.11 allowed)'])
+        self.assertEqual(len(self.notes), 1)
+        self.assertIn('MD3NOD', self.notes[0])
+        self.assertIn('2.127.11', self.notes[0])
         self.assertNotIn('BEADC', ''.join(self.notes))
         self.assertEqual(self.feed(c, PROMPT), '')              # no new try on this connection
         self.assertEqual(sent, [b'SYS\r'])

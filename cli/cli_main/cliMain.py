@@ -965,7 +965,8 @@ class DefaultCLI(object):
             api = getattr(self._port_handler, 'api', None)
             fnc = getattr(api, 'sysmsg_to_gui', None)
             if callable(fnc):
-                fnc(f'Auto login to {call} failed (old PoPT prompt 2.127.11 allowed)')
+                from fnc.str_fnc import get_strTab      # monitor: GUI language (SECURITY NIT)
+                fnc(get_strTab('cli_autologin_legacy_failed', POPT_CFG.get_guiCFG_language()).format(call))
         except Exception as ex:
             logger.debug(f'{self._logTag}Auto login note: {type(ex).__name__}')
 
