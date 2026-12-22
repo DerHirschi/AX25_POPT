@@ -56,6 +56,9 @@ def getNew_db_maint_cfg() -> dict:
         conn_hist_keep_days=365,    # days the connection history is kept, 0 = never delete (DEV-DB)
         net_inventory_purge_on=True,    # night job empties old rows of the network inventory (CORE>DB-5)
         bbs_hold_log_keep_days=90,  # days the log of held mails is kept, 0 = never delete (R41, DEV-DB)
+        # R43: rows of the peer parameter table at most (sql_db/db_peer_params.PEER_PARAMS_MAX, spec
+        # AX25_GEGENSTATION_PARAMETER 7); the rows not seen for the longest time are evicted (KOORDINATION>CONFIG-38)
+        peer_params_max=5000,
     )
 
 
@@ -65,6 +68,7 @@ MAINT_LIMITS = {
     'check_weekday': (0, 6),
     'conn_hist_keep_days': (0, 36500),  # same limit as sql_db.db_conn_hist (DB>CONFIG-3)
     'bbs_hold_log_keep_days': (0, 3650),    # same limit as sql_db.db_bbs_hold (R41)
+    'peer_params_max': (100, 50000),
 }
 _TIME_RE = re.compile(r'^([01][0-9]|2[0-3]):[0-5][0-9]$')
 
