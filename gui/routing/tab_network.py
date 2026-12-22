@@ -60,6 +60,12 @@ class NetworkTab(ttk.Frame):
         self._f_proto = ttk.Combobox(bar, state='readonly', width=4, values=TYPES)
         self._f_proto.current(0)
         self._f_proto.pack(side=tk.LEFT, padx=(2, 8))
+        ttk.Label(bar, text=s('rt_filter') + ':').pack(side=tk.LEFT, padx=(8, 0))
+        self._f_text = tk.StringVar(self)
+        ttk.Entry(bar, textvariable=self._f_text, width=10).pack(side=tk.LEFT, padx=2)
+        # the switches in a row of their own: one row was 33-54 px too wide at 1280x720 with wider fonts (user 22.12.)
+        bar = ttk.Frame(self)
+        bar.pack(fill=tk.X, padx=4, pady=(0, 4))
         self._f_ip = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(bar, text=s('rt_f_ip_only'), variable=self._f_ip, command=self._mark).pack(side=tk.LEFT)
         self._f_located = tk.BooleanVar(self, value=False)
@@ -70,9 +76,6 @@ class NetworkTab(ttk.Frame):
             side=tk.LEFT, padx=6)
         self._f_nrr = tk.BooleanVar(self, value=True)
         ttk.Checkbutton(bar, text=s('rt_f_nrr_paths'), variable=self._f_nrr, command=self._mark).pack(side=tk.LEFT)
-        ttk.Label(bar, text=s('rt_filter') + ':').pack(side=tk.LEFT, padx=(8, 0))
-        self._f_text = tk.StringVar(self)
-        ttk.Entry(bar, textvariable=self._f_text, width=10).pack(side=tk.LEFT, padx=2)
         for widget in (self._f_link, self._f_reach, self._f_proto):
             widget.bind('<<ComboboxSelected>>', lambda _e: self._mark())
         for var in (self._f_hops, self._f_text):
@@ -116,7 +119,7 @@ class NetworkTab(ttk.Frame):
         hint.pack(side=tk.LEFT, padx=6)
         Tooltip(hint, lambda: self._getTabStr('rt_tip_zoom'))
         # PRIO 10 (P10-3): the lock marks on the link edges are those of the tab Links
-        ttk.Label(schema_f, text=s('rtl_legend'), wraplength=900, justify=tk.LEFT).pack(
+        ttk.Label(schema_f, text=s('rtl_legend'), wraplength=760, justify=tk.LEFT).pack(   # 760: wider fonts
             side=tk.BOTTOM, fill=tk.X, padx=4, pady=(0, 2))
         self._canvas = tk.Canvas(schema_f, highlightthickness=0)
         if theme_background(self):

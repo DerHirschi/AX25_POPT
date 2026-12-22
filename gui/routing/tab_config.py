@@ -22,6 +22,7 @@ from core.routing.constants import PARAM_LIMITS
 from core.routing.ip.ip_codec import parse_cidr, int2ip, netmask
 from core.routing.ip.ip_config import LIMITS_RANGE, getNew_ip_cfg
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_info import info_icon
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.routing.auto_model import mode_texts, collect_auto, link_from_auto, link_off_from_auto, auto_iid, \
     auto_peers_for_config, is_auto_link
@@ -222,8 +223,7 @@ class ConfigTab(ttk.Frame):
         s = self._getTabStr
         box = ttk.LabelFrame(frame, text=s('rt_cfg_beacon'), padding=6)
         box.pack(side=tk.LEFT, anchor='n', padx=4, pady=4)
-        ttk.Label(box, text=s('rt_hint_beacon'), wraplength=320, justify=tk.LEFT).grid(
-            row=0, column=0, columnspan=3, sticky='w', pady=(0, 6))
+        # the hint behind ⓘ (user 22.12.: the page fits 1280x720 with wider fonts, no scroll bar)
         _default, low, high = BEACON_LIMITS['status_interval']
         label = ttk.Label(box, text=s('rt_beacon_interval'))
         label.grid(row=1, column=0, sticky='w', padx=2, pady=1)
@@ -234,7 +234,9 @@ class ConfigTab(ttk.Frame):
         ttk.Label(box, text=f'{low}…{high}').grid(row=1, column=2, sticky='w')
         param_tip(pt.BEACON_INTERVAL, label, spin)
         ports = ttk.Label(box, text=s('rt_beacon_ports'))
-        ports.grid(row=2, column=0, columnspan=3, sticky='w', pady=(6, 1))
+        ports.grid(row=2, column=0, columnspan=2, sticky='w', pady=(6, 1))
+        # the hint behind ⓘ, in a column that is there anyway (user 22.12.: fits 1280x720 with wider fonts)
+        info_icon(box, s('rt_hint_beacon')).grid(row=2, column=2, sticky='e', pady=(6, 1))
         param_tip(pt.BEACON_PORTS, ports)
         self._beacon_ports = {}         # port_id -> BooleanVar
         choices = sorted(port_choices(self._win.popt).items())
@@ -287,8 +289,7 @@ class ConfigTab(ttk.Frame):
         my_ip_entry.grid(row=0, column=1, padx=4)
         param_tip(pt.IP_MY, my_ip_label, my_ip_entry)
         trace_owned(self, self._my_ip, 'write', lambda *_a: self._mark())
-        ttk.Label(own, text=s('rt_hint_my_ip'), wraplength=340, justify=tk.LEFT).grid(
-            row=1, column=0, columnspan=3, sticky='w')
+        info_icon(own, s('rt_hint_my_ip')).grid(row=0, column=2, sticky='w')      # user 22.12.: hint behind ⓘ
 
         routes = ttk.LabelFrame(left, text=s('rt_ip_static_routes'), padding=4)
         routes.pack(fill=tk.BOTH, expand=True, pady=4)
@@ -362,7 +363,7 @@ class ConfigTab(ttk.Frame):
 
         noip = ttk.LabelFrame(third, text=s('rt_ip_no_ip_links'), padding=4)
         noip.pack(fill=tk.BOTH, expand=True, pady=4)
-        ttk.Label(noip, text=s('rt_hint_no_ip_links'), wraplength=220, justify=tk.LEFT).pack(anchor='w')
+        info_icon(noip, s('rt_hint_no_ip_links')).pack(anchor='w')       # user 22.12.: hint behind ⓘ
         self._noip = tk.Listbox(noip, selectmode=tk.MULTIPLE, height=4, exportselection=False)
         self._noip.pack(fill=tk.BOTH, expand=True)
         param_tip(pt.IP_NO_IP_LINKS, self._noip)
