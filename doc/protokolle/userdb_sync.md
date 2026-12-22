@@ -81,8 +81,7 @@ UDS1 <kind> <from> <base-ts> <parameters …> [s=<signature>]
 - Values never contain TAB, CR or LF; they are cleaned when recorded.
 - `<K>` without a value means: the originator cleared the field.
 - Codec limit: a value has at most 256 characters; then the field limits of 2.3 apply.
-- Restriction: a field cleared locally is not passed on yet (the delta sends only fields with a value). This needs
-  a delete note later.
+- A field cleared by the sysop or the station itself is sent with an empty value (tombstone, 5.2 rule 5a).
 
 ### 2.3 Field codes (fixed; extended only by appending)
 
@@ -218,6 +217,9 @@ If the connection breaks, nothing is applied; the next REQ starts at the old cur
    that origin) and the rank rules; they keep the tombstone and pass it on. A tombstone is dropped 180 days
    after its time; until then it beats an older value of the same origin, so a cleared value does not come back
    with the next sync. Old stations that do not send tombstones keep working (they only never clear).
+   A receiver keeps a tombstone that wins under the rank rules also when its field is already empty (no value to
+   clear, nothing shown in the preview): otherwise the clearing would travel only over stations that still had
+   the value (decision 2026-12-22, question USERDB>PLAN-PROTOKOLL-3).
 6. The home BBS of a local user never changes directly; it goes into the check list.
 7. Times more than 10 minutes in the future are set to "now" when taken over (decision DEV-Plan-Protokoll
    2026-12-22; before: one day). A future time would otherwise block every real newer value, a `U` for up to a
