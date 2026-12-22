@@ -110,8 +110,8 @@ class TestAddressClass(unittest.TestCase):
     def test_classes(self):
         self.assertEqual(address_class('127.0.0.1'), 'loopback')
         self.assertEqual(address_class('::1'), 'loopback')
-        self.assertEqual(address_class('192.168.1.5'), 'private')
-        self.assertEqual(address_class('::ffff:192.168.1.5'), 'private')     # mapped IPv6 (SOLL-2)
+        self.assertEqual(address_class('10.0.0.5'), 'private')
+        self.assertEqual(address_class('::ffff:10.0.0.5'), 'private')     # mapped IPv6 (SOLL-2)
         self.assertEqual(address_class('::ffff:203.0.113.5'), 'public')
         self.assertEqual(address_class('fd00::1'), 'private')
         self.assertEqual(address_class('fe80::1'), 'private')
@@ -130,11 +130,11 @@ class TestConfig(unittest.TestCase):
         self.assertEqual(check_config(cfg), '')
 
     def test_outside_loopback(self):
-        cfg = dict(getNew_APRS_srv_cfg(), bind='192.168.1.2')
+        cfg = dict(getNew_APRS_srv_cfg(), bind='10.0.0.2')
         self.assertEqual(check_config(cfg), 'no_secret')
         cfg['secret'] = 'pbkdf2_sha256$x'
         self.assertEqual(check_config(cfg), 'not_confirmed')             # empty allow = everyone
-        self.assertEqual(check_config(dict(cfg, allow=['192.168.1.0/24'])), '')
+        self.assertEqual(check_config(dict(cfg, allow=['10.0.0.0/24'])), '')
         self.assertEqual(check_config(dict(cfg, allow=['203.0.113.0/24'])), 'not_confirmed')
         self.assertEqual(check_config(dict(cfg, public=True)), '')
         self.assertEqual(check_config(dict(cfg, port=80)), 'bad_port')
@@ -178,7 +178,7 @@ class TestLoginRules(unittest.TestCase):
         self.code = _passcode('MD1ABC')
 
     def test_passcode_alone_is_login_fail_outside_loopback(self):
-        for ip, pw, reason in (('203.0.113.5', self.code, 'no_secret'), ('192.168.1.5', '-1', 'no_secret'),
+        for ip, pw, reason in (('203.0.113.5', self.code, 'no_secret'), ('10.0.0.5', '-1', 'no_secret'),
                                ('203.0.113.6', 'wrong-password', 'bad_secret')):
             client, peer = _fake_client(self.srv, ip)
             self.srv._line(client, f'user MD1ABC pass {pw} vers test 1'.encode(), time.time())
@@ -227,7 +227,7 @@ class TestLoginRules(unittest.TestCase):
         got = []
         self.srv._on_client_packet = lambda pack, store: got.append(pack)
         client, peer = _fake_client(self.srv, '203.0.113.5')
-        other, other_peer = _fake_client(self.srv, '192.168.1.7')
+        other, other_peer = _fake_client(self.srv, '10.0.0.7')
         self.srv._line(client, b'user MD1ABC pass a-long-server-pw', time.time())
         other.logged_in = True
         other.verified = True
@@ -355,7 +355,7 @@ class TestFormAndConfig(unittest.TestCase):
         old = getNew_APRS_srv_cfg()
         cfg, err, _a, conf = cfg_from_form(old, True, '127.0.0.1', '10094', '', '3', False)
         self.assertEqual((err, conf, cfg['port'], cfg['max_clients']), ('', False, 10094, 3))
-        self.assertEqual(cfg_from_form(old, True, '192.168.1.2', '10094', '', '4', False)[1], 'no_secret')
+        self.assertEqual(cfg_from_form(old, True, '10.0.0.2', '10094', '', '4', False)[1], 'no_secret')
         self.assertEqual(cfg_from_form(old, True, '127.0.0.1', 'x', '', '4', False)[1], 'bad_port')
         self.assertEqual(cfg_from_form(old, True, '127.0.0.1', '10094', '10.0.0.0/33', '4', False)[1:3],
                          ('bad_allow', '10.0.0.0/33'))
@@ -363,17 +363,17 @@ class TestFormAndConfig(unittest.TestCase):
                          'pw_short')
         self.assertEqual(cfg_from_form(old, True, '127.0.0.1', '10094', '', '4', False, 'a' * 12, 'b' * 12)[1],
                          'pw_differ')
-        cfg, err, _a, conf = cfg_from_form(old, True, '192.168.1.2', '10094', '192.168.1.0/24', '99', True,
+        cfg, err, _a, conf = cfg_from_form(old, True, '10.0.0.2', '10094', '10.0.0.0/24', '99', True,
                                            'x' * 12, 'x' * 12)
         self.assertEqual((err, conf, cfg['max_clients'], cfg['feed_is']), ('', False, 16, True))
         self.assertNotIn('x' * 12, repr(cfg))
         self.assertTrue(aprs_server.verify_secret('x' * 12, cfg['secret']))
-        cfg2, err, _a, conf = cfg_from_form(cfg, True, '192.168.1.2', '10094', '', '4', True)
+        cfg2, err, _a, conf = cfg_from_form(cfg, True, '10.0.0.2', '10094', '', '4', True)
         self.assertEqual((err, conf), ('', True))                 # all addresses: needs the confirmation
         cfg2['public'] = True
-        self.assertEqual(cfg_from_form(cfg2, True, '192.168.1.2', '10094', '', '4', True)[3], False)
-        self.assertFalse(cfg_from_form(cfg2, True, '192.168.1.3', '10094', '', '4', True)[0]['public'])
-        self.assertEqual(cfg_from_form(cfg, True, '192.168.1.2', '10094', '192.168.1.0/24', '4', True,
+        self.assertEqual(cfg_from_form(cfg2, True, '10.0.0.2', '10094', '', '4', True)[3], False)
+        self.assertFalse(cfg_from_form(cfg2, True, '10.0.0.3', '10094', '', '4', True)[0]['public'])
+        self.assertEqual(cfg_from_form(cfg, True, '10.0.0.2', '10094', '10.0.0.0/24', '4', True,
                                        clear_pw=True)[1], 'no_secret')
 
     def test_normalize(self):
@@ -382,8 +382,8 @@ class TestFormAndConfig(unittest.TestCase):
         cfg = normalize_aprs_srv_cfg({'on': 'yes', 'port': '14580', 'allow': 'x', 'max_clients': 99,
                                       'bind': '', 'secret': 5, 'feed_is': True, 'junk': 1})
         self.assertEqual(cfg, dict(getNew_APRS_srv_cfg(), max_clients=16, feed_is=True))
-        cfg = normalize_aprs_srv_cfg({'port': 80, 'allow': ['192.168.1.0/24', 3, ''], 'bind': ' 192.168.1.2 '})
-        self.assertEqual((cfg['port'], cfg['allow'], cfg['bind']), (1024, ['192.168.1.0/24'], '192.168.1.2'))
+        cfg = normalize_aprs_srv_cfg({'port': 80, 'allow': ['10.0.0.0/24', 3, ''], 'bind': ' 10.0.0.2 '})
+        self.assertEqual((cfg['port'], cfg['allow'], cfg['bind']), (1024, ['10.0.0.0/24'], '10.0.0.2'))
         self.assertEqual(normalize_aprs_srv_cfg(None), getNew_APRS_srv_cfg())
         self.assertEqual(check_config(normalize_aprs_srv_cfg({'port': 'x'})), '')
 
@@ -442,7 +442,7 @@ class TestStationWiring(unittest.TestCase):
             self.assertEqual([p.sent for p in handler.ports.values()], [[]])
             aprs.srv_stop()
             with mock.patch.object(POPT_CFG, 'get_CFG_aprs_srv',
-                                   lambda: {'on': True, 'bind': '192.168.1.2', 'secret': ''}):
+                                   lambda: {'on': True, 'bind': '10.0.0.2', 'secret': ''}):
                 self.assertEqual(aprs.srv_apply(), (False, 'no_secret'))
 
 
@@ -468,13 +468,13 @@ class TestSecurityFailsClosed(unittest.TestCase):
 
     def test_documented_off_state_passes(self):
         sec = APRSServerSecurity(get_security=lambda: type('S', (), {'active': False})())
-        self.assertTrue(sec.admit('192.168.1.5'))
-        self.assertTrue(sec.check_first('192.168.1.5', b'user MD1ABC'))
-        self.assertEqual(sec.login_wait('192.168.1.5', 'MD1ABC'), 0.0)
+        self.assertTrue(sec.admit('10.0.0.5'))
+        self.assertTrue(sec.check_first('10.0.0.5', b'user MD1ABC'))
+        self.assertEqual(sec.login_wait('10.0.0.5', 'MD1ABC'), 0.0)
 
     def test_not_allowed_is_reported(self):
         stub = SecStub()
-        srv = APRSServer(dict(getNew_APRS_srv_cfg(), bind='192.168.1.2', secret='x', allow=['192.168.1.0/24']),
+        srv = APRSServer(dict(getNew_APRS_srv_cfg(), bind='10.0.0.2', secret='x', allow=['10.0.0.0/24']),
                          'MD9SRV-10', security=APRSServerSecurity(get_security=lambda: stub))
         self.assertFalse(srv._allowed_addr('203.0.113.5'))
         srv.sec.not_allowed('::ffff:203.0.113.5')

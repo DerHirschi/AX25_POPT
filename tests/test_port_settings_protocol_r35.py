@@ -45,7 +45,7 @@ class TestSchema(unittest.TestCase):
         self.entries = {e['path'].rsplit('.', 1)[1]: e for e in schema.ENTRIES}
 
     def test_every_key_described(self):
-        self.assertEqual(len(KEYS), 21)
+        self.assertEqual(len(KEYS), 22)
         # DEV-AX25 groups (PRIO 50 'Acknowledge', PRIO 9 L3 (2) 'UI gateway'): tests/test_ax25_ack_p50.py,
         # tests/test_ax25_ui_gateway_p9.py
         self.assertEqual(set(KEYS), {key for field, key in pm.FIELDS if (field, key) not in pm.EXPERT_AX25})
@@ -143,7 +143,7 @@ class TestModel(unittest.TestCase):
         cfg = saved(port_cfg())
         form = model.form_from_cfg(cfg)
         form['protocol'].update(eax_mode='try', eax_maxframe='63', eax_fallback_tries='3', eax_burst_max_s='2,5',
-                                eax_dm_fallback=False, eax_xid=False, dama_slave_mode='fixed',
+                                eax_dm_fallback=False, eax_xid=False, eax_xid_answer_s='120', dama_slave_mode='fixed',
                                 dama_masters='md1abc-3, md2xyz md1abc-3', dama_min_frames='5', dama_window_s='30',
                                 dama_lost_s='90.5', dama_back_s='0', dama_master=True, dama_tout_s='0.5',
                                 dama_max_prio='20', dama_idle_after_s='1200', dama_idle_poll_s='30',
@@ -152,6 +152,7 @@ class TestModel(unittest.TestCase):
         new, errors = model.collect(cfg, form)
         self.assertEqual(errors, [])
         expected = dict(parm_eax_mode='try', parm_eax_maxframe=63, parm_eax_fallback_tries=3, parm_eax_burst_max_s=2.5,
+                        parm_eax_xid_answer_s=120,
                         parm_eax_dm_fallback=False, parm_eax_xid=False, parm_dama_slave_mode='fixed',
                         parm_dama_masters=['MD1ABC-3', 'MD2XYZ'], parm_dama_min_frames=5, parm_dama_window_s=30.0,
                         parm_dama_lost_s=90.5, parm_dama_back_s=0.0, parm_dama_master=True, parm_dama_tout_s=0.5,

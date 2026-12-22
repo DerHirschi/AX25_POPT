@@ -497,3 +497,98 @@ Der Bereich zeigt und zählt nur. Quittieren und Handeln (Hinweise, Sperren,
 Regeln) bleiben im Security Center (PRIO 72, DEV-Security); die Hinweise
 erscheinen hier nur als Zahl. Nie angezeigt: Geheimnisse, Klartext-IPs
 (Anbieter maskieren mit mask_host), Nachrichteninhalte, User-DB-Daten.
+
+9. Audit-Ausleitung ohne GUI (U8, core/statistics/audit_export.py)
+══════════════════════════════════════════════════════════════════════════
+
+Für einen Knoten ohne offenes GUI: Ereignisliste (Abschnitt 8) und
+gesäuberter Log-Ring (log_ring, Stufe WARNING und höher) als Zeilen.
+
+Zeile: 'YYYY-MM-DD HH:MM:SS S bereich: text'
+  S       A / W / I (Ereignis alarm / warn / info),
+          E / W (Log-Ring: ERROR und schlimmer / WARNING)
+  bereich Anbieter-ID; Log-Zeilen 'log/<Quelle>', bei Wiederholung '(xN)'
+  text    Ereignistext übersetzt und wie im Ring gesäubert (log_ring.scrub:
+          keine IP/Host, Passwörter, Tokens, E-Mails, Call:Passwort)
+
+recent_lines(hub, tr, n=20, hours=24, severities=('alarm','warn'), text='',
+             area_ids=None, with_log=True) -> [Zeile]
+  Für einen Sysop-CLI-Befehl (Befehl bei DEV-CLI): die letzten n Zeilen
+  (höchstens 200) der letzten Stunden, älteste zuerst, reines ASCII
+  (Umlaute ausgeschrieben), höchstens 79 Zeichen (länger: am Ende '~').
+  Filter wie in der Audit-Liste; Bereich 'logs' (LOG_AREA) wählt die
+  Log-Zeilen. Ein fehlerhafter Anbieter ergibt keine Zeilen, keinen Fehler.
+
+Datei data/logs/audit_export.log (UTF-8), rotierend:
+  Einstellung POPT_CFG-Schlüssel 'stat_audit_export' (dict, alles
+  optional; ohne Schlüssel aus):
+    enabled    False   an/aus
+    max_kb     1024    Größe, ab der rotiert wird (16 … 65536)
+    backups    3       Anzahl alter Dateien .1 … .n (1 … 9)
+    period_s   60      Schreibtakt (10 … 3600)
+    severities ['alarm','warn']  Ereignisse in der Datei ('info' auf Wunsch)
+    log        True    Log-Ring mitschreiben
+  Gelesen beim Start des Hubs (StatisticsHub mit Core); eine Änderung gilt
+  nach Neustart. Eigener Daemon-Thread 'AuditExport', hub.stop() beendet
+  ihn und schreibt die letzten Zeilen. Jede Zeile nur einmal (Schlüssel aus
+  Anbieter, Art, Zeit, Entität, Text-Schlüssel und Argumenten, 3 h
+  gemerkt). Ereignisse, die je Stunde zählen (Zeit genau auf der vollen
+  Stunde), werden erst nach Ablauf der Stunde geschrieben, damit die Zahl
+  endgültig ist. Alte Stunden vor dem Start werden nicht nachgeschrieben.
+  Schreibfehler (Platte voll, keine Rechte) werden gezählt (errors), nie
+  geworfen und nicht geloggt; sonst käme die Zeile über den Ring zurück.
+
+10. Zustände JETZT: conditions() und ack() (Audit-Skizze §4, C6)
+══════════════════════════════════════════════════════════════════════════
+
+Ein Ereignis ist ein Zeitpunkt, ein Zustand gilt, bis sein Grund weg ist
+(„Port 3 stumm“, „offene Sicherheitsmeldung“).
+
+Condition(key, title_key, args={}, severity='warn', entity_id=None,
+          since=None, open=None)
+  key       eindeutig je Anbieter, z. B. 'silent:3', 'notice:<id>'
+  title_key Textschlüssel, args füllen ihn (wie Event)
+  severity  info / warn / alarm (Regel wie Ereignisse)
+  since     Epoch-s, seit wann (None: unbekannt)
+  open      Sprungziel ins Fenster des Eigentümers, z. B.
+            ['security', '<reiter>', '<schlüssel>']; Öffner bei DEV-GUI.
+            Der Öffner reicht den dritten Wert als select durch
+            (security: SecurityWindow.show('notices', select='<id>')).
+
+StatProvider (alles optional):
+  conditions() -> [Condition]   nur aus dem Speicher, billig (das Fenster
+                                fragt alle 30 s, solange es den Zustand zeigt)
+  acks = False                  True: der Anbieter hat einen eigenen
+                                Quittierstand (heute nur security)
+  ack(keys, who='GUI') -> int   nur bei acks: „gesehen“ beim Eigentümer
+                                setzen, Rückgabe = Anzahl quittiert.
+                                security: admin.notice_state(…, 'seen',
+                                who=…), landet im Security-Audit.
+
+Anbieter security (DEV-Security, SECURITY>STATISTIK-8): conditions() = alle
+offenen Meldungen (state 'open', jeder Bereich), key 'notice:<id>',
+severity 1:1, since = first der Meldung, entity_id None,
+open ['security', 'notices', '<id>'], title_key + args der Meldung (fertiger
+Text: 'sec_ntc_plain' mit {'text'}). ack nimmt nur eigene 'notice:<id>';
+who='Statistik' steht im Audit als Herkunft 'statistik'.
+Datenschutz: Texte und args von Conditions dürfen Hosts/IPs enthalten
+(security). Jede Ausgabe außerhalb des Eigentümerfensters (Jetzt-Liste, CSV,
+CLI, Datei) schickt den Text durch log_ring.scrub bzw. mask_host. Öffentliche
+Wege bekommen keine Conditions nicht-öffentlicher Anbieter (public_only).
+
+Hub:
+  conditions(provider_id=None, public_only=False) -> [(id, Condition)]
+      verfügbare Anbieter; schlimmste zuerst, dann die älteste. Fehler
+      im Anbieter: nichts von ihm (gedrosselt geloggt); was keine
+      Condition ist, fällt weg.
+  can_ack(provider_id) -> bool
+  ack(provider_id, keys, who='GUI') -> int
+      0 ohne eigenen Quittierstand, ohne Schlüssel oder bei Fehler.
+      Leere Schlüssel fallen weg.
+  cached('conditions', provider_id oder '') für das Fenster (Hub-Thread).
+
+Regeln (SECURITY>STATISTIK-5/-6, Koordination SECURITY-42): Es gibt EINEN
+Quittierstand, den des Eigentümers. Das Audit-Fenster ändert nichts außer
+„gesehen“ über ack(); Anbieter ohne acks dimmt es nur lokal. Aktive Sperren
+sind keine Condition. Noch offen (A3): „Jetzt“-Liste im Fenster und neu/vorbei
+als Ereignis über den Hub.

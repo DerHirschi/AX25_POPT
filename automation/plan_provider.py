@@ -89,8 +89,8 @@ class RuleProvider:
         """ register at the planner (once); True when registered """
         if self._planner is planner:
             return True
-        if not planner.register(self):
-            return False
+        if not callable(getattr(planner, 'register', None)) or planner.register(self) is not True:
+            return False                            # not a planner (e.g. a mock port handler in tests)
         self._planner = planner
         self._sig = self._signature(self._timed())
         return True

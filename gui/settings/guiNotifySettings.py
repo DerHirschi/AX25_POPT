@@ -6,6 +6,8 @@ Logic in gui/settings/notify_model.py (Tk-free); labels and help texts from cfg/
 Local only: no remote path writes this section. The bot token is never shown: only "set" / "not set";
 a new one is typed in a dialog with hidden input and taken over when saving.
 The test button works on the saved config: locked while there are changes.
+Without scroll bars (KOORDINATION round 40, sketch 'Einstellungen ohne Scrollbalken'): inner tabs events,
+channels (Telegram, PR mail) and monthly report; the long hints are ⓘ tooltips (same string keys).
 """
 import threading
 import tkinter as tk
@@ -13,6 +15,7 @@ from tkinter import messagebox, simpledialog, ttk
 
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_bind import trace_owned
+from gui.gui_classes.guiCL_info import info_icon
 from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import Tooltip, theme_background, theme_foreground
 from gui.settings import notify_model as nm
@@ -63,49 +66,35 @@ class NotifySettings(SettingsTab):
         self._vars['enabled'] = tk.BooleanVar(self, value=self._form['enabled'])
         chk = ttk.Checkbutton(top, text=nm.label('notify.enabled', lang), variable=self._vars['enabled'],
                               command=self._changed)
-        chk.grid(row=0, column=0, columnspan=3, sticky='w')
+        chk.grid(row=0, column=0, sticky='w')
         self._tip(chk, nm.help_text('notify.enabled', lang))
-        ttk.Label(top, text=nm.label('notify.window_s', lang) + ':').grid(row=1, column=0, sticky='w', pady=(4, 0))
+        info_icon(top, self._get('notify_note')).grid(row=0, column=1, sticky='w', padx=(6, 24))
+        ttk.Label(top, text=nm.label('notify.window_s', lang) + ':').grid(row=0, column=2, sticky='w')
         self._vars['window_s'] = tk.StringVar(self, value=self._form['window_s'])
         ent = ttk.Entry(top, textvariable=self._vars['window_s'], width=6)
-        ent.grid(row=1, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
-        ttk.Label(top, text='s').grid(row=1, column=2, sticky='w', padx=(4, 0), pady=(4, 0))
+        ent.grid(row=0, column=3, sticky='w', padx=(6, 0))
+        ttk.Label(top, text='s').grid(row=0, column=4, sticky='w', padx=(4, 0))
         self._tip(ent, nm.help_text('notify.window_s', lang))
         trace_owned(self, self._vars['window_s'], 'write', lambda *_a: self._changed())
 
-        body = ttk.Frame(self, padding=(10, 0))
-        body.pack(fill='both', expand=True)
-        body.columnconfigure(0, weight=3)
-        body.columnconfigure(1, weight=2)
-        self._build_table(body)
-        side = ttk.Frame(body)
-        side.grid(row=0, column=1, sticky='nsew')
-        side.columnconfigure(0, weight=1)
-        self._build_telegram(side)
-        self._build_pr_mail(side)
-        self._build_report(side)
-
-        foot = ttk.Frame(self, padding=(10, 6))
-        foot.pack(fill='x')
-        self._test_btn = ttk.Button(foot, text=self._get('notify_test'), command=self._send_test)
-        self._test_btn.grid(row=0, column=0, sticky='w')
-        self._test_hint = ttk.Label(foot, wraplength=WRAP - 200, justify='left')
-        self._test_hint.grid(row=0, column=1, sticky='w', padx=(8, 0))
-        self._state_label = ttk.Label(foot, wraplength=WRAP, justify='left')
-        self._state_label.grid(row=1, column=0, columnspan=2, sticky='w', pady=(4, 0))
-        self._count_label = ttk.Label(foot, wraplength=WRAP, justify='left')
-        self._count_label.grid(row=2, column=0, columnspan=2, sticky='w')
-        ttk.Label(foot, text=self._get('notify_note'), wraplength=WRAP, justify='left').grid(
-            row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
-        error_label = ttk.Label(foot, wraplength=WRAP, justify='left')
-        error_label.grid(row=4, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        error_label = ttk.Label(self, wraplength=WRAP, justify='left', padding=(10, 4))
+        error_label.pack(side='bottom', fill='x')
         self.set_error_label(error_label)
+        self._inner = ttk.Notebook(self)
+        self._inner.pack(fill='both', expand=True, padx=10)
+        self._inner_pages = {}
+        for key, build in (('notify.events', self._build_table), ('notify.target', self._build_channels),
+                           ('notify.status_report', self._build_report)):
+            page = ttk.Frame(self._inner, padding=(8, 6))
+            self._inner.add(page, text=nm.group_title(key, lang))
+            self._inner_pages[key] = page
+            build(page)
 
     def _build_table(self, parent):
         """ Events × targets: the columns come from the config (log, telegram, pr_mail, popup, others). """
         lang = self._lang
-        frame = ttk.LabelFrame(parent, text=nm.group_title('notify.events', lang), padding=(10, 6))
-        frame.grid(row=0, column=0, sticky='nsew', padx=(0, 6))
+        frame = ttk.Frame(parent)
+        frame.grid(row=0, column=0, sticky='nw')
         ttk.Label(frame, text=self._get('notify_col_event')).grid(row=0, column=0, sticky='w')
         for col, name in enumerate(self._targets, start=1):
             ttk.Label(frame, text=self._title(name)).grid(row=0, column=col, padx=8)
@@ -129,6 +118,23 @@ class NotifySettings(SettingsTab):
                 var = tk.BooleanVar(self, value=self._form['targets'][name]['categories'][cat])
                 self._vars[(name, 'cat', cat)] = var
                 ttk.Checkbutton(frame, variable=var, command=self._changed).grid(row=row, column=col)
+
+    def _build_channels(self, parent):
+        """ Telegram and PR mail side by side """
+        parent.columnconfigure(0, weight=1)
+        parent.columnconfigure(1, weight=1)
+        self._build_telegram(parent)
+        self._build_pr_mail(parent)
+        test = ttk.Frame(parent)
+        test.grid(row=1, column=0, columnspan=2, sticky='we', pady=(8, 0))
+        self._test_btn = ttk.Button(test, text=self._get('notify_test'), command=self._send_test)
+        self._test_btn.grid(row=0, column=0, sticky='w')
+        self._test_hint = ttk.Label(test, wraplength=WRAP - 200, justify='left')
+        self._test_hint.grid(row=0, column=1, sticky='w', padx=(8, 0))
+        self._state_label = ttk.Label(test, wraplength=WRAP, justify='left')
+        self._state_label.grid(row=1, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        self._count_label = ttk.Label(test, wraplength=WRAP, justify='left')
+        self._count_label.grid(row=2, column=0, columnspan=2, sticky='w')
 
     def _build_telegram(self, parent):
         lang = self._lang
@@ -159,7 +165,7 @@ class NotifySettings(SettingsTab):
     def _build_pr_mail(self, parent):
         lang = self._lang
         frame = ttk.LabelFrame(parent, text=self._get('notify_pr_mail'), padding=(10, 6))
-        frame.grid(row=1, column=0, sticky='nsew', pady=(6, 0))
+        frame.grid(row=0, column=1, sticky='nsew', padx=(6, 0))
         frame.columnconfigure(1, weight=1)
         ttk.Label(frame, text=nm.label('notify.targets.*.call', lang) + ':').grid(row=0, column=0, sticky='w')
         self._vars['pr_call'] = tk.StringVar(self, value=self._form['pr_mail']['call'])
@@ -175,9 +181,9 @@ class NotifySettings(SettingsTab):
         """ Monthly report (PRIO 54): independent of the master switch, off by default """
         lang = self._lang
         rep = self._form['report']
-        frame = ttk.LabelFrame(parent, text=nm.group_title('notify.status_report', lang), padding=(10, 6))
-        frame.grid(row=2, column=0, sticky='nsew', pady=(6, 0))
-        frame.columnconfigure(1, weight=1)
+        frame = ttk.Frame(parent)
+        frame.grid(row=0, column=0, sticky='nw')
+        frame.columnconfigure(2, weight=1)          # the wide note gives its room to the ⓘ column, not the fields
         self._vars['report_on'] = tk.BooleanVar(self, value=rep['enabled'])
         chk = ttk.Checkbutton(frame, text=nm.label('notify.status_report.enabled', lang),
                               variable=self._vars['report_on'], command=self._changed)
@@ -193,8 +199,8 @@ class NotifySettings(SettingsTab):
         lbl = ttk.Label(frame, text=nm.label('notify.status_report.note', lang) + ':')
         lbl.grid(row=2, column=0, columnspan=2, sticky='w', pady=(4, 0))
         self._tip(lbl, nm.help_text('notify.status_report.note', lang))
-        self._note = tk.Text(frame, height=NOTE_HEIGHT, width=30, wrap='word', undo=True)
-        self._note.grid(row=3, column=0, columnspan=2, sticky='we')
+        self._note = tk.Text(frame, height=NOTE_HEIGHT, width=60, wrap='word', undo=True)
+        self._note.grid(row=3, column=0, columnspan=3, sticky='w')
         self._note.insert('1.0', rep['note'])
         self._note.edit_modified(False)
         self._note.bind('<<Modified>>', self._on_note)
@@ -205,8 +211,8 @@ class NotifySettings(SettingsTab):
         ent.grid(row=4, column=1, sticky='w', padx=(6, 0), pady=(4, 0))
         self._tip(ent, nm.help_text('notify.status_report.dist', lang))
         trace_owned(self, self._vars['report_dist'], 'write', lambda *_a: self._changed())
-        ttk.Label(frame, text=self._get('notify_report_hint'), wraplength=260, justify='left').grid(
-            row=5, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        info_icon(frame, self._get('notify_report_hint')).grid(row=4, column=2, sticky='w', padx=(6, 0),
+                                                              pady=(4, 0))
         self._preview_btn = ttk.Button(frame, text=self._get('notify_report_preview'), command=self._preview)
         self._preview_btn.grid(row=6, column=0, columnspan=2, sticky='w', pady=(4, 0))
 

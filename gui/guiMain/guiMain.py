@@ -394,6 +394,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._splash_exit_start()               # GUI-71, never raises
         self._popt_handler.close_sound_PH()
         self.add_thread_gc(SOUND.get_sound_thread())
+        if getattr(self, 'dw_monitor', None) is not None:
+            self.dw_monitor.stop()          # R40: no more polls of the program manager
         self.monFrame.sysMsg_to_monitor_task(self._getTabStr('mon_end_msg1'))
         if legacy_disco:
             self._popt_handler.connection_manager.disco_all_Conn()
@@ -437,6 +439,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.monFrame.filter_host.save(guiCfg)      # GUI-79: quick filter open/closed
         if hasattr(self, 'view_mode'):
             self.view_mode.save(guiCfg)     # G6: gui_cfg_fullscreen, gui_cfg_menubar
+        if getattr(self, 'dw_monitor', None) is not None:
+            self.dw_monitor.save(guiCfg)    # R40: pane open/height, chosen instance
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
         except (ValueError, tk.TclError):
@@ -585,12 +589,16 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             mon_h = self._mon_pw.winfo_height()
             if mon_h > 1:
                 ratio = guiCfg.get('gui_parm_mon_pw_ratio')
+                # the sash above the table monitor: the last one (R40: the Direwolf pane may sit before it)
+                tree_sash = max(0, len(self._mon_pw.panes()) - 2)
                 if ratio is not None:
-                    self._mon_pw.sashpos(0, int(ratio * mon_h))
+                    self._mon_pw.sashpos(tree_sash, int(ratio * mon_h))
                 else:
                     old = guiCfg.get('gui_parm_mon_pw_pos', 200)
                     old_h = guiCfg.get('gui_parm_main_height', max(mon_h, 850))
-                    self._mon_pw.sashpos(0, int(old * mon_h / old_h) if old_h > 0 else 200)
+                    self._mon_pw.sashpos(tree_sash, int(old * mon_h / old_h) if old_h > 0 else 200)
+                if getattr(self, 'dw_monitor', None) is not None:
+                    self.dw_monitor.refit()     # R40: the folding pane takes its height from the text above
 
     def _save_pw_pos(self):
         guiCfg = POPT_CFG.load_guiPARM_main()
@@ -617,9 +625,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
 
         if hasattr(self._mon_pw, 'sashpos'):
             mon_h = self._mon_pw.winfo_height()
+            tree_sash = max(0, len(self._mon_pw.panes()) - 2)      # R40: above the table monitor
             if mon_h > 0:
-                guiCfg['gui_parm_mon_pw_ratio'] = self._mon_pw.sashpos(0) / mon_h
-            guiCfg['gui_parm_mon_pw_pos'] = int(self._mon_pw.sashpos(0))
+                guiCfg['gui_parm_mon_pw_ratio'] = self._mon_pw.sashpos(tree_sash) / mon_h
+            guiCfg['gui_parm_mon_pw_pos'] = int(self._mon_pw.sashpos(tree_sash))
 
         POPT_CFG.save_guiPARM_main(guiCfg)
 
@@ -668,12 +677,19 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         self._mon_pw.add(self.mon_tree_frame, weight=0)
 
         self.mon_txt         = self.monFrame.get_mon_txt()
+        # R40 Direwolf monitor (variant B): a folding pane between text and table monitor, only while a port
+        # uses a managed program; None without the view (DEV-Direwolf)
+        from gui.guiMain.frames import guiMain_DwMonitor
+        self.dw_monitor = guiMain_DwMonitor.build(self, self._mon_pw, self.mon_txt, POPT_CFG.load_guiPARM_main(),
+                                                  self._getTabStr)
 
     # Text Tags
     def set_text_tags(self):
         self.qso_frame.set_tags()
         self.monFrame.set_tags()
         self._pre_txt_frame.set_tags()
+        if getattr(self, 'dw_monitor', None) is not None:
+            self.dw_monitor.set_tags()
 
     # END Init Stuff
     ######################################################################

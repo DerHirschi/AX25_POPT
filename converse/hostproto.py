@@ -93,6 +93,10 @@ class Args:
         m = re.match(r'^[+-]?\d+', self._next())
         return int(m.group(0)) if m else default
 
+    def blank_first(self) -> bool:
+        """ The next argument is empty: the rest starts with a blank (TNN 'DEST  28 rev', no name) """
+        return self._rest[:1] in (' ', '\t')
+
     def all(self) -> str:
         return self._rest.lstrip(' ')
 

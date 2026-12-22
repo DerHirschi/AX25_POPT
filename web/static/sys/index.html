@@ -6,12 +6,151 @@
 <title>PoPT System</title>
 <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png">
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/sys.css">
 <script src="/sys.js" defer></script>
 </head>
 <body>
-<header><h1><img class="logo" src="/popt_logo.png" width="32" height="32" alt="PoPT-Logo"> PoPT System</h1><span id="state" class="mute"></span></header>
+<header>
+  <button type="button" id="menu" class="menu" hidden aria-label="Menü" aria-expanded="false" aria-controls="side">☰</button>
+  <h1><img class="logo" src="/popt_logo.png" width="32" height="32" alt="PoPT-Logo"> <span class="t">PoPT System</span></h1>
+  <span id="who" class="call" hidden></span>
+  <span id="health" class="pill" hidden></span>
+  <span class="grow"></span>
+  <span id="role" class="mute hide-s"></span>
+  <button type="button" id="logout" hidden>Abmelden</button>
+</header>
 <main>
-<p id="msg" class="mute"></p>
+  <p id="status" class="mute" role="status"></p>
+
+  <form id="login" hidden>
+    <p class="mute">Anmeldung mit dem Sysop-Zugang aus der PoPT-GUI (Rolle und eigenes Passwort, nicht der BBS-Zugang).</p>
+    <label>Rufzeichen <input id="call" name="call" autocomplete="username" autocapitalize="characters" maxlength="9" required></label>
+    <label>Passwort <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required></label>
+    <button type="submit">Anmelden</button>
+  </form>
+
+  <div id="shell" class="shell sys" hidden>
+    <aside id="side" class="folders">
+      <nav aria-label="Bereiche">
+        <button type="button" data-v="overview"><span class="i">◧</span>Übersicht<span class="grow"></span></button>
+        <h3>Betrieb</h3>
+        <button type="button" data-v="ports"><span class="i">⇅</span>Ports<span class="n" id="n-ports"></span></button>
+        <button type="button" data-v="conns"><span class="i">⇄</span>Verbindungen<span class="n" id="n-conns"></span></button>
+        <button type="button" data-v="mh"><span class="i">◉</span>Gehört (MH)<span class="n" id="n-mh"></span></button>
+        <button type="button" data-v="bbs"><span class="i">✉</span>BBS &amp; Forward<span class="n" id="n-bbs"></span></button>
+        <h3>Zugang</h3>
+        <button type="button" data-v="accounts"><span class="i">☺</span>Web-Konten<span class="n" id="n-accounts"></span></button>
+        <button type="button" data-v="security"><span class="i">⛨</span>Sicherheit<span class="n" id="n-security"></span></button>
+        <h3>Diagnose</h3>
+        <button type="button" data-v="log"><span class="i">≣</span>Protokoll<span class="grow"></span></button>
+      </nav>
+      <p class="foot mute">Nur lesen (Stufe A). Aktionen folgen nach der Prüfung durch DEV-Security.<br>Daten: alle 5 s.</p>
+    </aside>
+
+    <div class="content">
+      <!-- overview -->
+      <section data-view="overview" class="vwrap">
+        <div class="vhead"><h2>Übersicht</h2><span class="grow"></span><span class="mute hide-s" id="stamp"></span></div>
+        <div class="sview ov">
+          <div class="tiles">
+            <button type="button" class="tile" data-go="ports"><span class="k">Ports</span><span class="v" id="t-ports">–</span><span class="s" id="s-ports"></span></button>
+            <button type="button" class="tile" data-go="conns"><span class="k">Verbindungen</span><span class="v" id="t-conns">–</span><span class="s" id="s-conns"></span></button>
+            <button type="button" class="tile" data-go="mh"><span class="k">Gehört (1 h)</span><span class="v" id="t-mh">–</span><span class="s">Stationen</span></button>
+            <button type="button" class="tile" data-go="bbs" id="tile-bbs"><span class="k">Forward</span><span class="v" id="t-bbs">–</span><span class="s" id="s-bbs"></span></button>
+            <button type="button" class="tile" data-go="accounts" id="tile-acc"><span class="k">Web-Konten</span><span class="v" id="t-acc">–</span><span class="s">warten auf Freigabe</span></button>
+            <button type="button" class="tile" data-go="security" id="tile-sec"><span class="k">Sicherheit</span><span class="v" id="t-sec">–</span><span class="s">Adressen gesperrt</span></button>
+          </div>
+          <div class="cols">
+            <div class="stack">
+              <div class="card">
+                <h3>Last je Port (letzte 10 min)<span class="grow"></span><span class="legend"><span><i class="rx"></i>Last</span></span></h3>
+                <div class="scroll" id="ports-mini"></div>
+              </div>
+              <div class="card">
+                <h3>Verbindungen<span class="grow"></span><button type="button" class="link" data-go="conns">alle</button></h3>
+                <div class="scroll"><table><thead><tr><th>Call</th><th>Port</th><th class="hide-s">Art</th><th>Seit</th><th class="num">RX/TX</th></tr></thead><tbody id="conns-mini"></tbody></table></div>
+              </div>
+            </div>
+            <div class="card">
+              <h3>Ereignisse (Sicherheit)<span class="grow"></span><button type="button" class="link" data-go="log">Protokoll</button></h3>
+              <div class="scroll"><table class="ev"><tbody id="events"></tbody></table></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- lists -->
+      <section data-view="ports" class="vwrap" hidden>
+        <div class="vhead"><h2>Ports</h2></div>
+        <div class="sview one"><div class="card"><h3>Ports</h3><div class="scroll"><table><thead><tr>
+          <th class="num">Nr</th><th>Name</th><th class="hide-s">Art</th><th>Zustand</th><th class="num">Verb.</th><th class="num">RX</th><th class="num">TX</th><th class="hide-s">Last</th>
+        </tr></thead><tbody id="rows-ports"></tbody></table></div></div></div>
+      </section>
+      <section data-view="conns" class="vwrap" hidden>
+        <div class="vhead"><h2>Verbindungen</h2></div>
+        <div class="sview one"><div class="card"><h3>Verbindungen</h3><div class="scroll"><table><thead><tr>
+          <th class="num">Kanal</th><th>Gegenstelle</th><th class="hide-s">Eigenes Call</th><th class="num">Port</th><th class="hide-s">Art</th><th>Seit</th><th class="num">RX</th><th class="num">TX</th>
+        </tr></thead><tbody id="rows-conns"></tbody></table></div></div></div>
+      </section>
+      <section data-view="mh" class="vwrap" hidden>
+        <div class="vhead"><h2>Gehört (MH)</h2><span class="grow"></span><input id="mh-q" type="search" placeholder="Rufzeichen …" size="12" maxlength="12" aria-label="Rufzeichen filtern"></div>
+        <div class="sview one"><div class="card"><h3>Stationen<span class="grow"></span><span class="mute" id="mh-total"></span></h3><div class="scroll"><table><thead><tr>
+          <th>Call</th><th class="num">Port</th><th>Zuletzt</th><th class="num">Pakete</th><th class="hide-s">Weg</th><th class="hide-s">Locator</th>
+        </tr></thead><tbody id="rows-mh"></tbody></table></div></div></div>
+      </section>
+      <section data-view="bbs" class="vwrap" hidden>
+        <div class="vhead"><h2>BBS &amp; Forward</h2></div>
+        <div class="sview one"><div class="card"><h3>Forward-Partner</h3><div class="scroll"><table><thead><tr>
+          <th>BBS</th><th>Zustand</th><th class="num">Wartend</th><th>Letzte Runde</th><th class="hide-s">Nächster Versuch</th><th class="hide-s">Störung</th>
+        </tr></thead><tbody id="rows-bbs"></tbody></table></div></div></div>
+      </section>
+      <section data-view="accounts" class="vwrap" hidden>
+        <div class="vhead"><h2>Web-Konten</h2>
+          <div class="tabs" id="acc-tabs">
+            <button type="button" data-f="" class="cur">Alle <span id="acc-n-all"></span></button>
+            <button type="button" data-f="wait">Warten <span id="acc-n-wait"></span></button>
+            <button type="button" data-f="blocked">Gesperrt <span id="acc-n-blocked"></span></button>
+          </div>
+          <span class="grow"></span><input id="acc-q" type="search" placeholder="Rufzeichen …" size="12" maxlength="12" class="hide-s" aria-label="Rufzeichen filtern"></div>
+        <div class="sview acc">
+          <div class="notice" id="acc-notice" hidden><b id="acc-notice-n"></b> <span>warten auf Freigabe. Bis dahin dürfen sie nur lesen. Freigeben in der GUI (Web-Konten) oder mit WEBUSER.</span></div>
+          <div class="card"><h3>Konten</h3><div class="scroll"><table><thead><tr>
+            <th>Call</th><th>Zustand</th><th class="hide-s">Passwort gesetzt</th>
+          </tr></thead><tbody id="rows-accounts"></tbody></table></div></div>
+        </div>
+      </section>
+      <section data-view="security" class="vwrap" hidden>
+        <div class="vhead"><h2>Sicherheit</h2><span class="grow"></span><span class="pill" id="sec-pill"></span></div>
+        <div class="sview ov">
+          <div class="tiles four">
+            <div class="tile" id="st-bans"><span class="k">Gesperrt</span><span class="v" id="sv-bans">–</span><span class="s">Adressen</span></div>
+            <div class="tile"><span class="k">Login-Fehler 24 h</span><span class="v" id="sv-fail">–</span><span class="s">alle Dienste</span></div>
+            <div class="tile"><span class="k">Login-Wartezeit</span><span class="v" id="sv-wait">–</span><span class="s">Rufzeichen</span></div>
+            <div class="tile" id="st-notes"><span class="k">Hinweise</span><span class="v" id="sv-notes">–</span><span class="s">offen</span></div>
+          </div>
+          <div class="cols">
+            <div class="card"><h3>Gesperrte Adressen<span class="grow"></span><span class="mute small">maskiert</span></h3><div class="scroll"><table><thead><tr>
+              <th>Adresse</th><th class="hide-s">Grund</th><th class="num">Mal</th><th>Bis</th>
+            </tr></thead><tbody id="rows-bans"></tbody></table></div></div>
+            <div class="card"><h3>Letzte Ereignisse</h3><div class="scroll"><table class="ev"><tbody id="secev"></tbody></table></div></div>
+          </div>
+        </div>
+      </section>
+      <section data-view="log" class="vwrap" hidden>
+        <div class="vhead"><h2>Protokoll</h2>
+          <div class="tabs" id="log-tabs">
+            <button type="button" data-f="">Alle</button>
+            <button type="button" data-f="INFO" class="cur">Info+</button>
+            <button type="button" data-f="WARNING">Warnung+</button>
+            <button type="button" data-f="ERROR">Fehler</button>
+          </div>
+          <span class="grow"></span><input id="log-q" type="search" placeholder="Filter …" size="14" maxlength="40" class="hide-s" aria-label="Text filtern">
+          <button type="button" id="log-pause" class="hide-s" aria-pressed="false">Pause</button></div>
+        <div class="sview one"><div class="card"><h3>Hauptprotokoll – die letzten 500 Zeilen<span class="grow"></span><span class="mute small">Adressen maskiert</span></h3>
+          <div class="scroll" id="log-scroll"><table class="log"><tbody id="rows-log"></tbody></table></div></div></div>
+      </section>
+    </div>
+  </div>
 </main>
 <footer>
   <small class="mute" id="about">PoPT – substantially reworked and extended with the help of AI tools (not fully AI-generated). Logo: AI-generated.</small>

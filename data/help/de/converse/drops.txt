@@ -1,0 +1,5 @@
+# PoPT-Converse-Hilfe (drops, de) - /help im Converse, Zeilen <= 79 Zeichen
+@short Sysop: verworfene Zeilen der Host-Links zeigen
+@syntax /drops [Anzahl]
+Die neuesten Zeilen, die Drossel, Sperre oder Filter verworfen haben:
+Zeit, Richtung, Link, Absender, Befehl und Grund, nie der Text.

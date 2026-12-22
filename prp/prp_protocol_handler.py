@@ -1,14 +1,19 @@
-#from ax25.ax25Error import AX25DecodingERROR
+import logging
+import time
+
+from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr, AX25Frame
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from fnc.crc_fnc import crc16_ccitt
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, LzhufError, LzhufTimeout, MAX_OUT_PRP
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
     PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM, PRP_FRAME_OVERHEAD, PRP_ESC_MIN_GAIN
 from prp.prp_dec_fnc import pack_6bit_int_and_bool, unpack_6bit_int_and_bool, unpack_time_hms_to_datetime
 from prp.prp_errors import PrpDecodeError
+from prp.prp_rx_budget import RxBudget, BatchBudget
 
 
 class PRPProtocolHandler:
@@ -34,6 +39,8 @@ class PRPProtocolHandler:
         self._transport      = prp_root.prp_transport
         # Geschätzte Kompressionsrate (roh/komprimiert) der Batch-Frames, wird laufend nachgeführt
         self._batch_ratio    = 2.0
+        # LZHUF unpack budget per batch and, before the login, per connection (SECURITY>PRP-35)
+        self._rx_budget      = RxBudget()
 
         # Command Dispatch
         self._handler_map = {
@@ -125,6 +132,64 @@ class PRPProtocolHandler:
 
         return data_to_send
     # ===================================================================
+    # LZHUF unpack with budget (SECURITY>PRP-35)
+    # ===================================================================
+    def _peer_logged_in(self) -> bool:
+        """ True only if the peer proved the admin password to us (own 'login_ok'). Our own login
+            at the peer (remote 'login_ok') is the peer's word and does not count. Error -> False. """
+        try:
+            return self._state_manager.get_own('login_ok') is True
+        except Exception as ex:     # fail-closed: unknown state = before the login
+            log_throttled(logger, logging.WARNING, ('prp_rx_login_state', self._prp_root.uid),
+                          f"PRP: login state unreadable, budget as before the login - UID: "
+                          f"{self._prp_root.uid}: {ex!r}")
+            return False
+
+    def _unpack(self, opt_id: int, payload: bytes):
+        """ LZHUF payload -> bytes, or None: frame dropped (bomb, broken data or budget used up). """
+        logged_in = self._peer_logged_in()
+        allow = self._rx_budget.allowance(logged_in)
+        uid = self._prp_root.uid
+        if allow.empty:
+            log_throttled(logger, logging.WARNING, ('prp_rx_budget', uid),
+                          f"PRP: unpack budget used up, compressed frame OPT {opt_id} dropped - UID: {uid}")
+            return None
+        start = time.monotonic()
+        try:
+            out = LZHUF_Comp().decode(payload, max_out=allow.max_out, max_s=allow.max_s)
+        except (LzhufError, IndexError) as ex:
+            self._rx_budget.spend(logged_in, 0, time.monotonic() - start)
+            announced = int.from_bytes(bytes(payload[:4]), 'little') if len(payload) >= 4 else 0
+            if allow.reduced and isinstance(ex, LzhufError) and MAX_OUT_PRP >= announced > allow.max_out:
+                # cut by the budget, not by the frame limit: no abuse report
+                log_throttled(logger, logging.WARNING, ('prp_rx_budget', uid),
+                              f"PRP: unpack budget used up, compressed frame OPT {opt_id} dropped - "
+                              f"UID: {uid}: {ex}")
+                return None
+            log_throttled(logger, logging.WARNING, ('prp_lzhuf_drop', uid),
+                          f"PRP: compressed frame OPT {opt_id} dropped - UID: {uid}: {ex}")
+            # report only what the sender provably forged (SECURITY>PRP-36): a length above the frame limit,
+            # no length head or input ending before the length. A timeout depends on our CPU, an
+            # IndexError may be our decoder: drop only.
+            if not logged_in and isinstance(ex, LzhufError) and not isinstance(ex, LzhufTimeout):
+                self._report_bomb(opt_id, ex)
+            return None
+        self._rx_budget.spend(logged_in, len(out), time.monotonic() - start)
+        return out
+
+    def _report_bomb(self, opt_id: int, ex):
+        """ A frame no PoPT sends (lying length, truncated, too slow) before the login: security
+            event protocol_probe (rule protocol_probe; only with an IP, i.e. direct AXIP). """
+        try:
+            from core.security import report_conn
+            conn = getattr(self._prp_root, 'connection', None) or self._prp_root
+            report_conn(conn, 'prp', 'protocol_probe', probe='prp_lzhuf',
+                        detail=f'LZHUF OPT {opt_id}: {str(ex)[:80]}')
+        except Exception as rex:     # the frame is dropped anyway; the report is extra
+            log_throttled(logger, logging.WARNING, ('prp_lzhuf_report', self._prp_root.uid),
+                          f"PRP: LZHUF abuse not reported - UID: {self._prp_root.uid}: {rex!r}")
+
+    # ===================================================================
     # Decoding + Dispatch
     # ===================================================================
     def decode_and_dispatch(self, data: bytes):
@@ -141,12 +206,12 @@ class PRPProtocolHandler:
         # Checking Checksum
         crc16 = crc16_ccitt(data[2:-2])
         if crc16 != checksum:
-            logger.error(f"PRP: Checksum Error - UID: {self._prp_root.uid}")
-            logger.error(f"PRP: Packet CRC: {checksum} - Calc CRC: {crc16}")
-            # logger.error(f"PRP: Packet CRC: {checksum.to_bytes(2, 'little')} - Calc CRC: {crc16.to_bytes(2, 'little')}")
-            logger.error("PRP: PRP-Frame:")
-            logger.error(f"PRP:   ORG: {data}")
-            logger.error(f"PRP:   HEX: {bytearray2hexstr(data)}")
+            # spec 2.1: a CRC error is normal resync (8D 81 in plain text) - one throttled line, details at debug
+            # (TESTWACHE>PRP-3 b: before 5 ERROR lines per damaged frame)
+            log_throttled(logger, logging.WARNING, ('prp_crc', str(self._prp_root.uid)),
+                          f"PRP: checksum error, frame dropped - UID: {self._prp_root.uid}")
+            logger.debug(f"PRP: packet CRC {bytes(checksum).hex()} - calc CRC {bytes(crc16).hex()} - "
+                         f"frame {bytearray2hexstr(data)}")
             raise PrpDecodeError
         ################################################################
         # Unescaping
@@ -179,8 +244,9 @@ class PRPProtocolHandler:
         # Weiter mit L4
         prp_payload_len = len(payload)
         if is_compressed:
-            lzhuf   = LZHUF_Comp()
-            payload = lzhuf.decode(payload)
+            payload = self._unpack(opt_id, payload)
+            if payload is None:
+                return b''
 
         # Frame Status (CLI-ESC)
         self._rx_process.set_comp_pack_meta((opt_id, prp_payload_len, len(payload)))
@@ -192,11 +258,12 @@ class PRPProtocolHandler:
                 self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
-            except (IndexError, ValueError, KeyError, TypeError) as e:
-
-                logger.warning(f"PRP Remote Monitor: Decoding error UID: {self._prp_root.uid}")
-                logger.warning(e)
-                logger.warning(f"PRP Frame HEX: {bytearray2hexstr(data)}")
+            except (IndexError, ValueError, KeyError, TypeError, AX25DecodingERROR) as e:
+                # TESTWACHE>PRP-3 a: a broken AX.25 part drops this frame only, never the rest of the block
+                log_throttled(logger, logging.WARNING, ('prp_mon_decode', str(self._prp_root.uid)),
+                              f"PRP Remote Monitor: decoding error, frame dropped - UID: {self._prp_root.uid}: "
+                              f"{type(e).__name__}")
+                logger.debug(f"PRP Frame HEX: {bytearray2hexstr(data)}")
                 return b''
 
         ################################################################
@@ -265,11 +332,12 @@ class PRPProtocolHandler:
                 self._prp_root.prp_mon_feed(mon_conf)   # PRP der Gegenstation mitlesbar (3a)
                 self._prp_root.port_handler.handle_remote_monitor_rx(mon_conf, self._prp_root.uid)
                 return b''
-            except (IndexError, ValueError, KeyError, TypeError) as e:
-
-                logger.warning(f"PRP Remote Monitor: Decoding error UID: {self._prp_root.uid}")
-                logger.warning(e)
-                logger.warning(f"PRP Frame HEX: {bytearray2hexstr(payload)}")
+            except (IndexError, ValueError, KeyError, TypeError, AX25DecodingERROR) as e:
+                # TESTWACHE>PRP-3 a: a broken AX.25 part drops this frame only, never the rest of the block
+                log_throttled(logger, logging.WARNING, ('prp_mon_decode', str(self._prp_root.uid)),
+                              f"PRP Remote Monitor: decoding error, frame dropped - UID: {self._prp_root.uid}: "
+                              f"{type(e).__name__}")
+                logger.debug(f"PRP Frame HEX: {bytearray2hexstr(payload)}")
                 return b''
 
         ################################################################
@@ -396,8 +464,19 @@ class PRPProtocolHandler:
     def _prp_rx_batch(self, payload: bytes):
         """ Empfange PRP-Paket Batch """
         data_len  = len(payload)
-        i         = 0
         cli_data  = bytearray() # CLI ESC Data
+        outer = self._rx_budget.batch is None
+        if outer:
+            self._rx_budget.batch = BatchBudget()   # inner frames share one budget (B-0428)
+        try:
+            self._prp_rx_batch_frames(payload, data_len, cli_data)
+        finally:
+            if outer:
+                self._rx_budget.batch = None
+        return cli_data
+
+    def _prp_rx_batch_frames(self, payload: bytes, data_len: int, cli_data: bytearray):
+        i = 0
         while i < data_len:
             if payload[i:i + 2] != PRP_FLAG:
                 logger.warning("PRP-Batch: PRP_FLAG not found in Datastream")
@@ -418,8 +497,6 @@ class PRPProtocolHandler:
                 logger.warning(f" Index      : {i}")
             # Springe zum nächsten Byte nach dem Frame
             i = frame_end
-
-        return cli_data
 
     def prp_batch_tx(self, prp_frames, max_frame_len=None):
         """

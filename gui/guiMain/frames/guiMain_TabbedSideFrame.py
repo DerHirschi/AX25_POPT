@@ -330,6 +330,10 @@ class SideTabbedFrame:
             'mh_route',
         )
 
+        # the buttons are packed first at the bottom: with a small window (1280x720, wider fonts such as DejaVu
+        # Sans, KOORDINATION 22.12.) the list gives way - before, the buttons were cut off by 22 px
+        btn_frame = ttk.Frame(tab2_mh)
+        btn_frame.pack(side='bottom', pady=5)
         self._tree = ttk.Treeview(tab2_mh, columns=columns, show='headings', height=7)
         self._tree.pack(fill='both', expand=True)
 
@@ -354,8 +358,6 @@ class SideTabbedFrame:
             ('copy_rows', 'rm_copy_rows'), ('sep',), self._rm_userdb('mh_call'),
             station_monitor_entry(self._root_class, 'mh_call')), self._getTabStr)
 
-        btn_frame = ttk.Frame(tab2_mh)
-        btn_frame.pack(pady=5)
         ttk.Button(btn_frame,
                   text="MH",
                   command=self._open_mh

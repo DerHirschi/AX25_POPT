@@ -302,7 +302,10 @@ class PortSetTab:
             return
         try:
             if flow.frame.winfo_exists():
-                flow.reflow(width - 8 - _PROTO_PAD)
+                # on the expert tab the groups sit right on the page (padding 4 + 4); _PROTO_PAD is the frame of
+                # the protocol box around them, there only (it cost the third column at +10 % fonts, 22.12.)
+                on_tab = flow.frame.master is self._proto_page
+                flow.reflow(width - 8 - (0 if on_tab else _PROTO_PAD))
         except tk.TclError:
             pass        # tab rebuilt or closed meanwhile
 
@@ -735,8 +738,8 @@ class PortSetTab:
         texts_shown = [text for _value, text in self._port_kind_choices]
         ttk.Combobox(frame, textvariable=var, state='readonly', values=texts_shown,
                      width=max(len(text) for text in texts_shown)).grid(row=0, column=1, sticky='w')
-        ttk.Label(frame, text=texts['help'], wraplength=360, justify='left', foreground='grey'
-                  ).grid(row=1, column=0, columnspan=2, sticky='w', pady=(2, 0))
+        # the explanation behind ⓘ: as a grey line it cut the stations tab of TELNET by 17 px at +10 % (22.12.)
+        info_icon(frame, texts['help']).grid(row=0, column=2, sticky='w', padx=(6, 0))
         return frame
 
     def _build_colors(self, parent):

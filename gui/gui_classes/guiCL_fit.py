@@ -53,6 +53,28 @@ def _walk(widget, skip=()):
         yield from _walk(child, skip)
 
 
+def _visible_edge(widget, top, right, bottom):
+    """ (x, y) root position of the right and bottom edge that clips widget: the window or a container in
+    between, whichever is tighter. Inside a Canvas (hand-made scroll areas, lists) the canvas clips on purpose -
+    there only the window counts, as before. """
+    win_right, win_bottom = right, bottom
+    try:
+        parent = widget.nametowidget(widget.winfo_parent())
+    except (KeyError, tk.TclError):
+        return right, bottom
+    while parent is not None and parent is not top:
+        try:
+            if parent.winfo_class() == 'Canvas':
+                return win_right, win_bottom
+            right = min(right, parent.winfo_rootx() + parent.winfo_width())
+            bottom = min(bottom, parent.winfo_rooty() + parent.winfo_height())
+            name = parent.winfo_parent()
+            parent = parent.nametowidget(name) if name else None
+        except (KeyError, tk.TclError):
+            break
+    return right, bottom
+
+
 def overflow(top) -> list:
     """ [(where, dx, dy)] px the main frame of top is short of, in its current tab selection:
     a scroll frame with more content than view, or the window: the largest cut of a widget that cannot shrink
@@ -73,9 +95,12 @@ def overflow(top) -> list:
     for widget in _walk(top, skip={f.inner for f in frames}):
         if widget.winfo_class() in SHRINKS or _children(widget) and any(_mapped(c) for c in _children(widget)):
             continue                    # containers: their children tell
-        dx = max(widget.winfo_reqwidth() - widget.winfo_width(), widget.winfo_rootx() + widget.winfo_width() - right)
+        # the tightest edge of the widget's containers, not only of the window: a page cut by its own frame (a
+        # footer below it) leaves the widgets inside the window but out of sight (DEV-Plan-Headless 22.12.)
+        edge_x, edge_y = _visible_edge(widget, top, right, bottom)
+        dx = max(widget.winfo_reqwidth() - widget.winfo_width(), widget.winfo_rootx() + widget.winfo_width() - edge_x)
         dy = max(widget.winfo_reqheight() - widget.winfo_height(),
-                 widget.winfo_rooty() + widget.winfo_height() - bottom)
+                 widget.winfo_rooty() + widget.winfo_height() - edge_y)
         if max(dx, dy) > max(cut_x, cut_y):
             where = str(widget)
         cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
@@ -141,6 +166,12 @@ def fit_report(top, sizes=SIZES) -> list:
         for width, height in sizes:
             top.geometry(f'{width}x{height}')
             top.update()
+            if not top.winfo_viewable():
+                # an unmapped window measures nothing - an empty list would read as 'fits' (DEV-Multicast 22.12.:
+                # a transient of a withdrawn test root stays unmapped); report it as a row instead
+                rows.append({'size': f'{width}x{height}', 'tab': '', 'where': f'{top} NOT MAPPED',
+                             'dx': 0, 'dy': 0})
+                continue
             for path in each_tab(top):
                 top.update_idletasks()
                 for where, dx, dy in overflow(top):

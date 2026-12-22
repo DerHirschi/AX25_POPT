@@ -15,7 +15,10 @@ forward sessions between two listed stations on a shared channel and takes compl
 - Only mails for us: private mail to the own BBS / local distributors / local users; bulletins as in the
   regular forward (reject table). Private mail is held by default (AX.25 senders can be faked).
 - No routes and no UserDB entries from passive mails (like DPBox' monitor import).
-FBB-B text mails (FB) are taken too; the plain ASCII/MBL forward without FBB proposals is stage 1b.
+FBB-B text mails (FB) are taken too.
+Stage 1b: the plain ASCII forward (W0RLI/MBL: 'SP/SB ... $BID', answer OK/NO, subject line and text up to
+^Z or /EX) between two stations that both sent a SID without the FBB pair 'F'. A user typing 'SP' by hand
+sends no SID, so such a session is never taken. Text has no checksum: always held (R37 condition).
 Port threads only copy into a bounded queue; the work is done in the BBS cron (main_cron, 2 s).
 """
 import binascii
@@ -29,10 +32,11 @@ from bbs.bbs_constant import FWD_RESP_OK, FWD_RESP_HLD
 from bbs.bbs_fnc import parse_forward_header, parse_fs_line, decode_fa_header
 from bbs.bbs_fwd_connection import split_next_mail, parse_rx_mail
 from bbs.bbs_fwd_pw import split_sid_line
+from bbs.bbs_fwd_w0rli import parse_send_cmd, parse_response, is_prompt
 from cfg.constant import KISSDEVICES
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger, BBS_LOG
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, MAX_OUT_MAIL, MAX_S_MAIL
 
 CFG_ON       = 'passive_fwd'            # main switch, off by default
 CFG_CALLS    = 'passive_fwd_calls'      # listed stations (base calls), empty by default
@@ -48,6 +52,7 @@ SESSIONS_MAX = 4                        # per port
 BYTES_MAX    = 2_000_000                # buffered bytes of all sessions
 IDLE_S       = 600                      # a session without frames is dropped
 MAIL_SLACK   = 4096                     # a mail may be this much bigger than its proposal before we give up
+PLAIN_MAX    = 250_000                  # stage 1b: a SEND command has no size; text longer than this is dropped
 CFG_REFRESH_S = 10
 
 _LOG_TAG = 'BBS-Passive: '
@@ -130,7 +135,7 @@ def decode_passive_bin(raw: bytes, crc16: bool):
         return None
     size = int.from_bytes(data[:4], 'little')
     try:
-        text = LZHUF_Comp().decode(data)
+        text = LZHUF_Comp().decode(data, max_out=MAX_OUT_MAIL, max_s=MAX_S_MAIL)
     except Exception:                   # broken data: any error of the decoder means "drop it"
         return None
     if not text or len(text) != size:
@@ -140,10 +145,11 @@ def decode_passive_bin(raw: bytes, crc16: bool):
 
 class _Entry:
     """ One accepted proposal of a block: sent in full (+), sent from an offset (skip), wanted by us """
-    __slots__ = ('prop', 'full', 'wanted', 'hold')
+    __slots__ = ('prop', 'full', 'wanted', 'hold', 'plain')
 
-    def __init__(self, prop, full: bool, wanted: bool, hold: bool):
+    def __init__(self, prop, full: bool, wanted: bool, hold: bool, plain=False):
         self.prop, self.full, self.wanted, self.hold = prop, full, wanted, hold
+        self.plain = plain          # stage 1b: W0RLI/MBL text mail (no size, no checksum)
 
 
 class _Dir:
@@ -160,6 +166,8 @@ class _Dir:
         self.buf      = b''
         self.broken   = False       # gap: drop everything until the other side's next block / FF / FQ
         self.features = ''          # SID features
+        self.sid      = False       # a SID was heard from this side (stage 1b needs both)
+        self.plain    = False       # pending holds a W0RLI/MBL SEND command (stage 1b), not FBB proposals
         self.props    = []          # FA/FB lines of the block being received
         self.pending  = None        # proposals after F>, waiting for the other side's FS
         self.mails    = []          # _Entry list after FS: the mails of this block, in order
@@ -207,6 +215,7 @@ class _Dir:
         self.buf = b''
         self.props = []
         self.pending = None
+        self.plain = False
 
     def drop_mails(self, reason):
         for entry in self.mails:
@@ -222,6 +231,7 @@ class _Dir:
         self.buf = b''
         self.props = []
         self.pending = None
+        self.plain = False
 
 
 class _Stats:
@@ -426,6 +436,8 @@ class PassiveForward:
                         limit = int(entry.prop.get('message_size', 0) or 0) * 2 + MAIL_SLACK
                     except (TypeError, ValueError):
                         limit = MAIL_SLACK
+                    if entry.plain:
+                        limit = PLAIN_MAX
                     if len(here.buf) > limit:
                         here.drop_mails(DROP_LIMIT)
                         here.broken = True
@@ -433,6 +445,9 @@ class PassiveForward:
                     return
                 here.buf = rest
                 here.mails.pop(0)
+                if entry.plain and entry.wanted and len(mail) > PLAIN_MAX:
+                    _STATS.drop(DROP_LIMIT, entry.prop.get('bid_mid', ''))
+                    continue
                 if entry.full and entry.wanted:
                     self._take(sess, here, there, entry, mail)
                 continue
@@ -458,7 +473,11 @@ class PassiveForward:
             feats = sid_features(line)
             if feats:
                 here.features = feats
+                here.sid = True
             return
+        if here.sid and there.sid and not ('F' in here.features and 'F' in there.features):
+            if self._plain(here, there, line):
+                return
         head = line[:2].upper()
         if head in ('FA', 'FB'):
             if not here.props:
@@ -476,6 +495,32 @@ class PassiveForward:
             return
         if head in ('FF', 'FQ'):
             there.resync()
+
+    def _plain(self, here: _Dir, there: _Dir, line: str) -> bool:
+        """ Stage 1b, W0RLI/MBL: True if the line belonged to it. 'S[PBT] ...' of this side waits for the
+            other side's answer; OK (or H) of this side releases the other side's one text mail. """
+        prop = parse_send_cmd(line, here.call)
+        if prop is not None:
+            there.resync()              # the other side's mails are over
+            here.props = []
+            here.pending = [prop]
+            here.plain = True
+            return True
+        if is_prompt(line):
+            # the answer is the next line that is no prompt. The receiver prompts again only after the whole
+            # mail: after a gap in it, the other side's next SEND command is read again.
+            if there.broken and not there.plain:
+                there.resync()
+            return True
+        if there.pending is None or not there.plain:
+            return False
+        pending, there.pending, there.plain = there.pending, None, False
+        if parse_response(line) not in (FWD_RESP_OK, FWD_RESP_HLD):
+            return True                 # NO / REJ / LATER / anything else: no text follows
+        prop = pending[0]
+        wanted, hold = self._wanted(prop)
+        there.mails = [_Entry(prop, True, wanted, hold, plain=True)]
+        return True
 
     def _fs(self, sender: _Dir, line: str):
         """ FS of this side answers the other side's (sender's) pending proposals """
@@ -586,6 +631,8 @@ class PassiveForward:
             _STATS.drop(DROP_PARSE, bid)
             return
         _STATS.add('rx_' + str(prop.get('message_type', '')))
+        if entry.plain:
+            _STATS.add('rx_plain')
         self.stored = (self.stored + [bid])[-50:]
         BBS_LOG.info(_LOG_TAG + f"stored {bid} ({prop.get('message_type', '')}, {len(text)} bytes, "
                                 f"{here.call}>{there.call}, port {sess.port_id}{', held' if hold else ''})")
