@@ -55,6 +55,46 @@ class TestRcOnlyWithFinal(unittest.TestCase):
         self.assertLessEqual(len(_polls(link)), 3 + 1)
 
 
+class TestOwnBusyWaitsForTheFinal(unittest.TestCase):
+    """ S11 / S13 (we are busy, our poll is open): a poll of the peer is no final (Plan-Protokoll R41b SOLL 1) """
+
+    def _in(self, state, kind, nr=1, pf=True, cmd=True):
+        link = _three_out(self)
+        link.c.is_RNR = True
+        link.c.n2 = 1
+        link.c.set_T1()
+        link.c.change_l3_state(state)
+        mark = len(link.out)
+        t = link.now() + 0.05
+        link.run(t + 0.1, [(t, _frame(kind, nr=nr, pf=pf, cmd=cmd))])
+        return link, [o[1:6] for o in link.out[mark:]]
+
+    def test_poll_of_the_peer_keeps_the_wait(self):
+        for state, kind, after in ((13, 'RR', 11), (13, 'REJ', 11), (11, 'REJ', 11), (11, 'RR', 11)):
+            with self.subTest(state=state, kind=kind):
+                link, sent = self._in(state, kind)
+                self.assertEqual(link.c.l3_state_id, after)
+                self.assertEqual(link.c.n2, 1)
+                self.assertEqual(sent[0], ('RNR', None, 0, True, False))
+                if kind == 'REJ':
+                    self.assertEqual([o[1] for o in sent[1:]], [1, 2])          # go back N from N(R)
+                else:
+                    self.assertNotIn('I', [o[0] for o in sent])
+
+    def test_final_ends_the_wait(self):
+        for state, kind in ((11, 'RR'), (13, 'RR'), (11, 'REJ'), (13, 'REJ')):
+            with self.subTest(state=state, kind=kind):
+                link, sent = self._in(state, kind, cmd=False)
+                self.assertEqual(link.c.l3_state_id, 8)
+                # no answer to a final; the open frames from N(R) go again (S8 with T1 stopped, as S7 -> S5)
+                self.assertEqual([(o[0], o[1]) for o in sent], [('I', 1), ('I', 2)])
+
+    def test_rr_command_without_p_gets_no_f(self):
+        link, sent = self._in(11, 'RR', pf=False)
+        self.assertEqual(sent, [])
+        self.assertEqual(link.c.l3_state_id, 11)
+
+
 class TestBusyPeerIsPolled(unittest.TestCase):
 
     def test_long_busy_peer_keeps_the_link(self):

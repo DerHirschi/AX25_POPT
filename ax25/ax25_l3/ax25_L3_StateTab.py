@@ -141,10 +141,11 @@ class DefaultStat(object):
         self.S1_end_connection()
 
     def _rx_UA(self):
-        """ UA in the data phase (S6..S16; S5 and the set-up states have their own): ignored (AX.25 2.2: DL-ERROR C,
-            unexpected UA; Linux ax25_std_in.c state 3/4 ignores it). R41b (AX-D3): before, PoPT set the link up
-            again (SABM, S2) and a copy of the UA - AXIP duplicates are real - took it as a new session: S2
-            _accept cleared the user's send buffer. AX.25 2.0 resets here (2.4.6); PoPT follows 2.2. """
+        """ UA in the data phase (S6..S16; S5 and the set-up states have their own): ignored, as Linux does
+            (ax25_std_in.c state 3/4). A deviation: AX.25 2.0 (2.4.6) and the 2.2 SDL (DL-ERROR C, then establish
+            data link) set the link up again. R41b (AX-D3, decision DEV-Koordination): copies of a UA are real on
+            AXIP; before, PoPT set the link up again (SABM, S2) and the next copy went through S2 _accept, which
+            cleared the user's send buffer. """
         if self.stat_index >= 5:
             logger.info(f"Conn {self._ax25conn.__dict__.get('uid', '?')}: unexpected UA in state {self.stat_index} "
                         f"ignored")
@@ -1091,45 +1092,39 @@ class S11SelfNotReadyFinal(DefaultStat):
         self._prozess_I_frame()
         self._ax25conn.send_RNR(pf_bit=self._pf, cmd_bit=False)
 
+    # R41b (Plan-Protokoll SOLL 1): only a response with F = 1 is our final; a command with P is the peer's poll
+    # (RNR F as we are busy, our poll stays open), as S7/S12. Before every RR/REJ with the P/F bit ended the wait,
+    # and an RR command without P got RNR F = 1
     def _rx_RR(self):
-        if self._final():
-            self._ax25conn.n2 = 0       # R41b: only the final (as S7)
-        # if self._pf or self._cmd:
         self._delUNACK()
-
-        if self._cmd:
-            self._ax25conn.send_RNR(pf_bit=True, cmd_bit=False)
-            self._ax25conn.set_T1()
-        elif self._pf:
-            self._ax25conn.set_T1(stop=True)
-            self._change_state(8)
-            # self.rtt_timer.rtt_single_rx()
-
-    def _rx_REJ(self):
         if self._final():
             self._ax25conn.n2 = 0
+            self._ax25conn.set_T1(stop=True)
+            self._change_state(8)
+        elif self._pf:
+            self._ax25conn.send_RNR(pf_bit=True, cmd_bit=False)
+
+    def _rx_REJ(self):
         self._delUNACK()
-        #self._ax25conn.set_T2(stop=True)
+        if self._final():
+            self._ax25conn.n2 = 0
+            self._ax25conn.set_T1(stop=True)    # S8 repeats from N(R) with the stopped T1 (as S7 -> S5)
+            self._change_state(8)
+            return
         if self._pf:
-            self._ax25conn.send_RNR(pf_bit=self._pf, cmd_bit=False)
-            self._change_state(8)  # ???
-            # self.rtt_timer.rtt_single_rx()  # ???
-        else:
-            self._ax25conn.resend_unACK_buf()     # R41b AX-S4: go back N
-            #self._ax25conn.set_T1()
-            # self.ax25conn.set_T1(stop=True)
+            self._ax25conn.send_RNR(pf_bit=True, cmd_bit=False)
+        self._ax25conn.resend_unACK_buf()       # R41b AX-S4: go back N
 
     def _rx_RNR(self):
         self._delUNACK()
-        if self._pf and not self._cmd:
-            # self.rtt_timer.rtt_single_rx()
+        if self._final():
+            self._ax25conn.n2 = 0               # alive, busy: S10 polls again after T1
+            self._ax25conn.set_T1()
             self._change_state(10)
-        elif self._cmd:
-            self._ax25conn.send_RR(pf_bit=self._pf, cmd_bit=False)
-            self._change_state(13)
-        else:
-            self._change_state(13)
-        # self.rtt_timer.rtt_single_rx(stop=True)
+            return
+        if self._pf:
+            self._ax25conn.send_RNR(pf_bit=True, cmd_bit=False)
+        self._change_state(13)
 
     def _state_cron(self):
         pass
@@ -1218,28 +1213,30 @@ class S13BothNotReadyFinal(DefaultStat):
         self._prozess_I_frame()
         self._ax25conn.send_RNR(pf_bit=self._pf, cmd_bit=False)
 
+    # R41b (Plan-Protokoll SOLL 1): only the final ends the wait; a poll of the peer gets RNR F and our poll stays
+    # open; RR/REJ without the final: the peer is ready again -> S11. Before a poll of the peer counted as our final
     def _rx_RR(self):
+        self._delUNACK()
         if self._final():
             self._ax25conn.n2 = 0
-        self._delUNACK()
-        if self._pf:
-            self._change_state(8)
-            self._ax25conn.send_RNR(pf_bit=self._pf, cmd_bit=False)
             self._ax25conn.set_T1(stop=True)
-        else:
-            self._change_state(11)
+            self._change_state(8)
+            return
+        if self._pf:
+            self._ax25conn.send_RNR(pf_bit=True, cmd_bit=False)
+        self._change_state(11)
 
     def _rx_REJ(self):
+        self._delUNACK()
         if self._final():
             self._ax25conn.n2 = 0
-        self._delUNACK()
-        # self._ax25conn.set_T2(stop=True)
-        if self._pf:
-            self._ax25conn.send_RNR(pf_bit=self._pf, cmd_bit=False)
+            self._ax25conn.set_T1(stop=True)
             self._change_state(8)
-        else:
-            self._ax25conn.resend_unACK_buf()     # R41b AX-S4: go back N
-            self._change_state(11)
+            return
+        if self._pf:
+            self._ax25conn.send_RNR(pf_bit=True, cmd_bit=False)
+        self._ax25conn.resend_unACK_buf()       # R41b AX-S4: go back N
+        self._change_state(11)
 
     def _rx_RNR(self):
         self._delUNACK()
