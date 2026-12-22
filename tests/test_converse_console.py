@@ -268,20 +268,49 @@ class TestFacade(unittest.TestCase):
         """ KOORDINATION 22.12.: the admin list by call alone only over AX.25/NET/ROM; over Telnet (virtual
         port) only with the verified SYS login; admin_needs_sys on: always only with SYS; errors: never """
         lc, conn = self.lc, object()
-        with patch.object(type(lc), '_on_air', return_value=True):
+        with patch.object(type(lc), '_ax25_for_sure', return_value=True):
             self.assertEqual([lc._may_admin(conn, p, s) for p, s in ((True, False), (False, False), (False, True))],
                              [True, False, False])
-        with patch.object(type(lc), '_on_air', return_value=False):          # Telnet, TNC2 emulation, intern
+        with patch.object(type(lc), '_ax25_for_sure', return_value=False):          # Telnet, TNC2 emulation, intern
             self.assertEqual([lc._may_admin(conn, True, s) for s in (False, True)], [False, True])
         self.assertTrue(lc.set_admin_needs_sys(True, who='MD1SYS')[0])
         self.assertTrue(lc.admin_needs_sys())
         self.assertIs(self.store['cfg']['admin_needs_sys'], True)
         self.assertEqual(self.sec.audit.call_args_list[-1].args[1], 'admin_needs_sys_on')
-        with patch.object(type(lc), '_on_air', return_value=True):
+        with patch.object(type(lc), '_ax25_for_sure', return_value=True):
             self.assertEqual([lc._may_admin(conn, True, s) for s in (False, True)], [False, True])
-        with patch.object(type(lc), '_on_air', side_effect=RuntimeError('x')):
+        with patch.object(type(lc), '_ax25_for_sure', side_effect=RuntimeError('x')):
             lc.set_admin_needs_sys(False)
             self.assertFalse(lc._may_admin(conn, True, False))               # fail closed
+
+    def test_unclear_way_is_no_ax25_for_the_admin_question(self):
+        """ SECURITY>CONVERSE-14 NIT: unclear port = not AX.25 (only SYS), while _on_air keeps 'on the air' """
+        from types import SimpleNamespace as NS
+        lc = self.lc
+        radio = NS(is_virtual_port=False)
+        telnet = NS(is_virtual_port=True)
+        lc._port_handler = MagicMock()
+        cfg = {1: {'parm_PortTyp': 'KISSTCP'}, 2: {'parm_PortTyp': 'TELNET'}, 3: {}}
+        ports = {1: radio, 2: telnet, 3: radio, 4: NS()}
+        lc._port_handler.get_port_by_index.side_effect = lambda i: ports.get(i)
+        from cfg.popt_config import POPT_CFG
+        POPT_CFG.get_port_CFG_fm_id.side_effect = lambda i: cfg.get(i)
+        cases = {'netrom': (NS(net_label='NET/ROM', port_id=None), True),
+                 'radio port': (NS(port_id=1), True),
+                 'telnet port': (NS(port_id=2), False),
+                 'no type in config': (NS(port_id=3), False),
+                 'port without flag': (NS(port_id=4), False),
+                 'unknown port': (NS(port_id=9), False),
+                 'no port_id': (NS(), False),
+                 'port_id not int': (NS(port_id='1'), False)}
+        for name, (conn, want) in cases.items():
+            self.assertIs(lc._ax25_for_sure(conn), want, name)
+        self.assertTrue(lc._on_air(NS()))                                   # radio boundary: unclear = on air
+        lc._port_handler.get_port_by_index.side_effect = RuntimeError('reinit')
+        self.assertFalse(lc._ax25_for_sure(NS(port_id=1)))
+        POPT_CFG.get_port_CFG_fm_id.side_effect = RuntimeError('cfg')
+        lc._port_handler.get_port_by_index.side_effect = lambda i: ports.get(i)
+        self.assertFalse(lc._ax25_for_sure(NS(port_id=1)))
 
     def test_needs_sys_switch_lowers_logged_in_admins(self):
         lc = self.lc

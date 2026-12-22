@@ -247,7 +247,8 @@ class TestFrontend(_Base):
         the check itself fails """
         from cli.cli_main.cliMain import DefaultCLI
         self.lc.engine.set_roles(admins=['md3ccc', 'md4ddd', 'md5eee', 'md6fff', 'md7ggg', 'md8hhh'])
-        make_conv_cli(self.lc, 7, 'MD3CCC')                     # AX.25, proven
+        with patch.object(type(self.lc), '_ax25_for_sure', return_value=True):
+            make_conv_cli(self.lc, 7, 'MD3CCC')                 # AX.25, proven
         guest, _ = make_conn(8, 'MD4DDD')
         guest.fixed_rights_level = 'guest'                     # telnet guest: call only claimed
         handler = guest.own_port.popt_handler
@@ -275,7 +276,7 @@ class TestFrontend(_Base):
         alias.call_by_line = False
         self.assertTrue(a._call_proven())
         alias.call_unproven = True
-        with patch.object(type(self.lc), '_on_air', return_value=False):   # Telnet user with account, no SYS
+        with patch.object(type(self.lc), '_ax25_for_sure', return_value=False):    # Telnet user, account, no SYS
             make_conv_cli(self.lc, 10, 'MD8HHH')
         self.assertTrue(self.lc.bridge_login('w1', 'MD6FFF', lambda _d: None, bridge='web'))
         self.assertTrue(self.lc.bridge_login('m1', 'MD7GGG', lambda _d: None, bridge='mesh'))

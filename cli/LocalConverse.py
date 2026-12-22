@@ -158,13 +158,35 @@ class LocalConverse:
         try:
             if proven is not True:
                 return False
-            if self._admin_needs_sys or not self._on_air(connection):
+            if self._admin_needs_sys or not self._ax25_for_sure(connection):
                 return sysop is True
             return True
         except Exception as ex:
             log_throttled(logger, logging.WARNING, ('converse-may-admin', type(ex).__name__),
                           f"Converse: admin check failed ({ex!r}), no admin rights")
             return False
+
+    def _ax25_for_sure(self, connection) -> bool:
+        """ The strict twin of _on_air for the admin question (SECURITY>CONVERSE-14 NIT): _on_air takes an
+        unclear way as 'on the air' (the safe side of the radio boundary); here unclear means 'not AX.25',
+        so only the SYS login gives admin rights. NET/ROM counts as AX.25. """
+        if getattr(connection, 'net_label', '') == 'NET/ROM':
+            return True
+        port_id = getattr(connection, 'port_id', None)
+        if port_id is None or isinstance(port_id, bool) or not isinstance(port_id, int):
+            return False
+        try:
+            port = self._port_handler.get_port_by_index(port_id) if self._port_handler is not None else None
+        except Exception:
+            return False            # no running port: unclear
+        if port is None or getattr(port, 'is_virtual_port', True) is not False:
+            return False
+        try:
+            from cfg.popt_config import POPT_CFG
+            typ = str((POPT_CFG.get_port_CFG_fm_id(port_id) or {}).get('parm_PortTyp', '')).upper()
+        except Exception:
+            return False            # config not readable: unclear
+        return bool(typ) and typ not in self._VIRTUAL_PORT_TYPES
 
     def admin_needs_sys(self) -> bool:
         return self._admin_needs_sys
