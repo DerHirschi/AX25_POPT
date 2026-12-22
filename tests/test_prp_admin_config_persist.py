@@ -47,8 +47,9 @@ class PRPAdminConfigPersistTest(TmpDataDirMixin, unittest.TestCase):
         # Before (B1) a remote SET reached the station file; now nothing is written.
         new = station('TEST1', stat_parm_Name='Ganz')
         new['stat_parm_ctext'] = 'Hallo'
+        # B3 (R43, spec c570aeb8): the five station texts alone are writable now (tests/test_prp_admin_stat_texts.py)
         for key, value in (('stat_cfgs.TEST1.stat_parm_Name', 'Neu'), ('stat_cfgs.TEST1', new),
-                           ('stat_cfgs.TEST1.stat_parm_itext', 'Info'), ('stat_cfgs.TEST9.stat_parm_Name', 'x'),
+                           ('stat_cfgs.TEST1.stat_parm_utext', 'Info'), ('stat_cfgs.TEST9.stat_parm_Name', 'x'),
                            ('stat_cfgs', {'TEST2': station('TEST2', stat_parm_Name='Zwei')})):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)
@@ -57,7 +58,7 @@ class PRPAdminConfigPersistTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(cfg.get_stat_CFG_keys(), ['TEST1'])
         self.assertEqual(cfg.get_stat_CFG_fm_call('TEST1')['stat_parm_Name'], 'Alt')
         self.assertFalse(os.path.exists(os.path.join('data', 'userdata', 'TEST1', 'TEST1.ctx')))
-        self.assertFalse(os.path.exists(os.path.join('data', 'userdata', 'TEST1', 'TEST1.itx')))
+        self.assertFalse(os.path.exists(os.path.join('data', 'userdata', 'TEST1', 'TEST1.utx')))
 
     def test_station_text_still_readable(self):
         os.makedirs(os.path.join('data', 'userdata', 'TEST1'), exist_ok=True)

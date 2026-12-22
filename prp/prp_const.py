@@ -6,6 +6,7 @@ PRP_VER_RESTR_HANDSHAKE  = '2.123.24'   # Version restriction - Handshake
 PRP_VER_LOG_STREAM       = '2.127.15'   # Ab dieser PoPT-Version: Log-Stream (OPT 28, log_*-States). VER beim Release >= setzen!
 PRP_VER_ADM_SIG          = '2.127.15'   # Ab dieser PoPT-Version: signierte Admin-Anfragen (ADMIN-FLAG Bit 7). ai-dev 2.127.14 kann es nicht!
 PRP_VER_ADMIN            = '2.127.12'   # Ab dieser Version beantwortet die Gegenstation Admin-Anfragen (2.127.11 und das frühe 2.127.12 schweigen, kein NACK; Spec 61c2a546)
+PRP_VER_STAT_TEXT        = '2.127.60'   # B3 (spec c570aeb8): ab dieser Version nimmt die Gegenstation die fünf Stationstexte per SET_CONFIG an (R42 = 2.127.59, R43 = 2.127.60, KOORDINATION 22.12.)
 ####################################################################################
 PRP_FLAG  = b'\x8D\x81'      # PRP Flag
 ####################################################################################

@@ -26,7 +26,7 @@ from collections import deque
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from fnc.str_fnc import version_key, version_tuple
-from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_VER_ADMIN
+from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_VER_ADMIN, PRP_VER_STAT_TEXT
 from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT, AdminV2Result
 
 logger = PRP_ADMIN_LOG
@@ -222,6 +222,16 @@ class PRPAdminClient:
                           "PRP-Admin-Client: remote version not readable, requests are sent")
             return False
         return key < version_tuple(PRP_VER_ADMIN)
+
+    def remote_stat_texts(self) -> bool:
+        """ B3 (spec c570aeb8): the other side takes the five station texts by SET_CONFIG. Below
+        PRP_VER_STAT_TEXT it refuses them ('not writable remotely'): the window keeps them locked. Without a
+        version (short handshake): offered, the station decides. """
+        ver = self.remote_version()
+        if not ver:
+            return True
+        key = version_key(ver)
+        return key is None or key >= version_tuple(PRP_VER_STAT_TEXT)
 
     def get_jobs(self, include_final=True):
         with self._lock:
