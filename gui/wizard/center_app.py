@@ -33,6 +33,7 @@ ASSISTANTS = (
     ('netrom', 'wz_nl_title', 'wz_sc_netrom_help', 'network'),
     ('converse', 'wz_cw_title', 'wz_sc_converse_help', 'converse'),
     ('bbs', 'wz_bb_title', 'wz_sc_bbs_help', 'mail'),
+    ('access', 'wz_aw_title', 'wz_sc_access_help', 'kernel'),
     ('tnn', 'wz_tn_title', 'wz_sc_tnn_help', 'network'),
 )
 
@@ -55,6 +56,9 @@ def _open_assistant(main_gui, name):
     if name == 'converse':
         from gui.wizard.converse_app import open_converse_wizard
         return open_converse_wizard(main_gui)
+    if name == 'access':
+        from gui.wizard.access_app import open_access_wizard
+        return open_access_wizard(main_gui)
     if name == 'bbs':
         from gui.wizard.bbs_app import open_bbs_wizard
         return open_bbs_wizard(main_gui)

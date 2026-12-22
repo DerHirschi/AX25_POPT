@@ -197,10 +197,10 @@ class TestSetupCenterWindow(unittest.TestCase):
     def test_tiles_open_assistants(self):
         self.win.open('beacon')
         self.assertEqual(self.opened, ['beacon'])
-        self.assertEqual(sorted(self.win.tiles), ['aprs', 'bbs', 'beacon', 'converse', 'netrom', 'node', 'port', 'tnn'])
+        self.assertEqual(sorted(self.win.tiles), ['access', 'aprs', 'bbs', 'beacon', 'converse', 'netrom', 'node', 'port', 'tnn'])
         # two tiles per row (more assistants follow)
         rows = sorted({int(tile.grid_info()['row']) for tile in self.win.tiles.values()})
-        self.assertEqual(rows, [0, 1, 2, 3])
+        self.assertEqual(rows, list(range((len(self.win.tiles) + 1) // 2)))
 
     def test_all_ok_and_refresh(self):
         from tkinter import ttk

@@ -608,6 +608,11 @@ Neu:
     Mailbox wie in den BBS-Einstellungen; alle anderen BBS-Einstellungen und die Partner bleiben. Die Mailbox
     wählt nie selbst an: Wird Forward hier eingeschaltet, bleiben die Forward-Verbindungen aus, bis man sie in
     den BBS-Einstellungen einschaltet. Am Ende führt ein Knopf zu den BBS-Einstellungen für die Forward-Partner.
+  - Zugang & Passwörter (Einstellungen › Zugang-&-Passwörter-Assistent): für das eigene Rufzeichen das
+    PRP-Admin-Passwort (mindestens 8 Zeichen; PoPT speichert es noch im Klartext und sagt das, ein späteres Update
+    speichert es verschlüsselt) und den Telnet-Zugang (aus, mit Passwort, nur Rufzeichen mit Warnung; das
+    Telnet-Passwort nur als Prüfwert). Passwörter erscheinen nie in der Vorschau. Gespeichert wird über dieselben
+    Funktionen wie im User-DB-Fenster und im Konsolenbefehl --set-password.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
     Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
