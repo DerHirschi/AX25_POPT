@@ -13,8 +13,7 @@ from web import register
 from web.api_bbs import install_bbs_api
 from web.auth import Account, STATE_FULL, STATE_LIMITED, STATE_OFF, UserDBAccounts, verify_web_password
 from web.register import (CODE_ALPHABET, CODE_LEN, CODE_TTL, CONF_EXPIRED, CONF_LOCKED, CONF_LOGIN, CONF_NO,
-                          CONF_OFF, CONF_OK, MAX_CODE_TRIES, REG_BAD_CALL, REG_OFF, REG_OK, REG_OWNER, REG_PENDING,
-                          REG_WAIT,
+                          CONF_OFF, CONF_OK, MAX_CODE_TRIES, REG_BAD_CALL, REG_OFF, REG_OK, REG_OWNER, REG_WAIT,
                           START_FREE, Registrations, box_text, box_web, clean_code, confirm_code)
 from web.server import WebListener
 from tests.test_web_server import FakeSec, LOCAL, make_hook
@@ -160,13 +159,19 @@ class TestRegistrations(unittest.TestCase):
         self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_EXPIRED)
         self.assertEqual(self.acc.writes, [])
 
-    def test_wrong_codes_drop_registration(self):
+    def test_wrong_codes_slow_down_never_drop(self):
+        """ SECURITY>WEB-23 W3: wrong WEBCODEs no longer throw the owner's registration away; past
+        MAX_CODE_TRIES the call waits (no code is compared), afterwards the right code still works """
         code = self.start()
         wrong = 'A' * CODE_LEN if code != 'A' * CODE_LEN else 'C' * CODE_LEN
         for _ in range(MAX_CODE_TRIES):
             self.assertEqual(self.reg.confirm('MD1ABC', wrong), CONF_NO)
-        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)
-        self.assertEqual(self.acc.writes, [])
+        self.assertTrue(self.reg.is_open('MD1ABC'))
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_NO)                    # waits now
+        self.assertEqual(self.sec.audits[-1][2]['why'], 'wait')
+        self.clock.t += register.CODE_WAIT_BASE + 1
+        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)
+        self.assertEqual(self.reg.code_wait.wait('MD1ABC'), 0.0)
 
     def test_blocked_and_off_never_confirmed(self):
         for call in ('MD3BAD', 'MD4OFF'):
@@ -221,24 +226,37 @@ class TestRegistrations(unittest.TestCase):
         self.clock.t += register.START_GLOBAL_S + 1
         self.start('MD1ABC', ip='203.0.113.7')
 
-    def test_open_code_not_replaced_from_other_ip(self):
-        code = self.start(ip='192.0.2.10')
-        self.assertEqual(self.reg.start('MD1ABC', PW2, True, '192.0.2.99')[0], REG_PENDING)
-        self.assertIn('web_register_pending', self.sec.actions())
-        self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)        # the first code still works
+    def test_foreign_start_never_blocks_the_owner(self):
+        """ SECURITY>WEB-23 W3: a start for MD1ABC from a stranger leaves the owner's own start possible; both
+        codes are open, the one typed on the radio counts and ends the other one """
+        foreign = self.start(pw=PW2, ip='198.51.100.66')
+        own = self.start(ip='192.0.2.10')
+        self.assertEqual([r['ip'] for r in self.reg.list_open()], ['198.51.100.66', '192.0.2.10'])
+        self.assertEqual(self.reg.confirm('MD1ABC', own), CONF_OK)
         self.assertTrue(verify_web_password(PW, self.acc.entries['MD1ABC']['web_pw_hash']))
+        self.assertFalse(self.reg.is_open('MD1ABC'))
+        self.assertEqual(self.reg.confirm('MD1ABC', foreign), CONF_NO)
+
+    def test_per_call_one_per_client_oldest_pushed_out(self):
+        first = self.start(ip='192.0.2.10')
+        again = self.start(ip='192.0.2.10')                           # same client: replaces its own
+        self.assertEqual(len(self.reg.list_open()), 1)
+        for n in range(register.PER_CALL - 1):
+            self.start(pw=PW2, ip='2001:db8:%x::1' % (n + 1))
+        self.assertEqual(len(self.reg.list_open()), register.PER_CALL)
+        self.start(pw=PW2, ip='203.0.113.9')                          # one more client: the oldest goes
+        self.assertEqual(len(self.reg.list_open()), register.PER_CALL)
+        self.assertNotIn('192.0.2.10', [r['ip'] for r in self.reg.list_open()])
+        self.assertIn('web_register_replaced', self.sec.actions())
+        self.assertEqual(self.reg.confirm('MD1ABC', first), CONF_NO)
+        self.assertEqual(self.reg.confirm('MD1ABC', again), CONF_NO)
+        self.assertEqual(self.reg.confirm('MD1ABC', self.start(ip='192.0.2.10')), CONF_OK)   # owner starts again
 
     def test_other_ip_after_expiry(self):
         self.start(ip='192.0.2.10')
         self.clock.t += CODE_TTL + 1
         code = self.start(pw=PW2, ip='192.0.2.99')
         self.assertEqual(self.reg.confirm('MD1ABC', code), CONF_OK)
-
-    def test_pending_counts_for_the_ip(self):
-        self.start(ip='192.0.2.10')
-        for _ in range(START_FREE):
-            self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.99')[0], REG_PENDING)
-        self.assertEqual(self.reg.start('MD1ABC', PW, True, '192.0.2.99')[0], REG_WAIT)
 
     def test_change_password(self):
         self.reg.confirm('MD1ABC', self.start())

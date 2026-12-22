@@ -15,12 +15,15 @@ Flow:
     confirmation by a stranger with a forged call stands out.
 
 Hardening (PLAN_WEB §3.4):
- * One open registration per call; a new one replaces the old.
+ * Up to PER_CALL open registrations per call, one per client (IPv6 /64); a new start of the same client
+   replaces its own, a start from a further client the oldest one (SECURITY>WEB-23 W3: a stranger's start never
+   keeps the owner from his own code - the radio connection decides which one counts).
  * A call on the block list or an account the sysop switched off ('off') is never confirmed.
  * Has the station a BBS password (DEV-BBS block I), WEBCODE <code> counts only after the BBS login
    (login_required/logged_in from the BOX).
- * Wrong codes: MAX_CODE_TRIES per open registration, then it is dropped. A code typed by another
-   call drops the registration as well (the code leaked) and is audited.
+ * Wrong codes: MAX_CODE_TRIES per call free, then the call waits (60 s doubling, CODE_WAIT_MAX) - the open
+   registrations stay (W3: wrong codes never throw the owner's registration away). A code typed by another
+   call drops that one registration (the code leaked) and is audited.
  * Registration starts per IP are limited (LoginBackoff), the PBKDF2 shares the slots of the login.
  * Audit (DEV-Security A5): web_register, web_confirm, web_confirm_fail, web_pw_change, sysop actions.
 """
@@ -47,6 +50,9 @@ MAX_OPEN = 1000
 START_FREE = 3              # registrations per IP without wait, then 60 s, 120 s, ... (LoginBackoff)
 START_BASE = 60.0
 START_MAX = 60 * 60.0
+PER_CALL = 4                # open registrations of one call at the same time (one per client, W3)
+CODE_WAIT_BASE = 60.0       # wrong WEBCODEs past MAX_CODE_TRIES: the call waits 60 s, doubled ...
+CODE_WAIT_MAX = CODE_TTL    # ... up to the lifetime of a code
 START_GLOBAL = 30           # registration starts of all clients per START_GLOBAL_S (each one a PBKDF2 hash):
 START_GLOBAL_S = 10 * 60.0  # many /64 or addresses must not keep the hash slots of the login busy (W-23 W2)
 
@@ -57,7 +63,7 @@ REG_BAD_CALL = 'bad_call'
 REG_OWNER = 'owner'         # "I hold this call" not ticked
 REG_WAIT = 'wait'           # too many registrations from this IP
 REG_BUSY = 'busy'           # no free hash slot
-REG_PENDING = 'pending'     # an open registration of this call from another IP (R21c)
+REG_PENDING = 'pending'     # no longer given since SECURITY>WEB-23 W3 (was: open from another IP, R21c)
 # confirm() results (the BOX shows a text per key; never tells whether the call has an account)
 CONF_OK = 'ok'
 CONF_NO = 'no_code'         # no open registration for this call, or wrong code
@@ -120,12 +126,13 @@ class Registrations:
         self._slots = slots if slots is not None else threading.BoundedSemaphore(2)
         self._wait_slot = float(wait_slot)
         self._lock = threading.Lock()
-        self._open = {}         # call -> _Open
+        self._open = {}         # call -> [_Open] (oldest first, at most PER_CALL)
         self.ip_limit = LoginBackoff(free=START_FREE, base=START_BASE, maximum=START_MAX, clock=clock)
         # wrong old passwords of a password change, per call: who holds a stolen session cannot guess the
         # password at PBKDF2 speed (hunt R42 W-H12); own counter, so it never locks the login of the owner
         self.pw_backoff = LoginBackoff(clock=clock)
         self._starts = deque()          # times of the last registration starts of all clients (W2)
+        self.code_wait = LoginBackoff(free=MAX_CODE_TRIES, base=CODE_WAIT_BASE, maximum=CODE_WAIT_MAX, clock=clock)
 
     # ------------------------------------------------------------------ browser side
     def start(self, call_raw, password, owner_ok, ip: str):
@@ -144,11 +151,6 @@ class Registrations:
         if self.ip_limit.wait(group) > 0 or not self._global_start():
             self.security.login_fail(ip, call, 'register_wait')
             return REG_WAIT, '', '', 0
-        if self._foreign_open(call, ip):
-            # someone else's code runs: no replacing from another IP until it expires (R21c, code DoS)
-            self.ip_limit.fail(group)
-            self.security.audit('web_register_pending', call, ip)
-            return REG_PENDING, '', '', 0
         if not self._slots.acquire(timeout=self._wait_slot):
             return REG_BUSY, '', '', 0
         try:
@@ -160,14 +162,15 @@ class Registrations:
         now = self._clock()
         with self._lock:
             self._expire(now)
-            other = self._open.get(call)
-            if other is not None and other.ip != ip:
-                return REG_PENDING, '', '', 0     # opened from another IP while this start hashed
-            self._open.pop(call, None)
-            while len(self._open) >= MAX_OPEN:
+            regs = [r for r in self._open.pop(call, []) if ip_group(r.ip) != group]     # own one: replaced
+            pushed = regs[:max(0, len(regs) - (PER_CALL - 1))]
+            regs = regs[len(pushed):] + [_Open(call, pw_hash, code, now + CODE_TTL, ip)]
+            while self._open and sum(len(x) for x in self._open.values()) + len(regs) > MAX_OPEN:
                 self._open.pop(next(iter(self._open)))
-            self._open[call] = _Open(call, pw_hash, code, now + CODE_TTL, ip)
-        self.security.audit('web_register', call, ip)
+            self._open[call] = regs
+        self.security.audit('web_register', call, ip, open=len(regs))
+        for old in pushed:
+            self.security.audit('web_register_replaced', call, ip, old_ip=old.ip)
         return REG_OK, '', code, int(CODE_TTL)
 
     def _global_start(self) -> bool:
@@ -181,13 +184,6 @@ class Registrations:
                 return False
             starts.append(now)
             return True
-
-    def _foreign_open(self, call: str, ip: str) -> bool:
-        now = self._clock()
-        with self._lock:
-            self._expire(now)
-            other = self._open.get(call)
-            return other is not None and other.ip != ip
 
     def cancel(self, call_raw) -> bool:
         with self._lock:
@@ -205,11 +201,20 @@ class Registrations:
         with self._lock:
             self._expire(now)
             return [{'call': r.call, 'minutes': int(math.ceil((r.expires - now) / 60)), 'ip': r.ip}
-                    for r in sorted(self._open.values(), key=lambda r: r.call)]
+                    for call in sorted(self._open) for r in self._open[call]]
 
-    def _expire(self, now: float):
-        for call in [c for c, o in self._open.items() if o.expires < now]:
-            del self._open[call]
+    def _expire(self, now: float) -> set:
+        """ under _lock; -> calls that lost a registration by age """
+        gone = set()
+        for call in list(self._open):
+            regs = [r for r in self._open[call] if r.expires >= now]
+            if len(regs) != len(self._open[call]):
+                gone.add(call)
+            if regs:
+                self._open[call] = regs
+            else:
+                del self._open[call]
+        return gone
 
     # ------------------------------------------------------------------ radio side (BOX command WEBCODE <code>)
     def confirm(self, call_raw, code_raw, login_required: bool = False, logged_in: bool = False,
@@ -225,29 +230,31 @@ class Registrations:
         if login_required and logged_in is not True:
             self.security.audit('web_confirm_fail', call, '', why='need_login', via=channel)
             return CONF_LOGIN
+        if self.code_wait.wait(call) > 0:
+            self.security.audit('web_confirm_fail', call, '', why='wait', via=channel)
+            return CONF_NO
         now = self._clock()
         with self._lock:
-            reg = self._open.get(call)
-            if reg is not None and reg.expires < now:
-                del self._open[call]
-                expired = True
-                reg = None
+            expired = call in self._expire(now) and call not in self._open
+            regs = self._open.get(call, [])
+            reg = None
+            for r in regs:                  # every code compared (no early end: same time for each)
+                if code and hmac.compare_digest(code, r.code) and reg is None:
+                    reg = r
+            other = None
+            if reg is not None:
+                del self._open[call]        # confirmed: the other open ones of this call end too
+                reg_failed = False
+            elif regs:
+                reg, reg_failed = regs[-1], True
             else:
-                expired = False
-            if reg is None:
                 other = self._find_code(code) if code else None
                 if other is not None:       # the code of another call: it leaked, drop that registration
-                    del self._open[other.call]
-            elif not code or not hmac.compare_digest(code, reg.code):
-                reg.tries += 1
-                if reg.tries >= MAX_CODE_TRIES:
-                    del self._open[call]
-                other = None
-                reg_failed = True
-            else:
-                del self._open[call]
-                other = None
-                reg_failed = False
+                    rest = [r for r in self._open[other.call] if r is not other]
+                    if rest:
+                        self._open[other.call] = rest
+                    else:
+                        del self._open[other.call]
         if reg is None:
             if other is not None:
                 self.security.audit('web_confirm_fail', call, '', why='code_of_other_call', other=other.call,
@@ -256,8 +263,10 @@ class Registrations:
             self.security.audit('web_confirm_fail', call, '', why='expired' if expired else 'no_open', via=channel)
             return CONF_EXPIRED if expired else CONF_NO
         if reg_failed:
+            self.code_wait.fail(call)       # the registrations stay (W3)
             self.security.audit('web_confirm_fail', call, '', why='wrong_code', via=channel)
             return CONF_NO
+        self.code_wait.ok(call)
         state = self.accounts.state(call)
         old_state, blocked = state if state is not None else ('', False)
         if blocked or old_state == STATE_OFF:
@@ -277,9 +286,10 @@ class Registrations:
         return CONF_OK
 
     def _find_code(self, code: str):
-        for reg in self._open.values():
-            if hmac.compare_digest(code, reg.code):
-                return reg
+        for regs in self._open.values():
+            for reg in regs:
+                if hmac.compare_digest(code, reg.code):
+                    return reg
         return None
 
     # ------------------------------------------------------------------ logged-in user
