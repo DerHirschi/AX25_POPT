@@ -25,6 +25,8 @@ Neu:
 - APRS-Einstellungen: Ungültige Zahlen in den Reitern IGate und Digi, Breite/Länge mit Komma oder ein ungültiger
   Server-Port im Reiter APRS-IS melden sich jetzt mit einem Hinweis; was gespeichert wird, ist wie bisher.
   Ein fehlgeschlagener CSV-Export im Wetterfenster zeigt eine Fehlermeldung.
+- Statistik, Audit: Der laufende Export der Ereignisse in eine Datei lässt sich jetzt einschalten und einstellen
+  (Knopf „Datei-Export …“; vorher nur per Hand in der Konfiguration).
 - Statistik: Passen die Kennzahl-Kacheln der Übersicht nicht ins Fenster (alle Bereiche, große Schrift, andere
   Themes), zeigt die Übersicht sie als Liste. Statuszeilen von Statistik- und Routen-Audit-Fenster bleiben sichtbar.
 - Statistik: Verlauf, Tabellen und Kennzahlen lesen auch verdichtete Stunden- und Tageswerte (Vorbereitung für das

@@ -573,6 +573,8 @@ class StatWindow(PoPTToplevel):
         self._kind_box.bind('<<ComboboxSelected>>', self._audit_kind_chosen)
         self._kind_ids = ['']
         ttk.Button(bar, text=tr('stat_audit_export'), command=self._audit_export).pack(side=tk.LEFT, padx=(12, 0))
+        # B9: the running export into a file (stat_audit_export) - was not switchable anywhere
+        ttk.Button(bar, text=tr('stat_aexp_button'), command=self._audit_file_export).pack(side=tk.LEFT, padx=(6, 0))
         self._since_lbl = ttk.Label(bar, text='', anchor=tk.E)     # 'data only from …' (e.g. logs since start)
         self._since_lbl.pack(side=tk.RIGHT, padx=4)
         # removed in destroy_win: a trace holds the window in a Tcl cycle Python never collects (B-0369)
@@ -672,6 +674,20 @@ class StatWindow(PoPTToplevel):
         area = next((a for a in self.model.nav() if a['id'] == pid), None)
         if area and area['available'] and area['views']:
             self._call(self.model.select, pid)
+
+    def _audit_file_export(self):
+        """ settings of the running audit export (B9); saving restarts the export through the hub """
+        from cfg.constant import CFG_logging_path
+        from cfg.popt_config import POPT_CFG
+        from core.statistics.audit_export import FILE_NAME
+        from gui.plots.statistic.audit_export_dlg import AuditExportDialog
+        dlg = getattr(self, '_aexp_dlg', None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return dlg
+        self._aexp_dlg = AuditExportDialog(self, self._getTabStr, POPT_CFG, self._hub,
+                                           path=os.path.join(CFG_logging_path, FILE_NAME))
+        return self._aexp_dlg
 
     def _audit_export(self):
         """ the filtered list (all rows, not only the shown ones) as CSV; written in a thread of its own """

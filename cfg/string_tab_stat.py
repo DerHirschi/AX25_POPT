@@ -897,6 +897,48 @@ for _key, _texts in _AUDIT_A5.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# B9 (Lücken-Audit R42): settings of the running audit export into a file - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_AUDIT_FILE = {
+    'stat_aexp_button': ('Datei-Export …', 'File export …', 'Bestandsexport …', 'Export fichier …',
+                         'Export do souboru …', 'Eksport do pliku …', 'Exportar ficheiro …', 'Esporta su file …',
+                         'Экспорт в файл …', 'Експорт у файл …', 'Exportar a archivo …'),
+    'stat_aexp_title': ('Laufender Audit-Export', 'Running audit export', 'Doorlopende audit-export',
+                        "Export d'audit continu", 'Průběžný export auditu', 'Bieżący eksport audytu',
+                        'Exportação contínua da auditoria', 'Esportazione continua audit',
+                        'Непрерывный экспорт аудита', 'Безперервний експорт аудиту',
+                        'Exportación continua de auditoría'),
+    'stat_aexp_enabled': ('Ereignisse laufend in eine Datei schreiben', 'Write events to a file continuously',
+                          'Gebeurtenissen doorlopend naar een bestand schrijven',
+                          'Écrire les événements en continu dans un fichier',
+                          'Průběžně zapisovat události do souboru', 'Zapisuj zdarzenia na bieżąco do pliku',
+                          'Escrever eventos continuamente num ficheiro', 'Scrivi gli eventi su file in continuo',
+                          'Постоянно записывать события в файл', 'Постійно записувати події у файл',
+                          'Escribir eventos continuamente en un archivo'),
+    'stat_aexp_period_s': ('Schreiben alle (s)', 'Write every (s)', 'Schrijven elke (s)', 'Écrire toutes les (s)',
+                           'Zapisovat každých (s)', 'Zapis co (s)', 'Escrever a cada (s)', 'Scrivi ogni (s)',
+                           'Писать каждые (с)', 'Писати кожні (с)', 'Escribir cada (s)'),
+    'stat_aexp_max_kb': ('Dateigröße bis Wechsel (KiB)', 'File size before rotating (KiB)',
+                         'Bestandsgrootte tot wissel (KiB)', 'Taille avant rotation (Kio)',
+                         'Velikost před rotací (KiB)', 'Rozmiar przed rotacją (KiB)',
+                         'Tamanho antes de rodar (KiB)', 'Dimensione prima della rotazione (KiB)',
+                         'Размер до ротации (КиБ)', 'Розмір до ротації (КіБ)', 'Tamaño antes de rotar (KiB)'),
+    'stat_aexp_backups': ('Alte Dateien behalten', 'Old files kept', 'Oude bestanden bewaren',
+                          'Anciens fichiers conservés', 'Ponechat starých souborů', 'Zachowane stare pliki',
+                          'Ficheiros antigos mantidos', 'File vecchi conservati', 'Хранить старых файлов',
+                          'Зберігати старих файлів', 'Archivos antiguos guardados'),
+    'stat_aexp_severities': ('Ereignisse:', 'Events:', 'Gebeurtenissen:', 'Événements :', 'Události:',
+                             'Zdarzenia:', 'Eventos:', 'Eventi:', 'События:', 'Події:', 'Eventos:'),
+    'stat_aexp_log': ('Auch Log-Warnungen schreiben', 'Also write log warnings',
+                      'Ook logwaarschuwingen schrijven', 'Écrire aussi les avertissements du journal',
+                      'Zapisovat i varování z logu', 'Zapisuj też ostrzeżenia z logu',
+                      'Escrever também avisos do registo', 'Scrivi anche gli avvisi del log',
+                      'Записывать и предупреждения журнала', 'Записувати й попередження журналу',
+                      'Escribir también avisos del registro'),
+}
+for _key, _texts in _AUDIT_FILE.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # PRIO 73 R1: route audit window (gui/route_audit): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _ROUTE_AUDIT = {
     'ra_win_title': (

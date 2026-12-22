@@ -361,6 +361,23 @@ class StatisticsHub:
         self._ensure_thread()
         logger.info('Statistics: hub started')
 
+    def restart_audit_export(self, timeout: float = 2.0) -> bool:
+        """ After the settings 'stat_audit_export' changed (GUI, B9): stop the running file export and start it
+        again as configured. Returns True if it runs now. Without a core (tests, tools) there is none. """
+        with self._lock:
+            old, self._export = self._export, None
+        if old is not None:
+            old.stop(timeout=timeout)
+        if self._popt is None:
+            return False
+        export = audit_export.maybe_start(self, self._popt)
+        with self._lock:
+            self._export = export
+        return export is not None
+
+    def audit_export_running(self) -> bool:
+        return self._export is not None
+
     def stop(self, timeout: float = 2.0) -> bool:
         """ Stops the hub thread; returns within timeout (True if the thread ended). """
         with self._lock:
