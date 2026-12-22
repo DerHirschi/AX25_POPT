@@ -111,6 +111,35 @@ class QueueBuild(unittest.TestCase):
             bbs._build_new_fwd_Q_task()
         self.assertEqual(bbs._fwd_BBS_q['MD2BBS']['bbs_fwd_q']['7_MD4BBS']['comp_msg'], b'BIN')
 
+    def test_build_does_not_wait_for_the_real_encoder(self):
+        """ KOORDINATION>BBS-53: time limit - a 62 kB bulletin for two partners, the real LZHUF encoder """
+        import random
+        import time
+        from bbs.bbs_main import BBS
+        logging.disable(logging.CRITICAL)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        rng = random.Random(3)
+        words = [bytes(rng.choice(b'abcdefghijklmnopqrstuvwxyz') for _ in range(rng.randint(2, 9))) for _ in range(800)]
+        big = b'\r'.join(b'%04d ' % i + b' '.join(rng.choice(words) for _ in range(10)) for i in range(900))
+        bbs = BBS.__new__(BBS)
+        bbs._logTag = 'T '
+        bbs._pms_cfg = {'bin_mode': True}
+        bbs._fwd_cfg = {c: {'dest_call': c} for c in ('MD2BBS', 'MD3BBS')}
+        bbs._fwd_BBS_q = {c: {'bbs_fwd_q': {}} for c in ('MD2BBS', 'MD3BBS')}
+        bbs._tasker_q_prio, bbs._tasker_q = [], []
+        tasks = [(f'F{n}', '9_MD4BBS', '9', 'MD8TES', 'MD4BBS', 'MD4BBS', 'TST', 'WW', 'WW', c,
+                  str(len(big)), 'Test', 'B', 'F', '0', '') for n, c in enumerate(('MD2BBS', 'MD3BBS'))]
+        bbs._db = mock.MagicMock()
+        bbs._db.pms_get_active_fwd_q.return_value = tasks
+        bbs._db.bbs_get_outMsg_by_BID.return_value = [('9_MD4BBS', 'Test', b'Test\rR:261221/0200z @:MD4BBS\r', big)]
+        t = time.perf_counter()
+        bbs._build_new_fwd_Q_task()
+        self.assertLess(time.perf_counter() - t, 0.5)               # was 2 x 5.5 s on a small box
+        bbs._bin_encoder._worker.join(60)
+        bbs._build_new_fwd_Q_task()
+        msgs = [bbs._fwd_BBS_q[c]['bbs_fwd_q']['9_MD4BBS']['comp_msg'] for c in ('MD2BBS', 'MD3BBS')]
+        self.assertIs(msgs[0], msgs[1])                             # encoded once for both partners
+
 
 if __name__ == '__main__':
     unittest.main()
