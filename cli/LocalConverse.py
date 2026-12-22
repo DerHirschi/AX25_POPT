@@ -652,7 +652,12 @@ class LocalConverse:
             self._log_once('wrong-host', p.name, logging.WARNING,
                            f"Converse: host link {p.name}: the partner calls itself "
                            f"'{reason[len('host in use: '):]}', which another host link already uses")
-        if sent_host and not was_up and reason == 'timeout' and getattr(connection, 'direct_host', False):
+        if sent_host and not was_up and reason == 'timeout' and self._host_timeouts(p) < 2:
+            # the first timeout alone is no sign of a wrong setup (a partner that is just starting,
+            # TestBBS r39): the hint below only from the second timeout in a row
+            self._log_once('no-host-first', p.name, logging.INFO,
+                           f"Converse: host link {p.name}: no HOST answer yet, trying again")
+        elif sent_host and not was_up and reason == 'timeout' and getattr(connection, 'direct_host', False):
             self._log_once('no-host', p.name, logging.WARNING,
                            f"Converse: host link {p.name}: no HOST answer over TCP from {connection.to_call_str}. "
                            f"Is this host ({self._engine.hostname}) set up as a partner there?")
@@ -666,6 +671,18 @@ class LocalConverse:
                            f"({host}) set up as a partner there? TNN: in its convers as sysop "
                            f"'/l + {host} {call} 254' (trusted host, only accepts; TNN without IP links: "
                            f"'/l {call} 254')")
+
+    @staticmethod
+    def _host_timeouts(p) -> int:
+        """ Dial attempts in a row (newest first) that ended without a HOST answer """
+        count = 0
+        for _when, event, why in reversed(p.history):
+            if event == 'connecting':
+                continue
+            if event != 'failed' or why != 'timeout':
+                break
+            count += 1
+        return count
 
     def _l4_service(self):
         """ engine.l4_service_connect of DEV-NetRom, or None while it does not exist """
