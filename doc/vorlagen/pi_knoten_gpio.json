@@ -1,0 +1,37 @@
+{
+ "format": "popt-config",
+ "format_version": 1,
+ "schema": 1,
+ "popt_ver": "",
+ "created": "",
+ "with_secrets": false,
+ "strip_addresses": false,
+ "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: Pins (BCM) 17 Ausgang aus / output off, 27 Eingang / input. Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run --local",
+ "stripped": {},
+ "sections": {
+  "gpio": {
+   "gpio_cfg": {
+    "pin_17": {
+     "pin": 17,
+     "pin_dir_in": false,
+     "polarity_high": 1,
+     "value": false,
+     "task_name": "",
+     "task_timer": 1,
+     "blink": 1,
+     "hold_timer": 0
+    },
+    "pin_27": {
+     "pin": 27,
+     "pin_dir_in": true,
+     "polarity_high": 1,
+     "value": null,
+     "task_name": "",
+     "task_timer": 1,
+     "blink": 1,
+     "hold_timer": 0
+    }
+   }
+  }
+ }
+}

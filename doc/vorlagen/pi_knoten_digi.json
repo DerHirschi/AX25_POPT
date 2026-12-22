@@ -1,0 +1,35 @@
+{
+ "format": "popt-config",
+ "format_version": 1,
+ "schema": 1,
+ "popt_ver": "",
+ "created": "",
+ "with_secrets": false,
+ "strip_addresses": false,
+ "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: Rufzeichen / call MD1ABC. Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run",
+ "stripped": {},
+ "sections": {
+  "digi": {
+   "digi_cfg": {
+    "MD1ABC": {
+     "digi_enabled": true,
+     "managed_digi": true,
+     "short_via_calls": true,
+     "UI_short_via": true,
+     "max_buff": 10,
+     "rnr_frames_factor": 2,
+     "digi_dm_on_fail": true,
+     "max_n2": 4,
+     "last_rx_fail_sec": 60,
+     "digi_ssid_port": true,
+     "digi_auto_port": true,
+     "max_vias": 8,
+     "tx_port_rule": "",
+     "digi_alias": "",
+     "ui_dupe_sec": 0,
+     "ui_mh_rx_port": false
+    }
+   }
+  }
+ }
+}
