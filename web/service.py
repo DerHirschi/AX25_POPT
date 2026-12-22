@@ -255,12 +255,12 @@ class WebService:
         from web import register
         register.set_active(None)
 
-    def apply(self) -> dict:
+    def apply(self, who: str = '') -> dict:
         """ After a config change (GUI): areas whose settings changed are restarted, others keep
-        running (their sessions stay). -> like start() """
+        running (their sessions stay). who: who switched, for the audit (C5). -> like start() """
         with self._lock:
             new = self._get_cfg() or {}
-            self._audit_switches(self._cfg, new)
+            self._audit_switches(self._cfg, new, who)
             for area in AREAS:
                 if _area_cfg(new, area) != _area_cfg(self._cfg, area):
                     self._stop_area(area)
@@ -271,7 +271,7 @@ class WebService:
                     self._start_area(area)
             return dict(self.problems)
 
-    def _audit_switches(self, old: dict, new: dict):
+    def _audit_switches(self, old: dict, new: dict, who: str = ''):
         """ C5 (SECURITY>WEB-16): switching an area on/off and allow_plain (web_plain) goes into the security
         audit, as DEV-Converse does. The switch holds anyway; a failing audit is one throttled ERROR line. """
         for area in AREAS:
@@ -284,7 +284,7 @@ class WebService:
                     get_security = self._get_security
                     if get_security is None:
                         from core.security import get_security
-                    get_security().audit('web', f'{name}_{"on" if now else "off"}', area=area)
+                    get_security().audit('web', f'{name}_{"on" if now else "off"}', call=str(who or ''), area=area)
                 except Exception as ex:     # noqa: BLE001 - the switch holds; the audit is best effort
                     log_throttled(logger, logging.ERROR, ('web_audit', 'switch', ex.__class__.__name__),
                                   f'Web: switch {name} of area {area} not audited ({ex.__class__.__name__})')
@@ -399,14 +399,15 @@ def stop_web():
             logger.error(f'Web: stop failed: {ex}', exc_info=True)
 
 
-def apply_web():
-    """ After saving the web settings (GUI): restart changed areas without a PoPT restart.
+def apply_web(who: str = 'GUI'):
+    """ After saving the web settings (GUI): restart changed areas without a PoPT restart. who: for the audit
+    of switches (C5, SECURITY>WEB-17) - the local GUI is the only caller today.
     -> status() of the service, or None while the core has not started the web (start_web). Never raises. """
     service = get_web_service()
     if service is None:
         return None
     try:
-        service.apply()
+        service.apply(who)
         return service.status()
     except Exception as ex:
         logger.error(f'Web: apply failed: {ex}', exc_info=True)
