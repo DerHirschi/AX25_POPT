@@ -15,6 +15,7 @@ Entry: time, start, dir 'RX'/'TX', call, direct (call checked: L2), name, proto,
 """
 import atexit
 import json
+import logging
 import os
 import threading
 import time
@@ -22,7 +23,7 @@ import time
 from cfg.cfg_writer import BackgroundFileWriter
 from cfg.constant import CFG_data_path
 from cfg.logger_config import logger
-from cfg.log_helpers import safe_text
+from cfg.log_helpers import log_throttled, safe_text
 
 HISTORY_FILE = os.path.join(CFG_data_path, 'ft_history.json')
 MAX_FIELD = 200             # characters of a text field (names, reasons of a peer)
@@ -39,7 +40,10 @@ def _cfg() -> dict:
     from ax25.ax25_ft.ft_rx_guard import load_ft_cfg
     try:
         return load_ft_cfg()
-    except Exception:
+    except Exception as ex:
+        # _prune then cuts with the defaults (30 days, 200 entries) and saves: older entries are gone for good
+        log_throttled(logger, logging.WARNING, ('ft_history_cfg', type(ex).__name__),
+                      f'FT: history settings not readable, pruning with defaults: {ex!r}', exc_info=True)
         return {}
 
 

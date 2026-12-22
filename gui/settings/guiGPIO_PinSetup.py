@@ -360,6 +360,7 @@ class GPIO_pinSetup(tk.Toplevel):
                 self._getTabStr('gpio_fnc_setting_error_2'),
                 parent=self
             )
+            return False        # was missing: the pin was saved with task_name='' and the window closed
 
         pol_high = dict(
             normal=1,

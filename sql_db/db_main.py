@@ -1043,9 +1043,11 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                  "FROM pms_in_msg "
                  "WHERE NOT flag='DL' and to_call=%s and typ='P' and new=1;")
         res = self._send_query_bin(query, (call,))
+        if not res:             # DB off or connection lost: _run returns None (was a TypeError for the caller)
+            return 0
         try:
             return int(res[0][1])
-        except (IndexError, ValueError):
+        except (IndexError, ValueError, TypeError):
             return 0
 
         # return self.commit_query(query)
