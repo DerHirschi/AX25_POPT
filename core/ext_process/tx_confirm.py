@@ -37,8 +37,10 @@ SOURCE_NONE = 'none'        # no confirmation (time out, no clean match, tracker
 BASE_TIMEOUT_S = 5.0        # per frame on top of 2x its air time and the frames before it
 MAX_FAIL       = 3          # frames without confirmation in a row -> tracker off until reset()
 MAX_PENDING    = 256        # frames waiting per tracker; more = the confirmation does not work here
+MAX_HOLD_S     = 120.0      # a busy channel (DCD) holds a frame's time limit at most this long in all
 
 _PTT_RE = re.compile(r'^PTT (\d+) = ([01])\s*$')
+_DCD_RE = re.compile(r'^DCD (\d+) = ([01])\s*$')
 _TX_RE  = re.compile(r'^\[(\d+)([LH])\] (.*)$')
 _MON_RE = re.compile(r'^([A-Z0-9]{1,6}(?:-\d{1,2})?)>([A-Z0-9]{1,6}(?:-\d{1,2})?)((?:,[A-Z0-9]{1,6}(?:-\d{1,2})?\*?)*):'
                      r'(.*)$', re.DOTALL)
@@ -123,12 +125,15 @@ def key_from_bytes(frame: bytes, modulo: int = 8) -> Optional[FrameKey]:
 
 
 def parse_line(line: str):
-    """ ('ptt', channel, on) | ('tx', channel, FrameKey) | None (any other line, also '[chH]': Dire Wolf's own
-        digipeats are no frames of PoPT) """
+    """ ('ptt', channel, on) | ('dcd', channel, on) | ('tx', channel, FrameKey) | None (any other line, also
+        '[chH]': Dire Wolf's own digipeats are no frames of PoPT) """
     text = str(line).strip()
     m = _PTT_RE.match(text)
     if m:
         return 'ptt', int(m.group(1)), m.group(2) == '1'
+    m = _DCD_RE.match(text)
+    if m:
+        return 'dcd', int(m.group(1)), m.group(2) == '1'
     m = _TX_RE.match(text)
     if not m or m.group(2) != 'L':
         return None
@@ -151,7 +156,7 @@ def _fits(keys, shown: FrameKey) -> bool:
 
 
 class _Pending:
-    __slots__ = ('frame_id', 'keys', 'deadline', 'since', 'on_air', 'missed')
+    __slots__ = ('frame_id', 'keys', 'deadline', 'since', 'on_air', 'missed', 'held')
 
     def __init__(self, frame_id, keys, deadline, since):
         self.frame_id = frame_id
@@ -160,6 +165,7 @@ class _Pending:
         self.since = since
         self.on_air = False
         self.missed = False     # a transmission of the channel began after it was written, without it
+        self.held = 0.0         # seconds its time limit was held by a busy channel (DCD)
 
 
 class TxConfirm:
@@ -178,6 +184,7 @@ class TxConfirm:
         self._fails = 0
         self._ptt_on = False
         self._ptt_on_t = 0.0
+        self._dcd_since = None                      # another station's carrier since (time.monotonic())
         self._expired = deque(maxlen=32)            # keys of frames that ran out of time while waiting
         self.enabled = True
         self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0)
@@ -189,6 +196,7 @@ class TxConfirm:
             self._out = []
             self._fails = 0
             self._ptt_on = False
+            self._dcd_since = None
             self._expired.clear()
             self.enabled = True
 
@@ -219,6 +227,10 @@ class TxConfirm:
         t = self._clock() if t is None else t
         with self._lock:
             if not self.enabled:
+                return
+            if parsed[0] == 'dcd':
+                self._hold(t)
+                self._dcd_since = t if parsed[2] else None
                 return
             if parsed[0] == 'ptt':
                 if parsed[2]:
@@ -287,10 +299,24 @@ class TxConfirm:
                 self._out.append(Confirm(rest.frame_id, None, SOURCE_NONE))
                 self.stats['none'] += 1
 
+    def _hold(self, now: float):
+        """ a busy channel (carrier of another station) holds the time limits of the frames still waiting:
+            they cannot go out before it is free. At most MAX_HOLD_S per frame (a stuck DCD never hangs) """
+        since = self._dcd_since
+        if since is None or now <= since:
+            return
+        for item in self._pending:
+            if not item.on_air and item.held < MAX_HOLD_S:
+                add = min(now - since, MAX_HOLD_S - item.held)
+                item.deadline += add
+                item.held += add
+        self._dcd_since = now
+
     def pop_confirms(self, now: Optional[float] = None) -> List[Confirm]:
         """ port thread: the confirmations since the last call, frames past their time limit as SOURCE_NONE """
         now = self._clock() if now is None else now
         with self._lock:
+            self._hold(now)
             while self._pending and self._pending[0].deadline <= now:
                 self._timeout(self._pending.popleft())
             for item in [it for it in self._pending if it.deadline <= now]:
