@@ -2520,6 +2520,10 @@ Fixes:
   gesendet. Jetzt steht dort, was tatsächlich hinausging.
 - Einstellungen › Dateiübertragung: Im Theme „alt“ war mit größerer Schrift die Fußzeile unten abgeschnitten; die
   Feldzeilen stehen jetzt etwas enger.
+- Dateitransfer, Empfang bei voller Platte: Wurde die Platte genau beim Schreiben der letzten Bytes voll, bekam
+  die abgeschnittene Datei trotzdem ihren endgültigen Namen und galt als vollständig. Jetzt endet die
+  Übertragung mit Fehler, die Teildatei bleibt mit der Größe, die wirklich auf der Platte steht, für eine
+  Fortsetzung liegen.
 - Dateitransfer DIDADIT, Empfang abgebrochen (selbst oder wegen Zeitüberschreitung): Blöcke, die noch unterwegs
   waren, erschienen danach als Binärsalat im QSO – auf schlechter Strecke noch minutenlang. Sie werden jetzt für
   die Verbindung verworfen, ohne Zeitgrenze, bis die Gegenstation wieder Text schreibt, eine neue Übertragung

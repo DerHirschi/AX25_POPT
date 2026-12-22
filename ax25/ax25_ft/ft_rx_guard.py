@@ -339,6 +339,7 @@ class RxFile:
         self._next_free_check = FREE_CHECK_STEP
         self.done = False
         self.error = ''             # why the last write failed (REASON_SIZE / REASON_SPACE / REASON_STORE)
+        self._lost = False          # close() could not write the last bytes: the file is not complete
 
     # -- naming
     def _candidates(self):
@@ -486,7 +487,16 @@ class RxFile:
             try:
                 self._fh.close()
             except OSError as e:
-                logger.debug(f"FT-RX: closing {self.part_path!r}: {e}")
+                # the flush of the last buffered bytes failed (disk full at the very end, live hunt r42): the
+                # file is shorter than counted - never the final name, and a resume goes on from what is there
+                logger.warning(f"FT-RX: closing {self.part_path!r} failed, the last bytes are lost: {e}")
+                self.error = REASON_STORE
+                self._lost = True
+                try:
+                    self.received = min(self.received, os.path.getsize(self.part_path))
+                except OSError as e2:
+                    logger.warning(f"FT-RX: size of {self.part_path!r} unknown: {e2}")
+                    self.received = 0
             self._fh = None
         with _active_lock:
             _active_parts.discard(self.part_path)
@@ -532,6 +542,10 @@ class RxFile:
         self.close()
         if not self.part_path or self.done:
             return self.final_path if self.done else ''
+        if self._lost:
+            logger.warning(f"FT-RX: {self.name!r} not stored completely ({self.received} bytes on disk), "
+                           f"kept as {os.path.basename(self.part_path)!r}")
+            return ''
         if self.size is not None and self.received != self.size:
             logger.warning(f"FT-RX: {self.name!r} incomplete ({self.received}/{self.size} bytes), "
                            f"kept as {os.path.basename(self.part_path)!r}")

@@ -1467,9 +1467,14 @@ class DefaultMODE(object):
             self.file = None
 
     def finish_file(self):
-        """ complete: '<name>.part' -> '<name>' (never overwrites) """
+        """ complete: '<name>.part' -> '<name>' (never overwrites); not stored (e.g. disk full at the last
+            flush): ERROR, the partial file stays """
         if self.file is not None:
             final = self.file.finalize()
+            if not final:
+                self.e = True
+                logger.warning(f"{self.ft_root.log_prefix()} file {self._name()}: cannot store "
+                               f"({getattr(self.file, 'error', '') or 'incomplete'})")
             if final:
                 self.final_path = final     # history (ft_history): 'show file'
             if final and self.ft_root.rx_file_mtime:
