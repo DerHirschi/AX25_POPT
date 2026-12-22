@@ -10,7 +10,7 @@ The real state machine on a virtual clock (tests/test_ax25_fbb_live_2212._Link).
 """
 import unittest
 
-from test_ax25_fbb_live_2212 import _Link, _frame, setUpModule, tearDownModule  # noqa: F401
+from tests.test_ax25_fbb_live_2212 import _Link, _frame, setUpModule, tearDownModule  # noqa: F401
 
 
 def _three_out(test, **kw):
