@@ -265,7 +265,8 @@ class PortStatistic:
                 return
 
     def stop_writer(self, timeout: float = 2.0) -> bool:
-        """ Ends the writer after writing what is queued (tests, rebuild of the MH). True if no writer runs. """
+        """ Test helper: ends the writer after writing what is queued. True if no writer runs. Not called in operation:
+        the writer ends by itself after WRITER_IDLE_S without work (CLEANUP>AX25-12). """
         self.flush_pending()
         with self._kick_lock:
             writer, self._writer = self._writer, None
