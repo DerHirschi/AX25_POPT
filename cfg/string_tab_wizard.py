@@ -346,7 +346,8 @@ _DE_EN_NL = {
     'wz_ch_pw_dw': ('Dire Wolf (von PoPT gestartet)', 'Dire Wolf (started by PoPT)', 'Dire Wolf (door PoPT gestart)'),
     'wz_ch_pw_dw_audio': ('Soundkarte', 'Sound card', 'Geluidskaart'),
     'wz_ch_pw_dw_ptt': ('PTT', 'PTT', 'PTT'),
-    'wz_ch_pw_dw_start': ('Startet mit PoPT', 'Starts with PoPT', 'Start met PoPT'),
+    'wz_ch_pw_dw_start': ('Start jetzt und bei jedem PoPT-Start', 'Start now and at every PoPT start',
+                          'Start nu en bij elke start van PoPT'),
     'wz_note_pw_dw': ('Dire Wolf sendet nur, was PoPT ihm gibt (keine eigenen Baken, kein Digi). Gesendet wird, wenn '
                       'du connectest oder dich jemand connectet.',
                       'Dire Wolf only sends what PoPT gives it (no own beacons, no digi). It transmits when you '
