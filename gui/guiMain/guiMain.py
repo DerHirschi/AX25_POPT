@@ -448,8 +448,11 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             self.dw_monitor.save(guiCfg)    # R40: pane open/height, chosen instance
         try:
             guiCfg['gui_cfg_rtab_index'] = int(self.tabbed_sideFrame.get_tab_index()), int(self.tabbed_sideFrame2.get_tab_index())
-        except (ValueError, tk.TclError):
+        except (ValueError, TypeError, tk.TclError):
             pass
+        # user 22.12.: the tabs hidden per side frame (right click on the tab row)
+        guiCfg['gui_cfg_rtab_hidden'] = [list(getattr(side, 'hidden_pages', lambda: [])())
+                                         for side in (self.tabbed_sideFrame, self.tabbed_sideFrame2)]
         guiCfg['gui_parm_channel_index']    = int(self.channel_index)
         guiCfg['gui_parm_text_size']        = int(self.text_size)
         guiCfg['gui_parm_ax25_details_open'] = bool(getattr(self.AX25StatusBar, 'details_open', False))
@@ -529,6 +532,10 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         #self.own_qth = guiCfg.get('gui_cfg_qth', '')
         """ Tab Index / Side Frame Tabs """
         tab1_index, tab2_index = guiCfg.get('gui_cfg_rtab_index', (None, None))
+        hidden = guiCfg.get('gui_cfg_rtab_hidden') or ((), ())
+        for side, raw in zip((self.tabbed_sideFrame, self.tabbed_sideFrame2), tuple(hidden) + ((), ())):
+            if hasattr(side, 'set_hidden_pages'):
+                side.set_hidden_pages(raw)
         self.tabbed_sideFrame.set_tab_index(tab1_index)
         self.tabbed_sideFrame2.set_tab_index(tab2_index)
         self.channel_index = guiCfg.get('gui_parm_channel_index', 1)

@@ -1,6 +1,8 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
-""" Sketch accepted by the user 22.12. (KOORDINATION): side frame with 6 main tabs and inner tabs, Global with quick
-switches in three groups (FWD on, DX mode, block / station / sound and display). Tk part: xvfb-run -a. """
+""" Side frame (user 22.12., KOORDINATION>GUI-96/-99): one flat row of tabs with short texts and the full name as
+tooltip, only 'Post' with inner tabs (BBS, box mail), right click = pages shown; Global with quick switches in three groups (FWD on, DX mode, block / station /
+sound and display). Tk part: xvfb-run -a. """
+import os
 import inspect
 import tkinter as tk
 import unittest
@@ -12,10 +14,15 @@ from gui.guiMain.frames import side_pages as sp
 
 
 class TestPages(unittest.TestCase):
-    def test_six_main_tabs_all_pages_once(self):
-        self.assertEqual([g for g, _ in sp.GROUPS], ['kanal', 'global', 'stations', 'net', 'post', 'plot'])
-        listed = [g for g, inner in sp.GROUPS if not inner] + [p for _, inner in sp.GROUPS for p in inner]
-        self.assertEqual(sorted(listed), sorted(sp.PAGES))
+    def test_flat_row_every_page_a_short_text(self):
+        self.assertEqual(set(sp.SHORT), set(sp.PAGES))
+        self.assertEqual(sp.PAGES[0], 'kanal')
+        self.assertEqual(sp.GROUPS, {'settings': ('kanal', 'global'), 'post': ('bbs', 'boxmail')})   # user 22.12.
+        self.assertEqual(sp.main_row(), ['settings', 'connects', 'mh', 'tracer', 'routing', 'schema', 'monitor',
+                                         'post', 'prp', 'plot'])
+        self.assertEqual(sp.group_of('boxmail'), 'post')
+        self.assertIsNone(sp.group_of('mh'))
+        self.assertTrue(all(0 < len(t) <= 4 for t in sp.SHORT.values()), sp.SHORT)
 
     def test_codes_round_trip(self):
         for page in sp.PAGES:
@@ -30,11 +37,155 @@ class TestPages(unittest.TestCase):
         self.assertIsNone(sp.page_of(None))
         self.assertIsNone(sp.page_of(sp.CODE_BASE + 99))
 
-    def test_groups(self):
-        self.assertEqual(sp.group_of('mh'), 'stations')
-        self.assertEqual(sp.group_of('schema'), 'net')
-        self.assertEqual(sp.group_of('prp'), 'post')
-        self.assertEqual(sp.group_of('global'), 'global')
+    def test_hidden_pages_cleaned(self):
+        self.assertEqual(sp.hidden_pages(['prp', 'kanal', 'nix', 'mh', 'prp']), ['mh', 'prp'])
+        self.assertEqual(sp.hidden_pages(None), [])
+        self.assertEqual(sp.hidden_pages(5), [])
+
+    def test_shown_page_falls_back_to_kanal(self):
+        self.assertEqual(sp.shown_page('bbs', ['prp']), 'bbs')
+        self.assertEqual(sp.shown_page('prp', ['prp']), 'kanal')
+        self.assertEqual(sp.shown_page(None, []), 'kanal')
+
+
+def _themes(root) -> list:
+    from cfg.constant import STYLES_AWTHEMES_PATH
+    from tkinter import ttk
+    style = ttk.Style(root)
+    names = [t for t in ('default', 'clam', 'alt', 'classic') if t in style.theme_names()]
+    if os.path.isdir(STYLES_AWTHEMES_PATH):
+        try:
+            root.tk.call('lappend', 'auto_path', STYLES_AWTHEMES_PATH)
+            root.tk.call('package', 'require', 'awthemes')
+            for name in ('awdark', 'awlight'):
+                root.tk.call('package', 'require', name)
+                names.append(name)
+        except tk.TclError:
+            pass
+    return names
+
+
+class TestTabRow(unittest.TestCase):
+    """ all tabs on (factory) still fit in ~425 px, in every theme, also with +10 % fonts """
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def _row_width(self) -> int:
+        from tkinter import ttk
+        ttk.Style(self.root).configure(sp.TAB_STYLE + '.Tab', padding=sp.TAB_PAD)
+        nb = ttk.Notebook(self.root, style=sp.TAB_STYLE)
+        for item in sp.main_row():
+            nb.add(ttk.Frame(nb, width=1, height=1), text=sp.GROUP_SHORT.get(item) or sp.SHORT[item])
+        nb.pack()
+        self.root.update_idletasks()
+        width = nb.winfo_reqwidth()
+        nb.destroy()
+        return width
+
+    def test_fits_425(self):
+        from tkinter import font, ttk
+        base = font.nametofont('TkDefaultFont')
+        size = base.cget('size')
+        widths = {}
+        for theme in _themes(self.root):
+            ttk.Style(self.root).theme_use(theme)
+            for scale in (1.0, 1.1):
+                base.configure(size=int(round(size * scale)))
+                widths[f'{theme} x{scale}'] = self._row_width()
+            base.configure(size=size)
+        self.assertEqual({k: w for k, w in widths.items() if w > 425}, {}, widths)
+
+    def test_tab_tip_names_the_tab(self):
+        from tkinter import ttk
+        from gui.gui_classes.guiCL_tooltip import TabTip
+        nb = ttk.Notebook(self.root)
+        pages = {}
+        for page in ('kanal', 'mh'):
+            pages[page] = ttk.Frame(nb, width=50, height=20)
+            nb.add(pages[page], text=sp.SHORT[page])
+        nb.pack()
+        self.root.update()
+        tip = TabTip(nb, lambda w: {v: k for k, v in pages.items()}.get(w, '').upper())
+        tip._tab = nb.tabs()[1]
+        self.assertEqual(tip.text, 'MH')
+        tip._tab = None
+        self.assertEqual(tip.text, '')
+
+
+class TestShowHide(unittest.TestCase):
+    """ right click on the tab row: tick = shown; 'kanal' stays; a hidden page shown goes to 'kanal';
+        a saved page that is hidden falls back to 'kanal' """
+    def setUp(self):
+        from tkinter import ttk
+        from gui.guiMain.frames.guiMain_TabbedSideFrame import SideTabbedFrame
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        side = SideTabbedFrame.__new__(SideTabbedFrame)
+        side._tabControl = ttk.Notebook(self.root)
+        side._pages, side._hidden, side._sub_nbs, side._getTabStr = {}, [], {}, lambda k: k
+        for item in sp.main_row(sp.PAGES[:-1]):
+            if item in sp.GROUPS:
+                inner = side._add_group(side._tabControl, item)
+                for page in sp.GROUPS[item]:
+                    side._add_page(inner, page, ttk.Frame(inner))
+            else:
+                side._add_page(side._tabControl, item, ttk.Frame(side._tabControl))
+        side._tabControl.pack()
+        self.side = side
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def shown(self, nb=None):
+        nb = nb or self.side._tabControl
+        return [nb.tab(t, 'text') for t in nb.tabs() if nb.tab(t, 'state') != 'hidden']
+
+    def test_hide_and_show_back_at_its_place(self):
+        self.side.show_page('mh', False)
+        self.assertNotIn(sp.SHORT['mh'], self.shown())
+        self.assertEqual(self.side.hidden_pages(), ['mh'])
+        self.side.show_page('mh', True)
+        self.assertEqual(self.shown(), [sp.GROUP_SHORT.get(i) or sp.SHORT[i] for i in sp.main_row(sp.PAGES[:-1])])
+
+    def test_post_inner_tabs(self):
+        self.assertTrue(self.side.select_page('boxmail'))
+        self.assertEqual(self.side._page_now(), 'boxmail')
+        self.side.show_page('bbs', False)
+        self.assertEqual(self.shown(self.side._sub_nbs['post']), ['Box'])
+        self.assertIn('Post', self.shown())
+        self.side.show_page('boxmail', False)                   # no shown page left: the group goes too
+        self.assertNotIn('Post', self.shown())
+        self.assertEqual(self.side._page_now(), 'kanal')
+        self.side.show_page('bbs', True)
+        self.assertIn('Post', self.shown())
+        self.assertTrue(self.side.select_page('bbs'))
+        self.assertEqual(self.side._page_now(), 'bbs')
+
+    def test_kanal_cannot_be_hidden(self):
+        self.side.show_page('kanal', False)
+        self.assertEqual(self.side.hidden_pages(), [])
+
+    def test_hiding_the_page_shown_goes_to_kanal(self):
+        self.side.select_page('bbs')
+        self.side.show_page('bbs', False)
+        self.assertEqual(self.side._page_now(), 'kanal')
+
+    def test_saved_hidden_and_index(self):
+        self.side.set_hidden_pages(['prp', 'kanal'])
+        self.assertEqual(self.side.hidden_pages(), ['prp'])
+        self.side.set_tab_index(sp.code_of('prp'))
+        self.assertEqual(self.side._page_now(), 'kanal')
+        self.side.set_tab_index(sp.code_of('routing'))
+        self.assertEqual(self.side._page_now(), 'routing')
+        self.assertEqual(self.side.get_tab_index(), sp.code_of('routing'))
 
 
 class _Bbs:
@@ -178,7 +329,8 @@ class TestSideFrameUsesIt(unittest.TestCase):
         from gui.guiMain.frames import guiMain_TabbedSideFrame as m
         src = inspect.getsource(m)
         self.assertIn('GlobalTab(tab4_settings, self, self._root_class)', src)
-        self.assertIn('for group, inner in GROUPS:', src)
+        self.assertNotIn('ttk.Notebook(self._tabControl)', src)        # no inner notebooks (user 22.12.)
+        self.assertIn("nb.bind('<Button-3>', self._tab_menu", src)
         self.assertNotIn('.place(x=10, y=', src[src.index('# Global: quick switches'):src.index('# CH ECHO')])
 
 
