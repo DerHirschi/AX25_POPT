@@ -591,7 +591,9 @@ class FunkSim:
             t1min = self.t1_floor(st)
             last, trig, polled = {}, {}, {}
             events = [(t, 1, 's', c) for t, c in st.slog] + [(t, 0, 'd', c) for t, c in st.dlog]
-            for t, _o, kind, c in sorted(events, key=lambda e: (e[0], e[1])):
+            # the clock steps in 0.05 s: a frame received and the answer sent in the same step can differ by float
+            # noise; rounded, the reception always comes first (else a repeat asked for by REJ looks unasked)
+            for t, _o, kind, c in sorted(events, key=lambda e: (round(e[0], 3), e[1])):
                 typ = c['ctl_flag']
                 if kind == 'd':
                     if typ in ('SABM', 'UA', 'DM', 'DISC'):
