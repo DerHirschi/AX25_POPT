@@ -81,6 +81,7 @@ class APRSmain(object):
         self._beacons_count_time = 0.0     # next recount; beacons can change without reinit
         """ Loop Control """
         self.loop_is_running            = False
+        self._consumer_ais              = None      # connection the running consumer reads (Fehlerjagd r42)
         self._ais_closing               = False     # own close(): socket errors that follow are expected
         self._ais_stopped               = False     # final close (PoPT end): no new login
         self._login_running             = False     # the thread ais_rx_task is logging in
@@ -320,14 +321,16 @@ class APRSmain(object):
                 self._login_running = False
             if not logged_in:
                 return
-        if self._ais is not None:
+        ais = self._ais     # this consumer's own connection (a later login may set a new one)
+        if ais is not None:
             if self._ais_active:
                 # print("APRS-Consumer start")
                 logger.info("APRS-IS: consumer started")
                 # while self.loop_is_running:
+                self._consumer_ais = ais
                 self.loop_is_running = True
                 try:
-                    self._ais.consumer(self.callback,
+                    ais.consumer(self.callback,
                                        blocking=True,
                                        immortal=False,
                                        raw=False)
@@ -346,10 +349,12 @@ class APRSmain(object):
                         logger.error(f"APRS-IS: consumer stopped: {ex!r}", exc_info=True)
                         self._ais_event('ais_lost')
 
-                self.loop_is_running = False
-
-                if self._ais is not None:
-                    self._ais.close()
+                # Fehlerjagd r42: only the own connection; a consumer that ends late must neither close the
+                # connection of the next login nor clear its loop_is_running
+                if self._consumer_ais is ais:
+                    self._consumer_ais = None
+                    self.loop_is_running = False
+                ais.close()
                 logger.info("APRS-IS: consumer stopped")
 
     ################################
@@ -440,9 +445,13 @@ class APRSmain(object):
         try:
             ais.sendall(ais_pack)
         except aprslib.ConnectionError:
-            self.loop_is_running = False
+            # Fehlerjagd r42: the socket is shut down (APRS_IS._sendall); a running consumer wakes, ends and
+            # clears loop_is_running itself - the watchdog then logs in again. Without a consumer: close here.
+            if self._consumer_ais is not ais:
+                ais.close()
             # no 'del': a concurrent reader (aprs_state, ais_rx_task) must always find the attribute
-            self._ais = None
+            if self._ais is ais:
+                self._ais = None
             return False
         self._tx_count.add()
         return True
