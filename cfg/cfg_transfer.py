@@ -87,6 +87,12 @@ NOT_EXPORTED_SUBKEYS = {
     'aprs_srv': ('bind', 'allow'),      # the LAN of this computer (CONFIG>APRS-7 KANN-2); import keeps them local
     'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
 }
+# Runtime fields below a sub key ('*' = every entry): never exported, an import keeps the local value
+# (IMPORT_LOCAL_PATHS). bbs_main l4_hint_sent: the BBS notes there that the sysop got its one-time hint
+# (bbs/bbs_cfg_check.RUNTIME_PARTNER_FIELDS); a copy from another host must neither set nor reset it.
+NOT_EXPORTED_PATHS = {
+    'bbs_main': (('fwd_bbs_cfg', '*', 'l4_hint_sent'),),
+}
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
 # Station text files (data/userdata/<CALL>/<CALL><suffix>).
@@ -275,6 +281,21 @@ def _station_text_fields(conf) -> list:
     return fields
 
 
+def _drop_path(data, path):
+    """ removes the dict key at path ('*' = every key of that dict) """
+    if not isinstance(data, dict) or not path:
+        return
+    head, rest = path[0], path[1:]
+    keys = list(data) if head == '*' else [head]
+    for key in keys:
+        if key not in data:
+            continue
+        if rest:
+            _drop_path(data[key], rest)
+        else:
+            del data[key]
+
+
 def _read_section(cfg, name: str, export: bool = False) -> dict:
     """ the config keys of section name, without runtime sub keys (export: also NOT_EXPORTED_SUBKEYS) """
     payload = {}
@@ -283,6 +304,8 @@ def _read_section(cfg, name: str, export: bool = False) -> dict:
         for sub in RUNTIME_SUBKEYS.get(key, ()) + (NOT_EXPORTED_SUBKEYS.get(key, ()) if export else ()):
             if isinstance(value, dict):
                 value.pop(sub, None)
+        for path in (NOT_EXPORTED_PATHS.get(key, ()) if export else ()):
+            _drop_path(value, path)
         payload[key] = value
     if name == 'stations':
         texts = {}
@@ -550,7 +573,9 @@ IMPORT_LOCAL_PATHS = {
                  # decision of this sysop; a foreign file neither confirms a group nor puts a partner into one
                  ('fwd_bl_groups_ok',), ('fwd_bbs_cfg', '*', 'fwd_bl_group'),
                  # FWDNEG (58e, BBS>CONFIG-11): the calls this sysop blocked for the negotiation
-                 ('fwdneg_block',)),
+                 ('fwdneg_block',),
+                 # runtime flag of the running BBS, not exported (NOT_EXPORTED_PATHS)
+                 ('fwd_bbs_cfg', '*', 'l4_hint_sent')),
     # converse protection (bans, filters, regex patterns) and roles (admins, fixed channel operators, N118): this
     # host's own; a foreign file must neither bring nor lift them (SECURITY>CONVERSE-8 SOLL-2, -12 MUSS 2)
     'converse': (('guard',), ('admins',), ('chanops',), ('admin_needs_sys',)),
