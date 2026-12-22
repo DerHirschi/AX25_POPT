@@ -242,6 +242,17 @@ class NetCases:
         self.assertEqual(list(self.db.net_node_profile_get(['MD1ABC'])), ['MD1ABC'])
         self.assertEqual(list(self.db.net_station_get(['MD1ABC'])), ['MD1ABC'])  # old rows kept
 
+    def test_purge_without_inventory_creates_nothing(self):
+        # CORE>DB-5: the night job purges also with the inventory off; a DB that never had it stays untouched
+        self.assertEqual(self.db.net_inventory_purge({'net_event': T0, 'net_station': T0}, pause=0), {})
+        tables = {str(t).lower() for t in self.db._call_backend(lambda db: db.get_all_tables())}
+        self.assertFalse({t for t in tables if t.startswith('net_')}, tables)
+        with self.assertRaises(ValueError):
+            self.db.net_inventory_purge({'nope': T0})
+        self.db.net_station_upsert([station('MD1OLD', last_seen=T0 - 1000)])
+        self.db._net_ready = False                                          # next start: marker is set now
+        self.assertEqual(self.db.net_inventory_purge({'net_station': T0}, pause=0), {'net_station': 1})
+
     def test_marker_and_values_are_bound(self):
         evil = "X');DROP--"
         self.db.net_station_upsert([station('MD1ABC', alias=evil[:10])])
