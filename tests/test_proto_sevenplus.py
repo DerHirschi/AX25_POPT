@@ -185,5 +185,80 @@ class TestFuzz(unittest.TestCase):
         _check(self, res)
 
 
+@unittest.skipIf(sp is None, 'no fnc.sevenplus (7plus not merged)')
+class TestPartsAndLimits(unittest.TestCase):
+    """ KOORDINATION 22.12.: missing, double and broken parts, footers, limits, big input """
+
+    def setUp(self):
+        r = rng('7plus-parts')
+        self.data = bytes(r.randrange(256) for _ in range(5000))
+        self.parts = sp.encode(self.data, 'P.BIN', part_lines=20)       # 1240 bytes per part: 5 parts
+
+    def test_missing_part_listed_no_data(self):
+        res = sp.decode_mails(self.parts[:2] + self.parts[3:])[0]
+        self.assertEqual((res.missing, res.complete, res.data), ([3], False, None))
+        self.assertEqual(res.parts_found, [1, 2, 4, 5])
+
+    def test_double_parts_harmless(self):
+        res = sp.decode_mails(self.parts + self.parts[::-1] + self.parts[2:3])[0]
+        self.assertTrue(res.complete)
+        self.assertEqual(res.data, self.data)
+
+    def test_missing_line_listed(self):
+        lines = self.parts[1].split(b'\r')
+        broken = b'\r'.join(lines[:5] + lines[6:])
+        res = sp.decode_mails(self.parts[:1] + [broken] + self.parts[2:])[0]
+        self.assertFalse(res.complete)
+        self.assertIsNone(res.data)
+        self.assertEqual(res.missing_lines, {2: [4]})
+
+    def test_footer_missing_or_broken(self):
+        lines = self.parts[0].split(b'\r')
+        no_foot = b'\r'.join(lines[:-2]) + b'\r'
+        bad_foot = b'\r'.join(lines[:-2] + [b' stop_7+. garbage', b''])
+        for p1 in (no_foot, bad_foot):
+            res = sp.decode_mails([p1] + self.parts[1:])[0]
+            _check(self, [res], self.data)
+            self.assertEqual(res.data, self.data)       # the code lines are checked: still the file
+
+    def test_header_of_other_size_is_another_file(self):
+        other = sp.encode(self.data[:4999], 'P.BIN', part_lines=20)
+        res = sp.decode_mails(self.parts[:3] + other[3:])
+        self.assertEqual(len(res), 2)
+        self.assertFalse(any(x.complete for x in res))
+
+    def test_limits_parameters(self):
+        self.assertEqual(sp.decode_mails(self.parts, max_size=4999)[0].data, None)
+        self.assertEqual(sp.decode_mails(self.parts, max_parts=4)[0].data, None)
+        many = [sp.encode(b'x' * 200, 'F%03d.BIN' % i)[0] for i in range(20)]
+        self.assertEqual(len(sp.decode_mails(many, max_files=5)), 5)
+        self.assertEqual(len(sp.decode_mails(many, max_files=0)), 0)
+
+    def test_repair_budget_counts(self):
+        lines = self.parts[0].split(b'\r')
+        one = bytearray(lines[3])
+        one[20] = 0x21 if one[20] != 0x21 else 0x22
+        lines[3] = bytes(one)
+        p1 = b'\r'.join(lines)
+        self.assertTrue(sp.decode_mails([p1] + self.parts[1:])[0].complete)
+        self.assertFalse(sp.decode_mails([p1] + self.parts[1:], max_repairs=0)[0].complete)
+
+    def test_biggest_file_time(self):
+        """ the biggest file of the format (8 094 720 bytes, 255 parts of 512 lines): decode in bounded time """
+        data = bytes(range(256)) * (sp.MAX_FILE_SIZE // 256) + bytes(sp.MAX_FILE_SIZE % 256)
+        t = time.monotonic()
+        parts = sp.encode(data, 'BIG.BIN', part_lines=512)
+        t_enc = time.monotonic() - t
+        self.assertEqual(len(parts), 255)
+        t = time.monotonic()
+        res = sp.decode_mails(parts)
+        t_dec = time.monotonic() - t
+        self.assertTrue(res[0].complete)
+        self.assertEqual(res[0].data, data)
+        self.assertLess(t_dec, 120, (t_enc, t_dec))
+        with self.assertRaises(sp.SevenPlusError):
+            sp.encode(data + b'x', 'BIG.BIN', part_lines=512)
+
+
 if __name__ == '__main__':
     unittest.main()
