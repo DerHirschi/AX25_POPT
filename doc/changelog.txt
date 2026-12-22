@@ -2092,6 +2092,9 @@ Fixes:
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
+- BBS-Bulletin-Gruppen: Die Warnung „Mitglied hat in 30 Tagen kein Bulletin von einem anderen Mitglied bekommen“
+  erreichte niemanden. Jetzt prüft die BBS das täglich und schickt sie dem Sysop als PN (dieselbe erst nach
+  einer Woche wieder).
 - BBS-Mail-Import: Die Importdatei wurde vor dem Einlesen geleert, bei einem Formfehler war ihr Inhalt weg. Jetzt
   wird sie nur nach erfolgreichem Import entfernt, sonst als import.poxt.bad-<Zeit> aufbewahrt (Sysop-PN).
 - BBS: Kam eine Mail zum Weiterleiten nicht in die Forward-Warteschlange (z. B. DB-Fehler), wurde sie still nie

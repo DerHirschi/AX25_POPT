@@ -670,6 +670,7 @@ class BBS:
                 '_check_new_port_tasks':    self._check_new_port_task,
                 '_exec_fwdQ':               self._exec_fwdQ_task,
                 '_pn_balance_move':         self._pn_balance_move_task,
+                '_bl_group_warn':           self._bl_group_warn_task,
             }[task])            # the schedulers queue it again (60 s check, 5 s ports)
             return True
         elif self._tasker_q:
@@ -707,6 +708,35 @@ class BBS:
             self._step('check_msg2fwd', self._check_msg2fwd)
             self._step('status_counts', self._status_counts_task)
             self._step('pn_balance', self._pn_balance_schedule)
+            self._step('bl_group_warn', self._bl_group_warn_schedule)
+
+    # B13 (Lücken-Audit R42): the 58d group warning reached no one. Checked once a day in the worker; a warning
+    # is sent to the sysop as a PN, the same one again only after BL_GROUP_REWARN_S (memory only).
+    BL_GROUP_CHECK_S = 86400
+    BL_GROUP_REWARN_S = 7 * 86400
+
+    def _bl_group_warn_schedule(self):
+        now = time.time()
+        if now < self.__dict__.get('_bl_group_next', 0):
+            return
+        self._bl_group_next = now + self.BL_GROUP_CHECK_S
+        if bl_group.groups(self._fwd_cfg, self._pms_cfg):
+            self._add_tasker_q('_bl_group_warn')
+
+    def _bl_group_warn_task(self, now: float = None):
+        now = time.time() if now is None else now
+        warned = self.__dict__.setdefault('_bl_group_warned', {})
+        lang = POPT_CFG.get_guiCFG_language()
+        lines = []
+        for group, member in self.get_bl_group_warnings(now):
+            key = (str(group), str(member))
+            if now - warned.get(key, 0) < self.BL_GROUP_REWARN_S:
+                continue
+            warned[key] = now
+            lines.append(get_strTab('bbs_bl_group_warn_edge', lang).format(group, member))
+        if lines:
+            self.send_sysop_msg('BL GROUP', '\r'.join(lines) + '\r')
+        return lines
 
     def _pn_balance_schedule(self):
         """ 58d stage 2: only with a partner that has the switch; runs in the worker like the queue build """
