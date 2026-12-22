@@ -459,6 +459,7 @@ class APRSmain(object):
         ais = self._ais     # one read: other threads may set it to None meanwhile
         if ais is not None:
             self._ais_closing = True
+            consumer_running = self.loop_is_running
             self.loop_is_running = False
             try:
                 ais.sendall(" ")
@@ -473,7 +474,12 @@ class APRSmain(object):
                     sock.shutdown(socket.SHUT_RDWR)
                 except OSError:     # socket already closed or never connected: nothing left to wake
                     pass
-            ais.close()
+            # GUI>APRS-14 (vps): never close() under a running consumer. If the consumer reaches select()
+            # only after a close() here, nothing wakes it any more (close() of an fd in another thread does
+            # not end a select() on Linux). After the shutdown its recv() returns b'' and the consumer
+            # closes the socket itself (aprslib consumer and ais_rx_task).
+            if not consumer_running:
+                ais.close()
 
     def callback(self, packet):
         """ RX fm APRS-Server"""

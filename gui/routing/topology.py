@@ -8,9 +8,11 @@ edges. Only what the engine knows is shown (ROADMAP 6.5):
     reachable / unreachable, IP address of the destination,
     paths measured by NRR (route trace) results.
 
-layout_schematic() places them deterministically (sorted by call), so the picture
-does not move between refreshes: own node in the centre, links on the inner ring,
-destinations on the outer ring next to the link of their best route.
+layout_ring() places them deterministically (sorted by call), so the picture does not
+move between refreshes: own node in the centre, links on the inner ring, destinations on
+the outer ring as one group per link (best route, else the last known one) with a gap
+between the groups; each link stands in front of its group, with one anchor per group.
+LabelPlacer is the collision check for the labels of the schematic.
 """
 from __future__ import annotations
 import math
@@ -44,6 +46,7 @@ class NetNode:
     ip: str = ''
     typ: str = ''
     routes: int = 0
+    last_peer: str = ''             # unreachable destination: link of a known (dead) way, for its ring group
 
 
 @dataclass
@@ -137,6 +140,9 @@ def build_network(snap: dict, nrr: list | None = None, flt: NetFilter | None = N
             state=('hidden' if node.get('hidden') else 'up') if reachable else 'down',
             best_peer=node.get('best_peer', ''), hops=node.get('hops', 0), quality=node.get('best_quality', 0),
             ip=node.get('ip', ''), routes=len(node.get('routes', [])))
+        if not reachable:
+            net.nodes[call].last_peer = next((r['peer'] for r in node.get('routes', [])
+                                              if getattr(net.nodes.get(r['peer']), 'kind', '') == 'link'), '')
         for route in node.get('routes', []):
             if route['peer'] not in net.nodes:
                 continue
@@ -244,48 +250,80 @@ def mark_link_locks(net: Network, locks) -> Network:
     return net
 
 
-def layout_schematic(net: Network) -> dict:
-    """call -> (x, y) in the unit square [-1, 1]; deterministic."""
-    pos = {net.own: (0.0, 0.0)}
+RING_LINK, RING_ANCHOR, RING_DEST = 0.38, 0.64, 0.82     # radii in the unit square
+RING_ALTERNATE = 0.08           # many destinations: every second one this much further in
+RING_DENSE = 60                 # from this many destinations on the ring
+RING_GAP = 0.035                # share of the circle between two groups ...
+RING_GAPS_MAX = 0.25            # ... but all gaps together at most this share
+RING_GROUP_MIN = 3              # a group takes at least the room of this many destinations
+
+
+@dataclass
+class RingLayout:
+    pos: dict = field(default_factory=dict)         # call -> (x, y) in [-1, 1]
+    anchors: dict = field(default_factory=dict)     # link call -> (x, y) of its group anchor
+    group: dict = field(default_factory=dict)       # destination call -> link call ('' = no link known)
+
+
+def layout_ring(net: Network, last_peer: dict | None = None) -> RingLayout:
+    """Deterministic schematic layout; last_peer (call -> link call) is what the GUI remembers
+    of earlier best routes, so that a destination that lost its way stays in its group."""
+    last_peer = last_peer or {}
+    out = RingLayout(pos={net.own: (0.0, 0.0)})
     links = sorted(c for c, n in net.nodes.items() if n.kind == 'link')
-    dests = [n for n in net.nodes.values() if n.kind == 'dest']
-    if not links and not dests:
-        return pos
-    link_angle = {}
-    count = max(1, len(links))
-    for index, call in enumerate(links):
-        angle = 2 * math.pi * index / count - math.pi / 2
-        link_angle[call] = angle
-        pos[call] = (0.38 * math.cos(angle), 0.38 * math.sin(angle))
-    # destinations: grouped by best link (unreachable last), each group in the sector of its link
-    groups = {}
-    for node in dests:
-        key = node.best_peer if node.best_peer in link_angle else ''
-        groups.setdefault(key, []).append(node.call)
-    order = [c for c in links if c in groups] + ([''] if '' in groups else [])
-    total = sum(len(groups[k]) for k in order)
-    # turn the ring so that the groups lie, on average, in the direction of their link
-    # (circular mean of the differences between link angle and group centre)
-    sin_sum, cos_sum, slot = 0.0, 0.0, 0
-    for key in order:
-        centre = 2 * math.pi * (slot + len(groups[key]) / 2) / total - math.pi / 2
+    groups = {call: [] for call in links}
+    rest = []
+    for node in net.nodes.values():
+        if node.kind != 'dest':
+            continue
+        key = next((k for k in (node.best_peer, last_peer.get(node.call, ''), node.last_peer) if k in groups), '')
+        (groups[key] if key else rest).append(node.call)
+        out.group[node.call] = key
+    order = [(call, sorted(groups[call])) for call in links] + ([('', sorted(rest))] if rest else [])
+    if not order:
+        return out
+    dests = sum(len(members) for _key, members in order)
+    gap = min(RING_GAP, RING_GAPS_MAX / len(order)) if len(order) > 1 else 0.0
+    span = 2 * math.pi * (1 - gap * len(order))
+    room = sum(max(RING_GROUP_MIN, len(members)) for _key, members in order)
+    angle = -math.pi / 2
+    for key, members in order:
+        width = span * max(RING_GROUP_MIN, len(members)) / room
+        mid = angle + width / 2
         if key:
-            weight = len(groups[key])
-            sin_sum += weight * math.sin(link_angle[key] - centre)
-            cos_sum += weight * math.cos(link_angle[key] - centre)
-        slot += len(groups[key])
-    turn = math.atan2(sin_sum, cos_sum) if (sin_sum or cos_sum) else 0.0
-    slot = 0
-    for key in order:
-        members = sorted(groups[key])
-        for call in members:
-            angle = 2 * math.pi * (slot + 0.5) / total - math.pi / 2 + turn
-            ring = 0.82 if key else 0.97
-            if total > 60:                          # many destinations: alternate two rings
-                ring -= 0.08 * (slot % 2)
-            pos[call] = (ring * math.cos(angle), ring * math.sin(angle))
-            slot += 1
-    return pos
+            out.pos[key] = (RING_LINK * math.cos(mid), RING_LINK * math.sin(mid))
+            out.anchors[key] = (RING_ANCHOR * math.cos(mid), RING_ANCHOR * math.sin(mid))
+        for index, call in enumerate(members):
+            at = angle + width * (index + 0.5) / len(members)
+            ring = RING_DEST - (RING_ALTERNATE * (index % 2) if dests > RING_DENSE else 0.0)
+            out.pos[call] = (ring * math.cos(at), ring * math.sin(at))
+        angle += width + 2 * math.pi * gap
+    return out
+
+
+def layout_schematic(net: Network) -> dict:
+    """call -> (x, y) in the unit square [-1, 1]; deterministic (positions of layout_ring)."""
+    return layout_ring(net).pos
+
+
+class LabelPlacer:
+    """Collision check for labels: a box (x0, y0, x1, y1) is taken only where it overlaps
+    no box taken before; forced boxes (own node, links, selection) are always taken."""
+
+    def __init__(self, pad: float = 1.0):
+        self.pad = pad
+        self.boxes = []
+
+    def free(self, box) -> bool:
+        x0, y0, x1, y1 = box
+        return not any(x0 < b[2] and b[0] < x1 and y0 < b[3] and b[1] < y1 for b in self.boxes)
+
+    def take(self, box, force: bool = False) -> bool:
+        box = (box[0] - self.pad, box[1] - self.pad, box[2] + self.pad, box[3] + self.pad)
+        if not force and not self.free(box):
+            return False
+        self.boxes.append(box)
+        return True
 
 
 def node_label(node: NetNode) -> str:

@@ -6,6 +6,7 @@ without a known position appear in list and schematic only).
 The map is created when its tab is opened for the first time (tile threads, tile
 download) and follows the existing MapView mechanism (see map_layer.py).
 """
+import math
 import time
 import tkinter as tk
 from tkinter import ttk
@@ -19,8 +20,8 @@ from gui.routing.common import SortableTree, LogText, fmt_ms, fmt_age, palette, 
     STATE_SYMBOL
 from gui.routing.map_layer import NetworkMapLayer
 from gui.gui_classes.guiCL_tooltip import Tooltip
-from gui.routing.topology import build_network, layout_schematic, NetFilter, node_label, view_prune, \
-    normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks
+from gui.routing.topology import build_network, layout_ring, NetFilter, node_label, view_prune, \
+    normalize_view_cfg, VIEW_CFG_KEY, mark_link_locks, LabelPlacer
 from gui.routing import locks_model
 
 LIST_COLUMNS = [('call', 'rt_col_alias_call', 150), ('kind', 'rt_col_kind', 70, tk.CENTER),
@@ -60,12 +61,6 @@ class NetworkTab(ttk.Frame):
         self._f_proto = ttk.Combobox(bar, state='readonly', width=4, values=TYPES)
         self._f_proto.current(0)
         self._f_proto.pack(side=tk.LEFT, padx=(2, 8))
-        ttk.Label(bar, text=s('rt_filter') + ':').pack(side=tk.LEFT, padx=(8, 0))
-        self._f_text = tk.StringVar(self)
-        ttk.Entry(bar, textvariable=self._f_text, width=10).pack(side=tk.LEFT, padx=2)
-        # the switches in a row of their own: one row was 33-54 px too wide at 1280x720 with wider fonts (user 22.12.)
-        bar = ttk.Frame(self)
-        bar.pack(fill=tk.X, padx=4, pady=(0, 4))
         self._f_ip = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(bar, text=s('rt_f_ip_only'), variable=self._f_ip, command=self._mark).pack(side=tk.LEFT)
         self._f_located = tk.BooleanVar(self, value=False)
@@ -78,13 +73,17 @@ class NetworkTab(ttk.Frame):
         ttk.Checkbutton(bar, text=s('rt_f_nrr_paths'), variable=self._f_nrr, command=self._mark).pack(side=tk.LEFT)
         for widget in (self._f_link, self._f_reach, self._f_proto):
             widget.bind('<<ComboboxSelected>>', lambda _e: self._mark())
-        for var in (self._f_hops, self._f_text):
-            trace_owned(self, var, 'write', lambda *_a: self._mark())
-        self._count = ttk.Label(bar, text='')
-        self._count.pack(side=tk.RIGHT)
+        trace_owned(self, self._f_hops, 'write', lambda *_a: self._mark())
         # ---- options of schema and map (kept in the GUI settings; default: as before) ----
         vbar = ttk.Frame(self)
         vbar.pack(fill=tk.X, padx=4, pady=(0, 4))
+        # text filter and counter sit in this second row: the filter row is full at 1280x720 (B-0400)
+        self._count = ttk.Label(vbar, text='')
+        self._count.pack(side=tk.RIGHT)
+        self._f_text = tk.StringVar(self)
+        ttk.Entry(vbar, textvariable=self._f_text, width=12).pack(side=tk.RIGHT, padx=(2, 12))
+        ttk.Label(vbar, text=s('rt_filter') + ':').pack(side=tk.RIGHT)
+        trace_owned(self, self._f_text, 'write', lambda *_a: self._mark())
         ttk.Label(vbar, text=s('rt_view_schema') + ' / ' + s('rt_view_map') + ':').pack(side=tk.LEFT)
         view_cfg = normalize_view_cfg(POPT_CFG.get_guiPARM_main_param_by_key(VIEW_CFG_KEY))
         self._v_measured = tk.BooleanVar(self, value=view_cfg['measured_only'])
@@ -151,6 +150,7 @@ class NetworkTab(ttk.Frame):
         self._selected = ''
         self._schema_sig = None
         self._positions = {}        # call -> ((lat, lon) | None, looked-up time)
+        self._last_peer = {}        # destination -> link of its last best route (keeps it in its ring group)
         self._map = None
         self._layer = None
         self._fitted = False
@@ -186,6 +186,8 @@ class NetworkTab(ttk.Frame):
     # ---- update ------------------------------------------------------------------------------
     def update_snapshot(self, snap):
         self._snap = snap
+        self._last_peer = {n['call']: n.get('best_peer') or self._last_peer.get(n['call'], '')
+                           for n in snap.get('nodes', [])}
         links = [''] + sorted(p['call'] for p in snap.get('peers', []))
         if tuple(self._f_link['values']) != tuple(links):
             self._f_link.configure(values=links)
@@ -260,73 +262,147 @@ class NetworkTab(ttk.Frame):
         self._list.set_rows(rows)
 
     # ---- schematic ----------------------------------------------------------------------------
+    def _blend(self, color: str, share: float) -> str:
+        """color mixed with the canvas background (share 0 = background, 1 = color): pale lines in every theme."""
+        try:
+            fg = self._canvas.winfo_rgb(color)
+            bg = self._canvas.winfo_rgb(self._canvas.cget('background'))
+        except tk.TclError:
+            return color
+        return '#' + ''.join(f'{int((f * share + b * (1 - share)) / 257):02x}' for f, b in zip(fg, bg))
+
     def _draw_schema(self, force=False):
         if self._net is None:
             return
         canvas = self._canvas
         width, height = canvas.winfo_width(), canvas.winfo_height()
+        ring = layout_ring(self._net, self._last_peer)
         sig = (width, height, self._selected, self._zoom, self._pan,
                tuple(sorted((c, n.state, n.kind) for c, n in self._net.nodes.items())),
-               tuple(sorted((e.a, e.b, e.kind, e.state, e.lock) for e in self._net.edges)))
+               tuple(sorted((e.a, e.b, e.kind, e.state, e.lock) for e in self._net.edges)),
+               tuple(sorted(ring.group.items())))
         if sig == self._schema_sig and not force:
             return
         self._schema_sig = sig
         canvas.delete('all')
         if width < 50 or height < 50:
             return
-        pos = layout_schematic(self._net)
         radius = (min(width, height) / 2 - 60) * self._zoom
         cx, cy = width / 2 + self._pan[0], height / 2 + self._pan[1]
-        xy = {call: (cx + x * radius, cy + y * radius) for call, (x, y) in pos.items()}
+        xy = {call: (cx + x * radius, cy + y * radius) for call, (x, y) in ring.pos.items()}
+        anchor = {call: (cx + x * radius, cy + y * radius) for call, (x, y) in ring.anchors.items()}
         c = self._colors
+        bg = canvas.cget('background')
+        pale, spoke, lit = self._blend(c['off'], 0.45), self._blend(c['off'], 0.6), self._blend(c['up'], 0.55)
         selected = self._selected
-        # links last: they stay visible where destination lines cross them
-        edges = sorted(self._net.edges, key=lambda e: e.kind == 'link')
-        lock_marks = []
-        for edge in edges:
+        group = {dest: link for dest, link in ring.group.items() if link in anchor and dest in xy}
+
+        def via_anchor(a, b):
+            """way link -> destination of its own group: over the anchor, not across the core"""
+            if group.get(b) == a:
+                return (*xy[a], *anchor[a], *xy[b])
+            return (*xy[a], *xy[b])
+
+        # 1 (back) one pale spoke per link to the anchor of its group, short pale lines to the destinations
+        sizes = {}
+        for link in group.values():
+            sizes[link] = sizes.get(link, 0) + 1
+        for link, (ax, ay) in anchor.items():
+            if link in xy:
+                canvas.create_line(*xy[link], ax, ay, fill=spoke, width=2 + int(math.log2(1 + sizes.get(link, 0))))
+        for dest, link in group.items():
+            touch = selected in (dest, link)
+            if selected == dest:
+                canvas.create_line(*anchor[link], *xy[dest], fill=c['up'], width=2)
+            else:
+                canvas.create_line(*anchor[link], *xy[dest], fill=lit if touch else pale, width=1)
+        # 2 checked and measured ways; alternatives only for the selected destination (a selected link gets a
+        # counter instead of a fan over all its destinations)
+        alt_count = {}
+        for edge in self._net.edges:
             if edge.a not in xy or edge.b not in xy:
                 continue
-            (x1, y1), (x2, y2) = xy[edge.a], xy[edge.b]
-            touch = selected in (edge.a, edge.b)
-            if edge.kind == 'link':
-                # PRIO 10 (P10-3): transit locked -> dashed; the marks (E< E> T) near the link end, readable
-                # without colour (colour only as addition: warning)
-                canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=3,
-                                   dash=(8, 4) if 'T' in edge.lock.split() else None)
-                if edge.lock:
-                    lock_marks.append((x1 + (x2 - x1) * 0.7, y1 + (y2 - y1) * 0.7, edge.lock))
-            elif edge.kind == 'best':
-                canvas.create_line(x1, y1, x2, y2, fill=c['up'] if touch else c['off'], width=2 if touch else 1)
-            elif edge.kind == 'alt':
-                if touch:
-                    canvas.create_line(x1, y1, x2, y2, fill=c['wait'], dash=(4, 3))
+            if edge.kind == 'alt':
+                alt_count[edge.a] = alt_count.get(edge.a, 0) + 1
+                if edge.b == selected:
+                    canvas.create_line(*xy[edge.a], *xy[edge.b], fill=c['wait'], width=2, dash=(4, 3))
             elif edge.kind == 'nrr':
-                canvas.create_line(x1, y1, x2, y2, fill=c['own'], width=2, dash=(6, 2))
+                canvas.create_line(*via_anchor(edge.a, edge.b), fill=c['own'], width=2, dash=(6, 2))
             elif edge.kind == 'check':
-                canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=2, dash=(3, 3))
-        for x, y, text in lock_marks:   # on top of the lines, with a background so that it stays readable
-            item = canvas.create_text(x, y, text=text, fill=c['wait'], font='TkSmallCaptionFont', tags=('lock',))
-            box = canvas.bbox(item)
-            if box:
-                canvas.tag_lower(canvas.create_rectangle(box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1,
-                                                         fill=canvas.cget('background'), outline=c['wait'],
-                                                         tags=('lock',)), item)
-        dense = sum(1 for n in self._net.nodes.values() if n.kind == 'dest') > 60 * self._zoom   # zoomed: labels
+                canvas.create_line(*via_anchor(edge.a, edge.b), fill=c.get(edge.state, c['off']), width=2,
+                                   dash=(3, 3))
+        # 3 destinations
         for call, (x, y) in xy.items():
             node = self._net.nodes[call]
+            if node.kind == 'dest':
+                color = c.get(node.state, c['off'])
+                size = 6 if call == selected else 4
+                canvas.create_oval(x - size, y - size, x + size, y + size, fill=color,
+                                   outline=c['own'] if call == selected else color,
+                                   width=3 if call == selected else 1, tags=('node', f'n:{call}'))
+        # 4 (front) the core: links with their lock marks, own node and links, labels on a background
+        lock_marks = []
+        for edge in self._net.edges:
+            if edge.kind != 'link' or edge.a not in xy or edge.b not in xy:
+                continue
+            (x1, y1), (x2, y2) = xy[edge.a], xy[edge.b]
+            # PRIO 10 (P10-3): transit locked -> dashed; the marks (E< E> T) near the link end, readable
+            # without colour (colour only as addition: warning)
+            canvas.create_line(x1, y1, x2, y2, fill=c.get(edge.state, c['off']), width=3,
+                               dash=(8, 4) if 'T' in edge.lock.split() else None)
+            if edge.lock:
+                lock_marks.append((x1 + (x2 - x1) * 0.7, y1 + (y2 - y1) * 0.7, edge.lock))
+        labels = LabelPlacer()
+
+        def boxed(x, y, text, color, anchor_='center', tags=()):
+            item = canvas.create_text(x, y, text=text, fill=color, font='TkSmallCaptionFont', anchor=anchor_,
+                                      tags=tags)
+            box = canvas.bbox(item)
+            if box:
+                canvas.tag_lower(canvas.create_rectangle(box[0] - 2, box[1] - 1, box[2] + 2, box[3] + 1, fill=bg,
+                                                         outline=color, tags=tags), item)
+                labels.take(box, force=True)
+
+        for x, y, text in lock_marks:   # on top of the lines, with a background so that it stays readable
+            boxed(x, y, text, c['wait'], tags=('lock',))
+        for call, (x, y) in xy.items():
+            node = self._net.nodes[call]
+            if node.kind == 'dest':
+                continue
             size = {'own': 9, 'link': 7}.get(node.kind, 4)
             color = c.get(node.state, c['off'])
-            outline = c['own'] if call == selected else color
-            canvas.create_oval(x - size, y - size, x + size, y + size, fill=color, outline=outline,
+            canvas.create_oval(x - size, y - size, x + size, y + size, fill=color,
+                               outline=c['own'] if call == selected else color,
                                width=3 if call == selected else 1, tags=('node', f'n:{call}'))
             if node.kind == 'own':
-                canvas.create_text(x, y - size - 4, text=node_label(node), anchor='s', fill=color,
-                                   font='TkSmallCaptionFont', tags=('node', f'n:{call}'))
-            elif node.kind != 'dest' or not dense or call == selected:
-                anchor = 'w' if x >= cx else 'e'
-                offset = size + 4 if anchor == 'w' else -size - 4
-                canvas.create_text(x + offset, y, text=node_label(node), anchor=anchor, fill=color,
-                                   font='TkSmallCaptionFont', tags=('node', f'n:{call}'))
+                boxed(x, y - size - 4, node_label(node), color, 's', ('node', f'n:{call}'))
+            else:
+                right = x >= cx
+                boxed(x + (size + 4 if right else -size - 4), y, node_label(node), color, 'w' if right else 'e',
+                      ('node', f'n:{call}'))
+                if call == selected and alt_count.get(call):
+                    boxed(x, y + size + 12, self._getTabStr('rt_net_alt_count').format(n=alt_count[call]),
+                          c['wait'], 'n')
+        # 5 labels of the destinations: from the same zoom step as before (the selected one always), and
+        # only where they hit no other label
+        dense = sum(1 for n in self._net.nodes.values() if n.kind == 'dest') > 60 * self._zoom
+        order = sorted(xy, key=lambda k: (k != selected, k))
+        for call in order:
+            node = self._net.nodes[call]
+            if node.kind != 'dest' or (dense and call != selected):
+                continue
+            x, y = xy[call]
+            if call != selected and not (0 <= x <= width and 0 <= y <= height):
+                continue
+            angle = math.atan2(y - cy, x - cx)          # outwards, away from the ring
+            right = x >= cx
+            item = canvas.create_text(x + 8 * math.cos(angle) + (2 if right else -2), y + 8 * math.sin(angle),
+                                      text=node_label(node), anchor='w' if right else 'e',
+                                      fill=c['own'] if call == selected else c.get(node.state, c['off']),
+                                      font='TkSmallCaptionFont', tags=('node', f'n:{call}'))
+            box = canvas.bbox(item)
+            if box and not labels.take(box, force=call == selected):
+                canvas.delete(item)
 
     # ---- zoom / move (schema) ------------------------------------------------------------------
     def _zoom_by(self, factor: float, at=None):

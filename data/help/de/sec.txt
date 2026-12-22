@@ -49,7 +49,8 @@ SEC ALLOW <port> ADD|DEL <call> Eintrag: MD1ABC-3 nur diese SSID,
                  Verbindungen und Baken sind nie betroffen. Rufzeichen
                  sind fälschbar: die Liste hält Gelegenheitsnutzer fern,
                  sie ersetzt kein Passwort. TELNET-Ports haben ihren eigenen
-                 Login und keine Allowlist (ON wird abgelehnt).
+                 Login und keine Allowlist (ON wird abgelehnt), ebenso eine
+                 Port-Nummer ohne eingerichteten Port.
 SEC UNLOCK <call> [dienst]  Wartezeit nach Fehllogins aufheben
 SEC ACK <id>|ALL     Meldungen als gesehen markieren
 Kurzformen: SEC B, C, E, T, R, W, N (BAN, UNBAN, CALL, UNLOCK, ACK voll).

@@ -100,8 +100,7 @@ class TestGuestException(unittest.TestCase):
                 self.assertNotIn('guest_unverified', msg)
 
     def test_only_sysop_only_local(self):
-        # ('MD7SYP@MD5BBS...' stays local: the UserDB home BBS of the sysop wins, as for every SP)
-        for to, sysop in (('MD4ABC', 'MD7SYP'),
+        for to, sysop in (('MD4ABC', 'MD7SYP'), ('MD7SYP@MD5BBS.#ABC.DEU.EU', 'MD7SYP'),   # typed @ wins: forward
                           ('MD7FAR', 'MD7FAR')):         # a sysop whose learned home BBS would forward it
             with self.subTest(to=to):
                 c, bbs, _ = _box(exception=True, sysop=sysop)
@@ -131,6 +130,23 @@ class TestUsersUnchanged(unittest.TestCase):
                     (msg,), _kw = bbs.submit_prepared.call_args
                     self.assertFalse(msg['subject'].startswith('[unverified]'))
                     self.assertNotIn('guest_unverified', msg)
+
+
+class TestTypedBBSWins(unittest.TestCase):
+    """ TESTBBS>BBS-28 at the prompt: SP CALL@BBS keeps the typed BBS, the text names the way """
+
+    def test_sp_prompt(self):
+        for to, bbs, text in (('MD7FAR@MD9BBS.#AB.DEU.EU', 'MD9BBS.#AB.DEU.EU', '# Routing: MD9BBS.#AB.DEU.EU'),
+                              ('MD7FAR', 'MD5BBS.#ABC.DEU.EU', '# Routing: MD5BBS.#ABC.DEU.EU'),
+                              ('MD7FAR@MD1BBS.#TST.DEU.EU', 'MD1BBS.#TST.DEU.EU', '# Local message.')):
+            with self.subTest(to=to):
+                c, bbs_obj, _ = _box(guest=False)
+                out = _cmd(c, '_cmd_box_sp', to)
+                self.assertIn(text, out)
+                self.assertEqual(c._out_msg['recipient_bbs'], bbs)
+                _write(c)
+                (msg,), _kw = bbs_obj.submit_prepared.call_args
+                self.assertEqual((msg['receiver'], msg['recipient_bbs']), ('MD7FAR', bbs))
 
 
 if __name__ == '__main__':
