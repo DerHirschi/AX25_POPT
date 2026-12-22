@@ -58,8 +58,9 @@ _PART_FIELDS = {
     'sensor':     {'name': 'text', 'above': 'num', 'below': 'num', 'hysteresis': 'num'},
     'cli':        {'command': 'text'},
     'mqtt':       {'topic': 'text'},
-    'dx_mode':    {'active': 'bool', 'port': 'int'},          # condition only
+    'dx_mode':    {'on': 'bool', 'by': 'text', 'port': 'int'},          # trigger (X-G3)
 }
+_COND_FIELDS = dict(_PART_FIELDS, dx_mode={'active': 'bool', 'port': 'int'})    # condition (X-G2)
 _ACTION_FIELDS = {
     'gpio_set':     {'pin': 'int', 'on': 'value', 'off': 'value'},
     'gpio_pulse':   {'pin': 'int', 'seconds': 'num'},
@@ -147,7 +148,7 @@ def schema_errors(rule) -> list:
         if ckind not in CONDITIONS:
             errors.append(f"condition: unknown type {ckind!r}")
         else:
-            errors += _check_fields(cond, _PART_FIELDS[ckind], 'condition')
+            errors += _check_fields(cond, _COND_FIELDS[ckind], 'condition')
     actions = rule.get('actions')
     if not isinstance(actions, list) or not 1 <= len(actions) <= ACTIONS_MAX:
         errors.append(f"actions: 1 to {ACTIONS_MAX} needed")
