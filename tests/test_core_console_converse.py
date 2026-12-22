@@ -20,8 +20,8 @@ class FakeCfg:
     def __init__(self, converse=None, ports=None, node_call='MD1NOD'):
         self.converse = ccfg.normalize_converse_cfg(converse or {})
         self.stations = {'MD1NOD': {'stat_parm_cli': CLI_TYP_NODE}, 'MD1ABC': {'stat_parm_cli': CLI_TYP_SYSOP}}
-        self.ports = ports if ports is not None else {0: {'parm_PortTyp': 'KISSTCP'},
-                                                      1: {'parm_PortTyp': 'TELNET', 'parm_PortParm': ('127.0.0.1', 10095)}}
+        telnet = {'parm_PortTyp': 'TELNET', 'parm_PortParm': ('127.0.0.1', 10095)}
+        self.ports = ports if ports is not None else {0: {'parm_PortTyp': 'KISSTCP'}, 1: telnet}
         self.routing = {'node_call': node_call}
         self.web = {'sys': {'port': 10096}, 'bbs': {'port': 10097}}
         self.stored = []
