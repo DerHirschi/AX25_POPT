@@ -157,7 +157,8 @@ class RouteAuditWindow(PoPTToplevel):
         self._other = None                              # SortableTree, built per table
         self._build_suggestions(body)
         self._status = ttk.Label(root, text='', anchor=tk.W)
-        self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
+        # packed at the bottom before the pane: the pane gives up height, the status line stays in the window
+        self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=(2, 4), before=pane)
 
     def _build_suggestions(self, body):
         """ area 'suggestions' (R6): list, reason/benefit/risk of the chosen one, hide; packed instead of the

@@ -98,6 +98,10 @@ _DE_EN = {
     'stat_k_bytes': ('Bytes', 'Bytes'),
     'stat_k_active_ports': ('Aktive Ports', 'Active ports'),
     'stat_k_busy_max': ('Höchste Belegung (10 min)', 'Highest load (10 min)'),
+    # overview: key figures as a list when the tiles do not fit (columns)
+    'stat_win_kpi_name': ('Kennzahl', 'Key figure'),
+    'stat_win_kpi_value': ('Wert', 'Value'),
+    'stat_win_kpi_delta': ('Änderung', 'Change'),
 }
 # frame types: counts and bytes per type (names stay as on the air)
 for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', 'FRMR'):
@@ -107,6 +111,12 @@ for _ft in ('I', 'SABM', 'DM', 'DISC', 'REJ', 'SREJ', 'RR', 'RNR', 'UI', 'UA', '
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP - filled by DEV-GUI
 _TR_STAT = {}
 _TR_STAT['stat_menu_data'] = ('Gegevens', 'Données', 'Data', 'Dane', 'Dados', 'Dati', 'Данные', 'Дані', 'Datos')
+_TR_STAT['stat_win_kpi_name'] = ('Kengetal', 'Indicateur', 'Ukazatel', 'Wskaźnik', 'Indicador', 'Indicatore',
+                                  'Показатель', 'Показник', 'Indicador')
+_TR_STAT['stat_win_kpi_value'] = ('Waarde', 'Valeur', 'Hodnota', 'Wartość', 'Valor', 'Valore', 'Значение', 'Значення',
+                                   'Valor')
+_TR_STAT['stat_win_kpi_delta'] = ('Verandering', 'Variation', 'Změna', 'Zmiana', 'Variação', 'Variazione', 'Изменение',
+                                   'Зміна', 'Cambio')
 
 # DEV-Multicast (M4): statistics provider 'mcast' (ax25/ax25_ports/mcast/stat_provider.py)
 # key: (DE, EN, NL); the other eight languages follow via DEV-GUI, until then English

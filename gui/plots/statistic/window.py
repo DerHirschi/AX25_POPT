@@ -199,7 +199,8 @@ class StatWindow(PoPTToplevel):
         pane.add(self.body, weight=5)
 
         self._status = ttk.Label(root, text='', anchor=tk.W)
-        self._status.pack(fill=tk.X, padx=6, pady=(2, 4))
+        # packed at the bottom before the pane: the pane gives up height, the status line stays in the window
+        self._status.pack(side=tk.BOTTOM, fill=tk.X, padx=6, pady=(2, 4), before=pane)
 
     def _reset_port_stat(self):
         """ menu Data > delete all: the port statistics (as in the former port statistics window) """
@@ -394,7 +395,8 @@ class StatWindow(PoPTToplevel):
         self._area_titles = {a['id']: tr(a['title_key']) for a in self.model.nav()}
         if self.model.area == OVERVIEW:
             ttk.Label(self.body, text=tr('stat_win_kpis')).pack(anchor=tk.W, padx=6, pady=(4, 0))
-            self._tiles = KpiTiles(self.body, tr)
+            # all areas: tiles as far as they fit beside the events list, else as a list (no main scroll, GUI-2 R42)
+            self._tiles = KpiTiles(self.body, tr, max_h=self._overview_tiles_room)
             self._tiles.pack(fill=tk.X, padx=4)
             ttk.Label(self.body, text=tr('stat_win_events')).pack(anchor=tk.W, padx=6, pady=(8, 0))
             self._events = EventsPanel(self.body, tr, height=5)     # grows with the window, no main scroll
@@ -528,6 +530,18 @@ class StatWindow(PoPTToplevel):
             widget.set_data(result)
 
     # ================================================================ audit area (PRIO 71)
+    def _overview_tiles_room(self) -> int:
+        """ px left for the KPI tiles: the panel minus the other overview widgets at their requested height
+        (labels, events list with its 5 rows) """
+        used = 0
+        for child in self.body.winfo_children():
+            if child is self._tiles:
+                continue
+            pad = child.pack_info().get('pady', 0) if child.winfo_manager() == 'pack' else 0
+            parts = [int(float(p)) for p in str(pad).strip('()').replace(',', ' ').split()] or [0]
+            used += child.winfo_reqheight() + (sum(parts) if len(parts) > 1 else 2 * parts[0])
+        return self.body.winfo_height() - used - 8
+
     def _build_audit(self):
         """ filter bar, tiles, events per hour by severity, event list """
         tr = self._getTabStr
