@@ -279,6 +279,8 @@ _DE_EN = {
     'web_grp_conn': ('Verbindung', 'Connection'),
     'web_grp_limits': ('Grenzwerte', 'Limits'),
     'web_grp_funcs': ('Funktionen der Webseite', 'Web page functions'),
+    # R40 folding pane in the monitor (gui_classes/guiCL_pane, Direwolf monitor): too little height to open it
+    'mpane_too_small': ('zu wenig Platz', 'too little room'),
     'web_restart_note': ('Nur hier lokal einstellbar, nie per Fernwartung. Änderungen gelten beim Speichern sofort.',
                          'Can only be set here, locally, never by remote admin. Changes take effect at once when '
                          'saved.'),
@@ -1010,6 +1012,8 @@ _TR_MON = {
     'web_grp_funcs': ('Functies van de webpagina', 'Fonctions de la page web', 'Funkce webové stránky',
                       'Funkcje strony WWW', 'Funções da página web', 'Funzioni della pagina web',
                       'Функции веб-страницы', 'Функції веб-сторінки', 'Funciones de la página web'),
+    'mpane_too_small': ('te weinig ruimte', 'pas assez de place', 'málo místa', 'za mało miejsca', 'pouco espaço',
+                        'spazio insufficiente', 'мало места', 'замало місця', 'poco espacio'),
     'web_restart_note': (
         'Alleen hier lokaal in te stellen, nooit via beheer op afstand. Wijzigingen gelden direct bij het opslaan.',
         'Réglable uniquement ici, en local, jamais à distance. Les modifications prennent effet dès l’enregistrement.',
