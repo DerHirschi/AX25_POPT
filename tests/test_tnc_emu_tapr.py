@@ -210,7 +210,7 @@ class TestTaprLinks(TaprBase):
     def test_monitor_in_cmd_mode_not_while_connected(self):
         self.s.on_monitor('U', ['MD2A', 'CQ'], 'fm MD2A to CQ ctl UI^ pid F0', b'beacon')
         out = self.s.take_output()
-        self.assertIn(b'fm MD2A to CQ ctl UI^ pid F0\r\nbeacon\r\n', out)
+        self.assertIn(b'MD2A>CQ:beacon\r\n', out)             # TNC-2 format (Fehlerjagd R42 F2)
         self.assertTrue(out.endswith(PROMPT))
         self.connect()
         self.s.on_monitor('U', ['MD2A', 'CQ'], 'fm MD2A to CQ ctl UI^ pid F0', b'beacon')

@@ -6,6 +6,8 @@ The TAPR commands are translated into the TF commands of TFCommands (channel 0 =
 the one stream), so both interfaces share one state. Only stream A (channel 1) is used. Own code after the
 documented TAPR behaviour; the user texts ('cmd:', '*** CONNECTED to', '?EH', 'was') are interface texts.
 """
+import re
+
 from .channels import STATUS
 from .tf_text import (
     R_ERR, R_MSG, CRLF, EV_CONNECTED, EV_DISCONNECTED, EV_BUSY, EV_FAILURE, EVENTS_LINK_DOWN, EVENT_TEXT,
@@ -30,6 +32,28 @@ OFF_WORDS = ('OFF', 'NO', 'N', '0')
 
 def _onoff(value) -> str:
     return 'ON' if value else 'OFF'
+
+
+# TF monitor header of monitor.tf_header(): 'fm SRC to DST [via D1 D2*] ctl CTL [pid NN]'
+_TF_HEAD = re.compile(r'^fm (\S+) to (\S+)(?: via (.+?))? ctl (\S+)')
+
+
+def tnc2_monitor(tf_header: str, info, stamp: str = '', headerln: bool = False) -> bytes:
+    """ Fehlerjagd R42 F2: a monitored frame the way a TAPR TNC-2 shows it and APRS programs (Xastir, YAAC,
+    UI-View) parse it: 'SRC>DST,D1,D2*:info' on one line (HEADERLN ON: info on the next line). Frames without
+    info: 'SRC>DST <CTL>'. A header of another form is shown as it is, followed by the info line. """
+    match = _TF_HEAD.match(str(tf_header))
+    if match is None:
+        out = encode_text(str(tf_header) + stamp) + CRLF
+        return out + (bytes(info) + CRLF if info else b'')
+    src, dst, via, ctl = match.groups()
+    head = f'{src}>{dst}' + ''.join(',' + digi for digi in (via.split() if via else ())) + stamp
+    if not info:
+        return encode_text(f'{head} <{ctl}>') + CRLF
+    data = bytes(info)
+    while data[-1:] in (b'\r', b'\n'):
+        data = data[:-1]                # the line end is the TNC's, as on a TNC-2: no empty line after it
+    return encode_text(head + ':') + (CRLF if headerln else b'') + data + CRLF
 
 
 def status_texts(event: str, call: str, digis=()) -> str:
@@ -63,6 +87,7 @@ class TaprMode:
         self.mon_on = True
         self.mcom = False
         self.mcon = False
+        self.headerln = False           # HEADERLN: monitor info on its own line (TNC-2 default OFF)
         self._held_c = 0                # ^C held back in transparent mode
         self._last_byte = None          # monotonic time of the last client byte (guard time)
         self._prompt_due = False
@@ -196,12 +221,8 @@ class TaprMode:
             frame = table.monitor.popleft()
             if not show_monitor:
                 continue
-            header = frame.header
-            if s.state.v['K'] == 2:
-                header += s._stamp(frame.stamp)
-            s._out += encode_text(header) + CRLF
-            if frame.info:
-                s._out += bytes(frame.info) + CRLF
+            stamp = s._stamp(frame.stamp) if s.state.v['K'] == 2 else ''
+            s._out += tnc2_monitor(frame.header, frame.info, stamp, self.headerln)
         if self._prompt_due or (len(s._out) != out_before and self.sub == SUB_CMD and not self.line):
             self._prompt_due = False
             if self.sub == SUB_CMD:
@@ -341,6 +362,11 @@ class TaprMode:
         v = self.s.state.v
         self._flag(name, args, lambda: v['K'] == 2, lambda on: v.__setitem__('K', 2 if on else 0))
 
+    def c_headerln(self, name, args):
+        def set_(v):
+            self.headerln = v
+        self._flag(name, args, lambda: self.headerln, set_)
+
     def c_echo(self, name, args):
         v = self.s.state.v
         self._flag(name, args, lambda: bool(v['E']), lambda on: v.__setitem__('E', int(on)))
@@ -432,7 +458,8 @@ class TaprMode:
         st = self.s.state
         lines = [
             f'AUTOLF {_onoff(st.v["A"])}', f'CMSG {_onoff(st.v["U"])}', f'CTEXT {st.utext.decode("latin-1")}',
-            f'ECHO {_onoff(st.v["E"])}', f'FRACK {max(1, st.v["F"] // 50)}', f'KISS {_onoff(self.kiss_on)}',
+            f'ECHO {_onoff(st.v["E"])}', f'FRACK {max(1, st.v["F"] // 50)}', f'HEADERLN {_onoff(self.headerln)}',
+            f'KISS {_onoff(self.kiss_on)}',
             f'MAXFRAME {st.v["O"]}', f'MCOM {_onoff(self.mcom)}', f'MCON {_onoff(self.mcon)}',
             f'MONITOR {_onoff(self.mon_on)}', f'MSTAMP {_onoff(st.v["K"] == 2)}',
             f'MYCALL {st.mycall or "NOCALL"}', f'PACLEN {self.paclen}', f'RETRY {st.v["N"]}',
@@ -452,6 +479,7 @@ class TaprMode:
         ('DISPLAY', 4, c_display),
         ('ECHO', 1, c_echo),
         ('FRACK', 2, c_frack),
+        ('HEADERLN', 3, c_headerln),
         ('KISSM', 5, c_kissm),
         ('KISS', 2, c_kiss),
         ('MONITOR', 1, c_monitor),

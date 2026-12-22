@@ -744,6 +744,7 @@ oder Ergänzungen gegenüber TF.
     DISPlay              → alle Werte  Trans, T         → Transparent
     Echo ON|OFF          → E           TXdelay 0..64    → T
     FRack 1..15 (s)      → F           Unproto call [VIA d,d] → C (Kanal 0)
+    HEAderln ON|OFF      → nur TAPR (Monitorzeile, s. u.)
     KIss ON|OFF          → nur Merker  USers 0|1        → Y
     KISSM                → sofort KISS
     Monitor ON|OFF       → M IU (+S bei MCOM, +C bei MCON)
@@ -757,5 +758,12 @@ oder Ergänzungen gegenüber TF.
   - KISS ohne KISS-Teil am Port: "?KISS not available".
 
   [PoPT] Nicht umgesetzt: BEACON/BTEXT, STREAMSW (mehrere Streams), DWAIT,
-  PACTIME, CMDTIME (fest 1 s), XFLOW, die Pause nach den drei ^C. Der
-  Monitorkopf hat das TF-Format (Abschnitt 9).
+  PACTIME, CMDTIME (fest 1 s), XFLOW, die Pause nach den drei ^C.
+
+  Monitor (Fehlerjagd R42 F2): Wie ein TNC-2 und wie APRS-Programme
+  (Xastir, YAAC, UI-View) es lesen: "QUELLE>ZIEL,DIGI1*,DIGI2:Info" in einer
+  Zeile; das Info-Ende (CR/LF) ersetzt das Zeilenende des TNC. Mit HEADERLN
+  ON steht die Info in der nächsten Zeile (Kopf endet mit ":"). Rahmen
+  ohne Info: "QUELLE>ZIEL <Steuerfeld wie in Abschnitt 9>". MSTAMP hängt den
+  Zeitstempel an den Kopf (vor ":"). Vorher stand hier der TF-Kopf; damit
+  erkannte Xastir kein Paket.
