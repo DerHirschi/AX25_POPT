@@ -77,19 +77,10 @@ def access_info(user_db, call: str) -> dict:
 
 def set_sysop_level(user_db, call: str) -> str:
     """ A2: the level 'admin' on the base call (own rights the sysop set are replaced). '' = ok, else an
-    error key or text. Goes through rights_manager.set_rights_level (DEV-Rechte RECHTE>PLAN-WIZARD-1: security
-    audit 'rights'/'level_set' with old and new value, held/volatile entries refused, one log line).
-    Bridge until DEV-UserDB 2fcb6e75 is in the integration branch: without it the level is set here. """
-    from UserDB import rights_manager as rm
-    setter = getattr(rm, 'set_rights_level', None)
-    if setter is not None:
-        return setter(base_call(call), ADMIN, user_db, by='wizard')
-    entry = user_db.get_entry(base_call(call), add_new=True)
-    if entry is None:
-        return 'rights_err_call'
-    entry.rights = ADMIN
-    user_db.save_data()
-    return ''
+    error key. Goes through rights_manager.set_rights_level (DEV-Rechte RECHTE>PLAN-WIZARD-1/-2: security
+    audit 'rights'/'level_set' with old and new value, held/volatile entries refused, one log line). """
+    from UserDB.rights_manager import set_rights_level
+    return set_rights_level(base_call(call), ADMIN, user_db, by='wizard')
 
 
 def check_prp(state) -> list:

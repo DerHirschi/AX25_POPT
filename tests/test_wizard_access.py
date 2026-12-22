@@ -182,7 +182,7 @@ class TestSysopLevel(unittest.TestCase):
         db = _FakeUserDB()
         run = _walk(user_db=db)
         run.ctx = {'user_db': db}
-        with mock.patch.object(rm, 'set_rights_level', create=True,
+        with mock.patch.object(rm, 'set_rights_level',
                                new=lambda call, level, user_db=None, by='local': got.append((call, level, by)) or ''):
             self.assertTrue(run.finish())
         self.assertEqual(got, [('MD1ABC', 'admin', 'wizard')])
@@ -193,7 +193,7 @@ class TestSysopLevel(unittest.TestCase):
         db = _FakeUserDB()
         run = _walk(user_db=db)
         run.ctx = {'user_db': db}
-        with mock.patch.object(rm, 'set_rights_level', create=True, new=lambda *a, **k: 'rights_err_call'):
+        with mock.patch.object(rm, 'set_rights_level', new=lambda *a, **k: 'rights_err_call'):
             self.assertFalse(run.finish())
         self.assertEqual(run.results[-1].text_key, 'wz_res_ac_lv_fail')
         self.assertFalse(getattr(db.db.get('MD1ABC'), 'rights', None))
