@@ -18,7 +18,12 @@
       N5  netrom  a destination's best route changed >= n5_changes times in 24 h only between two
                   neighbours whose quality differs by < n5_diff_pct % (facts 'pingpong')         risk high
     N4/N5 act on the whole network: hint and jump to the routing window only, never a take-over.
-    APRS (P1/P2) and BBS (B1/B2) follow with their providers (R4/R5).
+      P1  aprs    own beacon path asks for more hops than needed: more than p1_max_hops in all and more
+                  than the own echo came back over (no echo: rule of thumb, fixed 1, mobile 2) risk medium
+      P2  aprs    a digi carries more than p2_share_pct % of the RF paths of 24 h and was not heard
+                  for p2_silent_min minutes                                                     risk low
+    P1 is a hint only (the beacon is sending behaviour, PLAN F-decision): never a take-over.
+    BBS (B1/B2) follow with its provider (R5).
 """
 import hashlib
 from dataclasses import dataclass, field
@@ -43,11 +48,15 @@ DEFAULTS = {
     'n4_dests': 3,
     'n5_changes': 6,
     'n5_diff_pct': 20,
+    'p1_max_hops': 2,
+    'p2_share_pct': 50,
+    'p2_silent_min': 30,
 }
 LIMITS = {'window_days': (1, 365), 'a1_direct_days': (1, 90), 'a2_min_tries': (2, 1000), 'a2_bad_pct': (0, 100),
           'a2_good_pct': (0, 100), 'a2_good_min': (1, 1000), 'a3_dead_days': (1, 3650), 'n1_changes': (2, 1000),
           'n3_dead_h': (1, 8760), 'n4_changes': (2, 10000), 'n4_dests': (1, 1000), 'n5_changes': (2, 1000),
-          'n5_diff_pct': (1, 100)}
+          'n5_diff_pct': (1, 100), 'p1_max_hops': (1, 7), 'p2_share_pct': (1, 100),
+          'p2_silent_min': (1, 10080)}
 
 
 @dataclass
@@ -291,9 +300,55 @@ def rule_n5(data, now, cfg):
     return out
 
 
+def rule_p1(data, now, cfg):
+    """ facts['own_beacon_paths'] = [{'call', 'port', 'path', 'hops', 'echo_hops', 'fixed'}] (DEV-APRS R4) """
+    c = settings(cfg)
+    out = []
+    for item in (_facts(data, 'aprs').get('own_beacon_paths') or []):
+        if not isinstance(item, dict):
+            continue
+        call, port, path = str(item.get('call', '')), str(item.get('port', '')), str(item.get('path', ''))
+        hops, echo = _num(item.get('hops')), item.get('echo_hops')
+        if echo is not None:
+            need, basis_key = max(1, _num(echo)), 'echo'
+        else:
+            need, basis_key = (1 if item.get('fixed') else 2), 'rule'
+        if not call or hops <= c['p1_max_hops'] or hops <= need:
+            continue
+        out.append(Suggestion(
+            id=f'P1|aprs|{call}|{port}', kind='aprs', rule='P1', title_key='ra_s_p1',
+            params={'call': call, 'port': port}, reason_key=f'ra_s_p1_reason_{basis_key}',
+            reason_params={'path': path, 'hops': hops, 'need': need}, benefit_key='ra_s_p1_benefit',
+            risk='medium', target=('aprs_settings', call), basis=('P1', call, port, path, need)))
+    return out
+
+
+def rule_p2(data, now, cfg):
+    """ facts['digi_share'] = {digi: share 0..1 of the RF paths of 24 h}, facts['digi_last'] = {digi: epoch} """
+    c = settings(cfg)
+    facts = _facts(data, 'aprs')
+    last = facts.get('digi_last') or {}
+    out = []
+    for digi, share in sorted((facts.get('digi_share') or {}).items()):
+        try:
+            pct = int(round(float(share) * 100))
+            seen = float(last[digi])
+        except (KeyError, TypeError, ValueError):
+            continue                        # share or last heard unknown: no suggestion
+        silent = int((now - seen) // 60)
+        if pct <= c['p2_share_pct'] or silent < c['p2_silent_min']:
+            continue
+        out.append(Suggestion(
+            id=f'P2|aprs|{digi}', kind='aprs', rule='P2', title_key='ra_s_p2', params={'digi': digi},
+            reason_key='ra_s_p2_reason', reason_params={'digi': digi, 'pct': pct, 'min': silent},
+            benefit_key='ra_s_p2_benefit', risk='low', target=('aprs', digi), basis=('P2', digi, seen),
+            since=seen))
+    return out
+
+
 RULES = (('A1', 'ax25', rule_a1), ('A2', 'ax25', rule_a2), ('A3', 'ax25', rule_a3),
          ('N1', 'netrom', rule_n1), ('N3', 'netrom', rule_n3), ('N4', 'netrom', rule_n4),
-         ('N5', 'netrom', rule_n5))
+         ('N5', 'netrom', rule_n5), ('P1', 'aprs', rule_p1), ('P2', 'aprs', rule_p2))
 RISK_ORDER = {r: i for i, r in enumerate(reversed(RISKS))}
 
 
