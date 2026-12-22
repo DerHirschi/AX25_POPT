@@ -3,11 +3,11 @@
 | | |
 |---|---|
 | Status | draft, content DEV-FileTransfer (FILETRANSFER>DOKU-2, FILETRANSFER>DOKU-6), text DEV-Doku; reviewed by DEV-FileTransfer (FILETRANSFER>DOKU-3) |
-| Version | no version field; follows PoPT version (VER) – document 2026-12-22 (R39 `2f65eaf6`; not yet merged: `feature/ft-winstop` `ecfa4949`, `feature/ft-telnet-guest` `b8b154e2`) |
+| Version | no version field; follows PoPT version (VER) – document 2026-12-22 (R39 `2f65eaf6`; WinSTOP `feature/ft-winstop` 8969ba7c + 00ca154d + b621497a; not yet merged: `feature/ft-telnet-guest` `b8b154e2`) |
 | Owner | DEV-FileTransfer |
-| Code | `cli/cli_commands/cli_cmd_share.py` (`CliCmdShare`, `send_entry`, `serve_yapp_ri`), `ax25/ax25_ft/share_area.py` (file system, read only), `ax25/ax25_ft/share_upload.py` (uploads), `ax25/ax25_ft/ax25FileTransfer.py` (`send_success_line()`, `_ask()`, #BIN# answers), `ax25/ax25_ft/ft_rx_guard.py` (`decide_rx()`, `headless_decision()`), `ax25/ax25_ft/ft_ask.py`, `ax25/ax25_ft/ft_resume.py` (`resume_key`, `ResumableRxFile`), `ax25/ax25_ft/ft_yapp.py`, `ax25/ax25_ft/ft_didadit.py`; not yet merged: `ft_resume.py` `foreign_fragment()`, `ResumableRxFile.adopt()` (`feature/ft-winstop` `ecfa4949`), `ft_rx_guard.py` `is_guest()`, `ft_ask.py` `AskRequest.guest` (`feature/ft-telnet-guest` `b8b154e2`) |
+| Code | `cli/cli_commands/cli_cmd_share.py` (`CliCmdShare`, `send_entry`, `serve_yapp_ri`), `ax25/ax25_ft/share_area.py` (file system, read only), `ax25/ax25_ft/share_upload.py` (uploads), `ax25/ax25_ft/ax25FileTransfer.py` (`send_success_line()`, `_ask()`, #BIN# answers), `ax25/ax25_ft/ft_rx_guard.py` (`decide_rx()`, `headless_decision()`), `ax25/ax25_ft/ft_ask.py`, `ax25/ax25_ft/ft_resume.py` (`resume_key`, `ResumableRxFile`), `ax25/ax25_ft/ft_yapp.py`, `ax25/ax25_ft/ft_didadit.py`; WinSTOP: `ft_resume.py` `foreign_fragment()`, `ResumableRxFile.adopt()` (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a); not yet merged: `ft_rx_guard.py` `is_guest()`, `ft_ask.py` `AskRequest.guest` (`feature/ft-telnet-guest` `b8b154e2`) |
 | Layer | AX.25 L7, text in I frames (PID 0xF0), CR as line end; the transfers themselves use AutoBIN, YAPP or DIDADIT on the same connection |
-| Tests | `tests/test_ft_share.py`, `tests/test_ft_upload.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_ask.py`, `tests/test_ft_rx_security.py`, `tests/test_ft_bin.py`, `tests/test_ft_yapp.py`, `tests/test_ft_didadit.py`; not yet merged: `tests/test_ft_winstop.py` (`ecfa4949`), `tests/test_ft_telnet_guest.py` (`b8b154e2`) |
+| Tests | `tests/test_ft_share.py`, `tests/test_ft_upload.py`, `tests/test_ft_yapp_ri.py`, `tests/test_ft_ask.py`, `tests/test_ft_rx_security.py`, `tests/test_ft_bin.py`, `tests/test_ft_yapp.py`, `tests/test_ft_didadit.py`; WinSTOP: `tests/test_ft_winstop.py` (8969ba7c + 00ca154d + b621497a); not yet merged: `tests/test_ft_telnet_guest.py` (`b8b154e2`) |
 
 ## Kurzfassung (Deutsch)
 
@@ -20,9 +20,8 @@ Das Flag `D` in der Stationskennung beschreibt `cli_station_ident_login.md`. Fre
 Uploads sind ab Werk aus; der Sysop schaltet sie in `ft_cfg` ein. Echte Gegentests mit FBB, BPQ, TNN, OpenBCM
 oder LinKT fehlen noch.
 
-Noch nicht integriert: DIDADIT darf einen AutoBIN-Rest derselben Station mit gleichem Namen und gleicher Größe
-fortsetzen (Nachweis PARTMD5 beim Sender); YAPP setzt nur dieselbe Datei fort, sonst CN `resume: other file`
-(`feature/ft-winstop` `ecfa4949`). Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station
+Neu (WinSTOP, `feature/ft-winstop` 8969ba7c + 00ca154d + b621497a): DIDADIT darf einen AutoBIN-Rest derselben Station mit gleichem Namen und gleicher Größe
+fortsetzen (Nachweis PARTMD5 beim Sender); YAPP setzt nur dieselbe Datei fort, sonst CN `resume: other file`. Ein Telnet-Gast gilt beim Dateiempfang nie als bekannte Station
 (`feature/ft-telnet-guest` `b8b154e2`).
 
 ## 1. Purpose
@@ -221,7 +220,7 @@ same peer (base call of the L2 connection), the same protocol, name, size, date 
 these). The same name with other content → new file, nothing appended. The partial file lies in
 `<rx_dir>/.popt_ft/<key>.popt-part` plus `.json` (local).
 
-Not yet merged (`feature/ft-winstop` `ecfa4949`):
+WinSTOP (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a):
 
 - Exception to "same protocol": DIDADIT may continue an AutoBIN rest. Key: station + name + size. The sender
   proves the content with PARTMD5. PoPT asks again for the last `didadit_resume_back` bytes (512, 0–65536) and
@@ -273,7 +272,7 @@ Error texts of the share area: section 2.2.
 |---|---|---|
 | flag `D` | S4, 2.127.x (Dec 2026) | first version; older PoPT without `D` → peers use AutoBIN |
 | `FS`, YAPP RI, success line, ask, resume | 2.127.x (Dec 2026) | first version as described here |
-| resume | not yet merged (`feature/ft-winstop` `ecfa4949`) | DIDADIT continues an AutoBIN rest; YAPP resumes the same file only (CN `resume: other file`) |
+| resume | WinSTOP (`feature/ft-winstop` 8969ba7c + 00ca154d + b621497a) | DIDADIT continues an AutoBIN rest; YAPP resumes the same file only (CN `resume: other file`) |
 | ask | not yet merged (`feature/ft-telnet-guest` `b8b154e2`) | telnet guest never a known station |
 
 ## 8. Compatibility with FBB, TNN and BPQ
