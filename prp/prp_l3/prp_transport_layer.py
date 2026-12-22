@@ -17,6 +17,7 @@ from classes.CLbuffers import ListBuffer, ByteArrayBuffer, LockedDict
 from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_OPT_L3_DATA, PRP_OPT_L3_ACK, PRP_OPT_L3_SYN, PRP_OPT_L3_FIN, \
     PRP_OPT_L3_RST, PRP_OPT_L3_ERROR, PRP_OPT_ESC_CLI
 from prp.prp_l3.prp_transport_states import PRPState, get_transition
+from prp.prp_errors import PrpDecodeError
 
 
 class PRPTransportLayer:
@@ -376,7 +377,7 @@ class PRPTransportLayer:
         """
 
         if len(payload) < 1:
-            raise EncodingWarning("L3-Payload zu kurz")
+            raise PrpDecodeError("L3-Payload zu kurz")
         # Unpacked PRP-Opt
         opt_id, is_prio, more_follow = unpacked_prp_opt
 
