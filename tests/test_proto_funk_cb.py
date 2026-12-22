@@ -35,6 +35,9 @@ END_MAX_S = 900.0               # virtual seconds from conn_disco to both ends c
 
 # regression limits of the key figures (measured 22.12. on R40, limit with margin; see the report)
 MIN_THROUGHPUT_BPS = 2.0
+# long run only: through the digi every frame is on air twice, Poisson foreign traffic loads the channel more
+# (measured 22.12. on R40 and R41b: 1.1 to 1.8 B/s in the worst runs, both trees)
+MIN_THROUGHPUT_BPS_HARD = 1.0
 MAX_AIR_MS_PER_BYTE = 150.0
 
 _RUNS = {}          # key -> result of one run (cached: several tests read the same run)
@@ -410,7 +413,9 @@ class _Base(unittest.TestCase):
     def assertRun(self, res):
         bad = {k: d for k, (ok, d) in res.ok.items() if not ok}
         self.assertFalse(bad, _desc(res.key))
-        self.assertGreaterEqual(res.figures['durchsatz_Bps'], MIN_THROUGHPUT_BPS, res.figures)
+        hard = 'digi' in res.key or 'poisson' in res.key
+        self.assertGreaterEqual(res.figures['durchsatz_Bps'], MIN_THROUGHPUT_BPS_HARD if hard else MIN_THROUGHPUT_BPS,
+                                res.figures)
         self.assertLessEqual(res.figures['sendezeit_je_nutzbyte_ms'], MAX_AIR_MS_PER_BYTE, res.figures)
 
     def each(self):
@@ -439,6 +444,14 @@ class TestFileTransfer(_Base):
             for v in self.each():
                 with self.subTest(' '.join(map(str, (proto,) + v))):
                     self.assertRun(run_ft(proto, *v, n=6000 if LANG else 2500))
+
+    def test_yapp_over_the_digi_arrives(self):
+        """ YAPP through the digi (every frame twice on air), seeds of the long run. Green on R40; on R41b (poll
+            first after T1) the receiver sees no data for over 120 s in these runs and aborts on its Tc, a partial
+            file stays (seed 2: 625 of 6000 byte) - see the report FUNK_CB_2212_GRUPPE2 """
+        for seed in (2, 9):
+            with self.subTest(seed=seed):
+                self.assertRun(run_ft('Yapp', 'digi', 'zeitplan', seed, n=6000))
 
     @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F1): DIDADIT receiver times out inside a block on air
     def test_didadit_file_arrives_unchanged(self):
