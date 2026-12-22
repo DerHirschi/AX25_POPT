@@ -22,6 +22,7 @@ from ax25.ax25_ports import ax25Port_KISS as kiss_mod
 from ax25.ax25_ports.ax25Port_AGWPE_TCP import AGWPE_TCP
 from ax25.ax25_ports.ax25Port_AX25Kernel import AX25KernelDEV
 from ax25.ax25_ports.ax25Port_KISS import KissTCP, KISSSerial
+from ax25.ax25_ports.port_limits import KISS_DEFAULTS
 
 from device_fakes import (FakeKissTnc, FakeAgwpe, PtySerial, FakeRawSocket, make_port, port_cfg, drain_rx,
                           tx_frame, ui_frame_bytes, wait_for)
@@ -234,9 +235,9 @@ class TestKissParametersG3(unittest.TestCase):
         self.addCleanup(logging.disable, logging.CRITICAL)
 
     def test_defaults_unchanged(self):
-        """ valid values give the same bytes as before G3 """
+        """ valid values give the same bytes as before G3; missing keys = factory values (R41-5 KISS_DEFAULTS) """
         params = Kiss({}).set_all_parameter()
-        self.assertEqual(params, bytes.fromhex('c00123c0' 'c002a0c0' 'c0031ec0' 'c0040fc0' 'c00500c0'))
+        self.assertEqual(params, bytes.fromhex('c0011ec0' 'c00250c0' 'c00328c0' 'c0040fc0' 'c00500c0'))
         params = Kiss({'parm_kiss_channel': 1, 'parm_kiss_F_Duplex': 1}).set_all_parameter()
         self.assertIn(bytes.fromhex('c01501c0'), params)
 
@@ -288,7 +289,7 @@ class TestKissParametersG3(unittest.TestCase):
     def test_not_a_number_uses_default(self):
         with self.assertLogs('PoPT', 'WARNING'):
             params = Kiss({'parm_kiss_Pers': 'abc'}).set_all_parameter()
-        self.assertIn(bytes.fromhex('c002a0c0'), params)
+        self.assertIn(bytes([0xC0, 0x02, KISS_DEFAULTS['parm_kiss_Pers'], 0xC0]), params)
 
     def test_fend_and_fesc_are_escaped(self):
         """ S1: persistence 192 (0xC0) and 219 (0xDB) go out as FESC TFEND / FESC TFESC """
@@ -302,7 +303,7 @@ class TestKissParametersG3(unittest.TestCase):
         """ the AX25 kernel (mkiss) escapes itself: no FEND, no escape in its list """
         params = Kiss({'parm_kiss_Pers': 192, 'parm_kiss_Slot': 219}).set_all_parameter_ax25kernel()
         self.assertEqual(params[1:3], [bytes.fromhex('02c0'), bytes.fromhex('03db')])
-        self.assertEqual(Kiss({}).set_all_parameter_ax25kernel()[0], bytes.fromhex('0123'))
+        self.assertEqual(Kiss({}).set_all_parameter_ax25kernel()[0], bytes([0x01, KISS_DEFAULTS['parm_kiss_TXD']]))
 
 
 class TestKissSmackModeG3(unittest.TestCase):
