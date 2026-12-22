@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Statistikfenster: Tabellen mit Rufzeichen (z. B. Stationen je Portgruppe, APRS, Mesh, Security) haben im
+  Rechtsklick-Menü „Monitor: nur dieses Rufzeichen“ und „Stationsmonitor“. Das Menü filtert und zeigt nur.
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
   es sieben Fälle:
   - Eine Station wird über Digis connectet, ist aber direkt zu hören.
