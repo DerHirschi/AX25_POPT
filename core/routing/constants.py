@@ -108,7 +108,7 @@ L4_IRTT = 1000            # start SRTT
 L4_RETRY = 3
 L4_MAX_CIRCUITS = 200     # all.h NUMCIR
 L4_MAX_TXQUEUE = 150      # itocir() overload protection
-L4_L2_WAIT_MAX = 600       # s, PoPT (NR-F1): longest wait of an L4 frame in the L2 queue before its T1 runs
+L4_L2_WAIT_MAX = 600       # s, PoPT (NR-F1): default params l4_l2_wait
 L4_GONE_KEEP = 900.0      # s, PoPT (NR-F2): partner address of an ended circuit kept for a late DISREQ
 L4_GRACE_GAP = 60.0       # s, PoPT (PRIO 64 A2): at most one retry grace per circuit in this time
 DEMAND_QUEUE_MAX = 50     # N- on demand: L3 frames kept while the link is being set up
@@ -140,6 +140,7 @@ DEFAULT_PARAMS = dict(
     # PoPT (NR-F1, slow links): L4 over a link that drains slower than the L4 T1
     l4_l2_queue=4,        # L4 hands no new frame to a link whose L2 queue holds this many L3 frames (0 = off)
     l4_irtt=L4_IRTT,      # start SRTT of a new circuit (x10 ms, TNN fixed 1000)
+    l4_l2_wait=L4_L2_WAIT_MAX,    # s, longest wait of an L4 frame in the L2 queue before its T1 runs
 )
 MESSTIME = 180            # l3local.h: L+ test interval (s)
 
@@ -149,5 +150,5 @@ PARAM_LIMITS = dict(
     l4_acktim=(1, 1000), timeout=(60, 54000), l4_timeout=(60, 54000), l3_max_time=(0, 60000), test_ssid=(0, 15), autoipr=(0, 3),
     max_nodes=(10, 5000), cir_hang=(10, 3600), link_fault=(0, 1),
     link_sabm=(0, 20), link_tries_fast=(1, 50), link_pause_max=(600, 7200),
-    l4_l2_queue=(0, 50), l4_irtt=(100, 10000),
+    l4_l2_queue=(0, 50), l4_irtt=(100, 10000), l4_l2_wait=(60, 3600),
 )

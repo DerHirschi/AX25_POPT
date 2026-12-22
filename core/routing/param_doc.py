@@ -292,6 +292,19 @@ DOC = {
                 'wiederholen.', 'Default 1000 as TheNetNode. Larger only if circuits over slow ways repeat right '
                 'at the start.'), unit='× 10 ms', origin='PoPT (NR-F1), TheNetNode L4_IRTT fest / fixed',
         gui=_P),
+    'params.l4_l2_wait': Doc(
+        'l4', ('L4: höchste Wartezeit in der L2-Warteschlange', 'L4: longest wait in the L2 queue'),
+        ('So lange darf ein L4-Rahmen in der L2-Warteschlange eines Links warten, bevor sein T1 doch läuft.',
+         'How long an L4 frame may wait in the L2 queue of a link before its T1 runs anyway.'),
+        ('Gegen Links, die oben bleiben, aber nicht abfließen (Gegenstelle meldet dauernd busy, DAMA-Master '
+         'fragt nicht ab): danach wiederholt der Circuit wie TheNetNode und scheitert nach seinen Versuchen, statt '
+         'bis zum Inaktivitäts-Timeout zu hängen. Mindestens L4-Versuche × T1.',
+         'Against links that stay up but do not drain (partner always busy, DAMA master does not poll): then the '
+         'circuit repeats as TheNetNode and fails after its tries instead of hanging until the no-activity '
+         'timeout. At least L4 tries × T1.'),
+        advice=('Vorgabe 600. Kleiner nur auf schnellen Links; bei 1200 Bd mit vielen Wiederholungen nicht unter '
+                '300.', 'Default 600. Smaller only on fast links; at 1200 Bd with many repeats not below 300.'),
+        unit='s', origin='PoPT (NR-F1)', gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
         ('T2 = SRTT × Faktor: so lange wartet PoPT, bevor es empfangene Frames quittiert.',
