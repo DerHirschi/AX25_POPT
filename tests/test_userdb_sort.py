@@ -128,5 +128,43 @@ class LocatorTenCharsTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual('JO40AB12CD', clean_user_field('LOC', 'JO40AB12CD'))
 
 
+class BrokenEntriesOnLoadTest(TmpDataDirMixin, unittest.TestCase):
+    """ KOORDINATION>USERDB-22 a/b: broken entries are dropped (no NOCALL), old pickle message says rename """
+
+    def test_broken_entries_dropped_with_one_warning(self):
+        from UserDB.UserDBmain import UserDB
+        data = {'MD1AAA': None, 'MD1BBB': 'x', 'MD1CCC': [1, 2], 'MD1DDD': 5, 'MD1EEE': True,
+                'MD1OK': _entry('MD1OK', Name='Ok')}
+        with open('data/UserDB.json', 'w') as file:
+            json.dump(data, file)
+        with self.assertLogs(logger, level='WARNING') as logs:
+            db = UserDB()
+        warn = [r.getMessage() for r in logs.records if 'broken entr' in r.getMessage()]
+        self.assertEqual(1, len(warn), logs.output)
+        for key in ('MD1AAA', 'MD1BBB', 'MD1CCC', 'MD1DDD', 'MD1EEE'):
+            self.assertIn(key, warn[0])
+            self.assertNotIn(key, db.db)
+        self.assertEqual(['ALL', 'MD1OK'], sorted(db.db))
+        self.assertNotIn('NOCALL', [e.call_str for e in db.db.values()])
+
+    def test_good_file_logs_no_warning(self):
+        from UserDB.UserDBmain import UserDB
+        with open('data/UserDB.json', 'w') as file:
+            json.dump({'MD1OK': _entry('MD1OK')}, file)
+        import os
+        os.chmod('data/UserDB.json', 0o600)     # else the file mode warning (B-0481) comes first
+        with assert_no_logs(self, logger, level='WARNING'):
+            UserDB()
+
+    def test_old_pickle_of_unknown_module_says_rename(self):
+        from UserDB.UserDBmain import UserDB
+        with open('data/UserDB.popt', 'wb') as file:
+            file.write(b'cmd_no_such_module_popt\nClient\n.')      # pickle GLOBAL of a module that is gone
+        with self.assertLogs(logger, level='ERROR') as logs, self.assertRaises(ImportError):
+            UserDB()
+        self.assertTrue(any('umbenennen' in r.getMessage() and 'nicht löschen' in r.getMessage()
+                            for r in logs.records), logs.output)
+
+
 if __name__ == '__main__':
     unittest.main()

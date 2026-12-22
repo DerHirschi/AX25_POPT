@@ -314,7 +314,14 @@ class UserDB:
         self.db = {
             'ALL': default_client
         }
+        broken = [k for k, v in db_load.items() if v is None or isinstance(v, (str, bytes, list, tuple, int, float))]
+        if broken:
+            # a damaged file: such an entry has no data, it would become an entry called NOCALL
+            logger.warning(f"User-DB: {len(broken)} broken entr{'y' if len(broken) == 1 else 'ies'} dropped on load: "
+                           f"{', '.join(str(k) for k in broken[:20])}{' ...' if len(broken) > 20 else ''}")
         for k in list(db_load.keys()):
+            if k in broken:
+                continue
             client_obj = Client()
             if type(db_load[k]) is dict:
                 self.db[k] = set_obj_att_fm_dict(new_obj=client_obj, input_obj=db_load[k])
@@ -495,7 +502,8 @@ class UserDB:
             return {}
         except ImportError:
             logger.error(
-                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} löschen und PoPT neu starten!")
+                f"User-DB: Falsche Version der DB Datei. Bitte {CFG_user_db} umbenennen (z. B. in "
+                f"{CFG_user_db}.alt, nicht löschen) und PoPT neu starten!")
             raise
         except Exception as ex:
             logger.error(f"User-DB: Error while loading the old format {CFG_user_db}: {ex}")
