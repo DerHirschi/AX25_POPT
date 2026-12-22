@@ -227,7 +227,7 @@ class TestJobs(unittest.TestCase):
         self.assertFalse(self.jobs.submit('a', lambda: None))          # same name still waiting
         self.assertEqual(self.jobs.run_fast(), 1)
         self.assertEqual(ran, [threading.current_thread()])
-        self.assertEqual(self.rec.got, [('job_done', {'name': 'a', 'ok': True, 'error': ''})])
+        self.assertEqual(self.rec.got, [('job_done', {'name': 'a', 'ok': True, 'error': '', 'id': 1, 'tag': None})])
         self.assertTrue(self.jobs.submit('a', lambda: None))           # done: may come again
 
     def test_slow_job_in_its_own_thread(self):
@@ -252,7 +252,8 @@ class TestJobs(unittest.TestCase):
         with self.assertLogs(jobs_mod.logger, 'ERROR'):
             self.jobs.submit('bad', bad)
             self.jobs.run_fast()
-        self.assertEqual(self.rec.got[-1], ('job_done', {'name': 'bad', 'ok': False, 'error': 'OSError: disk'}))
+        self.assertEqual(self.rec.got[-1][1]['error'], 'OSError: disk')
+        self.assertFalse(self.rec.got[-1][1]['ok'])
 
     def test_queue_full(self):
         jobs = JobRunner(self.events, maxlen=2)

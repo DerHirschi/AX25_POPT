@@ -3,6 +3,8 @@ JobRunner: commands of a user interface that are more than a flag (thread rule 3
 
     runner.submit('port_reinit', fnc)              short job: runs in the next core tasker round (run_fast())
     runner.submit('db_query', fnc, slow=True)       long job (I/O, DB, port reinit): its own worker thread
+    runner.submit('db_query:web7', fnc, tag='web7') returns the job id (0 = refused); job_done carries id and tag,
+                                                    so a user interface finds the session that asked (WEB>CORE-5 W3)
 
 submit() never blocks and never runs the job in the caller's thread. A job of the same name that still waits is
 not queued twice (False). The result goes out as UI event job_done(name, ok, error), never as a return value:
@@ -35,29 +37,33 @@ class JobRunner:
         self._wake = threading.Event()
         self._thread = None
         self._stopped = False
+        self._next_id = 0
 
     # ------------------------------------------------------------ any thread
-    def submit(self, name: str, fnc, slow: bool = False) -> bool:
+    def submit(self, name: str, fnc, slow: bool = False, tag=None) -> int:
+        """ job id (> 0), or 0 when refused (same name still waiting, queue full, shutdown) """
         name = str(name)
         with self._lock:
             if self._stopped or name in self._names:
-                return False
+                return 0
             q = self._slow if slow else self._fast
             if len(q) >= self._maxlen:
                 full = True
             else:
                 full = False
-                q.append((name, fnc))
+                self._next_id += 1
+                job_id = self._next_id
+                q.append((name, fnc, job_id, tag))
                 self._names.add(name)
                 if slow:
                     self._ensure_worker()
         if full:
             log_throttled(logger, logging.WARNING, ('ui_jobs_full', bool(slow)),
                           f"UI jobs: {'slow' if slow else 'fast'} queue full ({self._maxlen}), '{name}' refused")
-            return False
+            return 0
         if slow:
             self._wake.set()
-        return True
+        return job_id
 
     def waiting(self) -> int:
         return len(self._fast) + len(self._slow)
@@ -70,9 +76,9 @@ class JobRunner:
             with self._lock:
                 if not self._fast:
                     break
-                name, fnc = self._fast.popleft()
-                self._names.discard(name)
-            self._run(name, fnc)
+                job = self._fast.popleft()
+                self._names.discard(job[0])
+            self._run(*job)
             n += 1
             if time.monotonic() >= deadline:
                 break
@@ -104,7 +110,7 @@ class JobRunner:
                         self._thread = None
                         return
 
-    def _run(self, name: str, fnc):
+    def _run(self, name: str, fnc, job_id: int = 0, tag=None):
         ok, error = True, ''
         try:
             fnc()
@@ -113,7 +119,8 @@ class JobRunner:
             log_throttled(logger, logging.ERROR, ('ui_job', name), f"UI jobs: '{name}' failed: {ex!r}",
                           exc_info=True)
         if self._events is not None:
-            self._events.publish('job_done', name=name, ok=ok, error=error)
+            # error: 'Type: text' of the exception - for the sysop, it may name paths (W4)
+            self._events.publish('job_done', name=name, ok=ok, error=error, id=job_id, tag=tag)
 
     def stop(self, timeout: float = 2.0) -> bool:
         """ Shutdown: no new jobs; the slow job running now may finish within timeout; waiting ones are dropped """

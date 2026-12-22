@@ -11,8 +11,10 @@ Event kinds (plain fields only):
   channel_changed(what)               what: status, buttons, channel (coalesced)
   livepath(ch_id, node, port_id, path) / livepath(ch_id, reset=True)
   port_block_hit(port_id)             (coalesced)
-  job_done(name, ok, error)           result of a JobRunner job
+  job_done(name, ok, error, id, tag)  result of a JobRunner job (error is for the sysop, not for end users)
+  resync(dropped)                     from the bus: events were lost, read the state again
+Catalogue: events.KINDS. A collector in its own thread: sub.wait(timeout), then sub.drain().
 """
-from core.ui_port.events import UiEvents, Subscription  # noqa: F401
+from core.ui_port.events import KINDS, UiEvents, Subscription  # noqa: F401
 from core.ui_port.tk_adapter import TkAdapter  # noqa: F401
 from core.ui_port.jobs import JobRunner  # noqa: F401

@@ -85,3 +85,8 @@ class TkAdapter:
     def _ev_job_done(self, f: dict):
         """ the Tk window has no job display: the caller of submit() learns the result from its own code """
         return None
+
+    def _ev_resync(self, f: dict):
+        """ events were lost (queue overflow): refresh what the window shows from the core's state """
+        self._call('ch_status_update')
+        self._call('conn_btn_update')
