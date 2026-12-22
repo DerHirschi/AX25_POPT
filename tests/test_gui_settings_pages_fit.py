@@ -27,9 +27,7 @@ PENDING = {'notify_settings'}
 # pages that do not fit yet in one of the other themes at +10 % (ws 22.12., bottom row cut by 5-33 px): their
 # owners have the numbers (GUI-2 posts); the set only shrinks
 THEME_PENDING = {
-    'beacon_settings',      # classic: per-beacon button row 5 px
     'ft_settings',          # alt: section labels 15 px
-    'cfg_transfer_tab',     # classic 33 px, clam 8 px: button under the second frame
 }
 
 
