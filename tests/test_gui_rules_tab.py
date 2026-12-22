@@ -99,6 +99,29 @@ class RulesTabTest(unittest.TestCase):
         self.assertEqual(self.api.rules['evening']['trigger'], {'type': 'time', 'at': '19:30'})
         self.assertIn('evening', self.tab.tree.get_children())
 
+    def test_rt08_brake_fields(self):
+        """ SCHEDULER-19 (2): the brake is set in the dialog; out of bounds stops OK (counter-check) """
+        dlg = rt.RuleDialog(self.tab, self.tr, self.api, self.api.get_rule('morning'))
+        self.assertEqual((dlg._brake_min.get(), dlg._brake_hour.get()), ('600', '6'))       # defaults
+        dlg._brake_min.set('120')
+        dlg._brake_hour.set('4')
+        rule, problems = dlg.collect()
+        self.assertEqual((problems, rule['brake']), ([], dict(min_interval_s=120, max_per_hour=4)))
+        dlg._brake_min.set('5')
+        self.assertIn(self.tr('rl_bad_brake_min'), dlg.collect()[1])
+        self.assertFalse(dlg.check())
+        dlg.destroy()
+
+    def test_rt09_stored_rejected_rule_editable(self):
+        """ SCHEDULER-19 (1): a stored rule the core rejects can be edited and deleted, not switched on """
+        self.api.rules['morning']['rejected'] = 'port 9 unknown'
+        self.tab.refresh()
+        self.tab.tree.selection_set('morning')
+        self.root.update()
+        self.assertEqual([self.state(b) for b in (self.tab.btn_edit, self.tab.btn_on, self.tab.btn_delete)],
+                         ['normal', 'disabled', 'normal'])
+        self.assertEqual(self.tab.tree.item('morning', 'values')[2], 'port 9 unknown')
+
     def test_rt06_without_api(self):
         tab = rt.RulesTab(self.root, self.tr, api_getter=lambda: None)
         self.assertIn('⚠', tab.note.get())

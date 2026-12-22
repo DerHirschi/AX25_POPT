@@ -44,7 +44,7 @@ class FakeRuleApi:
     # RuleApi
     def list_rules(self):
         return [dict(id=r['id'], name=r['name'], enabled=r.get('enabled', False), imported=r.get('imported', False),
-                     builtin=r.get('builtin', False), trigger=r['trigger']['type'],
+                     builtin=r.get('builtin', False), rejected=r.get('rejected', ''), trigger=r['trigger']['type'],
                      actions=[a['type'] for a in r['actions']]) for r in self.rules.values()]
 
     def get_rule(self, rid):

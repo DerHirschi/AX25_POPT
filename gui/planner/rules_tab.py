@@ -168,6 +168,18 @@ class RuleDialog(tk.Toplevel):
             ttk.Button(abtn, text=tr(text), command=cmd).pack(fill=tk.X, pady=1)
         self._fill_actions()
 
+        brake = ttk.LabelFrame(body, text=tr('rl_brake'), padding=6)      # send brake (PLAN-AUTOMATION>SCHEDULER-19)
+        brake.pack(fill=tk.X, pady=(8, 0))
+        min_t, hour_t = rv.brake_texts(self._rule)
+        self._brake_min = tk.StringVar(self, value=min_t or '600')
+        self._brake_hour = tk.StringVar(self, value=hour_t or '6')
+        ttk.Label(brake, text=tr('rl_brake_min')).pack(side=tk.LEFT)
+        ttk.Spinbox(brake, from_=rv.BRAKE_MIN_S, to=86400, increment=10, width=7,
+                    textvariable=self._brake_min).pack(side=tk.LEFT, padx=(6, 16))
+        ttk.Label(brake, text=tr('rl_brake_hour')).pack(side=tk.LEFT)
+        ttk.Spinbox(brake, from_=rv.BRAKE_HOUR[0], to=rv.BRAKE_HOUR[1], width=4,
+                    textvariable=self._brake_hour).pack(side=tk.LEFT, padx=(6, 0))
+
         self._note = tk.StringVar(self)
         ttk.Label(body, textvariable=self._note, wraplength=640, justify=tk.LEFT).pack(anchor=tk.W, pady=(8, 0))
         foot = ttk.Frame(body)
@@ -226,6 +238,10 @@ class RuleDialog(tk.Toplevel):
         else:
             rule['condition'] = None
         rule['actions'] = [dict(a) for a in self._actions]
+        brake, bad = rv.brake_from_form(self._brake_min.get(), self._brake_hour.get())
+        if brake is not None:
+            rule['brake'] = dict(rule.get('brake') or {}, **brake)
+        problems += [self._tr('rl_bad_' + p) for p in bad]
         if not rule['id']:
             problems.append(self._tr('rl_need_id'))
         if not rule['actions']:
@@ -329,7 +345,7 @@ class RulesTab(ttk.Frame):
     def _update_buttons(self):
         api, rid = self.api(), self.selected()
         state = self._states.get(rid)
-        own = rv.can_edit(state)
+        own = rv.can_edit(state, rid or '')
         for btn, ok in ((self.btn_new, api is not None),
                         (self.btn_edit, api is not None and own),
                         (self.btn_on, api is not None and rv.can_switch_on(state)),
@@ -354,7 +370,7 @@ class RulesTab(ttk.Frame):
 
     def on_edit(self):
         api, rid = self.api(), self.selected()
-        if api is None or rid is None or not rv.can_edit(self._states.get(rid)):
+        if api is None or rid is None or not rv.can_edit(self._states.get(rid), rid):
             return
         rule = RuleDialog(self, self._tr, api, api.get_rule(rid)).ask()
         if rule:
@@ -367,7 +383,9 @@ class RulesTab(ttk.Frame):
         info = api.confirm_info(rid) or {}
         confirmed = False
         if info.get('needed'):              # Security SOLL-1: what the imported rule does, before it runs
-            text = '\n'.join(rv.confirm_lines(info, self._tr))
+            lang = 'de' if POPT_CFG.get_guiCFG_language() == 0 else 'en'
+            text = '\n'.join(rv.confirm_lines(info, self._tr,
+                                               lambda t: api.describe({'trigger': t, 'actions': []}, lang)))
             if not messagebox.askyesno(self._tr('rl_confirm_title'), text, parent=self):
                 return
             confirmed = True
@@ -380,7 +398,7 @@ class RulesTab(ttk.Frame):
 
     def on_delete(self):
         api, rid = self.api(), self.selected()
-        if api is None or rid is None:
+        if api is None or rid is None or not rv.can_edit(self._states.get(rid), rid):
             return
         if messagebox.askyesno(self._tr('rl_delete_title'), self._tr('rl_delete_q').format(name=rid), parent=self):
             self._done(api.delete(rid, rv.WHO))

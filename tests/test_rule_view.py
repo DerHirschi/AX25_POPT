@@ -25,7 +25,39 @@ class RuleViewTest(unittest.TestCase):
         self.assertIn('rl_ci_trigger: cli GO', lines)
         self.assertIn('rl_ci_targets: MD1XXX', lines)
         self.assertIn('rl_ci_brake: 60 s, 10/h', lines)
+        self.assertIn('rl_ci_mqtt_radio_ok: rl_no', lines)
         self.assertEqual(rv.confirm_lines({}), [])
+
+    def test_rv07_stored_rejected_rule(self):
+        """ PLAN-AUTOMATION>SCHEDULER-19 (1): a stored rule the core refuses shows once, with its reason, and can be
+        fixed or deleted; a rejected-only row (nothing stored) cannot """
+        rules = [dict(id='gone', name='Port weg', enabled=True, rejected='port 9 unknown'), dict(id='ok', enabled=True)]
+        rows = rv.rule_rows(rules, [dict(id='gone', reason='port 9 unknown'), dict(id='bad1', reason='x')])
+        self.assertEqual([(r['iid'], r['tags'][0], r['values'][2]) for r in rows],
+                         [('gone', 'rejected', 'port 9 unknown'), ('ok', 'on', ''), ('rejected:bad1', 'rejected', 'x')])
+        self.assertTrue(rv.can_edit('rejected', 'gone'))
+        self.assertFalse(rv.can_edit('rejected', 'rejected:bad1') or rv.can_edit('rejected'))
+        self.assertFalse(rv.can_switch_on('rejected'))
+
+    def test_rv08_confirm_text_readable(self):
+        """ SCHEDULER-19 (3): trigger as text, yes/no, whole numbers """
+        info = dict(needed=True, trigger={'type': 'cli', 'command': 'GO'}, source='import', mqtt_radio_ok=False,
+                    ports=[], brake=dict(min_interval_s=600.0, max_per_hour=6))
+        lines = rv.confirm_lines(info)
+        self.assertIn('rl_ci_trigger: cli: command=GO', lines)
+        self.assertIn('rl_ci_mqtt_radio_ok: rl_no', lines)
+        self.assertIn('rl_ci_ports: –', lines)
+        self.assertIn('rl_ci_brake: 600 s, 6/h', lines)
+        self.assertIn('rl_ci_trigger: CLI GO', rv.confirm_lines(info, describe_trigger=lambda t: 'CLI GO'))
+
+    def test_rv09_brake_form(self):
+        """ SCHEDULER-19 (2): limits 10 s and 1..60 per hour; counter-checks just outside """
+        self.assertEqual(rv.brake_from_form('60', '6'), (dict(min_interval_s=60, max_per_hour=6), []))
+        self.assertEqual(rv.brake_from_form('10', '60')[1], [])
+        self.assertEqual(rv.brake_from_form('9', '61'), (None, ['brake_min', 'brake_hour']))
+        self.assertEqual(rv.brake_from_form('x', '0')[1], ['brake_min', 'brake_hour'])
+        self.assertEqual(rv.brake_texts(dict(brake=dict(min_interval_s=600.0, max_per_hour=6))), ('600', '6'))
+        self.assertEqual(rv.brake_texts({}), ('', ''))
 
     def test_rv06_api_none_without_module(self):
         import builtins

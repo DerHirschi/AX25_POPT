@@ -74,19 +74,29 @@ def rule_rows(rules: List[dict], rejected=None, describe=None, tab=lambda k: k) 
     """ rows for the rules table: iid = rule id, values (name, state, what), tags (state). describe(rule) gets
     the entry of list_rules() """
     rows = []
+    stored = set()
     for rule in rules or []:
-        state = state_of(rule)
-        what = describe(rule) if callable(describe) else ''
+        stored.add(str(rule.get('id')))
+        if rule.get('rejected'):        # stored, but the core refuses it (port gone, ...): fix or delete it
+            state, what = STATE_REJECTED, str(rule.get('rejected'))
+        else:
+            state = state_of(rule)
+            what = describe(rule) if callable(describe) else ''
         rows.append(dict(iid=str(rule.get('id')), tags=(state,),
                          values=(str(rule.get('name') or rule.get('id')), tab(f'rl_state_{state}'), str(what))))
     for rej in rejected or []:
         rid, reason = (rej.get('id'), rej.get('reason')) if isinstance(rej, dict) else tuple(rej)[:2]
+        if str(rid) in stored:
+            continue                    # already shown as its stored rule
         rows.append(dict(iid=f'rejected:{rid}', tags=(STATE_REJECTED,),
                          values=(str(rid), tab(f'rl_state_{STATE_REJECTED}'), str(reason))))
     return rows
 
 
-def can_edit(row_state: str) -> bool:
+def can_edit(row_state: str, iid: str = '') -> bool:
+    """ own rules; a stored rule the core rejects too (the user fixes or deletes it), not a rejected-only row """
+    if row_state == STATE_REJECTED:
+        return bool(iid) and not str(iid).startswith('rejected:')
     return row_state in (STATE_ON, STATE_OFF, STATE_IMPORTED)
 
 
@@ -94,20 +104,65 @@ def can_switch_on(row_state: str) -> bool:
     return row_state in (STATE_OFF, STATE_IMPORTED)
 
 
-def confirm_lines(info: dict, tab=lambda k: k) -> List[str]:
-    """ Security SOLL-1: what an imported rule does, shown before it is switched on (confirm_info) """
+def _num(value) -> str:
+    try:
+        f = float(value)
+    except (TypeError, ValueError):
+        return '–'
+    return str(int(f)) if f == int(f) else str(f)
+
+
+def confirm_lines(info: dict, tab=lambda k: k, describe_trigger=None) -> List[str]:
+    """ Security SOLL-1: what an imported rule does, shown before it is switched on (confirm_info). The trigger
+    as text (describe_trigger(part) or 'type: key=value'), yes/no for switches, whole numbers for the brake """
     if not info:
         return []
     brake = info.get('brake') or {}
     out = []
     for key in ('trigger', 'source', 'mqtt_radio_ok', 'ports', 'targets', 'texts'):
         value = info.get(key)
-        if isinstance(value, (list, tuple)):
+        if isinstance(value, dict):
+            value = part_text(value, describe_trigger)
+        elif isinstance(value, bool):
+            value = tab('rl_yes' if value else 'rl_no')
+        elif isinstance(value, (list, tuple)):
             value = ', '.join(map(str, value)) or '–'
         out.append(f"{tab('rl_ci_' + key)}: {value if value not in (None, '') else '–'}")
     if brake:
-        out.append(f"{tab('rl_ci_brake')}: {brake.get('min_interval_s', '–')} s, {brake.get('max_per_hour', '–')}/h")
+        out.append(f"{tab('rl_ci_brake')}: {_num(brake.get('min_interval_s'))} s, "
+                   f"{_num(brake.get('max_per_hour'))}/h")
     return out
+
+
+# ------------------------------------------------------------------ send brake
+BRAKE_MIN_S, BRAKE_HOUR = 10, (1, 60)       # limits of the form (PLAN-AUTOMATION>SCHEDULER-19); check() warns < 60 s
+
+
+def brake_texts(rule: dict) -> Tuple[str, str]:
+    brake = (rule or {}).get('brake') or {}
+    return _num(brake.get('min_interval_s')).replace('–', ''), _num(brake.get('max_per_hour')).replace('–', '')
+
+
+def brake_from_form(min_text: str, hour_text: str) -> Tuple[Optional[dict], List[str]]:
+    """ -> ({min_interval_s, max_per_hour}, []) or (None, ['brake_min'|'brake_hour']) """
+    problems = []
+    try:
+        min_s = int(str(min_text).strip())
+        if min_s < BRAKE_MIN_S:
+            raise ValueError
+    except ValueError:
+        problems.append('brake_min')
+        min_s = None
+    try:
+        per_h = int(str(hour_text).strip())
+        if not BRAKE_HOUR[0] <= per_h <= BRAKE_HOUR[1]:
+            raise ValueError
+    except ValueError:
+        problems.append('brake_hour')
+        per_h = None
+    if problems:
+        return None, problems
+    return dict(min_interval_s=min_s, max_per_hour=per_h), []
 
 
 # ------------------------------------------------------------------ form values
