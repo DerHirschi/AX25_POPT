@@ -1,8 +1,12 @@
-"""Port group window, tab Settings (PG-1): members, primary, RX only, TX mode, advanced values."""
+"""Port group window, tab Settings (PG-1): members, primary, RX only, TX mode; advanced values on their own tab
+(adv_page)."""
 import tkinter as tk
 from tkinter import ttk
 
 from gui.portgroup import model as m
+
+
+HINT_WRAP = 640     # px: hints wrap here (R42 fit)
 
 
 class SettingsTab(ttk.Frame):
@@ -41,37 +45,45 @@ class SettingsTab(ttk.Frame):
         self.fallback_var = tk.StringVar(self)
         self._mode_labels = [tr('pg_mode_' + mode) for mode in m.TX_MODES]
         self._fallback_labels = [tr('pg_mode_' + mode) for mode in m.FALLBACK_MODES]
+        # R42 fit: one setting per row (label | field); four columns side by side were up to 1040 px wide in a
+        # tab of about 770 px (+10 %, all languages). Hints wrap at HINT_WRAP, the two general ones in one label.
         ttk.Label(tx_f, text=tr('pg_tx_mode')).grid(row=0, column=0, sticky='w', padx=4, pady=2)
         self.mode_cb = ttk.Combobox(tx_f, textvariable=self.mode_var, values=self._mode_labels,
                                     state='readonly', width=30)
         self.mode_cb.grid(row=0, column=1, sticky='w', padx=4)
         self.mode_cb.bind('<<ComboboxSelected>>', lambda _e: self._set_mode())
-        ttk.Label(tx_f, text=tr('pg_tx_fixed')).grid(row=0, column=2, sticky='w', padx=(24, 4))
+        ttk.Label(tx_f, text=tr('pg_tx_fixed')).grid(row=1, column=0, sticky='w', padx=4, pady=2)
         self.fixed_cb = ttk.Combobox(tx_f, textvariable=self.fixed_var, state='readonly', width=10)
-        self.fixed_cb.grid(row=0, column=3, sticky='w', padx=4)
+        self.fixed_cb.grid(row=1, column=1, sticky='w', padx=4)
         self.fixed_cb.bind('<<ComboboxSelected>>', lambda _e: self._set_fixed())
-        ttk.Label(tx_f, text=tr('pg_fallback')).grid(row=1, column=0, sticky='w', padx=4, pady=2)
+        ttk.Label(tx_f, text=tr('pg_fallback')).grid(row=2, column=0, sticky='w', padx=4, pady=2)
         self.fallback_cb = ttk.Combobox(tx_f, textvariable=self.fallback_var, values=self._fallback_labels,
                                         state='readonly', width=30)
-        self.fallback_cb.grid(row=1, column=1, sticky='w', padx=4)
+        self.fallback_cb.grid(row=2, column=1, sticky='w', padx=4)
         self.fallback_cb.bind('<<ComboboxSelected>>', lambda _e: self._set_fallback())
-        ttk.Label(tx_f, text=tr('pg_fallback_hint')).grid(row=2, column=1, columnspan=3, sticky='w', padx=4)
+        self._hint(tx_f, 'pg_fallback_hint').grid(row=3, column=0, columnspan=2, sticky='w', padx=4)
         self.num_vars = {key: tk.StringVar(self) for key in self.NUM_FIELDS}
         self.num_widgets = {}
-        self._spin(tx_f, 'hold_idle_s', 'pg_hold_idle', 3, 0)
-        self._spin(tx_f, 'best_window_min', 'pg_best_window', 3, 2)
-        ttk.Label(tx_f, text=tr('pg_hint_one_tx')).grid(row=4, column=0, columnspan=4, sticky='w', padx=4, pady=(6, 0))
-        ttk.Label(tx_f, text=tr('pg_hint_beacon')).grid(row=5, column=0, columnspan=4, sticky='w', padx=4)
+        self._spin(tx_f, 'hold_idle_s', 'pg_hold_idle', 4, 0)
+        self._spin(tx_f, 'best_window_min', 'pg_best_window', 5, 0)
+        ttk.Label(tx_f, text=f"{tr('pg_hint_one_tx')} {tr('pg_hint_beacon')}", wraplength=HINT_WRAP,
+                  justify=tk.LEFT).grid(row=6, column=0, columnspan=2, sticky='w', padx=4, pady=(6, 0))
 
-        adv = ttk.LabelFrame(self, text=tr('pg_advanced'))
-        adv.grid(row=4, column=0, sticky='ew', padx=8, pady=6)
+        # R42 fit: the advanced values have a tab of their own (the window adds adv_page after this tab); below
+        # the TX values the tab was 22-38 px too high in the themes alt/clam/classic
+        self.adv_page = ttk.Frame(master)
+        adv = ttk.Frame(self.adv_page)
+        adv.pack(fill=tk.X, padx=8, pady=8)
         self._spin(adv, 'dedup_ms', 'pg_dedup', 0, 0)
         self._spin(adv, 'echo_ms', 'pg_echo', 0, 2)
         self._spin(adv, 'tx_guard_ms', 'pg_tx_guard', 1, 0)
-        ttk.Label(adv, text=tr('pg_tx_guard_hint')).grid(row=1, column=2, columnspan=2, sticky='w', padx=4)
+        self._hint(adv, 'pg_tx_guard_hint').grid(row=2, column=0, columnspan=4, sticky='w', padx=4)
         self.member_vars = {}
         self.dist_vars = {}
         self.show(None)
+
+    def _hint(self, master, key):
+        return ttk.Label(master, text=self._tr(key), wraplength=HINT_WRAP, justify=tk.LEFT)
 
     def _spin(self, master, key, label, row, col):
         low, high = m.LIMITS[key]

@@ -54,6 +54,7 @@ class PortGroupWin(PoPTToplevel):
         self.status = StatusTab(self.tabs, self)
         self.stations = StationsTab(self.tabs, self)
         self.tabs.add(self.settings, text=tr('pg_tab_settings'))
+        self.tabs.add(self.settings.adv_page, text=tr('pg_advanced'))
         self.tabs.add(self.status, text=tr('pg_tab_status'))
         self.tabs.add(self.stations, text=tr('pg_tab_stations'))
         self.tabs.bind('<<NotebookTabChanged>>', lambda _e: self.refresh_live())
