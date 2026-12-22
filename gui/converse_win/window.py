@@ -670,7 +670,7 @@ class ConverseWin(PoPTToplevel):
     def _give_op(self):
         member = self._member()
         if member and self._channel is not None:
-            self._console(f'mode {self._channel} +o {str(member[0]).lower()}')
+            self._console(f'mode {self._channel} +o {converse_name(member[0])}')
 
     def _kick_member(self):
         member = self._member()
@@ -691,7 +691,7 @@ class ConverseWin(PoPTToplevel):
 
     def _kick(self, call):
         if messagebox.askyesno(self._tr('cw_kick'), self._tr('cw_kick_ask').format(call), parent=self) \
-                and self._confirm_send(f'USER {str(call).lower()} -1'):
+                and self._confirm_send(f'USER {converse_name(call)} -1'):
             self._run(call, 'kick_user', call, '', plain=True)
 
     def _set_mode(self):
@@ -932,6 +932,11 @@ class ConverseWin(PoPTToplevel):
             threading.Thread(target=work, name='PoPT-ConverseWin-Trace', daemon=True).start()
         self._trace.clear()             # never kept after the window
         super().destroy_win()
+
+
+def converse_name(call) -> str:
+    """ name of a user in the converse: call without SSID, lower case (a local member row shows the call) """
+    return str(call or '').split('-')[0].strip().lower()
 
 
 def root_win_tr():

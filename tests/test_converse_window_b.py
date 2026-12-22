@@ -99,6 +99,10 @@ class TestModelB(_Stations, unittest.TestCase):
             self.assertEqual(model.mask_line(line), want)
         self.assertEqual(model.TraceBuffer.text((1, 0, '>', 'md2nod', '/..CMSG a 5 x'))[-14:], '/..CMSG a 5 <…>'[-14:])
 
+    def test_converse_name(self):
+        from gui.converse_win.window import converse_name
+        self.assertEqual([converse_name(c) for c in ('MD1AAA-2', 'md2bbb', '', None)], ['md1aaa', 'md2bbb', '', ''])
+
     def test_texts_b(self):
         for key, row in _WINDOW_B.items():
             self.assertEqual(len(row), 11, key)
