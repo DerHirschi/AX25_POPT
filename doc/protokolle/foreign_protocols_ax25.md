@@ -57,7 +57,8 @@ answering every repeated I frame with REJ.
 - *Expiry with frames outstanding* follows the AX.25 2.2 SDL "timer recovery": PoPT sends RR (RNR while busy)
   as command with P = 1, counts the try and waits for the response with F = 1 (S7 / S11). With F = 1 PoPT takes
   N(R) as acknowledgement and sends again only the frames from N(R) on. Further expiries poll again; after N2
-  tries the link is reset (SABM) as before. Up to round 40 PoPT sent all outstanding I frames again at the first
+  tries the link is reset (SABM) as before. PoPT polls at most N2 + 1 times (2.2: N2), as every retry count of
+  PoPT ends at n2 > N2. Up to round 40 PoPT sent all outstanding I frames again at the first
   expiry, then one at a time four times, and polled only after that. REJ and SREJ are handled as before.
 - *Not changed in round 41:* an RR in S5 stops T1 also when it acknowledges only part of the frames; the next
   cron sends the rest again at once (Testwache AX-D2). Together with it REJ repeats only one frame (AX-S4); the
