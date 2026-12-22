@@ -103,6 +103,10 @@ class FoldPane(ttk.Frame):
     def toggle(self):
         self._set_open(not self._open, notify=True)
 
+    def refit(self):
+        """ size the pane again after someone else moved a sash (e.g. restored sash positions at start) """
+        self._schedule()
+
     def set_info(self, text: str = '', fg=None):
         """ status text in the grip (shown open and folded); fg: colour or None for the theme's """
         self._info = str(text or '')
