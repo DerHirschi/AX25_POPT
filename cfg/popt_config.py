@@ -53,8 +53,9 @@ CONN_HIST_KEEP = 0
 def _typed_value(default, value):
     """ (ok, value) of a stored station/port value against the type of its factory value: a value of a clearly
     wrong type (broken file, foreign tool) is converted where the meaning is plain, else not ok. A factory value
-    None, or a type not listed, accepts anything. """
-    if default is None:
+    None, or a type not listed, accepts anything. Bytes stay: older versions stored e.g. the KISS commands as
+    bytes, the code using them converts that format (ax25Kiss). """
+    if default is None or isinstance(value, (bytes, bytearray)):
         return True, value
     if isinstance(default, bool):
         return (True, value) if isinstance(value, bool) or value in (0, 1) else (False, None)

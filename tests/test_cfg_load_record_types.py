@@ -43,6 +43,9 @@ class TypedValue(unittest.TestCase):
         self.assertEqual(_typed_value({}, []), (False, None))
         self.assertEqual(_typed_value('', 5), (False, None))
         self.assertEqual(_typed_value(None, object), (True, object))
+        # older versions: KISS commands as bytes (converted by ax25Kiss), kept as they are
+        self.assertEqual(_typed_value([(b'\x1b@K', True)], b'\x1b@K\r'), (True, b'\x1b@K\r'))
+        self.assertEqual(_typed_value('', b'text'), (True, b'text'))
 
 
 class Records(TmpDataDirMixin, unittest.TestCase):
