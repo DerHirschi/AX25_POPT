@@ -1,0 +1,10 @@
+# PoPT CLI-hulp (rule, nl) - regels <= 79 tekens, zie data/help/README.txt
+# AI-generated translation of en/rule.txt (README.md, Supported languages)
+@short Automatiseringsregels met CLI-trigger starten (sysop)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED
+RULE toont de ingeschakelde eigen regels met trigger 'cli': opdracht, naam
+en (radio) als de regel uitzendt. RULE FIRE <opdracht> start ze; ze lopen
+in de volgende tik, radio-acties blijven achter de zendrem. Regels maak je
+in de GUI. Alleen na SYS.

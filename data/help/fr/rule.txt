@@ -1,0 +1,10 @@
+# Aide CLI PoPT (rule, fr) - lignes <= 79, voir data/help/README.txt
+# AI-generated translation of en/rule.txt (README.md, Supported languages)
+@short Déclencher des règles d'automatisation CLI (sysop)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED
+RULE montre les règles propres actives avec déclencheur 'cli' : commande,
+nom et (radio) si la règle émet. RULE FIRE <commande> les déclenche ; elles
+tournent au prochain cycle, les actions radio restent derrière le frein
+d'émission. Les règles se créent dans la GUI. Seulement après SYS.

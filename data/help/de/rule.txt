@@ -1,0 +1,9 @@
+# PoPT CLI-Hilfe (rule, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Automatik-Regeln mit CLI-Auslöser auslösen (Sysop)
+@syntax RULE
+@syntax RULE FIRE <Befehl>
+@see SCHED
+RULE zeigt die eingeschalteten eigenen Regeln mit dem Auslöser 'cli': Befehl,
+Name und (Funk), wenn die Regel auf Funk sendet. RULE FIRE <Befehl> löst sie
+aus; sie laufen im nächsten Takt, Funk-Aktionen bleiben hinter der
+Sendebremse. Regeln legt man in der GUI an (Planer, Automatik). Nur nach SYS.

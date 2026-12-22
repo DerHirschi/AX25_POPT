@@ -1,0 +1,10 @@
+# Ayuda CLI PoPT (rule, esp) - líneas <= 79, ver data/help/README.txt
+# AI-generated translation of en/rule.txt (README.md, Supported languages)
+@short Disparar reglas de automatización con disparador CLI (sysop)
+@syntax RULE
+@syntax RULE FIRE <command>
+@see SCHED
+RULE muestra las reglas propias activas con disparador 'cli': comando,
+nombre y (radio) si la regla transmite. RULE FIRE <comando> las dispara;
+corren en el próximo ciclo, las acciones de radio quedan tras el freno de
+envío. Las reglas se crean en la GUI. Solo después de SYS.
