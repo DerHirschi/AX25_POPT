@@ -52,6 +52,7 @@ class GuiTasker:
         # ================================
         # 0.25 Sec Flip
         self._flip025 = True
+        self._core_t_delta = 0.0    # s the core task took in this round (LOGS>GUI-8: no second overload warning)
         # opt-in profiling of slow loops (POPT_GUI_PROFILE, KOORDINATION>GUI-88)
         self._profiler = tasker_profile.make(CFG_logging_path, GUI_TASKER_TIME_D_UNTIL_BURN)
         # ================================
@@ -96,6 +97,7 @@ class GuiTasker:
     def _tasker_loop(self):
         """ one round; returns the delay until the next one, None when quitting is done """
         timer_overall    = time.time()
+        self._core_t_delta = 0.0
         self._guarded('win_gc', self._win_gc_tasker)
         if self.quit:
             if self._tasker_quit():
@@ -122,7 +124,11 @@ class GuiTasker:
         if self._profiler is not None:
             self._profiler.stop(t_delta)
         if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
-            log_throttled(logger, logging.WARNING, 'gui_tasker_overload',
+            # LOGS>GUI-8: a WARNING only for an overload of the GUI itself; the core part alone over the limit
+            # is the core tasker's warning already
+            level = logging.DEBUG if getattr(self, '_core_t_delta', 0.0) > GUI_TASKER_TIME_D_UNTIL_BURN \
+                else logging.WARNING
+            log_throttled(logger, level, 'gui_tasker_overload',
                           self._logTag + f"overload, loop took {round(t_delta, 2)} s")
             return GUI_TASKER_BURN_DELAY
         return GUI_TASKER_NOT_BURN_DELAY
@@ -190,8 +196,10 @@ class GuiTasker:
             timer = time.time()
             self._guarded('popt_core_task', self._popt_handler.popt_core_task)   # a GUI error never stops the core
             t_delta = time.time() - timer
+            self._core_t_delta = t_delta
             if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
-                log_throttled(logger, logging.WARNING, 'ph_tasker_overload',
+                # LOGS>GUI-8 (U3 r40): the core tasker already warns about this round itself
+                log_throttled(logger, logging.DEBUG, 'ph_tasker_overload',
                               f"PH-Tasker: overload, core task took {round(t_delta, 2)} s")
 
         """ Toplevel Win Tasker """
