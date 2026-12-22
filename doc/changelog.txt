@@ -614,10 +614,11 @@ Neu:
     Telnet-Passwort nur als Prüfwert). Passwörter erscheinen nie in der Vorschau. Gespeichert wird über dieselben
     Funktionen wie im User-DB-Fenster und im Konsolenbefehl --set-password.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
-  - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
-    Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
-    liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
-    Knopf, der den passenden Assistenten oder die Einstellungen öffnet.
+  - Fenster „Einrichtung & Assistenten“ (passt ohne Scrollen auf 1280×720, auch mit größerer Schrift): Kacheln
+    für die Assistenten, drei je Reihe, und eine Prüfung der Einrichtung, die nur liest (z. B. Station an
+    keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Die Funde stehen in einer Liste; der gewählte
+    Fund steht darunter ganz, mit einem Knopf, der den passenden Assistenten oder die Einstellungen öffnet
+    (Doppelklick geht auch).
 - DAMA-Slave (neu, ab Werk aus): Ein Port kann als Slave an einem DAMA-Knoten (TNN, FlexNet) arbeiten. Einstellung
   je Port parm_dama_slave_mode: 'off' (Standard), 'fixed' (nur die Master aus parm_dama_masters, Platz 1 bevorzugt)
   oder 'auto' (auch unbekannte Master). Ein Master gilt erst als „unser Master“, wenn er uns geantwortet oder
