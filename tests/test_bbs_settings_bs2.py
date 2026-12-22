@@ -248,11 +248,16 @@ class TestPortsTab(_TabBase):
         cfg = _cfg()
         cfg.pop('fwd_port_cfg', None)
         popt = FakePoptCfg(ports={0: {'parm_PortTyp': 'KISSTCP', PORT_KIND_KEY: 'ip'},
-                                  2: {'parm_PortTyp': 'KISSTCP'}})
+                                  2: {'parm_PortTyp': 'KISSTCP'},
+                                  3: {'parm_PortTyp': 'AXIP', PORT_KIND_KEY: 'radio'},
+                                  4: {'parm_PortTyp': 'AXIP'}})
         tab = self._tab(cfg, popt=popt)
         form = tab.form_now()
         self.assertEqual((form[0]['send_limit'], form[0]['conn_limit']), ('0', '2'))
         self.assertEqual((form[2]['send_limit'], form[2]['conn_limit']), ('1', '1'))
+        # the other way (CONFIG SOLL 23.12.): an IP port counted as radio gets the radio values
+        self.assertEqual((form[3]['send_limit'], form[3]['conn_limit']), ('1', '1'))
+        self.assertEqual((form[4]['send_limit'], form[4]['conn_limit']), ('0', '2'))
         self.assertFalse(tab.has_changes())
         self.assertTrue(tab.save_config())
         self.assertEqual(self.cfg['fwd_port_cfg'][0]['send_limit'], 0)
