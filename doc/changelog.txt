@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Benachrichtigungen: Endete der letzte Lauf nicht sauber (Absturz, Stromausfall, kill), meldet PoPT beim nächsten
+  Start „PoPT <Call> nach Ausfall neu gestartet (Ausfall höchstens N min)“ statt „gestartet“. Kategorie „PoPT
+  gestartet/beendet“, kein neuer Schalter. Die Dauer zählt ab dem letzten Lebenszeichen des Laufzeit-Journals
+  (alle 10 min), der echte Ausfall ist also bis zu 10 min kürzer. Das Journal data/notify_uptime.json hat dafür
+  Version 2; alte Einträge lösen nie eine Meldung aus.
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
   es fünf Fälle:
   - Eine Station wird über Digis connectet, ist aber direkt zu hören.
