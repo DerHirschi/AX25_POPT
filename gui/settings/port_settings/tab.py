@@ -71,6 +71,8 @@ def _platform() -> str:
 
 
 EXPERT_LABEL_WRAP = 220     # px: labels of the expert groups wrap here, so three groups fit side by side
+TN_WRAP = 360             # px: hints on the Telnet pages wrap here (two columns at 1280x720, themes +10 %, GUI-2>TELNET-1)
+TN_LABEL_WRAP = 300       # px: labels of the Telnet limits wrap here (RU; less: too high in clam)
 # room the protocol box takes around its expert groups (padding and border of the LabelFrame)
 _PROTO_PAD = 30
 
@@ -836,7 +838,7 @@ class PortSetTab:
         inner.bind('<<NotebookTabChanged>>', self._on_inner_tab, add='+')
 
         left, right = settings
-        self._build_conn(left, groups).grid(row=0, column=0, sticky='we', pady=(0, 6))
+        self._build_conn(left, groups).grid(row=0, column=0, sticky='we', pady=(0, 4))
         self._build_telnet_access(left).grid(row=1, column=0, sticky='we')
         self._build_telnet_banner(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
         self._build_colors(right).grid(row=1, column=0, sticky='we')
@@ -846,7 +848,7 @@ class PortSetTab:
         self._build_telnet_links(right).grid(row=0, column=0, sticky='we', pady=(0, 6))
         fixed = ', '.join(f"{key.replace('parm_', '')} {FIXED_PORT_PARAMS[key]}"
                           for key in ('parm_PacLen', 'parm_MaxFrame', 'parm_TXD'))
-        ttk.Label(right, text=self._get('tn_fixed_hint').format(fixed), wraplength=480, justify='left'
+        ttk.Label(right, text=self._get('tn_fixed_hint').format(fixed), wraplength=TN_WRAP, justify='left'
                   ).grid(row=1, column=0, sticky='w')
 
     def _two_columns(self, notebook, title_key):
@@ -885,13 +887,14 @@ class PortSetTab:
     def _build_telnet_access(self, parent):
         tn = self._form['telnet']
         self._tn_flag_boxes = {}
-        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_access'), padding=(10, 6))
+        # compact (padding 4, no gap between the flags): 10 px too high in clam at 1280x720 (GUI-2>TELNET-1)
+        frame = ttk.LabelFrame(parent, text=self._get('tn_grp_access'), padding=(10, 4))
         frame.columnconfigure(1, weight=1)
         nodes = model.node_stations(self._all_stat_cfgs)
         station = tn['station']
-        ttk.Label(frame, text=self._label('tn_station')).grid(row=0, column=0, sticky='w', pady=3)
+        ttk.Label(frame, text=self._label('tn_station')).grid(row=0, column=0, sticky='w', pady=2)
         ttk.Combobox(frame, textvariable=self._var('tn_station', tk.StringVar, station), values=nodes,
-                     state='readonly', width=12).grid(row=0, column=1, sticky='w', padx=(6, 0), pady=3)
+                     state='readonly', width=12).grid(row=0, column=1, sticky='w', padx=(6, 0), pady=2)
         row = 1
         if not nodes:
             hint = ttk.Label(frame, wraplength=440, justify='left')
@@ -902,7 +905,7 @@ class PortSetTab:
         # NL/FR/PT/IT/RU/ES (KOORDINATION 22.12., test_telnet_settings_fit_langs)
         for key in model.TELNET_FLAGS:
             line = ttk.Frame(frame)
-            line.grid(row=row, column=0, columnspan=2, sticky='w', pady=1)
+            line.grid(row=row, column=0, columnspan=2, sticky='w')
             box = ttk.Checkbutton(line, variable=self._var(f'tn_{key}', tk.BooleanVar, tn[key]))
             box.pack(side=tk.LEFT, anchor='n')
             text = ttk.Label(line, text=self._get(f'tn_{key}'), wraplength=400, justify=tk.LEFT)
@@ -927,13 +930,14 @@ class PortSetTab:
         frame = ttk.LabelFrame(parent, text=self._get('tn_grp_limits'), padding=(10, 6))
         for row, key in enumerate(model.LIMIT_KEYS):
             _default, low, high = TELNET_LIMITS[key]
-            ttk.Label(frame, text=self._label(f'tn_lim_{key}')).grid(row=row, column=0, sticky='w', pady=2)
+            ttk.Label(frame, text=self._label(f'tn_lim_{key}'), wraplength=TN_LABEL_WRAP, justify='left'
+                      ).grid(row=row, column=0, sticky='w', pady=2)
             ttk.Spinbox(frame, from_=low, to=high, width=7, textvariable=self._var(f'tn_{key}', tk.StringVar, tn[key])
                         ).grid(row=row, column=1, sticky='w', padx=(6, 6), pady=2)
             unit = model.LIMIT_UNITS.get(key)
             if unit:
                 ttk.Label(frame, text=self._get(unit)).grid(row=row, column=2, sticky='w')
-        ttk.Label(frame, text=self._get('tn_lock_hint'), wraplength=420, justify='left'
+        ttk.Label(frame, text=self._get('tn_lock_hint'), wraplength=TN_WRAP, justify='left'
                   ).grid(row=len(model.LIMIT_KEYS), column=0, columnspan=3, sticky='w', pady=(6, 0))
         return frame
 
@@ -967,9 +971,9 @@ class PortSetTab:
             guest_box.grid(row=row, column=col + 1, sticky='w', padx=(0, 16), pady=1)
             self._guest_boxes[port_id] = guest_box
         if not choices:
-            ttk.Label(ports, text=self._get('tn_link_no_ports'), wraplength=400, justify='left'
+            ttk.Label(ports, text=self._get('tn_link_no_ports'), wraplength=TN_WRAP, justify='left'
                       ).grid(row=0, column=0, sticky='w')
-        self._guest_hint = ttk.Label(frame, wraplength=440, justify='left')
+        self._guest_hint = ttk.Label(frame, wraplength=TN_WRAP, justify='left')
         self._guest_hint.grid(row=3, column=0, sticky='w', pady=(6, 0))
         self._link_mode_changed()
         return frame
