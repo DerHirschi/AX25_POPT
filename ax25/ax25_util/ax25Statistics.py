@@ -26,13 +26,14 @@ import logging
 import random
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
 from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from sql_db.db_conn_hist import conn_hist_to_row
-from classes.CLbuffers import ListBuffer, LockedDict
+from classes.CLbuffers import LockedDict
 from ax25.ax25_util.ax25MHList import MHList, MyHeard, get_dx_tx_alarm_his_pack  # noqa: F401 (re-export)
 from ax25.ax25_util.ax25PortStatistic import PortStatistic, get_port_stat_struct  # noqa: F401 (re-export)
 
@@ -53,6 +54,12 @@ MH_TASK_BUDGET_S      = 0.1
 MH_TASK_SLOW_S        = 0.5
 MH_TASK_SLOW_LOG_S    = 15 * 60
 _SLOW_THROTTLE        = Throttle(interval=MH_TASK_SLOW_LOG_S)
+# frame flood (AXIP from the internet, a stuck KISS port; SECURITY>CORE-9 M1): the input queue is bounded,
+# the oldest frames go first (counted); from MH_BACKLOG_WARN waiting frames a round gets the bigger budget and
+# a throttled WARNING tells, whatever the round took
+MH_INP_MAX            = 10000
+MH_BACKLOG_WARN       = 2000
+MH_TASK_BUDGET_BACKLOG_S = 0.4
 
 
 _NODB_CAP_WARNED = []          # once per program run: the cap without database dropped entries
@@ -94,13 +101,52 @@ def _split_storable(entries: list) -> tuple:
     return storable, unstorable
 
 
+class FrameQueue:
+    """ MH input, port threads -> core tasker: bounded FIFO with the ListBuffer names mh_task uses.
+    O(1) at both ends; above maxlen the oldest frame goes and is counted (take_dropped). """
+
+    def __init__(self, maxlen: int = MH_INP_MAX):
+        self._q = deque()
+        self._max = max(1, int(maxlen))
+        self._dropped = 0
+        self._lock = threading.Lock()
+
+    def buffer_write(self, el):
+        with self._lock:
+            if len(self._q) >= self._max:
+                self._q.popleft()
+                self._dropped += 1
+            self._q.append(el)
+
+    @property
+    def buffer_read(self):
+        try:
+            return self._q.popleft()
+        except IndexError:
+            return None
+
+    @property
+    def is_empty(self) -> bool:
+        return not self._q
+
+    @property
+    def length(self) -> int:
+        return len(self._q)
+
+    def take_dropped(self) -> int:
+        with self._lock:
+            n, self._dropped = self._dropped, 0
+        return n
+
+
 class MH(MHList):
     conn_hist_nodb_max = CONN_HIST_NODB_MAX     # without database: most connection history entries kept
     conn_hist_in_worker = False     # core/conn_hist_worker writes the history: mh_task leaves it out (L1)
 
     def __init__(self, popt_handler):
         logger.info("MH: Init")
-        self._mh_inp_buffer = ListBuffer()
+        self._mh_inp_buffer = FrameQueue()
+        self._mh_dropped    = 0         # frames dropped by the bounded queue since the last backlog line
         self.port_statistic = PortStatistic()
         super().__init__(popt_handler)
         ##################
@@ -155,6 +201,10 @@ class MH(MHList):
         try:
             if self._mh_inp_buffer.is_empty:
                 return False
+            backlog = self._mh_inp_buffer.length
+            if backlog >= MH_BACKLOG_WARN:
+                budget_s = max(budget_s, MH_TASK_BUDGET_BACKLOG_S)
+            self._mh_backlog_log(backlog)
             if not self._lock.acquire(blocking=False):
                 logger.debug('MH: Task, waiting for Lock')
                 return False
@@ -167,6 +217,18 @@ class MH(MHList):
             return True
         finally:
             self._mh_task_timing(clock, t0, t1, t2, t3, n)
+
+    def _mh_backlog_log(self, backlog: int):
+        """ own throttled WARNING for a flood: frames waiting and frames dropped by the bounded queue """
+        take = getattr(self._mh_inp_buffer, 'take_dropped', None)
+        if callable(take):
+            self._mh_dropped += take()
+        if backlog < MH_BACKLOG_WARN and not self._mh_dropped:
+            return
+        if log_throttled(logger, logging.WARNING, 'mh_backlog',
+                         f"MH: {backlog} frames waiting, {self._mh_dropped} oldest dropped "
+                         f"(limit {MH_INP_MAX}, frame flood?)"):
+            self._mh_dropped = 0
 
     def _mh_task_timing(self, clock, t0, t1, t2, t3, n):
         """ one throttled WARNING per cause when a round took longer than MH_TASK_SLOW_S """
