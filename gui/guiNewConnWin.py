@@ -1,5 +1,5 @@
 import tkinter as tk
-from tkinter import ttk, Menu
+from tkinter import ttk, Menu, messagebox
 
 from UserDB.UserDBmain import USER_DB
 from cfg.popt_config import POPT_CFG
@@ -8,6 +8,18 @@ from fnc.ax25_fnc import get_list_fm_viaStr
 from fnc.socket_fnc import get_ip_by_hostname, check_ip_add_format
 from fnc.str_fnc import get_strTab
 from gui.guiToplevelBase import PoPTToplevel
+try:
+    from ax25.ax25_l2.ax25_path import duplicate_digi      # R41 3a (DEV-AX25)
+except ImportError:         # before R41: the same rule here (same call and SSID, SSID 0 = none, case and '*' ignored)
+    def duplicate_digi(via_calls) -> str:
+        seen = set()
+        for via in via_calls or ():
+            call = str(getattr(via, 'call_str', via) or '').strip().upper().rstrip('*')
+            call = call[:-2] if call.endswith('-0') else call
+            if call and call in seen:
+                return call
+            seen.add(call)
+        return ''
 
 CONN_HISTORY_MAX = 100      # cleanup 13g (user decision 2026-12-18): oldest entries drop out
 
@@ -339,6 +351,8 @@ class NewConnWin(PoPTToplevel):
                 return
             dest_call = call_list[0]
             via_calls = call_list[1:]
+            if self._refuse_dup_digi(via_calls, ch_id):
+                return
             port = self._popt_handler.get_port_by_index(self._port_index)
             if port:
                 if port.port_typ == 'AXIP':
@@ -400,6 +414,20 @@ class NewConnWin(PoPTToplevel):
                     self._destroy_new_conn_win()
                 else:
                     self._main.sysMsg_to_qso(msg, ch_id)
+
+    def _refuse_dup_digi(self, via_calls, ch_id) -> bool:
+        """ R41 3a (DEV-AX25: build_new_connection refuses it): the same digi twice in the path sends every frame
+        twice over it. Said here in the dialog, which stays open to fix the path (before: 'Busy. No free SSID'). """
+        dup = duplicate_digi(via_calls)
+        if not dup:
+            return False
+        text = get_strTab('gtab_newcon_dup_digi', POPT_CFG.get_guiCFG_language()).format(dup)
+        self._main.sysMsg_to_qso(f'*** {text}', ch_id)
+        try:
+            messagebox.showerror(get_strTab('newcon_title', POPT_CFG.get_guiCFG_language()), text, parent=self)
+        except tk.TclError:
+            pass
+        return True
 
     @staticmethod
     def hist_own_call(ent: dict):

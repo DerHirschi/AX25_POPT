@@ -1523,6 +1523,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Connect-Dialog: Steht derselbe Digi zweimal im Pfad (z. B. „MD9DIG,MD9DIG“), sagt der Dialog das jetzt klar und
+  bleibt offen, damit man den Pfad korrigieren kann. Ein solcher Pfad schickt jeden Rahmen doppelt über denselben
+  Digi; der Kern lehnt ihn ab R41 ab. Bisher kam dafür „Busy. No free SSID available.“
 - Pipe-Werkzeug: Der Kern kennt das alte Pipe-Werkzeug (AX25Pipe, port.pipes) nicht mehr; alle Pipes laufen über
   den PipeManager mit seinen Grenzen. Gespeicherte Pipes alter Versionen startet der PipeManager wie bisher.
   Die alten Methodennamen pipeTool_task, pipeTool_init_by_port, close_pipes_by_port, close_all_pipes und
