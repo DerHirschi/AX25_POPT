@@ -25,10 +25,13 @@ from collections import deque
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
-from prp.prp_const import PRP_OPT_PRP_ADMIN
+from fnc.str_fnc import version_tuple
+from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_VER_ADMIN
 from .prpAdmin_handler import ADMIN_SUB_OP, SUB_OP_NAME, ADMIN_PENDING_TIMEOUT, AdminV2Result
 
 logger = PRP_ADMIN_LOG
+
+REMOTE_TOO_OLD = f'remote too old (needs {PRP_VER_ADMIN})'
 
 # Zustände eines Auftrags
 JOB_QUEUED    = 'queued'      # im TX-Puffer
@@ -132,6 +135,9 @@ class PRPAdminClient:
         if not self._prp_root.is_handshake:
             self._finish(job, JOB_ERROR, error='no PRP handshake')
             return job
+        if self.remote_too_old():
+            self._finish(job, JOB_ERROR, error=REMOTE_TOO_OLD)     # it would never answer (spec 61c2a546)
+            return job
         wire_args = dict(job.args)
         if cache_key is not None and use_hash:
             entry = self.cached(cache_key)
@@ -193,6 +199,28 @@ class PRPAdminClient:
                                   f"PRP-Admin-Client: releasing job {job.sub_op} failed: {ex!r}")
             self._finish(job, JOB_ERROR, error='link closed')
         return len(open_jobs)
+
+    def remote_version(self):
+        """ PoPT version the other station sent in its handshake, or None (short form, no handshake yet) """
+        try:
+            ident = self._prp_root.prp_state_manager.get_remote('stat_identy')
+        except AttributeError:
+            return None
+        ver = getattr(ident, 'version', None)
+        return str(ver) if ver else None
+
+    def remote_too_old(self) -> bool:
+        """ Spec 61c2a546 (PRP_VER_ADMIN): a station before 2.127.12 answers no admin request at all (no NACK),
+        so the client sends none. Without a version (short handshake) or an unreadable one: as before. """
+        ver = self.remote_version()
+        if not ver:
+            return False
+        try:
+            return version_tuple(ver) < version_tuple(PRP_VER_ADMIN)
+        except (ValueError, TypeError) as ex:
+            log_throttled(logger, logging.WARNING, ('prp_admin_ver', type(ex).__name__),
+                          f"PRP-Admin-Client: remote version not readable ({type(ex).__name__}), requests are sent")
+            return False
 
     def get_jobs(self, include_final=True):
         with self._lock:

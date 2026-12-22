@@ -178,6 +178,13 @@ STR_TABLE_PRP.update({
                                   'Danach meldest du dich an und kannst die Station hier verwalten.',
                                   'This station speaks PRP, but the handshake is missing. Start it on the left. '
                                   'Then log in and manage the station here.'),
+    # PRP_VER_ADMIN (spec 61c2a546): {0} = version of the station, {1} = version needed
+    'prpa_old_title':          _L('Gegenstation kann keine Fernverwaltung (alte Version)',
+                                  'The other station has no remote administration (old version)'),
+    'prpa_old_text':           _L('Die Station meldet PoPT {0}. PRP-Fernverwaltung gibt es ab {1}; ältere Versionen '
+                                  'beantworten keine Anfrage. Handshake, Anmeldung und CLI gehen weiter.',
+                                  'The station reports PoPT {0}. PRP remote administration needs {1}; older versions'
+                                  ' answer no request. Handshake, login and CLI still work.'),
     'prpa_tab_overview':       _L('Übersicht', 'Overview'),
     'prpa_tab_config':         _L('Konfiguration', 'Configuration'),
     'prpa_tab_users':          _L('Benutzer', 'Users'),
@@ -906,6 +913,34 @@ _TR_PRPA = {
 }
 
 _TR_PRPA.update({
+    'prpa_old_title': ('Tegenstation kent geen beheer op afstand (oude versie)',
+                       "La station distante n'a pas d'administration à distance (ancienne version)",
+                       'Protistanice neumí vzdálenou správu (stará verze)',
+                       'Stacja zdalna nie ma zdalnej administracji (stara wersja)',
+                       'A estação remota não tem administração remota (versão antiga)',
+                       "La stazione remota non ha l'amministrazione remota (versione vecchia)",
+                       'Удалённая станция не поддерживает удалённое управление (старая версия)',
+                       'Віддалена станція не підтримує віддалене керування (стара версія)',
+                       'La estación remota no tiene administración remota (versión antigua)'),
+    'prpa_old_text': ('Het station meldt PoPT {0}. PRP-beheer op afstand vraagt {1}; oudere versies beantwoorden '
+                      'geen verzoek. Handshake, aanmelden en CLI werken nog.',
+                      "La station annonce PoPT {0}. L'administration PRP à distance demande {1} ; les versions plus "
+                      'anciennes ne répondent à aucune demande. Handshake, connexion et CLI fonctionnent toujours.',
+                      'Stanice hlásí PoPT {0}. Vzdálená správa PRP vyžaduje {1}; starší verze na žádný požadavek '
+                      'neodpoví. Handshake, přihlášení a CLI fungují dál.',
+                      'Stacja zgłasza PoPT {0}. Zdalna administracja PRP wymaga {1}; starsze wersje nie odpowiadają '
+                      'na żadne żądanie. Handshake, logowanie i CLI działają dalej.',
+                      'A estação indica PoPT {0}. A administração remota PRP exige {1}; versões mais antigas não '
+                      'respondem a pedidos. Handshake, login e CLI continuam a funcionar.',
+                      "La stazione indica PoPT {0}. L'amministrazione remota PRP richiede {1}; le versioni più "
+                      'vecchie non rispondono alle richieste. Handshake, accesso e CLI funzionano ancora.',
+                      'Станция сообщает PoPT {0}. Удалённое управление PRP требует {1}; старые версии не отвечают на'
+                      ' запросы. Handshake, вход и CLI продолжают работать.',
+                      'Станція повідомляє PoPT {0}. Віддалене керування PRP потребує {1}; старі версії не '
+                      'відповідають на запити. Handshake, вхід і CLI працюють далі.',
+                      'La estación indica PoPT {0}. La administración remota PRP requiere {1}; las versiones '
+                      'antiguas no responden a ninguna petición. Handshake, inicio de sesión y CLI siguen '
+                      'funcionando.'),
     # Übersicht
     'prpa_ov_system': ('Station', 'Station', 'Stanice', 'Stacja', 'Estação', 'Stazione', 'Станция', 'Станція',
                        'Estación'),

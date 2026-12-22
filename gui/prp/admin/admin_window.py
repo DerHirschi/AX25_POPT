@@ -15,7 +15,7 @@ import tkinter as tk
 from tkinter import ttk
 
 from cfg.constant import SERVICE_CH_START
-from prp.prp_const import PRP_OPT_STATE_UPDATE
+from prp.prp_const import PRP_OPT_STATE_UPDATE, PRP_VER_ADMIN
 from prp.prp_remote import PRPremote, PRP_RM_RESP_LOGIN, PRP_RM_RESP_LOGOUT
 from prp.prp_admin.prpAdmin_client import get_admin_client
 from .theme import tr, Fonts, setup_styles, theme_bg, STATION_SYMBOL
@@ -344,6 +344,8 @@ class PRPAdminWindow(tk.Toplevel):
             view = 'empty'
         elif not self._prp.is_handshake:
             view = 'gate'
+        elif self._client is not None and self._client.remote_too_old():
+            view = 'old'        # PRP_VER_ADMIN: it would answer no request - no tabs, say why
         else:
             view = 'tabs'
         if view == self._view:
@@ -358,6 +360,11 @@ class PRPAdminWindow(tk.Toplevel):
             self._empty_title.configure(text=tr('prpa_empty_title'))
             self._empty_text.configure(text=tr('prpa_empty_text'))
             self._empty.grid(row=0, column=0, rowspan=3, sticky='nw', pady=(4, 0))
+        elif view == 'old':
+            self._empty_title.configure(text=tr('prpa_old_title'))
+            self._empty_text.configure(text=tr('prpa_old_text').format(self._client.remote_version(),
+                                                                       PRP_VER_ADMIN))
+            self._empty.grid(row=2, column=0, sticky='nw', pady=(18, 0))
         else:
             self._empty_title.configure(text=tr('prpa_gate_title'))
             self._empty_text.configure(text=tr('prpa_gate_text'))
