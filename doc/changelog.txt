@@ -1,7 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
-- Security: SEC ALLOW <port> ON wird auf einem TELNET-Port jetzt auch im Kern abgelehnt (vorher nur in der GUI); Fund DEV-TestBBS.
+- Security: SEC ALLOW <port> ON wird auf einem TELNET-Port jetzt auch im Kern abgelehnt (vorher nur in der GUI), ebenso auf einer Port-Nummer ohne eingerichteten Port ('no such port', wie BPQ); Funde DEV-TestBBS.
 - Sicherheit, eigene Calls von fremden Stationen: Neben dem Messen gibt es jetzt Hinweise im Security Center
   (Regeln › System, ab Werk aus; wer das Messen an hatte, bekommt sie mit an). Je Call und Weg kommt ein
   Hinweis mit Port, Weg und Anzahl: „Verdacht“ beim genauen eigenen Call, „prüfen“ bei einer fremden SSID.
