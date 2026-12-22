@@ -16,6 +16,13 @@ POLL_MS = 250
 ALL_PORTS = '*'
 
 
+def _wrapping_label(parent, **kwargs) -> ttk.Label:
+    """ ttk.Label that wraps its text at its own width (packed with fill='x'). """
+    label = ttk.Label(parent, justify='left', **kwargs)
+    label.bind('<Configure>', lambda event: label.configure(wraplength=max(80, event.width - 4)))
+    return label
+
+
 class MeshChatWin(PoPTToplevel):
     def __init__(self, root_win, model: MeshChatModel = None):
         super().__init__(root_win, size=(720, 480), manager_attr='mesh_chat_win')
@@ -41,11 +48,13 @@ class MeshChatWin(PoPTToplevel):
         self._port_box = ttk.Combobox(top, textvariable=self._port_var, state='readonly', width=24)
         self._port_box.pack(side='left', padx=4)
         self._port_box.bind('<<ComboboxSelected>>', lambda _e: self._on_filter())
-        self._state_label = ttk.Label(top)
-        self._state_label.pack(side='left', padx=8)
         self._direct_var = tk.BooleanVar(self, value=False)
         ttk.Checkbutton(top, text=tab('mesh_chat_direct_only'), variable=self._direct_var,
-                        command=self._on_filter).pack(side='right')
+                        command=self._on_filter).pack(side='left', padx=(8, 0))
+        # state in a row of its own, wrapped: the longest text (no port with bridge) never fits beside the
+        # port box, and the built-in themes need more room (fit audit R42, GUI-2>MESHTASTIC-1)
+        self._state_label = _wrapping_label(self)
+        self._state_label.pack(fill='x', padx=6)
 
         self._text = scrolledtext.ScrolledText(self, wrap='word', height=12, state='disabled')
         theme_scrolled_text(self._text)
@@ -83,7 +92,7 @@ class MeshChatWin(PoPTToplevel):
         self._size_label.pack(side='left')
         self._result_label = ttk.Label(status)
         self._result_label.pack(side='right')
-        ttk.Label(self, text=tab('mesh_chat_hint')).pack(fill='x', padx=6, pady=(0, 4))
+        _wrapping_label(self, text=tab('mesh_chat_hint')).pack(fill='x', padx=6, pady=(0, 4))
 
     # ------------------------------------------------------------------ ports and filter
     def _selected_port(self):
