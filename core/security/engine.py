@@ -767,6 +767,19 @@ class SecurityEngine:
             except Exception as ex:
                 logger.debug(f'Security: alert callback: {ex}')
 
+    def _own_call_report(self, ntc: dict):
+        """ PRIO 61: the hint as a security event (events tab, archive, statistics). Once per hint, so the hint's
+            throttle holds (at most daily per call|path). No IP: the path is masked already (AXIP host), and no
+            rule can ban on it. """
+        try:
+            args = ntc['args']
+            self.report('ax25', '', 'own_call_foreign', int(args.get('port', -1)), call=str(args.get('call', '')),
+                        path=str(args.get('path', '')), level=str(args.get('level', '')), n=int(args.get('n', 0)),
+                        exact=ntc.get('kind') == 'foreign_use')
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('sec_own_call_report', type(ex).__name__),
+                          f'Security: own call event not recorded: {ex!r}')
+
     def _own_call_event(self, ntc: dict, nid: int):
         """ O2: the notification center decides (its categories, off by default) how it goes further """
         if not self._own_call_callbacks:
@@ -840,9 +853,10 @@ class SecurityEngine:
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
         self.own_calls.tick(now)
-        for ntc in self.own_calls.take_notices():       # O2: hints only - no security event, no ban
+        for ntc in self.own_calls.take_notices():       # O2: a hint and one event per hint (PRIO 61), no ban
             nid = self.notice('own_call', ntc['kind'], text_key=ntc['text_key'], args=ntc['args'],
                               severity=ntc['severity'], ref=ntc['ref'], key=ntc['key'])
+            self._own_call_report(ntc)
             self._own_call_event(ntc, nid)
         if self._first_tick is None:
             self._first_tick = now

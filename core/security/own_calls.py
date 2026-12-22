@@ -22,7 +22,8 @@ loaded at start or when the measurement is switched on): the measuring week surv
 O2 (user order 21.12., KOORDINATION): with 'warn' on, an observation that reaches MIN_COUNT[kind] within
 count_window_s gives ONE notice per call|path in the Security Center (sec.notice, area 'own_call'): 'foreign_use'
 (exact own call, strong or medium: "suspicion") or 'foreign_ssid' (base call ours, SSID not registered: "check").
-No popup, no PN, no event, no ban. The same call|path again: at most one notice a day (NOTICE_REPEAT_S); the
+No popup, no PN, no ban; one event own_call_foreign per notice (PRIO 61). The same call|path again: at most
+one notice a day (NOTICE_REPEAT_S); the
 notices dedup on their key. Weak observations (shared ports, A7) give none. The guard only queues the notices
 (port threads); the engine posts them in its tick (take_notices). Whoever had O1 measuring on gets O2 on with it
 (normalize: no 'warn' key -> warn = measure). A8 'known device' is the one-click way out (admin.own_call_known).
