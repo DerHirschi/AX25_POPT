@@ -926,6 +926,9 @@ def _local_field_defaults(cfg, key) -> dict:
         result.update(default)
     if entry is not None:
         result.update(entry())
+    if key == 'pipe_cfgs':
+        # a pipe new from a file is a UI pipe until set up here: it takes no connects (SECURITY>CONFIG-12)
+        result['pipe_parm_Proto'] = False
     return result
 
 

@@ -952,7 +952,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
         pipe = getNew_pipe_cfg()
         pipe.update(pipe_parm_own_call='MD1ABC', pipe_parm_port=0, pipe_parm_backend='tcp-server',
                     pipe_parm_pipe_tx='tx.txt', pipe_be_address=('192.0.2.5', 10093), pipe_parm_MaxPacDelay=5,
-                    pipe_parm_Proto=False, pipe_parm_permanent=True)
+                    pipe_parm_Proto=True, pipe_parm_permanent=True)
         self.src.set_pipe_CFG(pipe)
         self.src.set_ext_process_cfg([dict(name='dw1', exe='direwolf', conf='dw1.conf', extra_args=['-t', '0'])])
         beacon = getNew_BEACON_cfg()
@@ -973,8 +973,9 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual((pipe['pipe_parm_backend'], pipe['pipe_parm_pipe_tx']), ('file', ''))
                 self.assertNotIn('pipe_be_address', pipe)
                 self.assertEqual(pipe['pipe_parm_own_call'], '')     # PIPE S9: no foreign call from a file
-                # SECURITY>CONFIG-11 SOLL-4: kind of pipe and permanence stay with this sysop (new pipe: defaults)
-                self.assertEqual((pipe['pipe_parm_Proto'], pipe['pipe_parm_permanent']), (True, False))
+                # SECURITY>CONFIG-11 SOLL-4: kind of pipe and permanence stay with this sysop; a new pipe from a
+                # file is a UI pipe, not permanent, until set up here (SECURITY>CONFIG-12)
+                self.assertEqual((pipe['pipe_parm_Proto'], pipe['pipe_parm_permanent']), (False, False))
                 ext = {item['name']: item for item in self.dst.get_ext_process_cfg()}
                 self.assertEqual((ext['dw1']['exe'], ext['dw1']['conf'], ext['dw1']['extra_args']), ('', '', []))
                 self.assertFalse(ext['dw1']['autostart'])
@@ -985,6 +986,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(sorted(result['kept_local']), sorted(
                     ['pipe_cfgs.0-MD1ABC.pipe_parm_backend', 'pipe_cfgs.0-MD1ABC.pipe_parm_pipe_tx',
                      'pipe_cfgs.0-MD1ABC.pipe_parm_own_call', 'pipe_cfgs.0-MD1ABC.pipe_parm_permanent',
+                     'pipe_cfgs.0-MD1ABC.pipe_parm_Proto',
                      'pipe_cfgs.0-MD1ABC.pipe_be_address', 'ext_process[dw1].exe', 'ext_process[dw1].conf',
                      'ext_process[dw1].extra_args', 'beacon_tasks[0].text_filename', 'aprs_ais.ais_host',
                      'mcast_cfg.mcast_axip_list']))
