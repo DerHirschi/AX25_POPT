@@ -1,26 +1,25 @@
 """
 7PLUS - 7-bit text coding of binary files for packet-radio mailboxes (encode and decode).
 
-Own implementation, written only from the format description (doc-other/specs/7plus.txt, 7PLUS manual v2.1,
-section "7PLUS-Theorie"); no foreign source text was used. Spec: doc/protokolle/7plus.md.
+Own implementation, written only from
+    - the format description in the 7PLUS manual (doc-other/specs/7plus.txt, section "7PLUS-Theorie") and
+    - the clean-room description of the check values (DEV-FileTransfer/berichte/7PLUS_PRUEFSUMMEN_REINRAUM.md,
+      written in own words from the behaviour of 7plus 2.25, approved by the user as N114 option A).
+No foreign source text was used. Spec: doc/protokolle/7plus.md.
 
-What the format description gives and this module implements:
-    - character set of 216 code characters and RADIX216: 31 data bytes <-> 32 code characters
-    - header line ' go_7+. 005 of 010 TEST.TXT     0010453 6488 166 (7PLUS v2.1) XXXXYZZ'
-    - code lines: 2 groups of 32 code characters + PPP (line check, 3 characters) + QQ (correction check, 2)
-    - footer line ' stop_7+. (TEST.P05/0A) [18398BE4] ... XXXXYZZ'
-    - at most 512 code lines per part and 255 parts
+Format in short (details in the spec):
+    - alphabet of 216 code characters (21-29, 2B-7E, 80-90, 92, 94-FC, ascending); 31 bytes <-> 32 characters
+      (248-bit big-endian number, 8 values of 31 bits, each written as 4 base-216 digits, lowest first)
+    - every line is 69 characters: code lines = 64 data characters + 3 inner check (14-bit check over the data,
+      9-bit line number) + 2 outer check (15 bit over characters 0..66 backwards, used for 1-character repair)
+    - header ' go_7+. 001 of 003 NAME.EXT     0001234 0800 020 (7PLUS v2.2) ' + B0 B1 B2 m + mini check + outer
+      check; the optional long-name line '/name////...' and the footer ' stop_7+. (NAME.P01/03) [time]' alike
+    - every check is R(bytes) = M(x) mod (x^16 + x^12 + x^5 + 1) over the code characters, start 0, no reflection
 
-NOT implemented yet: the check values PPP, QQ and XXXXYZZ. The manual only refers to the program source for
-them ("Berechnung der Pruefsummen, siehe 7PLUS.C"); how to get a description is open (N114). Until then:
-    - the decoder does not verify lines (FileResult.verified is False, FileResult.checks says so),
-    - the encoder writes the code value 0 into all check fields, so its output is NOT readable by 7PLUS.
-Two orders are not stated in the manual either and are marked ASSUMPTION below (character order inside a group
-of 4, bit order of the 31 bytes); they must be confirmed together with the checks.
-
-Safety (data from the network): sizes and part counts are bounded before anything is decoded, the file name
-from the header is reduced to a plain name without any path, nothing is written to disk.
+Safety (data from the network): sizes, part counts and repair work are bounded before anything is decoded, the
+file name is reduced to a plain name without any path, nothing is written to disk. Not implemented: .err/.cor.
 """
+import binascii
 import re
 from dataclasses import dataclass, field
 
@@ -28,23 +27,25 @@ from dataclasses import dataclass, field
 LINE_BYTES     = 62                         # data bytes per code line (2 groups of 31)
 GROUP_BYTES    = 31
 GROUP_CHARS    = 32
-LINE_CHARS     = 2 * GROUP_CHARS + 3 + 2     # 64 code characters + PPP + QQ = 69
+DATA_CHARS     = 2 * GROUP_CHARS            # 64
+LINE_CHARS     = DATA_CHARS + 3 + 2         # + inner check + outer check = 69
+TEXT_CHARS     = 62                         # header/footer/long-name text before the marker block
 MAX_LINES      = 512                        # 9-bit line number
 MAX_PARTS      = 255
 MAX_FILE_SIZE  = MAX_PARTS * MAX_LINES * LINE_BYTES     # 8 094 720 bytes: the most the format can carry
 DEFAULT_SPLIT  = 138                        # lines per part when splitting (8556 bytes, manual: split from 8557)
-PROGRAM        = b'PoPT 7plus'
+MAX_REPAIRS    = 64                         # damaged lines a decode_mails() call tries to repair (CPU bound)
+VERSION_TEXT   = b'(7PLUS v2.2)'            # 12 characters, 2 tokens; not interpreted by decoders
 
-# 21-29, 2B-7E, 80-90, 92, 94-FC (manual, "Zeichensatz"); value 0 = 0x21 ... ASSUMPTION: ascending order
 _CODE_BYTES = bytes(list(range(0x21, 0x2A)) + list(range(0x2B, 0x7F)) + list(range(0x80, 0x91)) + [0x92] +
                     list(range(0x94, 0xFD)))
 assert len(_CODE_BYTES) == 216
 _VALUE = {c: v for v, c in enumerate(_CODE_BYTES)}
-_ZERO = _CODE_BYTES[0:1]
+_TEXT_SET = _CODE_BYTES[:-1] + b' '         # repair candidates for header/footer: FC replaced by space
+_MARK = b'\xb0\xb1\xb2'
+_MARK_LONG, _MARK_NONE = b'*', b'\xdb'
 
-_HEAD_RE = re.compile(rb'^ ?go_7\+\. +(\d{1,3}) +of +(\d{1,3}) +(\S{1,12}) +(\d{1,8}) +([0-9A-Fa-f]{1,8}) +'
-                      rb'([0-9A-Fa-f]{1,3}) +\(([^)]{0,40})\) *(\S{0,7})\s*$')
-_FOOT_RE = re.compile(rb'^ ?stop_7\+\. +\((\S{1,12})/([0-9A-Fa-f]{1,2})\) +\[([0-9A-Fa-f]{8})\].*$')
+_FOOT_TIME = re.compile(rb'\[([0-9A-Fa-f]{1,16})\]')
 _NAME_OK = re.compile(r'[A-Za-z0-9_\-]')
 
 
@@ -52,19 +53,97 @@ class SevenPlusError(ValueError):
     """ malformed 7PLUS data """
 
 
+# ---------------------------------------------------------------------------------- check values
+def r16(data: bytes) -> int:
+    """ R(bytes) = M(x) mod P(x), P = 0x11021, MSB first, start 0, without the usual x^16 augmentation.
+        Equal to CRC16/XMODEM of all but the last two bytes, XOR the last two bytes. """
+    data = bytes(data)
+    if len(data) < 2:
+        return data[0] if data else 0
+    return binascii.crc_hqx(data[:-2], 0) ^ (data[-2] << 8 | data[-1])
+
+
+def _digits(value: int, count: int) -> bytes:
+    out = bytearray()
+    for _ in range(count):
+        value, d = divmod(value, 216)
+        out.append(_CODE_BYTES[d])
+    return bytes(out)
+
+
+def _number(chars: bytes):
+    """ base-216 number, lowest digit first; None if a character is not in the alphabet """
+    n = 0
+    for c in reversed(chars):
+        v = _VALUE.get(c)
+        if v is None:
+            return None
+        n = n * 216 + v
+    return n
+
+
+def _outer(line67: bytes) -> bytes:
+    """ 2 characters: R over characters 0..66 in reverse order, 15 bits """
+    return _digits(r16(line67[66::-1]) & 0x7FFF, 2)
+
+
+def _outer_ok(line: bytes) -> bool:
+    return len(line) == LINE_CHARS and _number(line[67:69]) == r16(line[66::-1]) & 0x7FFF
+
+
+def _inner(data64: bytes, number: int) -> bytes:
+    return _digits((number & 0x1FF) << 14 | (r16(data64) & 0x3FFF), 3)
+
+
+def _inner_ok(line: bytes) -> bool:
+    """ data and line number intact. Only characters 0..66 count: damage in the outer check alone (also a
+        missing or extra character there) does not lose the line. """
+    if not LINE_CHARS - 2 <= len(line) <= LINE_CHARS + 1:
+        return False
+    v = _number(line[64:67])
+    return v is not None and v & 0x3FFF == r16(line[:64]) & 0x3FFF
+
+
+def _mini_ok(line: bytes) -> bool:
+    """ mini check of header, long-name line and footer: A[R(line up to and with the marker) mod 216] """
+    p = line.find(_MARK[:2])
+    if p < 0 or p + 4 >= len(line):
+        return False
+    return _VALUE.get(line[p + 4]) == r16(line[:p + 4]) % 216
+
+
+def _text_line(text: bytes, mark: bytes, pad: bytes = b' ') -> bytes:
+    """ header/long-name/footer line: text padded to 62, marker block, mini check, outer check """
+    head = text[:TEXT_CHARS].ljust(TEXT_CHARS, pad) + _MARK + mark
+    head += _CODE_BYTES[r16(head) % 216:r16(head) % 216 + 1]
+    return head + _outer(head)
+
+
+def _repair(line: bytes, accept, charset: bytes = _CODE_BYTES):
+    """ one substituted, missing or extra character (line length 69, 68, 70): the first candidate whose outer
+        check and own check (accept) both pass, searched from the end as 7plus does; None if there is none """
+    n = len(line)
+    if n == LINE_CHARS:
+        cands = (line[:j] + bytes((c,)) + line[j + 1:] for j in range(66, -1, -1) for c in charset if c != line[j])
+    elif n == LINE_CHARS - 1:
+        cands = (line[:j] + bytes((c,)) + line[j:] for j in range(66, -1, -1) for c in charset)
+    elif n == LINE_CHARS + 1:
+        cands = (line[:j] + line[j + 1:] for j in range(67, -1, -1))
+    else:
+        return None
+    for cand in cands:
+        if _outer_ok(cand) and accept(cand):
+            return cand
+    return None
+
+
 # ---------------------------------------------------------------------------------- RADIX216
 def encode_group(data: bytes) -> bytes:
     """ 31 bytes -> 32 code characters. Shorter data is padded with zero bytes. """
     if len(data) > GROUP_BYTES:
         raise SevenPlusError('group longer than 31 bytes')
-    bits = int.from_bytes(bytes(data).ljust(GROUP_BYTES, b'\0'), 'big')   # ASSUMPTION: first byte = top bits
-    out = bytearray()
-    for i in range(8):
-        n = (bits >> (31 * (7 - i))) & 0x7FFFFFFF
-        for _ in range(4):                                  # ASSUMPTION: A1 (n mod 216) first
-            n, a = divmod(n, 216)
-            out.append(_CODE_BYTES[a])
-    return bytes(out)
+    bits = int.from_bytes(bytes(data).ljust(GROUP_BYTES, b'\0'), 'big')
+    return b''.join(_digits((bits >> (31 * (7 - i))) & 0x7FFFFFFF, 4) for i in range(8))
 
 
 def decode_group(chars: bytes) -> bytes:
@@ -73,22 +152,27 @@ def decode_group(chars: bytes) -> bytes:
         raise SevenPlusError('group is not 32 characters')
     bits = 0
     for i in range(0, GROUP_CHARS, 4):
-        n = 0
-        for c in reversed(chars[i:i + 4]):
-            v = _VALUE.get(c)
-            if v is None:
-                raise SevenPlusError(f'character 0x{c:02X} is not a 7PLUS code character')
-            n = n * 216 + v
+        n = _number(chars[i:i + 4])
+        if n is None:
+            raise SevenPlusError('character is not a 7PLUS code character')
         if n >> 31:
             raise SevenPlusError('code group out of range')
         bits = (bits << 31) | n
     return bits.to_bytes(GROUP_BYTES, 'big')
 
 
+def code_line(data62: bytes, number: int) -> bytes:
+    """ one 69-character code line for up to 62 bytes (padded with zero bytes) and line number 0..511 """
+    data62 = bytes(data62).ljust(LINE_BYTES, b'\0')
+    body = encode_group(data62[:GROUP_BYTES]) + encode_group(data62[GROUP_BYTES:])
+    body += _inner(body, number)
+    return body + _outer(body)
+
+
 # ---------------------------------------------------------------------------------- names
 def safe_name(name) -> str:
-    """ a plain file name from a header or footer: no path, no drive, no leading dot, only letters, digits, '_',
-        '-' and dots between parts; at most 64 characters. Never empty. """
+    """ a plain file name from a header or long-name line: no path, no drive, no leading dot, only letters,
+        digits, '_', '-' and dots between parts; at most 64 characters. Never empty. """
     if isinstance(name, (bytes, bytearray)):
         name = bytes(name).decode('latin-1')
     name = re.split(r'[/\\:]', str(name))[-1].strip()
@@ -108,30 +192,34 @@ def dos_83(name: str) -> str:
 
 # ---------------------------------------------------------------------------------- encoder
 def encode(data: bytes, name: str, part_lines: int = DEFAULT_SPLIT, timestamp: int = 0) -> list:
-    """ data -> list of part texts (bytes, lines separated by CR as on packet radio).
-        part_lines: code lines per part (1..512). NOTE: check fields are not computed yet (see module doc). """
+    """ data -> list of part texts (bytes; lines end with CR as on packet radio).
+        part_lines: code lines per part (1..512). timestamp: MS-DOS packed date/time for the footer.
+        A name that does not fit 8.3 is sent in a long-name line (part 1). """
     data = bytes(data)
     if not 1 <= int(part_lines) <= MAX_LINES:
         raise SevenPlusError('part_lines must be 1..512')
-    if len(data) > MAX_FILE_SIZE:
-        raise SevenPlusError('file too large for 7PLUS')
+    if not 0 < len(data) <= MAX_FILE_SIZE:
+        raise SevenPlusError('7PLUS needs 1 .. 8 094 720 bytes')
     part_bytes = part_lines * LINE_BYTES
-    total = max(1, -(-len(data) // part_bytes))
+    total = -(-len(data) // part_bytes)
     if total > MAX_PARTS:
         raise SevenPlusError('more than 255 parts: use more lines per part')
     dname = dos_83(name)
-    base = dname.rpartition('.')[0] or dname
+    long_name = safe_name(name)[:60]
+    with_long = long_name != dname
+    base = (dname.rpartition('.')[0] or dname).encode('ascii')
     out = []
     for p in range(1, total + 1):
         chunk = data[(p - 1) * part_bytes:p * part_bytes]
-        lines = [b' go_7+. %03d of %03d %-12s %07d %04X %03X (%s) %s'
-                 % (p, total, dname.encode('ascii'), len(data), len(chunk), part_lines, PROGRAM, _ZERO * 7)]
-        for off in range(0, len(chunk), LINE_BYTES):
-            row = chunk[off:off + LINE_BYTES]
-            lines.append(encode_group(row[:GROUP_BYTES]) + encode_group(row[GROUP_BYTES:]) + _ZERO * 5)
-        ext = b'7PL' if total == 1 else b'P%02X' % p
-        lines.append(b' stop_7+. (%s.%s/%02X) [%08X] %s' % (base.encode('ascii'), ext, total, timestamp & 0xFFFFFFFF,
-                                                             _ZERO * 7))
+        rows = -(-len(chunk) // LINE_BYTES)
+        text = b' go_7+. %03d of %03d %-12s %07d %04X %03X %s ' % (p, total, dname.encode('ascii'), len(data),
+                                                                  (64 * rows) & 0xFFFF, part_lines, VERSION_TEXT)
+        lines = [_text_line(text, _MARK_LONG if with_long and p == 1 else _MARK_NONE)]
+        if with_long and p == 1:
+            lines.append(_text_line(b'/' + long_name.encode('ascii') + b'/', _MARK_LONG, pad=b'/'))
+        lines += [code_line(chunk[i * LINE_BYTES:(i + 1) * LINE_BYTES], i) for i in range(rows)]
+        ext = b'7PL' if total == 1 else b'P%02X/%02X' % (p, total)
+        lines.append(_text_line(b' stop_7+. (%s.%s) [%X]' % (base, ext, timestamp & 0xFFFFFFFF), _MARK_NONE))
         out.append(b'\r'.join(lines) + b'\r')
     return out
 
@@ -142,26 +230,40 @@ class _Part:
     number: int
     total: int
     name: bytes
-    length: int
-    block_lines: int
-    lines: list
-    stop: bool
+    size: int
+    block: int
+    long: bool = False                              # header marker '*': a long-name line follows (part 1)
+    long_name: bytes = None
+    lines: dict = field(default_factory=dict)       # line number -> 62 bytes
+    bad: int = 0                                    # lines that failed the checks, also after repair
+    repaired: int = 0
+    stop: bool = False
+    timestamp: int = None
     errors: list = field(default_factory=list)
+
+    def rows(self) -> int:
+        """ code lines this part must have """
+        part_bytes = self.block * LINE_BYTES
+        return max(0, -(-min(part_bytes, self.size - (self.number - 1) * part_bytes) // LINE_BYTES))
 
 
 @dataclass
 class FileResult:
     """ one file found in the mails. data is None unless complete. """
-    name: str                       # plain name, safe to join to a directory
+    name: str                       # plain name, safe to join to a directory (long name if one was sent)
     size: int                       # original length from the header
     parts_total: int
     parts_found: list               # part numbers found (sorted)
     missing: list                   # part numbers missing
-    complete: bool                  # all parts there, all lines decoded, size exact
-    verified: bool                  # line checks verified - always False until the checks are implemented
+    missing_lines: dict             # part number -> line numbers (0-based) missing or damaged in a found part
+    complete: bool                  # all parts and lines there and checked
+    verified: bool                  # every line used passed the 7PLUS checks (True when complete)
     data: bytes = None
+    name83: str = ''                # the 8.3 name of the header
+    timestamp: int = None           # MS-DOS date/time from a checked footer
+    repaired: int = 0               # lines repaired (one character)
     errors: list = field(default_factory=list)
-    checks: str = 'not verified: check sums not implemented (7PLUS.C only)'
+    warnings: list = field(default_factory=list)
 
 
 def _to_bytes(text):
@@ -177,105 +279,173 @@ def _to_bytes(text):
     return None
 
 
-def _new_part(m, limits: dict) -> _Part:
-    p, t = int(m.group(1)), int(m.group(2))
-    length, block = int(m.group(4)), int(m.group(6), 16)
-    part = _Part(p, t, m.group(3), length, block, [], False)
-    if not 1 <= p <= t <= limits['max_parts']:
-        part.errors.append(f'part {p} of {t}: number outside 1..{limits["max_parts"]}')
-    if length > limits['max_size']:
-        part.errors.append(f'size {length} above the limit {limits["max_size"]}')
-    if not 1 <= block <= MAX_LINES:
-        part.errors.append(f'block size {block} lines outside 1..512')
-    return part
+class _Budget:
+    def __init__(self, n):
+        self.left = n
+
+    def take(self) -> bool:
+        if self.left <= 0:
+            return False
+        self.left -= 1
+        return True
 
 
-def _split_parts(raw: bytes, limits: dict) -> list:
+def _checked(line: bytes, accept, budget: _Budget, charset=_CODE_BYTES):
+    """ (line, repaired) if the line passes, or passes after a 1-character repair; (None, False) otherwise """
+    if accept(line):
+        return line, False
+    if LINE_CHARS - 1 <= len(line) <= LINE_CHARS + 1 and budget.take():
+        fixed = _repair(line, accept, charset)
+        if fixed is not None:
+            return fixed, True
+    return None, False
+
+
+def _is_head(line) -> bool:
+    return line.lstrip(b' ').startswith(b'go_7+.')
+
+
+def _is_foot(line) -> bool:
+    return line.lstrip(b' ').startswith(b'stop_7+.')
+
+
+def _parse_head(line: bytes, limits: dict, budget: _Budget):
+    """ _Part from a header line, or None if it is not a valid header (mini check fails, fields wrong) """
+    good, _rep = _checked(line, _mini_ok, budget, _TEXT_SET)
+    if good is None:
+        return None
+    p = good.find(_MARK[:2])
+    tok = good[:p].split()
+    if len(tok) < 8 or tok[0] != b'go_7+.' or tok[2] != b'of':
+        return None
+    part, total, name, size, block = tok[1], tok[3], tok[4], tok[5], tok[7]
+    if not (part.isdigit() and total.isdigit() and size.isdigit() and re.fullmatch(rb'[0-9A-Fa-f]{1,3}', block)):
+        return None
+    res = _Part(int(part), int(total), name, int(size), int(block, 16))
+    res.repaired = int(_rep)
+    res.long = good[p + 3:p + 4] == _MARK_LONG
+    if not 1 <= res.number <= res.total <= limits['max_parts']:
+        res.errors.append(f'part {res.number} of {res.total}: number outside 1..{limits["max_parts"]}')
+    if not 1 <= res.size <= limits['max_size']:
+        res.errors.append(f'size {res.size} outside 1..{limits["max_size"]}')
+    if not 1 <= res.block <= MAX_LINES:
+        res.errors.append(f'block size {res.block} lines outside 1..512')
+    return res
+
+
+def _split_parts(raw: bytes, limits: dict, budget: _Budget) -> list:
     """ all go_7+ ... stop_7+ blocks of one mail text; text around them is ignored """
     parts = []
     cur = None
+    expect_long = False
     for line in re.split(rb'\r\n|\r|\n', raw):
-        m = _HEAD_RE.match(line)
-        if m is not None:                   # a new header also ends a part whose footer is missing
-            cur = _new_part(m, limits)
-            parts.append(cur)
+        if _is_head(line):
+            head = _parse_head(line, limits, budget)
+            if head is not None:            # a new header also ends a part whose footer is missing
+                cur = head
+                parts.append(cur)
+                expect_long = cur.long and cur.number == 1
             continue
         if cur is None:
             continue
-        if _FOOT_RE.match(line):
+        if _is_foot(line):
+            good, rep = _checked(line, _mini_ok, budget, _TEXT_SET)
             cur.stop = True
+            cur.repaired += int(rep)
+            if good is not None:
+                m = _FOOT_TIME.search(good)
+                cur.timestamp = int(m.group(1), 16) & 0xFFFFFFFF if m else None
             cur = None
-        elif len(cur.lines) >= MAX_LINES:
-            cur.errors.append('more than 512 code lines')
-            cur = None
-        elif line.strip():
-            cur.lines.append(line.rstrip(b' \t'))   # a line of the wrong length is reported when decoded
+            continue
+        if expect_long:
+            expect_long = False
+            if line.startswith(b'/'):
+                good, rep = _checked(line, _mini_ok, budget, _TEXT_SET)
+                if good is not None:
+                    cur.long_name = good[1:good.find(_MARK[:2])].split(b'/')[0][:60]
+                    cur.repaired += int(rep)
+                continue
+        if not LINE_CHARS - 1 <= len(line) <= LINE_CHARS + 1:
+            continue                        # not a code line (BBS text, empty line)
+        good, rep = _checked(line, _inner_ok, budget)
+        if good is None:
+            cur.bad += 1
+            continue
+        n = _number(good[64:67]) >> 14
+        if n >= cur.rows() or n in cur.lines:
+            if n >= cur.rows():
+                cur.bad += 1
+            continue
+        try:
+            cur.lines[n] = decode_group(good[:GROUP_CHARS]) + decode_group(good[GROUP_CHARS:DATA_CHARS])
+        except SevenPlusError:
+            cur.bad += 1
+            continue
+        cur.repaired += int(rep)
     return parts
 
 
-def _decode_part(part: _Part, part_len: int) -> bytes:
-    want = -(-part_len // LINE_BYTES)
-    if len(part.lines) != want:
-        raise SevenPlusError(f'part {part.number}: {len(part.lines)} code lines, expected {want}')
-    out = bytearray()
-    for i, line in enumerate(part.lines, 1):
-        if len(line) != LINE_CHARS:
-            raise SevenPlusError(f'part {part.number} line {i}: {len(line)} characters, expected {LINE_CHARS}')
-        out += decode_group(line[:GROUP_CHARS]) + decode_group(line[GROUP_CHARS:2 * GROUP_CHARS])
-    return bytes(out[:part_len])
-
-
-def decode_mails(texts, max_size: int = MAX_FILE_SIZE, max_parts: int = MAX_PARTS, max_files: int = 256) -> list:
+def decode_mails(texts, max_size: int = MAX_FILE_SIZE, max_parts: int = MAX_PARTS, max_files: int = 256,
+                 max_repairs: int = MAX_REPAIRS) -> list:
     """ list of mail texts (str or bytes, in any order, with any other text around) -> list of FileResult,
-        one per file (name, size, part count). Writes nothing. Missing parts are listed in FileResult.missing.
-        A part found twice is used once; differing copies are reported. """
+        one per file (8.3 name, size, part count, lines per part). Writes nothing.
+        Lines of the same part from several mails complement each other; missing parts and lines are listed. """
     limits = {'max_size': min(int(max_size), MAX_FILE_SIZE), 'max_parts': min(int(max_parts), MAX_PARTS)}
+    budget = _Budget(int(max_repairs))
     groups = {}
     order = []
     for text in texts:
         raw = _to_bytes(text)
         if raw is None:
             continue
-        for part in _split_parts(raw, limits):
-            key = (part.name.upper(), part.length, part.total, part.block_lines)
+        for part in _split_parts(raw, limits, budget):
+            key = (part.name.upper(), part.size, part.total, part.block)
             if key not in groups:
                 if len(groups) >= max_files:
                     continue
                 groups[key] = {}
                 order.append(key)
             groups[key].setdefault(part.number, []).append(part)
-    results = []
-    for key in order:
-        name, length, total, block = key
-        found = groups[key]
-        res = FileResult(name=safe_name(name), size=length, parts_total=total, parts_found=sorted(found),
-                         missing=[n for n in range(1, min(total, limits['max_parts']) + 1) if n not in found],
-                         complete=False, verified=False)
-        part_bytes = block * LINE_BYTES
-        need = max(1, -(-length // part_bytes)) if part_bytes else 0
-        if total != need:
-            res.errors.append(f'{total} parts announced, size {length} with {block} lines per part needs {need}')
-        chunks = {}
-        for n in sorted(found):
-            copies = found[n]
-            if len({tuple(c.lines) for c in copies}) > 1:
-                res.errors.append(f'part {n}: copies differ')
-            part = copies[0]
-            if part.errors:
-                res.errors.extend(part.errors)
-                continue
-            if not part.stop:
-                res.errors.append(f'part {n}: stop_7+ line missing')
-            try:
-                part_len = max(0, min(part_bytes, length - (n - 1) * part_bytes))
-                chunks[n] = _decode_part(part, part_len)
-            except SevenPlusError as e:
-                res.errors.append(str(e))
-        if not res.missing and not res.errors and len(chunks) == total:
-            data = b''.join(chunks[n] for n in range(1, total + 1))
-            if len(data) == length:
-                res.data, res.complete = data, True
-            else:
-                res.errors.append(f'{len(data)} bytes decoded, header says {length}')
-        results.append(res)
-    return results
+    return [_result(key, groups[key], limits) for key in order]
+
+
+def _result(key, found: dict, limits: dict) -> FileResult:
+    name, size, total, block = key
+    long_name = next((c.long_name for n in sorted(found) for c in found[n] if c.long_name), None)
+    long_name = safe_name(long_name) if long_name else 'unnamed'
+    res = FileResult(name=long_name if long_name != 'unnamed' else safe_name(name), name83=safe_name(name), size=size, parts_total=total,
+                     parts_found=sorted(found), missing_lines={}, complete=False, verified=False,
+                     missing=[n for n in range(1, min(total, limits['max_parts']) + 1) if n not in found])
+    need = -(-size // (block * LINE_BYTES)) if block and size > 0 else 0
+    if need and total != need:
+        res.errors.append(f'{total} parts announced, size {size} with {block} lines per part needs {need}')
+    chunks = {}
+    for n in sorted(found):
+        copies = found[n]
+        errors = [e for c in copies for e in c.errors]
+        if errors:
+            res.errors.extend(dict.fromkeys(errors))
+            continue
+        lines = {}
+        for c in copies:                    # several copies of a part complement each other
+            for i, d in c.lines.items():
+                lines.setdefault(i, d)
+        res.repaired += sum(c.repaired for c in copies)
+        if not any(c.stop for c in copies):
+            res.warnings.append(f'part {n}: stop_7+ line missing')
+        if res.timestamp is None:
+            res.timestamp = next((c.timestamp for c in copies if c.timestamp is not None), None)
+        rows = copies[0].rows()
+        gone = [i for i in range(rows) if i not in lines]
+        if gone:
+            res.missing_lines[n] = gone
+            continue
+        part_len = min(block * LINE_BYTES, size - (n - 1) * block * LINE_BYTES)
+        chunks[n] = b''.join(lines[i] for i in range(rows))[:part_len]
+    if not res.missing and not res.errors and not res.missing_lines and len(chunks) == total:
+        data = b''.join(chunks[n] for n in range(1, total + 1))
+        if len(data) == size:
+            res.data, res.complete, res.verified = data, True, True
+        else:
+            res.errors.append(f'{len(data)} bytes decoded, header says {size}')
+    return res
