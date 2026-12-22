@@ -24,6 +24,10 @@ Neu:
 - Rechtsklick (PRIO 67): Im Converse-Fenster öffnen Host-Links und lokale User per Rechtsklick die User-DB oder
   den Stationsmonitor. In der Portgruppe (Reiter Stationen) gibt es unter „immer über Port …“ jetzt auch
   „Zelle kopieren“ und „Zeile(n) kopieren“.
+- Baken, ACHTUNG, Funkverhalten geändert (nur neu angelegte Baken): Eine neue Bake geht als Command mit
+  gesetztem Poll-Bit hinaus, wie bei TNN. Das gilt auch für Baken aus dem Baken-Assistenten und dem TNB-Import.
+  Gespeicherte Baken bleiben, wie sie sind; umstellen lässt es sich je Bake unter Einstellungen › Baken
+  (Häkchen „CTL/RPT“ und „Poll“).
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
@@ -1740,6 +1744,9 @@ Fixes:
   15 Minuten je Ursache).
 - Kern: Nach einem überlasteten Durchgang steht für die noch wartenden Aufgaben nur noch eine Sammelzeile im Log statt
   einer Warnung je Aufgabe. Die Takte des Kerns laufen bei einer Uhrumstellung weiter.
+- Baken: Zwei Leerzeichen hintereinander oder ein Leerzeichen am Ende im Feld „via“ ließen die Bake ohne
+  Meldung ausfallen (leerer Digi im Pfad). Leere Einträge zählen jetzt nicht mehr, auch bei schon gespeicherten
+  Baken.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.

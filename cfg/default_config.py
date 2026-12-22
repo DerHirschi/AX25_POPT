@@ -625,7 +625,7 @@ def getNew_BEACON_cfg():
         # 'axip_add': ('', 0),
         'text': '',
         'text_filename': '',
-        'cmd_poll': (False, False),
+        'cmd_poll': (True, True),   # E1 (PRIO 9): new beacons as command with poll bit, like TNN; saved ones stay
         'pid': 0xF0,
         'scheduler_cfg': dict(getNew_schedule_config()),
     }

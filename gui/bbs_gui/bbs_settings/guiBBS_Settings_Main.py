@@ -126,6 +126,14 @@ class BBSSettingsMain(tk.Toplevel):
         return self._getTabStr(self.TITLE_KEY.get(name, name))
 
     ################################################
+    def show_tab(self, key: str) -> bool:
+        """ bring a tab to the front (PRIO 69 S4d: planner window 'Settings...'), like SettingsMain.show_tab """
+        tab = self._tab_list.get(key)
+        if tab is None:
+            return False
+        self._tabControl.select(tab)
+        return True
+
     def get_root_pms_cfg(self):
         return self._pms_cfg
 
