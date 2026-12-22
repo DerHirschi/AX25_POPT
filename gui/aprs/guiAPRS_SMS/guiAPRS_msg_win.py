@@ -86,6 +86,8 @@ class APRSMessageWindow(tk.Toplevel):
         self._sel_bubble = None
         self._refresh_job = None
         self._map = self._layer = None
+        self._closing = False
+        self.is_destroyed = False
         self._build()
         self._apply_theme()
         self.bind('<<ThemeChanged>>', lambda _e: self._apply_theme(), add='+')
@@ -607,14 +609,61 @@ class APRSMessageWindow(tk.Toplevel):
             self._sender_var.set(own)
             self._refresh()
 
+    # ---- MapView life cycle (GUI>APRS-22, PRIO 28 audit B2): like guiAPRSmon / routing.tab_network
+    def tasker(self) -> bool:
+        """ toplevel manager (prio tasker): the map loads its tiles here; after closing, the window waits
+            in the window GC until the tile threads are gone, then it is destroyed in the Tk thread """
+        if self._closing:
+            if not self.is_destroyed and self.all_dead():
+                self.is_destroyed = True
+                tk.Toplevel.destroy(self)
+            return True
+        if self._map is not None:
+            return bool(self._map.tasker())
+        return False
+
+    def all_dead(self) -> bool:
+        if self._map is None:
+            return True
+        return all(not thread.is_alive() for thread in self._map.get_threads())
+
+    def _stop_map(self):
+        """ no new tiles; the tile threads go to the thread GC of the main window """
+        if self._layer is not None:
+            try:
+                self._layer.clear()
+            except Exception as ex:     # canvas already gone
+                logger.debug(f'APRS messages: map layer not cleared: {ex!r}')
+        self._map.running = False
+        self._map.image_load_queue_tasks = []
+        self._map.image_load_queue_results = []
+        add = getattr(self._root_cl, 'add_thread_gc', None)
+        for thread in self._map.get_threads():
+            if callable(add):
+                add(thread)
+
     def _destroy_win(self):
+        if self._closing:
+            return
+        self._closing = True
         if hasattr(self.new_msg_win, 'destroy_win'):
             self.new_msg_win.destroy_win()
         if self._refresh_job is not None:
             self.after_cancel(self._refresh_job)
         self._save_layout()
         self._root_cl.toplevel_manager.aprs_pn_msg_win = None
-        self.destroy()
+        if self._map is None:
+            self.is_destroyed = True
+            self.destroy()
+            return
+        self._stop_map()
+        self.withdraw()
+        add = getattr(self._root_cl, 'add_win_gc', None)
+        if callable(add):
+            add(self)               # destroyed by tasker() once the tile threads are gone
+        else:
+            self.is_destroyed = True
+            self.destroy()
 
     def destroy_win(self):
         self._destroy_win()

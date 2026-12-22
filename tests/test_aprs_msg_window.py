@@ -105,6 +105,53 @@ class TestMessageWindow(unittest.TestCase):
         win._destroy_win()
         self.assertIsNone(self.mgr.aprs_pn_msg_win)
 
+    def test_map_tiles_and_threads_on_close(self):
+        """ GUI>APRS-22: the map is served by the tasker; on close its tile threads go to the thread GC and the
+            window is destroyed only once they are gone (no Tk objects freed in a worker) """
+        from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
+
+        class Thread:
+            def __init__(self):
+                self.alive = True
+
+            def is_alive(self):
+                return self.alive
+
+        class Map:
+            def __init__(self):
+                self.ticks, self.running = 0, True
+                self.threads = [Thread(), Thread()]
+                self.image_load_queue_tasks, self.image_load_queue_results = ['t'], ['r']
+
+            def tasker(self):
+                self.ticks += 1
+                return True
+
+            def get_threads(self):
+                return self.threads
+        gc_threads, gc_wins = [], []
+        self.win_root.add_thread_gc = gc_threads.append
+        self.win_root.add_win_gc = gc_wins.append
+        win = APRSMessageWindow(self.win_root)
+        self.assertFalse(win.tasker())                          # no map: nothing to do
+        win._map = fake = Map()
+        self.assertTrue(win.tasker())
+        self.assertEqual(fake.ticks, 1)
+        win._destroy_win()
+        self.assertIsNone(self.mgr.aprs_pn_msg_win)
+        self.assertEqual((fake.running, fake.image_load_queue_tasks, fake.image_load_queue_results), (False, [], []))
+        self.assertEqual(gc_threads, fake.threads)
+        self.assertEqual(gc_wins, [win])
+        self.assertTrue(win.winfo_exists())                     # waits for its tile threads
+        win.tasker()
+        self.assertFalse(win.is_destroyed)
+        for t in fake.threads:
+            t.alive = False
+        win.tasker()
+        self.assertTrue(win.is_destroyed)
+        self.assertTrue(win.all_dead())
+        win._destroy_win()                                      # a second close does nothing
+
     def _win(self):
         from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
         win = APRSMessageWindow(self.win_root)
