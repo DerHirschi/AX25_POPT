@@ -228,19 +228,69 @@ class NetRomRoutesProvider(RouteProvider):
                     cli_label='Dead', public=False)]
 
     def facts(self):
-        """Rules (R6): N1 flapping (best changes in 24 h >= FLAP_DAY), N3 dead pairs. Memory only:
-        best changes counted by the worker (engine.best, since the start), no file I/O."""
+        """Rules (R6): N1 flapping (best changes in 24 h >= FLAP_DAY), N3 dead pairs ('check': state, since
+        when, blocked), N4 'suspects' (per neighbour: changes in 24 h it took part in, destinations), N5
+        'pingpong' (destinations whose changes in 24 h ran only between two neighbours, with their current
+        quality). Memory only: best changes kept by the worker (engine.best, since the start), no file I/O.
+        Read only diagnosis: the routing does not act on it."""
         now = self._clock()
         best = getattr(self._engine(), 'best', None)
+        history, changes = {}, {}
         try:
-            changes = best.counts(now - DAY) if best is not None else {}
+            if best is not None and hasattr(best, 'changes'):
+                history = best.changes(now - DAY)
+                changes = {dest: len(items) for dest, items in history.items()}
+            elif best is not None:
+                changes = best.counts(now - DAY)        # tracker without neighbours: N4/N5 stay empty
         except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
-            changes = {}
+            history, changes = {}, {}
         snap = self._snapshot()
         return {'kind': self.route_kind,
                 'best_changes_24h': changes,
                 'flapping': sorted(d for d, n in changes.items() if n >= FLAP_DAY),
-                'check': {f'{d}|{n}': state for (d, n), state in self._check_states(snap).items()}}
+                'check': self._check_facts(snap),
+                'suspects': self.suspects(history),
+                'pingpong': self.pingpong(history, snap)}
+
+    @staticmethod
+    def _check_facts(snap) -> dict:
+        """{'dest|neighbour': {'state', 'since' (epoch the state began), 'blocked'}} of the route check pairs"""
+        out = {}
+        for p in (snap.get('check') or {}).get('pairs', []) or []:
+            out[f"{p.get('dest', '')}|{p.get('nbr', '')}"] = {
+                'state': p.get('state', ''), 'since': float(p.get('since') or 0.0), 'blocked': bool(p.get('blocked'))}
+        return out
+
+    @staticmethod
+    def suspects(history: dict) -> dict:
+        """{neighbour: {'changes': n, 'dests': m}}: changes of the best neighbour it took part in (from or to
+        it) and the number of destinations they concern."""
+        out = {}
+        for dest, items in history.items():
+            for _t, old, new in items:
+                for call in {old, new} - {''}:
+                    entry = out.setdefault(call, {'changes': 0, 'dests': set()})
+                    entry['changes'] += 1
+                    entry['dests'].add(dest)
+        return {call: {'changes': e['changes'], 'dests': len(e['dests'])} for call, e in sorted(out.items())}
+
+    @staticmethod
+    def pingpong(history: dict, snap) -> list:
+        """[{'dest', 'a', 'qa', 'b', 'qb', 'changes'}]: destinations with at least two changes, all between the
+        same two neighbours (never unreachable); qa / qb their current route quality (0..255, None unknown)."""
+        nodes = {n.get('call'): n for n in snap.get('nodes', []) or []}
+        out = []
+        for dest, items in sorted(history.items()):
+            calls = set()
+            for _t, old, new in items:
+                calls.update((old, new))
+            if len(items) < 2 or '' in calls or len(calls) != 2:
+                continue
+            a, b = sorted(calls)
+            quality = {r.get('peer'): r.get('quality') for r in (nodes.get(dest) or {}).get('routes', []) or []}
+            out.append({'dest': dest, 'a': a, 'qa': quality.get(a), 'b': b, 'qb': quality.get(b),
+                        'changes': len(items)})
+        return out
 
 
 def make(popt_core):

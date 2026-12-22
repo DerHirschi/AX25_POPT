@@ -30,6 +30,7 @@ from gui.routing.common import SortableTree, is_dark, palette, theme_background
 
 TIME_SERIES = ('timeseries', 'stacked', 'bar')
 PIE_TOP = 6
+CALL_COLUMNS = ('call', 'target')       # table columns holding a station call (PRIO 67 stage 2 row menu)
 SEVERITY_TAG = {'warn': ('wait',), 'alarm': ('down',)}     # palette tags of SortableTree
 BAND_MAX_LINES = 2          # by_entity: min..max band only while at most this many lines are shown
 MARKS_WITH_LINES = 12       # more event marks in one chart: triangles only
@@ -497,7 +498,9 @@ class ChartPanel(ttk.Frame, _Themed):
 
 
 class TablePanel(ttk.Frame):
-    def __init__(self, master, table_def: dict, tr, height=8):
+    def __init__(self, master, table_def: dict, tr, height=8, call_actions=None):
+        """ call_actions: [(label key, callback(call))] for the row menu of a table with a call column
+        (PRIO 67 stage 2: they filter or show, nothing sends, disconnects or deletes); greyed on the total row """
         super().__init__(master)
         self._def = table_def
         cols = table_def.get('columns', [])
@@ -513,7 +516,18 @@ class TablePanel(ttk.Frame):
         ttk.Label(self, text=tr(table_def.get('title_key', ''))).pack(anchor=tk.W)
         self.tree = SortableTree(self, columns, height=height, translate=False)
         self.tree.pack(fill=tk.BOTH, expand=True)
-        self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
+        self.call_column = next((c['id'] for c in cols if c['id'] in CALL_COLUMNS), '')
+        if self.call_column and call_actions:
+            from gui.gui_classes.guiCL_row_menu import RowMenu
+            get = self.tree._getTabStr
+
+            def not_total(values):
+                return values.get('#iid') != 'total'
+            entries = [('action', key, callback, self.call_column, not_total) for key, callback in call_actions]
+            self.tree.menu = RowMenu(self.tree.tree, entries + [('sep',), ('copy_rows', 'rm_copy_rows')],
+                                     lambda key: get(key) if key.startswith(('rt_', 'rm_', 'sm_')) else key)
+        else:
+            self.tree.row_menu([('copy_rows', 'rm_copy_rows')])
 
     def _cell(self, value, idx):
         unit = self._units[idx] if idx < len(self._units) else 'count'

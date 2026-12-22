@@ -47,7 +47,9 @@ LOCAL_FIELDS = {
                                'pipe_be_send_at_init', 'pipe_parm_Proto', 'pipe_parm_permanent')),
     # program, its config file and arguments, the generated config (devices, PTT) and whether PoPT writes
     # it, start on launch, local KISS port (DEV-Security, SECURITY>CONFIG-2)
-    'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port')),
+    # tx_confirm ('-d o', R42) and restart: switched on only locally (SECURITY>CONFIG-15)
+    'ext_process':  frozenset(('exe', 'conf', 'extra_args', 'gen', 'conf_mode', 'autostart', 'kiss_port',
+                               'tx_confirm', 'restart')),
     'beacon_tasks': frozenset(('text_filename',)),                # a 'File' beacon sends the file on air
     'aprs_ais':     frozenset(('ais_host',)),
     # built-in APRS server: an import never switches it on or opens it to other addresses (PRIO 74)
@@ -78,9 +80,11 @@ RUNTIME_SUBKEYS = {
     'aprs_ais':      ('be_tracer_traced_packets', 'be_tracer_alarm_hist', 'aprs_msg_pool', 'aprs_msg_ack_c',
                       'aprs_msgwin_layout'),     # window state of this machine (CONFIG>APRS-9)
     # ax25_details_open: window state, saved on close (GUI>CONFIG-20)
-    'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_ax25_details_open'),
+    'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_ax25_details_open', 'gui_parm_settings_page'),
     # last_alive: downtime (A16); alarm_v2: marker of the one-time takeover of the station alarm (R41 S3)
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive', 'alarm_v2'),
+    # suggestions the sysop hid (PRIO 73 R6, STATISTIK>CONFIG-12)
+    'route_audit_cfg': ('hidden',),
 }
 
 # Config keys a remote admin writes through cfg_schema.check_remote_set (allowlist, draft

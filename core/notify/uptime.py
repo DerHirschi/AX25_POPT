@@ -2,6 +2,8 @@
 Uptime journal for the monthly status report (PRIO 54, SKIZZE.md §2.4a). The statistics know no runtime of
 the station, so this small journal keeps one entry per PoPT run: [start, last heartbeat]. The heartbeat is
 written every BEAT_S seconds and at a clean stop, so a crash is known to within BEAT_S.
+Version 2 (R42 H1) adds a third field per run: 1 = ended cleanly (close()), 0 = running or crashed. Runs of
+version 1 files have None (unknown) and never count as a crash.
 
 The report reads only sums from it (uptime in % and downtime as a total for a month), never the times.
 The file holds nothing else (no calls, no addresses). Ticked by the notify hub like the report job.
@@ -33,7 +35,8 @@ class UptimeJournal:
         self._beat = beat_s
         self._lock = threading.Lock()
         self._runs = None               # loaded on first use
-        self._current = None            # [start, last] of this run
+        self._current = None            # [start, last, clean] of this run
+        self._prev = None               # [start, last, clean] of the run before, set by _ensure()
         self._next_beat = 0.0
         self._warned = False
 
@@ -52,7 +55,10 @@ class UptimeJournal:
         for run in runs if isinstance(runs, list) else ():
             if (isinstance(run, list) and len(run) == 2 and all(isinstance(v, (int, float)) for v in run)
                     and run[0] <= run[1]):
-                out.append([float(run[0]), float(run[1])])
+                out.append([float(run[0]), float(run[1]), None])          # version 1: end unknown
+            elif (isinstance(run, list) and len(run) == 3 and all(isinstance(v, (int, float)) for v in run[:2])
+                    and run[0] <= run[1] and run[2] in (0, 1, None) and not isinstance(run[2], float)):
+                out.append([float(run[0]), float(run[1]), None if run[2] is None else int(run[2])])
         return out
 
     def _save(self):
@@ -62,7 +68,7 @@ class UptimeJournal:
             if folder:
                 os.makedirs(folder, exist_ok=True)
             with open(tmp, 'w', encoding='ascii') as fh:
-                json.dump({'version': 1, 'runs': self._runs}, fh)
+                json.dump({'version': 2, 'runs': self._runs}, fh)
             os.replace(tmp, self._path)
             self._warned = False
         except OSError as ex:
@@ -73,6 +79,8 @@ class UptimeJournal:
     def _ensure(self):
         if self._runs is None:
             self._runs = self._load()
+            # the run before this one, read once before this run is added (H1: restart after an outage)
+            self._prev = list(max(self._runs, key=lambda r: (r[1], r[0]))) if self._runs else None
 
     # ------------------------------------------------------------ hub job
     def tick(self, now: float = None):
@@ -83,7 +91,7 @@ class UptimeJournal:
         with self._lock:
             self._ensure()
             if self._current is None:
-                self._current = [now, now]
+                self._current = [now, now, 0]
                 self._runs.append(self._current)
             else:
                 self._current[1] = max(self._current[1], now)
@@ -99,7 +107,19 @@ class UptimeJournal:
             if self._current is None:
                 return
             self._current[1] = max(self._current[1], self._clock())
+            self._current[2] = 1
             self._save()
+
+    def unclean_outage(self, now: float = None):
+        """ Seconds since the last heartbeat of the previous run if that run did not end cleanly (crash, power cut,
+            kill), else None. The real outage is up to BEAT_S shorter. Version 1 runs (unknown end): None. """
+        now = self._clock() if now is None else now
+        with self._lock:
+            self._ensure()
+            prev = self._prev
+        if prev is None or prev[2] != 0:
+            return None
+        return max(0.0, now - prev[1])
 
     # ------------------------------------------------------------ report
     def uptime(self, start: float, end: float, now: float = None):
@@ -119,7 +139,7 @@ class UptimeJournal:
             return None
         base = max(start, first)
         covered, last_end = 0.0, base
-        for run_start, run_end in sorted(runs):
+        for run_start, run_end in sorted((r[0], r[1]) for r in runs):
             lo, hi = max(run_start, last_end), min(run_end, end)
             if hi > lo:
                 covered += hi - lo

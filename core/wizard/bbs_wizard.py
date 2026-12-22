@@ -6,7 +6,7 @@ existing BOX station or a new one, e.g. MD1ABC-8; the sysop call) -> hierarchica
 forward, checked by bbs.bbs_cfg_check.check_regio) -> ports (radio/AXIP ports where the BBS station listens;
 Telnet ports carry their station in the port settings and are not offered) -> preview. No login step: every
 user sets the own login password with 'A PW' (one sentence in the preview). The done page offers the BBS
-settings for the forward partners (W7 is not built yet).
+settings and the forward partner wizard (W7).
 
 Radio rule: the BBS answers connects to its call on the chosen ports and sends nothing by itself. Forward
 connects (auto_conn) are never switched on here; when forward goes on here (it was off), auto_conn is set off,

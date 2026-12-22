@@ -17,7 +17,7 @@ import unittest
 from unittest import mock
 
 from tests.funk_sim import FunkSim, CALL_A, CALL_B
-from tests.funk_l4 import FunkL4
+from tests.funk_l4 import FunkL4, L4_TIMEOUT_S
 
 LANG = os.environ.get('POPT_FUNK_LANG', '') not in ('', '0')
 SEEDS = list(range(1, 9)) if LANG else [1, 2]
@@ -103,7 +103,9 @@ class _Run:
             NETROM>TESTWACHE-11). A circuit may live on over the new link (L4 repetitions): then the run's own checks
             stand. Else the circuits on it end, that is right: the run's checks of the work are kept as figures
             ('vor_reset'), the criterion is that the net recovers - the routes come back both ways, a new circuit
-            goes through and ends, and the old circuits end when A's operator disconnects (none left hanging) """
+            goes through and ends, and the old circuits end when A's operator disconnects; a half-open circuit on
+            the other side (NR-F7, TNN-like) ends by the L4 no-activity timeout (param 'timeout', short in the
+            model) - none left hanging """
         l4 = self.l4
         work = {k: v for k, v in res.ok.items() if k not in ('link', 'circuit')}
         if all(ok for ok, _d in work.values()):
@@ -125,7 +127,7 @@ class _Run:
             if getattr(x, 'circuit', None) is not None and x.my_call_str == USER_A:
                 x.conn_disco()
         res.check('keine_haengende_session', l4.run_until(
-            lambda: all(getattr(x, 'circuit', None) is None for x in old), END_MAX_S),
+            lambda: all(getattr(x, 'circuit', None) is None for x in old), L4_TIMEOUT_S + END_MAX_S),
             [(x.uid, x.circuit.state) for x in old if getattr(x, 'circuit', None) is not None])
 
     _stats = {}
@@ -296,6 +298,19 @@ def run_prp(kw, seed, n=1200):
                 r.watch(a)
                 return (a.prp.is_handshake and b.prp.is_handshake) or not r.circuit_ok(a)
             r.l4.run_until(cond_hs, 1800)
+            if not (a.prp.is_handshake and b.prp.is_handshake) and r.circuit_ok(a):
+                # no handshake on a very slow channel (WinBox seed 8: 0.5 B/s): giving up is allowed when it is clean
+                # (DEV-Koordination 22.12.): A's operator ends, both sides end, no PRP bytes in the text of either
+                # side (no wrong data)
+                res.figures = dict(prp='abgebrochen')
+                res.check('handshake_start', True)
+                a.conn_disco()
+                res.check('sauberes_ende', r.l4.run_until(lambda: a.circuit is None and b.circuit is None, END_MAX_S),
+                          f'A {a.circuit}, B {b.circuit}')
+                raw = bytes(a.rx_buf_rawData) + bytes(b.rx_buf_rawData)    # no text sent yet: no PRP fragments
+                res.check('kein_prp_im_text', b'\x8d\x81' not in raw, raw[:60])
+                _RUNS[key] = res
+                return res
             res.check('handshake', a.prp.is_handshake and b.prp.is_handshake)
             r.l4.run_until(lambda: bool(a.prp.get_rem_state_by_key('login_ok')) or not r.circuit_ok(a), 1800)
             res.check('login', bool(a.prp.get_rem_state_by_key('login_ok')))

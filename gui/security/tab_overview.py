@@ -12,6 +12,7 @@ from tkinter import ttk
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from gui.routing.common import SortableTree
+from gui.security import row_menus as rmenu
 from gui.security import model
 from gui.security.model import tr
 from gui.security.tab_lists import fix_notice, open_notice_cause
@@ -82,6 +83,7 @@ class OverviewTab(ttk.Frame):
         self._todo.grid(row=1, column=0, sticky='ew', pady=(4, 0))
         apply_tags(self._todo.tree, self)
         self._todo.tree.bind('<Double-1>', lambda _e: self._todo_cause())
+        self._todo.row_menu([('action', tr('sec_btn_ntc_cause'), lambda _iid: self._todo_cause())])
         self._todo.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_fix())
         self._todo_note = ttk.Label(right, text='', cursor='hand2')
         self._todo_note.grid(row=2, column=0, sticky='w', pady=(2, 4))
@@ -101,6 +103,7 @@ class OverviewTab(ttk.Frame):
         ], height=model.RECENT_AUDIT, translate=False)
         self._changes.grid(row=0, column=0, sticky='nsew')
         self._changes.tree.bind('<Double-1>', lambda _e: self._win.show('audit'))
+        self._changes.row_menu([rmenu.open_userdb(win, self._changes)])
         self._changes_empty = ttk.Label(changes_tab, text=tr('sec_lage_no_changes'))
         self._changes_empty.grid(row=1, column=0, sticky='w', pady=(2, 4))
         events_tab = ttk.Frame(self._lists, padding=(4, 4, 4, 0))
@@ -114,6 +117,8 @@ class OverviewTab(ttk.Frame):
         self._events.grid(row=0, column=0, sticky='nsew')
         apply_tags(self._events.tree, self)
         self._events.tree.bind('<Double-1>', self._open_event)
+        self._events.row_menu([rmenu.events_of_ip(win, self._events), rmenu.events_of_service(win, self._events),
+                               rmenu.rule_of_event(win, self._events)])
         self._empty = ttk.Label(events_tab, text=tr('sec_no_events'))
         self._empty.grid(row=1, column=0, sticky='w', pady=(2, 4))
         self._empty.grid_remove()

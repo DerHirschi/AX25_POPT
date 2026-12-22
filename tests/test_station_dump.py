@@ -241,3 +241,31 @@ class TestPeriodic(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SnapshotProcTest(unittest.TestCase):
+    """ U3 live run: RSS/threads/files of the process in every dump (Linux /proc, else '?') """
+    def test_reads_status_and_fds(self):
+        d = tempfile.mkdtemp()
+        try:
+            status = os.path.join(d, 'status')
+            with open(status, 'w', encoding='ascii') as f:
+                f.write('Name:\tpython3\nVmHWM:\t  280000 kB\nVmRSS:\t  277612 kB\nThreads:\t16\n')
+            fds = os.path.join(d, 'fd')
+            os.mkdir(fds)
+            for n in range(3):
+                open(os.path.join(fds, str(n)), 'w').close()
+            proc = sd.snapshot_proc(status, fds)
+            self.assertEqual((proc['rss_kb'], proc['hwm_kb'], proc['threads'], proc['fds']), (277612, 280000, 16, 3))
+            self.assertIsInstance(proc['py_threads'], int)
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+    def test_no_proc_gives_unknown(self):
+        proc = sd.snapshot_proc('/nonexistent/status', '/nonexistent/fd')
+        self.assertEqual((proc['rss_kb'], proc['threads'], proc['fds']), ('?', '?', '?'))
+
+    def test_in_snapshot_and_text(self):
+        snap = sd.snapshot_all(None)
+        self.assertIn('proc', snap)
+        self.assertIn('Process: rss_kb=', sd.format_text(snap))

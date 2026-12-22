@@ -1019,6 +1019,19 @@ def _link_busy(conn) -> bool:
                                       or getattr(conn, 'l4_unacked', 0)))
 
 
+def _link_moved(holder, conn) -> bool:
+    """ engine host: the peer acknowledged our frames since the last call (unacknowledged L2 or L4 frames went down).
+        Only acknowledgements count: our own repeat that L2 takes from its buffer would otherwise reset the time
+        without progress. With RNR or no N(R) forever it stays False, then the holds of the engine end after
+        HEARD_MAX Tc (Security review FT-F2 S1). """
+    if conn is None:
+        return False
+    now = (getattr(conn, 'get_unACK_buff_len', 0) or 0) + (getattr(conn, 'l4_unacked', 0) or 0)
+    last = getattr(holder, '_moved_last', None)
+    holder._moved_last = now
+    return last is not None and now < last
+
+
 def _link_heard(holder, conn) -> bool:
     """ engine host: the peer's L2 sent a frame (any: I, RR/RNR/REJ, poll) since the last call (FT-F2) """
     count = getattr(conn, 'rx_frame_count', None) if conn is not None else None
@@ -1830,6 +1843,9 @@ class YappMODE(DefaultMODE):
     def link_heard(self) -> bool:
         return _link_heard(self, self.ft_root.connection)
 
+    def link_moved(self) -> bool:
+        return _link_moved(self, self.ft_root.connection)
+
     @property
     def engine(self):
         """ the running YappEngine (engine.error: why the transfer failed) """
@@ -2059,6 +2075,9 @@ class DidaditMODE(DefaultMODE):
     def link_heard(self) -> bool:
         return _link_heard(self, self.ft_root.connection)
 
+    def link_moved(self) -> bool:
+        return _link_moved(self, self.ft_root.connection)
+
     def log_prefix(self) -> str:
         return self.ft_root.log_prefix()
 
@@ -2277,8 +2296,8 @@ class DidaditMODE(DefaultMODE):
             try:
                 for chunk in iter(lambda: src.read(_CHUNK), b''):
                     self._check_point()
-                    pieces = unpack.feed(chunk)
-                    for out in pieces:
+                    for out in unpack.pieces(chunk):    # one piece at a time (DEV-Cleanup r42 SOLL-1)
+                        self._check_point()
                         total += len(out)
                         if total > size:
                             return 'unpacked size differs from SIZE', ''

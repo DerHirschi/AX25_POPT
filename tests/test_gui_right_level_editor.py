@@ -257,10 +257,11 @@ class RightLevelHelpersTest(unittest.TestCase):
             CLI_RIGHT_MESH_CONSOLE
         from cli.cli_commands.cli_cmd_share import RIGHT_FILE_SYSOP
         from cli.cli_commands.cli_cmd_text import RIGHT_STATION_TEXT
+        from cli.cli_commands.cli_cmd_sched import RIGHT_ADMIN, RIGHT_VIEW
         bbs_hold = {'bbs_hold_view', 'bbs_hold_release', 'bbs_hold_discard'}    # R41 held mails (DEV-BBS)
         self.assertEqual(set(CLI_FUNCTION_RIGHTS), {CLI_RIGHT_ROUTING_SYSOP, CLI_RIGHT_SECURITY_SYSOP,
                                                     CLI_RIGHT_MESH_CONSOLE, RIGHT_FILE_SYSOP, RIGHT_STATION_TEXT}
-                         | bbs_hold)
+                         | bbs_hold | {RIGHT_VIEW, RIGHT_ADMIN})          # S5 CLI SCHED (DEV-CLI)
 
     def test_bbs_hold_rights(self):
         """ R41: the rights of the held mails - commands, texts in every language, ex works sysop only """

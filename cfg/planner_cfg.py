@@ -31,7 +31,7 @@ LIMITS = {
     'burst_spread_s':      (0, 300),
     'gui_refresh_s':       (1, 10),
 }
-SWITCHES = ('history_file', 'log_skips', 'gate_advances', 'interval_grid', 'cmd_enabled')
+SWITCHES = ('history_file', 'log_skips', 'gate_advances', 'interval_grid', 'cmd_enabled', 'status_next')
 CATCHUP_CHOICES = ('none', 'once')
 LOCAL_KEYS = ('history_file', 'history_file_max_kb', 'cmd_enabled')
 
@@ -50,6 +50,7 @@ def getNew_planner_cfg() -> dict:
         burst_spread_s=0,
         gui_refresh_s=1,
         cmd_enabled=False,
+        status_next=False,      # S4e (R42): status bar field 'next: ...', off by default
     )
 
 

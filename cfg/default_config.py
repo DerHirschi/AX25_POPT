@@ -106,6 +106,7 @@ def getNew_port_cfg():
         parm_T1_min = 3000,          # R41: lower limit of T1 in ms, every port type (AX.25 2.2 initial T1 3 s)
         parm_T1_max = 30000,         # R42: upper limit of the grown T1 in ms (retries; never below 3 x SRTT)
         parm_T1_jitter = 30,         # R42 AX-HT1: random addition to T1 in percent (hidden stations behind a digi)
+        parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
         parm_T2_learn = False,       # PRIO 50 F2: learn a shorter T2 from early repeats of the peer (per link)
         parm_rx_wait_bypass = 'off', # PRIO 50: answers before the wait after RX ends: off / poll / ack
         parm_ui_gateway = False,     # PRIO 9 L3 (2): UI via ROUTING-ALIAS-n sent again on port n (TNN gateway_ui)
@@ -178,7 +179,7 @@ def getNew_BBS_cfg():
         enable_fwd      = True,         # False = PMS-Mode (No Forwarding)
         fwd_paused      = False,        # quick switch FWD active (no new outgoing forward), not the PMS mode (R41)
         single_auto_conn= True,         # TODO: delete .. We have port_conn_limit Only one outgoing connection at a time
-        auto_conn       = False,        # Allow Outgoing Connects
+        auto_conn       = True,         # Allow Outgoing Connects: master switch for outgoing forward calls (R42 block A)
         # Path/Routing
         # TODO:
         #  local_user    = [] # Get from User-DB ?
@@ -187,6 +188,10 @@ def getNew_BBS_cfg():
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
+        fwd_bl_groups_ok = [],          # bulletin groups (58d) confirmed by this sysop; only these take effect
+        fwdneg_accept   = False,        # FWDNEG (58e): accept the negotiation (side B); off by default (PRIO 58)
+        fwdneg_send_path = True,        # FWDNEG: send PATH in the offer, calls only (spec bbs_fwdneg.md 10.2)
+        fwdneg_block    = [],           # FWDNEG: calls the sysop blocked for the negotiation
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
@@ -244,6 +249,12 @@ def getNew_BBS_FWD_cfg():
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
         fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
+        fwd_bl_group    = '',       # bulletin group of this partner (58d), '' = none; name A-Z0-9_- up to 16 chars
+        # R42 block A (timed forward): windows like the scheduler window (window_from/window_to 'HH:MM', over
+        # midnight if from > to; window_days 0 = Monday .. 6, [] = every day); all empty = always (bbs/bbs_fwd_window)
+        conn_window     = {'window_from': '', 'window_to': '', 'window_days': []},  # automatic calls only inside
+        pn_window       = {'window_from': '', 'window_to': '', 'window_days': []},  # offer private mail only inside
+        bl_window       = {'window_from': '', 'window_to': '', 'window_days': []},  # offer bulletins only inside
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -456,6 +467,12 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_keep_days': 90,
         'aprs_msg_max': 5000,
         'aprs_bln_keep_days': 7,
+        # bulletin board (R42 §5.1): alarm for new/replaced lines, re-sounded every n min until read (0 = once);
+        # lines heard over APRS-IS alarm only with aprs_bln_alarm_is; groups shown/alarmed (empty = all)
+        'aprs_bln_alarm': True,
+        'aprs_bln_realarm_min': 5,
+        'aprs_bln_alarm_is': False,
+        'aprs_bln_groups': [],
         # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
         # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
         'aprs_msg_retry_first': 30,
@@ -604,6 +621,9 @@ def getNew_maniGUI_parm():
         gui_parm_text_font          = '',
         gui_parm_ax25_details       = True,
         gui_parm_ax25_details_open  = False,
+        # settings window (DEV-GUI-2, R41): the page shown last, kept over a restart (window state; '' = the
+        # first page, an unknown name too: cfg/settings_page.py)
+        gui_parm_settings_page      = '',
     )
 
 
@@ -622,7 +642,7 @@ def getNew_BEACON_cfg():
         # 'axip_add': ('', 0),
         'text': '',
         'text_filename': '',
-        'cmd_poll': (False, False),
+        'cmd_poll': (True, True),   # E1 (PRIO 9): new beacons as command with poll bit, like TNN; saved ones stay
         'pid': 0xF0,
         'scheduler_cfg': dict(getNew_schedule_config()),
     }

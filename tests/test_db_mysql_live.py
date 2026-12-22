@@ -9,7 +9,11 @@ Each test empties popt_test before and after (DROP TABLE of every table in it, n
 read from the file only and is never printed or logged. All data is invented.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+import json
 import os
+import shutil
+import sqlite3
+import tempfile
 import threading
 import time
 import unittest
@@ -18,6 +22,7 @@ from datetime import datetime, timedelta
 from sql_db import sql_str
 from sql_db.db_aprs_wx import wx_time
 from sql_db.db_conn_hist import conn_hist_purge_old
+from sql_db.db_export import MANIFEST, check_mysql, export_neutral, import_neutral, verify_export
 from sql_db.db_main import SQL_Database
 from sql_db.db_statistic import SCHEMA_TABLES, stat_tables
 from db_fixtures import lock_is_free
@@ -31,6 +36,7 @@ from test_db_bbs_fwd_move import FwdMoveCases
 from test_db_bbs_hold import HoldCases
 from test_db_size import SizeCases, add_mails
 from test_db_statistic import minute
+from test_db_maint_all_groups import dump as sqlite_dump, fill, open_db as open_sqlite
 
 HOST = os.environ.get('POPT_TEST_MYSQL_HOST', '127.0.0.1')
 PORT = int(os.environ.get('POPT_TEST_MYSQL_PORT', '3306'))
@@ -354,6 +360,131 @@ class TestNetInventoryLive(NetCases, LiveCase):
 class TestBbsNetLive(BbsNetCases, LiveCase):
     """ PRIO 58c: BBS network data on a real server (created at the first use; pms tables for the paths). """
     groups = ('bbs',)
+
+
+class TestExportLive(LiveCase):
+    """ data plan S7: neutral export while PoPT writes, way back into an empty database, move SQLite <-> MySQL. """
+    groups = ('bbs', 'aprs', 'port_stat', 'conn_hist', 'guestbook', 'bbs_bid', 'net_inventory', 'bbs_net')
+
+    def setUp(self):
+        super().setUp()
+        self.dir = tempfile.mkdtemp(prefix='popt_export_live_')
+        self.addCleanup(shutil.rmtree, self.dir, True)
+        self.out = os.path.join(self.dir, 'export')
+
+    @staticmethod
+    def raw():
+        import mysql.connector
+        return mysql.connector.connect(host=HOST, port=PORT, user=USER, password=_password(), database=NAME,
+                                       connection_timeout=5)
+
+    def export(self, **kw):
+        conn = self.raw()
+        try:
+            return export_neutral(conn, True, self.out, now=datetime(2026, 12, 22, 3, 30), **kw)
+        finally:
+            conn.close()
+
+    def import_(self, src, mode='create'):
+        conn = self.raw()
+        try:
+            return import_neutral(conn, True, src, mode, chunk=7)
+        finally:
+            conn.close()
+
+    def test_round_trip_while_popt_writes(self):
+        fill(self.db)
+        self.db._commit_query("ALTER TABLE pms_out_msg AUTO_INCREMENT=5000;")     # the BID counter
+        stop, written = threading.Event(), [0]
+
+        def writer():
+            conn = _raw_connection()
+            try:
+                cur = conn.cursor()
+                while not stop.is_set():
+                    cur.execute("INSERT INTO net_seen_day (day, callsign, src, port_id, n, first_ts, last_ts) "
+                                "VALUES ('2026-12-23', 'MD1W', 'MH', %s, 1, 1, 1);", (written[0],))
+                    written[0] += 1
+            finally:
+                conn.close()
+
+        t = threading.Thread(target=writer)
+        t.start()
+        try:
+            res = self.export(chunk=5, pause=0.002)
+        finally:
+            stop.set()
+            t.join(30)
+        self.assertTrue(res.ok, res)
+        self.assertGreater(written[0], 0)
+        with open(os.path.join(res.file, MANIFEST)) as f:
+            manifest = json.load(f)
+        self.assertEqual(manifest['tables']['pms_out_msg']['auto_increment'], 5000)
+        self.assertLess(manifest['tables']['net_seen_day']['rows'], 50 + written[0])
+        self.close(self.db)
+        drop_all_tables()
+        back = self.import_(res.file)
+        self.assertTrue(back.ok, back)
+        self.assertTrue(back.details['checksum'])
+        self.db = self.open_db()
+        create = self.db._send_query("SHOW CREATE TABLE pms_out_msg;")[0][1]
+        self.assertIn('AUTO_INCREMENT=5000', create)
+        self.assertEqual(self.db.bbs_hold_counts()[0], 19)
+        self.assertEqual(self.import_(res.file).reason, 'not_empty')
+
+    def test_move_sqlite_to_mysql_and_back(self):
+        path = os.path.join(self.dir, 'popt_db')
+        src = open_sqlite(path)
+        fill(src)
+        src.close_db()
+        conn = sqlite3.connect(path)
+        try:
+            res = export_neutral(conn, False, os.path.join(self.dir, 'from_sqlite'))
+        finally:
+            conn.close()
+        self.assertTrue(res.ok, res)
+        to_mysql = self.import_(res.file, 'existing')
+        self.assertTrue(to_mysql.ok, to_mysql)
+        self.assertFalse(to_mysql.details['checksum'])
+        self.assertEqual(self.db.bbs_hold_counts()[0], 19)
+        self.assertEqual(len(self.db.net_station_get([f'MD{n % 9}N{n:02d}' for n in range(50)])), 50)
+        res2 = self.export()
+        self.assertTrue(res2.ok, res2)
+        back_path = os.path.join(self.dir, 'popt_back')
+        open_sqlite(back_path).close_db()
+        conn = sqlite3.connect(back_path)
+        try:
+            back = import_neutral(conn, False, res2.file, 'existing')
+        finally:
+            conn.close()
+        self.assertTrue(back.ok, back)
+        before, after = sqlite_dump(path), sqlite_dump(back_path)
+        self.assertEqual({t for t in before if before[t] != after.get(t)}, set())
+
+    def test_not_innodb_and_stop(self):
+        self.db._commit_query("CREATE TABLE t_myisam (a INT) ENGINE=MyISAM;")
+        res = self.export()
+        self.assertEqual((res.ok, res.reason, res.details['tables']), (False, 'not_innodb', ['t_myisam']))
+        self.db._commit_query("DROP TABLE t_myisam;")
+        res = self.export(should_stop=lambda: True)
+        self.assertEqual((res.ok, res.reason), (False, 'stopped'))
+        self.assertEqual(os.listdir(self.out), [])
+
+    def test_night_job_methods(self):
+        fill(self.db)
+        res = self.db.mysql_export(self.out, now=datetime(2026, 12, 22, 3, 30))
+        self.assertTrue(res.ok, res)
+        self.assertTrue(verify_export(res.file).ok)
+        self.assertTrue(self.db.mysql_check().ok)
+
+    def test_check_tables(self):
+        fill(self.db)
+        conn = self.raw()
+        try:
+            res = check_mysql(conn)
+        finally:
+            conn.close()
+        self.assertTrue(res.ok, res)
 
 
 if __name__ == '__main__':

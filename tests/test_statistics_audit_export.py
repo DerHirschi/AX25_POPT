@@ -159,7 +159,7 @@ class TestFileExport(unittest.TestCase):
 
     def test_write_error_counted_not_raised(self):
         exp = self.export(FakeHub([('bbs', ev(HOUR + 100))]))
-        with mock.patch('builtins.open', side_effect=PermissionError('no rights')):
+        with mock.patch('core.statistics.audit_export.open_private', side_effect=PermissionError('no rights')):
             self.assertEqual(exp.tick(), 1)
         self.assertEqual(exp.errors, 1)
 

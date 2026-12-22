@@ -30,6 +30,7 @@ CLI_SYSOP_ONLY_CMDS = {
     'DUMP':    '',                          # station dump (PRIO 65 D2a, DEV-Logs core)
     'AUDIT':   '',                          # event list and log ring (U8, DEV-Statistik core)
     'DAMA':    '',                          # DAMA diagnosis, read only (PRIO 46, R40, DEV-Plan-Protokoll)
+    'SCHED':   'sched_view',                # planner (S5, DEV-Scheduler); T/S/R check sched_admin in the handler
     # R41 held mails in the BOX (DEV-BBS, RECHTE>BBS-1): HOLD OK/DEL/UNDO check release/discard in the handler
     'HOLD':    'bbs_hold_view',
     'LH':      'bbs_hold_view',
@@ -55,6 +56,9 @@ CLI_FUNCTION_RIGHTS = {
     'bbs_hold_view':          'BBS: gehaltene Mails ansehen ohne SYS (bbs_hold_view)',
     'bbs_hold_release':       'BBS: gehaltene Mails freigeben ohne SYS (bbs_hold_release)',
     'bbs_hold_discard':       'BBS: gehaltene Mails verwerfen ohne SYS (bbs_hold_discard)',
+    # S5 CLI SCHED (DEV-Scheduler planner); texts exactly as in the rights editor (DEV-Rechte RECHTE>CLI-3)
+    'sched_view':             'Zeitplaner: Aufgaben ansehen ohne SYS (sched_view)',
+    'sched_admin':            'Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
 }
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
@@ -234,6 +238,7 @@ CLI_DEF_CMD_NODE =['QUIT',
                      'BIRTHDAY',
                      'GEB',
                      'COMP',
+                     'STAT',
                    ]
 
 CLI_DEF_CMD_BOX = ['QUIT',
@@ -437,4 +442,5 @@ CLI_RIGHTS_MIGRATION = (
     (9, 'no_login', ['CITY', 'LOCATOR', 'SI', 'PERSONAL', 'TEL', 'BIRTHDAY', 'GEB']),
     (10, 'no_login', ['L', 'S']),
     (11, 'no_login', ['COMP']),
+    (12, 'no_login', ['STAT']),
 )

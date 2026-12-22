@@ -1,0 +1,26 @@
+# Nápověda PoPT CLI (sched, cz) - řádky <= 79 znaků, viz data/help/README.txt
+@short Plánovač: další spuštění, historie, spustit, pozastavit (sysop)
+@syntax SCHED
+@syntax SCHED N [<n>] [<druh>]
+@syntax SCHED H [<n>] [<druh>] [OK|SKIP|ERR]
+@syntax SCHED I <NR>
+@syntax SCHED T <NR> [J|N]
+@syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
+@syntax SCHED R <NR>
+@see AUDIT
+Ukazuje úlohy plánovače: majáky, majáky APRS, forward, AutoMail, pravidla
+a úlohy. Stejný seznam jako v okně Plánovač v GUI.
+SCHED ukazuje dalších 10 spuštění s číslem. SCHED N jich ukáže n (nejvýš
+50), SCHED H historii, nejnovější první (nejvýš 100).
+Druh: BAKE, APRS, FWD, MAIL, REGEL, JOB, MBAKE nebo CMD.
+SCHED I <č> ukáže položku s plánem, stavem a posledními spuštěními.
+Číslo pochází z posledního seznamu SCHED nebo SCHED N.
+SCHED T <č> spustí hned. To vysílá, proto nejdřív přijde otázka; spustí
+teprve SCHED T <č> J. Brzda vysílání a blokace platí i zde.
+SCHED S <č> pozastaví: bez doby až do odvolání, jinak 1H až 168H, 1D až
+30D nebo TOMORROW (do půlnoci). SCHED R <č> obnoví.
+Pozastavení platí do restartu PoPT.
+Čtení potřebuje právo sched_view, T, S a R právo sched_admin.
+Po přihlášení SYS funguje obojí.
+Příklad:
+  SCHED H 20 BAKE ERR

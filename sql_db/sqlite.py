@@ -11,9 +11,10 @@ class SQL_DB:
         if not self.database_name:
             logger.error("SQLITE: No Database in Config")
             raise SQLConnectionError("SQLITE: No Database in Config")
+        self.path = CFG_data_path + self.database_name     # for connections of its own (checkpoint thread)
         try:
             self.conn = sqlite3.connect(
-                CFG_data_path + self.database_name,
+                self.path,
                 check_same_thread=False,
                 timeout=10.0)
         except sqlite3.OperationalError as e:

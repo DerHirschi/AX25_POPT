@@ -1,6 +1,6 @@
 // PoPT BBS-Web: APRS map (PRIO 66, K1/K2). Own small map view, no outside library and no request to any other
 // host: Web Mercator, a Maidenhead grid as background, APRS symbols from /api/map/icon, with map tiles on
-// (K2 'cache', K3 'fetch') the tiles from /api/map/tile under the grid - fetched, if at all, by PoPT. Everything from APRS came over
+// (K2 'cache', K3 'fetch', offline 'folder' and 'mbtiles') the tiles from /api/map/tile under the grid - fetched, if at all, by PoPT. Everything from APRS came over
 // radio or the internet and is hostile: texts only via textContent, numbers via Number().
 'use strict';
 (function () {
@@ -383,18 +383,21 @@
       const d = r.data;
       data = { items: Array.isArray(d.items) ? d.items : [], own: d.own || null };
       meta = { enabled: d.enabled, max_age_min: d.max_age_min, truncated: d.truncated === true,
-        tiles: ['cache', 'fetch', 'folder'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '',
-        tracks: d.tracks === true };
+        tiles: ['cache', 'fetch', 'folder', 'mbtiles'].indexOf(d.tiles) >= 0 ? d.tiles : 'off', attribution: typeof d.attribution === 'string' ? d.attribution : '',
+        tracks: d.tracks === true, tile_zmax: Number.isInteger(d.tile_zmax) ? d.tile_zmax : ZMAX };
       $('map-attr').textContent = meta.attribution;
       $('map-attr').hidden = !meta.attribution;
       $('map-hint').textContent = meta.tiles === 'fetch'
         ? 'Hintergrund: Kartenkacheln über PoPT; fehlende lädt der PoPT-Rechner nach und nach von OpenStreetMap. Der Browser fragt keinen fremden Server.'
         : meta.tiles === 'folder'
         ? 'Hintergrund: Kartenkacheln aus dem Ordner, den der Sysop befüllt hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
+        : meta.tiles === 'mbtiles'
+        ? 'Hintergrund: Kartenkacheln aus der MBTiles-Datei, die der Sysop hinterlegt hat; wo keine sind, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
         : meta.tiles === 'cache'
         ? 'Hintergrund: Kartenkacheln, die PoPT gespeichert hat; wo keine liegen, das Maidenhead-Gitter. Der Browser fragt keinen fremden Server.'
         : 'Hintergrund: Maidenhead-Gitter (Felder, Quadrate, Unterquadrate). Keine Kartenkacheln, der Browser fragt keinen fremden Server.';
       if (!view) { firstView(); }
+      view.z = Math.min(view.z, zmax());
       redraw();
       if (track && !$('map-info').hidden) { loadTrack(track.id); }        // the track grows with the station
     }).catch(function () { busy = false; say('Server nicht erreichbar.'); });
@@ -416,8 +419,14 @@
   }
 
   // ------------------------------------------------------------------ interaction
+  // O3: with an offline source ('folder', 'mbtiles') no zooming past its last zoom level - only the grid there
+  function zmax() {
+    if (!meta || (meta.tiles !== 'folder' && meta.tiles !== 'mbtiles')) { return ZMAX; }
+    return Math.max(ZMIN, Math.min(ZMAX, meta.tile_zmax));
+  }
+
   function zoomAt(dz, px, py) {
-    const z = Math.max(ZMIN, Math.min(ZMAX, view.z + dz));
+    const z = Math.max(ZMIN, Math.min(zmax(), view.z + dz));
     if (z === view.z) { return; }
     const b = box();
     const here = latLonAt(px === undefined ? b.w / 2 : px, py === undefined ? b.h / 2 : py);

@@ -218,6 +218,9 @@ class TestPortWizardWindow(unittest.TestCase):
         boxes[0].invoke()
         self.assertEqual(self.run.get('stations'), ['MD1ABC', 'MD2NOD'])
         self.win._next()
+        self.assertEqual(self.run.current_step().id, 'link')         # R42: factory values ticked
+        self.assertTrue(self.run.get('link_factory'))
+        self.win._next()
         self.assertEqual(self.run.current_step().id, 'name')
         self.assertEqual(self.win._vars['port_name'].get(), 'Modem')
         self.assertNotIn('start_now', self.win._vars)      # sends-field: preview only

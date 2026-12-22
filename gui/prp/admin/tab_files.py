@@ -34,6 +34,7 @@ from prp.prp_admin.prpAdmin_v2 import RAW_KEY
 
 from .common import TabBase, KeyValueGrid, ASK_ABOVE_SECONDS
 from .theme import tr, palette, fmt_bytes, fmt_duration
+from . import row_menu as rmenu
 
 # base64 im JSON, danach LZHUF: grob 1,15 x Dateigröße auf dem Band, bis ein Teil gemessen ist
 WIRE_FACTOR_GUESS = 1.15
@@ -145,6 +146,10 @@ class FilesTab(TabBase):
         self._tree.bind('<Double-1>', self._on_open)
         self._tree.bind('<Return>', self._on_open)
         self._tree.bind('<BackSpace>', lambda e: self._go_up())
+        rmenu.attach(self._tree, [
+            rmenu.show_entry(self._tree, 'prpa_rm_show_file', lambda v: self._is_file(v['#iid'])),
+            ('action', 'prpa_rm_open_folder', self._open_folder_row, '#iid', lambda v: self._is_dir(v['#iid'])),
+            rmenu.name_entry(self._tree)])
         self._list_note = ttk.Label(list_f, style='PRPQuiet.TLabel', wraplength=420, justify='left')
         self._list_note.grid(row=1, column=0, columnspan=2, sticky='w', pady=(4, 0))
 
@@ -326,6 +331,20 @@ class FilesTab(TabBase):
             return self._listing['entries'][int(iid.split(':', 1)[1])]
         except (TypeError, KeyError, IndexError, ValueError):
             return None
+
+    def _is_file(self, iid) -> bool:
+        item = self._entry(iid)
+        return item is not None and not item[1]
+
+    def _is_dir(self, iid) -> bool:
+        item = self._entry(iid)
+        return item is not None and bool(item[1])
+
+    def _open_folder_row(self, iid):
+        """ right-click "open folder": the same as a double click on a folder row (no download) """
+        item = self._entry(iid)
+        if item is not None and item[1]:
+            self.open_folder(join_path(self._folder, item[0]))
 
     def _on_select(self, _event=None):
         sel = self._tree.selection()

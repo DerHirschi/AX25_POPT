@@ -251,6 +251,10 @@ WinSTOP (`feature/ft-winstop` 06062234):
 | depth / entries per directory / name length | 8 / 500 / 120 (fixed) | `share_area.MAX_DEPTH`, `MAX_ENTRIES`, `MAX_NAME` |
 | operator does not answer | 60 s (10–600) | `rx_ask_timeout_s` |
 | resume fragments kept | 14 days, at most 50 | `rx_part_keep_days`, `rx_part_max` |
+| protocol timer (YAPP Tc, DIDADIT) held by the link | own frames unacknowledged or L2 frames of the peer hold the timer for at most 3 timeouts without protocol bytes (our repeats do not reset that time); an acknowledgement of our frames counts as progress | `ft_yapp.HEARD_MAX`, `ft_didadit.HEARD_MAX` |
+| longest wait without progress (worst case, holds then repeats) | YAPP: (3 + 1) Tc, in state S (3 + 3) Tc; DIDADIT: (3 + 6) timeouts | `HEARD_MAX`, `SI_RETRIES`, `RETRIES` |
+| DIDADIT without progress at all | 10 timeouts (no new file bytes and no new step, also when the peer repeats the same block) | `ft_didadit.STALL_MAX` |
+| YAPP after our CN | 30 s absolute, nothing holds it | `ft_yapp.CW_TIMEOUT` |
 
 Error texts of the share area: section 2.2.
 

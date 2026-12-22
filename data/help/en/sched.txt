@@ -1,0 +1,28 @@
+# PoPT CLI help (sched, en) - lines <= 79 characters, see data/help/README.txt
+@short Planner: next runs, history, run now, suspend (sysop)
+@syntax SCHED
+@syntax SCHED N [<n>] [<kind>]
+@syntax SCHED H [<n>] [<kind>] [OK|SKIP|ERR]
+@syntax SCHED I <nr>
+@syntax SCHED T <nr> [Y|N]
+@syntax SCHED S <nr> [<n>H|<n>D|TOMORROW]
+@syntax SCHED R <nr>
+@see AUDIT
+Shows the tasks of the planner: beacons, APRS beacons, forward, AutoMail,
+rules and jobs. The same list as in the GUI window Planner.
+SCHED shows the next 10 runs with a number. SCHED N shows n runs (at most
+50), SCHED H the history, newest first (at most 100).
+Kind: BAKE, APRS, FWD, MAIL, REGEL, JOB, MBAKE or CMD.
+SCHED I <nr> shows one entry with its plan, state and last runs.
+The number comes from the last list of SCHED or SCHED N.
+SCHED T <nr> runs a task now. That sends on air, so you get a question
+first; only SCHED T <nr> Y runs it. Send brake and blocks apply here too;
+when it brakes, you see when it is possible again. Command entries (CMD)
+are suspended or resumed only by the sysop after SYS.
+SCHED S <nr> suspends: without a duration until resumed, else 1H to 168H,
+1D to 30D or TOMORROW (until midnight). SCHED R <nr> resumes.
+Suspending lasts until PoPT restarts.
+Reading needs the right sched_view, T, S and R the right sched_admin.
+After the SYS login both work.
+Example:
+  SCHED H 20 BAKE ERR

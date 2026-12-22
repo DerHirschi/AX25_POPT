@@ -14,7 +14,24 @@ from cfg.popt_config import POPT_CFG
 # conn_disco(): text still in the session buffers (BBS 'FQ', CLI quit text) goes out first,
 # DISREQ follows. If the circuit cannot take it in this time, disconnect anyway.
 L4_DISC_FLUSH_MAX = 60.0    # s
+# Remote monitor: NET/ROM interlink call pairs kept to hide their frames; the oldest go first above this
+INTERLINKS_MAX = 256
+# Security review COMP B5 (R42, as AX25Conn RX_RAW_MAX): rx_buf_rawData (the QSO text read by the PMS forward start
+# of AutoConnTask after its connect script) keeps only its newest bytes instead of growing over the whole circuit.
+RX_RAW_MAX = 32768
 
+
+def add_rx_raw(session, data):
+    """received QSO text for the PMS forward start (AutoConnTask), only the newest RX_RAW_MAX bytes (a function, not
+    a method: test fakes of the session call receive_netrom_data unbound)"""
+    buf = session.rx_buf_rawData
+    if not isinstance(buf, bytearray):
+        buf = bytearray(buf or b'')
+    buf += data
+    over = len(buf) - RX_RAW_MAX
+    if over > 0:
+        del buf[:over]
+    session.rx_buf_rawData = buf
 
 
 class _NetRomL3State:
@@ -123,7 +140,7 @@ class NetRomL4Session:
         # Klartext für den Circuit, solange PRP aktiv ist: geht über den PRP-Sendepuffer raus, der
         # Text nur zwischen vollständigen PRP-Frames einfügt (nie mitten in einen Frame)
         self._prp_raw_out   = ByteArrayBuffer()
-        self._interlinks    = set()      # Remote-Monitor: NET/ROM-Interlinks (from, to) ausblenden
+        self._interlinks    = {}         # Remote-Monitor: NET/ROM-Interlinks (from, to) ausblenden, älteste zuerst
         self._tx_buf_protocolData = ListBuffer()
         self.rx_buf_rawData = bytearray()
         self.rx_tx_buf_guiData = ListBuffer()
@@ -323,8 +340,9 @@ class NetRomL4Session:
     def l4_unacked(self) -> int:
         """FT-F2 over L4 (R42, DEV-FileTransfer): frames of the circuit sent and not yet acknowledged by the
         partner's L4 (get_unACK_buff_len stays 0: nACK display and LocalConverse unchanged). 0 without circuit."""
+        cir = self._own_circuit()
         try:
-            return max(0, int(getattr(self.circuit, 'unacked', 0) or 0))
+            return max(0, int(getattr(cir, 'unacked', 0) or 0))
         except (TypeError, ValueError):
             return 0
 
@@ -334,7 +352,7 @@ class NetRomL4Session:
         rx_frame_count of the neighbour the circuit uses: every I, S, U frame, also of other circuits), so a slow
         but living link keeps a transfer alive. Only rises: on a new link (other way, reconnect) counting goes
         on from that link's current value. Core thread; never raises."""
-        cir = self.circuit
+        cir = self._own_circuit()
         peer = (getattr(cir, 'last_peer', None) or getattr(cir, 'rx_peer', None)) if cir is not None else None
         conn = getattr(peer, 'conn', None)
         total = getattr(self, '_rx_frames_total', 0)
@@ -348,6 +366,14 @@ class NetRomL4Session:
             total += count - self._rx_frames_seen
         self._rx_frames_conn, self._rx_frames_seen, self._rx_frames_total = conn, count, total
         return total
+
+    def _own_circuit(self):
+        """The circuit while it still belongs to this session. Between the circuit's detach (slot free) and
+        on_netrom_disconnect a new circuit may take the slot: its values are not ours (review DEV-Security)."""
+        cir = self.circuit
+        if cir is None or getattr(cir, 'session', self) is not self:
+            return None
+        return cir
 
     @property
     def get_tx_buff(self):
@@ -393,8 +419,11 @@ class NetRomL4Session:
         pair = (ax25frame_conf.get('from_call_str', ''), ax25frame_conf.get('to_call_str', ''))
         pid = str(ax25frame_conf.get('pid_hex', '') or '').lower()
         if pid == '0xcf' or ax25frame_conf.get('netrom_cfg'):
-            self._interlinks.add(pair)
-            self._interlinks.add(pair[::-1])
+            for key in (pair, pair[::-1]):
+                self._interlinks.pop(key, None)
+                self._interlinks[key] = True
+            while len(self._interlinks) > INTERLINKS_MAX:    # capped (review DEV-Cleanup)
+                del self._interlinks[next(iter(self._interlinks))]
             return
         if pair in self._interlinks:
             return
@@ -474,7 +503,7 @@ class NetRomL4Session:
         self.rx_pack_count += 1
         if link_done:
             self.rx_buf_last_data = bytearray(data)
-            self.rx_buf_rawData += data
+            add_rx_raw(self, data)
             self._send_gui_QSO_rx(bytes(data))
             if not self.downlink:
                 self.exec_cli(bytes(data))
@@ -494,7 +523,7 @@ class NetRomL4Session:
             if not data:
                 return
         self.rx_buf_last_data = bytearray(data)
-        self.rx_buf_rawData += data
+        add_rx_raw(self, data)
         self._send_gui_QSO_rx(bytes(data))
         if self.is_link and self.LINK_Connection is not None:
             # like AX25Conn._process_recv_data(): the partner pulls it in its _link_crone()

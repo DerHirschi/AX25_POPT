@@ -88,6 +88,12 @@ def _warn_once(name, text, error):
         logger.warning(msg)
 
 
+def via_list(vias) -> list:
+    """ B1: the digis of a beacon without empty entries. Saved beacons from before the fix can hold '' (via
+    field split at every blank); one empty digi made the frame unsendable and the beacon stayed off silently. """
+    return [str(v).strip() for v in (vias or []) if str(v).strip()]
+
+
 class BeaconTask:
     def __init__(self, porthandler, beacon_conf: dict):
         """
@@ -138,7 +144,7 @@ class BeaconTask:
                                         port=self._port_handler.port_manager.get_port_by_id(self._conf.get('port_id', 0)),
                                         )
         add_str = self._conf.get('dest_call', '')
-        vias = ' '.join(self._conf.get('via_calls', []))
+        vias = ' '.join(via_list(self._conf.get('via_calls')))
         if vias:
             add_str += ' ' + vias
         ui_frame_cfg = {

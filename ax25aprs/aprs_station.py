@@ -700,6 +700,13 @@ class APRSmain(object):
         return self.aprs_sms.get_pn_msg_for_call(call)
 
     # APRS MSG Pool
+    def bulletins_mark_read(self) -> int:
+        """ E6: the bulletin board was seen (message window) """
+        return self.aprs_sms.bulletins_mark_read()
+
+    def bulletin_unread_count(self) -> int:
+        return self.aprs_sms.bulletin_unread_count()
+
     def get_aprs_msg_pool(self):
         return self.aprs_sms.aprs_msg_pool
 
@@ -759,6 +766,10 @@ class APRSmain(object):
     def get_node_tab(self):
         """ Snapshot of the node table (copy) """
         return self._aprs_node_tab.get_node_tab()
+
+    def node_paths(self) -> dict:
+        """ E3 (PRIO 73 R4): heard paths per station, copied; see APRSnodeTab.node_paths """
+        return self._aprs_node_tab.node_paths()
 
     def get_node(self, node_id: str) -> dict:
         """ Copy of one node entry ({} if unknown) """

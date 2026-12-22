@@ -49,6 +49,7 @@ class MonitorTab(ttk.Frame):
         pane.pack(fill=tk.BOTH, expand=True, padx=4)
         self.table = SortableTree(pane, self.COLUMNS, height=16)
         self.table.tree.bind('<<TreeviewSelect>>', lambda _e: self._show_detail())
+        self.table.row_menu(self.table.call_entries(window, 'link'))
         self._detail = LogText(pane, height=9)
         pane.add(self.table, weight=3)
         pane.add(self._detail, weight=1)
@@ -56,6 +57,10 @@ class MonitorTab(ttk.Frame):
         self._raw = deque(maxlen=MAX_ROWS)           # (seq, ts, direction, call, port, frame, proto)
         self._shown_upto = 0
         self._lines = {}                             # seq -> decoded line
+
+    def filter_node(self, call: str):
+        """Only the frames of this link / node (right-click 'only this node in the monitor')"""
+        self._filter.set(str(call or '').strip().upper())
 
     def _clear(self):
         self._raw.clear()

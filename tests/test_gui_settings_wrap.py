@@ -179,29 +179,31 @@ class TestPortTab(_Tk):
         self.assertLess(narrow, wide)
 
 
-class TestHostNotebook(_Tk):
+class TestPageStackHosts(_Tk):
+    """ R41: the side tabs are gone (gui/settings/settings_nav.PageStack); pages still sit in their host """
     def test_page_select_index_forget(self):
         from tkinter import ttk
-        from gui.settings.guiSettingsMain import _HostNotebook
+        from gui.settings.settings_nav import PageStack
 
         class Page(ttk.Frame):
             def __init__(self, master, _owner):
                 super().__init__(master)
                 ttk.Label(self, text='x').pack()
-        nb = _HostNotebook(self.root)
+        nb = PageStack(self.root, 1)
         nb.pack()
         self.addCleanup(nb.destroy)
-        own = nb.add_page('port', Page, None, 'Port')
-        hosted = nb.add_page('beacon_settings', Page, None, 'Beacon')
+        nb.add_page('port', Page, None, 'Port')
+        nb.add_page('beacon_settings', Page, None, 'Beacon')
+        nb.fill()
+        own, hosted = nb.page('port'), nb.page('beacon_settings')
         self.assertIs(nb.host_of(own), own)
-        self.assertIsNot(nb.host_of(hosted), hosted)
-        self.assertTrue(str(hosted).startswith(str(nb.host_of(hosted).inner)))
+        self.assertIs(nb.host_of(hosted), hosted)          # KOORDINATION 22.12.: no scroll frame hosts any more
         nb.select(hosted)
         self.assertEqual(nb.index(nb.select()), 1)
         self.assertEqual(nb.index(hosted), 1)
         self.assertEqual(nb.tab(hosted, 'text'), 'Beacon')
         nb.forget(hosted)
-        self.assertEqual(nb.index('end'), 1)
+        self.assertEqual(nb.index('end'), 2)            # registered still, built again on the next show
 
 
 if __name__ == '__main__':

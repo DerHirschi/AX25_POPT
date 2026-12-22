@@ -148,7 +148,7 @@ class TestCli(unittest.TestCase):
 def bare_bbs():
     box = object.__new__(BBS)
     box._logTag = 'T '
-    box._pms_cfg = dict(user='MD1BBS', regio='#TST.DEU.EU', enable_fwd=True)
+    box._pms_cfg = dict(user='MD1BBS', regio='#TST.DEU.EU', enable_fwd=True, auto_conn=True)
     box._fwd_cfg = {A: dict(port_id=1, dest_call=A)}
     box._fwd_BBS_q = {A: dict(bbs_fwd_q={}, bbs_fwd_timeout=0, bbs_fwd_error_c=0, bbs_fwd_next_q=[])}
     box._fwd_connections = []
@@ -185,7 +185,7 @@ class TestBBSHooks(unittest.TestCase):
         box._fwd_BBS_q[A]['bbs_fwd_timeout'] = time.time() + 999
         self.assertTrue(box.fwd_block(A))
         self.assertTrue(box.fwd_now(A))         # 'forward now' works while blocked
-        box.start_autoFwd.assert_called_once_with(A)
+        box.start_autoFwd.assert_called_once_with(A, force=True)     # Block A: also outside the call window
         self.assertLessEqual(box._fwd_BBS_q[A]['bbs_fwd_timeout'], time.time())
 
     def test_session_end_and_error_reach_the_overview(self):

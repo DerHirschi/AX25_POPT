@@ -22,10 +22,17 @@ loaded at start or when the measurement is switched on): the measuring week surv
 O2 (user order 21.12., KOORDINATION): with 'warn' on, an observation that reaches MIN_COUNT[kind] within
 count_window_s gives ONE notice per call|path in the Security Center (sec.notice, area 'own_call'): 'foreign_use'
 (exact own call, strong or medium: "suspicion") or 'foreign_ssid' (base call ours, SSID not registered: "check").
-No popup, no PN, no event, no ban. The same call|path again: at most one notice a day (NOTICE_REPEAT_S); the
+No popup, no PN, no ban; one event own_call_foreign per notice (PRIO 61). The same call|path again: at most
+one notice a day (NOTICE_REPEAT_S); the
 notices dedup on their key. Weak observations (shared ports, A7) give none. The guard only queues the notices
 (port threads); the engine posts them in its tick (take_notices). Whoever had O1 measuring on gets O2 on with it
 (normalize: no 'warn' key -> warn = measure). A8 'known device' is the one-click way out (admin.own_call_known).
+
+A4/A5 (PRIO 61): an own call coming back over a foreign path while WE have an outgoing session with it (e.g.
+we connect out and the far node digipeats / links back to us) is no foreign use. register_sessions(fnc) with
+fnc() -> own calls of the outgoing sessions now ('MD2SAW-3'); read in the worker every SESSION_POLL_SEC. Such
+a call (and its SSID as nodes rewrite it, ssid_map: 15-n and/or n+1) is only counted ('own_session') while
+the session runs and own_session_grace_s after it was last seen.
 
 Own calls come from providers: register(area, fnc) with fnc() -> iterable of call strings ('MD2SAW', 'MD2SAW-7').
 They are read in the worker (refresh), never in a port thread.
@@ -59,7 +66,12 @@ KNOWN_MAX = 100
 LOG_REPEAT_SEC = 3600
 REFRESH_SEC = 60
 
-GUARD_RANGES = {'startup_grace_s': (0, 1800), 'echo_window_s': (10, 600), 'count_window_s': (60, 86400)}
+GUARD_RANGES = {'startup_grace_s': (0, 1800), 'echo_window_s': (10, 600), 'count_window_s': (60, 86400),
+                'own_session_grace_s': (0, 3600)}
+SSID_MAPS = ('both', '15-n', 'n+1', 'off')     # A5: how nodes rewrite the SSID of an uplink (sketch O2 §3)
+SESSION_POLL_SEC = 2.0      # A4: outgoing sessions read in the worker at most this often
+SESSIONS_MAX = 256          # A4: own session calls remembered (with their grace)
+KNOWN_OLD_DAYS = 90         # setup hint: a 'known' entry without 'until' not hit for this long
 # O2: hits of one call|path within count_window_s until a notice comes (sketch O2 §3; a connect at once)
 MIN_COUNT = {'direct': 2, 'digi': 2, 'connect': 1}
 NOTICE_REPEAT_S = 86400     # the same call|path at most one notice a day while it goes on
@@ -69,7 +81,7 @@ _PRIVATE = ('logged', 'hits', 'noticed')        # per observation, never in the 
 
 def getNew_own_call_guard_cfg() -> dict:
     return {'measure': False, 'warn': False, 'startup_grace_s': 120, 'echo_window_s': 60, 'count_window_s': 600,
-            'foreign_ssid': False, 'shared_ports': [], 'known': []}
+            'foreign_ssid': False, 'shared_ports': [], 'known': [], 'own_session_grace_s': 300, 'ssid_map': 'both'}
 
 
 _BASE_RE = re.compile(r'^[A-Z0-9]{1,6}$')
@@ -110,6 +122,8 @@ def normalize_guard_cfg(cfg) -> dict:
             new[key] = int(min(high, max(low, int(cfg.get(key, new[key])))))
         except (TypeError, ValueError):
             pass
+    if cfg.get('ssid_map') in SSID_MAPS:
+        new['ssid_map'] = cfg['ssid_map']
     ports = []
     for port in cfg.get('shared_ports', []) or []:
         try:
@@ -154,6 +168,9 @@ class NullOwnCalls:
     def register(self, *args, **kwargs):
         return None
 
+    def register_sessions(self, *args, **kwargs):
+        return None
+
     def take_notices(self) -> list:
         return []
 
@@ -180,6 +197,11 @@ class OwnCallGuard:
         self.on = False
         self.warn = False                       # O2: notices in the Security Center
         self._pending = []                      # O2: notices for the engine tick
+        self._session_fnc = None                # A4: fnc() -> own calls of outgoing sessions
+        self._sessions = {}                     # A4: (base, ssid) -> time last seen in an outgoing session
+        self._session_keys = frozenset()        # A4/A5: (base, ssid) incl. mapped SSIDs, still in grace
+        self._sessions_read = None
+        self._known_hit = {}                    # (call, path) of 'known' -> time last hit (setup hint)
         self.loaded = False                      # O1b: own_call.json read (or found missing/bad)
         self.dirty = False
         self._bad_warned = False
@@ -205,6 +227,56 @@ class OwnCallGuard:
     def register(self, area: str, fnc):
         self._providers[str(area)] = fnc
         self._refreshed = None
+
+    def register_sessions(self, fnc):
+        """ A4: fnc() -> own calls of the outgoing sessions now (worker thread, quick, may raise: then the
+            sessions seen before keep their grace) """
+        self._session_fnc = fnc
+        self._sessions_read = None
+
+    def _read_sessions(self, now: float):
+        """ A4/A5 (worker): remember the session calls, drop those past the grace, build the key set """
+        self._sessions_read = now
+        if self._session_fnc is not None:
+            try:
+                calls = list(self._session_fnc() or ())
+            except Exception as ex:
+                self.errors += 1
+                _log_err(logging.ERROR, ('own_call_sessions', type(ex).__name__),
+                         f'Security: own call sessions not readable: {ex!r}')
+                calls = []
+            for call in calls[:SESSIONS_MAX]:
+                parsed = split_call(call)
+                if parsed is not None and parsed[0] in self._bases:
+                    self._sessions[parsed] = now
+        grace = self.cfg['own_session_grace_s']
+        self._sessions = {k: t for k, t in self._sessions.items() if now - t <= grace}
+        while len(self._sessions) > SESSIONS_MAX:
+            self._sessions.pop(min(self._sessions, key=self._sessions.get))
+        keys = set()
+        mode = self.cfg['ssid_map']
+        for base, ssid in self._sessions:
+            keys.add((base, ssid))
+            if mode in ('both', '15-n'):
+                keys.add((base, 15 - ssid))
+            if mode in ('both', 'n+1') and ssid < 15:
+                keys.add((base, ssid + 1))
+        self._session_keys = frozenset(keys)
+
+    def known_old(self, now: float, days: int = KNOWN_OLD_DAYS) -> list:
+        """ setup hint: 'known' entries without 'until' not hit for `days` while the guard ran (baseline: the
+            start of the guard - hits are not kept over a restart) """
+        if not self.on:
+            return []
+        limit = days * 86400
+        out = []
+        for ent in self.cfg['known']:
+            if ent['until']:
+                continue
+            last = max(self._known_hit.get((ent['call'], ent['path']), 0.0), self._started)
+            if now - last >= limit:
+                out.append(ent)
+        return out
 
     def refresh(self, now=None) -> int:
         """ Read the own calls of all providers (worker thread). A failing provider is counted and skipped. """
@@ -243,6 +315,8 @@ class OwnCallGuard:
     def tick(self, now):
         if self.on and (self._refreshed is None or now - self._refreshed >= REFRESH_SEC):
             self.refresh(now)
+        if self.on and (self._sessions_read is None or not 0 <= now - self._sessions_read < SESSION_POLL_SEC):
+            self._read_sessions(now)
 
     # ------------------------------------------------------------------ hooks (port threads)
     def _count(self, key: str):
@@ -292,6 +366,9 @@ class OwnCallGuard:
                 return
             if now - self._started < self.cfg['startup_grace_s']:                # A2
                 self._count('grace')
+                return
+            if (fc.call, int(fc.ssid)) in self._session_keys:                  # A4/A5 our own session
+                self._count('own_session')
                 return
             caller = call_str(fc.call, int(fc.ssid))
             path, ip = self._path(frame, port_id)
@@ -396,6 +473,10 @@ class OwnCallGuard:
             if ent['until'] and ent['until'] < now:
                 continue
             if not ent['path'] or ent['path'] == path:
+                if len(self._known_hit) < KNOWN_MAX * 2:
+                    self._known_hit[(ent['call'], ent['path'])] = now
+                else:
+                    self._known_hit = {(ent['call'], ent['path']): now}
                 return True
         return False
 
@@ -487,3 +568,21 @@ def popt_providers(popt_cfg) -> dict:
                 if isinstance(ent, dict) and ent.get('pipe_parm_own_call')]
 
     return {'stations': stations, 'bbs': bbs, 'node': node, 'pipe': pipes}
+
+
+def popt_sessions(popt_handler):
+    """ A4 provider: own calls of the outgoing AX.25 connections of all ports now (worker thread). Reads the
+        ports' connection dicts only (copies), no lock of the connection manager, nothing changed. NET/ROM L4
+        sessions come with O2c (DEV-NetRom). """
+    def sessions():
+        out = []
+        ports = getattr(getattr(popt_handler, 'port_manager', None), 'ax25_ports', None) or {}
+        for port in list(ports.values()):
+            for conn in list((getattr(port, 'connections', None) or {}).values()):
+                if conn is None or getattr(conn, 'is_incoming_conn', True):
+                    continue                    # unknown direction: not counted as ours (no exception)
+                call = getattr(conn, 'my_call_str', '')
+                if call:
+                    out.append(str(call))
+        return out
+    return sessions

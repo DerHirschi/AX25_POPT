@@ -1,7 +1,7 @@
 """
 O2 own calls used by foreign stations: notices in the Security Center only (user order 21.12., KOORDINATION).
 core/security/own_calls.py (thresholds, queue), engine tick (notice), admin.own_call_known (A8 one-click).
-No popup, no event, no ban. Calls MD<n>xxx, IPs from RFC 5737, ports 10093+.
+No popup, no ban; one event own_call_foreign per notice (PRIO 61). Calls MD<n>xxx, IPs from RFC 5737, ports 10093+.
 """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import shutil
@@ -154,7 +154,7 @@ class TestEngineAndAdmin(unittest.TestCase):
     def _notices(self, states=('open',)):
         return [n for n in self.eng.notices.list(states=states) if n['area'] == 'own_call']
 
-    def test_notice_from_tick_no_event_no_ban(self):
+    def test_notice_from_tick_one_event_no_ban(self):
         oc = self.eng.own_calls
         oc.rx(frame('MD2SAW-7', axip=('192.0.2.7', 10093)), 3, 'AXIP')
         oc.rx(frame('MD2SAW-7', axip=('192.0.2.7', 10093)), 3, 'AXIP')
@@ -166,7 +166,30 @@ class TestEngineAndAdmin(unittest.TestCase):
         self.assertTrue(ntc[0]['ref'].startswith('owncall:MD2SAW-7|p3|direct|'))
         self.assertNotIn('192.0.2.7', repr(ntc[0]))           # path masked
         self.assertEqual(len(self.eng.bans), 0)
-        self.assertFalse([e for e in self.eng._events if e.get('kind') == 'own_call_foreign'])
+        self.eng.pump()                                      # PRIO 61: one event per notice, no IP, path masked
+        events = [e for e in self.eng._events if e.get('kind') == 'own_call_foreign']
+        self.assertEqual(len(events), 1)
+        self.assertEqual((events[0]['service'], events[0]['ip'], events[0]['port']), ('ax25', '', 3))
+        self.assertEqual((events[0]['detail']['call'], events[0]['detail']['exact']), ('MD2SAW-7', True))
+        self.assertNotIn('192.0.2.7', repr(events[0]))
+        for _ in range(3):                                   # same call|path again: no new notice, no new event
+            oc.rx(frame('MD2SAW-7', axip=('192.0.2.7', 10093)), 3, 'AXIP')
+        self.eng.pump()
+        self.eng.tick()
+        self.eng.pump()
+        self.assertEqual(len([e for e in self.eng._events if e.get('kind') == 'own_call_foreign']), 1)
+        self.assertEqual(len(self.eng.bans), 0)
+
+    def test_event_failure_keeps_the_notice(self):
+        """ B-0318: a failing report never loses the hint (logged, throttled) """
+        oc = self.eng.own_calls
+        oc.rx(frame('MD2SAW-7'), 3, 'KISSTCP')
+        oc.rx(frame('MD2SAW-7'), 3, 'KISSTCP')
+        with mock.patch.object(self.eng, 'report', side_effect=RuntimeError('boom')), \
+                mock.patch('core.security.engine.log_throttled') as log:
+            self.eng.tick()
+        self.assertEqual(len(self._notices()), 1)
+        self.assertTrue(log.called)
 
     def test_known_device_one_click(self):
         oc = self.eng.own_calls

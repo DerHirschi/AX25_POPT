@@ -41,8 +41,23 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
   python3 -I tools/popt_dbtool.py backup --apply
   ```
   (legt die Kopie unter `data/backup/db/` ab; ohne `--apply` zeigt das Werkzeug nur an, was es tun würde).
-- Wer MySQL statt SQLite nutzt, sichert die Datenbank mit den Mitteln von MySQL; `popt_dbtool.py`
-  kennt nur SQLite.
+- Wer MySQL oder MariaDB statt SQLite nutzt, sichert die Datenbank selbst: Die nächtliche Sicherung
+  und `popt_dbtool.py` können bisher nur SQLite (mit MySQL meldet der Nachtjob das einmal im Log; das
+  Aufräumen alter Einträge läuft trotzdem). Zum Beispiel jede Nacht:
+  ```
+  mariadb-dump --single-transaction --routines popt_db | gzip > popt_db_$(date +%F).sql.gz
+  ```
+  (bei MySQL heißt das Programm `mysqldump`). `--single-transaction` sichert im laufenden Betrieb ohne
+  Sperren, solange alle Tabellen InnoDB sind (Standard). Das Passwort nicht auf die Befehlszeile
+  schreiben, sondern in `~/.my.cnf` (Abschnitt `[client]`, Rechte 600). Zurückspielen bei gestopptem
+  PoPT in eine neue, leere Datenbank:
+  ```
+  mariadb -e "CREATE DATABASE popt_db_restore"
+  gunzip < popt_db_DATUM.sql.gz | mariadb popt_db_restore
+  ```
+  Danach dem PoPT-Benutzer Rechte darauf geben (GRANT wie in `doc/mysql_setup.txt`, Abschnitt 2) und in
+  den Einstellungen unter „Datenbank“ den Namen auf `popt_db_restore` stellen. Die alte Datenbank
+  bleibt unberührt, bis du sicher bist.
 
 Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem neuen System neu gesetzt.
 
@@ -146,8 +161,13 @@ Port Links stehen, die Node-Station dort aber nicht eingetragen ist.
 **Bekannte Lücken** (vor dem Umstieg klären, ob sie gebraucht werden):
 - IPCONV (Converse über TCP) gibt es in PoPT nicht. Hängt etwas daran (z. B. eine Brücke zu einem
   Chat-Dienst), ist das vor dem Umstieg zu lösen.
-- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TNN-Befehle wie CQ, TALK,
-  TRACE gibt es nicht.
+- TOP, Digimail MSG/MSY, PACSAT, GRAPH und externe TNN-Programme fehlen. TNN-Befehle wie CQ und
+  TRACE gibt es nicht. TALK (ohne `ALL`) und TIME gibt es seit r41/r42.
+- DXCLUSTER gibt es nicht als Befehl. Ersatz: ein CLI-Alias, der zum DX-Cluster connectet, z. B. als
+  Sysop `ALIAS + DXC C MD1DXC` (Rufzeichen des Clusters einsetzen). Die Nutzer tippen dann `DXC`.
+- `C!` bedeutet in PoPT etwas anderes als in TNN: In TNN ist es ein Connect ohne Reconnect (nach dem
+  Trennen geht es nicht zurück in den Knoten). In PoPT ist `C!` ein Connect genau wie angegeben, ohne
+  Wegsuche in der MH-Liste und ohne Netz-Routing. Ein Gegenstück zum TNN-`C!` gibt es nicht.
 - Der Prompt hat ein festes Format; freie Textbefehle (Datei anzeigen) gibt es nicht. Ersatz:
   Info-/Langinfo-/News-Text.
 

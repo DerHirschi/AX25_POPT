@@ -1,0 +1,26 @@
+# PoPT CLI-hulp (sched, nl) - regels <= 79 tekens, zie data/help/README.txt
+@short Planner: volgende keren, geschiedenis, uitvoeren, pauzeren (sysop)
+@syntax SCHED
+@syntax SCHED N [<n>] [<soort>]
+@syntax SCHED H [<n>] [<soort>] [OK|SKIP|ERR]
+@syntax SCHED I <NR>
+@syntax SCHED T <NR> [J|N]
+@syntax SCHED S <NR> [<n>H|<n>D|TOMORROW]
+@syntax SCHED R <NR>
+@see AUDIT
+Toont de taken van de planner: bakens, APRS-bakens, forward, AutoMail,
+regels en taken. Dezelfde lijst als in het GUI-venster Planner.
+SCHED toont de volgende 10 keren met een nummer. SCHED N toont er n (hoogstens
+50), SCHED H de geschiedenis, nieuwste eerst (hoogstens 100).
+Soort: BAKE, APRS, FWD, MAIL, REGEL, JOB, MBAKE of CMD.
+SCHED I <nr> toont een item met plan, toestand en laatste keren.
+Het nummer komt uit de laatste lijst van SCHED of SCHED N.
+SCHED T <nr> voert direct uit. Dat zendt op de radio, daarom eerst een
+vraag; pas SCHED T <nr> J voert uit. Zendrem en blokkades gelden ook hier.
+SCHED S <nr> pauzeert: zonder duur tot nader order, anders 1H tot 168H,
+1D tot 30D of TOMORROW (tot middernacht). SCHED R <nr> hervat.
+Pauzeren geldt tot PoPT opnieuw start.
+Lezen vraagt het recht sched_view, T, S en R het recht sched_admin.
+Na de SYS-login werkt beide.
+Voorbeeld:
+  SCHED H 20 BAKE ERR

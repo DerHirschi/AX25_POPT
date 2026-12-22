@@ -1008,6 +1008,53 @@ class TestFtF1(_Base):
             self.assertIn(dd.START, self._stuck_in_block(lb, clock, 40))
             lb.rx.ft_obj.ft_abort()
 
+    def test_unacked_forever_holds_at_most_heard_max(self):
+        """ Security review FT-F2 S1: RNR or no N(R) forever (unACK stays 1): the hold ends after HEARD_MAX
+            timeouts without DIDADIT bytes, then START is repeated as on a quiet link """
+        data = TEXT[:2000]
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            self._in_block(lb, data)
+            cap = 30 * dd.HEARD_MAX
+            self.assertEqual(self._stuck_in_block(lb, clock, cap - 5, unacked=1), [])
+            self.assertIn(dd.START, self._stuck_in_block(lb, clock, 40, unacked=1))
+            lb.rx.ft_obj.ft_abort()
+
+    def test_repeats_do_not_stretch_the_holds(self):
+        """ S2: our START repeats do not reset the time without bytes: holds, five repeats, abort; before, each
+            repeat started HEARD_MAX timeouts of hold again (24 timeouts) """
+        data = TEXT[:2000]
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            self._in_block(lb, data)
+            bound = 30 * dd.HEARD_MAX + 31 * (dd.RETRIES + 1) + 5     # a timeout fires after Tc + 1 tick
+            with self.assertLogs('PoPT', level='WARNING'):
+                typs = self._stuck_in_block(lb, clock, bound, heard=True, unacked=1)
+        self.assertEqual(typs.count(dd.START), dd.RETRIES)
+        self.assertEqual(typs[-1], dd.ABORT)
+
+    def test_repeated_block_is_no_progress(self):
+        """ S1 (last point): a peer that repeats the same valid DATA block keeps the timer going (the block grows)
+            but makes no progress: after STALL_MAX timeouts the transfer ends """
+        data = TEXT[:2000]
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            lb.inject_rx(b'\r#DIDADIT#\r' + self.info(data))
+            self.pump(lb)
+            blk = dd.build_block(dd.DATA, dd.pack_data(0, data), hashlib.md5(data).digest())
+            typs = []
+            with self.assertLogs('PoPT', level='WARNING'):
+                for _ in range(dd.STALL_MAX * 30 // 20 + 3):
+                    lb.inject_rx(blk)                       # the whole file, again and again, never FIN
+                    typs += self._stuck_in_block(lb, clock, 20)
+                    if dd.ABORT in typs:
+                        break
+            self.assertEqual(typs[-1], dd.ABORT)
+            self.assertGreaterEqual(clock.t - 1000.0, 30 * (dd.STALL_MAX - 1))
+
     def test_parser_pending_needs_the_type(self):
         p = dd.BlockParser()
         p.feed(dd.build_block(dd.START, b'OFFSET=0\r') + b'73 de MD2RX')     # text after the closing FEND

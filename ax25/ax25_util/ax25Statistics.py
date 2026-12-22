@@ -26,13 +26,14 @@ import logging
 import random
 import threading
 import time
+from collections import deque
 from datetime import datetime
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from sql_db.db_conn_hist import conn_hist_to_row
-from classes.CLbuffers import ListBuffer, LockedDict
+from classes.CLbuffers import LockedDict
 from ax25.ax25_util.ax25MHList import MHList, MyHeard, get_dx_tx_alarm_his_pack  # noqa: F401 (re-export)
 from ax25.ax25_util.ax25PortStatistic import PortStatistic, get_port_stat_struct  # noqa: F401 (re-export)
 
@@ -47,6 +48,18 @@ CONN_HIST_SINGLE_GIVE_UP = 3    # entry by entry: failures in a row without succ
 CONN_HIST_PAGE        = 500     # rows per database page (load_conn_hist)
 CONN_HIST_ALL         = 10 ** 9  # "no limit" for conn_hist_page
 _TIME_FORMATS         = ('%Y-%m-%d %H:%M:%S.%f', '%Y-%m-%d %H:%M:%S')
+# mh_task in the core tasker (LOGS>CORE-6 L1): frames per round within this budget, the rest next round;
+# a round longer than MH_TASK_SLOW_S logs its parts (one line per cause and MH_TASK_SLOW_LOG_S)
+MH_TASK_BUDGET_S      = 0.1
+MH_TASK_SLOW_S        = 0.5
+MH_TASK_SLOW_LOG_S    = 15 * 60
+_SLOW_THROTTLE        = Throttle(interval=MH_TASK_SLOW_LOG_S)
+# frame flood (AXIP from the internet, a stuck KISS port; SECURITY>CORE-9 M1): the input queue is bounded,
+# the oldest frames go first (counted); from MH_BACKLOG_WARN waiting frames a round gets the bigger budget and
+# a throttled WARNING tells, whatever the round took
+MH_INP_MAX            = 10000
+MH_BACKLOG_WARN       = 2000
+MH_TASK_BUDGET_BACKLOG_S = 0.4
 
 
 _NODB_CAP_WARNED = []          # once per program run: the cap without database dropped entries
@@ -88,12 +101,52 @@ def _split_storable(entries: list) -> tuple:
     return storable, unstorable
 
 
+class FrameQueue:
+    """ MH input, port threads -> core tasker: bounded FIFO with the ListBuffer names mh_task uses.
+    O(1) at both ends; above maxlen the oldest frame goes and is counted (take_dropped). """
+
+    def __init__(self, maxlen: int = MH_INP_MAX):
+        self._q = deque()
+        self._max = max(1, int(maxlen))
+        self._dropped = 0
+        self._lock = threading.Lock()
+
+    def buffer_write(self, el):
+        with self._lock:
+            if len(self._q) >= self._max:
+                self._q.popleft()
+                self._dropped += 1
+            self._q.append(el)
+
+    @property
+    def buffer_read(self):
+        try:
+            return self._q.popleft()
+        except IndexError:
+            return None
+
+    @property
+    def is_empty(self) -> bool:
+        return not self._q
+
+    @property
+    def length(self) -> int:
+        return len(self._q)
+
+    def take_dropped(self) -> int:
+        with self._lock:
+            n, self._dropped = self._dropped, 0
+        return n
+
+
 class MH(MHList):
     conn_hist_nodb_max = CONN_HIST_NODB_MAX     # without database: most connection history entries kept
+    conn_hist_in_worker = False     # core/conn_hist_worker writes the history: mh_task leaves it out (L1)
 
     def __init__(self, popt_handler):
         logger.info("MH: Init")
-        self._mh_inp_buffer = ListBuffer()
+        self._mh_inp_buffer = FrameQueue()
+        self._mh_dropped    = 0         # frames dropped by the bounded queue since the last backlog line
         self.port_statistic = PortStatistic()
         super().__init__(popt_handler)
         ##################
@@ -133,32 +186,85 @@ class MH(MHList):
             'copy': bool(copy),
         })
 
-    def mh_task(self):  # TASKER
-        """ Called fm core tasker. Skips the round if save_mh_data() holds the lock. """
+    def mh_task(self, budget_s: float = MH_TASK_BUDGET_S):  # TASKER
+        """ Called fm core tasker. Skips the round if save_mh_data() holds the lock.
+            Frames within budget_s (checked between two frames, never inside one), the rest next round.
+            The connection history goes to the database in core/conn_hist_worker when that runs (L1). """
+        clock = time.monotonic
+        t0 = clock()
         self.dx_alarm_timeout_task()
-        self.conn_hist_task()
-        if self._mh_inp_buffer.is_empty:
-            return False
-        if not self._lock.acquire(blocking=False):
-            logger.debug('MH: Task, waiting for Lock')
-            return False
+        t1 = clock()
+        if not self.conn_hist_in_worker:
+            self.conn_hist_task()
+        t2 = clock()
+        n, t3 = 0, None
         try:
-            while not self._mh_inp_buffer.is_empty:
-                el = self._mh_inp_buffer.buffer_read
-                if el.get('tx', False):
-                    continue
-                self.port_statistic.add_frame(el.get('port_id', 0), el['ax_frame'])
-                if el.get('copy'):
-                    continue                # port group copy: channel load only, no MH counts / last port
-                try:
-                    self.process_frame(el)
-                except Exception:
-                    logger.exception(f"MH: frame processing failed: "
-                                     f"{el['ax_frame'].get('uid', '')} port {el.get('port_id')}")
-            self.mh_trim_task()             # retention: MH_MAX_ENTRIES, at most every MH_TRIM_EVERY_SEC
+            if self._mh_inp_buffer.is_empty:
+                return False
+            backlog = self._mh_inp_buffer.length
+            if backlog >= MH_BACKLOG_WARN:
+                budget_s = max(budget_s, MH_TASK_BUDGET_BACKLOG_S)
+            self._mh_backlog_log(backlog)
+            if not self._lock.acquire(blocking=False):
+                logger.debug('MH: Task, waiting for Lock')
+                return False
+            try:
+                n = self._mh_frames(clock, t2 + budget_s)
+                t3 = clock()
+                self.mh_trim_task()             # retention: MH_MAX_ENTRIES, at most every MH_TRIM_EVERY_SEC
+            finally:
+                self._lock.release()
+            return True
         finally:
-            self._lock.release()
-        return True
+            self._mh_task_timing(clock, t0, t1, t2, t3, n)
+
+    def _mh_backlog_log(self, backlog: int):
+        """ own throttled WARNING for a flood: frames waiting and frames dropped by the bounded queue """
+        take = getattr(self._mh_inp_buffer, 'take_dropped', None)
+        if callable(take):
+            self._mh_dropped += take()
+        if backlog < MH_BACKLOG_WARN and not self._mh_dropped:
+            return
+        if log_throttled(logger, logging.WARNING, 'mh_backlog',
+                         f"MH: {backlog} frames waiting, {self._mh_dropped} oldest dropped "
+                         f"(limit {MH_INP_MAX}, frame flood?)"):
+            self._mh_dropped = 0
+
+    def _mh_task_timing(self, clock, t0, t1, t2, t3, n):
+        """ one throttled WARNING per cause when a round took longer than MH_TASK_SLOW_S """
+        t_end = clock()
+        total = t_end - t0
+        if total < MH_TASK_SLOW_S:
+            return
+        t3 = t_end if t3 is None else t3
+        parts = {'dx_alarm': t1 - t0, 'conn_hist': t2 - t1, 'frames': t3 - t2, 'trim': t_end - t3}
+        cause = max(parts, key=parts.get)
+        log_throttled(logger, logging.WARNING, ('mh_task_slow', cause),
+                      f"MH: task took {total:.2f} s, mostly {cause}: "
+                      + ', '.join(f"{k} {v:.2f} s" for k, v in parts.items())
+                      + f", {n} frames, {self._mh_inp_buffer.length} still queued"
+                      + (", history in the worker" if self.conn_hist_in_worker else ''),
+                      throttle=_SLOW_THROTTLE)
+
+    def _mh_frames(self, clock, deadline: float) -> int:
+        """ under self._lock: frames until the buffer is empty or the deadline passed (the rest stays) """
+        n = 0
+        while not self._mh_inp_buffer.is_empty:
+            if n and clock() >= deadline:
+                break
+            n += 1
+            el = self._mh_inp_buffer.buffer_read
+            if el.get('tx', False):
+                continue
+            self.port_statistic.add_frame(el.get('port_id', 0), el['ax_frame'])
+            if el.get('copy'):
+                continue                # port group copy: channel load only, no MH counts / last port
+            try:
+                self.process_frame(el)
+            except Exception:
+                logger.exception(f"MH: frame processing failed: "
+                                 f"{el['ax_frame'].get('uid', '')} port {el.get('port_id')}")
+        return n
 
     #########################
     # Port statistic (delegation, historic method names)

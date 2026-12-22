@@ -23,7 +23,7 @@ def parse_args(argv=None, nogui_default=None):
                         help="without GUI: keep incoming connections blocked after the start")
     parser.add_argument('--heartbeat', type=int, default=None, metavar='MIN',
                         help="without GUI: status line in the log every MIN minutes (default 15, 0 = off)")
-    setup = parser.add_argument_group('first setup without GUI')
+    setup = parser.add_argument_group('first setup without GUI (with --nogui or a console tool)')
     setup.add_argument('--setup', action='store_true', help="run the console setup (also if done before)")
     setup.add_argument('--call', help="sysop call")
     setup.add_argument('--name', help="sysop name")
@@ -58,6 +58,17 @@ def parse_args(argv=None, nogui_default=None):
     if args.month and not args.status_report:
         parser.error('--month needs --status-report')
     return args
+
+
+SETUP_OPTS = ('setup', 'call', 'name', 'locator', 'qth', 'lang')
+
+
+def setup_opts_lost(args, gui: bool, tool: bool) -> list:
+    """ Console setup options that a GUI start would pass over: the GUI start opens the setup wizard,
+    which does not read them (PLAN-HEADLESS>CORE-7). [] when they are used (--nogui or a console tool). """
+    if not gui or tool:
+        return []
+    return ['--' + opt for opt in SETUP_OPTS if getattr(args, opt, None)]
 
 
 def has_console_tool(args):
@@ -146,12 +157,21 @@ def main(argv=None, nogui=None):
     if not gui:
         logger.info("PoPT: no GUI (--nogui)")
 
+    tool = has_console_tool(args)
+    lost = setup_opts_lost(args, gui, tool)
+    if lost:
+        # stop before anything is set up: the values would be dropped without a word
+        text = (f"PoPT: {' '.join(lost)} only work for the setup without GUI: add --nogui "
+                f"(or a console tool such as --add-port). Nothing started.")
+        print(text, file=sys.stderr)
+        logger.error(text)
+        return 2
+
     # ========================================
     # Checking/Init Directory's
     first_setup = init_dir_struct()  # Setting up Directory's
     from core.instance_lock import InstanceLock, START_WAIT_S
     instance_lock = InstanceLock()
-    tool = has_console_tool(args)
     # One PoPT per data directory (N49): console tools never run next to a PoPT (it would
     # write back), a second start stops before setup/core. The start waits a moment: a
     # restart may overlap the old process shortly (Windows os.execl).

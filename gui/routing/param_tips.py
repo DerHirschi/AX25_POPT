@@ -19,6 +19,7 @@ IP_MY = 'ip.my_ip'
 IP_NO_IP_LINKS = 'ip.no_ip_links'
 BEACON_INTERVAL = 'beacon.status_interval'
 BEACON_PORTS = 'beacon.status_ports'
+BEACON_METRIC = 'beacon.metric_ports'
 DEBUG_KEYS = ('categories', 'frames', 'frame_calls', 'log_mb', 'log_files', 'status_min', 'anonymize')
 
 # table column (SortableTree key) -> parameter key; columns without a parameter have no tip

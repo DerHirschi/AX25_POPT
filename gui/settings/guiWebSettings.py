@@ -32,6 +32,8 @@ class WebSettings(SettingsTab):
         self._form = wm.form_from_cfg(self._cfg)
         self._vars = {area: {} for area in AREAS}
         self._plain_labels = {}
+        self._map_label = None          # PRIO 66 O2: state of the offline tile source under map_tiles
+        self._map_shown = None          # mode the map label shows (checked again only when it changes)
         self._start_labels = {}
         self._run_labels = {}
         self._apply_gen = 0             # newest save; an older apply result is not shown
@@ -138,6 +140,12 @@ class WebSettings(SettingsTab):
             plain.grid_remove()                     # shown only while allow_plain is on
             self._plain_labels[area] = plain
             row += 1
+        if key == 'map_tiles':
+            hint = ttk.Label(frame, wraplength=WRAP, justify='left')
+            hint.grid(row=row, column=0, columnspan=3, sticky='w', padx=(20, 0), pady=(0, 4))
+            hint.grid_remove()                      # shown only for 'folder' and 'mbtiles'
+            self._map_label = hint
+            row += 1
         return row
 
     # ------------------------------------------------------------------ events
@@ -201,6 +209,8 @@ class WebSettings(SettingsTab):
             else:
                 label.configure(text='')
                 label.grid_remove()
+        if 'map_tiles' in form_area:
+            self._update_map_hint(form_area['map_tiles'])
         if area == 'sys' and not wm.sys_available():
             show_state(self._start_labels[area], 'wait', self._get('web_sys_w4'))
             return
@@ -209,6 +219,19 @@ class WebSettings(SettingsTab):
             show_state(self._start_labels[area], hint[0], self._get(hint[1]))
         else:
             show_state(self._start_labels[area], 'off', self._get('web_hint_off'))
+
+    def _update_map_hint(self, mode):
+        """ PRIO 66 O2: is the offline tile source there (local reads only, checked when the choice changes). """
+        if self._map_label is None or mode == self._map_shown:
+            return
+        self._map_shown = mode
+        hint = wm.map_source_hint(mode, self._lang)
+        if hint:
+            show_state(self._map_label, hint[0], hint[1])
+            self._map_label.grid()
+        else:
+            self._map_label.configure(text='')
+            self._map_label.grid_remove()
 
     # ------------------------------------------------------------------ running state (KOORDINATION>WEB-7)
     def _sys_unavailable(self):
