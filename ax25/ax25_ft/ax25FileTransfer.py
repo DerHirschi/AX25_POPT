@@ -18,8 +18,8 @@ from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, pack_all
 from ax25.ax25_ft.ft_bin import tx_name, autobin_name
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
-from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
-    REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename, decode_peer_name
+from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, is_guest, load_ft_cfg, peer_calls, \
+    REASON_DENIED, REASON_BATCH, REASON_SIZE, REASON_STORE, sanitize_filename, decode_peer_name
 from ax25.ax25_ft.ft_resume import ResumableRxFile
 from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
@@ -1277,6 +1277,8 @@ class DefaultMODE(object):
         trusted, calls = peer_calls(self.ft_root.connection)
         if trusted:
             return trusted
+        if is_guest(self.ft_root.connection):
+            return f"{'/'.join(calls) or '?'} (telnet guest, unconfirmed)"
         return f"{'/'.join(calls) or '?'} (unverified)"
 
     def _name(self) -> str:
@@ -1337,7 +1339,8 @@ class DefaultMODE(object):
             req = ft_ask.request(call=getattr(conn, 'to_call_str', '') or trusted, direct=bool(trusted),
                                  name=root.param_filename or getattr(self, 'filename', ''), size=size, proto=root.param_protocol,
                                  ch_index=getattr(conn, 'ch_index', 0), port_id=getattr(conn, 'port_id', -1),
-                                 timeout_s=cfg.get('rx_ask_timeout_s', ft_ask.DEFAULT_TIMEOUT_S))
+                                 timeout_s=cfg.get('rx_ask_timeout_s', ft_ask.DEFAULT_TIMEOUT_S),
+                                 guest=is_guest(conn))
             if req is None:
                 return headless_decision('ask', base_call(trusted), cfg)
             root.ask_req = req

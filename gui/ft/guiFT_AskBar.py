@@ -65,7 +65,7 @@ class AskBar(ttk.Frame):
             self._get('ft_ask_title').format(ask['ch_index'], call),
             self._get('ft_ask_line').format(ask['name'], ask['size'] if ask['size'] is not None else '?',
                                             ask['proto'],
-                                            self._get('ft_det_direct' if ask['direct'] else 'ft_det_node')),
+                                            self._get(ft_view.det_key(ask))),
             self._get('ft_ask_left').format(ft_view.fmt_secs(ask['remaining'])),
             ask['direct'], call,
         )

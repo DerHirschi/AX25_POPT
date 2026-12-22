@@ -24,7 +24,7 @@ from ax25.ax25_ft import ft_ask
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from ax25.ax25_ft.ft_history import result_of
-from ax25.ax25_ft.ft_rx_guard import peer_calls
+from ax25.ax25_ft.ft_rx_guard import is_guest, peer_calls
 
 BAR_WIDTH = 10
 
@@ -138,7 +138,7 @@ def file_name(path) -> str:
 
 
 def peer(conn):
-    """ (call as shown, checked) of the station behind a connection """
+    """ (call as shown, checked) of the station behind a connection (a telnet guest is never checked) """
     trusted, _calls = peer_calls(conn)
     return str(getattr(conn, 'to_call_str', '') or trusted or '?'), bool(trusted)
 
@@ -224,7 +224,8 @@ def active_rows(connections) -> list:
             pct, done, total, spent, left, baud = _progress(ft)
             st = state_key(ft, ask)
             rows.append(dict(
-                key=id(ft), ch=ch, dir=str(getattr(ft, 'dir', '')), call=call, direct=direct, target=_target(ft),
+                key=id(ft), ch=ch, dir=str(getattr(ft, 'dir', '')), call=call, direct=direct,
+                guest=is_guest(conn), target=_target(ft),
                 name=file_name(getattr(ft, 'param_filename', '')), proto=str(getattr(ft, 'param_protocol', '')),
                 pct=pct, done=done, size=total, spent=spent, left=left, baud=baud,
                 bar=progress_bar(pct) if st in ('ft_st_run', 'ft_st_pause', 'ft_st_check') else '',

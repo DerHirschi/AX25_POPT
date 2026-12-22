@@ -2881,6 +2881,10 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Sicherheit, Dateiempfang: Ein Telnet-Gast, der sich nur mit einem Rufzeichen ohne Passwort anmeldet, galt beim
+  Dateiempfang (AutoBIN/YAPP/DIDADIT) als diese Station. Stand das Rufzeichen in der Liste bekannter Stationen,
+  wurde seine Datei ohne Rückfrage angenommen. Jetzt gilt ein Telnet-Gast nie als bekannt. Die Rückfrage zeigt
+  „Telnet-Gast – Rufzeichen unbestätigt“, und „immer annehmen/ablehnen“ lässt sich für ihn nicht merken.
 - Dienst mit GUI (popt-xvfb.service): Ist das Display schon belegt, steht im Journal jetzt immer die Meldung
   "Xvfb :42 ended (display taken?)", nie mehr ein Traceback. Die Prüfung liegt in doc/Scripts/popt_xvfb_ready.py;
   wer die Unit schon installiert hat, übernimmt die neue ExecStartPost-Zeile.
