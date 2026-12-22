@@ -1107,6 +1107,11 @@ Neu:
     UDP/TCP-Port frei, Doppelbelegung mit vorhandenen Ports). Für Funkports ein Schritt „Verhalten auf Funk“:
     Werkswerte (empfohlen) oder eigene Werte für Sendebestätigung (PTT von Dire Wolf, nur Soundkarten-Modem),
     T1 höchstens und T1-Zufallszuschlag; Werkswerte und Grenzen kommen aus der Port-Konfiguration.
+    Beim Soundkarten-Modem auf Wunsch „Dire Wolf von PoPT starten lassen“: Programm (wird im Pfad gesucht; fehlt
+    es, nur ein Hinweis, PoPT installiert nichts), Soundkarte (Liste aus arecord) und PTT (VOX, seriell RTS/DTR,
+    CM108, GPIO). PoPT legt die verwaltete Instanz an (direwolf.conf ohne eigene Baken, Digi oder IGate) und
+    verbindet den Port auf 127.0.0.1 damit. Dire Wolf startet jetzt und mit PoPT nur, wenn der Haken in der
+    Vorschau gesetzt ist; sonst später in Port-Einstellungen › Dire Wolf.
   - Bake einrichten: Port, Absender, Ziel und Via, mehrzeiliger Text mit Bytezähler (höchstens 256 Byte,
     $-Variablen wie $ver), Abstand 10–60 min. Neue Bake ist aus, außer der Haken ist gesetzt.
   - NET/ROM-Link hinzufügen: Nachbar und Alias, Link-Art (N, N-, I, F) mit Erklärung, Port (ohne Telnet),
