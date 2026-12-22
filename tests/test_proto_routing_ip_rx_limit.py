@@ -5,10 +5,14 @@ DEV-NetRom's tests/test_routing_ip_rx_limit.py:
 1. The real port path: a UI frame (encoded, decoded as the port does) -> on_ip_ui -> engine queue -> _handle.
    256 octets are taken, 257 dropped and counted (no answer); a digipeated frame the same; ARP still answered; a frame for
    another call is not looked at (no count).
-2. Two PoPT with the factory limit on one AX.25 port: what A routes to B must fit B's limit. A datagram over 256
-   octets went as one UI frame ('TNN leaves larger datagrams to the link layer'), B (and a TNN) drops it.
-   expectedFailure IP-RX1 until the sending side keeps to 256 (fragmenting as on NET/ROM, or ICMP 'fragmentation
-   needed' with DF).
+2. Two PoPT with the factory limit on one AX.25 port: what A routes to B must fit B's limit. Before 70cedc3b a
+   datagram over 256 octets went as one UI frame, B (and a TNN) dropped it (IP-RX1, fixed: fragments to
+   ip.limits.ax25_mtu 256, DF gives ICMP 'fragmentation needed'). The fragments: offsets in 8-octet steps without
+   gap or overlap, MF on all but the last, the same ident; 256 octets one frame, 257 two; forwarded with DF the
+   sender gets 'fragmentation needed' with the next-hop MTU 256.
+3. B is the destination of the fragments. expectedFailure IP-RX2: PoPT does not reassemble; a fragment for the own
+   address goes to 'unknown protocol' - B answers ICMP 'protocol unreachable' to each fragment (RFC 1122 3.2.2: no
+   ICMP error for a fragment other than the first) and the ping of 600 octets gets no echo reply.
 Calls MD<n>xxx / the sim nodes, addresses 10.91.x.x, invented.
 """
 import unittest
@@ -122,13 +126,94 @@ class TestPoptToPopt(_Base):
         self.assertEqual(len(frames), 1)
         self.assertEqual(self.counts(self.b), (1, 0))
 
-    @unittest.expectedFailure       # IP-RX1 (Testwache 22.12.): A sends > 256 octets as one UI frame, B drops it
     def test_large_datagram_fits_the_peer_limit(self):
         frames = self.a_sends(600)
         self.assertTrue(frames, 'nothing sent')
         self.assertLessEqual(max(len(f) for f in frames), DEFAULT_LIMITS['rx_max_info'],
                              'UI frame longer than the factory limit of the peer')
         self.assertEqual(self.counts(self.b)[1], 0, 'B dropped what A sent')
+
+
+def _parts(frames):
+    return [c.parse_ip(f) for f in frames]
+
+
+class TestFragments(TestPoptToPopt):
+    """ the fragments A sends to B (70cedc3b) """
+
+    def test_offsets_mf_ident(self):
+        frames = self.a_sends(1000)
+        parts = _parts(frames)
+        self.assertGreater(len(parts), 1)
+        self.assertTrue(all(len(f) <= 256 for f in frames))
+        pos = 0
+        for k, (h, payload) in enumerate(parts):
+            self.assertEqual(h.offset, pos, f'fragment {k}: gap or overlap')
+            self.assertEqual(h.offset % 8, 0)
+            self.assertEqual(h.mf, k < len(parts) - 1)
+            self.assertEqual(h.ident, parts[0][0].ident)
+            pos += len(payload)
+        self.assertEqual(pos, 1000 - c.IPLEN)
+
+    def test_mtu_edge(self):
+        self.assertEqual(len(self.a_sends(256)), 1)
+        self.assertEqual(len(self.a_sends(257)), 2)
+
+    def test_forwarded_with_df_gives_frag_needed(self):
+        """ a datagram from 10.91.1.7 (heard on port 3) for B, DF set, 600 octets: A tells the sender """
+        with self.a.db.lock:
+            self.a.ip.cfg['limits']['rx_max_info'] = 0          # the sender's side takes long frames
+            self.a.ip.arp.add(IP('10.91.1.7'), 3, 'MD1XYZ')
+            self.a.ip.routes.add(IP('10.91.1.7'), 32, 0, 3)
+        header = c.IpHeader(ident=5, ttl=32, df=True, protocol=c.ICMP_PTCL, src=IP('10.91.1.7'), dst=IP('10.91.1.2'))
+        dgram = c.build_ip(header, c.build_echo(c.ICMP_ECHO, 7, 1, b'z' * (600 - c.IPLEN - 8)))
+        self.port_rx(self.a, _ui_conf(self.a.node_call, dgram))
+        to_b = [s for s in self.sent_a if s[0] == 2 and s[2] == c.PID_IP]
+        back = [c.parse_ip(s[3]) for s in self.sent_a if s[0] == 3 and s[2] == c.PID_IP]
+        self.assertEqual(to_b, [], 'DF datagram sent on anyway')
+        self.assertEqual(len(back), 1, self.sent_a)
+        h, payload = back[0]
+        icmp = c.parse_icmp(payload)
+        self.assertEqual((h.dst, icmp['type'], icmp['code']), (IP('10.91.1.7'), c.ICMP_DEST_UNREACH, c.ICMP_FRAG_NEEDED))
+        self.assertEqual((icmp['rest'][2] << 8) | icmp['rest'][3], 256, 'next-hop MTU')
+
+
+class TestReassemblyAtThePeer(TestPoptToPopt):
+    """ B is the destination of A's fragments (ping 600 octets) """
+
+    def setUp(self):
+        super().setUp()
+        with self.b.db.lock:
+            self.b.ip.arp.add(IP('10.91.1.1'), 2, self.a.node_call)
+            self.b.ip.routes.add(IP('10.91.1.1'), 32, 0, 2)
+
+    def b_answers(self):
+        return [c.parse_ip(s[3]) for s in self.sent_b if s[2] == c.PID_IP]
+
+    @unittest.expectedFailure       # IP-RX2 (Testwache 22.12.): no reassembly, ping over 256 octets unanswered
+    def test_ping_600_answered(self):
+        self.a_sends(600)
+        self.assertEqual(self.b.ip.counters.get('ipInDelivers', 0), 1)
+        replies = []
+        for h, payload in self.b_answers():
+            if not h.is_fragment:
+                replies.append(c.parse_icmp(payload)['type'])
+        self.assertTrue(replies or any(h.is_fragment for h, _p in self.b_answers()), 'no echo reply')
+
+    @unittest.expectedFailure       # IP-RX2: ICMP 'protocol unreachable' to every fragment
+    def test_no_icmp_error_for_later_fragments(self):
+        """ RFC 1122 3.2.2: an ICMP error message is not sent for a datagram fragment other than the first """
+        frames = self.a_sends(600)
+        self.assertGreater(len(frames), 1)
+        errors = []
+        for h, payload in self.b_answers():
+            if h.is_fragment:
+                continue
+            icmp = c.parse_icmp(payload)
+            if icmp['type'] == c.ICMP_DEST_UNREACH:
+                errors.append(icmp['code'])
+        self.assertLessEqual(len(errors), 1, f'{len(errors)} ICMP errors for {len(frames)} fragments: {errors}')
+        self.assertNotIn(c.ICMP_PROT_UNREACH, errors, 'ICMP is no unknown protocol')
 
 
 if __name__ == '__main__':
