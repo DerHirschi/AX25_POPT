@@ -4,7 +4,9 @@ Log files only for the owner (B-0481): logs hold calls, hosts and session data.
     secure_log_dir(path)          start: the folder 0700, every regular file in it (and one sub folder level) 0600
     open_private(path, mode)      open a log/report file owner-only (0600 whatever the umask, no symlink)
     PrivateFileHandler            logging.FileHandler that opens owner-only
-    PrivateRotatingFileHandler    logging.handlers.RotatingFileHandler that opens owner-only, also after a rollover
+    PrivateRotatingFileHandler    logging.handlers.RotatingFileHandler that opens owner-only, also after a rollover;
+                                  a rollover that fails (Windows: a file another program holds open cannot be
+                                  renamed) keeps writing into the current file and tries again ROTATE_RETRY_S later
 
 Symlinks are never followed: a link in the log folder is left as it is, a log file that is a link is not opened
 (O_NOFOLLOW) - nobody can make PoPT write a log or change modes somewhere else through a link. Only POSIX knows
@@ -16,12 +18,15 @@ import logging.handlers
 import os
 import stat
 import sys
+import time
 
 LOG_DIR_MODE = 0o700
 LOG_FILE_MODE = 0o600
 _POSIX = os.name == 'posix'
 _NOFOLLOW = getattr(os, 'O_NOFOLLOW', 0)
 _NONBLOCK = getattr(os, 'O_NONBLOCK', 0)
+ROTATE_RETRY_S = 60.0               # a failed rollover is tried again after this time
+ROTATE_NOTE_S = 15 * 60.0           # while it keeps failing: one note line in the file at most this often
 
 
 def _tighten_fd(fd: int) -> bool:
@@ -134,4 +139,42 @@ class PrivateFileHandler(_PrivateOpen, logging.FileHandler):
 
 
 class PrivateRotatingFileHandler(_PrivateOpen, logging.handlers.RotatingFileHandler):
-    pass
+    """ On Windows an open file cannot be renamed: an editor, a virus scanner, a backup or a second PoPT holding a
+    log makes every rollover fail. The stdlib handler then loses each later record (it closed the stream and tries
+    the rollover again for every record) and prints a traceback for each. Here the file stays open, the records go
+    on into it, the rollover is tried again after ROTATE_RETRY_S, and a note line in the file says why it grows. """
+    _retry_at = 0.0             # monotonic time before which no rollover is tried (after a failed one)
+    _failed = 0                 # failed rollovers in a row
+    _noted_at = None            # monotonic time of the last note line
+
+    def shouldRollover(self, record):
+        if self._failed and time.monotonic() < self._retry_at:
+            return False
+        return logging.handlers.RotatingFileHandler.shouldRollover(self, record)
+
+    def doRollover(self):
+        try:
+            logging.handlers.RotatingFileHandler.doRollover(self)
+        except OSError as ex:   # Windows: file held open by another program; no rights; disk full on the rename
+            self._failed += 1
+            now = time.monotonic()
+            self._retry_at = now + ROTATE_RETRY_S
+            if self.stream is None:
+                self.stream = self._open()      # may raise: then emit() reports it (handleError)
+            if self._noted_at is None or now - self._noted_at >= ROTATE_NOTE_S:
+                self._noted_at = now
+                self._note(logging.WARNING, f'Log rotation failed ({self._failed}x): {ex.strerror or ex!r} - '
+                                            f'writing on into this file, next try in {int(ROTATE_RETRY_S)} s')
+            return
+        if self._failed:
+            failed, self._failed, self._noted_at = self._failed, 0, None
+            self._note(logging.INFO, f'Log rotation works again (after {failed} failed tries)')
+
+    def _note(self, level: int, text: str):
+        """ one line straight into the file (not a log record: no recursion into this handler, no PRP stream) """
+        record = logging.LogRecord('PoPT.logfile', level, __file__, 0, text, None, None)
+        try:
+            self.stream.write(self.format(record) + self.terminator)
+            self.flush()
+        except (OSError, ValueError):   # the note is a help only; the next record reports a real write error
+            pass
