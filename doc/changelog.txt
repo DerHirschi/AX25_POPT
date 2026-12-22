@@ -2272,6 +2272,17 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Datenbank, Umstieg von vor 2.117.0: Eine SQLite-Datenbank aus dieser Zeit (Mails noch in pms_pn_msg und
+  pms_bl_msg) brach seit 2.117.0 jeden Start ab (IndexError), und die alten Mails wurden nie übernommen. Jetzt
+  übernimmt der erste Start sie in pms_in_msg, alle Felder an ihrem Platz. Die Kopie und das Löschen der alten
+  Tabellen sind ein Schritt; ein Abbruch lässt die alten Tabellen unverändert, der nächste Start holt es nach.
+  Wichtig: Wer von einer Version vor 2.117.0 kommt, sichert vor dem ersten Start den Ordner data/.
+  update_popt.sh macht das selbst (backups/popt_data_<Zeit>.tgz). Sonst: PoPT beenden und data/ kopieren. Die
+  alten Tabellen sind nach der Übernahme gelöscht; ohne Sicherung führt kein Weg zur alten Version zurück.
+- Datenbank schreibgeschützt: Eine schreibgeschützte SQLite-Datei (Datei, Ordner oder Laufwerk) startete PoPT,
+  wenn die Datenbank schon auf dem neuen Stand war. Danach scheiterte jeder Schreibzugriff (Mails, Statistik)
+  nur mit einer Zeile im Log. Jetzt meldet der Start „Die Datenbank lässt sich nicht öffnen“ mit dem Grund, und
+  PoPT startet nicht. Beim Beenden schließt PoPT die Datenbank auch dann, wenn das letzte Aufräumen scheitert.
 - Dire Wolf: Wurde ein Port wieder auf Direwolf gestellt, während PoPT die alte Instanz gerade stoppte, konnte ein
   Dire Wolf außerhalb der Verwaltung weiterlaufen (und beim Beenden von PoPT nicht gestoppt werden). Jetzt startet
   eine entfernte Instanz nie wieder, und die neue bleibt erhalten.
