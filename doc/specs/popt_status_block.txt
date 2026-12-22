@@ -23,12 +23,13 @@ Code: core/notify/status_block.py (build_block, parse_block).
     state=2/3,1,1
     port.1=KISSSER,1200,12345,7.2
     conn=230,85
+    heard=57
     bbs.sum=311,3,4
     bbs.fwd.1=MD2BBS,210,150,900,40,3
     nr.nodes=42
     nr.nb.1=MD2NOD,192
     nr.rt.1=MD4NOD,NODE4,MD2NOD,210
-    lines=17
+    lines=18
     crc=3A5F09C2
     -----END POPT-STATUS-----
 
@@ -59,6 +60,8 @@ Code: core/notify/status_block.py (build_block, parse_block).
   port.<n>     radio port n: type, baud, frames in the month, load percent. IP ports (AXIP, Telnet, ...)
                never appear, not even as a count.
   conn         connects on radio ports in the month: incoming, outgoing
+  heard        number of distinct calls (with SSID) heard on radio ports in the month; missing when the
+               station cannot tell (count only, never the calls)
   bbs.sum      BBS: mails, forward partners, queued mails
   bbs.fwd.<i>  BBS forward partner: call, PN out, PN in, bulletins out, bulletins in, queued
                (counters since the last reset of the BBS statistics, not per month)
