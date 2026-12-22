@@ -1041,7 +1041,9 @@ The handler runs in the hub thread and checks its own rights per call (for GPIO 
 
 | | |
 |---|---|
-| Status | **accepted** by DEV-Plan-Protokoll (PLAN-PROTOKOLL>PRP-7/-8) and, for B.4 point 7, by DEV-Security (SECURITY>PRP-41, with its 3 limits in B.4 point 7). (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`); draft 1 `c11c8e1a` not accepted (PLAN-PROTOKOLL>PRP-3: MUSS 1 counter order, MUSS 2 unsigned pieces, SOLL 3–6, KANN 7 – all taken in). Built in R42, off and not switchable (no GUI; config import and remote admin cannot switch it on: `cfg_transfer` `IMPORT_LOCAL_PATHS`, `_PROTECTED_PRP_PREFIX`); comes with R43 (B3, decision Koordination 22.12.). Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No OTA update (user 21.12.). |
+| Status | **accepted** by DEV-Plan-Protokoll (PLAN-PROTOKOLL>PRP-7/-8) and, for B.4 point 7, by DEV-Security (SECURITY>PRP-41, with its 3 limits in B.4 point 7). (PRIO 76, DEV-PRP 2026-12-22, base R42 `d20aee7e`); draft 1 `c11c8e1a` not accepted (PLAN-PROTOKOLL>PRP-3: MUSS 1 counter order, MUSS 2 unsigned pieces, SOLL 3–6, KANN 7 – all taken in). Built in R42, off and not switchable (no GUI; config import and remote admin cannot switch it on: `cfg_transfer` `IMPORT_LOCAL_PATHS`, `_PROTECTED_PRP_PREFIX`); comes with R43 (B3, decision Koordination 22.12.). **Broadcast (C.9) is open in R42** (KOORDINATION>PRP-40): its
+rules for silent and late receivers (C.5 step 5, C.9, PRP-C4) were changed after the acceptance and are tested
+with R43. Acceptance: DEV-Plan-Protokoll; tests: DEV-Testwache (C.12). No OTA update (user 21.12.). |
 | Builds on | appendix B (keys, tag, counters, channel rules, burst planner, hub), section 2 (PRP frame) |
 | Changes B | B.5 send side (counter at release, also for repeats) and B.4 point 7 receive side (repeat known by SERVICE, REQ_ID, DATA), C.3.1; nothing on the wire. DEV-Security asked (B was accepted by SECURITY>PRP-23/-24) |
 | Planned code | `prp/prp_ui/obj_frame.py` (format), `prp/prp_ui/obj_send.py`, `prp/prp_ui/obj_recv.py`, `prp/prp_ui/obj_store.py` (piece store), hub hooks; monitor `prp/prp_mon_decoder.py`. Display and acceptance in the file transfer manager: DEV-FileTransfer (C.10) |
@@ -1205,9 +1207,13 @@ BODY of OPT 42 `OCTL` (after unescaping):
      receivers that do not hear each other; a receiver whose gaps were covered by another `GAPS` stays silent on
      purpose, C.7.5). When gaps were left out for that reason and nothing else is wanted: one more `QRY` as the
      next round without pieces before `DONE ok`; a receiver still missing pieces answers it (nothing covers its
-     gaps). That `QRY` does not count against `rounds_max` (PRP-C4, measured in the radio model 2026-12-22);
-     cut to the resend budget
-     `bc_resend_max`. The sender remembers the last `GAPS` of at most 64 receivers (by source call). Nothing wanted
+     gaps). That `QRY` does not count against `rounds_max` (PRP-C4, measured in the radio model 2026-12-22).
+     A `GAPS` with ROUND 0 of a receiver not known yet, heard in a later round (it answers a repeated `ANN`, step 7),
+     is not dropped: the sender notes it as "heard only in round 0" (like after the first `ANN`, at most the 64
+     remembered receivers) and its gaps go into the wanted set of the next round; the rule below then holds (no
+     `DONE ok` while such a receiver is open). Known limit: a forged `GAPS` ROUND 0 under an unknown call can make a
+     broadcast end with `DONE given up` (as in round 0 before; broadcast is unsigned, C.9).
+     The wanted set is cut to the resend budget `bc_resend_max`. The sender remembers the last `GAPS` of at most 64 receivers (by source call). Nothing wanted
      and every receiver known complete or with an answer to a `QRY` → end (`DONE ok` to `PRPDAT`); a receiver heard
      only in round 0 and not since → `QRY` again as the next round without pieces (at most 3 times, then `DONE given
      up`; rounds without pieces do not count against `rounds_max`);
@@ -1305,7 +1311,10 @@ same time; a round never sends a piece twice.
     object after round 1 (default 1 × (`L` + `N`)); hitting the cap ends the object with `DONE given up` and a log
     line;
   - a receiver answers a `QRY` only if ROUND is its current round or the next one, and at most one `GAPS` per OID and
-    round (C.7 point 5);
+    round (C.7 point 5). Exception, late receiver: one that has not yet sent a `GAPS` with ROUND > 0 for this object
+    (it joined late) takes the ROUND of the next `QRY` it hears, also a later one; from then on "current or next"
+    holds again. A forged `QRY` can only move this receiver's own first step: its `GAPS` then miss the real round,
+    the sender does not take them, the receiver stays incomplete, nobody else is touched (PRP-C4 (b));
   - `DONE` and `CANCEL` to `PRPDAT` only close the open object at the receiver: they never delete pieces or blocks
     and never lock anything. A later `ANN` of the same HASH continues with the checked blocks.
 - Directed `DONE` and `CANCEL` count only with a valid tag and counter.
