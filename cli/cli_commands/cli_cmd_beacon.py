@@ -14,6 +14,9 @@ nobody) for a proven call (call_unproven() is False), fail closed. The sender of
 station call of its port (beacon_api.own_call_of_port, like TNN); the text is at most TEXT_MAX characters of
 7-bit text (the $ variables of the beacon settings work as there). Every write: beacon_api (read-modify-write
 under its lock, B1/B3), then beacon_api.apply(core) and a log line with the call.
+Limits of the CLI (SECURITY>CLI-16 S1, decision DEV-Koordination KOORDINATION>CLI-65; the GUI stays free): the
+interval of a new beacon is whole minutes INTERVAL_MIN..INTERVAL_MAX, and at most CLI_PER_PORT beacons made in
+the CLI per port (marked with ORIGIN_KEY = 'cli:<CALL>'); constants, never lower from the CLI.
 """
 import logging
 
@@ -28,6 +31,10 @@ TEXT_MAX = 79               # characters of a beacon text entered in the CLI
 BEACON_TEXT_STATE = 12      # CLI state: the next line is the text of the new beacon (11 = TALK)
 YES = ('J', 'Y')
 CMD_STATE = 1
+INTERVAL_MIN = 10           # minutes: a new beacon from the CLI at most every 10 min
+INTERVAL_MAX = 1440         # minutes: once a day
+CLI_PER_PORT = 3            # beacons made in the CLI per port
+ORIGIN_KEY = 'origin'       # beacon_tasks entry made in the CLI: 'cli:<CALL>'
 
 
 def _clean(text) -> str:
@@ -109,7 +116,13 @@ class CliCmdBeacon(CliModulBase):
         try:
             _api().apply(self._popt_handler)
         except Exception as ex:
-            logger.error(f'{self._logTag}BEACON apply: {type(ex).__name__}')
+            log_throttled(logger, logging.ERROR, ('beacon_apply', type(ex).__name__),
+                          f'{self._logTag}BEACON apply: {type(ex).__name__}')
+
+    @staticmethod
+    def _cli_count(port: int) -> int:
+        return sum(1 for b in _api().list_beacons()
+                   if str(b.get(ORIGIN_KEY) or '').startswith('cli:') and b.get('port_id') == port)
 
     def _errors(self, errs) -> str:
         texts = _api().ERRORS
@@ -215,10 +228,11 @@ class CliCmdBeacon(CliModulBase):
     # ------------------------------------------------------------ new beacon: arguments, then the text line
     def _new(self, port: int, minutes: str, dest: str, vias: list) -> str:
         api = _api()
-        try:
-            interval = float(minutes)
-        except ValueError:
-            interval = 0
+        interval = int(minutes) if minutes.isdigit() and minutes.isascii() and len(minutes) <= 4 else 0
+        if not INTERVAL_MIN <= interval <= INTERVAL_MAX:        # no 0.05, nan, inf (SECURITY>CLI-16 S1)
+            return self._msg('cli_bc_interval', INTERVAL_MIN, INTERVAL_MAX)
+        if self._cli_count(port) >= CLI_PER_PORT:
+            return self._msg('cli_bc_too_many', CLI_PER_PORT, port)
         try:
             from cfg.popt_config import POPT_CFG
             own = api.own_call_of_port(POPT_CFG.get_port_CFG_fm_id(port))
@@ -248,7 +262,12 @@ class CliCmdBeacon(CliModulBase):
             return self._msg('cli_bc_text_bad', TEXT_MAX) + self._get_ts_prompt()
         if not self._write_ok():                        # the right may have gone meanwhile
             return self._msg('cli_sched_right', RIGHT_WRITE) + self._get_ts_prompt()
-        ok, res = _api().create(text=text, port_ids=self._port_ids(), **draft)
+        api = _api()
+        extra = {ORIGIN_KEY: 'cli:' + self._call()}
+        with api._LOCK:         # count and create in one step (RLock: create takes it again); two sessions can not pass
+            if self._cli_count(draft['port_id']) >= CLI_PER_PORT:
+                return self._msg('cli_bc_too_many', CLI_PER_PORT, draft['port_id']) + self._get_ts_prompt()
+            ok, res = api.create(text=text, port_ids=self._port_ids(), **draft, **extra)
         if not ok:
             return self._errors(res) + self._get_ts_prompt()
         self._log(f'{res} NEW port {draft["port_id"]} to {draft["dest_call"]}')

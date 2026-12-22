@@ -175,11 +175,54 @@ class TestWrite(BeaconBase):
 
     def test_new_checked_before_the_text(self):
         c = self.admin()
-        for args in ('7 30 MD3INF', '1 0 MD3INF', '1 30 MD3INF X/Y', '1 30 NOTACALL!'):
+        for args in ('7 30 MD3INF', '1 30 MD3INF X/Y', '1 30 NOTACALL!'):
             out = self.run_cmd(c, args)
             self.assertIn('Refused:', out, args)
             self.assertNotEqual(c.state_index, B.BEACON_TEXT_STATE, args)
         self.assertEqual(len(self.cfg.beacons), 3)
+
+    def new(self, c, args, text=b'x\r'):
+        out = self.run_cmd(c, args)
+        if c.state_index != B.BEACON_TEXT_STATE:
+            return out
+        c._raw_input = text
+        return c._beacon_cmds.text_state()
+
+    def test_interval_limits(self):
+        """ SECURITY>CLI-16 S1 / KOORDINATION>CLI-65: whole minutes 10..1440, no 0.05, nan, inf """
+        c = self.admin()
+        for minutes in ('0.05', 'nan', 'inf', '9', '0', '1441', '-10', '1e3', '\u00b2\u00b2'):
+            out = self.run_cmd(c, f'1 {minutes} MD3INF')
+            self.assertIn('whole minutes from 10 to 1440', out, minutes)
+            self.assertNotEqual(c.state_index, B.BEACON_TEXT_STATE, minutes)
+        self.assertEqual(len(self.cfg.beacons), 3)
+        self.assertIn('set up', self.new(c, '1 10 MD3INF'))
+        self.assertIn('set up', self.new(c, '1 1440 MD3INF'))
+
+    def test_at_most_3_from_the_cli_per_port(self):
+        c = self.admin()
+        for i in range(3):
+            self.assertIn('set up', self.new(c, '2 30 MD3INF'), i)
+        out = self.run_cmd(c, '2 30 MD3INF')
+        self.assertIn('Already 3 beacons from the CLI on port 2', out)
+        self.assertNotEqual(c.state_index, B.BEACON_TEXT_STATE)
+        self.assertEqual(len(self.cfg.beacons), 6)
+        self.assertEqual({b.get('origin') for b in self.cfg.beacons[3:]}, {'cli:MD2ABC'})
+        self.assertIn('set up', self.new(c, '0 30 MD3INF'))            # another port: free
+        self.assertIsNone(self.cfg.beacons[0].get('origin'))           # GUI beacons do not count
+
+    def test_limit_checked_again_at_the_text(self):
+        """ two sessions: both asked for the text, only as many as allowed are set up """
+        c1, c2 = self.admin(), self.admin()
+        self.new(c1, '2 30 MD3INF')
+        self.new(c1, '2 30 MD3INF')
+        self.run_cmd(c1, '2 30 MD3INF')
+        self.run_cmd(c2, '2 30 MD3INF')
+        c1._raw_input = b'one\r'
+        self.assertIn('set up', c1._beacon_cmds.text_state())
+        c2._raw_input = b'two\r'
+        self.assertIn('Already 3 beacons', c2._beacon_cmds.text_state())
+        self.assertEqual(len(self.cfg.beacons), 6)
 
     def test_usage(self):
         self.assertIn('HELP BEACON', self.run_cmd(self.admin(), 'X'))
@@ -190,7 +233,7 @@ class TestTexts(unittest.TestCase):
     def test_every_language(self):
         from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT as S
         keys = [k for k in S if k.startswith('cli_bc_')]
-        self.assertEqual(len(keys), 15)
+        self.assertEqual(len(keys), 17)
         for k in keys:
             self.assertEqual(len(S[k]), 11, k)
             for i, text in enumerate(S[k]):
