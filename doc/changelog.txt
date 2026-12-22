@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Sicherheit (für Entwickler): audit_offline schreibt einen Audit-Eintrag auch ohne laufendes PoPT, gedacht für
+  Konsolen-Werkzeuge wie das Setzen eines Passworts ohne GUI. Format und Datei sind dieselben wie beim laufenden
+  System, nur für den Besitzer lesbar.
 - Sicherheit: Sind gespeicherte IP-Sperren, Call-Sperren oder Meldungen beim Start nicht lesbar (kaputte Datei oder
   Dateirechte), startet die Sicherheit ohne sie, und vorher gesperrte Adressen kommen wieder herein. Das stand bisher
   nur im Log. Jetzt zeigt es eine Alarm-Meldung unter Sicherheit > Lage > „Zu tun“, der Lagesatz beginnt mit

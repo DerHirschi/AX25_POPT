@@ -26,6 +26,7 @@ from collections import OrderedDict, deque
 
 from cfg.log_helpers import log_throttled, mask_host
 from cfg.logger_config import logger, LOG_BOOK
+from core.security.audit_file import AUDIT_MAX_DETAIL, AUDIT_MAX_VALUE, AUDIT_SECRET_WORDS, make_audit_entry  # noqa: F401
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
@@ -61,10 +62,6 @@ NULL_STATE = {'enabled': False, 'level': 'none', 'notices_open': 0, 'notices_ala
 SETUP_CHECK_SEC = 3600       # setup check (C3) once an hour
 SETUP_FIRST_SEC = 60         # the first one a minute after start (partner addresses resolved by then)
 LIVE_AUDIT = 500
-AUDIT_MAX_DETAIL = 16           # detail keys per audit record
-AUDIT_MAX_VALUE = 200           # characters per detail value
-AUDIT_SECRET_WORDS = ('pass', 'pw', 'secret', 'token', 'cookie', 'key', 'hash', 'salt', 'otp', 'code', 'session',
-                      'sid', 'auth')
 SNAPSHOT_BANS = 2000
 FLOOD_REPEAT = 10.0         # at most one flood event per IP and 10 s
 MAX_QUEUE_PER_PUMP = 5000
@@ -279,18 +276,7 @@ class SecurityEngine:
             Never pass secrets: keys that look like one are dropped, values are cut. """
         try:
             ip = hot_ip(ip) or ''
-            ent = {'t': self._clock(), 'service': str(service)[:32], 'action': str(action)[:40],
-                   'call': str(call or '')[:12], 'ip': str(norm_ip(ip) or ip) if ip else ''}
-            clean = {}
-            for key, val in list(detail.items())[:AUDIT_MAX_DETAIL]:
-                key = str(key)[:32]
-                if any(word in key.lower() for word in AUDIT_SECRET_WORDS):
-                    continue
-                if not isinstance(val, (bool, int, float)) and val is not None:
-                    val = str(val)[:AUDIT_MAX_VALUE]
-                clean[key] = val
-            if clean:
-                ent['detail'] = clean
+            ent = make_audit_entry(service, action, call, ip, t=self._clock(), **detail)
             self._audit.append(ent)
             self.store.put('audit', ent)
             # one line per service/action and minute: a login_fail audit per attacker try must not flood (LOGS S2)

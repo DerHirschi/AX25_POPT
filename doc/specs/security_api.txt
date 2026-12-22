@@ -203,6 +203,13 @@ Grundregeln
       token, cookie, key, hash, salt oder otp werden verworfen – trotzdem nie
       Geheimnisse übergeben. Löst nie eine Ausnahme beim Aufrufer aus.
       Lesen: load_archive('audit', …) / iter_archive_newest('audit', …).
+      Ohne laufende Engine (lokale Konsolen-Werkzeuge, core/console_access
+      --set-password/--set-level): core.security.audit_file.audit_offline(
+      service, action, call='', by='console', **detail) -> bool. Gleiches
+      Satzformat (make_audit_entry) und gleiche Datei; eine ganze Zeile per
+      O_APPEND (dazu flock, wo vorhanden), daher auch neben einem laufenden
+      PoPT ohne gemischte Zeilen; 0600 bzw. Ordner 0700, kein Symlink. Wirft
+      nie; False = nicht geschrieben (ERROR gedrosselt). Kein Tageslimit.
       C1 (Security Center): Jede Änderung durch eine Person über admin/API
       schreibt selbst ein Audit. Die Funktionen nehmen who= ('GUI',
       'CLI <call>', 'PRP <call>', 'WEB <call>'; erstes Wort = Herkunft, wird
