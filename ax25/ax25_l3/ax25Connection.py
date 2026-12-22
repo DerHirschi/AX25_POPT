@@ -1999,8 +1999,9 @@ class AX25Conn:
                 self.send_DISC_ctlBuf()
                 self._l3_state_exec.S1_end_connection()
             else:
-                if self.comp is not None:
-                    self.comp.stop(before_disconnect=True)  # //COMP 0 / #HUF:NO# goes out before the DISC
+                comp = getattr(self, 'comp', None)     # stubs without the attribute (tests) have no COMP
+                if comp is not None:
+                    comp.stop(before_disconnect=True)       # //COMP 0 / #HUF:NO# goes out before the DISC
                 # PRP: subscriptions served on this link end now, stream data is dropped (it would hold the
                 # DISC back as long as the monitor runs); user text still goes out
                 self._prp_end_streams()
