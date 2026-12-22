@@ -60,6 +60,22 @@ class PictureTest(Base):
         self.assertTrue(all(len(x) <= 30 for x in lines))
         self.assertEqual(sum(x.count('X' * 10) for x in lines), 20)
 
+    def test_finished_table_not_open(self):
+        b = FakeLink('MD2XYZ')
+        self.gm.create(b, 'CHESS')
+        c = FakeLink('MD3QRS')
+        self.gm.create(c, 'CODE')
+        self.gm.tables[1].state = 'over'
+        a = self.enter('MD1ABC')
+        txt = a.take()
+        self.assertNotIn('#1 ', txt)
+        self.assertIn('#2 ', txt)
+        self.gm.tables[2].state = 'over'
+        self.lobby.input(a, '.')
+        txt = a.take()
+        self.assertIn('Keine offenen Tische', txt)
+        self.assertIn('MD2XYZ*', txt)                   # still here, at the finished table
+
     def test_dot_shows_picture_again(self):
         a = self.enter('MD1ABC')
         a.take()
@@ -133,6 +149,28 @@ class EventsTest(Base):
         out = b.take()
         self.assertIn('MD1ABC', out)
         self.assertNotIn('MD2XYZ', out)
+
+    def test_no_late_arrival_line_after_going_to_a_table(self):
+        a = self.enter('MD1ABC')
+        self.tick()
+        a.take()
+        b = self.enter('MD2XYZ')
+        self.assertEqual(self.lobby.input(b, 'NEW CHESS'), TABLE)
+        self.tick()
+        self.assertEqual(a.take(), '')                  # MD2XYZ is shown with * instead
+        self.lobby.input(a, 'WHO')
+        self.assertIn('MD2XYZ*', a.take())
+
+    def test_arrival_already_announced_stays(self):
+        a = self.enter('MD1ABC')
+        self.tick()
+        a.take()
+        b = self.enter('MD2XYZ')
+        self.tick()
+        self.assertIn('MD2XYZ kommt', a.take())
+        self.lobby.input(b, 'NEW CHESS')
+        self.tick()
+        self.assertEqual(a.take(), '')                  # going to a table is no 'leaves' either
 
     def test_came_and_went_cancel(self):
         a = self.enter('MD1ABC')
