@@ -1506,6 +1506,11 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Pipe-Werkzeug: Der Kern kennt das alte Pipe-Werkzeug (AX25Pipe, port.pipes) nicht mehr; alle Pipes laufen über
+  den PipeManager mit seinen Grenzen. Gespeicherte Pipes alter Versionen startet der PipeManager wie bisher.
+  Die alten Methodennamen pipeTool_task, pipeTool_init_by_port, close_pipes_by_port, close_all_pipes und
+  get_all_pipes entfallen. Die Warnung für einen Pipe-Server außerhalb von Loopback liegt jetzt in
+  core/pipe/backends/tcp_server.py.
 - Pipe-Werkzeug, TCP-Server: Die ersten Bytes einer Sitzung werden zurückgehalten, bis ein Zeilenende kommt, 256 Bytes
   da sind oder 1 s vergangen ist. Erst dann prüft das Sicherheitssystem die ganze Anfragezeile, auch wenn auf AX.25-Seite
   wenig Platz ist. Eine HTTP-Anfrage (z. B. von einer Webseite an 127.0.0.1) trennt den Client immer, auch bei
