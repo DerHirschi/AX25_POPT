@@ -1964,6 +1964,9 @@ class AX25Conn:
         if not self.rx_tx_buf_guiData.is_empty and not getattr(self, 'cleanup_force', False):
             #logger.debug(f'NO CLeanup: {self.uid}: rx_tx_buf_guiData')
             return
+        if self.__dict__.get('_cleaned_up'):
+            return      # done once already (B-0430: S0 and the port cron in the same round gave two log lines)
+        self._cleaned_up = True
         self._link_cleanup()
         self._bbsFwd_disc()
         self._l3_link_event(up=False)
@@ -1974,7 +1977,7 @@ class AX25Conn:
             except Exception as ex:
                 logger.error(f"conn_cleanup {self.uid}: PRP close failed: {ex!r}", exc_info=True)
         self.own_port.del_connections(conn=self)
-        self._popt_handler.connection_manager.end_connection(self)   # Doppelt ..
+        self._popt_handler.connection_manager.end_connection(self)   # once per link (_cleaned_up)
         # TODO def is_conn_cleanup(self) -> return"
 
     def end_connection(self, reconn=True):
