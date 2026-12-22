@@ -558,6 +558,13 @@ _DE_EN = {
                        'Font size, now at most {} pt: larger only with more screen room. A larger value stays '
                        'saved and applies as soon as the window has room.'),
     # pipe tool settings: problems PipeManager.validate/save reports (SECURITY>GUI-15 MUSS-3)
+    # text window font (sketch 22.12.)
+    'gtab_text_font': ('Schrift Textfenster', 'Text window font'),
+    'gtab_text_font_auto': ('automatisch ({})', 'automatic ({})'),
+    'gtab_text_font_tip': ('Schrift von QSO, Monitor und Eingabe. Automatisch nimmt die erste vorhandene '
+                           'Unicode-Monospace-Schrift (DejaVu Sans Mono, Noto Sans Mono, …). Wirkt sofort.',
+                           'Font of QSO, monitor and input. Automatic takes the first installed Unicode monospace '
+                           'font (DejaVu Sans Mono, Noto Sans Mono, …). Applied at once.'),
     # main window: protocol details under the upper status bar (user 22.12.)
     'gtab_ax25d_t1': ('T1', 'T1'),
     'gtab_ax25d_t2': ('T2', 'T2'),
@@ -599,6 +606,32 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    # text window font (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_text_font': ('Lettertype tekstvenster', 'Police des fenêtres texte', 'Písmo textových oken',
+                       'Czcionka okien tekstu', 'Fonte das janelas de texto', 'Carattere finestre testo',
+                       'Шрифт текстовых окон', 'Шрифт текстових вікон', 'Fuente de ventanas de texto'),
+    'gtab_text_font_auto': ('automatisch ({})', 'automatique ({})', 'automaticky ({})', 'automatycznie ({})',
+                            'automático ({})', 'automatico ({})', 'автоматически ({})', 'автоматично ({})',
+                            'automático ({})'),
+    'gtab_text_font_tip': ('Lettertype van QSO, monitor en invoer. Automatisch neemt het eerste geïnstalleerde '
+                           'Unicode-monospacelettertype (DejaVu Sans Mono, Noto Sans Mono, …). Werkt direct.',
+                           'Police du QSO, du moniteur et de la saisie. Automatique prend la première police '
+                           'Unicode à chasse fixe installée (DejaVu Sans Mono, Noto Sans Mono, …). Effet immédiat.',
+                           'Písmo QSO, monitoru a vstupu. Automaticky vezme první nainstalované neproporcionální '
+                           'písmo s Unicode (DejaVu Sans Mono, Noto Sans Mono, …). Platí ihned.',
+                           'Czcionka QSO, monitora i wprowadzania. Automatycznie wybiera pierwszą zainstalowaną '
+                           'czcionkę o stałej szerokości z Unicode (DejaVu Sans Mono, Noto Sans Mono, …). '
+                           'Działa od razu.',
+                           'Fonte do QSO, monitor e entrada. Automático usa a primeira fonte monoespaçada Unicode '
+                           'instalada (DejaVu Sans Mono, Noto Sans Mono, …). Aplica-se de imediato.',
+                           'Carattere di QSO, monitor e inserimento. Automatico usa il primo carattere a spaziatura '
+                           'fissa Unicode installato (DejaVu Sans Mono, Noto Sans Mono, …). Effetto immediato.',
+                           'Шрифт QSO, монитора и ввода. Автоматически берётся первый установленный '
+                           'моноширинный шрифт с Unicode (DejaVu Sans Mono, Noto Sans Mono, …). Действует сразу.',
+                           'Шрифт QSO, монітора та введення. Автоматично береться перший встановлений '
+                           'моноширинний шрифт з Unicode (DejaVu Sans Mono, Noto Sans Mono, …). Діє одразу.',
+                           'Fuente del QSO, monitor y entrada. Automático usa la primera fuente monoespaciada '
+                           'Unicode instalada (DejaVu Sans Mono, Noto Sans Mono, …). Se aplica al instante.'),
     # main window: protocol details (user 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_ax25d_t1': ('T1',) * 9,
     'gtab_ax25d_t2': ('T2',) * 9,

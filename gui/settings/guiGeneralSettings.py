@@ -151,7 +151,24 @@ class GeneralSettings(SettingsTab):
             styles.append(form['style'])
         ttk.Combobox(frame, textvariable=self._var('style', form['style']), values=styles, state='readonly',
                      width=max(len(t) for t in styles) + 1).grid(row=1, column=1, sticky='w', pady=2)
-        self._hint(frame, 2, 'cfg_gen_restart_hint')
+        self._build_text_font(frame, 2, form)
+        self._hint(frame, 3, 'cfg_gen_restart_hint')
+
+    def _build_text_font(self, frame, row, form):
+        """ font of the text windows (sketch 22.12.): automatic (the first installed of a Unicode monospace chain)
+        or a monospace family; applied at once on save """
+        from gui.guiMain.frames import text_font
+        self._label(frame, row, 'gtab_text_font')
+        auto = self._get('gtab_text_font_auto').format(text_font.resolve(self, ''))
+        values = [auto] + text_font.choices(self)
+        shown = form['text_font'] or auto
+        if shown not in values:
+            values.append(shown)        # set before, not installed here: stays selectable
+        self._text_font_auto = auto
+        var = self._var('text_font_shown', shown)
+        box = ttk.Combobox(frame, textvariable=var, values=values, state='readonly', width=24)
+        box.grid(row=row, column=1, sticky='w', pady=2)
+        Tooltip(box, self._get('gtab_text_font_tip'))
 
     def _build_stat_bars(self, parent, form):
         """ user 22.12.: font size and padding of the upper and the lower status bar, applied at once on save.
@@ -257,7 +274,10 @@ class GeneralSettings(SettingsTab):
 
     # ------------------------------------------------------------------ form
     def get_form(self) -> dict:
-        form = {name: var.get() for name, var in self._vars.items() if name != 'wind_text'}
+        form = {name: var.get() for name, var in self._vars.items() if name not in ('wind_text', 'text_font_shown')}
+        if 'text_font_shown' in self._vars:     # the shown 'automatic (...)' is stored as ''
+            shown = self._vars['text_font_shown'].get()
+            form['text_font'] = '' if shown == getattr(self, '_text_font_auto', None) else shown
         wind_text = self._vars['wind_text'].get()
         form['wind_unit'] = WIND_UNITS[self._wind_texts.index(wind_text)] if wind_text in self._wind_texts else ''
         form.update(self._colors)
@@ -309,6 +329,7 @@ class GeneralSettings(SettingsTab):
             POPT_CFG.set_guiPARM_main(result['gui'])
             self._apply_autosave()
             self._apply_stat_bars()
+            self._apply_text_font()
         if 'unit' in parts:
             POPT_CFG.set_unit_cfg(result['unit'])
         if 'log' in parts:
@@ -324,6 +345,13 @@ class GeneralSettings(SettingsTab):
         """ the status bars of the main window take the new size at once (user 22.12.) """
         get_main = getattr(self._root_win, 'get_root_gui', None)     # root_win: the settings window
         apply = getattr(get_main() if get_main else None, 'apply_stat_bar_size', None)
+        if apply is not None:
+            apply()
+
+    def _apply_text_font(self):
+        """ the text windows of the main window take the new font at once """
+        get_main = getattr(self._root_win, 'get_root_gui', None)
+        apply = getattr(get_main() if get_main else None, 'apply_text_font', None)
         if apply is not None:
             apply()
 

@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 from tkinter import font as tkfont
 
-from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, FONT, DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_BG_COL, \
+from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, DEF_STAT_QSO_TX_COL, DEF_STAT_QSO_BG_COL, \
     DEF_STAT_QSO_RX_COL, TAG_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_TX, CLR_QSO_PRP_STATUS_BG, TAG_QSO_PRP_STATUS_RX, \
     CLR_QSO_PRP_STATUS_RX, PARAM_MAX_QSO_LEN, PARAM_MAX_MON_WIDTH
 from cfg.logger_config import logger
@@ -14,6 +14,7 @@ from gui.gui_classes.autoscroll_model import count_lines
 from gui.gui_classes.ansi_model import AnsiDecoder, style_tag, parse_style_tag, tag_options, wrap_segments
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, conv_time_DE_str, zeilenumbruch_lines, find_eol_in_str
 from gui.boxmail.hook import feed as boxmail_feed
+from gui.guiMain.frames import text_font
 
 
 class QsoFrame(ttk.Frame):
@@ -44,7 +45,7 @@ class QsoFrame(ttk.Frame):
         self._qso_txt = tk.Text(text_frame,
                                background=DEF_QSO_SYSMSG_BG,
                                foreground=DEF_QSO_SYSMSG_FG,
-                               font=(FONT, self._text_size),
+                               font=(text_font.resolve(self), self._text_size),
                                height=30,
                                width=5,
                                bd=0,
@@ -146,7 +147,7 @@ class QsoFrame(ttk.Frame):
     def _get_bold_font(self):
         size = self._gui_root.text_size
         if self._bold_font is None:
-            self._bold_font = tkfont.Font(family=FONT, size=size, weight='bold')
+            self._bold_font = tkfont.Font(family=text_font.resolve(self), size=size, weight='bold')
         elif self._bold_font.cget('size') != size:
             self._bold_font.configure(size=size)
         return self._bold_font

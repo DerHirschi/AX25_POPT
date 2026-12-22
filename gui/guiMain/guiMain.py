@@ -920,6 +920,18 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             except tk.TclError as ex:
                 logger.warning(f"GUI-Main: status bar size: {ex}")
 
+    def apply_text_font(self):
+        """ sketch 22.12.: the text windows take the font of the GUI settings at once """
+        from gui.guiMain.frames import text_font
+        text_font.forget()
+        try:
+            self._guiUtils.set_textsize(self.text_size)
+        except (tk.TclError, AttributeError) as ex:
+            logger.warning(f"GUI-Main: text font: {ex}")
+        qso = getattr(self, 'qso_frame', None)
+        if qso is not None and hasattr(qso, '_bold_font'):
+            qso._bold_font = None           # ANSI bold: built again in the new family
+
     def stat_bar_limits(self) -> dict:
         """ {'top': n, 'bottom': n}: the largest font size each status bar takes in the window as it is now """
         out = {}

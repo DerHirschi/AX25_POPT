@@ -3,7 +3,7 @@ from datetime import datetime
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, FONT, PARAM_MAX_MON_LEN, POPT_BANNER, VER
+from cfg.constant import MON_SYS_MSG_CLR_BG, MON_SYS_MSG_CLR_FG, PARAM_MAX_MON_LEN, POPT_BANNER, VER
 from cfg.popt_config import POPT_CFG
 from gui.gui_classes.guiCL_autoscroll import AutoScroll
 from gui.gui_classes.autoscroll_model import count_lines
@@ -11,6 +11,7 @@ from gui.guiMain.mon_color_model import CATEGORIES, tag_name
 from gui.guiMain.mon_format import mon_conf_from, format_batch, port_tag_options
 from gui.guiMain.frames.guiMain_MonFilterHost import FloatFilterHost
 from fnc.str_fnc import get_strTab
+from gui.guiMain.frames import text_font
 
 
 
@@ -54,7 +55,7 @@ class MonitorFrame(ttk.Frame):
         self.mon_txt = tk.Text(self,
                           background=MON_SYS_MSG_CLR_BG,
                           foreground=MON_SYS_MSG_CLR_FG,
-                          font=(FONT, self._text_size),
+                          font=(text_font.resolve(self), self._text_size),
                           height=30,
                           width=5,
                           bd=0,

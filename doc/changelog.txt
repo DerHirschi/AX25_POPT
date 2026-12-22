@@ -5,6 +5,10 @@ Neu:
   drei Zeilen mit T1/T2/T3 samt Grenzen, N2 und Höchstwert, VS/VR, offenen Frames und MaxFrame, PacLen, RTT,
   TX-Puffer, Bytes TX/RX, Protokoll (AX.25, mod 128), Port, Digis und Kompression. Die Statusleiste selbst bleibt
   wie sie war. Zu (Standard) kosten die Details keinen Platz; offen/zu wird gespeichert.
+- Hauptfenster, Textfenster: QSO, Monitor und Eingabe nutzen eine Unicode-fähige Monospace-Schrift (DejaVu Sans
+  Mono, Noto Sans Mono, Liberation Mono, Consolas … – die erste vorhandene, sonst Courier wie bisher). Pfeile,
+  Kartensymbole und andere Zeichen kommen damit aus derselben Schrift, Tabellen und ASCII-Art bleiben spaltengenau.
+  Unter Einstellungen › Allgemein › Anzeige lässt sich eine andere Monospace-Schrift wählen; sie wirkt sofort.
 - Hauptfenster, Kanalknöpfe: Eine kleine Marke rechts im Knopf zeigt die Kompression des Kanals (⇅● an, ⇅◐ eine
   Richtung, ⇅? wird ausgehandelt, ⇅! Fehler, blasses ⇅: aus, die Gegenstation könnte). Sichtbar, sobald die
   Kompression an der Verbindung hängt (DEV-FileTransfer); bis dahin gibt es keine Marke.
@@ -1340,6 +1344,8 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Hauptfenster: Strg+Minus konnte die Textgröße unter 3 Punkt bringen (die Untergrenze wurde in einer falschen
+  Variablen gesetzt).
 - Hauptfenster, Monitor: Der Text-Monitor bleibt immer sichtbar (mindestens 4 Zeilen, höchstens die halbe
   Monitorhöhe). Vorher nahm beim Verkleinern des Fensters nur er ab: Mit einem neuen Profil auf einem
   1280×720-Bildschirm war er 1 Pixel hoch und nur der Tabellen-Monitor zu sehen. Der Platz kommt jetzt vom
