@@ -56,7 +56,8 @@ NUM_KEYS = ('course', 'speed', 'alt')
 # template gives the same folder in data/map_tiles, so the web map finds what the GUI map stored.
 TILE_TEMPLATE = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png'
 TILE_ATTRIBUTION = '© OpenStreetMap-Mitwirkende'
-TILE_MODES = ('off', 'cache', 'fetch', 'folder')
+TILE_MODES = ('off', 'cache', 'fetch', 'folder', 'mbtiles')
+OFFLINE_MODES = ('folder', 'mbtiles')      # tiles the sysop put there himself; never a request to any host
 FETCH_ZMAX = 16                 # K3: no fetching above this zoom
 FETCH_RATE = 2.0                # tiles per second fetched for the whole server (OSM Tile Usage Policy: modest)
 FETCH_BURST = 4
@@ -193,12 +194,19 @@ def _default_folder():
     return TileFolder(max_bytes=TILE_MAX_BYTES)
 
 
+def _default_mbtiles():
+    from core.map.tile_mbtiles import TileMBTiles
+    return TileMBTiles(max_bytes=TILE_MAX_BYTES)
+
+
 class MapApi:
     def __init__(self, listener, get_snapshot, max_age_min: int = 120, icons=None, clock=time.monotonic,
-                 tiles: str = 'off', get_cache=_default_cache, get_folder=_default_folder, get_track=None):
+                 tiles: str = 'off', get_cache=_default_cache, get_folder=_default_folder, get_track=None,
+                 get_mbtiles=_default_mbtiles):
         """ get_snapshot: callable(bbox, max_age_s, limit) -> dict (DEV-APRS contract) or None when APRS
         is not there (yet). tiles: TILE_MODES (web.bbs.map_tiles); get_cache: -> TileDiskCache; get_folder: ->
-        TileFolder ('folder': tiles the sysop put into data/map_tiles_web, never a request to any host).
+        TileFolder ('folder': tiles the sysop put into data/map_tiles_web, never a request to any host); get_mbtiles:
+        -> TileMBTiles ('mbtiles', O1: data/map_tiles_web.mbtiles, read only, never a request to any host).
         get_track: callable(id, max_age_s, max_points) -> dict (DEV-APRS map_track, WEB>APRS-6) or None = no tracks. """
         self.listener = listener
         self._get_snapshot = get_snapshot
@@ -209,20 +217,24 @@ class MapApi:
         self._fetch_slots = threading.BoundedSemaphore(FETCH_PARALLEL)
         self._fetch_bucket = [float(FETCH_BURST), clock()]
         self._fetch_day = [None, 0]                     # [day number, tiles fetched that day]
-        self._folder = None
+        self._folder = None                             # offline source of 'folder' or 'mbtiles'
         self.attribution = TILE_ATTRIBUTION if self.tiles in ('cache', 'fetch') else ''
+        self.zoom = None                                # O3: (min, max) zoom of the offline source, None = unknown
         if self.tiles == 'fetch':
             logger.info('Web map: missing tiles are fetched from the tile server of the GUI map on demand')
-        elif self.tiles == 'folder':
+        elif self.tiles in OFFLINE_MODES:
+            what, where = (('tile folder', 'data/map_tiles_web') if self.tiles == 'folder'
+                           else ('tile file', 'data/map_tiles_web.mbtiles'))
             try:
-                self._folder = get_folder()
+                self._folder = get_folder() if self.tiles == 'folder' else get_mbtiles()
                 self.attribution = self._folder.attribution()
                 if not self._folder.exists():
-                    logger.info('Web map: tile folder data/map_tiles_web missing - grid only until it is filled')
-            except Exception as ex:     # noqa: BLE001 - no folder: the grid shows
-                self._folder = None
-                log_throttled(logger, logging.WARNING, ('web_map', 'folder', ex.__class__.__name__),
-                              f'Web map: tile folder not usable ({ex.__class__.__name__}) - grid only')
+                    logger.info(f'Web map: {what} {where} missing - grid only until it is there')
+            except Exception as ex:     # noqa: BLE001 - no offline source: the grid shows
+                self._folder, self.zoom = None, None
+                log_throttled(logger, logging.WARNING, ('web_map', self.tiles, ex.__class__.__name__),
+                              f'Web map: {what} not usable ({ex.__class__.__name__}) - grid only')
+            self.zoom = self._zoom_of(self._folder)
         self.icons = load_icons() if icons is None else dict(icons)
         self._clock = clock
         self._lock = threading.Lock()
@@ -269,8 +281,31 @@ class MapApi:
             self.listener.security.audit('web_map_open', sess.user, req.ip)
         return json_response({'enabled': data['enabled'], 'own': data['own'], 'items': items[:ITEMS_MAX],
                               'truncated': data['truncated'] or len(items) > ITEMS_MAX,
-                              'max_age_min': self.max_age_min, 'tiles': self.tiles, 'tile_zmax': TILE_ZMAX,
+                              'max_age_min': self.max_age_min, 'tiles': self.tiles, 'tile_zmax': self.tile_zmax(),
                               'attribution': self.attribution, 'tracks': self._get_track is not None})
+
+    @staticmethod
+    def _zoom_of(source):
+        """ O3: (min, max) zoom of the offline source, None if unknown; an error only lifts the limit. """
+        if source is None or getattr(source, 'zoom_range', None) is None:
+            return None
+        try:
+            zoom = source.zoom_range()
+        except Exception as ex:     # noqa: BLE001 - no limit then, the tiles stay
+            log_throttled(logger, logging.WARNING, ('web_map', 'zoom', ex.__class__.__name__),
+                          f'Web map: zoom levels of the tile source unknown ({ex.__class__.__name__})')
+            return None
+        if (isinstance(zoom, tuple) and len(zoom) == 2
+                and all(isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= 30 for v in zoom)
+                and zoom[0] <= zoom[1]):
+            return zoom
+        return None
+
+    def tile_zmax(self) -> int:
+        """ O3: the page zooms no further than the offline source has tiles (TILE_ZMAX if unknown or online). """
+        if self.zoom is None:
+            return TILE_ZMAX
+        return max(0, min(TILE_ZMAX, self.zoom[1]))
 
     def icon(self, req):
         name = _query(req).get('f', '')
@@ -332,7 +367,7 @@ class MapApi:
         if not self._tile_allowed(req.session):
             return Response(429, b'{"error":429}', cache='no-store')
         try:
-            if self.tiles == 'folder':
+            if self.tiles in OFFLINE_MODES:
                 data = self._folder.get(z, x, y) if self._folder is not None else None
                 return self._tile_answer(data)
             cache = self._get_cache()

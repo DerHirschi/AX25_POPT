@@ -125,6 +125,96 @@ class TestSteps(unittest.TestCase):
         self.assertEqual(run.get('stations'), ['MD1ABC', 'MD2NOD'])
 
 
+def _to_step(state, step_id):
+    run = WizardRun(port_wizard.build({}, STATIONS), state=state)
+    while run.current_step().id != step_id:
+        if not run.next():
+            raise AssertionError(f'stuck on {run.current_step().id}: {run.errors}')
+    return run
+
+
+class TestLinkStep(unittest.TestCase):
+    """ R42: TX confirmation, T1 at most, T1 random addition (step 'link', radio kinds) """
+
+    def _applied(self, state):
+        run = _walk(state)
+        cfg = _FakeCfg()
+        port_wizard.apply(run.state, _ctx(cfg))
+        return run, next(iter(cfg.ports.values()))
+
+    def test_only_radio_kinds(self):
+        for kind in ('serial', 'modem', 'axip', 'telnet', 'kernel'):
+            run = WizardRun(port_wizard.build({}, STATIONS), state={'kind': kind})
+            self.assertEqual('link' in [s.id for s in run.visible_steps()], kind in ('serial', 'modem', 'kernel'),
+                             kind)
+
+    def test_factory_values_from_default_config(self):
+        from cfg.default_config import getNew_port_cfg, port_type_defaults
+        for kind, typ in (('modem', 'KISSTCP'), ('serial', 'KISSSER'), ('kernel', 'AX25KERNEL')):
+            want = getNew_port_cfg()
+            want.update(port_type_defaults(typ))
+            run, port = self._applied({'kind': kind})
+            for key in ('parm_T1_max', 'parm_T1_jitter'):
+                self.assertEqual(port[key], want[key], (kind, key))
+            self.assertEqual(port['parm_tx_confirm'], want['parm_tx_confirm'] if kind != 'kernel' else 'off', kind)
+            # no value fields while the factory values are ticked
+            run.goto('link')
+            self.assertEqual([f.key for f in run.current_step().fields if f.is_visible(run.state)], ['link_factory'])
+        self.assertEqual(self._applied({'kind': 'modem'})[1]['parm_tx_confirm'], 'ptt')    # R42 new KISS port
+
+    def test_own_values(self):
+        run, port = self._applied({'kind': 'modem', 'link_factory': False, 'tx_confirm': 'off',
+                                   't1_max': '12000', 't1_jitter': '0'})
+        self.assertEqual((port['parm_tx_confirm'], port['parm_T1_max'], port['parm_T1_jitter']), ('off', 12000, 0))
+        texts = {c.text_key: c.new for c in run.plan()}
+        self.assertEqual((texts['wz_ch_tx_confirm'], texts['wz_ch_t1_max'], texts['wz_ch_t1_jitter']),
+                         ('\u2716', '12000 ms', '0 %'))
+        self.assertNotIn('wz_note_tx_confirm', [n.text_key for n in run.notes()])
+
+    def test_tx_confirm_only_on_modem(self):
+        run = _to_step({'kind': 'serial', 'serial_dev': '/dev/ttyUSB0', 'link_factory': False}, 'link')
+        self.assertNotIn('tx_confirm', [f.key for f in run.current_step().fields if f.is_visible(run.state)])
+        run = _walk({'kind': 'serial'})
+        self.assertNotIn('wz_ch_tx_confirm', [c.text_key for c in run.plan()])
+        self.assertNotIn('wz_note_tx_confirm', [n.text_key for n in run.notes()])
+        run = _walk({'kind': 'modem'})
+        self.assertEqual({c.text_key: c.new for c in run.plan()}['wz_ch_tx_confirm'], '\u2714')
+        self.assertIn('wz_note_tx_confirm', [n.text_key for n in run.notes()])
+
+    def test_limits_from_port_limits(self):
+        from ax25.ax25_ports.port_limits import PORT_LIMITS
+        low, high = PORT_LIMITS['parm_T1_max']
+        for bad in (str(low - 1), str(high + 1), 'abc'):
+            run = _to_step({'kind': 'kernel', 'link_factory': False}, 'link')
+            run.set('t1_max', bad)
+            self.assertFalse(run.next(), bad)
+            self.assertEqual(run.errors['t1_max'], ('wz_err_pw_range', (low, high)))
+        run.set('t1_max', '')
+        self.assertFalse(run.next())                # required while the own values are asked
+        run.set('t1_max', str(high))
+        self.assertTrue(run.next(), run.errors)
+        low, high = PORT_LIMITS['parm_T1_jitter']
+        run = _to_step({'kind': 'kernel', 'link_factory': False}, 'link')
+        self.assertEqual(run.get('t1_jitter'), str(port_wizard.link_factory('kernel')['parm_T1_jitter']))
+        run.set('t1_jitter', str(high + 1))
+        self.assertFalse(run.next())
+        self.assertIn('t1_jitter', run.errors)
+
+    def test_values_stay_when_factory_ticked_again(self):
+        _run, port = self._applied({'kind': 'modem', 'link_factory': True, 't1_max': '9000', 'tx_confirm': 'off'})
+        self.assertEqual(port['parm_T1_max'], port_wizard.link_factory('modem')['parm_T1_max'])
+        self.assertEqual(port['parm_tx_confirm'], 'ptt')
+
+    def test_texts(self):
+        from cfg.string_tab_wizard import _DE_EN_NL
+        keys = ('wz_pw_link_title', 'wz_pw_link_help', 'wz_pw_link_factory', 'wz_pw_tx_confirm',
+                'wz_pw_tx_confirm_help', 'wz_pw_txc_ptt', 'wz_pw_txc_off', 'wz_pw_t1_max', 'wz_pw_t1_max_help',
+                'wz_pw_t1_jitter', 'wz_pw_t1_jitter_help', 'wz_err_pw_range', 'wz_ch_tx_confirm', 'wz_ch_t1_max',
+                'wz_ch_t1_jitter', 'wz_note_tx_confirm')
+        for key in keys:
+            self.assertEqual(len(_DE_EN_NL[key]), 3, key)
+
+
 class TestConflicts(unittest.TestCase):
 
     def test_axip_same_udp_port(self):

@@ -137,6 +137,14 @@ class APRSSettingsMain(tk.Toplevel):
             #self._reinit_beacon_tabs()
     """
 
+    def show_tab(self, key: str) -> bool:
+        """ bring a tab to the front (PRIO 69 S4d: planner window 'Settings...'), like SettingsMain.show_tab """
+        tab = self._tab_list.get(key)
+        if tab is None:
+            return False
+        self._tabControl.select(tab)
+        return True
+
     def set_beacon_cfg(self, cfg: dict):
         if 'NOCALL' in cfg:
             del cfg['NOCALL']

@@ -77,7 +77,7 @@ class PRPHandshakeHandler:
 
         # Langes Format mit initialen States
         self._apply_cli_esc_option()
-        states_bytes = self._state_manager.encode_updates(self._state_manager.own)
+        states_bytes = self._state_manager.encode_updates(self._state_manager.own_public)
         data = identy_bytes + b'\x00' + states_bytes
 
         self._prp_root.prp_tx(opt_id=PRP_OPT_20, tx_flag=True, data=data, prio=True)
@@ -138,7 +138,7 @@ class PRPHandshakeHandler:
             return
 
         self._apply_cli_esc_option()
-        states_bytes = self._state_manager.encode_updates(self._state_manager.own)
+        states_bytes = self._state_manager.encode_updates(self._state_manager.own_public)
         data = identy_bytes + b'\x00' + states_bytes
         self._prp_root.prp_tx(opt_id=PRP_OPT_20, tx_flag=False, data=data, prio=True)
 

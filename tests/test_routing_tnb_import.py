@@ -61,6 +61,17 @@ class TestImport(unittest.TestCase):
         self.assertIn('Proxy', self.rows[7]['note'])
         self.assertEqual(self.rows[8]['status'], T.ERROR)                   # type X
 
+    def test_metric_beacon(self):
+        """PRIO 9 E4: metric 2 switches the METRIC beacon of the port on; the text goes on as before."""
+        res = T.parse_tnb('BEACON 0 = Hallo\nBEACON 0 20 2 ID\nBEACON 1 20 1 ID\n', port_map={0: 3, 1: 7})
+        self.assertEqual(res['routing']['beacon']['metric_ports'], [3])
+        self.assertEqual(res['routing']['beacon']['status_ports'], [])
+        row = {r['line']: r for r in res['rows']}[2]
+        self.assertIn('METRIC', row['note'])
+        res = T.parse_tnb('BEACON 0 20 2 ID\n')
+        self.assertEqual(res['routing']['beacon']['metric_ports'], [0])
+        self.assertEqual(getNew_routing_cfg()['beacon']['metric_ports'], [])
+
     def test_links_minus_removes(self):
         res = T.parse_tnb('LINKS + N 0 a:MD1AAA\nLINKS - N 0 MD1AAA\n')
         self.assertEqual(res['routing']['links'], [])

@@ -9,6 +9,8 @@
         text = format_text(snap)                   # table for CLI / log
         PeriodicDump(popt_handler).tick()          # D2c: from the core tasker, writes popt_dump.jsonl
 
+    'proc' holds RSS, peak RSS, threads and open files of the process (Linux /proc, else '?').
+
     Reading rules: every field is read on its own and a failing one becomes '?' (a dump never raises).
     The connection dicts of the ports are copied with list() and read without taking the connection
     manager lock. Buffer lengths take the short buffer locks, so the snapshot never runs in the Tk thread:
@@ -170,6 +172,24 @@ def _buffer_stats(port) -> dict:
     return out
 
 
+def snapshot_proc(status_path: str = '/proc/self/status', fd_path: str = '/proc/self/fd') -> dict:
+    """ memory and threads of the PoPT process (U3 live run: RSS/thread trend in the periodic dump).
+    Linux /proc only; elsewhere the fields are '?'. Reads two small files, no lock """
+    out = {'rss_kb': UNKNOWN, 'hwm_kb': UNKNOWN, 'threads': UNKNOWN, 'py_threads': UNKNOWN, 'fds': UNKNOWN}
+    try:
+        with open(status_path, 'r', encoding='ascii', errors='replace') as f:
+            for line in f:
+                key, _, rest = line.partition(':')
+                field = {'VmRSS': 'rss_kb', 'VmHWM': 'hwm_kb', 'Threads': 'threads'}.get(key)
+                if field:
+                    out[field] = int(rest.split()[0])
+    except (OSError, ValueError, IndexError):   # no /proc (Windows, macOS): the fields stay '?'
+        pass
+    out['py_threads'] = _int(threading.active_count)
+    out['fds'] = _int(lambda: len(os.listdir(fd_path)))
+    return out
+
+
 def _matches(conn, call: str) -> bool:
     call = call.upper()
     for attr in ('to_call_str', 'my_call_str'):
@@ -198,6 +218,7 @@ def snapshot_all(popt_handler, call: str = '', now: float = None) -> dict:
     snap['conns_total'] = n_conns
     snap['l4_sessions'] = _int(lambda: len(popt_handler.connection_manager.l4_sessions))
     snap['queues']['core_tasker'] = _int(lambda: popt_handler._core_tasker._tasker_q.length)
+    snap['proc'] = _read(snapshot_proc, {})
     with _QUEUES_LOCK:
         extra = list(_QUEUES.items())
     for name, fn in extra:
@@ -220,6 +241,10 @@ def format_text(snap: dict) -> str:
         lines.append(f"{c['ch']!s:>4} {c['port']!s:>4} {c['my']!s:<9.9} {c['to']!s:<9.9} {c['state_name']!s:<12.12} "
                      f"{c['vs']!s:>2} {c['vr']!s:>2} {c['unack']!s:>3}/{c['maxframe']!s:<3} {c['tx_2send']!s:>5} "
                      f"{c['tx_raw_bytes']!s:>5} {c['t1_s']!s:>5} {c['n2']!s:>2}/{c['n2_max']!s:<3} {c['irtt']!s:>6}")
+    proc = snap.get('proc') or {}
+    if proc:
+        lines.append('Process: ' + ', '.join(f'{k}={proc.get(k, UNKNOWN)}' for k in ('rss_kb', 'hwm_kb', 'threads',
+                                                                                    'py_threads', 'fds')))
     queues = snap.get('queues', {})
     if queues:
         lines.append('Queues: ' + ', '.join(f'{k}={v}' for k, v in sorted(queues.items())))

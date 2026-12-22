@@ -39,12 +39,13 @@ MAX_FAIL       = 3          # frames without confirmation in a row -> tracker of
 MAX_PENDING    = 256        # frames waiting per tracker; more = the confirmation does not work here
 MAX_HOLD_S     = 120.0      # a busy channel (DCD) holds a frame's time limit at most this long in all
 
-_PTT_RE = re.compile(r'^PTT (\d+) = ([01])\s*$')
-_DCD_RE = re.compile(r'^DCD (\d+) = ([01])\s*$')
-_TX_RE  = re.compile(r'^\[(\d+)([LH])\] (.*)$')
+# ASCII digits only, channel 0..99 (Dire Wolf has fewer)
+_PTT_RE = re.compile(r'^PTT ([0-9]{1,2}) = ([01])\s*$', re.ASCII)
+_DCD_RE = re.compile(r'^DCD ([0-9]{1,2}) = ([01])\s*$', re.ASCII)
+_TX_RE  = re.compile(r'^\[([0-9]{1,2})([LH])\] (.*)$', re.ASCII)
 _MON_RE = re.compile(r'^([A-Z0-9]{1,6}(?:-\d{1,2})?)>([A-Z0-9]{1,6}(?:-\d{1,2})?)((?:,[A-Z0-9]{1,6}(?:-\d{1,2})?\*?)*):'
-                     r'(.*)$', re.DOTALL)
-_CTL_RE = re.compile(r'^\((\w+) (cmd|res)(?:, n\(s\)=(\d+))?(?:, n\(r\)=(\d+))?(?:, [pf]=([01]))?')
+                     r'(.*)$', re.DOTALL | re.ASCII)
+_CTL_RE = re.compile(r'^\((\w+) (cmd|res)(?:, n\(s\)=(\d+))?(?:, n\(r\)=(\d+))?(?:, [pf]=([01]))?', re.ASCII)
 
 _U_TYPES = {0x2F: 'SABM', 0x6F: 'SABME', 0x43: 'DISC', 0x0F: 'DM', 0x63: 'UA', 0x87: 'FRMR', 0x03: 'UI',
             0xE3: 'TEST', 0xAF: 'XID'}
@@ -187,7 +188,7 @@ class TxConfirm:
         self._dcd_since = None                      # another station's carrier since (time.monotonic())
         self._expired = deque(maxlen=32)            # keys of frames that ran out of time while waiting
         self.enabled = True
-        self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0)
+        self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0, stray=0)
 
     def reset(self):
         """ port restart: start again, switched on, nothing pending (the caller dropped its frames) """
@@ -232,13 +233,21 @@ class TxConfirm:
                 self._hold(t)
                 self._dcd_since = t if parsed[2] else None
                 return
+            # only Dire Wolf's own order counts: 'PTT n = 1', the frames of the transmission, 'PTT n = 0'.
+            # A line out of that order (stray) is ignored: such a line from the air (text of a decoded packet)
+            # must neither end a transmission nor put a frame on the air (security review SECURITY>DIREWOLF-1)
             if parsed[0] == 'ptt':
                 if parsed[2]:
                     self._ptt_on = True
                     self._ptt_on_t = t
-                else:
+                elif self._ptt_on:
                     self._ptt_on = False
                     self._close_burst(t)
+                else:
+                    self.stats['stray'] += 1
+                return
+            if not self._ptt_on:
+                self.stats['stray'] += 1
                 return
             self._on_air(parsed[2])
 

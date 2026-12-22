@@ -56,6 +56,28 @@ class TestSrejRepeatWithoutP(unittest.TestCase):
         self.assertFalse(link.c.tx_buf_unACK[0].ctl_byte.mon_str.endswith('+'))
 
 
+class TestTwoRejBeforeSending(unittest.TestCase):
+    """ AX-D4 (Testwache): two REJ (or a REJ and its copy) arrive before the station sends: the open frames are
+        queued for the repeat once, not twice in the same burst """
+
+    def _queued(self, link):
+        return sorted(int(f.ctl_byte.ns) for f in link.c.tx_buf_2send if f.ctl_byte.flag == 'I')
+
+    def test_the_same_rej_twice(self):
+        link = _three_out(self)
+        link.c.handle_rx(_frame('REJ', nr=0))
+        link.c.handle_rx(_frame('REJ', nr=0))
+        self.assertEqual(self._queued(link), [0, 1, 2])
+
+    def test_rej_0_then_rej_1(self):
+        link = _three_out(self)
+        link.c.handle_rx(_frame('REJ', nr=0))
+        link.c.handle_rx(_frame('REJ', nr=1))
+        queued = self._queued(link)
+        self.assertEqual(len(queued), len(set(queued)), queued)
+        self.assertTrue({1, 2} <= set(queued))
+
+
 class TestNrOverUnsentFrames(unittest.TestCase):
     """ fuzz case 2, deterministic: frames 3 and 4 are built (V(S) 5) but still wait for T2; a late REJ N(R) 4 from
         the last round must not acknowledge frame 3 """

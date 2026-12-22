@@ -161,6 +161,12 @@ class PRPStateManager:
         return self._own_states
 
     @property
+    def own_public(self):
+        """ Own states without the private ones: what a handshake announces (the private filter in encode_updates
+        stays as a guard; it warns only when a caller really tries to send a private state) """
+        return {k: v for k, v in self._own_states.items() if k not in self._private_states}
+
+    @property
     def remote(self):
         return self._remote_states
     # ===================================================================

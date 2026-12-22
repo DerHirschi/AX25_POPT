@@ -700,6 +700,13 @@ class APRSmain(object):
         return self.aprs_sms.get_pn_msg_for_call(call)
 
     # APRS MSG Pool
+    def bulletins_mark_read(self) -> int:
+        """ E6: the bulletin board was seen (message window) """
+        return self.aprs_sms.bulletins_mark_read()
+
+    def bulletin_unread_count(self) -> int:
+        return self.aprs_sms.bulletin_unread_count()
+
     def get_aprs_msg_pool(self):
         return self.aprs_sms.aprs_msg_pool
 

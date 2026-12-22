@@ -187,6 +187,7 @@ def getNew_BBS_cfg():
         web_bl_dist     = [],           # distributors web users may write bulletins to; empty = none (DEV-BBS)
         guest_sp_sysop  = False,        # a guest without login may send one SP to the sysop (DEV-BBS); default off
         fwd_balance_fail_h = 6,         # PN distribution (58d): a waiting PN moves on after this many hours (1-168)
+        fwd_bl_groups_ok = [],          # bulletin groups (58d) confirmed by this sysop; only these take effect
         block_bbs       = [],           # Global BBS/Recipient Rejecting
         block_call      = [],           # Global Call/Topic Rejecting
         pn_auto_path    = 1,            # Find BBS to FWD
@@ -244,6 +245,7 @@ def getNew_BBS_FWD_cfg():
         fwd_mode        = 'AUTO',   # AUTO (FBB if the partner's SID has F, else W0RLI/MBL) / FBB / W0RLI
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
         fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
+        fwd_bl_group    = '',       # bulletin group of this partner (58d), '' = none; name A-Z0-9_- up to 16 chars
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
@@ -456,6 +458,12 @@ def getNew_APRS_ais_cfg():
         'aprs_msg_keep_days': 90,
         'aprs_msg_max': 5000,
         'aprs_bln_keep_days': 7,
+        # bulletin board (R42 §5.1): alarm for new/replaced lines, re-sounded every n min until read (0 = once);
+        # lines heard over APRS-IS alarm only with aprs_bln_alarm_is; groups shown/alarmed (empty = all)
+        'aprs_bln_alarm': True,
+        'aprs_bln_realarm_min': 5,
+        'aprs_bln_alarm_is': False,
+        'aprs_bln_groups': [],
         # sending messages (PRIO 32 M2, user decisions Q2/Q3): retries after 30 s doubling up to 480 s,
         # at most 6 tries; path of our messages and acks ('' = direct), per port {port_id: path} first
         'aprs_msg_retry_first': 30,
@@ -604,6 +612,9 @@ def getNew_maniGUI_parm():
         gui_parm_text_font          = '',
         gui_parm_ax25_details       = True,
         gui_parm_ax25_details_open  = False,
+        # settings window (DEV-GUI-2, R41): the page shown last, kept over a restart (window state; '' = the
+        # first page, an unknown name too: cfg/settings_page.py)
+        gui_parm_settings_page      = '',
     )
 
 
@@ -622,7 +633,7 @@ def getNew_BEACON_cfg():
         # 'axip_add': ('', 0),
         'text': '',
         'text_filename': '',
-        'cmd_poll': (False, False),
+        'cmd_poll': (True, True),   # E1 (PRIO 9): new beacons as command with poll bit, like TNN; saved ones stay
         'pid': 0xF0,
         'scheduler_cfg': dict(getNew_schedule_config()),
     }

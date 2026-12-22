@@ -19,13 +19,33 @@ on each port of status_ports, from the node call:
 Longer than 256 bytes: TNN cuts the text into UI frames of 229 bytes (first) and 234 bytes (the
 others). PoPT does the same, at most 127 frames. The layout of the text follows TNN so that scripts
 of other stations that read 'STATUS' keep working; the code is PoPT's own.
+Like TNN the frames go out as command with the poll bit set, the first beacon right after switching
+it on (or the start), then every status_interval seconds.
+
+METRIC beacon (TNN BEACON metric 2): after every L3RTT measurement of a neighbour, one UI frame to
+'METRIC' on each port of metric_ports, same sender, PID and bits:
+
+    22.12.26 14:05:03 CALL(01)
+    L3RTT=1230ms L3SRTT=620ms (610ms/630ms) L2SRTT=800ms SUM=12345
+
+  - date and time (local) of the measurement, the neighbour's call and the number of the port of its
+    link (two digits);
+  - L3RTT: this measurement (a neighbour without own measurement, N-: four times its L2 SRTT);
+  - L3SRTT: the transport time used for the routes, in brackets ours / the one the neighbour told;
+  - L2SRTT: smoothed round trip time of the AX.25 link;
+  - SUM: TNN gives the info bytes of the L2 link; PoPT the bytes of the L3 frames over the link (on
+    an interlink nearly the same).
 """
+from __future__ import annotations
+
 import time
 
 from cfg.logger_config import logger
 from core.routing.constants import LOCAL
 
 DEST = 'STATUS'
+METRIC_DEST = 'METRIC'
+CMD_POLL = (True, True)         # command frame, poll bit set (as TNN sends every UI frame)
 PID = 0xF0
 SINGLE_MAX = 256
 FIRST_PART = 229
@@ -71,6 +91,17 @@ def status_text(links: int, convers: int, nodes: int, buffers: int, runtime_s: f
     return '\r'.join(lines) + '\r'
 
 
+def metric_text(call: str, port_id: int, rtt10: int, quality: int, my_quality: int, his_quality: int,
+                l2_srtt10: int, byte_sum: int, when: float | None = None) -> bytes:
+    """Text of one METRIC beacon; times in 10 ms as the routing keeps them, shown in ms."""
+    stamp = time.strftime('%d.%m.%y %H:%M:%S', time.localtime(time.time() if when is None else when))
+    ms = [max(0, int(v or 0)) * 10 for v in (rtt10, quality, my_quality, his_quality, l2_srtt10)]
+    text = (f'{stamp} {call}({int(port_id) % 100:02d})\r'
+            f'L3RTT={ms[0]}ms L3SRTT={ms[1]}ms ({ms[2]}ms/{ms[3]}ms) L2SRTT={ms[4]}ms '
+            f'SUM={max(0, int(byte_sum or 0))}\r')
+    return text.encode('ascii', 'replace')
+
+
 def split_frames(text: str) -> list:
     """Payloads of the UI frames: one up to 256 bytes, else 229 + 234 + ... bytes (at most 127)."""
     data = text.encode('latin-1', 'replace')
@@ -93,7 +124,9 @@ class StatusBeacon:
         self.interval = 300
         self.ports = ()
         self._next = 0.0
+        self.metric_ports = ()
         self.sent = 0                  # frames sent since start (status / tests)
+        self.metric_sent = 0           # METRIC frames sent since start
         self._warned = set()
 
     def configure(self, cfg: dict):
@@ -101,8 +134,9 @@ class StatusBeacon:
         self.interval = int(cfg.get('status_interval', 300) or 300)
         ports = tuple(int(p) for p in cfg.get('status_ports', []) or ())
         if ports and not self.ports:
-            self._next = self._clock() + self.interval     # first beacon one interval after switching on
+            self._next = self._clock()          # first beacon right after switching on (or the start)
         self.ports = ports
+        self.metric_ports = tuple(int(p) for p in cfg.get('metric_ports', []) or ())
 
     def tick(self):
         """Every second (worker, engine enabled)."""
@@ -136,21 +170,44 @@ class StatusBeacon:
         except Exception as ex:
             logger.error(f'Routing: status beacon text failed: {ex!r}', exc_info=True)
             return 0
+        count = self._send_ports(self.ports, DEST, frames, 'status')
+        self.sent += count
+        return count
+
+    def metric(self, peer, rtt10: int) -> int:
+        """After an L3RTT measurement of peer (worker): the METRIC beacon on every port of
+        metric_ports; returns the number of frames sent. Never raises."""
+        if not self.metric_ports or not self.e.node_call:
+            return 0
+        try:
+            stats = getattr(peer, 'stats', None) or {}
+            payload = metric_text(
+                peer.call, getattr(peer, 'port_id', 0) or 0, rtt10, peer.quality, peer.my_quality,
+                peer.his_quality, self.e.links.l2_srtt10(peer),
+                int(stats.get('rx_bytes', 0) or 0) + int(stats.get('tx_bytes', 0) or 0))
+        except Exception as ex:
+            logger.error(f'Routing: metric beacon text for {getattr(peer, "call", "?")} failed: {ex!r}',
+                         exc_info=True)
+            return 0
+        count = self._send_ports(self.metric_ports, METRIC_DEST, [payload], 'metric')
+        self.metric_sent += count
+        return count
+
+    def _send_ports(self, ports, dest: str, frames: list, kind: str) -> int:
         count = 0
-        for port_id in self.ports:
+        for port_id in ports:
             port = self.e.get_port(port_id)
             if port is None or port_id in self.e.virtual_ports:
-                if port_id not in self._warned:
-                    self._warned.add(port_id)
-                    logger.warning(f'Routing: status beacon port {port_id} not available (no radio port)')
+                if (kind, port_id) not in self._warned:
+                    self._warned.add((kind, port_id))
+                    logger.warning(f'Routing: {kind} beacon port {port_id} not available (no radio port)')
                 continue
             for payload in frames:
                 try:
-                    if port.send_UI_frame(own_call=self.e.node_call, add_str=DEST, text=payload,
-                                          pid=PID) is not False:
+                    if port.send_UI_frame(own_call=self.e.node_call, add_str=dest, text=payload,
+                                          cmd_poll=CMD_POLL, pid=PID) is not False:
                         count += 1
                 except Exception as ex:
-                    logger.error(f'Routing: status beacon on port {port_id} failed: {ex!r}', exc_info=True)
+                    logger.error(f'Routing: {kind} beacon on port {port_id} failed: {ex!r}', exc_info=True)
                     break
-        self.sent += count
         return count

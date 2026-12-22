@@ -16,7 +16,7 @@ end; fsync every few steps made writers of PoPT wait longer, not shorter. The pa
 callback: the sleep argument of Connection.backup only applies to BUSY/LOCKED steps. Writer waits could
 not be measured reliably on the shared dev machine (stalls of seconds without any backup) - measure on a Pi.
 
-MySQL is not handled here (no backup API in the driver; a neutral export is plan step S7).
+MySQL is not handled here (no backup API in the driver): the neutral export sql_db/db_export.py (plan S7).
 No logging and no PoPT imports at module level: the offline tool (tools/popt_dbtool.py) uses this
 without starting PoPT. Callers log the returned MaintResult. No Tk. Python >= 3.8.
 """
@@ -227,14 +227,9 @@ def list_backups(target_dir: str, kind: str = '') -> list:
     return sorted(out, reverse=True)
 
 
-def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, dry_run: bool = False) -> list:
-    """
-    Keeps the newest backup of each of the last keep_daily days and of each of the last keep_weekly
-    ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). The newest
-    backup always stays, also with 0/0 (review R17 D2). Returns the removed paths (dry_run: the paths that
-    would be removed, nothing is deleted).
-    """
-    backups = list_backups(target_dir)
+def rotation_victims(backups: list, keep_daily: int, keep_weekly: int) -> list:
+    """ backups [(time, path)] newest first -> paths to delete: the newest of each of the last keep_daily days and
+    keep_weekly ISO weeks stay, the newest one always. Also used for the neutral exports (sql_db/db_export.py). """
     keep = {backups[0][1]} if backups else set()
     for key, n in ((lambda t: t.date(), keep_daily), (lambda t: t.isocalendar()[:2], keep_weekly)):
         seen = []
@@ -246,7 +241,17 @@ def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, d
                 break
             seen.append(k)
             keep.add(path)
-    victims = [path for _ts, path in backups if path not in keep]
+    return [path for _ts, path in backups if path not in keep]
+
+
+def rotate_backups(target_dir: str, keep_daily: int = 3, keep_weekly: int = 2, dry_run: bool = False) -> list:
+    """
+    Keeps the newest backup of each of the last keep_daily days and of each of the last keep_weekly
+    ISO weeks; deletes the other daily backups (only files named by backup_name, kind ''). The newest
+    backup always stays, also with 0/0 (review R17 D2). Returns the removed paths (dry_run: the paths that
+    would be removed, nothing is deleted).
+    """
+    victims = rotation_victims(list_backups(target_dir), keep_daily, keep_weekly)
     if dry_run:
         return victims
     removed = []

@@ -11,6 +11,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from gui.converse_win import model
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiToplevelBase import PoPTToplevel
 
 REFRESH_MS = 2000
@@ -40,6 +41,7 @@ class ConverseWin(PoPTToplevel):
         self.minsize(760, 440)
         self._tr = tr
         self._ph = root_win.get_PH_mainGUI() if hasattr(root_win, 'get_PH_mainGUI') else None
+        self._root_win = root_win
         self._poller = model.Poller(source or (lambda: model.collect(self._conv())), start=start)
         self._data = None
         self._selected = ''
@@ -52,6 +54,7 @@ class ConverseWin(PoPTToplevel):
         self._trace_after = None
         self._closed = False
         self._build()
+        self._row_menus = self._call_menus()
         self._after_id = self.after(50, self._refresh)
 
     ##########################################################
@@ -70,6 +73,14 @@ class ConverseWin(PoPTToplevel):
         self._nb.add(self._build_trace(), text=tr('cw_tab_trace'))
         self._state = ttk.Label(self, anchor='w')
         self._state.pack(fill='x', padx=6, pady=(0, 4))
+
+    def _call_menus(self) -> list:
+        """ PRIO 67 stage 2: host links and local users get 'open in user DB' and 'station monitor' on the
+        call; copy cell / row(s) come from the base menu. Nothing that sends or disconnects (N5). """
+        root = self._root_win
+        entries = [('action', 'rm_open_userdb', lambda call: open_userdb(root, call), 'cv_call'),
+                   station_monitor_entry(root, 'cv_call')]
+        return [RowMenu(frame.tree, entries, self._tr) for frame in (self._links, self._users)]
 
     def _table(self, parent, cols, height=6, title_key=''):
         frame = ttk.Frame(parent)

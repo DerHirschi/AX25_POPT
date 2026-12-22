@@ -52,9 +52,11 @@ def l2_unacked(peer) -> int:
 
 
 def l2_seq_mark(peer):
-    """(link id, V(R), V(A)) of the neighbour's L2 link in the data state, read only; None if it cannot be read
+    """(link, V(R), V(A)) of the neighbour's L2 link in the data state, read only; None if it cannot be read
     (no link, link in setup / reset / teardown, fakes without sequence variables). V(A) is the oldest
-    unacknowledged N(S), V(S) if all is acknowledged: sending alone does not move it."""
+    unacknowledged N(S), V(S) if all is acknowledged: sending alone does not move it. The link is the connection
+    object itself, compared with 'is' (review DEV-Plan-Protokoll: id() of a freed object may come back for a new
+    one); the mark is replaced every sample and dropped on a link reset, so it keeps an old link only briefly."""
     conn = getattr(peer, 'conn', None)
     if conn is None:
         return None
@@ -64,7 +66,7 @@ def l2_seq_mark(peer):
             return None     # S0-S4: not in the data state, nothing counts
         vs = int(getattr(conn, 'vs'))
         unack = getattr(conn, 'tx_buf_unACK', None) or {}
-        return id(conn), int(getattr(conn, 'vr')), int(next(iter(unack), vs))
+        return conn, int(getattr(conn, 'vr')), int(next(iter(unack), vs))
     except Exception:
         return None     # no sequence variables (fake link): no progress is seen
 
@@ -80,7 +82,7 @@ def l2_progress(peer, tic: int) -> int:
         peer.l2_track = None if mark is None else (mark, tic)
         if mark is not None and old is not None:
             old_mark, old_tic = old
-            if tic - old_tic <= 200 and mark[0] == old_mark[0] and mark != old_mark:
+            if tic - old_tic <= 200 and mark[0] is old_mark[0] and mark[1:] != old_mark[1:]:
                 peer.l2_progress = tic
         return int(getattr(peer, 'l2_progress', 0) or 0)
     except (AttributeError, TypeError, ValueError):

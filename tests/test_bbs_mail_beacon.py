@@ -82,7 +82,7 @@ class TestFrames(unittest.TestCase):
 
 class TestReviewNits(unittest.TestCase):
     def test_min_interval(self):
-        self.assertEqual(mb.parse_beacon_file('%0\nText\n')['interval'], mb.MIN_INTERVAL_MIN)
+        self.assertEqual(mb.parse_beacon_file('%0\nText\n')['interval'], 0)            # E6: off like FBB
         self.assertEqual(mb.parse_beacon_file('%1\nText\n')['interval'], mb.MIN_INTERVAL_MIN)
         self.assertEqual(mb.parse_beacon_file('%30\nText\n')['interval'], 30)
 
@@ -222,6 +222,25 @@ class TestFwdTrigger(unittest.TestCase):
         trig2 = mb.FwdTrigger()
         trig2.on_beacon('MD7BOX', 0.0, -5, -1)
         self.assertEqual(trig2.pending()['MD7BOX'], 0.0)
+
+
+class TestFbbLikeE6E8(unittest.TestCase):
+    """ CONVERSE>BBS-5 (decided by the coordination): %0 = off, $$ = $, $D $H $L $V like FBB """
+
+    def test_e6_percent_zero_sends_nothing(self):
+        paths, frames = mb.build_beacon('%0\n! MAIL\nMessages for$Q\n', ['MD2ABC'], VALUES, mb.CallRotation(),
+                                        send_if_empty=True, now=NOW)
+        self.assertEqual((paths, frames), ([('MAIL', [])], []))
+
+    def test_e7_double_dollar(self):
+        self.assertEqual(mb.render('$$Q costs $$5', {'Q': 'x'}, now=NOW), '$Q costs $5')
+
+    def test_e8_variables(self):
+        out = mb.render('$D $H $L $V', dict(VALUES, L=4711, V='MD1BBS'), now=NOW)
+        self.assertEqual(out, '261220 18:05 4711 MD1BBS')
+
+    def test_e8_others_stay(self):
+        self.assertEqual(mb.render('$X $h $l', {}, now=NOW), '$X $h $l')
 
 
 if __name__ == '__main__':

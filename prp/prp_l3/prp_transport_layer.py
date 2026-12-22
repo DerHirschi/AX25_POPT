@@ -131,8 +131,11 @@ class PRPTransportLayer:
         }
 
     def set_conn_type(self, conn_type):
-        self._conn_type = conn_type
-        logger.info(f"PRP Transport: Verbindungstyp auf {conn_type} geändert")
+        # U3 r40 (DEV-Logs): set on every connection, was 45 % of all INFO lines - DEBUG and only on a real change
+        if conn_type == self._conn_type:
+            return
+        old, self._conn_type = self._conn_type, conn_type
+        logger.debug('PRP transport: connection type %s -> %s', old, conn_type)
 
     @property
     def adapter(self):

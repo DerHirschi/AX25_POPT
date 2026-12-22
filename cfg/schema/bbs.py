@@ -80,8 +80,12 @@ _ALL = [
        'Random wait before a forward that a partner beacon starts.'),
       'list', item_type='int', max_len=2, range=RANGES['mail_beacon_fwd_delay'], unit='s', owner=_OWNER),
     P('bbs_main.fwd_bbs_cfg.*.fwd_on_beacon', _G, ('Forward auf Bake', 'Forward on beacon'),
-      ('Je Partner: Forward starten, wenn seine MAIL-Bake uns nennt. Ab Werk aus.',
-       'Per partner: start a forward when its MAIL beacon lists us. Off by default.'),
+      ('Je Partner: Forward starten, wenn seine MAIL-Bake uns nennt. Ab Werk aus. FBB nennt in der Bake nur Post '
+       'für eigene Nutzer, nie Post, die zu uns weitergeleitet werden soll: Der Anstoß hilft also nur, wenn eines '
+       'unserer Rufzeichen dort als Empfänger lokal ist. Es gelten dieselben Grenzen wie beim normalen Forward.',
+       'Per partner: start a forward when its MAIL beacon lists us. Off by default. FBB lists only mail for its own '
+       'users, never mail to be forwarded to us: so it helps only when one of our calls is a local recipient '
+       'there. The limits of the normal forward apply.'),
       'bool', owner=_OWNER),
     # passive forward (PRIO 57, bbs/bbs_passive_fwd.py); an import never switches it on
     P('bbs_main.passive_fwd', 'bbs.passive_fwd', ('Passiven Forward mithören', 'Listen to passive forward'),

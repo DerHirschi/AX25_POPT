@@ -1,0 +1,80 @@
+"""Cyclic garbage collection only in the Tk thread while the GUI runs (PRIO 28, DEV-GUI 22.12.). Tk-free.
+
+Closed windows, Tk variables and images stay in reference cycles until the cyclic GC runs. Python runs it in
+whatever thread allocates at that moment - often a port or socket thread. Then Variable.__del__ / Image.__del__
+call Tcl from that thread (Tkinter is not thread-safe; it can hang while the Tk thread waits for that thread),
+and after the main loop a Tcl interpreter freed there aborts the process ('Tcl_AsyncDelete: async handler
+deleted by the wrong thread'; seen in the tests, r42 *digi*).
+
+MainThreadGC.install() switches the automatic GC off; tick() - called every round of the GUI tasker, in the Tk
+thread - runs the generation Python would have run, by the same thresholds (gc.get_threshold / gc.get_count).
+release() collects once more in the Tk thread and switches the automatic GC on again (after the GUI is gone).
+Reference counting is not touched: only cycles wait for the next tick (100 ms). Python >= 3.8.
+"""
+import gc
+import threading
+import time
+
+FORCE_EVERY = 5.0       # s: a full collection at least this often (cycles in old generations)
+
+
+class MainThreadGC:
+    def __init__(self, gc_module=gc, clock=time.monotonic):
+        self._gc = gc_module
+        self._clock = clock
+        self._thread = None
+        self._was_enabled = False
+        self._next_full = 0.0
+        self.collects = 0
+
+    @property
+    def active(self) -> bool:
+        return self._thread is not None
+
+    def install(self) -> bool:
+        """ in the Tk thread; False if already active """
+        if self._thread is not None:
+            return False
+        self._thread = threading.current_thread()
+        self._was_enabled = self._gc.isenabled()
+        self._gc.disable()
+        self._next_full = self._clock() + FORCE_EVERY
+        return True
+
+    def generation_due(self):
+        """ the generation the automatic GC would collect now (None: nothing due) """
+        counts = self._gc.get_count()
+        limits = self._gc.get_threshold()
+        due = None
+        for gen in range(min(len(counts), len(limits))):
+            if limits[gen] and counts[gen] > limits[gen]:
+                due = gen
+            elif gen > 0:
+                break
+        return due
+
+    def tick(self) -> bool:
+        """ every round of the GUI tasker; True if it collected. Only in the thread that installed it. """
+        if self._thread is None or threading.current_thread() is not self._thread:
+            return False
+        now = self._clock()
+        if now >= self._next_full:
+            self._next_full = now + FORCE_EVERY
+            gen = 2
+        else:
+            gen = self.generation_due()
+            if gen is None:
+                return False
+        self._gc.collect(gen)
+        self.collects += 1
+        return True
+
+    def release(self):
+        """ after the GUI is gone (in the Tk thread): last collection here, automatic GC as before """
+        if self._thread is None:
+            return
+        if threading.current_thread() is self._thread:
+            self._gc.collect()
+        self._thread = None
+        if self._was_enabled:
+            self._gc.enable()

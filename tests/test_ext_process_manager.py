@@ -4,12 +4,14 @@ Part 1 drives the state machine with a fake Popen and a fake clock (restart
 waits, give-up, foreign instance). Part 2 starts a real fake program
 (tests/ext_process_fake.py, plain Python) - no Dire Wolf, nothing on air.
 """
+import io
 import os
 import socket
 import sys
 import threading
 import time
 import unittest
+from unittest import mock
 
 from core.ext_process import manager as m
 from core.ext_process.manager import ExtProcessManager, ExtProcessSpec
@@ -453,6 +455,37 @@ class TestStateMachine(unittest.TestCase):
         self.mgr.add_instance(_spec())
         self.assertEqual(self.mgr.start('dw1'), m.STATE_RUNNING)
 
+    def test_listener_error_logged_once_a_minute(self):
+        """ N1 (B-0318): a listener that fails on every line logs one ERROR per minute and instance """
+        def bad(*_):
+            raise RuntimeError('x')
+        self.mgr.add_log_listener(bad)
+        self.mgr.add_instance(_spec())
+        self.mgr.add_instance(_spec(name='dw2'))
+        with mock.patch.object(m.logger, 'error') as err:
+            for _ in range(50):
+                self.mgr._emit_log('dw1', 'line')
+            self.mgr._emit_log('dw2', 'line')
+            self.assertEqual(err.call_count, 2)                     # dw1 once, dw2 once
+            self.clock.t += m.LISTENER_ERROR_EVERY_S
+            self.mgr._emit_log('dw1', 'line')
+            self.assertEqual(err.call_count, 3)
+            self.assertIn('49 more left out', err.call_args[0][0])
+
+    def test_rest_of_a_long_line_is_no_line(self):
+        """ S1 (review SECURITY>DIREWOLF-1): a line over LOG_LINE_READ bytes is cut off in the log; its rest
+            (here 'PTT 0 = 0') never comes as a line of its own, the next line does """
+        inst = self.mgr.add_instance(_spec())
+        got = []
+        self.mgr.add_log_listener(lambda n, line: got.append(line))
+        head = b'[0] MD5XYZ>APRS:'
+        cut_at_read = head + b'x' * (m.LOG_LINE_READ - len(head)) + b'PTT 0 = 0\n'     # rest = exactly the line
+        very_long = head + b'x' * (3 * m.LOG_LINE_READ) + b'PTT 0 = 0\n'
+        inst._read_output(mock.Mock(stdout=io.BytesIO(cut_at_read + very_long + b'PTT 0 = 1\n')))
+        self.assertEqual(len(got), 3, [g[:30] for g in got])
+        self.assertTrue(all(g.startswith('[0] MD5XYZ>APRS:x') and g.endswith(' [...]') for g in got[:2]))
+        self.assertEqual(got[2], 'PTT 0 = 1')
+
 
 def _free_port(start=10393):
     for port in range(start, start + 200):
@@ -562,9 +595,11 @@ class TestRealFakeProgram(unittest.TestCase):
     def test_long_output_line_bounded(self):
         inst = self._add('long', '--long', '20000')
         inst.start()
-        self.assertTrue(_wait(lambda: sum(1 for l in inst.get_log() if l.startswith('x')) >= 5))
+        self.assertTrue(_wait(lambda: any(l.startswith('x') for l in inst.get_log())))
+        time.sleep(0.3)
+        # one line, cut off: the rest of the 20000 bytes is no line of its own (S1, SECURITY>DIREWOLF-1)
         xs = [l for l in inst.get_log() if l.startswith('x')]
-        self.assertTrue(all(len(l) <= m.LOG_LINE_MAX + 6 for l in xs))
+        self.assertEqual([len(l) for l in xs], [m.LOG_LINE_MAX + len(' [...]')])
 
     def test_stop_ends_whole_process_group(self):
         if os.name == 'nt':

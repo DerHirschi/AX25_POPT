@@ -65,6 +65,18 @@ class TestBestTracker(unittest.TestCase):
         self.tick('MD3ALT', minutes=H.BEST_MIN_GAP / 60)   # current equals logged: nothing new
         self.assertEqual(len(self.log), 1)
 
+    def test_changes_keep_both_neighbours(self):
+        """R6 N4/N5: every change keeps the old and the new neighbour ('' = not reachable), capped."""
+        self.tick()
+        self.tick('MD3ALT')
+        self.tick('')
+        t = self.clock.t
+        self.assertEqual(self.best.changes(0), {'MD4FAR': [(t - 60, 'MD2NBR', 'MD3ALT'), (t, 'MD3ALT', '')]})
+        self.assertEqual(self.best.changes(t), {'MD4FAR': [(t, 'MD3ALT', '')]})
+        for i in range(H.BestTracker.RECENT_MAX + 5):
+            self.tick(f'MD{i % 2 + 5}XX')
+        self.assertEqual(len(self.best.changes(0)['MD4FAR']), H.BestTracker.RECENT_MAX)
+
     def test_counts_in_memory_and_removed_destination(self):
         self.tick()
         self.tick('MD3ALT')
@@ -193,7 +205,29 @@ class TestProvider(unittest.TestCase):
         self.assertEqual(kpis, {'destinations': 2.0, 'alternatives': 0.0, 'best_changes': 3.0, 'dead': 1.0})
         facts = prov.facts()
         self.assertEqual(facts['flapping'], ['MD4FAR'])
-        self.assertEqual(facts['check'], {'MD4FAR|MD3ALT': 'dead'})
+        self.assertEqual(facts['check'], {'MD4FAR|MD3ALT': {'state': 'dead', 'since': 0.0, 'blocked': False}})
+        self.assertEqual((facts['suspects'], facts['pingpong']), ({}, []))  # tracker without neighbours
+
+    def test_facts_n3_since_and_blocked(self):
+        snap = dict(SNAP, check=dict(pairs=[dict(dest='MD4FAR', nbr='MD3ALT', state='dead', since=1000.0,
+                                                 blocked=True)]))
+        prov, _eng = make_provider(snap=snap)
+        self.assertEqual(prov.facts()['check'],
+                         {'MD4FAR|MD3ALT': {'state': 'dead', 'since': 1000.0, 'blocked': True}})
+
+    def test_facts_n4_suspects_and_n5_pingpong(self):
+        prov, eng = make_provider()
+        hist = {'MD4FAR': [(99000.0, 'MD2NBR', 'MD3ALT'), (99100.0, 'MD3ALT', 'MD2NBR'),
+                           (99200.0, 'MD2NBR', 'MD3ALT')],
+                'MD6ONE': [(99300.0, 'MD2NBR', 'MD3ALT')],                    # one change: no ping-pong
+                'MD7GON': [(99000.0, 'MD2NBR', ''), (99100.0, '', 'MD2NBR')]}  # unreachable between
+        eng.best = SimpleNamespace(changes=lambda since: {d: [c for c in v if c[0] >= since] for d, v in hist.items()})
+        facts = prov.facts()
+        self.assertEqual(facts['best_changes_24h'], {'MD4FAR': 3, 'MD6ONE': 1, 'MD7GON': 2})
+        self.assertEqual(facts['suspects'], {'MD2NBR': {'changes': 6, 'dests': 3},
+                                             'MD3ALT': {'changes': 4, 'dests': 2}})
+        self.assertEqual(facts['pingpong'], [{'dest': 'MD4FAR', 'a': 'MD2NBR', 'qa': 153, 'b': 'MD3ALT', 'qb': 0,
+                                              'changes': 3}])
 
     def test_without_snapshot_or_history(self):
         prov, eng = make_provider(snap=None, events=[])

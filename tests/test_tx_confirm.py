@@ -331,6 +331,31 @@ class TestTracker(unittest.TestCase):
         self.clock.t += 10
         self.assertEqual([c.source for c in self.tc.pop_confirms()], [SOURCE_NONE])
 
+    def test_lines_from_the_air_out_of_order(self):
+        """ SECURITY>DIREWOLF-1: decoded text of a received packet as a line of its own (Dire Wolf without
+            '-q d') - 'PTT 0 = 0' without 'PTT 0 = 1' before and a frame line outside a transmission are
+            ignored: no early confirmation, no failure count, the frame still waits for the real one """
+        self.tc.expect(1, I0)
+        self.tc.expect(2, RR)
+        block = ['[0.3] MD5XYZ>APRS:>PTT 0 = 0', 'Status Report, Generic', 'PTT 0 = 0',
+                 '[0.3] MD5XYZ>APRS:>' + LINES[I0], 'Status Report, Generic', LINES[I0], 'PTT 0 = 0']
+        for line in block:
+            self.feed(line, 0.1)
+        self.assertEqual((self.tc.pop_confirms(), self.tc.is_waiting(1), self.tc.stats['stray']), ([], True, 3))
+        self.feed('PTT 0 = 1')
+        self.feed(LINES[I0])
+        self.feed(LINES[RR])
+        self.feed('PTT 0 = 0', 0.5)
+        self.feed('PTT 0 = 0', 0.1)                     # a second off line: stray again
+        got = [(c.frame_id, c.source) for c in self.tc.pop_confirms()]
+        self.assertEqual(got, [(1, SOURCE_PTT), (2, SOURCE_PTT)])
+        self.assertEqual((self.tc.stats['stray'], self.tc.enabled), (4, True))
+
+    def test_regex_ascii_digits_only(self):
+        """ N2: Unicode digits and long channel numbers are no PTT/DCD/frame lines """
+        for line in ('PTT ٠ = 0', 'PTT 123 = 0', 'DCD ١ = 1', '[٠L] MD1TST>MD2TST:x'):
+            self.assertIsNone(parse_line(line), line)
+
     def test_undecodable_frame(self):
         self.assertFalse(self.tc.expect(1, b'short'))
         self.assertEqual(self.tc.pending(), 0)

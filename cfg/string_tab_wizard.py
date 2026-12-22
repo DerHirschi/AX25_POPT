@@ -301,6 +301,44 @@ _DE_EN_NL = {
     'wz_ch_port_id': ('Port-Nummer', 'Port number', 'Poortnummer'),
     'wz_ch_tn_station': ('Node-Station', 'Node station', 'Node-station'),
     'wz_ch_tn_guest': ('Gast-Anmeldung', 'Guest login', 'Gastaanmelding'),
+    # W2 link step (R42): TX confirmation, T1 at most, T1 random addition
+    'wz_pw_link_title': ('Verhalten auf Funk', 'Behaviour on air', 'Gedrag via de radio'),
+    'wz_pw_link_help': (
+        'Wie lange PoPT auf eine Bestätigung wartet und wann es nachfragt. Die Werkswerte passen für die meisten '
+        'Stationen. Alles bleibt in den Port-Einstellungen änderbar.',
+        'How long PoPT waits for an acknowledgement and when it polls. The factory values suit most stations. '
+        'Everything stays changeable in the port settings.',
+        'Hoe lang PoPT op een bevestiging wacht en wanneer het navraagt. De fabriekswaarden passen voor de meeste '
+        'stations. Alles blijft in de poortinstellingen te wijzigen.'),
+    'wz_pw_link_factory': ('Werkswerte nehmen (empfohlen)', 'Use the factory values (recommended)',
+                           'Fabriekswaarden gebruiken (aanbevolen)'),
+    'wz_pw_tx_confirm': ('Sendebestätigung', 'TX confirmation', 'Zendbevestiging'),
+    'wz_pw_tx_confirm_help': ('T1 erst nach dem Senden (verwalteter Dire Wolf).',
+                              'T1 only after sending (managed Dire Wolf).',
+                              'T1 pas na het zenden (beheerde Dire Wolf).'),
+    'wz_pw_txc_ptt': ('PTT', 'PTT', 'PTT'),
+    'wz_pw_txc_off': ('aus', 'off', 'uit'),
+    'wz_pw_t1_max': ('T1 höchstens (ms)', 'T1 at most (ms)', 'T1 hoogstens (ms)'),
+    'wz_pw_t1_max_help': ('Kleiner: eine verschwundene Gegenstation fällt früher auf.',
+                          'Smaller: a vanished peer is noticed sooner.',
+                          'Kleiner: een verdwenen tegenstation valt eerder op.'),
+    'wz_pw_t1_jitter': ('T1 Zufallszuschlag (%)', 'T1 random addition (%)', 'T1 willekeurige toeslag (%)'),
+    'wz_pw_t1_jitter_help': ('Gegen Gleichschritt am Digi. 0 = aus.',
+                             'Against polling in step at a digi. 0 = off.',
+                             'Tegen gelijktijdig navragen bij een digi. 0 = uit.'),
+    'wz_err_pw_range': ('Bitte eine Zahl von {} bis {}.', 'Please a number from {} to {}.',
+                        'Graag een getal van {} tot {}.'),
+    'wz_ch_tx_confirm': ('Sendebestätigung (PTT von Dire Wolf)', 'TX confirmation (PTT of Dire Wolf)',
+                         'Zendbevestiging (PTT van Dire Wolf)'),
+    'wz_ch_t1_max': ('T1 höchstens', 'T1 at most', 'T1 hoogstens'),
+    'wz_ch_t1_jitter': ('T1 Zufallszuschlag', 'T1 random addition', 'T1 willekeurige toeslag'),
+    'wz_note_tx_confirm': (
+        'Sendebestätigung ist an: Sie wirkt, sobald du dem Port einen von PoPT verwalteten Dire Wolf zuweist '
+        '(Port-Einstellungen). Bis dahin bleibt sie von selbst aus.',
+        'TX confirmation is on: it works once you give the port a Dire Wolf managed by PoPT (port settings). '
+        'Until then it stays off by itself.',
+        'Zendbevestiging staat aan: ze werkt zodra je de poort een door PoPT beheerde Dire Wolf toewijst '
+        '(poortinstellingen). Tot dan blijft ze vanzelf uit.'),
     'wz_ch_stations': ('Stationen', 'Stations', 'Stations'),
     'wz_res_port_saved': ('Port {} „{}“ gespeichert', 'Port {} "{}" saved', 'Poort {} "{}" opgeslagen'),
     'wz_res_port_next_start': ('Port {} startet beim nächsten Start von PoPT.', 'Port {} starts with the next start of PoPT.',

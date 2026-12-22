@@ -53,13 +53,15 @@ def getNew_routing_cfg() -> dict:
 
 
 # ---- status beacon (TNN BEACON_STATUS, PAR Statusbake; core/routing/status_beacon.py) -----------
-# (default, low, high); status_ports: radio ports that send it, empty = off (TNN: BEACON metric 3)
+# (default, low, high); status_ports: radio ports that send it, empty = off (TNN: BEACON metric 3);
+# metric_ports: radio ports that send the METRIC beacon per L3RTT measurement (TNN: BEACON metric 2)
 BEACON_LIMITS = dict(status_interval=(300, 300, 3600))
+BEACON_PORT_KEYS = ('status_ports', 'metric_ports')
 
 
 def getNew_beacon_cfg() -> dict:
     cfg = {key: value[0] for key, value in BEACON_LIMITS.items()}
-    cfg.update(status_ports=[])
+    cfg.update({key: [] for key in BEACON_PORT_KEYS})
     return cfg
 
 
@@ -68,12 +70,13 @@ def normalize_beacon_cfg(beacon) -> dict:
     result = getNew_beacon_cfg()
     for key, (default, low, high) in BEACON_LIMITS.items():
         result[key] = max(low, min(high, _int(beacon.get(key, default), default)))
-    ports = []
-    for port_id in list(beacon.get('status_ports', []) or []):
-        port_id = _int(port_id, -1)
-        if port_id >= 0 and port_id not in ports:
-            ports.append(port_id)
-    result['status_ports'] = sorted(ports)
+    for key in BEACON_PORT_KEYS:
+        ports = []
+        for port_id in list(beacon.get(key, []) or []):
+            port_id = _int(port_id, -1)
+            if port_id >= 0 and port_id not in ports:
+                ports.append(port_id)
+        result[key] = sorted(ports)
     return result
 
 

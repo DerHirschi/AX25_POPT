@@ -12,6 +12,11 @@ Radio rule: TNC, modem and kernel ports start at once only if the user ticks 'st
 preview (a sends-field, never on by default); otherwise they open with the next start of PoPT.
 AXIP and Telnet do not transmit on air and start at once.
 
+Link step (R42, radio kinds only): the factory values of the port are taken unless the user unticks
+'factory values'; then TX confirmation (KISS TCP only: a managed Dire Wolf), T1 at most and the T1 random addition can be set.
+The factory values are read from cfg/default_config.py (getNew_port_cfg + PORT_TYPE_DEFAULTS), the
+limits from ax25/ax25_ports/port_limits.py, so the wizard follows when they change.
+
 Apply: backup of the config, set_port_CFG_fm_id + save_PORT_CFG_to_file, then the port is started
 by the core: PortManager.apply_port_cfg() where it exists (DEV-Core T2), else reinit_port() (for a
 new port that is the plain init; no other port or connection is touched). The result carries a
@@ -43,6 +48,10 @@ DEFAULT_TELNET_BIND = '127.0.0.1'   # the safe choice; 0.0.0.0 only on purpose (
 DEFAULT_KERNEL_IFACE = 'ax0'
 LOCAL_BINDS = ('127.0.0.1', 'localhost', '::1')
 RADIO_KINDS = (KIND_SERIAL, KIND_MODEM, KIND_KERNEL)
+KISS_KINDS = (KIND_SERIAL, KIND_MODEM)
+TXC_KINDS = (KIND_MODEM,)     # a managed Dire Wolf sits behind a KISS TCP port only (direwolf_model)
+TX_CONFIRM_MODES = ('off', 'ptt')
+LINK_KEYS = ('parm_tx_confirm', 'parm_T1_max', 'parm_T1_jitter')
 START_TIMEOUT = 15.0
 
 
@@ -68,6 +77,50 @@ def _addr(state):
 def is_radio(state) -> bool:
     """ True for kinds that can make PoPT transmit once the port runs (TNC, modem, kernel). """
     return _kind(state) in RADIO_KINDS
+
+
+def link_factory(kind: str) -> dict:
+    """ Factory values of the link keys for a new port of this kind (LINK_KEYS). """
+    from cfg.default_config import getNew_port_cfg, port_type_defaults   # lazy (no import cycle)
+    cfg = getNew_port_cfg()
+    cfg.update(port_type_defaults(PORT_TYPE.get(kind, '')))
+    return {key: cfg.get(key) for key in LINK_KEYS}
+
+
+def link_limits(key: str) -> tuple:
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    return PORT_LIMITS[key]
+
+
+def _custom_link(state) -> bool:
+    """ True when the user changes the link values (radio kinds, 'factory values' unticked) """
+    return is_radio(state) and not state.get('link_factory', True)
+
+
+def _range_check(key):
+    def check(value, _state=None):
+        low, high = link_limits(key)
+        num = checks.to_int(value)
+        if num is None or not low <= num <= high:
+            return 'wz_err_pw_range', (low, high)
+        return None
+    return check
+
+
+def link_values(state: dict) -> dict:
+    """ {parm key: value} the new port gets for LINK_KEYS (factory values, or the user's) """
+    kind = _kind(state)
+    ret = link_factory(kind)
+    if _custom_link(state):
+        if kind in TXC_KINDS and state.get('tx_confirm') in TX_CONFIRM_MODES:
+            ret['parm_tx_confirm'] = state.get('tx_confirm')
+        for key, field in (('parm_T1_max', 't1_max'), ('parm_T1_jitter', 't1_jitter')):
+            num = checks.to_int(state.get(field))
+            if num is not None and _range_check(key)(num) is None:
+                ret[key] = num
+    if kind not in KISS_KINDS:
+        ret['parm_tx_confirm'] = 'off'      # TX confirmation only exists on KISS ports
+    return ret
 
 
 def port_conflict(state: dict, port_cfgs: dict):
@@ -209,6 +262,18 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices)
                        default=list(calls)),
                  Field('st_none', KIND_INFO, 'wz_pw_no_stations', visible=lambda s: not calls),
              ]),
+        Step('link', 'wz_pw_link_title', help_key='wz_pw_link_help', icon='modem', visible=is_radio, fields=[
+            Field('link_factory', KIND_BOOL, 'wz_pw_link_factory', default=True),
+            Field('tx_confirm', KIND_CHOICE, 'wz_pw_tx_confirm', help_key='wz_pw_tx_confirm_help',
+                  visible=lambda s: _custom_link(s) and _kind(s) in TXC_KINDS,
+                  default=lambda s: link_factory(_kind(s))['parm_tx_confirm'],
+                  choices=[Choice('ptt', 'wz_pw_txc_ptt'), Choice('off', 'wz_pw_txc_off')]),
+            Field('t1_max', KIND_TEXT, 'wz_pw_t1_max', help_key='wz_pw_t1_max_help', width=8, visible=_custom_link, required=True,
+                  default=lambda s: str(link_factory(_kind(s))['parm_T1_max']), check=_range_check('parm_T1_max')),
+            Field('t1_jitter', KIND_TEXT, 'wz_pw_t1_jitter', help_key='wz_pw_t1_jitter_help', width=4,
+                  visible=_custom_link, required=True, default=lambda s: str(link_factory(_kind(s))['parm_T1_jitter']),
+                  check=_range_check('parm_T1_jitter')),
+        ]),
         Step('name', 'wz_pw_name_title', icon='port', check=_name_check, fields=[
             Field('port_name', KIND_TEXT, 'wz_port_name', check=checks.check_name, width=20,
                   default=lambda s: DEFAULT_NAMES.get(_kind(s), 'Port')),
@@ -241,6 +306,8 @@ def build_port_cfg(state: dict, port_id: int, new_cfg: dict) -> dict:
     cfg['parm_kiss_is_on'] = typ in KISSDEVICES
     from cfg.default_config import port_type_defaults      # lazy like getNew_port_cfg (no import cycle)
     cfg.update(port_type_defaults(typ))         # U2c B3: factory values of the type (new port)
+    if _kind(state) in RADIO_KINDS:
+        cfg.update(link_values(state))          # R42: TX confirmation, T1 at most, T1 random addition
     cfg['parm_kiss_multi_master'] = -1
     cfg['parm_axip_Multicast'] = False
     if typ == 'TELNET':
@@ -267,6 +334,12 @@ def plan(state: dict, port_cfgs: dict) -> list:
         changes.append(Change('port', 'wz_ch_tn_guest', new=_yes_no(state.get('tn_guest'))))
     else:
         changes.append(Change('port', 'wz_ch_stations', new=', '.join(state.get('stations') or [])))
+    if is_radio(state):
+        link = link_values(state)
+        if _kind(state) in TXC_KINDS:
+            changes.append(Change('port', 'wz_ch_tx_confirm', new=_yes_no(link['parm_tx_confirm'] == 'ptt')))
+        changes.append(Change('port', 'wz_ch_t1_max', new=f"{link['parm_T1_max']} ms"))
+        changes.append(Change('port', 'wz_ch_t1_jitter', new=f"{link['parm_T1_jitter']} %"))
     return changes
 
 
@@ -293,6 +366,8 @@ def notes(state: dict) -> list:
         if state.get('tn_guest'):
             ret.append(Note('wz_note_telnet_guest', icon='warn'))
         ret.append(Note('wz_note_telnet_pw', icon='info'))
+    if _kind(state) in TXC_KINDS and link_values(state)['parm_tx_confirm'] == 'ptt':
+        ret.append(Note('wz_note_tx_confirm', icon='info'))
     if not is_radio(state):
         ret.append(Note('wz_note_port_start', icon='info'))
     return ret

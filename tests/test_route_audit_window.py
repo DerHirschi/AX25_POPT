@@ -52,9 +52,10 @@ class TestRouteAuditWindow(unittest.TestCase):
         return [tuple(str(v) for v in tree.item(i, 'values')) for i in tree.get_children()]
 
     def test_overview_tiles(self):
-        self.assertEqual(self.win._nav.get_children(''), ('overview', 'ax25_routes'))
+        self.assertEqual(self.win._nav.get_children(''), ('overview', 'ax25_routes', 'suggestions'))
         self.assertTrue(self.pump(lambda: self.win._pending == 0 and self.win._tiles.tiles))
         self.assertEqual(self.win._tiles.tiles[('ax25_routes', 'routes')], '4')
+        self.assertTrue(self.pump(lambda: ('suggestions', 'suggestions') in self.win._tiles.tiles))
 
     def test_table_chain_and_detail(self):
         self.open_area()
@@ -86,6 +87,55 @@ class TestRouteAuditWindow(unittest.TestCase):
         self.assertEqual(len(text.splitlines()), 5)
         self.assertNotIn('MD1AAA', text)
         self.assertIn('Station 1', text)
+
+    def test_suggestions_tab(self):
+        # R6: list, reason of the chosen one, hide / show again; read only (no 'take over')
+        from core.route_audit.rules import Suggestion
+
+        def sug(rule, risk, target):
+            return Suggestion(f'{rule}|ax25|{target}', 'ax25', rule, 'ra_s_a3', {'digi': target}, 'ra_s_a3_reason',
+                              {'digi': target, 'days': 40, 'n': 2}, 'ra_s_a3_benefit', risk, basis=(rule, target))
+        a, b = sug('A3', 'low', 'MD2DIG'), sug('A2', 'medium', 'MD3DIG')
+        state = {'hidden': set()}
+
+        class Engine:
+            def suggestions(self, force=False, with_hidden=False):
+                open_ = [x for x in (b, a) if x.id not in state['hidden']]
+                out = {'time': 0.0, 'open': open_, 'counts': {}}
+                if with_hidden:
+                    out['hidden'] = [x for x in (b, a) if x.id in state['hidden']]
+                return out
+
+            def hide(self, x):
+                state['hidden'].add(x.id)
+
+            def unhide(self, sid):
+                state['hidden'].discard(sid)
+        self.hub.route_audit = Engine()
+        self.hub.run_job = lambda kind, pid, args, orig=self.hub.run_job: (
+            self.hub.route_audit.suggestions(args.get('force'), args.get('with_hidden'))
+            if kind == 'suggestions' else orig(kind, pid, args))
+        self.win._nav.selection_set('suggestions')
+        self.root.update()
+        tree = self.win._sug_tree.tree
+        self.assertTrue(self.pump(lambda: len(tree.get_children()) == 2))
+        self.assertTrue(self.win._routes_box.winfo_ismapped() == 0)
+        self.assertIn('(2)', self.win._nav.item('suggestions', 'text'))
+        tree.selection_set('1')
+        self.root.update()
+        self.assertIn('MD2DIG', self.win._sug_info['ra_s_reason'].cget('text'))
+        self.assertIn('40', self.win._sug_info['ra_s_reason'].cget('text'))
+        self.win._hide_suggestion()
+        self.assertTrue(self.pump(lambda: len(tree.get_children()) == 1))
+        self.win._hidden_var.set(True)
+        self.win.model.set_show_hidden(True)
+        self.assertTrue(self.pump(lambda: len(tree.get_children()) == 2))
+        self.assertIn(self.win._getTabStr('ra_s_hidden_mark'), tree.item('1', 'values')[3])
+        tree.selection_set('1')
+        self.root.update()
+        self.assertEqual(str(self.win._hide_btn.cget('text')), self.win._getTabStr('ra_s_unhide'))
+        self.win._hide_suggestion()
+        self.assertTrue(self.pump(lambda: state['hidden'] == set()))
 
     def test_lasting_refresh_fault_logged_once(self):
         # CLEANUP R39 T1: a refresh that fails every minute must not write a line every minute

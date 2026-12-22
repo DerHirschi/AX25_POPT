@@ -122,5 +122,63 @@ class TestDbTool(unittest.TestCase):
         self.assertTrue(popt_dbtool._default_db().startswith(popt_dbtool._ROOT))
 
 
+class TestDbToolExport(unittest.TestCase):
+    """ data plan S7: export / verify / import / check-mysql on SQLite (MySQL live in test_db_mysql_live) """
+    setUp = TestDbTool.setUp
+    run_tool = TestDbTool.run_tool
+    open_like_popt = TestDbTool.open_like_popt
+
+    def test_export_dry_run_then_apply_verify_import(self):
+        code, out = self.run_tool('export')
+        self.assertEqual(code, 0)
+        self.assertIn('dry run', out)
+        self.assertFalse(os.path.exists(self.bak))
+        code, out = self.run_tool('--backup-dir', self.bak, 'export', '--apply')
+        self.assertEqual(code, 0, out)
+        self.assertIn('DB export: ok', out)
+        (src,) = [os.path.join(self.bak, n) for n in os.listdir(self.bak)]
+        self.assertEqual(self.run_tool('verify', src)[0], 0)
+        target = os.path.join(self.dir, 'new_db')
+        code, out = self.run_tool('--db', target, 'import', src)
+        self.assertEqual(code, 0, out)
+        self.assertIn('dry run', out)
+        self.assertFalse(os.path.exists(target))
+        code, out = self.run_tool('--db', target, 'import', src, '--apply')
+        self.assertEqual(code, 0, out)
+        self.assertEqual(rows(target), rows(self.path))
+        code, out = self.run_tool('--db', target, 'import', src, '--apply')       # not empty any more
+        self.assertEqual(code, 2, out)
+        self.assertIn('not_empty', out)
+
+    def test_import_refused_while_open(self):
+        self.run_tool('--backup-dir', self.bak, 'export', '--apply')
+        (src,) = [os.path.join(self.bak, n) for n in os.listdir(self.bak)]
+        self.open_like_popt()
+        code, out = self.run_tool('import', src, '--apply')
+        self.assertEqual(code, 2)
+        self.assertIn('stop PoPT', out)
+
+    def test_damaged_export(self):
+        self.run_tool('--backup-dir', self.bak, 'export', '--apply')
+        (src,) = [os.path.join(self.bak, n) for n in os.listdir(self.bak)]
+        os.remove(os.path.join(src, db_export_manifest()))
+        self.assertEqual(self.run_tool('verify', src)[0], 1)
+        code, out = self.run_tool('--db', os.path.join(self.dir, 'x'), 'import', src, '--apply')
+        self.assertEqual(code, 1)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, 'x')))
+
+    def test_mysql_only_and_sqlite_only_commands(self):
+        code, out = self.run_tool('check-mysql')
+        self.assertEqual(code, 2)
+        code, out = self.run_tool('--mysql-db', 'popt_test', 'vacuum')
+        self.assertEqual(code, 2)
+        self.assertIn('SQLite only', out)
+
+
+def db_export_manifest():
+    from sql_db.db_export import MANIFEST
+    return MANIFEST
+
+
 if __name__ == '__main__':
     unittest.main()

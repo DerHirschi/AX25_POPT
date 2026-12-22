@@ -191,3 +191,78 @@ Antwort). MD0012 und MD01L-14 gehen je 2–3-mal ab und auf, das liegt unter
 5 Flaps/h und wird nur gezählt. Echo: MD0012 186 Ziele je Richtung (372
 Paare), weitere Nachbarn 39–77, nur Info. Hops 10/11 nur „unbekannt“,
 Hops 30/TT 60000 nur „unerreichbar“.
+
+6. Vorschläge (R6, nur lesend)
+──────────────────────────────────────────────────────────────────────────
+
+Regeln: core/route_audit/rules.py, reine Funktionen
+rule(data, now, cfg) -> [Suggestion]. Sie lesen, schreiben nichts, haben
+kein Tk und kein I/O.
+  data = {route_kind: {'routes': Zeilen (ROUTE_COLUMNS, letzte window_days
+          Tage), 'facts': facts() des Anbieters}}
+  Suggestion(id, kind, rule, title_key, params, reason_key, reason_params,
+             benefit_key, risk ('low'|'medium'|'high'), target (Fenster,
+             Schlüssel), basis, apply (R7; in R6 immer None), since,
+             evidence)
+  id ist stabil je Lage (Regel + worum es geht). basis ist das, worauf die
+  Begründung beruht. Ändert sie sich, gilt eine Ausblendung nicht mehr
+  (Nutzerentscheid F4).
+
+Regeln R6 (Schwellen in route_audit_cfg, Grenzen rules.LIMITS):
+  A1 ax25    Station wird über Digis connectet (mehr Connects über Digis als
+             direkt), ist aber in den letzten a1_direct_days (7) Tagen am
+             selben Port direkt gehört worden.                    Risiko mittel
+  A2 ax25    Ein Weg mit >= a2_min_tries (5) Versuchen hat < a2_bad_pct (30) %
+             Erfolg; ein anderer Weg zur selben Station am selben Port hat
+             >= a2_good_min (3) Versuche und >= a2_good_pct (70) %.   niedrig
+  A3 ax25    Ein Digi eines benutzten Connect-Wegs wurde seit a3_dead_days
+             (30) Tagen nicht gehört. Als gehört zählt die MH (facts
+             last_heard: Call -> letzte Hörzeit) und jeder gehörte Weg, in dem
+             er vorkommt. Nie gehört bedeutet unbekannt, kein Vorschlag.
+                                                                      niedrig
+  N1 netrom  Der beste Weg zu einem Ziel wechselte >= n1_changes (6)-mal in
+             24 h (facts best_changes_24h von netrom_routes).     mittel
+  N3 netrom  route_check meldet ein Paar seit >= n3_dead_h (24) h 'dead',
+             ohne Sperre. facts check: {'ziel|nachbar': Zustand} oder
+             {'ziel|nachbar': {'state', 'since', 'blocked'}}; ohne 'since'
+             kein Vorschlag.                                       mittel
+  N4 netrom  Ein Nachbar war in 24 h an >= n4_changes (12) Wechseln des
+             besten Wegs bei >= n4_dests (3) Zielen beteiligt.
+             facts suspects: {nachbar: {'changes': n, 'dests': m}}  hoch
+  N5 netrom  Der beste Weg zu einem Ziel wechselte in 24 h >= n5_changes (6)-mal
+             nur zwischen zwei Nachbarn, deren Qualität sich um weniger als
+             n5_diff_pct (20) % unterscheidet (Basis: die höhere).
+             facts pingpong: [{'dest', 'a', 'qa', 'b', 'qb', 'changes'}],
+             qa/qb jetzige Qualität 0..255 (Form DEV-NetRom, NETROM>STATISTIK-17).
+                                                                   hoch
+  N4/N5 wirken aufs ganze Netz: nur Hinweis und Sprung ins Routing-Fenster,
+  nie Übernehmen (auch nicht in R7).
+Es laufen nur Regeln, deren Art Daten hat. Eine fehlerhafte Regel wird
+gezählt und gedrosselt geloggt; die anderen laufen weiter.
+Später:
+  - P1/P2 (APRS) und B1/B2 (BBS) mit den Anbietern R4/R5;
+  - die Zeitachse (route_detail['bands']) mit den Verdachtsdaten von DEV-NetRom (S4);
+  - Übernehmen erst in R7.
+
+Engine: core/route_audit/engine.py, RouteAuditEngine. Sie läuft im
+Hub-Thread über hub.cached('suggestions', '', force=, with_hidden=, rev=).
+  - Gedrosselt auf einen Lauf je 300 s; force (Öffnen des Bereichs)
+    rechnet sofort.
+  - Sie sammelt routes() und facts() aller verfügbaren Anbieter mit
+    area 'routes'.
+  - Ausblenden: {id: [bis, basis-Signatur]}, 30 Tage oder bis sich die
+    Basis ändert. Abgelaufene Einträge fallen weg, höchstens 2000.
+    Gespeichert wird in route_audit_cfg['hidden'] (POPT_CFG; ohne den
+    Schlüssel nur im Speicher).
+  - Ergebnis: {'time', 'open', 'hidden' (mit with_hidden), 'counts'}.
+  - get_engine(hub) legt die Engine beim ersten Gebrauch an
+    (hub.route_audit).
+
+Fenster: Navigationseintrag „Vorschläge (n)“ nach den Anbietern.
+  - Tabelle mit Risiko, Art, Regel, Vorschlag und seit; hohes Risiko rot,
+    mittleres gelb, ausgeblendete grau.
+  - Unter der Tabelle Begründung, Nutzen und Risiko des gewählten
+    Vorschlags, dazu der Knopf Ausblenden bzw. Wieder zeigen und das
+    Häkchen „Ausgeblendete zeigen“. Hinweiszeile „nur Vorschläge“.
+  - Kachel „offene Vorschläge“ in der Übersicht und im Bereich.
+  - Kein Export, kein Hauptrahmen-Scroll.
