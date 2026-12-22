@@ -25,9 +25,10 @@ PoPT überträgt Dateien mit drei fremden Protokollen: AutoBIN (#BIN#, versteht 
 den Erweiterungen von TPK/FBB und YappC) und DIDADIT v0.91 (Blöcke mit Wiederholung und Kompression, Auswahl
 über das Flag `D` der PoPT-Kennung). PoPT folgt den Spezifikationen; die Abweichungen (DIDADIT-Blockgröße 2048,
 strenges Lesen des #BIN#-Kopfs, Erfolgszeile nur außerhalb von BBS/Knoten, verzögerte Antwort bei Rückfrage)
-stehen in Abschnitt 3. Getestet ist bisher nur PoPT↔PoPT im Loopback; Gegentests mit FBB, OpenBCM, LinKT und
-BPQ fehlen, dort heißt „kompatibel“ nur „nach Spezifikation, nicht gemessen“. Einstellungen: Zeitgeber und
-Kompression in `ft_cfg` (Abschnitte 1–3).
+stehen in Abschnitt 3. Gegen LinFBB 7.0.15 im Testnetz gemessen (r42): YAPP hoch und runter (YU/YD) sowie
+AutoBIN hoch (BPUT im FBBDOS); vor den #BIN#-Kopf setzt PoPT dafür nur dann ein CR, wenn die eigene letzte Zeile
+noch offen ist. Gegentests mit OpenBCM, LinKT und BPQ fehlen, dort heißt „kompatibel“ nur „nach Spezifikation,
+nicht gemessen“. Einstellungen: Zeitgeber und Kompression in `ft_cfg` (Abschnitte 1–3).
 
 WinSTOP-Punkte (`feature/ft-winstop` 06062234): DIDADIT setzt einen AutoBIN-Rest
 derselben Station fort (OFFSET/PARTMD5, 512 Bytes zurück, ohne Kompression); YAPP setzt nur dieselbe Datei
@@ -52,8 +53,11 @@ Frames (own words):
   header = CR "#BIN#" len ["#|" crc] ["#$" dosdate ["?"]] ["#" name] CR
   ```
 
-  PoPT always sends `#BIN#<len>#|<crc>#$<8 hex>[?]#<name>` with a leading CR (`build_bin_header`). CRC decimal
-  (16 bit, `fnc.crc_fnc.get_crc`), date = DOS ftime as 8 hex digits.
+  PoPT always sends `#BIN#<len>#|<crc>#$<8 hex>[?]#<name>` (`build_bin_header`). CRC decimal
+  (16 bit, `fnc.crc_fnc.get_crc`), date = DOS ftime as 8 hex digits. The leading CR goes only where our last
+  text on the link left the line open, or where PoPT does not know it (links the peer set up)
+  (`DefaultMODE.header_lead`): a BBS that waits for the header takes an empty line as input. FBB (`BPUT`)
+  then leaves the upload and reads the header as a command (live test r42).
 - Answer from the receiver: `#OK#`, `#OK#<name>`, `#OK#<name>#$<n>#<crc>` (resume), `#NO#<reason>`.
 - Abort, both sides: `<CR>#ABORT#<CR>` as a frame of its own.
 - Chat while sending: frames that start with `SP\-` and end with CR are text (at most 80 characters). PoPT sends

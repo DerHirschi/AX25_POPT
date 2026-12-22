@@ -13,6 +13,7 @@ from ax25.ax25_ft import ft_bin
 from ax25.ax25_ft import ft_rx_guard as guard
 from ax25.ax25_ft.ft_bin import parse_bin_header, parse_ok_answer, build_bin_header, \
     dos_ftime_encode, dos_ftime_decode
+from ax25.ax25_l3.fwd_connect import fwd_state
 from fnc.crc_fnc import get_crc
 from ft_loopback import FtLoopback, ft_env
 
@@ -151,11 +152,54 @@ class TestSend(_Base):
         os.utime(self.src, (time.time(), time.mktime((2022, 7, 8, 9, 10, 12, 0, 0, -1))))
         lb = FtLoopback()
         _ft, header = self.start(lb)
-        self.assertTrue(header.startswith(b'\r#BIN#'), header)    # leading CR (spec '<CR>#BIN#')
+        self.assertTrue(header.startswith(b'#BIN#'), header)      # our link, nothing sent before: no CR needed
         info = parse_bin_header(header)
         self.assertEqual(info['size'], len(DATA))
         self.assertEqual(info['crc'], get_crc(DATA))
         self.assertEqual(dos_ftime_decode(info['date']), os.path.getmtime(self.src))
+
+    # -- the CR before the header (FT bug hunt r42: FBB BPUT took the empty line as input and left the upload)
+    def header_after(self, lb, text_before=b'', queued_text=b''):
+        if text_before:
+            fwd_state(lb.tx).note_tx(text_before, 0.0)          # what AX25Conn.send_data notes on our links
+        ft = lb.start_tx(self.src, 'AutoBin')
+        if queued_text:
+            fwd_state(lb.tx).note_tx(queued_text, 0.0)          # sent after queueing, before the header goes
+        self.tx_until(lb)
+        return bytes(lb.tx.tx_wire)
+
+    def test_header_after_our_command_line_no_cr(self):
+        header = self.header_after(FtLoopback(), b'BPUT SRC.BIN\r')
+        self.assertTrue(header.startswith(b'#BIN#'), header)
+
+    def test_header_after_open_line_gets_cr(self):
+        header = self.header_after(FtLoopback(), b'Datei kommt: ')
+        self.assertTrue(header.startswith(b'\r#BIN#'), header)
+
+    def test_header_cr_decided_when_it_goes(self):
+        header = self.header_after(FtLoopback(), b'BPUT SRC.BIN\r', queued_text=b'prompt> ')
+        self.assertTrue(header.startswith(b'\r#BIN#'), header)
+
+    def test_header_on_a_link_the_peer_set_up_keeps_cr(self):
+        lb = FtLoopback()
+        lb.tx.is_incoming_conn = True                           # e.g. share download after the CLI prompt
+        header = self.header_after(lb, b'cmd\r')
+        self.assertTrue(header.startswith(b'\r#BIN#'), header)
+
+    def test_receiver_abort_after_the_data_was_handed_over(self):
+        """ FT bug hunt r42 (live B->A over two TNN): the whole file sits in the link buffer (state 9), the
+            receiver aborts - the rest must not go out (it arrived as QSO text), the transfer ends as aborted """
+        lb = FtLoopback()
+        ft, _ = self.start(lb)
+        lb.tx.rx_frame(b'#OK#\r')
+        self.tx_until(lb)
+        self.assertIn(DATA[-100:], bytes(lb.tx.tx_wire))         # handed over, not yet on the link
+        self.assertFalse(ft.done)
+        lb.tx.rx_frame(b'\r#ABORT#\r')
+        self.tx_until(lb)
+        self.assertEqual(bytes(lb.tx.tx_wire), b'')             # nothing more goes out, no BIN-TX OK either
+        self.assertTrue(ft.done)
+        self.assertNotIn(b'#ABORT#', lb.tx.qso_rx)
 
     def test_ok_with_name(self):
         lb = FtLoopback()

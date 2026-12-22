@@ -2017,6 +2017,15 @@ Fixes:
   jetzt ein- und ausschalten, mit Abstand in Minuten. Vorher stand er nur in der Konfiguration und war nie
   einschaltbar. Ab Werk aus; ein Import und das Fernformular schalten ihn nicht ein. Ein kürzerer Abstand gilt ab
   sofort, nicht erst nach dem alten.
+- Dateitransfer, AutoBIN an eine FBB: Der Upload mit BPUT im FBBDOS scheiterte, weil PoPT vor den #BIN#-Kopf eine
+  Leerzeile setzte; die FBB verließ damit den Empfang und las den Kopf als Befehl („is not a valid command“).
+  Die Leerzeile kommt jetzt nur noch, wenn unsere letzte Zeile auf der Verbindung noch offen ist.
+- Dateitransfer, AutoBIN senden: Bricht der Empfänger ab, nachdem die ganze Datei schon im Sendepuffer der
+  Verbindung lag, hört PoPT jetzt auf. Bisher ging der Rest der Datei trotzdem hinaus und erschien beim Empfänger
+  als Zeichensalat im QSO-Fenster.
+- Dateitransfer, Reiter „Freigaben“: Lässt sich ein Upload aus der Quarantäne nicht löschen, steht der Grund jetzt
+  unter dem Upload-Schalter („Upload … nicht gelöscht: nicht mehr da oder verändert“); bisher blieb die Zeile
+  ohne Hinweis stehen.
 - Dateitransfer: Lässt sich die Teildatei (.popt-part) nach dem Empfang nicht löschen (z. B. von einem Virenscanner
   unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
   fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …
