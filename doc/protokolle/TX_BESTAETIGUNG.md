@@ -82,7 +82,7 @@ fallback applies (section 5).
   The port keeps the mapping frame_id → connection.
 - Time base: `t_end` is `time.monotonic()`. For timers that calculate with `time.time()`, the port converts
   once.
-- The lines arrive via the log listener of the process manager (`attach(manager, instanz, tracker)`, reader
+- The lines arrive via the log listener of the process manager (`attach(manager, instance_name, tracker)`, reader
   thread). The state machine is only touched from the port loop.
 
 ## 4a. Port (DEV-TNC)
