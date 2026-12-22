@@ -66,6 +66,14 @@ class GuiUtilities:
         except Exception as ex:
             logger.error(f'TNN wizard: {ex!r}', exc_info=True)
 
+    def _open_bbs_wizard(self):
+        """ Settings > Mailbox assistant (DEV-Wizard W9); imported late like the port wizard. """
+        try:
+            from gui.wizard.bbs_app import open_bbs_wizard
+            open_bbs_wizard(self._root_cl)
+        except Exception as ex:
+            logger.error(f'BBS wizard: {ex!r}', exc_info=True)
+
     def _open_node_wizard(self):
         """ Settings > Node assistant (DEV-Wizard W10); imported late like the port wizard. """
         try:
@@ -183,6 +191,7 @@ class GuiUtilities:
             'wizard_node':           self._open_node_wizard,
             'wizard_netrom':         self._open_netrom_wizard,
             'wizard_converse':       self._open_converse_wizard,
+            'wizard_bbs':            self._open_bbs_wizard,
             'wizard_tnn':            self._open_tnn_wizard,
             'port_group':            lambda: win('port_group'),                 # PRIO 12 / PG-4
             'dama_diag':             lambda: win('dama_diag'),                  # PRIO 46

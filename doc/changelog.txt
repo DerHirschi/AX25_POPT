@@ -601,6 +601,13 @@ Neu:
     eine Liste zum Abhaken, was von Hand zu tun bleibt, auch als Textdatei. Auf Wunsch übernimmt er auch die
     Texte: CTEXT.TXT als Begrüßung, INFO.TXT als Info-Text und CTEXT.<Port> als Zusatz auf dem zugeordneten
     PoPT-Port (angehängt wie bei TNN). Vorhandene Texte nur mit Haken überschreiben.
+  - Mailbox einrichten (Einstellungen › Mailbox-Assistent): nur Postfach (PMS) oder Mailbox mit Forward,
+    Mailbox-Rufzeichen (vorhandene Station vom Typ BOX oder neue, Vorschlag eigenes Rufzeichen mit SSID 8), Sysop,
+    H-Adresse (z. B. #HH.DEU.EU, mit Forward nötig, Prüfung wie in den BBS-Einstellungen) und die Ports (ohne
+    Telnet), an denen Nutzer die Mailbox connecten. Gespeichert wird erst die Station mit den Ports, dann die
+    Mailbox wie in den BBS-Einstellungen; alle anderen BBS-Einstellungen und die Partner bleiben. Die Mailbox
+    wählt nie selbst an: Wird Forward hier eingeschaltet, bleiben die Forward-Verbindungen aus, bis man sie in
+    den BBS-Einstellungen einschaltet. Am Ende führt ein Knopf zu den BBS-Einstellungen für die Forward-Partner.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
   - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
     Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
