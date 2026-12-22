@@ -16,6 +16,7 @@ caller. The lock is released in every case.
 """
 import os
 import threading
+import time
 from contextlib import contextmanager
 
 from cfg.logger_config import logger
@@ -37,6 +38,10 @@ class DBBase:
     db = None
     error = False
     MYSQL = False
+    _lost_since = None                    # time.time() when the connection was lost in operation (L2)
+    _lost_reason = ''
+    _dropped = 0                          # calls answered with their default since then (data not stored/read)
+    _state_listeners = ()
 
     def _init_base(self):
         self._lock = threading.RLock()    # serialises all access to the shared connection
@@ -98,6 +103,8 @@ class DBBase:
         self._acquire(write=commit)
         try:
             if self.db is None:
+                if self._lost_since is not None:
+                    self._dropped += 1
                 return default
             ret = func(self.db)
             if commit and not self._tx_depth:
@@ -116,8 +123,39 @@ class DBBase:
 
     def _connection_lost(self, error):
         logger.error(self._logTag + f"connection lost, database disabled: {error or 'no connection'}")
+        first = self.db is not None and self._lost_since is None
         self.error = True
         self.db = None
+        if first:
+            self._lost_since = time.time()
+            self._lost_reason = str(error or 'no connection')[:200]
+            self._notify_state()
+
+    ############################################
+    # State for the user (L2, gap audit R42 part 2): a database lost in operation was only a log line, while BBS
+    # mails, APRS, statistics and BIDs were dropped without a word.
+    def db_state(self) -> dict:
+        """ Any thread, no DB access: {'ok': bool, 'backend': 'sqlite'|'mysql', 'lost_since': epoch or None,
+            'reason': str, 'dropped': calls answered without the database since the loss}.
+            ok is False also when the database could not be opened at start (lost_since None then). """
+        return {'ok': self.db is not None and not self.error, 'backend': 'mysql' if self.MYSQL else 'sqlite',
+                'lost_since': self._lost_since, 'reason': self._lost_reason, 'dropped': self._dropped}
+
+    def add_state_listener(self, callback):
+        """ callback(db_state()) once when the connection is lost in operation. It runs in the thread that met the
+            loss, under the DB lock: it must be quick and must not use the database (queue the message). """
+        self._state_listeners = tuple(self._state_listeners) + (callback,)
+
+    def remove_state_listener(self, callback):
+        self._state_listeners = tuple(cb for cb in self._state_listeners if cb != callback)    # bound methods: ==
+
+    def _notify_state(self):
+        state = self.db_state()
+        for callback in self._state_listeners:
+            try:
+                callback(state)
+            except Exception as e:
+                logger.error(self._logTag + f"state listener failed: {e!r}")
 
     def _rollback(self):
         """ Under the lock. A failing rollback must not hide the original error. """
@@ -168,7 +206,7 @@ class DBBase:
         opened: as _run. Returns the rows, None when the database is not available.
         """
         if self.db is None:
-            return None
+            return self._run(query, data)       # None; counted as dropped after a loss
         reader = self._get_reader()
         if reader is None or (self._tx_depth and getattr(self._lock, '_is_owned', lambda: True)()):
             return self._run(query, data)

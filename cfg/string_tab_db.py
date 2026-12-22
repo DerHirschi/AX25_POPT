@@ -89,6 +89,30 @@ _ROWS = {
         '{} : chemin absolu ou vide', '{}: absolutní cesta nebo prázdné', '{}: ścieżka bezwzględna lub puste',
         '{}: caminho absoluto ou vazio', '{}: percorso assoluto o vuoto', '{}: абсолютный путь или пусто',
         '{}: абсолютний шлях або порожньо', '{}: ruta absoluta o vacío'),
+    # L2: the database was lost in operation; {} = reason (from the driver, may be English)
+    'db_lost_msg': (
+        'Datenbank ausgefallen ({}): BBS-Mails, APRS-Daten und Statistik werden nicht mehr gespeichert. '
+        'Bitte die Datenbank prüfen und PoPT neu starten.',
+        'Database lost ({}): BBS mails, APRS data and statistics are no longer stored. '
+        'Please check the database and restart PoPT.',
+        'Database uitgevallen ({}): BBS-berichten, APRS-gegevens en statistiek worden niet meer opgeslagen. '
+        'Controleer de database en herstart PoPT.',
+        'Base de données perdue ({}) : les messages BBS, les données APRS et les statistiques ne sont plus '
+        'enregistrés. Vérifiez la base et redémarrez PoPT.',
+        'Databáze vypadla ({}): zprávy BBS, data APRS a statistika se už neukládají. '
+        'Zkontrolujte databázi a restartujte PoPT.',
+        'Baza danych niedostępna ({}): wiadomości BBS, dane APRS i statystyka nie są już zapisywane. '
+        'Sprawdź bazę i uruchom PoPT ponownie.',
+        'Base de dados perdida ({}): mensagens BBS, dados APRS e estatística já não são guardados. '
+        'Verifique a base de dados e reinicie o PoPT.',
+        'Database non disponibile ({}): messaggi BBS, dati APRS e statistiche non vengono più salvati. '
+        'Controllare il database e riavviare PoPT.',
+        'База данных недоступна ({}): письма BBS, данные APRS и статистика больше не сохраняются. '
+        'Проверьте базу и перезапустите PoPT.',
+        'База даних недоступна ({}): листи BBS, дані APRS і статистика більше не зберігаються. '
+        'Перевірте базу та перезапустіть PoPT.',
+        'Base de datos perdida ({}): los mensajes BBS, los datos APRS y la estadística ya no se guardan. '
+        'Compruebe la base de datos y reinicie PoPT.'),
 }
 
 
