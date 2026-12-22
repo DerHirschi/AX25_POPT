@@ -4,7 +4,8 @@ Mailbox setup wizard window (DEV-Wizard W9): 'Settings > Mailbox assistant ...' 
 Builds the run from POPT_CFG (BBS config, ports, stations) and shows it in a WizardWindow over the main window.
 Finish stores the BOX station and the port assignment, then the BBS config through BBS.apply_cfg of the
 running BBS (same path as the BBS settings), without a running BBS through bbs_cfg_check.apply_offline.
-Forward connects are never switched on here. The done page offers the BBS settings for the forward partners.
+Forward connects are never switched on here. The done page offers the forward partner wizard (W7) and the BBS
+settings.
 Only one mailbox wizard at a time.
 """
 from cfg.logger_config import logger
@@ -32,6 +33,11 @@ def open_bbs_settings(main_gui):
     return manager.open_settings_window('pms_all_sett')
 
 
+def _open_fwd(main_gui):
+    from gui.wizard.fwd_app import open_fwd_wizard       # late: fwd_app imports this module
+    return open_fwd_wizard(main_gui)
+
+
 def open_bbs_wizard(main_gui):
     """ main_gui: gui.guiMain.guiMain.PoPT_GUI_Main (main_win, get_PH_mainGUI). """
     win = _OPEN.get('win')
@@ -53,7 +59,8 @@ def open_bbs_wizard(main_gui):
 
     try:
         win = WizardWindow(run, master=main_gui.main_win, lang_key='', lang=lang, on_close=on_close,
-                           followups=[('wz_bb_next_settings', lambda: open_bbs_settings(main_gui))])
+                           followups=[('wz_bb_next_partner', lambda: _open_fwd(main_gui)),
+                                      ('wz_fw_next_settings', lambda: open_bbs_settings(main_gui))])
     except Exception as ex:
         logger.error(f'BBS wizard: window failed: {ex!r}', exc_info=True)
         return None
