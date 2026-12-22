@@ -165,6 +165,8 @@ class PortSettingsWin(ttk.Frame):
 
         if self._need_GUI_reinit:
             self._popt_handler.port_manager.unblock_all_ports()
+        # the settings window keeps OK from closing while a port has invalid input (K7, Cleanup hunt r42)
+        self.errors = list(error_lines)
         if error_lines:
             messagebox.showerror(get_strTab('pset_err_title', self._lang),
                                  '\n'.join(error_lines + ['', get_strTab('pset_err_hint', self._lang)]),
