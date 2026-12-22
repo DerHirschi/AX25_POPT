@@ -1,0 +1,8 @@
+# PoPT CLI help (pipe, en) - lines <= 79 chars, see data/help/README.txt
+@short Pipes: show their state (sysop)
+@syntax PIPE
+@see DXMODE
+Shows every pipe with name, port, kind, backend, state (off, starting, up,
+waiting, error), bytes radio to backend (RX) and back (TX) and destination
+call. Below, the target without a full address and the last error if any.
+Read only; pipes are set up in the GUI. Only after SYS.

@@ -25,6 +25,10 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI-Befehl DXMODE (Sysop): DXMODE zeigt, ob der DX-Modus an ist, auf welchen Ports, seit wann und wie lange
+  noch. DXMODE ON [Port …] [nM] schaltet ihn ein (höchstens n Minuten), DXMODE OFF aus. Hilfe de/en.
+- CLI-Befehl PIPE (Sysop, nur lesen): Zustand aller Pipes mit Port, Art, Backend, Zustand, Bytes in beide
+  Richtungen, Ziel ohne volle Adresse und letztem Fehler. Hilfe de/en.
 - Kennung {PoPT-...}: neues Flag C. PoPT kündigt damit an, dass es //COMP von dieser Station annimmt (nicht,
   wenn die Station in der User-DB auf comp_peer „aus“ steht oder COMP von außen global aus ist). Nie in der
   BBS-SID, nie vom MCast-Server. Die Kennung eines PoPT-Converse-Hosts ({PoPT-Conv-...}) wird jetzt richtig
