@@ -69,9 +69,6 @@ ENTRIES = [
        'For QSO, monitor and input. Empty = automatically a Unicode capable monospace font (DejaVu Sans Mono, '
        'Noto Sans Mono, Consolas, Courier: the first one there). Else the name of a font family.'),
       'str', max_len=64, owner=_OWNER),
-    _bool('gui_parm_qso_timestamp', 'gui', ('Zeitstempel im QSO', 'Time stamp in the QSO'),
-          ('Zeit vor jeder Zeile im QSO-Fenster. Ab Werk aus.',
-           'Time in front of every line in the QSO window. Off by default.')),
     P(_BASE + 'param_autosave', 'gui', ('Automatisch speichern', 'Autosave'),
       ('Abstand zwischen zwei automatischen Speicherungen der Konfiguration, 0 = aus.',
        'Interval between two automatic saves of the configuration, 0 = off.'),
