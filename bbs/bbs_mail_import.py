@@ -16,6 +16,24 @@ def get_mail_import():
     return take_mail_import()[0]
 
 
+# '.work' files that could be neither removed nor renamed (read-only dir): path -> (size, mtime). Without this
+# mark the same file would be imported (or reported) again every round (Cleanup NIT on dd816743).
+_STUCK = {}
+
+
+def _stat_key(path):
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return st.st_size, st.st_mtime_ns
+
+
+def _mark_stuck(work_file, why):
+    _STUCK[work_file] = _stat_key(work_file)
+    BBS_LOG.error(LOG_TAG + f"{why}; {work_file} is skipped until it changes, please move it away by hand")
+
+
 def take_mail_import(import_file: str = ''):
     """ L28 (Lücken-Audit R42 T2): the import file was emptied before it was parsed; a file with a format error
         was lost. Now it is renamed to '.work' first (atomic: a writer starts a new file), parsed, and only
@@ -23,6 +41,12 @@ def take_mail_import(import_file: str = ''):
         Returns (mails, bad_file or '') """
     import_file = import_file or CFG_bbs_import_path + CFG_bbs_import_file
     work_file = import_file + '.work'
+    if work_file in _STUCK:
+        if _STUCK[work_file] is not None and _STUCK[work_file] == _stat_key(work_file):
+            log_throttled(BBS_LOG, logging.WARNING, ('mail_import', 'stuck'),
+                          LOG_TAG + f"{work_file} already handled but not removable, import paused")
+            return [], ''
+        del _STUCK[work_file]                   # changed or gone: handle it again
     try:
         if not os.path.exists(work_file):       # a '.work' left by a crash is taken first
             if not os.path.getsize(import_file):
@@ -41,13 +65,16 @@ def take_mail_import(import_file: str = ''):
         try:
             os.remove(work_file)
         except OSError as e:
-            BBS_LOG.error(LOG_TAG + f"can't remove {work_file}: {e!r}, the mails are imported anyway")
+            try:
+                os.replace(work_file, import_file + time.strftime('.done-%Y%m%d-%H%M%S'))
+            except OSError:
+                _mark_stuck(work_file, f"can't remove {work_file}: {e!r}, the mails are imported anyway")
         return mails, ''
     bad_file = import_file + time.strftime('.bad-%Y%m%d-%H%M%S')
     try:
         os.replace(work_file, bad_file)
     except OSError as e:
-        BBS_LOG.error(LOG_TAG + f"can't keep the bad import file {work_file}: {e!r}")
+        _mark_stuck(work_file, f"format error, can't rename the bad import file {work_file}: {e!r}")
         return [], work_file
     BBS_LOG.error(LOG_TAG + f"format error ({len(mails)} complete mail(s)), nothing imported, kept: {bad_file}")
     return [], bad_file

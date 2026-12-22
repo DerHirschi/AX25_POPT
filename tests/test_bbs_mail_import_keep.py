@@ -75,5 +75,71 @@ class Keep(unittest.TestCase):
         self.assertIn('import.poxt.bad-1', box.send_sysop_msg.call_args[0][1])
 
 
+
+class NoRepeat(Keep):
+    """ Cleanup NIT on dd816743: a '.work' that can be neither removed nor renamed must not be imported (or
+        reported) again every round """
+
+    def setUp(self):
+        super().setUp()
+        imp._STUCK.clear()
+        self.addCleanup(imp._STUCK.clear)
+
+    def test_remove_fails_renamed_to_done(self):
+        self.write(GOOD)
+        real_replace = os.replace
+        with mock.patch.object(imp.os, 'remove', side_effect=PermissionError('ro')):
+            mails, bad = imp.take_mail_import(self.file)
+        self.assertEqual((len(mails), bad), (1, ''))
+        self.assertFalse(os.path.exists(self.file + '.work'))
+        self.assertEqual(len(glob.glob(self.file + '.done-*')), 1)
+        self.assertIs(os.replace, real_replace)
+
+    def test_remove_and_rename_fail_imported_once(self):
+        self.write(GOOD)
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if '.done-' in dst:
+                raise PermissionError('ro')
+            return real_replace(src, dst)
+        with mock.patch.object(imp.os, 'remove', side_effect=PermissionError('ro')), \
+                mock.patch.object(imp.os, 'replace', side_effect=replace):
+            first = imp.take_mail_import(self.file)
+            second = imp.take_mail_import(self.file)
+            third = imp.take_mail_import(self.file)
+        self.assertEqual(len(first[0]), 1)
+        self.assertEqual((second, third), (([], ''), ([], '')))
+        self.assertTrue(os.path.exists(self.file + '.work'))
+
+    def test_bad_not_renamable_reported_once(self):
+        self.write(OPEN)
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if '.bad-' in dst:
+                raise PermissionError('ro')
+            return real_replace(src, dst)
+        with mock.patch.object(imp.os, 'replace', side_effect=replace):
+            first = imp.take_mail_import(self.file)
+            second = imp.take_mail_import(self.file)
+        self.assertEqual(first, ([], self.file + '.work'))
+        self.assertEqual(second, ([], ''))
+
+    def test_changed_work_file_taken_again(self):
+        self.write(OPEN)
+        real_replace = os.replace
+
+        def replace(src, dst):
+            if '.bad-' in dst:
+                raise PermissionError('ro')
+            return real_replace(src, dst)
+        with mock.patch.object(imp.os, 'replace', side_effect=replace):
+            imp.take_mail_import(self.file)
+        with open(self.file + '.work', 'wb') as f:          # the sysop fixed it in place
+            f.write(GOOD)
+        mails, bad = imp.take_mail_import(self.file)
+        self.assertEqual((len(mails), bad), (1, ''))
+
 if __name__ == '__main__':
     unittest.main()
