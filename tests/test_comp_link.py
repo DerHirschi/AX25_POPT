@@ -1,7 +1,11 @@
-""" ax25_comp.comp_link: switching of the online compression (SP //COMP, TOP #HUF#), no codec """
+""" ax25_comp.comp_link: switching of the online compression (SP //COMP, TOP #HUF#) with the codec """
 import unittest
 
-from ax25.ax25_comp.comp_link import CompLink, Out, sid_family, FAMILY_SP, FAMILY_TOP, ASK_TIMEOUT, LINE_MAX
+from ax25.ax25_comp import huff_comp
+from ax25.ax25_comp.comp_link import (CompLink, Out, TopMonitor, limit_paclen, monitor_sp, sid_family,
+                                      FAMILY_SP, FAMILY_TOP, ASK_TIMEOUT, LINE_MAX)
+
+PACLEN = 128
 
 
 class Clock:
@@ -12,97 +16,139 @@ class Clock:
         return self.t
 
 
-def pair(family, ready=True):
+def pair(family, allow=True):
     clock = Clock()
-    return CompLink(family, ready, clock), CompLink(family, ready, clock), clock
+    return (CompLink(family, allow_peer=allow, clock=clock), CompLink(family, allow_peer=allow, clock=clock),
+            clock)
 
 
-def deliver(outs, to):
-    """ the lines of one side arrive at the other; returns its answers. A packed line must meet an rx that is on,
-        a plain one an rx that is off: otherwise the receiver could not read it. """
-    answers = []
+def wire(sender, out_or_data, packed=None):
+    """ info fields as they go on air for an Out, or for text sent with the sender's current TX state """
+    if isinstance(out_or_data, Out):
+        data, packed = out_or_data
+    else:
+        data, packed = out_or_data, sender.tx
+    if packed:
+        return sender.pack(data, PACLEN)
+    return [data[i:i + PACLEN] for i in range(0, len(data), PACLEN)]
+
+
+def deliver(sender, outs, to):
+    """ the lines of sender arrive at to; returns (text seen by to, its answers) """
+    text, answers = b'', []
     for out in outs:
-        assert out.packed == to.rx, (out, to.state())
-        answers += to.feed(out.text)
-    return answers
+        for frame in wire(sender, out):
+            got, ans = to.receive(frame)
+            text += got
+            answers += ans
+    return text, answers
+
+
+def talk(sender, data, to):
+    return deliver(sender, [data], to)[0]
 
 
 class TestSp(unittest.TestCase):
 
-    def test_on_and_off(self):
+    def test_on_text_off(self):
         a, b, _ = pair(FAMILY_SP)
         req = a.start()
         self.assertEqual(req, [Out(b'//COMP 1\r', False)])
-        self.assertEqual(a.state(), 'ask')
-        ans = deliver(req, b)
-        self.assertEqual(ans, [Out(b'//COMP 1\r', False)])
+        self.assertEqual(a.state(), 'on')                       # at once, no answer expected
+        self.assertEqual(deliver(a, req, b), (b'//COMP 1\r', []))
         self.assertEqual(b.state(), 'on')
-        self.assertEqual(deliver(ans, a), [])                   # the answer is not answered again
-        self.assertEqual(a.state(), 'on')
-        self.assertTrue(a.peer_can and b.peer_can)
+        self.assertTrue(b.peer_can)
+        text = b'Hallo MD1ABC, das ist ein Test der Kompression.\r' * 5
+        self.assertEqual(talk(a, text, b), text)
+        self.assertEqual(talk(b, text, a), text)
+        self.assertLess(a.tx_comp, a.tx_raw)
         req = a.stop()
-        self.assertEqual(req, [Out(b'//COMP 0\r', True)])
-        self.assertEqual(a.state(), 'ask')
-        ans = deliver(req, b)
-        self.assertEqual(b.state(), 'off')
-        self.assertEqual(deliver(ans, a), [])
+        self.assertEqual(req, [Out(b'//COMP 0\r', True)])       # still packed
         self.assertEqual(a.state(), 'off')
+        self.assertEqual(deliver(a, req, b), (b'//COMP 0\r', []))
+        self.assertEqual(b.state(), 'off')
+        self.assertEqual(talk(a, b'plain\r', b), b'plain\r')
 
-    def test_no_second_switch_while_one_is_under_way(self):
-        a, _, _ = pair(FAMILY_SP)
-        a.start()
+    def test_second_on_does_nothing(self):
+        a, b, _ = pair(FAMILY_SP)
+        deliver(a, a.start(), b)
         self.assertEqual(a.start(), [])
-        self.assertEqual(a.stop(), [])
-        self.assertEqual(a.state(), 'err')
+        self.assertEqual(b.feed(b'//COMP 1\r'), [])
+        self.assertEqual(b.state(), 'on')
 
     def test_both_start_at_once(self):
         a, b, _ = pair(FAMILY_SP)
         ra, rb = a.start(), b.start()
-        self.assertEqual(deliver(ra, b), [])
-        self.assertEqual(deliver(rb, a), [])
+        self.assertEqual(deliver(a, ra, b)[1], [])
+        self.assertEqual(deliver(b, rb, a)[1], [])
         self.assertEqual((a.state(), b.state()), ('on', 'on'))
 
-    def test_timeout(self):
-        a, _, clock = pair(FAMILY_SP)
+    def test_remote_on_off(self):
+        a, b, _ = pair(FAMILY_SP)
+        self.assertEqual(b.feed(b'//comp on\r'), [Out(b'//COMP 1\r', False)])
+        self.assertEqual(b.state(), 'on')
+        self.assertEqual(b.feed(b'//Comp  OFF\r'), [Out(b'//COMP 0\r', True)])
+        self.assertEqual(b.state(), 'off')
+
+    def test_peer_not_allowed(self):
+        a, b, _ = pair(FAMILY_SP, allow=False)
+        deliver(a, a.start(), b)
+        self.assertEqual(b.state(), 'err')
+        self.assertFalse(b.rx)
+        self.assertTrue(b.peer_can)
+        b.feed(b'//COMP 0\r')                                   # switching off always acts
+        self.assertFalse(b.tx or b.rx)
+
+    def test_disconnect(self):
+        a, _, _ = pair(FAMILY_SP)
         a.start()
-        clock.t += ASK_TIMEOUT - 1
-        a.check()
-        self.assertEqual(a.state(), 'ask')
-        clock.t += 2
-        a.check()
-        self.assertEqual(a.state(), 'err')
-        self.assertFalse(a.tx or a.rx)
-        self.assertEqual(len(a.start()), 1)                     # a new try clears the error
+        self.assertEqual(a.stop(before_disconnect=True), [Out(b'//COMP 0\r', True)])
+
+    def test_bad_frame_is_plain(self):
+        a, _, _ = pair(FAMILY_SP)
+        a.start()
+        self.assertEqual(a.receive(bytes.fromhex('03 49 21')), (bytes.fromhex('03 49 21'), []))
+        self.assertEqual(a.receive(bytes.fromhex('FF 41')), (b'A', []))     # the documented 0xFF case
+
+    def test_frames_fit_paclen(self):
+        a, _, _ = pair(FAMILY_SP)
+        a.start()
+        for frame in a.pack(bytes(range(256)) * 4, 255):
+            self.assertLessEqual(len(frame), 255)
 
 
 class TestTop(unittest.TestCase):
 
-    def test_on_and_off(self):
+    def test_on_text_off(self):
         a, b, _ = pair(FAMILY_TOP)
         req = a.start()
         self.assertEqual(req, [Out(b'\r#HUF:ON#\r', False)])
-        self.assertEqual((a.state(), a.tx, a.rx), ('ask', True, False))     # TOP: TX at once, RX after the answer
-        ans = deliver(req, b)
+        self.assertEqual((a.state(), a.tx, a.rx), ('ask', True, False))
+        text, ans = deliver(a, req, b)
         self.assertEqual(ans, [Out(b'\r#HUF:1#\r', False)])
         self.assertEqual(b.state(), 'on')
-        deliver(ans, a)
+        deliver(b, ans, a)
         self.assertEqual(a.state(), 'on')
+        text = b'73 de MD1ABC, Test der Framegrenze.\r' * 9
+        self.assertEqual(talk(a, text, b), text)
+        self.assertEqual(talk(b, text, a), text)
         req = a.stop()
-        self.assertEqual(req, [Out(b'\r#HUF:OFF#\r', True)])    # still packed
+        self.assertEqual(req, [Out(b'\r#HUF:OFF#\r', True)])
         self.assertEqual(a.state(), 'ask')
-        ans = deliver(req, b)
-        self.assertEqual(ans, [Out(b'\r#HUF:0#\r', True)])      # answered still packed
+        _, ans = deliver(a, req, b)
+        self.assertEqual(ans, [Out(b'\r#HUF:0#\r', True)])
         self.assertEqual(b.state(), 'off')
-        deliver(ans, a)
+        deliver(b, ans, a)
         self.assertEqual(a.state(), 'off')
+        self.assertEqual(talk(a, b'plain\r', b), b'plain\r')
 
     def test_no_before_disconnect(self):
         a, b, _ = pair(FAMILY_TOP)
-        deliver(deliver(a.start(), b), a)
+        deliver(b, deliver(a, a.start(), b)[1], a)
         req = a.stop(before_disconnect=True)
         self.assertEqual(req, [Out(b'\r#HUF:NO#\r', True)])
         self.assertEqual(a.state(), 'off')
-        self.assertEqual(deliver(req, b), [])
+        self.assertEqual(deliver(a, req, b)[1], [])
         self.assertEqual(b.state(), 'off')
 
     def test_split_over_frames(self):
@@ -119,6 +165,26 @@ class TestTop(unittest.TestCase):
             self.assertEqual(b.feed(text), [], text)
         self.assertEqual(b.state(), 'off')
 
+    def test_peer_not_allowed_but_zero_always(self):
+        a, b, _ = pair(FAMILY_TOP, allow=False)
+        self.assertEqual(b.feed(b'#HUF:ON#\r'), [])
+        self.assertEqual(b.state(), 'err')
+        b.set(True, True)
+        b.feed(b'#HUF:0#\r')
+        self.assertEqual((b.tx, b.rx), (True, False))
+
+    def test_timeout(self):
+        a, _, clock = pair(FAMILY_TOP)
+        a.start()
+        clock.t += ASK_TIMEOUT - 1
+        a.check()
+        self.assertEqual(a.state(), 'ask')
+        clock.t += 2
+        a.check()
+        self.assertEqual(a.state(), 'err')
+        self.assertFalse(a.tx or a.rx)
+        self.assertEqual(len(a.start()), 1)                     # a new try clears the error
+
     def test_one_direction(self):
         a, _, _ = pair(FAMILY_TOP)
         a.set(tx=True, rx=False)
@@ -126,18 +192,24 @@ class TestTop(unittest.TestCase):
         a.set(tx=False, rx=True)
         self.assertEqual(a.state(), 'rx')
 
+    def test_rx_on_resets_decoder(self):
+        a, _, _ = pair(FAMILY_TOP)
+        a.set(False, True)
+        a.receive(bytes.fromhex('9F E4 05 41'))                 # a raw unit cut off
+        a.set(False, False)
+        a.set(False, True)
+        self.assertEqual(a.receive(huff_comp.top_pack(b'eeee'))[0], b'eeee')
+
 
 class TestWithoutCodec(unittest.TestCase):
-    """ fail-closed: no codec, nothing is switched on, no answer that would make the peer pack """
 
     def test_refused(self):
         for family, req in ((FAMILY_SP, b'//COMP 1\r'), (FAMILY_TOP, b'\r#HUF:ON#\r')):
-            a = CompLink(family, codec_ready=False)
+            a = CompLink(family, codec_ready=False, allow_peer=True)
             self.assertEqual(a.start(), [], family)
             self.assertEqual(a.feed(req), [], family)
             self.assertFalse(a.tx or a.rx, family)
             self.assertEqual(a.state(), 'err', family)
-            self.assertTrue(a.peer_can, family)                 # but we know now that the peer can
             a.set(True, True)
             self.assertFalse(a.tx or a.rx, family)
 
@@ -149,18 +221,28 @@ class TestWithoutCodec(unittest.TestCase):
 class TestFeedLimits(unittest.TestCase):
 
     def test_long_input_keeps_little(self):
-        a = CompLink(FAMILY_SP, True)
+        a = CompLink(FAMILY_SP, allow_peer=True)
         a.feed(b'x' * 100000)
         self.assertLessEqual(len(a._buf), LINE_MAX + 1)
-        self.assertEqual(a.feed(b'\r//COMP 1\r'), [Out(b'//COMP 1\r', False)])
+        a.feed(b'\r//COMP 1\r')
+        self.assertEqual(a.state(), 'on')
 
-    def test_any_bytes(self):
-        a = CompLink(FAMILY_TOP, True)
-        a.feed(bytes(range(256)) * 20)
-        self.assertEqual(a.state(), 'off')
+    def test_any_frames(self):
+        import random
+        rng = random.Random('comp-link')
+        for family in (FAMILY_SP, FAMILY_TOP):
+            a = CompLink(family, allow_peer=True)
+            a.set(True, True)
+            for _ in range(500):
+                text, _ = a.receive(bytes(rng.getrandbits(8) for _ in range(rng.randint(0, 260))))
+                self.assertIsInstance(text, bytes)
 
 
-class TestSid(unittest.TestCase):
+class TestPaclenSid(unittest.TestCase):
+
+    def test_limit_paclen(self):
+        self.assertEqual(limit_paclen(256), (255, True))
+        self.assertEqual(limit_paclen(128), (128, False))
 
     def test_families(self):
         self.assertEqual(sid_family('[SP-9.75-C$]'), FAMILY_SP)
@@ -179,10 +261,27 @@ class TestSid(unittest.TestCase):
         self.assertTrue(a.peer_can)
 
 
+class TestMonitor(unittest.TestCase):
+
+    def test_sp(self):
+        self.assertEqual(monitor_sp(bytes.fromhex('03 49 20')), b'eeee')
+        self.assertIsNone(monitor_sp(b'Hallo Welt\r'))
+
+    def test_top_one_direction(self):
+        mon = TopMonitor()
+        self.assertIsNone(mon.feed(b'\r#HUF:ON#\r', ns=0))
+        self.assertTrue(mon.on)
+        self.assertEqual(mon.feed(huff_comp.top_pack(b'Hallo\r'), ns=1), b'Hallo\r')
+        self.assertIsNone(mon.feed(b'again', ns=1))             # repeated I frame
+        self.assertEqual(mon.feed(huff_comp.top_pack(b'\r#HUF:OFF#\r'), ns=2), b'\r#HUF:OFF#\r')
+        self.assertFalse(mon.on)
+        self.assertIsNone(mon.feed(b'plain\r', ns=3))
+
+
 class TestSnapshot(unittest.TestCase):
 
     def test_keys_and_percent(self):
-        a = CompLink(FAMILY_SP, True)
+        a = CompLink(FAMILY_SP)
         snap = a.snapshot()
         self.assertEqual(set(snap), {'state', 'family', 'peer_can', 'error', 'saved_pct',
                                      'tx_raw', 'tx_comp', 'rx_raw', 'rx_comp'})

@@ -1,40 +1,39 @@
 """
-Switching of the online compression of one connection: handshake and state, no codec, no Tk.
+Online compression of one connection: switching (SP //COMP, TOP #HUF#), packing and unpacking of the frames, the
+view for the GUI. No Tk. Format and handshake after berichte/COMP_REINRAUM.md; spec doc/protokolle/comp.md.
 
-Two families, after their manuals (AGENTS/spezifikationen/handbuecher_sp_stop_top/):
+SP (SP, WinGT, LinKT, MCuT), one flag for both directions:
+    on:  send '//COMP 1' plain, then both directions on. No answer is expected; receiving '//COMP 1' switches on.
+    off: send '//COMP 0' still packed, then both off; receiving '//COMP 0' switches off.
+    Before a disconnect with compression on, '//COMP 0' (packed) goes out first.
+TOP, TX and RX apart; the lines <CR>#HUF:..#<CR> may come split over frames:
+    #HUF:ON#  sent plain, our TX on at once; the peer: TX and RX on, answers #HUF:1# (plain)
+    #HUF:1#   the receiver's RX on
+    #HUF:OFF# sent packed, our TX off at once; the peer answers #HUF:0# (packed), then TX and RX off
+    #HUF:0#   the receiver's RX off (accepted always)
+    #HUF:NO#  before a disconnect: both sides off at once, no answer
 
-SP (also WinGT, LinKT, ...), command //COMP (SP 9.75 COMP.HLW, SP 9.00 manual):
-    on:  we send '//COMP 1' and wait; the peer switches TX and RX on and sends '//COMP 1' back; on that answer we
-         switch TX and RX on. Off the same with '//COMP 0'. No new switch while one is under way.
-TOP, sequences <CR>#HUF:..#<CR> (TOP 1.70b online help, section 'Protokoll der TOP-Onlinekomprimierung'):
-    on:  we send #HUF:ON# uncompressed, then our TX is on; the peer switches TX and RX on and answers #HUF:1#
-         (still uncompressed); on #HUF:1# our RX goes on.
-    off: we send #HUF:OFF# (still compressed), then our TX is off; the peer answers #HUF:0# (still compressed),
-         then switches TX and RX off; on #HUF:0# our RX goes off.
-    #HUF:NO# (before a disconnect): both sides switch TX and RX off at once, no answer.
-    The sequences may be split over several frames.
+Requests of the peer ('//COMP 1', '//COMP ON/OFF', '#HUF:ON/1/OFF/NO#') act only when allow_peer is set (the
+station may switch our compression; like remote commands). Switching off by the peer and '#HUF:0#' always act:
+staying on cannot help. Without allow_peer the request is only noted (peer_can, error) for the GUI.
 
-The class gives back what to send as Out(text, packed): packed=True means 'through the codec'. The connection
-does the packing (step 3, after the format from the clean-room description COMP_REINRAUM.md). Without a codec
-(codec_ready=False) nothing is switched on: start() is refused and a request of the peer is not answered
-(fail-closed: an answer would make the peer send data we cannot read).
-
-Open points (wait for COMP_REINRAUM.md, marked SP_OPEN below): whether SP sends its '//COMP 1' answer and the
-'//COMP 0' packed or plain, and when exactly each side switches. Until then SP behaves like TOP: on-requests and
-their answers plain, off-requests and their answers packed.
+Received control lines are evaluated after unpacking; a switch acts from the next frame on.
 """
 import re
 import time
 from typing import NamedTuple
 
+from ax25.ax25_comp import huff_comp
+
 FAMILY_SP = 'sp'
 FAMILY_TOP = 'top'
 FAMILIES = (FAMILY_SP, FAMILY_TOP)
 
-ASK_TIMEOUT = 60.0          # s without an answer: the switch failed
+ASK_TIMEOUT = 60.0          # s without #HUF:1#: TOP switch failed
 LINE_MAX = 32               # longest control line we look for; longer lines are plain text
+PACLEN_MAX = 255            # with compression on (SP: PACLEN 256 does not go with //COMP)
 
-_SP_RE = re.compile(rb'//COMP ([01])')
+_SP_RE = re.compile(rb'//COMP[ \t]+(1|0|ON|OFF)', re.IGNORECASE)
 _TOP_RE = re.compile(rb'#HUF:(ON|OFF|NO|1|0)#')
 _SID_RE = re.compile(rb'\[([A-Za-z0-9_.]+)-([^\]\s$-]*-)?([A-Za-z0-9]*)\$\]')
 
@@ -60,6 +59,12 @@ def sid_family(sid) -> str:
     return ''
 
 
+def limit_paclen(paclen: int):
+    """ (PACLEN to use while compression is on, True if it had to be lowered: tell the user) """
+    paclen = int(paclen)
+    return (PACLEN_MAX, True) if paclen > PACLEN_MAX else (paclen, False)
+
+
 def _line(family: str, word: str) -> bytes:
     if family == FAMILY_SP:
         return b'//COMP ' + word.encode() + b'\r'
@@ -69,59 +74,66 @@ def _line(family: str, word: str) -> bytes:
 class CompLink:
     """ compression state of one connection """
 
-    def __init__(self, family: str = FAMILY_SP, codec_ready: bool = False, clock=time.monotonic):
+    def __init__(self, family: str = FAMILY_SP, codec_ready: bool = True, allow_peer: bool = False,
+                 clock=time.monotonic):
         if family not in FAMILIES:
             raise ValueError(f'unknown compression family {family!r}')
         self.family = family
         self.codec_ready = bool(codec_ready)
+        self.allow_peer = bool(allow_peer)
         self.tx = False             # what we send goes through the codec
         self.rx = False             # what we receive goes through the codec
-        self.pending = ''           # 'on' / 'off' while our switch waits for the answer
-        self.peer_can = False       # the peer said it can (SID or a request of its own)
+        self.pending = ''           # TOP: 'on' / 'off' while our switch waits for the answer
+        self.peer_can = False       # the peer said it can (SID or a control line)
         self.error = ''
         self.tx_raw = self.tx_comp = self.rx_raw = self.rx_comp = 0
         self._since = 0.0
         self._clock = clock
-        self._buf = b''             # start of the current received line (for sequences split over frames)
+        self._buf = b''             # start of the current received line (for lines split over frames)
+        self._decoder = huff_comp.TopDecoder()
 
     # -- local commands
     def start(self) -> list:
-        """ //COMP ON, <F1>: the lines to send ([] if refused, see error) """
+        """ //COMP ON, <F1>: the lines to send ([] if refused or already on, see error) """
         if not self._may_switch():
             return []
         if self.tx and self.rx:
             return []
         self.error = ''
+        if self.family == FAMILY_SP:
+            self._set(True, True)                   # '//COMP 1' goes out plain, all after it packed
+            return [Out(_line(FAMILY_SP, '1'), False)]
         self.pending = 'on'
         self._since = self._clock()
-        out = [Out(_line(self.family, 'ON' if self.family == FAMILY_TOP else '1'), False)]
-        if self.family == FAMILY_TOP:
-            self.tx = True          # TOP: everything after #HUF:ON# is already packed
-        return out
+        self.tx = True                              # TOP: everything after #HUF:ON# is already packed
+        return [Out(_line(FAMILY_TOP, 'ON'), False)]
 
     def stop(self, before_disconnect: bool = False) -> list:
-        """ //COMP OFF, <F2>; before_disconnect: TOP #HUF:NO#, both sides off at once without an answer """
+        """ //COMP OFF, <F2>; before_disconnect: TOP #HUF:NO# (both sides off at once), SP //COMP 0 """
         if not (self.tx or self.rx or self.pending):
             return []
         if self.pending and not before_disconnect:
             self.error = 'a switch is still under way'
             return []
-        packed = self.tx
         self.error = ''
-        if before_disconnect and self.family == FAMILY_TOP:
-            self._all_off()
-            return [Out(_line(FAMILY_TOP, 'NO'), packed)]
+        packed = self.tx
+        if self.family == FAMILY_SP:
+            self._set(False, False)
+            return [Out(_line(FAMILY_SP, '0'), packed)]
+        if before_disconnect:
+            self._set(False, False)
+            return [Out(_line(FAMILY_TOP, 'NO'), packed)] if packed else []
         self.pending = 'off'
         self._since = self._clock()
         self.tx = False
-        return [Out(_line(self.family, 'OFF' if self.family == FAMILY_TOP else '0'), packed)]
+        return [Out(_line(FAMILY_TOP, 'OFF'), packed)]
 
     def set(self, tx: bool, rx: bool):
-        """ TOP <F3>/<F4>: one direction alone, without telling the peer (for tests and to get back in step) """
+        """ TOP <F3>/<F4>: one direction alone, without telling the peer (also to get back in step) """
         if (tx or rx) and not self.codec_ready:
             self.error = 'no codec'
             return
-        self.tx, self.rx = bool(tx), bool(rx)
+        self._set(bool(tx), bool(rx))
         self.pending = ''
         self.error = ''
 
@@ -130,17 +142,43 @@ class CompLink:
         if sid_family(sid) == self.family:
             self.peer_can = True
 
-    def check(self) -> list:
-        """ call now and then: a switch without an answer for ASK_TIMEOUT s is given up """
+    def check(self):
+        """ call now and then: a TOP switch without an answer for ASK_TIMEOUT s is given up """
         if self.pending and self._clock() - self._since > ASK_TIMEOUT:
             was = self.pending
-            self._all_off()
+            self._set(False, False)
+            self.pending = ''
             self.error = f'no answer to the switch {was}'
-        return []
 
-    # -- received text (already unpacked by the connection when rx is on)
+    # -- frames
+    def pack(self, data: bytes, paclen: int) -> list:
+        """ the info fields for data that goes out packed (tx on, or an Out with packed=True) """
+        data = bytes(data)
+        if self.family == FAMILY_SP:
+            frames = huff_comp.sp_frames(data, paclen)
+        else:
+            frames = huff_comp.top_frames(data, paclen)
+        self.count(len(data), sum(map(len, frames)), tx=True)
+        return frames
+
+    def receive(self, frame: bytes):
+        """ (text, answers) for one received info field: unpacked when rx is on (SP: a frame that fails the strict
+            check is taken as it is), then the control lines are looked for. """
+        frame = bytes(frame)
+        if self.rx:
+            if self.family == FAMILY_SP:
+                text = huff_comp.sp_unpack(frame)
+                text = frame if text is None else text
+            else:
+                text = self._decoder.feed(frame)
+            self.count(len(text), len(frame), tx=False)
+        else:
+            text = frame
+        return text, self.feed(text)
+
+    # -- received text
     def feed(self, data: bytes) -> list:
-        """ looks for the control lines in the received text; returns the lines to send as an answer """
+        """ looks for the control lines in the received (unpacked) text; returns the lines to send as an answer """
         out = []
         for part in re.split(rb'(\r|\n)', bytes(data)):
             if part in (b'\r', b'\n'):
@@ -156,59 +194,61 @@ class CompLink:
             return []
         if self.family == FAMILY_SP:
             m = _SP_RE.fullmatch(line)
-            return self._sp(m.group(1)) if m else []
+            return self._sp(m.group(1).upper()) if m else []
         m = _TOP_RE.fullmatch(line)
         return self._top(m.group(1)) if m else []
 
+    def _peer_may(self) -> bool:
+        if not self.allow_peer:
+            self.error = 'the peer asks to switch compression; not allowed for this station'
+            return False
+        if not self.codec_ready:
+            self.error = 'peer asks for compression, no codec'
+            return False
+        return True
+
     def _sp(self, word: bytes) -> list:
         self.peer_can = True
+        if word == b'0':
+            self._set(False, False)
+            return []
+        if word == b'OFF':                          # remote command: switch off like a local //COMP OFF
+            return self.stop() if self._peer_may() else []
+        if self.tx and self.rx:
+            return []                               # already on: nothing (also no answer to an answer)
+        if not self._peer_may():
+            return []
         if word == b'1':
-            if self.pending == 'on':                # the answer to our request
-                self.pending = ''
-                self.tx = self.rx = True
-                return []
-            if self.tx and self.rx:                 # already on: never answer an answer (no ping-pong)
-                return []
-            if not self.codec_ready:
-                self.error = 'peer asks for compression, no codec'
-                return []
-            self.tx = self.rx = True                # SP_OPEN: answer plain, then on
-            return [Out(_line(FAMILY_SP, '1'), False)]
-        if self.pending == 'off':
-            self._all_off()
+            self._set(True, True)
             return []
-        if not (self.tx or self.rx):
-            return []
-        packed = self.tx                            # SP_OPEN: answer still packed, then off
-        self._all_off()
-        return [Out(_line(FAMILY_SP, '0'), packed)]
+        return self.start()                         # '//COMP ON' as a remote command
 
     def _top(self, word: bytes) -> list:
         self.peer_can = True
+        if word == b'0':
+            self.rx = False
+            if self.pending == 'off':
+                self.pending = ''
+            return []
+        if not self.rx and not self._peer_may():
+            return []
         if word == b'ON':
-            if not self.codec_ready:
-                self.error = 'peer asks for compression, no codec'
-                return []
             answer = [Out(_line(FAMILY_TOP, '1'), False)]   # answered uncompressed, then TX and RX on
-            self.tx = self.rx = True
+            self._set(True, True)
             self.pending = ''
             return answer
-        if word == b'OFF':
-            answer = [Out(_line(FAMILY_TOP, '0'), self.tx)]  # answered still compressed, then off
-            self._all_off()
-            return answer
-        if word == b'NO':
-            self._all_off()
-            return []
         if word == b'1':
-            if self.codec_ready:
-                self.rx = True
+            self._set(self.tx, True)
             if self.pending == 'on':
                 self.pending = ''
             return []
-        self.rx = False                                     # '0'
-        if self.pending == 'off':
+        if word == b'OFF':
+            answer = [Out(_line(FAMILY_TOP, '0'), self.tx)]  # answered still compressed, then off
+            self._set(False, False)
             self.pending = ''
+            return answer
+        self._set(False, False)                             # 'NO'
+        self.pending = ''
         return []
 
     def _may_switch(self) -> bool:
@@ -220,9 +260,10 @@ class CompLink:
             return False
         return True
 
-    def _all_off(self):
-        self.tx = self.rx = False
-        self.pending = ''
+    def _set(self, tx: bool, rx: bool):
+        if rx and not self.rx:
+            self._decoder.reset()                       # TOP: the decoder starts fresh when RX goes on
+        self.tx, self.rx = tx, rx
 
     # -- counters and the view for the GUI
     def count(self, raw: int, comp: int, tx: bool):
@@ -255,3 +296,42 @@ class CompLink:
         return {'state': self.state(), 'family': self.family, 'peer_can': self.peer_can, 'error': self.error,
                 'saved_pct': saved, 'tx_raw': self.tx_raw, 'tx_comp': self.tx_comp,
                 'rx_raw': self.rx_raw, 'rx_comp': self.rx_comp}
+
+
+# -- monitor: display only, the raw frame stays in the monitor (DEV-Koordination decision 4)
+
+def monitor_sp(frame: bytes):
+    """ SP, per frame and without state: the plain text if the frame passes the strict check, else None """
+    return huff_comp.sp_unpack(frame)
+
+
+class TopMonitor:
+    """ TOP for one direction of one connection: decodes from a plain '#HUF:ON#'/'#HUF:1#' of this sender on, until
+        '#HUF:OFF#'/'#HUF:0#'/'#HUF:NO#' (those come packed). A repeated I frame (same N(S)) is skipped. """
+
+    def __init__(self):
+        self.on = False
+        self._dec = huff_comp.TopDecoder()
+        self._buf = b''
+        self._last_ns = None
+
+    def feed(self, frame: bytes, ns=None):
+        """ the plain text when the frame was packed, None when it is shown as it is """
+        if ns is not None:
+            if ns == self._last_ns:
+                return None
+            self._last_ns = ns
+        frame = bytes(frame)
+        text = self._dec.feed(frame) if self.on else None
+        for part in re.split(rb'(\r|\n)', frame if text is None else text):
+            if part in (b'\r', b'\n'):
+                m = _TOP_RE.fullmatch(self._buf.strip(b' \t'))
+                self._buf = b''
+                if m and m.group(1) in (b'ON', b'1') and not self.on:
+                    self.on = True
+                    self._dec.reset()
+                elif m and m.group(1) in (b'OFF', b'0', b'NO'):
+                    self.on = False
+            elif part:
+                self._buf = (self._buf + part)[:LINE_MAX + 1]
+        return text
