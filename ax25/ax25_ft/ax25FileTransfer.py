@@ -1,11 +1,12 @@
 import collections
+import logging
 import hashlib
 import os
 import tempfile
 import threading
 import time
 from cfg.logger_config import logger
-from cfg.log_helpers import log_ctx, safe_text
+from cfg.log_helpers import log_ctx, log_throttled, safe_text
 import datetime
 
 from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
@@ -25,7 +26,6 @@ try:        # statistics window, provider 'filetransfer' (DEV-Statistik, core/st
 except ImportError:                     # branch without the statistics part
     FT_STATS = None
 from cfg.ft_cfg import base_call, didadit_link_cfg
-from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
 
@@ -1049,13 +1049,16 @@ class DefaultMODE(object):
         tag = self.ft_root.log_prefix()
         who = self.peer_call()
         what = 'transfer' if size is None and not self.filename else f"file {self._name()} ({size} bytes)"
+        # once a minute per peer and reason (DEV-Security R40 SOLL-2: a peer cannot flood the log)
+        key = ('ft_refused', who, reason == REASON_DENIED)
         if reason == REASON_DENIED:
-            logger.warning(f"{tag} {what} from {who} refused "
-                           f"(policy). To allow: rx_policy='always' (local setting ft_cfg.rx_policy) "
-                           f"or add the call to ft_cfg rx_allow_calls (only the L2 call of a direct "
-                           f"connection counts; 'known' is a convenience filter, no authentication)")
+            log_throttled(logger, logging.WARNING, key,
+                          f"{tag} {what} from {who} refused "
+                          f"(policy). To allow: rx_policy='always' (local setting ft_cfg.rx_policy) "
+                          f"or add the call to ft_cfg rx_allow_calls (only the L2 call of a direct "
+                          f"connection counts; 'known' is a convenience filter, no authentication)")
         else:
-            logger.warning(f"{tag} {what} from {who} refused: {reason}")
+            log_throttled(logger, logging.WARNING, key, f"{tag} {what} from {who} refused: {reason}")
 
     def accept_rx(self, size=None, cfg=None, ask=True):
         """
@@ -2236,9 +2239,8 @@ class DidaditMODE(DefaultMODE):
         (problem, md5 hex): unpacks the received stream (ft_compress type comp) into a temporary file (never more
         than size bytes: no zip bomb), then writes it back into the partial file. Pieces of _CHUNK bytes.
         """
-        free = rx_free_bytes(rx_file.root)
-        if free is None or free - 2 * size < rx_min_free(load_ft_cfg()):
-            return 'not enough space to unpack', ''     # temporary file + unpacked file
+        if not rx_file.space_ok(2 * size):      # temporary file + unpacked file; other transfers reserved
+            return 'not enough space to unpack', ''
         unpack = ft_compress.unpacker(comp, size)
         if unpack is None:
             return f'compression {comp} not supported', ''
