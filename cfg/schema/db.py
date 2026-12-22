@@ -49,4 +49,10 @@ ENTRIES = [
       ('Ältere Einträge im Verbindungsverlauf löscht der Nachtjob, 0 = nie löschen.',
        'The nightly job deletes older entries of the connection history, 0 = never delete.'),
       'int', range=MAINT_LIMITS['conn_hist_keep_days'], unit='d', owner='DEV-DB'),
+    # read by the nightly job each night (DEV-Core, CORE>DB-5); retention days come from the network inventory
+    P('db_maint_cfg.net_inventory_purge_on', 'db.maint',
+      ('Netz-Inventar aufräumen', 'Clean up network inventory'),
+      ('Der Nachtjob löscht alte Einträge des Netz-Inventars nach dessen Fristen.',
+       'The nightly job deletes old entries of the network inventory after its retention times.'),
+      'bool', owner='DEV-Core'),
 ]
