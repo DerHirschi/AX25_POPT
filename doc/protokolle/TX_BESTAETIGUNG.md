@@ -145,17 +145,24 @@ greift der Fallback (Abschnitt 5).
 - Höchstens 256 wartende Frames je Port.
 
 ## 6. Einstellungen
-- `parm_tx_confirm` je Port: `'off'` | `'ptt'` | `'queue_calc'` (Stufe 2). Werkswert `'off'`
-  (Entscheidung DEV-Plan-Protokoll). Später `'ptt'` bei `parm_ext_instance`, sobald zwei Bedingungen erfüllt sind:
-  1. DEV-AX25 hat `on_frame_transmitted` eingebaut.
-  2. Der Vergleichslauf funk_cb_2212 (mit und ohne Bestätigung; alle, versteckt, digi) zeigt nicht mehr
-     Doppelsendungen und T1-Abläufe als ohne.
-
-  Das ändert das Funkverhalten und gehört dann im Changelog unter „ACHTUNG“. `queue_calc` bleibt ab Werk
-  `'off'`. Es wird nie etwas zusätzlich gesendet.
-- Instanz-Schalter `tx_confirm` (Werk aus): Nur damit startet PoPT Dire Wolf mit `-d o`. Das Log zeigt dann
-  zusätzlich die PTT- und `[kL]`-Zeilen. Der Port prüft mit `has_tx_lines(argv)`, ob die Instanz die Zeilen
-  schreibt. Ein `-d o` in den Zusatz-Argumenten zählt auch.
+- `parm_tx_confirm` je Port: `'off'` | `'ptt'` | `'queue_calc'` (Stufe 2).
+  - Bis R41 war der Werkswert `'off'`.
+  - Ab R42 bekommt ein NEU angelegter Port `'ptt'` (Entscheidung Koordination 22.12., Empfehlung
+    DEV-Plan-Protokoll). Die Bedingungen dafür sind erfüllt: DEV-AX25 hat `on_frame_transmitted` eingebaut, und
+    der Vergleichslauf funk_cb_2212 zeigt mit Bestätigung nicht mehr Doppelsendungen und T1-Abläufe als ohne.
+  - Ein gespeicherter Port behält seinen Wert, auch ein gespeichertes `'off'`. Das setzt DEV-AX25 um.
+  - Das ändert das Funkverhalten und steht im Changelog unter „ACHTUNG“. `queue_calc` bleibt ab Werk `'off'`.
+    Es wird nie etwas zusätzlich gesendet.
+- Instanz-Schalter `tx_confirm`: Nur damit startet PoPT Dire Wolf mit `-d o`. Das Log zeigt dann zusätzlich die
+  PTT- und `[kL]`-Zeilen. Der Port prüft mit `has_tx_lines(argv)`, ob die Instanz die Zeilen schreibt. Ein `-d o`
+  in den Zusatz-Argumenten zählt auch.
+  - Ab R42 ist er für eine NEU angelegte Instanz an (`new_instance_cfg`, `DW_TX_CONFIRM_NEW`).
+  - Eine gespeicherte Instanz behält ihren Wert. Fehlt der Schlüssel (Instanz von vor R41), gilt aus
+    (`EXT_PROCESS_KEYS`).
+  - Speichern über die Port-Einstellungen ändert ihn nicht. Das Formular trägt den gespeicherten Wert mit, und
+    fehlt er dort, nimmt `save_instance` den gespeicherten.
+  - `-d o` schreibt nur Log-Zeilen; Dire Wolf sendet dadurch nichts anderes.
+  - Einen Schalter in der GUI gibt es noch nicht, weder für `tx_confirm` noch für `parm_tx_confirm`.
 - Vollduplex: In Stufe 1 gibt es keine Bestätigung. Eine Rechnung „PTT an + TXD + Luftzeit“ wäre später eine
   eigene Quelle `calc`, nie `ptt`.
 

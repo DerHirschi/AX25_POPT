@@ -1,6 +1,17 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
+  - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
+    war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
+  - Wartet ein Frame bei belegtem Kanal noch bei Dire Wolf, hält PoPT T1 an. Es fragt dann nicht mehr nach,
+    bevor das Frame überhaupt gesendet wurde. Gesendet wird dadurch nie etwas zusätzlich.
+  - Bleibt die Meldung dreimal hintereinander aus, arbeitet der Port bis zu seinem Neustart wie bisher.
+  - Ab Werk an nur für neu angelegte Ports und Instanzen: Eine neue Dire-Wolf-Instanz startet mit `-d o` (mehr
+    Zeilen im Dire-Wolf-Log), ein neuer Port hat die Sendebestätigung „ptt“. Gespeicherte Ports und Instanzen
+    bleiben, wie sie sind, auch ein gespeichertes „aus“.
+  - Einen Schalter in der GUI gibt es dafür noch nicht.
+  - Spec: doc/protokolle/TX_BESTAETIGUNG.md.
 - Online-Kompression im QSO: PoPT spricht SP (`//COMP`, wie WinGT, LinKT, MCuT) und TOP (`#HUF#`), je
   Verbindung eines davon. Einschalten im Terminal mit COMP ON [SP|TOP], ausschalten mit COMP OFF, COMP allein
   zeigt den Stand. Eine Gegenstation darf die Kompression einschalten (ab Werk erlaubt, in den FT-Einstellungen
