@@ -190,6 +190,7 @@ class RouteAuditWindow(PoPTToplevel):
         btns.pack(fill=tk.X)
         self._hide_btn = ttk.Button(btns, text=s('ra_s_hide'), command=self._hide_suggestion, state=tk.DISABLED)
         self._hide_btn.pack(side=tk.LEFT)
+        ttk.Button(btns, text=s('ra_th_button'), command=self._thresholds).pack(side=tk.RIGHT)   # L4 expert group
 
     def _fill_nav(self):
         s = self._getTabStr
@@ -462,6 +463,22 @@ class RouteAuditWindow(PoPTToplevel):
         except (ValueError, IndexError):
             return
         self.model.select_suggestion(sug.id)
+
+    def _thresholds(self):
+        """ L4: thresholds of the rules (route_audit_cfg); saved values apply to the running engine at once """
+        from cfg.popt_config import POPT_CFG
+        from gui.route_audit.thresholds_dlg import ThresholdsDialog
+        dlg = getattr(self, '_th_dlg', None)
+        if dlg is not None and dlg.winfo_exists():
+            dlg.lift()
+            return dlg
+
+        def saved(cfg):
+            get_engine(self._hub).configure(cfg)
+            if self.model is not None:
+                self.model.suggestions_changed()
+        self._th_dlg = ThresholdsDialog(self, self._getTabStr, POPT_CFG, on_saved=saved)
+        return self._th_dlg
 
     def _hide_suggestion(self):
         sug, hidden = self._chosen_suggestion()

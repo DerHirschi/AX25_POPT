@@ -22,6 +22,9 @@ Neu:
 - Planer, Reiter „Regeln“: Eine Regel mit MQTT-Auslöser kann jetzt im Editor „MQTT darf funken“ bekommen. Das ging
   bisher nur per Import. Beim Einschalten warnt der Editor, dass dann jeder mit Schreibrecht auf den Broker senden
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.
+- Routen-Audit: Die Schwellen der Vorschlagsregeln (z. B. ab wie vielen Versuchen ein Weg als schlecht gilt) lassen
+  sich jetzt im Fenster einstellen, Bereich Vorschläge, Knopf „Schwellen …“. Vorher ging das nur über die
+  Konfigurationsdatei. Es ändert nur, wann ein Vorschlag erscheint.
 - Statistik: Verlauf, Tabellen und Kennzahlen lesen auch verdichtete Stunden- und Tageswerte (Vorbereitung für das
   Aufräumen alter Minutenwerte).
 - Statistik: Die Kanalbelegung zeigt eine Lücke statt 0 %, wenn PoPT in der Zeit nicht lief (Laufzeit wird jetzt

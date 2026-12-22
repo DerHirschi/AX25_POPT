@@ -209,6 +209,11 @@ kein Tk und kein I/O.
   (Nutzerentscheid F4).
 
 Regeln R6 (Schwellen in route_audit_cfg, Grenzen rules.LIMITS):
+  Einstellbar im Fenster, Bereich Vorschläge, Knopf „Schwellen …“
+  (L4, gui/route_audit/thresholds_dlg.py): Expertengruppe mit allen 16
+  Werten in vier Gruppen (Allgemein, AX.25, NET/ROM, APRS), ohne Scrollen.
+  Begrenzt wie normalize_route_audit_cfg; die ausgeblendeten Vorschläge
+  bleiben; die laufende Engine übernimmt die Werte sofort (configure).
   A1 ax25    Station wird über Digis connectet (mehr Connects über Digis als
              direkt), ist aber in den letzten a1_direct_days (7) Tagen am
              selben Port direkt gehört worden.                    Risiko mittel
