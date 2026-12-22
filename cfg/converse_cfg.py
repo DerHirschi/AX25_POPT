@@ -46,6 +46,11 @@ guard         protection of the host network (PRIO 56 S3, converse/guard.py), se
               filter 'dir': from_net = lines of internet links, to_net = lines to them, both = the
               two, all = every host link
 
+admins        converse admins of this host (N118): calls without SSID, at most 20; operator rights in
+              the converse like a node sysop. Only the sysop changes the list; never sent to other hosts
+chanops       fixed channel operators (N118): [{'call': 'MD2BBB', 'channel': 5}], at most 50; +o when
+              the call joins that channel
+
 Unknown keys are kept (settings of a newer PoPT). IRC only after its own release.
 """
 import re
@@ -156,6 +161,8 @@ def getNew_converse_cfg() -> dict:
         tcp_bind='127.0.0.1',
         tcp_listen_port=TCP_PORT_DEFAULT,
         guard=guard_defaults(),
+        admins=[],
+        chanops=[],
     )
 
 
@@ -444,7 +451,43 @@ def normalize_converse_cfg(raw) -> dict:
     result['tcp_listen_port'] = _int_in(result.get('tcp_listen_port', TCP_PORT_DEFAULT), 1, 65535,
                                         TCP_PORT_DEFAULT)
     result['guard'] = normalize_guard(result.get('guard'))
+    result['admins'] = normalize_admins(result.get('admins'))
+    result['chanops'] = normalize_chanops(result.get('chanops'))
     return result
+
+
+ADMINS_MAX  = 20
+CHANOPS_MAX = 50
+CHANNEL_MAX = 32767
+
+
+def _role_call_ok(call: str) -> bool:
+    return bool(_CALL_RE.match(call)) and any(c.isalpha() for c in call)
+
+
+def normalize_admins(raw) -> list:
+    """ admin calls -> sorted unique base calls; invalid entries dropped """
+    out = []
+    for item in raw if isinstance(raw, list) else []:
+        call = base_call(item)
+        if _role_call_ok(call) and call not in out:
+            out.append(call)
+    return sorted(out)[:ADMINS_MAX]
+
+
+def normalize_chanops(raw) -> list:
+    """ fixed channel operators -> [{'call', 'channel'}], unique, sorted; invalid entries dropped """
+    seen = set()
+    for item in raw if isinstance(raw, list) else []:
+        if not isinstance(item, dict):
+            continue
+        call = base_call(item.get('call'))
+        channel = item.get('channel')
+        if not _role_call_ok(call) or isinstance(channel, bool) or not isinstance(channel, int) \
+                or not 0 <= channel < CHANNEL_MAX:
+            continue
+        seen.add((call, channel))
+    return [{'call': c, 'channel': n} for c, n in sorted(seen)][:CHANOPS_MAX]
 
 
 def normalize_bind(raw) -> str:

@@ -354,6 +354,9 @@ class LocalConverse:
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
         self._engine.guard.configure(cfg.get('guard'))
+        self._engine.set_roles(cfg.get('admins') or [],
+                               [(c.get('call'), c.get('channel')) for c in cfg.get('chanops') or []
+                                if isinstance(c, dict)])
         self._close_orphans()
         self._tcp_server_cfg(cfg)
         if self._routing_ready():
@@ -932,6 +935,7 @@ class LocalConverse:
         with self._plock:
             items = self._permlinks.items()
         uses_l4 = lambda p: p.mode == 'l4' or (p.mode == 'tcp' and p.cfg.get('fallback') == 'l4')
+        pong = {id(item['id']): item.get('pong_time', 0.0) for item in self._engine.link_items()}
         no_l4 = any(uses_l4(p) for p in items) and not self.l4_available()
         rows = []
         for p in items:
@@ -948,7 +952,9 @@ class LocalConverse:
                          'no_l4': no_l4 and uses_l4(p), 'host': p.cfg.get('host', ''),
                          'addr': p.cfg.get('addr', ''), 'tcp_port': p.cfg.get('tcp_port', 0),
                          'fallback': p.cfg.get('fallback', ''), 'to_radio': p.cfg.get('to_radio', False),
-                         'way': p.way})
+                         'way': p.way,
+                         'ups_24h': sum(1 for t, e, _r in p.history if e == 'up' and now - t < 86400),
+                         'pong_time': pong.get(id(p.handle), 0.0) if p.handle is not None else 0.0})
             if rows[-1]['no_l4'] and not p.reason:
                 rows[-1]['reason'] = NO_L4_REASON       # CONV C shows it in 'Note'
         return rows
@@ -1056,6 +1062,70 @@ class LocalConverse:
         from core.security import get_security
         detail['reason'] = str(detail.get('reason', ''))[:80]
         get_security().audit('converse', action, call=str(who or ''), **detail)
+
+    ##########################################
+    # Converse window (N118): roles, kick, PING now, sysop commands. Any thread.
+    def roles(self) -> dict:
+        """ Admins and fixed channel operators as stored """
+        try:
+            from cfg.popt_config import POPT_CFG
+            cfg = POPT_CFG.get_converse_cfg()
+        except Exception as ex:
+            logger.warning(f"Converse: reading the roles failed: {ex!r}")
+            return {'admins': [], 'chanops': []}
+        return {'admins': list(cfg.get('admins') or []), 'chanops': [dict(c) for c in cfg.get('chanops') or []]}
+
+    def set_roles(self, admins=None, chanops=None, who: str = '') -> tuple:
+        """ Sysop only (the window asks the node sysop): stores the lists, active at once, audited """
+        from cfg.converse_cfg import normalize_admins, normalize_chanops
+        old = self.roles()
+        new_admins = normalize_admins(old['admins'] if admins is None else list(admins))
+        new_ops = normalize_chanops(old['chanops'] if chanops is None else list(chanops))
+
+        def change(cfg):
+            cfg['admins'] = new_admins
+            cfg['chanops'] = new_ops
+            return True, ''
+        ok, text = self._store(change)
+        if ok:
+            for call in sorted(set(new_admins) ^ set(old['admins'])):
+                self._role_audit('admin_add' if call in new_admins else 'admin_del', who, target=call)
+            olds = {(c['call'], c['channel']) for c in old['chanops']}
+            news = {(c['call'], c['channel']) for c in new_ops}
+            for call, channel in sorted(olds ^ news):
+                self._role_audit('chanop_add' if (call, channel) in news else 'chanop_del', who,
+                                 target=call, channel=channel)
+        return ok, text
+
+    @staticmethod
+    def _role_audit(action: str, who: str, **detail):
+        try:
+            from core.security import get_security
+            get_security().audit('converse', action, call=str(who or ''), **detail)
+        except Exception as ex:
+            logger.warning(f"Converse: audit of {action} failed: {ex!r}")
+
+    def kick_user(self, call: str, reason: str = '', who: str = '') -> tuple:
+        """ Removes a local user from the converse (back to the node prompt at the next line) """
+        handle = self._engine.kick(call, reason, by=who or 'sysop')
+        if handle is None:
+            return False, 'no such local user'
+        self._role_audit('kick', who, target=self._engine.name_of(call), reason=str(reason or '')[:80])
+        return True, 'kicked'
+
+    def ping_link(self, name: str) -> tuple:
+        with self._plock:
+            p = self._permlinks.get(str(name or '').lower())
+            handle = p.handle if p is not None else None
+        if p is None:
+            return False, 'no such partner'
+        if handle is None or not self._engine.link_ping(handle):
+            return False, 'link not up'
+        return True, 'ping sent'
+
+    def console(self, who: str, line: str) -> tuple:
+        """ A sysop command of the window (topic, mode, invite, wall, ban, unban, say) as `who` """
+        return self._engine.console(who, line)
 
     def guard_state(self) -> dict:
         """ Protection: settings, bans in force, counters and the drop record (no texts) """

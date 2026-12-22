@@ -17,6 +17,7 @@ from converse import hostproto as hp
 from converse import texts
 from converse.channel import Channel
 from converse.commands import ConverseCommands
+from converse.console import ConverseConsole
 from converse.guard import Guard
 from converse.hostcmds import ConverseHost, HOST_LIMITS, SenderView
 from converse.hostlink import HostLink, RemoteUser
@@ -32,7 +33,7 @@ DEFAULT_LIMITS = {
 DEFAULT_LIMITS.update(HOST_LIMITS)
 
 
-class ConverseEngine(ConverseCommands, ConverseHost):
+class ConverseEngine(ConverseCommands, ConverseConsole, ConverseHost):
 
     def __init__(self, hostname: str = '', limits: dict = None, version: str = '', clock=time.time):
         self._lock      = threading.RLock()
@@ -68,6 +69,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
         self.help_provider = None
         # protection of the host network (PRIO 56 S3): rates, bans, filters, drop record
         self.guard      = Guard()
+        self._console_init()           # admins, fixed channel operators (N118)
         # facade: store_guard(cfg) -> (ok, text) stores the changed 'guard' settings (/ban, GUI) and
         # configures self.guard; None: changes only in memory (tests, no facade)
         self.guard_hook = None
@@ -116,6 +118,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
                                                 f'*** call {name} is logged in at the host {remote.host}!\r')
             else:
                 user = LocalUser(handle, name, str(call), self.hostname, sink, encoding, sysop, self._clock())
+                user.sysop = user.node_sysop or self._is_admin(name)
                 user.tag = str(tag or '')[:8]
                 user.local_only = bool(local_only)
                 user.on_air = bool(on_air)
@@ -532,7 +535,7 @@ class ConverseEngine(ConverseCommands, ConverseHost):
             self._emit(user, f"{ts}You are now talking to channel {channel}. "
                              + ("You're alone.\r" if not cnt else f"There are {cnt + 1} users.\r"))
             self._show_topic_short(user, ch)
-            op = not self._has_op(channel)
+            op = not self._has_op(channel) or self._fixed_op(user, channel)
         else:
             self._get_channel(channel, create=True)
             self._emit(user, f"*** You created a new channel {channel}.\r")

@@ -218,7 +218,7 @@ class ConverseCommands:
             return
         if not joined:
             existed = ch is not None
-            op = not existed or not self._has_op(new)
+            op = not existed or not self._has_op(new) or self._fixed_op(user, new)
             self._get_channel(new, create=True)
             user.channels[new] = op
             self._user_change(user, -1, new, user.pers)
