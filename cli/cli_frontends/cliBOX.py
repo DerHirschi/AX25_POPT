@@ -1,5 +1,6 @@
 import logging
 import time
+from cli.cli_send import send_cli
 from datetime import datetime
 
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
@@ -1033,7 +1034,7 @@ class BoxCLI(DefaultCLI):
                 if type(ret) is str:
                     ret = ret.encode(self._encoding[0], self._encoding[1])
                     ret = ret.replace(b'\n', b'\r')
-                self._connection.send_data(ret, use_prp=True)
+                send_cli(self._connection, ret, use_prp=True)
                 return
 
             if type(ret) is str:
@@ -1052,7 +1053,7 @@ class BoxCLI(DefaultCLI):
             )):
                 self._send_out_sidestop(ret)
                 return
-            self._connection.send_data(ret, use_prp=True)
+            send_cli(self._connection, ret, use_prp=True)
     ##############################################
     # BOX
     def _cmd_box_l_from(self):

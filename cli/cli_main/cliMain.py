@@ -1,5 +1,6 @@
 import logging
 import threading
+from cli.cli_send import send_cli
 from collections import deque
 from datetime import datetime
 
@@ -677,25 +678,25 @@ class DefaultCLI(object):
         )):
             self._send_out_sidestop(ret)
             return
-        self._connection.send_data(ret, use_prp=True)
+        send_cli(self._connection, ret, use_prp=True)
 
     def _send_out_sidestop(self, cli_out: bytes):
         if not self.cli_sidestop:
-            self._connection.send_data(cli_out, use_prp=True)
+            send_cli(self._connection, cli_out, use_prp=True)
             self.change_cli_state(1)
             return
         tmp = cli_out.split(b'\r')
         out_lines = b'\r'.join(tmp[:self.cli_sidestop])
         self._tx_buffer.buffer_set(b'\r'.join(tmp[self.cli_sidestop:]))
         if self._tx_buffer.is_empty:
-            self._connection.send_data(cli_out, use_prp=True)
+            send_cli(self._connection, cli_out, use_prp=True)
             self.change_cli_state(1)
             return
         if self._ss_state == 0:
             out_lines += self._getTabStr_CLI('op_prompt_0').encode(self._encoding[0], self._encoding[1])
         elif self._ss_state == 1:
             out_lines += self._getTabStr_CLI('op_prompt_1').encode(self._encoding[0], self._encoding[1])
-        self._connection.send_data(out_lines, use_prp=True)
+        send_cli(self._connection, out_lines, use_prp=True)
         self.change_cli_state(7)
 
     # TX-Abort-Stuff
@@ -709,7 +710,7 @@ class DefaultCLI(object):
 
     def _abort_send_out(self):
         self.clear_tx_buffer()
-        self._connection.send_data((f"\r\r # {self._getTabStr_CLI('aborted')} !\r"
+        send_cli(self._connection, (f"\r\r # {self._getTabStr_CLI('aborted')} !\r"
                                     + self.get_ts_prompt()).encode(self._encoding[0], 'ignore'), use_prp=True)
 
     def _check_abort_cmd(self):
@@ -1518,7 +1519,7 @@ class DefaultCLI(object):
                 return f'\r # {to_conn.to_call_str} can not get messages now\r'
         else:
             # no CLI on that channel (e.g. a terminal connection of the operator): as before
-            to_conn.send_data(b'\r' + head.encode('UTF-8', 'ignore') + param[1] + b'\r', use_prp=True)
+            send_cli(to_conn, b'\r' + head.encode('UTF-8', 'ignore') + param[1] + b'\r', use_prp=True)
         return self._getTabStr_CLI('ch_cmd_send').format(ch_id, to_conn.to_call_str)
 
     def _cmd_bell(self):
@@ -1886,7 +1887,7 @@ class DefaultCLI(object):
                 self.change_cli_state(1)
                 return
             if self._raw_input.upper() == b'O' + eol:
-                self._connection.send_data(self._tx_buffer.buffer_get, use_prp=True)
+                send_cli(self._connection, self._tx_buffer.buffer_get, use_prp=True)
                 self._tx_buffer.buffer_clear()
                 self.change_cli_state(1)
                 return

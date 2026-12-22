@@ -12,6 +12,7 @@ import logging
 import threading
 import time
 
+from cli.cli_send import send_cli
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
@@ -126,7 +127,7 @@ class LocalConverse:
         lang: language index of the user (LANG_IND), for /help """
         self._langs[connection] = lang
         def sink(data: bytes, _conn=connection):
-            _conn.send_data(data, use_prp=True)
+            send_cli(_conn, data, use_prp=True)
         self._ensure_hostname()
         ok = self._engine.login(connection,
                                 str(connection.to_call_str),
@@ -584,7 +585,7 @@ class LocalConverse:
     @staticmethod
     def _sink(connection):
         def sink(data: bytes, _conn=connection):
-            _conn.send_data(data, use_prp=False)
+            send_cli(_conn, data, use_prp=False)
         return sink
 
     def _closer(self, connection):
@@ -835,7 +836,7 @@ class LocalConverse:
                 if sent_at is None:
                     with self._plock:
                         self._host_wait[conn] = now
-                    conn.send_data(b'convers\r', use_prp=False)
+                    send_cli(conn, b'convers\r', use_prp=False)
                 elif self._tx_idle(conn) and now > sent_at:
                     self._ensure_hostname()
                     # what came before our /..HOST is node text; its last line has no CR (prompt)
