@@ -29,6 +29,8 @@ DEFAULT_MYSQL_PORT = 3306
 SQLITE_DB_FILE = sqlite_db_file()          # keeps its name; 'name' of the database settings is the MySQL one
 FWD_ID_MAX = 20                            # pms_fwd_q.FWDID VARCHAR(20)
 FWD_CALL_MAX = 10                          # pms_fwd_q.fwd_bbs_call VARCHAR(10)
+FWD_MOVE_FLAGS = ('F',)                    # bbs_fwd_q_move: waiting in the table
+FWD_MOVE_FLAGS_RESERVED = ('F', '$')       # ... with reserved=True: also loaded into the BBS queue (BBS>DB-18)
 
 
 class _FwdMoveAbort(Exception):
@@ -717,22 +719,27 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         res = self._commit_query(query)
         return res
 
-    def bbs_fwd_q_move(self, fwd_id: str, new_fwd_call: str):
+    def bbs_fwd_q_move(self, fwd_id: str, new_fwd_call: str, reserved=False):
         """
         58d stage 2 (BBS>DB-16): hands a waiting forward entry (flag 'F') over to another partner. ONE transaction
         under the DB lock: FWDID becomes BID + '-' + new_fwd_call, fwd_bbs_call the new call, try 0, tx_time NULL;
         all other columns stay. Either the old row is gone and the new one there, or nothing changed.
-        Returns the new FWDID; '' if not moved (no waiting 'F' row - e.g. reserved '$' by a running session or
-        already sent -, same partner, or the new FWDID exists: the partner has the mail already); None if the DB
-        is off. A new FWDID longer than the column (20): ValueError (never cut: two targets could share one).
+        reserved=True (BBS>DB-18) also moves a row with flag '$' (loaded into the BBS's forward queue in memory);
+        the caller guarantees that no session to the old partner runs and has taken the entry out of its queue.
+        The moved row always gets flag 'F', so the BBS loads it for the new partner. Sent, held or running rows
+        ('S=', 'SW', 'S+', 'S-', 'H', 'DL', ...) are never moved.
+        Returns the new FWDID; '' if not moved (no row with a movable flag, same partner, or the new FWDID exists:
+        the partner has the mail already); None if the DB is off. A new FWDID longer than the column (20): ValueError (never cut: two targets could share one).
         """
         new_call = str(new_fwd_call or '').strip().upper()
         if not fwd_id or not new_call or len(new_call) > FWD_CALL_MAX:
             raise ValueError(f"bbs_fwd_q_move: bad target {new_fwd_call!r}")
         try:
             with self.transaction():
-                row = self._send_query_bin("SELECT BID, fwd_bbs_call FROM pms_fwd_q WHERE FWDID = %s AND flag = 'F';",
-                                           (str(fwd_id),))
+                flags = FWD_MOVE_FLAGS_RESERVED if reserved else FWD_MOVE_FLAGS
+                flag_sql = ', '.join(['%s'] * len(flags))
+                row = self._send_query_bin("SELECT BID, fwd_bbs_call FROM pms_fwd_q "
+                                           f"WHERE FWDID = %s AND flag IN ({flag_sql});", (str(fwd_id),) + flags)
                 if not row:
                     return None if self.db is None else ''
                 bid, old_call = row[0]
@@ -743,8 +750,9 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                     raise ValueError(f"bbs_fwd_q_move: FWDID longer than {FWD_ID_MAX}: {new_id!r}")
                 if self._send_query_bin("SELECT 1 FROM pms_fwd_q WHERE FWDID = %s;", (new_id,)):
                     return ''
-                self._commit_query_bin("UPDATE pms_fwd_q SET FWDID = %s, fwd_bbs_call = %s, try = 0, tx_time = NULL "
-                                       "WHERE FWDID = %s AND flag = 'F';", (new_id, new_call, str(fwd_id)))
+                self._commit_query_bin("UPDATE pms_fwd_q SET FWDID = %s, fwd_bbs_call = %s, flag = 'F', try = 0, "
+                                       f"tx_time = NULL WHERE FWDID = %s AND flag IN ({flag_sql});",
+                                       (new_id, new_call, str(fwd_id)) + flags)
                 check = self._send_query_bin("SELECT FWDID FROM pms_fwd_q WHERE FWDID IN (%s, %s);",
                                              (str(fwd_id), new_id))
                 if self.db is None:
