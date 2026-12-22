@@ -1099,6 +1099,8 @@ _DE_EN_SCHEMA = {
     'cfg_sch_err_text': ('{}: der Text enthält unerlaubte Zeichen.', '{}: the text contains characters that are not allowed.'),
     'cfg_sch_err_len': ('{}: höchstens {} Zeichen.', '{}: at most {} characters.'),
     'cfg_sch_err_call': ('{}: das Rufzeichen ist ungültig (z. B. MD1ABC-7).', '{}: the call is not valid (e.g. MD1ABC-7).'),
+    'cfg_sch_err_call_pattern': ('{}: das Muster ist ungültig (A-Z, 0-9, * und ?, höchstens ein -, z. B. DL* oder *-15).',
+                                 '{}: the pattern is not valid (A-Z, 0-9, * and ?, at most one -, e.g. DL* or *-15).'),
     'cfg_sch_err_time': ('{}: bitte eine Uhrzeit als HH:MM eingeben.', '{}: please enter a time as HH:MM.'),
     'cfg_sch_err_host': ('{}: die Adresse ist ungültig.', '{}: the address is not valid.'),
     'cfg_sch_err_ip': ('{}: bitte eine IPv4-Adresse eingeben (z. B. 192.0.2.1).',
