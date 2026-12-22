@@ -41,8 +41,17 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
   python3 -I tools/popt_dbtool.py backup --apply
   ```
   (legt die Kopie unter `data/backup/db/` ab; ohne `--apply` zeigt das Werkzeug nur an, was es tun würde).
-- Wer MySQL statt SQLite nutzt, sichert die Datenbank mit den Mitteln von MySQL; `popt_dbtool.py`
-  kennt nur SQLite.
+- Wer MySQL oder MariaDB statt SQLite nutzt, sichert die Datenbank selbst: Die nächtliche Sicherung
+  und `popt_dbtool.py` können bisher nur SQLite (mit MySQL meldet der Nachtjob das einmal im Log; das
+  Aufräumen alter Einträge läuft trotzdem). Zum Beispiel jede Nacht:
+  ```
+  mariadb-dump --single-transaction --routines --databases popt_db | gzip > popt_db_$(date +%F).sql.gz
+  ```
+  (bei MySQL heißt das Programm `mysqldump`). `--single-transaction` sichert im laufenden Betrieb ohne
+  Sperren, solange alle Tabellen InnoDB sind (Standard). Das Passwort nicht auf die Befehlszeile
+  schreiben, sondern in `~/.my.cnf` (Abschnitt `[client]`, Rechte 600). Zurückspielen bei gestopptem
+  PoPT in eine leere Datenbank: `gunzip < datei.sql.gz | mariadb`, danach in den Einstellungen unter
+  „Datenbank“ den Namen prüfen.
 
 Passwörter (Sysop, PRP, Telnet) werden **nicht** übertragen, sondern auf dem neuen System neu gesetzt.
 
