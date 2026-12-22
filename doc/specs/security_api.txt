@@ -500,3 +500,34 @@ Grundregeln
     PoPT-Security: BAN ip=… until=… rule=…
     PoPT-Security: UNBAN ip=…
   Beispiel-Filter und -Jail für fail2ban: doc/Scripts/fail2ban/
+
+8. Fernsteuerung sperren (Global-Schalter, KOORDINATION>SECURITY-43 Punkt 5)
+══════════════════════════════════════════════════════════════════════════
+  from core.security.remote_lock import is_remote_locked, set_remote_locked, lock_state
+
+  set_remote_locked(on, by) -> bool   nur lokal (GUI-Schalter in der Gruppe 'Dienste', DEV-GUI); wirkt
+                                      sofort, wird gespeichert (data/security/remote_lock.json, 0600);
+                                      True = gespeichert. Log (WARNING) und Audit 'remote_lock_on/off'.
+  is_remote_locked() -> bool          jeder Thread, auch Tk jede Sekunde: kein Datei-Zugriff, kein Warten.
+  lock_state() -> dict                {'locked', 'by', 'since', 'error'} für Schalter und Security Center.
+
+  Bedeutung, solange die Sperre an ist (für jede eingehende Verbindung, auch Telnet und lokale Links):
+  • CLI: kein SYS-Login (keine Challenge, Text 'Remote control is locked at this station!'); ein laufender
+    SYS-Login endet bei der nächsten Prüfung und bleibt beendet, auch wenn die Sperre wieder aus ist.
+  • CLI: jedes Sysop-Recht über cliMain.sysop_right (routing_sysop, beacon_sysop, sched_admin …) ist aus.
+  • PRP: kein neuer Login (Ablehnung 'remote control locked'), ein laufender Login zählt nicht mehr
+    (prp_auth.is_authenticated), PRP-Admin ist ganz gesperrt.
+  • SYS-Web: Login 403 ohne Passwortprüfung, /api/me und jede Sektion sofort 403, die Sitzung endet
+    (account_check). BBS-Web (Mail) bleibt.
+  • Rechteverwaltung (DEV-Rechte): rights_manager.remote_control_locked() fragt nur is_remote_locked();
+    Login zählt nicht, Funktionsrechte (auch no_login und lesende) aus, prp_log_dl und Remote-Monitore aus.
+  • Unberührt: die lokale Konsole (GUI dieser Station), normale Nutzung (Connect, Mail, Converse, CQ,
+    Nutzerbefehle der no_login-Listen), cli_esc. Künftige Fernwege mit Sysop-Macht (SYS-Web Stufe B,
+    MQTT …) müssen is_remote_locked() abfragen.
+  • Nicht zu verwechseln mit 'remote_access_allowed' der Rechteverwaltung: das sperrt die Fern-CLI für alle.
+  Ablehnungen: eine gedrosselte INFO-Zeile je (Art, Call).
+
+  Fail-closed: Eine vorhandene, aber unlesbare oder kaputte Datei zählt als GESPERRT (ERROR im Log,
+  lock_state()['error']); jeder Fehler in is_remote_locked() zählt als gesperrt. Fehlt die Datei, ist die
+  Sperre aus (Werkszustand). Scheitert das Speichern, gilt der neue Zustand sofort, aber nur bis zum
+  Neustart (ERROR, lock_state()['error']).

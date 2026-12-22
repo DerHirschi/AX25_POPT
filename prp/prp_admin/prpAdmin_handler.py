@@ -47,6 +47,7 @@ from datetime import datetime
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import PRP_ADMIN_LOG
 from prp.prp_const import PRP_OPT_PRP_ADMIN, PRP_FNC_PRP_ADMIN
+from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
 
 from .prpAdmin_decoder import PRPAdminDecoder
 from .prpAdmin_processor import PRPAdminProcessor
@@ -249,6 +250,9 @@ class PRPAdminHandler:
 
     @property
     def has_admin_access(self):
+        if is_remote_locked():              # remote lock (KOORDINATION>SECURITY-43 point 5): no PRP-Admin at all
+            remote_lock_refused('PRP-Admin', self._prp_root.to_call_str)
+            return False
         if self._init_client_call != self._prp_root.to_call_str:
             logger.error(
                 f"PRP Admin [{self.uid}]: Zugriff Verweigert! Client Call hat sich geaendert! {self._init_client_call} > {self._prp_root.to_call_str}")

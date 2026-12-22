@@ -4,6 +4,12 @@ Neu:
 - Statistik: „Stationen gehört“ gibt es jetzt auch für einen abgelaufenen Kalendermonat (Monatsbericht). Die
   MH-Liste merkt sich dafür je Station die Tage der letzten 64 Tage, an denen sie gehört wurde. Werte gibt es ab dem
   ersten ganzen Tag nach dem Update.
+- Sicherheit: Neuer Kern für den Schalter „Fernsteuerung für alle Verbindungen sperren“ (der Schalter selbst
+  kommt in die Gruppe „Dienste“). Solange er an ist, bekommt keine eingehende Verbindung Sysop-Rechte: kein
+  SYS-Login in der CLI (ein laufender endet sofort), keine Sysop-Rechte über die Rechteverwaltung, kein PRP-Login,
+  kein PRP-Admin und kein Sysop-Login in SYS-Web. Die lokale Bedienung am eigenen Rechner und die normale Nutzung der Station bleiben. Der
+  Zustand bleibt über einen Neustart erhalten; ist die Datei data/security/remote_lock.json beschädigt, gilt die
+  Sperre als an.
 - APRS: Datenquelle und Ansicht für den neuen Seitenreiter „APRS“ (APRS-Nachrichten wie die BBS-Liste): Zeit, Von,
   An, Text gekürzt, Status (neu/offen/ack); neue Nachrichten fett. Doppelklick öffnet das Nachrichtenfenster auf der
   Unterhaltung, „Neue Nachricht“ das leere Eingabefenster. Gesendet wird nur im Nachrichtenfenster. Gelesen gilt eine
