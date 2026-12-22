@@ -237,14 +237,15 @@ class APRSDigiPeater:
     ############################################################
     @staticmethod
     def dupe_key(aprs_pack: dict):
-        """ APRS dupe rule (APRS 1.0.1 / new-N paradigm): source, destination and information field - without
-        the path. Before, the whole raw packet with its path was the key: the same packet heard direct and
+        """ APRS dupe rule (APRS 1.0.1 / new-N paradigm): per sending port (the digi sends on the port it heard
+        on; TESTWACHE>APRS-4, like Direwolf/aprx) source, destination and information field - without the
+        path. Before, the whole raw packet with its path was the key: the same packet heard direct and
         again after another digi (MD2DIG*, WIDE2*) counted as new and went out again. """
         raw = str(aprs_pack.get('raw', '') or '')
         head, _sep, info = raw.partition(':')
         source, _gt, rest = head.partition('>')
         dest = rest.split(',', 1)[0]
-        return source.upper(), dest.upper(), info
+        return str(aprs_pack.get('port_id', '')), source.upper(), dest.upper(), info
 
     def _count_dupe(self, port_id):
         """ N137 (user 22.12.): dropped duplicates per port in the APRS statistics ring ('digi_dupe:<port>');

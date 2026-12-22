@@ -52,7 +52,15 @@ class TestDupeKey(_Base):
             self.assertIsNotNone(self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello')))
 
     def test_key(self):
-        self.assertEqual(self.digi.dupe_key({'raw': 'md1aaa>APRS,WIDE1-1*:>a:b'}), ('MD1AAA', 'APRS', '>a:b'))
+        self.assertEqual(self.digi.dupe_key({'raw': 'md1aaa>APRS,WIDE1-1*:>a:b', 'port_id': 1}),
+                         ('1', 'MD1AAA', 'APRS', '>a:b'))
+
+    def test_each_port_gets_its_copy(self):
+        # TESTWACHE>APRS-4 (D1): the digi sends on the port it heard on; a second channel gets its own copy
+        self.assertIsNotNone(self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>r', port='0')))
+        self.assertIsNotNone(self.digi.handle_rx(pk('MD1AAA>APRS,MD2DIG*,WIDE2-1:>r', port='1')))
+        self.assertIsNone(self.digi.handle_rx(pk('MD1AAA>APRS,MD3DIG*,WIDE2-1:>r', port='1')))
+        self.assertIsNone(self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>r', port='0')))
 
 
 class TestWindowAndCount(_Base):
@@ -83,9 +91,10 @@ class TestWindowAndCount(_Base):
     def test_dropped_counted_per_port(self):
         with mock.patch.object(self.main, 'count_stat') as count:
             self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello', port='0'))
+            self.digi.handle_rx(pk('MD1AAA>APRS,MD2DIG*,WIDE2-1:>hello', port='0'))
+            self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello', port='1'))
             self.digi.handle_rx(pk('MD1AAA>APRS,MD2DIG*,WIDE2-1:>hello', port='1'))
-            self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello', port='0'))
-        self.assertEqual([c.args for c in count.call_args_list], [('digi_dupe:1',), ('digi_dupe:0',)])
+        self.assertEqual([c.args for c in count.call_args_list], [('digi_dupe:0',), ('digi_dupe:1',)])
         hourly = self.main.mon_stats.hourly
         self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello', port='1'))     # real ring: per port and total
         self.assertEqual(hourly.total('digi_dupe:1'), 1)
