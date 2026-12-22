@@ -1808,8 +1808,23 @@ class YappMODE(DefaultMODE):
         return self.ft_root.ft_can_send()
 
     def link_busy(self) -> bool:
+        """ our bytes still wait in the link buffer or are not acknowledged yet (the peer can not answer) """
         conn = self.ft_root.connection
-        return bool(conn is not None and conn.get_tx_buff_len)
+        return bool(conn is not None and (conn.get_tx_buff_len or getattr(conn, 'get_unACK_buff_len', 0)))
+
+    def link_heard(self) -> bool:
+        """ the peer's L2 sent a frame (any: I, RR/RNR/REJ, poll) since the last call """
+        conn = self.ft_root.connection
+        count = getattr(conn, 'rx_frame_count', None) if conn is not None else None
+        if count is None or count == getattr(self, '_heard_count', None):
+            return False
+        self._heard_count = count
+        return True
+
+    @property
+    def engine(self):
+        """ the running YappEngine (engine.error: why the transfer failed) """
+        return self.yapp
 
     def max_frame(self) -> int:
         return int(self.ft_root.param_MaxFrame or 1)

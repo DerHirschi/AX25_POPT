@@ -900,6 +900,93 @@ class TestCheckThread(_Base):
         self.assertEqual(self.read('c.bin'), DATA[:500])
 
 
+class TestFtF1(_Base):
+    """ Testwache FT-F1 (radio channel, 1200 Bd): one DATA block takes longer than the timeout; before, the
+        receiver repeated its START in the middle of the block and the sender ended with ERR 100 """
+    pump = TestForeign.pump
+    info = TestForeign.info
+
+    def test_growing_block_keeps_the_receiver_waiting(self):
+        data = TEXT[:2000]
+        md5 = hashlib.md5(data).digest()
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            lb.inject_rx(b'\r#DIDADIT#\r' + self.info(data))
+            self.pump(lb)
+            blk = dd.build_block(dd.DATA, dd.pack_data(0, data), md5)
+            out = b''
+            for i in range(0, len(blk), 128):               # 128 bytes every 10 s: the block takes > 150 s
+                lb.inject_rx(blk[i:i + 128])
+                for _ in range(10):
+                    clock.t += 1
+                    out += self.pump(lb, 1)
+            self.assertEqual(blocks(out), [])               # no START repeated, no ERR
+            lb.inject_rx(dd.build_block(dd.FIN, md5=md5))
+            (typ, _m, _d), = blocks(self.pump(lb))
+            self.assertEqual(typ, dd.FINACK)
+            self.pump(lb)
+        self.assertEqual(self.read('bcm.txt'), data)
+
+    def test_text_does_not_keep_the_receiver_waiting(self):
+        """ only a block in progress counts: plain text (no FEND) does not stop the timeout """
+        data = TEXT[:2000]
+        clock = Clock()
+        with mock.patch.object(dd, '_now', clock), ft_env(self.dl, didadit_timeout_s=30):
+            lb = FtLoopback()
+            lb.inject_rx(b'\r#DIDADIT#\r' + self.info(data))
+            self.pump(lb)
+            out = b''
+            for _ in range(5):
+                lb.inject_rx(b'73 de MD2RX\r')
+                for _ in range(10):
+                    clock.t += 1
+                    out += self.pump(lb, 1)
+            self.assertIn(dd.START, [t for t, _m, _d in blocks(out)])   # repeated after 30 s
+
+    def test_engine_counts_only_growth_in_recv(self):
+        eng = dd.DidaditEngine(mock.Mock(log_prefix=lambda: 'T'))
+        eng.start_rx()
+        eng._idle = 50.0
+        eng.feed(dd.FEND + b'\x04\x00abc')                   # WAIT_INFO: a block in progress is no answer
+        self.assertEqual(eng._idle, 50.0)
+        eng.state = 'RECV'
+        eng.feed(b'def')
+        self.assertEqual(eng._idle, 0.0)
+        eng._idle = 50.0
+        eng.feed(b'')                                       # no growth
+        self.assertEqual(eng._idle, 50.0)
+
+    def test_parser_pending_needs_the_type(self):
+        p = dd.BlockParser()
+        p.feed(dd.build_block(dd.START, b'OFFSET=0\r') + b'73 de MD2RX')     # text after the closing FEND
+        self.assertEqual(len(p.blocks()), 1)
+        self.assertEqual(p.pending(dd.DATA), 0)
+        p.feed(dd.FEND + b'\x04\x00xyz')
+        p.blocks()
+        self.assertEqual(p.pending(dd.DATA), 6)
+        self.assertEqual(p.pending(dd.FIN), 0)
+
+
+class TestFtF1Sender(_Base):
+    start = TestSender.start
+    pump = TestSender.pump
+
+    def test_start_repeated_while_sending_is_ignored(self):
+        lb, ft = self.start()
+        self.pump(lb)
+        lb.tx.rx_frame(dd.OK_LINE + dd.build_block(dd.START, b'OFFSET=0\r'))
+        self.pump(lb, 2)
+        self.assertEqual(ft.class_protocol.engine.state, 'SEND')
+        lb.tx.rx_frame(dd.build_block(dd.START, b'OFFSET=0\r'))      # the receiver's timeout ran out
+        got = [t for t, _m, _d in blocks(self.pump(lb, 20))]
+        self.assertNotIn(dd.ERR, got)
+        self.assertEqual(got[-1], dd.FIN)
+        lb.tx.rx_frame(dd.build_block(dd.FINACK, md5=b'm' * 16))
+        self.pump(lb)
+        self.assertTrue(ft.class_protocol.engine.ok)
+
+
 class TestYappEarlyEnd(_Base):
     """ R19 S5: YAPP EF before all announced bytes -> CN, no AF, the partial file stays """
 
