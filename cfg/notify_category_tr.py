@@ -199,4 +199,27 @@ CATEGORY_TR = {
          'El indicativo base propio se oye con un SSID ajeno. La entrada en el Security Center aparece '
          'siempre de todos modos, en cuanto los avisos están activos en Seguridad > Reglas > Sistema.'),
     ),
+    # L18 (STATISTIK>CONFIG-18) and L2 (DEV-Core, key 'db_lost')
+    'database': (
+        ('Database', 'Base de données', 'Databáze', 'Baza danych', 'Base de dados', 'Database',
+         'База данных', 'База даних', 'Base de datos'),
+        ('De database ontbreekt, draait alleen als vervanging of is uitgevallen; geschiedenis en statistiek gaan '
+         'dan verloren. Standaard aan.',
+         'La base de données manque, ne fonctionne qu\'en remplacement ou est tombée en panne ; l\'historique et '
+         'les statistiques sont alors perdus. Activé par défaut.',
+         'Databáze chybí, běží jen jako náhrada nebo vypadla; historie a statistika se pak ztrácejí. Ve '
+         'výchozím stavu zapnuto.',
+         'Brak bazy danych, działa tylko zastępczo lub uległa awarii; historia i statystyki są wtedy tracone. '
+         'Domyślnie włączone.',
+         'A base de dados falta, funciona só como substituta ou falhou; o histórico e as estatísticas perdem-se '
+         'então. Ligado de fábrica.',
+         'Il database manca, funziona solo come ripiego o è caduto; cronologia e statistiche vanno allora perse. '
+         'Attivo di fabbrica.',
+         'База данных отсутствует, работает только как замена или вышла из строя; история и статистика тогда '
+         'теряются. По умолчанию включено.',
+         'База даних відсутня, працює лише як заміна або вийшла з ладу; історія та статистика тоді втрачаються. '
+         'Типово увімкнено.',
+         'Falta la base de datos, solo funciona como sustituta o ha fallado; el historial y las estadísticas se '
+         'pierden entonces. Activado de fábrica.'),
+    ),
 }
