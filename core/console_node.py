@@ -16,7 +16,9 @@ the sysop at the console of this computer decides it here, like in the GUI (Rout
 CLI (LINKS +/-). Link types: the NET/ROM types of core.routing.config.LINK_TYPES without the local L/L+.
 A fixed quality (routing.route_quality) only for N- links (THENET); PoPT measures the others itself.
 An existing link (same call and port) is updated: type and AXIP address from the call, switched on; its other
-settings (hidden, filters, info) stay. del removes the link of that call and port.
+settings (hidden, filters, info) stay. del removes the link of that call and port, whatever its type or digis
+(DEV-NetRom NETROM>PLAN-HEADLESS-2: simpler at the console). AXIP without HOST,UDP_PORT: PoPT takes the address
+from MH/UserDB (param_doc links.*.axip_ip); half an address cannot be given (CALL,PORT,TYPE,HOST,UDP_PORT).
 
 Checked like the GUI before it stores: core.routing.config_check.validate() with ports, NODE stations and
 virtual ports; only errors this change brings in refuse it (rc 2, nothing changed), warnings are shown.
@@ -352,8 +354,8 @@ def run_node_link(cfg, action: str, spec: str, qual=None, dry_run=False, out=pri
     out(f"Link {where} ({typ}) {done} - takes effect with the next PoPT start")
     if action == 'add':
         if is_axip and not (found or {}).get('axip_ip') and not link['axip_ip']:
-            out(f"note: port {link['port_id']} is an AXIP port: without HOST,UDP_PORT the neighbour's address must "
-                f"come from the AXIP address list")
+            out(f"note: port {link['port_id']} is an AXIP port: without HOST,UDP_PORT PoPT takes the neighbour's "
+                f"address from MH/UserDB (AXIP address list)")
         if not new.get('enabled'):
             out('note: the NET/ROM node is off: switch it on with --node on')
     return EXIT_OK

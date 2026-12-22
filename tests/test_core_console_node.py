@@ -192,6 +192,7 @@ class TestLink(Base):
         cfg = FakeCfg()
         self.assertEqual(self.link(cfg, 'add', 'MD2NOD,1'), 0, self.out)
         self.assertIn('is an AXIP port', self.text())
+        self.assertIn('MH/UserDB', self.text())
 
     def test_missing_and_virtual_port_refused(self):
         cfg = FakeCfg(ports={0: {'parm_PortTyp': 'KISSTCP'}, 2: {'parm_PortTyp': 'TELNET'}})

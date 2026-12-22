@@ -87,7 +87,7 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--node-alias', metavar='ALIAS', default=None, help="--node: node alias, up to 6 characters")
     tools.add_argument('--node-link', nargs=2, metavar=('add|del', 'CALL,PORT[,TYPE[,HOST,UDP_PORT]]'), default=None,
                        help="add or remove a NET/ROM neighbour (TYPE N | N+ | N- | I | F, default N; HOST,UDP_PORT "
-                            "on an AXIP port; del: CALL,PORT)")
+                            "on an AXIP port; del: CALL,PORT removes the link of that call on that port, whatever its type)")
     tools.add_argument('--node-qual', metavar='Q', default=None,
                        help="--node-link add with TYPE N-: fixed quality 10-255")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
