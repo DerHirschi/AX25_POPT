@@ -2191,6 +2191,7 @@ class BBS:
             if bbs_fwd_q and not fwd_window.conn_open(fwd_cfg):
                 self._note_window_wait(bbs_call)     # Block A: mails wait for the call window
                 continue
+            self._release_closed_next_q(bbs_call, bbs_fwd_q, next_q)   # Block A: no call for a stale next queue
             # Updating Next Q
             if all((
                 not next_q,
@@ -2221,6 +2222,7 @@ class BBS:
             BBS_LOG.debug(log_tag + "No Msg in BBS-FWD-Q")
             return []
         bbs_fwd_next_q  = bbs_fwd_q_cfg.get('bbs_fwd_next_q', [])
+        self._release_closed_next_q(bbs_call, bbs_fwd_q, bbs_fwd_next_q)
         # FIXME: Single Batch FWD (Non Feat-Flag "F" F6FBB Batch)
         if len(bbs_fwd_next_q) >= 5:
             if len(bbs_fwd_next_q) == 5:
@@ -2382,6 +2384,20 @@ class BBS:
             # BBS_LOG.debug(self._logTag + f"  Block-T: {int((time.time() - self._fwd_ports[port_id].get('block_timer', 0)) / 60)} min")
             return True
         return False
+
+    def _release_closed_next_q(self, bbs_call: str, bbs_fwd_q: dict, next_q: list):
+        """ Block A: a next queue built while a type window was open must not be offered once it closed (a failed
+            call keeps the next queue): its mails go back to the queue ('F') with their bytes. Called where a new
+            proposal round starts, never while one is open. """
+        fwd_cfg = self._fwd_cfg.get(bbs_call, {})
+        now = time.time()
+        closed = {t for t in ('P', 'B') if not fwd_window.type_open(fwd_cfg, t, now)}
+        if not closed or not next_q:
+            return
+        for bid in [b for b in next_q if (bbs_fwd_q.get(b) or {}).get('typ', '') in closed]:
+            self._sub_block_c(bbs_call, bid)
+            bbs_fwd_q[bid]['flag'] = 'F'
+            next_q.remove(bid)
 
     def _sub_block_c(self, bbs_call: str, bid: str):
         log_tag = self._logTag + f"Sub Block Byte C - BBS:({bbs_call}) - BID:({bid})> "
