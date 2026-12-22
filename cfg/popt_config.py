@@ -377,8 +377,9 @@ class Main_CFG:
 
     def _migrate_cli_rights(self):
         """ New CLI commands for the stored levels 'basic' and 'extended' (DEV-CLI CLI-29).
-        cli.cli_const.CLI_RIGHTS_MIGRATION = ((version, 'no_login'|'with_login', [CMD, ...]), ...),
-        append-only. Each version is applied once (key 'cli_rights'): only missing commands are
+        cli.cli_const.CLI_RIGHTS_MIGRATION = ((version, 'no_login'|'with_login', [CMD, ...][, (level, ...)]), ...),
+        append-only. The optional 4th element names the levels (default basic and extended; T1, CLI>CONFIG-13:
+        ('guest',)); a level missing in the stored table is not created. Each version is applied once (key 'cli_rights'): only missing commands are
         added, so a command the sysop removed later stays removed. The routing and security
         migrations above stay as they are. """
         from cli import cli_const
@@ -388,18 +389,21 @@ class Main_CFG:
         except (TypeError, ValueError):
             done = 0
         for entry in sorted(table, key=lambda e: e[0]):
-            version, key, cmds = entry
+            version, key, cmds = entry[:3]
             if version <= done:
                 continue
-            if key not in ('no_login', 'with_login') or isinstance(cmds, str):
+            levels = entry[3] if len(entry) > 3 else ('basic', 'extended')
+            if (key not in ('no_login', 'with_login') or isinstance(cmds, str) or isinstance(levels, str)
+                    or not levels or not all(isinstance(level, str) for level in levels)):
                 logger.warning(f"Main CFG: CLI rights v{version}: invalid entry {entry!r} - skipped")
                 done = version
                 continue
             cmds = [str(cmd) for cmd in cmds]
-            for level in ('basic', 'extended'):
+            levels = [level for level in levels if level in ('basic', 'extended') or level in self.right_level_tab]
+            for level in levels:
                 self.merge_into_right_level_tab(level, key, cmds)
             logger.info(f"Main CFG: CLI rights v{version}: {', '.join(cmds)} added to the levels "
-                        f"basic and extended ({key})")
+                        f"{', '.join(levels) or '(none stored)'} ({key})")
             done = version
         self._config['cli_rights'] = done
 
