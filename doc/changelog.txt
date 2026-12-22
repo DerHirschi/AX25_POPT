@@ -90,6 +90,9 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI wie TNN: Mehrere Leerzeichen oder ein Tab zwischen den Wörtern zählen als ein Trenner (C  MD3XYZ ging
+  vorher nicht). U MD2ABC-0 findet MD2ABC, eine Portnummer im Text zählt nicht mehr als Rufzeichen, und
+  bei ausgehenden Verbindungen zeigt U + als Dst die gerufene Station statt des eigenen Rufzeichens.
 - CLI NAME/QTH/LOC/ZIP/PRMAIL/EMAIL/WEB (auch #NAM#/#QTH#/#LOC#): Gespeichert wird nur noch druckbarer Text in
   der Länge, die die Ansichten zeigen. Vorher landeten Steuerzeichen (z. B. ESC-Folgen) und beliebig lange
   Texte in der User-DB. LOC nimmt nur einen gültigen Locator an. Bleibt nichts übrig, ändert sich nichts.

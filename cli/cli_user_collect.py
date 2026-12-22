@@ -149,6 +149,7 @@ def conn_row(conn, aliases=None, telnet_ips=None) -> dict:
         # outgoing without uplink: terminal of the sysop, forward, beacon, autolink
         row['target'], row['state'] = call, 'out'
         row['up'] = str(getattr(conn, 'my_call_str', '') or '')
+        row['dst'] = call           # TNN A U3: Src = own call, Dst = the station called (was Src = Dst)
         row['calls'] = [call]
         row['sysop_only'] = bool(getattr(conn, 'bbs_connection', None)) or \
             str(getattr(conn, 'cli_type', '')).startswith('Task')

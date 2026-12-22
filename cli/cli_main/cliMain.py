@@ -140,6 +140,11 @@ def quit_connection(conn):
         conn.change_l3_state(4)
 
 
+def _cmd_words(line: bytes) -> list:
+    """ TNN A C6: words of a command line - any run of blanks or tabs is one separator (TNN), so
+        'C  MD3XYZ' and 'C<TAB>MD3XYZ' are 'C MD3XYZ'. Free text is read from raw_input, never from here. """
+    return [w for w in line.replace(b'\t', b' ').split(b' ') if w]
+
 class DefaultCLI(object):
     cli_name      = ''  # DON'T CHANGE!
     service_cli   = True
@@ -738,10 +743,10 @@ class DefaultCLI(object):
             line, self._cmd_rest = split_cmd_line(self._input)
             if not self._is_conv_line(line):
                 line, self._cmd_rest = self._input, b''
-            cmd_parts = line.split(b' ')
+            cmd_parts = _cmd_words(line)
             self._input = cmd_parts[1:] if len(cmd_parts) > 1 else b''
-            self._parameter = [x.strip() for x in cmd_parts[1:]]
-            self._cmd = cmd_parts[0].upper().replace(b'\r', b'').replace(b'//', b'')
+            self._parameter = [x for x in (x.strip() for x in cmd_parts[1:]) if x]
+            self._cmd = cmd_parts[0].upper().replace(b'\r', b'').replace(b'//', b'') if cmd_parts else b''
             return False
 
         self._cmd_rest = b''
@@ -760,9 +765,9 @@ class DefaultCLI(object):
 
         # Check if the input starts with the prefix
         if line_w_cmd.startswith(self.prefix):
-            cmd_part = line_w_cmd[len(self.prefix):].split(b' ')
-            self._cmd = cmd_part[0].upper().replace(b'\r', b'')
-            self._parameter = [x.strip() for x in cmd_part[1:]]
+            cmd_part = _cmd_words(line_w_cmd[len(self.prefix):])
+            self._cmd = cmd_part[0].upper().replace(b'\r', b'') if cmd_part else b''
+            self._parameter = [x for x in (x.strip() for x in cmd_part[1:]) if x]
             self._input = self._parameter
             return True
 

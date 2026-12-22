@@ -103,6 +103,23 @@ class TestLongForm(unittest.TestCase):
         self.assertEqual(U.user_list([], ('+',), {}), ['0 users'])
 
 
+class TestTnnFilter(unittest.TestCase):
+    """ TNN A U1/U2 """
+    def test_ssid0(self):
+        row = dict(up='MD2ABC', target='Node')
+        self.assertTrue(U.match_call(row, 'md2abc-0'))
+        self.assertTrue(U.match_call(row, 'MD2ABC'))
+        self.assertFalse(U.match_call(dict(up='MD2ABC-3'), 'MD2ABC-0'))
+        self.assertTrue(U.match_call(dict(up='MD2ABC-0'), 'MD2ABC'))
+
+    def test_port_number_is_no_call(self):
+        row = dict(up='MD2ABC', target='1:MD3XYZ (2)', via='0:MD4NOD')
+        for pattern in ('1', '2', '0', '1*', '?'):
+            self.assertFalse(U.match_call(row, pattern), pattern)
+        self.assertTrue(U.match_call(row, 'MD3XYZ'))
+        self.assertTrue(U.match_call(row, 'MD4*'))
+
+
 class TestDbLines(unittest.TestCase):
     def test_two_lines_empty_fields_left_out(self):
         info = dict(call='MD1ABC', name='Max', qth='Musterstadt', loc='JO40AB', home_bbs='MD1BBS.#XX.DEU.EU',
