@@ -545,6 +545,9 @@ IMPORT_LOCAL_PATHS = {
     # converse protection (bans, filters, regex patterns): this host's own; a foreign file must neither bring
     # nor lift them (SECURITY>CONVERSE-8 SOLL-2)
     'converse': (('guard',),),
+    # TNC2-EMU symlink of the pty: a path on this computer, an import must not plant or move it
+    # (SECURITY>CONFIG-11 NIT). Only this field: the other port fields move with an import (CONFIG>PRP-10).
+    'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),
 }
 # Config key -> (path to the rules dict, modes from weak to strong, normalizer): an import that makes a mode
 # weaker than the local one is taken, but reported for a local check. Compared are the effective modes
@@ -555,10 +558,27 @@ IMPORT_WEAKER_MODES = {
 }
 
 
-def _keep_local_paths(key, old, new, paths, kept):
+def _keep_local_paths(key, old, new, paths, kept, new_entry_quiet=False):
     """ The values at paths in new set back to old (removed if old has none); kept gets each path
-    whose value in the file differs (also an 'off' or empty one: switching protection off counts). """
+    whose value in the file differs (also an 'off' or empty one: switching protection off counts).
+    A '*' in a path stands for every key of new at that level (ports by id), paired with old by key; an entry
+    new here with an empty value in the file is no note (a new port brings its default ''). """
     for path in paths:
+        if '*' in path:
+            star = path.index('*')
+            old_node, new_node = old, new
+            for part in path[:star]:
+                old_node = old_node.get(part) if isinstance(old_node, dict) else None
+                new_node = new_node.get(part) if isinstance(new_node, dict) else None
+            if not isinstance(new_node, dict):
+                continue
+            old_node = old_node if isinstance(old_node, dict) else {}
+            old_by_text = {str(k): v for k, v in old_node.items()}
+            for name, sub in new_node.items():
+                before = old_node[name] if name in old_node else old_by_text.get(str(name))
+                _keep_local_paths('.'.join((key,) + tuple(path[:star]) + (str(name),)), before, sub,
+                                  (path[star + 1:],), kept, new_entry_quiet=True)
+            continue
         old_node, new_node = old, new
         for part in path[:-1]:
             old_node = old_node.get(part) if isinstance(old_node, dict) else None
@@ -570,7 +590,8 @@ def _keep_local_paths(key, old, new, paths, kept):
             continue
         leaf = path[-1]
         before = old_node[leaf] if isinstance(old_node, dict) and leaf in old_node else _MISSING
-        if leaf in new_node and not _same_value(new_node[leaf], before):
+        if leaf in new_node and not _same_value(new_node[leaf], before) \
+                and not (new_entry_quiet and before is _MISSING and _is_empty_value(new_node[leaf])):
             kept.append('.'.join((key,) + tuple(path)))
         if before is _MISSING:
             new_node.pop(leaf, None)
@@ -913,6 +934,9 @@ def _local_field_defaults(cfg, key) -> dict:
         result.update(default)
     if entry is not None:
         result.update(entry())
+    if key == 'pipe_cfgs':
+        # a pipe new from a file is a UI pipe until set up here: it takes no connects (SECURITY>CONFIG-12)
+        result['pipe_parm_Proto'] = False
     return result
 
 
