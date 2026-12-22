@@ -71,8 +71,10 @@ class StatsTab(ttk.Frame):
             ttk.Radiobutton(bar, text=s(f'rt_view_{view}'), value=view, variable=self._view,
                             command=self._draw).pack(side=tk.LEFT, padx=2)
         ttk.Button(bar, text=s('rt_btn_load'), command=self.load).pack(side=tk.RIGHT)
-        self._info = ttk.Label(self, text=s('rt_stats_hint'))
+        self._info = ttk.Label(self, text=s('rt_stats_hint'), justify=tk.LEFT)
         self._info.pack(fill=tk.X, padx=6)
+        # wrap at the tab width: long hints (FR, wider fonts) must not widen the window (GUI-2>NETROM-6)
+        self._info.bind('<Configure>', lambda e: self._info.configure(wraplength=max(200, e.width - 4)))
         pane = ttk.PanedWindow(self, orient=tk.VERTICAL)
         pane.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         chart = ttk.Frame(pane)
