@@ -237,8 +237,9 @@ class ToplevelManager:
         if hasattr(self.BBS_fwd_q_list, 'tasker'):
             # TODO 2 Sec Tasker
             self.BBS_fwd_q_list.tasker()
-        if hasattr(self.planner_win, 'tasker'):         # PRIO 69 S4: only on a new planner state / gui_refresh_s
-            self.planner_win.tasker()
+        planner_win = getattr(self, 'planner_win', None)    # PRIO 69 S4: only on a new planner state / gui_refresh_s
+        if hasattr(planner_win, 'tasker'):
+            planner_win.tasker()
         # APRS SMS
         #self.update_aprs_spooler_task()
 
