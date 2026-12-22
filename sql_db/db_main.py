@@ -447,8 +447,9 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             datetime.now(timezone.utc).strftime(SQL_TIME_FORMAT),
             msg_struc.get('message_type', ''),
         )
-        self._commit_query_bin(query, query_data)
-        return self.bbs_get_MID()
+        # the MID of THIS row (bug hunt DB 22.12.): 'last MID' read afterwards was another mail's when a second
+        # thread (GUI new mail, core system mail, forward) inserted in between
+        return self._insert(query, query_data) or 0
 
     def bbs_insert_incoming_msg_to_fwd(self, msg_struc: dict):
         # _bid = msg_struc.get('bid_mid', '')
@@ -487,8 +488,9 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             msg_struc.get('flag', 'E'),
             msg_struc.get('message_type', ''),
         )
-        self._commit_query_bin(query, query_data)
-        return self.bbs_get_MID()
+        # the MID of THIS row (bug hunt DB 22.12.): 'last MID' read afterwards was another mail's when a second
+        # thread (GUI new mail, core system mail, forward) inserted in between
+        return self._insert(query, query_data) or 0
 
     def bbs_update_out_msg(self, msg_struc: dict):
         mid = msg_struc.get('mid', '')
