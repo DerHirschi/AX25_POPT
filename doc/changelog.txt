@@ -1579,6 +1579,9 @@ Fixes:
 - Pipe-Werkzeug, Pipe für Verbindungen (proto): höchstens 4 Verbindungen gleichzeitig je Pipe, mit TCP-Server oder
   seriellem Gerät nur eine. Weitere Anrufer werden abgewiesen; bisher bekam jeder ein eigenes Backend, ein zweiter
   TCP-Server wartete ewig auf seine Adresse.
+- Auto-Route aus der MH: Digi-Wege, in denen dasselbe Rufzeichen (mit SSID) zweimal vorkommt, werden übersprungen;
+  dann gilt der neueste andere gehörte Weg (oder direkt). Vorher verstärkte sich ein einmal benutzter Doppel-Digi-
+  Weg selbst, weil die MH ihn wieder hörte und speicherte.
 - Betrieb ohne GUI: Der Zwischenspeicher für QSO-Texte hält je Verbindung höchstens 2048 Einträge. Bisher war er
   nur in Bytes begrenzt; viele kleine Einträge (ein Zeichen je Paket) brauchten so ein Vielfaches an Speicher.
 - Hauptfenster: Strg+Minus konnte die Textgröße unter 3 Punkt bringen (die Untergrenze wurde in einer falschen
