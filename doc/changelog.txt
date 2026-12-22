@@ -22,7 +22,8 @@ Neu:
   PTT mit `--dw-ptt none|serial,GERÄT[,RTS|DTR]|gpio,PIN|cm108[,GERÄT]`, oder eine eigene Datei mit `--dw-conf`.
   Das Programm kommt aus PATH oder von `--dw-exe`. `--dw-autostart` startet es mit PoPT; ohne den Schalter startet
   Dire Wolf nicht von selbst (dann nur von Hand oder per Fernstart). Weil PoPT damit ein Programm starten kann,
-  fragt das Werkzeug vorher nach (ohne Terminal nur mit `--yes`). Jede Änderung steht im Audit. Wirkt beim
+  fragt das Werkzeug vorher nach (ohne Terminal nur mit `--yes`; `--yes` überspringt nur die Frage, keine Prüfung).
+  Jede Änderung steht mit dem vollen Pfad des Programms im Audit. Wirkt beim
   nächsten Start.
 - CLI wie TNN für unbekannte Stationen (Stufe guest): TIME, STAT, TALK, CQ und BEACON gehen jetzt auch für Gäste,
   bestehende Konfigurationen bekommen sie einmalig dazu (vom Sysop entfernte Befehle bleiben entfernt). "S" ist

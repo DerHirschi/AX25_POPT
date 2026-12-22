@@ -170,11 +170,13 @@ def _console_user() -> str:
 
 
 def _audit(inst: dict, port_id: int, new: bool) -> bool:
-    """ audit line of the change (PoPT not running: audit_offline). Never raises; False = not written. """
+    """ audit line of the change (PoPT not running: audit_offline). Never raises; False = not written.
+        program: the full real path (review DEV-Security SOLL A: /tmp/x/direwolf and /usr/bin/direwolf must
+        not look the same after an incident; the audit is a local file with mode 0600). """
     try:
         from core.security.audit_file import audit_offline
         return bool(audit_offline('ext_process', 'set', call=_console_user()[:12], by='console', name=inst['name'],
-                                  port=port_id, program=os.path.basename(inst['exe']),
+                                  port=port_id, program=os.path.realpath(inst['exe']),
                                   conf_mode=inst.get('conf_mode', ''), autostart=bool(inst.get('autostart')),
                                   new=bool(new)))
     except Exception as ex:     # the audit never stops the change; the console tells the user

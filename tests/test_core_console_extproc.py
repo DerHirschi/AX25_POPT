@@ -199,6 +199,25 @@ class TestBuild(Base):
 
 
 class TestRun(Base):
+    def test_yes_skips_only_the_question(self):
+        """ review DEV-Security: --yes never skips a check; refused programs store nothing """
+        shell = self._file('bash', '#!/bin/sh\nexit 0\n', executable=True)
+        link = os.path.join(self.tmp, 'direwolf-link')
+        os.symlink(shell, link)                                 # a harmless name for a forbidden program
+        cwd = os.getcwd()
+        os.chdir(self.tmp)
+        try:
+            for exe in (shell, link, 'no-such-direwolf', os.path.join('sub', 'direwolf')):
+                cfg = FakeCfg()
+                with self.subTest(exe=exe):
+                    self.assertEqual(self.run_tool(cfg, exe=exe, yes=True), cx.EXIT_ERROR)
+                    self.assertEqual((cfg.ext, cfg.saved_main, cfg.saved_ports), ([], 0, 0))
+                    self.assertFalse(cfg.ports[1].get('parm_ext_instance'))
+        finally:
+            os.chdir(cwd)
+        self.audit.assert_not_called()
+        self.assertTrue(any("'bash' not allowed" in line for line in self.out), self.out)
+
     def test_store_with_yes(self):
         cfg = FakeCfg(ext=[{'name': 'other', 'profile': 'direwolf'}])
         self.assertEqual(self.run_tool(cfg, yes=True, ptt='gpio,17', autostart=True), cx.EXIT_OK)
@@ -260,14 +279,22 @@ class TestRun(Base):
 
 
 class TestAudit(unittest.TestCase):
-    def test_line_without_paths(self):
-        inst = {'name': 'dw-port1', 'exe': '/opt/x/direwolf', 'conf_mode': 'popt', 'autostart': True}
-        with mock.patch('core.security.audit_file.audit_offline', return_value=True) as audit:
-            self.assertTrue(cx._audit(inst, 1, True))
+    def test_line_with_the_real_program_path(self):
+        """ review DEV-Security SOLL A: which program PoPT will start, as its real path """
+        with tempfile.TemporaryDirectory() as tmp:
+            real = os.path.join(tmp, 'direwolf-1.7')
+            open(real, 'w').close()
+            link = os.path.join(tmp, 'direwolf')
+            os.symlink(real, link)
+            inst = {'name': 'dw-port1', 'exe': link, 'conf_mode': 'popt', 'autostart': True,
+                    'conf': '/home/x/secret.conf'}
+            with mock.patch('core.security.audit_file.audit_offline', return_value=True) as audit:
+                self.assertTrue(cx._audit(inst, 1, True))
         args, kw = audit.call_args
         self.assertEqual(args, ('ext_process', 'set'))
-        self.assertEqual((kw['program'], kw['port'], kw['new'], kw['by']), ('direwolf', 1, True, 'console'))
-        self.assertNotIn('/opt/x', json.dumps(kw))
+        self.assertEqual((kw['program'], kw['port'], kw['new'], kw['by']),
+                         (os.path.realpath(real), 1, True, 'console'))
+        self.assertNotIn('secret.conf', json.dumps(kw))         # the program only, no other path
 
     def test_error_is_logged(self):
         with mock.patch('core.security.audit_file.audit_offline', side_effect=RuntimeError('x')):
@@ -352,7 +379,7 @@ class TestEndToEnd(unittest.TestCase):
             lines = ''.join(open(os.path.join(audit, n), encoding='utf-8').read() for n in os.listdir(audit)
                             if n.startswith('audit_'))
             self.assertIn('"ext_process"', lines)
-            self.assertNotIn(tmp, lines)                       # no path in the audit line
+            self.assertIn(json.dumps(os.path.realpath(exe))[1:-1], lines)   # SOLL A: the real program path
 
 
 if __name__ == '__main__':
