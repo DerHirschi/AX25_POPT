@@ -41,6 +41,16 @@ def wider_fonts(root, factor=1.1):
             tkfont.Font(root=root, name=name, exists=True).configure(size=size)
 
 
+def untranslated(keys, same_word=()):
+    """ (key, lang) not translated: the string table fills a missing language with the English text, so compare
+        with English (ee32072d); same_word lists words that really are the same """
+    from cfg.constant import LANG_IND
+    from fnc.str_fnc import get_strTab
+    return sorted((k, lang) for k in keys for lang in LANG_IND.values()
+                  if lang > 1 and get_strTab(k, lang, warning=False) == get_strTab(k, 1, warning=False)
+                  and (k, lang) not in set(same_word))
+
+
 def _partner(call, **kw):
     entry = dict(getNew_BBS_FWD_cfg(), dest_call=call, port_id=0)
     entry.update(kw)

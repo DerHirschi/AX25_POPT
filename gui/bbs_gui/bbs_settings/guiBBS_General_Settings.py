@@ -61,8 +61,7 @@ class BBSGeneralSettings(SettingsTab):
         for key in ('enable_fwd', 'auto_conn', 'bin_mode'):
             row = self._check(fwd, key, form[key], row)
         row = self._pn_auto_path(fwd, form['pn_auto_path'], row)
-        # 58d stage 2 (DEV-BBS): hours a partner may be down before its personal mail moves on (1-168, default 6)
-        self._entry(fwd, 'fwd_balance_fail_h', form.get('fwd_balance_fail_h', '6'), row, width=5)
+        self._hours(fwd, form.get('fwd_balance_fail_h', '6'), row)
         row = 0
         for key in ('local_dist', 'local_theme'):
             row = self._entry(local, key, form[key], row, width=LIST_WIDTH, label_key=f'bbs_sett_{key}', above=True)
@@ -113,6 +112,22 @@ class BBSGeneralSettings(SettingsTab):
         self._vars['pn_auto_path'] = var
         self._tip(combo, 'pn_auto_path')
         return row + 1
+
+    def _hours(self, frame, value, row):
+        """ 58d stage 2 (DEV-BBS): hours a partner may be down before its personal mail moves on (1-168, default 6).
+            Own row over both columns, the label wraps: long translations (RU/UA) must not widen column 0. """
+        line = ttk.Frame(frame)
+        line.grid(row=row, column=0, columnspan=2, sticky='we', pady=2)
+        line.columnconfigure(0, weight=1)
+        label = ttk.Label(line, text=self._get('bbs_lbl_fwd_balance_fail_h') + ':', justify='left', wraplength=200)
+        label.grid(row=0, column=0, sticky='w')
+        var = tk.StringVar(self, value=value)
+        entry = ttk.Entry(line, textvariable=var, width=5)
+        entry.grid(row=0, column=1, sticky='e', padx=(6, 0))
+        line.bind('<Configure>', lambda e: label.configure(
+            wraplength=max(80, e.width - entry.winfo_reqwidth() - 12)), add='+')
+        self._vars['fwd_balance_fail_h'] = var
+        self._tip(entry, 'fwd_balance_fail_h')
 
     def _build_mid(self, frame):
         self._mid_label = ttk.Label(frame)

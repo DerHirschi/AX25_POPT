@@ -10,7 +10,7 @@ from unittest import mock
 from cfg.constant import LANG_IND
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
-from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, wider_fonts
+from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, untranslated, wider_fonts
 
 
 class TestRoutingSwitch(unittest.TestCase):
@@ -95,6 +95,7 @@ class TestTexts(unittest.TestCase):
                 'bbs_tip_fwd_balance_fail_h')
         missing = [k for k in keys for lang in (0, 1) if get_strTab(k, lang, warning=False) in ('', k)]
         self.assertEqual(missing, [])
+        self.assertEqual(untranslated(keys), [], 'translations (d6c0ab88)')
 
 
 class TestFit(unittest.TestCase):
