@@ -11,6 +11,7 @@ The rules are in bbs/bbs_cfg_check.py (check_partner); here only the form, the l
 - warnings(pms_cfg, call, ports, own_calls, has_bbs_pw) -> warnings that don't block saving
 - field_states(form, ports)                    -> {field: bool enabled} (which fields the editor greys out)
 - new_partner / copy_partner / rename_partner / delete_partner -> (new_cfg, error_key or '')
+- suggestion_rows(sugs)                        -> rows for the 'Suggest partners' list (PRIO 58c, see below)
 
 collect copies the config and changes only the fields of the editor: the routing lists (BS4 routing_model), the
 schedule, the connect script and keys unknown to this version stay as they are. No password ever passes here:
@@ -225,3 +226,43 @@ def delete_partner(pms_cfg: dict, call: str) -> tuple:
         return new, 'bbs_err_partner_unknown'
     del partners[key]
     return new, ''
+
+
+# ---------------------------------------------------------------------------------------------- 58c suggestions
+# BBS.get_partner_suggestions() (DB queries: call it from a worker, not the Tk thread) -> suggestion_rows -> list.
+# Actions: 'accept' only for a direct partner: new_partner() pre-fills the editor, saving stays the sysop's click;
+# BBS.set_suggestion_state(kind, subject, 'accepted') only after that save (MULTICAST>BBS-11). 'decline' ->
+# set_suggestion_state(..., 'declined') (quiet for 3 months). 'later' changes nothing.
+SUGGEST_ACTIONS = {'direct': ('accept', 'decline', 'later'), 'second': ('decline', 'later'),
+                   'partner_bad': ('decline', 'later')}
+_HOW = {'netrom': 'NET/ROM', 'mh': 'MH', 'beacon': 'MAIL', 'axip': 'AXIP', 'passive': 'FWD'}
+
+
+def suggestion_rows(sugs) -> list:
+    """ -> [dict(kind, subject, kind_key, info_key, info_args, actions)]; unknown kinds are left out """
+    rows = []
+    for h in sugs or ():
+        kind, subject = str(h.get('kind', '')), str(h.get('subject', ''))
+        if kind not in SUGGEST_ACTIONS or not subject:
+            continue
+        if kind == 'direct':
+            med = h.get('med_s')
+            info_key = 'bbs_suggest_info_direct'
+            args = (h.get('n', 0), h.get('days', 0), round(100 * float(h.get('share') or 0)), h.get('hops', '-'),
+                    h.get('via', ''), '-' if med is None else int(med) // 60,
+                    _HOW.get(h.get('how', ''), str(h.get('how', ''))))
+        elif kind == 'second':
+            info_key, args = 'bbs_suggest_info_second', (h.get('n', 0), h.get('via', ''))
+        else:
+            reasons = set(h.get('reasons') or ())
+            dup = (h.get('dup', 0), h.get('offers', 0))
+            conn = (h.get('conn_err', 0), h.get('connects', 0))
+            if reasons >= {'dup', 'conn'}:
+                info_key, args = 'bbs_suggest_info_bad_both', dup + conn
+            elif 'conn' in reasons:
+                info_key, args = 'bbs_suggest_info_bad_conn', conn
+            else:
+                info_key, args = 'bbs_suggest_info_bad_dup', dup
+        rows.append(dict(kind=kind, subject=subject, kind_key=f'bbs_suggest_kind_{kind}', info_key=info_key,
+                         info_args=args, actions=SUGGEST_ACTIONS[kind]))
+    return rows
