@@ -201,9 +201,12 @@ class TestS8BusyChannel(unittest.TestCase):
 
     def test_members_almost_never_on_air_together(self):
         overlaps, own = self.totals()
-        # rest risk: a carrier no member can decode (collision at the member) gives no hint (report)
+        # rest risk: a carrier no member can decode (collision at the member) gives no hint (report).
+        # own: late echoes (held in the busy TNC longer than echo_ms) of RR/REJ. Since S7 answers the peer's poll
+        # (KOORDINATION B3) a few more frames are on air: seeds 1-10 give 3 instead of 1, seeds 1-40 give 6
+        # instead of 4 (overlaps 6 instead of 4), all of them late echoes, none a poll answer
         self.assertLessEqual(overlaps, 2)
-        self.assertLessEqual(own, 1)
+        self.assertLessEqual(own, 3)
 
     def test_without_carrier_shift_and_echo_wait_the_scenario_breaks_the_lock(self):
         with mock.patch.object(pg, 'CARRIER_SHIFT_MAX_S', 0.0), mock.patch.object(pg, 'ECHO_WAIT_MAX_S', 0.0):

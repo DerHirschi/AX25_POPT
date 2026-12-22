@@ -13,6 +13,7 @@ from .prp_handshake_handler import PRPHandshakeHandler
 from .prp_l3.prp_tx_scheduler import PRPTxScheduler
 from .prp_log_stream import PRPLogStream
 from .prp_mon_decoder import PRPMonDecoder
+from .prp_errors import PrpDecodeError
 from .prp_protocol_handler import PRPProtocolHandler
 from .prp_remote_monitor import PRPRemoteMonitor
 from .prp_rx_processor import PRP_RX_Processor
@@ -321,7 +322,7 @@ class PRPremote:
         """
         try:
             return self._rx_processor.process(data)
-        except EncodingWarning:
+        except PrpDecodeError:
             return b''
         except Exception as ex:  # Läuft im Port-Thread: ein PRP-Fehler darf den Port nie beenden
             logger.exception(f"PRP RX [{self._uid}]: unerwarteter Fehler, Daten verworfen: {ex}")
@@ -341,7 +342,7 @@ class PRPremote:
         """
         try:
             return self._protocol.decode_and_dispatch(frame)
-        except EncodingWarning:
+        except PrpDecodeError:
             raise
         except (TypeError, ValueError, OSError, AttributeError) as e:
             logger.error(f"Unexpected error in protocol handler: {e}")

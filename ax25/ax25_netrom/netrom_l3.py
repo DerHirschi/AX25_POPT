@@ -190,17 +190,31 @@ class NetRomL3:
                     self.e.links.disconnect(peer)
                 continue
             if peer.rtt_time <= 0:
-                if peer.typ == THENET:
-                    srtt = self.e.links.l2_srtt10(peer)
-                    self.db.update_peer_quality(peer, srtt * 4, DONT_CHANGE_QUAL)
-                    if self.db.add_route(peer, peer.call, 1) is not None:
-                        self.db.update_lt(peer, peer.call, 1)
-                    peer.rtt_time = L3_RTT_TIME
-                elif not (L4NOBAKE and peer.soll_typ == NETROM):
-                    # L4NOBAKE: a 'N' neighbour is only measured once its type is fixed
-                    self.send_l3srtt_frame(peer)
+                self._rtt_due(peer)
             else:
                 peer.rtt_time -= 1
+
+    def rtt_now(self, peer):
+        """U-6a: link to a neighbour we called is up: measure at once instead of on the next second, so the
+        first L3 frame follows the UA directly (the neighbour holds its C-Text until it sees one)."""
+        if not is_netrom_class(peer.typ) or not peer.enabled or peer.internal or not peer.is_up:
+            return
+        if THENETMOD and peer.on_demand:
+            return
+        if peer.rttstart or peer.rtt_time > 0:
+            return
+        self._rtt_due(peer)
+
+    def _rtt_due(self, peer):
+        if peer.typ == THENET:
+            srtt = self.e.links.l2_srtt10(peer)
+            self.db.update_peer_quality(peer, srtt * 4, DONT_CHANGE_QUAL)
+            if self.db.add_route(peer, peer.call, 1) is not None:
+                self.db.update_lt(peer, peer.call, 1)
+            peer.rtt_time = L3_RTT_TIME
+        elif not (L4NOBAKE and peer.soll_typ == NETROM):
+            # L4NOBAKE: a 'N' neighbour is only measured once its type is fixed
+            self.send_l3srtt_frame(peer)
 
     def send_l3srtt_frame(self, peer):
         if peer.typ > NETROM:

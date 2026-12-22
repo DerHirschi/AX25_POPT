@@ -212,6 +212,11 @@ class WebSecurity:
         if self.a6:
             self._call('report', self.service, ip, 'slow_client', port_id=self.port_id)
 
+    def abuse(self, ip: str, call: str, reason: str):
+        """ Repeated misuse of an account (webmail: many 429, SECURITY>WEB-12): http_abuse warns, never bans (N47). """
+        self._call('report', self.service, ip, 'http_abuse', port_id=self.port_id, call=str(call or '')[:12],
+                   reason=str(reason)[:32])
+
     def login_fail(self, ip: str, call: str, reason: str = '', attempt: int = 0):
         self._call('report', self.service, ip, 'login_fail', port_id=self.port_id, call=str(call or '')[:12],
                    reason=str(reason)[:32], attempt=int(attempt))

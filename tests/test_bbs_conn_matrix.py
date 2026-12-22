@@ -166,12 +166,20 @@ class TestWelcome(_Base):
                 self.assertRegex(out, r'\(\d\d:\d\d:\d\d\) MD1NODE>\r$')     # prompt last
 
     def test_new_user_every_way(self):
-        """ Unknown user: C-text, then the language menu (registration), the sysop gets a PN. """
+        """ Unknown user: C-text, then the language menu (registration), the sysop gets a PN.
+            A Telnet guest without login only claims its call: no registration (U3 / MUSS-1, DEV-Security),
+            the entry keeps bbs_newUser for the real user. """
         for way in HUMAN_WAYS:
             with self.subTest(way=way):
                 c, _conn, bbs, out = self.welcome(way, role='unknown', new_user=True)
                 self.assertIn(CTEXT, out)
                 self.assertTrue(out.rstrip().endswith('>'), out)
+                if way == 'TN_GUEST':
+                    self.assertEqual(c.state_index, 1)
+                    self.assertIn('Guest', out)
+                    self.assertTrue(c._user_db_ent.bbs_newUser)
+                    bbs.send_sysop_msg.assert_not_called()
+                    continue
                 self.assertEqual(c.state_index, 9)
                 bbs.send_sysop_msg.assert_called_once()
 

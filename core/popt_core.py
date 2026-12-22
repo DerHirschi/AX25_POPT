@@ -386,6 +386,10 @@ class PoPTCore(object):
         self._mcast_server.mcast_save_cfgs()
         if not gui_saves_cfg:
             POPT_CFG.request_save()     # K2: written by the background writer (cfg/cfg_writer.py)
+        # Planner history file (PRIO 69 S1b, planner_cfg history_file, off by default)
+        sched = getattr(self, '_scheduled_tasker', None)     # absent in core stand-ins (tests)
+        if hasattr(sched, 'save_history'):
+            sched.save_history()
 
     #######################################################################
     # BBS

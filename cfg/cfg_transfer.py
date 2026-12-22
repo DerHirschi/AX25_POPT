@@ -59,7 +59,7 @@ SECTIONS = OrderedDict([
     ('pipes',    ('pipe_cfgs',)),
     ('mcast',    ('mcast_cfg',)),
     ('bbs',      ('bbs_main',)),
-    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi')),
+    ('aprs',     ('aprs_ais', 'aprs_igate', 'aprs_digi', 'aprs_srv')),
     ('routing',  ('routing',)),
     ('security', ('security',)),
     ('web',      ('web',)),         # allow_plain is never imported (local GUI only, N51)
@@ -80,6 +80,7 @@ RUNTIME_KEYS = RUNTIME_SECTIONS
 NOT_EXPORTED_SUBKEYS = {
     'ft_cfg': ('rx_dir',),
     'printer_cfg': ('target', 'device', 'serial_port', 'file', 'lpr_queue', 'custom_init', 'custom_exit'),
+    'aprs_srv': ('bind', 'allow'),      # the LAN of this computer (CONFIG>APRS-7 KANN-2); import keeps them local
 }
 # Sections whose changes only take effect after a restart of PoPT.
 RESTART_SECTIONS = frozenset(('stations', 'ports', 'dualport', 'mcast', 'routing', 'database', 'web', 'extproc'))
@@ -673,6 +674,8 @@ IMPORT_NEVER_SWITCHED_ON = {
     # PRP (CONFIG>PRP-18): PRP over UI opens the station to datagrams, RUN_COMMAND runs programs - both only
     # by the local sysop, like the remote admin lock (_PROTECTED_PRP_PREFIX); a file may switch them off
     'prp_cfg': (('ui_enabled',), ('admin_run_cmd',)),
+    # webmail (SECURITY>WEB-12 M5): writing mails over the web page is a decision of the local sysop
+    'web': (('bbs', 'send'), ('bbs', 'send_bulletins')),
 }
 _SWITCH_OFF_TEXT = ('', 'off')
 

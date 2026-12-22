@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | draft, content DEV-PRP (PRP>DOKU-1), text DEV-Doku; reviewed by DEV-PRP (PRP>DOKU-2) |
-| Version | no protocol version on the wire; peers are told apart by the PoPT version in the station identification – document 2026-12-21 (code `feature/prp` @ 4a8c2d00, PoPT 2.127.41) |
+| Status | draft, content DEV-PRP (PRP>DOKU-1), text DEV-Doku; reviewed by DEV-PRP (PRP>DOKU-2); content additions DEV-PRP (PRP>DOKU-5) |
+| Version | no protocol version on the wire; peers are told apart by the PoPT version in the station identification – document 2026-12-22 (code `feature/prp` @ 26c58e29, PoPT 2.127.55; previous state 4a8c2d00, PoPT 2.127.41) |
 | Owner | DEV-PRP |
-| Code | `prp/prp_protocol_handler.py` (frame, escaping, dispatch), `prp/prp_dec_fnc.py` (OPT byte), `fnc/crc_fnc.py` (CRC), `prp/prp_rx_processor.py` (receive, resync, ABORT), `prp/prp_tx_buffer.py` (send priority, preemption), `prp/prp_handshake_handler.py`, `prp/prp_auth_handler.py`, `prp/prp_password.py`, `prp/prp_state_manager.py`, `prp/prp_control_handler.py`, `prp/prp_remote.py` (`PRPremote`, one per connection), `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py`, `prp/prp_log_stream.py`, `prp/prp_admin/*` (PRP-Admin), `UserDB/rights_manager.py` (`PRPRightsManager`); carriers `ax25/ax25_l3/ax25Connection.py` (`_prp_rx`), `ax25/ax25_netrom/l4_session.py` (`_init_prp`, `_prp_cron`); L3 transport `prp/prp_l3/*` (appendix, off) |
+| Code | `prp/prp_protocol_handler.py` (frame, escaping, dispatch), `prp/prp_dec_fnc.py` (OPT byte), `fnc/crc_fnc.py` (CRC), `prp/prp_rx_processor.py` (receive, resync, ABORT), `prp/prp_tx_buffer.py` (send priority, preemption), `prp/prp_handshake_handler.py`, `prp/prp_auth_handler.py`, `prp/prp_password.py`, `prp/prp_state_manager.py`, `prp/prp_control_handler.py`, `prp/prp_remote.py` (`PRPremote`, one per connection), `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py`, `prp/prp_log_stream.py`, `prp/prp_admin/*` (PRP-Admin; among others `port_guard.py` access port rollback, `cfg_apply.py`, `prpAdmin_fields.py` remote forms, `prpAdmin_logfetch.py` log download client, `prp_admin_modules/prpAdminMod_log.py`, `prp_admin_modules/prpAdminMod_config.py`), `UserDB/rights_manager.py` (`PRPRightsManager`); carriers `ax25/ax25_l3/ax25Connection.py` (`_prp_rx`), `ax25/ax25_netrom/l4_session.py` (`_init_prp`, `_prp_cron`); L3 transport `prp/prp_l3/*` (appendix, off) |
 | Layer | inside the data stream of an existing connection: AX.25 I frames (PID 0xF0) or a NET/ROM L4 circuit; binary frames between normal text; no own PID, no own port |
-| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py`, `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py` |
+| Tests | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py`, `tests/test_prp_rx_resync.py`, `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py`, `tests/test_prp_close_on_cleanup.py`, `tests/test_prp_remote_monitor_subscription.py`, `tests/test_prp_port_guard.py`, `tests/test_prp_mon_decoder.py`, `tests/test_prp_log_stream.py`, `tests/test_prp_netrom_l4.py`, `tests/test_prp_admin_*.py` (new among others `_log_download`, `_cfg_apply`, `_allowlist`, `_fields`, `_mask`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py`; shell (in work): `tests/test_prp_shell_k1.py` … `_k4.py`; protocol tests by DEV-Testwache (not yet merged, `feature/proto-tests` 10b23765): `tests/test_proto_prp_frame.py` (section 2: layout, CRC, escaping, F2, ABORT, LEN limit; 2.1 receive and resync; 2.2/2.3 every OPT with junk payload). Not yet covered: 2.3 state update, 3–6, appendices A/B |
 
 ## Kurzfassung (Deutsch)
 
@@ -25,6 +25,12 @@ Neu (PRIO 76, Anhang B): **PRP über UI** – kurze, signierte Anfrage/Antwort z
 Verbindung, je ein UI-Frame (OPT 40). Kopf und Daten sind für alle lesbar, ein HMAC-Tag belegt nur die Herkunft.
 Der Schlüssel je Stationspaar wird an beiden Stationen von Hand eingetragen und nie gesendet. Gesendet wird nur
 in Bursts, wenn der Kanal ruhig ist. Ab Werk aus (`prp_cfg.ui_enabled`).
+
+Neu in PRP-Admin (2.127.44 bis 2.127.55, noch nicht veröffentlicht): **Logs holen** (GET_LOGS `files`/`fetch`, nur mit Login,
+Admin v2 und Recht `prp_log_dl`, Geheimnisse als `***`), **Zugangsport-Schutz mit Rückfall** (SET_CONFIG
+`confirm`/`pending`: ändert der Fern-Admin den Port seiner eigenen Verbindung, kommen die alten Werte ohne
+Bestätigung nach 300 s zurück), Freigabeliste für SET_CONFIG, Fern-Monitor nur mit Abo und Ende der
+Login-Dienste beim Logout. Die Shell (Sub-op 18, PRIO 77) ist in Arbeit, ab Werk aus und hier noch nicht beschrieben.
 
 ## 1. Purpose
 
@@ -91,7 +97,7 @@ Code: `prp/prp_rx_processor.py`.
 
 ### 2.2 OPT-IDs
 
-Complete list, `prp/prp_const.py`.
+Complete list, `prp/prp_const.py` (OPT 40: `prp/prp_ui/frame.py` `PRP_OPT_UI_DGRAM`).
 
 | OPT | Name | CMD (F1 = 1) | RESP (F1 = 0) | Acknowledged? |
 |---|---|---|---|---|
@@ -105,6 +111,7 @@ Complete list, `prp/prp_const.py`.
 | 26 | state update | key list | accepted keys / `O` / `F` | yes |
 | 27 | PRP-Admin | admin payload | admin payload | via admin SEQ |
 | 28 | log stream | records (server → client, F1 = 1) | – | no |
+| 29 | reserved (`userdb_sync`, DEV-UserDB) | not specified, not built; no constant in the code | | |
 | 30–34, 39 | L3 (appendix) | | | |
 | 40 | UI datagram (appendix B) | request (F1 = 0) | answer (F1 = 1) | stop-and-wait by the sender, no ACK frame |
 | 62 | CLI-ESC | compressed CLI text | – | no |
@@ -198,12 +205,12 @@ ignored. Refused requests also use up their SEQ. Requests are compact JSON (e.g.
 | Sub-op | Name | ops (first = default) |
 |---|---|---|
 | 0 | GET_CONFIG | get, list, info |
-| 1 | SET_CONFIG | set, reset |
+| 1 | SET_CONFIG | set, reset, confirm, pending (confirm/pending: access port rollback, section 3.6) |
 | 2 | GET_USERDB | get, list |
 | 3 | SET_USERDB | set |
 | 4 | GET_STATS | get, list (list: calls only) |
 | 5 | CLEAR_STATS | clear |
-| 6 | GET_LOGS | get |
+| 6 | GET_LOGS | get, files, fetch (files/fetch: log download, section 3.7) |
 | 7 | CLEAR_LOGS | clear |
 | 8 | DISCONNECT_ALL | disconnect_all |
 | 9 | RESTART_POPT | restart, extproc_start, extproc_stop, extproc_restart |
@@ -215,6 +222,7 @@ ignored. Refused requests also use up their SEQ. Requests are compact JSON (e.g.
 | 15 | PING | ping |
 | 16 | RUN_COMMAND | run |
 | 17 | CANCEL | cancel (v2: `{"s": <SEQ>}`, drops the parts of that answer not yet queued, same connection only; needs no login; no answer) |
+| 18 | SHELL | poll, open, line, intr, close – in work: off by default, cannot be switched on yet, not specified here (a later appendix) |
 
 The sub-op in the ADMIN-FLAG decides; the `op` field may only select a variant allowed for that sub-op
 (`prpAdmin_handler.py` `SUB_OP_OPS`).
@@ -280,7 +288,18 @@ MD1ABC <- MD2XYZ   OPT 24 RESP "O" | "F"
   is blocked, too many open challenges (limits in section 5). These refusals do not count as failed attempts.
 - A challenge is valid for exactly one answer; a new challenge replaces the open one of the connection.
 - A client never answers a challenge that its own PoPT instance issued as a server (mirror protection,
-  `_NonceRegistry.is_ours`, 600 s); it reports this as `login_fail` to the security system.
+  `_NonceRegistry.is_ours`, 600 s); it reports this as `login_fail` to the security system. Client and server
+  keep separate nonces per role (`_cli_nonce`, `_srv_nonce`).
+- **Exception: own station to own station in one instance** (R37, SECURITY>PRP-21). The client answers its own
+  instance's challenge only if all of this holds: a login of the client is pending; the challenge is still open on
+  another connection of the same instance; that connection's calls are the client's calls crosswise (its own call
+  = the client's peer, its peer = the client's own call, exactly with SSID, from the L2 addresses only, never from
+  a "connected to" text of a node); its digi path is exactly the reverse of the client's path; that server still
+  holds the challenge. Any error in this check counts as a reflection.
+- If the challenge is the instance's own but came over another way (e.g. through a foreign node), the client
+  refuses with a clear message ("connect directly"), without `login_fail` and without waiting time, and sends the
+  security notice `prp_reflect_own` (info). This pairing is no channel binding: a full man in the middle could
+  pass a login through, as with any login A→B.
 - Password: `auth_password` of the base call in the UserDB, falling back to the SSID entry
   (`UserDB/rights_manager.py` `get_auth_password`). Both sides need it in clear text.
 - After success both sides derive the signature key (section 2.3).
@@ -300,6 +319,13 @@ MD1ABC <- MD2XYZ   OPT 62 CMD  <compressed CLI text>               ; only if cli
 - Services are switched on and off only by state update (26). Switching on checks the right of the peer
   (`is_key_allowed`): `gui_rem_mon`, `cli_rem_mon`, `cli_esc` per function; `log_stream` needs login + right
   `prp_admin`. Switching off is always allowed.
+- **Remote monitor only with a subscription** (R34): the server sends monitor data (single frames and batches)
+  only while the peer has `gui_rem_mon` = on as an accepted state. Without it (logout, rights, end of link)
+  collected frames are dropped. `cli_rem_mon` is not built and never carries monitor data.
+- **Logout ends the login services** (R34): after the peer's logout the server checks every service again and
+  switches off each one the peer may no longer have without login: always `log_stream`; `gui_rem_mon` and
+  `cli_esc` if the peer's rights need the login. An error in this check switches the service off. An open shell
+  (PRIO 77) is closed as well.
 - Remote monitor filter on the server (`prp_remote_monitor.py` `update`): only port `rem_mon_port`; the own
   PRP connection (both directions) never; `rem_mon_excl`, `rem_mon_incl` by from/to call.
 - `batch_mode` auto: send singly while the send path is free, otherwise collect; on: always collect; off: never
@@ -333,7 +359,82 @@ Code: `prp/prp_tx_buffer.py`.
   calls `PRPremote.close()` (ends the log stream subscription).
 - `OPT 22 CMD` (disconnect): the server switches monitor and log stream off, aborts running admin answers,
   empties the PRP send buffer and disconnects the connection (`prp_control_handler.py`).
-- Logout (25) ends only the login, not the connection.
+- Logout (25) ends only the login, not the connection (and the services that need it, section 3.3).
+
+### 3.6 Admin: access port protection with rollback (SET_CONFIG `confirm` / `pending`)
+
+Code: `prp/prp_admin/port_guard.py`, `prp/prp_admin/prp_admin_modules/prpAdminMod_config.py`,
+`prp/prp_admin/cfg_apply.py`. Login required.
+
+A remote admin who changes the port his own PRP connection runs over can cut himself off. The access port is
+that port, the ports of its group and the master/slaves of a multi-channel TNC.
+
+```
+MD1ABC -> MD2XYZ   SET_CONFIG {"op":"set","key":"port_cfgs","value":{…},"guard":{"timeout":300}}
+MD1ABC <- MD2XYZ   {"status":"ok","apply":…,"guard":{"id":"<id>","deadline":<epoch>,"timeout":300}}
+                   ; MD1ABC connects again over the changed way
+MD1ABC -> MD2XYZ   SET_CONFIG {"op":"confirm","id":"<id>"}
+MD1ABC <- MD2XYZ   {"status":"ok","confirmed":"<id>"}
+```
+
+- Level per port key:
+  - free: name, monitor colours;
+  - warning: T2, T3, N2, PacLen, MaxFrame, TXD, duplex (a rollback is offered, not required);
+  - dangerous: every other key, also keys added later; only with rollback.
+- A dangerous change of the access port without `guard` is refused:
+  `{"status":"error","reason":"access port: confirmation required","keys":[…],"level":2}`.
+- With `guard` the old values are stored in memory and in `data/prp_rollback.json` **before** the change is
+  written. Without `confirm` before the deadline the old values come back by themselves, also after a restart
+  or crash. Timeout: 120–1800 s, must be given in `guard` (the client offers 300 s as default); outside the
+  range the request is refused.
+- `confirm` is accepted only from the same base call and before the deadline. The code does not check that it
+  came over the new way; this is the intended use only.
+- `op:"pending"` returns the open changes of this station (`id`, `deadline`, `remaining`, `ports`), the access
+  ports and the timeout range.
+- At most 8 open changes in total, one per station; a port that waits for a confirmation cannot be changed
+  again ("access port: a change is waiting for its confirmation").
+- Fail-closed: an unknown access port means every port is one; a rollback that cannot be stored refuses the
+  change; a rollback that fails is tried again (SECURITY>PRP-18). Values of secret keys are never stored.
+- Device and address fields of a port stay locked remotely, also with rollback (section 6). `duplex` is in the
+  warning list but locked remotely; the lock wins.
+
+### 3.7 Admin: log download (GET_LOGS `files` / `fetch`)
+
+Code: `prp/prp_admin/prp_admin_modules/prpAdminMod_log.py` (server), `prp/prp_admin/prpAdmin_logfetch.py`
+(client). Needs login on this connection, admin v2 (bit 5) and the right `prp_log_dl` (section 6).
+
+```
+MD1ABC -> MD2XYZ   GET_LOGS {"op":"files","since":"2026-12-01"}
+MD1ABC <- MD2XYZ   {"status":"ok","files":[["popt.log",12345,<mtime>],…],"total":n,"truncated":false,
+                    "bytes":<sum>,"range_max":16384}
+MD1ABC -> MD2XYZ   GET_LOGS {"op":"fetch","f":"popt.log","off":0,"len":16384}
+MD1ABC <- MD2XYZ   head {"f","off","n","next","size","mtime","crc32","eof","masked","cut"} + RAW text
+```
+
+- `since`: date `YYYY-MM-DD` (local midnight), optional. The list is sorted oldest first, at most the newest 500
+  entries; `truncated` says if there were more.
+- File names only after `^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}\.log(\.[0-9]{1,3})?$`, directly in the log folder:
+  no path, no symlink, only regular files.
+- `fetch` returns a range of whole lines as binary v2 answer (LZHUF): at most 16 KiB per request. `off` must be
+  0 or follow a newline in the file, otherwise refused ("off: line start", SECURITY>PRP-16). A line longer than
+  the range is sent with its start only, `cut` = true, `next` points behind the line.
+- `off` beyond the end of the file: empty answer with the new size (the log was rotated).
+- The client checks every range by offset and CRC32 (`crc32` = CRC32 of the sent text, 8 hex digits).
+- Secret values in the lines (password, token, key, …) are replaced by `***` before sending; `masked` counts them.
+- The client keeps only one request on the air, so QSO and CLI fit in between. It writes into a new folder
+  `<call>_logs_<YYMMDD-HHMMSS>` and never overwrites files.
+
+### 3.8 Admin: remote settings forms (client side)
+
+Code: `prp/prp_admin/prpAdmin_fields.py`, `gui/prp/admin/section_mask.py`. No change on the wire: the forms for
+ports, digipeaters and beacons send normal SET_CONFIG requests.
+
+- Labels, units, ranges and lock reasons come from the client's own config schema (`cfg/cfg_schema.py`), not
+  over the air. GET_CONFIG `info` only returns type, entry count and size per section.
+- The client does not send fields it will not show remotely, locked fields or secrets. This is a prediction; the
+  server stays the authority and refuses the same fields (section 6).
+- For the beacon list the client treats an entry as the same entry only if `own_call`, `port_id`, `dest_call`
+  and `typ` are equal (GUI>PRP-8).
 
 ## 4. States
 
@@ -376,7 +477,11 @@ There is no single state machine; the state is held in several objects per conne
 | monitor collecting time | `PRPRemoteMonitor.send_batch` | send batch | `batch_wait` 60 s (state 7), at once from 31 collected frames |
 | CLI-ESC not worth it | `encode_frame` | text goes out as normal CLI | frame must be ≥ 16 bytes shorter (`PRP_ESC_MIN_GAIN`) |
 | log stream | `prp_log_stream.py` | see section 3.3 | ring 200 lines, 200 characters/line, `log_wait` 30 s (0–600), from ERROR at once |
-| GET_LOGS | `prpAdminMod_log.py` | cut | 16000 bytes, 500 lines, first fetch at most 256 KiB from the end of the file |
+| GET_LOGS `get` | `prpAdminMod_log.py` | cut | 16000 bytes, 500 lines, first fetch at most 256 KiB from the end of the file |
+| GET_LOGS `files` | `prpAdminMod_log.py` | newest entries kept, `truncated` = true | 500 entries |
+| GET_LOGS `fetch` | `prpAdminMod_log.py` | range ends at the last whole line; longer line cut (`cut`) | 16384 bytes per range (`DL_RANGE_MAX`); offset must be a line start |
+| access port change not confirmed | `port_guard.py` `tick` | old values restored; a failed rollback is tried again | timeout 120–1800 s (client default 300 s); at most 8 open changes, one per station |
+| access port rollback not storable | `port_guard.py` `open` | change refused, nothing written | – |
 | file download | `prpAdminMod_files.py` | – | range ≤ 16384 bytes (v2), list ≤ 200 entries, v1 chunk 2000 |
 | v2 answer in parts | `prpAdmin_v2.py` | – | part ≥ 128 bytes, head 5 bytes, ≤ 65535 parts, part ≤ PacLen × MaxFrame |
 | overhearing (monitor decoder) | `prp_mon_decoder.py` | – | 64 links, 600 s, frame ≤ 64 KiB, unpacked ≤ 64 KiB |
@@ -389,6 +494,19 @@ Monitor decoder (`prp/prp_mon_decoder.py`): a PRP frame is usually spread over s
 the stream per link (port + from + to, per direction, only I frames with PID 0xF0); repetitions are recognised by
 N(S) + content, missed frames are marked "incomplete", only the CRC makes a frame valid. A false header in plain
 text fails at the escape rule or the CRC at the latest; the bytes then appear as normal text.
+
+**Limit for unpacked F2 (LZHUF) payloads** (not yet merged, `feature/lzhuf-fix` b7795bb9, DEV-FileTransfer):
+`fnc/lzhuf.py` `decode(data, max_out, max_s)` no longer trusts the 4-byte length field. It raises `LzhufError`
+if the announced length is larger than `max_out`, if the input ends before the length, or if decoding takes
+longer than `max_s`. It never returns more than the announced length.
+
+| Use | Limit | Constant |
+|---|---|---|
+| PRP frame (also the monitor decoder) | 64 KiB / 10 s | `MAX_OUT_PRP` (= `MAX_DECOMP`) |
+| Admin v2 body after login | 4 MiB / 120 s | `MAX_OUT_ADMIN` |
+
+A PRP frame over the limit is dropped with a warning; an admin v2 body over the limit is refused like any other
+decoding error. Found by DEV-Testwache.
 
 ## 6. Security
 
@@ -429,20 +547,36 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
   - External programs: `extproc_list` (14), `extproc_start|stop|restart` (9) by instance name only, after
     login and with PRP-Admin right; never paths, arguments, configuration or autostart remotely.
   - 1 SET_CONFIG and 3 SET_USERDB only after login. Never writable remotely: `prp_cfg.admin_run_cmd*`,
-    `right_level_tab`, `glb_rights`, the sections in `cfg/schema` `LOCAL_ONLY_SECTIONS` and further device and
-    path fields; in the UserDB only released fields (no passwords/secret fields, not call/SSID, not rights,
-    not TYP). An inadmissible field refuses the whole request.
+    `prp_cfg.ui_*` (PRP over UI), `prp_cfg.admin_shell*` (shell), `right_level_tab`, `glb_rights`, the sections
+    in `cfg/schema` `LOCAL_ONLY_SECTIONS`, the fields in `cfg/schema` `LOCAL_FIELDS` plus PRP additions (device,
+    address and path fields of ports, among them the TNC switches of KISS serial `parm_tnc_*`, R37; the connect
+    path of a BBS forward partner); in the UserDB only released fields (no passwords/secret fields, not
+    call/SSID, not rights, not TYP). An inadmissible field refuses the whole request; the answer is
+    `{"status":"error","reason":"… not writable remotely …"}`.
+  - **Allow list**: in the areas of `cfg/schema` `REMOTE_ALLOWLIST_AREAS` (today only `mh_cfg`, pilot) only
+    schema entries released for remote may change (`cfg_schema.check_remote_set`); a list is set as a whole
+    only. If the check is missing or fails, the request is refused.
+  - A port change of the own access port needs the rollback procedure (section 3.6).
+  - 3 SET_USERDB marks a remote change as a sysop change (`note_local_edit(call, 'M')`, DEV-UserDB A3) before
+    saving; no change on the wire.
+  - GET_LOGS `files`/`fetch` (log download): login on this connection, admin v2 and the own right `prp_log_dl`
+    on top of `prp_admin`. The level "admin" has it through "all"; custom rights per station must name it. An
+    error in the rights check refuses. Readable are only log files directly in the log folder (no subfolders,
+    no links, no `*.zip`); secret values are masked as `***`.
   - These are the main rules only. The complete lists are in the code (`cfg/schema` `LOCAL_ONLY_SECTIONS` and
-    `_LOCAL_ONLY_FIELDS` in `prp/prp_admin/prp_admin_modules/prpAdminMod_config.py`) and change over time. New local-only entries
+    `_LOCAL_ONLY_FIELDS` / `_PRP_EXTRA_LOCAL_FIELDS` in `prp/prp_admin/prp_admin_modules/prpAdminMod_config.py`) and change over time. New local-only entries
     in development round 26: `gpio_cfg` as a whole section, the pipe address and the start text of a pipe, the
     settings of TNC2-EMU, Meshtastic/MeshCore and INTERN ports, the connection path of a BBS forward partner and
-    the device path of a 1-Wire sensor. A change to an explicit release list (schema field `remote`) is planned
-    but not implemented.
+    the device path of a 1-Wire sensor. The explicit release list (schema field `remote`) is in use for the
+    allow list areas only (above).
   - 12 FILE_DOWNLOAD and 13 FILE_CHUNK_REQ only after login; user DB, configuration, key, lock, backup and
     temporary files and `security` are never readable.
   - GET_CONFIG masks secrets as `********`; a SET with `********` at such a place keeps the stored value.
 - **Security events** to the security system (`core/security` `report_conn`): `prp/login_ok`, `prp/login_fail`
-  (also "reflected challenge", "no password"), `prp/cmd_denied` (admin refusal without login).
+  (also "reflected challenge", "no password"), `prp/cmd_denied` (admin refusal without login); notice
+  `prp_reflect_own` (info) when an own login came back over a foreign way (section 3.2).
+- **Subscriptions**: monitor data go only to a peer that subscribed them (state 2), and the services that need
+  the login end with the logout (section 3.3, R34).
 - **Stored password**: both stations store the PRP login password in clear text in their user database; it is
   also used as SYS password. Protect the data directory.
 - **Defaults**: automatic handshake off (`handshake_always` = False); without a handshake no PRP frames are sent.
@@ -474,6 +608,7 @@ Further negotiation without a version:
 | 1.6 | 2.127.15 | log stream (OPT 28, keys 10–13), admin v2 (bit 5, parts, hash, CANCEL), signed admin requests (bit 7), state table corrected | older stations, by the negotiation above |
 | (no format change) | 2.127.32 ff. | login-required principle for admin ops, login refusals without challenge, limits for challenges | all |
 | (no format change) | 2.127.38 ff. | new admin ops `extproc_*` in sub-op 9 and 14 | older servers answer "not allowed" |
+| (no format change) | 2.127.44–2.127.55 (allowlist 44, log download 48, schema labels 49, access port fallback 50, monitor subscription 51, port form and own-station reflection 54, beacon list check 55; SET_USERDB source M and shell: no VER yet) | GET_LOGS `files`/`fetch` (log download, needs v2); SET_CONFIG `confirm`/`pending` and `guard` (access port rollback); allow list and more local-only fields for SET_CONFIG; remote monitor only with subscription, logout ends login services; own-station login pairing; OPT 40 UI datagrams (appendix B); sub-op 18 SHELL reserved (in work, off); OPT 29 reserved | older servers answer "not allowed" for new ops; an older client without `guard` gets "access port: confirmation required" for dangerous access port changes |
 
 ## 8. Compatibility with FBB, TNN and BPQ
 
@@ -608,9 +743,11 @@ Monitor, batch and log stream (generated with `PRPProtocolHandler.encode_frame` 
 | frame, escaping, CRC, dispatch, handshake, states | `prp/prp_protocol_handler.py`, `prp/prp_dec_fnc.py`, `fnc/crc_fnc.py`, `prp/prp_handshake_handler.py`, `prp/prp_state_manager.py` | `tests/test_prp_phase1.py`, `tests/test_prp_phase2.py`, `tests/test_prp_options.py`, `tests/test_prp_remote_smoke.py` |
 | receive, resync, ABORT | `prp/prp_rx_processor.py` | `tests/test_prp_rx_resync.py` |
 | send, priority, preemption | `prp/prp_tx_buffer.py` | `tests/test_prp_phase2.py` |
-| login, waiting time, nonces, mirroring | `prp/prp_auth_handler.py`, `prp/prp_password.py` | `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_password.py` |
+| login, waiting time, nonces, mirroring | `prp/prp_auth_handler.py`, `prp/prp_password.py` | `tests/test_prp_login_limits.py`, `tests/test_prp_login_reflection.py`, `tests/test_prp_login_reflection_own.py`, `tests/test_prp_password.py` |
 | control 21/22, end of connection | `prp/prp_control_handler.py`, `PRPremote.close` | `tests/test_prp_close_on_cleanup.py` |
-| monitor, overhearing | `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py` | `tests/test_prp_mon_decoder.py` |
+| monitor, overhearing | `prp/prp_remote_monitor.py`, `prp/prp_mon_decoder.py` | `tests/test_prp_mon_decoder.py`, `tests/test_prp_remote_monitor_subscription.py` |
+| admin: access port rollback, allow list, forms | `prp/prp_admin/port_guard.py`, `prp/prp_admin/cfg_apply.py`, `prpAdminMod_config.py`, `prp/prp_admin/prpAdmin_fields.py` | `tests/test_prp_port_guard.py`, `tests/test_prp_admin_cfg_apply.py`, `tests/test_prp_admin_allowlist.py`, `tests/test_prp_admin_login_gate.py`, `tests/test_prp_admin_fields.py`, `tests/test_prp_admin_mask.py` |
+| admin: log download | `prpAdminMod_log.py`, `prp/prp_admin/prpAdmin_logfetch.py` | `tests/test_prp_admin_log_download.py` |
 | log stream | `prp/prp_log_stream.py` | `tests/test_prp_log_stream.py` |
 | NET/ROM L4 as carrier | `ax25/ax25_netrom/l4_session.py` | `tests/test_prp_netrom_l4.py` |
 | admin (signature, v2, SEQ, login requirement, write guard, files, …) | `prp/prp_admin/*` | `tests/test_prp_admin_*.py` (among others `_sig`, `_v2`, `_seq`, `_login_gate`, `_write_guard`, `_files_guard`, `_client`), `tests/test_prp_run_command.py`, `tests/test_prp_power_actions.py` |
@@ -764,7 +901,7 @@ SEND_FRAME, WAIT_FOR_ACK, RETRY_SELECT, ABORTED) is an unfinished draft.
 
 | | |
 |---|---|
-| Status | built (PRIO 76 steps U0–U4), off by default; reviewed by DEV-Security (SECURITY>PRP-23, -24) and DEV-AX25 (U0) |
+| Status | built (PRIO 76 steps U0–U4), off by default; reviewed by DEV-Security (SECURITY>PRP-23, -24) and DEV-AX25 (U0); matches the code on `feature/prp` up to 26c58e29 (DEV-PRP, 2026-12-21; no change on the UI wire after 8d93899b) |
 | Code | `prp/prp_ui/frame.py` (format), `prp/prp_ui/ui_sig.py` (keys, tag, counters), `prp/prp_ui/hub.py` (request/answer, repeats), `prp/prp_ui/burst.py` (send planner), `prp/prp_ui/service.py` (one hub per core), `ax25/ax25_ports/ax25Port.py` (`quiet_for`, `_rx_UI_handler`), `gui/settings/prp_ui_section.py` (keys, switch), `prp/prp_mon_decoder.py` (monitor) |
 | Tests | `tests/test_prp_ui_burst.py`, `tests/test_prp_ui_sig.py`, `tests/test_prp_ui_hub.py`, `tests/test_prp_ui_service.py`, `tests/test_prp_ui_settings.py`, `tests/test_ax25_port_quiet.py`, `tests/test_prp_mon_decoder.py` |
 | Not built | streams over several frames with gap beacon and broadcast to `PRPDAT` (plan steps U5/U6, deferred until a service needs them); files go over PACSAT, not over PRP |

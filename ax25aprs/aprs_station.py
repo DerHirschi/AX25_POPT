@@ -1,4 +1,5 @@
 import socket
+import threading
 import time
 from collections import deque
 from types import MappingProxyType
@@ -15,6 +16,7 @@ from cfg.constant import APRS_MAX_BUFFER
 from .aprs_constant import APRS_SW_ID, APRS_INET_PORT_ID, APRS_STATE_BEACON_RECOUNT, \
     APRS_RUNTIME_SYNC_INTERVAL, APRS_RUNTIME_PURGE_INTERVAL
 from .aprs_runtime import get_runtime, purge_runtime, put_if_changed
+from .aprs_track import TrackStore, track_limits
 from cfg.popt_config import POPT_CFG
 from fnc.loc_fnc import locator_distance, coordinates_to_locator
 from .aprs_digi import APRSDigiPeater
@@ -25,6 +27,10 @@ from .aprs_rate import RateCounter
 from .aprs_sms import APRSsms
 from .aprs_tracer import APRSTracer
 from .aprs_wx import APRSwx
+
+
+AIS_EVENTS_MAX = 200
+AIS_EVENT_KINDS = ('ais_up', 'ais_lost', 'ais_login_fail', 'ais_connect_fail', 'ais_watchdog')
 
 
 class APRSmain(object):
@@ -54,10 +60,15 @@ class APRSmain(object):
         self._digi              = APRSDigiPeater(self)
         """ Monitor analysis (G5): counts only, read by the GUI and the statistics provider """
         self.mon_stats          = APRSmonStats()
+        # PRIO 71 A4: APRS-IS connection history for the statistics timeline (time and kind only, no host)
+        self._ais_events        = deque(maxlen=AIS_EVENTS_MAX)
+        self._ais_events_lock   = threading.Lock()
         self._digi.decisions.listener   = lambda code: self.mon_stats.add_decision('digi', code)
         self._i_gate.decisions.listener = lambda code: self.mon_stats.add_decision('igate', code)
         """ Telemetry (PRIO 37): receive only, reports in memory, definitions in the runtime store """
         self.telemetry          = TelemetryStore()
+        """ Tracks for the web map (APRS>WEB-3): in memory, bounded (aprs_track_*) """
+        self.tracks             = TrackStore(*track_limits(ais_cfg))
         self.telemetry.load_defs(get_runtime('aprs_telem_defs', {}) or {})
         """ Counters / state for status displays (aprs_state) """
         self._rx_count          = RateCounter(max_window=60, bucket=5)
@@ -81,6 +92,9 @@ class APRSmain(object):
         self._ais_active = ais_cfg.get('ais_active', False)
         # No login here: it runs in the thread ais_rx_task, building must not wait for the network
         # (DEV-Core P2: APRS is built before the ports).
+        """ Built-in APRS server (PRIO 74): off by default, started only by its own setting """
+        self._srv = None
+        self.srv_apply()
         logger.info("APRS-IS: Init complete")
 
     def del_ais_rx_buff(self):
@@ -91,6 +105,7 @@ class APRSmain(object):
         now = time.time() if now is None else now
         if now >= self._runtime_sync_timer:
             self._runtime_sync_timer = now + APRS_RUNTIME_SYNC_INTERVAL
+            self.tracks.purge(now)
             for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime, self._save_telem_runtime):
                 try:
                     fnc()
@@ -99,9 +114,28 @@ class APRSmain(object):
         if now >= self._runtime_purge_timer:
             self._runtime_purge_timer = now + APRS_RUNTIME_PURGE_INTERVAL
             try:
-                purge_runtime()
+                dropped = purge_runtime()
+                self._retention_last = dict(ts=now, result='ok', reason=f'{int(dropped or 0)}')
             except Exception as ex:
+                self._retention_last = dict(ts=now, result='error', reason=type(ex).__name__)
                 logger.exception(f"APRS: retention failed: {ex}")
+
+    def set_node_limit(self, max_nodes: int):
+        """ settings tab: new aprs_node_max, the node table is trimmed at once (CORE>APRS-4) """
+        self._aprs_node_tab.set_limits(max_nodes)
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (schedule/plan_observe.py): the APRS retention for the planner view. Display only,
+        cheap, never blocks; the timing stays here. last.reason of an ok run: number of dropped stations. """
+        from ax25aprs.aprs_runtime import node_keep_days
+        try:
+            keep = int(node_keep_days() or 0)
+        except (TypeError, ValueError):
+            keep = 0
+        last = getattr(self, '_retention_last', None)
+        return [dict(eid='job:aprs_retention', title='APRS-Aufbewahrung', next_due=self._runtime_purge_timer,
+                     rule_text=f'alle {APRS_RUNTIME_PURGE_INTERVAL // 60} min', note='' if keep else 'aus',
+                     enabled=bool(keep), port_ids=(), last=[dict(last)] if last else [])]
 
     def _save_telem_runtime(self):
         return put_if_changed(aprs_telem_defs=self.telemetry.defs_snapshot())
@@ -124,6 +158,8 @@ class APRSmain(object):
         self._port_handler.reinit_aprs_beacon_task()
         self._beacons_count_time = 0.0
         self.telemetry.set_limits()
+        self._aprs_node_tab.set_limits()     # aprs_node_max (CORE>APRS-4)
+        self.tracks.set_limits(track_limits(POPT_CFG.get_CFG_aprs_ais()))
         ais_cfg          = POPT_CFG.get_CFG_aprs_ais()
         self.ais_loc     = ais_cfg.get('ais_loc', '')
         if not self.ais_loc:
@@ -191,6 +227,7 @@ class APRSmain(object):
             else:
                 kind = 'Login Error' if isinstance(ex, aprslib.LoginError) else 'Connection Error'
                 logger.error(f"APRS-IS: Connecting to APRS-Server failed! {kind} !")
+                self._ais_event('ais_login_fail' if isinstance(ex, aprslib.LoginError) else 'ais_connect_fail')
             self._ais = None
             return False
         if self._ais_stopped:                   # closed while logging in
@@ -203,6 +240,7 @@ class APRSmain(object):
         # finally:
         #     self.ais.close()
         logger.info("APRS-IS: APRS-Server Login successful")
+        self._ais_event('ais_up')
         # self.loop_is_running = True
         return True
 
@@ -218,6 +256,7 @@ class APRSmain(object):
             self._watchdog_reset()
             return
         logger.warning("APRS-IS: Watchdog: No APRS-Server activity detected! ")
+        self._ais_event('ais_watchdog')
         if self.loop_is_running:
             logger.warning("APRS-IS: Watchdog: Try to close old connection!")
             self._close_connection()
@@ -293,17 +332,100 @@ class APRSmain(object):
                         logger.debug(f"APRS-IS: consumer ended while closing: {ex!r}")
                     elif isinstance(ex, aprslib.LoginError):
                         logger.error(f"APRS-IS: consumer stopped, login error: {ex}")
+                        self._ais_event('ais_login_fail')
                     elif isinstance(ex, (aprslib.ConnectionError, OSError, ValueError)):
                         # server/network side: not our error, the watchdog reconnects
                         logger.warning(f"APRS-IS: consumer stopped, connection lost: {ex!r}")
+                        self._ais_event('ais_lost')
                     else:
                         logger.error(f"APRS-IS: consumer stopped: {ex!r}", exc_info=True)
+                        self._ais_event('ais_lost')
 
                 self.loop_is_running = False
 
                 if self._ais is not None:
                     self._ais.close()
                 logger.info("APRS-IS: consumer stopped")
+
+    ################################
+    # Built-in APRS server (PRIO 74 stage 1): read only for the programs, no way out
+    def srv_apply(self):
+        """ (re)start or stop the server after its setting; -> (running, reason). Never touches beacons,
+        digi or IGate (no reinit). """
+        self.srv_stop()
+        cfg = POPT_CFG.get_CFG_aprs_srv()
+        if not cfg.get('on'):
+            self._srv_problem = 'off'
+            return False, 'off'
+        from ax25aprs.aprs_server import APRSServer
+        from cfg.constant import VER
+        srv = APRSServer(cfg, self._srv_name(), on_client_packet=self._srv_client_packet,
+                         own_pos=self._own_position, version=VER)
+        ok, reason = srv.start()
+        self._srv = srv if ok else None
+        self._srv_problem = reason
+        return ok, reason
+
+    def srv_stop(self):
+        srv, self._srv = getattr(self, '_srv', None), None
+        if srv is not None:
+            srv.stop()
+
+    def srv_status(self) -> dict:
+        srv = getattr(self, '_srv', None)
+        if srv is None:
+            return {'running': False, 'problem': getattr(self, '_srv_problem', '')}
+        return srv.status()
+
+    def _srv_name(self) -> str:
+        call = str(POPT_CFG.get_CFG_aprs_ais().get('ais_call', '') or '').upper()
+        if not call:
+            calls = list(POPT_CFG.get_stat_CFG_keys())
+            call = str(calls[0]).upper() if calls else 'POPT'
+        return call[:9]
+
+    def _own_position(self):
+        from fnc.loc_fnc import locator_to_coordinates
+        if not self.ais_loc:
+            return None
+        lat, lon = locator_to_coordinates(self.ais_loc)
+        return None if not lat and not lon else (lat, lon)
+
+    def _srv_feed(self, aprs_pack: dict, source: str):
+        """ copy of a heard ('rf' / 'is') or own sent packet to the programs; RF gets the IGate q-construct """
+        srv = self._srv
+        if srv is None:
+            return
+        raw = str(aprs_pack.get('raw', '') or '')
+        head, sep, info = raw.partition(':')
+        if not sep or '>' not in head:
+            return
+        if source == 'rf' and ',q' not in head:
+            raw = f"{head},qAR,{srv.name}:{info}"
+        elif source == 'own':
+            raw = f"{head},qAC,{srv.name}:{info}"
+        srv.feed(raw, dict(aprs_pack), source)
+
+    def _srv_client_packet(self, pack: dict, store: bool):
+        """ packet of a local/LAN program (server thread). MUSS-2: display and message store only - never an
+        ack, an answer, a digi/IGate decision or any other transmission. """
+        pack['port_id'] = 'SRV'
+        pack['rx_time'] = datetime.now()
+        ais_mon_gui = self._get_ais_mon_gui()
+        if hasattr(ais_mon_gui, 'pack_to_mon'):
+            ais_mon_gui.pack_to_mon(dict(pack))
+        if store:
+            self.aprs_sms.srv_msg_rx(pack)
+
+    def _ais_event(self, kind: str):
+        """ PRIO 71 A4: one entry of the APRS-IS connection history (memory only, bounded) """
+        with self._ais_events_lock:
+            self._ais_events.append((time.time(), kind))
+
+    def ais_events(self) -> list:
+        """ copy of the APRS-IS connection history [(epoch, kind)], oldest first; kinds: AIS_EVENT_KINDS """
+        with self._ais_events_lock:
+            return list(self._ais_events)
 
     def ais_tx(self, ais_pack):
         """ Returns True if the line was handed to the APRS-IS connection """
@@ -330,6 +452,7 @@ class APRSmain(object):
         logger.info("APRS-IS: close")
         self._ais_stopped = True
         self._close_connection()
+        self.srv_stop()
 
     def _close_connection(self):
         """ Close the current connection (watchdog: a new login follows) """
@@ -358,6 +481,7 @@ class APRSmain(object):
         self._rx_count.add()
         packet['port_id'] = APRS_INET_PORT_ID
         packet['rx_time'] = datetime.now()
+        self._srv_feed(packet, 'is')
 
         # === I-Gate IS → RF ===
         new_packet =  self._i_gate.should_gate_to_rf(packet)
@@ -389,6 +513,7 @@ class APRSmain(object):
 
         aprs_pack['port_id'] = str(port_id)
         aprs_pack['rx_time'] = datetime.now()
+        self._srv_feed(aprs_pack, 'rf')
 
         if aprs_pack.get('popt_fallback', False):
             # only known to the PoPT fallback parser: receive/display only (no IGate, no digi)
@@ -423,6 +548,7 @@ class APRSmain(object):
 
         # Node Tab
         self._aprs_node_tab.node_tab_process_rx(aprs_pack)
+        self._track_rx(aprs_pack)
         # Telemetry (receive only)
         self._telemetry_rx(aprs_pack)
         # APRS PN/BULLETIN MSG
@@ -496,6 +622,11 @@ class APRSmain(object):
         if sent:
             self._tx_count.add()
             logger.debug(f"APRS →RF: {from_call} ({add_str}) auf Port {port_id}")
+            if not digi:
+                via = ','.join(p for p in path if p.upper() not in ('TCPIP', 'TCPXX'))
+                head = f"{from_call}>{APRS_SW_ID}{',' + via if via else ''}"
+                self._srv_feed({'raw': f"{head}:{pack.get('raw_message_text', '')}", 'from': from_call,
+                                'to': APRS_SW_ID, 'path': list(path)}, 'own')
         else:
             logger.debug(f"APRS →RF: Port {port_id} hat das Frame von {from_call} nicht angenommen")
         return bool(sent)
@@ -639,6 +770,29 @@ class APRSmain(object):
     def map_rows(self):
         """ PRIO 66: (nodes, objects) copies for the web map, see ax25aprs/aprs_map.py """
         return self._aprs_node_tab.map_rows()
+
+    def _track_rx(self, aprs_pack: dict):
+        """ position of a station or object -> its track (received data only) """
+        if not self.tracks.enabled or 'latitude' not in aprs_pack:
+            return
+        ident = aprs_pack.get('object_name', '') if aprs_pack.get('format', '') == 'object' else aprs_pack.get('from', '')
+        rx_time = aprs_pack.get('rx_time')
+        ts = rx_time.timestamp() if hasattr(rx_time, 'timestamp') else time.time()
+        self.tracks.add(str(ident or '').strip(), ts, aprs_pack.get('latitude'), aprs_pack.get('longitude'))
+
+    def set_track_limits(self, limits: tuple):
+        """ settings tab: (points, age_s, max_ids), at once without reinit """
+        self.tracks.set_limits(limits)
+
+    def map_tracks(self, ids, max_age_s=None) -> dict:
+        """ APRS>WEB-3: read-only tracks for the web map (ax25aprs/aprs_map.aprs_map_tracks) """
+        from .aprs_map import aprs_map_tracks
+        return aprs_map_tracks(self, ids, max_age_s=max_age_s)
+
+    def map_track(self, call, max_age_s=None, max_points=200) -> dict:
+        """ WEB>APRS-6: read-only track of one station for the web map (aprs_map.aprs_map_track) """
+        from .aprs_map import aprs_map_track
+        return aprs_map_track(self, call, max_age_s=max_age_s, max_points=max_points)
 
     def map_snapshot(self, bbox=None, max_age_s=7200, limit=2000) -> dict:
         """ PRIO 66: read-only snapshot for the web map (ax25aprs/aprs_map.aprs_map_snapshot) """

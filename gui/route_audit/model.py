@@ -13,16 +13,18 @@ from typing import Callable, List
 
 from core.statistics.log_ring import scrub
 from core.statistics.periods import period
+from core.statistics import route_findings as rf
 from core.statistics.provider import ROUTE_COLUMNS
 
 OVERVIEW = 'overview'
 PERIODS = ('24h', '7d', '30d', '1y')
+ROUTES_TAB = 'routes'
 
 
 @dataclass
 class RouteRequest:
     """ hub.cached(kind, provider_id, callback, **args) """
-    kind: str                               # 'kpis' | 'routes' | 'route_detail'
+    kind: str                               # 'kpis' | 'routes' | 'route_detail' | 'table'
     provider_id: str
     args: dict = field(default_factory=dict)
 
@@ -38,9 +40,10 @@ class RouteAuditModel:
         self.port = ''
         self.search = ''
         self.route_id = ''
+        self.tab = ROUTES_TAB              # sub tab of the provider: 'routes' or one of its tables()
 
     def subscribe(self, fnc):
-        """ fnc(what): 'range' 'area' 'filter' 'route' """
+        """ fnc(what): 'range' 'area' 'filter' 'route' 'tab' """
         self._listeners.append(fnc)
 
     def _changed(self, what):
@@ -63,9 +66,37 @@ class RouteAuditModel:
             return False
         if area == self.area:
             return True
-        self.area, self.route_id = area, ''
+        self.area, self.route_id, self.tab = area, '', ROUTES_TAB
         self._changed('area')
         return True
+
+    def tables(self) -> list:
+        """ further tables of the open provider (sub tabs besides 'routes'): [TableDef as dict] """
+        if self.area == OVERVIEW:
+            return []
+        desc = self._hub.describe(self.area) or {}
+        return [t for t in desc.get('tables', []) or [] if t.get('id') != ROUTES_TAB]
+
+    def tabs(self) -> list:
+        """ [(tab id, title key)]: the route table first, then the provider's other tables """
+        if self.area == OVERVIEW:
+            return []
+        return [(ROUTES_TAB, 'ra_tab_routes')] + [(t['id'], t.get('title_key', t['id'])) for t in self.tables()]
+
+    def select_tab(self, tab: str) -> bool:
+        if tab not in [t for t, _k in self.tabs()]:
+            return False
+        if tab != self.tab:
+            self.tab = tab
+            self._changed('tab')
+        return True
+
+    def has_findings(self) -> bool:
+        """ the provider delivers the neighbour table of the live findings (route_findings) """
+        return any(t['id'] == rf.NEIGHBOUR_TABLE for t in self.tables())
+
+    def hours(self) -> float:
+        return rf.hours_of(self.start, self.end)
 
     def set_period(self, name: str):
         if name not in PERIODS:
@@ -105,7 +136,38 @@ class RouteAuditModel:
                RouteRequest('routes', self.area, dict(rng, filters=self.filters()))]
         if self.route_id:
             out.append(RouteRequest('route_detail', self.area, dict(rng, route_id=self.route_id)))
+        tables = {self.tab} if self.tab != ROUTES_TAB else set()
+        if self.has_findings():
+            tables.add(rf.NEIGHBOUR_TABLE)        # the tiles count the findings on every sub tab
+        for table_id in sorted(tables):
+            out.append(RouteRequest('table', self.area, dict(rng, table_id=table_id)))
         return out
+
+
+# ---------------------------------------------------------------- live findings (route_findings)
+def neighbour_view(rows, hours: float) -> list:
+    """ neighbour table rows -> [(row dict, findings)], strongest findings first, then by name """
+    out = [(rf.as_dict(row), rf.neighbour_findings(row, hours)) for row in rows or []]
+    rank = {key: idx for idx, key in enumerate(rf.FINDINGS)}
+    out.sort(key=lambda e: (min([rank[f] for f in e[1]] or [len(rank)]), str(e[0].get('nbr') or '')))
+    return out
+
+
+def _hops(row) -> tuple:
+    """ (hops or None, assumed) of a route table row """
+    idx, aidx = ROUTE_COLUMNS.index('hops'), ROUTE_COLUMNS.index('hops_assumed')
+    hops = row[idx] if len(row) > idx else None
+    return hops, bool(row[aidx]) if len(row) > aidx else False
+
+
+def route_hops(rows) -> list:
+    """ [(hops or None, assumed)] of route table rows """
+    return [_hops(row) for row in rows or []]
+
+
+def hops_states(rows) -> list:
+    """ route_findings.hops_state() of every route table row """
+    return [rf.hops_state(hops, assumed=assumed) for hops, assumed in route_hops(rows)]
 
 
 # ---------------------------------------------------------------- export (PLAN §4.3)
@@ -115,9 +177,25 @@ def path_text(path, direct: str) -> str:
 
 def export_rows(rows, with_calls: bool, direct: str = 'direct', mask_host=None) -> list:
     """ route table rows (ROUTE_COLUMNS) -> CSV rows without the id: target, path, port, last, heard,
-    connects, ok, quality. with_calls False: every call becomes 'Station n' (same call, same n, in target
-    and path); IP addresses and other secrets always cleaned (log_ring.scrub; mask_host default: the
-    installation key of cfg.log_helpers). """
+    connects, ok, quality, hops ('10?' unknown, '(10)' assumed, '∞' unreachable, '' not given). with_calls False: every
+    call becomes 'Station n' (same call, same n, in target and path); IP addresses and other secrets
+    always cleaned (log_ring.scrub; mask_host default: the installation key of cfg.log_helpers). """
+    call, hosts = _maskers(with_calls, mask_host)
+    out = []
+    idx = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
+    for row in rows or []:
+        target = hosts(call(row[idx['target']]))          # the target first: 'Station 1' is the first target
+        path = [hosts(call(h)) for h in (row[idx['path']] or [])]
+        hops, assumed = _hops(row)
+        out.append([target, path_text(path, direct), hosts(row[idx['port']] or ''),
+                    row[idx['last']], row[idx['heard']], row[idx['connects']], row[idx['ok']],
+                    row[idx['quality']], rf.hops_text(hops, assumed=assumed) if hops is not None else ''])
+    return out
+
+
+def _maskers(with_calls: bool, mask_host=None):
+    """ (call, hosts): call() replaces every call by 'Station n' (same call, same n) unless with_calls;
+    hosts() cleans IP addresses and other secrets (log_ring.scrub) """
     names = {}
 
     def call(text):
@@ -130,13 +208,27 @@ def export_rows(rows, with_calls: bool, direct: str = 'direct', mask_host=None) 
 
     def hosts(text):
         return scrub(text, mask_host) if mask_host else scrub(text)
+    return call, hosts
 
+
+NEIGHBOUR_EXPORT = ('nbr', 'finding', 'port', 'tries', 'tries_failed', 'ups', 'downs', 'flaps', 'echo', 'pingpong',
+                    'p11', 'last')
+
+
+def export_neighbour_rows(view, with_calls: bool, finding_text=str, mask_host=None) -> list:
+    """ neighbour_view() entries -> CSV rows in NEIGHBOUR_EXPORT order (calls masked as in export_rows) """
+    call, hosts = _maskers(with_calls, mask_host)
     out = []
-    idx = {c: i for i, c in enumerate(ROUTE_COLUMNS)}
-    for row in rows or []:
-        target = hosts(call(row[idx['target']]))          # the target first: 'Station 1' is the first target
-        path = [hosts(call(h)) for h in (row[idx['path']] or [])]
-        out.append([target, path_text(path, direct), hosts(row[idx['port']] or ''),
-                    row[idx['last']], row[idx['heard']], row[idx['connects']], row[idx['ok']],
-                    row[idx['quality']]])
+    for row, found in view or []:
+        cells = []
+        for col in NEIGHBOUR_EXPORT:
+            if col == 'nbr':
+                cells.append(hosts(call(row.get('nbr'))))
+            elif col == 'finding':
+                cells.append(', '.join(finding_text(f) for f in found))
+            elif col == 'port':
+                cells.append(hosts(row.get('port') or ''))
+            else:
+                cells.append(row.get(col))
+        out.append(cells)
     return out
