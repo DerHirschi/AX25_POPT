@@ -293,10 +293,14 @@ class TestSettingsWindow(_Window):
             self.assertEqual(win._tab_list['F-Text'].value, 'new')
 
     def test_ft_manager_jump(self):
-        """ gui/ft/guiFT_Manager._open_settings: show_tab works on a page not built yet """
+        """ gui/ft/guiFT_Manager._open_settings (FILETRANSFER>GUI-2-6): the page is shown though not built yet """
+        from types import SimpleNamespace
+        from gui.ft.guiFT_Manager import FileTransferManager
         win = self.window()
-        self.assertTrue(win.show_tab('ft_settings'))
+        manager = SimpleNamespace(open_settings_window=lambda key: None, get_settings_windows=lambda: [win])
+        FileTransferManager._open_settings(SimpleNamespace(_root_win=SimpleNamespace(toplevel_manager=manager)))
         self.assertEqual(win._tabControl.select(), 'ft_settings')
+        self.assertIn('ft_settings', win._tab_list)
 
 
 class TestWindowFits(_Window):
