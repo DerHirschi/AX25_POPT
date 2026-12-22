@@ -55,6 +55,26 @@ class TestRcOnlyWithFinal(unittest.TestCase):
         self.assertLessEqual(len(_polls(link)), 3 + 1)
 
 
+class TestDisconnectWishKeepsT1(unittest.TestCase):
+    """ R42 (Testwache AX-D1/D2 rest, radio model text seed 2): conn_disco with I frames open stopped T1; S5 took
+        the stopped T1 as run out and sent every open frame again after T2, without REJ or poll """
+
+    def test_no_repeat_after_the_wish(self):
+        link = _three_out(self)
+        mark = len(link.out)
+        link.c.conn_disco()
+        self.assertTrue(link.c.t1)                          # T1 runs on for the open frames
+        link.run(link.now() + 2.5)                          # T2 over, T1 (floor 3 s) not yet
+        self.assertEqual([o for o in link.out[mark:] if o[1] == 'I'], [])
+
+    def test_disc_after_the_acknowledgement(self):
+        link = _three_out(self)
+        link.c.conn_disco()
+        t = link.now() + 0.5
+        link.run(t + 1.0, [(t, _frame('RR', nr=3))])
+        self.assertIn('DISC', [o[1] for o in link.out])
+
+
 class TestOwnBusyWaitsForTheFinal(unittest.TestCase):
     """ S11 / S13 (we are busy, our poll is open): a poll of the peer is no final (Plan-Protokoll R41b SOLL 1) """
 
