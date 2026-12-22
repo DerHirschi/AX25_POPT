@@ -10,7 +10,9 @@ from cli import cli_const
 from cfg.popt_config import Main_CFG
 from cfg_tmpdir import TmpDataDirMixin
 
-NEW = [c for _v, _k, cmds in cli_const.CLI_RIGHTS_MIGRATION for c in cmds]
+# entries for the default levels basic/extended (a 4th element names other levels, e.g. guest: Audit T1)
+NEW = [c for e in cli_const.CLI_RIGHTS_MIGRATION if len(e) == 3 for c in e[2]]
+GUEST = [c for e in cli_const.CLI_RIGHTS_MIGRATION if len(e) > 3 and 'guest' in e[3] for c in e[2]]
 
 
 class RealRightsMigrationTest(TmpDataDirMixin, unittest.TestCase):
@@ -34,6 +36,24 @@ class RealRightsMigrationTest(TmpDataDirMixin, unittest.TestCase):
             for cmd in NEW:
                 self.assertIn(cmd, self.no_login(cfg, level), (level, cmd))
         self.assertEqual(cfg.get_CFG_by_key('cli_rights'), len(cli_const.CLI_RIGHTS_MIGRATION))
+
+    def test_old_guest_level_gets_the_tnn_commands(self):
+        """ Audit T1: an installation from before gets TIME/STAT/TALK/CQ/BEACON for the level guest once;
+            basic and extended are not touched by that entry, a guest level the sysop trimmed stays trimmed """
+        self.assertEqual(sorted(GUEST), ['BEACON', 'CQ', 'STAT', 'TALK', 'TIME'])
+        cfg = Main_CFG()
+        for cmd in GUEST:
+            if cmd in self.no_login(cfg, 'guest'):
+                self.no_login(cfg, 'guest').remove(cmd)
+        cfg._config['cli_rights'] = 14
+        cfg.save_MAIN_CFG_to_file()
+        cfg = Main_CFG()
+        for cmd in GUEST:
+            self.assertIn(cmd, self.no_login(cfg, 'guest'), cmd)
+        self.assertEqual(cfg.get_CFG_by_key('cli_rights'), len(cli_const.CLI_RIGHTS_MIGRATION))
+        self.no_login(cfg, 'guest').remove('CQ')             # the sysop takes CQ away again
+        cfg.save_MAIN_CFG_to_file()
+        self.assertNotIn('CQ', self.no_login(Main_CFG(), 'guest'))     # counter-check: stays removed
 
     def test_removed_by_sysop_stays_removed(self):
         self.old_installation()
