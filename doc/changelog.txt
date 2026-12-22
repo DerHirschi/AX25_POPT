@@ -1,6 +1,8 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Einstellungen, Reiter Routing (Block A S2): Zeitfenster je Partner für Anruf, PN und Bulletins, je eine Zeile
+  mit 'Ändern …' (von/bis, Wochentage); Anzeige 'wartet auf Zeitfenster'.
 - BBS: Zeitfenster je Forward-Partner (Block A, Nutzerwunsch). Für jeden Partner gibt es drei Fenster im Format
   des Zeitplaners: von/bis (HH:MM, auch über Mitternacht) und Wochentage. Ab Werk heißt das „immer“, es ändert
   sich also nichts.
