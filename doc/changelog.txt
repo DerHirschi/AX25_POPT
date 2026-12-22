@@ -4,6 +4,12 @@ Neu:
 - Sicherheit (für Entwickler): audit_offline schreibt einen Audit-Eintrag auch ohne laufendes PoPT, gedacht für
   Konsolen-Werkzeuge wie das Setzen eines Passworts ohne GUI. Format und Datei sind dieselben wie beim laufenden
   System, nur für den Besitzer lesbar.
+- Einstellungen: Neue Seite „Datenbank“ (Gruppe System). Dort lassen sich der Speicherort (SQLite-Datei oder
+  MySQL/MariaDB mit Server, Port, Datenbankname, Benutzer und Passwort), der Nachtjob (nächtliche Sicherung, Uhrzeit,
+  Sicherungsordner, wie viele Sicherungen bleiben, wöchentliche Prüfung) und die Aufbewahrung von
+  Verbindungsverlauf, Protokoll gehaltener Mails und Netz-Inventar einstellen. Vorher ging das nur über Export,
+  Bearbeiten und Import der Einstellungen. Der Speicherort wirkt nach einem Neustart, die Daten zieht PoPT dabei
+  nicht um. Ab Werk ändert sich nichts (SQLite, Sicherung aus).
 - Sicherheit: Sind gespeicherte IP-Sperren, Call-Sperren oder Meldungen beim Start nicht lesbar (kaputte Datei oder
   Dateirechte), startet die Sicherheit ohne sie, und vorher gesperrte Adressen kommen wieder herein. Das stand bisher
   nur im Log. Jetzt zeigt es eine Alarm-Meldung unter Sicherheit > Lage > „Zu tun“, der Lagesatz beginnt mit

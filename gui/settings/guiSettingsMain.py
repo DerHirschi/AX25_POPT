@@ -14,6 +14,7 @@ from gui.settings.cfg_transfer.tab import ConfigTransferTab
 from gui.settings.gui1WireSettings import OneWireSettings
 from gui.settings.guiBeaconSettings import BeaconSettings
 from gui.settings.guiConverseSettings import ConverseSettings
+from gui.settings.guiDBSettings import DBSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
@@ -84,6 +85,7 @@ class SettingsMain(tk.Toplevel):
             'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
             'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
+            'db_settings'       : DBSettings,           # DEV-DB R42 U2 (database, nightly job), local only
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire

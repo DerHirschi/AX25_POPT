@@ -18,9 +18,12 @@ FLUSH PRIVILEGES;
 -------------------------------------------------------------------------
 Backend, server, database name, user and password are in the section db_cfg
 of the configuration (section "database" of the export), not in constants.py
-any more. There is no settings page for it yet: export the section, change
-it and import it again (Settings > Export/Import or --export-cfg /
---import-cfg); it applies after a restart of PoPT.
+any more. Set them in Settings > System > Database, tab "Storage" (or export
+the section, change it and import it again: Settings > Export/Import or
+--export-cfg / --import-cfg). They apply after a restart of PoPT; the data
+is not moved to the new database (use the export/import of section 5).
+The nightly backup and check are on the tabs "Nightly job" and
+"Retention" of the same page; they apply from the next night.
 
 4. BID counter (only if you really need it)
 -------------------------------------------------------------------------

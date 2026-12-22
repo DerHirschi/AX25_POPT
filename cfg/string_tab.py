@@ -32,6 +32,7 @@ from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
 from cfg.string_tab_printer import STR_TABLE_PRINTER
+from cfg.string_tab_db import STR_TABLE_DB
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
@@ -6936,6 +6937,8 @@ STR_TABLE.update(STR_TABLE_STATIONTEXT)
 STR_TABLE.update(STR_TABLE_PRINTER)
 # DEV-Scheduler (PRIO 69 S4, planner window gui/planner), see cfg/string_tab_planner.py
 STR_TABLE.update(STR_TABLE_PLANNER)
+# DEV-DB (gap audit R42 U2: settings page 'Database'), see cfg/string_tab_db.py
+STR_TABLE.update(STR_TABLE_DB)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 
