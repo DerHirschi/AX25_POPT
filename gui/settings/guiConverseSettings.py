@@ -168,8 +168,9 @@ class ConverseSettings(SettingsTab):
         station = ttk.Combobox(station_cell, textvariable=self._station, values=values, state='readonly', width=17)
         station.pack(side='left')
         Tooltip(station, self._get('cv_station_hint'))
-        self._info(station_cell, 'cv_station_hint').pack(side='left', padx=(6, 0))
-        self._info(station_cell, 'cv_axip_hint').pack(side='left', padx=(6, 0))     # AXIP partners (CONVERSE-26)
+        # station and AXIP partners (CONVERSE-26) behind one ⓘ (CONVERSE>GUI-2-2)
+        info_icon(station_cell, '\n\n'.join((self._get('cv_station_hint'), self._get('cv_axip_hint')))).pack(
+            side='left', padx=(6, 0))
         # PRIO 42: web converse users in the host network (default off: they stay on this host)
         self._web_hostnet = tk.BooleanVar(self, form['web_hostnet'])
         ttk.Checkbutton(frame, text=self._get('cv_web_hostnet'), variable=self._web_hostnet).grid(
@@ -337,7 +338,8 @@ class ConverseSettings(SettingsTab):
         conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
         get = getattr(conv, 'tcp_server_state', None)
         try:
-            return get() if callable(get) else {}
+            state = get() if callable(get) else {}
+            return state if isinstance(state, dict) else {}     # CONVERSE>GUI-2-2: only a dict is a state
         except Exception as ex:
             logger.debug(f"Converse settings: TCP server state not readable: {ex}")
             return {}

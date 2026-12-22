@@ -64,8 +64,16 @@ class TestConverseFits(PageFitTest):
                 walk(c)
         walk(page)
         for key in HINTS:
-            self.assertIn(page._get(key), found, key)
+            self.assertTrue(any(page._get(key) in text for text in found), key)
             self.assertNotIn(page._get(key), labels, key)
+        # station and AXIP share one ⓘ (CONVERSE>GUI-2-2)
+        self.assertIn('\n\n'.join((page._get('cv_station_hint'), page._get('cv_axip_hint'))), found)
+
+    def test_server_state_only_a_dict(self):
+        _top, page = self.build(page_cls(), *ROOMS[0])     # owner MagicMock: tcp_server_state() is no dict
+        self.assertEqual(page._server_state(), {})
+        page._show_master_warning()
+        self.assertNotIn('MagicMock', str(page._master_warn.cget('text')))
 
 
 if __name__ == '__main__':
