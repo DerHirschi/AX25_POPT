@@ -9,6 +9,7 @@ All transports have the same small interface, used from the port thread only:
     connected, peer         is a client there, and its name (IP, device, PTY path)
     on_client               callback(connected: bool, peer: str) on every change of 'connected'
 """
+import errno
 import os
 import queue
 import re
@@ -45,6 +46,7 @@ SER_POLL = 0.05                 # read timeout of the serial device (poll() wait
 TCP_DEFAULT_PORT = 10093
 TX_PENDING_MAX = 65536          # bytes waiting for a slow client (TCP/PTY); more: TCP closes, PTY drops (SOLL-7)
 TX_STALL_S = 10.0               # TCP: no byte taken this long while data waits -> client closed (SOLL-7)
+PTY_EXCL_CHECK_S = 2.0          # PTY without client: this often check that the slave can still be opened (F1)
 
 # Browser attack (review R19f 4.3): a web page can POST to 127.0.0.1:<port>; in terminal mode ESC lines of
 # the body would run as TF commands. The emulator decides HTTP itself, without the 256 byte cut of
@@ -442,6 +444,8 @@ class PtyTransport(BaseTransport):
         self.slave_name = ''
         self._link_made = False
         self._out = bytearray()         # bytes the client has not read yet (SOLL-7)
+        self._excl_checked = 0.0
+        self.renewed = 0                # PTY pairs made new because a dead client left the slave locked (F1)
 
     def open(self):
         if not pty_available():
@@ -530,6 +534,7 @@ class PtyTransport(BaseTransport):
             # no slave open (EIO): no client; wait so the loop does not spin
             self._out = bytearray()
             self._set_client(False)
+            self._check_locked()
             time.sleep(timeout)
             return b''
         if data:
@@ -548,6 +553,32 @@ class PtyTransport(BaseTransport):
         self._out += data
         self._flush()
         return True
+
+    def _check_locked(self):
+        """ Fehlerjagd R42 F1: a client that sets exclusive mode (TIOCEXCL: screen, minicom, pyserial
+        exclusive=True) and dies without clearing it leaves the slave locked as long as the master is open:
+        every new open fails with EBUSY until the port restarts. Without a client, try to open the slave now
+        and then; if it is locked, make a new PTY pair and point the link to it. """
+        now = time.monotonic()
+        if now - self._excl_checked < PTY_EXCL_CHECK_S or not self.slave_name:
+            return
+        self._excl_checked = now
+        try:
+            os.close(os.open(self.slave_name, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK))
+            return
+        except OSError as ex:
+            if ex.errno != errno.EBUSY:
+                return              # gone or no right: nothing a new pair would mend
+        old = self.slave_name
+        self.close()
+        try:
+            self.open()
+        except TransportError as ex:
+            logger.error(f'Port {self.port_id}: TNC2-EMU pty: {old} locked by a closed client, new PTY failed: {ex}')
+            return
+        self.renewed += 1
+        logger.warning(f'Port {self.port_id}: TNC2-EMU pty: {old} was left locked (exclusive mode) by a closed '
+                       f'client, new PTY {self.slave_name}' + (f', link {self.link}' if self.link else ''))
 
     def _flush(self):
         while self._out and self.master is not None:
