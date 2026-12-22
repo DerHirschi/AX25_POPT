@@ -1353,7 +1353,7 @@ A configuration file never switches `ui_obj_enabled` or `ui_obj_passive` on (lik
 | `ui_obj_store_max` | 50 MiB | 1 – 500 MiB | piece store |
 | `ui_obj_in_max` | 200 MiB | 1 MiB – 10 GiB | received files in `data/prp_ui_in/` (C.10) |
 | `ui_obj_in_max_sender` | 20 MiB | 1 MiB – `obj_in_max` | received files per sender |
-| `ui_obj_psize` | 200 | 32 – 200 | piece size sent (D4); with `obj_max` it must keep `L` + `N` ≤ 65 536: checked on saving, else `obj_max` is cut to fit. `L` is one byte in the ANN (C.3), so also `L` ≤ 255. Largest object: `PSIZE` 32 → ≈ 1.0 MiB, 64 → ≈ 4 MiB, 128 → ≈ 8 MiB, 200 → ≈ 12.5 MiB. Code at r42 checks only `L` + `N` (finding S1 of the spec check 2026-12-22, DEV-PRP) |
+| `ui_obj_psize` | 200 | 32 – 200 | piece size sent (D4); with `obj_max` it must keep `L` + `N` ≤ 65 536: checked on saving, else `obj_max` is cut to fit. `L` is one byte in the ANN (C.3), so also `L` ≤ 255. Largest object: `PSIZE` 32 → ≈ 1.0 MiB, 64 → ≈ 4 MiB, 128 → ≈ 8 MiB, 200 → ≈ 12.5 MiB. `fit_obj_max` checks both, and `ObjSender.send` refuses an object whose ANN cannot be encoded before it is entered (S1 of the spec check 2026-12-22, fix ab4b10a2) |
 | `ui_obj_rounds_max` | 6 | 1 – 10 | rounds of the sender |
 | `ui_obj_bc_resend` | 1.0 | 0 – 3.0 | pieces resent per broadcast object after round 1 |
 | `ui_obj_gap_beacon_s` | 300 | 120 – 3600 | gap beacon |
