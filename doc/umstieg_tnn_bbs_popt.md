@@ -37,6 +37,9 @@ Vor jedem Schritt eine vollständige Sicherung beider Systeme anlegen und an ein
 - PoPT beenden, dann das ganze Verzeichnis `data/` kopieren. Darin liegen Konfiguration
   (`popt_cfg.popt`, `port<N>.popt`), Stationen und Texte (`userdata/`), die Datenbank (`popt_db`: Mails,
   BIDs, Forward-Warteschlange, Benutzer, MH …) und `bbs/`.
+- Diese Sicherung auch vor jedem Update von PoPT anlegen und aufheben. Zurück auf eine ältere PoPT-Version nur
+  mit der Sicherung aus deren Zeit: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht
+  kennen (z. B. Routing, Schutzschicht, Rechte); nur Ports und Stationen bleiben.
 - Zusätzlich, auch im laufenden Betrieb möglich, eine Datenbankkopie:
   ```
   python3 -I tools/popt_dbtool.py backup --apply
@@ -285,8 +288,10 @@ Der Rückweg muss vorher feststehen und geübt sein:
    die betroffenen Mails erneut anzubieten.
 5. Nachbarn und Forward-Partner informieren, dass der alte Weg wieder gilt.
 
-Ein Rückweg auf eine **ältere** PoPT-Version kann Einstellungen neuer Funktionen verlieren (z. B.
-unbekannte Porttypen). Deshalb für den Rückweg die alte Installation unverändert aufheben.
+Ein Rückweg auf eine **ältere** PoPT-Version verliert Einstellungen, die diese Version nicht kennt: Sie
+löscht solche Bereiche beim Speichern (z. B. 2.127.11: Routing, Schutzschicht, Rechte, Dateiübertragung;
+Ports und Stationen bleiben). Deshalb für den Rückweg die alte Installation unverändert aufheben und
+ihr gesichertes `data/` verwenden, nicht das der neuen Instanz.
 
 ---
 

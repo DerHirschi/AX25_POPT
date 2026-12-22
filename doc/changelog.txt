@@ -1,6 +1,10 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Update, ACHTUNG: Vor dem Update den Datenordner data/ sichern. Zurück auf eine ältere Version nur mit dieser
+  Sicherung: Ältere Versionen löschen beim Speichern Einstellungsbereiche, die sie nicht kennen. Nach 2.127.x →
+  2.127.11 → 2.127.x stehen Routing, Schutzschicht, Rechte und Dateiübertragung wieder auf Werkseinstellung, nur
+  Ports und Stationen bleiben.
 - Neustart: PoPT startet nur mit --nogui, --start-blocked und --heartbeat neu; --setup --call ... lief vorher bei jedem Neustart erneut (überschrieb Stationsdaten oder wartete am Terminal).
 - Beenden und Neustart, ACHTUNG, Funkverhalten geändert: Beim Beenden trennt PoPT eingehende AX.25-Verbindungen
   wieder sauber mit DISC und wartet auf das UA der Gegenstation. Bisher fand der Port solche Verbindungen beim
