@@ -60,7 +60,7 @@ features not described); **partial** = parts missing; **planned** = protocol des
 | YAPP (1.1 + TPK/FBB extensions) | foreign-compatible | `ax25/ax25_ft/ft_yapp.py` | `foreign_protocols_file_transfer.md` | – | DEV-FileTransfer |
 | AutoBIN (#BIN#) | foreign-compatible | `ax25/ax25_ft/ft_bin.py` | `foreign_protocols_file_transfer.md` | – | DEV-FileTransfer |
 | DIDADIT | foreign-compatible | `ax25/ax25_ft/ft_didadit.py` | `foreign_protocols_file_transfer.md` | – | DEV-FileTransfer |
-| 7plus | foreign-compatible | – (not in the code) | – | none; PoPT does not speak 7plus | – |
+| 7plus (mail text coding of binary files) | foreign-compatible (7plus 2.25 format) | `fnc/sevenplus.py` (`feature/7plus` 4ba285f6, not yet merged) | `7plus.md` | codec only, BBS integration missing (DEV-BBS); `.err`/`.cor` not built; encode → real 7plus not tested | DEV-FileTransfer |
 | FBB forward (FA/FB/B1/B2, SID), W0RLI | foreign-compatible | `bbs/bbs_fnc.py`, `bbs/bbs_main.py` | `bbs_forward.md` | updated (BBS>DOKU-8): BID base 36, passive forward, FWDINFO STATUS, tested peers | DEV-BBS |
 | BayCom / MD5 passwords (SYS, BBS user, S&F) | foreign-compatible | `cli/cli_main/login_pw.py`, `bbs/bbs_user_login.py` | `foreign_protocols_bbs_login.md` | foreign system profiles (`cfg/sysprofile/`, BPQ login from the profile) | DEV-BBS, DEV-CLI |
 | Telnet (RFC 854/857/858, minimal) and login | standard + PoPT login | `ax25/ax25_ports/telnet/` | `telnet_login.md` | – | DEV-Telnet |

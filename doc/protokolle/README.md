@@ -21,6 +21,7 @@ owners: `INDEX.md`.
 | `aprs_tracer.md` | APRS tracer (experimental identifier APZPOP) |
 | `file_transfer_popt.md` | PoPT additions around file transfer (FS share area, YAPP RI, `BIN-TX OK`) |
 | `foreign_protocols_file_transfer.md` | compatibility notes: AutoBIN, YAPP, DIDADIT |
+| `7plus.md` | 7PLUS text coding of binary files in mails: format, check values, decoder, repair, test vectors (codec only, not yet merged) |
 | `foreign_protocols_ax25.md` | AX.25 link layer: deliberate deviations (SABME with EAX.25 off, link reset, XID), EAX.25 (modulo 128), XID, SREJ and DAMA slave/master |
 | `foreign_protocols_kiss.md` | KISS, SMACK, KISS-FCS, KISS over TCP and Dire Wolf managed by PoPT |
 | `foreign_protocols_6pack.md` | 6PACK PC–TNC protocol: checksum forms, synchronisation, channel access by PoPT |
