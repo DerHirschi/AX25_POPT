@@ -398,6 +398,11 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
     the result must not be saved. port_cfg_of(port_id) -> dict gives the master port config. """
     errors = []
     new = dict(cfg)
+    if port_cfg_of:
+        # no field here: edited on the MCast page, which may have saved first in the same OK (DEV-Multicast)
+        live_anti_spam = (port_cfg_of(cfg.get('parm_PortNr', -1)) or {}).get('parm_Multicast_anti_spam')
+        if live_anti_spam is not None:
+            new['parm_Multicast_anti_spam'] = live_anti_spam
     choice = form.get('choice', '')
     kind = kind_of(choice)
     new['parm_PortName'] = form.get('name', '')

@@ -223,6 +223,9 @@ class ax25Multicast:
         self._apply_welcome_limits()
         self._mcast_member_add_list: dict = self._mcast_conf.get('mcast_axip_list', {})
         self._fixed_add = set(self._mcast_conf.get('mcast_fixed_add', []) or [])
+        if hasattr(self._mcast_port, 'port_id'):
+            # duplicate window of the port, edited in the MCast settings (gap audit 22.12.)
+            self._dup.set_window(self._get_anti_spam(self._mcast_port.port_id))
         ##########################
         # Channel Init
         self._mcast_member_timeout = {}

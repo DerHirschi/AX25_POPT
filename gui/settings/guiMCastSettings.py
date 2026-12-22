@@ -23,6 +23,16 @@ def ch_id_from_tab_text(text: str):
 
 WELCOME_MAX_PER_MIN_MAX = 1000     # = cfg/schema/mcast.py range of mcast_welcome_max_per_min
 WELCOME_TEXT_MAX = 256             # = cfg/schema/mcast.WELCOME_TEXT_MAX (one UI frame)
+DUP_WINDOW_MAX = 60                # s, parm_Multicast_anti_spam of the MCast port (duplicate/loop filter)
+DUP_WINDOW_DEFAULT = 2
+
+
+def mcast_port_cfg(mcast):
+    """ (port id, port config) of the port the MCast server runs on, (None, {}) without one """
+    port_id = mcast.get_mcast_port_id() if hasattr(mcast, 'get_mcast_port_id') else None
+    if port_id is None:
+        return None, {}
+    return port_id, POPT_CFG.get_port_CFG_fm_id(port_id) or {}
 # fields without a way before the candidate (gap audit 22.12.): key -> default when missing in older configs
 _LIMIT_DEFAULTS = (('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN), ('mcast_member_max_pps', MEMBER_MAX_PPS),
                    ('mcast_welcome_text', ''))
@@ -485,6 +495,9 @@ class MulticastSettings(ttk.Frame):
             self, str(self._mcast_cfg.get('mcast_welcome_max_per_min', WELCOME_MAX_PER_MIN)))
         self._member_pps_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_member_max_pps', MEMBER_MAX_PPS)))
         self._notice_text_var = tk.StringVar(self, str(self._mcast_cfg.get('mcast_welcome_text', '') or ''))
+        # duplicate/loop window: a setting of the MCast port (parm_Multicast_anti_spam), edited here
+        port_id, port_cfg = mcast_port_cfg(self._mcast)
+        self._dup_window_var = tk.StringVar(self, str(port_cfg.get('parm_Multicast_anti_spam', DUP_WINDOW_DEFAULT)))
         #####################################################################
         upper_frame_1 = ttk.Frame(self)
         upper_frame_1.pack(fill=tk.X, pady=10)
@@ -543,6 +556,9 @@ class MulticastSettings(ttk.Frame):
         ttk.Label(limit_frame, text='Member max frames/s').pack(side=tk.LEFT, padx=(30, 5))
         ttk.Spinbox(limit_frame, textvariable=self._member_pps_var, from_=0, to=MEMBER_MAX_PPS_MAX,
                     increment=5, width=5).pack(side=tk.LEFT, padx=5)
+        ttk.Label(limit_frame, text='Duplicate window s').pack(side=tk.LEFT, padx=(30, 5))
+        ttk.Spinbox(limit_frame, textvariable=self._dup_window_var, from_=0, to=DUP_WINDOW_MAX, increment=1, width=4,
+                    state='normal' if port_id is not None else 'disabled').pack(side=tk.LEFT, padx=5)
         ttk.Label(limit_frame, text='(0 = off)').pack(side=tk.LEFT, padx=5)
         text_frame = ttk.Frame(self)
         text_frame.pack(fill=tk.X, pady=(5, 0))
@@ -738,6 +754,23 @@ class MulticastSettings(ttk.Frame):
         text = str(text_var.get()).strip().encode('utf-8', 'replace')[:WELCOME_TEXT_MAX]
         conf['mcast_welcome_text'] = text.decode('utf-8', 'ignore')
 
+    def _dup_window(self, errors: list):
+        """ -> (port id, new port config) if the duplicate window changed, else None; invalid input -> errors """
+        var = getattr(self, '_dup_window_var', None)
+        port_id, port_cfg = mcast_port_cfg(self._mcast)
+        if var is None or port_id is None or not port_cfg:
+            return None
+        try:
+            value = int(str(var.get()).strip())
+        except ValueError:
+            value = -1
+        if not 0 <= value <= DUP_WINDOW_MAX:
+            errors.append(('parm_Multicast_anti_spam', 'cfg_err_number', ('Duplicate window s', 0, DUP_WINDOW_MAX)))
+            return None
+        if port_cfg.get('parm_Multicast_anti_spam', DUP_WINDOW_DEFAULT) == value:
+            return None
+        return port_id, dict(port_cfg, parm_Multicast_anti_spam=value)
+
     def _save_cfg(self):
         self._set_cfg_to_mcast()
         self._mcast.reinit_mcast_cfgs()
@@ -785,11 +818,17 @@ class MulticastSettings(ttk.Frame):
         """ OK/Apply: write and reload the server only if something changed (B5: compared server with server
             before, so changes were never applied and got overwritten on shutdown) """
         new_cfg = self._build_cfg()
+        port_change = MulticastSettings._dup_window(self, self.errors)
         if self.errors:
             # settings_base contract: with input errors write nothing, keep self.errors, return False
             return False
-        if not mcast_cfg_changed(self._get_config(), new_cfg):
+        cfg_change = mcast_cfg_changed(self._get_config(), new_cfg)
+        if not cfg_change and port_change is None:
             return False
-        POPT_CFG.set_MCast_CFG(new_cfg)
-        self._mcast.reinit_mcast_cfgs()
+        if port_change is not None:
+            # the port settings page keeps this value from the live config (port_settings/model.collect)
+            POPT_CFG.set_port_CFG_fm_id(*port_change)
+        if cfg_change:
+            POPT_CFG.set_MCast_CFG(new_cfg)
+        self._mcast.reinit_mcast_cfgs()     # also takes the duplicate window of the port
         return True
