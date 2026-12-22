@@ -159,7 +159,7 @@ def check_gui_login(call_str: str, password: str, user_db=None, global_rights=No
     return role if verify_password(password, getattr(entry, 'gui_pw_hash', None)) else ''
 
 
-def set_gui_access(call_str: str, role: str, password: str = None, user_db=None) -> str:
+def set_gui_access(call_str: str, role: str, password: str = None, user_db=None, by: str = 'local') -> str:
     """ L20, sysop only (local): sets gui_role and, if given, the own GUI password (hash) on the base call.
     role '' removes the role and the password. '' = ok, else an error key. """
     from ax25.ax25_ports.telnet.telnet_auth import check_password_rules, hash_password
@@ -190,9 +190,9 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None)
     logger.info(f"PoPT Rights: GUI role of {_base_call_of(call_str)}: {role or '-'}"
                 f"{' (new password)' if role and password is not None else ''}")
     # SECURITY>RECHTE-9 (SOLL W7): service 'web_sys', never the password
-    _audit_gui_access('gui_role_set', call_str, role=role or '-')
+    _audit_gui_access('gui_role_set', call_str, by=by, role=role or '-')
     if role and password is not None:
-        _audit_gui_access('gui_pw_set', call_str, role=role)
+        _audit_gui_access('gui_pw_set', call_str, by=by, role=role)
     return ''
 
 
@@ -228,11 +228,11 @@ def clear_gui_password(call_str: str, user_db=None) -> str:
     return ''
 
 
-def _audit_gui_access(action: str, call_str: str, **detail):
+def _audit_gui_access(action: str, call_str: str, by: str = 'local', **detail):
     """ one audit line (never the password); an audit error never stops the change """
     try:
         from core.security import get_security
-        get_security().audit('web_sys', action, call=_base_call_of(call_str), by='local', **detail)
+        get_security().audit('web_sys', action, call=_base_call_of(call_str), by=by, **detail)
     except Exception as ex:
         log_throttled(logger, logging.WARNING, ('gui_access_audit', type(ex).__name__),
                       f"PoPT Rights: audit of the GUI access failed ({type(ex).__name__})")

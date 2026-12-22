@@ -79,6 +79,17 @@ class SetLevelTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual('basic', self.db.get_entry('MD2XYZ', add_new=False).rights)
 
 
+class GuiAccessByTest(TmpDataDirMixin, unittest.TestCase):
+    def test_console_caller_is_named_in_the_audit(self):
+        """ CORE>USERDB-7/8 rule 6: the console tool audits by='console', the window stays 'local' """
+        from UserDB.UserDBmain import UserDB
+        db, sec = UserDB(), _Sec()
+        with mock.patch('core.security.get_security', return_value=sec), mock.patch.object(db, 'save_data'):
+            self.assertEqual('', rm.set_gui_access('MD1ABC', 'viewer', user_db=db, by='console'))
+            self.assertEqual('', rm.set_gui_access('MD1ABC', 'viewer', user_db=db))
+        self.assertEqual(['console', 'local'], [kw['by'] for _a, kw in sec.lines])
+
+
 class OnlyLocalCallersTest(unittest.TestCase):
     def test_callers(self):
         found = []
