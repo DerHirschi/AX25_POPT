@@ -2295,6 +2295,13 @@ Fixes:
 - Planer: Eine Bake, die außerhalb ihres Zeitfensters, ausgesetzt oder bei pausiertem Planer nicht sendet, schrieb
   das bei jedem fälligen Lauf in den Verlauf. Eine Minutenbake mit Zeitfenster verdrängte so in wenigen Stunden alle
   anderen Einträge. Jetzt steht eine solche Reihe nur einmal im Verlauf; die Zähler zählen weiter jeden Lauf.
+- Planer, ACHTUNG, Sendezeiten geändert: Ein Plan mit Zeitbedingung (Minuten, Stunden, Tage) und Intervall lief
+  nach einem Neustart oder nach dem Speichern erst nach Ablauf des Intervalls. „Alle 60 min zu :00“, gestartet um
+  10:05, kam erst um 12:00. Jetzt kommt der erste Lauf zum nächsten passenden Termin (11:00), das Intervall zählt ab
+  da. Pläne nur mit Intervall bleiben, wie sie sind.
+- Planer, ACHTUNG: Eine Uhrzeit, die es am Tag der Umstellung auf Sommerzeit nicht gibt (02:30), läuft jetzt einmal
+  gleich nach der Lücke um 03:00, wie bei cron und den Automationsregeln. Bisher kam eine Bake erst um 03:30, und
+  eine Planer-Regel fiel an dem Tag ganz aus. In der doppelten Stunde im Herbst läuft so ein Termin weiter nur einmal.
 - Planer: Sprang die Uhr zurück (Zeitabgleich per NTP, Raspberry Pi ohne Uhr, von Hand gestellt), schwieg eine
   Bake so lange, wie der Sprung war; bei einem Tag zurück also einen ganzen Tag. Bei einem Sprung von mehr als
   2 Minuten zurück wird der nächste Lauf jetzt neu berechnet, wie nach einem Neustart; im Log steht ein Hinweis.

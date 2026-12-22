@@ -149,7 +149,9 @@ class DailyWindowRuleTest(BerlinTZ):
 
     def test_r08_dst(self):
         spring = DailyRule('02:30', None, Clock(self.ts(2027, 3, 27, 12, 0)))
-        self.assertEqual(spring.next_due(), self.ts(2027, 3, 29, 2, 30))         # 28.03. has no 02:30
+        self.assertEqual(spring.next_due(), self.ts(2027, 3, 28, 3, 0))          # no 02:30: right after the gap (F4)
+        spring.advance(spring.next_due())
+        self.assertEqual(spring.next_due(), self.ts(2027, 3, 29, 2, 30))         # once that day, then as usual
         autumn = DailyRule('02:30', None, Clock(self.ts(2027, 10, 30, 12, 0)))
         first = autumn.next_due()
         self.assertEqual(datetime.fromtimestamp(first).strftime('%d %H:%M'), '31 02:30')

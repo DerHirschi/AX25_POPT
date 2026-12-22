@@ -6,6 +6,25 @@ from automation.rules import in_window
 from cfg.logger_config import logger
 from fnc.str_fnc import get_weekDay_fm_dt
 
+
+def wall_ts(dt: datetime) -> float:
+    """ timestamp of a local wall-clock time. A time that summer time skips (02:30 on the day the clock jumps
+    02:00 -> 03:00) gives the first valid minute after the gap (03:00, plus the seconds of dt): F4 of the bug
+    hunt R42, decision KOORDINATION>SCHEDULER-11, the same as the automation 'time' rule (da846f94) and cron.
+    Before, mktime moved it by the gap (02:30 -> 03:30). """
+    ts = dt.timestamp()
+    back = datetime.fromtimestamp(ts)
+    if (back.hour, back.minute) == (dt.hour, dt.minute):
+        return ts
+    probe = dt.replace(second=0, microsecond=0)
+    for _ in range(24 * 60):                    # gaps are 30 or 60 minutes; a day is a safe end
+        probe += timedelta(minutes=1)
+        pts = probe.timestamp()
+        pb = datetime.fromtimestamp(pts)
+        if (pb.hour, pb.minute) == (probe.hour, probe.minute):
+            return pts + dt.second
+    return ts
+
 # Search limit of the calendar part of _calc_next_run. The calendar repeats after 28 years (leap
 # days and week days), so a plan that has no date within it can never run.
 SEARCH_YEARS = 28
@@ -163,9 +182,10 @@ class PoPTSchedule:
                            + timedelta(minutes=1)).timestamp()
             if next_min_ts > earliest:
                 earliest = next_min_ts
-        elif initial:
-            earliest = now_t + max(rep_min * 60, 0)
         else:
+            # F2 (hunt R42, decision KOORDINATION>SCHEDULER-11, like cron): the first run after a start or a
+            # change is the next matching date; the interval counts from that run on. Before, it came after
+            # now + interval ('every 60 min at :00', started 10:05: 12:00 instead of 11:00).
             earliest = now_t
 
         if not self._date_possible():
@@ -195,9 +215,9 @@ class PoPTSchedule:
                 dt += timedelta(minutes=1)
                 continue
 
-            cand = dt.replace(second=target_sec)
-            if cand.timestamp() >= earliest:
-                self._next_run = cand.timestamp()
+            cand_ts = wall_ts(dt.replace(second=target_sec))
+            if cand_ts >= earliest:
+                self._next_run = cand_ts
                 return
             dt += timedelta(minutes=1)
 
