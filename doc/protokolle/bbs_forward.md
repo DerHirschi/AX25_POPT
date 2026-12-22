@@ -456,7 +456,7 @@ There is no version field of its own; the SID carries the PoPT version.
 | LinFBB 7.0.15 (SID without `F`) | W0RLI with SP/OK/text/^Z | 2026-12-20, d905c778 | ok |
 | LinFBB 7.0.15 | refusal of a foreign BBS (not a partner), first contact | 2026-12-21, 441212b4 / 8be26e5b | ok |
 | LinFBB 7.0.15 ↔ OpenBCM 1.13 | passive forward with B1, PoPT listening (section 3.6) | 2026-12-21, 2313ec90 (round 37) | ok, see below |
-| LinFBB 7.0.15 | MAIL beacon both ways (section 8.2) | 2026-12-21, 2313ec90 (round 37) | ok with 2 findings (UTC fixed, sysop mail open) |
+| LinFBB 7.0.15 | MAIL beacon both ways (section 8.2) | 2026-12-21, 2313ec90 (round 37) | ok with 2 findings (UTC fixed, sysop mail fixed in 6381e57e) |
 | OpenBCM 1.13 (MD3BCM) | MD2/MD5 login challenge (format) | 2026-12-20 | format taken over; not tested as a forward partner of PoPT |
 | XRouter / BPQ | W0RLI | – | unit test only |
 
@@ -513,8 +513,8 @@ There is no version field of its own; the SID carries the PoPT version.
     started after 64 s (window 60–90 s). ok.
   - PoPT beacon to `MAIL` every 10 min. FBB does not evaluate it; this is expected.
   - The UTC fix is checked only by unit test since then.
-- Open (decision pending): the automatic system message to the own sysop ("new user login") counts as an unread
-  private mail, so the beacon names the sysop.
+- Solved in round 37 (6381e57e): system messages of the box itself (sender = own BBS call, e.g. "new user login"
+  to the own sysop) do not count for the call list of the MAIL beacon.
 
 ## 9. Examples
 
