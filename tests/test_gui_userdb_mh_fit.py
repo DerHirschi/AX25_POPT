@@ -144,6 +144,36 @@ class TestUserDBAndMHFit(TmpDataDirMixin, unittest.TestCase):
                 tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
         self.assertEqual([], [row for row in bad if not known or known not in ' '.join(map(str, row))])
 
+    def test_mh_window_other_themes(self):
+        """ GUI-2>USERDB-7: buttons have more padding in clam/alt - the MH window (APRS tracer tab) fits there too
+            (font +10 %, German; the tracer texts are not translated) """
+        from gui.guiMH.guiMH import MHWin
+        from gui.gui_classes import guiCL_fit
+        style = ttk.Style(self.root)
+        theme0 = style.theme_use()
+        font_sizes = {}
+        for font in guiCL_fit.NAMED_FONTS:
+            try:
+                font_sizes[font] = tkfont.Font(root=self.root, name=font, exists=True).cget('size')
+            except tk.TclError:
+                continue
+        bad = []
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            for theme in [t for t in ('clam', 'alt', 'classic') if t in style.theme_names()]:
+                style.theme_use(theme)
+                with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=0):
+                    win = MHWin(self.rw)
+                    try:
+                        bad += [(theme, guiCL_fit.fit_line('mh', r)) for r in guiCL_fit.fit_report(win)]
+                    finally:
+                        self._close(win)
+        finally:
+            style.theme_use(theme0)
+            for font, size in font_sizes.items():
+                tkfont.Font(root=self.root, name=font, exists=True).configure(size=size)
+        self.assertEqual([], bad)
+
     def test_overview(self):
         from gui.UserDB.guiUserDBoverview import UserDBtreeview
         self._fit('userdb_overview', lambda: UserDBtreeview(self.rw))

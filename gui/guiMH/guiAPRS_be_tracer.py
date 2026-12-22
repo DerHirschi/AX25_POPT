@@ -119,10 +119,13 @@ class BeaconTracer(ttk.Frame):
                        command=self._chk_active
                        ).pack(side=tk.LEFT, )
 
+        # Save / Send: own row under the settings (fit: wider buttons in clam/alt, GUI-2>USERDB-7)
+        btn_row = ttk.Frame(main_f)
+        btn_row.pack(side=tk.TOP, fill=tk.X, after=upper_frame)
         # Save Button
 
         ttk.Button(
-            upper_frame,
+            btn_row,
             text='SAVE',
             command=self._save_btn
         ).pack(side=tk.LEFT, fill=tk.BOTH, padx=20)
@@ -130,7 +133,7 @@ class BeaconTracer(ttk.Frame):
         # Send Button
 
         ttk.Button(
-            upper_frame,
+            btn_row,
             text='SEND',
             command=self._send_btn
         ).pack(side=tk.LEFT, fill=tk.BOTH, padx=20)
