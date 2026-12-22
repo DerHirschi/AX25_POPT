@@ -98,7 +98,7 @@ class AdminSystemModule(PRPAdminModuleBase):
         DISC, then PoPT.py starts again (exe/script argv, Windows Popen, systemd rc 4). No own exec: without
         the core way the answer is an error and nothing restarts (fail-closed). """
         core = getattr(self._prp_root, 'port_handler', None)
-        if not callable(getattr(core, 'request_restart', None)) or getattr(core, '_stop_request', None) is None:
+        if not callable(getattr(core, 'request_restart', None)) or getattr(core, 'can_restart', False) is not True:
             reason = "restart not possible: this PoPT cannot restart itself (no core restart)"
             logger.error(f"AdminSystem [{self._uid}]: {reason}")
             return json.dumps({"status": "error", "reason": reason}).encode('utf-8')

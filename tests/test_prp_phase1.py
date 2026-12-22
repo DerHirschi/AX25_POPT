@@ -220,7 +220,7 @@ class _FakeCore:
     def __init__(self, result=True):
         self.restarts = []
         self.result = result
-        self._stop_request = object()
+        self.can_restart = True
 
     def request_restart(self, by='', call=''):
         self.restarts.append((by, call))

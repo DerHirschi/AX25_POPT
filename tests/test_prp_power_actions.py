@@ -152,8 +152,9 @@ class TestPowerExecution(unittest.TestCase):
             self.assertNotIn(word, src)
 
     def test_restart_refused_without_core_way(self):
-        """ fail-closed: no core.request_restart or no stop request -> error answer, nothing scheduled """
-        for core in (None, object(), SimpleNamespace(request_restart=lambda **_kw: True, _stop_request=None)):
+        """ fail-closed: no core.request_restart or can_restart not True -> error answer, nothing scheduled """
+        for core in (None, object(), SimpleNamespace(request_restart=lambda **_kw: True, can_restart=False),
+                     SimpleNamespace(request_restart=lambda **_kw: True)):
             with self.subTest(core=core):
                 admin, root = _admin()
                 root.port_handler = core
