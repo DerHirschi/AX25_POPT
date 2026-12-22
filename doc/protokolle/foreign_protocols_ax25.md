@@ -119,8 +119,10 @@ from an acknowledgement after our poll, as AX.25 2.2 takes SRT only with RC = 0 
 while the poll is open (S7, S11-S13); one sample per acknowledgement,
 from the newest frame it covers; before the first sample the duration set_T1 computed), with the retry growth of set_T1, never below `parm_T1_min` or the EAX
 block. Only the frame that started T1 last (the newest queued I frame or command with P) moves it, only while T1
-runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Off by default (`parm_tx_confirm`
-'off', port side); radio behaviour changes only when a port switches it on. Tests: `tests/test_ax25_tx_confirm_r41.py`.
+runs, once per start. 'none': nothing changes. T1 only moves, it never stops. Port switch `parm_tx_confirm`:
+from round 42 a new KISS port gets 'ptt' (`default_config.PORT_TYPE_DEFAULTS`, together with '-d o' for a new
+Dire Wolf instance, DEV-Direwolf); a saved port keeps its value, an old config without the key gets 'off'.
+Without a managed instance that writes PTT lines the port has no tracker: today's behaviour. Tests: `tests/test_ax25_tx_confirm_r41.py`.
 
 **T1 held while the frame waits at the TNC (round 42, TX_BESTAETIGUNG.md section 5 rule 6).** When T1 runs out
 (`DefaultStat.cron`, before `_t1_fail`) the link asks the port once: `port.is_frame_pending(frame_id)` for its T1
@@ -129,7 +131,8 @@ T1 again 1 s later (`TX_HOLD_STEP_S`), nothing else (no RC + 1, no poll, no stat
 untouched). False, None, an error or a port without the method: today's behaviour. Only in the data phase (S5 and
 up), only for the anchor, at most 150 s per T1 start (`TX_HOLD_MAX_S`; the tracker's own limit gives 'none'
 before). The 'ptt' confirmation ends the hold (T1 from the end of transmission), 'none' ends it at the next check.
-No switch of its own: the port has a tracker only with `parm_tx_confirm` 'ptt', so it is off by default.
+No switch of its own: the port has a tracker only with `parm_tx_confirm` 'ptt' (new KISS ports from round 42) and
+an instance writing PTT lines.
 AX.25 2.2 has no such hold; T1 there counts from handing the frame to the physical layer, which a KISS TNC with its
 own queue does not report. Code: `ax25Connection.py` `AX25Conn.t1_hold`, `ax25_L3_StateTab.py`
 `DefaultStat._t1_held`. Tests: `tests/test_ax25_tx_confirm_r41.py` `TestHoldWhileAtTheTnc`.
