@@ -123,6 +123,32 @@ class TestModel(_Files):
         self.assertTrue(dm.save_instance(form, store))
         self.assertEqual(len(store.data), 1)
 
+    def test_tx_confirm_on_for_new_instance_only(self):
+        """ R42: a NEW instance starts with '-d o' (TX confirmation), a stored one keeps its switch, also when the
+            port is saved through the form (the form has no widget for it) """
+        store = SimpleNamespace(data=[])
+        store.get_ext_process_cfg = lambda: [dict(i) for i in store.data]
+        store.set_ext_process_cfg = lambda v: setattr(store, 'data', [dict(i) for i in v])
+        new_port = port_cfg(3, 'KISSTCP', ('', 0))
+        with patch.object(dm, '_ext_cfgs', return_value=[]):
+            form = model.form_from_cfg(new_port, 'linux', [], True)
+        form['direwolf'].update(exe=self.exe, conf=self.conf)
+        dm.save_instance(form, store)
+        self.assertIs(store.data[0]['tx_confirm'], True)
+        self.assertIn('-d', dm.dw.build_argv(store.data[0]))
+        for stored in (False, True):
+            store.data = [self.inst(tx_confirm=stored)]
+            cfg = port_cfg(1, 'KISSTCP', ('127.0.0.1', 10095), parm_ext_instance='dw-port1')
+            with patch.object(dm, '_ext_cfgs', return_value=store.get_ext_process_cfg()):
+                form = model.form_from_cfg(cfg, 'linux', [], True)
+            form['direwolf']['autostart'] = True
+            self.assertTrue(dm.save_instance(form, store))
+            self.assertIs(store.data[0]['tx_confirm'], stored)
+            del form['direwolf']['tx_confirm']                  # a form without the key: the stored value stays
+            form['direwolf']['autostart'] = False
+            dm.save_instance(form, store)
+            self.assertIs(store.data[0]['tx_confirm'], stored)
+
     def test_conf_hints(self):
         hints = dm.conf_hints(dict(conf=self.conf))
         keys = [k for _t, k, _a in hints]
