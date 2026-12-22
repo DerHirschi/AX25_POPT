@@ -2,6 +2,7 @@
     B1: someone else's text with a padding of CRs must never switch; B2: control lines to send are bounded;
     B3: a flapping peer gives few notices; B7/N1: #HUF:ON# with RX on. Calls MD<n>xxx, invented. """
 import unittest
+from unittest import mock
 
 from ax25.ax25_comp import comp_link, huff_comp
 from ax25.ax25_comp.comp_link import CompLink, LineScanner, Out, FAMILY_SP, FAMILY_TOP, EDGE_MAX
@@ -197,6 +198,44 @@ class TestSidLine(unittest.TestCase):
         comp._busy = lambda: False
         comp.rx(b'//COMP 1\r')
         self.assertIsNone(comp.active())
+
+    def test_popt_station_id(self):
+        """ PLAN-PROTOKOLL>FILETRANSFER-10: '{PoPT...-ver-flags}' with C, names exact, flags the last field """
+        yes = (b'{PoPT-2.127-4DC}', b'{PoPT-2.127-4DC?}', b'{PoPTNode-2.127-4C}', b'{PoPT-Conv-2.127-4C}',
+               b' {PoPT-2.127-4C}\r')
+        no = (b'{PoPT-2.127-4D}', b'{PoPT-2.127-4D?}', b'{WinSTOP-2.0-4C}', b'{TOP-1.70-4C}', b'{HSGT-1-4C}',
+              b'{PoPTMCast-2.127-4C}', b'{popt-2.127-4C}', b'{PoPTX-2.127-4C}', b'{PoPT-4C}', b'{PoPT-C-2.127-4}',
+              b'x{PoPT-2.127-4C}', b'{PoPT-2.127-4C} hallo')
+        for sid in yes:
+            self.assertEqual(comp_link.sid_family(sid), FAMILY_SP, sid)
+        for sid in no:
+            self.assertEqual(comp_link.sid_family(sid), '', sid)
+        comp = ConnComp(peer_allowed=lambda: PEER_OFFER)
+        comp.rx(b'{PoPTNode-2.127-4C}\r')
+        comp.rx(b'//COMP 1\r')
+        self.assertTrue(comp.links[FAMILY_SP].tx)
+
+    def test_old_parser_reads_the_flags(self):
+        """ a R41 PoPT (cliStationIdent, flags as a set) reads {PoPT-2.127-4DC?}: encoding 4, D, ? """
+        from cli.cliStationIdent import get_station_id_obj
+        sid = get_station_id_obj('{PoPT-2.127-4DC?}')
+        self.assertFalse(sid.e)
+        self.assertTrue(sid.didadit)
+        self.assertFalse(sid.knows_me)
+        self.assertIsNotNone(sid.txt_encoding)
+        self.assertEqual(sid.txt_encoding, get_station_id_obj('{PoPT-2.127-4D?}').txt_encoding)
+
+    def test_offers_comp(self):
+        with mock.patch.object(conn_comp, '_ft_cfg', return_value={'comp_allow_peer': True}):
+            self.assertTrue(conn_comp.offers_comp(None))
+            self.assertTrue(conn_comp.offers_comp(TestOffer.ent('', 'BBS')))
+            self.assertTrue(conn_comp.offers_comp(TestOffer.ent('on')))
+            self.assertFalse(conn_comp.offers_comp(TestOffer.ent('off', 'SYSOP')))
+        with mock.patch.object(conn_comp, '_ft_cfg', return_value={'comp_allow_peer': False}):
+            self.assertFalse(conn_comp.offers_comp(None))
+            self.assertTrue(conn_comp.offers_comp(TestOffer.ent('on')))
+        with mock.patch.object(conn_comp, '_ft_cfg', side_effect=OSError('x')):
+            self.assertFalse(conn_comp.offers_comp(None))                  # fail-closed
 
     def test_poptbox_is_no_offer(self):
         self.assertEqual(comp_link.sid_family(b'[PoPTBOX-2.127-FMHC$]'), '')

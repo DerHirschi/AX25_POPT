@@ -226,9 +226,6 @@ class TextBridge:
             return ''
         return (self.cfg.get('bridge_nodes') or {}).get(node, '')
 
-    def sender_allowed(self, call: str) -> bool:
-        return not self._refusal(call)
-
     def _refusal(self, call: str) -> str:
         """ '' = allowed, REFUSE_BLOCKED = port block list hit (reported as call_blocked), REFUSE_NOT_ALLOWED
         = anything else (no bridge_nodes entry, not in the UserDB, global block check). """

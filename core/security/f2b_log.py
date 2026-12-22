@@ -15,25 +15,12 @@ module serializes the writes; called from the security worker only).
 import logging
 import os
 import time
-from logging.handlers import RotatingFileHandler
+from cfg.log_files import PrivateRotatingFileHandler
 
 from cfg.constant import CFG_logging_path
 
 LOG_NAME = 'PoPT.security.f2b'
 FILE_MODE = 0o600           # B-0481: the log names IP addresses - owner only (fail2ban reads it as root)
-
-
-class _PrivateRotatingHandler(RotatingFileHandler):
-    """ every opened file (also after a rollover) 0600, whatever the umask; Windows unchanged """
-
-    def _open(self):
-        stream = super()._open()
-        if os.name != 'nt':
-            try:
-                os.chmod(self.baseFilename, FILE_MODE)
-            except OSError:
-                pass                                # not ours: the system log rights stay
-        return stream
 
 
 class F2BLog:
@@ -49,7 +36,7 @@ class F2BLog:
         if enabled and self._logger is None:
             try:
                 os.makedirs(os.path.dirname(self._path) or '.', exist_ok=True)
-                handler = _PrivateRotatingHandler(self._path, maxBytes=5 * 1024 * 1024, backupCount=3,
+                handler = PrivateRotatingFileHandler(self._path, maxBytes=5 * 1024 * 1024, backupCount=3,
                                               encoding='utf-8')
             except OSError:
                 return

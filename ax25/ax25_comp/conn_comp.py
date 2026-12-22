@@ -34,7 +34,8 @@ from ax25.ax25_comp.comp_link import CompLink, FAMILY_SP, FAMILIES, limit_paclen
 from ax25.ax25_comp.huff_comp import SP_MAX, TOP_PACLEN_MIN
 
 PEER_ON, PEER_OFF, PEER_GLOBAL = 'on', 'off', ''
-_SID_LINE = re.compile(rb'\[[^\[\]\r\n]+\]')   # a line that is only a SID: '[' ... ']' (bbs_forward.md 2.3)
+# a line that is only a SID: '[' ... ']' (bbs_forward.md 2.3), or the station ID of PoPT '{' ... '}'
+_SID_LINE = re.compile(rb'\[[^\[\]\r\n]+\]|\{[^{}\r\n]+\}')
 PEER_OFFER = 'offer'                # policy: allowed when the peer offered COMP in the SID of this connection
 PEER_PERSON = 'person'              # policy: a station of an explicit person type, allowed without a SID offer
 PERSON_TYPES = frozenset(('SYSOP',))    # UserDB TYP of a station run by a person (cfg.constant.STATION_TYPS)
@@ -87,6 +88,17 @@ def peer_policy(cfg: dict, user_db_ent=None) -> str:
 def station_allows(user_db_ent) -> str:
     """ peer_policy() with the current settings, for one connection (ConnComp peer_allowed) """
     return peer_policy(_ft_cfg(), user_db_ent)
+
+
+def offers_comp(user_db_ent) -> bool:
+    """ the flag 'C' in our station ID {PoPT-...} for this station (DEV-CLI, PLAN-PROTOKOLL>FILETRANSFER-10):
+        only when it may switch on after the offer, so not with comp_peer 'off' or the global setting off.
+        Never raises; unreadable settings: no 'C' (fail-closed) """
+    try:
+        return station_allows(user_db_ent) != PEER_OFF
+    except Exception as ex:
+        _log_error('offer', ex)
+        return False
 
 
 def default_family() -> str:
