@@ -21,6 +21,7 @@ import shlex
 
 from core.ext_process import direwolf as dw
 from core.ext_process import direwolf_conf as dwc
+from core.ext_process.direwolf_setup import default_name, port_mycall, port_tcp  # noqa: F401 (also used by the views)
 from core.ext_process import manager as em
 
 TYPE_CHOICE = 'DIREWOLF'            # pseudo type in the type list
@@ -61,13 +62,6 @@ STATE_TEXT = {
 # ------------------------------------------------------------------ type
 def is_direwolf_cfg(cfg: dict) -> bool:
     return (cfg or {}).get('parm_PortTyp', '') == BASE_TYPE and bool((cfg or {}).get('parm_ext_instance', ''))
-
-
-def default_name(port_id) -> str:
-    try:
-        return f'dw-port{int(port_id)}'
-    except (TypeError, ValueError):
-        return 'dw-port'
 
 
 def _ext_cfgs():
@@ -122,21 +116,6 @@ def gen_form(cfg: dict) -> dict:
     for key in GEN_BOOL_FIELDS:
         out[f'g_{key}'] = bool(gen[key])
     return out
-
-
-def port_mycall(port_cfg) -> str:
-    """ MYCALL of a generated conf: the first station call of the port ('' if none) """
-    calls = (port_cfg or {}).get('parm_StationCalls') or []
-    return str(calls[0]).upper() if calls else ''
-
-
-def port_tcp(port_cfg) -> int:
-    """ KISSPORT of a generated conf: the TCP port of the PoPT port (0 if not a number) """
-    parm = tuple((port_cfg or {}).get('parm_PortParm', ('', 0)) or ('', 0)) + ('', 0)
-    try:
-        return int(str(parm[1]).strip())
-    except (TypeError, ValueError):
-        return 0
 
 
 def dw_form_of(port_cfg: dict, ext_cfgs=None) -> dict:
