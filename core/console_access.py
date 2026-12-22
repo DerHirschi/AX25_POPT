@@ -3,11 +3,14 @@ Access passwords without GUI (Headless S0c).
 
     python3 PoPT.py --set-password MD2XYZ --for prp       # PRP-Admin login of station MD2XYZ
     python3 PoPT.py --set-password MD2XYZ --for telnet    # Telnet port login (access mode 'password')
-    python3 PoPT.py --set-password MD2XYZ --for sysweb --role admin   # System-Web login and role (A5)
+    python3 PoPT.py --set-password MD2XYZ --for web --role admin      # System-Web login and role (A5/H2)
+    python3 PoPT.py --set-password MD2XYZ --for web --clear [--yes]   # remove role and System-Web password
 
---for sysweb goes the way of the user DB window (UserDB/rights_manager.set_gui_access, b31ce965): role
-(admin/operator/viewer) and own password as hash, audit line 'web_sys'. Without --role the role the call has
-keeps; a call without a role needs --role.
+--for web goes the way of the user DB window (UserDB/rights_manager.set_gui_access, b31ce965): role
+(admin/operator/viewer) and own password as hash. Without --role the role the call has stays; a call without
+a role needs --role. Security conditions A-G (SECURITY>KOORDINATION-119): local only (this module is imported
+by PoPT.py alone), password never from argv/environment/log, rules and hash only in rights_manager, --clear
+only with --yes or a question at the terminal, audit line even without a running engine (audit_offline).
 
 The password is read from the terminal without echo (getpass), twice. With
 --password-stdin it is read from the first line of stdin (scripts, no echo, not in
@@ -42,9 +45,9 @@ EXIT_ERROR = 2
 TARGET_PRP    = 'prp'
 TARGET_SYS    = 'sys'
 TARGET_TELNET = 'telnet'
-TARGET_SYSWEB = 'sysweb'
-TARGETS       = (TARGET_PRP, TARGET_SYS, TARGET_TELNET, TARGET_SYSWEB)
-CLI_TARGETS   = (TARGET_PRP, TARGET_TELNET, TARGET_SYSWEB)     # --for: 'sys' only once N50 exists (A5)
+TARGET_WEB    = 'web'
+TARGETS       = (TARGET_PRP, TARGET_SYS, TARGET_TELNET, TARGET_WEB)
+CLI_TARGETS   = (TARGET_PRP, TARGET_TELNET, TARGET_WEB)     # --for: 'sys' only once N50 exists (A5)
 SYSWEB_ROLES  = ('admin', 'operator', 'viewer')             # = UserDB/rights_manager.GUI_ROLES (test)
 
 # error keys of rights_manager.set_gui_access -> console text (English, like the other console messages)
@@ -103,8 +106,9 @@ def _rights_manager(user_db):
     return PRPRightsManager(types.SimpleNamespace(userDB=user_db))
 
 
-def set_password(call: str, target: str, password: str, user_db=None, role=None) -> str:
-    """ Stores the password for call. '' = ok, else an error text. role: only for 'sysweb' """
+def set_password(call: str, target: str, password: str, user_db=None, role=None, notes=None) -> str:
+    """ Stores the password for call. '' = ok, else an error text. role: only for 'web'.
+    notes: list for console notes after a success (e.g. audit not written) """
     call = _clean_call(call)
     if not validate_ax25Call(call):
         return f"invalid call '{call}'"
@@ -116,8 +120,8 @@ def set_password(call: str, target: str, password: str, user_db=None, role=None)
     if getattr(user_db, '_save_blocked', False):
         return 'the user DB could not be read at start, it is not overwritten (see log)'
     base_call = call.split('-')[0]
-    if target == TARGET_SYSWEB:
-        return _set_sysweb(user_db, base_call, password, role)
+    if target == TARGET_WEB:
+        return _set_web(user_db, base_call, password, role, notes)
     rights = _rights_manager(user_db)
     if target == TARGET_SYS:
         setter = getattr(rights, SYS_SETTER, None)
@@ -142,17 +146,48 @@ def set_password(call: str, target: str, password: str, user_db=None, role=None)
     return error
 
 
-def _set_sysweb(user_db, base_call, password, role) -> str:
+AUDIT_NOT_WRITTEN = 'audit not written, see log'
+
+
+def _audit_fnc():
+    """ DEV-Security's core.security.audit_file.audit_offline (006f3cd0); None before that merge """
+    try:
+        from core.security.audit_file import audit_offline
+    except ImportError:
+        return None
+    return audit_offline
+
+
+def _audit(action: str, call: str, notes=None, **detail) -> bool:
+    """ E (SECURITY>CORE-14/15): PoPT is not running, so the engine's audit (NullSecurity) drops the line that
+    rights_manager writes; audit_offline appends it to the audit archive. Never raises, never a secret. False ->
+    one note for the console; the change itself stays. """
+    fnc = _audit_fnc()
+    try:
+        ok = bool(fnc('web_sys', action, call=call, by='console', **detail)) if fnc is not None else False
+    except Exception as ex:     # noqa: the audit never stops the change (like rights_manager)
+        ok = False
+        logger.warning(f"Console-Access: audit line not written ({type(ex).__name__})")
+    if not ok:
+        if fnc is None:
+            logger.error(f"Console-Access: no audit archive (core.security.audit_file missing): web_sys/{action}"
+                         f" {call}")
+        if notes is not None and AUDIT_NOT_WRITTEN not in notes:
+            notes.append(AUDIT_NOT_WRITTEN)
+    return ok
+
+
+def _set_web(user_db, base_call, password, role, notes=None) -> str:
     """ A5: role and own System-Web password through the function of the user DB window (hash, audit) """
     from UserDB import rights_manager
+    old_role = (rights_manager.get_gui_access(base_call, user_db=user_db) or {}).get('role') or ''
     if role is None:
-        have = rights_manager.get_gui_access(base_call, user_db=user_db) or {}
-        role = have.get('role') or ''
+        role = old_role
         if not role:
             return f"{base_call} has no System-Web role: give --role ({'/'.join(SYSWEB_ROLES)})"
     if role not in SYSWEB_ROLES:
         return f"unknown role '{role}' ({'/'.join(SYSWEB_ROLES)})"
-    error = check_password(TARGET_SYSWEB, password)
+    error = check_password(TARGET_WEB, password)
     if error:
         return error
     error = check_writable(os.path.dirname(CFG_user_db_json) or '.')
@@ -160,11 +195,72 @@ def _set_sysweb(user_db, base_call, password, role) -> str:
         return error
     watch = FileWatch([CFG_user_db_json])
     error = rights_manager.set_gui_access(base_call, role, password, user_db=user_db)
+    password = None     # noqa: F841  (B: no reference kept)
     if error:
-        return f'sysweb: {SYSWEB_ERRORS.get(error, error)}'
+        return f'web: {SYSWEB_ERRORS.get(error, error)}'
     if watch.not_written():
         return f'{CFG_user_db_json} not written (see log)'
+    if role != old_role:
+        _audit('gui_role_set', base_call, notes, role=role)
+    _audit('gui_pw_set', base_call, notes, role=role)
     return ''
+
+
+def clear_web_access(call: str, user_db=None, notes=None) -> str:
+    """ C: removes role and own System-Web password of the base call (set_gui_access with role '').
+    '' = ok, else an error text """
+    from UserDB import rights_manager
+    call = _clean_call(call)
+    if not validate_ax25Call(call):
+        return f"invalid call '{call}'"
+    if user_db is None:
+        from UserDB.UserDBmain import USER_DB
+        user_db = USER_DB
+    if getattr(user_db, '_save_blocked', False):
+        return 'the user DB could not be read at start, it is not overwritten (see log)'
+    base_call = call.split('-')[0]
+    if not (rights_manager.get_gui_access(base_call, user_db=user_db) or {}).get('role'):
+        return f'{base_call} has no System-Web role'
+    error = check_writable(os.path.dirname(CFG_user_db_json) or '.')
+    if error:
+        return error
+    watch = FileWatch([CFG_user_db_json])
+    error = rights_manager.set_gui_access(base_call, '', user_db=user_db)
+    if error:
+        return f'web: {SYSWEB_ERRORS.get(error, error)}'
+    if watch.not_written():
+        return f'{CFG_user_db_json} not written (see log)'
+    _audit('gui_role_set', base_call, notes, role='-')
+    _audit('gui_pw_removed', base_call, notes, role='-')
+    return ''
+
+
+def run_clear_web(call: str, yes=False, out=print, stdin=None, ask=input) -> int:
+    """ --set-password CALL --for web --clear: only with --yes or a 'y' at the terminal (C) """
+    base = _clean_call(call).split('-')[0]
+    if not yes:
+        stream = stdin or sys.stdin
+        if not (hasattr(stream, 'isatty') and stream.isatty()):
+            out("--clear without a terminal needs --yes")
+            return EXIT_ERROR
+        try:
+            answer = ask(f"Remove the System-Web role and password of {base}? [y/N] ")
+        except (EOFError, KeyboardInterrupt):
+            answer = ''
+        if str(answer).strip().lower() not in ('y', 'yes', 'j', 'ja'):
+            out("Nothing changed")
+            return EXIT_ERROR
+    notes = []
+    error = clear_web_access(call, notes=notes)
+    if error:
+        out(f"Not removed: {error}")
+        logger.error(f"Console-Access: System-Web access of {base} not removed: {error}")
+        return EXIT_ERROR
+    out(f"System-Web role and password of {base} removed")
+    for note in notes:
+        out(f"Warning: {note}")
+    logger.info(f"Console-Access: System-Web access of {base} removed (console)")
+    return EXIT_OK
 
 
 def _store(rights, target, base_call, password, setter) -> str:
@@ -182,18 +278,22 @@ def _store(rights, target, base_call, password, setter) -> str:
 
 def run_set_password(call: str, target: str, from_stdin=False, out=print, role=None, **read_kw) -> int:
     target = str(target or TARGET_PRP).lower()
-    if role is not None and target != TARGET_SYSWEB:
-        out("--role only goes with --for sysweb")
+    if role is not None and target != TARGET_WEB:
+        out("--role only goes with --for web")
         return EXIT_ERROR
     password = read_password(from_stdin=from_stdin, out=out, **read_kw)
     if password is None:
         out("Password not set")
         return EXIT_ERROR
-    error = set_password(call, target, password, role=role)
+    notes = []
+    error = set_password(call, target, password, role=role, notes=notes)
+    password = None     # noqa: F841  (B: no reference kept)
     if error:
         out(f"Password not set: {error}")
         logger.error(f"Console-Access: {target} password for {_clean_call(call)} not set: {error}")
         return EXIT_ERROR
     out(f"{target} password for {_clean_call(call).split('-')[0]} set")
+    for note in notes:
+        out(f"Warning: {note}")
     logger.info(f"Console-Access: {target} password for {_clean_call(call).split('-')[0]} set (console)")
     return EXIT_OK

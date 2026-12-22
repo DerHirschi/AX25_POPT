@@ -2030,8 +2030,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
-- Ohne GUI: PoPT.py --set-password CALL --for sysweb --role admin|operator|viewer setzt jetzt Rolle und eigenes
-  Passwort für System-Web. Das geht denselben Weg wie das Rechte-Fenster der User-DB (Hash, Audit-Zeile).
+- Ohne GUI: PoPT.py --set-password CALL --for web --role admin|operator|viewer setzt jetzt Rolle und eigenes
+  Passwort für System-Web. Das geht denselben Weg wie das Rechte-Fenster der User-DB (Hash, Audit-Zeile auch
+  ohne laufendes PoPT). --clear entfernt Rolle und Passwort, nur mit --yes oder nach Rückfrage am Terminal.
   --for sys wurde aus Optionen und Hilfe genommen: Es schlug immer fehl, solange PRP- und SYS-Passwort ein
   Feld sind (N50); bis dahin gilt --for prp.
 - macOS: is_windows() hielt macOS für Windows ('darwin' enthält 'win'). Dadurch fehlte headless SIGHUP, und
