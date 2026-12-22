@@ -99,7 +99,7 @@ def dw_form(inst_cfg: dict) -> dict:
         restart_max=_fmt_num(cfg['restart_max']),
         restart_window=_fmt_num(cfg['restart_window']),
         stop_timeout=_fmt_num(cfg['stop_timeout']),
-        tx_confirm=cfg.get('tx_confirm') is True,    # no widget (yet): carried through, so a save keeps it
+        tx_confirm=cfg.get('tx_confirm') is True,    # widget: direwolf_views (TX confirmation row)
         **gen_form(cfg),
     )
 
