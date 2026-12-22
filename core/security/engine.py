@@ -244,8 +244,9 @@ class SecurityEngine:
 
     def report(self, service: str, ip, kind: str, port_id: int = -1, **detail):
         ip = hot_ip(ip)
-        if not self._cfg['enabled']:
-            return
+        # the login brake counts also while the system is switched off (B-0318, HAERTE R40): switching off
+        # ends rules, bans and notices, never the brake. Before, every service asking only `active` had
+        # no brake at all then (APRS server, Telnet, BBS login).
         if kind in ('login_fail', 'login_ok') and detail.get('call'):
             # at once (not in the worker): the next attempt may come before the worker ran
             if kind == 'login_fail':
@@ -259,6 +260,8 @@ class SecurityEngine:
                     self.ip_logins.fail(service, ip)
             else:
                 self.ip_logins.ok(service, ip)
+        if not self._cfg['enabled']:
+            return
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
             self.dropped_events += 1
             return
@@ -408,12 +411,10 @@ class SecurityEngine:
 
     def login_wait(self, service: str, call: str) -> float:
         """ Seconds the login of `call` on `service` has to wait (0.0 = check the attempt now). Logins
-            reported with a call raise it (login_guard); 0.0 while the system is off.
-            An internal error is raised after it is counted and logged (AP-10 A2, fail closed): 0.0 would
+            reported with a call raise it (login_guard); also while the system is switched off (the brake
+            stays, HAERTE R40). An internal error is raised after it is counted and logged (AP-10 A2, fail closed): 0.0 would
             switch the brake off unseen. The caller then uses its own lock (PRP: local counter, BBS: call
             lock) or refuses the attempt - never 'no wait'. """
-        if not self._cfg['enabled']:
-            return 0.0
         try:
             return self.logins.wait(service, call)
         except Exception as ex:
@@ -424,11 +425,9 @@ class SecurityEngine:
 
     def login_wait_ip(self, service: str, ip) -> float:
         """ Seconds the next login from address `ip` on `service` has to wait (0.0 = check it now), fed by
-            report(..., 'login_fail'|'login_ok') with an ip (R38 T-b). 0.0 while the system is off and for
-            addresses on the protect list. Like login_wait an internal error is raised after it is counted
+            report(..., 'login_fail'|'login_ok') with an ip (R38 T-b), also while the system is switched off.
+            0.0 for addresses on the protect list. Like login_wait an internal error is raised after it is counted
             and logged (B-0318): the caller uses its own lock or refuses the attempt - never 'no wait'. """
-        if not self._cfg['enabled']:
-            return 0.0
         try:
             ip = hot_ip(ip)
             if not ip or self.protect.contains(ip):

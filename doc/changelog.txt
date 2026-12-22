@@ -1,6 +1,7 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Security: the login brake (login_wait, login_wait_ip, counting of login_fail/login_ok) works also while the security system is switched off; switching off ends rules, bans and notices, never the brake (hardening review R40).
 - Sicherheitssystem: Offene Meldungen erscheinen im Statistik- und Audit-Fenster als Zustand; „Gesehen“ dort quittiert sie im Sicherheitssystem selbst (ein Quittierstand, im Audit).
 - Sicherheit: Neuer Reiter 'Eigene Calls' im Security Center (hinter 'Rufzeichen'). Links stehen unsere Calls je
   Bereich (Station, Node, BBS, Pipe); ein Bereich, der nicht lesbar ist, steht dort als 'nicht lesbar' und oben im
