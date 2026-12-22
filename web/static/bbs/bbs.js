@@ -269,6 +269,7 @@
   function refreshCount(poll) {
     api('GET', '/api/newcount', null, poll === true).then(function (r) {
       if (r.status === 401) { showLogin(); return; }
+      if (r.status !== 200) { return; }        // 429/503: keep the last count
       $('newcount').textContent = r.data.new ? String(r.data.new) : '';
       $('newcount').classList.toggle('new', !!r.data.new);
     });
