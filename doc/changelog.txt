@@ -342,6 +342,10 @@ Neu:
     gespart, nicht der Forward.
   - Beide Stationen der mitgehörten Sitzung haben die Mail schon: Sie wird keiner von beiden angeboten.
   - Aus mitgehörten Mails werden keine Routen gelernt. Ein Import schaltet den passiven Forward nie ein.
+  - Auch der einfache Text-Forward ohne FBB-Vorschläge (W0RLI/MBL: „SP/SB … $BID“, Antwort OK/NO, Text bis
+    Strg-Z oder /EX) wird mitgehört, wenn beide Stationen eine Kennung ([…$]) ohne das FBB-Paar „F“ gesendet
+    haben. Ein Benutzer, der „SP“ von Hand tippt, sendet keine Kennung; davon wird nichts übernommen. Diese
+    Mails haben keine Prüfsumme und werden immer gehalten. Texte über 250 KB werden verworfen.
 - Routing: Vorschau für den Umzug von TheNetNode. Eine TNN-Startdatei (TNN179.TNB) wird gelesen und auf die
   Routing-Konfiguration abgebildet: Links, PARMS/L4PARMS, STATUS-Bake, L4AUTO je Port, eigene IP und lokale Hosts.
   Alles andere (Ports, Text-Baken, Converse, Sperren, Passwort) steht in einer Liste zum Übernehmen von Hand; das
