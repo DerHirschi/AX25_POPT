@@ -502,6 +502,9 @@ text fails at the escape rule or the CRC at the latest; the bytes then appear as
   drops the frame.
 - The compressed frames inside one batch (OPT 63) together unpack to at most 256 KiB in at most 10 s; the rest of
   the batch is dropped.
+- A batch (OPT 63) inside a batch is dropped (PoPT never nests batches). Bytes between inner frames without
+  PRP flag are skipped up to the next flag; such bytes and broken inner frames are logged at most once per minute
+  and connection.
 - Before the login (the peer has not proved the admin password to us) one connection may unpack at most 256 KiB
   in at most 10 s of decoding per 60 s. Over the budget the frame is dropped. Our own login at the peer does not
   count. After the login only the frame and batch limits apply.
