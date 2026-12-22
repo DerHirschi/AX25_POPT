@@ -41,18 +41,13 @@ from types import SimpleNamespace
 from unittest import mock
 
 import cli  # noqa: F401  (import order in PoPT)
-from ax25.ax25_l2.ax25dec_enc import AX25Frame, encode_frmr_info
+from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l3 import ax25Connection, ax25_L3_StateTab, ax25RTT
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from tests.test_ax25_l2_two_station_sim import SimConn
 
 PROFILE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'data', 'funk_cb_2212.json')
 TICK = 0.01
-try:        # the port's N(R) at TX (AX25-50); None on a core before it: frames go out as built
-    from ax25.ax25_ports.ax25Port import AX25Port as _AX25Port
-    _PORT_NR_AT_TX = getattr(_AX25Port, '_nr_at_tx', None)
-except ImportError:     # pragma: no cover
-    _PORT_NR_AT_TX = None
 CALL_A, CALL_B, CALL_D = 'MD1AAA', 'MD2BBB', 'MD4DIG'
 
 _PROFILE = None
@@ -127,7 +122,8 @@ class ThreadingProxy:
 # application modules that read the clock (file transfer, BBS forward): they run on the virtual clock as well
 APP_TIME_MODULES = ('ax25.ax25_ft.ax25FileTransfer', 'ax25.ax25_ft.ft_bin', 'ax25.ax25_ft.ft_didadit',
                     'ax25.ax25_ft.ft_yapp', 'ax25.ax25_ft.ft_resume', 'ax25.ax25_ft.ft_rx_guard',
-                    'ax25.ax25_ft.ft_ask', 'ax25.ax25_ft.ft_status', 'bbs.bbs_fwd_connection')
+                    'ax25.ax25_ft.ft_ask', 'ax25.ax25_ft.ft_status', 'bbs.bbs_fwd_connection',
+                    'ax25.ax25_l3.rnr_courtesy')
 
 
 # ---------------------------------------------------------------- radio and medium
@@ -148,9 +144,13 @@ class Radio:
         self.key_on = self.key_off = -1.0
         self.next_try = 0.0
         self.on_burst = None            # callable(key_off, tags): a burst is keyed (its PTT-off time is known)
+        self.clock = None               # set by Medium.add: for the waiting time of a frame at the TNC
+        self.enq = deque()              # time each queued frame was handed to the TNC
+        self.wait = []                  # waiting time per frame: handed to the TNC -> its burst keyed
 
     def send(self, raw: bytes, tag=None):
         self.queue.append((bytes(raw), tag))
+        self.enq.append(self.clock.now if self.clock is not None else 0.0)
 
     def airtime(self, raw) -> float:
         return len(raw) * 8 / self.baud
@@ -185,6 +185,7 @@ class Medium:
     def add(self, radio, sink=None):
         self.radios[radio.name] = radio
         self.sinks[radio.name] = sink
+        radio.clock = self.clock
         return radio
 
     def hear(self, src, dst, loss=0.0, both=True):
@@ -222,6 +223,8 @@ class Medium:
             burst, tags = [], []
             while radio.queue:
                 raw, tag = radio.queue.popleft()
+                if radio.enq:
+                    radio.wait.append(now - radio.enq.popleft())
                 tx = Tx(radio.name, raw, now, start, start + radio.airtime(raw))
                 burst.append(tx)
                 tags.append(tag)
@@ -280,12 +283,15 @@ def _ui_frame(src, dst, total_len):
 BELEGT_STATIONS = 2             # 'belegt': foreign carriers long and often (Plan-Protokoll 22.12., TX confirmation)
 BELEGT_GAP_S = 35.0             # mean gap per station (exponential)
 BELEGT_CARRIER_S = (3.0, 12.0)  # carrier length, even
+APRS_STATIONS = 3               # 'aprs': steady UI traffic (RNR courtesy spec 5.3): three stations, one UI frame of
+APRS_GAP_S = 15.0               # APRS_LEN byte every 15 s each on average (exponential): one every 5 s on the channel
+APRS_LEN = 80
 
 
 class ForeignTraffic:
-    """ the other stations on the channel: 'zeitplan' (time table of the capture, looped), 'poisson', or 'belegt'
+    """ the other stations on the channel: 'zeitplan' (time table of the capture, looped), 'poisson', 'belegt'
         (long carriers often: BELEGT_STATIONS stations, a carrier of 3-12 s every 35 s each on average, the channel
-        about 40 % busy) """
+        about 40 % busy) or 'aprs' (steady short UI frames, one every 5 s on the channel) """
 
     def __init__(self, medium, mode='zeitplan', factor=1.0, seed=1, offset=0.0):
         self.medium = medium
@@ -332,6 +338,11 @@ class ForeignTraffic:
                 while self._next[s] <= now:
                     self._send(s, self.rng.choice(self._lens[s]))
                     self._next[s] += self._exp(s)
+        elif self.mode == 'aprs':
+            for s in self.stations[:APRS_STATIONS]:
+                while self._next_belegt[s] <= now:
+                    self._send(s, APRS_LEN)
+                    self._next_belegt[s] += self.rng.expovariate(1.0 / APRS_GAP_S)
         elif self.mode == 'belegt':
             for s in self.stations[:BELEGT_STATIONS]:
                 while self._next_belegt[s] <= now:
@@ -470,24 +481,14 @@ class Station:
         self.txc_last_limit = 0.0
         self.txc_stats = dict(ptt=0, none=0, late=0)
         self.diag = DiagCount()
-        # peer models of AX25-50 (tests/test_proto_funk_ax25_xid_nr.py): renew - a SABM(E) or an XID command to an
-        # ended link object makes a new one, as the port does (S1); xid_mode - an XID to us goes unanswered
-        # ('still', TNN 1.79mh05 before the link), gets DM ('dm') or FRMR with the frame reject state ('frmr', a
-        # 2.0 station); frmr_on_i - FRMR Z on the n-th I frame, frmr_every_i - on every I frame (a broken peer);
-        # nr_strict - an N(R) outside V(A)..V(S) gets FRMR Z (TNN 1.79, modulo 128). In the frame reject state
-        # every I/S/XID frame gets FRMR again until SABM(E) or DISC.
-        self.renew = False
-        self.xid_mode = None
-        self.frmr_on_i = None
-        self.frmr_every_i = False
-        self.frmr_every_s = None        # FRMR Z on the first I frame after each such interval, s
-        self._frmr_last_s = -1e9
-        self.nr_strict = False
-        self.frrej = None               # None or the ZYXW of the FRMR the frame reject state repeats
-        self.frmr_sent = []             # (time, ZYXW, rejected frame type)
-        self.nr_invalid = []            # (time, frame type, N(R), V(A), V(S)) that nr_strict rejected
-        self.i_seen = 0
-        self.nr_stale = []              # (time, frame type, N(R), V(R)): handed to the TNC with N(R) != V(R)
+        # RNR channel courtesy (doc/protokolle/AX25_RNR_HOEFLICHKEIT.md, R43): None = off, else the overrides for
+        # conn.set_courtesy(True, **courtesy). The station plays the port: every frame it hears that is not for
+        # its link goes through rnr_courtesy.frame_is_ours / counts_for to conn.courtesy_heard (ax25Port).
+        self.courtesy = None
+        self.courtesy_heard = 0         # counting foreign frames handed to the link
+        # model peer of spec 5.2: counts every poll against N2, also with a final RNR answer (no reset of RC)
+        self.n2_every_poll = False
+        self.n2_max = 0                 # highest RC seen
 
     def make_conn(self, incoming):
         c = self.conn_cls(self.call, self.peer, incoming=incoming, **self.conn_kw)
@@ -503,6 +504,8 @@ class Station:
         if incoming:
             c.set_T1()
             c.set_T3()
+        if self.courtesy is not None and hasattr(c, 'set_courtesy'):
+            c.set_courtesy(True, **self.courtesy)
         self.conn = c
         if self.on_conn:
             self.on_conn(c)
@@ -512,18 +515,10 @@ class Station:
         f = AX25Frame()
         f.decode_ax25frame(raw)
         if f.to_call.call_str != self.call or f.from_call.call_str != self.peer:
+            self._courtesy_notice(f)
             return
-        if self.conn is not None and not self.conn.closed and self.conn.modulo == 128:
-            f = AX25Frame()                 # the link's modulo (as AX25Conn._frame_for_modulo): logs, peer models
-            f.decode_ax25frame(raw, modulo=128)
         conf = f.get_frame_conf()
         self.dlog.append((self.sim.clock.now, conf))
-        if self._peer_model(f, conf):
-            return
-        flag = conf['ctl_flag']
-        if self.renew and (flag in ('SABM', 'SABME') or (flag == 'XID' and conf['ctl_cmd'])) and (
-                self.conn is None or self.conn.closed or self.conn.l3_state_id == 0):
-            self.make_conn(incoming=True)
         if self.conn is None:
             if conf['ctl_flag'] != 'SABM':
                 return
@@ -536,68 +531,33 @@ class Station:
                 self._send_dm()
             return
         out_of_seq = conf['ctl_flag'] == 'I' and conf['ctl_ns'] != self.conn.vr and self.conn.l3_state_id >= 5
+        rc_before = self.conn.n2
         self.conn.handle_rx(f)
+        if self.n2_every_poll and conf['ctl_flag'] == 'RNR' and self.conn.n2 < rc_before:
+            self.conn.n2 = rc_before            # a final RNR is no answer for this peer: RC stays (spec 5.2)
+        self.n2_max = max(self.n2_max, int(self.conn.n2 or 0))
         if out_of_seq and self.winbox_rej and not any(
                 fr.ctl_byte.flag == 'REJ' for fr in self.conn.tx_buf_ctl):
             self.conn.send_REJ(pf_bit=conf['ctl_pf'], cmd_bit=False)
             self.sim.winbox_rejs += 1
 
-    def _peer_model(self, f, conf) -> bool:
-        """ the TNN-like peer models (see __init__); True = the frame is handled here, not by the link """
-        flag = conf['ctl_flag']
+    def _courtesy_notice(self, f):
+        """ the port's _courtesy_notice (ax25Port, R43) for the one link of this station """
         c = self.conn
-        up = c is not None and not c.closed and c.l3_state_id >= 5
-        if self.frrej is not None:
-            if flag in ('SABM', 'SABME', 'DISC'):
-                self.frrej = None
-                return False
-            if flag in ('I', 'RR', 'RNR', 'REJ', 'SREJ', 'XID'):
-                self._send_frmr(f, self.frrej)
-            return True
-        if flag == 'XID' and conf['ctl_cmd'] and self.xid_mode:
-            if self.xid_mode == 'dm':
-                self._send_dm()
-            elif self.xid_mode == 'frmr':
-                self._send_frmr(f, 0x03)        # W + X: a U frame with an I field
-            return True
-        if flag == 'I' and up:
-            self.i_seen += 1
-            now = self.sim.clock.now
-            spaced = self.frmr_every_s is not None and now - self._frmr_last_s >= self.frmr_every_s
-            if spaced:
-                self._frmr_last_s = now
-            if spaced or self.frmr_every_i or (self.frmr_on_i and self.i_seen == self.frmr_on_i):
-                self._send_frmr(f, 0x08)        # Z: N(R) wrong
-                return True
-        if self.nr_strict and up and flag in ('I', 'RR', 'RNR', 'REJ'):
-            unack = list(c.tx_buf_unACK)
-            va = unack[0] if unack else c.vs
-            nr = int(conf['ctl_nr'])
-            if c.seq_dist(va, nr) > c.seq_dist(va, c.vs):
-                self.nr_invalid.append((self.sim.clock.now, flag, nr, va, c.vs))
-                self._send_frmr(f, 0x08)
-                return True
-        return False
-
-    def _send_frmr(self, f, zyxw):
-        """ FRMR (cmd 0, F 0) with the rejected control field; the frame reject state repeats it """
-        c = self.conn
-        live = c is not None and not c.closed
-        modulo = 128 if live and c.modulo == 128 else 8
-        n_ctl = 1 if f.ctl_byte.flag in ('XID', 'SABM', 'SABME', 'UA', 'DM', 'DISC', 'UI') or modulo == 8 else 2
-        raw = bytes(f.data_bytes)
-        start = 14 + 7 * len(f.via_calls)
-        fr = AX25Frame(dict(uid=f'{self.call}:{self.peer}', from_call_str=self.call, to_call_str=self.peer,
-                            via_calls=[], axip_add=('', 0), digi_call=''))
-        fr.ctl_byte.cmd, fr.ctl_byte.pf = False, False
-        fr.ctl_byte.FRMRcByte()
-        fr.payload = encode_frmr_info(raw[start:start + n_ctl], c.vs if live else 0, c.vr if live else 0, cr=False,
-                                      w=bool(zyxw & 1), x=bool(zyxw & 2), y=bool(zyxw & 4), z=bool(zyxw & 8),
-                                      modulo=modulo)
-        fr.encode_ax25frame()
-        self.frrej = zyxw
-        self.frmr_sent.append((self.sim.clock.now, zyxw, f.ctl_byte.flag))
-        self.out.append((max([self.sim.clock.now] + [o[0] for o in self.out]), bytes(fr.data_bytes), fr))
+        if c is None or c.closed or not hasattr(c, 'courtesy_heard'):
+            return
+        try:
+            from ax25.ax25_l3 import rnr_courtesy
+        except ImportError:
+            return
+        if c.l3_state_id not in rnr_courtesy.STATES or not c.courtesy_active():
+            return
+        own = {self.call}
+        if rnr_courtesy.frame_is_ours(f, own):
+            return
+        if rnr_courtesy.counts_for(f, c, own, c.courtesy_cfg()):
+            self.courtesy_heard += 1
+            c.courtesy_heard(self.sim.clock.now)
 
     def _send_dm(self):
         f = AX25Frame(dict(uid=f'{self.call}:{self.peer}', from_call_str=self.call, to_call_str=self.peer,
@@ -619,10 +579,6 @@ class Station:
                 if self.out:
                     at = max(at, self.out[-1][0])
                 for fr in frames:
-                    if _PORT_NR_AT_TX is not None:
-                        _PORT_NR_AT_TX(c, fr)   # the port: N(R) = V(R) right before encoding (AX25-50, 665e5dfe)
-                    if fr.ctl_byte.flag in ('I', 'RR', 'RNR', 'REJ') and int(fr.ctl_byte.nr) != c.vr:
-                        self.nr_stale.append((now, fr.ctl_byte.flag, int(fr.ctl_byte.nr), c.vr))
                     fr.encode_ax25frame()
                     raw = bytes(fr.data_bytes)
                     self.out.append((at, raw, fr))
@@ -630,7 +586,7 @@ class Station:
         while self.out and self.out[0][0] <= now:
             _at, raw, fr = self.out.popleft()
             f = AX25Frame()
-            f.decode_ax25frame(raw, modulo=128 if getattr(fr, 'modulo', 8) == 128 else 8)
+            f.decode_ax25frame(raw)
             self.slog.append((now, f.get_frame_conf()))
             radio.send(raw, self._txc_note(fr, raw, radio))
         self._txc_tick(now)
@@ -732,11 +688,14 @@ class FunkSim:
       rauschen    loss per frame and link (noise) besides collisions
       conn_cls    SimConn or AppConn; conn_kw: paclen, maxframe, n2, baud
       kiss        dict(kiss_txd, kiss_tail, kiss_pers, kiss_slot) for all stations
+      courtesy    None or the overrides of the RNR courtesy at B (doc/protokolle/AX25_RNR_HOEFLICHKEIT.md)
+      n2_every_poll  A counts every poll against N2, also with a final RNR (model peer of spec 5.2)
     """
 
     def __init__(self, seed=1, hoeren='alle', fremd='zeitplan', fremd_faktor=1.0, peer='winbox', rauschen=0.02,
                  conn_cls=AppConn, paclen=128, maxframe=3, n2=20, baud=1200, kiss=None, fremd_offset=0.0,
-                 tx_confirm=False, tx_confirm_dcd_hold=True, tx_confirm_pending=True):
+                 tx_confirm=False, tx_confirm_dcd_hold=True, tx_confirm_pending=True, courtesy=None,
+                 n2_every_poll=False):
         self.seed = seed
         # TX confirmation: the port reports PTT off per frame (tx_confirm=True, as parm_tx_confirm 'ptt')
         self.tx_confirm = tx_confirm
@@ -768,6 +727,8 @@ class FunkSim:
         self.b = Station(self, 'B', CALL_B, CALL_A, conn_cls, conn_kw, delay=delay, winbox_rej=peer == 'winbox')
         self.medium.add(Radio('A', baud=baud, **kiss), self.a.rx)
         self.medium.add(Radio('B', baud=baud, **kiss), self.b.rx)
+        self.b.courtesy = courtesy          # RNR courtesy at the receiving end B (it holds A, the sender)
+        self.a.n2_every_poll = n2_every_poll
         self.medium.radios['A'].on_burst = self.a.txc_burst
         self.medium.radios['B'].on_burst = self.b.txc_burst
         self.repeater = None
