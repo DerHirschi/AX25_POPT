@@ -6,7 +6,7 @@
   const $ = function (id) { return document.getElementById(id); };
   const POLL_MS = 5000;
   const POLL_HIDDEN_MS = 30000;
-  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'log'];
+  const VIEWS = ['overview', 'ports', 'conns', 'mh', 'bbs', 'accounts', 'security', 'rules', 'rights', 'log'];
   const NA = 'nicht verfügbar';
   let csrf = '';
   let current = 'overview';
@@ -16,6 +16,9 @@
   let accFilter = '';
   let logLevel = 'INFO';
   let logPaused = false;
+  let bbsPart = 'overview';   // BBS area tab: overview, partners, queue, hold, P (PN), B (bulletins)
+  let bbsBefore = null;       // mail page: older than this mid (null = newest)
+  let bbsNext = null;
   const cache = {};
 
   // longer than the converse poll waits on the server (web/conv_hub.py POLL_WAIT 20 s)
@@ -150,6 +153,7 @@
     $('s-conns').textContent = ok ? 'Threads ' + d.threads + (d.rss_mb ? ' · ' + d.rss_mb + ' MB' : '') : '';
     $('t-mh').textContent = ok && d.mh_1h !== null ? d.mh_1h : '–';
     $('t-bbs').textContent = ok && d.forward_waiting !== null ? d.forward_waiting : '–';
+    badge('n-bbs', ok ? d.forward_errors : null, 'warn');
     $('s-bbs').textContent = ok && d.forward_waiting !== null ? 'wartend · ' + d.forward_errors + ' mit Störung' : NA;
     tileState('tile-bbs', ok && d.forward_errors ? 'warn' : '');
     $('t-acc').textContent = ok && d.accounts_waiting !== null ? d.accounts_waiting : '–';
@@ -214,14 +218,120 @@
     }), 6, 'keine Einträge');
   }
 
+  // ------------------------------------------------------------------ BBS area (R43 stage A, DEV-BBS read facade)
+  const BBS_PART = { overview: ['Übersicht', [['', ''], ['', '']]],
+    partners: ['Forward-Partner', [['Partner', ''], ['Zustand', ''], ['PN/BL', 'num'], ['Zuletzt ok', ''], ['Nächster Versuch', 'hide-s'], ['Grund', 'hide-s']]],
+    queue: ['Warteschlange', [['BID', 'm hide-s'], ['Partner', ''], ['Typ', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s'], ['Flag', 'hide-s']]],
+    hold: ['Gehaltene Mails', [['BID', 'm hide-s'], ['Typ', ''], ['Von → An', ''], ['Betreff', ''], ['Grund', ''], ['Seit', 'hide-s']]],
+    P: ['Persönliche Nachrichten (nur Kopfdaten)', [['Zeit', ''], ['Von', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s']]],
+    B: ['Bulletins', [['Zeit', ''], ['Von', ''], ['An', ''], ['Betreff', ''], ['Größe', 'num hide-s']]] };
+  function bbsPath() {
+    if (bbsPart === 'P' || bbsPart === 'B') {
+      return '/api/bbs/mail?typ=' + bbsPart + (bbsBefore ? '&before=' + bbsBefore : '');
+    }
+    return '/api/bbs/' + bbsPart;
+  }
+  function subj(r) { return r.subject_hidden ? ['(privat)', 'priv wrap'] : [r.subject || '', 'wrap']; }
+  function addr(call, bbs) { return (call || '?') + (bbs ? '@' + bbs : ''); }      // one word: wraps only at ' → '
+  function bbsHead() {
+    const tr = $('bbs-head');
+    clear(tr);
+    const cols = BBS_PART[bbsPart][1];
+    if (bbsPart !== 'overview') { cols.forEach(function (c) { tr.appendChild(el('th', c[0], c[1])); }); }
+    $('bbs-title').firstChild.textContent = BBS_PART[bbsPart][0];
+  }
+  function bbsRows(d) {
+    const q = $('bbs-q').value.trim().toUpperCase();
+    const hit = function () {
+      if (!q) { return true; }
+      for (let i = 0; i < arguments.length; i += 1) { if (String(arguments[i] || '').indexOf(q) >= 0) { return true; } }
+      return false;
+    };
+    if (bbsPart === 'overview') {
+      const kv = function (k, v) { return row([k, [v, 'm']]); };
+      return [kv('BBS', d.bbs_call), kv('H-Adresse', d.h_addr || '–'),
+        kv('Forward', d.fwd_on ? (d.fwd_paused ? 'angehalten' : 'an') : 'aus'), kv('Laufende Sitzungen', d.active),
+        kv('Neue Mails', d.new), kv('Gehalten (Hold)', d.hold), kv('In der Warteschlange', d.queue),
+        kv('Partner', d.partners), kv('Fehler', d.errors)];
+    }
+    if (bbsPart === 'partners') {
+      return d.items.filter(function (p) { return hit(p.call); }).map(function (p) {
+        const st = BBS_STATE[p.state] || [p.state || '?', 'off'];
+        return row([[p.call, 'm'], [pill(st[0], st[1]), ''], [p.q_pn + ' / ' + p.q_bl, 'num'], clock(p.last_ok),
+          [clock(p.next_ts), 'hide-s'], [p.reason || '', 'hide-s wrap']]);
+      });
+    }
+    if (bbsPart === 'queue') {
+      return d.items.filter(function (m) { return hit(m.partner, m.to_call, m.from_call); }).map(function (m) {
+        return row([[m.bid, 'm hide-s'], [m.partner, 'm'], m.typ, [addr(m.to_call, m.to_bbs), 'm brk'], subj(m),
+          [bytes(m.size), 'num hide-s'], [m.flag, 'hide-s']]);
+      });
+    }
+    if (bbsPart === 'hold') {
+      return d.items.filter(function (m) { return hit(m.frm, m.to); }).map(function (m) {
+        return row([[m.bid, 'm hide-s'], m.typ, [(m.frm || '?') + ' → ' + (m.to || '?'), 'm brk'], subj(m),
+          [m.reason + (m.reason_arg ? ' (' + m.reason_arg + ')' : ''), 'wrap'], [clock(m.rx_ts), 'hide-s']]);
+      });
+    }
+    return d.items.filter(function (m) { return hit(m.from_call, m.to_call); }).map(function (m) {
+      const s = subj(m);
+      if (m.new) { s[0] = s[0] + ' •'; }
+      const tr = row([clock(m.rx_ts), [m.from_call, 'm'], [addr(m.to_call, m.to_bbs), 'm brk'], s, [bytes(m.size), 'num hide-s']]);
+      if (bbsPart === 'B') {
+        tr.className = 'click';
+        tr.tabIndex = 0;
+        tr.addEventListener('click', function () { readBulletin(m.mid); });
+        tr.addEventListener('keydown', function (ev) { if (ev.key === 'Enter') { readBulletin(m.mid); } });
+      }
+      return tr;
+    });
+  }
   function renderBbs(d) {
-    const items = d && d.available ? d.items : null;
-    fill($('rows-bbs'), items && items.map(function (b) {
-      const st = BBS_STATE[b.state] || [b.state || '?', 'off'];
-      return row([[b.bbs, 'm'], [pill(st[0], st[1]), ''], [b.waiting, 'num'], clock(b.last), [clock(b.next), 'hide-s'],
-        [b.error || '', 'hide-s']]);
-    }), 6, 'keine Forward-Partner');
-    if (items) { badge('n-bbs', items.reduce(function (s, b) { return s + b.waiting; }, 0), 'warn'); }
+    bbsHead();
+    const ok = d && d.available;
+    const cols = BBS_PART[bbsPart][1].length;
+    fill($('rows-bbs'), ok ? bbsRows(d) : (d === undefined || (d && d.denied) ? [] : null), cols,
+      d === undefined ? 'lädt …' : (d && d.denied ? 'nur für eine höhere Rolle' : 'keine Einträge'));
+    bbsNext = ok && (bbsPart === 'P' || bbsPart === 'B') ? d.next : null;
+    $('bbs-more').hidden = !bbsNext;
+    $('bbs-note').textContent = ok && bbsPart === 'queue' && d.total > d.items.length ? d.total + ' insgesamt' :
+      (bbsPart === 'P' ? 'Text nur in Stufe B (admin)' : '');
+  }
+  function readBulletin(mid) {
+    api('GET', '/api/bbs/bulletin?mid=' + encodeURIComponent(mid)).then(function (r) {
+      if (r.status !== 200 || !r.data.available) { status('Bulletin ' + NA + '.'); return; }
+      const b = r.data;
+      $('bbs-read-title').textContent = b.subject || '(ohne Betreff)';
+      $('bbs-read-meta').textContent = addr(b.from_call, b.from_bbs) + ' → ' + addr(b.to_call, b.to_bbs) + ' · ' + clock(b.rx_ts) + ' · ' + b.bid;
+      $('bbs-read-body').textContent = b.body;
+      $('bbs-read').hidden = false;
+      $('bbs-read').scrollIntoView({ block: 'nearest' });
+    }).catch(offline);
+  }
+
+  // ------------------------------------------------------------------ rights (admin only, RECHTE>WEB-1 L-W1)
+  function yes(v) { return v ? 'ja' : 'nein'; }
+  function renderRights(d) {
+    const ok = d && d.available;
+    fill($('rows-rights-base'), ok ? [row(['Standard-Stufe', [d.default_level, 'm']]),
+      row(['Fernsperre', d.remote_locked ? [pill('an', 'bad'), ''] : 'aus']),
+      row(['Fernzugriff erlaubt', yes(d.remote_access_allowed)]),
+      row(['Login für erweiterte Rechte', yes(d.login_required_for_extended)]),
+      row(['Sperrliste', [d.block_list.length ? d.block_list.join(', ') : 'leer', 'm wrap']])] : (d && d.denied ? [] : null), 2,
+      'nur für die Rolle admin');
+    const q = $('rights-q').value.trim().toUpperCase();
+    const calls = ok ? d.calls.filter(function (c) { return !q || c.call.indexOf(q) >= 0; }) : null;
+    $('rights-n').textContent = ok ? d.calls.length + (d.more ? ' (+' + d.more + ' weitere)' : '') : '';
+    fill($('rows-rights'), calls && calls.map(function (c) {
+      const rights = c.rights === 'custom' ? 'eigene (' + (c.custom_all ? 'alles' : c.custom_no_login + ' / ' + c.custom_with_login) + ')' : (c.rights || '–');
+      const tn = c.tn_mode === 'off' ? '–' : c.tn_mode + (c.tn_pw ? ' · Passwort' : '');
+      const gui = c.gui_role ? c.gui_role + (c.gui_pw ? '' : ' (ohne Passwort)') : '–';
+      return row([[c.call, 'm'], rights, c.blocked ? [pill('gesperrt', 'bad'), ''] : '–', [c.prp_pw ? 'Passwort' : '–', 'hide-s'],
+        [tn, 'hide-s'], gui]);
+    }), 6, d && d.denied ? 'nur für die Rolle admin' : 'keine');
+    fill($('rows-levels'), ok ? d.levels.map(function (l) {
+      return row([[l.name, 'm'], [l.no_login, 'num'], [l.with_login, 'num'], l.all ? 'ja' : '–', [l.protected ? 'ja' : '–', 'hide-s']]);
+    }) : (d && d.denied ? [] : null), 5, d && d.denied ? 'nur für die Rolle admin' : 'keine Stufen');
   }
 
   function renderAccounts(d) {
@@ -292,21 +402,24 @@
   }
 
   const RENDER = { overview: renderOverview, ports: renderPorts, conns: renderConns, mh: renderMh, bbs: renderBbs,
-    accounts: renderAccounts, security: renderSecurity, rules: renderRules, log: renderLog };
+    accounts: renderAccounts, security: renderSecurity, rules: renderRules, rights: renderRights, log: renderLog };
   // what one view needs (the overview also fills its mini lists)
   const NEEDS = { overview: ['overview', 'ports', 'conns'], ports: ['ports'], conns: ['conns'], mh: ['mh'], bbs: ['bbs'],
-    accounts: ['accounts'], security: ['security'], rules: ['rules'], log: ['log'] };
+    accounts: ['accounts'], security: ['security'], rules: ['rules'], rights: ['rights'], log: ['log'] };
+  function path(s) { return s === 'bbs' ? bbsPath() : '/api/' + s; }
 
   function load(poll) {
     if (busy) { if (poll !== true) { again = true; } return; }
     busy = true;
     again = false;
     const want = NEEDS[current];
-    Promise.all(want.map(function (s) { return api('GET', '/api/' + s, null, poll === true); })).then(function (res) {
+    Promise.all(want.map(function (s) { return api('GET', path(s), null, poll === true); })).then(function (res) {
       busy = false;
-      if (res.some(function (r) { return r.status === 401 || r.status === 403; })) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
+      // 403 'role': this section is not for the role of the session - no reason to end it (R43 rights, BBS)
+      const denied = function (r) { return r.status === 403 && r.data && r.data.key === 'role'; };
+      if (res.some(function (r) { return r.status === 401 || (r.status === 403 && !denied(r)); })) { showLogin('Sitzung beendet – bitte neu anmelden.'); return; }
       res.forEach(function (r, i) {
-        cache[want[i]] = r.status === 200 ? r.data : null;
+        cache[want[i]] = r.status === 200 ? r.data : (denied(r) ? { denied: true } : null);
         RENDER[want[i]](cache[want[i]]);
       });
       status('');
@@ -354,6 +467,8 @@
     shellOn(true);
     $('who').textContent = user;
     $('role').textContent = role ? 'Rolle: ' + role : '';
+    $('nav-rights').hidden = role !== 'admin';           // the server answers 403 'role' to anyone else anyway
+    if (current === 'rights' && role !== 'admin') { current = 'overview'; }
     show(current);
   }
   function start() {
@@ -403,6 +518,17 @@
   }
   tabs('acc-tabs', function (f) { accFilter = f; renderAccounts(cache.accounts); });
   tabs('log-tabs', function (f) { logLevel = f; renderLog(cache.log); });
+  tabs('bbs-tabs', function (f) {
+    bbsPart = f; bbsBefore = null; bbsNext = null;
+    delete cache.bbs;
+    $('bbs-read').hidden = true;
+    renderBbs(undefined);
+    load();
+  });
+  $('bbs-more').addEventListener('click', function () { if (bbsNext) { bbsBefore = bbsNext; load(); } });
+  $('bbs-q').addEventListener('input', function () { if (cache.bbs) { renderBbs(cache.bbs); } });
+  $('bbs-read-close').addEventListener('click', function () { $('bbs-read').hidden = true; });
+  $('rights-q').addEventListener('input', function () { renderRights(cache.rights); });
   $('acc-q').addEventListener('input', function () { renderAccounts(cache.accounts); });
   $('mh-q').addEventListener('input', function () { renderMh(cache.mh); });
   $('log-q').addEventListener('input', function () { renderLog(cache.log); });
