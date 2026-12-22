@@ -294,8 +294,10 @@ class MHList:
         try:
             with open(CFG_mh_data_file, 'rb') as inp:
                 mh_load = pickle.load(inp)
-        except (FileNotFoundError, EOFError):
-            logger.warning(f"MH: {CFG_mh_data_file} not found. Creating new MH !")
+        except FileNotFoundError:
+            logger.info("MH: no MH file yet, starting empty")     # first start: expected
+        except EOFError:
+            logger.warning(f"MH: {CFG_mh_data_file} is empty or cut off. Creating new MH !")
         except (pickle.UnpicklingError, AttributeError, ImportError) as e:
             logger.error(f"MH: {CFG_mh_data_file} unreadable ({e!r}). Creating new MH !")
             mh_load = {}
