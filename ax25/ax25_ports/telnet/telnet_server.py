@@ -100,8 +100,13 @@ class TelnetSession:
 
     # ------------------------------------------------------------------ port thread
     def send(self, data: bytes):
-        """ PoPT text -> client (CR -> CR LF, IAC doubled). """
-        self.send_raw(encode_output(data))
+        """ PoPT text -> client (CR -> CR LF, IAC doubled; in binary mode only IAC doubled). """
+        self.send_raw(encode_output(data, binary=self.decoder.tx_binary))
+
+    @property
+    def binary(self) -> bool:
+        """ TRANSMIT-BINARY in both directions: the stream is 8-bit transparent (PRP, YAPP, ...). """
+        return bool(self.decoder.rx_binary and self.decoder.tx_binary)
 
     def send_raw(self, data: bytes):
         if not data:
@@ -591,15 +596,22 @@ class TelnetServer:
                 self.access_log.log('rejected', self.port_id, session.ip, reason=f'probe:{proto}')
                 self._close(session, 'probe', notify_port=False)
                 return
-        clean, answer = session.decoder.feed(data)
+        parts, answer = session.decoder.feed_parts(data)
         session.send_raw(answer)
-        for line in session.editor.feed(clean):
-            if session.state == LOGIN:
-                session.send_raw(session.login.on_line(line, now))
-                self._after_login_step(session)
-            elif session.state == ONLINE:
-                session.input_added(len(line) + 1)
-                self._port.submit_input(session, line + b'\r')
+        for binary, clean in parts:
+            if binary and session.state == ONLINE:
+                # RFC 856: the bytes go unchanged into the link (no line editor, no CR/LF, NUL, BS/DEL rules)
+                if clean:
+                    session.input_added(len(clean))
+                    self._port.submit_input(session, clean)
+                continue
+            for line in session.editor.feed(clean):
+                if session.state == LOGIN:
+                    session.send_raw(session.login.on_line(line, now))
+                    self._after_login_step(session)
+                elif session.state == ONLINE:
+                    session.input_added(len(line) + 1)
+                    self._port.submit_input(session, line + b'\r')
 
     def _after_login_step(self, session):
         login = session.login
@@ -756,6 +768,7 @@ class TelnetServer:
         login.pop_events()
         login.queued_lines = []
         session.queued_lines += session.editor.feed(b'')
+        session.decoder.allow_binary(True)        # RFC 856 from now on, never in the login dialog
         self.security.login_ok(session.ip, call)
         self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
         self._log_open(session, f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})',
