@@ -9,6 +9,7 @@ Thread rules (DEV-GUI 2026-12-19):
   Variable of a closed window), which waits for the Tk thread -> random deadlock (GUI smoke, DEV-Config)."""
 import logging
 import threading
+import tkinter as tk
 import time
 from collections import deque
 from tkintermapview import TkinterMapView
@@ -46,6 +47,26 @@ class SafeTkinterMapView(TkinterMapView):
             self._start_worker()
 
     """Override's"""
+    def manage_z_order(self):
+        """ The library calls this after every single marker, path and tile draw; it lifts all canvas items of
+            six tags each time. With thousands of markers every move, zoom or fit_bounding_box was O(n^2)
+            (10 000 user DB entries: one click on an entry took minutes, KOORDINATION>USERDB-26). The order only
+            matters for the next screen update: lift once, when Tk is idle. """
+        if getattr(self, '_z_order_after', None) is not None:
+            return
+        try:
+            self._z_order_after = self.after_idle(self._apply_z_order)
+        except (tk.TclError, RuntimeError):     # widget gone or no main loop: lift now, as the library does
+            self._z_order_after = None
+            self._apply_z_order()
+
+    def _apply_z_order(self):
+        self._z_order_after = None
+        try:
+            TkinterMapView.manage_z_order(self)
+        except tk.TclError:                     # map closed in the meantime
+            pass
+
     def pre_cache(self):
         pass
 
@@ -278,6 +299,12 @@ class SafeTkinterMapView(TkinterMapView):
         logger.debug("MapView: clean_cache() - Done")
 
     def destroy(self):
+        pending, self._z_order_after = getattr(self, '_z_order_after', None), None
+        if pending is not None:
+            try:
+                self.after_cancel(pending)
+            except tk.TclError:                 # Tk already gone: nothing left to cancel
+                pass
         self.running = False
         self._stop.set()
         with self._wake:

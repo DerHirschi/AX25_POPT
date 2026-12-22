@@ -962,37 +962,42 @@ class MHWin(PoPTToplevel):
         return default_icon
 
     def _update_map(self):
-        """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien."""
-        self._clear_map()  # Vorherige Marker und Pfade löschen
+        """Aktualisiert die Karte mit Stationen und deren Routen als Verbindungslinien.
+        KOORDINATION>USERDB-26: only markers that are new, gone or moved are changed. Before, every change of
+        the MH list (every 2 s with traffic, every sort) deleted and set all markers again: with 5 000 MH
+        entries seconds of a blocked GUI each time."""
         mh = self.get_mh()
-        mh_list = mh.get_sort_mh_entry(flag_str='last', reverse=False)
-        #own_lat, own_lon = POPT_CFG.get_CFG_aprs_ais().get('ais_lat', 0.0), POPT_CFG.get_CFG_aprs_ais().get('ais_lon', 0.0)
         user_db = self._get_userDB()
-        if not hasattr(user_db, 'get_location'):
+        if mh is None or not hasattr(user_db, 'get_location'):
             logger.error("not hasattr(user_db, 'get_location')")
             return
-
-        for call, ent in mh_list.items():
-            if ent.own_call in self._markers:
+        mh_list = mh.get_sort_mh_entry(flag_str='last', reverse=False)
+        port_filter = self._port_filter_var.get()
+        offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
+        want = {}
+        for ent in mh_list.values():
+            call = ent.own_call
+            if call in want or (port_filter and port_filter != str(ent.port_id)):
                 continue
-            lat, lon, loc = user_db.get_location(ent.own_call)
+            lat, lon, loc = user_db.get_location(call)
             if not lat and not lon:
                 continue
-            if self._port_filter_var.get() != str(ent.port_id) and self._port_filter_var.get():
-                continue
-            offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
             # PRIO 28: the same offset for a call every time, so refreshed markers do not jump
-            dlat, dlon = self._jitter.setdefault(ent.own_call, (random.uniform(-offset_range, offset_range),
-                                                                random.uniform(-offset_range, offset_range)))
-            lat += dlat
-            lon += dlon
-            icon = self._get_station_icon(ent.own_call)
+            dlat, dlon = self._jitter.setdefault(call, (random.uniform(-offset_range, offset_range),
+                                                        random.uniform(-offset_range, offset_range)))
+            want[call] = (lat + dlat, lon + dlon, self._get_station_icon(call))
+        for call, data in list(self._markers.items()):
+            if want.get(call) != (data['lat'], data['lon'], data.get('icon')):     # gone, moved or new type
+                data['marker'].delete()
+                del self._markers[call]
+        for call, (lat, lon, icon) in want.items():
+            if call in self._markers:
+                continue
             # Marker für die Station setzen
-            marker = self._map_widget.set_marker(lat, lon, text=ent.own_call, icon=icon)
-            self._markers[ent.own_call] = {'marker': marker, 'lat': lat, 'lon': lon}
-
-            # Route zeichnen
-            """
+            marker = self._map_widget.set_marker(lat, lon, text=call, icon=icon)
+            self._markers[call] = {'marker': marker, 'lat': lat, 'lon': lon, 'icon': icon}
+        # Route zeichnen (disabled before, kept as it was)
+        """
             route = ent.route
             if route:
                 prev_coords = (own_lat, own_lon)  # Startpunkt ist eigene Position

@@ -13,6 +13,21 @@ from cfg.logger_config import logger
 
 from matplotlib.figure import Figure
 
+GRAPH_MAX_PATHS = 200       # newest paths in the graph: spring_layout and the labels grow with every station
+                            # (5 000 MH entries: 45 s to open the MH window, KOORDINATION>USERDB-26)
+
+
+def newest_paths(path_data: dict, now: datetime, max_days: int, limit: int = GRAPH_MAX_PATHS) -> list:
+    """ keys of path_data seen within max_days, newest first, at most limit """
+    rows = []
+    for k, item in path_data.items():
+        seen = item.get('lastUpdate', now)
+        seen = seen if isinstance(seen, datetime) else now
+        if (now - seen).days <= max_days:
+            rows.append((seen, k))
+    rows.sort(key=lambda row: row[0], reverse=True)
+    return [k for _seen, k in rows[:max(int(limit), 0)]]
+
 
 class ConnPathsPlot(ttk.Frame):
     def __init__(self, root_frame,  root_win):
@@ -216,41 +231,38 @@ class ConnPathsPlot(ttk.Frame):
         # mark_edge_call = self._node_option_var.get()
         # show_all_routes = self._show_all_routes_var.get()
 
-        for k in self._path_data.keys():
+        for k in newest_paths(self._path_data, now, last_seen_var):
             # if show_all_routes or not mark_edge_call or (k == mark_edge_call and not show_all_routes):
-            seen_time = self._path_data[k].get('lastUpdate', datetime.now())
-            diff = (now - seen_time).days
-            if diff <= last_seen_var:
-                path = self._path_data[k].get('route', [])
-                weight = 1
-                if path:
-                    call1 = self._path_data[k].get('from_call', '')
-                    for station in path:
-                        # edge_color = 'white'
-                        # weight = len(route) + 1
-                        if station in self._own_calls:
-                            call1 = 'HOME'
-                        self._add_edge(call1, station, '', weight)
-                        call1 = station
-                    if add_dest:
-                        dest_call = self._path_data[k].get('dest_call', '')
-                        if filter_beacon_of_hope:
-                            if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
-                                self._add_edge(call1, dest_call, '', 1)
-                        else:
+            path = self._path_data[k].get('route', [])
+            weight = 1
+            if path:
+                call1 = self._path_data[k].get('from_call', '')
+                for station in path:
+                    # edge_color = 'white'
+                    # weight = len(route) + 1
+                    if station in self._own_calls:
+                        call1 = 'HOME'
+                    self._add_edge(call1, station, '', weight)
+                    call1 = station
+                if add_dest:
+                    dest_call = self._path_data[k].get('dest_call', '')
+                    if filter_beacon_of_hope:
+                        if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
                             self._add_edge(call1, dest_call, '', 1)
-                    self._add_edge(call1, 'HOME', '', weight)
+                    else:
+                        self._add_edge(call1, dest_call, '', 1)
+                self._add_edge(call1, 'HOME', '', weight)
 
-                else:
-                    from_call = self._path_data[k].get('from_call', '')
-                    if add_dest:
-                        dest_call = self._path_data[k].get('dest_call', '')
-                        if filter_beacon_of_hope:
-                            if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
-                                self._add_edge(from_call, dest_call, '', 1)
-                        else:
+            else:
+                from_call = self._path_data[k].get('from_call', '')
+                if add_dest:
+                    dest_call = self._path_data[k].get('dest_call', '')
+                    if filter_beacon_of_hope:
+                        if dest_call not in MH_BEACON_FILTER or 'WIDE' not in dest_call:
                             self._add_edge(from_call, dest_call, '', 1)
-                    self._add_edge(from_call, 'HOME', '', 1)
+                    else:
+                        self._add_edge(from_call, dest_call, '', 1)
+                self._add_edge(from_call, 'HOME', '', 1)
 
         if not self._pos:
             layout = self._style_opt.get(self._style_var.get(), None)
