@@ -93,6 +93,13 @@ class _Files(unittest.TestCase):
 
 
 class TestCheckCfg(_Files):
+    def test_own_conf_kissport_dire_wolf_rejects(self):
+        for port, bad in ((49151, False), (49152, True), (50000, True)):
+            with open(self.conf, 'w') as f:
+                f.write(f'MYCALL MD1ABC\nKISSPORT 0\nKISSPORT {port}\n')
+            errors = dw.check_instance_cfg(self.cfg())[0]
+            self.assertEqual(any(f'KISSPORT {port}' in e for e in errors), bad, (port, errors))
+
     def test_ok_with_warnings(self):
         errors, warnings, info = dw.check_instance_cfg(self.cfg())
         self.assertEqual(errors, [])

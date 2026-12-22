@@ -262,6 +262,9 @@ def check_instance_cfg(cfg: dict, check_files: bool = True) -> Tuple[List[str], 
         info, err = read_conf(conf)
         if err:
             errors.append(err)
+        elif info.kiss_port is not None and not dwc.DW_TCP_PORT_MIN <= info.kiss_port <= dwc.DW_TCP_PORT_MAX:
+            errors.append(f"direwolf.conf: KISSPORT {info.kiss_port} - Dire Wolf takes only "
+                          f"{dwc.DW_TCP_PORT_MIN}-{dwc.DW_TCP_PORT_MAX} and opens 8001 instead")
     if info is not None:
         warnings.extend(info.warnings())
         if isinstance(kiss_port, int) and kiss_port and info.kiss_port and kiss_port != info.kiss_port:

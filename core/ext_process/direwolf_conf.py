@@ -41,6 +41,10 @@ PTT_TYPES = ('none', 'serial', 'gpio', 'cm108')     # none = VOX / no PTT line
 SERIAL_LINES = ('RTS', 'DTR')
 FX25_VALUES = (0, 16, 32, 64)                        # 0 = off
 IL2P_VALUES = (-1, 0, 1)                             # -1 = off
+# Dire Wolf (1.6, measured) takes a KISSPORT only in 1024..49151; any other port is 'invalid' and it opens its
+# default 8001 instead - on all interfaces, while PoPT waits for its own port in vain
+DW_TCP_PORT_MIN = 1024
+DW_TCP_PORT_MAX = 49151
 TIMING_KEYS = ('txdelay', 'txtail', 'slottime', 'persist', 'dwait')
 # PRIO 39 D1: the port sends these as KISS parameters on connect and Dire Wolf takes them over -
 # so the generated conf takes them from the port too (one source). DWAIT has no KISS parameter.
@@ -142,8 +146,9 @@ def check_gen(gen: dict, kiss_port) -> List[str]:
         errors.append("gen.il2ptx: -1 (off), 0 or 1")
     if g['fx25tx'] and g['il2ptx'] >= 0:
         errors.append("gen: FX.25 and IL2P together are not possible")
-    if not _is_int(kiss_port) or not 1024 <= kiss_port <= 65535:
-        errors.append("kiss_port: TCP port of the PoPT port (1024-65535) required")
+    if not _is_int(kiss_port) or not DW_TCP_PORT_MIN <= kiss_port <= DW_TCP_PORT_MAX:
+        errors.append(f"kiss_port: TCP port of the PoPT port ({DW_TCP_PORT_MIN}-{DW_TCP_PORT_MAX}, "
+                      f"Dire Wolf takes no other) required")
     return errors
 
 
