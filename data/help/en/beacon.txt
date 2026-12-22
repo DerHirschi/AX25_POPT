@@ -14,8 +14,9 @@ BEACON <nr> shows one beacon with its whole text. Short form BE like TNN
 beacon: BEACON <port> <min> <dest> [via ...], then PoPT asks for the text
 (one line, at most 79 plain characters; empty cancels). The sender is the
 station call of the port. DEL asks first, DEL Y deletes.
-Limits in the CLI: interval 10 to 1440 minutes, at most 3 beacons per
-port; beacon_sysop counts only for a proven call.
+Limits in the CLI: interval 10 to 1440 minutes, ON too; at most 3 beacons
+from the CLI per port. beacon_sysop counts only for a proven call and only
+for beacons made in the CLI; those of the GUI need SYS.
 Examples:
   BEACON 1 30 BEACON MD1DIG
   BEACON 2 OFF

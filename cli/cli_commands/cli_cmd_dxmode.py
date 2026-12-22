@@ -12,6 +12,7 @@ Both only after SYS (CLI_SYSOP_ONLY_CMDS, ACCESS_SYSOP, deny ALL); the handlers 
 target of the core (never a clear address) and the error text cut to one line.
 """
 import logging
+import re
 import time
 
 from cli.cli_help.registry import ACCESS_SYSOP, DENY_ALL, CliCmd
@@ -27,6 +28,15 @@ WIDTH = 79
 def _cut(text, width: int) -> str:
     text = ' '.join(''.join(ch if ' ' <= ch != '\x7f' else ' ' for ch in str(text or '')).split())
     return text if len(text) <= width else text[:max(0, width - 1)] + '~'
+
+
+_PATH = re.compile(r"(?:[A-Za-z]:)?(?:[\\/][^\\/\s'\"]+)+[\\/]([^\\/\s'\"]+)")
+
+
+def _no_paths(text) -> str:
+    """ SECURITY>CLI-19 NIT 6: a path in an error text (serial_dev repr: /dev/serial/by-id/...) only as its
+        base name; the sysop sees the full one in the GUI and the log """
+    return _PATH.sub(lambda m: m.group(1), str(text or ''))
 
 
 def _hm(ts) -> str:
@@ -169,5 +179,5 @@ class CliCmdDxPipe(CliModulBase):
             if target:
                 lines.append(f"    {_cut(self._t('cli_pipe_target'), 10)}: {target}")
             if r.get('last_error'):
-                lines.append(f"    {_cut(self._t('cli_pipe_error'), 10)}: {_cut(r.get('last_error'), 60)}")
+                lines.append(f"    {_cut(self._t('cli_pipe_error'), 10)}: {_cut(_no_paths(r.get('last_error')), 60)}")
         return '\r' + ''.join((line if len(line) <= WIDTH else line[:WIDTH - 1] + '~') + '\r' for line in lines)

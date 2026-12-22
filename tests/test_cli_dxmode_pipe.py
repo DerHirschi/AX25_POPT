@@ -117,6 +117,18 @@ class TestPipe(Base):
         self.assertNotIn('\x7f', out)
         self.assertTrue(all(len(line) <= 79 for line in out.split('\r')))
 
+    def test_error_without_paths(self):
+        """ SECURITY>CLI-19 NIT 6: a device path in the error only as its base name """
+        self.rows = [dict(key='1-MD1ABC', port=1, kind='ui', backend='serial', state='error', rx_bytes=0, tx_bytes=0,
+                          dest='', target='ttyUSB0',
+                          last_error="SerialException(2, 'could not open port /dev/serial/by-id/usb-X-if00: x')")]
+        out = self.run_cmd(self.cli(), 'cmd_pipe')
+        self.assertIn('usb-X-if00', out)
+        self.assertNotIn('/dev/', out)
+        self.assertNotIn('by-id', out)
+        self.assertEqual(D._no_paths('C:\\ports\\com3 busy'), 'com3 busy')
+        self.assertEqual(D._no_paths('OSError(13)'), 'OSError(13)')
+
     def test_status_broken(self):
         c = self.cli()
 

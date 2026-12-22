@@ -88,6 +88,15 @@ class TestCq(CqBase):
             self.assertIn('direct radio link', self.cq(self.cli(port=port), 'x'), port)
         self.assertEqual(self.port.sent, [])
 
+    def test_never_on_telnet_or_intern(self):
+        """ SECURITY>CLI-19 NIT 5 / KOORDINATION>CLI-69 B5: UI is dropped there; 'sent' would be wrong """
+        for typ in ('TELNET', 'telnet', 'INTERN'):
+            self.port.port_typ = typ
+            self.assertIn('direct radio link', self.cq(self.cli(), 'x'), typ)
+        self.assertEqual(self.port.sent, [])
+        self.port.port_typ = 'KISSSER'
+        self.assertIn('sent', self.cq(self.cli(), 'x').lower())
+
     def test_send_failed_does_not_count(self):
         self.port.ok = False
         self.assertIn('could not be sent', self.cq(self.cli(), 'x'))

@@ -41,6 +41,7 @@ TALK_IDLE = 600         # seconds without own input: the talk mode ends
 TALK_END = ('/Q', '/QUIT', '\x1a')
 # STAT letter -> command (TNN: S P ports, S E connections, S L links/bandwidth, S I IP)
 STAT_LETTERS = {'P': 'PSTAT', 'E': 'CSTAT', 'L': 'BWSTAT', 'I': 'IPSTAT'}
+CQ_NO_PORT_TYPES = ('TELNET', 'INTERN')       # no air behind it: CQ only on AX.25 ports that send
 CQ_DEST = 'CQ'
 CQ_MAX = 79             # characters of the whole CQ text
 CQ_CALL_GAP = 300       # s: one CQ per call (without SSID)
@@ -256,6 +257,10 @@ class CliCmdTnn(CliModulBase):
         """ the AX.25 port of a direct link to this node, else None (Telnet, NET/ROM L4, ...) """
         port = getattr(self._connection, 'own_port', None)
         if port is None or not callable(getattr(port, 'send_UI_frame', None)):
+            return None
+        # SECURITY>CLI-19 NIT 5 / KOORDINATION>CLI-69 B5: never Telnet or the host-internal port, UI is dropped there
+        # (the user would read 'sent' and use up the throttle)
+        if str(getattr(port, 'port_typ', '') or '').upper() in CQ_NO_PORT_TYPES:
             return None
         try:
             ports = self._popt_handler.port_manager.ax25_ports

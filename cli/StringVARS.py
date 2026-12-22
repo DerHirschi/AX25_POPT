@@ -1,6 +1,8 @@
 import datetime
+import logging
 
 from cfg.constant import VER
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.one_wire_fnc import get_1wire_value
@@ -177,7 +179,7 @@ def get_lastConnDate(port=None,
                      user_db=None):
     if not connection:
         return '--/--'
-    if not connection.last_connect:
+    if not getattr(connection, 'last_connect', None):     # a beacon has no connection (SECURITY>CLI-19 NIT 4)
         return '--/--'
     #if type(connection.last_connect) == str:
     #    return connection.last_connect
@@ -185,7 +187,8 @@ def get_lastConnDate(port=None,
         dt_time = str_to_datetime(connection.last_connect).strftime('%d.%m.%Y')
         return str(dt_time)
     except Exception as ex:
-        logger.error(ex)
+        log_throttled(logger, logging.ERROR, ('stringvars_last_conn', type(ex).__name__),
+                      f'StringVARS last connect: {type(ex).__name__}')
         return '--:--'
 
 
@@ -195,7 +198,7 @@ def get_lastConnTime(port=None,
                      user_db=None):
     if not connection:
         return '--:--'
-    if not hasattr(connection, "last_connect"):
+    if not getattr(connection, 'last_connect', None):
         return '--:--'
     #if type(connection.last_connect) == str:
     #    return connection.last_connect
@@ -203,7 +206,8 @@ def get_lastConnTime(port=None,
         dt_time = str_to_datetime(connection.last_connect).strftime('%H:%M:%S')
         return str(dt_time)
     except Exception as ex:
-        logger.error(ex)
+        log_throttled(logger, logging.ERROR, ('stringvars_last_conn', type(ex).__name__),
+                      f'StringVARS last connect: {type(ex).__name__}')
         return '--:--'
 
 def get_fwdPartner(port=None,

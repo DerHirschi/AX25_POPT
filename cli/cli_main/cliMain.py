@@ -49,6 +49,7 @@ from cli import station_texts
 from fnc.file_fnc import get_str_fm_file
 from fnc.str_fnc import get_time_delta, zeilenumbruch_lines, get_strTab, find_eol
 from fnc.ax25_fnc import validate_ax25Call
+from cli.cli_call_ok import call_ok
 from cfg.logger_config import logger
 from cfg.log_helpers import Throttle, log_throttled
 from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
@@ -99,14 +100,6 @@ SYSOP_RIGHT_LOG_THROTTLE = Throttle()      # R6: failed sysop right checks, per 
 VIA_WORDS = ('V', 'VI', 'VIA')     # C <call> [via] <digi> ...: the word is optional and abbreviable (TNN)
 MAX_PATH_DIGIS = 8                 # AX.25: at most 8 digis, our own station in front of a link included
 
-
-def call_ok(call: str) -> bool:
-    """ validate_ax25Call for user input: never raises ('MD3-XY-1' raised ValueError) and ASCII only
-        ('MDÄXYZ' passed isupper and broke the frame encoding later) """
-    try:
-        return bool(call) and call.isascii() and call.count('-') <= 1 and validate_ax25Call(call) is True
-    except Exception:   # noqa: BLE001 - any doubt: not a call
-        return False
 
 
 GUEST_NO_RADIO_TEXT = '\r # Guest: only local stations\r'   # CLI-55 (A): telnet guest, no C over a port     # L12: blocked station, before the disconnect

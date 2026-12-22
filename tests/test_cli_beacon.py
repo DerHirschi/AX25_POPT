@@ -5,6 +5,7 @@ login or beacon_sysop for a proven call; through schedule/beacon_api (DEV-Schedu
 """
 import copy
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from cli_fake import make_cli, resolve
@@ -69,6 +70,14 @@ class BeaconBase(unittest.TestCase):
     def admin(self):
         return self.cli(rights=('beacon_sysop',))
 
+    def new(self, c, args, text=b'x\r'):
+        out = self.run_cmd(c, args)
+        if c.state_index != B.BEACON_TEXT_STATE:
+            return out
+        c._raw_input = text
+        return c._beacon_cmds.text_state()
+
+
 
 class TestRead(BeaconBase):
     def test_resolver(self):
@@ -127,7 +136,7 @@ class TestRights(BeaconBase):
 
 class TestWrite(BeaconBase):
     def test_on_off(self):
-        c = self.admin()
+        c = self.cli(sysop=True)          # GUI beacons: SYS only (SECURITY>CLI-19 SOLL 2)
         self.assertIn('Beacon 1 changed.', self.run_cmd(c, '1 OFF'))
         self.assertFalse(self.cfg.beacons[0]['is_enabled'])
         self.run_cmd(c, '1 ON')
@@ -135,7 +144,7 @@ class TestWrite(BeaconBase):
         self.assertEqual(self.cfg.saved, 2)
 
     def test_text(self):
-        c = self.admin()
+        c = self.cli(sysop=True)          # GUI beacons: SYS only (SECURITY>CLI-19 SOLL 2)
         self.assertIn('Beacon 1 changed.', self.run_cmd(c, '1 TEXT Neu hier $ver'))
         self.assertEqual(self.cfg.beacons[0]['text'], 'Neu hier $ver')
         self.assertIn('plain characters', self.run_cmd(c, '1 TEXT grüße'))
@@ -143,12 +152,54 @@ class TestWrite(BeaconBase):
         self.assertEqual(self.cfg.beacons[0]['text'], 'Neu hier $ver')
 
     def test_delete_asks_first(self):
-        c = self.admin()
+        c = self.cli(sysop=True)          # GUI beacons: SYS only (SECURITY>CLI-19 SOLL 2)
         out = self.run_cmd(c, '2 DEL')
         self.assertIn('BEACON 2 DEL Y', out)
         self.assertEqual(len(self.cfg.beacons), 3)
         self.assertIn('Beacon 2 deleted.', self.run_cmd(c, '2 DEL Y'))
         self.assertEqual(len(self.cfg.beacons), 2)
+
+    def test_beacon_sysop_only_on_cli_beacons(self):
+        """ SECURITY>CLI-19 SOLL 2: beacon_sysop without SYS never changes the beacons of the GUI """
+        c = self.admin()
+        for args in ('1 OFF', '1 ON', '1 TEXT neu', '2 DEL', '2 DEL Y'):
+            self.assertIn('is from the GUI: change it only after SYS', self.run_cmd(c, args), args)
+        self.assertEqual(len(self.cfg.beacons), 3)
+        self.assertEqual(self.cfg.beacons[0]['text'], 'Hallo')
+        self.new(c, '1 30 MD3INF')
+        self.assertIn('Beacon 4 changed.', self.run_cmd(c, '4 OFF'))
+        self.assertIn('Beacon 4 changed.', self.run_cmd(c, '4 TEXT anders'))
+        self.run_cmd(c, '4 DEL')
+        self.assertIn('Beacon 4 deleted.', self.run_cmd(c, '4 DEL Y'))
+
+    def test_on_needs_the_minimum_interval(self):
+        """ SOLL 2: ON never starts a GUI draft of 0.05 min, also not after SYS """
+        self.cfg.beacons[0]['scheduler_cfg']['repeat_min'] = 0.05
+        self.cfg.beacons[0]['is_enabled'] = False
+        c = self.cli(sysop=True)
+        self.assertIn('whole minutes from 10 to 1440', self.run_cmd(c, '1 ON'))
+        self.assertFalse(self.cfg.beacons[0]['is_enabled'])
+        self.assertIn('Beacon 1 changed.', self.run_cmd(c, '1 OFF'))
+
+    def test_unicode_calls_refused(self):
+        """ SOLL 1: MD1ÄB, MD1², fullwidth, Arabic digits never reach beacon_api """
+        c = self.admin()
+        for args in ('1 30 MD1\u00c4B', '1 30 MD1\u00b2', '1 30 \uff2d\uff24\uff11AB', '1 30 MD1AA-\u0661\u0662',
+                     '1 30 MD3INF MD1\u00c4B', '1 30 MD1AA-+1'):
+            out = self.run_cmd(c, args)
+            self.assertIn('Not a valid call', out, args)
+            self.assertNotEqual(c.state_index, B.BEACON_TEXT_STATE, args)
+
+    def test_delete_takes_the_beacon_shown(self):
+        """ NIT 3: an earlier beacon deleted between 'DEL' and 'DEL Y' - the other one is never hit """
+        c = self.cli(sysop=True)
+        self.run_cmd(c, '2 DEL')
+        del self.cfg.beacons[0]                     # now beacon 2 is the MH beacon
+        out = self.run_cmd(c, '2 DEL Y')
+        self.assertNotIn('deleted', out)
+        self.assertIn('BEACON 2 DEL Y', out)        # shown again, asked again
+        self.assertEqual(len(self.cfg.beacons), 2)
+        self.assertIn('Beacon 2 deleted.', self.run_cmd(c, '2 DEL Y'))
 
     def test_new_asks_for_the_text(self):
         c = self.admin()
@@ -177,16 +228,9 @@ class TestWrite(BeaconBase):
         c = self.admin()
         for args in ('7 30 MD3INF', '1 30 MD3INF X/Y', '1 30 NOTACALL!'):
             out = self.run_cmd(c, args)
-            self.assertIn('Refused:', out, args)
+            self.assertTrue('Refused:' in out or 'Not a valid call' in out, (args, out))
             self.assertNotEqual(c.state_index, B.BEACON_TEXT_STATE, args)
         self.assertEqual(len(self.cfg.beacons), 3)
-
-    def new(self, c, args, text=b'x\r'):
-        out = self.run_cmd(c, args)
-        if c.state_index != B.BEACON_TEXT_STATE:
-            return out
-        c._raw_input = text
-        return c._beacon_cmds.text_state()
 
     def test_interval_limits(self):
         """ SECURITY>CLI-16 S1 / KOORDINATION>CLI-65: whole minutes 10..1440, no 0.05, nan, inf """
@@ -243,12 +287,23 @@ class TestTexts(unittest.TestCase):
     def test_every_language(self):
         from cfg.string_tab_stationtext import STR_TABLE_STATIONTEXT as S
         keys = [k for k in S if k.startswith('cli_bc_')]
-        self.assertEqual(len(keys), 17)
+        self.assertEqual(len(keys), 19)
         for k in keys:
             self.assertEqual(len(S[k]), 11, k)
             for i, text in enumerate(S[k]):
                 self.assertEqual(text.count('{'), S[k][1].count('{'), (k, i))
                 self.assertLessEqual(len(text), 78, (k, i))
+
+
+class TestStringVarsWithoutConnection(unittest.TestCase):
+    """ SECURITY>CLI-19 NIT 4: $lastConnDate / $lastConnTime in a beacon (no connection) - no error log """
+    def test_no_connection_object(self):
+        from cli import StringVARS as SV
+        from log_assert import assert_no_logs
+        for conn in (None, object(), SimpleNamespace(last_connect='')):
+            with assert_no_logs(self, 'PoPT', level='ERROR'):
+                self.assertEqual(SV.get_lastConnDate(connection=conn), '--/--')
+                self.assertEqual(SV.get_lastConnTime(connection=conn), '--:--')
 
 
 if __name__ == '__main__':

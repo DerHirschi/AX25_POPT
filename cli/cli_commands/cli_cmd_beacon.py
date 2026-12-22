@@ -22,6 +22,7 @@ origin_prefix/origin_max); constants, never lower from the CLI.
 import logging
 
 from cfg.log_helpers import log_throttled
+from cli.cli_call_ok import call_ok
 from cli.cli_help.registry import CliCmd
 from cli.cli_modulBase import CliModulBase
 
@@ -31,6 +32,7 @@ RIGHT_WRITE = 'beacon_sysop'
 TEXT_MAX = 79               # characters of a beacon text entered in the CLI
 BEACON_TEXT_STATE = 12      # CLI state: the next line is the text of the new beacon (11 = TALK)
 YES = ('J', 'Y')
+CHANGE_WORDS = ('TEXT', 'ON', 'OFF', 'AN', 'AUS', 'DEL', 'DELETE', 'LOESCHEN')
 CMD_STATE = 1
 INTERVAL_MIN = 10           # minutes: a new beacon from the CLI at most every 10 min
 INTERVAL_MAX = 1440         # minutes: once a day
@@ -67,6 +69,7 @@ class CliCmdBeacon(CliModulBase):
         super().__init__(cli_main)
         self._own_state_id = BEACON_TEXT_STATE
         self._pending = None            # arguments of a new beacon waiting for its text
+        self._del_seen = {}             # nr -> fingerprint of the beacon shown at 'DEL' (NIT 3)
 
     # ------------------------------------------------------------ helpers
     def _t(self, key: str, *values) -> str:
@@ -184,6 +187,8 @@ class CliCmdBeacon(CliModulBase):
                           f'{self._logTag}BEACON change refused for {self._call() or "?"}: no {RIGHT_WRITE}')
             return self._msg('cli_sched_right', RIGHT_WRITE)
         sub = words[1].upper()
+        if sub in CHANGE_WORDS and not self._may_change(nr):
+            return self._msg('cli_bc_gui_only', nr)
         if sub == 'TEXT' and len(words) >= 3:
             return self._set_text(nr, ' '.join(words[2:]))
         if sub in ('ON', 'OFF', 'AN', 'AUS') and len(words) == 2:
@@ -204,7 +209,20 @@ class CliCmdBeacon(CliModulBase):
         self._apply()
         return self._msg('cli_bc_changed', nr)
 
+    def _may_change(self, nr: int) -> bool:
+        """ SECURITY>CLI-19 SOLL 2: without SYS only beacons made in the CLI (origin 'cli:...'); the beacons
+            of the GUI stay the sysop's. A number without a beacon passes (the command answers 'no beacon'). """
+        if self._is_sys():
+            return True
+        b = _api().get(nr)
+        return b is None or str(b.get('origin') or '').startswith(ORIGIN_PREFIX)
+
     def _set_enabled(self, nr: int, on: bool) -> str:
+        if on:              # SOLL 2: ON never starts a beacon faster than the CLI may set (GUI draft 0.05 min)
+            b = _api().get(nr)
+            rep = _api().repeat_min(b) if b is not None else INTERVAL_MIN
+            if not isinstance(rep, (int, float)) or not INTERVAL_MIN <= rep:
+                return self._msg('cli_bc_interval', INTERVAL_MIN, INTERVAL_MAX)
         ok, errs = _api().set_enabled(nr, on)
         if not ok:
             return self._msg('cli_bc_nr', nr)
@@ -212,13 +230,23 @@ class CliCmdBeacon(CliModulBase):
         self._apply()
         return self._msg('cli_bc_changed', nr)
 
+    @staticmethod
+    def _fingerprint(b: dict) -> tuple:
+        return (b.get('port_id'), str(b.get('typ') or ''), str(b.get('own_call') or ''), str(b.get('dest_call') or ''),
+                tuple(b.get('via_calls') or ()), str(b.get('text') or ''), str(b.get('text_filename') or ''),
+                str(b.get('origin') or ''))
+
     def _delete(self, nr: int, confirm: str) -> str:
-        b = _api().get(nr)
-        if b is None:
-            return self._msg('cli_bc_nr', nr)
-        if confirm not in YES:
-            return '\r' + self._row(b) + '\r' + self._msg('cli_bc_confirm', nr)[1:]
-        ok, _errs = _api().delete(nr)
+        api = _api()
+        with api.LOCK:      # NIT 3: the beacon shown is the one deleted, even if an earlier one went meanwhile
+            b = api.get(nr)
+            if b is None:
+                return self._msg('cli_bc_nr', nr)
+            seen = self._del_seen.pop(nr, None)
+            if confirm not in YES or (seen is not None and seen != self._fingerprint(b)):
+                self._del_seen[nr] = self._fingerprint(b)
+                return '\r' + self._row(b) + '\r' + self._msg('cli_bc_confirm', nr)[1:]
+            ok, _errs = api.delete(nr)
         if not ok:
             return self._msg('cli_bc_nr', nr)
         self._log(f'{nr} DEL')
@@ -228,6 +256,9 @@ class CliCmdBeacon(CliModulBase):
     # ------------------------------------------------------------ new beacon: arguments, then the text line
     def _new(self, port: int, minutes: str, dest: str, vias: list) -> str:
         api = _api()
+        bad = next((call for call in [dest] + list(vias) if not call_ok(str(call).upper())), None)
+        if bad is not None:         # SOLL 1: ASCII calls only (MD1ÄB, MD1², fullwidth never reach the API)
+            return self._msg('cli_bc_bad_call', _cut(bad, 12))
         interval = int(minutes) if minutes.isdigit() and minutes.isascii() and len(minutes) <= 4 else 0
         if not INTERVAL_MIN <= interval <= INTERVAL_MAX:        # no 0.05, nan, inf (SECURITY>CLI-16 S1)
             return self._msg('cli_bc_interval', INTERVAL_MIN, INTERVAL_MAX)

@@ -79,6 +79,11 @@ Neu:
   Rückfrage). Absender ist das Stationsrufzeichen des Ports. Jede Änderung steht im Log. Hilfe de/en.
   Grenzen in der CLI (Sicherheit): Das Intervall einer neuen Bake ist eine ganze Zahl von 10 bis 1440 Minuten,
   und je Port lassen sich über die CLI höchstens 3 Baken anlegen. Die GUI bleibt frei.
+- CLI BEACON (Sicherheit): Rufzeichen nur noch in ASCII; vorher ließ sich z. B. MD1ÄB eintragen, und die
+  Bake brach bei jedem Senden ab. Mit beacon_sysop ohne SYS lassen sich nur die Baken aus der CLI ändern, die
+  der GUI nicht mehr. ON schaltet keine Bake unter 10 Minuten ein. DEL J löscht nur die Bake, die bei DEL
+  angezeigt wurde. CQ geht nicht mehr über Telnet- oder interne Ports, PIPE zeigt in Fehlern keine
+  Gerätepfade mehr, und $lastConnDate/$lastConnTime in Baken schreiben kein Fehlerlog mehr.
 - CLI MH und LMH: Eine Zahl ist ein Port, wenn es einen Port mit dieser Nummer gibt (vorher: wenn sie kleiner
   als die Anzahl der Ports war; bei Ports 0, 1, 5 zeigte MH 5 nicht Port 5).
 - CLI-Kurzformen wie TNN: PO = PORT, CO = CONNECT, DE = DEST, RO = ROUTES (vorher „mehrdeutig“). Von mehreren

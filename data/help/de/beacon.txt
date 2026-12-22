@@ -14,8 +14,9 @@ eine Bake mit ganzem Text. Kurzform BE wie bei TNN (die Klingel ist BEL).
 BEACON <Port> <Min> <Ziel> [via ...], danach fragt PoPT nach dem Text (eine
 Zeile, höchstens 79 einfache Zeichen; leer bricht ab). Absender ist das
 Stationsrufzeichen des Ports. DEL fragt erst nach, DEL J löscht.
-Grenzen in der CLI: Intervall 10 bis 1440 Minuten, höchstens 3 Baken je
-Port; beacon_sysop gilt nur für ein bewiesenes Rufzeichen.
+Grenzen in der CLI: Intervall 10 bis 1440 Minuten, auch bei ON; höchstens
+3 Baken aus der CLI je Port. beacon_sysop gilt nur für ein bewiesenes
+Rufzeichen und nur für Baken aus der CLI; die der GUI brauchen SYS.
 Beispiele:
   BEACON 1 30 BEACON MD1DIG
   BEACON 2 OFF
