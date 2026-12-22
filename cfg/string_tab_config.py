@@ -395,6 +395,17 @@ _DE_EN_GENERAL = {
                           'gelten je Hauptlog (eine Datei je Programmstart) und wirken sofort.',
                           'Log files older than the set days are deleted at start. Size and number apply per main '
                           'log (one per program start) and take effect at once.'),
+    'cfg_gen_dump': ('Stations-Dump', 'Station dump'),
+    'cfg_gen_dump_on': ('Regelmäßig in popt_dump.jsonl schreiben', 'Write popt_dump.jsonl regularly'),
+    'cfg_gen_dump_min': ('Abstand (min)', 'Interval (min)'),
+    'cfg_gen_dump_hint': ('Für Dauerläufe und Fehlersuche: In festem Abstand eine Zeile mit Ports, Verbindungen, '
+                          'Puffern und Prozesswerten (Speicher, Threads) in data/logs/popt_dump.jsonl. Ohne Adressen '
+                          'und Passwörter, nur für den Besitzer lesbar. Ab Werk aus; ein Import schaltet ihn nie ein. '
+                          'Auswertung: tools/station_eval.py.',
+                          'For long runs and debugging: at a fixed interval one line with ports, connections, buffers '
+                          'and process values (memory, threads) in data/logs/popt_dump.jsonl. No addresses or '
+                          'passwords, readable by the owner only. Off by default; an import never switches it on. '
+                          'Evaluation: tools/station_eval.py.'),
     'cfg_gen_colors': ('Farben Vorschreibfenster', 'Colours of the pre-write window'),
     'cfg_gen_color_sent': ('Gesendeter Text', 'Sent text'),
     'cfg_gen_color_typed': ('Eingegebener Text', 'Typed text'),
@@ -609,6 +620,51 @@ _TR_GENERAL = {
                           'кількість стосуються основного журналу (один на запуск) і діють одразу.',
                           'Los archivos de registro más antiguos que los días fijados se borran al iniciar. Tamaño y '
                           'número valen por registro principal (uno por arranque) y se aplican al momento.'),
+    'cfg_gen_dump': ('Stationsdump', 'Dump de la station', 'Výpis stanice', 'Zrzut stacji', 'Dump da estação',
+                     'Dump della stazione', 'Дамп станции', 'Дамп станції', 'Volcado de la estación'),
+    'cfg_gen_dump_on': ('Regelmatig naar popt_dump.jsonl schrijven', 'Écrire régulièrement popt_dump.jsonl',
+                        'Pravidelně zapisovat popt_dump.jsonl', 'Regularnie zapisywać popt_dump.jsonl',
+                        'Escrever regularmente popt_dump.jsonl', 'Scrivere regolarmente popt_dump.jsonl',
+                        'Регулярно писать popt_dump.jsonl', 'Регулярно записувати popt_dump.jsonl',
+                        'Escribir popt_dump.jsonl con regularidad'),
+    'cfg_gen_dump_min': ('Interval (min)', 'Intervalle (min)', 'Interval (min)', 'Odstęp (min)', 'Intervalo (min)',
+                         'Intervallo (min)', 'Интервал (мин)', 'Інтервал (хв)', 'Intervalo (min)'),
+    'cfg_gen_dump_hint': ('Voor duurtests en foutzoeken: met vaste tussenpozen een regel met poorten, verbindingen, '
+                          'buffers en proceswaarden (geheugen, threads) in data/logs/popt_dump.jsonl. Zonder adressen '
+                          'en wachtwoorden, alleen leesbaar voor de eigenaar. Standaard uit; een import zet hem nooit '
+                          'aan. Analyse: tools/station_eval.py.',
+                          'Pour les essais longs et le dépannage : à intervalle fixe, une ligne avec ports, connexions, '
+                          'tampons et valeurs du processus (mémoire, threads) dans data/logs/popt_dump.jsonl. Sans '
+                          'adresses ni mots de passe, lisible par le propriétaire seul. Désactivé par défaut ; un '
+                          'import ne l’active jamais. Analyse : tools/station_eval.py.',
+                          'Pro dlouhé běhy a hledání chyb: v pevném intervalu jeden řádek s porty, spojeními, buffery '
+                          'a hodnotami procesu (paměť, vlákna) do data/logs/popt_dump.jsonl. Bez adres a hesel, '
+                          'čitelné jen pro vlastníka. Výchozí stav vypnuto; import ho nikdy nezapne. Vyhodnocení: '
+                          'tools/station_eval.py.',
+                          'Do długich testów i szukania błędów: w stałych odstępach jeden wiersz z portami, '
+                          'połączeniami, buforami i wartościami procesu (pamięć, wątki) w data/logs/popt_dump.jsonl. '
+                          'Bez adresów i haseł, czytelny tylko dla właściciela. Domyślnie wyłączony; import nigdy go '
+                          'nie włącza. Analiza: tools/station_eval.py.',
+                          'Para testes longos e procura de erros: em intervalos fixos, uma linha com portas, ligações, '
+                          'buffers e valores do processo (memória, threads) em data/logs/popt_dump.jsonl. Sem '
+                          'endereços nem palavras-passe, legível só pelo dono. Desligado de fábrica; uma importação '
+                          'nunca o liga. Análise: tools/station_eval.py.',
+                          'Per prove lunghe e ricerca guasti: a intervallo fisso una riga con porte, connessioni, '
+                          'buffer e valori del processo (memoria, thread) in data/logs/popt_dump.jsonl. Senza indirizzi '
+                          'né password, leggibile solo dal proprietario. Spento di fabbrica; un’importazione non lo '
+                          'accende mai. Analisi: tools/station_eval.py.',
+                          'Для долгих тестов и поиска ошибок: через заданный интервал одна строка с портами, '
+                          'соединениями, буферами и данными процесса (память, потоки) в data/logs/popt_dump.jsonl. '
+                          'Без адресов и паролей, читает только владелец. По умолчанию выключен; импорт никогда его '
+                          'не включает. Анализ: tools/station_eval.py.',
+                          'Для довгих тестів і пошуку помилок: через заданий інтервал один рядок з портами, '
+                          'з’єднаннями, буферами і даними процесу (пам’ять, потоки) у data/logs/popt_dump.jsonl. Без '
+                          'адрес і паролів, читає лише власник. Типово вимкнено; імпорт ніколи його не вмикає. '
+                          'Аналіз: tools/station_eval.py.',
+                          'Para pruebas largas y búsqueda de fallos: a intervalo fijo, una línea con puertos, '
+                          'conexiones, búferes y valores del proceso (memoria, hilos) en data/logs/popt_dump.jsonl. '
+                          'Sin direcciones ni contraseñas, legible solo por el dueño. Apagado de fábrica; una '
+                          'importación nunca lo enciende. Análisis: tools/station_eval.py.'),
     'cfg_gen_colors': ('Kleuren voorschrijfvenster', 'Couleurs de la fenêtre de pré-saisie', 'Barvy okna předpisu',
                        'Kolory okna wstępnego pisania', 'Cores da janela de pré-escrita',
                        'Colori della finestra di pre-scrittura', 'Цвета окна предварительного ввода',

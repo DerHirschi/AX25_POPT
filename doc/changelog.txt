@@ -2009,6 +2009,10 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Einstellungen › Allgemein › Logs: Der Stations-Dump (popt_dump.jsonl, für Dauerläufe und Fehlersuche) lässt sich
+  jetzt ein- und ausschalten, mit Abstand in Minuten. Vorher stand er nur in der Konfiguration und war nie
+  einschaltbar. Ab Werk aus; ein Import und das Fernformular schalten ihn nicht ein. Ein kürzerer Abstand gilt ab
+  sofort, nicht erst nach dem alten.
 - Dateitransfer: Lässt sich die Teildatei (.popt-part) nach dem Empfang nicht löschen (z. B. von einem Virenscanner
   unter Windows gesperrt), liegt die fertige Datei jetzt trotzdem unter ihrem Namen und der Transfer gilt als
   fertig; die Teildatei bleibt mit einer Warnung im Log liegen. Bisher entstanden weitere Kopien unter _1, _2, …

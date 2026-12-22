@@ -326,9 +326,12 @@ class PeriodicDump:
                 self._next = 0.0        # switched on later: first dump right away
                 return False
             now = self._clock()
+            interval = max(1, int(minutes)) * 60
+            # a shorter interval set in the settings counts from now, not after the old one (audit R42 B10)
+            self._next = min(self._next, now + interval)
             if now < self._next or (self._thread is not None and self._thread.is_alive()):
                 return False
-            self._next = now + max(1, int(minutes)) * 60
+            self._next = now + interval
             self._thread = threading.Thread(target=self.run_once, name='PoPT-Dump', daemon=True)
             self._thread.start()
             return True

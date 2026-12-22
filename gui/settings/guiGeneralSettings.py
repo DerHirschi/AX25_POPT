@@ -242,6 +242,18 @@ class GeneralSettings(SettingsTab):
                         textvariable=self._var('log_' + key, form['log_' + key])).grid(
                 row=row, column=1, sticky='w', pady=2)
         self._hint(frame, len(model.LOG_FIELDS), 'cfg_gen_logs_hint')
+        if not self._remote:                # audit R42 B10: local only (an import never switches the dump on either)
+            self._build_dump(parent, form)
+
+    def _build_dump(self, parent, form):
+        frame = self._group(parent, 1, 'cfg_gen_dump')
+        ttk.Checkbutton(frame, text=self._get('cfg_gen_dump_on'),
+                        variable=self._var('dump_on', bool(form['dump_on']), tk.BooleanVar)).grid(
+            row=0, column=0, columnspan=2, sticky='w', pady=2)
+        self._label(frame, 1, 'cfg_gen_dump_min')
+        ttk.Spinbox(frame, from_=model.DUMP_MIN_LIMITS[0], to=model.DUMP_MIN_LIMITS[1], width=7,
+                    textvariable=self._var('dump_min', form['dump_min'])).grid(row=1, column=1, sticky='w', pady=2)
+        self._hint(frame, 2, 'cfg_gen_dump_hint')
 
     def _build_colors(self, parent):
         frame = self._group(parent, 4, 'cfg_gen_colors')
