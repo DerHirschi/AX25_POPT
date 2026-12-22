@@ -11,7 +11,7 @@ from unittest import mock
 from cfg.constant import LANG_IND
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
-from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root
+from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, wider_fonts
 
 MOD = 'gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings'
 
@@ -260,6 +260,11 @@ class TestWindow(unittest.TestCase):
             bad += [dict(r, lang=lang) for r in fit_report(win) if r['tab'].startswith(mine)]
             win.destroy_win()
         self.assertEqual(bad, [], bad)
+
+    def test_routing_tab_fits_wider_fonts(self):
+        """ the same with +10 % fonts (DEV-GUI GUI>MULTICAST-11: required for every window) """
+        with wider_fonts(self.root):
+            self.test_routing_tab_fits_all_languages()
 
 
 if __name__ == '__main__':
