@@ -1,477 +1,310 @@
+"""
+BBS settings, tab "Routing" (PRIO 68 BS4): routing lists and switches of one forward partner.
+View of gui/bbs_gui/bbs_settings/routing_model.py (DEV-BBS); replaces the old tab with one sub-tab per partner,
+one tree per list and the 'add rule' window (BS0 F1/F2: rules lost or mixed up).
+
+- Left the partners (routing_calls), right two groups side by side: personal mail and bulletins. In each group a
+  row per kind (BBS behind it, H routing, calls / distributors, topics), a column 'forward' and one 'block'; a
+  small text field per list (one entry per line, comma or space work too) with the line 'empty = ...' under it.
+- The forms are kept per partner (TESTMATRIX 4.4): switching the partner never loses input. A partner's form goes
+  into the window's config when the window saves (save_config) or before the partner tab changes the partner list
+  (flush_routing); a form with errors stays, nothing is dropped.
+- Errors and the warning 'in both lists: blocked wins' (4.3) are shown while typing; warnings never block saving.
+- Switched off personal mail or bulletins grey their lists (field_states). Forward off (PMS only): a hint, the
+  fields stay editable (sketch).
+User rule: no main-frame scrolling at 1280x720; only the list and the text fields scroll.
+"""
+import copy
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.default_config import getNew_BBS_FWD_cfg
 from cfg.logger_config import logger
-from cfg.popt_config import POPT_CFG
-from fnc.str_fnc import get_strTab
-from gui.bbs_gui.bbs_settings.guiBBS_R_Settings_add_rule import BBS_addRuleWin
+from gui.bbs_gui.bbs_settings import routing_model as rm
+from gui.bbs_gui.bbs_settings.bbs_settings_save import ROUTE_COLS, ROUTE_LAYOUT, error_line
+from gui.gui_classes.guiCL_tooltip import attach_texts
+from gui.settings.port_settings.common import STATE_SYMBOL, show_state
+from gui.settings.settings_base import SettingsTab
+
+TEXT_HEIGHT = 3
+TEXT_WIDTH = 16
+HINT_WRAP = 150
+ROW_WRAP = 110
+WRAP_STYLE = 'BBSWrap.TCheckbutton'         # as in the partner tab: long switch texts wrap
+WRAP = 330
 
 
-def rules_of_items(items) -> list:
-    """ The rules of the selected tree items (BS0 F1). The rule is only taken from its tag '_<rule>' (set in
-        _update_tree): the shown value is not the rule (Tk turns '0815' into 0815), and cutting its first char
-        made '#HH' delete the rule 'HH'. """
-    rules = []
-    for item in items or ():
-        for tag in (item or {}).get('tags') or ():
-            tag = str(tag)
-            if tag.startswith('_') and tag[1:] not in rules:
-                rules.append(tag[1:])
-    return rules
+class BBSRoutingSettings(SettingsTab):
+    def __init__(self, tabctl, root_win, source=None):
+        SettingsTab.__init__(self, tabctl, root_win, source=source)
+        self._root_win = root_win
+        self._pms_cfg: dict = root_win.get_root_pms_cfg()
+        self._call = ''                 # partner shown
+        self._forms = {}                # call -> form with input not yet in the config (4.4)
+        self._form0 = {}                # form of the shown partner as loaded
+        self._base = self._routing_now()
+        self._texts = {}                # list field -> tk.Text
+        self._vars = {}                 # switch -> BooleanVar
+        self._widgets = {}              # field -> widget (show_field, field_states)
+        self._tips = []
+        self._loading = False
+        self._build()
+        self._fill_list()
 
+    # ------------------------------------------------------------------ helpers
+    def _routing_now(self) -> dict:
+        """ the routing fields of every partner in the window's config (has_changes) """
+        partners = self._pms_cfg.get('fwd_bbs_cfg') or {}
+        return {c: {f: copy.deepcopy(p.get(f)) for f in rm.FIELDS}
+                for c, p in partners.items() if isinstance(p, dict)}
 
-class BBSRoutingSettings(ttk.Frame):
-    def __init__(self, tabctl, root_win):
-        ttk.Frame.__init__(self, tabctl)
-        self.style      = root_win.style
-        self._logTag    = 'BBSRoutingSettings: '
-        self._root_win  = root_win
-        self._getTabStr = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
-        ###################################
-        # CFG
-        self._pms_cfg: dict     = dict(self._root_win.get_root_pms_cfg())
-        ###################################
-        # Vars
-        self._routing_trees     = {}
-        self._sort_rev          = False
-        self._last_sort_col     = {}
-        self._del_rule          = ('', '', [])
-        ###################################
-        ###################################
-        # Tabctl
-        self._tabctl = ttk.Notebook(self)
-        self._tabctl.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        # self._tabctl.bind("<<NotebookTabChanged>>", self._select_hBBS_tab)
+    def _tip(self, widget, key):
+        text = self._get(key)
+        if text and text != key:
+            self._tips.append(attach_texts(widget, text))
 
-        ##########################
-        # Init
-        self._get_fwdBBS_vars_fm_cfg()
+    def _label(self, key: str) -> str:
+        return self._get(key).strip().rstrip(':').strip()
 
-        self._update_all_trees()
+    # ------------------------------------------------------------------ build
+    def _build(self):
+        ttk.Style(self).configure(WRAP_STYLE, wraplength=WRAP)
+        page = ttk.Frame(self, padding=(8, 6))
+        page.pack(fill=tk.BOTH, expand=True)
+        page.columnconfigure(1, weight=1)
+        page.rowconfigure(0, weight=1)
+        left = ttk.Frame(page)
+        left.grid(row=0, column=0, sticky='ns')
+        left.rowconfigure(0, weight=1)
+        tree = ttk.Treeview(left, columns=('call',), show='headings', selectmode='browse', height=14)
+        tree.heading('call', text=self._get('bbs_p_col_call'))
+        tree.column('call', width=110, minwidth=60, stretch=False)
+        bar = ttk.Scrollbar(left, orient=tk.VERTICAL, command=tree.yview)
+        tree.configure(yscrollcommand=bar.set)
+        tree.grid(row=0, column=0, sticky='ns')
+        bar.grid(row=0, column=1, sticky='ns')
+        tree.bind('<<TreeviewSelect>>', self._on_tree_select)
+        self._tree = tree
 
+        ed = ttk.Frame(page)
+        ed.grid(row=0, column=1, sticky='nsew', padx=(10, 0))
+        ed.columnconfigure((0, 1), weight=1, uniform='bbs_route')
+        self._editor = ed
+        self._call_label = ttk.Label(ed, font=('TkDefaultFont', 12, 'bold'))
+        self._call_label.grid(row=0, column=0, columnspan=2, sticky='w', pady=(0, 4))
+        self._pms_label = ttk.Label(ed, justify='left', wraplength=700)
+        self._pms_label.grid(row=1, column=0, columnspan=2, sticky='w')
+        for col, (group, switch, rows, more) in enumerate(ROUTE_LAYOUT):
+            self._build_group(ed, col, group, switch, rows, more)
+        self._warn_label = ttk.Label(ed, justify='left', wraplength=700)
+        self._warn_label.grid(row=3, column=0, columnspan=2, sticky='w', pady=(6, 0))
+        self._err_label = ttk.Label(ed, justify='left', wraplength=700)
+        self._err_label.grid(row=4, column=0, columnspan=2, sticky='w')
+        # the long lines wrap at the editor's width (no fixed width, DEV-GUI NIT on BS2)
+        ed.bind('<Configure>', lambda e: [lbl.configure(wraplength=max(200, e.width - 16))
+                                          for lbl in (self._pms_label, self._warn_label, self._err_label)],
+                add='+')
+        self._none_label = ttk.Label(page, text=self._get('bbs_route_none'))
 
+    def _build_group(self, ed, col, group, switch, rows, more):
+        frame = ttk.LabelFrame(ed, text=self._get(group), padding=(8, 4))
+        frame.grid(row=2, column=col, sticky='nsew', padx=(0, 6) if col == 0 else 0)
+        frame.columnconfigure((1, 2), weight=1, uniform=f'bbs_route_{col}')
+        r = 0
+        for key in (switch,) + tuple(more):
+            var = tk.BooleanVar(self)
+            check = ttk.Checkbutton(frame, text=self._get(f'bbs_lbl_{key}'), variable=var, style=WRAP_STYLE,
+                                    command=self._changed)
+            check.grid(row=r, column=0, columnspan=3, sticky='w', pady=1)
+            self._vars[key], self._widgets[key] = var, check
+            self._tip(check, f'bbs_tip_{key}')
+            r += 1
+        for n, col_key in enumerate(ROUTE_COLS):
+            ttk.Label(frame, text=self._get(col_key), font=('TkDefaultFont', 9, 'bold')) \
+                .grid(row=r, column=n + 1, sticky='w', pady=(4, 0))
+        r += 1
+        for row_key, *fields in rows:
+            label = ttk.Label(frame, text=self._label(row_key), wraplength=ROW_WRAP, justify='left')
+            label.grid(row=r, column=0, sticky='nw', padx=(0, 6), pady=(2, 0))
+            self._tip(label, row_key.replace('bbs_route_row_', 'bbs_tip_route_'))
+            for n, field in enumerate(fields):
+                self._build_list_field(frame, r, n + 1, field)
+            r += 2
 
-    def _add_fwdBBS_pn_out_tab(self, cfg=None):
-        """ I am lazy. Just copy and past stuff """
-        if not cfg:
-            cfg = getNew_BBS_FWD_cfg()
-        dest_call = cfg.get('dest_call', '')
+    def _build_list_field(self, frame, row, col, field):
+        box = ttk.Frame(frame)
+        box.grid(row=row, column=col, sticky='nsew', padx=(0, 4), pady=(2, 0))
+        box.columnconfigure(0, weight=1)
+        text = tk.Text(box, height=TEXT_HEIGHT, width=TEXT_WIDTH, wrap='none', undo=True)
+        bar = ttk.Scrollbar(box, orient=tk.VERTICAL, command=text.yview)
+        text.configure(yscrollcommand=bar.set)
+        text.grid(row=0, column=0, sticky='nsew')
+        bar.grid(row=0, column=1, sticky='ns')
+        text.bind('<KeyRelease>', lambda _e: self._changed())
+        text.bind('<<Paste>>', lambda _e: self.after_idle(self._changed))
+        text.bind('<<Cut>>', lambda _e: self.after_idle(self._changed))
+        self._texts[field], self._widgets[field] = text, text
+        ttk.Label(frame, text=self._get(rm.LIST_HINT[field]), foreground='gray40', wraplength=HINT_WRAP) \
+            .grid(row=row + 1, column=col, sticky='nw')
 
-        ###########################################
-        # Vars
-        pn_fwd_var            = tk.BooleanVar(self, value=cfg.get('pn_fwd',               True))
-        bl_fwd_var            = tk.BooleanVar(self, value=cfg.get('bl_fwd',               True))
-        pn_fwd_auto_path_var  = tk.BooleanVar(self, value=cfg.get('pn_fwd_auto_path',     True))
-        pn_fwd_prio_var       = tk.BooleanVar(self, value=cfg.get('pn_prio',              True))
-        # pn_fwd_prio_var.trace_add('write', lambda *args: print(f"pn_fwd_prio_var changed to: {pn_fwd_prio_var.get()}"))
-        ###########################################
-        # Root Frame
-        tab_frame   = ttk.Frame(self._tabctl)
-        self._tabctl.add(tab_frame, text=cfg.get('dest_call', 'NOCALL'))
-        ###########################################
-        # Local TabCtrl
-        btn_m_frame = ttk.Frame(tab_frame)
-        btn_m_frame.pack(side=tk.TOP, fill=tk.X, expand=False)
-        btn_frame_l = ttk.Frame(btn_m_frame)
-        btn_frame_m = ttk.Frame(btn_m_frame)
-        btn_frame_r = ttk.Frame(btn_m_frame)
-        btn_frame_l.pack(side=tk.LEFT, expand=False)
-        btn_frame_m.pack(side=tk.LEFT, expand=False)
-        btn_frame_r.pack(side=tk.LEFT, expand=False)
-        ##############
-        # btn_frame_l
-        add_btn = ttk.Button(btn_frame_l,
-                            text=self._getTabStr('new'),
-                            command=lambda :self._add_rule_btn(cfg.get('dest_call', 'NOCALL'))
-                            )
-        del_btn = ttk.Button(btn_frame_l,
-                            text=self._getTabStr('delete'),
-                            command=self._del_btn
-                            )
-        add_btn.pack(side=tk.LEFT, padx=30, pady=15)
-        del_btn.pack(side=tk.LEFT, padx=30)
-        ##############
-        # btn_frame_m
-        #################
-        # allow_pn_fwd
-        ttk.Checkbutton(btn_frame_m,
-                       variable=pn_fwd_var,
-                       text=self._getTabStr('allow_PN_FWD')).pack(side=tk.TOP, expand=False, anchor=tk.W)
-        #################
-        # allow_bl_fwd
-        ttk.Checkbutton(btn_frame_m,
-                       variable=bl_fwd_var,
-                       text=self._getTabStr('allow_BL_FWD')).pack(side=tk.TOP, expand=False, anchor=tk.W)
-        ##############
-        # btn_frame_r
-        #################
-        # allow_pn_auto_path
-        ttk.Checkbutton(btn_frame_r,
-                       variable=pn_fwd_auto_path_var,
-                       text=self._getTabStr('allowPN_AutoPath')).pack(side=tk.TOP, expand=False, anchor=tk.W)
-        #################
-        # allow_pn_auto_path
-        ttk.Checkbutton(btn_frame_r,
-                        variable=pn_fwd_prio_var,
-                        onvalue=True,
-                        offvalue=False,
-                        text="PN-Mail Prio").pack(side=tk.TOP, expand=False, anchor=tk.W)
-
-        ##########
-        tabctl = ttk.Notebook(tab_frame)
-        tabctl.pack(side=tk.TOP, fill=tk.BOTH, expand=True)
-        p_outgoing_frame  = ttk.Frame(tabctl)
-        bl_outgoing_frame = ttk.Frame(tabctl)
-        tabctl.add(p_outgoing_frame,  text='P-Outgoing')
-        tabctl.add(bl_outgoing_frame, text='BL-Outgoing')
-
-        #################################################################
-        # PN Out
-        #################################################################
-        # Frames
-        pn_label_f          = ttk.Frame(p_outgoing_frame)
-        pn_bbs_out_f        = ttk.Frame(p_outgoing_frame)
-        pn_not_bbs_out_f    = ttk.Frame(p_outgoing_frame)
-        pn_h_out_f          = ttk.Frame(p_outgoing_frame)
-        pn_not_h_out_f      = ttk.Frame(p_outgoing_frame)
-        pn_call_out_f       = ttk.Frame(p_outgoing_frame)
-        pn_not_call_out_f   = ttk.Frame(p_outgoing_frame)
-
-        # Pack it
-
-        pn_label_f.pack(         side=tk.TOP,  expand=False,fill=tk.X)
-        pn_bbs_out_f.pack(       side=tk.LEFT, expand=True, fill=tk.BOTH)
-        pn_not_bbs_out_f.pack(   side=tk.LEFT, expand=True, fill=tk.BOTH)
-        pn_h_out_f.pack(         side=tk.LEFT, expand=True, fill=tk.BOTH)
-        pn_not_h_out_f.pack(     side=tk.LEFT, expand=True, fill=tk.BOTH)
-        pn_call_out_f.pack(      side=tk.LEFT, expand=True, fill=tk.BOTH)
-        pn_not_call_out_f.pack(  side=tk.LEFT, expand=True, fill=tk.BOTH)
-
-        #############################################
-        ttk.Label(pn_label_f,
-                 text=self._getTabStr('bbs_sett_pn_bbs_out'),
-                 #height=2
-                 ).pack(side=tk.TOP, expand=False, fill=tk.X)
-        #############################################
-        # pn_bbs_out_f
-        pn_bbs_out_tree = ttk.Treeview(pn_bbs_out_f, columns=('c1',), show='headings', )
-        pn_bbs_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        pn_bbs_out_tree.heading('c1', text='BBS', command=lambda: self._sort_entry('c1', pn_bbs_out_tree))
-        pn_bbs_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        pn_bbs_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='pn_fwd_bbs_out',
-            dest_call=dest_call,
-            tree=pn_bbs_out_tree
-        ))
-        #############################################
-        # pn_not_bbs_out_f
-        pn_nbbs_out_tree = ttk.Treeview(pn_not_bbs_out_f, columns=('c1',), show='headings', )
-        pn_nbbs_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        pn_nbbs_out_tree.heading('c1', text='!BBS', command=lambda: self._sort_entry('c1', pn_nbbs_out_tree))
-        pn_nbbs_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        pn_nbbs_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='pn_fwd_not_bbs_out',
-            dest_call=dest_call,
-            tree=pn_nbbs_out_tree
-        ))
-        #################
-        # pn_h_out_f
-        pn_h_out_tree = ttk.Treeview(pn_h_out_f, columns=('c1',), show='headings')
-        pn_h_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        pn_h_out_tree.heading('c1', text='H', command=lambda: self._sort_entry('c1', pn_h_out_tree))
-        pn_h_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        pn_h_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='pn_fwd_h_out',
-            dest_call=dest_call,
-            tree=pn_h_out_tree
-        ))
-        #################
-        # pn_not_h_out_f
-        pn_nh_out_tree = ttk.Treeview(pn_not_h_out_f, columns=('c1',), show='headings')
-        pn_nh_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        pn_nh_out_tree.heading('c1', text='!H', command=lambda: self._sort_entry('c1', pn_nh_out_tree))
-        pn_nh_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        pn_nh_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='pn_fwd_not_h_out',
-            dest_call=dest_call,
-            tree=pn_nh_out_tree
-        ))
-
-        #################
-        # pn_call_out_f
-        pn_call_out_tree = ttk.Treeview(pn_call_out_f, columns=('c1',), show='headings')
-        pn_call_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        pn_call_out_tree.heading('c1', text='CALL', command=lambda: self._sort_entry('c1', pn_call_out_tree))
-        pn_call_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        pn_call_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='pn_fwd_call_out',
-            dest_call=dest_call,
-            tree=pn_call_out_tree
-        ))
-
-        #################
-        # pn_not_call_out_f
-        pn_ncall_out_tree = ttk.Treeview(pn_not_call_out_f, columns=('c1',), show='headings')
-        pn_ncall_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        pn_ncall_out_tree.heading('c1', text='!CALL', command=lambda: self._sort_entry('c1', pn_ncall_out_tree))
-        pn_ncall_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        pn_ncall_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='pn_fwd_not_call_out',
-            dest_call=dest_call,
-            tree=pn_ncall_out_tree
-        ))
-
-
-        #################################################################
-        # BL OUT
-        #################################################################
-        # Frames
-        bl_out_label_f      = ttk.Frame(bl_outgoing_frame)
-        bl_th_out_f         = ttk.Frame(bl_outgoing_frame)
-        bl_not_th_out_f     = ttk.Frame(bl_outgoing_frame)
-        bl_dist_out_f       = ttk.Frame(bl_outgoing_frame)
-        bl_not_dist_out_f   = ttk.Frame(bl_outgoing_frame)
-
-        # Pack it
-
-        bl_out_label_f.pack(        side=tk.TOP, expand=False, fill=tk.X)
-        bl_th_out_f.pack(           side=tk.LEFT, expand=True, fill=tk.BOTH)
-        bl_not_th_out_f.pack(       side=tk.LEFT, expand=True, fill=tk.BOTH)
-        bl_dist_out_f.pack(         side=tk.LEFT, expand=True, fill=tk.BOTH)
-        bl_not_dist_out_f.pack(     side=tk.LEFT, expand=True, fill=tk.BOTH)
-
-        #############################################
-        ttk.Label(bl_out_label_f,
-                 text=self._getTabStr('bbs_sett_bl_bbs_out'),
-                 # height=2
-                 ).pack(side=tk.TOP, expand=False, fill=tk.X)
-        #############################################
-        # pn_bbs_out_f
-
-        #################
-        # pn_h_out_f
-        bl_th_out_tree = ttk.Treeview(bl_th_out_f, columns=('c1',), show='headings')
-        bl_th_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        bl_th_out_tree.heading('c1', text='THEME', command=lambda: self._sort_entry('c1', bl_th_out_tree))
-        bl_th_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        bl_th_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='bl_top_out',
-            dest_call=dest_call,
-            tree=bl_th_out_tree
-        ))
-
-        #################
-        # pn_not_h_out_f
-        bl_nth_out_tree = ttk.Treeview(bl_not_th_out_f, columns=('c1',), show='headings')
-        bl_nth_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        bl_nth_out_tree.heading('c1', text='!THEME', command=lambda: self._sort_entry('c1', bl_nth_out_tree))
-        bl_nth_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        bl_nth_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='bl_top_not_out',
-            dest_call=dest_call,
-            tree=bl_nth_out_tree
-        ))
-        #################
-        # pn_call_out_f
-        bl_dist_out_tree = ttk.Treeview(bl_dist_out_f, columns=('c1',), show='headings')
-        bl_dist_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        bl_dist_out_tree.heading('c1', text='DIST', command=lambda: self._sort_entry('c1', bl_dist_out_tree))
-        bl_dist_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        bl_dist_out_tree.bind('<<TreeviewSelect>>', lambda event: self._tree_select(
-            conf_name='bl_dist_out',
-            dest_call=dest_call,
-            tree=bl_dist_out_tree
-        ))
-        #################
-        # pn_not_call_out_f
-        bl_n_dist_out_tree = ttk.Treeview(bl_not_dist_out_f, columns=('c1',), show='headings')
-        bl_n_dist_out_tree.pack(side=tk.LEFT, expand=True, fill=tk.Y, padx=7, pady=10)
-        bl_n_dist_out_tree.heading('c1', text='!DIST', command=lambda: self._sort_entry('c1', bl_n_dist_out_tree))
-        bl_n_dist_out_tree.column("c1", anchor=tk.CENTER, stretch=tk.NO, width=120)
-        bl_n_dist_out_tree.bind('<<TreeviewSelect>>', lambda event:self._tree_select(
-            conf_name='bl_dist_not_out',
-            dest_call=dest_call,
-            tree=bl_n_dist_out_tree
-        ))
-
-        return {
-            'tab_clt':                  tabctl,
-            # PN Out
-            'pn_bbs_out_tree':          pn_bbs_out_tree,
-            'pn_nbbs_out_tree':         pn_nbbs_out_tree,
-            'pn_h_out_tree':            pn_h_out_tree,
-            'pn_nh_out_tree':           pn_nh_out_tree,
-            'pn_call_out_tree':         pn_call_out_tree,
-            'pn_ncall_out_tree':        pn_ncall_out_tree,
-            # BL OUT
-            'bl_th_out_tree':           bl_th_out_tree,
-            'bl_nth_out_tree':          bl_nth_out_tree,
-            'bl_dist_out_tree':         bl_dist_out_tree,
-            'bl_n_dist_out_tree':       bl_n_dist_out_tree,
-            # Vars
-            'pn_fwd_var':               pn_fwd_var,
-            'bl_fwd_var':               bl_fwd_var,
-            'pn_fwd_auto_path_var':     pn_fwd_auto_path_var,
-            'pn_fwd_prio_var':          pn_fwd_prio_var,
-        }
-
-    def _update_all_trees(self):
-        for dest_call, tree_cfg in self._routing_trees.items():
-            tree_cfg: dict
-            tree_data_fm_cfg = {
-
-                # PN Out
-                'pn_bbs_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'pn_fwd_bbs_out', []),
-                'pn_nbbs_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'pn_fwd_not_bbs_out', []),
-                'pn_h_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'pn_fwd_h_out', []),
-                'pn_nh_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'pn_fwd_not_h_out', []),
-                'pn_call_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'pn_fwd_call_out', []),
-                'pn_ncall_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'pn_fwd_not_call_out', []),
-                # BL In
-
-                # BL Out
-                'bl_th_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'bl_top_out', []),
-                'bl_nth_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'bl_top_not_out', []),
-                'bl_dist_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'bl_dist_out', []),
-                'bl_n_dist_out_tree': self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(
-                    'bl_dist_not_out', []),
-
-            }
-
-            for tree_name, tree in tree_cfg.items():
-                if tree_name == 'tab_clt':
-                    continue
-                #print(f"Tree {tree_name}: {tree}")
-                if tree is None:
-                    #logger.debug(self._logTag + f"Tree {tree_name} is None for dest_call {dest_call}")
-                    continue
-                t_data = tree_data_fm_cfg.get(tree_name, None)
-                # tree_data_fm_cfg = ['test', '1', 'TTT']
-                #print(f"-{tree_name}: {t_data}")
-                if t_data is None:
-                    #tree_data_fm_cfg = []
-                    t_data = []
-                try:
-                    self._update_tree(tree, t_data)
-                except AttributeError:
-                    #logger.debug(self._logTag + f"Tree {tree_name} - t_data: {t_data} - {e}")
-                    pass
-
-    def _update_tree(self, tree, tree_data_list):
-        for i in tree.get_children():
-            tree.delete(i)
-        for ret_ent in tree_data_list:
-            tree.insert('', tk.END, values=ret_ent, tags=('dummy', f"_{ret_ent}"))
-        self._update_sort_entry(tree)
-
-    def _update_sort_entry(self, tree):
-        """ Source: https://stackoverflow.com/questions/1966929/tk-treeview-column-sort """
-        col = self._last_sort_col.get(tree, 'c1')
-        tmp = [(tree.set(k, col), k) for k in tree.get_children('')]
-        tmp.sort(reverse=not self._sort_rev)
-        for index, (val, k) in enumerate(tmp):
-            tree.move(k, '', int(index))
-
-    def _get_fwdBBS_vars_fm_cfg(self):
-        for k, fwd_cfg in self._pms_cfg.get('fwd_bbs_cfg', {}).items():
-            if not fwd_cfg:
-                logger.warning(self._logTag + f"Empty FWD-CFG for {k}")
-                fwd_cfg = getNew_BBS_FWD_cfg()
-            dest_call = fwd_cfg.get('dest_call', 'NOCALL')
-            if dest_call in self._routing_trees:
-                logger.warning(self._logTag + f"Duplicate dest_call: {dest_call}")
-            self._routing_trees[fwd_cfg.get('dest_call', 'NOCALL')] = self._add_fwdBBS_pn_out_tab(fwd_cfg)
-
-    ####################################
-    def _add_rule_btn(self, dest_call: str):
-        if hasattr(self._root_win.add_win, 'lift'):
-            self._root_win.add_win.lift()
+    # ------------------------------------------------------------------ list
+    def _fill_list(self):
+        calls = rm.routing_calls(self._pms_cfg)
+        self._tree.delete(*self._tree.get_children())
+        for call in calls:
+            self._tree.insert('', tk.END, iid=call, values=(call,))
+        if not calls:
+            self._editor.grid_remove()
+            self._none_label.grid(row=0, column=1, sticky='nw', padx=(10, 0))
+            self._call, self._form0 = '', {}
             return
-        dest_cfg_tabctl = self._routing_trees.get(dest_call, {}).get('tab_clt')
-        if dest_cfg_tabctl is None:
-            logger.error(self._logTag + "_add_rule_btn: dest_cfg_tabctl is None")
-            return
-        dest_cfg_tabctl: ttk.Notebook
+        self._none_label.grid_remove()
+        self._editor.grid()
+        self._select(self._call if self._call in calls else calls[0])
+
+    def _select(self, call: str):
+        if call != self._call:
+            self._store()               # 4.4: the shown form is kept, whoever changes the partner
+        self._loading = True
         try:
-            ind = dest_cfg_tabctl.index(dest_cfg_tabctl.select())
-        except (tk.TclError, AttributeError) as e:
-            logger.error(self._logTag + f"_add_rule_btn: {e}")
+            if self._tree.exists(call):
+                self._tree.selection_set(call)
+                self._tree.focus(call)
+                self._tree.see(call)
+            self.update_idletasks()     # the select event comes now, while _loading holds it
+        finally:
+            self._loading = False
+        self._load(call)
+
+    def _on_tree_select(self, _event=None):
+        if self._loading:
             return
-        """
-        0 = P-In
-        1 = P-Out
-        2 = BL-In
-        3 = BL-Out
-        """
-        if self._root_win.add_win is not None:
+        sel = self._tree.selection()
+        if sel and sel[0] != self._call:
+            self._store()
+            self._load(sel[0])
+
+    def partners_changed(self):
+        """ the partner tab added/removed/renamed a partner (after flush_routing): forms of gone partners go
+            (their input is in the config already, except one with errors), the list follows """
+        self._store()
+        calls = set(rm.routing_calls(self._pms_cfg))
+        for call in list(self._forms):
+            if call not in calls:
+                logger.info(f"BBS routing: input of the removed partner {call} dropped")
+                self._forms.pop(call)
+        now = self._routing_now()
+        base = {c: v for c, v in self._base.items() if c in calls}
+        base.update({c: v for c, v in now.items() if c not in self._base})
+        self._base = base
+        if self._call not in calls:
+            self._call = ''             # its form went above; _select must not store the shown one again
+        self._fill_list()
+
+    # ------------------------------------------------------------------ form
+    def form_now(self) -> dict:
+        form = {f: text.get('1.0', 'end-1c') for f, text in self._texts.items()}
+        form.update({f: bool(var.get()) for f, var in self._vars.items()})
+        return form
+
+    def _put(self, form: dict):
+        for field, text in self._texts.items():
+            text.configure(state='normal')
+            text.delete('1.0', tk.END)
+            text.insert('1.0', form.get(field, ''))
+            text.edit_reset()
+        for field, var in self._vars.items():
+            var.set(bool(form.get(field, False)))
+
+    def _load(self, call: str):
+        self._call = call
+        self._form0 = rm.form_from_cfg(self._pms_cfg, call)
+        self._put(self._forms.get(call) or self._form0)
+        self._call_label.configure(text=call)
+        if self._pms_cfg.get('enable_fwd', True):
+            self._pms_label.configure(text='')
+            self._pms_label.grid_remove()           # no empty line above the groups
+        else:
+            show_state(self._pms_label, 'off', self._get('bbs_route_pms_hint'))
+            self._pms_label.grid()
+        self._changed()
+
+    def _store(self):
+        """ the shown form into self._forms (only if it differs from the config) """
+        if not self._call:
             return
-        BBS_addRuleWin(self._root_win, dest_call, opt_index=ind)
+        form = self.form_now()
+        if form != self._form0:
+            self._forms[self._call] = form
+        else:
+            self._forms.pop(self._call, None)
 
-    def _tree_select(self, conf_name: str, dest_call: str, tree: ttk.Treeview):
-        items = [tree.item(selected_item) for selected_item in tree.selection()]
-        self._del_rule = (conf_name, dest_call, rules_of_items(items))
+    def _changed(self):
+        """ grey per field_states, errors and warnings of the shown partner while typing """
+        if not self._call:
+            return
+        form = self.form_now()
+        for field, enabled in rm.field_states(form).items():
+            widget = self._widgets.get(field)
+            if isinstance(widget, tk.Text):
+                widget.configure(state='normal' if enabled else 'disabled',
+                                 background='white' if enabled else 'gray90')
+            elif widget is not None:
+                widget.state(['!disabled'] if enabled else ['disabled'])
+        new, errors = rm.collect(self._pms_cfg, self._call, form)
+        self._show_lines(self._err_label, 'down', errors)
+        self._show_lines(self._warn_label, 'wait', rm.warnings(new, self._call))
 
-    def _del_btn(self):
-        conf_name, dest_call, rules = self._del_rule
-        rule_conf = self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, {}).get(conf_name, [])
-        for rule in rules:
-            while rule in rule_conf:
-                rule_conf.remove(rule)
-        self._del_rule = ('', '', [])
-        self._update_all_trees()
-        # self._pms_cfg['fwd_bbs_cfg'][dest_call][conf_name] = rule_conf
+    def _show_lines(self, label, state: str, items):
+        """ one line per item, symbol on each; without 'CALL · ' in front: the partner is the one shown """
+        prefix = f"{self._call} · "
+        lines = [line[len(prefix):] if line.startswith(prefix) else line
+                 for line in (error_line(item, self._lang) for item in items)]
+        if lines:
+            show_state(label, state, ('\n' + STATE_SYMBOL[state] + ' ').join(lines))
+        else:
+            label.configure(text='')
 
-    ####################################
-    def _sort_entry(self, col, tree):
-        """ Source: https://stackoverflow.com/questions/1966929/tk-treeview-column-sort """
-        tmp = [(tree.set(k, col), k) for k in tree.get_children('')]
-        tmp.sort(reverse=self._sort_rev)
-        self._sort_rev = not self._sort_rev
-        self._last_sort_col[tree] = col
-        for index, (val, k) in enumerate(tmp):
-            tree.move(k, '', int(index))
-    ####################################
-    def save_config(self):
-        for k, fwd_cfg in self._pms_cfg.get('fwd_bbs_cfg', {}).items():
-            if not fwd_cfg:
-                logger.warning(self._logTag + f"Empty FWD-CFG for {k}")
+    def show_field(self, field: str):
+        """ window error path: 'CALL.field' -> that partner and the field """
+        call, _sep, name = str(field).partition('.')
+        if call and self._tree.exists(call) and call != self._call:
+            self._select(call)
+        widget = self._widgets.get(name)
+        if widget is not None:
+            try:
+                widget.focus_set()
+            except tk.TclError:
+                pass                    # greyed or gone
+
+    # ------------------------------------------------------------------ SettingsTab
+    def has_changes(self) -> bool:
+        self._store()
+        return bool(self._forms) or self._routing_now() != self._base
+
+    def save_config(self) -> bool:
+        """ every partner form into the window's config; a form with errors stays and is not taken """
+        self._store()
+        self.errors = []
+        for call in list(self._forms):
+            new, errors = rm.collect(self._pms_cfg, call, self._forms[call])
+            if errors:
+                self.errors += errors
                 continue
-            if k not in self._routing_trees:
-                # BS0 F4: a partner new in this save has no routing tree yet (rebuilt after the save); the
-                # other partners are still saved - before, 'return' dropped all of them
-                logger.debug(self._logTag + f"{k} not in self._routing_trees (new partner)")
-                continue
-            gui_cfg  = self._routing_trees[k]
-            allow_pn_fwd        = bool(gui_cfg['pn_fwd_var'].get())
-            allow_bl_fwd        = bool(gui_cfg['bl_fwd_var'].get())
-            allow_pn_auto       = bool(gui_cfg['pn_fwd_auto_path_var'].get())
-            pn_prio             = bool(gui_cfg['pn_fwd_prio_var'].get())
+            self._pms_cfg.clear()       # the window and the other tabs hold this dict: change it in place
+            self._pms_cfg.update(new)
+            self._forms.pop(call)
+        if self._call:
+            self._form0 = rm.form_from_cfg(self._pms_cfg, self._call)
+            if self._call not in self._forms:
+                self._put(self._form0)
+            self._changed()
+        return bool(self._forms) or self._routing_now() != self._base
 
-            fwd_cfg['pn_fwd']           = allow_pn_fwd
-            fwd_cfg['bl_fwd']           = allow_bl_fwd
-            fwd_cfg['pn_fwd_auto_path'] = allow_pn_auto
-            fwd_cfg['pn_prio']          = pn_prio
-        return True
+    def saved(self):
+        self._base = self._routing_now()
 
+    def error_lines(self) -> list:
+        return [error_line(err, self._lang) for err in self.errors]
 
-    def update_win(self):
-        self._update_all_trees()
-
-    @staticmethod
-    def destroy_win():
-        pass
-        """
-        if hasattr(self._add_win, 'destroy'):
-            self._add_win.destroy()
-        """
-
+    def destroy_win(self):
+        self.destroy()

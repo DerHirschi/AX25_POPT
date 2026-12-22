@@ -326,15 +326,19 @@ class TestWindow(unittest.TestCase):
         self.assertEqual(self.tab._call, 'MD4BBS')
 
     def test_new_partner_keeps_routing_input(self):
-        """ 3.12: the routing tab is rebuilt after a new partner, its inputs are still there """
+        """ 3.12: the routing tab follows a new partner (BS4: no rebuild), its unsaved input is in the config """
         routing = self.win._tab_list['routing_settings']
+        routing._select('MD4BBS')
+        routing._texts['bl_dist_out'].insert('1.0', 'eu')
         with mock.patch.object(routing, 'save_config', wraps=routing.save_config) as save, \
                 mock.patch(f'{MOD}.simpledialog.askstring', return_value='MD6BBS'):
             self.tab._new()
         save.assert_called_once()
-        self.assertIsNot(self.win._tab_list['routing_settings'], routing)          # rebuilt
+        self.assertIs(self.win._tab_list['routing_settings'], routing)
         self.assertEqual(self.win._pms_cfg['fwd_bbs_cfg']['MD2BBS']['pn_fwd_h_out'], ['#HH'])
+        self.assertEqual(self.win._pms_cfg['fwd_bbs_cfg']['MD4BBS']['bl_dist_out'], ['EU'])
         self.assertIn('MD6BBS', self.win._pms_cfg['fwd_bbs_cfg'])
+        self.assertIn('MD6BBS', routing._tree.get_children())
 
     def test_ok_saves_partner(self):
         self.tab._vars['regio'].set('#HH.DEU.EU')

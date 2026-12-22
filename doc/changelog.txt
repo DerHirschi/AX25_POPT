@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- BBS-Einstellungen, ACHTUNG, Bedienung geändert: Reiter Routing neu. Links die Partner, rechts PN und
+  Bulletins nebeneinander, je Art (Boxen dahinter, H-Routing, Rufzeichen, Verteiler, Rubriken) ein Feld
+  „Weiterleiten“ und eins „Sperren“, ein Eintrag je Zeile. Das Fenster „Regel hinzufügen“ entfällt.
+  Eingaben bleiben beim Wechsel des Partners erhalten; ungültige Einträge und „steht in beiden Listen:
+  gesperrt gewinnt“ zeigt der Reiter schon beim Tippen, beim Speichern springt er zum Partner mit dem Fehler.
 - BBS-Einstellungen, Reiter Partner: Knopf „Partner vorschlagen…“. Er zeigt, welche Boxen sich nach der Post
   der letzten 30 Tage als Forward-Partner anbieten, welche Region nur über einen Partner kommt und welcher
   Partner oft Doppel liefert oder nicht erreichbar ist. „Als Partner anlegen…“ füllt nur den Partner-Editor
