@@ -80,6 +80,12 @@ class TestWebmailPage(unittest.TestCase):
         self.assertIn('overflow: hidden', rule)
         self.assertIn('100dvh', rule)
 
+    def test_list_fits_phone(self):
+        """ Browser hunt 375x812: the list column grew to the min width of its content (378 px) and pushed the
+        date column out - the list pane has one column that may shrink. """
+        rule = re.search(r'\.list-pane\s*\{([^}]*)\}', self.css).group(1)
+        self.assertIn('grid-template-columns: minmax(0, 1fr)', rule)
+
     def test_texts_only_as_text(self):
         """ Everything from the BBS came over radio: never innerHTML / insertAdjacentHTML / document.write. """
         for js in (self.js, self.map_js):
