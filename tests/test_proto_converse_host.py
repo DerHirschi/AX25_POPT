@@ -132,6 +132,34 @@ class TestConverseHostFuzz(unittest.TestCase):
         self.assertLessEqual(len(e._remote), int(e.limits['remote_users_max']))
 
 
+class TestConverseHostDestNames(unittest.TestCase):
+    """ Real TNN traffic (anonymized corpus, KOORDINATION 22.12.): 'DEST  28 pp-3.13t' with an EMPTY name """
+
+    def _dests_after(self, *lines):
+        e, clk = engine()
+        open_host(e, 'L0', b'md2twx', 'MD2TWX')
+        with LogCounter() as logs:
+            for line in lines:
+                clk.t += 1
+                self.assertTrue(e.link_input('L0', HOST + line))
+        self.assertEqual(0, logs.count)
+        return set(e._dests) - {'md2twx'}
+
+    def test_real_dest_with_name_kept(self):
+        self.assertEqual(self._dests_after(b'DEST md3twy 5 pp-3.13t'), {'md3twy'})
+
+    def test_bare_dest_ignored(self):
+        self.assertEqual(self._dests_after(b'DEST', b'DEST ', b'DEST   '), set())
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (CONV-D1, klein): empty name -> the RTT becomes a destination '28'
+    def test_empty_name_makes_no_destination(self):
+        self.assertEqual(self._dests_after(b'DEST  28 pp-3.13t', b'DEST  3 pp-3.13t'), set())
+
+    @unittest.expectedFailure   # TESTWACHE 22.12. (CONV-D1): names that are no host names (host_ok) are taken
+    def test_dest_name_must_be_a_host_name(self):
+        self.assertEqual(self._dests_after(b'DEST \t 5 x', b'DEST :x 5 r', b'DEST 28 5 r'), set())
+
+
 if __name__ == '__main__':
     logging.disable(logging.CRITICAL)
     unittest.main()
