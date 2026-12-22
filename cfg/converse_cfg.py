@@ -48,6 +48,8 @@ guard         protection of the host network (PRIO 56 S3, converse/guard.py), se
 
 admins        converse admins of this host (N118): calls without SSID, at most 20; operator rights in
               the converse like a node sysop. Only the sysop changes the list; never sent to other hosts
+admin_needs_sys  the admin list applies only to a user who also passed the SYS login (default off: an
+              AX.25 call on the list is enough; over Telnet, web, mesh or TCP never without a verified login)
 chanops       fixed channel operators (N118): [{'call': 'MD2BBB', 'channel': 5}], at most 50; +o when
               the call joins that channel
 
@@ -162,6 +164,7 @@ def getNew_converse_cfg() -> dict:
         tcp_listen_port=TCP_PORT_DEFAULT,
         guard=guard_defaults(),
         admins=[],
+        admin_needs_sys=False,
         chanops=[],
     )
 
@@ -441,6 +444,7 @@ def normalize_converse_cfg(raw) -> dict:
     result['host_enabled'] = result.get('host_enabled') is True
     result['trace']        = result.get('trace') is True
     result['web_hostnet']  = result.get('web_hostnet') is True
+    result['admin_needs_sys'] = result.get('admin_needs_sys') is True
     result['hostname']     = normalize_hostname(result.get('hostname', ''))
     result['station_call'] = normalize_station_call(result.get('station_call', ''))
     result['nodes_alias']  = normalize_nodes_alias(result.get('nodes_alias', ''))

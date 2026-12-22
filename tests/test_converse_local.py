@@ -269,12 +269,15 @@ class TestFrontend(_Base):
         self.assertFalse(a._call_proven())
         with patch.object(DefaultCLI, 'is_unproven_guest', side_effect=RuntimeError('x')):
             self.assertFalse(a._call_proven())                 # fail closed
+        with patch.object(type(self.lc), '_on_air', return_value=False):   # Telnet user with account, no SYS
+            make_conv_cli(self.lc, 10, 'MD8HHH')
         self.assertTrue(self.lc.bridge_login('w1', 'MD6FFF', lambda _d: None, bridge='web'))
         self.assertTrue(self.lc.bridge_login('m1', 'MD7GGG', lambda _d: None, bridge='mesh'))
         sysops = {u['call'].lower().split('-')[0]: u['sysop'] for u in self.lc.engine.snapshot()['users']}
-        self.assertEqual({k: sysops.get(k) for k in ('md3ccc', 'md4ddd', 'md5eee', 'md6fff', 'md7ggg')},
-                         {'md3ccc': True, 'md4ddd': False, 'md5eee': False, 'md6fff': False, 'md7ggg': False})
-        self.lc.engine.set_roles(admins=['md4ddd', 'md6fff', 'md7ggg', 'md3ccc'])     # a list change lifts none
+        self.assertEqual({k: sysops.get(k) for k in ('md3ccc', 'md4ddd', 'md5eee', 'md6fff', 'md7ggg', 'md8hhh')},
+                         {'md3ccc': True, 'md4ddd': False, 'md5eee': False, 'md6fff': False, 'md7ggg': False,
+                          'md8hhh': False})
+        self.lc.engine.set_roles(admins=['md4ddd', 'md6fff', 'md7ggg', 'md3ccc', 'md8hhh'])  # a change lifts none
         sysops = {u['call'].lower().split('-')[0]: u['sysop'] for u in self.lc.engine.snapshot()['users']}
         self.assertEqual([k for k, v in sysops.items() if v], ['md3ccc'])
 

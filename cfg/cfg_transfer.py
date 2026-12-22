@@ -552,7 +552,7 @@ IMPORT_LOCAL_PATHS = {
                  ('fwdneg_block',)),
     # converse protection (bans, filters, regex patterns) and roles (admins, fixed channel operators, N118): this
     # host's own; a foreign file must neither bring nor lift them (SECURITY>CONVERSE-8 SOLL-2, -12 MUSS 2)
-    'converse': (('guard',), ('admins',), ('chanops',)),
+    'converse': (('guard',), ('admins',), ('chanops',), ('admin_needs_sys',)),
     # TNC2-EMU symlink of the pty: a path on this computer, an import must not plant or move it
     # (SECURITY>CONFIG-11 NIT). Only this field: the other port fields move with an import (CONFIG>PRP-10).
     'port_cfgs': (('*', 'parm_tnc2emu', 'pty_link'),),

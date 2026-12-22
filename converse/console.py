@@ -40,8 +40,9 @@ class ConverseConsole:
 
     ##########################################################
     # Admins and fixed channel operators
-    def set_roles(self, admins=(), chanops=()):
-        """ From the converse settings. Logged-in users get or lose the admin rights at once """
+    def set_roles(self, admins=(), chanops=(), needs_sys: bool = False):
+        """ From the converse settings. Logged-in users get or lose the admin rights at once;
+        needs_sys (admin_needs_sys): users without the SYS login lose them """
         new_admins = {self.name_of(a) for a in admins if self.name_of(a)}
         new_ops = set()
         for item in chanops:
@@ -55,6 +56,8 @@ class ConverseConsole:
             self.admins = set(sorted(new_admins)[:ADMINS_MAX])
             self.chanops = set(sorted(new_ops)[:CHANOPS_MAX])
             for user in self._users.values():
+                if needs_sys and not user.node_sysop:
+                    user.may_admin = False
                 user.sysop = user.node_sysop or (getattr(user, 'may_admin', False) is True
                                                  and user.name in self.admins)
         self._flush()

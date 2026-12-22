@@ -98,6 +98,7 @@ class LocalConverse:
         self._nodes_entry = None    # the station's NODES alias as routing 'local' entry (U2), None = off
         self._nodes_seen = False    # settings read once (the routing engine reads them itself at start)
         self._web_hostnet  = False  # web users visible in the host network (PRIO 42, default off)
+        self._admin_needs_sys = False   # N118: the admin list only with a SYS login (default off)
         self._l4_warned    = set()
         self._logged       = {}     # (topic, key) -> (text, time): repeated log lines throttled
         self._learned      = {}     # partner name -> host name announced, not yet stored
@@ -139,13 +140,44 @@ class LocalConverse:
                                 sysop=sysop,
                                 host=str(getattr(connection, 'my_call_str', '') or ''),
                                 on_air=self._on_air(connection),
-                                may_admin=may_admin is True)
+                                may_admin=self._may_admin(connection, may_admin, sysop))
         if not ok:
             # set before the login (its greeting may already use /help), dropped again (review R21c)
             self._langs.pop(connection, None)
         return ok
 
     _VIRTUAL_PORT_TYPES = ('TELNET', 'TNC2-EMU', 'INTERN')     # as gui radio_ports (no gui import here)
+
+    def _may_admin(self, connection, proven, sysop) -> bool:
+        """ May the converse admin list apply to this login (KOORDINATION 22.12., SECURITY>CONVERSE-12)?
+        - the frontend proved the call (no telnet guest, no call from an alias/reconnect line)
+        - by call alone only over AX.25 / NET/ROM; over a virtual port (Telnet, TNC2 emulation, intern)
+          only with the verified SYS login; web, mesh and other bridges never (bridge_login)
+        - admin_needs_sys on: always only with the SYS login
+        Fail closed. """
+        try:
+            if proven is not True:
+                return False
+            if self._admin_needs_sys or not self._on_air(connection):
+                return sysop is True
+            return True
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('converse-may-admin', type(ex).__name__),
+                          f"Converse: admin check failed ({ex!r}), no admin rights")
+            return False
+
+    def admin_needs_sys(self) -> bool:
+        return self._admin_needs_sys
+
+    def set_admin_needs_sys(self, on: bool, who: str = '') -> tuple:
+        """ Sysop only (converse window, Rights): stored, applies to the next login; audited """
+        def change(cfg):
+            cfg['admin_needs_sys'] = on is True
+            return True, ''
+        ok, text = self._store(change)
+        if ok:
+            self._role_audit('admin_needs_sys_on' if on is True else 'admin_needs_sys_off', who)
+        return ok, text
 
     def _on_air(self, connection) -> bool:
         """ Is the user on the air (radio boundary, PRIO 56)? NET/ROM always (the way is not known),
@@ -331,6 +363,7 @@ class LocalConverse:
         self._engine.limits.update(new)
         self._host_enabled = cfg.get('host_enabled') is True
         self._web_hostnet = cfg.get('web_hostnet') is True
+        self._admin_needs_sys = cfg.get('admin_needs_sys') is True
         try:
             self._host_ssid = min(max(int(cfg.get('host_ssid', 0)), 0), 15)
         except (TypeError, ValueError):
@@ -359,7 +392,8 @@ class LocalConverse:
         self._engine.guard.configure(cfg.get('guard'))
         self._engine.set_roles(cfg.get('admins') or [],
                                [(c.get('call'), c.get('channel')) for c in cfg.get('chanops') or []
-                                if isinstance(c, dict)])
+                                if isinstance(c, dict)],
+                               needs_sys=cfg.get('admin_needs_sys') is True)
         self._close_orphans()
         self._tcp_server_cfg(cfg)
         if self._routing_ready():
@@ -1076,7 +1110,8 @@ class LocalConverse:
         except Exception as ex:
             logger.warning(f"Converse: reading the roles failed: {ex!r}")
             return {'admins': [], 'chanops': []}
-        return {'admins': list(cfg.get('admins') or []), 'chanops': [dict(c) for c in cfg.get('chanops') or []]}
+        return {'admins': list(cfg.get('admins') or []), 'chanops': [dict(c) for c in cfg.get('chanops') or []],
+                'admin_needs_sys': cfg.get('admin_needs_sys') is True}
 
     def set_roles(self, admins=None, chanops=None, who: str = '') -> tuple:
         """ Sysop only (the window asks the node sysop): stores the lists, active at once, audited """

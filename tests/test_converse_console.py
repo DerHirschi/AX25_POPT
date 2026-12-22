@@ -264,6 +264,36 @@ class TestFacade(unittest.TestCase):
         self.assertTrue(self.lc.set_guard_rules(filters=[])[0])
         self.assertEqual(self.store['cfg']['guard']['filters'], [])
 
+    def test_admin_by_call_only_over_ax25(self):
+        """ KOORDINATION 22.12.: the admin list by call alone only over AX.25/NET/ROM; over Telnet (virtual
+        port) only with the verified SYS login; admin_needs_sys on: always only with SYS; errors: never """
+        lc, conn = self.lc, object()
+        with patch.object(type(lc), '_on_air', return_value=True):
+            self.assertEqual([lc._may_admin(conn, p, s) for p, s in ((True, False), (False, False), (False, True))],
+                             [True, False, False])
+        with patch.object(type(lc), '_on_air', return_value=False):          # Telnet, TNC2 emulation, intern
+            self.assertEqual([lc._may_admin(conn, True, s) for s in (False, True)], [False, True])
+        self.assertTrue(lc.set_admin_needs_sys(True, who='MD1SYS')[0])
+        self.assertTrue(lc.admin_needs_sys())
+        self.assertIs(self.store['cfg']['admin_needs_sys'], True)
+        self.assertEqual(self.sec.audit.call_args_list[-1].args[1], 'admin_needs_sys_on')
+        with patch.object(type(lc), '_on_air', return_value=True):
+            self.assertEqual([lc._may_admin(conn, True, s) for s in (False, True)], [False, True])
+        with patch.object(type(lc), '_on_air', side_effect=RuntimeError('x')):
+            lc.set_admin_needs_sys(False)
+            self.assertFalse(lc._may_admin(conn, True, False))               # fail closed
+
+    def test_needs_sys_switch_lowers_logged_in_admins(self):
+        lc = self.lc
+        lc.set_roles(admins=['md2bbb'], who='MD1SYS')
+        sent = []
+        lc.engine.login('h1', 'MD2BBB', sent.append, may_admin=True)
+        self.assertTrue(lc.engine.find_login('md2bbb').sysop)
+        lc.set_admin_needs_sys(True, who='MD1SYS')
+        self.assertFalse(lc.engine.find_login('md2bbb').sysop)
+        lc.set_admin_needs_sys(False, who='MD1SYS')
+        self.assertFalse(lc.engine.find_login('md2bbb').sysop)            # back only with a new login
+
     def test_kick_and_ping_unknown(self):
         self.assertEqual(self.lc.kick_user('md9zzz', who='MD1SYS'), (False, 'no such local user'))
         self.assertEqual(self.lc.ping_link('nope'), (False, 'no such partner'))

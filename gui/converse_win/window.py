@@ -301,6 +301,9 @@ class ConverseWin(PoPTToplevel):
         self._admin_call.pack(side='left')
         self._button(row, 'cw_add', self._admin_add, lock=True).pack(side='left', padx=4)
         self._button(row, 'cw_remove', self._admin_del, lock=True).pack(side='left')
+        self._needs_sys = tk.BooleanVar(value=False)
+        ttk.Checkbutton(left, text=self._tr('cw_admin_needs_sys'), variable=self._needs_sys, image=self._lock_img,
+                        compound='left', command=self._needs_sys_switch).pack(anchor='w', pady=(4, 0))
         right = ttk.Frame(cols)
         right.pack(side='left', fill='both', expand=True)
         self._chanops = self._table(right, CHANOP_COLS, height=10, title_key='cw_chanops')
@@ -524,6 +527,7 @@ class ConverseWin(PoPTToplevel):
         self._fill(self._users.tree, model.user_rows(data))
         self._fill(self._admins.tree, model.admin_rows(data))
         self._fill(self._chanops.tree, model.chanop_rows(data))
+        self._needs_sys.set(bool(((data or {}).get('roles') or {}).get('admin_needs_sys')))
         self._fill(self._filters.tree, model.filter_rows(data, tr))
         self._fill(self._bans.tree, model.ban_rows(data, tr))
         for key, value in model.guard_rates(data).items():
@@ -586,7 +590,7 @@ class ConverseWin(PoPTToplevel):
             try:
                 if fnc == 'console':
                     ok, text = conv.console(conv.console_call(), *args)
-                elif fnc in ('set_roles', 'kick_user', 'set_guard_rules', 'ban_set'):
+                elif fnc in ('set_roles', 'kick_user', 'set_guard_rules', 'ban_set', 'set_admin_needs_sys'):
                     ok, text = getattr(conv, fnc)(*args, who=conv.console_call())
                 else:
                     ok, text = getattr(conv, fnc)(*args)
@@ -735,6 +739,9 @@ class ConverseWin(PoPTToplevel):
             return
         call = self._admins.tree.item(sel[0], 'values')[0]
         self._run('', 'set_roles', [c for c in self._roles()['admins'] if c != call], None, plain=True)
+
+    def _needs_sys_switch(self):
+        self._run('', 'set_admin_needs_sys', self._needs_sys.get(), plain=True)
 
     def _chanop_add(self):
         call = self._call_ok(self._chanop_call.get())

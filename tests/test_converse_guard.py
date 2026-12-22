@@ -364,20 +364,22 @@ class TestSecurityReview(unittest.TestCase):
     def test_roles_stay_local_on_import(self):
         """ SECURITY>CONVERSE-12 MUSS 2: a foreign export file must not bring converse admins or chanops """
         from cfg import cfg_transfer as T
-        old = {'admins': ['MD1SYS'], 'chanops': []}
-        new = {'admins': ['MD9EVL'], 'chanops': [{'call': 'MD9EVL', 'channel': 0}]}
+        old = {'admins': ['MD1SYS'], 'chanops': [], 'admin_needs_sys': True}
+        new = {'admins': ['MD9EVL'], 'chanops': [{'call': 'MD9EVL', 'channel': 0}], 'admin_needs_sys': False}
         kept = []
         T._keep_local_paths('converse', old, new, T.IMPORT_LOCAL_PATHS['converse'], kept)
-        self.assertEqual((new['admins'], new['chanops']), (['MD1SYS'], []))
-        self.assertEqual(sorted(kept), ['converse.admins', 'converse.chanops'])
+        self.assertEqual((new['admins'], new['chanops'], new['admin_needs_sys']), (['MD1SYS'], [], True))
+        self.assertEqual(sorted(kept), ['converse.admin_needs_sys', 'converse.admins', 'converse.chanops'])
 
     def test_roles_not_remote_settable(self):
         """ no remote=True in the schema for admins/chanops: PRP must never set them """
         from cfg.cfg_schema import check_remote_set
         cur = normalize_converse_cfg({})
-        new = normalize_converse_cfg({'admins': ['MD9EVL'], 'chanops': [{'call': 'MD9EVL', 'channel': 0}]})
+        new = normalize_converse_cfg({'admins': ['MD9EVL'], 'chanops': [{'call': 'MD9EVL', 'channel': 0}],
+                                      'admin_needs_sys': True})
         for path, value, current in (('converse', new, cur), ('converse.admins', new['admins'], []),
-                                     ('converse.chanops', new['chanops'], [])):
+                                     ('converse.chanops', new['chanops'], []),
+                                     ('converse.admin_needs_sys', True, False)):
             allowed, refused, _errors = check_remote_set(path, value, current)
             self.assertIsNone(allowed, path)
             self.assertTrue(refused, path)

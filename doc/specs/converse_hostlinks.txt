@@ -370,8 +370,13 @@ Abweichungen stehen in Abschnitt 9.
                          ändert die Listen (set_roles, Sicherheits-Audit);
                          sie gehen nie an andere Hosts und bleiben beim
                          Import lokal. Admin nur bei nachgewiesenem Call
-                         (login may_admin: AX.25/NET/ROM, kein Telnet-Gast,
-                         kein Call aus Alias/Reconnect; nie Bridge/Web).
+                         (login may_admin): allein per Call nur über
+                         AX.25/NET/ROM (kein Telnet-Gast, kein Call aus
+                         Alias/Reconnect); über virtuelle Ports (Telnet,
+                         TNC2-Emu, intern) nur mit SYS-Login; Bridge/Web
+                         nie. admin_needs_sys (ab Werk aus): immer nur mit
+                         SYS-Login; beim Einschalten verlieren angemeldete
+                         Admins ohne SYS die Rechte sofort.
                          /wall und /restart gehen ins Audit (ohne Text).
     kick_user(call)      meldet einen Nutzer dieses Hosts ab (USER -1,
                          Grund '/kick <Sysop>'); Nutzer anderer Hosts nicht.
