@@ -253,6 +253,22 @@ class MainLogTest(unittest.TestCase):
         self.assertEqual(od['by_task']['_mh_task'], {'count': 2, 'max_s': 5.75, 'sum_s': 9.36})
         self.assertIn('ax25PortHandler: Port N: send failed <CALL> <HEX>', main['patterns']['ERROR'])
 
+    def test_overload_slowest_format(self):
+        """ R42 (LOGS>CORE-9): 'slowest=<name> <s> s' counts the task's own time; first-round INFO lines apart """
+        with open(self.path, 'a', encoding='utf-8') as f:
+            f.write('2026-12-22 06:00:00.100 INFO     [core_tasker] PoPT core_tasker:160: Core-Tasker: overload, '
+                    'loop took 0.55 s, slowest=PoPTCoreTasker._1sec_task 0.41 s, done=22, still queued=0 '
+                    '(first round after start)\n'
+                    '2026-12-22 06:10:00.100 WARNING  [core_tasker] PoPT core_tasker:160: Core-Tasker: overload, '
+                    'loop took 2.72 s, slowest=PoPTCoreTasker._mh_task 2.5 s, done=3, still queued=4\n')
+        od = station_eval.read_main([self.path])['overload']
+        self.assertEqual((od['count'], od['max_s'], od['first']), (4, 5.75, 1))
+        self.assertEqual(od['by_task']['PoPTCoreTasker._mh_task'], {'count': 1, 'max_s': 2.5, 'sum_s': 2.5})
+        self.assertEqual(od['by_task']['PoPTCoreTasker._1sec_task']['max_s'], 0.41)
+        self.assertEqual(od['by_task']['_mh_task']['count'], 2)                    # old 'last task=' lines
+        out = station_eval.format_text(station_eval.evaluate([], [], main_paths=[self.path]))
+        self.assertIn('1 in the first round after start', out)
+
     def test_no_ip_password_or_call_in_output(self):
         res = station_eval.evaluate([], [], main_paths=[self.path])
         out = station_eval.format_text(res) + station_eval.to_json(res)
