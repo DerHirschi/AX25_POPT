@@ -93,6 +93,8 @@ Neu:
 - Routing: Ein Link auf ein eigenes Rufzeichen (Knoten-Call, jede eigene Station oder jeder Port-Call mit
   genauer SSID) oder auf den eigenen Alias wird abgelehnt, in GUI, CLI und Konsole. Ein solcher Link ergäbe
   eine Schleife.
+- Routing: Der Dialog „Neuer Link“ passt wieder auf 1280×720. Die Hinweise stehen hinter ⓘ, und Export-Filter
+  und Transit-Sperre stehen nebeneinander. Vorher lagen die Knöpfe bis zu 240 px unterhalb der Bildschirmkante.
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
   (ab Werk aus) schickt PoPT direkt nach dem eigenen Connect einmal SYS (bzw. den Login-Befehl der Station) und
   beantwortet genau ein altes Prompt "Enter password chars>" in den nächsten 30 Sekunden. Nur bei direkter

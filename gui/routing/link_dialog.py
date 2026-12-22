@@ -9,6 +9,7 @@ from ax25.ax25_netrom.codec import is_valid_call, norm_call
 from cfg.popt_config import POPT_CFG
 from core.routing.config import getNew_link_cfg, normalize_link, norm_alias, LOCAL_LINK_TYPES
 from fnc.str_fnc import get_strTab
+from gui.gui_classes.guiCL_info import info_icon
 from gui.routing.common import param_tip
 from gui.routing.param_tips import link_key
 from gui.routing.port_model import routing_ports, running_ports
@@ -22,6 +23,22 @@ TYPE_CHOICES = [
     ('I', 'rt_type_I'),
     ('F', 'rt_type_F'),
 ]
+
+
+FILTER_WRAP = 240           # px: texts in the export / transit boxes (side by side)
+
+
+WRAP_STYLE = 'RtWrap.TCheckbutton'
+
+
+def _wrap(check: ttk.Checkbutton):
+    """Long check texts of the filter boxes wrap: ttk.Checkbutton has no wraplength option, its style has
+    (set again each time, a theme change drops it)."""
+    try:
+        ttk.Style(check).configure(WRAP_STYLE, wraplength=FILTER_WRAP)
+        check.configure(style=WRAP_STYLE)
+    except tk.TclError:
+        pass        # style not available: the text stays in one line, the dialog only gets wider
 
 
 def port_choices(popt=None) -> dict:
@@ -124,8 +141,7 @@ class LinkDialog(tk.Toplevel):
         self._axip_port_entry = ttk.Entry(self._axip_frame, textvariable=self._axip_port, width=7)
         self._axip_port_entry.grid(row=0, column=3, padx=2)
         tip('axip_port', lbl, self._axip_port_entry)
-        ttk.Label(self._axip_frame, text=s('rt_hint_axip_empty')).grid(row=1, column=0, columnspan=4, sticky='w',
-                                                                        padx=2)
+        info_icon(self._axip_frame, s('rt_hint_axip_empty')).grid(row=0, column=4, padx=2)    # GUI-2: fit 1280x720
         row += 1
         self._hidden = tk.BooleanVar(self, value=data['hidden'])
         hidden = ttk.Checkbutton(frm, text=s('rt_chk_hidden'), variable=self._hidden)
@@ -148,14 +164,19 @@ class LinkDialog(tk.Toplevel):
         entry.grid(row=row, column=1, columnspan=3, sticky='w')
         tip('info', lbl, entry)
         row += 1
+        # export filter and transit lock side by side, their hints behind ⓘ (GUI-2>NETROM-8: the dialog was up to
+        # 240 px higher than 1280x720 and not resizable)
+        filters = ttk.Frame(frm)
+        filters.grid(row=row, column=0, columnspan=4, sticky='ew', pady=4)
+        filters.columnconfigure((0, 1), weight=1, uniform='filter')
         # export filter: links whose destinations are never announced on this link
-        exp = ttk.LabelFrame(frm, text=s('rt_lbl_export_filter'), padding=4)
-        exp.grid(row=row, column=0, columnspan=4, sticky='ew', pady=4)
-        ttk.Label(exp, text=s('rt_hint_export_filter'), wraplength=420, justify=tk.LEFT).pack(anchor='w')
+        exp = ttk.LabelFrame(filters, text=s('rt_lbl_export_filter'), padding=4)
+        exp.grid(row=0, column=0, sticky='nsew', padx=(0, 4))
+        info_icon(exp, s('rt_hint_export_filter')).pack(anchor='e')
         calls = sorted({c for c in (link_calls or []) if c != data['call']} | set(data.get('no_export_via', [])))
         self._export_calls = calls
         self._export = tk.Listbox(exp, selectmode=tk.MULTIPLE, height=min(6, max(2, len(calls))),
-                                  exportselection=False)
+                                  exportselection=False, width=14)
         for index, call in enumerate(calls):
             self._export.insert(tk.END, call)
             if call in data.get('no_export_via', []):
@@ -163,21 +184,21 @@ class LinkDialog(tk.Toplevel):
         self._export.pack(fill=tk.X, pady=2)
         tip('no_export_via', self._export)
         if not calls:
-            ttk.Label(exp, text=s('rt_hint_export_no_links')).pack(anchor='w')
+            ttk.Label(exp, text=s('rt_hint_export_no_links'), wraplength=FILTER_WRAP, justify=tk.LEFT).pack(anchor='w')
         # of everything learned over this link only the neighbour itself is announced on other links
         self._export_self = tk.BooleanVar(self, value=bool(data.get('export_self_only', False)))
         self._export_self_cb = ttk.Checkbutton(exp, text=s('rt_chk_export_self_only'), variable=self._export_self)
+        _wrap(self._export_self_cb)
         self._export_self_cb.pack(anchor='w')
         tip('export_self_only', self._export_self_cb)
-        row += 1
         # PoPT transit lock (no forwarding between this link and the marked links)
-        tra = ttk.LabelFrame(frm, text=s('rt_lbl_transit_lock'), padding=4)
-        tra.grid(row=row, column=0, columnspan=4, sticky='ew', pady=4)
-        ttk.Label(tra, text=s('rt_hint_transit_lock'), wraplength=420, justify=tk.LEFT).pack(anchor='w')
+        tra = ttk.LabelFrame(filters, text=s('rt_lbl_transit_lock'), padding=4)
+        tra.grid(row=0, column=1, sticky='nsew', padx=(4, 0))
+        info_icon(tra, s('rt_hint_transit_lock')).pack(anchor='e')
         t_calls = sorted({c for c in (link_calls or []) if c != data['call']} | set(data.get('no_transit_with', [])))
         self._transit_calls = t_calls
         self._transit = tk.Listbox(tra, selectmode=tk.MULTIPLE, height=min(6, max(2, len(t_calls))),
-                                   exportselection=False)
+                                   exportselection=False, width=14)
         for index, call in enumerate(t_calls):
             self._transit.insert(tk.END, call)
             if call in data.get('no_transit_with', []):
@@ -185,18 +206,17 @@ class LinkDialog(tk.Toplevel):
         self._transit.pack(fill=tk.X, pady=2)
         tip('no_transit_with', self._transit)
         if not t_calls:
-            ttk.Label(tra, text=s('rt_hint_export_no_links')).pack(anchor='w')
+            ttk.Label(tra, text=s('rt_hint_export_no_links'), wraplength=FILTER_WRAP, justify=tk.LEFT).pack(anchor='w')
         # transit between this link and other links only to / from the neighbour itself
         self._transit_self = tk.BooleanVar(self, value=bool(data.get('transit_self_only', False)))
         self._transit_self_cb = ttk.Checkbutton(tra, text=s('rt_chk_transit_self_only'), variable=self._transit_self)
+        _wrap(self._transit_self_cb)
         self._transit_self_cb.pack(anchor='w')
         tip('transit_self_only', self._transit_self_cb)
         row += 1
-        ttk.Label(frm, text=s('rt_hint_self_only_test'), wraplength=420, justify=tk.LEFT).grid(
-            row=row, column=0, columnspan=4, sticky='w')
-        row += 1
+        info_icon(frm, s('rt_hint_self_only_test')).grid(row=row, column=0, sticky='sw', pady=(8, 0))
         btn = ttk.Frame(frm)
-        btn.grid(row=row, column=0, columnspan=4, sticky='e', pady=(8, 0))
+        btn.grid(row=row, column=1, columnspan=3, sticky='e', pady=(8, 0))
         ttk.Button(btn, text=s('rt_btn_apply'), command=self._save).pack(side=tk.LEFT, padx=2)
         ttk.Button(btn, text=s('rt_btn_cancel'), command=self.destroy).pack(side=tk.LEFT, padx=2)
         self._update_state()
