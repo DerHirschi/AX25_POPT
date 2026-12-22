@@ -103,6 +103,16 @@ GAME_INVITE_LEVELS = ('off', 'online', 'pn')     # PRIO 79
 _PROFILE_ID_CHARS = frozenset('abcdefghijklmnopqrstuvwxyz0123456789.-')
 
 
+# longest value of a field a station sets itself (CLI NAME/QTH/LOC/ZIP/PRMAIL/EMAIL/WEB, #NAM# lines)
+SELF_SET_MAX = {attr: n for _key, attr, n in PUBLIC_PERSONAL_FIELDS + (SYSOP_FIELDS[0],)}
+
+
+def clean_user_field(attr: str, value) -> str:
+    """ Text a station sends for one of its own fields: printable only (no ESC, BEL, NUL ...), one line,
+        cut to the length the views show (SELF_SET_MAX, 40 for an unknown field). '' for no text. """
+    return _clean_text(value, SELF_SET_MAX.get(attr, 40))
+
+
 def valid_profile_id(value) -> bool:
     """ PRIO 62: id of a system profile (file name of cfg/sysprofile/<id>.ini): a-z, 0-9, '.', '-',
         1-32 characters, starting with a letter or digit. """

@@ -63,5 +63,52 @@ class UserDBSortTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(self.all, set(self.db.get_sort_entr('dist', True)))
 
 
+class UserDBDeleteDuringSaveTest(TmpDataDirMixin, unittest.TestCase):
+    def test_delete_from_gui_during_save(self):
+        """ del_entry() takes the lock like get_entry(): a delete during the snapshot waits for it """
+        import threading
+        from UserDB.UserDBmain import UserDB, Client
+        db = UserDB()
+        started = []
+
+        class _Trigger(Client):
+            @property
+            def Name(self):
+                if not started:
+                    worker = threading.Thread(target=db.del_entry, args=('MD3ABC',))
+                    started.append(worker)
+                    worker.start()
+                    worker.join(0.3)        # with the lock it waits until the snapshot is done
+                return 'x'
+
+        for n in range(5):
+            db.db[f'MD{n}ABC'] = Client()
+        db.db['MD1TRG'] = _Trigger()
+        with self.assertLogs(logger, level='INFO') as logs:
+            db.save_data()
+        started[0].join(2)
+        self.assertFalse([r for r in logs.records if r.levelname == 'ERROR'], logs.output)
+        with open('data/UserDB.json') as file:
+            saved = json.load(file)
+        self.assertIn('MD1TRG', saved)
+        self.assertIn('MD3ABC', saved)          # snapshot taken before the delete
+        self.assertNotIn('MD3ABC', db.db)
+
+
+class CleanUserFieldTest(unittest.TestCase):
+    """ clean_user_field(): text a station sets for its own fields (CLI NAME/QTH/..., #NAM#) """
+
+    def test_control_characters_and_length(self):
+        from UserDB.UserDBmain import clean_user_field, SELF_SET_MAX
+        self.assertEqual('M [2Jax', clean_user_field('Name', 'M\x1b[2Jax'))
+        self.assertEqual('A B', clean_user_field('QTH', 'A\x07\x00B'))
+        self.assertEqual(SELF_SET_MAX['Name'], len(clean_user_field('Name', 'x' * 500)))
+        self.assertEqual(40, len(clean_user_field('Unknown', 'y' * 500)))
+        self.assertEqual('Ärger-Öse', clean_user_field('QTH', 'Ärger-Öse'))
+        self.assertEqual('', clean_user_field('Name', None))
+        self.assertEqual('', clean_user_field('Name', b'bytes'))
+        self.assertEqual({'Name', 'QTH', 'LOC', 'ZIP', 'Land', 'PRmail', 'HTTP', 'Email'}, set(SELF_SET_MAX))
+
+
 if __name__ == '__main__':
     unittest.main()
