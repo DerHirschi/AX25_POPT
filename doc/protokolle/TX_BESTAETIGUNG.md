@@ -70,6 +70,12 @@ fallback applies (section 5).
    - Only Dire Wolf's own order counts: `PTT k = 1`, the `[kL]` lines, `PTT k = 0` (measured with 1.6).
      A `PTT k = 0` without `PTT k = 1` before it and a `[kL]` line outside a transmission are ignored and
      counted in `stats['stray']` (§5b).
+   - After a port restart on the same instance the new matcher can get the end of a transmission of the old
+     port: measured in DEV-TNC's U2c long run (67 min, 7 such restarts): 1 stray line each in 5 of them, no
+     wrong confirmation. Known limit, accepted: if the new port writes a frame with exactly the same key
+     (e.g. a repeated SABM) before the old frame's `PTT k = 1` line, that old transmission can confirm it.
+     Its `t_end` is then early by at most one transmission, so T1 starts a little early; the time limits
+     (§5a) and the T1 caps (§5 rule 6) stay. Not seen in the run (port connect and init take about 0.6 s).
 4. Half duplex: The end of the transmission is correct for each of its frames, because the other station can
    only answer after it. Full duplex (`parm_kiss_F_Duplex=1`): stage 1 has no confirmation; the port then
    reports no frames.
