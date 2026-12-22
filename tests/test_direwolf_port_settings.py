@@ -169,6 +169,19 @@ class TestModel(_Files):
         self.assertTrue(any('PBEACON' in a[0] for _t, k, a in hints if k == 'dw_err_text'))
         self.assertEqual(dm.conf_hints(dict(conf=''))[0][1], 'dw_hint_no_conf')
         self.assertEqual(dm.conf_hints(dict(conf=self.conf + 'x'))[0][0], 'down')
+        self.assertNotIn('dw_hint_channels', keys)                   # one channel: no hint
+
+    def test_conf_hint_two_channels(self):
+        """ Lückenprüfung L1: an own conf with ACHANNELS 2 - one PoPT port per channel """
+        two = os.path.join(self.tmp.name, 'two.conf')
+        with open(two, 'w') as f:
+            f.write('ADEVICE plughw:1,0\nACHANNELS 2\nCHANNEL 0\nMYCALL MD1ABC\nMODEM 1200\n'
+                    'CHANNEL 1\nMYCALL MD1ABC-1\nMODEM 9600\nKISSPORT 10095\nAGWPORT 0\n')
+        hints = {k: a for _t, k, a in dm.conf_hints(dict(conf=two))}
+        self.assertEqual(hints.get('dw_hint_channels'), ('0, 1',))
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            self.assertIn('0, 1', get_strTab('dw_hint_channels', lang).format('0, 1'), lang)
 
     def test_status(self):
         self.assertEqual(dm.status_of(None)[1], 'dw_st_not_loaded')

@@ -324,6 +324,9 @@ def conf_hints(form: dict, port_cfg=None):
     hints = [('wait', 'dw_err_text', (w,)) for w in info.warnings()]
     if info.kiss_port:
         hints.append(('up', 'dw_hint_kissport', (info.kiss_port,)))
+    channels = conf_file_channels(conf)
+    if len(channels) > 1:       # Lückenprüfung L1: two channels only with an own conf; one PoPT port per channel
+        hints.append(('wait', 'dw_hint_channels', (', '.join(str(c) for c in channels),)))
     if info.gpio_pins:
         pins = ', '.join(str(p) for _c, p, _l in info.gpio_pins)
         hints.append(('wait', 'dw_hint_gpio', (pins,)))
@@ -408,3 +411,13 @@ def timing_rows(rows, form: dict) -> list:
         stored, so the check can report it and the user can clear it """
     stored = str(form.get('g_dcd_gpio', -1)).strip() not in ('', '-1')
     return [k for k in rows if k != 'dcd_gpio' or 'gpio' in dwc.ptt_types() or stored]
+
+
+def conf_file_channels(path: str) -> list:
+    """ radio channels of an own direwolf.conf (direwolf_conf.conf_channels), [] if it cannot be read """
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            text = f.read(256 * 1024)
+    except OSError:
+        return []
+    return sorted(dwc.conf_channels(text))

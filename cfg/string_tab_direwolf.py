@@ -34,6 +34,10 @@ _DE_EN = {
                       'Paths are only set here locally, never remotely. PoPT does not change the direwolf.conf.'),
     'dw_hint_no_conf': ('Keine direwolf.conf gewählt.', 'No direwolf.conf chosen.'),
     'dw_hint_kissport': ('KISS-Port laut direwolf.conf: {}', 'KISS port in direwolf.conf: {}'),
+    'dw_hint_channels': ('direwolf.conf hat die Funkkanäle {}: je Kanal ein eigener Port mit diesem KISS-Port und '
+                         'seinem KISS-Kanal (KISS-Einstellungen des Ports).',
+                         'direwolf.conf has the radio channels {}: one port per channel, with this KISS port and '
+                         'its KISS channel (KISS settings of the port).'),
     'dw_hint_gpio': ('PTT über GPIO-Pin {} – nicht zugleich im GPIO-Werkzeug von PoPT verwenden.',
                      'PTT on GPIO pin {} – do not use it in the PoPT GPIO tool at the same time.'),
     'dw_err_text': ('{}', '{}'),
@@ -239,6 +243,24 @@ _TR_DIREWOLF = {
     'dw_hint_no_conf': ('Geen direwolf.conf gekozen.', 'Aucun direwolf.conf choisi.', 'Nevybrán direwolf.conf.',
                         'Nie wybrano direwolf.conf.', 'Nenhum direwolf.conf escolhido.', 'Nessun direwolf.conf scelto.',
                         'direwolf.conf не выбран.', 'direwolf.conf не вибрано.', 'Ningún direwolf.conf elegido.'),
+    'dw_hint_channels': ('direwolf.conf heeft de radiokanalen {}: per kanaal een eigen poort met deze KISS-poort en '
+                         'zijn KISS-kanaal (KISS-instellingen van de poort).',
+                         'direwolf.conf a les canaux radio {} : un port par canal, avec ce port KISS et son canal '
+                         'KISS (réglages KISS du port).',
+                         'direwolf.conf má rádiové kanály {}: pro každý kanál vlastní port s tímto portem KISS a '
+                         'jeho kanálem KISS (nastavení KISS portu).',
+                         'direwolf.conf ma kanały radiowe {}: dla każdego kanału osobny port z tym portem KISS i '
+                         'jego kanałem KISS (ustawienia KISS portu).',
+                         'O direwolf.conf tem os canais de rádio {}: uma porta por canal, com esta porta KISS e o '
+                         'seu canal KISS (definições KISS da porta).',
+                         'direwolf.conf ha i canali radio {}: una porta per canale, con questa porta KISS e il suo '
+                         'canale KISS (impostazioni KISS della porta).',
+                         'В direwolf.conf радиоканалы {}: для каждого канала свой порт с этим портом KISS и его '
+                         'каналом KISS (настройки KISS порта).',
+                         'У direwolf.conf радіоканали {}: для кожного каналу свій порт з цим портом KISS і його '
+                         'каналом KISS (налаштування KISS порту).',
+                         'direwolf.conf tiene los canales de radio {}: un puerto por canal, con este puerto KISS y '
+                         'su canal KISS (ajustes KISS del puerto).'),
     'dw_hint_kissport': ('KISS-poort volgens direwolf.conf: {}', 'Port KISS selon direwolf.conf : {}',
                          'Port KISS podle direwolf.conf: {}', 'Port KISS wg direwolf.conf: {}',
                          'Porta KISS no direwolf.conf: {}', 'Porta KISS in direwolf.conf: {}',
