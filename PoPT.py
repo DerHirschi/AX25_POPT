@@ -104,14 +104,15 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--converse-host', metavar='on|off', choices=('on', 'off'), default=None,
                        help="switch the converse host links on or off (with the next start; local only)")
     tools.add_argument('--converse-link', nargs=2, metavar=('add|del', 'SPEC'), default=None,
-                       help="add or remove a converse host link: add NAME,CALL,l2|l4|accept[,PORT] or "
-                            "NAME,[CALL],tcp,HOST,TCP_PORT[,PORT]; del NAME")
+                       help="add or remove a converse host link: add NAME,CALL,l2|l4|accept[,PORT], "
+                            "NAME,[CALL],accept,[PORT],HOST or NAME,[CALL],tcp,HOST,TCP_PORT[,PORT]; del NAME")
     tools.add_argument('--converse-via', metavar='DIGI[,DIGI]', default=None,
                        help="--converse-link add with mode l2 (or tcp with --converse-fallback l2): digipeaters")
     tools.add_argument('--converse-fallback', metavar='l2|l4', choices=('l2', 'l4'), default=None,
                        help="--converse-link add with mode tcp: dialed when TCP fails")
     tools.add_argument('--converse-to-radio', action='store_true',
-                       help="--converse-link add with mode tcp: lines of this partner may go to radio")
+                       help="--converse-link add with mode tcp (or accept with HOST): lines of this partner may "
+                            "go to radio")
     tools.add_argument('--converse-listen', metavar='on|off', choices=('on', 'off'), default=None,
                        help="switch the converse TCP server for host links on or off (default 127.0.0.1:3600)")
     tools.add_argument('--converse-bind', metavar='IP', default=None, help="--converse-listen: bind address")

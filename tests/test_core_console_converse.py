@@ -21,7 +21,8 @@ class FakeCfg:
         self.converse = ccfg.normalize_converse_cfg(converse or {})
         self.stations = {'MD1NOD': {'stat_parm_cli': CLI_TYP_NODE}, 'MD1ABC': {'stat_parm_cli': CLI_TYP_SYSOP}}
         telnet = {'parm_PortTyp': 'TELNET', 'parm_PortParm': ('127.0.0.1', 10095)}
-        self.ports = ports if ports is not None else {0: {'parm_PortTyp': 'KISSTCP'}, 1: telnet}
+        self.ports = ports if ports is not None else {0: {'parm_PortTyp': 'KISSTCP'}, 1: telnet,
+                                                      2: {'parm_PortTyp': 'TNC2-EMU'}, 3: {'parm_PortTyp': 'INTERN'}}
         self.routing = {'node_call': node_call}
         self.web = {'sys': {'port': 10096}, 'bbs': {'port': 10097}}
         self.stored = []
@@ -198,9 +199,31 @@ class TestLink(Base):
         cfg = FakeCfg()
         self.assertEqual(self.link(cfg, 'add', 'md2nod,MD2NOD,l2,5'), 2)
         self.assertIn('port 5 does not exist', self.text())
-        self.assertEqual(self.link(cfg, 'add', 'md2nod,MD2NOD,l2,1'), 2)
-        self.assertIn('Telnet port', self.text())
+        # CONVERSE-1: no virtual port, as the GUI offers it (also as fallback port of a TCP link)
+        for spec, typ in (('md2nod,MD2NOD,l2,1', 'TELNET'), ('md2nod,MD2NOD,l2,2', 'TNC2-EMU'),
+                          ('md2nod,MD2NOD,l4,3', 'INTERN'), ('md4,MD4CVS,tcp,192.0.2.20,10093,2', 'TNC2-EMU')):
+            with self.subTest(spec=spec):
+                self.assertEqual(self.link(cfg, 'add', spec, fallback='l2' if 'tcp' in spec else None), 2)
+                self.assertIn(f'is a {typ} port', self.out[-1])
         self.assertEqual(cfg.stored, [])
+        self.assertEqual(self.link(cfg, 'add', 'md2nod,MD2NOD,l2,0'), 0, self.out)       # counter check: radio
+
+    def test_accept_with_address(self):
+        cfg = FakeCfg()
+        self.assertEqual(self.link(cfg, 'add', 'md5cvs,MD5CVS,accept,,192.0.2.30', to_radio=True), 0, self.out)
+        link = cfg.converse['host_links'][0]
+        self.assertEqual((link['mode'], link['addr'], link['to_radio'], link['port_id']),
+                         ('accept', '192.0.2.30', True, -1))
+        self.assertNotIn('192.0.2.30', json.dumps(self.audit))
+        self.assertEqual(self.audit[0][1]['to_radio'], True)
+        self.assertEqual(self.link(cfg, 'add', 'md6cvs,,accept,0,192.0.2.31'), 0, self.out)   # call may be empty
+        self.assertEqual(cfg.converse['host_links'][1]['port_id'], 0)
+        for spec, kw in (('x,MD5CVS,accept,,0.0.0.0', {}), ('x,MD5CVS,accept,,224.0.0.1', {}),
+                         ('x,MD5CVS,accept,,192.0.2.30', dict(fallback='l2')),
+                         ('x,MD5CVS,accept,3,192.0.2.30', {}), ('x,MD5CVS,accept', dict(to_radio=True))):
+            with self.subTest(spec=spec, kw=kw):
+                self.assertEqual(self.link(cfg, 'add', spec, **kw), 2)
+        self.assertEqual(len(cfg.converse['host_links']), 2)
 
     def test_bad_name_is_reported_not_dropped(self):
         cfg = FakeCfg()

@@ -224,7 +224,7 @@ Neu:
   aus `aplay -l` (Paket alsa-utils; nur Linux), mit einem Beispielaufruf. Hat die Aufnahme-Karte keine
   Wiedergabe, zeigt das Beispiel einen Platzhalter für die zweite Karte; PoPT rät kein Paar. Es ändert keine Einstellung und läuft auch, wenn PoPT gerade läuft.
 - Ohne GUI: Converse-Hostlinks an der Konsole. `--converse-host on|off` ist der Hauptschalter,
-  `--converse-link add NAME,CALL,l2|l4|accept[,PORT]` bzw. `add NAME,[CALL],tcp,HOST,TCP-PORT[,PORT]` und
+  `--converse-link add NAME,CALL,l2|l4|accept[,PORT]` bzw. `add NAME,[CALL],tcp,HOST,TCP-PORT[,PORT]`, `add NAME,[CALL],accept,[PORT],HOST` und
   `--converse-link del NAME` pflegen die Partner (dazu `--converse-via`, `--converse-fallback l2|l4`,
   `--converse-to-radio`). `--converse-listen on|off` mit `--converse-bind`/`--converse-port` schaltet den
   TCP-Server für Hostlinks (Standard 127.0.0.1:3600; eine offene Adresse fragt nach oder braucht `--yes`). Jeder Befehl kennt

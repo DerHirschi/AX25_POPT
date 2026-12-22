@@ -5,6 +5,7 @@ Converse host links without GUI (gap K2 of the Pi node audit, R43; sketch approv
     python3 PoPT.py --converse-link add md2nod,MD2NOD-3,l2,0            # NAME,CALL,MODE[,PORT]: l2 needs a port
     python3 PoPT.py --converse-link add md3nod,MD3NOD,l4                # over NET/ROM
     python3 PoPT.py --converse-link add md4cvs,,tcp,192.0.2.20,3600     # TCP partner (call may be empty)
+    python3 PoPT.py --converse-link add md5cvs,MD5CVS,accept,,192.0.2.30  # waits; may also come over TCP from there
     python3 PoPT.py --converse-link add md4cvs,MD4CVS,tcp,192.0.2.20,3600,0 --converse-fallback l2
     python3 PoPT.py --converse-link del md2nod
     python3 PoPT.py --converse-listen on --converse-bind 127.0.0.1 --converse-port 10093
@@ -39,8 +40,11 @@ SWITCHES = ('on', 'off')
 LINK_ACTIONS = ('add', 'del')
 FALLBACKS = ('l2', 'l4')
 TELNET_TYPE = 'TELNET'
+# no radio way: never a host link port, as the GUI offers it (gui radio_ports / cli LocalConverse; CONVERSE-1)
+VIRTUAL_PORT_TYPES = ('TELNET', 'TNC2-EMU', 'INTERN')
 SAVE_WAIT_S = 10
-LINK_HELP = 'NAME,CALL,MODE[,PORT] (MODE l2|l4|accept) or NAME,[CALL],tcp,HOST,TCP_PORT[,PORT]'
+LINK_HELP = ('NAME,CALL,MODE[,PORT] (MODE l2|l4|accept), NAME,[CALL],accept,[PORT],HOST or '
+             'NAME,[CALL],tcp,HOST,TCP_PORT[,PORT]')
 AUDIT_NOT_WRITTEN = 'note: audit line not written (see log)'
 NOTE_OPEN_BIND = ("note: the converse TCP server is reachable from the network: host links are not encrypted; "
                   "it accepts only configured partners from their address")
@@ -129,6 +133,16 @@ def parse_link(spec, via=None, fallback=None, to_radio=False) -> dict:
             if fallback == 'l2' and len(parts) != 6:
                 raise ConverseSpecError('--converse-fallback l2 needs the radio port as 6th value')
             raw['fallback'] = fallback
+    elif mode == 'accept' and len(parts) == 5:
+        # 'accept' with an address (CONVERSE-1 (1)): the partner may also come over TCP from there
+        error = check_partner_addr(parts[4])
+        if error:
+            raise ConverseSpecError(error)
+        if parts[3]:
+            raw['port_id'] = _int(parts[3], 'port', 0, 10 ** 6)
+        if fallback:
+            raise ConverseSpecError('--converse-fallback only goes with mode tcp')
+        raw.update(addr=parts[4], to_radio=bool(to_radio))
     else:
         if len(parts) > 4:
             raise ConverseSpecError(f"{mode}: expected NAME,CALL,{mode}[,PORT], got '{spec}'")
@@ -141,7 +155,7 @@ def parse_link(spec, via=None, fallback=None, to_radio=False) -> dict:
         if fallback:
             raise ConverseSpecError('--converse-fallback only goes with mode tcp')
         if to_radio:
-            raise ConverseSpecError('--converse-to-radio only goes with mode tcp')
+            raise ConverseSpecError('--converse-to-radio only goes with mode tcp (or accept with an address)')
     if via:
         if mode != 'l2' and raw.get('fallback') != 'l2':
             raise ConverseSpecError('--converse-via only goes with mode l2 (or tcp with --converse-fallback l2)')
@@ -329,8 +343,9 @@ def run_link(cfg, action: str, spec: str, via=None, fallback=None, to_radio=Fals
             if port_cfg is None:
                 out(f"--converse-link: port {entry['port_id']} does not exist; nothing changed")
                 return EXIT_ERROR
-            if str(port_cfg.get('parm_PortTyp', '')).upper() == TELNET_TYPE:
-                out(f"--converse-link: port {entry['port_id']} is a Telnet port, no radio port; nothing changed")
+            port_type = str(port_cfg.get('parm_PortTyp', '')).upper()
+            if port_type in VIRTUAL_PORT_TYPES:
+                out(f"--converse-link: port {entry['port_id']} is a {port_type} port, no radio port; nothing changed")
                 return EXIT_ERROR
         index = next((i for i, link in enumerate(links) if link['name'] == entry['name']), None)
         if index is None:
@@ -354,7 +369,7 @@ def run_link(cfg, action: str, spec: str, via=None, fallback=None, to_radio=Fals
     detail = dict(name=entry['name'], mode=entry['mode'], port=entry['port_id'])
     if entry.get('fallback'):
         detail['fallback'] = entry['fallback']
-    if entry['mode'] == 'tcp':
+    if entry['mode'] == 'tcp' or entry.get('addr'):
         detail['to_radio'] = entry.get('to_radio') is True
     _audit(verb, out, call=entry['call'], **detail)
     out(f'Converse {text} - takes effect with the next PoPT start')
