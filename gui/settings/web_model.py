@@ -174,6 +174,34 @@ def needs_choice_confirm(key: str, old: str, new: str) -> bool:
     return key == 'map_tiles' and new == 'fetch' and old != 'fetch'
 
 
+def map_source_hint(mode: str, lang: int, info_fn=None):
+    """ PRIO 66 O2: (tag, text) under web.bbs.map_tiles for an offline source ('folder', 'mbtiles'): is it there,
+    readable, which zoom levels; None for the other modes. info_fn: core.map.tile_source.source_info (tests). """
+    if mode not in ('folder', 'mbtiles'):
+        return None
+    if info_fn is None:
+        from core.map.tile_source import source_info as info_fn
+    try:
+        info = info_fn(mode)
+    except Exception:           # noqa: BLE001 - a hint only
+        info = None
+    what = (('Ordner data/map_tiles_web', 'folder data/map_tiles_web') if mode == 'folder'
+            else ('Datei data/map_tiles_web.mbtiles', 'file data/map_tiles_web.mbtiles'))
+    name = text_of(what, lang)
+    if not info or not info.get('exists'):
+        return 'wait', text_of(('{} fehlt - die Karte zeigt nur das Gitter.',
+                                '{} missing - the map shows the grid only.'), lang).format(name)
+    zoom = info.get('zoom')
+    if not info.get('usable'):
+        text = (('{} nicht lesbar - die Karte zeigt nur das Gitter.', '{} not readable - the map shows the grid only.')
+                if mode == 'mbtiles' else
+                ('{} ohne Zoomordner - die Karte zeigt nur das Gitter.', '{} without zoom folders - grid only.'))
+        return 'down', text_of(text, lang).format(name)
+    if zoom is None:
+        return 'up', text_of(('{} gefunden.', '{} found.'), lang).format(name)
+    return 'up', text_of(('{} gefunden, Zoom {}-{}.', '{} found, zoom {}-{}.'), lang).format(name, zoom[0], zoom[1])
+
+
 def plain_warning(area: str, form_area: dict, lang: int):
     """ Lasting warning next to the switch while allow_plain is on: (tag, text) or None. """
     if not form_area.get('allow_plain'):
