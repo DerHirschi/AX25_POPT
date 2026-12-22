@@ -43,6 +43,7 @@ from bbs import bbs_mail_beacon as mail_beacon
 from bbs.bbs_passive_fwd import PassiveForward, heard_calls
 from bbs import bbs_submit as submit
 from bbs import bbs_net_data as net_data
+from bbs import bbs_fwdneg as fwdneg
 from bbs.bbs_net_data import NetDayStore
 from bbs.bbs_status import BBSStatus, ACTIVE_STATES, PENDING_FLAGS, ST_ERROR, ST_BLOCKED, ST_OFF
 from bbs.bbs_bid import OwnBids
@@ -757,6 +758,91 @@ class BBS:
         BBS_LOG.info(log_tag + f"MID: {mid}")
         BBS_LOG.info(log_tag + f"Msg: {msg}")
         self._port_handler.api.set_pmsMailAlarm()
+
+    #############################################
+    # 58e FWDNEG (doc/protokolle/bbs_fwdneg.md): negotiation between two PoPT BBS. Off by default
+    # ('fwdneg_accept'). The result is a draft for the partner dialog; nothing is stored without the sysop's click.
+    FWDNEG_DRAFTS_MAX = 20
+
+    def _fwdneg_shared(self) -> dict:
+        shared = getattr(self, '_fwdneg_state', None)
+        if shared is None:
+            shared = self._fwdneg_state = dict(rate=fwdneg.RateGuard(), codes=fwdneg.OneTimeCodes(), busy=set(),
+                                               drafts=[], lock=threading.Lock())
+        return shared
+
+    def fwdneg_caps(self) -> dict:
+        """ what this box offers / can do (side A offer, side B decision); bin: PoPT knows FBB B only """
+        bin_caps = ['B'] if self._pms_cfg.get('bin_mode', True) else []
+        return fwdneg.new_offer(str(self._own_bbs_address).upper(), (), bin_caps, True, True)
+
+    def fwdneg_sf_password(self, call: str) -> str:
+        """ S&F password of a call the UserDB knows as BBS (spec 6.1 a); '' else. Never logged. """
+        try:
+            ent = self.get_userDB().get_entry(str(call or '').upper().split('-')[0], add_new=False)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_fwdneg_pw', type(ex).__name__),
+                          self._logTag + f'FWDNEG: UserDB not readable ({type(ex).__name__}), access fails')
+            return ''
+        if not ent or str(getattr(ent, 'TYP', '') or '').upper() != 'BBS':
+            return ''
+        return str(getattr(ent, 'bbs_pw', '') or '')
+
+    def fwdneg_env(self, via_digi: bool = False) -> dict:
+        """ environment of side B (cliBOX) for bbs_fwdneg.NegB """
+        shared = self._fwdneg_shared()
+        block = self._pms_cfg.get('fwdneg_block', []) or []
+        return dict(enabled=bool(self._pms_cfg.get('fwdneg_accept', False)), via_digi=bool(via_digi),
+                    blocked={str(c).upper().split('-')[0] for c in block},
+                    sf_password=self.fwdneg_sf_password, codes=shared['codes'], rate=shared['rate'],
+                    busy=shared['busy'], caps=self.fwdneg_caps(),
+                    send_path=bool(self._pms_cfg.get('fwdneg_send_path', True)))
+
+    def fwdneg_issue_code(self, call: str) -> str:
+        """ one-time code for the sysop of the other box (spec 6.1 b): sysop only (GUI / sysop CLI) """
+        call = str(call or '').upper().split('-')[0]
+        if not call:
+            return ''
+        BBS_LOG.info(self._logTag + f'FWDNEG: one-time code released for {call}')
+        return self._fwdneg_shared()['codes'].issue(call)
+
+    def fwdneg_draft(self, draft: dict) -> bool:
+        """ a finished negotiation: keep the draft for the partner dialog and tell the sysop by PN. Never stored
+            as a partner here. """
+        if not isinstance(draft, dict) or not draft.get('call'):
+            return False
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            drafts = [d for d in shared['drafts'] if d.get('call') != draft['call']]
+            drafts.append(dict(draft, time=time.time()))
+            shared['drafts'] = drafts[-self.FWDNEG_DRAFTS_MAX:]
+        BBS_LOG.info(self._logTag + f"FWDNEG: draft for {draft['call']} ready (side {draft.get('side', '?')})")
+        yes_no = {True: 'yes', False: 'no'}
+        text = (f"Forward negotiation with {draft['call']} finished.\r"
+                f"Nothing is stored yet: open the partner settings and confirm the draft.\r\r"
+                f"H address: {draft.get('haddr') or '-'}\r"
+                f"PN: {yes_no[bool(draft.get('pn'))]}   BL: {yes_no[bool(draft.get('bl'))]}   "
+                f"BIN: {','.join(draft.get('bin') or ()) or '-'}\r"
+                f"Window (UTC): {draft.get('window') or 'always'}\r")
+        try:
+            self.send_sysop_msg('FWDNEG', text)
+        except Exception as ex:
+            BBS_LOG.error(self._logTag + f'FWDNEG: sysop PN failed: {ex!r}')
+        return True
+
+    def get_fwdneg_drafts(self) -> list:
+        shared = self._fwdneg_shared()
+        with shared['lock']:
+            return [dict(d) for d in shared['drafts']]
+
+    def drop_fwdneg_draft(self, call: str) -> bool:
+        """ after the sysop stored or rejected it """
+        shared = self._fwdneg_shared()
+        call = str(call or '').upper()
+        with shared['lock']:
+            before = len(shared['drafts'])
+            shared['drafts'] = [d for d in shared['drafts'] if d.get('call') != call]
+            return len(shared['drafts']) != before
 
     #############################################
     # Forward refused on the way (KOORDINATION>BBS-42)

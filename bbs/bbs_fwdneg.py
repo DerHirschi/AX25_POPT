@@ -349,6 +349,11 @@ class NegB(_Neg):
     def _release(self):
         self.env.get('busy', set()).discard(self.peer)
 
+    def close(self):
+        """ the connection went away: give the call free, no draft """
+        if not self.done:
+            self._abort(R_TIMEOUT, send=False)
+
     def _abort(self, reason: str, send: bool = True) -> list:
         out = super()._abort(reason, send)
         if reason != R_BUSY:
