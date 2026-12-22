@@ -1333,6 +1333,11 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Hauptfenster, obere Statusleiste: VS/VR zeigt die Werte jetzt in dieser Reihenfolge (vorher standen V(R) und
+  V(S) vertauscht). N2 wird über 10 Wiederholungen orange, wie vorgesehen; vorher blieb es gelb.
+- Hauptfenster, untere Statusleiste: Das Zustandsfeld („-------“) hat bei Digi-Link, Pipe oder ohne Verbindung
+  keinen Klick mehr. Vorher blieb der Klick der vorigen Verbindung stehen (Priv oder Dateiübertragungs-Manager).
+  Bei einer normalen Verbindung öffnet der Klick wie bisher Priv.
 - Assistenten: Das PoPT-Logo im Assistentenfenster gehört jetzt zum Fenster selbst. Vorher konnte es nach einem
   Fehler in einem anderen Fenster mit „image pyimage… doesn't exist“ ausfallen; dann zeichnet der Assistent sein
   eigenes Symbol. get_image() nimmt dafür optional das Fenster (master) an.
