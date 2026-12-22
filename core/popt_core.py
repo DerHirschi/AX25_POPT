@@ -123,6 +123,8 @@ class PoPTCore(object):
             setattr(self, name, None)
         self._closing       = False
         self._data_dir_id   = data_dir_id()
+        self._stop_request  = None          # PoPT.py: core.headless.ShutdownRequest (signals, GUI, restart)
+        self.restart_by     = ''            # request_restart(): who asked; PoPT.py starts PoPT again after the end
         try:
             self._init_parts(gui_app, start_blocked)
         except Exception:
@@ -353,6 +355,46 @@ class PoPTCore(object):
         api = getattr(self, 'api', None)
         if api is not None:
             self._close_step('monitor message', api.sysmsg_to_gui, text)
+
+    def attach_stop_request(self, stop_request):
+        """ PoPT.py: the ShutdownRequest the GUI or the headless loop waits on """
+        self._stop_request = stop_request
+
+    @property
+    def can_restart(self) -> bool:
+        """ request_restart() can work now: a stop request is attached (PoPT.py) and PoPT is not ending yet.
+            For callers that answer before they ask (PRP admin: error answer instead of 'ok'). """
+        stop = getattr(self, '_stop_request', None)
+        return (stop is not None and not self.restart_by and not getattr(self, '_closing', False)
+                and not stop.is_set())
+
+    def request_restart(self, by: str = '', call: str = '') -> bool:
+        """ Normal end (data saved) and a new start of PoPT afterwards (core/restart.py; as a systemd service the
+            service manager starts it again). by: who asks ('prp', 'gui', ...), call: the station, for the audit.
+            False when PoPT cannot stop on its own (no stop request attached) or a restart is already asked for.
+            Never raises. """
+        stop = getattr(self, '_stop_request', None)
+        if stop is None:
+            logger.error(f"PH: restart by {by or '?'} refused: no stop request attached")
+            return False
+        if self.restart_by or getattr(self, '_closing', False) or stop.is_set():
+            # a second request() would end the process at once (ShutdownRequest: second signal)
+            logger.warning(f"PH: restart by {by or '?'} ignored: PoPT is already ending")
+            return False
+        self.restart_by = str(by or 'unknown')
+        try:
+            from core.security import get_security
+            get_security().audit('core', 'restart', call=str(call or ''), by=self.restart_by)
+        except Exception as ex:     # noqa: the audit never stops the restart
+            logger.error(f"PH: restart audit not written: {ex!r}")
+        logger.warning(f"PH: restart by {self.restart_by}{' (' + str(call) + ')' if call else ''}")
+        try:
+            stop.request(f'restart by {self.restart_by}')
+        except Exception as ex:     # noqa: never raise to the caller (PRP port thread)
+            logger.error(f"PH: restart request failed: {ex!r}")
+            self.restart_by = ''
+            return False
+        return True
 
     def data_dir_ok(self) -> bool:
         """ the data folder is still the one PoPT started with (not removed, renamed or replaced); True when that
@@ -838,7 +880,8 @@ class PoPTCore(object):
 
     def get_db_state(self):
         """ L2: {'ok', 'backend', 'lost_since', 'reason', 'dropped'} of DEV-DB (any thread, no DB access), or
-            None with a DB layer without it. For status block / plan view / web """
+            None with a DB layer without it. No caller yet (only tests): the 'database lost' alarm runs through the
+            core tasker. Meant for a status display (status block, plan view, web) when one shows the DB state. """
         fnc = getattr(getattr(self, '_db', None), 'db_state', None)
         if not callable(fnc):
             return None

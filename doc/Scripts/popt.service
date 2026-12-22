@@ -46,6 +46,9 @@
 
 [Unit]
 Description=PoPT AX.25 packet radio node (no GUI)
+# a core that cannot start (exit code 3) is not retried for ever: at most 5 starts in 5 minutes
+StartLimitIntervalSec=300
+StartLimitBurst=5
 After=network-online.target
 Wants=network-online.target
 # IP over NET/ROM (TUN), see popt-tun.service:
@@ -69,6 +72,9 @@ TimeoutStopSec=60
 KillMode=mixed
 Restart=on-failure
 RestartSec=10
+# exit code 4 = restart requested (PRP admin, core.request_restart): always start again, also if Restart= is
+# changed; PoPT does not start itself under systemd
+RestartForceExitStatus=4
 
 # Hardening
 NoNewPrivileges=yes

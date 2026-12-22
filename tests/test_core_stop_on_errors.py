@@ -256,14 +256,14 @@ class TestExitGuard(unittest.TestCase):
     def test_main_guarded_turns_errors_into_rc(self):
         import PoPT
         with mock.patch.object(PoPT, 'main', side_effect=RuntimeError('x')), \
-                mock.patch.object(PoPT, 'exit_guard', side_effect=lambda rc: rc), \
+                mock.patch.object(PoPT, 'exit_guard', side_effect=lambda rc, **_kw: rc), \
                 self.assertLogs(PoPT.logger, logging.CRITICAL):
             self.assertEqual(PoPT.main_guarded([]), 3)
         with mock.patch.object(PoPT, 'main', side_effect=SystemExit(2)), \
-                mock.patch.object(PoPT, 'exit_guard', side_effect=lambda rc: rc):
+                mock.patch.object(PoPT, 'exit_guard', side_effect=lambda rc, **_kw: rc):
             self.assertEqual(PoPT.main_guarded([]), 2)
         with mock.patch.object(PoPT, 'main', return_value=0), \
-                mock.patch.object(PoPT, 'exit_guard', side_effect=lambda rc: rc):
+                mock.patch.object(PoPT, 'exit_guard', side_effect=lambda rc, **_kw: rc):
             self.assertEqual(PoPT.main_guarded([]), 0)
 
 
