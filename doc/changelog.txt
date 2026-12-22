@@ -15,6 +15,8 @@ Neu:
   Höchstens ein Alarm je Station in 6 Stunden, höchstens 20 je Stunde; was darüber liegt, meldet das Logbuch als
   "+n weitere". APRS-IS löst nie einen Alarm aus. Die Alarme erscheinen auch im Audit (Art station_alarm).
   Spec: doc/specs/station_alarm.txt.
+- Nächtliche Datenbankpflege: Das Protokoll der zurückgehaltenen BBS-Mails wird nach 90 Tagen gelöscht
+  (bbs_hold_log_keep_days im Abschnitt db_maint_cfg, 0 = nie), in kleinen Portionen, auch unter MySQL.
 - Nächtliche Datenbankpflege: Das Netz-Inventar wird jetzt aufgeräumt. Einmal pro Nacht, nach der
   Verbindungshistorie und vor dem Backup, werden alte Zeilen in kleinen Portionen gelöscht; die Fristen je Tabelle
   legt das Netz-Inventar fest. Das läuft auch bei ausgeschalteter Inventur (Altbestand) und auch unter MySQL.

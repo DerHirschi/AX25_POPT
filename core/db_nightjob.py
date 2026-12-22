@@ -15,6 +15,8 @@ WX retention: days from the APRS config (DEV-APRS ax25aprs.aprs_wx.wx_purge_old,
 batches by DEV-DB (aprsWX_delete_older); missing module or DB -> skipped.
 Connection history retention (DB>CORE-3): 'conn_hist_keep_days' (365, 0 = never), after the WX retention
 and before the backup, also on MySQL; DEV-DB sql_db.db_conn_hist.conn_hist_purge_old deletes in windows.
+Held BBS mails log retention (DB>CORE-8, R41): 'bbs_hold_log_keep_days' (90, 0 = never), right after the
+connection history, also on MySQL; DEV-DB's bbs_hold_log_prune deletes in portions (stop between them).
 Network inventory retention (USERDB>KOORDINATION-55 6a): 'net_inventory_purge_on' (True), after the connection
 history and before the backup, also on MySQL and also while the inventory is switched off (old rows still go).
 The cutoffs per table come from DEV-UserDB (core.net_inventory.retention.purge_cutoffs(cfg, now) -> {table:
@@ -49,9 +51,11 @@ DB_MAINT_DEFAULTS = {
     'check_on':      True,      # weekly quick_check (read only)
     'check_weekday': 6,         # 0 = Monday ... 6 = Sunday
     'conn_hist_keep_days': 365, # connection history retention in days, 0 = keep for ever (DB>CORE-3)
+    'bbs_hold_log_keep_days': 90,       # log of held BBS mails in days, 0 = keep for ever (DB>CORE-8)
     'net_inventory_purge_on': True,     # network inventory retention (cutoffs: DEV-UserDB)
 }
 CONN_HIST_DAYS_MAX = 36500
+HOLD_LOG_DAYS_MAX = 3650        # same limit as sql_db.db_bbs_hold / cfg.db_cfg (R41)
 STARTUP_GRACE_S = 600           # no job in the first 10 min after start (start already loads the disk)
 WINDOW_S        = 4 * 3600      # jobs start only within [time, time + 4 h)
 KEEP_MAX        = 366
@@ -98,6 +102,8 @@ def merged_cfg(cfg) -> dict:
     # negative/unreadable -> factory value (same rule as DEV-DB conn_hist_keep_days), 0 = never
     days = _int_in(out['conn_hist_keep_days'], -1, CONN_HIST_DAYS_MAX, -1)
     out['conn_hist_keep_days'] = DB_MAINT_DEFAULTS['conn_hist_keep_days'] if days < 0 else days
+    days = _int_in(out['bbs_hold_log_keep_days'], -1, HOLD_LOG_DAYS_MAX, -1)
+    out['bbs_hold_log_keep_days'] = DB_MAINT_DEFAULTS['bbs_hold_log_keep_days'] if days < 0 else days
     if not isinstance(out['backup_dir'], str):
         out['backup_dir'] = ''
     return out
@@ -238,6 +244,7 @@ class DbNightJob:
         self._wx_day     = None     # day of the last WX retention run
         self._conn_purge = conn_purge   # callable, False = not available
         self._conn_day   = None     # day of the last connection history retention run
+        self._hold_day   = None     # day of the last held-mails log retention run
         self._inv_cutoffs = inv_cutoffs     # callable, False = not available
         self._inv_day    = None     # day of the last network inventory retention run
         self._epoch      = time.time
@@ -299,26 +306,29 @@ class DbNightJob:
         week = start.isocalendar()[:2]
         do_purge = self._wx_day != today and self._load_wx()
         do_conn = (self._conn_day != today and cfg['conn_hist_keep_days'] > 0 and self._load_conn())
+        do_hold = (self._hold_day != today and cfg['bbs_hold_log_keep_days'] > 0 and self._get_db is not None)
         do_inv = (self._inv_day != today and cfg['net_inventory_purge_on'] and self._load_inv())
         do_backup = do_check = False
         if (cfg['backup_on'] or cfg['check_on']) and self._maint_possible() and self._load_jobs():
             do_backup = cfg['backup_on'] and self._backup_due(cfg, today)
             do_check = (cfg['check_on'] and start.weekday() == cfg['check_weekday']
                         and self._check_week != week)
-        if not (do_purge or do_conn or do_inv or do_backup or do_check):
+        if not (do_purge or do_conn or do_hold or do_inv or do_backup or do_check):
             return
         # count as done before the run: a failure is not retried every 30 s (next day/week again)
         if do_purge:
             self._wx_day = today
         if do_conn:
             self._conn_day = today
+        if do_hold:
+            self._hold_day = today
         if do_inv:
             self._inv_day = today
         if do_backup:
             self._backup_day = today
         if do_check:
             self._check_week = week
-        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv)
+        args = (cfg, now, do_backup, do_check, do_purge, do_conn, do_inv, do_hold)
         if self._async:
             self._thread = threading.Thread(target=self._run, args=args, name='DB-Nightjob', daemon=True)
             self._thread.start()
@@ -410,7 +420,7 @@ class DbNightJob:
                 logger.warning(f"DB-Nightjob: cannot read backup dir: {ex!r}")
         return self._backup_day != today
 
-    def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False):
+    def _run(self, cfg, now, do_backup, do_check, do_purge=False, do_conn=False, do_inv=False, do_hold=False):
         try:
             if do_purge and not self._stop.is_set():
                 self._current = 'APRS-WX'
@@ -418,6 +428,9 @@ class DbNightJob:
             if do_conn and not self._stop.is_set():
                 self._current = 'ConnHistory'
                 self._call('conn_hist_purge', lambda: self._run_conn_purge(cfg['conn_hist_keep_days']))
+            if do_hold and not self._stop.is_set():
+                self._current = 'BBS-HoldLog'
+                self._call('bbs_hold_log_prune', lambda: self._run_hold_prune(cfg['bbs_hold_log_keep_days']))
             if do_inv and not self._stop.is_set():
                 self._current = 'NetInventory'
                 self._call('net_inventory_purge', self._run_inv_purge)
@@ -439,6 +452,17 @@ class DbNightJob:
         t0 = self._clock()
         count = self._conn_purge(keep_days, self._stop.is_set)
         return _CountResult(count, self._clock() - t0, label='ConnHistory retention')
+
+    def _run_hold_prune(self, keep_days):
+        """ -> _CountResult, or None when the DB is off or has no bbs_hold_log_prune yet (before DEV-DB R41) """
+        t0 = self._clock()
+        prune = getattr(self._get_db(), 'bbs_hold_log_prune', None)
+        if prune is None:
+            return None
+        count = prune(keep_days, should_stop=self._stop.is_set)
+        if count is None:
+            return None
+        return _CountResult(count, self._clock() - t0, label='BBS hold log retention')
 
     def _run_inv_purge(self):
         """ -> _InvResult, or None when there is nothing to do (no cutoffs, DB off, tables not made yet) """
