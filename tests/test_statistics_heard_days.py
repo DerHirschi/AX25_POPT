@@ -175,6 +175,19 @@ class TestProviderPastMonth(unittest.TestCase):
         k = {k.id: k.value for k in self.prov.kpis(self.start, self.end)}
         self.assertEqual(k['stations_heard'], 0.0)
 
+    def test_asked_just_after_midnight(self):
+        # Fehlerjagd 22.12.: within NOW_SLACK_S after the end the range counted as 'now' (last heard time,
+        # also stations heard after the end)
+        self.mh.heard_calls_since = MagicMock(return_value={'MD9ZZZ'})
+        self.mh.heard_calls_by_port = MagicMock(return_value={0: {'MD9ZZZ'}})
+        self.prov._clock = lambda: self.end + 60
+        k = {k.id: k.value for k in self.prov.kpis(self.start, self.end)}
+        self.assertEqual(k['stations_heard'], 3.0)
+        tab = self.prov.table('port_kinds', self.start, self.end)
+        self.assertEqual(tab.total[5], 3)
+        self.mh.heard_calls_since.assert_not_called()
+        self.mh.heard_calls_by_port.assert_not_called()
+
 
 def time_now():
     return datetime.now().timestamp()

@@ -318,17 +318,23 @@ class PortStatProvider(StatProvider):
             return None
         return [e for e in entries if not e.get('disco') and not e.get('inter_connect')]
 
+    def _heard_past_days(self, mh, start, end):
+        """ {port_id: calls} of a range of whole local days that has ended (also asked just after midnight,
+        within NOW_SLACK_S), None if not such a range or the MH cannot answer """
+        if end > self._clock() or not hasattr(mh, 'heard_calls_in_days'):
+            return None
+        return mh.heard_calls_in_days(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
+
     def _heard_by_port(self, mh, start, end):
         """ {port_id: calls heard in the range}: up to now from the last heard time; a past range of whole local
         days (e.g. last calendar month) from the MH day masks (H2). None when the MH cannot answer. """
         try:
-            if end >= self._clock() - NOW_SLACK_S:
-                if not hasattr(mh, 'heard_calls_by_port'):
-                    return None
-                return mh.heard_calls_by_port(datetime.fromtimestamp(start))
-            if not hasattr(mh, 'heard_calls_in_days'):
+            past = self._heard_past_days(mh, start, end)
+            if past is not None or end < self._clock() - NOW_SLACK_S:
+                return past
+            if not hasattr(mh, 'heard_calls_by_port'):
                 return None
-            return mh.heard_calls_in_days(datetime.fromtimestamp(start), datetime.fromtimestamp(end))
+            return mh.heard_calls_by_port(datetime.fromtimestamp(start))
         except Exception:
             log_source_error(self.id, 'MH heard calls')
             return None
@@ -361,16 +367,18 @@ class PortStatProvider(StatProvider):
                     Kpi('connects_out', 'stat_k_connects_out', float(len(conns) - n_in), 'count',
                         cli_label='Conn out')]
         heard = None
-        if end >= self._clock() - NOW_SLACK_S:
-            if hasattr(mh, 'heard_calls_since'):
-                try:
-                    heard = len(mh.heard_calls_since(datetime.fromtimestamp(start)))
-                except Exception:
-                    log_source_error(self.id, 'MH heard calls')
-        else:
-            by_port = self._heard_by_port(mh, start, end)       # past whole days (H2), None if unknown
-            if by_port is not None:
-                heard = len(set().union(*by_port.values())) if by_port else 0
+        try:
+            by_port = self._heard_past_days(mh, start, end)     # past whole days (H2), None if not such
+        except Exception:
+            log_source_error(self.id, 'MH heard calls')
+            by_port = None
+        if by_port is not None:
+            heard = len(set().union(*by_port.values())) if by_port else 0
+        elif end >= self._clock() - NOW_SLACK_S and hasattr(mh, 'heard_calls_since'):
+            try:
+                heard = len(mh.heard_calls_since(datetime.fromtimestamp(start)))
+            except Exception:
+                log_source_error(self.id, 'MH heard calls')
         if heard is not None:
             out.append(Kpi('stations_heard', 'stat_k_stations_heard', float(heard), 'count', cli_label='Heard'))
         return out
