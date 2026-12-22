@@ -56,6 +56,9 @@ def parse_args(argv=None, nogui_default=None):
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
                        help="add or change a BBS forward partner (AXIP: host and UDP port)")
+    tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
+                       help="switch the System-Web or the BBS-Web on or off (with the next start; local only)")
+    tools.add_argument('--web-port', type=int, metavar='N', default=None, help="--web: listener port (1-65535)")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
@@ -87,7 +90,7 @@ def setup_opts_lost(args, gui: bool, tool: bool) -> list:
 
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
-                or args.bbs_partner
+                or args.bbs_partner or args.web or args.web_port is not None
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -119,6 +122,12 @@ def run_console_tools(args):
             print("--bbs-partner is not available in this build")
             return 2
         return run_bbs_partner(POPT_CFG, args.bbs_partner)
+    if args.web:
+        from core.console_web import run_web
+        return run_web(POPT_CFG, args.web[0], args.web[1], port=args.web_port)
+    if args.web_port is not None:
+        print("--web-port only goes with --web sys|bbs on|off")
+        return 2
     if args.status_report:
         from core import console_notify
         return console_notify.run_status_report(POPT_CFG, args.month)
