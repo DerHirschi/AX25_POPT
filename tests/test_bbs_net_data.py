@@ -2,6 +2,7 @@
 import time
 import unittest
 from datetime import datetime, timezone
+from types import SimpleNamespace
 
 from bbs import bbs_net_data as nd
 
@@ -210,9 +211,9 @@ class TestBBSWiring(unittest.TestCase):
         b._net_lock = threading.Lock()
         b._net_flush_next = 0
         b._net_prune_day = ''
-        b._port_handler = mock.Mock(spec=['get_routing_engine', 'get_MH'])
+        b._port_handler = mock.Mock(spec=['get_routing_engine', 'get_mh'])
         b._port_handler.get_routing_engine.return_value = None
-        b._port_handler.get_MH.return_value = None
+        b._port_handler.get_mh.return_value = None
         b._mb_rx_sender_known = lambda call: False
         return b
 
@@ -292,8 +293,16 @@ class TestBBSWiring(unittest.TestCase):
         b._port_handler.get_routing_engine.return_value = None
         mh = mock.Mock()
         mh.mh_get_data_fm_call.side_effect = lambda c: c == 'MD5BBS-8'
-        b._port_handler.get_MH.return_value = mh
+        b._port_handler.get_mh.return_value = mh
         self.assertEqual([h['how'] for h in b.get_partner_suggestions(now=NOW)], ['mh'])
+        # CORE>BBS-6: an older core has only get_MH, a property there (the list itself), never called
+        old_mh = SimpleNamespace(mh_get_data_fm_call=lambda c: c == 'MD5BBS-8')          # not callable, like MH
+        b._port_handler = SimpleNamespace(get_routing_engine=lambda: None, get_MH=old_mh)
+        self.assertIs(b._get_mh(), old_mh)
+        self.assertEqual([h['how'] for h in b.get_partner_suggestions(now=NOW)], ['mh'])
+        b._port_handler = mock.Mock(spec=['get_routing_engine', 'get_mh'])
+        b._port_handler.get_routing_engine.return_value = None
+        b._port_handler.get_mh.return_value = mh
         self.assertTrue(b.set_suggestion_state('direct', 'MD5BBS', 'declined'))
         self.assertEqual(b.get_partner_suggestions(now=NOW), [])
         self.assertFalse(b.set_suggestion_state('direct', 'MD5BBS', 'whatever'))

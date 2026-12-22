@@ -440,6 +440,12 @@ Neu:
 - BBS: Alte Nachrichten, die vor der Umstellung des Kopf-Parsers ohne Leerzeile nach den R:-Zeilen
   gespeichert wurden, zeigt „R“ nicht mehr leer an: Der Text erscheint wieder (nur die Anzeige, die
   Datenbank bleibt unverändert).
+- BBS: Gehaltene Mails für den Sysop. In der BBS listet LH sie mit Nummer, Absender, Empfänger, Betreff, Größe,
+  Grund und Zeit. RH zeigt eine Mail (Steuerzeichen als '?'), RE gibt frei, KH verwirft in den Papierkorb (mit
+  Rückfrage), HOLD UNDO holt eine verworfene Mail zurück; Langform HOLD [R|OK|DEL|UNDO]. Nach dem Betreten der BBS
+  sieht der Sysop eine Zeile, wenn Mails gehalten sind. Der Grund wird beim Halten vermerkt (Regel der
+  Reject-Tabelle, mitgehörte PN, ohne CRC). Nur für den Sysop (SYS) oder mit den neuen Rechten bbs_hold_view,
+  bbs_hold_release, bbs_hold_discard und bewiesenem Rufzeichen.
 - BBS: Fehler behoben: Längere Nachrichten kamen im Binär-Forward bei OpenBCM zerhackt an (FBB speicherte sie
   richtig). Die Textzeilen endeten nur mit CR, OpenBCM trennt beim Speichern aber erst an LF. Jetzt endet im
   Binär-Forward jede Zeile mit CR LF, wie FBB selbst sendet. Der Text-Forward bleibt unverändert.

@@ -1,0 +1,25 @@
+# PoPT CLI help (hold, en) - lines <= 79 chars, see data/help/README.txt
+@short View, release or discard held mails (sysop)
+@syntax HOLD [<from no>]              LH [<from no>]
+@syntax HOLD R <no>                   RH <no>
+@syntax HOLD OK <no>[,<no>|<from>-<to>]   RE <no>...
+@syntax HOLD DEL <no>[,<no>|<from>-<to>]  KH <no>...
+@syntax HOLD UNDO <no>...
+@see FWDINFO
+Held mails do not go on and users cannot see them until the sysop releases
+them. Reasons: a reject table rule with action H, a private mail heard in
+the passive forward, or a heard mail without CRC.
+LH lists them with number, sender, recipient, subject, size, reason and
+time. RH shows header and text (control characters as '?').
+RE releases: the mail goes on with the next forward run or is delivered.
+From 6 mails on the box asks first (Y/N).
+KH discards: the mail goes to the trash, the box always asks first.
+HOLD UNDO brings a discarded mail back (held again).
+The numbers are those of the last LH list of this connection. Who released
+or discarded what and when is kept in the hold log (GUI).
+Sysop only (SYS) or with the rights bbs_hold_view, _release, _discard.
+Example:
+  LH
+  RH 2
+  RE 1,3
+  KH 2
