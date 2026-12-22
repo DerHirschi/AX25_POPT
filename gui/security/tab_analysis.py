@@ -8,6 +8,7 @@ from tkinter import ttk
 
 from core.security.cli_view import fmt_bytes
 from gui.routing.common import SortableTree
+from gui.security import row_menus as rmenu
 from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import StackedBars, LineGraph, legend, update_legend, apply_tags
@@ -48,8 +49,7 @@ class StatsTab(ttk.Frame):
                                             ('state', tr('sec_col_state'), 120)], height=8, translate=False)
         apply_tags(self._top_ips.tree, self)
         self._top_ips.pack(fill=tk.BOTH, expand=True)
-        self._top_ips.context_menu([(tr('sec_menu_ban_ip'), lambda iid: win.show('bans', target=iid)),
-                                    (tr('sec_menu_filter_ip'), lambda iid: win.show('events', search=iid))])
+        self._top_ips.row_menu(rmenu.ip_entries(win, self._top_ips))
         right = ttk.Frame(tops)
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         ttk.Label(right, text=tr('sec_top_kinds')).pack(anchor='w')
@@ -57,6 +57,7 @@ class StatsTab(ttk.Frame):
                                        height=8, translate=False)
         apply_tags(self._top_kinds.tree, self)
         self._top_kinds.pack(fill=tk.BOTH, expand=True)
+        self._top_kinds.row_menu([rmenu.rule_of_event(win, self._top_kinds)])
         self._data = None
         self._banned = set()
 
@@ -114,6 +115,7 @@ class TrafficTab(ttk.Frame):
         apply_tags(self._services.tree, self)
         self._services.pack(fill=tk.X, pady=(6, 0))
         self._services.tree.bind('<<TreeviewSelect>>', lambda _e: self._draw_graph())
+        self._services.row_menu([rmenu.events_of_service(win, self._services, of_iid=lambda i: i.split('|', 1)[0])])
         self._graph_title = ttk.Label(self, text='')
         self._graph_title.pack(anchor='w', pady=(10, 0))
         self._graph = LineGraph(self, height=140, fmt=fmt_bytes)
@@ -128,8 +130,7 @@ class TrafficTab(ttk.Frame):
         ], height=8, translate=False)
         apply_tags(self._ips.tree, self)
         self._ips.pack(fill=tk.BOTH, expand=True)
-        self._ips.context_menu([(tr('sec_menu_ban_ip'), lambda iid: win.show('bans', target=iid)),
-                                (tr('sec_menu_filter_ip'), lambda iid: win.show('events', search=iid))])
+        self._ips.row_menu(rmenu.ip_entries(win, self._ips))
 
     def update_snapshot(self, snap: dict):
         self._snap = snap

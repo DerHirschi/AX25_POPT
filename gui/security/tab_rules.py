@@ -11,8 +11,9 @@ import tkinter as tk
 from tkinter import ttk
 
 from core.security.config import parse_net, proxy_net_problem, proxy_net_wide
-from core.security.rules import MODES, KNOWN_SERVICES
+from core.security.rules import MODES, KNOWN_SERVICES, RULE_DEFS
 from gui.routing.common import SortableTree, Tooltip
+from gui.security import row_menus as rmenu
 from gui.security import model
 from gui.security.model import tr
 from gui.security.widgets import danger_frame, apply_tags
@@ -70,6 +71,7 @@ class RulesTab(ttk.Frame):
         apply_tags(self._rules.tree, self)
         self._rules.pack(fill=tk.X)
         self._rules.tree.bind('<<TreeviewSelect>>', lambda _e: self._rule_selected())
+        self._rules.row_menu([rmenu.events_of_service(win, self._rules, 'rule', of_iid=self._rule_service)])
         ed = ttk.Frame(left)
         ed.pack(fill=tk.X, pady=(6, 0))
         self._mode = tk.StringVar(self)
@@ -118,6 +120,7 @@ class RulesTab(ttk.Frame):
         ttk.Label(right, text=tr('sec_protect')).pack(anchor='w')
         self._protect = SortableTree(right, [('net', tr('sec_col_net'), 170), ('kind', tr('sec_col_source'), 90),
                                              ('note', tr('sec_col_note'), 160)], height=10, translate=False)
+        self._protect.row_menu([rmenu.events_of_ip(win, self._protect, 'net')])
         apply_tags(self._protect.tree, self)
         self._protect.pack(fill=tk.X)
         prow = ttk.Frame(right)
@@ -182,6 +185,15 @@ class RulesTab(ttk.Frame):
         if page is not None:
             self._sub.select(page)
 
+    def select_item(self, key: str) -> bool:
+        """ window.show('rules', select=rule_id) (PRIO 67: rule of an event); False while not shown yet """
+        if not self._rules.tree.exists(key):
+            return False
+        self.show_sub('rules')
+        self._rules.tree.selection_set(key)
+        self._rules.tree.see(key)
+        return True
+
     def prefill(self, section: str = '', **_kw):
         """ window.show('rules', section='system') """
         if section:
@@ -227,6 +239,15 @@ class RulesTab(ttk.Frame):
         if select and self._rules.tree.exists(select):
             self._rules.tree.selection_set(select)
             self._rules.tree.see(select)
+
+    @staticmethod
+    def _rule_service(iid: str) -> str:
+        """ PRIO 67: the service of a rule row ('rule@service'); a rule of one service: that one """
+        rule_id, _sep, service = str(iid).partition('@')
+        if service:
+            return service
+        services = RULE_DEFS.get(rule_id, {}).get('services') or ()
+        return services[0] if len(services) == 1 else ''
 
     def _selected_rule(self):
         """ (rule_id, service) of the selected row; service '' for the rule itself. """
