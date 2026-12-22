@@ -1,7 +1,9 @@
+import glob
 import json
 import pickle
 import os
 import re
+import stat
 import tempfile
 import time
 
@@ -70,6 +72,10 @@ _UMASK = os.umask(0o022)
 os.umask(_UMASK)
 
 
+# Config files may hold passwords and tokens (B-0481): owner only, whatever the umask. Has no effect on Windows.
+CFG_SECRET_MODE = 0o600
+
+
 def write_file_atomic(path: str, write_fn, binary=True, mode=None):
     """ Writes a file via a temporary file in the same directory + os.replace().
     write_fn(file_obj) does the actual dump. If it raises (or PoPT dies while writing),
@@ -101,6 +107,36 @@ def write_file_atomic(path: str, write_fn, binary=True, mode=None):
         raise
 
 
+def secure_cfg_files(data_path: str = None, extra=()) -> list:
+    """ B-0481: config files written before R42 may be readable by every account (umask 002 -> 664). Sets the
+    main config, port and station configs, the given extra names (runtime files), their .bad-* copies and all
+    files of data/backup to CFG_SECRET_MODE when group or others have any access. Only POSIX; never raises.
+    Returns the paths changed. """
+    if os.name != 'posix':
+        return []
+    data_path = CFG_data_path if data_path is None else data_path
+    pattern_names = ['popt_cfg.popt*', 'port*.popt*'] + [str(name) + '*' for name in extra]
+    paths = []
+    for pattern in pattern_names:
+        paths += glob.glob(os.path.join(glob.escape(data_path), pattern))
+    paths += glob.glob(os.path.join(glob.escape(data_path + CFG_usertxt_path), '*', 'stat*.popt*'))
+    for root, _dirs, files in os.walk(os.path.join(data_path, 'backup')):
+        paths += [os.path.join(root, name) for name in files]
+    changed = []
+    for path in sorted(set(paths)):
+        try:
+            st = os.lstat(path)
+            if not stat.S_ISREG(st.st_mode) or not st.st_mode & 0o077:
+                continue
+            os.chmod(path, CFG_SECRET_MODE)
+            changed.append(path)
+        except OSError as ex:
+            logger.warning(f"Config files: could not restrict {path} to owner only: {ex!r}")
+    if changed:
+        logger.warning(f"Config files: {len(changed)} were readable by others, now owner only (mode 600)")
+    return changed
+
+
 def _replace_with_retry(src: str, dst: str):
     """ os.replace(), repeated on PermissionError (see _REPLACE_ATTEMPTS). The last error is raised. """
     for attempt in range(1, _REPLACE_ATTEMPTS + 1):
@@ -119,7 +155,7 @@ def save_to_pickle_file(filename: str, data):
     # former "load the old file first and write it back on error" fallback is not needed.
     # Same exceptions handled as before; others still reach the caller (old file kept).
     try:
-        write_file_atomic(CFG_data_path + filename, lambda file: pickle.dump(data, file, 2))
+        write_file_atomic(CFG_data_path + filename, lambda file: pickle.dump(data, file, 2), mode=CFG_SECRET_MODE)
     except (EOFError, TypeError) as e:
         logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
 
@@ -138,7 +174,8 @@ def load_fm_pickle_file(filename: str):
 def save_to_json_file(filename: str, data):
     # atomic, see save_to_pickle_file: the old file stays valid if dumping fails
     try:
-        write_file_atomic(CFG_data_path + filename, lambda file: json.dump(data, file), binary=False)
+        write_file_atomic(CFG_data_path + filename, lambda file: json.dump(data, file), binary=False,
+                          mode=CFG_SECRET_MODE)
     except Exception as e:
         logger.error(f"save_to_file Error: {filename}: {e!r} - old file kept")
         raise e
