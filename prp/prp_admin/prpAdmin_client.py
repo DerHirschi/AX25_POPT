@@ -33,6 +33,22 @@ logger = PRP_ADMIN_LOG
 
 REMOTE_TOO_OLD = f'remote too old (needs {PRP_VER_ADMIN})'
 
+
+def _version_key(ver: str):
+    """ '2.127.11' -> (2, 127, 11); a part with an appendix counts by its leading digits ('2.84.3dev',
+    '2.127.11-dev' -> (2, 84, 3), (2, 127, 11); PLAN-PROTOKOLL>PRP-27 KANN). None if a part has no leading digit. """
+    key = []
+    for part in str(ver).strip().split('.'):
+        digits = ''
+        for ch in part:
+            if not ch.isdigit():
+                break
+            digits += ch
+        if not digits:
+            return None
+        key.append(int(digits))
+    return tuple(key)
+
 # Zustände eines Auftrags
 JOB_QUEUED    = 'queued'      # im TX-Puffer
 JOB_SENT      = 'sent'        # Request raus, warte auf Antwort
@@ -215,12 +231,12 @@ class PRPAdminClient:
         ver = self.remote_version()
         if not ver:
             return False
-        try:
-            return version_tuple(ver) < version_tuple(PRP_VER_ADMIN)
-        except (ValueError, TypeError) as ex:
-            log_throttled(logger, logging.WARNING, ('prp_admin_ver', type(ex).__name__),
-                          f"PRP-Admin-Client: remote version not readable ({type(ex).__name__}), requests are sent")
+        key = _version_key(ver)
+        if key is None:
+            log_throttled(logger, logging.WARNING, ('prp_admin_ver', 'unreadable'),
+                          "PRP-Admin-Client: remote version not readable, requests are sent")
             return False
+        return key < version_tuple(PRP_VER_ADMIN)
 
     def get_jobs(self, include_final=True):
         with self._lock:

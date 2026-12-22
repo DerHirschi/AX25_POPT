@@ -78,6 +78,17 @@ class TestClientGate(unittest.TestCase):
                 self.assertEqual(client.request('PING', {}).state, JOB_DONE)
                 self.assertTrue(sent)
 
+    def test_version_with_appendix_counts_by_digits(self):
+        """ PLAN-PROTOKOLL>PRP-27 KANN: there was a VER '2.84.3dev'; '2.127.11-dev' alike - leading digits count """
+        for ver, old in (('2.84.3dev', True), ('2.127.11-dev', True), ('2.127.11b', True),
+                         ('2.127.12dev', False), ('2.127.13-rc1', False)):
+            with self.subTest(ver=ver):
+                client, sent = self._client_with(SimpleNamespace(software='PoPT', version=ver, typ='SYSOP'))
+                self.assertEqual(client.remote_too_old(), old)
+                job = client.request('PING', {})
+                self.assertEqual(job.state, JOB_ERROR if old else JOB_DONE)
+                self.assertEqual(bool(sent), not old)
+
     def test_unreadable_version_goes_out_logged(self):
         client, sent = self._client_with(SimpleNamespace(software='PoPT', version='x.y', typ='SYSOP'))
         with self.assertLogs('PRP-Admin', level=logging.WARNING):
