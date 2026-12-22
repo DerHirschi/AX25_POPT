@@ -80,7 +80,7 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode', '_conn_hist_worker',
+    '_core_tasker', '_qso_store', '_net_inventory', '_peer_params', '_dx_mode', '_conn_hist_worker',
 )
 
 
@@ -252,6 +252,9 @@ class PoPTCore(object):
         self._routing_engine.start()
         # Net inventory (PRIO 63 B2, DEV-UserDB): needs the running engine; off by default (None)
         self._net_inventory = self._start_net_inventory()
+        # Peer station parameters (AX25_GEGENSTATION_PARAMETER.md, DEV-UserDB, R43): store over the DB, limit
+        # db_maint_cfg.peer_params_max, closed by its shutdown step before the DB
+        self._peer_params = self._start_peer_params()
 
         #######################################################
         # BBS
@@ -659,6 +662,19 @@ class PoPTCore(object):
         except Exception as ex:
             logger.error(f"PH: net inventory start failed: {ex!r}", exc_info=True)
             return None
+
+    def _start_peer_params(self):
+        """ UserDB/peer_params.start_peer_params; None on error, never stops the core start """
+        try:
+            from UserDB.peer_params import start_peer_params
+            return start_peer_params(self, self._shutdown)
+        except Exception as ex:
+            logger.error(f"PH: peer params start failed: {ex!r}")
+            return None
+
+    def get_peer_params(self):
+        """ PeerParamsStore of the running PoPT, or None (start failed); its reads give None without DB """
+        return getattr(self, '_peer_params', None)
 
     def reload_net_inventory(self):
         """ B7: the settings page saved 'net_inventory' - start, stop or restart it in the background (stopping

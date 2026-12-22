@@ -359,6 +359,16 @@ class PeerParamsStore:
         value = _int(value)
         return value if value is not None and value >= 1 else None
 
+    def close(self):
+        """ End of PoPT (shutdown step 'peer_params', before the DB closes): later reads give None, writes are
+            dropped - a link ending during the exit never writes into a closing DB. The store keeps no data of
+            its own, so nothing is lost here. """
+        self._db = None
+
+    @property
+    def closed(self) -> bool:
+        return self._db is None
+
     def _call(self, name, *args, **kwargs):
         fnc = getattr(self._db, name, None)
         if fnc is None:
@@ -421,3 +431,44 @@ class PeerParamsStore:
             better, else None. The caller keeps 'never below our own T3'. """
         val = value(self.get(call, port), 't3', now)
         return val['value'] if val['value'] is not None and level_at_least(val['level'], LEVEL_USABLE) else None
+
+
+# ---------------------------------------------------------------- runtime (KOORDINATION, R43)
+def max_rows_from_cfg():
+    """ setting db_maint_cfg.peer_params_max (page 'Database', DEV-DB/DEV-Config); None = DB default (5000).
+        Read at every write, so a change counts at once. """
+    from cfg.popt_config import POPT_CFG
+    return POPT_CFG.get_db_maint_cfg().get('peer_params_max')
+
+
+def start_peer_params(handler, shutdown=None):
+    """ Core start: the store over the PoPT DB (handler.get_database()) with the limit of the settings; with a
+        shutdown coordinator, the step 'peer_params' closes it at the end of PoPT. Never raises: None on error. """
+    try:
+        store = PeerParamsStore(handler.get_database(), max_rows=max_rows_from_cfg)
+    except Exception as ex:     # noqa: never stops the core start
+        logger.error(f'peer_params: store not started: {ex!r}')
+        return None
+    if shutdown is not None:
+        try:
+            shutdown.register(_shutdown_step(store))
+        except Exception as ex:
+            logger.warning(f'peer_params: shutdown step not registered: {ex!r}')
+    logger.info(f"peer_params: store {'ready' if store.available() else 'without DB methods (reads None)'}")
+    return store
+
+
+def _shutdown_step(store):
+    from core.shutdown_steps import ShutdownStep
+
+    class PeerParamsShutdownStep(ShutdownStep):
+        name = 'peer_params'
+
+        def begin(self, port_id=None):
+            if port_id is None:             # PoPT exit only; a port reinit keeps the store
+                store.close()
+
+        def force(self, port_id=None):
+            self.begin(port_id)
+
+    return PeerParamsShutdownStep()
