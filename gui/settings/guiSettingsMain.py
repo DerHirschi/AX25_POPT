@@ -31,11 +31,11 @@ from gui.settings.guiFTSettings import FTSettings
 from gui.settings import settings_nav
 
 # R41 (user 22.12.): navigation column like the statistics window instead of the side tabs (settings_nav.py)
-OWN_SCROLL = settings_nav.OWN_SCROLL
+# the page shown last, kept over a restart (KOORDINATION 22.12.; window state, DEV-Config)
+PAGE_KEY = 'gui_parm_settings_page'
 
 
 class SettingsMain(tk.Toplevel):
-    last_page = ''          # page shown when the window closed last (kept while PoPT runs)
 
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
@@ -99,26 +99,25 @@ class SettingsMain(tk.Toplevel):
         ###############################################################
 
         ###########################################
-        # navigation column + page area; a page is built when it is first shown
-        self._tab_list = {}
-        self._tabControl = settings_nav.PageStack(main_f, self._lang, on_build=self._page_built)
-        self._tabControl.pack(expand=True, fill='both', padx=10, pady=10)     # R33: pages grow with the window
-        self._add_pages()
-        self._tabControl.select(self._start_page())
-
-        ###########################################
-        # BTN
+        # BTN - packed first at the bottom: a tall page shrinks, it never pushes the buttons out of the window
         btn_frame = ttk.Frame(main_f, height=50)
-        btn_frame.pack(expand=False, fill=tk.X, padx=10, pady=10)
+        btn_frame.pack(side=tk.BOTTOM, expand=False, fill=tk.X, padx=10, pady=10)
         ok_btn = ttk.Button(btn_frame, text=' OK ', command=self._ok_btn)
         ok_btn.pack(side=tk.LEFT)
-
 
         save_btn = ttk.Button(btn_frame, text=get_strTab(str_key='save', lang_index=self._lang), command=self._save_btn)
         save_btn.pack(side=tk.LEFT)
 
         abort_btn = ttk.Button(btn_frame, text=get_strTab(str_key='cancel', lang_index=self._lang), command=self._abort_btn)
         abort_btn.pack(side=tk.RIGHT, anchor=tk.E)
+
+        ###########################################
+        # navigation column + page area; a page is built when it is first shown
+        self._tab_list = {}
+        self._tabControl = settings_nav.PageStack(main_f, self._lang, on_build=self._page_built)
+        self._tabControl.pack(expand=True, fill='both', padx=10, pady=(10, 0))     # R33: pages grow with the window
+        self._add_pages()
+        self._tabControl.select(self._start_page())
 
     ################################################
     def reinit_tabs(self):
@@ -134,7 +133,7 @@ class SettingsMain(tk.Toplevel):
         for strTab_name, tab in self._tab_list.items():
             if hasattr(tab, 'destroy_win'):
                 tab.destroy_win()
-            self._tabControl.forget(strTab_name)      # the page and its ScrollFrame host
+            self._tabControl.forget(strTab_name)      # built again when shown
 
         self._tab_list = {}
         self._add_pages()
@@ -150,9 +149,18 @@ class SettingsMain(tk.Toplevel):
         self._tab_list[name] = page
 
     def _start_page(self) -> str:
-        """ the page shown last (this program run), else the first """
-        last = SettingsMain.last_page
+        """ the page shown last (gui_main_parm, over a restart); unknown or missing: the first """
+        last = POPT_CFG.load_guiPARM_main().get(PAGE_KEY, '')
         return last if last in self._win_tab else next(iter(self._win_tab))
+
+    def _keep_page(self):
+        current = self._tabControl.select() if hasattr(self._tabControl, 'names') else ''
+        if not current:
+            return
+        parm = POPT_CFG.load_guiPARM_main()
+        if parm.get(PAGE_KEY) != current:
+            parm[PAGE_KEY] = current
+            POPT_CFG.save_guiPARM_main(parm)
 
     ################################################
 
@@ -253,9 +261,7 @@ class SettingsMain(tk.Toplevel):
         return self._popt_handler
 
     def destroy_win(self):
-        current = self._tabControl.select() if hasattr(self._tabControl, 'names') else ''
-        if current:
-            SettingsMain.last_page = current
+        self._keep_page()
         for strTab_name, tab in self._tab_list.items():
             if hasattr(tab, 'destroy_win'):
                 tab.destroy_win()

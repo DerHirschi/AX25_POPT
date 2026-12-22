@@ -7,13 +7,12 @@ pages as child rows, one width for all, left aligned. Right the page of the sele
 first time it is shown (on_build(name, page) reports it); a group row shows its first page.
 
 Tk-free part: GROUPS, grouped(keys), group_text(). Widget: PageStack, with select/index/tab/forget/host_of like
-the old _HostNotebook, so code that knows only the page keeps working.
+the old _HostNotebook (no scroll frame hosts any more), so code that knows only the page keeps working.
 """
 import tkinter as tk
 from tkinter import ttk
 
 from fnc.str_fnc import get_strTab
-from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 
 # (group id, page keys) - the order of the old side tabs stays recognisable
 GROUPS = (
@@ -34,8 +33,9 @@ GROUP_PREFIX = ' '                    # themes without item padding (default/alt
 PAGE_PREFIX = '    '                  # a page row is indented under its group (one level, no tree lines)
 GROUP_FONT = 'TkHeadingFont'          # group rows: bold heading, they only lead to their first page
 
-# pages without a ScrollFrame host (user 22.12.: inner tabs that fit; R33: they scrolled themselves)
-OWN_SCROLL = ('general_settings', 'port')
+# KOORDINATION 22.12. (user rule 'no scroll in windows'): no page sits in a scroll frame any more; every page
+# fits the room in every language with 10 % wider fonts (tests/test_gui_settings_pages_fit, test_gui_settings_nav).
+# host_of() stays for callers that knew the old ScrollFrame host: it returns the page itself.
 
 
 def group_text(group: str, lang: int) -> str:
@@ -105,7 +105,6 @@ class PageStack(ttk.Frame):
         self._specs = {}                  # name -> (page_cls, owner, text)
         self._order = []
         self._pages = {}                  # name -> page (built)
-        self._hosts = {}                  # str(page) -> ScrollFrame
         self._current = ''
         self.columnconfigure(1, weight=1)
         self.rowconfigure(0, weight=1)
@@ -165,16 +164,7 @@ class PageStack(ttk.Frame):
         if page is not None or name not in self._specs:
             return page
         page_cls, owner, _text = self._specs[name]
-        if name in OWN_SCROLL:
-            page = page_cls(self._area, owner)
-            host = page
-        else:
-            host = ScrollFrame(self._area)
-            host.inner.columnconfigure(0, weight=1)
-            host.inner.rowconfigure(0, weight=1)
-            page = page_cls(host.inner, owner)
-            page.grid(row=0, column=0, sticky='nsew')
-            self._hosts[str(page)] = host
+        page = page_cls(self._area, owner)
         self._pages[name] = page
         if self._on_build is not None:
             self._on_build(name, page)
@@ -193,14 +183,14 @@ class PageStack(ttk.Frame):
         if text in self._specs:
             return text
         for name, page in self._pages.items():
-            if text in (str(page), str(self.host_of(page))):
+            if text == str(page):
                 return name
         return ''
 
-    def host_of(self, tab_id):
-        if tab_id is None:
-            return None
-        return self._hosts.get(str(tab_id), tab_id)
+    @staticmethod
+    def host_of(tab_id):
+        """ the widget the stack shows for a page: the page itself (there are no scroll frame hosts) """
+        return tab_id
 
     # ------------------------------------------------------------ notebook-like API
     def select(self, tab_id=None):
@@ -237,10 +227,7 @@ class PageStack(ttk.Frame):
         page = self._pages.pop(name, None)
         if page is None:
             return
-        host = self._hosts.pop(str(page), None)
-        if host is not None:
-            host.destroy()
-        elif page.winfo_exists():
+        if page.winfo_exists():
             page.destroy()
         if self._current == name:
             self._current = ''
@@ -279,8 +266,7 @@ class PageStack(ttk.Frame):
         page = self.page(name)
         if page is None:
             return
-        for host in list(self._area.grid_slaves()):
-            host.grid_remove()
-        host = self.host_of(page)
-        host.grid(row=0, column=0, sticky='nsew')
+        for shown in list(self._area.grid_slaves()):
+            shown.grid_remove()
+        page.grid(row=0, column=0, sticky='nsew')
         self._current = name

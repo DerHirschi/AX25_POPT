@@ -197,8 +197,7 @@ class TestPageStackHosts(_Tk):
         nb.fill()
         own, hosted = nb.page('port'), nb.page('beacon_settings')
         self.assertIs(nb.host_of(own), own)
-        self.assertIsNot(nb.host_of(hosted), hosted)
-        self.assertTrue(str(hosted).startswith(str(nb.host_of(hosted).inner)))
+        self.assertIs(nb.host_of(hosted), hosted)          # KOORDINATION 22.12.: no scroll frame hosts any more
         nb.select(hosted)
         self.assertEqual(nb.index(nb.select()), 1)
         self.assertEqual(nb.index(hosted), 1)

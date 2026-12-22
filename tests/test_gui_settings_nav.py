@@ -199,13 +199,16 @@ class _Window(_Tk):
     def setUp(self):
         from cfg.popt_config import POPT_CFG
         from settings_fit_base import filled_config
-        cfg_patch = patch.dict(POPT_CFG._config, filled_config())
+        cfg = filled_config()
+        cfg['gui_main_parm'] = {k: v for k, v in POPT_CFG._config['gui_main_parm'].items()
+                                if k != 'gui_parm_settings_page'}
+        cfg_patch = patch.dict(POPT_CFG._config, cfg)
         cfg_patch.start()
         self.addCleanup(cfg_patch.stop)
-        from gui.settings.guiSettingsMain import SettingsMain
-        old = SettingsMain.last_page
-        self.addCleanup(setattr, SettingsMain, 'last_page', old)
-        SettingsMain.last_page = ''
+        # the fake port handler gives MagicMocks: the TNC probe line would show one as a 1000 px text
+        probe = patch('gui.settings.port_settings.device_model.probe_text', return_value='TNC2 (KISS)')
+        probe.start()
+        self.addCleanup(probe.stop)
 
     def window(self, lang=0, size=(1280, 720)):
         win = settings_window(self.root, lang)
@@ -241,13 +244,38 @@ class TestSettingsWindow(_Window):
         self.assertFalse(win.show_tab('no_such_page'))
         self.assertIs(win.page('ft_settings'), win._tab_list['ft_settings'])
 
-    def test_last_page_kept(self):
+    def test_last_page_kept_over_a_restart(self):
+        """ KOORDINATION 22.12.: window state gui_main_parm.gui_parm_settings_page """
+        from cfg.popt_config import POPT_CFG
         win = self.window()
         win.show_tab('beacon_settings')
         win.destroy_win()
+        self.assertEqual(POPT_CFG.load_guiPARM_main()['gui_parm_settings_page'], 'beacon_settings')
         again = self.window()
         self.assertEqual(again._tabControl.select(), 'beacon_settings')
         self.assertEqual(list(again._tab_list), ['beacon_settings'])
+
+    def test_unknown_or_missing_page_key_first_page(self):
+        from cfg.popt_config import POPT_CFG
+        for value in ('no_such_page', '', None):
+            with self.subTest(value=value):
+                parm = POPT_CFG.load_guiPARM_main()
+                if value is None:
+                    parm.pop('gui_parm_settings_page', None)
+                else:
+                    parm['gui_parm_settings_page'] = value
+                POPT_CFG.save_guiPARM_main(parm)
+                win = self.window()
+                self.assertEqual(win._tabControl.select(), 'general_settings')
+                win.destroy_win()
+
+    def test_no_page_in_a_scroll_frame(self):
+        from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+        win = self.window()
+        for key in win._tabControl.names():
+            page = win.page(key)
+            self.assertIs(page.master, win._tabControl._area, key)
+            self.assertFalse(isinstance(page.master, ScrollFrame), key)
 
     def test_error_tab_shown(self):
         win = self.window()
@@ -304,36 +332,41 @@ class TestSettingsWindow(_Window):
 
 
 class TestWindowFits(_Window):
-    """ the column and the shown page, whole window, every language; nav column + page room """
+    """ the real window: column and every page at 1280x720 and 1536x810, every language, nothing cut and no
+    scroll bar of a form (KOORDINATION 22.12.: no scroll frame around the pages any more) """
 
-    def column_misfits(self):
-        rows = []
+    def misfits(self):
+        from gui.gui_classes import guiCL_fit
         from settings_fit_base import all_langs
+        rows = []
         for lang in all_langs():
             for size in ((1280, 720), (1536, 810)):
                 win = self.window(lang, size)
                 nav = win._tabControl._nav
-                bottom = nav.winfo_rooty() + nav.winfo_height()
-                last = nav.get_children('')[-1]
-                bbox = nav.bbox(last)
+                bbox = nav.bbox(nav.get_children('')[-1])
                 if not bbox or bbox[1] + bbox[3] > nav.winfo_height():
-                    rows.append((lang, size, 'rows cut', bbox, nav.winfo_height()))
-                buttons = win.winfo_rooty() + win.winfo_height()
-                if bottom > buttons:
-                    rows.append((lang, size, 'column below window', bottom, buttons))
+                    rows.append((lang, size, 'column rows cut', bbox, nav.winfo_height()))
+                for key in win._tabControl.names():
+                    win.show_tab(key)
+                    for _ in range(2):
+                        win.update()
+                    for path in guiCL_fit.each_tab(win):
+                        rows += [(lang, size, key, path, r) for r in guiCL_fit.overflow(win)]
+                        rows += [(lang, size, key, path, ('scroll',) + r[1:]) for r in guiCL_fit.form_scrolls(win)
+                                 if r[2] - r[4] > guiCL_fit.TOLERANCE or r[1] - r[3] > guiCL_fit.TOLERANCE]
                 win.destroy_win()
         return rows
 
-    def test_column_fits(self):
-        self.assertEqual(self.column_misfits(), [])
+    def test_window_fits(self):
+        self.assertEqual(self.misfits(), [])
 
-    def test_column_fits_with_ten_percent_wider_fonts(self):
+    def test_window_fits_with_ten_percent_wider_fonts(self):
         import tkinter.font as tkfont
         from gui.gui_classes import guiCL_fit
         sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
         try:
             guiCL_fit.scale_fonts(self.root, 1.1)
-            self.assertEqual(self.column_misfits(), [])
+            self.assertEqual(self.misfits(), [])
         finally:
             for name, size in sizes.items():
                 tkfont.nametofont(name).configure(size=size)
