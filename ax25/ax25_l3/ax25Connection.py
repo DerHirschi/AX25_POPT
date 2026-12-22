@@ -1073,6 +1073,7 @@ class AX25Conn:
             logger.debug(f"Conn {self.uid}: modulo-128 decoding failed: {ex}")
             return None
         frame.axip_add = getattr(ax25_frame, 'axip_add', ('', 0))
+        frame.axip_i_taken = getattr(ax25_frame, 'axip_i_taken', None)     # R43 AX25-52 duplicate filter
         for attr in ('group_rx', 'rx_time'):
             if hasattr(ax25_frame, attr):
                 setattr(frame, attr, getattr(ax25_frame, attr))
@@ -1103,6 +1104,8 @@ class AX25Conn:
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
         self._rx_pid = int(ax25_frame.pid_byte.hex)
+        # R43 AX25-52: an AXIP port hangs a callback on the frame; called once the frame is taken as new (V(R) moves)
+        self._rx_i_taken = getattr(ax25_frame, 'axip_i_taken', None)
         # SABM on an established link = link reset by the other side (TNN L2MLRESF)
         l3_reset = (self.l3_link is not None and self.l3_state_id >= 5
                     and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
@@ -1209,6 +1212,9 @@ class AX25Conn:
                 self.__dict__.setdefault('_t2_rx_first', {})[self._ns] = time.monotonic()
             self.vr = self.seq_inc(self.vr)
             self._frmr_no_progress = 0      # progress: an I frame of the peer taken (frmr_reset_loop)
+            taken = self.__dict__.pop('_rx_i_taken', None)
+            if taken is not None:
+                taken(self._axip_copy_dropped)  # AXIP duplicate filter: only frames L2 took (PP AX25-58)
             self._process_recv_data(bytearray(self._frame_payload))
             self._frame_payload = bytearray()
             if self.modulo == 128:
@@ -1222,6 +1228,21 @@ class AX25Conn:
         # old copy carries an N(R) at or before V(A): delUNACK finds nothing to drop
         self.delUNACK()
         return False
+
+    def _axip_copy_dropped(self, ax25_frame) -> bool:
+        """ R43 AX25-52: the AXIP port found a copy of a frame this link took. True = drop it: only a copy the link
+        would take as new now (N(S) = V(R)) is dangerous; any other the link ignores itself (out of sequence), so it
+        passes. A dropped one may have been real new data with the same bytes (modulo 8, zero blocks): in S5 the link
+        answers with REJ, so the peer repeats at once instead of after T1 (PP AX25-58) """
+        if getattr(self._l3_state_exec, 'stat_index', 0) < 5 or getattr(self, 'closed', False):
+            return False
+        frame = self._frame_for_modulo(ax25_frame)
+        if frame is None or frame.ctl_byte.flag != 'I' or int(frame.ctl_byte.ns) != int(self.vr):
+            return False
+        handler = getattr(self._l3_state_exec, 'axip_copy_dropped', None)
+        if handler is not None and not getattr(self, 'REJ_is_set', False):
+            handler()
+        return True
 
     def _t2_learn_check(self):
         """ PRIO 50 F2 (port switch parm_T2_learn, off by default): the peer repeats an I frame we took while

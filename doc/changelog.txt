@@ -286,6 +286,12 @@ Neu:
   Kopie aus dem IP-Netz), verwirft PoPT die Kopie. Bisher nahm AX.25 eine solche Kopie nach dem Umlauf der
   Folgenummern als neue Daten. I-Frames mit P-Bit, Baken und S-Rahmen bleiben unberührt. Einstellbar je AXIP-Port
   ("AXIP I-Frame-Duplikate", 0–60 s, 0 = aus); die verworfenen Kopien zählt der Port.
+- AXIP, ACHTUNG, Empfang geändert: Kommt ein I-Frame, den eine Verbindung schon genommen hat, von derselben
+  Adresse binnen 10 s noch einmal (verspätete Kopie aus dem IP-Netz), verwirft PoPT diese eine Kopie und
+  antwortet mit REJ. Bisher nahm AX.25 eine solche Kopie nach dem Umlauf der Folgenummern als neue Daten. Sendet
+  die Gegenstelle dieselben Bytes als neue Daten (Nullblöcke einer Datei), schaltet sich der Filter für sie 10 s
+  lang ab. I-Frames mit P-Bit, Baken und S-Rahmen bleiben unberührt. Einstellbar je AXIP-Port ("AXIP
+  I-Frame-Duplikate", 0–60 s, 0 = aus); die verworfenen Kopien zählt der Port.
 - NODE-CLI: "B" meldet wieder ab (BYE), wie bei TNN, FBB und BPQ; zuletzt kam die Liste "BYE BWSTAT BELL ?".
 - Systemprofil einer Station (UserDB, Reiter Login) wirkt jetzt beim SYS-Login: Die Wahl des Sysops
   entscheidet über Login-Befehl, Antwortform und Erfolgstext; leer = automatisch aus dem ersten Text der eigenen

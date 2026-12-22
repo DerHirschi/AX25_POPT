@@ -34,30 +34,74 @@ def i_frame_poll(raw: bytes):
 
 
 class AxipIDupeFilter:
+    """ Table (address, frame bytes) -> time the link layer took the frame as new. PP AX25-58:
+    MUSS 1 - only frames L2 took go in (remember(), called by ax25Connection when V(R) moves): a repeat of a frame L2
+             did not take (REJ after a loss, own RNR) is the only useful delivery and must pass;
+    MUSS 2 - an entry drops at most ONE copy and is then deleted: real new data may have the same bytes (zero blocks
+             modulo 8 in a one-way flow); a wrong drop then costs one REJ round, never a standstill. """
     def __init__(self, max_keys: int = AXIP_I_DUPE_MAX_KEYS):
-        self._seen = OrderedDict()      # (address, frame bytes) -> time of the first copy
+        self._seen = OrderedDict()      # (address, frame bytes) -> (time the frame was taken, on_copy)
         self._max = max_keys
+        self._dropped_raw = {}          # address -> (bytes of the last dropped copy, time)
+        self._repeating = {}            # address -> filter off until (the peer sends the same bytes as new data)
         self.dropped = 0
+        self.repeating = 0
 
-    def is_copy(self, address, raw: bytes, is_i: bool, poll: bool, window_s: float, now: float) -> bool:
-        """ True: drop this frame (a copy within window_s); False: pass it on (and remember it if it is an I frame) """
-        if not is_i or poll or window_s <= 0:
+    @staticmethod
+    def _key(address, raw):
+        return tuple(address or ('', 0)), bytes(raw or b'')
+
+    def is_copy(self, address, raw: bytes, is_i: bool, poll: bool, window_s: float, now: float, frame=None) -> bool:
+        """ True: drop this frame. A match ends the entry (at most one copy per entry, MUSS 2). Within window_s
+        the link that took the frame decides (on_copy(frame) of remember(): only a copy it would take as new now is
+        dropped, and it answers with REJ); without on_copy every match within the window is dropped """
+        if not is_i or poll or window_s <= 0 or not self._seen:
             return False
-        key = (tuple(address or ('', 0)), bytes(raw))
-        first = self._seen.get(key)
-        if first is not None and 0 <= now - first < window_s:
-            self.dropped += 1
-            return True
+        if self._repeating and now < self._repeating.get(tuple(address or ('', 0)), 0):
+            return False
+        entry = self._seen.pop(self._key(address, raw), None)
+        if entry is None:
+            return False
+        taken, on_copy = entry
+        if not 0 <= now - taken < window_s:
+            return False
+        if on_copy is not None:
+            try:
+                if not on_copy(frame):
+                    return False
+            except Exception:              # noqa: the link may be gone - drop all the same (safe side)
+                pass
+        self.dropped += 1
+        self._dropped_raw[tuple(address or ('', 0))] = (bytes(raw or b''), now)
+        if len(self._dropped_raw) > self._max:
+            self._dropped_raw.pop(next(iter(self._dropped_raw)))
+        return True
+
+    def remember(self, address, raw: bytes, window_s: float, now: float, on_copy=None):
+        """ L2 took this I frame as new: a copy within window_s from now is dropped once.
+        on_copy(frame) -> bool: asked on a match whether to drop it (ax25Connection._axip_copy_dropped) """
+        if window_s <= 0:
+            return
+        key = self._key(address, raw)
+        last_drop = self._dropped_raw.pop(key[0], None)
+        if last_drop is not None and last_drop[0] == key[1] and 0 <= now - last_drop[1] < window_s:
+            # the link took the very bytes we dropped (REJ repeat): it was new data, the peer repeats its content
+            # (zero blocks modulo 8). Filtering this address costs more than it saves: off for one window
+            self._repeating[key[0]] = now + window_s
+            self.repeating += 1
+            for stale in [a for a, t in self._repeating.items() if t <= now]:
+                del self._repeating[stale]
+        if now < self._repeating.get(key[0], 0):
+            return
         self._seen.pop(key, None)
-        self._seen[key] = now
+        self._seen[key] = (now, on_copy)
         while len(self._seen) > self._max:
             self._seen.popitem(last=False)
-        for old_key, t in list(self._seen.items())[:8]:     # a few of the oldest per call: the table stays small
+        for old_key, (t, _cb) in list(self._seen.items())[:8]:  # a few of the oldest per call: the table stays small
             if now - t >= window_s:
                 del self._seen[old_key]
             else:
                 break
-        return False
 
     def __len__(self):
         return len(self._seen)

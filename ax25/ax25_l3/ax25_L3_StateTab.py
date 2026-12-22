@@ -735,6 +735,14 @@ class S5Ready(DefaultStat):
             # before only the first one, the rest waited for T1
             self._ax25conn.resend_unACK_buf()
 
+    def axip_copy_dropped(self):
+        """ R43 AX25-52: the AXIP port dropped a frame that looked like a late copy of a frame we took. It may have
+        been real new data with the same bytes (modulo 8, zero blocks in a one-way flow): answer as for a frame out of
+        sequence (REJ, S6), so the peer repeats from V(R) at once instead of after T1 (PP AX25-58) """
+        self._ax25conn.send_REJ(pf_bit=False, cmd_bit=False)
+        self._ax25conn.set_T1()
+        self._change_state(6)
+
     def _rx_I(self):
         if not self._prozess_I_frame():
             self._ax25conn.send_REJ(pf_bit=self._pf, cmd_bit=False)

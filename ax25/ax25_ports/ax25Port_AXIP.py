@@ -194,8 +194,9 @@ class AXIP(DeviceReopenMixin, AX25Port):
             self._axip_watch.rx(ax25frame.from_call.call_str, tuple(ax25frame.axip_add))
 
     def _axip_i_copy(self, ax25frame, buf) -> bool:
-        """ R43 AX25-52 (foreign_protocols_axip_agwpe.md 'I-frame duplicate filter'): True - a copy of an I frame
-        (no P) from the same address within parm_axip_i_dupe_s, dropped and counted """
+        """ R43 AX25-52 (foreign_protocols_axip_agwpe.md 'I-frame duplicate filter'): True - the first copy of an
+        I frame (no P) from the same address within parm_axip_i_dupe_s after a connection took it, dropped and
+        counted. Otherwise an I frame without P gets the callback axip_i_taken for ax25Connection """
         try:
             low, high = PORT_LIMITS['parm_axip_i_dupe_s']
             window = min(high, max(low, float((self._port_cfg or {}).get('parm_axip_i_dupe_s',
@@ -206,8 +207,13 @@ class AXIP(DeviceReopenMixin, AX25Port):
         if dupes is None:
             dupes = self._axip_i_dupes = AxipIDupeFilter()
         raw = bytes(buf.raw_data or b'')
+        address = getattr(buf, 'axip_add', None)
         is_i, poll = i_frame_poll(raw)      # the decoder reads every frame modulo 8: P from the raw octets
-        if not dupes.is_copy(getattr(buf, 'axip_add', None), raw, is_i, poll, window, time.monotonic()):
+        if not dupes.is_copy(address, raw, is_i, poll, window, time.monotonic(), frame=ax25frame):
+            if is_i and not poll and window > 0:
+                # PP AX25-58 MUSS 1: remembered only when a connection takes it as new (ax25Connection, V(R) moves)
+                ax25frame.axip_i_taken = lambda on_copy=None: dupes.remember(address, raw, window, time.monotonic(),
+                                                                             on_copy)
             return False
         log_throttled(logger, logging.DEBUG, ('axip_i_dupe', self.port_id),
                       f"Port {self.port_id}: AXIP copy of an I frame from {fmt_addr(getattr(buf, 'axip_add', None))} "
@@ -215,9 +221,12 @@ class AXIP(DeviceReopenMixin, AX25Port):
         return True
 
     def axip_rx_counters(self) -> dict:
-        """ AXIP receive counters of the port: i_dupes = I-frame copies dropped (R43 AX25-52) """
+        """ AXIP receive counters of the port (R43 AX25-52): i_dupes = I-frame copies dropped, repeating = times
+        the filter went off for a peer that sends the same bytes as new data """
         dupes = self.__dict__.get('_axip_i_dupes')
-        return dict(i_dupes=dupes.dropped if dupes is not None else 0)
+        if dupes is None:
+            return dict(i_dupes=0, repeating=0)
+        return dict(i_dupes=dupes.dropped, repeating=dupes.repeating)
 
     def axip_unreachable(self, ip: str = '', call: str = '') -> bool:
         """ PRIO 44 block query for the router (DEV-NetRom, not used yet: NETROM>AX25-19): True only with the port
