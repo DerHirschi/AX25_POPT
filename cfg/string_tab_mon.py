@@ -504,6 +504,11 @@ _DE_EN = {
     'pg_release': ('Zuordnung lösen', 'Remove assignment'),
     'pg_save_first': ('Erst die Änderungen im Reiter Einstellungen speichern.',
                      'Save the changes in the Settings tab first.'),
+    # connect dialog, R41 3a (DEV-AX25 refuses a path with the same digi twice)
+    'gtab_newcon_dup_digi': ('Der Digi {} steht zweimal im Pfad. Jeder Rahmen ginge doppelt über ihn – bitte den '
+                             'Pfad korrigieren.',
+                             'The digi {} is twice in the path. Every frame would go over it twice - please '
+                             'correct the path.'),
     # Box mail list (DEV-GUI 22.12.): side tab 'Box-Mails', reading window (gui/boxmail)
     'bxm_side_tab': ('Box-Mails', 'Box mails'),
     'bxm_box_tip': ('Box und eigenes Rufzeichen. Die Liste entsteht, wenn eine Box im QSO-Fenster L, LM, LB … '
@@ -635,6 +640,17 @@ _DE_EN = {
 }
 
 _TR_MON = {
+    # connect dialog, R41 3a (AI translated): NL FR CZ PL PT IT RU UA ES
+    'gtab_newcon_dup_digi': (
+        'De digi {} staat twee keer in het pad. Elk frame zou er twee keer over gaan - corrigeer het pad.',
+        'Le digi {} figure deux fois dans le chemin. Chaque trame y passerait deux fois - corrigez le chemin.',
+        'Digi {} je v cestě dvakrát. Každý rámec by přes něj šel dvakrát - opravte cestu.',
+        'Digi {} występuje w ścieżce dwa razy. Każda ramka przeszłaby przez niego dwukrotnie - popraw ścieżkę.',
+        'O digi {} aparece duas vezes no caminho. Cada trama passaria duas vezes por ele - corrija o caminho.',
+        'Il digi {} è due volte nel percorso. Ogni frame passerebbe due volte da lui - correggi il percorso.',
+        'Диги {} дважды в пути. Каждый кадр прошёл бы через него дважды - исправьте путь.',
+        'Дігі {} двічі в шляху. Кожен кадр пройшов би через нього двічі - виправте шлях.',
+        'El digi {} aparece dos veces en la ruta. Cada trama pasaría dos veces por él - corrija la ruta.'),
     # side frame (sketch 22.12., AI translated): NL FR CZ PL PT IT RU UA ES
     'gtab_side_stations': ('Stations', 'Stations', 'Stanice', 'Stacje', 'Estações', 'Stazioni', 'Станции', 'Станції',
                            'Estaciones'),

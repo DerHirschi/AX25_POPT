@@ -1613,6 +1613,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Connect-Dialog: Steht derselbe Digi zweimal im Pfad (z. B. „MD9DIG,MD9DIG“), sagt der Dialog das jetzt klar und
+  bleibt offen, damit man den Pfad korrigieren kann. Ein solcher Pfad schickt jeden Rahmen doppelt über denselben
+  Digi; der Kern lehnt ihn ab R41 ab. Bisher kam dafür „Busy. No free SSID available.“
 - Monitor: Ein Text, der nicht zur gewählten Dekodierung passte (etwa UTF-8 gewählt, die Gegenstation sendet CP437
   oder Latin-1), erschien als „<BIN> n Bytes“. Jetzt greift eine Rückfallkette (gewählte Dekodierung, UTF-8, dann
   CP437 oder Latin-1 – je nachdem, was zu den Umlauten bzw. Rahmen- und Blockzeichen passt). Im Kopf steht dezent,
