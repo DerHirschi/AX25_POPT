@@ -235,22 +235,42 @@ class TestHooks(unittest.TestCase):
             self.assertTrue(s.run_until(lambda: s.a.closed and s.b.closed, max_ticks=5000))
             self.assertTrue(bytes(s.b.rx_data).endswith(b'Bye\r'))
 
+    def _held(self, s):
+        """ A switched TOP on, B never answers, A has user text held back """
+        s.a.comp.family_default = 'top'
+        self._connect(s)
+        s.b.comp = ConnComp(peer_allowed=lambda: False)
+        s.a.comp.start()
+        s.a.tx_raw += b'73, bye\r'
+        s.run_until(lambda: False, max_ticks=s.tick + 30)
+        self.assertTrue(s.a.comp.holding())
+
     def test_quit_waits_for_held_text(self):
-        """ DEV-AX25: a quit path that goes to S4 when is_tx_buff_empty (CLI QUIT) must not drop the text
-            held while TOP waits; the peer never answers, after 60 s the text goes plain, then DISC """
+        """ DEV-AX25: a quit path (CLI QUIT, once is_tx_buff_empty) goes through conn_disco: the held text goes
+            plain, then the DISC """
         with sim() as s:
-            s.a.comp.family_default = 'top'
-            self._connect(s)
-            s.b.comp = ConnComp(peer_allowed=lambda: False)     # B does not answer
-            s.a.comp.start()
-            s.a.tx_raw += b'73, bye\r'
-            s.run_until(lambda: False, max_ticks=s.tick + 30)
-            self.assertTrue(s.a.comp.holding())
-            self.assertFalse(s.a.is_tx_buff_empty)              # held text counts as data
-            self.assertTrue(s.run_until(lambda: s.a.is_tx_buff_empty, max_ticks=s.tick + 1000))
-            self.assertTrue(bytes(s.b.rx_data).endswith(b'73, bye\r'))
-            s.a.change_l3_state(4)                              # like cliMain._cron_s_quit
+            self._held(s)
+            self.assertTrue(s.run_until(lambda: s.a.is_tx_buff_empty, max_ticks=s.tick + 200))   # the ask is acked
+            self.assertTrue(s.a.comp.holding())                 # nothing to send now ...
+            self.assertTrue(s.a.has_tx_data)                    # ... but text is held
+            s.a.conn_disco()
             self.assertTrue(s.run_until(lambda: s.a.closed and s.b.closed, max_ticks=s.tick + 5000))
+            self.assertTrue(bytes(s.b.rx_data).endswith(b'73, bye\r'))
+            self.assertEqual(s.chan.mon('A')[-1], 'DISC+')
+
+    def test_rr_at_once_while_holding(self):
+        """ DEV-AX25: an I frame without P while TOP holds the text is answered by an RR at once (no poll) """
+        with sim() as s:
+            self._held(s)
+            start = len(s.chan.log)
+            s.b.tx_raw += b'Hallo MD1AAA\r'
+            self.assertTrue(s.run_until(lambda: not s.b.tx_buf_unACK and bytes(s.a.rx_data).endswith(b'MD1AAA\r'),
+                                        max_ticks=s.tick + 50))
+            mon_a = [m for _t, src, m, _d in s.chan.log[start:] if src == 'A']
+            mon_b = [m for _t, src, m, _d in s.chan.log[start:] if src == 'B']
+            self.assertTrue(any(m.startswith('RR') for m in mon_a), mon_a)
+            self.assertFalse(any(m.endswith('+') for m in mon_b), mon_b)     # B never had to poll
+            self.assertTrue(s.a.comp.holding())
 
     def test_link_connection_untouched(self):
         with sim() as s:

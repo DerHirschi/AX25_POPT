@@ -2734,9 +2734,15 @@ class AX25Conn:
 
     @property
     def is_tx_buff_empty(self):
-        """ nothing to send and nothing unacknowledged; user text held back by COMP (TOP waits for #HUF:1#) counts
-            as data (DEV-AX25): quit paths wait for it instead of dropping it """
-        return not self.tx_buf_unACK and not self._is_tx_buffer() and not self._comp_held()
+        """ nothing to send now and nothing unacknowledged (S6/S10/digi: 'no I frame with N(R) comes': send RR).
+            User text that COMP holds back does not count here, see has_tx_data. """
+        return not self.tx_buf_unACK and not self._is_tx_buffer()
+
+    @property
+    def has_tx_data(self) -> bool:
+        """ anything still to send, also user text that COMP holds back (TOP waits for #HUF:1#). For ways that end
+            the connection themselves; conn_disco / request_conn_disco give the switch up and send it first. """
+        return not self.is_tx_buff_empty or self._comp_held()
 
     def _comp_held(self) -> bool:
         """ COMP holds user text back (_is_tx_buffer says 'nothing to send now') """

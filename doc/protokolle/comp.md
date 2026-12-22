@@ -164,10 +164,10 @@ connection calls it at three places:
 | `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after L3 and link/digi (a digi passes the frames on as they are), before pipe, FT, CLI and the QSO window |
 | `conn_disco` | `comp.stop(before_disconnect=True)` | with compression on, `//COMP 0` / `#HUF:NO#` (packed) goes out before the DISC; the connection already waits until its TX buffer is empty. An open `#HUF:ON#` is given up, the held text goes out plain. |
 
-While TOP waits, `_is_tx_buffer` says "nothing to send now", but `is_tx_buff_empty` counts the held text as
-data (DEV-AX25): a QUIT or another end of the connection waits for it. A received I frame is then not
-answered by an RR at once (the state table expects an I frame to carry N(R)); the peer polls after its T1.
-This lasts at most until the answer or the 60 s of the switch.
+While TOP waits, `_is_tx_buffer` and `is_tx_buff_empty` say "nothing to send now", so a received I frame is
+answered by an RR at once (DEV-AX25). `has_tx_data` counts the held text too; a way that ends the connection
+goes through `conn_disco` / `request_conn_disco`, which gives the switch up and sends the held text plain
+before the DISC.
 
 A link reset (SABM on an established link, or our own after N2) leaves the COMP state, the TOP decoder and a
 started control line as they are: PoPT, like Linux, sends the unacknowledged frames again after the UA, so the
