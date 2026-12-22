@@ -357,6 +357,13 @@ Code: `prp/prp_tx_buffer.py`.
 
 - The normal end is the end of the AX.25 / NET/ROM connection; PRP has no teardown of its own. `conn_cleanup`
   calls `PRPremote.close()` (ends the log stream subscription).
+- **Disconnect wish** (`conn_disco` on AX.25, R41): `PRPremote.end_streams()` ends the subscriptions served on
+  the link (remote monitor, log stream) at once and drops the stream queue (section 3.4 item 4, also large admin
+  answers in parts); a started stream frame is ended by ABORT. Priority queue and normal CLI output (user text)
+  are still sent, at most `DISCO_FLUSH_S` = 300 s (`ax25Connection.py`), then DISC anyway. Before, a running
+  remote monitor could keep the stream queue filled and hold the DISC back for as long as it ran. A failure
+  while ending the streams is logged and never stops the disconnect. NET/ROM L4 (`l4_session.py`): open, see
+  the fix of DEV-NetRom.
 - `OPT 22 CMD` (disconnect): the server switches monitor and log stream off, aborts running admin answers,
   empties the PRP send buffer and disconnects the connection (`prp_control_handler.py`).
 - Logout (25) ends only the login, not the connection (and the services that need it, section 3.3).

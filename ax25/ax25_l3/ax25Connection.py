@@ -2,6 +2,7 @@
     PoPT - AX25 L3 Connection
     AX.25 PROT Packet Handling
 """
+import logging
 import time
 from collections import deque
 from collections.abc import Mapping
@@ -23,7 +24,7 @@ from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, 
 from ax25.ax25_l2.ax25_xid import encode_xid_info, decode_xid_info
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg
 from cfg.logger_config import logger, LOG_BOOK
-from cfg.log_helpers import fmt_logbook
+from cfg.log_helpers import fmt_logbook, log_throttled
 from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import reverse_uid
 from fnc.str_fnc import conv_time_DE_str
@@ -51,6 +52,7 @@ K_MAX_MOD8   = 7
 NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an acknowledged frame, then DISC
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
+DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: send it for at most this long, then DISC anyway
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
 
@@ -174,6 +176,7 @@ class AX25Conn:
         self.t3  = 0   # Connection Hold
         self.n2  = 0   # Fail Counter / No Response Counter
         self._await_disco = False
+        self._disco_deadline = 0.0   # conn_disco: DISC at the latest at this time, even with data left (DISCO_FLUSH_S)
         self.diag = None            # D3b station debug, set by DEV-Logs' switch (class comment)
         self.cleanup_force = False   # hard disconnect (shutdown, PRIO 34): leave without waiting for the GUI
         """ S-Packet / CTL Vars"""
@@ -1949,8 +1952,12 @@ class AX25Conn:
                 self.send_DISC_ctlBuf()
                 self._l3_state_exec.S1_end_connection()
             else:
+                # PRP: subscriptions served on this link end now, stream data is dropped (it would hold the
+                # DISC back as long as the monitor runs); user text still goes out
+                self._prp_end_streams()
                 if not self.is_tx_buff_empty:
                     self._await_disco = True
+                    self._disco_deadline = time.time() + DISCO_FLUSH_S
                     # logger.debug("DISCO and buff not NULL !!")
                     """
                     print(f"DISCO and buff not NULL !! tx_buf_rawData: {self.tx_buf_rawData}")
@@ -1964,6 +1971,23 @@ class AX25Conn:
         if self.is_tx_buff_empty:
             self._await_disco = False
             self.change_l3_state(4)
+            return
+        deadline = getattr(self, '_disco_deadline', 0.0)
+        if deadline and time.time() >= deadline:
+            logger.warning(f"{self.uid}: disconnect requested {DISCO_FLUSH_S:.0f} s ago, data still unsent - DISC")
+            self._await_disco = False
+            self.change_l3_state(4)
+
+    def _prp_end_streams(self):
+        """ conn_disco: end PRP streams (remote monitor, log stream); a failure must not stop the disconnect """
+        end = getattr(getattr(self, '_prp_remote', None), 'end_streams', None)
+        if not callable(end):
+            return
+        try:
+            end()
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, f'prp_end_streams:{self.uid}',
+                          f"{self.uid}: ending PRP streams failed: {ex!r}")
 
     def conn_cleanup(self):
         # logger.debug(f"conn_cleanup: {self.uid}\n"

@@ -230,6 +230,20 @@ class PrpTxBuffer:
                 q.buffer_set_and_unlock([(id_, data) for id_, data in tx_q if keep(id_)])
         self._clear_tx_buff_prp_rest(opt_id)
 
+    def drop_stream(self) -> int:
+        """ Disconnect requested: drop the stream queue (remote monitor, log stream) at once; the prio queue
+        (control, CLI-ESC = user text) stays and is still sent. A started stream frame is ended with ABORT,
+        so the receiver drops its part. Returns the number of stream bytes dropped. """
+        tx_q = self._tx_buf_prp_Q.buffer_get_and_lock
+        dropped = sum(len(frame) for _id, frame in tx_q)
+        self._tx_buf_prp_Q.buffer_set_and_unlock([])
+        if self._tx_buf_prp_Rest.length and not self._prp_tx_rest_is_prio:
+            dropped += self._tx_buf_prp_Rest.length
+            self._tx_buf_prp_Rest.buffer_clear()
+            self._clear_rest_meta()
+            self._tx_buf_prp_prio_Q.buffer_insert((PRP_OPT_21, PRP_ABORT_FRAME))
+        return dropped
+
     def _clear_tx_buff_prp_rest(self, opt_id):
         rest_id = self._prp_tx_rest_opt_id
         if opt_id is None:
@@ -250,6 +264,13 @@ class PrpTxBuffer:
         return bool(self._tx_buf_prp_Q.length or
                     self._tx_buf_prp_prio_Q.length or
                     self._tx_buf_prp_Rest.length)
+
+    @property
+    def has_user_data(self):
+        """ Disconnect wish: data that must still go out - priority queue (control, CLI-ESC = user text) or a
+        started priority frame. Stream data (monitor, log stream) does not count: end_streams() drops it. """
+        return bool(self._tx_buf_prp_prio_Q.length or
+                    (self._tx_buf_prp_Rest.length and self._prp_tx_rest_is_prio))
 
     @property
     def has_open_frame(self):

@@ -85,6 +85,7 @@ class PRPremote:
         # ===================================================================
         # Helper TX-Buffer
         self.is_tx_buffer             = lambda: self._tx_buffer.is_tx_buffer
+        self.has_user_tx              = lambda: self._tx_buffer.has_user_data   # disconnect: still to send
         self.is_prp_opt_id_in_tx_buff = lambda opt_id: self._tx_buffer.is_prp_opt_id_in_tx_buff(opt_id)
 
         # ===================================================================
@@ -195,6 +196,20 @@ class PRPremote:
             self._remote_monitor.close()
         except Exception as ex:
             logger.warning(f"PRP [{self._uid}]: closing the remote monitor failed: {ex!r}", exc_info=True)
+
+    def end_streams(self):
+        """ Disconnect requested (conn_disco): end the subscriptions served on this link (remote monitor,
+        log stream) and drop the stream queue, so the DISC does not wait for stream data that keeps coming.
+        User text (prio queue, CLI-ESC) is still sent. Final like close(). Never raises. """
+        dropped = 0
+        try:
+            dropped = self._tx_buffer.drop_stream()
+        except Exception as ex:
+            logger.warning(f"PRP [{self._uid}]: dropping the stream queue failed: {ex!r}", exc_info=True)
+        self.close()
+        if dropped:
+            logger.info(f"PRP [{self._uid}]: disconnect requested, {dropped} stream bytes dropped")
+        return dropped
 
     # ===================================================================
     # == Tasker (ax25Conn)
