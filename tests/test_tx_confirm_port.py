@@ -227,26 +227,11 @@ class TestTxConfirmPort(unittest.TestCase):
 
 
 
-def _waiting_ids(tracker):
-    """ the tracker's waiting_ids() as agreed with DEV-Direwolf (stand-in until tx_confirm.py has it) """
-    def waiting_ids():
-        with tracker._lock:
-            if not tracker.enabled:
-                return frozenset()
-            return frozenset(it.frame_id for it in tracker._pending if not it.on_air)
-    return waiting_ids
-
-
 class TestIsFramePending(unittest.TestCase):
     """ R41 §7a: the link asks the port when T1 runs out (pull); only True holds T1 """
     setUp = TestTxConfirmPort.setUp
+    start = TestTxConfirmPort.start
     write = TestTxConfirmPort.write
-
-    def start(self, manager=None, **kw):
-        port = TestTxConfirmPort.start(self, manager, **kw)
-        if port._txc is not None and not hasattr(port._txc, 'waiting_ids'):
-            port._txc.waiting_ids = _waiting_ids(port._txc)
-        return port
 
     def test_waiting_then_on_air_then_confirmed(self):
         port = self.start()
@@ -292,11 +277,9 @@ class TestIsFramePending(unittest.TestCase):
         port._txc.enabled = False
         self.assertIsNone(port.is_frame_pending(1))
         port._txc.enabled = True
-        del port._txc.waiting_ids                                  # tracker without the method
-        if not hasattr(port._txc, 'waiting_ids'):
+        with mock.patch.object(port, '_txc', SimpleNamespace(enabled=True)):     # tracker without waiting_ids()
             self.assertIsNone(port.is_frame_pending(1))
         with self.subTest('restart'):
-            port._txc.waiting_ids = _waiting_ids(port._txc)
             frame = fr(I0, FakeConn())
             self.write(port, frame)
             port._device_reopen()
