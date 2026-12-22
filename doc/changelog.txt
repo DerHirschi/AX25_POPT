@@ -2279,6 +2279,10 @@ Fixes:
   Datei; dann hilft nur Trennen. Der Hinweis sagt das.
 - Dateitransfer, AutoBIN-Senden abgebrochen: Der Verlauf und das FT-Protokoll zeigten die ganze Datei als
   gesendet. Jetzt steht dort, was tatsächlich hinausging.
+- Start mit nicht beschreibbarem Log-Ordner (z. B. gehört er nach einem Start mit sudo root): PoPT brach beim
+  Start mit einem Traceback ab. Jetzt nennt eine Zeile auf der Konsole (Deutsch und Englisch) den Ordner und den
+  Grund, und PoPT läuft ohne diese Logdateien weiter. Sobald der Ordner wieder beschreibbar ist, wird geschrieben.
+  Gehört der Ordner dem Nutzer, stellt PoPT die Rechte wie bisher selbst richtig.
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.

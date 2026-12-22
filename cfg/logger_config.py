@@ -24,7 +24,8 @@ import logging.handlers
 from datetime import datetime
 
 from cfg.constant import DEBUG_LOG, CFG_logging_path, CFG_data_path, CONSOLE_LOG, BBS_DEBUG_LOG
-from cfg.log_files import PrivateFileHandler, PrivateRotatingFileHandler, open_private, secure_log_dir
+from cfg.log_files import (PrivateFileHandler, PrivateRotatingFileHandler, handler_at_start, open_private,
+                           secure_log_dir)
 
 lg_msg = []
 # Data
@@ -118,8 +119,9 @@ logging.getLogger("gtts").setLevel(logging.WARNING)
 logging.getLogger("urllib3").setLevel(logging.WARNING)
 logging.getLogger("PIL").setLevel(logging.WARNING)
 
-main_log_handler = PrivateRotatingFileHandler(
-    f_name, mode=f_mode, maxBytes=LOG_LIMITS['max_mb'][0] * 1024 * 1024,
+# a log file that cannot be opened is named once on stderr and the start goes on (CORE>LOGS-16 E3)
+main_log_handler = handler_at_start(
+    PrivateRotatingFileHandler, f_name, mode=f_mode, maxBytes=LOG_LIMITS['max_mb'][0] * 1024 * 1024,
     backupCount=LOG_LIMITS['files'][0] - 1, encoding='utf-8')
 main_log_handler.setFormatter(_formatter())
 main_log_handler.addFilter(_MainLogFilter())
@@ -393,7 +395,8 @@ dt_str  = datetime.now().strftime('%y%m%d')
 # Log Book # TODO LogBook FNC
 LOG_BOOK        = logging.getLogger('Logbook')
 formatter       = logging.Formatter('%(asctime)s - %(name)s: %(message)s')
-fileHandler     = PrivateFileHandler(f'{CFG_logging_path}log_book{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler     = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}log_book{dt_str}.log', mode='a',
+                                   encoding='utf-8')
 fileHandler.setFormatter(formatter)
 LOG_BOOK.setLevel(logging.INFO)
 LOG_BOOK.addHandler(fileHandler)
@@ -406,7 +409,8 @@ if CONSOLE_LOG:
 # BBS Log #
 BBS_LOG         = logging.getLogger('BBS')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_bbs = PrivateFileHandler(f'{CFG_logging_path}bbs{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler_bbs = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}bbs{dt_str}.log', mode='a',
+                                   encoding='utf-8')
 fileHandler_bbs.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -424,7 +428,8 @@ if CONSOLE_LOG:
 # PRP-Admin Log #
 PRP_ADMIN_LOG         = logging.getLogger('PRP-Admin')
 # formatter       = logging.Formatter("%(asctime)s - %(levelname)s - %(name)s: %(message)s")
-fileHandler_prp_admin = PrivateFileHandler(f'{CFG_logging_path}admin{dt_str}.log', mode='a', encoding='utf-8')
+fileHandler_prp_admin = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}admin{dt_str}.log', mode='a',
+                                         encoding='utf-8')
 fileHandler_prp_admin.setFormatter(logging.Formatter("%(asctime)s - %(levelname)s: %(message)s"))
 # BBS_LOG.setLevel(logging.INFO)
 if BBS_DEBUG_LOG:
@@ -442,7 +447,8 @@ if CONSOLE_LOG:
 # Not in the main log (_MainLogFilter) and not in the PRP log stream (unknown source name there).
 CMD_LOG = logging.getLogger('CmdLog')
 if not CMD_LOG.handlers:
-    fileHandler_cmd = PrivateFileHandler(f'{CFG_logging_path}cmd{dt_str}.log', mode='a', encoding='utf-8')
+    fileHandler_cmd = handler_at_start(PrivateFileHandler, f'{CFG_logging_path}cmd{dt_str}.log', mode='a',
+                                       encoding='utf-8')
     fileHandler_cmd.setFormatter(logging.Formatter('%(asctime)s.%(msecs)03d %(levelname)-8s %(message)s',
                                                    datefmt=LOG_DATEFMT))
     CMD_LOG.setLevel(logging.INFO)

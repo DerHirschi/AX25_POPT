@@ -4,6 +4,7 @@ Log files only for the owner (B-0481): logs hold calls, hosts and session data.
     secure_log_dir(path)          start: the folder 0700, every regular file in it (and one sub folder level) 0600
     open_private(path, mode)      open a log/report file owner-only (0600 whatever the umask, no symlink)
     PrivateFileHandler            logging.FileHandler that opens owner-only
+    handler_at_start(cls, path)   a handler built at start: a file that cannot be opened is named once, not fatal
     PrivateRotatingFileHandler    logging.handlers.RotatingFileHandler that opens owner-only, also after a rollover;
                                   a rollover that fails (Windows: a file another program holds open cannot be
                                   renamed) keeps writing into the current file and tries again ROTATE_RETRY_S later
@@ -162,6 +163,36 @@ class _PrivateOpen:
 
 class PrivateFileHandler(_PrivateOpen, logging.FileHandler):
     pass
+
+
+_START_REPORTED = set()     # folders already named on stderr by handler_at_start
+
+
+def handler_at_start(cls, filename: str, **kwargs):
+    """ The log handlers built when PoPT starts (cfg/logger_config): a log file that cannot be opened (a folder
+    of another owner, e.g. after a start with sudo; a read-only drive) no longer ends the start with a bare
+    traceback. One plain stderr line names the file and the reason (German and English), PoPT runs on without it;
+    later records go through handleError (one line a minute) and the file is opened as soon as it can be
+    (CORE>LOGS-16, case E3). A log file that is a symlink still stops the start (SECURITY>LOGS-3). """
+    try:
+        return cls(filename, **kwargs)
+    except OSError as ex:
+        if os.path.islink(filename):
+            raise
+        folder = os.path.dirname(os.path.abspath(filename))
+        if folder not in _START_REPORTED:            # once per folder: they all fail for the same reason
+            _START_REPORTED.add(folder)
+            reason = ex.strerror or repr(ex)
+            try:
+                print(f'PoPT: Logdateien im Ordner {folder} können nicht geöffnet werden ({reason}). PoPT läuft '
+                      f'ohne sie weiter. Bitte Besitzer und Rechte des Ordners prüfen (z. B. nach einem Start mit '
+                      f'sudo).\n'
+                      f'PoPT: log files in {folder} cannot be opened ({reason}) - PoPT runs on without them; '
+                      f'check the owner and rights of the folder (e.g. after a start with sudo).', file=sys.stderr)
+            except Exception:   # no stderr (pythonw): nothing more to do
+                pass
+        kwargs['delay'] = True
+        return cls(filename, **kwargs)
 
 
 class PrivateRotatingFileHandler(_PrivateOpen, logging.handlers.RotatingFileHandler):
