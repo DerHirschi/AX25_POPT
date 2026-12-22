@@ -91,6 +91,18 @@ def t1_jitter(port_cfg) -> float:
     return min(max(value, low), high) / 100
 
 
+def t1_hold_total_s(port_cfg) -> float:
+    """ parm_T1_hold_total of a port config in seconds, within PORT_LIMITS (a broken value: the factory value);
+        0 = no total cap """
+    from ax25.ax25_ports.port_limits import PORT_LIMITS
+    low, high = PORT_LIMITS['parm_T1_hold_total']
+    try:
+        value = int(float((port_cfg or {}).get('parm_T1_hold_total', TX_HOLD_TOTAL_S)))
+    except (TypeError, ValueError):
+        value = int(TX_HOLD_TOTAL_S)
+    return float(min(max(value, low), high))
+
+
 def _norm_call(call) -> str:
     """ 'md2bbb-0 ' -> 'MD2BBB' (compare calls: case and SSID 0 do not count) """
     call = str(call or '').strip().upper()
@@ -111,7 +123,8 @@ RX_RAW_MAX = 32768
 
 TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
 TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
-TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer was heard last (PLAN-PROTOKOLL>AX25-37 b)
+TX_HOLD_TOTAL_S = 300.0   # ... and at most this long per link since the peer was heard last (PLAN-PROTOKOLL>AX25-37 b;
+#                           port parameter parm_T1_hold_total, 0 = no total cap, only TX_HOLD_MAX_S per T1 start)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -198,6 +211,7 @@ class AX25Conn:
         self._parm_T1_min       = t1_min_s(self._port_cfg)     # s, lower limit of T1 (R41)
         self._parm_T1_max       = t1_max_s(self._port_cfg)     # s, upper limit of the grown T1 (R42 c2)
         self._parm_T1_jitter    = t1_jitter(self._port_cfg)    # fraction, random addition to T1 (AX-HT1, R42)
+        self._parm_T1_hold_total = t1_hold_total_s(self._port_cfg)  # s, total T1 hold per link (rule 6, R42; 0 = off)
         self.parm_N2            = self._port_cfg.get('parm_N2', 20)  # Max Try   Default 20
         self._parm_baud         = self._port_cfg.get('parm_baud', 1200)  # Baud for calculating Timer
         """ Config new Connection Address """
@@ -2377,7 +2391,8 @@ class AX25Conn:
             after TX_HOLD_MAX_S per T1 start.
             Total cap (PLAN-PROTOKOLL>AX25-37 b, R42): the time held is summed per link since the last progress - any
             frame of the peer for this link (rx_frame_count; an acknowledgement moving V(A) comes in such a frame).
-            From TX_HOLD_TOTAL_S on nothing is held until the next progress: T1 runs, N2 counts. Without it a
+            From parm_T1_hold_total (port, factory TX_HOLD_TOTAL_S; 0 = no total cap) on nothing is held until the
+            next progress: T1 runs, N2 counts. Without it a
             permanent carrier with a silent peer held N2 x TX_HOLD_MAX_S (about 1 h) before the link gave up.
             The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
         anchor = self._t1_anchor
@@ -2405,11 +2420,12 @@ class AX25Conn:
             if now - since >= TX_HOLD_MAX_S:
                 return False
             self._hold_total_s += max(0.0, now - (self._t1_hold_last or since))
-        if self._hold_total_s >= TX_HOLD_TOTAL_S:
+        cap = self._t1_hold_total_s()
+        if cap > 0 and self._hold_total_s >= cap:
             if not self._hold_total_told:
                 self._hold_total_told = True
                 logger.info(f"Conn {self.uid}: TX confirmation: T1 held {round(self._hold_total_s)} s without a "
-                            f"frame of {self.to_call_str}, T1 runs again (TX_HOLD_TOTAL_S)")
+                            f"frame of {self.to_call_str}, T1 runs again (parm_T1_hold_total)")
             return False
         if since is None:
             self._t1_hold_since = since = now
@@ -2534,6 +2550,13 @@ class AX25Conn:
         value = self.__dict__.get('_parm_T1_max')
         if value is None:
             value = t1_max_s(getattr(self, '_port_cfg', None))
+        return float(value)
+
+    def _t1_hold_total_s(self) -> float:
+        """ total cap of the T1 hold in s (parm_T1_hold_total; links made without __init__: from _port_cfg); 0 = off """
+        value = self.__dict__.get('_parm_T1_hold_total')
+        if value is None:
+            value = t1_hold_total_s(getattr(self, '_port_cfg', None))
         return float(value)
 
     def _t1_min_s(self) -> float:
