@@ -191,6 +191,23 @@ class RevokeSavesAtOnceTest(TmpDataDirMixin, unittest.TestCase):
         self.assertIsNone(self.disk()['auth_password'])
 
 
+REVOKE_SCRIPT = r'''
+import sys
+sys.path.insert(0, sys.argv[1])
+import cli  # noqa: F401
+from unittest import mock
+import UserDB.UserDBmain as udbm
+from UserDB import rights_manager as rm
+db = udbm.UserDB()
+db.get_entry('MD1ABC', add_new=True).rights = 'admin'
+db.save_data()
+with mock.patch('core.security.get_security'):
+    print(rm.set_rights_level('MD1ABC', 'basic', db) or 'set', flush=True)
+import time
+time.sleep(60)
+'''
+
+
 SCRIPT = r'''
 import sys, time
 sys.path.insert(0, sys.argv[1])
@@ -220,6 +237,25 @@ class KillTest(TmpDataDirMixin, unittest.TestCase):
         try:
             self.assertEqual('set', proc.stdout.readline().strip())
             time.sleep(getattr(udbm, 'SAVE_SOON_MAX', 1.0) + 0.3)    # the deadline plus the write of a one entry DB
+        finally:
+            proc.send_signal(signal.SIGKILL)
+            proc.stdout.close()
+        with open('data/UserDB.json') as f:
+            self.assertEqual('basic', json.load(f)['MD1ABC']['rights'])
+
+
+    def test_revocation_is_on_disk_when_killed_at_once(self):
+        """ KOORDINATION/SECURITY>USERDB-21: a lowered level, SIGKILL right after the setter returns - the
+            lowered level is in the file (no background wait for revocations) """
+        if not hasattr(signal, 'SIGKILL'):
+            self.skipTest('no SIGKILL')
+        with open('revoke.py', 'w') as f:
+            f.write(REVOKE_SCRIPT)
+        proc = subprocess.Popen([sys.executable, 'revoke.py', ROOT], stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, text=True)
+        self.addCleanup(proc.wait)
+        try:
+            self.assertEqual('set', proc.stdout.readline().strip())
         finally:
             proc.send_signal(signal.SIGKILL)
             proc.stdout.close()
