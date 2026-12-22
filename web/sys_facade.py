@@ -49,6 +49,12 @@ def _txt(value, max_len: int = 40) -> str:
     return safe_text(value if value is not None else '', max_len)
 
 
+def _call(value, max_len: int = 12) -> str:
+    """ Call/address field: printable ASCII only, everything else '?' (BBS>WEB-10, as the webmail) """
+    from web.text import addr_text
+    return addr_text(value)[:max_len]
+
+
 def _mask_ips(text: str) -> str:
     from core.notify.targets import mask_ips
     return mask_ips(text)
@@ -124,8 +130,8 @@ class SysFacade:
             rows.append({
                 'ch': _num(ch),
                 'port': _num(getattr(conn, 'port_id', -1)),
-                'own': _txt(getattr(conn, 'my_call_str', ''), 12),
-                'peer': _txt(getattr(conn, 'to_call_str', ''), 12),
+                'own': _call(getattr(conn, 'my_call_str', '')),
+                'peer': _call(getattr(conn, 'to_call_str', '')),
                 'kind': 'link' if getattr(conn, 'is_link', False) else 'user',
                 'since': start,
                 'age': int(now - start) if start else None,
@@ -142,12 +148,12 @@ class SysFacade:
             for call, ent in list((mh.get_mh_db_by_port(port_id) or {}).items()):
                 route = getattr(ent, 'route', None) or []
                 rows.append({
-                    'call': _txt(getattr(ent, 'own_call', '') or call, 12),
+                    'call': _call(getattr(ent, 'own_call', '') or call),
                     'port': _num(port_id),
                     'last': _ts(getattr(ent, 'last_seen', None)),
                     'packets': _num(getattr(ent, 'pac_n', 0)),
-                    'via': _txt(' '.join(str(r) for r in list(route)[:8]), 80),
-                    'loc': _txt(getattr(ent, 'locator', ''), 8),
+                    'via': _call(' '.join(str(r) for r in list(route)[:8]), 80),
+                    'loc': _call(getattr(ent, 'locator', ''), 8),
                 })
         rows.sort(key=lambda r: r['last'] or 0, reverse=True)
         return {'items': rows[:LIST_MAX], 'total': len(rows)}
@@ -164,7 +170,7 @@ class SysFacade:
         for call in sorted(raw)[:LIST_MAX]:
             item = raw[call] if isinstance(raw[call], dict) else {}
             state = str(item.get('state', '') or '')
-            rows.append({'bbs': _txt(call, 12), 'state': state if state in BBS_STATES else '',
+            rows.append({'bbs': _call(call), 'state': state if state in BBS_STATES else '',
                          'waiting': _num(item.get('queued_pn')) + _num(item.get('queued_bl')),
                          'last': _ts(item.get('last_ok')), 'next': _ts(item.get('next_try')),
                          'error': _mask_ips(_txt(item.get('last_err'), 80))})
@@ -180,7 +186,7 @@ class SysFacade:
     def _accounts(self):
         rows = []
         for acc in self._accounts_list()[:LIST_MAX]:
-            rows.append({'call': _txt(acc.get('call'), 12), 'state': _txt(acc.get('state'), 10),
+            rows.append({'call': _call(acc.get('call')), 'state': _txt(acc.get('state'), 10),
                          'pw_set': _txt(acc.get('pw_set'), 20), 'blocked': bool(acc.get('blocked'))})
         return {'items': rows}
 

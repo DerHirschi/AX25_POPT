@@ -48,3 +48,15 @@ def decode_radio(data, user_encoding: str = '') -> str:
 def decode_line(data, user_encoding: str = '', limit: int = 200) -> str:
     """ One line (subject, call): no line breaks, bounded. """
     return decode_radio(data, user_encoding).replace('\n', ' ').replace('\t', ' ')[:limit]
+
+
+def addr_text(value) -> str:
+    """ Address field (call, BBS, BID) for the page: everything but printable ASCII becomes '?' - also C1 and
+    Unicode format characters (bidi overrides), which decode_radio leaves alone. Same rule as
+    bbs.bbs_charset.display_addr (DEV-BBS, TESTWACHE>BBS-3: old DB rows may still hold ESC and the like). """
+    return ''.join(ch if ' ' <= ch <= '~' else '?' for ch in str(value if value is not None else ''))
+
+
+def decode_addr(data, user_encoding: str = '', limit: int = 40) -> str:
+    """ One stored address field -> page text: decoded like a line, then addr_text, bounded. """
+    return addr_text(decode_radio(data, user_encoding))[:limit]

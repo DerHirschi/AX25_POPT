@@ -338,6 +338,12 @@ class TestSysFacade(unittest.TestCase):
         o = self.f.section('overview')
         self.assertEqual((o['forward_waiting'], o['forward_errors']), (7, 1))
 
+    def test_bbs_calls_printable_ascii_only(self):
+        """ BBS>WEB-10: call fields with ESC or bidi characters reach the page as '?' """
+        self.core.get_bbs = lambda: SimpleNamespace(get_partner_states=lambda: {'MD7\x1b[2J': {'state': 'idle'},
+                                                                              'MD8\u202eX': {'state': 'idle'}})
+        self.assertEqual(sorted(r['bbs'] for r in self.f.section('bbs')['items']), ['MD7?[2J', 'MD8?X'])
+
     def test_bbs_missing_not_available(self):
         self.assertIsNone(self.f.section('bbs'))                    # BBS object without get_partner_states
         self.core.get_bbs = lambda: None                            # no BBS at all
@@ -468,7 +474,8 @@ class TestSysNoProxy(unittest.TestCase):
         svc, _problem = self.start()
         port = svc.listeners['sys'].address[1]
         for name, value in (('X-Forwarded-For', '192.0.2.7'), ('Forwarded', 'for=192.0.2.7'), ('X-Real-IP', '192.0.2.7'),
-                            (None, None)):
+                            ('X-Forwarded-Host', 'popt.example'), ('X-Forwarded-Proto', 'https'),
+                            ('Via', '1.1 proxy'), ('x-forwarded-proto', 'http'), (None, None)):
             c = http.client.HTTPConnection(LOCAL, port, timeout=3)
             self.addCleanup(c.close)
             headers = {'Host': f'127.0.0.1:{port}'}
