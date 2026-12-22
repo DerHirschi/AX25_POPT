@@ -1262,6 +1262,11 @@ same time; a round never sends a piece twice.
   allow list `ui_obj_bc_from` (calls without SSID; default empty = no broadcast reception; passive listeners use
   the same list). Group key: not in v1 (D2).
 - A received broadcast object is marked **unverified** in every display, with the sender call as heard.
+- A passively heard object (C.10) becomes a broadcast object when an `ANN` of a sender in the allow list for the
+  same HASH arrives, and a directed object with a signed `ANN`. The trusted `ANN` then replaces the heard one in every
+  value (SIZE, PSIZE, L, BLHASH); held candidates of another layout are dropped. A heard `ANN` never locks or
+  shapes a later trusted transfer.
+- A `QRY` counts only for an object of its own kind: an unsigned `QRY` never moves the round of a directed object.
 - A broadcast receiver sends `GAPS` only for objects the user marked as wanted (or by rule: all from the allow
   list, `ui_obj_bc_auto`, default off). Listeners never send.
 - **Limits against forged broadcast control** (all unsigned):
