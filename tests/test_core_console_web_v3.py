@@ -155,6 +155,26 @@ class TestUnits(unittest.TestCase):
         self.assertEqual(self.run_web(cfg, 'bbs', 'on', host='0.0.0.0', tls=f'{self.cert},{self.key}'), 0)
         self.assertTrue(any('chmod 600' in line for line in self.out), self.out)
 
+    def test_tls_folder_anyone_may_write_noted(self):
+        """ review DEV-Security NIT: a folder anyone may write to without the sticky bit """
+        folder = os.path.join(self.tmp, 'open')
+        os.makedirs(folder)
+        cert, key = os.path.join(folder, 'c.pem'), os.path.join(folder, 'k.pem')
+        for path in (cert, key):
+            with open(path, 'w') as f:
+                f.write('x')
+            os.chmod(path, 0o600)
+        os.chmod(folder, 0o777)
+        self.assertEqual(len(cw.tls_folder_notes((cert, key))), 1)
+        cfg = FakeCfg()
+        self.assertEqual(self.run_web(cfg, 'bbs', 'on', host='0.0.0.0', tls=f'{cert},{key}'), 0)
+        self.assertTrue(any('could be swapped' in line for line in self.out), self.out)
+        os.chmod(folder, 0o1777)                                                     # sticky bit: fine
+        self.assertEqual(cw.tls_folder_notes((cert, key)), [])
+        os.chmod(folder, 0o755)
+        self.assertEqual(cw.tls_folder_notes((cert, key)), [])
+        self.assertEqual(cw.tls_folder_notes((cert, key), name='nt'), [])
+
     def test_relative_tls_paths_made_absolute(self):
         cwd = os.getcwd()
         os.chdir(self.tmp)

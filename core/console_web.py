@@ -26,6 +26,7 @@ No Tk dependency, stdlib only (Python >= 3.8).
 import ipaddress
 import os
 import socket
+import stat
 
 from cfg.constant import CFG_data_path, CFG_MAIN_data_file
 from cfg.logger_config import logger
@@ -172,6 +173,30 @@ def _key_note(key: str) -> str:
     return ''
 
 
+def tls_folder_notes(paths, name: str = os.name) -> list:
+    """ a folder of a TLS file anyone may write to without the sticky bit: the file could be swapped (review
+        DEV-Security NIT, like direwolf.exe_write_risk). The link and its target are both checked. POSIX only. """
+    if name == 'nt':
+        return []
+    folders = []
+    for path in paths:
+        if not path:
+            continue
+        for one in (path, os.path.realpath(path)):
+            folder = os.path.dirname(os.path.abspath(one))
+            if folder not in folders:
+                folders.append(folder)
+    notes = []
+    for folder in folders:
+        try:
+            mode = os.stat(folder).st_mode
+        except OSError:
+            continue            # the file was found readable just before; the web start reports what is missing
+        if mode & stat.S_IWOTH and not mode & stat.S_ISVTX:
+            notes.append(f"note: anyone may write to {folder} (no sticky bit): the TLS file there could be swapped")
+    return notes
+
+
 def _new_area(cfg, which, enabled, port, host, tls):
     """ the web section with the change of the area applied (nothing stored) """
     web = cfg.get_web_cfg()
@@ -263,6 +288,8 @@ def run_web(cfg, which: str, switch: str, port=None, out=print, login_exists=sys
     if tls_paths and tls_paths[1]:
         note = _key_note(tls_paths[1])
         if note:
+            out(note)
+        for note in tls_folder_notes(tls_paths):
             out(note)
     if enabled:
         if in_use(host, port_now):
