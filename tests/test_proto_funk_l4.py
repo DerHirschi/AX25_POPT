@@ -32,6 +32,7 @@ ON_AIR_FAST = [kw for kw in ON_AIR if kw is not WINBOX]
 FILE_MTIME = 1797900000      # fixed mtime of the test file (invented, 2026-12)
 WORK_MAX_S = 2 * 3600.0
 END_MAX_S = 900.0
+RECOVER_MAX_S = 1800.0          # after an L3RTT link reset: the routes again (link manager pause 30 s doubling)
 USER_A = 'MD1AAA-1'             # A's operator call on the circuit
 
 _RUNS = {}
@@ -92,15 +93,48 @@ class _Run:
         f.update(l4_wiederholungen=cir_stats.get('retries', 0), l4_bytes=cir_stats.get('tx_bytes', 0),
                  l4_fenster=self._stats.get('fenster', 0),
                  l2_l3_warteschlange_max=self.maxq, link_reset=len(self.l4.link_resets),
-                 circuit_ende=sorted(self.l4.ends.values()))
+                 link_down=len(self.l4.link_downs), circuit_ende=sorted(self.l4.ends.values()))
         res.figures = f
+        if self.l4.link_downs:
+            self.recovered(res)
+
+    def recovered(self, res):
+        """ the L2 link went down during the work (L3RTT timeout -> link reset, as TNN; DEV-NetRom
+            NETROM>TESTWACHE-11). A circuit may live on over the new link (L4 repetitions): then the run's own checks
+            stand. Else the circuits on it end, that is right: the run's checks of the work are kept as figures
+            ('vor_reset'), the criterion is that the net recovers - the routes come back both ways, a new circuit
+            goes through and ends, and the old circuits end when A's operator disconnects (none left hanging) """
+        l4 = self.l4
+        work = {k: v for k, v in res.ok.items() if k not in ('link', 'circuit')}
+        if all(ok for ok, _d in work.values()):
+            return
+        res.figures['vor_reset'] = {k: ok for k, (ok, _d) in work.items()}
+        for k in work:
+            del res.ok[k]
+        old = list(l4.sessions.values())
+        ea, eb = l4.engines[CALL_A], l4.engines[CALL_B]
+        res.check('erholt_route', l4.run_until(lambda: ea.db.find_best(CALL_B)[1] is not None
+                                               and eb.db.find_best(CALL_A)[1] is not None, RECOVER_MAX_S),
+                  f'downs {l4.link_downs[:4]} ups {l4.link_ups[:4]}')
+        a2, b2 = l4.connect()
+        res.check('erholt_connect', a2 is not None, 'no new circuit')
+        if a2 is not None:
+            a2.conn_disco()
+            res.check('erholt_ende', l4.run_until(lambda: a2.circuit is None and b2.circuit is None, END_MAX_S))
+        for x in old:
+            if getattr(x, 'circuit', None) is not None and x.my_call_str == USER_A:
+                x.conn_disco()
+        res.check('keine_haengende_session', l4.run_until(
+            lambda: all(getattr(x, 'circuit', None) is None for x in old), END_MAX_S),
+            [(x.uid, x.circuit.state) for x in old if getattr(x, 'circuit', None) is not None])
 
     _stats = {}
     maxq = 0
 
     def watch(self, a):
         """ called every step: the deepest L2 queue of L3 frames, the last circuit stats of A """
-        self.maxq = max(self.maxq, len(self.s.a.conn._tx_buf_l3))
+        if self.s.a.conn is not None:
+            self.maxq = max(self.maxq, len(self.s.a.conn._tx_buf_l3))
         if a.circuit is not None:
             self._stats = dict(self._stats, a=dict(a.circuit.stats), fenster=a.circuit.window)
 
@@ -469,18 +503,14 @@ class TestL4OnAir(_Base):
 @unittest.skipUnless(LANG, 'slow peer over L4 only in the long run (POPT_FUNK_LANG=1)')
 class TestL4SlowPeer(_Base):
     """ the WinBox-like peer of the capture (answers 1.8-32 s late) behind the L4 circuit. One L4 frame can need
-        about 120 s on this link; text and FBB get through, YAPP and PRP do not yet. Known limit of R41, decision
-        DEV-Koordination 22.12.: to R42. """
+        about 120 s on this link. Red on r41 (YAPP Tc, PRP admin answer); green on r42 178df5da with FT-F2 over L4
+        (131c09d2) and the link reset of the model (an L3RTT timeout resets the link, the circuit lives on) """
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (FT-F2 over L4 -> R42): the YAPP Tc (120 s) runs out while the
-    # answer is still on the way over the circuit (seed 4 on r41: about 119 s); 6 of 8 seeds on r41 204fffb3
     def test_yapp_over_a_slow_peer(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):
                 self.assertRun(run_ft('Yapp', WINBOX, seed))
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (slow peer over L4 -> R42): no answer to the signed admin
-    # request, seed 3 on r41 204fffb3
     def test_prp_over_a_slow_peer(self):
         for seed in SEEDS:
             with self.subTest(seed=seed):

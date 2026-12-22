@@ -467,6 +467,8 @@ class Station:
     def make_conn(self, incoming):
         c = self.conn_cls(self.call, self.peer, incoming=incoming, **self.conn_kw)
         c.own_port.port_typ = 'KISSTCP'
+        if self.sim.tx_confirm and self.sim.tx_confirm_pending:
+            c.own_port.is_frame_pending = self.is_frame_pending     # section 7a (rule 6), pull by the link
         if hasattr(c, 'diag') and c.diag is None:
             c.diag = self.diag
             self.diag.conn = c
@@ -552,6 +554,16 @@ class Station:
         self.txc_pending[fid] = [limit, 0.0]
         return fid
 
+    def is_frame_pending(self, frame_id):
+        """ the port's is_frame_pending (tx_confirm_port, tracker is_waiting): True while the frame is written and
+            its burst is not keyed yet (no '[kL]' line), False on the air with the end not yet reported, None after
+            'ptt' / 'none' or for an unknown id """
+        if frame_id in self.txc_pending:
+            return True
+        if any(item[1] == frame_id for item in self.txc_due):
+            return False
+        return None
+
     def txc_burst(self, key_off, tags):
         for fid in tags:
             if fid is None:
@@ -629,11 +641,13 @@ class FunkSim:
 
     def __init__(self, seed=1, hoeren='alle', fremd='zeitplan', fremd_faktor=1.0, peer='winbox', rauschen=0.02,
                  conn_cls=AppConn, paclen=128, maxframe=3, n2=20, baud=1200, kiss=None, fremd_offset=0.0,
-                 tx_confirm=False, tx_confirm_dcd_hold=True):
+                 tx_confirm=False, tx_confirm_dcd_hold=True, tx_confirm_pending=True):
         self.seed = seed
         # TX confirmation: the port reports PTT off per frame (tx_confirm=True, as parm_tx_confirm 'ptt')
         self.tx_confirm = tx_confirm
         self.tx_confirm_dcd_hold = tx_confirm_dcd_hold
+        # section 7a: the port answers is_frame_pending, the link holds T1 while its anchor waits at the TNC
+        self.tx_confirm_pending = tx_confirm_pending
         self.txc_ids = itertools.count(1)
         self._txc_rng = random.Random(seed * 104729 + 7)
         self.clock = Clock()
@@ -794,6 +808,7 @@ class FunkSim:
                                  for st in (self.a, self.b) for _t, c in st.slog),
                     t1_ablaeufe=sum(st.diag.counts.get('t1_ablauf', 0) for st in (self.a, self.b)),
                     txc_ptt=sum(st.txc_stats['ptt'] for st in (self.a, self.b)),
+                    t1_halt=sum(st.diag.counts.get('t1_hold', 0) for st in (self.a, self.b)),
                     txc_none=sum(st.txc_stats['none'] for st in (self.a, self.b)),
                     **self.medium.stats)
 
