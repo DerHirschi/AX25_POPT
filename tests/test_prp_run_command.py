@@ -118,7 +118,7 @@ class TestAccess(unittest.TestCase):
     def test_d_restart_after_login_is_scheduled(self):
         calls = []
         admin, root = _admin(logged_in=True)
-        with mock.patch.object(AdminSystemModule, '_do_restart', staticmethod(lambda: calls.append(1))):
+        with mock.patch.object(AdminSystemModule, '_do_restart', staticmethod(lambda core, call: calls.append(1))):
             admin.execute_sub_op('u', ADMIN_SUB_OP['RESTART_POPT'], b'{}', request_seq=1)
             self.assertEqual(_last_response(root)['json'], {'status': 'ok', 'action': 'restart'})
             admin.task()
