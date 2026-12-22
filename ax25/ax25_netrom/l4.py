@@ -51,8 +51,8 @@ class Circuit:
         self.downlink = ''          # external local (L/L+) station this circuit is converted to (destca)
         self.end_cause = ''         # PoPT route check: 'node_lost' = ended because the node vanished
         self.port_ok = None         # PoPT: port filter of the user's uplink port (Telnet link_ports)
-        self.node_seen = False      # PoPT (R43): l3node was in the node table while this circuit lived
-        self.node_gone_at = 0.0     # PoPT (R43): monotonic time l3node was first missed, 0 = present
+        self.node_seen = False      # PoPT (R42): l3node was in the node table while this circuit lived
+        self.node_gone_at = 0.0     # PoPT (R42): monotonic time l3node was first missed, 0 = present
         self.stats = dict(tx_frames=0, rx_frames=0, tx_bytes=0, rx_bytes=0, retries=0, naks=0, chokes=0)
         self.clear()
 
@@ -371,7 +371,7 @@ class NetRomL4:
         cir.outgoing = True
         cir.created = time.time()
         cir.l3node = node.call
-        cir.node_seen = True        # R43: the node is in the table (iscall found it)
+        cir.node_seen = True        # R42 (3.12): the node is in the table (iscall found it)
         cir.local_call = self.e.node_call
         cir.user_call = norm_call(user_call)
         cir.origin_node = self.e.node_call
@@ -674,7 +674,7 @@ class NetRomL4:
         return self._detach(cir)
 
     def node_lost(self, call: str):
-        """l3tol4(): destination node removed from the node table. PoPT (R43): with params l4_node_gone set,
+        """l3tol4(): destination node removed from the node table. PoPT (R42): with params l4_node_gone set,
         node_gone_service() ends them after that term instead (every cause of the removal alike)."""
         if self._node_gone_term():
             return
@@ -690,11 +690,11 @@ class NetRomL4:
             return L4_NODE_GONE     # foreign or broken params: the factory value
 
     def _node_known(self, call: str) -> bool:
-        """R43: call is in the node table now (foreign engines without db.nodes: no)."""
+        """R42 (3.12): call is in the node table now (foreign engines without db.nodes: no)."""
         return call in (getattr(getattr(self.e, 'db', None), 'nodes', None) or ())
 
     def node_gone_service(self):
-        """PoPT (R43, doc/protokolle 3.12), once per second: a circuit whose node left the node table (link loss,
+        """PoPT (R42, doc/protokolle 3.12), once per second: a circuit whose node left the node table (link loss,
         negative INP update, obsolescence, deleted by the sysop) ends after params l4_node_gone s unless the node
         came back (over any neighbour). DiscReq ends at once (nothing left to deliver). Nothing is sent: there is
         no route; the ended circuit is kept for the late-frame DISREQ (3.9). 0 = off (node_lost as before)."""

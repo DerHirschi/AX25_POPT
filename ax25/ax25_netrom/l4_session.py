@@ -36,7 +36,7 @@ def add_rx_raw(session, data):
 
 
 def _why(reason: str) -> str:
-    """Tail of the end message: R43 (doc/protokolle 3.12) the node left the node table."""
+    """Tail of the end message: R42 (doc/protokolle 3.12) the node left the node table."""
     return ': node unreachable' if reason == 'node_gone' else ''
 
 class _NetRomL3State:

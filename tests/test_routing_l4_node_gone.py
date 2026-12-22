@@ -1,5 +1,5 @@
 """
-R43 (coordination decision 22.12., spec agreed with DEV-Plan-Protokoll): circuits to a node that left the node
+R42 (coordination decision 22.12., spec agreed with DEV-Plan-Protokoll): circuits to a node that left the node
 table end after params l4_node_gone (factory 60 s, 0 = off) unless the node came back; DiscReq ends at once.
 Spec: doc/protokolle/netrom_popt_deviations.md 3.12.
 

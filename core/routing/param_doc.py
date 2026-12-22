@@ -321,10 +321,10 @@ DOC = {
         effect=('Wie schnell ein Nutzer erfährt, dass sein Ziel weg ist, statt nach den L4-Wiederholungen.',
                 'How fast a user learns that the destination is gone, instead of after the L4 repeats.'),
         advice=('Vorgabe 60 s: deckt einen kurzen Abbruch des eigenen Nachbarlinks mit Wiederaufbau ab. Auf '
-                'Funklinks mit langsamen Rundsprüchen höher. 0 = wie bis R42 (nur Veralterung beendet sofort).',
+                'Funklinks mit langsamen Rundsprüchen höher. 0 = wie früher (nur Veralterung beendet sofort).',
                 'Default 60 s: covers a short loss of the own neighbour link and its set-up. Higher on radio '
-                'links with slow broadcasts. 0 = as up to R42 (only obsolescence ends at once).'),
-        unit='s', origin='PoPT (R43); TheNetNode beendet sofort / ends at once', gui=_P),
+                'links with slow broadcasts. 0 = as before (only obsolescence ends at once).'),
+        unit='s', origin='PoPT (R42); TheNetNode beendet sofort / ends at once', gui=_P),
     'params.l4_acktim': Doc(
         'l4', ('Faktor Quittungs-Timer (T2)', 'Ack timer factor (T2)'),
         ('T2 = SRTT × Faktor: so lange wartet PoPT, bevor es empfangene Frames quittiert.',
