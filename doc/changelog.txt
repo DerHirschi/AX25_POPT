@@ -1941,6 +1941,9 @@ Fixes:
   TNN-Knoten. Gilt auch für „R <Nachbar>“.
 - Routing, „D *“: zeigt wie TheNetNode alle bekannten Knoten; wer keinen Destination-Weg hat, steht mit „-/ -“
   in der Liste. Bisher fehlten diese Knoten. „N *“ und gefilterte Listen zeigen ebenso Knoten ohne Weg.
+- Routing, NODES mit Filter: Wie im TNN-Handbuch filtert ein Name auch ohne „*“ oder „?“, wenn eine Laufzeit davor
+  steht („N 100 DB0ABC“) oder ein Doppelpunkt ihn auf Rufzeichen oder Alias begrenzt („N :DB0ABC“, „N ABC:“).
+  Bisher kam dann die ganze Liste bzw. „No entry for“. „N <Name>“ allein zeigt weiter die Wege zu diesem Knoten.
 - BBS, MAIL-Bake (Empfang): Eine gefälschte Bake mit Sonderzeichen im Call (z. B. „²“) schreibt keinen Fehler
   mit Traceback mehr ins Log. Ein Absender mit vielen SSIDs belegt nur noch einen Platz und kann echte Baken
   nicht mehr verdrängen. Der Hinweis „Neue Mail für …“ kommt je Box und Call höchstens einmal pro Stunde.

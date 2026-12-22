@@ -159,7 +159,9 @@ def parse_nodes_filter(args: str) -> dict | None:
             on_call, word = True, word[1:]
         elif ':' in word:
             on_alias, word = True, word.split(':', 1)[0]
-        if '*' in word or '?' in word:
+        # handbook NODES <laufzeit> <name>: the name may be a call or an alias, '*' and '?' optional;
+        # ':name' / 'name:' limit it to the call / alias part. Only a bare name alone is one node.
+        if word and ('*' in word or '?' in word or on_call or on_alias or found):
             flt['mask'] = word.upper()
             flt['on_call'] = on_call or not on_alias
             flt['on_alias'] = on_alias or not on_call

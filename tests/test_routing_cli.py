@@ -138,6 +138,28 @@ class TestNodesView(unittest.TestCase):
         self.assertIn('TEST3:TEST03', text)
         self.assertNotIn('TEST2:TEST02', text)
 
+    def test_nodes_filter_names_without_wildcards(self):
+        """Handbook NODES <laufzeit> <name>: a name after a time, ':name' and 'name:' filter without '*'/'?'."""
+        text, _ = cli_view.show_nodes(self.eng, '100 MDD2DD')
+        self.assertIn('Nodes (4/12)', text)
+        self.assertIn('mdd2dd:MDD2DD', text)
+        self.assertNotIn('TEST2', text)
+        text, _ = cli_view.show_nodes(self.eng, ':TEST02')
+        self.assertIn('TEST2:TEST02', text)
+        self.assertNotIn('TEST3', text)
+        text, _ = cli_view.show_nodes(self.eng, ':TEST2')          # the call part only: no alias match
+        self.assertNotIn('TEST2:TEST02', text)
+        text, _ = cli_view.show_nodes(self.eng, 'TEST3:')
+        self.assertIn('TEST3:TEST03', text)
+        self.assertNotIn('TEST2:TEST02', text)
+        text, _ = cli_view.show_nodes(self.eng, 'TEST3:TEST03')    # copied from the list: its alias part
+        self.assertIn('TEST3:TEST03', text)
+        self.assertNotIn('TEST2:TEST02', text)
+        text, _ = cli_view.show_nodes(self.eng, '400 MDD2DD')      # time does not fit
+        self.assertNotIn('mdd2dd:MDD2DD', text)
+        text, _ = cli_view.show_nodes(self.eng, 'MDD2DD')          # a bare name stays one node
+        self.assertTrue(text.startswith('Routes to'), text)
+
     def test_hidden_node_only_with_star(self):
         self.eng.db.nodes['MDD2DD'].alias = '#hid'
         self.assertNotIn('#hid', cli_view.show_nodes(self.eng, '')[0])
