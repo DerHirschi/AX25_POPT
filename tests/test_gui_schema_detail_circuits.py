@@ -2,6 +2,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """PRIO 49 D0/D1: detail schema 'routing circuits' (model Tk-free, window with Tk), right-click menu of the boxes
 of the overall system, ToplevelManager.open_schema_detail."""
 import os
+import time
 import unittest
 from types import SimpleNamespace as NS
 
@@ -138,10 +139,19 @@ class TestWindow(unittest.TestCase):
         win = CircuitsDetailWin(self.root_win, source=lambda: self.data)
         self.assertIs(self.manager.schema_detail_circuits, win)
         win.geometry('900x560')
+        # the picture needs a canvas of at least 50 px: wait for the window manager with a deadline instead of
+        # one update() (on a busy host the canvas was sometimes still 1 px - flaky, KOORDINATION>NETROM-90)
+        deadline = time.monotonic() + 10.0
         win.update()
+        while (win.canvas.winfo_width() < 50 or win.canvas.winfo_height() < 50) and time.monotonic() < deadline:
+            win.update()
+            time.sleep(0.01)
+        self.assertGreaterEqual(win.canvas.winfo_width(), 50)
         # the window draws itself after(50) - on a slow host already inside update(): then this call finds the
-        # same data (False). Either way the first picture is there now, drawn once.
+        # same data (False); with a canvas still too small the draw was skipped, so draw at the size it has now.
         drew = win.tasker()
+        if not win.canvas.find_withtag('n:c:0'):
+            win.redraw(force=True)
         win.update()
         items = win.canvas.find_withtag('n:c:0')
         self.assertTrue(items, f'no picture (tasker returned {drew})')
