@@ -29,6 +29,15 @@ def _keys(findings):
     return [f.text_key for f in findings]
 
 
+
+def _destroy(root):
+    """ addCleanup: the Tk root goes also when setUp or the test fails (a left root takes the images of
+    later tests, DEV-Testwache 'image pyimageN doesn't exist') """
+    try:
+        root.destroy()
+    except Exception:
+        pass
+
 class TestCheck(unittest.TestCase):
 
     def test_good_setup_has_no_findings(self):
@@ -158,6 +167,7 @@ class TestSetupCenterWindow(unittest.TestCase):
             self.root = tk.Tk()
         except tk.TclError:
             self.skipTest('Tk not available')
+        self.addCleanup(_destroy, self.root)
         self.root.withdraw()
         self.opened = []
         self.result = check_setup({}, {}, [], '')
@@ -165,12 +175,6 @@ class TestSetupCenterWindow(unittest.TestCase):
         self.win = SetupCenter(self.root, lang=0, check=lambda: self.result, opener=self.opened.append)
         self.root.update_idletasks()
 
-    def tearDown(self):
-        import tkinter as tk
-        try:
-            self.root.destroy()
-        except tk.TclError:
-            pass
 
     def _all(self, widget, cls):
         out = []

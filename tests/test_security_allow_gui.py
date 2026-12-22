@@ -5,6 +5,7 @@ gui/security/tab_allow.py). Needs a display (xvfb-run).
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
 import unittest
+from unittest.mock import patch
 
 from gui.security import model
 from tests import test_security_gui as base
@@ -13,6 +14,12 @@ PORTS = [(1, 'Funk 2m', 'KISSSER'), (2, 'AXIP', 'AXIP'), (3, 'Telnet', 'TELNET')
 
 
 class TestAllowPage(base.TestWindow):
+    def setUp(self):
+        typ = patch('core.security.port_allow.port_type', return_value='KISSTCP')   # configured radio ports
+        typ.start()
+        self.addCleanup(typ.stop)
+        super().setUp()
+
     def _page(self):
         self.win.show('calls', section='allow')
         tab = self.win.tabs['calls']

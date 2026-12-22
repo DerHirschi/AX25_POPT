@@ -34,6 +34,17 @@ AUTOSAVE_LIMITS = (0, 1440)         # minutes, 0 = off
 COLOR_KEYS = ('gui_cfg_vor_tx_col', 'gui_cfg_vor_col', 'gui_cfg_vor_bg_col')    # TX text, pre-write text, background
 GUI_KEYS = ('gui_lang', 'gui_cfg_qth', 'gui_cfg_locator', 'gui_parm_style_name', 'gui_cfg_txtWin_pos',
             'param_autosave') + COLOR_KEYS
+# status bars (user 22.12.): form field -> (config key, limits, default); limits from DEV-Config's schema
+try:
+    from cfg.schema.gui import STAT_BAR_SIZE_RANGE, STAT_BAR_PAD_RANGE
+except ImportError:             # config before DEV-Config ad0e0982
+    STAT_BAR_SIZE_RANGE, STAT_BAR_PAD_RANGE = (7, 14), (0, 6)
+STAT_BAR_FIELDS = {
+    f'sb_{bar}_{what}': (f'gui_parm_stat_bar_{bar}_{what}', limits, default)
+    for bar in ('top', 'bottom')
+    for what, limits, default in (('size', STAT_BAR_SIZE_RANGE, 9), ('pad', STAT_BAR_PAD_RANGE, 0))
+}
+STAT_BAR_KEYS = tuple(key for key, _limits, _default in STAT_BAR_FIELDS.values())
 LOG_FIELDS = tuple(LOG_LIMITS)      # retention_days, max_mb, files
 SHUTDOWN_LIMITS = (0, DISCONNECT_TIMEOUT_MAX)   # s, 0 = hard at once (cfg/schema/general.py)
 SHUTDOWN_CFG_KEY = 'shutdown_cfg'               # = core/shutdown_disconnect.SHUTDOWN_CFG_KEY (cfg does not load core)
@@ -46,6 +57,8 @@ FIELD_LABELS = dict(autosave='cfg_gen_autosave_min', gui_cfg_vor_tx_col='cfg_gen
                     gui_cfg_vor_col='cfg_gen_color_typed', gui_cfg_vor_bg_col='cfg_gen_color_bg',
                     shutdown_timeout='cfg_gen_shutdown_timeout', gb_interval='cfg_gen_gb_interval',
                     gb_per_day='cfg_gen_gb_per_day', gb_keep='cfg_gen_gb_keep',
+                    sb_top_size='sbsz_top', sb_top_pad='sbsz_top', sb_bottom_size='sbsz_bottom',
+                    sb_bottom_pad='sbsz_bottom',
                     **{'log_' + key: 'cfg_gen_log_' + key for key in LOG_LIMITS})
 _DEFAULT_COLORS = {'gui_cfg_vor_tx_col': 'white', 'gui_cfg_vor_col': '#25db04', 'gui_cfg_vor_bg_col': 'black'}
 
@@ -113,6 +126,9 @@ def form_from_cfg(gui_cfg: dict, unit_cfg: dict, log_cfg: dict, shutdown_cfg: di
     )
     for key in COLOR_KEYS:
         form[key] = str(gui_cfg.get(key, _DEFAULT_COLORS[key]) or _DEFAULT_COLORS[key])
+    for field, (key, _limits, default) in STAT_BAR_FIELDS.items():
+        value = gui_cfg.get(key)
+        form[field] = str(default if value is None else value)
     for key in LOG_FIELDS:
         form['log_' + key] = str(log_cfg[key])
     guestbook = normalize_guestbook_cfg(guestbook_cfg)
@@ -158,6 +174,11 @@ def collect(form: dict, gui_cfg: dict = None, unit_cfg: dict = None, log_cfg: di
         if not _COLOR.match(color):
             errors.append((key, 'cfg_err_color', (FIELD_LABELS[key],)))
         gui[key] = color
+    for field, (key, (low, high), _default) in STAT_BAR_FIELDS.items():
+        if field in form:                   # the remote form has no display group: the stored value stays
+            gui[key] = _int_field(form, field, low, high, errors)
+        else:
+            gui[key] = _normalized_gui(gui_cfg or {}, key)
 
     unit = dict(unit_cfg or {})
     system = form.get('unit_system', METRIC)
@@ -191,7 +212,7 @@ def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, sh
     config. """
     parts = set()
     gui_cfg = gui_cfg or {}
-    if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key) for key in GUI_KEYS):
+    if any(result['gui'].get(key) != _normalized_gui(gui_cfg, key) for key in GUI_KEYS + STAT_BAR_KEYS):
         parts.add('gui')
     if normalize_unit_cfg(result['unit']) != normalize_unit_cfg(unit_cfg):
         parts.add('unit')
@@ -206,8 +227,13 @@ def changed_parts(result: dict, gui_cfg: dict, unit_cfg: dict, log_cfg: dict, sh
     return parts
 
 
+_STAT_BAR_DEFAULTS = {key: default for key, _limits, default in STAT_BAR_FIELDS.values()}
+
+
 def _normalized_gui(gui_cfg: dict, key: str):
     value = gui_cfg.get(key)
+    if value is None and key in _STAT_BAR_DEFAULTS:
+        return _STAT_BAR_DEFAULTS[key]      # a config without the key shows the default: no change
     if key == 'gui_cfg_txtWin_pos':
         try:
             return tuple(value)

@@ -1,8 +1,9 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
-"""R33 (user): Settings > Port, tab of a port (shown with DIREWOLF): the inner frame did not grow with the window,
-the content was cut at ~430 px ('Programm (Dire Wolf)', 'Zustand und Log' not visible) and there was no scroll bar.
-Now the tab body fills the window and scrolls vertically (bar + mouse wheel) when it is higher. Geometry under xvfb,
-for every port type."""
+"""Settings > Port without scroll bars (user 22.12., approved sketch 'Einstellungen ohne Scrollbalken'): one inner
+tab per group (connection, AX.25, EAX.25 / DAMA, stations, monitor, Dire Wolf); no scroll frame around the form.
+History: R33 (user) the DIREWOLF tab was cut at ~430 px - it got a ScrollFrame; now the content is spread over
+inner tabs instead. For every port type and every inner tab, at the room the settings window leaves at 1280x720
+and 1536x810: nothing cut, no form scroll bar; a big window: the body fills it. Geometry under xvfb."""
 import os
 import unittest
 from types import SimpleNamespace
@@ -16,6 +17,8 @@ TYPES = ('KISSTCP', 'DIREWOLF', 'KISSSER', '6PACK', 'AXIP', 'AX25KERNEL', 'TNC-E
          'AGWPE-TCP', 'TELNET', 'MESHTASTIC', 'MESHCORE', 'TNC2-EMU', 'INTERN')
 PARM = {'KISSSER': ('/dev/ttyUSB0', 9600), '6PACK': ('/dev/ttyUSB0', 9600), 'AXIP': ('', 10093),
         'AX25KERNEL': ('ax0', 0), 'INTERN': ('', 0)}
+# room of a port tab in the settings window: window minus side navigation, buttons, port tabs and header
+ROOMS = ((1280 - 216, 720 - 150), (1536 - 216, 810 - 150))
 
 
 class _Tk(_Files):
@@ -29,6 +32,8 @@ class _Tk(_Files):
         except tk.TclError:
             raise unittest.SkipTest('Tk not available')
         cls.root.withdraw()
+        from gui.gui_classes import guiCL_fit
+        guiCL_fit.scale_fonts(cls.root)        # POPT_FIT_FONT_SCALE=1.1: check with wider fonts (KOORDINATION)
 
     @classmethod
     def tearDownClass(cls):
@@ -84,87 +89,89 @@ class _Tk(_Files):
             top.update()
 
 
-class TestTabFillsAndScrolls(_Tk):
+class TestTabFitsWithoutScrolling(_Tk):
 
-    def test_every_type_large_window_fills_no_bar(self):
-        for typ in TYPES:
+    def test_fits_with_ten_percent_wider_fonts(self):
+        """ reserve for hosts with other fonts (KOORDINATION 22.12., 'vps'): TkDefaultFont & co. +10 % """
+        import tkinter.font as tkfont
+        from gui.gui_classes import guiCL_fit
+        sizes = {n: tkfont.nametofont(n).cget('size') for n in guiCL_fit.NAMED_FONTS}
+        try:
+            guiCL_fit.scale_fonts(self.root, 1.1)
+            for typ in ('KISSTCP', 'KISSSER', 'DIREWOLF', 'AGWPE-TCP', 'TNC2-EMU', 'MESHTASTIC', 'TELNET'):
+                with self.subTest(typ=typ):
+                    top = self.window(*ROOMS[0])
+                    tab = self.tab_in(top, typ)
+                    if 'p_expert' in tab._vars:
+                        tab._vars['p_expert'].set(True)
+                        tab._show_proto_expert()
+                    if typ == 'DIREWOLF':                       # the tallest: PoPT writes the conf
+                        tab._dw_view._vars['conf_mode'].set('popt')
+                        tab._dw_view._update_mode()
+                    self.settle(top)
+                    rows = []
+                    for path in guiCL_fit.each_tab(top):
+                        rows += [(path, row) for row in guiCL_fit.overflow(top)]
+                    self.assertEqual(rows, [], typ)
+                    top.destroy()
+        finally:
+            for name, size in sizes.items():
+                tkfont.nametofont(name).configure(size=size)
+
+    def test_every_type_every_inner_tab_fits(self):
+        from gui.gui_classes import guiCL_fit
+        for width, height in ROOMS:
+            for typ in TYPES:
+                with self.subTest(typ=typ, room=(width, height)):
+                    top = self.window(width, height)
+                    tab = self.tab_in(top, typ)
+                    self.assertFalse(hasattr(tab, '_scroll'))
+                    if 'p_expert' in tab._vars:             # the expert groups open: the tallest case
+                        tab._vars['p_expert'].set(True)
+                        tab._show_proto_expert()
+                        self.settle(top)
+                    rows = []
+                    for path in guiCL_fit.each_tab(top):
+                        rows += [(path, row) for row in guiCL_fit.overflow(top)]
+                        rows += [(path, r) for r in guiCL_fit.form_scrolls(top)
+                                 if r[2] - r[4] > guiCL_fit.TOLERANCE or r[1] - r[3] > guiCL_fit.TOLERANCE]
+                    self.assertEqual(rows, [], typ)
+                    top.destroy()
+
+    def test_large_window_body_fills(self):
+        for typ in ('KISSTCP', 'DIREWOLF', 'TELNET'):
             with self.subTest(typ=typ):
                 top = self.window(1300, 1300)
                 tab = self.tab_in(top, typ)
-                scroll = tab._scroll
-                self.assertFalse(scroll.needs_scroll(), typ)
-                # the body is as high as the visible area (it grows with the window)
-                self.assertGreaterEqual(tab._body.winfo_height() + 2, scroll.winfo_height() - 2)
-                self.assertGreater(scroll.winfo_height(), 1000)
+                self.assertGreater(tab._body.winfo_height(), 1000)
                 top.destroy()
 
-    def test_every_type_small_window_scrolls(self):
-        for typ in TYPES:
-            with self.subTest(typ=typ):
-                top = self.window(1000, 300)
-                tab = self.tab_in(top, typ)
-                scroll = tab._scroll
-                need = scroll.inner.winfo_reqheight() > scroll.winfo_height()
-                self.assertEqual(scroll.needs_scroll(), need, typ)
-                if need:
-                    before = scroll.view()
-                    scroll.on_wheel(SimpleNamespace(widget=scroll, num=5, delta=0))
-                    self.assertGreater(scroll.view()[0], before[0])
-                    scroll.on_wheel(SimpleNamespace(widget=scroll, num=4, delta=0))
-                    self.assertEqual(scroll.view()[0], before[0])
-                top.destroy()
-
-    def test_direwolf_lower_part_reachable(self):
-        """ the reported case: the lower groups (program, state and log) are inside the scrolled area """
-        top = self.window(1059, 600)
+    def test_direwolf_lower_part_visible(self):
+        """ the R33 case: program, state and log of Dire Wolf on their own inner tab, inside the window """
+        top = self.window(*ROOMS[0])
         tab = self.tab_in(top, 'DIREWOLF')
-        scroll = tab._scroll
-        body_h = tab._body.winfo_height()
-        lowest = max(w.winfo_y() + w.winfo_height() for col in tab._body.winfo_children()
-                     for w in col.winfo_children())
-        self.assertLessEqual(lowest, body_h)
-        if scroll.needs_scroll():
-            scroll._canvas.yview_moveto(1.0)
+        tab._dw_view._vars['conf_mode'].set('popt')      # the tallest case: the generated conf shown
+        tab._dw_view._update_mode()
+        bottom = top.winfo_rooty() + top.winfo_height()
+        for key, frame in (('ptab_direwolf', tab._dw_view.prog_frame), ('dw_grp_gen', tab._dw_view.gen_frame),
+                           ('dw_grp_status', tab._dw_view.status_frame)):
+            tab._inner_nb.select(tab._inner_pages[key])
             self.settle(top)
-            self.assertAlmostEqual(scroll.view()[1], 1.0, places=3)
+            self.assertTrue(frame.winfo_ismapped(), key)
+            self.assertLessEqual(frame.winfo_rooty() + frame.winfo_height(), bottom + 1, key)
 
-    def test_growing_window_grows_the_body(self):
-        top = self.window(1000, 500)
-        tab = self.tab_in(top, 'KISSTCP')
-        small = tab._scroll.winfo_height()
-        top.geometry('1000x900')
-        self.settle(top)
-        self.assertGreater(tab._scroll.winfo_height(), small + 300)
-
-    def test_wheel_over_own_scrolling_widgets_ignored(self):
-        import tkinter as tk
-        top = self.window(1000, 250)
-        tab = self.tab_in(top, 'DIREWOLF')
-        scroll = tab._scroll
-        self.assertTrue(scroll.needs_scroll())
-        text = tk.Text(scroll.inner)
-        before = scroll.view()
-        self.assertIsNone(scroll.on_wheel(SimpleNamespace(widget=text, num=5, delta=0)))
-        self.assertEqual(scroll.view(), before)
-        self.assertEqual(scroll.on_wheel(SimpleNamespace(widget=scroll._canvas, num=0, delta=-120)), 'break')
-
-
-class TestSettingsWindowGrows(_Tk):
-
-    def test_port_notebook_follows_the_frame(self):
-        """ PortSettingsWin: grid instead of place, the notebook gets the whole height """
-        from tkinter import ttk
-        from gui.settings.guiPortSettings import PortSettingsWin
-        top = self.window(1100, 900)
-        popt, _setting = self.popt('DIREWOLF')
-        root_win = SimpleNamespace(get_popt_handler=lambda: popt, style=ttk.Style(top), style_name='default')
-        win = PortSettingsWin(top, root_win)
-        win.pack(fill='both', expand=True)
-        self.settle(top)
-        self.assertGreater(win._tabControl.winfo_height(), 750)
-        top.geometry('1100x1200')
-        self.settle(top)
-        self.assertGreater(win._tabControl.winfo_height(), 1050)
+    def test_inner_tabs_by_type(self):
+        expect = {'KISSTCP': ['pset_grp_conn', 'pset_grp_ax25', 't2e_grp_protocol', 'ptab_expert',
+                              'pset_grp_stations', 'mon_color'],
+                  'DIREWOLF': ['pset_grp_conn', 'pset_grp_ax25', 't2e_grp_protocol', 'ptab_expert',
+                               'pset_grp_stations',
+                               'mon_color', 'ptab_direwolf', 'dw_grp_gen', 'dw_grp_status']}
+        for typ, keys in expect.items():
+            with self.subTest(typ=typ):
+                top = self.window(*ROOMS[0])
+                tab = self.tab_in(top, typ)
+                self.assertEqual(list(tab._inner_pages), keys)
+                top.destroy()
 
 
 if __name__ == '__main__':
