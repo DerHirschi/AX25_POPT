@@ -67,6 +67,7 @@ _END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:(?:busy\s+f(?:ro)?m
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
+_PORT_NAME = re.compile(r'^[A-Z0-9_\-]{1,10}$')
 _CALL = re.compile(r'^[A-Z0-9]{1,6}(?:-(?:[0-9]|1[0-5]))?$')
 _ALIAS = re.compile(r'^[A-Z0-9#_\-]{2,6}$')
 
@@ -106,6 +107,14 @@ def command_target(line: bytes):
     rest = words[1:]
     if rest[0].isdigit() and len(rest[0]) <= 2:
         rest = rest[1:]                 # port number of the node (BPQ 'C 2 CALL')
+    target = _target_of(rest)
+    if target is None and len(rest) > 1 and _is_port_word(rest[-1]) and (rest[-1].isdigit() or is_call(rest[0])):
+        target = _target_of(rest[:-1])  # the port after the call: TNN 'C MD1ABC 2', 'C MD1ABC axip', PoPT 'C call port'
+    return target
+
+
+def _target_of(rest: list):
+    """ 'CALL [via DIGI,DIGI ...]' -> CALL, else None """
     if not rest or not _is_destination(rest[0]):
         return None
     target, rest = rest[0], rest[1:]
@@ -116,6 +125,15 @@ def command_target(line: bytes):
         if rest[0].lower() not in _SKIP_WORDS or not digis or not all(_is_destination(d) for d in digis):
             return None
     return target
+
+
+def _is_port_word(word: str) -> bool:
+    """ a port of the node after the destination: its number (1 or 2 digits) or its name ('axip', 'TestBBS'),
+        never a call (that would be a digi) nor a chat word """
+    if word.isdigit():
+        return len(word) <= 2
+    return bool(_PORT_NAME.match(word)) and any(ch.isalpha() for ch in word) and not is_call(word) and \
+        word not in _NO_ALIAS and word.lower() not in _SKIP_WORDS
 
 
 def is_call(text: str) -> bool:
