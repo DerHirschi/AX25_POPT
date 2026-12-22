@@ -2243,7 +2243,7 @@ class AX25Conn:
             return False
         try:
             waiting = pending(frame_id)
-        except Exception:
+        except Exception:       # port thread state, any error there: today's behaviour (T1 runs out)
             return False
         if waiting is not True:
             return False
