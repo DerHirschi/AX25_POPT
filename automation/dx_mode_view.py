@@ -14,6 +14,8 @@ Everything here is cheap and never raises: the status line is asked in the GUI t
     start(dx, ports, max_min)    -> (ok, text)
     stop(dx)                     -> (ok, text)
     radio_ports(port_ids, cfg_of)  [(port_id, name, is_radio)]
+    auto_state(dx)               B8: (can_set, on, reasons) of the automatic start at a station alarm
+    set_auto(dx, on, reasons)    B8: -> (ok, string key) through dx.set_cfg (core 5acf2401)
 """
 import time
 
@@ -270,3 +272,54 @@ def radio_ports(port_ids, cfg_of):
         name = str(cfg.get('parm_PortName', '') or '').strip()
         res.append((port_id, name, _is_radio(cfg)))
     return res
+
+
+# ====================================================================== B8: automatic start (gap audit R42)
+try:
+    from cfg.dx_mode_cfg import AUTO_REASONS, AUTO_REASONS_DEFAULT
+except ImportError:         # older cfg: the reasons of X-H written out
+    AUTO_REASONS, AUTO_REASONS_DEFAULT = ('new', 'back', 'rare', 'dx', 'unknown', 'list'), ('dx',)
+
+
+def _cfg(dx) -> dict:
+    fnc = getattr(dx, 'cfg', None)
+    try:
+        got = fnc() if callable(fnc) else {}
+    except Exception as ex:
+        logger.debug(f"DX mode view: cfg: {ex!r}")
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def auto_state(dx):
+    """ (can_set, on, reasons): can_set False without a core or with a core before 5acf2401 (no set_cfg): the
+    switch is shown greyed. reasons in the order of AUTO_REASONS; none valid = the default ['dx'], like the core """
+    cfg = _cfg(dx)
+    raw = cfg.get('auto_reasons')
+    raw = [raw] if isinstance(raw, str) else raw
+    try:
+        got = {str(r).strip().lower() for r in raw or ()}
+    except TypeError:
+        got = set()
+    reasons = [r for r in AUTO_REASONS if r in got] or list(AUTO_REASONS_DEFAULT)
+    can_set = dx is not None and callable(getattr(dx, 'set_cfg', None))
+    return can_set, bool(cfg.get('auto_on_dx_alarm')), reasons
+
+
+def set_auto(dx, on, reasons):
+    """ switch the automatic start and its reasons -> (ok, key of STR_TABLE_AUTOMATION). At least one reason:
+    an empty choice is refused (the core would fall back to 'dx' silently). by='GUI' for the core log. """
+    if dx is None or not callable(getattr(dx, 'set_cfg', None)):
+        return False, 'dx_auto_na'
+    reasons = [r for r in AUTO_REASONS if r in set(reasons or ())]
+    if not reasons:
+        return False, 'dx_auto_no_reason'
+    try:
+        after = dx.set_cfg({'auto_on_dx_alarm': bool(on), 'auto_reasons': reasons}, by='GUI')
+    except Exception as ex:
+        logger.error(f"DX mode view: automatic start not set: {ex!r}")
+        return False, 'dx_auto_failed'
+    after = after if isinstance(after, dict) else {}
+    if bool(after.get('auto_on_dx_alarm')) != bool(on):
+        return False, 'dx_auto_failed'                  # not stored (the core logged why)
+    return True, 'dx_auto_is_on' if on else 'dx_auto_is_off'
