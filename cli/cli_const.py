@@ -31,6 +31,8 @@ CLI_SYSOP_ONLY_CMDS = {
     'AUDIT':   '',                          # event list and log ring (U8, DEV-Statistik core)
     'DAMA':    '',                          # DAMA diagnosis, read only (PRIO 46, R40, DEV-Plan-Protokoll)
     'SCHED':   'sched_view',                # planner (S5, DEV-Scheduler); T/S/R check sched_admin in the handler
+    'DXMODE':  '',                          # DX mode on/off/state (PRIO 53 X-G1, DEV-Core)
+    'PIPE':    '',                          # pipe state, read only (PRIO 60 D2, DEV-Core)
     # R41 held mails in the BOX (DEV-BBS, RECHTE>BBS-1): HOLD OK/DEL/UNDO check release/discard in the handler
     'HOLD':    'bbs_hold_view',
     'LH':      'bbs_hold_view',

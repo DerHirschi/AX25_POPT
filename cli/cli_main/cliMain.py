@@ -20,6 +20,7 @@ from cli.cli_commands.cli_cmd_ft import CliCmdFt
 from cli.cli_commands.cli_cmd_diag import CliCmdDiag
 from cli.cli_commands.cli_cmd_sched import CliCmdSched
 from cli.cli_commands.cli_cmd_beacon import CliCmdBeacon
+from cli.cli_commands.cli_cmd_dxmode import CliCmdDxPipe
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.cli_main.login_pw import is_login_ok
 from cli.cli_main.login_profile import login_values
@@ -205,6 +206,7 @@ class DefaultCLI(object):
         ('_diag_cmds',       CliCmdDiag,         'CLI_CMDS'),       # DEBUG DUMP AUDIT (sysop, PRIO 65 D3c/D2a, U8)
         ('_sched_cmds',      CliCmdSched,        'CLI_CMDS'),       # SCHED planner (sysop, SKIZZE_SCHEDULER 5.2)
         ('_beacon_cmds',     CliCmdBeacon,       'CLI_CMDS'),       # BEACON like TNN (PRIO 9 E3)
+        ('_dxpipe_cmds',     CliCmdDxPipe,       'CLI_CMDS'),       # DXMODE (X-G1), PIPE (D2), sysop
     )
 
     def __init__(self, connection):

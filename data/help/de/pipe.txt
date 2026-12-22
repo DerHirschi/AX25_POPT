@@ -1,0 +1,8 @@
+# PoPT CLI-Hilfe (pipe, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Pipes: Zustand ansehen (Sysop)
+@syntax PIPE
+@see DXMODE
+Zeigt jede Pipe mit Name, Port, Art, Backend, Zustand (off, starting, up,
+waiting, error), Bytes Funk zu Backend (RX) und zurück (TX) und Ziel-Call.
+Darunter das Ziel ohne volle Adresse und, wenn es einen gibt, der letzte
+Fehler. Nur lesen; eingerichtet wird in der GUI. Nur nach SYS.
