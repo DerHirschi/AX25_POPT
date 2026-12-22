@@ -113,8 +113,9 @@ class StatSetTab:
         # Upper Frame
         u_frame = ttk.Frame(upper_frame)
         l_frame = ttk.Frame(upper_frame)
-        u_frame.pack(padx=5, pady=10,fill='x')
-        l_frame.pack(padx=5, pady=10,fill='x')
+        # pady 4 (was 10): the text variants tab needs the height with 10 % wider fonts (user 22.12.)
+        u_frame.pack(padx=5, pady=(6, 2), fill='x')
+        l_frame.pack(padx=5, pady=(2, 4), fill='x')
         # u_frame
         call_f = ttk.Frame(u_frame)
         cli_f  = ttk.Frame(u_frame)
