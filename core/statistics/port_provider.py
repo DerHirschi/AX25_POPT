@@ -42,6 +42,12 @@ def _row_dt(value):
     return datetime.strptime(str(value)[:19], SQL_TIME_FORMAT)
 
 
+
+def _second_pass(bucket: float, resolution: str) -> bool:
+    """ minute/hour bucket in the second pass of the repeated October hour: the database's local time texts put
+    its minutes into the first pass, so it is empty without PoPT being idle (no 0 % there) """
+    return resolution in ('minute', 'hour') and datetime.fromtimestamp(bucket).fold == 1
+
 # summed columns as (name, row index), once (was set(_COUNTERS.values()) per row)
 _SUM_COLS = tuple((name, COL[name]) for name in sorted(set(_COUNTERS.values())))
 # a database time text 'YYYY-MM-DD HH:MM:SS' decides its bucket by this prefix: one parse per bucket, not per row
@@ -218,7 +224,7 @@ class PortStatProvider(StatProvider):
                 for bucket in buckets:
                     acc = agg.get(bucket)
                     val = self._value(metric_id, acc, bucket, res, baud)
-                    if val is None and metric_id == 'busy_pct' and agg:
+                    if val is None and metric_id == 'busy_pct' and agg and not _second_pass(bucket, res):
                         # port active in the period: a bucket without frames is idle - unless PoPT was off then
                         off = ran is not None and ran(bucket, bucket + bucket_seconds(bucket, res)) is False
                         val = None if off else 0.0
@@ -265,7 +271,8 @@ class PortStatProvider(StatProvider):
         if metric_id in _COUNTERS:
             return float(acc.get(_COUNTERS[metric_id], 0))
         if metric_id == 'busy_pct':
-            capacity = baud / 8.0 * bucket_seconds(bucket, res)
+            # the repeated October hour: both passes share the first bucket (local time texts) -> its minutes count
+            capacity = baud / 8.0 * max(bucket_seconds(bucket, res), acc.get('_minutes', 0) * 60.0)
             return min(100.0, round(acc.get('DATA_W_HEADER', 0) / capacity * 100.0, 3)) if capacity else None
         if metric_id == 'rej_ratio':
             n_i = acc.get('n_I', 0)

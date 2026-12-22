@@ -12,6 +12,9 @@ Neu:
   Neues Hilfethema für Sysops: HELP AUTOMATION (mit RULE FIRE).
 - CLI (NODE, BOX): Ein Befehl mit Leerzeichen oder Tab davor (" MH") lief nicht – es kam nur der Prompt.
   Jetzt wie bei TNN: Leerraum vor dem Befehl zählt nicht.
+- Statistik: In der doppelten Stunde beim Ende der Sommerzeit (Oktober) zeigte die Port-Auslastung den doppelten Wert
+  und die zweite 02:00-Stunde 0 %. Jetzt stimmt der Wert, und die zweite Stunde bleibt leer (ihre Minuten stehen in der
+  ersten).
 - Statistik: Ansichten über lange Zeiträume (Monat, Jahr) rechnen deutlich schneller. Mit einem Jahr Minutenwerten
   wurde die Jahresansicht auf einem Raspberry Pi vorher nicht fertig.
 - CLI-Befehl RULE (Sysop, nur nach SYS): zeigt die eingeschalteten eigenen Automatik-Regeln mit
