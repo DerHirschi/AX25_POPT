@@ -114,7 +114,8 @@ class TestCarry(unittest.TestCase):
         self.assertFalse(a.comp.tx_waiting())
 
     def test_no_carry_while_the_request_runs(self):
-        """ SOLL 1: TOP asks, the text waits and after the timeout goes plain and whole, no carry is left """
+        """ SOLL 1: TOP asks, the text waits (also past ASK_TIMEOUT); the user gives up: the packed #HUF:NO#,
+            then the text plain and whole, no carry is left """
         now = [0.0]
         a = Station('top')
         a.comp = ConnComp(notice=a.notes.append, family_default='top', clock=lambda: now[0])
@@ -122,7 +123,11 @@ class TestCarry(unittest.TestCase):
         a.send(PACKET[:400])
         self.assertEqual(a.frames(128), [b'\r#HUF:ON#\r'])
         now[0] = 61.0
+        self.assertEqual(a.frames(128), [])
+        a.comp.stop()
         frames = a.frames(128)
+        self.assertEqual(huff_comp.TopDecoder().feed(frames[0]), b"\r#HUF:NO#\r")
+        frames = frames[1:]
         self.assertEqual(b''.join(frames), PACKET[:400])
         self.assertTrue(all(len(f) <= 128 for f in frames))
         self.assertFalse(a.comp._carry)

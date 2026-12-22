@@ -156,7 +156,8 @@ class ConnComp:
 
     def holding(self) -> bool:
         """ TOP: our #HUF:ON# waits for its answer, the user text waits too (a peer without TOP sees no packed
-            byte). Also gives the switch up after ASK_TIMEOUT s (check), then the text goes out as it is. """
+            byte). It keeps waiting after ASK_TIMEOUT s (check: a notice only); //COMP OFF or the disconnect
+            gives it up. """
         for link in self.links.values():
             link.check()
         self._tell()
@@ -270,6 +271,8 @@ class ConnComp:
         """ one notice when the state changes (on / off / error) """
         act = self.active()
         now = f'{act.family}:{act.state()}' if act is not None else ''
+        if act is not None and act.state() == 'ask' and act.slow:
+            now += ':slow'
         err = next((x.error for x in self.links.values() if x.error), '')
         if err:
             now = f'err:{err}'
@@ -282,3 +285,5 @@ class ConnComp:
             self._notice('COMP: off')
         elif act.state() == 'on':
             self._notice(f'COMP: on ({act.family.upper()})')
+        elif act.state() == 'ask' and act.slow:
+            self._notice('COMP: no answer to #HUF:ON# yet, the text waits; COMP OFF gives up')

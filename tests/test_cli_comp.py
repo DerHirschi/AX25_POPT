@@ -51,7 +51,8 @@ class TestComp(unittest.TestCase):
         mod, cli_main, conn = make(clock=lambda: now[0])
         self.assertEqual(run(mod, cli_main, 'ON', 'TOP'), '\rCOMP: waiting for the answer of the peer (TOP)\r')
         self.assertTrue(conn.comp.holding())
-        self.assertIn('switch is still under way', run(mod, cli_main, 'OFF'))
+        self.assertEqual(run(mod, cli_main, 'OFF'), '\rCOMP: off\r')     # OFF gives the waiting switch up
+        self.assertFalse(conn.comp.holding())
 
     def test_default_family(self):
         mod, cli_main, _ = make(family='top')

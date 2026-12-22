@@ -10,8 +10,11 @@ SP (SP, WinGT, LinKT, MCuT), one flag for both directions:
     Before a disconnect with compression on, '//COMP 0' (packed) goes out first.
 TOP, TX and RX apart; the lines <CR>#HUF:..#<CR> may come split over frames:
     #HUF:ON#  sent plain; the peer: TX and RX on, answers #HUF:1# (plain). Our TX waits for that answer: until
-              then the connection holds the user text back (a peer without TOP sees no packed byte, MUSS 2);
-              without an answer for ASK_TIMEOUT s the switch is given up and the text goes out as it is.
+              then the connection holds the user text back (a peer without TOP sees no packed byte, MUSS 2).
+              The switch waits for that answer however long it takes (over a digi it may take minutes; a peer
+              that switched on would unpack plain text as Huffman): after ASK_TIMEOUT s only a notice (slow);
+              the user gives up with //COMP OFF (then #HUF:NO# packed, so a peer that switched on goes off
+              again) or the disconnect. A #HUF:1# without our open #HUF:ON# is a late answer and is ignored.
     #HUF:1#   the receiver's TX and RX on (the answer to our #HUF:ON#)
     #HUF:OFF# sent packed, our TX off at once; the peer answers #HUF:0# (packed), then TX and RX off
     #HUF:0#   the receiver's RX off (accepted always)
@@ -45,7 +48,7 @@ FAMILY_SP = 'sp'
 FAMILY_TOP = 'top'
 FAMILIES = (FAMILY_SP, FAMILY_TOP)
 
-ASK_TIMEOUT = 60.0          # s without #HUF:1#: TOP switch failed
+ASK_TIMEOUT = 60.0          # s without #HUF:1#: a notice that the answer is slow; the switch keeps waiting
 STRAY_WINDOW = ASK_TIMEOUT  # s after a TOP collision in which a stray answer of the peer is dropped (B2: over
                             # digis and DAMA at 1200 Bd the answer may take more than 10 s)
 LINE_MAX = 32               # longest control line we look for; longer lines are plain text
@@ -136,6 +139,7 @@ class CompLink:
         self.tx = False             # what we send goes through the codec
         self.rx = False             # what we receive goes through the codec
         self.pending = ''           # TOP: 'on' / 'off' while our switch waits for the answer
+        self.slow = False           # TOP: our #HUF:ON# waits longer than ASK_TIMEOUT s (notice only)
         self.peer_can = False       # the peer said it can (SID or a control line)
         self.error = ''
         self.tx_raw = self.tx_comp = self.rx_raw = self.rx_comp = 0
@@ -161,6 +165,7 @@ class CompLink:
             self._set(True, True)                   # '//COMP 1' goes out plain, all after it packed
             return [Out(_line(FAMILY_SP, '1'), False)]
         self.pending = 'on'                         # TOP: TX on with the answer; the text waits until then
+        self.slow = False
         self._since = self._clock()
         return [Out(_line(FAMILY_TOP, 'ON'), False)]
 
@@ -168,6 +173,14 @@ class CompLink:
         """ //COMP OFF, <F2>; before_disconnect: TOP #HUF:NO# (both sides off at once), SP //COMP 0 """
         if not (self.tx or self.rx or self.pending):
             return []
+        if self.pending == 'on' and not before_disconnect:
+            # the user gives our #HUF:ON# up: a peer that switched on (its #HUF:1# still on the way) unpacks what
+            # comes, so #HUF:NO# goes packed and switches it off; a peer that stayed off sees one short packed line
+            self._set(False, False)
+            self.pending = ''
+            self.slow = False
+            self.error = ''
+            return [Out(_line(FAMILY_TOP, 'NO'), True)]
         if self.pending and not before_disconnect:
             self.error = 'a switch is still under way'
             return []
@@ -204,12 +217,10 @@ class CompLink:
             self.peer_can = True
 
     def check(self):
-        """ call now and then: a TOP switch without an answer for ASK_TIMEOUT s is given up """
-        if self.pending and self._clock() - self._since > ASK_TIMEOUT:
-            was = self.pending
-            self._set(False, False)
-            self.pending = ''
-            self.error = f'no answer to the switch {was}'
+        """ call now and then: a TOP switch without an answer for ASK_TIMEOUT s is marked slow. It is not given
+            up: a peer that switched on would unpack our plain text (Testwache R41, TOP over the digi) """
+        if self.pending == 'on' and self._clock() - self._since > ASK_TIMEOUT:
+            self.slow = True
 
     # -- frames
     def fill(self, data: bytes, paclen: int):
@@ -319,6 +330,7 @@ class CompLink:
             # would meet our RX already on (Testwache COMP-H1), so no answer; our own request needs no allow_peer
             self._set(True, True)
             self.pending = ''
+            self.slow = False
             if word == b'ON':
                 self._stray = ('on', self._clock() + STRAY_WINDOW)
             return []
@@ -327,6 +339,8 @@ class CompLink:
             self.pending = ''
             self._stray = ('off', self._clock() + STRAY_WINDOW)
             return []
+        if word == b'1':
+            return []                                       # no #HUF:ON# of ours open: a late answer, ignored
         if word in (b'OFF', b'NO') and (self.tx or self.rx):
             pass                                            # switching off by the peer always acts
         elif not self.rx and not self._peer_may():
@@ -336,9 +350,6 @@ class CompLink:
             self._set(True, True)
             self.pending = ''
             return answer
-        if word == b'1':
-            self._set(self.tx, True)
-            return []
         if word == b'OFF':
             answer = [Out(_line(FAMILY_TOP, '0'), self.tx)]  # answered still compressed, then off
             self._set(False, False)

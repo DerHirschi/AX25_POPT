@@ -292,17 +292,58 @@ class TestTop(unittest.TestCase):
         b.feed(b'#HUF:0#\r')
         self.assertEqual((b.tx, b.rx), (True, False))
 
-    def test_timeout(self):
-        a, _, clock = pair(FAMILY_TOP)
-        a.start()
+    def test_ask_waits_past_the_timeout(self):
+        """ Testwache R41 (TOP over the digi, seed 4): the answer took longer than ASK_TIMEOUT, A gave up and sent
+            plain text that B, already on, unpacked as Huffman. Now A only marks the switch slow and keeps waiting. """
+        a, b, clock = pair(FAMILY_TOP)
+        req = a.start()
         clock.t += ASK_TIMEOUT - 1
         a.check()
-        self.assertEqual(a.state(), 'ask')
-        clock.t += 2
+        self.assertFalse(a.slow)
+        clock.t += 600
         a.check()
-        self.assertEqual(a.state(), 'err')
+        self.assertEqual(a.state(), 'ask')
+        self.assertTrue(a.slow)
         self.assertFalse(a.tx or a.rx)
-        self.assertEqual(len(a.start()), 1)                     # a new try clears the error
+        _, ans = deliver(a, req, b)                             # the answer comes minutes late
+        deliver(b, ans, a)
+        self.assertEqual((a.state(), b.state()), ('on', 'on'))
+        self.assertFalse(a.slow)
+        text = b'Hallo MD2ABC, hier ist MD1ABC\r' * 4
+        self.assertEqual(talk(a, text, b), text)
+
+    def test_user_gives_the_ask_up_peer_switched_on(self):
+        """ //COMP OFF while our #HUF:ON# waits: #HUF:NO# goes packed; a peer that switched on goes off with it,
+            its late #HUF:1# does not switch our RX on, plain text arrives plain """
+        a, b, _ = pair(FAMILY_TOP)
+        req = a.start()
+        _, ans = deliver(a, req, b)                             # B is on, its #HUF:1# still on the way
+        self.assertEqual(b.state(), 'on')
+        out = a.stop()
+        self.assertEqual(out, [Out(b'\r#HUF:NO#\r', True)])
+        self.assertEqual(a.state(), 'off')
+        self.assertEqual(deliver(a, out, b), (b'\r#HUF:NO#\r', []))     # unpacked by B: it switches off
+        self.assertEqual(b.state(), 'off')
+        self.assertEqual(deliver(b, ans, a)[1], [])             # the late answer: no switch
+        self.assertEqual(a.state(), 'off')
+        self.assertEqual(talk(a, b'plain\r', b), b'plain\r')
+        self.assertEqual(talk(b, b'plain too\r', a), b'plain too\r')
+
+    def test_user_gives_the_ask_up_peer_stayed_off(self):
+        """ a peer that never switched on (LinKT without permission stays silent) sees one short packed line,
+            then plain text """
+        a, b, _ = pair(FAMILY_TOP, allow=False)
+        deliver(a, a.start(), b)
+        self.assertEqual(b.state(), 'err')                      # not allowed: noted, still off
+        out = a.stop()
+        got, _ = deliver(a, out, b)
+        self.assertLessEqual(len(got), 16)
+        self.assertEqual(talk(a, b'plain\r', b), b'plain\r')
+
+    def test_late_answer_without_our_ask_is_ignored(self):
+        a, _, _ = pair(FAMILY_TOP)
+        self.assertEqual(a.receive(b'\r#HUF:1#\r')[1], [])
+        self.assertEqual((a.tx, a.rx, a.error), (False, False, ''))
 
     def test_one_direction(self):
         a, _, _ = pair(FAMILY_TOP)
