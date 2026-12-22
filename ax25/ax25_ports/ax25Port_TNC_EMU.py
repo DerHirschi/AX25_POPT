@@ -8,11 +8,33 @@ from ax25.ax25_l2.ax25Kiss import Kiss
 from .ax25Port import AX25Port
 from .ax25Port_Classes import RxBuf
 from cfg.logger_config import logger
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import log_throttled, mask_host
 from core.security import get_security
 
 SEC_SERVICE = 'tnc_emu'
 SEC_HEAD_LEN = 8          # first bytes of a client session checked for foreign protocols
+# SECURITY Härte R40 MUSS-1: KISS from a client goes on air. A bind outside loopback needs an active security
+# whitelist 'tnc_emu' (same rule as the TNC2 emulator, tnc_emu/transport.py); no 'localhost' (may resolve elsewhere)
+LOCAL_BINDS = ('127.0.0.1', '::1')
+RECV_MAX = 4096           # bytes of one KISS frame at most (escaped 2 x N1 + header fits many times): more is dropped
+
+
+def whitelist_active(security) -> bool:
+    """ the security system is on (is_active(), not 'active': that is True also when it is switched off,
+        SECURITY Härte R40) and has an enabled whitelist with networks for 'tnc_emu'. Never raises (False). """
+    try:
+        is_active = getattr(security, 'is_active', None)
+        if not callable(is_active) or not is_active() or getattr(security, 'admin', None) is None:
+            return False
+        ent = security.admin.get_cfg().get('whitelist', {}).get(SEC_SERVICE) or {}
+        return bool(ent.get('enabled')) and bool(ent.get('nets'))
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('tnc_emu_wl', SEC_SERVICE), f'TNC-EMU: whitelist query failed: {ex!r}')
+        return False
+
+
+def bind_is_local(addr) -> bool:
+    return bool(addr) and str(addr[0]) in LOCAL_BINDS
 
 
 class TNC_EMU_TCP_SRV(AX25Port):
@@ -34,6 +56,13 @@ class TNC_EMU_TCP_SRV(AX25Port):
     def init(self):
         if self._loop_is_running:
             logger.info(f'Port {self.port_id}: TNC-EMU server init')
+            if not bind_is_local(self._port_param) and not whitelist_active(get_security()):
+                logger.error(f'Port {self.port_id}: TNC-EMU server not opened: bind {fmt_addr(self._port_param)} is '
+                             f'not 127.0.0.1/::1 and the security whitelist "{SEC_SERVICE}" is not active '
+                             f'(KISS from the network would go on air)')
+                self._loop_is_running = False
+                self.device = None
+                raise AX25DeviceFAIL
             sock_timeout = 1
             self.tnc_protocol.is_enabled = True
             self.tnc_protocol.set_param = False
@@ -110,16 +139,22 @@ class TNC_EMU_TCP_SRV(AX25Port):
         recv_buff = b''
         if self._tnc_emu_connection is None:
             try:
-                self._tnc_emu_connection, self._tnc_emu_client_address = self.device.accept()
+                conn, address = self.device.accept()
             except OSError:
                 # Timeout
                 return None
-            # Security: banned / not whitelisted / connection flood (core/security, decision 7)
-            if not get_security().accept(SEC_SERVICE, self._tnc_emu_client_address[0], port_id=self.port_id):
-                logger.warning(f'Port {self.port_id}: TNC-EMU Device: Client refused (security). '
-                               f'{self._tnc_emu_client_address}')
-                self._sec_close_client()
+            # the client counts only once it passed (MUSS-2, SECURITY Härte R40: before, it was set first, and an
+            # exception in the check left it accepted for the next _rx)
+            why = self._client_refused(address)
+            if why:
+                log_throttled(logger, logging.WARNING, ('tnc_emu_refused', self.port_id),
+                              f'Port {self.port_id}: TNC-EMU client {fmt_addr(address)} refused ({why})')
+                try:
+                    conn.close()
+                except OSError:
+                    pass                # refused anyway: a socket that fails to close changes nothing
                 return None
+            self._tnc_emu_connection, self._tnc_emu_client_address = conn, address
             self._sec_head = bytearray()
             logger.info(f'Port {self.port_id}: TNC-EMU client connected')
             logger.debug(f'Port {self.port_id}: TNC-EMU client {fmt_addr(self._tnc_emu_client_address)}')
@@ -148,7 +183,8 @@ class TNC_EMU_TCP_SRV(AX25Port):
             security = get_security()
             client_ip = self._tnc_emu_client_address[0] if self._tnc_emu_client_address else ''
             if not security.allow(SEC_SERVICE, client_ip):
-                logger.warning(f'Port {self.port_id}: TNC-EMU Device: Client banned, closing. {client_ip}')
+                log_throttled(logger, logging.WARNING, ('tnc_emu_banned', self.port_id),
+                              f'Port {self.port_id}: TNC-EMU client {mask_host(client_ip)} banned, closing')
                 self._sec_close_client()
                 return None
             while self._loop_is_running and self.device_is_running:
@@ -161,14 +197,22 @@ class TNC_EMU_TCP_SRV(AX25Port):
                     self._tnc_emu_connection, self._tnc_emu_client_address = None, None
                     raise AX25DeviceERROR(e, self)
 
+                if len(recv_buff) > RECV_MAX:
+                    # no frame end in sight (MUSS-1): drop it, the next FEND starts again
+                    log_throttled(logger, logging.WARNING, ('tnc_emu_recv_max', self.port_id),
+                                  f'Port {self.port_id}: TNC-EMU client sent {len(recv_buff)} bytes without a '
+                                  f'KISS frame, dropped')
+                    recv_buff = b''
+                    continue
                 if recv_buff:
                     if self._sec_head is not None:
                         self._sec_head += recv_buff[-1:]
                         if len(self._sec_head) >= SEC_HEAD_LEN:
                             head, self._sec_head = bytes(self._sec_head), None
                             if not security.check_data(SEC_SERVICE, client_ip, head, 'kiss', self.port_id):
-                                logger.warning(f'Port {self.port_id}: TNC-EMU Device: foreign protocol from '
-                                               f'{client_ip}, closing.')
+                                log_throttled(logger, logging.WARNING, ('tnc_emu_foreign', self.port_id),
+                                              f'Port {self.port_id}: TNC-EMU client {mask_host(client_ip)}: '
+                                              f'foreign protocol, closing')
                                 self._sec_close_client()
                                 return None
                     de_kiss_fr, tnc_channel = self.tnc_protocol.decode_tnc_multi_ch(recv_buff)
@@ -189,6 +233,25 @@ class TNC_EMU_TCP_SRV(AX25Port):
                         self._tnc_emu_connection, self._tnc_emu_client_address = None, None
                     return None
             return None
+
+    def _client_refused(self, address) -> str:
+        """ '' = take the client; else why not. Fail closed: an error in the check refuses. On a bind outside
+            loopback every client must be on the whitelist, checked at each accept (it may have been switched off
+            since the port opened) """
+        try:
+            ip = address[0]
+            security = get_security()
+            if not bind_is_local(self._port_param):
+                if not whitelist_active(security):
+                    return 'whitelist off'
+                if not security.is_whitelisted(SEC_SERVICE, ip):
+                    return 'not on the whitelist'
+            if not security.accept(SEC_SERVICE, ip, port_id=self.port_id):
+                return 'security'
+            return ''
+        except Exception as ex:
+            logger.error(f'Port {self.port_id}: TNC-EMU client check failed, refused: {ex!r}')
+            return 'check failed'
 
     def _sec_close_client(self):
         """ Security: drop the current client connection (the server socket stays open). """

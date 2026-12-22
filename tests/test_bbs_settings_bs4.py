@@ -11,7 +11,7 @@ from unittest import mock
 from cfg.constant import LANG_IND
 from cfg.default_config import getNew_BBS_cfg
 from fnc.str_fnc import get_strTab
-from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, wider_fonts
+from tests.test_bbs_settings_bs3 import FakePopt, _partner, _tk_root, untranslated, wider_fonts
 
 MOD = 'gui.bbs_gui.bbs_settings.guiBBS_Routing_Settings'
 
@@ -188,6 +188,9 @@ class TestLabels(unittest.TestCase):
             keys |= {group, *(r[0] for r in rows), *(f'bbs_lbl_{k}' for k in (sw,) + tuple(more))}
         missing = sorted(k for k in keys for lang in (0, 1) if get_strTab(k, lang, warning=False) in ('', k))
         self.assertEqual(missing, [])
+        # 'Bulletins' is the NL and FR word as well
+        same = [('bbs_grp_route_bl', 2), ('bbs_grp_route_bl', 3)]
+        self.assertEqual(untranslated(keys, same), [], 'translations of DEV-GUI (d6c0ab88)')
 
 
 class TestWindow(unittest.TestCase):

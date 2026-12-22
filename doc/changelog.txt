@@ -10,6 +10,8 @@ Neu:
   „cmd:“, Konvers (K, zurück mit ^C) und Transparent (T, zurück mit 1 s Pause und dreimal ^C), die Grundbefehle
   MYCALL, CONNECT, DISCONNECT, UNPROTO, MONITOR/MCOM/MCON/MSTAMP, CTEXT/CMSG, ECHO, AUTOLF, PACLEN, MAXFRAME,
   RETRY, FRACK, TXDELAY, USERS, DISPLAY sowie KISS ON + RESTART und KISSM. Ein Datenstrom (Stream A).
+- Routen-Audit: Die Connects je Weg zählt jetzt die Datenbank (deutlich schneller, ein Jahr in unter einer
+  Sekunde). Ein Connect gilt ab mehr als 30 s Dauer mit Daten als gelungen.
 - Statistik: Anbieter können jetzt Zustände melden, die gerade nicht in Ordnung sind, und Meldungen beim
   Eigentümer quittieren lassen. Das ist die Grundlage dafür, dass „gesehen“ im Audit-Fenster auch die
   Meldung im Security Center quittiert.
@@ -19,6 +21,7 @@ Neu:
 - Routen-Audit: Die MH-Liste zählt je Station bis zu 8 Wege mit erstem und letztem Hören und Anzahl Frames.
   Die Routenliste zeigt jetzt für jeden Weg, wann er zuletzt gehört wurde. Neue Wege erscheinen als
   Ereignis in der Audit-Zeitleiste.
+- Security: the login brake (login_wait, login_wait_ip, counting of login_fail/login_ok) works also while the security system is switched off; switching off ends rules, bans and notices, never the brake (hardening review R40).
 - Sicherheitssystem: Offene Meldungen erscheinen im Statistik- und Audit-Fenster als Zustand; „Gesehen“ dort quittiert sie im Sicherheitssystem selbst (ein Quittierstand, im Audit).
 - Sicherheit: Neuer Reiter 'Eigene Calls' im Security Center (hinter 'Rufzeichen'). Links stehen unsere Calls je
   Bereich (Station, Node, BBS, Pipe); ein Bereich, der nicht lesbar ist, steht dort als 'nicht lesbar' und oben im
@@ -70,6 +73,15 @@ Neu:
   Rufzeichens öffnet nichts mehr. Die Empfangsdatei einer Datei-Pipe wächst höchstens auf 10 MiB; ist sie voll, steht
   die Pipe auf Fehler, bis das andere Programm die Datei geleert hat. Ein TCP-Client auf 127.0.0.1 gibt eine laute
   Warnung: Der Dienst dort sieht jeden Anrufer als lokalen Nutzer.
+- Port-Typ TNC-EMU-TCP-SRV, Sicherheit: Was ein Client dort per KISS schickt, geht auf Funk. Der Server öffnet
+  deshalb auf einer anderen Adresse als 127.0.0.1 oder ::1 (auch 0.0.0.0 oder „localhost“) nur noch, wenn im
+  Sicherheitssystem die Whitelist „tnc_emu“ eingeschaltet ist und Netze enthält; sonst bleibt der Port mit einer
+  Fehlermeldung aus. Jeder neue Client wird dann gegen die Whitelist geprüft, auch wenn sie inzwischen abgeschaltet
+  wurde. Schlägt die Sicherheitsprüfung selbst fehl, wird der Client abgewiesen (bisher galt er dann als
+  angenommen). Endlose Daten ohne KISS-Rahmen werden nach 4 KiB verworfen. Im Log stehen keine IP-Adressen mehr.
+- Pipe-Tool, Sicherheit: Der alte Pipe-Weg aus der Zeit vor dem Umbau ist entfernt. Über das Pipe-Fenster war er
+  noch erreichbar, ohne die neuen Grenzen (Empfangsdatei unbegrenzt, Sendedatei ganz im Speicher, Verbindungsaufbau
+  ohne Zeitlimit). Pipes laufen nur noch über die neue Pipe-Verwaltung.
 - Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
   wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
   Log. Mit Datenbank ändert sich nichts.
@@ -357,6 +369,9 @@ Neu:
 - BBS: Alte Nachrichten, die vor der Umstellung des Kopf-Parsers ohne Leerzeile nach den R:-Zeilen
   gespeichert wurden, zeigt „R“ nicht mehr leer an: Der Text erscheint wieder (nur die Anzeige, die
   Datenbank bleibt unverändert).
+- BBS: Fehler behoben: Längere Nachrichten kamen im Binär-Forward bei OpenBCM zerhackt an (FBB speicherte sie
+  richtig). Die Textzeilen endeten nur mit CR, OpenBCM trennt beim Speichern aber erst an LF. Jetzt endet im
+  Binär-Forward jede Zeile mit CR LF, wie FBB selbst sendet. Der Text-Forward bleibt unverändert.
 - BBS: Die BID eines Forward-Vorschlags wird beim Eingang geprüft (höchstens 12 Zeichen, keine Steuerzeichen).
   Lesen und Antworten zeigen Absender, Empfänger und BID ohne Steuerzeichen an.
 - BBS: PN-Verteilung (ab Werk aus). Je Forward-Partner gibt es den Schalter „An der PN-Verteilung teilnehmen“.
@@ -366,6 +381,8 @@ Neu:
   Ein Import schaltet den Schalter nie ein. Wartet eine PN schon auf einen teilnehmenden Partner, der so lange
   ausgefallen ist, geht sie an den besten anderen teilnehmenden Partner. Sie steht dabei immer in genau einer
   Warteschlange; läuft gerade eine Sitzung mit dem alten Partner, bleibt sie dort.
+  In den BBS-Einstellungen: der Schalter im Reiter Routing (Gruppe PN, ausgegraut bei PN aus), die Stunden
+  im Reiter Allgemein (Gruppe Forward).
 - BBS: Geschwindigkeit je Forward-Partner. Aus den letzten 20 Forward-Sitzungen errechnet PoPT den Median in
   Byte/s (nur sauber beendete Sitzungen ab 2 KB und 1 s) und zählt die Abbrüche. FWDINFO STATUS <Rufzeichen>
   zeigt beides in einer eigenen Zeile. Die Werte stehen nur im Speicher und beginnen nach einem Neustart neu.
@@ -733,10 +750,11 @@ Neu:
     Telnet-Passwort nur als Prüfwert). Passwörter erscheinen nie in der Vorschau. Gespeichert wird über dieselben
     Funktionen wie im User-DB-Fenster und im Konsolenbefehl --set-password.
   - Vorschau der Assistenten: lange Listen scrollen, der Funk-Haken bleibt immer sichtbar.
-  - Fenster „Einrichtung & Assistenten“ (Kacheln scrollen, wenn sie nicht passen; die Prüfung behält ihren
-    Platz): Kacheln für die Assistenten und eine Prüfung der Einrichtung, die nur
-    liest (z. B. Station an keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Zu jedem Fund ein
-    Knopf, der den passenden Assistenten oder die Einstellungen öffnet.
+  - Fenster „Einrichtung & Assistenten“ (passt ohne Scrollen auf 1280×720, auch mit größerer Schrift): Kacheln
+    für die Assistenten, drei je Reihe, und eine Prüfung der Einrichtung, die nur liest (z. B. Station an
+    keinem Port, Telnet offen mit Gästen, Bake zu oft, IS→RF an). Die Funde stehen in einer Liste; der gewählte
+    Fund steht darunter ganz, mit einem Knopf, der den passenden Assistenten oder die Einstellungen öffnet
+    (Doppelklick geht auch).
 - DAMA-Slave (neu, ab Werk aus): Ein Port kann als Slave an einem DAMA-Knoten (TNN, FlexNet) arbeiten. Einstellung
   je Port parm_dama_slave_mode: 'off' (Standard), 'fixed' (nur die Master aus parm_dama_masters, Platz 1 bevorzugt)
   oder 'auto' (auch unbekannte Master). Ein Master gilt erst als „unser Master“, wenn er uns geantwortet oder
@@ -1485,6 +1503,16 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Pipe-Werkzeug, TCP-Server: Die ersten Bytes einer Sitzung werden zurückgehalten, bis ein Zeilenende kommt, 256 Bytes
+  da sind oder 1 s vergangen ist. Erst dann prüft das Sicherheitssystem die ganze Anfragezeile, auch wenn auf AX.25-Seite
+  wenig Platz ist. Eine HTTP-Anfrage (z. B. von einer Webseite an 127.0.0.1) trennt den Client immer, auch bei
+  ausgeschaltetem Sicherheitssystem; nichts davon geht auf Sendung.
+- Pipe-Werkzeug, TCP-Server: Ein Server, der nicht nur auf Loopback lauscht, startet nur noch mit aktiver
+  Whitelist „pipe“ im Sicherheitssystem (sonst Zustand „error“). Die Whitelist wird bei jeder neuen Verbindung erneut
+  geprüft; vorher gab es nur eine Warnung.
+- Pipe-Werkzeug, Pipe für Verbindungen (proto): höchstens 4 Verbindungen gleichzeitig je Pipe, mit TCP-Server oder
+  seriellem Gerät nur eine. Weitere Anrufer werden abgewiesen; bisher bekam jeder ein eigenes Backend, ein zweiter
+  TCP-Server wartete ewig auf seine Adresse.
 - Betrieb ohne GUI: Der Zwischenspeicher für QSO-Texte hält je Verbindung höchstens 2048 Einträge. Bisher war er
   nur in Bytes begrenzt; viele kleine Einträge (ein Zeichen je Paket) brauchten so ein Vielfaches an Speicher.
 - Assistenten: Das PoPT-Logo im Assistentenfenster gehört jetzt zum Fenster selbst. Vorher konnte es nach einem
@@ -2068,6 +2096,14 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- Eingebauter APRS-Server, Härtung:
+  - Die Passwortprüfung lässt sich nicht mehr als Last missbrauchen: zu kurze Passwörter werden ohne
+    Rechnung abgelehnt, und es gibt höchstens 6 Prüfungen in 10 s für alle zusammen.
+  - Die eigene Login-Bremse zählt immer, auch bei eingeschaltetem Sicherheitssystem. Sie greift auch, wenn das
+    Sicherheitssystem ausgeschaltet ist. IPv6 wird je /64 gebremst.
+  - Ein Fremder kann einen echten Nutzer nicht mehr über dessen Rufzeichen aussperren.
+  - Programme auf diesem Rechner haben eigene Plätze und können nicht von außen verdrängt werden.
+  - Ein unlesbarer Eintrag in der Liste erlaubter Netze verhindert den Start.
 - APRS-Tracks für die Web-Karte: PoPT merkt sich je Station und Objekt die letzten Positionen, nur im
   Speicher. Ab Werk sind es 20 Punkte über 2 Stunden für höchstens 5.000 Stationen. Ein neuer Punkt
   entsteht nur, wenn sich die Position ändert. Einstellbar im APRS-Einstellungsreiter „Monitor“; 0 Punkte

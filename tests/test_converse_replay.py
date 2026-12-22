@@ -1,7 +1,7 @@
-"""Replay of real converse host link traffic (anonymized, 3 h; DEV-Koordination R40).
+"""Replay of real converse host link traffic (anonymized, 5 h; DEV-Koordination R40).
 
-Fixture tests/data/converse_replay/host_link_anon_3h.json (631 lines, session numbers 0..73 of which 73
-have lines): one line per host command
+Fixture tests/data/converse_replay/host_link_anon_5h.json (1136 lines in 101 sessions, holding the first
+3 h as well): one line per host command
 {sess, t (s from start), dir rx/tx, cmd, args}; texts are placeholders ([text], [away-text]),
 hosts and users anonymized. The other side runs pp-3.13t/3.14t (TNN family, features 'Admpun').
 
@@ -21,7 +21,7 @@ from converse import hostproto as hp
 from converse.engine import ConverseEngine
 from converse.hostlink import ST_HOST
 
-FIXTURE = os.path.join(os.path.dirname(__file__), 'data', 'converse_replay', 'host_link_anon_3h.json')
+FIXTURE = os.path.join(os.path.dirname(__file__), 'data', 'converse_replay', 'host_link_anon_5h.json')
 P = '/\xff\x80'
 PARTNER_HOST = {'cmd': 'HOST', 'args': ['MD001V', 'PP-3.14t', 'Admpun']}   # as in the corpus
 
@@ -114,8 +114,8 @@ class TestReplay(unittest.TestCase):
         cls.tx = Replay('tx')
 
     def test_fixture_is_the_described_corpus(self):
-        self.assertEqual(len(self.lines), 631)
-        self.assertEqual(len({line['sess'] for line in self.lines}), 73)
+        self.assertEqual(len(self.lines), 1136)
+        self.assertEqual(len({line['sess'] for line in self.lines}), 101)
 
     def test_no_errors_and_no_link_dropped(self):
         for replay in (self.rx, self.tx):
@@ -133,7 +133,7 @@ class TestReplay(unittest.TestCase):
             self.assertGreater(len(took), 30)
             self.assertEqual(set(took), {'md001v'})
             self.assertEqual((e._links, e._remote), ({}, {}))
-            self.assertEqual({name: d.rtt for name, d in e._dests.items()}, {'md001v': 0})
+            self.assertEqual({name: d.rtt for name, d in e._dests.items()}, {'md001v': 0, 'convhost2': 0})
 
     def test_host_line_twice_in_one_session(self):
         """ the partner sends HOST twice right after another: the second one changes nothing """
@@ -151,7 +151,8 @@ class TestReplay(unittest.TestCase):
         self.assertTrue(empty)
         self.assertTrue(all(wire(line).startswith(b'/\xff\x80DEST  ') for line in empty))
         for replay in (self.rx, self.tx):
-            self.assertEqual(replay.dest_names, {'md001v'})      # the partner itself, no '28', '3', '6', '32'
+            # the partner itself and a real destination behind it; no '28', '3', '6', '32', '127'
+            self.assertEqual(replay.dest_names, {'md001v', 'convhost2'})
             self.assertTrue(all(hp.host_ok(name) for name in replay.dest_names))
             self.assertGreaterEqual(replay.engine.stats['dropped'], 1)
 
@@ -164,9 +165,9 @@ class TestReplay(unittest.TestCase):
             self.assertEqual(replay.engine._remote, {})
 
     def test_pong_values(self):
-        """ PONG 1 (mostly), 4, 9, 10 and 0: our round trip values stay within TNN's bounds """
+        """ PONG 1 (mostly), up to 223, and 0: our round trip values stay within TNN's bounds """
         values = sorted({line['args'][0] for line in self.lines if line['cmd'] == 'PONG'})
-        self.assertEqual(values, ['0', '1', '10', '4', '9'])
+        self.assertEqual(values, ['0', '1', '10', '13', '223', '3', '4', '65', '9'])
         clock = Clock()
         e = ConverseEngine('md9rpl', clock=clock)
         out = []
@@ -181,7 +182,7 @@ class TestReplay(unittest.TestCase):
             self.assertGreaterEqual(link.test_next, link.test_wait + 120)
 
     def test_ping_is_answered(self):
-        """ every PING of the partner gets one PONG (the corpus has PING 231, PONG 217) """
+        """ every PING of the partner gets one PONG (the corpus has PING 444, PONG 414) """
         checked = 0
         for replay, direction in ((self.rx, 'rx'), (self.tx, 'tx')):
             for sess, lines in sessions(self.lines, direction).items():
@@ -189,7 +190,47 @@ class TestReplay(unittest.TestCase):
                 pongs = sum(1 for chunk in replay.out[sess] if chunk.startswith(b'/\xff\x80PONG'))
                 self.assertEqual(pongs, pings, (direction, sess))
                 checked += pings
-        self.assertEqual(checked, 231)
+        self.assertEqual(checked, 444)
+
+    def test_user_rejoin_from_minus_one(self):
+        """ 'USER md01n A0001Y <t> -1 0 ' (empty text): the user who left comes back to channel 0
+        and leaves again later; each time a remote user with channel 0, then gone """
+        joins = [line for line in self.lines if line['cmd'] == 'USER' and line['args'][3:5] == ['-1', '0']]
+        self.assertTrue(joins)
+        clock = Clock()
+        e = ConverseEngine('md9rpl', clock=clock)
+        e.link_open('L', [].append, peer='')
+        e.link_input('L', wire(dict(PARTNER_HOST)))
+        e.link_input('L', wire(joins[0]))
+        self.assertEqual([(ru.name, ru.host, sorted(ru.channels)) for ru in e._remote.values()],
+                         [('md01n', 'a0001y', [0])])
+        leave = next(line for line in self.lines if line['cmd'] == 'USER' and line['args'][3:5] == ['0', '-1'])
+        e.link_input('L', wire(leave))
+        self.assertEqual(e._remote, {})
+
+    def test_nick_is_passed_on_unchanged(self):
+        """ 'NICK md01n convhost3  ' (pp-3.x, empty fields; no TNN host command): passed on to the other
+        links unchanged like every unknown host command, nothing stored, no error """
+        nicks = [line for line in self.lines if line['cmd'] == 'NICK']
+        self.assertTrue(nicks)
+        self.assertTrue(all(line['args'][2:] == ['', ''] for line in nicks))
+        clock = Clock()
+        e = ConverseEngine('md9rpl', clock=clock)
+        out_b = []
+        e.link_open('B', out_b.append, peer='')
+        e.link_input('B', (P + 'HOST md3oth PoPT-x pun').encode('latin-1'))
+        e.link_open('A', [].append, peer='')
+        e.link_input('A', wire(dict(PARTNER_HOST)))
+        out_b.clear()
+        errors = ErrorCounter()
+        logging.getLogger('PoPT').addHandler(errors)
+        try:
+            e.link_input('A', wire(nicks[0]))
+        finally:
+            logging.getLogger('PoPT').removeHandler(errors)
+        self.assertEqual(errors.records, [])
+        self.assertEqual(b''.join(out_b), wire(nicks[0]) + b'\r')
+        self.assertEqual((e._remote, set(e._links)), ({}, {'A', 'B'}))
 
     def test_wire_form(self):
         self.assertEqual(hp.split_command(wire({'cmd': 'DEST', 'args': ['', '28', 'pp-3.13t']}).decode('latin-1')),

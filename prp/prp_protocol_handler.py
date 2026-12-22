@@ -3,7 +3,7 @@ import time
 
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr, AX25Frame
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import fmt_hex, log_throttled
 from cfg.logger_config import logger
 from fnc.crc_fnc import crc16_ccitt
 from fnc.lzhuf import LZHUF_Comp, LzhufError, LzhufTimeout, MAX_OUT_PRP
@@ -450,12 +450,15 @@ class PRPProtocolHandler:
         return b''
 
     def _handle_batch(self, tx, payload):
-        """ Batch Mode 63 """
-        if tx:
-            return self._prp_rx_batch(payload)
-        else:
-            pass
-        return b''
+        """ Batch Mode 63. A batch inside a batch is dropped: PoPT never nests batches, and nesting had no
+            depth limit (SECURITY>PRP-38 MUSS-2: ~350 levels in 64 KiB, CRC per level, RecursionError). """
+        if not tx:
+            return b''
+        if self._rx_budget.batch is not None:
+            log_throttled(logger, logging.WARNING, ('prp_batch_nested', str(self._prp_root.uid)),
+                          f"PRP-Batch: batch inside a batch dropped - UID: {self._prp_root.uid}")
+            return b''
+        return self._prp_rx_batch(payload)
 
 
     # ===================================================================
@@ -476,13 +479,20 @@ class PRPProtocolHandler:
         return cli_data
 
     def _prp_rx_batch_frames(self, payload: bytes, data_len: int, cli_data: bytearray):
+        uid = str(self._prp_root.uid)
         i = 0
         while i < data_len:
             if payload[i:i + 2] != PRP_FLAG:
-                logger.warning("PRP-Batch: PRP_FLAG not found in Datastream")
-                logger.warning(f" Payload HEX: {bytearray2hexstr(payload)}")
-                logger.warning(f" Index      : {i}")
-                i += 1
+                # jump to the next flag: one throttled line per UID, shortened hex (SECURITY>PRP-38 MUSS-1;
+                # before: 3 WARNING lines with the whole batch as hex per byte)
+                nxt = payload.find(PRP_FLAG, i + 1)
+                end = data_len if nxt < 0 else nxt
+                log_throttled(logger, logging.WARNING, ('prp_batch_noflag', uid),
+                              f"PRP-Batch: {end - i} bytes without PRP flag skipped at {i} of {data_len} - "
+                              f"UID: {uid}: {fmt_hex(payload[i:end], 32)}")
+                if nxt < 0:
+                    break
+                i = nxt
                 continue
             length    = int.from_bytes(payload[i + 3:i + 5], 'little')
             #        Header(5)+ len+ CRC(2)
@@ -492,9 +502,9 @@ class PRPProtocolHandler:
             try:
                 cli_data += self.decode_and_dispatch(rem_mon_pack)
             except PrpDecodeError:
-                logger.warning("PRP-Batch: Data Chunk:")
-                logger.warning(f" Payload HEX: {bytearray2hexstr(payload)}")
-                logger.warning(f" Index      : {i}")
+                log_throttled(logger, logging.WARNING, ('prp_batch_bad_frame', uid),
+                              f"PRP-Batch: broken inner frame at {i} of {data_len} dropped - UID: {uid}: "
+                              f"{fmt_hex(rem_mon_pack, 32)}")
             # Springe zum nächsten Byte nach dem Frame
             i = frame_end
 

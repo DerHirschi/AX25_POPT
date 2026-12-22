@@ -323,7 +323,6 @@ class TestAX25PortHook(unittest.TestCase):
         port._group_hold = []
         port.sent = []
         port.tx = lambda frame: port.sent.append(frame.ctl_byte.flag)
-        port._tx_pipe_buf = lambda: port.sent.append('pipe') and False
         port._tx_UI_buf = lambda: False
         port._tx_digi_buf = lambda: False
         port._tx_rxecho_buf = lambda: False
