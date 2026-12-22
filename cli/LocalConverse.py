@@ -13,6 +13,7 @@ import threading
 import time
 
 from cfg.constant import LO_CONV_DEF_CH_NAME, VER, CLI_TYP_NODE, CLI_TYP_CONVERSE, SERVICE_CH_START
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from converse.engine import ConverseEngine
 from cfg.converse_cfg import normalize_host_link, normalize_hostname, normalize_station_call, base_call, \
@@ -76,6 +77,8 @@ class LocalConverse:
         self._engine.partner_rows = self.link_rows
         self._engine.help_provider = self._help_text
         self._engine.hostname_hook = self.set_hostname
+        self._engine.guard_hook = self._store_guard
+        self._engine.audit_hook = self._ban_audit
         self._engine.restart_hook = self.restart_links
         self._engine.host_learned = self._host_learned
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
@@ -349,6 +352,7 @@ class LocalConverse:
             dropped = self._permlinks.configure(entries if isinstance(entries, list) else [])
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
+        self._engine.guard.configure(cfg.get('guard'))
         self._close_orphans()
         self._tcp_server_cfg(cfg)
         if self._routing_ready():
@@ -392,6 +396,11 @@ class LocalConverse:
             return False
         if p.held:
             logger.info(f"Converse: incoming host link from {p.name} over TCP refused: held by the sysop")
+            return False
+        if p.locked and p.retrytime > self._engine._clock():
+            # locked after 'loop detect' (TNN: one hour): not again at once over TCP (R40 SOLL-5)
+            log_throttled(logger, logging.INFO, ('converse-tcp-locked', p.name),
+                          f"Converse: incoming host link from {p.name} over TCP refused: locked")
             return False
         from cli.converse_tcp import TcpHostLink
         link = TcpHostLink.accepted(self, p.name, sock, ip, port, to_radio=p.cfg.get('to_radio', False))
@@ -650,7 +659,12 @@ class LocalConverse:
             self._log_once('wrong-host', p.name, logging.WARNING,
                            f"Converse: host link {p.name}: the partner calls itself "
                            f"'{reason[len('host in use: '):]}', which another host link already uses")
-        if sent_host and not was_up and reason == 'timeout' and getattr(connection, 'direct_host', False):
+        if sent_host and not was_up and reason == 'timeout' and self._host_timeouts(p) < 2:
+            # the first timeout alone is no sign of a wrong setup (a partner that is just starting,
+            # TestBBS r39): the hint below only from the second timeout in a row
+            self._log_once('no-host-first', p.name, logging.INFO,
+                           f"Converse: host link {p.name}: no HOST answer yet, trying again")
+        elif sent_host and not was_up and reason == 'timeout' and getattr(connection, 'direct_host', False):
             self._log_once('no-host', p.name, logging.WARNING,
                            f"Converse: host link {p.name}: no HOST answer over TCP from {connection.to_call_str}. "
                            f"Is this host ({self._engine.hostname}) set up as a partner there?")
@@ -664,6 +678,18 @@ class LocalConverse:
                            f"({host}) set up as a partner there? TNN: in its convers as sysop "
                            f"'/l + {host} {call} 254' (trusted host, only accepts; TNN without IP links: "
                            f"'/l {call} 254')")
+
+    @staticmethod
+    def _host_timeouts(p) -> int:
+        """ Dial attempts in a row (newest first) that ended without a HOST answer """
+        count = 0
+        for _when, event, why in reversed(p.history):
+            if event == 'connecting':
+                continue
+            if event != 'failed' or why != 'timeout':
+                break
+            count += 1
+        return count
 
     def _l4_service(self):
         """ engine.l4_service_connect of DEV-NetRom, or None while it does not exist """
@@ -1009,6 +1035,29 @@ class LocalConverse:
         self.reload_cfg()
         return True, text
 
+    def _store_guard(self, guard: dict) -> tuple:
+        """ Engine hook: stores the changed protection settings (S3: /ban, later the GUI) """
+        def change(cfg, _guard=guard):
+            cfg['guard'] = _guard
+            return True, ''
+        return self._store(change)
+
+    def ban_set(self, kind: str, value, reason: str = '', minutes: int = 0, on: bool = True,
+                who: str = '') -> tuple:
+        """ Sets or lifts a ban of the host network (S3); stored at once, into the security audit """
+        return self._engine.ban_set(kind, value, reason, minutes, on, who=who)
+
+    @staticmethod
+    def _ban_audit(action: str, who: str, **detail):
+        """ Engine hook: /ban, /unban into the security audit (SECURITY>CONVERSE-8 SOLL-3, C5) """
+        from core.security import get_security
+        detail['reason'] = str(detail.get('reason', ''))[:80]
+        get_security().audit('converse', action, call=str(who or ''), **detail)
+
+    def guard_state(self) -> dict:
+        """ Protection: settings, bans in force, counters and the drop record (no texts) """
+        return self._engine.guard_state()
+
     def set_link(self, entry: dict) -> tuple:
         """ Add or change a partner (a host_links entry; 'enabled' kept if not given) """
         link = normalize_host_link(entry)
@@ -1098,6 +1147,10 @@ class LocalConverse:
         if ok:
             logger.info(f"Converse: host links switched {text}")
         return ok, text
+
+    def link_queue(self) -> int:
+        """ Bytes per link and delivery the engine may send at most (TCP send queue sizing) """
+        return int(self._engine.limits.get('link_queue') or 0)
 
     def host_status(self) -> dict:
         rows = self.link_rows()

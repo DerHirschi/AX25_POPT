@@ -1,11 +1,16 @@
 # PoPT CLI-Hilfe (talk, de) - Zeilen <= 79, siehe data/help/README.txt
-@short Eine Zeile an einen anderen Nutzer dieses Knotens
+@short Mit einem anderen Nutzer dieses Knotens reden
 @syntax TALK <Rufzeichen> <Text>
-@see USER, CH
-Schickt eine Zeile an eine Station, die gerade mit diesem Knoten verbunden
-ist (siehe USER). Ohne SSID trifft TALK die Station nur, wenn sie genau
-einmal verbunden ist; sonst das Rufzeichen mit SSID angeben.
+@syntax TALK <Rufzeichen>
+@see USER, CH, CONV
+Mit Text schickt TALK eine Zeile an eine Station, die gerade mit diesem
+Knoten verbunden ist (siehe USER). Ohne SSID trifft TALK die Station nur,
+wenn sie genau einmal verbunden ist; sonst das Rufzeichen mit SSID angeben.
 CH macht dasselbe über die Kanalnummer. Schreibt die Station gerade
 (Mail, Datei, Login), kommt die Zeile vor ihrem nächsten Prompt an.
+Ohne Text beginnt ein Gespräch: Jede Zeile geht an die Station, ihre
+Antworten erscheinen sofort. Ende mit /Q oder Strg-Z; nach 10 Minuten ohne
+Eingabe oder wenn die Station geht, endet es von selbst.
+Für Runden mit mehreren gibt es CONV.
 Beispiel:
   TALK MD2ABC Hallo, bist du da?

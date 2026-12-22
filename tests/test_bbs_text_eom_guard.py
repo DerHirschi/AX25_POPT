@@ -67,7 +67,8 @@ class TestSendPath(unittest.TestCase):
             q = self._build(True)
         self.assertTrue(q['bin_mode'])
         self.assertEqual(q['comp_msg'], b'BIN')
-        self.assertIn(b'\r/EXTRA x\r', enc.call_args.kwargs['mail_content'])  # compressed: text as written
+        # compressed: text as written (no guard), every line CR LF (TESTBBS #8)
+        self.assertIn(b'\r\n/EXTRA x\r\n', enc.call_args.kwargs['mail_content'])
 
 
 if __name__ == '__main__':

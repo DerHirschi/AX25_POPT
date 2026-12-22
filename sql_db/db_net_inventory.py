@@ -12,12 +12,14 @@ memory_store.py.
   net_port       port id -> name, a new row when the name changes  PK (port_id, since)
   net_pos_hist   position changes                                   PK (callsign, ts)
   net_event      events (new station, typ change, ...)             id, index (ts) and (callsign, ts)
+  net_node_profile  system profile learned from own connections    PK callsign (T1, USERDB>DB-10)
 
 Times are UTC epoch seconds (BIGINT in MySQL), days 'YYYY-MM-DD' UTC, port_id -1 = without port.
 Merge rules of the upserts (rows are dicts with the column names; a column missing in a row is not touched):
   first_*  smallest value          last_seen / last_ts  largest value
   n, seen_n (from seen_n_add), frames, bytes   added (None adds nothing)
   q_min / q_max  smallest / largest   every other column: the new value, None keeps the old one
+  rule 'put' (net_node_profile): the core writes the finished row, None is stored as NULL (e.g. cand_key)
 Keys of a row that are no column are dropped (WARNING once per table and key). A row without its key columns
 raises ValueError before anything is written. Every public write is one transaction; net_inventory_write() puts
 several tables into ONE transaction (all or nothing). Returns: rows written, None when the DB is off.
@@ -86,13 +88,25 @@ NET_TABLES = {
         ('ts', _TS, 'key', None), ('callsign', _CALL, 'key', None), ('kind', _txt(16), 'key', None),
         ('old', _txt(40), 'set', None), ('new', _txt(40), 'set', None), ('src', _txt(3), 'set', None),
     ], None, (('idx_netev_ts', 'ts'), ('idx_netev_call', 'callsign, ts'))),
+    # T1 (PRIO 62/63, USERDB>DB-10): catalogue values are checked by the core, the DB only checks keys and lengths
+    'net_node_profile': ([
+        ('callsign', _CALL, 'key', None), ('profile_id', _txt(32), 'put', None), ('sw_family', _txt(12), 'put', None),
+        ('sw_version', _txt(24), 'put', None), ('prompt_style', _txt(12), 'put', None),
+        ('login_style', _txt(16), 'put', None), ('confirm_n', _SMALL, 'put', None), ('cand_key', _txt(64), 'put', None),
+        ('cand_n', _SMALL, 'put', None), ('src', _txt(3), 'put', None), ('first_seen', _TS, 'min', None),
+        ('last_seen', _TS, 'max', None),
+    ], ('callsign',), (('idx_netprof_last', 'last_seen'),)),
 }
-NET_WRITE_ORDER = ('net_station', 'net_seen_day', 'net_pos_hist', 'net_event', 'net_link', 'net_link_day')
+NET_WRITE_ORDER = ('net_station', 'net_node_profile', 'net_seen_day', 'net_pos_hist', 'net_event', 'net_link', 'net_link_day')
 NET_DAY_TABLES = ('net_seen_day', 'net_link_day')
-# purge: table -> time column (epoch) or day column; net_station keeps pinned rows
+# purge: table -> time column (epoch) or day column; net_station keeps pinned rows, net_node_profile the profiles
+# of pinned stations
 _PURGE_COL = {'net_event': 'ts', 'net_pos_hist': 'ts', 'net_seen_day': 'day', 'net_link_day': 'day',
-              'net_link': 'last_seen', 'net_station': 'last_seen'}
-_PURGE_ORDER = ('net_event', 'net_pos_hist', 'net_seen_day', 'net_link_day', 'net_link', 'net_station')
+              'net_link': 'last_seen', 'net_node_profile': 'last_seen', 'net_station': 'last_seen'}
+_PURGE_ORDER = ('net_event', 'net_pos_hist', 'net_seen_day', 'net_link_day', 'net_link', 'net_node_profile',
+                'net_station')
+_PURGE_KEEP = {'net_station': " AND COALESCE(pinned, 0) = 0",
+               'net_node_profile': " AND callsign NOT IN (SELECT callsign FROM net_station WHERE COALESCE(pinned, 0) <> 0)"}
 
 
 def _q(col: str) -> str:
@@ -175,7 +189,7 @@ class NetInventoryDBMixin:
                 if k not in spec:
                     self._net_warn_once(table, k)
                     continue
-                if v is None and spec[k][1] != 'key':
+                if v is None and spec[k][1] not in ('key', 'put'):
                     continue            # None changes nothing: insert takes the default, update keeps the old value
                 length = _length(spec[k][0])
                 if length and v is not None:
@@ -208,6 +222,8 @@ class NetInventoryDBMixin:
             return f"{hi}(COALESCE({new}, {old}), COALESCE({old}, {new}))"
         if rule == 'add':
             return f"CASE WHEN {new} IS NULL THEN {old} ELSE COALESCE({old}, 0) + {new} END"
+        if rule == 'put':
+            return new
         return f"COALESCE({new}, {old})"
 
     def _net_put(self, table: str, rows: list) -> int:
@@ -241,7 +257,8 @@ class NetInventoryDBMixin:
 
     def net_inventory_write(self, tables: dict):
         """ ONE transaction over several tables: {'net_station': rows, 'net_seen_day': rows, 'net_pos_hist': rows,
-            'net_event': rows, 'net_link': rows, 'net_link_day': rows} (every key optional). All or nothing.
+            'net_event': rows, 'net_link': rows, 'net_link_day': rows,
+            'net_node_profile': rows} (every key optional). All or nothing.
             Returns the number of rows written, None if the DB is off. Unknown table: ValueError. """
         unknown = set(tables or {}) - set(NET_WRITE_ORDER)
         if unknown:
@@ -273,6 +290,9 @@ class NetInventoryDBMixin:
 
     def net_event_add(self, rows):
         return self.net_inventory_write({'net_event': rows})
+
+    def net_node_profile_upsert(self, rows):
+        return self.net_inventory_write({'net_node_profile': rows})
 
     def net_port_sync(self, ports, now=None):
         """ ports: {port_id: name} or {port_id: (name, kind)}. A new net_port row only when the name (or kind) of
@@ -311,13 +331,20 @@ class NetInventoryDBMixin:
 
     def net_station_get(self, callsigns) -> dict:
         """ {callsign: row} of the known ones; {} if the DB is off. """
+        return self._net_get_by_call('net_station', callsigns)
+
+    def net_node_profile_get(self, callsigns) -> dict:
+        """ T1: {callsign: profile row} of the known ones; {} if the DB is off. """
+        return self._net_get_by_call('net_node_profile', callsigns)
+
+    def _net_get_by_call(self, table: str, callsigns) -> dict:
         calls = list(dict.fromkeys(str(c) for c in (callsigns or ()) if c))
         if not calls or not self._net_tables():
             return {}
         out = {}
         for i in range(0, len(calls), NET_IN_MAX):
             part = calls[i:i + NET_IN_MAX]
-            for row in self._net_rows('net_station', self._net_select('net_station') +
+            for row in self._net_rows(table, self._net_select(table) +
                                       f" WHERE callsign IN ({', '.join(['%s'] * len(part))});", part):
                 out[row['callsign']] = row
         return out
@@ -393,7 +420,7 @@ class NetInventoryDBMixin:
                'links_by_kind': pairs("SELECT kind, COUNT(*) FROM net_link GROUP BY kind;")}
         out['stations'] = sum(out['by_typ'].values())
         out['links'] = sum(out['links_by_kind'].values())
-        for t in ('net_seen_day', 'net_link_day', 'net_pos_hist', 'net_event', 'net_port'):
+        for t in ('net_seen_day', 'net_link_day', 'net_pos_hist', 'net_event', 'net_port', 'net_node_profile'):
             ret = self._run(f"SELECT COUNT(*) FROM {t};")
             out['rows_' + t] = int(ret[0][0]) if ret else 0
         ret = self._run("SELECT MAX(last_seen) FROM net_station;")
@@ -417,7 +444,7 @@ class NetInventoryDBMixin:
                 continue
             col = _PURGE_COL[t]
             limit = _day(cutoffs[t]) if col == 'day' else int(cutoffs[t])
-            cond = f"{_q(col)} < %s" + (" AND COALESCE(pinned, 0) = 0" if t == 'net_station' else '')
+            cond = f"{_q(col)} < %s" + _PURGE_KEEP.get(t, '')
             if self.MYSQL:
                 query = f"DELETE FROM {t} WHERE {cond} LIMIT %s;"
             else:

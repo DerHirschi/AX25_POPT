@@ -51,7 +51,7 @@ def prop_bid_ok(value, empty=False) -> bool:
     value = str(value or '')
     if not value:
         return empty
-    return len(value) <= BID_MAX and all('!' <= ch <= '~' or ch >= '\xa0' for ch in value)
+    return len(value) <= BID_MAX and all('!' <= ch <= '~' or '\xa0' <= ch <= '\xff' for ch in value)
 
 
 def display_addr(value) -> str:

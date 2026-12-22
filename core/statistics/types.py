@@ -138,6 +138,20 @@ class Event(_Base):
 
 
 @dataclass
+class Condition(_Base):
+    """ a state that holds until its cause is gone ('port 3 silent', 'open security notice'), unlike an Event
+    (a moment). key unique within the provider; open = jump target in the owner's window, e.g.
+    ('security', '<tab>', '<key>'); since = epoch s the state began (None: unknown) """
+    key: str
+    title_key: str
+    args: dict = field(default_factory=dict)
+    severity: str = 'warn'
+    entity_id: Optional[str] = None
+    since: Optional[float] = None
+    open: Optional[list] = None
+
+
+@dataclass
 class Snapshot(_Base):
     """ State NOW (no history): kpis/tables for the dashboard, state for the provider's own
     status views (free keys, JSON-ready). """

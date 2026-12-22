@@ -1,0 +1,10 @@
+# PoPT CLI-Hilfe (si, de) - Zeilen <= 79, siehe data/help/README.txt
+@short WinSTOP: Name, QTH und Locator austauschen
+@syntax SI | PERSONAL | CITY <ort> | LOCATOR <locator>
+@see NAME, QTH, LOC
+Diese Befehle sind für WinSTOP-Terminals da, die so Daten austauschen.
+SI (auch PERSONAL) schickt Name, QTH und Locator dieser Station als Zeilen
+//NAME, //QTH und //LOC zurück. Der Sysop kann das je Station abschalten.
+CITY wirkt wie QTH, LOCATOR wie LOC: Der Wert landet im eigenen Eintrag des
+Absenders in der User-DB. TEL, BIRTHDAY und GEB werden ohne Antwort
+ignoriert, nichts wird gespeichert.

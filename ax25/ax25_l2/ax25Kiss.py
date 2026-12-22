@@ -297,13 +297,18 @@ class Kiss:
             logger.debug(f"Kiss: NO KISS Frame > {inp[:400]}")
             return True
         if inp.startswith(TNC_EMU_DC1_CMD):
-            logger.info(f"Kiss: TNC-CMD received (TNC-EMU) DC1 (prevents XOFF lockup)> {inp}")
+            # SECURITY Härte R40 SOLL-2: a client can send this endlessly: throttled, its bytes only at DEBUG
+            log_throttled(logger, logging.INFO, ('kiss_tnc_cmd', id(self), 'DC1'),
+                          "Kiss: TNC-CMD received (TNC-EMU) DC1 (prevents XOFF lockup)")
+            logger.debug(f"Kiss: TNC-CMD DC1 > {inp[:64]}")
             self._is_tnc_emu      = True
             self._is_tnc_emu_esc  = False
             self._is_tnc_emu_kiss = False
             return True
         if inp.startswith(TNC_EMU_CAN_CMD):
-            logger.info(f"Kiss: TNC-CMD received (TNC-EMU) CAN (clears out the garbage)> {inp}")
+            log_throttled(logger, logging.INFO, ('kiss_tnc_cmd', id(self), 'CAN'),
+                          "Kiss: TNC-CMD received (TNC-EMU) CAN (clears out the garbage)")
+            logger.debug(f"Kiss: TNC-CMD CAN > {inp[:64]}")
             self._is_tnc_emu      = True
             self._is_tnc_emu_esc  = False
             self._is_tnc_emu_kiss = False

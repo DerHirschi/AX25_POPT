@@ -81,7 +81,7 @@ class TestListOutput(unittest.TestCase):
 
     def test_bid_checked_security_17(self):
         with mock.patch.object(bbs_fnc, 'logger'), mock.patch.object(bbs_fnc, 'BBS_LOG'):
-            for bid in ('18243\x1b[2J', '1824\x00MD2', 'A' * 13, '12\x9bX', '12\x7fX'):
+            for bid in ('18243\x1b[2J', '1824\x00MD2', 'A' * 13, '12\x9bX', '12\x7fX', '12\u202eX', '12\u0100'):
                 self.assertIsNone(bbs_fnc.parse_forward_header(f'FB P MD1ABC MD2BBS MD3USR {bid} 502'), repr(bid))
             for size in ('5x', '-1', '1' * 10):
                 self.assertIsNone(bbs_fnc.parse_forward_header(f'FB P MD1ABC MD2BBS MD3USR 1-MD2BBS {size}'))

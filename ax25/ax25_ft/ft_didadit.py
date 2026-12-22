@@ -13,9 +13,10 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
     host.peer_text(text: str)           CHAT block of the peer (display)
     host.tx_sent(n: int)                (optional) n payload bytes went out in DATA blocks (progress)
   TX:
-    host.tx_info() -> dict(name, size, md5 (hex), time, payload (bytes to send), gz (bytes or None))
+    host.tx_info() -> dict(name, size, md5 (hex), time, payload (bytes to send), packed ({type: bytes},
+                        ft_compress.pack_all; an old host may give gz (bytes or None) instead))
   RX:
-    host.rx_open(info: dict, compressed: bool) -> (reason, offset, part_md5)
+    host.rx_open(info: dict, compressed: bool) -> (reason, offset, part_md5)      info['comp']: type or ''
                                         reason '' = open; offset > 0 = continued (part_md5: hex of those bytes);
                                         None = the operator is asked (ft_ask): state ASK, tick opens again
     host.rx_write_at(offset, data) -> bool
@@ -33,6 +34,7 @@ import time
 from cfg.logger_config import logger
 from cfg.log_helpers import safe_text
 from fnc.crc_fnc import get_crc
+from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, canonical, choose, enabled_types, parse_offers
 
 FEND, FESC, TFEND, TFESC = b'\xc0', b'\xdb', b'\xdc', b'\xdd'
 INFO, START, ERR, DATA, FIN, REQ, FINACK, ECHOREQ, ECHOREP, ABORT, CHAT = 1, 2, 3, 4, 5, 6, 7, 9, 10, 11, 12
@@ -40,7 +42,7 @@ MD5_TYPES = frozenset((ERR, DATA, REQ, FIN, FINACK, ABORT))
 NAMES = {INFO: 'INFO', START: 'START', ERR: 'ERR', DATA: 'DATA', FIN: 'FIN', REQ: 'REQ', FINACK: 'FIN-ACK',
          ECHOREQ: 'ECHO-REQUEST', ECHOREP: 'ECHO-REPLY', ABORT: 'ABORT', CHAT: 'CHAT'}
 VERSION = '0.9.1'
-BLOCKSIZE = 2048                # ours (OpenBCM: 4096); 1200 Bd: about 17 s per block
+BLOCKSIZE = 2048                # default of ours (ft_cfg didadit_blocksize per port kind; OpenBCM: 4096)
 MAX_BLOCKSIZE = 8192
 RETRIES = 5                     # spec: repeat the awaited block, after five retries abort
 MAX_PAIR = 512                  # bytes of one TAG=VALUE pair
@@ -257,8 +259,12 @@ class Ranges:
 
 
 class DidaditEngine:
-    def __init__(self, host, timeout_s: int = 120, compress: bool = True, chat: bool = True):
+    def __init__(self, host, timeout_s: int = 120, compress: bool = True, chat: bool = True,
+                 blocksize: int = BLOCKSIZE, compress_types=DEFAULT_TYPES):
         self.host = host
+        self.compress_types = enabled_types(compress_types)     # ft_cfg didadit_compress_types (ft_compress)
+        # ours (per port kind, ft_cfg didadit_blocksize/_ip): TX offers it, RX takes at most this much
+        self.own_blocksize = max(64, min(int(blocksize or BLOCKSIZE), MAX_BLOCKSIZE))
         self.parser = BlockParser()
         self.timeout_s = timeout_s
         self.compress = compress        # RX: take gzip when offered; TX: offer it
@@ -273,7 +279,9 @@ class DidaditEngine:
         self.info = {}                  # INFO of the transfer (RX: parsed, TX: sent)
         self.md5 = b''                  # binary MD5 of the (whole, uncompressed) file
         self.compressed = False
-        self.blocksize = BLOCKSIZE
+        self.comp_type = ''             # the compression type in use ('' = none)
+        self._packed = {}               # TX: {type: packed bytes}
+        self.blocksize = self.own_blocksize
         self.peer_chat = False
         self._text = bytearray()        # TX: lines before the START block (#OK# / #ABORT#)
         self._last_block = b''          # the awaited block (repeated on timeout)
@@ -333,15 +341,33 @@ class DidaditEngine:
             self._finish()
             return
         pairs = [('FILENAME', info['name']), ('SIZE', info['size']), ('MD5', info['md5']),
-                 ('TIME', int(info.get('time') or 0)), ('BLOCKSIZE', BLOCKSIZE), ('VERSION', VERSION)]
+                 ('TIME', int(info.get('time') or 0)), ('BLOCKSIZE', self.own_blocksize), ('VERSION', VERSION)]
         if self.chat:
             pairs.append(('FEATURES', 'CHAT'))
-        if self.compress and info.get('gz') is not None:
-            pairs.append(('COMPRESS', f"gzip,{len(info['gz'])}"))
+        packed = info.get('packed')
+        if packed is None:
+            packed = {'gzip': info['gz']} if info.get('gz') is not None else {}
+        self._packed = {n: packed[n] for n in self.compress_types if packed.get(n) is not None} \
+            if self.compress else {}
+        if self._packed:
+            pairs.append(('COMPRESS', ','.join(f"{n},{len(b)}" for n, b in self._packed.items())))
         self.info = info
         self.host.send(START_LINE)
         self._send_block(INFO, text_block_data(pairs), awaited=True)
         self.state = 'WAIT_OK'
+
+    def set_link(self, blocksize: int, timeout_s: int):
+        """ before start_tx/start_rx: block size and timeout of the port (WinSTOP: Afu/CB apart) """
+        self.own_blocksize = self.blocksize = max(64, min(int(blocksize or BLOCKSIZE), MAX_BLOCKSIZE))
+        self.timeout_s = timeout_s
+
+    def drop_compression(self):
+        """ host, inside rx_open: receive uncompressed (it continues a fragment of another protocol, AutoBIN) """
+        if self.tx is False and self.compressed:
+            self.compressed = False
+            self.comp_type = ''
+            self.info['comp'] = ''
+            self.info['stream'] = self.info['size']
 
     def start_rx(self):
         self.tx = False
@@ -514,17 +540,21 @@ class DidaditEngine:
             self._fail(201, 'Illegal line in START block', 'bad START')
             return
         if size:
-            self.blocksize = max(64, min(size, BLOCKSIZE, MAX_BLOCKSIZE))
+            self.blocksize = max(64, min(size, self.own_blocksize))
         self.peer_chat = 'CHAT' in tags.get('FEATURES', '').upper()
-        comp = tags.get('COMPRESS', '').strip().lower()
+        comp = tags.get('COMPRESS', '').strip()
         if comp:
-            if comp != 'gzip' or self.info.get('gz') is None:
+            name = canonical(comp)
+            if name not in self._packed:
+                logger.warning(f"{self._tag()} DIDADIT: receiver asks for compression {safe_text(comp)!r}, "
+                               f"not offered")
                 self._err(208, 'Compression type not supported')
                 self.error = 'compression'
                 self._finish()
                 return
             self.compressed = True
-            self._payload = self.info['gz']
+            self.comp_type = name
+            self._payload = self._packed[name]
         total = len(self._payload)
         part_md5 = (tags.get('PARTMD5') or tags.get('PART_MD5') or '').strip().lower()
         if not 0 <= offset <= total:
@@ -605,14 +635,11 @@ class DidaditEngine:
             self._finish()
             return
         # PATH of the peer is ignored (the target directory is ours)
-        comp = tags.get('COMPRESS', '')
-        gz_len = None
-        offers = [x.strip() for x in comp.split(',')]
-        for i in range(0, min(len(offers), 16) - 1, 2):
-            if offers[i].lower() == 'gzip' and uint(offers[i + 1]) is not None:
-                gz_len = uint(offers[i + 1])
-        self.compressed = bool(self.compress and gz_len is not None and gz_len < size)
-        self.info = dict(name=name, size=size, md5=md5, time=ftime, stream=gz_len if self.compressed else size)
+        offers = parse_offers(tags.get('COMPRESS', ''))
+        self.comp_type = choose(offers, self.compress_types, size) if self.compress else ''
+        self.compressed = bool(self.comp_type)
+        self.info = dict(name=name, size=size, md5=md5, time=ftime, comp=self.comp_type,
+                         stream=offers[self.comp_type] if self.compressed else size)
         self.md5 = bytes.fromhex(md5)
         self.peer_chat = 'CHAT' in tags.get('FEATURES', '').upper()
         reason, offset, part_md5 = self.host.rx_open(self.info, self.compressed)
@@ -627,7 +654,7 @@ class DidaditEngine:
             self.host.send(ABORT_LINE)      # spec 33.4: '#ABORT#' instead of '#OK#'
             self._finish()
             return
-        self.blocksize = max(64, min(blocksize or BLOCKSIZE, MAX_BLOCKSIZE))
+        self.blocksize = max(64, min(blocksize or BLOCKSIZE, self.own_blocksize))
         self._ranges = Ranges(self.info['stream'], offset)
         pairs = [('OFFSET', offset)]
         if offset and part_md5:
@@ -636,7 +663,7 @@ class DidaditEngine:
         if self.chat and self.peer_chat:
             pairs.append(('FEATURES', 'CHAT'))
         if self.compressed:
-            pairs.append(('COMPRESS', 'gzip'))
+            pairs.append(('COMPRESS', self.comp_type))
         self.host.send(OK_LINE)
         self._send_block(START, text_block_data(pairs), awaited=True)
         self.state = 'RECV'

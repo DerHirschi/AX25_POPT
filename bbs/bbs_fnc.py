@@ -9,7 +9,7 @@ from cfg.constant import BBS_SW_ID, VER, SQL_TIME_FORMAT
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.logger_config import BBS_LOG
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, LzhufError, MAX_OUT_MAIL, MAX_S_MAIL
 from fnc.sql_fnc import convert_sql_list
 from fnc.str_fnc import find_eol
 
@@ -275,6 +275,14 @@ def _as_bytes(value) -> bytes:
     if isinstance(value, (bytes, bytearray)):
         return bytes(value)
     return str(value).encode('latin-1', 'replace')
+
+
+def crlf_lines(content: bytes) -> bytes:
+    """ TESTBBS #8: every line ending CR LF, for the content of a binary (FA) mail. FBB keeps its messages
+        with CR LF and turns a bare CR into CR LF itself; OpenBCM reads the unpacked mail with fgets, so a line
+        ends only at LF: text lines with a bare CR (as typed in the box) ran into one long line, cut in fixed
+        pieces, and only the rest after the last CR of each piece was stored (mail mangled, no error). """
+    return content.replace(CR + LF, CR).replace(LF, CR).replace(CR, CR + LF)
 
 
 def join_fwd_header_text(header: bytes, text: bytes) -> bytes:
@@ -721,7 +729,15 @@ def decode_bin_mail(data: b''):
         return {}
     lzhuf = LZHUF_Comp()
     compressed             = result.get('compressed_data', b'')
-    decompressed           = lzhuf.decode(compressed)
+    try:
+        decompressed       = lzhuf.decode(compressed, max_out=MAX_OUT_MAIL, max_s=MAX_S_MAIL)
+    except LzhufError as e:
+        # the length head of the partner is only a claim (TESTWACHE LZHUF bomb): refuse the mail
+        BBS_LOG.error(logTag + f"LZHUF refused: {e}")
+        return {}
+    except (IndexError, ValueError) as e:
+        BBS_LOG.error(logTag + f"LZHUF data damaged: {e!r}")
+        return {}
     result['decompressed'] = decompressed
 
     compressed_size        = len(compressed)

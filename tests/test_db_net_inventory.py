@@ -23,6 +23,13 @@ def station(call, **kw):
     return row
 
 
+def profile(call, **kw):
+    row = dict(callsign=call, profile_id='tnn-1.79', sw_family='tnn', sw_version='1.79', prompt_style='node',
+               login_style='sys', confirm_n=1, cand_key=None, cand_n=0, src='BAN', first_seen=T0, last_seen=T0)
+    row.update(kw)
+    return row
+
+
 class NetCases:
     """ self.db: SQL_Database on an empty database. """
 
@@ -177,6 +184,64 @@ class NetCases:
         with self.assertRaises(ValueError):
             self.db.net_inventory_purge({'nope': T0})
 
+    def test_node_profile(self):
+        # T1 (USERDB>DB-10): the core writes the finished row; None is stored (cand_key cleared), first/last min/max
+        self.assertEqual(self.db.net_node_profile_upsert([profile('MD1BOX', cand_key='fbb 7.0', cand_n=1)]), 1)
+        self.db.net_node_profile_upsert([profile('MD1BOX', first_seen=T0 - 100, last_seen=T0 - 50, confirm_n=3,
+                                                 cand_key=None, cand_n=0)])
+        row = self.db.net_node_profile_get(['MD1BOX', 'MD9NIX'])
+        self.assertEqual(list(row), ['MD1BOX'])
+        row = row['MD1BOX']
+        self.assertEqual((row['first_seen'], row['last_seen'], row['confirm_n'], row['cand_key'], row['cand_n']),
+                         (T0 - 100, T0, 3, None, 0))
+        self.assertEqual((row['profile_id'], row['sw_family'], row['sw_version'], row['prompt_style'],
+                          row['login_style'], row['src']), ('tnn-1.79', 'tnn', '1.79', 'node', 'sys', 'BAN'))
+        self.db.net_node_profile_upsert([{'callsign': 'MD1BOX', 'last_seen': T0 + 5, 'sw_version': 'v' * 30}])
+        row = self.db.net_node_profile_get(['MD1BOX'])['MD1BOX']           # missing columns untouched, text cut
+        self.assertEqual((row['last_seen'], row['sw_version'], row['profile_id']), (T0 + 5, 'v' * 24, 'tnn-1.79'))
+        with self.assertRaises(ValueError):
+            self.db.net_node_profile_upsert([profile('MD1BOXXXXXXXX')])     # key longer than 12
+        with self.assertRaises(ValueError):
+            self.db.net_node_profile_upsert([{'profile_id': 'x'}])          # no key
+        self.assertEqual(self.db.net_summary()['rows_net_node_profile'], 1)
+
+    def test_node_profile_with_event_in_one_transaction(self):
+        real = self.db._net_put
+
+        def put(table, rows):
+            if table == 'net_event':
+                raise RuntimeError('boom')
+            return real(table, rows)
+        tables = {'net_node_profile': [profile('MD1BOX')],
+                  'net_event': [dict(ts=T0, callsign='MD1BOX', kind='software_change', old='tnn 1.78', new='tnn 1.79',
+                                     src='BAN')]}
+        with mock.patch.object(self.db, '_net_put', side_effect=put):
+            with self.assertRaises(RuntimeError):
+                self.db.net_inventory_write(tables)
+        self.assertEqual(self.db.net_node_profile_get(['MD1BOX']), {})       # rolled back with the event
+        self.assertEqual(self.db.net_inventory_write(tables), 2)
+        order = []
+        with mock.patch.object(self.db, '_net_put', side_effect=lambda t, rows: order.append(t) or len(rows)):
+            self.db.net_inventory_write(dict(tables, net_station=[station('MD1BOX')]))
+        self.assertEqual(order, ['net_station', 'net_node_profile', 'net_event'])
+
+    def test_node_profile_purge(self):
+        self.db.net_station_upsert([station('MD2PIN', last_seen=T0 - 1000, pinned=1)])
+        self.db.net_node_profile_upsert([profile('MD1OLD', last_seen=T0 - 1000), profile('MD2PIN', last_seen=T0 - 1000),
+                                         profile('MD3NEW')])
+        res = self.db.net_inventory_purge({'net_node_profile': T0, 'net_station': T0}, chunk=1, pause=0)
+        self.assertEqual(res, {'net_node_profile': 1, 'net_station': 0})
+        self.assertEqual(sorted(self.db.net_node_profile_get(['MD1OLD', 'MD2PIN', 'MD3NEW'])), ['MD2PIN', 'MD3NEW'])
+
+    def test_node_profile_added_to_an_existing_inventory(self):
+        # upgrade from R39: the net_* tables exist, net_node_profile not yet -> created at the next start
+        self.db.net_station_upsert([station('MD1ABC')])
+        self.db._run("DROP TABLE net_node_profile;", commit=True)
+        self.db._net_ready = False                                          # next start
+        self.assertEqual(self.db.net_node_profile_upsert([profile('MD1ABC')]), 1)
+        self.assertEqual(list(self.db.net_node_profile_get(['MD1ABC'])), ['MD1ABC'])
+        self.assertEqual(list(self.db.net_station_get(['MD1ABC'])), ['MD1ABC'])  # old rows kept
+
     def test_marker_and_values_are_bound(self):
         evil = "X');DROP--"
         self.db.net_station_upsert([station('MD1ABC', alias=evil[:10])])
@@ -194,7 +259,8 @@ class TestNetSQLite(NetCases, unittest.TestCase):
         names = {r[0] for r in self.db._run("SELECT name FROM sqlite_master WHERE type IN ('table', 'index');")}
         for t in NET_TABLES:
             self.assertIn(t, names)
-        for idx in ('idx_netst_last', 'idx_netst_base', 'idx_netseen_call', 'idx_netlink_b', 'idx_netev_ts'):
+        for idx in ('idx_netst_last', 'idx_netst_base', 'idx_netseen_call', 'idx_netlink_b', 'idx_netev_ts',
+                    'idx_netprof_last'):
             self.assertIn(idx, names)
 
 
@@ -208,6 +274,8 @@ class TestNetDbOff(unittest.TestCase):
         self.assertIsNone(db.net_port_sync({1: 'A'}))
         self.assertIsNone(db.net_inventory_purge({'net_event': T0}))
         self.assertEqual(db.net_station_get(['MD1ABC']), {})
+        self.assertEqual(db.net_node_profile_get(['MD1ABC']), {})
+        self.assertIsNone(db.net_node_profile_upsert([profile('MD1ABC')]))
         self.assertEqual(db.net_stations(), [])
         self.assertEqual(db.net_links(), [])
         self.assertEqual(db.net_summary(), {})
@@ -229,8 +297,12 @@ class TestNetMySQL(unittest.TestCase):
         db.net_inventory_write({'net_station': [station('MD1ABC')],
                                 'net_seen_day': [dict(day=DAY, callsign='MD1ABC', src='NR', port_id=-1, n=1,
                                                       first_ts=T0, last_ts=T0)]})
-        db.net_inventory_purge({'net_event': T0}, pause=0)
+        db.net_node_profile_upsert([profile('MD1ABC')])
+        db.net_inventory_purge({'net_event': T0, 'net_node_profile': T0}, pause=0)
         queries = [q for q, _d in fake.queries]
+        prof = [q for q in queries if q.startswith('INSERT INTO net_node_profile')]
+        self.assertTrue(prof and '`cand_key` = VALUES(`cand_key`)' in prof[0] and 'LEAST(' in prof[0], prof)
+        self.assertTrue(any(q.startswith('SELECT COUNT(*) FROM net_node_profile') and 'pinned' in q for q in queries))
         up = [q for q in queries if q.startswith('INSERT INTO net_station')]
         self.assertTrue(up and 'ON DUPLICATE KEY UPDATE' in up[0] and 'GREATEST(' in up[0], up)
         self.assertTrue(any(q.startswith('CREATE TABLE IF NOT EXISTS net_seen_day') for q in queries))

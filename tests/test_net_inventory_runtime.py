@@ -10,6 +10,7 @@ from unittest import mock
 from db_fixtures import make_memory_db
 
 from core.net_inventory import catalog as cat
+from core.net_inventory import profiles
 from core.net_inventory import runtime
 from core.net_inventory.inventory import NetInventory, register_netrom
 
@@ -119,11 +120,16 @@ class StartTest(unittest.TestCase):
             start.assert_not_called()
 
     def test_on_registers_netrom_and_shutdown(self):
-        inv, start, shutdown = self.start({'enabled': True}, FakeHandler(db=make_memory_db(False),
-                                                                        engine=FakeEngine()))
+        db = make_memory_db(False)
+        feed = profiles.ProfileFeed()
+        with mock.patch.object(profiles, 'FEED', feed):        # never switch the global feed on in a test
+            inv, start, shutdown = self.start({'enabled': True}, FakeHandler(db=db, engine=FakeEngine()))
         self.assertIsNotNone(inv)
         start.assert_called_once()
-        self.assertEqual(inv.summary()['sources'], ['NR'])
+        # T1: profiles only with a DB that has net_node_profile (DEV-DB); then the feed is on
+        has_prof = callable(getattr(db, 'net_node_profile_get', None))
+        self.assertEqual(inv.summary()['sources'], ['NR'] + (['BAN'] if has_prof else []))
+        self.assertEqual(feed.active, has_prof)
         step = shutdown.register.call_args[0][0]
         self.assertEqual(step.name, 'net_inventory')
         self.assertGreater(step.deadline, 5)

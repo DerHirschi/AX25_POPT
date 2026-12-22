@@ -26,7 +26,7 @@ from test_db_bbs_bid import BidCases
 from test_db_net_inventory import NetCases
 from test_db_bbs_net import BbsNetCases
 from test_db_guestbook import GuestbookCases
-from test_db_conn_hist import T0, entry
+from test_db_conn_hist import RouteStatsCases, T0, entry
 from test_db_bbs_fwd_move import FwdMoveCases
 from test_db_statistic import minute
 
@@ -162,6 +162,11 @@ class TestSchema(LiveCase):
 class TestFwdMoveLive(FwdMoveCases, LiveCase):
     """ 58d stage 2 bbs_fwd_q_move on a real server. """
     groups = ('bbs',)
+
+
+class TestRouteStatsLive(RouteStatsCases, LiveCase):
+    """ E5 conn_hist_route_stats on a real server. """
+    groups = ('conn_hist',)
 
 
 class TestConnHistLive(LiveCase):

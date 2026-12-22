@@ -1,7 +1,5 @@
 import collections
-import gzip
 import hashlib
-import zlib
 import os
 import tempfile
 import threading
@@ -13,18 +11,20 @@ import datetime
 from cfg.constant import FT_MODES, FT_RX_HEADERS, NO_REMOTE_STATION_TYPE
 from ax25.ax25_ft.ft_yapp import YappEngine, RESUME_BACK, enc_nr, ET as YAPP_ET
 from ax25.ax25_ft.ft_didadit import DidaditEngine
+from ax25.ax25_ft import ft_compress
+from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, pack_all
 from ax25.ax25_ft.ft_bin import parse_bin_header, is_plain_bin, build_bin_header, parse_ok_answer, \
     dos_ftime_encode, dos_ftime_decode, ABORT_FRAME, CHAT_PREFIX, CHAT_MAX_LEN, is_chat_frame
 from ax25.ax25_ft.ft_rx_guard import RxFile, decide_rx, headless_decision, load_ft_cfg, peer_calls, REASON_DENIED, \
     REASON_BATCH, REASON_STORE
 from ax25.ax25_ft.ft_resume import ResumableRxFile
-from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip
+from ax25.ax25_ft import share_upload, ft_ask, ft_history, ft_zip, ft_resume
 from ax25.ax25_ft.ft_log import trace_frame, trace_end
 try:        # statistics window, provider 'filetransfer' (DEV-Statistik, core/statistics/ft_stats.py; R22c ticket)
     from core.statistics.ft_stats import FT_STATS
 except ImportError:                     # branch without the statistics part
     FT_STATS = None
-from cfg.ft_cfg import base_call
+from cfg.ft_cfg import base_call, didadit_link_cfg
 from ax25.ax25_ft.ft_rx_guard import _free_bytes as rx_free_bytes, _min_free as rx_min_free
 from fnc.crc_fnc import get_crc
 from fnc.str_fnc import calculate_time_remaining, calculate_percentage
@@ -1421,6 +1421,7 @@ class AutoBinMODE(DefaultMODE):
             return
         if check_autobin(header):
             self.start = True
+            # with '?' into the resume store: AutoBIN or later DIDADIT (ft_resume.adopt) may continue it
             opened = self.open_file(resumable=self.ft_root.rx_peer_resume)
             if opened is None:
                 return                  # accept question open: no #OK# yet, this state runs again
@@ -1916,7 +1917,7 @@ class DidaditMODE(DefaultMODE):
         self.e = False
         self.parm_can_pause = False
         self.engine = self._new_engine()
-        self._info = None               # TX: tx_info, computed in a worker thread (MD5, gzip)
+        self._info = None               # TX: tx_info, computed in a worker thread (MD5, packing)
         self._info_thread = None
 
     def init_RX(self):
@@ -1935,16 +1936,28 @@ class DidaditMODE(DefaultMODE):
     @staticmethod
     def _new_engine_cfg():
         cfg = load_ft_cfg()
-        return cfg.get('didadit_timeout_s', 120), cfg.get('didadit_compress', True)
+        return (cfg.get('didadit_timeout_s', 120), cfg.get('didadit_compress', True),
+                cfg.get('didadit_compress_types', DEFAULT_TYPES))
 
     def _new_engine(self):
-        timeout_s, compress = self._new_engine_cfg()
-        return DidaditEngine(self, timeout_s=timeout_s, compress=compress)
+        timeout_s, compress, types = self._new_engine_cfg()
+        return DidaditEngine(self, timeout_s=timeout_s, compress=compress, compress_types=types)
 
     def mode_wait_for_free_tx_buf(self):
         self.start = True
         if self.ft_root.ft_can_start():
             self.state = 1
+
+    def _set_link(self):
+        """ block size and timeout of the port this transfer runs on (radio / IP / per port, ft_cfg) """
+        conn = self.ft_root.connection
+        port = getattr(conn, 'own_port', None)
+        port_cfg = None
+        if port is not None and hasattr(port, 'port_get_port_cfg'):
+            port_cfg = port.port_get_port_cfg()
+        blocksize, timeout_s = didadit_link_cfg(load_ft_cfg(), port_cfg)
+        self.engine.set_link(blocksize, timeout_s)
+        logger.debug(f"{self.ft_root.log_prefix()} DIDADIT: block size {blocksize}, timeout {timeout_s} s")
 
     def mode_init(self):
         if not self.filename:
@@ -1952,19 +1965,22 @@ class DidaditMODE(DefaultMODE):
             self.e = True
             return
         if self._info_thread is None:
-            raw, compress, root = bytes(self.ft_root.raw_data), self.engine.compress, self.ft_root
+            raw, root = bytes(self.ft_root.raw_data), self.ft_root
+            types = self.engine.compress_types if self.engine.compress else ()
 
             def work():
-                self._info = self._make_info(raw, compress, root)
+                self._info = self._make_info(raw, types, root)
             self._info_thread = threading.Thread(target=work, name='FT-DIDADIT-prep', daemon=True)
             self._info_thread.start()
         if self._info is None:
-            return                      # MD5 / gzip still running
+            return                      # MD5 / packing still running
+        self._set_link()
         self.engine.start_tx()
         self.state = 2
         self.start_ft()
 
     def mode_init_RX(self):
+        self._set_link()
         self.engine.start_rx()
         self.state = 2
         self.start_ft()
@@ -2020,19 +2036,19 @@ class DidaditMODE(DefaultMODE):
     def peer_text(self, text: str):
         logger.info(f"{self.ft_root.log_prefix()} DIDADIT chat: {safe_text(text)!r}")
 
-    def _make_info(self, raw: bytes, compress: bool, root) -> dict:
-        """ worker thread: MD5 and gzip (level 9, mtime 0: the same file packs to the same bytes - resume) """
-        gz = None
-        if compress and len(raw) >= 128:
-            packed = gzip.compress(raw, 9, mtime=0)
-            if len(packed) < len(raw):
-                gz = packed
+    def _make_info(self, raw: bytes, types, root) -> dict:
+        """ worker thread: MD5 and the packed forms (ft_compress: the same file packs to the same bytes - resume) """
+        try:
+            packed = pack_all(raw, types)
+        except Exception:       # a packer must never cost the transfer: then uncompressed
+            logger.warning(f"{root.log_prefix()} DIDADIT: packing failed, sent uncompressed", exc_info=True)
+            packed = {}
         try:
             mtime = int(root.file_mtime_now() or 0)
         except (ValueError, OverflowError):
             mtime = 0
         return dict(name=self.filename, size=len(raw), md5=hashlib.md5(raw).hexdigest(), time=mtime,
-                    payload=raw, gz=gz)
+                    payload=raw, packed=packed)
 
     def tx_info(self) -> dict:
         return self._info
@@ -2049,7 +2065,14 @@ class DidaditMODE(DefaultMODE):
         root.param_filename = info['name']
         root.raw_data_len = info['size']
         root.rx_header_date = info['time']
-        root.rx_header_crc = info['md5'] + ('/gzip' if compressed else '')
+        cfg = load_ft_cfg()
+        trusted, _calls = peer_calls(root.connection)
+        if compressed and cfg.get('rx_resume') and trusted \
+                and ft_resume.foreign_fragment(cfg, trusted, info['name'], info['size']):
+            # an AutoBIN fragment of this file waits: uncompressed, so that it can be continued (WinSTOP)
+            self.engine.drop_compression()
+            compressed = False
+        root.rx_header_crc = info['md5'] + (f"/{info.get('comp') or 'gzip'}" if compressed else '')
         ftime = info['time']
         root.rx_file_mtime = ftime if 0 < ftime < time.time() + 86400 else None
         opened = self.open_file(resumable=True)
@@ -2059,6 +2082,9 @@ class DidaditMODE(DefaultMODE):
             self.e = False                  # the engine ends the transfer after '#ABORT#'
             return self.reject_reason or REASON_STORE, 0, ''
         offset = root.rx_count
+        if not offset and not compressed and hasattr(self.file, 'adopt'):
+            # AutoBIN -> DIDADIT (WinSTOP): the last bytes again, reconnect text may stand there
+            offset = root.rx_count = self.file.adopt(cfg.get('didadit_resume_back', 512))
         return '', offset, self._part_md5(offset) if offset else ''
 
     def _part_md5(self, n: int) -> str:
@@ -2089,7 +2115,7 @@ class DidaditMODE(DefaultMODE):
 
     def rx_finish(self, info: dict, compressed: bool):
         """
-        all bytes there: unpack (gzip) and check the MD5 in a worker thread (large files must not hold the
+        all bytes there: unpack (ft_compress) and check the MD5 in a worker thread (large files must not hold the
         port thread), in pieces with constant RAM. '' = stored, text = error, None = still checking: the engine
         calls rx_finish_poll() each tick. A small file is usually done within CHECK_WAIT_S.
         """
@@ -2177,7 +2203,7 @@ class DidaditMODE(DefaultMODE):
         """ worker thread: '' = the partial file holds the file (unpacked), else the problem """
         try:
             if compressed:
-                problem, md5 = self._gunzip_part(rx_file, info['size'])
+                problem, md5 = self._unpack_part(rx_file, info['size'], info.get('comp') or 'gzip')
             else:
                 problem, md5 = '', self._md5_part(rx_file)
         except (OSError, ValueError) as e:
@@ -2205,15 +2231,17 @@ class DidaditMODE(DefaultMODE):
                 md5.update(chunk)
         return md5.hexdigest()
 
-    def _gunzip_part(self, rx_file, size: int):
+    def _unpack_part(self, rx_file, size: int, comp: str):
         """
-        (problem, md5 hex): unpacks the received gzip stream into a temporary file (never more than size
-        bytes: no zip bomb), then writes it back into the partial file. Pieces of _CHUNK bytes.
+        (problem, md5 hex): unpacks the received stream (ft_compress type comp) into a temporary file (never more
+        than size bytes: no zip bomb), then writes it back into the partial file. Pieces of _CHUNK bytes.
         """
         free = rx_free_bytes(rx_file.root)
         if free is None or free - 2 * size < rx_min_free(load_ft_cfg()):
             return 'not enough space to unpack', ''     # temporary file + unpacked file
-        unpack = zlib.decompressobj(16 + zlib.MAX_WBITS)
+        unpack = ft_compress.unpacker(comp, size)
+        if unpack is None:
+            return f'compression {comp} not supported', ''
         md5 = hashlib.md5()
         total = 0
         with self._open_part(rx_file) as src, \
@@ -2221,27 +2249,22 @@ class DidaditMODE(DefaultMODE):
             try:
                 for chunk in iter(lambda: src.read(_CHUNK), b''):
                     self._check_point()
-                    while chunk:
-                        out = unpack.decompress(chunk, _CHUNK)
+                    pieces = unpack.feed(chunk)
+                    for out in pieces:
                         total += len(out)
                         if total > size:
                             return 'unpacked size differs from SIZE', ''
                         md5.update(out)
                         tmp.write(out)
-                        chunk = unpack.unconsumed_tail
-                    if unpack.eof:
-                        break
-                out = unpack.flush()
-            except zlib.error as e:
-                logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: gzip data damaged: {e}")
-                return 'gzip data damaged', ''
+                out = unpack.end()
+            except ft_compress.CompressError as e:
+                logger.warning(f"{self.ft_root.log_prefix()} DIDADIT: {comp} data damaged: {e}")
+                return f'{comp} data damaged', ''
             total += len(out)
-            if total > size:
+            if total != size:
                 return 'unpacked size differs from SIZE', ''
             md5.update(out)
             tmp.write(out)
-            if not unpack.eof or unpack.unused_data or src.read(1) or total != size:
-                return 'unpacked size differs from SIZE', ''
             tmp.seek(0)
             fh = rx_file._fh
             fh.seek(0)

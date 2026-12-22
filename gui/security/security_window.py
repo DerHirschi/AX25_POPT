@@ -1,7 +1,7 @@
 """
 Security window (menu Tools > Security; the old "Block List" entry opens the Calls tab).
 
-Tabs: overview (watch strip), bans, calls (AX.25 call block list), events, statistics,
+Tabs: overview (watch strip), bans, calls (AX.25 call block list), own calls (C7), events, statistics,
 traffic, rules. Design: DEV-Security berichte/DESIGN_SECURITY_GUI.md.
 
 Threading (AGENTS/wissen/GUI_LEITFADEN.md):
@@ -28,6 +28,7 @@ from gui.security.tab_overview import OverviewTab
 from gui.security.tab_lists import AuditTab, BansTab, CallsTab, EventsTab, NoticesTab
 from gui.security.tab_analysis import StatsTab, TrafficTab
 from gui.security.tab_rules import RulesTab
+from gui.security.tab_owncalls import OwnCallsTab
 
 DATA_INTERVAL = 0.5         # s: check for a new published snapshot
 PENDING_SELECT_SEC = 5.0     # s: how long a row to select (after a ban) may take to appear
@@ -44,7 +45,7 @@ def _schema_tab(book, win):
         return None
 
 
-TAB_ORDER = ('overview', 'schema', 'notices', 'bans', 'calls', 'events', 'stats', 'traffic', 'audit', 'rules')
+TAB_ORDER = ('overview', 'schema', 'notices', 'bans', 'calls', 'owncalls', 'events', 'stats', 'traffic', 'audit', 'rules')
 
 
 class SecurityWindow:
@@ -77,7 +78,7 @@ class SecurityWindow:
         self._book.pack(fill=tk.BOTH, expand=True, padx=4, pady=4)
         self.tabs = {}
         for key, cls in (('overview', OverviewTab), ('schema', _schema_tab), ('notices', NoticesTab), ('bans', BansTab),
-                         ('calls', CallsTab), ('events', EventsTab), ('stats', StatsTab),
+                         ('calls', CallsTab), ('owncalls', OwnCallsTab), ('events', EventsTab), ('stats', StatsTab),
                          ('traffic', TrafficTab), ('audit', AuditTab), ('rules', RulesTab)):
             frame = cls(self._book, self)
             if frame is None:

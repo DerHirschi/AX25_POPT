@@ -16,6 +16,7 @@ from cli.cli_commands.cli_cmd_security import CliCmdSecurity
 from cli.cli_commands.cli_cmd_game import CliCmdGame
 from cli.cli_commands.cli_cmd_share import CliCmdShare
 from cli.cli_commands.cli_cmd_ft import CliCmdFt
+from cli.cli_commands.cli_cmd_diag import CliCmdDiag
 from cli.cli_main.BaycomLogin import BaycomLogin
 from cli.cli_main.login_pw import is_login_ok
 from cli.cli_main.login_profile import login_values
@@ -33,6 +34,7 @@ from cli.cli_const import CLI_DEF_CMD_BASIC, CLI_RIGHT_ROUTING_SYSOP, CLI_MAX_FR
 from cli import cli_cmd_log as cmd_log
 from cli import cli_alias
 from cli import cli_prompt
+from cli import cli_winstop
 from cli.cli_commands.cli_cmd_alias import CliCmdAlias
 from cli.cli_help.registry import CliCmd, resolve_cmd
 from cli.cli_help.help_render import transliterate
@@ -175,6 +177,7 @@ class DefaultCLI(object):
         ('_security_cmds',   CliCmdSecurity,     'CLI_CMDS'),
         ('_CliMonitor',      CliCmdMonitor,      'CLI_CMDS'),
         ('_ft_cmds',         CliCmdFt,           'CLI_CMDS'),       # FT (file transfers, sysop, DEV-FileTransfer)
+        ('_diag_cmds',       CliCmdDiag,         'CLI_CMDS'),       # DEBUG DUMP (sysop, PRIO 65 D3c/D2a, DEV-Logs)
     )
 
     def __init__(self, connection):
@@ -235,6 +238,7 @@ class DefaultCLI(object):
         #self._state_index       = 0
         self._crone_state_index = 0
         self._notices           = deque(maxlen=NOTICE_QUEUE_MAX)     # offer_notice(), PRIO 79 C1
+        self.notice_states      = {1}       # states that take lines at once (+ TALK mode, cli_cmd_tnn)
         self._notice_lock       = threading.Lock()
         self._ss_state          = 0
 
@@ -754,6 +758,17 @@ class DefaultCLI(object):
             logger.error(self._logTag + f"station text variant failed ({kind}): {ex!r}")
             return self.load_fm_file(station_texts.file_name(call, kind))
 
+    def _unknown_cmd_text(self) -> str:
+        """ Answer to an unknown (or not allowed) command: the station's text <Call>.utx if there is
+            one (U1 decision 3, like TNN; a text, never a program), else the PoPT line. The sysop's
+            text gets the C-text variables; the typed word is never echoed. """
+        text = (self.load_fm_file(self._stat_cfg_index_call + '.utx') or '').strip('\r\n')
+        if not text.strip():
+            return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
+        text = replace_StringVARS(text, port=self._own_port, port_handler=self._port_handler,
+                                  connection=self._connection, user_db=self._user_db)
+        return '\r' + text.replace('\n', '\r') + '\r'
+
     def load_fm_file(self, filename: str):
         file_n = CFG_data_path + \
                  CFG_usertxt_path + \
@@ -867,6 +882,7 @@ class DefaultCLI(object):
             if self.stat_identifier.knows_me is not None:
                 if not self.stat_identifier.knows_me:
                     self._send_name_cmd_back()
+            self._ask_winstop_si()
 
             if self.stat_identifier.txt_encoding is not None:
                 self._encoding = self.stat_identifier.txt_encoding, 'ignore'
@@ -912,19 +928,38 @@ class DefaultCLI(object):
                         return True
                     return True
         return False
-    # Auto Name sharing #NAM#
+    # Auto Name sharing ('?' in the peer's station ID; WinSTOP: cli/cli_winstop.py)
     def _send_name_cmd_back(self):
         if getattr(self._connection, 'stat_cfg_borrowed', False):
             return      # remote user linked through: not our station, don't send our name
+        if not self.stat_identifier:
+            return
         stat_cfg: dict = self._connection.get_stat_cfg
-        name = stat_cfg.get('stat_parm_Name', '')
-        if name:
-            if self.stat_identifier is not None:
-                if self.stat_identifier:
-                    if self.stat_identifier.typ == 'SYSOP':
-                        self.send_output(f'\r//N {name}\r', env_vars=False)
-                    else:
-                        self.send_output(f'\rN {name}\r', env_vars=False)
+        out = cli_winstop.name_lines(self.stat_identifier, stat_cfg.get('stat_parm_Name', ''),
+                                     POPT_CFG.get_guiCFG_qth(), POPT_CFG.get_guiCFG_locator(),
+                                     cli_winstop.winstop_cfg(stat_cfg))
+        if out:
+            self.send_output(out, env_vars=False)
+
+    def _ask_winstop_si(self):
+        """ A WinSTOP peer whose name, QTH or locator we lack: '//SI' once (it answers with //NAME ..).
+            Instead of #REQUESTNAME:, which WinSTOP does not know. """
+        if getattr(self._connection, 'stat_cfg_borrowed', False):
+            return
+        cfg = cli_winstop.winstop_cfg(self._connection.get_stat_cfg)
+        if cli_winstop.needs_si(self.stat_identifier, self._user_db_ent, cfg):
+            self.send_output('\r//SI\r', env_vars=False)
+
+    def winstop_si_answer(self) -> str:
+        """ Answer to an incoming //SI (cli_cmd_userDB): own name, QTH, locator as //-lines """
+        if getattr(self._connection, 'stat_cfg_borrowed', False):
+            return ''
+        if getattr(self.stat_identifier, 'typ', '') in ('CONVERS', 'BBS'):
+            return ''
+        stat_cfg: dict = self._connection.get_stat_cfg
+        return cli_winstop.si_answer(self.stat_identifier, stat_cfg.get('stat_parm_Name', ''),
+                                     POPT_CFG.get_guiCFG_qth(), POPT_CFG.get_guiCFG_locator(),
+                                     cli_winstop.winstop_cfg(stat_cfg))
     ###################################
     # Init PoPT Remote (Monitor)
     def _init_popt_remote(self):
@@ -970,7 +1005,7 @@ class DefaultCLI(object):
                     self._log_cmd(known[0], cmd_log.RES_DENIED)
                 else:
                     self._log_cmd(inp_cmd, cmd_log.RES_UNKNOWN)
-                return f"\r # {self._getTabStr_CLI('cmd_not_known')}\r"
+                return self._unknown_cmd_text()
 
             # == Mehrere Treffer
             if len(treffer) > 1:
@@ -1250,7 +1285,11 @@ class DefaultCLI(object):
         """ U3 / R-M1: the remote call is only claimed (Telnet guest without login, is_unproven_guest):
             nothing of this session goes into the user DB entry of that call (language, paging,
             encoding, station ID; the setters refuse), and no private data of it is shown (APRS
-            messages; BBS PN: cliBOX._pn_call). Fail closed: an error counts as unproven. """
+            messages; BBS PN: cliBOX._pn_call). A passed BBS password login of this connection
+            proves the call (like cliBOX._pn_call; SECURITY>CLI-8 NIT-1). Fail closed: an error
+            counts as unproven. """
+        if getattr(self, '_user_login_passed', False) is True:
+            return False
         try:
             return self.is_unproven_guest()
         except Exception as ex:
@@ -1435,6 +1474,10 @@ class DefaultCLI(object):
         if not self._connection.is_link:
             self.cli_state_crone()
         self._game_cmds.cron()
+        tnn = getattr(self, '_tnn_cmds', None)          # NODE: TALK mode timeout
+        if tnn is not None:
+            tnn.cron()
+        self._diag_cmds.cron()                          # DUMP: the table when it is ready
         self._flush_notices()
 
     ########################################################
@@ -1462,7 +1505,7 @@ class DefaultCLI(object):
 
     def _notice_free(self) -> bool:
         """ Command state, no prefix (operator chat), not linked through to another station """
-        return (self.state_index == 1 and not self.prefix
+        return (self.state_index in self.notice_states and not self.prefix
                 and not getattr(self._connection, 'is_link', False)
                 and not getattr(self._connection, 'LINK_Connection', None))
 
@@ -1479,7 +1522,8 @@ class DefaultCLI(object):
             lines = list(self._notices)
             self._notices.clear()
         out = '\r' + '\r'.join(lines)
-        out += self.get_ts_prompt() if self.cli_name != CLI_TYP_SYSOP else '\r'
+        # a prompt only in the command state (not in a talk: the user is typing lines, no commands)
+        out += self.get_ts_prompt() if self.cli_name != CLI_TYP_SYSOP and self.state_index == 1 else '\r'
         self.send_output(out, env_vars=False)       # never expand $variables of another user
 
     def cli_state_crone(self):
@@ -1499,6 +1543,8 @@ class DefaultCLI(object):
         self._game_cmds.cleanup()
         # ====== File area (FS)
         self._share_cmds.cleanup()
+        # ====== DUMP still running: not sent
+        self._diag_cmds.cleanup()
 
     ########################################################
     # States

@@ -1,0 +1,5 @@
+# PoPT converse help (drops, en) - /help in the converse, lines <= 79 chars
+@short sysop: show dropped lines of the host links
+@syntax /drops [count]
+The newest lines dropped by rate, ban or filter: time, direction, link,
+sender, command and reason, never the text.

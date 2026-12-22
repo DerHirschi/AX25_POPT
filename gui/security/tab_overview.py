@@ -38,15 +38,15 @@ class OverviewTab(ttk.Frame):
             side=tk.RIGHT, padx=(0, 6))
         # watch strip
         strip_box = ttk.Frame(self)
-        strip_box.pack(fill=tk.X, pady=(12, 0))
+        strip_box.pack(fill=tk.X, pady=(6, 0))
         ttk.Label(strip_box, text=tr('sec_strip_title')).pack(anchor='w')
-        self._strip = StackedBars(strip_box, height=130, bucket=3600, label_every=3)
+        self._strip = StackedBars(strip_box, height=110, bucket=3600, label_every=3)
         self._strip.pack(fill=tk.X, pady=(4, 2))
         frame, self._legend = legend(strip_box)
         frame.pack(anchor='w', pady=(2, 0))
         # facts | recent events
         body = ttk.Frame(self)
-        body.pack(fill=tk.BOTH, expand=True, pady=(14, 0))
+        body.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
         facts = ttk.Frame(body)
         facts.pack(side=tk.LEFT, fill=tk.Y, padx=(0, 16))
         self._facts = []
@@ -64,8 +64,11 @@ class OverviewTab(ttk.Frame):
         right = ttk.Frame(body)
         right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
         # -- to do (open notices, C4)
+        # grid: the to-do list keeps its height; changes and events share an inner notebook below it
+        right.columnconfigure(0, weight=1)
+        right.rowconfigure(3, weight=1)
         todo_head = ttk.Frame(right)
-        todo_head.pack(fill=tk.X)
+        todo_head.grid(row=0, column=0, sticky='ew')
         ttk.Label(todo_head, text=tr('sec_lage_todo'), font='TkHeadingFont').pack(side=tk.LEFT)
         ttk.Button(todo_head, text=tr('sec_btn_ntc_cause'), command=self._todo_cause).pack(side=tk.RIGHT)
         self._fix_btn = ttk.Button(todo_head, text=tr('sec_btn_ntc_fix'), command=self._todo_fix,
@@ -76,34 +79,44 @@ class OverviewTab(ttk.Frame):
             ('severity', tr('sec_col_ntc_severity'), 90), ('last', tr('sec_col_last'), 80),
             ('area', tr('sec_col_origin'), 80), ('text', tr('sec_col_ntc_text'), 420),
         ], height=5, translate=False)
-        self._todo.pack(fill=tk.X, pady=(4, 0))
+        self._todo.grid(row=1, column=0, sticky='ew', pady=(4, 0))
         apply_tags(self._todo.tree, self)
         self._todo.tree.bind('<Double-1>', lambda _e: self._todo_cause())
         self._todo.tree.bind('<<TreeviewSelect>>', lambda _e: self._update_fix())
         self._todo_note = ttk.Label(right, text='', cursor='hand2')
-        self._todo_note.pack(anchor='w', pady=(2, 8))
+        self._todo_note.grid(row=2, column=0, sticky='w', pady=(2, 4))
         self._todo_note.bind('<Button-1>', lambda _e: self._win.show('notices'))
         self._notices = {}
         # -- newest admin changes (audit, C1)
-        ttk.Label(right, text=tr('sec_lage_changes')).pack(anchor='w')
-        self._changes = SortableTree(right, [
+        self._lists = ttk.Notebook(right)
+        self._lists.grid(row=3, column=0, sticky='nsew')
+        changes_tab = ttk.Frame(self._lists, padding=(4, 4, 4, 0))
+        changes_tab.columnconfigure(0, weight=1)
+        changes_tab.rowconfigure(0, weight=1)
+        self._lists.add(changes_tab, text=tr('sec_lage_changes'))
+        self._changes = SortableTree(changes_tab, [
             ('time', tr('sec_col_time'), 80), ('origin', tr('sec_col_origin'), 70),
             ('action', tr('sec_col_action'), 120), ('call', tr('sec_col_call'), 80),
             ('detail', tr('sec_col_detail'), 300),
         ], height=model.RECENT_AUDIT, translate=False)
-        self._changes.pack(fill=tk.X, pady=(4, 0))
+        self._changes.grid(row=0, column=0, sticky='nsew')
         self._changes.tree.bind('<Double-1>', lambda _e: self._win.show('audit'))
-        self._changes_empty = ttk.Label(right, text=tr('sec_lage_no_changes'))
-        self._changes_empty.pack(anchor='w', pady=(2, 8))
-        ttk.Label(right, text=tr('sec_recent_events')).pack(anchor='w')
-        self._events = SortableTree(right, [
+        self._changes_empty = ttk.Label(changes_tab, text=tr('sec_lage_no_changes'))
+        self._changes_empty.grid(row=1, column=0, sticky='w', pady=(2, 4))
+        events_tab = ttk.Frame(self._lists, padding=(4, 4, 4, 0))
+        events_tab.columnconfigure(0, weight=1)
+        events_tab.rowconfigure(0, weight=1)
+        self._lists.add(events_tab, text=tr('sec_recent_events'))
+        self._events = SortableTree(events_tab, [
             ('time', tr('sec_col_time'), 70), ('service', tr('sec_col_service'), 70),
             ('ip', tr('sec_col_ip'), 130), ('kind', tr('sec_col_kind'), 200), ('detail', tr('sec_col_detail'), 160),
         ], height=RECENT_EVENTS, translate=False)
-        self._events.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
+        self._events.grid(row=0, column=0, sticky='nsew')
         apply_tags(self._events.tree, self)
         self._events.tree.bind('<Double-1>', self._open_event)
-        self._empty = ttk.Label(right, text=tr('sec_no_events'))
+        self._empty = ttk.Label(events_tab, text=tr('sec_no_events'))
+        self._empty.grid(row=1, column=0, sticky='w', pady=(2, 4))
+        self._empty.grid_remove()
 
     def _open_fact(self, tab: str):
         if tab == 'allow':
@@ -128,9 +141,9 @@ class OverviewTab(ttk.Frame):
         rows = model.audit_rows(snap.get('audit') or [], now, limit=model.RECENT_AUDIT)
         self._changes.set_rows(rows)
         if rows:
-            self._changes_empty.pack_forget()
+            self._changes_empty.grid_remove()
         else:
-            self._changes_empty.pack(anchor='w', pady=(2, 8), after=self._changes)
+            self._changes_empty.grid()
         text, state = model.state_sentence(snap, now)
         pal = sec_palette(self)
         color = {'ok': pal['ok'], 'busy': pal['garbage'], 'off': pal['knock'], 'down': pal['login']}[state]
@@ -148,9 +161,9 @@ class OverviewTab(ttk.Frame):
             rows.append((iid, (values[0], values[1], values[3], values[4], values[6]), tags))
         self._events.set_rows(rows)
         if rows:
-            self._empty.pack_forget()
+            self._empty.grid_remove()
         else:
-            self._empty.pack(anchor='w', pady=6)
+            self._empty.grid()
 
     def _open_event(self, _event=None):
         iid = self._events.selected()

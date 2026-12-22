@@ -9,7 +9,7 @@ from bbs.bbs_web_facade import BbsWebFacade
 from web.api_bbs import install_bbs_api
 from web.auth import Account, STATE_FULL, STATE_LIMITED, hash_web_password
 from web.server import WebListener
-from web.text import decode_line, decode_radio
+from web.text import addr_text, decode_addr, decode_line, decode_radio
 from tests.test_web_bbs_facade import RefDB
 from tests.test_web_server import FakeSec, LOCAL, make_hook
 
@@ -37,6 +37,16 @@ class TestText(unittest.TestCase):
         self.assertEqual(decode_radio(b'a\r\nb\rc\nd'), 'a\nb\nc\nd')
         self.assertEqual(decode_radio(b'x\x1b[31my\x07\x00\x7f'), 'x␛[31my␇␀␡')
         self.assertEqual(decode_line(b'Betreff\r\nX-Inject: 1', limit=12), 'Betreff X-In')
+
+    def test_address_fields_printable_ascii_only(self):
+        """ BBS>WEB-10 (TESTWACHE>BBS-3): old DB rows with ESC, C1 or bidi characters in address fields """
+        self.assertEqual(addr_text('MD2\x1b[2JXYZ'), 'MD2?[2JXYZ')
+        self.assertEqual(addr_text('MD2\u202eZYX'), 'MD2?ZYX')                   # bidi override
+        self.assertEqual(addr_text('MD2\x9bXYZ'), 'MD2?XYZ')                     # C1 CSI
+        self.assertEqual(addr_text(None), '')
+        self.assertEqual(decode_addr(b'MD1BBS.#BAY.DEU.EU'), 'MD1BBS.#BAY.DEU.EU')   # clean stays clean
+        self.assertEqual(decode_addr('MD2XYZ\u00e4'.encode('utf-8'), limit=6), 'MD2XYZ')
+        self.assertEqual(decode_addr(b'MD2\xc2\x9bX'), 'MD2?X')
 
 
 class TestMailboxApi(unittest.TestCase):
@@ -99,6 +109,15 @@ class TestMailboxApi(unittest.TestCase):
         self.assertEqual(data['from'], 'MD2XYZ')
         self.assertIsInstance(data['bid'], str)                                   # webmail: shown in the reading pane
         self.assertLessEqual(len(data['bid']), 12)
+
+    def test_old_rows_with_control_characters_in_address_fields(self):
+        """ BBS>WEB-10: a stored row from before 794f717c with ESC in from_call/to_bbs reaches the page as '?' """
+        mid = self.db.add_in('P', 'MD1ABC', from_call='MD2\x1b[2J', to_bbs='MD1BBS\x07.DEU')
+        cookie = self.login('MD1ABC')
+        items = {i['mid']: i for i in self.req('GET', '/api/mail?box=P', cookie=cookie)[1]['items']}
+        self.assertEqual((items[mid]['from'], items[mid]['to_bbs']), ('MD2?[2J', 'MD1BBS?.DEU'))
+        data = self.req('GET', f'/api/read?box=P&mid={mid}', cookie=cookie)[1]
+        self.assertEqual(data['from'], 'MD2?[2J')
 
     def test_bulletins_and_rubrics(self):
         cookie = self.login('MD2XYZ')

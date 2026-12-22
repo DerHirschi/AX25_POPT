@@ -1,5 +1,6 @@
 """SECURITY-57: a NEW pipe TCP server listens on 127.0.0.1 by default (stored configs keep their address);
-a pipe server that does not listen on loopback only warns in the log and as a security notice."""
+a pipe server that does not listen on loopback only warns in the log and as a security notice. The bind tests of the
+old AX25Pipe class went with it (SECURITY Härte R40 MUSS-3); the warning is core/pipe's tcp server's now."""
 import inspect
 import unittest
 from unittest import mock
@@ -26,15 +27,6 @@ class _Sec:
         pass
 
 
-def _server_cfg(addr=None):
-    cfg = up.getNew_pipe_cfg()
-    cfg.update(pipe_parm_own_call='MD1ABC', pipe_parm_address_str='MD2XYZ', pipe_parm_port=1,
-               pipe_parm_Proto=False, pipe_parm_permanent=True, pipe_parm_backend='tcp-server')
-    if addr is not None:
-        cfg['pipe_be_address'] = addr
-    return cfg
-
-
 class TestDefault(unittest.TestCase):
 
     def test_default_is_loopback(self):
@@ -47,25 +39,6 @@ class TestDefault(unittest.TestCase):
             src = inspect.getsource(mod)
             self.assertNotIn("'0.0.0.0', 8023", src, mod.__name__)
             self.assertIn("get('pipe_be_address', PIPE_TCP_DEFAULT_ADDR)", src, mod.__name__)
-
-    def _bind(self, cfg):
-        sock = mock.Mock()
-        sec = _Sec()
-        with mock.patch.object(up.socket, 'socket', return_value=sock), \
-                mock.patch.object(up, 'get_security', return_value=sec), \
-                mock.patch.object(up, 'PIPE_TCP_DEFAULT_ADDR', ('127.0.0.1', TEST_PORT)):
-            up.AX25Pipe(pipe_cfg=cfg)
-        return sock, sec
-
-    def test_new_pipe_without_address_binds_loopback(self):
-        sock, sec = self._bind(_server_cfg())
-        sock.bind.assert_called_once_with(('127.0.0.1', TEST_PORT))
-        self.assertEqual(sec.notices, [])
-
-    def test_stored_address_is_kept_and_warned(self):
-        sock, sec = self._bind(_server_cfg(('0.0.0.0', TEST_PORT + 1)))
-        sock.bind.assert_called_once_with(('0.0.0.0', TEST_PORT + 1))     # unchanged
-        self.assertEqual(len(sec.notices), 1)
 
 
 class TestWarning(unittest.TestCase):

@@ -12,7 +12,7 @@ from fnc.file_fnc import get_bin_fm_file
 from fnc.gui_fnc import text_widget_select_all
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch_lines
 from gui.gui_classes.guiRightClick_Menu import ContextMenu
-from schedule.guiPoPT_Scheduler import PoPT_Set_Scheduler
+from gui.planner.schedule_dialog import PoPT_Set_Scheduler
 from schedule.popt_sched import getNew_schedule_config
 
 

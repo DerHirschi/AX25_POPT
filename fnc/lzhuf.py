@@ -1,9 +1,37 @@
 """
 LZHUF - LZSS + Adaptive Huffman Coding
 Based on original C version (LZHUF.C 1.0) by Haruyasu YOSHIZAKI / Haruhiko OKUMURA
+
+decode() reads foreign data (PRP before the login, BBS forward active and passive): the 4-byte length in front
+is a claim, never trusted (TESTWACHE LZHUF bomb, 2026-12-22). It refuses with LzhufError (a ValueError) when
+    - the claimed length is above max_out (each caller passes its own limit, default DEFAULT_MAX_OUT),
+    - the input ends before the claimed length is decoded (a few bytes of bit read-ahead are normal),
+    - decoding takes longer than max_s seconds.
+The output grows with the decoded bytes, nothing is allocated by the claimed length.
 """
 
 import array
+import time
+
+DEFAULT_MAX_OUT = 1024 * 1024       # bytes; callers with foreign data pass a smaller limit
+DEFAULT_MAX_S = 30.0                # seconds per call
+# limits per use (about 25-30 ms per KiB on a workstation, a Pi is slower: the time is only a backstop)
+MAX_OUT_PRP = 64 * 1024             # one PRP frame (LEN is 16 bit; = prp_mon_decoder.MAX_DECOMP), port thread
+MAX_S_PRP = 10.0
+MAX_OUT_MAIL = 1024 * 1024          # one FBB binary mail (B1/B2, active and passive forward); no mail limit exists
+MAX_S_MAIL = 60.0
+MAX_OUT_ADMIN = 4 * 1024 * 1024     # one PRP admin v2 body (after the login, put together from parts)
+MAX_S_ADMIN = 120.0
+_READ_AHEAD = 4                     # bytes the bit reader may fetch past the end of a valid stream (2 used)
+_TIME_STEP = 2048                   # decoded symbols between two clock checks
+
+
+class LzhufError(ValueError):
+    """ foreign LZHUF data refused: length above the limit, input too short, too slow """
+
+
+class LzhufTimeout(LzhufError):
+    """ decoding took longer than max_s: depends on our CPU, not proof of forged data (SECURITY>PRP-36) """
 
 
 class LZHUF_Comp:
@@ -123,6 +151,8 @@ class LZHUF_Comp:
         self._code_size = 0
         self._match_position = 0
         self._match_length = 0
+        self._overrun = 0
+        self._decoding = False
 
     def _init(self):
         self._in_ptr = 0
@@ -136,6 +166,8 @@ class LZHUF_Comp:
         self._code_size = 0
         self._match_position = 0
         self._match_length = 0
+        self._overrun = 0
+        self._decoding = False
         self._in_buf = None
         self._out_buf = None
         self._text_buf[:] = bytearray(self.TB_SIZE + 2)
@@ -151,6 +183,9 @@ class LZHUF_Comp:
             c = self._in_buf[self._in_ptr] & 0xFF
             self._in_ptr += 1
             return c
+        self._overrun += 1
+        if self._overrun > _READ_AHEAD and self._decoding:
+            raise LzhufError('LZHUF: input ends before the announced length')
         return 0
 
     def _putc(self, c):
@@ -226,44 +261,56 @@ class LZHUF_Comp:
         self._encode_end()
         return self._out_buf[:self._code_size]
 
-    def decode(self, i_buf):
+    def decode(self, i_buf, max_out: int = DEFAULT_MAX_OUT, max_s: float = DEFAULT_MAX_S):
+        """
+        -> bytearray of exactly the announced length. LzhufError (ValueError) when the announced length is
+        above max_out, the input ends too early or decoding takes longer than max_s (see the module text).
+        """
         self._init()
-        self._in_buf = bytearray(i_buf + b'\x00' * 100)
-        self._in_end = len(i_buf)
-
-        self._text_size = self._getc()
-        self._text_size |= self._getc() << 8
-        self._text_size |= self._getc() << 16
-        self._text_size |= self._getc() << 24
-
+        self._in_buf = bytes(i_buf)
+        self._in_end = len(self._in_buf)
+        if self._in_end == 0:
+            return bytearray()
+        if self._in_end < 4:
+            raise LzhufError('LZHUF: no length head')
+        self._text_size = int.from_bytes(self._in_buf[:4], 'little')
+        self._in_ptr = 4
         if self._text_size == 0:
             return bytearray()
-
-        self._out_buf = bytearray(self._text_size + 10000)
-        self._start_huff()
-        for i in range(self.N - self.F):
-            self._text_buf[i] = 0x20
-
-        r = self.N - self.F
-        count = 0
-        while count < self._text_size:
-            c = self._decode_char()
-            if c < 256:
-                self._putc(c & 0xFF)
-                self._text_buf[r] = c & 0xFF
-                r = (r + 1) & (self.N - 1)
-                count += 1
-            else:
-                i = ((r - self._decode_position()) - 1) & (self.N - 1)
-                j = (c - 255) + self.THRESHOLD
-                for k in range(j):
-                    c = self._text_buf[(i + k) & (self.N - 1)]
-                    self._putc(c & 0xFF)
-                    self._text_buf[r] = c & 0xFF
-                    r = (r + 1) & (self.N - 1)
-                    count += 1
-
-        return self._out_buf[:count]
+        if self._text_size > max_out:
+            raise LzhufError(f'LZHUF: announced {self._text_size} bytes, limit {max_out}')
+        deadline = time.monotonic() + max_s if max_s else None
+        out = bytearray()
+        text_buf = self._text_buf
+        mask = self.N - 1
+        size = self._text_size
+        self._decoding = True
+        try:
+            self._start_huff()
+            for i in range(self.N - self.F):
+                text_buf[i] = 0x20
+            r = self.N - self.F
+            steps = 0
+            while len(out) < size:
+                steps += 1
+                if deadline is not None and steps % _TIME_STEP == 0 and time.monotonic() > deadline:
+                    raise LzhufTimeout(f'LZHUF: decoding took longer than {max_s} s, {len(out)} of {size} bytes')
+                c = self._decode_char()
+                if c < 256:
+                    out.append(c & 0xFF)
+                    text_buf[r] = c & 0xFF
+                    r = (r + 1) & mask
+                else:
+                    i = ((r - self._decode_position()) - 1) & mask
+                    for k in range((c - 255) + self.THRESHOLD):
+                        c2 = text_buf[(i + k) & mask]
+                        out.append(c2)
+                        text_buf[r] = c2
+                        r = (r + 1) & mask
+        finally:
+            self._decoding = False
+        del out[size:]                      # a last match may run past the length: never more than announced
+        return out
 
     def _init_tree(self):
         for i in range(self.N + 1, self.N + 257):

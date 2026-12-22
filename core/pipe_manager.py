@@ -30,6 +30,8 @@ from core.pipe.runtime import ConnPipe, UiPipe, clamped, file_c_text, line_mode,
     queue_limit
 
 MAX_PORT_ID = 9         # cfg.constant.MAX_PORTS - 1 (read at run time where possible)
+PROTO_CONN_MAX = 4      # connections at once on one 'proto' pipe (SECURITY>CORE-5 SOLL-5)
+PROTO_CONN_ONE = ('tcp-server', 'serial')  # one listener / one device: a second connection would wait forever
 STOP_WAIT_S = 0.5       # stop/replace of a UI pipe waits at most this long for the loop to close its backend
 
 
@@ -50,6 +52,10 @@ def kind_of(cfg: dict) -> str:
     if (cfg or {}).get('pipe_parm_Proto', False):
         return 'proto'
     return 'ui' if (cfg or {}).get('pipe_parm_permanent', False) else 'temp'
+
+
+def proto_conn_limit(cfg: dict) -> int:
+    return 1 if cfg.get('pipe_parm_backend', 'file') in PROTO_CONN_ONE else PROTO_CONN_MAX
 
 
 def _masked_target(cfg: dict) -> str:
@@ -217,7 +223,7 @@ class PipeManager:
             once). A refusal in the port job comes later through on_end and is cleaned up in task(). """
         if cfg is None:
             cfg = POPT_CFG.get_pipe_CFG_fm_UID(call=str(getattr(conn, 'my_call_str', '')), port_id=-1)
-        if not cfg:
+        if not cfg or self.validate(cfg):       # incomplete config (e.g. imported without own call): no pipe
             return False
         cfg = dict(cfg)
         key = cfg_key(cfg)
@@ -238,8 +244,17 @@ class PipeManager:
                                     paclen=clamped(cfg, 'pipe_parm_PacLen', 0),
                                     maxframe=clamped(cfg, 'pipe_parm_MaxFrame', 0))
         file_c_text(cfg, channel)
+        limit = proto_conn_limit(cfg)
         with self._lock:
-            self._conns[token] = ConnPipe(key, cfg, channel, endpoint, conn)
+            busy = sum(1 for cp in self._conns.values() if cp.key == key and not cp.closing)
+            if busy < limit:
+                self._conns[token] = ConnPipe(key, cfg, channel, endpoint, conn)
+        if busy >= limit:
+            # SOLL-5: every caller would get its own backend (a tcp-server one waits for its address forever)
+            log_throttled(logger, logging.WARNING, ('pipe_busy', key),
+                          f"Pipe-Manager: pipe {key} busy ({busy} connection(s), max {limit}): connection refused")
+            self._last_error[key] = f'busy: max {limit} connection(s)'
+            return False
         ok = endpoint.attach(conn)
         if ok:
             logger.info(f"Pipe-Manager: pipe {key} on connection {getattr(conn, 'uid', '?')}")
@@ -306,7 +321,15 @@ class PipeManager:
 
     def _start_cfg(self, key: str, cfg: dict, only_port=None) -> bool:
         """ UI pipe on its port(s); a running pipe of the key keeps its backend and gets the missing endpoints.
-            only_port: just this port (init_port) """
+            only_port: just this port (init_port). A stored config that does not validate never starts (an import
+            brings a new pipe with own_call '' - LOCAL_FIELDS, SECURITY>CORE-3 SOLL-2) """
+        errs = self.validate(cfg)
+        if errs:
+            field, text_key, _args = errs[0]
+            self._last_error[key] = f'invalid: {field} ({text_key})'
+            log_throttled(logger, logging.WARNING, ('pipe_invalid', key),
+                          f"Pipe-Manager: pipe {key} not started, config invalid: {field} ({text_key})")
+            return False
         try:
             port_id = int(cfg.get('pipe_parm_port', -1))
         except (TypeError, ValueError):

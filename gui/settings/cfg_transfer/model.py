@@ -159,6 +159,7 @@ def kept_local_text(kept, limit=MAX_DETAIL_LINES) -> str:
 # (else it writes its old copy back at shutdown: MULTICAST>CONFIG-6).
 RUNNING_RELOAD = {
     'mcast': ('get_mcast_server', 'reinit_mcast_cfgs', 'mcast_save_cfgs'),
+    'automation': ('get_automation', 'reload_rules', None),     # rules are loaded again; nothing to save
 }
 
 
@@ -170,7 +171,7 @@ def fetch_running(popt_handler, names) -> list:
         return fetched
     for name in names:
         getter, _reload, save = RUNNING_RELOAD.get(name, (None, None, None))
-        if getter is None:
+        if getter is None or save is None:
             continue
         try:
             part = getattr(popt_handler, getter)()
@@ -211,7 +212,7 @@ def run_import(cfg, doc, form: dict, popt_handler=None):
     modes = {name: form.get('modes', {}).get(name, T.MODE_MERGE) for name in names}
     fetch_running(popt_handler, names)
     try:
-        return T.apply_import(cfg, doc, modes=modes, sections=names,
+        return T.apply_import(cfg, doc, modes=modes, sections=names, who='GUI',
                               on_written=lambda name: reload_running(popt_handler, name)), []
     except T.TransferError as e:
         return None, [('file', 'cfg_err_invalid', (str(e),))]

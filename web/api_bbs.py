@@ -24,7 +24,7 @@ from urllib.parse import parse_qs
 from web.app import json_response, error_response
 from web.auth import RESULT_BUSY, RESULT_OK, STATE_FULL, STATE_LIMITED, UserDBAccounts, WebAuth, encodable
 from web.register import BOX_COMMAND, REG_BUSY, REG_OK, REG_OFF, REG_WAIT, Registrations, set_active
-from web.text import decode_line, decode_radio
+from web.text import decode_addr, decode_line, decode_radio
 
 ROLE_BBS_USER = 'bbs_user'
 MAX_FIELD = 128
@@ -176,15 +176,15 @@ class BbsApi:
     def _item(self, item: dict, enc: str) -> dict:
         ret = {
             'mid': item.get('mid'),
-            'from': decode_line(item.get('from_call'), enc, 12),
-            'from_bbs': decode_line(item.get('from_bbs'), enc, 40),
-            'to': decode_line(item.get('to_call'), enc, 12),
-            'to_bbs': decode_line(item.get('to_bbs'), enc, 40),
+            'from': decode_addr(item.get('from_call'), enc, 12),          # address fields: printable ASCII only
+            'from_bbs': decode_addr(item.get('from_bbs'), enc, 40),       # (BBS>WEB-10, TESTWACHE>BBS-3)
+            'to': decode_addr(item.get('to_call'), enc, 12),
+            'to_bbs': decode_addr(item.get('to_bbs'), enc, 40),
             'subject': decode_line(item.get('subject'), enc, 100),
             'time': decode_line(item.get('time'), enc, 30),
         }
         if 'bid' in item:                               # webmail stage 1: shown in the reading pane
-            ret['bid'] = decode_line(item.get('bid'), enc, 12)
+            ret['bid'] = decode_addr(item.get('bid'), enc, 12)
         for key in ('size', 'new', 'state'):
             if key in item:
                 ret[key] = item[key]
