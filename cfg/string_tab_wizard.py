@@ -323,8 +323,12 @@ _DE_EN_NL = {
                          'Dire Wolf is niet gevonden. PoPT installeert niets: installeer het via je pakketbeheer '
                          '(bijv. pakket „direwolf") of vul het pad in.'),
     'wz_pw_dw_adevice': ('Soundkarte', 'Sound card', 'Geluidskaart'),
-    'wz_pw_dw_adevice_hint': ('Die Karte am Funkgerät, z. B. plughw:1,0', 'The card at the radio, e.g. plughw:1,0',
-                              'De kaart aan de zender, bijv. plughw:1,0'),
+    'wz_pw_dw_adevice_hint': ('Die Karte am Funkgerät, z. B. plughw:1,0. Namen mit Leerzeichen gehen nicht: '
+                              'unter Windows und macOS die Nummer des Geräts eintragen.',
+                              'The card at the radio, e.g. plughw:1,0. Names with spaces do not work: on Windows '
+                              'and macOS enter the number of the device.',
+                              'De kaart aan de zender, bijv. plughw:1,0. Namen met spaties werken niet: onder '
+                              'Windows en macOS het nummer van het apparaat invullen.'),
     'wz_pw_dw_ptt': ('Sender tasten (PTT)', 'Key the transmitter (PTT)', 'Zender sleutelen (PTT)'),
     'wz_pw_dw_ptt_none': ('VOX / keine Leitung', 'VOX / no line', 'VOX / geen lijn'),
     'wz_pw_dw_ptt_serial': ('Seriell (RTS/DTR)', 'Serial (RTS/DTR)', 'Serieel (RTS/DTR)'),

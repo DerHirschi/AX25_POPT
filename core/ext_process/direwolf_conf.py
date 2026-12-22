@@ -75,7 +75,8 @@ GEN_DEFAULTS = dict(
 
 ADEVICE_RE = re.compile(r'^[A-Za-z0-9_:,.=@-]{1,64}$')
 CALL_RE    = re.compile(r'^[A-Z0-9]{1,6}(-([0-9]|1[0-5]))?$')
-SERIAL_RE  = re.compile(r'^/dev/tty[A-Za-z0-9._-]{1,32}$|^COM[0-9]{1,3}$')
+# /dev/cu.* is the usual serial device for outgoing use on macOS, next to /dev/tty.*
+SERIAL_RE  = re.compile(r'^/dev/(tty|cu)[A-Za-z0-9._-]{1,32}$|^COM[0-9]{1,3}$')
 HIDRAW_RE  = re.compile(r'^/dev/hidraw[0-9]{1,3}$')
 ARECORD_RE = re.compile(r'^card (\d+): (\S+) \[(.*?)\], device (\d+): (.*?) \[(.*?)\]')
 
@@ -113,7 +114,8 @@ def check_gen(gen: dict, kiss_port) -> List[str]:
         return ['gen: settings missing']
     g = normalize_gen(gen)
     if not ADEVICE_RE.fullmatch(g['adevice']):
-        errors.append("gen.adevice: audio device, e.g. plughw:1,0 (letters, digits, : , . _ - =)")
+        errors.append("gen.adevice: audio device, e.g. plughw:1,0 (letters, digits, : , . _ - =; no spaces: "
+                      "on Windows and macOS the number of the device)")
     if g['arate'] not in ARATES:
         errors.append(f"gen.arate: one of {', '.join(map(str, ARATES))}")
     if not CALL_RE.fullmatch(g['mycall'].upper()):
@@ -124,7 +126,7 @@ def check_gen(gen: dict, kiss_port) -> List[str]:
         errors.append(f"gen.ptt_type: one of {', '.join(PTT_TYPES)}")
     elif g['ptt_type'] == 'serial':
         if not SERIAL_RE.fullmatch(g['ptt_device']):
-            errors.append("gen.ptt_device: serial port like /dev/ttyUSB0 required")
+            errors.append("gen.ptt_device: serial port like /dev/ttyUSB0, /dev/cu.usbserial-1 or COM3 required")
         if g['ptt_line'] not in SERIAL_LINES:
             errors.append("gen.ptt_line: RTS or DTR")
     elif g['ptt_type'] == 'gpio':

@@ -123,6 +123,12 @@ class TestCheck(unittest.TestCase):
         self.assertErr(_gen(ptt_type='cm108', ptt_device='/dev/hidraw0\n'), 'gen.ptt_device')
         self.assertEqual(dwc.check_gen(_gen(ptt_type='serial', ptt_device='COM12', ptt_line='DTR'), 10093), [])
 
+    def test_macos_serial_devices(self):
+        for dev in ('/dev/cu.usbserial-A1B2', '/dev/tty.usbserial-A1B2', '/dev/cu.SLAB_USBtoUART'):
+            self.assertEqual(dwc.check_gen(_gen(ptt_type='serial', ptt_device=dev), 10093), [], dev)
+        for dev in ('/dev/cu', '/dev/cu.a b', '/dev/sda', '/dev/cu/../sda'):
+            self.assertErr(_gen(ptt_type='serial', ptt_device=dev), 'gen.ptt_device')
+
     def test_kiss_port_range_of_direwolf(self):
         """ Dire Wolf 1.6 takes KISSPORT 1024..49151 only, anything else silently becomes 8001 (all
             interfaces) and PoPT waits for its port in vain (measured on ws) """
