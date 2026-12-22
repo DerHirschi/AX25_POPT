@@ -559,11 +559,12 @@ def restart_if_requested(rc, service=None, argv=None, relaunch=None):
     return 0
 
 
-def main_guarded(argv=None):
-    """ main() for the start as program: every end ends the process, also an uncaught error """
+def main_guarded(argv=None, nogui=None):
+    """ main() for the start as program (PoPT.py, PoPT_core.py): every end ends the process, also an uncaught
+        error; a requested restart starts PoPT again """
     safe_console_streams()
     try:
-        rc = main(argv)
+        rc = main(argv, nogui=nogui)
     except SystemExit as ex:
         rc = ex.code if isinstance(ex.code, int) else (0 if ex.code is None else 2)
     except BaseException:

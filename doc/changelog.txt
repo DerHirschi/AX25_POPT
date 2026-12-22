@@ -2263,6 +2263,10 @@ Fixes:
   ohne Abmeldung. Mit der exe kam PoPT gar nicht wieder hoch, unter Windows auch nicht bei einem Leerzeichen im
   Ordnernamen (z. B. im Benutzernamen). Jetzt beendet PoPT sich normal und startet danach neu. Als
   systemd-Dienst endet es mit Rückgabecode 4, und der Dienst startet PoPT wieder.
+- PoPT ohne GUI über PoPT_core.py (so startet es auch der mitgelieferte systemd-Dienst) hatte die Absicherung
+  beim Beenden nicht: Ein hängender Teil hielt den Prozess am Leben, und ein Neustart endete einfach. Es läuft
+  jetzt wie PoPT.py. Der Beispiel-Dienst (doc/Scripts/popt.service) startet bei Rückgabecode 4 immer neu und
+  versucht einen Kern, der nicht starten kann, höchstens fünfmal in fünf Minuten.
 - Windows: Liegt PoPT in einem von OneDrive (oder einem anderen Sync-Programm) synchronisierten Ordner wie
   Desktop oder Dokumente, scheiterte das Speichern des DX-Modus und der privaten Export-Dateien der
   Konsolen-Werkzeuge manchmal, weil das Sync-Programm oder ein Virenscanner die Datei kurz geöffnet hielt.

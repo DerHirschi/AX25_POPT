@@ -30,7 +30,7 @@ class TestSafeConsoleStreams(unittest.TestCase):
     def test_main_guarded_sets_it_up_first(self):
         import inspect
         src = inspect.getsource(PoPT.main_guarded)
-        self.assertLess(src.index('safe_console_streams()'), src.index('main(argv)'))
+        self.assertLess(src.index('safe_console_streams()'), src.index('main(argv'))
 
 
 if __name__ == '__main__':

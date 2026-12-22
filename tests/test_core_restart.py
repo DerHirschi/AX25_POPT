@@ -112,6 +112,31 @@ class TestRestartIfRequested(unittest.TestCase):
         self.assertIn('4  restart requested', PoPT.EXIT_CODES_HELP)
 
 
+class TestEntryPoints(unittest.TestCase):
+    ROOT = os.path.dirname(os.path.abspath(PoPT.__file__))      # PoPT.py lies in the root
+
+    def test_popt_core_entry_uses_main_guarded(self):
+        # PoPT_core.py (popt.service, PoPT-Core.exe) called main() directly: no restart, no exit guard
+        with open(os.path.join(self.ROOT, 'PoPT_core.py'), encoding='utf-8') as f:
+            src = f.read()
+        self.assertIn('sys.exit(main_guarded(nogui=True))', src)
+
+    def test_main_guarded_passes_nogui(self):
+        with mock.patch.object(PoPT, 'main', return_value=0) as main, \
+                mock.patch.object(PoPT, 'exit_guard', side_effect=lambda rc, **_kw: rc):
+            self.assertEqual(PoPT.main_guarded(nogui=True), 0)
+        main.assert_called_once_with(None, nogui=True)
+
+    def test_service_unit(self):
+        with open(os.path.join(self.ROOT, 'doc', 'Scripts', 'popt.service'), encoding='utf-8') as f:
+            text = f.read()
+        unit, service = text.split('[Service]')[0], text.split('[Service]')[1].split('[Install]')[0]
+        self.assertIn('\nRestartForceExitStatus=4\n', service)
+        self.assertIn('\nRestart=on-failure\n', service)
+        self.assertIn('\nStartLimitIntervalSec=300\n', unit.split('[Unit]')[1])     # [Unit] keys, not [Service]
+        self.assertIn('PoPT_core.py', service)
+
+
 def _core():
     core = PoPTCore.__new__(PoPTCore)
     core._closing, core.restart_by, core._stop_request = False, '', None
