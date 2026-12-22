@@ -135,6 +135,10 @@ class APRSmain(object):
                 self._retention_last = dict(ts=wall, result='error', reason=type(ex).__name__)
                 logger.exception(f"APRS: retention failed: {ex}")
 
+    def set_tracer_limits(self, runs: int, days: int, ways: int):
+        """ settings page 'Retention' (gap audit R43): new tracer limits at once, without reinit """
+        self._aprs_tracer.model.set_limits(runs, days, ways)
+
     def set_node_limit(self, max_nodes: int):
         """ settings tab: new aprs_node_max, the node table is trimmed at once (CORE>APRS-4) """
         self._aprs_node_tab.set_limits(max_nodes)
