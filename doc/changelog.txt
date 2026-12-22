@@ -2381,6 +2381,9 @@ Fixes:
 - BBS-Forward: Verlangte ein Partner für eine Mail immer wieder eine Wiederaufnahme ab einer Stelle (FS „!“), ohne
   dass das ausgehandelt war, ging keine Mail mehr an ihn. Nach dem dritten Mal wird diese eine Mail als Fehler
   (EO) zurückgestellt, und der Sysop bekommt eine PN; die übrigen Mails gehen wieder.
+- BBS-Forward: Auch ohne „PN vor Bulletins“ verpasste eine lange Mail, die im Binärmodus noch im Hintergrund
+  kodiert wurde, den laufenden Anruf ganz und ging erst beim nächsten. Der Anruf wartet jetzt bei jeder solchen Mail
+  bis zu 2 Minuten.
 - BBS-Umlaute: Titel aus Windows-Programmen (cp1252, z. B. mit €) wurden als DOS-Zeichen gezeigt („Ç … ⁿ“). Ein
   auf 80 Bytes gekürzter UTF-8-Titel (B1-Forward) zeigte alle Umlaute falsch („Ã¼“); jetzt wird an der
   Zeichengrenze gekürzt, und gekürzte Titel fremder Boxen werden richtig angezeigt.

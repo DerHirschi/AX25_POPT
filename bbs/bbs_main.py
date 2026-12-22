@@ -2134,9 +2134,8 @@ class BBS:
                 comp_msg = self._bin_encode(bid, msg_sub, crlf_lines(mail_content))
                 if comp_msg is None:
                     BBS_LOG.debug(log_tag + f"BID ({bid}) B1 encoding in background, queued when ready")
-                    if fwd_task[12] == 'P':
-                        # TESTBBS>BBS-52 B2: with pn_prio the call waits for this PN (_b1_pn_pending)
-                        bbs_fwd_q_cfg.setdefault('b1_pn_wait', {}).setdefault(bid, time.time())
+                    # TESTBBS>BBS-52/53 B2: a new call waits for this mail (_b1_pending)
+                    bbs_fwd_q_cfg.setdefault('b1_wait', {}).setdefault(bid, time.time())
                     continue
             else:
                 comp_msg = text_msg
@@ -2206,7 +2205,7 @@ class BBS:
             BBS_LOG.debug(log_tag + f"  MID    : {msg_to_fwd.get('mid', '')}")
 
             bbs_fwd_q[bid] = msg_to_fwd
-            bbs_fwd_q_cfg.get('b1_pn_wait', {}).pop(bid, None)
+            bbs_fwd_q_cfg.get('b1_wait', {}).pop(bid, None)
             if fwd_id not in new_fwd_id_s:
                 new_fwd_id_s.append(fwd_id)
 
@@ -2290,7 +2289,7 @@ class BBS:
                 self._note_window_wait(bbs_call)     # Block A: mails wait for the call window
                 continue
             self._release_closed_next_q(bbs_call, bbs_fwd_q, next_q)   # Block A: no call for a stale next queue
-            if not next_q and self._b1_pn_pending(bbs_call, fwd_q_vars, fwd_cfg):
+            if not next_q and self._b1_pending(bbs_call, fwd_q_vars):
                 continue
             # Updating Next Q
             if all((
@@ -2311,21 +2310,22 @@ class BBS:
 
             self._fwd_ports[port_id]['block_fwd_tasks'] = p_tasks
 
-    B1_PN_WAIT_S = 120      # longest wait of a call for a PN in the B1 encoder (62 kB: ~6 s on a small box)
+    B1_WAIT_S = 120         # longest wait of a call for a mail in the B1 encoder (62 kB: ~6 s on a small box)
 
-    def _b1_pn_pending(self, bbs_call: str, fwd_q_vars: dict, fwd_cfg: dict) -> bool:
-        """ TESTBBS>BBS-52 B2: since the B1 encoding of a long mail runs in the background (F1) the call to the
-            partner started before the PN was queued and the first block went without it, despite 'PN before
-            bulletins'. With pn_prio the call waits for such a PN, at most B1_PN_WAIT_S (a PN gone from the queue
-            in the meantime is not waited for longer). """
-        wait = fwd_q_vars.get('b1_pn_wait') or {}
-        if not wait or not fwd_cfg.get('pn_prio', True):
+    def _b1_pending(self, bbs_call: str, fwd_q_vars: dict) -> bool:
+        """ TESTBBS>BBS-52/53 B2: since the B1 encoding of a long mail runs in the background (F1) the call to the
+            partner started before the mail was queued. The first block went without it (a PN despite 'PN before
+            bulletins'), and after that block the send limit ended the session with FF: the mail missed the call
+            altogether and waited for the next one. A new call waits for such a mail, at most B1_WAIT_S (a mail
+            gone from the queue in the meantime is not waited for longer). """
+        wait = fwd_q_vars.get('b1_wait') or {}
+        if not wait:
             return False
         now = time.time()
-        for bid in [b for b, since in wait.items() if now - since > self.B1_PN_WAIT_S]:
+        for bid in [b for b, since in wait.items() if now - since > self.B1_WAIT_S]:
             del wait[bid]
         if wait:
-            BBS_LOG.debug(self._logTag + f"{bbs_call}: call waits for the B1 encoding of PN {', '.join(wait)}")
+            BBS_LOG.debug(self._logTag + f"{bbs_call}: call waits for the B1 encoding of {', '.join(wait)}")
         return bool(wait)
 
     def _process_bbs_next_fwd_q(self, bbs_call: str):
