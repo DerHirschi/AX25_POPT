@@ -2235,6 +2235,8 @@ Fixes:
 - Dire-Wolf-Monitor: Nach dem Anhalten heißt der Menüeintrag „Anzeige fortsetzen“ (vorher weiter „anhalten“).
 - Dateitransfer, AutoBIN-Senden abgebrochen: Der Verlauf und das FT-Protokoll zeigten die ganze Datei als
   gesendet. Jetzt steht dort, was tatsächlich hinausging.
+- Einstellungen › Dateiübertragung: Im Theme „alt“ war mit größerer Schrift die Fußzeile unten abgeschnitten; die
+  Feldzeilen stehen jetzt etwas enger.
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie 'database') hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.

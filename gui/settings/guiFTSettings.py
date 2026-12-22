@@ -15,7 +15,8 @@ from gui.settings.port_settings.common import show_state
 from gui.settings.settings_base import SettingsTab
 
 WRAP = 560
-ROW_PAD = 1         # px above/below a field row: 'Receive' has 15 fields, 2 px was 13 px too tall at +10 % (R40)
+ROW_PAD = 0         # px above/below a field row: 'Receive' has 15 fields and a hint; 1 px was 15 px too tall in the
+                    # theme alt at +10 % (GUI-2>FILETRANSFER-7), 2 px was 13 px too tall in default (R40)
 
 
 class FTSettings(SettingsTab):
