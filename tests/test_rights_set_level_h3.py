@@ -45,9 +45,9 @@ class SetLevelTest(TmpDataDirMixin, unittest.TestCase):
     def test_sets_only_the_level_saves_and_audits(self):
         ent = self.db.get_entry('MD1ABC', add_new=True)
         ent.TYP, ent.rights = 'NODE', {'no_login': ['quit'], 'with_login': []}
-        with mock.patch.object(self.db, 'save_data') as save:
+        with mock.patch.object(self.db, 'save_data_soon') as save:
             self.assertEqual('', rm.set_rights_level('md1abc', 'admin', self.db, by='console'))
-        save.assert_called_once_with()
+        save.assert_called_once_with()      # background save, on disk within 1 s
         self.assertEqual(('admin', 'NODE'), (ent.rights, ent.TYP))
         (args, kw), = self.sec.lines
         self.assertEqual(('rights', 'level_set'), args)
@@ -84,7 +84,7 @@ class GuiAccessByTest(TmpDataDirMixin, unittest.TestCase):
         """ CORE>USERDB-7/8 rule 6: the console tool audits by='console', the window stays 'local' """
         from UserDB.UserDBmain import UserDB
         db, sec = UserDB(), _Sec()
-        with mock.patch('core.security.get_security', return_value=sec), mock.patch.object(db, 'save_data'):
+        with mock.patch('core.security.get_security', return_value=sec), mock.patch.object(db, 'save_data_soon'):
             self.assertEqual('', rm.set_gui_access('MD1ABC', 'viewer', user_db=db, by='console'))
             self.assertEqual('', rm.set_gui_access('MD1ABC', 'viewer', user_db=db))
         self.assertEqual(['console', 'local'], [kw['by'] for _a, kw in sec.lines])

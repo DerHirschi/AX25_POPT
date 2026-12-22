@@ -2,6 +2,7 @@
 TODO: Cleanup/Again/Crap/Bullshit/Kurva
 """
 # import datetime
+import atexit
 import os
 import pickle
 import functools
@@ -235,7 +236,17 @@ class Client(object):
 _CLASS_NAMES = {}
 
 
+SAVE_SOON_DELAY = 0.5      # save_data_soon: default wait to merge requests (seconds)
+SAVE_SOON_MAX = 1.0        # never later than this (KOORDINATION: rights changes on disk within 1 s)
 SAVE_BATCH = 500           # save_data: entries per hold of the lock
+
+
+def save_soon(user_db):
+    """ user_db.save_data_soon() of a real UserDB; stand-ins without it (tests, fakes) save at once as before """
+    if callable(getattr(type(user_db), 'save_data_soon', None)):
+        user_db.save_data_soon()
+    else:
+        user_db.save_data()
 
 
 def _dumps_yielding(snapshot: dict, step: int = 500) -> str:
@@ -285,6 +296,12 @@ class UserDB:
         # print("User-DB Init")
         self._lock = threading.RLock()          # self.db: add/delete/iterate (U5)
         self._save_lock = threading.Lock()      # one write at a time, newest snapshot last
+        # save_data_soon (bug hunt 12 000 entries): writes from a background thread, requests merged
+        self._soon_lock = threading.Lock()
+        self._soon_pending = False
+        self._soon_running = False
+        self._soon_atexit = False
+        self.save_soon_delay = SAVE_SOON_DELAY  # seconds, at most SAVE_SOON_MAX
         self._logTag = "User-DB: "
         self._missing_profiles = set()          # PRIO 62: profile ids already warned about
         self._hold_new = {}                     # call -> [count, ts]: no new entry (Telnet guests, SECURITY SOLL-1)
@@ -1394,9 +1411,58 @@ class UserDB:
         return True
 
     ##########################################
+    def save_data_soon(self):
+        """ Save within save_soon_delay seconds (at most SAVE_SOON_MAX = 1 s) from a background thread; requests
+            meanwhile are merged into one write. For single sysop changes from the GUI (rights, passwords, telnet
+            access): save_data in the GUI thread held it 1.1-1.8 s per click at 12 000 entries. The end of PoPT
+            saves synchronously (save_data, atexit flush_soon); errors are logged as with save_data. """
+        with self._soon_lock:
+            self._soon_pending = True
+            if not self._soon_atexit:
+                self._soon_atexit = True
+                atexit.register(self.flush_soon)
+            if self._soon_running:
+                return
+            self._soon_running = True
+        threading.Thread(target=self._soon_worker, name='UserDBSaveSoon', daemon=True).start()
+
+    def _soon_delay(self) -> float:
+        try:
+            return min(SAVE_SOON_MAX, max(0.0, float(self.save_soon_delay)))
+        except (TypeError, ValueError):
+            return SAVE_SOON_DELAY
+
+    def _soon_worker(self):
+        while True:
+            time.sleep(self._soon_delay())
+            with self._soon_lock:
+                if not self._soon_pending:
+                    self._soon_running = False
+                    return
+                self._soon_pending = False
+            try:
+                self.save_data()
+            except Exception as ex:     # save_data logs its own errors; never lose the worker state
+                logger.error(f"User-DB: background save failed: {ex}")
+
+    def flush_soon(self):
+        """ A requested save_data_soon not written yet: write it now (end of PoPT, atexit). """
+        with self._soon_lock:
+            pending = self._soon_pending
+        if pending:
+            self.save_data()
+
+    @property
+    def save_pending(self) -> bool:
+        return self._soon_pending
+
     def save_data(self):
         # print('Save Client DB')
         logger.info('User-DB: Save User-DB')
+        soon_lock = getattr(self, '_soon_lock', None)     # absent in stand-ins built without __init__ (tests)
+        if soon_lock is not None:
+            with soon_lock:
+                self._soon_pending = False  # this write covers every change requested so far
         if self._save_blocked:
             logger.warning(f"User-DB: not saved: {CFG_user_db_json} could not be read at start")
             return

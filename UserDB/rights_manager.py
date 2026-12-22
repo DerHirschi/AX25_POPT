@@ -13,6 +13,13 @@ from core.rights import Right, RightsRegistry, Policy, default_registry, make_id
 from core.rights.caps import Cap, TELNET_GUEST_DENY, NO_CAPS
 from core.rights.legacy import right_of, user_rights_from_legacy, role_tab_from_levels
 from core.security.remote_lock import is_remote_locked, refused as remote_lock_refused
+
+
+def save_soon(user_db):
+    """ Save the user DB from a background thread, on disk within 1 s (UserDB.save_data_soon); single sysop
+        changes saved the whole DB in the GUI thread before (1.1-1.8 s per click at 12 000 entries) """
+    from UserDB.UserDBmain import save_soon as _save_soon      # late: UserDBmain imports this module
+    _save_soon(user_db)
 #from prp.prp_const import PRP_NACK, PRP_OPT_STATE_UPDATE  # Für NACK-Responses
 PRP_NACK                = b'F'
 PRP_OPT_STATE_UPDATE    = 26 # State Update > PRP Einstellungen/Zustände ändern
@@ -186,7 +193,7 @@ def set_gui_access(call_str: str, role: str, password: str = None, user_db=None,
             entry.gui_pw_hash = hash_password(password, GUI_PW_ITERATIONS)
             entry.gui_pw_set = conv_time_DE_str()
         entry.gui_role = role
-    user_db.save_data()
+    save_soon(user_db)         # background, on disk within 1 s (bug hunt 12 000 entries)
     logger.info(f"PoPT Rights: GUI role of {_base_call_of(call_str)}: {role or '-'}"
                 f"{' (new password)' if role and password is not None else ''}")
     # SECURITY>RECHTE-9 (SOLL W7): service 'web_sys', never the password
@@ -222,7 +229,7 @@ def clear_gui_password(call_str: str, user_db=None) -> str:
     if not entry:
         return 'gui_err_call'
     entry.gui_pw_hash, entry.gui_pw_set = None, ''
-    user_db.save_data()
+    save_soon(user_db)         # background, on disk within 1 s (bug hunt 12 000 entries)
     logger.info(f"PoPT Rights: GUI password of {_base_call_of(call_str)} removed")
     _audit_gui_access('gui_pw_removed', call_str, role=str(getattr(entry, 'gui_role', '') or '-'))
     return ''
@@ -273,7 +280,7 @@ def set_rights_level(call_str: str, level: str, user_db=None, by: str = 'local')
     old = getattr(entry, 'rights', None)
     old = old if isinstance(old, str) and old else ('custom' if isinstance(old, dict) and old else '-')
     entry.rights = level
-    user_db.save_data()
+    save_soon(user_db)         # background, on disk within 1 s (bug hunt 12 000 entries)
     logger.info(f"PoPT Rights: level of {call}: {old} -> {level} ({by})")
     try:
         from core.security import get_security
@@ -687,7 +694,7 @@ class PRPRightsManager:
         entry = self._user_db.get_entry(self._base_call(call_str), add_new=True)
         if entry:
             setattr(entry, 'auth_password', password)  # Neues Feld
-            self._user_db.save_data()  # Speichern
+            save_soon(self._user_db)  # Speichern (background, within 1 s)
             logger.info(f"PoPT Rights: Passwort für {call_str} gesetzt")
 
     def set_prp_password(self, call_str: str, password: str) -> str:
@@ -708,7 +715,7 @@ class PRPRightsManager:
         entry = self._user_db.get_entry(str(call_str).split('-')[0], add_new=False)
         if entry and getattr(entry, 'auth_password', None):
             setattr(entry, 'auth_password', None)
-            self._user_db.save_data()
+            save_soon(self._user_db)
             logger.info(f"PoPT Rights: PRP password of {call_str} removed")
 
     # == Telnet port access (passwords only as hash, see ax25/ax25_ports/telnet/telnet_auth.py)
@@ -728,7 +735,7 @@ class PRPRightsManager:
             if error:
                 return error
         set_access(entry, mode)
-        self._user_db.save_data()
+        save_soon(self._user_db)
         logger.info(f"PoPT Rights: Telnet access for {call_str}: {mode}{' (new password)' if password else ''}")
         return ''
 
@@ -737,7 +744,7 @@ class PRPRightsManager:
         entry = self._user_db.get_entry(call_str.split('-')[0], add_new=False)
         if entry:
             clear_password(entry)
-            self._user_db.save_data()
+            save_soon(self._user_db)
             logger.info(f"PoPT Rights: Telnet password of {call_str} removed")
 
     def get_sys_password(self, call_str: str):

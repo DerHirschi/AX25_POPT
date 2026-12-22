@@ -2,7 +2,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox, simpledialog
 
-from UserDB.UserDBmain import USER_DB
+from UserDB.UserDBmain import USER_DB, save_soon
 from cfg.constant import COLOR_MAP
 from cfg.popt_config import POPT_CFG
 from cfg.string_tab_rights import STR_TABLE_RIGHTS
@@ -443,7 +443,7 @@ class RightLevelEditor(PoPTToplevel):
     @staticmethod
     def _save_together():
         """ U18: level names live in the config and in the User-DB entries - save both now. """
-        USER_DB.save_data()
+        save_soon(USER_DB)          # background, within 1 s (GUI held 1-2 s with big user DBs)
         POPT_CFG.request_save()
 
     def _delete_level(self):
