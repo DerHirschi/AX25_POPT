@@ -539,10 +539,15 @@ _DE_EN = {
     # adjustable status bars (user 22.12., DEV-GUI): group in Settings > General > Display
     'sbsz_top': ('Obere Statusleiste', 'Upper status bar'),
     'sbsz_bottom': ('Untere Statusleiste', 'Lower status bar'),
-    'sbsz_size': ('Schrift (pt)', 'Font (pt)'),
-    'sbsz_pad': ('Abstand (px)', 'Padding (px)'),
     'sbsz_hint': ('Die Höhe der Leiste folgt der Schrift. Wirkt sofort.',
                   'The bar height follows the font. Takes effect at once.'),
+    'sbsz_row': ('Statusleisten (pt / px):', 'Status bars (pt / px):'),
+    'sbsz_top_short': ('oben', 'upper'),
+    'sbsz_bottom_short': ('unten', 'lower'),
+    'sbsz_limit_tip': ('Schriftgröße, jetzt höchstens {} pt: größer nur bei mehr Bildschirmplatz. Ein größerer '
+                       'Wert bleibt gespeichert und gilt, sobald das Fenster Platz hat.',
+                       'Font size, now at most {} pt: larger only with more screen room. A larger value stays '
+                       'saved and applies as soon as the window has room.'),
 }
 
 _TR_MON = {
@@ -553,10 +558,30 @@ _TR_MON = {
     'sbsz_bottom': ('Onderste statusbalk', "Barre d'état du bas", 'Dolní stavový řádek', 'Dolny pasek stanu',
                     'Barra de estado inferior', 'Barra di stato inferiore', 'Нижняя строка состояния',
                     'Нижній рядок стану', 'Barra de estado inferior'),
-    'sbsz_size': ('Letter (pt)', 'Police (pt)', 'Písmo (pt)', 'Czcionka (pt)', 'Fonte (pt)', 'Carattere (pt)',
-                  'Шрифт (pt)', 'Шрифт (pt)', 'Fuente (pt)'),
-    'sbsz_pad': ('Marge (px)', 'Marge (px)', 'Odsazení (px)', 'Odstęp (px)', 'Margem (px)', 'Margine (px)',
-                 'Отступ (px)', 'Відступ (px)', 'Margen (px)'),
+    'sbsz_row': ('Statusbalken (pt / px):', "Barres d'état (pt / px) :", 'Stavové řádky (pt / px):',
+                 'Paski stanu (pt / px):', 'Barras de estado (pt / px):', 'Barre di stato (pt / px):',
+                 'Строки состояния (pt / px):', 'Рядки стану (pt / px):', 'Barras de estado (pt / px):'),
+    'sbsz_top_short': ('boven', 'haut', 'horní', 'górny', 'superior', 'sopra', 'верх', 'верх', 'arriba'),
+    'sbsz_bottom_short': ('onder', 'bas', 'dolní', 'dolny', 'inferior', 'sotto', 'низ', 'низ', 'abajo'),
+    'sbsz_limit_tip': ('Lettergrootte, nu hoogstens {} pt: groter alleen met meer schermruimte. Een grotere waarde '
+                       'blijft bewaard en geldt zodra het venster ruimte heeft.',
+                       "Taille de police, maintenant au plus {} pt : plus grand seulement avec plus d'espace "
+                       "d'écran. Une valeur plus grande reste enregistrée et s'applique dès que la fenêtre a la "
+                       "place.",
+                       'Velikost písma, nyní nejvýše {} pt: větší jen s více místem na obrazovce. Větší hodnota '
+                       'zůstane uložena a platí, jakmile má okno místo.',
+                       'Rozmiar czcionki, teraz najwyżej {} pt: większy tylko przy większym ekranie. Większa '
+                       'wartość zostaje zapisana i działa, gdy okno ma miejsce.',
+                       'Tamanho da fonte, agora no máximo {} pt: maior só com mais espaço no ecrã. Um valor maior '
+                       'fica guardado e vale assim que a janela tiver espaço.',
+                       'Dimensione del carattere, ora al massimo {} pt: più grande solo con più spazio sullo '
+                       'schermo. Un valore maggiore resta salvato e vale appena la finestra ha spazio.',
+                       'Размер шрифта, сейчас не больше {} pt: больше только при большем экране. Большее значение '
+                       'сохраняется и действует, как только в окне хватит места.',
+                       'Розмір шрифту, зараз не більше {} pt: більше лише за більшого екрана. Більше значення '
+                       'зберігається і діє, щойно у вікні вистачить місця.',
+                       'Tamaño de fuente, ahora como máximo {} pt: mayor solo con más espacio de pantalla. Un '
+                       'valor mayor queda guardado y vale en cuanto la ventana tenga espacio.'),
     'sbsz_hint': ('De hoogte van de balk volgt de letter. Werkt meteen.',
                   'La hauteur de la barre suit la police. Effet immédiat.',
                   'Výška řádku se řídí písmem. Platí hned.',

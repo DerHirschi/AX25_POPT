@@ -898,6 +898,15 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             except tk.TclError as ex:
                 logger.warning(f"GUI-Main: status bar size: {ex}")
 
+    def stat_bar_limits(self) -> dict:
+        """ {'top': n, 'bottom': n}: the largest font size each status bar takes in the window as it is now """
+        out = {}
+        for name, bar in (('top', getattr(self, 'AX25StatusBar', None)), ('bottom', getattr(self, 'ConnStatusBar', None))):
+            limit = getattr(bar, 'size_limit', None)
+            if limit is not None:
+                out[name] = limit
+        return out
+
     def apply_status_bars(self):
         """ GUI-79: show/hide the channel status bars (quick settings 'Global'), at once, for all channels.
         Shown again in their old place: top bar first, bottom bar at the bottom edge of the QSO frame. """

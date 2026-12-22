@@ -82,6 +82,48 @@ class TestApplySize(unittest.TestCase):
         self.assertEqual(self.bar.winfo_reqheight(), h1 + 4)
 
 
+class TestFitSize(unittest.TestCase):
+    """ KOORDINATION 22.12.: only as large as the room allows; the wanted value is kept by the caller """
+    def setUp(self):
+        try:
+            self.root = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.root.geometry('190x80+0+0')
+        self.bar = tk.Frame(self.root)
+        self.bar.pack(fill='x')
+        for n in range(4):
+            tk.Label(self.bar, text=f'field {n}', font=(FAMILY, sb.STAT_BAR_SIZE)).pack(side='left')
+        self.root.update()
+
+    def tearDown(self):
+        self.root.destroy()
+
+    def test_limited_to_the_room(self):
+        applied, limit = sb.fit_size(self.bar, sb.STAT_BAR_SIZE_RANGE[1], 0)
+        self.root.update_idletasks()
+        self.assertEqual(applied, limit)
+        self.assertLess(limit, sb.STAT_BAR_SIZE_RANGE[1])
+        self.assertLessEqual(self.bar.winfo_reqwidth(), self.bar.winfo_width())
+
+    def test_room_enough_takes_the_wanted_size(self):
+        self.root.geometry('1200x80')
+        self.root.update()
+        self.assertEqual(sb.fit_size(self.bar, 12, 0), (12, sb.STAT_BAR_SIZE_RANGE[1]))
+
+    def test_never_below_default_when_full(self):
+        self.root.geometry('60x80')
+        self.root.update()
+        applied, limit = sb.fit_size(self.bar, 13, 0)
+        self.assertEqual((applied, limit), (sb.STAT_BAR_SIZE, sb.STAT_BAR_SIZE))
+        self.assertEqual(sb.fit_size(self.bar, 7, 0)[0], 7)          # smaller always allowed
+
+    def test_not_laid_out_no_limit(self):
+        bar = tk.Frame(self.root)
+        tk.Label(bar, text='x', font=(FAMILY, sb.STAT_BAR_SIZE)).pack()
+        self.assertEqual(sb.fit_size(bar, 12, 1), (12, sb.STAT_BAR_SIZE_RANGE[1]))
+
+
 class TestModel(unittest.TestCase):
     def test_round_trip_old_config_without_keys(self):
         gui, unit, log = start()
@@ -131,7 +173,16 @@ class TestTab(TabTest):
             def apply_stat_bar_size():
                 test.applied.append(1)
 
+            @staticmethod
+            def stat_bar_limits():
+                return {'top': 10}
+
         self.tab._root_win.get_root_gui = lambda: MainGui()
+        # rebuild with the main window known (the limits are read while building)
+        from gui.settings.guiGeneralSettings import GeneralSettings
+        notebook = self.tab.master
+        self.tab = GeneralSettings(notebook, self.tab._root_win)
+        self.root.update()
 
     def test_spinboxes_present_with_defaults(self):
         for field in model.STAT_BAR_FIELDS:
@@ -145,6 +196,21 @@ class TestTab(TabTest):
         self.assertEqual(self.applied, [1])
         if 'gui_parm_stat_bar_bottom_size' in self.cfg.load_guiPARM_main():
             self.assertEqual(self.cfg.load_guiPARM_main()['gui_parm_stat_bar_bottom_size'], 12)
+
+    def test_size_box_shows_the_limit(self):
+        boxes = {}
+        for w in self._all(self.tab):
+            if w.winfo_class() == 'TSpinbox':
+                boxes[str(w.cget('textvariable'))] = w
+        top = boxes[str(self.tab._vars['sb_top_size'])]
+        bottom = boxes[str(self.tab._vars['sb_bottom_size'])]
+        self.assertEqual(float(top.cget('to')), 10)
+        self.assertEqual(float(bottom.cget('to')), sb.STAT_BAR_SIZE_RANGE[1])
+
+    def _all(self, w):
+        for c in w.winfo_children():
+            yield c
+            yield from self._all(c)
 
     def test_error_applies_nothing(self):
         self.tab._vars['sb_top_pad'].set('99')

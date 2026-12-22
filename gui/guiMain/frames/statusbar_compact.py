@@ -72,6 +72,33 @@ def _font_parts(w):
         return None
 
 
+def fit_size(bar, size: int, pad: int) -> tuple:
+    """ KOORDINATION 22.12.: the size the main frame can take - the bar must not be wider than the room it has
+    (at 1280x720 the upper bar is full at the default size already). Applies the largest size <= size that fits
+    (never below STAT_BAR_SIZE) and returns (applied size, largest size that fits now). """
+    try:
+        room = bar.winfo_width()
+    except tk.TclError:
+        room = 0
+    if room <= 1:                       # not laid out yet: no limit known, as asked
+        apply_size(bar, size, pad)
+        return size, STAT_BAR_SIZE_RANGE[1]
+
+    def fits(s):
+        apply_size(bar, s, pad)
+        bar.update_idletasks()
+        return bar.winfo_reqwidth() <= room
+
+    limit = STAT_BAR_SIZE
+    for s in range(STAT_BAR_SIZE_RANGE[1], STAT_BAR_SIZE, -1):
+        if fits(s):
+            limit = s
+            break
+    applied = max(min(size, limit), min(size, STAT_BAR_SIZE))
+    apply_size(bar, applied, pad)
+    return applied, limit
+
+
 def apply_size(widget, size: int, pad: int):
     """ font size and padding for every widget of a bar; fonts keep their family, style and offset
         (e.g. the encoding menu one point smaller) """

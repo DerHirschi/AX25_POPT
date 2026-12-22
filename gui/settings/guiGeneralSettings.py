@@ -15,6 +15,7 @@ from cfg.popt_config import POPT_CFG
 from cfg.units import METRIC, IMPERIAL, WIND_UNITS
 from fnc.os_fnc import is_linux
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.settings import general_model as model
 from gui.settings.port_settings.common import state_color
 from gui.settings.settings_base import SettingsTab
@@ -64,6 +65,8 @@ class GeneralSettings(SettingsTab):
         self._build_shutdown(right, form)
         self._build_guestbook(right, form)
         self._build_logs(right, form)
+        if not self._remote:
+            self._build_stat_bars(right, form)
         error_label = ttk.Label(self, anchor='w', justify='left')
         error_label.grid(row=1, column=0, sticky='we', pady=(4, 0))
         self.set_error_label(error_label)
@@ -137,22 +140,36 @@ class GeneralSettings(SettingsTab):
         ttk.Combobox(frame, textvariable=self._var('style', form['style']), values=styles, state='readonly',
                      width=max(len(t) for t in styles) + 1).grid(row=1, column=1, sticky='w', pady=2)
         self._hint(frame, 2, 'cfg_gen_restart_hint')
-        self._build_stat_bars(frame, 3, form)
 
-    def _build_stat_bars(self, frame, row: int, form):
-        """ user 22.12.: font size and padding of the upper and the lower status bar, applied at once on save """
-        bars = ttk.Frame(frame)
-        bars.grid(row=row, column=0, columnspan=3, sticky='w', pady=(4, 0))
-        ttk.Label(bars, text=self._get('sbsz_size')).grid(row=0, column=1, sticky='w', padx=(0, 8))
-        ttk.Label(bars, text=self._get('sbsz_pad')).grid(row=0, column=2, sticky='w')
-        for line, bar in enumerate(('top', 'bottom'), start=1):
-            ttk.Label(bars, text=self._get('sbsz_' + bar)).grid(row=line, column=0, sticky='w', padx=(0, 10))
-            for column, what in enumerate(('size', 'pad'), start=1):
+    def _build_stat_bars(self, parent, form):
+        """ user 22.12.: font size and padding of the upper and the lower status bar, applied at once on save.
+        One compact line below the right column: the page must not scroll at 1280x720 (no room for a group).
+        The size spin box goes only up to what the main window takes now (KOORDINATION 22.12.). """
+        line = ttk.Frame(parent)
+        line.grid(row=4, column=0, sticky='w', padx=(10, 10), pady=(0, 4))
+        ttk.Label(line, text=self._get('sbsz_row')).pack(side='left', padx=(0, 8))
+        limits = self._stat_bar_limits()
+        for bar in ('top', 'bottom'):
+            ttk.Label(line, text=self._get('sbsz_' + bar + '_short')).pack(side='left', padx=(6, 4))
+            for what in ('size', 'pad'):
                 field = f'sb_{bar}_{what}'
                 _key, (low, high), _default = model.STAT_BAR_FIELDS[field]
-                ttk.Spinbox(bars, from_=low, to=high, width=4, textvariable=self._var(field, form[field])).grid(
-                    row=line, column=column, sticky='w', padx=(0, 8), pady=1)
-        self._hint(frame, row + 1, 'sbsz_hint')
+                if what == 'size':
+                    high = max(low, min(high, limits.get(bar, high)))
+                box = ttk.Spinbox(line, from_=low, to=high, width=3, textvariable=self._var(field, form[field]))
+                box.pack(side='left', padx=(0, 2))
+                tip = self._get('sbsz_hint')
+                if what == 'size':
+                    tip = self._get('sbsz_limit_tip').format(high) + ' ' + tip
+                Tooltip(box, tip)
+
+    def _stat_bar_limits(self) -> dict:
+        get_main = getattr(self._root_win, 'get_root_gui', None)
+        limits = getattr(get_main() if get_main else None, 'stat_bar_limits', None)
+        try:
+            return dict(limits()) if limits is not None else {}
+        except Exception:           # no main window (tests, remote): the schema limits
+            return {}
 
     def _build_guestbook(self, parent, form):
         """ Guestbook of the node CLI (SHOUT/GUEST, DEV-CLI): switch and three limits (cfg/guestbook_cfg.py). """
