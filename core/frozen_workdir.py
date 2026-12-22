@@ -39,7 +39,7 @@ def enter_exe_folder(frozen=None, executable=None, chdir=os.chdir) -> str:
         return TEXT.format(folder=folder, reason=f'{type(ex).__name__}: {ex}')
     probe = os.path.join(folder, f'.popt_write_test_{os.getpid()}')
     try:
-        with open(probe, 'w') as f:
+        with open(probe, 'w', encoding='utf-8') as f:
             f.write('x')
         os.remove(probe)
     except OSError as ex:
