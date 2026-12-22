@@ -420,6 +420,99 @@ class TestConsole(_Case):
             parse_args(['--notify', 'maybe'])
 
 
+class TestDroppedMessage(_Case):
+    """ spec finding S15: after the hub gave a message up, a later message with the same text reaches every chat """
+
+    def test_dropped_message_forgets_the_chats(self):
+        target = self.target()
+        self.fake.fail_chats = {1002}
+        self.assertFalse(target.send('Port 1 is not running'))      # 1001 has it, 1002 failed
+        target.dropped('Port 1 is not running')                     # hub: last attempt failed
+        self.fake.fail_chats = set()
+        self.assertTrue(target.send('Port 1 is not running'))       # the same event later: a new message
+        self.assertEqual(self.fake.sent, [(1001, 'Port 1 is not running'), (1001, 'Port 1 is not running'),
+                                          (1002, 'Port 1 is not running')])
+
+    def test_dropped_other_text_keeps_the_retry_state(self):
+        target = self.target()
+        self.fake.fail_chats = {1002}
+        self.assertFalse(target.send('alarm'))
+        target.dropped('something else')
+        self.fake.fail_chats = set()
+        self.assertTrue(target.send('alarm'))                       # retry: 1001 not twice
+        self.assertEqual(self.fake.sent, [(1001, 'alarm'), (1002, 'alarm')])
+
+
+class _RecTarget:
+    min_gap_s = 0.0
+    local = True
+    skip_categories = frozenset()
+
+    def __init__(self, fail=True, broken_hook=False):
+        self.fail, self.broken_hook = fail, broken_hook
+        self.sent, self.given_up = [], []
+
+    def problem(self):
+        return ''
+
+    def send(self, text):
+        self.sent.append(text)
+        return not self.fail
+
+    def dropped(self, text):
+        if self.broken_hook:
+            raise RuntimeError('hook failed')
+        self.given_up.append(text)
+
+
+class TestHubTellsTheTarget(unittest.TestCase):
+
+    def _hub(self):
+        from core.notify.hub import NotifyHub
+        return NotifyHub(lambda: {}, station_call=lambda: 'MD1ABC')
+
+    def test_last_failed_attempt(self):
+        from collections import deque
+        from core.notify import hub as hub_mod
+        hub, target = self._hub(), _RecTarget()
+        box = deque([hub_mod._Out('Port 1 is not running')])
+        for i in range(hub_mod.MAX_TRIES):
+            self.assertEqual(target.given_up, [], i)
+            self.assertFalse(hub._send_one('rec', target, box, 1000.0 + i))
+        self.assertEqual(target.given_up, ['Port 1 is not running'])
+        self.assertEqual(len(box), 0)
+
+    def test_delivered_is_not_dropped(self):
+        from collections import deque
+        from core.notify import hub as hub_mod
+        hub, target = self._hub(), _RecTarget(fail=False)
+        self.assertTrue(hub._send_one('rec', target, deque([hub_mod._Out('x')]), 1000.0))
+        self.assertEqual(target.given_up, [])
+
+    def test_full_outbox(self):
+        from core.notify import hub as hub_mod
+        hub, target = self._hub(), _RecTarget()
+        hub._targets['rec'] = ({}, target)
+        for i in range(hub_mod.OUTBOX_MAX + 1):
+            hub._queue_out('rec', f'msg {i}')
+        self.assertEqual(target.given_up, ['msg 0'])
+
+    def test_broken_hook_does_not_stop_the_hub(self):
+        from collections import deque
+        from core.notify import hub as hub_mod
+        hub, target = self._hub(), _RecTarget(broken_hook=True)
+        out = hub_mod._Out('x')
+        out.tries = hub_mod.MAX_TRIES - 1
+        box = deque([out])
+        self.assertFalse(hub._send_one('rec', target, box, 1000.0))
+        self.assertEqual(len(box), 0)
+        self.assertEqual(hub.failed, 1)
+
+    def test_base_class_hook_is_a_no_op(self):
+        from core.notify.targets import NotifyTarget
+        self.assertIsNone(NotifyTarget('x', {}).dropped('text'))
+
+
 class TestHubWithTelegram(_Case):
 
     def test_hub_delivers_and_status_text(self):

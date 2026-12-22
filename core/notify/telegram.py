@@ -178,6 +178,11 @@ class TelegramTarget(NotifyTarget):
             self._done = (None, set())
         return ok
 
+    def dropped(self, text: str):
+        """ the hub gave text up: a later message with the same text goes to every chat again (S15) """
+        if self._done[0] == text:
+            self._done = (None, set())
+
     # -- /status (long polling)
     def attach(self, hub):
         """ Called by the hub after creation: start the command poller if wanted """

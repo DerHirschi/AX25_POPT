@@ -407,7 +407,7 @@ class NotifyHub:
     def _queue_out(self, name, body):
         box = self._outbox.setdefault(name, deque())
         if len(box) >= OUTBOX_MAX:
-            box.popleft()
+            self._given_up(name, box.popleft())
             self.dropped += 1
         box.append(_Out(body[:MAX_TEXT]))
 
@@ -476,12 +476,25 @@ class NotifyHub:
             return True
         out.tries += 1
         if out.tries >= MAX_TRIES:
-            box.popleft()
+            self._given_up(name, box.popleft(), target)
             self.failed += 1
             log_throttled(logger, logging.WARNING, ('notify', 'dropped', name),      # audit N2
                           f"Notify: target {name}: message dropped after {MAX_TRIES} attempts ({self.failed} in all)")
         self._next_send[name] = now + RETRY_BASE_S * (2 ** max(0, out.tries - 1))
         return False
+
+    def _given_up(self, name, out, target=None):
+        """ tell the target a message is dropped, so retry state (Telegram: chats that have it) does not
+        suppress a later message with the same text (spec finding S15) """
+        if target is None:
+            entry = self._targets.get(name)          # (cfg, target)
+            target = entry[1] if entry else None
+        if target is None:
+            return
+        try:
+            target.dropped(out.text)
+        except Exception as ex:     # a target hook never stops the hub; the drop itself is logged by the caller
+            logger.debug(f"Notify: {name}: dropped(): {ex!r}")
 
     def _probe_ports(self, now):
         try:

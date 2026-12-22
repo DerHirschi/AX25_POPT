@@ -41,6 +41,10 @@ class NotifyTarget:
     def send(self, text: str) -> bool:
         raise NotImplementedError
 
+    def dropped(self, text: str):
+        """ The hub gave this message up (last attempt failed, or pushed out of a full outbox): forget any
+        per-message state kept for retries. Never raises. """
+
     def close(self):
         pass
 

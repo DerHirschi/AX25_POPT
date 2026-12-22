@@ -2974,6 +2974,9 @@ Fixes:
   Start mit einem Traceback ab. Jetzt nennt eine Zeile auf der Konsole (Deutsch und Englisch) den Ordner und den
   Grund, und PoPT läuft ohne diese Logdateien weiter. Sobald der Ordner wieder beschreibbar ist, wird geschrieben.
   Gehört der Ordner dem Nutzer, stellt PoPT die Rechte wie bisher selbst richtig.
+- Benachrichtigungen/Telegram: Gab der Hub eine Meldung nach 4 Versuchen auf, ließ eine spätere gleiche Meldung
+  (z. B. derselbe Port fällt wieder aus) die Chats aus, die die aufgegebene schon hatten. Jetzt erreicht sie wieder
+  alle Chats.
 - Fällt die Datenbank im Betrieb aus (v. a. MySQL), steht das jetzt als Systemzeile im Monitor und geht als
   Benachrichtigung (Kategorie „Datenbank“) hinaus. Bisher stand es nur im Log, und BBS-Mails, APRS-Daten und Statistik
   gingen still verloren.
