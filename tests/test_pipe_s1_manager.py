@@ -42,8 +42,8 @@ class _Loop:
         self.channels = []
         self.stopped = False
 
-    def add(self, backend, limit=None, name=''):
-        ch = Channel(backend, name=name)
+    def add(self, backend, limit=64 * 1024, name='', line_mode='raw'):
+        ch = Channel(backend, limit, name=name, line_mode=line_mode)
         self.channels.append(ch)
         return ch
 

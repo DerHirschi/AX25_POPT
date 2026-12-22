@@ -13,6 +13,7 @@ Texts (c_text, send_at_init) are UTF-8 like in the old pipe. Tk-free, Python >= 
 from functools import partial
 
 from cfg.default_config import PIPE_TCP_DEFAULT_ADDR
+from cfg.pipe_cfg import LIMITS, LINE_MODES
 
 TXT_ENCODING = 'UTF-8'
 
@@ -39,6 +40,23 @@ def _int(cfg: dict, key: str, default: int) -> int:
         return default
 
 
+def clamped(cfg: dict, key: str, default: int) -> int:
+    """ a number of cfg within cfg/pipe_cfg.LIMITS (S8: the one source for the schema, run time and GUI) """
+    low, high = LIMITS[key]
+    return max(low, min(high, _int(cfg, key, default)))
+
+
+def queue_limit(cfg: dict) -> int:
+    """ bytes per direction and pipe (pipe_be_queue_kib, 4-1024 KiB, default 64) """
+    return clamped(cfg, 'pipe_be_queue_kib', 64) * 1024
+
+
+def line_mode(cfg: dict) -> str:
+    """ 'raw' (bytes unchanged) or 'text' (CR <-> LF at the AX.25 edge); anything else is 'raw' """
+    mode = cfg.get('pipe_parm_line_mode', 'raw')
+    return mode if mode in LINE_MODES else 'raw'
+
+
 def make_backend(cfg: dict, port_id: int = -1, reconnect: bool = True):
     """ the backend of cfg; ValueError for an unknown backend name (validate() keeps those out) """
     backend = str(cfg.get('pipe_parm_backend', 'file') or 'file')
@@ -47,7 +65,7 @@ def make_backend(cfg: dict, port_id: int = -1, reconnect: bool = True):
     flush = bool(cfg.get('pipe_be_flush_rx_at_init', False))
     if backend == 'file':
         from core.pipe.backends.file_dev import FileBackend
-        poll = max(1, _int(cfg, 'pipe_parm_pipe_loop_timer', 10))
+        poll = clamped(cfg, 'pipe_parm_pipe_loop_timer', 10)
         return FileBackend(tx_path=str(cfg.get('pipe_parm_pipe_tx', '') or ''),
                            rx_path=str(cfg.get('pipe_parm_pipe_rx', '') or ''), poll_s=poll)
     if backend == 'tcp-server':
@@ -72,6 +90,8 @@ def file_c_text(cfg: dict, channel):
     """ the file backend has no 'connected' moment: c_text goes to air at start, as in the old pipe """
     if str(cfg.get('pipe_parm_backend', 'file') or 'file') == 'file':
         text = _txt(cfg, 'pipe_parm_c_text')
+        if text and channel.conv_to_ax25 is not None:
+            text = channel.conv_to_ax25.convert(text)
         if text:
             channel.to_ax25.put(text)
 
@@ -89,10 +109,10 @@ class UiPipe:
         cmd_pf = cfg.get('pipe_parm_cmd_pf', (False, False)) or (False, False)
         return UiPipeEndpoint(self.channel, partial(self.loop.put, self.channel),
                               own_call=str(cfg.get('pipe_parm_own_call', '')), dest=address[0] if address else '',
-                              via=tuple(address[1:]), pid=_int(cfg, 'pipe_parm_pid', 0xF0),
-                              cmd_pf=(bool(cmd_pf[0]), bool(cmd_pf[1])), paclen=_int(cfg, 'pipe_parm_PacLen', 128),
-                              maxframe=_int(cfg, 'pipe_parm_MaxFrame', 3),
-                              max_pac_delay_s=float(_int(cfg, 'pipe_parm_MaxPacDelay', 30)))
+                              via=tuple(address[1:]), pid=clamped(cfg, 'pipe_parm_pid', 0xF0),
+                              cmd_pf=(bool(cmd_pf[0]), bool(cmd_pf[1])), paclen=clamped(cfg, 'pipe_parm_PacLen', 128),
+                              maxframe=clamped(cfg, 'pipe_parm_MaxFrame', 3),
+                              max_pac_delay_s=float(clamped(cfg, 'pipe_parm_MaxPacDelay', 30)))
 
     def counters(self) -> dict:
         out = dict(rx_frames=0, tx_frames=0, dropped_frames=0)

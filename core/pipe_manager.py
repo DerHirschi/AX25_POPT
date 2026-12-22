@@ -23,11 +23,11 @@ from functools import partial
 
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
+from cfg.pipe_cfg import BACKENDS        # one source with the schema (S8)
 from cfg.popt_config import POPT_CFG
 from core.pipe.loop import PipeLoop
-from core.pipe.runtime import ConnPipe, UiPipe, file_c_text, make_backend
+from core.pipe.runtime import ConnPipe, UiPipe, clamped, file_c_text, line_mode, make_backend, queue_limit
 
-BACKENDS = ('file', 'serial', 'tcp-server', 'tcp-client')
 MAX_PORT_ID = 9         # cfg.constant.MAX_PORTS - 1 (read at run time where possible)
 STOP_WAIT_S = 0.5       # stop/replace of a UI pipe waits at most this long for the loop to close its backend
 
@@ -217,15 +217,16 @@ class PipeManager:
             port_id = int(getattr(getattr(conn, 'own_port', None), 'port_id', -1))
             backend = make_backend(cfg, port_id=port_id, reconnect=reconnect)
             loop = self._get_loop()
-            channel = loop.add(backend, name=f'{key} {getattr(conn, "uid", "")}')
+            channel = loop.add(backend, limit=queue_limit(cfg), name=f'{key} {getattr(conn, "uid", "")}',
+                               line_mode=line_mode(cfg))
         except Exception as ex:
             logger.error(f"Pipe-Manager: pipe on connection {getattr(conn, 'uid', '?')} not built: {ex!r}")
             self._last_error[key] = f'not built: {ex!r}'[:200]
             return False
         token = object()
         endpoint = ConnPipeEndpoint(channel, partial(loop.put, channel), partial(self._on_conn_end, token),
-                                    paclen=int(cfg.get('pipe_parm_PacLen', 0) or 0),
-                                    maxframe=int(cfg.get('pipe_parm_MaxFrame', 0) or 0))
+                                    paclen=clamped(cfg, 'pipe_parm_PacLen', 0),
+                                    maxframe=clamped(cfg, 'pipe_parm_MaxFrame', 0))
         file_c_text(cfg, channel)
         with self._lock:
             self._conns[token] = ConnPipe(key, cfg, channel, endpoint, conn)
@@ -288,7 +289,8 @@ class PipeManager:
         if new:
             try:
                 loop = self._get_loop()
-                channel = loop.add(make_backend(cfg, port_id=port_id, reconnect=True), name=key)
+                channel = loop.add(make_backend(cfg, port_id=port_id, reconnect=True), limit=queue_limit(cfg),
+                                   name=key, line_mode=line_mode(cfg))
             except Exception as ex:
                 logger.error(f"Pipe-Manager: UI pipe {key} not built: {ex!r}")
                 self._last_error[key] = f'not built: {ex!r}'[:200]
