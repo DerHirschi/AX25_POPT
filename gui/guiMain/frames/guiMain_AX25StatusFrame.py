@@ -6,6 +6,8 @@ from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB
 from cfg.constant import FONT_STAT_BAR, STAT_BAR_TXT_CLR, COLOR_MAP, STATUS_BG
 from cfg.popt_config import POPT_CFG
 from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE, compact, bar_cfg, fit_size
+from gui.guiMain.frames.ax25_details import DetailsPane
+from gui.gui_classes.guiCL_tooltip import Tooltip
 from fnc.str_fnc import get_strTab
 
 
@@ -38,7 +40,10 @@ class AX25StatusFrame(ttk.Frame):
         self.ts_box_var         = tk.IntVar(self)
         self.ansi_var           = tk.IntVar(self)       # G8
         # ================================
+        # user 22.12.: protocol details fold out under the bar (closed by default, remembered)
+        self.details_open = bool(POPT_CFG.load_guiPARM_main().get('gui_parm_ax25_details_open', False))
         self._init_ax25status_frame()
+        self._init_details()
         compact(self)                   # GUI-79 (a): no vertical padding
         self.apply_size()
         self.bind('<Configure>', self._on_size_room, add='+')
@@ -63,9 +68,41 @@ class AX25StatusFrame(ttk.Frame):
         self._size_job = self.after(300, refit)
 
     # ===========================================
+    def _tr(self, key):
+        return get_strTab(key, POPT_CFG.get_guiCFG_language())
+
+    def _label_fg(self):
+        fg, _bg = self._get_colorMap()
+        return 'grey65' if fg.lower() in ('#ffffff', 'white') else 'grey35'
+
+    def _init_details(self):
+        fg, bg = self._get_colorMap()
+        self._details = DetailsPane(self, self._tr, fg, bg, self._label_fg())
+        self._details_arrow.bind('<Button-1>', lambda _e: self.toggle_details())
+        Tooltip(self._details_arrow, self._tr('gtab_ax25d_tip'))
+        self._place_details()
+
+    def _place_details(self):
+        self._details_arrow.configure(text='\u25be' if self.details_open else '\u25b8')     # down / right
+        if self.details_open:
+            self._details.pack(side='top', fill='x', expand=False)
+            self._details.show(self._gui_root.get_conn(self._gui_root.channel_index))
+        else:
+            self._details.pack_forget()
+
+    def toggle_details(self):
+        """ the arrow: open or close the protocol details (saved with the window, guiMain._save_GUIvars) """
+        self.details_open = not self.details_open
+        self._place_details()
+
+    # ===========================================
     def _init_ax25status_frame(self):
         statusBa_frame = ttk.Frame(self, height=18)
         statusBa_frame.pack(expand=False, fill='x')
+        fg0, bg0 = self._get_colorMap()
+        self._details_arrow = tk.Label(statusBa_frame, text='\u25b8', font=(FONT_STAT_BAR, STAT_BAR_SIZE),
+                                       bg=bg0, fg=fg0, padx=3, cursor='hand2')
+        self._details_arrow.pack(side='left')
 
         name_f      = ttk.Frame(statusBa_frame, width=60)
         stat_f      = ttk.Frame(statusBa_frame, width=40)
@@ -217,6 +254,8 @@ class AX25StatusFrame(ttk.Frame):
     def update_status_bar(self):
         ret = False
         station = self._gui_root.get_conn(self._gui_root.channel_index)
+        if self.details_open:
+            self._details.show(station)
         fg, bg = self._get_colorMap()
         if station is not None:
             from_call = str(station.my_call_str)

@@ -1,0 +1,131 @@
+"""Main window (sketch accepted by the user 22.12.): protocol details that fold out under the upper status bar.
+
+The upper bar itself stays as it was; a small arrow at its left end opens three rows with the values a sysop
+looks for when a link is slow: timers with their limits, sequence numbers, window, packet length, round trip,
+protocol, port, digipeaters, bytes and compression. Closed (the default) they take no room. Only values the
+connection really has are shown - nothing is estimated.
+
+rows(station, tr) is Tk-free (tests); DetailsPane draws them; comp_snapshot(conn) is the one way the GUI reads the
+compression state (DEV-FileTransfer: CompLink.snapshot(), not attached to a connection yet - then None).
+"""
+import time
+import tkinter as tk
+
+from cfg.constant import FONT_STAT_BAR
+from gui.guiMain.frames.statusbar_compact import STAT_BAR_SIZE
+
+VALUE_FONT = 'DejaVu Sans Mono'     # Tk falls back to the default monospace font when it is missing
+ROWS, PAIRS = 3, 5
+
+
+def comp_snapshot(conn):
+    """ the compression state of a connection as DEV-FileTransfer's CompLink.snapshot() gives it, or None """
+    for name in ('comp_link', '_comp_link', 'comp'):
+        link = getattr(conn, name, None)
+        snap = getattr(link, 'snapshot', None)
+        if callable(snap):
+            try:
+                value = snap()
+            except Exception:       # a broken link object must not stop the status bar
+                return None
+            return value if isinstance(value, dict) else None
+    return None
+
+
+def _rest(deadline, now) -> str:
+    if not deadline:
+        return '-'
+    return str(max(0, int(deadline - now)))
+
+
+def _kb(n) -> str:
+    try:
+        n = int(n)
+    except (TypeError, ValueError):
+        return '-'
+    return f'{n}' if n < 1024 else f'{n / 1024:.1f}k'
+
+
+def comp_text(snap, tr) -> str:
+    if not snap:
+        return '-'
+    state = snap.get('state', 'off')
+    if state == 'off':
+        return tr('gtab_ax25d_comp_peer') if snap.get('peer_can') else tr('gtab_ax25d_off')
+    if state == 'on':
+        pct = snap.get('saved_pct')
+        return tr('gtab_ax25d_on') + (f' {pct} %' if pct not in (None, '') else '')
+    return str(state)
+
+
+def rows(station, tr, now=None) -> list:
+    """ [[(label, value) * PAIRS] * ROWS] of a connection; tr(key) gives the label text """
+    now = time.time() if now is None else now
+    port_cfg = getattr(station, 'get_port_cfg', {}) or {}
+    t2 = getattr(station, 'get_param_T2', 0) or 0
+    t2_auto = ' A' if port_cfg.get('parm_T2_auto', True) else ''
+    t3_parm = getattr(station, '_parm_T3', None)
+    t3 = _rest(getattr(station, 't3', 0), now) + (f' / {int(t3_parm)} s' if t3_parm else ' s')
+    rtt = getattr(station, 'RTT_Timer', None)
+    rtt_text = '{:.1f} / {:.1f} s'.format(getattr(rtt, 'rtt_last', 0.0), getattr(rtt, 'rtt_average', 0.0)) \
+        if rtt is not None else '-'
+    maxframe = getattr(station, 'parm_MaxFrame', '-')
+    if getattr(station, 'parm_MaxFrameAuto', False):
+        maxframe = f'{maxframe} A'
+    modulo = getattr(station, 'modulo', 8)
+    via = [str(c) for c in (getattr(station, 'via_calls', None) or [])]
+    port = getattr(station, 'port_id', '-')
+    port_name = getattr(station, 'port_name', '')
+    return [
+        [(tr('gtab_ax25d_t1'), _rest(getattr(station, 't1', 0), now) + ' s'),
+         (tr('gtab_ax25d_t2'), f'{int(t2 * 1000)} ms{t2_auto}'),
+         (tr('gtab_ax25d_t3'), t3),
+         (tr('gtab_ax25d_n2'), f"{getattr(station, 'n2', 0)} / {getattr(station, 'parm_N2', '-')}"),
+         (tr('gtab_ax25d_rtt'), rtt_text)],
+        [(tr('gtab_ax25d_vsvr'), f"{getattr(station, 'vs', 0)} / {getattr(station, 'vr', 0)}"),
+         (tr('gtab_ax25d_unack'), f"{getattr(station, 'get_unACK_buff_len', 0)} / {maxframe}"),
+         (tr('gtab_ax25d_paclen'), str(getattr(station, 'parm_PacLen', '-'))),
+         (tr('gtab_ax25d_txbuf'), _kb(getattr(station, 'get_tx_buff_len', None))),
+         (tr('gtab_ax25d_bytes'), f"{_kb(getattr(station, 'tx_byte_count', 0))} / "
+                                  f"{_kb(getattr(station, 'rx_byte_count', 0))}")],
+        [(tr('gtab_ax25d_proto'), 'AX.25 mod 128' if modulo == 128 else 'AX.25'),
+         (tr('gtab_ax25d_port'), f'{port} {port_name}'.strip()),
+         (tr('gtab_ax25d_digis'), ' '.join(via) if via else tr('gtab_ax25d_direct')),
+         (tr('gtab_ax25d_comp'), comp_text(comp_snapshot(station), tr)),
+         ('', '')],
+    ]
+
+
+class DetailsPane(tk.Frame):
+    """ the three rows; built closed, shown by the status bar's arrow """
+    def __init__(self, parent, tr, fg, bg, label_fg):
+        super().__init__(parent, bg=bg)
+        self._tr = tr
+        self._labels, self._values = [], []
+        for r in range(ROWS):
+            for c in range(PAIRS):
+                lab = tk.Label(self, text='', bg=bg, fg=label_fg, font=(FONT_STAT_BAR, STAT_BAR_SIZE - 1), pady=0)
+                val = tk.Label(self, text='', bg=bg, fg=fg, font=(VALUE_FONT, STAT_BAR_SIZE - 1), pady=0,
+                               anchor='w')
+                lab.grid(row=r, column=2 * c, sticky='e', padx=(6, 2))
+                val.grid(row=r, column=2 * c + 1, sticky='w')
+                self._labels.append(lab)
+                self._values.append(val)
+        for c in range(2 * PAIRS):
+            self.grid_columnconfigure(c, weight=1 if c % 2 else 0)
+
+    def show(self, station):
+        flat = [pair for row in rows(station, self._tr) for pair in row] if station is not None \
+            else [('', '')] * (ROWS * PAIRS)
+        for (text, value), lab, val in zip(flat, self._labels, self._values):
+            if lab.cget('text') != text:
+                lab.configure(text=text)
+            if val.cget('text') != value:
+                val.configure(text=value)
+
+    def colors(self, fg, bg, label_fg):
+        self.configure(bg=bg)
+        for lab in self._labels:
+            lab.configure(bg=bg, fg=label_fg)
+        for val in self._values:
+            val.configure(bg=bg, fg=fg)
