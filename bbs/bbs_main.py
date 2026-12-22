@@ -1293,7 +1293,10 @@ class BBS:
         msg_fm_db = self._db.bbs_get_msg_fm_outTab_by_mid(mid)
         if not msg_fm_db:
             raise ValueError(f'MID {mid} not in the out table')
-        self._db.bbs_insert_msg_fm_fwd(msg_struc=build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid))
+        built = build_msg_header(msg_fm_db, self._own_bbs_address, self._new_own_bid)
+        if not built.get('bid_mid'):
+            raise ValueError(f'MID {mid}: no BID (BID table)')
+        self._db.bbs_insert_msg_fm_fwd(msg_struc=built)
         BBS_LOG.info(self._logTag + f'Local system PN to {call}: {topic[:79]} (MID {mid})')
         return mid
 
@@ -1446,6 +1449,9 @@ class BBS:
 
         bid         = new_msg.get('bid_mid', '')
         msg_typ     = new_msg.get('message_type', '')
+        if not bid:
+            BBS_LOG.error(log_tag + f'Msg: {mid} - no BID (BID table), not stored for forward')
+            return None
 
         BBS_LOG.info( log_tag + f"Msg: {mid} - BID: {bid} - Typ: {msg_typ} - Flag: {new_msg.get('flag', '')}")
         BBS_LOG.debug(log_tag + f"Msg: {mid} - Header: {new_msg.get('header', '')}")
@@ -2483,7 +2489,46 @@ class BBS:
         return path_list + [c for c in heard if c not in path_list]
 
     # PN #######################################################
-    def _get_fwd_bbs_pn(self, msg: dict):
+    BALANCE_MAX = 8         # 58d: partners compared at most
+
+    def _get_fwd_bbs_pn(self, msg: dict, skip=()):
+        """ Partner for a private mail. 58d stage 2 (off by default): is the first hit a partner with
+            'fwd_balance_pn', the other hits with it are collected and the fastest one that is not down wins.
+            A direct partner (the target BBS itself) always wins; partners without the switch keep first-hit. """
+        first = self._pn_lookup(msg, skip)
+        if not first or first == msg.get('recipient_bbs_call', '') \
+                or not (self._fwd_cfg.get(first) or {}).get('fwd_balance_pn', False):
+            return first
+        cands, seen = [first], set(skip) | {first}
+        while len(cands) < self.BALANCE_MAX:
+            nxt = self._pn_lookup(msg, seen)
+            if not nxt:
+                break
+            seen.add(nxt)
+            if (self._fwd_cfg.get(nxt) or {}).get('fwd_balance_pn', False):
+                cands.append(nxt)
+        return self._pick_balanced(cands)
+
+    def _balance_hours(self) -> float:
+        try:
+            return min(168.0, max(1.0, float(self._pms_cfg.get('fwd_balance_fail_h', 6))))
+        except (TypeError, ValueError):
+            return 6.0
+
+    def _pick_balanced(self, cands: list) -> str:
+        """ The fastest partner that is not down for fwd_balance_fail_h; unmeasured ones after measured ones,
+            among equals the first (rule order) """
+        status = self._st()
+        hours = self._balance_hours()
+        up = [c for c in cands if not status.is_down(c, hours)]
+        pool = up or cands
+        best = max(pool, key=lambda c: (status.speed(c)['bps'] is not None, status.speed(c)['bps'] or 0,
+                                        -pool.index(c)))
+        if len(cands) > 1:
+            BBS_LOG.info(self._logTag + f"PN balance: {best} of {cands}")
+        return best
+
+    def _pn_lookup(self, msg: dict, skip=()):
         log_tag = self._logTag + 'Forward Lookup PN> '
         mid             = msg.get('mid',                0)
         recv_call       = msg.get('receiver',           '')
@@ -2506,6 +2551,8 @@ class BBS:
         # FWD Config Lookup
         for fwd_bbs, fwd_cfg in self._fwd_cfg.items():
             fwd_cfg: dict
+            if fwd_bbs in skip:
+                continue
             h_route     = fwd_cfg.get('pn_fwd_h_out',           [])
             h_block     = fwd_cfg.get('pn_fwd_not_h_out',       [])
             call_block  = fwd_cfg.get('pn_fwd_not_call_out',    [])
@@ -2572,14 +2619,14 @@ class BBS:
             return ''
         if self._pms_cfg.get('pn_auto_path', 0) == 1:
             # most current
-            fwd_bbs = self._find_most_current_PN_route(recv_bbs_call, path_list)
+            fwd_bbs = self._find_most_current_PN_route(recv_bbs_call, list(path_list) + list(skip))
             if not fwd_bbs:
                 BBS_LOG.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath most current")
                 return fwd_bbs
             return fwd_bbs
         if self._pms_cfg.get('pn_auto_path', 0) == 2:
             # best (low hops)
-            fwd_bbs = self._find_lowHop_PN_route(recv_bbs_call, path_list)
+            fwd_bbs = self._find_lowHop_PN_route(recv_bbs_call, list(path_list) + list(skip))
             if not fwd_bbs:
                 BBS_LOG.warning(log_tag + f"Msg: {mid} - AutoPath - No FWD-Path found: {recv_call}@{recv_bbs}. AutoPath best (low hops)")
                 return fwd_bbs

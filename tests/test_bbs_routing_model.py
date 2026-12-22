@@ -97,6 +97,15 @@ class TestRules(unittest.TestCase):
         self.assertTrue(all(st[f] for f in rm.BL_LISTS + ('pn_fwd', 'bl_fwd')))
         self.assertFalse(any(rm.field_states({'bl_fwd': False})[f] for f in rm.BL_LISTS))
 
+    def test_balance_switch_58d(self):
+        cfg = cfg_with(MD2BBS={})
+        form = rm.form_from_cfg(cfg, 'MD2BBS')
+        self.assertIs(form['fwd_balance_pn'], False)              # off by default
+        new, errors = rm.collect(cfg, 'MD2BBS', dict(form, fwd_balance_pn=True))
+        self.assertEqual((errors, new['fwd_bbs_cfg']['MD2BBS']['fwd_balance_pn']), ([], True))
+        self.assertFalse(rm.field_states({'pn_fwd': False})['fwd_balance_pn'])
+        self.assertIn('fwd_balance_pn', getNew_BBS_FWD_cfg())
+
     def test_texts(self):
         for key in set(rm.LIST_HINT.values()) | {'bbs_warn_route_both', 'bbs_err_list_entry',
                                                  'bbs_err_partner_unknown'}:

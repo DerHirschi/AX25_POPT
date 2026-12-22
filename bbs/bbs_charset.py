@@ -40,6 +40,20 @@ def prop_addr_ok(value, empty=False) -> bool:
     return len(value) <= PROP_ADDR_MAX and all('!' <= ch <= '~' for ch in value)
 
 
+BID_MAX = 12                # FBB, W0RLI, pms_fwd_q.BID VARCHAR(12)
+
+
+def prop_bid_ok(value, empty=False) -> bool:
+    """ BID/MID of a partner's proposal (FBB field 5, W0RLI $BID), SECURITY>BBS-17: at most BID_MAX, no space,
+        no control byte (C0, DEL, C1). Printable latin-1 stays allowed: such BIDs travel in the net (B0,
+        test_bbs_b0_fixes high byte BID) and FBB takes them; refusing them would refuse those mails for good.
+        Shown with display_addr ('?'). """
+    value = str(value or '')
+    if not value:
+        return empty
+    return len(value) <= BID_MAX and all('!' <= ch <= '~' or ch >= '\xa0' for ch in value)
+
+
 def display_addr(value) -> str:
     """ Stored address field (call, BBS) for a list: everything but printable ASCII becomes '?' (old rows from
         before prop_addr_ok, TESTWACHE>BBS-3) """
