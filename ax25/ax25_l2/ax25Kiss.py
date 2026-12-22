@@ -110,6 +110,7 @@ class Kiss:
         self._send_end_cmd      = port_cfg.get('parm_kiss_send_close', True)
 
         self._port_id           = port_cfg.get('parm_PortNr', -1)
+        self.no_kiss_frames     = 0     # L14: data that is no KISS frame (device not in KISS mode?), for the port
         # TNC Modes (KISS(+x-25 crc), SMACK)
         #self._multi_ch          = port_cfg.get('parm_kiss_multi_ch', False)
         self._tnc_ch            = port_cfg.get('parm_kiss_channel', 0)
@@ -314,6 +315,7 @@ class Kiss:
             return True
         if not inp.startswith(FEND) and len(inp) > 3:
             # U2c B2: one WARNING per minute (a talking TNC or a wrong device sends a lot), bytes only at DEBUG
+            self.no_kiss_frames += 1
             log_throttled(logger, logging.WARNING, ('kiss_no_frame', id(self)),
                           f"Kiss: no KISS frame ({len(inp)} bytes) - device not in KISS mode or wrong device?")
             logger.debug(f"Kiss: NO KISS Frame > {inp[:400]}")

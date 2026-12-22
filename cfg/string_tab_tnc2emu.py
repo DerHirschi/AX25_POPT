@@ -1507,6 +1507,87 @@ _GAPS = {
         'Канал TNC {} уже занят портом {} на этом многоканальном TNC. Выберите свободный канал.',
         'Канал TNC {} уже зайнятий портом {} на цьому багатоканальному TNC. Виберіть вільний канал.',
         'El canal TNC {} ya lo usa el puerto {} en este TNC multicanal. Elija un canal libre.'),
+    't2e_sysmsg_kiss_no_frame': (
+        'Port {}: Das Gerät sendet Daten, aber keine KISS-Frames. Ist es nicht im KISS-Modus oder ist es das '
+        'falsche Gerät? Es kommen keine Pakete an.',
+        'Port {}: the device sends data, but no KISS frames. Is it not in KISS mode, or is it the wrong device? '
+        'No packets will arrive.',
+        'Poort {}: het apparaat stuurt data, maar geen KISS-frames. Staat het niet in KISS-modus of is het het '
+        'verkeerde apparaat? Er komen geen pakketten binnen.',
+        'Port {} : l\'appareil envoie des données mais aucune trame KISS. N\'est-il pas en mode KISS ou est-ce le '
+        'mauvais appareil ? Aucun paquet n\'arrivera.',
+        'Port {}: zařízení posílá data, ale žádné KISS rámce. Není v režimu KISS, nebo je to špatné zařízení? '
+        'Žádné pakety nepřijdou.',
+        'Port {}: urządzenie wysyła dane, ale nie ramki KISS. Czy nie jest w trybie KISS albo to złe urządzenie? '
+        'Żadne pakiety nie dotrą.',
+        'Porta {}: o dispositivo envia dados, mas nenhuma trama KISS. Não está em modo KISS ou é o dispositivo '
+        'errado? Não chegarão pacotes.',
+        'Porta {}: il dispositivo invia dati ma nessun frame KISS. Non è in modalità KISS o è il dispositivo '
+        'sbagliato? Non arriveranno pacchetti.',
+        'Порт {}: устройство передаёт данные, но не кадры KISS. Оно не в режиме KISS или это не то '
+        'устройство? Пакеты не придут.',
+        'Порт {}: пристрій надсилає дані, але не кадри KISS. Він не в режимі KISS або це не той пристрій? '
+        'Пакети не надходитимуть.',
+        'Puerto {}: el dispositivo envía datos pero ninguna trama KISS. ¿No está en modo KISS o es el '
+        'dispositivo equivocado? No llegarán paquetes.'),
+    't2e_sysmsg_tnc_cmd_mode': (
+        'Port {}: Der TNC ist im Kommandomodus und der Port sendet keinen KISS-Startbefehl. Es kommen keine '
+        'Pakete an. KISS-Startbefehle oder Auto-KISS in den Port-Einstellungen prüfen.',
+        'Port {}: the TNC is in command mode and the port sends no KISS start command. No packets will arrive. '
+        'Check the KISS start commands or auto KISS in the port settings.',
+        'Poort {}: de TNC staat in commandomodus en de poort stuurt geen KISS-startcommando. Er komen geen '
+        'pakketten binnen. Controleer de KISS-startcommando\'s of auto-KISS in de poortinstellingen.',
+        'Port {} : le TNC est en mode commande et le port n\'envoie aucune commande de démarrage KISS. Aucun '
+        'paquet n\'arrivera. Vérifiez les commandes de démarrage KISS ou l\'auto-KISS dans les réglages du port.',
+        'Port {}: TNC je v příkazovém režimu a port neposílá žádný startovací příkaz KISS. Žádné pakety '
+        'nepřijdou. Zkontrolujte startovací příkazy KISS nebo auto KISS v nastavení portu.',
+        'Port {}: TNC jest w trybie poleceń, a port nie wysyła polecenia startu KISS. Żadne pakiety nie dotrą. '
+        'Sprawdź polecenia startu KISS lub auto KISS w ustawieniach portu.',
+        'Porta {}: o TNC está em modo de comando e a porta não envia comando de arranque KISS. Não chegarão '
+        'pacotes. Verifique os comandos de arranque KISS ou o auto KISS nas definições da porta.',
+        'Porta {}: il TNC è in modalità comandi e la porta non invia alcun comando di avvio KISS. Non '
+        'arriveranno pacchetti. Controllare i comandi di avvio KISS o l\'auto KISS nelle impostazioni della porta.',
+        'Порт {}: TNC в командном режиме, а порт не отправляет команду запуска KISS. Пакеты не придут. '
+        'Проверьте команды запуска KISS или авто-KISS в настройках порта.',
+        'Порт {}: TNC у командному режимі, а порт не надсилає команду запуску KISS. Пакети не надходитимуть. '
+        'Перевірте команди запуску KISS або авто-KISS у налаштуваннях порту.',
+        'Puerto {}: el TNC está en modo comando y el puerto no envía orden de arranque KISS. No llegarán '
+        'paquetes. Revise las órdenes de arranque KISS o el auto KISS en los ajustes del puerto.'),
+    't2e_sysmsg_tnc_consent': (
+        'Port {}: TNC im Kommandomodus. KISS ON würde der TNC dauerhaft speichern und braucht die Zustimmung '
+        'in den Port-Einstellungen. Nicht gesendet, es kommen keine Pakete an.',
+        'Port {}: TNC in command mode. The TNC would store KISS ON for good, which needs the consent in the port '
+        'settings. Not sent, no packets will arrive.',
+        'Poort {}: TNC in commandomodus. KISS ON zou de TNC blijvend opslaan en vereist toestemming in de '
+        'poortinstellingen. Niet verzonden, er komen geen pakketten binnen.',
+        'Port {} : TNC en mode commande. Le TNC enregistrerait KISS ON de façon permanente, ce qui demande '
+        'l\'accord dans les réglages du port. Non envoyé, aucun paquet n\'arrivera.',
+        'Port {}: TNC v příkazovém režimu. KISS ON by si TNC trvale uložil, to vyžaduje souhlas v nastavení '
+        'portu. Neodesláno, žádné pakety nepřijdou.',
+        'Port {}: TNC w trybie poleceń. KISS ON TNC zapisałby na stałe, to wymaga zgody w ustawieniach portu. '
+        'Nie wysłano, żadne pakiety nie dotrą.',
+        'Porta {}: TNC em modo de comando. O TNC guardaria KISS ON de forma permanente, o que requer o '
+        'consentimento nas definições da porta. Não enviado, não chegarão pacotes.',
+        'Porta {}: TNC in modalità comandi. Il TNC memorizzerebbe KISS ON in modo permanente, serve il consenso '
+        'nelle impostazioni della porta. Non inviato, non arriveranno pacchetti.',
+        'Порт {}: TNC в командном режиме. KISS ON TNC сохранит навсегда, для этого нужно согласие в '
+        'настройках порта. Не отправлено, пакеты не придут.',
+        'Порт {}: TNC у командному режимі. KISS ON TNC збереже назавжди, для цього потрібна згода в '
+        'налаштуваннях порту. Не надіслано, пакети не надходитимуть.',
+        'Puerto {}: TNC en modo comando. El TNC guardaría KISS ON de forma permanente, lo que requiere el '
+        'consentimiento en los ajustes del puerto. No enviado, no llegarán paquetes.'),
+    't2e_sysmsg_tnc_no_kiss': (
+        'Port {}: Auto-KISS gesendet, aber der TNC ist nicht in KISS gegangen. Es kommen keine Pakete an.',
+        'Port {}: auto KISS sent, but the TNC did not go into KISS. No packets will arrive.',
+        'Poort {}: auto-KISS verzonden, maar de TNC is niet naar KISS gegaan. Er komen geen pakketten binnen.',
+        'Port {} : auto-KISS envoyé, mais le TNC n\'est pas passé en KISS. Aucun paquet n\'arrivera.',
+        'Port {}: auto KISS odeslán, ale TNC nepřešel do KISS. Žádné pakety nepřijdou.',
+        'Port {}: auto KISS wysłano, ale TNC nie przeszedł w KISS. Żadne pakiety nie dotrą.',
+        'Porta {}: auto KISS enviado, mas o TNC não entrou em KISS. Não chegarão pacotes.',
+        'Porta {}: auto KISS inviato, ma il TNC non è passato in KISS. Non arriveranno pacchetti.',
+        'Порт {}: авто-KISS отправлен, но TNC не перешёл в KISS. Пакеты не придут.',
+        'Порт {}: авто-KISS надіслано, але TNC не перейшов у KISS. Пакети не надходитимуть.',
+        'Puerto {}: auto KISS enviado, pero el TNC no pasó a KISS. No llegarán paquetes.'),
 }
 for _key, _texts in _GAPS.items():
     _DE_EN[_key] = _texts[:2]
