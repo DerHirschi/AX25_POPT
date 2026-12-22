@@ -938,7 +938,11 @@ class BBS:
         return sent
 
     # MAIL beacons of other boxes (user decisions F6/F7, BBS-15..17)
-    MB_RX_GROUP_S = 3           # s without a further frame of the sender: the beacon is complete
+    # M1 (CONVERSE>BBS-5): 3 s split a beacon at 1200 Bd, over a digi or with DAMA; frames without the head lost their
+    # calls. Now a beacon is complete after MB_RX_GROUP_S without a further frame of the sender, at the latest
+    # MB_RX_GROUP_MAX_S after its first frame.
+    MB_RX_GROUP_S = 30
+    MB_RX_GROUP_MAX_S = 120
     MB_RX_MAX_Q = 50
 
     def on_ui_frame(self, port_id: int, frame_conf: dict) -> bool:
@@ -976,11 +980,12 @@ class BBS:
             if groups is None:
                 groups = self._mb_rx_groups = {}
             for rx_time, port_id, sender, data in q:
-                grp = groups.setdefault((port_id, sender), [rx_time, b''])
+                grp = groups.setdefault((port_id, sender), [rx_time, b'', rx_time])
                 grp[0] = rx_time
                 grp[1] = (grp[1] + data)[-2048:]
             self._mb_rx_q = []
-            ready = [(key, grp[1]) for key, grp in groups.items() if now - grp[0] >= self.MB_RX_GROUP_S]
+            ready = [(key, grp[1]) for key, grp in groups.items()
+                     if now - grp[0] >= self.MB_RX_GROUP_S or now - grp[2] >= self.MB_RX_GROUP_MAX_S]
             for key, _data in ready:
                 del groups[key]
         for (port_id, sender), data in ready:
@@ -992,11 +997,47 @@ class BBS:
         if trigger is None:
             return
         for partner in trigger.due(now):
-            if self._is_bbs_connected(partner) or self._is_bbs_connected(
-                    str((self._fwd_cfg.get(partner) or {}).get('dest_call', ''))):
+            # M2 (CONVERSE>BBS-5): the same checks as the normal forward start, at start time (not only at rx)
+            reason = self._beacon_fwd_blocker(partner)
+            if reason:
+                BBS_LOG.info(self._logTag + f'MAIL beacon of {partner}: no forward ({reason})')
                 continue
             BBS_LOG.info(self._logTag + f'MAIL beacon of {partner}: forward started')
-            self.start_autoFwd(partner)
+            fwd_conn = self.start_autoFwd(partner)
+            self.set_bbs_timeout(partner)
+            if not fwd_conn:
+                self.note_fwd_error(partner, 'connect failed')
+
+    def _beacon_fwd_blocker(self, call: str) -> str:
+        """ '' if a forward started by a MAIL beacon may connect `call` now, else the reason. The checks of
+            _exec_fwdQ_task / _check_new_port_task: switch, PMS mode, stop/DX quiet, send limit, noConnect,
+            sysop block, retry timeout, running session, port connect limit; plus fwd_on_beacon still on. """
+        cfg = (self._fwd_cfg or {}).get(call) or {}
+        if not cfg:
+            return 'no partner'
+        if not cfg.get('fwd_on_beacon', False):
+            return 'forward on beacon off'
+        if not self.is_fwd_enabled():
+            return 'forward paused'
+        if not self._pms_cfg.get('enable_fwd', True):
+            return 'PMS mode'
+        port_id = cfg.get('port_id', -1)
+        if self.is_fwd_stopping(port_id):
+            return 'forward stopped on the port (DX / shutdown)'
+        if self._is_block_limit(port_id):
+            return 'port send limit'
+        if cfg.get('noConnect', False):
+            return 'no outgoing connect'
+        if self._st().is_blocked(call):
+            return 'blocked by the sysop'
+        if (self._fwd_BBS_q.get(call) or {}).get('bbs_fwd_timeout', 0) > time.time():
+            return 'waiting for the retry time'
+        if self._is_bbs_connected(call) or self._is_bbs_connected(str(cfg.get('dest_call', '') or '')):
+            return 'already connected'
+        limit = (self._fwd_port_cfg.get(port_id) or getNew_BBS_Port_cfg()).get('conn_limit', 1)
+        if len(self._get_port_connections(port_id)) >= limit:
+            return 'port connect limit'
+        return ''
 
     def _on_mail_beacon(self, port_id: int, sender: str, text: str, now: float):
         if not mail_beacon.has_call_list(text):

@@ -29,8 +29,12 @@ class Rx(unittest.TestCase):
         self.bbs = BBS.__new__(BBS)
         self.bbs._logTag = 'BBS-Test: '
         self.bbs._pms_cfg = dict(getNew_BBS_cfg(), user='MD1BBS')
-        self.bbs._fwd_cfg = {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS')}
+        self.bbs._fwd_cfg = {'MD2BBS': dict(getNew_BBS_FWD_cfg(), dest_call='MD2BBS', port_id=0)}
         self.bbs._fwd_connections = []
+        self.bbs._fwd_ports = {0: {}}
+        self.bbs._fwd_port_cfg = {}
+        self.bbs._fwd_BBS_q = {'MD2BBS': {}}
+        self.bbs._fwd_stop = {}
         self.bbs.start_autoFwd = MagicMock()
 
     def rx(self, *frames, now=100.0):
@@ -87,16 +91,20 @@ class Rx(unittest.TestCase):
     def test_forward_with_delay_and_gap(self):
         self.bbs._fwd_cfg['MD2BBS']['fwd_on_beacon'] = True
         self.bbs._pms_cfg['mail_beacon_fwd_delay'] = [60, 60]
-        self.rx(frame(), now=100.0)
-        self.bbs._mail_beacon_rx_task(now=150.0)
+        self.rx(frame(), now=100.0)                                        # complete at 130 (M1), due at 190
+        self.bbs._mail_beacon_rx_task(now=180.0)
         self.bbs.start_autoFwd.assert_not_called()                         # delay not over
-        self.bbs._mail_beacon_rx_task(now=170.0)
+        self.bbs._mail_beacon_rx_task(now=200.0)
         self.bbs.start_autoFwd.assert_called_once_with('MD2BBS')
         self.rx(frame(), now=300.0)                                        # within 15 min
         self.bbs._mail_beacon_rx_task(now=500.0)
         self.assertEqual(self.bbs.start_autoFwd.call_count, 1)
-        self.rx(frame(), now=170.0 + mb.MIN_TRIGGER_GAP)
-        self.bbs._mail_beacon_rx_task(now=170.0 + mb.MIN_TRIGGER_GAP + 100)
+        self.rx(frame(), now=200.0 + mb.MIN_TRIGGER_GAP)
+        self.bbs._mail_beacon_rx_task(now=200.0 + mb.MIN_TRIGGER_GAP + 100)
+        self.assertEqual(self.bbs.start_autoFwd.call_count, 1)             # M2: t_o_next_conn of the first start
+        self.bbs._fwd_BBS_q['MD2BBS']['bbs_fwd_timeout'] = 0
+        self.rx(frame(), now=200.0 + 3 * mb.MIN_TRIGGER_GAP)                # the blocked try counts as a start
+        self.bbs._mail_beacon_rx_task(now=200.0 + 3 * mb.MIN_TRIGGER_GAP + 100)
         self.assertEqual(self.bbs.start_autoFwd.call_count, 2)
 
     def test_forward_only_if_we_are_listed_and_not_running(self):
@@ -118,6 +126,73 @@ class Rx(unittest.TestCase):
         self.rx(frame(frm='MD9OTH'))
         self.bbs._mail_beacon_rx_task(now=10 ** 4)
         self.bbs.start_autoFwd.assert_not_called()
+
+
+class RxM1M2(Rx):
+    test_note_once_for_own_call = test_split_over_two_frames = test_unknown_sender_ignored = None
+    test_switch_known_only_off = test_not_a_beacon = test_rx_switch_off = test_queue_limit = None
+    test_no_forward_by_default = test_forward_with_delay_and_gap = None
+    test_forward_only_if_we_are_listed_and_not_running = test_listed_station_is_no_forward_partner = None
+
+    """ CONVERSE>BBS-5: M1 a beacon over several slow frames stays one beacon; M2 the beacon forward takes the
+        checks of the normal forward start at start time """
+
+    def test_m1_slow_frames_stay_one_beacon(self):
+        # head in the first frame, the calls in the second (no head): with 3 s the calls were lost
+        with patch('bbs.bbs_main.time.time', return_value=100.0):
+            self.bbs.on_ui_frame(1, frame(FBB[:FBB.index(b' MD3USR')]))
+        self.bbs._mail_beacon_rx_task(now=110.0)                            # 10 s later: still open
+        with patch('bbs.bbs_main.time.time', return_value=112.0):
+            self.bbs.on_ui_frame(1, frame(FBB[FBB.index(b' MD3USR'):]))
+        self.bbs._mail_beacon_rx_task(now=112.0 + BBS.MB_RX_GROUP_S)
+        self.assertEqual(len(self.bbs.get_beacon_notes()), 2)
+
+    def test_m1_group_closes_at_the_latest(self):
+        key, open_until = (1, 'MD2BBS-1'), []
+        for t in range(0, BBS.MB_RX_GROUP_MAX_S + 20, 20):      # a frame every 20 s, never a 30 s pause
+            with patch('bbs.bbs_main.time.time', return_value=100.0 + t):
+                self.bbs.on_ui_frame(1, frame(b'x'))
+            self.bbs._mail_beacon_rx_task(now=100.0 + t + 1)
+            if key in self.bbs._mb_rx_groups:
+                open_until.append(t)
+        self.assertEqual(open_until[0], 0)
+        self.assertLess(max(open_until), BBS.MB_RX_GROUP_MAX_S)
+
+    def planned(self):
+        self.bbs._fwd_cfg['MD2BBS']['fwd_on_beacon'] = True
+        self.bbs._pms_cfg['mail_beacon_fwd_delay'] = [600, 600]
+        self.rx(frame(), now=100.0)
+        self.bbs.start_autoFwd.assert_not_called()      # planned, not due yet
+
+    def test_m2_blockers_at_start(self):
+        cases = [
+            ('pause', lambda b: b._pms_cfg.update({b.FWD_PAUSED_KEY: True})),
+            ('pms', lambda b: b._pms_cfg.update(enable_fwd=False)),
+            ('beacon off', lambda b: b._fwd_cfg['MD2BBS'].update(fwd_on_beacon=False)),
+            ('noConnect', lambda b: b._fwd_cfg['MD2BBS'].update(noConnect=True)),
+            ('dx', lambda b: b._fwd_stop.update({0: 10 ** 12})),
+            ('sysop', lambda b: b._st().block('MD2BBS')),
+            ('timeout', lambda b: b._fwd_BBS_q['MD2BBS'].update(bbs_fwd_timeout=10 ** 12)),
+            ('port limit', lambda b: setattr(b, '_fwd_connections', [MagicMock(
+                get_port_id=MagicMock(return_value=0), get_dest_bbs_call=MagicMock(return_value='MD5BBS'))])),
+            ('send limit', lambda b: b._fwd_ports[0].update(block_byte_c=10 ** 9)),
+        ]
+        for name, block in cases:
+            with self.subTest(name):
+                self.setUp()
+                self.planned()                          # planned while everything was fine
+                block(self.bbs)
+                self.bbs._mail_beacon_rx_task(now=10 ** 4)
+                self.bbs.start_autoFwd.assert_not_called()
+
+    def test_m2_start_sets_timeout_and_counts_error(self):
+        self.planned()
+        self.bbs.start_autoFwd.return_value = None
+        self.bbs.note_fwd_error = MagicMock()
+        self.bbs._mail_beacon_rx_task(now=10 ** 4)
+        self.bbs.start_autoFwd.assert_called_once_with('MD2BBS')
+        self.assertGreater(self.bbs._fwd_BBS_q['MD2BBS']['bbs_fwd_timeout'], 0)
+        self.bbs.note_fwd_error.assert_called_once_with('MD2BBS', 'connect failed')
 
 
 if __name__ == '__main__':
