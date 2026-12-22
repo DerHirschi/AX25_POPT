@@ -23,7 +23,8 @@ from fnc.str_fnc import get_strTab
 LOG_KEY = 'ft_log'          # switch in log_cfg (DEV-Logs), shown in this tab
 # ft_cfg keys without a field (config only): compression types beyond gzip are not yet checked against WinSTOP
 # (ax25/ax25_ft/ft_compress.py)
-CONFIG_ONLY = frozenset(('didadit_compress_types',))
+# comp_*: no field yet, it comes with the COMP GUI step (DEV-GUI-2 lays out the page)
+CONFIG_ONLY = frozenset(('didadit_compress_types', 'comp_allow_peer', 'comp_family'))
 
 # type: bool | int | calls | path | choice; extra: unit string key (int) or the choices (choice)
 GROUPS = {
