@@ -1,7 +1,9 @@
 """
 Comparison run of the TX confirmation (doc/protokolle/TX_BESTAETIGUNG.md, condition 2 of section 6 for 'ptt'
 from the factory): the radio channel funk_cb_2212 (tests/funk_sim.py) with and without the port's report
-conn.on_frame_transmitted(frame_id, t_end, 'ptt') at PTT off of every burst.
+conn.on_frame_transmitted(frame_id, t_end, 'ptt') at PTT off of every burst, and with the hold of section 7a
+(rule 6: the link holds T1 while its anchor still waits at the TNC, port.is_frame_pending; R42 5754b11e).
+Three modes per run: 'ohne' (no report), 'ptt' (rules 1-5, no is_frame_pending), 'mit' ('ptt' and section 7a).
 
 The simulator plays the port: a new frame_id per write, 'ptt' at the end of the burst plus the latency DEV-Direwolf
 measured with a real Dire Wolf (0-20 ms port round + 0-10 ms reading, now and then up to 40 ms), 'none' when the
@@ -30,7 +32,8 @@ if LANG:
     VARIANTS += [('versteckt', 'belegt'), ('digi', 'belegt')]
 N_BYTES = 10 * 1024
 WORK_MAX_S = 4 * 3600.0
-KEYS = ('dauer_s', 'durchsatz_Bps', 'wiederholungen', 'rej', 'abfragen', 't1_ablaeufe', 'txc_ptt', 'txc_none',
+MODES = (('ohne', False, False), ('ptt', True, False), ('mit', True, True))   # label, confirmation, section 7a
+KEYS = ('dauer_s', 'durchsatz_Bps', 'wiederholungen', 'rej', 'abfragen', 't1_ablaeufe', 't1_halt', 'txc_ptt', 'txc_none',
         'kollision', 'halbduplex', 'link_reset_l2')
 
 _RUNS = {}
@@ -46,12 +49,13 @@ def _text(n, seed):
     return bytes(out[:n])
 
 
-def run(hoeren, fremd, seed, confirm):
-    key = (hoeren, fremd, seed, confirm)
+def run(hoeren, fremd, seed, confirm, pending=True):
+    key = (hoeren, fremd, seed, confirm, pending)
     if key in _RUNS:
         return _RUNS[key]
     data = _text(N_BYTES, seed)
-    with FunkSim(seed=seed, hoeren=hoeren, fremd=fremd, peer='popt', tx_confirm=confirm) as s:
+    with FunkSim(seed=seed, hoeren=hoeren, fremd=fremd, peer='popt', tx_confirm=confirm,
+                 tx_confirm_pending=pending) as s:
         ok = s.connect()
         a, b = s.a.conn, s.b.conn
         t0 = s.clock.now
@@ -64,12 +68,12 @@ def run(hoeren, fremd, seed, confirm):
 
 
 def table():
-    """ {variant: {'ohne'|'mit': sums over the seeds}} """
+    """ {variant: {'ohne'|'ptt'|'mit': sums over the seeds}} """
     res = {}
     for hoeren, fremd in VARIANTS:
         row = {}
-        for confirm, label in ((False, 'ohne'), (True, 'mit')):
-            runs = [run(hoeren, fremd, seed, confirm) for seed in SEEDS]
+        for label, confirm, pending in MODES:
+            runs = [run(hoeren, fremd, seed, confirm, pending) for seed in SEEDS]
             sums = {k: round(sum(r['figures'].get(k, 0) for r in runs), 1) for k in KEYS}
             sums['dauer_s'] = round(sums['dauer_s'] / len(runs), 1)          # mean duration of 10 KB
             sums['durchsatz_Bps'] = round(sums['durchsatz_Bps'] / len(runs), 1)
@@ -83,9 +87,9 @@ class TestTxConfirmOnAir(unittest.TestCase):
     def test_everything_arrives_with_and_without(self):
         for hoeren, fremd in VARIANTS:
             for seed in SEEDS:
-                for confirm in (False, True):
-                    with self.subTest(hoeren=hoeren, fremd=fremd, seed=seed, confirm=confirm):
-                        res = run(hoeren, fremd, seed, confirm)
+                for label, confirm, pending in MODES:
+                    with self.subTest(hoeren=hoeren, fremd=fremd, seed=seed, mode=label):
+                        res = run(hoeren, fremd, seed, confirm, pending)
                         self.assertTrue(res['daten'], res['figures'])
 
     def test_confirmations_come(self):
@@ -108,18 +112,19 @@ class TestTxConfirmOnAir(unittest.TestCase):
         if os.environ.get('POPT_FUNK_ZEIGEN'):
             import sys
             for name, row in tab.items():
-                for label in ('ohne', 'mit'):
+                for label, _c, _p in MODES:
                     print('TXC', name, label, json.dumps(row[label], sort_keys=True), file=sys.stderr)
         if not LANG:
             # 3 seeds per variant are too few for a variant on its own (alle belegt, 22.12.: 28 against 21
             # repetitions with 3 seeds, 70 against 128 with 12): the short run compares the sums of all variants
             tab = {'alle Varianten': {label: {k: sum(row[label][k] for row in tab.values())
                                               for k in ('wiederholungen', 't1_ablaeufe')}
-                                      for label in ('ohne', 'mit')}}
+                                      for label, _c, _p in MODES}}
         for name, row in tab.items():
             with self.subTest(name):
-                self.assertLessEqual(row['mit']['wiederholungen'], row['ohne']['wiederholungen'], row)
-                self.assertLessEqual(row['mit']['t1_ablaeufe'], row['ohne']['t1_ablaeufe'], row)
+                for label in ('ptt', 'mit'):
+                    self.assertLessEqual(row[label]['wiederholungen'], row['ohne']['wiederholungen'], (label, row))
+                    self.assertLessEqual(row[label]['t1_ablaeufe'], row['ohne']['t1_ablaeufe'], (label, row))
 
 
 if __name__ == '__main__':
