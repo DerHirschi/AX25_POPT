@@ -210,7 +210,7 @@ class ConnHistDBMixin:
         args.append(int(limit))
         query = (f"SELECT ID,{','.join(_COL_NAMES)} FROM ConnHistory "
                  f"{'WHERE ' + ' AND '.join(where) + ' ' if where else ''}ORDER BY time DESC, ID DESC LIMIT %s;")
-        return [conn_hist_from_row(r) for r in (self._send_query_bin(query, tuple(args)) or [])]
+        return [conn_hist_from_row(r) for r in (self._read(query, tuple(args)) or [])]
 
     def conn_hist_route_stats(self, since, until, port_id=None, call=None, limit=CONN_HIST_ROUTE_LIMIT,
                               inter=False) -> list:
@@ -254,7 +254,7 @@ class ConnHistDBMixin:
                  "GROUP BY from_call, own_call, port_id, via "
                  "ORDER BY 5 DESC, from_call, own_call, port_id, via LIMIT %s;")
         out = []
-        for r in self._send_query_bin(query, tuple(args)) or []:
+        for r in self._read(query, tuple(args)) or []:
             out.append(dict(from_call=r[0], own_call=r[1], port_id=int(r[2]), via=r[3] or '', connects=int(r[4] or 0),
                             discos=int(r[5] or 0), ok=int(r[6] or 0), sum_duration_s=float(r[7] or 0),
                             rx_bytes=int(r[8] or 0), tx_bytes=int(r[9] or 0), first=r[10], last=r[11]))

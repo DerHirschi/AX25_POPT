@@ -161,8 +161,8 @@ class TestConnHistData(unittest.TestCase):
         with self.assertLogs('PoPT', 'INFO'):
             self.db.check_tables_exists('conn_hist')                # indexes as at start
         sent = []
-        real = self.db._send_query_bin
-        with mock.patch.object(self.db, '_send_query_bin', side_effect=lambda q, d: sent.append((q, d)) or real(q, d)):
+        real = self.db._read                                        # long reads: read connection (U3)
+        with mock.patch.object(self.db, '_read', side_effect=lambda q, d: sent.append((q, d)) or real(q, d)):
             self.db.conn_hist_page(call_base='MD1ABC')
         query, data = sent[-1]
         plan = str(self.db.db.conn.execute("EXPLAIN QUERY PLAN " + query.replace('%s', '?'), data).fetchall())

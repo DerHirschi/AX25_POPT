@@ -1,4 +1,6 @@
+import os
 import sqlite3
+import urllib.parse
 from cfg.logger_config import logger
 from cfg.constant import CFG_data_path
 from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError, SQLIntegrityError, SQLDataError
@@ -23,6 +25,21 @@ class SQL_DB:
         self.conn.execute("PRAGMA journal_mode=WAL;")
         self.conn.execute("PRAGMA busy_timeout=10000;")
         self.conn.execute("PRAGMA synchronous=NORMAL;")
+
+    @classmethod
+    def reader(cls, path: str):
+        """ A second connection to the same file, read only (mode=ro): long reads run on it without the lock of
+            the writers (WAL: readers and the writer do not block each other). SQLConnectionError if it fails. """
+        obj = cls.__new__(cls)
+        obj.database_name = path
+        obj.path = path
+        try:
+            uri = 'file:' + urllib.parse.quote(os.path.abspath(path)) + '?mode=ro'
+            obj.conn = sqlite3.connect(uri, uri=True, check_same_thread=False, timeout=10.0)
+            obj.conn.execute("PRAGMA busy_timeout=10000;")
+        except sqlite3.Error as e:
+            raise SQLConnectionError(f"SQLITE reader: {e}")
+        return obj
 
     def close(self):
         if self.conn:

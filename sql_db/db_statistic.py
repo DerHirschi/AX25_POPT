@@ -242,8 +242,8 @@ class StatisticDBMixin:
             data.append(stat_time(until))
         data.append(max(1, int(limit)))
         cond = (" WHERE " + " AND ".join(where)) if where else ""
-        ret = self._run(f"SELECT {', '.join(_q(c) for c in STAT_LEVEL_COLS)} FROM {table}{cond} "
-                        f"ORDER BY time, port_id LIMIT %s;", tuple(data))
+        ret = self._read(f"SELECT {', '.join(_q(c) for c in STAT_LEVEL_COLS)} FROM {table}{cond} "
+                         f"ORDER BY time, port_id LIMIT %s;", tuple(data))
         return [dict(zip(STAT_LEVEL_COLS, r)) for r in ret or ()]
 
     ############################################
