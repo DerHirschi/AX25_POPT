@@ -6,7 +6,8 @@ from UserDB.UserDBmain import USER_DB
 from bbs.bbs_constant import GET_MSG_STRUC
 from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
-from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, F_KEY_TAB_LINUX, F_KEY_TAB_WIN, CLI_TYP_SYSOP
+from cfg.constant import FONT, ENCODINGS, DEV_PRMAIL_ADD, COLOR_MAP, CLI_TYP_SYSOP
+from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from cli.StringVARS import replace_StringVARS
 from fnc.gui_fnc import get_typed, detect_pressed
 from fnc.os_fnc import is_linux
@@ -118,12 +119,8 @@ class BBS_newMSG(tk.Toplevel):
         self.bind('<Control-minus>', lambda event: self._decrease_textsize())
         #####################
         # F-TEXT
-        if is_linux():
-            r = 13
-        else:
-            r = 11
-        for fi in range(1, r):
-            self.bind(f'<Shift-F{fi}>', self._insert_ftext)
+        for seq in ftext_binds():               # F1-F12 on every platform (P10)
+            self.bind(seq, self._insert_ftext)
         #####################
         self._init_RClick_menu()
 
@@ -616,15 +613,8 @@ class BBS_newMSG(tk.Toplevel):
         return
 
     def _insert_ftext(self, event=None):
-        # if not hasattr(event, 'keysym'):
-        if not hasattr(event, 'keycode'):
-            return
-        try:
-            if is_linux():
-                fi = int(F_KEY_TAB_LINUX[event.keycode])
-            else:
-                fi = int(F_KEY_TAB_WIN[event.keycode])
-        except (ValueError, KeyError):
+        fi = f_key_number(event, linux=is_linux())     # keysym, on every platform (P10)
+        if fi is None:
             return
         try:
             text, enc = POPT_CFG.get_f_text_fm_id(f_id=fi)

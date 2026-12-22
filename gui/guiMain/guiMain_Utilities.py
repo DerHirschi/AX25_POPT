@@ -1,6 +1,6 @@
 import tkinter as tk
 
-from cfg.constant import F_KEY_TAB_LINUX, F_KEY_TAB_WIN
+from gui.gui_classes.f_keys import f_key_number, ftext_binds
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cli.StringVARS import replace_StringVARS
@@ -298,12 +298,8 @@ class GuiUtilities:
         # lambda event: print(f"{event.keysym} - {event.keycode}\n {type(event.keysym)} - {type(event.keycode)}
         #####################
         # F-TEXT
-        if is_linux():
-            r = 13
-        else:
-            r = 11
-        for fi in range(1, r):
-            self._main_win.bind(f'<Shift-F{fi}>', self._insert_ftext)
+        for seq in ftext_binds():               # F1-F12 on every platform (P10)
+            self._main_win.bind(seq, self._insert_ftext)
         #####################
         self._main_win.bind('<F1>',             lambda event: self._root_cl.switch_channel(1))
         self._main_win.bind('<F2>',             lambda event: self._root_cl.switch_channel(2))
@@ -488,15 +484,8 @@ class GuiUtilities:
         return
 
     def _insert_ftext(self, event=None):
-        # if not hasattr(event, 'keysym'):
-        if not hasattr(event, 'keycode'):
-            return
-        try:
-            if is_linux():
-                fi = int(F_KEY_TAB_LINUX[event.keycode])
-            else:
-                fi = int(F_KEY_TAB_WIN[event.keycode])
-        except (ValueError, KeyError):
+        fi = f_key_number(event, linux=is_linux())     # keysym, on every platform (P10)
+        if fi is None:
             return
         try:
             text, enc = POPT_CFG.get_f_text_fm_id(f_id=fi)
