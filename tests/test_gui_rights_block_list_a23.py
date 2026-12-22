@@ -1,0 +1,157 @@
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+"""Lücken-Audit R42 A23: the rights block list glb_rights['block_list'] has its field in the rights level editor
+again ("Rechte-Sperre"), apart from the AX.25 call block list of Security > Calls; both texts name the other
+(KOORDINATION>GUI-2-8, RECHTE>GUI-2-3, SECURITY>GUI-2-9). Valid calls only, never an own call, every change
+into the security audit. Calls are invented (MD<n>xxx)."""
+import unittest
+from tkinter import ttk
+from unittest import mock
+
+from test_gui_ap9b_windows import _Case
+
+from cfg.constant import LANG_IND
+from gui import rights_block_list as rbl
+
+OWN = ['MD1OWN', 'MD1OWN-7']
+THEMES = ('default', 'clam', 'alt', 'classic')     # built in; awdark/awlight need data/ (not on the test hosts)
+
+
+class TestModel(unittest.TestCase):
+
+    def test_parse(self):
+        calls, invalid, own = rbl.parse('md2abc, MD3DEF-5;md2abc  Ä1X, MD1OWN-3 , ,x-1-2', OWN)
+        self.assertEqual(calls, ['MD2ABC', 'MD3DEF-5'])
+        self.assertEqual(invalid, ['Ä1X', 'x-1-2'])
+        self.assertEqual(own, ['MD1OWN-3'])         # every SSID of an own call
+
+    def test_text_and_diff(self):
+        self.assertEqual(rbl.as_text(['md2abc', 'MD3DEF']), 'MD2ABC, MD3DEF')
+        self.assertEqual(rbl.diff(['MD2ABC', 'MD3DEF'], ['MD3DEF', 'MD4GHI']), (['MD4GHI'], ['MD2ABC']))
+
+    def test_audit_calls_only_and_never_raises(self):
+        sec = mock.Mock()
+        rbl.audit_change(['MD4GHI'], ['MD2ABC'], security=sec)
+        sec.audit.assert_called_once_with('rights', 'block_list_set', added=['MD4GHI'], removed=['MD2ABC'])
+        sec.audit.reset_mock()
+        rbl.audit_change([], [], security=sec)
+        sec.audit.assert_not_called()
+        rbl.audit_change(['MD4GHI'], [], security=mock.Mock(audit=mock.Mock(side_effect=RuntimeError)))
+
+    def test_counter_check_the_list_blocks(self):
+        """ Gegenprobe: what the field saves blocks the station (blocked_reason), the emptied field no more """
+        from UserDB.rights_manager import blocked_reason
+        db = mock.Mock(get_entry=mock.Mock(return_value=None))
+        calls, _bad, _own = rbl.parse('MD2ABC', OWN)
+        self.assertEqual(blocked_reason('MD2ABC-9', db, {'block_list': calls}), 'block_list')
+        calls, _bad, _own = rbl.parse('', OWN)
+        self.assertEqual(blocked_reason('MD2ABC-9', db, {'block_list': calls}), '')
+
+    def test_texts_in_every_language_and_naming_each_other(self):
+        from cfg.string_tab import STR_TABLE
+        for key in ('rights_block_list', 'rights_block_list_hint', 'rights_block_list_bad', 'rights_block_list_own',
+                    'sec_calls_intro_rights'):
+            self.assertEqual(len(STR_TABLE[key]), len(LANG_IND), key)
+            self.assertTrue(all(STR_TABLE[key]), key)
+            self.assertEqual(len(set(STR_TABLE[key][2:])), 9, key)          # translated, not EN nine times
+        for lang in range(len(LANG_IND)):
+            self.assertIn('AX.25', STR_TABLE['rights_block_list_hint'][lang])    # the editor names Security
+            self.assertIn('PRP', STR_TABLE['sec_calls_intro_rights'][lang])      # Security names the editor
+
+
+class _EditorCase(_Case):
+    GLB = {'default_level': 'basic', 'remote_access_allowed': True, 'block_list': ['MD2ABC'], 'other': 1}
+
+    def setUp(self):
+        super().setUp()
+        self.gui_root.style_name = 'default'
+        from cfg.popt_config import POPT_CFG
+        from cfg.default_config import getNew_RightLevelTab
+        import gui.guiRightLevelEditor as editor_mod
+        self.glb = dict(self.GLB)
+        self.lang = 0
+        patches = [
+            mock.patch.object(type(POPT_CFG), 'right_level_tab', new_callable=mock.PropertyMock,
+                              return_value=getNew_RightLevelTab()),
+            mock.patch.object(type(POPT_CFG), 'global_rights', new_callable=mock.PropertyMock,
+                              side_effect=lambda: dict(self.glb)),
+            mock.patch.object(POPT_CFG, 'set_global_rights', side_effect=lambda g: self.glb.update(g)),
+            mock.patch.object(POPT_CFG, 'set_right_level_tab'),
+            mock.patch.object(POPT_CFG, 'request_save'),
+            mock.patch.object(POPT_CFG, 'get_stat_CFG_keys', return_value=list(OWN)),
+            mock.patch.object(POPT_CFG, 'get_guiCFG_language', side_effect=lambda: self.lang),
+            mock.patch.object(editor_mod, 'USER_DB'),
+            mock.patch.object(rbl, 'audit_change'),
+        ]
+        mocks = [p.start() for p in patches]
+        for p in patches:
+            self.addCleanup(p.stop)
+        self.set_glb, self.audit = mocks[2], mocks[-1]
+
+    def tearDown(self):
+        self.tm.destroy_win()
+        super().tearDown()
+
+    def open(self):
+        self.tm.open_window('right_level_editor')
+        return self.tm.right_level_win
+
+
+class TestEditorField(_EditorCase):
+
+    def test_field_shows_the_list_and_saves_on_leave(self):
+        win = self.open()
+        self.assertEqual(win.block_list_var.get(), 'MD2ABC')
+        win.block_list_var.set('md2abc, md4ghi, nonsense!, MD1OWN-1')
+        win._save_block_list()
+        self.assertEqual(self.glb['block_list'], ['MD2ABC', 'MD4GHI'])
+        self.assertEqual(self.glb['other'], 1)                      # the rest of glb_rights stays
+        self.assertEqual(win.block_list_var.get(), 'MD2ABC, MD4GHI')
+        hint = win._block_hint.cget('text')
+        self.assertIn('NONSENSE!', hint.upper())
+        self.assertIn('MD1OWN-1', hint)
+        self.audit.assert_called_once_with(['MD4GHI'], [])
+
+    def test_no_change_no_save_no_audit(self):
+        win = self.open()
+        win.block_list_var.set(' md2abc ')
+        win._save_block_list()
+        self.set_glb.assert_not_called()
+        self.audit.assert_not_called()
+
+    def test_return_and_focus_out_save(self):
+        win = self.open()
+        for seq in ('<Return>', '<FocusOut>'):
+            self.assertTrue(win._block_entry.bind(seq), seq)
+
+    def test_other_global_rights_keep_the_list(self):
+        win = self.open()
+        win._save_glb_rights()
+        self.assertEqual(self.glb['block_list'], ['MD2ABC'])
+
+
+class TestEditorFitsInEveryTheme(_EditorCase):
+    """ the editor with the new field: no cut widget and no scroll bar at 1280x720 / 1536x810 room, 11 languages,
+    built-in themes, 10 % wider fonts (the existing fit test measures the default theme only) """
+
+    def test_fits(self):
+        from gui.gui_classes import guiCL_fit as fit
+        fit.scale_fonts(self.tk_root, 1.1)          # a new Tk root per test (_Case)
+        style = ttk.Style(self.tk_root)
+        self.glb['block_list'] = ['MD2ABC-1', 'MD3DEF', 'MD4GHI-15', 'MD5JKL', 'MD6MNO-2', 'MD7PQR']
+        bad = []
+        for theme in [t for t in THEMES if t in style.theme_names()]:
+            style.theme_use(theme)
+            for lang in range(len(LANG_IND)):
+                self.lang = lang
+                win = self.open()
+                win._block_hint.configure(text=win._getTabStr('rights_block_list_own').format('MD1OWN-1') + ' ' +
+                                          win._getTabStr('rights_block_list_bad').format('X, Y, Z'))
+                win.update()
+                bad += [(theme, lang, r) for r in fit.fit_report(win)]
+                bad += [(theme, lang, r) for r in fit.scroll_report(win) if r['scrolls']]
+                self.tm.destroy_win()
+        self.assertEqual(bad, [])
+
+
+if __name__ == '__main__':
+    unittest.main()

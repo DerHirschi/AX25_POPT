@@ -11,6 +11,7 @@ from fnc.str_fnc import get_strTab
 from prp.prp_const import PRP_FNC_TAB
 from gui.guiToplevelBase import PoPTToplevel
 from gui.gui_classes.guiCL_cmd_rights import CmdRights, confirm_no_login
+from gui import rights_block_list as rbl
 from UserDB.rights_manager import level_edit_error
 from core.rights.legacy import level_notes, all_report, no_login_warn_rights
 
@@ -145,12 +146,17 @@ class RightLevelEditor(PoPTToplevel):
         #                variable=self._login_required_var,
         #                command=self._save_glb_rights).grid(row=2, column=0, columnspan=2, sticky="w", pady=5)
 
-        # Globale Blockliste
-        #ttk.Label(grid, text="Globale Blockliste (Calls, kommagetrennt):").grid(row=3, column=0, sticky="w", pady=(15,5))
-        #self.block_list_var = tk.StringVar(value=", ".join(self._glb_rights.get('block_list', [])))
-        #block_entry = ttk.Entry(grid, textvariable=self.block_list_var, width=60)
-        #block_entry.grid(row=4, column=0, columnspan=2, sticky="ew", pady=5)
-        #block_entry.bind("<KeyRelease>", lambda e: self._save_glb_rights_delayed())
+        # Rights block list (A23): glb_rights['block_list'] - remote access, PRP, telnet and web login; not the AX.25
+        # call block list of Security > Calls (each text names the other). Saved on leaving the field or Return.
+        ttk.Label(grid, text=self._getTabStr('rights_block_list')).grid(row=2, column=0, sticky="w", pady=(6, 0))
+        self.block_list_var = tk.StringVar(value=rbl.as_text(self._glb_rights.get('block_list', [])))
+        self._block_entry = ttk.Entry(grid, textvariable=self.block_list_var, width=40)
+        self._block_entry.grid(row=2, column=1, sticky="ew", padx=(10, 0), pady=(6, 0))
+        for seq in ('<FocusOut>', '<Return>'):
+            self._block_entry.bind(seq, lambda e: self._save_block_list())
+        self._block_hint = ttk.Label(grid, text=self._getTabStr('rights_block_list_hint'), wraplength=760,
+                                     justify=tk.LEFT)
+        self._block_hint.grid(row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
 
         grid.columnconfigure(1, weight=1)
 
@@ -182,7 +188,7 @@ class RightLevelEditor(PoPTToplevel):
         self._default_level_var.set(self._glb_rights.get('default_level', 'basic'))
         self._remote_allowed_var.set(self._glb_rights.get('remote_access_allowed', True))
         self._login_required_var.set(self._glb_rights.get('login_required_for_extended', True))
-        #self.block_list_var.set(", ".join(self._glb_rights.get('block_list', [])))
+        self.block_list_var.set(rbl.as_text(self._glb_rights.get('block_list', [])))
 
         # Combobox mit aktuellen Leveln füllen
         self._default_level_combo['values'] = list(self._levels.keys())
@@ -202,11 +208,26 @@ class RightLevelEditor(PoPTToplevel):
         POPT_CFG.set_global_rights(new_glb)
         self._update_notes()        # R5': the note 'default level' moves with it
 
-    """
-    def _save_glb_rights_delayed(self):
-        # Für das Textfeld – verzögertes Speichern beim Tippen
-        self.after(800, self._save_glb_rights)  # 800ms nach letztem Tastendruck
-    """
+    def _save_block_list(self):
+        """ A23: the field into glb_rights['block_list'] - valid calls only, never an own call; the field shows
+        what was saved, the hint line what was not taken; every change into the security audit """
+        calls, invalid, own = rbl.parse(self.block_list_var.get(), POPT_CFG.get_stat_CFG_keys())
+        new_glb = dict(POPT_CFG.global_rights)
+        old = list(new_glb.get('block_list') or [])
+        self.block_list_var.set(rbl.as_text(calls))
+        notes = []
+        if invalid:
+            notes.append(self._getTabStr('rights_block_list_bad').format(', '.join(invalid)))
+        if own:
+            notes.append(self._getTabStr('rights_block_list_own').format(', '.join(own)))
+        self._block_hint.configure(text=' '.join(notes) or self._getTabStr('rights_block_list_hint'),
+                                   foreground='#b00020' if notes else '')
+        added, removed = rbl.diff(old, calls)
+        if not added and not removed:
+            return
+        new_glb['block_list'] = calls
+        POPT_CFG.set_global_rights(new_glb)
+        rbl.audit_change(added, removed)
 
     # --- Rest wie zuvor, nur Scroll-Logik verbessert ---
 

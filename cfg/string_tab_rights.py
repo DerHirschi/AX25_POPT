@@ -8,6 +8,15 @@ A key missing in _TR_RIGHTS falls back to the English text.
 """
 
 _DE_EN = {
+    # ------------------------------------------------------------ A23 rights block list (glb_rights)
+    'rights_block_list': ('Rechte-Sperre (Fernzugriff, PRP, Telnet, Web):',
+        'Rights block (remote access, PRP, telnet, web):'),
+    'rights_block_list_hint': ('Rufzeichen, durch Komma getrennt; ohne SSID gilt für alle SSIDs. Verbindungen auf AX.25 sperrt Security › Rufzeichen.',
+        'Calls separated by commas; without SSID it applies to every SSID. AX.25 connects are blocked in Security › Calls.'),
+    'rights_block_list_bad': ('Nicht übernommen (kein gültiges Rufzeichen): {}',
+        'Not taken (no valid call): {}'),
+    'rights_block_list_own': ('Nicht übernommen (eigenes Rufzeichen – sonst sperrst du dich selbst aus): {}',
+        'Not taken (own call – you would lock yourself out): {}'),
     # ------------------------------------------------------------ notes per level (core.rights.legacy.level_notes)
     'rights_note_default': ('Standardstufe: gilt für alle Stationen ohne eigene Rechte.',
                             'Default level: applies to every station without own rights.'),
@@ -234,6 +243,50 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _TR_RIGHTS = {
+    'rights_block_list': (
+        'Rechtenblokkade (externe toegang, PRP, telnet, web):',
+        'Blocage des droits (accès distant, PRP, telnet, web) :',
+        'Blokace práv (vzdálený přístup, PRP, telnet, web):',
+        'Blokada praw (dostęp zdalny, PRP, telnet, web):',
+        'Bloqueio de direitos (acesso remoto, PRP, telnet, web):',
+        'Blocco diritti (accesso remoto, PRP, telnet, web):',
+        'Блокировка прав (удалённый доступ, PRP, telnet, web):',
+        'Блокування прав (віддалений доступ, PRP, telnet, web):',
+        'Bloqueo de derechos (acceso remoto, PRP, telnet, web):',
+    ),
+    'rights_block_list_hint': (
+        'Roepnamen, gescheiden door komma’s; zonder SSID geldt voor alle SSID’s. AX.25-verbindingen blokkeert Security › Roepnamen.',
+        'Indicatifs séparés par des virgules ; sans SSID, s’applique à tous les SSID. Les connexions AX.25 se bloquent dans Sécurité › Indicatifs.',
+        'Značky oddělené čárkou; bez SSID platí pro všechna SSID. Spojení AX.25 blokuje Bezpečnost › Značky.',
+        'Znaki oddzielone przecinkami; bez SSID dotyczy wszystkich SSID. Połączenia AX.25 blokuje Bezpieczeństwo › Znaki.',
+        'Indicativos separados por vírgulas; sem SSID aplica-se a todos os SSID. Ligações AX.25 bloqueiam-se em Segurança › Indicativos.',
+        'Nominativi separati da virgole; senza SSID vale per tutti gli SSID. Le connessioni AX.25 si bloccano in Sicurezza › Nominativi.',
+        'Позывные через запятую; без SSID действует для всех SSID. Соединения AX.25 блокируются в Безопасность › Позывные.',
+        'Позивні через кому; без SSID діє для всіх SSID. З’єднання AX.25 блокуються в Безпека › Позивні.',
+        'Indicativos separados por comas; sin SSID se aplica a todos los SSID. Las conexiones AX.25 se bloquean en Seguridad › Indicativos.',
+    ),
+    'rights_block_list_bad': (
+        'Niet overgenomen (geen geldige roepnaam): {}',
+        'Non repris (indicatif invalide) : {}',
+        'Nepřevzato (neplatná značka): {}',
+        'Nie przyjęto (nieprawidłowy znak): {}',
+        'Não aceite (indicativo inválido): {}',
+        'Non accettato (nominativo non valido): {}',
+        'Не принято (неверный позывной): {}',
+        'Не прийнято (неправильний позивний): {}',
+        'No aceptado (indicativo no válido): {}',
+    ),
+    'rights_block_list_own': (
+        'Niet overgenomen (eigen roepnaam – anders sluit je jezelf buiten): {}',
+        'Non repris (propre indicatif – vous vous bloqueriez vous-même) : {}',
+        'Nepřevzato (vlastní značka – zablokoval byste sám sebe): {}',
+        'Nie przyjęto (własny znak – zablokowałbyś sam siebie): {}',
+        'Não aceite (indicativo próprio – bloquear-se-ia a si mesmo): {}',
+        'Non accettato (nominativo proprio – ti bloccheresti da solo): {}',
+        'Не принято (собственный позывной – вы заблокируете себя): {}',
+        'Не прийнято (власний позивний – ви заблокуєте себе): {}',
+        'No aceptado (indicativo propio – te bloquearías a ti mismo): {}',
+    ),
     'rights_note_default': (
         'Standaardniveau: geldt voor alle stations zonder eigen rechten.',
         'Niveau par défaut : s’applique à toutes les stations sans droits propres.',

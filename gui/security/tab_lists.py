@@ -222,7 +222,9 @@ class CallsTab(ttk.Frame):
         self._sub.add(self.allow, text=tr('sec_calls_sub_allow'))
         self._pages = {'block': block, 'allow': self.allow}
         left, right = _split(block)
-        ttk.Label(left, text=tr('sec_calls_intro'), wraplength=600, justify=tk.LEFT).pack(anchor='w', pady=(0, 4))
+        # A23: the rights block list of the level editor is another list - named here (SECURITY>GUI-2-9)
+        ttk.Label(left, text=f"{tr('sec_calls_intro')} {tr('sec_calls_intro_rights')}", wraplength=600,
+                  justify=tk.LEFT).pack(anchor='w', pady=(0, 4))
         self._tree = _tree(left, [
             ('call', tr('sec_col_call'), 90), ('port', tr('sec_col_port'), 45, tk.CENTER),
             ('state', tr('sec_col_state'), 130), ('until', tr('sec_col_until'), 120),

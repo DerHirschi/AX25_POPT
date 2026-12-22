@@ -250,6 +250,8 @@ _DE_EN = {
         'Rufzeichen, deren Verbindungen PoPT ignoriert oder ablehnt (je Port, ohne SSID). '
         'Treffer zählen auch Digi-Frames.',
         'Calls whose connections PoPT ignores or rejects (per port, without SSID). Hits include digi frames.'),
+    'sec_calls_intro_rights': ('Fernzugriff, PRP, Telnet- und Web-Login sperrt die Rechte-Sperre im Stufen-Editor.',
+        'Remote access, PRP, telnet and web login are blocked by the rights block in the level editor.'),
     'sec_col_call': ('Rufzeichen', 'Call'),
     'sec_call_state_1': ('ignorieren', 'ignore'),
     'sec_call_state_2': ('ablehnen (DM)', 'reject (DM)'),
@@ -733,6 +735,17 @@ _DE_EN = {
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP – filled by the translation step; missing keys use EN.
 _OTHER = {
+    'sec_calls_intro_rights': (
+        'Externe toegang, PRP, telnet- en weblogin blokkeert de rechtenblokkade in de niveau-editor.',
+        'L’accès distant, PRP, la connexion telnet et web se bloquent avec le blocage des droits dans l’éditeur de niveaux.',
+        'Vzdálený přístup, PRP, přihlášení telnet a web blokuje blokace práv v editoru úrovní.',
+        'Dostęp zdalny, PRP, logowanie telnet i web blokuje blokada praw w edytorze poziomów.',
+        'Acesso remoto, PRP, login telnet e web bloqueiam-se no bloqueio de direitos do editor de níveis.',
+        'Accesso remoto, PRP, login telnet e web si bloccano con il blocco diritti nell’editor dei livelli.',
+        'Удалённый доступ, PRP, вход по telnet и web блокирует блокировка прав в редакторе уровней.',
+        'Віддалений доступ, PRP, вхід telnet і web блокує блокування прав у редакторі рівнів.',
+        'El acceso remoto, PRP y el inicio de sesión telnet y web se bloquean con el bloqueo de derechos del editor de niveles.',
+    ),
     # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
     # L29: NL, FR, CZ, PL, PT, IT, RU, UA, ESP
     'sec_ntc_load_bans': (
