@@ -10,7 +10,9 @@ import os
 import pickle
 import stat
 import unittest
+from unittest import mock
 
+from cfg import cfg_fnc
 from cfg.constant import CFG_MAIN_data_file
 from cfg.default_config import getNew_port_cfg, getNew_station_cfg
 from cfg.popt_config import Main_CFG
@@ -101,6 +103,37 @@ class Unreadable(TmpDataDirMixin, unittest.TestCase):
         line = [r for r in logs.records if 'first start' in r.getMessage()]
         self.assertEqual([r.levelname for r in line], ['INFO'])
         self.assertFalse([r for r in logs.records if 'holds no config' in r.getMessage()])
+
+
+@unittest.skipUnless(os.name == 'posix', 'file modes and links')
+class BadCopyMode(TmpDataDirMixin, unittest.TestCase):
+    # SECURITY>CONFIG-17 NIT: the copy is owner only from its creation on (an old installation before B-0481 has
+    # 0644 files; copy2 + chmod left the copy readable for a moment) and never written through a link at its name
+
+    def _source(self):
+        path = os.path.join('data', 'port0.popt')
+        with open(path, 'wb') as file:
+            file.write(b'not a pickle')
+        os.chmod(path, 0o644)
+        return path
+
+    def test_created_owner_only(self):
+        path = self._source()
+        with mock.patch('os.chmod', side_effect=AssertionError('no chmod after the fact')):
+            copy = cfg_fnc.keep_bad_copy(path)
+        self.assertEqual(stat.S_IMODE(os.stat(copy).st_mode), 0o600)
+        with open(copy, 'rb') as file:
+            self.assertEqual(file.read(), b'not a pickle')
+
+    def test_link_at_the_name_not_followed(self):
+        path = self._source()
+        victim = os.path.abspath('victim')
+        open(victim, 'wb').close()
+        with mock.patch('time.strftime', return_value='20261222-000000'):
+            os.symlink(victim, path + '.bad-20261222-000000')
+            reason = cfg_fnc.keep_bad_copy(path)
+        self.assertTrue(reason.startswith('not possible'), reason)
+        self.assertEqual(os.path.getsize(victim), 0)
 
 
 if __name__ == '__main__':
