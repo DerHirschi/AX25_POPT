@@ -8,7 +8,7 @@ parm_PortParm), monitor colours (GUI), parm_telnet (DEV-Telnet), parm_ext_instan
 multicast (DEV-Multicast) and the dict settings station_tx / dist_km of a group (no schema type yet).
 """
 from ax25.ax25_l2.ax25Kiss import SMACK_MODES
-from ax25.ax25_ports.ax25Port_AX25Kernel import KERNEL_OUTGOING_MODES
+from ax25.ax25_ports.kernel_const import KERNEL_OUTGOING_MODES     # no fcntl: Windows (AX25-49)
 from ax25.ax25_l3.eax_config import EAX_LIMITS, EAX_MODES
 from ax25.ax25_ports import dama_master, dama_slave
 from ax25.ax25_ports.port_group import DISTANCE_FALLBACK_MODES, GROUP_LIMITS, PORTGROUP_TX_MODES

@@ -1,4 +1,3 @@
-import fcntl
 import os
 import socket
 import struct
@@ -12,14 +11,15 @@ from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from .kernel_const import KERNEL_OUTGOING_MODES, KERNEL_OUTGOING_DEFAULT
+try:
+    import fcntl                # Linux only: the port exists only there; Windows must import this module
+except ImportError:             # (ax25_ports/__init__, KOORDINATION>AX25-49)
+    fcntl = None
 
 
 KERNEL_SEND_TIMEOUT = 0.2      # socket timeout for send (as before R29); reads block at most RX_POLL_S
 KERNEL_RX_MAX = 4096           # G5 (N6): one packet; before 999, frames reach 2048+ (EAX, large PacLen)
-# G5 (F4/K7): what another program sends on the interface (PACKET_OUTGOING, e.g. `beacon`). PoPT's own
-# frames never come back to its socket.
-KERNEL_OUTGOING_MODES = ('monitor', 'ignore', 'rx')    # monitor only (default), drop, as a reception (before G5)
-KERNEL_OUTGOING_DEFAULT = 'monitor'
 PACKET_OUTGOING = getattr(socket, 'PACKET_OUTGOING', 4)
 SIOCGIFHWADDR = 0x8927
 
