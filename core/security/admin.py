@@ -20,7 +20,8 @@ import time
 from cfg.logger_config import logger
 from core.security.bans import norm_ip, norm_target
 from core.security.config import normalize_security_cfg, validate_security_cfg, parse_net
-from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry
+from core.security import port_allow as _port_allow
+from core.security.port_allow import entry_problem, getNew_port_allow_entry, norm_entry, NO_ALLOW_TYPES
 from core.security.rules import RULE_DEFS, MODES, rule_keys
 
 REFRESH_SEC = 600
@@ -169,6 +170,16 @@ class SecurityAdmin:
         unknown = set(fields) - set(ent)
         if unknown:
             return [(f'port_allow.{key}', f'unknown settings {sorted(unknown)}')]
+        if fields.get('on') is True:
+            # a Telnet port has its own login and never asks the list: switching it on there would only show a
+            # protection that is not there (TestBBS point 8; before: refused by the GUI only, not by SEC ALLOW)
+            try:
+                typ = _port_allow.port_type(port_id)
+            except Exception as ex:
+                logger.error(f'Security: allow list port {key}: port type not readable ({ex!r}), not switched on')
+                return [(f'port_allow.{key}', 'port type not readable')]
+            if typ in NO_ALLOW_TYPES:
+                return [(f'port_allow.{key}', f'no allow list on a {typ} port (own login)')]
         ent.update(fields)
         cfg['port_allow'][key] = ent
         return self.set_cfg(cfg, save=save, who=who, action='sec_port_allow', port=key)
