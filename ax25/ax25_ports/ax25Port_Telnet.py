@@ -71,7 +71,7 @@ class TelnetPort(AX25Port):
         self._next_tick = 0.0
         self._reserved = set()          # calls with a login in progress or a session
         self._reserved_lock = threading.Lock()
-        self._port_thread = None        # ident of the thread running the port loop (set by _rx)
+        self._port_thread_ident = None  # ident of the thread running the port loop (set by _rx)
         self._server_stopped = False
         try:
             self.init()
@@ -158,7 +158,7 @@ class TelnetPort(AX25Port):
                 server.stop()
             except Exception as ex:
                 logger.error(f'Port {self.port_id}: Telnet: server stop: {ex}')
-        if self._port_thread in (None, threading.get_ident()):
+        if self._port_thread_ident in (None, threading.get_ident()):
             self._end_sessions('shutdown')
             access_log = getattr(server, 'access_log', None)
             if access_log is not None:
@@ -354,8 +354,8 @@ class TelnetPort(AX25Port):
             server.session_ended(session, by, station.rx_bytes, station.tx_bytes)
 
     def _rx(self):
-        if self._port_thread is None:
-            self._port_thread = threading.get_ident()
+        if self._port_thread_ident is None:
+            self._port_thread_ident = threading.get_ident()
         server = self.server
         if server is not None and not self._server_stopped and getattr(server, 'failed', ''):
             # the server loop gave up: report it like a lost device, the port loop restarts it with backoff
