@@ -54,6 +54,8 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--yes', dest='pw_yes', action='store_true', help="--clear without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
+    tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
+                       help="add or change a BBS forward partner (AXIP: host and UDP port)")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
@@ -85,6 +87,7 @@ def setup_opts_lost(args, gui: bool, tool: bool) -> list:
 
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
+                or args.bbs_partner
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -108,6 +111,14 @@ def run_console_tools(args):
     if args.add_port is not None:
         from core.console_port import run_add_port
         return run_add_port(POPT_CFG, args.add_port)
+    if args.bbs_partner:
+        # H4 (DEV-BBS af05449a): local only, the module audits each change
+        try:
+            from bbs.bbs_console_partner import run_bbs_partner
+        except ImportError:
+            print("--bbs-partner is not available in this build")
+            return 2
+        return run_bbs_partner(POPT_CFG, args.bbs_partner)
     if args.status_report:
         from core import console_notify
         return console_notify.run_status_report(POPT_CFG, args.month)

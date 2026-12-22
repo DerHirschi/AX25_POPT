@@ -141,12 +141,35 @@ class TestUnits(unittest.TestCase):
         self.assertNotIn('sys,', text)
 
 
+class TestBbsPartnerOption(unittest.TestCase):
+    """ H4: --bbs-partner is a console tool; without DEV-BBS's module (before its merge) a clear rc 2 """
+
+    def test_args_and_dispatch(self):
+        import PoPT
+        args = PoPT.parse_args(['--bbs-partner', 'MD2BBS,0,192.0.2.10,10093'])
+        self.assertTrue(PoPT.has_console_tool(args))
+        self.assertFalse(PoPT.has_console_tool(PoPT.parse_args([])))
+        try:
+            import bbs.bbs_console_partner as mod
+        except ImportError:
+            out = io.StringIO()
+            with mock.patch('sys.stdout', out):
+                self.assertEqual(PoPT.run_console_tools(args), 2)
+            self.assertIn('not available', out.getvalue())
+            return
+        with mock.patch.object(mod, 'run_bbs_partner', return_value=0) as run:
+            self.assertEqual(PoPT.run_console_tools(args), 0)
+        run.assert_called_once_with(PoPT.POPT_CFG, 'MD2BBS,0,192.0.2.10,10093')
+
+
 class TestOnlyLocal(unittest.TestCase):
     """ G: console_access is imported by PoPT.py alone (counter-check to the allow list of OnlyLocalTest) """
 
     def test_import_scan(self):
         pattern = re.compile(r'^\s*(from\s+core(\.console_access|\s+import\s+[^\n]*\bconsole_access\b)|'
-                             r'import\s+core\.console_access)', re.M)
+                             r'import\s+core\.console_access|'
+                             r'(from|import)\s+bbs(\.bbs_console_partner|\s+import\s+[^\n]*\bbbs_console_partner\b))',
+                             re.M)
         found = []
         for top in ('cli', 'web', 'prp', 'ax25', 'core', 'UserDB', 'gui', 'fnc', 'cfg', 'bbs', 'ax25aprs'):
             for folder, _dirs, files in os.walk(os.path.join(ROOT, top)):
