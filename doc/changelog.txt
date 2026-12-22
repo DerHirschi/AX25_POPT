@@ -17,6 +17,14 @@ Neu:
   Spec: doc/specs/station_alarm.txt.
 - Nächtliche Datenbankpflege: Das Protokoll der zurückgehaltenen BBS-Mails wird nach 90 Tagen gelöscht
   (bbs_hold_log_keep_days im Abschnitt db_maint_cfg, 0 = nie), in kleinen Portionen, auch unter MySQL.
+- Mesh-Textbrücke (Meshtastic, MeshCore): Die Call-Sperrliste des Ports wirkt jetzt auch mit Mustern wie
+  „MD2*“ oder „*-15“; eigene Rufzeichen trifft ein Muster nie. Ein gesperrter Absender erscheint als
+  Call-Sperre im Security Center (höchstens ein Eintrag je Rufzeichen und Minute), bei Mustern am Mustereintrag.
+- Meshtastic-Ports: Die gelernte Knotentabelle (Rufzeichen -> Mesh-Knoten, Hops, zuletzt
+  gehört) bleibt über einen Neustart erhalten, in data/mesh/nodes_<Port-Nr>.json. Einträge älter als 7 Tage fallen
+  weg. Gespeichert wird nur bei Änderungen, höchstens alle 10 Minuten und beim Beenden. Gehört die Datei zu einem
+  anderen Gerät oder einer anderen Verbindung, lernt der Port neu. Keine Positionen, Namen oder Nachrichten; die
+  Datei geht in keinen Export. Die Einträge dienen nur der Anzeige und geben keine Rechte.
 - Security: call block list per port takes wildcards (* and ?, e.g. MD2*, *-15). An exact entry wins over a pattern, a pattern never hits an own call; at most 200 patterns per port; a broad pattern (fewer than 3 fixed characters) is asked first in GUI and CLI (SEC CALL D*! ...).
 - Nächtliche Datenbankpflege: Das Netz-Inventar wird jetzt aufgeräumt. Einmal pro Nacht, nach der
   Verbindungshistorie und vor dem Backup, werden alte Zeilen in kleinen Portionen gelöscht; die Fristen je Tabelle
