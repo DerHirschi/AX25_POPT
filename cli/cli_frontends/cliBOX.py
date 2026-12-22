@@ -49,6 +49,8 @@ class BoxCLI(DefaultCLI):
     service_cli         = True
     prefix              = b''
     sw_id               = BBS_SW_ID
+    # 'B' = BYE as in FBB/BCM (users, scripts, forward partners in user mode); the node takes BY (TNN C12)
+    CMD_MIN_LEN = {'BYE': 1}
     can_sidestop        = True
     new_aprs_msg_noty   = True
 

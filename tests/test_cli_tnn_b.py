@@ -24,6 +24,15 @@ class TestTnnB(unittest.TestCase):
         self.assertEqual(resolve(c, 'BYE'), 'BYE')
         self.assertEqual(resolve(c, 'Q'), 'QUIT')
 
+    def test_b_is_bye_in_the_box(self):
+        """ BBS>CLI-24: FBB/BCM habit 'B' = BYE in the BOX (and MCAST); the node keeps BY (C12) """
+        for typ in ('BOX', 'MCAST'):
+            c, _ = make_cli(typ)
+            self.assertEqual(resolve(c, 'B'), 'BYE', typ)
+        c, _ = make_cli('NODE')
+        self.assertNotEqual(resolve(c, 'B'), 'BYE')                # counter-check
+        self.assertEqual(resolve(c, 'BY'), 'BYE')
+
     def test_parameter_is_parms(self):
         """ H2: PARA/PARAMETER like TNN reach PARMS; PA and PAR stay PARMS, P stays PORT """
         c, _ = make_cli('NODE')

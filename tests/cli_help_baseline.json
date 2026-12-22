@@ -112,7 +112,7 @@
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
    "AXIPX": "\r # The system does not know this command !\r",
-   "B": "\r # The system does not know this command !\r # BYE BWSTAT BELL ?\r",
+   "B": "BYE",
    "BE": "BELL",
    "BEA": "\r # The system does not know this command !\r",
    "BEAC": "\r # The system does not know this command !\r",
@@ -484,7 +484,7 @@
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
    "AXIPX": "\r # The system does not know this command !\r",
-   "B": "\r # The system does not know this command !\r # BYE BWSTAT BELL ?\r",
+   "B": "BYE",
    "BE": "BELL",
    "BEA": "\r # The system does not know this command !\r",
    "BEAC": "\r # The system does not know this command !\r",
@@ -826,7 +826,7 @@
    ],
    [
     "BYE",
-    3,
+    1,
     true,
     "Bye"
    ],
@@ -1514,7 +1514,7 @@
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
    "AXIPX": "\r # The system does not know this command !\r",
-   "B": "\r # The system does not know this command !\r # BYE BELL ?\r",
+   "B": "BYE",
    "BE": "BELL",
    "BEA": "\r # The system does not know this command !\r",
    "BEAC": "\r # The system does not know this command !\r",
@@ -1845,7 +1845,7 @@
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
    "AXIPX": "\r # The system does not know this command !\r",
-   "B": "\r # The system does not know this command !\r # BYE BELL ?\r",
+   "B": "BYE",
    "BE": "BELL",
    "BEA": "\r # The system does not know this command !\r",
    "BEAC": "\r # The system does not know this command !\r",
@@ -2150,7 +2150,7 @@
    ],
    [
     "BYE",
-    3,
+    1,
     true,
     "Bye"
    ],

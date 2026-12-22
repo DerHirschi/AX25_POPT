@@ -430,6 +430,7 @@ CLI_GUEST_CMDS = [
 # air), no MONITOR, no mailbox, no converse/channels, nothing that stores a profile for the claimed call.
 CLI_TELNET_GUEST_CMDS = [
     'QUIT', 'BYE', 'Q', 'HELP', '?', 'ECHO', 'LOGOUT', 'VERSION', 'POPT',
+    'TIME', 'STAT',     # T1 / KOORDINATION>CLI-74: read only; TALK, CQ, BEACON blocked by tag (core/rights)
     'INFO', 'LINFO', 'NEWS', 'PORT', 'PSTAT', 'BWSTAT', 'MH', 'LMH', 'DXLIST', 'WX',
     'NODES', 'DEST', 'ROUTES', 'LINKS', 'PARMS', 'PARAMETER', 'L4PARMS', 'L3MHEARD', 'ROUTING',
     'IPROUTE', 'ARP', 'IPADDR', 'IPSTAT',
@@ -458,4 +459,7 @@ CLI_RIGHTS_MIGRATION = (
     # level 'guest' (Audit T1): optional 4th element = the levels (cfg/popt_config.py, DEV-Config 0e21617c)
     (15, 'no_login', ['TIME', 'STAT', 'TALK', 'CQ', 'BEACON'], ('guest',)),
     (16, 'no_login', ['PARAMETER']),   # DEV-CLI d71221bc (was 15, renumbered after T1 at merge)
+    # telnet guest: read only (KOORDINATION>CLI-74; TALK/CQ/BEACON stay blocked by tag), PARAMETER like PARMS
+    (17, 'no_login', ['TIME', 'STAT', 'PARAMETER'], ('telnet_guest',)),
+    (18, 'no_login', ['PARAMETER'], ('guest',)),
 )

@@ -13,6 +13,8 @@ class MCastCLI(DefaultCLI):
     service_cli = True
     prefix = b''
     sw_id = 'PoPTMCast'
+    # 'B' = BYE as in FBB/BCM (users, scripts, forward partners in user mode); the node takes BY (TNN C12)
+    CMD_MIN_LEN = {'BYE': 1}
     can_sidestop = True
 
     # Extra CMDs for this CLI (registry, cli/cli_help/registry.py). CH replaces the
