@@ -234,7 +234,7 @@ bit 5–7 reserved (0). Body: ok = HLEN (uvarint) + head (JSON object without "s
 error = reason, UTF-8, cut to 400 bytes; unchanged = empty. A binary answer to a v1 client is replaced by the
 text "binary response needs v2". If the request carries `"h"` = CRC32 of the ok body of the client's
 cached answer and the new body is equal, the answer is CTL = unchanged only (3 byte admin payload). As soon as a
-body does not fit into one part (part size max(128, PacLen × MaxFrame − 9)), it is compressed once and cut into
+body does not fit into one part (part size max(128, W − 9 − (W // 64 + 8)) with W = PacLen × MaxFrame; the reserve keeps room for the escaping of 2.1 – compressed data has about one 0x8D/0x8F in 128 bytes, the reserve is twice that plus 8 – so that a part with its PRP header fits one L2 send window; fix 3b83976b, before it most parts needed one extra I frame. The receiver accepts any part size), it is compressed once and cut into
 parts (`prpAdmin_v2.py`), so a single-part answer can also carry Z = 1: part ≥ 128 bytes, head 5 bytes,
 ≤ 65535 parts, part ≤ PacLen × MaxFrame; parts go through the stream queue, the next part is queued only when no
 admin frame is left in the TX buffer. Small answers (one part) go as priority frames.
