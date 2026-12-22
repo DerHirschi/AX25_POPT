@@ -1306,12 +1306,27 @@ def _new_section(cfg, name, payload, *args, **kwargs):
     """ _build_section; a broken value of the file (a list where a table belongs ...) that a normalizer cannot
     read refuses the import of the file instead of an exception in the GUI or the console """
     try:
-        return _build_section(cfg, name, payload, *args, **kwargs)
+        old, new = _build_section(cfg, name, payload, *args, **kwargs)
+        if name == 'security':
+            _check_security_types(new)
+        return old, new
     except TransferError:
         raise
     except (AttributeError, TypeError, ValueError, KeyError, IndexError) as ex:
         logger.warning(f'Config import: section {name} not readable: {type(ex).__name__}: {str(ex)[:200]}')
         raise TransferError('Bereich {}: ungültiger Inhalt ({})'.format(name, type(ex).__name__))
+
+
+def _check_security_types(new):
+    """ the security normalizer drops a list or table of the wrong type silently (CONFIG>SECURITY-24); in an
+    import that would take the local protection away without a word, so a wrong type refuses the file """
+    from core.security.config import validate_security_cfg
+    sec = new.get('security') if isinstance(new, dict) else None
+    if not isinstance(sec, dict):
+        return
+    bad = [key for key, msg in validate_security_cfg(sec) if str(msg).startswith('no ')]
+    if bad:
+        raise TransferError('Bereich security: ungültiger Inhalt ({})'.format(', '.join(sorted(set(bad)))))
 
 
 def _probe_writes(cfg, planned):
