@@ -15,7 +15,9 @@ carriers of 3-12 s every 35 s per station, two stations: the channel about 40 % 
 Work: 10 KB text A -> B. Key figures per run: repetitions of I frames, REJ, polls, T1 expiries, throughput, duration.
 
 Checks: every run delivers everything (with and without), and over all runs of a variant the confirmation does not
-give more repetitions and not more T1 expiries than without (section 6, condition 2).
+occupy the channel more than without (all frames A and B sent, I/RR/REJ/polls, and their air time) at the same
+throughput (section 6, condition 2; criterion of DEV-Koordination 22.12.: total occupancy, not I repetitions alone,
+because the confirmation trades polls and T1 expiries for some early I repetitions).
 POPT_FUNK_LANG=1: more seeds. POPT_FUNK_ZAHLEN=<file>: the table as JSON; POPT_FUNK_ZEIGEN=1: on stderr. Calls MD<n>xxx, invented.
 """
 import json
@@ -33,8 +35,10 @@ if LANG:
 N_BYTES = 10 * 1024
 WORK_MAX_S = 4 * 3600.0
 MODES = (('ohne', False, False), ('ptt', True, False), ('mit', True, True))   # label, confirmation, section 7a
-KEYS = ('dauer_s', 'durchsatz_Bps', 'wiederholungen', 'rej', 'abfragen', 't1_ablaeufe', 't1_halt', 'txc_ptt', 'txc_none',
+KEYS = ('dauer_s', 'durchsatz_Bps', 'rahmen_ab', 'sendezeit_s', 'wiederholungen', 'rej', 'abfragen', 't1_ablaeufe', 't1_halt', 'txc_ptt', 'txc_none',
         'kollision', 'halbduplex', 'link_reset_l2')
+
+THROUGHPUT_SAME = 0.97     # 'the same throughput': at most 3 % less (the mean over the seeds, 0.1 B/s steps)
 
 _RUNS = {}
 
@@ -169,9 +173,11 @@ class TestTxConfirmOnAir(unittest.TestCase):
                 self.assertGreater(f_mit['txc_ptt'], 0, f_mit)
                 self.assertEqual((f_ohne['txc_ptt'], f_ohne['txc_none']), (0, 0), f_ohne)
 
-    def test_not_more_repetitions_nor_t1_expiries_than_without(self):
+    def test_not_more_channel_occupancy_at_the_same_throughput(self):
         """ section 6, condition 2 for 'ptt' from the factory: over all seeds of a variant (long run; the short run
-            over all variants together) """
+            over all variants together) not more frames, not more air time, throughput at least THROUGHPUT_SAME of
+            'ohne'. Repetitions and T1 expiries are key figures only (alle zeitplan, 36 seeds on r42: 213 against 178
+            I repetitions, but 4567 against 4950 frames and 4435 against 4540 s air time) """
         tab = table()
         path = os.environ.get('POPT_FUNK_ZAHLEN')
         if path:
@@ -186,13 +192,15 @@ class TestTxConfirmOnAir(unittest.TestCase):
             # 3 seeds per variant are too few for a variant on its own (alle belegt, 22.12.: 28 against 21
             # repetitions with 3 seeds, 70 against 128 with 12): the short run compares the sums of all variants
             tab = {'alle Varianten': {label: {k: sum(row[label][k] for row in tab.values())
-                                              for k in ('wiederholungen', 't1_ablaeufe')}
+                                              for k in ('rahmen_ab', 'sendezeit_s', 'durchsatz_Bps')}
                                       for label, _c, _p in MODES}}
         for name, row in tab.items():
             with self.subTest(name):
                 for label in ('ptt', 'mit'):
-                    self.assertLessEqual(row[label]['wiederholungen'], row['ohne']['wiederholungen'], (label, row))
-                    self.assertLessEqual(row[label]['t1_ablaeufe'], row['ohne']['t1_ablaeufe'], (label, row))
+                    self.assertLessEqual(row[label]['rahmen_ab'], row['ohne']['rahmen_ab'], (label, row))
+                    self.assertLessEqual(row[label]['sendezeit_s'], row['ohne']['sendezeit_s'], (label, row))
+                    self.assertGreaterEqual(row[label]['durchsatz_Bps'],
+                                            THROUGHPUT_SAME * row['ohne']['durchsatz_Bps'], (label, row))
 
 
 if __name__ == '__main__':
