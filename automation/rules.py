@@ -340,7 +340,7 @@ class Facts:
 
 # ---------------------------------------------------------------------------- engine
 class _RuleState:
-    __slots__ = ('active', 'trig', 'level', 'cand', 'cand_since', 'sensor_on', 'cond_sensor_on', 'time_done')
+    __slots__ = ('active', 'trig', 'level', 'cand', 'cand_since', 'sensor_on', 'cond_sensor_on')
 
     def __init__(self):
         self.active = False         # rule result (trigger and condition) of the last tick
@@ -350,7 +350,6 @@ class _RuleState:
         self.cand_since = 0.0
         self.sensor_on = False      # hysteresis state of a sensor trigger
         self.cond_sensor_on = False
-        self.time_done = None       # date of the last 'time' event
 
 
 class RuleEngine:
@@ -368,6 +367,11 @@ class RuleEngine:
         self._dx_events = []
         self._rules = []
         self._state = {}
+        # 'time' trigger: {rule id: ['YYYY-MM-DD', minute of 'at']} of the last event. Kept apart from the rule
+        # state, so a changed rule (or, through on_time_done and load_time_done, a restart) does not run the
+        # event of the day a second time inside the 2 minutes of catch-up (bug hunt R42)
+        self._time_done = {}
+        self.on_time_done = None    # fnc(dict) after a change, e.g. to keep it in a file; None = memory only
         # result of an 'on' (PRIO 69 S3, planner): on_result(rule, result, reason) with result
         # 'ok' | 'skipped' | 'error'; None = nobody listens (the engine behaves the same either way)
         self.on_result = None
@@ -403,6 +407,39 @@ class RuleEngine:
     def is_active(self, rule_id: str) -> bool:
         st = self._state.get(rule_id)
         return bool(st and st.active)
+
+    def time_done(self) -> dict:
+        """ {rule id: ['YYYY-MM-DD', minute]} of the last 'time' event (a copy, JSON-ready) """
+        return {rid: list(val) for rid, val in self._time_done.items()}
+
+    def load_time_done(self, data):
+        """ days of the last 'time' events, e.g. from the file of the last run; wrong entries are left out """
+        out = {}
+        for rid, val in (data.items() if isinstance(data, dict) else ()):
+            if isinstance(rid, str) and isinstance(val, (list, tuple)) and len(val) == 2 \
+                    and isinstance(val[0], str) and isinstance(val[1], int) and not isinstance(val[1], bool):
+                out[rid] = (val[0], val[1])
+        self._time_done = out
+
+    def _time_event(self, rid, now_dt, at) -> bool:
+        """ 'time' trigger: True once per day, in the minute 'at' or up to 2 min later """
+        minute = now_dt.hour * 60 + now_dt.minute
+        if minute < at:
+            return False
+        today = now_dt.date().isoformat()
+        if self._time_done.get(rid) == (today, at):
+            return False
+        # Prune days of rules that are gone; the rule list is short (at most 64 own rules)
+        ids = {r['id'] for r in self._rules}
+        self._time_done = {k: v for k, v in self._time_done.items() if k in ids}
+        self._time_done[rid] = (today, at)
+        if self.on_time_done is not None:
+            try:
+                self.on_time_done(self.time_done())
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, 'rule_time_done',
+                              LOG_TAG + f"time state listener: {ex!r}", throttle=self._throttle)
+        return minute < at + 2          # missed by more than 2 min (PoPT was off): skip
 
     def fire(self, kind: str, key: str):
         """ event from outside: ('cli', 'TUER') or ('mqtt', 'popt/x/door') """
@@ -446,14 +483,10 @@ class RuleEngine:
         if kind == 'gpio_edge':
             return self._edge(trig, st, now)
         if kind == 'time':
-            at = parse_hhmm(trig['at'])
             days = trig.get('days')
-            today = now_dt.date()
-            minute = now_dt.hour * 60 + now_dt.minute
-            if minute >= at and st.time_done != today and (not days or now_dt.weekday() in days):
-                st.time_done = today
-                return minute < at + 2          # missed by more than 2 min (PoPT was off): skip
-            return False
+            if days and now_dt.weekday() not in days:
+                return False
+            return self._time_event(rule['id'], now_dt, parse_hhmm(trig['at']))
         if kind == 'cli':
             return ('cli', str(trig['command']).upper()) in {(k, v.upper()) for k, v in events}
         if kind == 'mqtt':

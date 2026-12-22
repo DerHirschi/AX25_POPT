@@ -3,6 +3,8 @@ Own automation rules as a stored setting (automation/rules_store.py, AutomationM
 versioned, schema checked, a rule whole or not at all, import switches foreign rules off.
 """
 import copy
+import shutil
+import tempfile
 import unittest
 from datetime import datetime
 from types import SimpleNamespace
@@ -219,7 +221,9 @@ class TestManagerLoad(unittest.TestCase):
         self.now = datetime(2026, 12, 22, 23, 0)
 
     def manager(self, conf):
-        return AutomationManager(get_port_handler=lambda: None, now=lambda: self.now, cfg=conf)
+        tmp = tempfile.mkdtemp(prefix='auto_store_')
+        self.addCleanup(shutil.rmtree, tmp, True)
+        return AutomationManager(get_port_handler=lambda: None, now=lambda: self.now, cfg=conf, data_dir=tmp)
 
     def test_loads_stored_rules(self):
         man = self.manager(FakeCfg(cfg(rule('a'), rule('b', bad=1))))

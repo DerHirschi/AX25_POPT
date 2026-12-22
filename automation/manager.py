@@ -19,8 +19,11 @@ the flag; rules read it in the next tick. The constructor only builds plain obje
 always there", DEV-Core): loading rules and configuration happens in tick() under try/except.
 """
 import copy
+import json
 import logging
+import os
 import re
+import tempfile
 import time
 from collections import deque
 from datetime import datetime
@@ -43,6 +46,8 @@ PULSE_MAX_S = 3600.0
 _CTRL = re.compile(r'[\x00-\x1f\x7f]')
 # alarms set from outside through set_alarm (core_api); dx, conn and fwd are read from the core
 SET_ALARMS = ('pms', 'aprs', 'sysop')
+# day of the last 'time' event per rule: a restart inside the 2 min of catch-up does not run it twice
+TIME_STATE_FILE = os.path.join('automation', 'time_done.json')
 
 
 def _popt_cfg():
@@ -61,7 +66,7 @@ class _NoGpio(IOError):
 
 class AutomationManager:
     def __init__(self, get_gpio=lambda: None, get_port_handler=lambda: None, store=STORE,
-                 clock=time.time, now=datetime.now, cfg=None):
+                 clock=time.time, now=datetime.now, cfg=None, data_dir=None):
         self._get_cfg = (lambda: cfg) if cfg is not None else _popt_cfg
         self._get_gpio = get_gpio
         self._get_ph = get_port_handler
@@ -74,6 +79,8 @@ class AutomationManager:
         self.rejected_rules = []        # [(id, reason)] of the last load, for GUI and CLI
         self._dirty = True
         self._stopped = False
+        self._data_dir = data_dir       # None: CFG_data_path (late, like core/dx_mode.py)
+        self._time_loaded = False
         self._dx_queue = deque(maxlen=DX_QUEUE_MAX)      # DX mode events from any thread (X-G3)
         self._dx_source = None          # the DxMode the listener is on
         self._pulses = {}               # (rule id, pin): time to switch off
@@ -96,6 +103,7 @@ class AutomationManager:
         # PRIO 69 S3: rules with a time trigger as observe entries in the planner (display only)
         self.plan_provider = RuleProvider(self.engine.rules, clock)
         self.engine.on_result = self.plan_provider.on_result
+        self.engine.on_time_done = self._write_time_done
 
     # ------------------------------------------------------------ rules
     def set_user_rules(self, rules):
@@ -144,6 +152,9 @@ class AutomationManager:
         """ core loop, 0.5 s """
         if self._stopped:
             return
+        if not self._time_loaded:
+            self._time_loaded = True
+            self.engine.load_time_done(self._read_time_done())
         if not self._stored_loaded:
             try:
                 self._load_stored()
@@ -165,6 +176,52 @@ class AutomationManager:
             self.engine.fire_dx(self._dx_queue.popleft())
         self.engine.tick()
         self._pulse_tick()
+
+    # ------------------------------------------------------------ 'time' events over a restart
+    def _time_path(self):
+        base = self._data_dir
+        if base is None:
+            try:
+                from cfg.constant import CFG_data_path
+                base = CFG_data_path
+            except ImportError:
+                return None
+        return os.path.join(base, TIME_STATE_FILE)
+
+    def _read_time_done(self) -> dict:
+        path = self._time_path()
+        if path is None or not os.path.exists(path):
+            return {}
+        try:
+            with open(path, encoding='utf-8') as f:
+                data = json.load(f)
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError) as ex:
+            logger.warning(LOG_TAG + f"time state not read: {ex!r}")
+            return {}
+
+    def _write_time_done(self, data: dict):
+        """ engine.on_time_done: at most once per day and time rule """
+        path = self._time_path()
+        if path is None:
+            return
+        tmp = None
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix='.time_done_')
+            with os.fdopen(fd, 'w', encoding='utf-8') as f:
+                json.dump(data, f)
+            os.replace(tmp, path)
+            tmp = None
+        except OSError as ex:
+            log_throttled(logger, logging.WARNING, 'automation_time_state',
+                          LOG_TAG + f"time state not written: {ex!r}", throttle=self._throttle)
+        finally:
+            if tmp is not None:
+                try:
+                    os.remove(tmp)
+                except OSError as ex:
+                    logger.debug(LOG_TAG + f"time state temp file: {ex!r}")
 
     def _plan_sync(self):
         """ register at the planner of the scheduler tasker (once it exists), then keep it up to date """
