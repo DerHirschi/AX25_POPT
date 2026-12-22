@@ -75,6 +75,7 @@ class TestGraph(unittest.TestCase):
         grid = layout_routes([rf, inet])
         self.assertEqual(grid['MD2DIG'], (1, 0))            # shared node stays in the first row
         self.assertEqual(grid['MD3IG'], (2, 1))
+        self.assertEqual(grid['MD9OWN'], (4, 0))             # the end of all ways: last column
 
 
 class TestSchema(unittest.TestCase):

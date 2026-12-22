@@ -7,7 +7,7 @@ from cfg.logger_config import logger
 from gui.UserDB.guiUserDB import UserDB
 from gui.UserDB.guiUserDBoverview import UserDBtreeview
 from gui.aprs.guiAPRS_Monitor.guiAPRSmon import AISmonitor
-from gui.aprs.guiAPRS_SMS.guiAPRS_pn_msg import APRS_msg_SYS_PN
+from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
 from gui.aprs.guiAPRS_Settings.guiAPRS_Settings_Main import APRSSettingsMain
 from gui.aprs.guiAPRS_wx_win import WXWin
 from gui.bbs_gui.bbs_MSGcenter_gui.guiBBS_MSG_center import MSG_Center
@@ -334,7 +334,7 @@ class ToplevelManager:
             'wx_win': (self.wx_window, WXWin),
             'locator_calc': (self.locator_calc_window, LocatorCalculator),
             'aprs_mon': (self.aprs_mon_win, AISmonitor),
-            'aprs_msg': (self.aprs_pn_msg_win, APRS_msg_SYS_PN),
+            'aprs_msg': (self.aprs_pn_msg_win, APRSMessageWindow),       # PRIO 32 M5
             'pms_fwq_q': (self.BBS_fwd_q_list, BBS_fwd_Q),
             'pms_msg_center': (self.MSG_Center_win, MSG_Center),
             'pms_new_msg': (self.newPMS_MSG_win, BBS_newMSG),

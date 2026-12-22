@@ -773,6 +773,10 @@ class APRSmain(object):
         """ own messages waiting for an answer (statistics KPI 'open messages') """
         return self.aprs_sms.msg_open_count()
 
+    def node_position(self, call: str):
+        """ PRIO 32 M5: position of a station (node table) for the route view, None if unknown """
+        return self._aprs_node_tab.get_position(call)
+
     def map_rows(self):
         """ PRIO 66: (nodes, objects) copies for the web map, see ax25aprs/aprs_map.py """
         return self._aprs_node_tab.map_rows()

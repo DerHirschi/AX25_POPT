@@ -1,0 +1,115 @@
+"""
+PRIO 32 M5: the new window 'APRS messages' (gui/aprs/guiAPRS_SMS/guiAPRS_msg_win.py) with a fake core.
+Sending goes through the same core call as before (send_aprs_text_msg); the map is not built unless switched on.
+"""
+import unittest
+from datetime import datetime
+from types import SimpleNamespace
+from unittest import mock
+
+
+def _m(frm, to, text, ts, **kw):
+    return dict({'from': frm, 'addresse': to, 'message_text': text, 'rx_time': datetime.fromtimestamp(ts),
+                 'format': 'message'}, **kw)
+
+
+class FakeAIS:
+    def __init__(self):
+        self.sent = []
+        self.pool = {'message': [
+            _m('MD1AAA', 'MD9OWN', 'hallo', 1000, port_id='1', path=['MD2DIG*', 'WIDE1*'],
+               copies=[{'path': ['MD2DIG*', 'qAR', 'MD3IG'], 'via': 'MD3IG', 'port_id': 'I-NET'}]),
+            _m('MD9OWN', 'MD1AAA', 'antwort', 1010, port_id='1', path=['WIDE1-1'], msgNo='4',
+               ack_state='timeout', tries=6)],
+            'bulletin': [{'from': 'MD2WXC', 'bln_id': '1', 'message_text': 'Sturm', 'rx_time': datetime.now(),
+                          'port_id': '1'},
+                         {'from': 'MD4WX', 'bln_id': '3WX', 'message_text': 'Glätte', 'rx_time': datetime.now(),
+                          'port_id': '1'}]}
+        self.resent = []
+
+    def get_aprs_msg_pool(self):
+        return self.pool
+
+    def get_spooler_buffer(self):
+        return {'4': {'address_str': 'MD9OWN:MD1AAA', 'port_id': '1', 'msgNo': '4', 'N': 2, 'send_timer': 0}}
+
+    def send_aprs_text_msg(self, pack, msg, with_ack):
+        self.sent.append((dict(pack), msg, with_ack))
+        return True
+
+    def resend_aprs_msg(self, own, dest, no):
+        self.resent.append((own, dest, no))
+        return True
+
+    @staticmethod
+    def node_position(call):
+        return {'MD1AAA': (50.0, 8.0), 'MD2DIG': (50.2, 8.2)}.get(call)
+
+
+class TestMessageWindow(unittest.TestCase):
+    def setUp(self):
+        import tkinter as tk
+        try:
+            self.root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.root.geometry('1280x720')
+        self.ais = FakeAIS()
+        self.mgr = SimpleNamespace(aprs_pn_msg_win=None)
+        self.win_root = SimpleNamespace(main_win=self.root, style=None, style_name='default',
+                                        get_PH_mainGUI=lambda: None, get_AIS_mainGUI=lambda: self.ais,
+                                        toplevel_manager=self.mgr)
+        p = mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_stat_CFG_keys',
+                       return_value=['MD9OWN', 'MD9DIG'])
+        p.start()
+        self.addCleanup(p.stop)
+
+    def tearDown(self):
+        if hasattr(self, 'root'):
+            self.root.destroy()
+
+    def test_conversation_thread_route_send(self):
+        from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
+        win = APRSMessageWindow(self.win_root)
+        self.root.update()
+        self.assertIs(self.mgr.aprs_pn_msg_win, win)
+        self.assertEqual(win._conv_tree.get_children(), ('MD9OWN|MD1AAA',))
+        win._conv_tree.selection_set('MD9OWN|MD1AAA')
+        self.root.update()
+        text = win._text.get('1.0', 'end')
+        self.assertIn('hallo', text)
+        self.assertIn('2 ', text)                                     # two ways of the first message
+        self.assertTrue(win._schema.find_withtag('n:MD9OWN'))       # last message: own planned route
+        win._select_bubble(0)                                        # chosen: received, with copy via IS
+        self.assertTrue(win._schema.find_withtag('n:APRS-IS'))
+        self.assertEqual(str(win._resend_btn.cget('state')), 'disabled')
+        win._select_bubble(1)                                        # own, given up: may be sent again
+        self.assertEqual(str(win._resend_btn.cget('state')), 'normal')
+        win._resend()
+        self.assertEqual(self.ais.resent, [('MD9OWN', 'MD1AAA', '4')])
+        win._path_var.set('WIDE1-1,WIDE2-1')
+        win._out_var.set('neu')
+        win._send()
+        self.assertEqual(self.ais.sent, [({'from': 'MD9OWN', 'addresse': 'MD1AAA', 'path': ['WIDE1-1', 'WIDE2-1'],
+                                           'port_id': '1'}, 'neu', True)])
+        self.assertEqual(win._out_var.get(), '')
+        self.assertIsNone(win._map)                                  # no tiles before the map is switched on
+        self.assertEqual(len(win._out_tree.get_children()), 1)
+        self.assertEqual(len(win._bln_tree.get_children()), 2)
+        win._group_var.set('WX')
+        win._fill_bulletins()
+        self.assertEqual(len(win._bln_tree.get_children()), 1)
+        win._destroy_win()
+        self.assertIsNone(self.mgr.aprs_pn_msg_win)
+
+    def test_fits_1280(self):
+        from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
+        win = APRSMessageWindow(self.win_root)
+        self.root.update()
+        self.assertLessEqual(win.winfo_reqwidth(), 1280)
+        self.assertLessEqual(win.winfo_reqheight(), 690)
+        win._destroy_win()
+
+
+if __name__ == '__main__':
+    unittest.main()

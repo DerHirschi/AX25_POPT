@@ -1897,6 +1897,16 @@ Fixes:
   Verbindung verloren, Anmeldung fehlgeschlagen, Server nicht erreichbar sowie „ohne Daten, neu
   verbinden“ (Watchdog). PoPT hält die letzten 200 davon im Speicher. Gespeichert werden nur Zeitpunkt
   und Art, keine Serveradresse.
+- APRS-Nachrichten: neues Fenster mit drei Reitern.
+  - „Nachrichten“: links die Gespräche mit Zahl der neuen Nachrichten, in der Mitte der Verlauf als Blasen
+    mit Status (wartet n/6, bestätigt, abgelehnt, aufgegeben), unten die Eingabe mit Pfad und Ack.
+  - Seitenrahmen: oben der Weg der letzten oder der gewählten Nachricht als Schema (Absender → Digis →
+    IGate → APRS-IS → wir). Kam eine Nachricht auf mehreren Wegen an, stehen alle übereinander. Unten eine
+    Karte, die erst beim Einschalten lädt.
+  - „Bulletins“: das Bulletin-Brett mit Gruppenfilter. „Ausgang“: die wartenden Nachrichten.
+  - Hört PoPT eine eigene Nachricht über einen Digi zurück, wird sie nicht mehr doppelt gespeichert; der Digi
+    erscheint im Schema als benutzt.
+  - Am Senden ändert sich nichts.
 - APRS-Tracks für die Web-Karte: PoPT merkt sich je Station und Objekt die letzten Positionen, nur im
   Speicher. Ab Werk sind es 20 Punkte über 2 Stunden für höchstens 5.000 Stationen. Ein neuer Punkt
   entsteht nur, wenn sich die Position ändert. Einstellbar im APRS-Einstellungsreiter „Monitor“; 0 Punkte

@@ -157,8 +157,13 @@ def route_graph(routes: list) -> tuple:
 def layout_routes(routes: list) -> dict:
     """ schema layout: key -> (column, row); column = hop index, row = route index of the first copy
         that has the node (shared nodes stay where they first appeared) """
+    routes = list(routes or [])[:ROUTES_MAX]
+    last = max((len(hops) for hops in routes), default=1) - 1
     pos = {}
-    for r_idx, hops in enumerate(list(routes or [])[:ROUTES_MAX]):
+    for r_idx, hops in enumerate(routes):
         for c_idx, hop in enumerate(hops):
-            pos.setdefault(node_key(hop), (c_idx, r_idx))
+            # the end of a route (us / the addressee) always stands in the last column, so that all ways
+            # of a message run left to right into one node
+            col = last if hop['kind'] in ('own', 'dest') and c_idx == len(hops) - 1 else c_idx
+            pos.setdefault(node_key(hop), (col, r_idx))
     return pos
