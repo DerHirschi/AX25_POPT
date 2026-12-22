@@ -2174,6 +2174,10 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- Automatisch speichern: Springt die Uhr zurück (etwa durch NTP), setzte das Speichern so lange aus, wie die Uhr
+  zurückging. Jetzt läuft der Abstand unabhängig von der Uhrzeit. Der Wert 0 ("0 = aus" in den Einstellungen)
+  speicherte bisher alle 2 Sekunden alles; jetzt ist das Speichern damit wirklich aus. Scheitert das Speichern
+  (etwa bei voller Platte), versucht PoPT es nach höchstens 5 Minuten wieder statt alle 2 Sekunden.
 - Dire Wolf: Wird ein Dire-Wolf-Port gelöscht oder auf einen anderen Typ umgestellt, entfernt PoPT jetzt auch seine
   Instanz, wenn kein anderer Port sie nutzt. Bisher blieb sie gespeichert, und ein von PoPT gestartetes Dire Wolf
   lief weiter und hielt die Soundkarte belegt.

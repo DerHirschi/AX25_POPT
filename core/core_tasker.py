@@ -17,6 +17,7 @@ def task_name(fnc) -> str:
 
 
 TICK_MAX_AGE = 2.0      # s: is_ticking() - GUI loop 0.1 s, own thread 0.25 s, plus slow rounds
+AUTOSAVE_RETRY_S = 300  # s: a failed autosave is tried again after at most this time (full disk: not every 2 s)
 
 
 class PoPTCoreTasker:
@@ -48,7 +49,8 @@ class PoPTCoreTasker:
         """Autosave"""
         guiCfg = POPT_CFG.load_guiPARM_main()
         self._parm_save_data_task_timer = guiCfg.get('param_autosave', 60)  # min
-        self._get_save_data_task_timer  = lambda: time.time() + self._parm_save_data_task_timer * 60
+        # monotonic deadline (an NTP step back held the autosave for as long, B-hunt 22.12.); 0 = off
+        self._get_save_data_task_timer  = self._next_autosave
         self._save_data_task_timer      = self._get_save_data_task_timer()
         self._autosave_last             = None      # (ts, 'ok'|'error', reason) for plan_status()
 
@@ -314,10 +316,21 @@ class PoPTCoreTasker:
                       f"Core-Tasker: {len(names)} task(s) still queued{why}, not added again: {shown}")
 
     # ===================================
+    def _next_autosave(self) -> float:
+        """ time.monotonic() deadline of the next autosave; 0 when param_autosave is 0 ('0 = off' in the
+            settings) or no number - before, 0 gave a deadline of 'now' and a full save every 2 s """
+        try:
+            minutes = float(self._parm_save_data_task_timer or 0)
+        except (TypeError, ValueError):
+            minutes = 0.0
+        if minutes <= 0:
+            return 0
+        return time.monotonic() + minutes * 60
+
     def _save_all_data_task(self):
         if not self._save_data_task_timer:
             return
-        if time.time() < self._save_data_task_timer:
+        if time.monotonic() < self._save_data_task_timer:
             return
         logger.info("Core-Tasker: Autosave all Data")
         try:
@@ -325,6 +338,10 @@ class PoPTCoreTasker:
             self._popt_handler.save_popt_data(background=True)
         except Exception as ex:
             self._autosave_last = (time.time(), 'error', repr(ex)[:120])
+            # next try after the interval, at most AUTOSAVE_RETRY_S: before, a failing save (full disk) ran
+            # again every 2 s
+            nxt = self._get_save_data_task_timer()
+            self._save_data_task_timer = min(nxt, time.monotonic() + AUTOSAVE_RETRY_S) if nxt else 0
             raise                   # the tasker logs it as before
         self._autosave_last = (time.time(), 'ok', '')
         self.set_parm_autosave()
@@ -334,8 +351,10 @@ class PoPTCoreTasker:
         minutes = self._parm_save_data_task_timer
         on = bool(self._save_data_task_timer) and bool(minutes)
         last = self._autosave_last
+        # the deadline is monotonic, the planner shows wall clock time
+        next_due = time.time() + max(0.0, self._save_data_task_timer - time.monotonic()) if on else None
         return [dict(eid='job:autosave', title='Autosave',
-                     next_due=self._save_data_task_timer if on else None,
+                     next_due=next_due,
                      rule_text=f'alle {minutes} min', note='' if on else 'aus', enabled=on, port_ids=(),
                      last=[dict(ts=last[0], result=last[1], reason=last[2])] if last else [])]
 
