@@ -271,8 +271,8 @@ class StatisticDBMixin:
         cond, rng = _ports_and_range(since, until)
         out = {}
         for table in (STAT_TX_TABLE, 'PortStatHour', 'PortStatDay'):
-            ret = self._run(f"SELECT port_id, {', '.join(f'SUM({_q(c)})' for c in STAT_TX_COLS)} FROM {table} "
-                            f"WHERE {cond} GROUP BY port_id;", rng)
+            ret = self._read(f"SELECT port_id, {', '.join(f'SUM({_q(c)})' for c in STAT_TX_COLS)} FROM {table} "
+                             f"WHERE {cond} GROUP BY port_id;", rng)
             for port_id, nb, nf in ret or ():
                 if nb or nf:
                     d = out.setdefault(int(port_id), dict.fromkeys(STAT_TX_COLS, 0))
