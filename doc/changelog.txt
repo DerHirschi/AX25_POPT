@@ -175,6 +175,10 @@ Neu:
   Wege mit pauschal 10 Hops sind als „Hops unbekannt“ markiert, Abmeldungen als unerreichbar. Kacheln zählen die
   Fälle. PoPT löst daraus nichts aus. Die Daten liefert das NET/ROM-Routing; bis dahin bleibt der Reiter leer.
 - AX.25-Verbindung, ACHTUNG, Funkverhalten geändert:
+  - Trennwunsch bei noch unbestätigten I-Frames: PoPT sendet sie nicht mehr ohne Anlass gleich noch einmal. Bisher
+    hielt der Trennwunsch T1 an, und nach T2 gingen alle offenen I-Frames erneut hinaus, ohne REJ oder Nachfrage
+    (Funk-Simulation: dasselbe I-Frame 1,3 s nach dem ersten). Jetzt läuft T1 weiter, und nach seinem Ablauf
+    fragt PoPT wie sonst nach.
   - T1 hat jetzt auf jedem Porttyp eine Untergrenze, einstellbar je Port („T1 mindestens“, ab Werk 3000 ms, 500
     bis 30000; Anfangswert von T1 in AX.25 2.2). Bisher gab es sie nur auf AXIP (1,5 s). Auf schnellen
     KISS-Ports (hohe Baudrate, TXD 0) fiel T1 auf 0,15 s: PoPT wiederholte I-Frames und DISC alle 0,2 s, bevor

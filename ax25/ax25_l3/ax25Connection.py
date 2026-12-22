@@ -2010,7 +2010,11 @@ class AX25Conn:
             return
         if self.l3_state_id:
             self._bbsFwd_disc()  # TODO return "is_"self.bbs_connection
-            self.set_T1(stop=True)
+            if self.l3_state_id in [2, 4] or self._await_disco or not getattr(self, 'tx_buf_unACK', None):
+                # R42 (Testwache AX-D1/D2 rest): not with I frames open while the link waits to send them out. A
+                # stopped T1 counts as run out in S5: after T2 every open frame went again at once, without REJ or
+                # poll (radio model: I frame again 1.3 s after it went). T1 keeps running, its expiry polls
+                self.set_T1(stop=True)
             # self.zustand_exec.tx(None)
             if self.l3_state_id in [2, 4] or self._await_disco:
                 logger.debug('End Conn')
