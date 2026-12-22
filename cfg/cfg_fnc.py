@@ -190,9 +190,10 @@ def keep_bad_copy(path: str) -> str:
 
 def unreadable_cfg_file(path: str, err, what: str):
     """ A config file that exists but cannot be read: never a crash, never silently gone (old configs hunt,
-    KOORDINATION>CONFIG-37). An empty file (nothing to rescue) stays silent as before. """
+    KOORDINATION>CONFIG-37). An empty file has nothing to rescue: a WARNING, no copy (CLEANUP>CONFIG-15). """
     try:
         if isinstance(err, EOFError) and os.path.getsize(path) == 0:
+            logger.warning('{}: {} is empty, PoPT goes on without it'.format(what, path))
             return
     except OSError:
         pass                            # size unknown: report it like a damaged file

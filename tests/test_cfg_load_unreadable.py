@@ -3,7 +3,7 @@ import cli  # noqa: F401  (import order: avoids circular imports)
 Old configs hunt (KOORDINATION>CONFIG-37), finding 2: an unreadable main, port or station file (truncated, text,
 another pickle) stopped the start with a traceback, a truncated station or port file vanished without a word. Now:
 ERROR in the log, a copy <file>.bad-<time> (owner only, one per content), PoPT goes on without it; an empty file
-stays silent as before.
+gets a WARNING without a copy (CLEANUP>CONFIG-15); no main file at all is the first start (INFO, LOGS>CONFIG-11).
 """
 import glob
 import os
@@ -81,12 +81,26 @@ class Unreadable(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual(len(glob.glob('data/port0.popt.bad-*')), 1)
         self.assertEqual(len(glob.glob(station_file('MD1ABC-8') + '.bad-*')), 1)
 
-    def test_empty_file_stays_silent(self):
+    def test_empty_file_warns_without_copy(self):
+        # CLEANUP>CONFIG-15: an empty file is not silently gone; nothing to rescue, so no copy
         self._good_files()
         open(os.path.join('data', 'port0.popt'), 'wb').close()
-        cfg = Main_CFG()
+        open(MAIN_FILE, 'wb').close()
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            cfg = Main_CFG()
+        text = '\n'.join(logs.output)
+        self.assertIn('Port CFG: data/port0.popt is empty', text)
+        self.assertIn('Main CFG: data/popt_cfg.popt holds no config, factory values used', text)
         self.assertEqual(glob.glob('data/*.bad-*'), [])
         self.assertNotIn(0, cfg.get_port_CFGs())
+
+    def test_first_start_is_info(self):
+        # LOGS>CONFIG-11: no main file is the expected first start, no WARNING
+        with self.assertLogs('PoPT', level='INFO') as logs:
+            Main_CFG()
+        line = [r for r in logs.records if 'first start' in r.getMessage()]
+        self.assertEqual([r.levelname for r in line], ['INFO'])
+        self.assertFalse([r for r in logs.records if 'holds no config' in r.getMessage()])
 
 
 if __name__ == '__main__':

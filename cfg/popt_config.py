@@ -1,5 +1,6 @@
 import copy
 import functools
+import os
 import pickle
 import threading
 import time
@@ -610,7 +611,13 @@ class Main_CFG:
         if config:
             self._config = dict(config)
         else:
-            logger.warning("Main CFG: MainConfig wasn't found. Generating new Default Configs !! ")
+            if os.path.exists(CFG_data_path + CFG_MAIN_data_file):
+                # empty or unreadable (reported by load_fm_pickle_file) or of another kind
+                logger.warning('Main CFG: {} holds no config, factory values used'.format(
+                    CFG_data_path + CFG_MAIN_data_file))
+            else:
+                # the expected first start (LOGS>CONFIG-11)
+                logger.info('Main CFG: no main config yet, defaults created (first start)')
             self._set_all_default_CFGs()
         """
         logger.debug('-----------------------------')
