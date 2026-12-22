@@ -46,7 +46,24 @@ class DefaultStat(object):
         self._cmd   = ax25_frame.ctl_byte.cmd
         if getattr(self._ax25conn, 'app_bind', None) is not None:
             self._app_event(ax25_frame)
-        self._ctl_tab[ax25_frame.ctl_byte.flag]()
+        diag = self._ax25conn.__dict__.get('diag')      # D3b; __dict__: stand-ins of tests record every getattr
+        if diag is None:
+            self._ctl_tab[ax25_frame.ctl_byte.flag]()
+            return
+        self._diag_rx(diag, ax25_frame)
+
+    def _diag_rx(self, diag, ax25_frame):
+        """ D3b station debug: REJ/SREJ received; a resend while this frame is handled is marked with its type """
+        conn = self._ax25conn
+        flag = ax25_frame.ctl_byte.flag
+        if flag in ('REJ', 'SREJ'):
+            diag.event('rej_rx' if flag == 'REJ' else 'srej_rx', nr=int(ax25_frame.ctl_byte.nr), pf=bool(self._pf),
+                       vs=int(getattr(conn, 'vs', 0)), vr=int(getattr(conn, 'vr', 0)))
+        conn._diag_why = flag.lower()
+        try:
+            self._ctl_tab[flag]()
+        finally:
+            conn._diag_why = ''
 
     def _rx_XID(self):
         """ XID (AX.25 2.2 4.3.3.7, PLAN_PROTOKOLL P4): parameter negotiation on an established link; a command
@@ -186,10 +203,19 @@ class DefaultStat(object):
         # TODO Connection Timeout
         # if self.stat_index:
         if self._ax25conn.n2 > self._ax25conn.parm_N2:
+            diag = self._ax25conn.__dict__.get('diag')      # D3b; __dict__: see state_rx_handle
+            if diag is not None:
+                diag.event('n2_fail', n2=int(self._ax25conn.n2), parm_n2=int(self._ax25conn.parm_N2),
+                           state=self.stat_index)
             self._n2_fail()
         else:
-            if time.time() > self._ax25conn.t1:
-                self._t1_fail()
+            t1 = self._ax25conn.t1
+            if time.time() > t1:
+                diag = self._ax25conn.__dict__.get('diag')
+                if diag is None:
+                    self._t1_fail()
+                else:
+                    self._diag_t1(diag, t1)
             if time.time() > self._ax25conn.t3:
                 self._t3_fail()
         self._state_cron()  # State Cronex
@@ -197,6 +223,18 @@ class DefaultStat(object):
         if self.stat_index == 0:
             self.cleanup()
         """
+
+    def _diag_t1(self, diag, t1):
+        """ D3b: T1 ran out (t1 0 = stopped: _t1_fail is called every tick then, no event) """
+        conn = self._ax25conn
+        conn._diag_why = 't1'
+        try:
+            self._t1_fail()
+        finally:
+            conn._diag_why = ''
+        if t1:
+            diag.event('t1_exp', n2=int(conn.n2), unack=len(getattr(conn, 'tx_buf_unACK', None) or ()),
+                       state=self.stat_index)
 
     def _cleanup(self):
         # print('STATE 0 Cleanup')
@@ -252,6 +290,21 @@ class S1Frei(DefaultStat):  # INIT RX
         self._ax25conn.set_modulo(128)
         self._rx_SABM()
 
+    def _rx_XID(self):
+        """ XID command before the link (AX.25 2.2 4.3.3.7: a command is answered; KOORDINATION B5 of the 3 h TNN
+            corpus: two 2.2 stations asked every 5 s for 3 h, TNN never answered, they never connected).
+            Answered with our values (XID response, F = P). eax_mode 'off' (no 2.2 on this port) or a field that
+            does not parse: DM, the peer falls back to SABM (as on SABME with 'off'). A response: ignored.
+            One answer per station in parm_eax_xid_answer_s (default 60 s; PLAN-PROTOKOLL>AX25-16 SOLL 1): within
+            it the XID stays unanswered as before B5. """
+        if not self._cmd:
+            logger.debug("XID response in state 1 ignored")
+            return
+        if not self._ax25conn.xid_setup_answer_due():
+            return
+        if not self._eax_accepted() or not self._ax25conn.handle_XID_setup(self._pf):
+            self._reject()
+
     def _rx_SABM(self):
         if getattr(self._ax25conn, '_digi_rx', False) is not True:
             # the caller's link of a digi: channel and announcement when the digi joins it (accept_digi_rx)
@@ -259,6 +312,8 @@ class S1Frei(DefaultStat):  # INIT RX
             self._ax25conn.accept_connection()
         self._ax25conn.send_UA()
         self._change_state(5)
+        if hasattr(self._ax25conn, 'xid_setup_apply'):
+            self._ax25conn.xid_setup_apply()    # values of an XID before the link (B5), modulo 128 only
         self._ax25conn.n2 = 0
         self._ax25conn.set_T1(stop=True)
         self._ax25conn.set_T2(stop=True)

@@ -22,6 +22,9 @@ EAX_LIMITS = dict(
     parm_eax_maxframe=(32, 1, 63),          # window k at modulo 128 (63: resequencing, PE1CHL)
     parm_eax_fallback_tries=(2, 1, 20),     # SABME tries (T1) before falling back to SABM ('try')
     parm_eax_burst_max_s=(10.0, 0.5, 120.0),  # longest block of I frames on air, s (P3e; 120: k 63 x 256 B at 1200 Bd)
+    parm_eax_xid_answer_s=(60, 0, 3600),    # XID before the link (B5): one answer per station in this time, s;
+                                            # 0 = every XID. A peer that asks every 5 s and never calls cost 720
+                                            # answers an hour (3 h TNN corpus, PLAN-PROTOKOLL>AX25-16 SOLL 1)
 )
 EAX_BOOLS = dict(
     parm_eax_dm_fallback=True,              # 'try': DM on SABME -> call again with SABM at once
@@ -60,6 +63,7 @@ def eax_peer_set(call: str, capable: bool, now: float):
 def eax_peers_clear():
     _eax_peers.clear()
     _xid_refused.clear()
+    _xid_answered.clear()
 
 
 # Stations that answered our XID with FRMR or DM (TNN-EAX: FRMR, DEV-AX25 8.3 / PLAN R3): no XID to them again
@@ -83,6 +87,29 @@ def xid_refused_set(call: str, now: float):
     _xid_refused[call] = now
     while len(_xid_refused) > EAX_PEERS_MAX:
         _xid_refused.pop(next(iter(_xid_refused)))
+
+
+# XID before the link (B5): last answer (XID or DM) per (port, call), time.time() (a step back answers)
+XID_ANSWERS_MAX = 2000
+_xid_answered = {}
+
+
+def xid_answer_due(port_id, call: str, now: float, interval: float) -> bool:
+    """ True: answer this XID (and the time is kept); False: this station had its answer less than interval s
+        ago, stay quiet as before B5 (the peer falls back to SABM after its own T1 x N2) """
+    key = (port_id, call)
+    last = _xid_answered.get(key)
+    if last is not None and interval > 0 and 0 <= now - last < interval:
+        return False
+    _xid_answered.pop(key, None)
+    _xid_answered[key] = now
+    while len(_xid_answered) > XID_ANSWERS_MAX:
+        _xid_answered.pop(next(iter(_xid_answered)))
+    return True
+
+
+def xid_answers_clear():
+    _xid_answered.clear()
 
 
 def dama_master_wanted(port_cfg) -> bool:

@@ -1116,7 +1116,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 # allowlist per port (DEV-Security, SKIZZE_PORT_ALLOWLIST.md): after the block list, connects
                 # (SABM/SABME) of new links only (a running link stays when the list is switched on); log book and
                 # event by call_allowed. Other first frames (XID, RR, I of no link) are not connects: S1 answers
-                # or ignores them as before (KOORDINATION B2: a peer sends XID without end - no DM, no event each)
+                # or ignores them (KOORDINATION B2/B5: an XID gets its XID answer, no event each)
                 verdict = (AX25Port._call_allowed(self, ax25_frame, 'sabm', alias_of or ax25_frame.to_call.call_str)
                            if getattr(getattr(ax25_frame, 'ctl_byte', None), 'flag', 'SABM') in ('SABM', 'SABME')
                            else '')
