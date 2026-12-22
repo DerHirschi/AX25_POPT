@@ -25,6 +25,11 @@ Neu:
   Stations-Debug (station_debug.log) je Station und Port zusammen: Zustände, T1-Abläufe, REJ/SREJ,
   Wiederholungen, Puffer-Spitzen, Bytes; als Text oder JSON, wahlweise für ein Rufzeichen und einen
   Zeitraum. Es liest nur die Dateien, startet PoPT nicht und geht nicht ins Netz.
+- Einstellungen > Benachrichtigungen ohne Scrollbalken: Die Seite hat jetzt drei Unterreiter, „Ereignisse“
+  (die Tabelle), „Ziele“ (Telegram und PR-Mail nebeneinander, darunter Testnachricht und Zustand) und
+  „Monatsbericht“. Der Hauptschalter und „Gleiche Meldungen zusammenfassen“ stehen oben in einer Zeile. Die
+  langen Hinweise (nur lokal einstellbar; Verteiler des Monatsberichts) stehen hinter ⓘ. Einstellungen und
+  Konfiguration sind unverändert. Die Seite passt bei 1280×720 und 1536×810, auch mit 10 % breiterer Schrift.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
