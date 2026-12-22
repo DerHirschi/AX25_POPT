@@ -16,6 +16,7 @@ Peer requests (allow_peer): global ft_cfg 'comp_allow_peer' (default on), per st
 from collections import deque
 
 from ax25.ax25_comp.comp_link import CompLink, FAMILY_SP, FAMILY_TOP, FAMILIES, limit_paclen
+from ax25.ax25_comp.huff_comp import TOP_PACLEN_MIN
 
 PEER_ON, PEER_OFF, PEER_GLOBAL = 'on', 'off', ''
 _PLAIN_OVERHEAD = {FAMILY_SP: 1, FAMILY_TOP: 3}     # raw form: SP 0xFF, TOP 9F E4 + length byte
@@ -82,8 +83,8 @@ class ConnComp:
         return snap
 
     # -- local commands
-    def start(self, family: str = '') -> str:
-        """ switch on; '' or a reason why not """
+    def start(self, family: str = '', force: bool = False) -> str:
+        """ switch on; '' or a reason why not. force: SP also when the peer has not offered //COMP """
         family = family or self.family_default
         if family not in FAMILIES:
             return f'unknown compression {family!r}'
@@ -91,7 +92,7 @@ class ConnComp:
         if act is not None and act.family != family:
             return f'{act.family.upper()} compression is on; switch it off first'
         link = self.links[family]
-        outs = link.start()
+        outs = link.start(force)
         if not outs and link.error:
             return link.error
         self._queue(family, outs)
@@ -117,20 +118,30 @@ class ConnComp:
     def tx_waiting(self) -> bool:
         return bool(self._out)
 
-    def payload(self, paclen: int, read_plain) -> bytearray:
-        """ the info field of the next I frame. read_plain(n) gives up to n bytes of the normal TX data. """
+    def holding(self) -> bool:
+        """ TOP: our #HUF:ON# waits for its answer, the user text waits too (a peer without TOP sees no packed
+            byte). Also gives the switch up after ASK_TIMEOUT s (check), then the text goes out as it is. """
         for link in self.links.values():
             link.check()
+        self._tell()
+        return any(link.pending == 'on' for link in self.links.values())
+
+    def payload(self, paclen: int, read_plain) -> bytearray:
+        """ the info field of the next I frame. read_plain(n) gives up to n bytes of the normal TX data. """
         paclen = int(paclen)
         if self._out:
             family, out = self._out.popleft()       # a control line goes alone in its frame
             if out.packed:
-                return bytearray(self.links[family].pack(out.text, limit_paclen(paclen)[0])[0])
+                limit = max(limit_paclen(paclen)[0], TOP_PACLEN_MIN)
+                return bytearray(self.links[family].pack(out.text, limit)[0])
             return bytearray(out.text)
+        if self.holding():
+            return bytearray()                      # not reached: _is_tx_buffer is False while holding
         act = self.active()
         if act is None or not act.tx:
             return read_plain(paclen)
         limit, lowered = limit_paclen(paclen)
+        limit = max(limit, TOP_PACLEN_MIN)          # a PACLEN below 4 is no real setting; one frame of 4 then
         if lowered and not self._paclen_told:
             self._paclen_told = True
             self._notice(f'COMP: PACLEN {paclen} -> {limit} while compression is on')

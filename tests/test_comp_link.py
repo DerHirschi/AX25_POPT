@@ -2,8 +2,8 @@
 import unittest
 
 from ax25.ax25_comp import huff_comp
-from ax25.ax25_comp.comp_link import (CompLink, Out, TopMonitor, limit_paclen, monitor_sp, sid_family,
-                                      FAMILY_SP, FAMILY_TOP, ASK_TIMEOUT, LINE_MAX, STRAY_FRAMES, STRAY_WINDOW)
+from ax25.ax25_comp.comp_link import (CompLink, Out, SpMonitor, TopMonitor, limit_paclen, monitor_sp, sid_family,
+                                      FAMILY_SP, FAMILY_TOP, ASK_TIMEOUT, LINE_MAX, STRAY_WINDOW)
 
 PACLEN = 128
 
@@ -16,10 +16,16 @@ class Clock:
         return self.t
 
 
+_SID = {FAMILY_SP: b'[PoPT-1.0-C$]', FAMILY_TOP: b'[TOP-2.1-H$]'}
+
+
 def pair(family, allow=True):
+    """ two stations that know of each other's COMP (SID) """
     clock = Clock()
-    return (CompLink(family, allow_peer=allow, clock=clock), CompLink(family, allow_peer=allow, clock=clock),
-            clock)
+    a, b = CompLink(family, allow_peer=allow, clock=clock), CompLink(family, allow_peer=allow, clock=clock)
+    a.peer_offers(_SID[family])
+    b.peer_offers(_SID[family])
+    return a, b, clock
 
 
 def wire(sender, out_or_data, packed=None):
@@ -123,7 +129,7 @@ class TestTop(unittest.TestCase):
         a, b, _ = pair(FAMILY_TOP)
         req = a.start()
         self.assertEqual(req, [Out(b'\r#HUF:ON#\r', False)])
-        self.assertEqual((a.state(), a.tx, a.rx), ('ask', True, False))
+        self.assertEqual((a.state(), a.tx, a.rx), ('ask', False, False))   # TX waits for the answer (MUSS 2)
         text, ans = deliver(a, req, b)
         self.assertEqual(ans, [Out(b'\r#HUF:1#\r', False)])
         self.assertEqual(b.state(), 'on')
@@ -175,13 +181,59 @@ class TestTop(unittest.TestCase):
         a.start()
         a.receive(b'\r#HUF:ON#\r')
         clock.t += STRAY_WINDOW + 1
-        self.assertNotEqual(a.receive(b'\r#HUF:1#\r')[0], b'')    # now decoded as Huffman like any frame
-        b, _, _ = pair(FAMILY_TOP)
-        b.start()
-        b.receive(b'\r#HUF:ON#\r')
-        for _ in range(STRAY_FRAMES):
-            b.receive(huff_comp.top_pack(b'x'))
-        self.assertNotEqual(b.receive(b'\r#HUF:1#\r')[0], b'')
+        self.assertNotEqual(a.receive(b'\r#HUF:1#\r')[0], b'')    # B4: now decoded as Huffman like any frame
+
+    def test_stray_window_is_state_not_frames(self):
+        """ B2: the peer sends packed text before its answer, the answer comes 30 s late (digis, DAMA);
+            the window closes with the dropped line """
+        a, _, clock = pair(FAMILY_TOP)
+        a.start()
+        a.receive(b'\r#HUF:ON#\r')
+        for word in (b'Hallo ', b'MD1ABC ', b'hier ', b'MD2ABC\r'):
+            self.assertEqual(a.receive(huff_comp.top_pack(word))[0], word)
+        clock.t += 30
+        self.assertEqual(a.receive(b'\r#HUF:1#\r'), (b'', []))
+        self.assertNotEqual(a.receive(b'\r#HUF:1#\r')[0], b'')    # a second one is no answer: decoded
+
+    def test_stray_forms(self):
+        """ B1: LinKT '#HUF:1#<CR>', TOP manual '<CR>#HUF:1#<CR>', the edge CR in a frame of its own """
+        for frames in ([b'#HUF:1#\r'], [b'\r#HUF:1#\r'], [b'\r', b'#HUF:1#\r'], [b'\r\n#HUF:1#\r\n']):
+            a, _, _ = pair(FAMILY_TOP)
+            a.start()
+            a.receive(b'\r#HUF:ON#\r')
+            for frame in frames:
+                self.assertEqual(a.receive(frame), (b'', []), frames)
+            self.assertEqual(a.receive(huff_comp.top_pack(b'73\r')), (b'73\r', []), frames)
+
+    def test_stray_only_the_answer(self):
+        """ B1: only #HUF:1# is dropped; another plain line in the window goes through the decoder """
+        a, _, _ = pair(FAMILY_TOP)
+        a.start()
+        a.receive(b'\r#HUF:ON#\r')
+        self.assertNotEqual(a.receive(b'\r#HUF:NO#\r')[0], b'')
+
+    def test_collision_without_allow_peer(self):
+        """ B3: we switched on ourselves, so the peer's ON is an answer, also with allow_peer off """
+        a, b, _ = pair(FAMILY_TOP, allow=False)
+        ra, rb = a.start(), b.start()
+        self.assertEqual(deliver(b, rb, a)[1], [])
+        self.assertEqual(deliver(a, ra, b)[1], [])
+        self.assertEqual((a.state(), b.state()), ('on', 'on'))
+        self.assertEqual(talk(a, b'Hallo\r', b), b'Hallo\r')
+
+    def test_collision_against_linkt_like_peer(self):
+        """ case 1: the peer (like LinKT) has no waiting state: our ON switches it on, it answers #HUF:1# plain """
+        a, _, _ = pair(FAMILY_TOP)
+        peer = CompLink(FAMILY_TOP)
+        peer.peer_offers(_SID[FAMILY_TOP])
+        ra = a.start()
+        a.receive(b'\r#HUF:ON#\r')                              # the peer's ON crossed ours
+        peer.set(True, False)                                   # it sent ON: its TX is on, its RX waits
+        text, answers = deliver(a, ra, peer)                    # our ON reaches it: RX on, answers raw
+        self.assertEqual(answers, [Out(b'\r#HUF:1#\r', False)])
+        self.assertEqual(deliver(peer, answers, a), (b'', []))  # dropped, not decoded
+        self.assertEqual(talk(peer, b'73 de MD2ABC\r', a), b'73 de MD2ABC\r')
+        self.assertEqual(talk(a, b'Hallo MD2ABC\r', peer), b'Hallo MD2ABC\r')
 
     def test_off_collision_peer_answers_anyway(self):
         a, b, _ = pair(FAMILY_TOP)
@@ -342,6 +394,42 @@ class TestMonitor(unittest.TestCase):
         self.assertEqual(mon.feed(huff_comp.top_pack(b'\r#HUF:OFF#\r'), ns=2), b'\r#HUF:OFF#\r')
         self.assertFalse(mon.on)
         self.assertIsNone(mon.feed(b'plain\r', ns=3))
+
+    def test_top_go_back_n_block_once(self):
+        """ SOLL 2: N(S) 1,2 then again 1,2 (Go-back-N): the repetition is skipped, a unit over the frame edge
+            stays in step """
+        mon = TopMonitor()
+        mon.feed(b'\r#HUF:ON#\r', ns=0)
+        unit = huff_comp.top_pack(b'Hallo MD2ABC, 73\r')
+        f1, f2 = unit[:5], unit[5:]
+        got = [mon.feed(f, ns=n) for f, n in ((f1, 1), (f2, 2), (f1, 1), (f2, 2))]
+        self.assertEqual(b''.join(g for g in got if g), b'Hallo MD2ABC, 73\r')
+        self.assertEqual(mon.feed(huff_comp.top_pack(b'next\r'), ns=3), b'next\r')
+
+    def test_top_gap_shows_raw(self):
+        mon = TopMonitor()
+        mon.feed(b'\r#HUF:ON#\r', ns=0)
+        self.assertIsNone(mon.feed(huff_comp.top_pack(b'x\r'), ns=2))   # frame 1 not heard: out of step
+        self.assertFalse(mon.on)
+
+    def test_top_mod128(self):
+        mon = TopMonitor(modulo=128)
+        mon.feed(b'\r#HUF:ON#\r', ns=127)
+        self.assertEqual(mon.feed(huff_comp.top_pack(b'wrap\r'), ns=0), b'wrap\r')
+
+    def test_sp_monitor_only_after_switch(self):
+        """ KANN 2: binary frames of a link without COMP are not taken for packed """
+        mon = SpMonitor()
+        binary = bytes([0xFF, 0x05]) + b'\x00' * 4 + b'\r'   # ends a line, like the end of a transfer block
+        self.assertIsNotNone(monitor_sp(binary))                # the frame alone passes the strict check
+        self.assertIsNone(mon.feed(binary, ns=0))
+        self.assertIsNone(mon.feed(b'//COMP 1\r', ns=1))
+        self.assertTrue(mon.on)
+        self.assertEqual(mon.feed(huff_comp.sp_pack(b'Hallo\r'), ns=2), b'Hallo\r')
+        self.assertIsNone(mon.feed(huff_comp.sp_pack(b'again'), ns=2))       # repeated I frame
+        self.assertEqual(mon.feed(huff_comp.sp_pack(b'//COMP 0\r'), ns=3), b'//COMP 0\r')
+        self.assertFalse(mon.on)
+        self.assertIsNone(mon.feed(binary, ns=4))
 
 
 class TestSnapshot(unittest.TestCase):

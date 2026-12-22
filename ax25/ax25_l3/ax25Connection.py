@@ -153,10 +153,10 @@ class AX25Conn:
         # online compression SP //COMP / TOP #HUF# (ax25/ax25_comp, doc/protokolle/comp.md)
         self.comp              = ConnComp(peer_allowed=self._comp_peer_allowed, notice=self._comp_notice,
                                           family_default=comp_default_family())
-        self._is_tx_buffer     = lambda : (self._prp_remote.is_tx_buffer() or
-                                           not self.tx_buf_rawData.is_empty or
-                                           bool(self._tx_buf_l3) or
-                                           self.comp.tx_waiting())
+        self._is_tx_buffer     = lambda : (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
+                                           (not self.comp.holding() and
+                                            (self._prp_remote.is_tx_buffer() or
+                                             not self.tx_buf_rawData.is_empty)))
         # RX
         self.rx_buf_rawData    = bytearray()  # Buffer RX QSO for AutoConnTask
         self.rx_tx_buf_guiData = ListBuffer() # Buffer for GUI QSO Window ('TX', data), ('RX', data)

@@ -15,6 +15,7 @@ class Station:
         self.notes = []
         self.allowed = allowed
         self.comp = ConnComp(peer_allowed=lambda: self.allowed, notice=self.notes.append, family_default=family)
+        self.comp.peer_offers(b'[PoPT-1.0-C$]')     # the peer announces COMP in its SID (SP: start() needs it)
 
     def send(self, data: bytes):
         self.tx_buf += data
@@ -27,7 +28,7 @@ class Station:
     def frames(self, paclen):
         """ I frames until nothing waits (like _is_tx_buffer / _get_payload_fm_tx_buffer) """
         out = []
-        while self.tx_buf or self.comp.tx_waiting():
+        while self.comp.tx_waiting() or (self.tx_buf and not self.comp.holding()):
             frame = self.comp.payload(paclen, self._read)
             if frame:
                 out.append(bytes(frame))
@@ -93,6 +94,30 @@ class TestSp(unittest.TestCase):
         b.comp._peer_allowed = lambda: None.x
         b.comp.rx(b'//COMP 1\r')
         self.assertIsNone(b.comp.active())
+
+
+class TestPeerWithoutComp(unittest.TestCase):
+    """ MUSS 2: a peer without COMP gets no packed byte """
+
+    def test_sp_needs_offer_or_force(self):
+        a = Station()
+        a.comp = ConnComp(notice=a.notes.append)
+        self.assertIn('not offered', a.comp.start())
+        a.send(b'plain\r')
+        self.assertEqual(a.frames(128), [b'plain\r'])
+        self.assertEqual(a.comp.start(force=True), '')
+        self.assertEqual(a.frames(128), [b'//COMP 1\r'])
+
+    def test_top_holds_text_until_the_answer(self):
+        now = [0.0]
+        a = Station('top')
+        a.comp = ConnComp(notice=a.notes.append, family_default='top', clock=lambda: now[0])
+        a.comp.start()
+        a.send(b'Hallo MD2ABC\r')
+        self.assertEqual(a.frames(128), [b'\r#HUF:ON#\r'])        # the text waits
+        now[0] = 61.0
+        self.assertEqual(a.frames(128), [b'Hallo MD2ABC\r'])       # given up: as it is
+        self.assertTrue(any('no answer' in n for n in a.notes))
 
 
 class TestTop(unittest.TestCase):

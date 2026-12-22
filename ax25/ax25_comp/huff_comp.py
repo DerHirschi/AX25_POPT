@@ -158,9 +158,15 @@ def sp_unpack(frame: bytes):
     return bytes(out)
 
 
+SP_PACLEN_MIN = 2           # head byte + 1 plain byte
+TOP_PACLEN_MIN = 4          # 9F E4 + length + 1 plain byte
+
+
 def sp_frames(data: bytes, paclen: int) -> list:
-    """ the frames for data: plain pieces of min(PACLEN-1, 255) bytes, each packed on its own """
-    step = max(1, min(int(paclen) - 1, SP_MAX))
+    """ the frames for data: plain pieces of min(PACLEN-1, 255) bytes, each packed on its own; PACLEN >= 2 """
+    if int(paclen) < SP_PACLEN_MIN:
+        raise ValueError(f'PACLEN {paclen} too small for //COMP (at least {SP_PACLEN_MIN})')
+    step = min(int(paclen) - 1, SP_MAX)
     data = bytes(data)
     return [sp_pack(data[i:i + step]) for i in range(0, len(data), step)]
 
@@ -179,8 +185,10 @@ def top_pack(data: bytes) -> bytes:
 
 
 def top_frames(data: bytes, paclen: int) -> list:
-    """ one unit per frame, at most PACLEN-3 plain bytes, so that the raw form fits too """
-    step = max(1, min(int(paclen) - 3, TOP_MAX))
+    """ one unit per frame, at most PACLEN-3 plain bytes, so that the raw form fits too; PACLEN >= 4 """
+    if int(paclen) < TOP_PACLEN_MIN:
+        raise ValueError(f'PACLEN {paclen} too small for #HUF# (at least {TOP_PACLEN_MIN})')
+    step = min(int(paclen) - 3, TOP_MAX)
     data = bytes(data)
     return [top_pack(data[i:i + step]) for i in range(0, len(data), step)]
 

@@ -20,7 +20,10 @@ class CompSimConn(l2sim.SimConn):
         super().__init__(*args, **kw)
         self.comp = ConnComp(notice=lambda text: self._event(f'comp:{text}'))
         self._prp_remote = SimpleNamespace(prp_tx_buffer=SimpleNamespace(get_payload_fm_tx_buffer=self._read))
-        self._is_tx_buffer = lambda: bool(self.tx_raw) or bool(self._tx_buf_l3) or self.comp.tx_waiting()
+        self.comp.peer_offers(b'[PoPT-1.0-C$]')
+        # as AX25Conn.__init__ builds it
+        self._is_tx_buffer = lambda: (self.comp.tx_waiting() or bool(self._tx_buf_l3) or
+                                      (not self.comp.holding() and bool(self.tx_raw)))
         self.app_bind = None
         self.tx_buf_rawData = None          # the PRP buffer of the real connection reads it; here _read
         self.rx_buf_rawData = bytearray()
@@ -126,6 +129,27 @@ class TestHooks(unittest.TestCase):
             self.assertEqual(info[0], b'//COMP 1\r')
             self.assertEqual(b''.join(huff_comp.sp_unpack(p) for p in info[1:]), TEXT)
             self.assertLess(sum(map(len, info[1:])), len(TEXT))
+
+    def test_repetition_sends_the_same_bytes(self):
+        """ SOLL 1: T1/REJ repeat the stored frame, nothing is packed again """
+        lost = {('A', 3), ('A', 5)}
+        with sim(drop=lambda src, conf, n: (src, n) in lost) as s:
+            self._connect(s)
+            s.a.comp.start()
+            sent = {}
+            orig = s.chan.send
+
+            def send(tick, src, dst, frame):
+                if src == 'A' and frame.payload and frame.ctl_byte.flag == 'I':
+                    sent.setdefault(int(frame.ctl_byte.ns), set()).add(bytes(frame.payload))
+                orig(tick, src, dst, frame)
+            s.chan.send = send
+            s.a.tx_raw += TEXT
+            self.assertTrue(s.run_until(lambda: bytes(s.b.rx_data).endswith(TEXT) and not s.a.tx_buf_unACK))
+            self.assertEqual(bytes(s.b.rx_data), b'//COMP 1\r' + TEXT)
+            self.assertGreaterEqual(len(sent), 4)
+            self.assertTrue(all(len(v) == 1 for v in sent.values()), sent)
+            self.assertGreater(len(s.chan.mon('A')), len(sent) + 2)    # there were repetitions
 
     def test_link_connection_untouched(self):
         with sim() as s:

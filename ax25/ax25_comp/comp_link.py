@@ -4,23 +4,30 @@ view for the GUI. No Tk. Format and handshake after berichte/COMP_REINRAUM.md; s
 
 SP (SP, WinGT, LinKT, MCuT), one flag for both directions:
     on:  send '//COMP 1' plain, then both directions on. No answer is expected; receiving '//COMP 1' switches on.
+         There is no answer to tell a failure, so start() needs peer_can (SID flag C or a //COMP line seen) or
+         force=True (the user decides; DEV-Plan-Protokoll MUSS 2).
     off: send '//COMP 0' still packed, then both off; receiving '//COMP 0' switches off.
     Before a disconnect with compression on, '//COMP 0' (packed) goes out first.
 TOP, TX and RX apart; the lines <CR>#HUF:..#<CR> may come split over frames:
-    #HUF:ON#  sent plain, our TX on at once; the peer: TX and RX on, answers #HUF:1# (plain)
-    #HUF:1#   the receiver's RX on
+    #HUF:ON#  sent plain; the peer: TX and RX on, answers #HUF:1# (plain). Our TX waits for that answer: until
+              then the connection holds the user text back (a peer without TOP sees no packed byte, MUSS 2);
+              without an answer for ASK_TIMEOUT s the switch is given up and the text goes out as it is.
+    #HUF:1#   the receiver's TX and RX on (the answer to our #HUF:ON#)
     #HUF:OFF# sent packed, our TX off at once; the peer answers #HUF:0# (packed), then TX and RX off
     #HUF:0#   the receiver's RX off (accepted always)
     #HUF:NO#  before a disconnect: both sides off at once, no answer
     Both send #HUF:ON# (or #HUF:OFF#) at the same moment: a collision counts as mutual confirmation, each takes
-    the other's line as the answer and sends none. A peer that answers anyway: for STRAY_WINDOW s / STRAY_FRAMES
-    frames a frame that is only a control line (plain #HUF:1# with our RX on, packed #HUF:0# with our RX off) is
-    dropped, not decoded. The answer to our own request is taken without allow_peer.
+    the other's line as the answer and sends none. A peer that answers anyway (LinKT does): from the collision
+    until one such frame was dropped, at most STRAY_WINDOW s, a frame that is only '#HUF:1#' in plain bytes (our
+    RX is on) or only a packed '#HUF:0#' (our RX is off) is dropped before the decoder, CR/LF at its edges allowed;
+    so are frames of CR/LF only. Outside the window the bytes are decoded as usual. The answer to our own request,
+    and the collision, are taken without allow_peer (DEV-Plan-Protokoll B1-B4).
 
 Requests of the peer ('//COMP 1', '//COMP ON/OFF', '#HUF:ON/1/OFF/NO#') act when allow_peer is set: switch on
 and synchronise like WinSTOP. DEV-Koordination 2026-12-22: a global setting, on by default, overridable per
 station in the UserDB (on/off/global); the connection passes the result. Compression changes no rights; the
-protection is the hardened decoder. Switching off by the peer and '#HUF:0#' always act. Without allow_peer the
+protection is the hardened decoder. Switching off by the peer ('//COMP 0', '//COMP OFF' while on, '#HUF:OFF#',
+'#HUF:0#', '#HUF:NO#') always acts. Without allow_peer the
 request is only noted (peer_can, error) for the GUI.
 
 Received control lines are evaluated after unpacking; a switch acts from the next frame on.
@@ -36,14 +43,15 @@ FAMILY_TOP = 'top'
 FAMILIES = (FAMILY_SP, FAMILY_TOP)
 
 ASK_TIMEOUT = 60.0          # s without #HUF:1#: TOP switch failed
-STRAY_WINDOW = 10.0         # s after a TOP collision in which a stray control line of the peer is dropped
-STRAY_FRAMES = 3            # ... and at most this many received frames
+STRAY_WINDOW = ASK_TIMEOUT  # s after a TOP collision in which a stray answer of the peer is dropped (B2: over
+                            # digis and DAMA at 1200 Bd the answer may take more than 10 s)
 LINE_MAX = 32               # longest control line we look for; longer lines are plain text
 PACLEN_MAX = 255            # with compression on (SP: PACLEN 256 does not go with //COMP)
 
 _SP_RE = re.compile(rb'//COMP[ \t]+(1|0|ON|OFF)', re.IGNORECASE)
 _TOP_RE = re.compile(rb'#HUF:(ON|OFF|NO|1|0)#')
-_TOP_FRAME = re.compile(rb'[\r\n]*#HUF:(?:ON|OFF|NO|1|0)#[\r\n]*')     # a frame that is only a control line
+_STRAY = {'on': re.compile(rb'[\r\n]*#HUF:1#[\r\n]*'), 'off': re.compile(rb'[\r\n]*#HUF:0#[\r\n]*')}
+_CRLF_ONLY = re.compile(rb'[\r\n]{1,2}')
 _SID_RE = re.compile(rb'\[([A-Za-z0-9_.]+)-([^\]\s$-]*-)?([A-Za-z0-9]*)\$\]')
 
 
@@ -97,25 +105,28 @@ class CompLink:
         self.error = ''
         self.tx_raw = self.tx_comp = self.rx_raw = self.rx_comp = 0
         self._since = 0.0
-        self._stray = None          # TOP after a collision: ('on'|'off', until, frames left)
+        self._stray = None          # TOP after a collision: ('on'|'off', until)
         self._clock = clock
         self._buf = b''             # start of the current received line (for lines split over frames)
         self._decoder = huff_comp.TopDecoder()
 
     # -- local commands
-    def start(self) -> list:
-        """ //COMP ON, <F1>: the lines to send ([] if refused or already on, see error) """
+    def start(self, force: bool = False) -> list:
+        """ //COMP ON, <F1>: the lines to send ([] if refused or already on, see error).
+            SP without peer_can only with force (no answer would tell a peer without COMP). """
         if not self._may_switch():
             return []
         if self.tx and self.rx:
+            return []
+        if self.family == FAMILY_SP and not (self.peer_can or force):
+            self.error = 'the peer has not offered //COMP; switch on anyway only if it has it'
             return []
         self.error = ''
         if self.family == FAMILY_SP:
             self._set(True, True)                   # '//COMP 1' goes out plain, all after it packed
             return [Out(_line(FAMILY_SP, '1'), False)]
-        self.pending = 'on'
+        self.pending = 'on'                         # TOP: TX on with the answer; the text waits until then
         self._since = self._clock()
-        self.tx = True                              # TOP: everything after #HUF:ON# is already packed
         return [Out(_line(FAMILY_TOP, 'ON'), False)]
 
     def stop(self, before_disconnect: bool = False) -> list:
@@ -189,20 +200,21 @@ class CompLink:
         return text, self.feed(text)
 
     def _stray_line(self, frame: bytes) -> bool:
-        """ TOP, shortly after a collision (DEV-Koordination, COMP-H1): a peer that answers anyway sends a plain
-            #HUF:1# to our RX that is already on, or a packed #HUF:0# to our RX that is already off. Such a frame is
-            taken as the control line it is and dropped, not decoded. """
+        """ TOP after a collision (DEV-Koordination COMP-H1, DEV-Plan-Protokoll B1-B4): a peer that answers anyway
+            sends a plain #HUF:1# to our RX that is already on, or a packed #HUF:0# to our RX that is already off.
+            Such a frame is dropped before the decoder (no rest bits stay behind); the window closes with it. """
         if self._stray is None:
             return False
-        kind, until, left = self._stray
-        if left <= 0 or self._clock() > until:
-            self._stray = None
+        kind, until = self._stray
+        if self._clock() > until or self.rx != (kind == 'on'):
+            self._stray = None                      # B4: later the bytes are decoded as usual
             return False
-        self._stray = (kind, until, left - 1)
-        if kind == 'on' and self.rx:
-            return bool(_TOP_FRAME.fullmatch(frame))
-        if kind == 'off' and not self.rx:
-            return bool(_TOP_FRAME.fullmatch(huff_comp.TopDecoder().feed(frame)))
+        if _CRLF_ONLY.fullmatch(frame):
+            return True                             # an edge CR of the line in a frame of its own: no packed text
+        text = frame if kind == 'on' else huff_comp.TopDecoder().feed(frame)
+        if _STRAY[kind].fullmatch(text):
+            self._stray = None
+            return True
         return False
 
     # -- received text
@@ -241,8 +253,8 @@ class CompLink:
         if word == b'0':
             self._set(False, False)
             return []
-        if word == b'OFF':                          # remote command: switch off like a local //COMP OFF
-            return self.stop() if self._peer_may() else []
+        if word == b'OFF':                          # remote command: switch off like a local //COMP OFF; always acts
+            return self.stop()
         if self.tx and self.rx:
             return []                               # already on: nothing (also no answer to an answer)
         if not self._peer_may():
@@ -262,17 +274,19 @@ class CompLink:
         if self.pending == 'on' and word in (b'1', b'ON'):
             # the answer to our #HUF:ON#, or the peer switched on at the same moment: then its plain #HUF:1#
             # would meet our RX already on (Testwache COMP-H1), so no answer; our own request needs no allow_peer
-            self._set(self.tx, True)
+            self._set(True, True)
             self.pending = ''
             if word == b'ON':
-                self._stray = ('on', self._clock() + STRAY_WINDOW, STRAY_FRAMES)
+                self._stray = ('on', self._clock() + STRAY_WINDOW)
             return []
         if self.pending == 'off' and word == b'OFF':
             self._set(False, False)                         # both switched off at the same moment: no answer
             self.pending = ''
-            self._stray = ('off', self._clock() + STRAY_WINDOW, STRAY_FRAMES)
+            self._stray = ('off', self._clock() + STRAY_WINDOW)
             return []
-        if not self.rx and not self._peer_may():
+        if word in (b'OFF', b'NO') and (self.tx or self.rx):
+            pass                                            # switching off by the peer always acts
+        elif not self.rx and not self._peer_may():
             return []
         if word == b'ON':
             answer = [Out(_line(FAMILY_TOP, '1'), False)]   # answered uncompressed, then TX and RX on
@@ -341,26 +355,78 @@ class CompLink:
 # -- monitor: display only, the raw frame stays in the monitor (DEV-Koordination decision 4)
 
 def monitor_sp(frame: bytes):
-    """ SP, per frame and without state: the plain text if the frame passes the strict check, else None """
+    """ SP, per frame and without state: the plain text if the frame passes the strict check, else None.
+        Takes binary frames (YAPP, AutoBIN) of links without COMP as packed too; SpMonitor does not. """
     return huff_comp.sp_unpack(frame)
+
+
+class _Seq:
+    """ N(S) of one direction like V(R): the frame in turn, a repetition (Go-back-N, T1) or a gap """
+
+    def __init__(self, modulo: int = 8):
+        self.modulo = int(modulo)
+        self.next = None
+
+    def take(self, ns) -> str:
+        """ 'new', 'repeat' or 'gap' (frames not heard; then 'new' from there on) """
+        if ns is None:
+            return 'new'
+        ns = int(ns) % self.modulo
+        if self.next is None or ns == self.next:
+            self.next = (ns + 1) % self.modulo
+            return 'new'
+        if (self.next - ns) % self.modulo <= self.modulo // 2:
+            return 'repeat'                         # behind V(R): seen already
+        self.next = (ns + 1) % self.modulo
+        return 'gap'
+
+
+class SpMonitor:
+    """ SP for one direction of one connection: decodes from a plain '//COMP 1' of this sender on, until the
+        (packed) '//COMP 0'. Repeated I frames are skipped; with COMP off nothing is taken for packed. """
+
+    def __init__(self, modulo: int = 8):
+        self.on = False
+        self._buf = b''
+        self._seq = _Seq(modulo)
+
+    def feed(self, frame: bytes, ns=None):
+        """ the plain text when the frame was packed, None when it is shown as it is """
+        if self._seq.take(ns) == 'repeat':
+            return None
+        frame = bytes(frame)
+        text = huff_comp.sp_unpack(frame) if self.on else None
+        for part in re.split(rb'(\r|\n)', frame if text is None else text):
+            if part in (b'\r', b'\n'):
+                m = _SP_RE.fullmatch(self._buf.strip(b' \t'))
+                self._buf = b''
+                if m and m.group(1).upper() in (b'1', b'ON') and text is None:
+                    self.on = True
+                elif m and m.group(1).upper() in (b'0', b'OFF'):
+                    self.on = False
+            elif part:
+                self._buf = (self._buf + part)[:LINE_MAX + 1]
+        return text
 
 
 class TopMonitor:
     """ TOP for one direction of one connection: decodes from a plain '#HUF:ON#'/'#HUF:1#' of this sender on, until
-        '#HUF:OFF#'/'#HUF:0#'/'#HUF:NO#' (those come packed). A repeated I frame (same N(S)) is skipped. """
+        '#HUF:OFF#'/'#HUF:0#'/'#HUF:NO#' (those come packed). N(S) is followed like V(R): a repetition is skipped;
+        after a gap (a frame not heard) the stream is out of step, so it is shown raw until the next switch-on. """
 
-    def __init__(self):
+    def __init__(self, modulo: int = 8):
         self.on = False
         self._dec = huff_comp.TopDecoder()
         self._buf = b''
-        self._last_ns = None
+        self._seq = _Seq(modulo)
 
     def feed(self, frame: bytes, ns=None):
         """ the plain text when the frame was packed, None when it is shown as it is """
-        if ns is not None:
-            if ns == self._last_ns:
-                return None
-            self._last_ns = ns
+        seq = self._seq.take(ns)
+        if seq == 'repeat':
+            return None
+        if seq == 'gap':
+            self.on = False
         frame = bytes(frame)
         text = self._dec.feed(frame) if self.on else None
         for part in re.split(rb'(\r|\n)', frame if text is None else text):
