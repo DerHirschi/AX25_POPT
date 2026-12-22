@@ -61,6 +61,7 @@ class BoxMailStore:
         self._clock = clock
         self._cache = {}
         self._unstored = set()      # boxes whose list could not be stored (MAX_BOXES full, gap audit R42 L30)
+        self._locked = set()        # boxes whose unreadable index could not be set aside: never overwritten
 
     @property
     def root(self) -> str:
@@ -85,7 +86,9 @@ class BoxMailStore:
                       if is_safe_call_dirname(n) and os.path.isfile(os.path.join(self._root, n, 'index.json')))
 
     def rows(self, box: str) -> dict:
-        """ {nr(int): row dict}; a broken or missing index is an empty list """
+        """ {nr(int): row dict}; a missing index is an empty list. A broken one (CLEANUP>CORE-11) is set aside as
+        index.json.bad-<time> with a WARNING, so the next write does not overwrite the old entries; if that fails
+        the box is not written at all """
         name = _box_name(box)
         if not name:
             return {}
@@ -99,14 +102,31 @@ class BoxMailStore:
                 key = str(key)
                 if key.isascii() and key.isdigit() and isinstance(row, dict):     # not '²' (int() would raise)
                     rows[int(key)] = row
-        except (OSError, ValueError, AttributeError):
+        except FileNotFoundError:
             rows = {}
+        except (OSError, ValueError, AttributeError) as ex:
+            rows = {}
+            self._set_aside(name, os.path.join(d, 'index.json'), ex)
         self._cache[name] = rows
         return rows
+
+    def _set_aside(self, name: str, path: str, ex: Exception):
+        bad = f"{path}.bad-{time.strftime('%Y%m%d-%H%M%S', time.localtime(self._clock()))}"
+        try:
+            os.replace(path, bad)
+        except OSError as ex2:
+            self._locked.add(name)
+            logger.warning(f"Box mail: index of {name} unreadable ({type(ex).__name__}) and not movable "
+                           f"({type(ex2).__name__}): the box is not written until it is fixed")
+            return
+        logger.warning(f"Box mail: index of {name} unreadable ({type(ex).__name__}: {ex}), set aside as "
+                       f"{os.path.basename(bad)}; the list starts empty, the stored mails stay in msg/")
 
     def _write_index(self, box: str):
         d = self._box_dir(box)
         if not d:
+            return
+        if _box_name(box) in self._locked:
             return
         rows = self.rows(box)
         if len(rows) > MAX_ROWS:

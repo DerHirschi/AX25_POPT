@@ -3093,6 +3093,9 @@ Fixes:
 - COMP (TOP): Wird die Verbindung getrennt, während unser #HUF:ON# noch auf Antwort wartet, geht jetzt wie bei
   COMP OFF zuerst ein gepacktes #HUF:NO# hinaus. Eine Gegenstation, die schon eingeschaltet hatte, bekommt den
   zurückgehaltenen Text danach nicht mehr als falsch entpackten Huffman-Text.
+- Box-Mail-Liste: Ein beschädigtes index.json einer Box wird nicht mehr still durch eine leere Liste überschrieben.
+  Es wird als index.json.bad-<Zeit> beiseitegelegt (WARNING), die Liste beginnt neu, gespeicherte Mails bleiben in
+  msg/. Lässt es sich nicht verschieben, wird die Box gar nicht geschrieben (CLEANUP>CORE-11).
 - Kern: Die Überlast-Meldung des Core-Taskers nennt jetzt die langsamste Aufgabe des Durchgangs mit ihrer Zeit
   (slowest=<Name> X s) statt der zufällig letzten. Der erste Durchgang nach dem Start (Erst-Initialisierung) meldet
   nur noch INFO statt WARNING (LOGS>CORE-9).
