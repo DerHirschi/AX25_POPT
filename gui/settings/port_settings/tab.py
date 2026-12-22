@@ -27,7 +27,7 @@ from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
 from gui.gui_classes.guiCL_flow import FlowColumns
-from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_info import info_icon, elide
 from gui.settings.port_settings.common import show_state, text_colors
 from gui.settings.port_settings import tnc2emu_model
 from gui.settings.port_settings.tnc2emu_views import Tnc2EmuView, FIELD_LABELS as TNC2EMU_LABELS
@@ -150,13 +150,30 @@ class PortSetTab:
         type_box = ttk.Combobox(head, textvariable=self._type_var, values=self._choices, state='readonly', width=26)
         type_box.grid(row=0, column=3, sticky='w', padx=(6, 18))
         type_box.bind('<<ComboboxSelected>>', self._on_type_change)
-        self._state_label = ttk.Label(head, anchor='e')
-        self._state_label.grid(row=0, column=4, sticky='e')
+        # the state takes the room that is left and is cut with … (full text as tooltip): with wider fonts
+        # (DejaVu Sans on Debian, KOORDINATION 22.12.) it was 35 px too wide at 1280x720
+        self._state_label = ttk.Label(head, anchor='e', width=1)
+        self._state_label.grid(row=0, column=4, sticky='we')
+        self._state_full = ''
+        Tooltip(self._state_label, lambda: self._state_full)
+        head.bind('<Configure>', lambda _e: self._fit_state(), add='+')
+        self._head = head
         if self._remote:
             type_box.configure(state='disabled')        # the port type is set at the station only
             show_state(self._state_label, 'off', self._get('prpa_mask_remote_state'))
+            self._state_full = self._state_label.cget('text')
             return
         self._show_port_state()
+
+    def _fit_state(self):
+        head, label = getattr(self, '_head', None), self._state_label
+        try:
+            if head is None or not label.winfo_exists() or not self._state_full:
+                return
+            x, _y, w, _h = head.grid_bbox(0, 0, 3, 0)
+            elide(label, self._state_full, head.winfo_width() - x - w - 4)
+        except tk.TclError:
+            pass        # tab rebuilt or closed meanwhile
 
     def _show_port_state(self):
         """ header state; while the device restarts it follows the attempts (U2c B1, every 2 s) """
@@ -168,6 +185,8 @@ class PortSetTab:
             return
         tag, key = model.port_state(self._port_obj, self._is_new)
         show_state(label, tag, self._get(key).format(*model.port_state_args(self._port_obj)))
+        self._state_full = label.cget('text')
+        self._fit_state()
         if tag == 'wait':
             label.after(2000, self._show_port_state)
 
