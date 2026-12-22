@@ -138,6 +138,24 @@ class ConnPathsPlot(ttk.Frame):
 
         self._init_vars_fm_raw_data()
         self._g = nx.Graph()
+        # Pi measurement (10 000 user DB / 5 000 MH entries): drawing here held the opening of the MH window 2.3 s.
+        # Drawn once the plot is shown (<Map>), after the window is on screen.
+        self._drawn = False
+        self.bind('<Map>', self._on_first_map, add='+')
+
+    def _on_first_map(self, event=None):
+        if event is not None and event.widget is not self:
+            return
+        if not self._drawn:
+            self._drawn = True
+            self.after_idle(self._first_draw)
+
+    def _first_draw(self):
+        try:
+            if not self.winfo_exists():
+                return                      # closed before the first draw
+        except tk.TclError:
+            return
         self._update_Graph()
 
     def _refresh_btn(self, event=None):
@@ -149,6 +167,7 @@ class ConnPathsPlot(ttk.Frame):
         self._seed = random.randint(1, 10000)
 
     def _update_Graph(self, event=None):
+        self._drawn = True
         self._init_vars_fm_raw_data()
         self._update_Node_pos()
         if self._pos:
