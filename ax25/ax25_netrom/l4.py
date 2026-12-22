@@ -82,6 +82,8 @@ class Circuit:
         self.l2_mark = {}           # PoPT (NR-F1 b): seq -> [neighbour, its L3 enqueue count after the frame,
                                     #   seconds waited, (NR-F5) tic10 it was first seen in the L2 window]
         self.l2_capped = set()      # PoPT (NR-F1): seqs that hit params l4_l2_wait: their repeats run T1 at once
+        self.ack_mark = None        # PoPT (NR-F6): last INFOACK sent: (neighbour, its L3 enqueue count after
+                                    #   the ack, N(R), choke)
 
     @property
     def numtx(self) -> int:
@@ -264,9 +266,26 @@ class NetRomL4:
 
     def _sndack(self, cir: Circuit):
         choke, nak = self._ack_flags(cir)
+        nr = cir.vr & 0xFF
+        if not nak and self._ack_queued(cir, nr, choke):
+            self.e.stat('l4_ack_held')
+            return
         opcode = codec.encode_opcode(codec.OP_INFO_ACK, choke=choke, nak=nak)
-        self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, cir.vr & 0xFF, opcode),
-                    port_ok=cir.port_ok)
+        if self._to_l3(cir.l3node, codec.l4_header(cir.part_idx, cir.part_id, 0, nr, opcode), port_ok=cir.port_ok):
+            peer = getattr(self.e.l3, 'last_l4_peer', None)
+            cir.ack_mark = None if peer is None else (peer, getattr(peer, 'l3_enq', 0), nr, choke)
+
+    def _ack_queued(self, cir: Circuit, nr: int, choke: bool) -> bool:
+        """PoPT (NR-F6, R42, not in TNN): the last INFOACK of this circuit with the same N(R) and choke flag
+        still waits unnumbered in the L2 queue of its neighbour (FIFO count as in NR-F1: fewer L3 frames went
+        into the queue after it than it holds now). A second one would say the same and only lengthen the queue:
+        on a slow link every repeat of the partner caused one more INFOACK, they piled up for minutes in front of
+        the newer ones and the partner's T1 ran out for frames that had long arrived. A new N(R), another choke
+        flag or a NAK always goes out."""
+        mark = cir.ack_mark
+        if mark is None or mark[2] != nr or mark[3] != choke:
+            return False
+        return getattr(mark[0], 'l3_enq', 0) - mark[1] < self.l2_queue(mark[0])
 
     def _sndfrm(self, cir: Circuit, item: list):
         """sndfrm(): item = [data, more, seq, time_left, tries]"""
