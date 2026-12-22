@@ -287,11 +287,13 @@ class TestFacade(unittest.TestCase):
         """ SECURITY>CONVERSE-14 NIT: unclear port = not AX.25 (only SYS), while _on_air keeps 'on the air' """
         from types import SimpleNamespace as NS
         lc = self.lc
-        radio = NS(is_virtual_port=False)
+        radio = NS()                                    # like AX25Port: no is_virtual_port of its own
         telnet = NS(is_virtual_port=True)
         lc._port_handler = MagicMock()
-        cfg = {1: {'parm_PortTyp': 'KISSTCP'}, 2: {'parm_PortTyp': 'TELNET'}, 3: {}}
-        ports = {1: radio, 2: telnet, 3: radio, 4: NS()}
+        cfg = {1: {'parm_PortTyp': 'KISSTCP'}, 2: {'parm_PortTyp': 'TELNET'}, 3: {}, 4: {'parm_PortTyp': 'KISSSER'},
+               5: {'parm_PortTyp': 'MESHTASTIC'}, 6: {'parm_PortTyp': 'AXIP'}, 7: {'parm_PortTyp': 'NOSUCH'}}
+        ports = {1: radio, 2: telnet, 3: radio, 4: NS(is_virtual_port=False), 5: NS(is_virtual_port=False),
+                 6: radio, 7: radio}
         lc._port_handler.get_port_by_index.side_effect = lambda i: ports.get(i)
         from cfg.popt_config import POPT_CFG
         POPT_CFG.get_port_CFG_fm_id.side_effect = lambda i: cfg.get(i)
@@ -299,7 +301,10 @@ class TestFacade(unittest.TestCase):
                  'radio port': (NS(port_id=1), True),
                  'telnet port': (NS(port_id=2), False),
                  'no type in config': (NS(port_id=3), False),
-                 'port without flag': (NS(port_id=4), False),
+                 'serial radio port': (NS(port_id=4), True),
+                 'meshtastic': (NS(port_id=5), False),
+                 'axip': (NS(port_id=6), False),
+                 'unknown type': (NS(port_id=7), False),
                  'unknown port': (NS(port_id=9), False),
                  'no port_id': (NS(), False),
                  'port_id not int': (NS(port_id='1'), False)}

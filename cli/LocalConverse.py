@@ -147,6 +147,12 @@ class LocalConverse:
         return ok
 
     _VIRTUAL_PORT_TYPES = ('TELNET', 'TNC2-EMU', 'INTERN')     # as gui radio_ports (no gui import here)
+    try:
+        from cfg.port_kind import RADIO_PORT_TYPES as _RADIO
+    except Exception:       # noqa: BLE001 - an older cfg: the known AX.25 radio types
+        _RADIO = frozenset(('KISSSER', 'KISSTCP', '6PACK', 'AX25KERNEL', 'AGWPE-TCP'))
+    _ADMIN_PORT_TYPES = frozenset(_RADIO) - {'MESHTASTIC', 'MESHCORE'}
+    del _RADIO
 
     def _may_admin(self, connection, proven, sysop) -> bool:
         """ May the converse admin list apply to this login (KOORDINATION 22.12., SECURITY>CONVERSE-12)?
@@ -169,7 +175,9 @@ class LocalConverse:
     def _ax25_for_sure(self, connection) -> bool:
         """ The strict twin of _on_air for the admin question (SECURITY>CONVERSE-14 NIT): _on_air takes an
         unclear way as 'on the air' (the safe side of the radio boundary); here unclear means 'not AX.25',
-        so only the SYS login gives admin rights. NET/ROM counts as AX.25. """
+        so only the SYS login gives admin rights. NET/ROM counts as AX.25. Allowed: the AX.25 radio port
+        types of cfg.port_kind.RADIO_PORT_TYPES without the meshes (MESHTASTIC, MESHCORE: a text bridge,
+        coordinator 22.12.); AXIP is AX.25 over the internet, its call as claimed as over Telnet. """
         if getattr(connection, 'net_label', '') == 'NET/ROM':
             return True
         port_id = getattr(connection, 'port_id', None)
@@ -179,14 +187,14 @@ class LocalConverse:
             port = self._port_handler.get_port_by_index(port_id) if self._port_handler is not None else None
         except Exception:
             return False            # no running port: unclear
-        if port is None or getattr(port, 'is_virtual_port', True) is not False:
+        if port is None or getattr(port, 'is_virtual_port', False) is True:
             return False
         try:
             from cfg.popt_config import POPT_CFG
             typ = str((POPT_CFG.get_port_CFG_fm_id(port_id) or {}).get('parm_PortTyp', '')).upper()
         except Exception:
             return False            # config not readable: unclear
-        return bool(typ) and typ not in self._VIRTUAL_PORT_TYPES
+        return typ in self._ADMIN_PORT_TYPES
 
     def admin_needs_sys(self) -> bool:
         return self._admin_needs_sys
