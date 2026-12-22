@@ -175,8 +175,9 @@ class TestWheel(unittest.TestCase):
 
 
 class TestPortTabWheel(TestWheel):
-    """ the user's window: port settings, TELNET with more ports than the list shows (inner canvas list in the
-    page's scroll frame) """
+    """ the user's window: port settings, TELNET with more ports than the list shows (inner canvas list).
+    Since 22.12. (user, settings without scroll bars) the port page has no scroll frame: the wheel over the list
+    scrolls only the list, the page around it does not move (the stub below stands for "no page scroll") """
     def setUp(self):
         import cli  # noqa: F401
         import time
@@ -226,8 +227,15 @@ class TestPortTabWheel(TestWheel):
         self.tab._type_var.set('TELNET')
         self.tab._on_type_change()
         self.top.update()
-        self.outer = self.tab._scroll
-        self.outer.fit()
+        self.assertFalse(hasattr(self.tab, '_scroll'))
+
+        class _NoPageScroll:            # the page does not scroll: its position stays 0
+            _canvas = SimpleNamespace(yview_moveto=lambda *_a: None)
+
+            @staticmethod
+            def view():
+                return (0.0, 1.0)
+        self.outer = _NoPageScroll()
         self.top.update()
         self.clist = self.tab._port_canvas
         child = self.clist                  # show the inner notebook pages the list sits on
@@ -239,25 +247,15 @@ class TestPortTabWheel(TestWheel):
         self.top.update()
         self.clist_label = [w for w in self.clist.winfo_children()[0].winfo_children()
                             if w.winfo_class() in ('TLabel', 'TCheckbutton')][2]
-        self.plain = [w for w in self.outer.inner.winfo_children() if w.winfo_ismapped()][0]
         self._warp(self.top.winfo_rootx() + 900, self.top.winfo_rooty() + 20)
 
     def tearDown(self):
         super().tearDown()
         self.cfg_patch.stop()
 
-    def test_label_in_canvas_list(self):
-        self.assertTrue(self.outer.needs_scroll(), 'test setup: the page must scroll')
-        super().test_label_in_canvas_list()
-
-    def test_outer_still_scrolls_after_an_inner_list(self):
-        self._wheel(self.clist_label)
-        before = self._outer_pos()
-        self._wheel(self.plain)
-        self.assertGreater(self._outer_pos(), before, 'page dead after the port list')
-
-    # the generic widgets are not part of this page
+    # the generic widgets are not part of this page; the page itself does not scroll any more (22.12.)
     test_text = test_listbox = test_treeview = test_label_in_inner_scroll_frame = None
+    test_plain_field_scrolls_outer = test_outer_still_scrolls_after_an_inner_list = None
 
 
 if __name__ == '__main__':
