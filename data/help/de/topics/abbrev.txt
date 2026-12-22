@@ -5,9 +5,9 @@ das vor anderen gewinnt, in Klammern gezeigt, z. B. CONNECT (C). Passt
 eine Abkürzung auf mehrere Befehle, listet PoPT sie auf.
 Passen mehrere Befehle und beginnt die Eingabe mit dem festen Kürzel genau
 eines davon, gewinnt dieser (wie TNN: PO = PORT, CO = CONNECT, DE = DEST,
-RO = ROUTES).
+RO = ROUTES, CON = CONNECT; CONV erst ab 4 Buchstaben).
 Feste Kurzformen am Node (wie TNN):
-  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  BY BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
   I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG

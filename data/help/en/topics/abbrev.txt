@@ -5,9 +5,9 @@ others, shown in brackets, e.g. CONNECT (C). If an abbreviation fits
 several commands, PoPT lists them.
 If several commands fit and the input starts with the fixed short form of
 exactly one of them, that one wins (like TNN: PO = PORT, CO = CONNECT,
-DE = DEST, RO = ROUTES).
+DE = DEST, RO = ROUTES, CON = CONNECT; CONV from 4 letters).
 Fixed short forms at the node (like TNN):
-  B  BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
+  BY BYE      C  CONNECT   D  DEST      E  ECHO      H  HELP
   I  INFO     L  LINKS     N  NODES     P  PORT      Q  QUIT
   R  ROUTES   S  STAT      T  TALK      U  USER
   BE BEACON   BEL BELL     PA PARMS     SC SCHED     TN TNLOG
