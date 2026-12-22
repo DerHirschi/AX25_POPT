@@ -6,6 +6,7 @@
     Load % = bytes / (baud / 8 * seconds) per bucket. Until TX is recorded per minute (S2c) the
     history load is based on received frames only (busy_basis 'rx').
 """
+import threading
 import time
 from datetime import datetime
 
@@ -57,6 +58,10 @@ _SUM_COLS = tuple((name, COL[name]) for name in sorted(set(_COUNTERS.values())))
 _BUCKET_PREFIX = {'minute': 16, 'hour': 13, 'day': 10}
 
 
+AGG_MAX_AGE = 30.0          # s: the requests of one view share the sums of a port (one DB read instead of 4-5)
+AGG_CACHE_BUCKETS = 20000   # at most this many cached buckets (about 30 days of hours for 25 ports)
+
+
 class PortStatProvider(StatProvider):
     id = 'ports'
     title_key = 'stat_area_ports'
@@ -70,6 +75,9 @@ class PortStatProvider(StatProvider):
         self._get_ports = get_ports
         self._get_port_cfgs = get_port_cfgs
         self._clock = clock
+        self._agg_lock = threading.Lock()
+        self._agg_cache = {}        # (port, start, end, resolution) -> (monotonic, {bucket: sums})
+        self._tot_cache = {}        # (port, start, end, resolution) -> (monotonic, totals)
 
     # ---------------------------------------------------------------- description
     def available(self):
@@ -268,7 +276,7 @@ class PortStatProvider(StatProvider):
         port_ids = self._port_ids(query.entity_ids)
         ran = self._ran_check(query.start, query.end) if 'busy_pct' in query.metric_ids else None
         for port_id in port_ids:
-            agg = self._bucket_rows(port_id, query.start, query.end, res)
+            agg = self._agg(port_id, query.start, query.end, res)
             baud = self._baud(port_id)
             for metric_id in query.metric_ids:
                 values = []
@@ -330,11 +338,47 @@ class PortStatProvider(StatProvider):
             return round(acc.get('n_REJ', 0) / n_i * 100.0, 3) if n_i else None
         return None
 
-    def _totals(self, port_id, start, end):
+    def _agg(self, port_id, start, end, resolution) -> dict:
+        """ _bucket_rows of a port and period, kept AGG_MAX_AGE s: a view sends 4-5 requests over the same
+        period (series, tables, totals) and each read every minute row again - 20 ports x 30 days did not finish
+        within 10 minutes on a Pi. The totals are kept per resolution: rolled-up day rows only count at 'day'.
+        Callers only read the result. """
+        key = (int(port_id), start, end, resolution)
+        now = time.monotonic()
+        with self._agg_lock:
+            for cache in (self._agg_cache, self._tot_cache):
+                for old in [k for k, (ts, _v) in cache.items() if now - ts > AGG_MAX_AGE]:
+                    del cache[old]
+            hit = self._agg_cache.get(key)
+            if hit is not None:
+                return hit[1]
+        agg = self._bucket_rows(port_id, start, end, resolution)
         tot = {'_minutes': 0}
-        for acc in self._bucket_rows(port_id, start, end, 'day').values():
-            for key, val in acc.items():
-                tot[key] = tot.get(key, 0) + val
+        for acc in agg.values():
+            for name, val in acc.items():
+                tot[name] = tot.get(name, 0) + val
+        with self._agg_lock:
+            self._tot_cache[key] = (now, tot)
+            cached = sum(len(v) for _ts, v in self._agg_cache.values())
+            if cached + len(agg) <= AGG_CACHE_BUCKETS:
+                self._agg_cache[key] = (now, agg)
+        return agg
+
+    def _totals(self, port_id, start, end):
+        key = (int(port_id), start, end, 'day')
+        with self._agg_lock:
+            hit = self._tot_cache.get(key)
+            if hit is not None and time.monotonic() - hit[0] <= AGG_MAX_AGE:
+                return dict(hit[1])
+        agg = self._agg(port_id, start, end, 'day')
+        with self._agg_lock:
+            hit = self._tot_cache.get(key)
+        if hit is not None:
+            return dict(hit[1])
+        tot = {'_minutes': 0}           # dropped meanwhile: sum the sums again
+        for acc in agg.values():
+            for name, val in acc.items():
+                tot[name] = tot.get(name, 0) + val
         return tot
 
     def table(self, table_id, start, end, entity_ids=None, limit=200):
