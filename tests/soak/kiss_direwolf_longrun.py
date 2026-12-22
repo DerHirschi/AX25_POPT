@@ -35,6 +35,7 @@ import json
 import logging
 import os
 import random
+import shutil
 import signal
 import socket
 import subprocess
@@ -167,7 +168,7 @@ class LogCollect(logging.Handler):
 class Soak:
     def __init__(self):
         os.makedirs(OUT, exist_ok=True)
-        self.base = tempfile.mkdtemp(prefix='popt_soak_dw_')
+        self.base = tempfile.mkdtemp(prefix='dw_conf_', dir=OUT)     # removed at the end
         self.findings = []
         self.events = []
         self.frames = []            # (gen, frame, t_put wall)
@@ -461,6 +462,7 @@ class Soak:
             logger.removeHandler(collect)
             logger.removeHandler(fh)
             self.dw_log.close()
+            shutil.rmtree(self.base, ignore_errors=True)
             cfg_patch.stop()
             summary = dict(minutes=round((time.time() - t_start) / 60, 1), stat=dict(stat), latency=lat,
                            base=base, events=self.events, findings=self.findings,
