@@ -2,11 +2,11 @@ import random
 import tkinter as tk
 from tkinter import ttk
 
-from UserDB.UserDBmain import Client
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import conv_time_DE_str, get_strTab
 from gui.MapView.tkMapView_override import SafeTkinterMapView
+from gui.UserDB import overview_model as ovm
 from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 
 
@@ -44,6 +44,10 @@ class UserDBtreeview(tk.Toplevel):
         self._tree_data         = []
         self._data              = {}
         self._key_is_pressed    = False
+        self._filter_var        = tk.StringVar(self, value='')
+        self._map_max_var       = tk.StringVar(self, value=str(ovm.norm_map_max(
+            POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY))))
+        self._map_shown_var     = tk.StringVar(self, value='')
         #
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         self._own_lat, self._own_lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
@@ -57,6 +61,20 @@ class UserDBtreeview(tk.Toplevel):
         ############################################################
         main_f = ttk.Frame(self)
         main_f.pack(fill='both', expand=True)
+        # live filter of the list and the map cap (KOORDINATION>USERDB-34 b, c)
+        head_f = ttk.Frame(main_f)
+        head_f.pack(fill='x', padx=5, pady=(4, 2))
+        ttk.Label(head_f, text=self._getTabStr('userdb_ov_filter')).pack(side='left')
+        filter_ent = ttk.Entry(head_f, textvariable=self._filter_var, width=20)
+        filter_ent.pack(side='left', padx=5)
+        filter_ent.bind('<KeyRelease>', lambda e: self._update_tree())
+        ttk.Label(head_f, textvariable=self._map_shown_var).pack(side='right', padx=(10, 0))
+        map_max = ttk.Spinbox(head_f, textvariable=self._map_max_var, from_=ovm.MAP_MAX_LIMITS[0],
+                              to=ovm.MAP_MAX_LIMITS[1], increment=100, width=6, command=self._map_max_changed)
+        map_max.pack(side='right')
+        map_max.bind('<Return>', lambda e: self._map_max_changed())
+        map_max.bind('<FocusOut>', lambda e: self._map_max_changed())
+        ttk.Label(head_f, text=self._getTabStr('userdb_ov_map_max')).pack(side='right', padx=5)
         ##########################################################################################
         self._main_pw = ttk.Panedwindow(main_f, orient='vertical')
         self._main_pw.pack(fill='both', expand=True)
@@ -194,21 +212,39 @@ class UserDBtreeview(tk.Toplevel):
             logger.error("not hasattr(user_db, 'get_location')")
             return
 
-        for call, ent in user_database.items():
-            ent: Client
-            if ent.call_str in self._markers:
-                continue
-            lat, lon, loc = user_db.get_location(ent.call_str)
-            if not lat and not lon:
-                continue
+        # at most the cap, the stations connected last first; the label says when it cuts (USERDB-34 c)
+        newest = user_db.get_sort_entr(flag_str='last_conn', reverse=False) \
+            if hasattr(user_db, 'get_sort_entr') else user_database
 
+        def located(key):
+            ent = user_database.get(key)
+            if ent is None:
+                return None
+            lat, lon, _loc = user_db.get_location(ent.call_str)
+            return (lat, lon) if (lat or lon) else None
+        limit = ovm.norm_map_max(self._map_max_var.get())
+        chosen, total = ovm.pick_markers(list(newest), located, limit)
+        self._map_shown_var.set(self._getTabStr('userdb_ov_map_shown').format(len(chosen), total)
+                                if total > len(chosen) else '')
+        for key, lat, lon in chosen:
+            call = user_database[key].call_str
+            if call in self._markers:
+                continue
             offset_range = 0.0002  # Ca. 10-11 Meter, anpassen nach Bedarf
             lat += random.uniform(-offset_range, offset_range)
             lon += random.uniform(-offset_range, offset_range)
-            icon = self._get_station_icon(ent.call_str)
+            icon = self._get_station_icon(call)
             # Marker für die Station setzen
-            marker = self._map_widget.set_marker(lat, lon, text=ent.call_str, icon=icon)
-            self._markers[ent.call_str] = {'marker': marker, 'lat': lat, 'lon': lon}
+            marker = self._map_widget.set_marker(lat, lon, text=call, icon=icon)
+            self._markers[call] = {'marker': marker, 'lat': lat, 'lon': lon}
+
+    def _map_max_changed(self):
+        """ new cap: stored (gui_main_parm) and the map drawn again """
+        value = ovm.norm_map_max(self._map_max_var.get())
+        self._map_max_var.set(str(value))
+        if POPT_CFG.get_guiPARM_main_param_by_key(ovm.MAP_MAX_KEY) != value:
+            POPT_CFG.set_guiPARM_main({ovm.MAP_MAX_KEY: value})
+            self._update_map()
 
     def _clear_map(self):
         """Löscht alle Marker und Pfade von der Karte."""
@@ -354,7 +390,10 @@ class UserDBtreeview(tk.Toplevel):
 
     def _format_tree_ent(self):
         self._tree_data = []
+        text = self._filter_var.get()
         for k, ent in self._data.items():
+            if not ovm.row_matches(ent, text):
+                continue
             distance = round(ent.Distance)
             self._tree_data.append((
                 f'{ent.call_str}',

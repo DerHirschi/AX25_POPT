@@ -624,6 +624,9 @@ def getNew_maniGUI_parm():
         # settings window (DEV-GUI-2, R41): the page shown last, kept over a restart (window state; '' = the
         # first page, an unknown name too: cfg/settings_page.py)
         gui_parm_settings_page      = '',
+        # user DB overview (DEV-UserDB, KOORDINATION>USERDB-34 c): most station markers on its map, the stations
+        # connected last first (gui/UserDB/overview_model.py)
+        gui_parm_userdb_map_max     = 1000,
     )
 
 
