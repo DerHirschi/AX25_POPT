@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Rechtsklick (PRIO 67): Im Converse-Fenster öffnen Host-Links und lokale User per Rechtsklick die User-DB oder
+  den Stationsmonitor. In der Portgruppe (Reiter Stationen) gibt es unter „immer über Port …“ jetzt auch
+  „Zelle kopieren“ und „Zeile(n) kopieren“.
 - Direwolf-Port, ACHTUNG, Funkverhalten geändert (nur neu angelegte Ports und Dire-Wolf-Instanzen):
   - Sendebestätigung: Startet PoPT Dire Wolf selbst, meldet Dire Wolf jetzt, wann eine Aussendung wirklich zu Ende
     war (PTT aus). PoPT startet T1 erst dann, statt schon beim Übergeben an Dire Wolf.
