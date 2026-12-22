@@ -20,6 +20,7 @@ from core.pipe_manager import PipeManager
 from core.port_manager import PortManager
 from core.qso_store import QsoStore
 from core.shutdown_steps import ShutdownCoordinator
+from core.conn_hist_worker import start_conn_hist_worker
 from core.thread_manager import ThreadManager
 from poptGPIO import poptGPIO_main as _gpio_module
 from poptGPIO.poptGPIO_main import poptGPIO_main
@@ -75,7 +76,7 @@ CORE_PART_SLOTS = (
     '_db', '_statistics', '_gui', '_bbs', '_aprs_ais', '_gpio', '_shutdown', '_db_nightjob', '_userDB', '_mh',
     '_sound', '_thread_manager', '_scheduled_tasker', '_mcast_server', '_local_conv_obj', '_cliMon_manager',
     '_routing_engine', '_security', '_notify', '_ext_process', '_ext_relink', '_sensors', '_automation',
-    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode',
+    '_core_tasker', '_qso_store', '_net_inventory', '_dx_mode', '_conn_hist_worker',
 )
 
 
@@ -135,6 +136,8 @@ class PoPTCore(object):
         # Init MH
         self._mh            = MH(self)
         self._mh.set_DB(self._db)
+        # connection history to the database in its own thread, not in the core tasker (LOGS>CORE-6 L1)
+        self._conn_hist_worker = start_conn_hist_worker(self._mh)
         #######################################################
         self._sound             = _load_sound(self._gui_app)
         self._thread_manager    = ThreadManager(self)   # Thread GC
@@ -305,6 +308,9 @@ class PoPTCore(object):
         self.is_running = False
         # Own core tasker thread (no GUI): let it finish its loop before closing modules
         self._core_tasker.stop(timeout=5)
+        # before save_popt_data: its save_conn_hist does the last forced write itself
+        if self._conn_hist_worker is not None:
+            self._conn_hist_worker.stop(timeout=2.0)
         self._routing_engine.stop()
         self._statistics.stop(timeout=2.0)
         # close_sound_PH: True = was already closed, False = closing it now

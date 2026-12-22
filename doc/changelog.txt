@@ -1734,6 +1734,10 @@ Fixes:
 - GUI: Geschlossene Fenster werden jetzt nur noch im GUI-Thread aufgeräumt. Bisher konnte das in einem Port-Thread
   passieren; das konnte die Oberfläche hängen lassen oder PoPT beim Beenden abbrechen
   („Tcl_AsyncDelete … wrong thread“).
+- MH: Lange Mails oder eine belegte Datenbank halten den Kern nicht mehr sekundenlang an. Die Verbindungshistorie wird in
+  einem eigenen Thread in die Datenbank geschrieben, und die MH arbeitet je Takt höchstens etwa 0,1 s an neuen Frames, den
+  Rest im nächsten Takt. Dauert ein Takt länger als 0,5 s, steht eine Zeile mit der Aufteilung im Log (höchstens alle
+  15 Minuten je Ursache).
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
