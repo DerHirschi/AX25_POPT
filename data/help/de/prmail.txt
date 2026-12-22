@@ -4,6 +4,8 @@
 @see UDB, USER
 Ohne Wert: zeigt den gespeicherten Wert. Mit Wert: speichert ihn in der
 Benutzerdatenbank dieser Station. Nur das erste Wort wird gespeichert.
+Ein Telnet-Gast ohne Login speichert nichts (die User-DB bleibt
+unverändert).
 Wird in Großbuchstaben gespeichert.
 Beispiel:
   PRMAIL MD1ABC@MD1BBS

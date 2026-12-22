@@ -5,5 +5,6 @@
 Sendet eine persoenliche Antwort an den Absender der Nachricht <nummer>
 (Bulletin oder eine deiner persoenlichen Nachrichten). Der Titel ist
 "Re: <titel>"; PoPT fragt nur nach dem Text (Ende mit /EX oder Strg-Z).
+Ein Telnet-Gast ohne Login darf nicht antworten.
 Beispiel:
   SR 42

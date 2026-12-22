@@ -7,7 +7,7 @@
 @syntax SEC UNLOCK <call> [service]
 @syntax SEC ACK <id>|ALL
 @syntax SEC UNBAN <ip|net>
-@syntax SEC CALL <call> I|R [port|*] [min]
+@syntax SEC CALL <call|pattern>[!] I|R [port|*] [min] [reason]
 @syntax SEC OWNCALL KNOWN|DEL <call> [path]
 @syntax SEC ALLOW [port] [ON|OFF|DM|IGNORE|ADD <call>|DEL <call>]
 @syntax SEC ALLOW <port> DIGI|NETROM ON|OFF
@@ -36,9 +36,11 @@ SEC BAN <ip|net> [min|P] [reason]
                  minutes: next step of the ban ladder)
 SEC BAN! ...     ban a protected address (partner, LAN)
 SEC UNBAN <ip|net>  lift a ban
-SEC CALL <call> I|R [port|*] [min]
-                 block a call (I = ignore, R = reject)
-SEC CALL <call> - [port|*]  unblock a call
+SEC CALL <call|pattern> I|R [port|*] [min] [reason]
+                 block a call (I = ignore, R = reject); pattern with * and ?
+                 (MD2*, *-15), own calls are never hit. A pattern with
+                 fewer than 3 fixed characters needs a trailing ! (D*!)
+SEC CALL <call|pattern> - [port|*]  unblock a call
 SEC ALLOW [port] show the allow lists per port for incoming connects
 SEC ALLOW <port> ON|OFF   port takes connects only from the list / open
 SEC ALLOW <port> DM|IGNORE  others get a DM (default) / no answer

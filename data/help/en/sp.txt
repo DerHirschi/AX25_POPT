@@ -10,5 +10,7 @@ this BBS, else you get an error. Without @ the home BBS learned for <call>
 is used; if there is none, the message stays in this mail box.
 Then PoPT asks for the title (an empty title cancels) and the text.
 End the text with /EX or Ctrl-Z on a line of its own.
+A Telnet guest without login may not send (only one SP to the sysop of
+this box, if the sysop allows it).
 Example:
   SP MD1ABC@MD1NOD.#EX.DEU.EU
