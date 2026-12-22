@@ -47,3 +47,10 @@ def apply_to_cfg(new: dict, form: dict, errors: list):
 def outstanding_enabled(form: dict) -> bool:
     """ the limit only matters with flow control on """
     return bool(form.get('agw_flow'))
+
+
+def port_missing(port):
+    """ L9 (gap audit r42 part 2): (AGW port, ports offered) when the AGWPE server of the running port does not
+        offer the configured AGW port (all it is sent is lost there), else None """
+    missing = getattr(getattr(port, 'tnc_protocol', None), 'port_missing', None)
+    return tuple(missing) if missing else None

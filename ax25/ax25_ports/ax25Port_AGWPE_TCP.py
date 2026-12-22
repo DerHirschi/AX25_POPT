@@ -7,6 +7,7 @@ from ax25.ax25_l2.ax25AGWPE import AGWPEHandler, AGWPEDeframer
 from .ax25Port import AX25Port, wait_readable
 from .ax25Port_Classes import RxBuf
 from .device_reopen import DeviceReopenMixin
+from .port_notice import port_sysmsg
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
@@ -66,6 +67,15 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
                     self._close_handle(final=False)
                     raise AX25DeviceFAIL
             self._init_log(f'Port {self.port_id}: AGWPE TCP INIT Done...')
+            self._agw_port_notice()
+
+    def _agw_port_notice(self):
+        """ L9 (gap audit r42 part 2): the server does not offer parm_agw_port - everything sent is lost there,
+            and the port still runs: one monitor line (throttled); the port settings show it too """
+        missing = getattr(self.tnc_protocol, 'port_missing', None)
+        if missing:
+            port_sysmsg(self, 't2e_sysmsg_agw_port_missing', self.port_id, missing[0], missing[1],
+                        event=('agw_port_missing', missing))
 
 
     def _reset_rx(self):
@@ -139,6 +149,7 @@ class AGWPE_TCP(DeviceReopenMixin, AX25Port):
                 ret.kiss_frame = bytes(agw_frame)
                 return ret
         self._log_other_ports()
+        self._agw_port_notice()
         return None
 
     def _tx_device(self, frame, tnc_channel=0):

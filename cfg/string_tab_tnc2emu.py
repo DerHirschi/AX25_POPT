@@ -1411,6 +1411,49 @@ for _key, _texts in _SETUP.items():
     _DE_EN[_key] = _texts[:2]
     _TR_TNC2EMU[_key] = _texts[2:]
 
+# Gap audit r42 part 2 (KOORDINATION>TNC-19): port events the sysop must see (ax25/ax25_ports/port_notice.py),
+# DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_GAPS = {
+    't2e_sysmsg_agw_port_missing': (
+        'Port {}: Der AGW-Server bietet AGW-Port {} nicht an ({} Port(s), ab 0 gezählt). Was PoPT sendet, '
+        'geht dort verloren. AGW-Port in den Port-Einstellungen prüfen.',
+        'Port {}: the AGW server does not offer AGW port {} ({} port(s), counted from 0). What PoPT sends is '
+        'lost there. Check the AGW port in the port settings.',
+        'Poort {}: de AGW-server biedt AGW-poort {} niet aan ({} poort(en), geteld vanaf 0). Wat PoPT verstuurt, '
+        'gaat daar verloren. Controleer de AGW-poort in de poortinstellingen.',
+        'Port {} : le serveur AGW ne propose pas le port AGW {} ({} port(s), comptés à partir de 0). Ce que PoPT '
+        'envoie y est perdu. Vérifiez le port AGW dans les réglages du port.',
+        'Port {}: AGW server nenabízí AGW port {} ({} port(ů), počítáno od 0). Co PoPT odešle, se tam ztratí. '
+        'Zkontrolujte AGW port v nastavení portu.',
+        'Port {}: serwer AGW nie oferuje portu AGW {} ({} port(ów), liczone od 0). To, co wysyła PoPT, tam '
+        'przepada. Sprawdź port AGW w ustawieniach portu.',
+        'Porta {}: o servidor AGW não oferece a porta AGW {} ({} porta(s), contadas a partir de 0). O que o PoPT '
+        'envia perde-se lá. Verifique a porta AGW nas definições da porta.',
+        'Porta {}: il server AGW non offre la porta AGW {} ({} porta/e, contate da 0). Ciò che PoPT invia va '
+        'perso. Controllare la porta AGW nelle impostazioni della porta.',
+        'Порт {}: сервер AGW не предлагает AGW-порт {} ({} порт(ов), счёт с 0). Всё, что отправляет PoPT, '
+        'там теряется. Проверьте AGW-порт в настройках порта.',
+        'Порт {}: сервер AGW не пропонує AGW-порт {} ({} порт(ів), лік від 0). Усе, що надсилає PoPT, там '
+        'губиться. Перевірте AGW-порт у налаштуваннях порту.',
+        'Puerto {}: el servidor AGW no ofrece el puerto AGW {} ({} puerto(s), contados desde 0). Lo que envía '
+        'PoPT se pierde allí. Revise el puerto AGW en los ajustes del puerto.'),
+    't2e_agw_port_missing_hint': (
+        'Der Server bietet AGW-Port {} nicht an (er hat {} Port(s), ab 0 gezählt): Gesendetes geht verloren.',
+        'The server does not offer AGW port {} (it has {} port(s), counted from 0): what is sent is lost.',
+        'De server biedt AGW-poort {} niet aan (hij heeft {} poort(en), vanaf 0): verzonden data gaat verloren.',
+        'Le serveur ne propose pas le port AGW {} (il a {} port(s), à partir de 0) : ce qui est envoyé est perdu.',
+        'Server nenabízí AGW port {} (má {} port(ů), od 0): odeslaná data se ztratí.',
+        'Serwer nie oferuje portu AGW {} (ma {} port(ów), od 0): wysłane dane przepadają.',
+        'O servidor não oferece a porta AGW {} (tem {} porta(s), a partir de 0): o que é enviado perde-se.',
+        'Il server non offre la porta AGW {} (ne ha {}, contate da 0): ciò che viene inviato va perso.',
+        'Сервер не предлагает AGW-порт {} (у него {} порт(ов), с 0): отправленное теряется.',
+        'Сервер не пропонує AGW-порт {} (у нього {} порт(ів), від 0): надіслане губиться.',
+        'El servidor no ofrece el puerto AGW {} (tiene {} puerto(s), desde 0): lo enviado se pierde.'),
+}
+for _key, _texts in _GAPS.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_TNC2EMU[_key] = _texts[2:]
+
 
 def _build() -> dict:
     table = {}

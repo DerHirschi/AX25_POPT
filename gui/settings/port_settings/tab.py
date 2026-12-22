@@ -499,6 +499,10 @@ class PortSetTab:
                                   textvariable=self._var('agw_outstanding', tk.StringVar, form['agw_outstanding']))
         self._agw_out.grid(row=0, column=4, sticky='w')
         Tooltip(self._agw_out, self._get('t2e_agw_flow_tip'))
+        missing = agw_model.port_missing(getattr(self, '_port_obj', None))
+        if missing:
+            ttk.Label(row, text=self._get('t2e_agw_port_missing_hint').format(*missing)).grid(
+                row=1, column=0, columnspan=5, sticky='w', pady=(2, 0))
         self._agw_out_state()
         return row
 

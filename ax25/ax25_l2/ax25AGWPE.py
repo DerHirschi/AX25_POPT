@@ -82,6 +82,7 @@ class AGWPEHandler:
         self.server_hung     = False     # held AGW_Y_HOLD_MAX_S without an answer: the port opens the connection anew
         # what the server told
         self.server_ports    = None      # list of port names from 'G'
+        self.port_missing    = None      # L9: (parm_agw_port, ports offered) when the server lacks that port
         self.port_info       = None      # dict from 'g'
         self.rx_other_port   = 0         # 'K' frames of other AGW ports, dropped
 
@@ -237,7 +238,9 @@ class AGWPEHandler:
             count = len([f for f in fields[1:] if f])
         self.server_ports = [f for f in fields[1:] if f][:count] if count else []
         logger.info(self._log_tag + f"AGWPE server ports ({count}): " + ' | '.join(self.server_ports))
+        self.port_missing = None
         if self.agw_port != AGW_PORT_ALL and self.agw_port >= count:
+            self.port_missing = (self.agw_port, count)      # L9: shown in the monitor and the port settings
             logger.warning(self._log_tag + f"AGWPE: parm_agw_port {self.agw_port} is not offered by the server "
                                            f"({count} port(s), numbered from 0) - it will drop what PoPT sends")
 
