@@ -245,6 +245,9 @@ Neu:
 - Ohne GUI: `--add-port` prüft TCP-Ports jetzt gegen alle Listener der Konfiguration (Telnet, TNC2-Emulatoren,
   KISS-TCP-Server, Converse-Server, Web, APRS-Server) und gibt einen Hinweis, wenn der Port gerade von einem
   anderen Programm belegt ist oder unter 1024 liegt (braucht root).
+- Port-Assistent: neue Art „TNC2-Emulator“. Ein altes TNC-Programm verbindet sich über TCP, Pseudo-Terminal oder
+  seriell mit PoPT. Funkseite ist ein vorhandener Port oder „Nur intern“ (neues internes Portpaar, nichts auf Funk).
+  Mit Funkport startet der Emulator erst mit Haken in der Übersicht. Prüfungen und Anlegen wie in den Port-Einstellungen.
 - Neustart: PoPT startet nur mit --nogui, --start-blocked und --heartbeat neu; --setup --call ... lief vorher bei jedem Neustart erneut (überschrieb Stationsdaten oder wartete am Terminal).
 - Beenden und Neustart, ACHTUNG, Funkverhalten geändert: Beim Beenden trennt PoPT eingehende AX.25-Verbindungen
   wieder sauber mit DISC und wartet auf das UA der Gegenstation. Bisher fand der Port solche Verbindungen beim

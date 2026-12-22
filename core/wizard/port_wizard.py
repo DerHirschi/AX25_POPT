@@ -2,7 +2,7 @@
 Wizard W2 'add a port' (DEV-Wizard, plan §5 W2). Tk-free.
 
 Kinds: TNC on a serial port (KISS), sound card modem (KISS TCP, e.g. Direwolf), internet (AXIP),
-Telnet access, Linux AX.25 interface. Only the basic fields are asked; everything else comes from
+Telnet access, Linux AX.25 interface, TNC2 emulator (R43 E6). Only the basic fields are asked; everything else comes from
 getNew_port_cfg() and stays changeable in the port settings.
 
 Checks: the values (field checks), a clash with an existing PoPT port (same device, UDP/TCP port),
@@ -22,6 +22,13 @@ Link step (R42, radio kinds only): the factory values of the port are taken unle
 'factory values'; then TX confirmation (KISS TCP only: a managed Dire Wolf), T1 at most and the T1 random addition can be set.
 The factory values are read from cfg/default_config.py (getNew_port_cfg + PORT_TYPE_DEFAULTS), the
 limits from ax25/ax25_ports/port_limits.py, so the wizard follows when they change.
+
+TNC2 emulator (R43 E6, core of DEV-TNC ax25/ax25_ports/tnc_emu/setup.py, the same as the console and the
+port settings use): an old TNC program (terminal, host mode, KISS) talks to PoPT as if to a TNC2, over TCP, a
+pseudo terminal or a serial cable. Its radio side is an existing PoPT port or 'internal' (a new INTERN port pair,
+nothing on air). The checks are the core's own (dry_run); the clash rules of the emulator live there too.
+Radio rule: with a real radio port a program at the emulator can transmit, so the emulator starts now only with
+the tick in the preview; 'internal' starts at once.
 
 Apply: backup of the config, set_port_CFG_fm_id + save_PORT_CFG_to_file, then the port is started
 by the core: PortManager.apply_port_cfg() where it exists (DEV-Core T2), else reinit_port() (for a
@@ -45,9 +52,17 @@ KIND_MODEM = 'modem'
 KIND_AXIP = 'axip'
 KIND_TELNET = 'telnet'
 KIND_KERNEL = 'kernel'
+KIND_TNC2EMU = 'tnc2emu'
+EMU_INTERN = 'intern'           # radio side of the emulator: a new INTERN pair, nothing on air
+EMU_TRANSPORTS = ('tcp', 'pty', 'serial')
+EMU_BAUDS = (1200, 2400, 4800, 9600, 19200, 38400, 57600, 115200)   # tnc_emu/config.SER_BAUDS
+# fields of the emulator core -> fields of this wizard (errors are shown at the field)
+EMU_FIELDS = {'radio_port': 'emu_side', 'transport': 'emu_transport', 'tcp_port': 'emu_tcp_port',
+              'pty_link': 'emu_pty_link', 'ser_dev': 'emu_ser_dev', 'ser_baud': 'emu_ser_baud',
+              'mycalls': 'emu_calls'}
 PORT_TYPE = {KIND_SERIAL: 'KISSSER', KIND_MODEM: 'KISSTCP', KIND_AXIP: 'AXIP', KIND_TELNET: 'TELNET',
              KIND_KERNEL: 'AX25KERNEL'}
-DEFAULT_NAMES = {KIND_SERIAL: 'TNC', KIND_MODEM: 'Modem', KIND_AXIP: 'AXIP', KIND_TELNET: 'Telnet',
+DEFAULT_NAMES = {KIND_TNC2EMU: 'TNC2-EMU', KIND_SERIAL: 'TNC', KIND_MODEM: 'Modem', KIND_AXIP: 'AXIP', KIND_TELNET: 'Telnet',
                  KIND_KERNEL: 'AX25'}
 DEFAULT_AXIP_PORT = '10093'
 DEFAULT_TELNET_BIND = '127.0.0.1'   # the safe choice; 0.0.0.0 only on purpose (note in the preview)
@@ -98,6 +113,8 @@ def _addr(state):
         return PORT_TYPE[kind], ('0.0.0.0', checks.to_int(state.get('axip_port'))), 115200
     if kind == KIND_TELNET:
         return PORT_TYPE[kind], (str(state.get('tn_bind', '')).strip(), checks.to_int(state.get('tn_port'))), 115200
+    if kind == KIND_TNC2EMU:
+        return 'TNC2-EMU', ('', 0), 0           # its address lives in parm_tnc2emu (emu_* helpers below)
     return PORT_TYPE[KIND_KERNEL], (str(state.get('kernel_iface', '')).strip(), 0), 1200
 
 
@@ -236,6 +253,100 @@ def _telnet_check(port_cfgs):
     return check
 
 
+# ------------------------------------------------------------------ TNC2 emulator (R43 E6)
+class _CheckStore:
+    """ Read only store for the dry run of the emulator core: the ports and stations the wizard was built with """
+
+    def __init__(self, port_cfgs: dict, stations: dict):
+        self._ports = port_cfgs
+        self._stats = {call: {'stat_parm_Call': call, 'stat_parm_cli': typ} for call, typ in stations.items()}
+
+    def get_port_CFGs(self):
+        return dict(self._ports)
+
+    def get_port_CFG_fm_id(self, port_id):
+        return dict(self._ports.get(port_id) or {})
+
+    def get_stat_CFGs(self):
+        return dict(self._stats)
+
+    def set_port_CFG_fm_id(self, *_args):          # never: dry run only
+        raise RuntimeError('read only')
+
+    set_stat_CFG_fm_conf = set_port_CFG_fm_id
+
+
+def emu_intern(state) -> bool:
+    return str(state.get('emu_side') or EMU_INTERN) == EMU_INTERN
+
+
+def emu_transport(state) -> str:
+    return str(state.get('emu_transport') or 'tcp')
+
+
+def emu_address(state) -> str:
+    """ the address argument of add_tnc2emu_port for the chosen transport """
+    transport = emu_transport(state)
+    if transport == 'tcp':
+        return str(state.get('emu_tcp_port', '')).strip()
+    if transport == 'pty':
+        return str(state.get('emu_pty_link', '')).strip()
+    dev = str(state.get('emu_ser_dev', '')).strip()
+    return f"{dev}:{state.get('emu_ser_baud') or 9600}" if dev else ''
+
+
+def emu_calls(state) -> list:
+    out = []
+    for call in str(state.get('emu_calls', '')).replace(',', ' ').replace(';', ' ').split():
+        call = checks.clean_call(call)
+        if call and call not in out:
+            out.append(call)
+    return out
+
+
+def emu_calls_check(value, _state=None):
+    """ every callsign of the list valid (the core only knows 'missing') """
+    for call in str(value or '').replace(',', ' ').replace(';', ' ').split():
+        if not checks.is_valid_call(call):
+            return 'wz_err_call', (call,)
+    return None
+
+
+def emu_setup(store, state: dict, dry_run: bool, port_id=None):
+    """ add_tnc2emu_port of DEV-TNC with the values of the wizard -> SetupResult """
+    from ax25.ax25_ports.tnc_emu.setup import add_tnc2emu_port
+    radio = EMU_INTERN if emu_intern(state) else checks.to_int(state.get('emu_radio'))
+    return add_tnc2emu_port(store, radio, emu_transport(state), emu_address(state), emu_calls(state),
+                            name=str(state.get('port_name', '') or DEFAULT_NAMES[KIND_TNC2EMU]).strip(),
+                            port_id=port_id, dry_run=dry_run)
+
+
+def _emu_errors(items) -> list:
+    """ core errors [(core field, key, args)] -> step errors at the fields of this wizard """
+    out = []
+    for field, key, args in items or ():
+        out.append((EMU_FIELDS.get(field, ''), key, tuple(args)))
+    return out
+
+
+def emu_radio_choices(port_cfgs: dict) -> list:
+    """ [Choice] the PoPT ports the core allows as radio side of the emulator ('id: name') """
+    from ax25.ax25_ports.tnc_emu.setup import radio_ports
+    return [Choice(str(port_id), label) for port_id, label in radio_ports(_CheckStore(port_cfgs, {}))]
+
+
+def emu_transport_choices(_state=None) -> list:
+    from ax25.ax25_ports.tnc_emu.transport import pty_available
+    icons = {'tcp': 'network', 'pty': 'kernel', 'serial': 'tnc'}
+    return [Choice(t, f'wz_pw_emu_{t}', f'wz_pw_emu_{t}_help', icon=icons[t]) for t in EMU_TRANSPORTS
+            if t != 'pty' or pty_available()]
+
+
+def _emu_tcp_default(port_cfgs: dict) -> str:
+    from ax25.ax25_ports.tnc_emu.setup import free_tcp_port
+    return str(free_tcp_port(port_cfgs))
+
+
 def _find_exe() -> str:
     from core.ext_process.direwolf_setup import find_direwolf_exe
     return find_direwolf_exe()
@@ -289,6 +400,20 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                 out.append((field, 'wz_err_pw_dw', (text,)))
         return out
 
+    radio_choices = emu_radio_choices(port_cfgs)
+    check_store = _CheckStore(port_cfgs, stations)
+
+    def emu_check(state):
+        """ the checks of the emulator core (dry run): range, clashes with other ports, PTY link, calls """
+        if not emu_intern(state) and not radio_choices:
+            return [('emu_side', 'wz_pw_emu_no_radio', ())]
+        return _emu_errors(emu_setup(check_store, state, dry_run=True).errors)
+
+    def emu_probe(state):
+        if emu_transport(state) != 'tcp':
+            return ProbeResult(PROBE_OK, 'wz_pr_pw_emu_no_probe')
+        return probes.tcp_free(state.get('emu_tcp_port'), '127.0.0.1')
+
     def ptt_is(*types):
         return lambda s: managed_dw(s) and (s.get('dw_ptt') or PTT_NONE) in types
 
@@ -300,6 +425,7 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                 Choice(KIND_AXIP, 'wz_way_axip', 'wz_way_axip_help', icon='internet'),
                 Choice(KIND_TELNET, 'wz_pw_telnet', 'wz_pw_telnet_help', icon='telnet'),
                 Choice(KIND_KERNEL, 'wz_pw_kernel', 'wz_pw_kernel_help', icon='kernel'),
+                Choice(KIND_TNC2EMU, 'wz_pw_emu', 'wz_pw_emu_kind_help', icon='emu'),
             ]),
         ]),
         Step('serial', 'wz_fs_serial_title', help_key='wz_fs_serial_help', image='tnc', icon='tnc',
@@ -354,8 +480,38 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
                  Field('kernel_iface', KIND_TEXT, 'wz_pw_kernel_iface', required=True,
                        default=DEFAULT_KERNEL_IFACE, width=10),
              ]),
+        Step('emu_side', 'wz_pw_emu_side_title', help_key='wz_pw_emu_side_help', image='emu', icon='emu',
+             visible=lambda s: _kind(s) == KIND_TNC2EMU, fields=[
+                 Field('emu_side', KIND_CHOICE, 'wz_pw_emu_side', default=EMU_INTERN, choices=[
+                     Choice(EMU_INTERN, 'wz_pw_emu_intern', 'wz_pw_emu_intern_help', icon='later'),
+                     Choice('radio', 'wz_pw_emu_radio', 'wz_pw_emu_radio_help', icon='tnc')]),
+                 Field('emu_radio', KIND_CHOICE, 'wz_pw_emu_radio_port', choices=lambda s: radio_choices,
+                       default=radio_choices[0].value if radio_choices else '',
+                       visible=lambda s: not emu_intern(s) and bool(radio_choices)),
+                 Field('emu_no_radio', KIND_INFO, 'wz_pw_emu_no_radio',
+                       visible=lambda s: not emu_intern(s) and not radio_choices),
+             ]),
+        Step('emu_link', 'wz_pw_emu_link_title', help_key='wz_pw_emu_link_help', icon='emu',
+             visible=lambda s: _kind(s) == KIND_TNC2EMU, check=emu_check,
+             probes=[Probe('emu_tcp', 'wz_pr_check', emu_probe)],
+             fields=[
+                 Field('emu_transport', KIND_CHOICE, 'wz_pw_emu_transport', default='tcp',
+                       choices=emu_transport_choices),
+                 Field('emu_tcp_port', KIND_TEXT, 'wz_tcp_port', help_key='wz_pw_emu_tcp_port_help', required=True,
+                       check=checks.check_port_number, width=8, default=lambda s: _emu_tcp_default(port_cfgs),
+                       visible=lambda s: emu_transport(s) == 'tcp'),
+                 Field('emu_pty_link', KIND_TEXT, 'wz_pw_emu_pty_link', help_key='wz_pw_emu_pty_link_help', width=24,
+                       visible=lambda s: emu_transport(s) == 'pty'),
+                 Field('emu_ser_dev', KIND_TEXT, 'wz_pw_emu_ser_dev', required=True, width=20,
+                       choices=device_choices, visible=lambda s: emu_transport(s) == 'serial'),
+                 Field('emu_ser_baud', KIND_CHOICE, 'wz_serial_baud', default='9600',
+                       choices=[Choice(str(b), str(b)) for b in EMU_BAUDS],
+                       visible=lambda s: emu_transport(s) == 'serial'),
+                 Field('emu_calls', KIND_TEXT, 'wz_pw_emu_calls', help_key='wz_pw_emu_calls_help', width=24,
+                       check=emu_calls_check),        # missing calls: the core says so (not needed for 'intern')
+             ]),
         Step('stations', 'wz_pw_stations_title', help_key='wz_pw_stations_help', icon='station',
-             visible=lambda s: _kind(s) != KIND_TELNET,
+             visible=lambda s: _kind(s) not in (KIND_TELNET, KIND_TNC2EMU),
              check=lambda s: [] if s.get('stations') else [('stations', 'wz_err_no_station', ())],
              fields=[
                  Field('stations', KIND_LIST, 'wz_pw_stations', choices=[Choice(c, c) for c in calls],
@@ -398,6 +554,9 @@ def build(port_cfgs: dict = None, stations: dict = None, devices=serial_devices,
             # radio rule: a radio port only starts now when the user ticks it in the preview
             Field('start_now', KIND_BOOL, 'wz_pw_start_now', sends=True,
                   visible=lambda s: is_radio(s) and not managed_dw(s)),
+            # radio rule: an emulator on a real radio port lets a program transmit: only with this tick
+            Field('emu_start', KIND_BOOL, 'wz_pw_emu_start', sends=True,
+                  visible=lambda s: _kind(s) == KIND_TNC2EMU and not emu_intern(s)),
         ]),
     ]
     wizard = Wizard(WIZARD_ID, 'wz_pw_title', steps, lambda s: plan(s, port_cfgs), apply, icon='port',
@@ -445,7 +604,38 @@ def build_port_cfg(state: dict, port_id: int, new_cfg: dict) -> dict:
     return cfg
 
 
+def emu_where(state) -> str:
+    """ where the program connects: '127.0.0.1:10093', the PTY link or the serial device """
+    transport = emu_transport(state)
+    if transport == 'tcp':
+        return f"127.0.0.1:{str(state.get('emu_tcp_port', '')).strip()}"
+    if transport == 'pty':
+        return str(state.get('emu_pty_link', '')).strip() or '/dev/pts/…'
+    return emu_address(state)
+
+
+def emu_plan(state: dict, port_cfgs: dict) -> list:
+    port_id = free_port_id(port_cfgs)
+    changes = [Change('port', 'wz_ch_port', new=str(state.get('port_name', '')).strip(),
+                      args=('TNC2-EMU', emu_where(state))),
+               Change('port', 'wz_ch_port_id', new='-' if port_id is None else port_id)]
+    if emu_intern(state):
+        from ax25.ax25_ports.tnc_emu.setup import plan_intern_pair
+        pair = plan_intern_pair({**port_cfgs, port_id: {}}) if port_id is not None else None
+        changes.append(Change('port', 'wz_ch_emu_intern', new='-' if pair is None else f'{pair[0]} + {pair[1]}'))
+    else:
+        label = (port_cfgs.get(checks.to_int(state.get('emu_radio'))) or {}).get('parm_PortName', '')
+        changes.append(Change('port', 'wz_ch_emu_radio', new=f"{state.get('emu_radio', '')}: {label}"))
+        changes.append(Change('port', 'wz_ch_emu_start', new=_yes_no(state.get('emu_start')),
+                              sends=bool(state.get('emu_start'))))
+    calls = emu_calls(state) or (['TNC2'] if emu_intern(state) else [])
+    changes.append(Change('port', 'wz_ch_emu_calls', new=', '.join(calls)))
+    return changes
+
+
 def plan(state: dict, port_cfgs: dict) -> list:
+    if _kind(state) == KIND_TNC2EMU:
+        return emu_plan(state, port_cfgs)
     typ, parm, _baud = _addr(state)
     port_id = free_port_id(port_cfgs)
     where = parm[0] if typ in ('KISSSER', 'AX25KERNEL') else f'{parm[0]}:{parm[1]}'
@@ -493,6 +683,12 @@ def notes(state: dict) -> list:
         ret.append(Note('wz_note_kernel', icon='info', radio=True))
     elif kind == KIND_AXIP:
         ret.append(Note('wz_note_axip_all', (state.get('axip_port', ''),), icon='warn'))
+    elif kind == KIND_TNC2EMU:
+        if emu_intern(state):
+            ret.append(Note('wz_note_emu_intern', icon='info'))
+        else:
+            ret.append(Note('wz_note_emu_radio', icon='warn', radio=True))
+        ret.append(Note(f'wz_note_emu_{emu_transport(state)}', (emu_where(state),), icon='info'))
     elif kind == KIND_TELNET:
         if str(state.get('tn_bind', '')).strip() not in LOCAL_BINDS:
             ret.append(Note('wz_note_telnet_open', (state.get('tn_port', ''),), icon='warn'))
@@ -503,7 +699,7 @@ def notes(state: dict) -> list:
         ret.append(Note('wz_note_telnet_pw', icon='info'))
     if _kind(state) in TXC_KINDS and link_values(state)['parm_tx_confirm'] == 'ptt' and not managed_dw(state):
         ret.append(Note('wz_note_tx_confirm', icon='info'))
-    if not is_radio(state):
+    if not is_radio(state) and kind != KIND_TNC2EMU:
         ret.append(Note('wz_note_port_start', icon='info'))
     return ret
 
@@ -551,6 +747,8 @@ def apply(state: dict, ctx=None) -> list:
         from cfg.default_config import getNew_port_cfg as new_port_cfg
     results = []
     port_cfgs = cfg.get_port_CFGs()
+    if _kind(state) == KIND_TNC2EMU:
+        return emu_apply(state, ctx, cfg, results)
     if port_conflict(state, port_cfgs) is not None:
         return [ApplyResult(False, 'wz_err_port_used', (port_conflict(state, port_cfgs), ''))]
     port_id = free_port_id(port_cfgs)
@@ -594,3 +792,54 @@ def apply(state: dict, ctx=None) -> list:
     results.append(res)
     return results
 
+
+
+def emu_apply(state: dict, ctx: dict, cfg, results: list) -> list:
+    """ TNC2 emulator: the core of DEV-TNC checks again and stores the port, the TNC stations and an INTERN pair;
+    here the backup, the file and the start (INTERN pair and emulator at once, on a radio port only with the tick) """
+    port_id = free_port_id(cfg.get_port_CFGs())
+    if port_id is None:
+        return [ApplyResult(False, 'wz_res_no_port_id')]
+    check = emu_setup(cfg, state, dry_run=True, port_id=port_id)
+    if check.errors:
+        return [ApplyResult(False, 'wz_res_emu_fail', ('; '.join(_emu_texts(check.errors)),))]
+    backup = ctx.get('backup', _backup)
+    if backup is not None:
+        where = backup()
+        if where:
+            results.append(ApplyResult(True, 'wz_res_backup', (where,)))
+    res = emu_setup(cfg, state, dry_run=False, port_id=port_id)
+    if res.port_id is None:
+        cfg.save_PORT_CFG_to_file()             # an INTERN pair may be stored already: keep file and memory alike
+        results.append(ApplyResult(False, 'wz_res_emu_fail', ('; '.join(_emu_texts(res.errors)),)))
+        return results
+    cfg.save_PORT_CFG_to_file()
+    results.append(ApplyResult(True, 'wz_res_port_saved', (res.port_id, res.cfg.get('parm_PortName', ''))))
+    if res.intern_ids:
+        results.append(ApplyResult(True, 'wz_res_emu_intern', tuple(res.intern_ids)))
+    if res.stations:
+        results.append(ApplyResult(True, 'wz_res_emu_stations', (', '.join(res.stations),)))
+    port_manager = ctx.get('port_manager')
+    if port_manager is None or not (emu_intern(state) or state.get('emu_start')):
+        results.append(ApplyResult(True, 'wz_res_port_next_start', (res.port_id,)))
+        return results
+    try:
+        for pid in tuple(res.intern_ids or ()) + (res.port_id,):    # the pair first: the emulator needs its radio side
+            start_port(port_manager, pid)
+    except Exception as ex:
+        results.append(ApplyResult(False, 'wz_apply_error', (repr(ex),)))
+        return results
+    started = ApplyResult(True, 'wz_res_port_starting', (res.port_id,))
+    started.poll = port_poll(port_manager, res.port_id, ctx.get('poll_timeout', START_TIMEOUT))
+    results.append(started)
+    return results
+
+
+def _emu_texts(items) -> list:
+    """ core errors as text for the result page (language of the GUI) """
+    try:
+        from ax25.ax25_ports.tnc_emu.setup import error_texts
+        from cfg.popt_config import POPT_CFG
+        return error_texts(items, POPT_CFG.get_guiCFG_language())
+    except Exception:
+        return [f'{field}: {key}' for field, key, _args in items or ()]

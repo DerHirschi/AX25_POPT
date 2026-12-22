@@ -58,7 +58,8 @@ WIZARDS = {
     'first_start': (_first_start, {'call': 'MD1ABC', 'locator': 'JO62QM', 'serial_dev': '/dev/ttyUSB0',
                                    'modem_host': '192.0.2.1', 'modem_port': '8001'}),
     'port': (_port, {'serial_dev': '/dev/ttyUSB0', 'modem_host': '192.0.2.1', 'modem_port': '10093',
-                     'axip_port': '10094', 'tn_port': '10095', 'kernel_iface': 'ax0'}),
+                     'axip_port': '10094', 'tn_port': '10095', 'kernel_iface': 'ax0', 'emu_calls': 'MD3ABC',
+                     'emu_tcp_port': '10096'}),
     'access': (_access, {}),
     'aprs': (lambda: _t('aprs')._build(), {'aprs_call': 'MD1ABC', 'locator': 'JO62QM', 'is_call': 'MD1ABC'}),
     'beacon': (lambda: _t('beacon')._build(), {}),
@@ -95,9 +96,16 @@ def variants(wizard_id):
     build, base = WIZARDS[wizard_id]
     wizard = build()
     states = [('default', dict(base))]
-    for key, values in _tile_choices(wizard):
+    tiles = _tile_choices(wizard)
+    for key, values in tiles:
         for value in values:
             states.append((f'{key}={value}', dict(base, **{key: value})))
+    # pairs: a choice on a later step is only reached after another choice (port: emulator ▸ radio side)
+    for i, (key, values) in enumerate(tiles):
+        for key2, values2 in tiles[i + 1:]:
+            for value in values:
+                for value2 in values2:
+                    states.append((f'{key}={value},{key2}={value2}', dict(base, **{key: value, key2: value2})))
     seen = set()
     out = []
     for name, state in states:
