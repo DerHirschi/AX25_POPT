@@ -71,6 +71,7 @@ IP_LSROUTE = 3
 IP_RROUTE = 7
 IP_SSROUTE = 9
 OPT_NUMBER = 0x1F
+OPT_COPY = 0x80                # option copied into every fragment (RFC 791)
 
 
 class IpError(ValueError):
@@ -193,8 +194,8 @@ def build_ip(header: IpHeader, payload: bytes) -> bytes:
 
 
 def fragment(header: IpHeader, payload: bytes, mtu: int) -> list[bytes]:
-    """NET/ROM fragmentation (TNN manual (ARP)): fragment size (mtu - ihl) & 0xFFF8, options copied into
-    every fragment (htonip). The caller checks DF before."""
+    """IP fragmentation (RFC 791; TNN manual (ARP) for NET/ROM): fragment size (mtu - ihl) & 0xFFF8. The first
+    fragment keeps all options, later ones only those with the copy bit (RFC 791 3.1). The caller checks DF."""
     payload = bytes(payload)
     ihl = header.ihl
     if ihl + len(payload) <= mtu:
@@ -202,6 +203,7 @@ def fragment(header: IpHeader, payload: bytes, mtu: int) -> list[bytes]:
     step = (mtu - ihl) & 0xFFF8
     if step <= 0:
         raise IpError('ipFragFails')
+    later_options = copied_options(header.options)
     result = []
     offset, last_mf, index = header.offset, header.mf, 0
     while index < len(payload):
@@ -212,11 +214,31 @@ def fragment(header: IpHeader, payload: bytes, mtu: int) -> list[bytes]:
             size, mf = step, True
         part = IpHeader(tos=header.tos, ident=header.ident, df=header.df, mf=mf, offset=offset,
                         ttl=header.ttl, protocol=header.protocol, src=header.src, dst=header.dst,
-                        options=header.options)
+                        options=header.options if index == 0 else later_options)
         result.append(build_ip(part, payload[index:index + size]))
         offset += size
         index += size
     return result
+
+
+def copied_options(options: bytes) -> bytes:
+    """the options with the copy bit (0x80), padded to 32 bits; for fragments after the first (RFC 791 3.1)"""
+    opts, out, index = bytes(options), bytearray(), 0
+    while index < len(opts):
+        kind = opts[index]
+        if kind & OPT_NUMBER == IP_EOL:
+            break
+        if kind & OPT_NUMBER == IP_NOOP:
+            index += 1
+            continue
+        if index + 1 >= len(opts) or opts[index + 1] < 2:
+            break
+        size = opts[index + 1]
+        if kind & OPT_COPY:
+            out += opts[index:index + size]
+        index += size
+    out += bytes(-len(out) % 4)
+    return bytes(out)
 
 
 def process_options(header: IpHeader, my_ip: int) -> tuple[bool, str]:

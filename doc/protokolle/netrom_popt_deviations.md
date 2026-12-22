@@ -186,7 +186,7 @@ Visible:
 | ARP requests | throttled per address, neighbour sees fewer ARP frames | per datagram | `ip_ax25.py` |
 | ICMP errors | limited to `icmp_per_sec` | – | `ip_service.py` |
 | Longest IP UI frame | `rx_max_info` 256, settable (0 = no limit); datagrams reassembled on interlinks are not limited | 256, fixed (manual, (ARP)) | `ip_ax25.py` |
-| IP datagram longer than the AX.25 MTU | fragmented to `ax25_mtu` 256 (RFC 791, 0 = one frame as before); with DF ICMP 'fragmentation needed' with the MTU | fragments on NET/ROM (manual, (ARP)); on AX.25 not described | `ip_router.py`, `ip_service.py` |
+| IP datagram longer than the AX.25 MTU | fragmented to `ax25_mtu` 256 (RFC 791, 0 = one frame as before; options after the first fragment only with the copy bit, also on NET/ROM); with DF ICMP 'fragmentation needed' with the MTU | fragments on NET/ROM (manual, (ARP)); on AX.25 not described | `ip_router.py`, `ip_service.py` |
 | IP over NET/ROM | queue over `netrom_queue`: dropped | – | `ip_netrom.py` |
 | AX.25 VC mode (ARP entry `VC`) | not built; such entries are sent as UI datagrams and counted (`ax25_vc_as_dg`). Not usable on DAMA ports, where the TNN manual requires VC. Planned after the switch (sketch S3) | AX.25 connection as IP link | `ip_ax25.py` |
 | Dynamic addresses for users (`IPR +`, `ARP +`) | not built; only the `D` flag of a route exists, users get "sysop only". Planned after the switch (sketch S4) | user gets an address from the dynamic range of the port (1 h after last use) and switches the connection to IP | `cli_cmd_ip.py` |

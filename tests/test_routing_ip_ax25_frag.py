@@ -112,6 +112,28 @@ class TestFragmentOnAx25(FragBase):
         self.assertLessEqual(max(len(f) for f in frames), 256)
 
 
+class TestFragmentOptions(unittest.TestCase):
+    """RFC 791 3.1: the first fragment keeps all options, later ones only those with the copy bit"""
+    def parts(self, options):
+        header = c.IpHeader(ident=3, ttl=32, protocol=c.ICMP_PTCL, src=IP('10.91.7.7'), dst=IP('10.91.1.2'),
+                            options=options)
+        return [c.parse_ip(f)[0] for f in c.fragment(header, b'q' * 500, 256)]
+
+    def test_record_route_only_in_first(self):
+        rr = bytes([7, 7, 4, 0, 0, 0, 0, 0])                           # record route (no copy bit) + EOL
+        parts = self.parts(rr)
+        self.assertEqual(parts[0].options, rr)
+        self.assertTrue(all(h.options == b'' for h in parts[1:]))
+
+    def test_copied_option_in_every_fragment(self):
+        sec = bytes([0x82, 4, 0, 0])                                   # copy bit set (security class)
+        rr = bytes([7, 7, 4, 0, 0, 0, 0, 0])
+        parts = self.parts(sec + rr)
+        self.assertEqual(parts[0].options, sec + rr)
+        self.assertTrue(all(h.options == sec for h in parts[1:]))
+        self.assertTrue(all(len(c.build_ip(h, b'')) <= 256 for h in parts))
+
+
 class TestConfig(unittest.TestCase):
     def test_old_config_gets_default(self):
         routing = getNew_routing_cfg()
