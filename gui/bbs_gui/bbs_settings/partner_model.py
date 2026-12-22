@@ -12,6 +12,7 @@ The rules are in bbs/bbs_cfg_check.py (check_partner); here only the form, the l
 - field_states(form, ports)                    -> {field: bool enabled} (which fields the editor greys out)
 - new_partner / copy_partner / rename_partner / delete_partner -> (new_cfg, error_key or '')
 - suggestion_rows(sugs)                        -> rows for the 'Suggest partners' list (PRIO 58c, see below)
+- fwdneg_rows(drafts) / partner_from_draft(pms_cfg, draft) -> FWDNEG drafts (PRIO 58e, see below)
 
 collect copies the config and changes only the fields of the editor: the routing lists (BS4 routing_model), the
 schedule, the connect script and keys unknown to this version stay as they are. No password ever passes here:
@@ -269,3 +270,62 @@ def suggestion_rows(sugs) -> list:
         rows.append(dict(kind=kind, subject=subject, kind_key=f'bbs_suggest_kind_{kind}', info_key=info_key,
                          info_args=args, actions=SUGGEST_ACTIONS[kind]))
     return rows
+
+
+# ------------------------------------------------------------------------------------------------ 58e FWDNEG
+# BBS.get_fwdneg_drafts() -> fwdneg_rows -> list in the partner tab. 'take' -> partner_from_draft() pre-fills the
+# editor (a new partner, or the existing one with the agreed fields); saving stays the sysop's click
+# (doc/protokolle/bbs_fwdneg.md 3.3, 6.2), then BBS.drop_fwdneg_draft(call). 'reject' -> drop_fwdneg_draft only.
+# The agreement never sets paths or routing lists that bypass the R: path check (6.5): PATH and the time window
+# are shown, not taken.
+FWDNEG_ACTIONS = ('take', 'reject')
+
+
+def fwdneg_rows(drafts) -> list:
+    """ -> [dict(call, side, time, info_key, info_args, path, window, actions)], newest first; bad drafts left out """
+    rows = []
+    for d in drafts or ():
+        if not isinstance(d, dict):
+            continue
+        call = _key(d.get('call'))
+        if not call or chk.check_call(call)[1]:
+            continue
+        yes = ('+', '-')
+        args = (yes[0] if d.get('pn') else yes[1], yes[0] if d.get('bl') else yes[1],
+                ','.join(d.get('bin') or ()) or '-', ','.join(d.get('dist_out') or ()).upper() or '*',
+                ','.join(d.get('topic_out') or ()).upper() or '*', str(d.get('haddr') or '-'))
+        rows.append(dict(call=call, side=str(d.get('side', '')), time=float(d.get('time') or 0),
+                         info_key='bbs_fwdneg_info', info_args=args, path=list(d.get('path') or ()),
+                         window=str(d.get('window') or ''), actions=FWDNEG_ACTIONS))
+    return sorted(rows, key=lambda r: -r['time'])
+
+
+def _regio_of(haddr: str, call: str) -> str:
+    """ 'MD2BBS.#AB.DEU.EU' -> '#AB.DEU.EU' (only for the partner's own call), '' if it does not check """
+    parts = str(haddr or '').strip().upper().split('.', 1)
+    if len(parts) != 2 or _key(parts[0]) != call:
+        return ''
+    regio = parts[1]
+    return regio if not chk.check_regio(regio)[1] else ''
+
+
+def partner_from_draft(pms_cfg: dict, draft: dict) -> tuple:
+    """ -> (new_cfg, error key or ''): the editor pre-filled from a FWDNEG draft, nothing saved. A new partner gets
+        the defaults of new_partner; an existing one keeps everything but the agreed fields: pn_fwd, bl_fwd,
+        bl_dist_out, bl_top_out, bin_mode, and regio only while it is empty. """
+    call = _key((draft or {}).get('call'))
+    if call in _partners(pms_cfg):
+        new, err = copy.deepcopy(pms_cfg or {}), ''
+    else:
+        new, err = new_partner(pms_cfg, call)
+    if err:
+        return new, err
+    entry = new['fwd_bbs_cfg'][call]
+    entry['pn_fwd'] = bool(draft.get('pn'))
+    entry['bl_fwd'] = bool(draft.get('bl'))
+    entry['bl_dist_out'] = [str(x).upper() for x in draft.get('dist_out') or ()]
+    entry['bl_top_out'] = [str(x).upper() for x in draft.get('topic_out') or ()]
+    entry['bin_mode'] = 'B' in (draft.get('bin') or ())
+    if not entry.get('regio'):
+        entry['regio'] = _regio_of(draft.get('haddr'), call)
+    return new, ''

@@ -414,6 +414,61 @@ _DE_EN = {
                                'ausgefallen ist. Ab Werk aus.',
                                'If several taking part partners fit, the personal mail goes to the fastest one '
                                'that is not down. Off by default.'),
+    # PRIO 58e FWDNEG (partner tab button, code, drafts; general switches)
+    'bbs_fwdneg_btn': (
+        'Partner aushandeln …',
+        'Negotiate partner …'),
+    'bbs_fwdneg_tip': (
+        'Verbindet die BBS direkt (ohne Digis) mit einer anderen PoPT-Box und handelt den Forward aus. Das Ergebnis '
+        'ist nur ein Entwurf; gespeichert wird erst mit deinem Klick.',
+        'Connects the BBS directly (without digis) to another PoPT box and negotiates the forward. The result is only '
+        'a draft; it is stored only by your click.'),
+    'bbs_fwdneg_kind_auth': (
+        'mit S&F-Passwort aus der Benutzerdatenbank',
+        'with the S&F password from the user database'),
+    'bbs_fwdneg_kind_code': (
+        'mit Einmal-Code vom Sysop der anderen Box',
+        "with a one-time code from the other box's sysop"),
+    'bbs_fwdneg_code_btn': (
+        'Einmal-Code erzeugen …',
+        'Create one-time code …'),
+    'bbs_fwdneg_code_text': (
+        'Einmal-Code für {}: {}\nGültig 15 Minuten, nur einmal, nur für diese Box. Gib ihn dem Sysop der anderen Box '
+        'nicht über Funk.',
+        'One-time code for {}: {}\nValid 15 minutes, once, only for this box. Give it to the other sysop, not over '
+        'the air.'),
+    'bbs_fwdneg_drafts': (
+        'Ausgehandelte Entwürfe',
+        'Negotiated drafts'),
+    'bbs_fwdneg_info': (
+        'PN {} · BL {} · BIN {} · Verteiler {} · Rubriken {} · H {}',
+        'PN {} · BL {} · BIN {} · distributors {} · topics {} · H {}'),
+    'bbs_fwdneg_take': (
+        'Übernehmen …',
+        'Take …'),
+    'bbs_fwdneg_reject': (
+        'Verwerfen',
+        'Discard'),
+    'bbs_fwdneg_started': (
+        'Verbindung zu {} wird aufgebaut. Das Ergebnis kommt als Entwurf und als PN.',
+        'Connecting to {}. The result comes as a draft and as a PN.'),
+    'bbs_fwdneg_not_started': (
+        'Aushandlung nicht gestartet: {}',
+        'Negotiation not started: {}'),
+    'bbs_lbl_fwdneg_accept': (
+        'Aushandlung annehmen (andere PoPT-Boxen)',
+        'Accept negotiation (other PoPT boxes)'),
+    'bbs_tip_fwdneg_accept': (
+        'Andere PoPT-Boxen dürfen nach Anmeldung mit S&F-Passwort oder Einmal-Code einen Forward aushandeln. Das '
+        'Ergebnis ist nur ein Entwurf. Ab Werk aus.',
+        'Other PoPT boxes may negotiate a forward after logging in with the S&F password or a one-time code. The '
+        'result is only a draft. Off by default.'),
+    'bbs_lbl_fwdneg_send_path': (
+        'Eigenen Weg (PATH) im Angebot mitsenden',
+        'Send own path (PATH) in the offer'),
+    'bbs_lbl_fwdneg_block': (
+        'Für die Aushandlung gesperrt',
+        'Blocked for negotiation'),
     # PRIO 58d bulletin partner groups (routing tab field and confirm dialog, routing_model)
     'bbs_lbl_fwd_bl_group': ('Bulletin-Gruppe', 'Bulletin group'),
     'bbs_tip_fwd_bl_group': ('Name einer Gruppe gleichwertiger Partner (A–Z, 0–9, _ und -, bis 16 Zeichen), leer = '
@@ -2426,6 +2481,194 @@ _TR_BBS = {
         'задержано',
         'затримано',
         'retenido'),
+    # PRIO 58e FWDNEG (AI translated by DEV-BBS)
+    'bbs_fwdneg_btn': (
+        'Partner onderhandelen …',
+        'Négocier le partenaire …',
+        'Vyjednat partnera …',
+        'Wynegocjuj partnera …',
+        'Negociar parceiro …',
+        'Negozia partner …',
+        'Согласовать партнёра …',
+        'Узгодити партнера …',
+        'Negociar socio …'),
+    'bbs_fwdneg_tip': (
+        'Verbindt de BBS direct (zonder digi’s) met een andere PoPT-box en onderhandelt de forward. Het resultaat is '
+        'alleen een ontwerp; opgeslagen wordt pas met jouw klik.',
+        'Connecte la BBS directement (sans digis) à une autre boîte PoPT et négocie le forward. Le résultat n’est '
+        'qu’un brouillon ; il n’est enregistré que par ton clic.',
+        'Spojí BBS přímo (bez digi) s jinou schránkou PoPT a vyjedná forward. Výsledek je jen návrh; uloží se až tvým '
+        'kliknutím.',
+        'Łączy BBS bezpośrednio (bez digi) z inną skrzynką PoPT i negocjuje forward. Wynik to tylko szkic; zapisuje '
+        'się dopiero po twoim kliknięciu.',
+        'Liga a BBS diretamente (sem digis) a outra caixa PoPT e negoceia o forward. O resultado é só um rascunho; só '
+        'é guardado com o teu clique.',
+        'Collega la BBS direttamente (senza digi) a un’altra casella PoPT e negozia il forward. Il risultato è solo '
+        'una bozza; si salva solo con il tuo clic.',
+        'Соединяет BBS напрямую (без диги) с другим ящиком PoPT и согласовывает форвард. Результат — только черновик; '
+        'сохраняется лишь по твоему щелчку.',
+        'З’єднує BBS напряму (без дигі) з іншою скринькою PoPT і узгоджує форвард. Результат — лише чернетка; '
+        'зберігається тільки твоїм клацанням.',
+        'Conecta la BBS directamente (sin digis) con otro buzón PoPT y negocia el forward. El resultado es solo un '
+        'borrador; se guarda solo con tu clic.'),
+    'bbs_fwdneg_kind_auth': (
+        'met S&F-wachtwoord uit de gebruikersdatabase',
+        'avec le mot de passe S&F de la base des utilisateurs',
+        's heslem S&F z databáze uživatelů',
+        'z hasłem S&F z bazy użytkowników',
+        'com a palavra-passe S&F da base de utilizadores',
+        'con la password S&F dal database utenti',
+        'с паролем S&F из базы пользователей',
+        'з паролем S&F з бази користувачів',
+        'con la contraseña S&F de la base de usuarios'),
+    'bbs_fwdneg_kind_code': (
+        'met eenmalige code van de sysop van de andere box',
+        'avec un code à usage unique du sysop de l’autre boîte',
+        's jednorázovým kódem od sysopa druhé schránky',
+        'z kodem jednorazowym od sysopa drugiej skrzynki',
+        'com código único do sysop da outra caixa',
+        'con codice monouso del sysop dell’altra casella',
+        'с одноразовым кодом от сисопа другого ящика',
+        'з одноразовим кодом від сисопа іншої скриньки',
+        'con código de un solo uso del sysop del otro buzón'),
+    'bbs_fwdneg_code_btn': (
+        'Eenmalige code maken …',
+        'Créer un code à usage unique …',
+        'Vytvořit jednorázový kód …',
+        'Utwórz kod jednorazowy …',
+        'Criar código único …',
+        'Crea codice monouso …',
+        'Создать одноразовый код …',
+        'Створити одноразовий код …',
+        'Crear código de un solo uso …'),
+    'bbs_fwdneg_code_text': (
+        'Eenmalige code voor {}: {}\n15 minuten geldig, één keer, alleen voor deze box. Geef hem de andere sysop, '
+        'niet via de radio.',
+        'Code à usage unique pour {} : {}\nValable 15 minutes, une fois, seulement pour cette boîte. Donne-le à '
+        'l’autre sysop, pas par radio.',
+        'Jednorázový kód pro {}: {}\nPlatí 15 minut, jednou, jen pro tuto schránku. Předej ho druhému sysopovi, ne '
+        'přes rádio.',
+        'Kod jednorazowy dla {}: {}\nWażny 15 minut, raz, tylko dla tej skrzynki. Przekaż go drugiemu sysopowi, nie '
+        'przez radio.',
+        'Código único para {}: {}\nVálido 15 minutos, uma vez, só para esta caixa. Dá-o ao outro sysop, não pela '
+        'rádio.',
+        'Codice monouso per {}: {}\nValido 15 minuti, una volta, solo per questa casella. Dallo all’altro sysop, non '
+        'via radio.',
+        'Одноразовый код для {}: {}\nДействует 15 минут, один раз, только для этого ящика. Передай его другому сисопу '
+        'не по радио.',
+        'Одноразовий код для {}: {}\nДіє 15 хвилин, один раз, лише для цієї скриньки. Передай його іншому сисопу не '
+        'через радіо.',
+        'Código de un solo uso para {}: {}\nVálido 15 minutos, una vez, solo para este buzón. Dáselo al otro sysop, '
+        'no por radio.'),
+    'bbs_fwdneg_drafts': (
+        'Onderhandelde ontwerpen',
+        'Brouillons négociés',
+        'Vyjednané návrhy',
+        'Wynegocjowane szkice',
+        'Rascunhos negociados',
+        'Bozze negoziate',
+        'Согласованные черновики',
+        'Узгоджені чернетки',
+        'Borradores negociados'),
+    'bbs_fwdneg_info': (
+        'PN {} · BL {} · BIN {} · verdelers {} · rubrieken {} · H {}',
+        'PN {} · BL {} · BIN {} · distributeurs {} · rubriques {} · H {}',
+        'PN {} · BL {} · BIN {} · distributoři {} · rubriky {} · H {}',
+        'PN {} · BL {} · BIN {} · dystrybutory {} · działy {} · H {}',
+        'PN {} · BL {} · BIN {} · distribuidores {} · rubricas {} · H {}',
+        'PN {} · BL {} · BIN {} · distributori {} · rubriche {} · H {}',
+        'PN {} · BL {} · BIN {} · рассылки {} · рубрики {} · H {}',
+        'PN {} · BL {} · BIN {} · розсилки {} · рубрики {} · H {}',
+        'PN {} · BL {} · BIN {} · distribuidores {} · temas {} · H {}'),
+    'bbs_fwdneg_take': (
+        'Overnemen …',
+        'Reprendre …',
+        'Převzít …',
+        'Przejmij …',
+        'Adotar …',
+        'Adotta …',
+        'Принять …',
+        'Прийняти …',
+        'Adoptar …'),
+    'bbs_fwdneg_reject': (
+        'Verwerpen',
+        'Rejeter',
+        'Zahodit',
+        'Odrzuć',
+        'Descartar',
+        'Scarta',
+        'Отбросить',
+        'Відкинути',
+        'Descartar'),
+    'bbs_fwdneg_started': (
+        'Verbinding met {} wordt opgebouwd. Het resultaat komt als ontwerp en als PN.',
+        'Connexion à {} en cours. Le résultat arrive en brouillon et en PN.',
+        'Navazuje se spojení s {}. Výsledek přijde jako návrh a jako PN.',
+        'Łączenie z {}. Wynik przyjdzie jako szkic i jako PN.',
+        'A ligar a {}. O resultado chega como rascunho e como PN.',
+        'Connessione a {} in corso. Il risultato arriva come bozza e come PN.',
+        'Соединение с {}. Результат придёт черновиком и PN.',
+        'З’єднання з {}. Результат прийде чернеткою та PN.',
+        'Conectando con {}. El resultado llega como borrador y como PN.'),
+    'bbs_fwdneg_not_started': (
+        'Onderhandeling niet gestart: {}',
+        'Négociation non lancée : {}',
+        'Vyjednávání nespuštěno: {}',
+        'Negocjacja nie rozpoczęta: {}',
+        'Negociação não iniciada: {}',
+        'Negoziazione non avviata: {}',
+        'Согласование не запущено: {}',
+        'Узгодження не запущено: {}',
+        'Negociación no iniciada: {}'),
+    'bbs_lbl_fwdneg_accept': (
+        'Onderhandeling aannemen (andere PoPT-boxen)',
+        'Accepter la négociation (autres boîtes PoPT)',
+        'Přijímat vyjednávání (jiné schránky PoPT)',
+        'Przyjmuj negocjacje (inne skrzynki PoPT)',
+        'Aceitar negociação (outras caixas PoPT)',
+        'Accetta negoziazione (altre caselle PoPT)',
+        'Принимать согласование (другие ящики PoPT)',
+        'Приймати узгодження (інші скриньки PoPT)',
+        'Aceptar negociación (otros buzones PoPT)'),
+    'bbs_tip_fwdneg_accept': (
+        'Andere PoPT-boxen mogen na aanmelding met S&F-wachtwoord of eenmalige code een forward onderhandelen. Het '
+        'resultaat is alleen een ontwerp. Standaard uit.',
+        'D’autres boîtes PoPT peuvent négocier un forward après connexion avec le mot de passe S&F ou un code à usage '
+        'unique. Le résultat n’est qu’un brouillon. Désactivé par défaut.',
+        'Jiné schránky PoPT smí po přihlášení heslem S&F nebo jednorázovým kódem vyjednat forward. Výsledek je jen '
+        'návrh. Výchozí vypnuto.',
+        'Inne skrzynki PoPT mogą po zalogowaniu hasłem S&F lub kodem jednorazowym wynegocjować forward. Wynik to '
+        'tylko szkic. Domyślnie wyłączone.',
+        'Outras caixas PoPT podem negociar um forward depois de entrar com a palavra-passe S&F ou um código único. O '
+        'resultado é só um rascunho. Desligado por omissão.',
+        'Altre caselle PoPT possono negoziare un forward dopo l’accesso con password S&F o codice monouso. Il '
+        'risultato è solo una bozza. Spento di fabbrica.',
+        'Другие ящики PoPT могут после входа с паролем S&F или одноразовым кодом согласовать форвард. Результат — '
+        'только черновик. По умолчанию выкл.',
+        'Інші скриньки PoPT можуть після входу з паролем S&F або одноразовим кодом узгодити форвард. Результат — лише '
+        'чернетка. Типово вимкнено.',
+        'Otros buzones PoPT pueden negociar un forward tras entrar con la contraseña S&F o un código de un solo uso. '
+        'El resultado es solo un borrador. Apagado de fábrica.'),
+    'bbs_lbl_fwdneg_send_path': (
+        'Eigen pad (PATH) in het aanbod meesturen',
+        'Envoyer son propre chemin (PATH) dans l’offre',
+        'Posílat vlastní cestu (PATH) v nabídce',
+        'Wysyłaj własną ścieżkę (PATH) w ofercie',
+        'Enviar o próprio caminho (PATH) na oferta',
+        'Invia il proprio percorso (PATH) nell’offerta',
+        'Отправлять свой путь (PATH) в предложении',
+        'Надсилати власний шлях (PATH) у пропозиції',
+        'Enviar la ruta propia (PATH) en la oferta'),
+    'bbs_lbl_fwdneg_block': (
+        'Geblokkeerd voor onderhandeling',
+        'Bloqués pour la négociation',
+        'Zablokováno pro vyjednávání',
+        'Zablokowane dla negocjacji',
+        'Bloqueados para negociação',
+        'Bloccati per la negoziazione',
+        'Заблокированы для согласования',
+        'Заблоковані для узгодження',
+        'Bloqueados para negociación'),
     # PRIO 58d bulletin partner groups (AI translated by DEV-BBS)
     'bbs_lbl_fwd_bl_group': (
         'Bulletingroep',
