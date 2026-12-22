@@ -15,6 +15,7 @@ The L2 queue is read through the public query AX25Conn.l3_tx_queue_len only.
 Here the link AAA->BBB of the routing simulation holds the L3 frames in a queue of its own (the slow link);
 release() lets them go out. The end-to-end check on the radio channel model is tests/test_proto_funk_l4.py.
 """
+import logging
 import unittest
 from types import SimpleNamespace
 
@@ -169,6 +170,9 @@ class TestSlowLink(RoutingSimBase):
         waits at most params l4_l2_wait, then T1 runs as in TNN: the circuit fails, not after the 3600 s timeout."""
         cir, slow = self._circuit(l4_l2_queue=0)
         session = cir.session
+        disabled = logging.root.manager.disable     # logging on, whatever an earlier test left behind
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, disabled)
         self.a.l4.queue_user_data(cir, b'v' * 30)
         self.a.l4.fast_service()
         self.assertEqual(len(slow.held), 1)
@@ -185,6 +189,9 @@ class TestSlowLink(RoutingSimBase):
 
     def test_wait_limit_is_a_parameter(self):
         cir, slow = self._circuit(l4_l2_queue=0, l4_l2_wait=200)
+        disabled = logging.root.manager.disable     # logging on, whatever an earlier test left behind
+        logging.disable(logging.NOTSET)
+        self.addCleanup(logging.disable, disabled)
         self.a.l4.queue_user_data(cir, b'w' * 30)
         self.a.l4.fast_service()
         limit = max(200, L4_RETRY * self.a.l4._t1(cir, 0))
