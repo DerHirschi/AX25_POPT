@@ -128,6 +128,12 @@ class TelnetDecoder:
                 elif byte == SB:
                     self._sb_len = 0
                     self._state = _ST_SB
+                elif byte < SE:
+                    # no telnet command (RFC 854 knows 240..255 only): a raw client (nc, socat) sending Latin-1
+                    # 'y diaeresis' (0xFF) - keep both bytes as data (R42 bug hunt: before, both were lost)
+                    out.append(IAC)
+                    out.append(byte)
+                    self._state = _ST_DATA
                 else:
                     # RFC 854 (telnet bug hunt R42): EC = erase the last character (a BS for the line editor),
                     # EL = erase the line (Ctrl-U); in binary mode the data stays untouched.
