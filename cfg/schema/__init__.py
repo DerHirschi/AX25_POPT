@@ -83,6 +83,8 @@ RUNTIME_SUBKEYS = {
     'gui_main_parm': ('gui_parm_connect_history', 'gui_parm_ax25_details_open', 'gui_parm_settings_page'),
     # last_alive: downtime (A16); alarm_v2: marker of the one-time takeover of the station alarm (R41 S3)
     'mh_cfg':        ('dx_alarm_hist', 'dx_alarm_perma_hist', 'last_alive', 'alarm_v2'),
+    # suggestions the sysop hid (PRIO 73 R6, STATISTIK>CONFIG-12)
+    'route_audit_cfg': ('hidden',),
 }
 
 # Config keys a remote admin writes through cfg_schema.check_remote_set (allowlist, draft
