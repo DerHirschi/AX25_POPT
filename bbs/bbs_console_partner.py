@@ -9,7 +9,8 @@ Telnet or the web (no CLI command: a remote sysop could redirect the forward to 
 partner or changes the port/address of an existing one; every other field keeps its value (new partner:
 the defaults of the partner tab, forward mode AUTO). The same checks as the partner tab (bbs_cfg_check), plus
 rules for the address: no wildcard, broadcast or multicast address, no blanks or URL parts in a host name.
-Every change goes into the audit of the security center ('bbs_partner'); no secret is involved.
+Every change goes into the audit archive (audit_offline 'bbs_partner'/'set'); no secret is involved.
+The main config is written synchronously (save_MAIN_CFG_to_file) and checked by FileWatch: no flush_saves needed.
 
 The option itself is wired in PoPT.py (DEV-Core); here only the logic. No Tk (not even gui/: its package
 init loads matplotlib), stdlib only (Python >= 3.8). A new partner is built like partner_model.new_partner.
@@ -84,15 +85,18 @@ def parse_spec(spec: str) -> tuple:
     return call, port_id, parts[2], udp
 
 
-def _audit(origin_user: str, call: str, port_id: int, axip: bool, new: bool):
-    """ audit entry of the security center; never stops the change, never silent (C5 like the config import) """
+def _audit(user: str, call: str, port_id: int, axip: bool, new: bool) -> bool:
+    """ audit line of the change. PoPT is not running, the engine's audit would be NullSecurity: the line goes to the
+        audit archive directly (core.security.audit_file.audit_offline, like core/console_access). Never raises;
+        False = not written (the change stays, the console says so). No address, no secret. """
     try:
-        from core.security import get_security
-        get_security().audit('console', 'bbs_partner', call=origin_user[:12], partner=call, port=port_id,
-                             axip=bool(axip), new=bool(new))
-    except Exception as ex:
+        from core.security.audit_file import audit_offline
+        return bool(audit_offline('bbs_partner', 'set', call=str(user or '')[:12], by='console', partner=call,
+                                  port=port_id, axip=bool(axip), new=bool(new)))
+    except Exception as ex:     # the audit never stops the change; one line in the log, the console tells the user
         log_throttled(logger, logging.WARNING, ('bbs_console_partner', 'audit', type(ex).__name__),
-                      f"Console-BBS: audit entry failed: {ex!r}")
+                      f"Console-BBS: audit line not written ({type(ex).__name__})")
+        return False
 
 
 def _console_user() -> str:
@@ -157,7 +161,8 @@ def set_partner(cfg, spec: str, out=print) -> int:
         out(f"Partner not set: {main_file} not written (see log)")
         logger.error(f"Console-BBS: {main_file} not written")
         return EXIT_ERROR
-    _audit(_console_user(), call, port_id, is_axip, new_partner)
+    if not _audit(_console_user(), call, port_id, is_axip, new_partner):
+        out("Note: the audit line of this change could not be written (see log).")
     where = f"{host}:{udp}" if is_axip else 'radio'
     out(f"Partner {call} {'added' if new_partner else 'changed'}: port {port_id} ({where}). "
         f"The forward to it runs once PoPT is started and the forward is switched on.")

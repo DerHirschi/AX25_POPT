@@ -145,17 +145,36 @@ class Refused(Base):
 
 class Audit(unittest.TestCase):
 
-    def test_audit_entry_without_address(self):
-        sec = mock.Mock()
-        with mock.patch('core.security.get_security', return_value=sec):
-            bcp._audit('opuser', 'MD3BBS', 0, True, True)
-        sec.audit.assert_called_once_with('console', 'bbs_partner', call='opuser', partner='MD3BBS', port=0,
-                                          axip=True, new=True)
+    def test_audit_line_offline(self):
+        """ CORE>BBS-11: no engine at the console (NullSecurity): the line goes through audit_offline """
+        with mock.patch('core.security.audit_file.audit_offline', return_value=True) as off:
+            self.assertTrue(bcp._audit('opuser', 'MD3BBS', 0, True, True))
+        off.assert_called_once_with('bbs_partner', 'set', call='opuser', by='console', partner='MD3BBS', port=0,
+                                    axip=True, new=True)
 
-    def test_audit_failure_is_logged(self):
-        with mock.patch('core.security.get_security', side_effect=RuntimeError('x')):
+    def test_audit_written_to_archive(self):
+        import json
+        import tempfile
+        from core.security import audit_file
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(audit_file, 'default_path', return_value=tmp):
+                self.assertTrue(bcp._audit('opuser', 'MD3BBS', 0, True, False))
+            names = os.listdir(tmp)
+            self.assertEqual(len(names), 1)
+            with open(os.path.join(tmp, names[0]), encoding='utf-8') as f:
+                ent = json.loads(f.readline())
+        self.assertEqual((ent['service'], ent['action']), ('bbs_partner', 'set'))
+        self.assertNotIn('192.0.2', json.dumps(ent))
+
+    def test_audit_failure_is_logged_and_told(self):
+        with mock.patch('core.security.audit_file.audit_offline', side_effect=RuntimeError('x')):
             with self.assertLogs(bcp.logger, level='WARNING'):
-                bcp._audit('', 'MD3BBS', 0, True, True)
+                self.assertFalse(bcp._audit('', 'MD3BBS', 0, True, True))
+        cfg, out = FakeCfg(), []
+        with mock.patch.object(bcp, 'check_writable', lambda: ''), mock.patch.object(bcp, 'FileWatch', _Watch), \
+                mock.patch.object(bcp, '_audit', return_value=False):
+            self.assertEqual(bcp.run_bbs_partner(cfg, 'MD3BBS,0,192.0.2.10,10094', out=out.append), bcp.EXIT_OK)
+        self.assertTrue(any('audit line' in line for line in out), out)
 
 
 class NoTk(unittest.TestCase):

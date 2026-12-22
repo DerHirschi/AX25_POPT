@@ -2083,6 +2083,8 @@ Fixes:
   Zeichengrenze gekürzt, und gekürzte Titel fremder Boxen werden richtig angezeigt.
 - BBS-Konsole (Lesen mit R): Mails anderer Boxen in CP437, latin-1 oder cp1252 verloren beim Lesen mit
   UTF-8-Terminal ihre Umlaute („Gre“ statt „Grüße“). Jetzt wird der Zeichensatz erkannt wie beim Titel.
+- „--bbs-partner“: Der Eintrag im Sicherheitsprotokoll ging an der Konsole verloren; er wird jetzt direkt ins
+  Protokollarchiv geschrieben.
 - Nachrichtencenter: „Alle als gelesen markieren“ (Menü Bearbeiten) war abgeschaltet und tat nichts. Jetzt gilt
   es für den gezeigten Reiter. Im PMS-Reiter betrifft es nur die PNs an die eigenen Sysop-Rufzeichen.
 - BBS-Routing: Wartet Post länger als 24 h auf ihr Forward-Zeitfenster, steht das jetzt rot im Routing-Reiter
