@@ -61,6 +61,10 @@ class CalendarRule:
         """ owner thread (planner tick): a clock jump back recalculates the plan (hunt R42) """
         return self._sched.check_clock_back()
 
+    def clock_jumped(self) -> bool:
+        """ owner thread: the planner saw the wall clock jump forward (hunt R43) """
+        return self._sched.clock_jumped_forward()
+
     def poll(self, now=None):
         self._sched.check_clock_back()              # hunt R42: a clock jump back must not silence the plan
         if self.next_due() is None or self._clock() < self._sched._next_run:

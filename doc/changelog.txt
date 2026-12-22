@@ -1,6 +1,18 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Planer, ACHTUNG, Sendeverhalten bei Zeitsprüngen geändert: Springt die Uhr um mehr als 10 min vor (NTP beim
+  Pi-Start ohne RTC, Uhr von Hand gestellt), sendet der Planer die übersprungenen Termine nicht mehr nach. Der Plan
+  läuft ab jetzt weiter wie nach einem Start (WARNING im Log). Vorher gingen alle Baken auf einmal raus, ein Plan
+  mit Stundenfenster sogar zweimal. Grenze: Linux zählt den Ruhezustand nicht mit. Ein Ruhezustand über 10 min gilt
+  deshalb auch als Sprung, die Termine darin laufen danach nicht nach.
+- Planer: Springt die Uhr zurück, laufen die Aufgaben weiter. Vorher lief bis zum Erreichen der alten Uhrzeit keine
+  geplante Aufgabe, bei 1 h Sprung also eine Stunde lang nichts. Ein Termin, der kurz vor dem Rücksprung schon lief,
+  läuft nicht ein zweites Mal.
+- Planer: Ein Lauf, der sich um mehr als ein Intervall verspätet, zählt das nächste Intervall ab jetzt. Vorher kam
+  der nächste Lauf schon eine Minute später.
+- Forward-Verbindungsskript: Wartezeit und Zeitlimit hängen nicht mehr an der Uhrzeit. Ein Uhrsprung beendet ein
+  laufendes Skript nicht mehr vorzeitig und hält es nicht mehr auf.
 - Automation: Eine Sysop-Meldung einer Regel erscheint höchstens einmal je 60 s (je Aktion einstellbar, „Gleiche
   Meldung höchstens alle“, 0 = jede Meldung). Unterdrückte Meldungen werden gezählt, die nächste zeigt „(+n)“.
   So füllt ein ständig wechselnder Auslöser (z. B. Verbindungen auf einem belebten Knoten) Monitor und Log nicht

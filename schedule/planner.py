@@ -62,6 +62,7 @@ REASON_QUEUED = 'queued'
 REASON_GATE = 'gate'
 REASON_EXCEPTION = 'exception'
 
+CLOCK_FWD_SLACK_S = 600.0           # hunt R43: wall clock ahead of the monotonic clock by more within one tick
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
 _ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
 LOCAL_ORIGINS = (None, '', 'local')
@@ -184,12 +185,15 @@ class _Entry:
 
 class Planner:
     def __init__(self, cfg=None, clock: Callable[[], float] = time.time, is_ticking: Optional[Callable] = None,
-                 remote_brake: Optional[Callable] = None):
+                 remote_brake: Optional[Callable] = None, mono: Optional[Callable[[], float]] = None):
         """ clock: wall clock (tests: fake). is_ticking: core_tasker.is_ticking (None = always).
+        mono: monotonic clock to see wall clock jumps (hunt R43); None = time.monotonic with the real wall clock,
+        else the fake clock itself (no jumps seen).
         remote_brake: the send brake of remote triggers (schedule/plan_brake.py); None = RemoteBrake (fail closed,
         R42 security MUSS), an object with peek/take, or a callable (eid, by) -> (ok, reason, retry_in_s). """
         self._lock = threading.RLock()
         self._clock = clock
+        self._mono = mono or (time.monotonic if clock is time.time else clock)
         self._is_ticking = is_ticking
         self._remote_brake = make_brake(remote_brake, clock)
         self._cfg = normalize_planner_cfg(cfg)
@@ -203,6 +207,7 @@ class Planner:
         self._late_max = 0.0
         self._stats = {}                                    # kind -> {ok, skipped, error}
         self._paused_by = None                              # GUI-103: who paused all; runtime only (a restart ends it)
+        self._last_tick = None                              # (wall, monotonic) of the last tick: clock jumps
 
     # ------------------------------------------------------------------ config
     def set_cfg(self, cfg):
@@ -522,6 +527,7 @@ class Planner:
         now = self._clock() if now is None else now
         with self._lock:
             entries = list(self._entries.values())
+        self._check_jump(entries, now)
         for entry in entries:
             try:
                 if entry.mode == MODE_RUN and entry.enabled:
@@ -541,7 +547,7 @@ class Planner:
         rule = entry.rule
         if rule is None:
             return
-        if getattr(rule, 'self_polled', False):
+        if getattr(rule, 'self_polled', False):         # its poll() checks a clock jump back itself
             self._tick_self_polled(entry, now)
             return
         check = getattr(rule, 'check_clock', None)
@@ -582,6 +588,25 @@ class Planner:
             self._record(entry, now, REASON_SCHEDULE, SKIPPED, reason)
             return
         self._run(entry, now, REASON_SCHEDULE, now - due_at)
+
+    def _check_jump(self, entries, now: float):
+        """ hunt R43: the wall clock went forward by far more than the monotonic clock between two ticks (NTP
+        on a Pi without RTC, set by hand, suspend): the dates jumped over are not sent late """
+        mono = self._mono()
+        last, self._last_tick = self._last_tick, (now, mono)
+        if last is None or (now - last[0]) - (mono - last[1]) <= CLOCK_FWD_SLACK_S:
+            return
+        logger.warning(LOG_TAG + f"clock went forward by {int(now - last[0])} s: jumped-over dates are not sent")
+        for entry in entries:
+            jumped = getattr(entry.rule, 'clock_jumped', None) if entry.mode == MODE_RUN else None
+            if callable(jumped):
+                try:
+                    jumped()
+                except Exception as ex:
+                    log_throttled(logger, logging.ERROR, ('planner_jump', entry.eid),
+                                  LOG_TAG + f"clock jump {entry.title}: {ex!r}")
+        with self._lock:
+            self._changed()
 
     def _held(self, entry: _Entry, now: float) -> str:
         """ '' = may run; else the reason of a skipped run: paused (all) or suspended (this entry). An ended

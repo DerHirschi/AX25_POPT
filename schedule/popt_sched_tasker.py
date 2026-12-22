@@ -1,6 +1,7 @@
 import logging
 import threading
 import time
+from time import monotonic as _monotonic          # the real one also when tests fake "time"
 
 from cfg.constant import TASK_TYP_FWD, TASK_TYP_BEACON, TASK_TYP_MAIL, TASK_TYP_APRS_BEACON
 from cfg.log_helpers import log_throttled
@@ -78,7 +79,7 @@ class PoPTSchedule_Tasker:
         self._task_timer_1sec   = time.time() + 1
         self._eids              = {}      # id(queue task) -> eid, from the last sync
         self._synced            = None
-        self.planner            = Planner(clock=lambda: time.time())
+        self.planner            = Planner(clock=lambda: time.time(), mono=_monotonic)   # R43: sees clock jumps
         self._history_file      = HistoryFile()                 # S1b, off by default
         self._history_loaded    = False
         self.planner.add_listener(self._history_record)
@@ -153,8 +154,10 @@ class PoPTSchedule_Tasker:
         self._AutoConn_tasker()     # TODO ? Maybe move to Porthandler Loop
 
     def _1_sec_tasker(self):
-        if time.time() > self._task_timer_1sec:
-            self._task_timer_1sec = time.time() + 1         # H3: set before the run, an error does not repeat every tick
+        now = time.time()
+        # hunt R43: 'now < timer - 2' = the clock went back; before, no planned task ran for as long as the jump
+        if now > self._task_timer_1sec or now < self._task_timer_1sec - 2:
+            self._task_timer_1sec = now + 1                 # H3: set before the run, an error does not repeat every tick
             try:
                 self._scheduler_task()
             except Exception as ex:

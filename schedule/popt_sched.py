@@ -145,6 +145,18 @@ class PoPTSchedule:
     def _selected(self, conf_k):
         return sorted((k for k, v in (self.conf.get(conf_k) or {}).items() if v), key=str)
 
+    def clock_jumped_forward(self) -> bool:
+        """ hunt R43: the planner saw the wall clock jump forward (NTP on a Pi without RTC, set by hand): a date
+        that was jumped over is not sent late; the plan starts again from now, as after a start (catching up is
+        only the planner's catchup option). Before, every beacon sent at once and a date plan twice.
+        A gate that held the plan is no jump: it keeps its one run after opening (F10). -> True if recalculated """
+        now_t = self._now()
+        if not 0 < self._next_run < now_t or self._next_run == float('inf'):
+            return False
+        self._last_trigger = 0.0
+        self._calc_next_run(initial=True)
+        return True
+
     def check_clock_back(self, slack: float = CLOCK_BACK_SLACK_S) -> bool:
         """ the wall clock went back (NTP, a Pi without RTC, set by hand) by more than slack since the last
         calculation: the next run is calculated again from now, as after a restart. Before, a beacon stayed
@@ -153,8 +165,14 @@ class PoPTSchedule:
         if not self._calc_at or now_t >= self._calc_at - slack:
             return False
         logger.warning(f"Scheduler: clock went back by {int(self._calc_at - now_t)} s, next run calculated again")
+        ran = self._last_trigger
         self._last_trigger = 0.0
         self._calc_next_run(initial=True)
+        if ran and self._has_date_cond and abs(self._next_run - ran) < 1.0:
+            # hunt R43: the date that ran just before the jump comes again (10:00 ran, clock 10:30 -> 09:30):
+            # not twice; the next date after it
+            self._last_trigger = ran
+            self._calc_next_run(initial=False)
         return True
 
     def _calc_next_run(self, initial=True):
@@ -268,8 +286,12 @@ class PoPTSchedule:
             return False
         if self._next_run == float('inf'):
             return False
-        if self._now() >= self._next_run:
-            self._last_trigger = self._next_run
+        now_t = self._now()
+        if now_t >= self._next_run:
+            late = now_t - self._next_run
+            rep_s = self.conf.get('repeat_min', 0) * 60
+            # a run later than a whole interval counts from now: else the next date was the next minute (twice)
+            self._last_trigger = now_t if rep_s and late >= rep_s else self._next_run
             self._calc_next_run()
             return self.is_active()         # outside the time window: this run is skipped
         return False

@@ -75,7 +75,7 @@ class AutoConnTask:
             self._get_call              = lambda : self._connection.to_call_str.split('-')[0]
             # If task_typ == : ...... or dict for getting Param
             self._conn_script_to_param  = POPT_CFG.get_BBS_FWD_cfg(self._conf.get('dest_call')).get('t_o_dead_conn', 5) * 60
-            self._conn_script_to        = time.time() + self._conn_script_to_param
+            self._conn_script_to        = time.monotonic() + self._conn_script_to_param
             logger.debug("ConnTask connection: Start")
             if self._conf.get('conn_script', []):
                 self._set_state_exec(1)
@@ -174,15 +174,15 @@ class AutoConnTask:
                             expect(dest_call)
                     self._connection.send_data(cmd)
                     self._conn_script_w_state        = True
-                    self._conn_script_to             = time.time() + self._conn_script_to_param
+                    self._conn_script_to             = time.monotonic() + self._conn_script_to_param
                     if wait:
-                        self._conn_script_w_timer = time.time() + wait
+                        self._conn_script_w_timer = time.monotonic() + wait
                 else:
-                    if time.time() < self._conn_script_w_timer:
+                    if time.monotonic() < self._conn_script_w_timer:
                         return
                     conn_dest_call = self._get_call()
                     if dest_call == conn_dest_call or wait:
-                        self._conn_script_to      = time.time() + self._conn_script_to_param
+                        self._conn_script_to      = time.monotonic() + self._conn_script_to_param
                         self._conn_script_i      += 1
                         self._conn_script_w_state = False
                         if self._conn_script_i == len(self._conf.get('conn_script', [])):
@@ -197,7 +197,7 @@ class AutoConnTask:
                             self._set_state_exec(2)
                         return
 
-            if time.time() > self._conn_script_to:
+            if time.monotonic() > self._conn_script_to:
                 BBS_LOG.error(f"Connect Script Timeout: {self._conf.get('dest_call')}")
                 BBS_LOG.error(f"  Current Call: {self._get_call()}")
                 BBS_LOG.error("  Disconnecting....")
