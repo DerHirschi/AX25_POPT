@@ -323,6 +323,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "cli.cli_commands.cli_cmd_rule"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "cli.cli_commands.cli_cmd_sched"
     },
     {
@@ -547,6 +551,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "core.statistics.db_provider"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "core.statistics.extproc_provider"
     },
     {
@@ -675,6 +683,10 @@
     },
     {
       "optionDest": "hiddenimports",
+      "value": "schedule.rule_view"
+    },
+    {
+      "optionDest": "hiddenimports",
       "value": "schedule.tasks"
     },
     {
@@ -776,6 +788,10 @@
     {
       "optionDest": "hiddenimports",
       "value": "web.sys_facade"
+    },
+    {
+      "optionDest": "hiddenimports",
+      "value": "web.sysop_accounts"
     },
     {
       "optionDest": "hiddenimports",
