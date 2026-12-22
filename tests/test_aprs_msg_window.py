@@ -184,6 +184,15 @@ if __name__ == '__main__':
     unittest.main()
 
 
+class TestLayoutIsLocal(unittest.TestCase):
+    def test_layout_is_runtime_sub_key(self):
+        """ CONFIG>APRS-9: window state of this machine - not exported, never overwritten by import or remote """
+        from cfg.cfg_schema import is_runtime_path
+        self.assertTrue(is_runtime_path('aprs_ais.aprs_msgwin_layout'))
+        self.assertTrue(is_runtime_path('aprs_ais.aprs_msgwin_layout.main'))
+        self.assertFalse(is_runtime_path('aprs_ais.be_tracer_runs_max'))      # a real setting, exported
+
+
 class TestRouteSchemaWidget(unittest.TestCase):
     """ GUI>APRS-18: the schema as a widget on its own """
 
