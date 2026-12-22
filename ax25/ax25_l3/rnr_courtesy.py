@@ -20,7 +20,7 @@ COURTESY_INT = {
 }
 COURTESY_BOOL = {
     'rnr_courtesy':     False,
-    'rnr_courtesy_ui':  True,
+    'rnr_courtesy_ui':  False,      # spec 5.6 (RNR-K1): beacons/APRS do not start the courtesy by default
     'rnr_courtesy_own': False,
 }
 # port types without a shared radio channel (spec 5.1); ax25Port QUIET_FREE_PORT_TYPES plus the TNC emulator bridge

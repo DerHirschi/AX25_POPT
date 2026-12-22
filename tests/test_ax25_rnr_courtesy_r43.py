@@ -318,7 +318,7 @@ class TestSettings(unittest.TestCase):
     def test_defaults(self):
         cfg = courtesy_cfg({})
         self.assertEqual(cfg, dict(rnr_courtesy_hold_s=10, rnr_courtesy_max_s=120, rnr_courtesy_rr_min_s=10,
-                                   rnr_courtesy_active_s=30, rnr_courtesy=False, rnr_courtesy_ui=True,
+                                   rnr_courtesy_active_s=30, rnr_courtesy=False, rnr_courtesy_ui=False,
                                    rnr_courtesy_own=False))
 
     def test_clip_broken_and_override(self):
@@ -379,9 +379,17 @@ class TestWhatCounts(unittest.TestCase):
                                              vias=[('MD5DIG', False), ('MD1AAA-1', False)])))   # not ours yet
 
     def test_ui_option(self):
+        """ spec 5.6 (RNR-K1, PLAN-PROTOKOLL>AX25-52): a UI frame does not start the courtesy by default; with
+            rnr_courtesy_ui = yes as before """
         beacon = _foreign('MD3OTH', 'BEACON', flag='UI')
-        self.assertTrue(self.counts(beacon))
+        self.assertFalse(self.counts(beacon))
+        self.assertTrue(self.counts(beacon, rnr_courtesy_ui=True))
         self.assertFalse(self.counts(beacon, rnr_courtesy_ui=False))
+
+    def test_ui_factory_default_no(self):
+        from cfg.default_config import getNew_port_cfg
+        self.assertIs(getNew_port_cfg()['parm_rnr_courtesy_ui'], False)
+        self.assertIs(courtesy_cfg(getNew_port_cfg())['rnr_courtesy_ui'], False)
 
     def test_own_other_links_option(self):
         other = _foreign('MD3OTH', 'MD1AAA-1')               # the peer of another link of ours to us

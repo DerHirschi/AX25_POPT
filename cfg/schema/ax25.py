@@ -221,8 +221,10 @@ ENTRIES = [
               ('Nur wenn die Gegenstation in dieser Zeit ein I-Frame gesendet hat. 5 bis 300 s.',
                'Only when the peer sent an I frame within this time. 5 to 300 s.'), 's'),
     _port_bool('parm_rnr_courtesy_ui', 'ax25.courtesy', ('UI-Frames zählen', 'UI frames count'),
-               ('Baken, APRS und andere UI-Frames gelten als fremder Verkehr. Auf APRS-Kanälen aus.',
-                'Beacons, APRS and other UI frames count as foreign traffic. Off on APRS channels.')),
+               ('Baken, APRS und andere UI-Frames gelten als fremder Verkehr. Ab Werk aus: Messungen zeigten, dass die '
+                'Höflichkeit dann mehr Sendezeit kostet, als sie spart.',
+                'Beacons, APRS and other UI frames count as foreign traffic. Off by default: measurements showed that '
+                'the courtesy then costs more air time than it saves.')),
     _port_bool('parm_rnr_courtesy_own', 'ax25.courtesy', ('Eigene Verbindungen zählen', 'Own links count'),
                ('Frames anderer eigener Verbindungen gelten als fremder Verkehr. Ab Werk aus: zwei höfliche '
                 'Verbindungen bremsen sich sonst abwechselnd.',

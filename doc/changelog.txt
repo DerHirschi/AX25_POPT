@@ -938,7 +938,8 @@ Neu:
   fremde Frame verlängert sie, höchstens 120 s am Stück, danach mindestens 10 s Pause). Eigenes Senden bleibt
   unberührt. Nicht bei DAMA, AXIP oder Vollduplex, NET/ROM-Interlinks nur mit eigener Einstellung. Mit TNN,
   TheNet, BPQ oder einem alten TNC als Gegenstation noch nicht getestet: bricht die Verbindung ab, die Obergrenze
-  senken.
+  senken. UI-Frames (Baken, APRS) starten die RNR-Höflichkeit ab Werk nicht (Einstellung „UI-Frames zählen“,
+  Messung: sonst kostet sie mehr Sendezeit, als sie spart); gespeicherte Werte bleiben.
 - AX.25-Verbindung, ACHTUNG, Funkverhalten geändert: Ist PoPT selbst nicht empfangsbereit (RNR, z. B. bei vollem
   Puffer der Pipe, des Digis oder des Dateitransfers), läuft T1 für eigene noch nicht quittierte I-Frames weiter;
   bisher wurde T1 angehalten und erst T3 fragte nach. Mehrere Gründe für RNR (Pipe, Digi, Dateitransfer,

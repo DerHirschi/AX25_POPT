@@ -113,7 +113,7 @@ def getNew_port_cfg():
         parm_rnr_courtesy_max_s = 120,      # s, at most in a row (0 = courtesy off)
         parm_rnr_courtesy_rr_min_s = 10,    # s, no courtesy after the upper limit
         parm_rnr_courtesy_active_s = 30,    # s, only when the peer sent an I frame within this time
-        parm_rnr_courtesy_ui = True,        # UI frames count as foreign traffic
+        parm_rnr_courtesy_ui = False,       # UI frames count as foreign traffic (spec 5.6, RNR-K1: default no)
         parm_rnr_courtesy_own = False,      # frames of our own other links count
         parm_T2_learn = False,       # PRIO 50 F2: learn a shorter T2 from early repeats of the peer (per link)
         parm_rx_wait_bypass = 'off', # PRIO 50: answers before the wait after RX ends: off / poll / ack
