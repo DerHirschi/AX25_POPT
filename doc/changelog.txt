@@ -46,6 +46,8 @@ Neu:
   Große Gruppen bekommen je Bogenstück einen sichtbaren Anker auf einem Bogen vor dem Ring, gemessene Wege laufen
   diesen Bogen entlang statt quer durch den Ring, Zielnamen erscheinen, wo Platz ist, und die Sperr-Marken
   (E< E> T) stehen neben der Linie statt auf Namen. Jede Link-Gruppe ist mindestens 20° breit.
+- Routing › Netz: Die Option „nur gemessene Routen“ heißt jetzt „nur Routen über gemessene Links“ (gemessen ist die
+  Laufzeit des ersten Links, nicht der ganze Weg); so ist sie nicht mit den gemessenen Wegen im Schema zu verwechseln.
 - Routing/IP: Wie TNN nimmt PoPT IP-Datagramme in einem UI-Frame nur bis 256 Byte an; längere werden verworfen und
   gezählt (IPSTAT *). Die Grenze ist unter Routing › Konfiguration › IP › Grenzen einstellbar (0 = ohne Grenze).
 - Auto-SYS-Login zu Nachbarn mit PoPT 2.127.11: Mit dem neuen Schalter "altes PoPT-Prompt erlauben" je Station
