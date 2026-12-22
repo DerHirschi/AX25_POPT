@@ -113,6 +113,9 @@ Neu:
     (Experte, EAX.25: „XID-Antwort je Station“, 0 = jedes XID beantworten).
   - Pollt die Gegenstelle (RR P), während PoPTs REJ noch auf T2 wartet, trägt das REJ jetzt das F-Bit. Bisher
     fiel die Antwort auf den Poll weg und die Gegenstelle musste erneut pollen.
+  - Beendet die Gegenstelle eine bestehende Verbindung mit DM statt DISC, trennt PoPT jetzt ohne eigenes DISC
+    (AX.25 2.2). Bisher schickte PoPT noch ein DISC hinterher, das die Gegenstelle mit einem weiteren DM
+    beantwortete. Im Mitschnitt eines TNN-Knotens beendet ein Nachbar seine Links alle paar Minuten so.
 - Pipe-Tool neu gebaut (PRIO 60): Alle Pipes laufen in einem eigenen Thread mit Rückstau statt Datenverlust. Ein
   TCP-Server lauscht weiter, wenn das Programm geht. Ein TCP-Client und ein serielles Gerät verbinden sich nach
   einer Störung selbst neu. PacLen/MaxFrame der Pipe gelten jetzt auch für die verbundene Pipe, und dort bremst
