@@ -4,14 +4,16 @@
 import cli  # noqa: F401  (import order)
 import unittest
 
-from tests.test_bbs_fwd_window import Box, ts
+from tests import test_bbs_fwd_window as fwt     # module import: its Box tests are not collected twice
+
+ts = fwt.ts
 
 
 class LaterAgain(unittest.TestCase):
-    at, run_at = Box.at, Box.run_at
+    at, run_at = fwt.Box.at, fwt.Box.run_at
 
     def setUp(self):
-        Box.setUp(self)
+        fwt.Box.setUp(self)
         self.q = self.bbs._fwd_BBS_q['MD2BBS']
         self.q['bbs_fwd_q']['P1']['flag'] = 'S='
         self.q['bbs_fwd_q']['B1']['flag'] = 'S='
