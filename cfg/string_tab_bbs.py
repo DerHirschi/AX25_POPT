@@ -374,6 +374,8 @@ _DE_EN = {
                                   '{0} of {1} connects failed'),
     'bbs_suggest_info_bad_both': ('{0} von {1} Angeboten waren Doppel, {2} von {3} Verbindungen gescheitert',
                                   '{0} of {1} offers were duplicates, {2} of {3} connects failed'),
+    'bbs_suggest_info_direct_nomed': ('{0} Mails an {1} Tagen ({2} %), {3} Hops über {4}, erreichbar über {5}',
+                                      '{0} mails on {1} days ({2} %), {3} hops via {4}, reachable via {5}'),
 }
 
 _TR_BBS = {
