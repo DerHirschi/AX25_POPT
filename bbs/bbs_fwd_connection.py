@@ -724,6 +724,7 @@ class BBSConnection:
             return
         # 0 used to switch the timeout off: a silent partner holding the link blocked the port for good
         timeout_var = dead_conn_minutes(self._fwd_cfg.get('t_o_dead_conn', 5)) * 60
+        self._note_tx_progress()
         if time.time() > timeout_var + self._conn_to_timer:
             text = f"Connection Timeout for {self._dest_bbs_call} after {timeout_var // 60} min: {self._timeout_reason()}"
             BBS_LOG.warning(text)
@@ -750,6 +751,35 @@ class BBSConnection:
 
     def _reset_conn_timeout(self):
         self._conn_to_timer = time.time()
+
+    def _link_tx_pending(self):
+        """ What we handed to the link and it has not got rid of yet (bytes, or bytes + unACK frames on links
+            without _tx_pending_bytes). None if the link does not tell. """
+        conn = getattr(self, '_ax25_conn', None)
+        if conn is None:
+            return None
+        try:
+            pending = getattr(conn, '_tx_pending_bytes', None)
+            if callable(pending):
+                return pending()
+            tx_len = getattr(conn, 'get_tx_buff_len', None)
+            if tx_len is None:
+                return None
+            return int(tx_len) + int(getattr(conn, 'get_unACK_buff_len', 0) or 0)
+        except (AttributeError, TypeError, ValueError):
+            return None     # unreadable: the plain RX/TX timer applies
+
+    def _note_tx_progress(self):
+        """ BBS-F1: over a slow digi our mails stay in L2 for minutes after the hand-over. While that backlog
+            shrinks the partner is alive, the dead-connection timer restarts. A backlog that does not move
+            (peer RNR, no acks) still runs into the timeout. """
+        pending = self._link_tx_pending()
+        last = getattr(self, '_tx_pending_last', None)
+        self._tx_pending_last = pending
+        if pending is None or last is None:
+            return
+        if pending < last:
+            self._reset_conn_timeout()
 
     ###########################
     # States

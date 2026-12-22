@@ -118,5 +118,76 @@ class TestDeadConnTimeout(unittest.TestCase):
         self.assertFalse(c._closed)
 
 
+class _AxL2(_Ax):
+    """ link with a TX backlog in L2 (what was handed over and is not acknowledged yet) """
+    def __init__(self, pending):
+        super().__init__()
+        self.pending = pending
+
+    def _tx_pending_bytes(self):
+        return self.pending
+
+
+class _AxOld(_Ax):
+    """ link without _tx_pending_bytes (older L2, NET/ROM L4): buffer length + unACK frames """
+    def __init__(self, tx_len, unack):
+        super().__init__()
+        self.get_tx_buff_len = tx_len
+        self.get_unACK_buff_len = unack
+
+
+class TestDeadConnL2Backlog(unittest.TestCase):
+    """ BBS-F1 (Testwache funk_cb_2212, digi): A hands 5 mails to L2 at once, over the busy digi they need ~300 s.
+        The timer ran from the hand-over and ended the forward while the mails were still moving. """
+
+    def setUp(self):
+        logging.disable(logging.CRITICAL)
+
+    def tearDown(self):
+        logging.disable(logging.NOTSET)
+
+    def test_shrinking_backlog_keeps_session(self):
+        c = _conn(5, idle_s=4 * 60 + 50)
+        c._ax25_conn = _AxL2(5000)
+        c._check_conn_timeout()             # first look: no reference yet
+        c._ax25_conn.pending = 3000         # acks came in
+        c._conn_to_timer -= 20              # now past 5 min since the hand-over
+        c._check_conn_timeout()
+        self.assertFalse(c._closed)
+        self.assertGreater(c._conn_to_timer, time.time() - 5)
+
+    def test_stuck_backlog_still_times_out(self):
+        # peer RNR / no acks: the backlog does not move, the dead-connection timeout must stay
+        c = _conn(5, idle_s=4 * 60 + 50)
+        c._ax25_conn = _AxL2(5000)
+        c._check_conn_timeout()
+        c._conn_to_timer -= 20
+        c._check_conn_timeout()
+        self.assertTrue(c._closed)
+
+    def test_empty_backlog_times_out(self):
+        c = _conn(5, idle_s=4 * 60 + 50)
+        c._ax25_conn = _AxL2(0)
+        c._check_conn_timeout()
+        c._conn_to_timer -= 20
+        c._check_conn_timeout()
+        self.assertTrue(c._closed)
+
+    def test_link_without_pending_bytes(self):
+        c = _conn(5, idle_s=4 * 60 + 50)
+        c._ax25_conn = _AxOld(2000, 7)
+        c._check_conn_timeout()
+        c._ax25_conn.get_tx_buff_len = 1000
+        c._conn_to_timer -= 20
+        c._check_conn_timeout()
+        self.assertFalse(c._closed)
+
+    def test_unreadable_link_keeps_plain_timer(self):
+        c = _conn(5, idle_s=5 * 60 + 1)
+        c._ax25_conn = _AxOld('x', 0)
+        c._check_conn_timeout()
+        self.assertTrue(c._closed)
+
+
 if __name__ == '__main__':
     unittest.main()
