@@ -82,7 +82,7 @@ fallback applies (section 5).
   The port keeps the mapping frame_id → connection.
 - Time base: `t_end` is `time.monotonic()`. For timers that calculate with `time.time()`, the port converts
   once.
-- The lines arrive via the log listener of the process manager (`attach(manager, instanz, tracker)`, reader
+- The lines arrive via the log listener of the process manager (`attach(manager, instance_name, tracker)`, reader
   thread). The state machine is only touched from the port loop.
 
 ## 4a. Port (DEV-TNC)
@@ -148,6 +148,21 @@ fallback applies (section 5).
      - Disconnect or reset of the connection: no more questions after that.
    - Upper limit: the matcher's time limit (§5a, including at most 120 s foreign carrier) reliably delivers
      `none`. As a safeguard the connection additionally holds T1 at most `TX_HOLD_MAX_S` = 150 s per T1 start.
+   - Total cap per connection (R42, decision DEV-Plan-Protokoll PLAN-PROTOKOLL>AX25-37 b, built by DEV-AX25 in
+     409b2726): the held time is summed per connection since the other station was last heard (any frame of
+     the other station for this link; an acknowledgement that moves V(A) comes in such a frame). From
+     300 s (2 × `TX_HOLD_MAX_S`, see below) on, `t1_hold` holds no more until the other station is
+     heard again: T1 runs, N2 counts. The cap per T1 start stays. One INFO log line per connection when the
+     total cap applies. With a permanent carrier and a silent other station the connection gives up with N2 20
+     after about 590 s (before: about 3440 s).
+   - The 300 s are the port parameter `parm_T1_hold_total` (decision coordination, DEV-AX25 2df0efb5): seconds,
+     range 0–3600 (`PORT_LIMITS`), factory value 300 (`getNew_port_cfg`); old ports get 300 on loading.
+     0 = no total cap, only the 150 s per T1 start (`TX_HOLD_MAX_S`) as before R42: with a permanent carrier
+     and a silent other station the connection then gives up only after up to N2 × 150 s (N2 20: about
+     50 min). That is an explicit choice of the sysop; the factory value is 300 s.
+     Schema `ax25.timer`: „T1-Halt gesamt“ / "T1 hold in total". The INFO log line names `parm_T1_hold_total`.
+   - The matcher is unchanged by this: its time limit standing still during DCD is uncritical with the total
+     cap on the connection side.
    - n2, RTT and Karn stay unchanged while holding.
    - No own switch: it only applies with `parm_tx_confirm = 'ptt'`. Since R42 a NEW KISS port has `'ptt'`
      (§6), so for a new port with a new Dire Wolf instance it is on by factory default.
@@ -191,6 +206,12 @@ fallback applies (section 5).
     DEV-Plan-Protokoll). The conditions for this are met: DEV-AX25 has built in `on_frame_transmitted`, and the
     comparison run funk_cb_2212 shows no more double transmissions and T1 expiries with confirmation than
     without.
+  - Condition for comparison runs (§6.2, wording DEV-Plan-Protokoll and coordination, PLAN-PROTOKOLL>AX25-37 a):
+    over all variants together no more retransmissions and T1 expiries with confirmation than without, and in
+    no variant less throughput or incomplete runs (channel use plus throughput, not every single variant).
+    The measurement run r42 (d20aee7e, DEV-Testwache) meets it: in 5 of 6 variants clearly better; in
+    alle/zeitplan T1 expiries and polls go down, I retransmissions up about 25 %, within the scatter over 36
+    seeds (analysis AX-TXC1, closed in PLAN-PROTOKOLL>AX25-39; no T1 lower limit for `ptt` needed).
   - Implementation DEV-AX25 (294445e7): new KISS ports (KISSTCP, KISSSER) get `'ptt'` via
     `PORT_TYPE_DEFAULTS`. `getNew_port_cfg` has `'off'`. So an old configuration without the key gets `'off'`,
     and a stored value stays, also a stored `'off'`.
