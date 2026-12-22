@@ -33,6 +33,7 @@ EXT_PROCESS_KEYS = dict(
     stop_timeout=STOP_TIMEOUT,
     conf_mode=dwc.CONF_MODE_OWN,
     gen=dwc.new_gen(),
+    tx_confirm=False,           # R41: Dire Wolf logs PTT on/off ('-d o') for the TX confirmation
 )
 EXT_PROCESS_MAX = 16
 
@@ -49,7 +50,7 @@ def _norm_one(raw: dict):
         out['extra_args'] = [a for a in args if isinstance(a, str)]
     kp = raw.get('kiss_port', 0)
     out['kiss_port'] = kp if isinstance(kp, int) and not isinstance(kp, bool) and 0 <= kp <= 65535 else 0
-    for key in ('autostart', 'restart'):
+    for key in ('autostart', 'restart', 'tx_confirm'):
         val = raw.get(key, out[key])
         out[key] = val if isinstance(val, bool) else out[key]    # only real bools ('False' is no True)
     try:

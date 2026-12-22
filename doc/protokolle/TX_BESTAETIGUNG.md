@@ -2,10 +2,10 @@
 
 | | |
 |---|---|
-| Status | **Entwurf (R41)**, Abnahme durch DEV-Plan-Protokoll offen. Stufe 1 (Quelle `ptt`): Zuordner gebaut, Einbau in Port und Zustandsmaschine offen (DEV-TNC, DEV-AX25). Stufe 2 (Quelle `queue_calc`): nur beschrieben |
+| Status | **Stufe 1 abgenommen mit Auflagen (R41, DEV-Plan-Protokoll)**; Auflagen SOLL 1–3 eingearbeitet. Stufe 1 (Quelle `ptt`): Zuordner gebaut, Einbau in Port und Zustandsmaschine offen (DEV-TNC, DEV-AX25). Stufe 2 (Quelle `queue_calc`): nur beschrieben |
 | Version | 2026-12-22, Code `feature/direwolf` (Basis R40 `2ec75c45`) |
 | Owner | DEV-Direwolf (Quelle, Zuordnung), DEV-AX25 (Zustandsmaschine), DEV-TNC (Port-Treiber) |
-| Code | `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`), `core/ext_process/direwolf.py` (Startargument `-d o`) |
+| Code | `core/ext_process/tx_confirm.py` (`TxConfirm`, `key_from_bytes()`, `parse_line()`, `attach()`, `has_tx_lines()`), `core/ext_process/direwolf.py` (Instanz-Schalter `tx_confirm` → Startargument `-d o`) |
 | Tests | `tests/test_tx_confirm.py` (Zuordnung, Zeitlimit, Abschalten; Zeilen wie Dire Wolf 1.6/1.7 sie schreibt), `tests/test_tx_confirm_direwolf.py` (echter Dire Wolf auf simuliertem Funkkanal, ws/ws2/pi1) |
 | Messung | `DEV-Direwolf/berichte/R41_TX_BESTAETIGUNG_SKIZZE.md` |
 
@@ -41,7 +41,12 @@ greift der Fallback (Abschnitt 5).
 2. Eine Zeile `[k L] …` auf dem Kanal des Ports nimmt den ältesten wartenden Frame mit passendem Schlüssel.
    - Wartende Frames davor sind nicht in Reihenfolge gesendet worden und bekommen `none`.
    - Zeilen ohne passenden Frame gehören anderen KISS-Clients oder Baken und werden nicht gezählt.
-   - Zeilen `[k H]` sind Dire Wolfs eigene Digipeats.
+   - Zeilen `[k H]` sind Dire Wolfs eigene Digipeats. Dire Wolf sendet sie vorrangig; die Frames von PoPT
+     (`L`) bleiben untereinander in ihrer Reihenfolge. Auf dieser Annahme beruht die Regel für wartende Frames
+     davor.
+   - Modulo 128: Dire Wolf 1.6 zeigt die Folgenummern richtig an (gemessen, auch ohne vorheriges SABME). Es
+     erkennt das Modulo aber am Inhalt des Frames. Darum nimmt der Zuordner bei Modulo 128 eine Zeile an, wenn
+     sie zur Modulo-128- oder zur Modulo-8-Lesart derselben Bytes passt. Ein Frame mit anderen Nummern passt nie.
 3. `PTT k = 0`: Alle Frames, die seit `PTT k = 1` gesendet wurden, bekommen `t_end` = Zeit dieser Zeile
    (`time.monotonic()` beim Lesen) und die Quelle `ptt`.
 4. Halbduplex: Das Ende der Aussendung ist für jeden ihrer Frames richtig, weil die Gegenstation erst danach
@@ -59,21 +64,43 @@ greift der Fallback (Abschnitt 5).
 - Die Zeilen kommen über den Log-Hörer des Prozessmanagers (`attach(manager, instanz, tracker)`, Lesethread).
   Die Zustandsmaschine wird nur aus der Port-Schleife angefasst.
 
-## 5. Fallback – nie hängen
-- Die Bestätigung **verschiebt** T1 nur:
-  1. T1 ab dem Einreihen bleibt wie heute als Sicherheitsnetz.
-  2. Kommt `t_end`, setzt die Verbindung T1 ab `t_end` neu (Schätzer „Antwortzeit ab Sendeende“, DEV-AX25).
+## 5. Regeln für die Zustandsmaschine (DEV-AX25)
+1. **Ohne Bestätigung** (`none`, Zuordner aus, Schalter aus): alles wie heute, T1 ab dem Einreihen.
+2. **Mit Bestätigung:** T1 = `t_end` + Schätzer „Antwortzeit ab Sendeende“. Startwert ist der heutige Schätzer.
+   T1 kann dadurch auch früher ablaufen als heute.
+3. T1 wird nur neu gesetzt, wenn der bestätigte Frame derjenige ist, der T1 zuletzt gestartet oder neu
+   gestartet hat (I-Frame oder Kommando mit P), und T1 noch läuft. Eine bestätigte RR-Antwort oder ein Frame
+   mit älterem T1-Start setzt T1 nicht neu, sonst verlängert jede Quittung die Wartezeit auf ein offenes I-Frame.
+4. Karn: Eine RTT-Probe ab `t_end` gibt es nur von einem Frame, der nicht wiederholt wurde.
+5. T1 nach einer Bestätigung liegt nie unter der Untergrenze des Ports (`_t1_block_s` und die geplante
+   T1-Untergrenze aus R41).
+
+## 5a. Fallback – nie hängen
 - Zeitlimit je Frame: 5 s + 2 × seine Luftzeit, gezählt ab dem Ende des Zeitlimits des Frames davor. Danach gilt
   `none`.
-- Nach 3 Frames ohne Bestätigung in Folge schaltet sich der Zuordner bis zum Neustart des Ports ab (INFO-Zeile).
+- Belegter Kanal: Kam in dieser Zeit keine Aussendung auf dem Kanal, wartet der Frame nur auf den Kanal. Er bekommt
+  `none`, zählt aber nicht als Fehlschlag (`stats['busy']`). Wird er später doch gesendet, zählt er als „spät“
+  (`stats['late']`), nicht als fremd, und setzt den Fehlerzähler zurück.
+- Ein Fehlschlag ist ein Frame, an dem eine Aussendung vorbeiging (begonnen nach seinem Schreiben, ohne ihn), ein
+  in der Reihenfolge übersprungener Frame oder ein Burst ohne `PTT k = 0`.
+- Nach 3 Fehlschlägen in Folge schaltet sich der Zuordner bis zum Neustart des Ports ab (INFO-Zeile).
   `expect()` antwortet dann `False`.
 - Höchstens 256 wartende Frames je Port.
 
 ## 6. Einstellungen
-- `parm_tx_confirm` je Port: `'off'` | `'ptt'` | `'queue_calc'` (Stufe 2). Den Werkswert legt DEV-Plan-Protokoll fest.
-  Vorschlag: `'ptt'` bei `parm_ext_instance`, sonst `'off'`; `queue_calc` ab Werk `'off'`, bis der Simulator
-  den Nutzen zeigt. Es wird dadurch nichts zusätzlich gesendet.
-- PoPT startet seine Dire-Wolf-Instanzen immer mit `-d o`. Das Log zeigt dann zusätzlich die PTT-Zeilen.
+- `parm_tx_confirm` je Port: `'off'` | `'ptt'` | `'queue_calc'` (Stufe 2). Werkswert `'off'`
+  (Entscheidung DEV-Plan-Protokoll). Später `'ptt'` bei `parm_ext_instance`, sobald zwei Bedingungen erfüllt sind:
+  1. DEV-AX25 hat `on_frame_transmitted` eingebaut.
+  2. Der Vergleichslauf funk_cb_2212 (mit und ohne Bestätigung; alle, versteckt, digi) zeigt nicht mehr
+     Doppelsendungen und T1-Abläufe als ohne.
+
+  Das ändert das Funkverhalten und gehört dann im Changelog unter „ACHTUNG“. `queue_calc` bleibt ab Werk
+  `'off'`. Es wird nie etwas zusätzlich gesendet.
+- Instanz-Schalter `tx_confirm` (Werk aus): Nur damit startet PoPT Dire Wolf mit `-d o`. Das Log zeigt dann
+  zusätzlich die PTT- und `[kL]`-Zeilen. Der Port prüft mit `has_tx_lines(argv)`, ob die Instanz die Zeilen
+  schreibt. Ein `-d o` in den Zusatz-Argumenten zählt auch.
+- Vollduplex: In Stufe 1 gibt es keine Bestätigung. Eine Rechnung „PTT an + TXD + Luftzeit“ wäre später eine
+  eigene Quelle `calc`, nie `ptt`.
 
 ## 7. Stufe 2 `queue_calc` (nur beschrieben)
 - Der AGWPE-Port fragt nach dem Senden `y` ab, bis die Zahl 0 ist. Grenzen: Intervall 0,1–2 s (Werk 0,2 s);

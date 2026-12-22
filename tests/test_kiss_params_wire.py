@@ -18,6 +18,7 @@ from unittest import mock
 import cli  # noqa: F401  (import order: avoids circular imports)
 from ax25.ax25_ports import ax25Port as port_mod
 from ax25.ax25_ports.ax25Port_KISS import KissTCP, KISSSerial
+from ax25.ax25_ports.port_limits import KISS_DEFAULTS
 from core import port_manager as pm_mod
 from core.port_manager import PortManager
 
@@ -28,6 +29,7 @@ except ImportError:
     HAS_SERIAL = False
 
 HOST = '127.0.0.1'
+HAS_LIVE = callable(getattr(KissTCP, 'reconfigure', None))     # R41-1 (DEV-TNC)
 FEND, FESC, TFEND, TFESC = 0xC0, 0xDB, 0xDC, 0xDD
 VALUES = dict(parm_kiss_TXD=30, parm_kiss_Pers=63, parm_kiss_Slot=10, parm_kiss_Tail=5, parm_kiss_F_Duplex=0)
 EXPECTED = [(1, 30), (2, 63), (3, 10), (4, 5), (5, 0)]
@@ -176,7 +178,8 @@ class TestKissTcpParams(unittest.TestCase):
             self.start(parm_kiss_TXD=300, parm_kiss_Pers=-5, parm_kiss_Slot='abc', parm_kiss_Tail=256,
                        parm_kiss_F_Duplex=2)
         got = self.tnc.wait_params(0, 5)
-        self.assertEqual([(cmd, val) for _n, cmd, val in got], [(1, 255), (2, 0), (3, 30), (4, 255), (5, 1)])
+        self.assertEqual([(cmd, val) for _n, cmd, val in got],
+                         [(1, 255), (2, 0), (3, KISS_DEFAULTS['parm_kiss_Slot']), (4, 255), (5, 1)])
         text = '\n'.join(logs.output)
         for key in ('parm_kiss_TXD=300', 'parm_kiss_Pers=-5', "parm_kiss_Slot='abc'", 'parm_kiss_Tail=256',
                     'parm_kiss_F_Duplex=2'):
@@ -202,20 +205,42 @@ class TestKissTcpParams(unittest.TestCase):
         got = self.tnc.wait_params(1, 5)
         self.assertEqual([(cmd, val) for _n, cmd, val in got], [(1, 44)] + EXPECTED[1:])
 
-    def test_settings_change_needs_the_port_restart(self):
-        """ a changed KISS value is not sent into the running link: apply_port_cfg answers 'reinit',
-            the settings window then restarts the port and the new values go out with init() """
-        port = self.start()
-        self.tnc.wait_params(0, 5)
-        new_cfg = dict(port._port_cfg, parm_kiss_TXD=50)
+    def apply(self, port, **changes) -> str:
+        new_cfg = dict(port._port_cfg, **changes)
         pm = SimpleNamespace(ax25_ports={1: port}, _apply_display_keys=PortManager._apply_display_keys)
         with mock.patch.object(pm_mod.POPT_CFG, 'get_port_CFG_fm_id', return_value=dict(new_cfg)):
-            self.assertEqual(PortManager.apply_port_cfg(pm, 1), 'reinit')
+            return PortManager.apply_port_cfg(pm, 1)
+
+    @unittest.skipIf(HAS_LIVE, 'R41-1 (DEV-TNC): KISS values go live, see test_settings_change_goes_live')
+    def test_settings_change_needs_the_port_restart(self):
+        """ before R41-1: a changed KISS value is not sent into the running link: apply_port_cfg answers
+            'reinit', the settings window then restarts the port and the new values go out with init() """
+        port = self.start()
+        self.tnc.wait_params(0, 5)
+        self.assertEqual(self.apply(port, parm_kiss_TXD=50), 'reinit')
         self.assertEqual(len(param_cmds(self.tnc.data(0))), 5)      # nothing more went out
         port.close_device()
         self.start(parm_kiss_TXD=50)                                 # what reinit_port() does
         got = self.tnc.wait_params(1, 5)
         self.assertEqual(got[0][1:], (1, 50))
+
+    @unittest.skipUnless(HAS_LIVE, 'needs R41-1 of DEV-TNC (KissTCP.reconfigure)')
+    def test_settings_change_goes_live(self):
+        """ R41-1: a changed KISS value goes into the running link with the next round of the port loop;
+            apply_port_cfg answers 'live', no new connection (proposal DEV-TNC) """
+        port = self.start()
+        self.tnc.wait_params(0, 5)
+        self.assertEqual(self.apply(port, parm_kiss_TXD=50, parm_kiss_Pers=200), 'live')
+        port._rx()                                                   # one round of the port loop
+        got = self.tnc.wait_params(0, 7)
+        self.assertEqual([(cmd, val) for _n, cmd, val in got[5:]][:2], [(1, 50), (2, 200)])
+        self.assertEqual(len(self.tnc.conns), 1)                     # no restart
+
+    @unittest.skipUnless(HAS_LIVE, 'needs R41-1 of DEV-TNC (KissTCP.reconfigure)')
+    def test_other_settings_still_need_the_restart(self):
+        port = self.start()
+        self.tnc.wait_params(0, 5)
+        self.assertEqual(self.apply(port, parm_kiss_channel=2), 'reinit')
 
     def test_dama_access_frames(self):
         """ DAMA slave: persistence/slot only, with the port nibble """

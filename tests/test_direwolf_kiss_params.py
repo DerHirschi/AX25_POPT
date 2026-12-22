@@ -7,7 +7,11 @@ The wire format itself (fake TNC) is checked in test_kiss_params_wire.py.
 import unittest
 
 from tests.direwolf_live import DireWolfLive, HAS_DIREWOLF, NO_DIREWOLF, HOST
-from tests.test_kiss_params_wire import make_port, port_cfg, HAS_SERIAL
+from tests.test_kiss_params_wire import make_port, port_cfg, HAS_SERIAL, HAS_LIVE
+from types import SimpleNamespace
+from unittest import mock
+from core import port_manager as pm_mod
+from core.port_manager import PortManager
 from ax25.ax25_ports.ax25Port_KISS import KissTCP, KISSSerial
 
 NAMES = ('TXDELAY', 'Persistence', 'SlotTime', 'TXtail', 'FullDuplex')
@@ -66,6 +70,21 @@ class TestDireWolfKissParams(unittest.TestCase):
         self.assertTrue(port.set_kiss_access(255, 0))
         self.assertEqual(self.dw.wait_kiss_sets(2, since), [('Persistence', 255, 1), ('SlotTime', 0, 1)],
                          self.dw.snapshot()[-12:])
+
+    @unittest.skipUnless(HAS_LIVE, 'needs R41-1 of DEV-TNC (KissTCP.reconfigure)')
+    def test_tcp_change_goes_live(self):
+        """ R41-1: a changed value reaches Dire Wolf on the same connection, no reconnect """
+        port, since = self.tcp()
+        self.dw.wait_kiss_sets(5, since)
+        since = self.dw.mark()
+        new_cfg = dict(port._port_cfg, parm_kiss_TXD=50, parm_kiss_Pers=200)
+        pm = SimpleNamespace(ax25_ports={1: port}, _apply_display_keys=PortManager._apply_display_keys)
+        with mock.patch.object(pm_mod.POPT_CFG, 'get_port_CFG_fm_id', return_value=dict(new_cfg)):
+            self.assertEqual(PortManager.apply_port_cfg(pm, 1), 'live')
+        port._rx()                                          # one round of the port loop sends them
+        got = self.dw.wait_kiss_sets(2, since)
+        self.assertEqual(got[:2], [('TXDELAY', 50, 0), ('Persistence', 200, 0)], self.dw.snapshot()[-8:])
+        self.assertEqual(self.dw.count('Attached to KISS TCP client', since), 0)     # same connection
 
     @unittest.skipUnless(HAS_SERIAL, 'needs pyserial')
     def test_pty(self):

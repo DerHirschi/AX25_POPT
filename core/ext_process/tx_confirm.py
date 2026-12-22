@@ -15,8 +15,10 @@ Half duplex: the peer cannot answer before that, so the end of the burst is the 
 The port tells the tracker every frame it writes to Dire Wolf (expect(), with the AX.25 bytes); the tracker
 matches the '[chL]' lines in order and closes the burst at 'PTT ch = 0'. Nothing is ever guessed: a frame that
 does not match cleanly, or gets no confirmation in time, is reported with source 'none' and the caller keeps
-today's behaviour (T1 from handing over). After MAX_FAIL such frames in a row the tracker switches itself off
-until reset() (port restart).
+today's behaviour (T1 from handing over). After MAX_FAIL failures in a row the tracker switches itself off
+until reset() (port restart). A failure is a frame the channel sent around (transmissions came, it was not in
+them) or a burst without PTT off; a frame that only waited for a busy channel is 'none' but no failure, and if
+it is sent later ('late') that proves the matching works.
 
 Threads: feed() is called from the reader thread of the instance (manager log listener), expect() and
 pop_confirms() from the port thread; one lock. No Tk, stdlib only (Python >= 3.8).
@@ -144,14 +146,20 @@ def parse_line(line: str):
     return 'tx', int(m.group(1)), FrameKey(mon.group(1), mon.group(2), via, ftype, cr, ns, nr, pf)
 
 
-class _Pending:
-    __slots__ = ('frame_id', 'key', 'deadline', 'on_air')
+def _fits(keys, shown: FrameKey) -> bool:
+    return any(k.matches(shown) for k in keys)
 
-    def __init__(self, frame_id, key, deadline):
+
+class _Pending:
+    __slots__ = ('frame_id', 'keys', 'deadline', 'since', 'on_air', 'missed')
+
+    def __init__(self, frame_id, keys, deadline, since):
         self.frame_id = frame_id
-        self.key = key
+        self.keys = keys        # the readings of the frame Dire Wolf may show (two at modulo 128)
         self.deadline = deadline
+        self.since = since
         self.on_air = False
+        self.missed = False     # a transmission of the channel began after it was written, without it
 
 
 class TxConfirm:
@@ -169,8 +177,10 @@ class TxConfirm:
         self._out = []
         self._fails = 0
         self._ptt_on = False
+        self._ptt_on_t = 0.0
+        self._expired = deque(maxlen=32)            # keys of frames that ran out of time while waiting
         self.enabled = True
-        self.stats = dict(ptt=0, none=0, foreign=0)
+        self.stats = dict(ptt=0, none=0, foreign=0, busy=0, late=0)
 
     def reset(self):
         """ port restart: start again, switched on, nothing pending (the caller dropped its frames) """
@@ -179,18 +189,26 @@ class TxConfirm:
             self._out = []
             self._fails = 0
             self._ptt_on = False
+            self._expired.clear()
             self.enabled = True
 
     def expect(self, frame_id, frame_bytes: bytes, airtime_s: float = 0.0, modulo: int = 8) -> bool:
         """ the port wrote this frame to Dire Wolf. False = no confirmation will come (tracker off,
             frame not decodable, too many waiting): the caller keeps today's behaviour for it """
         key = key_from_bytes(frame_bytes, modulo)
+        keys = (key,)
+        if key is not None and modulo == 128:
+            # Dire Wolf tells modulo 8 from 128 by the frame's contents (measured right with 1.6, but a guess):
+            # its line is taken if it fits the modulo 128 OR the modulo 8 reading of the same bytes
+            alt = key_from_bytes(frame_bytes, 8)
+            keys = (key, alt) if alt is not None else keys
         now = self._clock()
         with self._lock:
             if not self.enabled or key is None or len(self._pending) >= MAX_PENDING:
                 return False
             start = max(now, self._pending[-1].deadline - self._base) if self._pending else now
-            self._pending.append(_Pending(frame_id, key, start + self._base + 2.0 * max(0.0, float(airtime_s))))
+            deadline = start + self._base + 2.0 * max(0.0, float(airtime_s))
+            self._pending.append(_Pending(frame_id, keys, deadline, now))
             return True
 
     def feed(self, line: str, t: Optional[float] = None):
@@ -205,6 +223,7 @@ class TxConfirm:
             if parsed[0] == 'ptt':
                 if parsed[2]:
                     self._ptt_on = True
+                    self._ptt_on_t = t
                 else:
                     self._ptt_on = False
                     self._close_burst(t)
@@ -214,9 +233,15 @@ class TxConfirm:
     def _on_air(self, key: FrameKey):
         items = list(self._pending)
         for idx, item in enumerate(items):
-            if not item.on_air and item.key.matches(key):
+            if not item.on_air and _fits(item.keys, key):
                 break
         else:
+            for old in self._expired:
+                if _fits(old, key):                 # ours, but sent after its time limit (busy channel):
+                    self._expired.remove(old)       # the format and the matching work
+                    self.stats['late'] += 1
+                    self._fails = 0
+                    return
             self.stats['foreign'] += 1              # another KISS client, a beacon: not ours
             return
         # frames before it that still wait did not go out in order: no clean match for them, never guessed
@@ -226,6 +251,9 @@ class TxConfirm:
             self._fail(skipped)
 
     def _close_burst(self, t: float):
+        for item in self._pending:
+            if not item.on_air and item.since < self._ptt_on_t:
+                item.missed = True
         done = [it for it in self._pending if it.on_air]
         if not done:
             return
@@ -234,6 +262,17 @@ class TxConfirm:
             self._out.append(Confirm(item.frame_id, t, SOURCE_PTT))
         self.stats['ptt'] += len(done)
         self._fails = 0
+
+    def _timeout(self, item: _Pending):
+        """ no confirmation in time. A failure only if the channel sent without it (or PTT off never came);
+            with no transmission at all the frame still waits for the channel: SOURCE_NONE, tracker stays on """
+        if item.on_air or item.missed:
+            self._fail(item)
+            return
+        self._out.append(Confirm(item.frame_id, None, SOURCE_NONE))
+        self.stats['none'] += 1
+        self.stats['busy'] += 1
+        self._expired.append(item.keys)
 
     def _fail(self, item: _Pending):
         self._out.append(Confirm(item.frame_id, None, SOURCE_NONE))
@@ -253,18 +292,28 @@ class TxConfirm:
         now = self._clock() if now is None else now
         with self._lock:
             while self._pending and self._pending[0].deadline <= now:
-                head = self._pending.popleft()
-                self._fail(head)
+                self._timeout(self._pending.popleft())
             for item in [it for it in self._pending if it.deadline <= now]:
                 if item in self._pending:           # _fail() may have switched off and emptied the list
                     self._pending.remove(item)
-                    self._fail(item)
+                    self._timeout(item)
             out, self._out = self._out, []
         return out
 
     def pending(self) -> int:
         with self._lock:
             return len(self._pending)
+
+
+def has_tx_lines(argv) -> bool:
+    """ does a Dire Wolf with this command line write the PTT lines ('-d' with 'o', also '-d xo' or '-doo')? """
+    args = [str(a) for a in argv or ()]
+    for i, arg in enumerate(args):
+        if arg == '-d' and i + 1 < len(args) and 'o' in args[i + 1]:
+            return True
+        if arg.startswith('-d') and len(arg) > 2 and 'o' in arg[2:]:
+            return True
+    return False
 
 
 def attach(manager, instance_name: str, tracker: TxConfirm) -> Callable[[], None]:
