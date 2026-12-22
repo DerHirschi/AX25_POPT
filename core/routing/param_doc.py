@@ -380,8 +380,10 @@ DOC = {
          'Only for routing links PoPT calls itself. When the neighbour does not answer, the try ends after '
          'this many SABM instead of N2 (up to 20). The next try follows after the pause.'),
         effect=('Weniger Funkbelegung durch einen toten Nachbarn.', 'Less channel load from a dead neighbour.'),
-        advice=('Vorgabe 5. Auf sehr gestörten Funkstrecken etwas höher.',
-                'Default 5. A little higher on very disturbed radio paths.'), origin='PoPT (B1)', gui=_P),
+        advice=('Vorgabe 3 wie TheNetNode (bis R42: 5; ein gespeicherter Wert bleibt). Auf sehr gestörten '
+                'Funkstrecken etwas höher.',
+                'Default 3 like TheNetNode (up to R42: 5; a saved value stays). A little higher on very disturbed '
+                'radio paths.'), origin='PoPT (B1)', gui=_P),
     'params.link_tries_fast': Doc(
         'l3', ('Linkversuche mit kurzer Pause', 'Link tries with short pause'),
         ('So viele Fehlversuche in Folge mit 30 s Pause, die sich bis 600 s verdoppelt.',
@@ -393,12 +395,23 @@ DOC = {
         advice=('Vorgabe 6.', 'Default 6.'), origin='PoPT (B1)', gui=_P),
     'params.link_pause_max': Doc(
         'l3', ('Längste Pause bei totem Link', 'Longest pause dead link'),
-        ('Längste Pause zwischen zwei Versuchen zu einem Nachbarn, der nicht antwortet.',
-         'Longest pause between two tries to a neighbour that does not answer.'),
-        ('Nach den Versuchen mit kurzer Pause verdoppelt sich die Pause von 600 s bis zu diesem Wert.',
-         'After the tries with short pause the pause doubles from 600 s up to this value.'),
-        advice=('Vorgabe 1800 s. TheNetNode ruft einen toten Nachbarn deutlich öfter an.',
-                'Default 1800 s. TheNetNode calls a dead neighbour much more often.'), unit='s',
+        ('Längste Pause zwischen zwei Versuchen zu einem Nachbarn, der nicht antwortet; 0 = je nach Port: '
+         'AXIP und TNC-Emulator über TCP 300 s, Funk 900 s.',
+         'Longest pause between two tries to a neighbour that does not answer; 0 = by the port: AXIP and TNC '
+         'emulator over TCP 300 s, radio 900 s.'),
+        ('Nach den Versuchen mit kurzer Pause verdoppelt sich die Pause von 600 s bis zu diesem Wert; ist er '
+         'kleiner, ist die Pause schon vorher nie länger. Kommen beide Seiten nach einem Ausfall des Weges '
+         'wieder, merkt PoPT das spätestens nach dieser Zeit. Erlaubt sind 0 und 120 bis 7200 s.',
+         'After the tries with short pause the pause doubles from 600 s up to this value; when it is smaller, '
+         'the pause is never longer before that either. When both sides come back after the way between them '
+         'was gone, PoPT notices it after this time at the latest. Allowed: 0 and 120 to 7200 s.'),
+        effect=('Wie schnell ein Link nach einem Ausfall wiederkommt, gegen Kanalbelegung durch einen toten '
+                'Nachbarn.',
+                'How fast a link comes back after an outage, against channel load from a dead neighbour.'),
+        advice=('Vorgabe 0. TheNetNode ruft einen toten Nachbarn etwa alle 2 min an (3 SABM). Bis R42 war die '
+                'Vorgabe 1800 s; ein gespeicherter Wert bleibt.',
+                'Default 0. TheNetNode calls a dead neighbour about every 2 min (3 SABM). Up to R42 the default '
+                'was 1800 s; a saved value stays.'), unit='s',
         origin='PoPT (B1)', gui=_P),
     'params.link_fault': Doc(
         'l3', ('Gestörte Links umgehen', 'Avoid disturbed links'),
