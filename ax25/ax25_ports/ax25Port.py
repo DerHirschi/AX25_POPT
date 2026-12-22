@@ -8,7 +8,6 @@ from collections import deque
 from ax25.ax25_ports.ax25Port_Classes import (RxBuf, DEVICE_RUNNING, DEVICE_RECONNECTING, DEVICE_FAILED,
                                              DEVICE_CLOSED)
 from ax25.ax25_ports.ax25Port_MultiCH_TNC import MultiChannelTNC
-from ax25.ax25_util.ax25UI_Pipe import AX25Pipe
 
 from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule
 from ax25.ax25_l3.ax25Connection import AX25Conn
@@ -174,7 +173,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         """ """
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
-        self.pipes              = {}
+        self.pipes              = {}            # old AX25Pipe objects: gone (SECURITY Härte R40 MUSS-3), always
+                                                # empty; kept for del_pipe and readers in core/pipe_manager
         self._ui_endpoints      = ()            # UI pipe endpoints (S3): a tuple, replaced under the lock
         self._ui_ep_lock        = threading.Lock()
         self.connections        = {}
@@ -465,9 +465,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 if self._rx_new_conn_handler(ax25_frame=ax25_frame):
                     # New Connections
                     return True
-            if self._rx_pipe_handler(ax25_frame=ax25_frame):
-                # Pipe
-                return True
             if isUI and self._rx_ui_endpoints(ax25_frame):
                 return True
         return False
@@ -550,20 +547,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 log_throttled(logger, logging.ERROR, ('ui_ep_tx', self.port_id, getattr(ep, 'uid', '?')),
                               f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
         return sent
-
-    def _rx_pipe_handler(self, ax25_frame):
-        uid = ax25_frame.get_frame_conf().get('uid', '')
-        # logger.debug(uid)
-        # logger.debug(self.pipes.keys())
-        if uid not in self.pipes.keys():
-            # logger.debug('UI-Pipe: No UID')
-            return False
-        if self.pipes[uid].get_pipe_connection() is not None:
-            # logger.debug('UI-Pipe: connection')
-            return False
-        # logger.debug('UI-Pipe: OK')
-        self.pipes[uid].handle_rx(ax25_frame=ax25_frame)
-        return True
 
     def _rx_mail_beacon(self, ax25_frame_conf: dict):
         """ FBB (to MAIL) / OpenBCM (to MAILS) mail beacon: to the BBS (DEV-BBS PRIO 9). on_ui_frame only queues
@@ -1710,9 +1693,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         if not self._dama_others_may_send() or not self._dama_m_others_may_send():
             """ DAMA slave: pipe, UI/beacons, digi, RX echo wait for a poll of our master; master: for a pause """
             return False
-        """Pipe-Tool"""
-        if self._tx_pipe_buf():
-            return True
         self._tx_ui_endpoints()             # queues UI frames; they go out with the UI buffer below
         """UI Frame Buffer Like Beacons"""
         if self._tx_UI_buf():
@@ -1809,20 +1789,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
                 self.tx(frame=frame)
             return True
         return False
-
-    def _tx_pipe_buf(self):
-        tr = False
-        for uid in self.pipes.keys():
-            pipe = self.pipes[uid]
-            # pipe.tx_crone()
-            while not pipe.tx_frame_buf.is_empty:
-                frame = pipe.tx_frame_buf.buffer_read
-                try:
-                    self.tx(frame=frame)
-                    tr = True
-                except AX25DeviceFAIL as e:
-                    raise e
-        return tr
 
     def _tx_UI_buf(self):
         if self._unProto_buf.is_empty:
@@ -2132,46 +2098,6 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
 
     ############################################################
     # Pipe-Tool
-    def _close_same_pipes(self, pipe_cfg: dict):
-        """ Close the pipes of the same identity (own call + destination) before a new one is built, so it
-        can bind and no old socket/thread stays behind (pipe P1, M5/M13). The entry is overwritten by the
-        new pipe, not removed: the port thread walks self.pipes without a lock. """
-        ident = (pipe_cfg.get('pipe_parm_own_call', ''), pipe_cfg.get('pipe_parm_address_str', ''))
-        for uid, old in list(self.pipes.items()):
-            if old is None:
-                continue
-            try:
-                old_cfg = old.get_cfg_fm_pipe()
-                if (old_cfg.get('pipe_parm_own_call', ''), old_cfg.get('pipe_parm_address_str', '')) != ident:
-                    continue
-                if old.get_pipe_connection() is not None:
-                    continue                            # pipe of a connection: not ours to replace
-                old.close_pipe()
-            except Exception as ex:
-                logger.warning(f"Port {self.port_id}: closing old pipe {uid} failed: {ex!r}")
-
-    def add_pipe(self, pipe_cfg=None, pipe=None):
-        if pipe is None and not pipe_cfg:
-            return None
-        if pipe is None:
-            self._close_same_pipes(pipe_cfg)
-            try:
-                pipe = AX25Pipe(pipe_cfg=pipe_cfg)
-            except AttributeError:
-                logger.error(f"Port {self.port_id}: AttributeError while adding AX25Pipe")
-                return None
-            except Exception as ex:
-                logger.error(f"Port {self.port_id}: adding AX25Pipe failed: {ex!r}", exc_info=True)
-                return None
-        old = self.pipes.get(pipe.get_pipe_uid())
-        if old is not None and old is not pipe:
-            try:
-                old.close_pipe()
-            except Exception as ex:
-                logger.warning(f"Port {self.port_id}: closing replaced pipe failed: {ex!r}")
-        self.pipes[pipe.get_pipe_uid()] = pipe
-        return pipe
-
     def del_pipe(self, pipe):
         if not pipe:
             return False
