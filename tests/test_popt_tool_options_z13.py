@@ -123,8 +123,8 @@ class TestHelp(unittest.TestCase):
     def test_texts(self):
         self.assertIn('--add-station: name of the new station', self.text)
         self.assertIn('with a console tool (e.g. --add-port) it only sets up', self.text)
-        self.assertIn('--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: only show '
-                      'what would change', self.text)
+        self.assertIn('--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, '
+                      '--converse-*: only show what would change', self.text)
         self.assertIn('factory levels:', self.text)
         self.assertIn('admin', self.text.split('factory levels:')[1][:200])
         for line in ('exit codes:', '0 done', '1 --status-report', '2 error', '3 the core could not start',

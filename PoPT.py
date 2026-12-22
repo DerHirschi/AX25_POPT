@@ -47,8 +47,9 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--sections', metavar='A,B', help="export/import only these sections, e.g. stations,ports")
     tools.add_argument('--replace', action='store_true', help="import: replace the sections instead of merging")
     tools.add_argument('--dry-run', action='store_true',
-                       help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock: "
-                            "only show what would change (the other tools have no trial run and refuse it)")
+                       help="--import-cfg, --add-station, --node, --node-link, --telnet-mode, --block, --remote-lock, "
+                            "--converse-*: only show what would change (the other tools have no trial run and "
+                            "refuse it)")
     tools.add_argument('--local', action='store_true',
                        help="import: also local fields (programs, listeners, protection); terminal only, asks first")
     tools.add_argument('--with-secrets', action='store_true', help="export: include passwords/tokens")
@@ -100,6 +101,22 @@ def parse_args(argv=None, nogui_default=None):
                             "on an AXIP port; del: CALL,PORT removes the link of that call on that port, whatever its type)")
     tools.add_argument('--node-qual', metavar='Q', default=None,
                        help="--node-link add with TYPE N-: fixed quality 10-255")
+    tools.add_argument('--converse-host', metavar='on|off', choices=('on', 'off'), default=None,
+                       help="switch the converse host links on or off (with the next start; local only)")
+    tools.add_argument('--converse-link', nargs=2, metavar=('add|del', 'SPEC'), default=None,
+                       help="add or remove a converse host link: add NAME,CALL,l2|l4|accept[,PORT] or "
+                            "NAME,[CALL],tcp,HOST,TCP_PORT[,PORT]; del NAME")
+    tools.add_argument('--converse-via', metavar='DIGI[,DIGI]', default=None,
+                       help="--converse-link add with mode l2 (or tcp with --converse-fallback l2): digipeaters")
+    tools.add_argument('--converse-fallback', metavar='l2|l4', choices=('l2', 'l4'), default=None,
+                       help="--converse-link add with mode tcp: dialed when TCP fails")
+    tools.add_argument('--converse-to-radio', action='store_true',
+                       help="--converse-link add with mode tcp: lines of this partner may go to radio")
+    tools.add_argument('--converse-listen', metavar='on|off', choices=('on', 'off'), default=None,
+                       help="switch the converse TCP server for host links on or off (default 127.0.0.1:3600)")
+    tools.add_argument('--converse-bind', metavar='IP', default=None, help="--converse-listen: bind address")
+    tools.add_argument('--converse-port', type=int, metavar='N', default=None,
+                       help="--converse-listen: TCP port (1-65535)")
     tools.add_argument('--add-port', nargs='?', const='', default=None, metavar='TYPE,P1,P2[,NAME]',
                        help="add a port: AXIP,0.0.0.0,10093 | KISSTCP,127.0.0.1,8001 | "
                             "KISSSER,/dev/ttyUSB0,9600 (without value: asks)")
@@ -157,23 +174,29 @@ TOOLS = (('export_cfg', '--export-cfg'), ('import_cfg', '--import-cfg'), ('set_p
          ('dw_list_devices', '--dw-list-devices'), ('node', '--node'),
          ('node_link', '--node-link'),
          ('telnet_mode', '--telnet-mode'), ('block', '--block'), ('remote_lock', '--remote-lock'),
+         ('converse_host', '--converse-host'), ('converse_link', '--converse-link'),
+         ('converse_listen', '--converse-listen'),
          ('status_report', '--status-report'), ('notify_telegram', '--notify-telegram'), ('notify', '--notify'),
          ('notify_test', '--notify-test'))
 NOTIFY_TOOLS = ('notify_telegram', 'notify', 'notify_test')
 # extra options and the tools they go with (audit R42 Z13); alone they started PoPT as if not given
 EXTRA_OPTS = (('pw_clear', '--clear', ('set_password',)), ('pw_role', '--role', ('set_password',)),
-              ('pw_for', '--for', ('set_password',)), ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block',
-                                                                        'remote_lock')),
+              ('pw_for', '--for', ('set_password',)),
+              ('pw_yes', '--yes', ('set_password', 'extproc', 'telnet_mode', 'block', 'remote_lock')),
               ('station_ports', '--port', ('add_station',)),
               ('dry_run', '--dry-run', ('import_cfg', 'add_station', 'node', 'node_link', 'telnet_mode', 'block',
-                                        'remote_lock')),
+                                        'remote_lock', 'converse_host', 'converse_link', 'converse_listen')),
               ('sections', '--sections', ('export_cfg', 'import_cfg')), ('replace', '--replace', ('import_cfg',)),
               ('with_secrets', '--with-secrets', ('export_cfg',)),
               ('password_stdin', '--password-stdin', ('set_password', 'notify_telegram')),
               ('web_port', '--web-port', ('web',)), ('web_host', '--web-host', ('web',)),
               ('web_tls', '--web-tls', ('web',)), ('local', '--local', ('import_cfg',)),
               ('node_call', '--node-call', ('node',)), ('node_alias', '--node-alias', ('node',)),
-              ('node_qual', '--node-qual', ('node_link',)))
+              ('node_qual', '--node-qual', ('node_link',)), ('converse_via', '--converse-via', ('converse_link',)),
+              ('converse_fallback', '--converse-fallback', ('converse_link',)),
+              ('converse_to_radio', '--converse-to-radio', ('converse_link',)),
+              ('converse_bind', '--converse-bind', ('converse_listen',)),
+              ('converse_port', '--converse-port', ('converse_listen',)))
 
 
 def _level_names() -> str:
@@ -186,7 +209,8 @@ def _level_names() -> str:
 
 def _given(args, dest) -> bool:
     value = getattr(args, dest, None)
-    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual'):
+    if dest in ('add_port', 'extproc', 'web_port', 'web_host', 'web_tls', 'node_call', 'node_alias', 'node_qual',
+                'converse_bind', 'converse_port'):
         return value is not None
     return bool(value)
 
@@ -236,7 +260,7 @@ def has_console_tool(args):
                 or args.web_host is not None or args.web_tls is not None
                 or args.extproc is not None or _dw_options(args)
                 or args.set_level or args.node or args.node_link or args.telnet_mode or args.block or args.remote_lock
-                or args.dw_list_devices
+                or args.dw_list_devices or args.converse_host or args.converse_link or args.converse_listen
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -301,6 +325,17 @@ def run_console_tools(args):
     if args.node_link:
         from core.console_node import run_node_link
         return run_node_link(POPT_CFG, args.node_link[0], args.node_link[1], qual=args.node_qual,
+                             dry_run=args.dry_run)
+    if args.converse_host or args.converse_link or args.converse_listen:
+        # K2 (Pi node audit, R43): local only, the module checks and audits
+        from core import console_converse as cc
+        if args.converse_host:
+            return cc.run_host(POPT_CFG, args.converse_host, dry_run=args.dry_run)
+        if args.converse_link:
+            return cc.run_link(POPT_CFG, args.converse_link[0], args.converse_link[1], via=args.converse_via,
+                               fallback=args.converse_fallback, to_radio=args.converse_to_radio,
+                               dry_run=args.dry_run)
+        return cc.run_listen(POPT_CFG, args.converse_listen, bind=args.converse_bind, port=args.converse_port,
                              dry_run=args.dry_run)
     if args.extproc is not None:
         from core.console_extproc import run_extproc
