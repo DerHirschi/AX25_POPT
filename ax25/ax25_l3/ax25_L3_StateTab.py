@@ -207,7 +207,9 @@ class DefaultStat(object):
             self._n2_fail()
         else:
             t1 = self._ax25conn.t1
-            if time.time() > t1:
+            if time.time() > t1 and t1 and self._t1_held():
+                pass                                # TX confirmation rule 6: the T1 anchor is still at the TNC
+            elif time.time() > t1:
                 diag = self._ax25conn.__dict__.get('diag')
                 if diag is None:
                     self._t1_fail()
@@ -222,6 +224,10 @@ class DefaultStat(object):
         if self.stat_index == 0:
             self.cleanup()
         """
+
+    def _t1_held(self) -> bool:
+        hold = getattr(self._ax25conn, 't1_hold', None)     # light test doubles have none
+        return bool(callable(hold) and hold() is True)
 
     def _diag_t1(self, diag, t1):
         """ D3b: T1 ran out (t1 0 = stopped: _t1_fail is called every tick then, no event) """

@@ -69,6 +69,8 @@ NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an 
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its final (TX confirmation: no samples)
+TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
+TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
 K_MAX_MOD128 = 63
 _IS_FLAGS    = ('I', 'RR', 'RNR', 'REJ', 'SREJ')
@@ -101,6 +103,7 @@ class AX25Conn:
     _t1_anchor = None       # the queued frame (I, or command with P) that started T1 last; its confirmation moves T1
     _t1_dur = 0.0           # duration of T1 set by set_T1, s (incl. retry growth, without the EAX block)
     _srtt_end = None        # smoothed answer time measured from the end of our transmission, s (None: no sample yet)
+    _t1_hold_since = None   # rule 6: time of the first hold of this T1 start (None: not held)
     # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
     # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
     # 'if self.diag is not None' and reads values only: with it off the frames stay bit for bit as before.
@@ -2193,6 +2196,7 @@ class AX25Conn:
 
     # ====== Mr.T
     def set_T1(self, stop=False):
+        self._t1_hold_since = None
         if stop:
             self.n2 = 0
             self.t1 = 0
@@ -2221,6 +2225,39 @@ class AX25Conn:
         """
 
     # ====== TX confirmation (R41 stage 1, doc/protokolle/TX_BESTAETIGUNG.md sections 4/5)
+    def t1_hold(self) -> bool:
+        """ T1 ran out (DefaultStat.cron, before _t1_fail). Section 5 rule 6 (decision DEV-Plan-Protokoll 22.12.):
+            while the T1 anchor - the frame that started T1 last - still waits at the TNC (port.is_frame_pending,
+            pull), T1 is set again TX_HOLD_STEP_S later and nothing else happens (no RC + 1, no poll, no state
+            change; n2, RTT and Karn untouched). True: held, the state's _t1_fail is not called.
+            Today's behaviour (False) without anchor or tx_frame_id, outside the data phase, when the port has no
+            is_frame_pending or answers False/None (on the air, confirmed, 'none', tracker off - the port has a
+            tracker only with parm_tx_confirm 'ptt', so the default is off), and after TX_HOLD_MAX_S per T1 start.
+            The 'ptt' confirmation ends the hold through on_frame_transmitted (T1 from the end of transmission). """
+        anchor = self._t1_anchor
+        if anchor is None or not self.t1 or self.l3_state_id < 5:
+            return False
+        frame_id = getattr(anchor, 'tx_frame_id', None)
+        pending = getattr(self.own_port, 'is_frame_pending', None)
+        if frame_id is None or not callable(pending):
+            return False
+        try:
+            waiting = pending(frame_id)
+        except Exception:
+            return False
+        if waiting is not True:
+            return False
+        now = time.time()
+        since = self._t1_hold_since
+        if since is None:
+            self._t1_hold_since = since = now
+        elif now - since >= TX_HOLD_MAX_S:
+            return False
+        self.t1 = now + TX_HOLD_STEP_S
+        if self.diag is not None:
+            self.diag.event('t1_hold', held_s=round(now - since, 3), frame_id=frame_id)
+        return True
+
     def _last_t1_frame(self):
         """ the frame that starts T1 now: the newest queued I frame or command with P (set_T1 follows its queueing).
             None when nothing of that kind waits (T1 restarted without a frame of its own): no confirmation moves it """

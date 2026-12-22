@@ -83,6 +83,10 @@ class RecordingConn:
         self.calls.append(['process_I_frame'])
         return self._i_ok
 
+    def t1_hold(self):
+        """ like AX25Conn without a frame waiting at the TNC (TX confirmation rule 6, R42): T1 is not held """
+        return False
+
     def xid_setup_answer_due(self):
         """ B5 throttle (SOLL 1): due, so that the snapshot shows the answer itself """
         self.calls.append(['xid_setup_answer_due'])
