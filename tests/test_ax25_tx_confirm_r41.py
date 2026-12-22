@@ -9,7 +9,7 @@ import itertools
 import unittest
 
 import cli  # noqa: F401  (import order)
-from test_ax25_fbb_live_2212 import _Link, _frame, setUpModule, tearDownModule  # noqa: F401
+from tests.test_ax25_fbb_live_2212 import _Link, _frame, setUpModule, tearDownModule  # noqa: F401
 
 
 class _ConfLink(_Link):
