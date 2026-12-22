@@ -768,6 +768,15 @@ class BBSConnection:
                 return 'link up, but nothing received (no SID)'
             return f'link up, no SID ({self._rx_total} bytes received, no [..$] line)'
         wait = self._WAIT_TEXT.get(self._state, f'state {self._state}')
+        if self._state == 3 and self._tx_fs_list:
+            # R42 BBS hunt (TESTBBS>BBS-50 T3a): our mails went out after FS, the partner has not acked them yet
+            # ('waiting for proposals' alone pointed to the wrong side when the link broke while sending)
+            sent = sum(1 for code in self._tx_fs_list if code == '+')
+            pending = self._link_tx_pending()
+            if pending:
+                wait = f'sending our {sent} mail(s), {pending} bytes still in the link'
+            else:
+                wait = f'sent our {sent} mail(s), waiting for proposals or FF'
         return f'after the SID, {wait} (state {self._state}, {self._rx_total} bytes received)'
 
     def _reset_conn_timeout(self):
