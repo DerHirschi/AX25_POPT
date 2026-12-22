@@ -102,6 +102,10 @@ Neu:
   gestartet/beendet“, kein neuer Schalter. Die Dauer zählt ab dem letzten Lebenszeichen des Laufzeit-Journals
   (alle 10 min), der echte Ausfall ist also bis zu 10 min kürzer. Das Journal data/notify_uptime.json hat dafür
   Version 2; alte Einträge lösen nie eine Meldung aus.
+- Routing, AutoRoute: Hauptschalter für das Autorouting (CLI ROUTING AUTO ON|OFF, Schalter im Hauptfenster folgt
+  mit DEV-GUI). Aus: keine Auto-Links auf allen Ports, bestehende Auto-Links werden entfernt (wie Port-Modus 0);
+  die Port-Modi bleiben gespeichert und gelten nach dem Einschalten sofort wieder. Der Zustand bleibt über einen
+  Neustart erhalten. Werk: ein (bestehende Konfigurationen ändern sich nicht).
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
   es neun Fälle:
   - Eine Station wird über Digis connectet, ist aber direkt zu hören.

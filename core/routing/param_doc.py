@@ -694,6 +694,22 @@ DOC = {
             'Leave empty: the port decides (IP 3 s, radio up to 1200 Bd 15 s, faster 6 s). Longer only when slow '
             'neighbour nodes still get text.'),
         unit='s', gui=_AUTO),
+    'auto.enabled': Doc(
+        'auto', ('AutoRoute (Hauptschalter)', 'AutoRoute (main switch)'),
+        ('Aus: keine Auto-Links auf allen Ports; die Port-Modi bleiben gespeichert.',
+         'Off: no auto links on any port; the port modes stay stored.'),
+        ('Schaltet das Autorouting für alle Ports zugleich ab, ohne die Modi je Port zu verlieren. '
+         'Wieder eingeschaltet gelten die gespeicherten Port-Modi sofort.',
+         'Switches autorouting off for all ports at once without losing the modes per port. Switched on '
+         'again, the stored port modes apply at once.'),
+        ('Aus: bestehende Auto-Links werden entfernt (wie Port-Modus 0), neue Stationen abgewiesen. Ein: noch '
+         'verbundene abgewiesene Stationen werden neu geprüft.',
+         'Off: existing auto links are removed (like port mode 0), new stations are refused. On: refused '
+         'stations that are still connected are checked again.'),
+        ('Aus, wenn auf einen Schlag keine fremden Knoten mehr aufgenommen werden sollen.',
+         'Off when no further nodes shall be added at all, at once.'),
+        cli='ROUTING AUTO ON|OFF',
+        gui=('Hauptfenster › Schalter „AutoRoute“', 'Main window › switch "AutoRoute"')),
     'auto.unknown': Doc(
         'auto', ('Unbekannte Entfernung zulassen', 'Allow unknown distance'),
         ('Stationen ohne bekannte Entfernung werden trotzdem aufgenommen.',
