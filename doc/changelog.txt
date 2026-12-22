@@ -1916,6 +1916,7 @@ Fixes:
   umask gilt, auch nach einer Rotation. Das gilt für Hauptlog, Logbuch, BBS-, Befehls-, Admin-, FT-, Security-,
   Routing-Debug- und Stations-Debug-Log, Dump, Audit-Export, GUI-Profil und Debug-Bundle. Bestehende Dateien
   stellt PoPT beim Start um. Symlinks folgt es dabei nicht, und eine Logdatei, die ein Symlink ist, öffnet es nicht.
+  Ist eine Logdatei ein Symlink, startet PoPT nicht und nennt auf der Konsole die Datei und was zu tun ist.
 - Protokolldetails: Wartet eine Kompressionsanfrage schon länger als 60 s, steht „wartet >60 s“.
 - Statusleiste, ausgeklappte Protokolldetails: Die Kompression zeigt bei einer laufenden Anfrage „wartet“ statt „ask“,
   bei einem Fehler „Fehler“ und bei nur einer Richtung „an TX“ bzw. „an RX“.
