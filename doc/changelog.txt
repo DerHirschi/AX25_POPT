@@ -198,6 +198,9 @@ Neu:
   - Rufen sich beide Stationen gleichzeitig an (SABM kreuzen sich), antwortet PoPT jetzt mit UA.
   - Laufen T1 und T3 im selben Augenblick ab, geht nur noch eine Abfrage hinaus, nicht zwei.
   - UA trägt jetzt F = P des beantworteten SABM/SABME/DISC (AX.25 2.2). Bisher immer F = 1.
+  - Wer anruft, sendet seine ersten Daten jetzt gleich nach dem UA (AX.25 2.2). Bisher wartete PoPT dafür das T1
+    des SABM ab, außer bei Routing-Links: an 1200 Bd direkt etwa 7 s, über einen Digi bis 15 s Leerlauf nach dem
+    UA (Messung mit Dire Wolf 22.12.). Die angerufene Seite sendete schon immer sofort.
   - Portgruppen: Belegt eine Station den Kanal lange, wartet PoPT weiterhin auf das Echo der eigenen Frames.
     Bisher war die Verschiebung des Sendefensters nach 30 s Fremdträger aufgebraucht. Echos späterer Frames
     kamen dann nach dem Fenster an und gingen als neue Frames in die Verbindung.

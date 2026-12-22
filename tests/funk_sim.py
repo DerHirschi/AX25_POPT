@@ -413,6 +413,11 @@ class Station:
                 return
             self.make_conn(incoming=True)
         if self.conn.closed:
+            if conf['ctl_flag'] == 'DISC':
+                # a real port takes a frame of no link into a new link in S1, which answers a DISC with DM
+                # (ax25Port, S1). Before the model dropped it: a lost UA to the DISC kept the peer sending DISC
+                # up to N2 (R41c, seed 1 of the FBB forward: 800 s)
+                self._send_dm()
             return
         out_of_seq = conf['ctl_flag'] == 'I' and conf['ctl_ns'] != self.conn.vr and self.conn.l3_state_id >= 5
         self.conn.handle_rx(f)
@@ -420,6 +425,13 @@ class Station:
                 fr.ctl_byte.flag == 'REJ' for fr in self.conn.tx_buf_ctl):
             self.conn.send_REJ(pf_bit=conf['ctl_pf'], cmd_bit=False)
             self.sim.winbox_rejs += 1
+
+    def _send_dm(self):
+        f = AX25Frame(dict(uid=f'{self.call}:{self.peer}', from_call_str=self.call, to_call_str=self.peer,
+                           via_calls=[], axip_add=('', 0), digi_call=''))
+        f.ctl_byte.DMcByte()
+        f.encode_ax25frame()
+        self.out.append((max([self.sim.clock.now] + [at for at, _r in self.out]), bytes(f.data_bytes)))
 
     def tick(self):
         now = self.sim.clock.now

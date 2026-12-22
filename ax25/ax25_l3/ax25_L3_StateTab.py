@@ -479,15 +479,15 @@ class S2Aufbau(DefaultStat):  # INIT TX
         if self._own_reset():
             # UA to our link reset after FRMR: no new session (no accept, C text, XID), data goes on
             self._ax25conn.own_link_reset_done()
+            self._ax25conn.set_T1(stop=True)    # R41c (L12): as below, the kept data goes at once
             self._change_state(8 if self._ax25conn.is_RNR else 5)
             return
         self._ax25conn.set_modulo_from_ua()     # UA answers our SABME (128) or SABM (8)
         self._accept()
-        if getattr(self._ax25conn, 'l3_link', None) is not None:
-            # U-6a (2), KOORDINATION: a routing link we called sends its first L3 frame right after the UA.
-            # Before, T1 of the SABM kept running and the first I-frame waited for it (L12: 8.6 s at 1200 Bd,
-            # after the hold time of the called node, which then sent its C-text). People keep L12.
-            self._ax25conn.set_T1(stop=True)
+        # R41c (L12, AX.25 2.2 SDL 'awaiting connection': UA -> stop T1, start T3): the first data goes right after
+        # the UA. Before only a routing link (U-6a) stopped T1; on every other link S5 tx() waited for T1 of the
+        # SABM (Dire Wolf measurement: 15 s idle after the UA via a digi at 1200 Bd)
+        self._ax25conn.set_T1(stop=True)
 
     def _rx_DM(self):
         if self._own_reset():

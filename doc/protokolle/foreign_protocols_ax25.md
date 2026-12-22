@@ -104,6 +104,14 @@ the same result, the peer has our UA); the peer's UA to ours then comes in S5 an
 `process_I_frame`. Tests: `tests/test_proto_ax25_spec20.py`, `tests/test_proto_ax25_disturb.py` (DEV-Testwache),
 `tests/test_ax25_r41b.py`.
 
+**First data of the caller (round 41c, L12).** The UA to our SABM/SABME stops T1 on every link (AX.25 2.2 SDL
+"awaiting connection": UA -> stop T1, start T3), and the first I frame goes right after it. Up to round 41b only a
+routing link stopped T1 (U-6a); every other caller waited in S5 for T1 of the SABM before its first I frame (about
+7 s at 1200 Bd direct, up to 15 s via a digi; Dire Wolf measurement 22.12.). The same for the UA to our own link
+reset. Decision DEV-Koordination 22.12. Code: `ax25_L3_StateTab.py` `S2Aufbau._rx_UA`. Tests:
+`tests/test_ax25_r41c.py` (radio channel model, direct and via a repeater),
+`tests/test_node_conn_matrix_ctext_hold.py` `TestRoutingCallerFirstFrame`.
+
 **Digipeater path with the same digi twice (round 41).** An outgoing connect over a path that names the same
 station twice (call and SSID) is refused (`ax25_l2/ax25_path.py` `duplicate_digi`, `AX25Port.build_new_connection`);
 every frame would pass that digi twice. An incoming link with such a path is accepted (the peer chose it) with one
