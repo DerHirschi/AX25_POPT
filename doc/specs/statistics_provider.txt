@@ -571,6 +571,10 @@ severity 1:1, since = first der Meldung, entity_id None,
 open ['security', 'notices', '<id>'], title_key + args der Meldung (fertiger
 Text: 'sec_ntc_plain' mit {'text'}). ack nimmt nur eigene 'notice:<id>';
 who='Statistik' steht im Audit als Herkunft 'statistik'.
+Datenschutz: Texte und args von Conditions dürfen Hosts/IPs enthalten
+(security). Jede Ausgabe außerhalb des Eigentümerfensters (Jetzt-Liste, CSV,
+CLI, Datei) schickt den Text durch log_ring.scrub bzw. mask_host. Öffentliche
+Wege bekommen keine Conditions nicht-öffentlicher Anbieter (public_only).
 
 Hub:
   conditions(provider_id=None, public_only=False) -> [(id, Condition)]
