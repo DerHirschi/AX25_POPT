@@ -49,6 +49,7 @@ DEFAULT_PROVIDERS = (
     'core.statistics.log_provider:make',        # PRIO 71 A2: warnings/errors of the log (cleaned ring)
     'core.statistics.ax25_routes_provider:make',  # PRIO 73 R1: AX.25 routes (route audit window)
     'core.routing.route_stat_provider:make',    # PRIO 73 R3: NET/ROM routes (DEV-NetRom)
+    'ax25aprs.aprs_route_provider:make',        # PRIO 73 R4: APRS routes (DEV-APRS)
     'core.net_inventory.calls_provider:make',   # R41 S5 / D2: call audit from the network inventory (DEV-UserDB)
 )
 CACHE_MAX_AGE = 30.0

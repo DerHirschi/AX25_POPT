@@ -1,6 +1,9 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Routen-Audit: Bereich „APRS“. Er zeigt für jede gehörte APRS-Station die Wege, über die sie ankam (welche Digis,
+  direkt oder über APRS-IS), mit erstem und letztem Hören und der Anzahl Pakete. Je Station merkt sich PoPT
+  höchstens 8 Wege in der APRS-Knotentabelle. Der Bereich zeigt nur an; Baken und Digipeater bleiben unverändert.
 - Routen-Audit: Bereich „Vorschläge“. PoPT schlägt Verbesserungen vor und stellt selbst nichts um. Bisher prüft
   es sieben Fälle:
   - Eine Station wird über Digis connectet, ist aber direkt zu hören.

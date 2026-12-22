@@ -1320,6 +1320,19 @@ for _key, _texts in _ROUTE_AUDIT.items():
 
 # PRIO 73 R3: NET/ROM routes (provider netrom_routes of DEV-NetRom): DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _ROUTE_AUDIT_NR = {
+    'ra_kind_aprs': (                           # PRIO 73 R4 (DEV-APRS): ax25aprs/aprs_route_provider.py
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+        'APRS',
+    ),
     'ra_kind_netrom': (
         'NET/ROM',
         'NET/ROM',
