@@ -66,6 +66,7 @@ MENUBAR = (
         ('sy_menu', 'system_schema'),
         ('cv_win_menu', 'converse_win'),
         ('statistic', 'statistic'),
+        ('planner_menu', 'planner'),                        # PRIO 69 S4: planner window (DEV-Scheduler)
         ('ra_win_title', 'route_audit'),                    # PRIO 73: route audit window (DEV-Statistik)
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),
