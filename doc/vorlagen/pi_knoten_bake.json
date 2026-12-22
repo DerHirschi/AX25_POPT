@@ -6,7 +6,7 @@
  "created": "",
  "with_secrets": false,
  "strip_addresses": false,
- "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: own_call/text (MD1ABC), port_id, scheduler_cfg.repeat_min (Minuten / minutes). Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run",
+ "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: own_call/text (MD1ABC), port_id, scheduler_cfg.repeat_min (Minuten / minutes); die Bake kommt AUS an, erst nach dem Anpassen is_enabled einschalten / the beacon comes in OFF, switch is_enabled on after editing. Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run",
  "stripped": {},
  "sections": {
   "beacons": {
@@ -14,7 +14,7 @@
     {
      "task_typ": "BEACON",
      "port_id": 0,
-     "is_enabled": true,
+     "is_enabled": false,
      "typ": "Text",
      "own_call": "MD1ABC",
      "dest_call": "BEACON",

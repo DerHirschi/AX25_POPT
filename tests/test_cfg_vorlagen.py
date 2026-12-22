@@ -113,6 +113,19 @@ class Templates(TmpDataDirMixin, unittest.TestCase):
                     for path, _leaf in _walk(value):          # inside lists: the field must exist
                         self.assertIn(path, set(p for p, _v in _walk(stored)), (name, key, path))
 
+    def test_nothing_that_sends_is_switched_on(self):
+        # PLAN-HEADLESS>CONFIG-7: an import of a template never starts sending (beacon off, digi off); the
+        # operator switches it on after putting in the own call
+        sending = {('beacons', 'is_enabled'), ('digi', 'digi_enabled'), ('aprs', 'aprs_beacon'),
+                   ('aprs', 'digi_on'), ('aprs', 'gate_on'), ('aprs', 'tx_enabled')}
+        for name in templates():
+            doc = T.load_export(os.path.join(DIR, name))
+            for section, payload in doc['sections'].items():
+                for path, leaf in _walk(payload):
+                    leaf_key = str(path[-1]) if path else ''
+                    if (section, leaf_key) in sending:
+                        self.assertIsNot(leaf, True, (name, path))
+
     def test_values_valid_for_the_schema(self):
         # the import does not check every value (digi, beacon): the template must be right by itself
         from cfg import cfg_schema

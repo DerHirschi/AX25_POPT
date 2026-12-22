@@ -6,13 +6,13 @@
  "created": "",
  "with_secrets": false,
  "strip_addresses": false,
- "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: Rufzeichen / call MD1ABC. Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run",
+ "note": "PoPT-Vorlage / template. Vor dem Import anpassen / edit before the import: Rufzeichen / call MD1ABC; der Digi kommt AUS an, erst nach dem Anpassen digi_enabled einschalten / the digi comes in OFF, switch digi_enabled on after editing. Pruefen / check: PoPT.py --nogui --import-cfg DATEI --dry-run",
  "stripped": {},
  "sections": {
   "digi": {
    "digi_cfg": {
     "MD1ABC": {
-     "digi_enabled": true,
+     "digi_enabled": false,
      "managed_digi": true,
      "short_via_calls": true,
      "UI_short_via": true,
