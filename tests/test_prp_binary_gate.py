@@ -3,6 +3,7 @@ KOORDINATION>PRP-36: the Telnet BINARY gate (prp_remote.stream_ok, b4a6c3a0) als
 log stream, batch (remote monitor) and control frames, which write to the buffer directly, cannot pass it - also
 when the client switches BINARY off in the middle of a PRP session. A check that keeps failing logs throttled.
 """
+import logging
 import unittest
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -21,6 +22,15 @@ def _raw(text: bytes):
     buf = ByteArrayBuffer()
     buf.buffer_write(text)
     return buf
+
+
+class _Collect(logging.Handler):
+    def __init__(self, out):
+        logging.Handler.__init__(self, logging.DEBUG)
+        self.out = out
+
+    def emit(self, record):
+        self.out.append(record)
 
 
 class _Base(unittest.TestCase):
@@ -107,6 +117,28 @@ class TestRemoteWiring(_Base):
         with self.assertLogs('PoPT', level='WARNING'):
             p.prp_protocol.prp_batch_tx([b'\x8d\x81' + b'm' * 30, b'\x8d\x81' + b'n' * 30], max_frame_len=512)
         self.assertFalse(p.prp_tx_buffer.is_tx_buffer)
+
+    def test_text_session_quiet(self):
+        """ FILETRANSFER>PRP-6: the gate runs on every I-frame of a plain Telnet text session; asking it must not
+        warn (69af72cd: only a real PRP attempt warns). Python 3.8 has no assertNoLogs: count by hand """
+        p = self._remote(lambda call: False)
+        seen = []
+        handler = _Collect(seen)
+        logging.getLogger('PoPT').addHandler(handler)
+        self.addCleanup(logging.getLogger('PoPT').removeHandler, handler)
+        for _ in range(20):
+            out = p.prp_tx_buffer.get_payload_fm_tx_buffer(256, raw_buf=_raw(b'dir\r'))
+            self.assertEqual(bytes(out), b'dir\r')
+        self.assertEqual([r for r in seen if r.levelno >= logging.WARNING], [])
+
+    def test_held_back_prp_warns_once_throttled(self):
+        """ counter check: PRP data the closed gate holds back is a real attempt - one throttled warning """
+        p = self._remote(lambda call: False)
+        with self.assertLogs('PoPT', level='WARNING') as logs:
+            for _ in range(10):
+                p.prp_tx_buffer.write_to_buffer((OPT_LOG, b'log line'), prio=False)
+        self.assertEqual(len([r for r in logs.output if 'not transparent' in r]), 1, logs.output)
+        self.assertEqual(p.prp_tx_buffer.gate_dropped, 10 * len(b'log line'))
 
     def test_check_raising_throttled_per_uid(self):
         def broken(call):
