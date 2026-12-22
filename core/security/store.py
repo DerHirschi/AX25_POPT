@@ -52,8 +52,19 @@ def _open_private(path: str, flags: int):
 
 
 def make_private_dir(path: str):
-    """ os.makedirs with DIR_MODE; an existing directory is tightened (B-0481) """
-    os.makedirs(path, mode=DIR_MODE, exist_ok=True)
+    """ Create the folder with DIR_MODE; an existing directory is tightened (B-0481).
+        Only the last level is created: a missing parent (the data folder renamed or removed while PoPT runs)
+        raises FileNotFoundError and is never created again - else bans, notices and the audit would land in a
+        new, half data folder next to nothing else (disk hunt F, CORE>SECURITY-16). The callers log it. """
+    if not os.path.isdir(path):
+        parent = os.path.dirname(os.path.abspath(path))
+        if not os.path.isdir(parent):
+            raise FileNotFoundError(f'{parent} is missing (data folder moved?), {os.path.basename(path)} '
+                                    f'not created')
+        try:
+            os.mkdir(path, DIR_MODE)
+        except FileExistsError:
+            pass                                    # created meanwhile
     if _POSIX:
         try:
             st = os.lstat(path)
