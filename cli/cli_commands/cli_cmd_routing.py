@@ -219,7 +219,7 @@ class CliCmdRouting(CliModulBase):
         if not args:
             return '\r' + cli_view.show_routes(engine)
         if args[0] in '*+':
-            return '\r' + cli_view.show_routes(engine, printver=True)
+            return '\r' + cli_view.show_routes(engine, printver=True, only=args[1:].strip().split(' ')[0])
         words = args.split()
         call = norm_call(words[0])
         if len(words) > 1 and not self._is_sysop():

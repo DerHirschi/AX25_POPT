@@ -194,7 +194,9 @@ def show_nodes(engine, args: str, dest: bool = False) -> tuple[str, str]:
                 if flt['nbr'] and (best is None or best.call != flt['nbr']):
                     continue
                 if flt['mask']:
-                    ok = (flt['on_call'] and _mask_match(node.call.split('-')[0], flt['mask'])) or \
+                    # 'N :*-4': a mask with an SSID compares the whole call, else the base call (CLI>NETROM-23 #7)
+                    target = node.call if '-' in flt['mask'] else node.call.split('-')[0]
+                    ok = (flt['on_call'] and _mask_match(target, flt['mask'])) or \
                          (flt['on_alias'] and _mask_match(node.alias, flt['mask']))
                     if not ok:
                         continue
@@ -323,9 +325,14 @@ def _show_one_node(engine, args: str, options: int) -> tuple[str, str]:
 
 
 # ---- ROUTES -----------------------------------------------------------------------
+def _links_max(peers) -> int:
+    """'(n/32)' as in the TNN manual's ROUTES example; PoPT has no fixed table of 32, so more links show n/n"""
+    return max(32, len(peers))
+
+
 def _routes_head(engine, printver: bool) -> str:
     db = engine.db
-    return (f'Routes of {node_id(engine)} ({len(db.peers)}/32)\r'
+    return (f'Routes of {node_id(engine)} ({len(db.peers)}/{_links_max(db.peers)})\r'
             'Node------SSID--Typ-Po--Dst/Rou---L3SRTT[ms]---MaxT[ms]-State--'
             + ('Software/Version\r' if printver else 'Route----Contime\r'))
 
@@ -414,10 +421,12 @@ def putrou(engine, peer, printver: bool) -> str:
     return out.text().rstrip(' ') + '\r'
 
 
-def show_routes(engine, printver: bool = False) -> str:
+def show_routes(engine, printver: bool = False, only: str = '') -> str:
+    """only: 'R * <call>' shows the version line of this link alone (CLI>NETROM-23 #7)"""
+    only = norm_call(only) if only else ''
     with read_lock(engine.db, 'cli', CLI_WAIT):
         return _routes_head(engine, printver) + ''.join(
-            putrou(engine, peer, printver) for peer in engine.db.peers)
+            putrou(engine, peer, printver) for peer in engine.db.peers if not only or peer.call == only)
 
 
 def show_routes_via(engine, call: str) -> str:
@@ -457,7 +466,7 @@ def show_links(engine, sysop: bool) -> str:
     with read_lock(db, 'cli', CLI_WAIT):
         text = 'Syntax: L +/- TYP PORT ALIAS:CALL[-*] [Digi1 [Digi2]] [INFO=<text>]\r' if sysop else ''
         peers = list(db.peers)
-        text += f'Links of {node_id(engine)} ({len(peers)}/32)\r'
+        text += f'Links of {node_id(engine)} ({len(peers)}/{_links_max(peers)})\r'
         text += 'Type-Port--Alias:Call------Route--------------Info------------------------\r'
         for peer in peers:
             out = Line()

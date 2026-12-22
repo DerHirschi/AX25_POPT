@@ -342,10 +342,10 @@ class RoutingDB:
         alias = str(alias or '').strip().upper()
         if not alias:
             return None
-        for node in self.nodes.values():
-            if node.alias.upper() == alias:
-                return node
-        return None
+        # an alias used by several nodes: the lowest call, the same answer every time (CLI>NETROM-23 #7)
+        found = [node for node in self.nodes.values() if node.alias.upper() == alias]
+        return min(found, key=lambda node: (split_call(node.call)[0].ljust(6), split_call(node.call)[1])) \
+            if found else None
 
     def add_node(self, call: str) -> Node | None:
         call = norm_call(call)
