@@ -8,6 +8,20 @@ from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 
 
+DIGI_DUPE_DEFAULT = 30               # s, APRS standard / Direwolf
+DIGI_DUPE_RANGE = (0, 600)           # 0 = duplicate check off (N137, user 22.12.)
+RING_DIGI_DUPE_PORT = 'digi_dupe:'   # + port id, statistics hour ring
+
+
+def dupe_window(value) -> int:
+    """ digi_dup_time from the settings: int seconds in DIGI_DUPE_RANGE, 0 = off; unreadable -> default """
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return DIGI_DUPE_DEFAULT
+    return max(DIGI_DUPE_RANGE[0], min(DIGI_DUPE_RANGE[1], value))
+
+
 class APRSDigiPeater:
     def __init__(self, aprs_main):
         logger.info("APRS-DIGI: Init")
@@ -45,7 +59,7 @@ class APRSDigiPeater:
         self._is_fillin     = digi_cfg.get('digi_fillin',       True)   # Fill-In Digi (WIDE1-1 only)
         self._trace_enabled = digi_cfg.get('digi_trace_active', True)
         self._trace_all     = digi_cfg.get('digi_trace_all',    True)
-        self._dupe_time     = digi_cfg.get('digi_dup_time',     30)
+        self._dupe_time     = dupe_window(digi_cfg.get('digi_dup_time', DIGI_DUPE_DEFAULT))
         self._digi_ports    = digi_cfg.get('digi_ports',        [])     # empty = none (B2)
 
         # === Config Check
@@ -85,8 +99,9 @@ class APRSDigiPeater:
             self._why(aprs_pack, 'digi_no_path')
             return None
 
-        if self._is_duplicate(self.dupe_key(aprs_pack)):
+        if self._dupe_time and self._is_duplicate(self.dupe_key(aprs_pack)):
             self._why(aprs_pack, 'digi_dupe')
+            self._count_dupe(port_id)
             return None
 
         # Loop Protection (mein Call schon im Path?)
@@ -230,6 +245,13 @@ class APRSDigiPeater:
         source, _gt, rest = head.partition('>')
         dest = rest.split(',', 1)[0]
         return source.upper(), dest.upper(), info
+
+    def _count_dupe(self, port_id):
+        """ N137 (user 22.12.): dropped duplicates per port in the APRS statistics ring ('digi_dupe:<port>');
+        the total is 'dec:digi_dupe' (decision listener). Counting never stops the digi. """
+        count = getattr(self._aprs_main, 'count_stat', None)
+        if callable(count):
+            count(f'{RING_DIGI_DUPE_PORT}{port_id}')
 
     def _is_duplicate(self, key):
         now = time.time()

@@ -184,7 +184,7 @@ Code `aprs_digi.APRSDigiPeater`; settings `aprs_digi` (`getNew_APRS_DIGI_cfg`), 
 | `digi_fillin` | True | serve WIDE1-1 as fill-in |
 | `digi_trace_active` | True | serve TRACEn-N |
 | `digi_trace_all` | True | also serve WIDE2+ in fill-in mode (the name is misleading) |
-| `digi_dup_time` | 30 s | duplicate block |
+| `digi_dup_time` | 30 s | duplicate block, 0–600 s, **0 = off** (user N137) |
 | `digi_ports` | `[]` | ports with digi; **empty = no port** |
 
 Rules in code order (`handle_rx`, `_process_path`):
@@ -195,7 +195,10 @@ Rules in code order (`handle_rx`, `_process_path`):
 5. Duplicate: same source, destination and info (path ignored, `APRSDigiPeater.dupe_key`) within
    `digi_dup_time`, like the IGate. The same packet heard direct and again after another digi goes out once
    (`test_dupe_same_path_blocked_other_path_blocked`, `tests/test_aprs_digi_dupes.py`). Check and set under one
-   lock: several port RX threads call the digi at the same time.
+   lock: several port RX threads call the digi at the same time. The same packet (source + destination +
+   info, without path) is not digipeated again within `digi_dup_time` seconds (default 30 s, APRS
+   standard / Direwolf); 0 switches the check off. Each dropped duplicate is counted in the APRS statistics
+   ring per port (`digi_dupe:<port>`) and in total (`dec:digi_dupe`) (`tests/test_aprs_digi_dupes.py`).
 6. Loop protection: own call anywhere in the path (used or unused) → no digipeat (`_has_mycall`;
    `test_mycall_in_path_not_digipeated`).
 7. Path, element by element; used elements are copied:

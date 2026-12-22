@@ -1,5 +1,5 @@
 """
-Fehlerjagd r42 (digi dupe check under load) - WAITS FOR THE USER'S DECISION (changes what the digi sends):
+Fehlerjagd r42 (digi dupe check under load); user N137 22.12.: yes, window settable, 0 = off, counted per port:
 
     - APRS dupe rule: source + destination + information field within digi_dup_time, path ignored. Before,
       the raw packet with its path was the key: heard direct, after MD2DIG* and after WIDE2* it went out
@@ -53,6 +53,43 @@ class TestDupeKey(_Base):
 
     def test_key(self):
         self.assertEqual(self.digi.dupe_key({'raw': 'md1aaa>APRS,WIDE1-1*:>a:b'}), ('MD1AAA', 'APRS', '>a:b'))
+
+
+class TestWindowAndCount(_Base):
+    def _digi_with(self, window):
+        self.main._digi = None
+        with aprs_cfg_patch(CfgStore(digi=digi_cfg(digi_ports=['0', '1'], digi_dup_time=window),
+                                     igate=igate_cfg(igate_ports=[]))):
+            main, _ = make_aprs_main(FakeHandler(stat_calls={0: ['MD9OWN']}))
+        return main
+
+    def test_zero_is_off(self):
+        digi = self._digi_with(0)._digi
+        for _ in range(3):
+            self.assertIsNotNone(digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello')))
+
+    def test_window_from_settings_and_clamped(self):
+        from ax25aprs.aprs_digi import dupe_window
+        self.assertEqual(dupe_window(10), 10)
+        self.assertEqual((dupe_window(-5), dupe_window(99999), dupe_window('x'), dupe_window(None)), (0, 600, 30, 30))
+        digi = self._digi_with(10)._digi
+        with mock.patch('ax25aprs.aprs_digi.time.time', return_value=1000.0):
+            self.assertIsNotNone(digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello')))
+        with mock.patch('ax25aprs.aprs_digi.time.time', return_value=1009.0):
+            self.assertIsNone(digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello')))
+        with mock.patch('ax25aprs.aprs_digi.time.time', return_value=1011.0):
+            self.assertIsNotNone(digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello')))
+
+    def test_dropped_counted_per_port(self):
+        with mock.patch.object(self.main, 'count_stat') as count:
+            self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello', port='0'))
+            self.digi.handle_rx(pk('MD1AAA>APRS,MD2DIG*,WIDE2-1:>hello', port='1'))
+            self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello', port='0'))
+        self.assertEqual([c.args for c in count.call_args_list], [('digi_dupe:1',), ('digi_dupe:0',)])
+        hourly = self.main.mon_stats.hourly
+        self.digi.handle_rx(pk('MD1AAA>APRS,WIDE2-2:>hello', port='1'))     # real ring: per port and total
+        self.assertEqual(hourly.total('digi_dupe:1'), 1)
+        self.assertGreaterEqual(hourly.total('dec:digi_dupe'), 1)
 
 
 class TestThreads(_Base):
