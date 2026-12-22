@@ -312,6 +312,36 @@ class BBS:
         BBS_LOG.info(self._logTag + f'Stop FWD: port {port_id} call {call or "*"}: {len(conns)} session(s)')
         return len(conns)
 
+    # ---- quick switch 'FWD active' (DEV-GUI side frame, GUI>BBS-25/26, user decision 22.12.: saved) ----
+    # Own key fwd_paused, not enable_fwd: enable_fwd off is the PMS mode, which still forwards to the partners
+    # and leaves incoming mail unrouted (no '$'): switched on again, that mail would never be forwarded.
+    FWD_PAUSED_KEY = 'fwd_paused'
+
+    def is_fwd_enabled(self) -> bool:
+        """ False while the forward is paused by the switch; memory only, any thread """
+        return not bool((getattr(self, '_pms_cfg', None) or {}).get(self.FWD_PAUSED_KEY, False))
+
+    def set_fwd_enabled(self, on: bool) -> bool:
+        """ Off: no new outgoing forward (schedule, beacon, reverse), running sessions end on their next turn
+            with FQ (like stop_fwd); a partner that calls us is still served. On: the next schedule run forwards
+            as usual. Saved in the BBS config (no reinit). -> True if the state changed. Any thread. """
+        paused = not bool(on)
+        with self._APPLY_LOCK:
+            cfg = dict(POPT_CFG.get_BBS_cfg() or {})
+            changed = bool(cfg.get(self.FWD_PAUSED_KEY, False)) != paused
+            if changed:
+                cfg[self.FWD_PAUSED_KEY] = paused
+                POPT_CFG.set_BBS_cfg(cfg)
+                POPT_CFG.request_save()
+            if getattr(self, '_pms_cfg', None) is not None:
+                self._pms_cfg[self.FWD_PAUSED_KEY] = paused
+        if paused:
+            conns = self._get_fwd_conns(None, '')
+            for bbs_conn in conns:
+                bbs_conn.request_stop()
+        BBS_LOG.info(self._logTag + f"FWD {'paused' if paused else 'active'} (switch)")
+        return changed
+
     def resume_fwd(self, port_id) -> bool:
         """ PRIO 53 DX mode (E4): ends a port stop of stop_fwd(port_id, until_resume=True); the next schedule run
             forwards as usual. Never lifts the stop of the PoPT exit (port None). -> True if a stop was lifted """
@@ -534,8 +564,7 @@ class BBS:
             for node in snap.get('nodes') or ():
                 if str(node.get('call', '')).upper().split('-')[0] == call and (node.get('best_quality') or 0) > 0:
                     return 'netrom'
-        get_mh = getattr(self._port_handler, 'get_MH', None)
-        mh = get_mh() if callable(get_mh) else None
+        mh = self._get_mh()
         if mh is not None:
             for c in (call, *(f'{call}-{i}' for i in range(1, 16))):
                 if mh.mh_get_data_fm_call(c):
@@ -543,6 +572,16 @@ class BBS:
         if self._mb_rx_sender_known(call):
             return 'beacon'
         return ''
+
+    def _get_mh(self):
+        """ The MH list of the core (CORE>BBS-6): PoPTCore.get_mh() (method); older cores only have get_MH, a
+            property there (the list itself) and a method in guiMain. None if there is none. """
+        handler = self._port_handler
+        get_mh = getattr(handler, 'get_mh', None)
+        if callable(get_mh):
+            return get_mh()
+        mh = getattr(handler, 'get_MH', None)
+        return mh() if callable(mh) else mh
 
     def get_partner_suggestions(self, now: float = None) -> list:
         """ PRIO 58c: suggestions on request (button in the forward settings). Only a list: nothing is saved and
@@ -963,7 +1002,8 @@ class BBS:
                 self._note_beacon_mail(call, base)
         # forward start (F7): only a configured partner with fwd_on_beacon, when it lists one of our calls
         partner_cfg = (self._fwd_cfg or {}).get(base) or {}
-        if not partner_cfg.get('fwd_on_beacon', False) or not self._pms_cfg.get('enable_fwd', True):
+        if not partner_cfg.get('fwd_on_beacon', False) or not self._pms_cfg.get('enable_fwd', True) or \
+                not self.is_fwd_enabled():
             return
         if not set(calls) & {mail_beacon.base_call(c) for c in own}:
             return
@@ -2177,6 +2217,8 @@ class BBS:
     def _exec_fwdQ_task(self):
         log_tag = self._logTag + 'Exec FWD-Q> '
 
+        if not self.is_fwd_enabled():
+            return                                  # paused by the switch: no new outgoing session
         for port_id, fwd_port in self._fwd_ports.items():
             if self.is_fwd_stopping(port_id):
                 continue
@@ -2306,6 +2348,9 @@ class BBS:
         if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
             BBS_LOG.info(self._logTag + f"init_tx_fwd: forward is stopping (J3), no new session")
             return None
+        if not self.is_fwd_enabled():
+            BBS_LOG.info(self._logTag + "init_tx_fwd: forward paused (switch), no new session")
+            return None
         bbs_conn = BBSConnection(self, ax25_conn, tx=True)
         if bbs_conn.e:
             return None
@@ -2318,6 +2363,9 @@ class BBS:
     def init_rev_fwd_conn(self, ax25_conn):
         if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
             BBS_LOG.info(self._logTag + f"init_rev_fwd_conn: forward is stopping (J3), no new session")
+            return None
+        if not self.is_fwd_enabled():
+            BBS_LOG.info(self._logTag + "init_rev_fwd_conn: forward paused (switch), no new session")
             return None
         if ax25_conn.cli.stat_identifier is None:
             logger.error("No ax25_conn.cli.stat_identifier")

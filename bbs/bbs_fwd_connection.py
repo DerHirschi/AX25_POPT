@@ -323,6 +323,16 @@ def parse_rx_mail(headers: dict, msg: bytes, log_tag: str):
     return bid, path_data, from_address, msg
 
 
+_SID_B1_RE = re.compile(r'B[1-4]')
+
+
+def sid_has_b1(stat_id) -> bool:
+    """ The SID announces B1 (resume): 'B1'..'B4' in the flags after the last '-', as OpenBCM tests it.
+        A '1' of 'D1' (block CRC) does not count. """
+    flags = str(getattr(stat_id, 'id_str', '') or '').strip('[]').rsplit('-', 1)[-1]
+    return bool(_SID_B1_RE.search(flags))
+
+
 class BBSConnection:
     def __init__(self, bbs_obj, ax25_connection, tx=True):
         self._ax25_conn      = ax25_connection
@@ -425,6 +435,9 @@ class BBSConnection:
         for el in self._dest_stat_id.feat_flag:
             if el in self._my_stat_id.feat_flag:
                 self._feat_flag.append(str(el))
+        if '1' in self._feat_flag and not all((sid_has_b1(self._dest_stat_id), sid_has_b1(self._my_stat_id))):
+            # the SID parser takes any '1' (e.g. 'D1' = block CRC in OpenBCM/WinBox): B1 only from 'B1'..'B4'
+            self._feat_flag.remove('1')
         BBS_LOG.info(self._logTag + f'Features> {self._feat_flag}')
         if '$' not in self._feat_flag:
             return False
@@ -1477,11 +1490,11 @@ class BBSConnection:
     def _parse_msg(self, msg: b''):
         logTag = self._logTag + f"MSG-Parser> "
         bid, path_data, from_address, msg = parse_rx_mail(self._rx_msg_header, msg, self._logTag)
-        if POPT_CFG.get_BBS_cfg().get('enable_fwd', True):  # PMS Opt
-            if self._rx_msg_header[bid]['hold']:
-                self._rx_msg_header[bid]['flag']      = 'H'
-            else:
-                self._rx_msg_header[bid]['flag']      = '$'
+        # R41 (DEV-Koordination): a held mail is held also in PMS mode (forward off): never visible to users
+        if self._rx_msg_header[bid]['hold']:
+            self._rx_msg_header[bid]['flag']      = 'H'
+        elif POPT_CFG.get_BBS_cfg().get('enable_fwd', True):  # PMS Opt
+            self._rx_msg_header[bid]['flag']      = '$'
         #########################################
         # Statistics
         try:

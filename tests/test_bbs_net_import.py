@@ -62,11 +62,11 @@ def box(db, sysop='MD7SYP'):
     b._net_lock = threading.Lock()
     b._net_flush_next = 0
     b._net_prune_day = ''
-    b._port_handler = mock.Mock(spec=['get_routing_engine', 'get_MH'])
+    b._port_handler = mock.Mock(spec=['get_routing_engine', 'get_mh'])
     b._port_handler.get_routing_engine.return_value = None
     mh = mock.Mock()
     mh.mh_get_data_fm_call.side_effect = lambda c: c == 'MD5BBS'
-    b._port_handler.get_MH.return_value = mh
+    b._port_handler.get_mh.return_value = mh
     b._mb_rx_sender_known = lambda call: False
     b.queue_system_pn = mock.Mock(return_value=True)
     return b
