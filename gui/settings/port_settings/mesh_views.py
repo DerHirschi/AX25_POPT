@@ -141,7 +141,7 @@ class MeshSettingsView:
                             command=self._tab.set_need_reinit).grid(row=row, column=0, columnspan=2, sticky='w')
         row = self._limit_rows(frame, mesh_model.BRIDGE_KEYS, start_row=len(flags))
         ttk.Label(frame, text=self._get('mesh_bridge_nodes'), wraplength=380, justify='left'
-                  ).grid(row=row, column=0, columnspan=2, sticky='w', pady=(6, 2))
+                  ).grid(row=row, column=0, sticky='w', pady=(6, 2))
         fg, bg, cursor = text_colors(frame)
         self._nodes_text = tk.Text(frame, height=4, width=30, wrap='none', relief='flat', highlightthickness=1,
                                    fg=fg, bg=bg, insertbackground=cursor)
@@ -151,8 +151,8 @@ class MeshSettingsView:
         hint = self._get('mesh_bridge_hint')
         if self._hidden:
             hint = f"{hint}\n{self._get('mesh_meshcore_hint')}"
-        ttk.Label(frame, text=hint, wraplength=380, justify='left'
-                  ).grid(row=row + 2, column=0, columnspan=2, sticky='w', pady=(4, 0))
+        # behind ⓘ beside the table title: as text below the table it was cut by 22 px at +10 % fonts (22.12.)
+        info_icon(frame, hint).grid(row=row, column=1, sticky='w', padx=(6, 0), pady=(6, 2))
         return frame
 
     def _build_info(self, parent):
