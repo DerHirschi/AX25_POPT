@@ -20,6 +20,11 @@ import tempfile
 import threading
 import time
 
+try:
+    import fcntl
+except ImportError:     # Windows: no FIFOs either, DireWolfNet is skipped (HAS_AIR)
+    fcntl = None
+
 HOST = '127.0.0.1'
 DIREWOLF = shutil.which('direwolf')
 HAS_DIREWOLF = DIREWOLF is not None
@@ -57,15 +62,17 @@ def make_conf(kiss_port: int, channels: int = 1, extra: str = '', audio_out: str
 
 class DireWolfLive:
     def __init__(self, channels: int = 1, pty: bool = False, kiss_port: int = 0, extra_conf: str = '',
-                 timeout: float = 15.0, audio_out: str = 'null', calls=None, env=None, workdir: str = ''):
+                 timeout: float = 15.0, audio_out: str = 'null', calls=None, env=None, workdir: str = '',
+                 extra_args=()):
         self.kiss_port = kiss_port or free_kiss_port()
         self._own_dir = not workdir
         self.dir = workdir or tempfile.mkdtemp(prefix='popt_dw_')
         with open(os.path.join(self.dir, 'dw.conf'), 'w') as f:
             f.write(make_conf(self.kiss_port, channels, extra_conf, audio_out, calls))
         self.lines = []
+        self.times = []         # time.monotonic() of each line (when it was read)
         self._lock = threading.Lock()
-        args = [DIREWOLF, '-c', 'dw.conf', '-t', '0'] + (['-p'] if pty else [])
+        args = [DIREWOLF, '-c', 'dw.conf', '-t', '0'] + (['-p'] if pty else []) + list(extra_args)
         self.proc = subprocess.Popen(args, cwd=self.dir, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.STDOUT, env=env)
         self._th = threading.Thread(target=self._read, name='direwolf-live', daemon=True)
@@ -85,6 +92,7 @@ class DireWolfLive:
         for raw in self.proc.stdout:
             with self._lock:
                 self.lines.append(raw.decode('utf-8', 'replace').rstrip())
+                self.times.append(time.monotonic())
 
     def snapshot(self) -> list:
         with self._lock:
@@ -154,8 +162,9 @@ pcm.poptair {{
 }}
 """
 SYSTEM_ALSA_CONF = '/usr/share/alsa/alsa.conf'
+F_SETPIPE_SZ = getattr(fcntl, 'F_SETPIPE_SZ', 1031)      # Linux; the name exists from Python 3.10
 BYTES_PER_S = 44100 * 2         # Dire Wolf default: 44100 samples/s, 16 bit, mono
-HAS_AIR = HAS_DIREWOLF and os.path.exists(SYSTEM_ALSA_CONF) and hasattr(os, 'mkfifo')
+HAS_AIR = HAS_DIREWOLF and fcntl is not None and os.path.exists(SYSTEM_ALSA_CONF) and hasattr(os, 'mkfifo')
 NO_AIR = 'needs Dire Wolf, ALSA (alsa.conf) and FIFOs'
 
 
@@ -170,7 +179,7 @@ class DireWolfNet:
         <their call>' or WIDE1-1). net.dw[i].kiss_port is the KISS TCP port of instance i. """
     STEP = BYTES_PER_S // 50            # 20 ms of audio
 
-    def __init__(self, calls=('MD1DW', 'MD9DW'), digi=()):
+    def __init__(self, calls=('MD1DW', 'MD9DW'), digi=(), extra_conf: str = '', extra_args=()):
         self.dir = tempfile.mkdtemp(prefix='popt_dwnet_')
         self.dw = []
         self._tx = []                   # per instance: bytes it sent and the others did not hear yet
@@ -189,9 +198,9 @@ class DireWolfNet:
                 self._tx.append(bytearray())
                 # Dire Wolf opens its audio out (the FIFO) at start: the reader must be there first
                 self._start(self._read_tx, (i, fifo), f'dw-air-tx-{i}')
-                extra = 'DIGIPEAT 0 0 ^WIDE[12]-[12]$ ^NOALIAS$\n' if i in digi else ''
+                extra = extra_conf + ('DIGIPEAT 0 0 ^WIDE[12]-[12]$ ^NOALIAS$\n' if i in digi else '')
                 self.dw.append(DireWolfLive(audio_out='poptair', calls=[call], env=env, workdir=work,
-                                            extra_conf=extra))
+                                            extra_conf=extra, extra_args=extra_args))
             self._start(self._mix, (), 'dw-air-mix')
         except Exception:
             self.close()
@@ -203,9 +212,20 @@ class DireWolfNet:
         self._threads.append(th)
 
     def _read_tx(self, src: int, fifo: str):
+        """ reads the transmit audio only as fast as the mixer plays it: the full FIFO then holds Dire Wolf's
+            audio write back, so Dire Wolf's own idea of the end of sending is real (like a sound card) """
         try:
             with open(fifo, 'rb', buffering=0) as f:
+                try:
+                    fcntl.fcntl(f.fileno(), F_SETPIPE_SZ, 4096)     # small pipe: little audio in flight
+                except OSError:
+                    pass        # not Linux or not allowed: a larger pipe, sending ends up to ~0.7 s early
                 while not self._closing.is_set():
+                    with self._tx_lock:
+                        backlog = len(self._tx[src])
+                    if backlog >= self.STEP:
+                        time.sleep(0.005)
+                        continue
                     data = f.read(self.STEP)
                     if not data:
                         return                     # Dire Wolf ended
