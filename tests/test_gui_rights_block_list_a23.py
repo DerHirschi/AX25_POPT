@@ -125,6 +125,20 @@ class TestEditorField(_EditorCase):
         for seq in ('<Return>', '<FocusOut>'):
             self.assertTrue(win._block_entry.bind(seq), seq)
 
+    def test_typed_calls_saved_when_closed_by_the_x(self):
+        """ RECHTE>GUI-2-4: no FocusOut when the window is closed by its X """
+        win = self.open()
+        win.block_list_var.set('MD2ABC, MD4GHI')
+        win.tk.call(win.protocol('WM_DELETE_WINDOW'))
+        self.assertEqual(self.glb['block_list'], ['MD2ABC', 'MD4GHI'])
+        self.assertIsNone(self.tm.right_level_win)
+
+    def test_typed_calls_saved_by_the_close_button(self):
+        win = self.open()
+        win.block_list_var.set('MD5JKL')
+        win.close()
+        self.assertEqual(self.glb['block_list'], ['MD5JKL'])
+
     def test_other_global_rights_keep_the_list(self):
         win = self.open()
         win._save_glb_rights()

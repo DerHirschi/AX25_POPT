@@ -157,6 +157,8 @@ class RightLevelEditor(PoPTToplevel):
         self._block_hint = ttk.Label(grid, text=self._getTabStr('rights_block_list_hint'), wraplength=760,
                                      justify=tk.LEFT)
         self._block_hint.grid(row=3, column=0, columnspan=2, sticky="w", pady=(2, 0))
+        # RECHTE>GUI-2-4 NIT: closing by the window's X gives no reliable FocusOut - typed calls are saved there too
+        self.protocol("WM_DELETE_WINDOW", self._close_by_x)
 
         grid.columnconfigure(1, weight=1)
 
@@ -472,7 +474,14 @@ class RightLevelEditor(PoPTToplevel):
             USER_DB.clear_right_level(level_name)
             self._save_together()
 
+    def _close_by_x(self):
+        try:
+            self._save_block_list()
+        finally:
+            self.destroy_win()
+
     def close(self):
+        self._save_block_list()
         self._save_glb_rights()
         for level_name in self._levels.keys():
             self._save_level(level_name)
