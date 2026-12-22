@@ -10,8 +10,9 @@ APRS symbols for the text monitor (KOORDINATION>APRS-32 item 6). Core, no tkinte
                          other); it picks the colour of the own drawn icon (fnc/aprs_icon_draw.draw_own)
     COLORS            -> RGB of each group
 
-Only own data: the groups follow the symbol meanings of the APRS spec (APRS 1.01 appendix 2), no image or
-table of a foreign symbol set is used.
+The monitor shows the same icons as MH and the map (Koordination 22.12.): the image is
+root.guiIcon.get_aprs_icon_tab_16().get(symbol_of(pack)) - the icon files, overlays drawn on them, and the
+own icon only where a file is missing. The groups follow the symbol meanings of APRS 1.01 appendix 2.
 """
 import string
 

@@ -104,7 +104,8 @@ def draw_placeholder(size=(16, 16), char='?'):
 
 
 def draw_own(key, size=(16, 16)):
-    """ own icon of an APRS symbol, drawn in code only (KOORDINATION>APRS-32: no foreign symbol set):
+    """ own icon of an APRS symbol, drawn in code only (KOORDINATION>APRS-32): the fallback of
+    fnc/gui_fnc.APRSIconTab for a symbol without an icon file (or an overlay without its base file);
     primary table a disc, alternate table a rounded square, filled in the colour of the symbol group
     (ax25aprs/aprs_symbol.category), the symbol code (or the overlay character) in white on it.
     key: (table, code) or 'TC'; an invalid key gives the placeholder. """

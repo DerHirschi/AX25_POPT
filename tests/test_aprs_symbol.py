@@ -95,5 +95,31 @@ class TestDrawOwn(unittest.TestCase):
         self.assertEqual(draw_own('xx').size, (16, 16))      # placeholder
 
 
+class TestMonitorLookup(unittest.TestCase):
+    """ the monitor path: icon tab of MH/map, own icon only without a file """
+    def test_tab_uses_files_and_falls_back_to_own(self):
+        import os
+        import tkinter as tk
+        from unittest import mock
+        from fnc import gui_fnc
+        try:
+            root = tk.Tk()
+        except tk.TclError as ex:
+            self.skipTest(f'no display: {ex}')
+        self.addCleanup(root.destroy)
+        root.withdraw()
+        tab = gui_fnc.build_aprs_icon_tab((16, 16))
+        key = symbol_of(aprslib.parse(PACKETS['position'][0]))
+        if os.path.isdir(os.path.join('data', 'image', 'APRS_icons')):
+            self.assertIs(tab.get(key), dict.__getitem__(tab, key))      # the file icon
+        with mock.patch.object(gui_fnc, 'draw_own', wraps=gui_fnc.draw_own) as own:
+            self.assertIsNotNone(tab.get(('/', '|')))                    # reserved code: no file
+            self.assertIsNotNone(tab.get(('/', '|')))                    # cached: drawn once
+            own.assert_called_once_with(('/', '|'), (16, 16))
+            with mock.patch.object(gui_fnc.Image, 'open', side_effect=OSError):
+                self.assertIsNotNone(tab.get(('Q', '~')))                # overlay without base file
+            self.assertEqual(own.call_count, 2)
+
+
 if __name__ == '__main__':
     unittest.main()
