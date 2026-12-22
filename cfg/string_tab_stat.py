@@ -943,6 +943,70 @@ for _key, _texts in _AUDIT_FILE.items():
     _DE_EN[_key] = _texts[:2]
     _TR_STAT[_key] = _texts[2:]
 
+# L18: database state (core/statistics/db_provider) - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
+_DB_STATE = {
+    'stat_area_db': ('Datenbank', 'Database', 'Database', 'Base de données', 'Databáze', 'Baza danych',
+                     'Base de dados', 'Database', 'База данных', 'База даних', 'Base de datos'),
+    'stat_db_no_state': ('Datenbank-Status nicht verfügbar', 'Database state not available',
+                         'Databasestatus niet beschikbaar', 'État de la base indisponible',
+                         'Stav databáze není k dispozici',
+                         'Stan bazy niedostępny', 'Estado da base indisponível', 'Stato database non disponibile',
+                         'Состояние БД недоступно', 'Стан БД недоступний', 'Estado de la base no disponible'),
+    'stat_m_db_state': ('DB-Status', 'DB state', 'DB-status', 'État BD', 'Stav DB', 'Stan BD', 'Estado BD',
+                        'Stato DB', 'Состояние БД', 'Стан БД', 'Estado BD'),
+    'stat_m_db_conn_hist_cut': ('Verlauf ohne DB verworfen', 'History dropped without DB',
+                                'Historie zonder DB verwijderd', 'Historique perdu sans BD', 'Historie bez DB zahozena',
+                                'Historia odrzucona bez BD', 'Histórico descartado sem BD',
+                                'Cronologia scartata senza DB', 'История без БД отброшена',
+                                'Історія без БД відкинута', 'Historial descartado sin BD'),
+    'stat_db_none': ('Keine Datenbank seit dem Start: BBS-Mails, APRS-Daten und Statistik werden nicht gespeichert, '
+                     'der Verbindungsverlauf hält höchstens {limit} Einträge.',
+                     'No database since the start: BBS mails, APRS data and statistics are not stored, the '
+                     'connection history keeps at most {limit} entries.',
+                     'Geen database sinds de start: BBS-berichten, APRS-gegevens en statistiek worden niet '
+                     'opgeslagen, de verbindingshistorie houdt hoogstens {limit} items.',
+                     'Pas de base de données depuis le démarrage : messages BBS, données APRS et statistiques ne '
+                     'sont pas enregistrés, l’historique garde au plus {limit} entrées.',
+                     'Od startu bez databáze: zprávy BBS, data APRS a statistika se neukládají, historie spojení '
+                     'drží nejvýše {limit} záznamů.',
+                     'Brak bazy danych od startu: wiadomości BBS, dane APRS i statystyka nie są zapisywane, '
+                     'historia połączeń trzyma najwyżej {limit} wpisów.',
+                     'Sem base de dados desde o arranque: mensagens BBS, dados APRS e estatística não são guardados, '
+                     'o histórico guarda no máximo {limit} entradas.',
+                     'Nessun database dall’avvio: messaggi BBS, dati APRS e statistiche non vengono salvati, la '
+                     'cronologia tiene al massimo {limit} voci.',
+                     'Нет базы данных с момента запуска: письма BBS, данные APRS и статистика не сохраняются, '
+                     'история соединений хранит не более {limit} записей.',
+                     'Немає бази даних від запуску: листи BBS, дані APRS і статистика не зберігаються, історія '
+                     'з’єднань тримає не більше {limit} записів.',
+                     'Sin base de datos desde el inicio: los mensajes BBS, los datos APRS y la estadística no se '
+                     'guardan, el historial guarda como máximo {limit} entradas.'),
+    'stat_db_lost': ('Datenbank im Betrieb ausgefallen ({reason}).', 'Database lost in operation ({reason}).',
+                     'Database tijdens bedrijf uitgevallen ({reason}).',
+                     'Base de données perdue en fonctionnement ({reason}).', 'Databáze za provozu vypadla ({reason}).',
+                     'Baza danych padła w trakcie pracy ({reason}).',
+                     'Base de dados perdida em funcionamento ({reason}).',
+                     'Database perso durante il funzionamento ({reason}).',
+                     'База данных отказала во время работы ({reason}).',
+                     'База даних відмовила під час роботи ({reason}).',
+                     'Base de datos perdida en funcionamiento ({reason}).'),
+    'stat_db_conn_hist_cut': ('Verbindungsverlauf ohne Datenbank: {n} älteste Einträge verworfen '
+                              '(höchstens {limit}).',
+                              'Connection history without database: {n} oldest entries dropped (at most {limit}).',
+                              'Verbindingshistorie zonder database: {n} oudste items verwijderd (hoogstens {limit}).',
+                              'Historique sans base : {n} entrées les plus anciennes supprimées (au plus {limit}).',
+                              'Historie spojení bez databáze: zahozeno {n} nejstarších záznamů (nejvýše {limit}).',
+                              'Historia połączeń bez bazy: odrzucono {n} najstarszych wpisów (najwyżej {limit}).',
+                              'Histórico sem base de dados: {n} entradas mais antigas descartadas (máx. {limit}).',
+                              'Cronologia senza database: {n} voci più vecchie scartate (al massimo {limit}).',
+                              'История без базы данных: отброшено {n} старейших записей (не более {limit}).',
+                              'Історія без бази даних: відкинуто {n} найстаріших записів (не більше {limit}).',
+                              'Historial sin base de datos: {n} entradas más antiguas descartadas (máx. {limit}).'),
+}
+for _key, _texts in _DB_STATE.items():
+    _DE_EN[_key] = _texts[:2]
+    _TR_STAT[_key] = _texts[2:]
+
 # U5 (gap audit R42): station alarm R41 S3 in the MH window - DE, EN, NL, FR, CZ, PL, PT, IT, RU, UA, ESP
 _STATION_ALARM = {
     'sta_title': ('Stations-Alarm:', 'Station alarm:', 'Stationsalarm:', 'Alarme station :', 'Alarm stanice:',

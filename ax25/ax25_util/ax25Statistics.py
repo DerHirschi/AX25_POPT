@@ -312,6 +312,8 @@ class MH(MHList):
         self._conn_hist_reset     = False       # reset asked: delete the table in the tasker
         self._conn_hist_fails     = 0           # failed writes in a row
         self._conn_hist_retry_at  = 0.0         # monotonic time of the next try after a failure
+        self._conn_hist_nodb_dropped = 0        # L18: entries dropped by the cap without database (this run)
+        self._conn_hist_nodb_first = None       # L18: time.time() of the first such drop
 
     def _init_conn_hist_db(self, sql_db):
         """ At start, before the ports: table, import of the pickled history (repeatable, duplicates
@@ -354,6 +356,19 @@ class MH(MHList):
             logger.warning(f"MH: Conn-History: {len(unstorable)} entries not storable in the database "
                            f"(no readable time), kept in popt_cfg.popt")
         logger.info(f"MH: Conn-History in database, {len(newest)} newest entries loaded ({ms} ms)")
+
+    def conn_hist_store_state(self) -> dict:
+        """ L18: where the connection history is kept, for the statistics area 'database' (any thread, cheap).
+        in_db False = memory and popt_cfg.popt only, at most 'limit' entries; 'dropped' entries dropped by that
+        cap in this run, the first at 'first_drop' (time.time() or None). """
+        lock = getattr(self, '_conn_hist_lock', None)
+        if lock is None:
+            return {'in_db': False, 'count': 0, 'limit': 0, 'dropped': 0, 'first_drop': None}
+        with lock:
+            return {'in_db': self._conn_hist_db is not None, 'count': len(self._conn_hist),
+                    'limit': int(getattr(self, 'conn_hist_nodb_max', CONN_HIST_NODB_MAX) or 0),
+                    'dropped': int(getattr(self, '_conn_hist_nodb_dropped', 0)),
+                    'first_drop': getattr(self, '_conn_hist_nodb_first', None)}
 
     @staticmethod
     def _conn_hist_backup() -> bool:
@@ -405,6 +420,10 @@ class MH(MHList):
             return
         del self._conn_hist[:drop]
         self._conn_hist_start += drop
+        # L18 (gap audit T2): not only a log line - the statistics area 'database' shows it (conn_hist_store_state)
+        self._conn_hist_nodb_dropped = getattr(self, '_conn_hist_nodb_dropped', 0) + drop
+        if getattr(self, '_conn_hist_nodb_first', None) is None:
+            self._conn_hist_nodb_first = time.time()
         if not _NODB_CAP_WARNED:
             _NODB_CAP_WARNED.append(True)
             logger.warning(f"MH: Conn-History without database holds at most {limit} entries; the oldest are "

@@ -603,3 +603,24 @@ Quittierstand, den des Eigentümers. Das Audit-Fenster ändert nichts außer
 „gesehen“ über ack(); Anbieter ohne acks dimmt es nur lokal. Aktive Sperren
 sind keine Condition. Noch offen (A3): „Jetzt“-Liste im Fenster und neu/vorbei
 als Ereignis über den Hub.
+
+11. Anbieter „database“ (L18, core/statistics/db_provider.py)
+
+Ohne Datenbank kürzte der Verbindungsverlauf seine ältesten Einträge
+(CONN_HIST_NODB_MAX) nur mit einer Logzeile; BBS-Mails, APRS-Daten und
+Statistik wurden still nicht gespeichert. Der Anbieter zeigt das.
+  Quellen (ohne DB-Zugriff, jeder Thread): db.db_state() (DEV-DB:
+  ok, backend, lost_since, reason, dropped, fallback) und
+  MH.conn_hist_store_state() (in_db, count, limit, dropped, first_drop;
+  dropped = vom Deckel verworfene Einträge dieses Laufs).
+  Ursachen: db_none (keine DB seit dem Start, alarm), db_lost (im Betrieb
+  ausgefallen, alarm), db_fallback (MySQL-Treiber fehlt, SQLite läuft,
+  warn), conn_hist_cut (Verlauf ohne DB gekürzt, warn).
+  area 'system': kein eigener Reiter. KPIs db_ok (Einheit 'ok': ✔/✘,
+  Farbe nach schlimmster Ursache) und conn_hist_cut in der Übersicht; je
+  Ursache ein Ereignis (Zeit = Beginn, einmal je Lauf); conditions() für
+  CLI/Fernzugriff, solange die Ursache besteht.
+  Notify: Kategorie 'database' (ab Werk an, mit DEV-Core L2), einmal je
+  Ursache mit key = Ursache; db_lost meldet DEV-Core (L2) selbst.
+  Der Hub fragt Anbieter mit poll() alle POLL_S (60 s) im Leerlauf, damit
+  eine Ursache auch ohne offenes Fenster gemeldet wird.

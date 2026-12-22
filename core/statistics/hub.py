@@ -51,8 +51,10 @@ DEFAULT_PROVIDERS = (
     'core.routing.route_stat_provider:make',    # PRIO 73 R3: NET/ROM routes (DEV-NetRom)
     'ax25aprs.aprs_route_provider:make',        # PRIO 73 R4: APRS routes (DEV-APRS)
     'core.net_inventory.calls_provider:make',   # R41 S5 / D2: call audit from the network inventory (DEV-UserDB)
+    'core.statistics.db_provider:make',         # L18: database there? connection history cut without it
 )
 CACHE_MAX_AGE = 30.0
+POLL_S = 60.0          # L18: providers with poll() are asked this often while the hub is idle
 CACHE_MAX_KEYS = 200
 
 
@@ -394,9 +396,21 @@ class StatisticsHub:
         logger.info('Statistics: hub stopped')
         return True
 
+    def _poll(self):
+        """ L18: providers that watch a state (poll()) notice it without anybody looking (Notify) """
+        self._load_pending()
+        with self._lock:
+            provs = [p for p in self._providers.values() if callable(getattr(p, 'poll', None))]
+        for prov in provs:
+            self._call(prov, 'poll')
+
     def _worker(self):
         while self._running:
-            job = self._jobs.get()
+            try:
+                job = self._jobs.get(timeout=POLL_S)
+            except queue.Empty:
+                self._poll()
+                continue
             if job is None:
                 break
             key, kind, provider_id, args = job
