@@ -1092,6 +1092,18 @@ DOC = {
             'Vorgabe 16; auf langsamen Funklinks eher kleiner, damit NET/ROM-Verkehr nicht hinter IP wartet.',
             'Default 16; rather smaller on slow radio links so that NET/ROM traffic does not wait behind IP.'),
         gui=_IP),
+    'ip.limits.rx_max_info': Doc('ip', ('Längster IP-UI-Frame', 'Longest IP UI frame'),
+                                 ('Längere IP-Datagramme in einem UI-Frame werden verworfen; 0 = ohne Grenze. '
+                                  'Zusammengesetzte Datagramme auf Interlinks zählen nicht.',
+                                  'Longer IP datagrams in one UI frame are dropped; 0 = no limit. Datagrams '
+                                  'reassembled on interlinks do not count.'),
+                                 ('Wie TNN: nimmt aus Rücksicht auf FlexNet nur 256 Byte an.',
+                                  'Like TNN: takes only 256 bytes for FlexNet compatibility.'),
+        origin='TheNetNode',
+        advice=(
+            'Vorgabe 256 beibehalten; nur für Nachbarn mit größeren Frames erhöhen oder 0 setzen.',
+            'Keep the default 256; raise it or set 0 only for neighbours that send longer frames.'),
+        gui=_IP),
     'ip.ports.*.ip': Doc('ip', ('IP auf dem Port', 'IP on the port'), ('IP-Datagramme auf diesem Port zulassen.',
                                                                       'Allow IP datagrams on this port.'),
                          ('Vorgabe an.', 'Default on.'),

@@ -169,7 +169,7 @@ Only where PoPT differs from TNN.
 
 Keys (`core/routing/ip/ip_config.py`): `ip.my_ip`, `my_bits`, `routes` (with `dynamic`, like TNN RTDYNAMIC),
 `arp`, `kernel` (TUN, off by default), `ports`, `no_ip_links`, `limits` (`arp_per_min` 1, `icmp_per_sec` 1,
-`netrom_queue` 16). `params.autoipr` is 3.
+`netrom_queue` 16, `rx_max_info` 256). `params.autoipr` is 3.
 
 Local only (not visible):
 - Several stations report the same network: the first keeps route or ARP entry, the others wait and take over
@@ -185,6 +185,7 @@ Visible:
 | `no_ip_links` | IP option missing in INP reports to these links | – | `ip_service.py`, `netrom_l3.py` |
 | ARP requests | throttled per address, neighbour sees fewer ARP frames | per datagram | `ip_ax25.py` |
 | ICMP errors | limited to `icmp_per_sec` | – | `ip_service.py` |
+| Longest IP UI frame | `rx_max_info` 256, settable (0 = no limit); datagrams reassembled on interlinks are not limited | 256, fixed (manual, (ARP)) | `ip_ax25.py` |
 | IP over NET/ROM | queue over `netrom_queue`: dropped | – | `ip_netrom.py` |
 | AX.25 VC mode (ARP entry `VC`) | not built; such entries are sent as UI datagrams and counted (`ax25_vc_as_dg`). Not usable on DAMA ports, where the TNN manual requires VC. Planned after the switch (sketch S3) | AX.25 connection as IP link | `ip_ax25.py` |
 | Dynamic addresses for users (`IPR +`, `ARP +`) | not built; only the `D` flag of a route exists, users get "sysop only". Planned after the switch (sketch S4) | user gets an address from the dynamic range of the port (1 h after last use) and switches the connection to IP | `cli_cmd_ip.py` |
@@ -390,6 +391,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | IP over NET/ROM queue full | datagram dropped | `ip.limits.netrom_queue` 16 |
 | ARP | throttled per address | `ip.limits.arp_per_min` 1 |
 | ICMP errors | limited | `ip.limits.icmp_per_sec` 1 |
+| IP datagram in one UI frame longer than the limit | dropped, counter `ax25_rx_too_long` | `ip.limits.rx_max_info` 256 (0–4096, 0 = off) |
 | blocked caller (UserDB) | CONACK with choke | – |
 | frames from a refused auto station to the node call | dropped | – |
 | L2 queue of the next hop full | circuit holds new frames in the L4 | `params.l4_l2_queue` 4 (0–50, 0 = off) |
@@ -432,6 +434,7 @@ Same as TNN. PoPT-own state exists only for the fast measurement (count and phas
 | `POPT127` | R42 | 3.8 (d): L4 T1 also rests in the L2 window while L2 makes progress (NR-F5) | TNN, XRouter, BPQ: only fewer repeats |
 | `POPT127` | R42 | 3.8 (e): no second equal INFOACK while the last one waits in the L2 queue (NR-F6) | TNN, XRouter, BPQ: only fewer duplicate acks |
 | – | R42 | 3.12: circuits to a node gone from the node list end after `params.l4_node_gone` (60 s), DiscReq at once | TNN, XRouter, BPQ: not on the wire |
+| – | R42 | 3.6: IP datagrams in one UI frame longer than `ip.limits.rx_max_info` (256) are dropped, like TNN | TNN: same; others: longer IP UI frames are not taken |
 
 The L3RTT ident follows the PoPT minor version (`POPT` + middle part of the version string). Neighbours echo the
 L3RTT frame unchanged, so a new ident does not affect the measurement.

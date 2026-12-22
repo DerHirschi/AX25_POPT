@@ -1100,7 +1100,8 @@ class RoutingEngine:
             self.l3.rx_ui_broadcast(peer, payload)
         elif kind == 'ip_ui':
             _, port_id, pid, conf = event
-            self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper())
+            self.ip.rx_ax25(port_id, pid, bytes(conf.get('payload', b'')), str(conf.get('from_call_str', '')).upper(),
+                            single_frame=True)
         elif kind == 'ip_kernel_rx':
             self.ip.kernel_rx(event[1])
         elif kind == 'link_up':

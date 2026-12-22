@@ -9,12 +9,14 @@ Configuration of IP over NET/ROM / AX.25: routing['ip'] (AutoIPR lives in routin
     kernel                 enabled, dev, ip/bits of the host side (route to the kernel)
     ports                  {port_id: {'ip': bool, 'arp': bool}}  (TNN IPpar[].ipMode; default on)
     no_ip_links            link calls that get no IP options (own and learned) in INP updates
-    limits                 arp_per_min, icmp_per_sec, netrom_queue (frames in the L2 TX queue)
+    limits                 arp_per_min, icmp_per_sec, netrom_queue (frames in the L2 TX queue),
+                           rx_max_info (longest IP frame taken from AX.25, 0 = no limit; TNN manual
+                           (ARP): TNN takes only 256 bytes for FlexNet compatibility)
 """
 from core.routing.ip.ip_codec import parse_cidr, int2ip
 
-DEFAULT_LIMITS = dict(arp_per_min=1, icmp_per_sec=1, netrom_queue=16)
-LIMITS_RANGE = dict(arp_per_min=(1, 60), icmp_per_sec=(0, 100), netrom_queue=(0, 1000))
+DEFAULT_LIMITS = dict(arp_per_min=1, icmp_per_sec=1, netrom_queue=16, rx_max_info=256)
+LIMITS_RANGE = dict(arp_per_min=(1, 60), icmp_per_sec=(0, 100), netrom_queue=(0, 1000), rx_max_info=(0, 4096))
 
 
 def getNew_ip_cfg() -> dict:

@@ -166,9 +166,10 @@ class IpService:
     def rx_netrom(self, origin: str, payload: bytes):
         self.netrom.rx(origin, payload)
 
-    def rx_ax25(self, port_id: int, pid: int, data: bytes, from_call: str):
+    def rx_ax25(self, port_id: int, pid: int, data: bytes, from_call: str, single_frame: bool = False):
+        """single_frame: data is the info field of one UI frame (not reassembled from PID 0x08 segments)."""
         if pid == c.PID_IP:
-            self.ax25.rx_ip(port_id, from_call, data)
+            self.ax25.rx_ip(port_id, from_call, data, single_frame)
         elif pid == c.PID_ARP:
             self.ax25.rx_arp(port_id, data)
 
