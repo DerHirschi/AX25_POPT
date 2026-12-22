@@ -86,11 +86,20 @@ greift der Fallback (Abschnitt 5).
   Die Zeitbasis wird einmal je Weitergabe umgerechnet: `t_end + (time.time() − time.monotonic())`.
 - Neustart des Geräts und Schließen des Ports: Jeder noch wartende Frame einer Verbindung bekommt `none`.
   Beim Schließen meldet sich der Port vom Log-Hörer ab.
-- R42 (Regel 6): `is_frame_pending(frame_id)` → True, False oder None. Die Methode ist nur für den Port-Thread
-  und liest nur gespeicherten Zustand. Bei `ptt` antwortet sie aus `TxConfirm.is_waiting()`. Eine Wiederholung
-  hat eine neue ID, nach der alten gefragt ergibt sich None.
 - Hat die Verbindung `on_frame_transmitted` nicht, wird nichts aufgerufen, ohne Fehler. Ein Fehler im Aufruf
   wird geloggt und hält den Port nicht an.
+- Noch beim TNC (§5 Regel 6): `port.is_frame_pending(frame_id) -> Optional[bool]`.
+  - Die Verbindung fragt das nur, wenn T1 abläuft, und nur für ihren T1-Anker mit dessen aktueller
+    `tx_frame_id` (Pull).
+  - Ergebnis True: Der Zuordner ist an, und die id steht in `waiting_ids()`, also geschrieben, ohne `[kL]`-Zeile,
+    nicht bestätigt, nicht `none`.
+  - Ergebnis False: Die id wartet nicht (auf Sendung, bestätigt, `none`, nach Neustart oder alte id einer
+    Wiederholung).
+  - Ergebnis None: unbekannt (kein Zuordner, Zuordner aus, keine id, Zuordner ohne `waiting_ids()`, Fehler).
+  - Nur True hält T1 an; False und None heißen heutiges Verhalten.
+  - Die Methode liest nur gespeicherten Zustand, im Port-Thread, und sendet nichts.
+  - Ports ohne den Mixin (AXIP, AX.25-Kernel, AGW, …) haben sie nicht; die Verbindung holt sie mit `getattr`,
+    und eine fehlende Methode gilt wie None.
 
 ## 5. Regeln für die Zustandsmaschine (DEV-AX25)
 1. **Ohne Bestätigung** (`none`, Zuordner aus, Schalter aus): alles wie heute, T1 ab dem Einreihen.
