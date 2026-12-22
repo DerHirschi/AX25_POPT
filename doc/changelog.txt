@@ -2287,8 +2287,6 @@ Fixes:
 - Dateitransfer, AutoBIN-Senden selbst abgebrochen: Im QSO steht jetzt, wie viele Byte nicht gesendet wurden.
   Eine FBB (BPUT) kennt den Abbruch nicht und wartet weiter auf diese Byte – alles danach Getippte landet in der
   Datei; dann hilft nur Trennen. Der Hinweis sagt das.
-- Dateitransfer, AutoBIN-Senden abgebrochen: Der Verlauf und das FT-Protokoll zeigten die ganze Datei als
-  gesendet. Jetzt steht dort, was tatsächlich hinausging.
 - Start mit nicht beschreibbarem Log-Ordner (z. B. gehört er nach einem Start mit sudo root): PoPT brach beim
   Start mit einem Traceback ab. Jetzt nennt eine Zeile auf der Konsole (Deutsch und Englisch) den Ordner und den
   Grund, und PoPT läuft ohne diese Logdateien weiter. Sobald der Ordner wieder beschreibbar ist, wird geschrieben.
@@ -2300,8 +2298,6 @@ Fixes:
   wurden oder die der Partner mit „=“ (später) beantwortet hatte. Sie gehen jetzt beim nächsten Forward raus.
 - BBS-Forward: Hatte der Begrüßungstext der Partnerbox vor ihrer Kennung (SID) Umlaute, blieb ein Rest der
   Kennung im Empfangspuffer hängen und störte die folgenden Zeilen.
-- BBS-Forward: Ist „PN vor Bulletins“ aus, blieben Mails liegen, die beim Beenden von PoPT gerade gesendet
-  wurden oder die der Partner mit „=“ (später) beantwortet hatte. Sie gehen jetzt beim nächsten Forward raus.
 - BBS-Forward: Riss die Verbindung ab, während unsere Mails noch unterwegs waren, meldete der Timeout „waiting
   for proposals“. Jetzt steht dort, wie viele Mails gesendet wurden und ob noch Bytes in der Leitung hingen.
 - BBS-Umlaute: Titel aus Windows-Programmen (cp1252, z. B. mit €) wurden als DOS-Zeichen gezeigt („Ç … ⁿ“). Ein
