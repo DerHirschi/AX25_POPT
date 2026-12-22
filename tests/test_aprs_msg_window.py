@@ -102,13 +102,82 @@ class TestMessageWindow(unittest.TestCase):
         win._destroy_win()
         self.assertIsNone(self.mgr.aprs_pn_msg_win)
 
-    def test_fits_1280(self):
+    def _win(self):
         from gui.aprs.guiAPRS_SMS.guiAPRS_msg_win import APRSMessageWindow
         win = APRSMessageWindow(self.win_root)
         self.root.update()
-        self.assertLessEqual(win.winfo_reqwidth(), 1280)
-        self.assertLessEqual(win.winfo_reqheight(), 690)
+        return win
+
+    def test_fits_all_languages(self):
+        """ GUI>APRS-16 item 5: no cut at 1280x720 and 1536x810, normal and +10 % fonts, every language """
+        from cfg.constant import LANG_IND
+        from gui.gui_classes.guiCL_fit import overflow, scale_fonts
+        bad = []
+        for factor in (1.0, 1.1):
+            if factor != 1.0:
+                scale_fonts(self.root, factor)
+            for lang in sorted(LANG_IND.values()):
+                with mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_guiCFG_language',
+                                return_value=lang):
+                    win = self._win()
+                    for width, height in ((1280, 720), (1536, 810)):
+                        win.geometry(f'{width - 40}x{height - 80}+0+0')
+                        for tab in win._nb.tabs():
+                            win._nb.select(tab)
+                            self.root.update()
+                            cut = overflow(win)
+                            if cut:
+                                bad.append((factor, lang, width, win._nb.tab(tab, 'text'), cut[:2]))
+                    win._destroy_win()
+        self.assertEqual(bad, [])
+
+    def test_theme_count_and_tips(self):
+        win = self._win()
+        from gui.aprs.guiAPRS_SMS import guiAPRS_msg_win as mod
+        self.assertEqual(win._text.tag_cget('sel_bubble', 'background'), mod.COLORS['sel'][0])
+        with mock.patch.object(mod, 'is_dark', return_value=True):
+            win._apply_theme()
+        self.assertEqual(win._text.tag_cget('sel_bubble', 'background'), mod.COLORS['sel'][1])
+        self.assertEqual(win._text.tag_cget('meta', 'foreground'), mod.COLORS['meta'][1])
+        win._conv_tree.selection_set('MD9OWN|MD1AAA')
+        self.root.update()
+        win._out_var.set('x' * 68)
+        self.assertEqual(str(win._send_btn.cget('state')), 'disabled')
+        self.assertTrue(str(win._count_lbl.cget('foreground')))
+        win._send()
+        self.assertEqual(self.ais.sent, [])                          # over 67 characters: nothing sent
+        win._out_var.set('ok')
+        self.assertEqual(str(win._send_btn.cget('state')), 'normal')
+        tip = win.bubble_info(1)                                    # own message, given up after 6 tries
+        self.assertIn('6', tip)
+        self.assertIn('WIDE1-1', tip)
+        self.assertIn('2', win.bubble_info(0))                       # two ways
+        self.assertEqual(win.bubble_info(None), '')
+        self.assertEqual(win._conv_tree.heading('new', 'text'), '✉')
         win._destroy_win()
+
+    def test_map_folded_and_layout_kept(self):
+        saved = {}
+        with mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.get_CFG_aprs_ais',
+                        side_effect=lambda: dict(saved)), \
+                mock.patch('gui.aprs.guiAPRS_SMS.guiAPRS_msg_win.POPT_CFG.set_CFG_aprs_ais',
+                           side_effect=lambda cfg: saved.update(cfg)):
+            win = self._win()
+            self.assertEqual(len(win._side_pw.panes()), 1)           # map folded: schema has all the room
+            width = win._pw.winfo_width()
+            win._pw.sashpos(0, int(width * 0.3))
+            win._pw.sashpos(1, int(width * 0.6))
+            self.root.update()
+            win._destroy_win()
+            layout = saved['aprs_msgwin_layout']
+            self.assertFalse(layout['map'])
+            self.assertAlmostEqual(layout['main'][0], 0.3, delta=0.03)
+            win = self._win()
+            self.assertAlmostEqual(win._pw.sashpos(0) / win._pw.winfo_width(), 0.3, delta=0.03)
+            win._destroy_win()
+            saved['aprs_msgwin_layout'] = {'main': [5, 'x'], 'side': None}   # unreadable: Tk's division
+            win = self._win()
+            win._destroy_win()
 
 
 if __name__ == '__main__':

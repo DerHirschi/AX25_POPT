@@ -9,13 +9,17 @@ The data come from the Tk-free view model ax25aprs/aprs_msg_view.py; the route f
 (schema: route_schema.RouteSchema). Sending uses the same core call as the old window
 (APRSmain.send_aprs_text_msg) - the send behaviour is unchanged. The map is built only when switched on
 (no tiles are loaded before).
+Review DEV-GUI (GUI>APRS-16): measured columns, theme colours (is_dark), map folded away without taking room,
+sash positions and map state kept in the APRS config ('aprs_msgwin_layout', as ratios), status tooltips,
+counter red over 67 characters, context menu only copy / info (N5).
 Same entry points as the old window for the toplevel manager: update_aprs_msg(), update_spooler_tree().
 """
 import time
 import tkinter as tk
+import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
-from ax25aprs.aprs_msg_store import can_resend, msg_default_path, retry_params
+from ax25aprs.aprs_msg_store import can_resend, msg_default_path, msg_status, retry_params
 from ax25aprs.aprs_msg_view import bubble_routes, conversations, thread
 from cfg.constant import COLOR_MAP
 from cfg.logger_config import logger
@@ -23,13 +27,39 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import convert_umlaute_to_ascii, get_strTab, tk_filter_bad_chars
 from gui.aprs.guiAPRS_SMS.guiAPRSnewMSG import NewMessageWindow
 from gui.aprs.guiAPRS_SMS.route_schema import RouteSchema, to_map
+from gui.gui_classes.guiCL_info import info_icon
+from gui.gui_classes.guiCL_tooltip import HeadingTip, Tooltip
 from gui.routing.common import theme_background, theme_foreground
+from gui.settings.port_settings.common import is_dark
 
 MSG_MAX_CHARS = 67
+LAYOUT_KEY = 'aprs_msgwin_layout'
+SASH_RANGE = (0.08, 0.92)
+# (light, dark): selected bubble, meta line (GUI>APRS-16 item 2)
+COLORS = {'sel': ('#cfe3f0', '#2d4a5e'), 'meta': ('grey45', 'grey65'), 'over': ('#c00000', '#ff7070')}
+STATUS_TIP = {'queued': 'aprs_mw_tip_queued', 'sent': 'aprs_mw_tip_sent', 'ack': 'aprs_mw_tip_ack',
+              'rej': 'aprs_mw_tip_rej', 'timeout': 'aprs_mw_tip_timeout', 'resent': 'aprs_mw_tip_resent',
+              'noack': 'aprs_mw_tip_noack', 'old': 'aprs_mw_tip_old'}
 
 
 def _tr(key):
     return get_strTab(key, POPT_CFG.get_guiCFG_language())
+
+
+def _measure(widget, text: str, font: str = 'TkDefaultFont') -> int:
+    try:
+        return tkfont.Font(root=widget, name=font, exists=True).measure(text)
+    except tk.TclError:
+        return 8 * len(text)
+
+
+def setup_columns(tree, specs):
+    """ specs: (column, heading, longest expected content, stretch, anchor); width measured in the fonts
+    (GUI>APRS-15/16: DejaVu Sans and +10 % fonts must fit), only the stretch column grows """
+    for col, head, sample, stretch, anchor in specs:
+        tree.heading(col, text=head)
+        width = max(_measure(tree, head, 'TkHeadingFont'), _measure(tree, sample)) + 16
+        tree.column(col, width=width, minwidth=min(width, 60) if stretch else width, stretch=stretch, anchor=anchor)
 
 
 class APRSMessageWindow(tk.Toplevel):
@@ -56,10 +86,126 @@ class APRSMessageWindow(tk.Toplevel):
         self._refresh_job = None
         self._map = self._layer = None
         self._build()
+        self._apply_theme()
+        self.bind('<<ThemeChanged>>', lambda _e: self._apply_theme(), add='+')
         root_win.toplevel_manager.aprs_pn_msg_win = self
         self._refresh()
         self.update_spooler_tree()
+        self._restore_layout()
         self.lift()
+
+    # ------------------------------------------------------------------ theme / layout
+    def _color(self, name):
+        return COLORS[name][1 if is_dark(self) else 0]
+
+    def _apply_theme(self):
+        self._text.tag_configure('meta', foreground=self._color('meta'))
+        self._text.tag_configure('sel_bubble', background=self._color('sel'))
+        self._on_count()
+
+    def _on_count(self):
+        n = len(convert_umlaute_to_ascii(self._out_var.get()))
+        self._count_var.set(f'{n}/{MSG_MAX_CHARS}')
+        over = n > MSG_MAX_CHARS
+        self._count_lbl.configure(foreground=self._color('over') if over else '')
+        self._send_btn.configure(state='disabled' if over else 'normal')
+
+    def _layout(self) -> dict:
+        """ sash positions as ratios of the pane size (they fit any later window size) and the map state """
+        out = {'map': bool(self._map_var.get())}
+        try:
+            width = max(self._pw.winfo_width(), 1)
+            out['main'] = [round(self._pw.sashpos(i) / width, 3) for i in range(len(self._pw.panes()) - 1)]
+            if len(self._side_pw.panes()) > 1:
+                out['side'] = round(self._side_pw.sashpos(0) / max(self._side_pw.winfo_height(), 1), 3)
+        except tk.TclError:
+            pass                        # window already half gone: keep what we have
+        return out
+
+    def _save_layout(self):
+        try:
+            layout = self._layout()
+            cfg = POPT_CFG.get_CFG_aprs_ais()
+            if cfg.get(LAYOUT_KEY) != layout:
+                cfg[LAYOUT_KEY] = layout
+                POPT_CFG.set_CFG_aprs_ais(cfg)
+        except Exception as ex:         # the layout is a nicety, closing must go on
+            logger.warning(f'APRS messages: layout not saved: {ex!r}')
+
+    def _restore_layout(self):
+        layout = POPT_CFG.get_CFG_aprs_ais().get(LAYOUT_KEY) or {}
+        if not isinstance(layout, dict):
+            return
+        if layout.get('map'):
+            self._map_var.set(True)
+            self._toggle_map()
+        self.update_idletasks()
+        lo, hi = SASH_RANGE
+        try:
+            main = [min(max(float(r), lo), hi) for r in list(layout.get('main') or [])[:2]]
+            if len(main) == 2 and main[0] < main[1]:
+                width = self._pw.winfo_width()
+                for i, ratio in enumerate(main):
+                    self._pw.sashpos(i, int(ratio * width))
+            if layout.get('side') is not None and len(self._side_pw.panes()) > 1:
+                self._side_pw.sashpos(0, int(min(max(float(layout['side']), lo), hi) *
+                                             self._side_pw.winfo_height()))
+        except (tk.TclError, TypeError, ValueError):
+            pass                        # unreadable layout: Tk's own division stays
+
+    # ------------------------------------------------------------------ bubble tooltip / menu
+    def _bubble_at(self, x, y):
+        index = self._text.index(f'@{x},{y}')
+        for tag in self._text.tag_names(index):
+            if tag[:1] == 'b' and tag[1:].isdigit() and int(tag[1:]) < len(self._bubbles):
+                return int(tag[1:])
+        return None
+
+    def _on_text_motion(self, event):
+        idx = self._bubble_at(event.x, event.y)
+        if idx != self._hover:
+            self._hover = idx
+            self._bubble_tip.set_text(self._bubble_tip_text)
+
+    def bubble_info(self, idx) -> str:
+        """ long text of a bubble: status in words (GUI>APRS-16 item 6: '× 6/6' alone says too little), path """
+        if idx is None or idx >= len(self._bubbles):
+            return ''
+        bubble = self._bubbles[idx]
+        msg = bubble['msg'] or {}
+        lines = []
+        if bubble['dir'] == 'out':
+            state = msg_status(msg)
+            key = STATUS_TIP.get(state)
+            if key:
+                lines.append(_tr(key).format(int(msg.get('tries', 0) or 0), retry_params()[2]))
+        path = msg.get('path') or []
+        if path:
+            lines.append(f"{_tr('aprs_mw_path')} {','.join(str(p) for p in path)}")
+        if bubble['copies']:
+            lines.append(f"{bubble['copies'] + 1} {_tr('aprs_mw_copies')}")
+        return '\n'.join(lines)
+
+    def _bubble_tip_text(self):
+        return self.bubble_info(self._hover)
+
+    def _bubble_menu(self, event):
+        """ N5: only copy and info, never send again from a context menu """
+        idx = self._bubble_at(event.x, event.y)
+        if idx is None:
+            return
+        menu = tk.Menu(self, tearoff=0)
+        menu.add_command(label=_tr('aprs_mw_copy'), command=lambda: self._copy_bubble(idx))
+        menu.add_command(label=_tr('aprs_mw_info'), command=lambda: messagebox.showinfo(
+            title=_tr('aprs_mw_info'), message=self.bubble_info(idx) or self._bubbles[idx]['text'], parent=self))
+        try:
+            menu.tk_popup(event.x_root, event.y_root)
+        finally:
+            menu.grab_release()
+
+    def _copy_bubble(self, idx):
+        self.clipboard_clear()
+        self.clipboard_append(self._bubbles[idx]['text'])
 
     # ------------------------------------------------------------------ build
     def _build(self):
@@ -93,10 +239,9 @@ class APRSMessageWindow(tk.Toplevel):
         self._pw.add(side, weight=2)
         # conversations
         self._conv_tree = ttk.Treeview(left, columns=('peer', 'new'), show='headings', selectmode='browse')
-        self._conv_tree.heading('peer', text=_tr('aprs_mw_partner'))
-        self._conv_tree.heading('new', text=_tr('aprs_mw_new_count'))
-        self._conv_tree.column('peer', width=140, stretch=True)
-        self._conv_tree.column('new', width=50, stretch=False, anchor='e')
+        setup_columns(self._conv_tree, (('peer', _tr('aprs_mw_partner'), 'MD1AAA-15', True, 'w'),
+                                        ('new', '✉', '999', False, 'e')))
+        HeadingTip(self._conv_tree, lambda col: _tr('aprs_mw_new_count') if col == 'new' else '')
         sb = ttk.Scrollbar(left, orient='vertical', command=self._conv_tree.yview)
         self._conv_tree.configure(yscrollcommand=sb.set)
         sb.pack(side='right', fill='y')
@@ -115,8 +260,11 @@ class APRSMessageWindow(tk.Toplevel):
         self._text.pack(fill='both', expand=True)
         self._text.tag_configure('in', lmargin1=6, lmargin2=6, rmargin=80)
         self._text.tag_configure('out', justify='right', lmargin1=80, lmargin2=80, rmargin=6)
-        self._text.tag_configure('meta', font='TkSmallCaptionFont', foreground='#777777')
-        self._text.tag_configure('sel_bubble', background='#cfe3f0')
+        self._text.tag_configure('meta', font='TkSmallCaptionFont')
+        self._hover = None
+        self._bubble_tip = Tooltip(self._text, self._bubble_tip_text, focus=False)
+        self._text.bind('<Motion>', self._on_text_motion, add='+')
+        self._text.bind('<Button-3>', self._bubble_menu, add='+')
         inp = ttk.Frame(mid)
         inp.pack(fill='x', pady=(4, 0))
         self._out_var = tk.StringVar(self, value='')
@@ -124,21 +272,22 @@ class APRSMessageWindow(tk.Toplevel):
         self._out_entry.pack(side='left', fill='x', expand=True)
         self._out_entry.bind('<Return>', self._send)
         self._count_var = tk.StringVar(self, value=f'0/{MSG_MAX_CHARS}')
-        ttk.Label(inp, textvariable=self._count_var, width=6).pack(side='left', padx=4)
-        self._out_var.trace_add('write', lambda *_a: self._count_var.set(
-            f'{len(convert_umlaute_to_ascii(self._out_var.get()))}/{MSG_MAX_CHARS}'))
+        self._count_lbl = ttk.Label(inp, textvariable=self._count_var, width=6)
+        self._count_lbl.pack(side='left', padx=4)
+        self._out_var.trace_add('write', lambda *_a: self._on_count())
         inp2 = ttk.Frame(mid)
         inp2.pack(fill='x', pady=(2, 0))
         ttk.Label(inp2, text=_tr('aprs_mw_path')).pack(side='left')
         self._path_var = tk.StringVar(self, value='')
-        self._path_box = ttk.Combobox(inp2, textvariable=self._path_var, width=22)
-        self._path_box.pack(side='left', padx=4)
-        self._ack_var = tk.BooleanVar(self, value=True)
-        ttk.Checkbutton(inp2, text=_tr('aprs_mw_ack'), variable=self._ack_var).pack(side='left', padx=4)
+        # buttons packed first: with long texts (NL/FR, DejaVu +10 %) the path box gives way, not the buttons
         self._send_btn = ttk.Button(inp2, text=_tr('aprs_mw_send'), command=self._send)
         self._send_btn.pack(side='right')
         self._resend_btn = ttk.Button(inp2, text=_tr('aprs_msg_resend'), command=self._resend, state='disabled')
         self._resend_btn.pack(side='right', padx=4)
+        self._ack_var = tk.BooleanVar(self, value=True)
+        ttk.Checkbutton(inp2, text=_tr('aprs_mw_ack'), variable=self._ack_var).pack(side='right', padx=4)
+        self._path_box = ttk.Combobox(inp2, textvariable=self._path_var, width=10)
+        self._path_box.pack(side='left', padx=4, fill='x', expand=True)
         # side frame: route schema (top) / map (bottom)
         top = ttk.Frame(side)
         top.pack(fill='x')
@@ -147,19 +296,18 @@ class APRSMessageWindow(tk.Toplevel):
         for val, key in (('last', 'aprs_mw_route_last'), ('sel', 'aprs_mw_route_sel')):
             ttk.Radiobutton(top, text=_tr(key), value=val, variable=self._route_mode,
                             command=self._show_route).pack(side='left', padx=2)
-        side_pw = ttk.PanedWindow(side, orient='vertical')
-        side_pw.pack(fill='both', expand=True)
-        sch_f = ttk.Frame(side_pw)
-        self._map_f = ttk.Frame(side_pw)
-        side_pw.add(sch_f, weight=1)
-        side_pw.add(self._map_f, weight=1)
+        # map folded away by default: it takes no room and loads no tiles (GUI>APRS-16 item 4)
+        info_icon(top, _tr('aprs_mw_map_note')).pack(side='right')
+        self._map_var = tk.BooleanVar(self, value=False)
+        ttk.Checkbutton(top, text=_tr('aprs_mw_map'), variable=self._map_var,
+                        command=self._toggle_map).pack(side='right', padx=(6, 2))
+        self._side_pw = ttk.PanedWindow(side, orient='vertical')
+        self._side_pw.pack(fill='both', expand=True)
+        sch_f = ttk.Frame(self._side_pw)
+        self._map_f = ttk.Frame(self._side_pw)
+        self._side_pw.add(sch_f, weight=1)
         self._schema = RouteSchema(sch_f, height=150, background=theme_background(self) or 'white')
         self._schema.pack(fill='both', expand=True)
-        self._map_var = tk.BooleanVar(self, value=False)
-        ttk.Checkbutton(self._map_f, text=_tr('aprs_mw_map'), variable=self._map_var,
-                        command=self._toggle_map).pack(anchor='w')
-        self._map_note = ttk.Label(self._map_f, text=_tr('aprs_mw_map_note'), foreground='#777777')
-        self._map_note.pack(anchor='w')
 
     def _build_bulletins(self, tab):
         top = ttk.Frame(tab)
@@ -171,11 +319,11 @@ class APRSMessageWindow(tk.Toplevel):
         self._group_box.bind('<<ComboboxSelected>>', lambda _e: self._fill_bulletins())
         cols = ('from', 'id', 'group', 'text', 'last', 'port')
         self._bln_tree = ttk.Treeview(tab, columns=cols, show='headings')
-        for col, key, width, stretch in (('from', 'aprs_mw_from', 90, False), ('id', 'ID', 40, False),
-                                         ('group', 'aprs_mw_group', 70, False), ('text', 'aprs_mw_text', 400, True),
-                                         ('last', 'aprs_mw_last', 110, False), ('port', 'Port', 60, False)):
-            self._bln_tree.heading(col, text=_tr(key) if key.startswith('aprs_') else key)
-            self._bln_tree.column(col, width=width, stretch=stretch)
+        setup_columns(self._bln_tree, (('from', _tr('aprs_mw_from'), 'MD1AAA-15', False, 'w'),
+                                       ('id', 'ID', 'W', False, 'w'), ('group', _tr('aprs_mw_group'), 'WXXXX', False, 'w'),
+                                       ('text', _tr('aprs_mw_text'), 'x' * 20, True, 'w'),
+                                       ('last', _tr('aprs_mw_last'), '22.12. 23:59', False, 'w'),
+                                       ('port', 'Port', 'I-NET', False, 'w')))
         sb = ttk.Scrollbar(tab, orient='vertical', command=self._bln_tree.yview)
         self._bln_tree.configure(yscrollcommand=sb.set)
         sb.pack(side='right', fill='y')
@@ -188,10 +336,10 @@ class APRSMessageWindow(tk.Toplevel):
         ttk.Button(btns, text=_tr('aprs_mw_reset'), command=self._btn_reset_spooler).pack(side='right', padx=2)
         cols = ('addr', 'port', 'no', 'tries', 'next')
         self._out_tree = ttk.Treeview(tab, columns=cols, show='headings')
-        for col, key, width in (('addr', 'aprs_mw_to', 200), ('port', 'Port', 60), ('no', 'Msg#', 60),
-                                ('tries', 'aprs_mw_tries', 80), ('next', 'aprs_mw_next', 90)):
-            self._out_tree.heading(col, text=_tr(key) if key.startswith('aprs_') else key)
-            self._out_tree.column(col, width=width, stretch=col == 'addr')
+        setup_columns(self._out_tree, (('addr', _tr('aprs_mw_to'), 'MD1AAA-15:MD2BBB-15', True, 'w'),
+                                       ('port', 'Port', 'I-NET', False, 'w'), ('no', 'Msg#', '99999', False, 'e'),
+                                       ('tries', _tr('aprs_mw_tries'), '6/6', False, 'e'),
+                                       ('next', _tr('aprs_mw_next'), '9999', False, 'e')))
         self._out_tree.pack(fill='both', expand=True)
 
     # ------------------------------------------------------------------ data
@@ -315,14 +463,19 @@ class APRSMessageWindow(tk.Toplevel):
                 logger.warning(f'APRS messages: map: {ex!r}')
 
     def _toggle_map(self):
-        if not self._map_var.get() or self._map is not None:
+        if not self._map_var.get():
+            if str(self._map_f) in self._side_pw.panes():
+                self._side_pw.forget(self._map_f)
+            return
+        if str(self._map_f) not in self._side_pw.panes():
+            self._side_pw.add(self._map_f, weight=1)
+        if self._map is not None:
             return
         try:
             from gui.MapView.tkMapView_override import SafeTkinterMapView
             from gui.routing.common import map_palette
             from gui.routing.map_layer import NetworkMapLayer
             self._map = SafeTkinterMapView(root_win=self, master=self._map_f, corner_radius=0)
-            self._map_note.pack_forget()
             self._map.pack(fill='both', expand=True)
             ais = POPT_CFG.get_CFG_aprs_ais()
             self._map.set_position(ais.get('ais_lat', 0.0), ais.get('ais_lon', 0.0))
@@ -393,6 +546,8 @@ class APRSMessageWindow(tk.Toplevel):
         if not self._conv_key:
             return
         msg = self._out_var.get().strip()
+        if len(convert_umlaute_to_ascii(msg)) > MSG_MAX_CHARS:
+            return
         own, peer = self._sender_var.get(), self._conv_key[1]
         port = self._conv_port()
         if not (msg and own and peer and port) or own == peer:
@@ -444,6 +599,7 @@ class APRSMessageWindow(tk.Toplevel):
             self.new_msg_win.destroy_win()
         if self._refresh_job is not None:
             self.after_cancel(self._refresh_job)
+        self._save_layout()
         self._root_cl.toplevel_manager.aprs_pn_msg_win = None
         self.destroy()
 
