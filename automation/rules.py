@@ -712,7 +712,9 @@ class RuleEngine:
             events, self._events = tuple(self._events), []
             dx_events, self._dx_events = tuple(self._dx_events), []
         for rule in self._rules:
-            if not rule.get('enabled', True):
+            if not rule.get('enabled', True) or rule.get('imported'):
+                # an imported rule never runs, whatever 'enabled' says, until the sysop switches it on here
+                # (rules_store.switch_on removes the mark); SECURITY>CLI-28 SOLL 1: also not by RULE FIRE
                 continue
             st = self._state.setdefault(rule['id'], _RuleState())
             try:
