@@ -23,6 +23,7 @@ from cfg.default_config import getNew_station_cfg, getNew_port_cfg
 from fnc.str_fnc import get_strTab
 from gui.settings.guiKISS_Settings import GuiKissSettings
 from gui.settings.port_settings import model, mesh_model, direwolf_model, agw_model, device_model, protocol_model
+from gui.settings.port_settings import link_model
 from gui.gui_classes.guiCL_tooltip import Tooltip
 from gui.gui_classes import guiCL_wheel
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -391,7 +392,35 @@ class PortSetTab:
             self._build_device(frame).grid(row=4, column=0, columnspan=4, sticky='w', pady=(4, 0))
         if device_model.GROUP_TNC in groups:
             self._build_tnc_probe(frame).grid(row=5, column=0, columnspan=4, sticky='w', pady=(4, 0))
+        if groups & {link_model.GROUP_AXIP, link_model.GROUP_KERNEL}:
+            self._build_link(frame, groups).grid(row=6, column=0, columnspan=4, sticky='w', pady=(4, 0))
         return frame
+
+    def _link_form(self) -> dict:
+        return self._form.setdefault('link', link_model.form_of(self.port_setting))
+
+    def _build_link(self, parent, groups):
+        """ U4: AXIP full duplex and watch, kernel foreign frames (values: link_model) """
+        form = self._link_form()
+        row = ttk.Frame(parent)
+        if link_model.GROUP_AXIP in groups:
+            for col, (field, _key) in enumerate(link_model.BOOL_FIELDS):
+                box = ttk.Checkbutton(row, text=self._get(link_model.FIELD_LABELS[field]),
+                                      variable=self._var(field, tk.BooleanVar, form[field]))
+                box.grid(row=0, column=col, sticky='w', padx=(0, 18))
+                Tooltip(box, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+        if link_model.GROUP_KERNEL in groups:
+            field = link_model.KERNEL_FIELD[0]
+            ttk.Label(row, text=self._get(link_model.FIELD_LABELS[field])).grid(row=0, column=0, sticky='w',
+                                                                                padx=(0, 6))
+            self._kernel_out_names = [(mode, self._get(label)) for mode, label in link_model.MODE_LABELS.items()]
+            var = self._var(field, tk.StringVar, dict(self._kernel_out_names)[form[field]])
+            box = ttk.Combobox(row, textvariable=var, state='readonly', width=16,
+                               values=[text for _mode, text in self._kernel_out_names])
+            box.grid(row=0, column=1, sticky='w')
+            box.bind('<<ComboboxSelected>>', self.set_need_reinit)
+            Tooltip(box, self._get(link_model.FIELD_LABELS[field] + '_tip'))
+        return row
 
     def _device_form(self) -> dict:
         return self._form.setdefault('device', device_model.form_of(self.port_setting))
@@ -667,7 +696,8 @@ class PortSetTab:
                                                ('t2e_grp_dama_slave', protocol_model.EXPERT_SLAVE),
                                                ('t2e_grp_dama_master', protocol_model.EXPERT_MASTER),
                                                ('t2e_grp_ack', protocol_model.EXPERT_ACK),
-                                               ('t2e_grp_gateway', protocol_model.EXPERT_GW))):
+                                               ('t2e_grp_gateway', protocol_model.EXPERT_GW),
+                                               ('t2e_grp_digi', protocol_model.EXPERT_DIGI))):
             sub = self._proto_flow.add(ttk.LabelFrame(self._proto_expert, text=self._get(title), padding=(6, 2)))
             # R42 fit: two columns were up to 60 px too high at 1280x720 (themes classic/clam, +10 %), three were
             # too wide in PL/RU/UA (up to 1173 px): labels wrap at EXPERT_LABEL_WRAP, rows 1 px apart, and
@@ -1071,6 +1101,14 @@ class PortSetTab:
                 device[name] = bool(self._vars[name].get())
         if 'dev_backoff' in self._vars:
             device['dev_backoff'] = self._vars['dev_backoff'].get()
+        link = self._link_form()
+        for field, _key in link_model.BOOL_FIELDS:
+            if field in self._vars:
+                link[field] = bool(self._vars[field].get())
+        field = link_model.KERNEL_FIELD[0]
+        if field in self._vars:
+            by_text = {text: mode for mode, text in getattr(self, '_kernel_out_names', ())}
+            link[field] = by_text.get(self._vars[field].get(), link.get(field))
 
     def _type_defaults(self):
         """ U2c B3: a NEW port takes the factory values of the chosen type; R42 B-0141: the TX confirmation of

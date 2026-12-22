@@ -23,6 +23,7 @@ from gui.settings.port_settings import mesh_model
 from gui.settings.port_settings import direwolf_model
 from gui.settings.port_settings import agw_model
 from gui.settings.port_settings import device_model
+from gui.settings.port_settings import link_model
 from gui.settings.port_settings import protocol_model
 from cfg.port_kind import PORT_KIND_KEY, PORT_KINDS, KIND_AUTO, kind_of_type, normalize_port_kind
 from cfg.schema.port_stat import ENTRIES as PORT_KIND_ENTRIES, GROUPS as PORT_KIND_GROUPS
@@ -139,6 +140,7 @@ def groups_of(choice: str) -> set:
     if agw_model.shows(choice):
         groups.add(agw_model.GROUP)         # PRIO 39 G6: AGW port, flow control
     groups |= device_model.groups(choice)   # R34: serial lines, device restart
+    groups |= link_model.groups(choice)     # U4: AXIP full duplex and watch, kernel foreign frames
     return groups
 
 
@@ -214,6 +216,7 @@ def form_from_cfg(cfg: dict, platform: str = 'linux', station_keys=(), station_l
         direwolf=dict(direwolf_model.dw_form_of(cfg), port_tx_confirm=tx_confirm_of(cfg)),
         agw=agw_model.form_of(cfg),
         device=device_model.form_of(cfg),
+        link=link_model.form_of(cfg),
         protocol=protocol_model.form_of(cfg),
         tnc2emu=tnc2emu_model.tnc2emu_form(cfg.get('parm_tnc2emu', {})),
         port_kind=normalize_port_kind(cfg.get(PORT_KIND_KEY)),
@@ -483,6 +486,7 @@ def collect(cfg: dict, form: dict, port_cfg_of=None, station_keys=()):
     if agw_model.shows(choice):
         agw_model.apply_to_cfg(new, form.get('agw', {}), errors)
     device_model.apply_to_cfg(new, cfg, form.get('device', device_model.form_of(cfg)), errors, choice)
+    link_model.apply_to_cfg(new, cfg, form.get('link', link_model.form_of(cfg)), choice)
     if protocol_model.shows(groups_of(choice)):      # R35: EAX.25, DAMA
         protocol_model.apply_to_cfg(new, cfg, form.get('protocol', protocol_model.form_of(cfg)), errors)
     if kind in mesh_model.KINDS:
