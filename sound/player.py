@@ -5,7 +5,7 @@ PoPT sound player without a required library (PRIO 26 U2).
     Handle.is_alive() / .stop()     same interface as playsound3.Sound
 
 Backends, the first that works is used:
-    Windows     winsound (standard library, WAV)            MP3: playsound3 if installed
+    Windows     winsound (standard library, WAV)            MP3: MCI (winmm, part of Windows), else playsound3
     macOS       afplay (WAV, MP3)
     Linux/BSD   pw-play, paplay, aplay (WAV)                MP3: mpg123, ffplay, mpv, pw-play, paplay
     any         playsound3 if installed (optional fallback)
@@ -61,6 +61,47 @@ try:
     import winsound
 except ImportError:
     winsound = None
+
+
+def _mci_send(command: str):
+    """ Windows MCI (winmm.dll, part of every Windows; plays MP3 without a library, P12): -> (error code, reply).
+    None where there is no winmm (not Windows). """
+    try:
+        import ctypes
+        winmm = ctypes.windll.winmm
+    except (ImportError, AttributeError, OSError):
+        return None
+    buf = ctypes.create_unicode_buffer(128)
+    err = winmm.mciSendStringW(command, buf, len(buf), None)
+    return int(err), buf.value
+
+
+class _MciHandle:
+    """ one MCI device per file (alias); closed when it ended or was stopped, so no device stays open """
+    def __init__(self, alias: str, send):
+        self._alias = alias
+        self._send = send
+        self._end = time.monotonic() + MAX_PLAY_TIME
+        self._open = True
+
+    def _close(self):
+        if self._open:
+            self._open = False
+            self._send(f'close {self._alias}')
+
+    def is_alive(self) -> bool:
+        if not self._open:
+            return False
+        res = self._send(f'status {self._alias} mode')
+        if not res or res[0] != 0 or res[1] != 'playing' or time.monotonic() > self._end:
+            self._close()
+            return False
+        return True
+
+    def stop(self):
+        if self._open:
+            self._send(f'stop {self._alias}')
+        self._close()
 
 
 def sound_dirs(root_dir: str) -> list:
@@ -156,6 +197,7 @@ class Player:
         self._lock      = threading.Lock()
         self._broken    = set()     # programs that failed to start
         self._warned    = False
+        self._mci_nr    = 0         # MCI alias per file
 
     def _is_allowed(self, path: str) -> bool:
         real = os.path.realpath(path)
@@ -174,7 +216,7 @@ class Player:
     def available(self) -> bool:
         """ True if any way to play sound exists """
         if self._platform.startswith('win') and winsound is not None:
-            return True
+            return True             # WAV; MP3 through MCI (winmm) or playsound3
         if _playsound3 is not None:
             return True
         return any(shutil.which(p[0]) for p in self._players() if p[0] not in self._broken)
@@ -197,6 +239,10 @@ class Player:
                 return _WinsoundHandle(_wav_duration(path))
             except Exception as ex:
                 logger.debug(f"Sound: winsound failed: {ex!r}")
+        if self._platform.startswith('win') and ext in _MP3:
+            handle = self._play_mci(path)
+            if handle is not None:
+                return handle
         for prog, args, exts in self._players():
             if ext not in exts or prog in self._broken:
                 continue
@@ -222,5 +268,30 @@ class Player:
         if not self._warned:
             self._warned = True
             logger.warning(f"Sound: no player for {ext or 'this file'} found, sound stays silent "
-                           f"(Linux: install pipewire, pulseaudio-utils or alsa-utils)")
+                           f"({self._install_hint()})")
         return None
+
+    def _play_mci(self, path: str):
+        """ Windows MP3 (the Google voice, P12): winsound plays WAV only """
+        with self._lock:
+            self._mci_nr += 1
+            alias = f'popt_snd_{self._mci_nr}'
+        send = _mci_send
+        res = send(f'open "{path}" type mpegvideo alias {alias}')
+        if not res or res[0] != 0:
+            logger.debug(f"Sound: MCI open failed: {res!r}")
+            return None
+        res = send(f'play {alias}')
+        if not res or res[0] != 0:
+            logger.debug(f"Sound: MCI play failed: {res!r}")
+            send(f'close {alias}')
+            return None
+        return _MciHandle(alias, send)
+
+    def _install_hint(self) -> str:
+        """ what helps, for this platform (P12: Windows was told Linux packages) """
+        if self._platform.startswith('win'):
+            return 'Windows: WAV through winsound, MP3 through the Windows media control (winmm); pip install playsound3'
+        if self._platform == 'darwin':
+            return 'macOS: afplay is part of the system; pip install playsound3'
+        return 'Linux: install pipewire, pulseaudio-utils or alsa-utils; for MP3 mpg123'

@@ -22,7 +22,9 @@ ENGINE_GTTS     = 'gtts'
 ENGINES         = (ENGINE_LOCAL, ENGINE_GTTS)
 MAX_TEXT        = 500       # characters per text
 
-_PS_SCRIPT = ("Add-Type -AssemblyName System.Speech;"
+# P17: PowerShell reads stdin in the OEM code page; the text comes as UTF-8 (umlauts were spoken wrong)
+_PS_SCRIPT = ("[Console]::InputEncoding = [System.Text.Encoding]::UTF8;"
+              "Add-Type -AssemblyName System.Speech;"
               "$s = New-Object System.Speech.Synthesis.SpeechSynthesizer;"
               "$s.Speak([Console]::In.ReadToEnd())")
 
