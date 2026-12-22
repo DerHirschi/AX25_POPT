@@ -76,6 +76,10 @@ class AX25Conn:
     app_bind = None     # app binding (TNC2 emulator); class default for subclasses without __init__
     modulo = 8      # 8 or 128 (EAX.25, set when SABME/UA establish the link); class default for light subclasses
     _eax_sent = False       # last connect request was SABME (P3c/P3d)
+    # PRIO 65 D3b station debug (DEV-Logs core/diag/station_debug.py): None = off. On, it is an object with
+    # event(name, **values) that only queues (L2 thread, never raises, never logs itself). Each hook below is one
+    # 'if self.diag is not None' and reads values only: with it off the frames stay bit for bit as before.
+    diag = None
     _own_link_reset = False     # S2 after our SABM(E) on FRMR: UA goes back to the session (link_reset_own)
     _digi_rx = False            # caller's link of a digi, not yet joined (ax25Digi, accept_digi_rx)
     _eax_tries = 0          # SABME sent on this connection
@@ -169,6 +173,7 @@ class AX25Conn:
         self.t3  = 0   # Connection Hold
         self.n2  = 0   # Fail Counter / No Response Counter
         self._await_disco = False
+        self.diag = None            # D3b station debug, set by DEV-Logs' switch (class comment)
         self.cleanup_force = False   # hard disconnect (shutdown, PRIO 34): leave without waiting for the GUI
         """ S-Packet / CTL Vars"""
         self.REJ_is_set: bool = False
@@ -271,6 +276,9 @@ class AX25Conn:
         old = getattr(getattr(self, '_l3_state_exec', None), 'stat_index', 0)
         self._l3_state_exec = AX25L3_STATE_TAB[state_id][0](self)
         new = self._l3_state_exec.stat_index
+        if self.diag is not None:
+            self.diag.event('state', old=old, new=new, state_name=type(self._l3_state_exec).__name__,
+                            reason=str(getattr(self, 'l2_end_reason', '') or ''))
         # kept with or without an app binding: an app bound to a link that is already up gets no
         # 'connected' from a later state change (review R20a)
         first_up = new >= 5 and not getattr(self, '_l2_was_up', False)
@@ -934,6 +942,13 @@ class AX25Conn:
         # (tests/test_ax25_portgroup_sim: without it the answer hits the burst). A poll is answered without
         # T2 all the same (_final_now, TESTBBS N1)
         self.set_T2()
+        if self.diag is not None:
+            ok = self._ns == self.vr
+            if not ok:
+                self.diag.event('seq_err', ns=int(self._ns), vr=int(self.vr))
+            self.diag.event('i_rx', ns=int(self._ns), nr=int(self._nr),
+                            pf=bool(getattr(self._l3_state_exec, '_pf', False)), len=len(self._frame_payload),
+                            accepted=ok)
         if self._ns == self.vr:
             if self._port_cfg.get('parm_T2_learn', False):
                 self.__dict__.setdefault('_t2_rx_first', {})[self._ns] = time.monotonic()
@@ -968,6 +983,8 @@ class AX25Conn:
         old = float(self._parm_T2)
         self._t2_learned = learned
         self._parm_T2 = learned
+        if self.diag is not None:
+            self.diag.event('t2_learn', t2_ms=round(learned * 1000), old_ms=round(old * 1000))
         if not self.__dict__.get('_t2_learn_logged'):
             self._t2_learn_logged = True
             logger.info(f"Conn {self.uid}: peer repeats I frames after {interval * 1000:.0f} ms, before our T2 "
@@ -1198,6 +1215,8 @@ class AX25Conn:
         pac.ctl_byte.nr = self.vr
         if pac not in self.tx_buf_2send:
             self.tx_buf_2send.append(pac)
+        if self.diag is not None:
+            self.diag.event('resend', count=1, ns_from=int(self._nr), ns_to=int(self._nr), why='srej')
         self.RTT_Timer.discard(self._nr)            # Karn: no RTT sample from a repeated frame
         self.set_T1()
         self._is_resented = True
@@ -1215,6 +1234,10 @@ class AX25Conn:
             pac.ctl_byte.nr = self.vr
             self.tx_buf_2send.append(pac)
             self.RTT_Timer.discard(index_list[i])   # Karn: no RTT sample from a repeated frame
+        if self.diag is not None:
+            count = min(max_pac, len(index_list))
+            self.diag.event('resend', count=count, ns_from=int(index_list[0]), ns_to=int(index_list[count - 1]),
+                            why=self.__dict__.get('_diag_why', '') or 'other')
 
         self.set_T1()
         # Auto Max-Frame
@@ -2098,6 +2121,10 @@ class AX25Conn:
             self.t1 = float(((srtt * 3)         / 1000) + time.time())
         if self.tx_buf_unACK and self._eax_on_air():
             self.t1 = max(self.t1, time.time() + self._t1_block_s())
+        if self.diag is not None:
+            self.diag.event('t1_set', t1_s=round(self.t1 - time.time(), 3), srtt=round(srtt), irtt=round(self.IRTT),
+                            n2=n2, unack=len(self.tx_buf_unACK),
+                            eax_block=bool(self.tx_buf_unACK and self._eax_on_air()))
         """
         if self.t1 > 0:
             print('t1 > {}'.format(self.t1 - time.time()))
@@ -2246,10 +2273,14 @@ class AX25Conn:
         if not self._is_tx_buffer():
             return
         if self.tx_buf_unACK and self.modulo != 128:
+            if self.diag is not None:
+                self.diag.event('win_full', unack=len(self.tx_buf_unACK), k=self.k_max())
             return
         while (len(self.tx_buf_unACK) < self.k_max() and
                self._is_tx_buffer()):
             self._send_I(False)
+        if self.diag is not None and self._is_tx_buffer():
+            self.diag.event('win_full', unack=len(self.tx_buf_unACK), k=self.k_max())     # diag keeps the edge
 
     # ====== AX25 Frames
     def _get_new_ax25frame(self):
@@ -2292,6 +2323,9 @@ class AX25Conn:
         #####################################################################
         self.tx_buf_unACK[int(self.vs)] = new_axFrame # Keep Packet until ACK/RR
         self.tx_buf_2send.append(new_axFrame)         # ax25 Frame Buffer
+        if self.diag is not None:
+            self.diag.event('i_tx', ns=int(self.vs), nr=int(self.vr), pf=bool(pf_bit), len=int(data_len),
+                            pid=int(new_axFrame.pid_byte.hex))
         #####################################################################
         # RTT                                                       #
         self.RTT_Timer.set_rtt_timer(int(self.vs), int(data_len))   #
@@ -2372,6 +2406,8 @@ class AX25Conn:
         new_axFrame.ctl_byte.REJcByte()
         self.tx_buf_ctl = [new_axFrame]
         self.REJ_is_set = True
+        if self.diag is not None:
+            self.diag.event('rej_tx', nr=int(self.vr), pf=bool(pf_bit), vs=int(self.vs), vr=int(self.vr))
         self._final_now(pf_bit, cmd_bit)
 
     def send_RNR(self, pf_bit=False, cmd_bit=False):
