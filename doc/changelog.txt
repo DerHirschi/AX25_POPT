@@ -10,6 +10,12 @@ Neu:
   Rufzeichens öffnet nichts mehr. Die Empfangsdatei einer Datei-Pipe wächst höchstens auf 10 MiB; ist sie voll, steht
   die Pipe auf Fehler, bis das andere Programm die Datei geleert hat. Ein TCP-Client auf 127.0.0.1 gibt eine laute
   Warnung: Der Dienst dort sieht jeden Anrufer als lokalen Nutzer.
+- Port-Typ TNC-EMU-TCP-SRV, Sicherheit: Was ein Client dort per KISS schickt, geht auf Funk. Der Server öffnet
+  deshalb auf einer anderen Adresse als 127.0.0.1 oder ::1 (auch 0.0.0.0 oder „localhost“) nur noch, wenn im
+  Sicherheitssystem die Whitelist „tnc_emu“ eingeschaltet ist und Netze enthält; sonst bleibt der Port mit einer
+  Fehlermeldung aus. Jeder neue Client wird dann gegen die Whitelist geprüft, auch wenn sie inzwischen abgeschaltet
+  wurde. Schlägt die Sicherheitsprüfung selbst fehl, wird der Client abgewiesen (bisher galt er dann als
+  angenommen). Endlose Daten ohne KISS-Rahmen werden nach 4 KiB verworfen. Im Log stehen keine IP-Adressen mehr.
 - Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
   wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
   Log. Mit Datenbank ändert sich nichts.
