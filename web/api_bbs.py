@@ -58,15 +58,19 @@ def _int(value) -> int:
     return int(value) if value.isascii() and value.isdigit() and len(value) <= 12 else 0
 
 
-# token buckets per web session (key, per second, burst) - SECURITY>WEB-23 W5
+# token buckets per web user (key, per second, burst) - SECURITY>WEB-23 W5; per user, not per session, so
+# 8 sessions or a new login bring no fresh bucket (SECURITY>WEB-24 S3)
 DB_SCAN = ('bbs_scan', 0.5, 10)     # subject search, rubric list, rubric counts: LIKE / full scans
 DB_READ = ('bbs_read', 2.0, 20)     # pages of the box, reading a mail, the outbox
+DB_COUNT = ('bbs_count', 0.5, 20)   # the new-mail counter (polled; loose, W-24 NIT)
+BUCKETS_MAX = 2000                  # (user, kind) entries kept; full (idle) ones are dropped first
 
 class BbsApi:
     def __init__(self, listener, accounts=None, facade=None, notify=None, clock=time.monotonic):
         self.listener = listener
         self._clock = clock
         self._lock = threading.Lock()
+        self._buckets = {}              # (user, kind) -> (tokens, time of last use)
         accounts = accounts or UserDBAccounts()
         self.auth = WebAuth(accounts, listener.security)
         self.facade = facade
@@ -184,17 +188,26 @@ class BbsApi:
 
     # ------------------------------------------------------------------ mailbox (read only, W1)
     def _bucket(self, sess, key: str, rate: float, burst: int) -> bool:
-        """ Token bucket per session (like the map): the BBS DB lock is shared with the forward, so neither
-        searches nor fast reading may keep it busy (SECURITY>WEB-23 W5) """
+        """ Token bucket per user: the BBS DB lock is shared with the forward, so neither searches nor fast
+        reading may keep it busy (SECURITY>WEB-23 W5), and further sessions of the user share it (W-24 S3) """
         now = self._clock()
+        slot = (sess.user, key)
         with self._lock:
-            tokens, last = sess.data.get(key, (float(burst), now))
+            tokens, last = self._buckets.pop(slot, (float(burst), now))
             tokens = min(float(burst), tokens + (now - last) * rate)
-            if tokens < 1:
-                sess.data[key] = (tokens, now)
-                return False
-            sess.data[key] = (tokens - 1, now)
-            return True
+            ok = tokens >= 1
+            self._buckets[slot] = (tokens - 1 if ok else tokens, now)      # newest last
+            if len(self._buckets) > BUCKETS_MAX:
+                self._trim(now)
+            return ok
+
+    def _trim(self, now: float):
+        """ under _lock: drop entries idle long enough to be full again, then the oldest """
+        idle = max(b / r for _k, r, b in (DB_SCAN, DB_READ, DB_COUNT))
+        for slot in [s for s, (_t, last) in self._buckets.items() if now - last > idle]:
+            del self._buckets[slot]
+        while len(self._buckets) > BUCKETS_MAX:
+            del self._buckets[next(iter(self._buckets))]
 
     def _item(self, item: dict, enc: str) -> dict:
         ret = {
@@ -273,6 +286,8 @@ class BbsApi:
     def newcount(self, req):
         if self.facade is None:
             return error_response(503)
+        if not self._bucket(req.session, *DB_COUNT):
+            return error_response(429)
         return json_response({'new': self.facade.new_count(req.session.user)})
 
 

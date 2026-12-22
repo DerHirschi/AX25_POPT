@@ -187,6 +187,34 @@ class TestMailboxApi(unittest.TestCase):
         reports = [c[1][2] for c in self.sec.calls if c[0] == 'report']
         self.assertNotIn('http_bad', reports)                                          # 429 is no attack report
 
+    def test_db_bucket_per_user_not_per_session(self):
+        """ SECURITY>WEB-24 S3: a further session or a new login of the same user brings no fresh bucket; another
+        user keeps his own (counter-check). The new-mail counter has a loose one. """
+        from web.api_bbs import DB_COUNT, DB_SCAN
+        now = [1000.0]
+        self.api._clock = lambda: now[0]
+        first = self.login('MD2XYZ')
+        for _ in range(DB_SCAN[2]):
+            self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=first)[0], 200)
+        second = self.login('MD2XYZ')
+        self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=second)[0], 429)
+        self.assertEqual(self.req('GET', '/api/mail?box=B&q=Rund', cookie=self.login('MD1ABC'))[0], 200)
+        for _ in range(DB_COUNT[2]):
+            self.assertEqual(self.req('GET', '/api/newcount', cookie=first)[0], 200)
+        self.assertEqual(self.req('GET', '/api/newcount', cookie=second)[0], 429)
+
+    def test_buckets_bounded(self):
+        from web import api_bbs
+        from types import SimpleNamespace as NS
+        now = [0.0]
+        self.api._clock = lambda: now[0]
+        with mock.patch.object(api_bbs, 'BUCKETS_MAX', 5):
+            for n in range(12):
+                now[0] += 0.1
+                self.assertTrue(self.api._bucket(NS(user='MD%dAB' % n), *api_bbs.DB_READ))
+            self.assertLessEqual(len(self.api._buckets), 5)
+            self.assertIn(('MD11AB', 'bbs_read'), self.api._buckets)          # the newest stays
+
     def test_bad_parameters(self):
         cookie = self.login('MD1ABC')
         for path in ('/api/mail?box=X', '/api/read?box=P', '/api/read?box=P&mid=abc', '/api/read?box=P&mid=%C2%B2'):
