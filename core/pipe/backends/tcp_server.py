@@ -60,6 +60,33 @@ def whitelist_on(sec, service=SEC_SERVICE) -> bool:
     return bool(ent.get('enabled')) and bool(ent.get('nets'))
 
 
+def warn_pipe_server_not_loopback(host, port, port_id=-1) -> bool:
+    """ SECURITY-57: a pipe TCP server that does not listen on loopback only is an open way to send on air
+    (no login). Warning in the log and a security notice for the sysop; the address is masked, the
+    wildcard is named as such. Returns True when it warned. Never raises. (moved here from the old
+    ax25UI_Pipe, R40 MUSS-3) """
+    if loopback_ip(host):
+        return False
+    try:
+        unspecified = ipaddress.ip_address(str(host).strip()).is_unspecified
+    except ValueError:
+        unspecified = False
+    try:
+        from ax25.ax25Error import fmt_addr
+        where = f'all addresses ({host}):{port}' if unspecified else fmt_addr((host, port))
+    except Exception:           # masking helper missing: never the plain address
+        where = 'a network address'
+    text = (f"Pipe TCP server on port {port_id} listens on {where}, not only on loopback: whoever reaches it "
+            f"can send on air with this station's call (no login). Use 127.0.0.1 or a whitelist.")
+    logger.warning(text)
+    try:
+        _security().notice('pipe', 'open_service', text=text, severity='warn', ref=f'port:{port_id}',
+                           key=f'pipe|open_service|{port_id}|{where}')
+    except Exception as ex:
+        logger.error(f"Pipe: security notice failed: {ex!r}")
+    return True
+
+
 def http_request_line(head: bytes) -> bool:
     """ first non-empty line starts like an HTTP request: METHOD /..., METHOD * or METHOD http(s):... """
     line = bytes(head).lstrip(b'\r\n')
@@ -148,7 +175,6 @@ class TcpServerBackend(Backend):
         self._backoff.reset()
         self._set_state('up')
         try:
-            from ax25.ax25_util.ax25UI_Pipe import warn_pipe_server_not_loopback
             self.sec().register_service('pipe', proto='tcp', port_id=self.port_id, local=(self.host, self.port))
             warn_pipe_server_not_loopback(self.host, self.port, self.port_id)
         except Exception as ex:     # security bookkeeping must not stop the pipe

@@ -81,7 +81,7 @@ class _Base(unittest.TestCase):
             p = mock.patch.object(target, name, value)
             p.start()
             self.addCleanup(p.stop)
-        p = mock.patch('ax25.ax25_util.ax25UI_Pipe.warn_pipe_server_not_loopback')
+        p = mock.patch('core.pipe.backends.tcp_server.warn_pipe_server_not_loopback')
         p.start()
         self.addCleanup(p.stop)
         self.ports = {1: _Port(1)}
