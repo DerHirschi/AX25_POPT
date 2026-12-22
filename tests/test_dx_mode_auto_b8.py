@@ -79,6 +79,14 @@ class TestView(unittest.TestCase):
             self.assertEqual(len(STR_TABLE_AUTOMATION[key]), 11, key)
             self.assertTrue(all(str(x).strip() for x in STR_TABLE_AUTOMATION[key]), key)
 
+    def test_texts_as_in_the_schema(self):
+        # same words as the settings page (cfg/schema/dx_mode.py), DE and EN
+        from cfg.schema import dx_mode as schema
+        for reason in view.AUTO_REASONS:
+            self.assertEqual(STR_TABLE_AUTOMATION['dx_auto_r_' + reason][:2], schema._REASON_TEXTS[reason], reason)
+        entry = next(e for e in schema.ENTRIES if e['path'].endswith('auto_on_dx_alarm'))
+        self.assertEqual(STR_TABLE_AUTOMATION['dx_auto_on'][:2], entry['label'])
+
     def test_real_core_setter(self):
         from core.dx_mode import DxMode
         if not callable(getattr(DxMode, 'set_cfg', None)):
