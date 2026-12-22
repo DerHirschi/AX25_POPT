@@ -952,6 +952,19 @@ class TestAcceptGzip(unittest.TestCase):
 
 
 class TestIpGroup(unittest.TestCase):
+    def test_ipv4_mapped_counts_as_ipv4(self):
+        """ SECURITY>WEB-24 S1: ::ffff:a.b.c.d is that IPv4 client, not '::/64' together with every other one """
+        from web.session import ip_group, net_group
+        self.assertEqual(ip_group('::ffff:198.51.100.7'), '198.51.100.7')
+        self.assertNotEqual(ip_group('::ffff:198.51.100.7'), ip_group('::ffff:203.0.113.9'))
+        self.assertEqual(net_group('::ffff:198.51.100.7'), '198.51.100.0/24')
+        self.assertEqual(net_group('::FFFF:198.51.100.7'), net_group('198.51.100.200'))
+        # counter-check: real IPv6 stays /64 and /48, rubbish stays itself
+        self.assertEqual(ip_group('2001:db8:1:2::5'), '2001:db8:1:2::/64')
+        self.assertEqual(net_group('2001:db8:1:2::5'), '2001:db8:1::/48')
+        self.assertEqual(ip_group('::1'), '::/64')
+        self.assertEqual(ip_group('nonsense:x'), 'nonsense:x')
+
     def test_ipv6_per_64(self):
         from web.session import SessionStore, ip_group
         self.assertEqual(ip_group('2001:db8:1:2::5'), ip_group('2001:db8:1:2:ffff::9'))
