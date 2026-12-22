@@ -16,6 +16,9 @@ Neu:
   Fehlermeldung aus. Jeder neue Client wird dann gegen die Whitelist geprüft, auch wenn sie inzwischen abgeschaltet
   wurde. Schlägt die Sicherheitsprüfung selbst fehl, wird der Client abgewiesen (bisher galt er dann als
   angenommen). Endlose Daten ohne KISS-Rahmen werden nach 4 KiB verworfen. Im Log stehen keine IP-Adressen mehr.
+- Pipe-Tool, Sicherheit: Der alte Pipe-Weg aus der Zeit vor dem Umbau ist entfernt. Über das Pipe-Fenster war er
+  noch erreichbar, ohne die neuen Grenzen (Empfangsdatei unbegrenzt, Sendedatei ganz im Speicher, Verbindungsaufbau
+  ohne Zeitlimit). Pipes laufen nur noch über die neue Pipe-Verwaltung.
 - Verbindungshistorie ohne Datenbank: Sie hält jetzt höchstens 50 000 Einträge, die ältesten fallen weg. Bisher
   wuchs sie unbegrenzt mit und landete ganz in popt_cfg.popt. Beim ersten Wegfallen steht einmal eine Warnung im
   Log. Mit Datenbank ändert sich nichts.
