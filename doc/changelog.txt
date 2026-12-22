@@ -2279,6 +2279,8 @@ Fixes:
   wurden oder die der Partner mit „=“ (später) beantwortet hatte. Sie gehen jetzt beim nächsten Forward raus.
 - BBS-Forward: Hatte der Begrüßungstext der Partnerbox vor ihrer Kennung (SID) Umlaute, blieb ein Rest der
   Kennung im Empfangspuffer hängen und störte die folgenden Zeilen.
+- BBS-Forward: Ist „PN vor Bulletins“ aus, blieben Mails liegen, die beim Beenden von PoPT gerade gesendet
+  wurden oder die der Partner mit „=“ (später) beantwortet hatte. Sie gehen jetzt beim nächsten Forward raus.
 - BBS-Umlaute: Titel aus Windows-Programmen (cp1252, z. B. mit €) wurden als DOS-Zeichen gezeigt („Ç … ⁿ“). Ein
   auf 80 Bytes gekürzter UTF-8-Titel (B1-Forward) zeigte alle Umlaute falsch („Ã¼“); jetzt wird an der
   Zeichengrenze gekürzt, und gekürzte Titel fremder Boxen werden richtig angezeigt.
