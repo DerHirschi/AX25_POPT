@@ -138,8 +138,8 @@ PoPT deviations: the first reporter of a route wins; limits for ARP, ICMP and th
 | Tested against | unit tests only (`tests/test_routing_ip.py`); not measured against TNN |
 
 PoPT uses segmentation only on node interlinks (connections marked as L3 links), not on user connections.
-An L3 payload longer than 256 bytes (for example an IP datagram up to 1500 bytes; IP is not fragmented on
-NET/ROM routes) is sent as several I frames with PID 0x08 of at most 256 bytes. The first segment carries
+An L3 payload longer than 256 bytes (for example a NODES or RIF frame; IP datagrams are fragmented to 236 bytes
+on NET/ROM routes since R42, see `netrom_popt_deviations.md` 3.6) is sent as several I frames with PID 0x08 of at most 256 bytes. The first segment carries
 `0x80 | n` and the original PID, each following one `n`, where `n` is the number of segments still to come. The
 receiver collects the segments per link until `n` is 0. At most 127 following segments; a larger payload is not
 sent.
@@ -153,6 +153,30 @@ sent.
 | XRouter (INP3) | not tested; built from the source |
 | FlexNet | not tested |
 | Classic NET/ROM (N-) | not tested; built from the source |
+
+### 9.1 Backed by captures against TNN 1.79 (S1, 22.12.2026)
+
+Four hours of a PoPT test instance on a TNN test node (link type I over AXIP), only numbers and anonymised
+frames in the repository (`tests/data/l3_replay/`, `tests/data/ip_replay/`):
+
+| What | TNN | PoPT | Test |
+|---|---|---|---|
+| L3RTT text | layout as 2.1 of `netrom_popt_deviations.md` | same | `test_routing_l3rtt_tnn_replay` |
+| first value after link (re)start | 3 x measurement | `RTT_BETA` 3 | same |
+| smoothing | 7/8 per measurement (3/4, 15/16 do not fit) | `RTT_ALPHA1/2` 7/8 | same |
+| L3RTT interval, quiet link | 181 s | 180 s (+ fast phase) | same |
+| CONREQ | window, user, node, uplink node, NUL | same, byte for byte | `test_routing_l4_tnn_replay` |
+| L4 window | 10 | `t_window` 10 | same |
+| TTL of own L3 frames | 30 | `lifetime` 30 | same |
+| ACK of a lone INFO | after about 2 s | `L4_ACKDEL` 2 s | same |
+| RIF own entry | hop count 1, time 1 (10 ms), alone at link start, table 3-12 s later | same values | same |
+| RIF changes | on a 10 s grid | – | same |
+| IP over NET/ROM | L4 header `0C 0C 00 00 00`, no reassembly, ICMP 3/2 for fragment 0 only | reassembles | `test_routing_ip_tnn_replay` |
+
+From the TNN 1.78 handbook (not measured): fast-learned routes at 600000 ms / RxT 599990 (`HORIZON`, `LEARN`),
+L4 ACK at half the window and at the latest after 1 x L4SRTT, repeat after 3 x L4SRTT (`l4_acktim` 1,
+`l4_retrans` 3). Not backed by either and kept as PoPT choices: `AUTOQUAL`/`LEARNQUAL` (TNN sent no NODES on
+the INP link), `DEFAULT_LT`, `OBC_*`, `L4_IRTT` and the SRTT limits, `L4_MAX_CIRCUITS`, `L4_MAX_TXQUEUE`.
 
 ## 10. References
 
