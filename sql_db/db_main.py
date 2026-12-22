@@ -170,10 +170,14 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             logger.warning(self._logTag + 'index build still running, closing anyway')
         if self.db:
             logger.info(self._logTag + 'wird beendet')
-            self._db_commit()
-            time.sleep(0.1)
-            self._db_cleanup()
-            time.sleep(0.1)
+            try:
+                self._db_commit()
+                time.sleep(0.1)
+                self._db_cleanup()
+                time.sleep(0.1)
+            except (SQLSyntaxError, SQLConnectionError) as ex:
+                # read-only or full storage: the connections are closed all the same (bug hunt DB 22.12.)
+                logger.error(self._logTag + f'Aufräumen beim Beenden fehlgeschlagen: {ex}')
             logger.info(self._logTag + 'wird geschlossen')
             self._close_reader()
             with self._lock:

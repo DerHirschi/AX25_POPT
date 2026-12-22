@@ -16,7 +16,7 @@ from unittest import mock
 
 from cfg_tmpdir import TmpDataDirMixin
 from sql_db.db_main import SQL_Database, SQLITE_DB_FILE
-from sql_db.sql_Error import SQLConnectionError
+from sql_db.sql_Error import SQLConnectionError, SQLSyntaxError
 from sql_db.sqlite import SQL_DB
 
 JUNK = bytes(range(256)) * 64
@@ -103,6 +103,73 @@ class TestMySQLDriverMissing(TmpDataDirMixin, unittest.TestCase):
         row = STR_TABLE_DB['db_fallback_msg']
         self.assertEqual(len(row), 11)
         self.assertTrue(all('mysql-connector-python' in text for text in row))
+
+
+class TestReadOnly(TmpDataDirMixin, unittest.TestCase):
+    """ Bug hunt DB 22.12.: a read-only SQLite file of an already migrated DB opened without an error (no table
+    to create), db_state said ok and every write later failed with only a log line; close_db raised. Now the open
+    fails (init_error, the core shows its start message) and close_db always closes. """
+
+    def open_db(self):
+        with mock.patch('cfg.popt_config.POPT_CFG', types.SimpleNamespace()), \
+                mock.patch('sql_db.db_main.MYSQL', False):
+            return SQL_Database(port_handler=None)
+
+    def migrated(self):
+        db = self.open_db()
+        with self.assertLogs('PoPT', 'INFO'):
+            db.check_tables_exists('bbs')
+            db.close_db()
+        return os.path.join('data', SQLITE_DB_FILE)
+
+    def test_read_only_open_fails_at_once(self):
+        """ mode=ro stands for a read-only file or mount (works as root too, where chmod does not count) """
+        path = self.migrated()
+        real_connect = sqlite3.connect
+
+        def connect_ro(database, **kw):
+            uri = 'file:' + os.path.abspath(database) + '?mode=ro'
+            return real_connect(uri, uri=True, **kw)
+        with mock.patch('sql_db.sqlite.sqlite3.connect', side_effect=connect_ro), \
+                mock.patch('cfg.popt_config.POPT_CFG', types.SimpleNamespace()), \
+                mock.patch('sql_db.db_main.MYSQL', False), self.assertLogs('PoPT', 'ERROR'):
+            db = SQL_Database(port_handler=None)
+        self.assertTrue(db.error)
+        self.assertIsNone(db.db)
+        self.assertIn('readonly', db.init_error)
+        self.assertIn(SQLITE_DB_FILE, db.init_error)
+        self.assertFalse(db.db_state()['ok'])
+        self.assertTrue(os.path.exists(path))
+
+    @unittest.skipIf(hasattr(os, 'geteuid') and os.geteuid() == 0, 'root writes a 0444 file all the same')
+    def test_read_only_file(self):
+        path = self.migrated()
+        os.chmod(path, 0o444)
+        try:
+            with self.assertRaises(SQLConnectionError) as ctx:
+                SQL_DB({'database': SQLITE_DB_FILE})
+        finally:
+            os.chmod(path, 0o644)                               # the temp folder is removed in tearDown
+        self.assertIn('readonly', str(ctx.exception))
+
+    def test_writable_file_has_no_open_transaction(self):
+        self.migrated()
+        sql = SQL_DB({'database': SQLITE_DB_FILE})
+        self.addCleanup(sql.close)
+        self.assertFalse(sql.conn.in_transaction)
+
+    def test_close_db_closes_after_a_failed_cleanup(self):
+        db = self.open_db()
+        with self.assertLogs('PoPT', 'INFO'):
+            db.check_tables_exists('bbs')
+        conn = db.db
+        with mock.patch.object(db, '_db_cleanup',
+                               side_effect=SQLSyntaxError('attempt to write a readonly database')), \
+                self.assertLogs('PoPT', 'ERROR') as logs:
+            db.close_db()
+        self.assertIsNone(db.db)
+        self.assertIsNone(conn.conn)
+        self.assertTrue(any('readonly' in line for line in logs.output))
 
 
 class _ConnectorError(Exception):

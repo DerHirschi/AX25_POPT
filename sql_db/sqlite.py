@@ -25,6 +25,12 @@ class SQL_DB:
             self.conn.execute("PRAGMA journal_mode=WAL;")
             self.conn.execute("PRAGMA busy_timeout=10000;")
             self.conn.execute("PRAGMA synchronous=NORMAL;")
+            # a file that opens but cannot be written (read-only file or mount) fails here and not at every later
+            # write with only a log line: an already migrated DB passed the start and PoPT ran on without saving
+            # anything (bug hunt DB 22.12.). A real write is needed: BEGIN IMMEDIATE passes on a read-only file in
+            # WAL mode. The value written is the one read (PoPT does not use user_version).
+            version = self.conn.execute("PRAGMA user_version;").fetchone()[0]
+            self.conn.execute(f"PRAGMA user_version = {int(version)};")
         except sqlite3.Error as e:
             self.close()
             raise SQLConnectionError(f"SQLITE: {self.path}: {e}") from e
