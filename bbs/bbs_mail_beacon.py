@@ -2,7 +2,8 @@
 MAIL beacon of the BBS in the format of FBB BEACONx.SYS (PRIO 9, KOORDINATION>BBS-29).
 Pure functions, no Tk, no core objects. Source: FBB 7.0.10 (DEV-BBS/fbb/fbb-7.0.10/src):
 
-    balise.c:267-270   '%<n>' at the start of a line: interval in minutes (default 15 min, init_srv.c:239)
+    balise.c:267-270   '%<n>' at the start of a line: interval in minutes (default 15 min, init_srv.c:239);
+                       '%0' = no beacon (k_tasks.c:326)
     balise.c:271-275   '!<dest> [V|VIA] <digi>...' at the start of a line: one UI path (several allowed,
                        up to 8 digis, set_beacon balise.c:128-157)
     balise.c:280-284   no '!' line: destination MAIL
@@ -95,7 +96,8 @@ def parse_beacon_file(text: str) -> dict:
                     break
                 digits += char
             if digits:
-                interval = max(MIN_INTERVAL_MIN, int(digits))
+                # E6: '%0' switches the beacon off like FBB; any other value at least MIN_INTERVAL_MIN
+                interval = 0 if int(digits) == 0 else max(MIN_INTERVAL_MIN, int(digits))
             continue
         if line.startswith('!'):
             path = parse_path(line[1:])
@@ -141,7 +143,8 @@ ALT_VARS = ('O', 'R')       # %O sysop call, %R BBS address with hierarchy (vari
 
 
 def render(body: str, values: dict, now=None) -> str:
-    """ Replaces $x like FBB variable(): d T O c N E W Q; unknown -> '$x' (variable.c:611).
+    """ Replaces $x like FBB variable(): d D T H O V c N L E W Q and '$$' -> '$' (E7); unknown -> '$x'
+        (variable.c:611). E8: $D date YYMMDD, $H time HH:MM, $L number of the newest message, $V BBS call.
         '%x' like alt_variable: %% -> %, %O / %R from values['%O'] / values['%R'], others stay.
         $d / $T in UTC like the FBB beacon and the R: lines (R37, TESTBBS>BBS-25). """
     now = time.gmtime() if now is None else now
@@ -149,6 +152,9 @@ def render(body: str, values: dict, now=None) -> str:
         'd': f"{now.tm_mday:02d}-{_MONTHS[now.tm_mon - 1]}",      # variable.c:118-136
         'T': f"{now.tm_hour:02d}:{now.tm_min:02d}",               # variable.c:166-177
         'W': '\r',                                                 # variable.c:537-540
+        'D': f"{now.tm_year % 100:02d}{now.tm_mon:02d}{now.tm_mday:02d}",
+        'H': f"{now.tm_hour:02d}:{now.tm_min:02d}",
+        '$': '$',
     }
     out = ''
     i = 0
@@ -191,6 +197,8 @@ def build_beacon(cfg_text: str, calls, values: dict, rotation: CallRotation,
     """ -> (paths, [frames]) or (paths, []) if there is nothing to send.
         values: O (BBS call), c (city), N (active messages), E (version). """
     parsed = parse_beacon_file(cfg_text or DEFAULT_TEMPLATE)
+    if not parsed['interval']:              # '%0': beacon off (E6)
+        return parsed['paths'], []
     if not calls and not send_if_empty:
         return parsed['paths'], []
     values = dict(values)
