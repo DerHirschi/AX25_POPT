@@ -35,6 +35,16 @@ tcp_listen    TCP server for host links (PRIO 56 S2, default off; only with host
               only configured partners - way 'tcp', or 'accept' with an 'addr' - from their address
 tcp_bind      IP address of the server (default 127.0.0.1; '0.0.0.0' / '::' = all)
 tcp_listen_port  port of the server (default 3600, 1..65535)
+guard         protection of the host network (PRIO 56 S3, converse/guard.py), see normalize_guard:
+              {'rate_host': 150, 'rate_user': 40, 'rate_channel': 100, 'rate_window': 10,
+               'bans': [{'kind': 'host'|'call'|'channel', 'value': 'md2nod', 'reason': '',
+                         'until': 0 (= no end, else epoch seconds), 'on': True}],
+               'filters': [{'kind': 'word'|'regex'|'len'|'ctrl', 'value': 'text' or a length,
+                            'dir': 'from_net'|'to_net'|'both'|'all', 'action': 'drop'|'count',
+                            'on': True}]}
+              rates: host lines per window per origin host / user / channel, 0 = off;
+              filter 'dir': from_net = lines of internet links, to_net = lines to them, both = the
+              two, all = every host link
 
 Unknown keys are kept (settings of a newer PoPT). IRC only after its own release.
 """
@@ -59,6 +69,20 @@ HOST_LIMIT_RANGES = {
     'chan_per_remote':  (1, 1000),
     'remote_members_link': (100, 100000),
 }
+GUARD_RANGES = {
+    'rate_host':    (0, 2000),
+    'rate_user':    (0, 2000),
+    'rate_channel': (0, 2000),
+    'rate_window':  (1, 120),
+}
+GUARD_BAN_KINDS    = ('host', 'call', 'channel')
+GUARD_FILTER_KINDS = ('word', 'regex', 'len', 'ctrl')
+GUARD_FILTER_DIRS  = ('from_net', 'to_net', 'both', 'all')
+GUARD_ACTIONS      = ('drop', 'count')
+GUARD_BANS_MAX     = 500
+GUARD_FILTERS_MAX  = 100
+GUARD_PATTERN_LEN  = 200
+GUARD_REASON_LEN   = 80
 MAX_HOST_LINKS = 10         # TNN MAXCVSHOST
 LINK_MODES     = ('l2', 'l4', 'accept', 'tcp')
 FALLBACK_MODES = ('', 'l2', 'l4')
@@ -130,7 +154,79 @@ def getNew_converse_cfg() -> dict:
         tcp_listen=False,
         tcp_bind='127.0.0.1',
         tcp_listen_port=TCP_PORT_DEFAULT,
+        guard=guard_defaults(),
     )
+
+
+def guard_defaults() -> dict:
+    return dict(rate_host=150, rate_user=40, rate_channel=100, rate_window=10, bans=[], filters=[])
+
+
+def _guard_ban(raw):
+    if not isinstance(raw, dict) or raw.get('kind') not in GUARD_BAN_KINDS:
+        return None
+    value = str(raw.get('value', '')).strip().lower()
+    kind = raw['kind']
+    if kind == 'channel':
+        if not value.isdigit() or int(value) > 32767:
+            return None
+        value = str(int(value))
+    elif kind == 'call':
+        value = value.split('-')[0]
+        if not re.match(r'^[a-z0-9]{1,15}$', value):
+            return None
+    elif not re.match(r'^[a-z0-9.\-]{1,15}$', value):
+        return None
+    until = raw.get('until', 0)
+    if isinstance(until, bool) or not isinstance(until, (int, float)) or until < 0:
+        until = 0
+    reason = ''.join(c for c in str(raw.get('reason', '')) if c.isprintable())[:GUARD_REASON_LEN]
+    return {'kind': kind, 'value': value, 'reason': reason, 'until': until, 'on': raw.get('on', True) is not False}
+
+
+def _guard_filter(raw):
+    if not isinstance(raw, dict) or raw.get('kind') not in GUARD_FILTER_KINDS:
+        return None
+    kind = raw['kind']
+    value = raw.get('value', '')
+    if kind == 'len':
+        value = _int_in(value, 1, 10000, None)
+        if value is None:
+            return None
+    elif kind == 'ctrl':
+        value = ''
+    else:
+        value = str(value)
+        if not value or len(value) > GUARD_PATTERN_LEN:
+            return None
+        if kind == 'regex':
+            try:
+                re.compile(value)
+            except (re.error, RecursionError, OverflowError):
+                return None
+    return {'kind': kind, 'value': value,
+            'dir': raw.get('dir') if raw.get('dir') in GUARD_FILTER_DIRS else 'both',
+            'action': raw.get('action') if raw.get('action') in GUARD_ACTIONS else 'drop',
+            'on': raw.get('on', True) is not False}
+
+
+def normalize_guard(raw) -> dict:
+    """ 'guard' value -> a new, valid dict; invalid bans and filters are dropped, not repaired """
+    raw = raw if isinstance(raw, dict) else {}
+    result = guard_defaults()
+    for key, (low, high) in GUARD_RANGES.items():
+        result[key] = _int_in(raw.get(key, result[key]), low, high, result[key])
+    seen = set()
+    for item in raw.get('bans', []) if isinstance(raw.get('bans'), list) else []:
+        ban = _guard_ban(item)
+        if ban is not None and (ban['kind'], ban['value']) not in seen and len(result['bans']) < GUARD_BANS_MAX:
+            seen.add((ban['kind'], ban['value']))
+            result['bans'].append(ban)
+    for item in raw.get('filters', []) if isinstance(raw.get('filters'), list) else []:
+        rule = _guard_filter(item)
+        if rule is not None and len(result['filters']) < GUARD_FILTERS_MAX:
+            result['filters'].append(rule)
+    return result
 
 
 def _int_in(value, low: int, high: int, default: int) -> int:
@@ -305,6 +401,7 @@ def normalize_converse_cfg(raw) -> dict:
     result['tcp_bind']     = normalize_bind(result.get('tcp_bind', defaults['tcp_bind']))
     result['tcp_listen_port'] = _int_in(result.get('tcp_listen_port', TCP_PORT_DEFAULT), 1, 65535,
                                         TCP_PORT_DEFAULT)
+    result['guard'] = normalize_guard(result.get('guard'))
     return result
 
 

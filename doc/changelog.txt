@@ -785,6 +785,17 @@ Neu:
   TCP-Server mit Adresse (ab Werk 127.0.0.1) und Port (3600). Er nimmt nur eingetragene Partner an, von ihrer
   Adresse: Weg TCP oder „nur annehmen“ mit Adresse (dann ohne Rufzeichen, z. B. Linux-conversd). Das
   Security-System prüft jede Verbindung; fremde Adressen und Protokolle werden abgewiesen.
+- Converse: Schutz des Host-Netzes (PRIO 56, Stufe 3). Nachrichten von Host-Links werden je Ursprungshost (ab
+  Werk 150), je Nutzer (40) und je Kanal (100) in 10 s gedrosselt; was darüber geht, wird verworfen und gezählt,
+  der Link bleibt. Neue Sysop-Befehle im Converse: /ban host|call|channel <Name> [Minuten] [Grund] sperrt einen
+  Host (seine Zeilen und sein Ziel), ein Rufzeichen (im Netz stumm, kein Login hier) oder einen Kanal (geht nicht
+  ins Host-Netz); /unban hebt auf, /bans zeigt die Sperren, /drops die zuletzt verworfenen Zeilen mit Zeit, Link,
+  Absender, Befehl und Grund, ohne Text. Sperren werden gespeichert. Filter (Wort, Regex, Länge, Steuerzeichen)
+  je Richtung zu und von Internet-Links stehen in den Einstellungen; die Oberfläche dafür folgt mit Stufe 5.
+- Converse: Ein Host-Link mit sehr vielen Kanal-Mitgliedschaften wurde beim Verbindungsaufbau getrennt
+  („queue overflow“). Der Zustand an einen neuen Nachbarn geht jetzt stückweise und ist auf 1 MiB begrenzt
+  (darüber gekürzt). Ein Nutzer eines anderen Hosts ist bei uns in höchstens 64 Kanälen, ein Link bringt höchstens
+  8000 Mitgliedschaften; mehr wird verworfen und gezählt.
 - Converse: NODES-Alias für die Converse-Station (optional, ab Werk leer = aus), z. B. CONV wie bei xnet. Im
   Tab Converse neben dem Hostnamen. Die Station erscheint damit im NET/ROM-Rundspruch als CONV:<Rufzeichen>,
   und Connects über NET/ROM an sie kommen an. Braucht eine Converse-Station; ein eigener Eintrag in der

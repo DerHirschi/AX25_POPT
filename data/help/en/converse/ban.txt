@@ -1,0 +1,7 @@
+# PoPT converse help (ban, en) - /help in the converse, lines <= 79 chars
+@short sysop: bar a host, call or channel in the host network
+@syntax /ban host|call|channel <name> [minutes] [reason]
+host: lines from this origin are dropped, its destination is not passed
+on. call: muted in the network, no login here. channel: the channel does
+not go to the host network and nothing comes in. Without minutes the ban
+has no end. It is stored. Lift it with /unban.

@@ -76,6 +76,7 @@ class LocalConverse:
         self._engine.partner_rows = self.link_rows
         self._engine.help_provider = self._help_text
         self._engine.hostname_hook = self.set_hostname
+        self._engine.guard_hook = self._store_guard
         self._engine.restart_hook = self.restart_links
         self._engine.host_learned = self._host_learned
         # Guards _permlinks, _conn_peer, _opened, _host_wait, _close_reason (port threads and core clock).
@@ -349,6 +350,7 @@ class LocalConverse:
             dropped = self._permlinks.configure(entries if isinstance(entries, list) else [])
         if dropped:
             logger.warning(f"Converse: {len(dropped)} host link entries are invalid and not used")
+        self._engine.guard.configure(cfg.get('guard'))
         self._close_orphans()
         self._tcp_server_cfg(cfg)
         if self._routing_ready():
@@ -1008,6 +1010,21 @@ class LocalConverse:
             return False, 'not stored'
         self.reload_cfg()
         return True, text
+
+    def _store_guard(self, guard: dict) -> tuple:
+        """ Engine hook: stores the changed protection settings (S3: /ban, later the GUI) """
+        def change(cfg, _guard=guard):
+            cfg['guard'] = _guard
+            return True, ''
+        return self._store(change)
+
+    def ban_set(self, kind: str, value, reason: str = '', minutes: int = 0, on: bool = True) -> tuple:
+        """ Sets or lifts a ban of the host network (S3); stored at once """
+        return self._engine.ban_set(kind, value, reason, minutes, on)
+
+    def guard_state(self) -> dict:
+        """ Protection: settings, bans in force, counters and the drop record (no texts) """
+        return self._engine.guard_state()
 
     def set_link(self, entry: dict) -> tuple:
         """ Add or change a partner (a host_links entry; 'enabled' kept if not given) """

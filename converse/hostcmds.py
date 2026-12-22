@@ -19,6 +19,7 @@ from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from converse import hostproto as hp
 from converse import texts
+from converse.guard import facts
 from converse.hostlink import HostLink, RemoteUser, Destination, ST_HOST, ST_UNKNOWN
 
 HOST_LIMITS = {
@@ -199,6 +200,8 @@ class ConverseHost:
             # radio boundary (PRIO 56): lines of an internet link stay off the air
             self.stats['net_held'] = self.stats.get('net_held', 0) + 1
             return
+        if not self._guard_line(link, line):
+            return
         if link.backlog:
             # the dump is still going out: later lines queue behind it (order of the state)
             link.backlog.append(line)
@@ -207,6 +210,32 @@ class ConverseHost:
         self._out.append((link, line))
         link.lines_tx += 1
         self._trace('TX', link, line)
+
+    def _guard_line(self, link, line: str) -> bool:
+        """ Protection (S3) for a line to a link: bans, filters towards the internet """
+        cmd, rest = hp.split_command(line.rstrip('\r'))
+        return cmd is None or self._guard_ok('out', link, cmd, rest)
+
+    def _guard_ok(self, direction: str, link, cmd: str, rest: str) -> bool:
+        """ Protection (PRIO 56 S3, converse/guard.py) of one host line; False: dropped, counted
+        and recorded (without text) """
+        f = facts(cmd, rest)
+        if f['user'] and not f['host']:
+            if direction == 'in':
+                ru = self._remote_find(f['user'], link_id=link.link_id)
+            else:
+                ru = None if self.find_login(f['user']) is not None else self._remote_find(f['user'])
+            f['host'] = ru.host if ru is not None else (self.hostname if direction == 'out' else '')
+        reason = self.guard.check(direction, link, cmd, f, self._clock(), link.net)
+        if not reason:
+            return True
+        self.stats['dropped'] += 1
+        self.stats['guard'] = self.stats.get('guard', 0) + 1
+        log_throttled(logger, logging.WARNING, ('converse-guard', link.link_id, direction, reason.split()[0]),
+                      f"Converse: {cmd.upper()} of {f['user'] or '?'}@{f['host'] or '?'} "
+                      f"{'from' if direction == 'in' else 'to'} host link {link.name or link.link_id} "
+                      f"dropped ({reason})")
+        return False
 
     def _pump(self, link):
         """ Under the lock: the next piece of the backlog (dump) of a link, if the transport has room """
@@ -417,6 +446,8 @@ class ConverseHost:
         if cmd is None:
             self._h_unknown(link, text)
             return
+        if not self._guard_ok('in', link, cmd, rest):
+            return
         getattr(self, '_h_' + cmd)(link, hp.Args(rest))
 
     def _h_unknown(self, link, text: str):
@@ -487,6 +518,8 @@ class ConverseHost:
             pass
 
         def put(line):
+            if not self._guard_line(link, line):
+                return
             if size[0] + len(line) > limit:
                 raise _Cut()
             lines.append(line)
