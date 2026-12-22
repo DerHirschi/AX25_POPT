@@ -68,6 +68,18 @@ def sf_pw_cfg(fwd_cfg: dict, user_db, call: str):
     return pw_type, password
 
 
+def has_bbs_pw(user_db, call: str) -> bool:
+    """ For the settings window (BS3, check_partner has_bbs_pw): does the user DB hold a BBS password for this
+        partner? Only yes/no; the password itself never leaves here. Use functools.partial(has_bbs_pw, user_db). """
+    try:
+        ent = user_db.get_entry(str(call or '').upper().split('-')[0], add_new=False)
+    except Exception as ex:
+        log_throttled(logger, logging.ERROR, ('bbs_has_bbs_pw', type(ex).__name__),
+                      f"BBS settings: UserDB entry not readable ({type(ex).__name__})")
+        return False
+    return bool(ent and str(getattr(ent, 'bbs_pw', '') or ''))
+
+
 class FwdPwCheck:
     """ Called box: makes the challenge behind our SID and checks the partner's answer once. """
     def __init__(self, pw_type: str, password: str, rng=None):

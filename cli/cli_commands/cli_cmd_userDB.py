@@ -10,6 +10,8 @@ from cli import cli_user_collect
 from cfg.constant import VER
 from fnc.str_fnc import zeilenumbruch, conv_time_DE_str
 
+GUEST_NO_USERDB_TEXT = '\r # Guest: login first, the user database stays unchanged\r'
+
 
 class CliCmdUserDB(CliModulBase):
     # Commands of this module (registry, cli/cli_help/registry.py)
@@ -105,8 +107,24 @@ class CliCmdUserDB(CliModulBase):
         return '\r' + cli_user_list.to_text(lines) + '\r'
 
     # ============================================
+    # Telnet guest (call not proven): may read, never change the user database of the claimed call
+    # (matrix U3, review DEV-Security). Covers NAME/QTH/LOC/... and the lines #NAM# #QTH# #LOC#.
+    def _guest_refused(self) -> str:
+        if not self._parameter:
+            return ''                       # only shows the stored value
+        try:
+            guest = self._cliMain.is_unproven_guest()
+        except Exception as ex:             # unknown: refuse, the value stays as it was
+            logger.error(f"User-DB guest check failed: {ex!r}")
+            guest = True
+        return GUEST_NO_USERDB_TEXT if guest else ''
+
+    # ============================================
     # NAME & STR CMD
     def cmd_set_name(self):
+        refused = self._guest_refused()
+        if refused:
+            return refused
         if not self._parameter:
             if self._user_db_ent:
                 return f" #\r Name: {self._user_db_ent.Name}\r"
@@ -128,6 +146,9 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # QTH  & STR CMD
     def cmd_set_qth(self):
+        refused = self._guest_refused()
+        if refused:
+            return refused
         if not self._parameter:
             if self._user_db_ent:
                 return f"\r # QTH: {self._user_db_ent.QTH}\r"
@@ -149,6 +170,9 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # LOC  & STR CMD
     def cmd_set_loc(self):
+        refused = self._guest_refused()
+        if refused:
+            return refused
         if not self._parameter:
             if self._user_db_ent:
                 if self._user_db_ent.Distance:
@@ -178,6 +202,9 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # ZIP
     def cmd_set_zip(self):
+        refused = self._guest_refused()
+        if refused:
+            return refused
         if not self._parameter:
             if self._user_db_ent:
                 return f"\r # ZIP: {self._user_db_ent.ZIP}\r"
@@ -199,6 +226,9 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # PRMAIL
     def cmd_set_pr_mail(self):
+        refused = self._guest_refused()
+        if refused:
+            return refused
         if not self._parameter:
             if self._user_db_ent:
                 return f"\r # PR-Mail: {self._user_db_ent.PRmail}\r"
@@ -220,6 +250,9 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # EMAIL
     def cmd_set_e_mail(self):
+        refused = self._guest_refused()
+        if refused:
+            return refused
         if not self._parameter:
             if self._user_db_ent:
                 return f"\r # E-Mail: {self._user_db_ent.Email}\r"
@@ -241,6 +274,9 @@ class CliCmdUserDB(CliModulBase):
     # ============================================
     # WEB
     def cmd_set_http(self):
+        refused = self._guest_refused()
+        if refused:
+            return refused
         if not self._parameter:
             if self._user_db_ent:
                 return f"\r # WEB: {self._user_db_ent.HTTP}\r"

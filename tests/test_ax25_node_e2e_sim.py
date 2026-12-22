@@ -79,6 +79,25 @@ class TestDigiL3(_Base):
         """ (b) R35: links of the digi use the port's parameters """
         self._run(station=False)
 
+    def test_logbook_caller_on_its_service_channel(self):
+        """ TESTBBS>AX25-13: the caller's 'Connected fm' was written with 'CH 1' and the target as own call (S1
+            in AX25Conn.__init__, before the digi gave the service channel), its 'Disconnected fm' with the
+            service channel. Now both with the same service channel and the digi call; one line each """
+        from cfg.logger_config import LOG_BOOK
+        lines = []
+        handler = logging.Handler()
+        handler.emit = lambda record: lines.append(record.getMessage())
+        LOG_BOOK.addHandler(handler)
+        self.addCleanup(LOG_BOOK.removeHandler, handler)
+        self._run()
+        conn_fm = [ln for ln in lines if f'*** Connected fm {CALL_A}' in ln]
+        disc_fm = [ln for ln in lines if f'*** Disconnected fm {CALL_A}' in ln]
+        self.assertEqual((len(conn_fm), len(disc_fm)), (1, 1), lines)
+        ch_conn, ch_disc = (int(ln.split('CH ')[1].split(' ')[0]) for ln in (conn_fm[0], disc_fm[0]))
+        self.assertGreaterEqual(ch_conn, SERVICE_CH_START)
+        self.assertEqual(ch_conn, ch_disc)
+        self.assertIn(f'- {STATION}: *** Connected fm', conn_fm[0])
+
 
 class TestNodeConnect(_Base):
     """ A connects to D's NODE station and types 'C MD3CCC [port]' (cli/cli_main/cliMain.py, real CLI) """
@@ -191,6 +210,70 @@ class TestRoutingDigi(_Base):
             self.assertEqual((sim.d_conns(), sim.digi_entries()), ([], 0))
             self._no_errors(sim)
             self.assertEqual(sum('no station config' in w for w in warnings), 1)
+
+
+
+class TestOnwardToTnnEax(_Base):
+    """ live report 21.12. (DEV-AX25/berichte/BEFUND_EAX_XID_FRMR_TNN.md): D connects onward with SABME and sends
+        XID (switched on here; off by default now); C answers like TNN 1.79: FRMR with 5 octets (modulo 128, W+X,
+        l2rx.c sdfrmr(0x03)), then FRMR to every frame until SABM(E). D reads the FRMR on its real port path,
+        resets the link, the session and the data go on. Before: the FRMR was 'XID refused, values unchanged', the
+        I frames went into the frame reject state, the next FRMR made D send DISC. """
+
+    def _tnn_c(self, sim):
+        from ax25.ax25_l2.ax25dec_enc import encode_frmr_info
+        from node_e2e_sim import decode
+        state = dict(frrej=False, frmr=0, seen=[])
+        orig = sim._c_rx
+
+        def frmr(rejected_ctl):
+            frame = sim.c._get_new_ax25frame()
+            frame.ctl_byte.cmd, frame.ctl_byte.pf = False, False
+            frame.ctl_byte.FRMRcByte()
+            frame.payload = encode_frmr_info(rejected_ctl, sim.c.vs, sim.c.vr, cr=False, w=True, x=True,
+                                             modulo=128)
+            sim.c.tx_buf_ctl.append(frame)
+            state['frmr'] += 1
+
+        def c_rx(raw):
+            frame = decode(raw)
+            mine = frame.to_call.call_str == CALL_C and not (frame.via_calls and not frame.is_digipeated)
+            if mine and sim.c is not None and not sim.c.closed:
+                flag = frame.ctl_byte.flag
+                state['seen'].append(flag)
+                if state['frrej']:
+                    if flag not in ('SABM', 'SABME', 'DISC'):
+                        if flag in ('I', 'RR', 'RNR', 'REJ', 'SREJ', 'XID'):
+                            frmr(b'\x00\x00' if flag == 'I' else b'\x01\x00')
+                        return
+                    state['frrej'] = False
+                elif flag == 'XID':
+                    frmr(b'\xaf')
+                    state['frrej'] = True
+                    return
+            elif mine and frame.ctl_byte.flag in ('SABM', 'SABME'):
+                state['seen'].append(frame.ctl_byte.flag)
+            orig(raw)
+        sim.medium.sinks['C'] = c_rx
+        return state
+
+    def test_xid_frmr_link_reset_on_the_onward_link(self):
+        with NodeSim(mode='node', heard={CALL_C: 0}) as sim:
+            sim.cfg['port_cfgs'][0].update(parm_eax_mode='try', parm_eax_xid=True)
+            tnn = self._tnn_c(sim)
+            self.assertTrue(sim.run_until(sim.a_up, max_s=60))
+            sim.run_for(5)
+            sim.a.tx_raw += b'C MD3CCC\r'
+            self.assertTrue(sim.run_until(sim.c_up, max_s=120))
+            self.assertTrue(sim.run_until(lambda: b'*** Connected to MD3CCC\r' in bytes(sim.a.rx_data), max_s=30))
+            text = bytes(sim.a.rx_data)
+            self.assertTrue(sim.run_until(lambda: tnn['frmr'] and sim.c_up() and not tnn['frrej'], max_s=60))
+            self._data_both_ways(sim, text_before=text)
+            self.assertEqual(tnn['seen'][:3], ['SABME', 'XID', 'SABME'])     # reset right after the FRMR
+            self.assertEqual(sim.c.modulo, 128)
+            self.assertNotIn('DISC', tnn['seen'])
+            self._clean_end(sim)
+            self._no_errors(sim)
 
 
 if __name__ == '__main__':

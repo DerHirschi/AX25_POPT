@@ -244,14 +244,15 @@ class PortGuard:
         except BaseException:
             try:
                 os.remove(tmp)
-            except OSError:
+            except OSError:  # cleanup only: the write error below is raised and logged by the caller
                 pass
             raise
         os.replace(tmp, self._path)
         try:
             os.chmod(self._path, 0o600)
-        except OSError:
-            pass
+        except OSError as ex:
+            # the file was created 0600 (os.open above); a failing chmod only means older, looser rights stay
+            logger.warning(f"PRP port guard: rights of {self._path} not set to 0600 ({type(ex).__name__}: {ex})")
 
     def locked(self):
         """ held by a remote port SET from the check to the stored change (no tick or other SET in between) """

@@ -10,6 +10,7 @@ import tkinter as tk
 import tkinter.font as tkfont
 from typing import Callable, Dict, List, Optional
 
+from gui.gui_classes.guiCL_row_menu import mouse_buttons
 from gui.routing.common import palette, theme_background, theme_foreground, is_dark
 from gui.schema import model as m
 
@@ -296,7 +297,8 @@ class SchemaCanvas(tk.Canvas):
         self.bind('<Configure>', lambda _e: self.redraw(force=True))
         self.tag_bind('pick', '<Button-1>', self._click)
         self.tag_bind('pick', '<Double-Button-1>', self._double_click)
-        self.tag_bind('pick', '<Button-3>', self._right_click)
+        for seq in mouse_buttons(self):            # PRIO 67: macOS Button-2 / Ctrl+click as well
+            self.tag_bind('pick', seq, self._right_click)
 
     # ---------------------------------------------------------------- public
     def set_style(self, style: str):

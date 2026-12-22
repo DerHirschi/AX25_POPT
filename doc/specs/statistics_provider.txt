@@ -142,6 +142,8 @@ Ortszeit (wie die Statistik-Tabellen). Eimer: Minute, Stunde, Tag (ab
 Mitternacht, sommerzeitfest). auto: feinste Auflösung mit höchstens
 1440 Minuten- bzw. 744 Stunden-Eimern, für die am Zeitraumbeginn noch Daten
 vorliegen (coverage()), sonst Tag.
+month_range(jahr, monat) -> (start, end): Kalendermonat in Ortszeit, end
+exklusiv (erste Sekunde des Folgemonats); für den Monatsbericht (PRIO 54).
 
 
 5. CSV (csv_export.py)
@@ -326,18 +328,24 @@ Anbieter „aprs_traffic“ (core/statistics/aprs_provider.py, order 51, public)
   (ax25aprs/aprs_mon_stats.APRSmonStats, nur im Speicher):
   - mon_stats.hourly (HourlyCounters, 48 h) mit den Namen rx_rf, rx_is,
     dupes, type:<Pakettyp>, st:<Absender> und dg:<Digi> (nur Funk),
-    dec:<Entscheidungscode> (ax25aprs/aprs_decisions). Damit gilt jeder
+    dec:<Entscheidungscode> (ax25aprs/aprs_decisions), msg:rx|tx|ack|rej|
+    timeout|resent (eigene Nachrichten) und bcn:tx (Baken). Damit gilt jeder
     Zeitraum innerhalb der letzten 48 Stunden; ältere Teile fehlen.
   - Ohne Ring: snapshot('start'), nur für einen Zeitraum, der den
     Programmstart einschließt und jetzt endet; sonst keine Werte.
   Metriken (Zähler): rx_rf, rx_is, msg (Typ msg), igate_rf_is (ig_is_ok),
-  igate_is_rf (ig_rf_ok), digi (digi_ok), dupes; stations = verschiedene
+  igate_is_rf (ig_rf_ok), digi (digi_ok), dupes, msg_rx, msg_tx, msg_ack,
+  msg_rej, msg_timeout, msg_resent, bcn_tx; stations = verschiedene
   Absender auf Funk je Bucket (über Stunden eines Tages einmal gezählt).
-  KPIs: rx, stations (nur mit Ring), msg, igate_rf_is, igate_is_rf, digi.
+  KPIs: rx, stations (nur mit Ring), msg, igate_rf_is, igate_is_rf, digi,
+  msg_tx, msg_rx, bcn_tx; msg_ack_rate = Ack / gesendet in % (nur wenn
+  gesendet, warn ab 5 gesendeten unter 50 %); msg_open = offene eigene
+  Nachrichten (APRS-Station msg_open_count(), nur für einen Zeitraum, der jetzt endet).
   Tabellen: types (Pakettyp, Anzahl, Anteil), decisions (Teil und
   Entscheidung als Textschlüssel aprs_dec_*), stations und digis (Top 20,
   public = False, weil mit Rufzeichen).
-  Ansichten: packets, gateway (I-Gate und Digi), stations.
+  Ansichten: packets, gateway (I-Gate und Digi), messages (Nachrichten und
+  Baken), stations.
 
 Weitere Anbieter (Beschreibung beim Eigentümer, hier nur der Verweis;
 Fenstertest je Anbieter in tests/test_statistics_*_window.py bzw. beim
@@ -461,6 +469,29 @@ gewählten Bereiche und offene Security-Hinweise; gestapeltes Diagramm
 Ereignisse je Stunde nach Schwere (über 31 Tage je Tag); Liste neueste
 zuerst mit Zeit, Schwere, Bereich, Ereignis, Betrifft, höchstens
 audit.LIST_MAX (2000) Zeilen, darüber der Hinweis „Filter enger stellen“.
+
+Art-Filter (A5): Arten der gewählten Bereiche, „alle Arten“ = ''. Doppelklick
+oder Zeilenmenü „Bereich öffnen“: Security → Security Center (Reiter bans
+bei Sperren, sonst events), Routing → Routing-Fenster, Dateiübertragung →
+FT-Manager, sonst der Bereich im Statistikfenster (wenn er Ansichten hat).
+„CSV exportieren …“: die ganze gefilterte Liste (nicht nur die 2000
+gezeigten Zeilen) über csv_export.write, geschrieben in einem eigenen
+Thread; nur was die Liste zeigt.
+
+Ereignisse aus Stundenzählern (A3): audit.ring_events(hours, start, end,
+spec) macht aus einem Stundenring je Stunde und Schlüssel 'präfix:entität'
+mit n > 0 ein Ereignis (Zeit = Stundenbeginn, mindestens start; args n,
+entity). Genutzt von:
+  bbs           fwd_abort, fwd_connect_fail, fwd_error (warn), fwd_rej (info)
+                je Partner
+  filetransfer  ft_abort, ft_error (warn) je Protokoll
+  extproc       ext_crash, ext_fail (alarm), ext_restart (info) je Instanz
+  automation    auto_brake je Regel, auto_action_error je Aktionsart (warn)
+  aprs_traffic  igate_rate (warn), digi_loop (info); parse_error (info) je
+                Stunde und Port aus parse_errors() – nur die Zahl, nie das
+                Paket
+Ports haben keinen Zustandsverlauf; Port-Ausfälle und DAMA-Ereignisse
+liefert später der Besitzer (Angebot A4 an DEV-AX25).
 
 Der Bereich zeigt und zählt nur. Quittieren und Handeln (Hinweise, Sperren,
 Regeln) bleiben im Security Center (PRIO 72, DEV-Security); die Hinweise

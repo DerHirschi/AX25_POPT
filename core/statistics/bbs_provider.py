@@ -19,6 +19,7 @@
 import time
 from datetime import datetime
 
+from core.statistics.audit import ring_events
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot, Table,
@@ -271,6 +272,23 @@ class BbsStatProvider(StatProvider):
                      for k in sorted({k for keys in METRIC_KEYS.values() for k in keys})}
                  for c, q in partners.items()}
         return Snapshot(ts=self._clock(), kpis=[], state={'bbs': state})
+
+
+    # ---------------------------------------------------------------- events (PRIO 71 A3)
+    EVENT_SPEC = (('connect_e', None, 'fwd_abort', 'stat_e_bbs_abort', 'warn'),
+                  ('connect_fail', None, 'fwd_connect_fail', 'stat_e_bbs_connect_fail', 'warn'),
+                  ('mail_tx_error', None, 'fwd_error', 'stat_e_bbs_error', 'warn'),
+                  ('mail_rx_error', None, 'fwd_error', 'stat_e_bbs_error', 'warn'),
+                  ('mail_tx_rej', None, 'fwd_rej', 'stat_e_bbs_rej', 'info'),
+                  ('mail_rx_rej', None, 'fwd_rej', 'stat_e_bbs_rej', 'info'))
+
+    def events(self, start, end, kinds=None):
+        """ per hour and partner: aborted sessions, failed connects, errors, rejected mails """
+        ring = self._ring()
+        if ring is None:
+            return []
+        evs = ring_events(ring.hours(), start, end, self.EVENT_SPEC)
+        return [e for e in evs if not kinds or e.kind in kinds]
 
 
 def make(popt_core):

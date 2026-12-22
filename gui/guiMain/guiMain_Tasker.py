@@ -61,38 +61,62 @@ class GuiTasker:
 
     # ================================
     def tasker(self):  # MAINLOOP
-        if self._profiler is None:
-            self._tasker_loop()
-            return
-        self._profiler.start()
+        """ PRIO 70 K1: the next round is planned whatever happens in this one. Before, the loop planned itself at
+            the end of _tasker_loop(): one exception in any task ended it for good - and with it popt_core_task(),
+            the core's main loop when PoPT runs with GUI. Errors are logged with traceback, throttled per task
+            ('+n suppressed'), never swallowed. """
+        delay = GUI_TASKER_NOT_BURN_DELAY
         try:
-            self._tasker_loop()
-        finally:
-            self._profiler.stop(-1.0)               # no-op after the loop's own stop (R25A SOLL-5)
+            if self._profiler is None:
+                delay = self._tasker_loop()
+            else:
+                self._profiler.start()
+                try:
+                    delay = self._tasker_loop()
+                finally:
+                    self._profiler.stop(-1.0)       # no-op after the loop's own stop (R25A SOLL-5)
+        except Exception as ex:
+            self._report_exc('loop', ex)
+        if delay is None:
+            return                                  # quit done: no next round
+        self._gui_main_win.after(delay, self.tasker)
+
+    def _report_exc(self, name: str, ex: Exception):
+        log_throttled(logger, logging.ERROR, f'gui_tasker_exc:{name}',
+                      self._logTag + f"task {name} failed, the loop goes on: {ex!r}", exc_info=True, stacklevel=3)
+
+    def _guarded(self, name: str, fnc, *args):
+        """ fnc(*args); an exception is reported and counts as 'nothing done' (False) """
+        try:
+            return fnc(*args)
+        except Exception as ex:
+            self._report_exc(name, ex)
+            return False
 
     def _tasker_loop(self):
+        """ one round; returns the delay until the next one, None when quitting is done """
         timer_overall    = time.time()
-        self._win_gc_tasker()
+        self._guarded('win_gc', self._win_gc_tasker)
         if self.quit:
             if self._tasker_quit():
-                return                              # tasker() stops the profiler
+                return None                         # tasker() stops the profiler
             self._tasker_queue(timer_overall)
 
         else:
-            self._tasker_prio()                     # Port-Handler Tasker, ..., ...
+            self._tasker_prio()                     # Port-Handler Tasker, ..., ... (guards each part itself)
             task_0_25     = self._tasker_025_sec()  # 0.25 & 0.5 Sec(flip flop)
-            task_1_00     = self._tasker_1_sec()    # 1.00 Sec
+            task_1_00     = self._guarded('1_sec', self._tasker_1_sec)    # 1.00 Sec
             update_needed = task_0_25 or task_1_00
             # Nur wenn vorherige Tasks nicht ausgeführt wurden
             if not update_needed:
-                update_needed = self._tasker_5_sec()    # 5.00 Sec
+                update_needed = self._guarded('5_sec', self._tasker_5_sec)    # 5.00 Sec
 
             # Tasker-Q
             tasker_q = self._tasker_queue(timer_overall)
 
             # Nur wenn vorherige Tasks ausgeführt wurden
             if update_needed or tasker_q:
-                self._gui_main_win.update_idletasks()
+                self._guarded('update_idletasks', self._gui_main_win.update_idletasks)
 
         t_delta      = time.time() - timer_overall
         if self._profiler is not None:
@@ -100,9 +124,8 @@ class GuiTasker:
         if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
             log_throttled(logger, logging.WARNING, 'gui_tasker_overload',
                           self._logTag + f"overload, loop took {round(t_delta, 2)} s")
-            self._gui_main_win.after(GUI_TASKER_BURN_DELAY,     self.tasker)
-        else:
-            self._gui_main_win.after(GUI_TASKER_NOT_BURN_DELAY, self.tasker)
+            return GUI_TASKER_BURN_DELAY
+        return GUI_TASKER_NOT_BURN_DELAY
 
     def _tasker_quit(self):
         if not self._popt_handler.get_ph_end():
@@ -139,10 +162,7 @@ class GuiTasker:
                self._get_tasker_q_can_run(start_time, GUI_TASKER_Q_RUNTIME)):
             task, arg = self._tasker_q_prio.buffer_read
             if callable(task):
-                if arg is None:
-                    task()
-                else:
-                    task(arg)
+                self._run_queued(task, arg)
 
         if self.quit:
             return True
@@ -152,11 +172,15 @@ class GuiTasker:
                self._get_tasker_q_can_run(start_time, GUI_TASKER_Q_RUNTIME)):
                 task, arg = self._tasker_q.buffer_read
                 if callable(task):
-                    if arg is None:
-                        task()
-                    else:
-                        task(arg)
+                    self._run_queued(task, arg)
         return True
+
+    def _run_queued(self, task, arg):
+        name = getattr(task, '__qualname__', None) or type(task).__name__
+        if arg is None:
+            self._guarded(name, task)
+        else:
+            self._guarded(name, task, arg)
 
     def _tasker_prio(self):
         """ Prio Tasks every Irritation """
@@ -164,16 +188,16 @@ class GuiTasker:
         """ PoPT-Core Tasker """
         if hasattr(self._popt_handler, 'popt_core_task'):
             timer = time.time()
-            self._popt_handler.popt_core_task()
+            self._guarded('popt_core_task', self._popt_handler.popt_core_task)   # a GUI error never stops the core
             t_delta = time.time() - timer
             if t_delta > GUI_TASKER_TIME_D_UNTIL_BURN:
                 log_throttled(logger, logging.WARNING, 'ph_tasker_overload',
                               f"PH-Tasker: overload, core task took {round(t_delta, 2)} s")
 
         """ Toplevel Win Tasker """
-        task        = self._gui_root.toplevel_manager.tasker_prio()
+        task        = self._guarded('toplevel_prio', self._gui_root.toplevel_manager.tasker_prio)
         tasker_ret  = task or tasker_ret
-        task_01     = self._monitor_task()
+        task_01     = self._guarded('monitor', self._monitor_task)
         tasker_ret  = tasker_ret or task_01
         return tasker_ret
 
@@ -182,13 +206,13 @@ class GuiTasker:
         if time.time() > self._non_prio_task_timer:
             self._non_prio_task_timer = time.time() + self._parm_non_prio_task_timer
             #####################
-            task_02 = self._gui_root.qso_frame.update_qso_win()
-            task_03 = self._SideFrame_tasker()
-            task_04 = self._gui_root.AX25StatusBar.update_status_bar()
+            task_02 = self._guarded('qso_win', self._gui_root.qso_frame.update_qso_win)
+            task_03 = self._guarded('side_frame', self._SideFrame_tasker)
+            task_04 = self._guarded('status_bar', self._gui_root.AX25StatusBar.update_status_bar)
             """ Toplevel Win Tasker """
-            task_05 = self._gui_root.toplevel_manager.tasker_025_sec()
+            task_05 = self._guarded('toplevel_025', self._gui_root.toplevel_manager.tasker_025_sec)
             """ Alarm Icon Frame Tasker """
-            task_06 = self._AlarmIcon_tasker()
+            task_06 = self._guarded('alarm_icon', self._AlarmIcon_tasker)
             ret = (task_02 or
                    task_03 or
                    task_04 or
@@ -319,6 +343,10 @@ class GuiTasker:
         mon_buff = self._popt_handler.get_monitor_data()
         if not mon_buff:
             return False
+        # PRIO 65 D4: station monitor windows get the raw frames (before port switches and main filter)
+        tm = getattr(self._gui_root, 'toplevel_manager', None)
+        if tm is not None and tm.station_monitors:
+            self._guarded('station_monitors', tm.feed_station_monitors, mon_buff)
         new_mon_buff = []
         mon_filter = getattr(self._gui_root, 'mon_filter', None)
         for axframe_conf in mon_buff:

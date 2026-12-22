@@ -16,6 +16,8 @@ Taken over (router):
                                                            Statusbake -> beacon.status_interval
   L4PARMS <nr|name> <value>                             -> params (admin.L4PARMS_TAB)
   BEACON <port> <min> 3 <dest>                          -> beacon.status_ports (STATUS beacon)
+  BEACON <port> = <text>, BEACON <port> <min> 0..2 <dest> -> 'beacons': proposals for PoPT beacon tasks
+                                                           (schedule/tnb_beacons.py, DEV-Scheduler)
   PORT <port> ... L4AUTO=<0..4>                         -> auto.ports
   IPADDR <a.b.c.d>[/bits]                               -> ip.my_ip / ip.my_bits
   #I <call> <alias> (ESC I, host as local station)      -> local
@@ -28,7 +30,9 @@ manual_list()); links on an AXIP port without a fixed address get a hint (TNN le
 routes, PoPT learns them from heard frames, MH). SYSPASS is never repeated in the report.
 
 TNN port numbers are not PoPT port ids: port_map {tnn_port: popt_port_id} translates them; a port
-without an entry keeps its number and is marked in the report.
+without an entry keeps its number and is marked in the report, a port mapped to None is skipped (its
+lines are listed as ignored). tnn_ports() lists the ports of a start file for such a mapping,
+sending_changes() what of a proposal would make PoPT transmit (for a confirmation before applying).
 """
 from __future__ import annotations
 
@@ -36,6 +40,7 @@ import copy
 import re
 
 from core.routing.admin import L4PARMS_TAB, PARMS_TAB, find_param
+from schedule import tnb_beacons
 from core.routing.config import (BEACON_LIMITS, LINK_TYPES, ROUTE_QUALITY_RANGE, getNew_routing_cfg, norm_alias,
                                  normalize_link, normalize_routing_cfg)
 from core.routing.constants import PARAM_LIMITS
@@ -128,18 +133,23 @@ def _row(rows, num, text, status, target='', note='', where='', what=()):
 def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None, node_call: str = '',
               base_converse: dict | None = None) -> dict:
     """-> {'routing': proposal (normalized), 'rows': [report row], 'counts': {status: n}, 'hints': [row],
-    'converse': converse proposal, 'station': proposed CONV station or None (converse/tnb_conv.py)}"""
+    'converse': converse proposal, 'station': proposed CONV station or None (converse/tnb_conv.py),
+    'beacons': [beacon task proposal] (schedule/tnb_beacons.finish, merge with tnb_beacons.merge_beacon_tasks)}"""
     routing = normalize_routing_cfg(copy.deepcopy(base) if isinstance(base, dict) else getNew_routing_cfg())
-    port_map = {int(k): int(v) for k, v in dict(port_map or {}).items()}
+    port_map = {int(k): (None if v is None else int(v)) for k, v in dict(port_map or {}).items()}
+    conv_map = {k: v for k, v in port_map.items() if v is not None}
     conv = tnb_conv.new_state(base_converse, node_call or routing.get('node_call', ''))
+    beacons = tnb_beacons.new_state(node_call or routing.get('node_call', ''))
     rows, later = [], []
     for num, raw in enumerate(str(text or '').splitlines(), start=1):
         line = raw.split(';', 1)[0].strip()
         if not line:
             continue
         try:
-            if line.startswith('#') or not tnb_conv.import_line(conv, rows, num, line, port_map):
-                _line(routing, rows, num, line, port_map, later)       # CONV/IPCONV/PAR ConvSSID: converse
+            if line.startswith('#') or not tnb_conv.import_line(conv, rows, num, line, conv_map):
+                _line(routing, rows, num, line, port_map, later, beacons)   # CONV/IPCONV/PAR ConvSSID: converse
+        except _SkippedPort as ex:
+            _row(rows, num, line, IGNORED, note=str(ex))
         except (ValueError, IndexError) as ex:
             shown = 'SYSPASS ****' if match_command(line.split()[0]) == 'SYSPASS' else line
             _row(rows, num, shown, ERROR, note=str(ex))
@@ -152,17 +162,23 @@ def parse_tnb(text: str, base: dict | None = None, port_map: dict | None = None,
         counts[row['status']] = counts.get(row['status'], 0) + 1
     converse = tnb_conv.finish(conv, [])
     return dict(routing=routing, rows=rows, counts=counts, hints=hints, converse=converse['converse'],
-                station=converse['station'])
+                station=converse['station'], beacons=tnb_beacons.finish(beacons))
+
+
+class _SkippedPort(Exception):
+    """port_map[tnn_port] is None: the line belongs to a port that is not taken over"""
 
 
 def _port(port_map, value: str):
     tnn = int(value)
     if tnn in port_map:
+        if port_map[tnn] is None:
+            raise _SkippedPort(f'TNN-Port {tnn} wird nicht übernommen')
         return port_map[tnn], ''
     return tnn, f'TNN-Port {tnn} ohne Zuordnung, Nummer übernommen'
 
 
-def _line(routing, rows, num, line, port_map, later):
+def _line(routing, rows, num, line, port_map, later, beacons=None):
     if line.startswith('#'):                                     # ESC = host command
         words = line[1:].split()
         if words and words[0].upper() == 'I' and len(words) >= 2:
@@ -183,7 +199,7 @@ def _line(routing, rows, num, line, port_map, later):
     elif cmd in ('PARMS', 'L4PARMS'):
         _parms(routing, rows, num, line, args, PARMS_TAB if cmd == 'PARMS' else L4PARMS_TAB)
     elif cmd == 'BEACON':
-        _beacon(routing, rows, num, line, args, port_map)
+        _beacon(routing, rows, num, line, args, port_map, beacons)
     elif cmd == 'PORT':
         _port_line(routing, rows, num, line, args, port_map)
     elif cmd == 'ROUTES':
@@ -272,16 +288,29 @@ def _parms(routing, rows, num, line, args, table):
     _row(rows, num, line, TAKEN, f'params.{key}', note)
 
 
-def _beacon(routing, rows, num, line, args, port_map):
+def _beacon(routing, rows, num, line, args, port_map, beacons=None):
     # BEACON <port> <interval> <metric> <dest> [via] ; BEACON <port> = text
     if len(args) >= 4 and args[1].isdigit() and args[2].isdigit() and int(args[2]) == 3:
         port_id, note = _port(port_map, args[0])
         ports = set(routing['beacon']['status_ports'])
         ports.add(port_id)
         routing['beacon']['status_ports'] = sorted(ports)
-        _row(rows, num, line, TAKEN, 'beacon.status_ports',
-             '; '.join(n for n in ('STATUS-Bake; die Text-Bake dieses Ports von Hand (Baken-Task)', note) if n))
+        text_note = ('Text-Bake dieses Ports (TNN sendet beide): siehe Baken-Vorschläge' if beacons is not None else
+                     'die Text-Bake dieses Ports von Hand (Baken-Task)')
+        _row(rows, num, line, TAKEN, 'beacon.status_ports', '; '.join(n for n in ('STATUS-Bake', text_note, note) if n))
+        if beacons is not None:
+            tnb_beacons.note_status_port(beacons, num, args, port_id, note)
         return
+    if not args:                                # BEACON alone lists the beacons (display only)
+        _row(rows, num, line, IGNORED, note='ohne bleibende Wirkung')
+        return
+    if beacons is not None:
+        port_id, note = _port(port_map, args[0])
+        status, target, row_note = tnb_beacons.import_line(beacons, num, line, args, port_id, note)
+        _row(rows, num, line, status, target, row_note)
+        return
+    if args and args[0].isdigit():
+        _port(port_map, args[0])                                 # port mapped to None: skipped
     area, owner, where = MANUAL['BEACON']
     _row(rows, num, line, MANUAL_ROW, area, f'von Hand übernehmen ({owner})', where, (' '.join(args),))
 
@@ -454,6 +483,61 @@ def _axip_hints(routing, later) -> list:
     return hints
 
 
+def tnn_ports(text: str) -> list:
+    """-> [(tnn_port, name)] sorted: every port of a start file (PORT lines with their NAME=, plus ports
+    only used by LINKS / BEACON), name '' if the file names none. For the port mapping before parse_tnb()."""
+    names = {}
+    for raw in str(text or '').splitlines():
+        words = raw.split(';', 1)[0].split()
+        if len(words) < 2 or words[0].startswith('#'):
+            continue
+        cmd = match_command(words[0])
+        if cmd == 'PORT' and words[1].isdigit():
+            port = int(words[1])
+            for word in words[2:]:
+                key, sep, value = word.partition('=')
+                if sep and key.upper() == 'NAME' and value:
+                    names[port] = value
+            names.setdefault(port, '')
+        elif cmd == 'BEACON' and words[1].isdigit():
+            names.setdefault(int(words[1]), '')
+        elif cmd == 'LINKS' and len(words) >= 4 and words[1] in ('+', '-'):
+            rest = words[3:]
+            if rest and rest[0].upper() == 'P':
+                rest = rest[1:]
+            if rest and rest[0].isdigit():
+                names.setdefault(int(rest[0]), '')
+    return sorted(names.items())
+
+
+def sending_changes(base: dict | None, proposal: dict, beacons: list | None = None,
+                    beacon_tasks: list | None = None) -> list:
+    """-> [(path, text)]: what of the routing proposal would make PoPT transmit that base does not
+    (routing switched on, new or re-enabled links, status beacon ports, autorouting ports). Empty: applying
+    sends nothing new. Texts German, for a confirmation in the wizard.
+    beacons: parse_tnb()['beacons'] with the existing beacon tasks (DEV-Scheduler): text beacons that are on
+    and new are listed too ('beacon_tasks')."""
+    old = normalize_routing_cfg(copy.deepcopy(base) if isinstance(base, dict) else getNew_routing_cfg())
+    new = normalize_routing_cfg(copy.deepcopy(proposal))
+    found = []
+    if new.get('enabled') and not old.get('enabled'):
+        found.append(('enabled', 'Routing wird eingeschaltet (Rundsprüche an alle Nachbarn)'))
+    old_links = {(lk['call'], lk['port_id']) for lk in old['links'] if lk.get('enabled', True)}
+    for link in new['links']:
+        if link.get('enabled', True) and (link['call'], link['port_id']) not in old_links:
+            found.append(('links', f"Link {link['call']} auf Port {link['port_id']} (Typ {link['typ']}): "
+                                   f"PoPT baut die Verbindung auf"))
+    for port_id in sorted(set(new['beacon']['status_ports']) - set(old['beacon']['status_ports'])):
+        found.append(('beacon.status_ports', f'STATUS-Bake auf Port {port_id}'))
+    old_auto = old['auto'].get('ports', {})
+    for port_id, value in sorted(new['auto'].get('ports', {}).items()):
+        if value and not old_auto.get(port_id):
+            found.append(('auto.ports', f'Autorouting (L4AUTO={value}) auf Port {port_id}'))
+    if beacons:
+        found.extend(tnb_beacons.sending_texts(beacons, beacon_tasks))
+    return found
+
+
 def manual_list(result: dict) -> list:
     """Everything to take over by hand: [(where, [(line, what), ...]), ...] in order of first appearance."""
     groups = {}
@@ -484,8 +568,8 @@ def report_text(result: dict) -> str:
 if __name__ == '__main__':          # preview only: python3 -m core.routing.tnb_import <file.tnb> [tnn=popt ...]
     import sys
     if len(sys.argv) < 2:
-        sys.exit('usage: python3 -m core.routing.tnb_import <file.tnb> [tnn_port=popt_port ...]')
+        sys.exit('usage: python3 -m core.routing.tnb_import <file.tnb> [tnn_port=popt_port|- ...]')
     with open(sys.argv[1], encoding='latin-1') as fh:
         _text = fh.read()
-    _map = dict(tuple(int(x) for x in arg.split('=', 1)) for arg in sys.argv[2:])
+    _map = {int(k): (None if v == '-' else int(v)) for k, v in (arg.split('=', 1) for arg in sys.argv[2:])}
     print(report_text(parse_tnb(_text, port_map=_map)))

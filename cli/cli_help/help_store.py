@@ -104,8 +104,10 @@ def parse_help(text: str, path: str = '') -> HelpPage:
 
 
 def lint_help(text: str) -> list:
-    """ Problems of a help file (tests / sysop check): long lines, tabs, unknown marks. """
+    """ Problems of a help file (tests / sysop check): long lines, tabs, unknown marks, a second
+        @short or @see (parse_help keeps only the last one: '@see A' + '@see B' loses A). """
     problems = []
+    single = {}                 # '@short'/'@see' -> first line number
     for nr, line in enumerate(text.lstrip('﻿').replace('\r\n', '\n').split('\n'), start=1):
         if line.startswith('#'):
             continue
@@ -117,6 +119,11 @@ def lint_help(text: str) -> list:
             problems.append(f'{nr}: unknown mark {line.split(" ", 1)[0]}')
         if line.startswith('@short') and not line[6:].strip():
             problems.append(f'{nr}: empty @short')
+        mark = line.split(' ', 1)[0]
+        if mark in ('@short', '@see'):
+            if mark in single:
+                problems.append(f'{nr}: second {mark} (line {single[mark]}): one line, e.g. @see A, B')
+            single.setdefault(mark, nr)
     return problems
 
 

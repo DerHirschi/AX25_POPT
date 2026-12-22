@@ -113,6 +113,7 @@ class OwnBids:
         """ A foreign BID received (stored) or refused: kept so it is never taken again """
         if not bid or not self.available():
             return
+        self._backfill()            # DB>BBS-10: the table is complete before the first use, not only the first new_bid
         try:
             self._db.bbs_bid_add_foreign(str(bid)[:20], msg_ref, 'R' if rejected else 'S')
         except Exception as ex:
@@ -121,6 +122,7 @@ class OwnBids:
     def known(self, bid) -> bool:
         if not bid or not self.available():
             return False
+        self._backfill()
         try:
             return bool(self._db.bbs_bid_exists(str(bid)[:20]))
         except Exception as ex:

@@ -8,7 +8,7 @@ from core.routing.config import getNew_link_cfg, getNew_routing_cfg, normalize_r
 from core.routing.constants import PARAM_LIMITS
 
 TABLES = {'links': 'links.*', 'local': 'local.*', 'ip.routes': 'ip.routes.*', 'ip.arp': 'ip.arp.*'}
-PER_PORT = ('auto.ports', 'ip.ports')
+PER_PORT = ('auto.ports', 'auto.ctext_hold', 'ip.ports')
 
 
 def _leaves(value, prefix=''):
@@ -26,7 +26,7 @@ def config_keys() -> set:
     keys |= {f'local.*.{f}' for f in ('call', 'alias', 'typ', 'hidden', 'enabled')}
     keys |= {f'ip.routes.*.{f}' for f in ('dest', 'bits', 'iface', 'gateway', 'metric', 'dynamic')}
     keys |= {f'ip.arp.*.{f}' for f in ('ip', 'iface', 'call', 'digis', 'mode', 'publish')}
-    keys |= {'auto.ports.*', 'ip.ports.*.ip', 'ip.ports.*.arp'}
+    keys |= {'auto.ports.*', 'auto.ctext_hold.*', 'ip.ports.*.ip', 'ip.ports.*.arp'}
     return keys
 
 

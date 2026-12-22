@@ -26,12 +26,13 @@ from gui.settings.guiMonColorSettings import MonColorSettings
 from gui.settings.guiStationSettings import StationSettingsWin
 from gui.settings.guiWebSettings import WebSettings
 from gui.settings.guiNotifySettings import NotifySettings
+from gui.settings.guiPrinterSettings import PrinterSettings
 from gui.settings.guiFTSettings import FTSettings
 from gui.gui_classes.guiCL_scrollframe import ScrollFrame
 
 
 
-# pages that scroll as a whole themselves (R33): everything else gets a ScrollFrame from the window
+# pages without a ScrollFrame from the window (user 22.12.: inner tabs that fit; R33: they scrolled themselves)
 OWN_SCROLL = ('general_settings', 'port')
 
 
@@ -125,6 +126,7 @@ class SettingsMain(tk.Toplevel):
             'web_settings'      : WebSettings,          # DEV-GUI, PRIO 21 (B-0155), local only
             'notify_settings'   : NotifySettings,       # DEV-Plan-Headless E5 (B-0304), local only
             'ft_settings'       : FTSettings,           # DEV-FileTransfer S6, local only
+            'printer_settings'  : PrinterSettings,      # DEV-TNC R40 (dot matrix printer), local only
             'cfg_transfer_tab'  : ConfigTransferTab,
         }
         # 1-Wire

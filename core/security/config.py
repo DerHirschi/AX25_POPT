@@ -24,6 +24,8 @@ The config holds only settings; bans, history and statistics live in data/securi
                           # service; X-Forwarded-For only from these; always on the protection list
       'rules':            {rule_id: {'mode', 'count', 'window'[, 'pps', 'pps_window'],
                                      'per_service': {service: {same keys, each optional}}}},
+      'port_allow':       {'<port_id>': {'on', 'action', 'calls', 'stations', 'digi', 'netrom'}},   # R39:
+                          # allow list per port for incoming connects, off by default (port_allow.py)
       'cli_rights':       0,         # once: SEC merged into the stored right levels (popt_config)
     }
 """
@@ -31,6 +33,7 @@ import copy
 import ipaddress
 
 from core.security.own_calls import getNew_own_call_guard_cfg, normalize_guard_cfg
+from core.security.port_allow import normalize_port_allow, validate_port_allow
 from core.security.rules import (RULE_DEFS, MODES, COUNT_RANGE, WINDOW_RANGE, PPS_RANGE, PPS_WINDOW_RANGE,
                                  MAX_RULE_SERVICES, SERVICE_NAME_LEN, default_rules_cfg, rule_keys)
 
@@ -75,6 +78,7 @@ def getNew_security_cfg() -> dict:
         'trusted_proxies': {},
         'own_call_guard': getNew_own_call_guard_cfg(),
         'rules': default_rules_cfg(),
+        'port_allow': {},       # R39: allow list per port (port_allow.py), nothing set = off everywhere
         'cli_rights': 0,        # migration step of the CLI right levels (cfg/popt_config.py)
     }
 
@@ -161,6 +165,7 @@ def normalize_security_cfg(cfg) -> dict:
             proxies[str(service)] = nets
     new['trusted_proxies'] = proxies
     new['own_call_guard'] = normalize_guard_cfg(cfg.get('own_call_guard'))
+    new['port_allow'] = normalize_port_allow(cfg.get('port_allow', {}))
     rules = new['rules']
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS or not isinstance(ent, dict):
@@ -246,6 +251,8 @@ def validate_security_cfg(cfg: dict) -> list:
             problem = proxy_net_problem(net)
             if problem:
                 errors.append((f'trusted_proxies.{service}[{idx}]', f'{problem}: {net!r}'))
+    if 'port_allow' in cfg:
+        errors += validate_port_allow(cfg['port_allow'])
     for rule_id, ent in (cfg.get('rules', {}) or {}).items():
         if rule_id not in RULE_DEFS:
             errors.append((f'rules.{rule_id}', 'unknown rule'))

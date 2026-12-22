@@ -19,7 +19,7 @@ def chess_table(gm):
 class TestLobbyAndSeats(unittest.TestCase):
     def test_registry(self):
         keys = [g.key for g in game_list()]
-        self.assertEqual(keys, ['POKER', 'CHESS', 'DAME', 'MILL', 'C4', 'BS', 'MM', 'TTT'])
+        self.assertEqual(keys, ['POKER', 'CHESS', 'DAME', 'MILL', 'C4', 'BS', 'CODE', 'TTT'])
         self.assertIs(find_game('schach'), find_game('CHESS'))
         self.assertIsNone(find_game('XYZ'))
         for g in game_list():

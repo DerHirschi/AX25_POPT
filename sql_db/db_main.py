@@ -11,6 +11,7 @@ from sql_db.db_aprs_wx import AprsWxDBMixin
 from sql_db.db_base import DBBase
 from sql_db.db_bbs_read import BbsReadDBMixin
 from sql_db.db_bbs_bid import BbsBidDBMixin
+from sql_db.db_bbs_net import BbsNetDBMixin, bbs_net_group_indexes, bbs_net_tables
 from sql_db.db_conn_hist import ConnHistDBMixin
 from sql_db.db_guestbook import GuestbookDBMixin
 from sql_db.db_index_build import IndexBuildMixin
@@ -54,8 +55,8 @@ def db_settings() -> dict:
     }
 
 
-class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsReadDBMixin, AprsWxDBMixin,
-                   StatisticDBMixin, NetInventoryDBMixin, IndexBuildMixin):
+class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, BbsNetDBMixin, BbsReadDBMixin,
+                   AprsWxDBMixin, StatisticDBMixin, NetInventoryDBMixin, IndexBuildMixin):
     def __init__(self, port_handler, db_cfg: dict = None):
         """ db_cfg: backend/host/port/name/user/password; None: db_settings() (config, else cfg/constant.py). """
         self._logTag = "Database: "
@@ -150,6 +151,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                         'guestbook': GUESTBOOK_TABLES,
                         'bbs_bid': BBS_BID_TABLES,
                         'net_inventory': net_tables(True),
+                        'bbs_net': bbs_net_tables(True),
                         # 'mh': MH_TABLES,
                     }.get(tables, {})
                 else:
@@ -162,6 +164,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                         'guestbook': SQLITE_GUESTBOOK_TABLES,
                         'bbs_bid': SQLITE_BBS_BID_TABLES,
                         'net_inventory': net_tables(False),
+                        'bbs_net': bbs_net_tables(False),
                         # 'mh': SQLITE_MH_TABLES,
                     }.get(tables, {})
                 # S2b: hour/day/run-time/station tables with the port statistics; popt_schema with any group
@@ -171,7 +174,8 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
                         # Expected after an update; a failing CREATE is logged as ERROR by the query layer
                         logger.info(self._logTag + f"Table {tab} missing, creating it")
                         self.create_db_tables(tables[tab])
-                indexes = net_group_indexes() if group == 'net_inventory' else GROUP_INDEXES.get(group, ())
+                indexes = {'net_inventory': net_group_indexes, 'bbs_net': bbs_net_group_indexes}.get(
+                    group, lambda: GROUP_INDEXES.get(group, ()))()
                 for table, name, sqlite_ddl, mysql_ddl in indexes:
                     ddl = mysql_ddl if self.MYSQL else sqlite_ddl
                     if ddl:

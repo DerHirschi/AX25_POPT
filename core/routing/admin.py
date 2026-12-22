@@ -374,7 +374,8 @@ class RoutingAdmin:
     # ---- autorouting (core/routing/auto_route.py, TNN L4AUTO) -----------------------
     def auto_set(self, ports: dict | None = None, **values) -> dict:
         """routing['auto']: ports {port_id: mode 0..4} (merged, 0 removes), max_km, unknown,
-        max_links, idle_min, lock_export, lock_transit. Saved and applied at once (config reload: auto links are re-checked)."""
+        max_links, idle_min, lock_export, lock_transit, ctext_hold {port_id: s} (merged, None removes: the
+        port decides). Saved and applied at once (config reload: auto links are re-checked)."""
         from core.routing.config import normalize_auto_cfg, AUTO_LIMITS, AUTO_SWITCHES
         for port_id, mode in (ports or {}).items():
             if int(mode) and int(port_id) in getattr(self.e, 'virtual_ports', ()):
@@ -387,6 +388,12 @@ class RoutingAdmin:
             for key, value in values.items():
                 if key in AUTO_LIMITS or key in AUTO_SWITCHES:
                     auto[key] = value
+                elif key == 'ctext_hold' and isinstance(value, dict):
+                    for port_id, secs in value.items():
+                        if secs is None:
+                            auto['ctext_hold'].pop(int(port_id), None)
+                        else:
+                            auto['ctext_hold'][int(port_id)] = int(secs)
             routing['auto'] = normalize_auto_cfg(auto)
             return dict(routing['auto'])
         return self._change(fnc)

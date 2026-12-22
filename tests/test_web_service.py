@@ -179,6 +179,18 @@ class TestConverseSwitch(unittest.TestCase):
         self.assertTrue(api.converse)
 
 
+class TestCoreLang(unittest.TestCase):
+    """ CLEANUP>WEB-3 (AP-10): unreadable station language -> default 1 of gui_lang, logged. """
+    def test_error_logged_default(self):
+        from unittest import mock
+        from cfg import log_helpers
+        log_helpers._THROTTLE.reset()
+        with mock.patch('cfg.popt_config.POPT_CFG.get_guiCFG_language', side_effect=KeyError('gui_main_parm')):
+            with self.assertLogs('PoPT', level='WARNING') as logs:
+                self.assertEqual(service._core_lang(), 1)
+        self.assertIn('station language not readable (KeyError)', '\n'.join(logs.output))
+
+
 class TestSetupCheck(unittest.TestCase):
     """ SECURITY>WEB-5: hint 'web_plain' for areas that really listen in clear text on the network. """
     def svc(self, **areas):

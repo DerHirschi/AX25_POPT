@@ -16,10 +16,13 @@ request_* (the port thread applies them, F1.6). Accept questions come from ax25.
     asks_by_channel()             {ch_index: question} of all open questions
     answer(ask_id, choice)        'accept', 'always', 'deny', 'never'
 """
+import logging
 import os
 import time
 
 from ax25.ax25_ft import ft_ask
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 from ax25.ax25_ft.ft_history import result_of
 from ax25.ax25_ft.ft_rx_guard import peer_calls
 
@@ -168,7 +171,9 @@ def _progress(ft):
         pct, total, done, spent, left, baud = ft.get_ft_infos()
         return float(pct or 0), int(done or 0), int(total or 0), spent.total_seconds(), \
             (left.total_seconds() if hasattr(left, 'total_seconds') else None), float(baud or 0)
-    except Exception:
+    except Exception as ex:      # display only: a broken value shows 0 %, logged once a minute (DEBUG)
+        log_throttled(logger, logging.DEBUG, ('ft_status_progress', type(ex).__name__),
+                      f"FT status: no progress values ({ex!r})")
         return 0.0, 0, total, 0, None, 0
 
 
@@ -232,7 +237,7 @@ def active_rows(connections) -> list:
 def _can(ft, getter) -> bool:
     try:
         return bool(getattr(ft, getter)())
-    except Exception:
+    except Exception:       # display only: a button that can not be asked stays off (neutral, no log per refresh)
         return False
 
 

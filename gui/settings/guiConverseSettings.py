@@ -21,7 +21,8 @@ from gui.settings.port_settings.common import show_state, state_color
 from gui.settings.port_settings.radio_ports import radio_cfg_ids
 from gui.settings.settings_base import SettingsTab
 
-_MODES = ('l2', 'l4', 'accept')
+_MODES = ('l2', 'l4', 'accept', 'tcp')
+_FALLBACKS = ('', 'l2', 'l4')
 _REFRESH_MS = 2000
 
 
@@ -93,7 +94,23 @@ class ConverseSettings(SettingsTab):
         self._host_enabled = tk.BooleanVar(self, form['host_enabled'])
         ttk.Checkbutton(frame, text=self._get('cv_host_enabled'), variable=self._host_enabled,
                         command=self._fill_list).grid(row=0, column=0, columnspan=2, sticky='w')
-        self._hint(frame, 'cv_host_enabled_hint', row=0, column=2, columnspan=3, sticky='w', padx=(10, 0))
+        enabled_hint = self._hint(frame, 'cv_host_enabled_hint', row=0, column=2, columnspan=2, sticky='w',
+                                  padx=(10, 0))
+        enabled_hint.configure(wraplength=520)
+        # TCP server (PRIO 56 S2, off by default): in the row of the master switch, no extra height
+        server = ttk.Frame(frame)
+        server.grid(row=0, column=4, columnspan=2, sticky='e', padx=(10, 0))
+        self._tcp_listen = tk.BooleanVar(self, form['tcp_listen'])
+        listen = ttk.Checkbutton(server, text=self._get('cv_tcp_server'), variable=self._tcp_listen)
+        listen.pack(side='left')
+        Tooltip(listen, self._get('cv_tcp_server_hint'))
+        self._tcp_bind = tk.StringVar(self, form['tcp_bind'])
+        bind = ttk.Entry(server, textvariable=self._tcp_bind, width=13)
+        bind.pack(side='left', padx=(4, 0))
+        Tooltip(bind, self._get('cv_tcp_server_hint'))
+        ttk.Label(server, text=':').pack(side='left')
+        self._tcp_port = tk.StringVar(self, str(form['tcp_listen_port']))
+        ttk.Entry(server, textvariable=self._tcp_port, width=6).pack(side='left')
         ttk.Label(frame, text=self._get('cv_hostname')).grid(row=1, column=0, sticky='w', padx=(0, 8), pady=(4, 0))
         self._hostname = tk.StringVar(self, form['hostname'])
         ttk.Entry(frame, textvariable=self._hostname, width=12).grid(row=1, column=1, sticky='w', pady=(4, 0))
@@ -154,6 +171,10 @@ class ConverseSettings(SettingsTab):
         self._e_via = tk.StringVar(self, '')
         self._e_active = tk.BooleanVar(self, False)     # off by default (review R21)
         self._e_host = tk.StringVar(self, '')           # '' = automatic (CONVERSE-21)
+        self._e_tcp = tk.StringVar(self, '')            # mode 'tcp': addr[:port] (PRIO 56)
+        self._fb_texts = {f: self._get('cv_fallback_' + (f or 'none')) for f in _FALLBACKS}
+        self._e_fallback = tk.StringVar(self, self._fb_texts[''])
+        self._e_to_radio = tk.BooleanVar(self, False)   # radio boundary: off by default
         cells = (
             ('cv_call', ttk.Entry(frame, textvariable=self._e_call, width=11)),
             ('cv_name', ttk.Entry(frame, textvariable=self._e_name, width=12)),
@@ -175,6 +196,19 @@ class ConverseSettings(SettingsTab):
         ttk.Label(frame, text=self._get('cv_via')).grid(row=3, column=0, sticky='w', pady=(2, 0))
         ttk.Entry(frame, textvariable=self._e_via, width=50).grid(
             row=3, column=1, columnspan=3, sticky='we', pady=(2, 0))
+        # mode 'tcp' (PRIO 56 S1): address, fallback way, radio boundary - in the via row, no extra height
+        tcp = ttk.Frame(frame)
+        tcp.grid(row=3, column=4, columnspan=2, sticky='w', pady=(2, 0))
+        ttk.Label(tcp, text=self._get('cv_tcp')).pack(side='left', padx=(0, 4))
+        tcp_entry = ttk.Entry(tcp, textvariable=self._e_tcp, width=22)
+        tcp_entry.pack(side='left')
+        Tooltip(tcp_entry, self._get('cv_tcp_hint'))
+        ttk.Label(tcp, text=self._get('cv_fallback')).pack(side='left', padx=(10, 4))
+        ttk.Combobox(tcp, textvariable=self._e_fallback, state='readonly', width=10,
+                     values=[self._fb_texts[f] for f in _FALLBACKS]).pack(side='left')
+        radio = ttk.Checkbutton(tcp, text=self._get('cv_to_radio'), variable=self._e_to_radio)
+        radio.pack(side='left', padx=(10, 0))
+        Tooltip(radio, self._get('cv_to_radio_hint'))
         self._hint(frame, 'cv_via_hint', row=4, column=1, columnspan=5, sticky='w')
         buttons = ttk.Frame(frame)
         buttons.grid(row=5, column=0, columnspan=6, sticky='w', pady=(2, 0))
@@ -225,8 +259,15 @@ class ConverseSettings(SettingsTab):
 
     def _values(self, link, row) -> tuple:
         port = self._port_texts.get(link['port_id'], self._get('cv_port_none'))
+        mode = self._mode_texts.get(link['mode'], link['mode'])
+        if link['mode'] == 'tcp':
+            # address in the port column; a fallback way after it (PRIO 56)
+            port = model.tcp_text(link)
+            fallback = link.get('fallback', '')
+            if fallback:
+                mode = f"{mode} > {self._fb_texts.get(fallback, fallback)}"
         return (link['name'], link['call'], link.get('host') or self._get('cv_host_auto'),
-                self._mode_texts[link['mode']], port, ' '.join(link['via']),
+                mode, port, ' '.join(link['via']),
                 self._get('cv_yes') if link['enabled'] else self._get('cv_no'), self._state_text(link, row))
 
     def _show_master_warning(self):
@@ -237,8 +278,16 @@ class ConverseSettings(SettingsTab):
             show_state(self._master_warn, 'wait', self._get('cv_master_off_warn').format(count))
             return
         line = model.condition_line(self._conds)
+        server_error = self._server_state().get('error', '')
+        if line is None and server_error:
+            show_state(self._master_warn, 'down', self._get('cv_tcp_server_error').format(server_error))
+            return
         if line is None:
-            self._master_warn.configure(text='')
+            off_air = model.off_air_partners(self._links)
+            if off_air:
+                show_state(self._master_warn, 'wait', self._get('cv_off_air_warn').format(', '.join(off_air)))
+            else:
+                self._master_warn.configure(text='')
             return
         look, key, params, more = line
         try:
@@ -248,6 +297,15 @@ class ConverseSettings(SettingsTab):
         if more:
             text += self._get('cv_cond_more').format(more)
         show_state(self._master_warn, look, text)
+
+    def _server_state(self) -> dict:
+        conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
+        get = getattr(conv, 'tcp_server_state', None)
+        try:
+            return get() if callable(get) else {}
+        except Exception as ex:
+            logger.debug(f"Converse settings: TCP server state not readable: {ex}")
+            return {}
 
     def _show_status(self):
         conv = self._popt_handler.get_loConverse() if self._popt_handler is not None else None
@@ -267,8 +325,10 @@ class ConverseSettings(SettingsTab):
                 conds = get()
             except Exception as ex:
                 logger.debug(f"Converse settings: host link conditions not readable: {ex}")
-        if conds != self._conds:
+        server_error = self._server_state().get('error', '')
+        if conds != self._conds or server_error != getattr(self, '_server_error', ''):
             self._conds = conds
+            self._server_error = server_error
             self._show_master_warning()
 
     def _fill_list(self):
@@ -305,6 +365,12 @@ class ConverseSettings(SettingsTab):
                 return mode
         return ''
 
+    def _fallback_of(self, text: str) -> str:
+        for fallback, fb_text in self._fb_texts.items():
+            if fb_text == text:
+                return fallback
+        return ''
+
     def _port_of(self, text: str):
         for port_id, port_text in self._port_texts.items():
             if port_text == text:
@@ -337,13 +403,18 @@ class ConverseSettings(SettingsTab):
         self._e_via.set(' '.join(link['via']))
         self._e_active.set(link['enabled'])
         self._e_host.set(link.get('host', ''))
+        self._e_tcp.set(model.tcp_text(link))
+        self._e_fallback.set(self._fb_texts.get(link.get('fallback', ''), self._fb_texts['']))
+        self._e_to_radio.set(bool(link.get('to_radio', False)))
 
     def clear_editor(self):
         self._edit_name = None
         self._tree.selection_remove(*self._tree.selection())
-        for var in (self._e_name, self._e_call, self._e_via, self._e_host):
+        for var in (self._e_name, self._e_call, self._e_via, self._e_host, self._e_tcp):
             var.set('')
         self._e_mode.set(self._mode_texts['l2'])
+        self._e_fallback.set(self._fb_texts[''])
+        self._e_to_radio.set(False)
         self._e_active.set(False)
         self.errors = []
         self.show_errors()
@@ -352,7 +423,13 @@ class ConverseSettings(SettingsTab):
         entry, self.errors = model.parse_partner(
             self._e_name.get(), self._e_call.get(), self._mode_of(self._e_mode.get()),
             self._port_of(self._e_port.get()), self._e_via.get(), self._e_active.get(), self._port_ids,
-            host=self._e_host.get())
+            host=self._e_host.get(), tcp=self._e_tcp.get(), fallback=self._fallback_of(self._e_fallback.get()),
+            to_radio=bool(self._e_to_radio.get()))
+        if not self.errors and model.asks_to_radio(entry, self._link_named(self._edit_name or entry['name'])):
+            # backbone partner without 'may go on air': its radio users would not reach ours (never silent)
+            if self._ask_to_radio(entry['name']):
+                entry['to_radio'] = True
+                self._e_to_radio.set(True)
         if not self.errors:
             self._links, self.errors = model.set_partner(self._links, entry, self._edit_name)
         self.show_errors()
@@ -389,7 +466,9 @@ class ConverseSettings(SettingsTab):
             'host_ssid': self._ssid.get(), 'hostname': self._hostname.get(),
             'station_call': '' if self._station.get() == self._station_none else self._station.get(),
             'host_enabled': bool(self._host_enabled.get()), 'trace': bool(self._trace.get()),
-            'web_hostnet': bool(self._web_hostnet.get()), 'nodes_alias': self._nodes_alias.get()})
+            'web_hostnet': bool(self._web_hostnet.get()), 'nodes_alias': self._nodes_alias.get(),
+            'tcp_listen': bool(self._tcp_listen.get()), 'tcp_bind': self._tcp_bind.get(),
+            'tcp_listen_port': self._tcp_port.get()})
 
     def has_changes(self) -> bool:
         values, errors = self._form_values()
@@ -420,6 +499,13 @@ class ConverseSettings(SettingsTab):
                 logger.error(f"Converse settings: reload failed: {ex}", exc_info=True)
         self._fill_list()
         return True
+
+    def _link_named(self, name):
+        return next((link for link in self._links if link['name'] == name), None)
+
+    def _ask_to_radio(self, name: str) -> bool:
+        return bool(messagebox.askyesno(self._get('cv_ask_to_radio_title'),
+                                        self._get('cv_ask_to_radio').format(name), parent=self))
 
     def _ask_master_on(self, count: int) -> bool:
         """ Active partners, master switch off: ask before saving (never silent) """

@@ -126,9 +126,27 @@ class APRSsms:
             for msg in reversed(self.aprs_msg_pool['message']):
                 if msg.get('from', '') == own and msg.get('addresse', '') == dest \
                         and str(msg.get('msgNo', '')) == msg_no:
+                    changed = msg.get('ack_state', '') != state
                     msg['ack_state'] = state
-                    return dict(msg)
-        return None
+                    copy = dict(msg)
+                    break
+            else:
+                return None
+        if changed:
+            self._count('msg:' + state)     # statistics only: 'msg:ack' / 'msg:rej' / 'msg:timeout'
+        return copy
+
+    def _count(self, name: str):
+        """ statistics hour ring (DEV-Statistik, area aprs_traffic): counting only, never changes sending """
+        count = getattr(self._aprs_main, 'count_stat', None)
+        if count is not None:
+            count(name)
+
+    def msg_open_count(self) -> int:
+        """ own messages still waiting for an answer ('queued' / 'sent'), for the statistics KPI """
+        with self._pool_lock:
+            return sum(1 for msg in self.aprs_msg_pool['message']
+                       if msg.get('ack_state', '') in ('queued', 'sent'))
 
     # ====================
     def aprs_sms_save(self):
@@ -194,10 +212,12 @@ class APRSsms:
             reply_ack = reply_ack or fb_reply
         if 'message_text' in aprs_pack:
             if fmt == 'message':
+                to_us = aprs_pack.get('addresse', '') in POPT_CFG.get_stat_CFG_keys()
                 if not self._is_rx_duplicate(aprs_pack):
                     self._pool_add('message', aprs_pack)
                     self._aprs_msg_sys_new_msg(dict(aprs_pack))
-                to_us = aprs_pack.get('addresse', '') in POPT_CFG.get_stat_CFG_keys()
+                    if to_us:
+                        self._count('msg:rx')
                 if to_us and aprs_pack.get('msgNo', None) is not None and reply_ack_field(aprs_pack.get('raw', '')):
                     self._note_reply_ack_peer(aprs_pack)
                 if to_us and aprs_pack.get('msgNo', None) is not None:
@@ -213,6 +233,22 @@ class APRSsms:
                     self._aprs_msg_sys_new_bn(aprs_pack)
         elif 'response' in aprs_pack:
             self._handle_response(pack=aprs_pack)
+
+    def srv_msg_rx(self, aprs_pack: dict) -> bool:
+        """ PRIO 74: a message from a program of the built-in APRS server (loopback/LAN, with server password)
+        addressed to an own call goes into the message store and the GUI - nothing else. SECURITY>APRS-1 MUSS-2:
+        no ack, no reply-ack, no spooler reset, no callbacks (the CLI chat would pass it on over AX.25). """
+        if aprs_pack.get('format', '') != 'message' or 'message_text' not in aprs_pack:
+            return False
+        if aprs_pack.get('addresse', '') not in POPT_CFG.get_stat_CFG_keys():
+            return False
+        if aprs_pack.get('msgNo', None) is None:
+            aprs_pack['message_text'], aprs_pack['msgNo'], _reply = split_msg_no(aprs_pack['message_text'])
+        if self._is_rx_duplicate(aprs_pack):
+            return False
+        self._pool_add('message', aprs_pack)
+        self._update_msg_gui(dict(aprs_pack))
+        return True
 
     _REPLY_ACK_PEERS_MAX = 500
 
@@ -421,6 +457,8 @@ class APRSsms:
             self._update_gui_aprs_msg_win(msg if msg is not None else pack)
         for pack in to_send:
             self._aprs_main.send_it(pack)
+            if pack.get('N') == 1:
+                self._count('msg:tx')       # a message, not every try
             msg = self._note_try(pack, now)
             self._update_gui_aprs_msg_win(msg if msg is not None else pack)
 
@@ -461,6 +499,7 @@ class APRSsms:
         pack['rx_time'] = datetime.now()
         logger.info(f"APRS-SMS: message {msg_no} to {dest} sent again (user)")
         self.send_pn_msg(pack, text, with_ack=True)
+        self._count('msg:resent')
         with self._pool_lock:
             old['resent_as'] = str(pack.get('msgNo', ''))
             old_copy = dict(old)

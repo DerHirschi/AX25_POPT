@@ -25,6 +25,9 @@ from cfg.popt_config import POPT_CFG
 
 APRS_RUNTIME_NAME = 'aprs'
 APRS_NODE_KEEP_DAYS_DEFAULT = 30
+APRS_NODE_MAX_DEFAULT = 20000           # stations in the node table (CORE>APRS-4: without it the table grew
+NODE_MAX_RANGE = (1000, 200000)         # without end with a world wide APRS-IS filter)
+NODE_KEEP_DAYS_RANGE = (0, 3650)
 APRS_RETENTION_MIN_PAUSE = timedelta(minutes=10)    # shorter restarts are not noted
 APRS_RETENTION_MAX_PAUSES = 100
 
@@ -41,6 +44,30 @@ def node_keep_days() -> int:
     except (TypeError, ValueError):
         return APRS_NODE_KEEP_DAYS_DEFAULT
     return max(0, days)
+
+
+def node_limits_from_text(keep_text, max_text):
+    """ settings tab -> ({'aprs_node_keep_days': n, 'aprs_node_max': n}, bad keys); clamped, Tk-free """
+    values, bad = {}, []
+    for key, text, default, (low, high) in (
+            ('aprs_node_keep_days', keep_text, APRS_NODE_KEEP_DAYS_DEFAULT, NODE_KEEP_DAYS_RANGE),
+            ('aprs_node_max', max_text, APRS_NODE_MAX_DEFAULT, NODE_MAX_RANGE)):
+        try:
+            value = int(str(text).strip())
+        except (TypeError, ValueError):
+            value = default
+            bad.append(key)
+        values[key] = min(max(value, low), high)
+    return values, bad
+
+
+def node_max() -> int:
+    """ Most stations in the node table (aprs_ais 'aprs_node_max'); the longest unheard ones go first """
+    try:
+        value = int(POPT_CFG.get_CFG_aprs_ais().get('aprs_node_max', APRS_NODE_MAX_DEFAULT))
+    except (TypeError, ValueError):
+        return APRS_NODE_MAX_DEFAULT
+    return min(max(value, NODE_MAX_RANGE[0]), NODE_MAX_RANGE[1])
 
 
 def get_runtime(key: str, default=None):

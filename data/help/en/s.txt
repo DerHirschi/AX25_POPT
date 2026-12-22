@@ -1,0 +1,13 @@
+# PoPT CLI help (s, en) - lines <= 79 chars, see data/help/README.txt
+@short Send a message (personal or bulletin)
+@syntax S <to>
+@syntax S <to>@<bbs>
+@see SP, SB, SR
+Sends like FBB: if <to> is a callsign (it contains a digit), it becomes a
+personal message as with SP, otherwise a bulletin in the topic <to> as
+with SB. Then it goes on as with SP or SB.
+You need the right for SP or SB.
+Examples:
+  S MD1ABC          personal to MD1ABC
+  S MD1ABC@MD1NOD   personal to MD1ABC in the mail box MD1NOD
+  S ALLE@WW         bulletin in the topic ALLE

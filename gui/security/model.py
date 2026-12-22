@@ -183,6 +183,8 @@ def overview_facts(snap: dict, s=tr) -> list:
         (s('sec_fact_events'), f"{st.get('events_1h', 0)} / {st.get('events_24h', 0)}"),
         (s('sec_fact_alerts'), str(st.get('alerts_24h', 0))),
         (s('sec_fact_knocks'), f"{st.get('banned_hits_24h', 0)} / {st.get('tx_blocked_24h', 0)}"),
+        (s('sec_fact_allow'), '?' if st.get('allow_ports', 0) is None else
+         f"{st.get('allow_ports', 0)} / {st.get('allow_refused', 0)}"),
     ]
 
 
@@ -379,7 +381,58 @@ def notice_target(ref: str):
         return 'rules', {}
     if kind == 'service':
         return 'events', {'search': '', 'service': val}
+    if kind == 'owncall':                       # O2: switch and known devices live under Rules > System
+        return 'rules', {'section': 'system'}
     return None
+
+
+SEVERITY_RANK = {'alarm': 0, 'warn': 1, 'info': 2}
+TODO_LIMIT = 10             # rows of the "to do" list on the situation tab (C4)
+RECENT_AUDIT = 5            # newest audit records on the situation tab
+
+
+def todo_rows(notices: list, now=None, s=tr, limit: int = TODO_LIMIT):
+    """ C4 "to do": open notices, alarm before warn before info, newest first within a level.
+        -> (rows [(iid, values, tags)], number left out). Seen/done notices are no longer to do. """
+    now = now or time.time()
+    todo = [n for n in notices or [] if n.get('state', 'open') == 'open']
+    todo.sort(key=lambda n: (SEVERITY_RANK.get(n.get('severity'), 1), -float(n.get('last') or 0)))
+    rows = []
+    for ntc in todo[:limit]:
+        sev = ntc.get('severity', 'warn')
+        rows.append((str(ntc.get('id')), (
+            f"{NOTICE_STATE_SYMBOL['open']} {s('sec_ntc_sev_' + sev)}",
+            fmt_clock(ntc.get('last'), now),
+            ntc.get('area', ''),
+            notice_text(ntc, s) + (f" ({ntc.get('count')}×)" if (ntc.get('count') or 1) > 1 else ''),
+        ), (NOTICE_SEVERITY_TAG.get(sev, 'flood'),)))
+    return rows, max(0, len(todo) - limit)
+
+
+def is_fixable(ntc) -> bool:
+    """ setup hint with a one-click fix (C3), or an own call notice ('known device', O2); still open or seen """
+    if not ntc or ntc.get('state') == 'done':
+        return False
+    if ntc.get('area') == 'own_call':
+        return ntc.get('kind') in OWN_CALL_KINDS and bool(own_call_of(ntc)[0])
+    return ntc.get('area') == 'setup' and ntc.get('kind') in FIXABLE_HINTS
+
+
+OWN_CALL_KINDS = ('foreign_use', 'foreign_ssid')
+
+
+def own_call_of(ntc) -> tuple:
+    """ O2 notice -> (call, path) from its ref 'owncall:CALL|path' """
+    kind, _sep, val = str((ntc or {}).get('ref') or '').partition(':')
+    if kind != 'owncall':
+        return '', ''
+    call, _sep, path = val.partition('|')
+    return call, path
+
+
+def fix_label(ntc) -> str:
+    """ text of the one-click button for this notice """
+    return tr('sec_btn_own_call_known') if (ntc or {}).get('area') == 'own_call' else tr('sec_btn_ntc_fix')
 
 
 def audit_detail(detail) -> str:
@@ -707,6 +760,10 @@ SERVICE_EVENTS = {
     'web_sys': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'http_bad', 'slow_client'),
     'cli': ('cmd_unknown', 'cmd_denied'),
     'ax25': (),
+    # S2: host links without password (TNN/conversd); login_fail comes with S4 (user clients)
+    'converse_tcp': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'decode_error'),
+    # PRIO 74 S8: failed logins slow down (login_wait_ip), login_fail only warns by default
+    'aprs_srv': ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail', 'decode_error'),
 }
 for _svc in TCP_SERVICES:
     SERVICE_EVENTS.setdefault(_svc, ('tcp_connect', 'protocol_probe', 'flood', 'not_whitelisted', 'login_fail'))

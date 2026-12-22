@@ -107,7 +107,7 @@ class SQL_DB:
         """
         try:
             warnings = cursor.fetchwarnings()
-        except Exception:
+        except Exception:   # diagnosis only: a failing warning fetch must never break the statement itself
             return
         ignore = query.lstrip()[:13].upper() == 'INSERT IGNORE'
         for warning in warnings or ():

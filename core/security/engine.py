@@ -25,15 +25,16 @@ import time
 from collections import OrderedDict, deque
 
 from cfg.log_helpers import log_throttled, mask_host
-from cfg.logger_config import logger
+from cfg.logger_config import logger, LOG_BOOK
 from core.security.bans import BanTable, NetSet, hot_ip, norm_ip, norm_target, PERMANENT
 from core.security.calls import CallBlockList, norm_call
 from core.security.config import normalize_security_cfg, proxy_net_wide, PRIVATE_NETS
 from core.security.detect import SOFT, probe, describe
 from core.security.f2b_log import F2BLog
-from core.security.login_guard import LoginGuard
+from core.security.login_guard import IPLoginGuard, LoginGuard
 from core.security.notices import Notices
 from core.security.own_calls import OwnCallGuard
+from core.security.port_allow import PortAllow
 from core.security import setup_check
 from core.security.rules import build_rules, rules_for
 from core.security.store import SecurityStore, write_json_atomic, read_json
@@ -81,6 +82,9 @@ def hour_floor(ts: float) -> float:
 def minute_floor(ts: float) -> float:
     return ts - ts % 60
 
+ALLOW_LOG_S = 60.0           # R39: one log book line per port and call and minute
+ALLOW_LOG_MAX = 512
+
 
 def _new_hour(start: float) -> dict:
     return {'t': start, 'events': {}, 'bans': 0, 'unbans': 0, 'alerts': 0, 'banned_hits': 0, 'tx_blocked': 0}
@@ -108,7 +112,12 @@ class SecurityEngine:
         self._actions = deque(maxlen=LIVE_ACTIONS)
         self._audit = deque(maxlen=LIVE_AUDIT)
         self.logins = LoginGuard(clock=clock)    # wait per (service, call) after failed logins (L25)
+        self.ip_logins = IPLoginGuard(clock=clock)   # wait per (service, ip) after failed logins (R38 T-b)
         self.notices = Notices(clock, keep_days=self._cfg['notice_keep_days'])   # Security Center C2
+        self.port_allow = PortAllow()            # R39: allow list per port for incoming connects
+        self._allow_logged = OrderedDict()       # (port_id, call) -> ts of the last log book line
+        self._allow_hits = {}                    # port_id -> refused connects since start
+        self._allow_lock = threading.Lock()      # port threads write the two dicts above
         self.own_calls = OwnCallGuard(clock, self._cfg['own_call_guard'])      # O1: own calls, measuring only
         self.own_calls.apply_cfg(self._cfg['own_call_guard'], self._cfg['enabled'])
         self._notice_pruned = 0.0
@@ -128,6 +137,7 @@ class SecurityEngine:
         self._services = {}                 # (service, port_id) -> {'proto', 'local', 'since'}
         self._svc = {}                      # (service, port_id) -> {'m': deque [minute, events, alerts], 'last'}
         self._alert_callbacks = []
+        self._own_call_callbacks = []        # O2: notification center (core/notify), own events
         self._tick_callbacks = []
         self._seq = 0                       # running number of live events (GUI change detection)
         self._last_save = 0.0
@@ -160,6 +170,8 @@ class SecurityEngine:
             self.own_calls.apply_cfg(cfg['own_call_guard'], cfg['enabled'])
         if hasattr(self, 'notices'):
             self.notices.keep_days = cfg['notice_keep_days']
+        if hasattr(self, 'port_allow'):
+            self.port_allow.apply(cfg['port_allow'])
         self.f2b.set_enabled(cfg['f2b_log'])
         whitelists = {}
         for service, ent in cfg['whitelist'].items():
@@ -240,6 +252,13 @@ class SecurityEngine:
                 self.logins.fail(service, detail['call'])
             else:
                 self.logins.ok(service, detail['call'])
+        if kind in ('login_fail', 'login_ok') and ip:
+            # per address as well (Telnet: many calls / many connections from one host, R38 T-b)
+            if kind == 'login_fail':
+                if not self.protect.contains(ip):
+                    self.ip_logins.fail(service, ip)
+            else:
+                self.ip_logins.ok(service, ip)
         if self._q.qsize() >= MAX_QUEUE:      # worker cannot keep up (flood): drop, count (S4)
             self.dropped_events += 1
             return
@@ -403,6 +422,95 @@ class SecurityEngine:
                           f'Security: login_wait failed, the caller uses its own lock: {ex!r}')
             raise
 
+    def login_wait_ip(self, service: str, ip) -> float:
+        """ Seconds the next login from address `ip` on `service` has to wait (0.0 = check it now), fed by
+            report(..., 'login_fail'|'login_ok') with an ip (R38 T-b). 0.0 while the system is off and for
+            addresses on the protect list. Like login_wait an internal error is raised after it is counted
+            and logged (B-0318): the caller uses its own lock or refuses the attempt - never 'no wait'. """
+        if not self._cfg['enabled']:
+            return 0.0
+        try:
+            ip = hot_ip(ip)
+            if not ip or self.protect.contains(ip):
+                return 0.0
+            return self.ip_logins.wait(service, ip)
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_login_wait_ip', type(ex).__name__),
+                          f'Security: login_wait_ip failed, the caller uses its own lock: {ex!r}')
+            raise
+
+    def call_allowed(self, port_id, call, kind: str = 'sabm', station: str = '') -> str:
+        """ R39: allow list per port. '' = accept the connect; 'reject' = send DM; 'ignore' = send nothing
+            (for kind 'digi' both mean: drop). The block list is checked before by the port. Never raises:
+            an error with the list switched on answers the port's action (B-0318, never 'accept'). A refused
+            connect gets one log book line per port and call and minute and an event 'call_not_allowed'. """
+        if not self._cfg['enabled']:
+            return ''
+        try:
+            ent = self.port_allow.entry(port_id)
+            if ent is None or not ent['on']:
+                return ''
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_call_allowed', type(ex).__name__),
+                          f'Security: allow list of port {port_id!r} not readable, connect refused: {ex!r}')
+            return 'reject'
+        try:
+            action = self.port_allow.check(port_id, call, kind, station)
+        except Exception as ex:
+            self.errors += 1
+            log_throttled(logger, logging.ERROR, ('sec_call_allowed', type(ex).__name__),
+                          f'Security: allow list check failed, connect refused: {ex!r}')
+            action = ent['action']
+        if action:
+            self._allow_refused(port_id, call, kind, action)
+        return action
+
+    def _allow_refused(self, port_id, call, kind, action):
+        try:
+            port_id = int(port_id)
+            call = str(call or '')[:12]
+            now = self._clock()
+            key = (port_id, call)
+            with self._allow_lock:
+                self._allow_hits[port_id] = self._allow_hits.get(port_id, 0) + 1
+                log_it = now - self._allow_logged.get(key, -1e9) >= ALLOW_LOG_S
+                if log_it:
+                    self._allow_logged[key] = now
+                    self._allow_logged.move_to_end(key)
+                    while len(self._allow_logged) > ALLOW_LOG_MAX:
+                        self._allow_logged.popitem(last=False)
+            if log_it:
+                what = {'sabm': 'Connection', 'digi': 'DIGI', 'l4': 'NET/ROM L4 connect'}.get(kind, kind)
+                done = 'rejected' if action == 'reject' and kind != 'digi' else 'ignored'
+                LOG_BOOK.info(f'*** {what} {done} (Allow List)! Port: {port_id}, Call: {call}')
+            self.report('ax25', '', 'call_not_allowed', port_id, call=call, via=kind, action=action)
+        except Exception as ex:      # only the record; the decision stands
+            self.errors += 1
+            log_throttled(logger, logging.WARNING, ('sec_allow_record', type(ex).__name__),
+                          f'Security: refused connect not recorded: {ex!r}')
+
+    def _allow_status(self) -> dict:
+        """ Situation tab (R39): ports that take only their list, connects refused since start.
+            None = unreadable, never shown as 0 (B-0318). """
+        try:
+            ports = len(self.port_allow.ports_on()) if self._cfg['enabled'] else 0
+            return {'allow_ports': ports, 'allow_refused': sum(self._allow_hits.values())}
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('sec_allow_status', type(ex).__name__),
+                          f'Security: allow list state unreadable: {ex!r}')
+            return {'allow_ports': None, 'allow_refused': None}
+
+    def port_allow_state(self, port_id) -> dict:
+        """ For the port display (GUI/CLI): {'on', 'action', 'calls', 'stations', 'digi', 'netrom', 'refused'}
+            ('on' False and no entries when nothing is set). """
+        ent = self.port_allow.entry(port_id) or {}
+        return {'on': bool(ent.get('on')) and self._cfg['enabled'], 'action': ent.get('action', 'reject'),
+                'calls': len(ent.get('calls', [])), 'stations': list(ent.get('stations', [])),
+                'digi': bool(ent.get('digi', True)), 'netrom': bool(ent.get('netrom', False)),
+                'refused': self._allow_hits.get(int(port_id), 0)}
+
     def accept(self, service: str, ip, port_id: int = -1) -> bool:
         """ TCP servers: call right after accept(). False = close the socket at once (banned or
             not on the service whitelist - the latter is reported as 'not_whitelisted').
@@ -456,6 +564,12 @@ class SecurityEngine:
     def add_alert_callback(self, fnc):
         """ fnc(alert_dict) – called in the worker thread (e.g. CoreAPI.sysmsg_to_gui). """
         self._alert_callbacks.append(fnc)
+
+    def add_own_call_callback(self, fnc):
+        """ O2: fnc(event) in the worker thread, once per own call notice (same throttle: one per call|path,
+            then at most daily). event = {'event': 'own_call_suspect' | 'own_call_check', 'call', 'port', 'hop',
+            'path' (AXIP host masked), 'n', 'level', 'first', 'notice_id'}. Never raises into the engine. """
+        self._own_call_callbacks.append(fnc)
 
     # ================================================================== worker
     def start(self):
@@ -654,6 +768,21 @@ class SecurityEngine:
             except Exception as ex:
                 logger.debug(f'Security: alert callback: {ex}')
 
+    def _own_call_event(self, ntc: dict, nid: int):
+        """ O2: the notification center decides (its categories, off by default) how it goes further """
+        if not self._own_call_callbacks:
+            return
+        args = ntc['args']
+        event = {'event': 'own_call_suspect' if ntc['kind'] == 'foreign_use' else 'own_call_check',
+                 'call': args['call'], 'port': args['port'], 'hop': args['hop'], 'path': args['path'],
+                 'n': args['n'], 'level': args['level'], 'first': args['first'], 'notice_id': nid}
+        for fnc in list(self._own_call_callbacks):
+            try:
+                fnc(dict(event))
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('sec_own_call_cb', type(ex).__name__),
+                              f'Security: own call callback failed: {ex!r}')
+
     def _action(self, action: str, ban: dict, ts=None):
         rec = {'t': ts or self._clock(), 'action': action, 'key': ban.get('key', ''),
                'until': ban.get('until', 0), 'count': ban.get('count', 0), 'rule': ban.get('rule', ''),
@@ -712,6 +841,10 @@ class SecurityEngine:
             self.store.put('actions', {'t': now, 'action': 'call_expire', 'key': call, 'port': port_id})
         self._flush_minute()
         self.own_calls.tick(now)
+        for ntc in self.own_calls.take_notices():       # O2: hints only - no security event, no ban
+            nid = self.notice('own_call', ntc['kind'], text_key=ntc['text_key'], args=ntc['args'],
+                              severity=ntc['severity'], ref=ntc['ref'], key=ntc['key'])
+            self._own_call_event(ntc, nid)
         if self._first_tick is None:
             self._first_tick = now
         if (self._checked is None and now - self._first_tick >= SETUP_FIRST_SEC) or \
@@ -877,6 +1010,7 @@ class SecurityEngine:
                 'f2b_log': self.f2b.enabled,
                 'per_service': self._per_service(now, bans),
                 'notices_open': self.notices.count('open'),
+                **self._allow_status(),
             },
             'bans': bans[:SNAPSHOT_BANS],
             'calls': self.calls.list(),

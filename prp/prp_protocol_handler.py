@@ -8,6 +8,7 @@ from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PR
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
     PRP_OPT_PRP_ADMIN, PRP_TX_META_OPT_IDS, PRP_OPT_LOG_STREAM, PRP_FRAME_OVERHEAD, PRP_ESC_MIN_GAIN
 from prp.prp_dec_fnc import pack_6bit_int_and_bool, unpack_6bit_int_and_bool, unpack_time_hms_to_datetime
+from prp.prp_errors import PrpDecodeError
 
 
 class PRPProtocolHandler:
@@ -146,7 +147,7 @@ class PRPProtocolHandler:
             logger.error("PRP: PRP-Frame:")
             logger.error(f"PRP:   ORG: {data}")
             logger.error(f"PRP:   HEX: {bytearray2hexstr(data)}")
-            raise EncodingWarning
+            raise PrpDecodeError
         ################################################################
         # Unescaping
         payload = payload.replace(PRP_FESC_TFEND, PRP_FEND)
@@ -411,7 +412,7 @@ class PRPProtocolHandler:
             rem_mon_pack = payload[i:frame_end]
             try:
                 cli_data += self.decode_and_dispatch(rem_mon_pack)
-            except EncodingWarning:
+            except PrpDecodeError:
                 logger.warning("PRP-Batch: Data Chunk:")
                 logger.warning(f" Payload HEX: {bytearray2hexstr(payload)}")
                 logger.warning(f" Index      : {i}")

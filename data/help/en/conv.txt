@@ -24,6 +24,7 @@ CONV C                                list the partners: way, state, tries,
 CONV C <name> <call> <port> [via ..]  add or change a partner over AX.25
 CONV C <name> <call> L4               ... over NET/ROM
 CONV C <name> <call> ACCEPT           only accept, never dial
+CONV C <name> <address> [<tcp port>] ... over TCP (port default 3600)
 CONV C <name> ON | OFF                switch a partner on / off
 CONV C - <name>                       remove a partner
 At most 10 partners. Only listed partners are linked as a host.

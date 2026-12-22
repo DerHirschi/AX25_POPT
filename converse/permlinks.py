@@ -36,6 +36,7 @@ class PermLink:
         self.nlcks      = 0             # loops detected
         self.reason     = ''            # why the last link ended
         self.held       = False         # held by the sysop: not dialed, not accepted (not stored)
+        self.way        = 'main'        # 'tcp' partners: 'fallback' = the next dial uses cfg['fallback']
         self.history    = deque(maxlen=HISTORY_MAX)     # (time, event, reason)
 
     def note(self, now: float, event: str, reason: str = ''):
@@ -69,7 +70,8 @@ def route_ok(p: PermLink, kind: str, port_id=None, origin: str = '') -> bool:
     if kind == 'call':
         return True                 # lookup by call only (log of a caller that came another way)
     if kind == 'l4':
-        return p.mode in ('l4', 'accept') and bool(origin) and base_call(origin) == base_call(p.call)
+        way_l4 = p.mode in ('l4', 'accept') or (p.mode == 'tcp' and p.cfg.get('fallback') == 'l4')
+        return way_l4 and bool(origin) and base_call(origin) == base_call(p.call)
     if kind != 'l2':
         return False
     port = p.cfg.get('port_id')
@@ -185,6 +187,18 @@ class PermLinks:
         p.retrytime = now + p.waittime
         p.note(now, 'down', reason)
 
+    def switch_way(self, p, tcp_ended: bool):
+        """ A 'tcp' partner with a fallback: TCP ended -> the fallback way at once; the fallback
+        ended -> TCP again on the retry clock (TCP is the backbone, the fallback only bridges) """
+        if p.mode != 'tcp' or not p.cfg.get('fallback'):
+            return
+        if tcp_ended and p.way == 'main':
+            p.way = 'fallback'
+            p.retrytime = self._clock()
+            p.note(p.retrytime, 'fallback', p.cfg['fallback'])
+        elif not tcp_ended and p.way == 'fallback':
+            p.way = 'main'
+
     def hold(self, p):
         """ Sysop: keep the partner down (the transport closes its link) """
         if not p.held:
@@ -199,6 +213,7 @@ class PermLinks:
         p.held = False
         p.locked = False
         p.tries = 0
+        p.way = 'main'
         p.waittime = WAIT_FIRST
         p.retrytime = now
 
@@ -211,5 +226,6 @@ class PermLinks:
                 p.note(now, 'released')
             if p.locked or p.state == 'idle':
                 p.locked = False
+                p.way = 'main'
                 p.waittime = WAIT_FIRST
                 p.retrytime = now

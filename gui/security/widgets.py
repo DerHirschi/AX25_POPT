@@ -8,6 +8,7 @@ a stipple pattern and a legend entry with symbol and text; the hour tooltip name
 import tkinter as tk
 from tkinter import ttk
 
+from gui.gui_classes import guiCL_wheel
 from gui.routing.common import is_dark, theme_background, theme_foreground, palette as rt_palette
 from gui.security.model import SEC_COLORS, GROUP_IDS, GROUP_SYMBOL, GROUP_STIPPLE, strip_tooltip, \
     bucket_label, tr
@@ -289,8 +290,8 @@ class ScrollFrame(ttk.Frame):
         self._item = self._canvas.create_window(0, 0, window=self.inner, anchor='nw')
         self.inner.bind('<Configure>', lambda _e: self._fit())
         self.bind('<Configure>', lambda _e: self._fit())
-        self.bind('<Enter>', lambda _e: self._wheel(True))
-        self.bind('<Leave>', lambda _e: self._wheel(False))
+        # one wheel for all windows (gui/gui_classes/guiCL_wheel.py): no bind_all per <Enter> (R38 user bug, PRIO 28)
+        guiCL_wheel.register(self, self._scroll)
 
     def _fit(self):
         # decide from the OUTER size (fixed while the bars come and go): no show/hide loop
@@ -311,15 +312,8 @@ class ScrollFrame(ttk.Frame):
             elif not need and bar.winfo_manager():
                 bar.grid_remove()
 
-    def _wheel(self, on: bool):
-        if not on:
-            for seq in ('<MouseWheel>', '<Button-4>', '<Button-5>'):
-                self.unbind_all(seq)
-            return
-        self.bind_all('<MouseWheel>', lambda e: self._scroll(-1 if e.delta > 0 else 1))
-        self.bind_all('<Button-4>', lambda _e: self._scroll(-1))
-        self.bind_all('<Button-5>', lambda _e: self._scroll(1))
-
-    def _scroll(self, step: int):
+    def _scroll(self, step: int) -> bool:
         if self._ysb.winfo_ismapped():
             self._canvas.yview_scroll(step, 'units')
+            return True
+        return False                    # nothing to scroll: the frame around it may

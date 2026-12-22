@@ -45,8 +45,11 @@ def getNew_schedule_config(intervall: float = 0,
 
 
 class PoPTSchedule:
-    def __init__(self, conf):
+    def __init__(self, conf, clock=None):
+        """ clock: optional wall clock (-> epoch seconds) for the planner (schedule/planner.py) and tests;
+        None = time.time(), looked up at each call, so the behaviour is the same as before """
         self.conf = conf
+        self._clock = clock
         self._next_run = 0.0
         self._last_trigger = 0.0
         self._month_day_en = False
@@ -76,8 +79,11 @@ class PoPTSchedule:
             self._min_en,
         ])
 
+    def _now(self) -> float:
+        return self._clock() if self._clock is not None else time.time()
+
     def manual_trigger(self):
-        self._last_trigger = time.time()
+        self._last_trigger = self._now()
         self._calc_next_run()
 
     def _is_enabled(self, conf_k):
@@ -119,7 +125,7 @@ class PoPTSchedule:
         return sorted((k for k, v in (self.conf.get(conf_k) or {}).items() if v), key=str)
 
     def _calc_next_run(self, initial=True):
-        now_t = time.time()
+        now_t = self._now()
         rep_min = self.conf.get('repeat_min', 0)
         move = self.conf.get('move', 0)
         target_sec = self._target_second(move)
@@ -203,14 +209,16 @@ class PoPTSchedule:
         start, end = self.conf.get('window_from', ''), self.conf.get('window_to', '')
         if not start or not end:
             return True
-        return in_window(now or datetime.now(), start, end, self.conf.get('window_days') or None)
+        if now is None:
+            now = datetime.fromtimestamp(self._clock()) if self._clock is not None else datetime.now()
+        return in_window(now, start, end, self.conf.get('window_days') or None)
 
     def is_schedule(self):
         if self._next_run <= 0:
             return False
         if self._next_run == float('inf'):
             return False
-        if time.time() >= self._next_run:
+        if self._now() >= self._next_run:
             self._last_trigger = self._next_run
             self._calc_next_run()
             return self.is_active()         # outside the time window: this run is skipped

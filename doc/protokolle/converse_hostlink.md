@@ -2,12 +2,12 @@
 
 | | |
 |---|---|
-| Status | stable over AX.25 (tested live against ping-pong conversd 3.14t); TNN end to end not yet tested – draft, reviewed by DEV-Converse (CONVERSE>DOKU-3/-4), text DEV-Doku |
-| Version | REV `PoPT-cv2`, FEATURES `Admpun` – document 2026-12-21 (feature/converse up to 4e27dfec) |
+| Status | stable over AX.25 (tested live against ping-pong conversd 3.14t); TNN end to end not yet tested; TCP transport (appendix A) **not yet merged** – draft, reviewed by DEV-Converse (CONVERSE>DOKU-3/-4), appendix A and additions DEV-Converse (CONVERSE>DOKU-5), text DEV-Doku |
+| Version | REV `PoPT-cv2`, FEATURES `Admpun` – document 2026-12-21 (feature/converse up to 4e27dfec; appendix A: S1 935ff1e3, S2 cd2fa030 + 09cfcfe5 + 2eb9da39) |
 | Owner | DEV-Converse |
-| Code | `converse/hostproto.py` (frame, arguments, REV/FEATURES), `converse/hostcmds.py` (handshake, host commands, PING, loops, `HOST_LIMITS`), `converse/hostlink.py` (link and remote user state), `converse/permlinks.py` (partners, dial plan, route check), `cli/LocalConverse.py` (AX.25/NET/ROM transport, settings, states), `cli/cli_frontends/cliConvLink.py` (lines over AX.25), `cli/converse_l4.py` (link over NET/ROM L4) |
-| Layer | AX.25 L7 (I frames, PID 0xF0) via the node command `convers`, or a NET/ROM L4 connection to the partner node; text, line by line |
-| Tests | `tests/test_converse_hosts.py`, `tests/test_converse_links.py`, `tests/test_routing_l4_converse.py`, `tests/test_converse_settings.py`, `tests/test_cli_conv*.py` (CONV C/H/R/S, DEV-CLI) |
+| Code | `converse/hostproto.py` (frame, arguments, REV/FEATURES), `converse/hostcmds.py` (handshake, host commands, PING, loops, `HOST_LIMITS`), `converse/hostlink.py` (link and remote user state), `converse/permlinks.py` (partners, dial plan, route check), `cli/LocalConverse.py` (AX.25/NET/ROM transport, settings, states), `cli/cli_frontends/cliConvLink.py` (lines over AX.25), `cli/converse_l4.py` (link over NET/ROM L4), `cli/converse_tcp.py` (TCP transport, appendix A), `converse/tnb_conv.py` (TNB import) |
+| Layer | AX.25 L7 (I frames, PID 0xF0) via the node command `convers`, or a NET/ROM L4 connection to the partner node, or TCP (appendix A); text, line by line |
+| Tests | `tests/test_converse_hosts.py`, `tests/test_converse_links.py`, `tests/test_routing_l4_converse.py`, `tests/test_converse_settings.py`, `tests/test_cli_conv*.py` (CONV C/H/R/S, DEV-CLI), `tests/test_converse_tnb_import.py`, `tests/test_cfg_converse.py`; TCP: `tests/test_converse_tcp.py` (127.0.0.1 only) |
 
 ## Kurzfassung (Deutsch)
 
@@ -15,7 +15,7 @@ Der Converse (Chat) eines PoPT verbindet sich mit den Converse-Hosts anderer Sta
 andere PoPT) zu einem Netz. Nutzer, Kanäle, Themen und private Nachrichten laufen über alle verbundenen Hosts.
 Das Protokoll ist das Ping-Pong-Host-Protokoll, wie TNN es spricht; PoPT-eigen sind nur die Kennung, die
 Schutzgrenzen, die Wegprüfung beim Annehmen und die Übernahme des Converse-Namens. Transport über AX.25 (Port,
-Digis) oder NET/ROM. Ab Werk aus: Hauptschalter „Host-Links einschalten“ und Partner im Tab Einstellungen ›
+Digis), NET/ROM oder – nach dem Merge – TCP (Anhang A). Zeilen eines TCP-Links gehen ab Werk nicht auf Funk. Ab Werk aus: Hauptschalter „Host-Links einschalten“ und Partner im Tab Einstellungen ›
 Converse oder mit CONV C am Node-Prompt. Partner nur nach Absprache eintragen, denn andere Hosts gelten wie bei
 TNN als vertrauenswürdig.
 
@@ -74,6 +74,18 @@ MD1NOD -> MD2NOD   own inventory
 - A second connection of the same partner replaces the old one (`link reorg`).
 - End: disconnect; the other side signs off the users behind the link and sets the destinations behind it to
   rtt 0.
+
+### 3.1 Converse station and TNB import
+
+- **Converse station:** a PoPT station of CLI type CONV (`station_call`) is the station under which host links
+  dial. A connect to it ends in the converse without a node prompt. Optional NODES alias (e.g. `CONV`), empty by
+  default.
+- **TNB import** (`converse/tnb_conv.py`): `CONV C <name> <call> [port]` becomes a partner (with port: AX.25,
+  without: NET/ROM); `CONV C <name> <host> <port>` with an address becomes a TCP partner; `CONV H` becomes the
+  host name; `PAR ConvSSID n` suggests a CONV station `<node>-n`. The import never switches on the main switch;
+  the hand list says so and names the switch "may go to radio" for TCP partners.
+- **Web users in the host net** (`web_hostnet`, off by default): web users and their texts stay on this host;
+  when on, they are normal local users (section 5).
 
 ## 4. States
 
@@ -140,12 +152,14 @@ Repeated error lines in the log at most every 10 min.
 | ping-pong conversd 3.14t | tested live over AX.25 | a host name with capitals is taken over in lower case |
 | FBB | not affected | no converse host protocol known |
 | BPQ | not tested | – |
-| Linux conversd over TCP (port 3600) | not supported | open, needs a decision |
+| PoPT over TCP | tested with unit tests on 127.0.0.1 (2026-12-21), ok | appendix A, not yet merged |
+| Linux conversd over TCP (port 3600) | not tested (only a scripted fake conversd that answers HOST) | appendix A |
+| TNN 1.79 with IP links over TCP | not tested | open: does TNN expect `convers` before HOST over TCP? |
 
 Deliberate deviations from TNN: throttles and limits; trace off; `/hostname` sysop only; AWAY of an unknown user
 dropped; the partner's prompt before the handshake is discarded; host names of foreign hosts from 1 character (TNN
 wants 4 in USER lines); the converse name is stored (TNN keeps it in memory only); two partners with the same
-name are refused instead of being treated as a loop; no `/zap`, no `/name`, no TCP host link.
+name are refused instead of being treated as a loop; no `/zap`, no `/name`; no TCP user access (IPCONV).
 
 Note for sysops: TNN accepts HOST only from partners in its link list (in the TNN converse as sysop
 `/l <hostname> <port> [via]`). Otherwise PoPT becomes a silent user there; PoPT disconnects after `host_timeout`
@@ -156,6 +170,107 @@ and writes a hint to the log.
 See section 3. Name takeover: partner `md9nod` without a fixed name sends
 `/\xff\x80HOST Musterstadt PP-3.14t Admpun` → the partner becomes `musterstadt` (lower case, stored); user
 `md9abc@musterstadt` is visible.
+
+## Appendix A: TCP transport (not yet merged)
+
+Stage S1 (dialling) is planned for the next merge (935ff1e3). Stage S2 (server) is reviewed by DEV-Security
+(cd2fa030, 09cfcfe5, 2eb9da39) but not merged yet. The host protocol (sections 2–5) is unchanged; only the transport is new.
+
+**Code:** `cli/converse_tcp.py` (`TcpNet` network thread with selectors, `TcpHostLink` one link, `TcpServer`
+accept, address cache, setup check); `cli/LocalConverse.py` (`_dial_tcp`, `_tcp_incoming`, `_tcp_server_cfg`,
+`tcp_server_state`, login deadline in `_links_tick`, audit); `converse/permlinks.py` (`switch_way`, `route_ok`);
+radio border in `converse/engine.py`, `hostcmds.py`, `hostlink.py`, `session.py` (`_net_actor`,
+`stats['net_held']`); config `cfg/converse_cfg.py`, `cfg/schema/converse.py`; CLI `CONV C <name> <address>
+[<port>]` in `cli/cli_commands/cli_cmd_conv.py`.
+
+### A.1 Purpose
+
+Connect converse hosts (PoPT, TNN with IP links, Linux conversd) over the internet or a LAN without a radio path.
+Everything is off by default: main switch, TCP server, "may go to radio".
+
+### A.2 Frame format
+
+- TCP byte stream, lines end with CR (LF and CRLF are accepted). No envelope, no length fields.
+- Charset as over AX.25: ISO-8859-1 bytes; host lines start with `2F FF 80` (section 2).
+- Default port 3600 (as conversd), settable per partner (dialling) and for the server.
+
+### A.3 Procedures
+
+Dialling (S1):
+1. Partner with way `tcp`, address (name or IP) and port.
+2. A short thread resolves the name. For each address PoPT checks the block list (`allow_tx`) and connects with a
+   20 s timeout.
+3. When TCP is up, PoPT sends its HOST line at once: no node prompt, no `convers`. The partner answers with HOST;
+   the link is up.
+
+Accepting (S2):
+1. The server runs only with the main switch and `tcp_listen` on; by default it binds to 127.0.0.1:3600.
+2. Every connection: `sec.accept` checks lock and whitelist; the address must be that of a registered partner
+   (way `tcp`, or "accept only" with an address); the first bytes go through `sec.check_data`.
+3. At most one `convers` line may come, then the HOST line must follow. PoPT answers with its HOST line.
+
+Fallback: a TCP partner may have a fallback over AX.25 (`l2`, port and digis) or NET/ROM (`l4`); it needs the call.
+When TCP ends, PoPT dials the fallback at once; when the fallback ends, TCP follows the dial plan again.
+
+### A.4 States
+
+Per partner as in section 4 (`idle` → `connecting` → `up`, plus `off`, `held`, `locked`), plus `way`: `main`
+(TCP) or `fallback`. Per link: `l3_state` 5 = TCP up; engine state `unknown` → `host` after the HOST exchange.
+
+### A.5 Errors, edge cases, limits
+
+- Reasons in the partner state: dialling `tcp_dns`, `tcp_refused`, `tcp_timeout`, `tcp_blocked`; during the link
+  `closed by partner`, `read`/`write`, `send queue full`; accepting `login timeout`, `no HOST line`,
+  `tcp_blocked: foreign protocol`, `link reorg`.
+- Line up to 2048 bytes (as TNN); send buffer 64 KiB, more means disconnect; login deadline 15 s until the HOST
+  exchange.
+- One link per partner: a second TCP link of the same partner replaces the running one only after it has passed
+  the HOST exchange; until then the old link keeps running. If the new one misses the login deadline
+  (`login timeout`), the old one stays. A host known via the running link of the same partner counts as the new
+  link of that partner, not as a loop.
+- If two partners have the same address, only one of them can come in over TCP; PoPT warns in the log.
+- Names are never resolved in the accept path, only beforehand in a thread and again every 10 min. IPv4 in IPv6
+  (`::ffff:`) counts as IPv4.
+- If the server cannot bind (port in use), reason and port appear in the warning line of the tab and in the log;
+  every save retries.
+
+### A.6 Security
+
+- Security service `converse_tcp` (known service, TCP service). Fail closed: if the security system is missing or
+  a check throws, there is no connect and no accept.
+- Events: `not_whitelisted` (unknown address), `decode_error` (no HOST line); `protocol_probe` (HTTP/TLS/SSH) is
+  reported by the security system itself. Audit `converse_tcp` `link_up`/`link_down` with partner and direction.
+- Setup check `converse_tcp_public`: warning if the server does not listen on loopback only and a partner has a
+  public address.
+- Host links have no password (TNN and conversd have none); only the address protects. No encryption.
+- **Radio border:** lines of a TCP link do not go to radio links (AX.25, NET/ROM) nor to users on radio ports
+  (radio = every port except TELNET, TNC2-EMU and INTERN). Covered: text, `/msg`, join/quit, topic, away and the
+  link end. Per partner "may go to radio" (off by default) lifts this, for backbone nodes with licensed users;
+  without it the tab asks once and then names the partner in its warning line. Known gap until the filter stage:
+  displayed state (topic on entering, `/who`).
+
+### A.7 Versions
+
+- The host protocol and REV are unchanged; S1/S2 add a transport only.
+- New config keys: `tcp_listen`, `tcp_bind`, `tcp_listen_port`, per partner `addr`, `tcp_port`, `fallback`,
+  `to_radio`. Missing in older configs, then the defaults apply (off).
+- Planned stages: filters (also for the displayed state), permanent channels, topic protection, MOTD, user clients
+  with password, Telegram.
+
+### A.8 Compatibility
+
+See the table in section 8. TNN over TCP is open; the test run against a TNN test node decides whether `convers`
+is needed before HOST.
+
+### A.9 Examples
+
+Dialling: `CONV C md2tcp 192.0.2.10 10093` → partner `md2tcp`, way TCP, address 192.0.2.10, port 10093. Log:
+`Converse: dialing host link md2tcp over TCP (host-xxxxxx, port 10093)` (address masked in the log), then `... host link md2tcp is up`.
+
+Accepting: server on 0.0.0.0:10094, partner `md3cnv` "accept only", address 198.51.100.7, without call.
+Connection from 198.51.100.7 → `convers` (optional) → `/\xff\x80HOST md3cnv ...` → answer with the own HOST line.
+Refused: from 203.0.113.9 (no partner) → `not_whitelisted`; first line `GET / HTTP/1.0` → `protocol_probe`,
+disconnect.
 
 ## 10. References
 

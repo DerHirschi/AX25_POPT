@@ -616,7 +616,7 @@ class EditorTab(TabBase):
         if lbl is not None:
             try:
                 lbl.configure(style='PRPAir.TLabel' if path in self._changes else 'TLabel')
-            except tk.TclError:
+            except tk.TclError:  # label already destroyed (mask rebuilt): nothing to mark
                 pass
         self._mark_tree()
         self._update_footer()
@@ -788,7 +788,7 @@ class EditorTab(TabBase):
     def _logged_in(self):
         try:
             return bool(self.prp is not None and self.prp.get_rem_state_by_key('login_ok'))
-        except Exception:
+        except Exception:  # fail-closed: unknown login state = not logged in (no write offered)
             return False
 
     def _guard_tick(self, now):
@@ -880,7 +880,7 @@ class EditorTab(TabBase):
             self._guard_dialog = None
             try:
                 win.destroy()
-            except tk.TclError:
+            except tk.TclError:  # dialog already closed by the window manager
                 pass
 
         def with_guard():
@@ -976,7 +976,7 @@ class EditorTab(TabBase):
             self._review = None
             try:
                 win.destroy()
-            except tk.TclError:
+            except tk.TclError:  # dialog already closed by the window manager
                 pass
 
         def ok():

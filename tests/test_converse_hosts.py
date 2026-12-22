@@ -754,6 +754,35 @@ class TestLimits(_Two):
         self.assertEqual(len(B.snapshot()['remote_users']), 3)
 
 
+class TestLongRun(_Two):
+    """ Long-run review DEV-Cleanup L3: one bad link or user must not stop the others """
+
+    def test_error_on_one_link_keeps_ping_on_the_others(self):
+        C = engine('md3nod', self.clock)
+        self.net.link(self.A, self.B)
+        self.net.link(self.A, C)
+        broken = self.A._links['to-md2nod']
+        broken.test_next = None                     # comparing it raises TypeError
+        self.net.wire.clear()
+        self.clock.t += 61
+        with self.assertLogs('PoPT', level='ERROR') as cm:
+            self.A.tick()
+        self.assertTrue(any('md2nod' in r or 'to-md2nod' in r for r in cm.output))
+        self.net.pump()
+        self.assertIn('/\xff\x80PING\r', b''.join(d for h, d in self.net.wire if h == 'md1nod').decode('latin-1'))
+
+    def test_unknown_encoding_falls_back_to_latin1(self):
+        a = User(self.A, 'MD1AAA')
+        sent = []
+        with self.assertLogs('PoPT', level='WARNING') as cm:
+            self.assertTrue(self.A.login(object(), 'MD1BBB', sent.append, encoding='no-such-codec'))
+        self.assertTrue(any('no-such-codec' in r for r in cm.output))
+        self.assertIn(b'PoPT-Converse', b''.join(sent))                # the welcome got through
+        sent.clear()
+        a.say('Grüße')
+        self.assertIn('Grüße'.encode('latin-1'), b''.join(sent))
+
+
 class TestTrace(_Two):
 
     def test_trace_off_by_default(self):

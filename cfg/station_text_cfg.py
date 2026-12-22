@@ -90,3 +90,50 @@ def normalize_station_text_cfg(raw) -> dict:
         if chosen != list(TEXT_KINDS):
             out['kinds'] = chosen
     return out
+
+
+# ---------------------------------------------------------------------------
+# Text files of a station (<Call>[.<variant>].<kind> in its user text folder), Tk-free.
+# For the TNN switch wizard (DEV-Plan-Wizard, W17 phase 2) and any other non-GUI writer.
+
+def station_text_file(call, kind, variant='') -> str:
+    """ Path of a station text file, '' if a part is invalid: the call is a safe directory name,
+        kind one of TEXT_KINDS, variant '' (normal text) or a valid variant name. Never a path. """
+    from cfg.cfg_fnc import is_safe_call_dirname        # lazy: cfg_fnc imports the config
+    from cfg.constant import CFG_data_path, CFG_usertxt_path
+    if not is_safe_call_dirname(call) or kind not in TEXT_KINDS:
+        return ''
+    if variant and not valid_variant(variant):
+        return ''
+    suffix = f'.{variant}.{kind}' if variant else f'.{kind}'
+    return f'{CFG_data_path}{CFG_usertxt_path}{call}/{call}{suffix}'
+
+
+def write_station_text(call, kind, text, variant='') -> bool:
+    """ Writes a station text (the folder is created). False: invalid name or write error.
+        Same encoding as the readers (fnc.file_fnc). """
+    import os
+    from fnc.file_fnc import save_str_to_file
+    path = station_text_file(call, kind, variant)
+    if not path or not isinstance(text, str):
+        return False
+    try:
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+    except OSError:
+        return False
+    return save_str_to_file(path, text) is not False
+
+
+def delete_station_text(call, kind, variant='') -> bool:
+    """ Deletes a station text. True also if there was none; False: invalid name or error. """
+    import os
+    path = station_text_file(call, kind, variant)
+    if not path:
+        return False
+    try:
+        os.remove(path)
+    except FileNotFoundError:
+        pass            # no file: nothing to delete, the wanted state
+    except OSError:
+        return False
+    return True

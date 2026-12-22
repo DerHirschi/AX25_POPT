@@ -54,6 +54,7 @@ class FakeTnc:
         self.kiss = Kiss({'parm_kiss_is_on': True})
         self.got = []           # (time, raw ax25)
         self.conn = None
+        self.connected = threading.Event()  # set once the port connected (hear() waits for it)
         self.stop = threading.Event()
         self.th = threading.Thread(target=self._run, daemon=True)
         self.th.start()
@@ -63,6 +64,7 @@ class FakeTnc:
             self.conn, _addr = self.sock.accept()
         except OSError:
             return
+        self.connected.set()
         self.conn.settimeout(0.02)
         deframer = KissDeframer()
         while not self.stop.is_set():
@@ -81,7 +83,10 @@ class FakeTnc:
                     self.got.append((now, bytes(raw)))
 
     def hear(self, raw: bytes):
-        """ the TNC received raw from the channel """
+        """ the TNC received raw from the channel. Waits for the port's connection: under load the accept thread
+            may not have set conn yet ('NoneType' has no sendall, found by DEV-Security) """
+        if not self.connected.wait(5):
+            raise AssertionError('FakeTnc: the port did not connect within 5 s')
         self.conn.sendall(self.kiss.encode_tnc(bytearray(raw), 0))
 
     def close(self):

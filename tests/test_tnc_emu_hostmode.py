@@ -223,6 +223,11 @@ class TestPoll(unittest.TestCase):
         self.s.on_link_event(2, EV_FRMR_FM, 'MD2XYZ', frmr=b'\x01\x02\x0a')
         self.assertEqual(self.c.one(2, 'G')[2], b'(2) FRAME REJECT fm MD2XYZ (01020A)')
 
+    def test_frmr_text_modulo_128(self):
+        """ EAX.25: the FRMR field has 5 bytes, all of them are shown (AX25>TNC-13) """
+        self.s.on_link_event(2, EV_FRMR_FM, 'MD2XYZ', frmr=b'\x01\x02\x0a\x14\x03')
+        self.assertEqual(self.c.one(2, 'G')[2], b'(2) FRAME REJECT fm MD2XYZ (01020A1403)')
+
     def test_monitor_code_5_then_6(self):
         self.c.one(0, 'M IUS')
         self.s.on_monitor('U', ['MD1ABC', 'MD2XYZ'], 'fm MD1ABC to MD2XYZ ctl UI^ pid F0', b'text')

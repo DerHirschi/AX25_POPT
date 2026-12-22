@@ -60,6 +60,22 @@ def resolve_beacon_file(name):
     return None, f'outside {BEACON_DIR}'
 
 
+def variant_filename(name: str, variant: str) -> str:
+    """ P52-5: 'bake.txt' -> 'bake.<variant>.txt', 'bake' -> 'bake.<variant>' (same folder) """
+    folder, base = os.path.split(str(name or ''))
+    stem, ext = os.path.splitext(base)
+    return os.path.join(folder, f'{stem}.{variant}{ext}') if stem else ''
+
+
+def _state_variant(call) -> str:
+    try:
+        from cli.station_texts import get_active_variant
+        return get_active_variant(call) or ''
+    except Exception as ex:             # the beacon must still go out
+        logger.error(f"Beacon: text variant of {call}: {ex!r}")
+        return ''
+
+
 def _warn_once(name, text, error):
     with _warn_lock:
         if (name, text) in _warned:
@@ -156,6 +172,11 @@ class BeaconTask:
         if not file_n:
             self._text = ''
             return
+        variant = _state_variant(self._conf.get('own_call', ''))
+        if variant:                     # P52-5: state variant of the station (DX mode): bake.<variant>.txt
+            v_path, v_problem = resolve_beacon_file(variant_filename(file_n, variant))
+            if v_path is not None and not v_problem and os.path.isfile(v_path):
+                file_n = variant_filename(file_n, variant)
         path, problem = resolve_beacon_file(file_n)
         if problem:
             _warn_once(file_n, problem, path is None)

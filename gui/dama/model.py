@@ -5,6 +5,10 @@ Input: the snapshots the ports already have, port.dama_snapshot() (slave, P7) an
 (master, P11b); both None when that side is off. Output: rows and texts for the window gui/dama/window.py and the
 extra marks of the MH column 'EAX/DAMA'. tr(key) is the string table lookup (keys dd_*, cfg/string_tab_dama.py).
 """
+import logging
+
+from cfg.log_helpers import log_throttled
+from cfg.logger_config import logger
 
 # slave: why a heard master is not taken (DamaSlave._meets / snapshot), port: why DAMA is off although configured
 SLAVE_REASONS = {
@@ -59,6 +63,11 @@ def secs(value) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ collect
+def _snapshot_failed(port_id, side: str, ex: Exception):
+    log_throttled(logger, logging.WARNING, ('dama_diag_snapshot', port_id, side, type(ex).__name__),
+                  f"DAMA diagnosis: port {port_id}: {side} snapshot failed: {ex!r}")
+
+
 def port_snapshots(ports) -> list:
     """ [(port_id, name, slave snapshot or None, master snapshot or None)] of all ports, sorted by id.
         ports: {port_id: AX25Port}. A port that fails to answer counts as off (never breaks the window). """
@@ -69,12 +78,12 @@ def port_snapshots(ports) -> list:
         slave = master = None
         try:
             slave = port.dama_snapshot() if hasattr(port, 'dama_snapshot') else None
-        except Exception:
-            slave = None
+        except Exception as ex:     # counts as off; shown (throttled, the window asks every 2 s), not hidden
+            _snapshot_failed(port_id, 'slave', ex)
         try:
             master = port.dama_master_snapshot() if hasattr(port, 'dama_master_snapshot') else None
-        except Exception:
-            master = None
+        except Exception as ex:     # as above
+            _snapshot_failed(port_id, 'master', ex)
         name = str(getattr(port, 'portname', '') or '')
         out.append((port_id, name, slave, master))
     return out
@@ -89,7 +98,7 @@ def mh_masters_by_port(mh_db: dict, is_master) -> dict:
             try:
                 if is_master(ent):
                     calls.append(str(call))
-            except Exception:
+            except Exception:   # an MH entry the flag check cannot read is no master (display only)
                 continue
         if calls:
             out[port_id] = sorted(calls)

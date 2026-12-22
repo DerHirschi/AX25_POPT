@@ -67,7 +67,7 @@ class TestPopt(ShippedCase):
         self.assertEqual(p.get('login', 'fake_answers_ok'), 'yes')
 
     def test_detected_from_ident(self):
-        for ident, version in (('PoPTNode-2.127.51-4D', '2.127.51-4D'), ('PoPT-2.127.51-4D', '2.127.51-4D')):
+        for ident, version in (('PoPTNode-2.127.51-4D', '2.127.51'), ('PoPT-2.127.51-4D', '2.127.51')):
             res = detect(self.profiles, DetectInput(ident=ident))
             self.assertEqual((res.profile_id, res.version), ('popt', version), ident)
 

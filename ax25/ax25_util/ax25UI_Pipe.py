@@ -1,4 +1,6 @@
 import ipaddress
+import logging
+import os
 import socket
 import threading
 import time
@@ -6,6 +8,7 @@ import time
 
 from cfg.default_config import getNew_pipe_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.logger_config import logger
+from cfg.log_helpers import log_throttled
 from ax25.ax25Error import fmt_addr
 from core.security import get_security
 from classes.CLbuffers import ListBuffer
@@ -295,21 +298,26 @@ class AX25Pipe(object):
         self._work_thread.start()
 
     def _load_tx_buff_fm_file(self):
-        if not self._pipe_cfg.get('pipe_parm_pipe_tx', ''):
+        path = self._pipe_cfg.get('pipe_parm_pipe_tx', '')
+        if not path:
             return False
-        if not check_file:
-            self.e_count += 1
-            return False
+        if not check_file(path):
+            # M2: no TX file (yet) = nothing to send, not an error: the other program may create it later
+            log_throttled(logger, logging.INFO, ('pipe_tx_missing', self._uid),
+                          f"Pipe ({self._backend_typ}): TX file {os.path.basename(path)!r} not there, nothing to send")
+            return True
         try:
-            with open(self._pipe_cfg.get('pipe_parm_pipe_tx', ''), 'rb') as f:
+            with open(path, 'rb') as f:
                 self._tx_data += f.read()
-        except (PermissionError, FileNotFoundError):
+        except OSError as ex:
+            logger.warning(f"Pipe ({self._backend_typ}): TX file not readable: {ex!r}")
             self.e_count += 1
             return False
         try:
-            with open(self._pipe_cfg.get('pipe_parm_pipe_tx', ''), 'wb') as f:
+            with open(path, 'wb') as f:
                 f.write(b'')
-        except (PermissionError, FileNotFoundError):
+        except OSError as ex:
+            logger.warning(f"Pipe ({self._backend_typ}): TX file not emptied: {ex!r}")
             self.e_count += 1
             return False
         self.e_count = 0
@@ -320,14 +328,19 @@ class AX25Pipe(object):
             return False
         if not self._rx_data:
             return True
-        if not check_file(self._pipe_cfg.get('pipe_parm_pipe_rx', '')):
+        path = self._pipe_cfg.get('pipe_parm_pipe_rx', '')
+        # S4: a missing RX file is created (append), but only in a folder that exists: no folders made here
+        if os.path.isdir(path) or not os.path.isdir(os.path.dirname(os.path.abspath(path))):
+            log_throttled(logger, logging.WARNING, ('pipe_rx_path', self._uid),
+                          f"Pipe ({self._backend_typ}): RX file {os.path.basename(path)!r}: folder missing or a folder")
             self.e_count += 1
             return False
         try:
-            with open(self._pipe_cfg.get('pipe_parm_pipe_rx', ''), 'ab') as f:
+            with open(path, 'ab') as f:
                 f.write(self._rx_data)
                 self._rx_data = bytearray()
-        except (PermissionError, FileNotFoundError):
+        except OSError as ex:       # also IsADirectoryError & co.: never out of the port thread
+            logger.warning(f"Pipe ({self._backend_typ}): RX file not written: {ex!r}")
             self.e_count += 1
             return False
         self.e_count = 0
@@ -785,6 +798,11 @@ class AX25Pipe(object):
 
     def get_thread(self):
         return self._work_thread
+
+    @property
+    def is_running(self) -> bool:
+        """ backend open and working (PipeManager.status) """
+        return bool(self._is_running)
 
     def is_error(self):
         return self._is_error_limit()

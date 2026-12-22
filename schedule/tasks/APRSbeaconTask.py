@@ -68,6 +68,8 @@ class APRSbeaconTask:
             }
             if hasattr(ais, 'send_it'):
                 ais.send_it(aprs_pack)
+                if hasattr(ais, 'count_stat'):
+                    ais.count_stat('bcn:tx')    # statistics only, one per port
 
 
     def send_it(self):

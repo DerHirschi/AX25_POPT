@@ -875,5 +875,49 @@ class TestIpGroup(unittest.TestCase):
         self.assertIsNone(store.get(first))              # the /64 only pushes out its own
 
 
+class TestThreadGuardsL6(WebEnv):
+    """ CLEANUP>WEB-4 L6: an error in a reaper round or in verify_request must not stop the server. """
+    def setUp(self):
+        log_helpers._THROTTLE.reset()
+        super().setUp()
+
+    def get_me(self):
+        c = self.conn()
+        c.request('GET', '/api/session', headers={'Host': self.host()})
+        r = c.getresponse()
+        r.read()
+        return r.status
+
+    def test_reaper_survives_a_failing_round(self):
+        server = self.listener.server
+        real, calls = server.reap, []
+
+        def flaky(now):
+            calls.append(now)
+            if len(calls) == 1:
+                raise RuntimeError('reap broken')
+            return real(now)
+        server.reap = flaky
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            deadline = time.monotonic() + 3
+            while len(calls) < 3 and time.monotonic() < deadline:
+                time.sleep(0.05)
+        self.assertGreaterEqual(len(calls), 3)                           # the thread went on
+        self.assertIn('reaper round failed (RuntimeError)', '\n'.join(logs.output))
+        self.assertTrue(all(th.is_alive() for th in self.listener._threads))
+
+    def test_verify_request_error_refuses_and_serving_goes_on(self):
+        from unittest import mock
+        with mock.patch('web.server._norm_ip', side_effect=RuntimeError('verify broken')):
+            with self.assertLogs('PoPT', level='ERROR') as logs:
+                s = self.raw(b'GET /api/session HTTP/1.1\r\nHost: x\r\n\r\n')
+                self.assertEqual(self.read_all(s, timeout=2.0), b'')     # refused: closed, no answer
+        text = '\n'.join(logs.output)
+        self.assertIn('connection check failed for', text)
+        self.assertIn('(RuntimeError) - refused', text)
+        self.assertNotIn('127.0.0.1', text)                             # host masked
+        self.assertEqual(self.get_me(), 200)                            # serve_forever still runs
+
+
 if __name__ == '__main__':
     unittest.main()

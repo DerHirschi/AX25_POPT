@@ -10,6 +10,7 @@ import unittest
 
 from cfg_tmpdir import TmpDataDirMixin
 import UserDB.UserDBmain  # noqa: F401  the USER_DB singleton loads here, not in a test's temp dir
+from tests.log_assert import assert_no_logs
 
 
 OLD_FIELDS = (
@@ -22,6 +23,8 @@ OLD_FIELDS = (
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'sys_profile', 'sys_profile_seen',      # PRIO 62 SP1 (local only)
+    'game_invite',                          # PRIO 79 (local only)
+    'meta', 'rev',                          # A3 S0 model v2
 )
 
 
@@ -196,7 +199,7 @@ class UserDBBrokenFileTest(TmpDataDirMixin, unittest.TestCase):
 
     def test_new_install_logs_no_error(self):
         from cfg.logger_config import logger
-        with self.assertNoLogs(logger, level='ERROR') if hasattr(self, 'assertNoLogs') else _NoCtx():
+        with assert_no_logs(self, logger, level='ERROR'):
             _new_db()
 
 

@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 from bbs.bbs_fnc import build_fwd_proposal, parse_path_line, parse_forward_header, fs_answer, parse_fs_line
 from bbs.bbs_fwd_connection import BBSConnection
 from bbs.bbs_main import BBS
+from tests.log_assert import assert_no_logs
 
 
 class _FakeDB:
@@ -130,7 +131,7 @@ class TestPathLineLogLevel(unittest.TestCase):
 
     def test_no_bid_stamp_is_quiet(self):
         line = b'R:230303/1323Z @:MD5BBS.ZL.NLD.EU #:328 [Test] FBB7.01.35 alpha'
-        with self.assertNoLogs(level=logging.WARNING) if hasattr(self, 'assertNoLogs') else _NoCheck():
+        with assert_no_logs(self, level=logging.WARNING):
             data = parse_path_line(line)
         self.assertEqual('328_MD5BBS', data.get('bid'))
 

@@ -61,7 +61,10 @@ class RuleTest(unittest.TestCase):
 
     def test_read_after(self):
         self.assertEqual(sd.read_after('Version', 'ALPHANODE Version 1.79ab07 (x)'), '1.79ab07')
-        self.assertEqual(sd.read_after('BETA-', 'BETA-7.0.11-ABFHM$'), '7.0.11-ABFHM')
+        self.assertEqual(sd.read_after('BETA-', 'BETA-7.0.11-ABFHM$'), '7.0.11')       # SID flags end it
+        self.assertEqual(sd.read_after('X-', 'X-2.127.53-0D'), '2.127.53')
+        self.assertEqual(sd.read_after('X V', 'X V1.08-6 (Linux)'), '1.08-6')          # digits after '-' stay
+        self.assertEqual(sd.read_after('X V', 'X V1.08-6-AB1'), '1.08-6')
         self.assertEqual(sd.read_after('Version', 'no version here'), '')     # a word without a digit
         self.assertEqual(sd.read_after('Version', 'no such word'), '')
         self.assertEqual(len(sd.read_after('V', 'V ' + '9' * 50)), sd.VERSION_MAX)
@@ -83,7 +86,7 @@ class DetectTest(unittest.TestCase):
 
     def test_sid_and_ident(self):
         res = sd.detect(PROFILES, sd.DetectInput(sid='BETA-7.0-ABFHM$'))
-        self.assertEqual((res.profile_id, res.version, res.reasons), ('beta-bbs', '7.0-ABFHM', ('ident',)))
+        self.assertEqual((res.profile_id, res.version, res.reasons), ('beta-bbs', '7.0', ('ident',)))
         res = sd.detect(PROFILES, sd.DetectInput(ident='GammaNode', prompt_style='brace'))
         self.assertEqual((res.profile_id, res.score), ('gamma', sd.SCORE_IDENT + sd.SCORE_PROMPT))
 
@@ -112,9 +115,30 @@ class DetectTest(unittest.TestCase):
         broken = Broken('broken', detect={'banner': (('startswith', 'ALPHANODE'),),
                                           'version': (('after', 'Version'),)}, versions=('1', '2'))
         odd = FakeProfile('odd', detect={'banner': ('not a pair', ('startswith',)), 'ident': None})
-        res = sd.detect((broken, odd, GAMMA), sd.DetectInput(banner_lines=('ALPHANODE Version 1.5',),
-                                                            ident='GammaNode'))
+        sd._broken_warned.discard('broken')
+        with mock.patch.object(sd.logger, 'warning') as warn:
+            for _ in range(3):              # three connects: one WARNING only
+                res = sd.detect((broken, odd, GAMMA), sd.DetectInput(banner_lines=('ALPHANODE Version 1.5',),
+                                                                    ident='GammaNode'))
         self.assertEqual(res.profile_id, 'gamma')
+        self.assertEqual(warn.call_count, 1)
+        self.assertIn("'broken'", warn.call_args[0][0])
+
+    def test_profile_raising_in_rules_is_reported_once(self):
+        class Raising(FakeProfile):
+            @property
+            def prompt_style(self):
+                raise RuntimeError('bad attribute')
+
+            @prompt_style.setter
+            def prompt_style(self, value):
+                pass
+        bad = Raising('raising', detect={'ident': (('equals', 'GammaNode'),)})
+        sd._broken_warned.discard('raising')
+        with mock.patch.object(sd.logger, 'warning') as warn:
+            res = sd.detect((bad, GAMMA), sd.DetectInput(ident='GammaNode'))
+            sd.detect((bad, GAMMA), sd.DetectInput(ident='GammaNode'))
+        self.assertEqual((res.profile_id, warn.call_count), ('gamma', 1))
 
     def test_tie_prefers_deeper_then_id(self):
         a = FakeProfile('zeta', depth=0, detect={'ident': (('equals', 'X'),)})

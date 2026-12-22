@@ -22,8 +22,11 @@ Rules (sketch §4, §11.6):
   called station stay code (cli/cli_main/login_pw.py, cliMain._auto_login_allowed).
 * Never sends anything to find out the software of the remote station.
 """
+import threading
 import time
 from typing import Iterable, NamedTuple, Optional, Tuple
+
+from cfg.logger_config import logger
 
 RULE_MAX = 80               # longest text of one rule (sketch §2.1)
 BANNER_MAX = 2048           # characters looked at after the connect (inventory BAN, §13.5)
@@ -40,6 +43,21 @@ SCORE_NR_TYPE = 10          # NET/ROM peer type
 SCORE_REPORT = 10           # 'sw=' of a report of that station itself
 SCORE_MIN = 50              # below this the base profile applies
 GENERIC_ID = 'generic'
+
+_broken_lock = threading.Lock()
+_broken_warned = set()      # profile ids already reported as broken (once per id, not per connect)
+_BROKEN_MAX = 200
+
+
+def _warn_broken(profile, what: str, ex: Exception):
+    """ One WARNING per broken profile id (CLEANUP>USERDB-1): a profile that never applies must be seen. """
+    pid = str(getattr(profile, 'id', '?'))[:40]
+    with _broken_lock:
+        if pid in _broken_warned or len(_broken_warned) >= _BROKEN_MAX:
+            return
+        _broken_warned.add(pid)
+    logger.warning(f"Sysprofile: profile '{pid}' broken ({what}): {ex!r} - skipped for detection")
+
 
 _OPS = ('startswith', 'contains', 'endswith', 'equals')
 _VERSION_CHARS = frozenset('0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-_')
@@ -94,7 +112,9 @@ def rule_matches(op: str, needle, text) -> bool:
 
 def read_after(needle, text) -> str:
     """ 'after' rule: the word right after needle (version), or ''. Only letters, digits and '.-_';
-        a word without any digit is no version. """
+        a word without any digit is no version. After a '-' the version only goes on when the part up to
+        the next '-' is digits only: '1.08-6' stays, the flags of a SID end it ('7.0.15-AB1FHMRX' -> '7.0.15',
+        '2.127.53-0D' -> '2.127.53'), DIREWOLF>USERDB-1 F5. """
     if not isinstance(needle, str) or not isinstance(text, str):
         return ''
     if not needle or len(needle) > RULE_MAX:
@@ -108,7 +128,13 @@ def read_after(needle, text) -> str:
         if ch not in _VERSION_CHARS or len(word) >= VERSION_MAX:
             break
         word.append(ch)
-    word = ''.join(word).strip('.-_')
+    parts = ''.join(word).split('-')
+    kept = [parts[0]]
+    for part in parts[1:]:
+        if not part.isdigit():
+            break
+        kept.append(part)
+    word = '-'.join(kept).strip('.-_')
     return word if any(ch.isdigit() for ch in word) else ''
 
 
@@ -116,7 +142,7 @@ def _rules(profile, key: str) -> tuple:
     detect = getattr(profile, 'detect', None) or {}
     try:
         rules = detect.get(key, ()) or ()
-    except AttributeError:
+    except AttributeError:      # detect is no mapping: the profile has no rules for key (loader checks the format)
         return ()
     return tuple(r for r in rules if isinstance(r, (tuple, list)) and len(r) == 2)
 
@@ -146,7 +172,8 @@ def _version_ok(profile, version: str) -> bool:
         return False
     try:
         return bool(profile.version_matches(version))
-    except Exception:
+    except Exception as ex:
+        _warn_broken(profile, 'version_matches', ex)
         return False
 
 
@@ -189,7 +216,8 @@ def detect(profiles: Iterable, inp: DetectInput) -> DetectResult:
             continue
         try:
             score, version, reasons = score_profile(profile, inp)
-        except Exception:
+        except Exception as ex:
+            _warn_broken(profile, 'detect rules', ex)
             continue
         if score < SCORE_MIN:
             continue

@@ -114,6 +114,15 @@ class TestOwnBids(unittest.TestCase):
         self.assertEqual(bids.new_bid(7), '')
         self.assertFalse(bids.known('X'))
 
+    def test_backfill_before_first_lookup(self):
+        """ DB>BBS-10: after an upgrade the table is filled on the first lookup, not only on the first own BID """
+        db = FakeBidDB()
+        OwnBids(db, CALL).known('X')
+        self.assertEqual(db.backfills, 1)
+        db2 = FakeBidDB()
+        OwnBids(db2, CALL).note_foreign('Y')
+        self.assertEqual(db2.backfills, 1)
+
     def test_foreign_noted_and_known(self):
         db = FakeBidDB()
         bids = OwnBids(db, CALL)

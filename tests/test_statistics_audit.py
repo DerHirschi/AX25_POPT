@@ -73,6 +73,20 @@ class TestFilter(unittest.TestCase):
         self.assertEqual(audit.areas(_events()), ['routing', 'security', 'logs'])
 
 
+    def test_kind_filter_and_kinds(self):
+        got = audit.filter_events(_events(), audit.AUDIT_SEVERITIES, kind='ban')
+        self.assertEqual([ev.kind for _p, ev in got], ['ban'])
+        self.assertEqual(audit.kinds(_events()), ['alert', 'ban', 'link_down', 'link_up', 'odd'])
+        self.assertEqual(audit.kinds(_events(), ['routing']), ['link_down', 'link_up'])
+
+    def test_to_table(self):
+        table = audit.to_table(audit.filter_events(_events(), ('alarm',)), tr, {'routing': 'Routing'})
+        self.assertEqual(len(table.rows), 2)
+        self.assertEqual(table.rows[1][2:], ['Routing', 'Link MD1AAA down', 'MD1AAA'])
+        self.assertEqual(table.rows[1][1], 'stat_audit_sev_alarm')
+        self.assertEqual(len(audit.EXPORT_COLUMNS), len(table.rows[0]))
+
+
 class TestBuckets(unittest.TestCase):
     def test_hours_by_severity(self):
         start = NOW - 3 * 3600
@@ -186,6 +200,9 @@ class TestViewModel(unittest.TestCase):
         vm.set_event_filter(None, ..., 'md1')
         vm.set_event_filter(None, None)
         self.assertEqual((vm.ev_areas, vm.ev_text, changes), (None, 'md1', ['filter'] * 4))
+        vm.set_event_filter(kind='ban')
+        vm.set_event_filter(kind='ban')
+        self.assertEqual((vm.ev_kind, len(changes)), ('ban', 5))
 
 
 class TestTexts(unittest.TestCase):
@@ -193,7 +210,8 @@ class TestTexts(unittest.TestCase):
             'stat_audit_sev_info', 'stat_audit_areas', 'stat_audit_all_areas', 'stat_audit_search',
             'stat_audit_chart', 'stat_audit_c_severity', 'stat_audit_c_entity', 'stat_audit_more',
             'stat_audit_count', 'stat_k_audit_alarms', 'stat_k_audit_warnings', 'stat_k_audit_links_down',
-            'stat_k_audit_notices')
+            'stat_k_audit_notices', 'stat_audit_kind', 'stat_audit_all_kinds', 'stat_audit_export',
+            'stat_audit_open')
 
     def test_all_languages_and_placeholders(self):
         from cfg.string_tab_stat import STR_TABLE_STAT

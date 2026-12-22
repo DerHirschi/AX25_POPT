@@ -17,6 +17,7 @@
 import time
 from datetime import datetime
 
+from core.statistics.audit import ring_events
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot, Table,
@@ -238,6 +239,17 @@ class ExtProcStatProvider(StatProvider):
             return None
         state = {n: {'state': s.get('state'), 'restarts': _num(s.get('restarts'))} for n, s in snap.items()}
         return Snapshot(ts=self._clock(), kpis=[], state={'extproc': state})
+
+
+    # ---------------------------------------------------------------- events (PRIO 71 A3)
+    EVENT_SPEC = (('crash', None, 'ext_crash', 'stat_e_ext_crash', 'alarm'),
+                  ('fail', None, 'ext_fail', 'stat_e_ext_fail', 'alarm'),
+                  ('restart', None, 'ext_restart', 'stat_e_ext_restart', 'info'))
+
+    def events(self, start, end, kinds=None):
+        """ per hour and instance: crashes, start failures, restarts """
+        evs = ring_events(self._hours(), start, end, self.EVENT_SPEC)
+        return [e for e in evs if not kinds or e.kind in kinds]
 
 
 def make(popt_core):

@@ -1,5 +1,5 @@
 """
-Vier gewinnt / Connect Four: 7 columns x 6 rows, two players.
+Vierer-Reihe / Four in a Row: 7 columns x 6 rows, two players.
 
 Input: the column number 1-7. Four in a row (horizontal, vertical or
 diagonal) wins, a full board is a draw.
@@ -13,7 +13,7 @@ PIECE = ('O', 'X')
 class Connect4(GameBase):
     key          = 'C4'
     aliases      = ('VIER', 'CONNECT4', 'CONNECT', '4G')
-    title        = ('Vier gewinnt', 'Connect Four')
+    title        = ('Vierer-Reihe', 'Four in a Row')
     has_ai       = True
     turn_timeout = 15 * 60
     auto_default = True         # 9 short lines: the board after every move is cheap
@@ -24,11 +24,11 @@ class Connect4(GameBase):
         'move':     ('{0}: {1}', '{0}: {1}'),
         'e_col':    ('Spalte 1-7 angeben.', 'Give a column 1-7.'),
         'e_full':   ('Spalte {0} ist voll.', 'Column {0} is full.'),
-        'help':     ('Vier gewinnt: Spaltennummer 1-7 eingeben.', 'Connect Four: enter the column 1-7.'),
-        'rules':    ('Vier gewinnt: 7 Spalten, 6 Reihen. Abwechselnd einen Stein in eine Spalte\r'
+        'help':     ('Vierer-Reihe: Spaltennummer 1-7 eingeben.', 'Four in a Row: enter the column 1-7.'),
+        'rules':    ('Vierer-Reihe: 7 Spalten, 6 Reihen. Abwechselnd einen Stein in eine Spalte\r'
                      'werfen. Vier in einer Reihe (waagerecht, senkrecht, diagonal) gewinnt,\r'
                      'volles Brett = unentschieden.',
-                     'Connect Four: 7 columns, 6 rows. Drop a stone into a column in turn.\r'
+                     'Four in a Row: 7 columns, 6 rows. Drop a stone into a column in turn.\r'
                      'Four in a row (horizontal, vertical, diagonal) wins, full board = draw.'),
     }
 

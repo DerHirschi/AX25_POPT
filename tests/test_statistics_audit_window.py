@@ -139,5 +139,49 @@ class TestAuditArea(unittest.TestCase):
         self.assertNotIn(('security', 'notices_open'), self.win._audit_tiles.tiles)
 
 
+    # ---------------------------------------------------------------- A5
+    def test_kind_filter(self):
+        self.assertEqual(self.win._kind_ids, ['', 'ban', 'link_down', 'link_up', 'rtt_timeout'])
+        self.win._kind_box.current(1)
+        self.win._audit_kind_chosen()
+        self.root.update()
+        self.assertEqual([r[4] for r in self.rows()], ['telnet'])
+        self.win._area_vars['security'].set(False)                      # kind stays chosen without events
+        self.win._audit_area_toggled()
+        self.root.update()
+        self.assertEqual(self.rows(), [])
+        self.assertEqual(self.win._kind_box.get(), 'ban')
+
+    def test_open_jumps(self):
+        calls = []
+        manager = self.root_win.toplevel_manager
+        manager.open_security_win = lambda tab='': calls.append(('security', tab))
+        manager.open_RoutingTab_win = lambda *a: calls.append(('routing',))
+        self.win._audit_list._open('0')                                 # rtt timeout (routing)
+        self.win._audit_list._open('1')                                 # ban (security)
+        self.win._audit_list._open('99')                                # no such row
+        self.assertEqual(calls, [('routing',), ('security', 'bans')])
+        del manager.open_RoutingTab_win
+        self.win._audit_list._open('0')                                 # no window, area without views
+        from gui.plots.statistic.model import AUDIT
+        self.assertEqual(self.win.model.area, AUDIT)
+
+    def test_export_csv(self):
+        import os
+        import tempfile
+        path = os.path.join(tempfile.mkdtemp(), 'events.csv')
+        with mock.patch('gui.plots.statistic.window.filedialog.asksaveasfilename', return_value=path):
+            self.win._audit_export()
+        self.assertTrue(self.pump(lambda: os.path.exists(path) and os.path.getsize(path) > 0, timeout=5))
+        time.sleep(0.2)
+        with open(path, encoding='utf-8') as file:
+            lines = file.read().splitlines()
+        s = self.win._getTabStr
+        self.assertEqual(lines[0].split(',')[0], s('stat_win_ev_time'))
+        self.assertEqual(len(lines), 4)
+        self.assertIn('MD2BBB', lines[1])
+        self.assertNotIn('{', ''.join(lines))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -108,15 +108,34 @@ def _full_call(call) -> str:
     return call[:-2] if call.endswith('-0') else call
 
 
-def is_link_partner(call, peer_calls, host_links) -> bool:
-    """ The remote call is a routing neighbour or a configured converse host: no C-text (TNN send_ctext).
-        Exact call with SSID, '-0' = without SSID. """
+def _same_port(a, b) -> bool:
+    try:
+        return a is not None and b is not None and int(a) == int(b)
+    except (TypeError, ValueError):
+        return False
+
+
+def is_link_partner(call, host_links, l4=False, port_id=None) -> bool:
+    """ This connection is a converse host link: no C-text (TNN send_ctext).
+        mode 'l2' on its port, 'l4' over L4 (or a local link), 'accept' (or no mode) either way;
+        disabled entries and 'tcp' never. Exact call with SSID, '-0' = without SSID.
+        Routing neighbours are not checked here (live fix R39, coordinator U7): their interlink is
+        claimed by the routing engine (l3_link) and never reaches the CLI; the same call as a user
+        (L2, digi, L4, radio, any port) gets the C-text. """
     call = _full_call(call)
     if not call:
         return False
-    if any(_full_call(peer) == call for peer in peer_calls or ()):
-        return True
-    return any(isinstance(link, dict) and _full_call(link.get('call')) == call for link in host_links or ())
+    for link in host_links or ():
+        if not isinstance(link, dict) or link.get('enabled', True) is False:
+            continue
+        if _full_call(link.get('call')) != call:
+            continue
+        mode = str(link.get('mode') or 'accept').lower()
+        if mode == 'accept' or (mode == 'l4' and l4):
+            return True
+        if mode == 'l2' and not l4 and _same_port(link.get('port_id'), port_id):
+            return True
+    return False
 
 
 def ctext_off(cfg: dict, port_id) -> bool:

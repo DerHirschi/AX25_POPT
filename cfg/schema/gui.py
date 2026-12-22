@@ -28,6 +28,22 @@ def _bool(key, group, label, help_text, restart=False):
     return P(_BASE + key, group, label, help_text, 'bool', restart=restart, owner=_OWNER)
 
 
+# status bars (GUI>CONFIG-17): limits checked by DEV-GUI's fit measurement at 1280x720 (GUI>CONFIG-19)
+STAT_BAR_SIZE_RANGE = (7, 14)
+STAT_BAR_PAD_RANGE = (0, 6)
+_STAT_BAR_HELP = ('Die Höhe der Leiste folgt der Schrift. Wirkt sofort.',
+                  'The bar height follows the font. Takes effect at once.')
+
+
+def _stat_bar(where, de, en):
+    return [P(_BASE + 'gui_parm_stat_bar_%s_size' % where, 'gui', ('%s Statusleiste: Schriftgröße' % de,
+                                                                    '%s status bar: font size' % en),
+              _STAT_BAR_HELP, 'int', range=STAT_BAR_SIZE_RANGE, unit='pt', owner=_OWNER),
+            P(_BASE + 'gui_parm_stat_bar_%s_pad' % where, 'gui', ('%s Statusleiste: Innenabstand (px)' % de,
+                                                                   '%s status bar: padding (px)' % en),
+              _STAT_BAR_HELP, 'int', range=STAT_BAR_PAD_RANGE, unit='px', owner=_OWNER)]
+
+
 ENTRIES = [
     P(_BASE + 'gui_lang', 'gui', ('Sprache', 'Language'),
       ('Sprache der Oberfläche und der Texte.', 'Language of the interface and the texts.'),
@@ -38,6 +54,15 @@ ENTRIES = [
       'locator', owner=_OWNER),
     P(_BASE + 'gui_cfg_qth', 'gui', ('QTH', 'QTH'),
       ('Eigener Standort als Text.', 'Own location as text.'), 'str', max_len=60, owner=_OWNER),
+    _bool('gui_parm_boxmail_on', 'gui', ('Box-Mailliste mitlesen', 'Keep the box mail list'),
+          ('Merkt sich Maillisten (L, LM, LB …) und mit R gelesene Mails, die eine fremde Box im QSO-Fenster '
+           'ausgibt, zum Offline-Lesen (Seitenreiter Box-Mails). Sendet nichts von selbst. Die Mails liegen nur '
+           'auf diesem Rechner (userdata/<Call>/boxmail) und gehen nicht in den Konfig-Export.',
+           'Keeps mail lists (L, LM, LB …) and mails read with R that a remote box prints in the QSO window, '
+           'for offline reading (side tab Box mails). Sends nothing by itself. The mails stay on this computer '
+           '(userdata/<call>/boxmail) and are not part of the config export.')),
+    *_stat_bar('top', 'Obere', 'Upper'),
+    *_stat_bar('bottom', 'Untere', 'Lower'),
     P(_BASE + 'param_autosave', 'gui', ('Automatisch speichern', 'Autosave'),
       ('Abstand zwischen zwei automatischen Speicherungen der Konfiguration, 0 = aus.',
        'Interval between two automatic saves of the configuration, 0 = off.'),

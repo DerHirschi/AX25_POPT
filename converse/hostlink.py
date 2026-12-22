@@ -20,6 +20,10 @@ class HostLink:
         self.outgoing   = bool(outgoing)
         self.encoding   = encoding
         self.state      = ST_UNKNOWN
+        # radio boundary (PRIO 56): on_air = the link goes over radio (AX.25, NET/ROM); net = an
+        # internet link (TCP) whose lines must stay off the air (sysop switch 'to_radio' clears it)
+        self.on_air     = True
+        self.net        = False
         self.host       = ''                # announced host name
         self.rev        = ''
         self.features   = ''
@@ -36,6 +40,10 @@ class HostLink:
         self.bytes_rx   = 0
         self.bytes_tx   = 0
         self.dropped    = 0
+        # state dump to this new neighbour, passed on in pieces (and the lines behind it)
+        self.backlog    = deque()
+        self.backlog_bytes = 0
+        self.pending    = None              # callable() -> bytes the transport still has to send
         self._rate      = deque()
         self._rate_warned = False
         self._fwd_rate  = deque()

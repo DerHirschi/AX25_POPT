@@ -203,6 +203,21 @@ class TestLineStates(SchemaCase):
 
 
 
+class TestPrpUiBadTag(SchemaCase):
+    """ DEV-PRP PRIO 76: report('axip', ip, 'prp_ui_bad_tag') - recorded in group 'login', no rule, no ban """
+    def test_recorded_without_rule(self):
+        from core.security.rules import EVENT_KINDS
+        from core.security.stats import group_of
+        self.assertIn('prp_ui_bad_tag', EVENT_KINDS)
+        self.assertEqual(group_of('prp_ui_bad_tag'), 'login')
+        for _ in range(50):
+            self.eng.report('axip', IP_A, 'prp_ui_bad_tag', 0)
+        snap = self.snap()
+        self.assertEqual(snap['status']['per_service']['lines'][('axip', 0)]['events_1h'], 50)
+        self.assertEqual(snap['alerts'], [])
+        self.assertEqual(snap['bans'], [])
+
+
 class TestMcastNoticeLimit(SchemaCase):
     def test_recorded_without_rule(self):
         from core.security.rules import EVENT_KINDS

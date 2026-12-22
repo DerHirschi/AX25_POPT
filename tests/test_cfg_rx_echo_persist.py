@@ -86,6 +86,14 @@ class FakeHandler:
         def close_pipes_by_port(port_id):
             pass
 
+        @staticmethod
+        def init_port(port_id):         # PRIO 60 S1: the PortManager calls the new names
+            pass
+
+        @staticmethod
+        def close_port(port_id):
+            pass
+
     thread_manager = None
 
 

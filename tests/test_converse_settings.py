@@ -69,6 +69,31 @@ class ModelTest(unittest.TestCase):
             self.assertIsNone(entry, args)
             self.assertIn(field, [e[0] for e in errors], args)
 
+    def test_parse_tcp_partner(self):
+        """ PRIO 56 S1: mode 'tcp' with address, fallback way and radio boundary """
+        entry, errors = M.parse_partner('bb1', '', 'tcp', None, '', True, PORT_IDS, tcp='192.0.2.10')
+        self.assertEqual(errors, [])
+        self.assertEqual((entry['call'], entry['addr'], entry['tcp_port'], entry['fallback'], entry['to_radio']),
+                         ('', '192.0.2.10', 3600, '', False))
+        entry, errors = M.parse_partner('bb2', 'md2nod', 'tcp', 0, 'md5dig', True, PORT_IDS,
+                                        tcp='[2001:db8::1]:10093', fallback='l2', to_radio=True)
+        self.assertEqual(errors, [])
+        self.assertEqual((entry['addr'], entry['tcp_port'], entry['fallback'], entry['via'], entry['to_radio']),
+                         ('2001:db8::1', 10093, 'l2', ['MD5DIG'], True))
+        self.assertEqual(M.tcp_text(entry), '[2001:db8::1]:10093')
+        cases = (
+            (dict(name='bb', call='', tcp='bad..name'), 'tcp'),
+            (dict(name='bb', call='', tcp='192.0.2.1:70000'), 'tcp'),
+            (dict(name='', call='', tcp='192.0.2.1'), 'name'),                 # no call: a name is needed
+            (dict(name='bb', call='', tcp='192.0.2.1', fallback='l4'), 'call'),  # a fallback needs the call
+            (dict(name='bb', call='MD2NOD', tcp='192.0.2.1', fallback='l2', port=None), 'port'),
+        )
+        for kw, field in cases:
+            entry, errors = M.parse_partner(kw['name'], kw['call'], 'tcp', kw.get('port'), '', True, PORT_IDS,
+                                            tcp=kw['tcp'], fallback=kw.get('fallback', ''))
+            self.assertIsNone(entry, kw)
+            self.assertIn(field, [e[0] for e in errors], kw)
+
     def test_set_and_remove_partner(self):
         links, errors = M.set_partner([], partner())
         self.assertEqual((len(links), errors), (1, []))
@@ -137,8 +162,9 @@ class ModelTest(unittest.TestCase):
         import re
         src = ''.join(open(os.path.join(os.path.dirname(M.__file__), f), encoding='utf-8').read()
                       for f in ('guiConverseSettings.py', 'converse_model.py'))
-        used = set(re.findall(r"'(cv_[a-z0-9_]+)'", src)) - {'cv_mode_', 'cv_state_'}
-        used |= {'cv_mode_' + m for m in ('l2', 'l4', 'accept')}
+        used = set(re.findall(r"'(cv_[a-z0-9_]+)'", src)) - {'cv_mode_', 'cv_state_', 'cv_fallback_'}
+        used |= {'cv_mode_' + m for m in ('l2', 'l4', 'accept', 'tcp')}
+        used |= {'cv_fallback_' + f for f in ('none', 'l2', 'l4')}
         self.assertEqual(sorted(used - set(STR_TABLE_CONVERSE)), [])
 
     def test_translations(self):
@@ -165,6 +191,11 @@ class FakeConverse:
 
     def reload_cfg(self):
         self.reloads += 1
+
+    server = {'on': False, 'bind': '', 'port': 0, 'error': ''}
+
+    def tcp_server_state(self):
+        return dict(self.server)
 
 
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
@@ -413,6 +444,91 @@ class TabTest(TmpDataDirMixin, unittest.TestCase):
             tab._on_select()
         self.assertIn('not loaded into the editor', logs.output[0])
         tab._tree.selection = real
+        tab.destroy_win()
+
+    def test_tcp_server_fields(self):
+        """ S2: server off by default, saved with address and port; a bad address is an error """
+        tab = self._tab()
+        self.assertFalse(tab._tcp_listen.get())
+        self.assertEqual((tab._tcp_bind.get(), tab._tcp_port.get()), ('127.0.0.1', '3600'))
+        tab._tcp_bind.set('server.example.net')
+        self.assertFalse(tab.save_config())
+        self.assertIn('tcp_bind', [e[0] for e in tab.errors])
+        tab._tcp_bind.set('0.0.0.0')
+        tab._tcp_port.set('70000')
+        self.assertFalse(tab.save_config())
+        self.assertIn('tcp_listen_port', [e[0] for e in tab.errors])
+        tab._tcp_port.set('10093')
+        tab._tcp_listen.set(True)
+        self.assertTrue(tab.save_config())
+        saved = self.cfg.get_converse_cfg()
+        self.assertEqual((saved['tcp_listen'], saved['tcp_bind'], saved['tcp_listen_port']), (True, '0.0.0.0', 10093))
+        # a server that cannot listen is told in the warning line
+        self.conv.server = {'on': False, 'bind': '0.0.0.0', 'port': 10093, 'error': '0.0.0.0:10093: in use'}
+        tab._show_status()
+        self.assertIn('in use', tab._master_warn.cget('text'))
+        tab.destroy_win()
+
+    def test_accept_partner_with_tcp_address(self):
+        """ S2: 'accept only' with an address = the partner may come over TCP; no call needed """
+        tab = self._tab()
+        tab._ask_to_radio = lambda name: False
+        tab._e_name.set('bb3')
+        tab._e_mode.set(tab._mode_texts['accept'])
+        tab._e_tcp.set('192.0.2.12')
+        tab.set_from_editor()
+        self.assertEqual(tab.errors, [])
+        link = tab._link_named('bb3')
+        self.assertEqual((link['mode'], link['call'], link['addr']), ('accept', '', '192.0.2.12'))
+        tab._e_tcp.set('')
+        tab.set_from_editor()
+        self.assertIn('call', [e[0] for e in tab.errors])      # without an address the call is needed
+        tab.destroy_win()
+
+    def test_tcp_partner_in_the_editor(self):
+        tab = self._tab()
+        asked = []
+        tab._ask_to_radio = lambda name: asked.append(name) or False
+        tab._e_name.set('bb1')
+        tab._e_mode.set(tab._mode_texts['tcp'])
+        tab._e_tcp.set('192.0.2.10:10093')
+        tab._e_call.set('md2nod')
+        tab._e_fallback.set(tab._fb_texts['l4'])
+        tab.set_from_editor()
+        self.assertEqual(tab.errors, [])
+        self.assertEqual(tab._tree.set('bb1', 'port'), '192.0.2.10:10093')
+        self.assertIn(tab._fb_texts['l4'], tab._tree.set('bb1', 'mode'))
+        self.assertEqual(asked, ['bb1'])                       # backbone hint, never silent
+        tab._e_active.set(True)
+        tab.set_from_editor()
+        self.assertEqual(asked, ['bb1'])                       # asked once, not on every change
+        tab._host_enabled.set(True)
+        tab._fill_list()
+        self.assertIn('bb1', tab._master_warn.cget('text'))   # the warning line names it
+        self.assertTrue(tab.save_config())
+        link = self.cfg.get_converse_cfg()['host_links'][0]
+        self.assertEqual((link['mode'], link['addr'], link['tcp_port'], link['fallback'], link['to_radio']),
+                         ('tcp', '192.0.2.10', 10093, 'l4', False))
+        tab.clear_editor()
+        self.assertEqual((tab._e_tcp.get(), tab._e_to_radio.get()), ('', False))
+        tab._tree.selection_set('bb1')
+        self.root.update()
+        self.assertEqual((tab._e_tcp.get(), tab._e_fallback.get()), ('192.0.2.10:10093', tab._fb_texts['l4']))
+        tab._e_to_radio.set(True)
+        tab.set_from_editor()
+        tab._fill_list()
+        self.assertNotIn('bb1', tab._master_warn.cget('text'))
+        self.assertTrue(tab.save_config())
+        self.assertTrue(self.cfg.get_converse_cfg()['host_links'][0]['to_radio'])
+        # a new partner: 'yes' in the question ticks the box
+        tab.clear_editor()
+        tab._ask_to_radio = lambda name: True
+        tab._e_name.set('bb2')
+        tab._e_mode.set(tab._mode_texts['tcp'])
+        tab._e_tcp.set('192.0.2.11')
+        tab.set_from_editor()
+        self.assertTrue(tab._e_to_radio.get())
+        self.assertTrue(tab._link_named('bb2')['to_radio'])
         tab.destroy_win()
 
     def test_partner_list_keeps_its_height_in_the_settings_window(self):

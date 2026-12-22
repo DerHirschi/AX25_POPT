@@ -17,12 +17,14 @@ retention time. recent() reads the in-memory list (CLI/GUI, no file I/O). load()
 (blocking – GUI helper thread only).
 """
 import json
+import logging
 import os
 import queue
 import threading
 import time
 from collections import deque
 
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 
 FLUSH_SEC = 5
@@ -177,13 +179,28 @@ class TelnetAccessLog:
         try:
             os.makedirs(self._dir, exist_ok=True)
             for month, month_entries in by_month.items():
+                lines = []
+                for entry in month_entries:
+                    try:
+                        # default=str: an odd detail value never costs the entry (CLEANUP>TELNET-1 L2)
+                        lines.append(json.dumps(entry, ensure_ascii=False, separators=(',', ':'), default=str))
+                    except (TypeError, ValueError) as ex:
+                        log_throttled(logger, logging.ERROR, ('telnet_alog_entry', type(ex).__name__),
+                                      f'Telnet access log: entry dropped: {ex!r}')
                 path = os.path.join(self._dir, f'{FILE_PREFIX}{month}{FILE_SUFFIX}')
                 with open(path, 'a', encoding='utf-8') as file:
-                    for entry in month_entries:
-                        file.write(json.dumps(entry, ensure_ascii=False, separators=(',', ':')) + '\n')
+                    file.write(''.join(line + '\n' for line in lines))
         except OSError as ex:
             logger.error(f'Telnet access log: write error {ex}')
-        self._prune()
+        except Exception as ex:
+            # never end the writer thread (it would lose the queue until the next entry restarts it)
+            log_throttled(logger, logging.ERROR, ('telnet_alog_write', type(ex).__name__),
+                          f'Telnet access log: write failed: {ex!r}', exc_info=True)
+        try:
+            self._prune()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('telnet_alog_prune', type(ex).__name__),
+                          f'Telnet access log: prune failed: {ex!r}')
 
     def _prune(self):
         now = float(self._clock())

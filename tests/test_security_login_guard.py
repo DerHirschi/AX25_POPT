@@ -12,10 +12,11 @@ from types import SimpleNamespace
 from core.security import report_conn, install, uninstall
 from core.security.admin import SecurityAdmin
 from core.security.api import NullSecurity, SecurityAPI
-from core.security.login_guard import LoginGuard
+from core.security.login_guard import IPLoginGuard, LoginGuard
 from tests.test_security_core import Clock, make_engine
 
 CALL = 'MD2PRP'
+IP = '203.0.113.21'
 
 
 class TestGuard(unittest.TestCase):
@@ -119,6 +120,91 @@ class TestEngine(unittest.TestCase):
         from prp import prp_auth_handler as pah
         with mock.patch.object(self.eng.logins, 'wait', side_effect=RuntimeError('boom')):
             self.assertIsNone(pah._sec_login_wait(CALL))                   # -> PRP uses _LoginWait
+
+
+class TestIPGuard(unittest.TestCase):
+    """ R38 T-b: brake per (service, ip) - Telnet attacker trying many calls / connections from one host """
+    def setUp(self):
+        self.clock = Clock()
+        self.guard = IPLoginGuard(clock=self.clock)
+
+    def test_rising_wait_per_address(self):
+        waits = []
+        for _ in range(16):
+            self.guard.fail('telnet', IP)
+            waits.append(self.guard.wait('telnet', IP))
+        self.assertEqual(waits, [0] * 9 + [10, 20, 40, 80, 160, 300, 300])   # from the 10th, at most 5 min
+        self.assertEqual(self.guard.wait('telnet', '203.0.113.22'), 0)        # per address
+        self.assertEqual(self.guard.wait('web_sys', IP), 0)                   # per service
+
+    def test_forget_after_15_min(self):
+        for _ in range(10):
+            self.guard.fail('telnet', IP)
+        self.clock.add(901)
+        self.guard.fail('telnet', IP)
+        self.assertEqual(self.guard.wait('telnet', IP), 0)                    # counting starts again
+
+    def test_bounded(self):
+        guard = IPLoginGuard(clock=self.clock, max_entries=50)
+        for i in range(200):
+            guard.fail('telnet', f'198.51.100.{i % 250}' if i < 250 else IP)
+        self.assertLessEqual(len(guard), 50)
+
+
+class TestEngineIP(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp(prefix='popt_sec_')
+        self.clock = Clock()
+        self.eng = make_engine(self.clock, self.dir)
+        self.api = SecurityAPI(self.eng, SecurityAdmin(self.eng))
+
+    def tearDown(self):
+        self.eng.f2b.set_enabled(False)
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def _fail(self, n, ip=IP, call_fmt='MD{}ABC'):
+        for i in range(n):
+            self.api.report('telnet', ip, 'login_fail', call=call_fmt.format(i % 10))
+
+    def test_many_calls_from_one_address_wait(self):
+        self._fail(9)
+        self.assertEqual(self.api.login_wait_ip('telnet', IP), 0)
+        self._fail(1)
+        self.assertEqual(self.api.login_wait_ip('telnet', IP), 10)          # at once, before the worker ran
+        self.assertEqual(self.api.login_wait('telnet', 'MD1ABC'), 0)        # one call: only 1-2 failures each
+
+    def test_login_ok_resets(self):
+        self._fail(12)
+        self.api.report('telnet', IP, 'login_ok', call='MD5ABC')
+        self.assertEqual(self.api.login_wait_ip('telnet', IP), 0)
+
+    def test_protected_address_never_waits(self):
+        self._fail(20, ip='127.0.0.1')
+        self.assertEqual(self.api.login_wait_ip('telnet', '127.0.0.1'), 0)
+        self.assertEqual(len(self.eng.ip_logins), 0)                        # not even counted
+
+    def test_without_ip_and_off_and_null(self):
+        self.assertEqual(self.api.login_wait_ip('telnet', ''), 0)
+        self._fail(12)
+        self.eng.apply_cfg(dict(self.eng.cfg, enabled=False))
+        self.assertEqual(self.api.login_wait_ip('telnet', IP), 0)
+        self.assertEqual(NullSecurity().login_wait_ip('telnet', IP), 0.0)
+
+    def test_internal_error_raises_instead_of_no_wait(self):
+        # B-0318: 0.0 on an error would switch the brake off unseen; the caller uses its own lock instead
+        self._fail(12)
+        with mock.patch.object(self.eng.ip_logins, 'wait', side_effect=RuntimeError('boom')):
+            with self.assertLogs('PoPT', level='ERROR'):
+                with self.assertRaises(RuntimeError):
+                    self.api.login_wait_ip('telnet', IP)
+        self.assertGreater(self.api.login_wait_ip('telnet', IP), 0)          # works again afterwards
+
+    def test_protect_check_error_raises(self):
+        # another exception type: the log line is throttled per type (the test above logged RuntimeError)
+        with mock.patch.object(self.eng.protect, 'contains', side_effect=LookupError('boom')):
+            with self.assertLogs('PoPT', level='ERROR'):
+                with self.assertRaises(LookupError):
+                    self.api.login_wait_ip('telnet', IP)
 
 
 class TestBaseCall(unittest.TestCase):

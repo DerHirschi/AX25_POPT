@@ -20,6 +20,7 @@ from tkinter import ttk
 from cfg.logger_config import logger
 from core.security import get_security
 from gui.routing.admin_runner import AdminRunner
+from gui.guiToplevelBase import set_popt_icon
 from gui.routing.common import theme_background
 from gui.security.model import tr
 from gui.security.widgets import sec_palette
@@ -59,10 +60,7 @@ class SecurityWindow:
         self._window.geometry(f'{width}x{height}+{main_win.winfo_x()}+{main_win.winfo_y()}')
         self._window.minsize(780, 460)
         self._window.protocol('WM_DELETE_WINDOW', self.close)
-        try:
-            self._window.iconphoto(False, tk.PhotoImage(file='popt.png'))
-        except Exception:
-            pass
+        set_popt_icon(self._window)       # cached small logo, not popt.png decoded on every opening (GUI>SECURITY-12)
         self.is_destroyed = False
         self._quit = False
         self._next_data = 0.0

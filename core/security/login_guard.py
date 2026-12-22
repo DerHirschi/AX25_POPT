@@ -113,3 +113,24 @@ class LoginGuard:
 
     def __len__(self):
         return len(self._fails)
+
+
+# ---- per IP (R38 T-b, Telnet brute force): a brake per (service, ip) beside the one per call
+IP_FREE = 10            # failures of one address until the first wait (after the 10th: 10 s)
+IP_BASE = 10.0          # first wait (s), doubles with every further failure
+IP_MAXIMUM = 300.0      # longest wait (5 min)
+IP_FORGET = 900.0       # start again after 15 min without failure
+
+
+class IPLoginGuard(LoginGuard):
+    """ Rising wait per (service, ip) after failed logins, whatever call was tried: an attacker who tries
+        many calls (or many passwords for unknown calls) from one address is slowed down as well (R38 T-b).
+        Softer than the call brake - behind NAT many users share one address. Addresses on the protect list
+        never wait (engine.login_wait_ip). Same bounds and eviction as the call brake. """
+    def __init__(self, free: int = IP_FREE, base: float = IP_BASE, maximum: float = IP_MAXIMUM,
+                 forget: float = IP_FORGET, max_entries: int = MAX_ENTRIES, clock=time.time):
+        super().__init__(free, base, maximum, forget, max_entries, clock)
+
+    @staticmethod
+    def key(service: str, ip: str):
+        return str(service), str(ip or '').strip().lower()[:45]

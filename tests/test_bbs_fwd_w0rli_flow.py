@@ -193,6 +193,11 @@ class TestAgainstXRouter(FlowEnv):
         self.feed(fa, mail_text('Hi', 'XR0001AB', 'MD4XYZ', 'MD2XR'))
         self.assertEqual(take(ca), b'F>\r')
         self.assertEqual([m['bid'] for m in box.stored], ['XR0001AB'])
+        # PRIO 58c: the stored mail's R: lines go to the network data, with the partner it came from
+        args = box.bbs.note_rx_path.call_args
+        self.assertEqual(box.bbs.note_rx_path.call_count, 1)
+        self.assertTrue(args[0][0][0].startswith('R:261220/2300z @:MD2XR.'), args)
+        self.assertEqual(args[0][1:], ('MD2XR', 'P'))
         self.feed(fa, b'SB ALL @ WW < MD4XYZ $XR0001AB\r')            # dupe
         self.assertEqual(take(ca), b'NO\rF>\r')
         self.feed(fa, b'>\r')                                       # nothing more: XRouter prompts

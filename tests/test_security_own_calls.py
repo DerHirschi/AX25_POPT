@@ -85,10 +85,11 @@ class TestRx(GuardCase):
         self.assertEqual(self.seen()['MD2SAW|p3|direct']['kind'], 'connect')
 
     def test_t7_t8_foreign_ssid(self):
+        self.measure(warn=False)            # O1 alone (O2 shows the SSID cases as 'check')
         self.g.rx(frame('MD2SAW-9', 'APRS'), 3, 'KISSTCP')
         self.assertEqual(self.seen(), {})
         self.assertEqual(self.g.snapshot()['counts']['skipped_ssid'], 1)
-        self.measure(foreign_ssid=True)
+        self.measure(foreign_ssid=True, warn=False)
         self.g.rx(frame('MD2SAW-9', 'APRS'), 3, 'KISSTCP')
         self.assertEqual(self.seen()['MD2SAW-9|p3|direct']['level'], 'weak')
 

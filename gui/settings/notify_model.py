@@ -13,13 +13,17 @@ Rules (planung/HEADLESS/SKIZZE_GUI_BENACHRICHTIGUNGEN.md §5, §10):
   (Telegram) needs a confirmation (needs_confirm).
 * The test button works on the saved config only: locked while the form has changes.
 * Unknown keys (e.g. api_url of the tests) are kept.
+* Monthly report (PRIO 54, core/notify/status_report.py): switch, category and note in the form
+  ('report'); the preview builds the text from the running PoPT (report_preview, any thread but Tk).
 """
 import copy
 import re
 
 from cfg.log_helpers import safe_text
-from cfg.notify_cfg import CALL_MAX_LEN, CATEGORIES, CHAT_ID_RANGE, TELEGRAM_MAX_CHATS, WINDOW_RANGE, normalize_notify_cfg
+from cfg.notify_cfg import (CALL_MAX_LEN, CALLS_MAX, CATEGORIES, CHAT_ID_RANGE, REPORT_NOTE_MAX, TELEGRAM_MAX_CHATS, WINDOW_RANGE,
+                            clean_dist, clean_topic, normalize_notify_cfg)
 from cfg.schema.notify import CATEGORY_TEXTS, ENTRIES, GROUPS
+from cfg.notify_category_tr import CATEGORY_TR
 
 KEEP = object()                 # collect(token=KEEP): the stored token stays
 DELETE = ''                     # collect(token=DELETE): the stored token is removed
@@ -72,12 +76,24 @@ def categories() -> list:
     return list(CATEGORIES)
 
 
+def _category_text(cat: str, part: int, lang) -> str:
+    """ part 0 = label, 1 = help. DE/EN from CATEGORY_TEXTS, languages 2..10 from CATEGORY_TR, else EN """
+    try:
+        idx = int(lang) - 2
+    except (TypeError, ValueError):
+        idx = -1
+    texts = CATEGORY_TR.get(cat, ((), ()))[part]
+    if 0 <= idx < len(texts) and texts[idx]:
+        return texts[idx]
+    return text_of(CATEGORY_TEXTS[cat][part], lang)
+
+
 def category_label(cat: str, lang: int) -> str:
-    return text_of(CATEGORY_TEXTS[cat][0], lang)
+    return _category_text(cat, 0, lang)
 
 
 def category_help(cat: str, lang: int) -> str:
-    return text_of(CATEGORY_TEXTS[cat][1], lang)
+    return _category_text(cat, 1, lang)
 
 
 def target_names(cfg: dict) -> list:
@@ -112,6 +128,7 @@ def form_from_cfg(notify_cfg: dict) -> dict:
             'commands': bool(tg.get('commands', TELEGRAM_DEFAULT['commands'])),
         },
         'pr_mail': {'call': str((cfg['targets'].get('pr_mail') or {}).get('call', '') or '')},
+        'report': dict(cfg['status_report']),
     }
 
 
@@ -216,7 +233,49 @@ def collect(notify_cfg: dict, form: dict, lang: int = 1, token=KEEP):
     pm = new['targets'].get('pr_mail')
     if pm is not None:
         _collect_pr_mail(pm, pm_form, lang, errors)
+    if 'report' in form:
+        _collect_report(new, form['report'], lang, errors)
     return normalize_notify_cfg(new), errors
+
+
+def _collect_report(new: dict, form: dict, lang: int, errors: list):
+    rep = new['status_report']
+    rep['enabled'] = bool(form.get('enabled'))
+    topic_in = str(form.get('topic', '') or '').strip()
+    topic = clean_topic(topic_in)
+    if topic_in and not topic:
+        errors.append(('notify.status_report.topic', 'notify_err_topic', (label('notify.status_report.topic', lang),)))
+    else:
+        rep['topic'] = topic or rep['topic']
+    dist_in = str(form.get('dist', '') or '').strip()
+    dist = clean_dist(dist_in)
+    if dist_in and not dist:
+        errors.append(('notify.status_report.dist', 'notify_err_dist', (label('notify.status_report.dist', lang),)))
+    else:
+        rep['dist'] = dist
+    note = str(form.get('note', '') or '').strip()
+    if len(note) > REPORT_NOTE_MAX:
+        errors.append(('notify.status_report.note', 'notify_err_note',
+                       (label('notify.status_report.note', lang), REPORT_NOTE_MAX)))
+    else:
+        rep['note'] = note
+
+
+def dist_needs_confirm(notify_cfg: dict, form: dict) -> bool:
+    """ A new distributor sends the report into the network: ask before saving """
+    old = normalize_notify_cfg(notify_cfg)['status_report']['dist']
+    new = clean_dist((form.get('report') or {}).get('dist', ''))
+    return bool(new) and new != old
+
+
+def report_preview(note: str = None, dist: str = None):
+    """ (subject, text) of the previous month from the running PoPT, or None without one. Slow (reads the
+    statistics of a month): call it outside the Tk thread. """
+    from core.notify import status_report
+    job = status_report.current_job()
+    if job is None:
+        return None
+    return job.build(job.preview_period(), note=note, dist=dist)
 
 
 def sysop_call() -> str:
@@ -225,13 +284,16 @@ def sysop_call() -> str:
 
 
 def _collect_pr_mail(pm: dict, pm_form: dict, lang: int, errors: list):
-    call = str(pm_form.get('call', '') or '').strip().upper()
-    if call:
-        from core.notify.bbs_mail import valid_call
-        if len(call) > CALL_MAX_LEN or not valid_call(call):
-            errors.append(('notify.targets.pr_mail.call', 'notify_err_call',
-                           (label('notify.targets.*.call', lang),)))
-            return
+    from core.notify.bbs_mail import split_calls, valid_call
+    calls = split_calls(pm_form.get('call', ''))
+    if any(len(c) > CALL_MAX_LEN or not valid_call(c) for c in calls):
+        errors.append(('notify.targets.pr_mail.call', 'notify_err_call', (label('notify.targets.*.call', lang),)))
+        return
+    if len(calls) > CALLS_MAX:
+        errors.append(('notify.targets.pr_mail.call', 'notify_err_calls_many',
+                       (label('notify.targets.*.call', lang), CALLS_MAX)))
+        return
+    call = ', '.join(calls)
     if call or 'call' in pm:
         pm['call'] = call
     if pm.get('enabled') and not call and not sysop_call():

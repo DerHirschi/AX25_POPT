@@ -14,6 +14,23 @@ from cfg.popt_config import POPT_CFG
 from fnc.str_fnc import tk_filter_bad_chars, get_strTab, zeilenumbruch, convert_umlaute_to_ascii
 from gui.aprs.guiAPRS_SMS.guiAPRSnewMSG import NewMessageWindow
 
+PANE_MIN = 120      # px a squeezed pane keeps (B-0400)
+
+
+def keep_right_pane(total: int, sash0: int, sash1: int, right_need: int, pane_min: int = PANE_MIN):
+    """ B-0400 (main frame does not scroll): sash positions so that the right pane (spooler and its buttons)
+    gets the width it needs; the message lists in the middle pane give way first (tables may be cut), then the
+    editor pane. -> (sash0, sash1) or None if nothing has to move. """
+    if total <= 1 or total - sash1 >= right_need:
+        return None
+    new1 = total - right_need
+    new0 = sash0
+    if new1 < sash0 + pane_min:
+        new0 = max(pane_min, new1 - pane_min)
+        new1 = max(new1, new0 + pane_min)
+    return new0, new1
+
+
 class APRS_msg_SYS_PN(tk.Toplevel):
     def __init__(self, root_win):
         tk.Toplevel.__init__(self, master=root_win.main_win)
@@ -101,6 +118,8 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         self._paned_window.add(middle_frame, weight=0)
         self._paned_window.add(left_frame,   weight=1)
         self._paned_window.add(right_frame,  weight=2)
+        self._right_frame = right_frame
+        self._paned_window.bind('<Configure>', self._keep_right_pane, add='+')
         # self._load_pw_pos()
 
         #############################################################
@@ -664,6 +683,18 @@ class APRS_msg_SYS_PN(tk.Toplevel):
         return self._root_cl.get_PH_mainGUI()
 
     #####################################################
+    def _keep_right_pane(self, event=None):
+        """ B-0400: the spooler pane is never pushed out of the window (its buttons stay visible) """
+        pw = self._paned_window
+        try:
+            pos = keep_right_pane(pw.winfo_width(), pw.sashpos(0), pw.sashpos(1),
+                                  self._right_frame.winfo_reqwidth())
+            if pos is not None:
+                pw.sashpos(0, pos[0])
+                pw.sashpos(1, pos[1])
+        except tk.TclError:
+            pass    # window is being closed
+
     def _destroy_win(self):
         # self._save_pw_pos()
         if hasattr(self.new_msg_win, 'destroy_win'):

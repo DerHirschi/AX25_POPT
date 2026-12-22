@@ -8,6 +8,8 @@ placeholders ({}) and the technical terms (C-Text, TNN, HH:MM). A key missing in
 
 _DE_EN = {
     'stx_tab': ('Textvarianten', 'Text variants'),
+    'stx_prompt': ('Prompt:', 'Prompt:'),
+    'stx_prompt_err': ('Prompt: eine Zeile, höchstens 60 Zeichen.', 'Prompt: one line, at most 60 characters.'),
     'stx_sub_texts': ('Texte', 'Texts'),
     'stx_sub_ports': ('Ports & Zeitplan', 'Ports & schedule'),
     'stx_sub_preview': ('Vorschau', 'Preview'),
@@ -73,6 +75,14 @@ _DE_EN = {
 _TR = {
     'stx_tab': ('Tekstvarianten', 'Variantes de texte', 'Varianty textů', 'Warianty tekstów', 'Variantes de texto',
                 'Varianti di testo', 'Варианты текстов', 'Варіанти текстів', 'Variantes de texto'),
+    'stx_prompt': ('Prompt:', 'Invite :', 'Výzva:', 'Znak zachęty:', 'Prompt:', 'Prompt:', 'Приглашение:',
+                   'Запрошення:', 'Prompt:'),
+    'stx_prompt_err': ('Prompt: één regel, hoogstens 60 tekens.', 'Invite : une ligne, 60 caractères au plus.',
+                       'Výzva: jeden řádek, nejvýše 60 znaků.', 'Znak zachęty: jedna linia, najwyżej 60 znaków.',
+                       'Prompt: uma linha, no máximo 60 caracteres.', 'Prompt: una riga, al massimo 60 caratteri.',
+                       'Приглашение: одна строка, не более 60 символов.',
+                       'Запрошення: один рядок, не більше 60 символів.',
+                       'Prompt: una línea, como máximo 60 caracteres.'),
     'stx_sub_texts': ('Teksten', 'Textes', 'Texty', 'Teksty', 'Textos', 'Testi', 'Тексты', 'Тексти', 'Textos'),
     'stx_sub_ports': ('Poorten & schema', 'Ports & planning', 'Porty a plán', 'Porty i harmonogram',
                       'Portas e horário', 'Porte e orari', 'Порты и расписание', 'Порти й розклад',

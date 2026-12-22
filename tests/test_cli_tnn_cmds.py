@@ -10,9 +10,17 @@ from cli.cli_commands import cli_cmd_tnn as T
 from cli_fake import make_cli
 
 
-def conn(call, cli=True, bbs=False):
+def conn(call, cli=True, bbs=False, free=True):
+    """ Another connection; its CLI takes lines through offer_notice (False: busy/gone) """
     sent = []
-    c = SimpleNamespace(to_call_str=call, cli=object() if cli else None, bbs_connection=bbs, sent=sent)
+
+    def offer_notice(text):
+        if free:
+            sent.append(text)
+        return free
+
+    fake_cli = SimpleNamespace(offer_notice=offer_notice)
+    c = SimpleNamespace(to_call_str=call, cli=fake_cli if cli else None, bbs_connection=bbs, sent=sent)
     c.send_data = lambda data, use_prp=False: sent.append(bytes(data))
     return c
 
@@ -45,7 +53,8 @@ class TestNodeCli(unittest.TestCase):
         self.c, self.sent = make_cli('NODE')
         self.c.change_cli_state(0)
         self.c.cli_exec(b'')
-        self.others = {1: conn('MD2ABC'), 2: conn('MD6DUP-1'), 3: conn('MD6DUP-2')}
+        self.others = {1: conn('MD2ABC'), 2: conn('MD6DUP-1'), 3: conn('MD6DUP-2'),
+                       4: conn('MD7BSY', free=False)}
         self.others[0] = self.c._connection
         self.c._port_handler.get_all_connections.return_value = self.others
 
@@ -63,7 +72,8 @@ class TestNodeCli(unittest.TestCase):
     def test_talk(self):
         out = self.run_line(b'TALK md2abc Hallo du')
         self.assertIn('Sent to MD2ABC', out)
-        self.assertEqual(self.others[1].sent, [b'\rTALK MD1USR: Hallo du\r'])
+        self.assertEqual(self.others[1].sent, ['TALK MD1USR: Hallo du'])
+        self.assertIn('MD7BSY can not get messages now', self.run_line(b'TALK MD7BSY hi'))
         self.assertIn('ambiguous: MD6DUP-1 MD6DUP-2', self.run_line(b'TA MD6DUP hi'))
         self.assertIn('MD9NIX is not connected', self.run_line(b'TALK MD9NIX hi'))
         self.assertIn('TALK <call> <text>', self.run_line(b'TALK MD2ABC'))

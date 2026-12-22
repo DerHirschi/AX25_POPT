@@ -90,7 +90,7 @@ def scrub(text, mask_host=_default_mask, max_len: int = TEXT_MAX) -> str:
 def _safe_mask(host: str, mask_host) -> str:
     try:
         return mask_host(host) or MASK
-    except Exception:
+    except Exception:   # inside a log handler: logging here would recurse; mask everything instead
         return MASK
 
 
@@ -119,7 +119,7 @@ class LogRing(logging.Handler):
         self._busy.on = True
         try:
             self._take(record)
-        except Exception:
+        except Exception:   # a log handler must never raise or log (recursion): count the record as dropped
             self.dropped += 1
         finally:
             self._busy.on = False
@@ -134,7 +134,7 @@ class LogRing(logging.Handler):
         else:
             try:
                 msg = record.getMessage()
-            except Exception:
+            except Exception:   # bad format args: logging reports that itself, keep the raw text
                 msg = str(record.msg)
             if record.exc_info and record.exc_info[0] is not None:
                 msg = f'{msg} [{record.exc_info[0].__name__}]'      # the type only, no traceback

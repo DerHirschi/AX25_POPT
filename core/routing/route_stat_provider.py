@@ -1,0 +1,252 @@
+"""
+    PoPT - route audit provider 'netrom_routes': NET/ROM routes per destination (PRIO 73 R3,
+    planung/ROUTEN_AUDIT/PLAN.md, spec doc/specs/route_audit_spec.txt section 1).
+
+    One row per (destination, neighbour) the routing knows: the best route and the alternatives.
+    Sources, all read only and without the routing db.lock (NETROM-50):
+      * the snapshot the routing worker publishes (engine.latest_snapshot(), parts nodes and check)
+      * the last good NRR path per destination (engine.check.paths, copied)
+      * the routing history (core/routing/history.load_history, file I/O, statistics hub thread):
+        'best' events (E2: change of the best neighbour), node+/node-, link and check events
+    Rows: core/statistics/provider.ROUTE_COLUMNS. NET/ROM counts no connects per route: connects and ok
+    are None; quality is the NET/ROM quality of the route (0..255) in percent.
+    Core module: no Tk, Python >= 3.8.
+"""
+import time
+
+from core.routing.history import load_history, parse_best
+from core.statistics.types import ColumnDef, Kpi, Table, TableDef
+
+try:
+    from core.statistics.provider import RouteProvider
+except ImportError:                     # tree without route audit R1 (DEV-Statistik 7c83f4cc)
+    from core.statistics.provider import StatProvider as RouteProvider
+
+DETAIL_MAX = 100            # events listed in route_detail
+FLAP_DAY = 6                # best neighbour changes per destination in 24 h that count as flapping (rule N1)
+DAY = 86400.0
+DEAD = 'dead'               # route_check state
+
+
+def route_id(dest: str, peer: str, port_id) -> str:
+    return f'{dest}|{peer}|{port_id}'
+
+
+def split_id(rid: str):
+    """ 'dest|peer|port' -> (dest, peer, port_id or None) """
+    parts = str(rid or '').split('|')
+    if len(parts) != 3:
+        return '', '', None
+    try:
+        port_id = int(parts[2])
+    except ValueError:
+        port_id = None
+    return parts[0], parts[1], port_id
+
+
+def percent(quality) -> float:
+    return round(max(0, min(255, int(quality or 0))) / 255.0 * 100.0, 1)
+
+
+class NetRomRoutesProvider(RouteProvider):
+    id = 'netrom_routes'
+    title_key = 'ra_kind_netrom'
+    order = 30
+    public = False                  # call signs of nodes and neighbours
+    area = 'routes'
+    route_kind = 'netrom'
+
+    def __init__(self, get_engine, get_ports=None, clock=time.time, loader=load_history):
+        """get_engine() -> RoutingEngine or None; loader(path, since, until, events) -> dict."""
+        self._get_engine = get_engine
+        self._get_ports = get_ports or (lambda: {})
+        self._clock = clock
+        self._load = loader
+
+    # ---------------------------------------------------------------- helpers
+    def _engine(self):
+        try:
+            return self._get_engine()
+        except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
+            return None
+
+    def _snapshot(self) -> dict:
+        """Last published worker snapshot (no lock); asks for the next one with nodes and check."""
+        engine = self._engine()
+        if engine is None:
+            return {}
+        try:
+            engine.want_snapshot('nodes', 'check')
+            return engine.latest_snapshot() or {}
+        except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
+            return {}
+
+    def _paths(self) -> dict:
+        """{dest: [hop, ...]} last good NRR paths (copy without lock; the worker replaces entries)."""
+        engine = self._engine()
+        paths = getattr(getattr(engine, 'check', None), 'paths', None) or {}
+        for _ in range(3):
+            try:
+                return {dest: list(path) for dest, path in list(paths.items())}
+            except RuntimeError:            # changed by the worker meanwhile
+                continue
+        return {}
+
+    def _events(self, start, end) -> list:
+        engine = self._engine()
+        history = getattr(engine, 'history', None) if engine is not None else None
+        path = getattr(history, 'path', '')
+        if not path:
+            return []
+        try:
+            data = self._load(path, start, end, events=True)
+        except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
+            return []
+        return [e for e in data.get('events', []) or [] if start <= e.get('t', 0) < end]
+
+    def _port_name(self, port_id) -> str:
+        if port_id is None or port_id < 0:
+            return ''
+        try:
+            port = (self._get_ports() or {}).get(port_id)
+        except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
+            port = None
+        name = getattr(port, 'portname', '') or ''
+        return f'{port_id} {name}'.strip()
+
+    def _check_states(self, snap) -> dict:
+        """{(dest, neighbour): route_check state} of the pairs that are not ok"""
+        pairs = (snap.get('check') or {}).get('pairs', []) or []
+        return {(p.get('dest', ''), p.get('nbr', '')): p.get('state', '') for p in pairs}
+
+    @staticmethod
+    def best_changes(events) -> dict:
+        """{dest: changes of the best neighbour} of 'best' events (+n counts the ones not logged)"""
+        out = {}
+        for ev in events:
+            if ev.get('k') != 'best':
+                continue
+            dest, _old, _new, more = parse_best(ev.get('x', ''))
+            if dest:
+                out[dest] = out.get(dest, 0) + 1 + more
+        return out
+
+    # ---------------------------------------------------------------- description
+    def available(self):
+        engine = self._engine()
+        if engine is None:
+            return False, 'stat_no_routing'
+        return True, ''
+
+    def tables(self):
+        return [TableDef('routes', 'ra_t_routes', [
+            ColumnDef('target', 'ra_c_target', 'text', cli_label='Target'),
+            ColumnDef('path', 'ra_c_path', 'text', cli_label='Path'),
+            ColumnDef('port', 'ra_c_port', 'text', cli_label='Port'),
+            ColumnDef('last', 'ra_c_last', 'time', cli_label='Last'),
+            ColumnDef('heard', 'ra_c_heard', 'time', cli_label='Heard'),
+            ColumnDef('connects', 'ra_c_connects', 'count', cli_label='Connects'),
+            ColumnDef('ok', 'ra_c_ok', 'count', cli_label='OK'),
+            ColumnDef('quality', 'ra_c_quality', 'percent', cli_label='Quality')], public=False)]
+
+    # ---------------------------------------------------------------- reading
+    def _rows(self, filters=None) -> list:
+        snap = self._snapshot()
+        filters = filters or {}
+        want_port = str(filters.get('port') or '')
+        needle = str(filters.get('search') or '').strip().upper()
+        rows = []
+        for node in snap.get('nodes', []) or []:
+            dest = node.get('call', '')
+            for route in node.get('routes', []) or []:
+                peer, port_id = route.get('peer', ''), route.get('port_id')
+                path = [peer] if peer and peer != dest else []
+                port = self._port_name(port_id)
+                if want_port and want_port != str(port_id) and want_port != port:
+                    continue
+                if needle and needle not in dest and needle not in peer and needle not in str(node.get('alias', '')):
+                    continue
+                updated = route.get('updated') or None
+                rows.append([route_id(dest, peer, port_id), dest, path, port, updated, updated, None, None,
+                             percent(route.get('quality'))])
+        rows.sort(key=lambda r: (r[1], -(r[8] or 0)))
+        return rows
+
+    # ---------------------------------------------------------------- RouteProvider
+    def routes(self, start, end, filters=None):
+        if self._engine() is None:
+            return None
+        return Table('routes', self._rows(filters))
+
+    def route_detail(self, rid, start, end):
+        dest, peer, port_id = split_id(rid)
+        if not dest or self._engine() is None:
+            return None
+        snap = self._snapshot()
+        node = next((n for n in snap.get('nodes', []) or [] if n.get('call') == dest), None)
+        route = next((r for r in (node or {}).get('routes', []) or [] if r.get('peer') == peer), None)
+        nrr = self._paths().get(dest, [])
+        hops = nrr if nrr and nrr[0] == peer else ([peer] if peer and peer != dest else [])
+        if hops and hops[-1] == dest:
+            hops = hops[:-1]
+        rows = []
+        for ev in self._events(start, end):
+            kind, text, link = ev.get('k', ''), str(ev.get('x', '')), ev.get('l', '')
+            if kind == 'best' and parse_best(text)[0] == dest:
+                _d, old, new, more = parse_best(text)
+                rows.append([ev.get('t'), 'ra_d_nr_best', {'old': old or '-', 'new': new or '-', 'more': more}])
+            elif kind in ('node+', 'node-') and text.split(' ', 1)[0] == dest:
+                rows.append([ev.get('t'), 'ra_d_nr_node_up' if kind == 'node+' else 'ra_d_nr_node_down', {}])
+            elif kind == 'link' and peer and link == peer:
+                rows.append([ev.get('t'), 'ra_d_nr_link', {'text': text}])
+            elif kind == 'check' and dest in text.split():
+                rows.append([ev.get('t'), 'ra_d_nr_check', {'text': text}])
+        rows.sort(key=lambda r: r[0] or 0)
+        changes = self.best_changes(self._events(max(start, end - DAY), end)).get(dest, 0)
+        facts = {'port': self._port_name(port_id), 'hops': (route or {}).get('lt', 0),
+                 'best': bool(node and node.get('best_peer') == peer),
+                 'quality': (route or {}).get('quality'), 'reported': (route or {}).get('route_quality'),
+                 'check': self._check_states(snap).get((dest, peer), 'ok'),
+                 'best_changes_24h': changes, 'alias': (node or {}).get('alias', '')}
+        return {'chain': ['*'] + list(hops) + [dest], 'rows': rows[-DETAIL_MAX:], 'facts': facts}
+
+    def kpis(self, start, end):
+        if self._engine() is None:
+            return []
+        snap = self._snapshot()
+        nodes = snap.get('nodes', []) or []
+        alt = [n for n in nodes if sum(1 for r in n.get('routes', []) or [] if r.get('quality')) >= 2]
+        changes = self.best_changes(self._events(start, end))
+        dead = [k for k, state in self._check_states(snap).items() if state == DEAD]
+        return [Kpi('destinations', 'ra_k_nr_destinations', float(len(nodes)), 'count', cli_label='Dest',
+                    public=False),
+                Kpi('alternatives', 'ra_k_nr_alternatives', float(len(alt)), 'count', cli_label='Alt',
+                    public=False),
+                Kpi('best_changes', 'ra_k_nr_best_changes', float(sum(changes.values())), 'count',
+                    cli_label='Best chg', public=False),
+                Kpi('dead', 'ra_k_nr_dead', float(len(dead)), 'count', severity='warn' if dead else 'ok',
+                    cli_label='Dead', public=False)]
+
+    def facts(self):
+        """Rules (R6): N1 flapping (best changes in 24 h >= FLAP_DAY), N3 dead pairs. Memory only:
+        best changes counted by the worker (engine.best, since the start), no file I/O."""
+        now = self._clock()
+        best = getattr(self._engine(), 'best', None)
+        try:
+            changes = best.counts(now - DAY) if best is not None else {}
+        except Exception:  # no routing / no snapshot: the window shows nothing, hub logs provider errors
+            changes = {}
+        snap = self._snapshot()
+        return {'kind': self.route_kind,
+                'best_changes_24h': changes,
+                'flapping': sorted(d for d, n in changes.items() if n >= FLAP_DAY),
+                'check': {f'{d}|{n}': state for (d, n), state in self._check_states(snap).items()}}
+
+
+def make(popt_core):
+    if popt_core is None:
+        return None
+
+    def ports():
+        return dict(popt_core.port_manager.ax25_ports)
+    return NetRomRoutesProvider(get_engine=lambda: popt_core.get_routing_engine(), get_ports=ports)

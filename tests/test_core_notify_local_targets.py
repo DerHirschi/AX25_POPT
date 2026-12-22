@@ -94,6 +94,28 @@ class TestPrMailTarget(_BBSCase):
         self.assertTrue(target.send('x'))
         self.assertEqual(self.bbs.mails[0][0], 'MD2XYZ-1')
 
+    def test_several_receivers(self):
+        target = PrMailTarget('pr_mail', {'enabled': True, 'call': 'md2xyz-1, MD3ABC md2xyz-1;MD4DEF'})
+        self.assertEqual(target.receivers(), ['MD2XYZ-1', 'MD3ABC', 'MD4DEF'])
+        self.assertEqual(target.problem(), '')
+        self.assertTrue(target.send('x'))
+        self.assertEqual([m[0] for m in self.bbs.mails], ['MD2XYZ-1', 'MD3ABC', 'MD4DEF'])
+        self.assertEqual(PrMailTarget('pr_mail', {'call': 'MD2XYZ, X'}).problem(), 'receiver call not valid')
+        many = ', '.join(f'MD{i}ABC' for i in range(1, 9))
+        self.assertEqual(len(PrMailTarget('pr_mail', {'call': many}).receivers()), 5)
+
+    def test_partly_refused_is_no_retry(self):
+        calls = []
+
+        class Box:
+            def queue_system_pn(self, call, topic, text):
+                calls.append(call)
+                return call != 'MD3ABC'
+        bbs_mail.set_bbs_provider(lambda: Box())
+        self.assertTrue(PrMailTarget('pr_mail', {'call': 'MD2XYZ, MD3ABC'}).send('x'))
+        bbs_mail.set_bbs_provider(lambda: FakeBBS(ok=False))
+        self.assertFalse(PrMailTarget('pr_mail', {'call': 'MD2XYZ, MD3ABC'}).send('x'))
+
     def test_problems(self):
         with patch('core.notify.bbs_mail.sysop_call', lambda: ''):
             self.assertEqual(PrMailTarget('pr_mail', {}).problem(), 'no receiver call')

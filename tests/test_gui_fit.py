@@ -1,0 +1,167 @@
+"""GUI rule "the main frame does not scroll" (user 21.12.): gui/gui_classes/guiCL_fit.py finds, per tab and
+size, where a window's main frame would have to scroll."""
+import tkinter as tk
+import unittest
+from tkinter import ttk
+
+from gui.gui_classes import guiCL_fit as fit
+from gui.gui_classes.guiCL_scrollframe import ScrollFrame
+
+
+class TestFit(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        try:
+            cls.root = tk.Tk()
+        except tk.TclError as ex:
+            raise unittest.SkipTest(f'no display: {ex}')
+        cls.root.withdraw()
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.root.destroy()
+
+    def setUp(self):
+        self.top = tk.Toplevel(self.root)
+
+    def tearDown(self):
+        self.top.destroy()
+
+    def notebook(self, parent):
+        nb = ttk.Notebook(parent)
+        nb.pack(fill='both', expand=True)
+        return nb
+
+    def test_only_the_tall_tab_is_reported(self):
+        nb = self.notebook(self.top)
+        small = ttk.Frame(nb)
+        ttk.Label(small, text='few fields').pack()
+        tall = ttk.Frame(nb)
+        scroll = ScrollFrame(tall)
+        scroll.pack(fill='both', expand=True)
+        for n in range(40):         # 40 rows of ~20 px: 800 px, more than 720 - tabs, less than 810? no: both
+            ttk.Label(scroll.inner, text=f'row {n}').pack()
+        nb.add(small, text='Small')
+        nb.add(tall, text='Tall')
+        rows = fit.fit_report(self.top, sizes=((1280, 400), (1536, 1200)))
+        self.assertTrue(rows)
+        self.assertEqual({r['tab'] for r in rows}, {'Tall'})
+        self.assertEqual({r['size'] for r in rows}, {'1280x400'})
+        self.assertGreater(rows[0]['dy'], 100)
+        self.assertEqual(nb.index(nb.select()), 0, 'selection restored')
+
+    def test_unknown_scroll_container_on_a_later_tab(self):
+        """ DEV-Security (SECURITY>GUI-12): a scroll container of its own (canvas + frame, no needs_scroll) on
+        the second tab of a fresh window - the leaves only have their place after a full update() """
+        nb = self.notebook(self.top)
+        ttk.Label(ttk.Frame(nb), text='first').pack()
+        nb.add(nb.winfo_children()[0], text='First')
+        page = ttk.Frame(nb)
+        canvas = tk.Canvas(page, highlightthickness=0)
+        canvas.pack(fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window(0, 0, window=inner, anchor='nw')
+        for n in range(40):
+            ttk.Checkbutton(inner, text=f'rule {n}').pack(anchor='w')
+        nb.add(page, text='Rules')
+        rows = fit.fit_report(self.top, sizes=((800, 400),))
+        self.assertEqual({r['tab'] for r in rows}, {'Rules'})
+        self.assertGreater(rows[0]['dy'], 100)
+
+    def test_cut_off_window_is_reported(self):
+        ttk.Frame(self.top, height=900, width=200).pack()
+        rows = fit.fit_report(self.top, sizes=((800, 600),))
+        self.assertEqual([(r['where'][:7], r['dx'], r['dy']) for r in rows], [('window(', 0, 300)])
+        self.assertIn('+300y', fit.fit_line('Test', rows[0]))
+
+    def test_big_text_fields_shrink_and_do_not_count(self):
+        """ the main window: monitor text asks for 30 lines, panes and text shrink - no cut """
+        pane = ttk.PanedWindow(self.top, orient='vertical')
+        pane.pack(fill='both', expand=True)
+        for _ in range(2):
+            pane.add(tk.Text(pane, height=30))
+        bar = ttk.Frame(self.top)
+        bar.pack(side='bottom', fill='x')
+        ttk.Button(bar, text='OK').pack()
+        self.assertEqual(fit.fit_report(self.top, sizes=((800, 400),)), [])
+
+    def test_notebooks_side_by_side_one_after_the_other(self):
+        for _ in range(2):
+            nb = ttk.Notebook(self.top)
+            nb.pack(side='left', fill='both', expand=True)
+            for n in range(3):
+                nb.add(ttk.Frame(nb), text=f'T{n}')
+        self.top.update()
+        self.assertEqual(len(list(fit.each_tab(self.top))), 6)
+
+    def test_nested_tabs_have_a_path(self):
+        outer = self.notebook(self.top)
+        page = ttk.Frame(outer)
+        outer.add(page, text='Ports')
+        inner = self.notebook(page)
+        for name, height in (('P0', 50), ('P1', 900)):
+            frame = ttk.Frame(inner)
+            ttk.Frame(frame, height=height, width=50).pack()
+            inner.add(frame, text=name)
+        rows = fit.fit_report(self.top, sizes=((600, 500),))
+        self.assertEqual([r['tab'] for r in rows], ['Ports > P1'])
+
+    def test_other_windows_are_not_part_of_this_one(self):
+        child = tk.Toplevel(self.top)
+        ttk.Frame(child, height=900, width=200).pack()
+        ttk.Label(self.top, text='small').pack()
+        self.assertEqual(fit.fit_report(self.top, sizes=((400, 300),)), [])
+        child.destroy()
+
+    def test_lists_scroll_inside_and_do_not_count(self):
+        lb = tk.Listbox(self.top, height=5)
+        lb.pack(fill='both', expand=True)
+        for n in range(500):
+            lb.insert('end', n)
+        self.assertEqual(fit.fit_report(self.top, sizes=((400, 300),)), [])
+
+
+
+class TestFormScrolls(unittest.TestCase):
+    """ user 22.12.: every Canvas with an embedded frame is a form scroll container; lists/text are not """
+    def setUp(self):
+        try:
+            self.top = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.top.geometry('400x300+0+0')
+
+    def tearDown(self):
+        self.top.destroy()
+
+    def test_hand_made_canvas_scroller_found_and_tall_one_scrolls(self):
+        canvas = tk.Canvas(self.top, width=200, height=100)
+        canvas.pack(fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window(0, 0, window=inner, anchor='nw')
+        for n in range(40):
+            ttk.Label(inner, text=f'row {n}').pack()
+        tk.Text(self.top, height=50).pack()            # scrolls itself: no form container
+        rows = fit.scroll_report(self.top, sizes=((400, 300),))
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]['scrolls'])
+        self.assertGreater(rows[0]['dy'], 0)
+        self.assertIn('SCROLL', fit.scroll_line('win', rows[0]))
+        self.assertTrue(fit.scroll_line('win', rows[0]).endswith('BAR'))
+
+    def test_small_content_has_room(self):
+        canvas = tk.Canvas(self.top)
+        canvas.pack(fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window(0, 0, window=inner, anchor='nw')
+        ttk.Label(inner, text='one').pack()
+        rows = fit.scroll_report(self.top, sizes=((400, 300),))
+        self.assertEqual([r['scrolls'] for r in rows], [False])
+        self.assertTrue(fit.scroll_line('win', rows[0]).endswith('room'))
+
+    def test_plain_canvas_is_no_container(self):
+        tk.Canvas(self.top).pack()
+        self.assertEqual(fit.form_scrolls(self.top), [])
+
+if __name__ == '__main__':
+    unittest.main()

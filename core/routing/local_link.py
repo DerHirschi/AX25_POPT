@@ -58,6 +58,25 @@ def station_str(st: dict) -> str:
     return f"{st['alias']}:{st['call']}" if st.get('alias') else st['call']
 
 
+def node_routing_cfg(popt_cfg) -> dict:
+    """The routing config as the node uses it: the saved one plus the NODES alias of the converse
+    station (cfg.converse_cfg.with_converse_alias, DEV-Converse; nothing is saved). Without that
+    function (older tree) or on an error: the saved config unchanged."""
+    routing = popt_cfg.get_routing_cfg()
+    get_converse = getattr(popt_cfg, 'get_converse_cfg', None)
+    try:
+        from cfg.converse_cfg import with_converse_alias
+    except ImportError:
+        return routing          # converse part not in this tree
+    if get_converse is None:
+        return routing
+    try:
+        return with_converse_alias(routing, get_converse())
+    except Exception as ex:
+        logger.warning(f'Routing: converse NODES alias not applied: {ex!r}')
+        return routing
+
+
 def user_chain(conn) -> tuple:
     """Stations of the user's local chain so far: the station his connection ends in, or the
     chain of the local link he came in on."""
@@ -70,7 +89,7 @@ def connect(engine, conn, dest: str):
     Returns (uplink session, '') when linked, (None, text) when `dest` is a local station
     that cannot be linked, (None, '') when `dest` is no local station."""
     from cfg.popt_config import POPT_CFG
-    stations = local_stations(POPT_CFG, POPT_CFG.get_routing_cfg(), engine.node_call, engine.alias)
+    stations = local_stations(POPT_CFG, node_routing_cfg(POPT_CFG), engine.node_call, engine.alias)
     st = find_station(stations, dest)
     if st is None:
         return None, ''

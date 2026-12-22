@@ -699,9 +699,11 @@ class TestVerifyProbation(RoutingSimBase):
         # a frame over the locked neighbour (e.g. the NRR answer) fast-learns LEARN: that is no
         # report of the neighbour and must not replace the remembered quality
         from core.routing.constants import LEARN
+        reported = self.peer.routes['CCC'].quality      # from the measured link: no fixed number
         self._lock()
+        self.assertEqual(self.a.db.route_blocks[('CCC', 'BBB')], reported)
         self.a.db.add_route(self.peer, 'CCC', LEARN)
-        self.assertEqual(self.a.db.route_blocks[('CCC', 'BBB')], 10)
+        self.assertEqual(self.a.db.route_blocks[('CCC', 'BBB')], reported)
         self.a.db.add_route(self.peer, 'CCC', 25)                  # a real report counts
         self.assertEqual(self.a.db.route_blocks[('CCC', 'BBB')], 25)
         self.assertEqual(self.peer.routes['CCC'].quality, 0)

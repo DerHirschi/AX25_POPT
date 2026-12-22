@@ -7,6 +7,7 @@ from unittest.mock import Mock
 import cli  # noqa: F401  # Must be imported before UserDB/cfg to avoid circular imports.
 from prp.prp_rx_processor import PRP_RX_Processor
 from prp.prp_protocol_handler import PRPProtocolHandler
+from prp.prp_errors import PrpDecodeError
 from tests.test_prp_mon_decoder import ENC
 
 
@@ -20,7 +21,7 @@ class _Root:
         frame = bytes(frame)
         from fnc.crc_fnc import crc16_ccitt
         if crc16_ccitt(frame[2:-2]) != frame[-2:]:
-            raise EncodingWarning
+            raise PrpDecodeError
         self.frames.append(frame)
         return b''
 
@@ -54,17 +55,55 @@ def test_real_frames_still_pass_escape_check():
     assert root.frames == [frame]
 
 
-def test_protocol_handler_crc_raises_encoding_warning():
+def test_protocol_handler_crc_raises_prp_decode_error():
     h = PRPProtocolHandler.__new__(PRPProtocolHandler)
     h._prp_root = Mock(uid='U')
     bad = bytearray(ENC.frame(26, True, b'\x08\x01\x01'))
     bad[-1] ^= 1
     try:
         h.decode_and_dispatch(bytes(bad))
-    except EncodingWarning:
+    except PrpDecodeError:
         return
     raise AssertionError('CRC-Fehler nicht erkannt')
 
+
+def test_crc_resync_works_without_builtin_encodingwarning():
+    """ Python 3.8/3.9 have no builtin EncodingWarning: the RX error path must not need it """
+    import builtins
+    saved = builtins.__dict__.pop('EncodingWarning', None)
+    try:
+        root = _Root()
+        rxp = PRP_RX_Processor(root)
+        good = ENC.frame(26, True, b'\x08\x01\x01')
+        fake = b'\x8d\x81\x1a\x03\x00abc\x00\x00'
+        out = rxp.process(b'a ' + fake + b' b ' + good + b'c')
+        assert root.frames == [good]
+        assert out == b'a ' + fake + b' b c'
+    finally:
+        if saved is not None:
+            builtins.EncodingWarning = saved
+
+
+def test_prp_decode_error_is_not_a_value_error():
+    """ The RX processor catches ValueError first: a CRC error must still resync, not drop """
+    assert issubclass(PrpDecodeError, Exception)
+    assert not issubclass(PrpDecodeError, ValueError)
+
+
+def test_prp_code_uses_no_encodingwarning():
+    import os
+    import re
+    base = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'prp')
+    hits = []
+    for top, _dirs, files in os.walk(base):
+        for name in files:
+            if name.endswith('.py') and name != 'prp_errors.py':
+                path = os.path.join(top, name)
+                with open(path, encoding='utf-8') as f:
+                    for no, line in enumerate(f, 1):
+                        if re.search(r'\bEncodingWarning\b', line.split('#')[0]):
+                            hits.append(f'{path}:{no}')
+    assert not hits, hits
 
 # unittest: run the test functions above (tests/fn_testcase.py)
 from tests.fn_testcase import function_test_case  # noqa: E402

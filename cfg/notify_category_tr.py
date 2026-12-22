@@ -1,0 +1,202 @@
+""" Notify categories: label and help in NL, FR, CZ, PL, PT, IT, RU, UA, ESP (texts by DEV-GUI, AI translated).
+    Index 0..8 = language index 2..10 of PoPT (0 = DE, 1 = EN stay in cfg/schema/notify.CATEGORY_TEXTS).
+    Read by gui/settings/notify_model.category_label/category_help; a new category needs an entry here (test). """
+CATEGORY_TR = {
+    'sysop_bell': (
+        ('Sysop-bel', 'Cloche sysop', 'Zvonek sysopa', 'Dzwonek sysopa', 'Campainha do sysop',
+         'Campanello sysop', 'Звонок сисопу', 'Дзвінок сисопу', 'Timbre del sysop'),
+        ('Een verbonden station luidt de sysop-bel (//BELL).',
+         'Une station connectée sonne la cloche du sysop (//BELL).',
+         'Připojená stanice zvoní na zvonek sysopa (//BELL).',
+         'Połączona stacja dzwoni dzwonkiem sysopa (//BELL).',
+         'Uma estação ligada toca a campainha do sysop (//BELL).',
+         'Una stazione connessa suona il campanello del sysop (//BELL).',
+         'Подключённая станция звонит сисопу (//BELL).',
+         'Підключена станція дзвонить сисопу (//BELL).',
+         'Una estación conectada toca el timbre del sysop (//BELL).'),
+    ),
+    'pms_mail': (
+        ('Nieuwe PMS-mail', 'Nouveau mail PMS', 'Nová pošta PMS', 'Nowa poczta PMS', 'Novo mail PMS',
+         'Nuova mail PMS', 'Новое письмо PMS', 'Новий лист PMS', 'Nuevo correo PMS'),
+        ('Nieuwe persoonlijke mail in de PMS of BBS.',
+         'Nouveau mail personnel dans la PMS ou la BBS.',
+         'Nová osobní pošta v PMS nebo BBS.',
+         'Nowa poczta osobista w PMS lub BBS.',
+         'Novo mail pessoal na PMS ou na BBS.',
+         'Nuova mail personale nella PMS o nella BBS.',
+         'Новое личное письмо в PMS или BBS.',
+         'Новий особистий лист у PMS або BBS.',
+         'Nuevo correo personal en la PMS o la BBS.'),
+    ),
+    'pms_fwd': (
+        ('PMS-forward', 'Forward PMS', 'Forward PMS', 'Forward PMS', 'Forward PMS',
+         'Forward PMS', 'Forward PMS', 'Forward PMS', 'Forward PMS'),
+        ('De PMS-forward heeft mail uitgewisseld.',
+         'Le forward de la PMS a échangé du courrier.',
+         'Forward PMS vyměnil poštu.',
+         'Forward PMS wymienił pocztę.',
+         'O forward da PMS trocou mails.',
+         'Il forward della PMS ha scambiato posta.',
+         'Forward PMS обменялся почтой.',
+         'Forward PMS обмінявся поштою.',
+         'El forward de la PMS intercambió correo.'),
+    ),
+    'aprs_mail': (
+        ('Nieuw APRS-bericht', 'Nouveau message APRS', 'Nová zpráva APRS', 'Nowa wiadomość APRS',
+         'Nova mensagem APRS', 'Nuovo messaggio APRS', 'Новое сообщение APRS', 'Нове повідомлення APRS',
+         'Nuevo mensaje APRS'),
+        ('APRS-bericht aan dit station.',
+         'Message APRS pour cette station.',
+         'Zpráva APRS pro tuto stanici.',
+         'Wiadomość APRS do tej stacji.',
+         'Mensagem APRS para esta estação.',
+         'Messaggio APRS per questa stazione.',
+         'Сообщение APRS для этой станции.',
+         'Повідомлення APRS для цієї станції.',
+         'Mensaje APRS para esta estación.'),
+    ),
+    'dx_alarm': (
+        ('DX-alarm', 'Alarme DX', 'DX alarm', 'Alarm DX', 'Alarme DX',
+         'Allarme DX', 'DX-тревога', 'DX-тривога', 'Alarma DX'),
+        ('DX-alarm van de MH-lijst.',
+         'Alarme DX de la liste MH.',
+         'DX alarm ze seznamu MH.',
+         'Alarm DX z listy MH.',
+         'Alarme DX da lista MH.',
+         'Allarme DX della lista MH.',
+         'DX-тревога из списка MH.',
+         'DX-тривога зі списку MH.',
+         'Alarma DX de la lista MH.'),
+    ),
+    'tracer': (
+        ('APRS-traceralarm', 'Alarme traceur APRS', 'Alarm APRS traceru', 'Alarm tracera APRS',
+         'Alarme do tracer APRS', 'Allarme tracer APRS', 'Тревога APRS-трейсера', 'Тривога APRS-трейсера',
+         'Alarma del tracer APRS'),
+        ('Alarm van de APRS-tracer.',
+         'Alarme du traceur APRS.',
+         'Alarm APRS traceru.',
+         'Alarm tracera APRS.',
+         'Alarme do tracer APRS.',
+         'Allarme del tracer APRS.',
+         'Тревога APRS-трейсера.',
+         'Тривога APRS-трейсера.',
+         'Alarma del tracer APRS.'),
+    ),
+    'port_down': (
+        ('Poort draait niet', 'Port arrêté', 'Port neběží', 'Port nie działa', 'Porta parada',
+         'Porta ferma', 'Порт не работает', 'Порт не працює', 'Puerto detenido'),
+        ('Een poort is uitgevallen of niet gestart.',
+         'Un port s\'est arrêté ou n\'a pas démarré.',
+         'Port přestal běžet nebo se nespustil.',
+         'Port przestał działać lub się nie uruchomił.',
+         'Uma porta parou ou não arrancou.',
+         'Una porta si è fermata o non è partita.',
+         'Порт остановился или не запустился.',
+         'Порт зупинився або не запустився.',
+         'Un puerto se detuvo o no arrancó.'),
+    ),
+    'port_up': (
+        ('Poort draait weer', 'Port relancé', 'Port opět běží', 'Port znów działa', 'Porta ativa de novo',
+         'Porta di nuovo attiva', 'Порт снова работает', 'Порт знову працює', 'Puerto activo de nuevo'),
+        ('Een uitgevallen poort draait weer.',
+         'Un port arrêté fonctionne à nouveau.',
+         'Port, který přestal běžet, opět běží.',
+         'Port, który przestał działać, znów działa.',
+         'Uma porta que tinha parado está ativa de novo.',
+         'Una porta che si era fermata è di nuovo attiva.',
+         'Остановившийся порт снова работает.',
+         'Порт, що зупинився, знову працює.',
+         'Un puerto que se había detenido vuelve a funcionar.'),
+    ),
+    'security': (
+        ('Beveiliging', 'Sécurité', 'Zabezpečení', 'Bezpieczeństwo', 'Segurança',
+         'Sicurezza', 'Безопасность', 'Безпека', 'Seguridad'),
+        ('Alarm of blokkade door de beveiliging. IP-adressen verlaten het station alleen gemaskeerd.',
+         'Alerte ou blocage de la sécurité. Les adresses IP ne quittent la station que masquées.',
+         'Výstraha nebo blokace zabezpečení. IP adresy opouštějí stanici jen maskované.',
+         'Alarm lub blokada zabezpieczeń. Adresy IP opuszczają stację tylko zamaskowane.',
+         'Alerta ou bloqueio da segurança. Os endereços IP só saem da estação mascarados.',
+         'Allarme o blocco della sicurezza. Gli indirizzi IP escono dalla stazione solo mascherati.',
+         'Тревога или блокировка защиты. IP-адреса покидают станцию только замаскированными.',
+         'Тривога або блокування захисту. IP-адреси залишають станцію лише замаскованими.',
+         'Alerta o bloqueo de la seguridad. Las direcciones IP solo salen de la estación enmascaradas.'),
+    ),
+    'station': (
+        ('PoPT gestart/gestopt', 'PoPT démarré/arrêté', 'PoPT spuštěn/ukončen', 'PoPT uruchomiony/zatrzymany',
+         'PoPT iniciado/parado', 'PoPT avviato/fermato', 'PoPT запущен/остановлен', 'PoPT запущено/зупинено',
+         'PoPT iniciado/detenido'),
+        ('PoPT is gestart of gestopt.',
+         'PoPT a été démarré ou arrêté.',
+         'PoPT byl spuštěn nebo ukončen.',
+         'PoPT został uruchomiony lub zatrzymany.',
+         'O PoPT foi iniciado ou parado.',
+         'PoPT è stato avviato o fermato.',
+         'PoPT был запущен или остановлен.',
+         'PoPT було запущено або зупинено.',
+         'PoPT se ha iniciado o detenido.'),
+    ),
+    'dx_mode': (
+        ('DX-modus', 'Mode DX', 'Režim DX', 'Tryb DX', 'Modo DX',
+         'Modalità DX', 'Режим DX', 'Режим DX', 'Modo DX'),
+        ('De DX-modus is in- of uitgeschakeld (poorten, door wie, tot wanneer).',
+         'Le mode DX a été activé ou désactivé (ports, par qui, jusqu\'à quand).',
+         'Režim DX byl zapnut nebo vypnut (porty, kým, do kdy).',
+         'Tryb DX został włączony lub wyłączony (porty, przez kogo, do kiedy).',
+         'O modo DX foi ligado ou desligado (portas, por quem, até quando).',
+         'La modalità DX è stata attivata o disattivata (porte, da chi, fino a quando).',
+         'Режим DX включён или выключен (порты, кем, до какого времени).',
+         'Режим DX увімкнено або вимкнено (порти, ким, до якого часу).',
+         'El modo DX se ha activado o desactivado (puertos, por quién, hasta cuándo).'),
+    ),
+    'own_call_suspect': (
+        ('Eigen roepnaam: verdacht', 'Propre indicatif : suspect', 'Vlastní značka: podezření',
+         'Własny znak: podejrzenie', 'Próprio indicativo: suspeito', 'Proprio nominativo: sospetto',
+         'Свой позывной: подозрение', 'Власний позивний: підозра', 'Indicativo propio: sospecha'),
+        ('De eigen roepnaam komt precies zo via een vreemde weg binnen (poort, digi). De melding in het Security '
+         'Center komt hoe dan ook altijd, zodra onder Beveiliging > Regels > Systeem de meldingen aan staan.',
+         'Le propre indicatif arrive exactement ainsi par une voie étrangère (port, digi). L\'entrée dans le '
+         'Security Center apparaît toujours de toute façon, dès que les avis sont activés sous '
+         'Sécurité > Règles > Système.',
+         'Vlastní značka přichází přesně takto cizí cestou (port, digi). Záznam v Security Center se objeví '
+         'vždy nezávisle na tom, jakmile jsou v Zabezpečení > Pravidla > Systém zapnuta upozornění.',
+         'Własny znak przychodzi dokładnie tak obcą drogą (port, digi). Wpis w Security Center pojawia się '
+         'zawsze niezależnie od tego, gdy w Bezpieczeństwo > Reguły > System włączone są powiadomienia.',
+         'O próprio indicativo chega exatamente assim por um caminho alheio (porta, digi). A entrada no '
+         'Security Center aparece sempre, independentemente disso, assim que os avisos estiverem ativos em '
+         'Segurança > Regras > Sistema.',
+         'Il proprio nominativo arriva esattamente così da una via estranea (porta, digi). La voce nel '
+         'Security Center compare comunque sempre, non appena gli avvisi sono attivi in '
+         'Sicurezza > Regole > Sistema.',
+         'Свой позывной приходит именно так по чужому пути (порт, digi). Запись в Security Center появляется '
+         'всегда независимо от этого, как только в Безопасность > Правила > Система включены уведомления.',
+         'Власний позивний надходить саме так чужим шляхом (порт, digi). Запис у Security Center з\'являється '
+         'завжди незалежно від цього, щойно в Безпека > Правила > Система увімкнено сповіщення.',
+         'El indicativo propio entra exactamente así por una vía ajena (puerto, digi). La entrada en el '
+         'Security Center aparece siempre de todos modos, en cuanto los avisos están activos en '
+         'Seguridad > Reglas > Sistema.'),
+    ),
+    'own_call_check': (
+        ('Eigen roepnaam: controleren (SSID)', 'Propre indicatif : vérifier (SSID)', 'Vlastní značka: ověřit (SSID)',
+         'Własny znak: sprawdzić (SSID)', 'Próprio indicativo: verificar (SSID)',
+         'Proprio nominativo: verificare (SSID)', 'Свой позывной: проверить (SSID)',
+         'Власний позивний: перевірити (SSID)', 'Indicativo propio: comprobar (SSID)'),
+        ('De eigen basisroepnaam is te horen met een vreemde SSID. De melding in het Security Center komt hoe '
+         'dan ook altijd, zodra onder Beveiliging > Regels > Systeem de meldingen aan staan.',
+         'Le propre indicatif de base est entendu avec un SSID étranger. L\'entrée dans le Security Center '
+         'apparaît toujours de toute façon, dès que les avis sont activés sous Sécurité > Règles > Système.',
+         'Vlastní základní značka je slyšet s cizím SSID. Záznam v Security Center se objeví vždy nezávisle '
+         'na tom, jakmile jsou v Zabezpečení > Pravidla > Systém zapnuta upozornění.',
+         'Własny znak bazowy słychać z obcym SSID. Wpis w Security Center pojawia się zawsze niezależnie '
+         'od tego, gdy w Bezpieczeństwo > Reguły > System włączone są powiadomienia.',
+         'O próprio indicativo base é ouvido com um SSID alheio. A entrada no Security Center aparece sempre, '
+         'independentemente disso, assim que os avisos estiverem ativos em Segurança > Regras > Sistema.',
+         'Il proprio nominativo base si sente con un SSID estraneo. La voce nel Security Center compare '
+         'comunque sempre, non appena gli avvisi sono attivi in Sicurezza > Regole > Sistema.',
+         'Свой базовый позывной слышен с чужим SSID. Запись в Security Center появляется всегда независимо '
+         'от этого, как только в Безопасность > Правила > Система включены уведомления.',
+         'Власний базовий позивний чути з чужим SSID. Запис у Security Center з\'являється завжди незалежно '
+         'від цього, щойно в Безпека > Правила > Система увімкнено сповіщення.',
+         'El indicativo base propio se oye con un SSID ajeno. La entrada en el Security Center aparece '
+         'siempre de todos modos, en cuanto los avisos están activos en Seguridad > Reglas > Sistema.'),
+    ),
+}

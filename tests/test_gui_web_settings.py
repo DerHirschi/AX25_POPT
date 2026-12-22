@@ -79,6 +79,22 @@ class TestCollect(unittest.TestCase):
         self.assertEqual(self.keys(errors), [('web.bbs.tls_key', 'web_err_tls_pair')])
 
 
+class TestChoice(unittest.TestCase):
+    def test_parse_and_confirm(self):
+        field = [f for f in wm.fields('bbs') if f['key'] == 'map_tiles'][0]
+        self.assertEqual([v for v, _n in wm.choice_names(field, DE)], ['off', 'cache', 'fetch', 'folder'])
+        cfg = getNew_web_cfg()
+        form = wm.form_from_cfg(cfg)
+        for given, want in (('cache', 'cache'), ('fetch', 'fetch'), ('bogus', 'off'), ('', 'off')):
+            form['bbs']['map_tiles'] = given
+            new, errors = wm.collect(cfg, form)
+            self.assertEqual((new['bbs']['map_tiles'], errors), (want, []), given)
+        self.assertTrue(wm.needs_choice_confirm('map_tiles', 'off', 'fetch'))
+        self.assertTrue(wm.needs_choice_confirm('map_tiles', 'cache', 'fetch'))
+        self.assertFalse(wm.needs_choice_confirm('map_tiles', 'fetch', 'fetch'))
+        self.assertFalse(wm.needs_choice_confirm('map_tiles', 'off', 'cache'))
+
+
 class TestPlain(unittest.TestCase):
     def test_confirm_only_when_system_web_is_switched_on(self):
         self.assertTrue(wm.needs_confirm('sys', False, True))
@@ -209,6 +225,40 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
         self.tab._vars['bbs']['host'].set('0.0.0.0')
         self.assertIn('TLS', self.tab._start_labels['bbs'].cget('text'))
         self.assertIn('✕', self.tab._start_labels['bbs'].cget('text'))
+
+    def _pick(self, name_part):
+        box = self.tab._widgets['bbs']['map_tiles']
+        name = [n for n in box.cget('values') if name_part in n][0]
+        box.set(name)
+        box.event_generate('<<ComboboxSelected>>')
+        self.root.update()
+        return box
+
+    def test_map_tiles_choice_default_off(self):
+        box = self.tab._widgets['bbs']['map_tiles']
+        self.assertEqual(str(box.cget('state')), 'readonly')
+        self.assertEqual(self.tab._vars['bbs']['map_tiles'].get(), 'off')
+        with patch('gui.settings.guiWebSettings.messagebox.askyesno') as ask:
+            self._pick('gespeichert' if self.tab._lang == 0 else 'Stored')
+        ask.assert_not_called()                                    # no request to any other host: no question
+        self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'cache')
+
+    def test_map_tiles_fetch_asks_no_reverts(self):
+        with patch('gui.settings.guiWebSettings.messagebox.askyesno', return_value=False) as ask:
+            box = self._pick('nachladen' if self.tab._lang == 0 else 'Fetch')
+        ask.assert_called_once()
+        self.assertIn('OpenStreetMap', ask.call_args[0][1])
+        self.assertEqual(self.tab._vars['bbs']['map_tiles'].get(), 'off')
+        self.assertNotIn('achladen', box.get())
+        self.assertNotIn('Fetch', box.get())
+        self.assertFalse(self.tab.has_changes())
+
+    def test_map_tiles_fetch_yes_saved(self):
+        with patch('gui.settings.guiWebSettings.messagebox.askyesno', return_value=True):
+            self._pick('nachladen' if self.tab._lang == 0 else 'Fetch')
+        self.assertTrue(self.tab.save_config())
+        self.assertEqual(self.cfg.get_web_cfg()['bbs']['map_tiles'], 'fetch')
 
     def test_sys_switch_greyed_out_with_note(self):
         widget = self.tab._widgets['sys']['enabled']

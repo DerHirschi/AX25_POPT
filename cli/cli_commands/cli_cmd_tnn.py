@@ -6,7 +6,9 @@ TNN user commands of the node CLI (U1 gap list, KANN; sketch DEV-CLI/SKIZZE_TNN_
 
 TALK finds the user among the connections that have a CLI (not the own one, no BBS forward):
 the exact call with SSID, or the call without SSID if exactly one connection has it. The line
-is delivered like CH. The talk mode of TNN (TALK <call> without text) is not built yet.
+is delivered through cli.offer_notice() (like CH): at once in the command state of the other user,
+else before the next prompt, never in the middle of an input. The talk mode of TNN (TALK <call>
+without text) is not built yet.
 """
 from datetime import datetime, timezone
 
@@ -83,6 +85,7 @@ class CliCmdTnn(CliModulBase):
             calls = ' '.join(sorted(getattr(c, 'to_call_str', '') for c in targets))
             return f'\r # {call} ambiguous: {calls}\r'
         target = targets[0]
-        line = f'\rTALK {self._connection.to_call_str}: {text}\r'
-        target.send_data(line.encode('UTF-8', 'ignore'), use_prp=True)
+        offer = getattr(target.cli, 'offer_notice', None)
+        if not callable(offer) or not offer(f'TALK {self._connection.to_call_str}: {text}'):
+            return f'\r # {target.to_call_str} can not get messages now\r'
         return f'\r # Sent to {target.to_call_str}\r'

@@ -34,6 +34,14 @@ Only 'bbs' (B-0230, DEV-Web W2):
     reg_radio       accounts by radio confirmation (WEBCODE <code> in the BOX); off = only the sysop sets up accounts
     reg_approve     new accounts stay 'limited' (read only) until the sysop approves them (Q5)
     converse        converse over the BBS page for full accounts (PRIO 42, default off)
+    aprs_map        APRS map tab on the BBS page for logged-in accounts (PRIO 66, default off)
+    map_max_age_min the map shows what was heard in the last so many minutes (15..1440)
+    send            webmail: full accounts write PNs over the BBS page (user order 21.12., default off, local only)
+    send_bulletins  webmail: bulletins too, into the sysop list web_bl_dist of the BBS only (default off)
+    map_tiles       map background: 'off' (grid only), 'cache' (tiles the GUI map already has on disk, no
+                    request to any other host), 'fetch' (missing tiles are fetched by the PoPT server from the
+                    tile server of the GUI map; local switch only, with a confirmation in the GUI), 'folder'
+                    (tiles the sysop put into data/map_tiles_web/<z>/<x>/<y>.png; never a request to any host)
 
 Unknown keys are kept; invalid values fall back to the default.
 """
@@ -45,7 +53,8 @@ MAX_ALLOWED_HOSTS = 64
 
 _AREA_DEFAULTS = {
     'bbs': dict(enabled=False, host=LOOPBACK_HOST, port=10081, idle_minutes=60, reg_radio=True, reg_approve=True,
-                converse=False),
+                converse=False, aprs_map=False, map_max_age_min=120,
+                map_tiles='off', send=False, send_bulletins=False),
     'sys': dict(enabled=False, host=LOOPBACK_HOST, port=10082, idle_minutes=15),
 }
 
@@ -65,6 +74,11 @@ _COMMON_DEFAULTS = dict(
     abs_hours=12,
 )
 
+# allowed values of the choice keys (anything else -> default)
+CHOICES = {
+    'map_tiles': ('off', 'cache', 'fetch', 'folder'),
+}
+
 # (min, max) of the numeric keys
 RANGES = {
     'port': (1, 65535),
@@ -77,6 +91,7 @@ RANGES = {
     'max_body': (1024, 1024 * 1024),
     'idle_minutes': (1, 24 * 60),
     'abs_hours': (1, 7 * 24),
+    'map_max_age_min': (15, 24 * 60),
 }
 
 
@@ -121,6 +136,8 @@ def normalize_web_area_cfg(area: str, raw) -> dict:
             ret[key] = _num(value, default, *RANGES[key])
         elif isinstance(default, bool):
             ret[key] = value if isinstance(value, bool) else default
+        elif key in CHOICES:
+            ret[key] = value if value in CHOICES[key] else default
         elif isinstance(default, str):
             ret[key] = value.strip() if isinstance(value, str) else default
         elif isinstance(default, list):

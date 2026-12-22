@@ -28,6 +28,18 @@ class Clock:
         return self.ts
 
 
+WAIT_MAX = 60.0            # wall clock limit of TestWindow.wait (only a hanging test reaches it)
+WAIT_STEP = 0.02           # simulated seconds per wait round
+
+
+def window_now() -> float:
+    """ Frozen clock of the window tests: now, but at least 10 min away from the next full hour (the engine
+        keeps hour buckets; a test that ran across a full hour saw two of them - the flaky R39 run). """
+    now = time.time()
+    to_hour = 3600 - now % 3600
+    return now - 1200 if to_hour < 600 else now
+
+
 def make_engine(path, clock, calls=None):
     calls = {} if calls is None else calls
     eng = SecurityEngine(getNew_security_cfg(), path, call_cfg_get=lambda: calls,
@@ -247,8 +259,8 @@ class TestWindow(unittest.TestCase):
         except tk.TclError:
             self.skipTest('Tk not available')
         self.dir = tempfile.mkdtemp(prefix='popt_sec_win_')
-        self.clock = Clock(time.time())
-        self.eng, self.sec = make_engine(self.dir, time.time)
+        self.clock = Clock(window_now())            # frozen: no hour change and no load effect inside a test
+        self.eng, self.sec = make_engine(self.dir, self.clock)
         self.eng.report('axip', '203.0.113.9', 'crc_error', 1)
         self.eng.pump()
         self.eng.tick()
@@ -281,9 +293,13 @@ class TestWindow(unittest.TestCase):
             pass
         shutil.rmtree(self.dir, ignore_errors=True)
 
-    def wait(self, cond, sec=5.0):
-        end = time.time() + sec
-        while time.time() < end:
+    def wait(self, cond, sec=WAIT_MAX):
+        """ Runs the engine and the window until cond() holds. The engine clock moves WAIT_STEP per round
+            (simulated time, never across an hour); sec is only the wall-clock limit for a broken test - a
+            loaded test machine just takes more rounds. """
+        end = time.monotonic() + sec
+        while time.monotonic() < end:
+            self.clock.ts += WAIT_STEP
             self.eng.pump()
             self.eng.tick()
             self.eng.publish_snapshot()

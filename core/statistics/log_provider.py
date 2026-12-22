@@ -12,7 +12,7 @@ import time
 from datetime import datetime
 
 from core.statistics.periods import bucket_of, bucket_starts
-from core.statistics.provider import StatProvider
+from core.statistics.provider import StatProvider, log_source_error
 from core.statistics.types import (ColumnDef, Event, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table, TableDef,
                                    ViewDef)
 
@@ -35,6 +35,7 @@ class LogProvider(StatProvider):
         try:
             return self._get_ring()
         except Exception:
+            log_source_error(self.id, 'log ring')
             return None
 
     def available(self):

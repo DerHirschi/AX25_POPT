@@ -17,7 +17,7 @@ from gui.gui_classes.guiCL_tables import BoundedTree, feed_rows
 from gui.guiMH.guiAPRS_be_tracer import BeaconTracer
 from gui.guiMH.dx_alarm_model import alarm_row, alarm_ports, parse_int_field, distance_setting_km
 from cfg.units import distance_unit, to_display_distance
-from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb
+from gui.gui_classes.guiCL_row_menu import RowMenu, open_userdb, station_monitor_entry
 from gui.guiMH.gui_ConnPath_plot import ConnPathsPlot
 from gui.guiMH.gui_EnhancedConnPathsPlot import EnhancedConnPathsPlot
 from gui.guiToplevelBase import PoPTToplevel
@@ -534,23 +534,24 @@ class MHWin(PoPTToplevel):
         self._conn_his_tab.bind('<<TreeviewSelect>>',   lambda e: self._draw_connection(e, self._conn_his_tab))
         # RM1 right-click menus: copy / open only, selection unchanged
         userdb = ('action', 'rm_open_userdb', lambda call: open_userdb(self._root_win, call))
+        stmon = lambda column: station_monitor_entry(self._root_win, column)    # PRIO 65 D4
         self._row_menus = [
             RowMenu(self._tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy', 'rm_copy_axip', 'mh_last_ip'),
-                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',)), self._getTabStr),
+                ('copy_rows', 'rm_copy_rows'), ('sep',), userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
             RowMenu(self._alarm_tree, (
                 ('copy', 'rm_copy_call', 'mh_call'), ('copy', 'rm_copy_loc', 'mh_loc'),
                 ('copy', 'rm_copy_route', 'mh_route'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('mh_call',)), self._getTabStr),
+                userdb + ('mh_call',), stmon('mh_call')), self._getTabStr),
             RowMenu(self._conn_his_tab, (
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_station', 'own_call'),
                 ('copy', 'rm_copy_via', 'via'), ('copy', 'rm_copy_loc', 'loc'), ('copy_rows', 'rm_copy_rows'),
-                ('sep',), userdb + ('call',)), self._getTabStr),
+                ('sep',), userdb + ('call',), stmon('call')), self._getTabStr),
             RowMenu(tracer_tree, (                                  # RM2: APRS beacon tracer
                 ('copy', 'rm_copy_call', 'call'), ('copy', 'rm_copy_path', 'path'),
                 ('copy', 'rm_copy_loc', 'locator'), ('copy_rows', 'rm_copy_rows'), ('sep',),
-                userdb + ('call',)), self._getTabStr),
+                userdb + ('call',), stmon('call')), self._getTabStr),
         ]
         #################################
         self._init_menubar()

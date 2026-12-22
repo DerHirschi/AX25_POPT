@@ -97,6 +97,8 @@ class TestMailboxApi(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertEqual(data['text'], '<script>alert(1)</script>\nZeile 2')     # JSON string, page uses textContent
         self.assertEqual(data['from'], 'MD2XYZ')
+        self.assertIsInstance(data['bid'], str)                                   # webmail: shown in the reading pane
+        self.assertLessEqual(len(data['bid']), 12)
 
     def test_bulletins_and_rubrics(self):
         cookie = self.login('MD2XYZ')

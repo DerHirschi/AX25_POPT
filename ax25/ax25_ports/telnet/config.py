@@ -45,6 +45,7 @@ def getNew_telnet_cfg() -> dict:
         banner='',              # text before the login prompt
         echo_off=False,         # hide the password with IAC WILL ECHO (off: works with nc/scripts)
         guest_login=False,      # unknown calls may log in without password
+        takeover_same_ip=True,  # same call, same IP, right password: the new login takes over the old session
         show_monitor=False,     # telnet frames in the monitor (decision 7); never in the MH list
         link_ports='all',       # 'all' or list of port ids telnet users may connect to (decision 8)
         guest_link_ports=[],    # ports for guests and access mode 'call' (T6, user decision: none by default);
@@ -64,7 +65,7 @@ def normalize_telnet_cfg(cfg) -> dict:
             result[key] = default
     result['station'] = str(cfg.get('station', '') or '').strip().upper()
     result['banner'] = str(cfg.get('banner', '') or '')[:2000]
-    for key in ('echo_off', 'guest_login', 'show_monitor'):
+    for key in ('echo_off', 'guest_login', 'show_monitor', 'takeover_same_ip'):
         result[key] = bool(cfg.get(key, result[key]))
     result['link_ports'] = _norm_ports(cfg.get('link_ports', 'all'), 'all')
     result['guest_link_ports'] = _norm_ports(cfg.get('guest_link_ports', []), [])

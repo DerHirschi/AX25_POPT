@@ -151,7 +151,7 @@ class PortManager:
         # saved RX-Echo rules between the running ports (rebinds the dicts, see cfg/rx_echo_cfg.py)
         apply_links(self.rx_echo, POPT_CFG.get_rx_echo_links())
         """ Pipe Tool """
-        self._popt_handler.pipe_manager.pipeTool_init_by_port(port_id)
+        self._popt_handler.pipe_manager.init_port(port_id)
         if hasattr(self._popt_handler, 'api'):
             self._popt_handler.api.sysmsg_to_gui(get_strTab('port_init', POPT_CFG.get_guiCFG_language()).format(port_id))
         logger.info(f"PortManager: Port {port_id} Typ: {new_cfg.get('parm_PortTyp', '')} erfolgreich initialisiert.")
@@ -267,6 +267,11 @@ class PortManager:
             device restart): configured slaves that do not run start now. Does not block (own thread) """
         if self._closing:
             return
+        try:
+            if not multi_ch_slave_ids(POPT_CFG.get_port_CFGs(), master_id):
+                return                          # no channel ports configured: no thread (review CORE>TNC-6)
+        except Exception as ex:
+            logger.debug(f'PortManager: Port {master_id}: channel ports not readable: {ex!r}')
         threading.Thread(target=self._start_missing_slaves_now, args=(master_id,), daemon=True,
                          name=f'start_slaves-{master_id}').start()
 
@@ -466,7 +471,7 @@ class PortManager:
         if port_id in list(self.rx_echo.keys()):
             del self.rx_echo[port_id]
         if port_id in list(self.ax25_ports.keys()):
-            self._popt_handler.pipe_manager.close_pipes_by_port(port_id)
+            self._popt_handler.pipe_manager.close_port(port_id)
             port = self.ax25_ports[port_id]
             if port.connections:
                 port.disco_all_conns()

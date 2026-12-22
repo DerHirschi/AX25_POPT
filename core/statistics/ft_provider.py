@@ -9,6 +9,7 @@
 import time
 from datetime import datetime
 
+from core.statistics.audit import ring_events
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Table, TableDef,
@@ -141,6 +142,16 @@ class FtStatProvider(StatProvider):
             Kpi('aborted', 'stat_k_ft_aborted', total('abort') + total('error'), 'count', cli_label='Aborted'),
             Kpi('bytes', 'stat_k_ft_bytes', total('bytes_rx') + total('bytes_tx'), 'bytes', cli_label='Bytes'),
         ]
+
+
+    # ---------------------------------------------------------------- events (PRIO 71 A3)
+    EVENT_SPEC = (('abort', None, 'ft_abort', 'stat_e_ft_abort', 'warn'),
+                  ('error', None, 'ft_error', 'stat_e_ft_error', 'warn'))
+
+    def events(self, start, end, kinds=None):
+        """ per hour and protocol: aborted and failed transfers """
+        evs = ring_events(self._stats.hourly.hours(), start, end, self.EVENT_SPEC)
+        return [e for e in evs if not kinds or e.kind in kinds]
 
 
 def make(popt_core):

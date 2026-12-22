@@ -86,6 +86,7 @@ class FakeBBS:
         self.rej = dict(rej or {})
         self.incoming = list(incoming)
         self.inserted = []
+        self.paths = []
         self.listeners = []
         self._port_handler = mock.Mock()
         self._port_handler.add_monitor_listener.side_effect = self.listeners.append
@@ -102,6 +103,9 @@ class FakeBBS:
 
     def get_incoming_fwd_bids(self):
         return self.incoming
+
+    def note_rx_path(self, lines, via_call='', typ='', passive=False):
+        self.paths.append((list(lines), via_call, typ, passive))
 
     def get_db(self):
         return self._db
@@ -205,6 +209,17 @@ class TestPassiveTake(Base):
         bbs, _p = self.run_air(air)
         # R37 condition: a text mail has no checksum: held, also a bulletin
         self.assertEqual([(m['bid'], m['flag']) for m in bbs.inserted], [('106_MD2AAA', 'H')])
+
+    def test_r_lines_go_to_net_data_as_passive(self):
+        """ PRIO 58c: the stored mail's R: lines go to the network data, marked passive (it never reached us) """
+        air = self.session([b'FB B MD5USR WW TEST 110_MD2AAA 300'], b'+',
+                           [b'Test title\r' + mail_text(b'110_MD2AAA', b'line\r') + b'\x1a\r'])
+        bbs, _p = self.run_air(air)
+        self.assertEqual([m['bid'] for m in bbs.inserted], ['110_MD2AAA'])
+        self.assertEqual(len(bbs.paths), 1)
+        lines, _via, typ, passive = bbs.paths[0]
+        self.assertTrue(lines and lines[0].startswith('R:261221/1200'), lines)
+        self.assertEqual((typ, passive), ('B', True))
 
     def test_held_passive_mail_is_forwarded_only_after_release(self):
         """ Real (in-memory) DB: the forward check takes only '$'; the sysop's release makes it '$' """

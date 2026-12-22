@@ -319,16 +319,12 @@ class SystemSchemaFrame(ttk.Frame):
         return items
 
     def _on_menu(self, node_id: str, x_root: int, y_root: int):
-        items = self.menu_items(node_id)
-        if not items:
-            return
-        menu = tk.Menu(self, tearoff=False)
-        for key, callback in items:
-            menu.add_command(label=self._tr(key), command=callback)
-        try:
-            menu.tk_popup(x_root, y_root)
-        finally:
-            menu.grab_release()
+        """PRIO 67: one object menu for all boxes (gui/gui_classes/guiCL_object_menu.py)"""
+        if getattr(self, '_obj_menu', None) is None:
+            from gui.gui_classes.guiCL_object_menu import ObjectMenu
+            self._obj_menu = ObjectMenu(self, lambda nid: [('action', key, cb) for key, cb in self.menu_items(nid)],
+                                        self._tr, bind=False)
+        self._obj_menu.popup(node_id, x_root, y_root)
 
     def _open_full(self):
         """Compact view (side tab): open the system schema window or bring it to the front."""

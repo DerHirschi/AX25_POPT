@@ -133,7 +133,12 @@ class KernelTun:
                 continue        # IPv6 etc. (TNN counts it as header error; nothing to route)
             self.frames_rx += 1
             self.bytes_rx += len(data)
-            self._post(bytes(data))
+            try:
+                self._post(bytes(data))
+            except Exception as ex:     # the reader must not die silently: keep reading, show the error
+                if not self.error:
+                    logger.error(f'IP: kernel interface {self.dev}: datagram not passed on: {ex!r}', exc_info=True)
+                self.error = f'post: {ex!r}'
 
     def write(self, datagram: bytes) -> bool:
         fd = self.fd

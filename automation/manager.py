@@ -6,7 +6,7 @@ alarms, sensor store) and the local action executors.
 Rules: the predefined alarm outputs of the GPIO settings (automation/gpio_actions.py, rebuilt
 when the GPIO configuration changes) plus own rules (set_user_rules; storage and editor follow).
 
-Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg (local) and beacon, aprs_beacon,
+Executors: gpio_follow, gpio_set, gpio_pulse, var, sysop_msg, text_variant (local) and beacon, aprs_beacon,
 automail (radio, S4d; only after the send brake of the engine). connect_cmd has no executor yet
 (scheduler type CMD): the engine logs it. Radio actions use the existing configurations and the
 same gates as the scheduler (global beacon switch, enabled, own call set).
@@ -25,6 +25,7 @@ import time
 from datetime import datetime
 
 from automation.gpio_actions import GpioFollowExecutor, rules_from_gpio_cfg
+from automation.plan_provider import RuleProvider
 from automation.rules import Facts, RuleEngine
 from automation.sensors import STORE, TEXT
 from cfg.log_helpers import Throttle, log_throttled
@@ -82,10 +83,14 @@ class AutomationManager:
             'gpio_pulse': self._exec_gpio_pulse,
             'var': self._exec_var,
             'sysop_msg': self._exec_sysop_msg,
+            'text_variant': self._exec_text_variant,
             'beacon': self._exec_beacon,
             'aprs_beacon': self._exec_aprs_beacon,
             'automail': self._exec_automail,
         })
+        # PRIO 69 S3: rules with a time trigger as observe entries in the planner (display only)
+        self.plan_provider = RuleProvider(self.engine.rules, clock)
+        self.engine.on_result = self.plan_provider.on_result
 
     # ------------------------------------------------------------ rules
     def set_user_rules(self, rules):
@@ -113,8 +118,25 @@ class AutomationManager:
                 self._reload(gpio)
             except Exception as ex:             # a broken config must not stop the core loop
                 log_throttled(logger, logging.ERROR, 'automation_reload', LOG_TAG + f"reload: {ex}")
+            self._plan_sync()
+        elif self.plan_provider.planner is None:
+            self._plan_sync()
         self.engine.tick()
         self._pulse_tick()
+
+    def _plan_sync(self):
+        """ register at the planner of the scheduler tasker (once it exists), then keep it up to date """
+        try:
+            prov = self.plan_provider
+            if prov.planner is None:
+                tasker = getattr(self._get_ph(), 'get_scheduled_tasker', lambda: None)()
+                planner = getattr(tasker, 'get_planner', lambda: None)() if tasker is not None else None
+                if planner is None or not prov.attach(planner):
+                    return
+            prov.sync()
+        except Exception as ex:                 # the planner is display only: never stop the rules
+            log_throttled(logger, logging.ERROR, 'automation_planner', LOG_TAG + f"planner: {ex!r}",
+                          throttle=self._throttle)
 
     # ------------------------------------------------------------ alarms
     def set_alarm(self, name, value=True):
@@ -213,6 +235,20 @@ class AutomationManager:
         api = getattr(self._get_ph(), 'api', None)
         if hasattr(api, 'sysmsg_to_gui'):
             api.sysmsg_to_gui(f"Automation: {text}")
+
+    def _exec_text_variant(self, act, event, rule):
+        """ P52-3: station text variant of an own station (DX mode, GPIO, sensor). 'on' sets it, 'off' ends it,
+        but only while it is still this rule's variant (a later TEXT VAR or another rule wins). Runtime only. """
+        from cli import station_texts
+        call, variant = str(act.get('call', '')).strip().upper(), act.get('variant')
+        if event == 'on':
+            if not station_texts.set_active_variant(call, variant):
+                self._skip(rule, f"text variant {variant!r} for {call!r} not valid")
+                return
+            logger.info(LOG_TAG + f"rule {rule['id']!r}: {call} texts '{variant}'")
+        elif station_texts.get_active_variant(call) == variant:
+            station_texts.set_active_variant(call, '')
+            logger.info(LOG_TAG + f"rule {rule['id']!r}: {call} texts normal again")
 
     # ------------------------------------------------------------ radio (after the send brake)
     def _skip(self, rule, text):

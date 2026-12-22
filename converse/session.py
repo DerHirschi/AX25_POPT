@@ -33,6 +33,7 @@ class LocalUser:
         self.lines_tx   = 0
         self.dropped    = 0             # lines dropped by the flood protection
         self.tag        = ''            # shown in /who on this host, e.g. 'web' (PRIO 42)
+        self.on_air     = False         # on a radio port: no lines of internet links (radio boundary)
         self.local_only = False         # True: nothing of this user goes to the host links
         self._rate      = deque()
         self._rate_warned = False

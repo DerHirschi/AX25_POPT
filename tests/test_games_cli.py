@@ -49,7 +49,7 @@ class TestGameCli(unittest.TestCase):
 
     def test_lobby_and_ai_game(self):
         c, sent = make_cli('DL1ABC')
-        c.cli_exec(b'GAME\r')
+        c.cli_exec(b'GAME L\r')                   # list only (GAME = lobby, PRIO 79)
         t = text(sent)
         self.assertIn('Spiele: POKER CHESS', t)
         self.assertTrue(t.endswith('>'))                 # normal prompt

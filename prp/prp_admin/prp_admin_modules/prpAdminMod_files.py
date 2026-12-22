@@ -19,6 +19,7 @@ RANGE_MAX = 16 * 1024       # v2: max. Bytes pro Bereichs-Request (geht in Teile
 DENIED_NAMES = (
     'userdb*', 'popt_cfg*', '*.popt', '*.key', '*.pem', '*.lock', '*.bak', '*backup*', '*.tmp', 'security',
     'prp_rollback*',        # P3: old port settings waiting for their rollback (prp/prp_admin/port_guard.py)
+    'prp_ui_keys*',         # PRIO 76: pair keys of PRP over UI (prp/prp_ui/ui_sig.py, SECURITY>PRP-23)
 )
 
 

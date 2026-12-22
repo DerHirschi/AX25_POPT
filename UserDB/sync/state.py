@@ -1,0 +1,73 @@
+"""UDS1 state per partner (A3 S1): the receiver's cursor, data/UserDB_sync.json (doc/protokolle/userdb_sync.md 3.1).
+
+    {"v": 1, "partners": {"<CALL>": {"cursor": <rev of the partner>, "last_full": <ts>}}}
+
+Only numbers and calls; the HMAC keys come later (S3, with DEV-Security) and the file is already written with mode
+0600. A broken or missing file means cursor 0 for everybody (the next sync is a full one: harmless, idempotent).
+"""
+import json
+import os
+import threading
+
+from cfg.cfg_fnc import write_file_atomic
+from cfg.constant import CFG_data_path
+from cfg.logger_config import logger
+from UserDB.sync import uds1
+
+STATE_FILE = 'UserDB_sync.json'
+
+
+class SyncState:
+    def __init__(self, path: str = ''):
+        self.path = path or os.path.join(CFG_data_path, STATE_FILE)
+        self._lock = threading.Lock()
+        self._partners = self._load()
+
+    def _load(self) -> dict:
+        try:
+            with open(self.path, encoding='utf-8') as f:
+                raw = json.load(f)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            logger.warning(f"User-DB sync: {self.path} not readable ({type(e).__name__}), cursors start at 0")
+            return {}
+        out = {}
+        partners = raw.get('partners') if isinstance(raw, dict) else None
+        for call, item in (partners.items() if isinstance(partners, dict) else ()):
+            if not uds1.valid_call(call) or not isinstance(item, dict):
+                continue
+            out[call] = {k: v for k, v in item.items()
+                         if k in ('cursor', 'last_full') and isinstance(v, int) and not isinstance(v, bool) and v >= 0}
+        return out
+
+    def _save(self):
+        data = json.dumps({'v': 1, 'partners': self._partners}, sort_keys=True, indent=1).encode('utf-8')
+        write_file_atomic(self.path, lambda f: f.write(data), mode=0o600)
+
+    def cursor(self, partner: str) -> int:
+        with self._lock:
+            return self._partners.get(str(partner).upper(), {}).get('cursor', 0)
+
+    def set_cursor(self, partner: str, rev_to: int, full: bool = False, now: int = 0) -> bool:
+        """ After an applied DATA answer: cursor = rev_to (never backwards; a partner whose rev went down -
+            new DB - is reset with reset()). Returns False for a bad call or value. """
+        partner = str(partner).upper()
+        if not uds1.valid_call(partner) or not isinstance(rev_to, int) or isinstance(rev_to, bool) or rev_to < 0:
+            return False
+        with self._lock:
+            item = self._partners.setdefault(partner, {})
+            item['cursor'] = max(item.get('cursor', 0), rev_to)
+            if full and now:
+                item['last_full'] = int(now)
+            self._save()
+        return True
+
+    def reset(self, partner: str):
+        with self._lock:
+            if self._partners.pop(str(partner).upper(), None) is not None:
+                self._save()
+
+    def partners(self) -> list:
+        with self._lock:
+            return sorted(self._partners)

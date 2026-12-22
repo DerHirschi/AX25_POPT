@@ -57,6 +57,8 @@ class RecordingConn:
         self.l2_end_reason = ''
         self.to_call_str = 'MD1ABC'
         self.app_bind = None        # like AX25Conn without an app binding (TNC2 emulator)
+        self._own_link_reset = False    # like AX25Conn: no own link reset after FRMR running (21.12.)
+        self._digi_rx = False           # like AX25Conn: not the caller's link of a digi (TESTBBS>AX25-13)
         self.is_RNR = state_id in (8, 10, 11, 13, 14, 16)     # own busy: the states 'self not ready'
         self._i_ok = i_ok
         self.state = state_id
@@ -196,6 +198,10 @@ class TestStateTabGolden(unittest.TestCase):
         self.assertIn('send_UA ->5', snap['S01 a rx SABM pf=1 cmd=1'])
         # S5: DISC command is answered with UA, the link ends (state 1)
         self.assertTrue(snap['S05 a rx DISC pf=1 cmd=1'].startswith('send_UA ->1'), snap['S05 a rx DISC pf=1 cmd=1'])
+        # live report 21.12. (TNN 1.79, EAX): FRMR on an established link resets it with SABM(E) (S2), the session
+        # stays; before: DISC (S4), the session was gone
+        for st in range(5, 17):
+            self.assertEqual(snap[f'S{st:02d} a rx FRMR pf=0 cmd=0'], 'link_reset_own ->2')
 
 
 if __name__ == '__main__':

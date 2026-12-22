@@ -17,6 +17,7 @@
 import time
 from datetime import datetime
 
+from core.statistics.audit import ring_events
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
 from core.statistics.types import (ColumnDef, Entity, Kpi, MetricDef, PanelDef, Series, SeriesSet, Snapshot, Table,
@@ -290,6 +291,16 @@ class AutomationStatProvider(StatProvider):
         state = {'rules': len(rules), 'active': sum(1 for r in rules if self._is_active(r['id'])),
                  'brake_denied': self._brake_total()}
         return Snapshot(ts=self._clock(), kpis=[], state={'automation': state})
+
+
+    # ---------------------------------------------------------------- events (PRIO 71 A3)
+    EVENT_SPEC = (('brake', None, 'auto_brake', 'stat_e_auto_brake', 'warn'),
+                  ('action_error', None, 'auto_action_error', 'stat_e_auto_action_error', 'warn'))
+
+    def events(self, start, end, kinds=None):
+        """ per hour: send brake per rule, failed actions per action type """
+        evs = ring_events(self._hours(), start, end, self.EVENT_SPEC)
+        return [e for e in evs if not kinds or e.kind in kinds]
 
 
 def make(popt_core):

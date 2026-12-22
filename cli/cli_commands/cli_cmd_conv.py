@@ -4,6 +4,8 @@ CONV sysop sub commands for the converse host links (TNN syntax, DEV-Converse V2
     CONV C                                  partner list
     CONV C <name> <call> <port> [via ...]   add / change a partner (AX.25)
     CONV C <name> <call> L4 | ACCEPT        over NET/ROM / accept only
+    CONV C <name> <addr> [<tcp port>]       over TCP (PRIO 56, TNN form: the address has a '.' or ':';
+                                            port default 3600; fallback and 'to radio' in the settings)
     CONV C - <name>                         remove a partner
     CONV C <name> ON | OFF                  switch a partner on / off (entry stays)
     CONV H [name | -]                       host name (- = node call)
@@ -59,6 +61,12 @@ def _mmss(sec) -> str:
 
 def _way(row: dict) -> str:
     mode = str(row.get('mode', 'l2'))
+    if mode == 'tcp':
+        addr = str(row.get('addr', ''))
+        way = '{}:{}'.format('[' + addr + ']' if ':' in addr else addr, row.get('tcp_port', ''))
+        if row.get('way') == 'fallback':
+            way = '>' + str(row.get('fallback', '')).upper() + ' ' + way    # bridged by the fallback now
+        return way
     if mode == 'l4':
         return 'L4'
     if mode == 'accept':
@@ -195,8 +203,12 @@ class CliCmdConv(CliModulBase):
         if len(args) == 2 and args[1].upper() in ('ON', 'OFF'):
             on = args[1].upper() == 'ON'
             return self._change('enable_link', 'Partner {} ' + args[1].lower(), name, on)
+        if len(args) == 2 and ('.' in args[1] or ':' in args[1]):
+            return self._tcp_partner(name, [], args[1])
         if len(args) < 3:
-            return ' # CONV C <name> <call> <port> [via ...] | L4 | ACCEPT\r'
+            return ' # CONV C <name> <call> <port> [via ...] | L4 | ACCEPT | <addr> [<tcp port>]\r'
+        if '.' in args[1] or ':' in args[1]:
+            return self._tcp_partner(name, args[2:], args[1])
         call, way = args[1].upper(), args[2].upper()
         entry = dict(name=name, call=call, mode='l2', port_id=-1, via=[])     # 'enabled' kept by set_link
         if way in MODES:
@@ -209,6 +221,23 @@ class CliCmdConv(CliModulBase):
             except ValueError:
                 return ' # CONV C <name> <call> <port> [via ...] | L4 | ACCEPT\r'
             entry['via'] = [v.upper() for v in args[3:] if v.upper() != 'VIA']
+        return self._change('set_link', 'Partner {} set', entry, label=name)
+
+    def _tcp_partner(self, name: str, rest: list, addr: str) -> str:
+        """ CONV C <name> <addr> [<tcp port>] (TNN: CONV C <cname> <hostname> <port>) """
+        from cfg.converse_cfg import parse_tcp_target, TCP_PORT_DEFAULT
+        if len(rest) > 1:
+            return ' # CONV C <name> <addr> [<tcp port>]\r'
+        target = parse_tcp_target(addr if not rest else '{}:{}'.format(
+            '[' + addr + ']' if ':' in addr and not addr.startswith('[') else addr, rest[0]))
+        if target is None:
+            return ' # Error: address or TCP port invalid (port 1..65535, default {})\r'.format(TCP_PORT_DEFAULT)
+        rows = self._call('link_rows') or []
+        old = next((r for r in rows if r.get('name') == name and r.get('mode') == 'tcp'), {})
+        # a changed address keeps call, fallback and 'to radio' of the partner (set in the settings)
+        entry = dict(name=name, call=old.get('call', ''), mode='tcp', port_id=old.get('port_id', -1),
+                     via=list(old.get('via') or []), addr=target[0], tcp_port=target[1],
+                     fallback=old.get('fallback', ''), to_radio=old.get('to_radio', False))
         return self._change('set_link', 'Partner {} set', entry, label=name)
 
     # CONV H

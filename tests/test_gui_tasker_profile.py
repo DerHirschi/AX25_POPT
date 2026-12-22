@@ -87,13 +87,22 @@ class TestTaskerProfile(unittest.TestCase):
 
         tasker = GuiTasker.__new__(GuiTasker)
         tasker._profiler = Prof()
+        tasker._logTag = 'GUI-Tasker: '
+        planned = []
+
+        class Win:
+            def after(self, delay, fnc):
+                planned.append(fnc)
+        tasker._gui_main_win = Win()
 
         def boom():
             raise RuntimeError('x')
         tasker._tasker_loop = boom
-        with self.assertRaises(RuntimeError):
+        # PRIO 70 K1: the error is logged and the next round is planned (before, it ended the loop)
+        with self.assertLogs('PoPT', level='ERROR'):
             tasker.tasker()
         self.assertEqual(stops, [-1.0])
+        self.assertEqual(planned, [tasker.tasker])
 
 
 if __name__ == '__main__':

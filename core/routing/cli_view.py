@@ -586,6 +586,8 @@ def show_auto(snap: dict) -> str:
         f"Autorouting: {modes}",
         f"Filter:      {km}, unknown distance {'accepted' if cfg.get('unknown') else 'refused'}, "
         f"max {cfg.get('max_links')} links, removed after {cfg.get('idle_min')} min without link",
+        f"C-Text:      held on auto ports, " + (', '.join(f'P{p}={v}s' for p, v in sorted(
+            (cfg.get('ctext_hold') or {}).items())) or 'by port type (IP 3 s, radio <=1200 Bd 15 s, else 6 s)'),
         f"Locks:       export {'on' if cfg.get('lock_export') else 'off'}, "
         f"transit {'on' if cfg.get('lock_transit') else 'off'} (auto links against all other links)",
     ]

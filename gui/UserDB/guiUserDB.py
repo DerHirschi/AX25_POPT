@@ -1028,6 +1028,10 @@ class UserDB(tk.Toplevel):
         )
         self._user_db.set_location_fm_locator(self.current_ent.call_str)
         self._user_db.set_distance(self.current_ent.call_str)
+        # A3 S0: public fields the sysop changed here are kept by the sysop (source M, never overwritten)
+        note = getattr(self._user_db, 'note_local_edit', None)
+        if callable(note):
+            note(self.current_ent.call_str, 'M')
         # self._root_win.gui_set_distance()
 
     def _clean_ent(self):

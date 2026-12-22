@@ -71,10 +71,14 @@ def path_text(call: str, digis=()) -> str:
     return text
 
 
+FRMR_INFO_MAX = 5       # FRMR information field: 3 bytes (modulo 8), 5 bytes (modulo 128)
+
+
 def status_text(channel: int, event: str, call: str, digis=(), frmr: bytes = b'') -> str:
     text = f'({channel}) {EVENT_TEXT[event]} {path_text(call, digis)}'
     if event in (EV_FRMR_FM, EV_FRMR_TO):
-        text += ' (' + ''.join(f'{b:02X}' for b in bytes(frmr)[:3]) + ')'
+        # the whole FRMR information field: 3 bytes (modulo 8) or 5 bytes (modulo 128, EAX.25; AX25>TNC-13)
+        text += ' (' + ''.join(f'{b:02X}' for b in bytes(frmr)[:FRMR_INFO_MAX]) + ')'
     return text
 
 

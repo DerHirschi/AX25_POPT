@@ -3,6 +3,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 host, an address or a port - not in the picture, not in the detail text. Tested against the real server on the
 stub of DEV-Multicast (tests/mcast_fake.py, McastEnv), calls MD<n>xxx, addresses RFC 5737."""
 import os
+import time
 import unittest
 from types import SimpleNamespace as NS
 
@@ -120,7 +121,14 @@ class TestWindow(unittest.TestCase):
                 for _ in range(2):
                     win._next = 0.0
                     win.tasker()
-                win.update()
+                # under load the window is not mapped after one update(): redraw() skips a canvas < 50 px
+                # (flaky in the full suite, CORE>GUI-10). Wait for the real size, then draw.
+                for _ in range(250):
+                    win.update()
+                    if win.canvas.winfo_width() >= 50 and win.canvas.winfo_height() >= 50:
+                        break
+                    time.sleep(0.02)
+                win.redraw()
                 self.assertTrue(win.canvas.find_withtag('n:m:0:MD1AAA'))
                 server.mcast_member_rows.side_effect = RuntimeError('lock')
                 win._next = 0.0

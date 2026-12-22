@@ -275,6 +275,8 @@ CLI_DEF_CMD_BOX = ['QUIT',
                    'LOGOUT',
                    'UDB',
                    'CONVERS',
+                   'L',
+                   'S',
                    ]
 
 CLI_DEF_CMD_MCAST = ['QUIT',

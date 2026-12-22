@@ -5,6 +5,7 @@
 Schickt eine Zeile an eine Station, die gerade mit diesem Knoten verbunden
 ist (siehe USER). Ohne SSID trifft TALK die Station nur, wenn sie genau
 einmal verbunden ist; sonst das Rufzeichen mit SSID angeben.
-CH macht dasselbe über die Kanalnummer.
+CH macht dasselbe über die Kanalnummer. Schreibt die Station gerade
+(Mail, Datei, Login), kommt die Zeile vor ihrem nächsten Prompt an.
 Beispiel:
   TALK MD2ABC Hallo, bist du da?

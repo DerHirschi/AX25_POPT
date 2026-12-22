@@ -194,6 +194,9 @@ class LinksTab(ttk.Frame):
             'Stat: ' + '  '.join(f'{k}={v}' for k, v in peer['stats'].items()),
             f"{s('rt_last_message')}: {peer['last_error'] or '-'}",
         ]
+        if peer.get('connect_tries'):
+            lines.append(s('rt_link_detail_tries').format(tries=peer['connect_tries'],
+                                                         pause=peer.get('pause_left', 0)))
         routes = []
         for node in self._snap.get('nodes', []):
             for route in node['routes']:

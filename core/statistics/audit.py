@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Callable, Iterable, List, Optional
 
 from core.statistics.periods import MAX_POINTS, bucket_of, bucket_starts
-from core.statistics.types import Kpi, Series, SeriesSet
+from core.statistics.types import Event, Kpi, Series, SeriesSet, Table
 
 AUDIT_SEVERITIES = ('alarm', 'warn', 'info')      # stacking order of the chart, list filter
 DEFAULT_SEVERITIES = ('alarm', 'warn')            # info is off until switched on
@@ -67,10 +67,10 @@ def areas(events) -> List[str]:
 
 
 def filter_events(events, severities: Iterable[str] = DEFAULT_SEVERITIES, area_ids=None, text: str = '',
-                  tr: Callable[[str], str] = None, area_titles: dict = None) -> list:
+                  tr: Callable[[str], str] = None, area_titles: dict = None, kind: str = '') -> list:
     """ [(provider id, Event)] that pass the filters, newest first.
     area_ids None: all areas; text: case-insensitive part of the translated text, the entity or the
-    area title. """
+    area title; kind '' = every kind. """
     sev = set(severities or ())
     wanted = None if area_ids is None else set(area_ids)
     needle = (text or '').strip().casefold()
@@ -80,6 +80,8 @@ def filter_events(events, severities: Iterable[str] = DEFAULT_SEVERITIES, area_i
             continue
         if wanted is not None and pid not in wanted:
             continue
+        if kind and ev.kind != kind:
+            continue
         if needle:
             hay = ' '.join((event_text(ev, tr) if tr else ev.title_key, str(ev.entity_id or ''),
                             str((area_titles or {}).get(pid, pid)))).casefold()
@@ -87,6 +89,26 @@ def filter_events(events, severities: Iterable[str] = DEFAULT_SEVERITIES, area_i
                 continue
         out.append((pid, ev))
     return out
+
+
+def kinds(events, area_ids=None) -> List[str]:
+    """ sorted event kinds of the chosen areas (kind filter) """
+    wanted = None if area_ids is None else set(area_ids)
+    return sorted({ev.kind for pid, ev in events or [] if wanted is None or pid in wanted})
+
+
+EXPORT_COLUMNS = ('stat_win_ev_time', 'stat_audit_c_severity', 'stat_win_ev_area', 'stat_win_ev_text',
+                  'stat_audit_c_entity')
+
+
+def to_table(events, tr: Callable[[str], str], area_titles: dict = None) -> Table:
+    """ the shown list as a Table for core/statistics/csv_export.write (labels {'__columns__': ...});
+    only what the list shows - the providers' texts are already free of secrets """
+    rows = []
+    for pid, ev in events or []:
+        rows.append([datetime.fromtimestamp(ev.ts).strftime('%Y-%m-%d %H:%M:%S'), tr(f'stat_audit_sev_{severity(ev)}'),
+                     (area_titles or {}).get(pid, pid), event_text(ev, tr), str(ev.entity_id or '')])
+    return Table('audit', rows)
 
 
 def resolution_for(start: float, end: float) -> str:
@@ -133,3 +155,25 @@ def tiles(events, notices=None, area_ids=None) -> list:
                                      severity='alarm' if alarm_n else ('warn' if open_n else 'ok'),
                                      cli_label='Notices', public=False)))
     return out
+
+
+# ---------------------------------------------------------------- PRIO 71 A3: events from hourly rings
+def ring_events(hours, start: float, end: float, spec) -> list:
+    """ Events from an hourly ring (HourlyCounters.hours(): [(hour start, {'prefix:entity': n})]).
+    spec: [(prefix, entities or None, kind, title_key, severity)]; one event per hour and ring key with
+    n > 0, args {'n': n, 'entity': entity}, time = hour start (at least start, so the chart counts it).
+    Providers that count per hour use this for StatProvider.events(). """
+    out = []
+    for hour, counts in hours or []:
+        if hour >= end or hour + 3600 <= start:
+            continue
+        ts = max(float(hour), float(start))
+        for key, n in sorted((counts or {}).items()):
+            if not n:
+                continue
+            prefix, _sep, entity = str(key).partition(':')
+            for s_prefix, entities, kind, title_key, sev in spec:
+                if prefix == s_prefix and (entities is None or entity in entities):
+                    out.append(Event(ts, kind, title_key, {'n': int(n), 'entity': entity}, entity or None, sev))
+                    break
+    return sorted(out, key=lambda ev: ev.ts)

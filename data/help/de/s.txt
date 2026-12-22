@@ -1,0 +1,13 @@
+# PoPT CLI-Hilfe (s, de) - Zeilen <= 79 Zeichen, siehe data/help/README.txt
+@short Nachricht senden (persoenlich oder Bulletin)
+@syntax S <ziel>
+@syntax S <ziel>@<bbs>
+@see SP, SB, SR
+Sendet wie bei FBB: Ist <ziel> ein Rufzeichen (es enthaelt eine Ziffer),
+wird es eine persoenliche Nachricht wie mit SP, sonst ein Bulletin in die
+Rubrik <ziel> wie mit SB. Danach geht es wie bei SP bzw. SB weiter.
+Du brauchst dafuer das Recht fuer SP bzw. SB.
+Beispiele:
+  S MD1ABC          persoenlich an MD1ABC
+  S MD1ABC@MD1NOD   persoenlich an MD1ABC in der Mailbox MD1NOD
+  S ALLE@WW         Bulletin in die Rubrik ALLE

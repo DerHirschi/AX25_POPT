@@ -31,6 +31,7 @@ from cfg.string_tab_stat import STR_TABLE_STAT
 from cfg.string_tab_bbs import STR_TABLE_BBS
 from cfg.string_tab_direwolf import STR_TABLE_DIREWOLF
 from cfg.string_tab_ft import STR_TABLE_FT
+from cfg.string_tab_printer import STR_TABLE_PRINTER
 from cfg.string_tab_wizard import STR_TABLE_WIZARD
 from cfg.string_tab_userdb import STR_TABLE_USERDB
 from cfg.string_tab_aprs import STR_TABLE_APRS
@@ -6928,6 +6929,8 @@ STR_TABLE.update(STR_TABLE_FT)
 STR_TABLE.update(STR_TABLE_RIGHTS)
 # DEV-CLI (PRIO 52 P52-4, station settings tab "Text variants"), see cfg/string_tab_stationtext.py
 STR_TABLE.update(STR_TABLE_STATIONTEXT)
+# DEV-TNC (R40 printer: settings page, print results), see cfg/string_tab_printer.py
+STR_TABLE.update(STR_TABLE_PRINTER)
 
 logger.info("Building Sting Tab / Translation Tab.. Done..")
 

@@ -18,7 +18,7 @@ import queue
 import threading
 import time
 
-from ax25.ax25Error import AX25DeviceFAIL, log_device_fail, fmt_addr
+from ax25.ax25Error import AX25DeviceERROR, AX25DeviceFAIL, log_device_fail, fmt_addr
 from ax25.ax25_ports.ax25Port import AX25Port
 from ax25.ax25_ports.ax25Port_Classes import RxBuf
 from ax25.ax25_ports.telnet.config import normalize_telnet_cfg, FIXED_PORT_PARAMS, link_port_allowed, PORT_TYPE
@@ -55,6 +55,7 @@ def enforce_fixed_params(port_id: int) -> dict:
 class TelnetPort(AX25Port):
     is_virtual_port = True          # not a radio port (port selection lists filter this)
     port_kind = PORT_TYPE
+    supports_reconnect = True       # a server that gave up is restarted by the port thread (X3b, CLEANUP>TELNET-1)
 
     def __init__(self, port_id: int, port_handler, server_factory=None):
         enforce_fixed_params(port_id)
@@ -130,6 +131,20 @@ class TelnetPort(AX25Port):
             raise AX25DeviceFAIL
         self.device_is_running = True
 
+    def _device_reopen(self):
+        """ X3b hook (port thread): the server gave up - end its sessions, start a new server (init()). """
+        server = self.server
+        if server is not None and not self._server_stopped:
+            self._server_stopped = True
+            try:
+                server.stop()
+            except Exception as ex:
+                logger.error(f'Port {self.port_id}: Telnet: server stop: {ex}')
+        self._end_sessions('error')         # their sockets are closed; logout entries, calls free again
+        self.server = None
+        self.device_is_running = False
+        self.init()
+
     def close_device(self):
         """ Called from the port manager (any thread) and again by the port thread after its loop ended.
         Sessions are only torn down in the port thread (T15): it owns the virtual stations. """
@@ -155,6 +170,8 @@ class TelnetPort(AX25Port):
             self._stations.pop(call, None)
             self.release_call(call)
             station.disconnect()
+            # the DISC must still reach the node link, else it stays and blocks this call (server restart)
+            self._rx_frames.extend(station.take_rx_frames())
             session.end(by)
             if server is not None:
                 server.session_ended(session, by, station.rx_bytes, station.tx_bytes)
@@ -292,6 +309,10 @@ class TelnetPort(AX25Port):
     def _rx(self):
         if self._port_thread is None:
             self._port_thread = threading.get_ident()
+        server = self.server
+        if server is not None and not self._server_stopped and getattr(server, 'failed', ''):
+            # the server loop gave up: report it like a lost device, the port loop restarts it with backoff
+            raise AX25DeviceERROR(f'Telnet server: {server.failed}', self)
         self._handle_cmds()
         now = time.monotonic()
         if now >= self._next_tick:

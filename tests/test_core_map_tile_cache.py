@@ -1,12 +1,12 @@
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
-"""PRIO 27: disk cache for map tiles (gui/MapView/tile_disk_cache.py). Fake server and clock, temp folder."""
+"""PRIO 27: disk cache for map tiles (core/map/tile_disk_cache.py, before gui/MapView). Fake server and clock, temp folder."""
 import os
 import shutil
 import tempfile
 import threading
 import unittest
 
-from gui.MapView import tile_disk_cache as tdc
+from core.map import tile_disk_cache as tdc
 
 URL = 'https://tile.example.test/{z}/{x}/{y}.png'
 DAY = 24 * 3600
@@ -147,6 +147,29 @@ class TestLru(Base):
         self.assertFalse(any(n.endswith('.tmp') for n in os.listdir(folder)))
 
 
+class TestQuietPaths(Base):
+    """ AP-10: the two quiet excepts - missing meta file counts the image alone; a file that cannot be
+    removed is logged (throttled DEBUG), a file already gone is not. """
+    def test_tile_without_meta_counts_image(self):
+        self.cache.get(URL, 1, 1, 1, UA)
+        img = self.cache._path(URL, 1, 1, 1)
+        os.remove(self.cache._meta_path(img))
+        fresh = tdc.TileDiskCache(self.dir, 10 * 1024 * 1024, http_get=self.server, clock=self.clock)
+        self.assertEqual(fresh.size(), os.path.getsize(img))
+
+    def test_remove_gone_quiet_other_error_logged(self):
+        from unittest import mock
+        img = os.path.join(self.dir, 'gone.img')
+        with mock.patch('core.map.tile_disk_cache.log_throttled') as logged:
+            self.cache._remove(img)                         # neither file there: quiet
+        logged.assert_not_called()
+        with mock.patch('core.map.tile_disk_cache.os.remove', side_effect=PermissionError('ro')), \
+                mock.patch('core.map.tile_disk_cache.log_throttled') as logged:
+            self.cache._remove(img)
+        self.assertEqual(logged.call_count, 2)
+        self.assertIn('not removed (PermissionError)', logged.call_args[0][3])
+
+
 class TestThreads(Base):
     def test_parallel_gets(self):
         errors = []
@@ -179,6 +202,18 @@ class TestShared(unittest.TestCase):
             self.assertTrue(cache.root.endswith('map_tiles'))
         finally:
             tdc._shared['cache'] = saved
+
+
+class TestMovedModule(unittest.TestCase):
+    """ PRIO 66: the old name gui.MapView.tile_disk_cache is the same module object as core.map.tile_disk_cache,
+    so the one shared cache stays one (GUI map and web map). """
+    def test_old_name_same_module(self):
+        import importlib
+        old = importlib.import_module('gui.MapView.tile_disk_cache')
+        self.assertIs(old, tdc)
+        self.assertIs(old.shared_cache, tdc.shared_cache)
+        from gui.MapView.tile_disk_cache import shared_cache
+        self.assertIs(shared_cache, tdc.shared_cache)
 
 
 if __name__ == '__main__':

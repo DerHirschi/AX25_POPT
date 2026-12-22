@@ -3,6 +3,8 @@
 @syntax CH <channel> <message>
 @see LCSTATUS, CONV
 Sends one line to the station connected on terminal channel <channel> of
-this PoPT (see LCSTATUS). Not to your own channel.
+this PoPT (see LCSTATUS). Not to your own channel. If the station is busy
+(mail, file, login), the line arrives before its next prompt.
+'# <call> can not get messages now': e.g. in converse.
 Example:
   CH 3 Hello, are you there?

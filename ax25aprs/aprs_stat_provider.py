@@ -20,7 +20,7 @@ from datetime import datetime
 from cfg.constant import SQL_TIME_FORMAT
 from core.statistics.periods import bucket_of, bucket_starts
 from core.statistics.provider import StatProvider
-from core.statistics.types import ColumnDef, Entity, Kpi, MetricDef, Series, SeriesSet, Table, TableDef
+from core.statistics.types import ColumnDef, Entity, Event, Kpi, MetricDef, Series, SeriesSet, Table, TableDef
 from fnc.str_fnc import convert_str_to_datetime
 
 MS_TO_KMH = 3.6
@@ -171,12 +171,14 @@ class APRSStatProvider(StatProvider):
     order = 50
     public = True               # APRS data is public (the stations send it to everyone)
 
-    def __init__(self, get_db, clock=time.time, get_mon_stats=None):
+    def __init__(self, get_db, clock=time.time, get_mon_stats=None, get_ais_events=None):
         """ get_db() -> SQL DB object (sql_db/db_main) or None;
-            get_mon_stats() -> APRSmonStats (monitor counters, G5) or None """
+            get_mon_stats() -> APRSmonStats (monitor counters, G5) or None;
+            get_ais_events() -> [(epoch, kind)] APRS-IS connection history (PRIO 71 A4) or None """
         self._get_db = get_db
         self._clock = clock
         self._get_mon_stats = get_mon_stats
+        self._get_ais_events = get_ais_events
 
     # ---------------------------------------------------------------- DB access
     def _db(self):
@@ -306,6 +308,20 @@ class APRSStatProvider(StatProvider):
                            cli_label='APRS 10 min'))
         return out
 
+    def events(self, start, end, kinds=None):
+        """ PRIO 71 A4: APRS-IS connected / lost / login or connect failed / watchdog (no host, no call) """
+        history = self._get_ais_events() if self._get_ais_events is not None else None
+        out = []
+        for ts, kind in history or ():
+            if kind not in AIS_EVENT_SEVERITY or not start <= ts <= end or (kinds and kind not in kinds):
+                continue
+            out.append(Event(ts, kind, f'stat_e_aprs_{kind}', {}, severity=AIS_EVENT_SEVERITY[kind]))
+        return out
+
+
+AIS_EVENT_SEVERITY = {'ais_up': 'info', 'ais_lost': 'warn', 'ais_login_fail': 'warn',
+                      'ais_connect_fail': 'warn', 'ais_watchdog': 'warn'}
+
 
 def make(popt_core):
     if popt_core is None or not hasattr(popt_core, 'get_database'):
@@ -313,4 +329,8 @@ def make(popt_core):
     def get_mon_stats():
         ais = popt_core.get_aprs_ais() if hasattr(popt_core, 'get_aprs_ais') else None
         return getattr(ais, 'mon_stats', None)
-    return APRSStatProvider(get_db=popt_core.get_database, get_mon_stats=get_mon_stats)
+    def get_ais_events():
+        ais = popt_core.get_aprs_ais() if hasattr(popt_core, 'get_aprs_ais') else None
+        return ais.ais_events() if hasattr(ais, 'ais_events') else None
+    return APRSStatProvider(get_db=popt_core.get_database, get_mon_stats=get_mon_stats,
+                            get_ais_events=get_ais_events)

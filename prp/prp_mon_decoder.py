@@ -16,6 +16,9 @@ und liefert pro AX.25-Frame eine kleine Beschreibung, die die Monitor-Formatter 
                  {'k': 'abort', opt, got, total}                     angefangener Frame per ABORT verworfen
                  {'k': 'crc',   opt, len}                            CRC falsch -> kein PRP, neu suchen
                  {'k': 'gap',   opt, got, total}                     I-Frame verpasst, Frame unvollständig
+                 {'k': 'dgram', opt, answer, service, req_id, counter, req_counter, data, len}
+                                                                     PRP-Datagramm im UI-Frame (OPT 40, PRIO 76)
+                 {'k': 'dgram_bad', opt, why}                        sieht aus wie OPT 40, ist aber kaputt
         'rest':  bytes, Daten außerhalb von PRP-Frames (normaler Text) - oder b''
     }
 
@@ -110,6 +113,8 @@ class PRPMonDecoder:
         from ax25.ax25_util.ax25monitor import eax_mon_view
         src, _marker = eax_mon_view(conf)     # EAX frame of other stations: modulo-128 reading (P0)
         modulo = 128 if src is not conf else 8
+        if src.get('ctl_flag') == 'UI':
+            return self._feed_ui(conf, src)
         if src.get('ctl_flag') != 'I' or src.get('pid_hex') != '0xf0':
             return None
         payload = bytes(src.get('payload') or b'')
@@ -155,6 +160,26 @@ class PRPMonDecoder:
         if not items and not pending:
             return None
         res = {'dup': False, 'items': items, 'rest': rest}
+        conf['prp_mon'] = res
+        return res
+
+    @staticmethod
+    def _feed_ui(conf, src):
+        """ PRP over UI (OPT 40): one datagram = one UI frame, no link state. Everyone can read it (header and
+        data are plain, the tag only proves the origin). """
+        from prp.prp_ui.frame import PRP_OPT_UI_DGRAM, decode, is_ui_dgram
+        payload = bytes(src.get('payload') or b'')
+        if src.get('pid_hex') != '0xf0' or not is_ui_dgram(payload):
+            return None
+        try:
+            dg = decode(payload)
+        except ValueError as ex:
+            item = {'k': 'dgram_bad', 'opt': PRP_OPT_UI_DGRAM, 'why': str(ex)}
+        else:
+            item = {'k': 'dgram', 'opt': PRP_OPT_UI_DGRAM, 'answer': dg.answer, 'service': dg.service,
+                    'req_id': dg.req_id, 'counter': dg.counter, 'req_counter': dg.req_counter,
+                    'data': bytes(dg.data), 'len': len(dg.data)}
+        res = {'dup': False, 'items': [item], 'rest': b''}
         conf['prp_mon'] = res
         return res
 
@@ -463,6 +488,12 @@ def _item_line(it):
         return f"{tag} CRC mismatch, not a PRP frame"
     if k == 'gap':
         return f"{tag} incomplete, a frame was not heard ({it['got']}/{it['total']} B)"
+    if k == 'dgram':
+        kind = f"answer to #{it['req_counter']}" if it.get('answer') else 'request'
+        return (f"[PRP-UI] {kind}, service {it['service']}, id {it['req_id']}, #{it['counter']}, "
+                f"{it['len']} B, signed")
+    if k == 'dgram_bad':
+        return f"[PRP-UI] not a valid datagram ({it['why']})"
     info = it.get('info') or {}
     line = f"{tag} {_size_text(it)}"
     if it.get('parts', 1) > 1:
@@ -472,8 +503,24 @@ def _item_line(it):
     return line
 
 
+def _dgram_lines(data: bytes):
+    """ data of a datagram: text if it is printable, else hex (16 bytes per line) """
+    try:
+        text = data.decode('utf-8')
+    except UnicodeDecodeError:
+        text = None
+    if text is not None and all(c.isprintable() or c in '\r\n\t' for c in text):
+        return [line for line in text.replace('\r', '\n').split('\n')]
+    return [data[i:i + 16].hex(' ') for i in range(0, len(data), 16)]
+
+
 def _content_lines(it, mode):
     """ Klartext unter einem kompletten Frame: CLI-ESC immer (gekürzt), Rest nur bei 'full' """
+    if it['k'] == 'dgram':                 # readable for everyone: data always, short mode cut like CLI-ESC
+        lines = _dgram_lines(it.get('data') or b'')
+        if mode == PRP_DEC_SHORT and len(lines) > SHORT_TEXT_LINES:
+            return lines[:SHORT_TEXT_LINES] + [f'... (+{len(lines) - SHORT_TEXT_LINES} lines)']
+        return lines
     lines = (it.get('info') or {}).get('lines') or []
     if not lines:
         return []
@@ -496,7 +543,7 @@ def render_prp_mon(prp_mon: dict, mode: str, more_follows: bool, width: int):
     rest = prp_mon.get('rest') or b''
     blocks = []
     for it in prp_mon.get('items', []):
-        blocks.append((_item_line(it), _content_lines(it, mode) if it['k'] == 'frame' else []))
+        blocks.append((_item_line(it), _content_lines(it, mode) if it['k'] in ('frame', 'dgram') else []))
     out = ''
     for n, (line, content) in enumerate(blocks):
         last = n == len(blocks) - 1 and not content and not rest and not more_follows

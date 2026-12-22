@@ -21,6 +21,7 @@ from poptGPIO import gpio_backend as gb
 from poptGPIO import poptGPIO_main as main_mod
 from poptGPIO.gpio_backend import FakeBackend
 from poptGPIO.gpio_worker import GpioWorker
+from tests.log_assert import assert_no_logs
 
 
 def pin(n, **kw):
@@ -718,7 +719,7 @@ class ShutdownAfterReinitTest(unittest.TestCase):
         w.apply({17: False}, {22: (False, False)})
         self.assertTrue(w.flush())                       # apply done: 17 low and released
         w._rest_pending[17] = False                      # as if the apply was still pending
-        with self.assertNoLogs(logger, level='ERROR') if hasattr(self, 'assertNoLogs') else _nullctx():
+        with assert_no_logs(self, logger, level='ERROR'):
             self.assertTrue(w.shutdown({22: False}))
         self.assertFalse(be.level[17])
         self.assertEqual(be.held_pins(), set())

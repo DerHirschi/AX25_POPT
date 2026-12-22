@@ -16,6 +16,7 @@ import sys
 from dataclasses import dataclass, field
 
 from ax25.ax25_netrom.codec import is_valid_call
+from core.routing.config import CTEXT_HOLD_MAX
 from core.routing.config import LINK_TYPES, LOCAL_LINK_TYPES, CHECK_LIMITS, AUTO_LIMITS, BEACON_LIMITS, \
     norm_alias
 from core.routing.constants import PARAM_LIMITS
@@ -179,6 +180,12 @@ def validate(draft: dict, ports=None, node_stations=None, platform: str | None =
         if number is None or not low <= number <= high:
             add(Problem(ERROR, f'auto {key}', 'rt_val_param_range', dict(name=key, low=low, high=high,
                                                                          value=auto.get(key))))
+    holds = auto.get('ctext_hold', {})
+    for port_id, secs in (holds.items() if isinstance(holds, dict) else ()):
+        number = _int(secs)
+        if number is None or not 0 <= number <= CTEXT_HOLD_MAX:
+            add(Problem(ERROR, f'auto ctext_hold {port_id}', 'rt_val_param_range',
+                        dict(name=f'ctext_hold {port_id}', low=0, high=CTEXT_HOLD_MAX, value=secs)))
     auto_ports = {}
     for port_id, mode in dict(auto.get('ports', {}) or {}).items():
         port_id, mode = _int(port_id), _int(mode)

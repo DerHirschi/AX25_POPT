@@ -132,6 +132,18 @@ class AreaHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
     # ------------------------------------------------------------------ connection limits
     def verify_request(self, request, client_address) -> bool:
+        """ socketserver calls this outside its try: an error here would end serve_forever for good
+        (CLEANUP>WEB-4 L6). Fail closed: any error refuses the connection and is logged. """
+        try:
+            return self._verify(request, client_address)
+        except Exception as ex:     # noqa: BLE001 - fail closed, the accept loop must go on
+            log_throttled(logger, logging.ERROR, ('web_verify', self.listener.area, ex.__class__.__name__),
+                          f'Web {self.listener.area}: connection check failed for '
+                          f'{mask_host(str(client_address[0]) if client_address else "")} '
+                          f'({ex.__class__.__name__}) - refused', exc_info=True)
+            return False
+
+    def _verify(self, request, client_address) -> bool:
         peer = _norm_ip(client_address[0])
         if not self.listener.security_on:
             return False                    # security switched off at run time: no service (R18 S4)
@@ -638,19 +650,28 @@ class WebListener:
         self.server.serve_forever(poll_interval=0.5)
 
     def _reaper(self):
+        """ Deadlines, tick hooks, security switch. Every round is guarded on its own (CLEANUP>WEB-4 L6): if
+        this thread died, slow clients would keep their max_conn slots for good and the page would take
+        nothing any more. """
         while self._running.is_set():
             server = self.server
             if server is None:
                 break
-            now = time.monotonic()
-            server.reap(now)
-            if self.tick_hooks and now - self._ticked >= TICK_INTERVAL:
-                self._ticked = now
-                self._run_hooks(self.tick_hooks, 'tick')
-            if now - self._security_checked >= SECURITY_CHECK_INTERVAL:
-                self._security_checked = now
-                self.check_security()
+            try:
+                self._reap_round(server, time.monotonic())
+            except Exception as ex:     # noqa: BLE001 - next round tries again, logged throttled
+                log_throttled(logger, logging.ERROR, ('web_reaper', self.area, ex.__class__.__name__),
+                              f'Web {self.area}: reaper round failed ({ex.__class__.__name__})', exc_info=True)
             time.sleep(REAPER_INTERVAL)
+
+    def _reap_round(self, server, now: float):
+        server.reap(now)
+        if self.tick_hooks and now - self._ticked >= TICK_INTERVAL:
+            self._ticked = now
+            self._run_hooks(self.tick_hooks, 'tick')
+        if now - self._security_checked >= SECURITY_CHECK_INTERVAL:
+            self._security_checked = now
+            self.check_security()
 
     def check_security(self):
         """ Security switched off (or back on) at run time: refuse new connections while it is off. """

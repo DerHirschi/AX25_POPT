@@ -153,3 +153,46 @@ class TestCoreWrappers(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestFailingTask(unittest.TestCase):
+    """ CLEANUP>CORE-7 M1 (R38): a task that raises must not end the round - the other tasks of the round
+    still run, and the log line names the failing task (throttled per task) """
+
+    @staticmethod
+    def _exc_logs(log):
+        return [c for c in log.call_args_list if isinstance(c.args[2], tuple) and c.args[2][0] == 'core_tasker_exc']
+
+    def test_queued_task_raises_others_run_and_name_logged(self):
+        tasker = _tasker(_Handler())
+        done = []
+
+        def bad_task():
+            raise ValueError('boom')
+
+        tasker._tasker_q.buffer_write(lambda: done.append('before'))
+        tasker._tasker_q.buffer_write(bad_task)
+        tasker._tasker_q.buffer_write(lambda: done.append('after'))
+        with mock.patch.object(ct, 'log_throttled') as log:
+            tasker.popt_core_task()
+        self.assertEqual(done, ['before', 'after'])
+        logs = self._exc_logs(log)
+        self.assertEqual(len(logs), 1)
+        self.assertIn('bad_task', logs[0].args[2][1])        # throttle key per task
+        self.assertIn('bad_task', logs[0].args[3])           # and the name in the text
+        self.assertTrue(tasker._tasker_q.is_empty)
+
+    def test_timed_step_raises_later_steps_and_queue_run(self):
+        tasker = _tasker(_Handler())
+        done = []
+
+        def broken_tick():
+            raise AttributeError('no bbs')
+
+        tasker._prio_task = broken_tick
+        tasker._30sec_task = lambda: done.append('30s')
+        tasker._tasker_q.buffer_write(lambda: done.append('queued'))
+        with mock.patch.object(ct, 'log_throttled') as log:
+            tasker.popt_core_task()
+        self.assertEqual(done, ['30s', 'queued'])
+        self.assertIn('broken_tick', self._exc_logs(log)[0].args[3])

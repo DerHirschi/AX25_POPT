@@ -60,6 +60,7 @@ class BBSccSettings(ttk.Frame):
             yscrollcommand=tree_scrollbar.set
         )
         self._cc_tree.pack(side=tk.LEFT, expand=True, fill=tk.BOTH)
+        tree_scrollbar.config(command=self._cc_tree.yview)      # BS0 F10: the bar did not move the list
         tree_scrollbar.pack(side=tk.LEFT, fill=tk.Y)
 
         self._cc_tree.heading('c1', text=self._getTabStr('to'),  command=lambda: self._sort_entry('c1', self._cc_tree))
