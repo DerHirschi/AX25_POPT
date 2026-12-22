@@ -1,6 +1,7 @@
 """ 7PLUS codec (fnc/sevenplus.py): check values with the test vectors of the clean-room description,
     RADIX216, header/footer, parts, line numbers, 1-character repair, limits, names. Only self-made test data. """
 import random
+import time
 import unittest
 
 from fnc import sevenplus as sp
@@ -257,6 +258,49 @@ class TestRepair(unittest.TestCase):
         del b[10:12]
         r = sp.decode_mails([_join(a), _join(b)])[0]
         self.assertEqual(r.data, self.data)
+
+
+class TestRepairCost(unittest.TestCase):
+    """ DEV-Security review 7plus: MUSS budget per sender, SOLL-1 long header numbers, SOLL-2 device names """
+
+    def test_budget_shared_across_calls(self):
+        data = _data(1240, 41)
+        lines = _lines(sp.encode(data, 'S.BIN')[0])
+        lines[4] = lines[4][:10] + lines[4][11:]
+        mail = _join(lines)
+        now = [0.0]
+        budget = sp.RepairBudget(per_window=2, window_s=600, clock=lambda: now[0])
+        got = [sp.decode_mails([mail], budget=budget)[0].data for _ in range(3)]
+        self.assertEqual(got, [data, data, None])                # third call: the sender's budget is used up
+        now[0] += 300                                            # half the window: one repair again
+        self.assertEqual(sp.decode_mails([mail], budget=budget)[0].data, data)
+        self.assertIsNone(sp.decode_mails([mail], budget=budget)[0].data)
+
+    def test_fake_headers_cost_no_repair(self):
+        fake = _head()[:30] + b'#' + _head()[31:]               # mini check fails, no code line follows
+        budget = sp.RepairBudget(per_window=1)
+        start = time.monotonic()
+        self.assertEqual(sp.decode_mails([_join([fake] * 2000)], budget=budget), [])
+        self.assertLess(time.monotonic() - start, 2.0)
+        self.assertTrue(budget.take())                           # nothing was spent on them
+
+    def test_damaged_header_repaired_when_code_follows(self):
+        data = _data(500, 42)
+        lines = _lines(sp.encode(data, 'H.BIN')[0])
+        lines[0] = lines[0][:25] + b'#' + lines[0][26:]
+        r = sp.decode_mails([_join(lines)])[0]
+        self.assertEqual((r.data, r.repaired), (data, 1))
+
+    def test_long_header_numbers(self):
+        for field in (b'1' * 5000, b'9' * 10):
+            text = b' go_7+. 001 of 001 X.BIN        ' + field + b' 0000 010 (7PLUS v2.2) '
+            line = sp._text_line(text, b'\xdb') if len(text) <= 62 else text + b'\xb0\xb1\xb2\xdb!!!'
+            self.assertEqual(sp.decode_mails([line]), [], len(field))
+
+    def test_windows_device_names(self):
+        for raw, want in (('CON', '_CON'), ('nul.txt', '_nul.txt'), ('COM1.bin', '_COM1.bin'), ('LPT9', '_LPT9'),
+                          ('CONSOLE.txt', 'CONSOLE.txt'), ('../aux', '_aux')):
+            self.assertEqual(sp.safe_name(raw), want, raw)
 
 
 class TestBroken(unittest.TestCase):

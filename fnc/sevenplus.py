@@ -18,9 +18,15 @@ Format in short (details in the spec):
 
 Safety (data from the network): sizes, part counts and repair work are bounded before anything is decoded, the
 file name is reduced to a plain name without any path, nothing is written to disk. Not implemented: .err/.cor.
+For callers that take mails from the network (BBS, DEV-Security review 7plus):
+    - pass one RepairBudget per sender/session, so many small calls cannot add up repair work;
+    - never decode in a port or BBS receive thread;
+    - store files with ax25_ft.ft_rx_guard.sanitize_filename and RxFile, not with the name alone.
 """
 import binascii
 import re
+import threading
+import time
 from dataclasses import dataclass, field
 
 # ---------------------------------------------------------------------------------- format constants
@@ -47,6 +53,7 @@ _MARK_LONG, _MARK_NONE = b'*', b'\xdb'
 
 _FOOT_TIME = re.compile(rb'\[([0-9A-Fa-f]{1,16})\]')
 _NAME_OK = re.compile(r'[A-Za-z0-9_\-]')
+_WIN_RESERVED = {'CON', 'PRN', 'AUX', 'NUL', *(f'COM{i}' for i in range(1, 10)), *(f'LPT{i}' for i in range(1, 10))}
 
 
 class SevenPlusError(ValueError):
@@ -178,6 +185,8 @@ def safe_name(name) -> str:
     name = re.split(r'[/\\:]', str(name))[-1].strip()
     parts = [''.join(ch if _NAME_OK.fullmatch(ch) else '_' for ch in p) for p in name.split('.')]
     parts = [p for p in parts if p.strip('_')]
+    if parts and parts[0].upper() in _WIN_RESERVED:
+        parts[0] = '_' + parts[0]           # CON, NUL, COM1 ... (also with an extension)
     return '.'.join(parts)[:64] or 'unnamed'
 
 
@@ -280,14 +289,39 @@ def _to_bytes(text):
 
 
 class _Budget:
-    def __init__(self, n):
+    """ repairs of one decode_mails() call """
+    def __init__(self, n, shared=None):
         self.left = n
+        self._shared = shared
 
     def take(self) -> bool:
-        if self.left <= 0:
+        if self.left <= 0 or (self._shared is not None and not self._shared.take()):
             return False
         self.left -= 1
         return True
+
+
+class RepairBudget:
+    """ repairs allowed for one source (sender, session) across decode_mails() calls: at most per_window repairs
+        per window_s seconds (token bucket, refilled evenly). Thread-safe. One object per sender, kept by the
+        caller (DEV-Security review 7plus, MUSS). """
+    def __init__(self, per_window: int = MAX_REPAIRS, window_s: float = 600.0, clock=time.monotonic):
+        self._cap = max(0, int(per_window))
+        self._rate = self._cap / max(1.0, float(window_s))
+        self._tokens = float(self._cap)
+        self._clock = clock
+        self._t = clock()
+        self._lock = threading.Lock()
+
+    def take(self) -> bool:
+        with self._lock:
+            now = self._clock()
+            self._tokens = min(float(self._cap), self._tokens + (now - self._t) * self._rate)
+            self._t = now
+            if self._tokens < 1.0:
+                return False
+            self._tokens -= 1.0
+            return True
 
 
 def _checked(line: bytes, accept, budget: _Budget, charset=_CODE_BYTES):
@@ -309,9 +343,13 @@ def _is_foot(line) -> bool:
     return line.lstrip(b' ').startswith(b'stop_7+.')
 
 
-def _parse_head(line: bytes, limits: dict, budget: _Budget):
-    """ _Part from a header line, or None if it is not a valid header (mini check fails, fields wrong) """
-    good, _rep = _checked(line, _mini_ok, budget, _TEXT_SET)
+def _parse_head(line: bytes, limits: dict, budget):
+    """ _Part from a header line, or None if it is not a valid header (mini check fails, fields wrong).
+        budget None: no repair. """
+    if budget is None:
+        good, _rep = (line, False) if _mini_ok(line) else (None, False)
+    else:
+        good, _rep = _checked(line, _mini_ok, budget, _TEXT_SET)
     if good is None:
         return None
     p = good.find(_MARK[:2])
@@ -319,7 +357,8 @@ def _parse_head(line: bytes, limits: dict, budget: _Budget):
     if len(tok) < 8 or tok[0] != b'go_7+.' or tok[2] != b'of':
         return None
     part, total, name, size, block = tok[1], tok[3], tok[4], tok[5], tok[7]
-    if not (part.isdigit() and total.isdigit() and size.isdigit() and re.fullmatch(rb'[0-9A-Fa-f]{1,3}', block)):
+    if not (re.fullmatch(rb'[0-9]{1,3}', part) and re.fullmatch(rb'[0-9]{1,3}', total) and
+            re.fullmatch(rb'[0-9]{1,9}', size) and re.fullmatch(rb'[0-9A-Fa-f]{1,3}', block)):
         return None
     res = _Part(int(part), int(total), name, int(size), int(block, 16))
     res.repaired = int(_rep)
@@ -338,16 +377,29 @@ def _split_parts(raw: bytes, limits: dict, budget: _Budget) -> list:
     parts = []
     cur = None
     expect_long = False
+    pending = None                          # damaged header: repaired only when a good code line follows
     for line in re.split(rb'\r\n|\r|\n', raw):
         if _is_head(line):
-            head = _parse_head(line, limits, budget)
-            if head is not None:            # a new header also ends a part whose footer is missing
+            head = _parse_head(line, limits, None)
+            pending = None
+            if head is None:
+                cur = None
+                if LINE_CHARS - 1 <= len(line) <= LINE_CHARS + 1:
+                    pending = line
+            else:                           # a new header also ends a part whose footer is missing
                 cur = head
                 parts.append(cur)
                 expect_long = cur.long and cur.number == 1
             continue
         if cur is None:
-            continue
+            if pending is None or not _inner_ok(line):
+                continue
+            cur = _parse_head(pending, limits, budget)      # a real part follows: now the repair is worth it
+            pending = None
+            if cur is None:
+                continue
+            parts.append(cur)
+            expect_long = False
         if _is_foot(line):
             good, rep = _checked(line, _mini_ok, budget, _TEXT_SET)
             cur.stop = True
@@ -386,13 +438,14 @@ def _split_parts(raw: bytes, limits: dict, budget: _Budget) -> list:
 
 
 def decode_mails(texts, max_size: int = MAX_FILE_SIZE, max_parts: int = MAX_PARTS, max_files: int = 256,
-                 max_repairs: int = MAX_REPAIRS) -> list:
+                 max_repairs: int = MAX_REPAIRS, budget: RepairBudget = None) -> list:
     """ list of mail texts (str or bytes, in any order, with any other text around) -> list of FileResult,
         one per file (8.3 name, size, part count, lines per part, footer time). Writes nothing.
         Lines of the same part from several mails complement each other; missing parts and lines are listed.
-        Two versions of a file (same name and size, other footer time) are never mixed (Testwache 7P-1). """
+        Two versions of a file (same name and size, other footer time) are never mixed (Testwache 7P-1).
+        budget: the RepairBudget of the sender; repairs need a token from it and from max_repairs. """
     limits = {'max_size': min(int(max_size), MAX_FILE_SIZE), 'max_parts': min(int(max_parts), MAX_PARTS)}
-    budget = _Budget(int(max_repairs))
+    budget = _Budget(int(max_repairs), budget)
     parts = []
     for text in texts:
         raw = _to_bytes(text)
