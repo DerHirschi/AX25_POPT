@@ -9,5 +9,7 @@ se connecte au nœud et te joint avec TALK ou dans CONV.
 Au plus 79 caractères, caractères simples uniquement. Un CQ par indicatif en
 5 minutes, 6 par heure pour tout le nœud. Par radio uniquement, pas par
 Telnet sans login.
+Les 79 caractères valent pour toute la ligne « CQ de <indicatif> : <texte>
+», les autres caractères deviennent '?'.
 Exemples :
   CQ Qui est dans CONV ce soir ?

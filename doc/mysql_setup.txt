@@ -16,9 +16,11 @@ FLUSH PRIVILEGES;
 
 3. Access in PoPT
 -------------------------------------------------------------------------
-Backend, server, database name, user and password are set in the settings
-under "Database" (section db_cfg of the configuration), not in constants.py
-any more.
+Backend, server, database name, user and password are in the section db_cfg
+of the configuration (section "database" of the export), not in constants.py
+any more. There is no settings page for it yet: export the section, change
+it and import it again (Settings > Export/Import or --export-cfg /
+--import-cfg); it applies after a restart of PoPT.
 
 4. BID counter (only if you really need it)
 -------------------------------------------------------------------------
@@ -45,7 +47,7 @@ Restore with PoPT stopped, into a new, empty database:
   mariadb -e "CREATE DATABASE popt_db_restore"
 Give the PoPT user rights on it (GRANT as in section 2), then
   python3 -I tools/popt_dbtool.py --mysql-db popt_db_restore import FOLDER --apply
-and set the database name in the settings under "Database" to
+and set the database name in db_cfg (see section 3) to
 popt_db_restore. An error undoes the whole import; the old database stays
 untouched until you are sure.
 Move SQLite <-> MySQL: export on one side, start and stop PoPT once on the

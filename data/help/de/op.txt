@@ -4,6 +4,7 @@
 @see LANG, ENCODER
 Mit Zahl: lange Ausgaben halten nach so vielen Zeilen an und warten:
   Return = nächste Seite, O = Rest ohne Stopp, A = Abbruch.
+In Mail-Listen: Return = nächste Seite, R <nr> = lesen, A = Abbruch.
 Ohne Zahl: Seitenstopp aus.
 Beispiel:
   OP 20

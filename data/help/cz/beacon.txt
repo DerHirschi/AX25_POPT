@@ -16,6 +16,8 @@ Změny vyžadují SYS nebo právo beacon_sysop. Nový maják: BEACON <port> <min
 <cíl> [via ...], potom se PoPT zeptá na text (jeden řádek, nejvýše 79
 jednoduchých znaků; prázdný ruší). Odesílatelem je značka stanice portu. DEL
 se nejprve zeptá, DEL Y smaže.
+Omezení v CLI: interval 10 až 1440 minut, nejvýše 3 majáky na port;
+beacon_sysop platí jen pro ověřenou značku.
 Příklady:
   BEACON 1 30 BEACON MD1DIG
   BEACON 2 OFF

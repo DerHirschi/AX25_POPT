@@ -3,7 +3,8 @@
 @syntax FWDINFO [STATUS [ALL|<call>]]
 @see SP, SB
 Lists the mail boxes this mail box forwards to: call, address, locator,
-distance and QTH from the User-DB.
+distance and QTH from the User-DB, below that mails and data RX/TX per
+partner.
 FWDINFO STATUS shows the forward state per partner: state, queue PN/BL,
 last and next forward, errors. The sysop also sees hold, the error reason
 and the last events.

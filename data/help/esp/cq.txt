@@ -9,5 +9,7 @@ conecta al nodo y te encuentra con TALK o en CONV.
 Como máximo 79 caracteres, solo caracteres simples. Un CQ por indicativo
 cada 5 minutos, 6 por hora para todo el nodo. Solo por radio, no por Telnet
 sin login.
+Los 79 caracteres valen para toda la línea "CQ de <indicativo>: <texto>";
+los demás caracteres pasan a '?'.
 Ejemplos:
   CQ ¿Quién está en CONV esta noche?
