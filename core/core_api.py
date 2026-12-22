@@ -28,30 +28,49 @@ class CoreAPI:
         return POPT_CFG.get_stationCalls_fm_port(port_id)
 
     # ===============================================
-    def send_UI(self, conf: dict):
+    def send_UI(self, conf: dict) -> bool:
+        """ True only when the UI frame was queued on a port that can send it (KOORDINATION>CORE-20, M8).
+        The reason of a False: send_UI_status(conf) """
+        return self.send_UI_status(conf) == ''
+
+    def send_UI_status(self, conf: dict) -> str:
+        """ '' = queued for TX; else the reason why nothing goes out:
+            'bad_conf'    own_call, add_str or text missing
+            'no_port'     the port does not exist (any more)
+            'device_down' the port's device is not running (its TX queue is dropped while it restarts)
+            'not_queued'  the port refused the frame (no address, encoding error, no AXIP target) """
+        conf = conf or {}
         port_id = conf.get('port_id', 0)
-        ax25_ports = self._port_manager.get_all_ports()
-        if port_id not in ax25_ports:
-            return False
-        if not all((
-                conf.get('own_call', ''),
-                conf.get('add_str', ''),
-                conf.get('text', b'')
-        )):
-            return False
+        if not all((conf.get('own_call', ''), conf.get('add_str', ''), conf.get('text', b''))):
+            return self._send_UI_fail(port_id, 'bad_conf')
         mcast_server = self._get_macast_server()
         if hasattr(mcast_server, 'get_mcast_port_id'):
             if port_id == mcast_server.get_mcast_port_id():
-                mcast_server.send_UI_to_all(conf)
-                return True
-        ax25_ports[port_id].send_UI_frame(
+                # multicast: one frame per member; the server does not report how many went out
+                if mcast_server.send_UI_to_all(conf) is False:
+                    return self._send_UI_fail(port_id, 'not_queued')
+                return ''
+        port = self._port_manager.get_all_ports().get(port_id)
+        if port is None:
+            return self._send_UI_fail(port_id, 'no_port')
+        if not getattr(port, 'device_is_running', True):
+            return self._send_UI_fail(port_id, 'device_down')
+        sent = port.send_UI_frame(
             own_call=conf.get('own_call', ''),
             add_str=conf.get('add_str', ''),
             text=conf.get('text', b'')[:256],
             cmd_poll=conf.get('cmd_poll', (False, False)),
             pid=conf.get('pid', 0xF0),
         )
-        return True
+        if sent is False:
+            return self._send_UI_fail(port_id, 'not_queued')
+        return ''
+
+    @staticmethod
+    def _send_UI_fail(port_id, reason: str) -> str:
+        log_throttled(logger, logging.INFO, ('core_api_send_ui', port_id, reason),
+                      f"CoreAPI: UI frame on port {port_id} not sent: {reason}")
+        return reason
 
     # ===============================================
     def sysmsg_to_gui(self, msg: str = ''):
