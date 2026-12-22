@@ -496,6 +496,26 @@ _ROWS = (
      'лише якщо брокер захищений. Гальмо передачі й блокування діють.',
      'Cualquiera que pueda escribir en tu broker MQTT podrá hacer que esta regla transmita. Actívalo solo '
      'si el broker está protegido. El freno de envío y los bloqueos siguen vigentes.'),
+    ('pl_tr_catchup', 'nachgeholt', 'caught up', 'ingehaald', 'rattrapé', 'dohnáno', 'nadrobione', 'recuperado',
+     'recuperato', 'наверстано', 'надолужено', 'recuperado'),
+    ('pl_opt_catchup', 'Nach einem Ausfall den letzten verpassten Termin einmal nachholen, bis',
+     'After an outage, catch up the last missed date once, up to',
+     'Na een storing de laatst gemiste termijn eenmaal inhalen, tot',
+     'Après une panne, rattraper une fois la dernière date manquée, jusqu’à',
+     'Po výpadku jednou dohnat poslední zmeškaný termín, až', 'Po awarii raz nadrobić ostatni pominięty termin, do',
+     'Após uma falha, recuperar uma vez a última data perdida, até',
+     'Dopo un’interruzione recuperare una volta l’ultima data persa, fino a',
+     'После сбоя один раз наверстать последний пропущенный срок, до',
+     'Після збою один раз надолужити останній пропущений термін, до',
+     'Tras un corte, recuperar una vez la última fecha perdida, hasta'),
+    ('pl_opt_catchup_min', 'min alt', 'min old', 'min oud', 'min', 'min staré', 'min temu', 'min', 'min', 'мин', 'хв',
+     'min'),
+    ('pl_catchup_mon', 'Planer: nachgeholt: {title} (Termin {when})', 'Planner: caught up: {title} (date {when})',
+     'Planner: ingehaald: {title} (termijn {when})', 'Planificateur : rattrapé : {title} (date {when})',
+     'Plánovač: dohnáno: {title} (termín {when})', 'Planista: nadrobione: {title} (termin {when})',
+     'Planejador: recuperado: {title} (data {when})', 'Pianificatore: recuperato: {title} (data {when})',
+     'Планировщик: наверстано: {title} (срок {when})', 'Планувальник: надолужено: {title} (термін {when})',
+     'Planificador: recuperado: {title} (fecha {when})'),
 )
 
 STR_TABLE_PLANNER = {row[0]: tuple(row[1:]) for row in _ROWS}

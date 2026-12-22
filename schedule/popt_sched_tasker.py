@@ -7,14 +7,15 @@ from cfg.constant import TASK_TYP_FWD, TASK_TYP_BEACON, TASK_TYP_MAIL, TASK_TYP_
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from fnc.str_fnc import get_strTab
 from schedule.tasks.APRSbeaconTask import APRSbeaconTask
 from schedule.tasks.AutoConnTask import AutoConnTask
 from schedule import plan_ids
 from schedule.plan_history_file import HistoryFile
 from schedule.plan_observe import ObserveProvider, nightjob_status, source_status
 from schedule.plan_rules import CalendarRule
-from schedule.planner import (Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED, ERROR,
-                              REASON_WINDOW)
+from schedule.planner import (TRIGGER_CATCHUP, Planner, KIND_APRS, KIND_BEACON, KIND_FWD, KIND_MAIL, OK, SKIPPED,
+                              ERROR, REASON_WINDOW)
 from schedule.popt_sched import PoPTSchedule
 from schedule.tasks.BeaconTask import BeaconTask, resolve_beacon_file
 
@@ -83,6 +84,7 @@ class PoPTSchedule_Tasker:
         self._history_file      = HistoryFile()                 # S1b, off by default
         self._history_loaded    = False
         self.planner.add_listener(self._history_record)
+        self.planner.on_catchup = self._catchup_note                # L5: monitor line 'caught up: ...'
         self.apply_planner_cfg()
         self.planner.register(_QueueProvider(self))
         self._observe = [ObserveProvider(src, fnc) for src, fnc in self._observe_sources()]   # S3
@@ -229,16 +231,29 @@ class PoPTSchedule_Tasker:
         return f'task:{typ}'
 
     def _make_action(self, task):
-        return lambda spec, trigger: self._run_task(task) if trigger == 'schedule' else self._manual_task(task)
+        def action(spec, trigger):
+            if trigger == 'schedule':
+                return self._run_task(task)
+            return self._manual_task(task, restart=trigger != TRIGGER_CATCHUP)
+        return action
 
-    def _manual_task(self, task):
-        """ planner.trigger_now: the manual start of the facade (restart the plan, gates, no is_schedule()) """
+    def _catchup_note(self, title, missed_ts):
+        """ L5: one monitor line per caught-up run (sysmsg_to_gui goes through the GUI queue) """
+        api = getattr(self._port_handler, 'api', None)
+        if api is None or not hasattr(api, 'sysmsg_to_gui'):
+            return
+        when = time.strftime('%H:%M', time.localtime(missed_ts))
+        api.sysmsg_to_gui(get_strTab('pl_catchup_mon', POPT_CFG.get_guiCFG_language()).format(title=title, when=when))
+
+    def _manual_task(self, task, restart: bool = True):
+        """ planner.trigger_now: the manual start of the facade (restart the plan, gates, no is_schedule()).
+        restart=False (L5 catchup): the plan keeps its dates, the caught-up run does not move the next one. """
         sched, conf = task[0], task[1]
         typ = conf.get('task_typ', '')
         task_fnc = self._scheduled_tasks.get(typ, None)
         if not callable(task_fnc):
             return ERROR, 'unknown_type'
-        if hasattr(sched, 'manual_trigger'):
+        if restart and hasattr(sched, 'manual_trigger'):
             sched.manual_trigger()
         reason = self._gate_reason(typ, conf)
         res = task_fnc(conf)

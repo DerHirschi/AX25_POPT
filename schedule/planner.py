@@ -63,6 +63,10 @@ REASON_GATE = 'gate'
 REASON_EXCEPTION = 'exception'
 
 CLOCK_FWD_SLACK_S = 600.0           # hunt R43: wall clock ahead of the monotonic clock by more within one tick
+TRIGGER_CATCHUP = 'catchup'
+CATCHUP_BY = 'catchup:planner'      # caller name for the send brake
+CATCHUP_SCAN_S = 120.0              # L5: only entries seen in the first 2 min after the start are caught up
+CATCHUP_SPREAD_MIN_S = 30.0         # L5: gap between two caught-up runs when burst_spread_s is 0 (default)
 REMOTE_PREFIXES = ('prp:', 'mqtt:', 'cli:')
 _ROW_REASONS = (REASON_WINDOW, REASON_PAUSED, REASON_SUSPENDED)     # recorded once per row, counted every time
 LOCAL_ORIGINS = (None, '', 'local')
@@ -208,6 +212,11 @@ class Planner:
         self._stats = {}                                    # kind -> {ok, skipped, error}
         self._paused_by = None                              # GUI-103: who paused all; runtime only (a restart ends it)
         self._last_tick = None                              # (wall, monotonic) of the last tick: clock jumps
+        self._start_t = clock()                             # L5 catchup: only right after the start
+        self._catchup_seen = set()                          # eids looked at (once per start)
+        self._catchup_q = []                                # [run_at, eid, missed_ts], by run_at
+        self._catchup_last = -CATCHUP_SPREAD_MIN_S * 1e6    # run time of the last catchup (spread)
+        self.on_catchup = None                              # callable(title, missed_ts): the monitor line
 
     # ------------------------------------------------------------------ config
     def set_cfg(self, cfg):
@@ -528,6 +537,10 @@ class Planner:
         with self._lock:
             entries = list(self._entries.values())
         self._check_jump(entries, now)
+        try:
+            self._catchup(entries, now)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'planner_catchup', LOG_TAG + f"catchup: {ex!r}", exc_info=True)
         for entry in entries:
             try:
                 if entry.mode == MODE_RUN and entry.enabled:
@@ -607,6 +620,57 @@ class Planner:
                                   LOG_TAG + f"clock jump {entry.title}: {ex!r}")
         with self._lock:
             self._changed()
+
+    # ------------------------------------------------------------------ L5 catchup
+    def _catchup(self, entries, now: float):
+        """ L5 (decision KOORDINATION R43): with catchup 'once' and the history file on, a calendar date (minute
+        raster) missed while PoPT was down runs once right after the start, if it is at most catchup_max_min
+        old and the history holds no record since it. At most one catchup per entry; several are spread by
+        burst_spread_s; radio entries go through the send brake. Off by default. """
+        cfg = self._cfg
+        if cfg['catchup'] == 'once' and cfg['history_file'] and now - self._start_t <= CATCHUP_SCAN_S:
+            span = cfg['catchup_max_min'] * 60.0
+            for entry in entries:
+                if entry.eid in self._catchup_seen or entry.mode != MODE_RUN or not entry.enabled:
+                    continue
+                self._catchup_seen.add(entry.eid)
+                sched = getattr(entry.rule, '_sched', None)
+                finder = getattr(sched, 'last_date_before', None)
+                missed = finder(now, span) if callable(finder) else None
+                if missed is None or self._ran_since(entry.eid, missed):
+                    continue
+                gap = max(float(cfg['burst_spread_s']), CATCHUP_SPREAD_MIN_S)
+                base = self._catchup_q[-1][0] + gap if self._catchup_q else self._catchup_last + gap
+                self._catchup_q.append([max(now, base), entry.eid, missed])
+        while self._catchup_q and self._catchup_q[0][0] <= now:
+            _run_at, eid, missed = self._catchup_q.pop(0)
+            self._catchup_last = now
+            with self._lock:
+                entry = self._entries.get(eid)
+            if entry is not None and entry.enabled and entry.mode == MODE_RUN:
+                self._catchup_run(entry, now, missed)
+
+    def _ran_since(self, eid: str, ts: float) -> bool:
+        with self._lock:
+            return any(r.get('eid') == eid and float(r.get('ts') or 0) >= ts - 1.0 for r in self._history)
+
+    def _catchup_run(self, entry: _Entry, now: float, missed: float):
+        held = self._held(entry, now)
+        if held:
+            self._record(entry, now, TRIGGER_CATCHUP, SKIPPED, held)
+            return
+        ok, reason = self._gate(entry)
+        if ok and entry.port_ids:                           # radio: through the send brake
+            ok, reason = self._brake_take(entry.eid, CATCHUP_BY)
+        if not ok:
+            self._record(entry, now, TRIGGER_CATCHUP, SKIPPED, reason)
+            return
+        done, _reason = self._run(entry, now, TRIGGER_CATCHUP, now - missed)
+        if done and callable(self.on_catchup):
+            try:
+                self.on_catchup(entry.title, missed)
+            except Exception as ex:
+                log_throttled(logger, logging.WARNING, 'planner_catchup_note', LOG_TAG + f"catchup note: {ex!r}")
 
     def _held(self, entry: _Entry, now: float) -> str:
         """ '' = may run; else the reason of a skipped run: paused (all) or suspended (this entry). An ended

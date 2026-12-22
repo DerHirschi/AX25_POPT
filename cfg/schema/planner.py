@@ -22,7 +22,7 @@ _K = 'planner_cfg.'
 
 # switches the planner does not use yet (SCHEDULER>CONFIG-2/-3): S7, S1b, CMD (F9); max_search_years is not
 # passed on yet. Remove a key here when its stage is merged.
-NOT_YET = frozenset(('gate_advances', 'interval_grid', 'catchup', 'catchup_max_min', 'burst_spread_s',
+NOT_YET = frozenset(('gate_advances', 'interval_grid', 'burst_spread_s',      # catchup(_max_min): L5, R43
                      'cmd_enabled', 'max_search_years'))     # history_file(_max_kb): S1b in R39 (SCHEDULER>CONFIG-5)
 _NOT_YET_TEXT = (' Noch ohne Wirkung (kommt später).', ' No effect yet (comes later).')
 

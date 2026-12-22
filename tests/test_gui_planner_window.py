@@ -270,6 +270,20 @@ class TestPlannerWindow(unittest.TestCase):
         self.assertEqual(applied, [1])
         self.assertIsNotNone(self.win.btn_options.winfo_exists())
 
+    def test_w16_catchup_option_needs_history_file(self):
+        """ L5: 'catch up' is greyed without the history file and follows its box; values go to the model """
+        dlg = w._OptionsDialog(self.win, self.win.tr, {'history_file': False, 'catchup': False})
+        self.assertEqual(str(dlg.catchup_box.cget('state')), 'disabled')
+        dlg._vars['history_file'].set(True)
+        self.assertEqual(str(dlg.catchup_box.cget('state')), 'normal')
+        dlg._catchup.set(True)
+        dlg._catchup_min.set('30')
+        vals = dlg.values()
+        self.assertEqual((vals['catchup'], vals['catchup_max_min']), (True, '30'))
+        dlg._vars['history_file'].set(False)                                     # counter-check
+        self.assertEqual(str(dlg.catchup_spin.cget('state')), 'disabled')
+        dlg.destroy()
+
 
 def m_kinds():
     from schedule import plan_view as model

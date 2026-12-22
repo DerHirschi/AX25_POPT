@@ -1,6 +1,11 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Planer, Optionen: Neu „Nach einem Ausfall den letzten verpassten Termin einmal nachholen“ (ab Werk aus, braucht
+  die Verlaufsdatei). War PoPT zu einem festen Termin (z. B. Bake zu :00) nicht an, läuft dieser Termin nach dem Start
+  einmal nach, wenn er höchstens die eingestellten Minuten zurückliegt und im Verlauf kein Lauf danach steht. Je
+  Aufgabe höchstens einmal, mehrere mit mindestens 30 s Abstand, Funk über die Sendebremse. Der Monitor zeigt
+  „Planer: nachgeholt: …“, der Verlauf „nachgeholt“. Pläne nur mit Stundenfenster oder Intervall holen nichts nach.
 - Planer, Reiter „Regeln“: Eine Regel mit MQTT-Auslöser kann jetzt im Editor „MQTT darf funken“ bekommen. Das ging
   bisher nur per Import. Beim Einschalten warnt der Editor, dass dann jeder mit Schreibrecht auf den Broker senden
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.

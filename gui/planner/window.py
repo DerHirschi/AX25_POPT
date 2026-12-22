@@ -115,6 +115,19 @@ class _OptionsDialog(tk.Toplevel):
         self.kb_box = ttk.Spinbox(row, from_=m.OPTION_KB[0], to=m.OPTION_KB[1], increment=16, width=6,
                                   textvariable=self._kb)
         self.kb_box.pack(side=tk.LEFT, padx=(6, 0))
+        # L5: catch up a date missed while PoPT was down (needs the history file)
+        self._catchup = tk.BooleanVar(self, value=bool(options.get('catchup')))
+        self._catchup_min = tk.StringVar(self, value=str(options.get('catchup_max_min', 10)))
+        crow = ttk.Frame(body)
+        crow.pack(anchor=tk.W, padx=(24, 0), pady=(0, 8))
+        self.catchup_box = ttk.Checkbutton(crow, text=tr('pl_opt_catchup'), variable=self._catchup)
+        self.catchup_box.pack(side=tk.LEFT)
+        self.catchup_spin = ttk.Spinbox(crow, from_=m.OPTION_CATCHUP_MIN[0], to=m.OPTION_CATCHUP_MIN[1], width=5,
+                                        textvariable=self._catchup_min)
+        self.catchup_spin.pack(side=tk.LEFT, padx=(6, 4))
+        ttk.Label(crow, text=tr('pl_opt_catchup_min')).pack(side=tk.LEFT)
+        self._vars['history_file'].trace_add('write', lambda *_a: self._update_catchup())
+        self._update_catchup()
         ttk.Separator(body).pack(fill=tk.X, pady=(0, 8))
         ttk.Checkbutton(body, text='⚠ ' + tr('pl_opt_cmd_enabled'), variable=self._vars['cmd_enabled']).pack(
             anchor=tk.W)
@@ -126,9 +139,17 @@ class _OptionsDialog(tk.Toplevel):
         self.protocol('WM_DELETE_WINDOW', self.destroy)
         self.bind('<Escape>', lambda _e: self.destroy())
 
+    def _update_catchup(self):
+        """ catch up only with the history file (it tells whether a date was missed) """
+        state = 'normal' if self._vars['history_file'].get() else 'disabled'
+        self.catchup_box.configure(state=state)
+        self.catchup_spin.configure(state=state)
+
     def values(self) -> dict:
         out = {key: bool(var.get()) for key, var in self._vars.items()}
         out['history_file_max_kb'] = self._kb.get()
+        out['catchup'] = bool(self._catchup.get())
+        out['catchup_max_min'] = self._catchup_min.get()
         return out
 
     def _ok(self):

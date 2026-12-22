@@ -1,6 +1,7 @@
 import calendar
 import time
 from datetime import datetime, timedelta
+from typing import Optional
 
 from automation.rules import in_window
 from cfg.logger_config import logger
@@ -244,6 +245,24 @@ class PoPTSchedule:
             dt += timedelta(minutes=1)
 
         self._no_date(f'none within {SEARCH_YEARS} years')
+
+    def last_date_before(self, now_t: float, span_s: float) -> Optional[float]:
+        """ L5 catchup: the latest date of a plan with a minute raster in [now - span, now), else None. Plans
+        without a minute raster (only hours / days) or with no date condition have no single date to miss. """
+        if not self._has_date_cond or not self._min_en or span_s <= 0:
+            return None
+        target_sec = self._target_second(self.conf.get('move', 0))
+        dt = datetime.fromtimestamp(now_t).replace(second=0, microsecond=0)
+        low = now_t - span_s
+        for _ in range(int(span_s // 60) + 2):
+            if self._date_matches(dt) and self.conf['minutes'].get(dt.minute, False):
+                ts = wall_ts(dt.replace(second=target_sec))
+                if low <= ts < now_t:
+                    return ts
+            if dt.timestamp() < low:
+                break
+            dt -= timedelta(minutes=1)
+        return None
 
     def _date_matches(self, dt) -> bool:
         """ dt meets the month / day / weekday / hour conditions (not the minutes) """
