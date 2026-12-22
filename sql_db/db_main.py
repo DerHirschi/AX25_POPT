@@ -171,6 +171,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
             self._db_cleanup()
             time.sleep(0.1)
             logger.info(self._logTag + 'wird geschlossen')
+            self._close_reader()
             with self._lock:
                 if self.db:
                     self.db.close()
@@ -2008,7 +2009,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         query = ("SELECT * "
                  "FROM PortStatistic "
                  "WHERE port_id=%s;")
-        ret = self._send_query_bin(query, (port_id,))
+        ret = self._read(query, (port_id,))
         if not ret:
             return []
         return ret
@@ -2027,7 +2028,7 @@ class SQL_Database(DBBase, ConnHistDBMixin, GuestbookDBMixin, BbsBidDBMixin, Bbs
         if limit is not None:
             query += " LIMIT %s"
             params.append(limit)
-        ret = self._send_query_bin(query, tuple(params))
+        ret = self._read(query, tuple(params))
         if not ret:
             return []
         return ret

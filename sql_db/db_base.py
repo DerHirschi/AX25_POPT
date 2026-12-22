@@ -14,6 +14,7 @@ Errors: a lost connection (SQLConnectionError) is logged once, the database is s
 logged once, the open transaction is rolled back and the exception (sql_Error classes) goes to the
 caller. The lock is released in every case.
 """
+import os
 import threading
 from contextlib import contextmanager
 
@@ -29,6 +30,9 @@ class DBBase:
     _writes_open.set()
     _write_wait_max = 2.0                 # db_index_build.WRITE_WAIT_MAX
     _tx_depth = 0
+    _reader = None                        # read-only second connection (SQLite), opened on the first long read
+    _reader_failed = False
+    _reader_lock = None
     _logTag = "Database: "
     db = None
     error = False
@@ -39,6 +43,7 @@ class DBBase:
         self._tx_depth = 0                # > 0 while a transaction() block is open (owned by the lock holder)
         self._writes_open = threading.Event()
         self._writes_open.set()
+        self._reader_lock = threading.Lock()  # the read connection is used by one thread at a time
 
     @staticmethod
     def _in_list(values) -> tuple:
@@ -149,6 +154,72 @@ class DBBase:
                     self._call_backend(lambda db: None, commit=True)
         finally:
             self._lock.release()
+
+    ############################################
+    # Long reads on a connection of their own (U3, KOORDINATION>DB-23)
+    read_connection = True      # SQLite: long reads (statistics, history) on a read-only second connection
+
+    def _read(self, query: str, data=()):
+        """
+        A read-only statement that may take long (ranges of the statistics, the connection history). On SQLite
+        it runs on a read-only connection of its own with its own lock, so it never holds the lock the writers
+        (tasker: minute rows, MH, BBS) wait for; WAL lets both run at once. MySQL, a DB without a file
+        (tests: ':memory:'), the read inside an open transaction of this thread, or a reader that cannot be
+        opened: as _run. Returns the rows, None when the database is not available.
+        """
+        if self.db is None:
+            return None
+        reader = self._get_reader()
+        if reader is None or (self._tx_depth and getattr(self._lock, '_is_owned', lambda: True)()):
+            return self._run(query, data)
+        with self._reader_lock:
+            try:
+                return reader.execute_query_bin(query, tuple(data or ()))
+            except SQLConnectionError as e:
+                lost = e
+            except Exception as e:
+                logger.error(self._logTag + f"read failed: {e}")
+                raise
+        self._close_reader(reader)
+        logger.warning(self._logTag + f"read connection lost, reading on the main one: {lost}")
+        return self._run(query, data)
+
+    def _get_reader(self):
+        if not self.read_connection or getattr(self, 'MYSQL', False):
+            return None
+        reader = getattr(self, '_reader', None)
+        if reader is not None:
+            return reader
+        if getattr(self, '_reader_failed', False):
+            return None
+        path = getattr(self.db, 'path', '')
+        if not path or not os.path.isfile(path):
+            return None
+        if getattr(self, '_reader_lock', None) is None:
+            self._reader_lock = threading.Lock()
+        with self._reader_lock:
+            if getattr(self, '_reader', None) is None:
+                try:
+                    self._reader = type(self.db).reader(path)
+                except (SQLConnectionError, AttributeError) as e:
+                    self._reader_failed = True          # once: every read goes the old way
+                    logger.warning(self._logTag + f"no read connection, reading on the main one: {e}")
+                    return None
+        return self._reader
+
+    def _close_reader(self, only=None):
+        """ close the read connection (only: just this one, a newer one stays) """
+        reader = getattr(self, '_reader', None)
+        if reader is None or (only is not None and reader is not only):
+            return
+        with self._reader_lock:
+            if self._reader is not reader:
+                return
+            self._reader = None
+            try:
+                reader.close()
+            except Exception as e:
+                logger.warning(self._logTag + f"read connection not closed: {e}")
 
     ############################################
     # Old names (all callers in db_main use them)
