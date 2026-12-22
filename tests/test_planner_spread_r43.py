@@ -83,6 +83,14 @@ class PlannerSpreadTest(unittest.TestCase):
         self.assertGreaterEqual(firsts['b'] - firsts['a'], 120)       # same port: waits
         self.assertLess(abs(firsts['c'] - firsts['a']), 2)            # other port: no wait
 
+    def test_sp04_gate_advances_waits_too(self):
+        self.pl.set_cfg({'burst_spread_s': 120, 'gate_advances': True})
+        self.run_until(self.clock.t + 900)
+        firsts = {}
+        for t, eid, _trig in self.calls:
+            firsts.setdefault(eid, t)
+        self.assertGreaterEqual(firsts['b'] - firsts['a'], 120)
+
     def test_sp04_by_hand_not_held(self):
         self.run_until(self.clock.t + 610)                            # 'a' ran just now on port 1
         n = len(self.calls)

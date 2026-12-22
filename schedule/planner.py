@@ -593,6 +593,8 @@ class Planner:
                 return
             self._run(entry, now, REASON_SCHEDULE, now - due_at)
             return
+        if self._spread_wait(entry):
+            return                                      # F6 (also with gate_advances): stays due, the gap first
         res = rule.poll(now)
         if res is None:
             return
@@ -726,7 +728,9 @@ class Planner:
 
     def _spread_wait(self, entry: _Entry) -> bool:
         """ F6 (burst_spread_s, R43): radio entries due at the same time are spread per port; one that would
-        send on a port that sent a planned run less than burst_spread_s ago waits (stays due). 0 = off. """
+        send on a port that sent a planned run less than burst_spread_s ago waits (stays due). 0 = off.
+        A tasker task waits only with a due date (next_due() not None); without one (_next_run 0 or inf) its
+        PoPTSchedule never says it is due, so it does not run either (no unthrottled run). """
         gap = self._cfg['burst_spread_s']
         if gap <= 0 or not entry.port_ids:
             return False
