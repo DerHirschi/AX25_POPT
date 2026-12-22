@@ -112,6 +112,53 @@ class TestHandover(unittest.TestCase):
             self.assertFalse(fh.handover('MD1AAA', 'a', b'1', True, None))
         self.assertEqual(self.files(), [])
 
+    def test_empty_data_refused(self):
+        for data in (b'', bytearray(), memoryview(b'')):
+            self.assertFalse(fh.handover('MD1AAA', 'leer', data, True, None))
+        self.assertEqual(self.files(), [])
+
+    def test_files_per_sender(self):
+        with mock.patch.object(fh, 'FILES_MAX_SENDER', 3):
+            for i in range(3):
+                self.assertTrue(fh.handover('MD1AAA', f'f{i}', b'1', True, None))
+            self.assertFalse(fh.handover('MD1AAA', 'f3', b'1', True, None))
+            self.assertTrue(fh.handover('MD2BBB', 'f3', b'1', True, None))
+        self.assertEqual(len(self.files()), 3)
+
+    def test_files_in_all(self):
+        with mock.patch.object(fh, 'FILES_MAX', 3):
+            for i, call in enumerate(('MD1AAA', 'MD2BBB', 'MD3CCC')):
+                self.assertTrue(fh.handover(call, f'f{i}', b'1', True, None))
+            self.assertFalse(fh.handover('MD1AAA', 'f9', b'1', True, None))
+
+    def test_sender_folders(self):
+        with mock.patch.object(fh, 'SENDERS_MAX', 2):
+            self.assertTrue(fh.handover('MD1AAA', 'a', b'1', True, None))
+            self.assertTrue(fh.handover('MD2BBB', 'a', b'1', True, None))
+            self.assertFalse(fh.handover('MD3CCC', 'a', b'1', True, None))
+            self.assertFalse(os.path.exists(os.path.join(self.base, 'MD3CCC')))     # no folder made
+            self.assertTrue(fh.handover('MD1AAA', 'b', b'1', True, None))           # known senders go on
+        self.assertEqual(oct(os.stat(self.base).st_mode & 0o777), '0o700')
+
+    def test_tally_sees_removed_files(self):
+        with mock.patch.object(fh, 'FILES_MAX', 2):
+            self.assertTrue(fh.handover('MD1AAA', 'a', b'1', True, None))
+            self.assertTrue(fh.handover('MD2BBB', 'a', b'1', True, None))
+            self.assertFalse(fh.handover('MD3CCC', 'a', b'1', True, None))
+            os.unlink(os.path.join(self.base, 'MD2BBB', 'a'))                       # the operator cleans up
+            with mock.patch.object(fh, 'TALLY_REFRESH_S', -1):
+                self.assertTrue(fh.handover('MD3CCC', 'a', b'1', True, None))
+
+    def test_refusals_logged_throttled(self):
+        self.in_max_sender = 1 * MIB
+        self.assertTrue(fh.handover('MD1AAA', 'a', b'x' * (MIB - 10), True, None))
+        with mock.patch.object(fh, 'LOG_THROTTLE', fh.Throttle()), mock.patch.object(fh.logger, 'log') as warn:
+            for _ in range(50):
+                fh.handover('MD1AAA', 'b', b'x' * 20, True, None)
+            for i in range(50):
+                fh.handover(f'X{i}/', 'b', b'1', True, None)                       # bad calls: one key
+        self.assertLessEqual(warn.call_count, 2)
+
     def test_never_raises(self):
         with mock.patch.object(fh, '_handover', side_effect=RuntimeError('x')):
             self.assertFalse(fh.handover('MD1AAA', 'a', b'1', True, None))
