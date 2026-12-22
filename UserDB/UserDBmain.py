@@ -918,9 +918,16 @@ class UserDB:
         return True
 
     @_locked
-    def note_profile_seen(self, call_str: str, result) -> bool:
+    def note_profile_seen(self, call_str: str, result, own_conn: bool = False) -> bool:
         """ Stores a detection (sysprofile_detect.DetectResult) for display. Never changes sys_profile,
-            never creates an entry. True if the stored value changed. """
+            never creates an entry. True if the stored value changed.
+            own_conn=True only from the caller that built the connection itself (not for incoming ones): then the
+            detection also goes to the network inventory (T1, if it runs; SECURITY>USERDB-5 SOLL-1). """
+        if own_conn is True and valid_profile_id(getattr(result, 'profile_id', '')):
+            # T1 (R40): every detection of an own connection also goes to the network inventory (only when it
+            # runs: the feed is off otherwise); catalogue values only, see core/net_inventory/profiles.py
+            from core.net_inventory.profiles import FEED
+            FEED.offer(call_str, result.profile_id, getattr(result, 'version', ''), time.time())
         ent = self.get_entry(call_str, add_new=False)
         if not ent or not valid_profile_id(getattr(result, 'profile_id', '')):
             return False

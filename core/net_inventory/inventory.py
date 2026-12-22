@@ -14,11 +14,12 @@ import threading
 import time
 from collections import Counter
 
-from cfg.log_helpers import log_throttled
+from cfg.log_helpers import Throttle, log_throttled
 from cfg.logger_config import logger
 from core.net_inventory import catalog as cat
 from core.net_inventory.buffer import InventoryBuffer
 from core.net_inventory.merge import PositionGuard, add_links, build_plan, Plan
+from core.net_inventory import profiles as prof
 from core.net_inventory.validate import CheckResult, check_batch, normalize_call
 
 WARN_EVERY_S = 60.0         # one WARNING per reason and source at most this often
@@ -38,12 +39,13 @@ class NetInventory:
         self._clock, self._sleep = clock, sleep
         self._ports_fn, self._own_fn, self._own_bases_fn = ports, own_calls, own_bases
         self._sources = {}              # src -> take_fn
+        self._profile_feed = None       # T1: profiles from own connections (profiles.FEED)
         self._own_sources = {}          # src -> own_calls_fn
         self.buffer = InventoryBuffer(self.cfg['buffer_max'])
         self.guard = PositionGuard()
         self.counts = Counter()         # accepted / rejected:<reason> / own / dropped:<reason> / written
         self.last_write = None          # (time, seconds, stations)
-        self._warned = {}
+        self._warn_throttle = Throttle(WARN_EVERY_S, clock=lambda: self._clock())   # own clock: tests
         self._unknown_logged = set()
         self._retry = False
         self._lock = threading.Lock()   # tick against tick (worker vs. direct call in tests)
@@ -126,10 +128,10 @@ class NetInventory:
             logger.info(f"NetInventory: source {src} sends unknown key '{key}' (ignored)")
 
     def _warn(self, reason, src, text):
-        now = self._clock()
-        if now - self._warned.get((reason, src), -WARN_EVERY_S) >= WARN_EVERY_S:
-            self._warned[(reason, src)] = now
-            logger.warning(f"NetInventory: {text}")
+        """ WARNING at most once per WARN_EVERY_S and (reason, source), with the count of suppressed ones
+            (CLEANUP>USERDB-2 U1: the common log_throttled instead of an own counter) """
+        log_throttled(logger, logging.WARNING, ('net_inventory', reason, src), f"NetInventory: {text}",
+                      throttle=self._warn_throttle, stacklevel=3)
 
     # ---- one tick
     def pull(self):
@@ -201,10 +203,59 @@ class NetInventory:
         self.buffer.put_back(drained)
         self._retry = True
 
+    def register_profiles(self, feed) -> bool:
+        """ T1: takes profiles from feed (profiles.ProfileFeed) and switches the feed on. Needs a store with
+            net_node_profile_get (DEV-DB); without it nothing is collected. """
+        if not callable(getattr(self.store, 'net_node_profile_get', None)):
+            logger.info("NetInventory: store without net_node_profile, profiles not collected")
+            return False
+        self._profile_feed = feed
+        feed.active = True
+        return True
+
+    def unregister_profiles(self):
+        if self._profile_feed is not None:
+            self._profile_feed.active = False
+
+    def write_profiles(self) -> int:
+        """ Profiles of the feed -> net_node_profile (+ software_change events) in one transaction. A failed
+            write drops them (one per own connection, the next connection brings them again). """
+        feed = self._profile_feed
+        if feed is None:
+            return 0
+        raw = feed.take()
+        if feed.dropped:
+            self.counts['dropped:profile_queue'] += feed.dropped
+            self._warn('profile_queue', prof.SRC, f"profile queue full, {feed.dropped} dropped")
+            feed.dropped = 0
+        if not raw:
+            return 0
+        now, own = self._clock(), self._own_calls()
+        obs = [o for o in (prof.observation(*item, now=now) for item in raw) if o is not None]
+        self.counts['rejected:profile'] += len(raw) - len(obs)
+        obs = [o for o in obs if not self._is_own(o['callsign'], own)]
+        if not obs:
+            return 0
+        try:
+            current = self.store.net_node_profile_get(sorted({o['callsign'] for o in obs})) or {}
+            rows, events = prof.plan_profiles(obs, current)
+            tables = {'net_node_profile': rows}
+            if events:
+                tables['net_event'] = events
+            if self.store.net_inventory_write(tables) is None:
+                raise RuntimeError('store not available (DB off)')
+        except Exception as ex:
+            self.counts['dropped:profile_store'] += len(obs)
+            self._warn('profile_store', prof.SRC, f"profiles not written: {ex!r}")
+            return 0
+        self.counts['written:profile'] += len(rows)
+        return len(rows)
+
     def tick(self):
         with self._lock:
             self.pull()
             self.write()
+            self.write_profiles()
 
     # ---- worker
     def start(self):
@@ -222,6 +273,7 @@ class NetInventory:
             self.tick()                 # last tick: nothing seen is lost on a clean stop
         except Exception as ex:
             logger.error(f"NetInventory: last tick failed: {ex!r}")
+        self.unregister_profiles()      # no more profiles collected after the stop
 
     def _run(self):
         if self._ports_fn is not None:
@@ -239,7 +291,8 @@ class NetInventory:
     # ---- diagnosis
     def summary(self) -> dict:
         """ Counters for the diagnosis (section 7 summary(), part of the inventory). """
-        return dict(sources=sorted(self._sources), buffer=len(self.buffer), counts=dict(self.counts),
+        return dict(sources=sorted(self._sources) + ([prof.SRC] if self._profile_feed is not None else []),
+                    buffer=len(self.buffer), counts=dict(self.counts),
                     last_write=self.last_write, pending_positions=len(self.guard.pending),
                     running=bool(self._thread and self._thread.is_alive()))
 

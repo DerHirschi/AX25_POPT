@@ -15,6 +15,7 @@ class MemoryStore:
         self.link_day = {}          # (day, a, b, kind) -> row
         self.pos_hist = {}          # (callsign, ts) -> row
         self.events = []
+        self.node_profile = {}      # callsign -> row (T1)
         self.ports = {}             # port_id -> name
         self.calls = []             # method names in call order (tests)
 
@@ -23,7 +24,7 @@ class MemoryStore:
 
     _METHODS = {'net_station': 'net_station_upsert', 'net_seen_day': 'net_seen_day_add',
                 'net_pos_hist': 'net_pos_hist_add', 'net_event': 'net_event_add', 'net_link': 'net_link_upsert',
-                'net_link_day': 'net_link_day_add'}
+                'net_link_day': 'net_link_day_add', 'net_node_profile': 'net_node_profile_upsert'}
 
     def net_inventory_write(self, tables: dict):
         """ One transaction: {table name: rows} for net_station, net_seen_day, net_pos_hist, net_event,
@@ -33,7 +34,8 @@ class MemoryStore:
             raise ValueError(f'unknown tables {sorted(unknown)}')
         self._log('net_inventory_write')
         written = 0
-        for name in ('net_station', 'net_seen_day', 'net_pos_hist', 'net_event', 'net_link', 'net_link_day'):
+        for name in ('net_station', 'net_node_profile', 'net_seen_day', 'net_pos_hist', 'net_event', 'net_link',
+                     'net_link_day'):
             if tables.get(name):
                 getattr(self, self._METHODS[name])(tables[name])
                 written += len(tables[name])
@@ -118,6 +120,23 @@ class MemoryStore:
             self._log('net_pos_hist_add')
             for r in rows:
                 self.pos_hist[(r['callsign'], r['ts'])] = dict(r)
+
+    def net_node_profile_upsert(self, rows):
+        """ T1: the core writes the whole row (all columns 'set'), DB keeps first_seen min / last_seen max """
+        with self._lock:
+            self._log('net_node_profile_upsert')
+            for r in rows:
+                old = self.node_profile.get(r['callsign'], {})
+                row = dict(old, **r)
+                for col, fn in (('first_seen', min), ('last_seen', max)):
+                    vals = [v for v in (old.get(col), r.get(col)) if v is not None]
+                    row[col] = fn(vals) if vals else None
+                self.node_profile[r['callsign']] = row
+
+    def net_node_profile_get(self, callsigns) -> dict:
+        with self._lock:
+            self._log('net_node_profile_get')
+            return {c: dict(self.node_profile[c]) for c in callsigns if c in self.node_profile}
 
     def net_event_add(self, rows):
         with self._lock:

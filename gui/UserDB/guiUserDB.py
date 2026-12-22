@@ -6,6 +6,7 @@ from UserDB.UserDBmain import Client
 from cfg.constant import ENCODINGS, STATION_TYPS, LANG_IND
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
+from core.net_inventory.seen import net_seen_line
 from cli.cli_main.login_pw import norm_pw_type, BAYCOM_POSITIONS, USER_PW_MAX
 from fnc.str_fnc import conv_time_DE_str, get_strTab, lob_gen
 from gui.MapView.tkMapView_override import SafeTkinterMapView
@@ -82,6 +83,7 @@ class UserDB(tk.Toplevel):
         self._conn_count_var = tk.StringVar(self)
         self._dist_var = tk.StringVar(self)
         self._last_conn_var = tk.StringVar(self)
+        self._net_seen_var = tk.StringVar(self)       # PRIO 63: 'seen in the net' (inventory)
         self._last_edit_var = tk.StringVar(self)
         self._max_pac_var = tk.StringVar(self, value='0')
         self._pac_len_var = tk.StringVar(self, value='0')
@@ -389,6 +391,9 @@ class UserDB(tk.Toplevel):
         # Last Edit
         ttk.Label(tab1, text='Last Edit: ').place(x=460, y=417)
         ttk.Label(tab1, textvariable=self._last_edit_var).place(x=560, y=417)
+        # Seen in the net (PRIO 63, network inventory; read only)
+        ttk.Label(tab1, text='Net: ').place(x=240, y=441)
+        ttk.Label(tab1, textvariable=self._net_seen_var).place(x=357, y=441)
         # self.last_conn_var.set('2023-05-08 13:12:12')
 
         #######################
@@ -780,6 +785,7 @@ class UserDB(tk.Toplevel):
             else:
                 self._last_conn_var.set('---' if self.current_ent.last_conn is None else conv_time_DE_str(self.current_ent.last_conn))
             self._conn_count_var.set(str(self.current_ent.Connects))
+            self._net_seen_var.set(self._net_seen_text(self.current_ent.call_str))
 
 
             # ==================
@@ -1056,6 +1062,7 @@ class UserDB(tk.Toplevel):
         self._last_edit_var.set('')
         self._last_conn_var.set('')
         self._conn_count_var.set(str(0))
+        self._net_seen_var.set('')
 
         self._info_ent.delete(0.0, tk.END)
         self._ctext_ent.delete(0.0, tk.END)
@@ -1131,6 +1138,14 @@ class UserDB(tk.Toplevel):
         return False
 
     ##########################
+    def _net_seen_text(self, call: str) -> str:
+        """ PRIO 63: one line from the network inventory (core API, B-0049); the sysop sees a hidden alias. """
+        try:
+            port_handler = self._root_win.get_PH_mainGUI()
+        except Exception:       # main window without port handler yet: net_seen_line shows "---"
+            port_handler = None
+        return net_seen_line(port_handler, call, sysop=True)
+
     def _get_mh(self):
         try:
             port_handler = self._root_win.get_PH_mainGUI()
