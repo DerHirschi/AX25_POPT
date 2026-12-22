@@ -25,7 +25,8 @@ EAX_LIMITS = dict(
 )
 EAX_BOOLS = dict(
     parm_eax_dm_fallback=True,              # 'try': DM on SABME -> call again with SABM at once
-    parm_eax_xid=True,                      # own XID after UA on links we set up with SABME (P4b, P-5)
+    parm_eax_xid=False,                     # own XID after UA on links we set up with SABME (P4b, P-5). Off by
+                                            # default (live report 21.12.): TNN answers XID with FRMR
 )
 
 

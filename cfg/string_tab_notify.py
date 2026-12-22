@@ -333,4 +333,86 @@ STR_TABLE_NOTIFY = {
         '({} antigas removidas sem OK, lista cheia)', '({} più vecchi rimossi senza OK, lista piena)',
         '({} старых удалено без OK, список полон)', '({} старих видалено без OK, список повний)',
         '({} antiguos quitados sin OK, lista llena)'),
+    # monthly report (PRIO 54)
+    'notify_report_hint': (
+        'Ohne Verteiler bleibt das Bulletin in der eigenen BBS. Am 1. des Monats ab 03:00, für den Vormonat.',
+        'Without a distributor the bulletin stays in the own BBS. On the 1st of a month from 03:00, for the month before.',
+        'Zonder verdeler blijft het bulletin in de eigen BBS. Op de 1e van de maand vanaf 03:00, voor de vorige maand.',
+        'Sans distributeur, le bulletin reste dans la propre BBS. Le 1er du mois dès 03:00, pour le mois précédent.',
+        'Bez distributora zůstane bulletin ve vlastní BBS. 1. den v měsíci od 03:00, za předchozí měsíc.',
+        'Bez dystrybutora biuletyn zostaje we własnej BBS. 1. dnia miesiąca od 03:00, za poprzedni miesiąc.',
+        'Sem distribuidor, o boletim fica na própria BBS. No dia 1 do mês a partir das 03:00, para o mês anterior.',
+        'Senza distributore il bollettino resta nella propria BBS. Il 1° del mese dalle 03:00, per il mese precedente.',
+        'Без рассылки бюллетень остаётся в собственной BBS. 1-го числа с 03:00, за прошлый месяц.',
+        'Без розсилки бюлетень лишається у власній BBS. 1-го числа з 03:00, за попередній місяць.',
+        'Sin distribuidor, el boletín queda en la propia BBS. El día 1 del mes desde las 03:00, para el mes anterior.'),
+    'notify_report_dist_confirm': (
+        'Der Monatsbericht geht dann über den Bulletin-Forward an den Verteiler {} und ist im Netz für alle lesbar. '
+        'Inhalt siehe Vorschau (keine IP-Adressen, Passwörter oder Nutzerdaten). Verteiler setzen?',
+        'The monthly report will then go over the bulletin forward to the distributor {} and can be read by '
+        'everyone in the network. Content: see the preview (no IP addresses, passwords or user data). Set it?',
+        'Het maandrapport gaat dan via de bulletin-forward naar de verdeler {} en is in het net voor iedereen te '
+        'lezen. Inhoud: zie het voorbeeld (geen IP-adressen, wachtwoorden of gebruikersgegevens). Instellen?',
+        'Le rapport mensuel partira alors par le transfert de bulletins vers le distributeur {} et sera lisible par '
+        'tous sur le réseau. Contenu : voir l’aperçu (ni adresses IP, ni mots de passe, ni données d’usagers). Valider ?',
+        'Měsíční zpráva pak půjde přes přeposílání bulletinů na distributora {} a v síti si ji přečte každý. Obsah '
+        'viz náhled (žádné IP adresy, hesla ani data uživatelů). Nastavit?',
+        'Raport miesięczny pójdzie wtedy przez forward biuletynów do dystrybutora {} i każdy w sieci go przeczyta. '
+        'Treść: zob. podgląd (bez adresów IP, haseł i danych użytkowników). Ustawić?',
+        'O relatório mensal irá então pelo reencaminhamento de boletins para o distribuidor {} e todos na rede o '
+        'podem ler. Conteúdo: ver a pré-visualização (sem endereços IP, palavras-passe ou dados de utilizadores). Definir?',
+        'Il rapporto mensile andrà allora tramite l’inoltro dei bollettini al distributore {} e sarà leggibile da '
+        'tutti nella rete. Contenuto: vedi anteprima (niente indirizzi IP, password o dati utenti). Impostare?',
+        'Ежемесячный отчёт пойдёт через пересылку бюллетеней в рассылку {} и будет виден всем в сети. Содержание '
+        'см. в предпросмотре (без IP-адресов, паролей и данных пользователей). Установить?',
+        'Щомісячний звіт піде через пересилання бюлетенів до розсилки {} і буде видимий усім у мережі. Зміст '
+        'див. у перегляді (без IP-адрес, паролів і даних користувачів). Встановити?',
+        'El informe mensual irá por el reenvío de boletines al distribuidor {} y todos en la red podrán leerlo. '
+        'Contenido: ver la vista previa (sin direcciones IP, contraseñas ni datos de usuarios). ¿Establecer?'),
+    'notify_err_dist': (
+        '{}: nur A–Z, 0–9 und #, höchstens 6 Zeichen.', '{}: only A-Z, 0-9 and #, at most 6 characters.',
+        '{}: alleen A-Z, 0-9 en #, hoogstens 6 tekens.', '{} : seulement A-Z, 0-9 et #, 6 caractères au plus.',
+        '{}: jen A-Z, 0-9 a #, nejvýše 6 znaků.', '{}: tylko A-Z, 0-9 i #, najwyżej 6 znaków.',
+        '{}: só A-Z, 0-9 e #, no máximo 6 caracteres.', '{}: solo A-Z, 0-9 e #, al massimo 6 caratteri.',
+        '{}: только A-Z, 0-9 и #, не более 6 знаков.', '{}: лише A-Z, 0-9 і #, не більше 6 знаків.',
+        '{}: solo A-Z, 0-9 y #, como máximo 6 caracteres.'),
+    'notify_report_preview': (
+        'Vorschau', 'Preview', 'Voorbeeld', 'Aperçu', 'Náhled', 'Podgląd', 'Pré-visualização', 'Anteprima',
+        'Предпросмотр', 'Попередній перегляд', 'Vista previa'),
+    'notify_report_no_core': (
+        'Keine Vorschau: Der Bericht wird nur im laufenden PoPT erzeugt.',
+        'No preview: the report is only built in the running PoPT.',
+        'Geen voorbeeld: het rapport wordt alleen in de draaiende PoPT gemaakt.',
+        'Pas d’aperçu : le rapport n’est créé que dans PoPT en marche.',
+        'Žádný náhled: zpráva se vytváří jen v běžícím PoPT.',
+        'Brak podglądu: raport powstaje tylko w działającym PoPT.',
+        'Sem pré-visualização: o relatório só é criado no PoPT em execução.',
+        'Nessuna anteprima: il rapporto viene creato solo in PoPT in esecuzione.',
+        'Нет предпросмотра: отчёт создаётся только в запущенном PoPT.',
+        'Немає перегляду: звіт створюється лише в запущеному PoPT.',
+        'Sin vista previa: el informe solo se crea en PoPT en marcha.'),
+    'notify_report_failed': (
+        'Die Vorschau konnte nicht erzeugt werden.', 'The preview could not be built.',
+        'Het voorbeeld kon niet worden gemaakt.', 'L’aperçu n’a pas pu être créé.',
+        'Náhled se nepodařilo vytvořit.', 'Nie udało się utworzyć podglądu.',
+        'Não foi possível criar a pré-visualização.', 'Impossibile creare l’anteprima.',
+        'Не удалось создать предпросмотр.', 'Не вдалося створити перегляд.',
+        'No se pudo crear la vista previa.'),
+    'notify_err_topic': (
+        '{}: nur A–Z und 0–9, höchstens 6 Zeichen.', '{}: only A-Z and 0-9, at most 6 characters.',
+        '{}: alleen A-Z en 0-9, hoogstens 6 tekens.', '{} : seulement A-Z et 0-9, 6 caractères au plus.',
+        '{}: jen A-Z a 0-9, nejvýše 6 znaků.', '{}: tylko A-Z i 0-9, najwyżej 6 znaków.',
+        '{}: só A-Z e 0-9, no máximo 6 caracteres.', '{}: solo A-Z e 0-9, al massimo 6 caratteri.',
+        '{}: только A-Z и 0-9, не более 6 знаков.', '{}: лише A-Z і 0-9, не більше 6 знаків.',
+        '{}: solo A-Z y 0-9, como máximo 6 caracteres.'),
+    'notify_err_note': (
+        '{}: höchstens {} Zeichen.', '{}: at most {} characters.', '{}: hoogstens {} tekens.',
+        '{} : {} caractères au plus.', '{}: nejvýše {} znaků.', '{}: najwyżej {} znaków.',
+        '{}: no máximo {} caracteres.', '{}: al massimo {} caratteri.', '{}: не более {} знаков.',
+        '{}: не більше {} знаків.', '{}: como máximo {} caracteres.'),
+    'notify_err_calls_many': (
+        '{}: höchstens {} Rufzeichen.', '{}: at most {} calls.', '{}: hoogstens {} roepnamen.',
+        '{} : {} indicatifs au plus.', '{}: nejvýše {} značek.', '{}: najwyżej {} znaków wywoławczych.',
+        '{}: no máximo {} indicativos.', '{}: al massimo {} nominativi.', '{}: не более {} позывных.',
+        '{}: не більше {} позивних.', '{}: como máximo {} indicativos.'),
 }

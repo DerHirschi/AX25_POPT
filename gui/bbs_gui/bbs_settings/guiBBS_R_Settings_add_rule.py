@@ -1,6 +1,5 @@
 import tkinter as tk
 from tkinter import ttk
-from cfg.default_config import getNew_BBS_FWD_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger
 from fnc.str_fnc import get_strTab
@@ -41,7 +40,6 @@ class BBS_addRuleWin(tk.Toplevel):
         self._dest_call     = dest_call
         self._rule_opt      = opt_index
         self._pms_cfg: dict = self._root_win.get_root_pms_cfg()
-        self._fwd_bbs_cfg   = self._pms_cfg.get('fwd_bbs_cfg', {}).get(dest_call, getNew_BBS_FWD_cfg())
         ####################################################
         # OPT
         """
@@ -142,9 +140,21 @@ class BBS_addRuleWin(tk.Toplevel):
         if not rule_cfg_name:
             logger.error(self._logTag + f"No rule_cfg_name: self._rule_opt:{self._rule_opt} - rule_opt: {rule_opt}")
             return
-        rule      = list(self._fwd_bbs_cfg.get(rule_cfg_name, []))
-        rule.append(str(opt_ent))
-        self._fwd_bbs_cfg[rule_cfg_name] = rule
+        if not opt_ent:                     # BS0 F5: no empty rule; the dialog stays open
+            return
+        # BS0 F5: write into the partner of the window's config; a partner that is not (or no longer) there
+        # took the rule into a throw-away dict before - now it is said and nothing is written
+        fwd_bbs_cfg = self._pms_cfg.get('fwd_bbs_cfg', {}).get(self._dest_call)
+        if not isinstance(fwd_bbs_cfg, dict):
+            logger.warning(self._logTag + f"no partner {self._dest_call}: rule not added")
+            if hasattr(self._root_win, 'sysMsg_to_monitor'):
+                self._root_win.sysMsg_to_monitor(f"{self._dest_call}: {self._getTabStr('save')} - BBS ?")
+            self.destroy_win()
+            return
+        rule      = list(fwd_bbs_cfg.get(rule_cfg_name, []))
+        if str(opt_ent) not in rule:
+            rule.append(str(opt_ent))
+        fwd_bbs_cfg[rule_cfg_name] = rule
         if hasattr(self._root_win, 'update_tabs'):
             self._root_win.update_tabs()
         self.destroy_win()

@@ -139,10 +139,12 @@ class TestWindow(unittest.TestCase):
         self.assertIs(self.manager.schema_detail_circuits, win)
         win.geometry('900x560')
         win.update()
-        self.assertTrue(win.tasker())
+        # the window draws itself after(50) - on a slow host already inside update(): then this call finds the
+        # same data (False). Either way the first picture is there now, drawn once.
+        drew = win.tasker()
         win.update()
         items = win.canvas.find_withtag('n:c:0')
-        self.assertTrue(items)
+        self.assertTrue(items, f'no picture (tasker returned {drew})')
         self.assertFalse(win.tasker())                      # within 2 s: nothing
         win._next = 0.0
         self.assertFalse(win.tasker())                      # same data: no redraw

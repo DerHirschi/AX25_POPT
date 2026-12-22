@@ -26,6 +26,10 @@ class MCastCLI(DefaultCLI):
     def init(self):
         # NO USER-DB Ctext
         self._c_text = self.load_station_text('ctx')
+        # U2 (DEV-Koordination 21.12.): the same C-text rule as NODE/BOX - reloading the text here used to undo
+        # cliMain's check, so a converse host link got the C-text. The rule itself lives in cliMain (DEV-CLI).
+        if self._c_text and self._ctext_suppressed():
+            self._c_text = ''
         self._c_text = self._c_text.replace('\n', '\r')
         # Standard Commands ( GLOBAL )
         self._register(self, self.CMDS_MCAST)

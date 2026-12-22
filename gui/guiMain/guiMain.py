@@ -78,6 +78,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         # GUI-92: Cut/Copy/Paste/Select all on every text field and entry line (all windows)
         from gui.gui_classes import guiCL_text_menu
         guiCL_text_menu.install(self.main_win)
+        from gui.gui_classes import guiCL_row_menu
+        guiCL_row_menu.install(self.main_win)       # PRIO 67: copy cell / row(s) on every table
         ###########################################
         self.style_name = POPT_CFG.get_guiCFG_style_name()
         logger.info(self._logTag + f'loading Style: {self.style_name}')

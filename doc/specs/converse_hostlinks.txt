@@ -62,6 +62,15 @@ Abweichungen stehen in Abschnitt 9.
                  sie an keinem Port: es wird nicht gewählt, nie still
                  das Node-Rufzeichen; conditions() station_missing bzw.
                  station_no_port.
+  nodes_alias    Alias der Converse-Station im NET/ROM-Rundspruch
+                 (NODES), z. B. CONV wie bei xnet. Leer (ab Werk) = nicht
+                 melden. Nur mit station_call. Die Routing-Engine nimmt
+                 die Station über with_converse_alias() als lokale
+                 Station (Typ L) mit diesem Alias auf; ein eigener Eintrag
+                 des Sysops in der Routing-Liste 'local' für dasselbe
+                 Rufzeichen hat Vorrang. Damit kommen auch L4-Connects an
+                 die Station an. Änderung: LocalConverse lädt die
+                 Routing-Konfig neu (reload_config).
   host_links     bis zu 10 Partner, je:
                    name     Name des Eintrags (Schlüssel, 1..15 Zeichen;
                             leer = Rufzeichen ohne SSID)
@@ -203,8 +212,9 @@ Abweichungen stehen in Abschnitt 9.
       wählt, ist das der passende Eintrag: /l + <name> <rufzeichen> 254.
       Mit einer echten Portnummer ruft TNN zusätzlich selbst an.
     - Nach dem HOST-Austausch zeigt TNN den Eintrag unter dem
-      angekündigten Namen; löschen lässt er sich nur unter dem Namen, mit
-      dem er angelegt wurde (/l - <name>).
+      angekündigten Namen; löschen lässt er sich nur mit dem Rufzeichen
+      (/l - <rufzeichen>). Der Name greift nicht (r37: /l - <name>
+      wirkungslos; in R31 waren Name und Rufzeichen gleich).
     - Ein eingetragener Partner bekommt nach 'convers' keinen Text; TNN
       wartet etwa eine Minute auf seine HOST-Zeile.
     - Ohne gesetzten Converse-Hostnamen kündigt TNN 'xx0xx' an; PoPT
@@ -228,6 +238,62 @@ Abweichungen stehen in Abschnitt 9.
   mit send(bytes), close() und optional tx_pending, oder (None, grund).
   on_state('up' | 'connected') = Verbindung steht, jeder andere Zustand
   = Ende. Daten vor dem Anmelden des Links werden gepuffert.
+
+  TCP (PRIO 56 Stufe 1, cli/converse_tcp.py): Partner mit Weg 'tcp',
+  Adresse (Name oder IP) und Port (Vorgabe 3600), Rufzeichen dabei frei
+  (Linux-conversd hat keins).
+    - Kein Node-Prompt, kein 'convers': Steht TCP, geht HOST sofort raus.
+      Ob TNN über TCP vorher 'convers' erwartet, klärt der Testnetz-Lauf.
+    - Ein Netz-Thread (selectors) für alle TCP-Links. Der Verbindungs-
+      aufbau mit Namensauflösung läuft je Versuch in einem kurzen eigenen
+      Thread. Kein Tk.
+    - Security: Dienst 'converse_tcp'. Vor jedem Connect allow_tx (nie an
+      gesperrte Adressen, bei einem Fehler der Prüfung kein Connect),
+      Verkehr über count. Mehr als 64 KiB ungesendet: Trennung
+      ('send queue full').
+    - Gründe im Partnerzustand: tcp_dns, tcp_refused, tcp_timeout,
+      tcp_blocked, closed by partner, read/write.
+    - Rückfall: fallback 'l2' (Port, Digis) oder 'l4' (NET/ROM), braucht
+      das Rufzeichen. Endet oder scheitert TCP, wählt PoPT sofort den
+      Rückfall; endet der, kommt wieder TCP nach dem Wählplan. Ein
+      laufender Rückfall wird nicht für TCP abgebrochen. CONV C zeigt
+      '>L4 <adresse>' (bzw. '>L2'), solange der Rückfall dran ist.
+    - Eingehend über AX.25/NET/ROM gilt für einen TCP-Partner der Weg
+      seines Rückfalls (route_ok).
+  TCP-Server (PRIO 56 Stufe 2, TcpServer): tcp_listen, ab Werk aus, nur
+  mit dem Hauptschalter. Bind ab Werk 127.0.0.1, Port 3600.
+    - Angenommen werden nur eingetragene Partner: Weg 'tcp' oder 'nur
+      annehmen' mit Adresse (dann ohne Rufzeichen möglich). Ihre Namen
+      löst ein kurzer Thread vorher auf (alle 10 min neu), nie im
+      Accept-Pfad; IPv4 in IPv6 ('::ffff:') zählt als IPv4.
+    - Vor jedem Byte sec.accept('converse_tcp', ip): Sperre und Whitelist.
+      Fehler oder kein Security-System: zu. Unbekannte Adresse:
+      report 'not_whitelisted', zu, Log gedrosselt.
+    - Erste Daten durch sec.check_data(expect='text'); HTTP, TLS, SSH
+      meldet das Security-System selbst (protocol_probe). Danach höchstens
+      ein 'convers', dann muss /..HOST kommen; sonst report
+      'decode_error' (Warnung) und zu.
+    - Login-Frist 15 s bis zum HOST-Austausch ('login timeout'). Je
+      Partner ein Link: ein neuer ersetzt den alten ('link reorg').
+      Zeile bis 2048 Byte (TNN cnvinbuf), Sendepuffer 64 KiB.
+    - Funk-Grenze und to_radio wie beim Wählen.
+    - Audit 'converse_tcp' link_up/link_down mit Partner und Richtung
+      (in/out), für beide Richtungen.
+    - Setup-Check 'converse_tcp_public': Warnung, wenn der Server nicht
+      nur auf Loopback hört und ein Partner eine öffentliche Adresse hat
+      (Host-Links haben kein Passwort).
+    - Kann der Server nicht binden (Port belegt), steht der Grund in der
+      Warnzeile des Tabs und im Log; jedes Speichern versucht es neu.
+  Funk-Grenze (Entscheid Koordination 21.12.): Zeilen eines TCP-Links
+  gehen nicht an Host-Links über Funk (AX.25, NET/ROM) und nicht an
+  lokale Nutzer auf Funkports. Funk ist jeder Port außer TELNET,
+  TNC2-EMU und INTERN; NET/ROM zählt immer als Funk. Je TCP-Partner hebt
+  der Schalter to_radio ('darf auf Funk', ab Werk aus) das auf, für
+  vertrauenswürdige Backbone-Knoten mit lizenzierten Nutzern. Erfasst
+  ist der laufende Verkehr: Text, /msg, Join/Quit, Thema, Away, und das
+  Ende eines TCP-Links. Was als Zustand angezeigt wird (Thema beim
+  Betreten, /who), folgt mit den Filtern in Stufe 3. Zähler
+  stats['net_held'].
 
 
 5. Host-Befehle
@@ -358,6 +424,13 @@ Abweichungen stehen in Abschnitt 9.
   - Kein TCP-Host-Link ('ppconvers'); Partner über AX.25 oder NET/ROM.
   - Hostnamen anderer Hosts ab 1 Zeichen (TNN host_ok: 4 in USER-Zeilen,
     obwohl TNNs CONV H 1..9 erlaubt); eigener Name 4..9.
+  - Absender mit Nickname: TNN schickt in CMSG/UMSG 'call:Nick' ohne
+    Klammern, ein Nickname darf Leerzeichen enthalten (cvs_cvsd.c
+    fromname). TNN selbst liest dann die Kanalnummer bzw. den Empfänger
+    falsch. PoPT nimmt die Wörter bis zur Kanalnummer (CMSG) bzw. bis zum
+    ersten bekannten Empfänger (UMSG) zum Nickname (geprüft gegen TEST02,
+    r37). Eine Nachricht, die niemanden erreicht, steht als Warnung im
+    Log (Absender und Grund, nie der Text); TNN verwirft still.
   - Converse-Name eines Partners wird beim ersten HOST übernommen und
     gespeichert, danach fest (TNN merkt ihn nur im Speicher, cname).
   - Zwei Partner mit demselben Namen: 'host in use' statt Schleife.

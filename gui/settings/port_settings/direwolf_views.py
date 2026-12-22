@@ -22,6 +22,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from cfg.logger_config import logger
 from core.ext_process import direwolf_conf as dwc
+from gui.gui_classes.guiCL_bind import trace_owned
 from gui.settings.port_settings import direwolf_model as dm
 from gui.settings.port_settings.common import show_state, text_colors
 
@@ -58,7 +59,7 @@ class DirewolfView:
     # ------------------------------------------------------------------ program settings
     def _var(self, frame, name, cls, value):
         var = cls(frame, value=value)
-        var.trace_add('write', self._changed)       # typing, ticking and 'browse' alike
+        trace_owned(frame, var, 'write', self._changed)       # typing, ticking and 'browse' alike
         self._vars[name] = var
         return var
 

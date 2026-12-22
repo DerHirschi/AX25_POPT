@@ -1,7 +1,9 @@
+import logging
 import threading
 import time
 
 from cfg.constant import TASK_TYP_FWD, TASK_TYP_BEACON, TASK_TYP_MAIL, TASK_TYP_APRS_BEACON
+from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from schedule.tasks.APRSbeaconTask import APRSbeaconTask
@@ -40,8 +42,17 @@ class PoPTSchedule_Tasker:
 
     def _1_sec_tasker(self):
         if time.time() > self._task_timer_1sec:
-            self._scheduler_task()
-            self._task_timer_1sec = time.time() + 1
+            self._task_timer_1sec = time.time() + 1         # H3: set before the run, an error does not repeat every tick
+            try:
+                self._scheduler_task()
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, 'sched_tasker_run', f"Sched-Tasker: {ex!r}", exc_info=True)
+
+    @staticmethod
+    def _task_name(conf: dict) -> str:
+        conf = conf if isinstance(conf, dict) else {}
+        return (f"{conf.get('task_typ', '?')} {conf.get('own_call', '')}>{conf.get('dest_call', '')} "
+                f"port {conf.get('port_id', '?')}")
 
     #################################
     # scheduled Tasks
@@ -51,10 +62,38 @@ class PoPTSchedule_Tasker:
             return list(self._scheduled_tasks_q)
 
     def _scheduler_task(self):
+        """ H3: every task alone; one that raises is logged (throttled per task) and the others run """
         for task in self._tasks_snapshot():
-            task_fnc = self._scheduled_tasks.get(task[1].get('task_typ', ''), None)
-            if callable(task_fnc):
-                task_fnc(task[1], task[0])
+            try:
+                task_fnc = self._scheduled_tasks.get(task[1].get('task_typ', ''), None)
+                if callable(task_fnc):
+                    task_fnc(task[1], task[0])
+            except Exception as ex:
+                name = self._task_name(task[1] if len(task) > 1 else None)
+                log_throttled(logger, logging.ERROR, ('sched_task', name),
+                              f"Sched-Tasker: task {name} failed: {ex!r}", exc_info=True)
+
+    ####################################
+    # DX mode (PRIO 53, E2, planung/AUTOMATION/SKIZZE_DXMODUS.md version 2)
+    def _dx_blocked(self, port_ids) -> set:
+        """ the ports of port_ids on which the DX mode holds beacons back: dx.beacons_quiet(port) (DEV-Core
+        b761daf2: set only with dx_mode_cfg beacons_off); an older core without it: is_active(port) and
+        cfg() beacons_off. Empty without a DX mode in this core. Asked only AFTER is_schedule(): the run is
+        used up, so a beacon is skipped and not sent again when DX ends (no burst). """
+        try:
+            dx = getattr(getattr(self._port_handler, 'api', None), 'get_dx_mode', lambda: None)()
+            if dx is None:
+                return set()
+            quiet = getattr(dx, 'beacons_quiet', None)
+            if callable(quiet):
+                return {p for p in port_ids if quiet(p) is True}            # bool by contract
+            blocked = {p for p in port_ids if dx.is_active(p) is True}
+            if blocked and dx.cfg().get('beacons_off', True) is False:
+                return set()
+            return blocked
+        except Exception as ex:             # a broken DX mode must not stop the beacons
+            log_throttled(logger, logging.ERROR, 'sched_dx_mode', f"Sched-Tasker: DX mode query: {ex!r}")
+            return set()
 
     ####################################
     # Auto Connection Tasker
@@ -77,16 +116,20 @@ class PoPTSchedule_Tasker:
         return None
 
     def _AutoConn_tasker(self):
+        """ H3: every auto connection alone; one whose crone() raises is logged and dropped """
         for k in list(self.auto_connections.keys()):
-            if not self.auto_connections[k].crone():
-
+            conn = self.auto_connections.get(k)
+            if conn is None:
+                continue
+            try:
+                alive = conn.crone()
+            except Exception as ex:
+                log_throttled(logger, logging.ERROR, ('sched_autoconn', k),
+                              f"Sched-Tasker: auto connection to {k} failed, dropped: {ex!r}", exc_info=True)
+                alive = False
+            if not alive:
                 logger.debug(f"_AutoConn_tasker del: {k}")
-                try:
-                    del self.auto_connections[k]
-                except Exception as ex:
-                    logger.error(
-                        f"Fehler in _AutoConn_tasker: {ex}, Thread: {threading.current_thread().name}")
-                    raise ex
+                self.auto_connections.pop(k, None)
 
     def _is_AutoConn_maxConn(self, autoconn_cfg):
         max_conn = autoconn_cfg.get('max_conn', 0)
@@ -123,6 +166,10 @@ class PoPTSchedule_Tasker:
         if sched_conf:
             if not sched_conf.is_schedule():
                 return
+        if self._dx_blocked([conf.get('port_id')]):
+            logger.debug(f"Sched-Tasker: beacon {conf.get('own_call')}>{conf.get('dest_call')} "
+                         f"port {conf.get('port_id')} skipped (DX mode)")
+            return
         beacon = BeaconTask(self._port_handler, conf)
         beacon.send_it()
 
@@ -150,7 +197,13 @@ class PoPTSchedule_Tasker:
             if not sched_conf.is_schedule():
 
                 return
-
+        dx_ports = self._dx_blocked(conf.get('be_ports', []))
+        if dx_ports:                        # X4: only on the ports without DX
+            ports = [p for p in conf.get('be_ports', []) if p not in dx_ports]
+            if not ports:
+                logger.debug(f"Sched-Tasker: APRS beacon {conf.get('be_from')} skipped (DX mode)")
+                return
+            conf = dict(conf, be_ports=ports)
         beacon = APRSbeaconTask(self._port_handler, conf)
         beacon.send_it()
 

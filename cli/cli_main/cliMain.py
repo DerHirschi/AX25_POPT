@@ -205,8 +205,8 @@ class DefaultCLI(object):
             self._stat_identifier_str = self._user_db_ent.software_str
             if self._user_db_ent.CText:
                 self._c_text          = str(self._user_db_ent.CText)
-        # PRIO 52 (TNN send_ctext): no C-text on a port switched off for it ('-'), and none for routing
-        # neighbours and converse hosts; the station ident still goes out (PRP handshake)
+        # PRIO 52 (TNN send_ctext): no C-text on a port switched off for it ('-'), and none on a
+        # converse host link; the station ident still goes out (PRP handshake)
         if self._c_text and self._ctext_suppressed():
             self._c_text = ''
 
@@ -298,6 +298,9 @@ class DefaultCLI(object):
         # Add Game State 20
         self._StateManager.add_state(self._game_cmds.own_state_id,
                                      self._game_cmds.game_state)
+        # Add game lobby State 21 (PRIO 79)
+        self._StateManager.add_state(self._game_cmds.LOBBY_STATE_ID,
+                                     self._game_cmds.lobby_state)
         # ============================================
         # Add file area State 30 (FS)
         self._StateManager.add_state(self._share_cmds.own_state_id,
@@ -697,22 +700,23 @@ class DefaultCLI(object):
         return getter(self._stat_cfg_index_call) if callable(getter) else {}
 
     def _ctext_suppressed(self) -> bool:
-        """ True: this connection gets no C-text (port switch, routing neighbour, converse host) """
+        """ True: this connection gets no C-text (port switch '-', converse host link) """
         try:
             port_id = getattr(self._own_port, 'port_id', None)
             if station_texts.ctext_off(self._station_text_cfg(), port_id):
                 return True
-            return station_texts.is_link_partner(self._to_call_str, self._routing_peer_calls(),
-                                                 POPT_CFG.get_converse_cfg().get('host_links', []))
+            # converse host links only; a routing interlink never gets a CLI (l3_link), the
+            # neighbour's call as a user always gets the C-text (live fix R39, U7)
+            return station_texts.is_link_partner(self._to_call_str,
+                                                 POPT_CFG.get_converse_cfg().get('host_links', []),
+                                                 l4=self._is_l4_conn(), port_id=port_id)
         except Exception as ex:      # never break a connect because of this check
             logger.error(self._logTag + f"C-text check failed: {ex!r}")
             return False
 
-    def _routing_peer_calls(self) -> list:
-        get_engine = getattr(self._port_handler, 'get_routing_engine', None)
-        engine = get_engine() if callable(get_engine) else None
-        peers = getattr(getattr(engine, 'db', None), 'peers', None) or ()
-        return [getattr(peer, 'call', '') for peer in list(peers)]
+    def _is_l4_conn(self) -> bool:
+        """ NET/ROM L4 session or local link (uid 'NR-..'/'LL..', like cli_user_collect) """
+        return str(getattr(self._connection, 'uid', '')).startswith(('NR-', 'LL'))
 
     def load_station_text(self, kind: str) -> str:
         """ C-/bye-/info-text of the own station ('ctx', 'btx', 'itx', 'litx', 'atx') with its

@@ -181,3 +181,54 @@ class TestConverseWithoutGuard(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class TestNetInventoryStart(unittest.TestCase):
+    """ PRIO 63 B2 (DEV-UserDB): the net inventory starts right after the routing engine; it never stops the
+    core start (module missing, switched off, error) """
+
+    def test_started_after_routing_engine(self):
+        events = []
+        core = PoPTCore.__new__(PoPTCore)
+
+        def engine_build(*a, **k):
+            eng = mock.MagicMock(name='RoutingEngine')
+            eng.start.side_effect = lambda: events.append('routing_start')
+            return eng
+        with ExitStack() as stack:
+            for name in BUILDERS:
+                if name != 'RoutingEngine':
+                    stack.enter_context(mock.patch.object(popt_core, name))
+            stack.enter_context(mock.patch.object(popt_core, 'RoutingEngine', side_effect=engine_build))
+            for meth in ('_init_DB', 'init_aprs_ais', '_init_bbs', '_start_web'):
+                stack.enter_context(mock.patch.object(PoPTCore, meth, lambda self, *a, **k: None))
+            stack.enter_context(mock.patch.object(
+                PoPTCore, '_start_net_inventory', lambda self: events.append('net_inventory') or 'INV'))
+            stack.enter_context(mock.patch.object(popt_core, 'MAX_PORTS', 1))
+            stack.enter_context(mock.patch.object(popt_core.logger, 'info'))
+            PoPTCore.__init__(core, gui_app=False)
+        self.assertEqual(events.index('net_inventory'), events.index('routing_start') + 1)
+        self.assertEqual(core._net_inventory, 'INV')
+        self.assertIn('_net_inventory', CORE_PART_SLOTS)
+
+    def _core(self):
+        core = PoPTCore.__new__(PoPTCore)
+        core._shutdown = object()
+        return core
+
+    def test_module_missing_gives_none(self):
+        with mock.patch.dict('sys.modules', {'core.net_inventory.runtime': None}):
+            self.assertIsNone(self._core()._start_net_inventory())
+
+    def test_start_args_and_error(self):
+        core = self._core()
+        mod = mock.MagicMock()
+        mod.start_net_inventory.return_value = 'INV'
+        with mock.patch.dict('sys.modules', {'core.net_inventory': mock.MagicMock(runtime=mod),
+                                             'core.net_inventory.runtime': mod}):
+            self.assertEqual(core._start_net_inventory(), 'INV')
+            mod.start_net_inventory.assert_called_once_with(core, core._shutdown)
+            mod.start_net_inventory.side_effect = RuntimeError('db')
+            with mock.patch.object(popt_core.logger, 'error') as err:
+                self.assertIsNone(core._start_net_inventory())
+            err.assert_called_once()

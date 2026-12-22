@@ -15,7 +15,8 @@ from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
 from cfg.logger_config import logger
 from core.routing.constants import (
-    L4_ACKDEL, L4_BSYDEL, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS, L4_MAX_TXQUEUE,
+    DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
+    L4_MAX_TXQUEUE,
 )
 
 # circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
@@ -73,6 +74,9 @@ class Circuit:
         self.srtt = L4_IRTT
         self.rtt = 0
         self.rttvs = 0
+        self.last_peer = None       # PoPT (PRIO 64 A2): neighbour of the last INFO frame
+        self.sent_via = {}          # PoPT (PRIO 64 A2): seq -> neighbour of the frame's first send
+        self.grace_at = None        # monotonic time of the last retry grace
 
     @property
     def numtx(self) -> int:
@@ -203,10 +207,46 @@ class NetRomL4:
         choke, nak = self._ack_flags(cir)
         opcode = codec.encode_opcode(codec.OP_INFO, choke=choke, nak=nak, more=more)
         transport = codec.l4_header(cir.part_idx, cir.part_id, seq & 0xFF, cir.vr & 0xFF, opcode) + data
-        self._to_l3(cir.l3node, transport, port_ok=cir.port_ok)
+        if self._to_l3(cir.l3node, transport, port_ok=cir.port_ok):
+            cir.last_peer = getattr(self.e.l3, 'last_l4_peer', None)
+            if not item[4]:
+                cir.sent_via[seq & 0xFF] = cir.last_peer
         item[3] = self._t1(cir, item[4])
         cir.stats['tx_frames'] += 1
         cir.stats['tx_bytes'] += len(data)
+
+    def _retry_grace(self, cir: Circuit):
+        """PoPT (PRIO 64 A2, not in TNN), once per second for a connected circuit with open frames: the best
+        neighbour to the circuit's node is no longer the one its frames went to (the old way failed or a
+        better one came up). Give the circuit a fresh start on the new way: retry counters of the open frames
+        to 0, they go out again at the next second, the running RTT measurement is dropped (it measured the
+        old way). Only when a frame was already repeated, at most once per L4_GRACE_GAP and circuit, so a
+        flapping route cannot keep a dead circuit alive (TNN would end it after L4_RETRY tries)."""
+        open_frames = cir.txq[:cir.unacked]
+        repeated = [entry for entry in open_frames if entry[4]]
+        if not repeated:
+            return
+        _node, peer, quality = self.e.db.iscall(cir.l3node, DG, cir.port_ok)
+        if peer is None or not quality:
+            return
+        # the way of a frame is the one of its first send: a repeat may already have gone the new way
+        # (the route changed before the first repeat), its tries still count from the old one
+        olds = [cir.sent_via.get(entry[2] & 0xFF, cir.last_peer) for entry in repeated]
+        old = next((p for p in olds if p is not None and p is not peer), None)
+        if old is None:
+            return
+        now = time.monotonic()
+        if cir.grace_at is not None and now - cir.grace_at < L4_GRACE_GAP:
+            return
+        cir.grace_at = now
+        cir.last_peer = peer
+        cir.sent_via = {entry[2] & 0xFF: peer for entry in open_frames}
+        for entry in open_frames:
+            entry[3] = 1
+            entry[4] = 0
+        self._rtt(cir, 'clear')
+        self.e.db.log_change('l4', f'cir {cir.index:02x}/{cir.my_id:02x} {cir.user_call}<>{cir.l3node}: '
+                                   f'route {old.call}>{peer.call}, retries reset')
 
     # ---- user API (thread safe parts) -------------------------------------
     @staticmethod
@@ -259,7 +299,7 @@ class NetRomL4:
         choke = bool(opbyte & codec.FLAG_CHOKE)
         data = payload[20:]
         if opcode == codec.OP_CONNECT_REQUEST:
-            self._rx_conreq(origin, dest, idx, cid, data)
+            self._rx_conreq(origin, dest, idx, cid, data, peer=peer)
             return
         cir = None
         if idx < len(self.circuits):
@@ -335,7 +375,7 @@ class NetRomL4:
             cir.rx_os = {k - 1: v for k, v in cir.rx_os.items() if k - 1 >= 0}
         return cir.rx_os
 
-    def _rx_conreq(self, origin: str, dest: str, idx: int, cid: int, data: bytes):
+    def _rx_conreq(self, origin: str, dest: str, idx: int, cid: int, data: bytes, peer=None):
         if len(data) < 15:
             return
         window = data[0] & 0x7F
@@ -367,7 +407,8 @@ class NetRomL4:
         cir = self._free()
         target = None if self.e.is_local_station(dest) else self.e.downlink_route(dest)
         local_call = dest if self.e.is_local_station(dest) else self.e.node_call
-        accept = cir is not None and codec.is_valid_call(user_call) and self.e.accept_l4(local_call, user_call)
+        accept = (cir is not None and codec.is_valid_call(user_call)
+                  and self.e.accept_l4(local_call, user_call, port_id=getattr(peer, 'port_id', None), station=dest))
         if not accept:
             refuse = codec.l4_header(idx, cid, 0, 0, codec.encode_opcode(codec.OP_CONNECT_ACK, choke=True))
             self._to_l3(origin, refuse)
@@ -582,6 +623,7 @@ class NetRomL4:
                             self._end(cir, 'failure')
                             continue
             elif cir.state == CONNECTED and cir.unacked:
+                self._retry_grace(cir)
                 for item in cir.txq[:cir.unacked]:
                     item[3] -= 1
                     if item[3] <= 0:

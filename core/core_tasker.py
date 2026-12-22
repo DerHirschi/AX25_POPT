@@ -8,6 +8,11 @@ from cfg.log_helpers import log_throttled
 from cfg.popt_config import POPT_CFG
 from classes.CLbuffers import ListBuffer
 
+def task_name(fnc) -> str:
+    """ 'BBS.tasker', '_routing_task', ... for log lines """
+    return str(getattr(fnc, '__qualname__', None) or getattr(fnc, '__name__', None) or repr(fnc))
+
+
 TICK_MAX_AGE = 2.0      # s: is_ticking() - GUI loop 0.1 s, own thread 0.25 s, plus slow rounds
 
 
@@ -37,10 +42,12 @@ class PoPTCoreTasker:
         self._parm_save_data_task_timer = guiCfg.get('param_autosave', 60)  # min
         self._get_save_data_task_timer  = lambda: time.time() + self._parm_save_data_task_timer * 60
         self._save_data_task_timer      = self._get_save_data_task_timer()
+        self._autosave_last             = None      # (ts, 'ok'|'error', reason) for plan_status()
 
         self._tasker_q = ListBuffer()     # must exist before the non-GUI tasker thread starts
         self._last_tick     = None        # monotonic time of the last popt_core_task() run (is_ticking)
         self._routing_wake  = False       # wake_routing(): run the routing task in the next round
+        self._station_dump  = None        # PRIO 65 D2c: core/diag/station_dump.PeriodicDump, made on first use
         """"""
         if not gui_app:
             self._init_PH_tasker()
@@ -57,8 +64,8 @@ class PoPTCoreTasker:
                 self.popt_core_task()
             except Exception as ex:
                 # without GUI this thread is the core's main loop: never let it die on one task
-                log_throttled(logger, logging.ERROR, 'core_tasker_exc',
-                              f"Core-Tasker: task failed: {ex!r}", exc_info=True)
+                log_throttled(logger, logging.ERROR, 'core_tasker_round_exc',
+                              f"Core-Tasker: round failed: {ex!r}", exc_info=True)
             if not self._is_running():
                 return
             time.sleep(0.25)
@@ -100,11 +107,12 @@ class PoPTCoreTasker:
             log_throttled(logger, logging.WARNING, 'core_tasker_q',
                           f"Core-Tasker: task queue backlog, {self._tasker_q.length} tasks waiting")
         start_timer = time.time()
-        self._prio_task()
-        self._05sec_task()
-        self._1sec_task()
-        self._2sec_task()
-        self._30sec_task()
+        # every step on its own: one failing step must not cost the others their round (CLEANUP>CORE-7 M1)
+        self._run_task(self._prio_task)
+        self._run_task(self._05sec_task)
+        self._run_task(self._1sec_task)
+        self._run_task(self._2sec_task)
+        self._run_task(self._30sec_task)
         if self._routing_wake:
             # after the timed tasks: the 0.5 s tick may have queued the routing task in this round
             # already - then nothing to add and no "still queued" warning (R32, DEV-NetRom). A task
@@ -118,7 +126,7 @@ class PoPTCoreTasker:
         while not self._tasker_q.is_empty and t_delta < GUI_TASKER_TIME_D_UNTIL_BURN:
             fnc = self._tasker_q.buffer_read
             if callable(fnc):
-                fnc()
+                self._run_task(fnc)
             n += 1
             t_delta = time.time() - start_timer
 
@@ -126,6 +134,17 @@ class PoPTCoreTasker:
             log_throttled(logger, logging.WARNING, 'core_tasker_overload',
                           f"Core-Tasker: overload, loop took {round(t_delta, 2)} s, "
                           f"last task={getattr(fnc, '__name__', fnc)}, done={n}, still queued={self._tasker_q.length}")
+
+    @staticmethod
+    def _run_task(fnc):
+        """ Runs one task; an exception is logged with the task's name (throttled per task) and the
+        round goes on with the next task """
+        try:
+            fnc()
+        except Exception as ex:
+            name = task_name(fnc)
+            log_throttled(logger, logging.ERROR, ('core_tasker_exc', name),
+                          f"Core-Tasker: task '{name}' failed: {ex!r}", exc_info=True)
 
     # ===================================
     def _prio_task(self):
@@ -158,6 +177,8 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._CliMon_manager_task)
             self._add_task_to_q(self._converse_task)
             self._add_task_to_q(self._prp_guard_task)
+            self._add_task_to_q(self._dx_mode_task)
+            self._add_task_to_q(self._station_debug_task)
             """"""
             self._task_timer_1sec = time.time() + 1
             return True
@@ -183,10 +204,40 @@ class PoPTCoreTasker:
             self._add_task_to_q(self._thread_manager().thread_GC_cleanup_task)
             self._add_task_to_q(self._popt_handler.mon_drop_report_task)
             self._add_task_to_q(self._popt_handler.db_nightjob_task)
+            self._add_task_to_q(self._station_dump_task)
             """"""
             self._task_timer_30sec = time.time() + 30
             return True
         return False
+
+    def _station_dump_task(self):
+        """ PRIO 65 D2c (DEV-Logs): periodic station dump popt_dump.jsonl, off by default. Only checks the time
+        here; the snapshot and the file run in the helper thread 'PoPT-Dump' (never in the Tk thread). """
+        try:
+            if self._station_dump is None:
+                from core.diag.station_dump import PeriodicDump
+                self._station_dump = PeriodicDump(self._popt_handler)
+            self._station_dump.tick()
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, 'core_station_dump',
+                          f"Core-Tasker: station dump failed ({type(ex).__name__})")
+
+    def _station_debug_task(self):
+        """ PRIO 65 D3 (DEV-Logs): station debug, off unless a sysop switched a call on. Returns at once when
+        nothing is on; else starts the helper thread 'PoPT-StationDebug' (never works in the Tk thread). """
+        try:
+            from core.diag.station_debug import STATION_DEBUG
+            STATION_DEBUG.tick(self._popt_handler)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, 'core_station_debug',
+                          f"Core-Tasker: station debug failed ({type(ex).__name__})")
+
+    def _dx_mode_task(self):
+        """ DX mode (PRIO 53): tail after the DX alarm, maximum time """
+        dx = getattr(self._popt_handler, 'get_dx_mode', lambda: None)()
+        if dx is not None:
+            dx.tick()
+
     def _prp_guard_task(self):
         """ PRP remote admin (PRIO 17 P3): roll back an access port change not confirmed in time, also one
         from before a restart (data/prp_rollback.json) """
@@ -213,8 +264,23 @@ class PoPTCoreTasker:
         if time.time() < self._save_data_task_timer:
             return
         logger.info("Core-Tasker: Autosave all Data")
-        self._popt_handler.save_popt_data()
+        try:
+            self._popt_handler.save_popt_data()
+        except Exception as ex:
+            self._autosave_last = (time.time(), 'error', repr(ex)[:120])
+            raise                   # the tasker logs it as before
+        self._autosave_last = (time.time(), 'ok', '')
         self.set_parm_autosave()
+
+    def plan_status(self) -> list:
+        """ PRIO 69 S3 (schedule/plan_observe.py): the autosave for the planner view; cheap, never blocks """
+        minutes = self._parm_save_data_task_timer
+        on = bool(self._save_data_task_timer) and bool(minutes)
+        last = self._autosave_last
+        return [dict(eid='job:autosave', title='Autosave',
+                     next_due=self._save_data_task_timer if on else None,
+                     rule_text=f'alle {minutes} min', note='' if on else 'aus', enabled=on, port_ids=(),
+                     last=[dict(ts=last[0], result=last[1], reason=last[2])] if last else [])]
 
     def set_parm_autosave(self):
         guiCfg = POPT_CFG.load_guiPARM_main()

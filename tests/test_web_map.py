@@ -1,0 +1,305 @@
+""" APRS map on the BBS page (PRIO 66, K1): cleaning, box, symbols, HTTP, switch. """
+import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
+
+import json
+import os
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+from cfg import log_helpers
+from web import api_map
+from web.api_map import clean_item, clean_own, in_bbox, load_icons, parse_bbox
+from web.auth import STATE_FULL
+
+ICONS = {'0-01.png': b'\x89PNG-a', '1-30.png': b'\x89PNG-b'}
+
+
+def raw(**kw):
+    item = {'id': 'MD1ABC-9', 'kind': 'station', 'lat': 52.5, 'lon': 13.4, 'icon': '0-01.png', 'overlay': None,
+            'last': 1766300000.0, 'via': 'rf', 'course': 90, 'speed': 12.5, 'alt': None, 'wx': None,
+            'comment': 'hallo'}
+    item.update(kw)
+    return item
+
+
+class TestClean(unittest.TestCase):
+    def test_whitelisted_fields_only(self):
+        item = clean_item(raw(path='WIDE1-1', port='ax0', secret='x'), ICONS)
+        self.assertEqual(set(item), {'id', 'kind', 'lat', 'lon', 'icon', 'overlay', 'last', 'via', 'comment',
+                                     'course', 'speed', 'alt'})
+        self.assertEqual((item['lat'], item['lon'], item['course']), (52.5, 13.4, 90.0))
+
+    def test_hostile_texts_cleaned_and_cut(self):
+        item = clean_item(raw(id='MD1\x1b[2JABC\n', comment='a\x1b]0;x\x07b\r\n' + 'z' * 500), ICONS)
+        self.assertEqual(item['id'], 'MD1[2JABC')
+        self.assertNotIn('\x1b', item['comment'])
+        self.assertNotIn('\n', item['comment'])
+        self.assertEqual(len(item['comment']), api_map.COMMENT_MAX)
+
+    def test_numbers_checked(self):
+        for bad in (float('nan'), float('inf'), True, '52.5', None, 91, -91):
+            self.assertIsNone(clean_item(raw(lat=bad), ICONS), bad)
+        self.assertIsNone(clean_item(raw(lon=181), ICONS))
+        self.assertIsNone(clean_item(raw(lat=0, lon=0), ICONS))          # no position
+        item = clean_item(raw(speed=float('nan'), course=True), ICONS)
+        self.assertEqual((item['speed'], item['course']), (None, None))
+
+    def test_kind_icon_overlay_via(self):
+        self.assertIsNone(clean_item(raw(kind='message'), ICONS))
+        self.assertIsNone(clean_item(raw(id=''), ICONS))
+        self.assertIsNone(clean_item(raw(icon='../../etc/passwd'), ICONS)['icon'])
+        self.assertIsNone(clean_item(raw(icon='9-99.png'), ICONS)['icon'])         # not in the whitelist
+        self.assertEqual(clean_item(raw(overlay='D'), ICONS)['overlay'], 'D')
+        for bad in ('d', '##', '<', 1):
+            self.assertIsNone(clean_item(raw(overlay=bad), ICONS)['overlay'])
+        self.assertEqual(clean_item(raw(via='is'), ICONS)['via'], 'is')
+        self.assertEqual(clean_item(raw(via='xyz'), ICONS)['via'], 'rf')
+
+    def test_reporter_only_objects_wx_numbers(self):
+        self.assertNotIn('reporter', clean_item(raw(reporter='MD2X'), ICONS))
+        obj = clean_item(raw(kind='object', id='FIELDDAY', reporter='MD2X\x07'), ICONS)
+        self.assertEqual(obj['reporter'], 'MD2X')
+        wx = clean_item(raw(kind='wx', wx={'temp': 12.3, 'wind': 'stark', 'hum': float('nan'), 'evil': 1}), ICONS)['wx']
+        self.assertEqual(wx, {'temp': 12.3, 'wind': None, 'gust': None, 'dir': None, 'rain_1h': None, 'press': None,
+                              'hum': None})
+
+    def test_own(self):
+        self.assertEqual(clean_own({'call': 'MD1NOD', 'lat': 50.1, 'lon': 8.6, 'icon': '1-30.png'}, ICONS),
+                         {'call': 'MD1NOD', 'lat': 50.1, 'lon': 8.6, 'icon': '1-30.png'})
+        self.assertIsNone(clean_own({'call': 'MD1NOD', 'lat': 'x', 'lon': 8.6}, ICONS))
+        self.assertIsNone(clean_own(None, ICONS))
+
+
+class TestBox(unittest.TestCase):
+    def test_parse(self):
+        self.assertEqual(parse_bbox('50,5,55,15.5'), (50.0, 5.0, 55.0, 15.5))
+        for bad in ('', '1,2,3', '55,5,50,15', '50,5,55,200', 'nan,5,55,15', 'a,b,c,d', '1,' * 50, None, '50,5,95,15'):
+            self.assertIsNone(parse_bbox(bad), bad)
+
+    def test_date_line(self):
+        box = parse_bbox('-20,170,0,-170')                  # west > east: over the date line
+        self.assertTrue(in_bbox(-10, 175, box))
+        self.assertTrue(in_bbox(-10, -175, box))
+        self.assertFalse(in_bbox(-10, 0, box))
+        self.assertTrue(in_bbox(1, 2, None))
+
+
+class TestIcons(unittest.TestCase):
+    def test_only_plain_names_regular_files_small(self):
+        with tempfile.TemporaryDirectory() as root:
+            for name, size in (('0-01.png', 10), ('1-95.png', 10), ('x.png', 10), ('0-1.png', 10),
+                               ('2-03.png', api_map.ICON_MAX_BYTES + 1), ('0-02.PNG', 10)):
+                with open(os.path.join(root, name), 'wb') as f:
+                    f.write(b'p' * size)
+            os.symlink(os.path.join(root, '0-01.png'), os.path.join(root, '0-03.png'))
+            self.assertEqual(sorted(load_icons(root)), ['0-01.png', '1-95.png'])
+
+    def test_missing_dir_logged_empty(self):
+        log_helpers._THROTTLE.reset()
+        with self.assertLogs('PoPT', level='WARNING'):
+            self.assertEqual(load_icons('/nonexistent/popt-test-icons'), {})
+
+    def test_real_icon_set_loads(self):
+        icons = load_icons()
+        self.assertIn('0-01.png', icons)
+        self.assertGreater(len(icons), 150)
+
+
+class TestMapHttp(unittest.TestCase):
+    """ /api/map/* over a real BBS listener. """
+    def setUp(self):
+        import http.client
+        from tests import test_web_register as tr
+        from tests.test_web_server import FakeSec, LOCAL, make_hook
+        from web import register
+        from web.api_bbs import install_bbs_api
+        from web.server import WebListener
+        p = tr.fast_hash()
+        p.start()
+        self.addCleanup(p.stop)
+        self.addCleanup(register.set_active, None)
+        log_helpers._THROTTLE.reset()
+        self.sec = FakeSec()
+        self.listener = WebListener('bbs', {'enabled': True, 'host': LOCAL}, security=make_hook('bbs', self.sec))
+        self.listener.cfg['port'] = 0
+        self.api = install_bbs_api(self.listener, tr.MemAccounts())
+        self.calls = []
+        self.answer = {'enabled': True, 'own': {'call': 'MD1NOD', 'lat': 50.1, 'lon': 8.6, 'icon': None},
+                       'items': [raw(), raw(id='MD2ABC', lat=-10, lon=175, via='is')], 'truncated': False}
+        self.map = api_map.install_map_api(self.listener, self.snapshot, 90, icons=ICONS)
+        self.clock = [100.0]
+        self.map._clock = lambda: self.clock[0]
+        self.assertEqual(self.listener.start(), '')
+        self.addCleanup(self.listener.stop)
+        self.host = f'127.0.0.1:{self.listener.address[1]}'
+        self.c = http.client.HTTPConnection(LOCAL, self.listener.address[1], timeout=5)
+        self.addCleanup(self.c.close)
+        self.tr = tr
+        reg = self.api.registrations
+        tr.box_web('MD1ABC', reg.start('MD1ABC', tr.PW, True, '192.0.2.1')[2])     # stays 'limited' (read only)
+
+    def snapshot(self, bbox, max_age_s, limit):
+        self.calls.append((bbox, max_age_s, limit))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+    def req(self, path, cookie=''):
+        headers = {'Host': self.host}
+        if cookie:
+            headers['Cookie'] = cookie
+        self.c.request('GET', path, headers=headers)
+        r = self.c.getresponse()
+        body = r.read()
+        return r.status, body, dict(r.getheaders())
+
+    def login(self):
+        self.c.request('GET', '/api/session', headers={'Host': self.host})
+        r = self.c.getresponse()
+        data, cookie = json.loads(r.read()), r.getheader('Set-Cookie').split(';')[0]
+        body = json.dumps({'call': 'MD1ABC', 'password': self.tr.PW}).encode()
+        self.c.request('POST', '/api/login', body=body, headers={'Host': self.host, 'Cookie': cookie,
+                                                                  'X-CSRF': data['csrf']})
+        r = self.c.getresponse()
+        r.read()
+        return r.getheader('Set-Cookie').split(';')[0]
+
+    def test_anonymous_refused(self):
+        self.assertEqual(self.req('/api/map/items')[0], 401)
+        self.assertEqual(self.req('/api/map/icon?f=0-01.png')[0], 401)
+        self.assertEqual(self.calls, [])
+
+    def test_read_only_account_sees_map(self):
+        cookie = self.login()
+        status, body, _ = self.req('/api/map/items', cookie)
+        self.assertEqual(status, 200)
+        data = json.loads(body)
+        self.assertEqual([i['id'] for i in data['items']], ['MD1ABC-9', 'MD2ABC'])
+        self.assertEqual(data['own']['call'], 'MD1NOD')
+        self.assertEqual((data['enabled'], data['truncated'], data['max_age_min']), (True, False, 90))
+        self.assertEqual(self.calls, [(None, 90 * 60, api_map.SNAPSHOT_MAX)])
+
+    def test_box_cut_here(self):
+        cookie = self.login()
+        data = json.loads(self.req('/api/map/items?bbox=50,10,55,15', cookie)[1])
+        self.assertEqual([i['id'] for i in data['items']], ['MD1ABC-9'])
+        data = json.loads(self.req('/api/map/items?bbox=-20,170,0,-170', cookie)[1])
+        self.assertEqual([i['id'] for i in data['items']], ['MD2ABC'])
+
+    def test_snapshot_shared_for_ttl(self):
+        cookie = self.login()
+        for _ in range(3):
+            self.req('/api/map/items', cookie)
+        self.assertEqual(len(self.calls), 1)
+        self.clock[0] += api_map.SNAPSHOT_TTL + 0.1
+        self.req('/api/map/items', cookie)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_error_fail_closed_503_logged(self):
+        cookie = self.login()
+        self.answer = RuntimeError('store broken')
+        with self.assertLogs('PoPT', level='ERROR') as logs:
+            status, body, _ = self.req('/api/map/items', cookie)
+        self.assertEqual(status, 503)
+        self.assertNotIn(b'MD1ABC-9', body)
+        self.assertIn('APRS data not available (RuntimeError)', '\n'.join(logs.output))
+        self.answer = ['no', 'dict']
+        self.clock[0] += 10
+        with self.assertLogs('PoPT', level='ERROR'):
+            self.assertEqual(self.req('/api/map/items', cookie)[0], 503)
+
+    def test_aprs_off_or_missing(self):
+        cookie = self.login()
+        self.answer = None                                  # APRSmain without map_snapshot (yet)
+        data = json.loads(self.req('/api/map/items', cookie)[1])
+        self.assertEqual((data['enabled'], data['items'], data['own']), (False, [], None))
+        self.answer = {'enabled': False, 'own': None, 'items': [], 'truncated': False}
+        self.clock[0] += 10
+        self.assertIs(json.loads(self.req('/api/map/items', cookie)[1])['enabled'], False)
+
+    def test_truncated(self):
+        cookie = self.login()
+        self.answer = dict(self.answer, items=[raw(id=f'MD{i}X', lat=50 + i / 10000) for i in range(api_map.ITEMS_MAX + 5)])
+        data = json.loads(self.req('/api/map/items', cookie)[1])
+        self.assertEqual(len(data['items']), api_map.ITEMS_MAX)
+        self.assertIs(data['truncated'], True)
+
+    def test_audit_once_per_session_no_positions_in_log(self):
+        cookie = self.login()
+        with self.assertLogs('PoPT', level='DEBUG') as logs:
+            self.req('/api/map/items', cookie)
+            self.req('/api/map/items', cookie)
+            import logging
+            logging.getLogger('PoPT').debug('marker')
+        audits = [c for c in self.sec.names('audit') if c[1][1] == 'web_map_open']
+        self.assertEqual(len(audits), 1)
+        self.assertEqual(audits[0][2]['call'], 'MD1ABC')
+        text = '\n'.join(logs.output)
+        self.assertNotIn('52.5', text)
+        self.assertNotIn('MD2ABC', text)
+
+    def test_icon_whitelist(self):
+        cookie = self.login()
+        status, body, headers = self.req('/api/map/icon?f=0-01.png', cookie)
+        self.assertEqual((status, body, headers['Content-Type']), (200, ICONS['0-01.png'], 'image/png'))
+        self.assertIn('max-age=604800', headers['Cache-Control'])
+        for bad in ('../0-01.png', '0-01.png%00', '9-99.png', '', 'x.png', '%2e%2e%2fweb%2fapi_map.py'):
+            self.assertEqual(self.req('/api/map/icon?f=' + bad, cookie)[0], 404, bad)
+
+
+class TestMapSwitch(unittest.TestCase):
+    """ web.bbs.aprs_map (default off) installs the routes; /api/me tells the page. """
+    def setUp(self):
+        from web import register
+        self.addCleanup(register.set_active, None)
+
+    def service(self, core, **bbs):
+        from tests.test_web_service import Cfg, LOCAL, MemAccounts, factory
+        from web.service import WebService
+        svc = WebService(core, get_cfg=Cfg(bbs=dict(enabled=True, host=LOCAL, **bbs)), listener_factory=factory,
+                         accounts=MemAccounts())
+        svc.start()
+        self.addCleanup(svc.stop)
+        return svc
+
+    def test_default_off(self):
+        from cfg.web_cfg import getNew_web_cfg
+        cfg = getNew_web_cfg()['bbs']
+        self.assertEqual((cfg['aprs_map'], cfg['map_max_age_min']), (False, 120))
+        svc = self.service(SimpleNamespace())
+        self.assertNotIn(('GET', '/api/map/items'), svc.listeners['bbs'].app.routes)
+        self.assertFalse(svc.apis['bbs'].aprs_map)
+
+    def test_on_uses_aprs_main(self):
+        asked = []
+
+        def snap(bbox=None, max_age_s=0, limit=0):
+            asked.append((bbox, max_age_s, limit))
+            return {'enabled': True, 'own': None, 'items': [raw()], 'truncated': False}
+        core = SimpleNamespace(get_aprs_ais=lambda: SimpleNamespace(map_snapshot=snap))
+        svc = self.service(core, aprs_map=True, map_max_age_min=30)
+        self.assertIn(('GET', '/api/map/items'), svc.listeners['bbs'].app.routes)
+        self.assertTrue(svc.apis['bbs'].aprs_map)
+        mapi = [h for h in svc.listeners['bbs'].app.routes.values() if getattr(h.fn, '__name__', '') == 'items'][0]
+        data = mapi.fn.__self__._snapshot()
+        self.assertEqual(asked, [(None, 30 * 60, api_map.SNAPSHOT_MAX)])
+        self.assertEqual(data['items'][0]['id'], 'MD1ABC-9')
+
+    def test_without_map_snapshot_not_enabled(self):
+        svc = self.service(SimpleNamespace(get_aprs_ais=lambda: SimpleNamespace()), aprs_map=True)
+        mapi = [h for h in svc.listeners['bbs'].app.routes.values() if getattr(h.fn, '__name__', '') == 'items'][0]
+        self.assertIs(mapi.fn.__self__._snapshot()['enabled'], False)
+
+    def test_range_clamped(self):
+        from cfg.web_cfg import normalize_web_area_cfg
+        self.assertEqual(normalize_web_area_cfg('bbs', {'map_max_age_min': 5})['map_max_age_min'], 120)
+        self.assertEqual(normalize_web_area_cfg('bbs', {'aprs_map': 'yes'})['aprs_map'], False)
+
+    def test_me_flag(self):
+        svc = self.service(SimpleNamespace())
+        self.assertFalse(svc.apis['bbs'].aprs_map)
+
+
+if __name__ == '__main__':
+    unittest.main()

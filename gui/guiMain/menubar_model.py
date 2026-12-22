@@ -66,8 +66,11 @@ MENUBAR = (
         ('sy_menu', 'system_schema'),
         ('cv_win_menu', 'converse_win'),
         ('statistic', 'statistic'),
+        ('ra_win_title', 'route_audit'),                    # PRIO 73: route audit window (DEV-Statistik)
         SEP,
         ('mb_pg_monitor', 'port_group_monitor'),
+        ('dd_menu', 'dama_diag'),
+        ('dx_menu', 'dx_mode'),                  # PRIO 53 (DEV-Plan-Automation): only with OPTIONAL's module
         ('=PRP-Admin', 'prp_admin'),
         ('mesh_chat', 'mesh_chat'),
     )),
@@ -109,6 +112,7 @@ MENUBAR = (
         ('wz_rn_menu', 'wizard_node'),
         ('wz_nl_menu', 'wizard_netrom'),
         ('wz_cw_menu', 'wizard_converse'),
+        ('wz_tn_menu', 'wizard_tnn'),
         SEP,
         ('pg_menu', 'port_group'),
         ('right_level_editor', 'right_level_editor'),
@@ -123,6 +127,24 @@ MENUBAR = (
     )),
 )
 
+# entries shown only when their module is there (an optional part from another team's branch)
+OPTIONAL = {
+    'dx_mode': 'gui.automation.guiDxMode',      # PRIO 53 DX mode window (DEV-Plan-Automation)
+}
+
+
+def available(action_id: str) -> bool:
+    """ False only for an OPTIONAL entry whose module is missing """
+    module = OPTIONAL.get(action_id)
+    if not module:
+        return True
+    import importlib.util
+    try:
+        return importlib.util.find_spec(module) is not None
+    except (ImportError, ValueError):
+        return False
+
+
 # Menu entries of the old menu bar (before PRIO 11) and where they are now; 'Block List' opened the same
 # security window as 'Security' (now its tab Calls) and 'Dual-Port' the old port group window (PG-4).
 MERGED = {
@@ -136,6 +158,7 @@ OLD_ACTIONS = (
     'locator_calc', 'ft_manager', 'send_file', 'linkholder', 'pipe_tool', 'priv', 'prp_admin', 'port_group_monitor',
     'mesh_chat', 'tnc_terminal', 'right_level_editor', 'security', 'block_list', 'routing', 'coffee', 'settings',
     'setup_center', 'wizard_port', 'wizard_beacon', 'wizard_aprs', 'wizard_node', 'wizard_netrom', 'wizard_converse',
+    'wizard_tnn',
     'dual_port_settings', 'port_group', 'aprs_monitor', 'wx_stations', 'aprs_private_msg', 'aprs_settings',
     'bbs_new_msg', 'bbs_msg_center', 'bbs_fwd_queue', 'bbs_fwd_routes', 'bbs_auto_fwd', 'bbs_settings', 'keybinds',
     'about',

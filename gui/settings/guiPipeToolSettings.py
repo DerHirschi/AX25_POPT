@@ -377,7 +377,7 @@ class PipeTab:
 class PipeToolSettings(tk.Toplevel):
     def __init__(self, root):
         tk.Toplevel.__init__(self, master=root.main_win)
-        self._root        = root
+        self._gui_main        = root
         self._getTabStr   = lambda str_k: get_strTab(str_k, POPT_CFG.get_guiCFG_language())
         root.toplevel_manager.settings_win = self
         self.win_height   = 600
@@ -387,8 +387,8 @@ class PipeToolSettings(tk.Toplevel):
         self.title(self._getTabStr('pipetool_settings'))
         self.geometry(f"{self.win_width}x"
                       f"{self.win_height}+"
-                      f"{self._root.main_win.winfo_x()}+"
-                      f"{self._root.main_win.winfo_y()}")
+                      f"{self._gui_main.main_win.winfo_x()}+"
+                      f"{self._gui_main.main_win.winfo_y()}")
         self.protocol("WM_DELETE_WINDOW", self._destroy_win)
         self.resizable(False, False)
         try:
@@ -538,20 +538,20 @@ class PipeToolSettings(tk.Toplevel):
     """
     def save_btn_cmd(self):
         self.set_vars()
-        self._root.msg_to_monitor('Info: Pipe-Tool Settings wurden gespeichert..')
-        self._root.msg_to_monitor('Lob: Gute Entscheidung!')
+        self._gui_main.msg_to_monitor('Info: Pipe-Tool Settings wurden gespeichert..')
+        self._gui_main.msg_to_monitor('Lob: Gute Entscheidung!')
     """
 
     def _ok_btn_cmd(self):
         self._set_vars()
-        self._root.ch_status_update()
-        self._root.sysMsg_to_monitor('Info: Pipe-Tool Settings wurden gespeichert..')
-        self._root.sysMsg_to_monitor('Lob: Du hast dir heute noch kein Lob verdient.')
+        self._gui_main.ch_status_update()
+        self._gui_main.sysMsg_to_monitor('Info: Pipe-Tool Settings wurden gespeichert..')
+        self._gui_main.sysMsg_to_monitor('Lob: Du hast dir heute noch kein Lob verdient.')
         self._destroy_win()
 
     def _destroy_win(self):
         self.destroy()
-        self._root.toplevel_manager.settings_win = None
+        self._gui_main.toplevel_manager.settings_win = None
 
     # Uniform close API (see gui/guiToplevelBase.py)
     destroy_win = _destroy_win
@@ -567,7 +567,7 @@ class PipeToolSettings(tk.Toplevel):
         self.tab_list.append(tab)
 
     def _new_pipe_on_conn(self):
-        conn = self._root.get_conn()
+        conn = self._gui_main.get_conn()
         if conn is not None:
             label_txt = f"{len(self.tab_list)}"
             tab = PipeTab(self, connection=conn)
@@ -610,7 +610,7 @@ class PipeToolSettings(tk.Toplevel):
             if conn is not None:
                 conn.del_pipe_fm_conn()
             else:
-                conn = self._root.get_conn()
+                conn = self._gui_main.get_conn()
                 if conn:
                     conn.del_pipe_fm_conn()
             port_id = pipe_cfg['pipe_parm_port']
@@ -630,7 +630,7 @@ class PipeToolSettings(tk.Toplevel):
                     logger.debug('PipeGUI: Error DEL PIPE')
             del self.tab_list[ind]
             self.tabControl.forget(ind)
-            self._root.ch_status_update()
+            self._gui_main.ch_status_update()
             #del dummy_pipe
 
     def get_port_handler(self):

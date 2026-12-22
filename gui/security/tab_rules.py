@@ -15,7 +15,7 @@ from core.security.rules import MODES, KNOWN_SERVICES
 from gui.routing.common import SortableTree, Tooltip
 from gui.security import model
 from gui.security.model import tr
-from gui.security.widgets import danger_frame, apply_tags, ScrollFrame
+from gui.security.widgets import danger_frame, apply_tags
 
 GENERAL = (     # key, type, label key
     ('ban_base_min', int), ('ban_factor', float), ('ban_max_min', int), ('ban_forget_days', int),
@@ -23,12 +23,14 @@ GENERAL = (     # key, type, label key
 )
 
 
+SUB_TABS = ('rules', 'protect', 'system')     # sub tabs of the rules tab (B-0400: no scrolling main frame)
+
+
 class RulesTab(ttk.Frame):
     def __init__(self, master, win):
-        super().__init__(master)
-        scroll = ScrollFrame(self, padding=8)
-        scroll.pack(fill=tk.BOTH, expand=True)
-        body = scroll.inner
+        super().__init__(master, padding=8)
+        # the main frame does not scroll (GUI rule B-0400): three sub tabs share one Save/Discard bar
+        body = self
         self._win = win
         self.pending_select = ''
         self._base = None           # config as loaded
@@ -40,12 +42,25 @@ class RulesTab(ttk.Frame):
         self._state.pack(side=tk.LEFT, fill=tk.X, expand=True)
         ttk.Button(top, text=tr('sec_btn_discard'), command=self._load).pack(side=tk.RIGHT)
         ttk.Button(top, text=tr('sec_btn_save'), command=self._save).pack(side=tk.RIGHT, padx=6)
-        cols = ttk.Frame(body)
-        cols.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
-        left = ttk.Frame(cols)
+        self._sub = ttk.Notebook(body)
+        self._sub.pack(fill=tk.BOTH, expand=True, pady=(8, 0))
+        self._pages = {}
+        for key in SUB_TABS:
+            page = ttk.Frame(self._sub, padding=8)
+            self._sub.add(page, text=tr(f'sec_rules_sub_{key}'))
+            self._pages[key] = page
+        # page 1: rules and ban time side by side
+        left = ttk.Frame(self._pages['rules'])
         left.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
-        right = ttk.Frame(cols)
-        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        ban_col = ttk.Frame(self._pages['rules'])
+        ban_col.pack(side=tk.LEFT, fill=tk.Y)
+        # page 2: protection list | whitelist and proxies
+        right = ttk.Frame(self._pages['protect'])
+        right.pack(side=tk.LEFT, fill=tk.BOTH, expand=True, padx=(0, 10))
+        right2 = ttk.Frame(self._pages['protect'])
+        right2.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        # page 3: own calls, switch on/off
+        system = self._pages['system']
         # ---- rules table + editor
         ttk.Label(left, text=tr('sec_rules')).pack(anchor='w')
         self._rules = SortableTree(left, [
@@ -85,8 +100,8 @@ class RulesTab(ttk.Frame):
         self._rule_help = ttk.Label(left, text='', wraplength=440, justify=tk.LEFT)
         self._rule_help.pack(anchor='w', pady=(6, 0))
         # ---- ban time
-        inc = ttk.LabelFrame(left, text=tr('sec_bantime'), padding=6)
-        inc.pack(fill=tk.X, pady=(10, 0))
+        inc = ttk.LabelFrame(ban_col, text=tr('sec_bantime'), padding=6)
+        inc.pack(fill=tk.X)
         self._general = {}
         for idx, (key, _typ) in enumerate(GENERAL):
             var = tk.StringVar(self)
@@ -102,7 +117,7 @@ class RulesTab(ttk.Frame):
         # ---- protection list
         ttk.Label(right, text=tr('sec_protect')).pack(anchor='w')
         self._protect = SortableTree(right, [('net', tr('sec_col_net'), 170), ('kind', tr('sec_col_source'), 90),
-                                             ('note', tr('sec_col_note'), 160)], height=4, translate=False)
+                                             ('note', tr('sec_col_note'), 160)], height=10, translate=False)
         apply_tags(self._protect.tree, self)
         self._protect.pack(fill=tk.X)
         prow = ttk.Frame(right)
@@ -118,8 +133,8 @@ class RulesTab(ttk.Frame):
         ttk.Checkbutton(flags, text=tr('sec_cfg_auto_protect'), variable=self._auto_protect).pack(anchor='w')
         ttk.Checkbutton(flags, text=tr('sec_cfg_protect_private'), variable=self._protect_private).pack(anchor='w')
         # ---- whitelist
-        wl = ttk.LabelFrame(right, text=tr('sec_whitelist'), padding=6)
-        wl.pack(fill=tk.X, pady=(10, 0))
+        wl = ttk.LabelFrame(right2, text=tr('sec_whitelist'), padding=6)
+        wl.pack(fill=tk.X)
         self._wl_service = tk.StringVar(self, value=model.WHITELIST_SERVICES[0])
         self._wl_enabled = tk.BooleanVar(self)
         box = ttk.Combobox(wl, textvariable=self._wl_service, values=model.WHITELIST_SERVICES, state='readonly',
@@ -134,7 +149,7 @@ class RulesTab(ttk.Frame):
         ttk.Label(wl, text=tr('sec_wl_hint'), wraplength=360, justify=tk.LEFT).grid(row=2, column=0, columnspan=2,
                                                                                     sticky='w')
         # ---- trusted reverse proxies (A4): only for the web services
-        px = ttk.LabelFrame(right, text=tr('sec_proxies'), padding=6)
+        px = ttk.LabelFrame(right2, text=tr('sec_proxies'), padding=6)
         px.pack(fill=tk.X, pady=(10, 0))
         self._px_service = tk.StringVar(self, value=model.PROXY_SERVICES[0])
         self._px_shown = self._px_service.get()
@@ -146,18 +161,31 @@ class RulesTab(ttk.Frame):
         self._px_text.bind('<FocusOut>', lambda _e: self._px_store())
         ttk.Label(px, text=tr('sec_proxies_hint'), wraplength=360, justify=tk.LEFT).grid(row=2, column=0, sticky='w')
         # ---- own calls used by foreign stations (O1: measuring only, log and counters)
-        oc = ttk.LabelFrame(right, text=tr('sec_own_call'), padding=6)
-        oc.pack(fill=tk.X, pady=(10, 0))
+        oc = ttk.LabelFrame(system, text=tr('sec_own_call'), padding=6)
+        oc.pack(fill=tk.X)
         self._oc_measure = tk.BooleanVar(self)
         ttk.Checkbutton(oc, text=tr('sec_cfg_own_call_measure'), variable=self._oc_measure).pack(anchor='w')
-        ttk.Label(oc, text=tr('sec_own_call_hint'), wraplength=360, justify=tk.LEFT).pack(anchor='w')
+        self._oc_warn = tk.BooleanVar(self)         # O2: notices in the Security Center (no popup, no ban)
+        ttk.Checkbutton(oc, text=tr('sec_cfg_own_call_warn'), variable=self._oc_warn).pack(anchor='w')
+        ttk.Label(oc, text=tr('sec_own_call_hint'), wraplength=560, justify=tk.LEFT).pack(anchor='w')
         # ---- dangerous
-        danger = danger_frame(right, tr('sec_danger'))
+        danger = danger_frame(system, tr('sec_danger'))
         danger.pack(fill=tk.X, pady=(10, 0))
         self._enabled, self._tx_block = tk.BooleanVar(self), tk.BooleanVar(self)
         ttk.Checkbutton(danger, text=tr('sec_cfg_enabled'), variable=self._enabled).pack(anchor='w')
         ttk.Checkbutton(danger, text=tr('sec_cfg_tx_block'), variable=self._tx_block).pack(anchor='w')
         self._loaded = False
+
+    def show_sub(self, key: str):
+        """ select a sub tab: 'rules', 'protect' or 'system' (own calls, protection on/off) """
+        page = self._pages.get(key)
+        if page is not None:
+            self._sub.select(page)
+
+    def prefill(self, section: str = '', **_kw):
+        """ window.show('rules', section='system') """
+        if section:
+            self.show_sub(section)
 
     # ---- load / show
     def update_snapshot(self, snap: dict):
@@ -183,6 +211,7 @@ class RulesTab(ttk.Frame):
                          (self._tx_block, 'tx_block')):
             var.set(bool(cfg.get(key)))
         self._oc_measure.set(bool((cfg.get('own_call_guard') or {}).get('measure')))
+        self._oc_warn.set(bool((cfg.get('own_call_guard') or {}).get('warn')))
         self._show_rules()
         self._show_protect()
         self._wl_show()
@@ -377,6 +406,7 @@ class RulesTab(ttk.Frame):
             self._edit[key] = bool(var.get())
         guard = dict(self._edit.get('own_call_guard') or {})
         guard['measure'] = bool(self._oc_measure.get())
+        guard['warn'] = bool(self._oc_warn.get())
         self._edit['own_call_guard'] = guard
         return self._wl_store() and self._px_store()
 

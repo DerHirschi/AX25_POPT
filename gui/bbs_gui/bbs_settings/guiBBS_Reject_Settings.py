@@ -7,6 +7,25 @@ from fnc.str_fnc import get_strTab
 from gui.bbs_gui.bbs_settings.guiBBS_H_Settings_add_rule import BBS_addRuleWinHold
 
 
+def delete_rows(rej_tab: list, iids) -> int:
+    """ Removes the rows of reject_tab whose tree ids (= their index, see _update_tree) are given (BS0 F9).
+        Returns how many were removed; an id that is no index is ignored. """
+    if not isinstance(rej_tab, list):
+        return 0
+    indexes = set()
+    for iid in iids or ():
+        try:
+            index = int(iid)
+        except (TypeError, ValueError):
+            logger.error(f'BBSRejectSettings: delete_rows() no row id: {iid}')
+            continue
+        if 0 <= index < len(rej_tab):
+            indexes.add(index)
+    for index in sorted(indexes, reverse=True):
+        del rej_tab[index]
+    return len(indexes)
+
+
 class BBSRejectSettings(ttk.Frame):
     def __init__(self, tabctl, root_win):
         ttk.Frame.__init__(self, tabctl)
@@ -60,6 +79,7 @@ class BBSRejectSettings(ttk.Frame):
             yscrollcommand=tree_scrollbar.set
         )
         self._rej_tree.pack(side=tk.LEFT, expand=True, fill=tk.BOTH)
+        tree_scrollbar.config(command=self._rej_tree.yview)     # BS0 F10: the bar did not move the list
         tree_scrollbar.pack(side=tk.LEFT, fill=tk.Y)
 
         self._rej_tree.heading('c1', text='Typ',   command=lambda: self._sort_entry('c1', self._rej_tree))
@@ -89,8 +109,10 @@ class BBSRejectSettings(ttk.Frame):
         self._format_tree_data()
         for i in self._rej_tree.get_children():
             self._rej_tree.delete(i)
-        for ret_ent in self._tree_data:
-            self._rej_tree.insert('', tk.END, values=ret_ent)
+        for index, ret_ent in enumerate(self._tree_data):
+            # BS0 F9: the row id is the index in reject_tab (a sort keeps it); delete goes by it, not by the
+            # shown values (Tk turns a BID '0815' into the int 815, the rule was then 'not found')
+            self._rej_tree.insert('', tk.END, iid=str(index), values=ret_ent)
 
     def _format_tree_data(self):
         self._tree_data = []
@@ -105,10 +127,7 @@ class BBSRejectSettings(ttk.Frame):
 
     ####################################
     def _tree_select(self):
-        self._selected_items = []
-        for selected_item in self._rej_tree.selection():
-            item = self._rej_tree.item(selected_item)['values']
-            self._selected_items.append(item)
+        self._selected_items = list(self._rej_tree.selection())
 
     ####################################
     def _sort_entry(self, col, tree):
@@ -132,23 +151,8 @@ class BBSRejectSettings(ttk.Frame):
         BBS_addRuleWinHold(self._root_win)
 
     def _del_btn(self):
-        need_update = False
-        for el in self._selected_items:
-            tmp = dict(
-                msg_typ=        el[0],
-                from_call=      el[1],
-                via=            el[2],
-                to_call=        el[3],
-                bid=            el[4],
-                msg_len=        el[5],
-                r_h=            el[6],
-            )
-            if tmp not in self._rej_tab:
-                logger.error(self._logTag + f'_del_btn() Entry not Found: {tmp}')
-                continue
-            need_update = True
-            self._rej_tab.remove(tmp)
-
-        if need_update:
+        removed = delete_rows(self._rej_tab, self._selected_items)
+        self._selected_items = []
+        if removed:
             self.update_win()
 

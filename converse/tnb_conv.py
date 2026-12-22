@@ -7,14 +7,15 @@ TNN writes its converse settings into the TNB (l7utils.c dump_convc, dump_parms)
                                                 (port_map like the routing import), without one 'l4'
                                                 (TNN port 255 = over the NET/ROM net); cname is the
                                                 partner's converse name (entry name and 'host')
-  CONV C <cname> <hostname> ...              -> TCP link of TNN (IPCONV): PoPT has none, by hand
+  CONV C <cname> <hostname> [<port>]         -> TCP link of TNN: partner with mode 'tcp' (PRIO 56 S1),
+                                                port default 3600; fallback and 'to radio' stay off
   PAR ConvSSID <n>                           -> own converse station <node call>-<n> (type CONV):
                                                 station_call, host links dial from it like TNN
                                                 (cvs_serv.c: upcall = myid with SSID convid);
                                                 the station itself is only a proposal. TNN uses
                                                 ConvSSID only for outgoing host links (no special
                                                 handling of incoming connects to it), so does this.
-  IPCONVERS ...                              -> TCP converse server: not in PoPT, by hand
+  IPCONVERS ...                              -> TCP converse server for users: not in PoPT yet, by hand
 parse_converse() reads the whole text, import_line() one line (for the routing import, which owns
 the other lines). Nothing is changed: the caller shows the proposal and the sysop decides. The host
 link master switch is never turned on (host links stay off until the sysop decides).
@@ -24,7 +25,8 @@ import copy
 from typing import Optional
 
 from cfg.converse_cfg import (MAX_HOST_LINKS, base_call, getNew_converse_cfg, normalize_converse_cfg,
-                              normalize_host_link, normalize_hostname, normalize_station_call)
+                              normalize_host_link, normalize_hostname, normalize_station_call,
+                              parse_tcp_target, tcp_target_text)
 
 TAKEN, MANUAL_ROW, IGNORED, ERROR = 'taken', 'manual', 'ignored', 'error'     # as core/routing/tnb_import
 CONV_SSID_PARAM = 'CONVSSID'
@@ -33,10 +35,12 @@ TNN_NO_PORT = 255
 
 
 # place in PoPT for what is left to the sysop (row 'where', as the routing import: window -> field)
-WHERE_TCP = ('Converse über TCP (IPCONV) gibt es in PoPT nicht: Host-Link über AX.25/NET/ROM '
-             '(Einstellungen → Converse)')
+WHERE_TCP = ('Converse-Nutzer über TCP (IPCONV) gibt es in PoPT noch nicht; Host-Links über TCP '
+             'stehen unter Einstellungen → Converse')
 WHERE_SWITCH = 'Einstellungen → Converse: Host-Links einschalten (nach Prüfung der Partner)'
 WHERE_STATION = 'Einstellungen → Station: neue Station Typ CONV {call}, an die Ports hängen'
+WHERE_TO_RADIO = 'Einstellungen → Converse: Partner {name}, Haken „darf auf Funk“ (Backbone)'
+WHERE_PARTNER = 'Einstellungen → Converse: Partner von Hand anlegen (Port oder NET/ROM wählen)'
 
 
 def _row(rows, num, text, status, target='', note='', where='', what=()):
@@ -76,12 +80,13 @@ def import_line(state: dict, rows: list, num: int, line: str, port_map: Optional
     words = line.split()
     if not is_converse_line(words):
         return False
-    port_map = {int(k): int(v) for k, v in dict(port_map or {}).items()}
+    # None: the TNN port is not taken over (import wizard W17)
+    port_map = {int(k): (None if v is None else int(v)) for k, v in dict(port_map or {}).items()}
     first = words[0].upper()
     try:
         if _match(first, 'IPCONVERS', 3):
             _row(rows, num, line, MANUAL_ROW, 'Converse (TCP)',
-                 'IPCONV: PoPT hat keinen Convers über TCP; von Hand entscheiden (DEV-Converse)',
+                 'IPCONV: Nutzer-Zugang über TCP hat PoPT noch nicht; von Hand entscheiden (DEV-Converse)',
                  WHERE_TCP, (' '.join(words[1:]) or 'IPCONV',))
         elif _match(first, 'PARMS', 2):
             _conv_ssid(state, rows, num, line, words[2:])
@@ -112,13 +117,17 @@ def _host_link(state, rows, num, line, args, port_map):
     cname, target = args[0].lower(), args[1].upper()
     notes = []
     if '.' in target or not normalize_station_call(target):
-        _row(rows, num, line, MANUAL_ROW, 'Converse (TCP)',
-             f'TCP-Link zu {args[1]}: PoPT hat keinen Convers über TCP; von Hand entscheiden (DEV-Converse)',
-             WHERE_TCP, (' '.join(args),))
+        _tcp_link(state, rows, num, line, cname, args[1], args[2:])
         return
     rest = args[2:]
     if rest and int(rest[0]) != TNN_NO_PORT:
         tnn_port = int(rest[0])
+        if tnn_port in port_map and port_map[tnn_port] is None:
+            # its number could be another PoPT port: never guess, the sysop decides
+            _row(rows, num, line, MANUAL_ROW, 'Converse (Partner)',
+                 f'TNN-Port {tnn_port} wird nicht übernommen; Host-Link {cname} zu {target} von Hand anlegen',
+                 WHERE_PARTNER, (' '.join(args),))
+            return
         if tnn_port in port_map:
             port_id = port_map[tnn_port]
         else:
@@ -131,15 +140,42 @@ def _host_link(state, rows, num, line, args, port_map):
     link = normalize_host_link(link)
     if link is None:
         raise ValueError(f'Eintrag ungültig: {cname} {target}')
+    _add_link(state, rows, num, line, link, notes)
+
+
+def _tcp_link(state, rows, num, line, cname, addr, rest):
+    """ CONV C <cname> <hostname> [<port>]: TCP partner (PRIO 56 S1) """
+    if len(rest) > 1:
+        raise ValueError('CONV C über TCP: nur Adresse und Port')
+    target = parse_tcp_target(addr if not rest else f'{addr}:{rest[0]}')
+    if target is None:
+        _row(rows, num, line, MANUAL_ROW, 'Converse (TCP)',
+             f'TCP-Link zu {addr}: Adresse oder Port nicht lesbar; von Hand anlegen',
+             WHERE_PARTNER, (' '.join([cname, addr] + list(rest)),))
+        return
+    link = normalize_host_link(dict(name=cname, host=cname, call='', mode='tcp', addr=target[0],
+                                    tcp_port=target[1], fallback='', to_radio=False))
+    if link is None:
+        raise ValueError(f'Eintrag ungültig: {cname} {addr}')
+    _add_link(state, rows, num, line, link,
+              [f'über TCP {tcp_target_text(*target)}; ohne "darf auf Funk" erreichen die Funk-Nutzer des '
+               f'Partners deine Funk-Nutzer nicht'],
+              where=WHERE_TO_RADIO.format(name=cname),
+              what=(f'{cname}: "darf auf Funk" setzen, wenn er ein Backbone-Knoten mit lizenzierten '
+                    f'Funk-Nutzern ist',))
+
+
+def _add_link(state, rows, num, line, link, notes, where='', what=()):
     links = [e for e in state['converse']['host_links'] if e['name'] != link['name']]
     if len(links) >= MAX_HOST_LINKS:
         raise ValueError(f'mehr als {MAX_HOST_LINKS} Partner')
     links.append(link)
     state['converse']['host_links'] = links
-    where, what = '', ()
+    what = tuple(what)
     if not state['converse']['host_enabled']:
         notes.append('Host-Links bleiben aus, bis der Sysop sie einschaltet')
-        where, what = WHERE_SWITCH, (f"{link['name']} ({link['call']}, {link['mode']})",)
+        what += (f"{link['name']} ({link['call'] or link.get('addr', '')}, {link['mode']})",)
+        where = f'{where}; {WHERE_SWITCH}' if where else WHERE_SWITCH
     _row(rows, num, line, TAKEN, 'converse.host_links', '; '.join(notes), where, what)
 
 

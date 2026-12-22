@@ -324,7 +324,9 @@ class TestLocalOnlyFields(TmpDataDirMixin, unittest.TestCase):
         for key, value in (('1wire_cfg.sensor_cfg.$1wire-1.device_path', '../../etc'),
                            ('1wire_cfg', dict(onewire, sensor_cfg={'$1wire-1': dict(
                                onewire['sensor_cfg']['$1wire-1'], device_path='../x')})),
-                           ('bbs_main', {'fwd_bbs_cfg': {'MD2XXX': {'conn_script': [{'cmd': 'C MD9XXX'}]}}})):
+                           ('bbs_main', {'fwd_bbs_cfg': {'MD2XXX': {'conn_script': [{'cmd': 'C MD9XXX'}]}}}),
+                           # SECURITY>BBS-12: web bulletin distributors only by the sysop on site
+                           ('bbs_main.web_bl_dist', ['WW']), ('bbs_main', {'web_bl_dist': ['WW']})):
             ret = self._set(key, value)
             self.assertEqual(ret['status'], 'error', key)
             self.assertIn('locally only', ret['reason'], key)
@@ -388,6 +390,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
         from ax25.ax25_ports.tnc_emu.config import getNew_tnc2emu_cfg
         from core.ext_process.direwolf import new_instance_cfg
         from cfg.ft_cfg import getNew_ft_cfg
+        from cfg.planner_cfg import getNew_planner_cfg
         port = dict(dc.getNew_port_cfg(), parm_meshtastic=getNew_mesh_cfg(), parm_meshcore=getNew_mesh_cfg())
         port['parm_telnet'], port['parm_tnc2emu'] = getNew_telnet_cfg(), getNew_tnc2emu_cfg()
         return {
@@ -400,6 +403,7 @@ class TestLocalOnlyFieldNames(unittest.TestCase):
             '1wire_cfg': dict(dc.getNew_1wire_cfg(), sensor_cfg={'$1wire-1': dc.getNew_1wire_device_cfg('28-0')}),
             'ext_process': {'instances': {'dw1': new_instance_cfg()}},
             'ft_cfg': getNew_ft_cfg(),
+            'planner_cfg': getNew_planner_cfg(),
         }
 
     @staticmethod
@@ -461,7 +465,7 @@ class TestLocalOnlyFieldsFromSchema(unittest.TestCase):
         'beacon_tasks': {'text_filename'},
         'aprs_ais': {'ais_host'},
         'mcast_cfg': {'mcast_axip_list'},
-        'bbs_main': {'axip_add', 'conn_script'},
+        'bbs_main': {'axip_add', 'conn_script', 'web_bl_dist'},
         '1wire_cfg': {'device_path'},
     }
 

@@ -81,6 +81,7 @@ class Peer:
         self.conn = None             # AX25Conn of the interlink
         self.link_state = 'down'     # down / connecting / up
         self.quality = 0             # link transport time (10 ms), 0 = unknown / dead
+        self.fault = False           # PoPT (link_fault.py): L2 link disturbed, routes over it count as 0
         self.my_quality = 0          # our measurement
         self.his_quality = 0         # his measurement (told in his L3RTT)
         self.rttstart = 0            # tic10 of outstanding measurement
@@ -349,9 +350,11 @@ class RoutingDB:
         return node
 
     def update_alias(self, node: Node, alias: str) -> bool:
-        alias = str(alias or '').strip()
+        alias = str(alias or '').strip()[:6]
         if not alias or alias == node.alias:
             return False
+        if not all(32 < ord(c) < 127 for c in alias):
+            return False        # blank or control character inside (broken report): keep the old alias
         node.alias = alias[:6]
         node.changed = time.time()
         return True
@@ -454,7 +457,7 @@ class RoutingDB:
     # ---- quality ---------------------------------------------------------
     @staticmethod
     def getquality(route_qual: int, peer: Peer) -> int:
-        if not route_qual or not peer.quality:
+        if not route_qual or not peer.quality or getattr(peer, 'fault', False):
             return 0
         if is_netrom_class(peer.typ):
             return min(HORIZON, route_qual + peer.quality)

@@ -721,6 +721,7 @@ class BBS_fwd_Q(tk.Toplevel):
                     msg_done += 1
 
 
+            msg_done        += int(bbs_var.get('bbs_fwd_done_c', 0) or 0)   # pruned after the ack (R38)
             bbs_q            = f"FWD-Q: {msg_in_q}"
             bbs_q_done       = f"FWD-Q Done: {msg_done}"
             bbs_next_q_str   = f"Next-Q: {len(bbs_next_q)}"

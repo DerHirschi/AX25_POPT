@@ -75,35 +75,45 @@ def decode_frmr_info(info: bytes, modulo=8):
     return None
 
 
+_FRMR_U_NAMES = {0x2F: 'SABM', 0x6F: 'SABME', 0x43: 'DISC', 0x0F: 'DM', 0x63: 'UA', 0x87: 'FRMR', 0x03: 'UI',
+                 0xAF: 'XID', 0xE3: 'TEST'}
+_FRMR_S_NAMES = {0x01: 'RR', 0x05: 'RNR', 0x09: 'REJ', 0x0D: 'SREJ'}
+_FRMR_BITS = (('w', 'W: control field unknown or not implemented'), ('x', 'X: I field not allowed in this frame'),
+              ('y', 'Y: I field too long'), ('z', 'Z: invalid N(R)'))
+
+
+def frmr_info_of(info):
+    """ FRMR information field of any length: 3 octets = modulo 8, 5 = modulo 128 (the length tells it; the port
+    decodes every frame modulo 8 and does not know the link yet). None if neither fits. """
+    info = bytes(info or b'')
+    return decode_frmr_info(info, 128 if len(info) == 5 else 8)
+
+
+def describe_frmr(frmr: dict) -> str:
+    """ one line for monitor and log: rejected frame, V(S)/V(R) of the sender, W/X/Y/Z in words """
+    if not frmr:
+        return 'FRMR'
+    ctl = bytes(frmr.get('rejected_ctl') or b'\x00')
+    first = ctl[0]
+    if first & 0x03 == 0x03:
+        name = _FRMR_U_NAMES.get(first & 0xEF, f'U 0x{first & 0xEF:02X}')
+    elif first & 0x01:
+        name = _FRMR_S_NAMES.get(first & 0x0F, 'S')
+    else:
+        name = 'I'
+    bits = [text for key, text in _FRMR_BITS if frmr.get(key)]
+    return (f"FRMR (rejected {name}, ctl {ctl.hex().upper()}, V(S) {frmr['vs']}, V(R) {frmr['vr']}"
+            f"{', ' + '; '.join(bits) if bits else ''})")
+
+
 def decode_FRMR(ifield):
-    if len(ifield) != 3:
-        logger.warning(f"FRMR received with invalid I-field length {len(ifield)}")
-        return '\nInvalid I-Field length\n'.encode('ASCII', 'ignore')
-
-    control_byte = ifield[0]
-    pid_byte = ifield[1]
-    data_bytes = ifield[2:]
-
-    # Decode Control byte
-    control_bits = bin(control_byte)[2:].zfill(8)
-    ns = int(control_bits[0:3], 2)
-    nr = int(control_bits[3:6], 2)
-    pf_bit = int(control_bits[6], 2)
-
-    # Decode PID byte
-    pid = pid_byte
-
-    # Decode Data bytes
-    data = []
-    for byte in data_bytes:
-        data.append(chr(byte))
-    tmp = "\nDecoded FRMR Frame:\n" +  \
-          f"Control: NS={ns}, NR={nr}, PF={pf_bit}\n" + \
-          f"PID: {pid}\n" + \
-          f"Data: {''.join(data)}\n"
-
-    logger.warning(f"FRMR received: NS={ns} NR={nr} PF={pf_bit} PID={pid} data={''.join(data)!r}")
-    return tmp.encode('ASCII', 'ignore')
+    """ monitor text of a FRMR information field (3 or 5 octets). Before: only 3 octets (modulo 8), read as
+    control/PID/data; 5 octets of a modulo-128 FRMR gave 'Invalid I-Field length' (live report 21.12.) """
+    frmr = frmr_info_of(ifield)
+    if frmr is None:
+        logger.debug(f"FRMR with an information field of {len(bytes(ifield or b''))} octets")
+        return f'\nFRMR, information field of {len(bytes(ifield or b""))} octets\n'.encode('ASCII', 'ignore')
+    return f'\n{describe_frmr(frmr)}\n'.encode('ASCII', 'ignore')
 
 
 class Call:
@@ -709,6 +719,7 @@ class AX25Frame:
         # the frame does not; EXTENDED.txt, Dire Wolf lm_data_indication). Default 8 = as before.
         self.modulo         = 8
         self.frmr_info      = None                                       # decode_frmr_info() of a received FRMR
+        self.frmr_raw       = b''                                        # its information field (3 / 5 octets)
         # reserved bits of the source SSID (passive, monitor/MH only): see _set_rbit_hints()
         self.eax_hint       = False
         self.dama_hint      = False
@@ -902,11 +913,11 @@ class AX25Frame:
         if self.ctl_byte.info:
             index += 1
             if self.ctl_byte.flag == 'FRMR':
-                self.frmr_info = decode_frmr_info(self.data_bytes[index:], modulo)
-                if modulo == 128:
-                    self.payload = bytes(self.data_bytes[index:])
-                else:
-                    self.payload = decode_FRMR(self.data_bytes[index:])
+                self.frmr_raw = bytes(self.data_bytes[index:])
+                # the length tells the modulus (3 / 5 octets): the port decodes modulo 8 before it knows the link
+                self.frmr_info = (decode_frmr_info(self.data_bytes[index:], modulo)
+                                  or frmr_info_of(self.data_bytes[index:]))
+                self.payload = decode_FRMR(self.data_bytes[index:])
             else:
                 self.payload = self.data_bytes[index:]
             self.data_len = len(self.payload)

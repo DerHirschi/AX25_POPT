@@ -213,6 +213,17 @@ class TestPortKinds(unittest.TestCase):
             self.assertEqual(self.prov.port_kind(0), 'ip', typ)
         self.assertEqual(self.prov.port_kind(9), 'ip')                 # unknown port: safe side
 
+    def test_kind_port_switch_wins(self):
+        # PRIO 43 (cfg/port_kind.py): parm_port_kind 'radio'/'ip' wins over the type, 'auto' follows the type
+        self.cfgs[0]['parm_PortTyp'] = 'KISSTCP'
+        self.cfgs[0]['parm_port_kind'] = 'ip'
+        self.assertEqual(self.prov.port_kind(0), 'ip')
+        self.cfgs[0]['parm_port_kind'] = 'auto'
+        self.assertEqual(self.prov.port_kind(0), 'radio')
+        self.cfgs[0]['parm_PortTyp'] = 'AXIP'
+        self.cfgs[0]['parm_port_kind'] = 'radio'
+        self.assertEqual(self.prov.port_kind(0), 'radio')
+
     def test_past_range_without_heard(self):
         tab = self.prov.table('port_kinds', T, T + 600)
         self.assertEqual([r[5] for r in tab.rows] + [tab.total[5]], [None, None, None])

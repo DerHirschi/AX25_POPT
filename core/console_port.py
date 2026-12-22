@@ -14,7 +14,7 @@ and exits; stop PoPT first.
 No Tk dependency, stdlib only (Python >= 3.8).
 """
 from cfg.constant import MAX_PORTS, KISSDEVICES, CFG_data_path
-from cfg.default_config import getNew_port_cfg
+from cfg.default_config import getNew_port_cfg, port_type_defaults
 from cfg.logger_config import logger
 from core.console_files import check_writable, FileWatch
 
@@ -71,6 +71,7 @@ def build_port_cfg(port_id: int, typ: str, param1: str, param2: int, name: str, 
     cfg['parm_PortTyp']      = typ
     cfg['parm_PortParm']     = (param1, int(param2))
     cfg['parm_kiss_is_on']   = typ in KISSDEVICES
+    cfg.update(port_type_defaults(typ))         # U2c B3: factory values of the type (new port)
     cfg['parm_StationCalls'] = list(station_calls)
     if typ == 'AXIP':
         cfg['parm_baud'] = AXIP_BAUD
