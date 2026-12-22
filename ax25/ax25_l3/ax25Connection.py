@@ -104,6 +104,11 @@ NR_ERROR_RESETS_MAX = 3   # link resets for an invalid N(R) in a row without an 
 NR_ERROR_IN_ROW = 3       # an invalid N(R) counts as an N(R) error only in this many frames in a row ...
 NR_ERROR_HOLD_S = 10.0    # ... over at least this long, with no valid N(R) in between (late copies: port groups)
 POLL_OPEN_STATES = (7, 11, 12, 13)    # timer recovery: our poll waits for its final (TX confirmation: no samples)
+# Security review COMP B5 (R42): rx_buf_rawData (the QSO text since the last '*** connected to', read by the PMS
+# forward start of AutoConnTask after its connect script) keeps only its newest bytes. Before it grew over the whole
+# link (with COMP TOP up to 8/3 bytes per received byte).
+RX_RAW_MAX = 32768
+
 TX_HOLD_STEP_S = 1.0      # TX confirmation section 5 rule 6: T1 anchor still at the TNC -> T1 again in this long
 TX_HOLD_MAX_S = 150.0     # ... at most this long per T1 start (the tracker's limit gives 'none' before)
 DISCO_FLUSH_S = 300.0     # conn_disco with data still to send: DISC after this long without progress (data left)
@@ -604,7 +609,28 @@ class AX25Conn:
             return read_plain(int(self.parm_PacLen))
         return self.comp.payload(int(self.parm_PacLen), read_plain)
 
-    def _comp_peer_allowed(self) -> bool:
+    def _comp_rx(self, data) -> bytearray:
+        """ COMP unpack; an error in the decoder (Security review COMP B6) leaves the data as it came and is logged
+            throttled: one broken frame of the peer does not end the receive path of the link """
+        try:
+            return bytearray(self.comp.rx(data))
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('comp_rx', getattr(self, 'uid', '')),
+                          f"Conn {getattr(self, 'uid', '')}: COMP unpacking failed, data passed on as received: {ex!r}")
+            return bytearray(data)
+
+    def _comp_end_for_link(self):
+        """ Security review COMP B4: a link passes text unchanged in both ways (the RX path skips COMP); compression
+            that is on with this station ends with its off line before the link starts, or only TX would stay packed """
+        comp = getattr(self, 'comp', None)
+        if comp is None or comp.active() is None:
+            return
+        try:
+            comp.stop()
+        except Exception as ex:
+            logger.warning(f"Conn {getattr(self, 'uid', '')}: COMP off before the link failed: {ex!r}")
+
+    def _comp_peer_allowed(self):
         """ COMP: may the peer switch compression on (global ft_cfg, per station UserDB comp_peer) """
         return station_allows(getattr(self, 'user_db_ent', None))
 
@@ -988,6 +1014,17 @@ class AX25Conn:
         if l3_reset and self.l3_state_id >= 5:
             self._l3_link_reset_event()
 
+    def _add_rx_raw(self, data):
+        """ received QSO text for the PMS forward start (AutoConnTask), only the newest RX_RAW_MAX bytes """
+        buf = self.rx_buf_rawData
+        if not isinstance(buf, bytearray):
+            buf = bytearray(buf or b'')
+        buf += data
+        over = len(buf) - RX_RAW_MAX
+        if over > 0:
+            del buf[:over]
+        self.rx_buf_rawData = buf
+
     def _nr_error(self, ax25_frame) -> bool:
         """ N(R) error recovery (AX.25 2.2 SDL 'N(R) error recovery': establish data link; Linux
             ax25_std_nr_error_recovery; TNN 1.79 answers FRMR Z and the peer resets). On an established link an N(R)
@@ -1167,7 +1204,7 @@ class AX25Conn:
             return
         """ COMP: unpack, handle //COMP and #HUF# lines (text only; a link/digi passes it on unchanged) """
         if self.comp is not None and int(self._rx_pid) == 0xF0:
-            data = bytearray(self.comp.rx(data))
+            data = self._comp_rx(data)
             if not data:
                 return
         """ BBS/PMS-FWD """
@@ -1188,7 +1225,7 @@ class AX25Conn:
         self._set_dest_call_fm_data_inp(data)
         """ Save last Frame """
         self.rx_buf_last_data = data
-        self.rx_buf_rawData  += data    # TODO Need better solution. Just for BBS-FWD-INIT
+        self._add_rx_raw(data)          # for BBS-FWD-INIT (AutoConnTask)
         """ CLI """
         self.exec_cli(data)
         return
@@ -1374,7 +1411,9 @@ class AX25Conn:
             pac.ctl_byte.IcByte()               # monitor text without P
             if not any(frame is pac for frame in self.tx_buf_2send):
                 pac._never_sent = False         # it went out before (_acks_unsent)
-            self.tx_buf_2send.append(pac)
+                # AX-D4 (Testwache, R42): a second REJ (or a copy of the first) before we sent: the frames already
+                # wait for the repeat - once is enough, not twice in the same burst
+                self.tx_buf_2send.append(pac)
             self._karn_discard(index_list[i])   # Karn: no RTT sample from a repeated frame
         if self.diag is not None:
             count = min(max_pac, len(index_list))
@@ -1873,6 +1912,7 @@ class AX25Conn:
             logger.debug(f"Link connection {conn.uid}: local link")
             self._popt_handler.connection_manager.link_connections[str(conn.uid)] = conn, conn.my_call_str
 
+        self._comp_end_for_link()
         self.LINK_Connection = conn
         self.is_link = True
         #   self.cli = cli.cliMain.NoneCLI(self)  # Disable CLI
