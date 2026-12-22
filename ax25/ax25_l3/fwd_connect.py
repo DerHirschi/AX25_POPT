@@ -50,10 +50,17 @@ _NO_ALIAS = frozenset(('OK', 'HI', 'NO', 'YES', 'JA', 'NEIN', 'THX', 'TNX', 'BYE
                        'DA', 'DU', 'ICH', 'YOU', 'ME', 'UP', 'IT', 'IS', 'TO', 'AT', 'ON', 'IN', 'SO', 'GN', 'GM',
                        'GA', 'GE', 'CU', 'CUL', 'AGN', 'QRT', 'QRV', 'QRX', 'BIS', 'GLEICH', 'SPAETER', 'LATER'))
 
-_NODE = rb'[A-Za-z0-9#_\-]{1,9}(?::[A-Za-z0-9#_\-]{1,9})?\}'
+# node prefix of an answer: 'ALIAS:CALL}' (TheNet, NET/ROM, BPQ) or 'ALIAS:CALL>' (TNN 1.79 manual: 'BS:DB0FC>
+# Connected to H:DB0FD', spec WEITER_CONNECT 19c79da9 section 8.2; with '>' only the colon form, so that a monitor
+# line 'X>Y' never looks like one)
+_NODE = (rb'(?:[A-Za-z0-9#_\-]{1,9}(?::[A-Za-z0-9#_\-]{1,9})?\}'
+         rb'|[A-Za-z0-9#_\-]{1,9}:[A-Za-z0-9#_\-]{1,9}>(?=\s))')
 _ANSWER = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)(?P<again>re)?connected\s+to\s+(?P<dest>\S+)', re.I)
-_END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:busy\s+from|failure\s+with|link\s+failure|no\s+route)',
-                  re.I)
+# answers that end the wait without a change (spec 8.3, TNN 1.79 manual; 'avilabile' is the manual's spelling).
+# 'LOOP DETECTED' is only a warning of TNN and ends nothing
+_END = re.compile(rb'^\s*(?:\*\*\*\s*|' + _NODE + rb'\s*)?(?:busy\s+from|failure\s+with|link\s+failure|no\s+route'
+                  rb'|node\s+not\s+(?:available|avilabile)|node\s+busy|link\s+table\s+full'
+                  rb'|circuit\s+table\s+full|port\s+not\s+in\s+use)', re.I)
 _MONITOR_HEAD = re.compile(rb'^\s*(?:fm\s+\S+\s+to\s|\d{1,2}:\d{2}(?::\d{2})?\s|[A-Za-z0-9\-]{1,9}>[A-Za-z0-9\-]{1,9})',
                            re.I)
 _MONITOR_CTL = re.compile(rb'\sctl\s', re.I)
