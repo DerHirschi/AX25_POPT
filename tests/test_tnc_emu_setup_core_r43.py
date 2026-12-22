@@ -122,6 +122,20 @@ class TestAdd(unittest.TestCase):
             self.assertIn(('pty_link', 't2e_note_pty_nolink', ()), add(store, 0, 'pty', '', ['MD2ABC'], dry_run=True).notes)
         self.assertEqual(add(store, 0, 'udp', '1', ['MD2ABC']).errors[0][:2], ('transport', 't2e_err_transport'))
 
+    def test_serial_format_and_rtscts(self):
+        # R43 G3: format and RTS/CTS reach the port config; a bad format is an error, nothing stored
+        store = Store({0: RADIO}, NODE)
+        res = add(store, 0, 'serial', '/dev/ttyUSB0:9600', ['MD2ABC'], ser_format='7e2', ser_rtscts=True)
+        emu = store.ports[res.port_id]['parm_tnc2emu']
+        self.assertEqual((res.errors, emu['ser_format'], emu['ser_rtscts']), ([], '7E2', True))
+        res = add(store, 0, 'serial', '/dev/ttyUSB1', ['MD2ABC'])
+        emu = store.ports[res.port_id]['parm_tnc2emu']
+        self.assertEqual((emu['ser_format'], emu['ser_rtscts']), ('8N1', False))
+        before = sorted(store.ports)
+        res = add(store, 0, 'serial', '/dev/ttyUSB2', ['MD2ABC'], ser_format='9X3')
+        self.assertIn(('ser_format', 't2e_err_ser_format', ()), res.errors)
+        self.assertEqual((res.port_id, sorted(store.ports)), (None, before))
+
     def test_texts_and_helpers(self):
         texts = error_texts([('tcp_port', 't2e_err_clash', ('2: Tn',)), ('tcp_port', 't2e_note_tcp_port', (10094,))])
         self.assertEqual(texts, ['tcp_port: already used by port 2: Tn', 'tcp_port: no TCP port given: PoPT takes 10094 (free)'])

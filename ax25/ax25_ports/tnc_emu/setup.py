@@ -16,7 +16,7 @@ from cfg.constant import CLI_TYP_TNC
 from .config import (
     PORT_TYPE, NOT_RADIO_TYPES, TRANSPORTS, START_MODES, SER_BAUDS, normalize_tnc2emu_cfg, validate_tnc2emu_cfg,
 )
-from .transport import TCP_DEFAULT_PORT, pty_available
+from .transport import TCP_DEFAULT_PORT, pty_available, parse_ser_format
 
 INTERN_RADIO = -2                   # parm value 'internal (no radio)' until the pair exists (T11)
 INTERN_TYPE = 'INTERN'
@@ -251,7 +251,8 @@ def free_tcp_port(port_cfgs: dict, start: int = TCP_FIRST) -> int:
     return start
 
 
-def _parm(radio, transport, address, calls, channels, start_mode, port_cfgs, notes, errors):
+def _parm(radio, transport, address, calls, channels, start_mode, port_cfgs, notes, errors, ser_format='8N1',
+          ser_rtscts=False):
     parm = {'transport': transport, 'radio_port': radio, 'mycalls': list(calls), 'channels': channels,
             'start_mode': start_mode}
     address = str(address or '').strip()
@@ -280,7 +281,14 @@ def _parm(radio, transport, address, calls, channels, start_mode, port_cfgs, not
             errors.append(('ser_dev', 't2e_err_ser_dev', ()))
         if baud not in SER_BAUDS:
             errors.append(('ser_baud', 't2e_err_baud', ()))
-        parm.update(ser_dev=device, ser_baud=baud if baud in SER_BAUDS else 9600)
+        fmt = str(ser_format or '8N1').strip().upper()
+        try:
+            parse_ser_format(fmt)
+        except ValueError:
+            errors.append(('ser_format', 't2e_err_ser_format', ()))
+            fmt = '8N1'
+        parm.update(ser_dev=device, ser_baud=baud if baud in SER_BAUDS else 9600, ser_format=fmt,
+                    ser_rtscts=bool(ser_rtscts))
     else:
         errors.append(('transport', 't2e_err_transport', (', '.join(TRANSPORTS),)))
     return parm
@@ -288,10 +296,12 @@ def _parm(radio, transport, address, calls, channels, start_mode, port_cfgs, not
 
 def add_tnc2emu_port(store, radio_port, transport: str = 'tcp', address='', calls=(), name: str = '',
                      channels: int = 10, start_mode: str = 'terminal', port_id=None, dry_run: bool = False,
-                     new_port_cfg=None, new_station_cfg=None, intern_names=('', '')) -> SetupResult:
+                     new_port_cfg=None, new_station_cfg=None, intern_names=('', ''), ser_format: str = '8N1',
+                     ser_rtscts: bool = False) -> SetupResult:
     """ Checks like the port settings (validate, clashes E2, PTY link E3, calls of other stations) and, without
     errors and dry_run, stores the port, the TNC stations and an INTERN pair (radio_port 'intern').
-    radio_port: port number or 'intern'. calls: client callsigns (empty: 'TNC2' behind an INTERN pair). """
+    radio_port: port number or 'intern'. calls: client callsigns (empty: 'TNC2' behind an INTERN pair).
+    ser_format ('8N1', '7E2' ...) and ser_rtscts only for transport 'serial' (R43 G3). """
     if new_port_cfg is None:
         from cfg.default_config import getNew_port_cfg as new_port_cfg
     if new_station_cfg is None:
@@ -322,7 +332,8 @@ def add_tnc2emu_port(store, radio_port, transport: str = 'tcp', address='', call
         if radio is None or radio == own or radio not in port_cfgs or                 (port_cfgs[radio] or {}).get('parm_PortTyp', '') in NOT_RADIO_TYPES:
             res.errors.append(('radio_port', 't2e_err_radio', ()))
             radio = -1
-    parm = _parm(radio, transport, address, calls, channels, start_mode, port_cfgs, res.notes, res.errors)
+    parm = _parm(radio, transport, address, calls, channels, start_mode, port_cfgs, res.notes, res.errors,
+                 ser_format, ser_rtscts)
     cfg = normalize_tnc2emu_cfg(parm)
     if intern:
         cfg['radio_port'] = INTERN_RADIO
