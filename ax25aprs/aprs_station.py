@@ -457,6 +457,7 @@ class APRSmain(object):
             # clears loop_is_running itself - the watchdog then logs in again. Without a consumer: close here.
             if self._consumer_ais is not ais:
                 ais.close()
+                self.loop_is_running = False        # no consumer reads this connection
             # no 'del': a concurrent reader (aprs_state, ais_rx_task) must always find the attribute
             if self._ais is ais:
                 self._ais = None
