@@ -30,7 +30,8 @@ OTHER = 'system'                     # a page no group names goes to the end of 
 
 NAV_WIDTH_MIN = 150                   # px, column width = widest row (all rows of one language: one width)
 NAV_PAD = 16                          # px beside the widest text (the rows have no indicator, see _item_layout)
-PAGE_PREFIX = '   '                   # a page row is indented under its group (one level, no tree lines)
+GROUP_PREFIX = ' '                    # themes without item padding (default/alt/clam): text off the border
+PAGE_PREFIX = '    '                  # a page row is indented under its group (one level, no tree lines)
 GROUP_FONT = 'TkHeadingFont'          # group rows: bold heading, they only lead to their first page
 
 # pages without a ScrollFrame host (user 22.12.: inner tabs that fit; R33: they scrolled themselves)
@@ -45,7 +46,7 @@ def nav_width(rows, font) -> int:
     """ px of the column for rows [(is_group, text)]: widest text + NAV_PAD, at least NAV_WIDTH_MIN """
     import tkinter.font as tkfont
     group_font = tkfont.nametofont(GROUP_FONT)
-    widest = max([(group_font if is_group else font).measure(text if is_group else PAGE_PREFIX + text)
+    widest = max([(group_font if is_group else font).measure((GROUP_PREFIX if is_group else PAGE_PREFIX) + text)
                   for is_group, text in rows] or [0])
     return max(NAV_WIDTH_MIN, widest + NAV_PAD)
 
@@ -133,7 +134,7 @@ class PageStack(ttk.Frame):
         rows = []
         for group, pages in grouped(self._order):
             title = group_text(group, self._lang)
-            nav.insert('', tk.END, iid=f'grp:{group}', text=title, tags=('group',))
+            nav.insert('', tk.END, iid=f'grp:{group}', text=GROUP_PREFIX + title, tags=('group',))
             rows.append((True, title))
             for name in pages:
                 text = self._specs[name][2]

@@ -176,7 +176,7 @@ class TestPageStack(_Tk):
             width = sn.nav_width(rows, font)
             for is_group, text in rows:
                 used = tkfont.nametofont(sn.GROUP_FONT if is_group else 'TkDefaultFont').measure(
-                    text if is_group else sn.PAGE_PREFIX + text)
+                    (sn.GROUP_PREFIX if is_group else sn.PAGE_PREFIX) + text)
                 self.assertLessEqual(used + 8, width, (lang, text))      # rows have no indicator room
 
 
