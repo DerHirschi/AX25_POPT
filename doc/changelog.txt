@@ -5,6 +5,9 @@ Neu:
   drei Zeilen mit T1/T2/T3 samt Grenzen, N2 und Höchstwert, VS/VR, offenen Frames und MaxFrame, PacLen, RTT,
   TX-Puffer, Bytes TX/RX, Protokoll (AX.25, mod 128), Port, Digis und Kompression. Die Statusleiste selbst bleibt
   wie sie war. Zu (Standard) kosten die Details keinen Platz; offen/zu wird gespeichert.
+- Hauptfenster, Kanalknöpfe: Eine kleine Marke rechts im Knopf zeigt die Kompression des Kanals (⇅● an, ⇅◐ eine
+  Richtung, ⇅? wird ausgehandelt, ⇅! Fehler, blasses ⇅: aus, die Gegenstation könnte). Sichtbar, sobald die
+  Kompression an der Verbindung hängt (DEV-FileTransfer); bis dahin gibt es keine Marke.
 - Direwolf-Monitor im Hauptfenster: Startet PoPT über einen Port ein Programm wie Dire Wolf, erscheint zwischen
   Text- und Tabellenmonitor eine schmale Leiste „≡ Dire Wolf“ mit dem Zustand (läuft, startet, abgestürzt …) und
   den Warnungen und Fehlern seit dem letzten Start. Ein Klick auf die Leiste oder Ziehen am Trenner öffnet die

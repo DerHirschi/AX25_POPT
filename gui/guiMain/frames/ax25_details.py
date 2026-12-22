@@ -32,6 +32,27 @@ def comp_snapshot(conn):
     return None
 
 
+# channel button mark per compression state (sketch 22.12., DEV-FileTransfer GUI-11/12): (text, background)
+COMP_MARKS = {
+    'on':  ('\u21c5\u25cf', '#0b6b2a'),     # both directions compressed
+    'tx':  ('\u21c5\u25d0', '#0b6b2a'),     # one direction only
+    'rx':  ('\u21c5\u25d0', '#0b6b2a'),
+    'ask': ('\u21c5?', '#8a6d00'),            # being agreed
+    'err': ('\u21c5!', '#b00020'),
+}
+PEER_CAN_MARK = ('\u21c5', '#8f969c')         # off, the peer could: a pale hint, nothing is switched on
+
+
+def comp_mark(snap):
+    """ (text, background) of the mark in a channel button, or None (no compression, no hint) """
+    if not snap:
+        return None
+    state = snap.get('state', 'off')
+    if state == 'off':
+        return PEER_CAN_MARK if snap.get('peer_can') else None
+    return COMP_MARKS.get(state)
+
+
 def _rest(deadline, now) -> str:
     if not deadline:
         return '-'

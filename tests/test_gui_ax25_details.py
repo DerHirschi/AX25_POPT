@@ -107,5 +107,73 @@ class TestFold(_Base):
         self.assertTrue(self.bar.details_open)
 
 
+
+class TestCompMark(unittest.TestCase):
+    def test_marks(self):
+        self.assertIsNone(det.comp_mark(None))
+        self.assertIsNone(det.comp_mark({'state': 'off'}))
+        self.assertEqual(det.comp_mark({'state': 'off', 'peer_can': True}), det.PEER_CAN_MARK)
+        self.assertEqual(det.comp_mark({'state': 'on'})[0], '\u21c5\u25cf')
+        self.assertEqual(det.comp_mark({'state': 'err'})[0], '\u21c5!')
+        self.assertIsNone(det.comp_mark({'state': 'unknown'}))
+
+
+class _ChGui:
+    channel_index = 1
+
+    def __init__(self, conns):
+        self.conns = conns
+        self.switched = []
+        self.vars = {}
+
+    def get_PH_mainGUI(self):
+        return SimpleNamespace(get_all_connections=lambda: self.conns)
+
+    def get_ch_var(self, ch_index=0):
+        return self.vars.setdefault(ch_index, SimpleNamespace(new_data_tr=False))
+
+    def switch_channel(self, ch):
+        self.switched.append(ch)
+
+
+class TestChannelButtons(_Base):
+    def build(self, conns):
+        from gui.guiMain.frames.guiMain_ChBtnFrame import ChBtnFrame
+        self.chgui = _ChGui(conns)
+        frame = ChBtnFrame(self.chgui, self.root)
+        frame.pack(fill='x')
+        self.root.deiconify()
+        frame.ch_btn_status_update()
+        self.root.update()
+        return frame
+
+    def conn(self, snap=None):
+        link = SimpleNamespace(snapshot=lambda: snap) if snap is not None else None
+        return SimpleNamespace(to_call_str='MD2ABC', is_link=False, pipe=None, comp_link=link)
+
+    def test_mark_follows_the_state(self):
+        on = {'state': 'on'}
+        frame = self.build({1: self.conn(on), 2: self.conn({'state': 'off', 'peer_can': True}), 3: self.conn()})
+        self.assertEqual(frame.comp_mark_of(1), det.COMP_MARKS['on'])
+        self.assertEqual(frame.comp_mark_of(2), det.PEER_CAN_MARK)
+        self.assertIsNone(frame.comp_mark_of(3))
+        self.assertIsNone(frame.comp_mark_of(4))                  # free channel
+        on['state'] = 'off'
+        frame.ch_btn_status_update()
+        self.assertIsNone(frame.comp_mark_of(1))
+
+    def test_mark_gone_when_the_channel_is_free_and_click_opens_channel(self):
+        frame = self.build({5: self.conn({'state': 'on'})})
+        label = frame._comp_marks[5][0]
+        self.assertTrue(label.winfo_ismapped())
+        label.event_generate('<Button-1>', x=1, y=1)
+        self.root.update()
+        self.assertEqual(self.chgui.switched, [5])
+        self.chgui.conns.clear()
+        frame.ch_btn_status_update()
+        self.root.update()
+        self.assertFalse(label.winfo_ismapped())
+
+
 if __name__ == '__main__':
     unittest.main()
