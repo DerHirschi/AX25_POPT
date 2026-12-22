@@ -181,14 +181,16 @@ def call_blocked(call: str, user_db, global_rights=None) -> bool:
 
 class TextBridge:
     def __init__(self, port_id: int, cfg: dict, send_fn, user_db=None, converse_getter=None, security_getter=None,
-                 chat_log: MeshChatLog = None, clock=time.monotonic,
+                 block_getter=None, chat_log: MeshChatLog = None, clock=time.monotonic,
                  chunk: int = CHUNK, blocked_fn=None):
         """
         send_fn(payload: bytes, dest: str) -> bool        queue one mesh text packet (never blocks)
         user_db                                            object with get_entry(call, add_new=False)
         converse_getter() -> LocalConverse or None        (bridge_login / bridge_input / bridge_logout)
         security_getter() -> security API (core.security.get_security); also reads the call block list of
-                             this port (call_match, R41 S6: exact calls and patterns like 'MD2*')
+                             this port (call_match, R41 S6: patterns like 'MD2*')
+        block_getter() -> {call: state} of this port      (POPT_CFG block list: exact entries, read first, so
+                             they work without the security system too - like AX25 and Telnet)
         chunk                                              bytes per text packet of the backend
         blocked_fn(call, user_db) -> bool                  PoPT block check (default call_blocked)
         """
@@ -198,6 +200,7 @@ class TextBridge:
         self._user_db = user_db
         self._converse_getter = converse_getter or (lambda: None)
         self._security_getter = security_getter
+        self._block_getter = block_getter or (lambda: {})
         self._blocked_fn = blocked_fn or call_blocked
         self.chat_log = chat_log if chat_log is not None else get_chat_log()
         self._clock = clock
@@ -246,12 +249,23 @@ class TextBridge:
         return ''
 
     def _call_match(self, call: str) -> tuple:
-        """ (state, entry) of the port's call block list via the security API (R41 S6). Like the API itself
+        """ (state, entry) of the port's call block list (R41 S6): exact entries from POPT_CFG first (also
+        without the security system, DEV-Security SOLL), then sec.call_match for patterns. Like the API itself
         a failure counts as 'not blocked' (logged): the global block check after it stays fail-closed. """
+        try:
+            blocked = self._block_getter() or {}        # exact call or base call first (POPT_CFG)
+            for key in (call, call.split('-')[0]):
+                state = int(blocked.get(key, 0) or 0)
+                if state:
+                    return state, key
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('mesh_bridge_block_list', self.port_id),
+                          f'Port {self.port_id}: mesh text bridge: port block list not readable: '
+                          f'{type(ex).__name__}')
         if self._security_getter is None:
             return 0, ''
         try:
-            state, entry = self._security_getter().call_match(self.port_id, call)
+            state, entry = self._security_getter().call_match(self.port_id, call)     # patterns
             return int(state or 0), str(entry or '')
         except Exception as ex:
             log_throttled(logger, logging.ERROR, ('mesh_bridge_call_match', self.port_id),

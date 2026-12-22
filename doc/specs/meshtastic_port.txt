@@ -178,9 +178,10 @@ Dateien
   beides kann jeder frei setzen. Der Platzhalter '!00000000' bekommt nie ein
   Rufzeichen. Bei MeshCore ist die Knoten-ID aus dem Namen abgeleitet: ein
   Tabelleneintrag vertraut dort dem Namen (Hinweis im Dialog).
-  Port-Blockliste (R41 S6): gelesen über sec.call_match(port_id, call),
-  also auch Muster wie 'MD2*' oder '*-15'; ein Muster trifft nie ein
-  eigenes Rufzeichen (macht die Abfrage). Ein Treffer meldet call_blocked
+  Port-Blockliste (R41 S6): zuerst genauer Call bzw. Basis-Call aus
+  POPT_CFG (wirkt auch ohne Sicherheitssystem, wie AX25 und Telnet), dann
+  sec.call_match(port_id, call) für Muster wie 'MD2*' oder '*-15'; ein
+  Muster trifft nie ein eigenes Rufzeichen (macht die Abfrage). Ein Treffer meldet call_blocked
   (call, action ignore/reject, pattern=<Muster> bei Wildcards), höchstens
   einmal je Rufzeichen und Minute, statt not_allowed. Ist die Liste nicht
   lesbar, gilt der Call dort als nicht gesperrt (wie die Abfrage selbst,
