@@ -40,6 +40,11 @@ SIGHT_KEYS = frozenset(('call', 'ts', 'src', 'port', 'typ', 'how', 'alias', 'hid
                         'lat', 'lon', 'loc', 'mobile', 'frames', 'bytes'))
 LINK_KEYS = frozenset(('a', 'b', 'kind', 'ts', 'src', 'port', 'quality'))
 
+# APRS-IS hard limits (DEV-DB review of SKIZZE_MH_USERDB_GUI section 6, R41 S4; used by ax25aprs/aprs_inventory)
+AIS_DAY_MAX = 10000         # new (call, 'AIS') pairs per UTC day; above: only counted, one WARNING a day
+AIS_FILTER_MAX_KM = 1000    # an IS filter counts as "set" only if every range part is at most this wide
+AIS_TICK_MAX = 2500         # AIS sightings per take (below batch_max_items, a bigger batch is dropped whole)
+
 NO_PORT = -1                # port_id without a port (APRS-IS, nr_route, nr_path ...): never NULL in a key
 WINDOW_S = 600              # one counted window: 10 minutes, all sources (U1)
 
