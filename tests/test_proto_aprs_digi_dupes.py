@@ -6,9 +6,8 @@ ignored; check-and-set under a lock. Testwache view beside DEV-APRS's tests/test
 2. Window edge: 29.99 s still a dupe, 30.0 s new; digi_dup_time 0 = no dupe check; a changed window takes effect
    with reinit (the cache is kept).
 3. Several digi ports: the digi sends on the port it heard on. The same packet heard on port 0 and on port 1 is
-   two channels - expectedFailure APRS-D1: the key has no port, the copy for port 1 is dropped (old code: only an
-   identical raw packet with the same path was dropped). Per-port dupe check as aprx (one dupe store per
-   transmitter) - decision of DEV-APRS / coordination.
+   two channels: each port gets its copy (APRS-D1, fixed in 55c0cc0f: the port is part of the dupe key, as aprx
+   and Direwolf check dupes per transmit channel).
 4. Several port threads, each packet heard on two ports at the same time: never more than one copy per port.
 Calls MD<n>xxx only; nothing is sent (fakes).
 """
@@ -104,7 +103,6 @@ class TestPorts(_Base):
         self.assertIsNotNone(self.rx('MD1AAA>APRS,WIDE2-2:>q', port='0', at=1000.0))
         self.assertIsNone(self.rx('MD1AAA>APRS,MD2DIG*,WIDE2-1:>q', port='0', at=1003.0))
 
-    @unittest.expectedFailure       # APRS-D1 (Testwache 22.12.): dupe key without the port
     def test_each_port_gets_its_copy(self):
         """ heard on port 0 (direct) and on port 1 (another channel, via MD2DIG): the digi sends on the port it
             heard on, so port 1's channel never gets the packet from us. aprx keeps one dupe store per
