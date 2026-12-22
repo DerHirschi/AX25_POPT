@@ -589,6 +589,7 @@ class WebListener:
         self._allowed_hosts = set()
         self.security_on = False            # real security system with enabled = True (R18 S4)
         self.account_check = None          # callable(user, session data) -> bool, set by the area API (W-N5)
+        self.recheck_every = SESSION_RECHECK  # seconds between two account checks of a session; 0 = every request
         self.refuse_proxy_headers = False   # True (System-Web stage A): a request with a proxy header -> 400
         self._recheck_now = {}             # user -> monotonic time until every request rechecks (B10)
         self.tick_hooks = []                # callables, about once a second from the reaper (PRIO 42 converse)
@@ -832,13 +833,14 @@ class WebListener:
 
     def _session_still_valid(self, req: Request) -> bool:
         """ A logged-in session ends when the account is blocked or switched off (R20b W-N5): the API of
-        the area sets account_check(user, session data) -> bool; it runs at most every SESSION_RECHECK seconds. """
+        the area sets account_check(user, session data) -> bool; it runs at most every recheck_every seconds
+        (SESSION_RECHECK; System-Web: every request, N7). """
         check = self.account_check
         sess = req.session
         if check is None:
             return True
         now = time.monotonic()
-        if now - sess.data.get('checked', 0.0) < SESSION_RECHECK and not self._must_recheck(sess.user, now):
+        if now - sess.data.get('checked', 0.0) < self.recheck_every and not self._must_recheck(sess.user, now):
             return True
         try:
             ok = check(sess.user, sess.data) is True

@@ -30,6 +30,10 @@ class SysApi:
         self.auth = WebAuth(self.accounts, listener.security)
         self.facade = facade if facade is not None else SysFacade()
         listener.account_check = self._account_ok
+        # SECURITY N7 (before stage B): a change of role, password or block reaches a sysop session with its next
+        # request, not up to SESSION_RECHECK (60 s) later - no hook in UserDB/rights_manager needed, every way of
+        # change (GUI, console --set-password/--set-rights, import) counts. One UserDB lookup per request.
+        listener.recheck_every = 0.0
         listener.refuse_proxy_headers = True             # stage A: no reverse proxy in front (SECURITY>WEB-15)
         app = listener.app
         app.route('POST', '/api/login', self.login)

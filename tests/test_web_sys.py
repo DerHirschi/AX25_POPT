@@ -186,6 +186,24 @@ class TestSysApi(WebEnv):
         self.listener.recheck_user('MD1SYS')
         self.assertEqual(self.request('GET', '/api/overview', cookie=cookie)[0], 401)
 
+    def test_every_change_reaches_the_session_at_once(self):
+        """ SECURITY N7 (before stage B): role taken, role lowered, password changed, station blocked - the next
+        request of the sysop session is 401, without recheck_user (no hook in the UserDB needed). The BBS-Web
+        keeps SESSION_RECHECK. """
+        from web.server import SESSION_RECHECK
+        self.assertEqual(self.listener.recheck_every, 0.0)
+        self.assertEqual(SESSION_RECHECK, 60.0)
+        for change in (lambda e: setattr(e, 'gui_role', ''), lambda e: setattr(e, 'gui_role', 'viewer'),
+                       lambda e: setattr(e, 'gui_pw_hash', hash_web_password('Other-Test-Pw-1')),
+                       lambda e: setattr(e, 'blocked', True)):
+            entry = self.db.db['MD1SYS']
+            saved = (entry.gui_role, entry.gui_pw_hash, entry.blocked)
+            _status, _data, cookie = self.login()
+            self.assertEqual(self.request('GET', '/api/overview', cookie=cookie)[0], 200)
+            change(entry)
+            self.assertEqual(self.request('GET', '/api/overview', cookie=cookie)[0], 401)
+            entry.gui_role, entry.gui_pw_hash, entry.blocked = saved
+
     def test_recheck_throws_session_ends(self):
         """ B-0318: the account check throws -> the session ends (server fail closed, logged). """
         _status, _data, cookie = self.login()
