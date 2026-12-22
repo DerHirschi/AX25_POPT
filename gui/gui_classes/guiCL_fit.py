@@ -141,6 +141,12 @@ def fit_report(top, sizes=SIZES) -> list:
         for width, height in sizes:
             top.geometry(f'{width}x{height}')
             top.update()
+            if not top.winfo_viewable():
+                # an unmapped window measures nothing - an empty list would read as 'fits' (DEV-Multicast 22.12.:
+                # a transient of a withdrawn test root stays unmapped); report it as a row instead
+                rows.append({'size': f'{width}x{height}', 'tab': '', 'where': f'{top} NOT MAPPED',
+                             'dx': 0, 'dy': 0})
+                continue
             for path in each_tab(top):
                 top.update_idletasks()
                 for where, dx, dy in overflow(top):
