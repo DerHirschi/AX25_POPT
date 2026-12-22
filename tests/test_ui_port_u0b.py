@@ -84,6 +84,73 @@ class TestResync(unittest.TestCase):
         self.assertEqual([c[0] for c in gui.calls], ['ch_status_update', 'conn_btn_update'])
 
 
+class TestOrderAndCleanup(unittest.TestCase):
+    """ GUI-2>CORE-1: order across threads, resync not left lying, unsubscribe at the end """
+
+    def setUp(self):
+        p = mock.patch('cfg.log_helpers._THROTTLE', Throttle(interval=60))
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_owner_event_queues_behind_older_ones(self):
+        events = UiEvents()
+        rec = Rec()
+        events.subscribe(rec, name='tk')                    # owner: this thread
+        in_thread(lambda: events.publish('alarm', name='dx', on=True))
+        events.publish('alarm', name='dx', on=False)        # the owner switches it off afterwards
+        self.assertEqual(rec.got, [])                       # not before the older one
+        events.drain_owned()
+        self.assertEqual([f['on'] for _, f in rec.got], [True, False])
+
+    def test_owner_event_inline_when_nothing_waits(self):
+        events = UiEvents()
+        rec = Rec()
+        events.subscribe(rec, name='tk')
+        events.publish('alarm', name='dx', on=True)
+        self.assertEqual(rec.got, [('alarm', {'name': 'dx', 'on': True})])
+
+    def test_resync_after_exact_drain_is_not_left(self):
+        events = UiEvents(maxlen=3)
+        rec = Rec()
+        sub = events.subscribe(rec, name='tk')
+        with self.assertLogs(ev_mod.logger, 'WARNING'):
+            in_thread(lambda: [events.publish('sysmsg', text=str(i)) for i in range(6)])
+        self.assertEqual(sub.drain(max_n=3), 3)
+        self.assertTrue(sub.wait(0))                        # only the resync waits: still something to do
+        self.assertEqual(events.drain_owned(), 1)
+        self.assertEqual(rec.got[-1], ('resync', {'dropped': 3}))
+        self.assertFalse(sub.wait(0))
+
+    def test_wait_wakes_for_a_resync_alone(self):
+        events = UiEvents(maxlen=1)
+        sub = events.subscribe(Rec(), name='web')
+        with self.assertLogs(ev_mod.logger, 'WARNING'):
+            in_thread(lambda: [events.publish('sysmsg', text=str(i)) for i in range(2)])
+        sub.drain(max_n=1)
+        self.assertTrue(sub.wait(0))
+
+    def test_close_and_set_gui_none_unsubscribe_tk(self):
+        from core.popt_core import PoPTCore
+        core = PoPTCore.__new__(PoPTCore)
+        core.ui_events = UiEvents()
+        core._subscribe_tk(FakeGui())
+        self.assertEqual(len(core.ui_events.subscribers()), 1)
+        core._unsubscribe_tk()
+        self.assertEqual(core.ui_events.subscribers(), ())
+        core._unsubscribe_tk()                              # twice is harmless
+        core._subscribe_tk(FakeGui())
+        core._gui = None
+        with mock.patch('core.popt_core.logger'):
+            core.set_gui(None)
+        self.assertEqual(core.ui_events.subscribers(), ())
+
+    def test_close_popt_unsubscribes(self):
+        import inspect
+        from core.popt_core import PoPTCore
+        src = inspect.getsource(PoPTCore.close_popt)
+        self.assertLess(src.index('self.ui_jobs.stop('), src.index('self._unsubscribe_tk()'))
+
+
 class TestJobIds(unittest.TestCase):
 
     def test_id_and_tag_in_job_done(self):

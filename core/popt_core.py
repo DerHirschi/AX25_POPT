@@ -501,6 +501,8 @@ class PoPTCore(object):
             step('connection history', self._conn_hist_worker.stop, timeout=2.0)
         if self.ui_jobs is not None:
             step('ui jobs', self.ui_jobs.stop, timeout=2.0)
+        # nobody collects for the Tk window any more: events of other threads must not fill its queue
+        step('ui unsubscribe', self._unsubscribe_tk)
         if self._routing_engine is not None:
             step('routing', self._routing_engine.stop)
         if self._statistics is not None:
@@ -1151,6 +1153,8 @@ class PoPTCore(object):
             # L3/L4 (KOORDINATION>CONFIG-42): config notices kept since the config was loaded, and later ones,
             # go to the monitor as system messages
             cfg_notices.set_sink(self._show_cfg_notice)
+        else:
+            self._unsubscribe_tk()
 
     def _security_load_to_monitor(self):
         """ L29 (gap audit r42 part 2): stored bans / call bans / notices that could not be read at the start
@@ -1178,6 +1182,11 @@ class PoPTCore(object):
         if self._ui_tk_sub is not None:
             events.unsubscribe(self._ui_tk_sub)
         self._ui_tk_sub = events.subscribe(TkAdapter(gui), name='tk')
+
+    def _unsubscribe_tk(self):
+        sub, self._ui_tk_sub = self._ui_tk_sub, None
+        if sub is not None and self.ui_events is not None:
+            self.ui_events.unsubscribe(sub)
 
     def get_ui_events(self):
         return self.ui_events

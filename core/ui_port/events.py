@@ -40,7 +40,8 @@ KINDS = {
     'channel_changed': ('what',),                           # 'status'|'buttons'|'channel'
     'livepath':        ('ch_id',),                          # node, port_id, path | reset=True
     'port_block_hit':  ('port_id',),
-    'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4)
+    'job_done':        ('name', 'ok', 'error', 'id', 'tag'),    # error: for the sysop, not for end users (W4);
+                                                                # the Tk window shows none on purpose
     'resync':          ('dropped',),                        # only from the bus itself, after an overflow
     'prp':             ('kind', 'uid'),                     # kind 'init'|'remote_mon'|'response', [data] (U3, U6)
 }
@@ -82,10 +83,14 @@ class Subscription:
 
     # ------------------------------------------------------------ publisher side
     def _offer(self, kind: str, fields: dict) -> bool:
-        if threading.current_thread() is self.owner:
+        key = coalesce_key(kind, fields)
+        with self._lock:
+            # owner thread: at once, but only if nothing older waits; else it queues behind the older events,
+            # so the order of states stays (alarm on from a worker, then off from Tk: off must win; GUI-2>CORE-1)
+            inline = threading.current_thread() is self.owner and not self._q and not self._resync
+        if inline:
             self._deliver(kind, fields)
             return True
-        key = coalesce_key(kind, fields)
         with self._lock:
             if key is not None and key in self._pending:
                 return True
@@ -93,6 +98,7 @@ class Subscription:
                 self.dropped += 1
                 self._resync += 1
                 dropped = self.dropped
+                self._ready.set()           # the resync waits for its collector, too
             else:
                 self._q.append((kind, fields, key))
                 if key is not None:
@@ -107,6 +113,10 @@ class Subscription:
     # ------------------------------------------------------------ owner side
     def waiting(self) -> int:
         return len(self._q)
+
+    def has_work(self) -> bool:
+        """ events queued or a resync still to deliver (GUI-2>CORE-1: a resync must not wait for the next event) """
+        return bool(self._q or self._resync)
 
     def wait(self, timeout: float = None) -> bool:
         """ A collector in its own thread: blocks until events wait (True) or timeout (False). Then drain() """
@@ -181,7 +191,8 @@ class UiEvents:
 
     def publish(self, kind: str, /, **fields) -> int:
         # kind is positional only: an event may have a field named 'kind' (prp, aprs_tree; PRP>CORE-3)
-        """ Any thread, never blocks on a user interface, never raises. Returns the number of subscribers reached """
+        """ Any thread, never blocks on a user interface, never raises. Returns the number of subscribers reached.
+        Field values are handed over as they are (no copy): a list or dict must not be changed after publish. """
         self.published += 1
         if kind not in KINDS:
             log_throttled(logger, logging.WARNING, ('ui_events_kind', kind),
@@ -198,7 +209,7 @@ class UiEvents:
     def drain_owned(self, budget_s: float = DRAIN_BUDGET_S) -> int:
         """ Drains every subscriber owned by the calling thread (the core tasker in the Tk thread) """
         me = threading.current_thread()
-        return sum(sub.drain(budget_s) for sub in self._subs if sub.owner is me and sub.waiting())
+        return sum(sub.drain(budget_s) for sub in self._subs if sub.owner is me and sub.has_work())
 
     def stats(self) -> list:
         return [sub.stats() for sub in self._subs]
