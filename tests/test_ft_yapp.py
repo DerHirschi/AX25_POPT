@@ -237,6 +237,72 @@ class TestReceive(_Base):
             lb.rx.ft_obj.ft_abort()
 
 
+class TestSlowLink(_Base):
+    """ FT-F2: over a lossy digi the peer's L2 polls and repeats for minutes without a DT getting through;
+        L2 frames of the peer and our unacknowledged frames hold Tc, at most HEARD_MAX Tc without YAPP bytes """
+    def ticks(self, lb, clock, n, heard=False):
+        for _ in range(n):
+            clock.t += 1
+            if heard:
+                lb.rx.rx_frame_count = getattr(lb.rx, 'rx_frame_count', 0) + 1
+            lb.rx._ft_cron()
+        return bytes(lb.rx.tx_wire)
+
+    def test_peer_l2_frames_hold_tc(self):
+        clock = Clock()
+        with ft_env(self.dl, yapp_timeout_s=60), mock.patch.object(ft_yapp, '_now', clock):
+            lb = FtLoopback()
+            self.send(lb, SI)
+            lb.rx.tx_wire = bytearray()
+            self.assertEqual(self.ticks(lb, clock, 150, heard=True), b'')
+            self.send(lb, enc_hd('s.bin', len(DATA)), *self.dts(DATA)[:2])    # YAPP bytes again
+            lb.rx.tx_wire = bytearray()
+            self.assertEqual(self.ticks(lb, clock, 50), b'')
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 20))
+            self.assertEqual(lb.rx.ft_obj.class_protocol.engine.error, 'local: Timeout')
+
+    def test_l2_frames_hold_tc_at_most_heard_max(self):
+        clock = Clock()
+        cap = 60 * ft_yapp.HEARD_MAX
+        with ft_env(self.dl, yapp_timeout_s=60), mock.patch.object(ft_yapp, '_now', clock):
+            lb = FtLoopback()
+            self.send(lb, SI)
+            lb.rx.tx_wire = bytearray()
+            self.assertEqual(self.ticks(lb, clock, cap + 50, heard=True), b'')
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 20, heard=True))
+
+    def test_own_unacked_frames_hold_tc(self):
+        clock = Clock()
+        with ft_env(self.dl, yapp_timeout_s=60), mock.patch.object(ft_yapp, '_now', clock):
+            lb = FtLoopback()
+            self.send(lb, SI)
+            lb.rx.tx_wire = bytearray()
+            lb.rx.get_unACK_buff_len = 1                    # our RR is out, the peer has not acked it yet
+            self.assertEqual(self.ticks(lb, clock, 150), b'')
+            lb.rx.get_unACK_buff_len = 0
+            with self.assertLogs('PoPT', level='WARNING'):
+                self.assertIn(enc_cn('Timeout'), self.ticks(lb, clock, 70))
+
+    def test_error_names_the_peer_cancel(self):
+        with ft_env(self.dl, yappc=False):
+            lb = FtLoopback()
+            self.send(lb, SI, enc_hd('x.bin', len(DATA)))
+            eng = lb.rx.ft_obj.class_protocol.engine
+            self.send(lb, enc_cn('Timeout'))
+            self.assertIsNone(lb.rx.ft_obj)
+        self.assertEqual(eng.error, 'peer: Timeout')
+
+    def test_error_empty_when_done(self):
+        eng = ft_yapp.YappEngine(host=None)
+        self.assertEqual(eng.error, '')
+        eng.refused = 'Busy'
+        self.assertEqual(eng.error, 'refused: Busy')
+        eng.cancelled = 'peer: Timeout'
+        self.assertEqual(eng.error, 'peer: Timeout')
+
+
 class TestSend(_Base):
     def start(self, lb, proto='Yapp'):
         ft = lb.start_tx(self.src, proto)
