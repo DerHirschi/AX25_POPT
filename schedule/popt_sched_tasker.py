@@ -287,6 +287,9 @@ class PoPTSchedule_Tasker:
         task_fnc = self._scheduled_tasks.get(typ, None)
         if not callable(task_fnc):
             return None
+        check = getattr(sched, 'check_clock_back', None)
+        if callable(check):
+            check()             # live probe R43: a jump back moved _next_run inside is_schedule(): a false 'ok'
         before = getattr(sched, '_next_run', None)
         res = task_fnc(conf, sched)
         if res in (REASON_DX_MODE, REASON_NO_PORTS, REASON_BAD_FILE):

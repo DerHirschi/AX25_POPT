@@ -22,7 +22,7 @@ from datetime import datetime, timedelta
 from typing import Optional
 
 from automation.rules import in_window, parse_hhmm
-from schedule.popt_sched import PoPTSchedule, wall_ts
+from schedule.popt_sched import CLOCK_BACK_SLACK_S, PoPTSchedule, wall_ts
 
 KIND_DUE, KIND_IMPOSSIBLE, KIND_EVENT = 'due', 'impossible', 'event'
 _WD_DE = ('Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So')
@@ -129,6 +129,23 @@ class IntervalRule:
         if now < self._next:
             return None
         self._next = self._grid_after(now)
+        return True
+
+    def check_clock(self) -> bool:
+        """ live probe R43: the clock went back: the next run lay up to the jump ahead (a day back = a day
+        without the job); the grid starts again from now. -> True if moved """
+        now = self._clock()
+        if self._next - now <= self.seconds + CLOCK_BACK_SLACK_S:
+            return False
+        self.restart(now)
+        return True
+
+    def clock_jumped(self) -> bool:
+        """ live probe R43: the planner saw the clock jump forward: the run that was jumped over is not made up """
+        now = self._clock()
+        if self._next > now:
+            return False
+        self.restart(now)
         return True
 
     def restart(self, now=None):

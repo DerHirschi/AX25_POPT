@@ -8,6 +8,9 @@ Neu:
   „Planer: nachgeholt: …“, der Verlauf „nachgeholt“. Pläne nur mit Stundenfenster oder Intervall holen nichts nach.
   Die 2 min nach dem Start, in denen nachgeholt wird, zählt PoPT unabhängig von der Uhrzeit; ein Uhrsprung (NTP)
   verlängert sie nicht.
+- Planer: Nach einem Rücksprung der Uhr steht im Verlauf kein falsches „ok“ mehr für eine Bake, die gar nicht
+  gesendet hat. Ein reiner Intervallplan auf festem Raster holt nach einem Vorsprung nichts nach und schweigt nach
+  einem Rücksprung nicht mehr so lange, wie die Uhr zurückging.
 - Planer, Reiter „Regeln“: Eine Regel mit MQTT-Auslöser kann jetzt im Editor „MQTT darf funken“ bekommen. Das ging
   bisher nur per Import. Beim Einschalten warnt der Editor, dass dann jeder mit Schreibrecht auf den Broker senden
   lassen kann; Sendebremse und Sperren gelten weiter. Ab Werk aus.
