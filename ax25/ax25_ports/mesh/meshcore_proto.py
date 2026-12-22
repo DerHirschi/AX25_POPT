@@ -186,6 +186,17 @@ def _snr(byte: int) -> float:
     return (byte - 256 if byte > 127 else byte) / 4.0
 
 
+def trim_utf8_tail(data: bytes) -> bytes:
+    """ Cuts an incomplete UTF-8 sequence at the end (text cut by the firmware); other bytes stay. """
+    for back in range(1, min(4, len(data)) + 1):
+        byte = data[-back]
+        if byte & 0xC0 == 0x80:
+            continue                                    # continuation byte: look further back
+        need = 2 if byte & 0xE0 == 0xC0 else 3 if byte & 0xF0 == 0xE0 else 4 if byte & 0xF8 == 0xF0 else 1
+        return data[:-back] if need > back else data
+    return data
+
+
 def split_sender(text: str) -> tuple:
     """ 'Name: message' -> ('Name', 'message'); the name is NOT verified by the mesh (free text). """
     name, sep, rest = text.partition(': ')
@@ -221,8 +232,8 @@ def parse_message(body: bytes):
         raise MeshCoreProtoError(f'message 0x{code:02x} too short')
     else:
         return None
-    # the firmware may cut the text inside a UTF-8 sequence
-    sender, message = split_sender(bytes(text).decode('utf-8', 'replace'))
+    # the firmware may cut the text inside a UTF-8 sequence: drop that cut character (no '\ufffd' at the end)
+    sender, message = split_sender(trim_utf8_tail(bytes(text)).decode('utf-8', 'replace'))
     return dict(kind='channel_text', channel=channel, path_len=path_len, snr=snr,
                 timestamp=struct.unpack('<I', bytes(timestamp))[0], sender=sender, text=message)
 
