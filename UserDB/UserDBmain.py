@@ -12,6 +12,7 @@ import stat
 import threading
 import time
 import logging
+from datetime import datetime
 from cfg.log_helpers import log_throttled
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -715,42 +716,40 @@ class UserDB:
 
         # self.db[to_key] = new_obj
 
+    @staticmethod
+    def _sort_key(ent, flag_str: str):
+        """ sort value of one entry for get_sort_entr(): numbers for 'dist', text 'yymmddHHMMSS' for 'last_conn'
+            ('' when never connected or unreadable, so it sorts like the old '---' below every date) """
+        if flag_str == 'dist':
+            try:
+                return float(ent.Distance)
+            except (TypeError, ValueError):
+                return -1.0
+        if flag_str == 'last_conn':
+            last = ent.last_conn
+            if last is None:
+                return ''
+            if isinstance(last, str):
+                try:
+                    return datetime.strptime(last, '%d.%m.%y %H:%M:%S').strftime('%y%m%d%H%M%S')
+                except ValueError:
+                    return ''
+            sort_str = conv_time_for_sorting(last)
+            return '' if sort_str == '---' else sort_str
+        attr = {'call': 'call_str', 'sysop': 'Sysop_Call', 'typ': 'TYP', 'loc': 'LOC', 'qth': 'QTH',
+                'land': 'Land'}[flag_str]
+        return str(getattr(ent, attr, ''))
+
     @_locked
     def get_sort_entr(self, flag_str: str, reverse: bool):
+        """ {key: entry} ordered by flag_str (call, sysop, typ, loc, qth, dist, land, last_conn); equal values
+            ordered by key. reverse False = descending (as before). Every entry is kept: the old version
+            dropped entries with equal distance and saw every last_conn as '---' (stored as text). """
         # TODO Move to UserDBtreeview
-        temp = {}
-        self.db: {str: Client}
-        for k in list(self.db.keys()):
-            flag: Client = self.db[k]
-            """ Update new Vars .. 
-            if not hasattr(flag, 'Distance'):
-                flag.Distance = 0
-            """
-            key: str = {
-                'call': str(flag.call_str),
-                'sysop': str(flag.Sysop_Call),
-                'typ': str(flag.TYP),
-                'loc': str(flag.LOC),
-                'qth': str(flag.QTH),
-                'dist': flag.Distance,
-                'land': str(flag.Land),
-                'last_conn': '---' if flag.last_conn is None else conv_time_for_sorting(flag.last_conn),
-                # 'last_seen': conv_time_for_sorting(flag.last_seen), # TODO Get from MH
-            }[flag_str]
-            while key in temp.keys():
-                if type(key) is not str:
-                    break
-                key += '1'
-            temp[key] = self.db[k]
-
-        temp_k = list(temp.keys())
-        temp_k.sort()
+        items = sorted(((self._sort_key(ent, flag_str), str(k)), k) for k, ent in self.db.items())
         if not reverse:
-            temp_k.reverse()
-        temp_ret = {}
-        for k in temp_k:
-            temp_ret[k] = temp[k]
-        return temp_ret
+            items.reverse()
+        return {k: self.db[k] for _sort, k in items}
 
     def get_qth(self, call_str):
         ent = self.get_entry(call_str, add_new=False)
