@@ -2,6 +2,7 @@
 boundary of the engine (internet lines stay off the air) and the fallback way of LocalConverse.
 TCP only on 127.0.0.1, test ports 10093+n, a small fake conversd in a thread. Made-up values only:
 callsigns MD<n>xxx, RFC 5737 addresses in configs (never dialed)."""
+import random
 import socket
 import threading
 import time
@@ -11,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from cfg.converse_cfg import normalize_host_link, parse_tcp_target, tcp_target_text
+from cli.LocalConverse import TCP_LOGIN
 from cli.converse_tcp import TcpHostLink, TcpNet, TcpServer, plain_ip
 from converse import hostproto as hp
 from converse.engine import ConverseEngine
@@ -106,9 +108,13 @@ class FakeConversd:
 
 
 def free_port() -> int:
-    """ A test port nobody listens on (refused at once) """
-    for n in range(20, 40):
+    """ A test port nobody listens on (refused at once). Probed with SO_REUSEADDR like the server binds:
+    ports of the tests before in TIME_WAIT are free for it (without: 'no free test port' after a few
+    runs); a port another process listens on stays busy. Random order: two suites at once on one host
+    rarely pick the same port (R40, flaky test_login_deadline). """
+    for n in random.sample(range(20, 40), 20):
         s = socket.socket()
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(('127.0.0.1', PORT_BASE + n))
         except OSError:
@@ -576,6 +582,7 @@ class TestServer(unittest.TestCase):
     def test_bind_error_is_told(self):
         busy = socket.socket()
         self.addCleanup(busy.close)
+        busy.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)     # the port may be in TIME_WAIT
         busy.bind(('127.0.0.1', self.port))
         busy.listen(1)
         with self.assertLogs('PoPT', 'ERROR'):
@@ -608,6 +615,36 @@ class TestServer(unittest.TestCase):
         text = '\n'.join(cm.output)
         self.assertNotIn('127.0.0.1', text)
         self.assertIn('host-', text)                        # masked instead
+
+    def test_work_queued_while_the_thread_ends_is_not_lost(self):
+        """ R40 (flaky test_login_deadline): a listen (or add) queued after the idle check, while the
+        network thread was ending, found the thread alive, so no new one started - and the old one left
+        it lying: the socket listened in the kernel, nobody ever accepted """
+        net = TcpNet()
+        self.addCleanup(net.stop)
+        lsock = socket.socket()
+        lsock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        lsock.bind(('127.0.0.1', free_port()))
+        lsock.listen(4)
+        lsock.setblocking(False)
+        port = lsock.getsockname()[1]
+        accepted = threading.Event()
+
+        def on_accept(sock, ip):
+            accepted.set()
+            sock.close()
+        with net._lock:
+            net._todo.append(('unlisten',))         # a thread that has nothing to do: it ends at once
+            net._start()
+            close = net._sel.close
+
+            def close_late():
+                net._call('listen', lsock, on_accept)     # comes while the thread ends
+                close()
+            net._sel.close = close_late
+        c = raw_client(port)
+        self.addCleanup(c.close)
+        self.assertTrue(accepted.wait(10))
 
     def test_plain_ip(self):
         self.assertEqual(plain_ip('::ffff:192.0.2.1'), '192.0.2.1')
@@ -708,15 +745,21 @@ class TestLocalServer(unittest.TestCase):
         self.assertEqual(B.lc._tcp_pending, {})
 
     def test_login_deadline(self):
+        """ Driven by the fake clock and by events, no fixed waits (flaky once in a full run, R40):
+        the link is registered (its login time taken) before the clock moves; then one tick at a time
+        until the deadline closed it; the socket end is the event of the transport """
         B = self.server([dict(name='md1nod', call='', mode='accept', addr='127.0.0.1')])
         c = raw_client(self.port)                     # says nothing
         self.addCleanup(c.close)
-        self.assertTrue(wait_for(lambda: B.lc.link_rows()[0]['state'] == 'connecting', timeout=10),
-                        B.lc.link_rows())
-        for _ in range(16):
+        self.assertTrue(wait_for(lambda: bool(B.lc._tcp_login), timeout=30), B.lc.link_rows())
+        came = next(iter(B.lc._tcp_login.values()))
+        self.assertEqual(came, self.clock.t)          # login time on the fake clock
+        for _ in range(int(TCP_LOGIN)):
             self.tick(B)
-        self.assertTrue(closed_by_server(c))
-        self.assertTrue(wait_for(lambda: B.lc.link_rows()[0]['state'] != 'connecting', tick=lambda: self.tick(B)))
+        self.assertEqual(B.lc.link_rows()[0]['state'], 'connecting')     # not before the deadline
+        self.tick(B)                                    # past it: closed by the deadline
+        self.assertTrue(closed_by_server(c, timeout=30))
+        self.assertTrue(wait_for(lambda: B.lc.link_rows()[0]['state'] != 'connecting', timeout=30))
         self.assertEqual(B.lc.link_rows()[0]['reason'], 'login timeout')
 
     def test_held_or_off_partner_is_refused(self):
