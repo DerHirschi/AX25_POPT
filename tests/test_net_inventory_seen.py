@@ -56,5 +56,18 @@ class SeenTest(unittest.TestCase):
         self.assertEqual(seen_line(None), '')
 
 
+
+class NetSeenLineTest(unittest.TestCase):
+    def test_no_port_handler_or_db(self):
+        from core.net_inventory.seen import net_seen_line
+        self.assertEqual(net_seen_line(None, 'MD1ABC'), '---')
+
+        class PH:
+            @staticmethod
+            def get_database():
+                return None
+        self.assertEqual(net_seen_line(PH(), 'MD1ABC', empty=''), '')
+
+
 if __name__ == '__main__':
     unittest.main()

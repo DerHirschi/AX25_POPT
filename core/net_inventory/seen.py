@@ -83,3 +83,14 @@ def seen_line(summary, now=None) -> str:
     if summary.get('sightings'):
         parts.append(f"{summary['sightings']}×")
     return ' · '.join(parts)
+
+
+def net_seen_line(port_handler, call, sysop=False, empty='---') -> str:
+    """ The one entry for front ends (GUI, later CLI): the DB access stays in the core (B-0049).
+        empty when the station is unknown, there is no port handler/DB yet or the inventory is off. """
+    try:
+        store = port_handler.get_database()
+    except Exception as ex:     # no port handler or DB yet (window opened early): nothing to show
+        logger.debug(f"NetInventory: seen line not readable: {type(ex).__name__}")
+        return empty
+    return seen_line(seen_summary(store, call, sysop=sysop)) or empty

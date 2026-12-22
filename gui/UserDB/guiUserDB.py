@@ -6,7 +6,7 @@ from UserDB.UserDBmain import Client
 from cfg.constant import ENCODINGS, STATION_TYPS, LANG_IND
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
-from core.net_inventory.seen import seen_line, seen_summary
+from core.net_inventory.seen import net_seen_line
 from cli.cli_main.login_pw import norm_pw_type, BAYCOM_POSITIONS, USER_PW_MAX
 from fnc.str_fnc import conv_time_DE_str, get_strTab, lob_gen
 from gui.MapView.tkMapView_override import SafeTkinterMapView
@@ -1139,14 +1139,12 @@ class UserDB(tk.Toplevel):
 
     ##########################
     def _net_seen_text(self, call: str) -> str:
-        """ PRIO 63: one line from the network inventory, '---' if unknown or the inventory/DB is off.
-            The sysop sees a hidden alias too. Two small indexed reads, no write. """
+        """ PRIO 63: one line from the network inventory (core API, B-0049); the sysop sees a hidden alias. """
         try:
-            store = self._root_win.get_PH_mainGUI().get_database()
-        except Exception as ex:     # no port handler or DB yet (window opened early): nothing to show
-            logger.debug(f"User-DB window: inventory not readable: {type(ex).__name__}")
-            return '---'
-        return seen_line(seen_summary(store, call, sysop=True)) or '---'
+            port_handler = self._root_win.get_PH_mainGUI()
+        except Exception:       # main window without port handler yet: net_seen_line shows "---"
+            port_handler = None
+        return net_seen_line(port_handler, call, sysop=True)
 
     def _get_mh(self):
         try:
