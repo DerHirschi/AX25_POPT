@@ -1,3 +1,4 @@
+import threading
 import time
 from collections import deque
 from datetime import datetime
@@ -13,6 +14,10 @@ class APRSDigiPeater:
         self._aprs_main     = aprs_main
         self._dupe_cache    = {}
         self._dupe_time     = 30
+        # Fehlerjagd r42: several port RX threads call handle_rx at the same time; check-and-set of the dupe
+        # cache and its purge under one lock (before: the same packet went out more than once under load)
+        self._dupe_lock     = threading.Lock()
+        self._dupe_purge_at = 0.0
         # === Verlauf/Monitor
         self._monitor_buffer = deque([], maxlen=10000)
         # G4: why a packet was (not) digipeated - display only, the decisions below are unchanged
@@ -80,9 +85,7 @@ class APRSDigiPeater:
             self._why(aprs_pack, 'digi_no_path')
             return None
 
-        self._cleanup_dupes()
-        raw = aprs_pack.get('raw', '')
-        if self._is_duplicate(raw):
+        if self._is_duplicate(self.dupe_key(aprs_pack)):
             self._why(aprs_pack, 'digi_dupe')
             return None
 
@@ -217,22 +220,36 @@ class APRSDigiPeater:
                 return True
         return False
     ############################################################
-    def _is_duplicate(self, raw):
+    @staticmethod
+    def dupe_key(aprs_pack: dict):
+        """ APRS dupe rule (APRS 1.0.1 / new-N paradigm): source, destination and information field - without
+        the path. Before, the whole raw packet with its path was the key: the same packet heard direct and
+        again after another digi (MD2DIG*, WIDE2*) counted as new and went out again. """
+        raw = str(aprs_pack.get('raw', '') or '')
+        head, _sep, info = raw.partition(':')
+        source, _gt, rest = head.partition('>')
+        dest = rest.split(',', 1)[0]
+        return source.upper(), dest.upper(), info
+
+    def _is_duplicate(self, key):
         now = time.time()
-
-        if raw in self._dupe_cache:
-            if now - self._dupe_cache[raw] < self._dupe_time:
+        with self._dupe_lock:
+            if now >= self._dupe_purge_at:
+                self._dupe_purge_at = now + 1.0
+                for old in [k for k, t in self._dupe_cache.items() if now - t >= self._dupe_time]:
+                    del self._dupe_cache[old]
+            seen = self._dupe_cache.get(key)
+            if seen is not None and now - seen < self._dupe_time:
                 return True
-
-        self._dupe_cache[raw] = now
-        return False
+            self._dupe_cache[key] = now
+            return False
 
     def _cleanup_dupes(self):
+        """ purge of old entries (also done in _is_duplicate at most once a second) """
         now = time.time()
-        self._dupe_cache = {
-            k: t for k, t in self._dupe_cache.items()
-            if now - t < self._dupe_time
-        }
+        with self._dupe_lock:
+            for old in [k for k, t in self._dupe_cache.items() if now - t >= self._dupe_time]:
+                del self._dupe_cache[old]
 
     ############################################################
     def get_digi_mon_buf(self):
