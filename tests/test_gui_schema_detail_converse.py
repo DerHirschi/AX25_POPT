@@ -2,6 +2,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 """PRIO 49 D3: detail schema 'converse host network' - partners (link_rows + running links), hosts behind them
 (dests by via), accepted links without a partner; the window reads in a thread of its own."""
 import os
+import time
 import unittest
 from types import SimpleNamespace as NS
 from unittest import mock
@@ -90,12 +91,20 @@ class TestWindow(unittest.TestCase):
                 win = ConverseDetailWin(root_win)
             self.assertIs(manager.schema_detail_converse, win)
             self.assertEqual(win._read()['hostname'], 'test01')
-            win.update()
+            # the picture needs a canvas with its size: wait for the window manager instead of a fixed time
+            # (on a busy host one update() was sometimes not enough - flaky, KOORDINATION>CONVERSE-34)
+            deadline = time.monotonic() + 10.0
+            win.deiconify()
+            while (win.canvas.winfo_width() < 50 or win.canvas.winfo_height() < 50) \
+                    and time.monotonic() < deadline:
+                win.update()
+                time.sleep(0.01)
+            self.assertGreaterEqual(win.canvas.winfo_width(), 50)
             win._next = 0.0
             win.tasker()                    # the first get() starts the read (here at once) ...
             win._next = 0.0
             win.tasker()                    # ... and the picture follows
-            win.update()
+            win.redraw(force=True)          # drawn at the size the canvas has now
             self.assertTrue(win.canvas.find_withtag('n:p:md2xyz'))
             win.destroy_win()
             self.assertIsNone(manager.schema_detail_converse)
