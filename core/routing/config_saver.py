@@ -17,6 +17,17 @@ from core.routing.debug_log import get as get_debug_log
 LOG = get_debug_log('cfg')
 
 
+
+def _notice_not_written(ex):
+    """System notice in the monitor (cfg_notices, 11 languages, throttled 10 min); the log line is written.
+    Trees without cfg_notices (before feature/config 5f65a537) only log."""
+    try:
+        from cfg import cfg_notices
+    except ImportError:
+        return
+    cfg_notices.add('cfg_note_not_written', 'popt_cfg.popt (routing)', type(ex).__name__, throttle=('write', 'routing'))
+
+
 class ConfigSaver:
     def __init__(self, name: str = 'RoutingCfgSaver'):
         self._name = name
@@ -58,6 +69,7 @@ class ConfigSaver:
             except Exception as ex:
                 self.failed += 1
                 LOG.error(f'config not saved: {ex}', exc_info=True)
+                _notice_not_written(ex)
             with self._lock:
                 if self._pending is None:
                     self._idle.set()
