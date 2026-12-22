@@ -2277,6 +2277,9 @@ Neu:
   L3RTT-Laufzeit (Mittel, Maximum, Messungen).
 
 Fixes:
+- DX-Modus beim Beenden: Schaltete eine Regel (oder CLI/GUI) den DX-Modus in den letzten Sekunden vor dem
+  Ende von PoPT ein, ging er noch an. Der nächste Start meldete dann fälschlich „war beim Beenden an“. Nach dem
+  Schließen startet der DX-Modus jetzt nicht mehr.
 - Datenbank, Umstieg von vor 2.117.0: Eine SQLite-Datenbank aus dieser Zeit (Mails noch in pms_pn_msg und
   pms_bl_msg) brach seit 2.117.0 jeden Start ab (IndexError), und die alten Mails wurden nie übernommen. Jetzt
   übernimmt der erste Start sie in pms_in_msg, alle Felder an ihrem Platz. Die Kopie und das Löschen der alten

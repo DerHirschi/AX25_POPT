@@ -258,6 +258,27 @@ class TestRestartAndReaders(_Base):
         self.assertEqual(dx4.was_active, 0.0)
         self.assertEqual(self.dx().was_active, 0.0)
 
+    def test_no_start_after_close(self):
+        # H5 (PLAN-AUTOMATION>CORE-15): close_popt closes the mode before the core tasker and the rules stop; a
+        # rule start in that window turned it on again and the next start said 'was on when PoPT ended'
+        dx = self.dx()
+        dx.close()                                             # PoPT ends, mode was off
+        with self.assertLogs('PoPT', 'INFO') as cm:
+            self.assertFalse(dx.start([1], by='rule:r1'))
+        self.assertIn('PoPT is ending', '\n'.join(cm.output))
+        self.assertFalse(dx.is_active(1))
+        self.assertEqual((self.variants, self.bbs.calls), ([], []))     # no pushes into closing areas
+        self.assertEqual(self.dx().was_active, 0.0)            # no false hint after the restart
+
+    def test_close_while_active_keeps_the_hint_against_a_late_start(self):
+        dx = self.dx()
+        dx.start([1])
+        dx.close()
+        with self.assertLogs('PoPT', 'INFO'):
+            self.assertFalse(dx.start([2], by='rule:r1'))
+        self.assertFalse(dx.stop())                            # nothing to stop: the state file stays
+        self.assertEqual(self.dx().was_active, 1000000.0)
+
     def test_readers_never_wait_for_the_writer_lock(self):
         dx = self.dx()
         dx.start([1])

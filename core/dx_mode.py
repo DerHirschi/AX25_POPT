@@ -85,6 +85,7 @@ class DxMode:
         self._overlay = _EMPTY
         self._factor = _EMPTY
         # ---- writer state
+        self._closed = False                     # close(): PoPT ends, no start any more (H5)
         self._by = ''
         self._since = 0.0
         self._until = 0.0                        # max duration
@@ -233,6 +234,12 @@ class DxMode:
             A running mode takes more ports; the end time is not moved back. False: no radio port """
         cfg = self.cfg()
         with self._lock:
+            if self._closed:
+                # H5 (PLAN-AUTOMATION>CORE-15): close_popt closes the mode before the core tasker and the rules
+                # stop; a rule/CLI start in that window turned it on again, wrote active=True and pushed into
+                # closing areas - the next start then said 'was on when PoPT ended'
+                logger.info(f"DX mode: not started ({by}): PoPT is ending")
+                return False
             chosen = self._select_ports(ports, cfg)
             if not chosen:
                 logger.info(f"DX mode: not started ({by}): no radio port")
@@ -386,6 +393,7 @@ class DxMode:
     def close(self):
         """ PoPT ends: the mode ends with it (nothing in the config to undo), no pushes into closing areas """
         with self._lock:
+            self._closed = True
             was = bool(self._ports)
             self._ports, self._quiet, self._overlay, self._factor = frozenset(), frozenset(), _EMPTY, _EMPTY
             self._variant_calls = ()
