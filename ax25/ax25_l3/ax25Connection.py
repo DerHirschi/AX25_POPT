@@ -13,6 +13,8 @@ from datetime import datetime
 from ax25.ax25_l3.ax25_L3_StateTab import AX25L3_STATE_TAB, S1Frei, S2Aufbau
 from ax25.ax25_l3.ax25RTT import RTT
 from ax25.ax25_l3.ax25Pid8 import Pid8Reassembler, segment, PID_SEGMENT
+from ax25.ax25_l3.rnr_courtesy import (COURTESY_BOOL, COURTESY_INT, NO_COURTESY_PORT_TYPES, REASONS, STATES,
+                                       Courtesy, courtesy_cfg)
 from ax25.ax25_l3.fwd_connect import by_alias, fwd_state, is_end_answer, norm_call, parse_answer, target_matches
 from cfg.constant import TAG_QSO_PRP_STATUS_RX, TAG_QSO_PRP_STATUS_TX, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_TASK_FWD, \
     CLI_TYP_TNC
@@ -303,7 +305,8 @@ class AX25Conn:
         self.cleanup_force = False   # hard disconnect (shutdown, PRIO 34): leave without waiting for the GUI
         """ S-Packet / CTL Vars"""
         self.REJ_is_set: bool = False
-        self.is_RNR: bool     = False
+        self.is_RNR: bool     = False   # own busy: at least one busy reason is set (busy_reasons, R43)
+        self._busy_reasons    = set()
         """ Max Frame Auto """
         self._MaxFrameCFG       = 0
         self._autoMaxFrameScore = 0
@@ -1110,6 +1113,8 @@ class AX25Conn:
         # purpose: a frame with a wrong N(R) or a broken modulo-128 one still shows that the peer lives (R42 c1:
         # link reset, not give up); AX.25 has no authentication, a forged valid RR would count the same (Security N1)
         self.rx_frame_count += 1
+        if ax25_frame.ctl_byte.flag == 'I':
+            self._peer_i_at = time.time()       # RNR courtesy: the peer is active (AX25_RNR_HOEFLICHKEIT 3.3 step 5)
         if getattr(self, 'modulo', 8) == 128:
             ax25_frame = self._frame_for_modulo(ax25_frame)
             if ax25_frame is None:
@@ -1779,6 +1784,7 @@ class AX25Conn:
         self._app_cron()
         """ Zustandstabelle Crone """
         self._l3_state_exec.cron()
+        self._courtesy_cron()
         if self.l3_state_id == 0:
             self.conn_cleanup()
             return
@@ -2410,16 +2416,22 @@ class AX25Conn:
     def request_unlink(self) -> bool:
         return self._port_job(self.del_link, key='unlink')
 
-    def request_rnr(self, on: bool) -> bool:
-        """ RNR on/off (managed digi: the other side is full). The last wish wins. """
-        self._rnr_wanted = bool(on)
-        return self._port_job(self._rnr_now, key='rnr')
+    def request_rnr(self, on: bool, reason: str = 'app') -> bool:
+        """ One busy reason on/off from any thread (AX25_RNR_HOEFLICHKEIT 3.1; 'app' pipe/app binder, 'digi'
+            managed digi, 'ft', 'user', 'courtesy'). Per reason the last wish wins; done in the port loop. """
+        wishes = self.__dict__.setdefault('_rnr_wish', {})
+        wishes[str(reason)] = bool(on)
+        return self._port_job(self._rnr_now, (str(reason),), key='rnr_' + str(reason))
 
-    def _rnr_now(self):
-        if getattr(self, '_rnr_wanted', False):
-            self.set_RNR()
-        else:
-            self.unset_RNR()
+    def rnr_wanted(self, reason: str) -> bool:
+        """ the reason is set, or its last request (not done yet) is on """
+        wish = self.__dict__.get('_rnr_wish', {}).get(reason)
+        return reason in self._reasons() if wish is None else wish
+
+    def _rnr_now(self, reason='app'):
+        wish = self.__dict__.get('_rnr_wish', {}).get(reason)
+        if wish is not None:
+            self.set_busy(reason, wish)
 
     def send_to_link(self, inp: b''):
         if not all((inp, self.is_link)):
@@ -2607,12 +2619,56 @@ class AX25Conn:
 
     ######################################################################
     # Timer usw
-    # RNR
+    # RNR: busy reasons (doc/protokolle/AX25_RNR_HOEFLICHKEIT.md 3.1, R43). Several parts of PoPT make the link
+    # busy (pipe/app, managed digi, file transfer, GUI button, channel courtesy). Before R43 they all switched one
+    # flag and the last call won: one part ending released another that was still full. Now RNR goes out when the
+    # first reason is set and RR when the last one goes; adding or removing one while others are set sends nothing.
+    def _reasons(self) -> set:
+        reasons = self.__dict__.get('_busy_reasons')
+        if reasons is None:
+            reasons = self._busy_reasons = set()
+        return reasons
+
+    def busy_reasons(self) -> tuple:
+        """ the busy reasons that are set, in the order of rnr_courtesy.REASONS """
+        reasons = self._reasons()
+        return tuple(r for r in REASONS if r in reasons) + tuple(sorted(r for r in reasons if r not in REASONS))
+
+    def set_busy(self, reason: str, on: bool):
+        """ one busy reason on/off, in the port loop of this link (other threads: request_rnr) """
+        reasons = self._reasons()
+        if on:
+            if reason in reasons:
+                return
+            reasons.add(reason)
+            if not self.is_RNR:
+                self._rnr_enter()
+            logger.debug(f"Conn {getattr(self, 'uid', '')}: busy ({', '.join(self.busy_reasons())})")
+            return
+        if reason not in reasons:
+            return
+        reasons.discard(reason)
+        if not reasons and self.is_RNR:
+            self._rnr_leave()
+        logger.debug(f"Conn {getattr(self, 'uid', '')}: busy reason {reason} gone"
+                     f"{' (' + ', '.join(self.busy_reasons()) + ' left)' if reasons else ', ready'}")
+
     def set_RNR(self):
+        """ old callers (GUI button, file transfer until it moves to 'ft'): the reason 'user' """
+        self.set_busy('user', True)
+
+    def unset_RNR(self):
+        self.set_busy('user', False)
+
+    def _rnr_enter(self):
+        """ first busy reason: RNR. Our own I frames still outstanding keep their T1 running (spec 3.4, 2.0
+            2.4.4.1: a busy station may still send I frames): before R43 T1 was stopped and an outstanding frame
+            waited for T3. Without outstanding frames T1 stops and T3 runs, as before. """
         if not self.is_RNR:
             self.send_RNR()
-            self.set_T1(stop=True)
-            self.set_T3()
+            if not self.tx_buf_unACK:
+                self.set_T1(stop=True)
+                self.set_T3()
             self.is_RNR = True
 
             new_state = {
@@ -2626,11 +2682,13 @@ class AX25Conn:
             if new_state:
                 self.change_l3_state(new_state)
 
-    def unset_RNR(self):
+    def _rnr_leave(self):
+        """ last busy reason gone: RR. A running T1 of outstanding frames is not restarted (spec 3.4) """
         if self.is_RNR:
             self.is_RNR = False
             self.send_RR()
-            self.set_T1()
+            if not (self.tx_buf_unACK and self.t1):
+                self.set_T1()
             # self.set_T3(stop=True)
 
             new_state = {
@@ -2643,6 +2701,103 @@ class AX25Conn:
             }.get(self.l3_state_id, None)
             if new_state:
                 self.change_l3_state(new_state)
+
+    # RNR channel courtesy (AX25_RNR_HOEFLICHKEIT, R43): foreign traffic on the port holds the peer with the busy
+    # reason 'courtesy'. The port calls courtesy_heard for every counting frame (rnr_courtesy.counts_for).
+    def set_courtesy(self, on=None, **overrides):
+        """ per link (GUI switch, DX mode, PRP admin fetch): on True/False, None = the port's setting;
+            overrides: settings of spec 5.7 by name (rnr_courtesy_hold_s=...), they win over the port's """
+        self._courtesy_link_on = None if on is None else bool(on)
+        self._courtesy_over = {k: v for k, v in overrides.items() if k in COURTESY_INT or k in COURTESY_BOOL}
+        if not self.courtesy_active():
+            self._courtesy_end(send=True)
+
+    def courtesy_cfg(self) -> dict:
+        return courtesy_cfg(getattr(self, '_port_cfg', None), self.__dict__.get('_courtesy_over'))
+
+    def courtesy_active(self) -> bool:
+        """ the courtesy may act on this link (spec 5.1): switched on (the link's own setting, else the port's;
+            NET/ROM interlinks only with their own), and a shared half duplex radio channel without DAMA """
+        cfg = self.courtesy_cfg()
+        link_on = self.__dict__.get('_courtesy_link_on')
+        if link_on is None:
+            on = cfg['rnr_courtesy'] and getattr(self, 'l3_link', None) is None
+        else:
+            on = link_on
+        if not on or cfg['rnr_courtesy_max_s'] <= 0:
+            return False
+        port = getattr(self, 'own_port', None)
+        if str(getattr(port, 'port_typ', '') or '').upper() in NO_COURTESY_PORT_TYPES:
+            return False
+        port_cfg = getattr(self, '_port_cfg', None) or {}
+        if port_cfg.get('parm_kiss_F_Duplex') or port_cfg.get('parm_full_duplex'):
+            return False
+        return getattr(port, '_dama', None) is None and getattr(port, '_dama_m', None) is None
+
+    def _courtesy_timer(self) -> Courtesy:
+        timer = self.__dict__.get('_courtesy')
+        if timer is None:
+            timer = self._courtesy = Courtesy()
+        return timer
+
+    def courtesy_heard(self, now=None) -> bool:
+        """ a counting foreign frame on our port (port thread): start or restart the hold (spec 3.3) """
+        if self.l3_state_id not in STATES or not self.courtesy_active():
+            return False
+        now = time.time() if now is None else now
+        cfg = self.courtesy_cfg()
+        active = now - self.__dict__.get('_peer_i_at', 0.0) <= cfg['rnr_courtesy_active_s']
+        timer = self._courtesy_timer()
+        what = timer.heard(now, cfg, active)
+        if what == 'start':
+            self.set_busy('courtesy', True)
+            text = (f"Conn {self.uid}: RNR courtesy, foreign traffic on the channel: peer held "
+                    f"{cfg['rnr_courtesy_hold_s']} s (at most {cfg['rnr_courtesy_max_s']} s)")
+            if timer.told:
+                logger.debug(text)
+            else:
+                timer.told = True
+                logger.info(text + ' - first time on this link')
+        return bool(what)
+
+    def courtesy_stats(self) -> dict:
+        """ counters (spec 7): holding, time_s in courtesy RNR, starts, max_ends (upper limit reached) """
+        return self._courtesy_timer().stats(time.time())
+
+    def _courtesy_cron(self):
+        timer = self.__dict__.get('_courtesy')
+        if timer is None or not timer.holding:
+            return
+        if self.l3_state_id not in STATES:
+            self._courtesy_end(send=False)          # link ends or resets: nothing for the courtesy (spec 3.5)
+            return
+        if not self.courtesy_active():
+            self._courtesy_end(send=True)           # switched off: the peer may go on
+            return
+        cfg = self.courtesy_cfg()
+        what = timer.tick(time.time(), cfg)
+        if not what:
+            return
+        self.set_busy('courtesy', False)
+        if what == 'max':
+            logger.info(f"Conn {self.uid}: RNR courtesy reached its upper limit {cfg['rnr_courtesy_max_s']} s, "
+                        f"no courtesy for {cfg['rnr_courtesy_rr_min_s']} s")
+        else:
+            logger.debug(f"Conn {self.uid}: RNR courtesy ends, channel quiet")
+
+    def _courtesy_end(self, send: bool):
+        """ the courtesy stops now. send: RR when it was the last reason (switched off); else only the reason
+            goes (link reset by the peer, link end: no RR for the courtesy, spec 3.5) """
+        timer = self.__dict__.get('_courtesy')
+        if timer is not None:
+            timer.drop(time.time())
+        if send:
+            self.set_busy('courtesy', False)
+            return
+        reasons = self._reasons()
+        if 'courtesy' in reasons:
+            reasons.discard('courtesy')
+            self.is_RNR = bool(reasons)
 
     # ====== Mr.T
     def set_T1(self, stop=False):
@@ -3316,6 +3471,8 @@ class AX25Conn:
               receive queue).
             Before (TESTBBS N1): one UA per SABM, counters kept, the stopped T1 (0) counted as run out and
             queued the frame once more per SABM (3 SABM from TNN: 3 UA, greeting I00 3x); S7-S16 only sent UA. """
+        # RNR courtesy: no RNR after the UA for it, it starts again with the next foreign frame (spec 3.5)
+        self._courtesy_end(send=False)
         unacked = list(self.tx_buf_unACK.values())
         self.tx_buf_2send = [f for f in self.tx_buf_2send if f.ctl_byte.flag != 'I']
         for frame in reversed(unacked):

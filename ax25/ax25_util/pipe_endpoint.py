@@ -196,7 +196,7 @@ class ConnPipeEndpoint:
         if self._rnr == on:
             return
         self._rnr = on
-        conn.request_rnr(on)
+        conn.request_rnr(on, 'app')
 
 
 class UiPipeEndpoint:

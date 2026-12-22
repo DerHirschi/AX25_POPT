@@ -108,6 +108,13 @@ def getNew_port_cfg():
         parm_T1_max = 30000,         # R42: upper limit of the grown T1 in ms (retries; never below 3 x SRTT)
         parm_T1_jitter = 30,         # R42 AX-HT1: random addition to T1 in percent (hidden stations behind a digi)
         parm_T1_hold_total = 300,    # R42: TX confirmation, T1 held at most this many s per link since the peer was heard (0 = no cap)
+        parm_rnr_courtesy = False,          # R43 RNR channel courtesy (AX25_RNR_HOEFLICHKEIT 5.7), port = link default
+        parm_rnr_courtesy_hold_s = 10,      # s, peer held after the last foreign frame
+        parm_rnr_courtesy_max_s = 120,      # s, at most in a row (0 = courtesy off)
+        parm_rnr_courtesy_rr_min_s = 10,    # s, no courtesy after the upper limit
+        parm_rnr_courtesy_active_s = 30,    # s, only when the peer sent an I frame within this time
+        parm_rnr_courtesy_ui = True,        # UI frames count as foreign traffic
+        parm_rnr_courtesy_own = False,      # frames of our own other links count
         parm_T2_learn = False,       # PRIO 50 F2: learn a shorter T2 from early repeats of the peer (per link)
         parm_rx_wait_bypass = 'off', # PRIO 50: answers before the wait after RX ends: off / poll / ack
         parm_ui_gateway = False,     # PRIO 9 L3 (2): UI via ROUTING-ALIAS-n sent again on port n (TNN gateway_ui)

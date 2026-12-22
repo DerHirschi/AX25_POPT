@@ -727,37 +727,38 @@ class AX25DigiConnection:
             logger.error(f"{self._tag}_set_TxConn_RNR: link is gone")
             self._state_0_error()
             return
-        if self._tx_conn.is_RNR and getattr(self._tx_conn, '_rnr_wanted', True):
+        if self._tx_conn.rnr_wanted('digi'):
             return
-        # in the port loop of the onward link (D6/S7); also when is_RNR: a pending "off" is overruled
-        self._tx_conn.request_rnr(True)
+        # in the port loop of the onward link (D6/S7); a pending "off" is overruled. Busy reason 'digi' (R43
+        # AX25_RNR_HOEFLICHKEIT 3.1): another reason (courtesy, app) ending does not release it
+        self._tx_conn.request_rnr(True, 'digi')
 
     def _unset_TxConn_RNR(self):
         if not self._tx_conn:
             logger.error(f"{self._tag}_unset_TxConn_RNR: link is gone")
             self._state_0_error()
             return
-        if not self._tx_conn.is_RNR and not getattr(self._tx_conn, '_rnr_wanted', False):
+        if not self._tx_conn.rnr_wanted('digi'):
             return
-        self._tx_conn.request_rnr(False)
+        self._tx_conn.request_rnr(False, 'digi')
 
     def _set_RxConn_RNR(self):
         if not self._rx_conn:
             logger.error(f"{self._tag}_set_RxConn_RNR: link is gone")
             self._state_0_error()
             return
-        if self._rx_conn.is_RNR:
+        if 'digi' in self._rx_conn.busy_reasons():
             return
-        self._rx_conn.set_RNR()
+        self._rx_conn.set_busy('digi', True)
 
     def _unset_RxConn_RNR(self):
         if not self._rx_conn:
             logger.error(f"{self._tag}_unset_RxConn_RNR: link is gone")
             self._state_0_error()
             return
-        if not self._rx_conn.is_RNR:
+        if 'digi' not in self._rx_conn.busy_reasons():
             return
-        self._rx_conn.unset_RNR()
+        self._rx_conn.set_busy('digi', False)
 
     def _check_buffer_limit_RxConn(self):
         return self._over_rnr_limit(self._rx_conn)

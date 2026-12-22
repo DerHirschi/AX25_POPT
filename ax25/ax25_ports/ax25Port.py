@@ -13,6 +13,7 @@ from ax25.ax25_l3.ax25Digi import AX25DigiConnection, tx_port_rule, digi_ssids
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from ax25.ax25_l2.ax25dec_enc import AX25Frame
 from ax25.ax25_l2.ax25_path import collapse_adjacent, duplicate_digi, repeated_by_us
+from ax25.ax25_l3.rnr_courtesy import NO_COURTESY_PORT_TYPES, STATES as COURTESY_STATES, counts_for, frame_is_ours
 from cfg.popt_config import POPT_CFG
 from cfg.logger_config import logger, LOG_BOOK
 from cfg.log_helpers import Throttle, log_ctx, log_throttled, fmt_hex
@@ -383,6 +384,31 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         # peer parameters (AX25_GEGENSTATION_PARAMETER.md 3): frames heard that are not ours - the peer's and third
         # stations'; own frames heard back (TX echo, our digipeated copy) never count (PLAN-PROTOKOLL>AX25-66)
         self.heard_seq = getattr(self, 'heard_seq', 0) + 1
+
+    def _courtesy_notice(self, ax25frame):
+        """ RNR channel courtesy (doc/protokolle/AX25_RNR_HOEFLICHKEIT.md 3.2, R43): a frame heard on this port
+        restarts the hold of every courteous link of the port it counts for. Not our own frames, our digi repeats
+        and their echo, the peer of the link, our other links (option rnr_courtesy_own) """
+        if str(getattr(self, 'port_typ', '') or '').upper() in NO_COURTESY_PORT_TYPES:
+            return
+        conns = [conn for conn in list(getattr(self, 'connections', {}).values())
+                 if getattr(conn, 'l3_state_id', 0) in COURTESY_STATES and hasattr(conn, 'courtesy_heard')]
+        if not conns:
+            return
+        try:
+            conns = [conn for conn in conns if conn.courtesy_active()]
+            if not conns:
+                return
+            own = self._own_calls_for_quiet()
+            if frame_is_ours(ax25frame, own):
+                return
+            now = time.time()
+            for conn in conns:
+                if counts_for(ax25frame, conn, own, conn.courtesy_cfg()):
+                    conn.courtesy_heard(now)
+        except Exception as ex:
+            log_throttled(logger, logging.WARNING, ('port_courtesy', getattr(self, 'port_id', None)),
+                          f"Port {getattr(self, 'port_id', '?')}: RNR courtesy check failed: {ex!r}")
 
     def quiet_for(self) -> float:
         """ Seconds since a foreign frame was heard on this channel (a port group is one channel: the latest of
@@ -1724,6 +1750,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         else:
             self._set_rx_TXD()
         self._note_heard(ax25frame)
+        self._courtesy_notice(ax25frame)
         ax25frame.axip_add          = buf.axip_add
         self._axip_rx_seen(ax25frame)
         ax25frame_conf              = ax25frame.get_frame_conf()

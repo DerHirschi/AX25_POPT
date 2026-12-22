@@ -933,6 +933,16 @@ Neu:
   innerhalb von 3 Minuten kommt. Fremder Text mit „*** connected to …“ (z. B. der Monitor eines Knotens) ändert
   Rufzeichen, User-DB, Rechte und Logbuch nicht mehr. Neu erkannt wird das Format von TheNet, NET/ROM und BPQ
   („ALIAS:CALL} Connected to …“). „Busy from“, „Failure with“ und „no route“ beenden das Warten ohne Wechsel.
+- AX.25-Verbindung, neu: RNR-Höflichkeit (je Port „RNR-Höflichkeit“, ab Werk aus). Hört PoPT fremden Verkehr
+  auf dem Kanal, bittet es die Gegenstation mit RNR, eine Weile nicht zu senden (Haltezeit 10 s, jeder weitere
+  fremde Frame verlängert sie, höchstens 120 s am Stück, danach mindestens 10 s Pause). Eigenes Senden bleibt
+  unberührt. Nicht bei DAMA, AXIP oder Vollduplex, NET/ROM-Interlinks nur mit eigener Einstellung. Mit TNN,
+  TheNet, BPQ oder einem alten TNC als Gegenstation noch nicht getestet: bricht die Verbindung ab, die Obergrenze
+  senken.
+- AX.25-Verbindung, ACHTUNG, Funkverhalten geändert: Ist PoPT selbst nicht empfangsbereit (RNR, z. B. bei vollem
+  Puffer der Pipe, des Digis oder des Dateitransfers), läuft T1 für eigene noch nicht quittierte I-Frames weiter;
+  bisher wurde T1 angehalten und erst T3 fragte nach. Mehrere Gründe für RNR (Pipe, Digi, Dateitransfer,
+  RNR-Knopf, Höflichkeit) heben sich nicht mehr gegenseitig auf: RR geht erst, wenn keiner mehr besteht.
 - APRS: Rechtsklick in den Tabellen IGate-Status, IGate-Monitor, DIGI-Monitor und im Nachrichtenfenster
   (Gespräche, Bulletins, Ausgang) bietet „Auf der Karte zeigen“, „Nachricht an …“ und „In User-DB öffnen“.
   „Nachricht an …“ öffnet nur das Fenster für eine neue Nachricht mit dem Empfänger; gesendet wird erst mit
