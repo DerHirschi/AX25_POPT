@@ -7,7 +7,7 @@
 | Owner | DEV-APRS |
 | Code | `ax25aprs/aprs_dec.py`, `ax25aprs/aprs_is_override.py` (decoding), `ax25aprs/aprs_station.py` (`APRSmain`: APRS-IS client, receive path, sending), `ax25aprs/aprs_sms.py`, `ax25aprs/aprs_msg_store.py` (messages, acks), `ax25aprs/aprs_digi.py` (`APRSDigiPeater`), `ax25aprs/aprs_igate.py` (`APRSiGate`), `ax25aprs/aprs_passcode.py`, `ax25aprs/aprs_telemetry.py`, `ax25aprs/aprs_wx.py`, `ax25aprs/aprs_node_tab.py`, `ax25aprs/aprs_constant.py`, `schedule/tasks/APRSbeaconTask.py`, `cfg/default_config.py`; built-in server: `ax25aprs/aprs_server.py`, `ax25aprs/aprs_srv_filter.py`, `ax25aprs/aprs_srv_sec.py`, `cfg/aprs_srv_cfg.py` |
 | Layer | AX.25 UI frames on radio/AXIP ports; TCP text lines to an APRS-IS server (client); TCP text lines to local APRS programs (built-in server) |
-| Tests | `tests/test_aprs_send_lock.py`, `tests/test_aprs_fallback_parser.py`, `tests/test_aprs_igate_dupes.py`, `tests/test_aprs_digi_path.py`, `tests/test_aprs_msg_store.py`, `tests/test_aprs_msg_dupes.py`, `tests/test_aprs_telemetry.py`, `tests/test_aprs_wx_fix.py`, `tests/test_aprs_wx_retention.py`, `tests/test_aprs_passcode.py`, `tests/test_aprs_reinit.py`, `tests/test_aprs_factory_defaults.py`, `tests/test_aprs_state.py`, `tests/test_aprs_is_login_thread.py`, `tests/test_aprs_is_close.py`; server: `tests/test_aprs_server.py`. Fakes and loopback only, see section 8 |
+| Tests | `tests/test_aprs_send_lock.py`, `tests/test_aprs_fallback_parser.py`, `tests/test_aprs_igate_dupes.py`, `tests/test_aprs_digi_path.py`, `tests/test_aprs_digi_dupes.py`, `tests/test_aprs_msg_store.py`, `tests/test_aprs_msg_dupes.py`, `tests/test_aprs_telemetry.py`, `tests/test_aprs_wx_fix.py`, `tests/test_aprs_wx_retention.py`, `tests/test_aprs_passcode.py`, `tests/test_aprs_reinit.py`, `tests/test_aprs_factory_defaults.py`, `tests/test_aprs_state.py`, `tests/test_aprs_is_login_thread.py`, `tests/test_aprs_is_close.py`; server: `tests/test_aprs_server.py`. Fakes and loopback only, see section 8 |
 
 ## Kurzfassung (Deutsch)
 
@@ -192,8 +192,10 @@ Rules in code order (`handle_rx`, `_process_path`):
 2. Only on ports in `digi_ports`. From the factory PoPT therefore digipeats nowhere.
 3. Not if sender or message addressee is an own station call.
 4. Not without path.
-5. Duplicate: same full raw string (with path) within `digi_dup_time`. The same packet via another path is no
-   duplicate (`test_dupe_same_path_blocked_other_path_sent`).
+5. Duplicate: same source, destination and info (path ignored, `APRSDigiPeater.dupe_key`) within
+   `digi_dup_time`, like the IGate. The same packet heard direct and again after another digi goes out once
+   (`test_dupe_same_path_blocked_other_path_blocked`, `tests/test_aprs_digi_dupes.py`). Check and set under one
+   lock: several port RX threads call the digi at the same time.
 6. Loop protection: own call anywhere in the path (used or unused) → no digipeat (`_has_mycall`;
    `test_mycall_in_path_not_digipeated`).
 7. Path, element by element; used elements are copied:
