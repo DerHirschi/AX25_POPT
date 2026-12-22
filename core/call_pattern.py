@@ -26,7 +26,7 @@ the protection list), so 'MD*' can not lock out the sysop or cut a neighbour nod
 """
 MAX_LEN = 10
 MAX_WILDCARDS = 200
-MAX_CALL_LEN = 16           # longer input is no call: nothing matches
+MAX_CALL_LEN = 12           # longer input is no call (AX.25: 9): nothing matches, nothing cached
 BROAD_BELOW = 3
 _ALLOWED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-*?')
 _FIXED = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789')

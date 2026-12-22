@@ -79,7 +79,11 @@ class MatchTest(unittest.TestCase):
         self.assertEqual(len(pats._wild), cp.MAX_WILDCARDS)
         self.assertEqual(len(pats.invalid), 5)
         self.assertEqual(pats.match('MD1ABC'), 'MD1ABC')       # exact entries are not limited
-        self.assertIsNone(CallPatterns(['MD*']).match('MD' + 'X' * 20))
+        long_pats = CallPatterns(['MD*', '*A*B*C*'])
+        self.assertIsNone(long_pats.match('MD' + 'X' * 20))
+        self.assertIsNone(long_pats.match('A' * 5000 + 'BC'))
+        self.assertEqual(long_pats._cache, {})                  # too long: not even cached
+        self.assertEqual(long_pats.match('MD' + 'X' * 10), 'MD*')
 
     def test_bad_pattern_is_fast(self):
         pat = '*?*?*?*?*?'
