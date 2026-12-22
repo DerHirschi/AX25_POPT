@@ -86,6 +86,7 @@ class AutomationManager:
         self._pulses = {}               # (rule id, pin): time to switch off
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
+        self._follow.on_error = self._gpio_error     # L11: once per pin and error, to the user
         facts = Facts(gpio=self._fact_gpio, alarms=self._fact_alarm, sensor=self._store.value, now=now,
                       dx_mode=self._fact_dx_mode)
         self.engine = RuleEngine([], facts=facts, clock=clock, executors={
@@ -273,6 +274,33 @@ class AutomationManager:
         except Exception as ex:
             log_throttled(logger, logging.ERROR, 'automation_dx_listen', LOG_TAG + f"DX mode events: {ex!r}",
                           throttle=self._throttle)
+
+    # ------------------------------------------------------------ GPIO pin errors (L11)
+    def gpio_errors(self) -> dict:
+        """ {pin: 'read' | 'write'}: alarm pins whose function stopped after an error (GPIO table) """
+        try:
+            return self._follow.errors()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, 'automation_gpio_errors', LOG_TAG + f"GPIO errors: {ex!r}",
+                          throttle=self._throttle)
+            return {}
+
+    @staticmethod
+    def gpio_error_text(kind) -> str:
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        lang = POPT_CFG.get_guiCFG_language()
+        return get_strTab('gpio_err_read' if kind == 'read' else 'gpio_err_write', lang)
+
+    def _gpio_error(self, pin, kind):
+        """ GpioFollow stopped a pin: system message in the monitor (once per pin until the next setup) """
+        from cfg.popt_config import POPT_CFG
+        from fnc.str_fnc import get_strTab
+        text = get_strTab('gpio_err_msg', POPT_CFG.get_guiCFG_language()).format(
+            pin=pin, err=self.gpio_error_text(kind))
+        api = getattr(self._get_ph(), 'api', None)
+        if hasattr(api, 'sysmsg_to_gui'):
+            api.sysmsg_to_gui(text)
 
     # ------------------------------------------------------------ facts
     def _gpio(self):

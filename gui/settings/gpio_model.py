@@ -37,3 +37,14 @@ def rows(gpio_cfg: dict, read_value=None) -> list:
             str(cfg.get('task_name', '') or ''),
         ))
     return sorted(out)
+
+
+def pin_errors(get_automation) -> dict:
+    """ L11: {pin: 'read' | 'write'} of the alarm pins that stopped after an error, from the rule core
+    (AutomationManager.gpio_errors). {} without a core/manager; a broken query never breaks the table. """
+    try:
+        man = get_automation() if callable(get_automation) else None
+        errors = getattr(man, 'gpio_errors', None)
+        return dict(errors() or {}) if callable(errors) else {}
+    except Exception:       # display only: the table stays without the error column
+        return {}

@@ -30,7 +30,7 @@ def read_pin(pin: int):
 
 COLUMNS = (('pin', 'cfg_gpio_col_pin', 70), ('dir', 'cfg_gpio_col_dir', 100), ('pol', 'cfg_gpio_col_pol', 100),
            ('init', 'cfg_gpio_col_init', 90), ('val', 'cfg_gpio_col_val', 90), ('blink', 'cfg_gpio_col_blink', 90),
-           ('hold', 'cfg_gpio_col_hold', 90), ('fnc', 'cfg_gpio_col_fnc', 200))
+           ('hold', 'cfg_gpio_col_hold', 90), ('fnc', 'cfg_gpio_col_fnc', 200), ('err', 'gpio_col_err', 220))
 
 
 class GPIOSettings(SettingsTab):
@@ -41,6 +41,7 @@ class GPIOSettings(SettingsTab):
             raise AttributeError('GPIOSettings needs the settings window (get_GPIOfmPH)')
         SettingsTab.__init__(self, tabctl, root_win, padding=(14, 8))
         self._gpio = root_win.get_GPIOfmPH()
+        self._root_win_ref = root_win
         self._need_reinit_gpio = False
         self._rev_ent = False
         self.pin_setup_win = None
@@ -75,9 +76,20 @@ class GPIOSettings(SettingsTab):
             return
         texts = dict(**{'in': self._get('cfg_gpio_in'), 'out': self._get('cfg_gpio_out'),
                         'high': self._get('cfg_gpio_high'), 'low': self._get('cfg_gpio_low')})
+        errors = model.pin_errors(self._get_automation)
+        err_text = {kind: self._get('gpio_err_read' if kind == 'read' else 'gpio_err_write') for kind in set(errors.values())}
         for pin, direction, pol, init, value, blink, hold, fnc in model.rows(POPT_CFG.get_gpio_cfg(), self._read_value):
+            err = err_text.get(errors.get(pin), '')
             self._tree.insert('', tk.END, values=(pin, texts[direction], texts[pol], init, value or '–', blink, hold,
-                                                  fnc))
+                                                  fnc, err), tags=('gpio_err',) if err else ())
+        self._tree.tag_configure('gpio_err', foreground=state_color(self, 'down'))
+
+    def _get_automation(self):
+        """ L11: the rule core of the running PoPT (pin errors); None in tests and without a core """
+        get_ph = getattr(self._root_win_ref, 'get_PH', None)
+        ph = get_ph() if callable(get_ph) else None
+        getter = getattr(ph, 'get_automation', None)
+        return getter() if callable(getter) else None
 
     def _read_value(self, pin: int):
         """ S1: the level from the snapshot of the GPIO hardware thread (BCM number, right on
