@@ -13,6 +13,7 @@ from collections import deque
 
 from ax25.ax25_netrom import codec
 from ax25.ax25_netrom.codec import norm_call
+from ax25.ax25_netrom.l2_queue import l2_queue
 from cfg.logger_config import logger
 from core.routing.constants import (
     DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
@@ -77,6 +78,7 @@ class Circuit:
         self.last_peer = None       # PoPT (PRIO 64 A2): neighbour of the last INFO frame
         self.sent_via = {}          # PoPT (PRIO 64 A2): seq -> neighbour of the frame's first send
         self.grace_at = None        # monotonic time of the last retry grace
+        self.l2_mark = {}           # PoPT (NR-F1 b): seq -> (neighbour, its L3 enqueue count after the frame)
 
     @property
     def numtx(self) -> int:
@@ -114,6 +116,37 @@ class NetRomL4:
 
     def active(self) -> list[Circuit]:
         return [c for c in self.circuits if c.state != DISCONNECTED]
+
+    def _start_srtt(self, cir: Circuit):
+        """PoPT (NR-F1 c): start SRTT of a new circuit, params['l4_irtt'] (default L4_IRTT as TNN)."""
+        try:
+            cir.srtt = int(self.p.get('l4_irtt', L4_IRTT) or L4_IRTT)
+        except (TypeError, ValueError):
+            cir.srtt = L4_IRTT
+
+    l2_queue = staticmethod(l2_queue)
+
+    def _l2_full(self, cir: Circuit) -> bool:
+        """PoPT (NR-F1 a, back pressure): the link to the next hop already holds params['l4_l2_queue']
+        frames or more; new frames of the circuit wait in the L4 instead (TNN fills its L3 queue)."""
+        limit = int(self.p.get('l4_l2_queue', 0) or 0)
+        if limit <= 0:
+            return False
+        _node, peer, _q = self.e.db.iscall(cir.l3node, DG, cir.port_ok)
+        return peer is not None and self.l2_queue(peer) >= limit
+
+    def _waits_on_l2(self, cir: Circuit, seq: int) -> bool:
+        """PoPT (NR-F1 b): the frame may still wait in the L2 queue of the neighbour it went to. The queue is
+        FIFO: the frame has left it once at least as many L3 frames went into it after this one as it holds now
+        (peer.l3_enq counts them, netrom_l3/flexnet_l3). Once left, the mark is gone for good."""
+        mark = cir.l2_mark.get(seq)
+        if mark is None:
+            return False
+        peer, count = mark
+        if getattr(peer, 'l3_enq', 0) - count < self.l2_queue(peer):
+            return True
+        del cir.l2_mark[seq]
+        return False
 
     def _free(self) -> Circuit | None:
         for cir in self.circuits:
@@ -211,6 +244,8 @@ class NetRomL4:
             cir.last_peer = getattr(self.e.l3, 'last_l4_peer', None)
             if not item[4]:
                 cir.sent_via[seq & 0xFF] = cir.last_peer
+            if cir.last_peer is not None:
+                cir.l2_mark[seq & 0xFF] = (cir.last_peer, getattr(cir.last_peer, 'l3_enq', 0))
         item[3] = self._t1(cir, item[4])
         cir.stats['tx_frames'] += 1
         cir.stats['tx_bytes'] += len(data)
@@ -272,6 +307,7 @@ class NetRomL4:
         if cir is None:
             return None
         cir.clear()
+        self._start_srtt(cir)
         cir.session = session
         cir.outgoing = True
         cir.created = time.time()
@@ -320,6 +356,7 @@ class NetRomL4:
                     sess, outgoing, l3node = cir.session, cir.outgoing, origin
                     keep = (cir.user_call, cir.uplink, cir.uplink_via, cir.local_call, cir.origin_node)
                     cir.clear()
+                    self._start_srtt(cir)
                     cir.user_call, cir.uplink, cir.uplink_via, cir.local_call, cir.origin_node = keep
                     cir.session, cir.outgoing, cir.l3node = sess, outgoing, l3node
                     cir.tranoa = self.p['timeout']
@@ -414,6 +451,7 @@ class NetRomL4:
             self._to_l3(origin, refuse)
             return
         cir.clear()
+        self._start_srtt(cir)
         cir.outgoing = False
         cir.port_ok = None          # incoming circuit: no uplink port filter
         cir.created = time.time()
@@ -591,6 +629,8 @@ class NetRomL4:
         unack = cir.unacked
         sent = False
         while unack < len(cir.txq) and unack < cir.window:
+            if self._l2_full(cir):
+                break               # NR-F1 (a): the link does not take them yet, the T1 would run idle
             item = cir.txq[unack]
             item[2] = cir.vs & 0xFF
             item[4] = 0
@@ -624,7 +664,16 @@ class NetRomL4:
                             continue
             elif cir.state == CONNECTED and cir.unacked:
                 self._retry_grace(cir)
+                # NR-F1 (b): the T1 of a frame still waiting in the L2 queue does not run - it is not sent
+                # yet, a repeat would only queue up behind it (TNN starts T1 when handing it to L3). It is set
+                # anew each second from the current SRTT, so it starts in full when the frame leaves the queue.
+                open_seqs = {entry[2] & 0xFF for entry in cir.txq[:cir.unacked]}
+                for seq in [s for s in cir.l2_mark if s not in open_seqs]:
+                    del cir.l2_mark[seq]            # acknowledged
                 for item in cir.txq[:cir.unacked]:
+                    if self._waits_on_l2(cir, item[2] & 0xFF):
+                        item[3] = self._t1(cir, item[4])
+                        continue
                     item[3] -= 1
                     if item[3] <= 0:
                         item[4] += 1
