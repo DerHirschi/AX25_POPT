@@ -29,6 +29,7 @@ import time
 from collections import deque
 
 from bbs.bbs_constant import FWD_RESP_OK, FWD_RESP_HLD
+from bbs.bbs_hold import passive_reason
 from bbs.bbs_fnc import parse_forward_header, parse_fs_line, decode_fa_header
 from bbs.bbs_fwd_connection import split_next_mail, parse_rx_mail
 from bbs.bbs_fwd_pw import split_sid_line
@@ -613,6 +614,7 @@ class PassiveForward:
             cfg = getattr(bbs, '_pms_cfg', {}) or {}
             if hold:
                 msg['flag'] = 'H'
+                msg['hold_reason'] = passive_reason(bbs, prop, crc16)     # R41: shown to the sysop
             elif cfg.get('enable_fwd', True):
                 msg['flag'] = '$'
             db = bbs.get_db()
