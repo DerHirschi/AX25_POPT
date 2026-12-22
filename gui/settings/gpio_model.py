@@ -48,3 +48,27 @@ def pin_errors(get_automation) -> dict:
         return dict(errors() or {}) if callable(errors) else {}
     except Exception:       # display only: the table stays without the error column
         return {}
+
+
+def configured_pins(gpio_cfg) -> list:
+    """ L22: pin numbers set up in the settings (pin_<n> entries with a pin number), sorted """
+    out = []
+    for name, cfg in dict(gpio_cfg or {}).items():
+        try:
+            pin = int((cfg or {}).get('pin', 0)) if str(name).startswith('pin_') else 0
+        except (TypeError, ValueError, AttributeError):
+            pin = 0
+        if pin:
+            out.append(pin)
+    return sorted(out)
+
+
+def show_tab(gpio, gpio_cfg) -> bool:
+    """ L22: the GPIO tab is shown with a GPIO device, and without one when pins are set up (then with a hint:
+    before, the tab and the pins simply vanished, and the user did not learn why the GPIO functions are off) """
+    return gpio is not None or bool(configured_pins(gpio_cfg))
+
+
+def no_device_hint(platform: str) -> str:
+    """ L22: string key of the hint without a GPIO device: GPIO is Linux only (Raspberry Pi) """
+    return 'gpio_nodev_hint' if str(platform).startswith('linux') else 'gpio_nodev_os'

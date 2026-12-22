@@ -130,6 +130,33 @@ class ModelTest(unittest.TestCase):
             self.assertEqual(text.format(pin=17, err='x').count('17'), 1)
 
 
+class NoDeviceModelTest(unittest.TestCase):
+    """ L22: pins set up, no GPIO device: the tab is shown with a hint """
+    PINS = {'pin_17': {'pin': 17}, 'pin_0': {'pin': 0}, 'other': {'pin': 5}, 'pin_x': {'pin': 'x'}}
+
+    def test_configured_pins(self):
+        self.assertEqual(gpio_model.configured_pins(self.PINS), [17])
+        self.assertEqual(gpio_model.configured_pins(None), [])
+
+    def test_show_tab(self):
+        self.assertTrue(gpio_model.show_tab(object(), {}))
+        self.assertTrue(gpio_model.show_tab(None, self.PINS))
+        self.assertFalse(gpio_model.show_tab(None, {}))            # counter check: no device, no pins
+
+    def test_hint_by_platform(self):
+        self.assertEqual(gpio_model.no_device_hint('linux'), 'gpio_nodev_hint')
+        for platform in ('win32', 'darwin'):
+            self.assertEqual(gpio_model.no_device_hint(platform), 'gpio_nodev_os')
+        for key in ('gpio_nodev_hint', 'gpio_nodev_os'):
+            self.assertEqual(len(STR_TABLE[key]), 11, key)
+            for text in STR_TABLE[key]:
+                self.assertIn('3', text.format(n=3), key)
+
+    def test_settings_window_uses_it(self):
+        src = open('gui/settings/guiSettingsMain.py', encoding='utf-8').read()
+        self.assertIn('gpio_model.show_tab(self.get_GPIOfmPH(), POPT_CFG.get_gpio_cfg())', src)
+
+
 @unittest.skipUnless(os.environ.get('DISPLAY'), 'no display (use xvfb-run)')
 class TableTest(unittest.TestCase):
     def setUp(self):
@@ -171,6 +198,25 @@ class TableTest(unittest.TestCase):
 
     def test_counter_check_no_error(self):
         self.assertEqual(self.cells(self.tab({})), {'17': '', '27': ''})
+
+    def test_no_device_hint_and_pins(self):
+        from gui.settings.guiGPIO_Settings import GPIOSettings
+        win = SimpleNamespace(get_GPIOfmPH=lambda: None, get_PH=lambda: None)
+        tab = GPIOSettings(self.notebook, win)
+        self.notebook.add(tab, text='y')
+        self.root.update()
+        self.assertEqual(sorted(self.cells(tab)), ['17', '27'])               # the pins stay visible
+        self.assertIn('2', tab._hint.cget('text'))
+        self.assertNotEqual(tab._hint.cget('text'), tab._get('cfg_gpio_hint'))
+        self.assertIn('disabled', tab._setup_btn.state())
+        tab._open_pin_setup()
+        self.assertIsNone(tab.pin_setup_win)
+        self.assertFalse(tab.save_config())
+
+    def test_counter_check_with_device_normal_hint(self):
+        tab = self.tab({})
+        self.assertEqual(tab._hint.cget('text'), tab._get('cfg_gpio_hint'))
+        self.assertNotIn('disabled', tab._setup_btn.state())
 
 
 if __name__ == '__main__':

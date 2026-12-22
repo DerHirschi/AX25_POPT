@@ -18,6 +18,7 @@ from gui.settings.guiDBSettings import DBSettings
 from gui.settings.guiDigiSettings import DIGI_SettingsWin
 from gui.settings.guiFTextSettings import FTextSettings
 from gui.settings.guiGPIO_Settings import GPIOSettings
+from gui.settings import gpio_model
 from gui.settings.guiGeneralSettings import GeneralSettings
 from gui.settings.guiMCastSettings import MulticastSettings
 from gui.settings.guiPortSettings import PortSettingsWin
@@ -93,8 +94,8 @@ class SettingsMain(tk.Toplevel):
             self._win_tab.update({
                 '1-Wire'        : OneWireSettings
             })
-        # GPIO
-        if self.get_GPIOfmPH():
+        # GPIO (L22: also without a device when pins are set up: the tab then says why GPIO is off)
+        if gpio_model.show_tab(self.get_GPIOfmPH(), POPT_CFG.get_gpio_cfg()):
             self._win_tab.update({
                 'GPIO'          : GPIOSettings
             })
