@@ -34,6 +34,8 @@ LIMITS = {
     'keep_link_day_d': (0, 3650),
     'keep_pos_hist_d': (0, 3650),
     'keep_event_d':    (0, 3650),
+    'keep_seen_ais_d': (0, 3650),
+    'keep_pos_mobile_d': (0, 3650),
 }
 SWITCHES = ('enabled', 'src_nr', 'src_mh', 'src_aprs_rf', 'src_aprs_is', 'src_bbs', 'src_conn')
 

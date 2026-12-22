@@ -64,6 +64,7 @@ DEFAULTS = {
     # retention in days, 0 = never delete (SKIZZE_NETZINVENTAR_TABELLEN N1-N4; core/net_inventory/retention.py)
     'keep_station_d': 400, 'keep_link_d': 400, 'keep_seen_day_d': 90, 'keep_link_day_d': 90,
     'keep_pos_hist_d': 365, 'keep_event_d': 365,
+    'keep_seen_ais_d': 30, 'keep_pos_mobile_d': 30,     # APRS-IS day rows, positions of mobile stations
 }
 # source -> switch
 SRC_SWITCH = {'NR': 'src_nr', 'MH': 'src_mh', 'ARF': 'src_aprs_rf', 'AIS': 'src_aprs_is', 'BBS': 'src_bbs',
