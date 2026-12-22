@@ -41,6 +41,7 @@ PROTO_KINDS = ('eax', 'dama_master', 'dama_slave')
 MH_MAX_ENTRIES = 500            # entries (call per port) over all ports; the longest unheard go first
 MH_MAX_ROUTES_PER_CALL = 20     # all_routes per entry, the oldest go first
 MH_MAX_TO_CALLS_PER_CALL = 50   # to_calls per entry, the destination seen longest ago goes first
+MH_PATHS_PER_CALL = 8           # path_stats per entry (route audit E1), the path heard longest ago goes first
 MH_TRIM_EVERY_SEC = 600         # mh_task checks the limit at most this often (and save_mh_data always)
 # mh_cfg key: (default, lowest, highest); values outside are clamped, unreadable ones give the default
 MH_LIMITS = (
@@ -68,7 +69,7 @@ def mh_limits(mh_cfg) -> tuple:
 def base_call(call: str) -> str:
     """ 'MD1AAA-7' -> 'MD1AAA' """
     return str(call).split('-', 1)[0].upper()
-_MUTABLE_ATTS = ('to_calls', 'route', 'all_routes')
+_MUTABLE_ATTS = ('to_calls', 'route', 'all_routes', 'path_stats')
 
 
 # upper limits of the whole-number alarm settings (same as cfg/schema/mh.py)
@@ -88,6 +89,8 @@ class MyHeard:
     last_dest  = ''
     route              = []     # Last Route
     all_routes         = []
+    # route audit E1: {'D1,D2' (digis as heard, '' = direct): [first heard, last heard, frames]}
+    path_stats         = {}
     port               = ''
     port_id            = 0
     first_seen_port    = None
@@ -112,6 +115,7 @@ class MyHeard:
         self.to_calls   = {}
         self.route      = []
         self.all_routes = []
+        self.path_stats = {}
         self.first_seen = now
         self.last_seen  = now
 
@@ -143,6 +147,22 @@ def get_dx_tx_alarm_his_pack(
 def _time_key(value) -> datetime:
     """ Sort key for last_seen; entries without a readable time are the oldest. """
     return value if isinstance(value, datetime) else datetime.min
+
+
+def count_path(ent, key: str, when, keep: int = MH_PATHS_PER_CALL):
+    """ route audit E1: one frame of ent heard over path key at when; at most keep paths per entry,
+    the path heard longest ago goes first """
+    stats = getattr(ent, 'path_stats', None)
+    if not isinstance(stats, dict):
+        stats = ent.path_stats = {}
+    row = stats.get(key)
+    if row is not None:
+        row[1] = when
+        row[2] += 1
+        return
+    while len(stats) >= keep:
+        del stats[min(stats, key=lambda k: _time_key(stats[k][1]))]
+    stats[key] = [when, when, 1]
 
 
 def _trim_to_calls(ent, keep: int = MH_MAX_TO_CALLS_PER_CALL):
@@ -236,6 +256,13 @@ class MHList:
     @property
     def MH_db(self):
         return dict(self._MH_db)
+
+    def path_stats(self) -> dict:
+        """ route audit E1, copy for other threads: {(port_id, call): {path key: (first, last, frames)}} """
+        with self._lock:
+            return {(port_id, call): {k: tuple(v) for k, v in dict(getattr(ent, 'path_stats', None) or {}).items()}
+                    for port_id, port_db in self._MH_db.items() for call, ent in port_db.items()
+                    if getattr(ent, 'path_stats', None)}
 
     # ===========================
     # Load / Save
@@ -601,6 +628,7 @@ class MHList:
         # TO Calls
         to_c_str = ax25_frame.get('to_call_str', '')
         route_key = ','.join(ent.route)
+        count_path(ent, route_key, rx_time)
         ent.to_calls.setdefault(to_c_str, {})[route_key] = rx_time
         if len(ent.to_calls) > max_to_calls and self._mh_backup_once():
             _trim_to_calls(ent, max_to_calls)
