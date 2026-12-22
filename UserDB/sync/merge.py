@@ -25,11 +25,12 @@ NEW = 'new'                     # field empty here, value comes in
 REPLACE = 'replace'             # value here, the incoming one wins
 CLEAR = 'clear'                 # originator cleared it, ours is from the same origin
 SAME = 'same'                   # nothing to do (same value, no better source)
+TOMB = 'tomb'                   # field empty here too: the winning clearing is kept and passed on (rule 5a, 2.2)
 LOSE = 'lose'                   # the value here wins by the rank rule
 INVALID = 'invalid'             # value or call refused by the checks
 CHECK = 'check'                 # home BBS of a local user: check list, never applied directly (rule 6)
 LIMIT = 'limit'                 # would make a new entry over MAX_NEW
-APPLY_ACTIONS = (NEW, REPLACE, CLEAR)
+APPLY_ACTIONS = (NEW, REPLACE, CLEAR, TOMB)
 
 
 class Item(NamedTuple):
@@ -107,6 +108,8 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
             else:
                 action = _decide(cur, old_value, value, src, ts, origin)
             new_entry = False
+            if action == TOMB and not exists:
+                action = SAME           # no new entry only to hold a clearing
             if action in APPLY_ACTIONS and not exists:
                 base = record.call.split('-', 1)[0] if f.key in udb_meta.PERSONAL_KEYS else record.call
                 new_entry = True
@@ -125,7 +128,7 @@ def preview(db, msg: uds1.Message, own_calls: Iterable[str] = (), cap: Optional[
 def _decide(cur, old_value: str, value: str, src: str, ts: int, origin: str) -> str:
     if value == '':
         if not old_value:
-            return SAME
+            return TOMB if udb_meta.keeps_tombstone(cur, src, ts, origin) else SAME
         return CLEAR if udb_meta.wins(cur, src, ts, origin, True) else LOSE
     if value == old_value:
         # only the source could get better - update() does that, the user sees no change
@@ -150,7 +153,7 @@ def apply(db, items: Iterable[Item], selected: Optional[Iterable[int]] = None) -
         if it.action not in APPLY_ACTIONS:
             continue
         done = db.update(it.call, {it.key: it.value}, it.src, ts=it.ts, origin=it.origin, hops=it.hops,
-                         create=it.new_entry)
+                         create=it.new_entry, keep_tombstone=it.action == TOMB)
         changed += len(done)
     return changed
 

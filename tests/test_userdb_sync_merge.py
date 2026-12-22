@@ -171,7 +171,8 @@ class SyncTest(TmpDataDirMixin, unittest.TestCase):
                               uds1.Field('name', '', NOW, 'R', 0, 'MD2BBB'),
                               uds1.Field('land', '', NOW, 'R', 0, 'MD2BBB')))
         items = self.items(m)
-        self.assertEqual([it.action for it in items], [merge.CLEAR, merge.LOSE, merge.SAME])
+        # land is empty here: the clearing is kept as tombstone (spec d811a2d3), not counted as a change
+        self.assertEqual([it.action for it in items], [merge.CLEAR, merge.LOSE, merge.TOMB])
         self.assertEqual(merge.apply(self.db, items), 1)
         ent = self.db.get_entry('MD5ABC', add_new=False)
         self.assertEqual((ent.QTH, ent.Name, ent.ZIP), ('', 'Otto', '111'))

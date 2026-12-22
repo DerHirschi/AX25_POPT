@@ -149,6 +149,79 @@ class FutureTimeTest(TmpDataDirMixin, unittest.TestCase):
         self.assertEqual([NOW + 599, NOW, NOW], [it.ts for it in merge.preview(db, m, now=NOW)])
 
 
+class EmptyFieldTombstoneTest(TmpDataDirMixin, unittest.TestCase):
+    """ USERDB-28 (spec d811a2d3): a station whose field is already empty keeps a winning clearing and passes it
+        on - else it would travel only over stations that still had the value. """
+    def sync(self, src_db, dst_db, sender, own):
+        msg = wire(src_db, 0, sender)
+        items = merge.preview(dst_db, msg, own_calls=(own,), now=NOW)
+        merge.apply(dst_db, items)
+        return items
+
+    def test_clearing_travels_over_a_station_without_the_value(self):
+        a = _new_db()                                                   # MD1AAA
+        a.update('MD5ABC', {'name': 'Erika'}, 'M', ts=T0, create=True)
+        with station_dir():
+            c = _new_db()                                               # MD3CCC has the name from A
+            self.sync(a, c, 'MD1AAA', 'MD3CCC')
+            self.assertEqual('Erika', c.get_entry('MD5ABC', add_new=False).Name)
+            with station_dir():
+                b = _new_db()                                           # MD2BBB knows MD5ABC, never the name
+                b.update('MD5ABC', {'qth': 'Musterstadt'}, 'U', ts=T0, create=True)
+                ent = a.get_entry('MD5ABC', add_new=False)
+                ent.Name = ''
+                a.note_local_edit('MD5ABC', 'M')                        # sysop of A clears
+                rev = b.current_rev
+                items = self.sync(a, b, 'MD1AAA', 'MD2BBB')
+                self.assertEqual([merge.TOMB], [it.action for it in items if it.key == 'name'])
+                self.assertEqual('', b.get_entry('MD5ABC', add_new=False).Name)
+                self.assertTrue(udb_meta.is_tombstone(b.get_entry('MD5ABC', add_new=False).meta['name']))
+                self.assertGreater(b.current_rev, rev)                  # so it is in B's next delta
+                self.assertNotIn('name', b.get_meta('MD5ABC'))           # nothing shown as a value
+                again = self.sync(a, b, 'MD1AAA', 'MD2BBB')             # same clearing again: nothing to do
+                self.assertEqual([merge.SAME], [it.action for it in again if it.key == 'name'])
+                # B passes it on, C still has the value of the same origin: cleared
+                items = self.sync(b, c, 'MD2BBB', 'MD3CCC')
+                self.assertEqual([merge.CLEAR], [it.action for it in items if it.key == 'name'])
+                self.assertEqual('', c.get_entry('MD5ABC', add_new=False).Name)
+
+    def test_no_new_entry_for_a_clearing_and_sysop_tombstone_stays(self):
+        a = _new_db()
+        a.update('MD5ABC', {'name': 'Erika'}, 'M', ts=T0, create=True)
+        ent = a.get_entry('MD5ABC', add_new=False)
+        ent.Name = ''
+        a.note_local_edit('MD5ABC', 'M')
+        with station_dir():
+            b = _new_db()
+            items = self.sync(a, b, 'MD1AAA', 'MD2BBB')
+            self.assertEqual([merge.SAME], [it.action for it in items if it.key == 'name'])
+            self.assertIsNone(b.get_entry('MD5ABC', add_new=False))
+            # B's sysop cleared it too (M): a foreign newer clearing does not replace that tombstone
+            b.update('MD5ABC', {'qth': 'Ort'}, 'M', ts=T0, create=True)
+            b.update('MD5ABC', {'name': 'X'}, 'M', ts=T0)
+            b.update('MD5ABC', {'name': ''}, 'M', ts=T0 + 1)
+            mine = list(b.get_entry('MD5ABC', add_new=False).meta['name'])
+            items = self.sync(a, b, 'MD1AAA', 'MD2BBB')
+            self.assertEqual([merge.SAME], [it.action for it in items if it.key == 'name'])
+            self.assertEqual(mine, b.get_entry('MD5ABC', add_new=False).meta['name'])
+
+    def test_editor_clearing_right_after_update_is_seen(self):
+        """ update() set the value after the drift snapshot: clearing it in the editor must still count """
+        a = _new_db()
+        a.update('MD5ABC', {'name': 'Erika'}, 'M', ts=T0, create=True)
+        a.get_entry('MD5ABC', add_new=False).Name = ''
+        self.assertEqual(['name'], a.note_local_edit('MD5ABC', 'M'))
+        self.assertTrue(udb_meta.is_tombstone(a.get_entry('MD5ABC', add_new=False).meta['name']))
+
+    def test_update_without_the_flag_keeps_the_old_behaviour(self):
+        a = _new_db()
+        a.update('MD5ABC', {'qth': 'Ort'}, 'U', ts=T0, create=True)
+        self.assertEqual([], a.update('MD5ABC', {'name': ''}, 'W', ts=T0, origin='MD9ZZZ'))
+        self.assertNotIn('name', a.get_entry('MD5ABC', add_new=False).meta)
+        self.assertEqual([], a.update('MD5ABC', {'name': ''}, 'W', ts=T0, origin='MD9ZZZ', keep_tombstone=True))
+        self.assertTrue(udb_meta.is_tombstone(a.get_entry('MD5ABC', add_new=False).meta['name']))
+
+
 class RangeTest(TmpDataDirMixin, unittest.TestCase):
     def data(self, r):
         return uds1.Message('DATA', 'MD2BBB', NOW, {'r': r} if r is not None else {}, ())

@@ -142,6 +142,19 @@ def wins(cur, src: str, ts: int, origin: str, empty: bool) -> bool:
     return origin < cur_origin
 
 
+def keeps_tombstone(cur, src: str, ts: int, origin: str) -> bool:
+    """ Rule 5a (doc/protokolle/userdb_sync.md 2.2, decided 2026-12-22): the field is already empty here and a
+        clearing comes in. Keep it as our tombstone (so it travels on) when nothing better is known: no meta, an
+        expired tombstone, or an older tombstone of no higher rank. A sysop clearing (M) stays. """
+    if cur is None or tombstone_expired(cur):
+        return True
+    if not is_tombstone(cur):
+        return wins(cur, src, ts, origin, True)     # stale meta of an empty field: the normal clearing rule
+    if cur[1] == 'M' and src != 'M':
+        return False
+    return ts > cur[0]
+
+
 def migrated_source(entry, key: str) -> str:
     """ Sketch N2 (decided): values present before v2 count as kept by the sysop (M) for name, QTH, locator and
         home BBS of entries the sysop visibly edited (Info or Sysop call set); everything else is import (I).
