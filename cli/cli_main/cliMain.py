@@ -585,7 +585,7 @@ class DefaultCLI(object):
         if not right or (login_too and not sys_login):
             return False
         try:
-            if self.is_unproven_guest():
+            if self.is_unproven_guest() or self.conn_call_unproven():
                 return False
         except Exception as ex:
             self._sysop_right_error(right, ex)
@@ -615,8 +615,16 @@ class DefaultCLI(object):
     def _fixed_rights_level(self) -> str:
         """ L3: a telnet guest gets the fixed level 'telnet_guest' (R-M2: not the N54 'guest' with
         CONNECT), never the rights of the call it claims - also behind a local link or a sysop alias
-        (the level is bound to the connection, UserDB.rights_manager.fixed_rights_level). """
-        return fixed_rights_level(self._connection)
+        (the level is bound to the connection, UserDB.rights_manager.fixed_rights_level).
+        R43: a call taken over by an alias or a 'reconnected to' line (conn_call_unproven) gets the
+        default level of an unknown station, never the level of that call. """
+        level = fixed_rights_level(self._connection)
+        if level or not self.conn_call_unproven():
+            return level
+        try:
+            return str(POPT_CFG.global_rights.get('default_level', 'basic') or 'basic')
+        except Exception:   # noqa: BLE001
+            return 'basic'
 
     ##################################
     # Rechte / CMD Update
@@ -873,6 +881,13 @@ class DefaultCLI(object):
             A connection without requested_call (e.g. NET/ROM L4 until DEV-NetRom has it) keeps the
             r18 rule (review R19 MUSS 1). """
         if not self._is_outgoing():
+            return False
+        if self.conn_call_unproven():   # R43: call taken over by an alias or a 'reconnected to' line
+            return False
+        try:                            # WEITER_CONNECT 3.4 step 5: after any switch by a node line, never
+            if getattr(self._connection, 'call_by_line', False) is True:
+                return False
+        except Exception:               # noqa: BLE001 - fail closed
             return False
         wanted = getattr(self._connection, 'requested_call', None)
         if not isinstance(wanted, str):
@@ -1402,6 +1417,19 @@ class DefaultCLI(object):
             logger.error(f'{self._logTag}guest check failed: {ex}')
             return True
 
+    def conn_call_unproven(self) -> bool:
+        """ R43 (DEV-AX25 conn.call_unproven = call_by_alias or call_by_reconnect, Security NIT to
+            7dd85bd2, MUSS AX25-36): the remote call of this connection was taken over from an alias
+            resolution or a '*** reconnected to' line, both text of the other side. Such a call counts
+            like a claimed one: no SYS auto login, no CLI right through its right level, no UserDB
+            writes (TYP etc.). A connect over a port stays allowed (we called it ourselves).
+            Fail closed: an error counts as unproven. """
+        try:
+            return getattr(self._connection, 'call_unproven', False) is True
+        except Exception as ex:     # noqa: BLE001 - a property of the core
+            logger.error(f'{self._logTag}call_unproven of the connection: {type(ex).__name__}')
+            return True
+
     def call_unproven(self) -> bool:
         """ U3 / R-M1: the remote call is only claimed (Telnet guest without login, is_unproven_guest):
             nothing of this session goes into the user DB entry of that call (language, paging,
@@ -1411,6 +1439,8 @@ class DefaultCLI(object):
             counts as unproven. """
         if getattr(self, '_user_login_passed', False) is True:
             return False
+        if self.conn_call_unproven():
+            return True
         try:
             return self.is_unproven_guest()
         except Exception as ex:
