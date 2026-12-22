@@ -45,6 +45,30 @@ SHRINKS = ('Text', 'Listbox', 'Treeview', 'Canvas', 'Panedwindow', 'TPanedwindow
            'TSeparator', 'TSizegrip', 'TNotebook')
 
 
+def _rigid(widget, memo) -> bool:
+    """ True: nothing under widget can shrink (no SHRINKS widget, no scroll frame, mapped or not) - then less
+    room than the widget asks for is a cut, even when its geometry manager squeezes or unmaps the children
+    silently (grid rows with weight, pack with no room left: DEV-Plan-Wizard PLAN-WIZARD>GUI-3) """
+    key = str(widget)
+    if key not in memo:
+        memo[key] = widget.winfo_class() not in SHRINKS and not _is_scroll_frame(widget) and \
+            all(_rigid(c, memo) for c in _children(widget))
+    return memo[key]
+
+
+def _in_canvas(widget, top) -> bool:
+    try:
+        parent = widget.nametowidget(widget.winfo_parent())
+        while parent is not None and parent is not top:
+            if parent.winfo_class() == 'Canvas':
+                return True
+            name = parent.winfo_parent()
+            parent = parent.nametowidget(name) if name else None
+    except (KeyError, tk.TclError):
+        pass                            # a destroyed widget: not inside a canvas any more
+    return False
+
+
 def _walk(widget, skip=()):
     for child in _children(widget):
         if not _mapped(child) or child in skip:
@@ -92,16 +116,28 @@ def overflow(top) -> list:
     bottom = top.winfo_rooty() + top.winfo_height()
     cut_x = cut_y = 0
     where = ''
+    memo = {}
     for widget in _walk(top, skip={f.inner for f in frames}):
-        if widget.winfo_class() in SHRINKS or _children(widget) and any(_mapped(c) for c in _children(widget)):
-            continue                    # containers: their children tell
+        if widget.winfo_class() in SHRINKS:
+            continue
+        if _children(widget):
+            # a container: its children tell - unless it is squeezed as a whole (its children shrunk or
+            # unmapped without being cut, see _rigid); inside a Canvas the canvas decides on purpose
+            if not _rigid(widget, memo) or _in_canvas(widget, top):
+                continue
+            dx = widget.winfo_reqwidth() - widget.winfo_width()
+            dy = widget.winfo_reqheight() - widget.winfo_height()
+            if max(dx, dy) > max(cut_x, cut_y):
+                where = str(widget)
+            cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
+            continue
         # the tightest edge of the widget's containers, not only of the window: a page cut by its own frame (a
         # footer below it) leaves the widgets inside the window but out of sight (DEV-Plan-Headless 22.12.)
         edge_x, edge_y = _visible_edge(widget, top, right, bottom)
         dx = max(widget.winfo_reqwidth() - widget.winfo_width(), widget.winfo_rootx() + widget.winfo_width() - edge_x)
         dy = max(widget.winfo_reqheight() - widget.winfo_height(),
                  widget.winfo_rooty() + widget.winfo_height() - edge_y)
-        if max(dx, dy) > max(cut_x, cut_y):
+        if max(dx, dy) >= max(cut_x, cut_y) and max(dx, dy) > 0:    # a tie: the widget names it, not its frame
             where = str(widget)
         cut_x, cut_y = max(cut_x, dx), max(cut_y, dy)
     if cut_x > TOLERANCE or cut_y > TOLERANCE:

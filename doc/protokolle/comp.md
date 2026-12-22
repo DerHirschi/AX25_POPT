@@ -161,7 +161,7 @@ connection calls it at three places:
 |---|---|---|
 | `_is_tx_buffer` | `comp.tx_waiting()`, `comp.holding()` | control lines wait to be sent; user text waits while TOP's `#HUF:ON#` waits |
 | `_get_payload_fm_tx_buffer` | `comp.payload(PACLEN, read_plain)` | a control line goes alone in its frame, before user data; with TX on the plain bytes are packed into one frame. With COMP off it is the old path. |
-| `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after L3 and link/digi (a digi passes the frames on as they are), before pipe, FT, CLI and the QSO window |
+| `_process_recv_data` | `comp.rx(data)` | PID F0 only, after the layer 2 order and the duplicate check, after the app binding (a pipe endpoint or the TNC2 emulator gets the frames as they are, R41), after L3 and link/digi (a digi passes the frames on as they are), before BBS forward, FT, CLI and the QSO window |
 | `conn_disco` | `comp.stop(before_disconnect=True)` | with compression on, `//COMP 0` / `#HUF:NO#` (packed) goes out before the DISC; the connection already waits until its TX buffer is empty. An open `#HUF:ON#` is given up, the held text goes out plain. |
 
 While TOP waits, `_is_tx_buffer` and `is_tx_buff_empty` say "nothing to send now", so a received I frame is

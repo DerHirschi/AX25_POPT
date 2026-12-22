@@ -1,9 +1,10 @@
 import tkinter as tk
 from tkinter import ttk
 
-from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, FONT, PARAM_MAX_PRE_LEN
+from cfg.constant import DEF_QSO_SYSMSG_BG, DEF_QSO_SYSMSG_FG, PARAM_MAX_PRE_LEN
 from cfg.popt_config import POPT_CFG
 from fnc.gui_fnc import set_all_tags
+from gui.guiMain.frames import text_font
 
 
 class PreTxtFrame(ttk.Frame):
@@ -30,7 +31,7 @@ class PreTxtFrame(ttk.Frame):
         self._inp_txt = tk.Text(text_frame,
                                background=DEF_QSO_SYSMSG_BG,
                                foreground=DEF_QSO_SYSMSG_FG,
-                               font=(FONT, self._text_size),
+                               font=(text_font.resolve(self), self._text_size),
                                height=30,
                                width=5,
                                bd=0,

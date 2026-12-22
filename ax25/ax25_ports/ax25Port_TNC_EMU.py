@@ -125,14 +125,8 @@ class TNC_EMU_TCP_SRV(AX25Port):
             # print("KISS TCP FINALLY")
 
     def set_kiss_parm(self):
-        if self.tnc_protocol.protocol_name != 'KISS':
-            return
-        if self.tnc_protocol.is_enabled and self.device is not None and self.device_is_running and self.tnc_protocol.set_param:
-            try:
-                self.device.sendall(self.tnc_protocol.set_all_parameter())
-            except (OSError, ConnectionRefusedError, ConnectionError, socket.timeout) as e:
-                logger.error(f"Port {self.port_id}: setting KISS parameters failed: {e}")
-                raise AX25DeviceFAIL
+        """ nothing to set: this port is the TNC, the client (host program) sets the KISS parameters (B-0458) """
+        return
 
     def _rx(self):
         #self.port_w_dog = time.time()
@@ -159,25 +153,8 @@ class TNC_EMU_TCP_SRV(AX25Port):
             logger.info(f'Port {self.port_id}: TNC-EMU client connected')
             logger.debug(f'Port {self.port_id}: TNC-EMU client {fmt_addr(self._tnc_emu_client_address)}')
             self._tnc_emu_connection.settimeout(0.2)
-            kiss_start_cmd = self.tnc_protocol.device_start()
-            if all((self.tnc_protocol.is_enabled, kiss_start_cmd, self.tnc_protocol.set_param)):
-
-                # self.device.sendall(self.kiss.device_kiss_start_1())
-                try:
-                    self.device.sendall(self.tnc_protocol.device_start())
-                    # print(self.device.recv(999))
-                except BrokenPipeError as e:
-                    # print('{}'.format(e))
-                    logger.error(f'Port {self.port_id}: TNC-EMU sending KISS start failed: {e}')
-                    # self.device.shutdown(socket.SHUT_RDWR)
-                    # self.device.close()
-                    self.close_device()
-                    raise AX25DeviceFAIL
-                else:
-                    try:
-                        self.set_kiss_parm()
-                    except AX25DeviceFAIL as e:
-                        raise e
+            # no KISS start / parameters to the client (B-0458): this port is the TNC, the host program sends them
+            # to us. The old block sent them to self.device, the listening socket (OSError out of _rx).
             return None
         else:
             security = get_security()

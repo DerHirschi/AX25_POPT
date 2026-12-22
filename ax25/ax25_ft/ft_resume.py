@@ -189,8 +189,7 @@ class ResumableRxFile(guard.RxFile):
         full = offset = self._existing(part, self.meta_path) if resume else 0
         if offset and self.resume_back:
             offset = max(0, offset - self.resume_back)
-        free = guard._free_bytes(self.root)
-        if free is None or free - ((self.size or 0) - offset) < guard._min_free(self._cfg):
+        if not self.space_ok((self.size or 0) - offset):
             logger.warning(f"FT-RX: not enough free space in {self.root} for {self.size} bytes")
             return REASON_SPACE
         nofollow = getattr(os, 'O_BINARY', 0) | getattr(os, 'O_NOFOLLOW', 0)
@@ -232,6 +231,7 @@ class ResumableRxFile(guard.RxFile):
             return REASON_STORE
         self._fh = fh
         self.received = self.resume_offset
+        self.hold()
         self._next_free_check = self.received + guard.FREE_CHECK_STEP
         self.final_path = os.path.join(self.root, self.name)
         self._write_meta()

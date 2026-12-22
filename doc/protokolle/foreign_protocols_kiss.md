@@ -24,6 +24,7 @@
 | Dire Wolf, KISS TCP, started outside PoPT (own conf) | 1.7 | 2026-12-21 | ok, with the client place limit (D10) |
 | Dire Wolf | 1.6 | – | not tested |
 | Dire Wolf with several channels on one instance | – | – | not tested (code only) |
+| Dire Wolf with `-p` (virtual KISS TNC on a pty), port type KISS serial | 1.6, 1.7 | 2026-12-22 | ok: device `/tmp/kisstnc`, reopen and KISS parameters after a Dire Wolf restart (D11) |
 | TNC with KISS firmware on a serial line (K8–K11) | – | 2026-12-22 | tested with byte-exact fakes only; not yet confirmed on real hardware |
 
 ## Kurzfassung (Deutsch)
@@ -41,6 +42,7 @@ PoPT folgt KISS. Die Abweichungen und Zusätze stehen in Abschnitt 3:
 * Der Port folgt der Instanz, wenn sie neu startet.
 * Fehlt das Gerät oder bricht es weg, öffnet PoPT es immer wieder mit wachsender Pause (K8, K9).
 * Am seriellen TNC setzt PoPT DTR, RTS und XON/XOFF nur auf Wunsch (K10, unter macOS immer).
+* Dire Wolf mit `-p` (nur Linux): im Port KISS seriell `/tmp/kisstnc` als Gerät eintragen, nicht `/dev/pts/<n>` – die Nummer wechselt bei jedem Start (D11).
 * Erkennung und Auto-KISS eines echten TNC stehen in `foreign_protocols_tnc_host.md` (K11).
 
 Gemessen ist Dire Wolf 1.7 (von Hand, 21.12.2026); Dire Wolf 1.6 ist nicht getestet. Die Unit-Tests nutzen einen Fake.
@@ -92,6 +94,14 @@ Example (channel 0, TXDELAY 30 = 300 ms): `C0 01 1E C0`. Example (channel 1, dat
 * **Parameters:** Dire Wolf takes TXDELAY, persistence, SLOTTIME, TXTAIL and full duplex from the KISS client
   at run time. These override the values from `direwolf.conf` for that channel.
 * **Not used by Dire Wolf on KISS TCP:** SMACK and KISS-FCS. Dire Wolf checks the FCS itself on the radio side.
+* **Dire Wolf as a virtual serial TNC (Linux, D11):** started with `-p`, Dire Wolf creates a pseudo terminal
+  and a symbolic link `/tmp/kisstnc` to it. The number of the pseudo terminal (`/dev/pts/<n>`) changes on every
+  Dire Wolf start; the link is created again each time. In the PoPT port (type KISS serial) enter
+  `/tmp/kisstnc` as the device, not `/dev/pts/<n>`. The baud rate does not matter on a pseudo terminal. After a
+  Dire Wolf restart PoPT reopens the device itself (K8) and sends the KISS parameters again (**measured**,
+  Dire Wolf 1.6 and 1.7, round 41). Limits: Linux only (on Windows use KISS TCP or a virtual COM pair);
+  `/tmp/kisstnc` exists once per computer, so two Dire Wolf instances with `-p` overwrite each other's link –
+  use KISS TCP for the second one.
 * **AGW interface:** default port 8000 (`AGWPORT`), its own frame format. It is documented separately with the
   AGWPE port.
 

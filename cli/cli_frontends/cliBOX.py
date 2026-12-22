@@ -1,4 +1,5 @@
 import logging
+import time
 from datetime import datetime
 
 from bbs import bbs_fwd_pw, bbs_fwd_w0rli, bbs_user_login
@@ -8,6 +9,7 @@ from bbs.bbs_constant import GET_MSG_STRUC, CNTRL_Z
 from bbs.bbs_charset import display_text, display_addr
 from bbs.bbs_fnc import generate_sid, reply_subject, display_body
 from bbs.bbs_status import format_cli as format_status_cli
+from bbs import bbs_hold, bbs_hold_cli
 from bbs.bbs_submit import end_of_text, is_abort, is_call, split_address, ROUTE_LOCAL
 from cfg.constant import BBS_SW_ID, LANG_IND, CLI_TYP_BOX
 from cfg.log_helpers import log_throttled
@@ -15,7 +17,7 @@ from cfg.logger_config import logger, BBS_LOG
 from cfg.popt_config import POPT_CFG
 from core.security import conn_ip, get_security
 from cli.StringVARS import replace_StringVARS
-from cli.cli_help.registry import CliCmd
+from cli.cli_help.registry import CliCmd, ACCESS_SYSOP, DENY_ALL
 from cli.cli_main import login_pw as lp
 from cli import cli_cmd_log as cmd_log
 from cli.cli_commands.cli_cmd_userDB import GUEST_NO_USERDB_TEXT
@@ -60,7 +62,25 @@ class BoxCLI(DefaultCLI):
         # hidden: the browser names it; from WEBC on only, so WE stays WEB and W stays as before.
         CliCmd('WEBCODE', 4, '_cmd_box_webcode', short_key='cmd_webcode', area='bbs', log_args='none',
                hidden=True),
+        # R41 held mails (SKIZZE_HELD_MAILS, agreement DEV-CLI CLI>BBS-31): sysop only, in no default list;
+        # every handler checks its rights again (RECHTE>BBS-1)
+        CliCmd('HOLD', 2, '_cmd_box_hold', short='Held mails (Sysop) [R|OK|DEL|UNDO] <no>', area='bbs',
+               access=ACCESS_SYSOP, deny=(DENY_ALL,), help_key='hold'),
+        CliCmd('LH',   2, '_cmd_box_lh', short='List held mails (Sysop)', area='bbs',
+               access=ACCESS_SYSOP, deny=(DENY_ALL,), help_key='hold'),
+        CliCmd('RH',   2, '_cmd_box_rh', short='Read a held mail (Sysop) <no>', area='bbs',
+               access=ACCESS_SYSOP, deny=(DENY_ALL,), help_key='hold'),
+        CliCmd('RE',   2, '_cmd_box_re', short='Release held mails (Sysop) <no>', area='bbs',
+               access=ACCESS_SYSOP, deny=(DENY_ALL,), help_key='hold'),
+        CliCmd('KH',   2, '_cmd_box_kh', short='Discard held mails (Sysop) <no>', area='bbs',
+               access=ACCESS_SYSOP, deny=(DENY_ALL,), help_key='hold'),
     )
+
+    HOLD_RIGHT_VIEW    = 'bbs_hold_view'
+    HOLD_RIGHT_RELEASE = 'bbs_hold_release'
+    HOLD_RIGHT_DISCARD = 'bbs_hold_discard'
+    HOLD_CONFIRM_S     = 120          # a question (J/N) is valid this long
+    HOLD_YES           = ('J', 'JA', 'Y', 'YES')
 
     def __init__(self, connection):
         DefaultCLI.__init__(self, connection=connection)
@@ -97,6 +117,8 @@ class BoxCLI(DefaultCLI):
         self._partner_as_user = False           # U1: a forward partner answered with text, not a SID
         self.fwd_pw_check       = None      # S&F password check of an incoming forward (bbs_fwd_pw)
         self._user_login_passed = False     # the BBS password login of this connection was answered right
+        self._hold_map          = {}        # R41: number of the last LH list -> BID
+        self._hold_pending      = None      # R41: (action, bids, numbers, deadline) waiting for J/N
 
     def init(self):
         self._register(self, self.CMDS_BOX)
@@ -211,6 +233,7 @@ class BoxCLI(DefaultCLI):
         new_mail = self._pn_count(bbs)
         if new_mail:
             ret += self._getTabStr_CLI('box_new_mail_ctext').format(new_mail)
+        ret += self._hold_login_hint(bbs)
 
         if not self._user_db_ent.PRmail:
             ret += self._getTabStr_CLI('box_no_hbbs_address')
@@ -664,6 +687,11 @@ class BoxCLI(DefaultCLI):
             return ''
         if self._check_abort_cmd():
             return ''
+        if self._hold_pending is not None:
+            answer = self._hold_answer(self._raw_input)
+            if answer is not None:
+                self.send_output(answer, self._env_var_cmd)
+                return ''
         self._input = self._raw_input
         self.send_output(self.exec_cmd(), self._env_var_cmd)
         self._last_line = self.new_last_line
@@ -1364,6 +1392,187 @@ class BoxCLI(DefaultCLI):
         ret = [str(x[0]) for x in ret]
         msg_id_str = ' '.join(ret)
         return self._getTabStr_CLI('box_msg_del_k').format(msg_id_str)
+
+    # ---- R41 held mails (bbs_hold facade, bbs_hold_cli texts) ---------------------------------------------------
+    def _hold_right(self, *rights) -> bool:
+        """ Every right given (sysop_right: SYS, or the function right; a Telnet guest never). A right without the
+            SYS login counts only for a proven call (RECHTE>BBS-1, F-RM1: no unproven way). Fail closed. """
+        try:
+            if not all(self.sysop_right(right) for right in rights):
+                return False
+            if getattr(self._BaycomAuth_srv, 'is_auth', False) is True:
+                return True
+            return self._pn_call() != self.NO_PN_CALL
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_hold_right', type(ex).__name__),
+                          self._logTag + f"held mails: right not readable ({type(ex).__name__}), refused")
+            return False
+
+    def _hold_facade(self):
+        get_hold = getattr(self._bbs, 'get_hold', None)
+        return get_hold() if callable(get_hold) else None
+
+    def _hold_texts(self) -> dict:
+        tab = self._getTabStr_CLI
+        texts = {k: tab(f'bbs_hold_{k}') for k in ('head', 'cols', 'more', 'view_head', 'view_addr', 'view_subj',
+                                                    'view_foot')}
+        for key in ('rule', 'passive_pn', 'no_crc', 'old'):
+            texts[key] = tab(f'bbs_hold_r_{key}')
+        return texts
+
+    def _hold_words(self) -> list:
+        return [bytes(p).decode(self._encoding[0], 'ignore').replace('\r', '').strip()
+                for p in (self._parameter or []) if bytes(p).strip()]
+
+    def _hold_list_rows(self):
+        """ the held mails, and the number map of this session; None on a DB error (logged) """
+        hold = self._hold_facade()
+        if hold is None:
+            return None
+        try:
+            rows = hold.list()
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_hold_list', type(ex).__name__),
+                          self._logTag + f"held mails: list failed ({ex!r})")
+            return None
+        self._hold_map = {r['nr']: r['bid'] for r in rows}
+        return rows
+
+    def _hold_login_hint(self, bbs) -> str:
+        """ After the BOX entry, only with bbs_hold_view; '' without held mails (also no '0') """
+        summary_fnc = getattr(bbs, 'held_summary', None)
+        if not callable(summary_fnc) or not self._hold_right(self.HOLD_RIGHT_VIEW):
+            return ''
+        try:
+            return bbs_hold_cli.login_hint(summary_fnc(), self._getTabStr_CLI('bbs_hold_login_hint'))
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_hold_hint', type(ex).__name__),
+                          self._logTag + f"held mails: hint failed ({ex!r})")
+            return ''
+
+    def _cmd_box_hold(self):
+        words = self._hold_words()
+        sub = words[0].upper() if words else ''
+        if not sub or sub.isdigit():
+            return self._hold_cmd_list(words)
+        rest = words[1:]
+        for name, fnc in (('R', self._hold_cmd_read), ('OK', self._hold_cmd_release),
+                          ('DEL', self._hold_cmd_discard), ('UNDO', self._hold_cmd_restore)):
+            if sub == name:
+                return fnc(rest)
+        return self._getTabStr_CLI('bbs_hold_usage')
+
+    def _cmd_box_lh(self):
+        return self._hold_cmd_list(self._hold_words())
+
+    def _cmd_box_rh(self):
+        return self._hold_cmd_read(self._hold_words())
+
+    def _cmd_box_re(self):
+        return self._hold_cmd_release(self._hold_words())
+
+    def _cmd_box_kh(self):
+        return self._hold_cmd_discard(self._hold_words())
+
+    def _hold_cmd_list(self, words) -> str:
+        if not self._hold_right(self.HOLD_RIGHT_VIEW):
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        start = int(words[0]) if words and words[0].isdigit() and int(words[0]) > 0 else 1
+        rows = self._hold_list_rows()
+        if rows is None:
+            return self._getTabStr_CLI('bbs_hold_error')
+        if not rows:
+            return self._getTabStr_CLI('bbs_hold_none')
+        return '\r' + bbs_hold_cli.format_list(rows, self._hold_texts(), start=start)
+
+    def _hold_bids(self, words):
+        """ (numbers, bids) of the words over the number map (built if empty); (None, text) on an error """
+        try:
+            nums = bbs_hold_cli.parse_numbers(words)
+        except ValueError:
+            return None, self._getTabStr_CLI('bbs_hold_usage')
+        if not self._hold_map and self._hold_list_rows() is None:
+            return None, self._getTabStr_CLI('bbs_hold_error')
+        unknown = [str(n) for n in nums if n not in self._hold_map]
+        if unknown:
+            return None, self._getTabStr_CLI('bbs_hold_bad_nr').format(', '.join(unknown))
+        return nums, [self._hold_map[n] for n in nums]
+
+    def _hold_cmd_read(self, words) -> str:
+        if not self._hold_right(self.HOLD_RIGHT_VIEW):
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        nums, bids = self._hold_bids(words[:1])
+        if nums is None:
+            return bids
+        try:
+            mail = self._hold_facade().view(bids[0])
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_hold_view', type(ex).__name__),
+                          self._logTag + f"held mails: read failed ({ex!r})")
+            return self._getTabStr_CLI('bbs_hold_error')
+        if not mail:
+            return self._getTabStr_CLI('bbs_hold_unchanged').format(nums[0])
+        return '\r' + bbs_hold_cli.format_view(nums[0], mail, self._hold_texts(), self._encoding[0])
+
+    def _hold_cmd_release(self, words) -> str:
+        if not self._hold_right(self.HOLD_RIGHT_VIEW, self.HOLD_RIGHT_RELEASE):
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        return self._hold_ask_or_do(bbs_hold.ACT_RELEASE, words, ask=lambda nums: len(nums) > bbs_hold.BULK_ASK)
+
+    def _hold_cmd_discard(self, words) -> str:
+        if not self._hold_right(self.HOLD_RIGHT_VIEW, self.HOLD_RIGHT_DISCARD):
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        return self._hold_ask_or_do(bbs_hold.ACT_DISCARD, words, ask=lambda nums: True)
+
+    def _hold_cmd_restore(self, words) -> str:
+        if not self._hold_right(self.HOLD_RIGHT_VIEW, self.HOLD_RIGHT_DISCARD):
+            return self._getTabStr_CLI('bbs_hold_no_right')
+        return self._hold_ask_or_do(bbs_hold.ACT_RESTORE, words, ask=lambda nums: False)
+
+    def _hold_ask_or_do(self, action, words, ask) -> str:
+        nums, bids = self._hold_bids(words)
+        if nums is None:
+            return bids
+        if ask(nums):
+            self._hold_pending = (action, bids, nums, time.time() + self.HOLD_CONFIRM_S)
+            key = 'bbs_hold_ask_discard' if action == bbs_hold.ACT_DISCARD else 'bbs_hold_ask_release'
+            return self._getTabStr_CLI(key).format(count=len(nums), nums=', '.join(str(n) for n in nums))
+        return self._hold_do(action, bids, nums)
+
+    def _hold_answer(self, raw):
+        """ the line after a J/N question: J -> do it, N or an empty line -> cancelled. Any other line cancels the
+            question and runs as a command (None). After HOLD_CONFIRM_S a J only says 'cancelled'. """
+        action, bids, nums, deadline = self._hold_pending
+        self._hold_pending = None
+        word = bytes(raw or b'').decode(self._encoding[0], 'ignore').strip().upper()
+        if time.time() > deadline:
+            # too late: a yes does nothing, it only says so
+            return self._getTabStr_CLI('bbs_hold_cancel') if word in self.HOLD_YES else None
+        if word in self.HOLD_YES:
+            right = self.HOLD_RIGHT_DISCARD if action != bbs_hold.ACT_RELEASE else self.HOLD_RIGHT_RELEASE
+            if not self._hold_right(self.HOLD_RIGHT_VIEW, right):          # SYS may have ended meanwhile
+                return self._getTabStr_CLI('bbs_hold_no_right')
+            return self._hold_do(action, bids, nums)
+        if word in ('N', 'NO', 'NEIN', ''):
+            return self._getTabStr_CLI('bbs_hold_cancel')
+        return None
+
+    def _hold_do(self, action, bids, nums) -> str:
+        hold = self._hold_facade()
+        try:
+            changed = hold.apply(bids, action, bbs_user_login.base_call(self._to_call), bbs_hold.VIA_BOX)
+        except Exception as ex:
+            log_throttled(logger, logging.ERROR, ('bbs_hold_apply', type(ex).__name__),
+                          self._logTag + f"held mails: {action} failed ({ex!r})")
+            return self._getTabStr_CLI('bbs_hold_error')
+        done = [str(n) for n, bid in zip(nums, bids) if bid in changed]
+        skipped = [str(n) for n, bid in zip(nums, bids) if bid not in changed]
+        key = {bbs_hold.ACT_RELEASE: 'bbs_hold_released', bbs_hold.ACT_DISCARD: 'bbs_hold_discarded',
+               bbs_hold.ACT_RESTORE: 'bbs_hold_restored'}[action]
+        ret = self._getTabStr_CLI(key).format(', '.join(done)) if done else ''
+        if skipped:
+            ret += self._getTabStr_CLI('bbs_hold_unchanged').format(', '.join(skipped))
+        return ret
 
     def _cmd_box_mr(self):
         bbs = self._port_handler.get_bbs()

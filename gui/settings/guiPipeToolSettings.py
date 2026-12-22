@@ -483,7 +483,9 @@ class PipeToolSettings(tk.Toplevel):
         return self._port_handler.pipe_manager
 
     def _set_vars(self):
-        """ (tab, problems) of the first tab that could not be applied, (None, []) when all are done """
+        """ (tab, problems) of the first tab that could not be applied, (None, []) when all are done.
+            self.applied_tabs: the tab labels applied before it (they stay applied, SECURITY>GUI-16 NIT) """
+        self.applied_tabs = []
         for tab in self.tab_list:
             conn        = tab.get_connection()
             pipe_cfg    = tab.pipe_cfg
@@ -535,6 +537,7 @@ class PipeToolSettings(tk.Toplevel):
             problems = self._apply(tab, conn, pipe_cfg)
             if problems:
                 return tab, problems
+            self.applied_tabs.append(self.tabControl.tab(tab.own_tab, 'text'))
         return None, []
 
     def _apply(self, tab, conn, pipe_cfg) -> list:
@@ -574,8 +577,11 @@ class PipeToolSettings(tk.Toplevel):
         if problems:
             if tab is not None:
                 self.tabControl.select(tab.own_tab)
-            messagebox.showerror(self._getTabStr('ptab_pipe_not_saved'),
-                                 pipe_problem_text(problems, self._getTabStr), parent=self)
+            text = pipe_problem_text(problems, self._getTabStr)
+            applied = getattr(self, 'applied_tabs', [])
+            if applied:
+                text += '\n\n' + self._getTabStr('ptab_pipe_applied_before').format(', '.join(applied))
+            messagebox.showerror(self._getTabStr('ptab_pipe_not_saved'), text, parent=self)
             return                                  # the window stays open, nothing else is lost
         self._gui_main.ch_status_update()
         self._gui_main.sysMsg_to_monitor('Info: Pipe-Tool Settings wurden gespeichert..')

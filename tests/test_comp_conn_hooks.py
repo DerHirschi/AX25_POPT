@@ -45,9 +45,6 @@ class CompSimConn(l2sim.SimConn):
     def is_incoming_conn(self):
         return self._incoming_conn
 
-    def _pipe_rx(self, data):
-        return False
-
     def _bbsFwd_rx(self, data):
         return False
 
@@ -205,8 +202,9 @@ class TestHooks(unittest.TestCase):
         got = bytearray()
         with sim() as s:
             def pipe(b):
-                b.pipe = SimpleNamespace()
-                b._pipe_rx = lambda d: got.extend(d) or True
+                # R41: the pipe endpoint is the app binding; its data returns before COMP (no request read)
+                b.app_bind = SimpleNamespace()
+                b._app_bind_rx = lambda d: got.extend(d)
             self._quiet_b(s, pipe, b'//COMP 1\r')
             self.assertEqual(bytes(got), b'//COMP 1\r')
 

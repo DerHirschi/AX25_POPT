@@ -9,6 +9,7 @@ from bbs.bbs_web_facade import BbsWebFacade
 from web.api_bbs import install_bbs_api
 from web.auth import Account, STATE_FULL, STATE_LIMITED, hash_web_password
 from web.server import WebListener
+from web.mail_body import display_body
 from web.text import addr_text, decode_addr, decode_line, decode_radio
 from tests.test_web_bbs_facade import RefDB
 from tests.test_web_server import FakeSec, LOCAL, make_hook
@@ -47,6 +48,31 @@ class TestText(unittest.TestCase):
         self.assertEqual(decode_addr(b'MD1BBS.#BAY.DEU.EU'), 'MD1BBS.#BAY.DEU.EU')   # clean stays clean
         self.assertEqual(decode_addr('MD2XYZ\u00e4'.encode('utf-8'), limit=6), 'MD2XYZ')
         self.assertEqual(decode_addr(b'MD2\xc2\x9bX'), 'MD2?X')
+
+
+R1 = b'R:261201/1000Z @:MD2BBS.#AB.DEU.EU #:1234 [PoPTBOX]'
+R2 = b'R:261201/0959Z @:MD3BBS.#CD.DEU.EU #:99 [FBB]'
+
+
+class TestDisplayBody(unittest.TestCase):
+    """ Same cases as DEV-BBS tests/test_bbs_display_body.py (d4fdf0cd) """
+    def test_is_the_bbs_function(self):
+        """ no copy any more: the web uses the function of the BBS itself """
+        from bbs import bbs_fnc
+        self.assertIs(display_body, bbs_fnc.display_body)
+
+    def test_cases(self):
+        self.assertEqual(display_body(b'Title\r\n' + R1, b'Hello\r\n'), b'Hello\r\n')
+        self.assertEqual(display_body(b'whatever', 'Hi'), b'Hi')
+        header = b'Port 1 down\r\n' + R1 + b'\r\n' + R2 + b'\r\nPort 1 is down since 10:00.\r\nSecond line'
+        self.assertEqual(display_body(header, b'', 'Port 1 down'), b'Port 1 is down since 10:00.\rSecond line')
+        self.assertEqual(display_body(header, None), b'Port 1 is down since 10:00.\rSecond line')
+        header = b'Hi\r' + R1 + b'\rFrom: MD5USR\rTo  : MD6USR\rText line 1\r\rText line 2\r'
+        self.assertEqual(display_body(header, b'  \r\n', 'Hi'), b'Text line 1\r\rText line 2')
+        self.assertEqual(display_body(R1 + b'\nFirst\nSecond', b''), b'First\rSecond')
+        self.assertEqual(display_body(b'First\nSecond', b'', subject='Other'), b'First\rSecond')
+        self.assertEqual(display_body(b'', b''), b'')
+        self.assertEqual(display_body(b'Title\r' + R1, b''), b'')
 
 
 class TestMailboxApi(unittest.TestCase):
@@ -118,6 +144,16 @@ class TestMailboxApi(unittest.TestCase):
         self.assertEqual((items[mid]['from'], items[mid]['to_bbs']), ('MD2?[2J', 'MD1BBS?.DEU'))
         data = self.req('GET', f'/api/read?box=P&mid={mid}', cookie=cookie)[1]
         self.assertEqual(data['from'], 'MD2?[2J')
+
+    def test_old_mail_text_in_the_header_column(self):
+        """ U5 (a), BBS>WEB-11: stored before F1, msg empty - the reading pane shows the text from the header """
+        header = b'Port 1 down\r\n' + R1 + b'\r\nPort 1 is down since 10:00.\r\nSecond line'
+        mid = self.db.add_in('P', 'MD1ABC', subject=b'Port 1 down', msg=b'', header=header)
+        cookie = self.login('MD1ABC')
+        data = self.req('GET', f'/api/read?box=P&mid={mid}', cookie=cookie)[1]
+        self.assertEqual(data['text'], 'Port 1 is down since 10:00.\nSecond line')
+        self.assertEqual(self.req('GET', f'/api/read?box=P&mid={self.pn_a}', cookie=cookie)[1]['text'],
+                         '<script>alert(1)</script>\nZeile 2')                  # mail with text unchanged
 
     def test_bulletins_and_rubrics(self):
         cookie = self.login('MD2XYZ')

@@ -28,11 +28,12 @@ Tk-free, no IO: DidaditEngine talks to a host object (ax25FileTransfer.DidaditMO
 import bisect
 import collections
 import hashlib
+import logging
 import struct
 import time
 
 from cfg.logger_config import logger
-from cfg.log_helpers import safe_text
+from cfg.log_helpers import log_throttled, safe_text
 from fnc.crc_fnc import get_crc
 from ax25.ax25_ft.ft_compress import DEFAULT_TYPES, canonical, choose, enabled_types, parse_offers
 
@@ -498,8 +499,9 @@ class DidaditEngine:
             self._rx_block(typ, md5, data)
 
     def _unexpected(self, typ):
-        logger.warning(f"{self._tag()} DIDADIT: block {NAMES.get(typ, typ)} not expected in state "
-                       f"{self.state}, transfer aborted")
+        log_throttled(logger, logging.WARNING, ('didadit_unexpected', self._tag()),
+                      f"{self._tag()} DIDADIT: block {NAMES.get(typ, typ)} not expected in state "
+                      f"{self.state}, transfer aborted")      # throttled: DEV-Security R40 SOLL-2
         self._err(100, 'Unexpected block type')
         if self.tx is False:
             self.host.rx_close(self._ranges.contiguous() if self._ranges else 0)

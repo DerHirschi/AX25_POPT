@@ -38,6 +38,7 @@ from fnc.lzhuf import LZHUF_Comp, MAX_S_PRP
 from prp.prp_const import (PRP_FLAG, PRP_FEND, PRP_ABORT_FRAME, PRP_CTL_TAB, PRP_FESC_TFEND, PRP_FESC_TFESC,
                            PRP_FESC)
 from prp.prp_dec_fnc import unpack_6bit_int_and_bool
+from prp.prp_rx_budget import SpendWindow
 
 MAX_LINKS       = 64
 LINK_EXPIRE     = 600          # s
@@ -45,6 +46,8 @@ MAX_FRAME       = 64 * 1024    # Bytes auf dem Band
 MAX_DECOMP      = 64 * 1024    # Bytes nach LZHUF (Schutz vor Dekompressionsbomben / CPU im Port-Thread)
 DUP_WINDOW      = 7            # N(S) wiederholt sich frühestens nach 8 Frames
 INFO_TEXT_MAX   = 4000         # so viel Klartext höchstens in info['lines']
+MON_LZ_OUT      = 256 * 1024   # LZHUF je Decoder und 60 s: Bytes (SECURITY>PRP-38 SOLL-2, wie vor dem Login)
+MON_LZ_S        = 10.0         # LZHUF je Decoder und 60 s: Sekunden
 
 OPT_CLI_ESC = 62
 OPT_BATCH   = 63
@@ -103,6 +106,8 @@ class PRPMonDecoder:
         self._links = OrderedDict()
         self._lock = threading.Lock()
         self._sm = None
+        self._lz_lock = threading.Lock()
+        self._lz_window = SpendWindow(MON_LZ_OUT, MON_LZ_S)   # unpack budget of this decoder
 
     # ======================================================================
     def feed(self, conf: dict):
@@ -319,11 +324,20 @@ class PRPMonDecoder:
             if size > MAX_DECOMP:
                 info['detail'] = f'{size} B packed, not unpacked'
                 return info
+            with self._lz_lock:
+                out_left, s_left = self._lz_window.left()
+            if size > out_left or s_left <= 0:
+                info['detail'] = f'{size} B packed, not unpacked (budget)'
+                return info
+            start = time.monotonic()
             try:
-                data = bytes(LZHUF_Comp().decode(data, max_out=MAX_DECOMP, max_s=MAX_S_PRP))
+                data = bytes(LZHUF_Comp().decode(data, max_out=MAX_DECOMP, max_s=min(MAX_S_PRP, s_left)))
             except (IndexError, ValueError, TypeError):
                 info['detail'] = 'LZHUF error'
                 return info
+            finally:
+                with self._lz_lock:
+                    self._lz_window.spend(size, time.monotonic() - start)
         try:
             handler = {OPT_CLI_ESC: self._d_cli, OPT_LOG: self._d_log, OPT_ADMIN: self._d_admin,
                        OPT_STATE: self._d_state, OPT_BATCH: self._d_batch, 20: self._d_handshake,

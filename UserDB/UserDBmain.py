@@ -38,7 +38,7 @@ LOCAL_ONLY_FIELDS = frozenset((
     'telnet_access', 'telnet_pw_hash', 'telnet_pw_set',
     'gui_role', 'gui_pw_hash', 'gui_pw_set', 'web_state', 'web_pw_hash', 'web_pw_set',
     'prp_handshake_always', 'prp_cli_esc_always', 'prp_auto_login', 'AXIP',
-    'sys_profile', 'sys_profile_seen', 'game_invite',
+    'sys_profile', 'sys_profile_seen', 'game_invite', 'comp_peer',
     'meta', 'rev',
 ))
 
@@ -150,6 +150,9 @@ class Client(object):
     #                                                         decides login, password type or rights, SECURITY)
     # PRIO 79 game lobby: invitations wanted? Only the user turns it on (GAME OPTIN), the sysop may only turn it off
     game_invite                         = 'off'             # off | online | pn (on the entry of the base call)
+    # COMP (DEV-FileTransfer ax25_comp/conn_comp.allow_peer): may this station switch COMP on? '' = global
+    # setting ft_cfg comp_allow_peer, 'on' / 'off' override it for this station; any other value counts as ''
+    comp_peer                           = ''
     # A3 S0 model v2 (UserDB/userdb_meta.py): source and time per public field, local change number
     meta                                = {}                # {key: [ts, src, origin, hops, crc]}
     rev                                 = 0
@@ -219,6 +222,7 @@ class UserDB:
             'sys_profile',
             'sys_profile_seen',
             'game_invite',
+            'comp_peer',
             'meta',
             'rev',
             'rights',
@@ -453,8 +457,9 @@ class UserDB:
 
     @_locked
     def get_entry(self, call_str: str, add_new=True, with_ssid=False):
-        """ The entry of call_str (or of its base call). add_new: creates one if there is none, unless the call is
-            held (hold_new). None when there is no entry (never False, ax25Connection checks for None). """
+        """ The entry of call_str (or of its base call). add_new: creates one if there is none. For a held call
+            (hold_new) without an entry add_new gives a volatile entry instead (see _volatile_entry): never in
+            self.db, never saved. None when there is no entry (never False, ax25Connection checks for None). """
         if not hasattr(call_str, 'upper'):
             call_str = str(call_str)
 
@@ -465,14 +470,14 @@ class UserDB:
         if call_str in self.db.keys():
             return self.db[call_str]
         elif with_ssid and add_new:
-            return None if self._is_held(call_str) else (self._new_entry(call_str) or None)
+            return self._volatile_entry(call_str) if self._is_held(call_str) else (self._new_entry(call_str) or None)
 
         call_tup = call_tuple_fm_call_str(call_str)
         if call_tup[0] in self.db.keys():
             return self.db[call_tup[0]]
 
-        if add_new and not self._is_held(call_str):
-            return self._new_entry(call_str) or None
+        if add_new:
+            return self._volatile_entry(call_str) if self._is_held(call_str) else (self._new_entry(call_str) or None)
 
         return None
 
@@ -523,27 +528,44 @@ class UserDB:
             log_throttled(logger, logging.WARNING, ('userdb_hold_expired',),
                           f"User-DB: {len(old)} hold(s) for new entries expired without release")
 
+    @staticmethod
+    def _build_client(call_str: str):
+        """ A fresh entry with default values only (no rights, no password type), or None for a beacon or
+            invalid call. Not stored anywhere. """
+        if call_str in MH_BEACON_FILTER or not validate_ax25Call(call_str):
+            return None
+        call_tup = call_tuple_fm_call_str(call_str)
+        ent = Client()
+        ent.call_str = str(call_str)
+        ent.Call = str(call_tup[0])
+        ent.SSID = int(call_tup[1])
+        # U3: the class default was computed once at import (= program start for every entry)
+        ent.last_edit = conv_time_DE_str()
+        return ent
+
     @_locked
     def _new_entry(self, call_str):
         call_str = call_str.upper()
-        if call_str in MH_BEACON_FILTER:
-            return False
-        if not validate_ax25Call(call_str):
-            return False
         if call_str in self.db.keys():
             return self.db[call_str]
-        call_tup = call_tuple_fm_call_str(call_str)
-        # if call_tup[0] not in self.db.keys():
-        # print('# User DB: New User added > ' + call_str)
+        ent = self._build_client(call_str)
+        if ent is None:
+            return False
         # U13: one line per heard station (thousands with APRS-IS) is DEBUG (LOG_LEITFADEN)
         logger.debug(f"User-DB: new entry {call_str}")
-        self.db[call_str] = Client()
-        self.db[call_str].call_str = str(call_str)
-        self.db[call_str].Call = str(call_tup[0])
-        self.db[call_str].SSID = int(call_tup[1])
-        # U3: the class default was computed once at import (= program start for every entry)
-        self.db[call_str].last_edit = conv_time_DE_str()
-        return self.db[call_str]
+        self.db[call_str] = ent
+        return ent
+
+    def _volatile_entry(self, call_str: str):
+        """ SECURITY>USERDB-13 / TELNET>USERDB-2: a held call (Telnet guest) without an entry gets a new object
+            with default values for every get_entry(add_new=True), so every caller (CLI, connection) works as
+            before. It is never put into self.db, so never saved, exported or sent by PRP, and changing it later
+            (language, name) does not reach the DB. No cache: two guests with the same call get separate objects.
+            Marked ent.volatile = True. """
+        ent = self._build_client(call_str.upper())
+        if ent is not None:
+            ent.volatile = True
+        return ent
 
     @_locked
     def del_entry(self, call_str: str):

@@ -102,6 +102,11 @@
    "AT": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "\r # The system does not know this command !\r",
+   "AUD": "\r # The system does not know this command !\r",
+   "AUDI": "\r # The system does not know this command !\r",
+   "AUDIT": "\r # The system does not know this command !\r",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "\r # The system does not know this command !\r",
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
@@ -217,12 +222,18 @@
    "HEL": "HELP",
    "HELP": "HELP",
    "HELPX": "\r # The system does not know this command !\r",
+   "HO": "\r # The system does not know this command !\r",
+   "HOL": "\r # The system does not know this command !\r",
+   "HOLD": "\r # The system does not know this command !\r",
+   "HOLDX": "\r # The system does not know this command !\r",
    "I": "INFO",
    "IN": "INFO",
    "INF": "INFO",
    "INFO": "INFO",
    "INFOX": "\r # The system does not know this command !\r",
    "K": "K",
+   "KH": "\r # The system does not know this command !\r",
+   "KHX": "\r # The system does not know this command !\r",
    "KM": "KM",
    "KMX": "\r # The system does not know this command !\r",
    "KX": "\r # The system does not know this command !\r",
@@ -247,6 +258,8 @@
    "LCSTATU": "LCSTATUS",
    "LCSTATUS": "LCSTATUS",
    "LCSTATUSX": "\r # The system does not know this command !\r",
+   "LH": "\r # The system does not know this command !\r",
+   "LHX": "\r # The system does not know this command !\r",
    "LI": "LINFO",
    "LIN": "LINFO",
    "LINF": "LINFO",
@@ -342,6 +355,10 @@
    "QUIT": "QUIT",
    "QUITX": "\r # The system does not know this command !\r",
    "R": "R",
+   "RE": "\r # The system does not know this command !\r",
+   "REX": "\r # The system does not know this command !\r",
+   "RH": "\r # The system does not know this command !\r",
+   "RHX": "\r # The system does not know this command !\r",
    "RT": "RTT",
    "RTT": "RTT",
    "RTTX": "\r # The system does not know this command !\r",
@@ -435,6 +452,11 @@
    "AT": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "\r # The system does not know this command !\r",
+   "AUD": "\r # The system does not know this command !\r",
+   "AUDI": "\r # The system does not know this command !\r",
+   "AUDIT": "\r # The system does not know this command !\r",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "\r # The system does not know this command !\r",
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
@@ -550,12 +572,18 @@
    "HEL": "HELP",
    "HELP": "HELP",
    "HELPX": "\r # The system does not know this command !\r",
+   "HO": "\r # The system does not know this command !\r",
+   "HOL": "\r # The system does not know this command !\r",
+   "HOLD": "\r # The system does not know this command !\r",
+   "HOLDX": "\r # The system does not know this command !\r",
    "I": "INFO",
    "IN": "INFO",
    "INF": "INFO",
    "INFO": "INFO",
    "INFOX": "\r # The system does not know this command !\r",
    "K": "K",
+   "KH": "\r # The system does not know this command !\r",
+   "KHX": "\r # The system does not know this command !\r",
    "KM": "KM",
    "KMX": "\r # The system does not know this command !\r",
    "KX": "\r # The system does not know this command !\r",
@@ -580,6 +608,8 @@
    "LCSTATU": "LCSTATUS",
    "LCSTATUS": "LCSTATUS",
    "LCSTATUSX": "\r # The system does not know this command !\r",
+   "LH": "\r # The system does not know this command !\r",
+   "LHX": "\r # The system does not know this command !\r",
    "LI": "LINFO",
    "LIN": "LINFO",
    "LINF": "LINFO",
@@ -675,6 +705,10 @@
    "QUIT": "QUIT",
    "QUITX": "\r # The system does not know this command !\r",
    "R": "R",
+   "RE": "\r # The system does not know this command !\r",
+   "REX": "\r # The system does not know this command !\r",
+   "RH": "\r # The system does not know this command !\r",
+   "RHX": "\r # The system does not know this command !\r",
    "RT": "RTT",
    "RTT": "RTT",
    "RTTX": "\r # The system does not know this command !\r",
@@ -1124,6 +1158,12 @@
     "Station dump (Sysop) [<call>]"
    ],
    [
+    "AUDIT",
+    2,
+    false,
+    "Events and log ring (Sysop) [n] [ALL|LOG|EV] [text]"
+   ],
+   [
     "L",
     1,
     false,
@@ -1236,6 +1276,36 @@
     4,
     false,
     "Confirm the web registration (WEBCODE <code>)"
+   ],
+   [
+    "HOLD",
+    2,
+    false,
+    "Held mails (Sysop) [R|OK|DEL|UNDO] <no>"
+   ],
+   [
+    "LH",
+    2,
+    false,
+    "List held mails (Sysop)"
+   ],
+   [
+    "RH",
+    2,
+    false,
+    "Read a held mail (Sysop) <no>"
+   ],
+   [
+    "RE",
+    2,
+    false,
+    "Release held mails (Sysop) <no>"
+   ],
+   [
+    "KH",
+    2,
+    false,
+    "Discard held mails (Sysop) <no>"
    ]
   ]
  },
@@ -1360,6 +1430,11 @@
    "AT": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "\r # The system does not know this command !\r",
+   "AUD": "\r # The system does not know this command !\r",
+   "AUDI": "\r # The system does not know this command !\r",
+   "AUDIT": "\r # The system does not know this command !\r",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "\r # The system does not know this command !\r",
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
@@ -1664,6 +1739,11 @@
    "AT": "\r # The system does not know this command !\r",
    "ATR": "\r # The system does not know this command !\r",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "\r # The system does not know this command !\r",
+   "AUD": "\r # The system does not know this command !\r",
+   "AUDI": "\r # The system does not know this command !\r",
+   "AUDIT": "\r # The system does not know this command !\r",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "\r # The system does not know this command !\r",
    "AXI": "\r # The system does not know this command !\r",
    "AXIP": "\r # The system does not know this command !\r",
@@ -2328,6 +2408,12 @@
     "Station dump (Sysop) [<call>]"
    ],
    [
+    "AUDIT",
+    2,
+    false,
+    "Events and log ring (Sysop) [n] [ALL|LOG|EV] [text]"
+   ],
+   [
     "CHLIST",
     3,
     false,
@@ -2413,6 +2499,7 @@
    "FT",
    "DEBUG",
    "DUMP",
+   "AUDIT",
    "NODES",
    "DEST",
    "ROUTES",
@@ -2436,7 +2523,7 @@
    "DAMA",
    "TNLOG"
   ],
-  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r ECHO       = Echo: send the text back\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r C!         = Connect without MH path lookup\r CH         = Send a short message to another channel\r CONNECT    = Connect to another station\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r MONITOR    = Monitor: watch the traffic of a port\r PORT       = Ports of this station\r TALK       = Talk to another user of this node\r TIME       = Date and time of this node\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r AXIP       = AXIP MH list\r DXLIST     = DX / tracer alarm list\r LMH        = Long MH list with details\r MH         = MH list: stations heard\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r FS         = File area: list and fetch files\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r ATR        = APRS tracer: last results\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: lobby, poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- Routing (NET/ROM, FlexNet) --\r DEST       = FlexNet destinations\r L3MHEARD   = Heard NET/ROM nodes (layer 3)\r L4PARMS    = L4 parameters of N- links\r LINKS      = Configured links of this node\r NODES      = NET/ROM nodes known to this node\r PARMS      = Routing parameters\r ROUTES     = Routing links (neighbours)\r ROUTING    = Routing status, circuits and change log (PoPT)\r-- IP --\r ARP        = ARP table (IP address to call)\r IPADDR     = IP address of this node\r IPROUTE    = IP routes of this node\r IPSTAT     = IP statistics\r KERNELIF   = Kernel IP interface (Linux TUN)\r PING       = Ping an IP address over the packet network\r-- Sysop --\r DAMA       = DAMA diagnosis (sysop)\r DEBUG      = Station debug (sysop)\r DUMP       = Station dump (sysop)\r EXTPROC    = External programs (sysop)\r FT         = File transfers (sysop)\r LOGOUT     = End the sysop login\r MESH       = Mesh chat (sysop)\r SEC        = Security system: bans, call blocks, events\r SYS        = Sysop login (BayCom procedure)\r TEXT       = Station text variants (sysop)\r TNLOG      = Telnet access log (sysop)\r WEBUSER    = Web accounts of the BBS web (sysop)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
+  "help": "\r=== Help ===\r-- General --\r ?          = Short help: command names or one line\r BELL       = Call the sysop\r BYE        = Bye: disconnect from this station (same as QUIT)\r ECHO       = Echo: send the text back\r HELP       = Help: commands and detail pages\r QUIT       = Quit: disconnect from this station\r-- Node / connect --\r ALIAS      = Command aliases and local stations\r C!         = Connect without MH path lookup\r CH         = Send a short message to another channel\r CONNECT    = Connect to another station\r CONV       = Converse: enter the local converse (chat) of this station\r LCSTATUS   = Connected terminal channels (detailed)\r MONITOR    = Monitor: watch the traffic of a port\r PORT       = Ports of this station\r TALK       = Talk to another user of this node\r TIME       = Date and time of this node\r USER       = Users: connections of this node (TNN), U + tables\r-- MH / heard --\r AXIP       = AXIP MH list\r DXLIST     = DX / tracer alarm list\r LMH        = Long MH list with details\r MH         = MH list: stations heard\r PATH       = Known paths to a station (from the MH data)\r-- Statistics --\r BWSTAT     = Band utilization of the last 10 minutes\r CHIST      = Connect history of the last 30 days\r CSTAT      = Connect statistics of the last 7 days\r PSTAT      = Port statistics (frames, bytes, load)\r RTT        = Packet round trip time measurement\r-- Info --\r FS         = File area: list and fetch files\r INFO       = Info text of this station\r LINFO      = Long info text of this station\r NEWS       = News of this station\r POPT       = PoPT banner\r VERSION    = PoPT version\r-- User data --\r EMAIL      = Set or show your e-mail address\r LOC        = Set or show your QTH locator\r NAME       = Set or show your name\r PRMAIL     = Set or show your packet radio mail address\r QTH        = Set or show your QTH (place)\r UDB        = User database: entry or search\r WEB        = Set or show your web page\r ZIP        = Set or show your ZIP code\r-- APRS --\r ACHAT      = APRS chat / messenger\r ACLEAR     = Delete your APRS messages\r AMSGS      = Your APRS messages\r ATR        = APRS tracer: last results\r WX         = Weather stations (APRS)\r-- CLI settings --\r ENCODER    = Set the text encoding\r LANG       = Change the language of the CLI texts\r OP         = Page stop: lines per page\r UMLAUT     = Detect your text encoding from an umlaut\r-- Games --\r GAME       = Games: lobby, poker, chess, checkers, mill, four in a row ...\r POKER      = Poker (Texas Hold'em) against the computer\r-- Routing (NET/ROM, FlexNet) --\r DEST       = FlexNet destinations\r L3MHEARD   = Heard NET/ROM nodes (layer 3)\r L4PARMS    = L4 parameters of N- links\r LINKS      = Configured links of this node\r NODES      = NET/ROM nodes known to this node\r PARMS      = Routing parameters\r ROUTES     = Routing links (neighbours)\r ROUTING    = Routing status, circuits and change log (PoPT)\r-- IP --\r ARP        = ARP table (IP address to call)\r IPADDR     = IP address of this node\r IPROUTE    = IP routes of this node\r IPSTAT     = IP statistics\r KERNELIF   = Kernel IP interface (Linux TUN)\r PING       = Ping an IP address over the packet network\r-- Sysop --\r AUDIT      = Event list and log ring (sysop)\r DAMA       = DAMA diagnosis (sysop)\r DEBUG      = Station debug (sysop)\r DUMP       = Station dump (sysop)\r EXTPROC    = External programs (sysop)\r FT         = File transfers (sysop)\r LOGOUT     = End the sysop login\r MESH       = Mesh chat (sysop)\r SEC        = Security system: bans, call blocks, events\r SYS        = Sysop login (BayCom procedure)\r TEXT       = Station text variants (sysop)\r TNLOG      = Telnet access log (sysop)\r WEBUSER    = Web accounts of the BBS web (sysop)\r ? <cmd> = one line, HELP <cmd> = details, HELP INDEX = topics\r\r",
   "resolve_basic": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
@@ -2467,6 +2554,11 @@
    "AT": "ATR",
    "ATR": "ATR",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "\r # The system does not know this command !\r",
+   "AUD": "\r # The system does not know this command !\r",
+   "AUDI": "\r # The system does not know this command !\r",
+   "AUDIT": "\r # The system does not know this command !\r",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "AXIP",
    "AXI": "AXIP",
    "AXIP": "AXIP",
@@ -2848,7 +2940,7 @@
   "resolve_full": {
    "?": "?",
    "?X": "\r # The system does not know this command !\r",
-   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS ARP ?\r",
+   "A": "\r # The system does not know this command !\r # AXIP ATR ACHAT AMSGS ACLEAR ALIAS AUDIT ARP ?\r",
    "AC": "ACHAT",
    "ACH": "ACHAT",
    "ACHA": "ACHAT",
@@ -2875,6 +2967,11 @@
    "AT": "ATR",
    "ATR": "ATR",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "AUDIT",
+   "AUD": "AUDIT",
+   "AUDI": "AUDIT",
+   "AUDIT": "AUDIT",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "AXIP",
    "AXI": "AXIP",
    "AXIP": "AXIP",
@@ -3253,7 +3350,7 @@
    "ZIP": "ZIP",
    "ZIPX": "\r # The system does not know this command !\r"
   },
-  "shelp": "\r # ? ACHAT ACLEAR ALIAS AMSGS ARP ATR AXIP BELL BWSTAT BYE C! \r # CH CHIST CONNECT CONV CSTAT DAMA DEBUG DEST DUMP DXLIST \r # ECHO EMAIL ENCODER EXTPROC FS FT GAME HELP INFO IPADDR \r # IPROUTE IPSTAT KERNELIF L3MHEARD L4PARMS LANG LCSTATUS \r # LINFO LINKS LMH LOC LOGOUT MESH MH MONITOR NAME NEWS NODES \r # OP PARMS PATH PING POKER POPT PORT PRMAIL PSTAT QTH QUIT \r # ROUTES ROUTING RTT SEC SYS TALK TEXT TIME TNLOG UDB \r # UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
+  "shelp": "\r # ? ACHAT ACLEAR ALIAS AMSGS ARP ATR AUDIT AXIP BELL BWSTAT \r # BYE C! CH CHIST CONNECT CONV CSTAT DAMA DEBUG DEST DUMP \r # DXLIST ECHO EMAIL ENCODER EXTPROC FS FT GAME HELP INFO \r # IPADDR IPROUTE IPSTAT KERNELIF L3MHEARD L4PARMS LANG LCSTATUS \r # LINFO LINKS LMH LOC LOGOUT MESH MH MONITOR NAME NEWS \r # NODES OP PARMS PATH PING POKER POPT PORT PRMAIL PSTAT \r # QTH QUIT ROUTES ROUTING RTT SEC SYS TALK TEXT TIME TNLOG \r # UDB UMLAUT USER VERSION WEB WEBUSER WX ZIP \r\r",
   "table": [
    [
     "QUIT",
@@ -3640,6 +3737,12 @@
     "Station dump (Sysop) [<call>]"
    ],
    [
+    "AUDIT",
+    2,
+    false,
+    "Events and log ring (Sysop) [n] [ALL|LOG|EV] [text]"
+   ],
+   [
     "NODES",
     1,
     false,
@@ -3873,6 +3976,11 @@
    "AT": "ATR",
    "ATR": "ATR",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "\r # The system does not know this command !\r",
+   "AUD": "\r # The system does not know this command !\r",
+   "AUDI": "\r # The system does not know this command !\r",
+   "AUDIT": "\r # The system does not know this command !\r",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "AXIP",
    "AXI": "AXIP",
    "AXIP": "AXIP",
@@ -4159,6 +4267,11 @@
    "AT": "ATR",
    "ATR": "ATR",
    "ATRX": "\r # The system does not know this command !\r",
+   "AU": "\r # The system does not know this command !\r",
+   "AUD": "\r # The system does not know this command !\r",
+   "AUDI": "\r # The system does not know this command !\r",
+   "AUDIT": "\r # The system does not know this command !\r",
+   "AUDITX": "\r # The system does not know this command !\r",
    "AX": "AXIP",
    "AXI": "AXIP",
    "AXIP": "AXIP",
@@ -4797,6 +4910,12 @@
     3,
     false,
     "Station dump (Sysop) [<call>]"
+   ],
+   [
+    "AUDIT",
+    2,
+    false,
+    "Events and log ring (Sysop) [n] [ALL|LOG|EV] [text]"
    ]
   ]
  }

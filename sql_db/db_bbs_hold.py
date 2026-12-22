@@ -1,0 +1,206 @@
+"""
+Held incoming mails (R41; DEV-BBS SKIZZE_HELD_MAILS, interface BBS>DB-20, DB>BBS-19/-20; DB part DEV-DB).
+
+A mail the BBS holds arrives with flag 'H' (bbs_insert_msg_fm_fwd). The sysop releases it ('H' -> '$', the BBS
+forwards it), discards it ('H' -> 'DL') or restores a discarded one ('DL' -> 'H'). Tables (group 'bbs', new
+tables only - migration rule 1, pms_in_msg keeps its columns):
+
+  pms_in_hold   reason of a held mail, one row per MSGID; stays after release/discard (restore shows it again)
+  pms_hold_log  one row per change: ts (epoch), bid, msgid, action, reason, by_call, via
+
+Index idx_pmsin_flag (flag, MSGID): the BBS worker counts the held mails every 60 s; list, get and apply read only
+the rows with the flag they need. A mail held before the update has no pms_in_hold row (reason '') and no
+'hold' log entry.
+Errors: [] / None / 0 when the DB is off, never an exception for that; ValueError for an unknown action or via;
+sql_Error classes on SQL errors.
+"""
+import time
+
+HOLD_REASON_MAX = 16
+HOLD_CALL_MAX = 12
+HOLD_BID_MAX = 20
+HOLD_LIST_DEFAULT = 200
+HOLD_LOG_LIST_DEFAULT = 100
+HOLD_LIST_MAX = 1000
+HOLD_LOG_KEEP_DAYS = 90             # default of db_maint_cfg.bbs_hold_log_keep_days (0 = never delete)
+HOLD_LOG_KEEP_DAYS_MAX = 3650
+HOLD_PRUNE_CHUNK = 1000
+# action -> (flag before, flag after)
+HOLD_ACTIONS = {
+    'release': ('H', '$'),
+    'discard': ('H', 'DL'),
+    'restore': ('DL', 'H'),
+}
+HOLD_VIA = ('BOX', 'NODE', 'GUI', 'WEB', '')
+_HOLD_TABLES = ('pms_in_hold', 'pms_hold_log')
+
+_COLS = ("m.MSGID, m.BID, m.from_call, m.from_bbs, m.to_call, m.to_bbs, m.typ, m.subject, m.size, "
+         "COALESCE(h.reason, ''), m.rx_time")
+_FROM = "FROM pms_in_msg m LEFT JOIN pms_in_hold h ON h.MSGID = m.MSGID "
+
+
+def _limit(value, default) -> int:
+    """ 1..HOLD_LIST_MAX; anything unreadable gives the default. """
+    if isinstance(value, bool):
+        return default
+    try:
+        value = int(value)
+    except (TypeError, ValueError):
+        return default
+    return max(1, min(value, HOLD_LIST_MAX))
+
+
+def hold_log_keep_days(value) -> int:
+    """ Same rule as db_maint_cfg (cfg/db_cfg.py): unreadable or negative -> default, above the limit -> the limit,
+        0 = never delete. """
+    if isinstance(value, bool):
+        return HOLD_LOG_KEEP_DAYS
+    try:
+        days = int(value)
+    except (TypeError, ValueError):
+        return HOLD_LOG_KEEP_DAYS
+    if days < 0:
+        return HOLD_LOG_KEEP_DAYS
+    return min(days, HOLD_LOG_KEEP_DAYS_MAX)
+
+
+class BbsHoldMixin:
+    _hold_ready = False
+
+    def _hold_tables(self) -> bool:
+        """ Creates pms_in_hold/pms_hold_log if missing (normally done by check_tables_exists('bbs') at start).
+            Outside any transaction: a CREATE TABLE commits on MySQL. False if the DB is off. """
+        if self._hold_ready:
+            return self.db is not None
+        tables = self._call_backend(lambda db: db.get_all_tables())
+        if tables is None:
+            return False
+        have = {str(t).lower() for t in tables}
+        if any(t not in have for t in _HOLD_TABLES):
+            self.check_tables_exists('bbs')
+        self._hold_ready = True
+        return self.db is not None
+
+    def _hold_note(self, msgid, bid: str, reason: str, now: float):
+        """ Inside the insert transaction: reason row and 'hold' log entry of a newly held mail. """
+        self._run("DELETE FROM pms_in_hold WHERE MSGID = %s;", (msgid,), commit=True)
+        self._run("INSERT INTO pms_in_hold (MSGID, BID, reason, ts) VALUES (%s, %s, %s, %s);",
+                  (msgid, bid, reason, now), commit=True)
+        self._hold_log(now, bid, msgid, 'hold', reason, 'system', '')
+
+    def _hold_log(self, now, bid, msgid, action, reason, by_call, via):
+        self._run("INSERT INTO pms_hold_log (ts, bid, msgid, action, reason, by_call, via) "
+                  "VALUES (%s, %s, %s, %s, %s, %s, %s);",
+                  (float(now), bid, msgid, action, reason, by_call, via), commit=True)
+
+    # ------------------------------------------------------------------------------------------- reading
+    def bbs_hold_list(self, limit=HOLD_LIST_DEFAULT) -> list:
+        """ Held mails, oldest first: [(MSGID, BID, from_call, from_bbs, to_call, to_bbs, typ, subject, size,
+            hold_reason, rx_time)]. [] if the DB is off. """
+        if not self._hold_tables():
+            return []
+        rows = self._run(f"SELECT {_COLS} {_FROM}WHERE m.flag = 'H' ORDER BY m.MSGID LIMIT %s;",
+                         (_limit(limit, HOLD_LIST_DEFAULT),))
+        return [tuple(r) for r in rows or ()]
+
+    def bbs_hold_counts(self):
+        """ (count, personal, bulletins, oldest rx_time or None) of the held mails, one query; None if the DB is off.
+            Runs every 60 s in the BBS worker (index idx_pmsin_flag). """
+        rows = self._run("SELECT COUNT(*), "
+                         "SUM(CASE WHEN typ = 'P' THEN 1 ELSE 0 END), "
+                         "SUM(CASE WHEN typ = 'B' THEN 1 ELSE 0 END), "
+                         "MIN(rx_time) "
+                         "FROM pms_in_msg WHERE flag = 'H';")
+        if not rows:
+            return None
+        count, pn, bl, oldest = rows[0]
+        return int(count or 0), int(pn or 0), int(bl or 0), oldest
+
+    def bbs_hold_get(self, bid: str):
+        """ One held or discarded mail: (MSGID, BID, from_call, from_bbs, to_call, to_bbs, typ, subject, size,
+            hold_reason, rx_time, header, msg, path, flag), or None (other flag, unknown BID, DB off). """
+        if not bid or not self._hold_tables():
+            return None
+        rows = self._run(f"SELECT {_COLS}, m.header, m.msg, m.path, m.flag {_FROM}"
+                         "WHERE m.flag IN ('H', 'DL') AND m.BID = %s ORDER BY m.MSGID DESC LIMIT 1;",
+                         (str(bid)[:HOLD_BID_MAX],))
+        return tuple(rows[0]) if rows else None
+
+    def bbs_hold_log_list(self, limit=HOLD_LOG_LIST_DEFAULT) -> list:
+        """ [(ts, bid, msgid, action, reason, by_call, via)], newest first; [] if the DB is off. """
+        if not self._hold_tables():
+            return []
+        rows = self._run("SELECT ts, bid, msgid, action, reason, by_call, via FROM pms_hold_log "
+                         "ORDER BY id DESC LIMIT %s;", (_limit(limit, HOLD_LOG_LIST_DEFAULT),))
+        return [tuple(r) for r in rows or ()]
+
+    # ------------------------------------------------------------------------------------------- writing
+    def bbs_hold_apply(self, bids, action: str, by_call: str = '', via: str = '', now=None) -> list:
+        """
+        release ('H' -> '$'), discard ('H' -> 'DL') or restore ('DL' -> 'H', only if the last log entry of the BID
+        is 'discard': only mails that were held). One transaction; a BID changes only while it still has the flag
+        before (GUI and CLI at the same time: the second caller gets []). One log entry per changed mail, reason =
+        its hold reason. Returns the BIDs really changed, in the given order; [] if the DB is off.
+        ValueError for an unknown action or via.
+        """
+        if action not in HOLD_ACTIONS:
+            raise ValueError(f"bbs_hold_apply: unknown action {action!r}")
+        via = str(via or '').upper()
+        if via not in HOLD_VIA:
+            raise ValueError(f"bbs_hold_apply: unknown via {via!r}")
+        by_call = str(by_call or '').strip().upper()[:HOLD_CALL_MAX]
+        wanted = []
+        for bid in bids or ():
+            bid = str(bid or '').strip()[:HOLD_BID_MAX]
+            if bid and bid not in wanted:
+                wanted.append(bid)
+        if not wanted or not self._hold_tables():
+            return []
+        flag_from, flag_to = HOLD_ACTIONS[action]
+        now = time.time() if now is None else float(now)
+        changed = []
+        with self.transaction():
+            for bid in wanted:
+                rows = self._run("SELECT m.MSGID, COALESCE(h.reason, '') " + _FROM +
+                                 "WHERE m.flag = %s AND m.BID = %s ORDER BY m.MSGID;", (flag_from, bid))
+                if not rows:
+                    continue
+                if action == 'restore':
+                    last = self._run("SELECT action FROM pms_hold_log WHERE bid = %s ORDER BY id DESC LIMIT 1;",
+                                     (bid,))
+                    if not last or last[0][0] != 'discard':
+                        continue
+                # the lock of the transaction keeps a second caller out between the SELECT and this UPDATE
+                self._run("UPDATE pms_in_msg SET flag = %s WHERE flag = %s AND BID = %s;",
+                          (flag_to, flag_from, bid), commit=True)
+                for msgid, reason in rows:
+                    self._hold_log(now, bid, msgid, action, reason, by_call, via)
+                changed.append(bid)
+        return changed if self.db is not None else []
+
+    def bbs_hold_log_prune(self, days=HOLD_LOG_KEEP_DAYS, now=None, should_stop=None):
+        """
+        Deletes log entries older than `days` (0 = nothing) in portions of HOLD_PRUNE_CHUNK, and the reason rows of
+        mails that no longer exist. Called by the night job (db_maint_cfg.bbs_hold_log_keep_days). Returns the number
+        of log rows deleted, None if the DB is off. should_stop() is checked between the portions.
+        """
+        days = hold_log_keep_days(days)
+        if not self._hold_tables():
+            return None
+        if not days:
+            return 0
+        cutoff = (time.time() if now is None else float(now)) - days * 86400
+        deleted = 0
+        while not (should_stop and should_stop()):
+            rows = self._run("SELECT id FROM pms_hold_log WHERE ts < %s ORDER BY ts, id LIMIT %s;",
+                             (cutoff, HOLD_PRUNE_CHUNK))
+            if not rows:
+                break
+            ids = [r[0] for r in rows]
+            marks, data = self._in_list(ids)
+            self._run(f"DELETE FROM pms_hold_log WHERE id IN {marks};", data, commit=True)
+            deleted += len(ids)
+            if len(ids) < HOLD_PRUNE_CHUNK:
+                break
+        self._run("DELETE FROM pms_in_hold WHERE MSGID NOT IN (SELECT MSGID FROM pms_in_msg);", commit=True)
+        return deleted if self.db is not None else None

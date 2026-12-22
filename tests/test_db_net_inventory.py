@@ -184,6 +184,59 @@ class NetCases:
         with self.assertRaises(ValueError):
             self.db.net_inventory_purge({'nope': T0})
 
+    def seen(self, call, day, src='NR', port_id=-1, n=1):
+        return dict(day=day, callsign=call, src=src, port_id=port_id, n=n, first_ts=T0, last_ts=T0)
+
+    def test_purge_per_source(self):
+        # R41 S5: AIS 30 days, '*' 90 days; a source of its own without '*' keeps the others
+        old, older = '2026-11-20', '2026-09-01'                   # 33 and 113 days before T0
+        self.db.net_seen_day_add([self.seen('MD1ABC', d, src) for d in (old, older, DAY) for src in ('AIS', 'MH', 'NR')])
+        cut30, cut90 = T0 - 30 * 86400, T0 - 90 * 86400
+        self.assertEqual(self.db.net_inventory_purge({'net_seen_day': {'AIS': cut30}}, pause=0), {'net_seen_day': 2})
+        self.assertEqual(self.db.net_inventory_purge({'net_seen_day': {'AIS': cut30, '*': cut90}}, chunk=1, pause=0),
+                         {'net_seen_day': 2})                    # MH and NR of `older`
+        left = sorted((r['day'], r['src']) for r in self.db.net_seen_call('MD1ABC', since='2000-01-01'))
+        self.assertEqual(left, [(old, 'MH'), (old, 'NR'), (DAY, 'AIS'), (DAY, 'MH'), (DAY, 'NR')])
+        self.assertEqual(self.db.net_inventory_purge({'net_seen_day': {'*': cut30}}, pause=0), {'net_seen_day': 2})
+        self.assertEqual(self.db.net_inventory_purge({'net_seen_day': T0 + 86400}, pause=0), {'net_seen_day': 3})
+
+    def test_purge_pos_mobile(self):
+        self.db.net_pos_hist_add([dict(callsign='MD1ABC', ts=T0 - d * 86400 - m, lat=52.0, lon=11.0, src='ARF', mobile=m)
+                                  for d in (10, 40, 400) for m in (0, 1)])
+        res = self.db.net_inventory_purge({'net_pos_hist': {'mobile': T0 - 30 * 86400, '*': T0 - 365 * 86400}},
+                                          pause=0)
+        self.assertEqual(res, {'net_pos_hist': 3})               # mobile 40 + 400 days, fixed 400 days
+        left = sorted((r[0], r[1]) for r in self.db._run("SELECT ts, mobile FROM net_pos_hist;"))
+        self.assertEqual(left, [(T0 - 40 * 86400, 0), (T0 - 10 * 86400 - 1, 1), (T0 - 10 * 86400, 0)])
+
+    def test_purge_bad_cutoffs(self):
+        self.db.net_seen_day_add([self.seen('MD1ABC', '2026-01-01')])
+        for cutoffs in ({'net_event': {'*': T0}}, {'net_pos_hist': {'fixed': T0}},
+                        {'net_seen_day': {'TOOLONG': T0}}, {'net_seen_day': {'AIS': 'x'}},
+                        {'net_seen_day': T0, 'net_event': None}):
+            with self.subTest(cutoffs=cutoffs), self.assertRaises(ValueError):
+                self.db.net_inventory_purge(cutoffs, pause=0)
+        self.assertEqual(len(self.db.net_seen_call('MD1ABC', since='2000-01-01')), 1)   # nothing deleted
+
+    def test_seen_call(self):
+        self.db.net_seen_day_add([self.seen('MD1ABC', DAY, 'MH', 1, 3), self.seen('MD1ABC', DAY, 'MH', 2),
+                                  self.seen('MD1ABC-7', '2026-12-20', 'ARF'), self.seen('MD1ABCD', DAY),
+                                  self.seen('MD1AB', DAY), self.seen('MD1ABC', '2025-01-01')])
+        got = self.db.net_seen_call('md1abc', since='2026-12-01')
+        self.assertEqual([(r['day'], r['src'], r['port_id'], r['n']) for r in got],
+                         [(DAY, 'MH', 1, 3), (DAY, 'MH', 2, 1)])
+        self.assertEqual(set(got[0]), {'day', 'callsign', 'src', 'port_id', 'n', 'first_ts', 'last_ts', 'frames',
+                                       'bytes'})
+        base = self.db.net_seen_call('MD1ABC-3', since=T0 - 10 * 86400, base=True)
+        self.assertEqual([(r['day'], r['callsign']) for r in base],
+                         [('2026-12-20', 'MD1ABC-7'), (DAY, 'MD1ABC'), (DAY, 'MD1ABC')])
+        self.assertEqual(len(self.db.net_seen_call('MD1ABC', now=T0)), 2)                  # 400 days: not 2025
+        self.assertEqual(len(self.db.net_seen_call('MD1ABC', since='2024-01-01')), 3)
+        self.assertEqual(self.db.net_seen_call(''), [])
+        for bad in ('23.12.2026', [1], True):
+            with self.subTest(since=bad), self.assertRaises(ValueError):
+                self.db.net_seen_call('MD1ABC', since=bad)
+
     def test_node_profile(self):
         # T1 (USERDB>DB-10): the core writes the finished row; None is stored (cand_key cleared), first/last min/max
         self.assertEqual(self.db.net_node_profile_upsert([profile('MD1BOX', cand_key='fbb 7.0', cand_n=1)]), 1)
@@ -242,6 +295,17 @@ class NetCases:
         self.assertEqual(list(self.db.net_node_profile_get(['MD1ABC'])), ['MD1ABC'])
         self.assertEqual(list(self.db.net_station_get(['MD1ABC'])), ['MD1ABC'])  # old rows kept
 
+    def test_purge_without_inventory_creates_nothing(self):
+        # CORE>DB-5: the night job purges also with the inventory off; a DB that never had it stays untouched
+        self.assertEqual(self.db.net_inventory_purge({'net_event': T0, 'net_station': T0}, pause=0), {})
+        tables = {str(t).lower() for t in self.db._call_backend(lambda db: db.get_all_tables())}
+        self.assertFalse({t for t in tables if t.startswith('net_')}, tables)
+        with self.assertRaises(ValueError):
+            self.db.net_inventory_purge({'nope': T0})
+        self.db.net_station_upsert([station('MD1OLD', last_seen=T0 - 1000)])
+        self.db._net_ready = False                                          # next start: marker is set now
+        self.assertEqual(self.db.net_inventory_purge({'net_station': T0}, pause=0), {'net_station': 1})
+
     def test_marker_and_values_are_bound(self):
         evil = "X');DROP--"
         self.db.net_station_upsert([station('MD1ABC', alias=evil[:10])])
@@ -280,6 +344,7 @@ class TestNetDbOff(unittest.TestCase):
         self.assertEqual(db.net_links(), [])
         self.assertEqual(db.net_summary(), {})
         self.assertIsNone(db.net_station_info('MD1ABC'))
+        self.assertEqual(db.net_seen_call('MD1ABC'), [])
 
 
 class TestNetMySQL(unittest.TestCase):
@@ -306,6 +371,17 @@ class TestNetMySQL(unittest.TestCase):
         up = [q for q in queries if q.startswith('INSERT INTO net_station')]
         self.assertTrue(up and 'ON DUPLICATE KEY UPDATE' in up[0] and 'GREATEST(' in up[0], up)
         self.assertTrue(any(q.startswith('CREATE TABLE IF NOT EXISTS net_seen_day') for q in queries))
+
+    def test_mysql_dict_purge_and_seen_call(self):
+        db, fake = make_mysql_db(case=self, result=[])
+        db._net_ready = True
+        db.net_inventory_purge({'net_seen_day': {'AIS': T0, '*': T0}, 'net_pos_hist': {'mobile': T0}}, pause=0)
+        db.net_seen_call('MD1ABC', base=True, now=T0)
+        for query, data in fake.queries:
+            self.assertNotIn('AIS', query)
+            self.assertNotIn('MD1ABC', query)
+        counts = [(q, d) for q, d in fake.queries if q.startswith('SELECT COUNT(*) FROM net_seen_day')]
+        self.assertEqual([d for _q, d in counts], [('2026-12-23', 'AIS'), ('2026-12-23', 'AIS')])
 
 
 if __name__ == '__main__':

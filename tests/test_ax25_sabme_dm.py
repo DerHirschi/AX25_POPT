@@ -79,8 +79,8 @@ class TestSabmeAccepted(TestSabmeAnsweredWithDM):
         self.assertEqual((conn.l3_state_id, conn.modulo, conn.parm_MaxFrame), (5, 128, 32))
 
     def test_sabme_without_poll_gets_dm(self):
-        conn, out = self._answer(0x6F)          # SABME, P=0 -> UA too
-        self.assertEqual([o[14] for o in out], [0x73])
+        conn, out = self._answer(0x6F)          # SABME, P=0 -> UA too, F = P = 0 (R41, AX.25 2.2 6.3.1)
+        self.assertEqual([o[14] for o in out], [0x63])
         self.assertEqual(conn.modulo, 128)
 
     def test_sabm_still_accepted(self):

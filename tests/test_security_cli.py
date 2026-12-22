@@ -210,6 +210,21 @@ class TestSecCli(SecCliEnv):
         self.assertIn('unblocked on port 0,1', self.run_sec(node, 'CALL MD3ABC -'))
         self.assertIn('not blocked', self.run_sec(node, 'CALL MD3ABC -'))
 
+    def test_call_patterns(self):
+        """ R41 S6: wildcards in SEC CALL; a broad pattern needs a trailing '!' """
+        node = make_node_cli()
+        self.assertIn('rejected on port 0', self.run_sec(node, 'CALL md2* R 0'))
+        self.assertEqual(self.cfg[0], {'MD2*': 2})
+        self.assertIn('Invalid pattern', self.run_sec(node, 'CALL * R 0'))
+        self.assertIn('Invalid pattern', self.run_sec(node, 'CALL MD1ABCDEFGH* R 0'))
+        out = self.run_sec(node, 'CALL M* I 0')
+        self.assertIn('fewer than 3 fixed characters', out)
+        self.assertNotIn('M*', self.cfg[0])
+        self.assertIn('ignored on port 0', self.run_sec(node, 'CALL M*! I 0'))
+        self.assertEqual(self.cfg[0].get('M*'), 1)
+        self.assertIn('unblocked on port 0', self.run_sec(node, 'CALL md2* - 0'))
+        self.assertNotIn('MD2*', self.cfg[0])
+
     def test_events_and_traffic(self):
         node = make_node_cli()
         for _ in range(3):

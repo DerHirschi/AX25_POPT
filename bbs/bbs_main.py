@@ -30,7 +30,8 @@ from bbs.bbs_fwd_partner import partner_cfg, prime_hosts, why_not_partner
 from bbs import bbs_web_notify
 from bbs import bbs_user_login
 from bbs.bbs_Error import bbsInitError
-from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs.bbs_constant import FWD_RESP_TAB, FWD_RESP_ERR, FWD_RESP_OK, FWD_RESP_HLD, GET_MSG_STRUC, LF, CR, CNTRL_Z
+from bbs.bbs_hold import BBSHold
 # from bbs.bbs_email_server import BBSMailServer
 from bbs.bbs_charset import subject_to_bytes
 from bbs.bbs_fnc import generate_sid, spilt_regio, build_msg_header, get_pathlist_fm_header, encode_fa_header, build_fwd_proposal, \
@@ -311,6 +312,36 @@ class BBS:
         BBS_LOG.info(self._logTag + f'Stop FWD: port {port_id} call {call or "*"}: {len(conns)} session(s)')
         return len(conns)
 
+    # ---- quick switch 'FWD active' (DEV-GUI side frame, GUI>BBS-25/26, user decision 22.12.: saved) ----
+    # Own key fwd_paused, not enable_fwd: enable_fwd off is the PMS mode, which still forwards to the partners
+    # and leaves incoming mail unrouted (no '$'): switched on again, that mail would never be forwarded.
+    FWD_PAUSED_KEY = 'fwd_paused'
+
+    def is_fwd_enabled(self) -> bool:
+        """ False while the forward is paused by the switch; memory only, any thread """
+        return not bool((getattr(self, '_pms_cfg', None) or {}).get(self.FWD_PAUSED_KEY, False))
+
+    def set_fwd_enabled(self, on: bool) -> bool:
+        """ Off: no new outgoing forward (schedule, beacon, reverse), running sessions end on their next turn
+            with FQ (like stop_fwd); a partner that calls us is still served. On: the next schedule run forwards
+            as usual. Saved in the BBS config (no reinit). -> True if the state changed. Any thread. """
+        paused = not bool(on)
+        with self._APPLY_LOCK:
+            cfg = dict(POPT_CFG.get_BBS_cfg() or {})
+            changed = bool(cfg.get(self.FWD_PAUSED_KEY, False)) != paused
+            if changed:
+                cfg[self.FWD_PAUSED_KEY] = paused
+                POPT_CFG.set_BBS_cfg(cfg)
+                POPT_CFG.request_save()
+            if getattr(self, '_pms_cfg', None) is not None:
+                self._pms_cfg[self.FWD_PAUSED_KEY] = paused
+        if paused:
+            conns = self._get_fwd_conns(None, '')
+            for bbs_conn in conns:
+                bbs_conn.request_stop()
+        BBS_LOG.info(self._logTag + f"FWD {'paused' if paused else 'active'} (switch)")
+        return changed
+
     def resume_fwd(self, port_id) -> bool:
         """ PRIO 53 DX mode (E4): ends a port stop of stop_fwd(port_id, until_resume=True); the next schedule run
             forwards as usual. Never lifts the stop of the PoPT exit (port None). -> True if a stop was lifted """
@@ -533,8 +564,7 @@ class BBS:
             for node in snap.get('nodes') or ():
                 if str(node.get('call', '')).upper().split('-')[0] == call and (node.get('best_quality') or 0) > 0:
                     return 'netrom'
-        get_mh = getattr(self._port_handler, 'get_MH', None)
-        mh = get_mh() if callable(get_mh) else None
+        mh = self._get_mh()
         if mh is not None:
             for c in (call, *(f'{call}-{i}' for i in range(1, 16))):
                 if mh.mh_get_data_fm_call(c):
@@ -542,6 +572,16 @@ class BBS:
         if self._mb_rx_sender_known(call):
             return 'beacon'
         return ''
+
+    def _get_mh(self):
+        """ The MH list of the core (CORE>BBS-6): PoPTCore.get_mh() (method); older cores only have get_MH, a
+            property there (the list itself) and a method in guiMain. None if there is none. """
+        handler = self._port_handler
+        get_mh = getattr(handler, 'get_mh', None)
+        if callable(get_mh):
+            return get_mh()
+        mh = getattr(handler, 'get_MH', None)
+        return mh() if callable(mh) else mh
 
     def get_partner_suggestions(self, now: float = None) -> list:
         """ PRIO 58c: suggestions on request (button in the forward settings). Only a list: nothing is saved and
@@ -645,6 +685,31 @@ class BBS:
             BBS_LOG.debug(self._logTag + f'status counts: {ex!r}')
             return
         self._st().set_counts(new=new, hold=max(0, hold))
+        self._held_counts_task()
+
+    def _held_counts_task(self):
+        """ R41: counts of held mails for held_summary() (BBS worker, DB). Before DEV-DB's bbs_hold_counts the
+            summary stays empty (no hint). """
+        if not callable(getattr(self._db, 'bbs_hold_counts', None)):
+            return
+        try:
+            summary = BBSHold(self._db).counts()
+        except Exception as ex:
+            BBS_LOG.debug(self._logTag + f'held counts: {ex!r}')
+            return
+        self._held_summary = summary
+
+    def held_summary(self) -> dict:
+        """ R41 (agreement DEV-CLI CLI>BBS-31): dict(count, pn, bl, oldest_ts) of the held mails, from memory
+            (counted in the BBS worker every 60 s): no DB, no file, no lock; any thread, never blocks.
+            count 0 until the first count: then no hint. """
+        summary = getattr(self, '_held_summary', None) or {}
+        return dict(count=int(summary.get('count', 0) or 0), pn=int(summary.get('pn', 0) or 0),
+                    bl=int(summary.get('bl', 0) or 0), oldest_ts=summary.get('oldest_ts'))
+
+    def get_hold(self) -> BBSHold:
+        """ R41: the facade for held mails (DB calls: not from the port/RX thread) """
+        return BBSHold(self.get_db)
 
     def _30sec_task(self):
         """ Dynamic Timing """
@@ -937,7 +1002,8 @@ class BBS:
                 self._note_beacon_mail(call, base)
         # forward start (F7): only a configured partner with fwd_on_beacon, when it lists one of our calls
         partner_cfg = (self._fwd_cfg or {}).get(base) or {}
-        if not partner_cfg.get('fwd_on_beacon', False) or not self._pms_cfg.get('enable_fwd', True):
+        if not partner_cfg.get('fwd_on_beacon', False) or not self._pms_cfg.get('enable_fwd', True) or \
+                not self.is_fwd_enabled():
             return
         if not set(calls) & {mail_beacon.base_call(c) for c in own}:
             return
@@ -2151,6 +2217,8 @@ class BBS:
     def _exec_fwdQ_task(self):
         log_tag = self._logTag + 'Exec FWD-Q> '
 
+        if not self.is_fwd_enabled():
+            return                                  # paused by the switch: no new outgoing session
         for port_id, fwd_port in self._fwd_ports.items():
             if self.is_fwd_stopping(port_id):
                 continue
@@ -2280,6 +2348,9 @@ class BBS:
         if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
             BBS_LOG.info(self._logTag + f"init_tx_fwd: forward is stopping (J3), no new session")
             return None
+        if not self.is_fwd_enabled():
+            BBS_LOG.info(self._logTag + "init_tx_fwd: forward paused (switch), no new session")
+            return None
         bbs_conn = BBSConnection(self, ax25_conn, tx=True)
         if bbs_conn.e:
             return None
@@ -2292,6 +2363,9 @@ class BBS:
     def init_rev_fwd_conn(self, ax25_conn):
         if self.is_fwd_stopping(getattr(ax25_conn, 'port_id', None)):
             BBS_LOG.info(self._logTag + f"init_rev_fwd_conn: forward is stopping (J3), no new session")
+            return None
+        if not self.is_fwd_enabled():
+            BBS_LOG.info(self._logTag + "init_rev_fwd_conn: forward paused (switch), no new session")
             return None
         if ax25_conn.cli.stat_identifier is None:
             logger.error("No ax25_conn.cli.stat_identifier")
@@ -2869,7 +2943,8 @@ class BBS:
 
     ########################################################################
     # Reject/Hold - Tab
-    def check_reject_tab(self, msg: dict):
+    def _match_reject_rule(self, msg: dict) -> tuple:
+        """ (index, rule) of the first reject rule matching msg, (None, None) if none """
         message_type =   msg.get('message_type', '')
         sender =         msg.get('sender', '')
         sender_bbs =     msg.get('sender_bbs', '')
@@ -2883,7 +2958,7 @@ class BBS:
         # FB P MD2BBS MD2SAW MD2SAW 18248-MD2BBS 502
         # FB B DBO527 SAW STATUS 4CWDBO527004 109836
         # FB B MD2SAW SAW TEST 11139-MD2BBS 5
-        for rule in self._pms_cfg.get('reject_tab', []):
+        for rule_no, rule in enumerate(self._pms_cfg.get('reject_tab', [])):
             rule: dict
             if message_type != rule.get('msg_typ', ''):
                 continue
@@ -2916,9 +2991,21 @@ class BBS:
                     '': ''
                 }.get(rule.get('r_h', ''))
                 """
-                return rule.get('r_h', '')
+                return rule_no, rule
 
-        return ''
+        return None, None
+
+    def check_reject_tab(self, msg: dict):
+        """ Action of the first matching reject rule: 'R' (reject), 'H' (hold) or '' """
+        _index, rule = self._match_reject_rule(msg)
+        return (rule or {}).get('r_h', '') if rule is not None else ''
+
+    def reject_rule_index(self, msg: dict):
+        """ R41 hold reason: index (0 = first) of the matching reject rule with action H, else None """
+        index, rule = self._match_reject_rule(msg)
+        if rule is not None and rule.get('r_h', '') == FWD_RESP_HLD:
+            return index
+        return None
 
     ########################################################################
     # CC - Tab

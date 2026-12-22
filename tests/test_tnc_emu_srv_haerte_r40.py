@@ -6,6 +6,7 @@ SECURITY Härte R40, TNC-EMU-TCP-SRV (ax25Port_TNC_EMU.py): KISS from a client g
   system switched off counts as no whitelist: is_active(), not 'active', which is always True); recv_buff bounded.
 Real security engine (test_security_tcp.TcpEnv), a loopback server socket; addresses RFC 5737.
 """
+import socket
 import unittest
 from unittest import mock
 
@@ -67,10 +68,15 @@ class TestAcceptFailClosed(_Base):
         def accept(*a, **kw):
             seen.append(self.port._tnc_emu_connection)
             return False
-        with mock.patch.object(get_security(), 'accept', side_effect=accept):
+        with mock.patch.object(get_security(), 'accept', side_effect=accept), \
+                self.assertLogs('', 'WARNING') as logs:
             cl = self.connect()
             self.port._rx()
         self.assertEqual(seen, [None])
+        out = '\n'.join(logs.output)
+        self.assertIn('refused', out)
+        self.assertNotIn('127.0.0.1', out)          # fmt_addr masks the host like banned / foreign
+        self.assertIn('host-', out)
         self.assertIsNone(self.port._tnc_emu_connection)
         self.assertTrue(self.closed_by_peer(cl))
         self.assertTrue(callable(real))
@@ -166,7 +172,24 @@ class TestRecvBound(_Base):
         cl.close()
 
 
+class TestNoKissStartToTheClient(_Base):
+    def test_set_param_sends_nothing_and_does_not_raise(self):
+        """ B-0458: this port is the TNC; with set_param on, the old code sent the KISS start to the listening
+            socket (OSError out of _rx). Nothing goes to the client, the link works. """
+        self.port.tnc_protocol.set_param = True
+        cl = self.connect()
+        self.assertIsNone(self.port._rx())                   # accept
+        self.assertIsNotNone(self.port._tnc_emu_connection)
+        self.port.set_kiss_parm()
+        cl.settimeout(0.3)
+        with self.assertRaises(socket.timeout):
+            cl.recv(100)                                    # no KISS start, no parameters
+        cl.sendall(self.port.tnc_protocol.encode_tnc(PAYLOAD, 0))
+        self.assertIn(PAYLOAD, self.rx_all())
+
+
 del TestTncEmuServer, _Base
+
 
 if __name__ == '__main__':
     unittest.main()

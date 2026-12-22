@@ -51,6 +51,7 @@ class NetInventory:
         self._lock = threading.Lock()   # tick against tick (worker vs. direct call in tests)
         self._stop = threading.Event()
         self._thread = None
+        self._stop_hooks = []           # callables run once by stop() (suppliers stop collecting)
 
     # ---- suppliers
     def register_source(self, src: str, take_fn, own_calls_fn=None) -> bool:
@@ -274,6 +275,12 @@ class NetInventory:
         except Exception as ex:
             logger.error(f"NetInventory: last tick failed: {ex!r}")
         self.unregister_profiles()      # no more profiles collected after the stop
+        hooks, self._stop_hooks = self._stop_hooks, []
+        for hook in hooks:
+            try:
+                hook()
+            except Exception as ex:
+                logger.error(f"NetInventory: stop hook failed: {ex!r}")
 
     def _run(self):
         if self._ports_fn is not None:
@@ -313,3 +320,54 @@ def register_netrom(inventory: NetInventory, handler) -> bool:
         fn = getattr(eng, 'own_calls', None)
         return fn() if callable(fn) else ()
     return inventory.register_source('NR', take, own)
+
+
+APRS_SOURCES = ('ARF', 'AIS')
+
+
+def register_aprs(inventory: NetInventory, handler) -> bool:
+    """ APRS as supplier (R41 S4, DEV-APRS ax25aprs/aprs_inventory.AprsInventoryFeed): two sources, APRS over
+        radio ('ARF') and APRS-IS ('AIS'), each with its own switch. The feed is looked up on every take
+        (handler.get_aprs_ais().inventory_feed()), so a restart of the APRS part loses nothing; no APRS object
+        gives nothing. feed.set_sources(active) tells the feed which sources to collect at all: the switched-on
+        ones, again for every new feed object, and none after stop(). The feed itself keeps the IS limits
+        (catalog.AIS_*, and set_ais_day_max(cfg 'ais_day_max') if the feed has it); APRS-IS never raises an alarm
+        (user decision F2), that is the feed's part too. APRS-IS is off by default (src_aprs_is). """
+    active = frozenset(src for src in APRS_SOURCES if inventory._enabled(src))
+    state = {'feed': None}
+
+    def feed():
+        try:
+            ais = handler.get_aprs_ais()
+            fd = ais.inventory_feed() if ais is not None else None
+        except AttributeError:
+            fd = None
+        if fd is not None and fd is not state['feed']:
+            fd.set_sources(set(active))
+            day_max = getattr(fd, 'set_ais_day_max', None)
+            if callable(day_max):
+                day_max(int(inventory.cfg.get('ais_day_max', cat.AIS_DAY_MAX)))
+            state['feed'] = fd
+        return fd
+
+    def taker(src):
+        def take():
+            fd = feed()
+            if fd is None:
+                return []
+            return [b for b in (fd.take(src) or []) if isinstance(b, dict) and b.get('src', src) == src]
+        return take
+
+    def own():
+        fd = feed()
+        return fd.own_calls() if fd is not None else ()
+
+    def stop():
+        fd = state['feed']
+        if fd is not None:
+            fd.set_sources(set())
+
+    ok = all(inventory.register_source(src, taker(src), own) for src in APRS_SOURCES)
+    inventory._stop_hooks.append(stop)
+    feed()
+    return ok

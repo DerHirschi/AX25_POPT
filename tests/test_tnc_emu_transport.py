@@ -24,6 +24,7 @@ class FakeAdmin:
 
 class FakeSecurity:
     active = True
+    enabled = True          # is_active(): the master switch of the security system
 
     def __init__(self, whitelist=None, accept=True, probe_ok=True):
         self.admin = FakeAdmin(whitelist or {'enabled': False, 'nets': []})
@@ -32,6 +33,9 @@ class FakeSecurity:
         self.banned = False
         self.tx_ok = True
         self.calls = []
+
+    def is_active(self):
+        return self.enabled
 
     def register_service(self, *args, **kwargs):
         self.calls.append(('register',) + args)
@@ -91,6 +95,9 @@ class TestHelpers(unittest.TestCase):
         self.assertFalse(whitelist_active(FakeSecurity()))
         self.assertFalse(whitelist_active(FakeSecurity({'enabled': True, 'nets': []})))
         self.assertTrue(whitelist_active(FakeSecurity({'enabled': True, 'nets': [{'net': '192.0.2.0/24'}]})))
+        off = FakeSecurity({'enabled': True, 'nets': [{'net': '192.0.2.0/24'}]})
+        off.enabled = False                 # HAERTE R40: system switched off, 'active' still True
+        self.assertFalse(whitelist_active(off))
 
     def test_make_transport(self):
         self.assertIsInstance(make_transport({'transport': 'pty'}), PtyTransport)

@@ -95,7 +95,10 @@ class ListenSim:
         for p in self._patches:
             p.start()
         logging.disable(logging.CRITICAL)
-        self.medium.add(Radio('D', baud=baud), lambda raw: port._process_rx_buf(self._buf(raw, mcast_srv)))
+        # the MCast server is an AXIP port (UDP): it hears while it relays, frames of A and B do not collide there.
+        # As a half-duplex radio it missed a frame now and then while relaying (timing of R41: T1 floor, poll)
+        self.medium.add(Radio('D', baud=baud, duplex=mcast_srv is not None),
+                        lambda raw: port._process_rx_buf(self._buf(raw, mcast_srv)))
         self.medium.add(Radio('A', baud=baud), self._a_rx)
         self.medium.add(Radio('B', baud=baud), self._b_rx)
         if mcast_srv is None:

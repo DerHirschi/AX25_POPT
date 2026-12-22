@@ -149,7 +149,8 @@ class BBSStatus:
         pms_cfg = dict(bbs.get_pms_cfg() or {})
         regio = str(pms_cfg.get('regio', '') or '')
         user = str(pms_cfg.get('user', '') or '')
-        fwd_on = bool(pms_cfg.get('enable_fwd', True))
+        fwd_paused = bool(pms_cfg.get('fwd_paused', False))       # quick switch 'FWD active' (bbs_main)
+        fwd_on = bool(pms_cfg.get('enable_fwd', True)) and not fwd_paused
         q_vars = dict(bbs.get_bbsQ_vars() or {})
         sessions = {}
         for conn in list(bbs.get_fwd_connections() or []):
@@ -220,6 +221,7 @@ class BBSStatus:
             'bbs_call': user,
             'h_addr': f'{user}.{regio}' if regio else user,
             'fwd_on': fwd_on,
+            'fwd_paused': fwd_paused,
             'active': len(sessions),
             'new': counts.get('new'),
             'hold': counts.get('hold'),             # sysop only
@@ -243,6 +245,8 @@ def format_cli(snap: dict, sysop: bool = False, partner: str = '') -> str:
     if not snap:
         return 'BBS: not available\r'
     head = f"BBS {snap.get('h_addr', '')}  FWD {'on' if snap.get('fwd_on') else 'off'}"
+    if snap.get('fwd_paused'):
+        head += ' (paused)'
     if snap.get('new') is not None:
         head += f"  new {snap['new']}"
     if sysop and snap.get('hold') is not None:

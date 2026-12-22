@@ -8,4 +8,6 @@ jeder Port (Zustand, Wiederholungen, Warteschlangen) und jede AX.25-Verbindung
 (Zustand, V(S)/V(R), offene Frames und Fenster, T1, N2, IRTT). Mit Rufzeichen
 nur dessen Verbindungen (ohne SSID: jede SSID). Nur Zahlen und Zustände,
 nie der Text. Die Tabelle kommt einen Moment später, wenn sie fertig ist.
+Auf einem vollen Knoten kann DUMP allein lang werden (eine Zeile je
+Verbindung); mit Rufzeichen ist es kurz.
 Nur nach dem SYS-Login.

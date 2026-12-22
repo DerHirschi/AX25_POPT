@@ -20,6 +20,9 @@ from gui.settings.port_settings.common import show_state, text_colors
 SECTION_COLUMNS = 5
 
 
+HINT_WRAP = 900     # px: the page room shrinks when the settings tab column is wider (other languages, R40)
+
+
 class ConfigTransferTab(ttk.Frame):
     def __init__(self, tabctl, settings_win):
         ttk.Frame.__init__(self, tabctl, padding=(10, 6))
@@ -48,7 +51,7 @@ class ConfigTransferTab(ttk.Frame):
         frame = ttk.LabelFrame(self, text=self._get('cfg_export_title'), padding=(8, 4))
         frame.grid(row=0, column=0, sticky='we')
         frame.columnconfigure(0, weight=1)
-        ttk.Label(frame, text=self._get('cfg_export_hint'), wraplength=1020, justify='left').grid(
+        ttk.Label(frame, text=self._get('cfg_export_hint'), wraplength=HINT_WRAP, justify='left').grid(
             row=0, column=0, sticky='w')
 
         sections = ttk.Frame(frame)
@@ -72,8 +75,9 @@ class ConfigTransferTab(ttk.Frame):
         self._strip_var.trace_add('write', lambda *_args: self._update_export_form())
         ttk.Checkbutton(options, text=self._get('cfg_with_secrets'), variable=self._secrets_var).grid(
             row=0, column=2, sticky='w', padx=(0, 14))
+        # below 'with secrets': in one row they were 33 px too wide in PT with DejaVu +10 % (R40, all languages)
         ttk.Checkbutton(options, text=self._get('cfg_strip_addresses'), variable=self._strip_var).grid(
-            row=0, column=3, sticky='w')
+            row=1, column=2, sticky='w', padx=(0, 14))
         self._secrets_warn = ttk.Label(frame, anchor='w')
         self._secrets_warn.grid(row=3, column=0, sticky='w')
 
@@ -120,7 +124,7 @@ class ConfigTransferTab(ttk.Frame):
         frame.grid(row=1, column=0, sticky='nsew', pady=(4, 0))
         frame.columnconfigure(0, weight=1)
         frame.rowconfigure(3, weight=1)
-        ttk.Label(frame, text=self._get('cfg_import_hint'), wraplength=1020, justify='left').grid(
+        ttk.Label(frame, text=self._get('cfg_import_hint'), wraplength=HINT_WRAP, justify='left').grid(
             row=0, column=0, sticky='w')
 
         head = ttk.Frame(frame)
@@ -177,7 +181,7 @@ class ConfigTransferTab(ttk.Frame):
         self._mode_box.grid(row=0, column=2, sticky='w')
         self._mode_box.bind('<<ComboboxSelected>>', lambda _e: self._on_mode_change())
 
-        ttk.Label(frame, text=self._get('cfg_modes_hint'), wraplength=1020, justify='left').grid(
+        ttk.Label(frame, text=self._get('cfg_modes_hint'), wraplength=HINT_WRAP, justify='left').grid(
             row=4, column=0, sticky='w', pady=(4, 0))
         action = ttk.Frame(frame)
         action.grid(row=5, column=0, sticky='we', pady=(4, 0))
@@ -283,6 +287,10 @@ class ConfigTransferTab(ttk.Frame):
         if row is None:
             return
         self._import_form['selected'][row['name']] = bool(self._sel_var.get())
+        if row['name'] in model.PREVIEW_DEPENDS_ON:
+            # other sections depend on this choice (automation rules on ports of the same file)
+            self._refresh_rows(select=row['name'])
+            return
         self._tree.set(row['name'], 'sel', '☑' if self._sel_var.get() else '☐')
         self._update_import_btn()
 
@@ -309,6 +317,9 @@ class ConfigTransferTab(ttk.Frame):
         kept_line = [self._get('cfg_import_kept_local').format(model.kept_local_text(kept))] if kept else []
         if weaker:
             kept_line.append(self._get('cfg_import_weaker').format(model.kept_local_text(weaker)))
+        if row.get('refused'):
+            # automation rules not taken (GPIO, unknown port, schema): R41
+            kept_line.append(self._get('cfg_import_refused').format(model.kept_local_text(row['refused'])))
         if not row['changes']:
             self._set_details([self._get(row['label_key']) + ': ' + self._get('cfg_no_changes')] + kept_line)
             return
@@ -352,6 +363,9 @@ class ConfigTransferTab(ttk.Frame):
         if result.get('weaker'):
             # security rule modes weaker than locally: taken, the user checks them (R27)
             text += '\n' + self._get('cfg_import_weaker').format(model.kept_local_text(result['weaker']))
+        if result.get('refused'):
+            # automation rules not taken (R41)
+            text += '\n' + self._get('cfg_import_refused').format(model.kept_local_text(result['refused']))
         self._sys_msg(text)
         messagebox.showinfo(self._get('cfg_import_title'), text, parent=self)
         # the other tabs still hold the old values: rebuild them (this tab included)

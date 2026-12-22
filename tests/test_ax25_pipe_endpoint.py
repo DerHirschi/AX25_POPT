@@ -182,7 +182,7 @@ class TestS6ConnHooks(unittest.TestCase):
 
     def _conn(self):
         conn = AX25Conn.__new__(AX25Conn)
-        conn.__dict__.update(uid='u', app_bind=None, ft_obj=None, ft_queue=[], l3_link=None, _pipe=None,
+        conn.__dict__.update(uid='u', app_bind=None, ft_obj=None, ft_queue=[], l3_link=None,
                              parm_PacLen=128, parm_MaxFrame=3, cli=None, cli_type=0, rnr=[])
         conn._port_job = lambda fn, args=(), key=None: fn(*args) or True
         conn._dx_undo = lambda: None
@@ -199,8 +199,8 @@ class TestS6ConnHooks(unittest.TestCase):
         self.assertIs(conn.app_bind, ep)
         self.assertIs(conn.pipe, ep)                    # readers (GUI, connection manager) see the pipe
         self.assertEqual((conn.parm_PacLen, conn.parm_MaxFrame), (64, 2))
-        conn.pipe = 'old'                               # the setter writes the old pipe
-        self.assertEqual((conn.pipe, conn._pipe), ('old', 'old'))
+        with self.assertRaises(AttributeError):
+            conn.pipe = 'old'                           # no setter: the old AX25Pipe is gone (R40 MUSS-3)
 
     def test_close_after_detach_keeps_the_link(self):
         """ TESTWACHE>AX25-3 / CORE>AX25-21: the pipe was removed (link stays); a later close() (backend error,
@@ -247,14 +247,14 @@ class TestS6ConnHooks(unittest.TestCase):
         self.assertTrue(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
         self.assertEqual(conn.cli, 'none-cli')
         self.assertEqual(calls, [(conn, {'pipe_parm_Proto': True})])
-        self.assertIsNone(conn._pipe)                   # no old AX25Pipe
+        self.assertIsNone(conn.pipe)                    # the manager stand-in binds nothing
         conn._popt_handler.pipe_manager.attach_to_conn = lambda c, cfg: 1 / 0
         with self.assertLogs('PoPT', 'ERROR'):
             self.assertFalse(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
         conn._popt_handler = SimpleNamespace()                  # no pipe manager: no old AX25Pipe any more
         with self.assertLogs('PoPT', 'ERROR'):
             self.assertFalse(AX25Conn.set_pipe(conn, {'pipe_parm_Proto': True}))
-        self.assertIsNone(conn._pipe)
+        self.assertIsNone(conn.pipe)
 
     def test_remove_pipe_keeps_the_link(self):
         conn = self._conn()

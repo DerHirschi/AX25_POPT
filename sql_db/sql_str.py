@@ -387,6 +387,34 @@ SQL_CREATE_PMS_IN_MARK_TAB = ("CREATE TABLE IF NOT EXISTS pms_in_mark (\n"
                               "	`ts` varchar(30) NOT NULL,\n"
                               "	PRIMARY KEY (MSGID, mark)\n"
                               ");")
+# Held incoming mails (R41, DEV-BBS SKIZZE_HELD_MAILS, BBS>DB-20, sql_db/db_bbs_hold.py). pms_in_msg stays
+# untouched (migration rule 1): the reason of a held mail lives in pms_in_hold, one row per mail, kept after
+# release/discard so a restore shows it again. pms_hold_log: who released, discarded or restored what (ts = epoch).
+SQL_CREATE_PMS_IN_HOLD_TAB = ("CREATE TABLE IF NOT EXISTS pms_in_hold (\n"
+                              "	`MSGID` int NOT NULL,\n"
+                              "	`BID` varchar(20) NOT NULL,\n"
+                              "	`reason` varchar(16) NOT NULL DEFAULT '',\n"
+                              "	`ts` DOUBLE NOT NULL,\n"
+                              "	PRIMARY KEY (MSGID)\n"
+                              ");")
+_HOLD_LOG_COLS = ("	`ts` DOUBLE NOT NULL,\n"
+                  "	`bid` varchar(20) NOT NULL,\n"
+                  "	`msgid` int NULL,\n"
+                  "	`action` varchar(8) NOT NULL,\n"
+                  "	`reason` varchar(16) NOT NULL DEFAULT '',\n"
+                  "	`by_call` varchar(12) NOT NULL DEFAULT '',\n"
+                  "	`via` varchar(8) NOT NULL DEFAULT ''")
+SQL_CREATE_PMS_HOLD_LOG_TAB = ("CREATE TABLE IF NOT EXISTS pms_hold_log (\n"
+                               "	`id` BIGINT NOT NULL AUTO_INCREMENT,\n"
+                               + _HOLD_LOG_COLS + ",\n"
+                               "	PRIMARY KEY (id),\n"
+                               "	KEY idx_holdlog_ts (ts, id),\n"
+                               "	KEY idx_holdlog_bid (bid, id)\n"
+                               ");")
+SQLITE_CREATE_PMS_HOLD_LOG_TAB = ("CREATE TABLE IF NOT EXISTS pms_hold_log (\n"
+                                  "	`id` INTEGER PRIMARY KEY AUTOINCREMENT,\n"
+                                  + _HOLD_LOG_COLS + "\n"
+                                  ");")
 # Connection history (Autosave V2 S3, sql_db/db_conn_hist.py). time as fixed text with microseconds
 # ('%Y-%m-%d %H:%M:%S.%f'); the UNIQUE key (with disco: CONN and DISCO may share a time) makes the
 # import from popt_cfg.popt repeatable. Pages go by (time, ID).
@@ -507,6 +535,7 @@ SQLITE_BBS_BID_TABLES = {
 # while on a big existing table).
 _PMSIN_TYP_TO_IDX = "CREATE INDEX idx_pmsin_typ_to ON pms_in_msg(typ, to_call, MSGID, flag);"
 _PMSIN_TYP_ID_IDX = "CREATE INDEX idx_pmsin_typ_id ON pms_in_msg(typ, MSGID, flag);"
+_PMSIN_FLAG_IDX = "CREATE INDEX idx_pmsin_flag ON pms_in_msg(flag, MSGID);"
 _APRSWX_CALL_TIME_IDX = "CREATE INDEX idx_aprswx_call_time ON APRSwx(from_call, rx_time);"
 _APRSWX_TIME_CALL_IDX = "CREATE INDEX idx_aprswx_time_call ON APRSwx(rx_time, from_call);"
 
@@ -527,6 +556,11 @@ GROUP_INDEXES = {
         # Same DDL on both backends.
         ('pms_in_msg', 'idx_pmsin_typ_to', _PMSIN_TYP_TO_IDX, _PMSIN_TYP_TO_IDX),
         ('pms_in_msg', 'idx_pmsin_typ_id', _PMSIN_TYP_ID_IDX, _PMSIN_TYP_ID_IDX),
+        # Held mails (R41, BBS>DB-20): count every 60 s in the BBS worker, list, get and apply read only the
+        # rows with this flag. Same DDL on both backends.
+        ('pms_in_msg', 'idx_pmsin_flag', _PMSIN_FLAG_IDX, _PMSIN_FLAG_IDX),
+        ('pms_hold_log', 'idx_holdlog_ts', "CREATE INDEX idx_holdlog_ts ON pms_hold_log(ts, id);", None),
+        ('pms_hold_log', 'idx_holdlog_bid', "CREATE INDEX idx_holdlog_bid ON pms_hold_log(bid, id);", None),
     ),
     'port_stat': (
         ('PortStatistic', 'idx_portstat_port_time', PORT_STATISTIK_IDX, PORT_STATISTIK_IDX),
@@ -548,6 +582,8 @@ SQL_BBS_TABLES = {
     "pms_out_msg": SQL_CREATE_PMS_OUT_MAIL_TAB,
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
     "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
+    "pms_in_hold": SQL_CREATE_PMS_IN_HOLD_TAB,
+    "pms_hold_log": SQL_CREATE_PMS_HOLD_LOG_TAB,
 }
 SQLITE_BBS_TABLES = {
     "pms_in_msg": SQLITE_CREATE_PMS_IN_MAIL_TAB,
@@ -556,6 +592,8 @@ SQLITE_BBS_TABLES = {
     "pms_out_msg": SQLITE_CREATE_PMS_OUT_MAIL_TAB,
     "pms_fwd_q": SQL_CREATE_PMS_FWD_TASK_TAB,
     "pms_in_mark": SQL_CREATE_PMS_IN_MARK_TAB,
+    "pms_in_hold": SQL_CREATE_PMS_IN_HOLD_TAB,
+    "pms_hold_log": SQLITE_CREATE_PMS_HOLD_LOG_TAB,
 }
 USERDB_TABLES = {
     # "user_db": SQL_CREATE_USERDB_TAB,

@@ -1,7 +1,7 @@
 ══════════════════════════════════════════════════════════════════════════
         PoPT – Optionales Paket „meshtastic“ für den Port-Typ MESHTASTIC
 ══════════════════════════════════════════════════════════════════════════
-                  Stand: 20. Dezember 2026 (DEV-Meshtastic)
+                  Stand: 22. Dezember 2026 (DEV-Meshtastic)
 
 Wozu?
   Nur der Port-Typ MESHTASTIC braucht das Python-Paket „meshtastic“.
@@ -14,7 +14,8 @@ Wozu?
   Ohne Paket geht es auch: In den Port-Einstellungen unter „Mesh-Gerät“
   den Treiber „PoPT (eingebaut, Test)“ wählen. Das ist PoPTs eigener Code
   für das Meshtastic-Gerät, er braucht nichts zu installieren. Er ist neu;
-  läuft er mit Ihrem Gerät nicht, zurück auf „Python-Paket meshtastic“.
+  läuft er mit Ihrem Gerät nicht, zurück auf „Python-Paket meshtastic“
+  und gern einen Fehlerbericht schicken (§6).
 
 Rechtliches
   Meshtastic-Geräte im 868-MHz-Band (ISM) funken nicht als Amateurfunk.
@@ -76,3 +77,33 @@ Rechtliches
 
   Ein MESHTASTIC-Port startet nach dem Entfernen nicht mehr (eine
   Fehlerzeile), alles andere läuft weiter.
+
+
+6. Probleme mit dem eingebauten Treiber melden (Lesetest)
+══════════════════════════════════════════════════════════════════════════
+
+  Der eingebaute Treiber „PoPT (eingebaut, Test)“ ist noch nicht an
+  vielen Geräten erprobt; Standard bleibt das Python-Paket. Läuft er bei
+  Ihnen nicht, hilft ein Lesetest mit tools/meshtastic_probe.py beim
+  Fehlerbericht. Er braucht das Paket „meshtastic“ nicht.
+
+  Was er tut: verbinden, die Konfiguration des Geräts abfragen, eine Weile
+  lauschen und dann eine Zusammenfassung mit Zahlen und Ja/Nein ausgeben.
+  Was er nie tut: etwas auf Funk senden (eine Sperre im Skript verweigert
+  jedes Mesh-Paket), Texte, Namen, Nummern fremder Knoten, Positionen oder
+  Schlüssel zeigen, etwas auf die Platte schreiben.
+
+  Vorher PoPT beenden oder den Meshtastic-Port abschalten: Das Gerät nimmt
+  nur einen Client. Im PoPT-Ordner ausführen:
+
+    Netzwerk-Gerät:  python3 -I tools/meshtastic_probe.py --tcp <IP-des-Geräts>
+    USB-Gerät:       python3 -I tools/meshtastic_probe.py --serial /dev/ttyUSB0
+                     (Windows z. B. COM3)
+    Empfang prüfen:  ... --listen 300
+    Ohne Heartbeat:  ... --serial /dev/ttyUSB0 --heartbeat 0 --listen 600
+    Andere Baudrate: ... --baud 921600
+
+  Exit-Code: 0 ok, 1 fehlgeschlagen, 2 falscher Aufruf.
+  Für den Bericht nur den Block ab „--- summary (safe to share) ---“
+  schicken, dazu Gerätetyp und Firmware-Version. Die eigene Node-ID zeigt
+  das Skript nur mit --show-id; sie gehört nicht in Berichte.

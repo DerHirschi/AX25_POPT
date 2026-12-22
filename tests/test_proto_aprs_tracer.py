@@ -1,7 +1,7 @@
 """Protocol tests: APRS tracer model (ax25aprs/aprs_tracer_model.py, DEV-APRS T1), hard input.
 
 Echo packets come from RF and APRS-IS; snapshot data and old runtime data come from disk. Calls MD<n>xxx, all
-lines synthetic in the real TNC2 format. Skipped before the T1 merge. Findings as expectedFailure (DEV-APRS).
+lines synthetic in the real TNC2 format. Skipped before the T1 merge. Findings TR-1/TR-2 (TESTWACHE 22.12.) fixed by DEV-APRS in 1f364d29.
 """
 import copy
 import math
@@ -69,14 +69,12 @@ class TestRealPaths(unittest.TestCase):
 @unittest.skipIf(TracerModel is None, 'no aprs_tracer_model (T1 not merged)')
 class TestHostileData(unittest.TestCase):
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (TR-1, klein): rtt 'nan' in old data -> ValueError in _count_way
     def test_legacy_rtt_not_finite(self):
         m = model()
         for rtt in ('nan', 'inf', '-inf', '1e308', None, [], -5):
             m.import_legacy({'MD2DIG,WIDE1*': [echo(rtt=rtt)]})
         readers(m)
 
-    @unittest.expectedFailure   # TESTWACHE 22.12. (TR-2, klein): broken snapshot raises in restore or in the readers
     def test_restore_mutated_snapshot(self):
         """ restore() of damaged saved data: False, or True and every reader still works; never an exception """
         base = model()

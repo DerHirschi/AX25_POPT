@@ -41,7 +41,7 @@ class TestInfo(unittest.TestCase):
         self.assertTrue(fi['restart'])
 
     def test_section_label(self):
-        self.assertEqual(F.section_label('mh_cfg', 0), 'MH-Liste und DX-Alarm')
+        self.assertEqual(F.section_label('mh_cfg', 0), 'MH-Liste und Stations-Alarm')
         self.assertEqual(F.section_label('no_such_cfg', 0), '')
 
 
