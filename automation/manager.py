@@ -52,6 +52,10 @@ TIME_STATE_FILE = os.path.join('automation', 'time_done.json')
 PORT_DOWN_MSG_EVERY = 900.0     # s: 'not sent, port down' at most this often per rule
 SYSMSG_HOLD_KEYS_MAX = 512      # (rule, text) entries of the sysop message hold; more: the oldest go
 BRAKE_STATE_FILE = os.path.join('automation', 'send_brake.json')     # sends of the last hour(s)
+# R43 H3 (decision Koordination 22.12.): rule id -> time its DX mode was ended by the maximum time. The rule
+# starts the mode again only after its condition was false once, also over a restart
+DX_LATCH_FILE = os.path.join('automation', 'dx_maxtime.json')
+DX_LATCH_MAX = 256
 
 
 def _popt_cfg():
@@ -92,6 +96,8 @@ class AutomationManager:
         self.port_down_msgs = 0         # how many were given (tests, statistics)
         self._msg_hold = {}             # (rule id, text): [time of the last message shown, suppressed since]
         self._dx_ports = {}             # rule id: ports of the DX mode this rule started (and added since)
+        self._dx_owner = ''             # rule id whose DX mode runs now ('' none or not a rule)
+        self._dx_latch = {}             # DX_LATCH_FILE: rule id -> time the maximum time ended its mode
         self._alarms = dict.fromkeys(SET_ALARMS, False)     # set_alarm: plain assignment, no lock
         self._follow = GpioFollowExecutor(self._pin_get, self._pin_set, clock=clock)
         self._follow.on_error = self._gpio_error     # L11: once per pin and error, to the user
@@ -168,6 +174,8 @@ class AutomationManager:
             self._time_loaded = True
             self.engine.load_time_done(self._read_time_done())
             self.engine.brake.load_state(self._read_json(BRAKE_STATE_FILE, 'send brake state'))
+            self._dx_latch = {str(k): float(v) for k, v in self._read_json(DX_LATCH_FILE, 'DX latch').items()
+                              if isinstance(v, (int, float)) and not isinstance(v, bool)}
         if not self._stored_loaded:
             try:
                 self._load_stored()
@@ -186,8 +194,11 @@ class AutomationManager:
             self._plan_sync()
         self._dx_listen()
         while self._dx_queue:
-            self.engine.fire_dx(self._dx_queue.popleft())
+            event = self._dx_queue.popleft()
+            self._dx_latch_on_event(event)
+            self.engine.fire_dx(event)
         self.engine.tick()
+        self._dx_latch_release()
         self._pulse_tick()
 
     # ------------------------------------------------------------ 'time' events over a restart
@@ -493,11 +504,17 @@ class AutomationManager:
             return self._skip(rule, 'no DX mode here')
         by = f"rule:{rule['id']}"
         start = act.get('on', True)
+        if event == 'on' and start and rule['id'] in self._dx_latch:
+            log_throttled(logger, logging.INFO, ('dx_latch', rule['id']),
+                          LOG_TAG + f"rule {rule['id']!r}: DX mode not started again, the maximum time ended it "
+                                    f"(again after the condition was false once)", throttle=self._throttle)
+            return
         if event == 'on' and start:
             running = bool(dx.active_ports())
             if not dx.start(act.get('ports') or None, by=by, max_min=act.get('max_min')):
                 self._skip(rule, 'DX mode not started (no radio port)')
             elif str(dx.status().get('by') or '') == by:
+                self._dx_owner = rule['id']
                 # remember what this rule switched (a new mode starts the list new); ports someone else adds
                 # later are not the rule's to end
                 before = self._dx_ports.get(rule['id'], frozenset()) if running else frozenset()
@@ -527,6 +544,27 @@ class AutomationManager:
             return
         if dx.stop(by=by, reason='rule'):
             self._dx_ports.pop(owner[len('rule:'):], None)
+
+    def _dx_latch_on_event(self, event):
+        """ a DX mode a rule started ended by the maximum time: latch the rule (H3) """
+        if not isinstance(event, dict) or event.get('on') is not False:
+            return
+        owner, self._dx_owner = self._dx_owner, ''
+        if owner and event.get('by') == 'max_time':
+            self._dx_latch[owner] = float(self._clock())
+            while len(self._dx_latch) > DX_LATCH_MAX:
+                self._dx_latch.pop(min(self._dx_latch, key=self._dx_latch.get))
+            self._write_json(DX_LATCH_FILE, dict(self._dx_latch), 'DX latch')
+
+    def _dx_latch_release(self):
+        """ after the rules were evaluated: a latched rule whose condition is false (or that is gone) is free """
+        if not self._dx_latch:
+            return
+        free = [rid for rid in self._dx_latch if not self.engine.is_active(rid)]
+        if free:
+            for rid in free:
+                self._dx_latch.pop(rid, None)
+            self._write_json(DX_LATCH_FILE, dict(self._dx_latch), 'DX latch')
 
     # ------------------------------------------------------------ radio (after the send brake)
     def _skip(self, rule, text) -> bool:
