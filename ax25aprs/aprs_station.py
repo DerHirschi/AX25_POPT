@@ -91,13 +91,15 @@ class APRSmain(object):
         self._ais_closing               = False     # own close(): socket errors that follow are expected
         self._ais_stopped               = False     # final close (PoPT end): no new login
         self._login_running             = False     # the thread ais_rx_task is logging in
-        self._non_prio_task_timer       = time.time()
-        self._runtime_sync_timer        = time.time() + APRS_RUNTIME_SYNC_INTERVAL
-        self._runtime_purge_timer       = time.time() + APRS_RUNTIME_PURGE_INTERVAL
+        # SCHEDULER>APRS-6: the task timers run on time.monotonic(); with time.time() a clock set back (Pi
+        # without RTC at the NTP step) stopped retention, sync and watchdog for as long as the clock went back
+        self._non_prio_task_timer       = time.monotonic()
+        self._runtime_sync_timer        = time.monotonic() + APRS_RUNTIME_SYNC_INTERVAL
+        self._runtime_purge_timer       = time.monotonic() + APRS_RUNTIME_PURGE_INTERVAL
         self._parm_non_prio_task_timer  = 1
         """ Watchdog """
         self._parm_watchdog = 60  # Sec.
-        self._watchdog_last = time.time() + self._parm_watchdog
+        self._watchdog_last = time.monotonic() + self._parm_watchdog
         """ AIS """
         self.ais_rx_buff = deque([] * APRS_MAX_BUFFER, maxlen=APRS_MAX_BUFFER)
         self._ais_active = ais_cfg.get('ais_active', False)
@@ -112,11 +114,13 @@ class APRSmain(object):
         self.ais_rx_buff = deque([] * APRS_MAX_BUFFER, maxlen=APRS_MAX_BUFFER)
 
     def _runtime_tasks(self, now=None):
-        """ Runtime store (data/aprs_runtime.popt): copy tracer/messages, retention """
-        now = time.time() if now is None else now
+        """ Runtime store (data/aprs_runtime.popt): copy tracer/messages, retention. now: time.monotonic()
+        (timers); the data (track purge, time of the last retention) use the wall clock. """
+        now = time.monotonic() if now is None else now
+        wall = time.time()
         if now >= self._runtime_sync_timer:
             self._runtime_sync_timer = now + APRS_RUNTIME_SYNC_INTERVAL
-            self.tracks.purge(now)
+            self.tracks.purge(wall)
             for fnc in (self._aprs_tracer.save_runtime, self.aprs_sms.save_runtime, self._save_telem_runtime):
                 try:
                     fnc()
@@ -126,9 +130,9 @@ class APRSmain(object):
             self._runtime_purge_timer = now + APRS_RUNTIME_PURGE_INTERVAL
             try:
                 dropped = purge_runtime()
-                self._retention_last = dict(ts=now, result='ok', reason=f'{int(dropped or 0)}')
+                self._retention_last = dict(ts=wall, result='ok', reason=f'{int(dropped or 0)}')
             except Exception as ex:
-                self._retention_last = dict(ts=now, result='error', reason=type(ex).__name__)
+                self._retention_last = dict(ts=wall, result='error', reason=type(ex).__name__)
                 logger.exception(f"APRS: retention failed: {ex}")
 
     def set_node_limit(self, max_nodes: int):
@@ -144,7 +148,7 @@ class APRSmain(object):
         except (TypeError, ValueError):
             keep = 0
         last = getattr(self, '_retention_last', None)
-        return [dict(eid='job:aprs_retention', title='APRS-Aufbewahrung', next_due=self._runtime_purge_timer,
+        return [dict(eid='job:aprs_retention', title='APRS-Aufbewahrung', next_due=time.time() + max(0.0, self._runtime_purge_timer - time.monotonic()),
                      rule_text=f'alle {APRS_RUNTIME_PURGE_INTERVAL // 60} min', note='' if keep else 'aus',
                      enabled=bool(keep), port_ids=(), last=[dict(last)] if last else [])]
 
@@ -258,12 +262,12 @@ class APRSmain(object):
         return True
 
     def _watchdog_reset(self):
-        self._watchdog_last = time.time() + self._parm_watchdog
+        self._watchdog_last = time.monotonic() + self._parm_watchdog
 
     def _watchdog_task(self, run_now=False):
         if not self._ais_active or self._ais_stopped:
             return
-        if time.time() < self._watchdog_last and not run_now:
+        if time.monotonic() < self._watchdog_last and not run_now:
             return
         if self._login_running:                 # a login is on its way (thread ais_rx_task)
             self._watchdog_reset()
@@ -274,7 +278,7 @@ class APRSmain(object):
         if self.loop_is_running:
             logger.warning("APRS-IS: Watchdog: Try to close old connection!")
             self._close_connection()
-            self._watchdog_last = time.time() + 10
+            self._watchdog_last = time.monotonic() + 10
             return
         # the login runs in the new thread (ais_rx_task), never here in the core tasker / GUI (reinit)
         logger.info("APRS-IS: Watchdog: Try reconnecting to APRS-Server !")
@@ -293,7 +297,7 @@ class APRSmain(object):
     """
 
     def _non_prio_tasks(self):
-        if time.time() > self._non_prio_task_timer:
+        if time.monotonic() > self._non_prio_task_timer:
             # self.ais_rx_task()
             # WatchDog
             self._watchdog_task()
@@ -304,7 +308,7 @@ class APRSmain(object):
             # Runtime store
             self._runtime_tasks()
 
-            self._non_prio_task_timer = time.time() + self._parm_non_prio_task_timer
+            self._non_prio_task_timer = time.monotonic() + self._parm_non_prio_task_timer
             return True
         return False
 
