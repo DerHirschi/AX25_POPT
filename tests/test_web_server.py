@@ -5,6 +5,7 @@ import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 import gzip
 import http.client
 import json
+import os
 import shutil
 import socket
 import ssl
@@ -688,6 +689,39 @@ class TestStartRefused(unittest.TestCase):
         listener = WebListener('bbs', {'enabled': True, 'host': LOCAL, 'tls_cert': '/nonexistent/c.pem',
                                        'tls_key': '/nonexistent/k.pem'}, security=make_hook('bbs', FakeSec()))
         self.assertTrue(listener.start().startswith('TLS'))
+
+
+    @unittest.skipUnless(os.name == 'posix', 'mode bits are POSIX only')
+    def test_sys_refuses_a_key_others_can_read(self):
+        """ SECURITY N5 (before stage B): the System-Web does not start with a TLS key that group/others may read;
+        the BBS-Web only warns (as before). chmod 600 -> starts. """
+        tmp = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, tmp, True)
+        cert, key = os.path.join(tmp, 'c.pem'), os.path.join(tmp, 'k.pem')
+        for path in (cert, key):
+            with open(path, 'w') as f:
+                f.write('x')
+        os.chmod(key, 0o640)
+        with mock.patch.object(ssl.SSLContext, 'load_cert_chain', lambda *a, **k: None):
+            sys_web = WebListener('sys', {'enabled': True, 'host': LOCAL, 'tls_cert': cert,
+                                          'tls_key': key}, security=make_hook('sys', FakeSec()))
+            sys_web.cfg['port'] = 0
+            self.assertEqual(sys_web.start(), 'TLS key file is readable for group/others (chmod 600)')
+            self.assertIsNone(sys_web.server)
+            self.assertIsNone(sys_web.ssl_ctx)
+            bbs_web = WebListener('bbs', {'enabled': True, 'host': LOCAL, 'tls_cert': cert,
+                                          'tls_key': key}, security=make_hook('bbs', FakeSec()))
+            bbs_web.cfg['port'] = 0
+            with self.assertLogs(level='WARNING') as logs:
+                self.assertEqual(bbs_web.start(), '')
+            bbs_web.stop()
+            self.assertIn('readable for group/others', '\n'.join(logs.output))
+            os.chmod(key, 0o600)
+            sys_web = WebListener('sys', {'enabled': True, 'host': LOCAL, 'tls_cert': cert,
+                                          'tls_key': key}, security=make_hook('sys', FakeSec()))
+            sys_web.cfg['port'] = 0
+            self.assertEqual(sys_web.start(), '')
+            sys_web.stop()
 
 
 class TestLogo(WebEnv):

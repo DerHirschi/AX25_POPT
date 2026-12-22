@@ -561,6 +561,14 @@ class WebHandler(http.server.BaseHTTPRequestHandler):
         listener.security.count(self.ip, tx=len(data), packets=0)
 
 
+def key_open_to_others(path: str) -> bool:
+    """ The key file may be read or written by group or others (POSIX only: Windows has no such mode bits,
+        os.stat always says 0o666 there; the ACL of the folder protects it). """
+    if os.name != 'posix':
+        return False
+    return bool(os.stat(path).st_mode & 0o077)
+
+
 class WebListener:
     """ One area: config, security service, sessions, routes, static files, server thread. """
 
@@ -621,10 +629,15 @@ class WebListener:
                 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
                 ctx.minimum_version = ssl.TLSVersion.TLSv1_2
                 ctx.load_cert_chain(self.cfg['tls_cert'], self.cfg['tls_key'])
-                self.ssl_ctx = ctx
-                if os.stat(self.cfg['tls_key']).st_mode & 0o077:
-                    logger.warning(f'Web {self.security.service}: TLS key file is readable for group/others '
-                                   f'(chmod 600)')
+                if key_open_to_others(self.cfg['tls_key']):
+                    if self.area == 'sys':
+                        # SECURITY N5 (before stage B): whoever reads the key can pose as the System-Web
+                        problem = 'TLS key file is readable for group/others (chmod 600)'
+                    else:
+                        logger.warning(f'Web {self.security.service}: TLS key file is readable for group/others '
+                                       f'(chmod 600)')
+                if not problem:
+                    self.ssl_ctx = ctx
             except (ssl.SSLError, OSError, ValueError) as ex:
                 problem = f'TLS: {ex.__class__.__name__}'
         if not problem:
