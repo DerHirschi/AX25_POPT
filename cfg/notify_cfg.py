@@ -30,7 +30,9 @@ CATEGORIES = {
     'pms_mail':   True,     # new personal mail in the PMS/BBS
     'pms_fwd':    False,    # PMS forward activity
     'aprs_mail':  True,     # APRS message to the station
-    'dx_alarm':   False,    # DX alarm (MH)
+    # station alarm of the MH list (R41 S3/D7, core/station_alarm via ax25MHList); replaces 'dx_alarm', whose
+    # switch is taken over on load (_categories)
+    'station_alarm': False,
     'tracer':     False,    # APRS tracer alarm
     'port_down':  True,     # a port stopped / did not start
     'port_up':    True,     # a port runs again after port_down
@@ -91,9 +93,16 @@ def _int(value, default, lo, hi):
     return value if lo <= value <= hi else default
 
 
+# old category -> new one (the switch of the old one is taken over once, then the old name is gone)
+RENAMED_CATEGORIES = {'dx_alarm': 'station_alarm'}     # R41 D7 (DEV-Core, CORE>CONFIG-16)
+
+
 def _categories(value, defaults) -> dict:
     ret = dict(defaults)
     if isinstance(value, dict):
+        for old, new in RENAMED_CATEGORIES.items():
+            if new not in value and isinstance(value.get(old), bool):
+                ret[new] = value[old]
         for name, on in value.items():
             if name in CATEGORIES and isinstance(on, bool):
                 ret[name] = on

@@ -287,6 +287,10 @@ class ConfigTransferTab(ttk.Frame):
         if row is None:
             return
         self._import_form['selected'][row['name']] = bool(self._sel_var.get())
+        if row['name'] in model.PREVIEW_DEPENDS_ON:
+            # other sections depend on this choice (automation rules on ports of the same file)
+            self._refresh_rows(select=row['name'])
+            return
         self._tree.set(row['name'], 'sel', '☑' if self._sel_var.get() else '☐')
         self._update_import_btn()
 
@@ -313,6 +317,9 @@ class ConfigTransferTab(ttk.Frame):
         kept_line = [self._get('cfg_import_kept_local').format(model.kept_local_text(kept))] if kept else []
         if weaker:
             kept_line.append(self._get('cfg_import_weaker').format(model.kept_local_text(weaker)))
+        if row.get('refused'):
+            # automation rules not taken (GPIO, unknown port, schema): R41
+            kept_line.append(self._get('cfg_import_refused').format(model.kept_local_text(row['refused'])))
         if not row['changes']:
             self._set_details([self._get(row['label_key']) + ': ' + self._get('cfg_no_changes')] + kept_line)
             return
@@ -356,6 +363,9 @@ class ConfigTransferTab(ttk.Frame):
         if result.get('weaker'):
             # security rule modes weaker than locally: taken, the user checks them (R27)
             text += '\n' + self._get('cfg_import_weaker').format(model.kept_local_text(result['weaker']))
+        if result.get('refused'):
+            # automation rules not taken (R41)
+            text += '\n' + self._get('cfg_import_refused').format(model.kept_local_text(result['refused']))
         self._sys_msg(text)
         messagebox.showinfo(self._get('cfg_import_title'), text, parent=self)
         # the other tabs still hold the old values: rebuild them (this tab included)
