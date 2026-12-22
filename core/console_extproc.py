@@ -17,8 +17,9 @@ exits; stop PoPT first. The change takes effect with the next start. Every chang
 (audit_offline 'ext_process'/'set'). No Tk, stdlib only (Python >= 3.8).
 
 --dw-list-devices (gap K14 of the Pi node audit, R43, KOORDINATION 22.12.): the sound cards for --dw-adevice from
-'arecord -l' through DEV-Direwolf's direwolf_conf.list_audio_devices (no shell, timeout). It only reads: no audit,
-and it also runs next to a running PoPT (PoPT.py calls it before the instance lock).
+'arecord -l' through DEV-Direwolf's direwolf_conf.list_audio_devices (no shell, timeout). It changes no setting: no audit,
+and it also runs next to a running PoPT (PoPT.py calls it before the instance lock; only the log gets a line).
+Without arecord the hint depends on the system: alsa-utils on Linux, the device number on Windows and macOS.
 """
 import copy
 import ipaddress
@@ -106,6 +107,8 @@ def _gen_options(modem='', ptt_invert=False, dcd='') -> dict:
 
 
 LIST_NO_ARECORD = "arecord not found: install the package alsa-utils (PoPT installs nothing)"
+LIST_NOT_LINUX = ("The list works only on Linux (ALSA, 'arecord -l'); on Windows and macOS give the number of "
+                  "the device to --dw-adevice, see the Dire Wolf documentation")
 
 
 def run_list_devices(out=print, lister=None) -> int:
@@ -114,7 +117,7 @@ def run_list_devices(out=print, lister=None) -> int:
         from core.ext_process.direwolf_conf import list_audio_devices as lister
     devices, error = lister()
     if error == 'not_found':
-        out(LIST_NO_ARECORD)
+        out(LIST_NO_ARECORD if sys.platform.startswith('linux') else LIST_NOT_LINUX)
         return EXIT_ERROR
     if error:
         out("Sound cards not listed: 'arecord -l' failed or took too long")

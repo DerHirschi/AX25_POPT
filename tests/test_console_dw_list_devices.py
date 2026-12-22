@@ -5,6 +5,7 @@ K14 (Pi node audit, R43, KOORDINATION 22.12.): '--dw-list-devices' lists the sou
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 import cli  # noqa: F401  (import order)
 import core.console_extproc as ce
@@ -35,8 +36,12 @@ class TestUnits(unittest.TestCase):
         self.assertIn('lists none', self.out[0])
 
     def test_no_arecord(self):
-        self.assertEqual(self.run_list([], 'not_found'), 2)
-        self.assertEqual(self.out, [ce.LIST_NO_ARECORD])
+        for platform, text in (('linux', ce.LIST_NO_ARECORD), ('win32', ce.LIST_NOT_LINUX),
+                               ('darwin', ce.LIST_NOT_LINUX)):
+            with self.subTest(platform=platform), mock.patch.object(ce.sys, 'platform', platform):
+                self.out.clear()
+                self.assertEqual(self.run_list([], 'not_found'), 2)
+                self.assertEqual(self.out, [text])
 
     def test_failed(self):
         self.assertEqual(self.run_list([], 'failed'), 2)
