@@ -252,6 +252,30 @@ class TestWithMeshLink(unittest.TestCase):
         link.stop()
         self.assertLess(time.monotonic() - started, 3.0)
 
+    def test_loss_before_subscribe_reconnects(self):
+        """ Device gone right after the handshake (before subscribe set on_lost): the link must not stay
+        'connected' to a dead device (Fehlerjagd R42, F1). """
+        fakes = []
+
+        class Driver(MeshCoreDriver):
+            def subscribe(self, on_receive, on_lost):
+                if len(fakes) == 1:
+                    fakes[0].drop_connection()
+                    assert wait_for(lambda: self._dev.lost.is_set())
+                super().subscribe(on_receive, on_lost)
+
+        def factory(target, timeout):
+            fakes.append(FakeMeshCore())
+            return fakes[-1].transport()
+        driver = Driver(transport_factory=factory, command_timeout=1.0, sync_poll=0.2)
+        link = MeshLink(4, TARGET, dict(tx_gap=0, reconnect_min=1, reconnect_max=5), driver=driver,
+                        want_portnums=(PORTNUM_PRIVATE, PORTNUM_TEXT))
+        link.start()
+        self.addCleanup(link.stop)
+        self.assertTrue(wait_for(lambda: len(fakes) == 2 and link.state == CONNECTED, timeout=6.0))
+        fakes[1].channel_text('MD2XYZ', 'wieder da')
+        self.assertTrue(wait_for(lambda: link.status()['rx'] == 1))
+
 
 if __name__ == '__main__':
     unittest.main()

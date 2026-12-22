@@ -339,6 +339,9 @@ class MeshCoreDriver:
             return
         dev.on_message = lambda msg, _dev=dev: self._message(_dev, msg)
         dev.on_lost = lambda _dev=dev: on_lost(interface=_dev)
+        if dev.lost.is_set():           # lost between handshake and here: on_lost was not set yet
+            on_lost(interface=dev)
+            return
         dev.start_worker()
 
     def unsubscribe(self):
