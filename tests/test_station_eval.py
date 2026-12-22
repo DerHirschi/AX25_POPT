@@ -125,15 +125,15 @@ class StationEvalTest(unittest.TestCase):
     # ---------------------------------------------------------------- station debug
     def debug_events(self):
         tag = 'P0 MD1ABC>MD1XYZ-2'
-        return [(T0 + 0.1, tag, 'state', {'old': 'SETUP', 'new': 'READY'}),
-                (T0 + 1.0, tag, 'i_tx', {'ns': 0, 'data_len': 120}),
-                (T0 + 1.5, tag, 'i_tx', {'ns': 1, 'data_len': 80}),
+        return [(T0 + 0.1, tag, 'state', {'old': 2, 'new': 5, 'state_name': 'S5Ready'}),
+                (T0 + 1.0, tag, 'i_tx', {'ns': 0, 'len': 120}),
+                (T0 + 1.5, tag, 'i_tx', {'ns': 1, 'len': 80}),
                 (T0 + 5.0, tag, 't1_exp', {'n2': 1, 'unack': 2, 'state': 'READY'}),
-                (T0 + 5.1, tag, 'state', {'old': 'READY', 'new': 'WAIT_F'}),
+                (T0 + 5.1, tag, 'state', {'old': 5, 'new': 7, 'state_name': 'S7WaitForFinal'}),
                 (T0 + 6.0, tag, 'resend', {'count': 2}),
                 (T0 + 7.0, tag, 'rej_rx', {'nr': 1}),
                 (T0 + 30.0, tag, 'n2_fail', {'n2': 20}),
-                (T0 + 2.0, 'P1 MD1ABC>MD1QQQ', 'i_rx', {'ns': 0, 'data_len': 10})]
+                (T0 + 2.0, 'P1 MD1ABC>MD1QQQ', 'i_rx', {'ns': 0, 'len': 10})]
 
     def test_debug_counts_and_severity(self):
         self.write_debug(self.debug_events())
@@ -142,7 +142,9 @@ class StationEvalTest(unittest.TestCase):
         lk = res['debug']['links']['P0 MD1ABC>MD1XYZ-2']
         self.assertEqual(lk['events'], {'state': 2, 'i_tx': 2, 't1_exp': 1, 'resend': 1, 'rej_rx': 1, 'n2_fail': 1})
         self.assertEqual(lk['severity'], {'alarm': 1, 'warn': 3, 'info': 4})
-        self.assertEqual(lk['states'], ['READY', 'WAIT_F'])
+        self.assertEqual(lk['states'], ['S5Ready', 'S7WaitForFinal'])
+        self.assertEqual(lk['i_tx_bytes'], 200)
+        self.assertEqual(res['debug']['links']['P1 MD1ABC>MD1QQQ']['i_rx_bytes'], 10)
         self.assertEqual(lk['i_tx_bytes'], 200)
         self.assertEqual(lk['n2_max'], 20)
         self.assertEqual(lk['resend_ratio'], 0.5)
@@ -167,11 +169,11 @@ class StationEvalTest(unittest.TestCase):
         """ a hand-edited or foreign line: a value that is no number/plain name never reaches the output """
         with open(self.debug, 'w', encoding='utf-8') as f:
             f.write('2026-12-22 10:00:01.000 P0 MD1ABC>MD1XYZ t1_exp n2=2 via=192.0.2.7 path=/dev/x\n')
-            f.write('2026-12-22 10:00:02.000 P0 MD1ABC>MD1XYZ state new=192.0.2.7\n')
-            f.write('2026-12-22 10:00:03.000 P0 MD1ABC>MD1XYZ state new=/dev/x\n')
+            f.write('2026-12-22 10:00:02.000 P0 MD1ABC>MD1XYZ state new=5 state_name=192.0.2.7\n')
+            f.write('2026-12-22 10:00:03.000 P0 MD1ABC>MD1XYZ state new=7 state_name=/dev/x\n')
         res = station_eval.evaluate([], [self.debug])
         self.assertEqual(res['debug']['links']['P0 MD1ABC>MD1XYZ']['n2_max'], 2)
-        self.assertEqual(res['debug']['links']['P0 MD1ABC>MD1XYZ']['states'], [])
+        self.assertEqual(res['debug']['links']['P0 MD1ABC>MD1XYZ']['states'], [5, 7])     # falls back to the index
         out = station_eval.format_text(res) + station_eval.to_json(res)
         self.assertNotIn('192.0.2.7', out)
         self.assertNotIn('/dev/x', out)
@@ -185,7 +187,7 @@ class StationEvalTest(unittest.TestCase):
         self.assertIn('Dump: 1 samples', text)
         self.assertIn('P0 MD1ABC>MD1XYZ-2', text)
         self.assertIn('alarm=1 warn=3 info=4', text)
-        self.assertIn('states: READY > WAIT_F', text)
+        self.assertIn('states: S5Ready > S7WaitForFinal', text)
         rc, out = self.run_main('--json', '--call', 'MD1QQQ')
         self.assertEqual(rc, 0)
         data = json.loads(out)

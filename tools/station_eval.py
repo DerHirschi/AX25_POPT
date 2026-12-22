@@ -124,7 +124,7 @@ def _lines(paths):
 # ------------------------------------------------------------------ station debug
 def _new_link(port, my, to) -> dict:
     return {'port': port, 'my': my, 'to': to, 'first': None, 'last': None, 'events': {},
-            'severity': {s: 0 for s in SEVERITIES}, 'states': [], 'i_tx_bytes': 0,
+            'severity': {s: 0 for s in SEVERITIES}, 'states': [], 'i_tx_bytes': 0, 'i_rx_bytes': 0,
             'n2_max': None, 'unack_max': None, 't1_max_s': None, 'srtt_min': None, 'srtt_max': None}
 
 
@@ -166,12 +166,12 @@ def read_debug(paths, call: str = '', since: float = 0.0, until: float = 0.0) ->
         link['last'] = ts if link['last'] is None else max(link['last'], ts)
         link['events'][name] = link['events'].get(name, 0) + 1
         link['severity'][SEVERITY.get(name, 'info')] += 1
-        if name == 'state':
-            new = values.get('new', values.get('state'))
+        if name == 'state':         # D3b: old/new (index), state_name (class name)
+            new = values.get('state_name', values.get('new'))
             if new is not None and len(link['states']) < 50 and (not link['states'] or link['states'][-1] != new):
                 link['states'].append(new)
-        if name == 'i_tx' and _num(values.get('data_len')) is not None:
-            link['i_tx_bytes'] += int(values['data_len'])
+        if name in ('i_tx', 'i_rx') and _num(values.get('len')) is not None:      # D3b: len = I payload bytes
+            link[name + '_bytes'] += int(values['len'])
         link['n2_max'] = _max(link['n2_max'], values.get('n2'))
         link['unack_max'] = _max(link['unack_max'], values.get('unack'))
         link['t1_max_s'] = _max(link['t1_max_s'], values.get('t1_s'))
@@ -336,6 +336,7 @@ def format_text(res: dict) -> str:
                  f"unack max {lk['unack_max']}" if lk['unack_max'] is not None else '',
                  f"srtt {lk['srtt_min']}..{lk['srtt_max']}" if lk['srtt_min'] is not None else '',
                  f"I tx {lk['i_tx_bytes']} bytes" if lk['i_tx_bytes'] else '',
+                 f"I rx {lk['i_rx_bytes']} bytes" if lk['i_rx_bytes'] else '',
                  f"resend/I {lk['resend_ratio']}" if lk['resend_ratio'] is not None else '']
         extra = [e for e in extra if e]
         if extra:
