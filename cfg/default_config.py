@@ -37,8 +37,12 @@ def getNew_station_cfg():
 # Port CFG
 # U2c B3 (DEV-Config CONFIG>TNC-2): factory values per port type, only for NEW ports (GUI, wizard, console).
 # getNew_port_cfg() stays type free: it also fills missing keys of old configs. Import keeps the file values.
+# R42: a new KISS port confirms its frames by the PTT lines of its managed Dire Wolf ('ptt',
+# doc/protokolle/TX_BESTAETIGUNG.md); without a managed instance writing them ('-d o') it stays off by itself.
 PORT_TYPE_DEFAULTS = {
-    'KISSTCP': dict(parm_kiss_send_init=False),     # KISS over TCP (Direwolf, soundmodem): no TNC init strings
+    'KISSTCP': dict(parm_kiss_send_init=False,      # KISS over TCP (Direwolf, soundmodem): no TNC init strings
+                    parm_tx_confirm='ptt'),
+    'KISSSER': dict(parm_tx_confirm='ptt'),
 }
 
 
@@ -123,6 +127,9 @@ def getNew_port_cfg():
         # Managed program behind a KISSTCP port ("Direwolf-Port"): instance name in
         # the 'ext_process' config, '' = none (core/ext_process/port_link.py)
         parm_ext_instance = '',
+        # TX confirmation (ax25/ax25_ports/tx_confirm_port.py): 'off' | 'ptt'. 'off' here fills old configs
+        # (saved ports keep what they had); a new KISS port gets 'ptt' (PORT_TYPE_DEFAULTS, R42)
+        parm_tx_confirm = 'off',
         # TNC2 emulator (port type TNC2-EMU): ax25/ax25_ports/tnc_emu/config.py
         parm_tnc2emu = {},
         # INTERN port pair (port type INTERN, no radio): number of the other port, -1 = none (T11)
