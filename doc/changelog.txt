@@ -30,6 +30,11 @@ Neu:
   „Monatsbericht“. Der Hauptschalter und „Gleiche Meldungen zusammenfassen“ stehen oben in einer Zeile. Die
   langen Hinweise (nur lokal einstellbar; Verteiler des Monatsberichts) stehen hinter ⓘ. Einstellungen und
   Konfiguration sind unverändert. Die Seite passt bei 1280×720 und 1536×810, auch mit 10 % breiterer Schrift.
+- Monatsbericht auf der Konsole: „python3 PoPT.py --status-report“ gibt den Bericht des Vormonats auf stdout aus,
+  „--month JJJJ-MM“ einen anderen Monat. Es wird nichts gesendet und nichts gespeichert. Wie alle Konsolenwerkzeuge
+  läuft es nur, wenn PoPT nicht läuft; dann fehlen die Werte von Ports, Verbindungen, BBS und NET/ROM („keine
+  Daten“), und der maschinenlesbare Block bleibt weg. Den vollen Bericht zeigt die Vorschau unter Einstellungen >
+  Benachrichtigungen > Monatsbericht.
 - Pipe-Tool: Zwei neue Einstellungen je Pipe. 'Zeilenende: Text' wandelt Zeilenenden um: Was von Funk kommt
   (CR, auch CR LF), geht als LF an die Gegenstelle, und LF oder CR LF der Gegenstelle gehen als CR auf Funk.
   'Puffer je Richtung' legt fest, wie viel eine Pipe zwischenspeichert (4 bis 1024 KiB, ab Werk 64 KiB wie
