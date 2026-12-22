@@ -920,7 +920,13 @@ class UserDB:
     @_locked
     def note_profile_seen(self, call_str: str, result) -> bool:
         """ Stores a detection (sysprofile_detect.DetectResult) for display. Never changes sys_profile,
-            never creates an entry. True if the stored value changed. """
+            never creates an entry. True if the stored value changed. Only for connections PoPT itself made:
+            the detection also goes to the network inventory (T1, if it runs). """
+        if valid_profile_id(getattr(result, 'profile_id', '')):
+            # T1 (R40): every detection of an own connection also goes to the network inventory (only when it
+            # runs: the feed is off otherwise); catalogue values only, see core/net_inventory/profiles.py
+            from core.net_inventory.profiles import FEED
+            FEED.offer(call_str, result.profile_id, getattr(result, 'version', ''), time.time())
         ent = self.get_entry(call_str, add_new=False)
         if not ent or not valid_profile_id(getattr(result, 'profile_id', '')):
             return False
