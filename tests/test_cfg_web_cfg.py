@@ -162,6 +162,32 @@ class WebTransferTest(TmpDataDirMixin, unittest.TestCase):
             self.assertFalse(web['sys']['allow_plain'], mode)
             self.assertEqual(web['bbs']['max_conn'], 8)
 
+    def test_import_keeps_listener_local(self):
+        # SECURITY>CONFIG-19 SOLL W6: a foreign file neither switches a web area on nor moves its address,
+        # certificate paths or proxy/host trust; other fields still come, switching off still works
+        cfg = self._cfg()
+        doc = cfg_transfer.build_export(cfg, sections=['web'])
+        for area in web_cfg.AREAS:
+            doc['sections']['web']['web'][area].update(
+                enabled=True, host=TEST_IP, tls_cert='/foreign/cert.pem', tls_key='/foreign/key.pem',
+                behind_proxy=True, allowed_hosts=['foreign.example'], max_conn=8)
+        before = cfg.get_web_cfg()
+        for mode in cfg_transfer.MODES:
+            cfg_transfer.apply_import(cfg, doc, modes={'web': mode}, backup=False)
+            web = cfg.get_web_cfg()
+            for area in web_cfg.AREAS:
+                for key in ('enabled', 'host', 'tls_cert', 'tls_key', 'behind_proxy', 'allowed_hosts'):
+                    self.assertEqual(web[area][key], before[area][key], (mode, area, key))
+                self.assertEqual(web[area]['max_conn'], 8, (mode, area))
+        local = cfg.get_web_cfg()
+        local['bbs'].update(enabled=True, host=TEST_IP)
+        cfg.set_web_cfg(local)
+        doc = cfg_transfer.build_export(cfg, sections=['web'])
+        doc['sections']['web']['web']['bbs'].update(enabled=False, host='127.0.0.1')
+        cfg_transfer.apply_import(cfg, doc, modes={'web': cfg_transfer.MODE_REPLACE}, backup=False)
+        web = cfg.get_web_cfg()
+        self.assertEqual((web['bbs']['enabled'], web['bbs']['host']), (False, TEST_IP))
+
     def test_import_keeps_local_allow_plain(self):
         cfg = self._cfg(allow_plain_bbs=True)
         doc = cfg_transfer.build_export(cfg, sections=['web'])
