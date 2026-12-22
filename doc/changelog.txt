@@ -364,6 +364,10 @@ Neu:
   einer Node als Farbwechsel in ihrer Gruppe auf. Alternativwege zeigt das Schema nur für ein gewähltes Ziel;
   ein gewählter Link zeigt statt eines Fächers „+n Alternativen“. Beim Zoomen stehen Namen nur, wo sie frei
   sind. Farben, Marken, Filter und Bedienung bleiben.
+- Routing: Kommen noch Daten für eine Verbindung über das Netz (Circuit), die PoPT schon beendet hat, geht das
+  Trennsignal (DISREQ) jetzt an die richtige Verbindung der Gegenstelle, die damit sofort endet. Vorher war es
+  wie bei TheNetNode falsch adressiert; die Gegenstelle blieb offen, bis ihre Wiederholungen aufgaben oder bis zu
+  einer Stunde. Für unbekannte Verbindungen sendet PoPT kein Trennsignal mehr.
 - Routing: Verbindungen über das Netz (Circuits) laufen jetzt auch über langsame Funk-Links (1200 Bd) stabil.
   Vorher gab ein Circuit sein ganzes Fenster auf einmal an den Link und wiederholte Rahmen, die dort noch auf
   das Senden warteten; nach drei Versuchen brach er ab, schon auf ungestörtem Kanal (größere Texte, Forward,

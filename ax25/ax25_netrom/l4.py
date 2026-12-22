@@ -17,7 +17,7 @@ from ax25.ax25_netrom.l2_queue import l2_queue
 from cfg.logger_config import logger
 from core.routing.constants import (
     DG, L4_ACKDEL, L4_BSYDEL, L4_GRACE_GAP, L4_ALPHA1, L4_ALPHA2, L4_IRTT, L4_RETRY, L4_MAX_CIRCUITS,
-    L4_MAX_TXQUEUE,
+    L4_MAX_TXQUEUE, L4_GONE_KEEP,
 )
 
 # circuit states (TNN: L4SDSCED, L4SLKSUP, L4SIXFER, L4SDSCRQ)
@@ -108,6 +108,8 @@ class NetRomL4:
         self.e = engine
         self.circuits = [Circuit(i) for i in range(L4_MAX_CIRCUITS)]
         self._rand = random.Random()
+        # PoPT (NR-F2): ended circuits, (node, our index, our id) -> (partner index, partner id, until)
+        self._gone: dict[tuple, tuple] = {}
 
     # ---- helpers -----------------------------------------------------
     @property
@@ -344,8 +346,13 @@ class NetRomL4:
                 cir = cand
         if cir is None:
             if not choke and opcode in (codec.OP_INFO, codec.OP_INFO_ACK):
-                # unknown circuit: tell the partner it is gone (l4rx: "alles ausser CONACK = Muell")
-                self._to_l3(origin, codec.l4_header(b2, b3, 0, 0, codec.OP_DISCONNECT_REQUEST))
+                # unknown circuit: tell the partner it is gone. NR-F2, deviation from TNN: TNN answers to index/id
+                # b2/b3, which in INFO/INFOACK are the sequence numbers, so its DISREQ never reaches the partner's
+                # circuit (or hits a foreign one). PoPT answers only for a circuit it ended lately, to the partner
+                # address it kept; otherwise it sends nothing.
+                partner = self._gone_partner(origin, idx, cid)
+                if partner is not None:
+                    self._to_l3(origin, codec.l4_header(partner[0], partner[1], 0, 0, codec.OP_DISCONNECT_REQUEST))
             return
         if opcode == codec.OP_CONNECT_ACK:
             if cir.state == LINK_SETUP:
@@ -547,8 +554,30 @@ class NetRomL4:
         self._sdisrq(cir)
         self._new_state(cir, DISC_REQUEST)
 
+    def _remember_gone(self, cir: Circuit):
+        """PoPT (NR-F2): keep the partner's circuit address of an ended circuit for L4_GONE_KEEP s, so a late
+        INFO/INFOACK of the partner can be answered with a DISREQ that reaches its circuit."""
+        if cir.state not in (CONNECTED, DISC_REQUEST):
+            return              # no partner address yet (set-up) or already gone
+        now = time.monotonic()
+        if len(self._gone) >= L4_MAX_CIRCUITS:
+            self._gone = {k: v for k, v in self._gone.items() if v[2] > now}
+        if len(self._gone) < 4 * L4_MAX_CIRCUITS:
+            self._gone[(cir.l3node, cir.index, cir.my_id)] = (cir.part_idx, cir.part_id, now + L4_GONE_KEEP)
+
+    def _gone_partner(self, node: str, idx: int, cid: int):
+        """(partner index, partner id) of a recently ended circuit, else None."""
+        entry = self._gone.get((node, idx, cid))
+        if entry is None:
+            return None
+        if entry[2] <= time.monotonic():
+            del self._gone[(node, idx, cid)]
+            return None
+        return entry[0], entry[1]
+
     def _detach(self, cir: Circuit):
         """Circuit is gone: free it, return the session it belonged to (not told yet)."""
+        self._remember_gone(cir)
         self._new_state(cir, DISCONNECTED)
         cir.clear()
         cir.port_ok = None
