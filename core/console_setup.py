@@ -11,7 +11,7 @@ No Tk dependency.
 """
 import sys
 
-from cfg.constant import CLI_TYP_SYSOP, LANG_IND
+from cfg.constant import CLI_TYP_BOX, CLI_TYP_NODE, CLI_TYP_SYSOP, LANG_IND
 from cfg.default_config import getNew_station_cfg
 from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
@@ -44,9 +44,19 @@ def _ask(prompt, default='', input_fnc=input):
     return ret or default
 
 
-def save_setup(call: str, name='', locator='', qth='', lang=None):
-    """ Writes the sysop station like the GUI wizard. Returns False on an invalid call """
+# --setup --cli (H5): CLI of the first station, SYSOP as before; UserDB TYP of that entry
+SETUP_CLI = {'SYSOP': (CLI_TYP_SYSOP, 'SYSOP'), 'NODE': (CLI_TYP_NODE, 'NODE'), 'BOX': (CLI_TYP_BOX, 'BBS')}
+
+
+def save_setup(call: str, name='', locator='', qth='', lang=None, cli=None):
+    """ Writes the sysop station like the GUI wizard. Returns False on an invalid call or CLI.
+        cli: 'SYSOP' (default), 'NODE' or 'BOX' (H5) """
     from UserDB.UserDBmain import USER_DB
+    cli_word = str(cli or 'SYSOP').strip().upper()
+    if cli_word not in SETUP_CLI:
+        logger.error(f"Console-Setup: unknown CLI '{cli_word}' (known: {', '.join(SETUP_CLI)})")
+        return False
+    cli_typ, db_typ = SETUP_CLI[cli_word]
     call = _clean_call(call)
     if not validate_ax25Call(call):
         logger.error(f"Console-Setup: invalid call '{call}'")
@@ -65,18 +75,18 @@ def save_setup(call: str, name='', locator='', qth='', lang=None):
         stat_cfg = getNew_station_cfg()
         stat_cfg['stat_parm_Call'] = str(call)
         stat_cfg['stat_parm_Name'] = str(name)
-        stat_cfg['stat_parm_cli']  = CLI_TYP_SYSOP
+        stat_cfg['stat_parm_cli']  = cli_typ
         POPT_CFG.set_stat_CFG_fm_conf(stat_cfg)
         user_db_ent = USER_DB.get_entry(call, add_new=True)
         if user_db_ent:
             user_db_ent.Name     = str(name)
-            user_db_ent.TYP      = 'SYSOP'
+            user_db_ent.TYP      = db_typ
             user_db_ent.QTH      = str(qth or '')
             user_db_ent.LOC      = str(locator or '')
             user_db_ent.Language = int(lang_ind)
     POPT_CFG.set_first_setup(True)
     POPT_CFG.save_MAIN_CFG_to_file()
-    logger.info(f"Console-Setup: done, sysop station {call}")
+    logger.info(f"Console-Setup: done, station {call} ({cli_word})")
     return True
 
 
@@ -119,4 +129,4 @@ def run_console_setup(args=None, interactive=None, input_fnc=input, out=None):
                      "(optional --name --locator --qth --lang) or with the GUI.")
         return False
 
-    return save_setup(call, name=name, locator=locator, qth=qth, lang=lang)
+    return save_setup(call, name=name, locator=locator, qth=qth, lang=lang, cli=getattr(args, 'cli', None))

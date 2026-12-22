@@ -36,6 +36,8 @@ def parse_args(argv=None, nogui_default=None):
     setup.add_argument('--locator', help="locator")
     setup.add_argument('--qth', help="QTH")
     setup.add_argument('--lang', help="language, e.g. DE or EN")
+    setup.add_argument('--cli', type=str.upper, choices=('SYSOP', 'NODE', 'BOX'), default=None,
+                       help="--setup: CLI of the new station (default SYSOP); --add-station: required")
     tools = parser.add_argument_group('console tools (run instead of PoPT and exit; stop PoPT first)')
     tools.add_argument('--export-cfg', metavar='FILE', help="export the configuration (JSON, without secrets)")
     tools.add_argument('--import-cfg', metavar='FILE', help="import a configuration export (backup first)")
@@ -54,6 +56,10 @@ def parse_args(argv=None, nogui_default=None):
     tools.add_argument('--yes', dest='pw_yes', action='store_true', help="--clear without asking")
     tools.add_argument('--password-stdin', action='store_true',
                        help="--set-password/--notify-telegram: read the password/token from the first line of stdin")
+    tools.add_argument('--add-station', metavar='CALL', default=None,
+                       help="add a station with --cli NODE|BOX|SYSOP [--name N] [--port ID[,ID]] [--dry-run]")
+    tools.add_argument('--port', dest='station_ports', metavar='ID[,ID]', default='',
+                       help="--add-station: the station answers on these existing ports")
     tools.add_argument('--bbs-partner', metavar='CALL,PORT[,HOST,UDP_PORT]', default=None,
                        help="add or change a BBS forward partner (AXIP: host and UDP port)")
     tools.add_argument('--web', nargs=2, metavar=('sys|bbs', 'on|off'), default=None,
@@ -77,7 +83,7 @@ def parse_args(argv=None, nogui_default=None):
     return args
 
 
-SETUP_OPTS = ('setup', 'call', 'name', 'locator', 'qth', 'lang')
+SETUP_OPTS = ('setup', 'call', 'name', 'locator', 'qth', 'lang', 'cli')
 
 
 def setup_opts_lost(args, gui: bool, tool: bool) -> list:
@@ -90,7 +96,7 @@ def setup_opts_lost(args, gui: bool, tool: bool) -> list:
 
 def has_console_tool(args):
     return bool(args.export_cfg or args.import_cfg or args.set_password or args.add_port is not None
-                or args.bbs_partner or args.web or args.web_port is not None
+                or args.bbs_partner or args.add_station or args.web or args.web_port is not None
                 or args.notify_telegram or args.notify or args.notify_test or args.status_report)
 
 
@@ -114,6 +120,11 @@ def run_console_tools(args):
     if args.add_port is not None:
         from core.console_port import run_add_port
         return run_add_port(POPT_CFG, args.add_port)
+    if args.add_station:
+        # H5 (CORE>CLI-10): local only, audit line in the module
+        from core.console_station import run_add_station
+        return run_add_station(POPT_CFG, args.add_station, cli=args.cli, name=args.name or '',
+                               ports=args.station_ports, dry_run=args.dry_run)
     if args.bbs_partner:
         # H4 (DEV-BBS af05449a): local only, the module audits each change
         try:
