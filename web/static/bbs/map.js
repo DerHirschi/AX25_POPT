@@ -9,6 +9,8 @@
   const ZMAX = 16;
   const POLL_MS = 30000;
   const ICON_PX = 24;
+  const ICON_RETRY_MS = 1500;   // one more try of a symbol that failed
+  const LABEL_MAX = 300;        // more visible markers: symbols without labels
   const KIND = { station: 'Station', wx: 'Wetterstation', object: 'Objekt', item: 'Item' };
   const FIELD = 'ABCDEFGHIJKLMNOPQR';
   const SUB = 'abcdefghijklmnopqrstuvwx';
@@ -278,6 +280,12 @@
     m.type = 'button';
     if (it.icon) {
       const img = el('img');
+      // a symbol fetch can fail at the first opening (the browser's pre-connects meet the limit of silent
+      // connections per IP): load it once more, else the marker stays broken until a reload (APRS>WEB-8 W1)
+      img.addEventListener('error', function retry() {
+        img.removeEventListener('error', retry);
+        setTimeout(function () { img.src = img.src; }, ICON_RETRY_MS);
+      });
       img.src = '/api/map/icon?f=' + encodeURIComponent(it.icon);
       img.width = ICON_PX; img.height = ICON_PX; img.alt = '';
       m.appendChild(img);
@@ -301,11 +309,17 @@
       const group = it.kind === 'item' ? 'object' : it.kind;
       return (withIs || it.via !== 'is') && (!kind || group === kind);
     });
-    let drawn = 0;
+    const shown = [];
     list.forEach(function (it) {
       const p = screen(it.lat, it.lon);
       if (p.x < -30 || p.x > b.w + 30 || p.y < -30 || p.y > b.h + 30) { return; }
-      drawn += 1;
+      shown.push([it, p]);
+    });
+    // many markers: the labels cover each other completely - only symbols, the label on click (APRS>WEB-8 W2)
+    layer.classList.toggle('nolbl', shown.length > LABEL_MAX);
+    const drawn = shown.length;
+    shown.forEach(function (pair) {
+      const it = pair[0], p = pair[1];
       const m = marker(it, false);
       m.style.left = Math.round(p.x - ICON_PX / 2) + 'px';
       m.style.top = Math.round(p.y - ICON_PX / 2) + 'px';

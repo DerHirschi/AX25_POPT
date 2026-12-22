@@ -157,11 +157,12 @@ class Registrations:
         if err:
             return err, err, '', 0
         group = ip_group(ip)            # IPv6 per /64 (SECURITY>WEB-23 W2)
-        if self.ip_limit.wait(group) > 0 or not self._global_start(net_group(ip)):
+        started = self._global_start(net_group(ip)) if self.ip_limit.wait(group) <= 0 else None
+        if started is None:
             self.security.login_fail(ip, call, 'register_wait')
             return REG_WAIT, '', '', 0
         if not self._slots.acquire(timeout=self._wait_slot):
-            self._global_refund()       # busy is no start (W-24 S2)
+            self._global_refund(started)    # busy is no start (W-24 S2)
             return REG_BUSY, '', '', 0
         try:
             pw_hash = hash_web_password(password)
@@ -187,9 +188,10 @@ class Registrations:
         self.security.audit('web_register', call, ip, open=len(regs))
         return REG_OK, '', code, int(CODE_TTL)
 
-    def _global_start(self, net: str) -> bool:
+    def _global_start(self, net: str):
         """ One more start allowed - of all clients (START_GLOBAL) and of this network (START_NET)? Counts it if
-        so (sliding window START_GLOBAL_S). A full quota is logged once per window. """
+        so (sliding window START_GLOBAL_S) and returns its entry (for _global_refund), else None. A full quota is
+        logged once per window. """
         now = self._clock()
         with self._lock:
             starts = self._starts
@@ -204,14 +206,18 @@ class Registrations:
                     logger.warning(f'Web: registration starts full ({"all clients" if full == "all" else net}'
                                    f' within {int(START_GLOBAL_S // 60)} min) - further starts wait')
                     self.security.audit('web_register_quota', '', '', scope=full)
-                return False
-            starts.append((now, net))
-            return True
+                return None
+            entry = [now, net]          # a list: its own identity, also next to an equal start of the same net
+            starts.append(entry)
+            return entry
 
-    def _global_refund(self):
+    def _global_refund(self, entry):
+        """ Takes exactly this start back - not the last one, which may be another network's (W-26 NIT) """
         with self._lock:
-            if self._starts:
-                self._starts.pop()
+            for i, other in enumerate(self._starts):
+                if other is entry:
+                    del self._starts[i]
+                    return
 
     def cancel(self, call_raw) -> bool:
         """ The sysop drops the open registrations of a call; this also ends its wait for wrong codes (W-24 NIT:

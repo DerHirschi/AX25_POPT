@@ -461,6 +461,10 @@ class TestSysNoProxy(unittest.TestCase):
         cfg = dict(enabled=True, host=LOCAL)
         cfg.update(sys_cfg)
         self.cleared = []
+        from cfg import cfg_notices
+        self.notes = []
+        cfg_notices.set_sink(lambda key, args: self.notes.append((key, args)))
+        self.addCleanup(cfg_notices.set_sink, None)
         svc = WebService(get_cfg=lambda: {'sys': cfg}, listener_factory=factory,
                          sys_accounts=SysAccounts(user_db(), {'block_list': []}),
                          clear_cfg=lambda area, values: (self.cleared.append((area, values)), cfg.update(values)))
@@ -482,6 +486,7 @@ class TestSysNoProxy(unittest.TestCase):
                 for key in old:
                     self.assertFalse(listener.cfg.get(key), key)
                 self.assertTrue(any('ignored and cleared' in ln and sorted(old)[0] in ln for ln in logs.output))
+                self.assertEqual(self.notes, [('web_note_stage_a_cleared', (', '.join(sorted(old)),))])
                 self.assertEqual(len(self.cleared), 1)
                 area, values = self.cleared[0]
                 self.assertEqual((area, values['behind_proxy'], values['allowed_hosts'], values['tls_cert']),
@@ -490,11 +495,19 @@ class TestSysNoProxy(unittest.TestCase):
                 self.assertIs(svc.listeners.get('sys'), listener)
                 svc.stop()
 
+    def test_cleared_note_in_every_language(self):
+        from fnc.str_fnc import get_strTab
+        for lang in range(11):
+            text = get_strTab('web_note_stage_a_cleared', lang)
+            self.assertEqual(text.count('{}'), 1, lang)
+            self.assertIn('behind_proxy', text.format('behind_proxy'))
+
     def test_counter_no_old_values_nothing_cleared(self):
         with self.assertNoLogs('PoPT', level='WARNING') if hasattr(self, 'assertNoLogs') else _nothing():
             svc, problem = self.start(behind_proxy=False, allowed_hosts=[], tls_cert='')
         self.assertEqual(problem, '')
         self.assertEqual(self.cleared, [])
+        self.assertEqual(self.notes, [])
 
     def test_counter_plain_loopback_runs(self):
         svc, problem = self.start(behind_proxy=False, allowed_hosts=[])

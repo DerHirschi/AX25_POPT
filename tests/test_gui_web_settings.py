@@ -1,7 +1,9 @@
 import cli  # noqa: F401  (import order: avoids circular imports)
 """Settings tab "Web" (PRIO 21, B-0155): model gui/settings/web_model.py and tab guiWebSettings.py."""
 import os
+import tkinter as tk
 import unittest
+from tkinter import ttk
 from unittest.mock import patch
 
 from cfg.popt_config import Main_CFG
@@ -271,6 +273,40 @@ class TestTab(TmpDataDirMixin, unittest.TestCase):
             self.wait_worker(tab._acc_create('MD5NEW', 'xx-md5new-xx', 'xx-md5new-xx', 'full'))
             self.assertIn(tab._get('web_acc_e_pw'), tab._acc_status.cget('text'))
             self.assertNotIn('xx-md5new-xx', tab._acc_status.cget('text'))             # never the password
+
+    def test_account_dialog_once_stays_open_on_mismatch(self):
+        """ GUI>WEB-8 NITs: one dialog at a time (the open one comes to the front); different passwords keep it
+        open with a note and empty both fields; a failing worker leaves a WARNING without its arguments """
+        from web import sysop_accounts as mod
+        tab = self.tab
+        tab._acc_dialog()
+        win = tab._acc_win
+        tab._acc_dialog()
+        self.assertIs(tab._acc_win, win)
+        self.assertEqual(len([w for w in tab.winfo_children() if isinstance(w, tk.Toplevel)]), 1)
+
+        def walk(w):
+            for c in w.winfo_children():
+                yield c
+                yield from walk(c)
+        entries = [w for w in walk(win) if isinstance(w, ttk.Entry) and not isinstance(w, ttk.Combobox)]
+        ok = [w for w in walk(win) if isinstance(w, ttk.Button)][0]
+        entries[0].insert(0, 'MD5NEW')
+        entries[1].insert(0, 'korrekt-pferd-42')
+        entries[2].insert(0, 'korrekt-pferd-43')
+        with patch.object(mod, 'create', return_value='') as create:
+            ok.invoke()
+            create.assert_not_called()
+        self.assertTrue(win.winfo_exists())
+        self.assertEqual((entries[1].get(), entries[2].get()), ('', ''))
+        self.assertTrue(any(tab._get('web_acc_mismatch') in str(w.cget('text'))
+                            for w in walk(win) if isinstance(w, ttk.Label)))
+        win.destroy()
+        with patch.object(mod, 'create', side_effect=OSError('korrekt-pferd-42')), \
+                self.assertLogs('PoPT', level='WARNING') as logs:
+            self.wait_worker(tab._acc_create('MD5NEW', 'korrekt-pferd-42', 'korrekt-pferd-42', 'full'))
+        self.assertIn('OSError', logs.output[0])
+        self.assertNotIn('korrekt-pferd-42', '\n'.join(logs.output))
 
     def test_no_changes_and_nothing_saved(self):
         self.assertFalse(self.tab.has_changes())

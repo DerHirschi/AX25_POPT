@@ -9,6 +9,7 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
+from cfg.logger_config import logger
 from cfg.popt_config import POPT_CFG
 from cfg.web_cfg import AREAS
 from gui.gui_classes.guiCL_bind import trace_owned
@@ -52,6 +53,7 @@ class WebSettings(SettingsTab):
         self._acc_buttons = {}
         self._browse_buttons = {}       # (area, key) -> '…' button of a path field
         self._sys_note = None           # System-Web: where the login is set up, stage A (A27/A29)
+        self._acc_win = None            # the open account dialog (one at a time)
 
         areas = ttk.Notebook(self)
         areas.pack(fill='both', expand=True, padx=10, pady=(4, 2))     # user 22.12.: height for wider fonts
@@ -323,7 +325,8 @@ class WebSettings(SettingsTab):
         def run():
             try:
                 box['result'] = work()
-            except Exception:
+            except Exception as ex:     # noqa: BLE001 - shown as an error line; only the kind, never arguments
+                logger.warning(f'Settings Web: account change failed ({type(ex).__name__})')
                 box['result'] = None
         worker = threading.Thread(target=run, name='WebAccounts', daemon=True)
         worker.start()
@@ -449,9 +452,14 @@ class WebSettings(SettingsTab):
         """ call (the chosen row as default), password twice, level; the password is never shown """
         chosen = self._acc_selected()
         try:
+            if self._acc_win is not None and self._acc_win.winfo_exists():
+                self._acc_win.lift()            # one dialog: the open one comes to the front (GUI>WEB-8)
+                self._acc_win.focus_set()
+                return
             win = tk.Toplevel(self)
         except tk.TclError:
             return
+        self._acc_win = win
         win.title(self._get('web_acc_dlg_title'))
         win.transient(self.winfo_toplevel())
         win.resizable(False, False)
@@ -459,6 +467,7 @@ class WebSettings(SettingsTab):
         body.pack(fill='both', expand=True)
         ttk.Label(body, text=self._get('web_acc_dlg_note'), wraplength=380, justify='left').grid(
             row=0, column=0, columnspan=2, sticky='w', pady=(0, 8))
+        win_note = ttk.Label(body, text='', wraplength=380, justify='left')
         call_var = tk.StringVar(win, value=chosen[1] if chosen else '')
         pw_var, again_var = tk.StringVar(win), tk.StringVar(win)
         names = [(s, self._acc_state_text(s)) for s in ('full', 'limited')]
@@ -471,11 +480,18 @@ class WebSettings(SettingsTab):
         for i, (text, widget) in enumerate(rows, start=1):
             ttk.Label(body, text=text + ':').grid(row=i, column=0, sticky='w', pady=2)
             widget.grid(row=i, column=1, sticky='w', pady=2, padx=(6, 0))
+        win_note.grid(row=len(rows) + 1, column=0, columnspan=2, sticky='w')
         buttons = ttk.Frame(body)
-        buttons.grid(row=len(rows) + 1, column=0, columnspan=2, sticky='e', pady=(10, 0))
+        buttons.grid(row=len(rows) + 2, column=0, columnspan=2, sticky='e', pady=(10, 0))
 
         def ok():
             state = next((s for s, n in names if n == level.get()), 'full')
+            if pw_var.get() != again_var.get():     # stays open with a note, both fields emptied (GUI>WEB-8)
+                pw_var.set('')
+                again_var.set('')
+                show_state(win_note, 'down', self._get('web_acc_mismatch'))
+                rows[1][1].focus_set()
+                return
             self._acc_create(call_var.get(), pw_var.get(), again_var.get(), state)
             pw_var.set('')
             again_var.set('')
