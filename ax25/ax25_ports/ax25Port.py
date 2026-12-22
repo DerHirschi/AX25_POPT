@@ -175,6 +175,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         self._digi_connections  = {}
         self._unProto_buf       = ListBuffer() # TX
         self.pipes              = {}
+        self._ui_endpoints      = ()            # UI pipe endpoints (S3): a tuple, replaced under the lock
+        self._ui_ep_lock        = threading.Lock()
         self.connections        = {}
         #############
         # VARS
@@ -466,6 +468,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             if self._rx_pipe_handler(ax25_frame=ax25_frame):
                 # Pipe
                 return True
+            if isUI and self._rx_ui_endpoints(ax25_frame):
+                return True
         return False
 
     def _rx_link_handler(self, ax25_frame):
@@ -506,6 +510,41 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
             # conn.handle_rx(ax25_frame=ax25_frame)
             # return True
         return False
+
+    ##########################################################
+    # UI pipe endpoints (pipe tool S3, ax25_util/pipe_endpoint.UiPipeEndpoint; DEV-Core's PipeManager adds them)
+    def add_ui_endpoint(self, ep) -> bool:
+        """ any thread; one endpoint per address (uid) """
+        with self._ui_ep_lock:
+            if any(old.uid == ep.uid for old in self._ui_endpoints):
+                return False
+            self._ui_endpoints = self._ui_endpoints + (ep,)
+        return True
+
+    def remove_ui_endpoint(self, ep) -> bool:
+        with self._ui_ep_lock:
+            left = tuple(old for old in self._ui_endpoints if old is not ep)
+            done, self._ui_endpoints = len(left) != len(self._ui_endpoints), left
+        return done
+
+    def _rx_ui_endpoints(self, ax25_frame) -> bool:
+        for ep in getattr(self, '_ui_endpoints', ()):
+            try:
+                if ep.matches(ax25_frame):
+                    ep.rx(ax25_frame.payload)
+                    return True
+            except Exception as ex:
+                logger.error(f"Port {self.port_id}: UI pipe endpoint RX failed: {ex!r}")
+        return False
+
+    def _tx_ui_endpoints(self) -> bool:
+        sent = False
+        for ep in getattr(self, '_ui_endpoints', ()):
+            try:
+                sent = ep.tick(self) or sent
+            except Exception as ex:
+                logger.error(f"Port {self.port_id}: UI pipe endpoint TX failed: {ex!r}")
+        return sent
 
     def _rx_pipe_handler(self, ax25_frame):
         uid = ax25_frame.get_frame_conf().get('uid', '')
@@ -1641,6 +1680,7 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
         """Pipe-Tool"""
         if self._tx_pipe_buf():
             return True
+        self._tx_ui_endpoints()             # queues UI frames; they go out with the UI buffer below
         """UI Frame Buffer Like Beacons"""
         if self._tx_UI_buf():
             return True
