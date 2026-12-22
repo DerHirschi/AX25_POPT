@@ -820,6 +820,7 @@
         convNext = 0;
         convGen += 1;
         convState(true);
+        if (r.data.resumed) { convLine('Du warst noch im Converse – es geht weiter.', 'sys'); }
         convPoll(convGen);
       } else if (r.status === 401) {
         showLogin();

@@ -1,6 +1,7 @@
 """ PRIO 42 scaffold: web users in the converse (web/conv_hub.py) with the real LocalConverse, no network. """
 import cli  # noqa: F401  (import order, see ENTWICKLER_HANDBUCH 5.3)
 
+import json
 import logging
 import threading
 import time
@@ -296,7 +297,9 @@ class TestConvHttp(unittest.TestCase):
     def test_join_say_poll_leave(self):
         cookie, csrf = self.login()
         self.assertEqual(self.req('POST', '/api/conv/join', {'channel': 0}, cookie, csrf)[0], 200)
-        self.assertEqual(self.req('POST', '/api/conv/join', {}, cookie, csrf)[1]['key'], JOIN_TWICE)
+        # hunt R42 W-H3: the same session again (page reloaded, second tab): resumed, still one member
+        self.assertEqual(self.req('POST', '/api/conv/join', {}, cookie, csrf)[1], {'ok': True, 'resumed': True})
+        self.assertEqual(len(self.conv.user_rows()), 1)
         status, data, _ = self.req('POST', '/api/conv/say', {'line': '/who'}, cookie, csrf)
         self.assertEqual(status, 200)
         status, data, _ = self.req('GET', '/api/conv/poll?after=0', cookie=cookie)
@@ -306,6 +309,19 @@ class TestConvHttp(unittest.TestCase):
         self.assertEqual(self.req('POST', '/api/conv/leave', {}, cookie, csrf)[0], 200)
         self.assertEqual(self.conv.user_rows(), [])
         self.assertEqual(self.req('POST', '/api/conv/say', {'line': 'x'}, cookie, csrf)[0], 409)
+
+    def test_odd_channel_values_no_500(self):
+        """ Hunt R42 W-H6: 1e400 is valid JSON and int() of it raises OverflowError - channel 0, never a 500. """
+        cookie, csrf = self.login()
+        for raw in (b'{"channel": 1e400}', b'{"channel": -1e400}', b'{"channel": "x"}', b'[1, 2]', b'{"channel": null}'):
+            headers = {'Host': self.host, 'Content-Type': 'application/json', 'Cookie': cookie, 'X-CSRF': csrf}
+            self.c.request('POST', '/api/conv/join', body=raw, headers=headers)
+            r = self.c.getresponse()
+            body = json.loads(r.read())
+            self.assertEqual(r.status, 200, raw)
+            self.assertTrue(body['ok'], raw)
+            self.req('POST', '/api/conv/leave', {}, cookie, csrf)
+        self.assertEqual(self.conv.user_rows(), [])
 
     def test_web_session_end_leaves_converse(self):
         """ Logout, expiry, password change, drop_user: out of the converse within a tick, not after 10 min. """

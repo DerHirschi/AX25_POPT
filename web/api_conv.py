@@ -77,11 +77,16 @@ class ConvApi:
 
     def join(self, req):
         self.hub.reap()
-        data = req.json() or {}
+        if self._member(req) is not None:
+            # this session is in the converse already (page reloaded, second tab of the same browser): go on
+            # with it instead of 409 'twice' and a user stuck outside until the idle reap (hunt R42 W-H3)
+            return json_response({'ok': True, 'resumed': True})
+        data = req.json()
+        data = data if isinstance(data, dict) else {}
         try:
             channel = int(data.get('channel', 0))
-        except (TypeError, ValueError):
-            channel = 0
+        except (TypeError, ValueError, OverflowError):
+            channel = 0                     # 1e400, Infinity, 'x': channel 0, never a 500 (W-H6)
         sessions, sid = self.listener.sessions, req.session.sid_hash
         result = self.hub.join(self._handle(req), req.session.user, req.ip, channel if 0 <= channel < 32768 else 0,
                                alive=lambda: sessions.alive(sid))
