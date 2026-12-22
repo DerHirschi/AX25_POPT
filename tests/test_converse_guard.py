@@ -294,6 +294,25 @@ class TestCommands(unittest.TestCase):
         self.assertEqual(user.say('/b'), True)          # /b is still /beep for everyone
 
 
+class TestUnknownRecipient(unittest.TestCase):
+
+    def test_umsg_to_nobody_is_logged_not_silent(self):
+        """ TestBBS r39: TNN checks the recipient itself, so only a unit test reaches this way """
+        from cfg import log_helpers
+        e, clk = engine()
+        local = User(e, 'MD1AA')
+        open_host(e, 'L0', 'md2gx')
+        line(e, 'L0', 'USER md2bb md2gx 0 -1 0')
+        local.out()
+        with patch.object(log_helpers, '_THROTTLE', log_helpers.Throttle()), \
+                self.assertLogs('', 'WARNING') as logs:
+            line(e, 'L0', 'UMSG md2bb md1zz private words')
+        self.assertEqual(local.out(), '')
+        self.assertIn('UMSG from md2bb via host link', logs.output[0])
+        self.assertIn('unknown recipient', logs.output[0])
+        self.assertNotIn('private words', logs.output[0])
+
+
 class TestFacade(unittest.TestCase):
 
     def test_ban_stored_in_the_settings(self):
