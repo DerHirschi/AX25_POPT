@@ -604,7 +604,10 @@ class ExtProcessInstance:
             env.update(spec.env)
             kwargs['env'] = env
         if os.name == 'nt':
-            kwargs['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0)
+            # no console window of its own for the console program (PoPT as a windowed exe): closing that
+            # window would end the program behind PoPT's back; the output comes through the pipe anyway
+            kwargs['creationflags'] = (getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0x00000200)
+                                       | getattr(subprocess, 'CREATE_NO_WINDOW', 0x08000000))
         else:
             # Own session: Ctrl-C at PoPT does not hit the child, PoPT ends it in order
             kwargs['start_new_session'] = True

@@ -142,6 +142,14 @@ class TestStateMachine(unittest.TestCase):
         self.assertEqual(self.popen.last.argv, ['/usr/bin/direwolf', '-c', '/tmp/x.conf'])
         self.assertNotIn('sudo', self.popen.last.argv)
 
+    def test_windows_no_console_window(self):
+        with mock.patch.object(m.os, 'name', 'nt'):
+            kw = self.mgr.add_instance(_spec())._popen_kwargs()
+        self.assertEqual(kw['creationflags'] & 0x08000000, 0x08000000)     # CREATE_NO_WINDOW
+        self.assertEqual(kw['creationflags'] & 0x00000200, 0x00000200)     # CREATE_NEW_PROCESS_GROUP
+        self.assertNotIn('start_new_session', kw)
+        self.assertIs(kw['shell'], False)
+
     def test_without_port_running_at_once(self):
         self.mgr.add_instance(_spec())
         self.assertEqual(self.mgr.start('dw1'), m.STATE_RUNNING)
