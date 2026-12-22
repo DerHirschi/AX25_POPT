@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | draft for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-11, user request 2026-12-22). Not built yet: DEV-AX25 builds the core after the onward-connect fix (AX25-34), DEV-PRP, DEV-Plan-Automation/DEV-GUI and DEV-FileTransfer follow (section 9) |
+| Status | for R43, specification DEV-Plan-Protokoll (KOORDINATION>PLAN-PROTOKOLL-11, user request 2026-12-22); sections 3.1, 3.2 and 3.4 confirmed by DEV-Koordination 2026-12-22. Not built yet: DEV-AX25 builds the core after the onward-connect fix (AX25-34), DEV-PRP, DEV-Plan-Automation/DEV-GUI and DEV-FileTransfer follow (section 9) |
 | Version | no version on the wire: only standard AX.25 S frames (RR, RNR). Document 2026-12-22, code base `integration/2026-12-22-r42` 7267b406 |
 | Owner | DEV-Plan-Protokoll (specification), DEV-AX25 (core) |
 | Code (planned) | `ax25/ax25_l3/ax25Connection.py` (busy reasons, courtesy timer), `ax25/ax25_l3/ax25_L3_StateTab.py` (states 8, 10, 11, 13, 14, 16), `ax25/ax25_ports/ax25Port.py` (foreign-traffic hook), port and connection settings. Today's RNR users: `ax25Connection.request_rnr` / `set_RNR` / `unset_RNR`, called by `ax25Digi.py` (managed digi), `ax25_util/pipe_endpoint.py` (pipe back-pressure), `ax25_ft/ax25FileTransfer.py` (file transfer) and `gui/guiMain/frames/guiMain_TabbedSideFrame.py` (RNR button) |
@@ -23,6 +23,7 @@ damit die Gegenstation nicht auflegt. Danach schickt PoPT RR, und die Gegenstati
   und nicht von der Gegenstation stammt.
   - Eigene Digi-Wiederholungen zählen nicht.
   - Andere eigene Verbindungen zählen nicht; sonst würden sich zwei eigene Verbindungen gegenseitig abwürgen.
+    Als Option (ab Werk aus) dürfen sie mitzählen.
 - **Eigenes Senden bleibt unberührt:** Die Höflichkeit hält nur die Gegenstation an, nie uns selbst. T1, N2
   und die TX-Bestätigung laufen weiter wie bisher.
 - **RNR hat heute mehrere Nutzer** (Dateitransfer, Pipe, Digi, GUI-Knopf). Künftig sammelt die Verbindung alle
@@ -82,7 +83,9 @@ A frame received on the **same port** as the link counts when all of these hold:
 1. Its source is none of our own calls (station call, node call, alias, digi calls, with any SSID we answer to).
 2. Its destination is none of our own calls. Frames to or from our own other links are ours: our own
    scheduling shares the air between them. Otherwise link A throttles link B and B throttles A, and both
-   stall in turn.
+   stall in turn. Option `rnr_courtesy_own` (default off, decision DEV-Koordination 2026-12-22): frames of our
+   own **other** links count too (never those of this link). With it on, two courteous links on one port pause
+   each other in turn; the upper limit of 3.3 step 4 still holds for each.
 3. It is not a frame of the peer of this link, as source or destination (also when it comes through a
    digipeater: the source/destination calls count, not the last hop).
 4. It is not our own transmission heard back and not a frame we repeat as a digipeater (a frame whose next
@@ -228,6 +231,7 @@ The L2 states 8, 10, 11, 13, 14, 16 (own busy) are entered and left as today, by
 | `rnr_courtesy_rr_min_s` | 10 | 5–120 | – |
 | `rnr_courtesy_active_s` | 30 | 5–300 | – |
 | `rnr_courtesy_ui` | yes | yes / no | – |
+| `rnr_courtesy_own` | no | yes / no | – |
 
 - A broken or missing value gives the default; out of range is clipped.
 - Old configurations get the defaults (courtesy off).
@@ -290,6 +294,8 @@ Unit tests (DEV-AX25):
 9. DAMA, AXIP port, full duplex, interlink default → nothing happens.
 10. Link reset by the peer during the courtesy → no RNR after the UA for `courtesy`; RNR for `ft`.
 11. Settings: defaults, range clipping, broken values, `max_s` 0 = off, old configuration.
+12. `rnr_courtesy_own`: off → frames of an own other link do not count; on → they count; frames of this link
+    never count.
 
 Radio model (DEV-Testwache, §6.2 method of TX_BESTAETIGUNG: 36 seeds, paired):
 
