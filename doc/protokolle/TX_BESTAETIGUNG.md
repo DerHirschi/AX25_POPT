@@ -150,7 +150,12 @@ greift der Fallback (Abschnitt 5).
   - Ab R42 bekommt ein NEU angelegter Port `'ptt'` (Entscheidung Koordination 22.12., Empfehlung
     DEV-Plan-Protokoll). Die Bedingungen dafür sind erfüllt: DEV-AX25 hat `on_frame_transmitted` eingebaut, und
     der Vergleichslauf funk_cb_2212 zeigt mit Bestätigung nicht mehr Doppelsendungen und T1-Abläufe als ohne.
-  - Ein gespeicherter Port behält seinen Wert, auch ein gespeichertes `'off'`. Das setzt DEV-AX25 um.
+  - Umsetzung DEV-AX25 (294445e7): Neue KISS-Ports (KISSTCP, KISSSER) bekommen `'ptt'` über
+    `PORT_TYPE_DEFAULTS`. `getNew_port_cfg` hat `'off'`. Damit bekommt eine alte Konfiguration ohne den Schlüssel
+    `'off'`, und ein gespeicherter Wert bleibt, auch ein gespeichertes `'off'`.
+  - Ohne verwaltete Instanz, die PTT-Zeilen schreibt, startet der Port keinen Zuordner. `'ptt'` an einem
+    seriellen TNC ändert also nichts.
+  - Schema: `port_cfgs.*.parm_tx_confirm`, Auswahl `off` / `ptt` (`queue_calc` wird nicht angeboten).
   - Das ändert das Funkverhalten und steht im Changelog unter „ACHTUNG“. `queue_calc` bleibt ab Werk `'off'`.
     Es wird nie etwas zusätzlich gesendet.
 - Instanz-Schalter `tx_confirm`: Nur damit startet PoPT Dire Wolf mit `-d o`. Das Log zeigt dann zusätzlich die
