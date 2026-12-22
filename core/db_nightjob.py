@@ -451,7 +451,7 @@ class DbNightJob:
         if purge is None:
             return None
         counts = purge(dict(cutoffs), should_stop=self._stop.is_set)
-        if counts is None:
+        if not counts:                  # None: DB off; {}: inventory never used on this DB (DB>CORE-7)
             return None
         return _InvResult(counts, self._clock() - t0, stopped=self._stop.is_set())
 
