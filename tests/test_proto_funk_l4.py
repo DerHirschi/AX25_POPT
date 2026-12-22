@@ -24,10 +24,12 @@ SEEDS = list(range(1, 9)) if LANG else [1, 2]
 CLEAN = dict(fremd=None, rauschen=0.0, peer='popt')
 ON_AIR = [dict(hoeren='alle', fremd='zeitplan', peer='popt'), dict(hoeren='versteckt', fremd='zeitplan', peer='popt')]
 WINBOX = dict(hoeren='alle', fremd='zeitplan', peer='winbox')
+POISSON = dict(hoeren='alle', fremd='poisson', peer='popt')
 if LANG:
-    ON_AIR += [dict(hoeren='alle', fremd='poisson', peer='popt'), WINBOX]
+    ON_AIR += [POISSON, WINBOX]
 # YAPP and PRP over the slow peer: known limit of R41, see TestL4SlowPeer
 ON_AIR_FAST = [kw for kw in ON_AIR if kw is not WINBOX]
+FILE_MTIME = 1797900000      # fixed mtime of the test file (invented, 2026-12)
 WORK_MAX_S = 2 * 3600.0
 END_MAX_S = 900.0
 USER_A = 'MD1AAA-1'             # A's operator call on the circuit
@@ -147,6 +149,7 @@ def run_ft(proto, kw, seed, n=2500):
         path = os.path.join(tmp, 'funk.bin')
         with open(path, 'wb') as f:
             f.write(data)
+        os.utime(path, (FILE_MTIME, FILE_MTIME))     # DIDADIT/YAPP send the file time: same bytes every run
 
         def got():
             out = []

@@ -113,10 +113,11 @@ def run(family, kw, seed, n=3000):
 @unittest.skipIf(ConnComp is None, 'COMP (ax25.ax25_comp.conn_comp) not in this tree')
 class TestCompOnAir(unittest.TestCase):
 
-    def each(self):
+    def each(self, known=()):
         for kw in VARIANTS:
             for seed in SEEDS:
-                yield kw, seed
+                if (kw.get('hoeren'), kw.get('fremd'), seed) not in known:
+                    yield kw, seed
 
     def _check(self, family):
         for kw, seed in self.each():

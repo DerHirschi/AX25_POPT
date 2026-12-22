@@ -29,10 +29,12 @@ The link ends are real AX25Conn state machines (tests/test_ax25_l2_two_station_s
 with the real application hooks: file transfer, BBS forward, CLI). Not a test module itself.
 """
 import importlib
+import itertools
 import json
 import logging
 import os
 import random
+import threading
 import time as _time
 from collections import deque
 from types import SimpleNamespace
@@ -86,6 +88,37 @@ class TimeProxy:
         return getattr(_time, name)
 
 
+class SyncThread:
+    """ stands in for threading.Thread in the application modules: start() runs the target at once. The file
+        transfer loads, packs and hashes in a thread; its wall clock time moved the virtual time where the result
+        came, so one seed gave different runs (DIDADIT through the digi, 22.12.). """
+
+    def __init__(self, group=None, target=None, name=None, args=(), kwargs=None, daemon=None):
+        self._target, self._args, self._kwargs = target, args, kwargs or {}
+        self.name, self.daemon, self._done = name, daemon, False
+
+    def start(self):
+        try:
+            if self._target is not None:
+                self._target(*self._args, **self._kwargs)
+        finally:
+            self._done = True
+
+    def join(self, timeout=None):
+        return None
+
+    def is_alive(self):
+        return False
+
+
+class ThreadingProxy:
+    """ the module 'threading' with Thread replaced by SyncThread (locks, events stay real) """
+    Thread = SyncThread
+
+    def __getattr__(self, name):
+        return getattr(threading, name)
+
+
 # application modules that read the clock (file transfer, BBS forward): they run on the virtual clock as well
 APP_TIME_MODULES = ('ax25.ax25_ft.ax25FileTransfer', 'ax25.ax25_ft.ft_bin', 'ax25.ax25_ft.ft_didadit',
                     'ax25.ax25_ft.ft_yapp', 'ax25.ax25_ft.ft_resume', 'ax25.ax25_ft.ft_rx_guard',
@@ -106,12 +139,13 @@ class Radio:
         self.persist = (kiss_pers + 1) / 256
         self.slot_s = kiss_slot / 100
         self.dcd_s = dcd_s
-        self.queue = deque()
+        self.queue = deque()            # (raw, tag)
         self.key_on = self.key_off = -1.0
         self.next_try = 0.0
+        self.on_burst = None            # callable(key_off, tags): a burst is keyed (its PTT-off time is known)
 
-    def send(self, raw: bytes):
-        self.queue.append(bytes(raw))
+    def send(self, raw: bytes, tag=None):
+        self.queue.append((bytes(raw), tag))
 
     def airtime(self, raw) -> float:
         return len(raw) * 8 / self.baud
@@ -180,16 +214,19 @@ class Medium:
                 radio.next_try = now + radio.slot_s
                 continue
             start = now + radio.txd_s
-            burst = []
+            burst, tags = [], []
             while radio.queue:
-                raw = radio.queue.popleft()
+                raw, tag = radio.queue.popleft()
                 tx = Tx(radio.name, raw, now, start, start + radio.airtime(raw))
                 burst.append(tx)
+                tags.append(tag)
                 start = tx.end
             key_off = start + radio.tail_s
             for tx in burst:
                 tx.key_off = key_off
             radio.key_on, radio.key_off = now, key_off
+            if radio.on_burst is not None:
+                radio.on_burst(key_off, tags)
             self.log += burst
             self._recent += burst
             self.stats['gesendet'] += len(burst)
@@ -235,8 +272,15 @@ def _ui_frame(src, dst, total_len):
     return bytes(f.data_bytes)
 
 
+BELEGT_STATIONS = 2             # 'belegt': foreign carriers long and often (Plan-Protokoll 22.12., TX confirmation)
+BELEGT_GAP_S = 35.0             # mean gap per station (exponential)
+BELEGT_CARRIER_S = (3.0, 12.0)  # carrier length, even
+
+
 class ForeignTraffic:
-    """ the other stations on the channel: 'zeitplan' (time table of the capture, looped) or 'poisson' """
+    """ the other stations on the channel: 'zeitplan' (time table of the capture, looped), 'poisson', or 'belegt'
+        (long carriers often: BELEGT_STATIONS stations, a carrier of 3-12 s every 35 s each on average, the channel
+        about 40 % busy) """
 
     def __init__(self, medium, mode='zeitplan', factor=1.0, seed=1, offset=0.0):
         self.medium = medium
@@ -258,6 +302,7 @@ class ForeignTraffic:
         self._rate = {s: len(v) / self.duration * factor for s, v in lens.items()}
         self._next = {s: self.start + self._exp(s) for s in self.stations}
         self.sent = 0
+        self._next_belegt = {s: self.start + self.rng.uniform(0, BELEGT_GAP_S) for s in self.stations}
         for s in self.stations:
             medium.add(Radio(self.names[s]))
 
@@ -282,6 +327,12 @@ class ForeignTraffic:
                 while self._next[s] <= now:
                     self._send(s, self.rng.choice(self._lens[s]))
                     self._next[s] += self._exp(s)
+        elif self.mode == 'belegt':
+            for s in self.stations[:BELEGT_STATIONS]:
+                while self._next_belegt[s] <= now:
+                    carrier = self.rng.uniform(*BELEGT_CARRIER_S)
+                    self._send(s, int(carrier * 1200 / 8))
+                    self._next_belegt[s] += carrier + self.rng.expovariate(1.0 / BELEGT_GAP_S)
 
     def _send(self, s, n):
         self.medium.radios[self.names[s]].send(_ui_frame(self.names[s], 'MD5ZZZ', n))
@@ -373,6 +424,26 @@ class AppConn(SimConn):
 
 # ---------------------------------------------------------------- the stations and the run
 
+class DiagCount:
+    """ stands in for conn.diag (the diagnosis hooks of the state machine): counts the events. 't1_exp' comes every
+        tick while an expired T1 is left standing (states without a T1 action); 't1_ablauf' counts it once per T1
+        value, that is each real expiry """
+
+    def __init__(self):
+        self.counts = {}
+        self.conn = None
+        self._t1_seen = None
+
+    def event(self, name, **_kw):
+        self.counts[name] = self.counts.get(name, 0) + 1
+        if name == 't1_exp':
+            t1 = getattr(self.conn, 't1', None)
+            key = (t1, _kw.get('n2'))
+            if key != self._t1_seen:
+                self._t1_seen = key
+                self.counts['t1_ablauf'] = self.counts.get('t1_ablauf', 0) + 1
+
+
 class Station:
     """ one link end on the medium: conn (created on SABM for the called side), radio, answer delay """
 
@@ -382,14 +453,23 @@ class Station:
         self.conn = None
         self.delay = delay              # callable() -> seconds before the frames of one cron go to the TNC
         self.winbox_rej = winbox_rej
-        self.out = deque()              # (release time, raw)
+        self.out = deque()              # (release time, raw, frame object)
         self.slog = []                  # (time handed to the TNC, conf)
         self.dlog = []                  # (time received, conf)
         self.on_conn = None             # callable(conn) when the conn is made
+        # TX confirmation (doc/protokolle/TX_BESTAETIGUNG.md): the port's part, played here
+        self.txc_pending = {}           # frame_id -> [time limit, frozen s] (written, no burst yet)
+        self.txc_due = []               # (due time, frame_id, t_end, source): calls on their way to the link
+        self.txc_last_limit = 0.0
+        self.txc_stats = dict(ptt=0, none=0, late=0)
+        self.diag = DiagCount()
 
     def make_conn(self, incoming):
         c = self.conn_cls(self.call, self.peer, incoming=incoming, **self.conn_kw)
         c.own_port.port_typ = 'KISSTCP'
+        if hasattr(c, 'diag') and c.diag is None:
+            c.diag = self.diag
+            self.diag.conn = c
         r = self.sim.medium.radios[self.name]
         c._parm_Kiss_TXD, c._parm_Kiss_Tail = int(r.txd_s * 100), int(r.tail_s * 100)
         c.calc_irtt()
@@ -431,7 +511,7 @@ class Station:
                            via_calls=[], axip_add=('', 0), digi_call=''))
         f.ctl_byte.DMcByte()
         f.encode_ax25frame()
-        self.out.append((max([self.sim.clock.now] + [at for at, _r in self.out]), bytes(f.data_bytes)))
+        self.out.append((max([self.sim.clock.now] + [o[0] for o in self.out]), bytes(f.data_bytes), f))
 
     def tick(self):
         now = self.sim.clock.now
@@ -448,14 +528,67 @@ class Station:
                 for fr in frames:
                     fr.encode_ax25frame()
                     raw = bytes(fr.data_bytes)
-                    self.out.append((at, raw))
+                    self.out.append((at, raw, fr))
         radio = self.sim.medium.radios[self.name]
         while self.out and self.out[0][0] <= now:
-            _at, raw = self.out.popleft()
+            _at, raw, fr = self.out.popleft()
             f = AX25Frame()
             f.decode_ax25frame(raw)
             self.slog.append((now, f.get_frame_conf()))
-            radio.send(raw)
+            radio.send(raw, self._txc_note(fr, raw, radio))
+        self._txc_tick(now)
+
+    # -- TX confirmation, the port's part (tx_confirm_port + tracker): a new frame_id per write, 'ptt' at PTT off
+    #    plus the measured latency, 'none' when the tracker's time limit runs out first
+    def _txc_note(self, fr, raw, radio):
+        if not self.sim.tx_confirm:
+            return None
+        fid = next(self.sim.txc_ids)
+        setattr(fr, 'tx_frame_id', fid)         # a repeated frame object gets a new id per write
+        now = self.sim.clock.now
+        # time limit 5 s + 2 x air time, counted from the end of the limit of the frame before (section 5a)
+        limit = max(now, self.txc_last_limit) + 5.0 + 2 * radio.airtime(raw)
+        self.txc_last_limit = limit
+        self.txc_pending[fid] = [limit, 0.0]
+        return fid
+
+    def txc_burst(self, key_off, tags):
+        for fid in tags:
+            if fid is None:
+                continue
+            if self.txc_pending.pop(fid, None) is None:
+                self.txc_stats['late'] += 1         # 'none' came already; sent later, nothing more
+                continue
+            self.txc_due.append((key_off + self.sim.txc_latency(), fid, key_off, 'ptt'))
+
+    def _txc_tick(self, now):
+        if not self.txc_pending and not self.txc_due:
+            return
+        if self.txc_pending and self.sim.tx_confirm_dcd_hold and self.sim.medium.carrier(self.name, now):
+            # DCD hold: while another station's carrier is heard no frame can go out: the limits stand still,
+            # at most 120 s per frame
+            for entry in self.txc_pending.values():
+                if entry[1] < 120.0:
+                    entry[0] += TICK
+                    entry[1] += TICK
+            self.txc_last_limit += TICK
+        for fid, entry in list(self.txc_pending.items()):
+            if now >= entry[0]:
+                del self.txc_pending[fid]
+                self.txc_due.append((now, fid, None, 'none'))
+        if not self.txc_due:
+            return
+        keep = []
+        for item in self.txc_due:
+            at, fid, t_end, source = item
+            if at > now:
+                keep.append(item)
+                continue
+            self.txc_stats[source] += 1
+            c = self.conn
+            if c is not None and not c.closed and hasattr(c, 'on_frame_transmitted'):
+                c.on_frame_transmitted(fid, t_end, source)
+        self.txc_due = keep
 
 
 class Repeater:
@@ -495,8 +628,14 @@ class FunkSim:
     """
 
     def __init__(self, seed=1, hoeren='alle', fremd='zeitplan', fremd_faktor=1.0, peer='winbox', rauschen=0.02,
-                 conn_cls=AppConn, paclen=128, maxframe=3, n2=20, baud=1200, kiss=None, fremd_offset=0.0):
+                 conn_cls=AppConn, paclen=128, maxframe=3, n2=20, baud=1200, kiss=None, fremd_offset=0.0,
+                 tx_confirm=False, tx_confirm_dcd_hold=True):
         self.seed = seed
+        # TX confirmation: the port reports PTT off per frame (tx_confirm=True, as parm_tx_confirm 'ptt')
+        self.tx_confirm = tx_confirm
+        self.tx_confirm_dcd_hold = tx_confirm_dcd_hold
+        self.txc_ids = itertools.count(1)
+        self._txc_rng = random.Random(seed * 104729 + 7)
         self.clock = Clock()
         self.medium = Medium(self.clock, seed=seed)
         self.rng = random.Random(seed * 7919 + 1)
@@ -510,6 +649,8 @@ class FunkSim:
             except ImportError:
                 pass
         self._patches = [mock.patch.object(m, 'time', TimeProxy(self.clock)) for m in mods if hasattr(m, 'time')]
+        self._patches += [mock.patch.object(m, 'threading', ThreadingProxy()) for m in mods
+                          if getattr(m, 'threading', None) is threading]
         for p in self._patches:
             p.start()
         logging.disable(logging.WARNING)
@@ -518,6 +659,8 @@ class FunkSim:
         self.b = Station(self, 'B', CALL_B, CALL_A, conn_cls, conn_kw, delay=delay, winbox_rej=peer == 'winbox')
         self.medium.add(Radio('A', baud=baud, **kiss), self.a.rx)
         self.medium.add(Radio('B', baud=baud, **kiss), self.b.rx)
+        self.medium.radios['A'].on_burst = self.a.txc_burst
+        self.medium.radios['B'].on_burst = self.b.txc_burst
         self.repeater = None
         self.foreign = ForeignTraffic(self.medium, fremd, fremd_faktor, seed, fremd_offset) if fremd else None
         if hoeren == 'digi':
@@ -624,6 +767,15 @@ class FunkSim:
     def i_frames(self, st):
         return [c for _t, c in st.slog if c['ctl_flag'] == 'I']
 
+    def txc_latency(self):
+        """ PTT off -> on_frame_transmitted, as DEV-Direwolf measured with a real Dire Wolf (22.12.): port round
+            0-20 ms + reading 0-10 ms; now and then (5 %) up to 40 ms under load """
+        r = self._txc_rng
+        lat = r.uniform(0.0, 0.020) + r.uniform(0.0, 0.010)
+        if r.random() < 0.05:
+            lat = r.uniform(lat, 0.040)
+        return lat
+
     def figures(self, payload_bytes, t0):
         """ key figures of a run: duration, throughput, air time (A + B, keyed) per payload byte, repetitions """
         dur = self.clock.now - t0
@@ -637,6 +789,12 @@ class FunkSim:
                     i_rahmen=len(ia) + len(ib), wiederholungen=rep, winbox_rej=self.winbox_rejs,
                     vor_t1=sum('T1 lower bound' in e for e in early), ohne_poll=sum('without poll' in e for e in early),
                     fremd=self.foreign.sent if self.foreign else 0, link_reset_l2=self.link_resets(),
+                    rej=sum(c['ctl_flag'] == 'REJ' for st in (self.a, self.b) for _t, c in st.slog),
+                    abfragen=sum(bool(c['ctl_pf']) and bool(c['ctl_cmd']) and c['ctl_flag'] in ('RR', 'RNR', 'I')
+                                 for st in (self.a, self.b) for _t, c in st.slog),
+                    t1_ablaeufe=sum(st.diag.counts.get('t1_ablauf', 0) for st in (self.a, self.b)),
+                    txc_ptt=sum(st.txc_stats['ptt'] for st in (self.a, self.b)),
+                    txc_none=sum(st.txc_stats['none'] for st in (self.a, self.b)),
                     **self.medium.stats)
 
     def link_resets(self):

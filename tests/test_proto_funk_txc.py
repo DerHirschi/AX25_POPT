@@ -1,0 +1,126 @@
+"""
+Comparison run of the TX confirmation (doc/protokolle/TX_BESTAETIGUNG.md, condition 2 of section 6 for 'ptt'
+from the factory): the radio channel funk_cb_2212 (tests/funk_sim.py) with and without the port's report
+conn.on_frame_transmitted(frame_id, t_end, 'ptt') at PTT off of every burst.
+
+The simulator plays the port: a new frame_id per write, 'ptt' at the end of the burst plus the latency DEV-Direwolf
+measured with a real Dire Wolf (0-20 ms port round + 0-10 ms reading, now and then up to 40 ms), 'none' when the
+tracker's time limit (5 s + 2 x air time, standing still while a foreign carrier is heard, at most 120 s: DCD hold)
+runs out first.
+
+Variants: hearing alle / versteckt / digi, foreign traffic from the capture's time table, and 'belegt' (foreign
+carriers of 3-12 s every 35 s per station, two stations: the channel about 40 % busy, wish of DEV-Plan-Protokoll).
+Work: 10 KB text A -> B. Key figures per run: repetitions of I frames, REJ, polls, T1 expiries, throughput, duration.
+
+Checks: every run delivers everything (with and without), and over all runs of a variant the confirmation does not
+give more repetitions and not more T1 expiries than without (section 6, condition 2).
+POPT_FUNK_LANG=1: more seeds. POPT_FUNK_ZAHLEN=<file>: the table as JSON; POPT_FUNK_ZEIGEN=1: on stderr. Calls MD<n>xxx, invented.
+"""
+import json
+import os
+import unittest
+
+import cli  # noqa: F401  (import order in PoPT)
+from tests.funk_sim import FunkSim
+
+LANG = os.environ.get('POPT_FUNK_LANG', '') not in ('', '0')
+SEEDS = list(range(1, 13)) if LANG else [1, 2, 3]
+VARIANTS = [('alle', 'zeitplan'), ('versteckt', 'zeitplan'), ('digi', 'zeitplan'), ('alle', 'belegt')]
+if LANG:
+    VARIANTS += [('versteckt', 'belegt'), ('digi', 'belegt')]
+N_BYTES = 10 * 1024
+WORK_MAX_S = 4 * 3600.0
+KEYS = ('dauer_s', 'durchsatz_Bps', 'wiederholungen', 'rej', 'abfragen', 't1_ablaeufe', 'txc_ptt', 'txc_none',
+        'kollision', 'halbduplex', 'link_reset_l2')
+
+_RUNS = {}
+
+
+def _text(n, seed):
+    words = [b'Hallo', b'hier', b'ist', b'MD1AAA', b'Test', b'Packet', b'Radio', b'73', b'Wetter', b'QSO']
+    out = bytearray()
+    i = seed
+    while len(out) < n:
+        out += words[i % len(words)] + (b'\r' if i % 9 == 0 else b' ')
+        i = (i * 7 + 3) % 1009
+    return bytes(out[:n])
+
+
+def run(hoeren, fremd, seed, confirm):
+    key = (hoeren, fremd, seed, confirm)
+    if key in _RUNS:
+        return _RUNS[key]
+    data = _text(N_BYTES, seed)
+    with FunkSim(seed=seed, hoeren=hoeren, fremd=fremd, peer='popt', tx_confirm=confirm) as s:
+        ok = s.connect()
+        a, b = s.a.conn, s.b.conn
+        t0 = s.clock.now
+        if ok:
+            a.send_data(data)
+            ok = s.run_until(lambda: len(b.rx_data) >= len(data), WORK_MAX_S)
+        out = dict(daten=ok and bytes(b.rx_data[:len(data)]) == data, figures=s.figures(len(data), t0))
+    _RUNS[key] = out
+    return out
+
+
+def table():
+    """ {variant: {'ohne'|'mit': sums over the seeds}} """
+    res = {}
+    for hoeren, fremd in VARIANTS:
+        row = {}
+        for confirm, label in ((False, 'ohne'), (True, 'mit')):
+            runs = [run(hoeren, fremd, seed, confirm) for seed in SEEDS]
+            sums = {k: round(sum(r['figures'].get(k, 0) for r in runs), 1) for k in KEYS}
+            sums['dauer_s'] = round(sums['dauer_s'] / len(runs), 1)          # mean duration of 10 KB
+            sums['durchsatz_Bps'] = round(sums['durchsatz_Bps'] / len(runs), 1)
+            sums['daten_ok'] = sum(r['daten'] for r in runs)
+            row[label] = sums
+        res[f'{hoeren} {fremd}'] = row
+    return res
+
+
+class TestTxConfirmOnAir(unittest.TestCase):
+    def test_everything_arrives_with_and_without(self):
+        for hoeren, fremd in VARIANTS:
+            for seed in SEEDS:
+                for confirm in (False, True):
+                    with self.subTest(hoeren=hoeren, fremd=fremd, seed=seed, confirm=confirm):
+                        res = run(hoeren, fremd, seed, confirm)
+                        self.assertTrue(res['daten'], res['figures'])
+
+    def test_confirmations_come(self):
+        """ with the confirmation every burst of A and B is reported ('ptt'); without none at all """
+        for hoeren, fremd in VARIANTS:
+            with self.subTest(hoeren=hoeren, fremd=fremd):
+                f_mit = run(hoeren, fremd, SEEDS[0], True)['figures']
+                f_ohne = run(hoeren, fremd, SEEDS[0], False)['figures']
+                self.assertGreater(f_mit['txc_ptt'], 0, f_mit)
+                self.assertEqual((f_ohne['txc_ptt'], f_ohne['txc_none']), (0, 0), f_ohne)
+
+    def test_not_more_repetitions_nor_t1_expiries_than_without(self):
+        """ section 6, condition 2 for 'ptt' from the factory: over all seeds of a variant (long run; the short run
+            over all variants together) """
+        tab = table()
+        path = os.environ.get('POPT_FUNK_ZAHLEN')
+        if path:
+            with open(path, 'w') as f:
+                json.dump(tab, f, indent=1, sort_keys=True)
+        if os.environ.get('POPT_FUNK_ZEIGEN'):
+            import sys
+            for name, row in tab.items():
+                for label in ('ohne', 'mit'):
+                    print('TXC', name, label, json.dumps(row[label], sort_keys=True), file=sys.stderr)
+        if not LANG:
+            # 3 seeds per variant are too few for a variant on its own (alle belegt, 22.12.: 28 against 21
+            # repetitions with 3 seeds, 70 against 128 with 12): the short run compares the sums of all variants
+            tab = {'alle Varianten': {label: {k: sum(row[label][k] for row in tab.values())
+                                              for k in ('wiederholungen', 't1_ablaeufe')}
+                                      for label in ('ohne', 'mit')}}
+        for name, row in tab.items():
+            with self.subTest(name):
+                self.assertLessEqual(row['mit']['wiederholungen'], row['ohne']['wiederholungen'], row)
+                self.assertLessEqual(row['mit']['t1_ablaeufe'], row['ohne']['t1_ablaeufe'], row)
+
+
+if __name__ == '__main__':
+    unittest.main()
