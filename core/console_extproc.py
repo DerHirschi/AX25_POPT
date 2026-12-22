@@ -17,8 +17,9 @@ exits; stop PoPT first. The change takes effect with the next start. Every chang
 (audit_offline 'ext_process'/'set'). No Tk, stdlib only (Python >= 3.8).
 
 --dw-list-devices (gap K14 of the Pi node audit, R43, KOORDINATION 22.12.): the sound cards for --dw-adevice from
-'arecord -l' through DEV-Direwolf's direwolf_conf.list_audio_devices (no shell, timeout). It changes no setting:
-no audit, and it also runs next to a running PoPT (PoPT.py calls it before the instance lock; only the log gets a line).
+'arecord -l' (and the playback devices from 'aplay -l', R43 DIREWOLF-6) through DEV-Direwolf's
+direwolf_conf.list_audio_devices (no shell, timeout). It changes no setting: no audit, and it also runs next to a
+running PoPT (PoPT.py calls it before the instance lock; only the log gets a line).
 Without arecord the hint depends on the system: alsa-utils on Linux, the device number on Windows and macOS.
 """
 import copy
@@ -111,11 +112,19 @@ LIST_NOT_LINUX = ("The list works only on Linux (ALSA, 'arecord -l'); on Windows
                   "the device to --dw-adevice, see the Dire Wolf documentation")
 
 
+def _device_lines(devices, out):
+    width = max(len(value) for value, _label in devices)
+    for value, label in devices:
+        out(f'  {value:<{width}}  {label}')
+
+
 def run_list_devices(out=print, lister=None) -> int:
-    """ --dw-list-devices: 0 = listed (also none), 2 = arecord missing or failed """
+    """ --dw-list-devices: capture devices ('arecord -l', the ADEVICE value) and playback devices ('aplay -l',
+        the second value when output goes elsewhere). 0 = listed (also none), 2 = arecord missing or failed;
+        aplay missing or failing only gives a note. """
     if lister is None:
         from core.ext_process.direwolf_conf import list_audio_devices as lister
-    devices, error = lister()
+    devices, error = lister(tool='arecord')
     if error == 'not_found':
         out(LIST_NO_ARECORD if sys.platform.startswith('linux') else LIST_NOT_LINUX)
         return EXIT_ERROR
@@ -125,11 +134,17 @@ def run_list_devices(out=print, lister=None) -> int:
     if not devices:
         out("No sound card for recording found ('arecord -l' lists none)")
         return EXIT_OK
-    out('Sound cards for --dw-adevice:')
-    width = max(len(value) for value, _label in devices)
-    for value, label in devices:
-        out(f'  {value:<{width}}  {label}')
+    out('Capture (receive) - value for --dw-adevice:')
+    _device_lines(devices, out)
+    playback, play_error = lister(tool='aplay')
+    if play_error:
+        out("note: playback devices not listed ('aplay -l' missing or failed); one card usually does both")
+    elif playback:
+        out('Playback (transmit) - only needed when it is another card: second value')
+        _device_lines(playback, out)
     out(f'Example: python3 PoPT.py --extproc PORT --dw-adevice {devices[0][0]}')
+    if playback and playback[0][0] != devices[0][0]:
+        out(f"         receive and transmit apart: --dw-adevice '{devices[0][0]} {playback[0][0]}'")
     return EXIT_OK
 
 

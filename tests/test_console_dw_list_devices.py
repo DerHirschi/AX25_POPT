@@ -1,6 +1,6 @@
 """
 K14 (Pi node audit, R43, KOORDINATION 22.12.): '--dw-list-devices' lists the sound cards for --dw-adevice from
-'arecord -l' (DEV-Direwolf's list_audio_devices). Reads only: no audit, no data folder, no instance lock.
+'arecord -l' and the playback devices from 'aplay -l' (DEV-Direwolf's list_audio_devices). Reads only: no audit, no data folder, no instance lock.
 """
 import os
 import tempfile
@@ -15,21 +15,45 @@ ARECORD_OUT = ("**** List of CAPTURE Hardware Devices ****\n"
                "card 1: CODEC [USB Audio CODEC], device 0: USB Audio [USB Audio]\n"
                "  Subdevices: 1/1\n"
                "card 2: Device [USB PnP Sound Device], device 0: USB Audio [USB Audio]\n")
+APLAY_OUT = ("**** List of PLAYBACK Hardware Devices ****\n"
+             "card 0: PCH [HDA Intel PCH], device 0: ALC [ALC Analog]\n")
+CODEC = ('plughw:1,0', 'USB Audio CODEC - USB Audio (CODEC)')
 
 
 class TestUnits(unittest.TestCase):
     def setUp(self):
         self.out = []
 
-    def run_list(self, devices, error=''):
-        return ce.run_list_devices(out=self.out.append, lister=lambda: (devices, error))
+    def run_list(self, devices, error='', playback=None, play_error=''):
+        self.tools = []
+
+        def lister(tool):
+            self.tools.append(tool)
+            if tool == 'arecord':
+                return devices, error
+            return (list(devices) if playback is None else playback), play_error
+        return ce.run_list_devices(out=self.out.append, lister=lister)
 
     def test_devices(self):
-        rc = self.run_list([('plughw:1,0', 'USB Audio CODEC - USB Audio (CODEC)'), ('plughw:2,0', 'PnP')])
+        rc = self.run_list([CODEC, ('plughw:2,0', 'PnP')])
         self.assertEqual(rc, 0)
-        self.assertEqual(self.out[0], 'Sound cards for --dw-adevice:')
+        self.assertEqual(self.tools, ['arecord', 'aplay'])
+        self.assertEqual(self.out[0], 'Capture (receive) - value for --dw-adevice:')
         self.assertEqual(self.out[1], '  plughw:1,0  USB Audio CODEC - USB Audio (CODEC)')
-        self.assertIn('--extproc PORT --dw-adevice plughw:1,0', self.out[-1])
+        self.assertIn('Playback (transmit)', self.out[3])
+        self.assertIn('--extproc PORT --dw-adevice plughw:1,0', self.out[-1])     # same card: no pair
+
+    def test_playback_on_another_card(self):
+        self.assertEqual(self.run_list([CODEC], playback=[('plughw:0,0', 'HDA')]), 0)
+        self.assertIn("--dw-adevice 'plughw:1,0 plughw:0,0'", self.out[-1])
+
+    def test_playback_missing_is_only_a_note(self):
+        for play_error in ('not_found', 'failed'):
+            with self.subTest(play_error=play_error):
+                self.out.clear()
+                self.assertEqual(self.run_list([CODEC], play_error=play_error, playback=[]), 0)
+                self.assertTrue(any(line.startswith("note: playback devices not listed") for line in self.out))
+                self.assertIn('--dw-adevice plughw:1,0', self.out[-1])
 
     def test_none(self):
         self.assertEqual(self.run_list([]), 0)
@@ -51,16 +75,16 @@ class TestUnits(unittest.TestCase):
         from core.ext_process import direwolf_conf
         calls = []
         orig = direwolf_conf.list_audio_devices
-        direwolf_conf.list_audio_devices = lambda: calls.append(1) or ([], '')
+        direwolf_conf.list_audio_devices = lambda tool: calls.append(tool) or ([], '')
         try:
             self.assertEqual(ce.run_list_devices(out=self.out.append), 0)
         finally:
             direwolf_conf.list_audio_devices = orig
-        self.assertEqual(calls, [1])
+        self.assertEqual(calls, ['arecord'])
 
 
 class TestEndToEnd(unittest.TestCase):
-    """ PoPT.py in an empty folder with a fake arecord in PATH """
+    """ PoPT.py in an empty folder with a fake arecord (and aplay) in PATH """
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
@@ -68,13 +92,18 @@ class TestEndToEnd(unittest.TestCase):
         self.bin = os.path.join(self.dir, 'bin')
         os.mkdir(self.bin)
 
-    def run_popt(self, *argv, arecord=True):
+    def fake(self, name, text):
+        exe = os.path.join(self.bin, name)
+        with open(exe, 'w') as f:
+            # only shell builtins: PATH holds nothing but this folder
+            f.write("#!/bin/sh\n[ \"$1\" = -l ] || exit 1\nprintf '%s' '" + text + "'\n")
+        os.chmod(exe, 0o755)
+
+    def run_popt(self, *argv, arecord=True, aplay=False):
         if arecord:
-            exe = os.path.join(self.bin, 'arecord')
-            with open(exe, 'w') as f:
-                # only shell builtins: PATH holds nothing but this folder
-                f.write("#!/bin/sh\n[ \"$1\" = -l ] || exit 1\nprintf '%s' '" + ARECORD_OUT + "'\n")
-            os.chmod(exe, 0o755)
+            self.fake('arecord', ARECORD_OUT)
+        if aplay:
+            self.fake('aplay', APLAY_OUT)
         env_path = os.environ.get('PATH', '')
         os.environ['PATH'] = self.bin           # _run copies os.environ: only the fake (or nothing) in PATH
         try:
@@ -90,16 +119,23 @@ class TestEndToEnd(unittest.TestCase):
         lock = InstanceLock(os.path.join(self.dir, 'data', LOCK_FILE))
         self.assertTrue(lock.acquire(wait=0.0))
         self.addCleanup(lock.release)
-        res = self.run_popt('--dw-list-devices')
+        res = self.run_popt('--dw-list-devices', aplay=True)
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn('plughw:1,0', res.stdout)
         self.assertIn('plughw:2,0', res.stdout)
+        self.assertIn("--dw-adevice 'plughw:1,0 plughw:0,0'", res.stdout)
         self.assertFalse(os.path.exists(os.path.join(self.dir, 'data', 'popt_cfg.popt')))   # nothing set up
         res = self.run_popt('--node', 'on')                     # a writing tool is refused next to it
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
 
+    @unittest.skipUnless(os.name == 'posix', 'shell script as fake arecord')
+    def test_without_aplay(self):
+        res = self.run_popt('--dw-list-devices')
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("note: playback devices not listed", res.stdout)
+
     def test_no_arecord(self):
-        res = self.run_popt('--dw-list-devices', arecord=False)
+        res = self.run_popt('--dw-list-devices', arecord=False, aplay=True)
         self.assertEqual(res.returncode, 2, res.stdout + res.stderr)
         self.assertIn('alsa-utils', res.stdout)
 

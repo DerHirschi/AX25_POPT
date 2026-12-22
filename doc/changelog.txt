@@ -220,8 +220,8 @@ Neu:
   den Knoten nie ein. Die Änderung gilt mit dem nächsten Start, PoPT muss dafür gestoppt sein.
 - CLI: "B" meldet wieder ab (BYE) – am Knoten wie bei TNN und BPQ, in der Box und im MCAST wie bei FBB/BCM.
   Am Knoten kam zuletzt die Liste "BYE BWSTAT BELL ?". Hilfe: HELP BYE, HELP ABBREV.
-- Ohne GUI: `--dw-list-devices` zeigt die Soundkarten für `--dw-adevice` (aus `arecord -l`, Paket alsa-utils;
-  nur Linux) mit einem Beispielaufruf. Es ändert keine Einstellung und läuft auch, wenn PoPT gerade läuft.
+- Ohne GUI: `--dw-list-devices` zeigt die Soundkarten für `--dw-adevice`: Aufnahme aus `arecord -l`, Wiedergabe
+  aus `aplay -l` (Paket alsa-utils; nur Linux), mit einem Beispielaufruf, bei getrennten Karten mit beiden Werten. Es ändert keine Einstellung und läuft auch, wenn PoPT gerade läuft.
 - Ohne GUI: Converse-Hostlinks an der Konsole. `--converse-host on|off` ist der Hauptschalter,
   `--converse-link add NAME,CALL,l2|l4|accept[,PORT]` bzw. `add NAME,[CALL],tcp,HOST,TCP-PORT[,PORT]` und
   `--converse-link del NAME` pflegen die Partner (dazu `--converse-via`, `--converse-fallback l2|l4`,

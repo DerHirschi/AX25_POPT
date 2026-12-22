@@ -128,7 +128,8 @@ def parse_args(argv=None, nogui_default=None):
     dw.add_argument('--dw-adevice', metavar='DEV', default='',
                     help="--extproc: sound card, e.g. plughw:1,0 (list: --dw-list-devices)")
     dw.add_argument('--dw-list-devices', action='store_true',
-                    help="list the sound cards for --dw-adevice ('arecord -l'; no instance lock: also while PoPT runs)")
+                    help="list the sound cards for --dw-adevice ('arecord -l', 'aplay -l'; no instance lock: "
+                         "also while PoPT runs)")
     dw.add_argument('--dw-ptt', metavar='SPEC', default='',
                     help="--extproc: none | serial,DEVICE[,RTS|DTR] | gpio,PIN | cm108[,DEVICE]")
     dw.add_argument('--dw-modem', metavar='BAUD', default='',
