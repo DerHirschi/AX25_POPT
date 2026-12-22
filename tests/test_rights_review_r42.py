@@ -59,6 +59,25 @@ class FunctionRightsTest(unittest.TestCase):
             self.assertNotIn(texts[1], texts[2:], right)                     # translated, no English fallback
 
 
+class SchedRightsTest(unittest.TestCase):
+    """ CLI>RECHTE-11: SCHED (DEV-CLI) - registered and translated before the command needs them """
+
+    def test_sched_rights_ready(self):
+        from cfg.string_tab import STR_TABLE
+        from core.rights.registry import FUNCTION_RIGHTS, default_registry
+        reg = default_registry()
+        for right in ('sched_view', 'sched_admin'):
+            spec = reg.get(FUNCTION_RIGHTS[right])
+            self.assertEqual((spec.min_role, spec.needs_login), ('admin', True), right)
+            self.assertEqual(len(STR_TABLE['func_right_' + right]), len(STR_TABLE['ask_delete_level']))
+
+    def test_sched_never_in_a_factory_level(self):
+        from cfg.default_config import getNew_RightLevelTab
+        for name, level in getNew_RightLevelTab().items():
+            for right in ('sched_view', 'sched_admin', 'SCHED'):
+                self.assertNotIn(right, level['no_login'] + level['with_login'], name)
+
+
 class RemotePortKeysTest(unittest.TestCase):
     KEYS = ('parm_tx_confirm', 'parm_T1_min', 'parm_T1_max', 'parm_T1_jitter')
 

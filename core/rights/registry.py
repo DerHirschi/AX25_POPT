@@ -51,6 +51,9 @@ FUNCTION_RIGHTS = {
     'bbs_hold_view': 'bbs.hold_view',
     'bbs_hold_release': 'bbs.hold_release',
     'bbs_hold_discard': 'bbs.hold_discard',
+    # CLI SCHED (DEV-CLI, CLI>RECHTE-11, sketch scheduler F7): read / trigger, pause, resume
+    'sched_view': 'sched.view',
+    'sched_admin': 'sched.admin',
 }
 
 
@@ -147,6 +150,9 @@ def default_registry() -> RightsRegistry:
     # R41 held mails: ex works sysop only (admin after the login), like the other function rights
     for name in ('bbs.hold_view', 'bbs.hold_release', 'bbs.hold_discard'):
         reg.register(Right(name, 'bbs', 'admin', needs_login=True))
+    # CLI SCHED: ex works in no level, sysop only (admin after the login)
+    reg.register(Right('sched.view', 'sched', 'admin', needs_login=True))
+    reg.register(Right('sched.admin', 'sched', 'admin', needs_login=True))
     # Automation A5: GPIO only for a call with this right given explicitly, never through 'admin'
     reg.register(Right('gpio.set', 'gpio', 'admin', needs_login=True, explicit_only=True))
     # N51: never remotely, whatever the role

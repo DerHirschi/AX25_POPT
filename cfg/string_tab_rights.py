@@ -85,6 +85,10 @@ _DE_EN = {
                                     'BBS: release held mails without SYS (bbs_hold_release)'),
     'func_right_bbs_hold_discard': ('BBS: gehaltene Mails verwerfen ohne SYS (bbs_hold_discard)',
                                     'BBS: discard held mails without SYS (bbs_hold_discard)'),
+    'func_right_sched_view': ('Zeitplaner: Aufgaben ansehen ohne SYS (sched_view)',
+                              'Scheduler: view tasks without SYS (sched_view)'),
+    'func_right_sched_admin': ('Zeitplaner: auslösen, aussetzen und fortsetzen ohne SYS (sched_admin)',
+                               'Scheduler: trigger, pause and resume without SYS (sched_admin)'),
 }
 
 # NL, FR, CZ, PL, PT, IT, RU, UA, ESP
@@ -352,6 +356,22 @@ _TR_RIGHTS = {
         'BBS: удаление задержанных писем без SYS (bbs_hold_discard)',
         'BBS: видалення затриманих листів без SYS (bbs_hold_discard)',
         'BBS: descartar correos retenidos sin SYS (bbs_hold_discard)'),
+    'func_right_sched_view': (
+        'Planner: taken bekijken zonder SYS (sched_view)', 'Planificateur : voir les tâches sans SYS (sched_view)',
+        'Plánovač: zobrazit úlohy bez SYS (sched_view)', 'Harmonogram: przeglądać zadania bez SYS (sched_view)',
+        'Agendador: ver tarefas sem SYS (sched_view)', 'Pianificatore: vedere le attività senza SYS (sched_view)',
+        'Планировщик: просмотр задач без SYS (sched_view)', 'Планувальник: перегляд завдань без SYS (sched_view)',
+        'Planificador: ver tareas sin SYS (sched_view)'),
+    'func_right_sched_admin': (
+        'Planner: starten, pauzeren en hervatten zonder SYS (sched_admin)',
+        'Planificateur : déclencher, suspendre et reprendre sans SYS (sched_admin)',
+        'Plánovač: spustit, pozastavit a obnovit bez SYS (sched_admin)',
+        'Harmonogram: uruchamiać, wstrzymywać i wznawiać bez SYS (sched_admin)',
+        'Agendador: disparar, suspender e retomar sem SYS (sched_admin)',
+        'Pianificatore: avviare, sospendere e riprendere senza SYS (sched_admin)',
+        'Планировщик: запуск, приостановка и возобновление без SYS (sched_admin)',
+        'Планувальник: запуск, призупинення і відновлення без SYS (sched_admin)',
+        'Planificador: disparar, suspender y reanudar sin SYS (sched_admin)'),
 }
 
 
