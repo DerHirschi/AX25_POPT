@@ -1485,6 +1485,9 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- Auto-Route aus der MH: Digi-Wege, in denen dasselbe Rufzeichen (mit SSID) zweimal vorkommt, werden übersprungen;
+  dann gilt der neueste andere gehörte Weg (oder direkt). Vorher verstärkte sich ein einmal benutzter Doppel-Digi-
+  Weg selbst, weil die MH ihn wieder hörte und speicherte.
 - Betrieb ohne GUI: Der Zwischenspeicher für QSO-Texte hält je Verbindung höchstens 2048 Einträge. Bisher war er
   nur in Bytes begrenzt; viele kleine Einträge (ein Zeichen je Paket) brauchten so ein Vielfaches an Speicher.
 - Assistenten: Das PoPT-Logo im Assistentenfenster gehört jetzt zum Fenster selbst. Vorher konnte es nach einem
