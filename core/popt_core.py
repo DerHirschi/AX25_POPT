@@ -442,6 +442,13 @@ class PoPTCore(object):
                     fnc(query)
                 except Exception as ex:
                     logger.error(f"PH: DX mode: {setter} failed: {ex!r}")
+        mh = getattr(self, '_mh', None)
+        if mh is not None and hasattr(mh, 'add_station_alarm_listener'):
+            try:
+                mh.add_station_alarm_listener(dx.on_station_alarm)      # X-H: auto start only for chosen reasons
+                dx.station_alarm_on = True
+            except Exception as ex:
+                logger.error(f"PH: DX mode: station alarm listener failed: {ex!r}")
         if dx.was_active:
             logger.info("PH: DX mode was on when PoPT ended; it stays off (switch it on again by hand)")
         return dx

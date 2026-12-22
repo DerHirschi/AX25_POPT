@@ -20,8 +20,6 @@ from cfg.logger_config import logger
 from cfg.pipe_cfg import LIMITS, LINE_MODES
 
 TXT_ENCODING = 'UTF-8'
-# fields not yet in cfg/pipe_cfg.LIMITS (DEV-Config adds them): limits until then
-_LIMITS_EXTRA = {'pipe_parm_rx_max_kib': (1, 1024 * 1024)}
 RX_MAX_KIB_DEFAULT = 10 * 1024
 LINK_UP_STATE = 5       # ax25_L3_StateTab: S5Ready and up (REJ sent, waiting for final) = the link is connected
 
@@ -50,7 +48,7 @@ def _int(cfg: dict, key: str, default: int) -> int:
 
 def clamped(cfg: dict, key: str, default: int) -> int:
     """ a number of cfg within cfg/pipe_cfg.LIMITS (S8: the one source for the schema, run time and GUI) """
-    low, high = LIMITS.get(key, _LIMITS_EXTRA.get(key, (default, default)))
+    low, high = LIMITS.get(key, (default, default))
     return max(low, min(high, _int(cfg, key, default)))
 
 
