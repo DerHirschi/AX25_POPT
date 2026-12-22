@@ -26,6 +26,12 @@ CLI_SYSOP_ONLY_CMDS = {
     'WEBUSER': '',                          # BBS web accounts (PLAN_WEB W2, B-0230)
     'FT':      '',                          # file transfers; the handler also needs file_sysop (F5.3)
     'TEXT':    'station_text',              # station text variants (PRIO 52), right ex works for nobody
+    # R41 held mails in the BOX (DEV-BBS, RECHTE>BBS-1): HOLD OK/DEL/UNDO check release/discard in the handler
+    'HOLD':    'bbs_hold_view',
+    'LH':      'bbs_hold_view',
+    'RH':      'bbs_hold_view',
+    'RE':      'bbs_hold_release',
+    'KH':      'bbs_hold_discard',
 }
 CLI_MAX_FRAME_LINES = 10            # PRIO 25: at most this many command lines of one frame run (flood guard)
 # Security system (cli_cmd_security.py): shows IP addresses of other users -> after the SYS login
@@ -41,6 +47,10 @@ CLI_FUNCTION_RIGHTS = {
     CLI_RIGHT_MESH_CONSOLE:   'Mesh-Konsole ohne SYS (mesh_console)',
     'file_sysop':             'Dateibereich: Uploads freigeben (file_sysop)',
     'station_text':           'Stationstext-Varianten umschalten ohne SYS (station_text)',   # TEXT, PRIO 52
+    # R41 held mails in the BOX (DEV-BBS, RECHTE>BBS-1); only with a proven call (cliBOX._hold_right)
+    'bbs_hold_view':          'BBS: gehaltene Mails ansehen ohne SYS (bbs_hold_view)',
+    'bbs_hold_release':       'BBS: gehaltene Mails freigeben ohne SYS (bbs_hold_release)',
+    'bbs_hold_discard':       'BBS: gehaltene Mails verwerfen ohne SYS (bbs_hold_discard)',
 }
 
 CLI_DEF_CMD_CONV  = ['L', 'H', 'Q', 'U']
