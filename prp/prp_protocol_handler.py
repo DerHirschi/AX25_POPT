@@ -2,7 +2,7 @@
 from ax25.ax25_l2.ax25dec_enc import bytearray2hexstr, AX25Frame
 from cfg.logger_config import logger
 from fnc.crc_fnc import crc16_ccitt
-from fnc.lzhuf import LZHUF_Comp
+from fnc.lzhuf import LZHUF_Comp, LzhufError, MAX_OUT_PRP, MAX_S_PRP
 from prp.prp_const import PRP_FESC, PRP_FEND, PRP_FESC_TFESC, PRP_FESC_TFEND, PRP_FLAG, PRP_OPT_20, PRP_OPT_21, \
     PRP_OPT_DISCO, PRP_OPT_LOGIN_REQ, PRP_OPT_LOGIN_RESP, PRP_OPT_LOGOUT, PRP_OPT_STATE_UPDATE, PRP_OPT_ESC_CLI, \
     PRP_OPT_PRP_BATCH, PRP_DONT_ACK, PRP_NACK, PRP_BATCH_MAX_PAY, PRP_BATCH_MIN_PACK, \
@@ -179,8 +179,12 @@ class PRPProtocolHandler:
         # Weiter mit L4
         prp_payload_len = len(payload)
         if is_compressed:
-            lzhuf   = LZHUF_Comp()
-            payload = lzhuf.decode(payload)
+            try:
+                payload = LZHUF_Comp().decode(payload, max_out=MAX_OUT_PRP, max_s=MAX_S_PRP)
+            except LzhufError as ex:
+                # foreign data, possibly before the login (TESTWACHE LZHUF bomb): drop the frame
+                logger.warning(f"PRP: compressed frame OPT {opt_id} dropped - UID: {self._prp_root.uid}: {ex}")
+                return b''
 
         # Frame Status (CLI-ESC)
         self._rx_process.set_comp_pack_meta((opt_id, prp_payload_len, len(payload)))

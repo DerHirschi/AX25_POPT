@@ -15,6 +15,9 @@ from threading import RLock
 
 QSO_STORE_MAX_BYTES = 64 * 1024     # per connection
 QSO_STORE_MAX_CONN  = 100           # closed connections kept (oldest dropped)
+# entries per connection: the byte limit counts payload only; many tiny entries (one per frame or keystroke) cost
+# ~100 B each in tuple and time stamp. Soak R39: 18 000 entries in 90 min, worst case 64 Ki per ring x 100 rings.
+QSO_STORE_MAX_ENTRIES = 2048
 
 
 def _entry_len(data):
@@ -25,8 +28,9 @@ def _entry_len(data):
 
 
 class _QsoRing:
-    def __init__(self, max_bytes: int):
+    def __init__(self, max_bytes: int, max_entries: int = QSO_STORE_MAX_ENTRIES):
         self.max_bytes = max_bytes
+        self.max_entries = max(1, int(max_entries))
         self.entries   = deque()
         self.n_bytes   = 0
         self.last_upd  = time.time()
@@ -35,7 +39,7 @@ class _QsoRing:
         size = _entry_len(data)
         self.entries.append((time.time(), tag, data))
         self.n_bytes += size
-        while self.n_bytes > self.max_bytes and len(self.entries) > 1:
+        while len(self.entries) > 1 and (self.n_bytes > self.max_bytes or len(self.entries) > self.max_entries):
             _t, _tag, old = self.entries.popleft()
             self.n_bytes -= _entry_len(old)
         self.last_upd = time.time()
@@ -43,8 +47,9 @@ class _QsoRing:
 
 class QsoStore:
     """ Ring of QSO entries (time, tag, data) per connection uid """
-    def __init__(self, max_bytes=QSO_STORE_MAX_BYTES, max_conn=QSO_STORE_MAX_CONN):
+    def __init__(self, max_bytes=QSO_STORE_MAX_BYTES, max_conn=QSO_STORE_MAX_CONN, max_entries=QSO_STORE_MAX_ENTRIES):
         self._max_bytes = int(max_bytes)
+        self._max_entries = int(max_entries)
         self._max_conn  = int(max_conn)
         self._rings     = {}
         self._lock      = RLock()
@@ -62,7 +67,7 @@ class QsoStore:
         with self._lock:
             ring = self._rings.get(key)
             if ring is None:
-                ring = _QsoRing(self._max_bytes)
+                ring = _QsoRing(self._max_bytes, self._max_entries)
                 self._rings[key] = ring
                 self._limit_conns()
             for ent in data:

@@ -236,5 +236,44 @@ class TestAgreesWithForward(unittest.TestCase):
         self.assertTrue(fp.why_not_partner(telnet, _Conn('MD2BBS', 2, 'TELNET')))
 
 
+class TestSuggestionRows(unittest.TestCase):
+    """ PRIO 58c: rows for the 'Suggest partners' list (MULTICAST>BBS-11) """
+    SUGS = [dict(kind='direct', subject='MD5BBS', n=50, days=10, share=0.254, hops=3, via='MD3BBS', med_s=7260,
+                 how='netrom'),
+            dict(kind='direct', subject='MD6BBS', n=20, days=5, share=0.1, hops=2, via='MD3BBS', med_s=None, how='mh'),
+            dict(kind='second', subject='ABC.NLD.EU', n=30, via='MD3BBS'),
+            dict(kind='partner_bad', subject='MD3BBS', reasons=['dup'], offers=60, dup=55, connects=0, conn_err=0),
+            dict(kind='partner_bad', subject='MD4BBS', reasons=['conn'], offers=0, dup=0, connects=12, conn_err=8),
+            dict(kind='partner_bad', subject='MD8BBS', reasons=['dup', 'conn'], offers=60, dup=55, connects=12,
+                 conn_err=8),
+            dict(kind='unknown', subject='X'), dict(kind='direct', subject='')]
+
+    def test_rows(self):
+        rows = pm.suggestion_rows(self.SUGS)
+        self.assertEqual([(r['kind'], r['subject']) for r in rows],
+                         [(h['kind'], h['subject']) for h in self.SUGS[:6]])
+        self.assertEqual(rows[0]['info_args'], (50, 10, 25, 3, 'MD3BBS', 121, 'NET/ROM'))
+        self.assertEqual(rows[1]['info_args'][5:], ('-', 'MH'))
+        self.assertEqual(rows[0]['actions'], ('accept', 'decline', 'later'))
+        self.assertNotIn('accept', rows[2]['actions'])
+        self.assertNotIn('accept', rows[3]['actions'])
+        self.assertEqual([r['info_key'] for r in rows[3:]],
+                         ['bbs_suggest_info_bad_dup', 'bbs_suggest_info_bad_conn', 'bbs_suggest_info_bad_both'])
+        self.assertEqual(rows[5]['info_args'], (55, 60, 8, 12))
+        self.assertEqual(pm.suggestion_rows(None), [])
+
+    def test_texts_format(self):
+        keys = ('bbs_btn_suggest', 'bbs_suggest_title', 'bbs_suggest_hint', 'bbs_suggest_col_kind',
+                'bbs_suggest_col_subject', 'bbs_suggest_col_info', 'bbs_suggest_accept', 'bbs_suggest_decline',
+                'bbs_suggest_later', 'bbs_suggest_loading', 'bbs_suggest_empty', 'bbs_suggest_error',
+                'bbs_suggest_no_bbs')
+        for key in keys:
+            self.assertIn(key, _DE_EN, key)
+        for row in pm.suggestion_rows(self.SUGS):
+            for text in _DE_EN[row['kind_key']] + _DE_EN[row['info_key']]:
+                text.format(*row['info_args'])          # every placeholder has an argument
+            self.assertNotIn('{', _DE_EN[row['info_key']][1].format(*row['info_args']))
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -269,7 +269,7 @@ class TestTab(unittest.TestCase):
         tab = self.make_tab(port_cfg())
         for field, _key in pm.FIELDS:
             self.assertIn(f'p_{field}', tab._vars)
-        self.assertTrue(str(tab._proto_expert).startswith(str(tab._scroll.inner) + '.'))
+        self.assertTrue(str(tab._proto_expert).startswith(str(tab._host) + '.'))
         self.assertFalse(tab._proto_expert.winfo_manager())          # expert part hidden
         tab._vars['p_expert'].set(True)
         tab._show_proto_expert()

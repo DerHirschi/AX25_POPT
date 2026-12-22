@@ -74,6 +74,18 @@ class TestFit(unittest.TestCase):
         self.assertEqual([(r['where'][:7], r['dx'], r['dy']) for r in rows], [('window(', 0, 300)])
         self.assertIn('+300y', fit.fit_line('Test', rows[0]))
 
+    def test_unmapped_window_is_reported_not_empty(self):
+        """ DEV-Multicast 22.12.: a transient of the withdrawn root stays unmapped - [] would read as 'fits' """
+        dialog = tk.Toplevel(self.root)
+        dialog.transient(self.root)
+        ttk.Frame(dialog, height=900, width=200).pack()
+        try:
+            rows = fit.fit_report(dialog, sizes=((800, 600),))
+            self.assertEqual(len(rows), 1)
+            self.assertIn('NOT MAPPED', rows[0]['where'])
+        finally:
+            dialog.destroy()
+
     def test_big_text_fields_shrink_and_do_not_count(self):
         """ the main window: monitor text asks for 30 lines, panes and text shrink - no cut """
         pane = ttk.PanedWindow(self.top, orient='vertical')
@@ -120,6 +132,48 @@ class TestFit(unittest.TestCase):
             lb.insert('end', n)
         self.assertEqual(fit.fit_report(self.top, sizes=((400, 300),)), [])
 
+
+
+class TestFormScrolls(unittest.TestCase):
+    """ user 22.12.: every Canvas with an embedded frame is a form scroll container; lists/text are not """
+    def setUp(self):
+        try:
+            self.top = tk.Tk()
+        except tk.TclError:
+            self.skipTest('Tk not available')
+        self.top.geometry('400x300+0+0')
+
+    def tearDown(self):
+        self.top.destroy()
+
+    def test_hand_made_canvas_scroller_found_and_tall_one_scrolls(self):
+        canvas = tk.Canvas(self.top, width=200, height=100)
+        canvas.pack(fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window(0, 0, window=inner, anchor='nw')
+        for n in range(40):
+            ttk.Label(inner, text=f'row {n}').pack()
+        tk.Text(self.top, height=50).pack()            # scrolls itself: no form container
+        rows = fit.scroll_report(self.top, sizes=((400, 300),))
+        self.assertEqual(len(rows), 1)
+        self.assertTrue(rows[0]['scrolls'])
+        self.assertGreater(rows[0]['dy'], 0)
+        self.assertIn('SCROLL', fit.scroll_line('win', rows[0]))
+        self.assertTrue(fit.scroll_line('win', rows[0]).endswith('BAR'))
+
+    def test_small_content_has_room(self):
+        canvas = tk.Canvas(self.top)
+        canvas.pack(fill='both', expand=True)
+        inner = ttk.Frame(canvas)
+        canvas.create_window(0, 0, window=inner, anchor='nw')
+        ttk.Label(inner, text='one').pack()
+        rows = fit.scroll_report(self.top, sizes=((400, 300),))
+        self.assertEqual([r['scrolls'] for r in rows], [False])
+        self.assertTrue(fit.scroll_line('win', rows[0]).endswith('room'))
+
+    def test_plain_canvas_is_no_container(self):
+        tk.Canvas(self.top).pack()
+        self.assertEqual(fit.form_scrolls(self.top), [])
 
 if __name__ == '__main__':
     unittest.main()

@@ -942,6 +942,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(pipe['pipe_parm_MaxPacDelay'], 5)          # the rest comes from the file
                 self.assertEqual((pipe['pipe_parm_backend'], pipe['pipe_parm_pipe_tx']), ('file', ''))
                 self.assertNotIn('pipe_be_address', pipe)
+                self.assertEqual(pipe['pipe_parm_own_call'], '')     # PIPE S9: no foreign call from a file
                 ext = {item['name']: item for item in self.dst.get_ext_process_cfg()}
                 self.assertEqual((ext['dw1']['exe'], ext['dw1']['conf'], ext['dw1']['extra_args']), ('', '', []))
                 self.assertFalse(ext['dw1']['autostart'])
@@ -951,6 +952,7 @@ class ImportTest(TmpDataDirMixin, unittest.TestCase):
                 self.assertEqual(self.dst.get_MCast_CFG()['mcast_axip_list'], {})
                 self.assertEqual(sorted(result['kept_local']), sorted(
                     ['pipe_cfgs.0-MD1ABC.pipe_parm_backend', 'pipe_cfgs.0-MD1ABC.pipe_parm_pipe_tx',
+                     'pipe_cfgs.0-MD1ABC.pipe_parm_own_call',
                      'pipe_cfgs.0-MD1ABC.pipe_be_address', 'ext_process[dw1].exe', 'ext_process[dw1].conf',
                      'ext_process[dw1].extra_args', 'beacon_tasks[0].text_filename', 'aprs_ais.ais_host',
                      'mcast_cfg.mcast_axip_list']))
