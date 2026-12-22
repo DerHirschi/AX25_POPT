@@ -263,10 +263,14 @@ class Kiss:
 
     ######################################################################
     def _dec_tnc_emu_parameter(self, inp: bytes):
-        if not self._is_tnc_emu:
-            logger.warning(f"Kiss: TNC-CMD received (TNC-EMU) but not in TNC-EMU-MODE> {inp}")
         if not all((self._is_tnc_emu, self._is_tnc_emu_kiss)):
-            logger.warning(f"Kiss: TNC-CMD received (TNC-EMU) but not in KISS-MODE> {inp}")
+            # Fehlerjagd R42 A3: on a normal KISS port this is a TNC echoing our parameter frames (some do it
+            # for each frame sent): two unthrottled WARNINGs + INFO each time before. Nothing to do: DEBUG,
+            # one throttled line per port.
+            log_throttled(logger, logging.DEBUG, ('kiss_param_echo', self._port_id),
+                          f"Port {self._port_id}: KISS parameter frame from the TNC ignored (echo?)")
+            logger.debug(f"Port {self._port_id}: KISS parameter frame > {bytes(inp[:16]).hex()}")
+            return
 
         if inp.startswith(KISS_TXD_K):
             logger.info(f"Kiss: TNC-CMD received (TNC-EMU) TXD > {inp}")
