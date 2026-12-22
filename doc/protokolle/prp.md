@@ -222,7 +222,7 @@ ignored. Refused requests also use up their SEQ. Requests are compact JSON (e.g.
 | 14 | SYS_INFO | sysinfo, extproc_list |
 | 15 | PING | ping |
 | 16 | RUN_COMMAND | run |
-| 17 | CANCEL | cancel (v2: `{"s": <SEQ>}`, drops the parts of that answer not yet queued, same connection only; needs no login; no answer) |
+| 17 | CANCEL | cancel (v2: `{"s": <SEQ>}`, drops the parts of that answer not yet queued, same connection only; needs no login; no answer). The client sends it for every open request with a Seq, also one it does not know to have left yet: in the same queue it follows the request. A CANCEL for an unknown or finished Seq is ignored (fix 1abf3b10) |
 | 18 | SHELL | poll, open, line, intr, close – in work: off by default, cannot be switched on yet, not specified here (a later appendix) |
 
 The sub-op in the ADMIN-FLAG decides; the `op` field may only select a variant allowed for that sub-op
