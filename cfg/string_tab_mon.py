@@ -596,6 +596,7 @@ _DE_EN = {
     'gtab_glb_voice_local': ('Lokale Stimme', 'Local voice'),
     'gtab_glb_voice_tip': ('Stimme der Sprachausgabe', 'Voice of the speech output'),
     'gtab_glb_bars': ('Leisten', 'Bars'),
+    'save_file_failed': ('Datei nicht gespeichert', 'File not saved'),
     'gtab_ts': ('Zeit', 'Time'),
     'gtab_ax25d_switch': ('Erweiterte Leiste', 'Extended bar'),
     'gtab_ax25d_switch_tip': ('Obere Statusleiste mit Pfeil ▸ und aufklappbaren Protokoll-Details. Aus: die Leiste '
@@ -735,6 +736,9 @@ _TR_MON = {
                            'Głos syntezy mowy', 'Voz da saída de fala', 'Voce della sintesi vocale',
                            'Голос речевого вывода', 'Голос мовного виводу', 'Voz de la salida de voz'),
     'gtab_glb_bars': ('Balken', 'Barres', 'Lišty', 'Paski', 'Barras', 'Barre', 'Строки', 'Рядки', 'Barras'),
+    'save_file_failed': ('Bestand niet opgeslagen', 'Fichier non enregistré', 'Soubor neuložen', 'Plik nie zapisany',
+                         'Ficheiro não guardado', 'File non salvato', 'Файл не сохранён', 'Файл не збережено',
+                         'Archivo no guardado'),
     'gtab_ts': ('Tijd', 'Heure', 'Čas', 'Czas', 'Hora', 'Ora', 'Время', 'Час', 'Hora'),
     'gtab_ax25d_switch': ('Uitgebreide balk', 'Barre étendue', 'Rozšířená lišta', 'Rozszerzony pasek',
                           'Barra estendida', 'Barra estesa', 'Расширенная строка', 'Розширений рядок',

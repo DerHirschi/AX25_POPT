@@ -7,6 +7,7 @@ from tkinter.colorchooser import askcolor
 # Automatische Port-Erkennung
 import serial.tools.list_ports
 
+from cfg.cfg_fnc import is_safe_call_dirname
 from cfg.constant import CFG_data_path, CFG_usertxt_path, COLOR_MAP, CLI_TYP_PIPE, CLI_TYP_NO_CLI, CLI_TYP_CONVERSE
 from cfg.default_config import getNew_pipe_cfg, getNew_station_cfg, PIPE_TCP_DEFAULT_ADDR
 from cfg.logger_config import logger
@@ -587,6 +588,12 @@ class StatSetTab:
                       CFG_usertxt_path + \
                       self._stat_call + '/' + \
                       filename
+        # a new or renamed station has no folder yet: every text was lost until a second OK (Cleanup hunt r42)
+        if is_safe_call_dirname(str(self._stat_call)):
+            try:
+                os.makedirs(os.path.dirname(file_n), exist_ok=True)
+            except OSError as ex:
+                logger.error(f"Station settings: folder for {self._stat_call} not created: {ex}")
         out = save_str_to_file(file_n, data)
         if out:
             return out
