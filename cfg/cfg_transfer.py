@@ -700,7 +700,9 @@ IMPORT_NEVER_SWITCHED_ON = {
     'bbs_main': (('mail_beacon', '*', 'enabled'), ('fwd_bbs_cfg', '*', 'fwd_on_beacon'), ('passive_fwd',),
                  ('guest_sp_sysop',), ('fwd_bbs_cfg', '*', 'fwd_balance_pn'),
                  # FWDNEG (58e): accepting the negotiation is a decision of this sysop (BBS>CONFIG-11)
-                 ('fwdneg_accept',)),
+                 ('fwdneg_accept',),
+                 # R42 block A: master switch for outgoing forward calls; a file never switches them on here
+                 ('auto_conn',)),
     'port_cfgs': (('*', 'parm_dama_master'), ('*', 'parm_dama_slave_mode')),
     # own call guard: the measurement records paths of other stations into a file, a decision of the user
     # (N71); a foreign export must not start it (SECURITY>CONFIG-4)

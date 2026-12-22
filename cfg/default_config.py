@@ -178,7 +178,7 @@ def getNew_BBS_cfg():
         enable_fwd      = True,         # False = PMS-Mode (No Forwarding)
         fwd_paused      = False,        # quick switch FWD active (no new outgoing forward), not the PMS mode (R41)
         single_auto_conn= True,         # TODO: delete .. We have port_conn_limit Only one outgoing connection at a time
-        auto_conn       = False,        # Allow Outgoing Connects
+        auto_conn       = True,         # Allow Outgoing Connects: master switch for outgoing forward calls (R42 block A)
         # Path/Routing
         # TODO:
         #  local_user    = [] # Get from User-DB ?
@@ -249,6 +249,11 @@ def getNew_BBS_FWD_cfg():
         fwd_on_beacon   = False,    # start a forward when this partner's MAIL beacon lists us (F7, off by default)
         fwd_balance_pn  = False,    # partner takes part in the PN distribution: the fastest one fitting wins (58d)
         fwd_bl_group    = '',       # bulletin group of this partner (58d), '' = none; name A-Z0-9_- up to 16 chars
+        # R42 block A (timed forward): windows like the scheduler window (window_from/window_to 'HH:MM', over
+        # midnight if from > to; window_days 0 = Monday .. 6, [] = every day); all empty = always (bbs/bbs_fwd_window)
+        conn_window     = {'window_from': '', 'window_to': '', 'window_days': []},  # automatic calls only inside
+        pn_window       = {'window_from': '', 'window_to': '', 'window_days': []},  # offer private mail only inside
+        bl_window       = {'window_from': '', 'window_to': '', 'window_days': []},  # offer bulletins only inside
         # Routing
         pn_fwd              = True, # Allow PN FWD
         bl_fwd              = True, # Allow BL FWD
