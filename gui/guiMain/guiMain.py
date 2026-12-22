@@ -962,6 +962,13 @@ class PoPT_GUI_Main(GuiAlarmMixin):
         engine = SOUND.set_speech_engine(ENGINE_GTTS if want else ENGINE_LOCAL)
         self.setting_sprech_gtts.set(engine == ENGINE_GTTS)
 
+    def hint_silent(self, title: str, text_key: str):
+        """ L21: sound or speech switched on, but nothing here can play it - the switch stays as chosen """
+        try:
+            messagebox.showinfo(title, self._getTabStr(text_key), parent=self.main_win)
+        except tk.TclError as ex:
+            logger.debug(f"GUI-Main: hint not shown: {ex}")
+
     def apply_stat_bar_size(self):
         """ user 22.12.: font size and padding of both status bars from the GUI settings, at once """
         for bar in (getattr(self, 'AX25StatusBar', None), getattr(self, 'ConnStatusBar', None)):
@@ -1244,6 +1251,8 @@ class PoPT_GUI_Main(GuiAlarmMixin):
             SOUND.master_sprech_on = True
             self.tabbed_sideFrame.t2speech.configure(state='normal')
             self.tabbed_sideFrame2.t2speech.configure(state='normal')
+            if not SOUND.speech_available():        # gap audit R42 L21
+                self.hint_silent(self._getTabStr('gtab_glb_speech'), 'sprech_no_voice')
         else:
             SOUND.master_sprech_on = False
             self.tabbed_sideFrame.t2speech.configure(state='disabled')

@@ -152,6 +152,16 @@ class POPT_Sound:
     def get_speech_engine(self) -> str:
         return self._engine
 
+    def player_available(self) -> bool:
+        """ gap audit R42 L21: can anything play a sound here (alarms, bell)? For a visible hint in the GUI """
+        return self._player.available()
+
+    def speech_available(self) -> bool:
+        """ L21: can the chosen voice speak here? Google: the MP3 needs a player; local: the system voice """
+        if self._engine == ENGINE_GTTS and GTTS_AVAILABLE:
+            return self._player.available()
+        return self._local_speech.available()
+
     def sprech(self, text: str, wait=True):
         if self._quit:
             return False

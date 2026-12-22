@@ -419,6 +419,8 @@ class SideTabbedFrame:
     def _chk_sound(self):
         if self._root_class.setting_sound.get():
             SOUND.master_sound_on = True
+            if not SOUND.player_available():        # gap audit R42 L21: say it, alarms would stay silent
+                self._root_class.hint_silent('Sound', 'sound_no_player')
         else:
             SOUND.master_sound_on = False
 

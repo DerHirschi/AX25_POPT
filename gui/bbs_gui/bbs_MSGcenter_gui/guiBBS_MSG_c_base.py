@@ -427,7 +427,10 @@ class MSG_Center_base(ttk.Frame):
     def on_bbsTab_select(self, event=None):
         pass
 
-    def _set_all_to_oldMSG(self):
+    def set_all_to_oldMSG(self):
+        """ private or bulletin list shown: all of that kind as read, then the list again (U9) """
+        if self._bbs_obj is None:
+            return
         try:
             ind = self._tabControl.index(self._tabControl.select())
         except tk.TclError:

@@ -29,7 +29,6 @@ STR_TABLE_SP = {
     'consol_log':                   'Log output in the console',
     'call_vali_warning_1':          'Call format!',
     'call_vali_warning_2':          'Max 6 characters only capital letters and numbers.',
-    'del_station_hint':             'Note: Station deleted successfully.',
     'del_station_warning_1':        'Station deleted',
     'del_station_warning_2':        'Drive C: was successfully formatted.',
     'del_station_hint_1':           'delete Station',
