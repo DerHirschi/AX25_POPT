@@ -108,7 +108,8 @@ Otherwise a peer without `//COMP` would get packed bytes until someone switches 
 
 The peer joins lines over frames before it looks for the control line (COMP_REINRAUM.md 2.8). When the user
 text sent last ended inside a line, `//COMP 1` / `//COMP 0` would be the end of that line and not seen; PoPT
-then sends a CR first (`\r//COMP 0\r`), which ends the user's line. The TOP lines always start with a CR.
+then sends a CR first (`\r//COMP 0\r`), which ends the user's line: the peer sees a line break there, the
+rest of that line comes on the next line. The TOP lines always start with a CR.
 
 ### 3.2 TOP
 
