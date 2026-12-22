@@ -52,11 +52,14 @@ TX_STALL_S = 10.0               # TCP: no byte taken this long while data waits 
 HTTP_METHODS = (b'GET', b'POST', b'HEAD', b'PUT', b'OPTIONS', b'CONNECT', b'DELETE', b'PATCH', b'PROPFIND',
                 b'TRACE')
 _HTTP_TARGETS = (b'/', b'*', b'http:', b'https:')
-# second line of defence: typical request header lines in the first bytes of a session
-HTTP_HEADER_RE = re.compile(rb'(?:^|[\r\n])[ \t]*(?:host|origin|user-agent|referer|sec-fetch-[a-z]+)[ \t]*:',
-                            re.IGNORECASE)
+# second line of defence (D2, SECURITY>TNC-6): a complete HTTP request line at the start of any line in the first
+# bytes of a session. Header lines alone (Host:, Origin:, ...) no longer count: a terminal user may type them, a
+# browser always sends the request line first.
+HTTP_REQUEST_RE = re.compile(rb'^(?:' + b'|'.join(HTTP_METHODS) + rb') \S+ HTTP/\d(?:\.\d)?$')
 HTTP_HOLD_MAX = 64               # held bytes while only empty lines came (TNC-S5)
-HTTP_SCAN_LEN = 4096            # bytes at the start of a session searched for header lines
+HTTP_SCAN_LEN = 4096            # bytes at the start of a session searched for request lines
+HTTP_LINE_MAX = 512             # a longer line is no request line of interest (kept tail for split lines)
+_LINE_END = re.compile(rb'[\r\n]')
 
 
 def http_verdict(head: bytes):
@@ -82,8 +85,9 @@ def http_verdict(head: bytes):
     return False
 
 
-def http_header_seen(data: bytes) -> bool:
-    return HTTP_HEADER_RE.search(bytes(data)) is not None
+def http_request_line(line: bytes) -> bool:
+    """ one line without its CR/LF: is it an HTTP request line (method in capitals, target, version)? """
+    return HTTP_REQUEST_RE.match(bytes(line)) is not None
 
 
 class TransportError(Exception):
@@ -183,7 +187,7 @@ class TcpTransport(BaseTransport):
         self._out = bytearray()         # bytes the client has not taken yet (SOLL-7: never block the port thread)
         self._out_stall = 0.0           # monotonic time since the client took nothing (0: nothing waits)
         self._head = None               # bytes held back until the HTTP check is decided; None: decided
-        self._scan = None               # first HTTP_SCAN_LEN bytes of the session (header lines); None: done
+        self._scan = None               # unfinished line in the first HTTP_SCAN_LEN bytes; None: scan done
         self._scanned = 0
         self._probe_head = None         # first SEC_HEAD_LEN bytes for core security (check_data)
         self.refused = 0
@@ -344,13 +348,14 @@ class TcpTransport(BaseTransport):
             if self._scan == b'' and data[:1] and data[0] < 0x20 and data[:1] not in (b'\x1b', b'\r', b'\n'):
                 self._scan = None           # hostmode / KISS (binary start): no header lines to look for
             else:
-                window = self._scan + data[:HTTP_SCAN_LEN - self._scanned]
-                if http_header_seen(window):
-                    self._http_refuse(window, 'HTTP header line')
+                part = data[:HTTP_SCAN_LEN - self._scanned]
+                lines = _LINE_END.split(self._scan + part)
+                # complete lines only; the last piece is kept, a request line may be split over two reads
+                if any(http_request_line(line) for line in lines[:-1]):
+                    self._http_refuse(data, 'HTTP request line at a line start')
                     return b''
-                self._scanned += len(data)
-                # the tail keeps a header line that is split over two reads
-                self._scan = None if self._scanned >= HTTP_SCAN_LEN else window[-64:]
+                self._scanned += len(part)
+                self._scan = None if self._scanned >= HTTP_SCAN_LEN else lines[-1][-HTTP_LINE_MAX:]
         return data
 
     def _check_head(self, data: bytes) -> bool:

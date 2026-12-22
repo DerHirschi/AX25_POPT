@@ -578,9 +578,14 @@ oder Ergänzungen gegenüber TF.
               HTTP-Server tut (RFC 9112 §2.2, Review R19g TNC-S5). Kommen nur
               leere Zeilen, hält der Emulator davon höchstens die letzten 64
               Bytes zurück.
-            · Enthält eine Zeile in den ersten 4096 Bytes einen typischen
-              Header (Host:, Origin:, User-Agent:, Referer:, Sec-Fetch-…:),
-              wird ebenfalls getrennt. Das gilt nicht, wenn die Sitzung binär
+            · Steht in den ersten 4096 Bytes am Zeilenanfang (nach CR oder LF)
+              eine vollständige HTTP-Anfragezeile (Methode in Großbuchstaben,
+              Ziel, "HTTP/n" oder "HTTP/n.n"), wird ebenfalls getrennt, auch
+              wenn die Zeile über zwei Lesevorgänge verteilt ist. Kopfzeilen
+              allein (Host:, Origin:, Referer: ...) und eine Anfragezeile
+              mitten in einer Zeile lösen nichts aus: Ein Terminal-Nutzer darf
+              sie tippen, ein Browser schickt immer zuerst die Anfragezeile
+              (D2, SECURITY>TNC-6). Das gilt nicht, wenn die Sitzung binär
               beginnt (Hostmode, KISS). ESC, CR und LF gelten dabei nicht als
               binärer Anfang.
             · Gemeldet wird an Security als 'protocol_probe' (probe 'http').
