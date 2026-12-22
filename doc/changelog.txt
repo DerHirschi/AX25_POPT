@@ -1928,6 +1928,8 @@ Neu:
   gehört wurde. Adressen, Hosts und Ports werden nie gezeigt. Gelesen wird im Hintergrund; schlägt ein Lesen fehl,
   bleibt das letzte Bild stehen.
 Fixes:
+- BBS: Ein langes Bulletin im Binär-Forward (B1) hielt die ganze Station sekundenlang an (62 kB: 11 s), je
+  Partner neu. Lange Mails werden jetzt einmal im Hintergrund gepackt und dann gesendet.
 - BBS: Eine lokale Mail, die nicht gespeichert werden konnte (z. B. PN mit leerem Text), galt trotzdem als
   gesendet und war in keinem Eingang. Jetzt meldet PoPT den Fehler. Eine eingehende PN, die nicht in den
   Forward kam, meldet PoPT jetzt dem Sysop.

@@ -57,6 +57,7 @@ from cfg.default_config import getNew_BBS_Port_cfg, getNew_fwdStatistic_cfg
 from cfg.popt_config import POPT_CFG
 from cfg.log_helpers import log_throttled, safe_text
 from cfg.logger_config import logger, BBS_LOG
+from bbs.bbs_bin_encode import BinEncoder
 from cli.StringVARS import replace_StringVARS
 from fnc.str_fnc import format_number, find_eol, get_strTab
 
@@ -1973,6 +1974,14 @@ class BBS:
     def _build_new_fwd_Q(self):
         self._add_tasker_q('_build_new_fwd_Q')
 
+    def _bin_encode(self, bid: str, title: str, content: bytes):
+        enc = self.__dict__.get('_bin_encoder')
+        if enc is None:
+            enc = self._bin_encoder = BinEncoder(
+                on_ready=self._build_new_fwd_Q,
+                encode=lambda content, title: encode_fa_header(mail_content=content, title=title))
+        return enc.get(bid, title, content)
+
     def _build_new_fwd_Q_task(self):
         """
         Get active Fwd-Msg fm DB and prepare them for BBS-FWD-Q (self._fwd_cfg[bbs_call])
@@ -2055,7 +2064,11 @@ class BBS:
                 bin_mode = True
                 # comp_msg = bytes(encode_fa_header(mail_content=msg_raw, title=msg_sub))
                 # TESTBBS #8: CR LF on every line, OpenBCM splits the unpacked mail at LF only
-                comp_msg = bytes(encode_fa_header(mail_content=crlf_lines(mail_content), title=msg_sub))
+                # TESTBBS>BBS-45 F1: a long mail is encoded once, off the main thread; queued when ready
+                comp_msg = self._bin_encode(bid, msg_sub, crlf_lines(mail_content))
+                if comp_msg is None:
+                    BBS_LOG.info(log_tag + f"BID ({bid}) B1 encoding in background, queued when ready")
+                    continue
             else:
                 comp_msg = text_msg
             to_send_len = len(comp_msg)
