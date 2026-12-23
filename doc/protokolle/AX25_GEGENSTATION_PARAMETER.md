@@ -186,6 +186,9 @@ Per parameter:
   every 10 min on a long link.
 - The table is created by DEV-DB; DEV-UserDB provides the read and display API; DEV-AX25 writes from the core,
   bundled (at link end, at most every 10 min), never per frame and never from the port thread directly.
+  The port thread only hands the record over (outbox); the writer thread `PeerParamsWriter` (R48) writes it, not
+  the core tasker: one write waiting for the DB lock held the tasker up to 2.26 s. Without the writer (not started,
+  ended) the core tasker writes as before, at most `DRAIN_MAX` records or 0.2 s per round.
 - Off switch: setting `peer_params` (default on: it costs nothing on the air). Off: no samples, records stay
   and can be deleted in the station info.
 

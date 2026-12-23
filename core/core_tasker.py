@@ -186,9 +186,11 @@ class PoPTCoreTasker:
 
     def _peer_params_task(self):
         """ peer parameters (AX25_GEGENSTATION_PARAMETER.md 5): write the records the links handed over
-            (ax25_l3/peer_params outbox) with the store of DEV-UserDB; without a store they are dropped """
-        from ax25.ax25_l3.peer_params import drain, pending
-        if not pending():
+            (ax25_l3/peer_params outbox) with the store of DEV-UserDB; without a store they are dropped.
+            R48: normally the writer thread does it (a put_link waiting for the DB lock held this task up to
+            2.26 s); here only while the writer does not run """
+        from ax25.ax25_l3.peer_params import drain, pending, writer_running
+        if writer_running() or not pending():
             return
         get_store = getattr(self._popt_handler, 'get_peer_params', None)
         drain(get_store() if callable(get_store) else None)

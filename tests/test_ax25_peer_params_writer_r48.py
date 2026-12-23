@@ -1,0 +1,148 @@
+"""
+R48 (KOORDINATION>AX25-74, U3 run TESTBBS>KOORDINATION-108): PoPTCoreTasker._peer_params_task took up to 2.26 s and
+up to 11 tasks were skipped after it. drain() checks its time budget between records, but one put_link waiting for
+the DB lock holds it. Now a writer thread writes the outbox; the task returns at once while it runs, and drains as
+before when it does not (thread not started or ended). Calls invented (MD<n>xxx).
+"""
+import threading
+import time
+import unittest
+from types import SimpleNamespace
+from unittest import mock
+
+from ax25.ax25_l3 import peer_params as pp
+
+ROUND_MAX_S = 0.05          # a core tasker round may spend at most this in the task
+
+
+class _SlowStore:
+    """ a store whose put_link waits like a locked DB """
+
+    def __init__(self, wait_s=0.4):
+        self.wait_s = wait_s
+        self.recs = []
+        self.closed = False
+        self.threads = set()
+
+    def put_link(self, rec):
+        self.threads.add(threading.current_thread().name)
+        time.sleep(self.wait_s)
+        self.recs.append(rec)
+        return rec
+
+
+def _tasker(store):
+    from core.core_tasker import PoPTCoreTasker as CoreTasker
+    tasker = CoreTasker.__new__(CoreTasker)
+    tasker._popt_handler = SimpleNamespace(get_peer_params=lambda: store)
+    return tasker
+
+
+def _wait(cond, max_s=5.0):
+    end = time.monotonic() + max_s
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.02)
+    return cond()
+
+
+class _Base(unittest.TestCase):
+    def setUp(self):
+        pp._OUTBOX.clear()
+        self.addCleanup(pp._OUTBOX.clear)
+        self.addCleanup(pp.stop_writer)
+        patcher = mock.patch.object(pp, 'enabled', return_value=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class TestTaskerRound(_Base):
+    def test_round_short_while_the_db_is_slow(self):
+        store = _SlowStore()
+        writer = pp.start_writer(lambda: store)
+        writer._interval = 0.05
+        for i in range(3):
+            pp.submit({'call': f'MD2AA{i}'})
+        tasker = _tasker(store)
+        t0 = time.monotonic()
+        tasker._peer_params_task()
+        self.assertLess(time.monotonic() - t0, ROUND_MAX_S)
+        self.assertTrue(_wait(lambda: len(store.recs) == 3), store.recs)
+        self.assertEqual(store.threads, {'PeerParamsWriter'})       # never in the tasker's thread
+        self.assertEqual(pp.pending(), 0)
+
+    def test_without_writer_the_tasker_drains_as_before(self):
+        store = _SlowStore(wait_s=0.0)
+        pp.submit({'call': 'MD2AAA'})
+        _tasker(store)._peer_params_task()
+        self.assertEqual(len(store.recs), 1)
+
+    def test_writer_ended_the_tasker_takes_over(self):
+        store = _SlowStore(wait_s=0.0)
+        pp.start_writer(lambda: store)
+        pp._WRITER[0].stop()                        # the thread is gone (as if it had ended)
+        self.assertFalse(pp.writer_running())
+        pp.submit({'call': 'MD2AAA'})
+        _tasker(store)._peer_params_task()
+        self.assertEqual(len(store.recs), 1)
+
+
+class TestWriter(_Base):
+    def test_round_writes_the_whole_outbox_in_portions(self):
+        store = _SlowStore(wait_s=0.0)
+        writer = pp.PeerParamsWriter(lambda: store)
+        for i in range(pp.DRAIN_MAX * 2 + 3):
+            pp.submit({'call': f'MD2B{i:02d}'[:9]})
+        self.assertEqual(writer.round(), pp.DRAIN_MAX * 2 + 3)
+        self.assertEqual(pp.pending(), 0)
+
+    def test_without_store_dropped_as_before(self):
+        writer = pp.PeerParamsWriter(lambda: None)
+        pp.submit({'call': 'MD2AAA'})
+        self.assertEqual(writer.round(), 1)
+        self.assertEqual(pp.pending(), 0)
+
+    def test_stop_ends_the_thread_rest_waits(self):
+        store = _SlowStore(wait_s=0.2)
+        writer = pp.start_writer(lambda: store)
+        writer._interval = 0.02
+        for i in range(10):
+            pp.submit({'call': f'MD2C{i}'})
+        self.assertTrue(_wait(lambda: len(store.recs) >= 1))
+        pp.stop_writer(timeout=2.0)
+        self.assertFalse(writer.running)
+        self.assertGreater(pp.pending(), 0)         # not written after the stop
+        self.assertFalse(pp.writer_running())
+
+    def test_a_failing_round_does_not_end_the_thread(self):
+        calls = []
+
+        def get_store():
+            calls.append(1)
+            if len(calls) == 1:
+                raise RuntimeError('broken store getter')
+            return _SlowStore(wait_s=0.0)
+        writer = pp.start_writer(get_store)
+        writer._interval = 0.02
+        with self.assertLogs('PoPT', 'ERROR'):
+            pp.submit({'call': 'MD2AAA'})
+            self.assertTrue(_wait(lambda: len(calls) >= 1))
+            time.sleep(0.05)
+        pp.submit({'call': 'MD2AAB'})
+        self.assertTrue(_wait(lambda: pp.pending() == 0))
+        self.assertTrue(writer.running)
+
+
+class TestCoreWiring(unittest.TestCase):
+    def test_slot_and_stop_step(self):
+        from core import popt_core
+        self.assertIn('_peer_params_writer', popt_core.CORE_PART_SLOTS)
+        import inspect
+        src = inspect.getsource(popt_core.PoPTCore)
+        self.assertIn("step('peer_params writer', self._peer_params_writer.stop", src)
+        self.assertIn('self._peer_params_writer = self._start_peer_params_writer()', src)
+
+
+if __name__ == '__main__':
+    unittest.main()
