@@ -45,6 +45,14 @@ def insert_aprs_symbols(mon, mon_batch, starts, end_idx):
             mon.mon_txt.image_create(f"{end_idx} + {start}c", image=img, padx=1)
 
 
+def cut_to_limit(mon, keep_lines: int = 0):
+    """ the monitor text at most PARAM_MAX_MON_LEN lines (keep_lines: a resumed monitor pause keeps all of its
+        lines); mon: the monitor frame (mon_txt, _scroller) """
+    cut_len = int(mon.mon_txt.index('end-1c').split('.')[0]) - max(PARAM_MAX_MON_LEN, keep_lines + 1) + 1
+    if cut_len > 1:
+        mon._scroller.cut_top(cut_len - 1)     # lines 1 .. cut_len-1, view kept for a reader
+
+
 class MonitorFrame(ttk.Frame):
     def __init__(self, gui_root_cl, parent):
         super().__init__(parent)
@@ -176,6 +184,9 @@ class MonitorFrame(ttk.Frame):
         self.mon_txt.insert(tk.END, ins)
         ind2 = self.mon_txt.index('end-1c')
         self.mon_txt.tag_add("sys-msg", ind, ind2)
+        # R46: the line limit here too - with no frames from the core (AXIP/telnet only, a dead TNC) only system
+        # messages came in and the monitor grew for days
+        cut_to_limit(self)
         self.mon_txt.configure(state="disabled")
         self._scroller.after_insert(was_at_end, 1)
         """
@@ -223,9 +234,7 @@ class MonitorFrame(ttk.Frame):
 
         # Periodisches Cleanup (statt pro Task)
         # keep_lines: a resumed monitor pause keeps all its lines (user 22.12., GUI-103: never dropped)
-        cut_len = int(self.mon_txt.index('end-1c').split('.')[0]) - max(PARAM_MAX_MON_LEN, keep_lines + 1) + 1
-        if cut_len > 1:
-            self._scroller.cut_top(cut_len - 1)     # lines 1 .. cut_len-1, view kept for a reader
+        cut_to_limit(self, keep_lines)
 
         # Autoscroll (G5)
         self._scroller.after_insert(was_at_end, count_lines(full_text))

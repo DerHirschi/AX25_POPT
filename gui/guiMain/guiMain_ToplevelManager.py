@@ -373,8 +373,15 @@ class ToplevelManager:
         if not win_list:
             return
         if win_list[0]:
-            if hasattr(win_list[0], 'lift'):
-                win_list[0].lift()
+            win = win_list[0]
+            # R46: a minimised window came not back (the click looked dead); withdrawn ones stay as they are
+            try:
+                if win.state() == 'iconic':
+                    win.deiconify()
+            except (AttributeError, tk.TclError):
+                pass
+            if hasattr(win, 'lift'):
+                win.lift()
             return
         if callable(win_list[1]):
             #self.main_win.update_idletasks()
