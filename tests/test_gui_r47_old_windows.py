@@ -104,6 +104,8 @@ class TestPipeHelpers(unittest.TestCase):
         self.assertEqual(pick_own_call('MD9XXX', 'MD1BBB', calls), 'MD1BBB')
         self.assertEqual(pick_own_call('', '', calls), 'MD1AAA')                  # new pipe: first call
         self.assertEqual(pick_own_call('MD1CCC', '', []), 'MD1CCC')
+        self.assertEqual(pick_own_call('MD1DEF', 'MD1DEF', calls), 'MD1DEF')    # stored call off the port stays
+        self.assertEqual(pick_own_call('MD1BBB', 'MD1DEF', ['MD1AAA']), 'MD1DEF')
 
     def test_conn_defaults(self):
         from gui.settings.guiPipeToolSettings import conn_pipe_defaults

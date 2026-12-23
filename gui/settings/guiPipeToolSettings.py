@@ -40,14 +40,14 @@ def baud_shown(baud, rates) -> str:
 
 def pick_own_call(current: str, stored: str, calls: list) -> str:
     """ R47: a port change keeps a call the user picked if the new port has it; else the stored
-    call of the pipe, else the first call of the port """
+    call of the pipe (as before, also when it is no station call of the port), else the first call
+    of the port """
     calls = list(calls or [])
-    if not calls:
-        return current or stored or ''
-    for call in (current, stored):
-        if call and call in calls:
-            return call
-    return calls[0]
+    if current and current in calls:
+        return current
+    if stored:
+        return stored
+    return calls[0] if calls else (current or '')
 
 
 def conn_pipe_defaults(conn) -> dict:
