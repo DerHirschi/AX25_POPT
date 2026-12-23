@@ -201,7 +201,8 @@ entered with SSID and the alias (exact) stay as before. Tests: `tests/test_ax25_
 - S5: port key `parm_digi_max_links` (0-100, default 0 = no limit). With that many managed digi links on the port a
   new SABM gets a DM from the digi (return path, H bit up to our entry; only with `digi_dm_on_fail`, like S10),
   counted as `busy`, one INFO line per minute.
-  The routing digi (FlexNet path passing) is not limited by it.
+  The routing digi (FlexNet path passing) is not limited by it and, since round 47 (F3), not counted either; a digi
+  that has ended and waits for the port's cleanup does not count.
 
 **Digi: onward link with an address in use (round 46 L1/L3, DEV-NetRom BEFUND_DIGI_L2_R46 B6).** The address of
 a link (calls and path) is its UID. Before the managed digi sets up its onward link (caller as source, target,
@@ -213,8 +214,37 @@ net 23.12.: a second uplink that gives the same downlink gets DM at once, the fi
 gave the onward link the next free SSID of the caller (`MD1AAA-1`): the target saw another station.
 `AX25Port._new_connection` now takes the next free SSID only for a call of our own stations (base call of a
 station config); for any other call (digi, connect on from the node, NET/ROM downlink) it refuses. Code:
-`ax25Digi.py` `_onward_link_taken` / `_onward_busy`, `ax25Port.py` `_is_own_station_call`. Test:
-`tests/test_ax25_digi_busy_r46.py`.
+`ax25Digi.py` `_onward_link_taken` / `_onward_path`, `ax25Port.py` `_is_own_station_call`. Test:
+`tests/test_ax25_digi_busy_r46.py`. Round 47 (NETROM-103): the same SABM heard on a second port of one channel
+(no port group) while another digi serves that caller address is dropped without an answer, counter `dupe` (F1;
+before: DM, the caller's setup through the first port ended). Rule MH: the address is checked on the port of the
+target's MH entry (primary port of a group) as the connection manager takes it; no entry: no check (the setup fails
+with DM anyway); no MH list: every port (F2). Test: `tests/test_ax25_digi_edges_r46.py`.
+
+**Digi: TNN behaviour as options (round 47, DEV-NetRom BEFUND_DIGI_L2_R46 6.4).** `digi_cfg.<call>`, all as before by
+default, settings tab Digipeater › "Like TNN":
+- `downlink_path` (L2): `full` (default) - the onward link takes the caller's path as it is; `entry` (TNN, test net
+  23.12. point 2) - the caller's first via, our entry as the caller used it (call or alias) and the rest of the path,
+  the digis between them are dropped. Our entry first: only it, no doubling (TNN doubles its node call there; PoPT
+  understands that on receive, `repeated_by_us`). The caller's side keeps the caller's path. The address check above
+  works on the shortened path: a second uplink whose shortened path equals a running one gets DM (TNN: "link
+  already there").
+- `collision_ssid` (L3): the onward address is in use - instead of the DM the onward link goes out with our entry
+  under the next free SSID 1-15: not the SSID the caller used, no port number, none of `digi_ssids`, no own station
+  of that base call, and the address with it is free. None free: DM as before. Counter `collision_ssid`. The two
+  links of the digi keep their own entry (onward link: the new one, caller's side: the one the caller used), also
+  in the link table the link handler takes their frames by.
+- `ssid_port_ui_only` (S1b/L4): SSID = port only for UI (TNN). A connect via another SSID of a station call without
+  SSID is not ours (silence, counter `foreign_ssid`); a connect via the station call itself takes the sending port
+  from the MH list instead of SSID 0.
+- `ui_port_ssid` (L5): a UI through the SSID port switch (rule `ssid`, station call) goes out with our entry carrying
+  the number of the receiving port as SSID (TNN), so answers to that entry find the way back. Alias and station calls
+  with SSID: unchanged.
+- `alias_any_ssid` (L6): the alias (`digi_alias`) matches with every SSID (TNN). Not for an alias with the base call
+  of its own station: S1 decides those SSIDs.
+Code: `ax25Digi.py` `_downlink_vias`, `_collision_vias`, `_pin_digi_calls`, `_ui_entry`; `ax25Port.py`
+`_digi_alias_base_map`, `_rx_managed_digi`. Test: `tests/test_ax25_digi_options_r47.py` (each option with a
+counter-check of the default).
 
 **Known limit: modulo 8 and delays over one round of the sequence numbers (round 42).** A frame that arrives
 later than a whole round of the sequence numbers (8 frames) carries an N(R) that looks fresh; modulo 8 cannot

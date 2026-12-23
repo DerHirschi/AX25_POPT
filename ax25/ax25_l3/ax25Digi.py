@@ -3,10 +3,12 @@ import time
 from ax25.ax25_l3.ax25Connection import AX25Conn
 from cfg.logger_config import logger
 from cfg.log_helpers import log_throttled
+from cfg.popt_config import POPT_CFG
 from fnc.ax25_fnc import build_ax25uid, reverse_uid
 
 
 DIGI_RNR_FRAMES_FACTOR = 2      # RNR when more than 2 x MaxFrame frames wait (digi_cfg 'rnr_frames_factor')
+DOWNLINK_PATHS = ('full', 'entry')  # R47 L2 digi_cfg 'downlink_path'
 
 
 TX_PORT_RULES = ('ssid', 'mh', 'rx')
@@ -68,11 +70,18 @@ class AX25DigiConnection:
         self._conf_digi_auto_port = digi_conf.get('digi_auto_port', True)
         self._conf_tx_rule = tx_port_rule(digi_conf)
         self._conf_ui_mh_rx = bool(digi_conf.get('ui_mh_rx_port', False))
+        # R47 (BEFUND_DIGI_L2_R46 6.4, NETROM-104), all off by default = behaviour before
+        path = str(digi_conf.get('downlink_path', 'full') or 'full')
+        self._conf_downlink_path = path if path in DOWNLINK_PATHS else 'full'
+        self._conf_collision_ssid = bool(digi_conf.get('collision_ssid', False))
+        self._conf_ui_port_ssid = bool(digi_conf.get('ui_port_ssid', False))
+        self._conf_digi_ssids = digi_ssids(digi_conf)
         # station of the digi call; set by the port for an alias (D5), whose call has no station config
         self._station = str(digi_conf.get('digi_station', '') or '')
         self._ax25_conf = digi_conf.get('ax25_conf', {})
         self._digi_call = digi_conf.get('digi_call', '')
         self._digi_ssid = digi_conf.get('digi_ssid', 0)
+        self._onward_entry = str(self._digi_call)   # our entry in the onward path (collision_ssid: another SSID)
         self._route = dict(digi_conf.get('route', {}) or {})    # routing digi (see AX25Port._rx_routing_digi)
         self._rx_conn_uid = str(self._ax25_conf.get('uid', ''))
         self._digi_key = str(self._rx_conn_uid)     # key in rx_port._digi_connections (uid of the first frame)
@@ -173,14 +182,15 @@ class AX25DigiConnection:
             return
         if self._route:
             # routing digi (FlexNet path passing): port, path and AXIP come from the routing table
-            if self._onward_busy(int(self._route.get('port_id', -1)),
-                                 self._route.get('dest_call', self._ax25_conf.get('to_call_str', '')),
-                                 list(self._route.get('via_calls', []))):
+            via_calls = self._onward_path(int(self._route.get('port_id', -1)),
+                                          self._route.get('dest_call', self._ax25_conf.get('to_call_str', '')),
+                                          list(self._route.get('via_calls', [])))
+            if via_calls is None:
                 return
             tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=self._route.get('dest_call', self._ax25_conf.get('to_call_str', '')),
                 own_call=self._ax25_conf.get('from_call_str', ''),
-                via_calls=list(self._route.get('via_calls', [])),
+                via_calls=via_calls,
                 port_id=int(self._route.get('port_id', -1)),
                 axip_add=tuple(self._route.get('axip', ('', 0))),
                 exclusive=True,
@@ -195,13 +205,13 @@ class AX25DigiConnection:
                 self._count('no_port')
                 self._fail_setup(f"no sending port {tx_port_id}")
                 return
-            if self._onward_busy(tx_port_id, self._ax25_conf.get('to_call_str', ''),
-                                 self._ax25_conf.get('via_calls_str', [])):
+            via_calls = self._onward_path(tx_port_id, self._ax25_conf.get('to_call_str', ''), self._downlink_vias())
+            if via_calls is None:
                 return
             tx_conn = self._port_handler.connection_manager.new_outgoing_connection(
                 dest_call=self._ax25_conf.get('to_call_str', ''),
                 own_call=self._ax25_conf.get('from_call_str', ''),
-                via_calls=self._ax25_conf.get('via_calls_str', []),  # Auto lookup in MH if not exclusive Mode
+                via_calls=via_calls,                                 # R47 L2: full path or first via + our entry
                 port_id=tx_port_id,                                  # -1 Auto lookup in MH list
                 axip_add=self._next_hop_axip(),                      # R35 B2: AXIP of the next hop, not via[0]
                 exclusive=True,                                      # True = no lookup in MH list
@@ -226,6 +236,7 @@ class AX25DigiConnection:
         self._tx_conn.is_digi = True
         self._tx_conn.my_call_str = str(self._digi_call)
         self._tx_conn.set_station_cfg()
+        self._pin_digi_calls()
 
         self._tx_conn_uid = str(self._tx_conn.uid)
         self._tx_port = self._tx_conn.own_port
@@ -243,6 +254,7 @@ class AX25DigiConnection:
                 logger.warning(f"{self._tag}caller's link {self._rx_conn_uid} already on the sending port")
                 self._state_0_error()
                 return False
+            self._pin_digi_calls()
             self._rx_port.connections[str(self._rx_conn_uid)] = self._rx_conn
             self._port_handler.connection_manager.insert_new_connection_PH(self._rx_conn, is_service=True)
             if getattr(self._rx_conn, '_digi_rx', False) is True:
@@ -369,7 +381,7 @@ class AX25DigiConnection:
             return
         # set our H bit and encode: before, the UI went out unchanged and receivers took it as not
         # repeated (PRIO 38 D2/M4)
-        if not ax25_frame.digi_check_and_encode(call=str(self._digi_call), h_bit_enc=True):
+        if not ax25_frame.digi_check_and_encode(call=self._ui_entry(ax25_frame), h_bit_enc=True):
             # foreign stations can cause it with every frame (DEV-Logs F2)
             log_throttled(logger, logging.WARNING, ('digi_not_in_path', str(self._digi_call)),
                           f"{self._tag}UI: not in the path, not digipeated")
@@ -423,8 +435,13 @@ class AX25DigiConnection:
         """ R46 L3 (NETROM-101): the address of a link is its UID. An onward link with the address of a link that
         is there already (same caller, target and path, e.g. the caller came in on another port) would take over
         that link's frames; the port would send the caller under another SSID instead (B6). Looked up both ways on
-        the sending port (-1: every port), the onward links of the other digis and the link connections.
+        the sending port, the onward links of the other digis and the link connections. Rule 'mh' (-1): the port
+        of the target's MH entry, as the connection manager takes it (R47 F2, NETROM-103; before: every port).
         '' if free, else where it was found. """
+        if port_id == -1:
+            port_id = self._mh_port(dest_call)
+            if port_id is None:
+                return ''       # no MH entry: the setup fails anyway (DM, S10)
         uid = build_ax25uid(str(self._ax25_conf.get('from_call_str', '')), str(dest_call),
                             [str(call) for call in via_calls or []], dec=False)
         if not uid:
@@ -450,6 +467,25 @@ class AX25DigiConnection:
             return 'link connection'
         return ''
 
+    def _mh_port(self, dest_call: str):
+        """ R47 F2: sending port of the rule 'mh' - the port of the target's MH entry, the primary port for a port
+        group (like connection_manager.new_outgoing_connection). None: no entry; -1: no MH list (stand-in): every
+        port is checked, as before """
+        lookup = getattr(getattr(self._port_handler, 'get_MH', None), 'mh_get_data_fm_call', None)
+        if lookup is None:
+            return -1
+        try:
+            entry = lookup(str(dest_call), -1)
+            if not entry:
+                return None
+            port_id = int(getattr(entry, 'port_id', -1))
+        except (TypeError, ValueError, AttributeError) as ex:
+            logger.debug(f"{self._tag}MH port of {dest_call}: {ex!r}")
+            return -1
+        port = self._port_handler.port_manager.get_port_by_id(port_id)
+        primary = getattr(port, 'dualPort_primaryPort', None)
+        return int(getattr(primary, 'port_id', port_id)) if primary is not None else port_id
+
     def _caller_served_elsewhere(self) -> bool:
         """ NETROM-103 F1: another digi serves the caller's address already - the same SABM was heard on a
         second port (two ports on one channel, no port group). Its onward link is not 'in use' by somebody else:
@@ -467,22 +503,114 @@ class AX25DigiConnection:
                     return True
         return False
 
-    def _onward_busy(self, port_id: int, dest_call: str, via_calls) -> bool:
+    def _onward_path(self, port_id: int, dest_call: str, via_calls):
         """ R46 L1/L3: the onward link's address is in use - DM to the caller as TNN does ('link already
         there', test net 23.12.), the existing link stays as it is, port counter 'busy'. The same SABM heard
-        on a second port is dropped without an answer (counter 'dupe', NETROM-103 F1). """
+        on a second port is dropped without an answer (counter 'dupe', NETROM-103 F1). R47 collision_ssid (off by
+        default): our entry with the next free SSID instead of the DM (counter 'collision_ssid').
+        -> the via list for the onward link, None: refused (answered or dropped). """
+        via_calls = [str(call) for call in via_calls or []]
         if self._caller_served_elsewhere():
             self._count('dupe')
             logger.debug(f"{self._tag}caller's SABM served by the digi of another port, dropped")
             self._abort_digi_conn()
-            return True
+            return None
         where = self._onward_link_taken(port_id, dest_call, via_calls)
         if not where:
-            return False
+            return via_calls
+        if self._conf_collision_ssid:
+            other = self._collision_vias(port_id, dest_call, via_calls)
+            if other is not None:
+                self._count('collision_ssid')
+                log_throttled(logger, logging.INFO, ('digi_collision_ssid', str(self._digi_call)),
+                              f"{self._tag}onward address in use ({where}), sent via {self._onward_entry}")
+                return other
         self._count('busy')
         self._state = 2
         self._fail_to_caller(reason=f'busy, address in use ({where})')
-        return True
+        return None
+
+    def _downlink_vias(self) -> list:
+        """ R47 L2 digi_cfg 'downlink_path': 'full' (default, as before) - the caller's path as it is; 'entry'
+        (TNN, BEFUND_DIGI_L2_R46 6.1 point 2) - the caller's first via, our entry as the caller used it (call or
+        alias) and the rest of the path; the digis between them are dropped. Our entry first: no doubling. """
+        vias = [str(call) for call in self._ax25_conf.get('via_calls_str', []) or []]
+        own = str(self._digi_call)
+        if self._conf_downlink_path != 'entry' or own not in vias:
+            return vias
+        index = vias.index(own)
+        return ([vias[0]] if index else []) + vias[index:]
+
+    def _collision_vias(self, port_id: int, dest_call: str, via_calls: list):
+        """ R47 collision_ssid: our entry in the onward path with the next free SSID 1-15 whose address is free.
+        Not: the SSID the caller used, a port number (rule 'ssid'), one of digi_ssids, an own station. None: none
+        free (the caller gets the DM). The answers come back through the link handler (address of the link). """
+        own = str(self._digi_call)
+        if own not in via_calls:
+            return None
+        base, _sep, ssid = own.partition('-')
+        blocked = {int(ssid or 0)} | set(self._conf_digi_ssids)
+        ports = getattr(getattr(self._port_handler, 'port_manager', None), 'ax25_ports', None) or {}
+        blocked |= {pid for pid in ports if isinstance(pid, int)}
+        blocked |= self._own_station_ssids(base)
+        index = via_calls.index(own)
+        for new_ssid in range(1, 16):
+            if new_ssid in blocked:
+                continue
+            vias = list(via_calls)
+            vias[index] = f'{base}-{new_ssid}'
+            if not self._onward_link_taken(port_id, dest_call, vias):
+                self._onward_entry = vias[index]
+                return vias
+        return None
+
+    @staticmethod
+    def _own_station_ssids(base: str) -> set:
+        try:
+            keys = list(POPT_CFG.get_stat_CFG_keys())
+        except Exception:       # stand-in config without station table (tests): nothing blocked
+            return set()
+        res = set()
+        for key in keys:
+            call, _sep, ssid = str(key).upper().partition('-')
+            if call == base.upper():
+                try:
+                    res.add(int(ssid or 0))
+                except ValueError:
+                    continue
+        return res
+
+    def _pin_digi_calls(self):
+        """ R47 collision_ssid: the onward link answers under our other entry, the caller's side under the one
+        the caller used. Joining the links copies the digi call from one side to the other (new_digi_connection):
+        each side gets its own back, also in the link table (the link handler takes the frames by it). """
+        if self._onward_entry == str(self._digi_call):
+            return
+        links = getattr(getattr(self._port_handler, 'connection_manager', None), 'link_connections', None)
+        for conn, call in ((self._tx_conn, self._onward_entry), (self._rx_conn, str(self._digi_call))):
+            if conn is None:
+                continue
+            conn.digi_call = call
+            if links is not None and str(conn.uid) in links:
+                links[str(conn.uid)] = conn, call
+
+    def _ui_entry(self, ax25_frame) -> str:
+        """ R47 L5 digi_cfg 'ui_port_ssid' (off by default): a UI through the SSID port switch (rule 'ssid',
+        station call) goes out with our entry carrying the number of the receiving port as SSID, as TNN does:
+        answers to that entry find the way back to the receiving port. -> our entry to set the H bit on """
+        own = str(self._digi_call)
+        if not self._conf_ui_port_ssid or self._conf_tx_rule != 'ssid':
+            return own
+        rx_id = self._rx_port_id()
+        if not isinstance(rx_id, int) or not 0 <= rx_id <= 15:
+            return own
+        for call in ax25_frame.via_calls:
+            if call.call_str == own and not call.c_bit:
+                base = own.split('-')[0]
+                call.call_str = f'{base}-{rx_id}' if rx_id else base
+                call.call, call.ssid = base, rx_id
+                return call.call_str
+        return own
 
     def _fail_setup(self, reason: str):
         # every SABM of the caller comes here while the config is wrong (DEV-Logs F3)

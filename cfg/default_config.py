@@ -704,6 +704,12 @@ def getNew_digi_cfg():
         ui_mh_rx_port=False,    # rule 'mh': UI frames (no target to look up) go out on the receiving port
         station_ports_only=False,   # R46 S2: the digi works only on ports where its station is entered
         digi_ssids=[],          # R46 S1: SSIDs of a station call without SSID this digi repeats for; [] = SSIDs with a port
+        # R47 (DEV-NetRom BEFUND_DIGI_L2_R46 6.4), all as before by default
+        downlink_path='full',       # L2: onward link with the full path; 'entry' = first via + own entry + rest (TNN)
+        collision_ssid=False,       # L3: onward address in use -> own entry with a free SSID instead of DM
+        ssid_port_ui_only=False,    # S1b: SSID = port only for UI; connects only via the call itself / the alias
+        ui_port_ssid=False,         # L5: UI via the SSID port switch: own entry gets the receiving port as SSID
+        alias_any_ssid=False,       # L6: the alias matches with every SSID (TNN)
     )
 
 #######################################

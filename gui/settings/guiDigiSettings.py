@@ -25,6 +25,7 @@ class DIGI_cfg_Tab(ttk.Frame):
         for key in model.BOOL_KEYS:
             self._vars[key] = tk.BooleanVar(self, value=form[key])
         self._vars['tx_port'] = tk.StringVar(self, value=form['tx_port'])
+        self._vars['downlink_path'] = tk.StringVar(self, value=form['downlink_path'])
         for key in model.LIMITS:
             self._vars[key] = tk.StringVar(self, value=form[key])
         for key in model.TEXT_KEYS + model.LIST_KEYS:
@@ -37,10 +38,12 @@ class DIGI_cfg_Tab(ttk.Frame):
         self.rowconfigure(0, weight=1)
         self._pages = ttk.Notebook(self)
         self._pages.grid(row=0, column=0, sticky='nsew')
-        basic, more = (ttk.Frame(self._pages, padding=(0, 8, 0, 0)) for _ in range(2))
+        # R47 (DEV-NetRom): the TNN options on a third tab
+        basic, more, tnn = (ttk.Frame(self._pages, padding=(0, 8, 0, 0)) for _ in range(3))
         self._pages.add(basic, text=self._get('cfg_digi_page_basic'))
         self._pages.add(more, text=self._get('cfg_digi_page_more'))
-        for page in (basic, more):
+        self._pages.add(tnn, text=self._get('cfg_digi_page_tnn'))
+        for page in (basic, more, tnn):
             page.columnconfigure(0, weight=1, uniform='col')
             page.columnconfigure(1, weight=1, uniform='col')
         self._build_mode(basic, 0, 0)
@@ -49,6 +52,7 @@ class DIGI_cfg_Tab(ttk.Frame):
         self._build_limits(basic, 1, 1)
         self._build_more(more, 0, 0)
         self._build_ui(more, 0, 1)
+        self._build_tnn(tnn, 0, 0)
         self._set_states()
 
     def _group(self, parent, row, col, key):
@@ -140,6 +144,23 @@ class DIGI_cfg_Tab(ttk.Frame):
         self._number(frame, 0, 'ui_dupe_sec', 's', managed=False)
         self._check(frame, 1, 'ui_mh_rx_port', 'cfg_digi_ui_mh_rx')     # L3 digi, send port rule 'MH' only
         self._hint(frame, 2, 'cfg_digi_ui_hint')
+
+    def _build_tnn(self, parent, row, col):
+        """ R47 (DEV-NetRom, BEFUND_DIGI_L2_R46 6.4): TNN behaviour as options, all off by default """
+        frame = self._group(parent, row, col, 'cfg_digi_tnn')
+        frame.grid_configure(columnspan=2, padx=0)
+        ttk.Label(frame, text=self._get('cfg_digi_downlink')).grid(row=0, column=0, columnspan=3, sticky='w', pady=1)
+        for i, (path, key) in enumerate((('full', 'cfg_digi_downlink_full'), ('entry', 'cfg_digi_downlink_entry'))):
+            widget = ttk.Radiobutton(frame, text=self._get(key), value=path, variable=self._vars['downlink_path'])
+            widget.grid(row=1 + i, column=0, columnspan=3, sticky='w', padx=(16, 0), pady=1)
+            self._managed_widgets.append(widget)
+        for i, (key, text_key, tip_key, managed) in enumerate((
+                ('collision_ssid', 'cfg_digi_collision_ssid', 'cfg_digi_collision_ssid_tip', True),
+                ('ssid_port_ui_only', 'cfg_digi_ssid_ui_only', 'cfg_digi_ssid_ui_only_tip', False),
+                ('ui_port_ssid', 'cfg_digi_ui_port_ssid', 'cfg_digi_ui_port_ssid_tip', True),
+                ('alias_any_ssid', 'cfg_digi_alias_any_ssid', 'cfg_digi_alias_any_ssid_tip', False))):
+            Tooltip(self._check(frame, 3 + i, key, text_key, managed=managed), self._get(tip_key))
+        self._hint(frame, 7, 'cfg_digi_tnn_hint')
 
     def _set_states(self):
         enabled = self._vars['digi_enabled'].get()

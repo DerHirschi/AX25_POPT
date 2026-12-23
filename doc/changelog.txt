@@ -1,6 +1,13 @@
 ###########################################################################################################
 # 2.127.x
 Neu:
+- Einstellungen › Digipeater › neuer Unterreiter „Wie TNN“ (ab Werk alles wie bisher): Weg der Weiterverbindung
+  „Erster Digi + eigener Eintrag“ statt des vollen Wegs, andere SSID bei belegter Adresse statt DM, SSID = Port nur
+  für UI, UI mit dem Empfangsport als SSID, Alias mit jeder SSID.
+- Digipeater: Hört ein zweiter Port desselben Kanals (ohne Portgruppe) den Verbindungswunsch eines Anrufers, der
+  schon weiterverbunden wird, schweigt er. Bisher schickte er ein DM, und der Aufbau brach ab. Mit der Sendeport-Regel
+  „MH-Liste“ wird eine belegte Adresse nur noch auf dem MH-Port geprüft. Die Höchstzahl der Digi-Links je Port zählt
+  Routing-Digis nicht mehr mit.
 - Einstellungen › Port › Experten-Werte: passt in Spanisch wieder ohne Überstand (1280x720, Schrift +10 %);
   zwei spanische und eine russische EAX-Beschriftung sind kürzer und brechen nicht mehr um.
 - Einstellungen › Digipeater › Weiteres: neues Feld „Digi-SSIDs“ (z. B. 1, 7) für ein Stationsrufzeichen ohne SSID.
