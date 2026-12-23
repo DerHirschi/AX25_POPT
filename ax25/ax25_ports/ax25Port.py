@@ -433,6 +433,8 @@ class AX25Port(DamaSlavePortMixin, DamaMasterPortMixin):
     # RX Stuff
     def rx_handler(self, ax25_frame):
         """ Main RX-Handler """
+        # every frame heard on the port (peer parameters: a third station between two frames of a link, spec 3)
+        self.heard_seq = getattr(self, 'heard_seq', 0) + 1
         # print(ax25_frame.get_frame_conf())
         self._reset_ft_wait_timer(ax25_frame)
         self._dama_rx(ax25_frame)

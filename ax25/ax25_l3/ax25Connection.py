@@ -21,6 +21,8 @@ from cli.cli_frontends.cliConv import ConverseCLI
 from cli import CLI_OPT, NoneCLI
 from ax25.ax25_util.pipe_endpoint import ConnPipeEndpoint
 from ax25.ax25_l2.ax25dec_enc import AX25Frame, describe_frmr, bl2str, mod8_i_frame_on_eax
+from ax25.ax25_l3 import peer_params
+from cfg.port_kind import port_kind
 from ax25.ax25Error import AX25DecodingERROR
 from ax25.ax25_l3.eax_config import (normalize_eax_cfg, eax_peer, eax_peer_set, xid_refused, xid_refused_set,
                                      xid_setup_keep, xid_setup_take, xid_answer_due)
@@ -1108,6 +1110,7 @@ class AX25Conn:
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
         if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
             return
+        self._pp_rx(ax25_frame)
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -1142,6 +1145,67 @@ class AX25Conn:
         if unack is None or vs is None:
             return True                     # a stand-in without the send state (tests): no second sign
         return nr == int(vs) or nr in unack
+
+    # ====== peer parameters, measured passively (AX25_GEGENSTATION_PARAMETER.md, ax25_l3/peer_params.py)
+    def _pp_meter(self):
+        """ the LinkMeter of this link, made once the link is up; None for a digi pass and before the link """
+        meter = self.__dict__.get('_peer_meter')
+        if meter is not None or getattr(self, 'digi_call', '') or getattr(self, 'is_digi', False):
+            return meter
+        try:
+            if self.l3_state_id < 5:
+                return None
+            port = self.own_port
+            meter = peer_params.LinkMeter(self.to_call_str, self.port_id, direct=not self.via_calls,
+                                          radio=port_kind(self._port_cfg) == 'radio', modulo=self.modulo,
+                                          heard=lambda: getattr(port, 'heard_seq', 0))
+        except Exception as ex:     # noqa: stand-in conns of tests, a link without its fields: no measuring
+            logger.debug(f"peer params meter: {ex!r}")
+            return None
+        self._peer_meter = meter
+        return meter
+
+    def _pp_rx(self, ax25_frame):
+        """ a frame of the peer for this link (after the N(R) check, before the state handles it) """
+        meter = self._pp_meter()
+        if meter is None:
+            return
+        try:
+            ctl = ax25_frame.ctl_byte
+            flag = ctl.flag
+            meter.modulo = self.modulo
+            meter.rx(flag, bool(ctl.cmd), bool(ctl.pf), ns=int(ctl.ns) if flag == 'I' else None,
+                     nr=int(ctl.nr) if flag in ('I', 'RR', 'RNR', 'REJ') else None,
+                     info=bytes(ax25_frame.payload) if flag == 'I' else b'', vr=int(self.vr),
+                     dama=getattr(ax25_frame, 'dama_hint', None), ours_open=bool(self.tx_buf_unACK),
+                     busy=bool(self.is_RNR))
+        except Exception as ex:     # noqa: never into the RX path
+            logger.debug(f"Conn {self.uid}: peer params rx: {ex!r}")
+            return
+        if meter.due():
+            self._pp_flush()
+
+    def _pp_tx(self, frame):
+        meter = self.__dict__.get('_peer_meter')
+        if meter is None:
+            return
+        try:
+            ctl = frame.ctl_byte
+            flag = ctl.flag
+            meter.tx(flag, bool(ctl.cmd), bool(ctl.pf), ns=int(ctl.ns) if flag == 'I' else None,
+                     nr=int(ctl.nr) if flag in ('I', 'RR', 'RNR', 'REJ') else None, frame=frame)
+        except Exception as ex:     # noqa: never into the TX path
+            logger.debug(f"Conn {self.uid}: peer params tx: {ex!r}")
+
+    def _pp_flush(self, final=False):
+        """ hand the measured record to the core (outbox; written there with put_link, never here) """
+        meter = self.__dict__.get('_peer_meter')
+        if meter is None:
+            return
+        try:
+            peer_params.submit(meter.take(final=final, xid=getattr(self, 'xid_peer', None)))
+        except Exception as ex:     # noqa: never stop the link end
+            logger.debug(f"Conn {self.uid}: peer params: {ex!r}")
 
     def _answer_mod8_poll(self):
         """ spec L10: a modulo-8 I frame on our modulo-128 link (TNN 1.79 timer recovery poll, mod8_i_frame_on_eax).
@@ -2404,6 +2468,7 @@ class AX25Conn:
         if self.__dict__.get('_cleaned_up'):
             return      # done once already (B-0430: S0 and the port cron in the same round gave two log lines)
         self._cleaned_up = True
+        self._pp_flush(final=True)
         self._link_cleanup()
         self._bbsFwd_disc()
         self._l3_link_event(up=False)
@@ -2616,6 +2681,9 @@ class AX25Conn:
             t_end = float(t_end)
         except (TypeError, ValueError):
             return
+        meter = self.__dict__.get('_peer_meter')
+        if meter is not None:
+            meter.tx_end(frame_id, t_end)
         # no end time while our poll is open (S7, S11-S13): its acknowledgement is the final and holds the wait for
         # T1 (_poll_no_sample; a 'ptt' report that comes after the poll would bring it back, Plan-Protokoll NIT)
         if self.l3_state_id not in POLL_OPEN_STATES:
@@ -2997,10 +3065,10 @@ class AX25Conn:
             its N(R) names the missing frame. Called by the port right before encoding. """
         ctl = frame.ctl_byte
         name = self._NR_AT_TX.get(ctl.flag)
-        if name is None or ctl.nr == self.vr:
-            return
-        ctl.nr = self.vr
-        getattr(ctl, name)()                    # monitor text; the octets come from enc_cbyte when encoding
+        if name is not None and ctl.nr != self.vr:
+            ctl.nr = self.vr
+            getattr(ctl, name)()                # monitor text; the octets come from enc_cbyte when encoding
+        self._pp_tx(frame)                      # peer parameters: the frame goes out now
 
     def send_RR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
