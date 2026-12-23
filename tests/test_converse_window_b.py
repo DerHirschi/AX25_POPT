@@ -291,6 +291,37 @@ class TestFigureColumns(unittest.TestCase):
         self.assertEqual(ConverseWin.figure_columns([(10, 10)], 600, 3), 3)  # fewer pairs than columns
 
 
+def tree_cuts(top) -> list:
+    """ ('tree', path, column sum, table width) of every shown Treeview whose columns are wider than the table
+    (GUI-2 tree fit R45: overflow() counts a Treeview as shrinkable, cut right columns were never reported) """
+    from gui.gui_classes import guiCL_fit
+    top.update_idletasks()
+    out, todo = [], [top]
+    while todo:
+        widget = todo.pop()
+        todo += widget.winfo_children()
+        if widget.winfo_class() != 'Treeview' or not widget.winfo_ismapped() or widget.cget('xscrollcommand'):
+            continue
+        cols = widget.cget('displaycolumns')
+        cols = widget.cget('columns') if not cols or cols in ('#all', ('#all',)) else cols
+        total = sum(int(widget.column(c, 'width')) for c in cols)
+        if widget.winfo_width() > 1 and total - widget.winfo_width() > guiCL_fit.TOLERANCE:
+            out.append(('tree', str(widget), total, widget.winfo_width()))
+    return out
+
+
+class TestColumnWidths(unittest.TestCase):
+    def test_widths(self):
+        from gui.converse_win.window import ConverseWin, LINK_COLS
+        self.assertEqual(ConverseWin.column_widths(LINK_COLS, 1225), [w for _k, w in LINK_COLS])
+        self.assertLessEqual(sum(ConverseWin.column_widths(LINK_COLS, 1060)), 1060)
+        small = ConverseWin.column_widths(LINK_COLS, 500)
+        self.assertLessEqual(sum(small), 500)
+        self.assertGreaterEqual(min(small), 40)
+        self.assertEqual(ConverseWin.column_widths(LINK_COLS, 2450)[0], 180)   # wider tables widen the columns
+        self.assertEqual(ConverseWin.column_widths(LINK_COLS, 0), [w for _k, w in LINK_COLS])
+
+
 class TestFitB(_Stations, unittest.TestCase):
     """ Fit rule: no cut widget on any page and inner tab, every language, two sizes, also 10 % wider fonts """
 
@@ -328,6 +359,7 @@ class TestFitB(_Stations, unittest.TestCase):
                         win.update()
                     for path in guiCL_fit.each_tab(win):
                         rows += [(lang, width, page, path, r) for r in guiCL_fit.overflow(win)]
+                        rows += [(lang, width, page, path, r) for r in tree_cuts(win)]
             win.destroy_win()
         return rows
 

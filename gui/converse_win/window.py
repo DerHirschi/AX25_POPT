@@ -162,8 +162,31 @@ class ConverseWin(PoPTToplevel):
         tree.configure(yscrollcommand=bar.set)
         bar.pack(side='right', fill='y')
         tree.pack(side='left', fill='both', expand=True)
+        # the columns share the width of the table: at 1280x720 the 12 columns of the host links (1225 px) were
+        # 152-168 px wider than the table and the right ones cut off unseen (GUI-2 tree fit R45)
+        tree.bind('<Configure>', lambda e: self._fit_columns(tree, cols, e.width - 4), add='+')   # border
         frame.tree = tree
         return frame
+
+    @staticmethod
+    def column_widths(cols, avail: int, least: int = 40) -> list:
+        """ widths of cols [(key, width)] scaled to avail px, none below least; pure (tests) """
+        total = sum(w for _k, w in cols)
+        if avail <= 1 or total <= 0:
+            return [w for _k, w in cols]
+        widths = [max(least, int(w * avail / total)) for _k, w in cols]
+        while sum(widths) > avail and any(w > least for w in widths):
+            i = widths.index(max(widths))           # too wide by the minimum widths: take it from the widest
+            widths[i] -= min(widths[i] - least, sum(widths) - avail)
+        return widths
+
+    @staticmethod
+    def _fit_columns(tree, cols, width: int):
+        try:
+            for (key, _w), new in zip(cols, ConverseWin.column_widths(cols, width)):
+                tree.column(key, width=new)
+        except tk.TclError:
+            pass                                    # closed meanwhile
 
     def _button(self, parent, key, command, lock=False, danger=False):
         kw = dict(image=self._lock_img, compound='left') if lock else {}
