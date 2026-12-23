@@ -386,6 +386,35 @@ class TestOutbox(unittest.TestCase):
         self.assertEqual(pp.pending(), 0)
 
 
+class TestSwitch(unittest.TestCase):
+    """ spec 5: switch peer_params (db_maint_cfg.peer_params, default on) """
+
+    def setUp(self):
+        pp._OUTBOX.clear()
+        self.addCleanup(pp._OUTBOX.clear)
+
+    def test_default_on_and_unreadable_on(self):
+        from unittest import mock
+        from cfg.popt_config import POPT_CFG
+        with mock.patch.object(POPT_CFG, 'get_db_maint_cfg', return_value={}):
+            self.assertTrue(pp.enabled())
+        with mock.patch.object(POPT_CFG, 'get_db_maint_cfg', side_effect=RuntimeError('x')):
+            self.assertTrue(pp.enabled())
+        with mock.patch.object(POPT_CFG, 'get_db_maint_cfg', return_value={'peer_params': False}):
+            self.assertFalse(pp.enabled())
+
+    def test_off_no_meter_and_nothing_written(self):
+        from unittest import mock
+        with mock.patch.object(pp, 'enabled', return_value=False), _PortSim() as sim:
+            self.assertTrue(sim.run_until(lambda: sim.b is not None and sim.a.l3_state_id == 5))
+            sim.run_until(lambda: False, max_ticks=sim.tick + 20)
+            self.assertIsNone(sim.a.__dict__.get('_peer_meter'))
+            pp.submit({'call': 'MD2XYZ'})                      # a link that measured before the switch went off
+            store = _Store()
+            pp.drain(store)
+            self.assertEqual((store.recs, pp.pending()), ([], 0))
+
+
 class _PortSim(Sim):
     """ like the real port: N(R) = V(R) at transmission and the frame passes the link's TX hook """
 

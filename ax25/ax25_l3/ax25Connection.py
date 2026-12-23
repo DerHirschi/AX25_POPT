@@ -1155,6 +1155,9 @@ class AX25Conn:
         try:
             if self.l3_state_id < 5:
                 return None
+            if self.__dict__.get('_peer_meter_off') or not peer_params.enabled():
+                self._peer_meter_off = True         # switch off (spec 5): this link is not measured, asked once
+                return None
             port = self.own_port
             meter = peer_params.LinkMeter(self.to_call_str, self.port_id, direct=not self.via_calls,
                                           radio=port_kind(self._port_cfg) == 'radio', modulo=self.modulo,

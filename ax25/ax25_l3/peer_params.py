@@ -57,6 +57,17 @@ _BANNER_RE = re.compile(r'\b(TheNetNode|TNN|BPQ32|BPQ|OpenBCM|FBB|JNOS|XNET|Xrou
                         r'([0-9][0-9A-Za-z.\-]{0,15})?')
 
 
+def enabled() -> bool:
+    """ switch peer_params (spec 5, default on; key db_maint_cfg.peer_params next to peer_params_max, DEV-Config).
+        Read when a link starts measuring and when the core writes, never per frame. Unreadable -> on. """
+    try:
+        from cfg.popt_config import POPT_CFG
+        return bool((POPT_CFG.get_db_maint_cfg() or {}).get('peer_params', True))
+    except Exception as ex:     # noqa: a broken setting must not stop a link
+        logger.debug(f'peer_params switch: {ex!r}')
+        return True
+
+
 def in_range(param, value) -> bool:
     lo, hi = RANGES[param]
     return value is not None and lo <= value <= hi
@@ -286,10 +297,11 @@ def pending() -> int:
 
 def drain(store, limit: int = DRAIN_MAX) -> int:
     """ core tasker: write up to limit records with store.put_link(); without a store (DB off, store not started)
-        they are dropped - measuring costs nothing then and the outbox never grows. Returns records handled. """
+        they are dropped - measuring costs nothing then and the outbox never grows; so they are with the switch off
+        (records of links that were measuring when it went off). Returns records handled. """
     n = 0
     put = getattr(store, 'put_link', None)
-    closed = bool(getattr(store, 'closed', False))
+    closed = bool(getattr(store, 'closed', False)) or not enabled()     # switched off: the rest is dropped
     while _OUTBOX and n < limit:
         try:
             rec = _OUTBOX.popleft()
