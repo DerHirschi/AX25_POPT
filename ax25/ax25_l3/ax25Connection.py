@@ -1110,7 +1110,7 @@ class AX25Conn:
                               if ax25_frame.ctl_byte.flag == 'FRMR' else None)
         if AX25Conn._nr_error(self, ax25_frame):      # unbound: stand-in conns of tests
             return
-        self._pp_rx(ax25_frame)
+        AX25Conn._pp_rx(self, ax25_frame)            # unbound like _nr_error: stand-in conns of tests
         self._nr = int(ax25_frame.ctl_byte.nr)
         self._ns = int(ax25_frame.ctl_byte.ns)
         self._frame_payload = bytearray(ax25_frame.payload)
@@ -1122,7 +1122,7 @@ class AX25Conn:
                     and ax25_frame.ctl_byte.flag in ('SABM', 'SABME'))
         self._l3_state_exec.state_rx_handle(ax25_frame=ax25_frame)
         if ax25_frame.ctl_byte.flag in ('SABM', 'SABME'):
-            self._axip_sabm_taken(ax25_frame)
+            AX25Conn._axip_sabm_taken(self, ax25_frame)     # unbound: stand-in conns of tests
         self.set_T3()
         if l3_reset and self.l3_state_id >= 5:
             self._l3_link_reset_event()
@@ -1149,7 +1149,7 @@ class AX25Conn:
     # ====== peer parameters, measured passively (AX25_GEGENSTATION_PARAMETER.md, ax25_l3/peer_params.py)
     def _pp_meter(self):
         """ the LinkMeter of this link, made once the link is up; None for a digi pass and before the link """
-        meter = self.__dict__.get('_peer_meter')
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
         if meter is not None or getattr(self, 'digi_call', '') or getattr(self, 'is_digi', False):
             return meter
         try:
@@ -1170,7 +1170,7 @@ class AX25Conn:
 
     def _pp_rx(self, ax25_frame):
         """ a frame of the peer for this link (after the N(R) check, before the state handles it) """
-        meter = self._pp_meter()
+        meter = AX25Conn._pp_meter(self)
         if meter is None:
             return
         try:
@@ -1186,10 +1186,10 @@ class AX25Conn:
             logger.debug(f"Conn {self.uid}: peer params rx: {ex!r}")
             return
         if meter.due():
-            self._pp_flush()
+            AX25Conn._pp_flush(self)
 
     def _pp_tx(self, frame):
-        meter = self.__dict__.get('_peer_meter')
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
         if meter is None:
             return
         try:
@@ -1202,7 +1202,7 @@ class AX25Conn:
 
     def _pp_flush(self, final=False):
         """ hand the measured record to the core (outbox; written there with put_link, never here) """
-        meter = self.__dict__.get('_peer_meter')
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
         if meter is None:
             return
         try:
@@ -2471,7 +2471,7 @@ class AX25Conn:
         if self.__dict__.get('_cleaned_up'):
             return      # done once already (B-0430: S0 and the port cron in the same round gave two log lines)
         self._cleaned_up = True
-        self._pp_flush(final=True)
+        AX25Conn._pp_flush(self, final=True)
         self._link_cleanup()
         self._bbsFwd_disc()
         self._l3_link_event(up=False)
@@ -2684,9 +2684,12 @@ class AX25Conn:
             t_end = float(t_end)
         except (TypeError, ValueError):
             return
-        meter = self.__dict__.get('_peer_meter')
+        meter = getattr(self, '__dict__', {}).get('_peer_meter')
         if meter is not None:
-            meter.tx_end(frame_id, t_end)
+            try:
+                meter.tx_end(frame_id, t_end)
+            except Exception as ex:     # noqa: peer params never into the TX confirmation
+                logger.debug(f"peer params tx_end: {ex!r}")
         # no end time while our poll is open (S7, S11-S13): its acknowledgement is the final and holds the wait for
         # T1 (_poll_no_sample; a 'ptt' report that comes after the poll would bring it back, Plan-Protokoll NIT)
         if self.l3_state_id not in POLL_OPEN_STATES:
@@ -3071,7 +3074,7 @@ class AX25Conn:
         if name is not None and ctl.nr != self.vr:
             ctl.nr = self.vr
             getattr(ctl, name)()                # monitor text; the octets come from enc_cbyte when encoding
-        self._pp_tx(frame)                      # peer parameters: the frame goes out now
+        AX25Conn._pp_tx(self, frame)            # peer parameters: the frame goes out now (unbound: stand-ins)
 
     def send_RR(self, pf_bit=False, cmd_bit=False):
         new_axFrame = self._get_new_ax25frame()
