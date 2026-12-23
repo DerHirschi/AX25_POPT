@@ -965,6 +965,15 @@ _DE_EN = {
                             'again on other ports by the rules under Settings › RX echo.'),
     # R43 (KOORDINATION>GUI-133): global incoming mode through the security center
     'incoming_mode_failed': ('Eingehende Verbindungen: nicht umgestellt ({})', 'Incoming connections: not changed ({})'),
+    # R43 (N141, KOORDINATION>GUI-137): user DB window / tree look
+    'udb_info': ('Info', 'Info'),
+    'udb_conn_count': ('Verbindungen', 'Connections'),
+    'udb_net_seen': ('Im Netz gesehen', 'Seen in the net'),
+    'udb_last_conn': ('Letzte Verbindung', 'Last connection'),
+    'udb_last_edit': ('Zuletzt geändert', 'Last edited'),
+    'udb_col_type': ('Typ', 'Type'),
+    'udb_col_country': ('Land', 'Country'),
+    'udb_col_dist': ('Distanz', 'Distance'),
 }
 
 _TR_MON = {
@@ -4663,6 +4672,15 @@ _TR_MON = {
         'Вхідні з’єднання: не змінено ({})',
         'Conexiones entrantes: no cambiado ({})',
     ),
+    # R43 (N141, KOORDINATION>GUI-137): user DB window / tree look
+    'udb_info': ('Info', 'Infos', 'Informace', 'Informacje', 'Informações', 'Informazioni', 'Сведения', 'Відомості', 'Información'),
+    'udb_conn_count': ('Verbindingen', 'Connexions', 'Spojení', 'Połączenia', 'Ligações', 'Connessioni', 'Соединения', 'З’єднання', 'Conexiones'),
+    'udb_net_seen': ('Gezien in het net', 'Vu sur le réseau', 'Viděn v síti', 'Widziany w sieci', 'Visto na rede', 'Visto in rete', 'Замечен в сети', 'Помічено в мережі', 'Visto en la red'),
+    'udb_last_conn': ('Laatste verbinding', 'Dernière connexion', 'Poslední spojení', 'Ostatnie połączenie', 'Última ligação', 'Ultima connessione', 'Последнее соединение', 'Останнє з’єднання', 'Última conexión'),
+    'udb_last_edit': ('Laatst gewijzigd', 'Dernière modification', 'Naposledy změněno', 'Ostatnia zmiana', 'Última alteração', 'Ultima modifica', 'Последнее изменение', 'Остання зміна', 'Última modificación'),
+    'udb_col_type': ('Type', 'Type', 'Typ', 'Typ', 'Tipo', 'Tipo', 'Тип', 'Тип', 'Tipo'),
+    'udb_col_country': ('Land', 'Pays', 'Země', 'Kraj', 'País', 'Paese', 'Страна', 'Країна', 'País'),
+    'udb_col_dist': ('Afstand', 'Distance', 'Vzdálenost', 'Odległość', 'Distância', 'Distanza', 'Расстояние', 'Відстань', 'Distancia'),
 }
 
 

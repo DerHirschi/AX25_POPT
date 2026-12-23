@@ -19,11 +19,12 @@ class UserDBtreeview(tk.Toplevel):
         self._aprs_icon_tab_16      = root_win.guiIcon.get_aprs_icon_tab_16()
         ###################################
         # Vars
-        self.title("User-DB")
+        self.title(self._getTabStr('mb_userdb_tree'))      # R43 N141: was 'User-DB' in every language
         self.style = self._root_win.style
         # self.geometry("1250x700")
+        # R43 N141: 700 px plus the title bar did not fit 1280x720
         self.geometry(f"1200x"
-                      f"700+"
+                      f"640+"
                       f"{self._root_win.main_win.winfo_x()}+"
                       f"{self._root_win.main_win.winfo_y()}")
         self.protocol("WM_DELETE_WINDOW", self._on_close)
@@ -63,7 +64,7 @@ class UserDBtreeview(tk.Toplevel):
         main_f.pack(fill='both', expand=True)
         # live filter of the list and the map cap (KOORDINATION>USERDB-34 b, c)
         head_f = ttk.Frame(main_f)
-        head_f.pack(fill='x', padx=5, pady=(4, 2))
+        head_f.pack(fill='x', padx=10, pady=(6, 4))
         ttk.Label(head_f, text=self._getTabStr('userdb_ov_filter')).pack(side='left')
         filter_ent = ttk.Entry(head_f, textvariable=self._filter_var, width=20)
         filter_ent.pack(side='left', padx=5)
@@ -83,7 +84,7 @@ class UserDBtreeview(tk.Toplevel):
         tree_f.pack(fill='both', expand=True)
         map_f.pack( fill='both', expand=True)
 
-        self._main_pw.add(tree_f, weight=0)
+        self._main_pw.add(tree_f, weight=1)                  # N141: the list keeps its share
         self._main_pw.add(map_f, weight=1)
         ##########################################################################################
         # TREE
@@ -98,24 +99,24 @@ class UserDBtreeview(tk.Toplevel):
             'uDB_lastconn',
             # 'uDB_lastseen', # TODO Get from MH
         )
-        self._tree = ttk.Treeview(tree_f, columns=columns, show='tree headings')
+        self._tree = ttk.Treeview(tree_f, columns=columns, show='tree headings', height=14)   # N141: more rows
         self._tree.pack(side='left', fill='both', expand=True)
         # add a scrollbar
         scrollbar = ttk.Scrollbar(tree_f, orient='vertical', command=self._tree.yview)
         self._tree.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side='left', fill='y')
 
-        self._tree.heading('uDB_call', text='Call', command=lambda: self._sort_entry('call'))
+        self._tree.heading('uDB_call', text=self._getTabStr('call'), command=lambda: self._sort_entry('call'))
         self._tree.heading('uDB_sysop', text='Sysop', command=lambda: self._sort_entry('sysop'))
-        self._tree.heading('uDB_typ', text='Typ', command=lambda: self._sort_entry('typ'))
+        self._tree.heading('uDB_typ', text=self._getTabStr('udb_col_type'), command=lambda: self._sort_entry('typ'))
         self._tree.heading('uDB_loc', text='Locator', command=lambda: self._sort_entry('loc'))
-        self._tree.heading('uDB_dist', text='Distance', command=lambda: self._sort_entry('dist'))
+        self._tree.heading('uDB_dist', text=self._getTabStr('udb_col_dist'), command=lambda: self._sort_entry('dist'))
         self._tree.heading('uDB_qth', text='QTH', command=lambda: self._sort_entry('qth'))
-        self._tree.heading('uDB_land', text='Land', command=lambda: self._sort_entry('land'))
-        self._tree.heading('uDB_lastconn', text='Last Conn', command=lambda: self._sort_entry('last_conn'))
+        self._tree.heading('uDB_land', text=self._getTabStr('udb_col_country'), command=lambda: self._sort_entry('land'))
+        self._tree.heading('uDB_lastconn', text=self._getTabStr('udb_last_conn'), command=lambda: self._sort_entry('last_conn'))
         # self.tree.heading('uDB_lastseen', text='Last seen', command=lambda: self.sort_entry('last_seen')) # TODO Get from MH
 
-        self._tree.column('#0', anchor='w', stretch=False, width=45)
+        self._tree.column('#0', anchor='w', stretch=False, width=30)     # N141: the 24 px symbol (was 45)
         self._tree.column("uDB_call", anchor='w', stretch=tk.NO, width=130)
         self._tree.column("uDB_sysop", anchor='w', stretch=tk.NO, width=130)
         self._tree.column("uDB_typ", anchor='w', stretch=tk.NO, width=150)

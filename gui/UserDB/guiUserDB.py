@@ -20,6 +20,15 @@ from gui.guiMsgBoxes import AskMsg, InfoMsg, WarningMsg
 from gui.gui_classes.guiCL_row_menu import RowMenu, station_monitor_entry
 
 
+def udb_heading_font(widget):
+    """ R43 N141: the page heading in the theme's heading font, a bit larger (no Courier) """
+    import tkinter.font as tkfont
+    font = tkfont.Font(root=widget, name='TkHeadingFont', exists=True).copy()    # nametofont(root=) needs 3.10
+    font.configure(size=int(font.cget('size') * 1.4) or 13, weight='bold')
+    widget._udb_heading_font = font             # keep a reference
+    return font
+
+
 class UserDB(tk.Toplevel):
     def __init__(self, root, ent_key=''):
         tk.Toplevel.__init__(self, master=root.main_win)
@@ -126,33 +135,11 @@ class UserDB(tk.Toplevel):
         main_f_upper.pack( fill='both', expand=True)
         main_f_button.pack(fill='x',    expand=False, pady=10)
         ##########################
-        # OK, Save, Cancel
-        ok_bt = ttk.Button(main_f_button,
-                          text=self._getTabStr('OK'),
-                          # font=("TkFixedFont", 15),
-                          # bg="green",
-                          #height=1,
-                          width=6,
-                          command=self._ok_btn_cmd)
-
-        save_bt = ttk.Button(main_f_button,
-                            text=self._getTabStr('save'),
-                            # font=("TkFixedFont", 15),
-                            # bg="green",
-                            #height=1,
-                            width=7,
-                            command=self._save_btn_cmd)
-
-        cancel_bt = ttk.Button(main_f_button,
-                              text=self._getTabStr('cancel'),
-                              # font=("TkFixedFont", 15),
-                              # bg="green",
-                              #height=1,
-                              width=8,
-                              command=self.destroy_win)
-        ok_bt.pack(    side='left', anchor='w', padx=10)
-        save_bt.pack(  side='left', anchor='w', padx=10)
-        cancel_bt.pack(side='right', anchor='e', padx=10)
+        # OK, Save, Cancel - as in the settings window (R43 N141: fixed widths cut 'Speichern'/'Abbrechen')
+        main_f_button.pack_configure(padx=10)
+        ttk.Button(main_f_button, text=self._getTabStr('OK'), command=self._ok_btn_cmd).pack(side='left')
+        ttk.Button(main_f_button, text=self._getTabStr('save'), command=self._save_btn_cmd).pack(side='left', padx=(6, 0))
+        ttk.Button(main_f_button, text=self._getTabStr('cancel'), command=self.destroy_win).pack(side='right')
         ################################################
         # Frames
         main_f_left   = ttk.Frame(main_f_upper)
@@ -162,61 +149,41 @@ class UserDB(tk.Toplevel):
 
         right_f_upper = ttk.Frame(main_f_right)
         right_f_lower = ttk.Frame(main_f_right)
-        right_f_upper.pack(fill='x',    expand=False, pady=10)
-        right_f_lower.pack(fill='both', expand=True,  pady=10)
-        ################################################
-
-        new_bt = ttk.Button(right_f_upper,
-                           text=self._getTabStr('new'),
-                           command=self._new_btn_cmd
-                           )
-        new_bt.pack(side='left', anchor='w', padx=10)
-
-        del_bt = tk.Button(right_f_upper,
-                           text=self._getTabStr('delete'),
-                           # font=("TkFixedFont", 15),
-                           bg="red",
-                           command=self._del_btn_cmd,
-                           relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                           highlightthickness=0,
-                           )
-        del_bt.pack(side='left', anchor='w', padx=10)
-
-        # Selected Call Label
-        ttk.Label(right_f_upper,
-                  textvariable=self._call_label_var,
-                  font=("Courier", 14, 'bold')
-                  ).pack(side='left', anchor='w', padx=50)
+        right_f_upper.pack(fill='x',    expand=False, pady=(0, 4))
+        right_f_lower.pack(fill='both', expand=True)
+        # R43 N141: the call as the page heading (was Courier 14 between the buttons)
+        ttk.Label(right_f_upper, textvariable=self._call_label_var, font=udb_heading_font(self)
+                  ).pack(side='left', anchor='w')
+        ttk.Label(right_f_upper, textvariable=self._software_var).pack(side='right', anchor='e')
         ###############################################
-        tree_f   = ttk.Frame(main_f_left)
+        # left: filter above the list (as in the overview), New / Delete below it (they act on the list)
         filter_f = ttk.Frame(main_f_left)
+        tree_f   = ttk.Frame(main_f_left)
+        list_btn_f = ttk.Frame(main_f_left)
+        filter_f.pack(fill='x', pady=(0, 4))
         tree_f.pack(fill='both', expand=True)
-        filter_f.pack(pady=10)
+        list_btn_f.pack(fill='x', pady=(4, 0))
+        ttk.Label(filter_f, text='Filter').pack(side='left')
+        filter_ent = ttk.Entry(filter_f, textvariable=self._filter_var, width=9)    # a call with SSID (GUI-121)
+        filter_ent.pack(side='left', fill='x', expand=True, padx=(4, 0))
+        filter_ent.bind('<KeyRelease>', self._update_tree)
 
         self._tree = ttk.Treeview(tree_f, columns=('call',), show='tree')
         self._tree.pack(side='left', anchor='w', fill='both', expand=True)
         scrollbar = ttk.Scrollbar(tree_f, orient='vertical', command=self._tree.yview)
         self._tree.configure(yscrollcommand=scrollbar.set)
         scrollbar.pack(side='left', anchor='w', fill='y', expand=False)
-
         self._tree.bind('<<TreeviewSelect>>', self._select_entry)
-        self._tree.column("#0", width=0, minwidth=0)
-        self._tree.column("call", anchor='w', stretch=tk.NO, width=150)
+        self._tree.column("#0", width=0, minwidth=0, stretch=tk.NO)      # the filter row may widen the column
+        self._tree.column("call", anchor='w', stretch=tk.YES, width=110)
         self._update_tree()
-        """
-        ents = sorted(list(self._user_db.db.keys()))
-        for ret_ent in ents:
-            self._tree.insert('', tk.END, values=ret_ent)
-        """
-        ##################################
-
-        ttk.Label(filter_f, text='Filter').pack(side='left', anchor='w', padx=5)
-        filter_ent = ttk.Entry(filter_f, textvariable=self._filter_var, width=12)
-        filter_ent.pack(side='left', anchor='w', padx=5)
-        filter_ent.bind('<KeyRelease>', self._update_tree)
+        # a plain ttk button: the red tk button was the only one of its kind; deleting still asks first (N5)
+        ttk.Button(list_btn_f, text=self._getTabStr('new'), command=self._new_btn_cmd).pack(side='left')
+        ttk.Button(list_btn_f, text=self._getTabStr('delete'), command=self._del_btn_cmd).pack(side='right')
 
         ##################################################################
         # tabs
+        # N141 (user 23.12.): the tabs stay on top (no page column)
         tabControl = ttk.Notebook(right_f_lower)
         tabControl.pack(fill='both', expand=True)
         tab1 = ttk.Frame(tabControl)
@@ -248,163 +215,62 @@ class UserDB(tk.Toplevel):
         self._conn_history_tab = GuiUserDbConnHistory(tab6, self)
         self._conn_history_tab.pack(fill="both", expand=True)
         #################################################
-        # Entry
-        # Name
-        x = 10
-        y = 20
-        ttk.Label(tab1, text='Name: ').place(x=x, y=y)
-        name_ent = ttk.Entry(tab1,
-                            textvariable=self._name_var,
-                            width=22)
-        name_ent.place(x=x + 80, y=y)
-        # Typ
-        x = 375
-        y = 20
-        ttk.Label(tab1, text='Typ: ').place(x=x, y=y)
-        opt = [self._typ_var.get()] + STATION_TYPS
-        typ_ent = ttk.OptionMenu(tab1, self._typ_var, *opt)
-        typ_ent.place(x=x + 80, y=y - 2)
-        # SYSOP
-        x = 625
-        y = 20
-        ttk.Label(tab1, text='Sysop: ').place(x=x, y=y)
-        opt = sorted(self._user_db.get_keys_by_typ(typ='SYSOP'))
-        if not opt:
-            opt = ['']
-        opt = [self._sysop_var.get()] + opt
-        self._sysop_ent = ttk.OptionMenu(tab1,
-                                        self._sysop_var,
-                                        *opt,
-                                        # command=lambda event: self.on_select_sysop(event)
-                                        )
-        # self.sysop_ent.bind()
-        self._sysop_ent.place(x=x + 100, y=y - 2)
+        # Main page (R43 N141): a grid instead of place() with fixed x/y - the last row ('Net') was cut
+        tr = self._getTabStr
+        tab1.columnconfigure(1, weight=1)
+        tab1.columnconfigure(3, weight=1)
 
-        # QTH
-        x = 10
-        y = 50
-        ttk.Label(tab1, text='QTH: ').place(x=x, y=y)
-        qth_ent = ttk.Entry(tab1,
-                           textvariable=self._qth_var,
-                           width=22)
-        qth_ent.place(x=x + 80, y=y)
-        # LOC
-        x = 375
-        y = 50
-        ttk.Label(tab1, text='LOC: ').place(x=x, y=y)
-        loc_ent = ttk.Entry(tab1,
-                           textvariable=self._loc_var,
-                           width=7)
-        loc_ent.place(x=x + 80, y=y)
-        # ZIP
-        x = 10
-        y = 80
-        ttk.Label(tab1, text='ZIP: ').place(x=x, y=y)
-        zip_ent = ttk.Entry(tab1,
-                           textvariable=self._zip_var,
-                           width=10)
-        zip_ent.place(x=x + 80, y=y)
-        # LAND
-        x = 375
-        y = 80
-        ttk.Label(tab1, text='LAND: ').place(x=x, y=y)
-        land_ent = ttk.Entry(tab1,
-                            textvariable=self._land_var,
-                            width=8)
-        land_ent.place(x=x + 80, y=y)
-        # Ecoding
-        x = 455
-        y = 110
-        ttk.Label(tab1, text=f"{self._getTabStr('txt_decoding')}: ").place(x=x, y=y)
-        opt = [self._encoding_var.get()] + list(ENCODINGS)
-        encoding_ent = ttk.OptionMenu(tab1, self._encoding_var, *opt)
-        encoding_ent.place(x=x + 185, y=y - 2)
-        # Software
-        x = 455
-        y = 140
-        ttk.Label(tab1, textvariable=self._software_var).place(x=x, y=y)
+        def field(row, col, text, widget, span=1):
+            ttk.Label(tab1, text=text).grid(row=row, column=col, sticky='w', padx=(8, 4), pady=2)
+            widget.grid(row=row, column=col + 1, columnspan=span, sticky='w', pady=2)
+            return widget
 
-        # PR-MAIL
-        x = 10
-        y = 110
-        ttk.Label(tab1, text='PR-MAIL: ').place(x=x, y=y)
-        prmail_ent = ttk.Entry(tab1,
-                              textvariable=self._prmail_var,
-                              width=32)
-        prmail_ent.place(x=x + 80, y=y)
-        # E-MAIL
-        x = 10
-        y = 140
-        ttk.Label(tab1, text='E-MAIL: ').place(x=x, y=y)
-        email_ent = ttk.Entry(tab1,
-                             textvariable=self._email_var,
-                             width=32)
-        email_ent.place(x=x + 80, y=y)
-        # HTTP
-        x = 10
-        y = 170
-        ttk.Label(tab1, text='WEB: ').place(x=x, y=y)
-        http_ent = ttk.Entry(tab1,
-                            textvariable=self._http_var,
-                            width=32)
-        http_ent.place(x=x + 80, y=y)
-
-        # Stat Infos / Bemerkungen
-        x = 10
-        y = 200
-        ttk.Label(tab1, text='Infos: ').place(x=x, y=y)
-        # self.info_var = tk.StringVar(self)
-        self._info_ent = tk.Text(tab1,
-                                 width=65,
-                                 height=9,
-                                 relief="flat",  # Flache Optik für ttk-ähnliches Aussehen
-                                 highlightthickness=0,
-                                 )
-        self._info_ent.place(x=x + 80, y=y)
+        field(0, 0, 'Name', ttk.Entry(tab1, textvariable=self._name_var, width=22))
+        typ_ent = field(0, 2, 'Typ', ttk.OptionMenu(tab1, self._typ_var, *([self._typ_var.get()] + STATION_TYPS)))
+        typ_ent.configure(width=8)
+        field(1, 0, 'QTH', ttk.Entry(tab1, textvariable=self._qth_var, width=22))
+        opt = sorted(self._user_db.get_keys_by_typ(typ='SYSOP')) or ['']
+        self._sysop_ent = field(1, 2, 'Sysop', ttk.OptionMenu(tab1, self._sysop_var, *([self._sysop_var.get()] + opt)))
+        self._sysop_ent.configure(width=8)
+        field(2, 0, 'LOC', ttk.Entry(tab1, textvariable=self._loc_var, width=8))
+        field(2, 2, 'LAND', ttk.Entry(tab1, textvariable=self._land_var, width=8))
+        field(3, 0, 'ZIP', ttk.Entry(tab1, textvariable=self._zip_var, width=10))
+        field(3, 2, tr('txt_decoding'),
+              ttk.OptionMenu(tab1, self._encoding_var, *([self._encoding_var.get()] + list(ENCODINGS))))
+        field(4, 0, 'PR-MAIL', ttk.Entry(tab1, textvariable=self._prmail_var, width=40), span=3)
+        field(5, 0, 'E-MAIL', ttk.Entry(tab1, textvariable=self._email_var, width=40), span=3)
+        field(6, 0, 'WEB', ttk.Entry(tab1, textvariable=self._http_var, width=40), span=3)
+        ttk.Label(tab1, text='Infos').grid(row=7, column=0, sticky='nw', padx=(8, 4), pady=2)
+        self._info_ent = tk.Text(tab1, width=50, height=6, relief="flat", highlightthickness=0)
+        self._info_ent.grid(row=7, column=1, columnspan=3, sticky='nsew', pady=2)
+        tab1.rowconfigure(7, weight=1)
         ##############################
-        # MiniMap
-        x = 625
-        y = 155
+        # MiniMap: right of the fields, as high as they are
         map_frame = ttk.Frame(tab1, height=200, width=200)
-        map_frame.place(x=x, y=y)
+        map_frame.grid(row=0, column=4, rowspan=7, sticky='ne', padx=8, pady=2)
+        map_frame.grid_propagate(False)
+        map_frame.pack_propagate(False)
         self._map_widget = SafeTkinterMapView(root_win=self, master=map_frame, corner_radius=0)
         self._map_widget.pack(fill="both", expand=True)
         ais_cfg = POPT_CFG.get_CFG_aprs_ais()
         lat, lon = ais_cfg.get('ais_lat', 0.0), ais_cfg.get('ais_lon', 0.0)
-
-        # Setze die anfängliche Position und Zoom-Level (z. B. Europa)
         self._map_widget.set_position(lat, lon)
         self._map_widget.set_zoom(2)
         ##################################
-        # CLI LANGUAGE   # TODO
-        x = 10
-        y = 400
-        ttk.Label(tab1, text=f"{self._getTabStr('language')}: ").place(x=x, y=y)
+        # bottom: CLI language and the read-only numbers in one framed block (as the info blocks elsewhere)
         lang_opt = list(LANG_IND.keys())
-        lang_key = ''
-        self._lang_var.set(lang_key)
-        lang_opt = [self._lang_var.get()] + lang_opt
-        lang_ent = ttk.OptionMenu(tab1, self._lang_var, *lang_opt)
-        # lang_ent.configure(state='disabled')
-        lang_ent.place(x=x + 80, y=y - 2)
-
-        # Connection Counter
-        ttk.Label(tab1, text='Connections: ').place(x=240, y=393)
-        ttk.Label(tab1, textvariable=self._conn_count_var).place(x=357, y=393)
-        # Distance
-        ttk.Label(tab1, text='Distance: ').place(x=240, y=417)
-        ttk.Label(tab1, textvariable=self._dist_var).place(x=357, y=417)
-
-        # Last Connection
-        ttk.Label(tab1, text='Last Conn: ').place(x=460, y=393)
-        ttk.Label(tab1, textvariable=self._last_conn_var).place(x=560, y=393)
-        # Last Edit
-        ttk.Label(tab1, text='Last Edit: ').place(x=460, y=417)
-        ttk.Label(tab1, textvariable=self._last_edit_var).place(x=560, y=417)
-        # Seen in the net (PRIO 63, network inventory; read only)
-        ttk.Label(tab1, text='Net: ').place(x=240, y=441)
-        ttk.Label(tab1, textvariable=self._net_seen_var).place(x=357, y=441)
-        # self.last_conn_var.set('2023-05-08 13:12:12')
+        self._lang_var.set('')
+        info = ttk.LabelFrame(tab1, text=tr('udb_info'), padding=(6, 2))
+        info.grid(row=8, column=0, columnspan=5, sticky='ew', padx=8, pady=(6, 4))
+        ttk.Label(info, text=tr('language')).grid(row=0, column=0, sticky='w')
+        ttk.OptionMenu(info, self._lang_var, *([self._lang_var.get()] + lang_opt)).grid(row=0, column=1, sticky='w',
+                                                                                        padx=(4, 24))
+        for col, rows in ((2, (('udb_conn_count', self._conn_count_var), ('distance', self._dist_var),
+                               ('udb_net_seen', self._net_seen_var))),
+                          (4, (('udb_last_conn', self._last_conn_var), ('udb_last_edit', self._last_edit_var)))):
+            for row, (key, var) in enumerate(rows):
+                ttk.Label(info, text=tr(key)).grid(row=row, column=col, sticky='w')
+                ttk.Label(info, textvariable=var).grid(row=row, column=col + 1, sticky='w', padx=(6, 24))
 
         #######################
         # TAB2
@@ -527,7 +393,9 @@ class UserDB(tk.Toplevel):
         # U-2: answer the old PoPT 2.127.11 prompt (no call in it); only with auto login (CLI checks the rest)
         self._legacy_popt_cb = ttk.Checkbutton(tab3, variable=self._legacy_popt_var,
                                                text=self._getTabStr('userdb_sys_pw_legacy_popt'))
-        self._legacy_popt_cb.place(x=x + 520, y=y)
+        # GUI-121: a row of its own under Auto Login (beside it the text was up to 125 px too wide in FR/PT/EN
+        # with the page column, 1280x720, +10 % fonts)
+        self._legacy_popt_cb.place(x=x + 110, y=y + 32)
         self._update_legacy_state()
         # Procedure of the login at the remote station (BAYCOM or MD5)
         # same columns as the row below (label like 'BBS password:', selection like the password field)
@@ -535,7 +403,7 @@ class UserDB(tk.Toplevel):
         ttk.Combobox(tab3, textvariable=self._sys_pw_type_var, values=['BAYCOM', 'MD5'],
                      state='readonly', width=8).place(x=x + 400, y=y - 2)
         # BBS login of this user at our BOX (password masked, never shown in clear)
-        y = 320
+        y = 355
         ttk.Label(tab3, text=self._getTabStr('userdb_bbs_pw_type')).place(x=x, y=y)
         ttk.Combobox(tab3, textvariable=self._bbs_pw_type_var, values=['OFF', 'BAYCOM', 'MD5'],
                      state='readonly', width=8).place(x=x + 170, y=y - 2)
