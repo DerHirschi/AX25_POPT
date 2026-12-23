@@ -780,7 +780,8 @@ class AdminConfigModule(PRPAdminModuleBase):
         self._stat_text_audit('stat_text_refused', station, field, reason=reason)
         return self._error(reason)
 
-    def _stat_text_host(self) -> str:
+    def _stat_text_via(self) -> str:
+        """ ' via <masked host>' of an AXIP link for the log, else '' - never the plain address """
         conn = getattr(self._prp_root, 'connection', None)
         host = getattr(conn, 'axip_add', None)
         if isinstance(host, (tuple, list)) and host and host[0]:
@@ -845,7 +846,7 @@ class AdminConfigModule(PRPAdminModuleBase):
         self._stat_text_audit('stat_text_set', station, field, old_len=len(old) if old is not None else 0,
                               new_len=len(new_bytes), sha256=hashlib.sha256(new_bytes).hexdigest())
         logger.info(f"AdminConfig: station text {field} of {station} set remotely by {sender}"
-                    f"{self._stat_text_host()} ({len(text)} characters)")
+                    f"{self._stat_text_via()} ({len(text)} characters)")
         return json.dumps({"status": "ok", "apply": "live"}).encode('utf-8')
 
     def _augment_stat_cfg(self, call, cfg_dict):

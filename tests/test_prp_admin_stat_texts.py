@@ -124,6 +124,18 @@ class TestFiveFields(_Base):
         self.assertEqual(raw.replace(os.linesep, '\n'), 'a\nb\rc\td')
 
 
+class TestLogLine(_Base):
+    def test_info_line_carries_the_masked_host_only(self):
+        """ R43 full run (KOORDINATION>PRP-55, test_logging_no_addr): the INFO line of a remote set names the
+        AXIP host only masked """
+        self.mod._prp_root.connection.axip_add = ('192.0.2.7', 10093)
+        with self.assertLogs(mod_cfg.logger, level='INFO') as log:
+            self._set(f'stat_cfgs.{OWN}.stat_parm_ctext', 'Hallo')
+        line = [r for r in log.output if 'set remotely' in r][0]
+        self.assertNotIn('192.0.2.7', line)
+        self.assertIn(mod_cfg.mask_host('192.0.2.7'), line)
+
+
 class TestCounterChecks(_Base):
     """ refused: answer error, audit 'stat_text_refused', no file written, no path in the answer """
 
