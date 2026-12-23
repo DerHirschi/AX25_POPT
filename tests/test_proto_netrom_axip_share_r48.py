@@ -59,6 +59,8 @@ class TestAnomaliesBeforeTheSecondCall(_Base):
         for i in range(3):
             self.share.anomaly(NODE1, 0, 'l3rtt_timeout', T0 + 60 + i)
         self.share.broadcast(NODE2, 0, ADDR, T0 + 600)
+        # one crossing anomaly after the second call (since 1e8dcb11e a lock needs one): old + new would be 4
+        self.share.anomaly(NODE1, 0, 'foreign_l3', T0 + 610)
         self.assertEqual(self.share.snapshot(self.peer(NODE1))['share_state'], 'warn',
                          'locked at once by anomalies from before the second call appeared')
 
@@ -67,7 +69,7 @@ class TestAnomaliesBeforeTheSecondCall(_Base):
         self.both_broadcast()
         self.anomalies(2)
         self.both_broadcast(T0 + 31 * 60)
-        self.share.anomaly(NODE1, 0, 'l3rtt_timeout', T0 + 31 * 60 + 5)
+        self.share.anomaly(NODE1, 0, 'foreign_l3', T0 + 31 * 60 + 5)     # crossing: only the window may stop it
         self.assertFalse(self.share.locked(self.peer(NODE1)))
 
 
@@ -79,7 +81,9 @@ class TestOff(_Base):
         self.share.configure(dict(enabled=False))
         self.assertFalse(self.share.locked(self.peer(NODE1)))
         self.share.configure(dict(enabled=True))
-        self.share.anomaly(NODE1, 0, 'l3rtt_timeout', T0 + 100)
+        self.share.broadcast(NODE1, 0, ADDR, T0 + 100)
+        self.share.broadcast(NODE2, 0, ADDR, T0 + 101)
+        self.share.anomaly(NODE1, 0, 'foreign_l3', T0 + 102)
         self.assertFalse(self.share.locked(self.peer(NODE1)), 'old anomalies survived switching off')
 
 
