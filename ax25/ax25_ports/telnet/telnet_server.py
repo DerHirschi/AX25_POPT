@@ -799,7 +799,11 @@ class TelnetServer:
         session.online_out = session.out_total
         session.queued_lines += session.editor.feed(b'')
         session.decoder.allow_binary(True)        # RFC 856 from now on, never in the login dialog
-        self.security.login_ok(session.ip, call)
+        if mode == 'password':
+            # only a checked password clears the brakes (FailLock, security system login_ok). A call or guest
+            # login proves nothing: before, one between failed passwords emptied the brake (R42 rights hunt T8,
+            # SECURITY>TELNET-20). The access log keeps the login with its mode.
+            self.security.login_ok(session.ip, call)
         self.access_log.log('login_ok', self.port_id, session.ip, call, mode=mode)
         self._log_open(session, f'Telnet port {self.port_id}: {call} logged in from {mask_host(session.ip)} ({mode})',
                        'login')
