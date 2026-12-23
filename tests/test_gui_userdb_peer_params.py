@@ -169,13 +169,13 @@ class TestFit(_Base):
     def test_every_language(self):
         bad = []
         for lang in LANG_IND.values():
-            self.lang.stop()
-            self.lang = mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang)
-            self.lang.start()
-            win = self.open()
-            self.wait(win._peer_params_frame)
-            bad += [(lang,) + b for b in self._fit(win)]
-            fx.TestUserDBAndMHFit._close(win)
+            # a context per language: the patch started in the loop was never stopped (only the one of setUp
+            # had a cleanup), the GUI language stayed Spanish for every later test of the run (R44 full run)
+            with mock.patch.object(POPT_CFG, 'get_guiCFG_language', return_value=lang):
+                win = self.open()
+                self.wait(win._peer_params_frame)
+                bad += [(lang,) + b for b in self._fit(win)]
+                fx.TestUserDBAndMHFit._close(win)
         self.assertEqual([], bad)
 
     def test_themes_wider_fonts(self):
